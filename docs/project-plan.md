@@ -1,0 +1,178 @@
+# MOO3 rewrite: project plan and work breakdown
+
+Last updated: 2026-12-10. Update the status columns in the same PR that
+finishes a deliverable.
+
+## 1. Goal
+
+Rewrite Master of Orion 3 from the ground up in Rust, so it runs reliably on
+modern hardware. The original (GOG v1.25) is known to crash mid-game, most
+likely from memory errors. The rewrite plays the same game, read from the
+player's own install, without that class of bug.
+
+### Success criteria
+
+1. A full single-player game, start to victory, runs without crashing.
+2. **Multiplayer works** (hard requirement): up to 8 players over LAN and
+   direct IP, simultaneous turns, resume from save, dropped players handed to
+   the AI, and no "game over for everyone" when the host is eliminated.
+3. Rules match the shipped game data, with known errata decided and written
+   down (see [`rules/manual-vs-game.md`](rules/manual-vs-game.md)).
+4. Builds and passes CI on Windows, macOS and Linux.
+
+### Constraints and decisions
+
+| Topic | Decision | Recorded |
+|---|---|---|
+| Language | Rust, stable toolchain | 2026-12-09 |
+| Memory safety | `unsafe` forbidden workspace-wide | PR #1 |
+| Determinism | Sim is deterministic from a seed (`GameRng`, no OS RNG or clock). Needed for lockstep multiplayer and replayable bugs | PR #1 |
+| Original files | Never in the repo. Read at runtime from the player's install via `MOO3_INSTALL_DIR` | PR #2, #4 |
+| Graphics library | **Deferred on purpose.** Chosen only when the frontend phase starts. Core and sim may never depend on one | PR #1 |
+| Licence | Private project, no licence | 2026-12-10 |
+| Merging | PRs merge as soon as CI is green | 2026-12-10 |
+
+## 2. Approach
+
+* **Data first.** Most balance numbers live in 86 tab-separated rule tables
+  inside `Spreadsheets.mob`. Load them, don't reverse-engineer them.
+* **Manual plus data for rules, disassembly only for gaps.** Ghidra is used
+  where formulas aren't in the data: turn order, command buffers, combat
+  resolution, AI.
+* **Headless sim before any graphics.** The sim is a library that takes
+  orders and exposes state. A CLI runner (`moo3-headless`) drives it for tests
+  and 10,000-turn soak runs in CI.
+* **Multiplayer designed in from the start.** Lockstep on per-turn command
+  buffers like the original, plus a per-turn state hash to catch desyncs.
+  The AI issues the same commands a human does.
+
+## 3. Phases and milestones
+
+| Phase | Milestone | Exit criteria | Status |
+|---|---|---|---|
+| 0. Foundations | M0: workspace and CI | Crates, lints, 3-OS CI, soak run | **Done** (PR #1) |
+| 1. Understand the original | M1: original mapped | Install map, rules spec, data loader, exe first pass, Ghidra pass on turn order and command buffers | **In progress** |
+| 2. Core simulation | M2: a galaxy that lives | Galaxy, planets, population, economy, research and ship movement run for 1,000 turns headless from real data, deterministically | Not started |
+| 3. Conflict and politics | M3: full rules, AI vs AI | Space and ground combat, diplomacy, Senate, spies, events, victory; AI empires play a full game to the end headless | Not started |
+| 4. Multiplayer | M4: two PCs play a game | Command protocol, LAN discovery, direct IP, resume, drop-to-AI, desync detection, shared combat | Not started (design inputs from phase 1) |
+| 5. Frontend | M5: playable by a human | Graphics library chosen, client crate, assets loaded from the install, all main screens | Not started |
+| 6. Polish and release | M6: 1.0 | Save/load, settings, performance, long-game soak, parity tests against the original | Not started |
+
+Phases 2 and 4 overlap on purpose: the command and turn-pipeline design
+(4.1, 4.2) must be fixed before the sim grows too large to change.
+
+## 4. Work breakdown structure
+
+Status: **Done**, **In progress**, Not started. PR numbers link the work.
+
+### 1. Foundations
+
+| ID | Deliverable | Status |
+|---|---|---|
+| 1.1 | Cargo workspace: `moo3-core`, `moo3-sim`, `moo3-headless` | **Done** (#1) |
+| 1.2 | Deterministic RNG, typed ids, math helpers in `moo3-core` | **Done** (#1) |
+| 1.3 | CI: fmt, Clippy, build and test on Windows/macOS/Linux, 10,000-turn soak | **Done** (#1) |
+| 1.4 | Project plan and WBS (this document) | **Done** |
+
+### 2. Understand the original
+
+| ID | Deliverable | Status |
+|---|---|---|
+| 2.1 | Map of the original install, file formats, multiplayer design ([`original-install-map.md`](reverse-engineering/original-install-map.md)) | **Done** (#2) |
+| 2.2 | Rules spec: manual vs shipped game ([`manual-vs-game.md`](rules/manual-vs-game.md)) | **Done** (#3) |
+| 2.3 | `.mob` archive reader and generic rule-table parser (`moo3-data`) | **Done** (#4, #5) |
+| 2.4 | Typed rule views: galaxy, star lanes, habitability, races, tech | **Done** (#4) |
+| 2.5 | First pass on `moo3.exe`: layout, class names, RNG, network layer ([`exe-first-pass.md`](reverse-engineering/exe-first-pass.md)), survey scripts in `tools/re/` | **Done** (#6) |
+| 2.6 | Ghidra: turn-processing order (`tGameStateProcessGameTurn`) | **In progress** |
+| 2.7 | Ghidra: command buffer format, encryption and message framing | **In progress** |
+| 2.8 | Ghidra: combat rules via `tQuery_*` classes | Not started |
+| 2.9 | Ghidra: which code reads which spreadsheet columns | Not started |
+| 2.10 | String tables (`wStrings.mob`, UTF-16) loader | Not started |
+| 2.11 | Ship designs (`.shp`) reader | Not started |
+| 2.12 | Two-PC LAN test of the original's multiplayer, packet capture on port 25711 | Not started |
+| 2.13 | Resolve the "Not confirmed" rules list by testing the original | Not started |
+
+### 3. Core simulation (`moo3-sim`)
+
+| ID | Deliverable | Status |
+|---|---|---|
+| 3.1 | Galaxy generation from real `GalaxyConfigurations` and `StarLane` presets | Partly done (#4: config from data, placeholder generator) |
+| 3.2 | Turn pipeline with the original phase order and a per-turn state hash | Not started (needs 2.6) |
+| 3.3 | Command model: every player and AI action is a serialisable command | Not started (needs 2.7) |
+| 3.4 | Systems, planets, moons, habitability, homeworld setup | Not started |
+| 3.5 | Population growth and species | Not started |
+| 3.6 | Economy: DEAs, production, overdrive bands, budget, interest | Not started |
+| 3.7 | Research and tech tree | Not started |
+| 3.8 | Government, unrest, forced labour | Not started |
+| 3.9 | Ship design, shipyards, task forces, movement on lanes and wormholes | Not started |
+| 3.10 | Fog of war as per-empire scan snapshots | Not started |
+| 3.11 | Leaders and personnel | Not started |
+
+### 4. Multiplayer (hard requirement)
+
+| ID | Deliverable | Status |
+|---|---|---|
+| 4.1 | Protocol design doc: lockstep, command buffers, commit/reveal of orders, hashing | Not started (needs 2.7) |
+| 4.2 | Desync detection: state hash and RNG draw counter compared every turn | Not started |
+| 4.3 | Transport crate: TCP host/client, `TCP_NODELAY`, versioned messages | Not started |
+| 4.4 | LAN discovery and direct IP join | Not started |
+| 4.5 | Lobby: choose empires, settings, chat (all / allies / enemies / one) | Not started |
+| 4.6 | Resume from save with host-to-client save copy | Not started |
+| 4.7 | Disconnect handling: drop to AI, rejoin, host migration so host loss doesn't end the game | Not started |
+| 4.8 | Shared real-time space combat: lockstep tick or host-authoritative mode | Not started (needs 5.x combat) |
+| 4.9 | Internet play: self-hostable relay/lobby to replace GameSpy, NAT traversal | Not started |
+| 4.10 | Multiplayer soak test: several headless clients play to the end with no desync | Not started |
+
+### 5. Conflict, politics and AI
+
+| ID | Deliverable | Status |
+|---|---|---|
+| 5.1 | Space combat resolution (weapons, shields, damage order, missiles, fighters) | Not started (needs 2.8) |
+| 5.2 | Bombardment and ground combat | Not started |
+| 5.3 | Diplomacy messages and treaties | Not started |
+| 5.4 | Orion Senate, laws and votes | Not started |
+| 5.5 | Intelligence and spies | Not started |
+| 5.6 | Random events, Antarans, New Orions | Not started |
+| 5.7 | Victory conditions and endgame | Not started |
+| 5.8 | AI by ministry, issuing commands like a player; difficulty levels | Not started |
+
+### 6. Frontend (graphics library deferred)
+
+| ID | Deliverable | Status |
+|---|---|---|
+| 6.1 | Choose the graphics/windowing library (Clay's decision) | Deferred |
+| 6.2 | `moo3-client` crate reading sim state and sending commands | Not started |
+| 6.3 | Asset loaders: graphics, 3D objects, sound, music, fonts, UI layouts (`DataTags`) | Not started |
+| 6.4 | Main screens: galaxy map, planets, empire, research, ships, diplomacy, Senate | Not started |
+| 6.5 | Space combat view | Not started |
+| 6.6 | Multiplayer screens: lobby, wait screens, chat | Not started |
+| 6.7 | Video (Bink) playback or skip | Not started |
+
+### 7. Polish and release
+
+| ID | Deliverable | Status |
+|---|---|---|
+| 7.1 | Save and load (our own format) | Not started |
+| 7.2 | Settings and preferences | Not started |
+| 7.3 | Performance on large galaxies (200 stars, 8 players) | Not started |
+| 7.4 | Parity test suite against observed behaviour of the original | Not started |
+| 7.5 | Import of original `.gam` saves (optional) | Not started |
+| 7.6 | Installer or packaging for Windows | Not started |
+
+## 5. Next up
+
+1. Finish 2.6 and 2.7 (Ghidra: turn order and command buffers).
+2. Write 4.1 (protocol design) and build 3.2 and 3.3 on it, so the sim is
+   multiplayer-shaped before it grows.
+3. Then fill in the core sim (3.4 onward) from the data tables.
+
+## 6. Risks
+
+| Risk | Impact | Mitigation |
+|---|---|---|
+| Rules missing from the data need heavy disassembly | Slower phases 2 and 3 | Prioritise Ghidra on turn order, combat and AI; test the original for the rest |
+| Desyncs in multiplayer | Unplayable MP, the original's main bug class | Determinism rules, state hash per turn, MP soak test in CI |
+| Real-time combat in multiplayer | Hangs, as in the original | Design 4.8 early; host-authoritative fallback |
+| NAT blocks internet play | Only LAN/direct IP work | Relay server (4.9) |
+| Original files leak into the repo | Legal exposure | Runtime loading only, fixtures in CI, review every PR |
+| Graphics choice made too late | Frontend rework | Strict core/sim vs client split; decide at the start of phase 5 |

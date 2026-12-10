@@ -79,6 +79,11 @@ GitHub Actions builds and tests on Windows, macOS and Linux for every pull
 request, checks formatting and Clippy, and does a 10,000-turn headless soak
 run on each platform.
 
+## Plan
+
+Phases, milestones and the work breakdown live in
+[`docs/project-plan.md`](docs/project-plan.md).
+
 ## Ground rules
 
 - No `unsafe` code (enforced by `[workspace.lints]`).
