@@ -6,11 +6,13 @@
 //! "step N" below. All maths is fixed point, so every machine builds the
 //! same galaxy from the same seed.
 //!
-//! Not ported yet: star names, planet regions (terrain and ecosystem per
-//! region), asteroid belts, nebulae and homeworlds.
+//! Not ported yet: star names, asteroid belts and nebulae, and placing
+//! homeworlds in the galaxy.
 
 use moo3_core::{Fixed, GameRng, StableHash, StateHasher};
+use moo3_data::rules::homeworld::{HomeMoon, HomeworldTemplate};
 use moo3_data::rules::starsheet::{CumulativeRow, StarSheet};
+use moo3_data::rules::SpeciesHabitability;
 
 /// How a star's mass is chosen.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -44,6 +46,17 @@ pub struct StarInfo {
     pub age: i64,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Region {
+    /// Terrain type: 0 to 2 when generated; homeworld tables also use 3.
+    /// What each value means is not mapped yet.
+    pub terrain: u8,
+    /// Ecosystem density, -2 (very sparse) to 2 (very dense).
+    pub ecosystem: i8,
+    /// Starting population (homeworlds only).
+    pub population: i64,
+}
+
 /// Physical properties shared by planets and moons.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Body {
@@ -61,12 +74,17 @@ pub struct Body {
     pub temperature: Fixed,
     /// 10..=100, compared with each species' `Temp_factor`.
     pub temperature_index: u8,
+    /// One per size step.
+    pub regions: Vec<Region>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Planet {
     /// 1..=8.
     pub orbit: u8,
+    /// Rolled in `0..500` when the planet is made; probably picks its
+    /// picture (not confirmed).
+    pub variant: u16,
     pub body: Body,
     /// Earth years.
     pub year: Fixed,
@@ -177,8 +195,44 @@ fn roll_body(
         atmosphere,
         temperature: Fixed::ZERO,
         temperature_index: 0,
+        regions: Vec::new(),
     };
     Some((body, factor))
+}
+
+/// Step 25 (`0x408e80`): one region per size step, each with an ecosystem
+/// density drawn by weight from `PlanetEcosystemDensity` (column =
+/// biodiversity) and a terrain in `0..3`.
+fn roll_regions(sheet: &StarSheet, rng: &mut GameRng, body: &mut Body) {
+    // The original's list puts each new entry in front, so the sparsest
+    // density comes first.
+    let weights: Vec<(i8, i64)> = sheet
+        .ecosystem_density
+        .iter()
+        .rev()
+        .filter_map(|(d, w)| Some((*d, *w.get(usize::from(body.biodiversity))?)))
+        .filter(|&(_, w)| w > 0)
+        .collect();
+    let total: i64 = weights.iter().map(|&(_, w)| w).sum();
+    body.regions = (0..body.size)
+        .map(|_| {
+            let mut r = rng.range_i64(0, total);
+            let mut ecosystem = 0;
+            for &(d, w) in &weights {
+                if r < w {
+                    ecosystem = d;
+                    break;
+                }
+                r -= w;
+            }
+            let terrain = rng.range_i64(0, 3) as u8;
+            Region {
+                terrain,
+                ecosystem,
+                population: 0,
+            }
+        })
+        .collect();
 }
 
 fn set_temperature(body: &mut Body, t: Fixed) {
@@ -243,6 +297,7 @@ fn moons(
             t += Fixed::from_raw((h * h).raw().saturating_mul(8));
         }
         set_temperature(&mut moon, t);
+        roll_regions(sheet, rng, &mut moon);
         out.push(moon);
     }
     out
@@ -326,6 +381,7 @@ impl StarSystem {
             .planet_size_row(mass)
             .or_else(|| sheet.planet_size.first().map(|(_, r)| r));
         for orbit in first_orbit..first_orbit + count.clamp(0, 10) as u8 {
+            let variant = rng.range_i64(0, 500) as u16;
             // Step 13.
             let Some(size) = size_row.and_then(|r| roll_heading_int(rng, r)) else {
                 break;
@@ -346,9 +402,11 @@ impl StarSystem {
             set_temperature(&mut body, t_eq * factor);
             // Step 24.
             let year = div(o.au * o.au * o.au, mass).sqrt();
+            roll_regions(sheet, rng, &mut body);
             let moons = moons(sheet, rng, &body, t_eq, age_row);
             system.planets.push(Planet {
                 orbit,
+                variant,
                 body,
                 year,
                 moons,
@@ -369,12 +427,22 @@ impl StableHash for Body {
             self.temperature_index,
         ]);
         h.value(&self.temperature);
+        h.value(&self.regions);
+    }
+}
+
+impl StableHash for Region {
+    fn stable_hash(&self, h: &mut StateHasher) {
+        h.u8(self.terrain);
+        h.u8(self.ecosystem as u8);
+        h.i64(self.population);
     }
 }
 
 impl StableHash for Planet {
     fn stable_hash(&self, h: &mut StateHasher) {
         h.u8(self.orbit);
+        h.u32(u32::from(self.variant));
         h.value(&self.body);
         h.value(&self.year);
         h.value(&self.moons);
@@ -393,5 +461,118 @@ impl StableHash for StarSystem {
         h.u8(s.first_orbit);
         h.i64(s.age);
         h.value(&self.planets);
+    }
+}
+
+/// Kelvin for a temperature index: the inverse of step 23,
+/// `50 + 25 * ((index - 6) / 10)²`.
+fn kelvin_for_index(index: i64) -> Fixed {
+    let x = Fixed::from_int(index - 6);
+    let x = Fixed::from_raw((x * x).raw() / 100);
+    clamp_temp(Fixed::from_int(50) + Fixed::from_raw(x.raw().saturating_mul(25)))
+}
+
+fn small(v: i64, max: i64) -> u8 {
+    v.clamp(0, max) as u8
+}
+
+/// What a homeworld is built from besides its template.
+#[derive(Debug, Clone, Copy)]
+pub struct HomeworldSpecies<'a> {
+    /// The species family's ideal climate.
+    pub habitability: &'a SpeciesHabitability,
+    /// The species' own gravity (0..=4), used when the template leaves
+    /// gravity to the species. Where the original reads it from is not
+    /// mapped yet.
+    pub gravity: u8,
+}
+
+impl Planet {
+    /// A homeworld from a `HomeWorldDefault` template (`0x4106b0`): size,
+    /// minerals, biodiversity and regions from the template; temperature
+    /// index and atmosphere each within 5 of the species' ideal, never both
+    /// exactly ideal.
+    pub fn homeworld(
+        template: &HomeworldTemplate,
+        species: HomeworldSpecies<'_>,
+        moon: Option<&HomeMoon>,
+        orbit: u8,
+        rng: &mut GameRng,
+    ) -> Planet {
+        let variant = rng.range_i64(0, 500) as u16;
+        let (dt, da) = loop {
+            let (u, v) = (rng.range_i64(0, 11) - 5, rng.range_i64(0, 11) - 5);
+            if u != 0 || v != 0 {
+                break (u, v);
+            }
+        };
+        let hab = species.habitability;
+        let index = hab.temperature_factor + dt;
+        let body = Body {
+            size: template.regions.len().clamp(1, 12) as u8,
+            minerals: small(template.minerals, 4),
+            biodiversity: small(template.biodiversity, 4),
+            gravity: template
+                .gravity
+                .map_or(species.gravity.min(4), |g| small(g, 4)),
+            atmosphere: small(hab.atmosphere_factor + da, 255),
+            temperature: kelvin_for_index(index),
+            temperature_index: small(index, 255),
+            regions: template
+                .regions
+                .iter()
+                .map(|r| Region {
+                    terrain: small(r.terrain, 255),
+                    ecosystem: r.ecosystem.clamp(-2, 2) as i8,
+                    population: r.population,
+                })
+                .collect(),
+        };
+        let moons = moon.map_or_else(Vec::new, |m| {
+            let one = Body {
+                size: m.regions.len().clamp(1, 12) as u8,
+                minerals: small(m.minerals, 4),
+                biodiversity: small(m.biodiversity, 4),
+                gravity: small(m.gravity, 4),
+                atmosphere: small(m.atmosphere, 255),
+                temperature: kelvin_for_index(m.temperature),
+                temperature_index: small(m.temperature, 255),
+                regions: m
+                    .regions
+                    .iter()
+                    .map(|&(terrain, eco)| Region {
+                        terrain: small(terrain, 255),
+                        ecosystem: eco.clamp(-2, 2) as i8,
+                        population: 0,
+                    })
+                    .collect(),
+            };
+            vec![one; m.count.clamp(0, MOON_SLOTS) as usize]
+        });
+        Planet {
+            orbit,
+            variant,
+            body,
+            // Set when the planet is placed; see StarSystem::place_homeworld.
+            year: Fixed::ONE,
+            moons,
+        }
+    }
+}
+
+impl StarSystem {
+    /// Put a homeworld in this system at its orbit, replacing any planet
+    /// there, and give it that orbit's year. Where the original chooses the
+    /// orbit (the template's `HabRing`?) is not mapped yet.
+    pub fn place_homeworld(&mut self, sheet: &StarSheet, mut planet: Planet) {
+        if let Some(o) = sheet
+            .orbits
+            .get(usize::from(planet.orbit).saturating_sub(1))
+        {
+            planet.year = div(o.au * o.au * o.au, self.star.mass).sqrt();
+        }
+        self.planets.retain(|p| p.orbit != planet.orbit);
+        let at = self.planets.partition_point(|p| p.orbit < planet.orbit);
+        self.planets.insert(at, planet);
     }
 }

@@ -96,6 +96,9 @@ pub struct StarSheet {
     pub moon_size: BTreeMap<i64, CumulativeRow>,
     /// `MoonSlots`, by relative size.
     pub moon_slots: BTreeMap<i64, i64>,
+    /// `PlanetEcosystemDensity`: `(density, weight per biodiversity 0..=4)`,
+    /// densest first (+2 very dense to -2 very sparse).
+    pub ecosystem_density: Vec<(i8, Vec<i64>)>,
     /// `Constants`.
     pub k_sb: Fixed,
     pub k_ir: Fixed,
@@ -368,6 +371,19 @@ pub fn load(set: &RuleSet) -> Result<StarSheet> {
         .map(|r| Ok((cx.key_i64(r)?, int(&cx, r, 0)?)))
         .collect::<Result<_>>()?;
 
+    let cx = table(set, "PlanetEcosystemDensity")?;
+    let ecosystem_density = ["very dense", "dense", "average", "sparse", "very sparse"]
+        .iter()
+        .zip([2i8, 1, 0, -1, -2])
+        .map(|(key, density)| {
+            let r = row(&cx, key)?;
+            let w = (0..cx.table.columns.len())
+                .map(|i| int(&cx, r, i))
+                .collect::<Result<_>>()?;
+            Ok((density, w))
+        })
+        .collect::<Result<_>>()?;
+
     let cx = table(set, "Constants")?;
     let k_sb = fixed(&cx, row(&cx, "k_SB")?, 0)?;
     let k_ir = fixed(&cx, row(&cx, "k_IR")?, 0)?;
@@ -390,6 +406,7 @@ pub fn load(set: &RuleSet) -> Result<StarSheet> {
         greenhouse,
         moon_size,
         moon_slots,
+        ecosystem_density,
         k_sb,
         k_ir,
         region_divisor,

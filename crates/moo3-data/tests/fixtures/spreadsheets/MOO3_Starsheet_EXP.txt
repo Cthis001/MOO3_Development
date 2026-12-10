@@ -188,6 +188,15 @@ RowHeadingsStart
 -10	1
 -11	1
 TableEnd
+TableStart	PlanetEcosystemDensity
+ColumnHeadingsStart	0	1	2	3	4
+RowHeadingsStart
+very dense	0	1	2	3	4
+dense	1	2	3	4	5
+average	5	5	5	5	5
+sparse	5	4	3	2	1
+very sparse	4	3	2	1	0
+TableEnd
 TableStart	Constants
 ColumnHeadingsStart	Value
 RowHeadingsStart

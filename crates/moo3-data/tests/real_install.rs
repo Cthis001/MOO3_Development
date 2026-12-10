@@ -169,3 +169,27 @@ fn star_sheet_loads() {
         s.spectral["G2"].mass_upper["V"]
     );
 }
+
+#[test]
+fn homeworlds_load() {
+    use moo3_data::rules::homeworld::HomeworldKind;
+    let Some(install) = install() else { return };
+    let g = install.rules().unwrap().game_rules().unwrap();
+    let hw = &g.homeworlds;
+    for kind in HomeworldKind::ALL {
+        assert_eq!(hw.templates(kind).len(), 5, "{kind:?}");
+    }
+    let t = &hw.for_difficulty(HomeworldKind::Standard, 0)[0];
+    assert_eq!((t.regions.len(), t.gravity), (6, None));
+    assert_eq!(
+        hw.for_difficulty(HomeworldKind::Elder, 0)[0].regions.len(),
+        9
+    );
+    assert_eq!(hw.moons.len(), 21);
+    // The moon table's Temp column repeats each species' Temp_factor.
+    assert_eq!(
+        hw.moon(0).unwrap().temperature,
+        g.habitability[0].temperature_factor
+    );
+    assert_eq!(g.stars.ecosystem_density[2], (0, vec![6; 5]));
+}

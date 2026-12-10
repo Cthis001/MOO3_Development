@@ -59,8 +59,17 @@ fn systems_respect_the_tables() {
             assert!(b.temperature_index >= 6);
             assert!(p.moons.len() <= 5);
             moons += p.moons.len();
+            assert_eq!(b.regions.len(), usize::from(b.size));
+            for r in &b.regions {
+                assert!(r.terrain < 3 && (-2..=2).contains(&r.ecosystem));
+                // Fixture weights: biodiversity 0 never gives very dense,
+                // 4 never very sparse.
+                assert!(!(b.biodiversity == 0 && r.ecosystem == 2));
+                assert!(!(b.biodiversity == 4 && r.ecosystem == -2));
+            }
             for m in &p.moons {
                 assert!(m.size >= 1 && m.size <= b.size);
+                assert_eq!(m.regions.len(), usize::from(m.size));
             }
         }
         // Orbits are consecutive from the first.
@@ -85,12 +94,46 @@ fn interpolated_mass_stays_in_range() {
 }
 
 #[test]
+fn homeworlds_follow_template_and_species() {
+    use moo3_data::rules::homeworld::HomeworldKind;
+    use moo3_sim::system::{HomeworldSpecies, Planet};
+    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../moo3-data/tests/fixtures/spreadsheets");
+    let g = RuleSet::from_dir(&dir).unwrap().game_rules().unwrap();
+    let hab = &g.habitability[0];
+    let species = HomeworldSpecies {
+        habitability: hab,
+        gravity: 2,
+    };
+    let template = &g.homeworlds.for_difficulty(HomeworldKind::Standard, 2)[0];
+    let mut sys = generate(9, 1, StarMass::LowerBound).remove(0);
+    for i in 0..200 {
+        let mut rng = GameRng::stream(9, &[2, i]);
+        let p = Planet::homeworld(template, species, g.homeworlds.moon(0), 3, &mut rng);
+        let b = &p.body;
+        let dt = i64::from(b.temperature_index) - hab.temperature_factor;
+        let da = i64::from(b.atmosphere) - hab.atmosphere_factor;
+        assert!(dt.abs() <= 5 && da.abs() <= 5 && (dt, da) != (0, 0));
+        assert_eq!(b.gravity, 2, "template says species gravity");
+        assert_eq!(b.regions.len(), 5);
+        assert_eq!(b.regions[0].population, 4);
+        assert_eq!(p.moons.len(), 1);
+        if i == 0 {
+            sys.place_homeworld(&sheet(), p);
+        }
+    }
+    let hw = sys.planets.iter().find(|p| p.orbit == 3).unwrap();
+    assert!(hw.year > Fixed::ZERO && hw.body.regions[0].population == 4);
+    assert!(sys.planets.windows(2).all(|w| w[0].orbit < w[1].orbit));
+}
+
+#[test]
 fn golden_systems() {
     let h = stable_hash(&generate(42, 100, StarMass::LowerBound)[..]);
     assert_eq!(h, GOLDEN, "generation changed: {h:#x}");
 }
 
-const GOLDEN: u64 = 0x9de4_e93d_2314_359a;
+const GOLDEN: u64 = 0x096d_ccd6_a4c8_e393;
 
 /// On the shipped tables, when `MOO3_INSTALL_DIR` points at an install:
 /// every roll lands on a table entry and the spread looks like the game's.

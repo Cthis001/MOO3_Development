@@ -138,10 +138,18 @@ For each planet, at orbit `n`:
     `Temp_factor` and `Atmosphere_factor` (`habitability.txt`).
 24. **Year length** (`+0x70`, Earth years): `sqrt(a³ / M)` with `a` the
     orbit's AU value.
-25. **Regions** (`0x408e80`): for each of the `size` regions, a terrain
-    choice in `[0, 3)` and an ecosystem density drawn from a weighted list
-    built from `PlanetEcosystemDensity` (one column chosen by a planet
-    property, weights for density +2 to -2). Not mapped further yet.
+25. **Regions** (`0x408e80`): one region per size step. For each, an
+    ecosystem density is drawn by weight from `PlanetEcosystemDensity`,
+    column = the planet's biodiversity (the column comes from virtual
+    slot 25 of the `tPlanetBase` interface, `0x4090e0`, which returns
+    biodiversity at `+0x98`); rows are density +2 (very dense) to -2 (very
+    sparse). The weighted list (`0x4201c0` add, `0x420760` pick) inserts
+    each entry at the front and skips zero weights; with the threshold
+    constant `"0"` the pick is a plain roll in `[0, total)` walked in list
+    order. Then terrain in `[0, 3)`. Moons get regions the same way.
+
+    The planet constructor (`0x692ba0`) also rolls a value in `[0, 500)`
+    into `+0x9c` before anything else; probably the planet's picture.
 
 ## Moons (`0x4083a0`)
 
@@ -162,12 +170,42 @@ Up to 5 attempts, with 5 moon slots per planet:
     same clamp and temperature index as planets.
 30. The moon is stored as a satellite record (`0xb8` bytes) on the planet.
 
+## Homeworlds
+
+`0x405260` populates the galaxy: for each empire it picks a system
+(`0x406180`, scored by `0x405ff0` within a distance band), reads a
+homeworld template (`0x410c90`), builds the planet (`0x4106b0`) and its
+moons (`0x4116c0`).
+
+* **Template** (`HomeWorldDefault.txt`): the table by species family
+  (2 `GeodicHomeWorlds`, 3 `CybernetikHomeWorlds`, 19 `ElderHomeWorlds`,
+  others `StandardHomeWorlds`). The rows are split into five equal blocks,
+  one per difficulty level, and a row is drawn at random within the block;
+  the `Difficulty` column is read but not used. Per region, 7 columns from
+  `R1Terrain`: terrain, ecosystem density, fertility (read, unused), pop and
+  three DEA levels. Elder rows also set `MinTech`/`MaxTech`.
+* **Planet** (`0x4106b0`): size = `NumRegions`. Minerals and biodiversity
+  come from the race record when it has them (bytes `+6` < 6 and `+7` < 5),
+  else from the template. Gravity is the template's when at least 1, else
+  the species family's (a 21-entry table at `+0x5c` of the species
+  database). The temperature index and atmosphere are the species' ideal
+  (`Temp_factor`, `Atmosphere_factor`) plus `u - 5` and `v - 5` with `u`,
+  `v` in `[0, 11)`, rerolled while both are 0: a homeworld is never
+  perfect on both. Regions take terrain, ecosystem and population from the
+  template.
+* **Moons** (`0x4116c0`): `StandardHomeWorldMoons`, row = species family:
+  `NumMoons` copies, each with the row's gravity, biodiversity, minerals,
+  atmosphere, temperature index (`Temp`, equal to the species'
+  `Temp_factor`) and (terrain, density) regions.
+
 ## Still open
 
-* What the planet property choosing the `PlanetEcosystemDensity` column is,
-  and the region record's fields.
-* Homeworld set-up from `HomeWorldDefault.txt` (`0x410c90`), asteroid
-  belts (`AsteroidFieldProb`, `AsteroidSizeProbCum`) and nebulae
+* Where the race record's minerals/biodiversity bytes and the species
+  gravity table are loaded from; which orbit a homeworld takes (`HabRing`
+  probably); the small ecosystem tweak `0x4106b0` makes when a homeworld
+  has more than 3 regions; homeworld buildings (`*HomeWorldBuildings`).
+* What the terrain values mean.
+* Asteroid belts (`AsteroidFieldProb`, `AsteroidSizeProbCum`) and nebulae
   (`NebulaEffects`, `0x40eec0`).
 * Whether to keep the mass bug. Keeping it makes galaxies look like the
   original's; fixing it gives heavier stars, so larger planets, shorter
