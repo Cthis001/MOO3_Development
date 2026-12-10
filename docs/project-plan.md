@@ -85,7 +85,7 @@ Status: **Done**, **In progress**, Not started. PR numbers link the work.
 | 2.5 | First pass on `moo3.exe`: layout, class names, RNG, network layer ([`exe-first-pass.md`](reverse-engineering/exe-first-pass.md)), survey scripts in `tools/re/` | **Done** (#6) |
 | 2.6 | Ghidra: turn-processing order (`tGameStateProcessGameTurn`) ([`turn-and-multiplayer.md`](reverse-engineering/turn-and-multiplayer.md)) | **Done** (#8) |
 | 2.7 | Ghidra: command buffer format, encryption and message framing ([`turn-and-multiplayer.md`](reverse-engineering/turn-and-multiplayer.md)) | **Done** (#8) |
-| 2.7a | Ghidra: order (command) format, object IDs, espionage phases, aging-the-galaxy order, key generation ([`orders-espionage-aging.md`](reverse-engineering/orders-espionage-aging.md)) | **Done** (this PR) |
+| 2.7a | Ghidra: order (command) format, object IDs, espionage phases, aging-the-galaxy order, key generation ([`orders-espionage-aging.md`](reverse-engineering/orders-espionage-aging.md)) | **Done** (#9) |
 | 2.7b | Ghidra: economy formulas inside aging (production, growth, research) and names for the 104 command types | Not started |
 | 2.8 | Ghidra: combat rules via `tQuery_*` classes | Not started |
 | 2.9 | Ghidra: which code reads which spreadsheet columns | Not started |
