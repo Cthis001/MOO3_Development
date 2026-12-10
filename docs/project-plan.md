@@ -51,7 +51,7 @@ player's own install, without that class of bug.
 | Phase | Milestone | Exit criteria | Status |
 |---|---|---|---|
 | 0. Foundations | M0: workspace and CI | Crates, lints, 3-OS CI, soak run | **Done** (PR #1) |
-| 1. Understand the original | M1: original mapped | Install map, rules spec, data loader, exe first pass, Ghidra passes on turn order, command buffers, orders, espionage, aging, combat damage, column usage; economy formulas still to do | **In progress** |
+| 1. Understand the original | M1: original mapped | Install map, rules spec, data loader, exe first pass, Ghidra passes on turn order, command buffers, orders, espionage, aging, combat damage, column usage, economy formulas; still open: 2.7c, 2.10 to 2.13 | **In progress** |
 | 2. Core simulation | M2: a galaxy that lives | Galaxy, planets, population, economy, research and ship movement run for 1,000 turns headless from real data, deterministically | Not started |
 | 3. Conflict and politics | M3: full rules, AI vs AI | Space and ground combat, diplomacy, Senate, spies, events, victory; AI empires play a full game to the end headless | Not started |
 | 4. Multiplayer | M4: two PCs play a game | Command protocol, LAN discovery, direct IP, resume, drop-to-AI, desync detection, shared combat | Not started (design inputs from phase 1) |
@@ -86,7 +86,8 @@ Status: **Done**, **In progress**, Not started. PR numbers link the work.
 | 2.6 | Ghidra: turn-processing order (`tGameStateProcessGameTurn`) ([`turn-and-multiplayer.md`](reverse-engineering/turn-and-multiplayer.md)) | **Done** (#8) |
 | 2.7 | Ghidra: command buffer format, encryption and message framing ([`turn-and-multiplayer.md`](reverse-engineering/turn-and-multiplayer.md)) | **Done** (#8) |
 | 2.7a | Ghidra: order (command) format, object IDs, espionage phases, aging-the-galaxy order, key generation ([`orders-espionage-aging.md`](reverse-engineering/orders-espionage-aging.md)) | **Done** (#9) |
-| 2.7b | Ghidra: economy formulas inside aging (production, growth, research) and names for the 104 command types | Not started |
+| 2.7b | Ghidra: economy formulas: modifier stack, DEA capacity and output, population growth, migration ([`economy-formulas.md`](reverse-engineering/economy-formulas.md)) | **Done** (#11) |
+| 2.7c | Ghidra: government, tax and unrest formulas, research spending, names for the 104 command types | Not started |
 | 2.8 | Ghidra: combat rules via `tQuery_*` classes: fixed-point maths, shield/armor/hull damage order, weapon stat columns ([`combat-and-columns.md`](reverse-engineering/combat-and-columns.md)) | **Done** (#10); round loop and targeting still open |
 | 2.9 | Ghidra: which code reads which spreadsheet columns ([`combat-and-columns.md`](reverse-engineering/combat-and-columns.md)) | **Done** (#10) |
 | 2.10 | String tables (`wStrings.mob`, UTF-16) loader | Not started |
@@ -163,7 +164,7 @@ Status: **Done**, **In progress**, Not started. PR numbers link the work.
 
 ## 5. Next up
 
-1. Finish the Ghidra pass still open: 2.7b (economy formulas, command names).
+1. The main Ghidra passes are done. 2.7c (government, tax, research spending, command names) gets picked up when the sim needs it. 2.10 to 2.13 (string tables, ship designs, LAN test, rules checks) are still open.
 2. Write 4.1 (protocol design) and build 3.2 and 3.3 on it, so the sim is
    multiplayer-shaped before it grows.
 3. Then fill in the core sim (3.4 onward) from the data tables.

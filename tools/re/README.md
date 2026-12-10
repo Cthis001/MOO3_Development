@@ -22,6 +22,7 @@ Needs `pip install --user pefile capstone`.
 | `tagscan.py` | `python tagscan.py moo3.exe Spreadsheets.mob out/functions.tsv out/tag_usage.tsv` | Finds 8-character tags built from immediates in code and matches them to sheet rows and columns. |
 | `colstrings.py` | `python colstrings.py Spreadsheets.mob out/functions.tsv out/col_strings.tsv` | Matches sheet, table and column names to the strings each function references. |
 | `colreport.py` | `python colreport.py Spreadsheets.mob out/col_strings.tsv out/tag_usage.tsv` | Per-sheet summary (markdown) of which tables code names. |
+| `decomp_tags.py` | `python decomp_tags.py out/decomp_x.c > out/x_annot.c` | Shows 4-character ASCII immediates in decompiler output as text, so 8-character tag lookups are readable. |
 | `ptrscan.py` | `python ptrscan.py moo3.exe 91f654` | Finds every place a 32-bit pointer value appears in the image. |
 
 ## Ghidra (headless)
