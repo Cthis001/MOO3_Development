@@ -11,6 +11,7 @@ repository = "https://github.com/Cthis001/MOO3_Development"
 [workspace.dependencies]
 moo3-core = { path = "crates/moo3-core" }
 moo3-sim = { path = "crates/moo3-sim" }
+moo3-data = { path = "crates/moo3-data" }
 
 [workspace.lints.rust]
 # The original game's crashes are what this rewrite is fixing.

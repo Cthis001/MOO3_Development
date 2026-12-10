@@ -1,0 +1,16 @@
+"Synthetic fixture: lane levels and speeds."
+TableStart	StarLaneInfo
+ColumnHeadingsStart	ImproveToCost	DegradeToCost	TravelCost
+RowHeadingsStart
+1	700	100	60
+-1	0	500	-1
+0	300	200	100
+TableEnd
+TableStart	WarpSpeedMultipliers
+ColumnHeadingsStart	Multiplier
+RowHeadingsStart
+Offroad	5.0
+WarpLane	1.0
+Wormhole	0.5
+FudgeFactor	8.0
+TableEnd

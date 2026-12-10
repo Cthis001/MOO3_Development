@@ -1,0 +1,241 @@
+//! All of the original game's rule tables, parsed.
+//!
+//! [`RuleSet`] holds every spreadsheet file from `Spreadsheets.mob` in its
+//! generic form ([`Spreadsheet`]), so any table can be read today. The
+//! submodules add strongly typed views for the tables the simulation uses;
+//! [`RuleSet::game_rules`] builds all of them at once.
+//!
+//! Typed views are added table by table as the simulation needs them.
+//! Follow the pattern in [`galaxy`]: one struct per row, `-1` "not set"
+//! values turned into `Option`, and an error naming the file, table, row
+//! and column when the data does not fit.
+
+pub mod galaxy;
+pub mod habitability;
+pub mod race;
+pub mod star_lane;
+pub mod tech;
+
+use std::collections::BTreeMap;
+use std::io::{Read, Seek};
+use std::path::Path;
+
+use crate::error::{DataError, Result};
+use crate::mob::MobArchive;
+use crate::sheet::Spreadsheet;
+
+pub use galaxy::GalaxyConfiguration;
+pub use habitability::SpeciesHabitability;
+pub use race::Race;
+pub use star_lane::StarLaneRules;
+pub use tech::TechTree;
+
+/// Every rule spreadsheet, keyed by file name without extension.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct RuleSet {
+    /// Lower-cased stem -> sheet. A `BTreeMap` so iteration order is fixed.
+    sheets: BTreeMap<String, Spreadsheet>,
+}
+
+impl RuleSet {
+    /// Load every `.txt` file inside `Spreadsheets.mob`.
+    pub fn from_archive<R: Read + Seek>(archive: &mut MobArchive<R>) -> Result<Self> {
+        let entries: Vec<_> = archive
+            .files()
+            .filter(|e| e.name.to_ascii_lowercase().ends_with(".txt"))
+            .cloned()
+            .collect();
+        let mut set = Self::default();
+        for entry in entries {
+            let bytes = archive.read_entry(&entry)?;
+            let file_name = entry.name.rsplit(['/', '\\']).next().unwrap_or(&entry.name);
+            set.insert(Spreadsheet::parse(file_name, &bytes)?);
+        }
+        Ok(set)
+    }
+
+    /// Open `Spreadsheets.mob` at `path` and load it.
+    pub fn from_mob_file(path: impl AsRef<Path>) -> Result<Self> {
+        Self::from_archive(&mut MobArchive::open(path)?)
+    }
+
+    /// Load every `.txt` file in a folder, e.g. an extracted or modded copy
+    /// of the spreadsheets.
+    pub fn from_dir(dir: impl AsRef<Path>) -> Result<Self> {
+        let dir = dir.as_ref();
+        let mut paths: Vec<_> = std::fs::read_dir(dir)
+            .map_err(|e| DataError::io(dir, e))?
+            .filter_map(|e| e.ok().map(|e| e.path()))
+            .filter(|p| {
+                p.extension()
+                    .and_then(|x| x.to_str())
+                    .is_some_and(|x| x.eq_ignore_ascii_case("txt"))
+            })
+            .collect();
+        paths.sort(); // read_dir order is platform-dependent
+        let mut set = Self::default();
+        for path in paths {
+            let bytes = std::fs::read(&path).map_err(|e| DataError::io(&path, e))?;
+            let name = path
+                .file_name()
+                .map(|n| n.to_string_lossy().into_owned())
+                .unwrap_or_default();
+            set.insert(Spreadsheet::parse(&name, &bytes)?);
+        }
+        Ok(set)
+    }
+
+    /// Add or replace one sheet.
+    pub fn insert(&mut self, sheet: Spreadsheet) {
+        self.sheets.insert(stem_key(&sheet.name), sheet);
+    }
+
+    /// Sheet by file name, with or without `.txt`, ignoring case.
+    pub fn sheet(&self, name: &str) -> Option<&Spreadsheet> {
+        self.sheets.get(&stem_key(name))
+    }
+
+    /// Like [`sheet`](Self::sheet) but an error if missing.
+    pub fn require(&self, name: &str) -> Result<&Spreadsheet> {
+        self.sheet(name)
+            .ok_or_else(|| DataError::rules(name, "rule file is missing"))
+    }
+
+    /// All sheets in name order.
+    pub fn sheets(&self) -> impl Iterator<Item = &Spreadsheet> {
+        self.sheets.values()
+    }
+
+    pub fn len(&self) -> usize {
+        self.sheets.len()
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.sheets.is_empty()
+    }
+
+    /// Build every typed view.
+    pub fn game_rules(&self) -> Result<GameRules> {
+        Ok(GameRules {
+            galaxy_configurations: galaxy::load(self)?,
+            star_lanes: star_lane::load(self)?,
+            habitability: habitability::load(self)?,
+            races: race::load(self)?,
+            tech: tech::load(self)?,
+        })
+    }
+}
+
+fn stem_key(name: &str) -> String {
+    let lower = name.to_ascii_lowercase();
+    lower
+        .strip_suffix(".txt")
+        .map(str::to_owned)
+        .unwrap_or(lower)
+}
+
+/// The typed rules the simulation reads. Built by [`RuleSet::game_rules`].
+#[derive(Debug, Clone, PartialEq)]
+pub struct GameRules {
+    pub galaxy_configurations: Vec<GalaxyConfiguration>,
+    pub star_lanes: StarLaneRules,
+    pub habitability: Vec<SpeciesHabitability>,
+    pub races: Vec<Race>,
+    pub tech: TechTree,
+}
+
+/// `-1` is the tables' "not set" marker.
+pub(crate) fn opt(v: i64) -> Option<i64> {
+    (v != -1).then_some(v)
+}
+
+/// Helpers shared by the typed loaders: fetch a cell and convert it,
+/// producing an error that says exactly where the data is wrong.
+pub(crate) struct Ctx<'a> {
+    pub file: &'a str,
+    pub table: &'a crate::sheet::Table,
+}
+
+impl<'a> Ctx<'a> {
+    pub fn new(set: &'a RuleSet, file: &'a str, table: &str) -> Result<Self> {
+        Ok(Self {
+            file,
+            table: set.require(file)?.require(table)?,
+        })
+    }
+
+    fn bad(&self, row: &crate::sheet::Row, column: &str, what: &str, got: &str) -> DataError {
+        DataError::rules(
+            self.file,
+            format!(
+                "table {}, row {:?} (line {}), column {column}: expected {what}, got {got:?}",
+                self.table.name, row.key, row.line
+            ),
+        )
+    }
+
+    pub fn str(&self, row: &'a crate::sheet::Row, column: &str) -> Result<&'a str> {
+        Ok(self.table.require_cell(self.file, row, column)?.as_str())
+    }
+
+    /// Text cell that may be empty.
+    pub fn str_or_empty(&self, row: &'a crate::sheet::Row, column: &str) -> &'a str {
+        self.table
+            .column(column)
+            .and_then(|i| row.cell(i))
+            .map_or("", |c| c.as_str())
+    }
+
+    pub fn f64(&self, row: &'a crate::sheet::Row, column: &str) -> Result<f64> {
+        let c = self.table.require_cell(self.file, row, column)?;
+        c.as_f64()
+            .ok_or_else(|| self.bad(row, column, "a number", c.as_str()))
+    }
+
+    pub fn i64(&self, row: &'a crate::sheet::Row, column: &str) -> Result<i64> {
+        let c = self.table.require_cell(self.file, row, column)?;
+        c.as_i64()
+            .ok_or_else(|| self.bad(row, column, "an integer", c.as_str()))
+    }
+
+    /// Fixed-length integer list such as `"150,45,25"`.
+    pub fn ints<const N: usize>(
+        &self,
+        row: &'a crate::sheet::Row,
+        column: &str,
+    ) -> Result<[i64; N]> {
+        let c = self.table.require_cell(self.file, row, column)?;
+        c.as_i64_list()
+            .and_then(|v| <[i64; N]>::try_from(v).ok())
+            .ok_or_else(|| {
+                self.bad(
+                    row,
+                    column,
+                    &format!("{N} comma-separated integers"),
+                    c.as_str(),
+                )
+            })
+    }
+
+    /// Modifier list; `None` or empty means no modifiers.
+    pub fn modifiers(
+        &self,
+        row: &'a crate::sheet::Row,
+        column: &str,
+    ) -> Result<Vec<crate::modifier::Modifier>> {
+        let s = self.str_or_empty(row, column);
+        if s.is_empty() || s == "None" {
+            return Ok(Vec::new());
+        }
+        crate::modifier::parse_list(s).map_err(|e| self.bad(row, column, "modifiers", &e.item))
+    }
+}
+
+impl Ctx<'_> {
+    /// The row heading as an integer (tables keyed by level or index).
+    pub fn key_i64(&self, row: &crate::sheet::Row) -> Result<i64> {
+        crate::sheet::Cell(&row.key)
+            .as_i64()
+            .ok_or_else(|| self.bad(row, "(row heading)", "an integer", &row.key))
+    }
+}

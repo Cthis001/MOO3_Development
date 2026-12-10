@@ -1,0 +1,127 @@
+//! Rule loading on synthetic spreadsheets (see `tests/fixtures`).
+
+// Helpers outside #[test] fns may panic too: that is the failure report.
+#![allow(clippy::unwrap_used)]
+
+mod common;
+
+use common::{build_zip, fixture_sheets, ZipFile};
+use moo3_data::modifier::{Op, Value};
+use moo3_data::rules::galaxy::GalaxyMenu;
+use moo3_data::{MobArchive, RuleSet};
+
+fn fixture_rules() -> RuleSet {
+    let sheets = fixture_sheets();
+    let files: Vec<_> = sheets
+        .iter()
+        .map(|(name, data)| ZipFile::stored(name, data))
+        .collect();
+    let mut mob = MobArchive::from_bytes(build_zip(&files)).unwrap();
+    RuleSet::from_archive(&mut mob).unwrap()
+}
+
+#[test]
+fn loads_every_sheet_from_archive() {
+    let rules = fixture_rules();
+    assert_eq!(rules.len(), 5);
+    assert!(rules.sheet("starlane").is_some());
+    assert!(rules.sheet("StarLane.txt").is_some());
+    let hab = rules.sheet("habitability").unwrap();
+    assert_eq!(hab.tables.len(), 2);
+    assert_eq!(
+        hab.table("SomeOtherTable")
+            .unwrap()
+            .get("x", "A")
+            .unwrap()
+            .as_i64(),
+        Some(1)
+    );
+}
+
+#[test]
+fn archive_and_folder_give_same_result() {
+    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/spreadsheets");
+    let from_dir = RuleSet::from_dir(&dir).unwrap();
+    // The folder copy has LF endings and the archive CRLF; parsing ignores
+    // that, so the results must match exactly.
+    assert_eq!(from_dir, fixture_rules());
+}
+
+#[test]
+fn typed_rules() {
+    let g = fixture_rules().game_rules().unwrap();
+
+    assert_eq!(g.galaxy_configurations.len(), 3, "blank separator skipped");
+    let spiral = &g.galaxy_configurations[0];
+    assert_eq!(spiral.name, "Test Spiral, Tiny");
+    assert_eq!(spiral.key, "A");
+    assert_eq!(spiral.menu, GalaxyMenu::Shape);
+    assert_eq!(spiral.stars.unwrap().total, 40);
+    assert_eq!(spiral.arms.unwrap().arms, 2);
+    assert_eq!(spiral.lanes, None);
+    assert_eq!(spiral.distances.sprinkle_radius, Some(90));
+    assert_eq!(spiral.distances.min_lane_separation, None);
+    assert_eq!(spiral.initial_zoom, Some(1.0));
+    assert_eq!(spiral.offroad.unwrap().long_max_per_star, 2);
+    let lanes = &g.galaxy_configurations[2];
+    assert_eq!(lanes.menu, GalaxyMenu::StarLanes);
+    assert_eq!(lanes.stars, None);
+    assert_eq!(lanes.lanes.unwrap().max_distance, 50);
+    assert_eq!(lanes.initial_zoom, None);
+    assert_eq!(lanes.offroad, None);
+
+    let levels: Vec<_> = g.star_lanes.levels.iter().map(|l| l.level).collect();
+    assert_eq!(levels, [-1, 0, 1], "sorted by level");
+    assert_eq!(g.star_lanes.levels[0].travel_cost, None);
+    assert_eq!(g.star_lanes.speed.wormhole, 0.5);
+
+    assert_eq!(g.habitability[1].name, "Fixturians");
+    assert_eq!(g.habitability[1].temperature_factor, 90);
+
+    let race = &g.races[0];
+    assert_eq!(race.name, "TESTRACE");
+    assert_eq!(race.modifiers.len(), 3);
+    assert_eq!(race.modifiers[2].op, Op::Mul);
+    assert_eq!(race.bio_food, None, "blank trailing columns allowed");
+    assert_eq!(g.races[1].ui_species, None);
+    assert_eq!(g.races[1].techs, Some(50));
+
+    assert_eq!(g.tech.schools[0].type_id, "TS");
+    assert_eq!(
+        g.tech.field("Fixtr").unwrap().research_cost_exponent_base,
+        1.25
+    );
+    let lab = g.tech.application("TstLab01").unwrap();
+    assert_eq!(lab.requires.len(), 2);
+    assert_eq!(lab.requires[1].level, 5);
+    assert_eq!(lab.sort_tags, ["Planet"]);
+    assert_eq!(lab.global_modifiers.len(), 1);
+    assert_eq!(lab.values[1].op, Op::AtLeast);
+    assert_eq!(lab.values[2].value, Value::Range(-3.0, 2.0));
+    assert!(g
+        .tech
+        .application("TstPlate")
+        .unwrap()
+        .global_modifiers
+        .is_empty());
+}
+
+#[test]
+fn bad_data_is_reported_with_location() {
+    let mut rules = fixture_rules();
+    let text =
+        "TableStart\tStarLaneInfo\nColumnHeadingsStart\tImproveToCost\tDegradeToCost\tTravelCost\n\
+RowHeadingsStart\n0\t100\tlots\t50\nTableEnd\n";
+    rules.insert(moo3_data::Spreadsheet::parse_str("StarLane.txt", text).unwrap());
+    let err = rules.game_rules().unwrap_err().to_string();
+    assert!(
+        err.contains("StarLane") && err.contains("DegradeToCost") && err.contains("lots"),
+        "{err}"
+    );
+}
+
+#[test]
+fn missing_file_is_reported() {
+    let err = RuleSet::default().game_rules().unwrap_err().to_string();
+    assert!(err.contains("GalaxyConfigurations"), "{err}");
+}

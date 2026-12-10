@@ -1,0 +1,12 @@
+TableStart	PlanetHabitability		
+ColumnHeadingsStart	Atmosphere_factor	Temp_factor	Race_Name
+RowHeadingsStart			
+0	50	40	Testoids
+1	20	90	Fixturians
+TableEnd			
+TableStart	SomeOtherTable
+ColumnHeadingsStart	A
+RowHeadingsStart
+
+x	1
+TableEnd

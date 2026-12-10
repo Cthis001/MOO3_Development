@@ -1,0 +1,9 @@
+	Synthetic fixture. Values are made up; only the layout matches the game.
+TableStart	GalaxyConfigurations			
+ColumnHeadingsStart	Key	Num_Stars	Arm_Descript	Starlane_Descript	Chance_Descript	Distances	Specials	UI_Menu	Init_Zoom	String_Tag	OffRoad_Lanes
+RowHeadingsStart			
+"Test Spiral, Tiny"	A	"40,50,30"	"2,5,10,300,1,0"	"-1,-1"	"-1,-1,-1,-1"	"20,50,90,8,-1"	"10,2"	0	1.00	TESTGAL1	"30,40,50,1,1,2"
+"Test Blob"	B	"25,0,100"	"0,0,0,0,0,0"	"-1,-1"	"-1,-1,-1,-1"	"0,60,60,8,-1"	"10,2"	0	0.75	TESTGAL2	"30,40,50,1,1,2"
+				
+"Test Lanes, Some"	C	"-1,-1,-1"	"-1,-1,-1,-1,-1,-1"	"4,50"	"100,80,25,3"	"-1,-1,-1,-1,5"	"10,2"	1	-1.00	TESTGAL3	"-1,-1,-1,-1,-1,-1"
+TableEnd			

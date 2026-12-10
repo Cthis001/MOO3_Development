@@ -7,10 +7,15 @@ name = "moo3-core"
 version = "0.1.0"
 
 [[package]]
+name = "moo3-data"
+version = "0.1.0"
+
+[[package]]
 name = "moo3-headless"
 version = "0.1.0"
 dependencies = [
  "moo3-core",
+ "moo3-data",
  "moo3-sim",
 ]
 
@@ -19,4 +24,5 @@ name = "moo3-sim"
 version = "0.1.0"
 dependencies = [
  "moo3-core",
+ "moo3-data",
 ]

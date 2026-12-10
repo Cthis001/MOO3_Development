@@ -9,6 +9,7 @@ repository.workspace = true
 
 [dependencies]
 moo3-core.workspace = true
+moo3-data.workspace = true
 
 [lints]
 workspace = true
