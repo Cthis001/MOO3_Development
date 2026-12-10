@@ -270,6 +270,13 @@ choice about. Decide once and record it in code.
    readme +15% vs data ×1.25. Data wins.
 6. Several unused or obsolete tables are still shipped (`DevelopmentPlans`
    says one table "is no longer in use").
+7. `unrest.txt` and the exe disagree in three places (found in Ghidra pass 7,
+   [`government-unrest-research.md`](../reverse-engineering/government-unrest-research.md)):
+   military *under*-spending reuses `UnrestPerExcess` and so lowers unrest
+   instead of using `UnrestPerDeficit`; the `Societal Corruption` row is
+   zeroed in code; the `TechAdvance` row ("formula in code") has no handler.
+   Proposed decision: follow the sheet for under-spending, keep the other two
+   as the exe does (off), and say so in the in-game help.
 
 ## Not confirmed (needs a test in the original, or disassembly)
 
