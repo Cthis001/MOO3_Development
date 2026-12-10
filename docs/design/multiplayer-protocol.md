@@ -1,0 +1,259 @@
+# Multiplayer protocol design
+
+Plan item 4.1. This is the design the multiplayer crates (4.2 to 4.10) are
+built against. It keeps what worked in the original (deterministic lockstep
+on per-turn order buffers, commit before reveal, the host as relay) and fixes
+what did not (a guessable XOR "key", no desync check, the game ending for
+everyone when the host leaves).
+
+Background: [`turn-and-multiplayer.md`](../reverse-engineering/turn-and-multiplayer.md)
+and [`orders-espionage-aging.md`](../reverse-engineering/orders-espionage-aging.md).
+
+## Goals
+
+1. Up to 8 human players (32 empire slots in total, the rest AI) over LAN
+   and direct IP; internet play through a relay later (4.9).
+2. Simultaneous turns: everyone plans at once, then all orders resolve
+   together.
+3. Nobody can see an opponent's orders before committing their own.
+4. Every machine computes the same game. A divergence is detected the same
+   turn and repaired without ending the game.
+5. A player who drops is handed to the AI and can rejoin. Losing the host
+   does not end the game.
+6. Resume from any save, with the host sending the save to clients.
+
+Non-goal: hiding game state from a modified client. Like the original, every
+machine simulates the whole galaxy, so fog of war is enforced by the
+frontend, not the network. A host-authoritative mode that only sends each
+player what they can see would fix that, and is listed under "Later".
+
+## Model: deterministic lockstep on turns
+
+The simulation is a pure function:
+
+```text
+state(turn N+1) = advance(state(turn N), orders of every empire for turn N)
+```
+
+Only orders cross the network, never game state (except to repair a desync
+or to bring a joining player up to date). For that to work, `advance` must
+give bit-identical results on Windows, macOS and Linux, on any CPU.
+
+### Determinism rules for `moo3-sim`
+
+These are binding for all sim code and are checked in review.
+
+| Rule | Why |
+|---|---|
+| Game quantities are fixed point (48.16 in an `i64`, as in the original), not `f32`/`f64`. | Float results can differ with compiler flags, fused multiply-add and library maths (`sin`, `sqrt`, `powf`). Integer maths cannot. |
+| Floats are allowed only in presentation (frontend, logs) and in one-off setup code whose result is rounded to fixed point before it enters the state. | Keeps any float difference out of the state. |
+| No `HashMap`/`HashSet` iteration in the sim; use `BTreeMap`, `Vec` or sorted keys. | Hash iteration order is randomised per process. |
+| No clock, OS RNG, thread scheduling or file system access inside `advance`. | Each would differ between machines. |
+| Every random draw comes from the game state's RNG streams (below). | |
+| Empires are processed in phases across all empires (phase 1 for every empire, then phase 2, ...), never one empire start-to-finish, and orders within a phase are applied in a defined order (below). | Results must not depend on slot number by accident. The original did the same. |
+| Parallel code may only compute values that are then combined in a fixed order. | |
+
+Current code that needs adjusting under these rules: `GameRng::next_f64` /
+`range_f64` and `math::Vec2` use `f64`. They are fine for galaxy layout only
+if positions are rounded to fixed point before being stored; that change is
+part of 3.1 and 3.2.
+
+### Random number streams
+
+The game state holds one master seed. Each subsystem draws from its own
+stream derived from `(master seed, turn, subsystem id, object id)`, for
+example combat in system 17 on turn 40 gets its own generator. Adding a
+draw in one place then cannot shift the numbers used anywhere else. The
+original approached the same goal with its 3,072-byte per-turn random table
+indexed by combat id.
+
+The state hash (below) includes the master seed and the turn, so a stream
+mismatch shows up as a desync, not as silent drift.
+
+## Commands
+
+Every action a player or the AI can take is a `Command` value (plan item
+3.3). There is no other way to change the game.
+
+* A command names its target by a stable object handle (empire, kind,
+  index, generation), like the original's 32-bit IDs. A command whose target
+  no longer exists, or whose generation does not match, is dropped and
+  reported, never applied to the wrong object.
+* Commands are validated when applied (owner check, affordability, range),
+  on every machine, with the same result. A client cannot do anything the
+  rules do not allow, whatever it sends.
+* Order of application within a turn: by phase, then by empire slot, then
+  by the order the player issued them. Commands that replace earlier ones of
+  the same kind (the original's "same order" rule in its 104-entry command
+  table) are collapsed when the buffer is built, before it is committed.
+* The AI produces the same `Command` values as a human, from the state at
+  the start of the turn, inside `advance`. Because the AI is part of the
+  deterministic sim, AI orders are never sent over the network: every
+  machine computes them. A dropped human's empire is switched to the AI by
+  a `SetController` command, which every machine applies at the same turn.
+
+A turn's orders for one empire are a `CommandBuffer`:
+
+```text
+CommandBuffer { empire: u8, turn: u32, commands: Vec<Command> }
+```
+
+## Turn flow
+
+```text
+          planning                  commit           reveal          resolve
+client  ── build orders ──▶ Commit(hash) ──▶   ◀── RevealRequest   
+                                              Reveal(buffer, salt) ──▶
+host    ── collects Commits ── all in? ──▶ RevealRequest to all ──▶ checks
+                                              ──▶ TurnOrders(all buffers + salts)
+all     ────────────────────────────────────────────────▶ advance() ──▶ StateHash
+host    ── compares hashes ──▶ TurnOk or Desync
+```
+
+1. **Planning.** Each player edits orders locally. Nothing is sent. A
+   player can mark "turn done" and undo it until the commit deadline.
+2. **Commit.** On "turn done" the client sends
+   `Commit { turn, empire, hash }` with `hash = SHA-256(encode(buffer) ||
+   salt)` and a fresh 32-byte random `salt`. The host forwards each commit to
+   everyone, so the host is bound by its own commit too.
+3. **Reveal.** When the host holds a commit for every human empire still in
+   the game (or the turn timer runs out, see "Dropped players"), it sends
+   `RevealRequest { turn }`. Each client answers
+   `Reveal { turn, empire, buffer, salt }`. Once commits are in, revealing
+   gives no one an advantage, since commits cannot change.
+4. **Distribute.** The host checks every reveal against its commit and
+   broadcasts `TurnOrders { turn, buffers, salts }`. Each client checks
+   every hash again itself, so a cheating host is caught too.
+5. **Resolve.** Every machine runs `advance`. Real-time space combat, when
+   players choose to fight it themselves, happens inside this step (see
+   "Combat").
+6. **Verify.** Every machine sends `StateHash { turn, hash }` of the new
+   state. The host compares them and broadcasts `TurnOk { turn }`, or
+   starts desync repair.
+
+The host is a player like any other. Its own commit goes out to the others
+before any reveal, so it gains nothing from being the relay.
+
+## State hash and desync repair (4.2)
+
+* `hash = SHA-256(canonical encoding of the whole game state)`. Canonical
+  means fields in a fixed order, maps sorted by key, no padding or pointers.
+  The save-game encoding is the canonical encoding, so the hash is simply
+  the hash of the save bytes.
+* Alongside the full hash, each machine keeps per-subsystem hashes
+  (galaxy, each empire, fleets, RNG streams) for the last few turns, so a
+  desync report can say where the states diverged.
+* On a mismatch the host's state is taken as correct (a majority vote can be
+  added later; with 2 players there is no majority). The host pauses the
+  game, sends `Resync { turn, save }` to the machines that differ, and they
+  load it and continue. Both sides write a desync report (subsystem hashes,
+  the turn's orders, build id) to a local folder so the bug can be replayed
+  from a save and fixed.
+* CI runs the multiplayer soak test (4.10) on all three OSes and compares
+  hashes across them, which catches platform differences before players do.
+
+## Combat inside a turn (4.8)
+
+The original runs real-time tactical combat inside the turn, between
+"find battles" and bombardment. Our options:
+
+* **Auto-resolve** (default and first to ship): combat is part of
+  `advance` and needs no network traffic.
+* **Played battles**: the players in a battle play it out in real time;
+  everyone else waits or watches. This runs as a nested lockstep: a fixed
+  simulation tick (start with 10 ticks a second), each participant sends its
+  inputs for tick `t + d` (input delay `d`, about 100 ms), and the tick only
+  runs once every participant's inputs for it are in. The battle result is
+  then part of the turn, and the state hash covers it. A player who drops
+  mid-battle is handed to the AI for the rest of the battle (the original's
+  `SCbtDCon` event).
+
+## Dropped players, rejoin and host migration (4.6, 4.7)
+
+* **Drop**: if a client stops responding (no traffic for 15 s; heartbeats
+  every 2 s), the host broadcasts `PlayerLeft { empire }`. If that empire
+  has not committed this turn, the AI computes its orders for this turn, and
+  `SetController(AI)` takes effect from this turn on every machine.
+* **Rejoin**: the player connects, the host sends `Resync` with the save at
+  the start of the current turn plus the orders already committed, and a
+  `SetController(Human)` command applies next turn.
+* **Turn timer** (optional lobby setting): players who have not committed
+  when it runs out are treated as "no new orders" for that turn, not as
+  dropped.
+* **Host migration**: every machine already has the full state and the
+  list of player addresses (sent by the host at game start and on every
+  join). When the host drops, the connected player with the lowest empire
+  slot becomes host, the others connect to it, and the turn restarts from
+  the commit step with the last agreed state. If that player is not
+  reachable (NAT), the next lowest is tried. An eliminated host stays
+  connected as an observer and keeps hosting.
+* **Resume from save**: the host loads the save and sends it with
+  `Resync`; each player re-takes their empire in the lobby.
+
+## Transport and wire format (4.3)
+
+* TCP with `TCP_NODELAY`, default port 25711 (same as the original, so
+  existing firewall rules keep working). LAN discovery (4.4) by UDP
+  broadcast on the same port number.
+* Star topology through the host. Clients only talk to the host.
+* Every message is a frame: `u32 length` (little-endian, limit 64 MiB for
+  saves, 1 MiB for anything else), then `u16 message type`, then the body.
+* Bodies use our own explicit little-endian encoding, written by hand like
+  the data readers, with no general serialisation framework: integers
+  fixed-width, strings as `u32 length + UTF-8`, lists as `u32 count +
+  items`. A decoder never trusts a length beyond the frame.
+* Saves sent in `Resync` are compressed.
+
+### Handshake
+
+The first message on a new connection is
+`Hello { protocol: u16, build: [u8; 32], data: [u8; 32], name }`:
+
+* `protocol`: wire format version; must match.
+* `build`: hash of the game build; must match, since the sim code is part
+  of the protocol.
+* `data`: hash of the rule files read from the player's own install
+  (`Spreadsheets.mob`, ship designs, string tables that affect rules).
+  Every player reads their own copy of the original game, so a modded or
+  different version would desync on turn 1. A mismatch is refused with a
+  message naming the file that differs.
+
+### Messages
+
+| Type | Direction | Body |
+|---|---|---|
+| `Hello` / `Welcome` / `Refused` | C→H / H→C | versions and hashes; assigned client id; reason |
+| `LobbyState` | H→all | settings, slots, who is ready |
+| `LobbyChoice` | C→H | empire, race, ready flag |
+| `StartGame` | H→all | game settings, seed, player address list |
+| `Commit` | C→H→all | turn, empire, SHA-256 hash |
+| `RevealRequest` | H→all | turn |
+| `Reveal` | C→H | turn, empire, command buffer, salt |
+| `TurnOrders` | H→all | turn, every revealed buffer and salt |
+| `StateHash` | C→H | turn, full hash, subsystem hashes |
+| `TurnOk` | H→all | turn |
+| `Resync` | H→C | turn, compressed save, committed orders |
+| `PlayerLeft` / `PlayerJoined` | H→all | empire |
+| `Chat` | C→H→recipients | recipients (all, allies, enemies, one empire), text |
+| `Heartbeat` | both | sequence number, for latency display and drop detection |
+| `BattleInput` / `BattleTick` | C→H→participants | played-battle lockstep (4.8) |
+| `HostChange` | new H→all | new host's empire slot |
+
+Chat is routed by the host to the listed recipients only.
+
+## Dependencies this design needs
+
+* `sha2` (SHA-256) for commits and state hashes. Small, widely used, pure
+  Rust. Commit hashing needs a real cryptographic hash; using the same one
+  for state hashes keeps one dependency.
+* A random source for commit salts: `getrandom`, used only in the network
+  layer, never in the sim.
+* A compression crate for `Resync` saves (`miniz_oxide`, pure Rust).
+
+## Later
+
+* Internet relay and NAT traversal to replace GameSpy (4.9).
+* Host-authoritative mode for anti-cheat (send each player only what they
+  can see). Costs: the host must run the whole sim and send per-player
+  views; desync detection becomes moot.
+* Spectators.

@@ -115,7 +115,7 @@ Status: **Done**, **In progress**, Not started. PR numbers link the work.
 
 | ID | Deliverable | Status |
 |---|---|---|
-| 4.1 | Protocol design doc: lockstep, command buffers, commit/reveal of orders, hashing | Not started (needs 2.7) |
+| 4.1 | Protocol design doc: lockstep, command buffers, commit/reveal of orders, hashing ([`multiplayer-protocol.md`](design/multiplayer-protocol.md)) | **Done** (#15) |
 | 4.2 | Desync detection: state hash and RNG draw counter compared every turn | Not started |
 | 4.3 | Transport crate: TCP host/client, `TCP_NODELAY`, versioned messages | Not started |
 | 4.4 | LAN discovery and direct IP join | Not started |
