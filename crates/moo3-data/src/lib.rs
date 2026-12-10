@@ -13,6 +13,7 @@
 //!   cells (`"GndCombt = 3, MeansWar += 2, mPopGrow *= 1.1"`).
 //! * [`rules`]: [`RuleSet`] holds every parsed spreadsheet and offers
 //!   strongly typed views of the tables the simulation uses so far.
+//! * [`ships`]: the premade ship designs (`.shp`) in `Ships.mob`.
 //! * [`strings`]: the UTF-16 display-text tables in `wStrings.mob`.
 //! * [`install`]: finds the files inside an install folder.
 //!
@@ -26,6 +27,7 @@ pub mod mob;
 pub mod modifier;
 pub mod rules;
 pub mod sheet;
+pub mod ships;
 pub mod strings;
 pub mod text;
 
@@ -34,4 +36,5 @@ pub use install::Install;
 pub use mob::MobArchive;
 pub use rules::RuleSet;
 pub use sheet::{Cell, Row, Spreadsheet, Table};
+pub use ships::{ShipDesign, ShipDesigns};
 pub use strings::{StringTable, Strings};

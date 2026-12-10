@@ -115,3 +115,27 @@ fn string_tables_parse() {
     assert_eq!(govs.len(), 11);
     assert_eq!(govs[1], "Despotism");
 }
+
+#[test]
+fn ship_designs_parse() {
+    use moo3_data::ships::Item;
+    let Some(install) = install() else { return };
+    let designs = install.ship_designs().unwrap();
+    assert_eq!(designs.len(), 19, "GOG v1.25 ships 19 premade designs");
+    assert_eq!(designs.in_folder("General").count(), 8);
+    assert_eq!(designs.in_folder("New Orions").count(), 11);
+    let scout = designs.get("Ships/General/Scout Ship.shp").unwrap();
+    assert_eq!(scout.name, "Scout Ship");
+    let guardian = designs.get("Ships/New Orions/Guardian.shp").unwrap();
+    assert_eq!(guardian.hull.as_str(), "TAHULL13");
+    let racks = guardian
+        .items
+        .iter()
+        .filter(|c| matches!(c.item, Item::MissileRack { .. }))
+        .count();
+    assert_eq!(racks, 2);
+    for (path, d) in designs.iter() {
+        eprintln!("{path}: {:?}, {} items", d.name, d.items.len());
+        assert_eq!(d.frame.len(), 4, "{path}");
+    }
+}

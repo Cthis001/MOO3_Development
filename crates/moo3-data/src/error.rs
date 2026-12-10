@@ -36,6 +36,12 @@ pub enum DataError {
     Rules { file: String, message: String },
     /// A text file cannot be decoded.
     Text { file: String, message: String },
+    /// A binary data file is malformed; `offset` is where reading stopped.
+    Binary {
+        file: String,
+        offset: usize,
+        message: String,
+    },
 }
 
 impl DataError {
@@ -81,6 +87,11 @@ impl fmt::Display for DataError {
             Self::Rules { file, message } | Self::Text { file, message } => {
                 write!(f, "{file}: {message}")
             }
+            Self::Binary {
+                file,
+                offset,
+                message,
+            } => write!(f, "{file}, offset 0x{offset:x}: {message}"),
         }
     }
 }

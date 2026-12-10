@@ -4,6 +4,7 @@ use std::path::{Path, PathBuf};
 
 use crate::error::{DataError, Result};
 use crate::rules::RuleSet;
+use crate::ships::ShipDesigns;
 use crate::strings::Strings;
 
 /// Environment variable naming the install folder. Tools and the real-data
@@ -76,6 +77,16 @@ impl Install {
     /// Load every rule table.
     pub fn rules(&self) -> Result<RuleSet> {
         RuleSet::from_mob_file(self.spreadsheets_mob())
+    }
+
+    /// `GameData/Common/Ships.mob`, the premade ship designs.
+    pub fn ships_mob(&self) -> PathBuf {
+        self.path(&["GameData", "Common", "Ships.mob"])
+    }
+
+    /// Load every premade ship design.
+    pub fn ship_designs(&self) -> Result<ShipDesigns> {
+        ShipDesigns::from_mob_file(self.ships_mob())
     }
 
     /// `GameData/<language>/wStrings.mob`. The GOG release only has
