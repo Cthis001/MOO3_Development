@@ -102,7 +102,7 @@ Status: **Done**, **In progress**, Not started. PR numbers link the work.
 | 3.1 | Galaxy generation from real `GalaxyConfigurations` and `StarLane` presets | Partly done (#4: config from data, placeholder generator) |
 | 3.2 | Turn pipeline with the original phase order and a per-turn state hash | **Done** (#16): phases are placeholders until 3.4 onward fill them; golden hash checked on all three OSes |
 | 3.3 | Command model: every player and AI action is a serialisable command | **Done** (#16): first commands only (controller, name, resign); the enum grows with each system |
-| 3.4 | Systems, planets, moons, habitability, homeworld setup | Not started |
+| 3.4 | Systems, planets, moons, habitability, homeworld setup ([`star-system-generation.md`](reverse-engineering/star-system-generation.md)) | Partly done (#17): stars, planets and moons ported from the original (`moo3_sim::system`); planet regions, habitability, homeworlds, asteroids and nebulae still open |
 | 3.5 | Population growth and species | Not started |
 | 3.6 | Economy: DEAs, production, overdrive bands, budget, interest | Not started |
 | 3.7 | Research and tech tree | Not started |

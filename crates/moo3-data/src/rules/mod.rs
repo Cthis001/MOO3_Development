@@ -14,6 +14,7 @@ pub mod galaxy;
 pub mod habitability;
 pub mod race;
 pub mod star_lane;
+pub mod starsheet;
 pub mod tech;
 
 use std::collections::BTreeMap;
@@ -28,6 +29,7 @@ pub use galaxy::GalaxyConfiguration;
 pub use habitability::SpeciesHabitability;
 pub use race::Race;
 pub use star_lane::StarLaneRules;
+pub use starsheet::StarSheet;
 pub use tech::TechTree;
 
 /// Every rule spreadsheet, keyed by file name without extension.
@@ -122,6 +124,7 @@ impl RuleSet {
             habitability: habitability::load(self)?,
             races: race::load(self)?,
             tech: tech::load(self)?,
+            stars: starsheet::load(self)?,
         })
     }
 }
@@ -142,6 +145,8 @@ pub struct GameRules {
     pub habitability: Vec<SpeciesHabitability>,
     pub races: Vec<Race>,
     pub tech: TechTree,
+    /// Star and planet generation tables.
+    pub stars: StarSheet,
 }
 
 /// `-1` is the tables' "not set" marker.

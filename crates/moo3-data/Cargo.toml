@@ -7,10 +7,11 @@ rust-version.workspace = true
 publish = false
 repository.workspace = true
 
-# No dependencies on purpose: the .mob archives are uncompressed ZIPs and the
-# rule tables are plain text, so a small reader we own is simpler to audit
-# than a general ZIP crate.
+# No outside dependencies on purpose: the .mob archives are uncompressed ZIPs
+# and the rule tables are plain text, so a small reader we own is simpler to
+# audit than a general ZIP crate. moo3-core supplies the fixed-point type.
 [dependencies]
+moo3-core.workspace = true
 
 [lints]
 workspace = true

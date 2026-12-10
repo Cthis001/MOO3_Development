@@ -14,8 +14,10 @@ pub mod command;
 pub mod empire;
 pub mod galaxy;
 pub mod state;
+pub mod system;
 
 pub use command::{Command, CommandBuffer, Issuer};
 pub use empire::{Controller, Empire, EmpireSetup};
 pub use galaxy::{Galaxy, GalaxyConfig, Star};
 pub use state::{GameState, Phase, Rejected, Rejection, StateHash, TurnReport};
+pub use system::{StarMass, StarSystem};

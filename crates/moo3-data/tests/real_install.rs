@@ -139,3 +139,33 @@ fn ship_designs_parse() {
         assert_eq!(d.frame.len(), 4, "{path}");
     }
 }
+
+#[test]
+fn star_sheet_loads() {
+    use moo3_core::Fixed;
+    let Some(install) = install() else { return };
+    let rules = install.rules().unwrap();
+    let s = moo3_data::rules::starsheet::load(&rules).unwrap();
+    assert_eq!(s.luminosity_class.limit, 81);
+    assert_eq!(s.neighbour_classes["V"], ("IV".into(), "VI".into()));
+    assert_eq!(
+        s.spectral["G2"].temperature,
+        s.spectral["G2"].temperature.max(1)
+    );
+    assert!(s.spectral["G2"].luminosity.contains_key("V"));
+    assert_eq!(s.orbits.len(), 10);
+    assert_eq!(s.orbits[2].au, Fixed::from_int(1));
+    assert_eq!(s.planet_size.len(), 13);
+    assert_eq!(s.atmosphere_factor.len(), 12);
+    assert_eq!(s.greenhouse.len(), 12);
+    assert_eq!(s.moon_size.len(), 12);
+    assert_eq!(s.k_sb, Fixed::parse_decimal("8.84").unwrap());
+    assert_eq!(s.region_divisor, 505);
+    eprintln!(
+        "G2: {} K, V luminosity {}, mass {}..{}",
+        s.spectral["G2"].temperature,
+        s.spectral["G2"].luminosity["V"],
+        s.spectral["G2"].mass_lower["V"],
+        s.spectral["G2"].mass_upper["V"]
+    );
+}
