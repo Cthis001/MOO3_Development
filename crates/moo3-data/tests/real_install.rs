@@ -55,6 +55,16 @@ fn every_rule_table_parses() {
         }
     }
     assert!(tables >= 590, "expected about 599 tables, got {tables}");
+    for s in rules.sheets() {
+        for t in &s.tables {
+            assert!(
+                !t.name.is_empty(),
+                "{}: unnamed table at line {}",
+                s.name,
+                t.line
+            );
+        }
+    }
 }
 
 #[test]

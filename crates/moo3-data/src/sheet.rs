@@ -287,7 +287,13 @@ impl Parser {
             match state {
                 State::Outside => match head {
                     "TableStart" => {
-                        let name = cells.get(1).cloned().unwrap_or_default();
+                        // Usually the next cell, but some files leave an
+                        // empty cell first (`TableStart\t\tMiscParams`).
+                        let name = cells[1..]
+                            .iter()
+                            .find(|c| !c.is_empty())
+                            .cloned()
+                            .unwrap_or_default();
                         current = Some(Table {
                             name,
                             columns: Vec::new(),
@@ -433,6 +439,28 @@ TableEnd\r\n";
     fn rejects_missing_headings() {
         let e = Spreadsheet::parse_str("x.txt", "TableStart\tA\nrow\t1\nTableEnd\n").unwrap_err();
         assert!(e.to_string().contains("ColumnHeadingsStart"), "{e}");
+    }
+
+    #[test]
+    fn table_name_may_follow_an_empty_cell() {
+        // As in the shipped bonustables.txt and unrest.txt.
+        let text = "TableStart\t\tMiscParams\t\t\n\
+ColumnHeadingsStart\tUnicode\tAMB\n\
+RowHeadingsStart\t\t\n\
+A_MF\tGCMNA_MF\t0\n\
+TableEnd\t\t\n\
+TableStart\t\tOther\t\n\
+ColumnHeadingsStart\tX\n\
+RowHeadingsStart\n\
+r\t1\n\
+TableEnd\n";
+        let s = Spreadsheet::parse_str("bonustables.txt", text).unwrap();
+        assert!(s.warnings.is_empty(), "{:?}", s.warnings);
+        assert_eq!(
+            s.table("MiscParams").unwrap().get("A_MF", "AMB"),
+            Some(Cell("0"))
+        );
+        assert!(s.table("Other").is_some());
     }
 
     #[test]
