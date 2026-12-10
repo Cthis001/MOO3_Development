@@ -49,3 +49,4 @@ Then, from `tools/re/ghidra`:
 | `FunctionIndex.java` | One line per function: address, name, size, caller count, referenced strings, callees. Grep it to find code by its strings. |
 | `Decomp.java` | Decompiles functions by address or `name:<prefix>` into a C file (output stays in the workspace). |
 | `Xrefs.java` | Lists every reference to given addresses, with the containing function. |
+| `Switches.java` | Lists every switch (computed jump) with its number of targets. Args: outfile, minimum targets. Found the order dispatchers. |

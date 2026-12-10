@@ -177,9 +177,6 @@ pull side (`PushPullPlanet`, `PushPullRegion`) afterwards.
 ## Open items
 
 - Confirm step 3 of growth (direction of each gap) with a save-game test.
-- `tGovDEA`, `tMilitaryDEA`, `tRecDEA` output, tax income (`GovTaxMoney`)
-  and unrest (`unrest` sheet) are not traced yet.
-- Research spending: how points become tech progress (`Research` sheet,
-  `tResearchDEA` slots 19 to 25) is not traced yet.
-- Names for the 104 order types are still partial (see
-  [`orders-espionage-aging.md`](orders-espionage-aging.md)).
+- `tMilitaryDEA` and `tRecDEA` output are not traced yet. Government
+  buildings, tax income, unrest, research spending and order names are in
+  [`government-unrest-research.md`](government-unrest-research.md).

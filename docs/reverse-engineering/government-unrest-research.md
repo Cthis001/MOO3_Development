@@ -1,0 +1,390 @@
+# Government, taxes, unrest, research spending and order names (Ghidra pass 7)
+
+Notes from the seventh pass over `moo3.exe` (GOG v1.25, Ghidra 12.2,
+2026-12-10). Written in our own words from the decompiler output; no
+decompiled code is kept in the repo. Addresses are virtual addresses. All
+arithmetic is the game's 48.16 fixed point (see
+[`combat-and-columns.md`](combat-and-columns.md)); "modifier" means an entry
+in the modifier stack described in [`economy-formulas.md`](economy-formulas.md).
+
+How sure each part is: the order of operations and which table feeds which
+step are clear. Where the meaning of an object field is inferred, the text
+says "probably".
+
+## TL;DR
+
+* **Unrest is a modifier sum.** Every cause of unrest adds an `MdUnrest`
+  modifier (with a tag naming the cause) to the planet. Taxes, oppression,
+  starvation, war spending, government change and government buildings all
+  feed the same list.
+* **Tax unrest uses a marginal schedule.** Unrest from taxes depends on how
+  far the planet's tax rate is above or below the government's normal rate
+  (`GovtTaxPercents`), priced band by band like income tax brackets with
+  `UnrestTaxMod`.
+* **The unrest check is a 2d15 roll.** Each turn the unrest score picks a
+  row of `UnrestCheck` and the sum of two rolls of 1-15 picks a column. The
+  cell is the change in unrest state (-2 to +4).
+* **Government buildings cut unrest and raise tax collection.** Level 1-5
+  buildings use `GovUnrestReduce`, `GovTaxMoney` and `GovInfrastructure`,
+  with System and Imperial seats adding their columns, scaled by diminishing
+  returns (`GovDimRet`).
+* **Research projects accumulate points against a cost and can overrun.**
+  Each turn a project gets cost x per-turn percentage x funding level
+  (0/25/50/75/100/125 %). Passing a randomised progress point triggers an
+  overrun that adds 1-45 % to the cost; finishing early spills bonus points
+  into the next project.
+* **Order types now have names for 83 of 104 types**, read from the
+  dispatch switches of the objects that execute them (empire, planet,
+  sector, system, fleet group, diplomacy, intelligence).
+
+## Unrest
+
+### Tables (`unrest.txt`, loader `0x687550`)
+
+| Table | Kept at | Used for |
+|---|---|---|
+| `UnrestCheck` | `0x95c3b8`, 30 columns x 31 rows of ints, column-major | Per-turn unrest roll |
+| `EconUnrest` | values `0x95d240` (11 rows x 5 war stances), tags `0x95d3f8` | Military spending unrest |
+| `UnrestTaxAdjustment` | two vectors at `0x95d61c` | AI tax adjustment (see below) |
+| `UnrestTaxMod` | keys `0x95d638`, values `0x95d644` | Tax unrest schedule |
+| `UnrestBad` | values `0x95d450`, tags `0x95d4c0` (14 rows) | Causes of unrest |
+| `UnrestMisc` | values `0x95d530` (5 rows x 3), tags `0x95d5a8` | Oppression, social state, unemployment |
+| `UnrestEffects` | modifier lists `0x95d5d4` (6 states) | What each unrest state does |
+
+`UnrestEffects` rows are the unrest states: Content, Unrest1, Unrest2,
+Unrest3, Revolt, Subjugated. `0x686580` adds the list for the planet's
+current state to its modifiers.
+
+### The unrest check (`0x6864d0`)
+
+1. Roll twice with the game RNG, each roll 1 to 15 (the RNG call at
+   `0x6f67b0` returns a value in `[lo, hi)`; it is called with 1 and 16).
+2. Find the first row whose threshold (column 0: 0, 5, 10 ... 145, then
+   32767) is at least the unrest score.
+3. The column is `roll1 + roll2 - 1`, so sums 2 to 30 map to the sheet's
+   columns headed 2 to 30.
+4. The cell is the result. In the shipped table it ranges from -2 (calm
+   down) to +4. Low scores mostly give 0 or a step down; high scores step up
+   unless the roll lands in the middle of the bell curve.
+
+The result is most likely a change of unrest state, clamped to the six
+states above. The caller is reached through a function pointer and was not
+traced.
+
+### Causes of unrest (`0x685c50`)
+
+`0x685c50(cause, amount, list)` adds one `MdUnrest` `+` modifier, tagged
+with the cause's 8-character tag, when the amount is positive. Index =
+row of `UnrestBad`, then five war stances.
+
+| # | Cause (tag) | Unrest added |
+|---|---|---|
+| 0 | Starvation (`Starve`) | amount x value / 100 (value 5; the amount comes from the food code, probably in hundredths of a pop unit unfed) |
+| 1 | Societal Corruption (`SocCorr`) | **Nothing.** The code zeroes the amount, so this row is switched off. |
+| 2 | Piracy | amount x 3. Called from `tSystemImp` with a value clamped to -99..99, and only in games with more than one player slot set (a game-setup field). |
+| 3 | Pop can't move (`PopNoMv`) | amount x 1 |
+| 4 | Protracted war (`LongWar`) | amount x 3 |
+| 5 | Planet under siege | flat 15 |
+| 6 | Other planet in revolt | (4 - amount) x 5 |
+| 7 | Social sector FLU (`SocFLU`) | flat -5 |
+| 8 | Monetary policy switch | amount x 10 |
+| 9 | Military presence | amount x -3 |
+| 10 | Tech advance (`TechAdvU`) | **No case in the switch.** The sheet says "formula in code", but this function never handles it. Not found elsewhere yet. |
+| 11 | Eaten by harvesters | amount x 2 |
+| 12 | No harvester food | flat 20, always (no amount check); added by the planet update to its harvester regions |
+| 13-17 | War stance 0-4 | see below |
+
+**Military spending (13-17).** The amount is the military spending gap for
+the empire's war stance. Positive: `amount x UnrestPerExcess[stance]`,
+tagged `MilSpCap`. Negative: the same `UnrestPerExcess` value is used again
+(not `UnrestPerDeficit`), tagged `MilSpFlr`, so under-spending *lowers*
+unrest. That looks like a bug in the original: the sheet clearly means
+"points per percent under the floor". Errata decision needed (see
+[`../rules/manual-vs-game.md`](../rules/manual-vs-game.md)).
+
+### Tax unrest (`0x685620`, called each turn from `tPlanet` slot 48)
+
+1. `normal = GovtTaxPercents["Total Tax Percent"][government]`
+   (35 for most governments, 37 Monarchy, 40 Constitutional Monarchy and
+   Unification, 30 Republic and Hive).
+2. `gap = round(planet_tax_rate x 100 - normal)` (round half away from
+   zero).
+3. `unrest = schedule(gap)` from `UnrestTaxMod` (`0x685070`). Each band
+   between two keys is charged at the value of its outer key, like tax
+   brackets:
+
+   | Tax points over normal | Unrest per point |
+   |---|---|
+   | 0-5 | 6 |
+   | 5-10 | 10 |
+   | 10-20 | 20 |
+   | 20-40 | 40 |
+   | over 40 | 80 |
+
+   Below normal it mirrors: 0 to -5 gives -3 per point, -5 to -10 gives
+   -12, -10 to -20 gives -20, -20 to -40 gives -40, below -40 gives -40.
+4. Positive: `MdUnrest + unrest` tagged `HighTax`. Negative:
+   `MdUnrest - |unrest|` tagged `LowTax`.
+
+Example: 10 points over normal costs 5 x 6 + 5 x 10 = 80 unrest points.
+
+### Oppression (same function, per region)
+
+For each populated region of the planet:
+
+```
+pref = Oppressometer[race kind][government] + sum(OptOpres modifiers on the region)
+d    = (pref - empire_oppression_setting) / UnrestMisc[OppressometerGood].Entry1   (Entry1 = 1)
+d > 0 (oppressing less than the race likes):  MdUnrest + d x Amount   (Amount = -10), tag OppGd
+d < 0 (oppressing more):                      MdUnrest - d x 10,                    tag OppBad
+```
+
+So each step of oppression below the race's preference removes 10 unrest
+and each step above adds 10. The race kind is capped at 20.
+
+### Government change (`0x6853b0`, `0x685450`)
+
+Changing government sets the new government, resets a turn counter and
+records whether the old and new governments are in the same *series*. The
+series are hard-coded (`0x928348`): Unique; Despotism, Monarchy, Oligarchy,
+Constitutional Monarchy; Corporate, Democracy, Parliamentary, Republic;
+Hive, Unification. For the next five turns every planet gets `GovChange`
+modifiers: `MdUnrest += 10, 8, 6, 4, 2` within a series, or
+`30, 25, 20, 15, 8` across series.
+
+Each turn `tEmpire` slot 47 (`0x685450`) also adds the government's
+`SpeciesGType` modifiers (by race), the war stance's `EconSettingMods`, a
+second per-setting list, and for AI empires the `DifficultyModifiers` row
+for the game difficulty.
+
+### Starting government and tax split (`0x685140`)
+
+At empire setup the government is a weighted random pick among the
+governments allowed for the race's government category (ranges hard-coded
+at `0x9283a0`: Unique only; Despotism to Constitutional Monarchy;
+Corporate to Republic; Hive to Unification), weighted by the race's
+`SpeciesGType` row. The three tax rates start at:
+
+* planet: `Total Tax Percent / 100`
+* empire: `Empire Percent x Total Tax Percent / 10000`
+* system: `System Percent x Total Tax Percent / 10000`
+
+## Government buildings (`tGovDEA`)
+
+Government DEAs (`0x66bc60`, slot 4) have a *level* 1-5 from their
+capacity and a *tax level* 1-5 from a second value (each truncated, minus
+1, capped at 4, so they index rows Base, 2, 3, 4, 5 of the sheets). `n` is
+the number of government DEAs the empire has, capped at 10.
+
+```
+eff    = (BaseEfficiency[Gov] + sum(GovEff)) x product(GovEff) x (area factor) x (planet factor)
+govmod = Governmod["GovDEAUnrestReduction"][government]     (0.25 to 1.0)
+
+planet:   MdUnrest -= GovUnrestReduce[level].Base x govmod + GovDimRet[n] x eff
+          mTaxColl *= 1 + GovTaxMoney[taxlevel].Base x GovDimRet[n] x eff
+System seat (if present):
+          system MdUnrest -= GovUnrestReduce[level].System x eff x govmod      (tag SystSeat)
+          system gTaxColl *= 1 + GovTaxMoney[taxlevel].System x eff
+Imperial seat (if present):
+          MdUnrest -= (GovUnrestReduce[level].Sector + .Empire) x eff x govmod (tag ImpeSeat),
+          also pushed to every planet of the seat's system
+          gTaxColl *= 1 + GovTaxMoney[taxlevel].Empire x eff
+```
+
+`tGovDEA` slot 5 does the same with `GovInfrastructure` and the
+`Infrastr` multiplier. The exact place where `GovDimRet[n]` and `eff` enter
+the first line is the least certain part of this section.
+
+## Tax income (`tPlanet` slot 41, `0x6b4ab0`)
+
+```
+income = (taxable x planet_tax_rate + taxable x second_rate)
+         x product(mTaxColl) x product(gTaxColl from the system and empire)
+```
+
+`taxable` is a planet value from vtable slot 39 (probably planet output or
+GDP). The result is truncated to an integer and added to the owner's
+treasury. `tSystemImp` slot 96 computes the same for a system. Tax rates are
+stored in thousandths: orders 4 and 5 divide their argument by 1000.
+
+`UnrestTaxAdjustment` (`0x685020`) maps a value (probably the planet's
+unrest) to a tax-rate change of +2 to -4 points. It is only used by the AI
+planet manager (`0x6436d0`), which issues order 4 (set tax rate).
+
+`InterestRateAdjust` is loaded by `0x6b3c80` into two vectors read only by
+`0x6b4260` (which issues order 94); the interest formula itself is not
+traced yet.
+
+## Research
+
+Each research project is a `tApplicationResearchProgress` object. Fields
+(offsets): `+08` cost, `+0c` per-turn percentage, `+14` funding level,
+`+18` points per turn, `+1c` points so far, `+20` overrun total, `+24`
+overrun count, `+28` discovery chance, `+30` progress fraction that
+triggers the next overrun, `+50/+54` the tech tag.
+
+### Funding
+
+Funding levels are a hard-coded table (`0x90e1a8`), matching `Fundlevel`:
+
+| Level | 0 | Cancel | 1/4 | 1/2 | 3/4 | Full | Crash |
+|---|---|---|---|---|---|---|---|
+| Index | 0 | 1 | 2 | 3 | 4 | 5 | 6 |
+| Funding % | 0 | 0 | 25 | 50 | 75 | 100 | 125 |
+
+`points_per_turn = cost x percent_per_turn x funding% / 10000` (`0x55fd50`,
+integer). Level 0 kills the project; Cancel stops funding. Changing from 0
+to a funded level starts the project and records the turn's percentage.
+Levels above 6 are clamped.
+
+### Each turn (`0x55e740`)
+
+1. `points += points_per_turn`; turn counter + 1.
+2. `progress = points / cost`. If it passes the overrun point (`+30`, when
+   that is positive), an **overrun** happens (`0x55ffc0`):
+   * `pct = progress x 100`, capped at 100. The first `OverrunAmount` row
+     whose key is above `pct` gives a range, and a uniform roll in
+     `[StartPercent, EndPercent]` is the overrun size.
+   * `cost += cost x roll / 100`; the overrun total grows by the same.
+   * A new overrun point is rolled between two values from the project.
+     Antaran techs (`AntarX01`-`AntarX05`) divide it by 3.
+   * Points per turn are recomputed for the new cost.
+   * `discovery = max(0, d100 - NumberOverrunsMod x overruns)`.
+   * Overrun discovery (`0x5601f0`): `d100 + TechDisc modifiers < Discovery`
+     (76). The `TechDisc` sum also includes a race value x 5 and a
+     per-government value.
+   * A `TechOverrun` science report is posted.
+3. If `points >= cost` the project completes (`0x55ec90`). Otherwise, at
+   90 % or more a `TechPrototype` report is posted.
+
+### Completion (`0x55ec90`)
+
+* **Positive overrun (bonus).** Leftover funding (`+20`) earns bonus points:
+  `roll = d100 + TechPosO modifiers`, then the first `OverrunBonus` row above
+  the roll gives a multiplier of the leftover. If the tech belongs to two
+  fields, `min(1d10, 1d10) x 10 %` of the bonus goes to the second field.
+  The points that were over the cost are passed on the same way. These
+  points are added to the next project in the field (not to Antaran techs).
+* The tech's effects are added to the empire as modifiers. For `=`
+  modifiers only the better of the old and new value is kept. Techs tagged
+  `Achieve` apply their own modifier list instead.
+* Ground-unit techs raise the best known infantry weapon, shield, armour
+  and armour level (`GdWpInfo`, `GdShInfo`, `GdAMInfo`, `GdALInfo`).
+* A `TechProjectComplete` (or `TechPositiveOverrun`) report is posted.
+
+## Order (command) type names
+
+Each object that orders can target has a dispatcher in vtable slot 1 that
+switches on the order type. Unknown types fall through to
+`tPoliticalUnit` slot 1, which only handles type 21. Found dispatchers:
+`tEmpire` `0x674c30`, `tPlanet` `0x6a1af0`, `tSector` `0x6c41b0`,
+`tSystemImp` `0x6daf80`, `tFlotilla` `0x49e0c0` (fleet groups),
+`tCivRelationship` `0x5b3170` (diplomacy), `tIntelligenceOffices`
+`0x689c40`. `tools/re/ghidra/Switches.java` lists every switch in the exe,
+which is how they were found.
+
+Arguments are written `a0..a4` (64-bit each), `buf` for a data buffer and
+`obj2` for the optional second object. Names are ours.
+
+| Type | Target | What it does | Name |
+|---|---|---|---|
+| 1 | empire | set government to a0 | SetGovernment |
+| 2 | planet | region a0, DEA a1: set state byte to a2, clear its counter | SetDEAState |
+| 3 | planet | region a1: call region setter with a0 | SetRegionUse |
+| 4 | empire, planet | tax rate = a0 / 1000 | SetTaxRate |
+| 5 | empire | second tax rate = a0 / 1000 | SetSecondTaxRate |
+| 6 | planet | planet economy slider a0 = a1 (16-bit) | SetPlanetSlider |
+| 7 | empire | empire setting at `+0x200` = a0 (feeds a per-setting modifier list each turn) | SetEmpirePolicy |
+| 8 | empire | empire setting at `+0x204` = a0 | SetEmpirePolicy2 |
+| 9 | intelligence | spending row a0 = (a1, a2) | SetIntelSpending |
+| 10 | intelligence | one intelligence setting = a0 | SetIntelSetting |
+| 11 | intelligence | cancel item a0 and refund its cost | CancelIntelItem |
+| 12 | intelligence | choose target a1 (recomputes a derived value) | SetIntelTarget |
+| 13 | intelligence | per-slot value a0 = a1 | SetIntelSlot |
+| 18 | empire | research project a0: funding level a1 | SetResearchFunding |
+| 19 | empire | two values stored at `+0x350` | SetEmpireValue19 |
+| 20 | empire | empire method with obj2 and a0 | EmpireAction20 |
+| 21 | any political unit | trade, through a jump table (issued by the AI commerce minister) | Trade |
+| 22 | empire | `0x678d40(a0, a1)` | EmpireAction22 |
+| 23, 24 | planet | planet economy values at `+10` / `+14` = a0 (24 falls through into 99's code: a missing `break` in the original, harmless because a one-argument order has no buffer) | SetPlanetValue |
+| 25 | planet | add to the build queue of region a2, DEA a3 | QueueBuildDEA |
+| 26 | planet | add to the build queue of region a2 | QueueBuildRegion |
+| 27 | planet | add to the planet build queue | QueueBuildPlanet |
+| 28 | intelligence | agent a0: order 2 (counter-intelligence) | AgentDefend |
+| 29 | intelligence | agent a0: order 1, mission a1 | AgentAssign |
+| 30 | intelligence | agent a0: order 3 (recall) | AgentRecall |
+| 31-33 | empire | calls on the empire's AI record (31, 33) and diplomacy (32) | EmpireAI31-33 |
+| 34, 35, 66-71 | empire | settings inside the AI ministries (`tAIEmpire`): priorities, plan entries, planet roles. The AI's own state changes go through orders too, so they replay identically in multiplayer | AIMinistry* |
+| 36 | empire | planet a0: set empire flag to a1 (adds to or drops from a per-empire list) | MarkPlanet |
+| 40 | empire | ship design (or tech) a0: byte flag = a1 | SetDesignFlag |
+| 41 | empire | Orion Senate call `0x5c1600(a0)` | SenateAction |
+| 42 | intelligence | recruit or train an agent (buffer), pay its cost | RecruitAgent |
+| 43 | intelligence | cancel recruitment a0 and refund | CancelRecruit |
+| 45 | empire | a0 = 0: clear, else set an item (a2, a3, a4) | SetEmpireItem45 |
+| 46 | sector | sector method with a1, a2, planet a3, a0 | SectorOrder46 |
+| 47 | fleet group | new orders from a buffer (creates the group's mission object) | SetFleetMission |
+| 49 | sector | sector method with a name buffer and five values | SectorOrder49 |
+| 52 | empire | delete ship design a0 | DeleteDesign |
+| 53 | empire | design or list item a0, mode 2 | DesignAction53 |
+| 54 | empire | add ship design from a buffer | AddDesign |
+| 57 | empire | start research (tech a0, field a2, option a3) | StartResearch |
+| 58 | empire | research setting (a0, a2, a3) | ResearchSetting |
+| 59 | empire | slider a0 (< 10) = a2 | SetBudgetSlider |
+| 60 | empire | slider a0 (< 4) = a2 | SetSlider4 |
+| 61 | planet | three variants through a jump table on a2 (0-2) | PlanetOrder61 |
+| 62 | planet | build-list edit, a2 picks insert / move / remove / other | EditBuildList |
+| 64 | fleet group | add waypoint a0 (a0 < 0 clears the route) | AddWaypoint |
+| 65 | system | a3 = 0: clear, else set with planet a2 | SystemOrder65 |
+| 72 | planet | planet byte setting = a0 | SetPlanetSetting |
+| 73 | fleet group | move or attack: a0, planet a2, a3 | FleetTarget |
+| 74 | planet | per-index byte a2 = a0 | SetPlanetIndexed |
+| 75 | system | per-index byte a2 = a0 | SetSystemIndexed |
+| 76 | empire | per-index byte a2 = a0 | SetEmpireIndexed |
+| 77 | fleet group | fleet byte setting (`+0x0a`) = a0 | SetFleetStance |
+| 79 | fleet group | fleet byte setting (`+0x09`) = a0 | SetFleetMode |
+| 80 | empire | local player only: a game-wide option byte | SetLocalOption |
+| 81 | empire | object a0: byte = a1 | SetObjectFlag |
+| 84 | empire | `0x675770(a0)` | EmpireAction84 |
+| 86 | fleet group | disband the group's mission, return it to the empire | ClearFleetMission |
+| 88 | diplomacy | relation entry a2 for empire a1: values a0, a4 | SetRelation |
+| 89 | diplomacy | send a diplomatic message (buffer) | SendDiploMessage |
+| 90 | diplomacy | add a proposal or treaty (buffer) | AddTreaty |
+| 91 | diplomacy | casus belli: `CasusBel` modifier a0 against empire a1 | AddCasusBelli |
+| 92 | empire | byte on a sub-object = a0 | EmpireAction92 |
+| 93 | empire | research call with a0 | ResearchAction93 |
+| 94 | empire | two fixed-point values; issued by the interest-rate code (`0x6b4260`). Where the handler stores them was lost in decompilation | SetInterestRates (probably) |
+| 95 | empire | empire method `+0x370` with a0 | EmpireAction95 |
+| 96 | empire | set a flag | EmpireFlag96 |
+| 97 | empire | empty handler | (no-op) |
+| 98 | system | system display data from a buffer (star colour, class) | SetSystemDisplay |
+| 99 | planet | read a buffer (probably a name) | SetPlanetText |
+| 100 | any | the issuing player's slot is handed to the AI | HandToAI |
+| 101 | planet | toggle planet subsidy; adjusts the empire's balance by the planet's amount | ToggleSubsidy |
+| 102 | planet | byte on the planet's DEA plan = a0 | SetDevelopmentPlan |
+| 103 | planet | region a0, DEA a1: counter = a2 and state byte = 1 | SetDEACount |
+
+Still without a handler or a creation site: 0, 14-17, 37-39, 44, 48, 50,
+51, 55, 56, 63, 78, 82, 83, 85, 87. Types 37-39 are built next to the
+Senate code (`0x5c1d30`-`0x5c1f80`), 50 by `0x59deb0` and 78 by `0x59d7c0`,
+so their handlers are probably in Senate and combat-scheduling objects that
+use `if` chains instead of a switch. The scanner records type 0 for sites
+where it could not read the type.
+
+## What this means for the rewrite
+
+* Unrest: one `MdUnrest` modifier list per planet, one tagged entry per
+  cause, so the UI can show the breakdown like the original.
+* Keep the tax-bracket schedule and the 2d15 bell curve exactly; they are
+  what makes unrest feel like the original.
+* Decide errata: military under-spending lowering unrest, Societal
+  Corruption disabled, TechAdvance unrest missing.
+* Research: integer cost, points and percentages, with the hard-coded
+  funding table above.
+* Orders: a Rust `enum Order` with one variant per named type, carrying
+  object handles. The AI ministries' internal settings are orders too.
+
+## Open items
+
+* Who calls the unrest check, and how its result moves the state.
+* Tech-advance unrest and the interest-rate formula.
+* Handlers for the order types listed as still unnamed.
