@@ -18,6 +18,7 @@ Needs `pip install --user pefile capstone`.
 | `disasm.py` | `python disasm.py moo3.exe 6f6610 100` | Disassembles `<hex len>` bytes at a virtual address. |
 | `xref_imports.py` | `python xref_imports.py moo3.exe wsock32.dll` | Lists functions that call a DLL's imports, with the strings they reference. Quick way to find subsystems (network, file IO) before Ghidra. |
 | `vtables.py` | `python vtables.py moo3.exe out/vtables.json` | Maps each class-name string to its CodeWarrior type info, vtable and virtual methods (523 classes). |
+| `cmdsites.py` | `python cmdsites.py moo3.exe` | Finds where each order (`tAICommand*`) is built and which command type it gets. Needs `out/vtables.json` and `out/functions.tsv`. |
 | `ptrscan.py` | `python ptrscan.py moo3.exe 91f654` | Finds every place a 32-bit pointer value appears in the image. |
 
 ## Ghidra (headless)
