@@ -87,8 +87,8 @@ Status: **Done**, **In progress**, Not started. PR numbers link the work.
 | 2.7 | Ghidra: command buffer format, encryption and message framing ([`turn-and-multiplayer.md`](reverse-engineering/turn-and-multiplayer.md)) | **Done** (#8) |
 | 2.7a | Ghidra: order (command) format, object IDs, espionage phases, aging-the-galaxy order, key generation ([`orders-espionage-aging.md`](reverse-engineering/orders-espionage-aging.md)) | **Done** (#9) |
 | 2.7b | Ghidra: economy formulas inside aging (production, growth, research) and names for the 104 command types | Not started |
-| 2.8 | Ghidra: combat rules via `tQuery_*` classes: fixed-point maths, shield/armor/hull damage order, weapon stat columns ([`combat-and-columns.md`](reverse-engineering/combat-and-columns.md)) | **Done** (this PR); round loop and targeting still open |
-| 2.9 | Ghidra: which code reads which spreadsheet columns ([`combat-and-columns.md`](reverse-engineering/combat-and-columns.md)) | **Done** (this PR) |
+| 2.8 | Ghidra: combat rules via `tQuery_*` classes: fixed-point maths, shield/armor/hull damage order, weapon stat columns ([`combat-and-columns.md`](reverse-engineering/combat-and-columns.md)) | **Done** (#10); round loop and targeting still open |
+| 2.9 | Ghidra: which code reads which spreadsheet columns ([`combat-and-columns.md`](reverse-engineering/combat-and-columns.md)) | **Done** (#10) |
 | 2.10 | String tables (`wStrings.mob`, UTF-16) loader | Not started |
 | 2.11 | Ship designs (`.shp`) reader | Not started |
 | 2.12 | Two-PC LAN test of the original's multiplayer, packet capture on port 25711 | Not started |
