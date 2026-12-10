@@ -1,0 +1,240 @@
+# Combat damage and spreadsheet usage (Ghidra passes 4 and 5)
+
+Notes from the fourth and fifth passes over `moo3.exe`. They are written from
+reading the decompiler output. No decompiled code is copied here. Addresses
+are virtual addresses in the GOG `moo3.exe` (image base `0x400000`).
+
+## TL;DR
+
+- **The simulation uses fixed-point numbers, not floats.** Almost every game
+  quantity is a signed 64-bit integer with 16 fractional bits (value =
+  raw / 65536). A family of small helpers at `0x6f3af0`-`0x6f4990` does the
+  arithmetic. The Rust rewrite can copy this choice: it makes turns
+  deterministic across machines, which lockstep multiplayer needs.
+- **Ship damage runs through the components in order: shields, then armor,
+  then hull.** Each component class (`tSC_Shields`, `tSC_Armor`, `tSC_Hull`,
+  `tSC_Weapon`, `tSC_MissileRack`, `tSC_FighterBay`) has the same 7-slot
+  vtable, and slot 5 is the "take this hit" handler.
+- **Armor blocks by chance, scaled by how intact it is.** The armor handler
+  rolls 0-999 against (armor left / armor max) x 1000 x a factor from the hit.
+- **The game names 545 spreadsheet tables and columns as strings in code,
+  and 148 more as 8-character tags.** The full table is below. Some sheets are
+  never named, which marks them as text or UI data, or as read by position.
+
+## Fixed-point numbers
+
+| Helper | What it does |
+|---|---|
+| `0x6f3af0` | Set to zero |
+| `0x6f44b0`, `0x6f4490`, `0x6f4960` | Make from an integer (shift left 16) |
+| `0x6f3b30` | Convert to integer, truncating (64-bit divide by 65536) |
+| `0x6f41e0` | Copy |
+| `0x6f43d0`, `0x6f43f0` | Add, subtract (with carry across the two halves) |
+| `0x6f4410` | Multiply two fixed values: 64-bit product, then divide by 65536 |
+| `0x6f4310` | Divide two fixed values: shift the dividend left 16, then divide |
+| `0x6f4900`, `0x6f4930` | Multiply, divide by a plain integer |
+| `0x6f4110`, `0x6f4130` | Greater than, less than (another fixed value) |
+| `0x6f44d0`, `0x6f4560` | Greater than, less or equal (a plain integer) |
+| `0x7bd320` | Compiler runtime: signed 64-bit divide |
+
+Division truncates toward zero, as C does. The rewrite should match that, or
+results drift from the original over many turns. Rust's `i64` division also
+truncates toward zero, so a thin `Fixed(i64)` newtype with the same rules is
+enough.
+
+## Ship component damage
+
+Every ship component object has a small "state" byte at `+4`, and a hit
+object is passed in. The hit carries the incoming damage at `+0x68` (fixed),
+a time stamp at `+0x84`, more factors at `+0x70` and `+0x78`, a "destroyed"
+byte at `+0x80`, and a bit field of results at `+0x88`. Slot 5 handlers only
+act when the hit's state is 2 (taking damage); other states are setup and
+bookkeeping.
+
+**Shields** (`tSC_Shields` slot 5 → `0x53f3c3`):
+
+1. Regenerate first: shield strength grows by a rate times the time since
+   the last hit, divided by 100, capped at the maximum. The handler keeps the
+   last time stamp on the shield.
+2. If any shield is left, the damage is reduced using a shield factor and the
+   hit's `+0x70` value. Either the shield soaks all of it (the rest of the
+   damage becomes zero) or the shield is used up and the rest passes on.
+3. Result bit `2` ("shield hit") is set.
+
+**Armor** (`tSC_Armor` slot 5 → `0x53f554`):
+
+1. Skip if the armor or its maximum is zero, or the ship is already destroyed.
+2. Chance = armor left / armor max x 1000 x the hit's `+0x78` factor. Roll
+   with the game RNG's range function (`0x6f67b0(0, 1000)`).
+3. If the roll is under the chance, the armor takes the hit: either it soaks
+   all the damage or it is worn through and the rest passes on. Result bit
+   `4` is set.
+
+**Hull** (`tSC_Hull` slot 5 → `0x53f6e0`, a switch on the state byte):
+
+- In state 2, the hit's remaining damage is subtracted from the hull. If
+  damage is still left and the hull is at or below zero, the ship is marked
+  destroyed (`+0x80 = 1`) and result bits `0x18` are set. Otherwise bit `8`.
+- States 4, 5 and 6 copy or reset hull values (repairs and resets between
+  combat rounds, by the look of the fields touched).
+
+So the order is shields, then a chance-based armor save, then hull, with
+regeneration of shields done lazily from time stamps rather than once per
+round. The `tQuery_*` classes (`tQuery_FireWeapons`, `tQuery_EstimatedDamage`,
+`tQuery_RangeModifiers`, and others) are the questions combat code asks of
+ships and components. Their slot 0 functions are only destructors; the work
+is in their later slots and in the coordinator class `tSCD_CoordinateCombat`.
+
+### Weapon stats read from the sheets
+
+One loader function (`0x5a73c0`) switches on the weapon column tags. It
+covers the same 12 columns in `WeaponsTable`, `MissileInfo` and
+`fighterweapons`: `FireDlay`, `NearDamg`, `FarDamag`, `DmgDisSt`, `DmgDisEn`,
+`DmgDelta`, `MaxAccry`, `AccDisSt`, `AccDisEn`, `SystCost`, `UniSpace` and
+`ArmrPier`. Damage and accuracy each have a near value, a far value, and a
+start and end distance for the fall-off between them. Armor piercing is a
+separate stat.
+
+The same tags are also rows in `Modifiers/Modifier Scale`, and the
+`t*Modification` classes (`tShipWeaponModification`,
+`tMissileWarheadModification`, `tFighterWeaponModification`) read them. So
+weapon mods change the base stats through the modifier table, not through
+code paths of their own.
+
+## Which code reads which spreadsheet
+
+Two scans, both against `Spreadsheets.mob` from the install:
+
+1. `colstrings.py` joins every sheet, table and column name with the strings
+   each function refers to (from `functions.tsv`). 545 names match.
+2. `tagscan.py` finds 8-character tags the code builds from two 32-bit
+   immediates (for example `"NearDamg"`), and joins them with the sheets'
+   row and column names. 148 match.
+
+Most sheets have one loader function that names all of its tables. The
+biggest are `0x58fbd0` (ground combat and its bonus tables, 47 names),
+`0x5bf110` (diplomacy: `BaseRelations`, `ForeignRelations`, 37), `0x667f90`
+(`DEATables`, the planet economy, 28), `0x5c52a0` (`OrionSenate`, 21) and
+`0x557d60` (`Research` and `GovernModifiers`, 20).
+
+"Never named in code" does not mean unused. `SpaceCombat` is opened by file
+name in `tGameStateSpaceCombat` and its tables are probably read by position.
+Sheets such as the `Diplo*` text lists, `SciRep*` and `Effects` are text or
+presentation data. `CheatCodes`, `MoleNames`, `PlanetLabels` and `StmtInput`
+have no loader we can see.
+
+The `Modifiers/Modifier Scale` rows are the most widely used names (132 of
+the tags). That table works as a global list of named modifiers that code
+anywhere can look up, from leader stats (`LeadAbil`, `LeadLuck`) to farming
+(`BioHaEff`) to diplomacy (`CRTreaty`, `CasusBel`).
+
+| Spreadsheet | Tables named in code | Loader function(s) | Tables never named in code |
+|---|---|---|---|
+| AdvanceAfterCombat | 3 of 3 | `0x58fbd0` | - |
+| AIPlanet | 1 of 1 | `0x6524e0` | - |
+| AITables | 1 of 1 | `0x61b7e0`, `0x61b910` | - |
+| Antaran | 1 of 1 | `0x464530`, `0x6ba4c0` | - |
+| BaseRelations | 9 of 9 | `0x5bf110` | - |
+| BattlePlan | 1 of 1 | `0x58fbd0` | - |
+| bonustables | 4 of 4 | `0x58fbd0` | - |
+| CheatCodes | 0 of 1 | - | Cheats |
+| CollateralDamage | 0 of 4 | - | MilitaryCollateralDamageTargets, EconomicCollateralDamageTargets, CivilianCollateralDamageTargets, EnvironmentalCollateralDamageTargets |
+| DEATables | 27 of 28 | `0x667f90` | GovDraftPool |
+| DevelopmentPlans | 0 of 3 | `0x6707d0` | DevelopmentPlans, PlanGravities, EmphasisLevel |
+| Diplo | 1 of 1 | `0x5cb1e0`, `0x5ccfb0` | - |
+| DiploExcuses | 0 of 12 | `0x5cb1e0` | SimpleExcuseAttaboy, SimpleExcuseThreat, SimpleExcuseBigstick, SimpleExcuseDow, CausalExcuseAttaboy, CausalExcuseThreat, CausalExcuseBigstick, CausalExcuseDow ...(+4) |
+| DiploFormatLists | 0 of 4 | `0x5cb1e0` | Proposal Formats, Declaration Formats, Reply Formats, Speech Formats |
+| DiploLeadIns | 0 of 1 | - | LeadIns |
+| DiploOffers | 0 of 1 | `0x5cb1e0` | OfferPhrases |
+| DiploPEmphasisLists | 0 of 56 | `0x5cb1e0` | ProposalActionBeg, ProposalActionPlead, ProposalActionReason, ProposalActionState, ProposalActionArgue, ProposalActionDeclare, ProposalActionDemand, ProposalGerundBeg ...(+48) |
+| DiploREmphasisLists | 0 of 77 | `0x5cb1e0` | ReplyActionHumble, ReplyActionAppreciative, ReplyActionPolite, ReplyActionFormal, ReplyActionCool, ReplyActionCold, ReplyActionInsulting, ReplyGerundHumble ...(+69) |
+| DiploSpeeches | 0 of 1 | `0x5cb1e0` | Speeches |
+| DiploTables | 0 of 12 | `0x5cb1e0` | Loaded Words, Leader Personality / Quirk / Goal, Species Values, Religions, OfferItems, Quid, ProQuo, Offering ...(+4) |
+| Disinformation | 2 of 2 | `0x688d00` | - |
+| Effects | 0 of 3 | - | EffectTextures, Effects, EffectSequences |
+| fighterweapons | 1 of 1 | `0x4ae450`, `0x58fbd0` | - |
+| ForcedLabor | 11 of 14 | `0x682ef0` | ComBotLevels, PopulationPerEmancipatedFlu, FLUOppressometerFactors |
+| ForeignRelations | 12 of 12 | `0x5bf110` | - |
+| GalaxyConfigurations | 2 of 2 | `0x404780`, `0x4c5230`, `0x4dbb70` | - |
+| GCArmySize | 1 of 1 | `0x58fbd0` | - |
+| gcRaceModifiers | 3 of 3 | `0x58fbd0` | - |
+| GovernModifiers | 10 of 12 | `0x557d60`, `0x687d40` | EconSettingMods, AgentOppress |
+| GroundCombat | 17 of 18 | `0x410c90`, `0x4116c0`, `0x4ae450` | Atmospheric |
+| habitability | 12 of 12 | `0x6c9c00` | - |
+| HomeWorldDefault | 9 of 9 | `0x410c90`, `0x4116c0` | - |
+| IntelligenceParameters | 0 of 8 | - | RecruitmentActivityText, RecruitmentPrimaryMissionCircle, RecruitmentOperativeTrainingLevel, RecruitmentMissionDescriptions, DossiersStatus, DossiersPrimaryCircle, DossiersSkills, DossiersLocation |
+| IntelligenceSpending | 4 of 4 | `0x688d00` | - |
+| InterestRateAdjust | 1 of 1 | `0x6b3c80` | - |
+| LeaderBonus | 4 of 4 | `0x691710` | - |
+| LeaderPersonality | 2 of 32 | `0x690d40` | PersTypeBase, PersTypeModGov, PersTypeModSocState, PersTypeModOppressLeader, PersNatureBase, PersNatureModGov, PersNatureModSocState, PersNatureModOppressLeader ...(+22) |
+| MastersNotes | 1 of 1 | `0x4d0280`, `0x4ed920` | - |
+| MilitaryAI | 15 of 15 | `0x686be0` | - |
+| MissileInfo | 1 of 1 | `0x4ae450` | - |
+| Modifiers | 0 of 1 | - | Modifier Scale |
+| MoleNames | 0 of 1 | - | MoleNames |
+| MOO3_Starsheet_EXP | 19 of 28 | `0x404030`, `0x406880`, `0x4083a0` | SpectralClassFromLuminClassProbBase, SpectralSubclassProbBase, PlanetSizeProbBase, AsteroidFieldProb, PlanetDiameterRegions, MoonSizeProbBase, AsteroidSizeProbBase, AsteroidSizeProbCum ...(+1) |
+| Moo3Sounds | 0 of 0 | `0x4c5230` | - |
+| Music | 3 of 3 | `0x4f2120` | - |
+| OrionSenate | 4 of 4 | `0x5c52a0` | - |
+| PlanetImages | 1 of 1 | `0x58c890`, `0x58ccb0` | - |
+| PlanetLabels | 0 of 1 | - | PlanetLabels |
+| PlayerColors | 1 of 1 | `0x6b3760` | - |
+| Population | 9 of 9 | `0x6b8840` | - |
+| PowerGraph | 2 of 2 | `0x6b9ed0` | - |
+| racemodifiers | 3 of 23 | `0x423420`, `0x423940`, `0x4bad60` | RaceBioharvesting, RaceMining, RaceManufacturing, RaceResearch, RaceTrade, RaceEnvironmental, RaceEconomics, RaceAccuracy ...(+12) |
+| RadioShowTags | 8 of 8 | `0x58fbd0` | - |
+| RandomEvents | 2 of 3 | `0x6ba4c0` | Misc |
+| Research | 7 of 7 | `0x4e6810`, `0x557d60` | - |
+| Restrictions | 1 of 1 | `0x58fbd0` | - |
+| Roadblocks | 0 of 5 | - | Roadblocks, RoadblockTime, RoadblockPositiveEffects, TechMods, TechModsUsage |
+| SCD_Effects | 2 of 2 | `0x537630` | - |
+| SciRep Text Tags | 0 of 0 | - | - |
+| SciRep | 1 of 4 | `0x5ccfb0` | SciRep Formats, TechnologyType, TechnologyMode |
+| SciRepDetails | 0 of 9 | - | DetailProjectAvailable, DetailProjectComplete, DetailRoadblockDiscovered, DetailRoadblockBenefit, DetailProjectSabotaged, DetailBreakthroughOccurs, DetailProjectKnowable, DetailFieldOpened ...(+1) |
+| SciRepExplains | 0 of 9 | - | ExplainProjectAvailable, ExplainProjectComplete, ExplainRoadblockDiscovered, ExplainRoadblockBenefit, ExplainProjectSabotaged, ExplainBreakthroughOccurs, ExplainProjectKnowable, ExplainFieldOpened ...(+1) |
+| SciRepIntros | 0 of 9 | - | IntroProjectAvailable, IntroProjectComplete, IntroRoadblockDiscovered, IntroRoadblockBenefit, IntroProjectSabotaged, IntroBreakthroughOccurs, IntroProjectKnowable, IntroFieldOpened ...(+1) |
+| shipVisualInfo | 0 of 2 | - | shipFiles, shipVisualInfo |
+| Sitrep | 1 of 3 | `0x4d0280`, `0x587d50`, `0x588090` | Sitrep Formats, ReportType |
+| SitrepFilters | 0 of 2 | - | SitrepUrgencyValues, SitrepCentralizationValues |
+| SpaceCombat | 0 of 6 | `0x4d94e0` | Snapshots, Shields, Maneuver, Base Suppression Modifiers, Crew Quality Modifiers, Base Delays |
+| Specials | 10 of 14 | `0x409400`, `0x6c7060`, `0x6c8240` | CacheTable, RefugeeTable, RuinsTable, SlaveRacesTable |
+| SpyBuilding | 5 of 5 | `0x6d08a0` | - |
+| SpyMissionDieMods | 5 of 6 | `0x6d0d00` | MoleMissionRollMods |
+| SpyMissionDieRolls | 4 of 4 | `0x6d0d00` | - |
+| SpyMissions | 2 of 3 | `0x6ced70` | SampleSpyMissionTable |
+| SpyNames | 1 of 1 | `0x6d1ac0`, `0x6d1e90` | - |
+| SpyScandals | 6 of 7 | `0x6d14d0` | Misc Cover Up and Scandal |
+| SpySkills | 2 of 3 | `0x6d1ba0` | SpySkillAssignmentByRace |
+| StarLane | 2 of 2 | `0x6dced0`, `0x6dd240` | - |
+| StarNames | 1 of 1 | `0x4091f0` | - |
+| StartShips | 2 of 2 | `0x6383b0`, `0x672d40` | - |
+| StmtInput | 0 of 1 | - | StmtInput |
+| SystemEvalModifiers | 7 of 7 | `0x404230`, `0x410c90`, `0x4116c0` | - |
+| TaskForceRules | 3 of 3 | `0x5a0c80` | - |
+| TechTables | 5 of 5 | `0x5553e0`, `0x555690`, `0x556160` | - |
+| terrainmaps | 5 of 5 | `0x6b0d50`, `0x6b1040` | - |
+| UnitValues | 1 of 2 | `0x563bc0`, `0x6b9ed0` | Draft Pool |
+| unrest | 7 of 7 | `0x687550` | - |
+| WeaponsTable | 1 of 1 | `0x4ae450` | - |
+
+
+## Open items
+
+- The shield soak formula: which of the hit's factors are weapon-type
+  modifiers (for example armor piercing against shields) is not yet tied to
+  a sheet column.
+- The `tSCD_CoordinateCombat` round loop: targeting order and when each
+  weapon fires (`FireDlay`) is not decoded yet.
+- Column-level use inside `DEATables` and the other big loaders: the loader
+  names every table, but the per-column formulas are in the economy code,
+  covered by plan item 2.7b.
+
+## Reproducing
+
+```
+python tools/re/tagscan.py moo3.exe Spreadsheets.mob out/functions.tsv out/tag_usage.tsv
+python tools/re/colstrings.py Spreadsheets.mob out/functions.tsv out/col_strings.tsv
+python tools/re/colreport.py Spreadsheets.mob out/col_strings.tsv out/tag_usage.tsv > report.md
+```
+
+`functions.tsv` comes from `FunctionIndex.java` (see `tools/re/README.md`).
