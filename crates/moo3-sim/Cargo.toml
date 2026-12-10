@@ -1,0 +1,14 @@
+[package]
+name = "moo3-sim"
+description = "Headless game simulation for the MOO3 rewrite: galaxy, empires and turn processing. Knows nothing about rendering or input devices."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish = false
+repository.workspace = true
+
+[dependencies]
+moo3-core.workspace = true
+
+[lints]
+workspace = true
