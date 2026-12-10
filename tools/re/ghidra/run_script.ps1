@@ -13,8 +13,7 @@ param(
 $env:XDG_CONFIG_HOME = 'C:\Tools\ghidra_home\config'
 $env:XDG_CACHE_HOME = 'C:\Tools\ghidra_home\cache'
 $env:JAVA_HOME = $Jdk; $env:PATH = "$Jdk\bin;$env:PATH"
-$mode = if ($Write) { @() } else { @('-readOnly') }
+$mode = @(); if (-not $Write) { $mode += '-readOnly' }
 $scripts = $PSScriptRoot
-& "$Ghidra\support\analyzeHeadless.bat" "$Work\ghidra" 'moo3' -process 'moo3.exe' -noanalysis @mode `
-    -scriptPath $scripts -postScript $Script @ScriptArgs *> "$Work\out\run_$Script.log"
+& "$Ghidra\support\analyzeHeadless.bat" "$Work\ghidra" 'moo3' -process 'moo3.exe' -noanalysis @mode -scriptPath $scripts -postScript $Script @ScriptArgs *> "$Work\out\run_$Script.log"
 Get-Content "$Work\out\run_$Script.log" | Select-String -Pattern 'ERROR|Exception|REPORT' | Select-Object -First 10
