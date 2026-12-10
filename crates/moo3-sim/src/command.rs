@@ -1,0 +1,298 @@
+//! Commands: the only way anything changes the game (plan item 3.3).
+//!
+//! Every player action, every AI decision and every host action (such as
+//! handing a dropped player's empire to the AI) is a [`Command`]. A turn's
+//! commands from one issuer travel as a [`CommandBuffer`], which has a
+//! fixed little-endian byte encoding for the network, saves and replays
+//! (`docs/design/multiplayer-protocol.md`).
+//!
+//! Commands are checked when they are applied, on every machine, with the
+//! same result, so a modified client cannot do anything the rules forbid.
+//! The enum grows as the simulation does; each variant gets a stable tag
+//! that is never reused.
+
+use std::fmt;
+
+use moo3_core::EmpireId;
+
+use crate::empire::Controller;
+
+/// Who issued a command buffer.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum Issuer {
+    /// The game host, for session-level changes: player dropped, rejoined.
+    /// Ordered before every empire.
+    System,
+    /// An empire's player or its AI.
+    Empire(EmpireId),
+}
+
+impl fmt::Display for Issuer {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::System => f.write_str("system"),
+            Self::Empire(e) => write!(f, "empire {}", e.0),
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Command {
+    /// Hand an empire to a person or to the AI. System only.
+    SetController {
+        empire: EmpireId,
+        controller: Controller,
+    },
+    /// Rename the issuing empire.
+    SetName { name: String },
+    /// The issuing empire leaves the game for good.
+    Resign,
+}
+
+impl Command {
+    /// Wire tag. Never reuse a retired tag.
+    fn tag(&self) -> u16 {
+        match self {
+            Self::SetController { .. } => 1,
+            Self::SetName { .. } => 2,
+            Self::Resign => 3,
+        }
+    }
+}
+
+/// One issuer's commands for one turn, in the order they were given.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CommandBuffer {
+    pub issuer: Issuer,
+    /// The turn these orders are for (the state's `turn` when they apply).
+    pub turn: u32,
+    pub commands: Vec<Command>,
+}
+
+/// Version byte at the start of every encoded buffer.
+const FORMAT_VERSION: u8 = 1;
+
+/// Longest string accepted when decoding, in bytes. Names are capped far
+/// lower by the rules; this only stops a bad buffer allocating wildly.
+const MAX_STRING_BYTES: usize = 4096;
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DecodeError {
+    pub offset: usize,
+    pub message: String,
+}
+
+impl fmt::Display for DecodeError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(
+            f,
+            "command buffer, offset {}: {}",
+            self.offset, self.message
+        )
+    }
+}
+
+impl std::error::Error for DecodeError {}
+
+impl CommandBuffer {
+    pub fn new(issuer: Issuer, turn: u32) -> Self {
+        Self {
+            issuer,
+            turn,
+            commands: Vec::new(),
+        }
+    }
+
+    pub fn push(&mut self, command: Command) -> &mut Self {
+        self.commands.push(command);
+        self
+    }
+
+    /// The canonical byte encoding: version, issuer, turn, then each
+    /// command as a `u16` tag and its fields. Little-endian throughout.
+    pub fn encode(&self) -> Vec<u8> {
+        let mut w = Vec::new();
+        w.push(FORMAT_VERSION);
+        match self.issuer {
+            Issuer::System => w.push(0),
+            Issuer::Empire(e) => {
+                w.push(1);
+                w.extend(e.0.to_le_bytes());
+            }
+        }
+        w.extend(self.turn.to_le_bytes());
+        w.extend((self.commands.len() as u32).to_le_bytes());
+        for c in &self.commands {
+            w.extend(c.tag().to_le_bytes());
+            match c {
+                Command::SetController { empire, controller } => {
+                    w.extend(empire.0.to_le_bytes());
+                    w.push(controller.code());
+                }
+                Command::SetName { name } => {
+                    w.extend((name.len() as u32).to_le_bytes());
+                    w.extend(name.as_bytes());
+                }
+                Command::Resign => {}
+            }
+        }
+        w
+    }
+
+    /// Decode [`encode`](Self::encode)'s output. Rejects trailing bytes,
+    /// unknown tags and unknown versions.
+    pub fn decode(bytes: &[u8]) -> Result<Self, DecodeError> {
+        let mut r = Reader { b: bytes, p: 0 };
+        let version = r.u8()?;
+        if version != FORMAT_VERSION {
+            return Err(r.err_at(0, format!("unknown format version {version}")));
+        }
+        let issuer = match r.u8()? {
+            0 => Issuer::System,
+            1 => Issuer::Empire(EmpireId(r.u32()?)),
+            k => return Err(r.err(format!("unknown issuer kind {k}"))),
+        };
+        let turn = r.u32()?;
+        let count = r.u32()? as usize;
+        // Each command takes at least its 2-byte tag.
+        if count > r.remaining() / 2 {
+            return Err(r.err(format!("{count} commands cannot fit in the buffer")));
+        }
+        let mut commands = Vec::with_capacity(count);
+        for _ in 0..count {
+            let at = r.p;
+            let command = match r.u16()? {
+                1 => {
+                    let empire = EmpireId(r.u32()?);
+                    let code = r.u8()?;
+                    let controller = Controller::from_code(code)
+                        .ok_or_else(|| r.err(format!("unknown controller {code}")))?;
+                    Command::SetController { empire, controller }
+                }
+                2 => Command::SetName { name: r.string()? },
+                3 => Command::Resign,
+                t => return Err(r.err_at(at, format!("unknown command tag {t}"))),
+            };
+            commands.push(command);
+        }
+        if r.remaining() != 0 {
+            return Err(r.err(format!("{} bytes after the last command", r.remaining())));
+        }
+        Ok(Self {
+            issuer,
+            turn,
+            commands,
+        })
+    }
+}
+
+struct Reader<'a> {
+    b: &'a [u8],
+    p: usize,
+}
+
+impl Reader<'_> {
+    fn err(&self, message: impl Into<String>) -> DecodeError {
+        self.err_at(self.p, message)
+    }
+
+    fn err_at(&self, offset: usize, message: impl Into<String>) -> DecodeError {
+        DecodeError {
+            offset,
+            message: message.into(),
+        }
+    }
+
+    fn remaining(&self) -> usize {
+        self.b.len() - self.p
+    }
+
+    fn take(&mut self, n: usize) -> Result<&[u8], DecodeError> {
+        if n > self.remaining() {
+            return Err(self.err("unexpected end of buffer"));
+        }
+        let s = &self.b[self.p..self.p + n];
+        self.p += n;
+        Ok(s)
+    }
+
+    fn u8(&mut self) -> Result<u8, DecodeError> {
+        Ok(self.take(1)?[0])
+    }
+
+    fn u16(&mut self) -> Result<u16, DecodeError> {
+        let s = self.take(2)?;
+        Ok(u16::from_le_bytes([s[0], s[1]]))
+    }
+
+    fn u32(&mut self) -> Result<u32, DecodeError> {
+        let s = self.take(4)?;
+        Ok(u32::from_le_bytes([s[0], s[1], s[2], s[3]]))
+    }
+
+    fn string(&mut self) -> Result<String, DecodeError> {
+        let n = self.u32()? as usize;
+        if n > MAX_STRING_BYTES {
+            return Err(self.err(format!("string of {n} bytes is too long")));
+        }
+        let at = self.p;
+        let s = self.take(n)?;
+        String::from_utf8(s.to_vec()).map_err(|_| self.err_at(at, "string is not UTF-8"))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn sample() -> CommandBuffer {
+        let mut b = CommandBuffer::new(Issuer::Empire(EmpireId(3)), 12);
+        b.push(Command::SetName {
+            name: "Psilon Ascendancy".into(),
+        })
+        .push(Command::Resign)
+        .push(Command::SetController {
+            empire: EmpireId(4),
+            controller: Controller::Ai,
+        });
+        b
+    }
+
+    #[test]
+    fn round_trips() {
+        let b = sample();
+        assert_eq!(CommandBuffer::decode(&b.encode()), Ok(b));
+        let sys = CommandBuffer::new(Issuer::System, 0);
+        assert_eq!(CommandBuffer::decode(&sys.encode()), Ok(sys));
+    }
+
+    #[test]
+    fn encoding_is_pinned() {
+        let mut b = CommandBuffer::new(Issuer::Empire(EmpireId(1)), 2);
+        b.push(Command::Resign);
+        assert_eq!(b.encode(), [1, 1, 1, 0, 0, 0, 2, 0, 0, 0, 1, 0, 0, 0, 3, 0]);
+    }
+
+    #[test]
+    fn rejects_damaged_buffers() {
+        let bytes = sample().encode();
+        for cut in 0..bytes.len() {
+            assert!(
+                CommandBuffer::decode(&bytes[..cut]).is_err(),
+                "cut at {cut}"
+            );
+        }
+        let mut extra = bytes.clone();
+        extra.push(0);
+        assert!(CommandBuffer::decode(&extra).is_err());
+        let mut bad_tag = CommandBuffer::new(Issuer::System, 0).encode();
+        bad_tag[6] = 1; // count = 1
+        bad_tag.extend([99, 0]);
+        let e = CommandBuffer::decode(&bad_tag).unwrap_err();
+        assert!(e.message.contains("unknown command tag 99"), "{e}");
+        // A huge count must not allocate.
+        let mut huge = CommandBuffer::new(Issuer::System, 0).encode();
+        huge[6..10].copy_from_slice(&u32::MAX.to_le_bytes());
+        assert!(CommandBuffer::decode(&huge).is_err());
+    }
+}

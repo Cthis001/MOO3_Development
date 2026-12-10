@@ -1,6 +1,6 @@
 //! Galaxy generation and star systems.
 
-use moo3_core::{GameRng, StarId, Vec2};
+use moo3_core::{Fixed, GameRng, StableHash, StarId, StateHasher, Vec2};
 use moo3_data::rules::galaxy::{GalaxyConfiguration, GalaxyMenu};
 
 /// Settings for generating a new galaxy.
@@ -8,14 +8,14 @@ use moo3_data::rules::galaxy::{GalaxyConfiguration, GalaxyMenu};
 pub struct GalaxyConfig {
     pub star_count: u32,
     /// Galaxy radius in parsecs.
-    pub radius: f64,
+    pub radius: Fixed,
 }
 
 impl Default for GalaxyConfig {
     fn default() -> Self {
         Self {
             star_count: 64,
-            radius: 100.0,
+            radius: Fixed::from_int(100),
         }
     }
 }
@@ -40,7 +40,7 @@ impl GalaxyConfig {
             .chain(d.bulge_radius)
             .max()
             .filter(|&r| r > 0)
-            .map_or(Self::default().radius, |r| r as f64);
+            .map_or(Self::default().radius, Fixed::from_int);
         Some(Self {
             star_count: total,
             radius,
@@ -48,13 +48,13 @@ impl GalaxyConfig {
     }
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Star {
     pub id: StarId,
     pub position: Vec2,
 }
 
-#[derive(Debug, Clone, Default)]
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Galaxy {
     pub stars: Vec<Star>,
 }
@@ -62,14 +62,26 @@ pub struct Galaxy {
 impl Galaxy {
     /// Scatter stars uniformly across a disc. A placeholder until real
     /// galaxy shapes are designed.
+    ///
+    /// Integer-only (rejection sampling in a square), so every platform
+    /// places every star at exactly the same spot.
     pub fn generate(config: &GalaxyConfig, rng: &mut GameRng) -> Self {
+        let r = config.radius.abs();
+        let r2 = r * r;
         let stars = (0..config.star_count)
             .map(|i| {
-                let r = config.radius * rng.next_f64().sqrt();
-                let theta = rng.range_f64(0.0, std::f64::consts::TAU);
+                let position = loop {
+                    let p = Vec2::new(
+                        rng.range_fixed(-r, r + Fixed::from_raw(1)),
+                        rng.range_fixed(-r, r + Fixed::from_raw(1)),
+                    );
+                    if p.distance_squared(Vec2::default()) <= r2 {
+                        break p;
+                    }
+                };
                 Star {
                     id: StarId(i),
-                    position: Vec2::new(r * theta.cos(), r * theta.sin()),
+                    position,
                 }
             })
             .collect();
@@ -78,5 +90,18 @@ impl Galaxy {
 
     pub fn star(&self, id: StarId) -> Option<&Star> {
         self.stars.get(id.0 as usize).filter(|s| s.id == id)
+    }
+}
+
+impl StableHash for Star {
+    fn stable_hash(&self, h: &mut StateHasher) {
+        h.value(&self.id);
+        h.value(&self.position);
+    }
+}
+
+impl StableHash for Galaxy {
+    fn stable_hash(&self, h: &mut StateHasher) {
+        h.value(&self.stars);
     }
 }

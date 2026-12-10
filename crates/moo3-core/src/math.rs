@@ -1,21 +1,33 @@
-//! Minimal math types for galaxy-space positions.
+//! Galaxy-space positions, in fixed point so every machine agrees on them.
+
+use crate::fixed::Fixed;
 
 /// A position or offset in galaxy space, measured in parsecs.
-#[derive(Debug, Clone, Copy, PartialEq, Default)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Default)]
 pub struct Vec2 {
-    pub x: f64,
-    pub y: f64,
+    pub x: Fixed,
+    pub y: Fixed,
 }
 
 impl Vec2 {
-    pub const fn new(x: f64, y: f64) -> Self {
+    pub const fn new(x: Fixed, y: Fixed) -> Self {
         Self { x, y }
     }
 
-    pub fn distance(self, other: Vec2) -> f64 {
+    pub const fn from_ints(x: i64, y: i64) -> Self {
+        Self::new(Fixed::from_int(x), Fixed::from_int(y))
+    }
+
+    /// Square of the distance; exact, so prefer it for comparisons.
+    pub fn distance_squared(self, other: Vec2) -> Fixed {
         let dx = self.x - other.x;
         let dy = self.y - other.y;
-        (dx * dx + dy * dy).sqrt()
+        dx * dx + dy * dy
+    }
+
+    /// Distance, rounded down to the nearest 1/65536 parsec.
+    pub fn distance(self, other: Vec2) -> Fixed {
+        self.distance_squared(other).sqrt()
     }
 }
 
@@ -25,6 +37,7 @@ mod tests {
 
     #[test]
     fn distance_is_euclidean() {
-        assert_eq!(Vec2::new(0.0, 0.0).distance(Vec2::new(3.0, 4.0)), 5.0);
+        let d = Vec2::from_ints(0, 0).distance(Vec2::from_ints(3, 4));
+        assert_eq!(d, Fixed::from_int(5));
     }
 }

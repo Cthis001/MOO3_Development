@@ -1,45 +1,326 @@
-//! Top-level game state and turn processing.
+//! Top-level game state and the turn pipeline (plan item 3.2).
+//!
+//! A turn is a pure function of the state and every issuer's orders:
+//! `advance` runs a fixed list of [`Phase`]s in the original game's order
+//! (`docs/reverse-engineering/turn-and-multiplayer.md`) and ends with a
+//! [`StateHash`] that every machine in a multiplayer game compares.
 
-use moo3_core::GameRng;
+use moo3_core::{stable_hash, EmpireId, GameRng, StableHash, StateHasher};
 
+use crate::ai;
+use crate::command::{Command, CommandBuffer, Issuer};
+use crate::empire::{Controller, Empire, EmpireSetup, MAX_EMPIRES, MAX_NAME_CHARS};
 use crate::galaxy::{Galaxy, GalaxyConfig};
 
-/// Summary of what happened during one turn, for logs and frontends.
+/// Keys for [`GameRng::stream`], one per subsystem, so their random
+/// numbers never interfere. Never renumber these.
+pub mod streams {
+    pub const GALAXY: u64 = 1;
+    pub const AI: u64 = 2;
+    pub const COMBAT: u64 = 3;
+}
+
+/// The steps of a turn, in the order they run. Mirrors the original's
+/// `tGameStateProcessGameTurn` steps 5 to 14; the waits between them in the
+/// original are network barriers, which live in the multiplayer layer.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum Phase {
+    /// AI empires choose orders from the start-of-turn state, then every
+    /// buffer is applied: system first, then by empire slot.
+    ApplyOrders,
+    /// Five passes over all empires (the original's AI/empire phases and
+    /// espionage), each pass finished for every empire before the next.
+    EmpirePhases,
+    /// Pair up empires at war in the same system.
+    FindBattles,
+    /// Fleet updates, then space combat.
+    SpaceCombat,
+    Bombardment,
+    GroundCombat,
+    /// "Aging the galaxy": production, growth, research, then eliminations.
+    AgeGalaxy,
+}
+
+impl Phase {
+    pub const ALL: [Phase; 7] = [
+        Phase::ApplyOrders,
+        Phase::EmpirePhases,
+        Phase::FindBattles,
+        Phase::SpaceCombat,
+        Phase::Bombardment,
+        Phase::GroundCombat,
+        Phase::AgeGalaxy,
+    ];
+}
+
+/// Why a command or a whole buffer was not applied.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Rejection {
+    /// The buffer is for a different turn.
+    WrongTurn { expected: u32, got: u32 },
+    /// A second buffer from an issuer that already sent one this turn.
+    DuplicateBuffer,
+    /// The issuing empire does not exist or is out of the game.
+    NoSuchIssuer,
+    /// An AI-controlled empire sent orders; the AI decides for it.
+    IssuerIsAi,
+    /// Only the system may issue this command.
+    NotAllowed,
+    /// The command names an empire that does not exist.
+    NoSuchEmpire(EmpireId),
+    /// The command's values break the rules.
+    Invalid(String),
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Rejected {
+    pub issuer: Issuer,
+    /// Index into the buffer's commands; `None` when the whole buffer was
+    /// refused.
+    pub command: Option<usize>,
+    pub reason: Rejection,
+}
+
+/// Hash of the whole game state plus one per subsystem, so a desync report
+/// can say where two machines diverged.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct StateHash {
+    pub full: u64,
+    pub parts: Vec<(&'static str, u64)>,
+}
+
+/// What happened during one turn, for logs, frontends and tests.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct TurnReport {
+    /// The turn number after the turn ran.
     pub turn: u32,
+    pub phases: Vec<Phase>,
+    /// Commands applied, per issuer, in application order.
+    pub applied: Vec<(Issuer, Command)>,
+    pub rejected: Vec<Rejected>,
+    pub hash: StateHash,
 }
 
 /// The complete state of one game. Owning everything in one place, with
 /// cross-references done by id, keeps lifetimes simple and makes the whole
 /// game easy to save, load and replay.
-#[derive(Debug, Clone)]
+///
+/// There is no stored random generator: each use derives a stream from
+/// `seed`, `turn` and its own keys, so the state is just data.
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct GameState {
     pub seed: u64,
+    /// Turns completed so far; orders submitted now are for this turn.
     pub turn: u32,
     pub galaxy: Galaxy,
-    rng: GameRng,
+    pub empires: Vec<Empire>,
 }
 
 impl GameState {
+    /// A game with no empires (for galaxy tests and tools).
     pub fn new(seed: u64, config: &GalaxyConfig) -> Self {
-        let mut rng = GameRng::new(seed);
+        Self::with_empires(seed, config, &[])
+    }
+
+    /// A new game. Empires get ids in slot order; more than
+    /// [`MAX_EMPIRES`] are ignored.
+    pub fn with_empires(seed: u64, config: &GalaxyConfig, empires: &[EmpireSetup]) -> Self {
+        let mut rng = GameRng::stream(seed, &[0, streams::GALAXY]);
         let galaxy = Galaxy::generate(config, &mut rng);
+        let empires = empires
+            .iter()
+            .take(MAX_EMPIRES)
+            .enumerate()
+            .map(|(i, e)| Empire {
+                id: EmpireId(i as u32),
+                name: e.name.clone(),
+                controller: e.controller,
+                alive: true,
+            })
+            .collect();
         Self {
             seed,
             turn: 0,
             galaxy,
-            rng,
+            empires,
         }
     }
 
-    /// Advance the game by one turn. Turn phases (economy, research,
-    /// movement, combat, ...) will be added here as they are built.
+    pub fn empire(&self, id: EmpireId) -> Option<&Empire> {
+        self.empires.get(id.0 as usize).filter(|e| e.id == id)
+    }
+
+    fn empire_mut(&mut self, id: EmpireId) -> Option<&mut Empire> {
+        self.empires.get_mut(id.0 as usize).filter(|e| e.id == id)
+    }
+
+    /// A random stream for this turn, subsystem and object.
+    pub fn rng(&self, stream: u64, object: u64) -> GameRng {
+        GameRng::stream(self.seed, &[u64::from(self.turn) + 1, stream, object])
+    }
+
+    /// Run one turn with no orders from anyone but the AI.
     pub fn advance_turn(&mut self) -> TurnReport {
-        // Keep the RNG stream moving so that later phases stay deterministic
-        // relative to the turn number.
-        let _ = self.rng.next_u64();
+        self.advance(&[])
+    }
+
+    /// Run one turn. `orders` may come in any order; they are sorted by
+    /// issuer here, so every machine applies them identically.
+    pub fn advance(&mut self, orders: &[CommandBuffer]) -> TurnReport {
+        let mut report = TurnReport {
+            turn: self.turn,
+            phases: Vec::with_capacity(Phase::ALL.len()),
+            applied: Vec::new(),
+            rejected: Vec::new(),
+            hash: StateHash {
+                full: 0,
+                parts: Vec::new(),
+            },
+        };
+        for phase in Phase::ALL {
+            match phase {
+                Phase::ApplyOrders => self.apply_orders(orders, &mut report),
+                // Filled in as the systems are built (plan 3.4 onward).
+                Phase::EmpirePhases
+                | Phase::FindBattles
+                | Phase::SpaceCombat
+                | Phase::Bombardment
+                | Phase::GroundCombat
+                | Phase::AgeGalaxy => {}
+            }
+            report.phases.push(phase);
+        }
         self.turn += 1;
-        TurnReport { turn: self.turn }
+        report.turn = self.turn;
+        report.hash = self.state_hash();
+        report
+    }
+
+    fn apply_orders(&mut self, orders: &[CommandBuffer], report: &mut TurnReport) {
+        // AI orders come from the start-of-turn state, before anyone's
+        // orders change it.
+        let mut buffers: Vec<CommandBuffer> = self
+            .empires
+            .iter()
+            .filter(|e| e.alive && e.controller == Controller::Ai)
+            .map(|e| CommandBuffer {
+                issuer: Issuer::Empire(e.id),
+                turn: self.turn,
+                commands: ai::orders(self, e.id),
+            })
+            .collect();
+
+        let mut submitted: Vec<&CommandBuffer> = orders.iter().collect();
+        // Stable sort: a duplicate keeps its submission position, so the
+        // first one sent wins.
+        submitted.sort_by_key(|b| b.issuer);
+        let mut last: Option<Issuer> = None;
+        for b in submitted {
+            let refuse = if b.turn != self.turn {
+                Some(Rejection::WrongTurn {
+                    expected: self.turn,
+                    got: b.turn,
+                })
+            } else if last == Some(b.issuer) {
+                Some(Rejection::DuplicateBuffer)
+            } else {
+                match b.issuer {
+                    Issuer::System => None,
+                    Issuer::Empire(id) => match self.empire(id) {
+                        Some(e) if !e.alive => Some(Rejection::NoSuchIssuer),
+                        Some(e) if e.controller == Controller::Ai => Some(Rejection::IssuerIsAi),
+                        Some(_) => None,
+                        None => Some(Rejection::NoSuchIssuer),
+                    },
+                }
+            };
+            if let Some(reason) = refuse {
+                report.rejected.push(Rejected {
+                    issuer: b.issuer,
+                    command: None,
+                    reason,
+                });
+                continue;
+            }
+            last = Some(b.issuer);
+            buffers.push(b.clone());
+        }
+        buffers.sort_by_key(|b| b.issuer);
+
+        for b in buffers {
+            for (i, c) in b.commands.into_iter().enumerate() {
+                match self.apply(b.issuer, &c) {
+                    Ok(()) => report.applied.push((b.issuer, c)),
+                    Err(reason) => report.rejected.push(Rejected {
+                        issuer: b.issuer,
+                        command: Some(i),
+                        reason,
+                    }),
+                }
+            }
+        }
+    }
+
+    /// Check and apply one command.
+    fn apply(&mut self, issuer: Issuer, command: &Command) -> Result<(), Rejection> {
+        match (issuer, command) {
+            (Issuer::System, Command::SetController { empire, controller }) => {
+                let e = self
+                    .empire_mut(*empire)
+                    .ok_or(Rejection::NoSuchEmpire(*empire))?;
+                e.controller = *controller;
+                Ok(())
+            }
+            (Issuer::Empire(_), Command::SetController { .. }) => Err(Rejection::NotAllowed),
+            (Issuer::Empire(id), Command::SetName { name }) => {
+                let name = name.trim();
+                let chars = name.chars().count();
+                if chars == 0 || chars > MAX_NAME_CHARS || name.chars().any(char::is_control) {
+                    return Err(Rejection::Invalid(format!(
+                        "empire names are 1 to {MAX_NAME_CHARS} printable characters"
+                    )));
+                }
+                let e = self.empire_mut(id).ok_or(Rejection::NoSuchIssuer)?;
+                e.name = name.to_owned();
+                Ok(())
+            }
+            (Issuer::Empire(id), Command::Resign) => {
+                let e = self.empire_mut(id).ok_or(Rejection::NoSuchIssuer)?;
+                e.alive = false;
+                Ok(())
+            }
+            (Issuer::System, Command::SetName { .. } | Command::Resign) => {
+                Err(Rejection::NotAllowed)
+            }
+        }
+    }
+
+    /// The desync check value: a hash of everything that affects the game.
+    pub fn state_hash(&self) -> StateHash {
+        let parts = vec![
+            ("header", {
+                let mut h = StateHasher::new();
+                h.u64(self.seed);
+                h.u32(self.turn);
+                h.finish()
+            }),
+            ("galaxy", stable_hash(&self.galaxy)),
+            ("empires", stable_hash(&self.empires)),
+        ];
+        let mut h = StateHasher::new();
+        for (name, v) in &parts {
+            h.str(name);
+            h.u64(*v);
+        }
+        StateHash {
+            full: h.finish(),
+            parts,
+        }
+    }
+}
+
+impl StableHash for GameState {
+    fn stable_hash(&self, h: &mut StateHasher) {
+        h.u64(self.state_hash().full);
     }
 }

@@ -4,33 +4,84 @@
 //! same player orders must always give the same game. That makes bugs
 //! replayable, which the original game never allowed. This is SplitMix64,
 //! small, fast and identical on every platform.
+//!
+//! The sim does not keep one long-lived generator. Each use derives its own
+//! stream from the game seed plus a few keys (turn, subsystem, object) with
+//! [`GameRng::stream`], so adding a draw in one place cannot change the
+//! numbers drawn anywhere else.
 
-#[derive(Debug, Clone)]
+use crate::fixed::Fixed;
+
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct GameRng {
     state: u64,
 }
+
+/// The SplitMix64 output function.
+const fn mix(mut z: u64) -> u64 {
+    z = (z ^ (z >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
+    z = (z ^ (z >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
+    z ^ (z >> 31)
+}
+
+const GAMMA: u64 = 0x9E37_79B9_7F4A_7C15;
 
 impl GameRng {
     pub fn new(seed: u64) -> Self {
         Self { state: seed }
     }
 
-    pub fn next_u64(&mut self) -> u64 {
-        self.state = self.state.wrapping_add(0x9E37_79B9_7F4A_7C15);
-        let mut z = self.state;
-        z = (z ^ (z >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
-        z = (z ^ (z >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
-        z ^ (z >> 31)
+    /// A generator for one purpose, derived from the game seed and `keys`
+    /// (for example `[turn, SUBSYSTEM_COMBAT, system id]`). Different keys
+    /// give unrelated streams; the same keys always give the same stream.
+    pub fn stream(seed: u64, keys: &[u64]) -> Self {
+        let mut state = mix(seed.wrapping_add(GAMMA));
+        for &k in keys {
+            state = mix(state ^ mix(k.wrapping_add(GAMMA)));
+        }
+        Self { state }
     }
 
-    /// Uniform float in `[0, 1)`.
+    pub fn next_u64(&mut self) -> u64 {
+        self.state = self.state.wrapping_add(GAMMA);
+        mix(self.state)
+    }
+
+    /// Uniform integer in `0..n`, without modulo bias. Returns 0 when `n`
+    /// is 0.
+    pub fn below(&mut self, n: u64) -> u64 {
+        if n == 0 {
+            return 0;
+        }
+        // Reject the top partial block so every residue is equally likely.
+        let zone = u64::MAX - (u64::MAX % n);
+        loop {
+            let v = self.next_u64();
+            if v < zone {
+                return v % n;
+            }
+        }
+    }
+
+    /// Uniform integer in `lo..hi` (`hi` excluded, like the original's
+    /// `0x6f67b0`). Returns `lo` when the range is empty.
+    pub fn range_i64(&mut self, lo: i64, hi: i64) -> i64 {
+        if hi <= lo {
+            return lo;
+        }
+        let span = hi.wrapping_sub(lo) as u64;
+        lo.wrapping_add(self.below(span) as i64)
+    }
+
+    /// Uniform fixed-point value in `[lo, hi)`, at full 1/65536 resolution.
+    pub fn range_fixed(&mut self, lo: Fixed, hi: Fixed) -> Fixed {
+        Fixed::from_raw(self.range_i64(lo.raw(), hi.raw()))
+    }
+
+    /// Uniform float in `[0, 1)`. For presentation only: never let the result
+    /// reach game state.
     pub fn next_f64(&mut self) -> f64 {
         (self.next_u64() >> 11) as f64 * (1.0 / (1u64 << 53) as f64)
-    }
-
-    /// Uniform float in `[lo, hi)`.
-    pub fn range_f64(&mut self, lo: f64, hi: f64) -> f64 {
-        lo + (hi - lo) * self.next_f64()
     }
 }
 
@@ -48,11 +99,38 @@ mod tests {
     }
 
     #[test]
-    fn floats_stay_in_range() {
+    fn sequence_is_pinned() {
+        // SplitMix64 reference output for seed 0. If this changes, every
+        // saved game and replay changes with it.
+        let mut r = GameRng::new(0);
+        assert_eq!(r.next_u64(), 0xE220_A839_7B1D_CDAF);
+        assert_eq!(r.next_u64(), 0x6E78_9E6A_A1B9_65F4);
+    }
+
+    #[test]
+    fn streams_are_independent_and_repeatable() {
+        let a = GameRng::stream(7, &[1, 2]).next_u64();
+        assert_eq!(a, GameRng::stream(7, &[1, 2]).next_u64());
+        assert_ne!(a, GameRng::stream(7, &[2, 1]).next_u64());
+        assert_ne!(a, GameRng::stream(7, &[1]).next_u64());
+        assert_ne!(a, GameRng::stream(8, &[1, 2]).next_u64());
+    }
+
+    #[test]
+    fn ranges_stay_in_bounds() {
         let mut rng = GameRng::new(7);
+        let mut seen = [false; 15];
         for _ in 0..10_000 {
-            let v = rng.next_f64();
-            assert!((0.0..1.0).contains(&v));
+            let v = rng.range_i64(1, 16);
+            assert!((1..16).contains(&v));
+            seen[(v - 1) as usize] = true;
+            let f = rng.range_fixed(Fixed::ZERO, Fixed::ONE);
+            assert!(f >= Fixed::ZERO && f < Fixed::ONE);
+            let u = rng.next_f64();
+            assert!((0.0..1.0).contains(&u));
         }
+        assert!(seen.iter().all(|&s| s));
+        assert_eq!(rng.range_i64(5, 5), 5);
+        assert_eq!(rng.below(0), 0);
     }
 }

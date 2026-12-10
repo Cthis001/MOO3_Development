@@ -14,7 +14,7 @@ use std::process::ExitCode;
 
 use moo3_data::rules::galaxy::GalaxyMenu;
 use moo3_data::Install;
-use moo3_sim::{GalaxyConfig, GameState};
+use moo3_sim::{Controller, EmpireSetup, GalaxyConfig, GameState};
 
 const USAGE: &str =
     "usage: moo3-headless [--seed N] [--turns N] [--stars N] [--galaxy NAME|KEY|list] [--install DIR]";
@@ -91,17 +91,30 @@ fn main() -> ExitCode {
     if let Some(stars) = args.stars {
         config.star_count = stars;
     }
-    let mut state = GameState::new(args.seed, &config);
+    let empires: Vec<_> = (1..=8)
+        .map(|i| EmpireSetup {
+            name: format!("AI {i}"),
+            controller: Controller::Ai,
+        })
+        .collect();
+    let mut state = GameState::with_empires(args.seed, &config, &empires);
     println!(
-        "seed {} | {} stars | running {} turns",
+        "seed {} | {} stars | {} empires | running {} turns",
         state.seed,
         state.galaxy.stars.len(),
+        state.empires.len(),
         args.turns
     );
     for _ in 0..args.turns {
         state.advance_turn();
     }
-    println!("finished at turn {}", state.turn);
+    // Two runs with the same arguments must print the same hash, on any
+    // machine. Compare it across platforms to check determinism.
+    println!(
+        "finished at turn {} | state hash {:016x}",
+        state.turn,
+        state.state_hash().full
+    );
     ExitCode::SUCCESS
 }
 
