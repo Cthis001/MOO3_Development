@@ -1,0 +1,160 @@
+# How the original processes a turn and syncs multiplayer
+
+Findings from the first Ghidra pass on the GOG v1.25 `moo3.exe` (Ghidra 12.2,
+2026-12-10). Written in our own words from reading the decompiled code; no
+decompiled code is kept in the repo. Addresses are virtual addresses (image
+base `0x400000`) so later passes can find the same spots. Builds on
+`exe-first-pass.md` and `original-install-map.md`.
+
+## TL;DR
+
+* A turn is a **16-step state machine** (`tGameStateProcessGameTurn`). The
+  order is: collect orders, reveal keys, apply orders, AI, **space combat,
+  bombardment, ground combat, and only then "aging the galaxy"**
+  (production, growth, research, eliminations), then autosave.
+* Multiplayer is **deterministic lockstep with commit-reveal**. Each player
+  sends their turn's orders zlib-compressed and XOR-encrypted with a secret
+  8-byte key. Only after the host has every player's buffer are the keys sent
+  out, so nobody can read an opponent's orders before committing their own.
+  Then every PC decrypts all buffers and runs the same simulation.
+* Orders and network messages are all **"events"** identified by an 8-character
+  tag (`EPCMDBUF`, `PCMDBUFK`, `ChatMesg`, `AICMD  0`...). 46 are registered
+  at start-up. The **AI issues exactly the same command events as a human**.
+* Wire format: TCP, every message is a 4-byte length then the event, all
+  integers **big-endian** (the code byte-swaps on PC, a leftover of the Mac
+  version). The host relays messages for clients (star topology).
+* Each turn the RNG is reseeded from three seeds kept in the game state and
+  fills a **3,072-byte table of random bytes**; combat draws from it by index.
+
+## The turn state machine
+
+`tGameStateProcessGameTurn` (vtable `0x91f654`) keeps a step counter at
+`this+8`. Its update method (`0x4d2390`) runs one step per frame and advances
+the counter when the step is finished, so the UI and network keep running
+during a long turn. Steps that wait on other machines show the wait screen
+(`GWTITLE1-7`) and send a "generic wait" event with the tag in quotes below.
+
+| Step | What happens | Where |
+|---|---|---|
+| 0-1 | Start; clear the wait screen. | |
+| 2 | **Collect orders** (`waitProc`). Host waits for each remote human player's encrypted command buffer. | `0x4ac3c0` |
+| 3 | **Reveal keys** (`waitKeys`). Each player's 8-byte key is broadcast as a `PCMDBUFK` event. | `0x4a6350` |
+| 4 | Tidy last turn's data; **reseed RNG and refill the 3,072-byte random table** from the three saved seeds, then store the seeds back. | `0x4ac0a0`, `0x4ae660` |
+| 5 | **Apply orders**: for each of 32 player slots, XOR-decrypt then zlib-inflate the buffer, parse its events and queue them; run every queued command (two virtual calls each, apparently check then execute); **turn number +1**; then a per-empire update. | `0x4d0a20` -> `0x4a6480`, `0x4a66e0`, `0x4ac530` |
+| 6 | **Empire/AI phases**: five passes over all 32 empires, each pass calling the next of five phase methods on a sub-object at `tEmpire+0x26c` (probably its `tAIEmpire`), so every empire finishes phase N before any starts phase N+1. | `0x4d21f0` |
+| 7 | **Find battles** (`scbtInit`): for every system, collect the empires present and pair up those at war; create one space-combat record per conflict (records sized `0x188`, one float per combat read from the random table). | `0x4d0a50` |
+| 8 | One method is called on every fleet of every empire (not identified yet; movement or combat readiness are candidates); then **run space combat** if enabled. | `0x4d2020` |
+| 9 | **Bombardment** done (`bombDone`). | |
+| 10-13 | **Ground combat**: set up (`gcbtInit`), resolve for non-AI participants, wait until all are finished, clean up (`gcbtDone`). | `0x4d2080`-`0x4d2100`, `0x59c5e0` |
+| 14 | **Aging the galaxy** (`ageGDone`): per-empire end-of-turn updates, galaxy-wide updates (several passes over all empires and planets), then **elimination / game-over checks** per empire, then reseed the random table. | `0x4ac190` |
+| 15 | **Autosave** to `SaveGameFiles:AutoSaveHistory:AutoSave_%05d.gam`. | `0x4b1390` |
+| 16+ | Turn finished, back to `tGameStatePlayingGame`. | |
+
+Steps that "wait" call a barrier (`0x4d09c0`) that sends the wait event to
+the local player and every remote human (player type 3), so all machines move
+through the phases together.
+
+**Design notes for the rewrite**
+
+* Combat resolves on positions **after** movement but **before** production
+  and growth, so anything produced this turn first fights next turn. Our sim
+  should keep that order unless we decide otherwise on purpose.
+* The empire update is split into **five ordered phases run across all
+  empires**, not one empire at a time. That ordering is what keeps results
+  independent of empire index, and is worth copying.
+* Next pass: name the five phase methods (vtable slots `0xcc`-`0xdc` of
+  the object at `tEmpire+0x26c`) and the galaxy-wide calls inside "aging the galaxy"
+  (`0x6baba0`, `0x6b6260`, `0x5be770`, `0x6b9750`, `0x403a10`...), which
+  hold production, population growth and research.
+
+## Events: one mechanism for orders and messages
+
+Every order and network message is an object derived from a common event base
+(`tEventBase`). At start-up `0x417070` registers each event class with an
+8-character tag, its object size and a routing flag. A factory (`0x6004b0`)
+builds the right object from a tag when reading a buffer or socket. Some of
+the 46 tags:
+
+| Tag | Class | Use |
+|---|---|---|
+| `StrtInfo` | `tStartUpInfo` | Lobby / game set-up info. |
+| `GlxyCnfg`, `PlryCnfg` | `tGalaxyConfigChoices`, `tPlayerConfigChoices` | New-game settings. |
+| `EPCMDBUF` | `tEncryptedPlayerCommandBuffer` | One player's orders for a turn. |
+| `PCMDBUFK` | `tPlayerCommandBufferEncryptionKey` | That player's key, sent after all buffers are in. |
+| `AICMD  0`..`AICMD  5`, `AICMD  B` | `tAICommand*` | Orders with 0-5 arguments or a data buffer. Used by **both humans and AI**. |
+| `ChatMesg` | `tChatMessage` | Chat. |
+| `PingEvnt`, `ConnPing`, `ConnRprt` | `tQueryPing`, `tConnectionPing`, `tConnectionReport` | Latency and connection health. |
+| ` GenWait` | probably `tGenericWaitEvent` | Phase barrier (see above). |
+| `FileCopy` | file-copy event (used by `tGameStateFileCopy`) | Host sends a save game to clients when resuming. |
+| `SchdActn`, `GrdSched`, `CombRslt`, `BombDone`, `BOMBPLNT`, `LANDGFRC`, `LANDCLNY`, `GRNDCMBT` | combat scheduler and results | Who fights where, ceded battles, results. |
+| `CreatTsk`, `AddShips`, `SetTskTg`, `TFRetret`, `StWpnEff`, `VisEffct`... | `tSCD_*` | Real-time space-combat events. |
+| `SCbtDCon` | `tSpaceCombatDisconnectEvent` | A player dropped during combat. |
+
+The routing flag (low two bits) says whether an event is handled locally,
+sent to the network as well, or only sent. Events also carry a list of
+recipient player IDs.
+
+### Serialised layout
+
+All multi-byte numbers are big-endian on the wire (helper `0x6eb550` swaps
+on little-endian PCs).
+
+* **Event header**: 8-byte tag, 1-byte recipient count, then that many
+  2-byte player IDs.
+* **`EPCMDBUF` body** (after the header): 1-byte player slot, 2-byte turn
+  number, 4-byte uncompressed size, 4-byte payload size, then the payload
+  (zlib 1.1.3 stream, XOR'd with the player's repeating 8-byte key).
+* **Decrypted payload**: a run of events back to back, each an 8-byte tag
+  followed by that event's own fields. This is the player's whole list of
+  orders for the turn.
+* **TCP framing** (`0x76b390`): 4-byte big-endian length, then the bytes.
+
+The "encryption" is a repeating-key XOR. It only hides orders until the keys
+are revealed; it is not real security.
+
+### Routing
+
+The host is the hub. A client sends to the host; the host forwards each event
+to every recipient in its list except itself (`0x6fb020`). Local delivery
+follows the event's routing flag.
+
+## Random numbers per turn
+
+Besides the per-call Wichmann-Hill generator described in `exe-first-pass.md`:
+
+* The game state holds the three seeds (`+0x18`, `+0x1c`, `+0x20`).
+* Steps 4 and 14 seed the generator from them, draw 3,072 integers in
+  1..256 into a byte table, and save the new seeds back.
+* Code that needs randomness during the turn can read from that table by a
+  deterministic index (combat records use their combat ID modulo 1024), so
+  the result does not depend on how many draws other code made first.
+
+For the rewrite: keep one seeded RNG in the game state, give each subsystem
+its own stream (or a table like this) so adding a random draw in one place
+cannot shift results elsewhere, and hash the RNG state into the per-turn
+desync check.
+
+## What this means for our multiplayer design
+
+* **Keep commit-reveal**: clients send a hash or an encrypted copy of their
+  orders, and the host only releases plain orders once all are in. Use real
+  crypto (e.g. send `hash(orders)` first, then orders) instead of XOR.
+* **Commands as data**: model every player action as a serialisable command
+  with a stable tag, and make the AI emit the same commands. That gives us
+  replays, save-and-resume and testing for free.
+* **Phase barriers**: the original synced on named phases (`waitProc`,
+  `scbtInit`, `gcbtDone`, `ageGDone`). We need the same for real-time combat
+  inside a turn.
+* **Little-endian is fine**: we do not need to be wire compatible with the
+  original, so we can pick our own format (e.g. little-endian with a
+  version byte).
+
+## Open questions for the next pass
+
+1. Where the 8-byte keys are generated (random source, per turn or per game).
+2. The five AI phase methods and the "aging the galaxy" calls (production,
+   growth, research, morale).
+3. Payload layout of each `AICMD` variant and the list of command IDs inside
+   them (the real order types: build, move fleet, set taxes...).
+4. Real-time space combat tick rate and how `tCombatSchedulerActions` decides
+   who watches or cedes a battle.

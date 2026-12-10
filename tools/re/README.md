@@ -17,3 +17,30 @@ Needs `pip install --user pefile capstone`.
 | `consts.py` | `python consts.py moo3.exe` | Finds the Wichmann-Hill RNG constants (as int and float). Edit the list to hunt other magic numbers. |
 | `disasm.py` | `python disasm.py moo3.exe 6f6610 100` | Disassembles `<hex len>` bytes at a virtual address. |
 | `xref_imports.py` | `python xref_imports.py moo3.exe wsock32.dll` | Lists functions that call a DLL's imports, with the strings they reference. Quick way to find subsystems (network, file IO) before Ghidra. |
+| `vtables.py` | `python vtables.py moo3.exe out/vtables.json` | Maps each class-name string to its CodeWarrior type info, vtable and virtual methods (523 classes). |
+| `ptrscan.py` | `python ptrscan.py moo3.exe 91f654` | Finds every place a 32-bit pointer value appears in the image. |
+
+## Ghidra (headless)
+
+Setup used on Clay's PC (no admin rights needed): Ghidra 12.2 unzipped to
+`C:\Tools\ghidra_12.2_PUBLIC` and Temurin **Java 25** to `C:\Tools\jdk-25...`
+(Ghidra 12 refuses Java 21). In the Claude desktop app, AppData is
+virtualised, which breaks Ghidra's OSGi cache; `run_script.ps1` points
+Ghidra's settings at `C:\Tools\ghidra_home` to avoid that.
+
+One-time import and analysis (about 7 minutes), into the workspace:
+
+```powershell
+$env:XDG_CONFIG_HOME='C:\Tools\ghidra_home\config'; $env:XDG_CACHE_HOME='C:\Tools\ghidra_home\cache'
+$env:JAVA_HOME='C:\Tools\jdk-25.0.5.1+2'
+& C:\Tools\ghidra_12.2_PUBLIC\support\analyzeHeadless.bat $env:USERPROFILE\MOO3_RE\ghidra moo3 -import "C:\GOG Games\Master of Orion 3\moo3.exe"
+```
+
+Then, from `tools/re/ghidra`:
+
+| Script | What it does |
+|---|---|
+| `LabelVtables.java` | Reads a TSV made from `vtables.json` and creates/names every virtual method `Class_vN` (adds ~4,700 functions Ghidra misses because they are only reached through vtables). Run with `-Write`. |
+| `FunctionIndex.java` | One line per function: address, name, size, caller count, referenced strings, callees. Grep it to find code by its strings. |
+| `Decomp.java` | Decompiles functions by address or `name:<prefix>` into a C file (output stays in the workspace). |
+| `Xrefs.java` | Lists every reference to given addresses, with the containing function. |
