@@ -19,6 +19,9 @@ Needs `pip install --user pefile capstone`.
 | `xref_imports.py` | `python xref_imports.py moo3.exe wsock32.dll` | Lists functions that call a DLL's imports, with the strings they reference. Quick way to find subsystems (network, file IO) before Ghidra. |
 | `vtables.py` | `python vtables.py moo3.exe out/vtables.json` | Maps each class-name string to its CodeWarrior type info, vtable and virtual methods (523 classes). |
 | `cmdsites.py` | `python cmdsites.py moo3.exe` | Finds where each order (`tAICommand*`) is built and which command type it gets. Needs `out/vtables.json` and `out/functions.tsv`. |
+| `tagscan.py` | `python tagscan.py moo3.exe Spreadsheets.mob out/functions.tsv out/tag_usage.tsv` | Finds 8-character tags built from immediates in code and matches them to sheet rows and columns. |
+| `colstrings.py` | `python colstrings.py Spreadsheets.mob out/functions.tsv out/col_strings.tsv` | Matches sheet, table and column names to the strings each function references. |
+| `colreport.py` | `python colreport.py Spreadsheets.mob out/col_strings.tsv out/tag_usage.tsv` | Per-sheet summary (markdown) of which tables code names. |
 | `ptrscan.py` | `python ptrscan.py moo3.exe 91f654` | Finds every place a 32-bit pointer value appears in the image. |
 
 ## Ghidra (headless)
