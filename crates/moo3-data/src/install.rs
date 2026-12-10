@@ -4,6 +4,7 @@ use std::path::{Path, PathBuf};
 
 use crate::error::{DataError, Result};
 use crate::rules::RuleSet;
+use crate::strings::Strings;
 
 /// Environment variable naming the install folder. Tools and the real-data
 /// tests read it; nothing requires it.
@@ -75,6 +76,17 @@ impl Install {
     /// Load every rule table.
     pub fn rules(&self) -> Result<RuleSet> {
         RuleSet::from_mob_file(self.spreadsheets_mob())
+    }
+
+    /// `GameData/<language>/wStrings.mob`. The GOG release only has
+    /// `English`.
+    pub fn strings_mob(&self, language: &str) -> PathBuf {
+        self.path(&["GameData", language, "wStrings.mob"])
+    }
+
+    /// Load every display string of a language.
+    pub fn strings(&self, language: &str) -> Result<Strings> {
+        Strings::from_mob_file(self.strings_mob(language))
     }
 }
 

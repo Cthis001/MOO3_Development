@@ -90,7 +90,7 @@ Status: **Done**, **In progress**, Not started. PR numbers link the work.
 | 2.7c | Ghidra: government, tax and unrest formulas, research spending, names for the 104 command types ([`government-unrest-research.md`](reverse-engineering/government-unrest-research.md)) | **Done** (#12); 21 order types still unnamed |
 | 2.8 | Ghidra: combat rules via `tQuery_*` classes: fixed-point maths, shield/armor/hull damage order, weapon stat columns ([`combat-and-columns.md`](reverse-engineering/combat-and-columns.md)) | **Done** (#10); round loop and targeting still open |
 | 2.9 | Ghidra: which code reads which spreadsheet columns ([`combat-and-columns.md`](reverse-engineering/combat-and-columns.md)) | **Done** (#10) |
-| 2.10 | String tables (`wStrings.mob`, UTF-16) loader | Not started |
+| 2.10 | String tables (`wStrings.mob`, UTF-16) loader (`moo3_data::strings`) | **Done** (#13) |
 | 2.11 | Ship designs (`.shp`) reader | Not started |
 | 2.12 | Two-PC LAN test of the original's multiplayer, packet capture on port 25711 | Not started |
 | 2.13 | Resolve the "Not confirmed" rules list by testing the original | Not started |

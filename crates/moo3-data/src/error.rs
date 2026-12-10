@@ -34,6 +34,8 @@ pub enum DataError {
     },
     /// A table that a typed view needs is missing or has unexpected content.
     Rules { file: String, message: String },
+    /// A text file cannot be decoded.
+    Text { file: String, message: String },
 }
 
 impl DataError {
@@ -76,7 +78,9 @@ impl fmt::Display for DataError {
                 line,
                 message,
             } => write!(f, "{file}, line {line}: {message}"),
-            Self::Rules { file, message } => write!(f, "{file}: {message}"),
+            Self::Rules { file, message } | Self::Text { file, message } => {
+                write!(f, "{file}: {message}")
+            }
         }
     }
 }

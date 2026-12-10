@@ -13,6 +13,7 @@
 //!   cells (`"GndCombt = 3, MeansWar += 2, mPopGrow *= 1.1"`).
 //! * [`rules`]: [`RuleSet`] holds every parsed spreadsheet and offers
 //!   strongly typed views of the tables the simulation uses so far.
+//! * [`strings`]: the UTF-16 display-text tables in `wStrings.mob`.
 //! * [`install`]: finds the files inside an install folder.
 //!
 //! Nothing here touches a clock, the OS RNG or hash-map iteration order, so
@@ -25,6 +26,7 @@ pub mod mob;
 pub mod modifier;
 pub mod rules;
 pub mod sheet;
+pub mod strings;
 pub mod text;
 
 pub use error::{DataError, Result};
@@ -32,3 +34,4 @@ pub use install::Install;
 pub use mob::MobArchive;
 pub use rules::RuleSet;
 pub use sheet::{Cell, Row, Spreadsheet, Table};
+pub use strings::{StringTable, Strings};

@@ -91,3 +91,27 @@ fn loading_is_deterministic() {
     let Some(install) = install() else { return };
     assert_eq!(install.rules().unwrap(), install.rules().unwrap());
 }
+
+#[test]
+fn string_tables_parse() {
+    let Some(install) = install() else { return };
+    let strings = install.strings("English").unwrap();
+    assert_eq!(
+        strings.len(),
+        64,
+        "the GOG v1.25 release has 64 string files"
+    );
+    let keys: usize = strings.tables().map(|t| t.strings.len()).sum();
+    let lists: usize = strings.tables().map(|t| t.lists.len()).sum();
+    eprintln!("{} files, {keys} strings, {lists} lists", strings.len());
+    for t in strings.tables() {
+        for w in &t.warnings {
+            eprintln!("  {}: {w}", t.name);
+        }
+    }
+    assert!(keys > 11_000, "expected about 11,900 strings, got {keys}");
+    assert_eq!(strings.get("CMNDONE"), Some("DONE"));
+    let govs = strings.list("GVTYP").expect("government type names");
+    assert_eq!(govs.len(), 11);
+    assert_eq!(govs[1], "Despotism");
+}
