@@ -1,0 +1,19 @@
+[package]
+name = "moo3-headless"
+description = "Command-line runner that plays the simulation with no graphics. Used for testing, soak runs and debugging."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+publish = false
+
+[[bin]]
+name = "moo3-headless"
+path = "src/main.rs"
+
+[dependencies]
+moo3-core.workspace = true
+moo3-sim.workspace = true
+
+[lints]
+workspace = true

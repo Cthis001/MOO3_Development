@@ -1,0 +1,11 @@
+[package]
+name = "moo3-core"
+description = "Shared primitives for the MOO3 rewrite: ids, deterministic RNG, math types. No game rules, no I/O, no rendering."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish = false
+repository.workspace = true
+
+[lints]
+workspace = true
