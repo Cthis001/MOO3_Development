@@ -1,0 +1,16 @@
+TableStart	TechSchools
+ColumnHeadingsStart	kUnicode	Type_ID
+RowHeadingsStart
+Testing Science	SchTestS	TS
+TableEnd
+TableStart	TechFields
+ColumnHeadingsStart	kUnicode	kUnicodD	Type_ID	School_Catagories	IconName	Field_Dependencies	Research_Cost_Multiplier	Research_Cost_Exponent_Base
+RowHeadingsStart
+Fixture Studies	TFFixtur	FDFixtur	Fixtr	TS	TFIcon		50	1.25
+TableEnd
+TableStart	TechApplications
+ColumnHeadingsStart	kUnicode	kUnicodD	kUnicdLg	Sort_Tag	Type_ID	Application_Class	Field_Dependencies	IconName	Global_Tags	Tag_Values
+RowHeadingsStart
+Test Plating	TATest01	TBTest01	SDTest	"Ship, Military"	TstPlate	ArmorCls	Fixtr_00	Armor	None	"SystCost = 5, ArmorVal = 50"
+Test Lab	TATest02	TBTest02	SDTest	Planet	TstLab01	BuildCls	"Fixtr_03, Fixtr_05"	Lab	"ReseaEff += 1"	"SystCost = 9, InfoMisl >= 1, CasusBel+=(-3:2)"			trailing note
+TableEnd

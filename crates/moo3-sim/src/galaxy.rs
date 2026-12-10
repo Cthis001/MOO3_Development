@@ -1,6 +1,7 @@
 //! Galaxy generation and star systems.
 
 use moo3_core::{GameRng, StarId, Vec2};
+use moo3_data::rules::galaxy::{GalaxyConfiguration, GalaxyMenu};
 
 /// Settings for generating a new galaxy.
 #[derive(Debug, Clone)]
@@ -16,6 +17,34 @@ impl Default for GalaxyConfig {
             star_count: 64,
             radius: 100.0,
         }
+    }
+}
+
+impl GalaxyConfig {
+    /// Settings from one of the original game's galaxy shapes
+    /// (`GalaxyConfigurations.txt`). Uses its star count and the radius of
+    /// its random-sprinkle disc. Arms and the central bulge are not modelled
+    /// yet, so the stars are still scattered over a disc.
+    ///
+    /// `None` for rows that are not a galaxy shape (the star-lane density
+    /// rows) or lack a star count.
+    pub fn from_original(shape: &GalaxyConfiguration) -> Option<Self> {
+        if shape.menu != GalaxyMenu::Shape {
+            return None;
+        }
+        let total = u32::try_from(shape.stars?.total).ok().filter(|&n| n > 0)?;
+        let d = &shape.distances;
+        let radius = d
+            .sprinkle_radius
+            .into_iter()
+            .chain(d.bulge_radius)
+            .max()
+            .filter(|&r| r > 0)
+            .map_or(Self::default().radius, |r| r as f64);
+        Some(Self {
+            star_count: total,
+            radius,
+        })
     }
 }
 

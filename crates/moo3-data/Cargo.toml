@@ -1,0 +1,16 @@
+[package]
+name = "moo3-data"
+description = "Reads the original game's data from a player's own install: .mob archives and the tab-separated rule tables, turned into typed Rust data. Ships no game data itself."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish = false
+repository.workspace = true
+
+# No dependencies on purpose: the .mob archives are uncompressed ZIPs and the
+# rule tables are plain text, so a small reader we own is simpler to audit
+# than a general ZIP crate.
+[dependencies]
+
+[lints]
+workspace = true

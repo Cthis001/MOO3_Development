@@ -1,25 +1,39 @@
 //! Run a game with no graphics.
 //!
-//! Usage: `moo3-headless [--seed N] [--turns N] [--stars N]`
+//! Usage: `moo3-headless [--seed N] [--turns N] [--stars N] [--galaxy NAME] [--install DIR]`
+//!
+//! `--galaxy` takes a galaxy shape from the original game's rules, by key
+//! letter or name (e.g. `A` or "2 Arm Galaxy, Large"); it needs the
+//! original install, from `--install` or the `MOO3_INSTALL_DIR` variable.
+//! `--galaxy list` prints the shapes.
 //!
 //! Handy for soak testing: run thousands of turns and check that nothing
 //! panics, which is exactly the failure the original game had.
 
 use std::process::ExitCode;
 
+use moo3_data::rules::galaxy::GalaxyMenu;
+use moo3_data::Install;
 use moo3_sim::{GalaxyConfig, GameState};
+
+const USAGE: &str =
+    "usage: moo3-headless [--seed N] [--turns N] [--stars N] [--galaxy NAME|KEY|list] [--install DIR]";
 
 struct Args {
     seed: u64,
     turns: u32,
-    stars: u32,
+    stars: Option<u32>,
+    galaxy: Option<String>,
+    install: Option<String>,
 }
 
 fn parse_args() -> Result<Args, String> {
     let mut args = Args {
         seed: 1,
         turns: 100,
-        stars: GalaxyConfig::default().star_count,
+        stars: None,
+        galaxy: None,
+        install: None,
     };
     let mut it = std::env::args().skip(1);
     while let Some(flag) = it.next() {
@@ -36,12 +50,16 @@ fn parse_args() -> Result<Args, String> {
                     .map_err(|e| format!("--turns: {e}"))?
             }
             "--stars" => {
-                args.stars = value("--stars")?
-                    .parse()
-                    .map_err(|e| format!("--stars: {e}"))?
+                args.stars = Some(
+                    value("--stars")?
+                        .parse()
+                        .map_err(|e| format!("--stars: {e}"))?,
+                )
             }
+            "--galaxy" => args.galaxy = Some(value("--galaxy")?),
+            "--install" => args.install = Some(value("--install")?),
             "-h" | "--help" => {
-                println!("usage: moo3-headless [--seed N] [--turns N] [--stars N]");
+                println!("{USAGE}");
                 std::process::exit(0);
             }
             other => return Err(format!("unknown argument: {other}")),
@@ -59,10 +77,20 @@ fn main() -> ExitCode {
         }
     };
 
-    let config = GalaxyConfig {
-        star_count: args.stars,
-        ..GalaxyConfig::default()
+    let mut config = match &args.galaxy {
+        None => GalaxyConfig::default(),
+        Some(wanted) => match original_galaxy(wanted, args.install.as_deref()) {
+            Ok(Some(c)) => c,
+            Ok(None) => return ExitCode::SUCCESS,
+            Err(e) => {
+                eprintln!("error: {e}");
+                return ExitCode::FAILURE;
+            }
+        },
     };
+    if let Some(stars) = args.stars {
+        config.star_count = stars;
+    }
     let mut state = GameState::new(args.seed, &config);
     println!(
         "seed {} | {} stars | running {} turns",
@@ -75,4 +103,39 @@ fn main() -> ExitCode {
     }
     println!("finished at turn {}", state.turn);
     ExitCode::SUCCESS
+}
+
+/// Look up a galaxy shape in the original rules. `Ok(None)` after printing
+/// the list for `--galaxy list`.
+fn original_galaxy(wanted: &str, install: Option<&str>) -> Result<Option<GalaxyConfig>, String> {
+    let install = match install {
+        Some(dir) => Install::open(dir),
+        None => Install::from_env().ok_or_else(|| {
+            format!(
+                "--galaxy needs the original game: pass --install DIR or set {}",
+                moo3_data::install::INSTALL_DIR_ENV
+            )
+        })?,
+    }
+    .map_err(|e| e.to_string())?;
+    let rules = install.rules().map_err(|e| e.to_string())?;
+    let shapes: Vec<_> = moo3_data::rules::galaxy::load(&rules)
+        .map_err(|e| e.to_string())?
+        .into_iter()
+        .filter(|g| g.menu == GalaxyMenu::Shape)
+        .collect();
+    if wanted == "list" {
+        for g in &shapes {
+            let stars = g.stars.map_or(0, |s| s.total);
+            println!("{}  {:<24} {stars} stars", g.key, g.name);
+        }
+        return Ok(None);
+    }
+    let shape = shapes
+        .iter()
+        .find(|g| g.key.eq_ignore_ascii_case(wanted) || g.name.eq_ignore_ascii_case(wanted))
+        .ok_or_else(|| format!("no galaxy shape {wanted:?} (try --galaxy list)"))?;
+    GalaxyConfig::from_original(shape)
+        .map(Some)
+        .ok_or_else(|| format!("galaxy shape {:?} has no star count", shape.name))
 }

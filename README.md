@@ -18,11 +18,33 @@ crates/
   moo3-sim/       The game simulation: galaxy, empires, turn processing.
                   Headless. Exposes state for a frontend to read and takes
                   orders back; never draws anything.
+  moo3-data/      Reads the original game's data from the player's own
+                  install: .mob archives and the rule tables, as typed
+                  Rust data. Contains no game data.
   moo3-headless/  Command-line runner that plays the simulation with no
                   graphics. Used for tests, soak runs and debugging.
 ```
 
-Dependencies only point downward: `headless -> sim -> core`.
+Dependencies only point downward: `headless -> sim -> data, core`.
+
+### Original game data
+
+The rewrite never ships the original game's files. It reads them at runtime
+from an install the player owns. Point `MOO3_INSTALL_DIR` at it (or pass
+`--install`):
+
+```sh
+# Windows (cmd)
+set MOO3_INSTALL_DIR=C:\GOG Games\Master of Orion 3
+cargo run -p moo3-headless -- --galaxy list
+cargo run -p moo3-headless -- --galaxy A --turns 1000
+cargo test -p moo3-data --test real_install -- --nocapture
+cargo run -p moo3-data --example mob_ls -- "%MOO3_INSTALL_DIR%\GameDataSets\Classic_01\GameData\Common\Spreadsheets.mob"
+```
+
+Tests that need the real files skip themselves when the variable is unset,
+so CI runs on small invented fixtures in `crates/moo3-data/tests/fixtures`.
+Never commit game files or anything extracted from them.
 
 ### Graphics
 

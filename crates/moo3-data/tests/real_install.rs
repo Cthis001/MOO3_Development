@@ -1,0 +1,83 @@
+//! Tests against a real install of the original game.
+//!
+//! These read the player's own files and so cannot run in CI. Point
+//! `MOO3_INSTALL_DIR` at the install folder to run them, e.g.
+//!
+//! ```text
+//! set MOO3_INSTALL_DIR=C:\GOG Games\Master of Orion 3
+//! cargo test -p moo3-data --test real_install -- --nocapture
+//! ```
+//!
+//! Without the variable each test prints a note and passes.
+
+// Helpers outside #[test] fns may panic too: that is the failure report.
+#![allow(clippy::expect_used)]
+
+use moo3_data::{Install, MobArchive};
+
+fn install() -> Option<Install> {
+    match Install::from_env() {
+        Some(r) => Some(r.expect("MOO3_INSTALL_DIR is set but is not a usable install")),
+        None => {
+            eprintln!("skipped: set MOO3_INSTALL_DIR to a Master of Orion 3 install to run");
+            None
+        }
+    }
+}
+
+#[test]
+fn spreadsheets_archive_reads_cleanly() {
+    let Some(install) = install() else { return };
+    let mut mob = MobArchive::open(install.spreadsheets_mob()).unwrap();
+    let files: Vec<_> = mob.files().cloned().collect();
+    assert_eq!(files.len(), 86, "the GOG v1.25 release has 86 rule files");
+    for e in &files {
+        // Reads every byte and checks every CRC.
+        mob.read_entry(e).unwrap();
+    }
+}
+
+#[test]
+fn every_rule_table_parses() {
+    let Some(install) = install() else { return };
+    let rules = install.rules().unwrap();
+    assert_eq!(rules.len(), 86);
+    let tables: usize = rules.sheets().map(|s| s.tables.len()).sum();
+    let rows: usize = rules
+        .sheets()
+        .flat_map(|s| &s.tables)
+        .map(|t| t.rows.len())
+        .sum();
+    eprintln!("{} files, {tables} tables, {rows} rows", rules.len());
+    for s in rules.sheets() {
+        for w in &s.warnings {
+            eprintln!("  {}: {w}", s.name);
+        }
+    }
+    assert!(tables >= 590, "expected about 599 tables, got {tables}");
+}
+
+#[test]
+fn typed_rules_load() {
+    let Some(install) = install() else { return };
+    let g = install.rules().unwrap().game_rules().unwrap();
+    eprintln!(
+        "{} galaxy configurations, {} lane levels, {} species, {} races, {} schools, {} fields, {} techs",
+        g.galaxy_configurations.len(),
+        g.star_lanes.levels.len(),
+        g.habitability.len(),
+        g.races.len(),
+        g.tech.schools.len(),
+        g.tech.fields.len(),
+        g.tech.applications.len(),
+    );
+    assert!(!g.galaxy_configurations.is_empty());
+    assert!(g.races.iter().any(|r| r.name == "HUMAN"));
+    assert!(g.tech.applications.len() > 100);
+}
+
+#[test]
+fn loading_is_deterministic() {
+    let Some(install) = install() else { return };
+    assert_eq!(install.rules().unwrap(), install.rules().unwrap());
+}

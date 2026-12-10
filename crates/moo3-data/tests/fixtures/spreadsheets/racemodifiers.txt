@@ -1,0 +1,6 @@
+TableStart	Racemod
+ColumnHeadingsStart	UISpecies	Species	Race	Modifiers	BioFood	MinFood	PopFood	FoodVal	Environ	Techs
+RowHeadingsStart
+TESTRACE	0	0	0	"GndCombt = 2, ReseaEff += 1.5,MeansWar*=.5"
+OTHERS	-1	1	0	"GndCombt = 4"	80	20	0	1	2	50
+TableEnd

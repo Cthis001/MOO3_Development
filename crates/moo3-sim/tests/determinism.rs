@@ -37,3 +37,39 @@ fn long_game_runs_without_panicking() {
         assert_eq!(state.advance_turn().turn, expected);
     }
 }
+
+#[test]
+fn galaxy_config_from_original_shape() {
+    use moo3_data::rules::galaxy::{Distances, GalaxyConfiguration, GalaxyMenu, StarCounts};
+    let mut shape = GalaxyConfiguration {
+        name: "Test".into(),
+        key: "A".into(),
+        menu: GalaxyMenu::Shape,
+        stars: Some(StarCounts {
+            total: 120,
+            arm_percent: 40,
+            bulge_percent: 20,
+        }),
+        arms: None,
+        lanes: None,
+        lane_chance: None,
+        distances: Distances {
+            max_from_arm: None,
+            bulge_radius: Some(90),
+            sprinkle_radius: Some(150),
+            min_star_separation: Some(10),
+            min_lane_separation: None,
+        },
+        specials: vec![],
+        initial_zoom: None,
+        string_tag: String::new(),
+        offroad: None,
+    };
+    let config = GalaxyConfig::from_original(&shape).unwrap();
+    assert_eq!(config.star_count, 120);
+    assert_eq!(config.radius, 150.0);
+    assert_eq!(GameState::new(5, &config).galaxy.stars.len(), 120);
+
+    shape.menu = GalaxyMenu::StarLanes;
+    assert!(GalaxyConfig::from_original(&shape).is_none());
+}
