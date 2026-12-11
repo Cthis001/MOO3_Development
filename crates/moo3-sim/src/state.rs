@@ -121,6 +121,7 @@ pub struct GameState {
     /// Race rules the turn reads (not part of the state hash: they never
     /// change during a game).
     pub races: Option<Arc<RaceRules>>,
+    pub fleets: crate::fleet::Fleets,
 }
 
 impl GameState {
@@ -155,6 +156,7 @@ impl GameState {
                 treasury: 0,
                 research: 0,
                 tech: Default::default(),
+                designs: Vec::new(),
             })
             .collect();
         let mut empires = empires;
@@ -204,12 +206,25 @@ impl GameState {
             let homes: Vec<_> = empires.iter().map(|e| (e.id, e.race, e.home)).collect();
             crate::homeworld::place_homeworlds(races, sheet, &mut galaxy.systems, &homes, seed);
         }
+        let mut fleets = crate::fleet::Fleets::default();
+        if let Some(rules) = &config.fleet {
+            for e in &mut empires {
+                let info = config.races.as_ref().and_then(|r| r.race(e.race));
+                let species = info.map(|i| i.race.species);
+                let race = info.map(|i| i.race.race);
+                crate::fleet::give_starting_ships(rules, &mut fleets, e, species, race);
+            }
+            for e in &empires {
+                crate::fleet::form_starting_task_forces(rules, &mut fleets, e);
+            }
+        }
         Self {
             seed,
             turn: 0,
             galaxy,
             empires,
             races: config.races.clone(),
+            fleets,
         }
     }
 
@@ -499,6 +514,7 @@ impl GameState {
             }),
             ("galaxy", stable_hash(&self.galaxy)),
             ("empires", stable_hash(&self.empires)),
+            ("fleets", stable_hash(&self.fleets)),
         ];
         let mut h = StateHasher::new();
         for (name, v) in &parts {

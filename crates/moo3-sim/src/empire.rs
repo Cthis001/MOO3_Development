@@ -74,6 +74,8 @@ pub struct Empire {
     pub research: i64,
     /// Progress in the fields of study.
     pub tech: crate::research::Research,
+    /// Ship designs, by the index ships use.
+    pub designs: Vec<crate::fleet::Design>,
 }
 
 impl StableHash for Empire {
@@ -90,6 +92,7 @@ impl StableHash for Empire {
         h.i64(self.treasury);
         h.i64(self.research);
         h.value(&self.tech);
+        h.value(&self.designs);
         match self.home {
             Some(s) => {
                 h.bool(true);

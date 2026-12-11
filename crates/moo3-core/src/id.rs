@@ -27,3 +27,11 @@ define_id!(
     /// Identifies an empire (player or AI).
     EmpireId
 );
+define_id!(
+    /// Identifies a ship.
+    ShipId
+);
+define_id!(
+    /// Identifies a task force.
+    TaskForceId
+);

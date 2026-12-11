@@ -1,0 +1,17 @@
+Synthetic: starting ships and task forces.
+
+TableStart	StartingShipDesigns
+ColumnHeadingsStart	Count	Species	Race
+RowHeadingsStart
+Fix Colony.shp	2	-1	-1
+Fix Scout.shp	1	-1	-1
+Fix Guard.shp	4	-1	-1
+Fix Special.shp	7	3	1
+TableEnd
+
+TableStart	StartingTaskForces
+ColumnHeadingsStart	TFMission	TFSize	Stealth	Count
+RowHeadingsStart
+Fix Settlers	2	0	0	1
+Fix Lookouts	1	1	1	3
+TableEnd

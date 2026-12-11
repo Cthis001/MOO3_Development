@@ -437,3 +437,88 @@ fn research_orders_move_sliders_and_funding() {
         .unwrap();
     assert_eq!(e.tech.fields[f].slider, 100);
 }
+
+/// Each empire gets the starting rows meant for every empire (the special
+/// row is for another species), its ships at home, and task forces from
+/// its free star ships until they run out.
+#[test]
+fn starting_ships_and_task_forces() {
+    use moo3_sim::fleet::{Design, FleetRules, HullKind, StartRow};
+    use moo3_sim::{Controller, EmpireSetup, GalaxyConfig, GameState, RaceRules};
+    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../moo3-data/tests/fixtures/spreadsheets");
+    let g = RuleSet::from_dir(&dir).unwrap().game_rules().unwrap();
+    let design = |name: &str, kind, mission| {
+        Some(Design {
+            name: name.into(),
+            kind,
+            mission,
+        })
+    };
+    // Designs for the fixture's four rows, by ship mission: 1 lookout,
+    // 2 settler, 3 guard.
+    let made = [
+        design("Colony", HullKind::Star, 2),
+        design("Scout", HullKind::Star, 1),
+        design("Guard", HullKind::System, 3),
+        design("Special", HullKind::Star, 0),
+    ];
+    let fleet = FleetRules {
+        start: g
+            .starting_ships
+            .designs
+            .iter()
+            .zip(made)
+            .map(|(r, design)| StartRow {
+                design,
+                count: r.count,
+                species: r.species,
+                race: r.race,
+            })
+            .collect(),
+        start_task_forces: g.starting_ships.task_forces.clone(),
+        task_forces: g.task_forces.clone(),
+    };
+    let config = GalaxyConfig {
+        star_count: 80,
+        systems: Some(std::sync::Arc::new(g.stars.clone())),
+        races: Some(RaceRules::new(&g, 2)),
+        fleet: Some(std::sync::Arc::new(fleet)),
+        ..GalaxyConfig::default()
+    };
+    let setups: Vec<_> = (0..2)
+        .map(|i| EmpireSetup {
+            name: format!("E{i}"),
+            controller: Controller::Ai,
+            start: Default::default(),
+            race: 0,
+        })
+        .collect();
+    let s = GameState::with_empires(5, &config, &setups);
+    let e = &s.empires[1];
+    let names: Vec<_> = e.designs.iter().map(|d| d.name.as_str()).collect();
+    assert_eq!(names, ["Colony", "Scout", "Guard"]);
+    let ships: Vec<_> = s.fleets.ships.iter().filter(|x| x.owner == e.id).collect();
+    assert_eq!(ships.len(), 7);
+    assert!(ships.iter().all(|x| Some(x.star) == e.home));
+    let forces: Vec<_> = s
+        .fleets
+        .task_forces
+        .iter()
+        .filter(|t| t.owner == e.id)
+        .collect();
+    // One settler detachment; one lookout group from the scout (a
+    // picket) and the other colony ship (core, to fill it up); the other
+    // two lookout groups find no ships.
+    assert_eq!(forces.len(), 2);
+    assert_eq!(forces[0].name, "Fix Settlers");
+    assert_eq!(forces[0].rings.core.len(), 1);
+    assert_eq!(forces[1].name, "Fix Lookouts");
+    assert_eq!(forces[1].stealth, 1);
+    assert_eq!(
+        (forces[1].rings.core.len(), forces[1].rings.pickets.len()),
+        (1, 1)
+    );
+    let in_forces = ships.iter().filter(|x| x.task_force.is_some()).count();
+    assert_eq!(in_forces, 3, "the guards stay in the system");
+}

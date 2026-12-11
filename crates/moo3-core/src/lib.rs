@@ -13,6 +13,6 @@ pub mod trig;
 
 pub use fixed::Fixed;
 pub use hash::{stable_hash, StableHash, StateHasher};
-pub use id::{EmpireId, StarId};
+pub use id::{EmpireId, ShipId, StarId, TaskForceId};
 pub use math::Vec2;
 pub use rng::GameRng;

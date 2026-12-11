@@ -275,7 +275,10 @@ pub struct ShipDesign {
     pub armor_thickness: Tag,
     /// Tech application of the armor class.
     pub armor_class: Tag,
-    pub header_number: u32,
+    /// The ship's mission (design `+0x48`), a row of `TaskForceRules`
+    /// `MissionShipRules`: 0 long range, 1 short range, ... 6 recon, 7
+    /// transport, 8 colony, 9 outpost. Task forces pick ships by it.
+    pub mission: u32,
     pub header_flag: u8,
     /// Weapons and systems.
     pub items: Vec<Component>,
@@ -343,6 +346,16 @@ impl ShipDesigns {
     /// A design by archive path.
     pub fn get(&self, path: &str) -> Option<&ShipDesign> {
         self.designs.get(path)
+    }
+
+    /// The first design (in path order) whose file is `name`, in any
+    /// folder: `StartShips.txt` names designs by file (`Scout Ship.shp`).
+    pub fn by_file_name(&self, name: &str) -> Option<(&str, &ShipDesign)> {
+        self.iter().find(|(k, _)| {
+            k.rsplit(['/', '\\'])
+                .next()
+                .is_some_and(|f| f.eq_ignore_ascii_case(name))
+        })
     }
 
     /// `(archive path, design)` in path order.
@@ -663,7 +676,7 @@ impl Reader<'_> {
             hull_style_code: self.tag()?,
             armor_thickness: self.tag()?,
             armor_class: self.tag()?,
-            header_number: self.u32()?,
+            mission: self.u32()?,
             header_flag: self.u8()?,
             items: self.components()?,
             frame: self.components()?,

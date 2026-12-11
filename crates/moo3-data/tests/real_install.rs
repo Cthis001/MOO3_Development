@@ -283,6 +283,35 @@ fn government_tables_load() {
     let g = install.rules().unwrap().game_rules().unwrap();
     assert!(g.modifier_scale.higher_is_better("ReseaEff"));
     assert!(!g.modifier_scale.higher_is_better("Cost"));
+
+    let start = &g.starting_ships;
+    assert_eq!(start.designs.len(), 18);
+    let generic: Vec<_> = start
+        .designs
+        .iter()
+        .filter(|d| d.species < 0 && d.race < 0 && d.count > 0)
+        .map(|d| (d.file.as_str(), d.count))
+        .collect();
+    assert_eq!(
+        generic,
+        [
+            ("Colony Ship.shp", 1),
+            ("Hawk Defense.shp", 3),
+            ("Scout Ship.shp", 2)
+        ]
+    );
+    assert_eq!(start.task_forces.len(), 2);
+    assert_eq!(start.task_forces[0].mission, 6);
+    assert_eq!(start.task_forces[1].count, 2);
+    let tf = &g.task_forces;
+    assert_eq!(tf.sizes.len(), 6);
+    assert_eq!((tf.sizes[5].min, tf.sizes[5].max), (15, 18));
+    assert_eq!(tf.ships.len(), 10);
+    assert_eq!(tf.missions.len(), 8);
+    assert_eq!(
+        tf.missions[6].ships[8], 1,
+        "colony forces take colony ships"
+    );
     let atmo = g
         .tech
         .applications

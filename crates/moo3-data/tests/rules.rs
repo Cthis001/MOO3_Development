@@ -23,7 +23,7 @@ fn fixture_rules() -> RuleSet {
 #[test]
 fn loads_every_sheet_from_archive() {
     let rules = fixture_rules();
-    assert_eq!(rules.len(), 14);
+    assert_eq!(rules.len(), 16);
     assert!(rules.sheet("starlane").is_some());
     assert!(rules.sheet("StarLane.txt").is_some());
     let hab = rules.sheet("habitability").unwrap();
@@ -181,6 +181,44 @@ fn typed_rules() {
     assert!(!g.modifier_scale.higher_is_better("FixCost"));
     assert!(!g.modifier_scale.higher_is_better("FixNote"));
     assert!(g.modifier_scale.higher_is_better("Unlisted"));
+
+    let start = &g.starting_ships;
+    assert_eq!(start.designs.len(), 4);
+    assert_eq!(start.designs[0].file, "Fix Colony.shp");
+    assert_eq!(start.designs[0].count, 2);
+    assert_eq!((start.designs[3].species, start.designs[3].race), (3, 1));
+    assert_eq!(start.task_forces.len(), 2);
+    let look = &start.task_forces[1];
+    assert_eq!(
+        (
+            look.name.as_str(),
+            look.mission,
+            look.size,
+            look.stealth,
+            look.count
+        ),
+        ("Fix Lookouts", 1, 1, 1, 3)
+    );
+    let tf = &g.task_forces;
+    assert_eq!(tf.sizes.len(), 2);
+    let group = &tf.sizes[1];
+    assert_eq!(
+        (
+            group.min,
+            group.max,
+            group.pickets,
+            group.escorts,
+            group.mission
+        ),
+        (3, 7, 1, 1, 1)
+    );
+    assert_eq!(tf.ships.len(), 10);
+    assert_eq!((tf.ships[1].core, tf.ships[1].picket), (0, 1));
+    assert_eq!((tf.ships[3].defense, tf.ships[3].speed), (3, 100));
+    assert_eq!(tf.missions.len(), 3);
+    assert!(tf.missions[0].escort_rules);
+    assert_eq!(tf.missions[0].ships[..4], [1, 0, 0, 3]);
+    assert_eq!(tf.missions[2].ships[2], 1);
     assert_eq!(g.research.oppressometer, [2, 1, -1]);
     assert_eq!(g.research.ability, [-2, 2]);
     assert_eq!((g.research.discovery, g.research.overruns_mod), (50, 4));

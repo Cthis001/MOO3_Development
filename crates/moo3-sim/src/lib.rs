@@ -13,6 +13,7 @@ pub mod ai;
 pub mod command;
 pub mod economy;
 pub mod empire;
+pub mod fleet;
 pub mod galaxy;
 pub mod government;
 pub mod homeworld;
@@ -28,6 +29,7 @@ pub mod system;
 
 pub use command::{Command, CommandBuffer, Issuer};
 pub use empire::{Controller, Empire, EmpireSetup};
+pub use fleet::{FleetRules, Fleets};
 pub use galaxy::{Galaxy, GalaxyConfig, Star, StarKind};
 pub use homeworld::RaceRules;
 pub use lanes::{Lane, LaneConfig};

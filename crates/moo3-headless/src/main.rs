@@ -231,6 +231,26 @@ fn main() -> ExitCode {
                 tag("ReseaEff"),
                 tag("ManuConv")
             );
+            let ships: Vec<_> = state
+                .fleets
+                .ships
+                .iter()
+                .filter(|s| s.owner == e.id)
+                .collect();
+            let forces: Vec<_> = state
+                .fleets
+                .task_forces
+                .iter()
+                .filter(|t| t.owner == e.id)
+                .map(|t| format!("{} ({})", t.name, t.rings.len()))
+                .collect();
+            println!(
+                "    ships: {} of {} designs, {} in task forces: {}",
+                ships.len(),
+                e.designs.len(),
+                ships.iter().filter(|s| s.task_force.is_some()).count(),
+                forces.join(", ")
+            );
         }
     }
     println!(
@@ -298,15 +318,18 @@ fn original_galaxy(
     let sheet = moo3_data::rules::starsheet::load(&rules)
         .ok()
         .map(std::sync::Arc::new);
+    let game = rules.game_rules().ok();
+    let designs = install.ship_designs().ok();
     GalaxyConfig::from_original(shape, specials.as_ref())
         .map(|c| GalaxyConfig {
             systems: sheet,
             start: moo3_data::rules::start::load(&rules).unwrap_or_default(),
             // Average difficulty until there is a setting for it.
-            races: rules
-                .game_rules()
-                .ok()
-                .map(|g| moo3_sim::RaceRules::new(&g, 2)),
+            races: game.as_ref().map(|g| moo3_sim::RaceRules::new(g, 2)),
+            fleet: game
+                .as_ref()
+                .zip(designs.as_ref())
+                .map(|(g, d)| std::sync::Arc::new(moo3_sim::FleetRules::new(g, d))),
             ..c
         })
         .map(|c| match lane_row {

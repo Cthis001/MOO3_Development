@@ -1,0 +1,31 @@
+Synthetic: task force sizes and missions.
+
+TableStart	ShipNumbers
+ColumnHeadingsStart	Unicode	MinShip	MaxShip	Pickets	Escorts	Mission
+RowHeadingsStart
+Solo	FIXSZ0	1	1	0	0	1
+Group	FIXSZ1	3	7	1	1	1
+TableEnd
+
+TableStart	MissionShips
+ColumnHeadingsStart	Unicode	EscortRulesApply	Fighter	Scout	Settler	Guard	Spare5	Spare6	Spare7	Spare8	Spare9	Spare10
+RowHeadingsStart
+Battle	FIXBTL	1	1	0	0	3	0	0	0	0	0	0
+Look	FIXLOOK	0	0	1	0	0	0	0	0	0	0	0
+Settle	FIXSETL	1	0	0	1	0	0	0	0	0	0	0
+TableEnd
+
+TableStart	MissionShipRules
+ColumnHeadingsStart	Unicode	Core	Escort	Picket	Mandatory	Recommended	Maximize	Defense	Speed
+RowHeadingsStart
+Fighter	FIXMFGT	1	1	0	InfoWeap	UniSpace	UniSpace	2	90
+Scout	FIXMSCT	0	0	1	UniSpace	UniSpace	UniSpace	1	70
+Settler	FIXMSTL	1	0	0	UniSpace	UniSpace	UniSpace	0	50
+Guard	FIXMGRD	0	1	1	UniSpace	UniSpace	UniSpace	3	
+Spare5	FIXM5	0	0	0	UniSpace	UniSpace	UniSpace	0	100
+Spare6	FIXM6	0	0	0	UniSpace	UniSpace	UniSpace	0	100
+Spare7	FIXM7	0	0	0	UniSpace	UniSpace	UniSpace	0	100
+Spare8	FIXM8	0	0	0	UniSpace	UniSpace	UniSpace	0	100
+Spare9	FIXM9	0	0	0	UniSpace	UniSpace	UniSpace	0	100
+Spare10	FIXM10	0	0	0	UniSpace	UniSpace	UniSpace	0	100
+TableEnd
