@@ -302,9 +302,15 @@ fn real_research_rules() {
     let r = moo3_sim::research::ResearchRules::new(&g.tech, &g.research, &g.modifier_scale);
     // 87 `Achieve` technologies, a few without values; ten others with
     // global tags (`DlayTech`).
-    let with_effects = r.applications.iter().filter(|a| !a.effects.is_empty()).count();
+    let with_effects = r
+        .applications
+        .iter()
+        .filter(|a| !a.effects.is_empty())
+        .count();
     assert!((80..=100).contains(&with_effects), "{with_effects}");
-    assert!(r.lower_better.contains(&moo3_sim::modifiers::Tag::new("Cost")));
+    assert!(r
+        .lower_better
+        .contains(&moo3_sim::modifiers::Tag::new("Cost")));
     let ids = |v: Vec<&str>| v.into_iter().map(str::to_owned).collect::<Vec<_>>();
     assert_eq!(
         r.schools.iter().map(|s| s.id.clone()).collect::<Vec<_>>(),
