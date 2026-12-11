@@ -188,6 +188,15 @@ fn main() -> ExitCode {
             e.treasury,
             e.research
         );
+        if !e.tech.fields.is_empty() {
+            let levels: Vec<String> = e
+                .tech
+                .fields
+                .iter()
+                .map(|f| format!("{}({}/{})", f.level, f.points, f.cost))
+                .collect();
+            println!("    field levels (points/cost): {}", levels.join(" "));
+        }
     }
     println!(
         "finished at turn {} | state hash {:016x}",

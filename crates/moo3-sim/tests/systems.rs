@@ -259,5 +259,43 @@ fn homeworlds_placed_growing_producing_and_taxed() {
         assert!(hw.budget.research_points > 0);
         assert_eq!(e.research, hw.budget.research_points);
         assert!(e.treasury > 0);
+        // The fixture has one school with one field: the AI puts all of
+        // this turn's points there, and the field has climbed levels.
+        assert_eq!(e.tech.schools.len(), 1);
+        let field = e.tech.fields[0];
+        assert_eq!(field.allocation, e.research);
+        assert!(field.points > 0);
+        assert!(field.level > 1, "level {}", field.level);
     }
+}
+
+/// The shipped schools and fields, in the original's map order, and the
+/// first level's cost.
+#[test]
+fn real_research_rules() {
+    let Some(install) = moo3_data::Install::from_env() else {
+        eprintln!("skipped: set MOO3_INSTALL_DIR to a Master of Orion 3 install to run");
+        return;
+    };
+    let rules = install.unwrap().rules().unwrap();
+    let r = moo3_sim::research::ResearchRules::new(&rules.game_rules().unwrap().tech);
+    let ids = |v: Vec<&str>| v.into_iter().map(str::to_owned).collect::<Vec<_>>();
+    assert_eq!(
+        r.schools.iter().map(|s| s.id.clone()).collect::<Vec<_>>(),
+        ids(vec!["BS", "EB", "EN", "MC", "PS", "SS"])
+    );
+    assert_eq!(
+        r.fields.iter().map(|f| f.id.clone()).collect::<Vec<_>>(),
+        ids(vec![
+            "Ecnmy", "BioSc", "Energ", "Antar", "SocSc", "Const", "MthCm"
+        ])
+    );
+    assert!(r.fields.iter().all(|f| f.school.is_some()));
+    // 81.30081301 x 1.318^2, each product floored: 141.23.
+    assert_eq!(moo3_sim::research::level_cost(&r.fields[0], 2), 141);
+    let res = moo3_sim::research::Research::new(&r);
+    assert_eq!(
+        res.schools.iter().map(|s| s.slider).collect::<Vec<_>>(),
+        vec![17, 17, 17, 17, 16, 16]
+    );
 }
