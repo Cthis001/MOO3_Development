@@ -110,6 +110,9 @@ pub struct Planet {
     pub outpost: Option<u8>,
     /// Ships ordered here, first first (colony queue 1).
     pub ship_queue: Vec<crate::shipyard::BuildItem>,
+    /// Each empire's scan of the planet, by empire id (`+0x154`); empires
+    /// past the end have none.
+    pub scans: Vec<crate::fog::Scan>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -440,6 +443,7 @@ impl StarSystem {
                 budget: Default::default(),
                 outpost: None,
                 ship_queue: Vec::new(),
+                scans: Vec::new(),
             });
         }
         Some(system)
@@ -497,6 +501,7 @@ impl StableHash for Planet {
             None => h.bool(false),
         }
         h.value(&self.ship_queue);
+        h.value(&self.scans);
     }
 }
 
@@ -634,6 +639,7 @@ impl Planet {
             budget: Default::default(),
             outpost: None,
             ship_queue: Vec::new(),
+            scans: Vec::new(),
         }
     }
 }

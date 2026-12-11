@@ -124,6 +124,8 @@ pub struct GameState {
     pub fleets: crate::fleet::Fleets,
     /// Ship and travel rules (not hashed: they never change).
     pub fleet_rules: Option<Arc<crate::fleet::FleetRules>>,
+    /// What each empire has explored.
+    pub fog: crate::fog::Fog,
 }
 
 impl GameState {
@@ -220,6 +222,10 @@ impl GameState {
                 crate::fleet::form_starting_task_forces(rules, &mut fleets, e);
             }
         }
+        // Each empire sees its homeworld in full and has explored its
+        // home system.
+        let mut fog = crate::fog::Fog::new(&galaxy);
+        fog.claim_owned(&mut galaxy);
         Self {
             seed,
             turn: 0,
@@ -228,6 +234,7 @@ impl GameState {
             races: config.races.clone(),
             fleets,
             fleet_rules: config.fleet.clone(),
+            fog,
         }
     }
 
@@ -359,7 +366,13 @@ impl GameState {
                     &fleet.colonists,
                 );
             }
+            // A new owner sees its planet in full and explores the system.
+            self.fog.claim_owned(&mut self.galaxy);
         }
+        // After the treasury, every star's turn (`0x403a10`): task forces
+        // explore the systems they are in.
+        self.fog
+            .explore_with_task_forces(&mut self.galaxy, &self.fleets);
     }
 
     fn apply_orders(&mut self, orders: &[CommandBuffer], report: &mut TurnReport) {
@@ -676,6 +689,7 @@ impl GameState {
             ("galaxy", stable_hash(&self.galaxy)),
             ("empires", stable_hash(&self.empires)),
             ("fleets", stable_hash(&self.fleets)),
+            ("fog", stable_hash(&self.fog)),
         ];
         let mut h = StateHasher::new();
         for (name, v) in &parts {

@@ -1,0 +1,202 @@
+//! Fog of war (plan 3.10): what each empire knows of the galaxy.
+//!
+//! The original keeps this on the objects themselves, per empire: each
+//! star an exploration level (star `+0x5c` vector, `-1` until explored,
+//! then 2), each lane two bit sets (lane `+0x08`: one end explored,
+//! `+0x0c`: both), and each planet a scan view per empire (planet `+0x154`
+//! vector) at one of four levels. The port keeps the stars and lanes here
+//! and the planet scans on each [`Planet`]. See
+//! `docs/reverse-engineering/fog-of-war.md`.
+
+use crate::galaxy::Galaxy;
+use crate::system::Planet;
+use moo3_core::{EmpireId, StableHash, StarId, StateHasher};
+
+/// How much an empire sees of a planet: the class of its scan view.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum Scan {
+    /// `tPlanetScanNoData` (level `-1`): nothing beyond that it is there.
+    #[default]
+    None,
+    /// `tPlanetScanLvl3Data` (level 2): the planet and its regions, from
+    /// exploring its system.
+    Surface,
+    /// `tPlanetScanLvl4Data` (level 3): what its owner sees.
+    Full,
+}
+
+impl Scan {
+    /// The level the original's view returns (view slot 2).
+    pub fn level(self) -> i32 {
+        match self {
+            Scan::None => -1,
+            Scan::Surface => 2,
+            Scan::Full => 3,
+        }
+    }
+
+    fn code(self) -> u8 {
+        match self {
+            Scan::None => 0,
+            Scan::Surface => 1,
+            Scan::Full => 2,
+        }
+    }
+}
+
+impl StableHash for Scan {
+    fn stable_hash(&self, h: &mut StateHasher) {
+        h.u8(self.code());
+    }
+}
+
+/// A planet's scan by `empire` (planet slot 353, `0x6983d0`): `None` until
+/// something raised it.
+pub fn scan(planet: &Planet, empire: EmpireId) -> Scan {
+    planet
+        .scans
+        .get(empire.0 as usize)
+        .copied()
+        .unwrap_or_default()
+}
+
+/// Raise `empire`'s scan of a planet to at least `to` (planet slots 167 and
+/// 169: the view is replaced by a better one, never a worse one). Missing
+/// entries before it are filled with `None`, as the original pads its
+/// vector.
+pub fn raise(planet: &mut Planet, empire: EmpireId, to: Scan) {
+    let i = empire.0 as usize;
+    if planet.scans.len() <= i {
+        planet.scans.resize(i + 1, Scan::None);
+    }
+    if planet.scans[i] < to {
+        planet.scans[i] = to;
+    }
+}
+
+/// Which empires have explored each star, and how many ends of each lane
+/// each has explored. Bit `n` is empire `n` (the original allows 32).
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Fog {
+    /// One bit set per star (`Galaxy::stars` order).
+    pub explored: Vec<u32>,
+    /// Per lane (`Galaxy::lanes` order): empires that explored one end,
+    /// and empires that explored both.
+    pub lanes: Vec<[u32; 2]>,
+    /// The same for off-road links (`Galaxy::offroad` order).
+    pub offroad: Vec<[u32; 2]>,
+}
+
+impl StableHash for Fog {
+    fn stable_hash(&self, h: &mut StateHasher) {
+        h.u64(self.explored.len() as u64);
+        for v in &self.explored {
+            h.u32(*v);
+        }
+        for list in [&self.lanes, &self.offroad] {
+            h.u64(list.len() as u64);
+            for [a, b] in list {
+                h.u32(*a);
+                h.u32(*b);
+            }
+        }
+    }
+}
+
+fn bit(empire: EmpireId) -> Option<u32> {
+    (empire.0 < 32).then(|| 1u32 << empire.0)
+}
+
+impl Fog {
+    /// Nothing explored yet.
+    pub fn new(galaxy: &Galaxy) -> Self {
+        Self {
+            explored: vec![0; galaxy.stars.len()],
+            lanes: vec![[0; 2]; galaxy.lanes.len()],
+            offroad: vec![[0; 2]; galaxy.offroad.len()],
+        }
+    }
+
+    /// Whether `empire` has explored a star (star slot 51 at 2).
+    pub fn is_explored(&self, empire: EmpireId, star: StarId) -> bool {
+        let (Some(b), Some(v)) = (bit(empire), self.explored.get(star.0 as usize)) else {
+            return false;
+        };
+        v & b != 0
+    }
+
+    /// Whether `empire` knows a lane: it has explored either end (lane
+    /// slot 4).
+    pub fn knows_lane(&self, empire: EmpireId, lane: usize) -> bool {
+        bit(empire).is_some_and(|b| self.lanes.get(lane).is_some_and(|l| l[0] & b != 0))
+    }
+
+    /// Explore a system for `empire` (star slot 52, `0x6d7070`): the star
+    /// is explored once; each planet there gets at least a surface scan
+    /// (planet slot 168, `0x698200`), and each lane from the star counts
+    /// one more explored end (lane slots 5 and 7).
+    pub fn explore(&mut self, galaxy: &mut Galaxy, empire: EmpireId, star: StarId) {
+        let Some(b) = bit(empire) else { return };
+        let Some(v) = self.explored.get_mut(star.0 as usize) else {
+            return;
+        };
+        if *v & b != 0 {
+            return;
+        }
+        *v |= b;
+        if let Some(Some(system)) = galaxy.systems.get_mut(star.0 as usize) {
+            for p in &mut system.planets {
+                raise(p, empire, Scan::Surface);
+            }
+        }
+        for (lanes, known) in [
+            (&galaxy.lanes, &mut self.lanes),
+            (&galaxy.offroad, &mut self.offroad),
+        ] {
+            for (lane, k) in lanes.iter().zip(known.iter_mut()) {
+                if lane.from == star || lane.to == star {
+                    if k[0] & b == 0 {
+                        k[0] |= b;
+                    } else {
+                        k[1] |= b;
+                    }
+                }
+            }
+        }
+    }
+
+    /// Owners see their planets in full and have explored their systems
+    /// (what a planet does when it changes hands, around `0x69d8b8`).
+    pub fn claim_owned(&mut self, galaxy: &mut Galaxy) {
+        let mut claims = Vec::new();
+        for (i, system) in galaxy.systems.iter_mut().enumerate() {
+            let Some(system) = system else { continue };
+            for p in &mut system.planets {
+                if let Some(owner) = p.owner {
+                    if scan(p, owner) < Scan::Full {
+                        claims.push((owner, StarId(i as u32)));
+                        raise(p, owner, Scan::Full);
+                    }
+                }
+            }
+        }
+        for (owner, star) in claims {
+            self.explore(galaxy, owner, star);
+        }
+    }
+
+    /// The end-of-turn star pass (star slot 62, `0x6d4bf0`, run for every
+    /// star by `0x403a10`): a task force in a system explores it for its
+    /// owner.
+    pub fn explore_with_task_forces(&mut self, galaxy: &mut Galaxy, fleets: &crate::fleet::Fleets) {
+        let present: Vec<(EmpireId, StarId)> = fleets
+            .task_forces
+            .iter()
+            .filter(|t| !t.disbanded && t.travel.is_none())
+            .map(|t| (t.owner, t.star))
+            .collect();
+        for (owner, star) in present {
+            self.explore(galaxy, owner, star);
+        }
+    }
+}
