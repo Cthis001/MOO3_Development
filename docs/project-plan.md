@@ -52,7 +52,7 @@ player's own install, without that class of bug.
 |---|---|---|---|
 | 0. Foundations | M0: workspace and CI | Crates, lints, 3-OS CI, soak run | **Done** (PR #1) |
 | 1. Understand the original | M1: original mapped | Install map, rules spec, data loader, exe first pass, Ghidra passes on turn order, command buffers, orders, espionage, aging, combat damage, column usage, economy formulas, government/unrest/research, string tables, ship designs; still open: 2.12, 2.13 | **In progress** |
-| 2. Core simulation | M2: a galaxy that lives | Galaxy, planets, population, economy, research and ship movement run for 1,000 turns headless from real data, deterministically | Not started |
+| 2. Core simulation | M2: a galaxy that lives | Galaxy, planets, population, economy, research and ship movement run for 1,000 turns headless from real data, deterministically | **In progress**: turn pipeline, commands, star systems and homeworlds done |
 | 3. Conflict and politics | M3: full rules, AI vs AI | Space and ground combat, diplomacy, Senate, spies, events, victory; AI empires play a full game to the end headless | Not started |
 | 4. Multiplayer | M4: two PCs play a game | Command protocol, LAN discovery, direct IP, resume, drop-to-AI, desync detection, shared combat | Not started (design inputs from phase 1) |
 | 5. Frontend | M5: playable by a human | Graphics library chosen, client crate, assets loaded from the install, all main screens | Not started |
