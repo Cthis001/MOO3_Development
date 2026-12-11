@@ -1,90 +1,309 @@
-//! Galaxy generation and star systems.
+//! Galaxy layout: where the stars are and which are special (plan item
+//! 3.1).
+//!
+//! A port of the original's `tStarMapGenerator` (`0x40bdd0`, `0x40e4f0`,
+//! `0x40ec40`), described in
+//! `docs/reverse-engineering/galaxy-generation.md`. Positions are fixed
+//! point and the trigonometry comes from [`moo3_core::trig`], so every
+//! machine lays out the same galaxy from the same seed.
+//!
+//! Not ported yet: star lanes, wormholes and nebulae, and placing
+//! homeworlds.
 
+use moo3_core::trig::{self, CIRCLE};
 use moo3_core::{Fixed, GameRng, StableHash, StarId, StateHasher, Vec2};
 use moo3_data::rules::galaxy::{GalaxyConfiguration, GalaxyMenu};
+use moo3_data::rules::specials::{GalacticSpecial, GalacticSpecials};
 
-/// Settings for generating a new galaxy.
-#[derive(Debug, Clone)]
+/// Settings for generating a new galaxy: the original's `Num_Stars`,
+/// `Arm_Descript` and `Distances` values.
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct GalaxyConfig {
+    /// Stars to aim for. The original stops after three passes, so a tight
+    /// minimum separation can leave it short.
     pub star_count: u32,
-    /// Galaxy radius in parsecs.
-    pub radius: Fixed,
+    /// Percent of stars along the arms, in the central bulge; the rest are
+    /// sprinkled over a wider disc.
+    pub arm_percent: u32,
+    pub bulge_percent: u32,
+    pub arms: u32,
+    pub segments: u32,
+    pub segment_length: i64,
+    /// Turn per segment, in 1/8192 of a circle.
+    pub segment_rotation: i64,
+    pub segment_length_increment: i64,
+    pub segment_rotation_decrement: i64,
+    /// How far an arm star may sit from the arm's line, per axis.
+    pub max_from_arm: i64,
+    pub bulge_radius: i64,
+    pub sprinkle_radius: i64,
+    /// Stars closer than this (in the galactic plane) are dropped.
+    pub min_separation: i64,
+    /// How many black holes and neutron stars to make; none when `None`.
+    pub black_holes: Option<GalacticSpecial>,
+    pub neutron_stars: Option<GalacticSpecial>,
 }
 
 impl Default for GalaxyConfig {
+    /// A small cluster, for tests and runs without the original's data.
     fn default() -> Self {
         Self {
             star_count: 64,
-            radius: Fixed::from_int(100),
+            arm_percent: 0,
+            bulge_percent: 20,
+            arms: 0,
+            segments: 0,
+            segment_length: 0,
+            segment_rotation: 0,
+            segment_length_increment: 0,
+            segment_rotation_decrement: 0,
+            max_from_arm: 0,
+            bulge_radius: 75,
+            sprinkle_radius: 100,
+            min_separation: 10,
+            black_holes: None,
+            neutron_stars: None,
         }
     }
 }
 
+fn non_negative(v: Option<i64>) -> i64 {
+    v.unwrap_or(0).max(0)
+}
+
 impl GalaxyConfig {
     /// Settings from one of the original game's galaxy shapes
-    /// (`GalaxyConfigurations.txt`). Uses its star count and the radius of
-    /// its random-sprinkle disc. Arms and the central bulge are not modelled
-    /// yet, so the stars are still scattered over a disc.
+    /// (`GalaxyConfigurations.txt`), with black holes and neutron stars from
+    /// `Specials.txt` when given.
     ///
     /// `None` for rows that are not a galaxy shape (the star-lane density
     /// rows) or lack a star count.
-    pub fn from_original(shape: &GalaxyConfiguration) -> Option<Self> {
+    pub fn from_original(
+        shape: &GalaxyConfiguration,
+        specials: Option<&GalacticSpecials>,
+    ) -> Option<Self> {
         if shape.menu != GalaxyMenu::Shape {
             return None;
         }
-        let total = u32::try_from(shape.stars?.total).ok().filter(|&n| n > 0)?;
+        let stars = shape.stars?;
+        let total = u32::try_from(stars.total).ok().filter(|&n| n > 0)?;
+        let pct = |v: i64| u32::try_from(v.clamp(0, 100)).unwrap_or(0);
+        let arms = shape.arms;
         let d = &shape.distances;
-        let radius = d
-            .sprinkle_radius
-            .into_iter()
-            .chain(d.bulge_radius)
-            .max()
-            .filter(|&r| r > 0)
-            .map_or(Self::default().radius, Fixed::from_int);
         Some(Self {
             star_count: total,
-            radius,
+            arm_percent: pct(stars.arm_percent),
+            bulge_percent: pct(stars.bulge_percent),
+            arms: arms.map_or(0, |a| u32::try_from(a.arms.max(0)).unwrap_or(0)),
+            segments: arms.map_or(0, |a| u32::try_from(a.segments.max(0)).unwrap_or(0)),
+            segment_length: arms.map_or(0, |a| a.segment_length),
+            segment_rotation: arms.map_or(0, |a| a.segment_rotation),
+            segment_length_increment: arms.map_or(0, |a| a.segment_length_increment),
+            segment_rotation_decrement: arms.map_or(0, |a| a.segment_rotation_decrement),
+            max_from_arm: non_negative(d.max_from_arm),
+            bulge_radius: non_negative(d.bulge_radius),
+            sprinkle_radius: non_negative(d.sprinkle_radius),
+            min_separation: non_negative(d.min_star_separation),
+            black_holes: specials.map(|s| s.black_holes.clone()),
+            neutron_stars: specials.map(|s| s.neutron_stars.clone()),
         })
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum StarKind {
+    #[default]
+    Normal,
+    BlackHole,
+    NeutronStar,
+}
+
+impl StarKind {
+    fn code(self) -> u8 {
+        match self {
+            StarKind::Normal => 0,
+            StarKind::BlackHole => 1,
+            StarKind::NeutronStar => 2,
+        }
     }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Star {
     pub id: StarId,
+    /// Position in the galactic plane, parsecs from the centre.
     pub position: Vec2,
+    /// Height above or below the plane. Only for display: nothing in the
+    /// rules uses it.
+    pub height: Fixed,
+    pub kind: StarKind,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Galaxy {
+    /// Nearest the centre first; a star's id is its index.
     pub stars: Vec<Star>,
 }
 
-impl Galaxy {
-    /// Scatter stars uniformly across a disc. A placeholder until real
-    /// galaxy shapes are designed.
-    ///
-    /// Integer-only (rejection sampling in a square), so every platform
-    /// places every star at exactly the same spot.
-    pub fn generate(config: &GalaxyConfig, rng: &mut GameRng) -> Self {
-        let r = config.radius.abs();
-        let r2 = r * r;
-        let stars = (0..config.star_count)
-            .map(|i| {
-                let position = loop {
-                    let p = Vec2::new(
-                        rng.range_fixed(-r, r + Fixed::from_raw(1)),
-                        rng.range_fixed(-r, r + Fixed::from_raw(1)),
-                    );
-                    if p.distance_squared(Vec2::default()) <= r2 {
-                        break p;
+/// A point `r` from the centre at a random angle, as the original rolls
+/// it: angle first (`0..65536`, low 13 bits used), then `r` in `0..radius`.
+fn polar(rng: &mut GameRng, radius: i64) -> (Vec2, i64) {
+    let angle = rng.range_i64(0, 0x10000) as u32;
+    let r = rng.range_i64(0, radius);
+    let (s, c) = trig::sin_cos(angle);
+    let r_fx = Fixed::from_int(r);
+    (Vec2::new(r_fx * c, r_fx * s), r)
+}
+
+struct Layout<'a> {
+    config: &'a GalaxyConfig,
+    stars: Vec<(Vec2, Fixed)>,
+}
+
+impl Layout<'_> {
+    fn full(&self) -> bool {
+        self.stars.len() >= self.config.star_count as usize
+    }
+
+    /// `0x40a9f0`: keep the star unless it is within the minimum separation
+    /// of one already placed.
+    fn add(&mut self, position: Vec2, height: Fixed) {
+        let min = Fixed::from_int(self.config.min_separation);
+        let min2 = min * min;
+        if self
+            .stars
+            .iter()
+            .all(|(p, _)| p.distance_squared(position) >= min2)
+        {
+            self.stars.push((position, height));
+        }
+    }
+
+    fn bulge(&mut self, rng: &mut GameRng) {
+        let c = self.config;
+        let n = c.star_count * c.bulge_percent / 100;
+        let radius = c.bulge_radius;
+        for _ in 0..n {
+            if self.full() {
+                break;
+            }
+            let (p, r) = polar(rng, radius);
+            // Thicker near the centre.
+            let span = radius - r;
+            let z = rng.range_i64(0, span + 1) - span / 2;
+            self.add(p, Fixed::from_int(z));
+        }
+    }
+
+    fn arms(&mut self, rng: &mut GameRng) {
+        let c = self.config;
+        if c.arms == 0 || c.segments == 0 {
+            return;
+        }
+        let per_segment = c.star_count * c.arm_percent / 100 / (c.segments * c.arms);
+        let m = c.max_from_arm;
+        let mut start: i64 = 0;
+        for _ in 0..c.arms {
+            start += i64::from(CIRCLE / c.arms);
+            let mut angle = start;
+            let mut rotation = c.segment_rotation;
+            let mut length = c.segment_length;
+            let mut point = Vec2::default();
+            for _ in 0..c.segments {
+                let (s, co) = trig::sin_cos(angle as u32);
+                let len = Fixed::from_int(length);
+                point = Vec2::new(point.x + len * co, point.y + len * s);
+                for _ in 0..per_segment {
+                    if self.full() {
+                        break;
                     }
-                };
-                Star {
-                    id: StarId(i),
-                    position,
+                    let dx = rng.range_i64(0, 2 * m) - m;
+                    let dy = rng.range_i64(0, 2 * m) - m;
+                    let z = rng.range_i64(0, 15) - 7;
+                    let p = Vec2::new(point.x + Fixed::from_int(dx), point.y + Fixed::from_int(dy));
+                    self.add(p, Fixed::from_int(z));
                 }
+                angle += rotation;
+                rotation -= c.segment_rotation_decrement;
+                length += c.segment_length_increment;
+            }
+        }
+    }
+
+    fn sprinkle(&mut self, rng: &mut GameRng) {
+        let c = self.config;
+        let pct = 100u32.saturating_sub(c.arm_percent + c.bulge_percent);
+        for _ in 0..c.star_count * pct / 100 {
+            if self.full() {
+                break;
+            }
+            let (p, _) = polar(rng, c.sprinkle_radius);
+            let z = rng.range_i64(0, 20) - 10;
+            self.add(p, Fixed::from_int(z));
+        }
+    }
+}
+
+/// `0x6c8610`: `stars / b + d12[roll]`, `b` drawn between the two numbers.
+fn special_count(rng: &mut GameRng, stars: usize, rule: &GalacticSpecial) -> i64 {
+    let lo = rule.max_number.min(rule.min_number);
+    let hi = rule.max_number.max(rule.min_number);
+    let b = rng.range_i64(lo, hi).max(1);
+    let roll = rng.range_i64(0, 12) as usize;
+    (stars as i64 / b + rule.d12[roll]).max(0)
+}
+
+impl Galaxy {
+    pub fn generate(config: &GalaxyConfig, rng: &mut GameRng) -> Self {
+        let mut layout = Layout {
+            config,
+            stars: Vec::new(),
+        };
+        // Up to three passes of bulge, arms and sprinkle, until full.
+        for _ in 0..3 {
+            if layout.full() {
+                break;
+            }
+            layout.bulge(rng);
+            layout.arms(rng);
+            layout.sprinkle(rng);
+        }
+        // 0x40e4f0: order by distance from the centre (stable).
+        let mut placed = layout.stars;
+        placed.sort_by_key(|(p, _)| p.distance_squared(Vec2::default()));
+        let mut stars: Vec<Star> = placed
+            .into_iter()
+            .enumerate()
+            .map(|(i, (position, height))| Star {
+                id: StarId(i as u32),
+                position,
+                height,
+                kind: StarKind::Normal,
             })
             .collect();
+        // 0x40ec40: black holes (at least one) then neutron stars, never
+        // the star nearest the centre.
+        let n = stars.len();
+        for (rule, kind, at_least) in [
+            (&config.black_holes, StarKind::BlackHole, 1),
+            (&config.neutron_stars, StarKind::NeutronStar, 0),
+        ] {
+            let Some(rule) = rule else { continue };
+            let free = stars
+                .iter()
+                .skip(1)
+                .filter(|s| s.kind == StarKind::Normal)
+                .count();
+            let want = (special_count(rng, n, rule).max(at_least) as usize).min(free);
+            let mut made = 0;
+            while made < want {
+                let i = rng.range_i64(1, n as i64) as usize;
+                if stars[i].kind == StarKind::Normal {
+                    stars[i].kind = kind;
+                    made += 1;
+                }
+            }
+        }
         Self { stars }
     }
 
@@ -97,6 +316,8 @@ impl StableHash for Star {
     fn stable_hash(&self, h: &mut StateHasher) {
         h.value(&self.id);
         h.value(&self.position);
+        h.value(&self.height);
+        h.u8(self.kind.code());
     }
 }
 

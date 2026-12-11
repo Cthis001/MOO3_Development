@@ -9,6 +9,7 @@ pub mod hash;
 pub mod id;
 pub mod math;
 pub mod rng;
+pub mod trig;
 
 pub use fixed::Fixed;
 pub use hash::{stable_hash, StableHash, StateHasher};

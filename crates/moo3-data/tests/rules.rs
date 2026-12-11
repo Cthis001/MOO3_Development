@@ -23,7 +23,7 @@ fn fixture_rules() -> RuleSet {
 #[test]
 fn loads_every_sheet_from_archive() {
     let rules = fixture_rules();
-    assert_eq!(rules.len(), 7);
+    assert_eq!(rules.len(), 8);
     assert!(rules.sheet("starlane").is_some());
     assert!(rules.sheet("StarLane.txt").is_some());
     let hab = rules.sheet("habitability").unwrap();
@@ -64,6 +64,9 @@ fn typed_rules() {
     );
     assert_eq!(hw.moon(3).unwrap().temperature, 33);
     assert_eq!(hw.moon(3).unwrap().regions, vec![(1, 1), (2, 0)]);
+
+    assert_eq!(g.specials.black_holes.min_number, 30);
+    assert_eq!(g.specials.neutron_stars.d12[11], 1);
 
     let stars = &g.stars;
     assert_eq!(stars.ecosystem_density[0], (2, vec![0, 1, 2, 3, 4]));

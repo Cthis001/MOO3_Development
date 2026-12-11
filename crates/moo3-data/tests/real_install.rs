@@ -193,3 +193,12 @@ fn homeworlds_load() {
     );
     assert_eq!(g.stars.ecosystem_density[2], (0, vec![6; 5]));
 }
+
+#[test]
+fn galactic_specials_load() {
+    let Some(install) = install() else { return };
+    let g = install.rules().unwrap().game_rules().unwrap();
+    let b = &g.specials.black_holes;
+    assert_eq!((b.min_number, b.max_number), (80, 50));
+    assert_eq!(b.d12, [-2, -2, -1, -1, 0, 0, 0, 0, 1, 1, 2, 2]);
+}
