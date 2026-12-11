@@ -133,7 +133,7 @@ fn golden_systems() {
     assert_eq!(h, GOLDEN, "generation changed: {h:#x}");
 }
 
-const GOLDEN: u64 = 0x3226_7960_6108_0e0b;
+const GOLDEN: u64 = 0xe873_cb40_a1c4_7393;
 
 /// On the shipped tables, when `MOO3_INSTALL_DIR` points at an install:
 /// every roll lands on a table entry and the spread looks like the game's.
@@ -452,6 +452,8 @@ fn fleet_config() -> moo3_sim::GalaxyConfig {
             kind,
             mission,
             warp_speed: moo3_core::Fixed::from_int(40),
+            colony_pods: i64::from(name == "Colony"),
+            outpost_pods: 0,
         })
     };
     // Designs for the fixture's four rows, by ship mission: 1 lookout,
@@ -478,6 +480,7 @@ fn fleet_config() -> moo3_sim::GalaxyConfig {
         start_task_forces: g.starting_ships.task_forces.clone(),
         task_forces: g.task_forces.clone(),
         travel: moo3_sim::travel::TravelCosts::from_data(&g.star_lanes.speed),
+        colonists: moo3_sim::colonize::Colonists::from_data(&g.colonists),
     };
     GalaxyConfig {
         star_count: 80,
@@ -622,4 +625,111 @@ fn waypoint_orders_move_a_task_force() {
     );
     let ship = t.rings.core.iter().chain(&t.rings.pickets).next().unwrap();
     assert_eq!(s.fleets.ships[ship.0 as usize].star, next);
+}
+
+/// A settler task force sent to a free planet in its home system lands its
+/// colony ship there at the end of the turn, and its mission ends.
+#[test]
+fn a_colony_ship_settles_a_free_planet() {
+    use moo3_sim::{Command, CommandBuffer, Controller, EmpireSetup, GameState, Issuer};
+    let config = fleet_config();
+    let setups: Vec<_> = (0..2)
+        .map(|i| EmpireSetup {
+            name: format!("E{i}"),
+            controller: if i == 0 {
+                Controller::Human
+            } else {
+                Controller::Ai
+            },
+            start: Default::default(),
+            race: 0,
+        })
+        .collect();
+    let mut s = GameState::with_empires(5, &config, &setups);
+    let me = s.empires[0].id;
+    let home = s.empires[0].home.unwrap();
+    let orbit = s.galaxy.systems[home.0 as usize]
+        .as_ref()
+        .unwrap()
+        .planets
+        .iter()
+        .find(|p| p.owner.is_none() && !p.body.regions.is_empty())
+        .expect("a free planet at home")
+        .orbit;
+    let tf = s
+        .fleets
+        .task_forces
+        .iter()
+        .find(|t| t.owner == me && t.name == "Fix Settlers")
+        .unwrap()
+        .id;
+    let settlers: Vec<_> = s.fleets.task_forces[tf.0 as usize]
+        .rings
+        .core
+        .iter()
+        .chain(&s.fleets.task_forces[tf.0 as usize].rings.escorts)
+        .chain(&s.fleets.task_forces[tf.0 as usize].rings.pickets)
+        .copied()
+        .collect();
+    assert_eq!(settlers.len(), 1, "one colony ship");
+    let mut b = CommandBuffer::new(Issuer::Empire(me), 0);
+    b.push(Command::Colonize {
+        task_force: tf,
+        star: home,
+        orbit: 9,
+    })
+    .push(Command::Colonize {
+        task_force: tf,
+        star: home,
+        orbit,
+    });
+    let report = s.advance(&[b]);
+    assert_eq!(report.applied.len(), 1, "orbit 9 has no planet");
+    let planet = s.galaxy.systems[home.0 as usize]
+        .as_ref()
+        .unwrap()
+        .planets
+        .iter()
+        .find(|p| p.orbit == orbit)
+        .unwrap();
+    assert_eq!(planet.owner, Some(me));
+    assert!(planet.body.regions[0].population > moo3_core::Fixed::ZERO);
+    assert!(planet.body.regions[1..]
+        .iter()
+        .all(|r| r.population == moo3_core::Fixed::ZERO));
+    let t = &s.fleets.task_forces[tf.0 as usize];
+    assert!(t.disbanded && t.colonize.is_none());
+    assert!(t.rings.core.is_empty() && t.rings.escorts.is_empty() && t.rings.pickets.is_empty());
+    let ship = &s.fleets.ships[settlers[0].0 as usize];
+    assert!(ship.gone && ship.task_force.is_none());
+    // A second order for the same planet is refused: the task force is
+    // gone.
+    let mut b = CommandBuffer::new(Issuer::Empire(me), 1);
+    b.push(Command::Colonize {
+        task_force: tf,
+        star: home,
+        orbit,
+    });
+    assert_eq!(s.advance(&[b]).rejected.len(), 1);
+}
+
+/// The shipped designs: the colony ships carry one pod, the outpost ship
+/// one outpost, and the starting ships fly at warp 85.
+#[test]
+fn real_design_pods_and_speed() {
+    let Some(install) = moo3_data::Install::from_env() else {
+        eprintln!("skipped: set MOO3_INSTALL_DIR to a Master of Orion 3 install to run");
+        return;
+    };
+    let designs = install.unwrap().ship_designs().unwrap();
+    let get =
+        |name: &str| moo3_sim::fleet::Design::from_data(designs.by_file_name(name).unwrap().1);
+    let colony = get("Colony Ship.shp");
+    assert_eq!((colony.colony_pods, colony.outpost_pods), (1, 0));
+    assert_eq!(colony.warp_speed, moo3_core::Fixed::from_int(85));
+    let outpost = get("Outpost Ship.shp");
+    assert_eq!((outpost.colony_pods, outpost.outpost_pods), (0, 1));
+    assert_eq!(get("SystemColony.shp").colony_pods, 1);
+    let scout = get("Scout Ship.shp");
+    assert_eq!((scout.colony_pods, scout.outpost_pods), (0, 0));
 }

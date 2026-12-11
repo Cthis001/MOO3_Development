@@ -23,7 +23,7 @@ fn fixture_rules() -> RuleSet {
 #[test]
 fn loads_every_sheet_from_archive() {
     let rules = fixture_rules();
-    assert_eq!(rules.len(), 16);
+    assert_eq!(rules.len(), 17);
     assert!(rules.sheet("starlane").is_some());
     assert!(rules.sheet("StarLane.txt").is_some());
     let hab = rules.sheet("habitability").unwrap();
@@ -219,6 +219,9 @@ fn typed_rules() {
     assert!(tf.missions[0].escort_rules);
     assert_eq!(tf.missions[0].ships[..4], [1, 0, 0, 3]);
     assert_eq!(tf.missions[2].ships[2], 1);
+    assert_eq!(g.colonists.colony[2], 1.5);
+    assert_eq!(g.colonists.colony[7], 0.25);
+    assert_eq!(g.colonists.outpost, [0.25; 8]);
     assert_eq!(g.research.oppressometer, [2, 1, -1]);
     assert_eq!(g.research.ability, [-2, 2]);
     assert_eq!((g.research.discovery, g.research.overruns_mod), (50, 4));

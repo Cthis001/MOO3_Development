@@ -181,6 +181,9 @@ pub fn move_fleets(
     galaxy: &Galaxy,
 ) {
     for i in 0..fleets.task_forces.len() {
+        if fleets.task_forces[i].disbanded {
+            continue;
+        }
         let owner = fleets.task_forces[i].owner;
         let Some(designs) = designs.get(owner.0 as usize) else {
             continue;
@@ -192,7 +195,7 @@ pub fn move_fleets(
         };
         let others = before.iter().chain(after.iter());
         let fleets_at: Vec<StarId> = others
-            .filter(|o| o.owner != owner && o.travel.is_none())
+            .filter(|o| o.owner != owner && o.travel.is_none() && !o.disbanded)
             .map(|o| o.star)
             .collect();
         let stops_at = |star: StarId| {
@@ -286,6 +289,8 @@ mod tests {
             rings: Rings::default(),
             travel: None,
             route: route.iter().map(|&s| StarId(s)).collect(),
+            colonize: None,
+            disbanded: false,
         }
     }
 
@@ -358,6 +363,8 @@ mod tests {
             kind: HullKind::Star,
             mission: 0,
             warp_speed: Fixed::from_int(v),
+            colony_pods: 0,
+            outpost_pods: 0,
         };
         let designs = [d(85), d(60), d(0)];
         let ship = |i: u32, design| Ship {
@@ -366,6 +373,7 @@ mod tests {
             design,
             star: StarId(0),
             task_force: Some(TaskForceId(0)),
+            gone: false,
         };
         let ships = [ship(0, 0), ship(1, 1), ship(2, 2)];
         let mut tf = task_force(&[]);

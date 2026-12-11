@@ -1,5 +1,6 @@
 //! Starting ships (`StartShips.txt`) and how task forces are put together
-//! (`TaskForceRules.txt`).
+//! (`TaskForceRules.txt`), and what colony and outpost ships land with
+//! (`MilitaryAI.txt`).
 //!
 //! `StartingShipDesigns` is read by the empire's set-up (`0x672d40`),
 //! `StartingTaskForces` by `0x6383b0`, and the three `TaskForceRules`
@@ -203,4 +204,38 @@ pub fn load_task_forces(set: &RuleSet) -> Result<TaskForceRules> {
         missions,
         ships,
     })
+}
+
+pub const MILITARY_AI_FILE: &str = "MilitaryAI";
+
+/// `MilitaryAI.txt` `StartingPopulation` (read by `0x686be0`): the
+/// population a colony ship's pod and an outpost ship land with, by the
+/// planet's climate class for the race (Paradise first). Rows are read by
+/// position; a missing cell leaves 0.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct Colonists {
+    /// The `ColonyShip` column, per pod.
+    pub colony: [f64; 8],
+    /// The `OutpostShip` column.
+    pub outpost: [f64; 8],
+}
+
+pub fn load_colonists(set: &RuleSet) -> Result<Colonists> {
+    let mut out = Colonists::default();
+    let Some(table) = set
+        .sheet(MILITARY_AI_FILE)
+        .and_then(|s| s.table("StartingPopulation"))
+    else {
+        return Ok(out);
+    };
+    for (i, row) in table.rows.iter().take(8).enumerate() {
+        let num = |col: usize| row.cell(col).and_then(|c| c.as_f64());
+        if let Some(v) = num(0) {
+            out.colony[i] = v;
+        }
+        if let Some(v) = num(1) {
+            out.outpost[i] = v;
+        }
+    }
+    Ok(out)
 }
