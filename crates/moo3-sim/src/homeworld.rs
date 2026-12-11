@@ -15,10 +15,10 @@ use moo3_data::rules::{GameRules, SpeciesHabitability};
 
 use crate::economy::{BaseValues, Conditions, Context, Species};
 use crate::government::{
-    oppression_unrest, planet_taxes, planet_unrest, tags as unrest_tags, tax_unrest, update_unrest,
-    viceroy_rate, TaxRates,
+    oppression_unrest, planet_taxes, planet_unrest, starvation_unrest, tags as unrest_tags,
+    tax_unrest, update_unrest, viceroy_rate, TaxRates,
 };
-use crate::modifiers::{Entry, Modifiers};
+use crate::modifiers::{Combine, Entry, Modifiers};
 use crate::population::{
     climate_class, growth, population_limit, CapModifiers, GrowthModifiers, Lifestyle,
 };
@@ -283,8 +283,15 @@ pub(crate) fn produce(
                 .filter_map(Entry::from_data)
                 .collect(),
         );
-        // Planet slot 48: unrest from taxes on the planet, oppression in
-        // each region, then each region's unrest.
+        // Planet slot 48: unrest from taxes on the planet, hunger (from
+        // growth, `0x6bccc0`) and oppression in each region, then each
+        // region's unrest. Growth ran on last turn's food, as here.
+        let food = crate::economy::food_share(
+            &planet.economy,
+            share(info.race.bio_food),
+            share(info.race.mineral_food),
+        );
+        let hunger = starvation_unrest(gov, food);
         let mut planet_mods = mods.clone();
         if let Some((op, v)) = tax_unrest(gov, empire.government, total_rate) {
             planet_mods.push(unrest_tags::UNREST, op, v);
@@ -295,6 +302,9 @@ pub(crate) fn produce(
                 m.0.extend_from_slice(&effects.0);
             }
             if region.population > Fixed::ZERO {
+                if let Some(v) = hunger {
+                    m.push(unrest_tags::UNREST, Combine::Add, v);
+                }
                 if let Some((op, v)) = oppression_unrest(
                     gov,
                     info.race.species,

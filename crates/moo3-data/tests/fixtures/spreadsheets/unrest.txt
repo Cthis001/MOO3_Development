@@ -41,3 +41,10 @@ Unrest3	Unrest3	"MdUnrest*=2,MinprPop*=.1"
 Revolt	Revolt	"MdUnrest*=3,MinprPop*=0"
 Subjugated	Subjugat	"MinprPop*=0"
 TableEnd
+
+TableStart	UnrestBad
+ColumnHeadingsStart	Unicode	Value	Notes
+RowHeadingsStart
+Starvation	Starve	4	per unit unfed
+Piracy	Piracy	2	
+TableEnd
