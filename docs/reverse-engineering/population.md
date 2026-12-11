@@ -138,8 +138,9 @@ tweak.
 
 The port runs growth for every owned planet in the turn's "aging the
 galaxy" phase. Each region's population grows against the planet's
-per-region limit. Food is taken as fully met until the economy (plan item
-3.6) supplies it, so a homeworld settles at 10% over its limit.
+per-region limit. Food comes from the planet's last economy ledger (see
+[`economy-turn.md`](economy-turn.md)): `x` and `y` are the shares of bio
+and mineral food needs that were met.
 
 ## Still open
 
@@ -147,5 +148,4 @@ per-region limit. Food is taken as fully met until the economy (plan item
   (`0x6c1ea0`) can be ported with the DEA formulas.
 - The modifier stack (`MaxPop`, `MinMaxPop`, `mPopGrow`, `StrvRate`) and
   the empire's class shift; the port takes them as inputs.
-- Food (`x`, `y`): the economy, plan item 3.6.
 - Migration (`0x6b7000`, see [`economy-formulas.md`](economy-formulas.md)).

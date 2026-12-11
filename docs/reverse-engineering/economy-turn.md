@@ -177,12 +177,36 @@ The port (`crates/moo3-sim/src/economy.rs`) runs this each turn after
 growth, with the race's `racemodifiers` modifiers as the only source; the
 scope argument of the modifier lookup is not checked yet.
 
+## Planet production and food (planet slot 21, `0x69daf0`)
+
+The ledger lives on the colony object (planet `+0x15c`), starting at
+`+0xd0`. Each turn, for a planet with a colony:
+
+1. The ledger is cleared (`0x6b5e70`).
+2. Government areas get their share of seat effects (not ported).
+3. Each region's output (region slot 19) is added in.
+4. **Food balance**, for bio (needs `+0xd0`, produced `+0xf0`) and the
+   same for minerals (`+0xd8`, `+0xf8`): produced is kept at `+0x180` /
+   `+0x188` and `produced - needed` at `+0x170` / `+0x178`. The shortage
+   (`+0x160` / `+0x168`) is that difference when negative, else 0. Food
+   eaten (`+0x140` / `+0x150`) is the need when there is enough, else
+   everything produced.
+5. What industry asks for (`+0xe0`, `+0xe8`) is rounded.
+6. The ledger is added into the empire's total.
+
+The planet turn (`0x699100`) then gives every population the share of
+each need that was met: 1, or `(needed + shortage) / needed` when short.
+Growth weights them by the race's `BioFood` and `MinFood` (see
+[`population.md`](population.md)). The port does this from the ledger the
+planet kept last turn. When both weights are 0, the original divides by
+zero; the port takes the race as fed. No shipped race has both at 0.
+
 ## Still open
 
 - What changes region slot 10, region slot 47's pollution share and the
   colony value of planet slot 136.
 - The planet value in slot `0xa0` used for unemployment.
-- What uses the ledger next: food (needs against bio goods and minerals)
-  and the planet's stocks.
+- Where the planet's stocks (`+0xb0`, `+0xb8`) that industry draws on
+  come from, and the empire total the ledger is added to.
 - The tag scopes passed to the modifier lookup (`0x667cb0`): planet,
   empire and race sources, and which areas pass "include inactive".
