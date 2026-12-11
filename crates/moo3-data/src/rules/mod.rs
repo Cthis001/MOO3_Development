@@ -17,6 +17,7 @@ pub mod habitability;
 pub mod homeworld;
 pub mod population;
 pub mod race;
+pub mod research;
 pub mod specials;
 pub mod star_lane;
 pub mod starsheet;
@@ -38,6 +39,7 @@ pub use habitability::SpeciesHabitability;
 pub use homeworld::Homeworlds;
 pub use population::PopulationTables;
 pub use race::Race;
+pub use research::ResearchTables;
 pub use specials::GalacticSpecials;
 pub use star_lane::StarLaneRules;
 pub use starsheet::StarSheet;
@@ -136,6 +138,7 @@ impl RuleSet {
             habitability: habitability::load(self)?,
             races: race::load(self)?,
             tech: tech::load(self)?,
+            research: research::load(self)?,
             stars: starsheet::load(self)?,
             homeworlds: homeworld::load(self)?,
             specials: specials::load(self)?,
@@ -163,6 +166,8 @@ pub struct GameRules {
     pub habitability: Vec<SpeciesHabitability>,
     pub races: Vec<Race>,
     pub tech: TechTree,
+    /// Application project settings (`Research.txt`).
+    pub research: ResearchTables,
     /// Star and planet generation tables.
     pub stars: StarSheet,
     /// Starting planets.

@@ -23,7 +23,7 @@ fn fixture_rules() -> RuleSet {
 #[test]
 fn loads_every_sheet_from_archive() {
     let rules = fixture_rules();
-    assert_eq!(rules.len(), 12);
+    assert_eq!(rules.len(), 13);
     assert!(rules.sheet("starlane").is_some());
     assert!(rules.sheet("StarLane.txt").is_some());
     let hab = rules.sheet("habitability").unwrap();
@@ -163,6 +163,19 @@ fn typed_rules() {
     assert_eq!(
         g.tech.field("Fixtr").unwrap().research_cost_exponent_base,
         1.25
+    );
+    // RaceCreativity: TESTRACE's default pick is the `0` column.
+    assert_eq!(g.races[0].creativity.len(), 2);
+    assert_eq!(g.races[0].creativity[0].tag, "TechKnow");
+    assert_eq!(g.races[1].creativity.len(), 1);
+    use moo3_core::Fixed;
+    assert_eq!(Some(g.research.primary_field_cost), Fixed::from_ratio(1, 2));
+    assert_eq!(
+        g.research.percent_per_turn,
+        (
+            Fixed::parse_decimal("0.2").unwrap(),
+            Fixed::parse_decimal("0.4").unwrap()
+        )
     );
     let fixtr = g.tech.field("Fixtr").unwrap();
     assert_eq!(Some(fixtr.cost_base), moo3_core::Fixed::from_ratio(5, 4));

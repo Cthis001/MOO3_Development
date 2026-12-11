@@ -1,10 +1,9 @@
 # Research in the fields of study (Ghidra pass 8)
 
-How an empire's research points reach the fields of study each turn, and how
-a field climbs its levels. Application projects (the individual
-technologies) take what the fields leave over; they are described in
-[`government-unrest-research.md`](government-unrest-research.md) and are not
-ported yet. Where the points come from is in
+How an empire's research points reach the fields of study each turn, how a
+field climbs its levels, and how the application projects (the individual
+technologies) open and complete. Overruns and what a finished project
+gives are in [`government-unrest-research.md`](government-unrest-research.md). Where the points come from is in
 [`economy-turn.md`](economy-turn.md) ("Planet spending").
 
 ## TL;DR
@@ -19,7 +18,13 @@ ported yet. Where the points come from is in
 * At game start all sliders are even and the split is made with the points
   in hand, which is 0. The AI splits again every turn with that turn's
   points; a person does it from the research screen with orders.
-* Points no field takes go to the application projects.
+* Points no field takes are lost: `0x55e740` is handed the leftover but
+  never reads it. Application projects gain a fixed share of their own cost
+  each turn, whatever the empire's points; the fields only decide when a
+  project opens.
+* Each empire gets its own tech tree at game start: every technology not
+  marked `KEEPTHIS` is left out with a chance, and the first field level
+  each one needs moves by up to one level.
 
 ## Where it lives
 
@@ -123,13 +128,108 @@ runs the AI):
    empire's down by `give`. If the field's points reach the points needed,
    it gains a level (`TechTheoreticalComplete` for the local player) and
    the next level's cost is added.
-3. What is left goes to the application projects (`0x55e740` on each
-   funded one).
+3. Every project with a funding level runs a turn (`0x55e740`). The
+   leftover points are passed in but not used.
 4. Antaran techs `AntarX01` to `AntarX05` all known wins the game
    (`0x464dd0`); then new fields and projects open (`0x55b6a0`,
    `0x55ba30`).
 
-## What is ported (`crates/moo3-sim/src/research.rs`)
+## Each empire's tech tree (`0x55a720`, at game start)
+
+Run once for all empires from `0x55a610`, with a generator seeded from the
+game's seed table, entry 0. Player slots are 1 to 31; slot 0 is not a
+player (it is skipped here and cannot win), so our empire `n` is slot
+`n + 1`.
+
+1. For each technology in map order: one marked `KEEPTHIS` in its sort tags
+   (67 in the shipped data) is in every tree. Otherwise, for each empire in
+   slot order, `d100 < chance` puts it in that empire's tree (bit `slot` of
+   `+0x1e8`). The chance is the race's `Techs` column (66 for most races)
+   plus its `TechKnow` modifiers, which come from the race's
+   `RaceCreativity` pick: Original 24, Adaptive 16, Normal 8, Imitative 0.
+2. A ship weapon pass removes weapon mods with a `WeapInfo` value no weapon
+   system of the empire shares; no technology in the shipped data has
+   `WeapInfo`, so it does nothing.
+3. Each technology keeps a copy of its requirement list per slot
+   (`+0x50 + slot x 12`). When any required level is above 0, the first
+   requirement's level is moved for each of the 32 slots, in slot order,
+   by a roll of 1 to 3, minus 2: so by -1, 0 or +1. The result is at least
+   0 and, unless it is 80 or more, at most 50.
+
+## Application projects
+
+A project (`tApplicationResearchProgress`, made by `0x55e400`) holds, for
+one empire and one technology: `+04` empire, `+08` cost, `+0c` share a turn
+in percent, `+10` points a turn at full funding, `+14` funding level,
+`+18` points a turn, `+1c` points so far, `+20` overrun total, `+24`
+overrun count, `+28` overrun roll, `+30` the same as fixed point, `+3c`
+turns, `+50` technology id, `+58` state.
+
+### Where a technology stands (`0x55b800`, allowance 5)
+
+* A project already available (2) or known (3) keeps its state.
+* Not in the empire's tree: 0.
+* Otherwise, over the empire's requirement list: a field the empire does
+  not have gives 0. Levels of 0 are skipped. Any level above 0 means it is
+  not known from the start. `short = level - field level`; any `short > 0`
+  means it is not available; a first requirement short by more than the
+  allowance means it is not even shown.
+* Result: 3 when every level is 0 (known from the start), 2 when nothing
+  is short, 1 when only shown, else 0.
+
+### Opening projects (`0x55ba30`)
+
+At game start (after the fields open) and at the end of every research
+turn, for each technology in map order:
+
+* No project yet and a state of 1 to 3: a project is made (`0x55d3c0`).
+  State 3 completes it at once (points set to the cost, `0x55fdf0`). State
+  2 funds it in full (`0x55fba0(5)`), with a `TechProjectAvailable` report.
+* A project at state 1 whose technology is now at 2: state 2 and full
+  funding.
+
+Nobody has to choose: everything within reach is researched at full
+funding. The AI and the player can change the funding level later.
+
+### A new project (`0x55e400`)
+
+Rolls come from the game's main generator, in this order:
+
+1. A value from 1 to about 12 divided by an empire value, used only for the
+   turns-left estimate on screen (`0x560c50`). Not ported.
+2. **Cost** (`0x560e30` then `0x55b2b0`): for each requirement in the
+   empire's list, the field's level cost `cost(level)` (as for field
+   levels, but for that level, not the next) times `Primary Field Cost`
+   (0.3) for the first and `Secondary Field Cost` (0.05) for the rest,
+   added up in fixed point; 100 for a missing `Antar` field; rounded up
+   (`0x6f3bb0`).
+3. **Share a turn**: `d(lo .. hi)` with `lo = trunc(0.13 x 100)` and
+   `hi = trunc(0.25 x 100)`. The shipped 0.13 is just under 13 in fixed
+   point, so the roll is 12 to 25. `AntarX01` to `AntarX05` divide it by 3.
+4. `+10 = cost x share / 100`.
+5. **Overrun roll**, 1 to 100.
+
+### Funding (`0x55fba0`)
+
+Levels above 6 are taken as 6. Level 0 kills the project (`0x55fe20`:
+everything back to 0, and after an overrun a new cost and new rolls).
+Level 1 (cancel) stops it. Any other level, from 0, recomputes `+10`, and
+sets `+18 = cost x share x funding% / 10000` (unsigned 32-bit), with the
+funding table 0, 0, 25, 50, 75, 100, 125.
+
+### Each turn (`0x55e740`)
+
+For each project with a funding level, in technology order: a cancelled one
+is killed; one with no cost or no rate does nothing. Otherwise the turn
+count goes up and `points += rate`. Then the overrun check (see
+`government-unrest-research.md`). If `points >= cost` the project
+completes (`0x55ec90`): state 3, funding and rates 0.
+
+On completion the empire also gets the technology's effects, the first
+required field's "highest level needed" (`+0x11`) goes up, and any points
+over the cost plus an overrun bonus pass to the next project in that field.
+
+## What is ported (`crates/moo3-sim/src/research.rs`, `projects.rs`)
 
 * Rules in map order, level costs, a new empire's fields at level 1 and
   the game-start split.
@@ -138,9 +238,17 @@ runs the AI):
   the fields along last turn's split; then AI empires split this turn's
   points with their sliders.
 
-Not yet: application projects (where the leftover points go), the AI's
-slider nudges, the research orders a person gives, field dependencies
-(none in the shipped data) and the Antaran win.
+* Each empire's tech tree at game start (`TechKnow` from the race's
+  `RaceCreativity` pick and its own modifiers), the requirement shift, and
+  the projects known and shown at game start.
+* Project states, cost, share a turn, full funding when available, the
+  turn's progress and completion.
+
+Not yet: overruns and the completion bonus, a known technology's effects,
+the AI's slider nudges and funding choices, the research orders a person
+gives, field dependencies (none in the shipped data), technologies given
+by events (`0x55d5a0`), and the Antaran win. Our random numbers come from
+our own streams, so the same seed does not give the original's tree.
 
 ## Open items
 

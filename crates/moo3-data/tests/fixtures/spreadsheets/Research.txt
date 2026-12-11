@@ -1,0 +1,8 @@
+TableStart	ResearchDefaults
+ColumnHeadingsStart	Default1	Default2	Default3
+RowHeadingsStart
+Primary Field Cost	0.5
+Secondary Field Cost	0.1
+Percentage Per Turn	0.2	0.4
+Discovery	50
+TableEnd

@@ -266,6 +266,26 @@ fn homeworlds_placed_growing_producing_and_taxed() {
         assert_eq!(field.allocation, e.research);
         assert!(field.points > 0);
         assert!(field.level > 1, "level {}", field.level);
+        // TstPlate needs Fixtr level 0 and is kept in every tree: known
+        // from the start. TstLab01 needs Fixtr 2 to 4 (its first level
+        // moves by one either way), well below the level reached by now,
+        // so when it is in the tree it is known too.
+        // Map order puts TstLab01 ("ab01") before TstPlate ("late").
+        let plate = &e.tech.apps[1];
+        assert!(plate.in_tree);
+        assert_eq!(
+            plate.project.unwrap().state,
+            moo3_sim::projects::state::COMPLETE
+        );
+        let lab = &e.tech.apps[0];
+        assert!((2..=4).contains(&lab.first_level));
+        if lab.in_tree {
+            let p = lab.project.unwrap();
+            assert_eq!(p.state, moo3_sim::projects::state::COMPLETE);
+            assert!(p.points >= p.cost && p.turns > 0);
+        } else {
+            assert!(lab.project.is_none());
+        }
     }
 }
 
@@ -278,7 +298,8 @@ fn real_research_rules() {
         return;
     };
     let rules = install.unwrap().rules().unwrap();
-    let r = moo3_sim::research::ResearchRules::new(&rules.game_rules().unwrap().tech);
+    let g = rules.game_rules().unwrap();
+    let r = moo3_sim::research::ResearchRules::new(&g.tech, &g.research);
     let ids = |v: Vec<&str>| v.into_iter().map(str::to_owned).collect::<Vec<_>>();
     assert_eq!(
         r.schools.iter().map(|s| s.id.clone()).collect::<Vec<_>>(),
@@ -293,6 +314,13 @@ fn real_research_rules() {
     assert!(r.fields.iter().all(|f| f.school.is_some()));
     // 81.30081301 x 1.318^2, each product floored: 141.23.
     assert_eq!(moo3_sim::research::level_cost(&r.fields[0], 2), 141);
+    assert_eq!(r.applications.len(), g.tech.applications.len());
+    assert!(r.applications.iter().filter(|a| a.keep).count() > 50);
+    // Humans pick Normal creativity: TechKnow += 8 on top of Techs 66.
+    let human = &g.races[0];
+    assert_eq!(human.techs, Some(66));
+    assert_eq!(human.creativity.len(), 1);
+    assert_eq!(human.creativity[0].tag, "TechKnow");
     let res = moo3_sim::research::Research::new(&r);
     assert_eq!(
         res.schools.iter().map(|s| s.slider).collect::<Vec<_>>(),
