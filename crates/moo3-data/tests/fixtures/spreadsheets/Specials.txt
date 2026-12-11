@@ -1,9 +1,9 @@
 "Synthetic fixture: galactic specials with made-up numbers."
 TableStart	Galactic Specials
-ColumnHeadingsStart	MinNumber	MaxNumber	D12Mod_1	D12Mod_2	D12Mod_3	D12Mod_4	D12Mod_5	D12Mod_6	D12Mod_7	D12Mod_8	D12Mod_9	D12Mod_10	D12Mod_11	D12Mod_12
+ColumnHeadingsStart	MinNumber	MaxNumber	D12Mod_1	D12Mod_2	D12Mod_3	D12Mod_4	D12Mod_5	D12Mod_6	D12Mod_7	D12Mod_8	D12Mod_9	D12Mod_10	D12Mod_11	D12Mod_12	%Chance
 RowHeadingsStart
-Wormholes	40	20	-1	-1	-1	-1	0	0	0	0	1	1	1	1
-Nebulae	75	35	-2	-2	-1	-1	0	0	0	0	1	1	2	2
-BlackHole	30	20	0	0	0	0	0	0	0	0	0	0	0	0
-NeutronStar	20	10	0	0	0	0	0	0	1	1	1	1	1	1
+Wormholes	40	20	-1	-1	-1	-1	0	0	0	0	1	1	1	1	75
+Nebulae	75	35	-2	-2	-1	-1	0	0	0	0	1	1	2	2	N/A
+BlackHole	30	20	0	0	0	0	0	0	0	0	0	0	0	0	N/A
+NeutronStar	20	10	0	0	0	0	0	0	1	1	1	1	1	1	N/A
 TableEnd

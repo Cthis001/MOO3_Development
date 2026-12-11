@@ -7,14 +7,19 @@
 //! point and the trigonometry comes from [`moo3_core::trig`], so every
 //! machine lays out the same galaxy from the same seed.
 //!
-//! Not ported yet: wormholes, nebulae and placing homeworlds.
+//! Not ported yet: placing homeworlds, nebula effects.
 
 use moo3_core::trig::{self, CIRCLE};
 use moo3_core::{Fixed, GameRng, StableHash, StarId, StateHasher, Vec2};
-use moo3_data::rules::galaxy::{GalaxyConfiguration, GalaxyMenu};
+use moo3_data::rules::galaxy::{GalaxyConfiguration, GalaxyMenu, OffroadLanes};
 use moo3_data::rules::specials::{GalacticSpecial, GalacticSpecials};
 
+use std::sync::Arc;
+
+use moo3_data::rules::starsheet::StarSheet;
+
 use crate::lanes::{self, Lane, LaneConfig};
+use crate::system::{StarMass, StarSystem};
 
 /// Settings for generating a new galaxy: the original's `Num_Stars`,
 /// `Arm_Descript` and `Distances` values.
@@ -45,6 +50,18 @@ pub struct GalaxyConfig {
     pub neutron_stars: Option<GalacticSpecial>,
     /// Star lanes; none when `None`.
     pub lanes: Option<LaneConfig>,
+    /// Off-road links (the shape row's `OffRoad_Lanes`); none when `None`.
+    pub offroad: Option<OffroadLanes>,
+    /// How many wormholes to make; none when `None`.
+    pub wormholes: Option<GalacticSpecial>,
+    /// Wormholes only join stars farther apart than this (the shape row's
+    /// first `Specials` value, 100 in the shipped data).
+    pub wormhole_min_distance: i64,
+    pub nebulae: bool,
+    /// The star sheet, to build each normal star's system; no systems when
+    /// `None`.
+    pub systems: Option<Arc<StarSheet>>,
+    pub star_mass: StarMass,
 }
 
 impl Default for GalaxyConfig {
@@ -67,6 +84,12 @@ impl Default for GalaxyConfig {
             black_holes: None,
             neutron_stars: None,
             lanes: Some(LaneConfig::default()),
+            offroad: None,
+            wormholes: None,
+            wormhole_min_distance: 0,
+            nebulae: true,
+            systems: None,
+            star_mass: StarMass::default(),
         }
     }
 }
@@ -115,6 +138,12 @@ impl GalaxyConfig {
                 black_hole_clearance: shape.specials.get(1).copied().unwrap_or(0).max(0),
                 ..LaneConfig::default()
             }),
+            offroad: shape.offroad,
+            wormholes: specials.map(|s| s.wormholes.clone()),
+            wormhole_min_distance: shape.specials.first().copied().unwrap_or(0).max(0),
+            nebulae: true,
+            systems: None,
+            star_mass: StarMass::default(),
         })
     }
 }
@@ -161,12 +190,38 @@ pub struct Star {
     pub kind: StarKind,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Wormhole {
+    pub a: StarId,
+    pub b: StarId,
+    /// Set in (100 - `%Chance`)% of wormholes. Probably means passable both
+    /// ways; not confirmed.
+    pub two_way: bool,
+    /// Rolled in `4..11`; probably the trip's length in turns (not
+    /// confirmed).
+    pub length: u8,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Nebula {
+    pub star: StarId,
+    /// Rolled in `0..65536`; probably the picture's shape or turn.
+    pub shape: u16,
+}
+
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Galaxy {
     /// Nearest the centre first; a star's id is its index.
     pub stars: Vec<Star>,
     /// In the order they were made.
     pub lanes: Vec<Lane>,
+    /// Off-road links, in the order they were made.
+    pub offroad: Vec<Lane>,
+    pub wormholes: Vec<Wormhole>,
+    pub nebulae: Vec<Nebula>,
+    /// Indexed by star id; `None` for black holes, neutron stars, and every
+    /// star when the galaxy was made without the star sheet.
+    pub systems: Vec<Option<StarSystem>>,
 }
 
 /// A point `r` from the centre at a random angle, as the original rolls
@@ -277,6 +332,97 @@ fn special_count(rng: &mut GameRng, stars: usize, rule: &GalacticSpecial) -> i64
     (stars as i64 / b + rule.d12[roll]).max(0)
 }
 
+/// `0x40e880`: wormholes between normal stars, `stars / b + d12` of them.
+fn make_wormholes(
+    stars: &[Star],
+    rule: &GalacticSpecial,
+    min_distance: i64,
+    rng: &mut GameRng,
+) -> Vec<Wormhole> {
+    let n = stars.len();
+    let mut out: Vec<Wormhole> = Vec::new();
+    let mut left = special_count(rng, n, rule);
+    // The data gives the chance of a one-way hole.
+    let two_way_pct = 100 - rule.chance.unwrap_or(0);
+    let min = Fixed::from_int(min_distance);
+    let has_hole = |out: &[Wormhole], i: usize| {
+        let id = StarId(i as u32);
+        out.iter().any(|w| w.a == id || w.b == id)
+    };
+    let mut tries = 0;
+    while left > 0 && tries < n {
+        tries += 1;
+        let s = rng.range_i64(0, n as i64) as usize;
+        if stars[s].kind != StarKind::Normal {
+            continue;
+        }
+        // 0x40bba0: every other star farther than the minimum (3D).
+        let far: Vec<usize> = (0..n)
+            .filter(|&j| j != s)
+            .filter(|&j| {
+                let dz = stars[s].height - stars[j].height;
+                let d2 = stars[s].position.distance_squared(stars[j].position) + dz * dz;
+                d2 > min * min
+            })
+            .collect();
+        if far.is_empty() {
+            continue;
+        }
+        let t = if far.len() == 1 {
+            far[0]
+        } else {
+            // From a random start, the first candidate without a wormhole;
+            // if all have one, the last one looked at (just before the
+            // start), as the original's loop ends there.
+            let len = far.len();
+            let start = rng.range_i64(0, len as i64) as usize;
+            (0..len)
+                .map(|k| far[(start + k) % len])
+                .find(|&j| !has_hole(&out, j))
+                .unwrap_or(far[(start + len - 1) % len])
+        };
+        if stars[t].kind != StarKind::Normal {
+            continue;
+        }
+        let two_way = rng.range_i64(0, 100) < two_way_pct;
+        let length = rng.range_i64(4, 11) as u8;
+        out.push(Wormhole {
+            a: stars[s].id,
+            b: stars[t].id,
+            two_way,
+            length,
+        });
+        left -= 1;
+    }
+    out
+}
+
+/// `0x40eec0`: one nebula per 20 stars or so, each on one star, likelier
+/// towards the rim.
+fn make_nebulae(stars: &[Star], rng: &mut GameRng) -> Vec<Nebula> {
+    let n = stars.len() as i64;
+    if n == 0 {
+        return Vec::new();
+    }
+    let k = n / 20;
+    let count = rng.range_i64((k / 2).max(1), k + 1);
+    (0..count)
+        .map(|_| {
+            let shape = rng.range_i64(0, 0x10000) as u16;
+            loop {
+                let i = rng.range_i64(0, n) as usize;
+                let r = stars[i].position.distance(Vec2::default()).round();
+                if rng.range_i64(0, 500 - r) < 30 {
+                    break Nebula {
+                        star: stars[i].id,
+                        shape,
+                    };
+                }
+            }
+        })
+        .collect()
+}
+
 impl Galaxy {
     pub fn generate(config: &GalaxyConfig, rng: &mut GameRng) -> Self {
         let mut layout = Layout {
@@ -332,7 +478,45 @@ impl Galaxy {
             .lanes
             .as_ref()
             .map_or_else(Vec::new, |l| lanes::place(&stars, l, rng));
-        Self { stars, lanes }
+        let wormholes = config.wormholes.as_ref().map_or_else(Vec::new, |rule| {
+            make_wormholes(&stars, rule, config.wormhole_min_distance, rng)
+        });
+        let offroad = config
+            .offroad
+            .as_ref()
+            .map_or_else(Vec::new, |o| lanes::place_offroad(&stars, &lanes, o, rng));
+        let nebulae = if config.nebulae {
+            make_nebulae(&stars, rng)
+        } else {
+            Vec::new()
+        };
+        let system_seed = rng.next_u64();
+        let systems = stars
+            .iter()
+            .map(|s| {
+                let sheet = config.systems.as_ref()?;
+                if s.kind != StarKind::Normal {
+                    return None;
+                }
+                // Each system gets its own stream, so systems do not depend
+                // on each other or on the layout's draws.
+                let mut r = GameRng::stream(system_seed, &[u64::from(s.id.0)]);
+                StarSystem::generate(sheet, &mut r, config.star_mass)
+            })
+            .collect();
+        Self {
+            stars,
+            lanes,
+            offroad,
+            wormholes,
+            nebulae,
+            systems,
+        }
+    }
+
+    /// The star's system, if it has one.
+    pub fn system(&self, id: StarId) -> Option<&StarSystem> {
+        self.systems.get(id.0 as usize)?.as_ref()
     }
 
     /// Stars linked to `id` by a lane, in lane order.
@@ -362,9 +546,38 @@ impl StableHash for Star {
     }
 }
 
+impl StableHash for Wormhole {
+    fn stable_hash(&self, h: &mut StateHasher) {
+        h.value(&self.a);
+        h.value(&self.b);
+        h.bool(self.two_way);
+        h.u8(self.length);
+    }
+}
+
+impl StableHash for Nebula {
+    fn stable_hash(&self, h: &mut StateHasher) {
+        h.value(&self.star);
+        h.u32(u32::from(self.shape));
+    }
+}
+
 impl StableHash for Galaxy {
     fn stable_hash(&self, h: &mut StateHasher) {
         h.value(&self.stars);
         h.value(&self.lanes);
+        h.value(&self.offroad);
+        h.value(&self.wormholes);
+        h.value(&self.nebulae);
+        h.u32(self.systems.len() as u32);
+        for s in &self.systems {
+            match s {
+                Some(s) => {
+                    h.bool(true);
+                    h.value(s);
+                }
+                None => h.bool(false),
+            }
+        }
     }
 }

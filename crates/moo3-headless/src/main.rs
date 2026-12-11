@@ -105,10 +105,14 @@ fn main() -> ExitCode {
         .collect();
     let mut state = GameState::with_empires(args.seed, &config, &empires);
     println!(
-        "seed {} | {} stars | {} lanes | {} empires | running {} turns",
+        "seed {} | {} stars | {} lanes | {} off-road | {} wormholes | {} nebulae | {} systems | {} empires | running {} turns",
         state.seed,
         state.galaxy.stars.len(),
         state.galaxy.lanes.len(),
+        state.galaxy.offroad.len(),
+        state.galaxy.wormholes.len(),
+        state.galaxy.nebulae.len(),
+        state.galaxy.systems.iter().flatten().count(),
         state.empires.len(),
         args.turns
     );
@@ -179,7 +183,14 @@ fn original_galaxy(
         .find(|g| g.key.eq_ignore_ascii_case(wanted) || g.name.eq_ignore_ascii_case(wanted))
         .ok_or_else(|| format!("no galaxy shape {wanted:?} (try --galaxy list)"))?;
     let specials = moo3_data::rules::specials::load(&rules).ok();
+    let sheet = moo3_data::rules::starsheet::load(&rules)
+        .ok()
+        .map(std::sync::Arc::new);
     GalaxyConfig::from_original(shape, specials.as_ref())
+        .map(|c| GalaxyConfig {
+            systems: sheet,
+            ..c
+        })
         .map(|c| match lane_row {
             Some(row) => c.with_lanes(row),
             None => c,
