@@ -193,4 +193,4 @@ fn golden_hash_is_the_same_on_every_platform() {
     assert_eq!(h.full, GOLDEN);
 }
 
-const GOLDEN: u64 = 0x537c_b4cb_57cf_9a9f;
+const GOLDEN: u64 = 0x50ab_ddf1_fdec_2337;

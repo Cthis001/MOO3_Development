@@ -110,6 +110,7 @@ fn spiral_arms_and_specials() {
         min_separation: 10,
         black_holes: Some(rule(50, 80)),
         neutron_stars: Some(rule(20, 40)),
+        lanes: None,
     };
     let g = GameState::new(3, &config).galaxy;
     assert!(g.stars.len() > 120, "{}", g.stars.len());
@@ -125,4 +126,48 @@ fn spiral_arms_and_specials() {
         .filter(|s| s.position.distance(Default::default()) > Fixed::from_int(200))
         .count();
     assert!(far > 0);
+}
+
+#[test]
+fn lanes_connect_the_galaxy() {
+    use moo3_sim::StarKind;
+    let config = GalaxyConfig {
+        star_count: 120,
+        ..GalaxyConfig::default()
+    };
+    let g = GameState::new(11, &config).galaxy;
+    let max = config.lanes.as_ref().unwrap().max_lanes_per_star as usize;
+    assert!(!g.lanes.is_empty());
+    let mut seen = std::collections::BTreeSet::new();
+    for l in &g.lanes {
+        assert_ne!(l.from, l.to);
+        let key = (l.from.0.min(l.to.0), l.from.0.max(l.to.0));
+        assert!(seen.insert(key), "duplicate lane {key:?}");
+    }
+    // Every normal star is reached from the centre star (lanes keep growing
+    // with a longer reach until no star is left out).
+    let mut reached = vec![false; g.stars.len()];
+    let mut todo = vec![g.stars[0].id];
+    reached[0] = true;
+    while let Some(s) = todo.pop() {
+        for t in g.lane_neighbours(s) {
+            if !reached[t.0 as usize] {
+                reached[t.0 as usize] = true;
+                todo.push(t);
+            }
+        }
+    }
+    for (s, r) in g.stars.iter().zip(&reached) {
+        if s.kind == StarKind::Normal {
+            assert!(*r, "star {} not connected", s.id.0);
+        }
+    }
+    // The growth rounds respect the limit; only stars that join late (which
+    // may link to a busy star, as in the original) can push a star past it.
+    let over = g
+        .stars
+        .iter()
+        .filter(|s| g.lane_neighbours(s.id).count() > max)
+        .count();
+    assert!(over * 5 < g.stars.len(), "{over} stars over the limit");
 }

@@ -13,11 +13,13 @@ pub mod ai;
 pub mod command;
 pub mod empire;
 pub mod galaxy;
+pub mod lanes;
 pub mod state;
 pub mod system;
 
 pub use command::{Command, CommandBuffer, Issuer};
 pub use empire::{Controller, Empire, EmpireSetup};
 pub use galaxy::{Galaxy, GalaxyConfig, Star, StarKind};
+pub use lanes::{Lane, LaneConfig};
 pub use state::{GameState, Phase, Rejected, Rejection, StateHash, TurnReport};
 pub use system::{StarMass, StarSystem};
