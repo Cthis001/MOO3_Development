@@ -65,6 +65,8 @@ pub struct Empire {
     /// How hard the empire oppresses its people (empire `+0x200`); starts
     /// at what its species expects under its government.
     pub oppression: i64,
+    /// Slave oppression (empire `+0x204`), which feeds research overruns.
+    pub slave_oppression: i64,
     /// Money in hand, in AU.
     pub treasury: i64,
     /// Research points this turn (empire `+0x110`): what its planets
@@ -84,6 +86,7 @@ impl StableHash for Empire {
         h.u8(self.government);
         h.value(&self.taxes);
         h.i64(self.oppression);
+        h.i64(self.slave_oppression);
         h.i64(self.treasury);
         h.i64(self.research);
         h.value(&self.tech);

@@ -44,6 +44,8 @@ pub struct GovernmentTables {
     /// `Oppressometer`, by species family (row position): the oppression
     /// each species expects under each government.
     pub oppression: Vec<[i64; GOVERNMENTS]>,
+    /// `SlaveOppress`, laid out the same (empire `+0x204`; `-1` for none).
+    pub slave_oppression: Vec<[i64; GOVERNMENTS]>,
     /// `UnrestMisc` `OppressometerGood`: unrest per `Entry1` steps that
     /// oppression differs from what the species expects (`Entry1`,
     /// `Amount`).
@@ -239,6 +241,10 @@ pub fn load(set: &RuleSet) -> Result<GovernmentTables> {
             .map(|r| (atoi(&r.key), atoi(cell(r, 0))))
             .collect(),
         oppression: opp.table.rows.iter().map(govs).collect(),
+        slave_oppression: set
+            .require(FILE)?
+            .table("SlaveOppress")
+            .map_or_else(Vec::new, |t| t.rows.iter().map(govs).collect()),
         // Columns: Unicode, Entry1, Entry2, Amount.
         oppression_step: decimal(&misc, opp_row, 1)?,
         oppression_amount: decimal(&misc, opp_row, 3)?,
@@ -292,6 +298,7 @@ mod tests {
             race_series: Vec::new(),
             unrest_tax_adjustment: vec![(0, 3), (10, 1), (30, -2)],
             oppression: Vec::new(),
+            slave_oppression: Vec::new(),
             oppression_step: Fixed::ONE,
             oppression_amount: Fixed::ZERO,
             unrest_tax_mod: vec![(-10, -8), (-5, -2), (0, 0), (5, 4), (10, 9)],

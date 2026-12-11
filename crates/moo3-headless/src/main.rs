@@ -210,6 +210,18 @@ fn main() -> ExitCode {
                 apps.iter().filter(|a| a.in_tree).count(),
                 apps.len()
             );
+            let overrun: Vec<_> = apps
+                .iter()
+                .filter_map(|a| a.project)
+                .filter(|p| p.overruns > 0)
+                .collect();
+            println!(
+                "    overruns: {} projects, {} in all, {} points, {} discoveries",
+                overrun.len(),
+                overrun.iter().map(|p| p.overruns).sum::<u32>(),
+                overrun.iter().map(|p| p.overrun_total).sum::<i64>(),
+                overrun.iter().filter(|p| p.discovered).count()
+            );
         }
     }
     println!(

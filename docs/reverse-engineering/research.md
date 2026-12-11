@@ -2,8 +2,8 @@
 
 How an empire's research points reach the fields of study each turn, how a
 field climbs its levels, and how the application projects (the individual
-technologies) open and complete. Overruns and what a finished project
-gives are in [`government-unrest-research.md`](government-unrest-research.md). Where the points come from is in
+technologies) open, overrun and complete. What a finished technology gives
+the empire is in [`government-unrest-research.md`](government-unrest-research.md). Where the points come from is in
 [`economy-turn.md`](economy-turn.md) ("Planet spending").
 
 ## TL;DR
@@ -25,6 +25,11 @@ gives are in [`government-unrest-research.md`](government-unrest-research.md). W
 * Each empire gets its own tech tree at game start: every technology not
   marked `KEEPTHIS` is left out with a chance, and the first field level
   each one needs moves by up to one level.
+* Once a project is far enough along it can **overrun**: its cost grows by
+  a rolled percentage. How far along is "far enough" depends on funding,
+  slave oppression, how far its fields are behind and the empire's
+  `TechOver` modifiers. On completion a share of the overrun points, plus
+  any points over the cost, are paid into the project's fields.
 
 ## Where it lives
 
@@ -220,14 +225,84 @@ funding table 0, 0, 25, 50, 75, 100, 125.
 ### Each turn (`0x55e740`)
 
 For each project with a funding level, in technology order: a cancelled one
-is killed; one with no cost or no rate does nothing. Otherwise the turn
-count goes up and `points += rate`. Then the overrun check (see
-`government-unrest-research.md`). If `points >= cost` the project
-completes (`0x55ec90`): state 3, funding and rates 0.
+is killed; one with no cost or no rate does nothing. Otherwise:
 
-On completion the empire also gets the technology's effects, the first
-required field's "highest level needed" (`+0x11`) goes up, and any points
-over the cost plus an overrun bonus pass to the next project in that field.
+1. The turn count goes up and `points += rate`.
+2. The overrun point (`0x560240`): the first `ProjectOverrun` row whose key
+   is above `TechOver + overrun roll` (else the last row) gives a share of
+   the cost (`+30`).
+3. If `points / cost` (fixed point) is above that share, and the share is
+   above 0, the project overruns (below), and the discovery flag (`+40`) is
+   rolled.
+4. If `points >= cost` the project completes (`0x55ec90`). Otherwise, at
+   90% or more, a `TechPrototype` report is posted (no effect on play).
+
+### The overrun score (`TechOver`, `0x560320`)
+
+An integer, the sum of:
+
+* the funding level's `Fundlevel` `Overrun` (`+0x50[level]`): real data
+  0, 0, -3, -2, -1, 0, 10, so crash funding overruns sooner;
+* `Oppressometer` `Default1` x the empire's slave oppression (empire slot
+  `0x190`, `+0x204`);
+* `Ability` `Default1` x 5;
+* for the first and the second requirement, `Overrequired Primary` (or
+  `Secondary`) x how many levels the empire's field is short of it,
+  subtracted. The shortfall is signed and capped at 2 (`0x90e1e4`,
+  `0x90e1e8`); a field ahead of the requirement makes it negative. A missing
+  field or the Antaran field counts 0;
+* the empire's own `TechOver` modifiers.
+
+The empire's slave oppression is set at game start next to its oppression
+(`0x685140`): `SlaveOppress` for its species family and government, where
+`-1` means slaves are not allowed (flag `+0x1fc`) and counts as 0.
+
+### An overrun (`0x55ffc0`)
+
+1. `pct = progress x 100`, capped at 100. The first `OverrunAmount` row
+   whose key is above `pct` (else the last) gives `[StartPercent,
+   EndPercent]`; the roll in that range is the overrun size.
+2. `extra = cost x roll / 100` (unsigned); the cost and the overrun total
+   (`+20`) grow by it, and the overrun count (`+24`) goes up.
+3. The share a turn is rolled again exactly as for a new project (divided by
+   3 for `AntarX01` to `AntarX05`), and the full and current rates are
+   recomputed.
+4. The overrun roll becomes `max(0, d100 - Number Overruns Mod x
+   overruns)` (`0x90e1e0` = 0), so each overrun makes the next one likelier
+   to come early.
+
+The discovery flag (`0x5601f0`) is `d100 + TechDisc < Discovery` (76), where
+`TechDisc` is `Ability` `Default1` x 5 + `Oppressometer` `Default2` x slave
+oppression + the empire's `TechDisc` modifiers. It only picks the wording of
+the `TechOverrun` report.
+
+### Completion (`0x55ec90`)
+
+The project gets state 3, and funding and rates go to 0. Then:
+
+* The first required field's "highest level needed" (`+0x11`) and its
+  school's go up by how far the requirement is above it (not ported: only
+  the research screen reads them).
+* **Bonus**, only if the project overran. It uses a generator seeded from
+  the empire's entry in the game's seed table, made fresh each time, so
+  every completion rolls the same numbers.
+  1. `key = max(0, (d100 + TechPosO) x overrun total / 100)`. `TechPosO` is
+     `Ability` `Default2` x 5 + `Oppressometer` `Default3` x slave
+     oppression + the empire's `TechPosO` modifiers.
+  2. The first `OverrunBonus` row whose key is above it gives `Amount`. If
+     none is, the second row is used, if there is one.
+  3. `bonus = trunc(Amount x overrun total)`.
+  4. The points over the cost are `points - cost`.
+  5. With two or more requirements, `min(d10, d10)` tenths of the bonus go
+     to the first field and the rest to the second. Then another
+     `min(d10, d10)` tenths of the points over the cost go to the second
+     field and the rest to the first. With one requirement, the first field
+     gets both.
+  6. Each share is added to that field's points so far (`0x55e2c0`, field
+     `+18`), unless the field is the Antaran one. A field can gain its next
+     level sooner this way.
+* The technology's effects go into the empire's modifiers (see
+  `government-unrest-research.md`; not ported yet).
 
 ## What is ported (`crates/moo3-sim/src/research.rs`, `projects.rs`)
 
@@ -237,18 +312,26 @@ over the cost plus an overrun bonus pass to the next project in that field.
 * Each turn, after the planets have bought research: the points flow into
   the fields along last turn's split; then AI empires split this turn's
   points with their sliders.
-
 * Each empire's tech tree at game start (`TechKnow` from the race's
   `RaceCreativity` pick and its own modifiers), the requirement shift, and
   the projects known and shown at game start.
 * Project states, cost, share a turn, full funding when available, the
-  turn's progress and completion.
+  turn's progress, overruns, the discovery flag, completion and the bonus
+  paid to the fields.
+* Slave oppression at game start. `TechOver`, `TechDisc` and `TechPosO`
+  modifiers come from the race's own list and its creativity pick; the
+  original reads the empire's whole modifier list, which also holds
+  government and technology modifiers.
 
-Not yet: overruns and the completion bonus, a known technology's effects,
-the AI's slider nudges and funding choices, the research orders a person
-gives, field dependencies (none in the shipped data), technologies given
+On real data (cluster galaxy, 300 turns), one empire has 16 projects that
+overran 21 times, adding 763 points of cost.
+
+Not yet: a known technology's effects, the AI's slider nudges and funding
+choices, the research orders a person gives, the per-field "highest level"
+counters, field dependencies (none in the shipped data), technologies given
 by events (`0x55d5a0`), and the Antaran win. Our random numbers come from
-our own streams, so the same seed does not give the original's tree.
+our own streams, so the same seed does not give the original's tree or
+rolls.
 
 ## Open items
 

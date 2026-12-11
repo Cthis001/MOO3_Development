@@ -79,6 +79,26 @@ pub struct Project {
     pub turns: u32,
     /// The roll (1 to 100) that decides when an overrun can happen (`+28`).
     pub overrun_roll: i64,
+    /// Points the overruns have added to the cost (`+20`).
+    pub overrun_total: i64,
+    /// Overruns so far (`+24`).
+    pub overruns: u32,
+    /// Whether the last overrun was a discovery (`+40`).
+    pub discovered: bool,
+}
+
+/// What an empire brings to its overrun, discovery and bonus scores: its
+/// seed slot, its slave oppression (empire `+0x204`) and its `TechOver`,
+/// `TechDisc` and `TechPosO` modifiers.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct Scores {
+    pub seed: u64,
+    /// Our empire index.
+    pub empire: u32,
+    pub slave_oppression: i64,
+    pub over: Fixed,
+    pub disc: Fixed,
+    pub pos: Fixed,
 }
 
 /// One technology in one empire's tree.
@@ -109,6 +129,9 @@ impl StableHash for App {
                 h.i64(p.points);
                 h.u32(p.turns);
                 h.i64(p.overrun_roll);
+                h.i64(p.overrun_total);
+                h.u32(p.overruns);
+                h.bool(p.discovered);
             }
         }
     }
@@ -179,9 +202,9 @@ pub fn project_cost(rules: &ResearchRules, app: &AppRule, first_level: u8) -> i6
             None => {}
             Some(f) => {
                 let share = if k == 0 {
-                    rules.primary_field_cost
+                    rules.tables.primary_field_cost
                 } else {
-                    rules.secondary_field_cost
+                    rules.tables.secondary_field_cost
                 };
                 total += Fixed::from_int(level_cost(&rules.fields[f], level)) * share;
             }
@@ -217,8 +240,8 @@ impl Project {
     /// estimate turns left on screen; not ported.)
     fn new(rules: &ResearchRules, app: &AppRule, first_level: u8, rng: &mut GameRng) -> Self {
         let cost = project_cost(rules, app, first_level);
-        let lo = (rules.percent_per_turn.0 * Fixed::from_int(100)).trunc();
-        let hi = (rules.percent_per_turn.1 * Fixed::from_int(100)).trunc();
+        let lo = (rules.tables.percent_per_turn.0 * Fixed::from_int(100)).trunc();
+        let hi = (rules.tables.percent_per_turn.1 * Fixed::from_int(100)).trunc();
         let mut percent = rng.range_i64(lo, hi + 1);
         if app.antaran_x {
             percent /= 3;
@@ -234,6 +257,9 @@ impl Project {
             points: 0,
             turns: 0,
             overrun_roll,
+            overrun_total: 0,
+            overruns: 0,
+            discovered: false,
         }
     }
 
@@ -245,10 +271,13 @@ impl Project {
             return;
         }
         match level {
+            // `0x55fe20` also rolls a new cost, share and overrun roll after
+            // an overrun; nothing cancels a project yet, so not ported.
             0 => {
                 self.funding = 0;
                 self.rate = 0;
                 self.points = 0;
+                self.overrun_total = 0;
                 self.turns = 0;
             }
             1 => {
@@ -266,8 +295,7 @@ impl Project {
         }
     }
 
-    /// Mark it known (`0x55ec90`; the bonus points and the technology's
-    /// effects are not ported yet).
+    /// Mark it known (the end of `0x55ec90`).
     fn complete(&mut self) {
         self.rate = 0;
         self.full_rate = 0;
@@ -319,11 +347,162 @@ pub fn status(rules: &ResearchRules, research: &crate::research::Research, app: 
     }
 }
 
-/// One turn of every funded project (`0x55e740`, overruns not ported yet),
-/// then new projects (`0x55ba30`).
-pub fn turn(rules: &ResearchRules, research: &mut crate::research::Research, rng: &mut GameRng) {
-    for a in research.apps.iter_mut() {
-        let Some(p) = a.project.as_mut() else {
+/// A project's overrun score (`TechOver`, `0x560320`): the funding level's
+/// `Fundlevel` overrun, slave oppression times `Oppressometer`, `Ability`
+/// times 5, how far (up to 2 levels) its first and second fields are short
+/// times `Overrequired` taken off, and the empire's `TechOver` modifiers.
+fn tech_over(
+    rules: &ResearchRules,
+    research: &crate::research::Research,
+    app: usize,
+    funding: u8,
+    scores: &Scores,
+) -> i64 {
+    let t = &rules.tables;
+    let base = t
+        .fund_overrun
+        .get(usize::from(funding))
+        .copied()
+        .unwrap_or(0)
+        + t.oppressometer[0] * scores.slave_oppression
+        + t.ability[0] * 5;
+    let mut v = Fixed::from_int(base);
+    let reqs = &rules.applications[app].requires;
+    for (k, r) in reqs.iter().take(2).enumerate() {
+        let level = if k == 0 {
+            research.apps[app].first_level
+        } else {
+            r.level
+        };
+        let short = match r.field {
+            Some(f) if !r.antaran => {
+                (i64::from(level) - i64::from(research.fields[f].level)).min(2)
+            }
+            _ => 0,
+        };
+        v -= Fixed::from_int(t.overrequired[k] * short);
+    }
+    (v + scores.over).trunc()
+}
+
+/// The progress past which an overrun happens (`0x560240`): the first
+/// `ProjectOverrun` row whose key is above `TechOver` plus the project's
+/// roll, else the last.
+fn overrun_point(rules: &ResearchRules, key: i64) -> Fixed {
+    let rows = &rules.tables.project_overrun;
+    rows.iter()
+        .find(|(k, _)| key < *k)
+        .or(rows.last())
+        .map_or(Fixed::ZERO, |(_, v)| *v)
+}
+
+/// An overrun (`0x55ffc0`): the cost grows by a rolled percentage, from
+/// the first `OverrunAmount` row whose key is above the progress in
+/// percent; the share a turn and the overrun roll are rolled again.
+fn overrun(rules: &ResearchRules, app: &AppRule, p: &mut Project, pct: i64, rng: &mut GameRng) {
+    let t = &rules.tables;
+    let pct = pct.clamp(0, 100);
+    let Some(&(_, start, end)) = t
+        .overrun_amount
+        .iter()
+        .find(|(k, _, _)| pct < *k)
+        .or(t.overrun_amount.last())
+    else {
+        return;
+    };
+    let roll = rng.range_i64(start, end + 1);
+    let extra = i64::from((p.cost as u32).wrapping_mul(roll as u32) / 100);
+    p.overrun_total += extra;
+    p.cost += extra;
+    p.overruns += 1;
+    let lo = (t.percent_per_turn.0 * Fixed::from_int(100)).trunc();
+    let hi = (t.percent_per_turn.1 * Fixed::from_int(100)).trunc();
+    p.percent = rng.range_i64(lo, hi + 1);
+    if app.antaran_x {
+        p.percent /= 3;
+    }
+    p.full_rate = (p.cost as u32).wrapping_mul(p.percent as u32) as i64 / 100;
+    p.rate = rate(p.cost, p.percent, p.funding);
+    p.overrun_roll = (rng.range_i64(1, 101) - t.overruns_mod * i64::from(p.overruns)).max(0);
+}
+
+/// `d100 + TechDisc < Discovery` (`0x5601f0`, `0x560920`).
+fn discovery(rules: &ResearchRules, scores: &Scores, rng: &mut GameRng) -> bool {
+    let t = &rules.tables;
+    let disc = (Fixed::from_int(t.ability[0] * 5 + t.oppressometer[1] * scores.slave_oppression)
+        + scores.disc)
+        .trunc();
+    rng.range_i64(1, 101) + disc < t.discovery
+}
+
+/// `trunc(v x m / 10)` the way `0x55ec90` splits points between fields.
+fn tenths(v: i64, m: i64) -> i64 {
+    Fixed::from_raw((Fixed::from_int(v) * Fixed::from_int(m)).raw() / 10).trunc()
+}
+
+/// The points a completed project passes to its fields (`0x55ec90`), only
+/// after an overrun: a bonus share of the overrun total, and the points
+/// over the cost. With two or more fields, `min(d10, d10)` tenths of the
+/// bonus go to the first field and the rest to the second, and the same
+/// for the points over, the other way round. The rolls come from a
+/// generator seeded the same for the empire every time.
+fn bonus(rules: &ResearchRules, p: &Project, two: bool, scores: &Scores) -> (i64, i64) {
+    if p.overrun_total == 0 {
+        return (0, 0);
+    }
+    let t = &rules.tables;
+    let mut rng = GameRng::stream(
+        scores.seed,
+        &[
+            0,
+            crate::state::streams::ECONOMY,
+            2,
+            u64::from(scores.empire),
+        ],
+    );
+    let roll = rng.range_i64(1, 101);
+    let pos = (Fixed::from_int(t.ability[1] * 5 + t.oppressometer[2] * scores.slave_oppression)
+        + scores.pos)
+        .trunc();
+    let key = (((roll + pos) as i32).wrapping_mul(p.overrun_total as i32) / 100).max(0);
+    let row = t.overrun_bonus.iter().find(|(k, _)| i64::from(key) < *k);
+    let amount = match (row, t.overrun_bonus.get(1)) {
+        (Some((_, a)), _) => Some(*a),
+        (None, Some((_, a))) => Some(*a),
+        _ => None,
+    };
+    let total = amount.map_or(0, |a| {
+        Fixed::from_raw(a.raw().saturating_mul(p.overrun_total)).trunc()
+    });
+    let (mut first, mut second) = if two {
+        let m = rng.range_i64(1, 11).min(rng.range_i64(1, 11));
+        let x = tenths(total, m);
+        (x, total - x)
+    } else {
+        (total, 0)
+    };
+    let over = p.points - p.cost;
+    if two {
+        let m = rng.range_i64(1, 11).min(rng.range_i64(1, 11));
+        let y = tenths(over, m);
+        first += over - y;
+        second += y;
+    } else {
+        first += over;
+    }
+    (first, second)
+}
+
+/// One turn of every funded project (`0x55e740`), then new projects
+/// (`0x55ba30`).
+pub fn turn(
+    rules: &ResearchRules,
+    research: &mut crate::research::Research,
+    scores: &Scores,
+    rng: &mut GameRng,
+) {
+    for i in 0..research.apps.len() {
+        let Some(mut p) = research.apps[i].project else {
             continue;
         };
         if p.funding == 0 {
@@ -333,13 +512,34 @@ pub fn turn(rules: &ResearchRules, research: &mut crate::research::Research, rng
             p.fund(0);
         }
         if p.cost == 0 || p.rate == 0 {
+            research.apps[i].project = Some(p);
             continue;
         }
         p.turns += 1;
         p.points += p.rate;
+        let point = overrun_point(
+            rules,
+            tech_over(rules, research, i, p.funding, scores) + p.overrun_roll,
+        );
+        let progress = Fixed::from_raw((p.points << 16) / p.cost);
+        if progress > point && point > Fixed::ZERO {
+            let pct = (progress * Fixed::from_int(100)).trunc();
+            overrun(rules, &rules.applications[i], &mut p, pct, rng);
+            p.discovered = discovery(rules, scores, rng);
+        }
         if p.points >= p.cost {
+            let reqs = &rules.applications[i].requires;
+            let (first, second) = bonus(rules, &p, reqs.len() >= 2, scores);
+            for (r, pts) in reqs.iter().zip([first, second]) {
+                if let (Some(f), false) = (r.field, r.antaran) {
+                    if pts != 0 {
+                        research.fields[f].points += pts;
+                    }
+                }
+            }
             p.complete();
         }
+        research.apps[i].project = Some(p);
     }
     open(rules, research, rng);
 }
@@ -384,6 +584,7 @@ pub fn open(rules: &ResearchRules, research: &mut crate::research::Research, rng
 mod tests {
     use super::*;
     use crate::research::{FieldRule, Research, SchoolRule};
+    use moo3_data::rules::research::ResearchTables;
 
     fn rules() -> ResearchRules {
         let req = |field: usize, level: u8| Requirement {
@@ -419,12 +620,16 @@ mod tests {
                     requires: vec![req(0, 9)],
                 },
             ],
-            primary_field_cost: Fixed::from_ratio(1, 2).unwrap(),
-            secondary_field_cost: Fixed::from_ratio(1, 10).unwrap(),
-            percent_per_turn: (
-                Fixed::from_ratio(1, 5).unwrap(),
-                Fixed::from_ratio(1, 5).unwrap(),
-            ),
+            tables: ResearchTables {
+                primary_field_cost: Fixed::from_ratio(1, 2).unwrap(),
+                secondary_field_cost: Fixed::from_ratio(1, 10).unwrap(),
+                percent_per_turn: (
+                    Fixed::from_ratio(1, 5).unwrap(),
+                    Fixed::from_ratio(1, 5).unwrap(),
+                ),
+                fund_overrun: vec![0; 7],
+                ..Default::default()
+            },
         }
     }
 
@@ -508,20 +713,98 @@ mod tests {
         // Eight short: not shown.
         assert!(res.apps[2].project.is_none());
         res.fields[0].level = 2;
-        turn(&r, &mut res, &mut rng);
+        turn(&r, &mut res, &Scores::default(), &mut rng);
         let p = res.apps[1].project.unwrap();
         // 20 x 19 x 100 / 10000 = 3.8, cut to 3.
         assert_eq!((p.state, p.funding, p.rate), (state::AVAILABLE, FULL, 3));
         for _ in 0..6 {
-            turn(&r, &mut res, &mut rng);
+            turn(&r, &mut res, &Scores::default(), &mut rng);
         }
         let p = res.apps[1].project.unwrap();
         assert_eq!((p.state, p.points, p.turns), (state::AVAILABLE, 18, 6));
-        turn(&r, &mut res, &mut rng);
+        turn(&r, &mut res, &Scores::default(), &mut rng);
         let p = res.apps[1].project.unwrap();
         assert_eq!(
             (p.state, p.points, p.turns, p.funding),
             (state::COMPLETE, 21, 7, 0)
         );
+    }
+
+    #[test]
+    fn overrun_point_is_the_first_row_above_the_key() {
+        let mut r = rules();
+        let half = Fixed::from_ratio(1, 2).unwrap();
+        r.tables.project_overrun = vec![(10, Fixed::ZERO), (50, half), (90, Fixed::ONE)];
+        assert_eq!(overrun_point(&r, 9), Fixed::ZERO);
+        assert_eq!(overrun_point(&r, 10), half);
+        assert_eq!(overrun_point(&r, 500), Fixed::ONE);
+    }
+
+    #[test]
+    fn tech_over_adds_funding_oppression_ability_and_shortfall() {
+        let mut r = rules();
+        r.tables.fund_overrun = vec![0, 0, -3, -2, -1, 0, 10];
+        r.tables.oppressometer = [2, 0, 0];
+        r.tables.ability = [1, 0];
+        r.tables.overrequired = [-4, 0];
+        let mut res = Research::new(&r);
+        res.apps = vec![App::default(); 3];
+        res.apps[2].first_level = 9;
+        let scores = Scores {
+            slave_oppression: 3,
+            over: Fixed::from_int(7),
+            ..Default::default()
+        };
+        // 10 (crash) + 2 x 3 + 1 x 5 + 7, and field level 1 is 8 short of
+        // 9, counted as 2: 4 x 2 more.
+        assert_eq!(tech_over(&r, &res, 2, 6, &scores), 10 + 6 + 5 + 7 + 8);
+        res.fields[0].level = 12;
+        // 3 levels over: -3 x -4 off.
+        assert_eq!(tech_over(&r, &res, 2, 6, &scores), 10 + 6 + 5 + 7 - 12);
+    }
+
+    #[test]
+    fn overruns_raise_the_cost_and_pay_a_bonus_at_completion() {
+        let mut r = rules();
+        r.tables.project_overrun = vec![(50, Fixed::from_ratio(1, 2).unwrap())];
+        r.tables.overrun_amount = vec![(200, 10, 10)];
+        r.tables.overrun_bonus = vec![(1000, Fixed::from_ratio(1, 2).unwrap())];
+        let mut res = Research::new(&r);
+        res.apps = vec![App::default(); 3];
+        res.fields[0].level = 5;
+        res.apps[1] = App {
+            in_tree: true,
+            first_level: 2,
+            project: Some(Project {
+                state: state::AVAILABLE,
+                cost: 100,
+                percent: 60,
+                full_rate: 60,
+                funding: FULL,
+                rate: 60,
+                ..Default::default()
+            }),
+        };
+        let mut rng = GameRng::stream(1, &[3]);
+        let scores = Scores::default();
+        turn(&r, &mut res, &scores, &mut rng);
+        let p = res.apps[1].project.unwrap();
+        // 60% done is past the half: the cost grows by 10%, and the share
+        // is rolled again (19), so the rate is 110 x 19 / 100 = 20.
+        assert_eq!(
+            (p.cost, p.overrun_total, p.overruns, p.rate, p.points),
+            (110, 10, 1, 20, 60)
+        );
+        res.apps[1].project.as_mut().unwrap().points = 115;
+        let before = res.fields[0].points;
+        turn(&r, &mut res, &scores, &mut rng);
+        let p = res.apps[1].project.unwrap();
+        // Another 10% (of 110), then done at 135: half the 21 overrun
+        // points and the 14 over the cost go to the field.
+        assert_eq!(
+            (p.state, p.cost, p.overrun_total),
+            (state::COMPLETE, 121, 21)
+        );
+        assert_eq!(res.fields[0].points - before, 10 + 14);
     }
 }

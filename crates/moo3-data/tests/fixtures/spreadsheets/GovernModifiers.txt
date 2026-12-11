@@ -19,3 +19,9 @@ RowHeadingsStart
 FirstSpecies	3	6	5	4	4	4	2	3	3	5	4
 SecondSpecies	3	7	6	5	5	5	3	4	4	6	5
 TableEnd
+
+TableStart	SlaveOppress
+ColumnHeadingsStart	Unique	Despotism	Monarchy	Oligarchy	Constitutional Monarchy	Corporate	Democracy	Parliamentary	Republicanism	Hive	Unification
+RowHeadingsStart
+FirstSpecies	2	4	3	3	-1	3	1	1	2	3	3
+TableEnd

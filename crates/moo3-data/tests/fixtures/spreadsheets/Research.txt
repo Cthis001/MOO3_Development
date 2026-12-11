@@ -1,3 +1,25 @@
+TableStart	ProjectOverrun
+ColumnHeadingsStart	Percentage
+RowHeadingsStart
+50	0
+60	0.5
+200	0.8
+TableEnd
+
+TableStart	OverrunAmount
+ColumnHeadingsStart	StartPercent	EndPercent
+RowHeadingsStart
+50	2	10
+200	5	20
+TableEnd
+
+TableStart	OverrunBonus
+ColumnHeadingsStart	Amount
+RowHeadingsStart
+10	0
+200	0.5
+TableEnd
+
 TableStart	ResearchDefaults
 ColumnHeadingsStart	Default1	Default2	Default3
 RowHeadingsStart
@@ -5,4 +27,21 @@ Primary Field Cost	0.5
 Secondary Field Cost	0.1
 Percentage Per Turn	0.2	0.4
 Discovery	50
+Oppressometer	2	1	-1
+Ability	-2	2
+Overrequired Primary	-3
+Overrequired Secondary	-1
+Number Overruns Mod	4
+TableEnd
+
+TableStart	Fundlevel
+ColumnHeadingsStart	Overrun
+RowHeadingsStart
+None	0
+Cancel	0
+Quarter	-2
+Half	-1
+ThreeQ	0
+Full	0
+Crash	5
 TableEnd
