@@ -102,6 +102,7 @@ fn main() -> ExitCode {
             name: format!("AI {i}"),
             controller: Controller::Ai,
             start: Default::default(),
+            race: (i - 1) as u8,
         })
         .collect();
     let mut state = GameState::with_empires(args.seed, &config, &empires);
@@ -133,6 +134,16 @@ fn main() -> ExitCode {
             .map(|s| s.0)
             .collect::<Vec<_>>()
     );
+    let population = state
+        .galaxy
+        .systems
+        .iter()
+        .flatten()
+        .flat_map(|s| &s.planets)
+        .filter(|p| p.owner.is_some())
+        .flat_map(|p| &p.body.regions)
+        .fold(moo3_core::Fixed::ZERO, |a, r| a + r.population);
+    println!("total population {population}");
     println!(
         "finished at turn {} | state hash {:016x}",
         state.turn,
@@ -202,6 +213,11 @@ fn original_galaxy(
         .map(|c| GalaxyConfig {
             systems: sheet,
             start: moo3_data::rules::start::load(&rules).unwrap_or_default(),
+            // Average difficulty until there is a setting for it.
+            races: rules
+                .game_rules()
+                .ok()
+                .map(|g| moo3_sim::RaceRules::new(&g, 2)),
             ..c
         })
         .map(|c| match lane_row {

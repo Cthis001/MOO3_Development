@@ -116,14 +116,14 @@ fn homeworlds_follow_template_and_species() {
         assert!(dt.abs() <= 5 && da.abs() <= 5 && (dt, da) != (0, 0));
         assert_eq!(b.gravity, 2, "template says species gravity");
         assert_eq!(b.regions.len(), 5);
-        assert_eq!(b.regions[0].population, 4);
+        assert_eq!(b.regions[0].population, Fixed::from_int(4));
         assert_eq!(p.moons.len(), 1);
         if i == 0 {
             sys.place_homeworld(&sheet(), p);
         }
     }
     let hw = sys.planets.iter().find(|p| p.orbit == 3).unwrap();
-    assert!(hw.year > Fixed::ZERO && hw.body.regions[0].population == 4);
+    assert!(hw.year > Fixed::ZERO && hw.body.regions[0].population == Fixed::from_int(4));
     assert!(sys.planets.windows(2).all(|w| w[0].orbit < w[1].orbit));
 }
 
@@ -133,7 +133,7 @@ fn golden_systems() {
     assert_eq!(h, GOLDEN, "generation changed: {h:#x}");
 }
 
-const GOLDEN: u64 = 0x096d_ccd6_a4c8_e393;
+const GOLDEN: u64 = 0xb8d5_adf1_0664_9eeb;
 
 /// On the shipped tables, when `MOO3_INSTALL_DIR` points at an install:
 /// every roll lands on a table entry and the spread looks like the game's.
@@ -176,5 +176,71 @@ fn every_normal_star_gets_a_system() {
     assert_eq!(g.systems.len(), g.stars.len());
     for s in &g.stars {
         assert_eq!(g.system(s.id).is_some(), s.kind == StarKind::Normal);
+    }
+}
+
+/// Empires get a homeworld at their starting star, and its population grows
+/// towards the limit and stays there.
+#[test]
+fn homeworlds_placed_and_growing() {
+    use moo3_sim::{Controller, EmpireSetup, GalaxyConfig, GameState, RaceRules};
+    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../moo3-data/tests/fixtures/spreadsheets");
+    let g = RuleSet::from_dir(&dir).unwrap().game_rules().unwrap();
+    let config = GalaxyConfig {
+        star_count: 80,
+        systems: Some(std::sync::Arc::new(g.stars.clone())),
+        races: Some(RaceRules::new(&g, 2)),
+        ..GalaxyConfig::default()
+    };
+    let setups: Vec<_> = (0..3)
+        .map(|i| EmpireSetup {
+            name: format!("E{i}"),
+            controller: Controller::Ai,
+            start: Default::default(),
+            race: 0,
+        })
+        .collect();
+    let mut s = GameState::with_empires(5, &config, &setups);
+    let total = |s: &GameState, e: u32| -> Fixed {
+        s.galaxy
+            .systems
+            .iter()
+            .flatten()
+            .flat_map(|sys| &sys.planets)
+            .filter(|p| p.owner.map(|o| o.0) == Some(e))
+            .flat_map(|p| &p.body.regions)
+            .fold(Fixed::ZERO, |a, r| a + r.population)
+    };
+    let mut start = Vec::new();
+    for e in &s.empires {
+        let home = e.home.unwrap();
+        let sys = s.galaxy.systems[home.0 as usize].as_ref().unwrap();
+        let hw: Vec<_> = sys
+            .planets
+            .iter()
+            .filter(|p| p.owner == Some(e.id))
+            .collect();
+        assert_eq!(hw.len(), 1, "one homeworld at the home star");
+        assert_eq!(hw[0].body.regions.len(), 5);
+        start.push(total(&s, e.id.0));
+        assert!(start[e.id.0 as usize] > Fixed::ZERO);
+    }
+    for _ in 0..300 {
+        s.advance_turn();
+    }
+    let races = s.races.clone().unwrap();
+    let race = races.race(0).unwrap();
+    for e in &s.empires {
+        let after = total(&s, e.id.0);
+        assert!(after > start[e.id.0 as usize], "population grew");
+        let sys = s.galaxy.systems[e.home.unwrap().0 as usize]
+            .as_ref()
+            .unwrap();
+        let hw = sys.planets.iter().find(|p| p.owner == Some(e.id)).unwrap();
+        // Growth stops at 10% over the limit.
+        let limit = race.limit(&races.population, hw);
+        let cap = (limit + limit.div_int(10)) * Fixed::from_int(hw.body.regions.len() as i64);
+        assert!(after <= cap + Fixed::ONE, "{after} over {cap}");
     }
 }

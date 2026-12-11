@@ -1,0 +1,195 @@
+//! Each empire's race, its homeworld at the starting star, and population
+//! growth each turn (plan item 3.5). See
+//! `docs/reverse-engineering/population.md`.
+
+use std::sync::Arc;
+
+use moo3_core::{EmpireId, Fixed, GameRng, StarId};
+use moo3_data::rules::homeworld::{HomeworldKind, Homeworlds};
+use moo3_data::rules::population::PopulationTables;
+use moo3_data::rules::race::Race;
+use moo3_data::rules::starsheet::StarSheet;
+use moo3_data::rules::{GameRules, SpeciesHabitability};
+
+use crate::population::{
+    climate_class, growth, population_limit, CapModifiers, GrowthModifiers, Lifestyle,
+};
+use crate::system::{HomeworldSpecies, Planet, StarSystem};
+
+/// The rules for races and their planets that the simulation reads during
+/// a game.
+#[derive(Debug, Clone, PartialEq)]
+pub struct RaceRules {
+    pub races: Vec<Race>,
+    pub habitability: Vec<SpeciesHabitability>,
+    pub homeworlds: Homeworlds,
+    pub population: PopulationTables,
+    /// 0 (easiest) to 4; picks the block of homeworld templates.
+    pub difficulty: usize,
+    /// Smallest planet a homeworld replaces (`HomeworldSelection`).
+    pub min_homeworld_size: u8,
+}
+
+// The race table's food columns are `f64`, but nothing compares them in a
+// way that could be NaN: the rules are loaded once and only read.
+impl Eq for RaceRules {}
+
+impl RaceRules {
+    pub fn new(rules: &GameRules, difficulty: usize) -> Arc<Self> {
+        Arc::new(Self {
+            races: rules.races.clone(),
+            habitability: rules.habitability.clone(),
+            homeworlds: rules.homeworlds.clone(),
+            population: rules.population.clone(),
+            difficulty: difficulty.min(4),
+            min_homeworld_size: rules.start.min_homeworld_size.clamp(0, 12) as u8,
+        })
+    }
+
+    /// The race at `choice` in the race-selection list.
+    pub fn race(&self, choice: u8) -> Option<RaceInfo<'_>> {
+        let race = self
+            .races
+            .iter()
+            .find(|r| r.ui_species == Some(i64::from(choice)))?;
+        let habitability = self
+            .habitability
+            .iter()
+            .find(|h| h.species == race.species)?;
+        let gravity = usize::try_from(race.species)
+            .ok()
+            .and_then(|i| self.population.preferred_gravity.get(i))
+            .copied()
+            .unwrap_or(2);
+        Some(RaceInfo {
+            race,
+            habitability,
+            lifestyle: Lifestyle::from_environ(race.environment),
+            gravity,
+        })
+    }
+}
+
+/// What the simulation needs to know about one race.
+#[derive(Debug, Clone, Copy)]
+pub struct RaceInfo<'a> {
+    pub race: &'a Race,
+    pub habitability: &'a SpeciesHabitability,
+    pub lifestyle: Lifestyle,
+    /// Preferred gravity, 0 to 4.
+    pub gravity: u8,
+}
+
+impl RaceInfo<'_> {
+    /// This race's population limit per region of `planet`.
+    pub fn limit(&self, tables: &PopulationTables, planet: &Planet) -> Fixed {
+        population_limit(
+            tables,
+            &planet.body,
+            self.habitability,
+            self.lifestyle,
+            CapModifiers::default(),
+        )
+    }
+}
+
+/// Where a homeworld goes in its system: the planet, sized for a
+/// homeworld, where the race could live best; any planet if none is
+/// that size; orbit 3 in an empty system.
+///
+/// The original instead takes the best such system in the whole galaxy
+/// and swaps it to the starting star (`0x406180`, `0x40ff40`), scoring
+/// planets with the AI's region evaluation, which is not ported yet.
+fn homeworld_orbit(rules: &RaceRules, info: &RaceInfo<'_>, system: &StarSystem) -> u8 {
+    let lo = rules.min_homeworld_size;
+    let best = |sized: bool| {
+        let mut best: Option<(Fixed, u8)> = None;
+        for p in &system.planets {
+            let size = p.body.size;
+            if sized && !(lo..=lo.saturating_add(3)).contains(&size) {
+                continue;
+            }
+            let v = info.limit(&rules.population, p);
+            if best.map_or(true, |(b, _)| v > b) {
+                best = Some((v, p.orbit));
+            }
+        }
+        best.map(|(_, o)| o)
+    };
+    best(true).or_else(|| best(false)).unwrap_or(3)
+}
+
+/// Build each empire's homeworld at its starting star (`0x405260`): a
+/// template row for the race's species family at the game's difficulty,
+/// drawn at random, then the planet (`0x4106b0`) and its moons.
+pub(crate) fn place_homeworlds(
+    rules: &RaceRules,
+    sheet: &StarSheet,
+    systems: &mut [Option<StarSystem>],
+    empires: &[(EmpireId, u8, Option<StarId>)],
+    seed: u64,
+) {
+    for &(id, choice, home) in empires {
+        let (Some(home), Some(info)) = (home, rules.race(choice)) else {
+            continue;
+        };
+        let Some(Some(system)) = systems.get_mut(home.0 as usize) else {
+            continue;
+        };
+        let species = info.habitability.species;
+        let templates = rules
+            .homeworlds
+            .for_difficulty(HomeworldKind::for_species(species), rules.difficulty);
+        if templates.is_empty() {
+            continue;
+        }
+        let mut rng = GameRng::stream(
+            seed,
+            &[0, crate::state::streams::GALAXY, 3, u64::from(id.0)],
+        );
+        let template = &templates[rng.range_i64(0, templates.len() as i64) as usize];
+        let orbit = homeworld_orbit(rules, &info, system);
+        let mut planet = Planet::homeworld(
+            template,
+            HomeworldSpecies {
+                habitability: info.habitability,
+                gravity: info.gravity,
+            },
+            rules.homeworlds.moon(species),
+            orbit,
+            &mut rng,
+        );
+        planet.owner = Some(id);
+        system.place_homeworld(sheet, planet);
+    }
+}
+
+/// One turn of population growth on every owned planet (`0x6bccc0` per
+/// region). Every population is treated as fully fed until the economy
+/// (plan item 3.6) supplies food.
+pub(crate) fn grow(rules: &RaceRules, systems: &mut [Option<StarSystem>], races: &[u8]) {
+    let tables = &rules.population;
+    for planet in systems.iter_mut().flatten().flat_map(|s| &mut s.planets) {
+        let Some(info) = planet
+            .owner
+            .and_then(|o| races.get(o.0 as usize))
+            .and_then(|&c| rules.race(c))
+        else {
+            continue;
+        };
+        let limit = info.limit(tables, planet);
+        let class = climate_class(tables, &planet.body, info.habitability);
+        for region in &mut planet.body.regions {
+            let g = growth(
+                tables,
+                region.population,
+                limit,
+                class,
+                region.ecosystem,
+                Fixed::ONE,
+                GrowthModifiers::default(),
+            );
+            region.population = (region.population + g.delta).max(Fixed::ZERO);
+        }
+    }
+}

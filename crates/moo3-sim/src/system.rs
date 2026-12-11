@@ -6,10 +6,9 @@
 //! "step N" below. All maths is fixed point, so every machine builds the
 //! same galaxy from the same seed.
 //!
-//! Not ported yet: star names, asteroid belts and nebulae, and placing
-//! homeworlds in the galaxy.
+//! Not ported yet: star names, asteroid belts and nebulae.
 
-use moo3_core::{Fixed, GameRng, StableHash, StateHasher};
+use moo3_core::{EmpireId, Fixed, GameRng, StableHash, StateHasher};
 use moo3_data::rules::homeworld::{HomeMoon, HomeworldTemplate};
 use moo3_data::rules::starsheet::{CumulativeRow, StarSheet};
 use moo3_data::rules::SpeciesHabitability;
@@ -53,8 +52,8 @@ pub struct Region {
     pub terrain: u8,
     /// Ecosystem density, -2 (very sparse) to 2 (very dense).
     pub ecosystem: i8,
-    /// Starting population (homeworlds only).
-    pub population: i64,
+    /// Population of the owner's race (see `Planet::owner`).
+    pub population: Fixed,
 }
 
 /// Physical properties shared by planets and moons.
@@ -89,6 +88,8 @@ pub struct Planet {
     /// Earth years.
     pub year: Fixed,
     pub moons: Vec<Body>,
+    /// The empire whose race lives here.
+    pub owner: Option<EmpireId>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -229,7 +230,7 @@ fn roll_regions(sheet: &StarSheet, rng: &mut GameRng, body: &mut Body) {
             Region {
                 terrain,
                 ecosystem,
-                population: 0,
+                population: Fixed::ZERO,
             }
         })
         .collect();
@@ -410,6 +411,7 @@ impl StarSystem {
                 body,
                 year,
                 moons,
+                owner: None,
             });
         }
         Some(system)
@@ -435,7 +437,7 @@ impl StableHash for Region {
     fn stable_hash(&self, h: &mut StateHasher) {
         h.u8(self.terrain);
         h.u8(self.ecosystem as u8);
-        h.i64(self.population);
+        h.value(&self.population);
     }
 }
 
@@ -446,6 +448,13 @@ impl StableHash for Planet {
         h.value(&self.body);
         h.value(&self.year);
         h.value(&self.moons);
+        match self.owner {
+            Some(e) => {
+                h.bool(true);
+                h.value(&e);
+            }
+            None => h.bool(false),
+        }
     }
 }
 
@@ -481,9 +490,8 @@ fn small(v: i64, max: i64) -> u8 {
 pub struct HomeworldSpecies<'a> {
     /// The species family's ideal climate.
     pub habitability: &'a SpeciesHabitability,
-    /// The species' own gravity (0..=4), used when the template leaves
-    /// gravity to the species. Where the original reads it from is not
-    /// mapped yet.
+    /// The species' preferred gravity (0..=4), used when the template
+    /// leaves gravity to the species: `PopulationTables::preferred_gravity`.
     pub gravity: u8,
 }
 
@@ -508,7 +516,7 @@ impl Planet {
         };
         let hab = species.habitability;
         let index = hab.temperature_factor + dt;
-        let body = Body {
+        let mut body = Body {
             size: template.regions.len().clamp(1, 12) as u8,
             minerals: small(template.minerals, 4),
             biodiversity: small(template.biodiversity, 4),
@@ -524,10 +532,19 @@ impl Planet {
                 .map(|r| Region {
                     terrain: small(r.terrain, 255),
                     ecosystem: r.ecosystem.clamp(-2, 2) as i8,
-                    population: r.population,
+                    population: Fixed::from_int(r.population),
                 })
                 .collect(),
         };
+        // With four regions or more, the fourth region's ecosystem follows
+        // the biodiversity: one denser at 3, one sparser at 1.
+        if let Some(r) = body.regions.get_mut(3) {
+            match body.biodiversity {
+                3 => r.ecosystem = (r.ecosystem + 1).min(2),
+                1 => r.ecosystem = (r.ecosystem - 1).max(-2),
+                _ => {}
+            }
+        }
         let moons = moon.map_or_else(Vec::new, |m| {
             let one = Body {
                 size: m.regions.len().clamp(1, 12) as u8,
@@ -543,7 +560,7 @@ impl Planet {
                     .map(|&(terrain, eco)| Region {
                         terrain: small(terrain, 255),
                         ecosystem: eco.clamp(-2, 2) as i8,
-                        population: 0,
+                        population: Fixed::ZERO,
                     })
                     .collect(),
             };
@@ -556,6 +573,7 @@ impl Planet {
             // Set when the planet is placed; see StarSystem::place_homeworld.
             year: Fixed::ONE,
             moons,
+            owner: None,
         }
     }
 }

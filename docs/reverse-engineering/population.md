@@ -93,12 +93,59 @@ and the only other reference is a data table. The disassembly also shows
 that two of its three bands do not depend on the population at all
 (`L - 0.9 L` and `L - 0.75 L`). The port follows `0x6bccc0`.
 
+## Homeworlds (`0x405260`)
+
+For each empire, the original:
+
+1. Scores every system (`0x405ff0`). A system flagged at `+0x6c` scores 0.
+   Each planet not flagged at `+0x6c` (`0x406160`) adds its score (planet
+   slot `0x264`, `0x6a81e0`, called with mode 2), and the system only counts
+   if one of those planets is at least `MinHomeworldSize`. The best planet
+   is the one with the highest score above a per-race threshold.
+2. Takes the system with the highest total whose best planet's size is
+   between `MinHomeworldSize` and 3 more (`0x406180`), and swaps it to the
+   empire's starting star (`0x40ff40`). The homeworld replaces that best
+   planet.
+3. Builds the homeworld from a template (`0x410c90`, `0x4106b0`; see
+   [`star-system-generation.md`](star-system-generation.md)).
+
+The planet score in mode 2 is the sum over regions of the region's AI
+evaluation (region slot `0xfc`, `0x6c1ea0`: a sum of four squares, two of
+them from DEA formulas) times the square of a gravity factor:
+`GravityPenalties` row `Efficiency` at column `GravityEffects[preferred
+gravity][planet gravity]` (both in `DEATables.txt`; a planet one step off
+the race's preference works at 0.75, two steps at 0.5). The preferred
+gravity is the column with the highest `PlanetaryGravityModifier` in
+`habitability.txt`, first on a tie (`0x6c9c00` stores it, `0x6ca930`
+reads it); it is also the gravity a template with `Gravity` -1 gives the
+homeworld.
+
+Two smaller findings from `0x4106b0`: with four regions or more, the fourth
+region's ecosystem gets one denser when the planet's biodiversity is 3, and
+one sparser when it is 1. The race record's minerals and biodiversity bytes
+(`+6`, `+7`) override the template's when set.
+
+**In the port** (`moo3_sim::homeworld`), the region evaluation depends on
+the DEA formulas, which are not ported, so the homeworld stays in the
+starting star's own system. It replaces the planet of homeworld size
+(`MinHomeworldSize` to 3 more) with the highest population limit for the
+race, any planet if none is that size, or goes in orbit 3 of an empty
+system. The rest follows the original: template row by species family and
+difficulty, the climate jitter, the preferred gravity and the fourth-region
+tweak.
+
+## Growth each turn
+
+The port runs growth for every owned planet in the turn's "aging the
+galaxy" phase. Each region's population grows against the planet's
+per-region limit. Food is taken as fully met until the economy (plan item
+3.6) supplies it, so a homeworld settles at 10% over its limit.
+
 ## Still open
 
+- The galaxy-wide home-system choice and swap, once the region evaluation
+  (`0x6c1ea0`) can be ported with the DEA formulas.
 - The modifier stack (`MaxPop`, `MinMaxPop`, `mPopGrow`, `StrvRate`) and
   the empire's class shift; the port takes them as inputs.
 - Food (`x`, `y`): the economy, plan item 3.6.
 - Migration (`0x6b7000`, see [`economy-formulas.md`](economy-formulas.md)).
-- Choosing each empire's home system by habitability (`0x406180`,
-  `0x405ff0`, which sums slot `0x264` per planet) and building homeworlds
-  at the starting stars.

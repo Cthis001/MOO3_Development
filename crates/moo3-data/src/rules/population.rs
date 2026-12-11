@@ -41,6 +41,10 @@ pub struct PopulationTables {
     pub fertility: [[u8; CLASSES]; 5],
     /// `MaxGrowthRate` by fertility (index 0 is -1 in the original).
     pub growth_rate: [Fixed; 10],
+    /// By species: the gravity class (0 zero to 4 crushing) with the
+    /// highest `PlanetaryGravityModifier`, the first on a tie (`0x6c9c00`
+    /// keeps this; `0x6ca930` reads it).
+    pub preferred_gravity: Vec<u8>,
 }
 
 fn bad(cx: &Ctx<'_>, row: &Row, got: &str) -> DataError {
@@ -86,6 +90,20 @@ pub fn load(set: &RuleSet) -> Result<PopulationTables> {
             *slot = s.trim().parse().map_err(|_| bad(&cx, row, s))?;
         }
     }
+    let cx = Ctx::new(set, HABITABILITY, "PlanetaryGravityModifier")?;
+    let mut preferred_gravity = Vec::new();
+    for row in &cx.table.rows {
+        let mut best = 0u8;
+        let mut best_v = cell(&cx, row, 0)?;
+        for c in 1..5 {
+            let v = cell(&cx, row, c)?;
+            if v > best_v {
+                best = c as u8;
+                best_v = v;
+            }
+        }
+        preferred_gravity.push(best);
+    }
     let mut growth_rate: [Fixed; 10] = column(set, "MaxGrowthRate", 1)?;
     growth_rate[0] = Fixed::from_int(-1);
     Ok(PopulationTables {
@@ -98,5 +116,6 @@ pub fn load(set: &RuleSet) -> Result<PopulationTables> {
         ecosystem: column(set, "EcosystemMods", 0)?,
         fertility,
         growth_rate,
+        preferred_gravity,
     })
 }
