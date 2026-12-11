@@ -87,6 +87,12 @@ pub enum Command {
         design: u16,
         count: u8,
     },
+    /// Add a ship design to the issuer's designs (order 54). `data` is
+    /// the design as the game serializes it, the `.shp` file format.
+    AddDesign { data: Vec<u8> },
+    /// Delete one of the issuer's designs (order 52). Its index stays
+    /// taken, so later designs keep theirs.
+    DeleteDesign { design: u16 },
 }
 
 impl Command {
@@ -102,6 +108,8 @@ impl Command {
             Self::AddWaypoint { .. } => 7,
             Self::Colonize { .. } => 8,
             Self::BuildShips { .. } => 9,
+            Self::AddDesign { .. } => 10,
+            Self::DeleteDesign { .. } => 11,
         }
     }
 }
@@ -117,6 +125,10 @@ pub struct CommandBuffer {
 
 /// Version byte at the start of every encoded buffer.
 const FORMAT_VERSION: u8 = 1;
+
+/// Longest design accepted when decoding, in bytes. The shipped designs
+/// are under 4 KiB.
+const MAX_DESIGN_BYTES: usize = 65_536;
 
 /// Longest string accepted when decoding, in bytes. Names are capped far
 /// lower by the rules; this only stops a bad buffer allocating wildly.
@@ -222,6 +234,11 @@ impl CommandBuffer {
                     w.extend(design.to_le_bytes());
                     w.push(*count);
                 }
+                Command::AddDesign { data } => {
+                    w.extend((data.len() as u32).to_le_bytes());
+                    w.extend(data);
+                }
+                Command::DeleteDesign { design } => w.extend(design.to_le_bytes()),
             }
         }
         w
@@ -293,6 +310,8 @@ impl CommandBuffer {
                     design: r.u16()?,
                     count: r.u8()?,
                 },
+                10 => Command::AddDesign { data: r.bytes()? },
+                11 => Command::DeleteDesign { design: r.u16()? },
                 t => return Err(r.err_at(at, format!("unknown command tag {t}"))),
             };
             commands.push(command);
@@ -365,6 +384,14 @@ impl Reader<'_> {
         Ok(u32::from_le_bytes([s[0], s[1], s[2], s[3]]))
     }
 
+    fn bytes(&mut self) -> Result<Vec<u8>, DecodeError> {
+        let n = self.u32()? as usize;
+        if n > MAX_DESIGN_BYTES {
+            return Err(self.err(format!("design of {n} bytes is too long")));
+        }
+        Ok(self.take(n)?.to_vec())
+    }
+
     fn string(&mut self) -> Result<String, DecodeError> {
         let n = self.u32()? as usize;
         if n > MAX_STRING_BYTES {
@@ -422,7 +449,11 @@ mod tests {
             orbit: 3,
             design: 513,
             count: 4,
-        });
+        })
+        .push(Command::AddDesign {
+            data: vec![0xc1, 0, 7, 255],
+        })
+        .push(Command::DeleteDesign { design: 2 });
         b
     }
 

@@ -55,6 +55,8 @@ pub struct Design {
     /// What one ship costs to build before modifiers (design `+0xb0`, the
     /// last cached total).
     pub cost: Fixed,
+    /// Deleted by its empire (order 52): it can no longer be built.
+    pub deleted: bool,
 }
 
 impl Design {
@@ -67,6 +69,7 @@ impl Design {
             colony_pods: tag_total(d, b"  Colony"),
             outpost_pods: tag_total(d, b" Outpost"),
             cost: Fixed::from_raw(d.totals[8].0),
+            deleted: false,
         }
     }
 }
@@ -111,6 +114,7 @@ impl StableHash for Design {
         h.i64(self.colony_pods);
         h.i64(self.outpost_pods);
         h.value(&self.cost);
+        h.bool(self.deleted);
     }
 }
 
@@ -673,6 +677,7 @@ mod tests {
             colony_pods: 0,
             outpost_pods: 0,
             cost: Fixed::ZERO,
+            deleted: false,
         };
         vec![
             d("Fighter", HullKind::Star, 0),
@@ -712,6 +717,7 @@ mod tests {
                 colony_pods: 0,
                 outpost_pods: 0,
                 cost: Fixed::ZERO,
+                deleted: false,
             }),
             count: 1,
             species,
@@ -805,6 +811,7 @@ mod tests {
                 colony_pods: 0,
                 outpost_pods: 0,
                 cost: Fixed::ZERO,
+                deleted: false,
             });
         }
         let mut rules = rules();
