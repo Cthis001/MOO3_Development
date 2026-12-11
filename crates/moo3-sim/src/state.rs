@@ -475,8 +475,32 @@ impl GameState {
             ) => Err(Rejection::NotAllowed),
             (
                 Issuer::System,
-                Command::AddWaypoint { .. } | Command::Colonize { .. } | Command::BuildShips { .. },
+                Command::AddWaypoint { .. }
+                | Command::Colonize { .. }
+                | Command::BuildShips { .. }
+                | Command::AddDesign { .. }
+                | Command::DeleteDesign { .. },
             ) => Err(Rejection::NotAllowed),
+            (Issuer::Empire(id), Command::AddDesign { data }) => {
+                let d = moo3_data::ShipDesign::parse("design order", data)
+                    .map_err(|e| Rejection::Invalid(format!("bad design: {e}")))?;
+                let empire = self.empire_mut(id).ok_or(Rejection::NoSuchIssuer)?;
+                if empire.designs.len() >= usize::from(u16::MAX) {
+                    return Err(Rejection::Invalid("too many designs".into()));
+                }
+                empire.designs.push(crate::fleet::Design::from_data(&d));
+                Ok(())
+            }
+            (Issuer::Empire(id), Command::DeleteDesign { design }) => {
+                let empire = self.empire_mut(id).ok_or(Rejection::NoSuchIssuer)?;
+                let d = empire
+                    .designs
+                    .get_mut(usize::from(*design))
+                    .filter(|d| !d.deleted)
+                    .ok_or_else(|| Rejection::Invalid(format!("no design {design}")))?;
+                d.deleted = true;
+                Ok(())
+            }
             (
                 Issuer::Empire(id),
                 Command::BuildShips {
@@ -495,6 +519,7 @@ impl GameState {
                 let d = empire
                     .designs
                     .get(usize::from(*design))
+                    .filter(|d| !d.deleted)
                     .ok_or_else(|| Rejection::Invalid(format!("no design {design}")))?;
                 let mods = self
                     .races

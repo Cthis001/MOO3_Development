@@ -455,6 +455,7 @@ fn fleet_config() -> moo3_sim::GalaxyConfig {
             colony_pods: i64::from(name == "Colony"),
             outpost_pods: 0,
             cost: moo3_core::Fixed::from_int(50),
+            deleted: false,
         })
     };
     // Designs for the fixture's four rows, by ship mission: 1 lookout,
@@ -820,4 +821,84 @@ fn a_planet_builds_ordered_ships() {
     assert!(new
         .iter()
         .all(|x| x.owner == me && x.star == home && x.design == 0 && x.task_force.is_none()));
+}
+
+/// Design orders: a bad design is refused; deleting a design keeps the
+/// other designs' indexes and stops it being built.
+#[test]
+fn design_orders() {
+    use moo3_sim::{Command, CommandBuffer, Controller, EmpireSetup, GameState, Issuer};
+    let config = fleet_config();
+    let setups = [EmpireSetup {
+        name: "E0".into(),
+        controller: Controller::Human,
+        start: Default::default(),
+        race: 0,
+    }];
+    let mut s = GameState::with_empires(5, &config, &setups);
+    let me = s.empires[0].id;
+    let n = s.empires[0].designs.len();
+    let home = s.empires[0].home.unwrap();
+    let orbit = s.galaxy.systems[home.0 as usize]
+        .as_ref()
+        .unwrap()
+        .planets
+        .iter()
+        .find(|p| p.owner == Some(me))
+        .unwrap()
+        .orbit;
+    let mut b = CommandBuffer::new(Issuer::Empire(me), 0);
+    b.push(Command::AddDesign {
+        data: vec![0xc1, 1, 2],
+    })
+    .push(Command::DeleteDesign { design: 0 })
+    .push(Command::DeleteDesign { design: 0 })
+    .push(Command::BuildShips {
+        star: home,
+        orbit,
+        design: 0,
+        count: 1,
+    })
+    .push(Command::BuildShips {
+        star: home,
+        orbit,
+        design: 1,
+        count: 1,
+    });
+    let report = s.advance(&[b]);
+    let bad: Vec<_> = report.rejected.iter().map(|r| r.command).collect();
+    assert_eq!(bad, [Some(0), Some(2), Some(3)]);
+    assert_eq!(s.empires[0].designs.len(), n);
+    assert!(s.empires[0].designs[0].deleted);
+    assert!(!s.empires[0].designs[1].deleted);
+}
+
+/// A shipped design sent as an order joins the empire's designs with the
+/// same figures as the file.
+#[test]
+fn real_design_order() {
+    use moo3_sim::{Command, CommandBuffer, Controller, EmpireSetup, GameState, Issuer};
+    let Some(install) = moo3_data::Install::from_env() else {
+        eprintln!("skipped: set MOO3_INSTALL_DIR to a Master of Orion 3 install to run");
+        return;
+    };
+    let install = install.unwrap();
+    let mut mob = moo3_data::MobArchive::open(install.ships_mob()).unwrap();
+    let data = mob.read("Ships/General/Colony Ship.shp").unwrap();
+    let setups = [EmpireSetup {
+        name: "E0".into(),
+        controller: Controller::Human,
+        start: Default::default(),
+        race: 0,
+    }];
+    let mut s = GameState::with_empires(5, &fleet_config(), &setups);
+    let me = s.empires[0].id;
+    let n = s.empires[0].designs.len();
+    let mut b = CommandBuffer::new(Issuer::Empire(me), 0);
+    b.push(Command::AddDesign { data });
+    assert!(s.advance(&[b]).rejected.is_empty());
+    let d = &s.empires[0].designs[n];
+    assert_eq!(d.name, "Colony Ship");
+    assert_eq!((d.mission, d.colony_pods), (8, 1));
+    assert_eq!(d.cost, moo3_core::Fixed::from_int(925));
 }

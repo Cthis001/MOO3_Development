@@ -245,8 +245,26 @@ force.
 The port keeps only the ship queue; queues 0 and 2 (planet improvements
 and ground forces) and the repeat and reissue paths are not ported.
 
+## Design orders
+
+A new design travels as order 54 (`tAICommandWithBuffer`, issued by
+`0x49ee70`): the design serialized by `0x5f6cb0`, the same format as a
+`.shp` file, cached totals included. The empire (`tEmpire` case `0x36`)
+reads it with the stencil reader (`0x49f030`, `0x5f7130`), gives it the
+next index (design `+0x6a`) and appends it. The game does not total the
+design up again, so the client that drew it decides its figures, as in
+the original. Order 52 (case `0x34`) frees design `a0` and leaves its
+place empty, so the other designs keep their indexes.
+
+The port's `AddDesign` takes the `.shp` bytes (parsed by
+`moo3_data::ShipDesign::parse`) and `DeleteDesign` marks the design
+deleted; a deleted design cannot be queued, and ships already built keep
+it.
+
 ## Still open
 
+- How the design screen totals a design (the nine cached totals); the
+  simulation does not need it, since orders carry them.
 - Whether the planet's own owner byte (`+0x14`) is set by the first pod
   that lands or later; the port sets the owner at once, so a second
   colony ship in the same task force fails.

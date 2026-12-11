@@ -449,9 +449,9 @@ Arguments are written `a0..a4` (64-bit each), `buf` for a data buffer and
 | 46 | sector | sector method with a1, a2, planet a3, a0 | SectorOrder46 |
 | 47 | fleet group | new orders from a buffer (creates the group's mission object) | SetFleetMission |
 | 49 | sector | sector method with a name buffer and five values | SectorOrder49 |
-| 52 | empire | delete ship design a0 | DeleteDesign |
+| 52 | empire | delete ship design a0 (its slot is left empty) | DeleteDesign |
 | 53 | empire | design or list item a0, mode 2 | DesignAction53 |
-| 54 | empire | add ship design from a buffer | AddDesign |
+| 54 | empire | add ship design from a buffer (the `.shp` format) | AddDesign |
 | 57 | empire | research school a0: slider a2, a3 = write the slider only (see research.md) | SetSchoolSlider |
 | 58 | empire | research field a0: slider a2, a3 = write the slider only | SetFieldSlider |
 | 59 | empire | slider a0 (< 10) = a2 | SetBudgetSlider |
