@@ -5,7 +5,7 @@
 //! (`docs/reverse-engineering/turn-and-multiplayer.md`) and ends with a
 //! [`StateHash`] that every machine in a multiplayer game compares.
 
-use moo3_core::{stable_hash, EmpireId, GameRng, StableHash, StateHasher};
+use moo3_core::{stable_hash, EmpireId, Fixed, GameRng, StableHash, StateHasher};
 
 use crate::ai;
 use crate::command::{Command, CommandBuffer, Issuer};
@@ -175,7 +175,21 @@ impl GameState {
                         e.government,
                     );
                 }
-                e.tech = crate::research::Research::new(&races.research);
+            }
+            // Each empire's own tech tree (`0x55a720`), then its fields and
+            // the projects open at game start.
+            let chances: Vec<Fixed> = empires
+                .iter()
+                .map(|e| {
+                    races
+                        .race(e.race)
+                        .map_or(Fixed::ZERO, |i| tech_chance(i.race))
+                })
+                .collect();
+            let mut rng = GameRng::stream(seed, &[0, streams::GALAXY, 5]);
+            let trees = crate::projects::trees(&races.research, &chances, &mut rng);
+            for (e, tree) in empires.iter_mut().zip(trees) {
+                e.tech = crate::research::Research::with_tree(&races.research, tree, &mut rng);
             }
         }
         galaxy.orion = starts.orion;
@@ -262,6 +276,8 @@ impl GameState {
                 GameRng::stream(self.seed, &[u64::from(self.turn) + 1, streams::ECONOMY, 0]);
             let income =
                 crate::homeworld::produce(rules, &mut self.galaxy.systems, &economies, &mut rng);
+            let mut research_rng =
+                GameRng::stream(self.seed, &[u64::from(self.turn) + 1, streams::ECONOMY, 1]);
             for (e, i) in self.empires.iter_mut().zip(income) {
                 e.treasury = e.treasury.saturating_add(i.taxes);
                 e.research = i.research.max(0);
@@ -269,7 +285,7 @@ impl GameState {
                 // split (`0x55cf00`); then the AI splits this turn's points
                 // with its sliders (`tAIResearch` calls `0x55c930`). A
                 // person changes the split with orders, not ported yet.
-                e.tech.spend(&rules.research, e.research);
+                e.tech.turn(&rules.research, e.research, &mut research_rng);
                 if e.controller == crate::empire::Controller::Ai {
                     e.tech.allocate(&rules.research, e.research, false);
                 }
@@ -404,4 +420,17 @@ impl StableHash for GameState {
     fn stable_hash(&self, h: &mut StateHasher) {
         h.u64(self.state_hash().full);
     }
+}
+
+/// An empire's chance in percent that a technology is in its tree: the
+/// race's `Techs` plus its `TechKnow` modifiers (`0x55a720`).
+fn tech_chance(race: &moo3_data::rules::Race) -> Fixed {
+    let mods = crate::modifiers::Modifiers(
+        race.modifiers
+            .iter()
+            .chain(&race.creativity)
+            .filter_map(crate::modifiers::Entry::from_data)
+            .collect(),
+    );
+    Fixed::from_int(race.techs.unwrap_or(0)) + mods.add(crate::modifiers::Tag::new("TechKnow"))
 }

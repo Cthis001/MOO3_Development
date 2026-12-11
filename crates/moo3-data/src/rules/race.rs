@@ -26,15 +26,20 @@ pub struct Race {
     pub food_value: Option<f64>,
     pub environment: Option<i64>,
     pub techs: Option<i64>,
+    /// Modifiers of the race's default pick in `RaceCreativity` (the
+    /// columns marked `0` or `R`, all applied), e.g. `TechKnow += 8`.
+    pub creativity: Vec<Modifier>,
 }
 
 pub fn load(set: &RuleSet) -> Result<Vec<Race>> {
     let cx = Ctx::new(set, FILE, "Racemod")?;
     let num = |row, col| cx.str_or_empty(row, col);
+    let creativity = set.require(FILE)?.table("RaceCreativity");
     cx.table
         .rows
         .iter()
-        .map(|row| {
+        .enumerate()
+        .map(|(i, row)| {
             Ok(Race {
                 name: row.key.clone(),
                 ui_species: super::opt(cx.i64(row, "UISpecies")?),
@@ -47,7 +52,39 @@ pub fn load(set: &RuleSet) -> Result<Vec<Race>> {
                 food_value: crate::sheet::parse_number(num(row, "FoodVal")),
                 environment: crate::sheet::Cell(num(row, "Environ")).as_i64(),
                 techs: crate::sheet::Cell(num(row, "Techs")).as_i64(),
+                creativity: match creativity {
+                    Some(t) => default_picks(t, i)?,
+                    None => Vec::new(),
+                },
             })
         })
         .collect()
+}
+
+/// The modifiers of a race's default picks in a race-attribute table: the
+/// pick rows follow four heading rows (`kUnicode`, `kUnicodD`, `Modifiers`,
+/// `Custom`) in `Racemod` order, and every column marked `0` or `R` is
+/// applied (`0x6c9410`). Columns 0 and 1 are Species and Race.
+fn default_picks(table: &crate::sheet::Table, race_row: usize) -> Result<Vec<Modifier>> {
+    let (Some(picks), Some(mods)) = (table.rows.get(race_row + 4), table.rows.get(2)) else {
+        return Ok(Vec::new());
+    };
+    fn text(row: &crate::sheet::Row, col: usize) -> &str {
+        row.cell(col).map_or("", |c| c.as_str().trim())
+    }
+    let mut out = Vec::new();
+    for col in 2..table.columns.len() {
+        if matches!(text(picks, col), "0" | "R") {
+            let m = text(mods, col);
+            if !m.is_empty() && m != "None" {
+                out.extend(crate::modifier::parse_list(m).map_err(|e| {
+                    crate::error::DataError::rules(
+                        FILE,
+                        format!("table {}: bad modifier {:?}", table.name, e.item),
+                    )
+                })?);
+            }
+        }
+    }
+    Ok(out)
 }

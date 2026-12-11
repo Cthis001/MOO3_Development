@@ -5,11 +5,14 @@
 //! the research manager (`+0x410[empire]`): a slider and an allocation for
 //! each school (`0x55c930`), the same for each field (`0x55c350`), and each
 //! turn (`0x55cf00`) the points flow into the fields up to their
-//! allocation. Points left over go to the application projects, which are
-//! not ported yet.
+//! allocation. The application projects (`crate::projects`) run beside
+//! them at their own rate.
 
-use moo3_core::{Fixed, StableHash, StateHasher};
+use moo3_core::{Fixed, GameRng, StableHash, StateHasher};
+use moo3_data::rules::research::ResearchTables;
 use moo3_data::rules::tech::TechTree;
+
+use crate::projects::{App, AppRule, Requirement};
 
 /// Slider total for a set of schools or fields (`0x58c500(100)`).
 const SLIDER_TOTAL: u8 = 100;
@@ -45,6 +48,14 @@ pub struct FieldRule {
 pub struct ResearchRules {
     pub schools: Vec<SchoolRule>,
     pub fields: Vec<FieldRule>,
+    /// Technologies, in the same map order.
+    pub applications: Vec<AppRule>,
+    /// `Primary Field Cost`.
+    pub primary_field_cost: Fixed,
+    /// `Secondary Field Cost`.
+    pub secondary_field_cost: Fixed,
+    /// `Percentage Per Turn`, lowest and highest.
+    pub percent_per_turn: (Fixed, Fixed),
 }
 
 /// The original's map order for an id.
@@ -60,7 +71,7 @@ fn map_key(id: &str) -> [u8; 8] {
 }
 
 impl ResearchRules {
-    pub fn new(tree: &TechTree) -> Self {
+    pub fn new(tree: &TechTree, tables: &ResearchTables) -> Self {
         let mut schools: Vec<SchoolRule> = tree
             .schools
             .iter()
@@ -84,7 +95,39 @@ impl ResearchRules {
             .collect();
         fields.sort_by_key(|f| map_key(&f.id));
         fields.dedup_by(|a, b| map_key(&a.id) == map_key(&b.id));
-        Self { schools, fields }
+        let mut applications: Vec<AppRule> = tree
+            .applications
+            .iter()
+            .map(|a| AppRule {
+                id: a.type_id.clone(),
+                keep: a.sort_tags.iter().any(|t| t == "KEEPTHIS"),
+                antaran_x: matches!(
+                    a.type_id.as_str(),
+                    "AntarX01" | "AntarX02" | "AntarX03" | "AntarX04" | "AntarX05"
+                ),
+                requires: a
+                    .requires
+                    .iter()
+                    .map(|r| Requirement {
+                        field: fields
+                            .iter()
+                            .position(|f| map_key(&f.id) == map_key(&r.field)),
+                        antaran: r.field == "Antar",
+                        level: u8::try_from(r.level).unwrap_or(u8::MAX),
+                    })
+                    .collect(),
+            })
+            .collect();
+        applications.sort_by_key(|a| map_key(&a.id));
+        applications.dedup_by(|a, b| map_key(&a.id) == map_key(&b.id));
+        Self {
+            schools,
+            fields,
+            applications,
+            primary_field_cost: tables.primary_field_cost,
+            secondary_field_cost: tables.secondary_field_cost,
+            percent_per_turn: tables.percent_per_turn,
+        }
     }
 }
 
@@ -129,6 +172,9 @@ pub struct Research {
     /// By [`ResearchRules::fields`]. Every field is open from the start:
     /// none in the shipped data depends on another.
     pub fields: Vec<Field>,
+    /// By [`ResearchRules::applications`]: the empire's tech tree and its
+    /// projects.
+    pub apps: Vec<App>,
 }
 
 impl StableHash for Research {
@@ -147,6 +193,10 @@ impl StableHash for Research {
             h.u8(f.slider);
             h.bool(f.locked);
             h.i64(f.allocation);
+        }
+        h.u64(self.apps.len() as u64);
+        for a in &self.apps {
+            h.value(a);
         }
     }
 }
@@ -239,9 +289,30 @@ impl Research {
                     allocation: 0,
                 })
                 .collect(),
+            apps: Vec::new(),
         };
         r.allocate(rules, 0, true);
         r
+    }
+
+    /// A new empire's research with its tech tree (from
+    /// [`crate::projects::trees`]), and the projects open at game start:
+    /// the technologies it already knows and those within reach
+    /// (`0x55ba30` from `0x4c62d0`).
+    pub fn with_tree(rules: &ResearchRules, apps: Vec<App>, rng: &mut GameRng) -> Self {
+        let mut r = Self::new(rules);
+        r.apps = apps;
+        crate::projects::open(rules, &mut r, rng);
+        r
+    }
+
+    /// A turn of research (`0x55cf00`): points into the fields, then every
+    /// funded project, then new projects. Returns the points no field took
+    /// (lost: projects do not use them).
+    pub fn turn(&mut self, rules: &ResearchRules, points: i64, rng: &mut GameRng) -> i64 {
+        let left = self.spend(rules, points);
+        crate::projects::turn(rules, self, rng);
+        left
     }
 
     /// Split `total` points a turn across the schools, then each school's
@@ -303,8 +374,7 @@ impl Research {
 
     /// Spend a turn's points (`0x55cf00`): each field in turn takes up to
     /// its allocation and gains a level once its points reach the cost.
-    /// Returns the points left over, which the original hands to the
-    /// application projects.
+    /// Returns the points left over.
     pub fn spend(&mut self, rules: &ResearchRules, points: i64) -> i64 {
         let mut left = points.max(0);
         for (f, rule) in self.fields.iter_mut().zip(&rules.fields) {
@@ -340,6 +410,7 @@ mod tests {
                 SchoolRule { id: "BB".into() },
             ],
             fields: vec![field("Fa", 0), field("Fb", 0), field("Fc", 1)],
+            ..Default::default()
         }
     }
 

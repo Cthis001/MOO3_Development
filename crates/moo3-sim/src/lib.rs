@@ -19,6 +19,7 @@ pub mod homeworld;
 pub mod lanes;
 pub mod modifiers;
 pub mod population;
+pub mod projects;
 pub mod research;
 pub mod spending;
 pub mod start;

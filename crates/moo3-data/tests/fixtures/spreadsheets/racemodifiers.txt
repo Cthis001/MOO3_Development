@@ -15,3 +15,14 @@ Custom	None	None	0	5	5
 TESTRACE	0	0	10	0	20
 OTHERS	1	0	15	15	15
 TableEnd
+
+TableStart	RaceCreativity
+ColumnHeadingsStart	Species	Race	Bold	Plain
+RowHeadingsStart
+kUnicode	None	None	Bold	Plain
+kUnicodD	None	None	RBOLD	RPLAIN
+Modifiers	None	None	"TechKnow += 30, TechOver += 2"	TechKnow += 10
+Custom	None	None	10	0
+TESTRACE	0	0	0	-10
+OTHERS	1	0	10	0
+TableEnd

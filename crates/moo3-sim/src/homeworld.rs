@@ -69,7 +69,7 @@ impl RaceRules {
                 .iter()
                 .map(|l| Modifiers(l.iter().filter_map(Entry::from_data).collect()))
                 .collect(),
-            research: crate::research::ResearchRules::new(&rules.tech),
+            research: crate::research::ResearchRules::new(&rules.tech, &rules.research),
         })
     }
 

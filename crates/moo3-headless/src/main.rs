@@ -196,6 +196,20 @@ fn main() -> ExitCode {
                 .map(|f| format!("{}({}/{})", f.level, f.points, f.cost))
                 .collect();
             println!("    field levels (points/cost): {}", levels.join(" "));
+            let apps = &e.tech.apps;
+            let in_state = |st: u8| {
+                apps.iter()
+                    .filter(|a| a.project.is_some_and(|p| p.state == st))
+                    .count()
+            };
+            println!(
+                "    techs: {} known, {} researching, {} shown, {} of {} in its tree",
+                in_state(moo3_sim::projects::state::COMPLETE),
+                in_state(moo3_sim::projects::state::AVAILABLE),
+                in_state(moo3_sim::projects::state::VISIBLE),
+                apps.iter().filter(|a| a.in_tree).count(),
+                apps.len()
+            );
         }
     }
     println!(
