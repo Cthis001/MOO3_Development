@@ -20,7 +20,8 @@ systems are in [star-system-generation.md](star-system-generation.md).
    (`guardian.shp`).
 
 Steps 1 to 7 are ported (step 5 runs last in the port, with its own
-random streams); step 8 is not yet.
+random streams). Step 8's choice of starting stars is ported; moving each
+empire's chosen system there, and the Guardian, are not yet.
 
 ## Settings
 
@@ -176,11 +177,53 @@ After the map, every normal star gets a system from the star sheet (see
 [star-system-generation.md](star-system-generation.md)). The port gives
 each system its own random stream keyed by star id.
 
+## Starting positions (`0x405260`, `mPopulateGalaxy`)
+
+Settings: `SystemEvalModifiers.txt`, table `HomeworldSelection`, loaded by
+`0x404230`: `MinHomeworldSize` (6), `MinHomeworldSeparation` (3 lane
+jumps), `MinStarLanes` (2), `ClusterMod` (4); the others are not read by
+this code. `E` below is the number of empire slots, Orion (slot 0)
+included.
+
+1. **Orion** takes the centre star: the original picks the best system
+   for slot 0's species (as in step 4) and swaps it to star 0.
+2. **Candidates** (`0x40fa90`), tried up to four times while fewer than
+   `E + 5` are found, the separation one lower each time (not below 0):
+   mark star 0 and every star within `separation` lane jumps of it
+   (`0x40f910`, walking only unmarked stars). Then, nearest the centre
+   first, each unmarked star is a candidate if it has no wormhole (a star
+   with one is marked and skipped) and at least `MinStarLanes` lanes; each
+   new candidate marks every star within `separation` jumps (walking
+   through marked stars too).
+3. **Groups**: each empire in slot order goes to the inner group if a
+   species byte says 2, the outer group if it says 1, else on
+   `rng[0, 2) != 0` to the inner group. The byte starts at 0 and nothing
+   in the shipped game was found setting it, so in practice it is a coin
+   toss. Then `(E + 5) / 2` times: two rolls in `[0, inner)` swap those
+   two if they differ, then the same for the outer group.
+4. **Antaran X**: five times, `rng[1, candidates)` picks a candidate
+   (never the first) and removes it; those become `AntarX01` to
+   `AntarX05`.
+5. **Spread**: with `n` candidates left, `spread = n - ClusterMod` if
+   `ClusterMod + E < n`, else `E`. Inner then outer, the `k`-th empire
+   (from 0) gets candidate `round(k · spread / E)`, as long as its own
+   slot number is below `n`.
+6. **Home system** (`0x406180`, scoring in `0x405ff0`): for each empire,
+   the system anywhere in the galaxy with the highest total habitability
+   for its species, among those whose best planet is from
+   `MinHomeworldSize` to 3 above, is swapped (`0x40ff40`) with the
+   candidate star, so the system moves and the positions stay. An empire
+   left without a candidate stays in that system. Not ported yet: it
+   needs the habitability scoring from plan item 3.5.
+
 ## Still open
 
 * What a lane's level, a wormhole's flag and length, and a nebula's
   shape number change in play.
-* Homeworld placement (`0x405260` / `0x406180`).
+* Moving each empire's best system to its starting star (`0x406180`,
+  `0x405ff0`, `0x40ff40`), building the homeworld there (`0x410c90`,
+  `0x4106b0`), the Antaran X systems' contents (`0x40a780`) and the
+  Guardian.
 * `Galactic Specials Modifier` (fewer/more): where the game options apply
   it.
 * A height clamp at the start of `0x40a9f0` (compares with -125) that

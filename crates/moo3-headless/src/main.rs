@@ -101,6 +101,7 @@ fn main() -> ExitCode {
         .map(|i| EmpireSetup {
             name: format!("AI {i}"),
             controller: Controller::Ai,
+            start: Default::default(),
         })
         .collect();
     let mut state = GameState::with_empires(args.seed, &config, &empires);
@@ -121,6 +122,17 @@ fn main() -> ExitCode {
     }
     // Two runs with the same arguments must print the same hash, on any
     // machine. Compare it across platforms to check determinism.
+    let homes = state.empires.iter().filter(|e| e.home.is_some()).count();
+    println!(
+        "{homes} of {} empires placed | Antaran X at {:?}",
+        state.empires.len(),
+        state
+            .galaxy
+            .antaran_x
+            .iter()
+            .map(|s| s.0)
+            .collect::<Vec<_>>()
+    );
     println!(
         "finished at turn {} | state hash {:016x}",
         state.turn,
@@ -189,6 +201,7 @@ fn original_galaxy(
     GalaxyConfig::from_original(shape, specials.as_ref())
         .map(|c| GalaxyConfig {
             systems: sheet,
+            start: moo3_data::rules::start::load(&rules).unwrap_or_default(),
             ..c
         })
         .map(|c| match lane_row {

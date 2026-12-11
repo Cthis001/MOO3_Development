@@ -17,6 +17,7 @@ pub mod race;
 pub mod specials;
 pub mod star_lane;
 pub mod starsheet;
+pub mod start;
 pub mod tech;
 
 use std::collections::BTreeMap;
@@ -34,6 +35,7 @@ pub use race::Race;
 pub use specials::GalacticSpecials;
 pub use star_lane::StarLaneRules;
 pub use starsheet::StarSheet;
+pub use start::HomeworldSelection;
 pub use tech::TechTree;
 
 /// Every rule spreadsheet, keyed by file name without extension.
@@ -131,6 +133,7 @@ impl RuleSet {
             stars: starsheet::load(self)?,
             homeworlds: homeworld::load(self)?,
             specials: specials::load(self)?,
+            start: start::load(self)?,
         })
     }
 }
@@ -157,6 +160,8 @@ pub struct GameRules {
     pub homeworlds: Homeworlds,
     /// Galaxy-wide specials (black holes, neutron stars ...).
     pub specials: GalacticSpecials,
+    /// How starting stars are chosen.
+    pub start: HomeworldSelection,
 }
 
 /// `-1` is the tables' "not set" marker.

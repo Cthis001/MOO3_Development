@@ -126,18 +126,24 @@ impl GameState {
     /// [`MAX_EMPIRES`] are ignored.
     pub fn with_empires(seed: u64, config: &GalaxyConfig, empires: &[EmpireSetup]) -> Self {
         let mut rng = GameRng::stream(seed, &[0, streams::GALAXY]);
-        let galaxy = Galaxy::generate(config, &mut rng);
-        let empires = empires
+        let mut galaxy = Galaxy::generate(config, &mut rng);
+        let setups = &empires[..empires.len().min(MAX_EMPIRES)];
+        let prefs: Vec<_> = setups.iter().map(|e| e.start).collect();
+        let mut start_rng = GameRng::stream(seed, &[0, streams::GALAXY, 2]);
+        let starts = crate::start::place(&galaxy, &prefs, &config.start, &mut start_rng);
+        let empires = setups
             .iter()
-            .take(MAX_EMPIRES)
             .enumerate()
             .map(|(i, e)| Empire {
                 id: EmpireId(i as u32),
                 name: e.name.clone(),
                 controller: e.controller,
                 alive: true,
+                home: starts.homes.get(i).copied().flatten(),
             })
             .collect();
+        galaxy.orion = starts.orion;
+        galaxy.antaran_x = starts.antaran_x;
         Self {
             seed,
             turn: 0,

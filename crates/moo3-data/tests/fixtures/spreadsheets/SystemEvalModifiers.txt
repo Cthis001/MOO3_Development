@@ -1,0 +1,13 @@
+"Synthetic fixture: homeworld selection with made-up numbers."
+TableStart	HomeworldSelection
+ColumnHeadingsStart	Value
+RowHeadingsStart
+MinHomeworldSize	4
+SearchRingNum	0
+MinHomeworldSeparation	2
+StartStarSearchRange	5
+MinStarLanes	1
+FindStartPtLvl	1
+ClusterMod	3
+FindStartPtMethod	0
+TableEnd
