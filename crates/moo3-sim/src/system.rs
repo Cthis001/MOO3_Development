@@ -108,6 +108,8 @@ pub struct Planet {
     /// The region an outpost ship settled (planet `+0x1a8`); a planet
     /// takes one outpost.
     pub outpost: Option<u8>,
+    /// Ships ordered here, first first (colony queue 1).
+    pub ship_queue: Vec<crate::shipyard::BuildItem>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -437,6 +439,7 @@ impl StarSystem {
                 tax_rate: Fixed::ZERO,
                 budget: Default::default(),
                 outpost: None,
+                ship_queue: Vec::new(),
             });
         }
         Some(system)
@@ -493,6 +496,7 @@ impl StableHash for Planet {
             }
             None => h.bool(false),
         }
+        h.value(&self.ship_queue);
     }
 }
 
@@ -629,6 +633,7 @@ impl Planet {
             tax_rate: Fixed::ZERO,
             budget: Default::default(),
             outpost: None,
+            ship_queue: Vec::new(),
         }
     }
 }

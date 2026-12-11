@@ -307,7 +307,9 @@ impl GameState {
                 crate::homeworld::produce(rules, &mut self.galaxy.systems, &economies, &mut rng);
             let mut research_rng =
                 GameRng::stream(self.seed, &[u64::from(self.turn) + 1, streams::ECONOMY, 1]);
+            let mut built = Vec::new();
             for (e, i) in self.empires.iter_mut().zip(income) {
+                built.extend(i.built.into_iter().map(|(star, item)| (e.id, star, item)));
                 e.treasury = e.treasury.saturating_add(i.taxes);
                 e.research = i.research.max(0);
                 // The turn's points flow into the fields along last turn's
@@ -333,6 +335,10 @@ impl GameState {
                 if e.controller == crate::empire::Controller::Ai {
                     e.tech.allocate(&rules.research, e.research, false);
                 }
+            }
+            // Finished ship queue items become ships at their star.
+            for (owner, star, item) in built {
+                crate::fleet::launch(&mut self.fleets, owner, star, &item);
             }
             // Colony and outpost ships land once the planets have had
             // their turn (`tSector` slot 44 runs the planets first).
@@ -467,8 +473,58 @@ impl GameState {
                 | Command::SetSchoolSlider { .. }
                 | Command::SetFieldSlider { .. },
             ) => Err(Rejection::NotAllowed),
-            (Issuer::System, Command::AddWaypoint { .. } | Command::Colonize { .. }) => {
-                Err(Rejection::NotAllowed)
+            (
+                Issuer::System,
+                Command::AddWaypoint { .. } | Command::Colonize { .. } | Command::BuildShips { .. },
+            ) => Err(Rejection::NotAllowed),
+            (
+                Issuer::Empire(id),
+                Command::BuildShips {
+                    star,
+                    orbit,
+                    design,
+                    count,
+                },
+            ) => {
+                if *count == 0 || *count > crate::shipyard::MAX_BATCH {
+                    return Err(Rejection::Invalid(format!(
+                        "cannot build {count} ships at once"
+                    )));
+                }
+                let empire = self.empire(id).ok_or(Rejection::NoSuchIssuer)?;
+                let d = empire
+                    .designs
+                    .get(usize::from(*design))
+                    .ok_or_else(|| Rejection::Invalid(format!("no design {design}")))?;
+                let mods = self
+                    .races
+                    .as_ref()
+                    .and_then(|r| r.race(empire.race))
+                    .map(|i| i.modifiers(&empire.tech.effects.0))
+                    .unwrap_or_default();
+                let tag = crate::modifiers::Tag::new("mBuildAU");
+                let item = crate::shipyard::BuildItem::new(
+                    *design,
+                    *count,
+                    d.cost,
+                    mods.add(tag),
+                    mods.mul(tag),
+                );
+                let planet = self
+                    .galaxy
+                    .systems
+                    .get_mut(star.0 as usize)
+                    .and_then(|s| s.as_mut())
+                    .and_then(|s| s.planets.iter_mut().find(|p| p.orbit == *orbit))
+                    .filter(|p| p.owner == Some(id))
+                    .ok_or_else(|| {
+                        Rejection::Invalid(format!(
+                            "no planet of yours at orbit {orbit} of star {}",
+                            star.0
+                        ))
+                    })?;
+                planet.ship_queue.push(item);
+                Ok(())
             }
             (
                 Issuer::Empire(id),
