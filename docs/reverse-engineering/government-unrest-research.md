@@ -461,7 +461,7 @@ Arguments are written `a0..a4` (64-bit each), `buf` for a data buffer and
 | 64 | fleet group | add waypoint a0 (a0 < 0 clears the route) | AddWaypoint |
 | 65 | system | a3 = 0: clear, else set with planet a2 | SystemOrder65 |
 | 72 | planet | planet byte setting = a0 | SetPlanetSetting |
-| 73 | fleet group | move or attack: a0, planet a2, a3 | FleetTarget |
+| 73 | fleet group | mission kind a0 at a planet a2 (`0x49bf50`); kind 1 settles it (see ships-and-task-forces.md) | FleetTarget (Colonize) |
 | 74 | planet | per-index byte a2 = a0 | SetPlanetIndexed |
 | 75 | system | per-index byte a2 = a0 | SetSystemIndexed |
 | 76 | empire | per-index byte a2 = a0 | SetEmpireIndexed |

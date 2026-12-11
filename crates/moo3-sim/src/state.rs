@@ -334,6 +334,25 @@ impl GameState {
                     e.tech.allocate(&rules.research, e.research, false);
                 }
             }
+            // Colony and outpost ships land once the planets have had
+            // their turn (`tSector` slot 44 runs the planets first).
+            if let Some(fleet) = &self.fleet_rules {
+                let empires: Vec<_> = self
+                    .empires
+                    .iter()
+                    .map(|e| crate::colonize::EmpireView {
+                        race: e.race,
+                        designs: &e.designs,
+                    })
+                    .collect();
+                crate::colonize::land_colonies(
+                    &mut self.fleets,
+                    &mut self.galaxy.systems,
+                    &empires,
+                    rules,
+                    &fleet.colonists,
+                );
+            }
         }
     }
 
@@ -448,7 +467,34 @@ impl GameState {
                 | Command::SetSchoolSlider { .. }
                 | Command::SetFieldSlider { .. },
             ) => Err(Rejection::NotAllowed),
-            (Issuer::System, Command::AddWaypoint { .. }) => Err(Rejection::NotAllowed),
+            (Issuer::System, Command::AddWaypoint { .. } | Command::Colonize { .. }) => {
+                Err(Rejection::NotAllowed)
+            }
+            (
+                Issuer::Empire(id),
+                Command::Colonize {
+                    task_force,
+                    star,
+                    orbit,
+                },
+            ) => {
+                if !crate::colonize::planet_exists(&self.galaxy.systems, *star, *orbit) {
+                    return Err(Rejection::Invalid(format!(
+                        "no planet at orbit {orbit} of star {}",
+                        star.0
+                    )));
+                }
+                let tf = self
+                    .fleets
+                    .task_forces
+                    .get_mut(task_force.0 as usize)
+                    .filter(|t| t.owner == id && !t.disbanded)
+                    .ok_or_else(|| {
+                        Rejection::Invalid(format!("no task force {} of yours", task_force.0))
+                    })?;
+                tf.colonize = Some((*star, *orbit));
+                Ok(())
+            }
             (Issuer::Empire(id), Command::AddWaypoint { task_force, star }) => {
                 if let Some(s) = star {
                     if s.0 as usize >= self.galaxy.stars.len() {
@@ -459,7 +505,7 @@ impl GameState {
                     .fleets
                     .task_forces
                     .get_mut(task_force.0 as usize)
-                    .filter(|t| t.owner == id)
+                    .filter(|t| t.owner == id && !t.disbanded)
                     .ok_or_else(|| {
                         Rejection::Invalid(format!("no task force {} of yours", task_force.0))
                     })?;

@@ -10,6 +10,7 @@
 //! `docs/design/multiplayer-protocol.md`.
 
 pub mod ai;
+pub mod colonize;
 pub mod command;
 pub mod economy;
 pub mod empire;

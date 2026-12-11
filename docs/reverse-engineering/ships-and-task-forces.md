@@ -145,8 +145,66 @@ to 30 parsecs takes 3 or 4 turns.
 The port treats every other empire as stopping a task force, and moves
 task forces in id order.
 
+## Colonizing
+
+Ported in `crates/moo3-sim/src/colonize.rs`.
+
+**Pods.** A design's colony pods are its `  Colony` tag total and its
+outpost pods its ` Outpost` tag total (`0x49f2e0`, `0x49f330`, both
+through `0x49ec80`): each item's value for the tag, times the item's
+count; a `*` item multiplies the running total, others add; truncated.
+The shipped colony ships carry one pod, the outpost ship one outpost.
+
+**Orders.** Order 73 (`tFlotilla` case `0x49`, `0x49bf50`) stores a
+mission kind at `+0x20` and a planet (star, orbit, moon flag) at `+0x24`.
+Kind 1 means settle that planet. The port has it as `Colonize`.
+
+**When.** At the end of the turn, each empire's update (slot 44,
+`0x6736f0`) reaches each sector (slot 44, `0x6c2fc0`). A sector first runs
+its planets' turn (growth, production), then each task force's
+`0x49c6c0`: with kind 1, when it is at the planet's star, it lands
+(`0x49aef0`) unless another empire's task force there is hostile
+(`0x5be280` tests 0x16 and 0x17, not traced) or a hostile planet there
+has defences.
+
+**Landing (`0x49aef0`).** Nothing happens on a planet that is gone or
+guarded by a monster (`ColonyFailedGuardianPlanet`) or that an empire
+already owns (`ColonyFailedColonyExists`); the task force tries again next
+turn. Otherwise every ship in the three rings, in order:
+
+- with colony pods (`0x4627c0`): fails if the planet is owned by now;
+  otherwise picks a region (`0x6ad900`) and adds
+  `StartingPopulation[climate class][ColonyShip] x pods` there
+  (`MilitaryAI.txt`, read by `0x686be0`; the class is the race's
+  `0x6ca800` class for the planet). The ship is used up.
+- with outpost pods (`0x462bc0`): fails if the planet is owned or has
+  its outpost already (planet `+0x1a8`); otherwise marks that region as
+  the outpost and settles it with `StartingPopulation[class][OutpostShip]`
+  (`0x6ad690`), whatever the pod count. The ship is used up.
+- with neither, it is noted.
+
+A region is picked (`0x6ad900`) among those not owned by another empire
+and not holding another race, whose population for the race is below its
+limit (region slot 15, `0x6bc420`). Among them the empire's scan of the
+planet rates each region (planet slot `0x584`, then `vf4c`, `vf4`); the
+best wins, the first on ties or without a rating. Scans are not ported,
+so the port takes the first region (every region's limit is at least 1).
+A population under 0.0008 is cleared (`0x6be030`).
+
+Afterwards, if only ships without pods were there to note and no pod ship
+failed, the commonest ship mission in the core ring (transports aside)
+picks a garrison kind (`LRSS_Garrison` for 0 and 2, `SRSS` 1, `IF` 3,
+`Carrier` 4, `Recon` 6), and the task force guards the system (kind 2).
+Otherwise its mission ends (`0x49a340`): the ships go back to the empire
+and the task force is marked finished (`+0x75`). The port records the
+garrison case by clearing the order and keeping the task force; guarding
+is not ported yet.
+
 ## Still open
 
+- Whether the planet's own owner byte (`+0x14`) is set by the first pod
+  that lands or later; the port sets the owner at once, so a second
+  colony ship in the same task force fails.
 - The empire size settings (`+0x210`), the transport path (`0x5a3190`)
   and the run-time flag at `0x97a10c` (0 in a new game).
 - What `0x5be1d0` tests, and what the order 64 flag at `tFlotilla`

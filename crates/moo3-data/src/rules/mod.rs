@@ -35,7 +35,7 @@ use crate::mob::MobArchive;
 use crate::sheet::Spreadsheet;
 
 pub use dea::DeaTables;
-pub use fleet::{StartingShips, TaskForceRules};
+pub use fleet::{Colonists, StartingShips, TaskForceRules};
 pub use galaxy::GalaxyConfiguration;
 pub use government::GovernmentTables;
 pub use habitability::SpeciesHabitability;
@@ -146,6 +146,7 @@ impl RuleSet {
             modifier_scale: modifier_scale::load(self)?,
             starting_ships: fleet::load_start(self)?,
             task_forces: fleet::load_task_forces(self)?,
+            colonists: fleet::load_colonists(self)?,
             stars: starsheet::load(self)?,
             homeworlds: homeworld::load(self)?,
             specials: specials::load(self)?,
@@ -181,6 +182,8 @@ pub struct GameRules {
     pub starting_ships: StartingShips,
     /// Task force sizes and which ships fit each mission.
     pub task_forces: TaskForceRules,
+    /// Population colony and outpost ships land with (`MilitaryAI.txt`).
+    pub colonists: Colonists,
     /// Star and planet generation tables.
     pub stars: StarSheet,
     /// Starting planets.

@@ -48,6 +48,10 @@ pub struct Design {
     /// Speed between stars (design `+0x90`, the fifth cached total); 0
     /// for ships without a warp drive.
     pub warp_speed: Fixed,
+    /// Colony pods: the design's `  Colony` tag total (`0x49f2e0`).
+    pub colony_pods: i64,
+    /// Outpost pods: the design's ` Outpost` tag total (`0x49f330`).
+    pub outpost_pods: i64,
 }
 
 impl Design {
@@ -57,8 +61,41 @@ impl Design {
             kind: HullKind::from_code(d.hull_style_code.as_str()),
             mission: d.mission,
             warp_speed: Fixed::from_raw(d.totals[4].0),
+            colony_pods: tag_total(d, b"  Colony"),
+            outpost_pods: tag_total(d, b" Outpost"),
         }
     }
+}
+
+/// `0x49ec80`: a tag's total over a design's items. Each item's value for
+/// the tag counts once per copy of the item; `*` multiplies the running
+/// total, anything else adds to it. The total is truncated to a whole
+/// number. 0 when no item has the tag.
+fn tag_total(d: &moo3_data::ShipDesign, tag: &[u8; 8]) -> i64 {
+    use moo3_data::ships::Item;
+    let mut total: Option<Fixed> = None;
+    for c in &d.items {
+        let standard = match &c.item {
+            Item::Weapon(w) => &w.standard,
+            Item::Empty(s) | Item::Standard(s) => s,
+            Item::Engine { standard, .. }
+            | Item::Shield { standard, .. }
+            | Item::ShieldSize { standard, .. }
+            | Item::Warp { standard, .. }
+            | Item::MissileRack { standard, .. } => standard,
+            Item::FighterChassis(f) => &f.standard,
+            _ => continue,
+        };
+        for m in standard.modifiers.iter().filter(|m| m.target.0 == *tag) {
+            let v = Fixed::from_raw(m.value.0) * Fixed::from_int(i64::from(standard.count));
+            total = Some(match total {
+                None => v,
+                Some(t) if m.op == b'*' => t * v,
+                Some(t) => t + v,
+            });
+        }
+    }
+    total.map_or(0, Fixed::trunc)
 }
 
 impl StableHash for Design {
@@ -67,6 +104,8 @@ impl StableHash for Design {
         h.u8(self.kind.code());
         h.u32(self.mission);
         h.value(&self.warp_speed);
+        h.i64(self.colony_pods);
+        h.i64(self.outpost_pods);
     }
 }
 
@@ -88,6 +127,7 @@ pub struct FleetRules {
     pub start_task_forces: Vec<StartTaskForce>,
     pub task_forces: TaskForceRules,
     pub travel: crate::travel::TravelCosts,
+    pub colonists: crate::colonize::Colonists,
 }
 
 impl FleetRules {
@@ -109,6 +149,7 @@ impl FleetRules {
             start_task_forces: rules.starting_ships.task_forces.clone(),
             task_forces: rules.task_forces.clone(),
             travel: crate::travel::TravelCosts::from_data(&rules.star_lanes.speed),
+            colonists: crate::colonize::Colonists::from_data(&rules.colonists),
         }
     }
 
@@ -140,11 +181,14 @@ pub struct Ship {
     pub design: u16,
     pub star: StarId,
     pub task_force: Option<TaskForceId>,
+    /// Gone for good: landed as a colony or outpost. Its id is not reused.
+    pub gone: bool,
 }
 
 impl StableHash for Ship {
     fn stable_hash(&self, h: &mut StateHasher) {
         h.value(&self.id);
+        h.bool(self.gone);
         h.value(&self.owner);
         h.u32(u32::from(self.design));
         h.value(&self.star);
@@ -201,6 +245,11 @@ pub struct TaskForce {
     pub travel: Option<crate::travel::Leg>,
     /// Stars still to go to, after the one it is heading for (orders 64).
     pub route: Vec<StarId>,
+    /// The planet it is to settle when it gets there (order 73, mission
+    /// `1`): its star and orbit.
+    pub colonize: Option<(StarId, u8)>,
+    /// Its mission is over (`0x49a340`): its ships went back to the empire.
+    pub disbanded: bool,
 }
 
 impl StableHash for TaskForce {
@@ -223,6 +272,15 @@ impl StableHash for TaskForce {
             None => h.bool(false),
         }
         h.value(&self.route);
+        match self.colonize {
+            Some((star, orbit)) => {
+                h.bool(true);
+                h.value(&star);
+                h.u8(orbit);
+            }
+            None => h.bool(false),
+        }
+        h.bool(self.disbanded);
     }
 }
 
@@ -465,6 +523,7 @@ pub fn give_starting_ships(
                 design: index,
                 star: home,
                 task_force: None,
+                gone: false,
             });
         }
     }
@@ -523,6 +582,8 @@ pub fn form_starting_task_forces(rules: &FleetRules, fleets: &mut Fleets, empire
                 rings,
                 travel: None,
                 route: Vec::new(),
+                colonize: None,
+                disbanded: false,
             });
         }
     }
@@ -582,6 +643,8 @@ mod tests {
             kind,
             mission,
             warp_speed: Fixed::ZERO,
+            colony_pods: 0,
+            outpost_pods: 0,
         };
         vec![
             d("Fighter", HullKind::Star, 0),
@@ -601,6 +664,7 @@ mod tests {
                 design: d,
                 star: StarId(0),
                 task_force: None,
+                gone: false,
             })
             .collect()
     }
@@ -617,6 +681,8 @@ mod tests {
                 kind: HullKind::Star,
                 mission: 0,
                 warp_speed: Fixed::ZERO,
+                colony_pods: 0,
+                outpost_pods: 0,
             }),
             count: 1,
             species,
@@ -707,6 +773,8 @@ mod tests {
                 kind: HullKind::Star,
                 mission: 0,
                 warp_speed: Fixed::ZERO,
+                colony_pods: 0,
+                outpost_pods: 0,
             });
         }
         let mut rules = rules();

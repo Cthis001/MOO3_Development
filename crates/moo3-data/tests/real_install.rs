@@ -312,6 +312,9 @@ fn government_tables_load() {
         tf.missions[6].ships[8], 1,
         "colony forces take colony ships"
     );
+    assert_eq!(g.colonists.colony[0], 1.1, "a pod lands 1.1 on a paradise");
+    assert_eq!(g.colonists.colony[7], 0.35);
+    assert_eq!(g.colonists.outpost[3], 0.05);
     let atmo = g
         .tech
         .applications

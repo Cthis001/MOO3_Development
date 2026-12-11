@@ -70,6 +70,14 @@ pub enum Command {
         task_force: TaskForceId,
         star: Option<StarId>,
     },
+    /// Send a task force to settle the planet at `orbit` of `star` (order
+    /// 73 with mission 1). Its colony and outpost ships land at the end of
+    /// a turn it is there.
+    Colonize {
+        task_force: TaskForceId,
+        star: StarId,
+        orbit: u8,
+    },
 }
 
 impl Command {
@@ -83,6 +91,7 @@ impl Command {
             Self::SetSchoolSlider { .. } => 5,
             Self::SetFieldSlider { .. } => 6,
             Self::AddWaypoint { .. } => 7,
+            Self::Colonize { .. } => 8,
         }
     }
 }
@@ -183,6 +192,15 @@ impl CommandBuffer {
                         w.extend(s.0.to_le_bytes());
                     }
                 }
+                Command::Colonize {
+                    task_force,
+                    star,
+                    orbit,
+                } => {
+                    w.extend(task_force.0.to_le_bytes());
+                    w.extend(star.0.to_le_bytes());
+                    w.push(*orbit);
+                }
             }
         }
         w
@@ -243,6 +261,11 @@ impl CommandBuffer {
                     };
                     Command::AddWaypoint { task_force, star }
                 }
+                8 => Command::Colonize {
+                    task_force: TaskForceId(r.u32()?),
+                    star: StarId(r.u32()?),
+                    orbit: r.u8()?,
+                },
                 t => return Err(r.err_at(at, format!("unknown command tag {t}"))),
             };
             commands.push(command);
@@ -361,6 +384,11 @@ mod tests {
         .push(Command::AddWaypoint {
             task_force: TaskForceId(3),
             star: None,
+        })
+        .push(Command::Colonize {
+            task_force: TaskForceId(3),
+            star: StarId(17),
+            orbit: 4,
         });
         b
     }

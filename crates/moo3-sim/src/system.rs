@@ -105,6 +105,9 @@ pub struct Planet {
     pub tax_rate: Fixed,
     /// The colony's own money and spending.
     pub budget: crate::spending::Budget,
+    /// The region an outpost ship settled (planet `+0x1a8`); a planet
+    /// takes one outpost.
+    pub outpost: Option<u8>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -433,6 +436,7 @@ impl StarSystem {
                 economy: Ledger::default(),
                 tax_rate: Fixed::ZERO,
                 budget: Default::default(),
+                outpost: None,
             });
         }
         Some(system)
@@ -482,6 +486,13 @@ impl StableHash for Planet {
         h.value(&self.economy);
         h.value(&self.tax_rate);
         h.value(&self.budget);
+        match self.outpost {
+            Some(r) => {
+                h.bool(true);
+                h.u8(r);
+            }
+            None => h.bool(false),
+        }
     }
 }
 
@@ -617,6 +628,7 @@ impl Planet {
             economy: Ledger::default(),
             tax_rate: Fixed::ZERO,
             budget: Default::default(),
+            outpost: None,
         }
     }
 }
