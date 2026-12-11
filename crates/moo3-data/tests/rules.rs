@@ -23,7 +23,7 @@ fn fixture_rules() -> RuleSet {
 #[test]
 fn loads_every_sheet_from_archive() {
     let rules = fixture_rules();
-    assert_eq!(rules.len(), 9);
+    assert_eq!(rules.len(), 10);
     assert!(rules.sheet("starlane").is_some());
     assert!(rules.sheet("StarLane.txt").is_some());
     let hab = rules.sheet("habitability").unwrap();
@@ -175,4 +175,47 @@ RowHeadingsStart\n0\t100\tlots\t50\nTableEnd\n";
 fn missing_file_is_reported() {
     let err = RuleSet::default().game_rules().unwrap_err().to_string();
     assert!(err.contains("GalaxyConfigurations"), "{err}");
+}
+
+#[test]
+fn dea_tables_read_like_the_original() {
+    use moo3_core::Fixed;
+    let d = fixture_rules().game_rules().unwrap().dea;
+    let f = |v: &str| Fixed::parse_decimal(v).unwrap();
+    // Rows the file lacks stay 0.
+    assert_eq!(d.mineral_terrain[2], [2, 3, 4]);
+    assert_eq!(d.mineral_terrain[3], [0, 0, 0]);
+    assert_eq!(d.fertility_terrain[3], [6, 3, 0]);
+    assert_eq!(d.mine_efficiency, [1, 2, 3, 5, 7, 9]);
+    assert_eq!(d.ecosystem[4], [Fixed::ONE, Fixed::from_int(8)]);
+    assert_eq!(d.fertility_efficiency[8], Fixed::from_int(6));
+    // Per-area tables stop before Spaceport.
+    assert_eq!(d.population_req[0], [Fixed::ONE, Fixed::from_int(5)]);
+    assert_eq!(d.population_req.len(), 7);
+    assert_eq!(d.base_capacity[6], [17, 7]);
+    assert_eq!(d.base_cost, [10, 20, 30, 40, 50, 60, 70]);
+    assert_eq!(d.factory_conversion[1], [f("2.5"), Fixed::from_int(5)]);
+    assert_eq!(d.base_value("Value3"), Some(f("1.5")));
+    assert_eq!(d.base_values.len(), 24);
+    assert_eq!(d.gov_dim_ret[2], f("0.9"));
+    assert_eq!(d.rec_dim_ret[0], [Fixed::ONE; 4]);
+    assert_eq!(d.gov_tax_money[1], [1, 3, 5, 7, 9].map(Fixed::from_int));
+    // Outreach is never read.
+    assert_eq!(d.mil_dea.len(), 3);
+    assert_eq!(
+        d.mil_dea[1],
+        [0, 1, 2, 3, 4].map(|i| Fixed::from_ratio(i, 2).unwrap())
+    );
+    assert_eq!(d.rec_dea[1], [0, 2, 4, 6].map(Fixed::from_int));
+    assert_eq!(d.gravity_effects[0], [0, 1, 2, 2, 2]);
+    assert_eq!(d.gravity_penalties[2], [f("0.6"), f("1.2")]);
+    assert_eq!(d.unrest_penalties[4], f("0.5"));
+    assert_eq!(d.port_distance[3], [f("0.25"); 12]);
+    assert_eq!(d.pollution[19][1], Fixed::from_int(19));
+    assert_eq!(d.overdrive_production.len(), 8);
+    assert_eq!(
+        d.overdrive_production[7],
+        [7, 8, 9, 10, 11].map(Fixed::from_int)
+    );
+    assert_eq!(d.overdrive_research[1][0], Fixed::from_int(2));
 }

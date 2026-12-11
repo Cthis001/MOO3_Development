@@ -10,6 +10,7 @@
 //! values turned into `Option`, and an error naming the file, table, row
 //! and column when the data does not fit.
 
+pub mod dea;
 pub mod galaxy;
 pub mod habitability;
 pub mod homeworld;
@@ -29,6 +30,7 @@ use crate::error::{DataError, Result};
 use crate::mob::MobArchive;
 use crate::sheet::Spreadsheet;
 
+pub use dea::DeaTables;
 pub use galaxy::GalaxyConfiguration;
 pub use habitability::SpeciesHabitability;
 pub use homeworld::Homeworlds;
@@ -137,6 +139,7 @@ impl RuleSet {
             specials: specials::load(self)?,
             start: start::load(self)?,
             population: population::load(self)?,
+            dea: dea::load(self)?,
         })
     }
 }
@@ -167,6 +170,8 @@ pub struct GameRules {
     pub start: HomeworldSelection,
     /// Population limits and growth.
     pub population: PopulationTables,
+    /// Planet economy areas.
+    pub dea: DeaTables,
 }
 
 /// `-1` is the tables' "not set" marker.
