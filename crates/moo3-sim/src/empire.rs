@@ -67,6 +67,9 @@ pub struct Empire {
     pub oppression: i64,
     /// Money in hand, in AU.
     pub treasury: i64,
+    /// Research points this turn (empire `+0x110`): what its planets
+    /// bought.
+    pub research: i64,
 }
 
 impl StableHash for Empire {
@@ -80,6 +83,7 @@ impl StableHash for Empire {
         h.value(&self.taxes);
         h.i64(self.oppression);
         h.i64(self.treasury);
+        h.i64(self.research);
         match self.home {
             Some(s) => {
                 h.bool(true);

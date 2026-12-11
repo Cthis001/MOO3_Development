@@ -1,0 +1,219 @@
+//! A planet's own budget and what it buys (planet slot 45, `0x69be90`):
+//! the planet keeps the tax it raises at its own rate, splits a budget
+//! across seven spending categories, and buys research in price tiers.
+//! See `docs/reverse-engineering/economy-turn.md`.
+//!
+//! Ported so far: the budget from the planet's income and balance, the
+//! split, and research. Build queues, the military, pollution clean-up
+//! and the planet's transfers are not built yet, so they spend nothing.
+
+use moo3_core::{Fixed, StableHash, StateHasher};
+
+/// Spending categories (colony `+0x90`, one 16-bit share each).
+pub const CATEGORIES: usize = 7;
+/// The research category.
+pub const RESEARCH: usize = 5;
+/// The shares a new colony starts with, in thousandths (`0x6923c0`).
+pub const DEFAULT_SHARES: [u16; CATEGORIES] = [80, 180, 180, 180, 80, 180, 0];
+/// Price tiers (`OverDriveRsch` columns); the last takes whatever is left.
+const TIERS: usize = 8;
+
+/// A colony's money (colony `+0x88` and planet `+0x30`) and spending
+/// settings.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Budget {
+    /// Money the planet holds (colony `+0x88`); negative is debt.
+    pub balance: i64,
+    /// The tax the planet raised at its own rate last turn (planet
+    /// `+0x30`, through slot 41 to itself).
+    pub income: i64,
+    /// Spending shares by category, in thousandths (order 6).
+    pub shares: [u16; CATEGORIES],
+    /// Research points bought this turn (colony `+0x1d0`).
+    pub research_points: i64,
+}
+
+impl Default for Budget {
+    fn default() -> Self {
+        Self {
+            balance: 0,
+            income: 0,
+            shares: DEFAULT_SHARES,
+            research_points: 0,
+        }
+    }
+}
+
+impl StableHash for Budget {
+    fn stable_hash(&self, h: &mut StateHasher) {
+        h.i64(self.balance);
+        h.i64(self.income);
+        for s in self.shares {
+            h.u32(u32::from(s));
+        }
+        h.i64(self.research_points);
+    }
+}
+
+/// Money the planet can spend (slot 246, `0x69f940`): its balance, plus
+/// its income capped at twice its gross product plus the balance (slot
+/// 247). The budget to split (slot 245) is this less fixed costs (slot
+/// 187: assigned amounts and pollution clean-up) and a transfer (slot
+/// 184), which are not ported yet and are 0 here.
+pub fn available(b: &Budget, gross_product: i64) -> i64 {
+    let cap = gross_product.saturating_mul(2).saturating_add(b.balance);
+    b.income.min(cap).saturating_add(b.balance)
+}
+
+/// What each category gets from a budget (slot 363, `0x69a410`): `budget
+/// x share / 1000`, as the original's unsigned 32-bit arithmetic does.
+/// Nothing when the budget is under 1. Research gets nothing without
+/// research capacity.
+pub fn split(budget: i64, shares: &[u16; CATEGORIES], research_capacity: i64) -> [i64; CATEGORIES] {
+    let mut out = [0; CATEGORIES];
+    if budget < 1 {
+        return out;
+    }
+    let b = budget as u32;
+    for (k, o) in out.iter_mut().enumerate().take(RESEARCH + 1).skip(1) {
+        *o = i64::from(b.wrapping_mul(u32::from(shares[k])) / 1000);
+    }
+    if research_capacity == 0 {
+        out[RESEARCH] = 0;
+    }
+    out
+}
+
+/// The research price of a tier at an achievement level (`0x667e00`):
+/// `OverDriveRsch[tier][level]`. A level past the table's rows reads the
+/// last row (the original takes the row count from `OverDriveProd`'s
+/// first column; both tables have the same rows).
+pub fn tier_price(table: &[Vec<Fixed>], tier: usize, level: usize) -> Fixed {
+    match table.get(tier) {
+        Some(col) if !col.is_empty() => col[level.min(col.len() - 1)],
+        _ => Fixed::from_int(tier as i64),
+    }
+}
+
+/// `money / price`, truncated, as `0x6f4cc0` divides: the money is shifted
+/// up through a 32-bit register, so only its low 16 bits survive.
+fn points_for(money: i64, price: Fixed) -> i64 {
+    if price.raw() == 0 {
+        return 0;
+    }
+    let wide = (u64::from((money as u32) << 16) << 16) as i64;
+    Fixed::from_raw(wide / price.raw()).trunc()
+}
+
+/// Research points `money` buys at a planet with `capacity` research
+/// (slot 367, `0x6a1490`). Each tier sells up to the capacity at its
+/// price; tiers 0 to 6 take at most what that costs, and the last tier
+/// takes all that is left.
+pub fn buy_research(table: &[Vec<Fixed>], level: usize, capacity: i64, money: i64) -> i64 {
+    if money == 0 || capacity < 1 {
+        return 0;
+    }
+    let mut left = money;
+    let mut total: i64 = 0;
+    let mut tier = 0;
+    while left > 0 {
+        let price = tier_price(table, tier, level);
+        let mut spend = left;
+        if tier < TIERS - 1 {
+            let full = (price * Fixed::from_int(capacity)).trunc();
+            if full <= left {
+                spend = full;
+            }
+        }
+        total += points_for(spend, price).min(capacity);
+        left -= spend;
+        tier = (tier + 1).min(TIERS - 1);
+    }
+    total
+}
+
+/// One turn of a planet's spending (slot 45): split the budget and buy
+/// research, then take what was spent from the balance. Returns the
+/// research points bought.
+pub fn spend(
+    b: &mut Budget,
+    gross_product: i64,
+    research_capacity: i64,
+    table: &[Vec<Fixed>],
+    level: usize,
+) -> i64 {
+    let budget = available(b, gross_product);
+    let parts = split(budget, &b.shares, research_capacity);
+    let points = buy_research(table, level, research_capacity, parts[RESEARCH]);
+    b.research_points = points;
+    b.balance = b.balance.saturating_sub(parts[RESEARCH]);
+    points
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn prices() -> Vec<Vec<Fixed>> {
+        // Base row only: 1, 2, 4 ... 128 AU a point.
+        (0..8).map(|t| vec![Fixed::from_int(1 << t)]).collect()
+    }
+
+    #[test]
+    fn budget_and_split() {
+        let b = Budget {
+            balance: 100,
+            income: 500,
+            ..Budget::default()
+        };
+        // Income capped at 2 x 150 + 100 = 400.
+        assert_eq!(available(&b, 150), 500);
+        assert_eq!(available(&b, 1000), 600);
+        let parts = split(1000, &DEFAULT_SHARES, 10);
+        assert_eq!(parts, [0, 180, 180, 180, 80, 180, 0]);
+        assert_eq!(split(1000, &DEFAULT_SHARES, 0)[RESEARCH], 0);
+        assert_eq!(split(0, &DEFAULT_SHARES, 10), [0; CATEGORIES]);
+        // 333 x 180 / 1000 = 59.94, truncated.
+        assert_eq!(split(333, &DEFAULT_SHARES, 10)[RESEARCH], 59);
+    }
+
+    #[test]
+    fn research_in_price_tiers() {
+        let t = prices();
+        // Capacity 10: the first 10 points cost 1 each, the next 10 cost 2.
+        assert_eq!(buy_research(&t, 0, 10, 10), 10);
+        assert_eq!(buy_research(&t, 0, 10, 20), 15);
+        assert_eq!(buy_research(&t, 0, 10, 30), 20);
+        assert_eq!(buy_research(&t, 0, 10, 0), 0);
+        assert_eq!(buy_research(&t, 0, 0, 50), 0);
+        // Past the levels the table has: the last row.
+        assert_eq!(tier_price(&t, 2, 9), Fixed::from_int(4));
+        // The last tier takes all that is left but still sells at most
+        // the capacity: 1+2+4+...+64 = 127 x 10 AU buy 70 points, then
+        // 10 000 AU at 128 each buy 78, capped at 10.
+        assert_eq!(buy_research(&t, 0, 10, 1270 + 10_000), 80);
+    }
+
+    #[test]
+    fn money_wraps_past_16_bits() {
+        let t = prices();
+        // 65 536 AU in the last tier divide as 0 (the original's shift).
+        assert_eq!(points_for(65_536, Fixed::ONE), 0);
+        assert_eq!(points_for(65_537, Fixed::ONE), 1);
+        assert_eq!(buy_research(&t, 0, 1_000_000, 70_000), 70_000 - 65_536);
+    }
+
+    #[test]
+    fn spending_takes_research_from_the_balance() {
+        let t = prices();
+        let mut b = Budget {
+            balance: 0,
+            income: 1000,
+            ..Budget::default()
+        };
+        let p = spend(&mut b, 1000, 100, &t, 0);
+        assert_eq!(p, 100 + 40);
+        assert_eq!(b.research_points, p);
+        assert_eq!(b.balance, -180);
+    }
+}

@@ -15,8 +15,8 @@ use moo3_data::rules::{GameRules, SpeciesHabitability};
 
 use crate::economy::{BaseValues, Conditions, Context, Species};
 use crate::government::{
-    oppression_unrest, planet_taxes, planet_unrest, starvation_unrest, tags as unrest_tags,
-    tax_unrest, update_unrest, viceroy_rate, TaxRates,
+    empire_taxes, oppression_unrest, planet_taxes, planet_unrest, starvation_unrest,
+    tags as unrest_tags, tax_unrest, update_unrest, viceroy_rate, TaxRates,
 };
 use crate::modifiers::{Combine, Entry, Modifiers};
 use crate::population::{
@@ -242,19 +242,30 @@ pub(crate) struct EmpireEconomy {
     pub oppression: i64,
 }
 
+/// What an empire's planets brought in this turn.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub(crate) struct EmpireIncome {
+    /// Tax at the empire rate, for the treasury.
+    pub taxes: i64,
+    /// Research points the planets bought.
+    pub research: i64,
+}
+
 /// One turn of every owned planet's economy (see `crate::economy`): the
-/// viceroy sets the planet's tax rate, each region's unrest is updated,
-/// the planet produces, and it pays taxes. Returns each empire's tax
-/// income, by slot. The only modifiers so far are the race's own, unrest
-/// and the unrest states' effects.
+/// planet spends its budget (buying research), the viceroy sets the
+/// planet's tax rate, each region's unrest is updated, the planet
+/// produces, and it raises taxes for itself and the empire. Returns each
+/// empire's income, by slot. The only modifiers so far are the race's own,
+/// unrest and the unrest states' effects.
 pub(crate) fn produce(
     rules: &RaceRules,
     systems: &mut [Option<StarSystem>],
     empires: &[EmpireEconomy],
     rng: &mut GameRng,
-) -> Vec<i64> {
+) -> Vec<EmpireIncome> {
     let tables = &rules.population;
-    let mut income = vec![0i64; empires.len()];
+    let mut income = vec![EmpireIncome::default(); empires.len()];
+    let mut gross = vec![0i64; empires.len()];
     for planet in systems.iter_mut().flatten().flat_map(|s| &mut s.planets) {
         let Some((slot, empire)) = planet
             .owner
@@ -266,6 +277,15 @@ pub(crate) fn produce(
         let Some(info) = rules.race(empire.race) else {
             continue;
         };
+        // Planet slot 45 runs at the start of the turn (empire slot 76),
+        // on last turn's figures. No research achievements yet: level 0.
+        income[slot].research += crate::spending::spend(
+            &mut planet.budget,
+            planet.economy.gross_product,
+            planet.economy.research.trunc(),
+            &rules.dea.overdrive_research,
+            0,
+        );
         let gov = &rules.government;
         let rate = viceroy_rate(
             gov,
@@ -337,7 +357,13 @@ pub(crate) fn produce(
             },
         };
         planet.economy = crate::economy::planet_ledger(&cx, planet);
-        income[slot] += planet_taxes(planet.economy.gross_product, planet.tax_rate, &mods);
+        let own = planet_taxes(planet.economy.gross_product, planet.tax_rate, &mods);
+        planet.budget.income = own;
+        planet.budget.balance = planet.budget.balance.saturating_add(own);
+        gross[slot] += planet.economy.gross_product;
+    }
+    for ((i, g), e) in income.iter_mut().zip(gross).zip(empires) {
+        i.taxes = empire_taxes(g, e.taxes.empire);
     }
     income
 }

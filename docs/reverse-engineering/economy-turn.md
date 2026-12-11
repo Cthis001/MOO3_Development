@@ -249,16 +249,91 @@ zero; the port takes the race as fed. No shipped race has both at 0.
 
 ## Planet spending (planet slot 45, `0x69be90`)
 
-A first look only. Each turn the planet reads seven spending shares (planet
-slot 250, `+0x3e8`, one 16-bit value per category, the planet economy
-sliders set by order 6) and splits its budget across them (slot 363,
-`+0x5ac`). Five categories are read back (slot 251), and categories 1 to 3
-are capped together by the planet's available AU (slot 246). Research
-spending ends up in colony `+0x1d0` (via slot 354, `+0x588`), which the
-planet production step copies into ledger `+0x58`, and from there into the
-empire's research points (empire `+0x110`) in the empire's economic turn.
-The planet's spending is then taken from the owner (owner slot 288 with a
-negative amount). Building queues (slots 283 to 285) are paid here too.
+Each turn a planet with a colony splits a budget across seven spending
+categories and pays for them. The colony offsets below are from the
+colony object (planet `+0x15c`); its ledger starts at `+0xd0`.
+
+**The budget.**
+
+| Slot | What | Value |
+|---|---|---|
+| 247 (`0x69f980`) | income cap | `min(planet +0x30, slot 248 + balance)` |
+| 248 (`0x69f9f0`) | twice the gross product | `2 x planet slot 37 (+0x34)`, 0 without an owner |
+| 246 (`0x69f940`) | money available | `slot 247 + balance` |
+| 245 (`0x69f8f0`) | the budget to split | `slot 246 - slot 187 - slot 184` |
+| 187 (`0x69a0f0`) | fixed costs | four 16-bit values at colony `+0xa0` to `+0xa6`, plus slot 132 (`0x6a0c80`, pollution clean-up: pollution / (1 + `PolluCln`) x planet `+0x28` x `mMaintAU`) |
+| 184 (`0x6995a0`) | a transfer | colony `+0xb0` when the flag at `+0xac` is set |
+
+The balance is colony `+0x88`. Planet slot 288 (`0x69c870`) adds to it;
+slot 45 ends by taking everything spent from it. A negative balance pays
+interest: `0x6ad060` sets colony `+0x8c = balance x` the owner's rate
+(empire slot 293) and adds it (not ported yet).
+
+**A planet funds itself.** A planet's tax recipient (`+0x1c`, used by slot
+41) is the planet itself: the planet's set-up (`0x693500`) points it there.
+So the tax a planet raises at its own rate goes to its own slot 288 (its
+balance) and its own `+0x30`, which is this turn's income for slot 247.
+The empire's treasury gets only the empire rate (see
+[`government-unrest-research.md`](government-unrest-research.md)).
+`+0x30` is zeroed by `0x6b44f0` and `0x6b5010`.
+
+**The split** (slot 363, `0x69a410`). The shares are seven 16-bit values
+at colony `+0x90` (slot 250), in thousandths, set by order 6. A new
+colony (`0x6923c0`) starts with 80, 180, 180, 180, 80, 180 and 0; the
+constants for categories 0 and 6 (`0x95f948`, `0x95f960`) are 0. With the
+budget `B` (slot 245) above 0, category `k` (1 to 5) gets `B x share[k] /
+1000` (unsigned, truncated); 0 and 6 come from two constants. Categories 1
+to 3 are build queues (slots 283 to 285 measure what each still needs):
+they are bought in the eight `OverDriveProd` price tiers (below) from the
+planet's industry, and any category whose queue is empty is set aside as
+unspent. Category 4 is capped by slot 122's value, category 5 is research
+and is set aside when slot 182 (research capacity) is 0. The function
+returns the total; the unspent amounts go back to slot 45.
+
+**Back in slot 45.** It reads the five amounts actually assigned (slot
+251, colony `+0x9e`), caps categories 1 to 3 together by the money
+available (slot 246), reissues smaller orders (slot 322) when a category
+gets more than 10 below its share, pays the military and the build queues,
+then buys research:
+
+**Research** (slot 354, `0x69b540`, which calls slot 367, `0x6a1490`).
+The research capacity `C` is slot 182: colony `+0x100`, that is ledger
+`+0x30`, truncated. The money `M` is category 5. In tiers `t = 0, 1, ...`
+(stopping at 7):
+
+1. `p = OverDriveRsch[t][level]`, where the level is planet slot 368:
+   `round(add sum of OverRsch)`, capped to the table's last row. At level
+   0 the prices are 1, 2, 4, ..., 128 AU per point.
+2. Spend `s = min(M, trunc(C x p))` (tier 7 takes all that is left).
+3. Points bought: `min(C, trunc(s / p))`, where the division widens `s`
+   from a 32-bit value shifted left by 16, so amounts of 65536 AU or more
+   wrap (a quirk of the original).
+4. `M -= s`.
+
+So each tier sells up to the planet's research capacity, at doubling
+prices.
+
+**When.** Slot 45 runs for every planet near the end of empire slot 76
+(`0x6777c0`, through `0x6b5270`), at the start of the turn right after
+orders, so it works on last turn's income, gross product and research
+capacity. Production and taxes come later, in aging.
+
+**Ported** in `crates/moo3-sim/src/spending.rs`: the planet's balance and
+income, the budget (slot 246; the fixed costs of slot 187 and the
+transfer of slot 184 are not ported, and are 0 for a new colony apart
+from pollution clean-up), the split, and the research purchase. Build
+queues, the military, category 4 and pollution clean-up spend nothing
+yet. The empire's research points are what its planets bought, at least
+0; the empire's research share (`+0x678`, set by an order, 0 at the
+start), `0x6775a0` and `AddReseE` are not ported. The total goes to colony `+0x1d0` (ledger `+0x100`); production
+carries it into the ledger the empire sums, and the empire's research
+points (`+0x110`, empire slot 77, `0x673a20`) are that sum, less a share
+(empire `+0x678`), plus `0x6775a0` and the `AddReseE` modifiers, at least
+the constant at `0x92632c`.
+
+`OverDriveProd` and `OverDriveRsch` are the last two tables in
+`DEATables`: columns are tiers (`1to1` to `8to1`), rows are achievement
+levels (`Base`, then 1 to 4), read by `0x667d80` and `0x667e00`.
 
 ## Still open
 
@@ -268,6 +343,6 @@ negative amount). Building queues (slots 283 to 285) are paid here too.
   empire turn: slot 25 and how the treasury is spent. Tax rates are
   answered in
   [`government-unrest-research.md`](government-unrest-research.md).
-- Planet spending in full (above), which research points depend on.
+- The rest of planet spending: build queues, the military, pollution clean-up, debt interest.
 - The tag scopes passed to the modifier lookup (`0x667cb0`): planet,
   empire and race sources, and which areas pass "include inactive".

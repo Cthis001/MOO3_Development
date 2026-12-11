@@ -270,20 +270,36 @@ pub fn planet_unrest(regions: &[Region]) -> Fixed {
         .fold(Fixed::ZERO, |a, u| if u > a { u } else { a })
 }
 
-/// What a planet pays in taxes this turn (`tPlanet` slot 41, `0x6b4ab0`):
-/// its gross product times its own tax rate, times the collection
-/// multipliers, truncated. The original also taxes a second planet value
-/// (planet `+0x38`, the sum of its children's slot 23) the same way; a
-/// planet has no children yet, so it is 0 here.
+/// What a planet raises in taxes at its own rate this turn (`tPlanet`
+/// slot 41, `0x6b4ab0`): its gross product times its own tax rate, times
+/// the collection multipliers, truncated. A planet's tax recipient
+/// (`+0x1c`) is the planet itself (`0x693500`), so this goes to its own
+/// balance. The original also taxes a second planet value (planet
+/// `+0x38`) the same way; it is 0 for a planet.
 pub fn planet_taxes(gross_product: i64, rate: Fixed, mods: &Modifiers) -> i64 {
     let base = Fixed::from_raw(gross_product.saturating_mul(rate.raw()));
     let mul = mods.mul(tags::PLANET_COLLECTION) * mods.mul(tags::COLLECTION);
     (base * mul).trunc()
 }
 
+/// What the empire raises at the empire rate (empire slot 41,
+/// `0x678350`): its children's gross product summed down to the planets
+/// (`0x6b49a0`), times the rate, rounded, into the treasury. The system
+/// rate's tax goes to the systems, which have no budget yet.
+pub fn empire_taxes(gross_product: i64, rate: Fixed) -> i64 {
+    Fixed::from_raw(gross_product.saturating_mul(rate.raw())).round()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn empire_tax_rounds() {
+        // 1000 x 0.1149 (raw 7530) = 114.9, rounded.
+        assert_eq!(empire_taxes(1000, Fixed::from_raw(7530)), 115);
+        assert_eq!(empire_taxes(0, Fixed::from_raw(7530)), 0);
+    }
 
     fn tables() -> GovernmentTables {
         let mut prefs = [0; GOVERNMENTS];
