@@ -15,6 +15,7 @@ pub mod command;
 pub mod economy;
 pub mod empire;
 pub mod fleet;
+pub mod fog;
 pub mod galaxy;
 pub mod government;
 pub mod homeworld;

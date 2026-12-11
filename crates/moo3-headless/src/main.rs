@@ -251,6 +251,13 @@ fn main() -> ExitCode {
                 ships.iter().filter(|s| s.task_force.is_some()).count(),
                 forces.join(", ")
             );
+            let explored = (0..state.galaxy.stars.len())
+                .filter(|&i| state.fog.is_explored(e.id, moo3_core::StarId(i as u32)))
+                .count();
+            println!(
+                "    explored: {explored} of {} stars",
+                state.galaxy.stars.len()
+            );
         }
     }
     println!(

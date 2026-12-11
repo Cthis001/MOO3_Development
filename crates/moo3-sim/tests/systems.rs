@@ -133,7 +133,7 @@ fn golden_systems() {
     assert_eq!(h, GOLDEN, "generation changed: {h:#x}");
 }
 
-const GOLDEN: u64 = 0x53fc_40b1_1294_06d3;
+const GOLDEN: u64 = 0xbabc_9a03_e4bd_ad93;
 
 /// On the shipped tables, when `MOO3_INSTALL_DIR` points at an install:
 /// every roll lands on a table entry and the spread looks like the game's.
@@ -901,4 +901,86 @@ fn real_design_order() {
     assert_eq!(d.name, "Colony Ship");
     assert_eq!((d.mission, d.colony_pods), (8, 1));
     assert_eq!(d.cost, moo3_core::Fixed::from_int(925));
+}
+
+/// Fog of war: an empire starts with its home system explored and its
+/// homeworld in full view, and a task force that reaches another star
+/// explores it at the end of that turn.
+#[test]
+fn task_forces_explore_what_they_reach() {
+    use moo3_sim::fog::Scan;
+    use moo3_sim::{Command, CommandBuffer, Controller, EmpireSetup, GameState, Issuer};
+    let config = fleet_config();
+    let setups: Vec<_> = (0..2)
+        .map(|i| EmpireSetup {
+            name: format!("E{i}"),
+            controller: Controller::Human,
+            start: Default::default(),
+            race: 0,
+        })
+        .collect();
+    let mut s = GameState::with_empires(5, &config, &setups);
+    let me = s.empires[0].id;
+    let them = s.empires[1].id;
+    let home = s.empires[0].home.unwrap();
+    assert!(s.fog.is_explored(me, home));
+    assert!(!s.fog.is_explored(them, home));
+    let system = s.galaxy.systems[home.0 as usize].as_ref().unwrap();
+    for p in &system.planets {
+        let want = if p.owner == Some(me) {
+            Scan::Full
+        } else {
+            Scan::Surface
+        };
+        assert_eq!(moo3_sim::fog::scan(p, me), want);
+        assert_eq!(moo3_sim::fog::scan(p, them), Scan::None);
+    }
+    let (lane, next) = s
+        .galaxy
+        .lanes
+        .iter()
+        .enumerate()
+        .find_map(|(i, l)| {
+            (l.from == home)
+                .then_some((i, l.to))
+                .or((l.to == home).then_some((i, l.from)))
+        })
+        .unwrap();
+    // Scans only go up, and the vector grows to the empire's slot.
+    let mut p = system.planets[0].clone();
+    moo3_sim::fog::raise(&mut p, moo3_core::EmpireId(5), Scan::Full);
+    assert_eq!(p.scans.len(), 6);
+    moo3_sim::fog::raise(&mut p, moo3_core::EmpireId(5), Scan::Surface);
+    assert_eq!(moo3_sim::fog::scan(&p, moo3_core::EmpireId(5)), Scan::Full);
+    assert!(s.fog.knows_lane(me, lane));
+    assert!(!s.fog.is_explored(me, next));
+    let tf = s
+        .fleets
+        .task_forces
+        .iter()
+        .find(|t| t.owner == me)
+        .unwrap()
+        .id;
+    let mut b = CommandBuffer::new(Issuer::Empire(me), 0);
+    b.push(Command::AddWaypoint {
+        task_force: tf,
+        star: Some(next),
+    });
+    s.advance(&[b]);
+    for _ in 0..20 {
+        if s.fleets.task_forces[tf.0 as usize].travel.is_none() {
+            break;
+        }
+        s.advance_turn();
+    }
+    assert_eq!(s.fleets.task_forces[tf.0 as usize].star, next);
+    assert!(s.fog.is_explored(me, next));
+    assert!(!s.fog.is_explored(them, next));
+    // Both ends of the lane are now explored.
+    assert_ne!(s.fog.lanes[lane][1] & 1, 0);
+    if let Some(system) = &s.galaxy.systems[next.0 as usize] {
+        for p in &system.planets {
+            assert!(moo3_sim::fog::scan(p, me) >= Scan::Surface);
+        }
+    }
 }
