@@ -5,12 +5,15 @@
 use std::sync::Arc;
 
 use moo3_core::{EmpireId, Fixed, GameRng, StarId};
+use moo3_data::rules::dea::DeaTables;
 use moo3_data::rules::homeworld::{HomeworldKind, Homeworlds};
 use moo3_data::rules::population::PopulationTables;
 use moo3_data::rules::race::Race;
 use moo3_data::rules::starsheet::StarSheet;
 use moo3_data::rules::{GameRules, SpeciesHabitability};
 
+use crate::economy::{BaseValues, Conditions, Context, Species};
+use crate::modifiers::{Entry, Modifiers};
 use crate::population::{
     climate_class, growth, population_limit, CapModifiers, GrowthModifiers, Lifestyle,
 };
@@ -28,6 +31,9 @@ pub struct RaceRules {
     pub difficulty: usize,
     /// Smallest planet a homeworld replaces (`HomeworldSelection`).
     pub min_homeworld_size: u8,
+    /// Economy area tables (`DEATables`).
+    pub dea: DeaTables,
+    pub base_values: BaseValues,
 }
 
 // The race table's food columns are `f64`, but nothing compares them in a
@@ -43,6 +49,8 @@ impl RaceRules {
             population: rules.population.clone(),
             difficulty: difficulty.min(4),
             min_homeworld_size: rules.start.min_homeworld_size.clamp(0, 12) as u8,
+            dea: rules.dea.clone(),
+            base_values: BaseValues::new(&rules.dea),
         })
     }
 
@@ -191,5 +199,47 @@ pub(crate) fn grow(rules: &RaceRules, systems: &mut [Option<StarSystem>], races:
             );
             region.population = (region.population + g.delta).max(Fixed::ZERO);
         }
+    }
+}
+
+/// A percentage from the race table as a share.
+fn share(v: Option<f64>) -> Fixed {
+    Fixed::from_raw((v.unwrap_or(0.0) * 65536.0) as i64).div_int(100)
+}
+
+/// One turn of every owned planet's economy (see `crate::economy`). The
+/// only modifiers so far are the race's own.
+pub(crate) fn produce(rules: &RaceRules, systems: &mut [Option<StarSystem>], races: &[u8]) {
+    let tables = &rules.population;
+    for planet in systems.iter_mut().flatten().flat_map(|s| &mut s.planets) {
+        let Some(info) = planet
+            .owner
+            .and_then(|o| races.get(o.0 as usize))
+            .and_then(|&c| rules.race(c))
+        else {
+            continue;
+        };
+        let mods = Modifiers(
+            info.race
+                .modifiers
+                .iter()
+                .filter_map(Entry::from_data)
+                .collect(),
+        );
+        let cx = Context {
+            dea: &rules.dea,
+            base: &rules.base_values,
+            population: tables,
+            species: Species {
+                family: info.race.species,
+                class: climate_class(tables, &planet.body, info.habitability),
+                gravity: info.gravity,
+                bio_food: share(info.race.bio_food),
+                mineral_food: share(info.race.mineral_food),
+            },
+            mods: &mods,
+            conditions: Conditions::default(),
+        };
+        planet.economy = crate::economy::planet_ledger(&cx, planet);
     }
 }

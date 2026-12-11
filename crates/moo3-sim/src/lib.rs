@@ -11,10 +11,12 @@
 
 pub mod ai;
 pub mod command;
+pub mod economy;
 pub mod empire;
 pub mod galaxy;
 pub mod homeworld;
 pub mod lanes;
+pub mod modifiers;
 pub mod population;
 pub mod start;
 pub mod state;

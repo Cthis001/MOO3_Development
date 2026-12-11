@@ -144,6 +144,27 @@ fn main() -> ExitCode {
         .flat_map(|p| &p.body.regions)
         .fold(moo3_core::Fixed::ZERO, |a, r| a + r.population);
     println!("total population {population}");
+    for p in state
+        .galaxy
+        .systems
+        .iter()
+        .flatten()
+        .flat_map(|s| &s.planets)
+        .filter(|p| p.owner.is_some())
+    {
+        let e = &p.economy;
+        println!(
+            "  empire {}: food needed {} + {}, bio {}, minerals {}, research {}, industry wants {} minerals, rare {}",
+            p.owner.map_or(0, |o| o.0),
+            e.bio_food_needed,
+            e.mineral_food_needed,
+            e.bio,
+            e.minerals,
+            e.research,
+            e.industry_minerals_wanted,
+            e.rare
+        );
+    }
     println!(
         "finished at turn {} | state hash {:016x}",
         state.turn,

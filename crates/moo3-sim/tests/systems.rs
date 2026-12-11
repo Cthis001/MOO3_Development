@@ -133,7 +133,7 @@ fn golden_systems() {
     assert_eq!(h, GOLDEN, "generation changed: {h:#x}");
 }
 
-const GOLDEN: u64 = 0xb8d5_adf1_0664_9eeb;
+const GOLDEN: u64 = 0x41a1_ade1_11f2_fdb7;
 
 /// On the shipped tables, when `MOO3_INSTALL_DIR` points at an install:
 /// every roll lands on a table entry and the spread looks like the game's.
@@ -182,7 +182,7 @@ fn every_normal_star_gets_a_system() {
 /// Empires get a homeworld at their starting star, and its population grows
 /// towards the limit and stays there.
 #[test]
-fn homeworlds_placed_and_growing() {
+fn homeworlds_placed_growing_and_producing() {
     use moo3_sim::{Controller, EmpireSetup, GalaxyConfig, GameState, RaceRules};
     let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../moo3-data/tests/fixtures/spreadsheets");
@@ -242,5 +242,9 @@ fn homeworlds_placed_and_growing() {
         let limit = race.limit(&races.population, hw);
         let cap = (limit + limit.div_int(10)) * Fixed::from_int(hw.body.regions.len() as i64);
         assert!(after <= cap + Fixed::ONE, "{after} over {cap}");
+        // The template's economy areas are in place and the planet produces.
+        assert!(hw.body.regions.iter().any(|r| r.areas.iter().count() > 0));
+        assert!(hw.economy.minerals > Fixed::ZERO);
+        assert!(hw.economy.research > Fixed::ZERO);
     }
 }
