@@ -152,6 +152,7 @@ impl GameState {
                 taxes: TaxRates::default(),
                 oppression: 0,
                 treasury: 0,
+                research: 0,
             })
             .collect();
         let mut empires = empires;
@@ -260,7 +261,8 @@ impl GameState {
             let income =
                 crate::homeworld::produce(rules, &mut self.galaxy.systems, &economies, &mut rng);
             for (e, i) in self.empires.iter_mut().zip(income) {
-                e.treasury = e.treasury.saturating_add(i);
+                e.treasury = e.treasury.saturating_add(i.taxes);
+                e.research = i.research.max(0);
             }
         }
     }

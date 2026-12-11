@@ -133,7 +133,7 @@ fn golden_systems() {
     assert_eq!(h, GOLDEN, "generation changed: {h:#x}");
 }
 
-const GOLDEN: u64 = 0x2b77_294c_10c8_75cb;
+const GOLDEN: u64 = 0x3226_7960_6108_0e0b;
 
 /// On the shipped tables, when `MOO3_INSTALL_DIR` points at an install:
 /// every roll lands on a table entry and the spread looks like the game's.
@@ -250,9 +250,14 @@ fn homeworlds_placed_growing_producing_and_taxed() {
         assert!(hw.body.regions.iter().any(|r| r.areas.iter().count() > 0));
         assert!(hw.economy.minerals > Fixed::ZERO);
         assert!(hw.economy.research > Fixed::ZERO);
-        // The viceroy has raised the planet's tax rate, and it pays.
+        // The viceroy has raised the planet's tax rate. The planet keeps
+        // what it raises and buys research with it; the empire rate pays
+        // the treasury.
         assert!(hw.tax_rate > Fixed::ZERO);
         assert!(hw.tax_rate <= Fixed::from_int(45).div_int(100));
+        assert!(hw.budget.income > 0);
+        assert!(hw.budget.research_points > 0);
+        assert_eq!(e.research, hw.budget.research_points);
         assert!(e.treasury > 0);
     }
 }

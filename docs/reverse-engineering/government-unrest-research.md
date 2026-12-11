@@ -304,14 +304,22 @@ income = (gross_product x rate + other x rate)
   planet has no children in this sense, so it is 0 for planets so far.
 * Each product is the integer times the rate's raw value (`0x6f47f0`), so
   no rounding happens before the multipliers. The result is truncated.
-* It goes to the owner (`+0x1c`, an empire): appended to the empire's list
-  of incomes this turn (empire slot 288, `+0x274`) and added to empire
-  `+0x30`.
+* It goes to the unit's tax recipient (`+0x1c`): its slot 288 gets the
+  amount and its `+0x30` grows by it. **For a planet the recipient is the
+  planet itself** (`0x693500` sets `+0x1c` to the planet), so a planet's
+  own tax is its own budget (planet slot 288 adds it to colony `+0x88`;
+  see planet spending in [`economy-turn.md`](economy-turn.md)). PR #30
+  sent it to the treasury; that was wrong and is fixed.
 
 The empire's own slot 41 (`0x678350`) does the same for its children,
 then sets `+0x30 = round(+0x34 x empire rate) + round(+0x38 x empire
 rate)` and passes it to empire slot 276 (`+0x9c += amount`, the
-treasury). Which units are the empire's children is not traced yet.
+treasury). `+0x34` is the sum of its children's slot 22 (`0x6b49a0`),
+which sums down the tree of sectors and systems to the planets' gross
+product, so the treasury gets `round(total gross product x empire
+rate)`; `+0x38` sums slot 23, which is 0 for planets. Ported as
+`empire_taxes`. The system rate's tax goes to each system's recipient,
+which is not traced; systems have no budget in the port yet.
 
 Tax rates are stored in thousandths: orders 4 and 5 divide their argument
 by 1000. Order 4 on a planet sets its colony's rate.

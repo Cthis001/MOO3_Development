@@ -154,7 +154,7 @@ fn main() -> ExitCode {
     {
         let e = &p.economy;
         println!(
-            "  empire {}: food needed {} + {}, bio {}, minerals {}, research {}, industry {}, gross product {}, tax rate {}, unrest {} (states {:?})",
+            "  empire {}: food needed {} + {}, bio {}, minerals {}, research {}, industry {}, gross product {}, tax rate {}, unrest {} (states {:?}), balance {}, income {}, research points {}",
             p.owner.map_or(0, |o| o.0),
             e.bio_food_needed,
             e.mineral_food_needed,
@@ -169,12 +169,15 @@ fn main() -> ExitCode {
                 .regions
                 .iter()
                 .map(|r| r.unrest_state)
-                .collect::<Vec<_>>()
+                .collect::<Vec<_>>(),
+            p.budget.balance,
+            p.budget.income,
+            p.budget.research_points
         );
     }
     for e in &state.empires {
         println!(
-            "  empire {}: {}, taxes empire {} system {} planet {}, treasury {}",
+            "  empire {}: {}, taxes empire {} system {} planet {}, treasury {}, research {}",
             e.id.0,
             moo3_sim::government::NAMES
                 .get(usize::from(e.government))
@@ -182,7 +185,8 @@ fn main() -> ExitCode {
             e.taxes.empire,
             e.taxes.system,
             e.taxes.planet,
-            e.treasury
+            e.treasury,
+            e.research
         );
     }
     println!(

@@ -103,6 +103,8 @@ pub struct Planet {
     /// The planet's own tax rate (colony `+0x80`), set by the viceroy or
     /// the player; 0 when the colony is made.
     pub tax_rate: Fixed,
+    /// The colony's own money and spending.
+    pub budget: crate::spending::Budget,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -430,6 +432,7 @@ impl StarSystem {
                 owner: None,
                 economy: Ledger::default(),
                 tax_rate: Fixed::ZERO,
+                budget: Default::default(),
             });
         }
         Some(system)
@@ -478,6 +481,7 @@ impl StableHash for Planet {
         }
         h.value(&self.economy);
         h.value(&self.tax_rate);
+        h.value(&self.budget);
     }
 }
 
@@ -612,6 +616,7 @@ impl Planet {
             owner: None,
             economy: Ledger::default(),
             tax_rate: Fixed::ZERO,
+            budget: Default::default(),
         }
     }
 }
