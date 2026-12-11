@@ -116,14 +116,42 @@ scan; the exact temperature and the colony (economy, budget, queues)
 only at level 3. What the region views hide is not traced, so the region
 fields are a guess at what the map needs.
 
+## Sensor range
+
+`MilitaryAI.txt` table `BaseSensorRange` (read by `0x686be0` into
+`0x95c1b0` and `0x95c1b8`) gives the base distance an empire sees on the
+galaxy screen outside combat: `PlanetarySensors` (32 in the shipped data)
+and `ShipSensors` (18). The sheet's note says sensors make it better and
+cloaking worse.
+
+A planet's sensor (planet slot at `+0x4b8`, `0x6ad100`) returns a range
+and a strength:
+
+1. Range = `PlanetarySensors`, strength = 1.
+2. If the planet has improvement 6 (planet slot at `+0x434`), or it holds
+   an outpost and no owner, the strength becomes the `OffSensr` value of
+   the owner's best sensor application it has (`Sensor_5` down to
+   `Sensor_1`, tested with `0x55be00`, read with `0x55d730`).
+3. Each ship at the planet (planet `+0x194` list) offers range
+   `ShipSensors` and strength = its design's `OffSensr` total (1 without
+   one, `0x4623a0`). A ship's pair replaces the planet's when
+   `range / strength` is greater than the best so far, which starts at
+   the planet's range (not divided). With the shipped numbers that never
+   happens.
+
+No caller of `0x6ad100` was found through the planet vtable (the one call
+through `+0x4b8`, in empire slot 77, is on an empire). It feeds the galaxy
+screen, so the port leaves sensor range to the client and the AI that
+read it; the simulation itself does not use it.
+
 ## Still open
 
 - The moon and region views (`tMoonScanData`, `tRegionScanLvl3Data`,
   `tRegionScanPerfectData`), and planet `+0x34`, `+0x38` and colony
   `+0x0c` (view slots 21 to 23).
 - Using the views: the AI and orders still read the whole state.
-- Scanner range: whether ships and planets see task forces in systems
-  they have not explored (task force stealth, `tFlotilla` `+0x2c`).
+- Who reads the sensor range, and whether it hides task forces in other
+  systems (task force stealth, `tFlotilla` `+0x2c`).
 - What espionage adds (the intelligence offices read planet slot 168 and
   353).
 - Whether outposts claim a planet the same way.
