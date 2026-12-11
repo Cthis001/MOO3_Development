@@ -302,6 +302,8 @@ mod tests {
                     ecosystem: density,
                     population: Fixed::ZERO,
                     areas: Default::default(),
+                    unrest: Fixed::ZERO,
+                    unrest_state: 0,
                 })
                 .collect(),
         }

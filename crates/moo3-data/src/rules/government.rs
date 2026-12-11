@@ -3,8 +3,11 @@
 //! (`0x6c9410`) and `UnrestTaxAdjustment` from `unrest.txt` (`0x687550`).
 //! See `docs/reverse-engineering/government-unrest-research.md`.
 
+use moo3_core::Fixed;
+
 use super::{Ctx, RuleSet};
 use crate::error::{DataError, Result};
+use crate::modifier::Modifier;
 use crate::sheet::Row;
 
 pub const FILE: &str = "GovernModifiers";
@@ -17,7 +20,7 @@ pub const UNREST: &str = "unrest";
 /// Republicanism, Hive, Unification.
 pub const GOVERNMENTS: usize = 11;
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct GovernmentTables {
     /// `SpecGovernment`, by species family (row position): how much each
     /// species likes each government. The starting government is drawn
@@ -38,9 +41,81 @@ pub struct GovernmentTables {
     /// first row whose unrest is at least the planet's gives the change; the
     /// last row covers everything above.
     pub unrest_tax_adjustment: Vec<(i64, i64)>,
+    /// `Oppressometer`, by species family (row position): the oppression
+    /// each species expects under each government.
+    pub oppression: Vec<[i64; GOVERNMENTS]>,
+    /// `UnrestMisc` `OppressometerGood`: unrest per `Entry1` steps that
+    /// oppression differs from what the species expects (`Entry1`,
+    /// `Amount`).
+    pub oppression_step: Fixed,
+    pub oppression_amount: Fixed,
+    /// `UnrestTaxMod`: `(tax points over normal, unrest per point)`, by
+    /// rising points.
+    pub unrest_tax_mod: Vec<(i64, i64)>,
+    /// `UnrestCheck`, by row: the unrest threshold, then the state change
+    /// for each two-dice total (cell `total - 1`).
+    pub unrest_check: Vec<Vec<i64>>,
+    /// `UnrestEffects`: what each unrest state adds to a region's
+    /// modifiers. Content, Unrest1 to Unrest3, Revolt, Subjugated.
+    pub unrest_effects: Vec<Vec<Modifier>>,
 }
 
 impl GovernmentTables {
+    /// Unrest from taxes `points` over (or under) normal (`0x685070`): each
+    /// band between two keys costs the value of its outer key per point,
+    /// like income tax brackets; the outermost value covers everything
+    /// beyond.
+    pub fn tax_unrest(&self, points: i64) -> i64 {
+        let t = &self.unrest_tax_mod;
+        let (Some(&(_, first)), Some(&(_, last))) = (t.first(), t.last()) else {
+            return 0;
+        };
+        let mut left = points;
+        let mut total = 0;
+        if points > 0 {
+            let mut rate = last;
+            for &(key, value) in t.iter().rev() {
+                if left <= 0 {
+                    break;
+                }
+                let over = left - key;
+                if over > 0 {
+                    total += over * rate;
+                    left -= over;
+                }
+                rate = value;
+            }
+        } else if points < 0 {
+            let mut rate = first;
+            for &(key, value) in t {
+                if left >= 0 {
+                    break;
+                }
+                let under = key - left;
+                if under > 0 {
+                    total += under * rate;
+                    left += under;
+                }
+                rate = value;
+            }
+        }
+        total
+    }
+
+    /// The unrest state change for an unrest score and a two-dice total
+    /// (`0x6864d0`): the first row whose threshold is at least the score;
+    /// 4 if none.
+    pub fn unrest_change(&self, unrest: i64, dice: u8) -> i64 {
+        self.unrest_check
+            .iter()
+            .find(|r| r.first().is_some_and(|&t| unrest <= t))
+            .map_or(4, |r| {
+                r.get(usize::from(dice.saturating_sub(1)))
+                    .copied()
+                    .unwrap_or(0)
+            })
+    }
+
     /// Tax points the viceroy allows over the normal rate at `unrest`
     /// (`0x685020`). The original compares unsigned, so negative unrest
     /// falls through to the last row.
@@ -111,12 +186,40 @@ fn series(cx: &Ctx<'_>, race_row: usize) -> Option<u8> {
     out
 }
 
+/// A decimal cell, 0 when empty.
+fn decimal(cx: &Ctx<'_>, row: &Row, col: usize) -> Result<Fixed> {
+    let s = cell(row, col).trim();
+    if s.is_empty() {
+        return Ok(Fixed::ZERO);
+    }
+    Fixed::parse_decimal(s).ok_or_else(|| {
+        DataError::rules(
+            cx.file,
+            format!(
+                "table {}, row {:?} (line {}): expected a number, got {s:?}",
+                cx.table.name, row.key, row.line
+            ),
+        )
+    })
+}
+
 pub fn load(set: &RuleSet) -> Result<GovernmentTables> {
     let spec = Ctx::new(set, FILE, "SpecGovernment")?;
     let tax = Ctx::new(set, FILE, "GovtTaxPercents")?;
     let picks = Ctx::new(set, RACES, "RaceGovernmentSeries")?;
     let races = Ctx::new(set, RACES, "Racemod")?;
     let unrest = Ctx::new(set, UNREST, "UnrestTaxAdjustment")?;
+    let opp = Ctx::new(set, FILE, "Oppressometer")?;
+    let misc = Ctx::new(set, UNREST, "UnrestMisc")?;
+    let tax_mod = Ctx::new(set, UNREST, "UnrestTaxMod")?;
+    let check = Ctx::new(set, UNREST, "UnrestCheck")?;
+    let effects = Ctx::new(set, UNREST, "UnrestEffects")?;
+    let opp_row = misc
+        .table
+        .rows
+        .iter()
+        .find(|r| r.key == "OppressometerGood")
+        .ok_or_else(|| DataError::rules(UNREST, "table UnrestMisc: no OppressometerGood row"))?;
     Ok(GovernmentTables {
         preference: spec.table.rows.iter().map(govs).collect(),
         total_tax: govs(row(&tax, 0)?),
@@ -131,6 +234,28 @@ pub fn load(set: &RuleSet) -> Result<GovernmentTables> {
             .iter()
             .map(|r| (atoi(&r.key), atoi(cell(r, 0))))
             .collect(),
+        oppression: opp.table.rows.iter().map(govs).collect(),
+        // Columns: Unicode, Entry1, Entry2, Amount.
+        oppression_step: decimal(&misc, opp_row, 1)?,
+        oppression_amount: decimal(&misc, opp_row, 3)?,
+        unrest_tax_mod: tax_mod
+            .table
+            .rows
+            .iter()
+            .map(|r| (atoi(&r.key), atoi(cell(r, 0))))
+            .collect(),
+        unrest_check: check
+            .table
+            .rows
+            .iter()
+            .map(|r| (0..30).map(|c| atoi(cell(r, c))).collect())
+            .collect(),
+        unrest_effects: effects
+            .table
+            .rows
+            .iter()
+            .map(|r| effects.modifiers(r, "Modifiers"))
+            .collect::<Result<_>>()?,
     })
 }
 
@@ -155,11 +280,29 @@ mod tests {
             system_tax: [0; GOVERNMENTS],
             race_series: Vec::new(),
             unrest_tax_adjustment: vec![(0, 3), (10, 1), (30, -2)],
+            oppression: Vec::new(),
+            oppression_step: Fixed::ONE,
+            oppression_amount: Fixed::ZERO,
+            unrest_tax_mod: vec![(-10, -8), (-5, -2), (0, 0), (5, 4), (10, 9)],
+            unrest_check: vec![vec![0, 0, -1, 1], vec![50, 1, 2, 3]],
+            unrest_effects: Vec::new(),
         };
         assert_eq!(t.tax_adjustment(0), 3);
         assert_eq!(t.tax_adjustment(5), 1);
         assert_eq!(t.tax_adjustment(30), -2);
         assert_eq!(t.tax_adjustment(99), -2);
         assert_eq!(t.tax_adjustment(-1), -2);
+        // 0-5 at 4, 5-10 at 9, beyond 10 at 9.
+        assert_eq!(t.tax_unrest(3), 12);
+        assert_eq!(t.tax_unrest(7), 5 * 4 + 2 * 9);
+        assert_eq!(t.tax_unrest(12), 20 + 45 + 2 * 9);
+        // 0 to -5 at -2, -5 to -10 at -8, beyond at -8.
+        assert_eq!(t.tax_unrest(-3), -6);
+        assert_eq!(t.tax_unrest(-12), -10 - 40 - 16);
+        assert_eq!(t.tax_unrest(0), 0);
+        assert_eq!(t.unrest_change(0, 2), 0);
+        assert_eq!(t.unrest_change(0, 3), -1);
+        assert_eq!(t.unrest_change(30, 4), 3);
+        assert_eq!(t.unrest_change(99, 4), 4);
     }
 }

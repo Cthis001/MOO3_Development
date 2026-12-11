@@ -57,6 +57,11 @@ pub struct Region {
     pub population: Fixed,
     /// Economy areas.
     pub areas: Areas,
+    /// Unrest score (region `+0x20`), recomputed each turn.
+    pub unrest: Fixed,
+    /// Unrest state (region `+0x1c`): 0 Content, 1 to 3 Unrest1 to
+    /// Unrest3, 4 Revolt, 5 Subjugated.
+    pub unrest_state: u8,
 }
 
 /// Physical properties shared by planets and moons.
@@ -240,6 +245,8 @@ fn roll_regions(sheet: &StarSheet, rng: &mut GameRng, body: &mut Body) {
                 ecosystem,
                 population: Fixed::ZERO,
                 areas: Areas::default(),
+                unrest: Fixed::ZERO,
+                unrest_state: 0,
             }
         })
         .collect();
@@ -450,6 +457,8 @@ impl StableHash for Region {
         h.u8(self.ecosystem as u8);
         h.value(&self.population);
         h.value(&self.areas);
+        h.value(&self.unrest);
+        h.u8(self.unrest_state);
     }
 }
 
@@ -554,6 +563,8 @@ impl Planet {
                         ecosystem: r.ecosystem.clamp(-2, 2) as i8,
                         population: Fixed::from_int(r.population),
                         areas,
+                        unrest: Fixed::ZERO,
+                        unrest_state: 0,
                     }
                 })
                 .collect(),
@@ -584,6 +595,8 @@ impl Planet {
                         ecosystem: eco.clamp(-2, 2) as i8,
                         population: Fixed::ZERO,
                         areas: Areas::default(),
+                        unrest: Fixed::ZERO,
+                        unrest_state: 0,
                     })
                     .collect(),
             };

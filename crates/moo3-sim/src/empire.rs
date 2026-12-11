@@ -62,6 +62,9 @@ pub struct Empire {
     /// Government, by index into [`crate::government::NAMES`].
     pub government: u8,
     pub taxes: TaxRates,
+    /// How hard the empire oppresses its people (empire `+0x200`); starts
+    /// at what its species expects under its government.
+    pub oppression: i64,
     /// Money in hand, in AU.
     pub treasury: i64,
 }
@@ -75,6 +78,7 @@ impl StableHash for Empire {
         h.u8(self.race);
         h.u8(self.government);
         h.value(&self.taxes);
+        h.i64(self.oppression);
         h.i64(self.treasury);
         match self.home {
             Some(s) => {

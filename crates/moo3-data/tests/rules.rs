@@ -60,6 +60,14 @@ fn typed_rules() {
     // TESTRACE's default pick is Representative; OTHERS has none.
     assert_eq!(gov.race_series, vec![Some(2), None]);
     assert_eq!(gov.tax_adjustment(0), 3);
+    assert_eq!(gov.oppression[1][1], 7);
+    assert_eq!(gov.oppression_amount, moo3_core::Fixed::from_int(-8));
+    assert_eq!(gov.tax_unrest(3), 12);
+    assert_eq!(gov.unrest_check.len(), 4);
+    assert_eq!(gov.unrest_check[3][0], 32767);
+    assert_eq!(gov.unrest_effects.len(), 6);
+    assert!(gov.unrest_effects[0].is_empty());
+    assert_eq!(gov.unrest_effects[1].len(), 2);
 
     use moo3_data::rules::homeworld::HomeworldKind;
     let hw = &g.homeworlds;

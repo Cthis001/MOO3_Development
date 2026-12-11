@@ -268,4 +268,11 @@ fn government_tables_load() {
     assert_eq!(series("ITHKUL"), Some(1));
     assert_eq!(gov.tax_adjustment(0), 2);
     assert_eq!(gov.tax_adjustment(100), -4);
+    // Ten points over normal: 5 x 6 + 5 x 10.
+    assert_eq!(gov.tax_unrest(10), 80);
+    assert_eq!(gov.tax_unrest(-5), -15);
+    assert_eq!(gov.unrest_check.len(), 31);
+    assert_eq!(gov.unrest_change(0, 15), -2);
+    assert_eq!(gov.unrest_effects.len(), 6);
+    assert_eq!(gov.oppression_amount, moo3_core::Fixed::from_int(-10));
 }
