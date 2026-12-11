@@ -9,6 +9,9 @@ version = "0.1.0"
 [[package]]
 name = "moo3-data"
 version = "0.1.0"
+dependencies = [
+ "moo3-core",
+]
 
 [[package]]
 name = "moo3-headless"

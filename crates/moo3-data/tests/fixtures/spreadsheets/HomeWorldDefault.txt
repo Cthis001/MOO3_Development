@@ -1,0 +1,61 @@
+"Synthetic fixture: homeworld templates with made-up numbers."
+TableStart	StandardHomeWorlds
+ColumnHeadingsStart	Difficulty	NumRegions	Gravity	Biodiversity	Minerals	HabRing	R1Terrain	R1EcoDensity	R1Fertility	R1Pop	R1DEA1	R1DEA2	R1DEA3	R2Terrain	R2EcoDensity	R2Fertility	R2Pop	R2DEA1	R2DEA2	R2DEA3	R3Terrain	R3EcoDensity	R3Fertility	R3Pop	R3DEA1	R3DEA2	R3DEA3	R4Terrain	R4EcoDensity	R4Fertility	R4Pop	R4DEA1	R4DEA2	R4DEA3	R5Terrain	R5EcoDensity	R5Fertility	R5Pop	R5DEA1	R5DEA2	R5DEA3	R6Terrain	R6EcoDensity	R6Fertility	R6Pop	R6DEA1	R6DEA2	R6DEA3	R7Terrain	R7EcoDensity	R7Fertility	R7Pop	R7DEA1	R7DEA2	R7DEA3	R8Terrain	R8EcoDensity	R8Fertility	R8Pop	R8DEA1	R8DEA2	R8DEA3	R9Terrain	R9EcoDensity	R9Fertility	R9Pop	R9DEA1	R9DEA2	R9DEA3	R10Terrain	R10EcoDensity	R10Fertility	R10Pop	R10DEA1	R10DEA2	R10DEA3
+RowHeadingsStart
+1	0	5	-1	2	3	1	0	1	0	4	1	0	0	1	0	0	1	1	0	0	2	-1	0	1	1	0	0	0	1	0	1	1	0	0	1	0	0	1	1	0	0	2	-1	0	0	1	0	0	0	1	0	0	1	0	0	1	0	0	0	1	0	0	2	-1	0	0	1	0	0	0	1	0	0	1	0	0
+2	1	5	-1	2	3	1	0	1	0	4	1	0	0	1	0	0	1	1	0	0	2	-1	0	1	1	0	0	0	1	0	1	1	0	0	1	0	0	1	1	0	0	2	-1	0	0	1	0	0	0	1	0	0	1	0	0	1	0	0	0	1	0	0	2	-1	0	0	1	0	0	0	1	0	0	1	0	0
+3	2	5	-1	2	3	1	0	1	0	4	1	0	0	1	0	0	1	1	0	0	2	-1	0	1	1	0	0	0	1	0	1	1	0	0	1	0	0	1	1	0	0	2	-1	0	0	1	0	0	0	1	0	0	1	0	0	1	0	0	0	1	0	0	2	-1	0	0	1	0	0	0	1	0	0	1	0	0
+4	3	5	-1	2	3	1	0	1	0	4	1	0	0	1	0	0	1	1	0	0	2	-1	0	1	1	0	0	0	1	0	1	1	0	0	1	0	0	1	1	0	0	2	-1	0	0	1	0	0	0	1	0	0	1	0	0	1	0	0	0	1	0	0	2	-1	0	0	1	0	0	0	1	0	0	1	0	0
+5	4	5	-1	2	3	1	0	1	0	4	1	0	0	1	0	0	1	1	0	0	2	-1	0	1	1	0	0	0	1	0	1	1	0	0	1	0	0	1	1	0	0	2	-1	0	0	1	0	0	0	1	0	0	1	0	0	1	0	0	0	1	0	0	2	-1	0	0	1	0	0	0	1	0	0	1	0	0
+TableEnd
+TableStart	GeodicHomeWorlds
+ColumnHeadingsStart	Difficulty	NumRegions	Gravity	Biodiversity	Minerals	HabRing	R1Terrain	R1EcoDensity	R1Fertility	R1Pop	R1DEA1	R1DEA2	R1DEA3	R2Terrain	R2EcoDensity	R2Fertility	R2Pop	R2DEA1	R2DEA2	R2DEA3	R3Terrain	R3EcoDensity	R3Fertility	R3Pop	R3DEA1	R3DEA2	R3DEA3	R4Terrain	R4EcoDensity	R4Fertility	R4Pop	R4DEA1	R4DEA2	R4DEA3	R5Terrain	R5EcoDensity	R5Fertility	R5Pop	R5DEA1	R5DEA2	R5DEA3	R6Terrain	R6EcoDensity	R6Fertility	R6Pop	R6DEA1	R6DEA2	R6DEA3	R7Terrain	R7EcoDensity	R7Fertility	R7Pop	R7DEA1	R7DEA2	R7DEA3	R8Terrain	R8EcoDensity	R8Fertility	R8Pop	R8DEA1	R8DEA2	R8DEA3	R9Terrain	R9EcoDensity	R9Fertility	R9Pop	R9DEA1	R9DEA2	R9DEA3	R10Terrain	R10EcoDensity	R10Fertility	R10Pop	R10DEA1	R10DEA2	R10DEA3
+RowHeadingsStart
+1	0	6	4	2	3	1	0	1	0	4	1	0	0	1	0	0	1	1	0	0	2	-1	0	1	1	0	0	0	1	0	1	1	0	0	1	0	0	1	1	0	0	2	-1	0	1	1	0	0	0	1	0	0	1	0	0	1	0	0	0	1	0	0	2	-1	0	0	1	0	0	0	1	0	0	1	0	0
+2	1	6	4	2	3	1	0	1	0	4	1	0	0	1	0	0	1	1	0	0	2	-1	0	1	1	0	0	0	1	0	1	1	0	0	1	0	0	1	1	0	0	2	-1	0	1	1	0	0	0	1	0	0	1	0	0	1	0	0	0	1	0	0	2	-1	0	0	1	0	0	0	1	0	0	1	0	0
+3	2	6	4	2	3	1	0	1	0	4	1	0	0	1	0	0	1	1	0	0	2	-1	0	1	1	0	0	0	1	0	1	1	0	0	1	0	0	1	1	0	0	2	-1	0	1	1	0	0	0	1	0	0	1	0	0	1	0	0	0	1	0	0	2	-1	0	0	1	0	0	0	1	0	0	1	0	0
+4	3	6	4	2	3	1	0	1	0	4	1	0	0	1	0	0	1	1	0	0	2	-1	0	1	1	0	0	0	1	0	1	1	0	0	1	0	0	1	1	0	0	2	-1	0	1	1	0	0	0	1	0	0	1	0	0	1	0	0	0	1	0	0	2	-1	0	0	1	0	0	0	1	0	0	1	0	0
+5	4	6	4	2	3	1	0	1	0	4	1	0	0	1	0	0	1	1	0	0	2	-1	0	1	1	0	0	0	1	0	1	1	0	0	1	0	0	1	1	0	0	2	-1	0	1	1	0	0	0	1	0	0	1	0	0	1	0	0	0	1	0	0	2	-1	0	0	1	0	0	0	1	0	0	1	0	0
+TableEnd
+TableStart	CybernetikHomeWorlds
+ColumnHeadingsStart	Difficulty	NumRegions	Gravity	Biodiversity	Minerals	HabRing	R1Terrain	R1EcoDensity	R1Fertility	R1Pop	R1DEA1	R1DEA2	R1DEA3	R2Terrain	R2EcoDensity	R2Fertility	R2Pop	R2DEA1	R2DEA2	R2DEA3	R3Terrain	R3EcoDensity	R3Fertility	R3Pop	R3DEA1	R3DEA2	R3DEA3	R4Terrain	R4EcoDensity	R4Fertility	R4Pop	R4DEA1	R4DEA2	R4DEA3	R5Terrain	R5EcoDensity	R5Fertility	R5Pop	R5DEA1	R5DEA2	R5DEA3	R6Terrain	R6EcoDensity	R6Fertility	R6Pop	R6DEA1	R6DEA2	R6DEA3	R7Terrain	R7EcoDensity	R7Fertility	R7Pop	R7DEA1	R7DEA2	R7DEA3	R8Terrain	R8EcoDensity	R8Fertility	R8Pop	R8DEA1	R8DEA2	R8DEA3	R9Terrain	R9EcoDensity	R9Fertility	R9Pop	R9DEA1	R9DEA2	R9DEA3	R10Terrain	R10EcoDensity	R10Fertility	R10Pop	R10DEA1	R10DEA2	R10DEA3
+RowHeadingsStart
+1	0	4	2	2	3	1	0	1	0	4	1	0	0	1	0	0	1	1	0	0	2	-1	0	1	1	0	0	0	1	0	1	1	0	0	1	0	0	0	1	0	0	2	-1	0	0	1	0	0	0	1	0	0	1	0	0	1	0	0	0	1	0	0	2	-1	0	0	1	0	0	0	1	0	0	1	0	0
+2	1	4	2	2	3	1	0	1	0	4	1	0	0	1	0	0	1	1	0	0	2	-1	0	1	1	0	0	0	1	0	1	1	0	0	1	0	0	0	1	0	0	2	-1	0	0	1	0	0	0	1	0	0	1	0	0	1	0	0	0	1	0	0	2	-1	0	0	1	0	0	0	1	0	0	1	0	0
+3	2	4	2	2	3	1	0	1	0	4	1	0	0	1	0	0	1	1	0	0	2	-1	0	1	1	0	0	0	1	0	1	1	0	0	1	0	0	0	1	0	0	2	-1	0	0	1	0	0	0	1	0	0	1	0	0	1	0	0	0	1	0	0	2	-1	0	0	1	0	0	0	1	0	0	1	0	0
+4	3	4	2	2	3	1	0	1	0	4	1	0	0	1	0	0	1	1	0	0	2	-1	0	1	1	0	0	0	1	0	1	1	0	0	1	0	0	0	1	0	0	2	-1	0	0	1	0	0	0	1	0	0	1	0	0	1	0	0	0	1	0	0	2	-1	0	0	1	0	0	0	1	0	0	1	0	0
+5	4	4	2	2	3	1	0	1	0	4	1	0	0	1	0	0	1	1	0	0	2	-1	0	1	1	0	0	0	1	0	1	1	0	0	1	0	0	0	1	0	0	2	-1	0	0	1	0	0	0	1	0	0	1	0	0	1	0	0	0	1	0	0	2	-1	0	0	1	0	0	0	1	0	0	1	0	0
+TableEnd
+TableStart	ElderHomeWorlds
+ColumnHeadingsStart	Difficulty	NumRegions	Gravity	Biodiversity	Minerals	HabRing	R1Terrain	R1EcoDensity	R1Fertility	R1Pop	R1DEA1	R1DEA2	R1DEA3	R2Terrain	R2EcoDensity	R2Fertility	R2Pop	R2DEA1	R2DEA2	R2DEA3	R3Terrain	R3EcoDensity	R3Fertility	R3Pop	R3DEA1	R3DEA2	R3DEA3	R4Terrain	R4EcoDensity	R4Fertility	R4Pop	R4DEA1	R4DEA2	R4DEA3	R5Terrain	R5EcoDensity	R5Fertility	R5Pop	R5DEA1	R5DEA2	R5DEA3	R6Terrain	R6EcoDensity	R6Fertility	R6Pop	R6DEA1	R6DEA2	R6DEA3	R7Terrain	R7EcoDensity	R7Fertility	R7Pop	R7DEA1	R7DEA2	R7DEA3	R8Terrain	R8EcoDensity	R8Fertility	R8Pop	R8DEA1	R8DEA2	R8DEA3	R9Terrain	R9EcoDensity	R9Fertility	R9Pop	R9DEA1	R9DEA2	R9DEA3	R10Terrain	R10EcoDensity	R10Fertility	R10Pop	R10DEA1	R10DEA2	R10DEA3	MinTech	MaxTech
+RowHeadingsStart
+1	0	7	3	2	3	1	0	1	0	4	1	0	0	1	0	0	1	1	0	0	2	-1	0	1	1	0	0	0	1	0	1	1	0	0	1	0	0	1	1	0	0	2	-1	0	1	1	0	0	0	1	0	1	1	0	0	1	0	0	0	1	0	0	2	-1	0	0	1	0	0	0	1	0	0	1	0	0	10	20
+2	1	7	3	2	3	1	0	1	0	4	1	0	0	1	0	0	1	1	0	0	2	-1	0	1	1	0	0	0	1	0	1	1	0	0	1	0	0	1	1	0	0	2	-1	0	1	1	0	0	0	1	0	1	1	0	0	1	0	0	0	1	0	0	2	-1	0	0	1	0	0	0	1	0	0	1	0	0	10	20
+3	2	7	3	2	3	1	0	1	0	4	1	0	0	1	0	0	1	1	0	0	2	-1	0	1	1	0	0	0	1	0	1	1	0	0	1	0	0	1	1	0	0	2	-1	0	1	1	0	0	0	1	0	1	1	0	0	1	0	0	0	1	0	0	2	-1	0	0	1	0	0	0	1	0	0	1	0	0	10	20
+4	3	7	3	2	3	1	0	1	0	4	1	0	0	1	0	0	1	1	0	0	2	-1	0	1	1	0	0	0	1	0	1	1	0	0	1	0	0	1	1	0	0	2	-1	0	1	1	0	0	0	1	0	1	1	0	0	1	0	0	0	1	0	0	2	-1	0	0	1	0	0	0	1	0	0	1	0	0	10	20
+5	4	7	3	2	3	1	0	1	0	4	1	0	0	1	0	0	1	1	0	0	2	-1	0	1	1	0	0	0	1	0	1	1	0	0	1	0	0	1	1	0	0	2	-1	0	1	1	0	0	0	1	0	1	1	0	0	1	0	0	0	1	0	0	2	-1	0	0	1	0	0	0	1	0	0	1	0	0	10	20
+TableEnd
+TableStart	StandardHomeWorldMoons
+ColumnHeadingsStart	NumMoons	NumRegions	Gravity	Biodiversity	Minerals	Atmos	Temp	R1Terrain	R1EcoDensity	R2Terrain	R2EcoDensity
+RowHeadingsStart
+Species0	1	2	1	2	2	25	30	1	1	2	0
+Species1	1	2	1	2	2	25	31	1	1	2	0
+Species2	1	2	1	2	2	25	32	1	1	2	0
+Species3	1	2	1	2	2	25	33	1	1	2	0
+Species4	1	2	1	2	2	25	34	1	1	2	0
+Species5	1	2	1	2	2	25	35	1	1	2	0
+Species6	1	2	1	2	2	25	36	1	1	2	0
+Species7	1	2	1	2	2	25	37	1	1	2	0
+Species8	1	2	1	2	2	25	38	1	1	2	0
+Species9	1	2	1	2	2	25	39	1	1	2	0
+Species10	1	2	1	2	2	25	40	1	1	2	0
+Species11	1	2	1	2	2	25	41	1	1	2	0
+Species12	1	2	1	2	2	25	42	1	1	2	0
+Species13	1	2	1	2	2	25	43	1	1	2	0
+Species14	1	2	1	2	2	25	44	1	1	2	0
+Species15	1	2	1	2	2	25	45	1	1	2	0
+Species16	1	2	1	2	2	25	46	1	1	2	0
+Species17	1	2	1	2	2	25	47	1	1	2	0
+Species18	1	2	1	2	2	25	48	1	1	2	0
+Species19	1	2	1	2	2	25	49	1	1	2	0
+TableEnd

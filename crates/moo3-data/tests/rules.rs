@@ -23,7 +23,7 @@ fn fixture_rules() -> RuleSet {
 #[test]
 fn loads_every_sheet_from_archive() {
     let rules = fixture_rules();
-    assert_eq!(rules.len(), 5);
+    assert_eq!(rules.len(), 7);
     assert!(rules.sheet("starlane").is_some());
     assert!(rules.sheet("StarLane.txt").is_some());
     let hab = rules.sheet("habitability").unwrap();
@@ -50,6 +50,37 @@ fn archive_and_folder_give_same_result() {
 #[test]
 fn typed_rules() {
     let g = fixture_rules().game_rules().unwrap();
+
+    use moo3_data::rules::homeworld::HomeworldKind;
+    let hw = &g.homeworlds;
+    let easy = hw.for_difficulty(HomeworldKind::Standard, 0);
+    assert_eq!(easy.len(), 1);
+    assert_eq!(easy[0].regions.len(), 5);
+    assert_eq!(easy[0].gravity, None, "-1 means the species' gravity");
+    assert_eq!(easy[0].regions[0].population, 4);
+    assert_eq!(
+        hw.for_difficulty(HomeworldKind::Elder, 4)[0].tech,
+        Some((10, 20))
+    );
+    assert_eq!(hw.moon(3).unwrap().temperature, 33);
+    assert_eq!(hw.moon(3).unwrap().regions, vec![(1, 1), (2, 0)]);
+
+    let stars = &g.stars;
+    assert_eq!(stars.ecosystem_density[0], (2, vec![0, 1, 2, 3, 4]));
+    assert_eq!(stars.luminosity_class.limit, 100);
+    assert_eq!(stars.luminosity_class.pick_heading(30), Some("V"));
+    assert_eq!(stars.neighbour_classes["V"], ("I".into(), "W".into()));
+    assert_eq!(stars.spectral["K5"].temperature, 4000);
+    assert_eq!(stars.spectral["A0"].luminosity.len(), 4);
+    assert_eq!(stars.orbits.len(), 10);
+    assert_eq!(stars.moon_size.len(), 12);
+    assert_eq!(stars.moon_slots[&-2], 3);
+    assert_eq!(
+        stars
+            .planet_size_row(moo3_core::Fixed::from_int(2))
+            .map(|r| r.limit),
+        Some(110)
+    );
 
     assert_eq!(g.galaxy_configurations.len(), 3, "blank separator skipped");
     let spiral = &g.galaxy_configurations[0];

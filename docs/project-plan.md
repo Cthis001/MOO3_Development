@@ -52,7 +52,7 @@ player's own install, without that class of bug.
 |---|---|---|---|
 | 0. Foundations | M0: workspace and CI | Crates, lints, 3-OS CI, soak run | **Done** (PR #1) |
 | 1. Understand the original | M1: original mapped | Install map, rules spec, data loader, exe first pass, Ghidra passes on turn order, command buffers, orders, espionage, aging, combat damage, column usage, economy formulas, government/unrest/research, string tables, ship designs; still open: 2.12, 2.13 | **In progress** |
-| 2. Core simulation | M2: a galaxy that lives | Galaxy, planets, population, economy, research and ship movement run for 1,000 turns headless from real data, deterministically | Not started |
+| 2. Core simulation | M2: a galaxy that lives | Galaxy, planets, population, economy, research and ship movement run for 1,000 turns headless from real data, deterministically | **In progress**: turn pipeline, commands, star systems and homeworlds done |
 | 3. Conflict and politics | M3: full rules, AI vs AI | Space and ground combat, diplomacy, Senate, spies, events, victory; AI empires play a full game to the end headless | Not started |
 | 4. Multiplayer | M4: two PCs play a game | Command protocol, LAN discovery, direct IP, resume, drop-to-AI, desync detection, shared combat | Not started (design inputs from phase 1) |
 | 5. Frontend | M5: playable by a human | Graphics library chosen, client crate, assets loaded from the install, all main screens | Not started |
@@ -102,7 +102,7 @@ Status: **Done**, **In progress**, Not started. PR numbers link the work.
 | 3.1 | Galaxy generation from real `GalaxyConfigurations` and `StarLane` presets | Partly done (#4: config from data, placeholder generator) |
 | 3.2 | Turn pipeline with the original phase order and a per-turn state hash | **Done** (#16): phases are placeholders until 3.4 onward fill them; golden hash checked on all three OSes |
 | 3.3 | Command model: every player and AI action is a serialisable command | **Done** (#16): first commands only (controller, name, resign); the enum grows with each system |
-| 3.4 | Systems, planets, moons, habitability, homeworld setup | Not started |
+| 3.4 | Systems, planets, moons, habitability, homeworld setup ([`star-system-generation.md`](reverse-engineering/star-system-generation.md)) | **Done** (#17): stars, planets, moons, regions and homeworlds ported from the original (`moo3_sim::system`); asteroids, nebulae and placing homeworlds in the galaxy move to 3.1, scoring habitability per species to 3.5 |
 | 3.5 | Population growth and species | Not started |
 | 3.6 | Economy: DEAs, production, overdrive bands, budget, interest | Not started |
 | 3.7 | Research and tech tree | Not started |

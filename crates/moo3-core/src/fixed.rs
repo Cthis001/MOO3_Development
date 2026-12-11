@@ -78,14 +78,57 @@ impl Fixed {
         ))
     }
 
-    /// Square root, rounded down. Negative values give zero.
+    /// Square root, rounded to the nearest 1/65536 like the original's
+    /// `0x6f3fb0`. Negative values give zero.
     pub fn sqrt(self) -> Fixed {
         if self.0 <= 0 {
             return Fixed::ZERO;
         }
         // sqrt(raw / 2^16) * 2^16 = sqrt(raw * 2^16)
         let n = (self.0 as u128) << FRAC_BITS;
-        Fixed(isqrt_u128(n) as i64)
+        let r = isqrt_u128(n);
+        // Round half up: r + 1 when n - r^2 > r.
+        let r = if n - r * r > r { r + 1 } else { r };
+        Fixed(r as i64)
+    }
+
+    /// Parse decimal text such as `"-12.75"` the way the original does
+    /// (`0x6f3da0`): integer part exact, fraction truncated toward zero to
+    /// 1/65536. Leading and trailing spaces or tabs are allowed. Returns
+    /// `None` for anything else, including exponents (`1.99E+30`), which the
+    /// original also rejects.
+    pub fn parse_decimal(text: &str) -> Option<Fixed> {
+        let t = text.trim_matches([' ', '\t']);
+        let (neg, t) = match t.as_bytes().first()? {
+            b'-' => (true, &t[1..]),
+            b'+' => (false, &t[1..]),
+            _ => (false, t),
+        };
+        let t = t.trim_start_matches([' ', '\t']);
+        let (int, frac) = t.split_once('.').unwrap_or((t, ""));
+        if int.is_empty() && frac.is_empty() {
+            return None;
+        }
+        if !int.bytes().chain(frac.bytes()).all(|b| b.is_ascii_digit()) {
+            return None;
+        }
+        let mut v: i128 = 0;
+        for b in int.bytes() {
+            v = v.checked_mul(10)?.checked_add(i128::from(b - b'0'))?;
+        }
+        v = v.checked_mul(1 << FRAC_BITS)?;
+        let mut num: i128 = 0;
+        let mut den: i128 = 1;
+        // Digits past 30 cannot change a 16-bit fraction.
+        for b in frac.bytes().take(30) {
+            num = num * 10 + i128::from(b - b'0');
+            den *= 10;
+        }
+        v += (num << FRAC_BITS) / den;
+        if neg {
+            v = -v;
+        }
+        i64::try_from(v).ok().map(Fixed)
     }
 
     /// For display, logs and tools only. Never feed the result back into
@@ -199,14 +242,30 @@ mod tests {
     }
 
     #[test]
-    fn square_roots_round_down() {
+    fn square_roots_round_to_nearest() {
         assert_eq!(fx(25).sqrt(), fx(5));
-        assert_eq!(fx(2).sqrt().raw(), 92681); // 1.41421 * 65536 = 92681.9
+        assert_eq!(fx(2).sqrt().raw(), 92682); // 1.41421 * 65536 = 92681.9
         assert_eq!(fx(-4).sqrt(), Fixed::ZERO);
         for raw in [1, 2, 3, 65535, 65536, 1 << 40, i64::MAX] {
             let r = Fixed::from_raw(raw).sqrt().raw() as i128;
             let n = (raw as i128) << 16;
-            assert!(r * r <= n && (r + 1) * (r + 1) > n, "{raw}");
+            // r is the nearest integer to sqrt(n).
+            assert!((r - 1) * r < n && n <= r * (r + 1), "{raw}");
         }
+    }
+
+    #[test]
+    fn parses_decimals_like_the_original() {
+        let p = |s| Fixed::parse_decimal(s).map(Fixed::raw);
+        assert_eq!(p("1"), Some(65536));
+        assert_eq!(p("  -1.5\t"), Some(-98304));
+        assert_eq!(p("+0.1"), Some(6553)); // 6553.6 truncated
+        assert_eq!(p(".5"), Some(32768));
+        assert_eq!(p("8.84"), Some(579338)); // 579338.24
+        assert_eq!(p("4073802.778"), Some(266_980_738_859));
+        assert_eq!(p("1.99E+30"), None);
+        assert_eq!(p(""), None);
+        assert_eq!(p("-"), None);
+        assert_eq!(p("1.2.3"), None);
     }
 }
