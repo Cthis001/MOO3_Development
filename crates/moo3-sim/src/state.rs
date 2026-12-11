@@ -266,8 +266,12 @@ impl GameState {
     /// Production, growth and research; only growth so far.
     fn age_galaxy(&mut self) {
         if let Some(rules) = &self.races {
-            let races: Vec<u8> = self.empires.iter().map(|e| e.race).collect();
-            crate::homeworld::grow(rules, &mut self.galaxy.systems, &races);
+            let owners: Vec<(u8, &[crate::modifiers::Entry])> = self
+                .empires
+                .iter()
+                .map(|e| (e.race, e.tech.effects.0.as_slice()))
+                .collect();
+            crate::homeworld::grow(rules, &mut self.galaxy.systems, &owners);
             let economies: Vec<_> = self
                 .empires
                 .iter()
