@@ -19,7 +19,8 @@ systems are in [star-system-generation.md](star-system-generation.md).
 8. Place the empires and their homeworlds (`0x405260`), then the Guardian
    (`guardian.shp`).
 
-Steps 6 to 8 are not ported yet.
+Step 6's lane placement is ported; the two passes after it and steps 7
+and 8 are not yet.
 
 ## Settings
 
@@ -84,9 +85,54 @@ star nearest the centre and any star already special, until each count is
 met. With the shipped numbers a 150-star galaxy gets 1 to 4 black holes
 and 2 to 9 neutron stars.
 
+## Star lanes (`0x40dca0`)
+
+Settings come from the star-lane row (`H` to `N`), filled by `0x409400`
+into a second block: max lanes per star, max lane distance, nearest `n`
+stars (`Chance_Descript` 4), die size, base chance, deduction per lane,
+minimum lane separation (`Distances` 5). Black holes and neutron stars
+never get lanes.
+
+Lanes grow outward from the star nearest the centre, round by round:
+
+1. For each star reached last round that has fewer lanes than the
+   maximum: list the stars closer than the max distance (`0x40b890`; the
+   distance includes height), nearest first, and try the first `n`. For
+   each try, while the star is below the maximum: skip special or full
+   targets; the chance is `base - max(lanes(s), lanes(t)) · deduction`;
+   if positive, roll `rng[0, die)` and continue only if under it; skip if
+   the two are already linked or the lane fails the check below;
+   otherwise make the lane and put the target in next round's list.
+2. If next round's list is not empty, restore the preset's settings and
+   go on with it.
+3. Otherwise (at most 200 times): every normal star with no lanes looks
+   at the stars within reach; while nothing has been linked this pass,
+   for each non-special one it rolls `rng[0, 5)` and links to it if the
+   roll is under 2, the target already has a lane and the check passes
+   (the target's lane count is not limited here). Linked stars start the
+   next round. If no star is left without lanes, stop. If nothing was
+   linked, the reach grows by 15. If no star has any lane yet, the
+   nearest-`n` grows by 1, the reach by 5 and the centre star tries
+   again.
+
+**Lane check** (`0x40ab60`): the new lane may not cross (`0x745170`) any
+lane made by another star, may not pass through the square of half-size
+"minimum lane separation" around any other star (tested along the
+square's diagonals), and may not pass near a black hole (half-size from
+the shape row's second `Specials` value, which the shipped data leaves
+unset, so the check never fires). Two quirks are kept: lanes are skipped
+by their slot number instead of their target, and two segments sharing an
+end count as crossing when their bounding boxes overlap.
+
+**Crossing test** (`0x745170`): the bounding boxes must overlap strictly;
+then the lines' meeting point (from slopes in fixed point, with vertical
+and horizontal cases handled and parallel lines meeting at x = 0) must lie
+inside both boxes.
+
 ## Still open
 
-* Star lanes (`0x40dca0`), the two passes after it, nebulae and wormholes.
+* The two passes after lane placement (`0x40e880`, `0x410190`), nebulae
+  and wormholes.
 * `Galactic Specials Modifier` (fewer/more): where the game options apply
   it.
 * A height clamp at the start of `0x40a9f0` (compares with -125) that

@@ -7,13 +7,14 @@
 //! point and the trigonometry comes from [`moo3_core::trig`], so every
 //! machine lays out the same galaxy from the same seed.
 //!
-//! Not ported yet: star lanes, wormholes and nebulae, and placing
-//! homeworlds.
+//! Not ported yet: wormholes, nebulae and placing homeworlds.
 
 use moo3_core::trig::{self, CIRCLE};
 use moo3_core::{Fixed, GameRng, StableHash, StarId, StateHasher, Vec2};
 use moo3_data::rules::galaxy::{GalaxyConfiguration, GalaxyMenu};
 use moo3_data::rules::specials::{GalacticSpecial, GalacticSpecials};
+
+use crate::lanes::{self, Lane, LaneConfig};
 
 /// Settings for generating a new galaxy: the original's `Num_Stars`,
 /// `Arm_Descript` and `Distances` values.
@@ -42,6 +43,8 @@ pub struct GalaxyConfig {
     /// How many black holes and neutron stars to make; none when `None`.
     pub black_holes: Option<GalacticSpecial>,
     pub neutron_stars: Option<GalacticSpecial>,
+    /// Star lanes; none when `None`.
+    pub lanes: Option<LaneConfig>,
 }
 
 impl Default for GalaxyConfig {
@@ -63,6 +66,7 @@ impl Default for GalaxyConfig {
             min_separation: 10,
             black_holes: None,
             neutron_stars: None,
+            lanes: Some(LaneConfig::default()),
         }
     }
 }
@@ -74,7 +78,8 @@ fn non_negative(v: Option<i64>) -> i64 {
 impl GalaxyConfig {
     /// Settings from one of the original game's galaxy shapes
     /// (`GalaxyConfigurations.txt`), with black holes and neutron stars from
-    /// `Specials.txt` when given.
+    /// `Specials.txt` when given. Lanes use the "Medium Star Lanes, Few"
+    /// settings until [`with_lanes`](Self::with_lanes) picks a preset.
     ///
     /// `None` for rows that are not a galaxy shape (the star-lane density
     /// rows) or lack a star count.
@@ -106,7 +111,24 @@ impl GalaxyConfig {
             min_separation: non_negative(d.min_star_separation),
             black_holes: specials.map(|s| s.black_holes.clone()),
             neutron_stars: specials.map(|s| s.neutron_stars.clone()),
+            lanes: Some(LaneConfig {
+                black_hole_clearance: shape.specials.get(1).copied().unwrap_or(0).max(0),
+                ..LaneConfig::default()
+            }),
         })
+    }
+}
+
+impl GalaxyConfig {
+    /// Use one of the original's star-lane rows (`H` to `N`), keeping the
+    /// shape's black-hole clearance. Unchanged if the row has no lane
+    /// settings.
+    pub fn with_lanes(mut self, row: &GalaxyConfiguration) -> Self {
+        if let Some(mut l) = LaneConfig::from_original(row) {
+            l.black_hole_clearance = self.lanes.as_ref().map_or(0, |c| c.black_hole_clearance);
+            self.lanes = Some(l);
+        }
+        self
     }
 }
 
@@ -143,6 +165,8 @@ pub struct Star {
 pub struct Galaxy {
     /// Nearest the centre first; a star's id is its index.
     pub stars: Vec<Star>,
+    /// In the order they were made.
+    pub lanes: Vec<Lane>,
 }
 
 /// A point `r` from the centre at a random angle, as the original rolls
@@ -304,7 +328,24 @@ impl Galaxy {
                 }
             }
         }
-        Self { stars }
+        let lanes = config
+            .lanes
+            .as_ref()
+            .map_or_else(Vec::new, |l| lanes::place(&stars, l, rng));
+        Self { stars, lanes }
+    }
+
+    /// Stars linked to `id` by a lane, in lane order.
+    pub fn lane_neighbours(&self, id: StarId) -> impl Iterator<Item = StarId> + '_ {
+        self.lanes.iter().filter_map(move |l| {
+            if l.from == id {
+                Some(l.to)
+            } else if l.to == id {
+                Some(l.from)
+            } else {
+                None
+            }
+        })
     }
 
     pub fn star(&self, id: StarId) -> Option<&Star> {
@@ -324,5 +365,6 @@ impl StableHash for Star {
 impl StableHash for Galaxy {
     fn stable_hash(&self, h: &mut StateHasher) {
         h.value(&self.stars);
+        h.value(&self.lanes);
     }
 }

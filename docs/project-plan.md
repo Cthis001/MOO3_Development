@@ -99,7 +99,7 @@ Status: **Done**, **In progress**, Not started. PR numbers link the work.
 
 | ID | Deliverable | Status |
 |---|---|---|
-| 3.1 | Galaxy generation from real `GalaxyConfigurations` and `StarLane` presets ([`galaxy-generation.md`](reverse-engineering/galaxy-generation.md)) | Partly done (#18): star layout (bulge, arms, sprinkle), ordering, black holes and neutron stars ported from the original; star lanes, nebulae, wormholes and homeworld placement still open |
+| 3.1 | Galaxy generation from real `GalaxyConfigurations` and `StarLane` presets ([`galaxy-generation.md`](reverse-engineering/galaxy-generation.md)) | Partly done (#18, #19): star layout (bulge, arms, sprinkle), ordering, black holes, neutron stars and star lanes ported from the original; nebulae, wormholes and homeworld placement still open |
 | 3.2 | Turn pipeline with the original phase order and a per-turn state hash | **Done** (#16): phases are placeholders until 3.4 onward fill them; golden hash checked on all three OSes |
 | 3.3 | Command model: every player and AI action is a serialisable command | **Done** (#16): first commands only (controller, name, resign); the enum grows with each system |
 | 3.4 | Systems, planets, moons, habitability, homeworld setup ([`star-system-generation.md`](reverse-engineering/star-system-generation.md)) | **Done** (#17): stars, planets, moons, regions and homeworlds ported from the original (`moo3_sim::system`); asteroids, nebulae and placing homeworlds in the galaxy move to 3.1, scoring habitability per species to 3.5 |
