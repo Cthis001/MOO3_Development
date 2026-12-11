@@ -45,6 +45,36 @@ pub struct AppRule {
     /// gain a third of the usual share a turn.
     pub antaran_x: bool,
     pub requires: Vec<Requirement>,
+    /// What knowing it gives the empire (`0x55ec90`): an `Achieve`
+    /// technology's `Tag_Values`, less its `Cost`, `MinTurn`, `Employee`
+    /// and `CollatSz`/`CollatDs`/`CollatCl`; any other technology's
+    /// `Global_Tags`.
+    pub effects: Vec<crate::modifiers::Entry>,
+}
+
+/// Add a known technology's effects to the empire's (`0x55ec90`). An `=`
+/// effect meeting an `=` of the same tag keeps the better of the two (the
+/// higher, unless `Modifiers.txt` says lower is better) instead of being
+/// added.
+fn learn(rules: &ResearchRules, research: &mut crate::research::Research, app: usize) {
+    use crate::modifiers::Combine;
+    for e in &rules.applications[app].effects {
+        if e.op == Combine::Set {
+            let higher = !rules.lower_better.contains(&e.tag);
+            if let Some(old) = research
+                .effects
+                .0
+                .iter_mut()
+                .find(|o| o.tag == e.tag && o.op == Combine::Set)
+            {
+                if (higher && e.value > old.value) || (!higher && e.value < old.value) {
+                    old.value = e.value;
+                }
+                continue;
+            }
+        }
+        research.effects.0.push(*e);
+    }
 }
 
 /// Where a project stands (`+0x58`).
@@ -538,6 +568,9 @@ pub fn turn(
                 }
             }
             p.complete();
+            research.apps[i].project = Some(p);
+            learn(rules, research, i);
+            continue;
         }
         research.apps[i].project = Some(p);
     }
@@ -561,6 +594,9 @@ pub fn open(rules: &ResearchRules, research: &mut crate::research::Research, rng
                     state::COMPLETE => {
                         p.points = p.cost;
                         p.complete();
+                        app.project = Some(p);
+                        learn(rules, research, i);
+                        continue;
                     }
                     state::AVAILABLE => {
                         p.state = st;
@@ -606,18 +642,21 @@ mod tests {
                     keep: true,
                     antaran_x: false,
                     requires: vec![req(0, 0)],
+                    effects: Vec::new(),
                 },
                 AppRule {
                     id: "Next".into(),
                     keep: true,
                     antaran_x: false,
                     requires: vec![req(0, 2)],
+                    effects: Vec::new(),
                 },
                 AppRule {
                     id: "Far".into(),
                     keep: true,
                     antaran_x: false,
                     requires: vec![req(0, 9)],
+                    effects: Vec::new(),
                 },
             ],
             tables: ResearchTables {
@@ -630,6 +669,7 @@ mod tests {
                 fund_overrun: vec![0; 7],
                 ..Default::default()
             },
+            lower_better: Default::default(),
         }
     }
 
@@ -806,5 +846,42 @@ mod tests {
             (state::COMPLETE, 121, 21)
         );
         assert_eq!(res.fields[0].points - before, 10 + 14);
+    }
+
+    #[test]
+    fn learning_adds_effects_and_keeps_the_better_level() {
+        use crate::modifiers::{Combine, Entry, Tag};
+        let mut r = rules();
+        let e = |tag: &str, op, v: i64| Entry {
+            tag: Tag::new(tag),
+            op,
+            value: Fixed::from_int(v),
+        };
+        r.applications[0].effects = vec![e("Eff", Combine::Add, 2), e("Lvl", Combine::Set, 3)];
+        r.applications[1].effects = vec![e("Lvl", Combine::Set, 2), e("Low", Combine::Set, 5)];
+        r.applications[2].effects = vec![e("Lvl", Combine::Set, 4), e("Low", Combine::Set, 4)];
+        r.lower_better.insert(Tag::new("Low"));
+        let mut res = Research::new(&r);
+        res.apps = vec![App::default(); 3];
+        for app in [0, 1, 2, 0] {
+            learn(&r, &mut res, app);
+        }
+        let m = &res.effects;
+        // `+` adds up; `=` keeps one entry with the best value.
+        assert_eq!(m.add(Tag::new("Eff")), Fixed::from_int(4));
+        assert_eq!(m.level(Tag::new("Lvl")), Some(Fixed::from_int(4)));
+        assert_eq!(m.level(Tag::new("Low")), Some(Fixed::from_int(4)));
+        assert_eq!(m.0.len(), 4);
+        // Known from the start: its effects count too.
+        let mut res = Research::new(&r);
+        res.apps = vec![
+            App {
+                in_tree: true,
+                ..Default::default()
+            };
+            3
+        ];
+        open(&r, &mut res, &mut GameRng::stream(1, &[4]));
+        assert_eq!(res.effects.add(Tag::new("Eff")), Fixed::from_int(2));
     }
 }

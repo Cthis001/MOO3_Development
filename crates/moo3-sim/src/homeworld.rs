@@ -69,7 +69,11 @@ impl RaceRules {
                 .iter()
                 .map(|l| Modifiers(l.iter().filter_map(Entry::from_data).collect()))
                 .collect(),
-            research: crate::research::ResearchRules::new(&rules.tech, &rules.research),
+            research: crate::research::ResearchRules::new(
+                &rules.tech,
+                &rules.research,
+                &rules.modifier_scale,
+            ),
         })
     }
 
@@ -237,12 +241,14 @@ fn share(v: Option<f64>) -> Fixed {
 
 /// What the economy turn needs to know about each empire, by slot.
 #[derive(Debug, Clone, Copy)]
-pub(crate) struct EmpireEconomy {
+pub(crate) struct EmpireEconomy<'a> {
     pub race: u8,
     pub government: u8,
     pub taxes: TaxRates,
     /// The empire's oppression setting.
     pub oppression: i64,
+    /// What its known technologies give it.
+    pub effects: &'a [Entry],
 }
 
 /// What an empire's planets brought in this turn.
@@ -258,12 +264,12 @@ pub(crate) struct EmpireIncome {
 /// planet spends its budget (buying research), the viceroy sets the
 /// planet's tax rate, each region's unrest is updated, the planet
 /// produces, and it raises taxes for itself and the empire. Returns each
-/// empire's income, by slot. The only modifiers so far are the race's own,
-/// unrest and the unrest states' effects.
+/// empire's income, by slot. The modifiers so far are the race's own, its
+/// known technologies' effects, unrest and the unrest states' effects.
 pub(crate) fn produce(
     rules: &RaceRules,
     systems: &mut [Option<StarSystem>],
-    empires: &[EmpireEconomy],
+    empires: &[EmpireEconomy<'_>],
     rng: &mut GameRng,
 ) -> Vec<EmpireIncome> {
     let tables = &rules.population;
@@ -280,14 +286,23 @@ pub(crate) fn produce(
         let Some(info) = rules.race(empire.race) else {
             continue;
         };
+        let mods = Modifiers(
+            info.race
+                .modifiers
+                .iter()
+                .filter_map(Entry::from_data)
+                .chain(empire.effects.iter().copied())
+                .collect(),
+        );
         // Planet slot 45 runs at the start of the turn (empire slot 76),
-        // on last turn's figures. No research achievements yet: level 0.
+        // on last turn's figures. The price level is slot 368: the
+        // `OverRsch` research achievements, rounded.
         income[slot].research += crate::spending::spend(
             &mut planet.budget,
             planet.economy.gross_product,
             planet.economy.research.trunc(),
             &rules.dea.overdrive_research,
-            0,
+            usize::try_from(mods.add(crate::modifiers::Tag::new("OverRsch")).round()).unwrap_or(0),
         );
         let gov = &rules.government;
         let rate = viceroy_rate(
@@ -299,13 +314,6 @@ pub(crate) fn produce(
         );
         planet.tax_rate = Fixed::from_int(rate).div_int(1000);
         let total_rate = planet.tax_rate + empire.taxes.system + empire.taxes.empire;
-        let mods = Modifiers(
-            info.race
-                .modifiers
-                .iter()
-                .filter_map(Entry::from_data)
-                .collect(),
-        );
         // Planet slot 48: unrest from taxes on the planet, hunger (from
         // growth, `0x6bccc0`) and oppression in each region, then each
         // region's unrest. Growth ran on last turn's food, as here.

@@ -15,6 +15,7 @@ pub mod galaxy;
 pub mod government;
 pub mod habitability;
 pub mod homeworld;
+pub mod modifier_scale;
 pub mod population;
 pub mod race;
 pub mod research;
@@ -37,6 +38,7 @@ pub use galaxy::GalaxyConfiguration;
 pub use government::GovernmentTables;
 pub use habitability::SpeciesHabitability;
 pub use homeworld::Homeworlds;
+pub use modifier_scale::ModifierScale;
 pub use population::PopulationTables;
 pub use race::Race;
 pub use research::ResearchTables;
@@ -139,6 +141,7 @@ impl RuleSet {
             races: race::load(self)?,
             tech: tech::load(self)?,
             research: research::load(self)?,
+            modifier_scale: modifier_scale::load(self)?,
             stars: starsheet::load(self)?,
             homeworlds: homeworld::load(self)?,
             specials: specials::load(self)?,
@@ -168,6 +171,8 @@ pub struct GameRules {
     pub tech: TechTree,
     /// Application project settings (`Research.txt`).
     pub research: ResearchTables,
+    /// Which way each modifier tag is better (`Modifiers.txt`).
+    pub modifier_scale: ModifierScale,
     /// Star and planet generation tables.
     pub stars: StarSheet,
     /// Starting planets.

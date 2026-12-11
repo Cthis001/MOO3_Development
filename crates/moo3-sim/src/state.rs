@@ -276,6 +276,7 @@ impl GameState {
                     government: e.government,
                     taxes: e.taxes,
                     oppression: e.oppression,
+                    effects: &e.tech.effects.0,
                 })
                 .collect();
             let mut rng =
@@ -291,10 +292,11 @@ impl GameState {
                 // split (`0x55cf00`); then the AI splits this turn's points
                 // with its sliders (`tAIResearch` calls `0x55c930`). A
                 // person changes the split with orders, not ported yet.
-                let mods = rules
+                let mut mods = rules
                     .race(e.race)
                     .map(|i| tech_modifiers(i.race))
-                    .unwrap_or(crate::modifiers::Modifiers(Vec::new()));
+                    .unwrap_or_default();
+                mods.0.extend_from_slice(&e.tech.effects.0);
                 let tag = |t: &str| mods.add(crate::modifiers::Tag::new(t));
                 let scores = crate::projects::Scores {
                     seed: self.seed,
@@ -446,7 +448,8 @@ impl StableHash for GameState {
 /// race's `Techs` plus its `TechKnow` modifiers (`0x55a720`).
 /// The race's own and default-pick modifiers that research reads. (The
 /// original reads them from the empire's modifier list, which also gets
-/// government and technology modifiers; not ported yet.)
+/// government modifiers; not ported yet. Technology effects are added
+/// where they are read.)
 fn tech_modifiers(race: &moo3_data::rules::Race) -> crate::modifiers::Modifiers {
     crate::modifiers::Modifiers(
         race.modifiers
