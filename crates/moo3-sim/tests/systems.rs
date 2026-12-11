@@ -946,6 +946,19 @@ fn task_forces_explore_what_they_reach() {
                 .or((l.to == home).then_some((i, l.from)))
         })
         .unwrap();
+    // What each empire may read of its homeworld.
+    let hw = system.planets.iter().find(|p| p.owner == Some(me)).unwrap();
+    let mine = moo3_sim::fog::view(hw, me);
+    assert_eq!(mine.surface.as_ref().unwrap().owner, Some(me));
+    assert!(mine.full.is_some());
+    let theirs = moo3_sim::fog::view(hw, them);
+    assert_eq!(theirs.orbit, hw.orbit);
+    assert!(theirs.surface.is_none() && theirs.full.is_none());
+    if let Some(other) = system.planets.iter().find(|p| p.owner.is_none()) {
+        let v = moo3_sim::fog::view(other, me);
+        assert_eq!(v.surface.unwrap().regions.len(), other.body.regions.len());
+        assert!(v.full.is_none());
+    }
     // Scans only go up, and the vector grows to the empire's slot.
     let mut p = system.planets[0].clone();
     moo3_sim::fog::raise(&mut p, moo3_core::EmpireId(5), Scan::Full);
