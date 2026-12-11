@@ -200,10 +200,10 @@ moons (`0x4116c0`).
 
 ## Still open
 
-* Where the race record's minerals/biodiversity bytes and the species
-  gravity table are loaded from; which orbit a homeworld takes (`HabRing`
-  probably); the small ecosystem tweak `0x4106b0` makes when a homeworld
-  has more than 3 regions; homeworld buildings (`*HomeWorldBuildings`).
+* Where the race record's minerals/biodiversity bytes are loaded from;
+  homeworld buildings (`*HomeWorldBuildings`). The species gravity table,
+  the homeworld's orbit (it replaces the chosen system's best planet) and
+  the fourth-region ecosystem tweak are in [`population.md`](population.md).
 * What the terrain values mean.
 * Asteroid belts (`AsteroidFieldProb`, `AsteroidSizeProbCum`) and nebulae
   (`NebulaEffects`, `0x40eec0`).

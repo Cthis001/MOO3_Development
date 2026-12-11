@@ -274,6 +274,7 @@ mod tests {
                 f("0.055"),
                 f("0.06"),
             ],
+            preferred_gravity: vec![2],
         }
     }
 
@@ -299,7 +300,7 @@ mod tests {
                 .map(|_| Region {
                     terrain: 0,
                     ecosystem: density,
-                    population: 0,
+                    population: Fixed::ZERO,
                 })
                 .collect(),
         }

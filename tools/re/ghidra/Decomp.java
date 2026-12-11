@@ -16,7 +16,13 @@ public class Decomp extends GhidraScript {
             if (a[i].startsWith("name:")) {
                 for (Function g : currentProgram.getListing().getFunctions(true))
                     if (g.getName().startsWith(a[i].substring(5))) fs.add(g);
-            } else { Function g = getFunctionContaining(toAddr(a[i])); if (g != null) fs.add(g); else pw.println("// no function at " + a[i]); }
+            } else {
+                Function g = getFunctionContaining(toAddr(a[i]));
+                // Code reached only through tables may have no function yet:
+                // make one for this run (kept only when run with -Write).
+                if (g == null) { disassemble(toAddr(a[i])); g = createFunction(toAddr(a[i]), null); }
+                if (g != null) fs.add(g); else pw.println("// no function at " + a[i]);
+            }
         }
         for (Function f : fs) {
             DecompileResults r = di.decompileFunction(f, 120, monitor);

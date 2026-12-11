@@ -11,6 +11,8 @@ use crate::ai;
 use crate::command::{Command, CommandBuffer, Issuer};
 use crate::empire::{Controller, Empire, EmpireSetup, MAX_EMPIRES, MAX_NAME_CHARS};
 use crate::galaxy::{Galaxy, GalaxyConfig};
+use crate::homeworld::RaceRules;
+use std::sync::Arc;
 
 /// Keys for [`GameRng::stream`], one per subsystem, so their random
 /// numbers never interfere. Never renumber these.
@@ -114,6 +116,9 @@ pub struct GameState {
     pub turn: u32,
     pub galaxy: Galaxy,
     pub empires: Vec<Empire>,
+    /// Race rules the turn reads (not part of the state hash: they never
+    /// change during a game).
+    pub races: Option<Arc<RaceRules>>,
 }
 
 impl GameState {
@@ -131,7 +136,7 @@ impl GameState {
         let prefs: Vec<_> = setups.iter().map(|e| e.start).collect();
         let mut start_rng = GameRng::stream(seed, &[0, streams::GALAXY, 2]);
         let starts = crate::start::place(&galaxy, &prefs, &config.start, &mut start_rng);
-        let empires = setups
+        let empires: Vec<Empire> = setups
             .iter()
             .enumerate()
             .map(|(i, e)| Empire {
@@ -140,15 +145,21 @@ impl GameState {
                 controller: e.controller,
                 alive: true,
                 home: starts.homes.get(i).copied().flatten(),
+                race: e.race,
             })
             .collect();
         galaxy.orion = starts.orion;
         galaxy.antaran_x = starts.antaran_x;
+        if let (Some(races), Some(sheet)) = (&config.races, &config.systems) {
+            let homes: Vec<_> = empires.iter().map(|e| (e.id, e.race, e.home)).collect();
+            crate::homeworld::place_homeworlds(races, sheet, &mut galaxy.systems, &homes, seed);
+        }
         Self {
             seed,
             turn: 0,
             galaxy,
             empires,
+            races: config.races.clone(),
         }
     }
 
@@ -187,12 +198,12 @@ impl GameState {
             match phase {
                 Phase::ApplyOrders => self.apply_orders(orders, &mut report),
                 // Filled in as the systems are built (plan 3.4 onward).
+                Phase::AgeGalaxy => self.age_galaxy(),
                 Phase::EmpirePhases
                 | Phase::FindBattles
                 | Phase::SpaceCombat
                 | Phase::Bombardment
-                | Phase::GroundCombat
-                | Phase::AgeGalaxy => {}
+                | Phase::GroundCombat => {}
             }
             report.phases.push(phase);
         }
@@ -200,6 +211,14 @@ impl GameState {
         report.turn = self.turn;
         report.hash = self.state_hash();
         report
+    }
+
+    /// Production, growth and research; only growth so far.
+    fn age_galaxy(&mut self) {
+        if let Some(rules) = &self.races {
+            let races: Vec<u8> = self.empires.iter().map(|e| e.race).collect();
+            crate::homeworld::grow(rules, &mut self.galaxy.systems, &races);
+        }
     }
 
     fn apply_orders(&mut self, orders: &[CommandBuffer], report: &mut TurnReport) {

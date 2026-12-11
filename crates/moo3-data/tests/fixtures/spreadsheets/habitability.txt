@@ -128,3 +128,9 @@ Average	0.75
 Dense	0.85
 VeryDense	0.95
 TableEnd
+TableStart	PlanetaryGravityModifier
+ColumnHeadingsStart	Zero	Low	Middle	High	Crushing	Race_Name
+RowHeadingsStart
+0	-0.5	0.2	0.4	0.4	-1	Testoids
+1	0.6	0	-0.2	-0.4	-0.8	Fixturians
+TableEnd

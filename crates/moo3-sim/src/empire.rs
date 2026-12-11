@@ -42,6 +42,9 @@ pub struct EmpireSetup {
     pub name: String,
     pub controller: Controller,
     pub start: StartPreference,
+    /// Position in the race-selection list (`ui_species` in
+    /// `racemodifiers.txt`).
+    pub race: u8,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -53,6 +56,8 @@ pub struct Empire {
     pub alive: bool,
     /// The starting star, if the galaxy had room for one.
     pub home: Option<StarId>,
+    /// Position in the race-selection list.
+    pub race: u8,
 }
 
 impl StableHash for Empire {
@@ -61,6 +66,7 @@ impl StableHash for Empire {
         h.str(&self.name);
         h.u8(self.controller.code());
         h.bool(self.alive);
+        h.u8(self.race);
         match self.home {
             Some(s) => {
                 h.bool(true);

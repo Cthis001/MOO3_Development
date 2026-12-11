@@ -65,6 +65,9 @@ pub struct GalaxyConfig {
     pub star_mass: StarMass,
     /// How empires' starting stars are chosen.
     pub start: HomeworldSelection,
+    /// Races, homeworld templates and population tables; without them (or
+    /// without `systems`) empires get no homeworld.
+    pub races: Option<Arc<crate::homeworld::RaceRules>>,
 }
 
 impl Default for GalaxyConfig {
@@ -94,6 +97,7 @@ impl Default for GalaxyConfig {
             systems: None,
             star_mass: StarMass::default(),
             start: HomeworldSelection::default(),
+            races: None,
         }
     }
 }
@@ -149,6 +153,7 @@ impl GalaxyConfig {
             systems: None,
             star_mass: StarMass::default(),
             start: HomeworldSelection::default(),
+            races: None,
         })
     }
 }

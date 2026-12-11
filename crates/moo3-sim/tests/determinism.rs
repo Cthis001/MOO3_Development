@@ -246,6 +246,7 @@ fn starting_positions() {
                 StartPreference::Outer,
                 StartPreference::Either,
             ][i % 3],
+            race: 0,
         })
         .collect();
     let s = GameState::with_empires(9, &config, &setups);

@@ -27,7 +27,7 @@ fn loads_every_sheet_from_archive() {
     assert!(rules.sheet("starlane").is_some());
     assert!(rules.sheet("StarLane.txt").is_some());
     let hab = rules.sheet("habitability").unwrap();
-    assert_eq!(hab.tables.len(), 11);
+    assert_eq!(hab.tables.len(), 12);
     assert_eq!(
         hab.table("SomeOtherTable")
             .unwrap()
@@ -82,6 +82,8 @@ fn typed_rules() {
     assert_eq!(p.subterranean[12], moo3_core::Fixed::ZERO);
     assert_eq!((p.fertility[4][0], p.fertility[0][7]), (9, 1));
     assert_eq!(p.growth_rate[0], moo3_core::Fixed::from_int(-1));
+    // First best column wins a tie.
+    assert_eq!(p.preferred_gravity, vec![2, 0]);
 
     let stars = &g.stars;
     assert_eq!(stars.ecosystem_density[0], (2, vec![0, 1, 2, 3, 4]));
