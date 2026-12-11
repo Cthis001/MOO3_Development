@@ -101,8 +101,9 @@ state, tax and oppression unrest, and the states' effects on each
 region's output. Each turn the viceroy runs first, then tax unrest, then
 each region's oppression and unrest update, then production with the
 regions' new states. The original's order between the region modifier
-rebuild and the unrest update is not traced. Other causes (starvation,
-government change, military presence and the rest) are not ported yet.
+rebuild and the unrest update is not traced. Starvation unrest is ported
+too (see Starvation below); the other causes need systems that are not
+built yet.
 
 ### Causes of unrest (`0x685c50`)
 
@@ -112,20 +113,34 @@ row of `UnrestBad`, then five war stances.
 
 | # | Cause (tag) | Unrest added |
 |---|---|---|
-| 0 | Starvation (`Starve`) | amount x value / 100 (value 5; the amount comes from the food code, probably in hundredths of a pop unit unfed) |
+| 0 | Starvation (`Starve`) | amount x (value / 100), value 5; see Starvation below |
 | 1 | Societal Corruption (`SocCorr`) | **Nothing.** The code zeroes the amount, so this row is switched off. |
 | 2 | Piracy | amount x 3. Called from `tSystemImp` with a value clamped to -99..99, and only in games with more than one player slot set (a game-setup field). |
 | 3 | Pop can't move (`PopNoMv`) | amount x 1 |
 | 4 | Protracted war (`LongWar`) | amount x 3 |
 | 5 | Planet under siege | flat 15 |
 | 6 | Other planet in revolt | (4 - amount) x 5 |
-| 7 | Social sector FLU (`SocFLU`) | flat -5 |
-| 8 | Monetary policy switch | amount x 10 |
-| 9 | Military presence | amount x -3 |
+| 7 | Monetary policy switch (`MonPolSw`) | flat 10 |
+| 8 | Military presence (`MilPres`) | amount x -3 |
+| 9 | Social sect FLU (`SocFLU`) | amount x -5 |
 | 10 | Tech advance (`TechAdvU`) | **No case in the switch.** The sheet says "formula in code", but this function never handles it. Not found elsewhere yet. |
 | 11 | Eaten by harvesters | amount x 2 |
 | 12 | No harvester food | flat 20, always (no amount check); added by the planet update to its harvester regions |
 | 13-17 | War stance 0-4 | see below |
+
+The rows are numbered in `UnrestBad`'s order, which the loader
+(`0x687550`) reads row by row into the tags at `0x95d4c0` and the values
+at `0x95d450`. Direct callers: region growth (`0x6bccc0`, kind 0, onto
+the region's list), the system (`tSystemImp` slot 17, kind 2), a planet
+function at `0x699660` (kind 9), planet slot 21 (kind 12) and region code
+at `0x6bebe0` (kind 11). The other kinds may be reached through the
+pointer at `0x8e36a8`.
+
+**Starvation.** Region growth adds it whenever the share of the race's
+food needs met is under 1, fed or starving: `(1 - food) x (5 / 100)`, so
+at most 0.05 unrest per region. The amount is the share unfed, not pop
+units. Ported in `starvation_unrest`, from the same food share growth
+uses.
 
 **Military spending (13-17).** The amount is the military spending gap for
 the empire's war stance. Positive: `amount x UnrestPerExcess[stance]`,

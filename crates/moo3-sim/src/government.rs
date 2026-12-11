@@ -215,6 +215,18 @@ pub fn oppression_unrest(
     }
 }
 
+/// `UnrestBad` rows.
+pub const STARVATION: usize = 0;
+
+/// Unrest from hunger in one region (`0x6bccc0`, through `0x685c50` kind
+/// 0): `(1 - food) x Starvation / 100` while less than all the region's
+/// food needs are met, where `food` is the share met.
+pub fn starvation_unrest(tables: &GovernmentTables, food: Fixed) -> Option<Fixed> {
+    let per = tables.unrest_bad.get(STARVATION)?.div_int(100);
+    let unrest = (Fixed::ONE - food) * per;
+    (food < Fixed::ONE && unrest > Fixed::ZERO).then_some(unrest)
+}
+
 /// Unrest states.
 pub const REVOLT: u8 = 4;
 pub const SUBJUGATED: u8 = 5;
@@ -295,6 +307,7 @@ mod tests {
                     .chain(std::iter::repeat(2).take(28))
                     .collect(),
             ],
+            unrest_bad: vec![Fixed::from_int(5)],
             unrest_effects: Vec::new(),
         }
     }
@@ -370,6 +383,16 @@ mod tests {
             oppression_unrest(&t, 0, 6, 2, &none),
             Some((Combine::Add, Fixed::from_int(-20)))
         );
+    }
+
+    #[test]
+    fn starving_regions_are_unhappy() {
+        let t = tables();
+        assert_eq!(starvation_unrest(&t, Fixed::ONE), None);
+        assert_eq!(starvation_unrest(&t, Fixed::from_int(2)), None);
+        // Half fed: 0.5 x 0.05 (5 / 100, stored a little low).
+        let half = starvation_unrest(&t, Fixed::from_ratio(1, 2).unwrap()).unwrap();
+        assert_eq!(half, Fixed::from_raw(1638));
     }
 
     #[test]

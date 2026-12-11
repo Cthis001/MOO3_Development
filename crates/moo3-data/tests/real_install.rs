@@ -274,5 +274,7 @@ fn government_tables_load() {
     assert_eq!(gov.unrest_check.len(), 31);
     assert_eq!(gov.unrest_change(0, 15), -2);
     assert_eq!(gov.unrest_effects.len(), 6);
+    assert_eq!(gov.unrest_bad.len(), 14);
+    assert_eq!(gov.unrest_bad[0], moo3_core::Fixed::from_int(5));
     assert_eq!(gov.oppression_amount, moo3_core::Fixed::from_int(-10));
 }

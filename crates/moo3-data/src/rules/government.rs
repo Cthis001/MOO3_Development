@@ -55,6 +55,9 @@ pub struct GovernmentTables {
     /// `UnrestCheck`, by row: the unrest threshold, then the state change
     /// for each two-dice total (cell `total - 1`).
     pub unrest_check: Vec<Vec<i64>>,
+    /// `UnrestBad` values, by row (the kinds `0x685c50` adds): Starvation,
+    /// Societal Corruption, Piracy and so on.
+    pub unrest_bad: Vec<Fixed>,
     /// `UnrestEffects`: what each unrest state adds to a region's
     /// modifiers. Content, Unrest1 to Unrest3, Revolt, Subjugated.
     pub unrest_effects: Vec<Vec<Modifier>>,
@@ -214,6 +217,7 @@ pub fn load(set: &RuleSet) -> Result<GovernmentTables> {
     let tax_mod = Ctx::new(set, UNREST, "UnrestTaxMod")?;
     let check = Ctx::new(set, UNREST, "UnrestCheck")?;
     let effects = Ctx::new(set, UNREST, "UnrestEffects")?;
+    let bad = Ctx::new(set, UNREST, "UnrestBad")?;
     let opp_row = misc
         .table
         .rows
@@ -250,6 +254,13 @@ pub fn load(set: &RuleSet) -> Result<GovernmentTables> {
             .iter()
             .map(|r| (0..30).map(|c| atoi(cell(r, c))).collect())
             .collect(),
+        // Columns: Unicode, Value, Notes.
+        unrest_bad: bad
+            .table
+            .rows
+            .iter()
+            .map(|r| decimal(&bad, r, 1))
+            .collect::<Result<_>>()?,
         unrest_effects: effects
             .table
             .rows
@@ -285,6 +296,7 @@ mod tests {
             oppression_amount: Fixed::ZERO,
             unrest_tax_mod: vec![(-10, -8), (-5, -2), (0, 0), (5, 4), (10, 9)],
             unrest_check: vec![vec![0, 0, -1, 1], vec![50, 1, 2, 3]],
+            unrest_bad: Vec::new(),
             unrest_effects: Vec::new(),
         };
         assert_eq!(t.tax_adjustment(0), 3);

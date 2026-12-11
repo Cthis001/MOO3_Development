@@ -66,6 +66,10 @@ fn typed_rules() {
     assert_eq!(gov.unrest_check.len(), 4);
     assert_eq!(gov.unrest_check[3][0], 32767);
     assert_eq!(gov.unrest_effects.len(), 6);
+    assert_eq!(
+        gov.unrest_bad,
+        vec![moo3_core::Fixed::from_int(4), moo3_core::Fixed::from_int(2)]
+    );
     assert!(gov.unrest_effects[0].is_empty());
     assert_eq!(gov.unrest_effects[1].len(), 2);
 
