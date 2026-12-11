@@ -11,6 +11,7 @@
 //! and column when the data does not fit.
 
 pub mod dea;
+pub mod fleet;
 pub mod galaxy;
 pub mod government;
 pub mod habitability;
@@ -34,6 +35,7 @@ use crate::mob::MobArchive;
 use crate::sheet::Spreadsheet;
 
 pub use dea::DeaTables;
+pub use fleet::{StartingShips, TaskForceRules};
 pub use galaxy::GalaxyConfiguration;
 pub use government::GovernmentTables;
 pub use habitability::SpeciesHabitability;
@@ -142,6 +144,8 @@ impl RuleSet {
             tech: tech::load(self)?,
             research: research::load(self)?,
             modifier_scale: modifier_scale::load(self)?,
+            starting_ships: fleet::load_start(self)?,
+            task_forces: fleet::load_task_forces(self)?,
             stars: starsheet::load(self)?,
             homeworlds: homeworld::load(self)?,
             specials: specials::load(self)?,
@@ -173,6 +177,10 @@ pub struct GameRules {
     pub research: ResearchTables,
     /// Which way each modifier tag is better (`Modifiers.txt`).
     pub modifier_scale: ModifierScale,
+    /// Each empire's starting ships and task forces (`StartShips.txt`).
+    pub starting_ships: StartingShips,
+    /// Task force sizes and which ships fit each mission.
+    pub task_forces: TaskForceRules,
     /// Star and planet generation tables.
     pub stars: StarSheet,
     /// Starting planets.

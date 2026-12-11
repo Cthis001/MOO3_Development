@@ -33,7 +33,7 @@ Loaded by `0x49f070`, constructed at `0x49e830`.
 | hull style code | tag | `Systship` |
 | armor thickness tech application | tag | `TAUHVARM` |
 | armor class tech application | tag | `TAARMR10` |
-| (unknown) | u32 | 0 |
+| mission (`+0x48`) | u32 | 0: a row of `TaskForceRules` `MissionShipRules` (0 long range, 1 short range, 3 indirect fire, 4 carrier, 6 recon, 7 transport, 8 colony, 9 outpost) |
 | (unknown) | u8 | 0 |
 | items | u8 count, then items | weapons and systems |
 | frame | u8 count, then items (`0x49e7e0`) | always 4: armor class, armor thickness, hull size, hull style |

@@ -1,0 +1,705 @@
+//! Ships and task forces (plan 3.9): each empire's starting designs and
+//! ships, and the task-force builder.
+//!
+//! See `docs/reverse-engineering/ships-and-task-forces.md`.
+
+use moo3_core::{EmpireId, ShipId, StableHash, StarId, StateHasher, TaskForceId};
+use moo3_data::rules::fleet::{StartTaskForce, TaskForceRules};
+use moo3_data::rules::GameRules;
+use moo3_data::ShipDesigns;
+
+/// Where a design's ships live (`0x49f150`, from the hull style code).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum HullKind {
+    /// `Orbital`: stays at a planet.
+    Orbital,
+    /// `Systship`: stays in its star system.
+    System,
+    /// `Starship` and anything else: can leave the system and join task
+    /// forces.
+    Star,
+}
+
+impl HullKind {
+    pub fn from_code(code: &str) -> Self {
+        match code.trim() {
+            "Orbital" => Self::Orbital,
+            "Systship" => Self::System,
+            _ => Self::Star,
+        }
+    }
+
+    fn code(self) -> u8 {
+        match self {
+            Self::Orbital => 0,
+            Self::System => 1,
+            Self::Star => 2,
+        }
+    }
+}
+
+/// What the simulation keeps of a ship design.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Design {
+    pub name: String,
+    pub kind: HullKind,
+    /// A row of `MissionShipRules` (design `+0x48`).
+    pub mission: u32,
+}
+
+impl Design {
+    pub fn from_data(d: &moo3_data::ShipDesign) -> Self {
+        Self {
+            name: d.name.clone(),
+            kind: HullKind::from_code(d.hull_style_code.as_str()),
+            mission: d.mission,
+        }
+    }
+}
+
+impl StableHash for Design {
+    fn stable_hash(&self, h: &mut StateHasher) {
+        h.str(&self.name);
+        h.u8(self.kind.code());
+        h.u32(self.mission);
+    }
+}
+
+/// A `StartingShipDesigns` row with its design found.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct StartRow {
+    /// `None` when no design file has the row's name; the row is then
+    /// skipped.
+    pub design: Option<Design>,
+    pub count: i64,
+    pub species: i64,
+    pub race: i64,
+}
+
+/// The rules for ships and task forces.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct FleetRules {
+    pub start: Vec<StartRow>,
+    pub start_task_forces: Vec<StartTaskForce>,
+    pub task_forces: TaskForceRules,
+}
+
+impl FleetRules {
+    pub fn new(rules: &GameRules, designs: &ShipDesigns) -> Self {
+        Self {
+            start: rules
+                .starting_ships
+                .designs
+                .iter()
+                .map(|r| StartRow {
+                    design: designs
+                        .by_file_name(&r.file)
+                        .map(|(_, d)| Design::from_data(d)),
+                    count: r.count,
+                    species: r.species,
+                    race: r.race,
+                })
+                .collect(),
+            start_task_forces: rules.starting_ships.task_forces.clone(),
+            task_forces: rules.task_forces.clone(),
+        }
+    }
+
+    /// The starting rows for an empire of this species and race
+    /// (`0x672d40`): the rows made for it if there are any, otherwise the
+    /// rows for every empire (species and race both below 0).
+    pub fn start_rows(&self, species: Option<i64>, race: Option<i64>) -> Vec<&StartRow> {
+        let own: Vec<_> = self
+            .start
+            .iter()
+            .filter(|r| Some(r.species) == species && Some(r.race) == race)
+            .collect();
+        if own.is_empty() {
+            self.start
+                .iter()
+                .filter(|r| r.species < 0 && r.race < 0)
+                .collect()
+        } else {
+            own
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Ship {
+    pub id: ShipId,
+    pub owner: EmpireId,
+    /// Index into the owner's [`crate::Empire::designs`].
+    pub design: u16,
+    pub star: StarId,
+    pub task_force: Option<TaskForceId>,
+}
+
+impl StableHash for Ship {
+    fn stable_hash(&self, h: &mut StateHasher) {
+        h.value(&self.id);
+        h.value(&self.owner);
+        h.u32(u32::from(self.design));
+        h.value(&self.star);
+        match self.task_force {
+            Some(t) => {
+                h.bool(true);
+                h.value(&t);
+            }
+            None => h.bool(false),
+        }
+    }
+}
+
+/// A task force's three rings of ships.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Rings {
+    pub core: Vec<ShipId>,
+    pub escorts: Vec<ShipId>,
+    pub pickets: Vec<ShipId>,
+}
+
+impl Rings {
+    pub fn len(&self) -> usize {
+        self.core.len() + self.escorts.len() + self.pickets.len()
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.len() == 0
+    }
+
+    fn ring(&mut self, role: Role) -> &mut Vec<ShipId> {
+        match role {
+            Role::Core => &mut self.core,
+            Role::Escort => &mut self.escorts,
+            Role::Picket => &mut self.pickets,
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TaskForce {
+    pub id: TaskForceId,
+    pub owner: EmpireId,
+    pub name: String,
+    /// A row of `MissionShips`.
+    pub mission: u8,
+    /// A row of `ShipNumbers`.
+    pub size: u8,
+    pub stealth: u8,
+    pub star: StarId,
+    pub rings: Rings,
+}
+
+impl StableHash for TaskForce {
+    fn stable_hash(&self, h: &mut StateHasher) {
+        h.value(&self.id);
+        h.value(&self.owner);
+        h.str(&self.name);
+        h.u8(self.mission);
+        h.u8(self.size);
+        h.u8(self.stealth);
+        h.value(&self.star);
+        h.value(&self.rings.core);
+        h.value(&self.rings.escorts);
+        h.value(&self.rings.pickets);
+    }
+}
+
+/// Every ship and task force in the game.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Fleets {
+    /// A ship's id is its index.
+    pub ships: Vec<Ship>,
+    /// A task force's id is its index.
+    pub task_forces: Vec<TaskForce>,
+}
+
+impl StableHash for Fleets {
+    fn stable_hash(&self, h: &mut StateHasher) {
+        h.value(&self.ships);
+        h.value(&self.task_forces);
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Role {
+    Core,
+    Escort,
+    Picket,
+}
+
+/// A ring holds at most 12 stacks; ships of one design share a stack
+/// (`0x5a1a90`).
+const RING_STACKS: usize = 12;
+
+struct Builder<'a> {
+    rules: &'a TaskForceRules,
+    designs: &'a [Design],
+    ships: &'a [Ship],
+    rings: Rings,
+}
+
+impl Builder<'_> {
+    fn design(&self, ship: ShipId) -> Option<&Design> {
+        let s = self.ships.get(ship.0 as usize)?;
+        self.designs.get(usize::from(s.design))
+    }
+
+    /// `MissionShipRules` for the ship's mission, column `role`
+    /// (`0x5a0940`); 0 when there is no such row.
+    fn role_value(&self, ship: ShipId, role: Role) -> u8 {
+        let Some(d) = self.design(ship) else { return 0 };
+        let Some(row) = self.rules.ships.get(d.mission as usize) else {
+            return 0;
+        };
+        match role {
+            Role::Core => row.core,
+            Role::Escort => row.escort,
+            Role::Picket => row.picket,
+        }
+    }
+
+    /// Put a ship in a ring (`0x5a1a90`): only star ships, only in a ring
+    /// its mission allows, and only if the ring has the design's stack or
+    /// room for a new one.
+    fn add(&mut self, ship: ShipId, role: Role) -> bool {
+        let Some(d) = self.design(ship) else {
+            return false;
+        };
+        if d.kind != HullKind::Star || self.role_value(ship, role) == 0 {
+            return false;
+        }
+        let design = self.ships[ship.0 as usize].design;
+        let ships = self.ships;
+        let ring = self.rings.ring(role);
+        let mut stacks: Vec<u16> = ring.iter().map(|s| ships[s.0 as usize].design).collect();
+        stacks.sort_unstable();
+        stacks.dedup();
+        if !stacks.contains(&design) && stacks.len() >= RING_STACKS {
+            return false;
+        }
+        ring.push(ship);
+        true
+    }
+}
+
+/// Fill a task force of `mission` and `size` from `pool` (`0x5a2170`),
+/// taking the ships it uses out of `pool`. `spread` is the empire's two
+/// size settings (empire `+0x210`, each 0 to 4): how far between the
+/// size's least and most ships to fill, and how many of those extra ships
+/// must fit the mission. `None` when the pool cannot make the task force.
+///
+/// Transport task forces (mission 5) take a separate path in the original
+/// (`0x5a3190`), not ported yet: they get `None`.
+pub fn build(
+    rules: &TaskForceRules,
+    designs: &[Design],
+    ships: &[Ship],
+    pool: &mut Vec<ShipId>,
+    mission: u8,
+    size: u8,
+    spread: (u8, u8),
+) -> Option<Rings> {
+    let sizes = rules.sizes.get(usize::from(size))?;
+    let row = rules.missions.get(usize::from(mission))?;
+    if mission == 5 || sizes.max < sizes.min {
+        return None;
+    }
+    let (a, b) = (i32::from(spread.0.min(4)), i32::from(spread.1.min(4)));
+    let span = (i32::from(sizes.max) - i32::from(sizes.min)) * a / 4;
+    let fill_to = i32::from(sizes.min) + span;
+    let core_target = b * span / 4 + i32::from(sizes.mission);
+    let escorts = if row.escort_rules {
+        i32::from(sizes.escorts)
+    } else {
+        0
+    };
+    let pickets = i32::from(sizes.pickets);
+    let mut bld = Builder {
+        rules,
+        designs,
+        ships,
+        rings: Rings::default(),
+    };
+    // A mission ship for this task force (`0x5a06b0`).
+    let fits = |bld: &Builder<'_>, s: ShipId| {
+        bld.design(s).is_some_and(|d| {
+            d.mission <= 9 && row.ships.get(d.mission as usize).copied() == Some(1)
+        })
+    };
+    let mut total = 0;
+    let mut core = 0;
+    let mut picket = 0;
+    // Mission ships: core if they may be, otherwise pickets.
+    let mut i = 0;
+    while i < pool.len() && core < core_target {
+        let s = pool[i];
+        if fits(&bld, s) {
+            if !bld.add(s, Role::Core) {
+                if !bld.add(s, Role::Picket) {
+                    return None;
+                }
+                picket += 1;
+            }
+            total += 1;
+            core += 1;
+            pool.remove(i);
+        } else {
+            i += 1;
+        }
+    }
+    if core < i32::from(sizes.mission) {
+        return None;
+    }
+    let mut escort = 0;
+    let mut i = 0;
+    while i < pool.len() && escort < escorts {
+        let s = pool[i];
+        if bld.role_value(s, Role::Escort) == 1 {
+            if !bld.add(s, Role::Escort) {
+                return None;
+            }
+            total += 1;
+            escort += 1;
+            pool.remove(i);
+        } else {
+            i += 1;
+        }
+    }
+    if escort < escorts {
+        return None;
+    }
+    let mut i = 0;
+    while i < pool.len() && picket < pickets {
+        let s = pool[i];
+        if bld.role_value(s, Role::Picket) == 1 {
+            if !bld.add(s, Role::Picket) {
+                return None;
+            }
+            total += 1;
+            picket += 1;
+            pool.remove(i);
+        } else {
+            i += 1;
+        }
+    }
+    if picket < pickets {
+        return None;
+    }
+    // Up to the size wanted: mission ships, then escorts, pickets and core
+    // ships of any mission.
+    let mut i = 0;
+    while i < pool.len() && total < fill_to {
+        let s = pool[i];
+        if fits(&bld, s) {
+            if !bld.add(s, Role::Core) && !bld.add(s, Role::Picket) {
+                return None;
+            }
+            total += 1;
+            pool.remove(i);
+        } else {
+            i += 1;
+        }
+    }
+    for role in [Role::Escort, Role::Picket, Role::Core] {
+        let mut i = 0;
+        while i < pool.len() && total < fill_to {
+            let s = pool[i];
+            if bld.role_value(s, role) == 1 {
+                if !bld.add(s, role) {
+                    return None;
+                }
+                total += 1;
+                pool.remove(i);
+            } else {
+                i += 1;
+            }
+        }
+    }
+    Some(bld.rings)
+}
+
+/// Give an empire its starting designs and ships at its home star
+/// (`0x672d40`). Every row's design joins the empire's designs, even with
+/// a count of 0. Orbital and system ships stay where they are made; the
+/// rest wait at the home star for a task force.
+pub fn give_starting_ships(
+    rules: &FleetRules,
+    fleets: &mut Fleets,
+    empire: &mut crate::Empire,
+    species: Option<i64>,
+    race: Option<i64>,
+) {
+    let Some(home) = empire.home else { return };
+    for row in rules.start_rows(species, race) {
+        let Some(design) = &row.design else { continue };
+        let Ok(index) = u16::try_from(empire.designs.len()) else {
+            return;
+        };
+        empire.designs.push(design.clone());
+        for _ in 0..row.count.max(0) {
+            fleets.ships.push(Ship {
+                id: ShipId(fleets.ships.len() as u32),
+                owner: empire.id,
+                design: index,
+                star: home,
+                task_force: None,
+            });
+        }
+    }
+}
+
+/// An empire's starting task forces (`0x6383b0`), from its free star
+/// ships at home.
+pub fn form_starting_task_forces(rules: &FleetRules, fleets: &mut Fleets, empire: &crate::Empire) {
+    let Some(home) = empire.home else { return };
+    for row in &rules.start_task_forces {
+        for _ in 0..row.count.max(0) {
+            let mut pool: Vec<ShipId> = fleets
+                .ships
+                .iter()
+                .filter(|s| {
+                    s.owner == empire.id
+                        && s.star == home
+                        && s.task_force.is_none()
+                        && empire
+                            .designs
+                            .get(usize::from(s.design))
+                            .is_some_and(|d| d.kind == HullKind::Star)
+                })
+                .map(|s| s.id)
+                .collect();
+            // The empire's size settings are not traced yet; starting task
+            // forces are one-ship detachments, which they do not change.
+            let Some(rings) = build(
+                &rules.task_forces,
+                &empire.designs,
+                &fleets.ships,
+                &mut pool,
+                row.mission,
+                row.size,
+                (0, 0),
+            ) else {
+                continue;
+            };
+            let id = TaskForceId(fleets.task_forces.len() as u32);
+            for s in rings
+                .core
+                .iter()
+                .chain(&rings.escorts)
+                .chain(&rings.pickets)
+            {
+                fleets.ships[s.0 as usize].task_force = Some(id);
+            }
+            fleets.task_forces.push(TaskForce {
+                id,
+                owner: empire.id,
+                name: row.name.clone(),
+                mission: row.mission,
+                size: row.size,
+                stealth: row.stealth,
+                star: home,
+                rings,
+            });
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use moo3_data::rules::fleet::{ShipMission, TaskForceMission, TaskForceSize};
+
+    fn mission_row(name: &str, core: u8, escort: u8, picket: u8) -> ShipMission {
+        ShipMission {
+            name: name.into(),
+            core,
+            escort,
+            picket,
+            defense: 0,
+            speed: 100,
+        }
+    }
+
+    /// Ship missions: 0 fighter (core or escort), 1 lookout (picket only),
+    /// 2 settler (core only). Task force missions: 0 battle (fighters),
+    /// 1 look (lookouts), 2 settle (settlers).
+    fn rules() -> TaskForceRules {
+        let size = |min, max, pickets, escorts, mission| TaskForceSize {
+            name: String::new(),
+            min,
+            max,
+            pickets,
+            escorts,
+            mission,
+        };
+        let tf = |escort_rules, ships: [u8; 3]| TaskForceMission {
+            name: String::new(),
+            escort_rules,
+            ships: ships.to_vec(),
+        };
+        TaskForceRules {
+            sizes: vec![size(1, 1, 0, 0, 1), size(3, 7, 1, 1, 1)],
+            missions: vec![
+                tf(true, [1, 0, 0]),
+                tf(false, [0, 1, 0]),
+                tf(true, [0, 0, 1]),
+            ],
+            ships: vec![
+                mission_row("Fighter", 1, 1, 0),
+                mission_row("Lookout", 0, 0, 1),
+                mission_row("Settler", 1, 0, 0),
+            ],
+        }
+    }
+
+    fn designs() -> Vec<Design> {
+        let d = |name: &str, kind, mission| Design {
+            name: name.into(),
+            kind,
+            mission,
+        };
+        vec![
+            d("Fighter", HullKind::Star, 0),
+            d("Lookout", HullKind::Star, 1),
+            d("Settler", HullKind::Star, 2),
+            d("Guard", HullKind::System, 0),
+        ]
+    }
+
+    fn ships(designs: &[u16]) -> Vec<Ship> {
+        designs
+            .iter()
+            .enumerate()
+            .map(|(i, &d)| Ship {
+                id: ShipId(i as u32),
+                owner: EmpireId(0),
+                design: d,
+                star: StarId(0),
+                task_force: None,
+            })
+            .collect()
+    }
+
+    fn ids(n: u32) -> Vec<ShipId> {
+        (0..n).map(ShipId).collect()
+    }
+
+    #[test]
+    fn an_empire_uses_its_own_rows_if_it_has_any() {
+        let row = |name: &str, species, race| StartRow {
+            design: Some(Design {
+                name: name.into(),
+                kind: HullKind::Star,
+                mission: 0,
+            }),
+            count: 1,
+            species,
+            race,
+        };
+        let rules = FleetRules {
+            start: vec![
+                row("A", -1, -1),
+                row("B", 3, 1),
+                row("C", -1, -1),
+                row("D", 3, 2),
+            ],
+            ..FleetRules::default()
+        };
+        let names = |species, race| -> Vec<String> {
+            rules
+                .start_rows(species, race)
+                .iter()
+                .map(|r| r.design.as_ref().unwrap().name.clone())
+                .collect()
+        };
+        assert_eq!(names(Some(3), Some(1)), ["B"]);
+        assert_eq!(names(Some(3), Some(0)), ["A", "C"]);
+        assert_eq!(names(None, None), ["A", "C"]);
+    }
+
+    #[test]
+    fn a_lookout_detachment_is_one_picket() {
+        let ships = ships(&[0, 1, 2]);
+        let mut pool = ids(3);
+        let r = build(&rules(), &designs(), &ships, &mut pool, 1, 0, (0, 0)).unwrap();
+        assert_eq!(r.pickets, [ShipId(1)]);
+        assert!(r.core.is_empty() && r.escorts.is_empty());
+        assert_eq!(pool, [ShipId(0), ShipId(2)]);
+    }
+
+    #[test]
+    fn a_group_needs_its_escort_and_picket() {
+        // Two fighters and a lookout: one fighter as core, one as escort,
+        // the lookout as picket.
+        let ships = ships(&[0, 0, 1, 2]);
+        let mut pool = ids(4);
+        let r = build(&rules(), &designs(), &ships, &mut pool, 0, 1, (0, 0)).unwrap();
+        assert_eq!(r.core, [ShipId(0)]);
+        assert_eq!(r.escorts, [ShipId(1)]);
+        assert_eq!(r.pickets, [ShipId(2)]);
+        assert_eq!(pool, [ShipId(3)]);
+        // Without a lookout there is no picket, so no task force.
+        let ships2 = super::tests::ships(&[0, 0, 2]);
+        let mut pool = ids(3);
+        assert!(build(&rules(), &designs(), &ships2, &mut pool, 0, 1, (0, 0)).is_none());
+    }
+
+    #[test]
+    fn the_spread_fills_towards_the_largest_size() {
+        // Group: 3 to 7 ships. Spread (4, 4) fills to 7, of which
+        // 4 x 4 / 4 + 1 = 5 must be mission ships.
+        let ships = ships(&[0, 0, 0, 0, 0, 0, 0, 1, 2]);
+        let mut pool = ids(9);
+        let r = build(&rules(), &designs(), &ships, &mut pool, 0, 1, (4, 4)).unwrap();
+        assert_eq!(r.core.len(), 5);
+        assert_eq!(r.escorts.len(), 1);
+        assert_eq!(r.pickets.len(), 1);
+        assert_eq!(r.len(), 7);
+        assert_eq!(pool, [ShipId(6), ShipId(8)]);
+        // Filling up, any ship that may be core joins, even settlers in a
+        // battle force.
+        let ships = super::tests::ships(&[0, 0, 1, 2, 2, 2]);
+        let mut pool = ids(6);
+        let r = build(&rules(), &designs(), &ships, &mut pool, 0, 1, (4, 0)).unwrap();
+        assert_eq!(r.core, [ShipId(0), ShipId(3), ShipId(4), ShipId(5)]);
+        assert!(pool.is_empty());
+    }
+
+    #[test]
+    fn system_ships_cannot_join() {
+        let ships = ships(&[3]);
+        let mut pool = ids(1);
+        assert!(build(&rules(), &designs(), &ships, &mut pool, 0, 0, (0, 0)).is_none());
+    }
+
+    #[test]
+    fn a_ring_holds_twelve_designs() {
+        let mut designs = designs();
+        for i in 0..13 {
+            designs.push(Design {
+                name: format!("F{i}"),
+                kind: HullKind::Star,
+                mission: 0,
+            });
+        }
+        let mut rules = rules();
+        rules.sizes.push(TaskForceSize {
+            name: String::new(),
+            min: 13,
+            max: 13,
+            pickets: 0,
+            escorts: 0,
+            mission: 13,
+        });
+        let ships = ships(&(4..17).collect::<Vec<u16>>());
+        let mut pool = ids(13);
+        // The 13th design finds no core stack and may not be a picket.
+        assert!(build(&rules, &designs, &ships, &mut pool, 0, 2, (0, 0)).is_none());
+        let same = super::tests::ships(&[0; 13]);
+        let mut pool = ids(13);
+        let r = build(&rules, &designs, &same, &mut pool, 0, 2, (0, 0)).unwrap();
+        assert_eq!(r.core.len(), 13);
+    }
+}

@@ -8,7 +8,7 @@
 //! `docs/design/multiplayer-protocol.md`).
 
 use crate::fixed::Fixed;
-use crate::id::{EmpireId, StarId};
+use crate::id::{EmpireId, ShipId, StarId, TaskForceId};
 use crate::math::Vec2;
 
 const OFFSET: u64 = 0xcbf2_9ce4_8422_2325;
@@ -96,6 +96,18 @@ impl StableHash for StarId {
 }
 
 impl StableHash for EmpireId {
+    fn stable_hash(&self, h: &mut StateHasher) {
+        h.u32(self.0);
+    }
+}
+
+impl StableHash for ShipId {
+    fn stable_hash(&self, h: &mut StateHasher) {
+        h.u32(self.0);
+    }
+}
+
+impl StableHash for TaskForceId {
     fn stable_hash(&self, h: &mut StateHasher) {
         h.u32(self.0);
     }
