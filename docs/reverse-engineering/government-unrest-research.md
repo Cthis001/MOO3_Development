@@ -380,34 +380,16 @@ integer). Level 0 kills the project; Cancel stops funding. Changing from 0
 to a funded level starts the project and records the turn's percentage.
 Levels above 6 are clamped.
 
-### Each turn (`0x55e740`)
+### Each turn and completion (`0x55e740`, `0x55ec90`)
 
-1. `points += points_per_turn`; turn counter + 1.
-2. `progress = points / cost`. If it passes the overrun point (`+30`, when
-   that is positive), an **overrun** happens (`0x55ffc0`):
-   * `pct = progress x 100`, capped at 100. The first `OverrunAmount` row
-     whose key is above `pct` gives a range, and a uniform roll in
-     `[StartPercent, EndPercent]` is the overrun size.
-   * `cost += cost x roll / 100`; the overrun total grows by the same.
-   * A new overrun point is rolled between two values from the project.
-     Antaran techs (`AntarX01`-`AntarX05`) divide it by 3.
-   * Points per turn are recomputed for the new cost.
-   * `discovery = max(0, d100 - NumberOverrunsMod x overruns)`.
-   * Overrun discovery (`0x5601f0`): `d100 + TechDisc modifiers < Discovery`
-     (76). The `TechDisc` sum also includes a race value x 5 and a
-     per-government value.
-   * A `TechOverrun` science report is posted.
-3. If `points >= cost` the project completes (`0x55ec90`). Otherwise, at
-   90 % or more a `TechPrototype` report is posted.
+The overrun rules and the completion bonus are in
+[`research.md`](research.md) ("Application projects"), which corrects this
+earlier pass: after an overrun the share a turn (`+0c`) is rolled again,
+`+28` is the overrun roll, and the bonus is paid to the project's fields,
+not to the next project.
 
-### Completion (`0x55ec90`)
+### What a finished technology gives
 
-* **Positive overrun (bonus).** Leftover funding (`+20`) earns bonus points:
-  `roll = d100 + TechPosO modifiers`, then the first `OverrunBonus` row above
-  the roll gives a multiplier of the leftover. If the tech belongs to two
-  fields, `min(1d10, 1d10) x 10 %` of the bonus goes to the second field.
-  The points that were over the cost are passed on the same way. These
-  points are added to the next project in the field (not to Antaran techs).
 * The tech's effects are added to the empire as modifiers. For `=`
   modifiers only the better of the old and new value is kept. Techs tagged
   `Achieve` apply their own modifier list instead.

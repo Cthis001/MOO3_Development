@@ -277,4 +277,17 @@ fn government_tables_load() {
     assert_eq!(gov.unrest_bad.len(), 14);
     assert_eq!(gov.unrest_bad[0], moo3_core::Fixed::from_int(5));
     assert_eq!(gov.oppression_amount, moo3_core::Fixed::from_int(-10));
+    assert_eq!(gov.slave_oppression.len(), gov.oppression.len());
+    let r = install.rules().unwrap().game_rules().unwrap().research;
+    assert_eq!(r.oppressometer, [1, 2, -3]);
+    assert_eq!((r.discovery, r.overruns_mod), (76, 5));
+    assert_eq!(r.fund_overrun, [0, 0, -3, -2, -1, 0, 10]);
+    assert_eq!(r.project_overrun.len(), 8);
+    assert_eq!(r.overrun_amount[0], (19, 1, 15));
+    assert_eq!(r.overrun_bonus.len(), 6);
+    // 0.13 is just under 13/100 in fixed point.
+    assert_eq!(
+        (r.percent_per_turn.0 * moo3_core::Fixed::from_int(100)).trunc(),
+        12
+    );
 }

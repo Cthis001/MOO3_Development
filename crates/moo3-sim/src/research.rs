@@ -50,12 +50,8 @@ pub struct ResearchRules {
     pub fields: Vec<FieldRule>,
     /// Technologies, in the same map order.
     pub applications: Vec<AppRule>,
-    /// `Primary Field Cost`.
-    pub primary_field_cost: Fixed,
-    /// `Secondary Field Cost`.
-    pub secondary_field_cost: Fixed,
-    /// `Percentage Per Turn`, lowest and highest.
-    pub percent_per_turn: (Fixed, Fixed),
+    /// `Research.txt`: project costs, shares and overruns.
+    pub tables: ResearchTables,
 }
 
 /// The original's map order for an id.
@@ -124,9 +120,7 @@ impl ResearchRules {
             schools,
             fields,
             applications,
-            primary_field_cost: tables.primary_field_cost,
-            secondary_field_cost: tables.secondary_field_cost,
-            percent_per_turn: tables.percent_per_turn,
+            tables: tables.clone(),
         }
     }
 }
@@ -309,9 +303,15 @@ impl Research {
     /// A turn of research (`0x55cf00`): points into the fields, then every
     /// funded project, then new projects. Returns the points no field took
     /// (lost: projects do not use them).
-    pub fn turn(&mut self, rules: &ResearchRules, points: i64, rng: &mut GameRng) -> i64 {
+    pub fn turn(
+        &mut self,
+        rules: &ResearchRules,
+        points: i64,
+        scores: &crate::projects::Scores,
+        rng: &mut GameRng,
+    ) -> i64 {
         let left = self.spend(rules, points);
-        crate::projects::turn(rules, self, rng);
+        crate::projects::turn(rules, self, scores, rng);
         left
     }
 

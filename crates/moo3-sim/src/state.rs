@@ -151,6 +151,7 @@ impl GameState {
                 government: 0,
                 taxes: TaxRates::default(),
                 oppression: 0,
+                slave_oppression: 0,
                 treasury: 0,
                 research: 0,
                 tech: Default::default(),
@@ -170,6 +171,11 @@ impl GameState {
                     );
                     e.taxes = TaxRates::new(&races.government, e.government);
                     e.oppression = crate::government::expected_oppression(
+                        &races.government,
+                        info.race.species,
+                        e.government,
+                    );
+                    e.slave_oppression = crate::government::slave_oppression(
                         &races.government,
                         info.race.species,
                         e.government,
@@ -285,7 +291,21 @@ impl GameState {
                 // split (`0x55cf00`); then the AI splits this turn's points
                 // with its sliders (`tAIResearch` calls `0x55c930`). A
                 // person changes the split with orders, not ported yet.
-                e.tech.turn(&rules.research, e.research, &mut research_rng);
+                let mods = rules
+                    .race(e.race)
+                    .map(|i| tech_modifiers(i.race))
+                    .unwrap_or(crate::modifiers::Modifiers(Vec::new()));
+                let tag = |t: &str| mods.add(crate::modifiers::Tag::new(t));
+                let scores = crate::projects::Scores {
+                    seed: self.seed,
+                    empire: e.id.0,
+                    slave_oppression: e.slave_oppression,
+                    over: tag("TechOver"),
+                    disc: tag("TechDisc"),
+                    pos: tag("TechPosO"),
+                };
+                e.tech
+                    .turn(&rules.research, e.research, &scores, &mut research_rng);
                 if e.controller == crate::empire::Controller::Ai {
                     e.tech.allocate(&rules.research, e.research, false);
                 }
@@ -424,13 +444,20 @@ impl StableHash for GameState {
 
 /// An empire's chance in percent that a technology is in its tree: the
 /// race's `Techs` plus its `TechKnow` modifiers (`0x55a720`).
-fn tech_chance(race: &moo3_data::rules::Race) -> Fixed {
-    let mods = crate::modifiers::Modifiers(
+/// The race's own and default-pick modifiers that research reads. (The
+/// original reads them from the empire's modifier list, which also gets
+/// government and technology modifiers; not ported yet.)
+fn tech_modifiers(race: &moo3_data::rules::Race) -> crate::modifiers::Modifiers {
+    crate::modifiers::Modifiers(
         race.modifiers
             .iter()
             .chain(&race.creativity)
             .filter_map(crate::modifiers::Entry::from_data)
             .collect(),
-    );
+    )
+}
+
+fn tech_chance(race: &moo3_data::rules::Race) -> Fixed {
+    let mods = tech_modifiers(race);
     Fixed::from_int(race.techs.unwrap_or(0)) + mods.add(crate::modifiers::Tag::new("TechKnow"))
 }

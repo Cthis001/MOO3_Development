@@ -170,6 +170,19 @@ pub fn expected_oppression(tables: &GovernmentTables, species: i64, government: 
         .unwrap_or(0)
 }
 
+/// The empire's slave oppression (empire `+0x204`, set with `+0x200` at
+/// game start): `SlaveOppress` for its species family and government,
+/// where `-1` (slaves not allowed) counts as 0.
+pub fn slave_oppression(tables: &GovernmentTables, species: i64, government: u8) -> i64 {
+    usize::try_from(species.clamp(0, MAX_OPPRESSION_SPECIES))
+        .ok()
+        .and_then(|s| tables.slave_oppression.get(s))
+        .and_then(|r| r.get(usize::from(government)))
+        .copied()
+        .unwrap_or(0)
+        .max(0)
+}
+
 /// Unrest from a planet's taxes (`0x685620`): how many points its total
 /// rate is over the government's normal total, priced by
 /// `UnrestTaxMod`. An `MdUnrest` entry, `+` when over and `-` when under.
@@ -313,6 +326,7 @@ mod tests {
             race_series: Vec::new(),
             unrest_tax_adjustment: vec![(0, 3), (20, -1)],
             oppression: vec![[4; GOVERNMENTS]],
+            slave_oppression: Vec::new(),
             oppression_step: Fixed::ONE,
             oppression_amount: Fixed::from_int(-10),
             unrest_tax_mod: vec![(0, 0), (5, 6), (10, 10)],

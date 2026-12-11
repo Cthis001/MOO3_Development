@@ -177,6 +177,18 @@ fn typed_rules() {
             Fixed::parse_decimal("0.4").unwrap()
         )
     );
+    assert_eq!(g.research.oppressometer, [2, 1, -1]);
+    assert_eq!(g.research.ability, [-2, 2]);
+    assert_eq!((g.research.discovery, g.research.overruns_mod), (50, 4));
+    assert_eq!(g.research.overrequired, [-3, -1]);
+    assert_eq!(g.research.fund_overrun, [0, 0, -2, -1, 0, 0, 5]);
+    assert_eq!(
+        g.research.project_overrun[1],
+        (60, Fixed::from_ratio(1, 2).unwrap())
+    );
+    assert_eq!(g.research.overrun_amount, [(50, 2, 10), (200, 5, 20)]);
+    assert_eq!(g.research.overrun_bonus.len(), 2);
+    assert_eq!(g.government.slave_oppression[0][4], -1);
     let fixtr = g.tech.field("Fixtr").unwrap();
     assert_eq!(Some(fixtr.cost_base), moo3_core::Fixed::from_ratio(5, 4));
     assert_eq!(fixtr.cost_multiplier, moo3_core::Fixed::from_int(50));
