@@ -336,12 +336,16 @@ mod tags {
 }
 
 /// Everything one turn of the economy reads.
+#[derive(Clone, Copy)]
 pub struct Context<'a> {
     pub dea: &'a DeaTables,
     pub base: &'a BaseValues,
     pub population: &'a PopulationTables,
     pub species: Species,
     pub mods: &'a Modifiers,
+    /// Extra modifiers a region gets in each unrest state
+    /// (`UnrestEffects`, added by `0x686580`); empty for none.
+    pub state_mods: &'a [Modifiers],
     pub conditions: Conditions,
 }
 
@@ -760,8 +764,24 @@ pub fn planet_staffing(dea: &DeaTables, planet: &Planet) -> (Fixed, Fixed, Fixed
 pub fn planet_ledger(cx: &Context<'_>, planet: &Planet) -> Ledger {
     let (people, jobs, s) = planet_staffing(cx.dea, planet);
     let mut l = Ledger::default();
+    let mut region_mods = Vec::with_capacity(planet.body.regions.len());
     for region in &planet.body.regions {
-        l.add(&region_ledger(cx, planet, region, s));
+        let extra = cx
+            .state_mods
+            .get(usize::from(region.unrest_state))
+            .filter(|m| !m.0.is_empty());
+        region_mods.push(extra.map(|e| {
+            let mut m = cx.mods.clone();
+            m.0.extend_from_slice(&e.0);
+            m
+        }));
+    }
+    let region_cx = |i: usize| match &region_mods[i] {
+        Some(m) => Context { mods: m, ..*cx },
+        None => *cx,
+    };
+    for (i, region) in planet.body.regions.iter().enumerate() {
+        l.add(&region_ledger(&region_cx(i), planet, region, s));
     }
     let (eaten, shortage, balance) = food_balance(l.bio, l.bio_food_needed, l.industry_bio_wanted);
     l.bio_stock = l.bio;
@@ -777,8 +797,8 @@ pub fn planet_ledger(cx: &Context<'_>, planet: &Planet) -> Ledger {
     l.minerals_eaten = eaten;
     l.mineral_shortage = shortage;
     l.mineral_balance = balance;
-    for region in &planet.body.regions {
-        region_industry(cx, planet, region, s, &mut l);
+    for (i, region) in planet.body.regions.iter().enumerate() {
+        region_industry(&region_cx(i), planet, region, s, &mut l);
     }
     // Planet `+0x48` (planet slot 31): the idle share of people, times the
     // tax rate.

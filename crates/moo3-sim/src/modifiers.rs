@@ -119,6 +119,32 @@ impl Modifiers {
             })
     }
 
+    /// `0x4182e0`: what raises the value: every `+` entry above 0, and
+    /// every `-` entry below 0 (taken away, so added).
+    pub fn raising(&self, tag: Tag) -> Fixed {
+        self.0
+            .iter()
+            .filter(|e| e.tag == tag)
+            .fold(Fixed::ZERO, |a, e| match e.op {
+                Combine::Add if e.value > Fixed::ZERO => a + e.value,
+                Combine::Sub if e.value < Fixed::ZERO => a - e.value,
+                _ => a,
+            })
+    }
+
+    /// `0x418390`: what lowers the value: every `+` entry below 0, and
+    /// every `-` entry above 0 (taken away). At most 0.
+    pub fn lowering(&self, tag: Tag) -> Fixed {
+        self.0
+            .iter()
+            .filter(|e| e.tag == tag)
+            .fold(Fixed::ZERO, |a, e| match e.op {
+                Combine::Add if e.value < Fixed::ZERO => a + e.value,
+                Combine::Sub if e.value > Fixed::ZERO => a - e.value,
+                _ => a,
+            })
+    }
+
     /// `0x418440`: 1, times every `*` entry, divided by every `/` entry (a
     /// division by 0 is skipped).
     pub fn mul(&self, tag: Tag) -> Fixed {

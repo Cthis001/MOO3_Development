@@ -12,3 +12,10 @@ Total Tax Percent	20	30	31	32	33	34	40	36	37	25	38
 Empire Percent	25	30	30	30	30	30	25	30	30	20	30
 System Percent	10	10	10	10	10	10	15	10	10	10	10
 TableEnd
+
+TableStart	Oppressometer
+ColumnHeadingsStart	Unique	Despotism	Monarchy	Oligarchy	Constitutional Monarchy	Corporate	Democracy	Parliamentary	Republicanism	Hive	Unification
+RowHeadingsStart
+FirstSpecies	3	6	5	4	4	4	2	3	3	5	4
+SecondSpecies	3	7	6	5	5	5	3	4	4	6	5
+TableEnd

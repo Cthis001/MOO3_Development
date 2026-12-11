@@ -52,8 +52,11 @@ says "probably".
 | `UnrestEffects` | modifier lists `0x95d5d4` (6 states) | What each unrest state does |
 
 `UnrestEffects` rows are the unrest states: Content, Unrest1, Unrest2,
-Unrest3, Revolt, Subjugated. `0x686580` adds the list for the planet's
-current state to its modifiers.
+Unrest3, Revolt, Subjugated. `0x686580` adds the list for a *region's*
+current state (region slot 2, `+0x1c`) to the region's own modifiers
+(`+0x70`); it is called from the region's modifier rebuild (`0x6bff60`)
+after the areas' and buildings' modifiers. So an unrested region makes
+less food, minerals and research, and its unrest is multiplied.
 
 ### The unrest check (`0x6864d0`)
 
@@ -67,9 +70,39 @@ current state to its modifiers.
    down) to +4. Low scores mostly give 0 or a step down; high scores step up
    unless the roll lands in the middle of the bell curve.
 
-The result is most likely a change of unrest state, clamped to the six
-states above. The caller is reached through a function pointer and was not
-traced.
+If no row's threshold is reached it returns 4. The result is a change of
+unrest state (see below).
+
+### A region's unrest each turn (region slot 3, `0x6be820`)
+
+Each region keeps an unrest score (`+0x20`, region slot 4) and a state
+(`+0x1c`): 0 Content, 1 to 3 Unrest1 to Unrest3, 4 Revolt, 5 Subjugated.
+
+1. A subjugated region (state 5 or more) is left alone.
+2. A region with no people (`+0x10 <= 0`) becomes content with score 0.
+3. Otherwise, over the region's `MdUnrest` entries (region slot 41 with
+   flags 7: the region, its planet and its parents):
+   `score = raising x product(*, /) + lowering`, where *raising* is every
+   `+` entry above 0 and every `-` entry below 0 (`0x4182e0`), and
+   *lowering* every `+` entry below 0 and every `-` entry above 0
+   (`0x418390`). Multipliers (`UnrestEffects`' `MdUnrest*=1.2` and so on)
+   only scale what raises unrest.
+4. If the score is at least 0, or the region is not content, the unrest
+   check runs on `trunc(score)`, and a non-zero result moves the state,
+   clamped to 0 (Content) and 4 (Revolt).
+5. `0x6be950`: a region in revolt rolls two `[1, 51)` dice and calls
+   region slot 64 with the total (the revolt itself; not traced).
+
+The planet's unrest (planet slot 179, `0x699a20`) is the highest of its
+regions' scores, and at least 0; the viceroy reads it.
+
+Ported in `crates/moo3-sim/src/government.rs`: the score, the check and
+state, tax and oppression unrest, and the states' effects on each
+region's output. Each turn the viceroy runs first, then tax unrest, then
+each region's oppression and unrest update, then production with the
+regions' new states. The original's order between the region modifier
+rebuild and the unrest update is not traced. Other causes (starvation,
+government change, military presence and the rest) are not ported yet.
 
 ### Causes of unrest (`0x685c50`)
 
@@ -106,9 +139,11 @@ unrest. That looks like a bug in the original: the sheet clearly means
 
 1. `normal = GovtTaxPercents["Total Tax Percent"][government]`
    (35 for most governments, 37 Monarchy, 40 Constitutional Monarchy and
-   Unification, 30 Republic and Hive).
+   Unification, 30 Republic and Hive), the government being empire slot
+   95 (`+0x90`).
 2. `gap = round(planet_tax_rate x 100 - normal)` (round half away from
-   zero).
+   zero), where the rate is planet slot 40: the planet's own rate plus the
+   system's and the empire's.
 3. `unrest = schedule(gap)` from `UnrestTaxMod` (`0x685070`). Each band
    between two keys is charged at the value of its outer key, like tax
    brackets:
@@ -124,7 +159,12 @@ unrest. That looks like a bug in the original: the sheet clearly means
    Below normal it mirrors: 0 to -5 gives -3 per point, -5 to -10 gives
    -12, -10 to -20 gives -20, -20 to -40 gives -40, below -40 gives -40.
 4. Positive: `MdUnrest + unrest` tagged `HighTax`. Negative:
-   `MdUnrest - |unrest|` tagged `LowTax`.
+   `MdUnrest - |unrest|` tagged `LowTax`. Both go on the planet's colony
+   list (`colony + 600`).
+
+With the viceroy aiming for the normal rate plus `UnrestTaxAdjustment`,
+the two settle together: at unrest 0 it allows 2 points over, which costs
+12 unrest, which allows only 1 point over (6 unrest), where it stays.
 
 Example: 10 points over normal costs 5 x 6 + 5 x 10 = 80 unrest points.
 
@@ -140,7 +180,11 @@ d < 0 (oppressing more):                      MdUnrest - d x 10,                
 ```
 
 So each step of oppression below the race's preference removes 10 unrest
-and each step above adds 10. The race kind is capped at 20.
+and each step above adds 10. The race kind is region slot 20 (`+0x18`),
+capped at 20 (`0x92841c`); the empire's setting is empire slot 100
+(`+0x200`), which starts at `Oppressometer[species][government]`, so an
+empire's own species starts with no oppression unrest. The entries go on
+the region (region slot 82).
 
 ### Government change (`0x6853b0`, `0x685450`)
 

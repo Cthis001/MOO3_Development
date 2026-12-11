@@ -6,7 +6,8 @@
 use moo3_core::{Fixed, GameRng, StableHash, StateHasher};
 use moo3_data::rules::government::{GovernmentTables, GOVERNMENTS};
 
-use crate::modifiers::{Modifiers, Tag};
+use crate::modifiers::{Combine, Modifiers, Tag};
+use crate::system::Region;
 
 /// Government names, by index (the column order of the tables).
 pub const NAMES: [&str; GOVERNMENTS] = [
@@ -149,6 +150,112 @@ pub mod tags {
     pub const PLANET_COLLECTION: Tag = Tag::new("mTaxColl");
     /// Tax collection from the system and empire.
     pub const COLLECTION: Tag = Tag::new("gTaxColl");
+    /// Unrest.
+    pub const UNREST: Tag = Tag::new("MdUnrest");
+    /// Oppression a region's people expect, on top of the table's.
+    pub const OPPRESSION: Tag = Tag::new("OptOpres");
+}
+
+/// The highest species row the oppression table is read at (`0x92841c`).
+const MAX_OPPRESSION_SPECIES: i64 = 20;
+
+/// The oppression a species expects under a government (`0x684fc0`):
+/// `Oppressometer`, with the species row capped at 20.
+pub fn expected_oppression(tables: &GovernmentTables, species: i64, government: u8) -> i64 {
+    usize::try_from(species.clamp(0, MAX_OPPRESSION_SPECIES))
+        .ok()
+        .and_then(|s| tables.oppression.get(s))
+        .and_then(|r| r.get(usize::from(government)))
+        .copied()
+        .unwrap_or(0)
+}
+
+/// Unrest from a planet's taxes (`0x685620`): how many points its total
+/// rate is over the government's normal total, priced by
+/// `UnrestTaxMod`. An `MdUnrest` entry, `+` when over and `-` when under.
+pub fn tax_unrest(
+    tables: &GovernmentTables,
+    government: u8,
+    total_rate: Fixed,
+) -> Option<(Combine, Fixed)> {
+    let normal = tables
+        .total_tax
+        .get(usize::from(government))
+        .copied()
+        .unwrap_or(0);
+    let points = (total_rate * Fixed::from_int(100) - Fixed::from_int(normal)).round();
+    let unrest = tables.tax_unrest(points);
+    match unrest.cmp(&0) {
+        std::cmp::Ordering::Greater => Some((Combine::Add, Fixed::from_int(unrest))),
+        std::cmp::Ordering::Less => Some((Combine::Sub, Fixed::from_int(-unrest))),
+        std::cmp::Ordering::Equal => None,
+    }
+}
+
+/// Unrest from oppression in one region (same function): each step the
+/// empire's oppression differs from what the region's species expects.
+/// Oppressing less than expected calms (`+` a negative amount); more
+/// angers (`-` a negative amount, which adds).
+pub fn oppression_unrest(
+    tables: &GovernmentTables,
+    species: i64,
+    government: u8,
+    setting: i64,
+    mods: &Modifiers,
+) -> Option<(Combine, Fixed)> {
+    let expected = Fixed::from_int(expected_oppression(tables, species, government))
+        + mods.add(tags::OPPRESSION);
+    let d = (expected - Fixed::from_int(setting)).checked_div(tables.oppression_step)?;
+    if d > Fixed::ZERO {
+        Some((Combine::Add, d * tables.oppression_amount))
+    } else if d < Fixed::ZERO {
+        Some((Combine::Sub, d * -tables.oppression_amount))
+    } else {
+        None
+    }
+}
+
+/// Unrest states.
+pub const REVOLT: u8 = 4;
+pub const SUBJUGATED: u8 = 5;
+
+/// One turn of a region's unrest (region slot 3, `0x6be820`). The score is
+/// what raises unrest times the `MdUnrest` multipliers, plus what lowers
+/// it. Then, unless the region is calm and content, two dice (1 to 15
+/// each) and `UnrestCheck` move its state up or down, between Content and
+/// Revolt. A subjugated region is left alone; an empty one is content.
+pub fn update_unrest(
+    tables: &GovernmentTables,
+    region: &mut Region,
+    mods: &Modifiers,
+    rng: &mut GameRng,
+) {
+    if region.unrest_state >= SUBJUGATED {
+        return;
+    }
+    if region.population <= Fixed::ZERO {
+        region.unrest_state = 0;
+        region.unrest = Fixed::ZERO;
+        return;
+    }
+    region.unrest =
+        mods.raising(tags::UNREST) * mods.mul(tags::UNREST) + mods.lowering(tags::UNREST);
+    if region.unrest >= Fixed::ZERO || region.unrest_state != 0 {
+        let dice = rng.range_i64(1, 16) + rng.range_i64(1, 16);
+        let change = tables.unrest_change(region.unrest.trunc(), dice as u8);
+        if change != 0 {
+            let next = i64::from(region.unrest_state) + change;
+            region.unrest_state = next.clamp(0, i64::from(REVOLT)) as u8;
+        }
+    }
+}
+
+/// A planet's unrest (`0x699a20`): the highest of its regions', at least 0.
+pub fn planet_unrest(regions: &[Region]) -> Fixed {
+    regions
+        .iter()
+        .map(|r| r.unrest)
+        .fold(Fixed::ZERO, |a, u| if u > a { u } else { a })
 }
 
 /// What a planet pays in taxes this turn (`tPlanet` slot 41, `0x6b4ab0`):
@@ -177,6 +284,18 @@ mod tests {
             system_tax: [15; GOVERNMENTS],
             race_series: Vec::new(),
             unrest_tax_adjustment: vec![(0, 3), (20, -1)],
+            oppression: vec![[4; GOVERNMENTS]],
+            oppression_step: Fixed::ONE,
+            oppression_amount: Fixed::from_int(-10),
+            unrest_tax_mod: vec![(0, 0), (5, 6), (10, 10)],
+            unrest_check: vec![
+                vec![0; 30],
+                std::iter::once(100)
+                    .chain(std::iter::once(0))
+                    .chain(std::iter::repeat(2).take(28))
+                    .collect(),
+            ],
+            unrest_effects: Vec::new(),
         }
     }
 
@@ -228,6 +347,67 @@ mod tests {
         big.unrest_tax_adjustment = vec![(0, 90)];
         let top = Fixed::from_int(445).div_int(1000);
         assert_eq!(viceroy_rate(&big, 6, &r, top, 0), MAX_PLANET_TAX);
+    }
+
+    #[test]
+    fn tax_and_oppression_unrest() {
+        let t = tables();
+        // Normal 40 %: 42 % is 2 points over, at 6 each.
+        let over = Fixed::from_int(42).div_int(100);
+        assert_eq!(
+            tax_unrest(&t, 6, over),
+            Some((Combine::Add, Fixed::from_int(12)))
+        );
+        assert_eq!(tax_unrest(&t, 6, Fixed::from_int(40).div_int(100)), None);
+        let none = Modifiers::default();
+        assert_eq!(oppression_unrest(&t, 0, 6, 4, &none), None);
+        // Oppressing one step more than expected: 10 more unrest.
+        assert_eq!(
+            oppression_unrest(&t, 0, 6, 5, &none),
+            Some((Combine::Sub, Fixed::from_int(-10)))
+        );
+        assert_eq!(
+            oppression_unrest(&t, 0, 6, 2, &none),
+            Some((Combine::Add, Fixed::from_int(-20)))
+        );
+    }
+
+    #[test]
+    fn unrest_score_and_state() {
+        let t = tables();
+        let mut r = Region {
+            terrain: 0,
+            ecosystem: 0,
+            population: Fixed::from_int(5),
+            areas: Default::default(),
+            unrest: Fixed::ZERO,
+            unrest_state: 0,
+        };
+        let mut m = Modifiers::default();
+        m.push(tags::UNREST, Combine::Add, Fixed::from_int(30));
+        m.push(tags::UNREST, Combine::Mul, Fixed::from_int(2));
+        m.push(tags::UNREST, Combine::Sub, Fixed::from_int(5));
+        let mut rng = GameRng::new(1);
+        update_unrest(&t, &mut r, &m, &mut rng);
+        // 30 x 2 - 5, the multiplier only on what raises it.
+        assert_eq!(r.unrest, Fixed::from_int(55));
+        // Row 100: dice 2 gives 0, anything else 2.
+        assert!(
+            r.unrest_state == 0 || r.unrest_state == 2,
+            "{}",
+            r.unrest_state
+        );
+        for _ in 0..20 {
+            update_unrest(&t, &mut r, &m, &mut rng);
+        }
+        assert_eq!(r.unrest_state, REVOLT);
+        r.population = Fixed::ZERO;
+        update_unrest(&t, &mut r, &m, &mut rng);
+        assert_eq!((r.unrest, r.unrest_state), (Fixed::ZERO, 0));
+        r.unrest_state = SUBJUGATED;
+        r.population = Fixed::ONE;
+        update_unrest(&t, &mut r, &m, &mut rng);
+        assert_eq!(r.unrest_state, SUBJUGATED);
     }
 
     #[test]

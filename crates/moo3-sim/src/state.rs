@@ -21,6 +21,7 @@ pub mod streams {
     pub const GALAXY: u64 = 1;
     pub const AI: u64 = 2;
     pub const COMBAT: u64 = 3;
+    pub const ECONOMY: u64 = 4;
 }
 
 /// The steps of a turn, in the order they run. Mirrors the original's
@@ -149,6 +150,7 @@ impl GameState {
                 race: e.race,
                 government: 0,
                 taxes: TaxRates::default(),
+                oppression: 0,
                 treasury: 0,
             })
             .collect();
@@ -165,6 +167,11 @@ impl GameState {
                         &mut rng,
                     );
                     e.taxes = TaxRates::new(&races.government, e.government);
+                    e.oppression = crate::government::expected_oppression(
+                        &races.government,
+                        info.race.species,
+                        e.government,
+                    );
                 }
             }
         }
@@ -245,9 +252,13 @@ impl GameState {
                     race: e.race,
                     government: e.government,
                     taxes: e.taxes,
+                    oppression: e.oppression,
                 })
                 .collect();
-            let income = crate::homeworld::produce(rules, &mut self.galaxy.systems, &economies);
+            let mut rng =
+                GameRng::stream(self.seed, &[u64::from(self.turn) + 1, streams::ECONOMY, 0]);
+            let income =
+                crate::homeworld::produce(rules, &mut self.galaxy.systems, &economies, &mut rng);
             for (e, i) in self.empires.iter_mut().zip(income) {
                 e.treasury = e.treasury.saturating_add(i);
             }

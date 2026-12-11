@@ -14,7 +14,10 @@ use moo3_data::rules::starsheet::StarSheet;
 use moo3_data::rules::{GameRules, SpeciesHabitability};
 
 use crate::economy::{BaseValues, Conditions, Context, Species};
-use crate::government::{planet_taxes, viceroy_rate, TaxRates};
+use crate::government::{
+    oppression_unrest, planet_taxes, planet_unrest, tags as unrest_tags, tax_unrest, update_unrest,
+    viceroy_rate, TaxRates,
+};
 use crate::modifiers::{Entry, Modifiers};
 use crate::population::{
     climate_class, growth, population_limit, CapModifiers, GrowthModifiers, Lifestyle,
@@ -38,6 +41,8 @@ pub struct RaceRules {
     pub base_values: BaseValues,
     /// Governments and taxes (`GovernModifiers`).
     pub government: GovernmentTables,
+    /// `UnrestEffects` as modifier lists, by unrest state.
+    pub state_mods: Vec<Modifiers>,
 }
 
 // The race table's food columns are `f64`, but nothing compares them in a
@@ -56,6 +61,12 @@ impl RaceRules {
             dea: rules.dea.clone(),
             base_values: BaseValues::new(&rules.dea),
             government: rules.government.clone(),
+            state_mods: rules
+                .government
+                .unrest_effects
+                .iter()
+                .map(|l| Modifiers(l.iter().filter_map(Entry::from_data).collect()))
+                .collect(),
         })
     }
 
@@ -227,16 +238,20 @@ pub(crate) struct EmpireEconomy {
     pub race: u8,
     pub government: u8,
     pub taxes: TaxRates,
+    /// The empire's oppression setting.
+    pub oppression: i64,
 }
 
 /// One turn of every owned planet's economy (see `crate::economy`): the
-/// viceroy sets the planet's tax rate, the planet produces, and it pays
-/// taxes. Returns each empire's tax income, by slot. The only modifiers so
-/// far are the race's own.
+/// viceroy sets the planet's tax rate, each region's unrest is updated,
+/// the planet produces, and it pays taxes. Returns each empire's tax
+/// income, by slot. The only modifiers so far are the race's own, unrest
+/// and the unrest states' effects.
 pub(crate) fn produce(
     rules: &RaceRules,
     systems: &mut [Option<StarSystem>],
     empires: &[EmpireEconomy],
+    rng: &mut GameRng,
 ) -> Vec<i64> {
     let tables = &rules.population;
     let mut income = vec![0i64; empires.len()];
@@ -251,15 +266,16 @@ pub(crate) fn produce(
         let Some(info) = rules.race(empire.race) else {
             continue;
         };
-        // Unrest is not ported yet (plan 3.8): 0.
+        let gov = &rules.government;
         let rate = viceroy_rate(
-            &rules.government,
+            gov,
             empire.government,
             &empire.taxes,
             planet.tax_rate,
-            0,
+            planet_unrest(&planet.body.regions).trunc(),
         );
         planet.tax_rate = Fixed::from_int(rate).div_int(1000);
+        let total_rate = planet.tax_rate + empire.taxes.system + empire.taxes.empire;
         let mods = Modifiers(
             info.race
                 .modifiers
@@ -267,6 +283,30 @@ pub(crate) fn produce(
                 .filter_map(Entry::from_data)
                 .collect(),
         );
+        // Planet slot 48: unrest from taxes on the planet, oppression in
+        // each region, then each region's unrest.
+        let mut planet_mods = mods.clone();
+        if let Some((op, v)) = tax_unrest(gov, empire.government, total_rate) {
+            planet_mods.push(unrest_tags::UNREST, op, v);
+        }
+        for region in &mut planet.body.regions {
+            let mut m = planet_mods.clone();
+            if let Some(effects) = rules.state_mods.get(usize::from(region.unrest_state)) {
+                m.0.extend_from_slice(&effects.0);
+            }
+            if region.population > Fixed::ZERO {
+                if let Some((op, v)) = oppression_unrest(
+                    gov,
+                    info.race.species,
+                    empire.government,
+                    empire.oppression,
+                    &m,
+                ) {
+                    m.push(unrest_tags::UNREST, op, v);
+                }
+            }
+            update_unrest(gov, region, &m, rng);
+        }
         let cx = Context {
             dea: &rules.dea,
             base: &rules.base_values,
@@ -279,9 +319,10 @@ pub(crate) fn produce(
                 mineral_food: share(info.race.mineral_food),
             },
             mods: &mods,
+            state_mods: &rules.state_mods,
             conditions: Conditions {
                 // Planet slot 40: the planet's rate plus its parents'.
-                tax_rate: planet.tax_rate + empire.taxes.system + empire.taxes.empire,
+                tax_rate: total_rate,
                 ..Conditions::default()
             },
         };
