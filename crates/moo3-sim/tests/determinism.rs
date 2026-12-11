@@ -13,17 +13,29 @@ fn same_seed_gives_same_galaxy() {
 }
 
 #[test]
-fn stars_lie_inside_radius() {
+fn stars_lie_inside_radius_and_apart() {
     let config = GalaxyConfig {
-        star_count: 500,
-        radius: Fixed::from_int(50),
+        star_count: 100,
+        ..GalaxyConfig::default()
     };
     let state = GameState::new(99, &config);
-    assert_eq!(state.galaxy.stars.len(), 500);
-    for star in &state.galaxy.stars {
+    let stars = &state.galaxy.stars;
+    assert!(stars.len() > 90 && stars.len() <= 100, "{}", stars.len());
+    let r = Fixed::from_int(config.sprinkle_radius);
+    let min = Fixed::from_int(config.min_separation);
+    for (i, star) in stars.iter().enumerate() {
+        assert_eq!(star.id.0 as usize, i);
         let d2 = star.position.distance_squared(Default::default());
-        assert!(d2 <= config.radius * config.radius);
+        assert!(d2 <= r * r);
+        for other in &stars[..i] {
+            assert!(star.position.distance_squared(other.position) >= min * min);
+        }
     }
+    // Nearest the centre first.
+    assert!(stars
+        .windows(2)
+        .all(|w| w[0].position.distance_squared(Default::default())
+            <= w[1].position.distance_squared(Default::default())));
 }
 
 #[test]
@@ -61,11 +73,56 @@ fn galaxy_config_from_original_shape() {
         string_tag: String::new(),
         offroad: None,
     };
-    let config = GalaxyConfig::from_original(&shape).unwrap();
+    let config = GalaxyConfig::from_original(&shape, None).unwrap();
     assert_eq!(config.star_count, 120);
-    assert_eq!(config.radius, Fixed::from_int(150));
-    assert_eq!(GameState::new(5, &config).galaxy.stars.len(), 120);
+    assert_eq!((config.bulge_radius, config.sprinkle_radius), (90, 150));
+    assert_eq!(config.arms, 0, "no arm layout");
+    let n = GameState::new(5, &config).galaxy.stars.len();
+    assert!(n > 100 && n <= 120, "{n}");
 
     shape.menu = GalaxyMenu::StarLanes;
-    assert!(GalaxyConfig::from_original(&shape).is_none());
+    assert!(GalaxyConfig::from_original(&shape, None).is_none());
+}
+
+#[test]
+fn spiral_arms_and_specials() {
+    use moo3_data::rules::specials::GalacticSpecial;
+    use moo3_sim::galaxy::StarKind;
+    // The original's "2 Arm Galaxy, Large" settings.
+    let rule = |lo, hi| GalacticSpecial {
+        min_number: hi,
+        max_number: lo,
+        d12: [0; 12],
+    };
+    let config = GalaxyConfig {
+        star_count: 150,
+        arm_percent: 45,
+        bulge_percent: 25,
+        arms: 2,
+        segments: 14,
+        segment_length: 25,
+        segment_rotation: 375,
+        segment_length_increment: 2,
+        segment_rotation_decrement: 0,
+        max_from_arm: 35,
+        bulge_radius: 120,
+        sprinkle_radius: 200,
+        min_separation: 10,
+        black_holes: Some(rule(50, 80)),
+        neutron_stars: Some(rule(20, 40)),
+    };
+    let g = GameState::new(3, &config).galaxy;
+    assert!(g.stars.len() > 120, "{}", g.stars.len());
+    let count = |k| g.stars.iter().filter(|s| s.kind == k).count();
+    // 150 / 50..80 = 1 or 2 black holes; 150 / 20..40 = 3 to 7 neutron stars.
+    assert!((1..=3).contains(&count(StarKind::BlackHole)));
+    assert!((3..=7).contains(&count(StarKind::NeutronStar)));
+    assert_eq!(g.stars[0].kind, StarKind::Normal);
+    // Arms reach well past the bulge.
+    let far = g
+        .stars
+        .iter()
+        .filter(|s| s.position.distance(Default::default()) > Fixed::from_int(200))
+        .count();
+    assert!(far > 0);
 }

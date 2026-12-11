@@ -148,7 +148,8 @@ fn original_galaxy(wanted: &str, install: Option<&str>) -> Result<Option<GalaxyC
         .iter()
         .find(|g| g.key.eq_ignore_ascii_case(wanted) || g.name.eq_ignore_ascii_case(wanted))
         .ok_or_else(|| format!("no galaxy shape {wanted:?} (try --galaxy list)"))?;
-    GalaxyConfig::from_original(shape)
+    let specials = moo3_data::rules::specials::load(&rules).ok();
+    GalaxyConfig::from_original(shape, specials.as_ref())
         .map(Some)
         .ok_or_else(|| format!("galaxy shape {:?} has no star count", shape.name))
 }

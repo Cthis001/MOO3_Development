@@ -14,6 +14,7 @@ pub mod galaxy;
 pub mod habitability;
 pub mod homeworld;
 pub mod race;
+pub mod specials;
 pub mod star_lane;
 pub mod starsheet;
 pub mod tech;
@@ -30,6 +31,7 @@ pub use galaxy::GalaxyConfiguration;
 pub use habitability::SpeciesHabitability;
 pub use homeworld::Homeworlds;
 pub use race::Race;
+pub use specials::GalacticSpecials;
 pub use star_lane::StarLaneRules;
 pub use starsheet::StarSheet;
 pub use tech::TechTree;
@@ -128,6 +130,7 @@ impl RuleSet {
             tech: tech::load(self)?,
             stars: starsheet::load(self)?,
             homeworlds: homeworld::load(self)?,
+            specials: specials::load(self)?,
         })
     }
 }
@@ -152,6 +155,8 @@ pub struct GameRules {
     pub stars: StarSheet,
     /// Starting planets.
     pub homeworlds: Homeworlds,
+    /// Galaxy-wide specials (black holes, neutron stars ...).
+    pub specials: GalacticSpecials,
 }
 
 /// `-1` is the tables' "not set" marker.
