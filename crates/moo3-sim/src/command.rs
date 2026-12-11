@@ -78,6 +78,15 @@ pub enum Command {
         star: StarId,
         orbit: u8,
     },
+    /// Add `count` ships (1 to 10) of one of the issuer's designs to the
+    /// end of the ship queue of its planet at `orbit` of `star` (order 61,
+    /// adding to queue 1).
+    BuildShips {
+        star: StarId,
+        orbit: u8,
+        design: u16,
+        count: u8,
+    },
 }
 
 impl Command {
@@ -92,6 +101,7 @@ impl Command {
             Self::SetFieldSlider { .. } => 6,
             Self::AddWaypoint { .. } => 7,
             Self::Colonize { .. } => 8,
+            Self::BuildShips { .. } => 9,
         }
     }
 }
@@ -201,6 +211,17 @@ impl CommandBuffer {
                     w.extend(star.0.to_le_bytes());
                     w.push(*orbit);
                 }
+                Command::BuildShips {
+                    star,
+                    orbit,
+                    design,
+                    count,
+                } => {
+                    w.extend(star.0.to_le_bytes());
+                    w.push(*orbit);
+                    w.extend(design.to_le_bytes());
+                    w.push(*count);
+                }
             }
         }
         w
@@ -265,6 +286,12 @@ impl CommandBuffer {
                     task_force: TaskForceId(r.u32()?),
                     star: StarId(r.u32()?),
                     orbit: r.u8()?,
+                },
+                9 => Command::BuildShips {
+                    star: StarId(r.u32()?),
+                    orbit: r.u8()?,
+                    design: r.u16()?,
+                    count: r.u8()?,
                 },
                 t => return Err(r.err_at(at, format!("unknown command tag {t}"))),
             };
@@ -389,6 +416,12 @@ mod tests {
             task_force: TaskForceId(3),
             star: StarId(17),
             orbit: 4,
+        })
+        .push(Command::BuildShips {
+            star: StarId(2),
+            orbit: 3,
+            design: 513,
+            count: 4,
         });
         b
     }

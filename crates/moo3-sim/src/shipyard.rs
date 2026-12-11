@@ -1,0 +1,184 @@
+//! A planet's ship queue (plan 3.9): what an order to build ships costs,
+//! how build points move the queue along, and what a finished item makes.
+//!
+//! The ship queue is the colony's queue 1 (colony `+0x34`), paid from
+//! spending category 2. See `docs/reverse-engineering/ships-and-task-forces.md`.
+
+use moo3_core::{Fixed, StableHash, StateHasher};
+
+/// Most ships one queue item builds (`0x666e70` treats 0 or more than 10
+/// as 1).
+pub const MAX_BATCH: u8 = 10;
+
+/// One item in a ship queue (a `0x28`-byte queue entry).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct BuildItem {
+    /// Index into the owner's designs (entry id, type 1).
+    pub design: u16,
+    /// Ships to build, 1 to 10 (entry `+0x1c` high half).
+    pub count: u8,
+    /// Build points needed (entry `+0x10`).
+    pub cost: i64,
+    /// Turns it takes at least (entry `+0x14`); 1 for ships.
+    pub min_turns: i64,
+    /// Turns it has had points (entry `+0x18`).
+    pub turns: i64,
+    /// Build points put in (entry `+0x1c` low).
+    pub progress: i64,
+}
+
+impl StableHash for BuildItem {
+    fn stable_hash(&self, h: &mut StateHasher) {
+        h.u32(u32::from(self.design));
+        h.u8(self.count);
+        h.i64(self.cost);
+        h.i64(self.min_turns);
+        h.i64(self.turns);
+        h.i64(self.progress);
+    }
+}
+
+impl BuildItem {
+    /// A new item for `count` ships of a design whose cost is
+    /// `design_cost` (`0x665140`, `0x664a70`). `build_add` and `build_mul`
+    /// are the owner's `mBuildAU` modifiers.
+    pub fn new(
+        design: u16,
+        count: u8,
+        design_cost: Fixed,
+        build_add: Fixed,
+        build_mul: Fixed,
+    ) -> Self {
+        let count = if count == 0 || count > MAX_BATCH {
+            1
+        } else {
+            count
+        };
+        Self {
+            design,
+            count,
+            cost: batch_cost(ship_cost(design_cost, build_add, build_mul), count),
+            min_turns: 1,
+            turns: 0,
+            progress: 0,
+        }
+    }
+}
+
+/// One ship's cost (`0x664a70`, type 1): the design's cost plus the
+/// `mBuildAU` additions, times its multipliers, each step at least 0, then
+/// truncated. A result of 0 falls back to the design's cost, rounded.
+/// (A third factor, the modifier result's `+0x28` value, is taken as 1.)
+pub fn ship_cost(design_cost: Fixed, add: Fixed, mul: Fixed) -> i64 {
+    let v = (design_cost.max(Fixed::ZERO) + add).max(Fixed::ZERO) * mul;
+    let v = v.max(Fixed::ZERO);
+    if v == Fixed::ZERO {
+        design_cost.round()
+    } else {
+        v.trunc()
+    }
+}
+
+/// `count` ships together (`0x665140`): the cost times the count, less
+/// `count` percent of that.
+pub fn batch_cost(cost: i64, count: u8) -> i64 {
+    let n = i64::from(count);
+    if n <= 1 {
+        return cost;
+    }
+    let total = cost * n;
+    total - total * n / 100
+}
+
+/// Put `points` into a queue, front first (`0x665470`), and return the
+/// items that finished. Each item reached gets a turn; it takes what it
+/// still needs, less a point for each turn it must still wait, and
+/// finishes once it has had its turns and its cost. The loop stops when
+/// the points run out.
+pub fn progress(queue: &mut Vec<BuildItem>, points: i64) -> Vec<BuildItem> {
+    let mut left = points.min(i64::from(i32::MAX));
+    let mut done = Vec::new();
+    let mut i = 0;
+    while i < queue.len() && left > 0 {
+        let item = &mut queue[i];
+        if item.cost == 0 {
+            item.turns += 1;
+        } else if item.progress < item.cost {
+            item.turns += 1;
+            let mut want = (item.cost - item.progress).max(1);
+            want = (want - (item.min_turns - item.turns).max(0)).max(0);
+            let given = left.min(want).max(0);
+            item.progress = (item.progress + given).min(item.cost);
+            left -= given;
+        }
+        if item.turns >= item.min_turns && item.progress >= item.cost {
+            done.push(queue.remove(i));
+        } else {
+            i += 1;
+        }
+    }
+    done
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn costs() {
+        let c = Fixed::from_int(100);
+        assert_eq!(ship_cost(c, Fixed::ZERO, Fixed::ONE), 100);
+        assert_eq!(
+            ship_cost(c, Fixed::from_int(20), Fixed::from_ratio(1, 2).unwrap()),
+            60
+        );
+        // A multiplier of 0 falls back to the design's own cost.
+        assert_eq!(ship_cost(c, Fixed::ZERO, Fixed::ZERO), 100);
+        // Three ships: 300 less 3%.
+        assert_eq!(batch_cost(100, 3), 291);
+        assert_eq!(batch_cost(100, 1), 100);
+        let item = BuildItem::new(4, 0, c, Fixed::ZERO, Fixed::ONE);
+        assert_eq!((item.count, item.cost, item.min_turns), (1, 100, 1));
+        assert_eq!(BuildItem::new(4, 11, c, Fixed::ZERO, Fixed::ONE).count, 1);
+    }
+
+    #[test]
+    fn points_fill_the_queue_from_the_front() {
+        let item = |cost| BuildItem {
+            design: 0,
+            count: 1,
+            cost,
+            min_turns: 1,
+            turns: 0,
+            progress: 0,
+        };
+        let mut q = vec![item(50), item(30), item(40)];
+        let done = progress(&mut q, 70);
+        assert_eq!(done.len(), 1);
+        assert_eq!(done[0].cost, 50);
+        assert_eq!((q[0].progress, q[0].turns), (20, 1));
+        assert_eq!((q[1].progress, q[1].turns), (0, 0), "not reached");
+        let done = progress(&mut q, 100);
+        assert_eq!(done.len(), 2);
+        assert!(q.is_empty());
+        assert!(progress(&mut q, 10).is_empty());
+    }
+
+    #[test]
+    fn an_item_waits_for_its_turns() {
+        let mut q = vec![BuildItem {
+            design: 0,
+            count: 1,
+            cost: 10,
+            min_turns: 3,
+            turns: 0,
+            progress: 0,
+        }];
+        // Turn 1: keeps back a point for each of the 2 turns still to go.
+        assert!(progress(&mut q, 100).is_empty());
+        assert_eq!(q[0].progress, 8);
+        assert!(progress(&mut q, 100).is_empty());
+        assert_eq!(q[0].progress, 9);
+        assert_eq!(progress(&mut q, 100).len(), 1);
+    }
+}

@@ -4,8 +4,9 @@
 //! See `docs/reverse-engineering/economy-turn.md`.
 //!
 //! Ported so far: the budget from the planet's income and balance, the
-//! split, and research. Build queues, the military, pollution clean-up
-//! and the planet's transfers are not built yet, so they spend nothing.
+//! split, research, and the ship queue's build points. The other two
+//! build queues, the military, pollution clean-up and the planet's
+//! transfers are not built yet, so they spend nothing.
 
 use moo3_core::{Fixed, StableHash, StateHasher};
 
@@ -13,6 +14,8 @@ use moo3_core::{Fixed, StableHash, StateHasher};
 pub const CATEGORIES: usize = 7;
 /// The research category.
 pub const RESEARCH: usize = 5;
+/// The category that pays for the ship queue (queue 1, colony `+0x34`).
+pub const SHIPS: usize = 2;
 /// The shares a new colony starts with, in thousandths (`0x6923c0`).
 pub const DEFAULT_SHARES: [u16; CATEGORIES] = [80, 180, 180, 180, 80, 180, 0];
 /// Price tiers (`OverDriveRsch` columns); the last takes whatever is left.
@@ -108,7 +111,8 @@ fn points_for(money: i64, price: Fixed) -> i64 {
 /// Research points `money` buys at a planet with `capacity` research
 /// (slot 367, `0x6a1490`). Each tier sells up to the capacity at its
 /// price; tiers 0 to 6 take at most what that costs, and the last tier
-/// takes all that is left.
+/// takes all that is left. Build points are bought the same way from
+/// industry, at `OverDriveProd` prices (slot 365, `0x6a12a0`).
 pub fn buy_research(table: &[Vec<Fixed>], level: usize, capacity: i64, money: i64) -> i64 {
     if money == 0 || capacity < 1 {
         return 0;
@@ -132,22 +136,58 @@ pub fn buy_research(table: &[Vec<Fixed>], level: usize, capacity: i64, money: i6
     total
 }
 
-/// One turn of a planet's spending (slot 45): split the budget and buy
-/// research, then take what was spent from the balance. Returns the
-/// research points bought.
-pub fn spend(
-    b: &mut Budget,
-    gross_product: i64,
-    research_capacity: i64,
-    table: &[Vec<Fixed>],
-    level: usize,
-) -> i64 {
+/// What a planet's spending reads besides its budget.
+#[derive(Debug, Clone, Copy)]
+pub struct Capacity<'a> {
+    /// Research capacity (slot 182, colony `+0x100`).
+    pub research: i64,
+    /// `OverDriveRsch` and its price level (slot 368).
+    pub research_prices: &'a [Vec<Fixed>],
+    pub research_level: usize,
+    /// Industry capacity (slot 181, colony `+0x130`, truncated).
+    pub industry: i64,
+    /// `OverDriveProd` and its price level (slot 369, `OverProd` adds).
+    pub build_prices: &'a [Vec<Fixed>],
+    pub build_level: usize,
+    /// Whether the ship queue has anything in it (slot 284); an empty
+    /// queue's money is set aside.
+    pub ships_queued: bool,
+}
+
+/// What a turn of spending bought.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct Bought {
+    pub research: i64,
+    /// Build points for the ship queue.
+    pub ship_points: i64,
+}
+
+/// One turn of a planet's spending (slot 45): split the budget, buy
+/// research, and buy build points for the ship queue from industry
+/// (`0x69b930`; with the other two queues not built, all the points go
+/// to ships). What was spent comes off the balance.
+pub fn spend(b: &mut Budget, gross_product: i64, c: &Capacity<'_>) -> Bought {
     let budget = available(b, gross_product);
-    let parts = split(budget, &b.shares, research_capacity);
-    let points = buy_research(table, level, research_capacity, parts[RESEARCH]);
-    b.research_points = points;
-    b.balance = b.balance.saturating_sub(parts[RESEARCH]);
-    points
+    let mut parts = split(budget, &b.shares, c.research);
+    if !c.ships_queued {
+        parts[SHIPS] = 0;
+    }
+    let research = buy_research(
+        c.research_prices,
+        c.research_level,
+        c.research,
+        parts[RESEARCH],
+    );
+    let ship_points = buy_research(c.build_prices, c.build_level, c.industry, parts[SHIPS]);
+    b.research_points = research;
+    b.balance = b
+        .balance
+        .saturating_sub(parts[RESEARCH])
+        .saturating_sub(parts[SHIPS]);
+    Bought {
+        research,
+        ship_points,
+    }
 }
 
 #[cfg(test)]
@@ -211,9 +251,37 @@ mod tests {
             income: 1000,
             ..Budget::default()
         };
-        let p = spend(&mut b, 1000, 100, &t, 0);
+        let c = Capacity {
+            research: 100,
+            research_prices: &t,
+            research_level: 0,
+            industry: 50,
+            build_prices: &t,
+            build_level: 0,
+            ships_queued: false,
+        };
+        let p = spend(&mut b, 1000, &c).research;
         assert_eq!(p, 100 + 40);
         assert_eq!(b.research_points, p);
         assert_eq!(b.balance, -180);
+        // With ships queued, category 2 buys build points too: 50 at 1,
+        // then 130 at 2 buys 50 more (capped by the industry), 15 left
+        // at 4 buy 3... until the money runs out.
+        let mut b = Budget {
+            balance: 0,
+            income: 1000,
+            ..Budget::default()
+        };
+        let got = spend(
+            &mut b,
+            1000,
+            &Capacity {
+                ships_queued: true,
+                ..c
+            },
+        );
+        assert_eq!(got.research, 140);
+        assert_eq!(got.ship_points, 50 + 50 + 7);
+        assert_eq!(b.balance, -360);
     }
 }

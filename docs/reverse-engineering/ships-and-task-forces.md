@@ -200,6 +200,51 @@ and the task force is marked finished (`+0x75`). The port records the
 garrison case by clearing the order and keeping the task force; guarding
 is not ported yet.
 
+## Shipyards
+
+Ported in `crates/moo3-sim/src/shipyard.rs` and `spending.rs`.
+
+**Queues.** A colony (`0x6923c0`) has three build queues of `0x1c`
+bytes, at colony `+0x18`, `+0x34` and `+0x50`, numbered 0, 1 and 2 by
+their `+0x04` field. Planet slots 283, 285 and 284 return them. Queue 1
+is the ship queue: only it (and ground units) takes batches
+(`0x665200`). Planet spending (slot 45, `0x69be90`) pays queue 0 from
+category 1, queue 1 from category 2 and queue 2 from category 3.
+
+**Ordering ships.** Order 61 edits a queue (planet case `0x3d`, through a
+jump table to `0x666d00`). Adding builds an entry (`0x665140`): an id
+(for ships the design index with type 1), a cost and a minimum number of
+turns (`0x664a70`), and a count (1 to 10) in the high half of `+0x1c`.
+A ship costs design `+0xb0` (the last cached design total) plus the
+owner's `mBuildAU` additions, times its `mBuildAU` multipliers, times a
+third factor from the modifier result (`+0x28`, not ported, taken as 1),
+each step at least 0, truncated; a result of 0 falls back to the design's
+cost, rounded. Ships take at least 1 turn. A batch of `n` costs `n` times
+that, less `n` percent. The port's order is `BuildShips` (to the end of
+the queue).
+
+**Paying.** Category money for a queue with nothing in it is set aside.
+The money of categories 1 to 3 buys build points from the planet's
+industry (slot 181, colony `+0x130`, ledger `+0x60`) at `OverDriveProd`
+prices (`0x6a12a0`, the same tiers as research; the level is the
+`OverProd` additions, rounded), and the points are shared between the
+queues in proportion to their money (`0x69b9c0`, largest remainders
+first). The money comes off the planet's balance.
+
+**Progress (`0x665470`).** From the front, while points are left, each
+item gets a turn and takes what it still needs, less one point for each
+turn it must still wait, at least 0 (two constants at `0x925244` and
+`0x925248` that are 0). It finishes when it has had its turns and its
+cost, and leaves the queue.
+
+**Finished ships (`0x666e70`).** `count` ships of the design are made at
+the planet: by hull kind, orbital ships at the planet, system ships in the
+system, others among the empire's free ships there, waiting for a task
+force.
+
+The port keeps only the ship queue; queues 0 and 2 (planet improvements
+and ground forces) and the repeat and reissue paths are not ported.
+
 ## Still open
 
 - Whether the planet's own owner byte (`+0x14`) is set by the first pod

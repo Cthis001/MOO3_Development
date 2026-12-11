@@ -52,6 +52,9 @@ pub struct Design {
     pub colony_pods: i64,
     /// Outpost pods: the design's ` Outpost` tag total (`0x49f330`).
     pub outpost_pods: i64,
+    /// What one ship costs to build before modifiers (design `+0xb0`, the
+    /// last cached total).
+    pub cost: Fixed,
 }
 
 impl Design {
@@ -63,6 +66,7 @@ impl Design {
             warp_speed: Fixed::from_raw(d.totals[4].0),
             colony_pods: tag_total(d, b"  Colony"),
             outpost_pods: tag_total(d, b" Outpost"),
+            cost: Fixed::from_raw(d.totals[8].0),
         }
     }
 }
@@ -106,6 +110,7 @@ impl StableHash for Design {
         h.value(&self.warp_speed);
         h.i64(self.colony_pods);
         h.i64(self.outpost_pods);
+        h.value(&self.cost);
     }
 }
 
@@ -529,6 +534,28 @@ pub fn give_starting_ships(
     }
 }
 
+/// The ships a finished queue item makes (`0x666e70`): `count` ships of
+/// the design at the star where they were built. Star ships join the
+/// empire's free ships there, waiting for a task force; system and
+/// orbital ships stay at their star.
+pub fn launch(
+    fleets: &mut Fleets,
+    owner: EmpireId,
+    star: StarId,
+    item: &crate::shipyard::BuildItem,
+) {
+    for _ in 0..item.count.max(1) {
+        fleets.ships.push(Ship {
+            id: ShipId(fleets.ships.len() as u32),
+            owner,
+            design: item.design,
+            star,
+            task_force: None,
+            gone: false,
+        });
+    }
+}
+
 /// An empire's starting task forces (`0x6383b0`), from its free star
 /// ships at home.
 pub fn form_starting_task_forces(rules: &FleetRules, fleets: &mut Fleets, empire: &crate::Empire) {
@@ -645,6 +672,7 @@ mod tests {
             warp_speed: Fixed::ZERO,
             colony_pods: 0,
             outpost_pods: 0,
+            cost: Fixed::ZERO,
         };
         vec![
             d("Fighter", HullKind::Star, 0),
@@ -683,6 +711,7 @@ mod tests {
                 warp_speed: Fixed::ZERO,
                 colony_pods: 0,
                 outpost_pods: 0,
+                cost: Fixed::ZERO,
             }),
             count: 1,
             species,
@@ -775,6 +804,7 @@ mod tests {
                 warp_speed: Fixed::ZERO,
                 colony_pods: 0,
                 outpost_pods: 0,
+                cost: Fixed::ZERO,
             });
         }
         let mut rules = rules();

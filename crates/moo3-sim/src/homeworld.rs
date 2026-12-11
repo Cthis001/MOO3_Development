@@ -297,12 +297,15 @@ pub(crate) struct EmpireEconomy<'a> {
 }
 
 /// What an empire's planets brought in this turn.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub(crate) struct EmpireIncome {
     /// Tax at the empire rate, for the treasury.
     pub taxes: i64,
     /// Research points the planets bought.
     pub research: i64,
+    /// Ship queue items finished this turn, with the star they were built
+    /// at.
+    pub built: Vec<(moo3_core::StarId, crate::shipyard::BuildItem)>,
 }
 
 /// One turn of every owned planet's economy (see `crate::economy`): the
@@ -320,7 +323,11 @@ pub(crate) fn produce(
     let tables = &rules.population;
     let mut income = vec![EmpireIncome::default(); empires.len()];
     let mut gross = vec![0i64; empires.len()];
-    for planet in systems.iter_mut().flatten().flat_map(|s| &mut s.planets) {
+    let planets = systems.iter_mut().enumerate().flat_map(|(i, s)| {
+        s.iter_mut()
+            .flat_map(move |s| s.planets.iter_mut().map(move |p| (i, p)))
+    });
+    for (star, planet) in planets {
         let Some((slot, empire)) = planet
             .owner
             .map(|o| o.0 as usize)
@@ -335,13 +342,29 @@ pub(crate) fn produce(
         // Planet slot 45 runs at the start of the turn (empire slot 76),
         // on last turn's figures. The price level is slot 368: the
         // `OverRsch` research achievements, rounded.
-        income[slot].research += crate::spending::spend(
+        let level = |tag: &str| {
+            usize::try_from(mods.add(crate::modifiers::Tag::new(tag)).round()).unwrap_or(0)
+        };
+        let bought = crate::spending::spend(
             &mut planet.budget,
             planet.economy.gross_product,
-            planet.economy.research.trunc(),
-            &rules.dea.overdrive_research,
-            usize::try_from(mods.add(crate::modifiers::Tag::new("OverRsch")).round()).unwrap_or(0),
+            &crate::spending::Capacity {
+                research: planet.economy.research.trunc(),
+                research_prices: &rules.dea.overdrive_research,
+                research_level: level("OverRsch"),
+                industry: planet.economy.industry.trunc(),
+                build_prices: &rules.dea.overdrive_production,
+                build_level: level("OverProd"),
+                ships_queued: !planet.ship_queue.is_empty(),
+            },
         );
+        income[slot].research += bought.research;
+        // The ship queue takes its points (`0x665470`).
+        for item in crate::shipyard::progress(&mut planet.ship_queue, bought.ship_points) {
+            income[slot]
+                .built
+                .push((moo3_core::StarId(star as u32), item));
+        }
         let gov = &rules.government;
         let rate = viceroy_rate(
             gov,

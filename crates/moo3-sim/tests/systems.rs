@@ -133,7 +133,7 @@ fn golden_systems() {
     assert_eq!(h, GOLDEN, "generation changed: {h:#x}");
 }
 
-const GOLDEN: u64 = 0xe873_cb40_a1c4_7393;
+const GOLDEN: u64 = 0x53fc_40b1_1294_06d3;
 
 /// On the shipped tables, when `MOO3_INSTALL_DIR` points at an install:
 /// every roll lands on a table entry and the spread looks like the game's.
@@ -454,6 +454,7 @@ fn fleet_config() -> moo3_sim::GalaxyConfig {
             warp_speed: moo3_core::Fixed::from_int(40),
             colony_pods: i64::from(name == "Colony"),
             outpost_pods: 0,
+            cost: moo3_core::Fixed::from_int(50),
         })
     };
     // Designs for the fixture's four rows, by ship mission: 1 lookout,
@@ -730,6 +731,93 @@ fn real_design_pods_and_speed() {
     let outpost = get("Outpost Ship.shp");
     assert_eq!((outpost.colony_pods, outpost.outpost_pods), (0, 1));
     assert_eq!(get("SystemColony.shp").colony_pods, 1);
+    eprintln!(
+        "costs: colony {}, outpost {}",
+        colony.cost.to_f64(),
+        outpost.cost.to_f64()
+    );
+    assert!(colony.cost > moo3_core::Fixed::ZERO && outpost.cost > moo3_core::Fixed::ZERO);
     let scout = get("Scout Ship.shp");
     assert_eq!((scout.colony_pods, scout.outpost_pods), (0, 0));
+}
+
+/// A person orders ships at the homeworld; the ship queue takes build
+/// points from the planet's spending each turn and the ships appear at
+/// the home star when the item is paid for.
+#[test]
+fn a_planet_builds_ordered_ships() {
+    use moo3_sim::{Command, CommandBuffer, Controller, EmpireSetup, GameState, Issuer};
+    let config = fleet_config();
+    let setups: Vec<_> = (0..2)
+        .map(|i| EmpireSetup {
+            name: format!("E{i}"),
+            controller: if i == 0 {
+                Controller::Human
+            } else {
+                Controller::Ai
+            },
+            start: Default::default(),
+            race: 0,
+        })
+        .collect();
+    let mut s = GameState::with_empires(5, &config, &setups);
+    let me = s.empires[0].id;
+    let home = s.empires[0].home.unwrap();
+    let orbit = s.galaxy.systems[home.0 as usize]
+        .as_ref()
+        .unwrap()
+        .planets
+        .iter()
+        .find(|p| p.owner == Some(me))
+        .expect("a homeworld")
+        .orbit;
+    let before = s.fleets.ships.len();
+    let mut b = CommandBuffer::new(Issuer::Empire(me), 0);
+    b.push(Command::BuildShips {
+        star: home,
+        orbit,
+        design: 0,
+        count: 2,
+    })
+    .push(Command::BuildShips {
+        star: home,
+        orbit,
+        design: 99,
+        count: 1,
+    })
+    .push(Command::BuildShips {
+        star: home,
+        orbit,
+        design: 0,
+        count: 11,
+    });
+    let report = s.advance(&[b]);
+    assert_eq!(report.applied.len(), 1);
+    assert_eq!(report.rejected.len(), 2);
+    let queue = |s: &GameState| {
+        s.galaxy.systems[home.0 as usize]
+            .as_ref()
+            .unwrap()
+            .planets
+            .iter()
+            .find(|p| p.orbit == orbit)
+            .unwrap()
+            .ship_queue
+            .clone()
+    };
+    // Two ships of cost 50 less 2%.
+    let q = queue(&s);
+    assert!(q.is_empty() || q[0].cost == 98, "{q:?}");
+    for _ in 0..30 {
+        if queue(&s).is_empty() {
+            break;
+        }
+        s.advance_turn();
+    }
+    assert!(queue(&s).is_empty(), "the queue never finished");
+    let new: Vec<_> = s.fleets.ships[before..].iter().collect();
+    assert_eq!(new.len(), 2);
+    assert!(new
+        .iter()
+        .all(|x| x.owner == me && x.star == home && x.design == 0 && x.task_force.is_none()));
 }

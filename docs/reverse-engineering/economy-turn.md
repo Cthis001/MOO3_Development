@@ -344,6 +344,6 @@ levels (`Base`, then 1 to 4), read by `0x667d80` and `0x667e00`.
   empire turn: slot 25 and how the treasury is spent. Tax rates are
   answered in
   [`government-unrest-research.md`](government-unrest-research.md).
-- The rest of planet spending: build queues, the military, pollution clean-up, debt interest.
+- The rest of planet spending: build queues 0 and 2, the military, pollution clean-up, debt interest. The ship queue (category 2) is ported; see [`ships-and-task-forces.md`](ships-and-task-forces.md).
 - The tag scopes passed to the modifier lookup (`0x667cb0`): planet,
   empire and race sources, and which areas pass "include inactive".
