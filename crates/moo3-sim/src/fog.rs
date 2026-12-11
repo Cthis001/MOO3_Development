@@ -200,3 +200,81 @@ impl Fog {
         }
     }
 }
+
+/// What an empire may read of a planet through its scan view (the view
+/// classes override the planet's reads; see `fog-of-war.md`).
+#[derive(Debug, Clone, PartialEq)]
+pub struct PlanetView<'a> {
+    pub scan: Scan,
+    /// Shown at every level (view slots 3 to 7).
+    pub orbit: u8,
+    pub year: moo3_core::Fixed,
+    /// From a surface scan up (view slots 8 to 13 and 16; an empty view
+    /// answers `-1`).
+    pub surface: Option<Surface>,
+    /// Only at level 3 (view slots 14, 15 and 20 to 23; empty and surface
+    /// views answer `-1`).
+    pub full: Option<Full<'a>>,
+}
+
+/// A planet as a surface scan shows it.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Surface {
+    pub size: u8,
+    pub owner: Option<EmpireId>,
+    pub minerals: u8,
+    pub biodiversity: u8,
+    pub gravity: u8,
+    /// The planet type comes from these two (view slot 10, `PlanetType`).
+    pub atmosphere: u8,
+    pub temperature_index: u8,
+    pub regions: Vec<SurfaceRegion>,
+}
+
+/// A region as a surface scan shows it (the region views are not traced
+/// yet; the port shows only what the map draws from).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct SurfaceRegion {
+    pub terrain: u8,
+    pub ecosystem: i8,
+}
+
+/// What only a level 3 scan shows: the exact climate figures and the
+/// colony.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Full<'a> {
+    pub temperature: moo3_core::Fixed,
+    pub planet: &'a Planet,
+}
+
+/// `empire`'s view of a planet (planet slot 353, then the view's reads).
+pub fn view(planet: &Planet, empire: EmpireId) -> PlanetView<'_> {
+    let s = scan(planet, empire);
+    let b = &planet.body;
+    PlanetView {
+        scan: s,
+        orbit: planet.orbit,
+        year: planet.year,
+        surface: (s >= Scan::Surface).then(|| Surface {
+            size: b.size,
+            owner: planet.owner,
+            minerals: b.minerals,
+            biodiversity: b.biodiversity,
+            gravity: b.gravity,
+            atmosphere: b.atmosphere,
+            temperature_index: b.temperature_index,
+            regions: b
+                .regions
+                .iter()
+                .map(|r| SurfaceRegion {
+                    terrain: r.terrain,
+                    ecosystem: r.ecosystem,
+                })
+                .collect(),
+        }),
+        full: (s >= Scan::Full).then_some(Full {
+            temperature: b.temperature,
+            planet,
+        }),
+    }
+}

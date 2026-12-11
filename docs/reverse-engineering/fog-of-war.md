@@ -80,16 +80,48 @@ The perfect view is the all-seeing one, for empire `-1` (planet
 - Slot 169 (`0x698280`): replace with a level 3 view, and tell every
   empire.
 
-A surface view holds a region view per region (`0x6b2b10`); a level 3 or
-perfect view holds region views of more detail (`0x6b2af0` for perfect).
-What each view lets an empire read is the next step: the views override
-the planet's own reads (each has 29 slots), and the port does not yet
-filter what an empire's orders and AI may read.
+A surface or level 3 view holds a region view per region (`0x6b2b10`);
+the perfect view holds region views of more detail (`0x6b2af0`).
+
+### What each view shows
+
+Each view class has 29 slots. Most forward to the planet's `tPlanetBase`
+part (planet `+0x60`, vtable `0x92a8a4`), whose fields sit at planet
+`+0x60` plus the offset; the rest call the planet itself. An empty view
+answers `-1` (or 0 for a count); a surface view answers `-1` for the
+level 3 slots.
+
+| View slot | Reads | Planet field | None | Surface | Level 3 |
+|---|---|---|---|---|---|
+| 3, 4, 7 | base `+0x04`, `+0x08`, the planet | position, the planet | yes | yes | yes |
+| 5 | base slot 14 | year `+0x70` | yes | yes | yes |
+| 8 | base slot 1 | region count | 0 | yes | yes |
+| 9 | `+0x14` | owner | `-1` | yes | yes |
+| 10 | base slot 5 (`0x6b1040`) | type, from `PlanetType` by temperature index `+0x79` and atmosphere `+0x7a` | `-1` | yes | yes |
+| 11 | base slot 27 | minerals `+0x90` | `-1` | yes | yes |
+| 12 | base slot 25 | biodiversity `+0x98` | `-1` | yes | yes |
+| 13 | base slot 23 (`0x6b1430`) | climate class for a race | `-1` | yes | yes |
+| 16 | base slot 18 | gravity `+0x94` | `-1` | yes | yes |
+| 17, 18 | `0x6692e0`; planet slot 19 (`0x698d70`) | a region total | 1, `-1` | yes | yes |
+| 14, 15 | base slots 21, 22 | fixed values `+0x80`, `+0x88` (the exact climate figures `PlanetType` rounds) | `-1` | `-1` | yes |
+| 20 | planet slot 12 (`0x6b5420`) | the colony's own figure (`+0x20` object) | 0 | 0 | yes |
+| 21, 22 | planet `+0x34`, `+0x38` | not mapped | `-1` | `-1` | yes |
+| 23 | colony `+0x0c` (`0x6af230`) | not mapped | `-1` | `-1` | yes |
+| 19 | region view `n` | regions | none | yes | yes |
+
+The port's `fog::view` gives an empire the same three tiers: orbit and
+year always; size, owner, minerals, biodiversity, gravity, atmosphere,
+temperature index and each region's terrain and density from a surface
+scan; the exact temperature and the colony (economy, budget, queues)
+only at level 3. What the region views hide is not traced, so the region
+fields are a guess at what the map needs.
 
 ## Still open
 
-- What each view class hides (its overrides), and the moon and region
-  views (`tMoonScanData`, `tRegionScanLvl3Data`, `tRegionScanPerfectData`).
+- The moon and region views (`tMoonScanData`, `tRegionScanLvl3Data`,
+  `tRegionScanPerfectData`), and planet `+0x34`, `+0x38` and colony
+  `+0x0c` (view slots 21 to 23).
+- Using the views: the AI and orders still read the whole state.
 - Scanner range: whether ships and planets see task forces in systems
   they have not explored (task force stealth, `tFlotilla` `+0x2c`).
 - What espionage adds (the intelligence offices read planet slot 168 and
