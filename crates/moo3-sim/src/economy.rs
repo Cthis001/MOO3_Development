@@ -3,12 +3,11 @@
 //! `docs/reverse-engineering/economy-turn.md`.
 //!
 //! Ported so far: the areas a homeworld starts with, jobs and staffing,
-//! area capacity and efficiency, the output of farms, mines and research
-//! areas, what industry asks for, and each region's per-population output,
-//! rare goods, pollution and food needs. Not yet: industry using up
-//! minerals (it needs the planet's stocks), buildings, and the values the
-//! original keeps on regions and colonies that start at 1 (see
-//! [`Conditions`]).
+//! area capacity and efficiency, the output of every producing area, each
+//! region's per-population output, rare goods, pollution and food needs,
+//! the food balance, industry against the planet's stocks, and the gross
+//! product. Not yet: taxes, buildings, and the values the original keeps
+//! on regions and colonies that start at 1 (see [`Conditions`]).
 
 use moo3_core::{Fixed, StableHash, StateHasher};
 use moo3_data::rules::dea::{DeaTables, READ_AREAS};
@@ -113,32 +112,51 @@ impl StableHash for Areas {
 /// are read by position here too (see `economy-tables.md`).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct BaseValues {
+    pub surplus_mineral_value: Fixed,
+    pub industrial_mineral_value: Fixed,
+    pub mineral_food_value: Fixed,
     pub rare_mineral_tune: Fixed,
     pub mineral_per_pop: Fixed,
+    pub surplus_bio_value: Fixed,
+    pub industrial_bio_value: Fixed,
+    pub bio_food_value: Fixed,
     pub rare_bio_tune: Fixed,
     pub bio_per_pop: Fixed,
+    pub industry_au_per_output: Fixed,
+    pub cement_per_pop: Fixed,
     pub research_per_pop: Fixed,
     pub pollution_per_pop: Fixed,
     pub pollution_per_mineral: Fixed,
+    pub pollution_per_cement: Fixed,
 }
 
 impl BaseValues {
     pub fn new(t: &DeaTables) -> Self {
         let v = |row: usize| t.base_values.get(row).map_or(Fixed::ZERO, |&(_, x)| x);
         Self {
+            surplus_mineral_value: v(0),
+            industrial_mineral_value: v(1),
+            mineral_food_value: v(2),
             rare_mineral_tune: v(3),
             mineral_per_pop: v(4),
+            surplus_bio_value: v(5),
+            industrial_bio_value: v(6),
+            bio_food_value: v(7),
             rare_bio_tune: v(8),
             bio_per_pop: v(9),
+            industry_au_per_output: v(10),
+            cement_per_pop: v(11),
             research_per_pop: v(13),
             pollution_per_pop: v(14),
             pollution_per_mineral: v(15),
+            pollution_per_cement: v(16),
         }
     }
 }
 
 /// What a planet produced and needs this turn: the sum of its regions'
-/// ledgers (`0x6b5ba0`). Fields carry the original's ledger offsets.
+/// ledgers (`0x6b5ba0`), then the food balance and industry. Fields carry
+/// the original's ledger offsets (the ledger sits at colony `+0xd0`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct Ledger {
     /// `+0x00`: population × the race's `BioFood` share.
@@ -149,55 +167,94 @@ pub struct Ledger {
     pub industry_bio_wanted: Fixed,
     /// `+0x18`: minerals industry asks for.
     pub industry_minerals_wanted: Fixed,
-    /// `+0x20`.
+    /// `+0x20`: bio goods produced.
     pub bio: Fixed,
-    /// `+0x28`.
+    /// `+0x28`: minerals produced.
     pub minerals: Fixed,
     /// `+0x30`.
     pub research: Fixed,
-    /// `+0x68`: rare goods, a whole number.
-    pub rare: i64,
+    /// `+0x60`: industry output.
+    pub industry: Fixed,
+    /// `+0x68`: value in AU from rare goods and industry, a whole number.
+    pub au: i64,
+    /// `+0x70`, `+0x80`: food eaten.
+    pub bio_eaten: Fixed,
+    pub minerals_eaten: Fixed,
+    /// `+0x78`, `+0x88`: used up by industry.
+    pub bio_used: Fixed,
+    pub minerals_used: Fixed,
+    /// `+0x90`, `+0x98`: produced minus food needed when below 0, else 0.
+    pub bio_shortage: Fixed,
+    pub mineral_shortage: Fixed,
+    /// `+0xa0`, `+0xa8`: produced minus food needed minus what industry
+    /// asks for.
+    pub bio_balance: Fixed,
+    pub mineral_balance: Fixed,
+    /// `+0xb0`, `+0xb8`: produced, less what industry used.
+    pub bio_stock: Fixed,
+    pub mineral_stock: Fixed,
     /// `+0xc0`.
     pub pollution_from_people: Fixed,
     /// `+0xc8`.
     pub pollution_from_mining: Fixed,
+    /// `+0xd0`.
+    pub pollution_from_industry: Fixed,
     /// `+0xd8`.
     pub pollution_absorbed: Fixed,
+    /// Planet `+0x34` (planet slot 22): the planet's gross product.
+    pub gross_product: i64,
+}
+
+/// Every fixed-point field of [`Ledger`], in offset order.
+macro_rules! ledger_fixed {
+    ($m:ident) => {
+        $m!(
+            bio_food_needed,
+            mineral_food_needed,
+            industry_bio_wanted,
+            industry_minerals_wanted,
+            bio,
+            minerals,
+            research,
+            industry,
+            bio_eaten,
+            bio_used,
+            minerals_eaten,
+            minerals_used,
+            bio_shortage,
+            mineral_shortage,
+            bio_balance,
+            mineral_balance,
+            bio_stock,
+            mineral_stock,
+            pollution_from_people,
+            pollution_from_mining,
+            pollution_from_industry,
+            pollution_absorbed
+        )
+    };
 }
 
 impl Ledger {
+    /// `0x6b5ba0`: add another ledger in.
     fn add(&mut self, o: &Ledger) {
-        self.bio_food_needed += o.bio_food_needed;
-        self.mineral_food_needed += o.mineral_food_needed;
-        self.industry_bio_wanted += o.industry_bio_wanted;
-        self.industry_minerals_wanted += o.industry_minerals_wanted;
-        self.bio += o.bio;
-        self.minerals += o.minerals;
-        self.research += o.research;
-        self.rare += o.rare;
-        self.pollution_from_people += o.pollution_from_people;
-        self.pollution_from_mining += o.pollution_from_mining;
-        self.pollution_absorbed += o.pollution_absorbed;
+        macro_rules! add {
+            ($($f:ident),*) => { $( self.$f += o.$f; )* };
+        }
+        ledger_fixed!(add);
+        self.au += o.au;
+        self.gross_product += o.gross_product;
     }
 }
 
 impl StableHash for Ledger {
     fn stable_hash(&self, h: &mut StateHasher) {
-        for v in [
-            self.bio_food_needed,
-            self.mineral_food_needed,
-            self.industry_bio_wanted,
-            self.industry_minerals_wanted,
-            self.bio,
-            self.minerals,
-            self.research,
-            self.pollution_from_people,
-            self.pollution_from_mining,
-            self.pollution_absorbed,
-        ] {
-            h.value(&v);
+        macro_rules! hash {
+            ($($f:ident),*) => { $( h.value(&self.$f); )* };
         }
-        h.i64(self.rare);
+        ledger_fixed!(hash);
+        h.i64(self.au);
+        h.i64(self.gross_product);
     }
 }
 
@@ -229,6 +286,9 @@ pub struct Conditions {
     pub colony_factor: Fixed,
     /// Region unrest level (region `+0x1c`), 0 content to 5 subjugated.
     pub unrest: usize,
+    /// The planet's tax rate plus its parent's (planet slot 40, colony
+    /// `+0x80`); 0 until government is ported.
+    pub tax_rate: Fixed,
 }
 
 impl Default for Conditions {
@@ -238,6 +298,7 @@ impl Default for Conditions {
             pollution_factor: Fixed::ONE,
             colony_factor: Fixed::ONE,
             unrest: 0,
+            tax_rate: Fixed::ZERO,
         }
     }
 }
@@ -267,6 +328,11 @@ mod tags {
     pub const POLLUTION: Tag = Tag::new("Pollutio");
     pub const POLLUTION_PER_POP: Tag = Tag::new("PolprPop");
     pub const POLLUTION_ABSORBED: Tag = Tag::new("PolluAbs");
+    pub const CEMENT_PER_POP: Tag = Tag::new("CemprPop");
+    pub const CRAFTS: Tag = Tag::new("CraftsMa");
+    pub const BIO_SURPLUS: Tag = Tag::new("BioHaSur");
+    pub const MINE_SURPLUS: Tag = Tag::new("MineSur");
+    pub const ADD_GOLD: Tag = Tag::new("mAddGold");
 }
 
 /// Everything one turn of the economy reads.
@@ -439,26 +505,167 @@ fn area_output(
             ledger.research += capacity(cx, kind, staffing) * e;
         }
         AreaKind::Industry => {
-            // `0x66cb40`: what industry asks for; it is used up against the
-            // planet's stocks in the industry step, not ported yet.
-            let e0 = Fixed::from_int(cx.dea.base_capacity[2][1]);
-            let e = efficiency(cx, tags::INDUSTRY_EFF, e0, planet);
-            let cap = capacity(cx, kind, staffing);
-            let conv = |tag: Tag, col: usize| {
-                let level = cx.mods.add(tag).trunc().clamp(0, 6) as usize;
-                cx.dea.factory_conversion[level][col]
-            };
-            ledger.industry_minerals_wanted += (e * cap * conv(tags::INDUSTRY_CONV, 0)).div_int(10);
-            // Slot 44: a second input when `ManuCapB` gives capacity.
-            let cap_b =
-                (cx.mods.apply(tags::INDUSTRY_CAP_B, Fixed::ZERO) * staffing).max(Fixed::ZERO);
-            if cap_b > Fixed::ZERO {
-                ledger.industry_bio_wanted +=
-                    (e * cap_b * conv(tags::INDUSTRY_CONV_B, 1)).div_int(10);
+            // `0x66cb40`: what industry asks for; it is used up in the
+            // industry step (`industry_apply`).
+            let a = industry_area(cx, staffing, planet);
+            ledger.industry_minerals_wanted += a.minerals_wanted();
+            if a.cap_bio > Fixed::ZERO {
+                ledger.industry_bio_wanted += a.bio_wanted();
             }
         }
         _ => {}
     }
+}
+
+/// What an industry area works with (area `+0x40` to `+0x60`).
+struct IndustryArea {
+    efficiency: Fixed,
+    capacity: Fixed,
+    /// `FactoryConversionRate` for minerals at the `ManuConv` level.
+    mineral_rate: Fixed,
+    /// Slot 44: capacity for bio goods from `ManuCapB`.
+    cap_bio: Fixed,
+    bio_rate: Fixed,
+}
+
+impl IndustryArea {
+    fn minerals_wanted(&self) -> Fixed {
+        (self.efficiency * self.capacity * self.mineral_rate).div_int(10)
+    }
+
+    fn bio_wanted(&self) -> Fixed {
+        (self.efficiency * self.cap_bio * self.bio_rate).div_int(10)
+    }
+}
+
+fn industry_area(cx: &Context<'_>, staffing: Fixed, planet: &Planet) -> IndustryArea {
+    let e0 = Fixed::from_int(cx.dea.base_capacity[2][1]);
+    let rate = |tag: Tag, col: usize| {
+        let level = cx.mods.add(tag).trunc().clamp(0, 6) as usize;
+        cx.dea.factory_conversion[level][col]
+    };
+    IndustryArea {
+        efficiency: efficiency(cx, tags::INDUSTRY_EFF, e0, planet),
+        capacity: capacity(cx, AreaKind::Industry, staffing),
+        mineral_rate: rate(tags::INDUSTRY_CONV, 0),
+        cap_bio: (cx.mods.apply(tags::INDUSTRY_CAP_B, Fixed::ZERO) * staffing).max(Fixed::ZERO),
+        bio_rate: rate(tags::INDUSTRY_CONV_B, 1),
+    }
+}
+
+/// `min(stock, wanted)` as the original picks it.
+fn take(stock: Fixed, wanted: Fixed) -> Fixed {
+    if stock > wanted {
+        wanted
+    } else {
+        stock
+    }
+}
+
+/// Area slot 30 (`0x66cdb0`): an industry area takes what it asked for
+/// from the planet's stocks and turns it into output, scaled down when the
+/// stock fell short.
+fn industry_apply(a: &IndustryArea, l: &mut Ledger) {
+    let mut out = Fixed::ZERO;
+    let wanted = a.minerals_wanted();
+    if wanted > Fixed::ZERO && l.mineral_stock > Fixed::ZERO {
+        let used = take(l.mineral_stock, wanted);
+        l.mineral_stock -= used;
+        l.minerals_used += used;
+        out = a.efficiency * a.capacity;
+        if used < wanted {
+            out = out * used.checked_div(wanted).unwrap_or(Fixed::ZERO);
+        }
+        out = out.max(Fixed::ZERO);
+    }
+    if a.cap_bio > Fixed::ZERO && a.efficiency > Fixed::ZERO {
+        let wanted = a.bio_wanted();
+        let used = take(l.bio_stock, wanted);
+        if used > Fixed::ZERO && wanted > Fixed::ZERO {
+            l.bio_stock -= used;
+            l.bio_used += used;
+            let mut b = a.efficiency * a.cap_bio;
+            if used < wanted {
+                b = b * used.checked_div(wanted).unwrap_or(Fixed::ZERO);
+            }
+            if b > Fixed::ZERO {
+                out += b;
+            }
+        }
+    }
+    l.industry += out;
+}
+
+/// Region slot 71 (`0x6bfc30`): the region's industry against the planet's
+/// ledger: its industry areas, cement from its people, the AU that output
+/// is worth, and the pollution it makes.
+fn region_industry(
+    cx: &Context<'_>,
+    planet: &Planet,
+    region: &Region,
+    staffing: Fixed,
+    l: &mut Ledger,
+) {
+    let m = cx.mods;
+    let saved = l.industry;
+    l.industry = Fixed::ZERO;
+    for kind in region.areas.iter() {
+        if kind == AreaKind::Industry {
+            industry_apply(&industry_area(cx, staffing, planet), l);
+        }
+    }
+    l.industry += (cx.base.cement_per_pop + m.add(tags::CEMENT_PER_POP))
+        * region.population
+        * m.mul(tags::CEMENT_PER_POP);
+    let au = (cx.base.industry_au_per_output + m.add(tags::CRAFTS)) * m.mul(tags::CRAFTS);
+    l.au += (l.industry * au).trunc();
+    l.pollution_from_industry += l.industry * cx.base.pollution_per_cement * m.mul(tags::POLLUTION);
+    l.industry += saved;
+}
+
+/// Planet slot 21 (`0x69daf0`), step 4: what is eaten, and the balance
+/// left for industry. Returns `(eaten, shortage, balance)`.
+fn food_balance(produced: Fixed, needed: Fixed, industry_wants: Fixed) -> (Fixed, Fixed, Fixed) {
+    let diff = produced - needed;
+    let (eaten, shortage) = if diff > Fixed::ZERO {
+        (needed, Fixed::ZERO)
+    } else {
+        (produced, diff)
+    };
+    (eaten, shortage, diff - industry_wants)
+}
+
+/// Planet slot 22 (`0x69e0c0`): the planet's gross product, from the AU of
+/// its goods, food eaten, what industry used and what is left over.
+pub fn gross_product(cx: &Context<'_>, l: &Ledger, idle: Fixed) -> i64 {
+    let m = cx.mods;
+    let b = cx.base;
+    let mut v = Fixed::from_int(l.au);
+    let keep = Fixed::ONE - idle;
+    if l.bio_eaten > Fixed::ZERO {
+        v += l.bio_eaten * b.bio_food_value;
+    }
+    if l.bio_used > Fixed::ZERO {
+        v += l.bio_used * b.industrial_bio_value;
+    }
+    if l.bio_stock > Fixed::ZERO {
+        v += l.bio_stock * b.surplus_bio_value * m.mul(tags::BIO_SURPLUS) * keep;
+    }
+    if l.minerals_eaten > Fixed::ZERO {
+        v += l.minerals_eaten * b.mineral_food_value;
+    }
+    if l.minerals_used > Fixed::ZERO {
+        v += l.minerals_used * b.industrial_mineral_value;
+    }
+    if l.mineral_stock > Fixed::ZERO {
+        v += l.mineral_stock * b.surplus_mineral_value * m.mul(tags::MINE_SURPLUS) * keep;
+    }
+    let gold = m.add(tags::ADD_GOLD);
+    if gold > Fixed::ZERO {
+        v += gold;
+    }
+    v = v * m.mul(tags::ADD_GOLD);
+    v.max(Fixed::ZERO).trunc()
 }
 
 /// Region slot 19 (`0x6bec50`): one region's ledger.
@@ -500,7 +707,7 @@ pub fn region_ledger(
         Fixed::from_int(cx.dea.mine_efficiency[usize::from(planet.body.minerals.min(5))]);
     let mine_rare = (l.minerals * mine_eff * cx.base.rare_mineral_tune * m.mul(tags::MINE_RARE))
         .max(Fixed::ZERO);
-    l.rare += bio_rare.trunc() + mine_rare.trunc();
+    l.au += bio_rare.trunc() + mine_rare.trunc();
 
     l.pollution_from_mining = l.minerals * cx.base.pollution_per_mineral * m.mul(tags::POLLUTION);
     l.pollution_from_people = p
@@ -547,15 +754,41 @@ pub fn planet_staffing(dea: &DeaTables, planet: &Planet) -> (Fixed, Fixed, Fixed
     (people, jobs, staffing(people, jobs))
 }
 
-/// One turn of a planet's economy: staffing, then every region's ledger,
-/// summed.
+/// One turn of a planet's economy, in the original's order: every
+/// region's output (planet slot 21), the food balance, industry (planet
+/// slot 42), then the gross product (planet slot 22).
 pub fn planet_ledger(cx: &Context<'_>, planet: &Planet) -> Ledger {
-    let (_, _, s) = planet_staffing(cx.dea, planet);
-    let mut total = Ledger::default();
+    let (people, jobs, s) = planet_staffing(cx.dea, planet);
+    let mut l = Ledger::default();
     for region in &planet.body.regions {
-        total.add(&region_ledger(cx, planet, region, s));
+        l.add(&region_ledger(cx, planet, region, s));
     }
-    total
+    let (eaten, shortage, balance) = food_balance(l.bio, l.bio_food_needed, l.industry_bio_wanted);
+    l.bio_stock = l.bio;
+    l.bio_eaten = eaten;
+    l.bio_shortage = shortage;
+    l.bio_balance = balance;
+    let (eaten, shortage, balance) = food_balance(
+        l.minerals,
+        l.mineral_food_needed,
+        l.industry_minerals_wanted,
+    );
+    l.mineral_stock = l.minerals;
+    l.minerals_eaten = eaten;
+    l.mineral_shortage = shortage;
+    l.mineral_balance = balance;
+    for region in &planet.body.regions {
+        region_industry(cx, planet, region, s, &mut l);
+    }
+    // Planet `+0x48` (planet slot 31): the idle share of people, times the
+    // tax rate.
+    let idle = if people > Fixed::ZERO && jobs <= people {
+        (people - jobs).checked_div(people).unwrap_or(Fixed::ZERO) * cx.conditions.tax_rate
+    } else {
+        Fixed::ZERO
+    };
+    l.gross_product = gross_product(cx, &l, idle);
+    l
 }
 
 #[cfg(test)]
@@ -602,6 +835,46 @@ mod tests {
         // (0.5 × 3 + 1 × 1) / 4
         assert_eq!(food_share(&l, f(3), f(1)), Fixed::from_ratio(5, 8).unwrap());
         assert_eq!(food_share(&l, Fixed::ZERO, Fixed::ZERO), Fixed::ONE);
+    }
+
+    #[test]
+    fn food_balance_cases() {
+        let f = Fixed::from_int;
+        // Enough: the need is eaten, no shortage.
+        assert_eq!(food_balance(f(10), f(6), f(1)), (f(6), f(0), f(3)));
+        // Short: everything is eaten, the shortage is negative.
+        assert_eq!(food_balance(f(4), f(6), f(1)), (f(4), f(-2), f(-3)));
+    }
+
+    #[test]
+    fn industry_uses_up_stock() {
+        let f = Fixed::from_int;
+        let a = IndustryArea {
+            efficiency: f(20),
+            capacity: f(1),
+            mineral_rate: f(4),
+            cap_bio: Fixed::ZERO,
+            bio_rate: Fixed::ZERO,
+        };
+        // Wants 20 × 1 × 4 / 10 = 8 minerals.
+        let mut l = Ledger {
+            mineral_stock: f(4),
+            ..Ledger::default()
+        };
+        industry_apply(&a, &mut l);
+        assert_eq!(l.minerals_used, f(4));
+        assert_eq!(l.mineral_stock, Fixed::ZERO);
+        // Half the minerals, half the output.
+        assert_eq!(l.industry, f(10));
+        let mut l = Ledger {
+            mineral_stock: f(100),
+            ..Ledger::default()
+        };
+        industry_apply(&a, &mut l);
+        assert_eq!(
+            (l.minerals_used, l.mineral_stock, l.industry),
+            (f(8), f(92), f(20))
+        );
     }
 
     #[test]

@@ -72,7 +72,7 @@ With the region's population `p` (`+0x10`) and the race's food record
 | `+0x28` minerals | `+= (MineralPerPop + MinprPop add) × p × MinprPop mul` |
 | `+0x20` bio goods | `+= (BioPerPop + BioprPop add) × p × BioprPop mul`, then `+= BioOutPt add × mul` |
 | `+0x30` research | `+= (ResearchPerPop + TTperPop add) × p × TTperPop mul` |
-| `+0x68` rare goods (integer) | `bio × BioDiversityMod[planet biodiversity] × EcoSystemMod[region ecosystem] × RareBioTune × BioHRare mul` plus `minerals × MineEfficiency[planet minerals] × RareMineralTune × MineRare mul`, each at least 0, truncated |
+| `+0x68` value in AU (integer), from rare goods here and industry later | `bio × BioDiversityMod[planet biodiversity] × EcoSystemMod[region ecosystem] × RareBioTune × BioHRare mul` plus `minerals × MineEfficiency[planet minerals] × RareMineralTune × MineRare mul`, each at least 0, truncated |
 | `+0xc8` pollution from mining | `minerals × PollutionPerMineral × Pollutio mul` |
 | `+0xc0` pollution from people | `p × (PollutionPerPop + PolprPop add) × PolprPop mul` |
 | `+0xd8` pollution absorbed | `(PolluAbs add, times p when positive, + EcoSystemMod PollutionAbsorbed[ecosystem]) × PolluAbs mul` |
@@ -140,8 +140,8 @@ All are `capacity × efficiency`, added to the ledger:
     `FactoryConversionRate[BioHarvest][ManuConB add]` and bio goods wanted
     the same way, to `+0x10`.
 - **Industry, applied** (slot 30, `0x66cdb0`): minerals used are the wanted
-  amount capped by the planet's stock (`+0xb8`), rounded, and added to
-  `+0x88`. Output is `e × cap`, scaled by used / wanted when short, at
+  amount capped by the planet's stock (`+0xb8`); they are taken off the
+  stock (`0x6f43f0` subtracts) and added to `+0x88`. Output is `e × cap`, scaled by used / wanted when short, at
   least 0. The bio input works the same against `+0xb0` into `+0x78`, and
   adds its output too. The total goes to industry (`+0x60`).
 - Government, military and recreation areas have no output in slot 29;
@@ -191,8 +191,53 @@ The ledger lives on the colony object (planet `+0x15c`), starting at
    (`+0x160` / `+0x168`) is that difference when negative, else 0. Food
    eaten (`+0x140` / `+0x150`) is the need when there is enough, else
    everything produced.
-5. What industry asks for (`+0xe0`, `+0xe8`) is rounded.
+5. What industry asks for (`+0xe0`, `+0xe8`) is taken off the balances
+   (`+0x170`, `+0x178`). The stocks industry draws on are `+0x180` and
+   `+0x188`: everything produced (ledger `+0xb0`, `+0xb8`).
 6. The ledger is added into the empire's total.
+
+## The empire's economic turn (empire slot 79, `0x673a20`)
+
+After every planet's production (planet slot 21), the empire works out
+its research, then for every planet: industry (planet slot 42, each
+region's slot 71), gross product (planet slot 22), then taxes (planet slot
+41) into the treasury. Note: the empire vtable at `0x926950` is two
+entries off, like the area vtables; slot `n` is entry `n + 2`.
+
+**Industry** (region slot 71, `0x6bfc30`) runs every industry area
+against the stocks, which go down as each takes its share, so an earlier
+region gets first call. Then it adds cement `(CementPerPop + CemprPop add)
+× p × CemprPop mul` to the region's industry, adds `trunc(industry ×
+(IndustryAUperOutput + CraftsMa add) × CraftsMa mul)` to the AU value at
+`+0x68`, and pollution `industry × PollutionPerCementAU × Pollutio mul` to
+`+0xd0`.
+
+**Gross product** (planet slot 22, `0x69e0c0`), kept at planet `+0x34` as
+an integer:
+
+```
+AU value
++ bio eaten × Bio Food Value
++ bio used by industry × Industrial Bio Value
++ bio stock left × Surplus Bio Value × BioHaSur mul × (1 - idle)
++ minerals eaten × Mineral Food Value
++ minerals used by industry × Industrial Mineral Value
++ mineral stock left × Surplus Mineral Value × MineSur mul × (1 - idle)
++ mAddGold add, when positive
+then × mAddGold mul, at least 0, truncated
+```
+
+Each term counts only when its amount is above 0. Food eaten is valued
+and so is the stock it came from: the stock is not reduced by what is
+eaten. `idle` is planet `+0x48` from the staffing step: `(P - J) / P`
+times the planet's tax rate plus its parent's (planet slot 40), when there
+are at least as many people as jobs.
+
+**Taxes** (planet slot 41, `0x6b4ab0`): `(gross product × tax rate +
+planet +0x38 × tax rate) × gTaxColl mul` (with the `mTaxColl` entries),
+truncated, go to the owner (`+0x30` and its slot 288). The tax rate is
+colony `+0x80` (planet slot 39), set by government; taxes are not ported
+yet.
 
 The planet turn (`0x699100`) then gives every population the share of
 each need that was met: 1, or `(needed + shortage) / needed` when short.
@@ -205,8 +250,7 @@ zero; the port takes the race as fed. No shipped race has both at 0.
 
 - What changes region slot 10, region slot 47's pollution share and the
   colony value of planet slot 136.
-- The planet value in slot `0xa0` used for unemployment.
-- Where the planet's stocks (`+0xb0`, `+0xb8`) that industry draws on
-  come from, and the empire total the ledger is added to.
+- Tax rates (colony `+0x80`), planet `+0x38`, and the rest of the
+  empire turn: research points, slots 23 and 25, and the treasury.
 - The tag scopes passed to the modifier lookup (`0x667cb0`): planet,
   empire and race sources, and which areas pass "include inactive".

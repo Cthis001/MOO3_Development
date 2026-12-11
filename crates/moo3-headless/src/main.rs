@@ -154,15 +154,15 @@ fn main() -> ExitCode {
     {
         let e = &p.economy;
         println!(
-            "  empire {}: food needed {} + {}, bio {}, minerals {}, research {}, industry wants {} minerals, rare {}",
+            "  empire {}: food needed {} + {}, bio {}, minerals {}, research {}, industry {}, gross product {}",
             p.owner.map_or(0, |o| o.0),
             e.bio_food_needed,
             e.mineral_food_needed,
             e.bio,
             e.minerals,
             e.research,
-            e.industry_minerals_wanted,
-            e.rare
+            e.industry,
+            e.gross_product
         );
     }
     println!(
