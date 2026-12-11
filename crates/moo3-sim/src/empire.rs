@@ -1,0 +1,60 @@
+//! Empires: the 32 player slots of a game, human or AI.
+
+use moo3_core::{EmpireId, StableHash, StateHasher};
+
+/// Most empires a game can hold, as in the original (32 player slots).
+pub const MAX_EMPIRES: usize = 32;
+
+/// Longest empire name accepted, in characters.
+pub const MAX_NAME_CHARS: usize = 40;
+
+/// Who decides an empire's orders.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum Controller {
+    /// A person, locally or over the network.
+    Human,
+    /// The built-in AI, computed inside the simulation on every machine.
+    Ai,
+}
+
+impl Controller {
+    pub(crate) fn code(self) -> u8 {
+        match self {
+            Self::Human => 0,
+            Self::Ai => 1,
+        }
+    }
+
+    pub(crate) fn from_code(code: u8) -> Option<Self> {
+        match code {
+            0 => Some(Self::Human),
+            1 => Some(Self::Ai),
+            _ => None,
+        }
+    }
+}
+
+/// How an empire is set up at the start of a game.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct EmpireSetup {
+    pub name: String,
+    pub controller: Controller,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Empire {
+    pub id: EmpireId,
+    pub name: String,
+    pub controller: Controller,
+    /// False once the empire is eliminated or has resigned.
+    pub alive: bool,
+}
+
+impl StableHash for Empire {
+    fn stable_hash(&self, h: &mut StateHasher) {
+        h.value(&self.id);
+        h.str(&self.name);
+        h.u8(self.controller.code());
+        h.bool(self.alive);
+    }
+}

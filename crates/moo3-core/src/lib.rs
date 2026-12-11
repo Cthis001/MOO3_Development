@@ -4,10 +4,14 @@
 //! rendering-related so it can be used from tests, tools and any future
 //! frontend alike.
 
+pub mod fixed;
+pub mod hash;
 pub mod id;
 pub mod math;
 pub mod rng;
 
+pub use fixed::Fixed;
+pub use hash::{stable_hash, StableHash, StateHasher};
 pub use id::{EmpireId, StarId};
 pub use math::Vec2;
 pub use rng::GameRng;

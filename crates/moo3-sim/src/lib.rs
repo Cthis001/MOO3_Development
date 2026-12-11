@@ -2,11 +2,20 @@
 //!
 //! Everything that decides what happens in a game lives here and runs
 //! without a window. A frontend (whatever graphics library is eventually
-//! chosen) reads [`GameState`] to draw it and submits orders back; it never
-//! mutates the state directly.
+//! chosen) reads [`GameState`] to draw it and submits [`CommandBuffer`]s
+//! back; it never mutates the state directly.
+//!
+//! The simulation is deterministic: the same seed and the same commands give
+//! bit-identical states on every platform. The rules that keep it so are in
+//! `docs/design/multiplayer-protocol.md`.
 
+pub mod ai;
+pub mod command;
+pub mod empire;
 pub mod galaxy;
 pub mod state;
 
+pub use command::{Command, CommandBuffer, Issuer};
+pub use empire::{Controller, Empire, EmpireSetup};
 pub use galaxy::{Galaxy, GalaxyConfig, Star};
-pub use state::{GameState, TurnReport};
+pub use state::{GameState, Phase, Rejected, Rejection, StateHash, TurnReport};
