@@ -17,6 +17,7 @@ use moo3_data::rules::specials::{GalacticSpecial, GalacticSpecials};
 use std::sync::Arc;
 
 use moo3_data::rules::starsheet::StarSheet;
+use moo3_data::rules::HomeworldSelection;
 
 use crate::lanes::{self, Lane, LaneConfig};
 use crate::system::{StarMass, StarSystem};
@@ -62,6 +63,8 @@ pub struct GalaxyConfig {
     /// `None`.
     pub systems: Option<Arc<StarSheet>>,
     pub star_mass: StarMass,
+    /// How empires' starting stars are chosen.
+    pub start: HomeworldSelection,
 }
 
 impl Default for GalaxyConfig {
@@ -90,6 +93,7 @@ impl Default for GalaxyConfig {
             nebulae: true,
             systems: None,
             star_mass: StarMass::default(),
+            start: HomeworldSelection::default(),
         }
     }
 }
@@ -144,6 +148,7 @@ impl GalaxyConfig {
             nebulae: true,
             systems: None,
             star_mass: StarMass::default(),
+            start: HomeworldSelection::default(),
         })
     }
 }
@@ -219,6 +224,10 @@ pub struct Galaxy {
     pub offroad: Vec<Lane>,
     pub wormholes: Vec<Wormhole>,
     pub nebulae: Vec<Nebula>,
+    /// The star kept for Orion (the centre star), once empires are placed.
+    pub orion: Option<StarId>,
+    /// Stars set aside as Antaran X systems, once empires are placed.
+    pub antaran_x: Vec<StarId>,
     /// Indexed by star id; `None` for black holes, neutron stars, and every
     /// star when the galaxy was made without the star sheet.
     pub systems: Vec<Option<StarSystem>>,
@@ -510,6 +519,8 @@ impl Galaxy {
             offroad,
             wormholes,
             nebulae,
+            orion: None,
+            antaran_x: Vec::new(),
             systems,
         }
     }
@@ -569,6 +580,11 @@ impl StableHash for Galaxy {
         h.value(&self.offroad);
         h.value(&self.wormholes);
         h.value(&self.nebulae);
+        h.bool(self.orion.is_some());
+        if let Some(o) = &self.orion {
+            h.value(o);
+        }
+        h.value(&self.antaran_x);
         h.u32(self.systems.len() as u32);
         for s in &self.systems {
             match s {

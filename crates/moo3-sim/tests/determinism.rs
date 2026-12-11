@@ -222,3 +222,51 @@ fn wormholes_and_nebulae() {
     assert!(g.systems.iter().all(Option::is_none));
     assert_eq!(GameState::new(5, &config).galaxy, g);
 }
+
+#[test]
+fn starting_positions() {
+    use moo3_data::rules::HomeworldSelection;
+    use moo3_sim::{Controller, EmpireSetup, StartPreference};
+    let config = GalaxyConfig {
+        star_count: 150,
+        start: HomeworldSelection {
+            min_homeworld_size: 5,
+            min_separation: 2,
+            min_star_lanes: 2,
+            cluster_mod: 2,
+        },
+        ..GalaxyConfig::default()
+    };
+    let setups: Vec<_> = (0..6)
+        .map(|i| EmpireSetup {
+            name: format!("E{i}"),
+            controller: Controller::Ai,
+            start: [
+                StartPreference::Inner,
+                StartPreference::Outer,
+                StartPreference::Either,
+            ][i % 3],
+        })
+        .collect();
+    let s = GameState::with_empires(9, &config, &setups);
+    let g = &s.galaxy;
+    assert_eq!(g.orion, Some(g.stars[0].id));
+    assert_eq!(g.antaran_x.len(), 5);
+    let homes: Vec<_> = s.empires.iter().filter_map(|e| e.home).collect();
+    assert_eq!(homes.len(), 6, "every empire placed");
+    let mut used = std::collections::BTreeSet::new();
+    for h in homes.iter().chain(&g.antaran_x) {
+        assert_ne!(Some(*h), g.orion);
+        assert!(used.insert(h.0), "star {} used twice", h.0);
+        assert!(g.lane_neighbours(*h).count() >= 2);
+        assert!(!g.wormholes.iter().any(|w| w.a == *h || w.b == *h));
+    }
+    // Homes are at least one lane jump from each other (the separation
+    // may have been lowered from 2, but never below 1 here).
+    for &h in &homes {
+        for t in g.lane_neighbours(h) {
+            assert!(!homes.contains(&t), "homes {} and {} adjacent", h.0, t.0);
+        }
+    }
+    assert_eq!(GameState::with_empires(9, &config, &setups), s);
+}

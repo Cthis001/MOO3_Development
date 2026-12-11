@@ -15,6 +15,7 @@ fn game() -> GameState {
     .map(|(name, controller)| EmpireSetup {
         name: name.into(),
         controller,
+        start: Default::default(),
     });
     GameState::with_empires(42, &GalaxyConfig::default(), &empires)
 }
@@ -193,4 +194,4 @@ fn golden_hash_is_the_same_on_every_platform() {
     assert_eq!(h.full, GOLDEN);
 }
 
-const GOLDEN: u64 = 0xbe37_0133_ac22_f67a;
+const GOLDEN: u64 = 0x32d5_1df3_4dfe_a3e4;

@@ -202,4 +202,14 @@ fn galactic_specials_load() {
     assert_eq!((b.min_number, b.max_number), (80, 50));
     assert_eq!(b.d12, [-2, -2, -1, -1, 0, 0, 0, 0, 1, 1, 2, 2]);
     assert_eq!((b.chance, g.specials.wormholes.chance), (None, Some(75)));
+    let st = g.start;
+    assert_eq!(
+        (
+            st.min_homeworld_size,
+            st.min_separation,
+            st.min_star_lanes,
+            st.cluster_mod
+        ),
+        (6, 3, 2, 4)
+    );
 }

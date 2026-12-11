@@ -1,6 +1,8 @@
 //! Empires: the 32 player slots of a game, human or AI.
 
-use moo3_core::{EmpireId, StableHash, StateHasher};
+use moo3_core::{EmpireId, StableHash, StarId, StateHasher};
+
+use crate::start::StartPreference;
 
 /// Most empires a game can hold, as in the original (32 player slots).
 pub const MAX_EMPIRES: usize = 32;
@@ -39,6 +41,7 @@ impl Controller {
 pub struct EmpireSetup {
     pub name: String,
     pub controller: Controller,
+    pub start: StartPreference,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -48,6 +51,8 @@ pub struct Empire {
     pub controller: Controller,
     /// False once the empire is eliminated or has resigned.
     pub alive: bool,
+    /// The starting star, if the galaxy had room for one.
+    pub home: Option<StarId>,
 }
 
 impl StableHash for Empire {
@@ -56,5 +61,12 @@ impl StableHash for Empire {
         h.str(&self.name);
         h.u8(self.controller.code());
         h.bool(self.alive);
+        match self.home {
+            Some(s) => {
+                h.bool(true);
+                h.value(&s);
+            }
+            None => h.bool(false),
+        }
     }
 }
