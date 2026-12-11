@@ -143,7 +143,8 @@ in 3D (`0x40bba0`); pick one at random, or, from that random start, the
 first candidate without a wormhole yet (if all have one, the last one
 looked at); skip unless the target is a normal star. The hole gets a flag
 set when `rng[0, 100) < 100 - %Chance` and a value `rng[4, 11)`
-(`0x6dd500`, stored as a byte; probably the trip's length).
+(`0x6dd500`, stored as a byte). It is not the trip's length: a wormhole's
+travel cost is always 1 (see [`ships-and-task-forces.md`](ships-and-task-forces.md)).
 
 ## Off-road links (`0x410190`)
 

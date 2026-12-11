@@ -27,8 +27,8 @@ a count, and the species and race it is for.
 | `Systship` | the home system's list |
 | anything else (`Starship`) | the empire's free ships (`+0x29c`), for task forces |
 
-A flag at `0x97a10c` (set at run time, not traced) can stop ships for
-some empires. The port gives every empire its ships.
+A flag at `0x97a10c` (0 in a new game; who sets it is not traced) can
+stop ships for some empires. The port gives every empire its ships.
 
 The shipped rows for every empire make 8 designs and 6 ships: 1 colony
 ship and 2 scouts (star ships), and 3 Hawk Defense system ships.
@@ -97,9 +97,58 @@ so each empire starts with three one-ship task forces: the colony ship in
 the core of one, each scout as the picket of another (scouts may not be
 core).
 
+## Travel
+
+Ported in `crates/moo3-sim/src/travel.rs`.
+
+**What a leg costs.** `StarLane.txt` `WarpSpeedMultipliers` is read as
+fixed-point numbers (`0x6dced0`; the exe's defaults are 20, 1, 0.2 and
+100). With `d` the straight-line distance between the stars, height
+included (`0x6d4600`), and the game setting at `0x97a118` (1 in a new
+game of the shipped version; read from a running copy):
+
+| Way | Cost |
+|---|---|
+| warp lane (`tWarpLane` slot 19, `0x6dd1c0`) | `d x WarpLane x FudgeFactor / setting` (10 per parsec) |
+| wormhole (`tWormHole` slot 19) | 1 |
+| off road, with or without an off-road link (`0x6dd620`) | `d x Offroad x FudgeFactor / setting` (70 per parsec) |
+
+`StarLaneInfo`'s `TravelCost` column is read into a table (`0x6dd240`)
+that nothing else reads, so a lane's level does not change its cost.
+
+**Speed.** A task force's speed (`0x49c9f0`) is its slowest ship's warp
+speed (`0x49a890`, design `+0x90`, the fifth of the design file's cached
+totals; the fourth, `+0x88`, is the speed inside a system), never below 1.
+The starting colony ships and scouts have warp speed 85, so a lane of 20
+to 30 parsecs takes 3 or 4 turns.
+
+**Routes.** Order 64 adds a star to the end of a task force's route
+(`tFlotilla` `+0x14`, `+0x18`), or clears it.
+
+**Each turn.** Right after orders, each empire's update (`tEmpire` slot
+78, `0x6777c0`) walks its sectors (`0x6b5270`), and each sector (slot 45,
+`0x6c34a0`) moves its task forces (`0x49c8b0`):
+
+1. At a star (`tStarSystemPosition` slot 2, `0x4029b0`): with no route,
+   or a route whose first star is this one, it stays. Otherwise it sets
+   off for the first star. It takes the lane if one links the two
+   stars and is a warp lane or wormhole (a lane the empire has not found
+   yet counts too), otherwise it goes off road. The star it set off for
+   leaves the route.
+2. On a lane (`tWarpLanePosition` slot 2, `0x402620`): it goes its speed
+   further. Short of the end, its place is interpolated along the lane.
+3. Reaching the star (`0x4020a0`), it stops there if another empire has a
+   task force or a planet in the system (unless `0x5be1d0`, a diplomatic
+   test not yet traced, says that empire does not count). Otherwise what
+   is left of its move carries it on along the route the same turn.
+
+The port treats every other empire as stopping a task force, and moves
+task forces in id order.
+
 ## Still open
 
 - The empire size settings (`+0x210`), the transport path (`0x5a3190`)
-  and the run-time flag at `0x97a10c`.
-- Movement on lanes and wormholes, task-force orders, colonizing, and the
-  shipyards that build new ships.
+  and the run-time flag at `0x97a10c` (0 in a new game).
+- What `0x5be1d0` tests, and what the order 64 flag at `tFlotilla`
+  `+0x2c` blocks.
+- Colonizing, combat on arrival, and the shipyards that build new ships.

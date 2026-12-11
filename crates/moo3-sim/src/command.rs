@@ -13,7 +13,7 @@
 
 use std::fmt;
 
-use moo3_core::EmpireId;
+use moo3_core::{EmpireId, StarId, TaskForceId};
 
 use crate::empire::Controller;
 
@@ -64,6 +64,12 @@ pub enum Command {
         slider: u8,
         raw: bool,
     },
+    /// Add a star to the end of a task force's route, or with `None` clear
+    /// the route (order 64).
+    AddWaypoint {
+        task_force: TaskForceId,
+        star: Option<StarId>,
+    },
 }
 
 impl Command {
@@ -76,6 +82,7 @@ impl Command {
             Self::SetResearchFunding { .. } => 4,
             Self::SetSchoolSlider { .. } => 5,
             Self::SetFieldSlider { .. } => 6,
+            Self::AddWaypoint { .. } => 7,
         }
     }
 }
@@ -169,6 +176,13 @@ impl CommandBuffer {
                     w.push(*slider);
                     w.push(u8::from(*raw));
                 }
+                Command::AddWaypoint { task_force, star } => {
+                    w.extend(task_force.0.to_le_bytes());
+                    w.push(u8::from(star.is_some()));
+                    if let Some(s) = star {
+                        w.extend(s.0.to_le_bytes());
+                    }
+                }
             }
         }
         w
@@ -220,6 +234,15 @@ impl CommandBuffer {
                     slider: r.u8()?,
                     raw: r.flag()?,
                 },
+                7 => {
+                    let task_force = TaskForceId(r.u32()?);
+                    let star = if r.flag()? {
+                        Some(StarId(r.u32()?))
+                    } else {
+                        None
+                    };
+                    Command::AddWaypoint { task_force, star }
+                }
                 t => return Err(r.err_at(at, format!("unknown command tag {t}"))),
             };
             commands.push(command);
@@ -330,6 +353,14 @@ mod tests {
             field: "Energ".into(),
             slider: 100,
             raw: true,
+        })
+        .push(Command::AddWaypoint {
+            task_force: TaskForceId(3),
+            star: Some(StarId(17)),
+        })
+        .push(Command::AddWaypoint {
+            task_force: TaskForceId(3),
+            star: None,
         });
         b
     }
