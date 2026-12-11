@@ -218,6 +218,7 @@ impl GameState {
         if let Some(rules) = &self.races {
             let races: Vec<u8> = self.empires.iter().map(|e| e.race).collect();
             crate::homeworld::grow(rules, &mut self.galaxy.systems, &races);
+            crate::homeworld::produce(rules, &mut self.galaxy.systems, &races);
         }
     }
 

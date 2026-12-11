@@ -147,9 +147,40 @@ All are `capacity × efficiency`, added to the ledger:
 - Government, military and recreation areas have no output in slot 29;
   their effects come through modifiers and tables.
 
+## Starting areas, and values found since
+
+- **Homeworld areas** (`0x4062d0`): each region gets its template's three
+  `DEA` codes in turn through region slot 28 (`0x6bc870`). Codes 1 to 8
+  are farm, mine, industry, research, government, military, recreation and
+  spaceport (`0x669720`). A spaceport takes the third slot; anything else
+  the first free of the other two. Code 0 does nothing; code 9 makes no
+  area. A government area (code 5) also gets the `ImpeSeat` and `SystSeat`
+  buildings (buildings are not ported).
+- **Jobs** per area (area slot 32, `0x669880`): `PopulationReq` row 0 for
+  its type plus `Employee` modifiers from its buildings, worked out once.
+- **Farm reach**: the farm check compares the race's climate class for
+  the planet (planet sub-object slot 23) with `4 + BioHRing` add.
+- **Fertility level** (region slot 7) is the growth step's
+  `FertilityLevel[density][class]` (1 when the region has no ecosystem).
+  `FertilityEfficiency` is read at that level, so level 1 is Toxic.
+- **Mineral level** (region slot 6, `0x6694d0`): planet minerals plus
+  `MineralTerrainMod[species][terrain]`, 0 to 5; for a species past 20,
+  the planet's minerals alone.
+- **Region slot 10** is region `+0x40`, set to 1 each turn (`0x6c0000`).
+  **Region slot 47** is 1 minus a share of the colony's pollution value;
+  **planet slot 136** is a value on the colony, 1 by default. The port
+  takes all three as 1 for now.
+- **Unrest level** (region slot 2) is region `+0x1c`.
+- **Race food record** (`0x6cadb0`): `BioFood` and `MinFood` as shares.
+
+The port (`crates/moo3-sim/src/economy.rs`) runs this each turn after
+growth, with the race's `racemodifiers` modifiers as the only source; the
+scope argument of the modifier lookup is not checked yet.
+
 ## Still open
 
-- The region values in slots 10 and 47 and the planet value in slot 136.
+- What changes region slot 10, region slot 47's pollution share and the
+  colony value of planet slot 136.
 - The planet value in slot `0xa0` used for unemployment.
 - What uses the ledger next: food (needs against bio goods and minerals)
   and the planet's stocks.

@@ -301,6 +301,7 @@ mod tests {
                     terrain: 0,
                     ecosystem: density,
                     population: Fixed::ZERO,
+                    areas: Default::default(),
                 })
                 .collect(),
         }

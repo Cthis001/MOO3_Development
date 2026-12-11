@@ -8,6 +8,7 @@
 //!
 //! Not ported yet: star names, asteroid belts and nebulae.
 
+use crate::economy::{Areas, Ledger};
 use moo3_core::{EmpireId, Fixed, GameRng, StableHash, StateHasher};
 use moo3_data::rules::homeworld::{HomeMoon, HomeworldTemplate};
 use moo3_data::rules::starsheet::{CumulativeRow, StarSheet};
@@ -54,6 +55,8 @@ pub struct Region {
     pub ecosystem: i8,
     /// Population of the owner's race (see `Planet::owner`).
     pub population: Fixed,
+    /// Economy areas.
+    pub areas: Areas,
 }
 
 /// Physical properties shared by planets and moons.
@@ -90,6 +93,8 @@ pub struct Planet {
     pub moons: Vec<Body>,
     /// The empire whose race lives here.
     pub owner: Option<EmpireId>,
+    /// What the planet produced and needed last turn.
+    pub economy: Ledger,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -231,6 +236,7 @@ fn roll_regions(sheet: &StarSheet, rng: &mut GameRng, body: &mut Body) {
                 terrain,
                 ecosystem,
                 population: Fixed::ZERO,
+                areas: Areas::default(),
             }
         })
         .collect();
@@ -412,6 +418,7 @@ impl StarSystem {
                 year,
                 moons,
                 owner: None,
+                economy: Ledger::default(),
             });
         }
         Some(system)
@@ -438,6 +445,7 @@ impl StableHash for Region {
         h.u8(self.terrain);
         h.u8(self.ecosystem as u8);
         h.value(&self.population);
+        h.value(&self.areas);
     }
 }
 
@@ -455,6 +463,7 @@ impl StableHash for Planet {
             }
             None => h.bool(false),
         }
+        h.value(&self.economy);
     }
 }
 
@@ -529,10 +538,18 @@ impl Planet {
             regions: template
                 .regions
                 .iter()
-                .map(|r| Region {
-                    terrain: small(r.terrain, 255),
-                    ecosystem: r.ecosystem.clamp(-2, 2) as i8,
-                    population: Fixed::from_int(r.population),
+                .map(|r| {
+                    // `0x4062d0`: each template area code in turn.
+                    let mut areas = Areas::default();
+                    for &code in &r.deas {
+                        areas.add(code);
+                    }
+                    Region {
+                        terrain: small(r.terrain, 255),
+                        ecosystem: r.ecosystem.clamp(-2, 2) as i8,
+                        population: Fixed::from_int(r.population),
+                        areas,
+                    }
                 })
                 .collect(),
         };
@@ -561,6 +578,7 @@ impl Planet {
                         terrain: small(terrain, 255),
                         ecosystem: eco.clamp(-2, 2) as i8,
                         population: Fixed::ZERO,
+                        areas: Areas::default(),
                     })
                     .collect(),
             };
@@ -574,6 +592,7 @@ impl Planet {
             year: Fixed::ONE,
             moons,
             owner: None,
+            economy: Ledger::default(),
         }
     }
 }
