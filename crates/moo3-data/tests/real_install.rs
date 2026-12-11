@@ -201,4 +201,5 @@ fn galactic_specials_load() {
     let b = &g.specials.black_holes;
     assert_eq!((b.min_number, b.max_number), (80, 50));
     assert_eq!(b.d12, [-2, -2, -1, -1, 0, 0, 0, 0, 1, 1, 2, 2]);
+    assert_eq!((b.chance, g.specials.wormholes.chance), (None, Some(75)));
 }

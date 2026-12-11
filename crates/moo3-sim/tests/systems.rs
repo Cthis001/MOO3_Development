@@ -164,3 +164,17 @@ fn real_tables_generate() {
     eprintln!("2000 systems: {planets} planets, {moons} moons, {empty} without planets, classes {classes:?}");
     assert!(planets > 2000);
 }
+
+#[test]
+fn every_normal_star_gets_a_system() {
+    use moo3_sim::{GalaxyConfig, GameState, StarKind};
+    let config = GalaxyConfig {
+        systems: Some(std::sync::Arc::new(sheet())),
+        ..GalaxyConfig::default()
+    };
+    let g = GameState::new(3, &config).galaxy;
+    assert_eq!(g.systems.len(), g.stars.len());
+    for s in &g.stars {
+        assert_eq!(g.system(s.id).is_some(), s.kind == StarKind::Normal);
+    }
+}

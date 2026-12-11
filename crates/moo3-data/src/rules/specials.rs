@@ -18,6 +18,9 @@ pub struct GalacticSpecial {
     pub max_number: i64,
     /// Added to the count, indexed by a roll in `0..12`.
     pub d12: [i64; 12],
+    /// `%Chance`: for wormholes, the chance one is one-way; `None` where
+    /// the data says `N/A`.
+    pub chance: Option<i64>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -43,6 +46,7 @@ pub fn load(set: &RuleSet) -> Result<GalacticSpecials> {
             min_number: cx.i64(row, "MinNumber")?,
             max_number: cx.i64(row, "MaxNumber")?,
             d12,
+            chance: cx.str_or_empty(row, "%Chance").parse().ok(),
         })
     };
     Ok(GalacticSpecials {

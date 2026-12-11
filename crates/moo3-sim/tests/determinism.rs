@@ -93,6 +93,7 @@ fn spiral_arms_and_specials() {
         min_number: hi,
         max_number: lo,
         d12: [0; 12],
+        chance: None,
     };
     let config = GalaxyConfig {
         star_count: 150,
@@ -111,6 +112,7 @@ fn spiral_arms_and_specials() {
         black_holes: Some(rule(50, 80)),
         neutron_stars: Some(rule(20, 40)),
         lanes: None,
+        ..GalaxyConfig::default()
     };
     let g = GameState::new(3, &config).galaxy;
     assert!(g.stars.len() > 120, "{}", g.stars.len());
@@ -170,4 +172,53 @@ fn lanes_connect_the_galaxy() {
         .filter(|s| g.lane_neighbours(s.id).count() > max)
         .count();
     assert!(over * 5 < g.stars.len(), "{over} stars over the limit");
+}
+
+#[test]
+fn wormholes_and_nebulae() {
+    use moo3_data::rules::specials::GalacticSpecial;
+    use moo3_sim::StarKind;
+    let config = GalaxyConfig {
+        star_count: 200,
+        wormholes: Some(GalacticSpecial {
+            min_number: 40,
+            max_number: 20,
+            d12: [1; 12],
+            chance: Some(75),
+        }),
+        offroad: Some(moo3_data::rules::galaxy::OffroadLanes {
+            short_distance: 30,
+            medium_distance: 45,
+            long_distance: 60,
+            short_max_per_star: 4,
+            medium_max_per_star: 5,
+            long_max_per_star: 3,
+        }),
+        ..GalaxyConfig::default()
+    };
+    let g = GameState::new(5, &config).galaxy;
+    assert!(!g.offroad.is_empty());
+    let mut pairs = std::collections::BTreeSet::new();
+    for l in g.lanes.iter().chain(&g.offroad) {
+        let key = (l.from.0.min(l.to.0), l.from.0.max(l.to.0));
+        assert!(pairs.insert(key), "two links between {key:?}");
+    }
+    for l in &g.offroad {
+        for s in [l.from, l.to] {
+            assert_eq!(g.stars[s.0 as usize].kind, StarKind::Normal);
+        }
+    }
+    assert!(!g.wormholes.is_empty());
+    for w in &g.wormholes {
+        assert_ne!(w.a, w.b);
+        assert!((4..11).contains(&w.length));
+        for s in [w.a, w.b] {
+            assert_eq!(g.stars[s.0 as usize].kind, StarKind::Normal);
+        }
+    }
+    // 200 stars: between 5 and 10 nebulae.
+    assert!((5..=10).contains(&g.nebulae.len()), "{}", g.nebulae.len());
+    // No star sheet given, so no systems.
+    assert!(g.systems.iter().all(Option::is_none));
+    assert_eq!(GameState::new(5, &config).galaxy, g);
 }

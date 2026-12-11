@@ -8,7 +8,7 @@
 //! a second chance with a longer reach.
 
 use moo3_core::{Fixed, GameRng, StableHash, StarId, StateHasher};
-use moo3_data::rules::galaxy::GalaxyConfiguration;
+use moo3_data::rules::galaxy::{GalaxyConfiguration, OffroadLanes};
 
 use crate::galaxy::{Star, StarKind};
 
@@ -25,9 +25,11 @@ pub struct LaneConfig {
     pub deduction_per_lane: i64,
     /// A lane may not pass within this distance (per axis) of another star.
     pub min_lane_separation: i64,
-    /// Same, around black holes (the shape row's second `Specials` value;
-    /// unset in the shipped data, which turns the check off).
+    /// Same, around black holes (the shape row's second `Specials` value,
+    /// 4 in the shipped data; 0 turns the check off).
     pub black_hole_clearance: i64,
+    /// The game's varied-lanes setting: gives each lane a random level.
+    pub varied: bool,
 }
 
 impl Default for LaneConfig {
@@ -42,6 +44,7 @@ impl Default for LaneConfig {
             deduction_per_lane: 40,
             min_lane_separation: 6,
             black_hole_clearance: 0,
+            varied: false,
         }
     }
 }
@@ -61,6 +64,7 @@ impl LaneConfig {
             deduction_per_lane: chance.deduction_per_lane,
             min_lane_separation: row.distances.min_lane_separation.unwrap_or(0).max(0),
             black_hole_clearance: 0,
+            varied: false,
         })
     }
 }
@@ -71,12 +75,16 @@ impl LaneConfig {
 pub struct Lane {
     pub from: StarId,
     pub to: StarId,
+    /// Rolled in `0..5` per lane when the game's varied-lanes setting is
+    /// on (`0x40e880`), else 0. What it changes is not mapped yet.
+    pub level: u8,
 }
 
 impl StableHash for Lane {
     fn stable_hash(&self, h: &mut StateHasher) {
         h.value(&self.from);
         h.value(&self.to);
+        h.u8(self.level);
     }
 }
 
@@ -230,6 +238,7 @@ impl Net<'_> {
         self.lanes.push(Lane {
             from: self.stars[a].id,
             to: self.stars[b].id,
+            level: 0,
         });
     }
 }
@@ -330,6 +339,91 @@ pub fn place(stars: &[Star], config: &LaneConfig, rng: &mut GameRng) -> Vec<Lane
             nearest += 1;
             reach += 5;
             current.push(0);
+        }
+    }
+    if config.varied {
+        // 0x40e880 walks each star's own lanes in star order.
+        let mut order: Vec<usize> = (0..net.lanes.len()).collect();
+        order.sort_by_key(|&i| net.lanes[i].from);
+        for i in order {
+            net.lanes[i].level = rng.range_i64(0, 5) as u8;
+        }
+    }
+    net.lanes
+}
+
+/// `0x410190`: off-road links, extra short hops for ships that leave the
+/// lanes, added after the lanes. Three passes, each counting a star's lanes
+/// and links (as they stood when the pass reached it) against its limit:
+///
+/// 1. every star links to its nearest neighbours within the short range;
+/// 2. every star links to its neighbours within the medium range, farthest
+///    first;
+/// 3. stars farther from the centre star than the long range link to their
+///    neighbours within it, farthest first, each with a 1-in-3 chance.
+///
+/// Black holes and neutron stars get none, and no two stars get a second
+/// link. In the original, pass 2 records the wrong star as the link's
+/// start (the loop counter of pass 1); this port records the right one.
+pub fn place_offroad(
+    stars: &[Star],
+    lanes: &[Lane],
+    config: &OffroadLanes,
+    rng: &mut GameRng,
+) -> Vec<Lane> {
+    let n = stars.len();
+    let lane_config = LaneConfig::default();
+    let mut net = Net {
+        stars,
+        config: &lane_config,
+        outgoing: vec![Vec::new(); n],
+        incoming: vec![Vec::new(); n],
+        lanes: Vec::new(),
+    };
+    for l in lanes {
+        let (a, b) = (l.from.0 as usize, l.to.0 as usize);
+        net.outgoing[a].push(b);
+        net.incoming[b].push(a);
+    }
+    let limit = |v: i64| usize::try_from(v.max(0)).unwrap_or(0);
+    let try_link = |net: &mut Net, s: usize, t: usize| {
+        if !net.special(s) && !net.linked(s, t) && !net.special(t) {
+            net.link(s, t);
+        }
+    };
+    for s in 0..n {
+        let have = net.count(s);
+        let near = net.neighbours(s, config.short_distance);
+        let max = limit(config.short_max_per_star);
+        for &t in near.iter().take(max.saturating_sub(have)) {
+            try_link(&mut net, s, t);
+        }
+    }
+    for s in 0..n {
+        let have = net.count(s);
+        let near = net.neighbours(s, config.medium_distance);
+        let max = limit(config.medium_max_per_star);
+        for &t in near.iter().rev().take(max.saturating_sub(have)) {
+            try_link(&mut net, s, t);
+        }
+    }
+    if n > 0 {
+        let long = Fixed::from_int(config.long_distance);
+        let max = limit(config.long_max_per_star);
+        let far: Vec<usize> = (1..n)
+            .filter(|&j| {
+                let dz = stars[0].height - stars[j].height;
+                stars[0].position.distance_squared(stars[j].position) + dz * dz > long * long
+            })
+            .collect();
+        for s in far {
+            let have = net.count(s);
+            let near = net.neighbours(s, config.long_distance);
+            for &t in near.iter().rev().take(max.saturating_sub(have)) {
+                if rng.range_i64(0, 3) == 0 {
+                    try_link(&mut net, s, t);
+                }
+            }
         }
     }
     net.lanes

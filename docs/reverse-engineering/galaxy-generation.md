@@ -19,8 +19,8 @@ systems are in [star-system-generation.md](star-system-generation.md).
 8. Place the empires and their homeworlds (`0x405260`), then the Guardian
    (`guardian.shp`).
 
-Step 6's lane placement is ported; the two passes after it and steps 7
-and 8 are not yet.
+Steps 1 to 7 are ported (step 5 runs last in the port, with its own
+random streams); step 8 is not yet.
 
 ## Settings
 
@@ -119,8 +119,7 @@ Lanes grow outward from the star nearest the centre, round by round:
 lane made by another star, may not pass through the square of half-size
 "minimum lane separation" around any other star (tested along the
 square's diagonals), and may not pass near a black hole (half-size from
-the shape row's second `Specials` value, which the shipped data leaves
-unset, so the check never fires). Two quirks are kept: lanes are skipped
+the shape row's second `Specials` value, 4 in the shipped data). Two quirks are kept: lanes are skipped
 by their slot number instead of their target, and two segments sharing an
 end count as crossing when their bounding boxes overlap.
 
@@ -129,10 +128,59 @@ then the lines' meeting point (from slopes in fixed point, with vertical
 and horizontal cases handled and parallel lines meeting at x = 0) must lie
 inside both boxes.
 
+## Lane levels and wormholes (`0x40e880`)
+
+If the game's varied-lanes setting is on (a global compared with 2), each
+lane gets a level `rng[0, 5)`, walking the stars in order and each star's
+own lanes in order; otherwise every level is 0.
+
+Wormholes: the count is `stars / b + d12[roll]` from the `Wormholes` row
+(the same rule as black holes, `0x6c8610`). Up to one try per star while
+holes remain: pick a random star; skip it unless it is a normal star; list
+every other star farther than the shape row's first `Specials` value (100)
+in 3D (`0x40bba0`); pick one at random, or, from that random start, the
+first candidate without a wormhole yet (if all have one, the last one
+looked at); skip unless the target is a normal star. The hole gets a flag
+set when `rng[0, 100) < 100 - %Chance` and a value `rng[4, 11)`
+(`0x6dd500`, stored as a byte; probably the trip's length).
+
+## Off-road links (`0x410190`)
+
+From the shape row's `OffRoad_Lanes` (short, medium and long range, each
+with a per-star maximum). Three passes, each comparing a star's links when
+the pass reaches it with the pass's maximum, never linking a black hole or
+neutron star or a pair already linked:
+
+1. each star, its neighbours within the short range, nearest first;
+2. each star, its neighbours within the medium range, farthest first;
+3. each star farther than the long range from the centre star, its
+   neighbours within the long range, farthest first, each with a `rng[0,
+   3) == 0` chance.
+
+Pass 2 builds each link with the previous pass's loop counter (the star
+count) as its start, a bug; the port records the right star.
+
+## Nebulae (`0x40eec0`)
+
+`k = stars / 20`; the count is `rng[max(k/2, 1), k + 1)`. Each nebula
+rolls a 16-bit number (`rng[0, 65536)`, probably its picture), then picks
+a star: random stars until `rng[0, 500 - round(distance from centre)) <
+30`, so stars near the rim are likelier. The star records the nebula
+(a later nebula on the same star replaces the earlier in the original).
+`NebulaEffects` in the star sheet holds the effect (`mPopGrow*=0.9`); not
+ported yet.
+
+## Star systems
+
+After the map, every normal star gets a system from the star sheet (see
+[star-system-generation.md](star-system-generation.md)). The port gives
+each system its own random stream keyed by star id.
+
 ## Still open
 
-* The two passes after lane placement (`0x40e880`, `0x410190`), nebulae
-  and wormholes.
+* What a lane's level, a wormhole's flag and length, and a nebula's
+  shape number change in play.
+* Homeworld placement (`0x405260` / `0x406180`).
 * `Galactic Specials Modifier` (fewer/more): where the game options apply
   it.
 * A height clamp at the start of `0x40a9f0` (compares with -125) that
