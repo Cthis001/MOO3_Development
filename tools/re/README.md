@@ -49,6 +49,7 @@ Then, from `tools/re/ghidra`:
 | `FunctionIndex.java` | One line per function: address, name, size, caller count, referenced strings, callees. Grep it to find code by its strings. |
 | `Decomp.java` | Decompiles functions by address or `name:<prefix>` into a C file (output stays in the workspace). |
 | `Xrefs.java` | Lists every reference to given addresses, with the containing function. |
+| `FieldRefs.java` | Lists every instruction in an address range whose operand text contains `+ 0x<off>]`: reads, writes and `LEA`s of a field. Args: outfile, low and high address, offset (hex). |
 | `FieldWrites.java` | Lists every `MOV dword ptr [reg + off], ...` for given offsets with its function. Finds who sets an object field. Args: outfile, offsets in hex. |
 | `CallSlot.java` | Lists every indirect call through given vtable offsets (`CALL [reg + off]`) with its function. Finds who calls a virtual method. Args: outfile, offsets in hex. |
 | `Disasm.java` | Prints the disassembly between two addresses. Args: outfile, start, end. Settles what the decompiler gets wrong (argument order, unreachable blocks). |

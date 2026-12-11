@@ -23,7 +23,7 @@ fn fixture_rules() -> RuleSet {
 #[test]
 fn loads_every_sheet_from_archive() {
     let rules = fixture_rules();
-    assert_eq!(rules.len(), 10);
+    assert_eq!(rules.len(), 12);
     assert!(rules.sheet("starlane").is_some());
     assert!(rules.sheet("StarLane.txt").is_some());
     let hab = rules.sheet("habitability").unwrap();
@@ -50,6 +50,16 @@ fn archive_and_folder_give_same_result() {
 #[test]
 fn typed_rules() {
     let g = fixture_rules().game_rules().unwrap();
+
+    let gov = &g.government;
+    assert_eq!(gov.preference.len(), 2);
+    assert_eq!(gov.preference[0][5], 3);
+    assert_eq!(gov.total_tax[6], 40);
+    assert_eq!(gov.empire_tax[6], 25);
+    assert_eq!(gov.system_tax[6], 15);
+    // TESTRACE's default pick is Representative; OTHERS has none.
+    assert_eq!(gov.race_series, vec![Some(2), None]);
+    assert_eq!(gov.tax_adjustment(0), 3);
 
     use moo3_data::rules::homeworld::HomeworldKind;
     let hw = &g.homeworlds;

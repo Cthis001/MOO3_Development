@@ -4,3 +4,14 @@ RowHeadingsStart
 TESTRACE	0	0	0	"GndCombt = 2, ReseaEff += 1.5,MeansWar*=.5"
 OTHERS	-1	1	0	"GndCombt = 4"	80	20	0	1	2	50
 TableEnd
+
+TableStart	RaceGovernmentSeries
+ColumnHeadingsStart	Species	Race	Absolutist	Representative	Collectivist
+RowHeadingsStart
+kUnicode	None	None	Absoluti	Represen	Collecti
+kUnicodD	None	None	RGOVERNA	RGOVERNR	RGOVERNC
+Modifiers	None	None	_GSeries=1	_GSeries=2	_GSeries=3
+Custom	None	None	0	5	5
+TESTRACE	0	0	10	0	20
+OTHERS	1	0	15	15	15
+TableEnd

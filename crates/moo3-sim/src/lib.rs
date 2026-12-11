@@ -14,6 +14,7 @@ pub mod command;
 pub mod economy;
 pub mod empire;
 pub mod galaxy;
+pub mod government;
 pub mod homeworld;
 pub mod lanes;
 pub mod modifiers;

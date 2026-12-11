@@ -160,14 +160,46 @@ for the game difficulty.
 ### Starting government and tax split (`0x685140`)
 
 At empire setup the government is a weighted random pick among the
-governments allowed for the race's government category (ranges hard-coded
-at `0x9283a0`: Unique only; Despotism to Constitutional Monarchy;
-Corporate to Republic; Hive to Unification), weighted by the race's
-`SpeciesGType` row. The three tax rates start at:
+governments allowed for the race's government series (ranges hard-coded
+at `0x9283a0`: 0 Unique only; 1 Absolutist, Despotism to Constitutional
+Monarchy; 2 Representative, Corporate to Republicanism; 3 Collectivist,
+Hive and Unification). A race with no series (`0xff`) draws from all
+eleven.
 
-* planet: `Total Tax Percent / 100`
-* empire: `Empire Percent x Total Tax Percent / 10000`
-* system: `System Percent x Total Tax Percent / 10000`
+* **Weights.** `SpecGovernment[species][government]`, read from the
+  species family's row (corrected: not `SpeciesGType`, which holds
+  modifier lists). Governments with a weight of 0 or less are left out.
+* **The draw** (`0x420760`, the generic weighted list built by
+  `0x4201c0` with its "squared" flag set) is proportional to the
+  *square* of each weight, with one roll `[0, sum of squares)` of the game
+  RNG. Entries are inserted at the front of the list, so the roll walks
+  the governments last to first. The list's two thresholds (a fraction of
+  the average and a fraction of the largest weight, the latter parsed from
+  the string `"0"` at `0x8f182e`) are both 0 here.
+* **No liked government.** If the plain weights sum to 0, the series'
+  first government.
+* **Series.** The race record's byte `+3`, set from the `_GSeries=n`
+  modifier (`0x6cb5c0`) of the race's default pick in
+  `RaceGovernmentSeries`. `0x6c9410` builds a default race by applying,
+  for every pick table, each column whose cell in the race's row is `0`
+  or `R`; the race's row is its `Racemod` row plus 4 (after the
+  `kUnicode`, `kUnicodD`, `Modifiers` and `Custom` rows). In the shipped
+  data Humans start Representative, Klackons Collectivist, and Psilons,
+  Meklar and Ithkul Absolutist.
+
+Empire `+0x90` holds the government, `+0x94` is set to 5, and `+0x200` and
+`+0x204` take `Oppressometer` and `SlaveOppress` for the species and
+government (`+0x1fc` is set when the latter is -1, which is then
+stored as 0). The three tax rates start at:
+
+* empire (`+0xa0`, empire slot 39): `Empire Percent x Total Tax Percent / 10000`
+* system (`+0xa8`, empire slot 88, which each system's slot 39 returns):
+  `System Percent x Total Tax Percent / 10000`
+* planet share (`+0xb0`): `Total Tax Percent / 100 - (empire + system)`
+  (corrected: the empire and system parts are subtracted, `0x6f43f0`)
+
+A planet's own rate is not set from these: the colony starts at 0 and the
+viceroy raises it (below).
 
 ## Government buildings (`tGovDEA`)
 
@@ -197,19 +229,60 @@ the first line is the least certain part of this section.
 
 ## Tax income (`tPlanet` slot 41, `0x6b4ab0`)
 
+Slot 41 is shared by planets, systems and sectors: it first runs slot 41
+on the unit's children (`+0x0c` count, `+0x10` list), then:
+
 ```
-income = (taxable x planet_tax_rate + taxable x second_rate)
+income = (gross_product x rate + other x rate)
          x product(mTaxColl) x product(gTaxColl from the system and empire)
 ```
 
-`taxable` is a planet value from vtable slot 39 (probably planet output or
-GDP). The result is truncated to an integer and added to the owner's
-treasury. `tSystemImp` slot 96 computes the same for a system. Tax rates are
-stored in thousandths: orders 4 and 5 divide their argument by 1000.
+* `gross_product` is `+0x34` (for a planet, slot 22; see
+  [`economy-turn.md`](economy-turn.md)), and `rate` is the unit's slot 39:
+  for a planet its colony's rate (`+0x80`), for a system the empire's
+  system rate, for a sector 0.
+* `other` is `+0x38`, the sum of the children's slot 23 (`0x6b4a60`). A
+  planet has no children in this sense, so it is 0 for planets so far.
+* Each product is the integer times the rate's raw value (`0x6f47f0`), so
+  no rounding happens before the multipliers. The result is truncated.
+* It goes to the owner (`+0x1c`, an empire): appended to the empire's list
+  of incomes this turn (empire slot 288, `+0x274`) and added to empire
+  `+0x30`.
 
-`UnrestTaxAdjustment` (`0x685020`) maps a value (probably the planet's
-unrest) to a tax-rate change of +2 to -4 points. It is only used by the AI
-planet manager (`0x6436d0`), which issues order 4 (set tax rate).
+The empire's own slot 41 (`0x678350`) does the same for its children,
+then sets `+0x30 = round(+0x34 x empire rate) + round(+0x38 x empire
+rate)` and passes it to empire slot 276 (`+0x9c += amount`, the
+treasury). Which units are the empire's children is not traced yet.
+
+Tax rates are stored in thousandths: orders 4 and 5 divide their argument
+by 1000. Order 4 on a planet sets its colony's rate.
+
+### The viceroy (`0x6436d0`, for each planet from `0x65c660`)
+
+The planet manager sets every planet's tax rate, gated by planet slot 241
+(whether the planet is managed). With rates in thousandths:
+
+1. `current = trunc(planet rate x 1000)`.
+2. `over = trunc(planet slot 40 x 1000 - Total Tax Percent x 10)`: how far
+   the planet's total rate (its own plus its parents': system and empire)
+   is above the government's normal total.
+3. `allowed = UnrestTaxAdjustment(unrest) x 10`, where unrest is planet
+   slot 179 truncated. `0x685020` returns the value of the first row whose
+   key is at least the unrest, compared unsigned, and the last row's value
+   otherwise. Shipped: unrest 0 allows 2 points over, 50 or more 4 under.
+4. If `allowed < over` the rate drops by `min(over - allowed, 10)`;
+   otherwise it rises by `min(allowed - over, 10)`: at most 1 % a turn.
+5. Capped at 450 (45 %, `0x922e78`); no lower bound.
+6. If the rate changed, order 4 with the new value.
+
+A step can be smaller when an order 4 for the planet is already queued
+(the queued order's turn limits it); not ported. Because the rate is
+stored as `n / 1000` truncated to 1/65536, it reads back one lower the
+next turn, so the rate climbs by 9 thousandths a turn after the first.
+
+Ported in `crates/moo3-sim/src/government.rs`: the starting government,
+the tax split, the viceroy (for every planet, with unrest 0) and planet
+taxes into the empire's treasury.
 
 `InterestRateAdjust` is loaded by `0x6b3c80` into two vectors read only by
 `0x6b4260` (which issues order 94); the interest formula itself is not
