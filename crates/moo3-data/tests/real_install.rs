@@ -224,3 +224,28 @@ fn galactic_specials_load() {
         moo3_core::Fixed::parse_decimal("0.05").unwrap()
     );
 }
+
+#[test]
+fn dea_tables_load() {
+    let Some(install) = install() else { return };
+    let d = install.rules().unwrap().game_rules().unwrap().dea;
+    let f = |v: &str| moo3_core::Fixed::parse_decimal(v).unwrap();
+    assert_eq!(d.mine_efficiency, [1, 2, 3, 5, 8, 12]);
+    assert_eq!(d.fertility_efficiency[8], f("12"));
+    assert_eq!(d.base_capacity[2], [1, 20]);
+    assert_eq!(d.base_cost, [50, 50, 150, 150, 100, 100, 50]);
+    assert_eq!(d.factory_conversion[0][0], f("4"));
+    assert_eq!(d.base_value("Bio Food Value"), Some(f("20")));
+    assert_eq!(d.base_values.len(), 24);
+    // Planet gravity Negligible against each preference.
+    assert_eq!(d.gravity_effects[0], [0, 1, 2, 2, 2]);
+    assert_eq!(
+        d.gravity_penalties.map(|p| p[0]),
+        [f("1"), f("0.75"), f("0.5")]
+    );
+    assert_eq!(
+        d.unrest_penalties,
+        ["1", "0.75", "0.5", "0.25", "0", "0"].map(f)
+    );
+    assert_eq!(d.overdrive_production.len(), 8);
+}
