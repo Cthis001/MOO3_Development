@@ -33,8 +33,8 @@ pub const READ_AREAS: usize = 7;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct DeaTables {
-    /// `MineralTerrainMod`: `[row][terrain]`, 21 rows read (the file has
-    /// 20), terrain 0 plain, 1 broken, 2 mountain. Integers.
+    /// `MineralTerrainMod`: `[species][terrain]`, 21 rows read (the file
+    /// has 20), terrain 0 plain, 1 broken, 2 mountain. Integers.
     pub mineral_terrain: [[i64; 3]; 21],
     /// `MineEfficiency`, Very Poor to Ultra Rich. Integers.
     pub mine_efficiency: [i64; 6],
@@ -42,8 +42,8 @@ pub struct DeaTables {
     pub ecosystem: [[Fixed; 2]; 5],
     /// `BioDiversityMod`: `RareHarvestVal` by row.
     pub biodiversity: [Fixed; 5],
-    /// `FertilityTerrainMod`: `[row][terrain]`, 21 rows read (the file has
-    /// 19). Integers.
+    /// `FertilityTerrainMod`: `[species][terrain]`, 21 rows read (the file
+    /// has 19). Integers.
     pub fertility_terrain: [[i64; 3]; 21],
     /// `FertilityEfficiency`, Toxic to Lush.
     pub fertility_efficiency: [Fixed; 9],
