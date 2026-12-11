@@ -173,8 +173,7 @@ pub(crate) fn place_homeworlds(
 }
 
 /// One turn of population growth on every owned planet (`0x6bccc0` per
-/// region). Every population is treated as fully fed until the economy
-/// (plan item 3.6) supplies food.
+/// region), fed by the share of food needs last turn's economy met.
 pub(crate) fn grow(rules: &RaceRules, systems: &mut [Option<StarSystem>], races: &[u8]) {
     let tables = &rules.population;
     for planet in systems.iter_mut().flatten().flat_map(|s| &mut s.planets) {
@@ -187,6 +186,11 @@ pub(crate) fn grow(rules: &RaceRules, systems: &mut [Option<StarSystem>], races:
         };
         let limit = info.limit(tables, planet);
         let class = climate_class(tables, &planet.body, info.habitability);
+        let food = crate::economy::food_share(
+            &planet.economy,
+            share(info.race.bio_food),
+            share(info.race.mineral_food),
+        );
         for region in &mut planet.body.regions {
             let g = growth(
                 tables,
@@ -194,7 +198,7 @@ pub(crate) fn grow(rules: &RaceRules, systems: &mut [Option<StarSystem>], races:
                 limit,
                 class,
                 region.ecosystem,
-                Fixed::ONE,
+                food,
                 GrowthModifiers::default(),
             );
             region.population = (region.population + g.delta).max(Fixed::ZERO);

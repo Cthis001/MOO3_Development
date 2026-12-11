@@ -515,6 +515,27 @@ pub fn region_ledger(
     l
 }
 
+/// The share of a need that was met (`0x699100`): 1 unless production fell
+/// short, then produced / needed.
+pub fn met(produced: Fixed, needed: Fixed) -> Fixed {
+    if produced < needed {
+        produced.checked_div(needed).unwrap_or(Fixed::ONE)
+    } else {
+        Fixed::ONE
+    }
+}
+
+/// The food share growth reads (`0x6bccc0`): bio and mineral food met,
+/// weighted by the race's `BioFood` and `MinFood`. With both weights 0 the
+/// original divides by zero; the port takes the race as fed.
+pub fn food_share(ledger: &Ledger, bio_weight: Fixed, mineral_weight: Fixed) -> Fixed {
+    let x = met(ledger.bio, ledger.bio_food_needed);
+    let y = met(ledger.minerals, ledger.mineral_food_needed);
+    (x * bio_weight + y * mineral_weight)
+        .checked_div(bio_weight + mineral_weight)
+        .unwrap_or(Fixed::ONE)
+}
+
 /// The planet's population, jobs and staffing.
 pub fn planet_staffing(dea: &DeaTables, planet: &Planet) -> (Fixed, Fixed, Fixed) {
     let regions = &planet.body.regions;
@@ -562,6 +583,25 @@ mod tests {
         assert!(b.add(9));
         assert!(b.add(2));
         assert_eq!(b.0, [Some(AreaKind::Mine), None, None]);
+    }
+
+    #[test]
+    fn food_met() {
+        let f = Fixed::from_int;
+        let half = Fixed::from_ratio(1, 2).unwrap();
+        let l = Ledger {
+            bio: f(3),
+            bio_food_needed: f(6),
+            minerals: f(9),
+            mineral_food_needed: f(2),
+            ..Ledger::default()
+        };
+        assert_eq!(met(f(3), f(6)), half);
+        assert_eq!(met(f(9), f(2)), Fixed::ONE);
+        assert_eq!(met(Fixed::ZERO, Fixed::ZERO), Fixed::ONE);
+        // (0.5 × 3 + 1 × 1) / 4
+        assert_eq!(food_share(&l, f(3), f(1)), Fixed::from_ratio(5, 8).unwrap());
+        assert_eq!(food_share(&l, Fixed::ZERO, Fixed::ZERO), Fixed::ONE);
     }
 
     #[test]
