@@ -6,6 +6,7 @@ use std::sync::Arc;
 
 use moo3_core::{EmpireId, Fixed, GameRng, StarId};
 use moo3_data::rules::dea::DeaTables;
+use moo3_data::rules::government::GovernmentTables;
 use moo3_data::rules::homeworld::{HomeworldKind, Homeworlds};
 use moo3_data::rules::population::PopulationTables;
 use moo3_data::rules::race::Race;
@@ -13,6 +14,7 @@ use moo3_data::rules::starsheet::StarSheet;
 use moo3_data::rules::{GameRules, SpeciesHabitability};
 
 use crate::economy::{BaseValues, Conditions, Context, Species};
+use crate::government::{planet_taxes, viceroy_rate, TaxRates};
 use crate::modifiers::{Entry, Modifiers};
 use crate::population::{
     climate_class, growth, population_limit, CapModifiers, GrowthModifiers, Lifestyle,
@@ -34,6 +36,8 @@ pub struct RaceRules {
     /// Economy area tables (`DEATables`).
     pub dea: DeaTables,
     pub base_values: BaseValues,
+    /// Governments and taxes (`GovernModifiers`).
+    pub government: GovernmentTables,
 }
 
 // The race table's food columns are `f64`, but nothing compares them in a
@@ -51,15 +55,17 @@ impl RaceRules {
             min_homeworld_size: rules.start.min_homeworld_size.clamp(0, 12) as u8,
             dea: rules.dea.clone(),
             base_values: BaseValues::new(&rules.dea),
+            government: rules.government.clone(),
         })
     }
 
     /// The race at `choice` in the race-selection list.
     pub fn race(&self, choice: u8) -> Option<RaceInfo<'_>> {
-        let race = self
+        let index = self
             .races
             .iter()
-            .find(|r| r.ui_species == Some(i64::from(choice)))?;
+            .position(|r| r.ui_species == Some(i64::from(choice)))?;
+        let race = &self.races[index];
         let habitability = self
             .habitability
             .iter()
@@ -74,6 +80,7 @@ impl RaceRules {
             habitability,
             lifestyle: Lifestyle::from_environ(race.environment),
             gravity,
+            series: self.government.race_series.get(index).copied().flatten(),
         })
     }
 }
@@ -86,6 +93,9 @@ pub struct RaceInfo<'a> {
     pub lifestyle: Lifestyle,
     /// Preferred gravity, 0 to 4.
     pub gravity: u8,
+    /// Government series the race starts in (see
+    /// [`GovernmentTables::race_series`]).
+    pub series: Option<u8>,
 }
 
 impl RaceInfo<'_> {
@@ -211,18 +221,45 @@ fn share(v: Option<f64>) -> Fixed {
     Fixed::from_raw((v.unwrap_or(0.0) * 65536.0) as i64).div_int(100)
 }
 
-/// One turn of every owned planet's economy (see `crate::economy`). The
-/// only modifiers so far are the race's own.
-pub(crate) fn produce(rules: &RaceRules, systems: &mut [Option<StarSystem>], races: &[u8]) {
+/// What the economy turn needs to know about each empire, by slot.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct EmpireEconomy {
+    pub race: u8,
+    pub government: u8,
+    pub taxes: TaxRates,
+}
+
+/// One turn of every owned planet's economy (see `crate::economy`): the
+/// viceroy sets the planet's tax rate, the planet produces, and it pays
+/// taxes. Returns each empire's tax income, by slot. The only modifiers so
+/// far are the race's own.
+pub(crate) fn produce(
+    rules: &RaceRules,
+    systems: &mut [Option<StarSystem>],
+    empires: &[EmpireEconomy],
+) -> Vec<i64> {
     let tables = &rules.population;
+    let mut income = vec![0i64; empires.len()];
     for planet in systems.iter_mut().flatten().flat_map(|s| &mut s.planets) {
-        let Some(info) = planet
+        let Some((slot, empire)) = planet
             .owner
-            .and_then(|o| races.get(o.0 as usize))
-            .and_then(|&c| rules.race(c))
+            .map(|o| o.0 as usize)
+            .and_then(|i| empires.get(i).map(|e| (i, e)))
         else {
             continue;
         };
+        let Some(info) = rules.race(empire.race) else {
+            continue;
+        };
+        // Unrest is not ported yet (plan 3.8): 0.
+        let rate = viceroy_rate(
+            &rules.government,
+            empire.government,
+            &empire.taxes,
+            planet.tax_rate,
+            0,
+        );
+        planet.tax_rate = Fixed::from_int(rate).div_int(1000);
         let mods = Modifiers(
             info.race
                 .modifiers
@@ -242,8 +279,14 @@ pub(crate) fn produce(rules: &RaceRules, systems: &mut [Option<StarSystem>], rac
                 mineral_food: share(info.race.mineral_food),
             },
             mods: &mods,
-            conditions: Conditions::default(),
+            conditions: Conditions {
+                // Planet slot 40: the planet's rate plus its parents'.
+                tax_rate: planet.tax_rate + empire.taxes.system + empire.taxes.empire,
+                ..Conditions::default()
+            },
         };
         planet.economy = crate::economy::planet_ledger(&cx, planet);
+        income[slot] += planet_taxes(planet.economy.gross_product, planet.tax_rate, &mods);
     }
+    income
 }

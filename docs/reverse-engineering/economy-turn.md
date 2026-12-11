@@ -236,8 +236,9 @@ are at least as many people as jobs.
 **Taxes** (planet slot 41, `0x6b4ab0`): `(gross product × tax rate +
 planet +0x38 × tax rate) × gTaxColl mul` (with the `mTaxColl` entries),
 truncated, go to the owner (`+0x30` and its slot 288). The tax rate is
-colony `+0x80` (planet slot 39), set by government; taxes are not ported
-yet.
+colony `+0x80` (planet slot 39), set by the viceroy; see
+[`government-unrest-research.md`](government-unrest-research.md), where
+taxes are ported.
 
 The planet turn (`0x699100`) then gives every population the share of
 each need that was met: 1, or `(needed + shortage) / needed` when short.
@@ -263,8 +264,10 @@ negative amount). Building queues (slots 283 to 285) are paid here too.
 
 - What changes region slot 10, region slot 47's pollution share and the
   colony value of planet slot 136.
-- Tax rates (colony `+0x80`), planet `+0x38`, and the rest of the
-  empire turn: slots 23 and 25, and the treasury.
+- Planet `+0x38` (the sum of the children's slot 23), and the rest of the
+  empire turn: slot 25 and how the treasury is spent. Tax rates are
+  answered in
+  [`government-unrest-research.md`](government-unrest-research.md).
 - Planet spending in full (above), which research points depend on.
 - The tag scopes passed to the modifier lookup (`0x667cb0`): planet,
   empire and race sources, and which areas pass "include inactive".

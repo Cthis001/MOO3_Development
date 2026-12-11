@@ -12,6 +12,7 @@
 
 pub mod dea;
 pub mod galaxy;
+pub mod government;
 pub mod habitability;
 pub mod homeworld;
 pub mod population;
@@ -32,6 +33,7 @@ use crate::sheet::Spreadsheet;
 
 pub use dea::DeaTables;
 pub use galaxy::GalaxyConfiguration;
+pub use government::GovernmentTables;
 pub use habitability::SpeciesHabitability;
 pub use homeworld::Homeworlds;
 pub use population::PopulationTables;
@@ -140,6 +142,7 @@ impl RuleSet {
             start: start::load(self)?,
             population: population::load(self)?,
             dea: dea::load(self)?,
+            government: government::load(self)?,
         })
     }
 }
@@ -172,6 +175,8 @@ pub struct GameRules {
     pub population: PopulationTables,
     /// Planet economy areas.
     pub dea: DeaTables,
+    /// Governments, their tax rates and the viceroy's tax adjustment.
+    pub government: GovernmentTables,
 }
 
 /// `-1` is the tables' "not set" marker.

@@ -133,7 +133,7 @@ fn golden_systems() {
     assert_eq!(h, GOLDEN, "generation changed: {h:#x}");
 }
 
-const GOLDEN: u64 = 0x317e_097f_814d_87f7;
+const GOLDEN: u64 = 0x9d14_b8a2_e3ef_03b7;
 
 /// On the shipped tables, when `MOO3_INSTALL_DIR` points at an install:
 /// every roll lands on a table entry and the spread looks like the game's.
@@ -182,7 +182,7 @@ fn every_normal_star_gets_a_system() {
 /// Empires get a homeworld at their starting star, and its population grows
 /// towards the limit and stays there.
 #[test]
-fn homeworlds_placed_growing_and_producing() {
+fn homeworlds_placed_growing_producing_and_taxed() {
     use moo3_sim::{Controller, EmpireSetup, GalaxyConfig, GameState, RaceRules};
     let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../moo3-data/tests/fixtures/spreadsheets");
@@ -214,6 +214,10 @@ fn homeworlds_placed_growing_and_producing() {
     };
     let mut start = Vec::new();
     for e in &s.empires {
+        // TESTRACE starts Representative; its species likes Corporate,
+        // Democracy and Republicanism.
+        assert!([5, 6, 8].contains(&e.government), "{}", e.government);
+        assert!(e.taxes.empire > Fixed::ZERO && e.taxes.planet > Fixed::ZERO);
         let home = e.home.unwrap();
         let sys = s.galaxy.systems[home.0 as usize].as_ref().unwrap();
         let hw: Vec<_> = sys
@@ -246,5 +250,9 @@ fn homeworlds_placed_growing_and_producing() {
         assert!(hw.body.regions.iter().any(|r| r.areas.iter().count() > 0));
         assert!(hw.economy.minerals > Fixed::ZERO);
         assert!(hw.economy.research > Fixed::ZERO);
+        // The viceroy has raised the planet's tax rate, and it pays.
+        assert!(hw.tax_rate > Fixed::ZERO);
+        assert!(hw.tax_rate <= Fixed::from_int(45).div_int(100));
+        assert!(e.treasury > 0);
     }
 }

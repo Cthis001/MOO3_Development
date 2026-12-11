@@ -2,6 +2,7 @@
 
 use moo3_core::{EmpireId, StableHash, StarId, StateHasher};
 
+use crate::government::TaxRates;
 use crate::start::StartPreference;
 
 /// Most empires a game can hold, as in the original (32 player slots).
@@ -58,6 +59,11 @@ pub struct Empire {
     pub home: Option<StarId>,
     /// Position in the race-selection list.
     pub race: u8,
+    /// Government, by index into [`crate::government::NAMES`].
+    pub government: u8,
+    pub taxes: TaxRates,
+    /// Money in hand, in AU.
+    pub treasury: i64,
 }
 
 impl StableHash for Empire {
@@ -67,6 +73,9 @@ impl StableHash for Empire {
         h.u8(self.controller.code());
         h.bool(self.alive);
         h.u8(self.race);
+        h.u8(self.government);
+        h.value(&self.taxes);
+        h.i64(self.treasury);
         match self.home {
             Some(s) => {
                 h.bool(true);

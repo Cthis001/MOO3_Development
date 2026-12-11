@@ -95,6 +95,9 @@ pub struct Planet {
     pub owner: Option<EmpireId>,
     /// What the planet produced and needed last turn.
     pub economy: Ledger,
+    /// The planet's own tax rate (colony `+0x80`), set by the viceroy or
+    /// the player; 0 when the colony is made.
+    pub tax_rate: Fixed,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -419,6 +422,7 @@ impl StarSystem {
                 moons,
                 owner: None,
                 economy: Ledger::default(),
+                tax_rate: Fixed::ZERO,
             });
         }
         Some(system)
@@ -464,6 +468,7 @@ impl StableHash for Planet {
             None => h.bool(false),
         }
         h.value(&self.economy);
+        h.value(&self.tax_rate);
     }
 }
 
@@ -593,6 +598,7 @@ impl Planet {
             moons,
             owner: None,
             economy: Ledger::default(),
+            tax_rate: Fixed::ZERO,
         }
     }
 }

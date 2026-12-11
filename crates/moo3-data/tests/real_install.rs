@@ -249,3 +249,23 @@ fn dea_tables_load() {
     );
     assert_eq!(d.overdrive_production.len(), 8);
 }
+
+#[test]
+fn government_tables_load() {
+    let Some(install) = install() else { return };
+    let g = install.rules().unwrap().game_rules().unwrap();
+    let gov = &g.government;
+    assert_eq!(gov.preference.len(), 20);
+    assert_eq!(gov.total_tax[6], 35);
+    let series = |name: &str| {
+        let i = g.races.iter().position(|r| r.name == name).unwrap();
+        gov.race_series[i]
+    };
+    // Default picks: Humans Representative, Klackons Collectivist,
+    // Ithkul Absolutist.
+    assert_eq!(series("HUMAN"), Some(2));
+    assert_eq!(series("KLACKON"), Some(3));
+    assert_eq!(series("ITHKUL"), Some(1));
+    assert_eq!(gov.tax_adjustment(0), 2);
+    assert_eq!(gov.tax_adjustment(100), -4);
+}

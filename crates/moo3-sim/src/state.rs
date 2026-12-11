@@ -11,6 +11,7 @@ use crate::ai;
 use crate::command::{Command, CommandBuffer, Issuer};
 use crate::empire::{Controller, Empire, EmpireSetup, MAX_EMPIRES, MAX_NAME_CHARS};
 use crate::galaxy::{Galaxy, GalaxyConfig};
+use crate::government::TaxRates;
 use crate::homeworld::RaceRules;
 use std::sync::Arc;
 
@@ -146,8 +147,27 @@ impl GameState {
                 alive: true,
                 home: starts.homes.get(i).copied().flatten(),
                 race: e.race,
+                government: 0,
+                taxes: TaxRates::default(),
+                treasury: 0,
             })
             .collect();
+        let mut empires = empires;
+        if let Some(races) = &config.races {
+            for e in &mut empires {
+                if let Some(info) = races.race(e.race) {
+                    let mut rng =
+                        GameRng::stream(seed, &[0, streams::GALAXY, 4, u64::from(e.id.0)]);
+                    e.government = crate::government::starting_government(
+                        &races.government,
+                        info.race.species,
+                        info.series,
+                        &mut rng,
+                    );
+                    e.taxes = TaxRates::new(&races.government, e.government);
+                }
+            }
+        }
         galaxy.orion = starts.orion;
         galaxy.antaran_x = starts.antaran_x;
         if let (Some(races), Some(sheet)) = (&config.races, &config.systems) {
@@ -218,7 +238,19 @@ impl GameState {
         if let Some(rules) = &self.races {
             let races: Vec<u8> = self.empires.iter().map(|e| e.race).collect();
             crate::homeworld::grow(rules, &mut self.galaxy.systems, &races);
-            crate::homeworld::produce(rules, &mut self.galaxy.systems, &races);
+            let economies: Vec<_> = self
+                .empires
+                .iter()
+                .map(|e| crate::homeworld::EmpireEconomy {
+                    race: e.race,
+                    government: e.government,
+                    taxes: e.taxes,
+                })
+                .collect();
+            let income = crate::homeworld::produce(rules, &mut self.galaxy.systems, &economies);
+            for (e, i) in self.empires.iter_mut().zip(income) {
+                e.treasury = e.treasury.saturating_add(i);
+            }
         }
     }
 

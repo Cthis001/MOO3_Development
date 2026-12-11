@@ -1,0 +1,14 @@
+TableStart	SpecGovernment
+ColumnHeadingsStart	Unique	Despotism	Monarchy	Oligarchy	Constitutional Monarchy	Corporate	Democracy	Parliamentary	Republicanism	Hive	Unification
+RowHeadingsStart
+FirstSpecies	-1	1	2	0	1	3	1	0	2	1	1
+SecondSpecies	0	0	0	0	0	0	0	0	0	2	-2
+TableEnd
+
+TableStart	GovtTaxPercents
+ColumnHeadingsStart	Unique	Despotism	Monarchy	Oligarchy	Const.Monarchy	Corporate	Democracy	Parliamentary	Republicanism	Hive	Unification
+RowHeadingsStart
+Total Tax Percent	20	30	31	32	33	34	40	36	37	25	38
+Empire Percent	25	30	30	30	30	30	25	30	30	20	30
+System Percent	10	10	10	10	10	10	15	10	10	10	10
+TableEnd
