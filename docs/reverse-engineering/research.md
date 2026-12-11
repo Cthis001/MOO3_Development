@@ -331,6 +331,43 @@ race's modifiers for every planet the empire owns, and the planet's
 research price level (slot 368) is `round(OverRsch)` from that list. The
 research scores (`TechOver`, `TechDisc`, `TechPosO`) read them too.
 
+## Research orders (`tEmpire` order dispatcher `0x674c30`)
+
+| Order | Arguments | What it does | Our command |
+|---|---|---|---|
+| 18 | technology, level | Finds the empire's project for the technology and sets its funding (`0x55fba0`) | `SetResearchFunding` |
+| 57 | school, slider, flag | `0x55c930(empire, school, slider, total, flag)` | `SetSchoolSlider` |
+| 58 | field, slider, flag | `0x55c240`, then `0x55c350` for the field's school | `SetFieldSlider` |
+| 93 | total | `0x55c930(empire, 0, 0, 0, total, 0)`: split `total` again with the current sliders, as the AI does | not ported |
+
+**With the flag set**, 57 and 58 only write the slider (`+09` for a
+school, `+1c` for a field) and split nothing.
+
+**Without it:**
+
+* The sliders are loaded into the slider helper. A school's sliders are
+  always loaded. A field's are loaded only when they add up to 100;
+  otherwise they start even.
+* `0x58c5f0` sets the one slider and moves the others so they still add up
+  to 100:
+  * Locked sliders keep their values, and the new value is capped at what
+    they leave.
+  * The difference is spread one point at a time over the other unlocked
+    sliders in order, taking only from those above 0.
+  * Whatever cannot be spread goes back to the slider being set.
+* The points are split again as in "Splitting the points".
+  * A school order splits the points the schools already had (`0x55d310`
+    adds up their allocations), and then each school's points across its
+    fields.
+  * A field order splits its school's allocation.
+  * The slider that was set gets none of the spare points.
+
+Nothing in the orders sets a lock, so the locks stay off in our port.
+
+Our port accepts funding orders only for projects being researched (state
+2). The original funds whatever project it finds, but its screen only
+offers those. A slider above 100 is refused.
+
 ## What is ported (`crates/moo3-sim/src/research.rs`, `projects.rs`)
 
 * Rules in map order, level costs, a new empire's fields at level 1 and
@@ -351,6 +388,7 @@ research scores (`TechOver`, `TechDisc`, `TechPosO`) read them too.
   modifiers.
 * A known technology's effects, with the `=` rule, read by the economy
   and by research.
+* A person's research orders: funding, and school and field sliders.
 
 On real data (cluster galaxy, 300 turns), one empire has 16 projects that
 overran 21 times, adding 763 points of cost. With technology effects in
@@ -363,7 +401,7 @@ Population growth and limits also read the list (`MaxPop`, `MnMaxPop`,
 homeworlds hold 141 people at turn 30 instead of 131.
 
 Not yet: ground unit levels, the AI's slider nudges and funding
-choices, the research orders a person gives, the per-field "highest level"
+choices, order 93, the per-field "highest level"
 counters, field dependencies (none in the shipped data), technologies given
 by events (`0x55d5a0`), and the Antaran win. Our random numbers come from
 our own streams, so the same seed does not give the original's tree or

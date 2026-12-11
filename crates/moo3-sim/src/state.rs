@@ -412,10 +412,80 @@ impl GameState {
                 e.alive = false;
                 Ok(())
             }
-            (Issuer::System, Command::SetName { .. } | Command::Resign) => {
-                Err(Rejection::NotAllowed)
+            (
+                Issuer::System,
+                Command::SetName { .. }
+                | Command::Resign
+                | Command::SetResearchFunding { .. }
+                | Command::SetSchoolSlider { .. }
+                | Command::SetFieldSlider { .. },
+            ) => Err(Rejection::NotAllowed),
+            (Issuer::Empire(id), Command::SetResearchFunding { technology, level }) => {
+                let rules = self.research_rules()?;
+                let app = rules
+                    .research
+                    .applications
+                    .iter()
+                    .position(|a| a.id == *technology)
+                    .ok_or_else(|| Rejection::Invalid(format!("no technology {technology:?}")))?;
+                if *level > 6 {
+                    return Err(Rejection::Invalid("funding levels are 0 to 6".into()));
+                }
+                let e = self.empire_mut(id).ok_or(Rejection::NoSuchIssuer)?;
+                // The original funds whatever project it finds; its screen
+                // only offers those being researched, so only those are
+                // accepted here.
+                match e.tech.apps.get_mut(app).and_then(|a| a.project.as_mut()) {
+                    Some(p) if p.state == crate::projects::state::AVAILABLE => {
+                        p.fund(*level);
+                        Ok(())
+                    }
+                    _ => Err(Rejection::Invalid(format!(
+                        "{technology} is not being researched"
+                    ))),
+                }
+            }
+            (
+                Issuer::Empire(id),
+                Command::SetSchoolSlider {
+                    school,
+                    slider,
+                    raw,
+                },
+            ) => {
+                let rules = self.research_rules()?;
+                let i = rules
+                    .research
+                    .schools
+                    .iter()
+                    .position(|s| s.id == *school)
+                    .ok_or_else(|| Rejection::Invalid(format!("no school {school:?}")))?;
+                check_slider(*slider)?;
+                let e = self.empire_mut(id).ok_or(Rejection::NoSuchIssuer)?;
+                e.tech.set_school_slider(&rules.research, i, *slider, *raw);
+                Ok(())
+            }
+            (Issuer::Empire(id), Command::SetFieldSlider { field, slider, raw }) => {
+                let rules = self.research_rules()?;
+                let i = rules
+                    .research
+                    .fields
+                    .iter()
+                    .position(|f| f.id == *field)
+                    .ok_or_else(|| Rejection::Invalid(format!("no field {field:?}")))?;
+                check_slider(*slider)?;
+                let e = self.empire_mut(id).ok_or(Rejection::NoSuchIssuer)?;
+                e.tech.set_field_slider(&rules.research, i, *slider, *raw);
+                Ok(())
             }
         }
+    }
+
+    /// The research rules, when the game has races (and so research).
+    fn research_rules(&self) -> Result<Arc<RaceRules>, Rejection> {
+        self.races
+            .clone()
+            .ok_or_else(|| Rejection::Invalid("this game has no research".into()))
     }
 
     /// The desync check value: a hash of everything that affects the game.
@@ -467,4 +537,11 @@ fn tech_modifiers(race: &moo3_data::rules::Race) -> crate::modifiers::Modifiers 
 fn tech_chance(race: &moo3_data::rules::Race) -> Fixed {
     let mods = tech_modifiers(race);
     Fixed::from_int(race.techs.unwrap_or(0)) + mods.add(crate::modifiers::Tag::new("TechKnow"))
+}
+
+fn check_slider(v: u8) -> Result<(), Rejection> {
+    if v > 100 {
+        return Err(Rejection::Invalid("sliders are 0 to 100".into()));
+    }
+    Ok(())
 }

@@ -47,6 +47,23 @@ pub enum Command {
     SetName { name: String },
     /// The issuing empire leaves the game for good.
     Resign,
+    /// Set an available technology's funding level (original order 18):
+    /// 0 none, 1 cancel, 2 to 5 a quarter to full, 6 crash. `technology`
+    /// is its `Type_ID`.
+    SetResearchFunding { technology: String, level: u8 },
+    /// Set a school's research slider (order 57). Without `raw` the other
+    /// schools make room and the points are split again.
+    SetSchoolSlider {
+        school: String,
+        slider: u8,
+        raw: bool,
+    },
+    /// Set a field's research slider within its school (order 58).
+    SetFieldSlider {
+        field: String,
+        slider: u8,
+        raw: bool,
+    },
 }
 
 impl Command {
@@ -56,6 +73,9 @@ impl Command {
             Self::SetController { .. } => 1,
             Self::SetName { .. } => 2,
             Self::Resign => 3,
+            Self::SetResearchFunding { .. } => 4,
+            Self::SetSchoolSlider { .. } => 5,
+            Self::SetFieldSlider { .. } => 6,
         }
     }
 }
@@ -129,11 +149,26 @@ impl CommandBuffer {
                     w.extend(empire.0.to_le_bytes());
                     w.push(controller.code());
                 }
-                Command::SetName { name } => {
-                    w.extend((name.len() as u32).to_le_bytes());
-                    w.extend(name.as_bytes());
-                }
+                Command::SetName { name } => put_string(&mut w, name),
                 Command::Resign => {}
+                Command::SetResearchFunding { technology, level } => {
+                    put_string(&mut w, technology);
+                    w.push(*level);
+                }
+                Command::SetSchoolSlider {
+                    school: id,
+                    slider,
+                    raw,
+                }
+                | Command::SetFieldSlider {
+                    field: id,
+                    slider,
+                    raw,
+                } => {
+                    put_string(&mut w, id);
+                    w.push(*slider);
+                    w.push(u8::from(*raw));
+                }
             }
         }
         w
@@ -171,6 +206,20 @@ impl CommandBuffer {
                 }
                 2 => Command::SetName { name: r.string()? },
                 3 => Command::Resign,
+                4 => Command::SetResearchFunding {
+                    technology: r.string()?,
+                    level: r.u8()?,
+                },
+                5 => Command::SetSchoolSlider {
+                    school: r.string()?,
+                    slider: r.u8()?,
+                    raw: r.flag()?,
+                },
+                6 => Command::SetFieldSlider {
+                    field: r.string()?,
+                    slider: r.u8()?,
+                    raw: r.flag()?,
+                },
                 t => return Err(r.err_at(at, format!("unknown command tag {t}"))),
             };
             commands.push(command);
@@ -184,6 +233,11 @@ impl CommandBuffer {
             commands,
         })
     }
+}
+
+fn put_string(w: &mut Vec<u8>, s: &str) {
+    w.extend((s.len() as u32).to_le_bytes());
+    w.extend(s.as_bytes());
 }
 
 struct Reader<'a> {
@@ -220,6 +274,14 @@ impl Reader<'_> {
         Ok(self.take(1)?[0])
     }
 
+    fn flag(&mut self) -> Result<bool, DecodeError> {
+        match self.u8()? {
+            0 => Ok(false),
+            1 => Ok(true),
+            v => Err(self.err_at(self.p - 1, format!("flag must be 0 or 1, got {v}"))),
+        }
+    }
+
     fn u16(&mut self) -> Result<u16, DecodeError> {
         let s = self.take(2)?;
         Ok(u16::from_le_bytes([s[0], s[1]]))
@@ -254,6 +316,20 @@ mod tests {
         .push(Command::SetController {
             empire: EmpireId(4),
             controller: Controller::Ai,
+        })
+        .push(Command::SetResearchFunding {
+            technology: "TstLab01".into(),
+            level: 6,
+        })
+        .push(Command::SetSchoolSlider {
+            school: "EN".into(),
+            slider: 40,
+            raw: false,
+        })
+        .push(Command::SetFieldSlider {
+            field: "Energ".into(),
+            slider: 100,
+            raw: true,
         });
         b
     }

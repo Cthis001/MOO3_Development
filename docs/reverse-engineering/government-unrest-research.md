@@ -452,8 +452,8 @@ Arguments are written `a0..a4` (64-bit each), `buf` for a data buffer and
 | 52 | empire | delete ship design a0 | DeleteDesign |
 | 53 | empire | design or list item a0, mode 2 | DesignAction53 |
 | 54 | empire | add ship design from a buffer | AddDesign |
-| 57 | empire | start research (tech a0, field a2, option a3) | StartResearch |
-| 58 | empire | research setting (a0, a2, a3) | ResearchSetting |
+| 57 | empire | research school a0: slider a2, a3 = write the slider only (see research.md) | SetSchoolSlider |
+| 58 | empire | research field a0: slider a2, a3 = write the slider only | SetFieldSlider |
 | 59 | empire | slider a0 (< 10) = a2 | SetBudgetSlider |
 | 60 | empire | slider a0 (< 4) = a2 | SetSlider4 |
 | 61 | planet | three variants through a jump table on a2 (0-2) | PlanetOrder61 |
@@ -476,7 +476,7 @@ Arguments are written `a0..a4` (64-bit each), `buf` for a data buffer and
 | 90 | diplomacy | add a proposal or treaty (buffer) | AddTreaty |
 | 91 | diplomacy | casus belli: `CasusBel` modifier a0 against empire a1 | AddCasusBelli |
 | 92 | empire | byte on a sub-object = a0 | EmpireAction92 |
-| 93 | empire | research call with a0 | ResearchAction93 |
+| 93 | empire | split research total a0 again with the current sliders | SplitResearch |
 | 94 | empire | two fixed-point values; issued by the interest-rate code (`0x6b4260`). Where the handler stores them was lost in decompilation | SetInterestRates (probably) |
 | 95 | empire | empire method `+0x370` with a0 | EmpireAction95 |
 | 96 | empire | set a flag | EmpireFlag96 |
