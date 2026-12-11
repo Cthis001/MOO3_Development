@@ -164,6 +164,9 @@ fn typed_rules() {
         g.tech.field("Fixtr").unwrap().research_cost_exponent_base,
         1.25
     );
+    let fixtr = g.tech.field("Fixtr").unwrap();
+    assert_eq!(Some(fixtr.cost_base), moo3_core::Fixed::from_ratio(5, 4));
+    assert_eq!(fixtr.cost_multiplier, moo3_core::Fixed::from_int(50));
     let lab = g.tech.application("TstLab01").unwrap();
     assert_eq!(lab.requires.len(), 2);
     assert_eq!(lab.requires[1].level, 5);

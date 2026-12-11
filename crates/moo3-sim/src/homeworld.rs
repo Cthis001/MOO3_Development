@@ -43,6 +43,8 @@ pub struct RaceRules {
     pub government: GovernmentTables,
     /// `UnrestEffects` as modifier lists, by unrest state.
     pub state_mods: Vec<Modifiers>,
+    /// Schools and fields of study (`TechTables`).
+    pub research: crate::research::ResearchRules,
 }
 
 // The race table's food columns are `f64`, but nothing compares them in a
@@ -67,6 +69,7 @@ impl RaceRules {
                 .iter()
                 .map(|l| Modifiers(l.iter().filter_map(Entry::from_data).collect()))
                 .collect(),
+            research: crate::research::ResearchRules::new(&rules.tech),
         })
     }
 

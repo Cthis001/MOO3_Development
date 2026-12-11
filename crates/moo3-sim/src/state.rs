@@ -153,6 +153,7 @@ impl GameState {
                 oppression: 0,
                 treasury: 0,
                 research: 0,
+                tech: Default::default(),
             })
             .collect();
         let mut empires = empires;
@@ -174,6 +175,7 @@ impl GameState {
                         e.government,
                     );
                 }
+                e.tech = crate::research::Research::new(&races.research);
             }
         }
         galaxy.orion = starts.orion;
@@ -263,6 +265,14 @@ impl GameState {
             for (e, i) in self.empires.iter_mut().zip(income) {
                 e.treasury = e.treasury.saturating_add(i.taxes);
                 e.research = i.research.max(0);
+                // The turn's points flow into the fields along last turn's
+                // split (`0x55cf00`); then the AI splits this turn's points
+                // with its sliders (`tAIResearch` calls `0x55c930`). A
+                // person changes the split with orders, not ported yet.
+                e.tech.spend(&rules.research, e.research);
+                if e.controller == crate::empire::Controller::Ai {
+                    e.tech.allocate(&rules.research, e.research, false);
+                }
             }
         }
     }

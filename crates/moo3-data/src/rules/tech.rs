@@ -1,6 +1,8 @@
 //! `TechTables.txt`: research schools, fields and applications (the
 //! individual technologies).
 
+use moo3_core::Fixed;
+
 use super::{Ctx, RuleSet};
 use crate::error::{DataError, Result};
 use crate::modifier::Modifier;
@@ -46,6 +48,11 @@ pub struct TechField {
     pub school: String,
     pub research_cost_multiplier: f64,
     pub research_cost_exponent_base: f64,
+    /// `Research_Cost_Multiplier` read the way the original reads it
+    /// (field `+0x48`), for the level cost.
+    pub cost_multiplier: Fixed,
+    /// `Research_Cost_Exponent_Base` the same way (field `+0x50`).
+    pub cost_base: Fixed,
 }
 
 /// A requirement such as `Const_10`: field `Const` at level 10.
@@ -101,6 +108,8 @@ pub fn load(set: &RuleSet) -> Result<TechTree> {
                 school: cx.str(row, "School_Catagories")?.to_owned(),
                 research_cost_multiplier: cx.f64(row, "Research_Cost_Multiplier")?,
                 research_cost_exponent_base: cx.f64(row, "Research_Cost_Exponent_Base")?,
+                cost_multiplier: fixed(&cx, row, "Research_Cost_Multiplier")?,
+                cost_base: fixed(&cx, row, "Research_Cost_Exponent_Base")?,
             })
         })
         .collect::<Result<_>>()?;
@@ -157,5 +166,19 @@ pub fn load(set: &RuleSet) -> Result<TechTree> {
         schools,
         fields,
         applications,
+    })
+}
+
+/// A decimal cell read like the original's parser (`0x6f3da0`).
+fn fixed(cx: &Ctx<'_>, row: &crate::sheet::Row, column: &str) -> Result<Fixed> {
+    let s = cx.str(row, column)?;
+    Fixed::parse_decimal(s).ok_or_else(|| {
+        DataError::rules(
+            FILE,
+            format!(
+                "table {}, row {:?} (line {}), column {column}: expected a number, got {s:?}",
+                cx.table.name, row.key, row.line
+            ),
+        )
     })
 }

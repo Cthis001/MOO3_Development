@@ -357,6 +357,9 @@ traced yet.
 
 ## Research
 
+How points reach the fields of study first is in [`research.md`](research.md);
+the projects below get what the fields leave over.
+
 Each research project is a `tApplicationResearchProgress` object. Fields
 (offsets): `+08` cost, `+0c` per-turn percentage, `+14` funding level,
 `+18` points per turn, `+1c` points so far, `+20` overrun total, `+24`

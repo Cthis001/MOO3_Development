@@ -1,0 +1,429 @@
+//! Research in the fields of study: how an empire's research points are
+//! split across the schools and fields, and how a field climbs its levels.
+//!
+//! See `docs/reverse-engineering/research.md`. The original keeps this in
+//! the research manager (`+0x410[empire]`): a slider and an allocation for
+//! each school (`0x55c930`), the same for each field (`0x55c350`), and each
+//! turn (`0x55cf00`) the points flow into the fields up to their
+//! allocation. Points left over go to the application projects, which are
+//! not ported yet.
+
+use moo3_core::{Fixed, StableHash, StateHasher};
+use moo3_data::rules::tech::TechTree;
+
+/// Slider total for a set of schools or fields (`0x58c500(100)`).
+const SLIDER_TOTAL: u8 = 100;
+
+/// A level a new field starts at (`0x55b6a0` sets `+0x10` to 1).
+const START_LEVEL: u8 = 1;
+
+/// A school of study (`TechSchools`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SchoolRule {
+    /// `Type_ID`, e.g. `EN`.
+    pub id: String,
+}
+
+/// A field of study (`TechFields`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct FieldRule {
+    /// `Type_ID`, e.g. `Const`.
+    pub id: String,
+    /// Index into [`ResearchRules::schools`], or `None` when the field names
+    /// a school that does not exist (it then never gets points).
+    pub school: Option<usize>,
+    /// `Research_Cost_Multiplier`.
+    pub multiplier: Fixed,
+    /// `Research_Cost_Exponent_Base`.
+    pub base: Fixed,
+}
+
+/// Schools and fields in the order the original keeps them: its maps are
+/// keyed by the id right-aligned in 8 bytes and compare the last four bytes
+/// first (`0x45bf70`).
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct ResearchRules {
+    pub schools: Vec<SchoolRule>,
+    pub fields: Vec<FieldRule>,
+}
+
+/// The original's map order for an id.
+fn map_key(id: &str) -> [u8; 8] {
+    let b = id.as_bytes();
+    let b = &b[..b.len().min(8)];
+    let mut padded = [b' '; 8];
+    padded[8 - b.len()..].copy_from_slice(b);
+    let mut key = [0u8; 8];
+    key[..4].copy_from_slice(&padded[4..]);
+    key[4..].copy_from_slice(&padded[..4]);
+    key
+}
+
+impl ResearchRules {
+    pub fn new(tree: &TechTree) -> Self {
+        let mut schools: Vec<SchoolRule> = tree
+            .schools
+            .iter()
+            .map(|s| SchoolRule {
+                id: s.type_id.clone(),
+            })
+            .collect();
+        schools.sort_by_key(|s| map_key(&s.id));
+        schools.dedup_by(|a, b| map_key(&a.id) == map_key(&b.id));
+        let mut fields: Vec<FieldRule> = tree
+            .fields
+            .iter()
+            .map(|f| FieldRule {
+                id: f.type_id.clone(),
+                school: schools
+                    .iter()
+                    .position(|s| map_key(&s.id) == map_key(&f.school)),
+                multiplier: f.cost_multiplier,
+                base: f.cost_base,
+            })
+            .collect();
+        fields.sort_by_key(|f| map_key(&f.id));
+        fields.dedup_by(|a, b| map_key(&a.id) == map_key(&b.id));
+        Self { schools, fields }
+    }
+}
+
+/// Points to reach `level` in a field (`0x55b4b0`): `multiplier x
+/// base^level`, each product floored, then rounded.
+pub fn level_cost(field: &FieldRule, level: u8) -> i64 {
+    let mut v = Fixed::ONE;
+    for _ in 0..level {
+        v = v * field.base;
+    }
+    (v * field.multiplier).round()
+}
+
+/// One school's share of the research (`+08` lock, `+09` slider, `+0c`
+/// points a turn).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct School {
+    pub slider: u8,
+    pub locked: bool,
+    pub allocation: i64,
+}
+
+/// One field's progress (`+10` level, `+14` points needed, `+18` points so
+/// far, `+1c` slider, `+20` points a turn).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Field {
+    pub level: u8,
+    /// Total points that reach the next level: the costs of every level so
+    /// far added up, like `points`.
+    pub cost: i64,
+    pub points: i64,
+    pub slider: u8,
+    pub locked: bool,
+    pub allocation: i64,
+}
+
+/// An empire's research in the fields.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct Research {
+    /// By [`ResearchRules::schools`].
+    pub schools: Vec<School>,
+    /// By [`ResearchRules::fields`]. Every field is open from the start:
+    /// none in the shipped data depends on another.
+    pub fields: Vec<Field>,
+}
+
+impl StableHash for Research {
+    fn stable_hash(&self, h: &mut StateHasher) {
+        h.u64(self.schools.len() as u64);
+        for s in &self.schools {
+            h.u8(s.slider);
+            h.bool(s.locked);
+            h.i64(s.allocation);
+        }
+        h.u64(self.fields.len() as u64);
+        for f in &self.fields {
+            h.u8(f.level);
+            h.i64(f.cost);
+            h.i64(f.points);
+            h.u8(f.slider);
+            h.bool(f.locked);
+            h.i64(f.allocation);
+        }
+    }
+}
+
+/// `n` sliders sharing 100, the first ones one higher when it does not
+/// divide (`0x58c500`).
+fn even_sliders(n: usize) -> Vec<u8> {
+    let mut s = vec![0u8; n];
+    if n == 0 {
+        return s;
+    }
+    let mut left = SLIDER_TOTAL;
+    while left > 0 {
+        for v in s.iter_mut() {
+            if left == 0 {
+                break;
+            }
+            *v += 1;
+            left -= 1;
+        }
+    }
+    s
+}
+
+/// `total x slider / 100`, in the original's fixed point.
+fn share(total: i64, slider: u8) -> Fixed {
+    Fixed::from_raw(
+        Fixed::from_int(total)
+            .raw()
+            .saturating_mul(i64::from(slider)),
+    )
+    .div_int(100)
+}
+
+/// Split `total` by `sliders` into whole points (`0x55c930` and
+/// `0x55c350`). Each gets its share cut to a whole number; the fractions
+/// cut off, added up and rounded, are handed out one point at a time to
+/// whichever is furthest below its exact share, skipping those in `skip`.
+/// `all_if_none` is the schools' extra rule: when nothing was handed out
+/// and the fractions add up to 0, the whole total is handed out that way.
+fn split(total: i64, sliders: &[u8], skip: &[bool], all_if_none: bool) -> Vec<i64> {
+    let shares: Vec<Fixed> = sliders.iter().map(|&s| share(total, s)).collect();
+    let mut out: Vec<i64> = shares.iter().map(|s| s.trunc()).collect();
+    let given: i64 = out.iter().sum();
+    if given == total {
+        return out;
+    }
+    let mut left = shares
+        .iter()
+        .zip(&out)
+        .fold(Fixed::ZERO, |acc, (s, &w)| acc + (*s - Fixed::from_int(w)));
+    if all_if_none && left == Fixed::ZERO && given == 0 && total != 0 {
+        left = Fixed::from_int(total);
+    }
+    while left.round() > 0 {
+        let mut best: Option<usize> = None;
+        let mut best_gap = Fixed::from_int(i64::from(i32::MIN));
+        for (i, s) in shares.iter().enumerate() {
+            if skip[i] {
+                continue;
+            }
+            let gap = *s - Fixed::from_int(out[i]);
+            if gap > best_gap {
+                best_gap = gap;
+                best = Some(i);
+            }
+        }
+        let Some(i) = best else { break };
+        out[i] += 1;
+        left -= Fixed::ONE;
+    }
+    out
+}
+
+impl Research {
+    /// A new empire's research (`0x55a610`, then the fields opening in
+    /// `0x55b6a0`, then the first split at game start).
+    pub fn new(rules: &ResearchRules) -> Self {
+        let mut r = Self {
+            schools: vec![School::default(); rules.schools.len()],
+            fields: rules
+                .fields
+                .iter()
+                .map(|f| Field {
+                    level: START_LEVEL,
+                    cost: level_cost(f, START_LEVEL + 1),
+                    points: 0,
+                    slider: 0,
+                    locked: false,
+                    allocation: 0,
+                })
+                .collect(),
+        };
+        r.allocate(rules, 0, true);
+        r
+    }
+
+    /// Split `total` points a turn across the schools, then each school's
+    /// part across its fields (`0x55c930`). `reset` takes even sliders, as
+    /// at game start; otherwise the current sliders are kept.
+    pub fn allocate(&mut self, rules: &ResearchRules, total: i64, reset: bool) {
+        let sliders: Vec<u8> = if reset {
+            even_sliders(self.schools.len())
+        } else {
+            self.schools.iter().map(|s| s.slider).collect()
+        };
+        for (s, &v) in self.schools.iter_mut().zip(&sliders) {
+            s.slider = if share(total, v) == Fixed::ZERO && total != 0 {
+                0
+            } else {
+                v
+            };
+        }
+        let locked = self.schools.iter().filter(|s| s.locked).count();
+        let skip: Vec<bool> = self
+            .schools
+            .iter()
+            .map(|s| s.locked && locked <= 4)
+            .collect();
+        let parts = split(total, &sliders, &skip, true);
+        for (s, p) in self.schools.iter_mut().zip(parts) {
+            s.allocation = p;
+        }
+        for school in 0..self.schools.len() {
+            self.allocate_fields(rules, school, reset);
+        }
+    }
+
+    /// Split one school's points across its open fields (`0x55c350`).
+    fn allocate_fields(&mut self, rules: &ResearchRules, school: usize, reset: bool) {
+        let total = self.schools[school].allocation;
+        let members: Vec<usize> = rules
+            .fields
+            .iter()
+            .enumerate()
+            .filter(|(_, f)| f.school == Some(school))
+            .map(|(i, _)| i)
+            .collect();
+        let current: Vec<u8> = members.iter().map(|&i| self.fields[i].slider).collect();
+        let sum: u32 = current.iter().map(|&v| u32::from(v)).sum();
+        let sliders = if !reset && sum == u32::from(SLIDER_TOTAL) {
+            current
+        } else {
+            even_sliders(members.len())
+        };
+        let skip: Vec<bool> = members.iter().map(|&i| self.fields[i].locked).collect();
+        let parts = split(total, &sliders, &skip, false);
+        for ((&i, &v), p) in members.iter().zip(&sliders).zip(parts) {
+            let f = &mut self.fields[i];
+            f.slider = if share(total, v) == Fixed::ZERO { 0 } else { v };
+            f.allocation = p;
+        }
+    }
+
+    /// Spend a turn's points (`0x55cf00`): each field in turn takes up to
+    /// its allocation and gains a level once its points reach the cost.
+    /// Returns the points left over, which the original hands to the
+    /// application projects.
+    pub fn spend(&mut self, rules: &ResearchRules, points: i64) -> i64 {
+        let mut left = points.max(0);
+        for (f, rule) in self.fields.iter_mut().zip(&rules.fields) {
+            if left == 0 {
+                break;
+            }
+            let give = left.min(f.allocation.max(0));
+            f.points += give;
+            left -= give;
+            if f.cost <= f.points {
+                f.level = f.level.saturating_add(1);
+                f.cost += level_cost(rule, f.level.saturating_add(1));
+            }
+        }
+        left
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn rules() -> ResearchRules {
+        let field = |id: &str, school: usize| FieldRule {
+            id: id.into(),
+            school: Some(school),
+            multiplier: Fixed::from_int(10),
+            base: Fixed::from_ratio(3, 2).unwrap(),
+        };
+        ResearchRules {
+            schools: vec![
+                SchoolRule { id: "AA".into() },
+                SchoolRule { id: "BB".into() },
+            ],
+            fields: vec![field("Fa", 0), field("Fb", 0), field("Fc", 1)],
+        }
+    }
+
+    #[test]
+    fn map_order_compares_the_last_four_bytes_first() {
+        // "   Antar" keys on "ntar", "   Ecnmy" on "cnmy".
+        assert!(map_key("Ecnmy") < map_key("Antar"));
+        assert!(map_key("BS") < map_key("EB"));
+        assert!(map_key("thCm") > map_key("Const"));
+    }
+
+    #[test]
+    fn level_cost_floors_each_product_then_rounds() {
+        let r = rules();
+        // 10 x 1.5^2 = 22.5, rounds to 23 (half up).
+        assert_eq!(level_cost(&r.fields[0], 2), 23);
+        assert_eq!(level_cost(&r.fields[0], 0), 10);
+    }
+
+    #[test]
+    fn even_sliders_give_the_spare_points_to_the_first() {
+        assert_eq!(even_sliders(6), vec![17, 17, 17, 17, 16, 16]);
+        assert_eq!(even_sliders(3), vec![34, 33, 33]);
+        assert!(even_sliders(0).is_empty());
+    }
+
+    #[test]
+    fn split_hands_out_the_cut_fractions() {
+        // 10 x 34% = 3.4, 10 x 33% = 3.3 twice: 9 given, fractions add to 1.
+        assert_eq!(split(10, &[34, 33, 33], &[false; 3], false), vec![4, 3, 3]);
+        // A skipped one gets nothing extra.
+        assert_eq!(
+            split(10, &[34, 33, 33], &[true, false, false], false),
+            vec![3, 4, 3]
+        );
+        assert_eq!(split(0, &[50, 50], &[false; 2], false), vec![0, 0]);
+        // Schools: nothing given and no fractions, so the total goes out.
+        assert_eq!(split(3, &[0, 0], &[false; 2], true), vec![2, 1]);
+        assert_eq!(split(3, &[0, 0], &[false; 2], false), vec![0, 0]);
+    }
+
+    #[test]
+    fn a_new_empire_starts_every_field_at_level_one() {
+        let r = rules();
+        let res = Research::new(&r);
+        assert_eq!(res.schools.len(), 2);
+        assert!(res.fields.iter().all(|f| f.level == 1 && f.cost == 23));
+        // Nothing to split at game start: every share is 0.
+        assert!(res
+            .fields
+            .iter()
+            .all(|f| f.allocation == 0 && f.slider == 0));
+        assert_eq!(res.schools[0].slider, 50);
+    }
+
+    #[test]
+    fn points_flow_into_the_fields_and_raise_levels() {
+        let r = rules();
+        let mut res = Research::new(&r);
+        res.allocate(&r, 40, false);
+        assert_eq!(
+            res.schools.iter().map(|s| s.allocation).collect::<Vec<_>>(),
+            vec![20, 20]
+        );
+        assert_eq!(
+            res.fields.iter().map(|f| f.allocation).collect::<Vec<_>>(),
+            vec![10, 10, 20]
+        );
+        // Fewer points than allocated: the first fields fill first.
+        assert_eq!(res.spend(&r, 15), 0);
+        assert_eq!(
+            res.fields.iter().map(|f| f.points).collect::<Vec<_>>(),
+            vec![10, 5, 0]
+        );
+        // More than allocated: the rest is left over.
+        assert_eq!(res.spend(&r, 50), 10);
+        let fc = res.fields[2];
+        assert_eq!((fc.level, fc.points), (1, 20));
+        assert_eq!(res.spend(&r, 40), 0);
+        let fc = res.fields[2];
+        // 40 >= 23: level 2, and the next level costs 10 x 1.5^3 = 33.75.
+        assert_eq!((fc.level, fc.cost), (2, 23 + 34));
+        // One level a turn at most.
+        let fa = res.fields[0];
+        assert_eq!((fa.level, fa.points), (2, 30));
+    }
+}

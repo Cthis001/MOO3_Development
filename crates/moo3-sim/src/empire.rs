@@ -70,6 +70,8 @@ pub struct Empire {
     /// Research points this turn (empire `+0x110`): what its planets
     /// bought.
     pub research: i64,
+    /// Progress in the fields of study.
+    pub tech: crate::research::Research,
 }
 
 impl StableHash for Empire {
@@ -84,6 +86,7 @@ impl StableHash for Empire {
         h.i64(self.oppression);
         h.i64(self.treasury);
         h.i64(self.research);
+        h.value(&self.tech);
         match self.home {
             Some(s) => {
                 h.bool(true);
