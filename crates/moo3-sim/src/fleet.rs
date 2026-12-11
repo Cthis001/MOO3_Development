@@ -1,9 +1,9 @@
 //! Ships and task forces (plan 3.9): each empire's starting designs and
-//! ships, and the task-force builder.
+//! ships, the task-force builder, and travel along routes.
 //!
 //! See `docs/reverse-engineering/ships-and-task-forces.md`.
 
-use moo3_core::{EmpireId, ShipId, StableHash, StarId, StateHasher, TaskForceId};
+use moo3_core::{EmpireId, Fixed, ShipId, StableHash, StarId, StateHasher, TaskForceId};
 use moo3_data::rules::fleet::{StartTaskForce, TaskForceRules};
 use moo3_data::rules::GameRules;
 use moo3_data::ShipDesigns;
@@ -45,6 +45,9 @@ pub struct Design {
     pub kind: HullKind,
     /// A row of `MissionShipRules` (design `+0x48`).
     pub mission: u32,
+    /// Speed between stars (design `+0x90`, the fifth cached total); 0
+    /// for ships without a warp drive.
+    pub warp_speed: Fixed,
 }
 
 impl Design {
@@ -53,6 +56,7 @@ impl Design {
             name: d.name.clone(),
             kind: HullKind::from_code(d.hull_style_code.as_str()),
             mission: d.mission,
+            warp_speed: Fixed::from_raw(d.totals[4].0),
         }
     }
 }
@@ -62,6 +66,7 @@ impl StableHash for Design {
         h.str(&self.name);
         h.u8(self.kind.code());
         h.u32(self.mission);
+        h.value(&self.warp_speed);
     }
 }
 
@@ -82,6 +87,7 @@ pub struct FleetRules {
     pub start: Vec<StartRow>,
     pub start_task_forces: Vec<StartTaskForce>,
     pub task_forces: TaskForceRules,
+    pub travel: crate::travel::TravelCosts,
 }
 
 impl FleetRules {
@@ -102,6 +108,7 @@ impl FleetRules {
                 .collect(),
             start_task_forces: rules.starting_ships.task_forces.clone(),
             task_forces: rules.task_forces.clone(),
+            travel: crate::travel::TravelCosts::from_data(&rules.star_lanes.speed),
         }
     }
 
@@ -187,8 +194,13 @@ pub struct TaskForce {
     /// A row of `ShipNumbers`.
     pub size: u8,
     pub stealth: u8,
+    /// The star it is at, or last left.
     pub star: StarId,
     pub rings: Rings,
+    /// The lane it is on, if it is between stars.
+    pub travel: Option<crate::travel::Leg>,
+    /// Stars still to go to, after the one it is heading for (orders 64).
+    pub route: Vec<StarId>,
 }
 
 impl StableHash for TaskForce {
@@ -203,6 +215,14 @@ impl StableHash for TaskForce {
         h.value(&self.rings.core);
         h.value(&self.rings.escorts);
         h.value(&self.rings.pickets);
+        match &self.travel {
+            Some(leg) => {
+                h.bool(true);
+                h.value(leg);
+            }
+            None => h.bool(false),
+        }
+        h.value(&self.route);
     }
 }
 
@@ -501,6 +521,8 @@ pub fn form_starting_task_forces(rules: &FleetRules, fleets: &mut Fleets, empire
                 stealth: row.stealth,
                 star: home,
                 rings,
+                travel: None,
+                route: Vec::new(),
             });
         }
     }
@@ -559,6 +581,7 @@ mod tests {
             name: name.into(),
             kind,
             mission,
+            warp_speed: Fixed::ZERO,
         };
         vec![
             d("Fighter", HullKind::Star, 0),
@@ -593,6 +616,7 @@ mod tests {
                 name: name.into(),
                 kind: HullKind::Star,
                 mission: 0,
+                warp_speed: Fixed::ZERO,
             }),
             count: 1,
             species,
@@ -682,6 +706,7 @@ mod tests {
                 name: format!("F{i}"),
                 kind: HullKind::Star,
                 mission: 0,
+                warp_speed: Fixed::ZERO,
             });
         }
         let mut rules = rules();

@@ -1,0 +1,379 @@
+//! Travel between stars (plan 3.9): what a leg costs, how fast a task
+//! force goes, and how it moves along its route each turn.
+//!
+//! See `docs/reverse-engineering/ships-and-task-forces.md`.
+
+use moo3_core::{Fixed, StableHash, StarId, StateHasher};
+use moo3_data::rules::star_lane::WarpSpeedMultipliers;
+
+use crate::fleet::{Design, Fleets, Ship, TaskForce};
+use crate::galaxy::Galaxy;
+
+/// `StarLane.txt` `WarpSpeedMultipliers`, read as the original reads them
+/// (`0x6dced0`): fixed-point numbers.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct TravelCosts {
+    pub offroad: Fixed,
+    pub warp_lane: Fixed,
+    pub wormhole: Fixed,
+    pub fudge: Fixed,
+    /// The game setting the cost is divided by (`0x97a118`); 1 in a new
+    /// game of the shipped version.
+    pub divisor: i64,
+}
+
+impl Default for TravelCosts {
+    /// The exe's defaults, for when the table is missing.
+    fn default() -> Self {
+        Self {
+            offroad: Fixed::from_int(20),
+            warp_lane: Fixed::ONE,
+            wormhole: Fixed::from_ratio(1, 5).unwrap_or(Fixed::ZERO),
+            fudge: Fixed::from_int(100),
+            divisor: 1,
+        }
+    }
+}
+
+impl TravelCosts {
+    pub fn from_data(m: &WarpSpeedMultipliers) -> Self {
+        let d = Self::default();
+        let fixed = |v: f64, or: Fixed| Fixed::parse_decimal(&format!("{v}")).unwrap_or(or);
+        Self {
+            offroad: fixed(m.offroad, d.offroad),
+            warp_lane: fixed(m.warp_lane, d.warp_lane),
+            wormhole: fixed(m.wormhole, d.wormhole),
+            fudge: fixed(m.fudge_factor, d.fudge),
+            divisor: 1,
+        }
+    }
+
+    fn scaled(&self, distance: Fixed, multiplier: Fixed) -> Fixed {
+        (distance * multiplier * self.fudge).div_int(self.divisor.max(1))
+    }
+}
+
+/// A task force between two stars.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Leg {
+    pub to: StarId,
+    /// How far along it is, in the same units as `total`.
+    pub progress: Fixed,
+    pub total: Fixed,
+}
+
+impl StableHash for Leg {
+    fn stable_hash(&self, h: &mut StateHasher) {
+        h.value(&self.to);
+        h.value(&self.progress);
+        h.value(&self.total);
+    }
+}
+
+/// Straight-line distance between two stars, height included (`0x6d4600`).
+pub fn distance(galaxy: &Galaxy, a: StarId, b: StarId) -> Option<Fixed> {
+    let a = galaxy.stars.get(a.0 as usize)?;
+    let b = galaxy.stars.get(b.0 as usize)?;
+    let dx = a.position.x - b.position.x;
+    let dy = a.position.y - b.position.y;
+    let dz = a.height - b.height;
+    Some((dx * dx + dy * dy + dz * dz).sqrt())
+}
+
+/// What a leg from `a` to `b` costs. A warp lane costs its length times
+/// the warp-lane multiplier and the fudge factor, over the divisor
+/// (`tWarpLane` slot 19, `0x6dd1c0`); a wormhole always costs 1 (`tWormHole`
+/// slot 19); any other way goes off road, at the off-road multiplier
+/// (`0x6dd620`).
+pub fn leg_cost(costs: &TravelCosts, galaxy: &Galaxy, a: StarId, b: StarId) -> Option<Fixed> {
+    let linked = |x: StarId, y: StarId| (x == a && y == b) || (x == b && y == a);
+    if galaxy.wormholes.iter().any(|w| linked(w.a, w.b)) {
+        return Some(Fixed::ONE);
+    }
+    let d = distance(galaxy, a, b)?;
+    if galaxy.lanes.iter().any(|l| linked(l.from, l.to)) {
+        Some(costs.scaled(d, costs.warp_lane))
+    } else {
+        Some(costs.scaled(d, costs.offroad))
+    }
+}
+
+/// A task force's speed (`0x49c9f0`): its slowest ship's warp speed, at
+/// least 1.
+pub fn speed(designs: &[Design], ships: &[Ship], tf: &TaskForce) -> Fixed {
+    let slowest = tf
+        .rings
+        .core
+        .iter()
+        .chain(&tf.rings.escorts)
+        .chain(&tf.rings.pickets)
+        .filter_map(|s| ships.get(s.0 as usize))
+        .filter_map(|s| designs.get(usize::from(s.design)))
+        .map(|d| d.warp_speed)
+        .min()
+        .unwrap_or(Fixed::ZERO)
+        .max(Fixed::ZERO);
+    slowest.max(Fixed::ONE)
+}
+
+/// Move a task force one turn (`0x49c8b0`). At a star it sets off for the
+/// first star of its route; on a lane it goes `speed` further. Reaching a
+/// star, it stops if `stops_at` says so (another empire is there),
+/// otherwise what is left of its move carries it on along the route the
+/// same turn. A star it sets off for leaves the route.
+pub fn advance(
+    tf: &mut TaskForce,
+    speed: Fixed,
+    costs: &TravelCosts,
+    galaxy: &Galaxy,
+    stops_at: impl Fn(StarId) -> bool,
+) {
+    // `None` until a star is reached: the first lane step uses the speed.
+    let mut amount: Option<Fixed> = None;
+    loop {
+        let mut leg = match tf.travel {
+            Some(leg) => leg,
+            None => {
+                // At a star (`tStarSystemPosition` slot 2, `0x4029b0`).
+                let Some(&next) = tf.route.first() else {
+                    return;
+                };
+                if next == tf.star {
+                    return;
+                }
+                let Some(total) = leg_cost(costs, galaxy, tf.star, next) else {
+                    return;
+                };
+                tf.route.remove(0);
+                Leg {
+                    to: next,
+                    progress: Fixed::ZERO,
+                    total,
+                }
+            }
+        };
+        // On a lane (`tWarpLanePosition` slot 2, `0x402620`).
+        leg.progress += amount.unwrap_or(speed);
+        if leg.progress < leg.total {
+            tf.travel = Some(leg);
+            return;
+        }
+        // Arrived (`0x4020a0`).
+        let left = leg.progress - leg.total;
+        tf.star = leg.to;
+        tf.travel = None;
+        if tf.route.first() == Some(&leg.to) {
+            tf.route.remove(0);
+        }
+        if stops_at(leg.to) {
+            return;
+        }
+        amount = Some(left);
+    }
+}
+
+/// Move every task force one turn, in id order, and keep each ship's star
+/// with its task force.
+pub fn move_fleets(
+    fleets: &mut Fleets,
+    designs: &[&[Design]],
+    costs: &TravelCosts,
+    galaxy: &Galaxy,
+) {
+    for i in 0..fleets.task_forces.len() {
+        let owner = fleets.task_forces[i].owner;
+        let Some(designs) = designs.get(owner.0 as usize) else {
+            continue;
+        };
+        let speed = speed(designs, &fleets.ships, &fleets.task_forces[i]);
+        let (before, rest) = fleets.task_forces.split_at_mut(i);
+        let Some((tf, after)) = rest.split_first_mut() else {
+            break;
+        };
+        let others = before.iter().chain(after.iter());
+        let fleets_at: Vec<StarId> = others
+            .filter(|o| o.owner != owner && o.travel.is_none())
+            .map(|o| o.star)
+            .collect();
+        let stops_at = |star: StarId| {
+            fleets_at.contains(&star)
+                || galaxy
+                    .systems
+                    .get(star.0 as usize)
+                    .and_then(|s| s.as_ref())
+                    .is_some_and(|s| {
+                        s.planets
+                            .iter()
+                            .any(|p| p.owner.is_some_and(|o| o != owner))
+                    })
+        };
+        advance(tf, speed, costs, galaxy, stops_at);
+        let star = tf.star;
+        for s in tf
+            .rings
+            .core
+            .iter()
+            .chain(&tf.rings.escorts)
+            .chain(&tf.rings.pickets)
+        {
+            if let Some(ship) = fleets.ships.get_mut(s.0 as usize) {
+                ship.star = star;
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::fleet::Rings;
+    use crate::galaxy::{Star, StarKind, Wormhole};
+    use crate::lanes::Lane;
+    use moo3_core::{EmpireId, TaskForceId, Vec2};
+
+    /// Stars 0 (0,0), 1 (3,4), 2 (3,10), 3 (100,0); lanes 0-1 and 1-2, a
+    /// wormhole 2-3.
+    fn galaxy() -> Galaxy {
+        let star = |i: u32, x, y| Star {
+            id: StarId(i),
+            position: Vec2::from_ints(x, y),
+            height: Fixed::ZERO,
+            kind: StarKind::Normal,
+        };
+        let lane = |a, b| Lane {
+            from: StarId(a),
+            to: StarId(b),
+            level: 0,
+        };
+        Galaxy {
+            stars: vec![
+                star(0, 0, 0),
+                star(1, 3, 4),
+                star(2, 3, 10),
+                star(3, 100, 0),
+            ],
+            lanes: vec![lane(0, 1), lane(1, 2)],
+            wormholes: vec![Wormhole {
+                a: StarId(2),
+                b: StarId(3),
+                two_way: true,
+                length: 5,
+            }],
+            ..Galaxy::default()
+        }
+    }
+
+    fn costs() -> TravelCosts {
+        let f = |s: &str| Fixed::parse_decimal(s).unwrap();
+        TravelCosts {
+            offroad: f("7"),
+            warp_lane: f("1"),
+            wormhole: f("0.2"),
+            fudge: f("10"),
+            divisor: 1,
+        }
+    }
+
+    fn task_force(route: &[u32]) -> TaskForce {
+        TaskForce {
+            id: TaskForceId(0),
+            owner: EmpireId(0),
+            name: String::new(),
+            mission: 0,
+            size: 0,
+            stealth: 0,
+            star: StarId(0),
+            rings: Rings::default(),
+            travel: None,
+            route: route.iter().map(|&s| StarId(s)).collect(),
+        }
+    }
+
+    #[test]
+    fn legs_cost_by_route_kind() {
+        let g = galaxy();
+        let c = costs();
+        let cost = |a, b| leg_cost(&c, &g, StarId(a), StarId(b)).unwrap();
+        assert_eq!(cost(0, 1), Fixed::from_int(50));
+        assert_eq!(cost(2, 1), Fixed::from_int(60));
+        assert_eq!(cost(3, 2), Fixed::ONE, "a wormhole costs 1");
+        // No lane: off road, sqrt(109) x 7 x 10.
+        let off = cost(0, 2).to_f64();
+        assert!((off - 109f64.sqrt() * 70.0).abs() < 0.01, "{off}");
+    }
+
+    #[test]
+    fn a_task_force_moves_on_and_keeps_what_is_left() {
+        let g = galaxy();
+        let speed = Fixed::from_int(40);
+        let mut tf = task_force(&[1, 2]);
+        advance(&mut tf, speed, &costs(), &g, |_| false);
+        let leg = tf.travel.unwrap();
+        assert_eq!((leg.to, leg.progress), (StarId(1), speed));
+        assert_eq!(
+            tf.route,
+            [StarId(2)],
+            "the star it set off for leaves the route"
+        );
+        // Turn 2: reaches star 1 with 30 to spare and goes on.
+        advance(&mut tf, speed, &costs(), &g, |_| false);
+        assert_eq!(tf.star, StarId(1));
+        let leg = tf.travel.unwrap();
+        assert_eq!((leg.to, leg.progress), (StarId(2), Fixed::from_int(30)));
+        assert!(tf.route.is_empty());
+        // Turn 3: arrives and stays.
+        advance(&mut tf, speed, &costs(), &g, |_| false);
+        assert_eq!((tf.star, tf.travel), (StarId(2), None));
+        advance(&mut tf, speed, &costs(), &g, |_| false);
+        assert_eq!((tf.star, tf.travel), (StarId(2), None));
+    }
+
+    #[test]
+    fn another_empire_stops_a_task_force_for_the_turn() {
+        let g = galaxy();
+        let speed = Fixed::from_int(40);
+        let mut tf = task_force(&[1, 2]);
+        advance(&mut tf, speed, &costs(), &g, |_| false);
+        advance(&mut tf, speed, &costs(), &g, |s| s == StarId(1));
+        assert_eq!((tf.star, tf.travel), (StarId(1), None));
+        assert_eq!(tf.route, [StarId(2)]);
+        advance(&mut tf, speed, &costs(), &g, |s| s == StarId(1));
+        assert_eq!(tf.travel.unwrap().progress, speed, "it leaves next turn");
+    }
+
+    #[test]
+    fn a_wormhole_takes_one_turn() {
+        let g = galaxy();
+        let mut tf = task_force(&[3]);
+        tf.star = StarId(2);
+        advance(&mut tf, Fixed::ONE, &costs(), &g, |_| false);
+        assert_eq!((tf.star, tf.travel), (StarId(3), None));
+    }
+
+    #[test]
+    fn the_slowest_ship_sets_the_speed() {
+        use crate::fleet::{Design, HullKind, Ship};
+        let d = |v| Design {
+            name: String::new(),
+            kind: HullKind::Star,
+            mission: 0,
+            warp_speed: Fixed::from_int(v),
+        };
+        let designs = [d(85), d(60), d(0)];
+        let ship = |i: u32, design| Ship {
+            id: moo3_core::ShipId(i),
+            owner: EmpireId(0),
+            design,
+            star: StarId(0),
+            task_force: Some(TaskForceId(0)),
+        };
+        let ships = [ship(0, 0), ship(1, 1), ship(2, 2)];
+        let mut tf = task_force(&[]);
+        tf.rings.core = vec![moo3_core::ShipId(0)];
+        tf.rings.pickets = vec![moo3_core::ShipId(1)];
+        assert_eq!(speed(&designs, &ships, &tf), Fixed::from_int(60));
+        tf.rings.escorts = vec![moo3_core::ShipId(2)];
+        assert_eq!(speed(&designs, &ships, &tf), Fixed::ONE, "never below 1");
+        assert_eq!(speed(&designs, &ships, &task_force(&[])), Fixed::ONE);
+    }
+}

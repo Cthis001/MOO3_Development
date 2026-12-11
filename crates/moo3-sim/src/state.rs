@@ -122,6 +122,8 @@ pub struct GameState {
     /// change during a game).
     pub races: Option<Arc<RaceRules>>,
     pub fleets: crate::fleet::Fleets,
+    /// Ship and travel rules (not hashed: they never change).
+    pub fleet_rules: Option<Arc<crate::fleet::FleetRules>>,
 }
 
 impl GameState {
@@ -225,6 +227,7 @@ impl GameState {
             empires,
             races: config.races.clone(),
             fleets,
+            fleet_rules: config.fleet.clone(),
         }
     }
 
@@ -397,6 +400,16 @@ impl GameState {
                 }
             }
         }
+        // Task forces move right after orders, in each empire's update
+        // (`tEmpire` slot 78 reaches every sector's slot 45, `0x6c34a0`).
+        let costs = self
+            .fleet_rules
+            .as_ref()
+            .map(|r| r.travel)
+            .unwrap_or_default();
+        let designs: Vec<&[crate::fleet::Design]> =
+            self.empires.iter().map(|e| e.designs.as_slice()).collect();
+        crate::travel::move_fleets(&mut self.fleets, &designs, &costs, &self.galaxy);
     }
 
     /// Check and apply one command.
@@ -435,6 +448,27 @@ impl GameState {
                 | Command::SetSchoolSlider { .. }
                 | Command::SetFieldSlider { .. },
             ) => Err(Rejection::NotAllowed),
+            (Issuer::System, Command::AddWaypoint { .. }) => Err(Rejection::NotAllowed),
+            (Issuer::Empire(id), Command::AddWaypoint { task_force, star }) => {
+                if let Some(s) = star {
+                    if s.0 as usize >= self.galaxy.stars.len() {
+                        return Err(Rejection::Invalid(format!("no star {}", s.0)));
+                    }
+                }
+                let tf = self
+                    .fleets
+                    .task_forces
+                    .get_mut(task_force.0 as usize)
+                    .filter(|t| t.owner == id)
+                    .ok_or_else(|| {
+                        Rejection::Invalid(format!("no task force {} of yours", task_force.0))
+                    })?;
+                match star {
+                    Some(s) => tf.route.push(*s),
+                    None => tf.route.clear(),
+                }
+                Ok(())
+            }
             (Issuer::Empire(id), Command::SetResearchFunding { technology, level }) => {
                 let rules = self.research_rules()?;
                 let app = rules

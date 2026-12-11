@@ -26,6 +26,7 @@ pub mod spending;
 pub mod start;
 pub mod state;
 pub mod system;
+pub mod travel;
 
 pub use command::{Command, CommandBuffer, Issuer};
 pub use empire::{Controller, Empire, EmpireSetup};

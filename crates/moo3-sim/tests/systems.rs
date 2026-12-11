@@ -438,13 +438,11 @@ fn research_orders_move_sliders_and_funding() {
     assert_eq!(e.tech.fields[f].slider, 100);
 }
 
-/// Each empire gets the starting rows meant for every empire (the special
-/// row is for another species), its ships at home, and task forces from
-/// its free star ships until they run out.
-#[test]
-fn starting_ships_and_task_forces() {
+/// A galaxy config with the fixture's starting ships, every design at
+/// warp speed 40.
+fn fleet_config() -> moo3_sim::GalaxyConfig {
     use moo3_sim::fleet::{Design, FleetRules, HullKind, StartRow};
-    use moo3_sim::{Controller, EmpireSetup, GalaxyConfig, GameState, RaceRules};
+    use moo3_sim::{GalaxyConfig, RaceRules};
     let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../moo3-data/tests/fixtures/spreadsheets");
     let g = RuleSet::from_dir(&dir).unwrap().game_rules().unwrap();
@@ -453,6 +451,7 @@ fn starting_ships_and_task_forces() {
             name: name.into(),
             kind,
             mission,
+            warp_speed: moo3_core::Fixed::from_int(40),
         })
     };
     // Designs for the fixture's four rows, by ship mission: 1 lookout,
@@ -478,14 +477,24 @@ fn starting_ships_and_task_forces() {
             .collect(),
         start_task_forces: g.starting_ships.task_forces.clone(),
         task_forces: g.task_forces.clone(),
+        travel: moo3_sim::travel::TravelCosts::from_data(&g.star_lanes.speed),
     };
-    let config = GalaxyConfig {
+    GalaxyConfig {
         star_count: 80,
         systems: Some(std::sync::Arc::new(g.stars.clone())),
         races: Some(RaceRules::new(&g, 2)),
         fleet: Some(std::sync::Arc::new(fleet)),
         ..GalaxyConfig::default()
-    };
+    }
+}
+
+/// Each empire gets the starting rows meant for every empire (the special
+/// row is for another species), its ships at home, and task forces from
+/// its free star ships until they run out.
+#[test]
+fn starting_ships_and_task_forces() {
+    use moo3_sim::{Controller, EmpireSetup, GameState};
+    let config = fleet_config();
     let setups: Vec<_> = (0..2)
         .map(|i| EmpireSetup {
             name: format!("E{i}"),
@@ -521,4 +530,96 @@ fn starting_ships_and_task_forces() {
     );
     let in_forces = ships.iter().filter(|x| x.task_force.is_some()).count();
     assert_eq!(in_forces, 3, "the guards stay in the system");
+}
+
+/// A person sends a task force along a lane with waypoint orders; it moves
+/// at its speed after orders each turn and the ships go with it.
+#[test]
+fn waypoint_orders_move_a_task_force() {
+    use moo3_core::{Fixed, StarId, TaskForceId};
+    use moo3_sim::{Command, CommandBuffer, Controller, EmpireSetup, GameState, Issuer, Rejection};
+    let config = fleet_config();
+    let setups: Vec<_> = (0..2)
+        .map(|i| EmpireSetup {
+            name: format!("E{i}"),
+            controller: if i == 0 {
+                Controller::Human
+            } else {
+                Controller::Ai
+            },
+            start: Default::default(),
+            race: 0,
+        })
+        .collect();
+    let mut s = GameState::with_empires(5, &config, &setups);
+    let home = s.empires[0].home.unwrap();
+    let tf = s
+        .fleets
+        .task_forces
+        .iter()
+        .find(|t| t.owner == s.empires[0].id)
+        .unwrap()
+        .id;
+    let theirs = s
+        .fleets
+        .task_forces
+        .iter()
+        .find(|t| t.owner != s.empires[0].id)
+        .unwrap()
+        .id;
+    let next = s
+        .galaxy
+        .lanes
+        .iter()
+        .find_map(|l| {
+            (l.from == home)
+                .then_some(l.to)
+                .or((l.to == home).then_some(l.from))
+        })
+        .unwrap();
+    let rules = s.fleet_rules.clone().unwrap();
+    let cost = moo3_sim::travel::leg_cost(&rules.travel, &s.galaxy, home, next).unwrap();
+    let mut b = CommandBuffer::new(Issuer::Empire(s.empires[0].id), 0);
+    b.push(Command::AddWaypoint {
+        task_force: tf,
+        star: Some(next),
+    })
+    .push(Command::AddWaypoint {
+        task_force: theirs,
+        star: Some(next),
+    })
+    .push(Command::AddWaypoint {
+        task_force: TaskForceId(999),
+        star: None,
+    })
+    .push(Command::AddWaypoint {
+        task_force: tf,
+        star: Some(StarId(10_000)),
+    });
+    let report = s.advance(&[b]);
+    assert_eq!(report.applied.len(), 1);
+    let bad: Vec<_> = report.rejected.iter().map(|r| r.command).collect();
+    assert_eq!(bad, [Some(1), Some(2), Some(3)]);
+    assert!(report
+        .rejected
+        .iter()
+        .all(|r| matches!(r.reason, Rejection::Invalid(_))));
+    let speed = Fixed::from_int(40);
+    let t = &s.fleets.task_forces[tf.0 as usize];
+    let turns = (cost.raw() + speed.raw() - 1) / speed.raw();
+    if turns > 1 {
+        assert_eq!(t.travel.unwrap().progress, speed);
+        assert_eq!(t.star, home);
+    }
+    for _ in 1..turns {
+        s.advance_turn();
+    }
+    let t = &s.fleets.task_forces[tf.0 as usize];
+    assert_eq!(
+        (t.star, t.travel),
+        (next, None),
+        "{turns} turns for {cost:?}"
+    );
+    let ship = t.rings.core.iter().chain(&t.rings.pickets).next().unwrap();
+    assert_eq!(s.fleets.ships[ship.0 as usize].star, next);
 }

@@ -313,9 +313,10 @@ The research capacity `C` is slot 182: colony `+0x100`, that is ledger
 So each tier sells up to the planet's research capacity, at doubling
 prices.
 
-**When.** Slot 45 runs for every planet near the end of empire slot 76
+**When.** Slot 45 runs for every planet near the end of empire slot 78
 (`0x6777c0`, through `0x6b5270`), at the start of the turn right after
-orders, so it works on last turn's income, gross product and research
+orders (the same pass moves task forces; see
+[`ships-and-task-forces.md`](ships-and-task-forces.md)), so it works on last turn's income, gross product and research
 capacity. Production and taxes come later, in aging.
 
 **Ported** in `crates/moo3-sim/src/spending.rs`: the planet's balance and

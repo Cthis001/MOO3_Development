@@ -199,8 +199,8 @@ pub struct Star {
     pub id: StarId,
     /// Position in the galactic plane, parsecs from the centre.
     pub position: Vec2,
-    /// Height above or below the plane. Only for display: nothing in the
-    /// rules uses it.
+    /// Height above or below the plane. Distances between stars include it
+    /// (lane building and travel costs).
     pub height: Fixed,
     pub kind: StarKind,
 }
@@ -212,8 +212,8 @@ pub struct Wormhole {
     /// Set in (100 - `%Chance`)% of wormholes. Probably means passable both
     /// ways; not confirmed.
     pub two_way: bool,
-    /// Rolled in `4..11`; probably the trip's length in turns (not
-    /// confirmed).
+    /// Rolled in `4..11`. Not the trip's length: travel through a
+    /// wormhole costs 1 (`tWormHole` slot 19). Meaning not known.
     pub length: u8,
 }
 
