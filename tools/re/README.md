@@ -49,5 +49,6 @@ Then, from `tools/re/ghidra`:
 | `FunctionIndex.java` | One line per function: address, name, size, caller count, referenced strings, callees. Grep it to find code by its strings. |
 | `Decomp.java` | Decompiles functions by address or `name:<prefix>` into a C file (output stays in the workspace). |
 | `Xrefs.java` | Lists every reference to given addresses, with the containing function. |
+| `Disasm.java` | Prints the disassembly between two addresses. Args: outfile, start, end. Settles what the decompiler gets wrong (argument order, unreachable blocks). |
 | `Switches.java` | Lists every switch (computed jump) with its number of targets. Args: outfile, minimum targets. Found the order dispatchers. |
 | `ApplySigs.java` | Reads a TSV of `address<TAB>C prototype` and applies each signature (handles `__thiscall`), so decompiler output shows real types. Run with `-Write`. |

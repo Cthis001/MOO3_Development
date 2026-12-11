@@ -103,7 +103,7 @@ Status: **Done**, **In progress**, Not started. PR numbers link the work.
 | 3.2 | Turn pipeline with the original phase order and a per-turn state hash | **Done** (#16): phases are placeholders until 3.4 onward fill them; golden hash checked on all three OSes |
 | 3.3 | Command model: every player and AI action is a serialisable command | **Done** (#16): first commands only (controller, name, resign); the enum grows with each system |
 | 3.4 | Systems, planets, moons, habitability, homeworld setup ([`star-system-generation.md`](reverse-engineering/star-system-generation.md)) | **Done** (#17): stars, planets, moons, regions and homeworlds ported from the original (`moo3_sim::system`); asteroids, nebulae and placing homeworlds in the galaxy move to 3.1, scoring habitability per species to 3.5 |
-| 3.5 | Population growth and species | Not started; includes the original's homeworld system choice (`0x406180`, `0x405ff0`) left over from 3.1 |
+| 3.5 | Population growth and species ([`population.md`](reverse-engineering/population.md)) | Partly done (#22): climate classes, population limits and growth ported from the original (`moo3_sim::population`); still open: species per empire, homeworlds at the starting stars (with the original's home-system choice, `0x406180`), growth each turn, migration |
 | 3.6 | Economy: DEAs, production, overdrive bands, budget, interest | Not started |
 | 3.7 | Research and tech tree | Not started |
 | 3.8 | Government, unrest, forced labour | Not started |

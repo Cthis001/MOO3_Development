@@ -27,7 +27,7 @@ fn loads_every_sheet_from_archive() {
     assert!(rules.sheet("starlane").is_some());
     assert!(rules.sheet("StarLane.txt").is_some());
     let hab = rules.sheet("habitability").unwrap();
-    assert_eq!(hab.tables.len(), 2);
+    assert_eq!(hab.tables.len(), 11);
     assert_eq!(
         hab.table("SomeOtherTable")
             .unwrap()
@@ -68,6 +68,20 @@ fn typed_rules() {
     assert_eq!(g.specials.black_holes.min_number, 30);
     assert_eq!(g.specials.neutron_stars.d12[11], 1);
     assert_eq!((g.start.min_separation, g.start.cluster_mod), (2, 3));
+    let p = &g.population;
+    // Read like the original: 0.2 is just under 0.2, so 0.2² × 25 truncates
+    // to 0; 1.5² × 25 = 56.25.
+    assert_eq!((p.ring_limits[0], p.ring_limits[1]), (0, 56));
+    assert_eq!(p.cap_by_size[0], moo3_core::Fixed::ZERO);
+    assert_eq!(p.cap_by_size[12], moo3_core::Fixed::from_int(9));
+    // The original's off-by-one: slot 1 holds the size-2 row.
+    assert_eq!(
+        p.subterranean[1],
+        moo3_core::Fixed::parse_decimal("5.5").unwrap()
+    );
+    assert_eq!(p.subterranean[12], moo3_core::Fixed::ZERO);
+    assert_eq!((p.fertility[4][0], p.fertility[0][7]), (9, 1));
+    assert_eq!(p.growth_rate[0], moo3_core::Fixed::from_int(-1));
 
     let stars = &g.stars;
     assert_eq!(stars.ecosystem_density[0], (2, vec![0, 1, 2, 3, 4]));

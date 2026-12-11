@@ -53,6 +53,21 @@ impl Fixed {
         self.0 >> FRAC_BITS
     }
 
+    /// The integer part, truncated toward zero (the original's `0x6f3b30`).
+    pub const fn trunc(self) -> i64 {
+        self.0 / (1 << FRAC_BITS)
+    }
+
+    /// Divide by an integer, truncating toward zero like the original's
+    /// 64-bit divide (`0x7bd320`). Zero for a zero divisor.
+    pub const fn div_int(self, d: i64) -> Fixed {
+        if d == 0 {
+            Fixed(0)
+        } else {
+            Fixed(self.0 / d)
+        }
+    }
+
     /// Nearest integer, halves rounded away from zero (as the original's
     /// rounding helper at `0x6f3b50` does).
     pub const fn round(self) -> i64 {
@@ -223,6 +238,17 @@ mod tests {
         assert_eq!(fx(1).checked_div(fx(4)), Fixed::from_ratio(1, 4));
         assert_eq!(fx(1).checked_div(Fixed::ZERO), None);
         assert_eq!(Fixed::from_ratio(3, 2).map(Fixed::raw), Some(98304));
+    }
+
+    #[test]
+    fn truncation() {
+        assert_eq!(Fixed::from_ratio(-7, 2).unwrap().trunc(), -3);
+        assert_eq!(Fixed::from_ratio(7, 2).unwrap().trunc(), 3);
+        assert_eq!(
+            Fixed::from_int(-7).div_int(2),
+            Fixed::from_ratio(-7, 2).unwrap()
+        );
+        assert_eq!(Fixed::from_raw(-7).div_int(2), Fixed::from_raw(-3));
     }
 
     #[test]

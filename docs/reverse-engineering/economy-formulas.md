@@ -117,6 +117,10 @@ Mining (`tMineDEA`) follows the same pattern with `MineEfficiency` and
 
 ## Population growth
 
+> **Update (plan item 3.5):** `0x6b6aa0` turns out to be dead code. The
+> growth the game runs is `0x6bccc0`, driven by `MaxGrowthRate` and
+> `FertilityLevel`. See [`population.md`](population.md).
+
 `0x6b8840` loads `Population.txt`. Arrays by index:
 
 | Sheet table | Shape | Used for |

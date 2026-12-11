@@ -212,4 +212,13 @@ fn galactic_specials_load() {
         ),
         (6, 3, 2, 4)
     );
+    let p = &g.population;
+    // Decimals read with the fraction truncated, as the original does, so
+    // 1.6² × 25 lands just under 64.
+    assert_eq!(&p.ring_limits[..7], &[0, 63, 255, 575, 1023, 1600, 2303]);
+    assert_eq!(p.fertility[4], [9, 8, 7, 6, 5, 4, 3, 2]);
+    assert_eq!(
+        p.growth_rate[9],
+        moo3_core::Fixed::parse_decimal("0.05").unwrap()
+    );
 }
