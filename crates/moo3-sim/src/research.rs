@@ -302,6 +302,63 @@ fn split(total: i64, sliders: &[u8], skip: &[bool], all_if_none: bool) -> Vec<i6
     out
 }
 
+/// Set slider `i` to `v` and move the others so they still add up to 100
+/// (`0x58c5f0`). Locked sliders keep their values: `v` is capped at what
+/// they leave, and the difference is spread one point at a time over the
+/// unlocked others in order (taking only from those above 0); whatever
+/// cannot be spread goes back to slider `i`.
+fn set_slider(sliders: &mut [u8], locked: &[bool], i: usize, v: u8) {
+    let total = i64::from(SLIDER_TOTAL);
+    let (mut fixed, mut free) = (0i64, 0i64);
+    for (s, &l) in sliders.iter().zip(locked) {
+        if l {
+            fixed += i64::from(*s);
+        } else {
+            free += i64::from(*s);
+        }
+    }
+    let mut v = i64::from(v);
+    if locked[i] {
+        fixed -= i64::from(sliders[i]);
+        v = v.min(total - fixed);
+        fixed += v;
+    } else {
+        v = v.min(total - fixed);
+        free += v - i64::from(sliders[i]);
+    }
+    let mut vals: Vec<i64> = sliders.iter().map(|&s| i64::from(s)).collect();
+    vals[i] = v;
+    let mut diff = total - fixed - free;
+    while diff != 0 {
+        let mut left = diff;
+        for j in 0..vals.len() {
+            if left == 0 {
+                break;
+            }
+            if locked[j] || j == i {
+                continue;
+            }
+            if left < 0 {
+                if vals[j] > 0 {
+                    vals[j] -= 1;
+                    left += 1;
+                }
+            } else {
+                vals[j] += 1;
+                left -= 1;
+            }
+        }
+        if left == diff {
+            vals[i] += left;
+            left = 0;
+        }
+        diff = left;
+    }
+    for (s, v) in sliders.iter_mut().zip(vals) {
+        *s = u8::try_from(v.clamp(0, 255)).unwrap_or(0);
+    }
+}
+
 impl Research {
     /// A new empire's research (`0x55a610`, then the fields opening in
     /// `0x55b6a0`, then the first split at game start).
@@ -357,11 +414,28 @@ impl Research {
     /// part across its fields (`0x55c930`). `reset` takes even sliders, as
     /// at game start; otherwise the current sliders are kept.
     pub fn allocate(&mut self, rules: &ResearchRules, total: i64, reset: bool) {
-        let sliders: Vec<u8> = if reset {
+        self.allocate_with(rules, total, reset, None);
+    }
+
+    /// [`allocate`](Self::allocate), with school `changed.0`'s slider first
+    /// set to `changed.1` and the others moved to make room; that school
+    /// then gets none of the spare points.
+    fn allocate_with(
+        &mut self,
+        rules: &ResearchRules,
+        total: i64,
+        reset: bool,
+        changed: Option<(usize, u8)>,
+    ) {
+        let mut sliders: Vec<u8> = if reset {
             even_sliders(self.schools.len())
         } else {
             self.schools.iter().map(|s| s.slider).collect()
         };
+        if let Some((i, v)) = changed {
+            let locked: Vec<bool> = self.schools.iter().map(|s| s.locked).collect();
+            set_slider(&mut sliders, &locked, i, v);
+        }
         for (s, &v) in self.schools.iter_mut().zip(&sliders) {
             s.slider = if share(total, v) == Fixed::ZERO && total != 0 {
                 0
@@ -373,19 +447,60 @@ impl Research {
         let skip: Vec<bool> = self
             .schools
             .iter()
-            .map(|s| s.locked && locked <= 4)
+            .enumerate()
+            .map(|(i, s)| (s.locked && locked <= 4) || changed.is_some_and(|c| c.0 == i))
             .collect();
         let parts = split(total, &sliders, &skip, true);
         for (s, p) in self.schools.iter_mut().zip(parts) {
             s.allocation = p;
         }
         for school in 0..self.schools.len() {
-            self.allocate_fields(rules, school, reset);
+            self.allocate_fields(rules, school, reset, None);
         }
     }
 
-    /// Split one school's points across its open fields (`0x55c350`).
-    fn allocate_fields(&mut self, rules: &ResearchRules, school: usize, reset: bool) {
+    /// A person's school slider order (order 57, `0x55c930`): with `raw`,
+    /// only the slider is written; otherwise it is set and the others make
+    /// room, and the points already split across the schools are split
+    /// again, then each school's across its fields.
+    pub fn set_school_slider(
+        &mut self,
+        rules: &ResearchRules,
+        school: usize,
+        slider: u8,
+        raw: bool,
+    ) {
+        if raw {
+            self.schools[school].slider = slider;
+            return;
+        }
+        let total = self.schools.iter().map(|s| s.allocation).sum();
+        self.allocate_with(rules, total, false, Some((school, slider)));
+    }
+
+    /// A person's field slider order (order 58, `0x55c240` then
+    /// `0x55c350`), the same way within the field's school.
+    pub fn set_field_slider(&mut self, rules: &ResearchRules, field: usize, slider: u8, raw: bool) {
+        if raw {
+            self.fields[field].slider = slider;
+            return;
+        }
+        let Some(school) = rules.fields[field].school else {
+            return;
+        };
+        self.allocate_fields(rules, school, false, Some((field, slider)));
+    }
+
+    /// Split one school's points across its open fields (`0x55c350`),
+    /// optionally setting one field's slider first (`changed`, a field
+    /// index), which then gets none of the spare points.
+    fn allocate_fields(
+        &mut self,
+        rules: &ResearchRules,
+        school: usize,
+        reset: bool,
+        changed: Option<(usize, u8)>,
+    ) {
         let total = self.schools[school].allocation;
         let members: Vec<usize> = rules
             .fields
@@ -396,12 +511,21 @@ impl Research {
             .collect();
         let current: Vec<u8> = members.iter().map(|&i| self.fields[i].slider).collect();
         let sum: u32 = current.iter().map(|&v| u32::from(v)).sum();
-        let sliders = if !reset && sum == u32::from(SLIDER_TOTAL) {
+        let mut sliders = if !reset && sum == u32::from(SLIDER_TOTAL) {
             current
         } else {
             even_sliders(members.len())
         };
-        let skip: Vec<bool> = members.iter().map(|&i| self.fields[i].locked).collect();
+        let locked: Vec<bool> = members.iter().map(|&i| self.fields[i].locked).collect();
+        let at = changed.and_then(|(f, v)| members.iter().position(|&m| m == f).map(|k| (k, v)));
+        if let Some((k, v)) = at {
+            set_slider(&mut sliders, &locked, k, v);
+        }
+        let skip: Vec<bool> = locked
+            .iter()
+            .enumerate()
+            .map(|(k, &l)| l || at.is_some_and(|a| a.0 == k))
+            .collect();
         let parts = split(total, &sliders, &skip, false);
         for ((&i, &v), p) in members.iter().zip(&sliders).zip(parts) {
             let f = &mut self.fields[i];
@@ -534,5 +658,46 @@ mod tests {
         // One level a turn at most.
         let fa = res.fields[0];
         assert_eq!((fa.level, fa.points), (2, 30));
+    }
+
+    #[test]
+    fn setting_a_slider_moves_the_unlocked_others() {
+        let mut s = vec![17, 17, 17, 17, 16, 16];
+        set_slider(&mut s, &[false; 6], 0, 50);
+        assert_eq!(s, vec![50, 10, 10, 10, 10, 10]);
+        // Locked ones keep theirs, and cap the new value.
+        let mut s = vec![20, 20, 60];
+        set_slider(&mut s, &[false, false, true], 0, 70);
+        assert_eq!(s, vec![40, 0, 60]);
+        // Nowhere to take from: the rest goes back to the one set.
+        let mut s = vec![60, 0, 40];
+        set_slider(&mut s, &[false, false, true], 1, 0);
+        assert_eq!(s, vec![60, 0, 40]);
+        let mut s = vec![100, 0];
+        set_slider(&mut s, &[false, false], 0, 0);
+        assert_eq!(s, vec![0, 100]);
+    }
+
+    #[test]
+    fn slider_orders_split_the_points_again() {
+        let r = rules();
+        let mut res = Research::new(&r);
+        res.allocate(&r, 40, false);
+        res.set_school_slider(&r, 0, 75, false);
+        let alloc = |res: &Research| {
+            (
+                res.schools.iter().map(|s| s.allocation).collect::<Vec<_>>(),
+                res.fields.iter().map(|f| f.allocation).collect::<Vec<_>>(),
+            )
+        };
+        assert_eq!(res.schools[1].slider, 25);
+        assert_eq!(alloc(&res), (vec![30, 10], vec![15, 15, 10]));
+        res.set_field_slider(&r, 0, 80, false);
+        assert_eq!((res.fields[0].slider, res.fields[1].slider), (80, 20));
+        assert_eq!(alloc(&res), (vec![30, 10], vec![24, 6, 10]));
+        // Raw: the slider only.
+        res.set_school_slider(&r, 1, 5, true);
+        assert_eq!(res.schools[1].slider, 5);
+        assert_eq!(alloc(&res), (vec![30, 10], vec![24, 6, 10]));
     }
 }

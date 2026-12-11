@@ -346,3 +346,94 @@ fn real_research_rules() {
         vec![17, 17, 17, 17, 16, 16]
     );
 }
+
+#[test]
+fn research_orders_move_sliders_and_funding() {
+    use moo3_sim::{
+        Command, CommandBuffer, Controller, EmpireSetup, GalaxyConfig, GameState, Issuer,
+        RaceRules, Rejection,
+    };
+    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../moo3-data/tests/fixtures/spreadsheets");
+    let g = RuleSet::from_dir(&dir).unwrap().game_rules().unwrap();
+    let config = GalaxyConfig {
+        star_count: 80,
+        systems: Some(std::sync::Arc::new(g.stars.clone())),
+        races: Some(RaceRules::new(&g, 2)),
+        ..GalaxyConfig::default()
+    };
+    let setups: Vec<_> = (0..2)
+        .map(|i| EmpireSetup {
+            name: format!("E{i}"),
+            controller: if i == 0 {
+                Controller::Human
+            } else {
+                Controller::Ai
+            },
+            start: Default::default(),
+            race: 0,
+        })
+        .collect();
+    let mut s = GameState::with_empires(5, &config, &setups);
+    s.advance_turn();
+    let rules = s.races.clone().unwrap();
+    let school = rules.research.schools[0].id.clone();
+    let field = rules
+        .research
+        .fields
+        .iter()
+        .find(|f| f.school == Some(0))
+        .unwrap()
+        .id
+        .clone();
+    let me = s.empires[0].id;
+    let mut b = CommandBuffer::new(Issuer::Empire(me), s.turn);
+    b.push(Command::SetSchoolSlider {
+        school: school.clone(),
+        slider: 60,
+        raw: true,
+    })
+    .push(Command::SetFieldSlider {
+        field: field.clone(),
+        slider: 100,
+        raw: true,
+    })
+    .push(Command::SetSchoolSlider {
+        school: "Nope".into(),
+        slider: 10,
+        raw: false,
+    })
+    .push(Command::SetFieldSlider {
+        field,
+        slider: 101,
+        raw: false,
+    })
+    .push(Command::SetResearchFunding {
+        technology: "TstPlate".into(),
+        level: 6,
+    });
+    let report = s.advance(&[b]);
+    let mine: Vec<_> = report
+        .rejected
+        .iter()
+        .filter(|r| r.issuer == Issuer::Empire(me))
+        .collect();
+    // An unknown school, a slider over 100, and a known technology.
+    assert_eq!(mine.len(), 3, "{mine:?}");
+    assert_eq!(
+        mine.iter().map(|r| r.command).collect::<Vec<_>>(),
+        vec![Some(2), Some(3), Some(4)]
+    );
+    assert!(mine
+        .iter()
+        .all(|r| matches!(r.reason, Rejection::Invalid(_))));
+    let e = &s.empires[0];
+    assert_eq!(e.tech.schools[0].slider, 60);
+    let f = rules
+        .research
+        .fields
+        .iter()
+        .position(|f| f.school == Some(0))
+        .unwrap();
+    assert_eq!(e.tech.fields[f].slider, 100);
+}
