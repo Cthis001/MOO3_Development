@@ -246,11 +246,25 @@ Growth weights them by the race's `BioFood` and `MinFood` (see
 planet kept last turn. When both weights are 0, the original divides by
 zero; the port takes the race as fed. No shipped race has both at 0.
 
+## Planet spending (planet slot 45, `0x69be90`)
+
+A first look only. Each turn the planet reads seven spending shares (planet
+slot 250, `+0x3e8`, one 16-bit value per category, the planet economy
+sliders set by order 6) and splits its budget across them (slot 363,
+`+0x5ac`). Five categories are read back (slot 251), and categories 1 to 3
+are capped together by the planet's available AU (slot 246). Research
+spending ends up in colony `+0x1d0` (via slot 354, `+0x588`), which the
+planet production step copies into ledger `+0x58`, and from there into the
+empire's research points (empire `+0x110`) in the empire's economic turn.
+The planet's spending is then taken from the owner (owner slot 288 with a
+negative amount). Building queues (slots 283 to 285) are paid here too.
+
 ## Still open
 
 - What changes region slot 10, region slot 47's pollution share and the
   colony value of planet slot 136.
 - Tax rates (colony `+0x80`), planet `+0x38`, and the rest of the
-  empire turn: research points, slots 23 and 25, and the treasury.
+  empire turn: slots 23 and 25, and the treasury.
+- Planet spending in full (above), which research points depend on.
 - The tag scopes passed to the modifier lookup (`0x667cb0`): planet,
   empire and race sources, and which areas pass "include inactive".
