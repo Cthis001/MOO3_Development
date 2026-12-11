@@ -146,6 +146,9 @@ and mineral food needs that were met.
 
 - The galaxy-wide home-system choice and swap, once the region evaluation
   (`0x6c1ea0`) can be ported with the DEA formulas.
-- The modifier stack (`MaxPop`, `MinMaxPop`, `mPopGrow`, `StrvRate`) and
-  the empire's class shift; the port takes them as inputs.
+- The empire's class shift (empire slot `0x358`). The modifiers are read
+  from the race's own list and its known technologies' effects: `MaxPop`
+  and `MnMaxPop` (the floor's tag; written `MinMaxPop` above) as add sums,
+  `mPopGrow` or `StrvRate` as multipliers and add sums. Government
+  modifiers and planet buildings join the list later.
 - Migration (`0x6b7000`, see [`economy-formulas.md`](economy-formulas.md)).

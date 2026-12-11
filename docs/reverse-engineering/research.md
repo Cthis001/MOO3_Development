@@ -358,9 +358,11 @@ play, another empire's research at turn 300 is 341 points a turn instead of
 169, and its gross product 3818 instead of 2203: by then it knows
 `OverRsch` 1 and `ManuConv` 2.
 
-Not yet: population growth and limits reading modifiers (`mPopGrow`,
-`MaxPop` and `MnMaxPop` are still neutral there, for the race's own too),
-ground unit levels, the AI's slider nudges and funding
+Population growth and limits also read the list (`MaxPop`, `MnMaxPop`,
+`mPopGrow`, `StrvRate`), with the race's own modifiers; on real data the
+homeworlds hold 141 people at turn 30 instead of 131.
+
+Not yet: ground unit levels, the AI's slider nudges and funding
 choices, the research orders a person gives, the per-field "highest level"
 counters, field dependencies (none in the shipped data), technologies given
 by events (`0x55d5a0`), and the Antaran win. Our random numbers come from

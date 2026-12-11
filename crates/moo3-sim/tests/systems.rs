@@ -246,6 +246,14 @@ fn homeworlds_placed_growing_producing_and_taxed() {
         let limit = race.limit(&races.population, hw);
         let cap = (limit + limit.div_int(10)) * Fixed::from_int(hw.body.regions.len() as i64);
         assert!(after <= cap + Fixed::ONE, "{after} over {cap}");
+        // `MaxPop` adds to every region's base, `MnMaxPop` raises the floor.
+        let mut more = moo3_sim::modifiers::Modifiers::default();
+        more.push(
+            moo3_sim::modifiers::Tag::new("MaxPop"),
+            moo3_sim::modifiers::Combine::Add,
+            Fixed::from_int(2),
+        );
+        assert!(race.limit_with(&races.population, hw, &more) > limit);
         // The template's economy areas are in place and the planet produces.
         assert!(hw.body.regions.iter().any(|r| r.areas.iter().count() > 0));
         assert!(hw.economy.minerals > Fixed::ZERO);

@@ -18,7 +18,7 @@ use crate::government::{
     empire_taxes, oppression_unrest, planet_taxes, planet_unrest, starvation_unrest,
     tags as unrest_tags, tax_unrest, update_unrest, viceroy_rate, TaxRates,
 };
-use crate::modifiers::{Combine, Entry, Modifiers};
+use crate::modifiers::{Combine, Entry, Modifiers, Tag};
 use crate::population::{
     climate_class, growth, population_limit, CapModifiers, GrowthModifiers, Lifestyle,
 };
@@ -119,12 +119,40 @@ pub struct RaceInfo<'a> {
 impl RaceInfo<'_> {
     /// This race's population limit per region of `planet`.
     pub fn limit(&self, tables: &PopulationTables, planet: &Planet) -> Fixed {
+        self.limit_with(tables, planet, &Modifiers::default())
+    }
+
+    /// The limit with the owner's `MaxPop` and `MnMaxPop` modifiers (the
+    /// add sums). The climate class shift (empire slot `0x358`) is not
+    /// known yet.
+    pub fn limit_with(
+        &self,
+        tables: &PopulationTables,
+        planet: &Planet,
+        mods: &Modifiers,
+    ) -> Fixed {
         population_limit(
             tables,
             &planet.body,
             self.habitability,
             self.lifestyle,
-            CapModifiers::default(),
+            CapModifiers {
+                max_pop: mods.add(Tag::new("MaxPop")),
+                min_max_pop: mods.add(Tag::new("MnMaxPop")),
+                class_shift: 0,
+            },
+        )
+    }
+
+    /// The race's own modifiers and `effects` (its empire's technologies).
+    pub fn modifiers(&self, effects: &[Entry]) -> Modifiers {
+        Modifiers(
+            self.race
+                .modifiers
+                .iter()
+                .filter_map(Entry::from_data)
+                .chain(effects.iter().copied())
+                .collect(),
         )
     }
 }
@@ -202,23 +230,40 @@ pub(crate) fn place_homeworlds(
 
 /// One turn of population growth on every owned planet (`0x6bccc0` per
 /// region), fed by the share of food needs last turn's economy met.
-pub(crate) fn grow(rules: &RaceRules, systems: &mut [Option<StarSystem>], races: &[u8]) {
+/// One turn of growth on every owned planet. `empires` is each empire's
+/// race and its technologies' effects, by slot.
+pub(crate) fn grow(
+    rules: &RaceRules,
+    systems: &mut [Option<StarSystem>],
+    empires: &[(u8, &[Entry])],
+) {
     let tables = &rules.population;
     for planet in systems.iter_mut().flatten().flat_map(|s| &mut s.planets) {
-        let Some(info) = planet
+        let Some((info, effects)) = planet
             .owner
-            .and_then(|o| races.get(o.0 as usize))
-            .and_then(|&c| rules.race(c))
+            .and_then(|o| empires.get(o.0 as usize))
+            .and_then(|&(c, fx)| rules.race(c).map(|i| (i, fx)))
         else {
             continue;
         };
-        let limit = info.limit(tables, planet);
+        let mods = info.modifiers(effects);
+        let limit = info.limit_with(tables, planet, &mods);
         let class = climate_class(tables, &planet.body, info.habitability);
         let food = crate::economy::food_share(
             &planet.economy,
             share(info.race.bio_food),
             share(info.race.mineral_food),
         );
+        // `0x6bccc0` reads `mPopGrow` when fed and `StrvRate` when starving.
+        let tag = Tag::new(if food < Fixed::from_ratio(1, 2).unwrap_or(Fixed::ZERO) {
+            "StrvRate"
+        } else {
+            "mPopGrow"
+        });
+        let gm = GrowthModifiers {
+            mult: mods.mul(tag),
+            add: mods.add(tag),
+        };
         for region in &mut planet.body.regions {
             let g = growth(
                 tables,
@@ -227,7 +272,7 @@ pub(crate) fn grow(rules: &RaceRules, systems: &mut [Option<StarSystem>], races:
                 class,
                 region.ecosystem,
                 food,
-                GrowthModifiers::default(),
+                gm,
             );
             region.population = (region.population + g.delta).max(Fixed::ZERO);
         }
@@ -286,14 +331,7 @@ pub(crate) fn produce(
         let Some(info) = rules.race(empire.race) else {
             continue;
         };
-        let mods = Modifiers(
-            info.race
-                .modifiers
-                .iter()
-                .filter_map(Entry::from_data)
-                .chain(empire.effects.iter().copied())
-                .collect(),
-        );
+        let mods = info.modifiers(empire.effects);
         // Planet slot 45 runs at the start of the turn (empire slot 76),
         // on last turn's figures. The price level is slot 368: the
         // `OverRsch` research achievements, rounded.
