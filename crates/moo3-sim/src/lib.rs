@@ -14,6 +14,7 @@ pub mod command;
 pub mod empire;
 pub mod galaxy;
 pub mod lanes;
+pub mod population;
 pub mod start;
 pub mod state;
 pub mod system;

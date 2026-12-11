@@ -10,3 +10,121 @@ RowHeadingsStart
 
 x	1
 TableEnd
+TableStart	FertilityLevel
+ColumnHeadingsStart	Paradise	SweetSpot	G1	G2	Y1	Y2	R1	R2
+RowHeadingsStart
+2	9	9	8	7	6	5	4	3
+1	8	8	7	6	5	4	3	2
+0	7	7	6	5	4	3	2	1
+-1	6	6	5	4	3	2	1	1
+-2	5	5	4	3	2	1	1	1
+TableEnd
+TableStart	PlanetRings
+ColumnHeadingsStart	Ring_Diameter
+RowHeadingsStart
+Paradise	0.2
+Sweet Spot	1.5
+G1	3
+G2	4.5
+Y1	6
+Y2	7.5
+R1	9
+R2	11
+TableEnd
+TableStart	MaxGrowthRate
+ColumnHeadingsStart	MaxGrowthRate
+RowHeadingsStart
+1	0.02
+2	0.025
+3	0.03
+4	0.035
+5	0.04
+6	0.045
+7	0.05
+8	0.055
+9	0.06
+TableEnd
+TableStart	PopCapSize
+ColumnHeadingsStart	Base
+RowHeadingsStart
+1	3
+2	3.5
+3	4
+4	4.5
+5	5
+6	5.5
+7	6
+8	6.5
+9	7
+10	7.5
+11	8
+12	9
+TableEnd
+TableStart	PopCapRing
+ColumnHeadingsStart	Multipliers
+RowHeadingsStart
+Paradise	1.5
+SweetSpot	1.25
+G1	1
+G2	0.75
+Y1	0.5
+Y2	0.25
+R1	0.2
+R2	0.15
+TableEnd
+TableStart	SubterraneanMods
+ColumnHeadingsStart	PopAdd
+RowHeadingsStart
+1	6
+2	5.5
+3	5
+4	4.5
+5	4
+6	3.5
+7	3
+8	2.5
+9	2
+10	1.5
+11	1
+12	0.5
+TableEnd
+TableStart	FlyMods
+ColumnHeadingsStart	PopAdd
+RowHeadingsStart
+1	-2
+2	-1.5
+3	-1
+4	-0.5
+5	0
+6	0.5
+7	1
+8	1.5
+9	2
+10	2.5
+11	3
+12	3.5
+TableEnd
+TableStart	AquaticMods
+ColumnHeadingsStart	PopAdd
+RowHeadingsStart
+1	-1
+2	-0.5
+3	0
+4	0.5
+5	1
+6	1.5
+7	1
+8	0.5
+9	0
+10	-0.5
+TableEnd
+TableStart	EcosystemMods
+ColumnHeadingsStart	PopCapMult
+RowHeadingsStart
+noEco	0.5
+VerySparse	0.6
+Sparse	0.65
+Average	0.75
+Dense	0.85
+VeryDense	0.95
+TableEnd

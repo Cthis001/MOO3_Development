@@ -13,6 +13,7 @@
 pub mod galaxy;
 pub mod habitability;
 pub mod homeworld;
+pub mod population;
 pub mod race;
 pub mod specials;
 pub mod star_lane;
@@ -31,6 +32,7 @@ use crate::sheet::Spreadsheet;
 pub use galaxy::GalaxyConfiguration;
 pub use habitability::SpeciesHabitability;
 pub use homeworld::Homeworlds;
+pub use population::PopulationTables;
 pub use race::Race;
 pub use specials::GalacticSpecials;
 pub use star_lane::StarLaneRules;
@@ -134,6 +136,7 @@ impl RuleSet {
             homeworlds: homeworld::load(self)?,
             specials: specials::load(self)?,
             start: start::load(self)?,
+            population: population::load(self)?,
         })
     }
 }
@@ -162,6 +165,8 @@ pub struct GameRules {
     pub specials: GalacticSpecials,
     /// How starting stars are chosen.
     pub start: HomeworldSelection,
+    /// Population limits and growth.
+    pub population: PopulationTables,
 }
 
 /// `-1` is the tables' "not set" marker.
