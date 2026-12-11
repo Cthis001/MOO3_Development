@@ -126,6 +126,8 @@ pub struct GameState {
     pub fleet_rules: Option<Arc<crate::fleet::FleetRules>>,
     /// What each empire has explored.
     pub fog: crate::fog::Fog,
+    /// Which empires have had each entourage leader.
+    pub hired: crate::leaders::Hired,
 }
 
 impl GameState {
@@ -161,6 +163,8 @@ impl GameState {
                 research: 0,
                 tech: Default::default(),
                 designs: Vec::new(),
+                entourage: [None; crate::leaders::PLACES],
+                leader_effects: Vec::new(),
             })
             .collect();
         let mut empires = empires;
@@ -235,6 +239,7 @@ impl GameState {
             fleets,
             fleet_rules: config.fleet.clone(),
             fog,
+            hired: Default::default(),
         }
     }
 
@@ -291,21 +296,30 @@ impl GameState {
     /// Production, growth and research; only growth so far.
     fn age_galaxy(&mut self) {
         if let Some(rules) = &self.races {
+            // Each empire's turn starts by ageing its entourage (slot 44).
+            for e in &mut self.empires {
+                crate::leaders::age(&mut e.entourage);
+                e.leader_effects = crate::leaders::modifiers(&rules.leaders, &e.entourage);
+            }
+            let effects: Vec<Vec<crate::modifiers::Entry>> =
+                self.empires.iter().map(Empire::effects).collect();
             let owners: Vec<(u8, &[crate::modifiers::Entry])> = self
                 .empires
                 .iter()
-                .map(|e| (e.race, e.tech.effects.0.as_slice()))
+                .zip(&effects)
+                .map(|(e, fx)| (e.race, fx.as_slice()))
                 .collect();
             crate::homeworld::grow(rules, &mut self.galaxy.systems, &owners);
             let economies: Vec<_> = self
                 .empires
                 .iter()
-                .map(|e| crate::homeworld::EmpireEconomy {
+                .zip(&effects)
+                .map(|(e, fx)| crate::homeworld::EmpireEconomy {
                     race: e.race,
                     government: e.government,
                     taxes: e.taxes,
                     oppression: e.oppression,
-                    effects: &e.tech.effects.0,
+                    effects: fx,
                 })
                 .collect();
             let mut rng =
@@ -327,7 +341,7 @@ impl GameState {
                     .race(e.race)
                     .map(|i| tech_modifiers(i.race))
                     .unwrap_or_default();
-                mods.0.extend_from_slice(&e.tech.effects.0);
+                mods.0.extend(e.effects());
                 let tag = |t: &str| mods.add(crate::modifiers::Tag::new(t));
                 let scores = crate::projects::Scores {
                     seed: self.seed,
@@ -368,6 +382,20 @@ impl GameState {
             }
             // A new owner sees its planet in full and explores the system.
             self.fog.claim_owned(&mut self.galaxy);
+            // The empire's turn ends with a chance to hire an entourage
+            // leader (slot 335).
+            let mut rng =
+                GameRng::stream(self.seed, &[u64::from(self.turn) + 1, streams::ECONOMY, 2]);
+            for e in self.empires.iter_mut().filter(|e| e.alive) {
+                crate::leaders::maybe_hire(
+                    &rules.leaders,
+                    &mut self.hired,
+                    e.id,
+                    &mut e.entourage,
+                    &mut rng,
+                );
+                e.leader_effects = crate::leaders::modifiers(&rules.leaders, &e.entourage);
+            }
         }
         // After the treasury, every star's turn (`0x403a10`): task forces
         // explore the systems they are in.
@@ -538,7 +566,7 @@ impl GameState {
                     .races
                     .as_ref()
                     .and_then(|r| r.race(empire.race))
-                    .map(|i| i.modifiers(&empire.tech.effects.0))
+                    .map(|i| i.modifiers(&empire.effects()))
                     .unwrap_or_default();
                 let tag = crate::modifiers::Tag::new("mBuildAU");
                 let item = crate::shipyard::BuildItem::new(
@@ -690,6 +718,7 @@ impl GameState {
             ("empires", stable_hash(&self.empires)),
             ("fleets", stable_hash(&self.fleets)),
             ("fog", stable_hash(&self.fog)),
+            ("leaders", stable_hash(&self.hired)),
         ];
         let mut h = StateHasher::new();
         for (name, v) in &parts {

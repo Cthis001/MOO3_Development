@@ -45,6 +45,8 @@ pub struct RaceRules {
     pub state_mods: Vec<Modifiers>,
     /// Schools and fields of study (`TechTables`).
     pub research: crate::research::ResearchRules,
+    /// Entourage leaders (`LeaderPersonality`).
+    pub leaders: crate::leaders::LeaderRules,
 }
 
 // The race table's food columns are `f64`, but nothing compares them in a
@@ -74,6 +76,7 @@ impl RaceRules {
                 &rules.research,
                 &rules.modifier_scale,
             ),
+            leaders: crate::leaders::LeaderRules::from_data(&rules.leaders),
         })
     }
 

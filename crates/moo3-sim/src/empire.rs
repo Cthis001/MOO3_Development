@@ -76,6 +76,21 @@ pub struct Empire {
     pub tech: crate::research::Research,
     /// Ship designs, by the index ships use.
     pub designs: Vec<crate::fleet::Design>,
+    /// The four entourage places (empire `+0x23c`).
+    pub entourage: [Option<crate::leaders::Entourage>; crate::leaders::PLACES],
+    /// What the entourage does (kept with the empire so every read of
+    /// its modifiers sees it).
+    pub leader_effects: Vec<crate::modifiers::Entry>,
+}
+
+impl Empire {
+    /// The modifiers the empire's technologies and leaders add to its
+    /// race's.
+    pub fn effects(&self) -> Vec<crate::modifiers::Entry> {
+        let mut v = self.tech.effects.0.clone();
+        v.extend_from_slice(&self.leader_effects);
+        v
+    }
 }
 
 impl StableHash for Empire {
@@ -93,6 +108,15 @@ impl StableHash for Empire {
         h.i64(self.research);
         h.value(&self.tech);
         h.value(&self.designs);
+        for place in &self.entourage {
+            match place {
+                Some(e) => {
+                    h.bool(true);
+                    h.value(e);
+                }
+                None => h.bool(false),
+            }
+        }
         match self.home {
             Some(s) => {
                 h.bool(true);

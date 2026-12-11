@@ -315,6 +315,12 @@ fn government_tables_load() {
     assert_eq!(g.colonists.colony[0], 1.1, "a pod lands 1.1 on a paradise");
     assert_eq!(g.colonists.colony[7], 0.35);
     assert_eq!(g.colonists.outpost[3], 0.05);
+    assert_eq!(g.leaders.hire_chance, [0.1, 0.03, 0.02, 0.01]);
+    assert_eq!(g.leaders.entourage.len(), 71);
+    let human = &g.leaders.entourage[0];
+    assert_eq!(human.name, "Human 1");
+    assert_eq!(human.modifiers.len(), 3);
+    assert_eq!((human.min_luck, human.max_luck), (50, 100));
     let atmo = g
         .tech
         .applications

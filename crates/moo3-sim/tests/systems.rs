@@ -997,3 +997,46 @@ fn task_forces_explore_what_they_reach() {
         }
     }
 }
+
+/// Entourage leaders: with the fixture's chances an empire hires leaders
+/// over a few turns, never the same one twice, and their modifiers join
+/// the empire's.
+#[test]
+fn empires_hire_entourage_leaders() {
+    use moo3_sim::{Controller, EmpireSetup, GameState};
+    let config = fleet_config();
+    let setups: Vec<_> = (0..2)
+        .map(|i| EmpireSetup {
+            name: format!("E{i}"),
+            controller: Controller::Human,
+            start: Default::default(),
+            race: 0,
+        })
+        .collect();
+    let mut s = GameState::with_empires(5, &config, &setups);
+    let rules = s.races.clone().unwrap();
+    assert_eq!(rules.leaders.entourage.len(), 3);
+    assert_eq!(rules.leaders.hire_per_mille, [500, 250, 125, 63]);
+    let mut seen = 0;
+    for _ in 0..40 {
+        s.advance_turn();
+        for e in &s.empires {
+            let ids: Vec<_> = e.entourage.iter().flatten().map(|x| x.leader).collect();
+            let mut d = ids.clone();
+            d.sort_unstable();
+            d.dedup();
+            assert_eq!(d.len(), ids.len(), "a leader twice");
+            let want: usize = ids
+                .iter()
+                .map(|&i| rules.leaders.entourage[usize::from(i)].modifiers.len())
+                .sum();
+            assert_eq!(e.leader_effects.len(), want);
+            seen += ids.len();
+        }
+    }
+    assert!(seen > 0, "nobody hired a leader in 40 turns");
+    // Each leader is hired at most once per empire.
+    for bits in &s.hired.0 {
+        assert_eq!(bits & !0b11, 0);
+    }
+}

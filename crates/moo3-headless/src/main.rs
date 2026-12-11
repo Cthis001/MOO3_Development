@@ -258,6 +258,16 @@ fn main() -> ExitCode {
                 "    explored: {explored} of {} stars",
                 state.galaxy.stars.len()
             );
+            if let Some(rules) = &state.races {
+                let names: Vec<_> = e
+                    .entourage
+                    .iter()
+                    .flatten()
+                    .filter_map(|l| rules.leaders.entourage.get(usize::from(l.leader)))
+                    .map(|r| r.name.as_str())
+                    .collect();
+                println!("    entourage: {}", names.join(", "));
+            }
         }
     }
     println!(
