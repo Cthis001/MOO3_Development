@@ -1,0 +1,157 @@
+# The economy turn: planets, regions and economy areas (plan item 3.6)
+
+These notes come from the decompiler output and disassembly of the GOG
+`moo3.exe`. No decompiled code is copied here. Fixed-point arithmetic is
+48.16 (see [`combat-and-columns.md`](combat-and-columns.md)). The tables are
+described in [`economy-tables.md`](economy-tables.md). Tags are the game's
+8-character modifier names (for example `MinprPop`). "Add" and "mul" mean
+the sum of a tag's additive modifiers and the product of its
+multiplicative ones (`0x418260`, `0x418440`; see
+[`economy-formulas.md`](economy-formulas.md)).
+
+This pass corrects one point in `economy-formulas.md`: an economy area's
+output is its **capacity** times its efficiency. Population enters through
+a staffing fraction that scales capacity, not as a worker count.
+
+## Where it runs
+
+"Aging the galaxy" (turn step 14) calls each empire's end-of-turn update
+(`tEmpire` slot 44, `0x6736f0`). It reaches planets in several ways:
+
+| Call | What it does to each planet |
+|---|---|
+| empire slot 70 (`0x6b5a10`) | planet slot 70 (`0x6ac820`): finished queue items are released |
+| `0x6b5010` | planet slot 44 (`0x699100`), the **planet turn** below |
+| empire slot 267 (`0x678b70`) | planet slot 308 (`0x6a38c0`): adds the planet's totals into the empire's |
+| empire slot 346 (`0x673dd0`) | planet slot 99 (`0x6b1430`): the climate class cache for each race |
+
+## The planet turn (`0x699100`)
+
+In order:
+
+1. A short counter at `+0x78` counts down.
+2. **Regions** (`0x6a5760`): each region's slot 65 (`0x6c12c0`) removes
+   destroyed economy areas and finished buildings. Then the planet removes
+   finished planet-wide buildings.
+3. **Population entries** (`0x6b5010` on the planet's list): each race's
+   population runs its slot `0xb0` (growth; see
+   [`population.md`](population.md)).
+4. **Military points** (`0x6a9780`): a ledger of seven short counters is
+   rebuilt from the `MaintAU` modifiers, the regions, buildings by kind
+   (`  Cost`) and the planet's system.
+5. **Unrest and morale totals** (`0x6a79e0`): four sub-totals
+   (`0x6a6cf0`, `0x6a72c0`, `0x6a7030`, `0x6a76f0`) summed into `+0x168`
+   and passed to the system.
+6. Two small limits (`0x6a65b0`) and a debt step (`0x6ad060`).
+
+## Jobs and staffing (planet slot 31, `0x6988e0`)
+
+- **Population** `P` is planet slot 19 (`0x698d70`): the sum of the
+  regions' populations.
+- **Jobs** `J` is planet slot 135 (`0x698770`): the `Employee` modifiers
+  plus each region's jobs (region slot `0xb0`).
+- **Staffing** `s`: 1 when there are at least as many people as jobs,
+  otherwise `P / J`. (When `P` is 0, everything is 0.)
+- **Unemployment** (`+0x48`): `(P - J) / P` times a planet value (slot
+  `0xa0`) when there are more people than jobs, else 0.
+- Every region gets `s` (region slot 83, `0x6bf960`), which passes it to
+  each of its economy areas (area slot 33 stores it at `+0x28`).
+
+## Region output (region slot 19, `0x6bec50`)
+
+Each region keeps up to three economy areas (`+0x64`, `+0x68`, `+0x6c`)
+and adds into a ledger that is then summed into the planet (`0x6b5ba0`).
+With the region's population `p` (`+0x10`) and the race's food record
+(`0x6cadb0`: `BioFood`, `MinFood` as fractions):
+
+| Ledger | Value |
+|---|---|
+| `+0x00` bio food needed | `p × BioFood` |
+| `+0x08` mineral food needed | `p × MinFood` |
+| (each area) | the area's output (below) |
+| `+0x28` minerals | `+= (MineralPerPop + MinprPop add) × p × MinprPop mul` |
+| `+0x20` bio goods | `+= (BioPerPop + BioprPop add) × p × BioprPop mul`, then `+= BioOutPt add × mul` |
+| `+0x30` research | `+= (ResearchPerPop + TTperPop add) × p × TTperPop mul` |
+| `+0x68` rare goods (integer) | `bio × BioDiversityMod[planet biodiversity] × EcoSystemMod[region ecosystem] × RareBioTune × BioHRare mul` plus `minerals × MineEfficiency[planet minerals] × RareMineralTune × MineRare mul`, each at least 0, truncated |
+| `+0xc8` pollution from mining | `minerals × PollutionPerMineral × Pollutio mul` |
+| `+0xc0` pollution from people | `p × (PollutionPerPop + PolprPop add) × PolprPop mul` |
+| `+0xd8` pollution absorbed | `(PolluAbs add, times p when positive, + EcoSystemMod PollutionAbsorbed[ecosystem]) × PolluAbs mul` |
+
+Then industry (region slot 71, `0x6bfc30`) runs each area's slot 30 against
+the planet's stock, adds cement (`(CementPerPop + CemprPop add) × p ×
+CemprPop mul`) to `+0x60`, turns it into points at `+0x68`
+(`IndustryAUperOutput` with the `CraftsMa` modifiers) and adds pollution
+from cement (`PollutionPerCementAU` × `Pollutio` mul) at `+0xd0`.
+
+## Economy areas
+
+Areas share one layout (`tDEA`): the type at `+0x08`, a destroyed flag at
+`+0x0c`, buildings at `+0x14`/`+0x18`, a bonus source at `+0x20`, the
+staffing at `+0x28`, and the last output at `+0x40`.
+
+### Capacity (slot 18)
+
+`cap = (BaseCapacity[type] + Cap add) × Cap mul × staffing`, plus a bonus
+(`0x66a790`) when asked and the area has one. The tags are `BioHaCap`,
+` MineCap`, `ManufCap`, `ReseaCap`. Where the result is clamped at 0
+differs by type, as in the original:
+
+- **Farm**: clamped, then the bonus added.
+- **Mine, industry**: the bonus added, then clamped.
+- **Research**: never clamped.
+
+### Efficiency (`0x669a70`)
+
+Given a starting efficiency `e` and the area's efficiency tag:
+
+1. `e = max(0, e + add)`, then `e ×= mul`.
+2. `e ×=` a region value (region slot 10).
+3. **Gravity**: the level is `GravityEffects[planet gravity][preferred
+   gravity]`. When it is above 0, `GravPen` add (as an integer) is added
+   and the result floored at 0. `e ×= GravityPenalties` row `Efficiency`
+   at that level.
+4. `e ×= UnrestPenalties[region unrest level]` (region slot 2).
+5. `e ×=` a region value (region slot 47), then a planet value (planet
+   slot 136).
+6. `e = max(0, e)`.
+
+### Output (slot 29)
+
+All are `capacity × efficiency`, added to the ledger:
+
+- **Farm** (`0x66ac50`): only when the planet's ring (planet sub-object
+  slot 23) is within `BioHRing` add + 4. `e` starts at
+  `FertilityEfficiency[fertility class]` (region slot 7). For classes
+  above 2 with `e` above 0, a terrain bonus `FertilityTerrainMod[species]
+  [terrain]` is added as an extra `BioHaEff +` modifier: halved for class
+  3, doubled for class 8. Output goes to bio goods (`+0x20`).
+- **Mine** (`0x66ddc0`): `e` starts at `MineEfficiency[mineral level]`
+  (region slot 6) times the region value of slot 10, which the efficiency
+  step then applies a second time; tag ` MineEff`. Output goes to minerals
+  (`+0x28`).
+- **Research** (`0x66ece0`): `e` starts at `BaseCapacity` row 2 for
+  research (10); tag `ReseaEff`. Output goes to research (`+0x30`).
+- **Industry** (`0x66cb40`): `e` starts at `BaseCapacity` row 2 for
+  industry (20); tag `ManufEff`. It stores `e` (`+0x40`) and capacity
+  (`+0x48`), then:
+  - the mineral rate `FactoryConversionRate[Minerals][ManuConv add]`
+    (`+0x50`); minerals wanted `= e × cap × rate / 10` go to `+0x18`;
+  - when the area has a second input (slot 44 above 0), the bio rate
+    `FactoryConversionRate[BioHarvest][ManuConB add]` and bio goods wanted
+    the same way, to `+0x10`.
+- **Industry, applied** (slot 30, `0x66cdb0`): minerals used are the wanted
+  amount capped by the planet's stock (`+0xb8`), rounded, and added to
+  `+0x88`. Output is `e × cap`, scaled by used / wanted when short, at
+  least 0. The bio input works the same against `+0xb0` into `+0x78`, and
+  adds its output too. The total goes to industry (`+0x60`).
+- Government, military and recreation areas have no output in slot 29;
+  their effects come through modifiers and tables.
+
+## Still open
+
+- The region values in slots 10 and 47 and the planet value in slot 136.
+- The planet value in slot `0xa0` used for unemployment.
+- What uses the ledger next: food (needs against bio goods and minerals)
+  and the planet's stocks.
+- The tag scopes passed to the modifier lookup (`0x667cb0`): planet,
+  empire and race sources, and which areas pass "include inactive".

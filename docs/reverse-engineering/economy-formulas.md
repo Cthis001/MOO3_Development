@@ -59,6 +59,10 @@ each other (they multiply, not add).
 
 ## Economy areas (DEAs)
 
+> **Update (plan item 3.6):** output is capacity times efficiency, with
+> population entering through a staffing fraction. See
+> [`economy-turn.md`](economy-turn.md).
+
 The DEA classes are `tFarmDEA`, `tMineDEA`, `tIndustryDEA`, `tResearchDEA`,
 `tGovDEA`, `tMilitaryDEA` and `tRecDEA`, all derived from `tDEA`. Their vtable
 slots line up, so slot 18 is always capacity and slot 29 always output.

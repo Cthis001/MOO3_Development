@@ -27,11 +27,11 @@ Most of the per-table globals sit in one block starting at `0x959848`.
 
 | Table | Read | Kind | Stored at | Notes |
 |---|---|---|---|---|
-| `MineralTerrainMod` | 21 rows × 3 terrains | integer | `0x9599d8`, `[row][terrain]` | the file has 20 rows; row 20 is 0 |
+| `MineralTerrainMod` | 21 rows × 3 terrains | integer | `0x9599d8`, `[species][terrain]` | the file has 20 rows; row 20 is 0 |
 | `MineEfficiency` | 6 columns | integer | `0x9599c0` | Very Poor to Ultra Rich: 1, 2, 3, 5, 8, 12 |
 | `EcoSystemMod` | 5 rows × 2 | decimal | `0x959970` | `RareHarvestVal`, `PollutionAbsorbed` |
 | `BioDiversityMod` | 5 rows | decimal | `0x959948` | `RareHarvestVal` |
-| `FertilityTerrainMod` | 21 rows × 3 terrains | integer | `0x959b28` | the file has 19 rows |
+| `FertilityTerrainMod` | 21 rows × 3 terrains | integer | `0x959b28`, `[species][terrain]` | the file has 19 rows |
 | `FertilityEfficiency` | 9 columns | decimal | `0x959ad8` | Toxic to Lush |
 | `PopulationReq` | 7 areas × 2 rows | decimal | `0x959848 + 16 × type` | by area type, 1 = Bioharvest; Spaceport not read |
 | `FactoryConversionRate` | 7 levels × 2 rows | decimal | `0x959ce8` | `Minerals`, `BioHarvest` |
