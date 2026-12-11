@@ -222,6 +222,15 @@ fn main() -> ExitCode {
                 overrun.iter().map(|p| p.overrun_total).sum::<i64>(),
                 overrun.iter().filter(|p| p.discovered).count()
             );
+            let fx = &e.tech.effects;
+            let tag = |t: &str| fx.add(moo3_sim::modifiers::Tag::new(t));
+            println!(
+                "    effects: {} entries; OverRsch {}, ReseaEff {}, ManuConv {}",
+                fx.0.len(),
+                tag("OverRsch"),
+                tag("ReseaEff"),
+                tag("ManuConv")
+            );
         }
     }
     println!(

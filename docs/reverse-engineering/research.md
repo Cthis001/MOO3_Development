@@ -301,8 +301,35 @@ The project gets state 3, and funding and rates go to 0. Then:
   6. Each share is added to that field's points so far (`0x55e2c0`, field
      `+18`), unless the field is the Antaran one. A field can gain its next
      level sooner this way.
-* The technology's effects go into the empire's modifiers (see
-  `government-unrest-research.md`; not ported yet).
+* The technology's effects go into the empire's modifiers (below).
+
+### What a finished technology gives (`0x55ec90`, the end)
+
+Technologies known at game start go through the same code (`0x55fdf0`
+sets the points to the cost and calls `0x55ec90`), so their effects count
+too.
+
+* **`Achieve` technologies** (87 in the shipped data): every `Tag_Values`
+  entry except `Cost`, `MinTurn`, `Employee`, `CollatSz`, `CollatDs` and
+  `CollatCl` is added to the empire's modifier list (empire slot `0x280`).
+  These are the economy and government effects: `ManuConv`, `OverProd`,
+  `OverRsch`, `ReseaEff`, `HFofGovt`, `MnMaxPop`, `mPopGrow`, spy values
+  and so on.
+* **Every other technology** (ship parts, buildings, ground units): its
+  `Global_Tags` are added the same way. Only ten have any (`DlayTech`).
+  Ground unit technologies also raise the empire's best known infantry
+  weapon, shield, armour and armour level (`GdWpInfo`, `GdShInfo`,
+  `GdAMInfo`, `GdALInfo`, rounded); not ported until ground combat is.
+* **`=` entries**: if the list already has an `=` entry of the same tag, no
+  new entry is added; the old one takes the new value if it is better. A
+  tag is better higher when its `UpOrDown` in `Modifiers.txt` (`Modifier
+  Scale`) is `+`, or when the tag is not listed (`0x418f90`); for `-` and
+  `!` lower is better. The entry also records which technology set it.
+
+Where the effects are read in our port: the economy turn adds them to the
+race's modifiers for every planet the empire owns, and the planet's
+research price level (slot 368) is `round(OverRsch)` from that list. The
+research scores (`TechOver`, `TechDisc`, `TechPosO`) read them too.
 
 ## What is ported (`crates/moo3-sim/src/research.rs`, `projects.rs`)
 
@@ -319,14 +346,21 @@ The project gets state 3, and funding and rates go to 0. Then:
   turn's progress, overruns, the discovery flag, completion and the bonus
   paid to the fields.
 * Slave oppression at game start. `TechOver`, `TechDisc` and `TechPosO`
-  modifiers come from the race's own list and its creativity pick; the
-  original reads the empire's whole modifier list, which also holds
-  government and technology modifiers.
+  modifiers come from the race's own list, its creativity pick and its
+  known technologies; the original's empire list also holds government
+  modifiers.
+* A known technology's effects, with the `=` rule, read by the economy
+  and by research.
 
 On real data (cluster galaxy, 300 turns), one empire has 16 projects that
-overran 21 times, adding 763 points of cost.
+overran 21 times, adding 763 points of cost. With technology effects in
+play, another empire's research at turn 300 is 341 points a turn instead of
+169, and its gross product 3818 instead of 2203: by then it knows
+`OverRsch` 1 and `ManuConv` 2.
 
-Not yet: a known technology's effects, the AI's slider nudges and funding
+Not yet: population growth and limits reading modifiers (`mPopGrow`,
+`MaxPop` and `MnMaxPop` are still neutral there, for the race's own too),
+ground unit levels, the AI's slider nudges and funding
 choices, the research orders a person gives, the per-field "highest level"
 counters, field dependencies (none in the shipped data), technologies given
 by events (`0x55d5a0`), and the Antaran win. Our random numbers come from

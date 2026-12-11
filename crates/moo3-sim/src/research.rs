@@ -11,6 +11,7 @@
 use moo3_core::{Fixed, GameRng, StableHash, StateHasher};
 use moo3_data::rules::research::ResearchTables;
 use moo3_data::rules::tech::TechTree;
+use moo3_data::rules::ModifierScale;
 
 use crate::projects::{App, AppRule, Requirement};
 
@@ -52,6 +53,8 @@ pub struct ResearchRules {
     pub applications: Vec<AppRule>,
     /// `Research.txt`: project costs, shares and overruns.
     pub tables: ResearchTables,
+    /// Tags where a lower `=` value is better (`Modifiers.txt`).
+    pub lower_better: std::collections::BTreeSet<crate::modifiers::Tag>,
 }
 
 /// The original's map order for an id.
@@ -67,7 +70,7 @@ fn map_key(id: &str) -> [u8; 8] {
 }
 
 impl ResearchRules {
-    pub fn new(tree: &TechTree, tables: &ResearchTables) -> Self {
+    pub fn new(tree: &TechTree, tables: &ResearchTables, scale: &ModifierScale) -> Self {
         let mut schools: Vec<SchoolRule> = tree
             .schools
             .iter()
@@ -112,6 +115,28 @@ impl ResearchRules {
                         level: u8::try_from(r.level).unwrap_or(u8::MAX),
                     })
                     .collect(),
+                effects: if a.class.trim() == "Achieve" {
+                    a.values
+                        .iter()
+                        .filter(|m| {
+                            !matches!(
+                                m.tag.trim(),
+                                "Cost"
+                                    | "MinTurn"
+                                    | "Employee"
+                                    | "CollatSz"
+                                    | "CollatDs"
+                                    | "CollatCl"
+                            )
+                        })
+                        .filter_map(crate::modifiers::Entry::from_data)
+                        .collect()
+                } else {
+                    a.global_modifiers
+                        .iter()
+                        .filter_map(crate::modifiers::Entry::from_data)
+                        .collect()
+                },
             })
             .collect();
         applications.sort_by_key(|a| map_key(&a.id));
@@ -121,6 +146,11 @@ impl ResearchRules {
             fields,
             applications,
             tables: tables.clone(),
+            lower_better: scale
+                .lower_better
+                .iter()
+                .map(|t| crate::modifiers::Tag::new(t))
+                .collect(),
         }
     }
 }
@@ -169,6 +199,9 @@ pub struct Research {
     /// By [`ResearchRules::applications`]: the empire's tech tree and its
     /// projects.
     pub apps: Vec<App>,
+    /// What the technologies it knows give the empire, in the order they
+    /// were learned.
+    pub effects: crate::modifiers::Modifiers,
 }
 
 impl StableHash for Research {
@@ -191,6 +224,10 @@ impl StableHash for Research {
         h.u64(self.apps.len() as u64);
         for a in &self.apps {
             h.value(a);
+        }
+        h.u64(self.effects.0.len() as u64);
+        for e in &self.effects.0 {
+            h.value(e);
         }
     }
 }
@@ -284,6 +321,7 @@ impl Research {
                 })
                 .collect(),
             apps: Vec::new(),
+            effects: crate::modifiers::Modifiers::default(),
         };
         r.allocate(rules, 0, true);
         r

@@ -280,6 +280,17 @@ fn government_tables_load() {
     assert_eq!(gov.slave_oppression.len(), gov.oppression.len());
     let r = install.rules().unwrap().game_rules().unwrap().research;
     assert_eq!(r.oppressometer, [1, 2, -3]);
+    let g = install.rules().unwrap().game_rules().unwrap();
+    assert!(g.modifier_scale.higher_is_better("ReseaEff"));
+    assert!(!g.modifier_scale.higher_is_better("Cost"));
+    let atmo = g
+        .tech
+        .applications
+        .iter()
+        .find(|a| a.type_id == "AtmoProc")
+        .unwrap();
+    assert_eq!(atmo.class, "Achieve");
+    assert_eq!(atmo.values.len(), 2);
     assert_eq!((r.discovery, r.overruns_mod), (76, 5));
     assert_eq!(r.fund_overrun, [0, 0, -3, -2, -1, 0, 10]);
     assert_eq!(r.project_overrun.len(), 8);

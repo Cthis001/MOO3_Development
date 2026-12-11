@@ -1,0 +1,9 @@
+Synthetic: which way each tag is better.
+
+TableStart	Modifier Scale
+ColumnHeadingsStart	UpOrDown	Scale Factor
+RowHeadingsStart
+FixEff	+	20
+FixCost	-	20
+FixNote	!	0
+TableEnd
