@@ -1976,6 +1976,7 @@ mod tests {
             troop_queue: Vec::new(),
             scans: Vec::new(),
             troops: Vec::new(),
+            event_effects: Vec::new(),
         };
         assert_eq!(militia(&p), 0);
         p.owner = Some(moo3_core::EmpireId(1));

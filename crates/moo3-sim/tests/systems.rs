@@ -2164,3 +2164,67 @@ fn real_spies() {
         assert!(spy.status != status::BENCH || spy.target == Some(b));
     }
 }
+
+#[test]
+fn real_events() {
+    use moo3_sim::events::Effect;
+    use moo3_sim::{Controller, EmpireSetup, GameState};
+    let Some(install) = moo3_data::Install::from_env() else {
+        eprintln!("skipped: set MOO3_INSTALL_DIR to a Master of Orion 3 install to run");
+        return;
+    };
+    let g = install.unwrap().rules().unwrap().game_rules().unwrap();
+    let ev = &g.events;
+    assert_eq!(ev.frequency, vec![20, 10, 6]);
+    assert_eq!(ev.turns_per_event(1), 10);
+    assert_eq!(ev.pgraph_mult, 5);
+    assert_eq!(ev.rows.len(), 48);
+    assert_eq!(ev.rows[0].name, "DriftingDebris");
+    let quake = ev.rows.iter().find(|r| r.name == "Earthquake").unwrap();
+    assert_eq!(
+        (quake.class.as_str(), quake.modifiers.as_str()),
+        ("EvCollat", "10,1")
+    );
+    assert_eq!(g.power.mods[3], moo3_core::Fixed::from_int(100));
+    assert_eq!(
+        g.power.units[5],
+        moo3_core::Fixed::from_ratio(7, 2).unwrap(),
+        "Battleoid"
+    );
+
+    let setups: Vec<_> = (0..4)
+        .map(|i| EmpireSetup {
+            name: format!("E{i}"),
+            controller: Controller::Ai,
+            start: moo3_sim::StartPreference::Inner,
+            race: 0,
+        })
+        .collect();
+    let mut config = fleet_config();
+    config.event_frequency = 2;
+    let mut s = GameState::with_empires(9, &config, &setups);
+    assert_eq!(s.events.setting, 2);
+    {
+        let races = std::sync::Arc::make_mut(s.races.as_mut().unwrap());
+        races.events = g.events.clone();
+        races.power = g.power.clone();
+    }
+    s.advance_turn();
+    let mut ranks = s.events.ranks[..4].to_vec();
+    ranks.sort_unstable();
+    assert_eq!(ranks[0], 1, "someone leads");
+    assert!(s.events.power[0] > moo3_core::Fixed::ZERO);
+    let mut seen = 0;
+    for _ in 0..30 {
+        s.advance_turn();
+        seen += s.events.active.iter().filter(|e| e.first).count();
+        for e in &s.events.active {
+            assert!(e.row > 0, "the first row never comes");
+            if let Effect::Empire(m) = &e.effect {
+                let fx = &s.empires[e.empire.0 as usize].event_effects;
+                assert!(m.iter().all(|x| fx.contains(x)) || !e.first);
+            }
+        }
+    }
+    assert!(seen > 3, "{seen} events in 30 turns");
+}

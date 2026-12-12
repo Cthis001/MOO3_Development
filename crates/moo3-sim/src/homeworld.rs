@@ -54,6 +54,8 @@ pub struct RaceRules {
     /// The Orion Senate (`OrionSenate`).
     pub senate: moo3_data::rules::SenateRules,
     pub spies: moo3_data::rules::SpyRules,
+    pub events: moo3_data::rules::EventRules,
+    pub power: moo3_data::rules::PowerRules,
 }
 
 // The race table's food columns are `f64`, but nothing compares them in a
@@ -88,6 +90,8 @@ impl RaceRules {
             diplomacy: rules.diplomacy.clone(),
             senate: rules.senate.clone(),
             spies: rules.spies.clone(),
+            events: rules.events.clone(),
+            power: rules.power.clone(),
         })
     }
 
@@ -281,7 +285,8 @@ pub(crate) fn grow(
         else {
             continue;
         };
-        let mods = info.modifiers(effects);
+        let mut mods = info.modifiers(effects);
+        mods.0.extend_from_slice(&planet.event_effects);
         let limit = info.limit_with(tables, planet, &mods);
         let class = climate_class(tables, &planet.body, info.habitability);
         let food = crate::economy::food_share(
@@ -376,7 +381,8 @@ pub(crate) fn produce(
         let Some(info) = rules.race(empire.race) else {
             continue;
         };
-        let mods = info.modifiers(empire.effects);
+        let mut mods = info.modifiers(empire.effects);
+        mods.0.extend_from_slice(&planet.event_effects);
         // Planet slot 45 runs at the start of the turn (empire slot 76),
         // on last turn's figures. The price level is slot 368: the
         // `OverRsch` research achievements, rounded.

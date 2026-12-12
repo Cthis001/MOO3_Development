@@ -26,6 +26,7 @@ pub mod streams {
     pub const BOMBARD: u64 = 6;
     pub const DIPLOMACY: u64 = 7;
     pub const SPIES: u64 = 8;
+    pub const EVENTS: u64 = 9;
 }
 
 /// The steps of a turn, in the order they run. Mirrors the original's
@@ -91,7 +92,7 @@ pub struct Rejected {
 
 /// The subsystem parts of [`StateHash`], in hash order. The network layer
 /// decodes part names against this list.
-pub const HASH_PARTS: [&str; 10] = [
+pub const HASH_PARTS: [&str; 11] = [
     "header",
     "galaxy",
     "empires",
@@ -102,6 +103,7 @@ pub const HASH_PARTS: [&str; 10] = [
     "diplomacy",
     "senate",
     "spies",
+    "events",
 ];
 
 /// Hash of the whole game state plus one per subsystem and one per empire,
@@ -161,6 +163,8 @@ pub struct GameState {
     pub senate: crate::senate::Senate,
     /// Every empire's intelligence office.
     pub spies: crate::spies::Spies,
+    /// Random events under way and the power ranking.
+    pub events: crate::events::Events,
     /// Random numbers drawn by the last turn, or by setting up the game.
     /// Two machines that draw a different count have diverged even if
     /// the state still matches.
@@ -205,6 +209,7 @@ impl GameState {
                 entourage: [None; crate::leaders::PLACES],
                 leader_effects: Vec::new(),
                 law_effects: Vec::new(),
+                event_effects: Vec::new(),
                 ruler: None,
                 deputy: None,
                 troop_pool: Vec::new(),
@@ -293,6 +298,10 @@ impl GameState {
             diplomacy: Default::default(),
             senate,
             spies: Default::default(),
+            events: crate::events::Events {
+                setting: config.event_frequency,
+                ..Default::default()
+            },
             draws: 0,
         };
         // The senate opens (`0x5c1000`): its members make contact.
@@ -304,6 +313,8 @@ impl GameState {
                 &parties,
             );
         }
+        // The first power snapshot (`0x4c62d0` calls `0x6b9750`).
+        state.snapshot_power();
         state.draws = moo3_core::rng::draws().wrapping_sub(first_draw);
         state
     }
@@ -365,6 +376,8 @@ impl GameState {
 
     /// Production, growth and research; only growth so far.
     fn age_galaxy(&mut self) {
+        // Random events come before the empires' turns (`0x6baba0`).
+        self.random_events();
         for e in self.empires.iter_mut().filter(|e| e.alive) {
             crate::ground::regroup_pool(&mut e.troop_pool);
         }
@@ -413,6 +426,14 @@ impl GameState {
                 crate::leaders::age(&mut e.entourage);
                 e.leader_effects = crate::leaders::modifiers(&rules.leaders, &e.entourage);
                 e.law_effects = self.senate.law_effects(&rules.senate, e.id);
+                // Then the events' (`0x6baf20`).
+                e.event_effects = crate::events::empire_effects(&self.events, e.id);
+            }
+            for (star, system) in self.galaxy.systems.iter_mut().enumerate() {
+                for p in system.iter_mut().flat_map(|s| &mut s.planets) {
+                    let at = (moo3_core::StarId(star as u32), p.orbit);
+                    p.event_effects = crate::events::planet_effects(&self.events, at);
+                }
             }
             let effects: Vec<Vec<crate::modifiers::Entry>> =
                 self.empires.iter().map(Empire::effects).collect();
@@ -519,6 +540,82 @@ impl GameState {
         self.fog
             .explore_with_task_forces(&mut self.galaxy, &self.fleets);
         self.diplomacy_turn();
+        // The statistics after the relations (`0x6b9750`).
+        self.snapshot_power();
+    }
+
+    /// Each empire's planets, in the order the empire lists them.
+    fn planet_lists(&self) -> Vec<Vec<(moo3_core::StarId, u8)>> {
+        let mut out = vec![Vec::new(); self.empires.len()];
+        for (star, system) in self.galaxy.systems.iter().enumerate() {
+            for p in system.iter().flat_map(|s| &s.planets) {
+                if let Some(list) = p.owner.and_then(|o| out.get_mut(o.0 as usize)) {
+                    list.push((moo3_core::StarId(star as u32), p.orbit));
+                }
+            }
+        }
+        out
+    }
+
+    /// `0x6b9750`: every empire's power and place.
+    fn snapshot_power(&mut self) {
+        let Some(rules) = self.races.clone() else {
+            return;
+        };
+        let mut holdings: Vec<Option<crate::events::Holdings>> = self
+            .empires
+            .iter()
+            .map(|e| {
+                let mut h = crate::events::Holdings {
+                    treasury: e.treasury,
+                    ..Default::default()
+                };
+                for t in e.troop_pool.iter().flatten() {
+                    if let Some(n) = h.units.get_mut(t.rows.kind) {
+                        *n += 1;
+                    }
+                }
+                Some(h)
+            })
+            .collect();
+        for p in self
+            .galaxy
+            .systems
+            .iter()
+            .flatten()
+            .flat_map(|s| &s.planets)
+        {
+            if let Some(Some(h)) = p.owner.and_then(|o| holdings.get_mut(o.0 as usize)) {
+                for r in &p.body.regions {
+                    h.population += r.population;
+                }
+            }
+        }
+        crate::events::snapshot(&mut self.events, &rules.power, &holdings);
+    }
+
+    /// `0x6baba0`: the events under way take their turn, then new ones.
+    fn random_events(&mut self) {
+        let Some(rules) = self.races.clone() else {
+            return;
+        };
+        let mut rng = GameRng::stream(self.seed, &[u64::from(self.turn) + 1, streams::EVENTS, 0]);
+        let planets = self.planet_lists();
+        let mut events = std::mem::take(&mut self.events);
+        let mut host = EventHost {
+            state: self,
+            rules: &rules,
+        };
+        crate::events::tick(&mut events, &planets, &mut host, &mut rng);
+        let planets = self.planet_lists();
+        let alive: Vec<bool> = self.empires.iter().map(|e| e.alive).collect();
+        let world = crate::events::World {
+            rules: &rules.events,
+            alive: &alive,
+            planets: &planets,
+        };
+        crate::events::strike(&mut events, &world, &mut rng);
+        self.events = events;
     }
 
     /// Who has met whom, then the relations' turn (`0x5be770`, after the
@@ -1462,6 +1559,7 @@ impl GameState {
             (HASH_PARTS[7], stable_hash(&self.diplomacy)),
             (HASH_PARTS[8], stable_hash(&self.senate)),
             (HASH_PARTS[9], stable_hash(&self.spies)),
+            (HASH_PARTS[10], stable_hash(&self.events)),
         ];
         let mut h = StateHasher::new();
         for (name, v) in &parts {
@@ -1542,4 +1640,99 @@ fn check_slider(v: u8) -> Result<(), Rejection> {
         return Err(Rejection::Invalid("sliders are 0 to 100".into()));
     }
     Ok(())
+}
+
+/// What a random event's turn reaches into: the struck empire's research
+/// and its planets.
+struct EventHost<'a> {
+    state: &'a mut GameState,
+    rules: &'a RaceRules,
+}
+
+impl EventHost<'_> {
+    fn scores(&self, e: &Empire) -> crate::projects::Scores {
+        let mut mods = self
+            .rules
+            .race(e.race)
+            .map(|i| tech_modifiers(i.race))
+            .unwrap_or_default();
+        mods.0.extend(e.effects());
+        let tag = |t: &str| mods.add(crate::modifiers::Tag::new(t));
+        crate::projects::Scores {
+            seed: self.state.seed,
+            empire: e.id.0,
+            slave_oppression: e.slave_oppression,
+            over: tag("TechOver"),
+            disc: tag("TechDisc"),
+            pos: tag("TechPosO"),
+        }
+    }
+
+    fn planet_mut(&mut self, at: (moo3_core::StarId, u8)) -> Option<&mut crate::system::Planet> {
+        self.state
+            .galaxy
+            .systems
+            .get_mut(at.0 .0 as usize)
+            .and_then(|s| s.as_mut())
+            .and_then(|s| s.planets.iter_mut().find(|p| p.orbit == at.1))
+    }
+}
+
+impl crate::events::Host for EventHost<'_> {
+    fn reach(&self, empire: EmpireId, allowance: i64) -> Vec<usize> {
+        self.state.empire(empire).map_or_else(Vec::new, |e| {
+            crate::projects::within_reach(&self.rules.research, &e.tech, allowance)
+        })
+    }
+
+    fn complete(&mut self, empire: EmpireId, app: usize) {
+        let Some(scores) = self.state.empire(empire).map(|e| self.scores(e)) else {
+            return;
+        };
+        if let Some(e) = self.state.empire_mut(empire) {
+            crate::projects::complete_now(&self.rules.research, &mut e.tech, app, &scores);
+        }
+    }
+
+    fn sabotage(&mut self, empire: EmpireId, app: usize) {
+        if let Some(e) = self.state.empire_mut(empire) {
+            crate::projects::sabotage(&mut e.tech, app);
+        }
+    }
+
+    fn regions(&self, at: (moo3_core::StarId, u8)) -> usize {
+        self.state
+            .galaxy
+            .systems
+            .get(at.0 .0 as usize)
+            .and_then(|s| s.as_ref())
+            .and_then(|s| s.planets.iter().find(|p| p.orbit == at.1))
+            .map_or(0, |p| p.body.regions.len())
+    }
+
+    /// Region slot 64: only the people's part is ported (no buildings),
+    /// as for bombardment.
+    fn collateral(&mut self, at: (moo3_core::StarId, u8), region: usize, strength: i64) {
+        let owner = self
+            .planet_mut(at)
+            .and_then(|p| p.owner)
+            .and_then(|o| self.state.empire(o))
+            .map(|e| (e.race, e.effects()));
+        let rules = self.rules;
+        let Some(planet) = self.planet_mut(at) else {
+            return;
+        };
+        let limits = owner
+            .and_then(|(race, fx)| {
+                rules
+                    .race(race)
+                    .map(|i| i.region_limits(&rules.population, planet, &i.modifiers(&fx)))
+            })
+            .unwrap_or_default();
+        let max = limits.get(region).copied().unwrap_or(Fixed::ONE);
+        if let Some(r) = planet.body.regions.get_mut(region) {
+            let strength = u32::try_from(strength.max(0)).unwrap_or(0);
+            r.population = crate::ground::bombard_population(r.population, max, strength);
+        }
+    }
 }

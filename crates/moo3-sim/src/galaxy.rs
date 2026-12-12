@@ -71,6 +71,9 @@ pub struct GalaxyConfig {
     /// Starting ships and the task-force rules; without them empires
     /// start with no ships.
     pub fleet: Option<Arc<crate::fleet::FleetRules>>,
+    /// The "random events" setting (`0x9c711b`): which `Frequency` row
+    /// of `RandomEvents.txt` to use, 0 to 2; 1 by default.
+    pub event_frequency: u8,
 }
 
 impl Default for GalaxyConfig {
@@ -102,6 +105,7 @@ impl Default for GalaxyConfig {
             start: HomeworldSelection::default(),
             races: None,
             fleet: None,
+            event_frequency: 1,
         }
     }
 }
@@ -159,6 +163,7 @@ impl GalaxyConfig {
             start: HomeworldSelection::default(),
             races: None,
             fleet: None,
+            event_frequency: 1,
         })
     }
 }

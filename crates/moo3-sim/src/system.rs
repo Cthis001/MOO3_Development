@@ -119,6 +119,9 @@ pub struct Planet {
     /// Ground forces here, every empire's, in the order they came
     /// (planet slot `0x39c`).
     pub troops: Vec<crate::ground::GroundForce>,
+    /// What random events do to it this turn (set from the events each
+    /// turn; not hashed, the events are).
+    pub event_effects: Vec<crate::modifiers::Entry>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -452,6 +455,7 @@ impl StarSystem {
                 troop_queue: Vec::new(),
                 scans: Vec::new(),
                 troops: Vec::new(),
+                event_effects: Vec::new(),
             });
         }
         Some(system)
@@ -652,6 +656,7 @@ impl Planet {
             troop_queue: Vec::new(),
             scans: Vec::new(),
             troops: Vec::new(),
+            event_effects: Vec::new(),
         }
     }
 }

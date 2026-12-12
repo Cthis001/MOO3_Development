@@ -1,0 +1,122 @@
+# Random events and the power ranking
+
+Plan item 5.6, first part. The port is in `crates/moo3-sim/src/events.rs`,
+the tables in `crates/moo3-data/src/rules/events.rs`. The notes are in our
+own words; no decompiled code is kept in the repo.
+
+## Pass 53: random events (`0x6baba0`)
+
+### The tables (`0x6ba4c0`, `RandomEvents.txt`)
+
+The `RandomEvents` table is read by column name, a `0x28`-byte record a
+row: `Good` (`+0`, must read as 0 or 1), `Deck` (`+4`, 0 to 2, never used
+after), `Duration` as `NdS` (`+8` dice, `+0xc` sides, split at the `d`
+and read with `atoi`), `LotteryBalls` (`+0x10`), `Class` (`+0x18`, an
+8-character tag), `Modifiers` (`+0x20`, with every quote and space taken
+out) and `Sitrep`. A row whose `Good`, `Deck`, `Duration`,
+`LotteryBalls` or `Class` cell is missing or does not read is left out;
+all 48 shipped rows load.
+
+`Frequency` gives turns per event per empire for each value of the game's
+"random events" setting (`0x9c711b`, set by the new-game screen's
+`06A_`, `06B_`, `06C_` buttons; 1 by default): 20, 10 and 6. `0x6bb040`
+copies the row into `0x92c2a8`, keeping 5 when the setting is past the
+table. `Misc` gives `pGraphMult` (`0x92c2a0`) and `IFPMult` (`0x92c2a4`,
+never read), both 5 unless the table says.
+
+### A turn of events
+
+The aging step (`0x4ac190`) calls `0x6baba0` before the empires' turns.
+
+1. **Events under way**, last first: each runs its effects' slot 4 (with
+   its "first turn" flag, which only the reports read; the flag is then
+   cleared), loses a turn, and is deleted at none left.
+2. **How many new ones** (`0x6bb140`): for each slot in the game a roll of
+   `[0, turns per event)`; each 0 is an event.
+3. **For each new event**, from the galaxy's generator:
+   * the empire: a roll of `[0, players)`, counted along the slots in the
+     game;
+   * good or bad (`0x6bb0a0`): an empire not in the game gets good luck.
+     Otherwise, with `rank` its place in the last power snapshot (1 for
+     the strongest), `x = (2 rank - players - 1) x pGraphMult`, `p = 10^8
+     / (|x| + 20)` and a roll `r` of `[0, 10^7)`: when `x < 0` the event
+     is good if `r < p`, otherwise if `r >= p`. At the middle of the
+     table it is even; the leaders mostly get bad events and the
+     stragglers good ones;
+   * the row: the rows of that luck, walked from the last row down to the
+     second (the first row, `DriftingDebris`, can never come), their
+     balls summed as they go; a roll of `[0, total)` picks the first
+     whose running sum is above it, or the last. No row of that luck
+     ends the turn's events;
+   * the effect, made by its class (`0x67eac0`, a table of 20 classes at
+     `0x9274d8`; an unknown class makes no event, though its rolls were
+     made) and reading the row's `Modifiers` (slot 7);
+   * the duration: N rolls of `[0, S)` plus 1 each, or just N when S is 1;
+   * the target (event slot 3, effects' slot 6 and slot 9): the empire,
+     or for planet modifiers one of its planets, a roll of `[0,
+     planets)`.
+4. Later in the aging step (`0x4ac140`, after the senate's laws) every
+   event's effects apply their modifiers (slot 5) for this turn.
+
+So an event lasting one turn applies its modifiers on the turn it
+strikes and ends at the start of the next; research and collateral
+effects act in step 1, the turn after they strike.
+
+### The classes used
+
+| Class | Effect | What it does |
+|---|---|---|
+| `EvEmpMod` | `tEmpireModifiersEffect` | Its modifiers on the empire each turn. Modifiers read as comma-separated items, each rolled (`0x418560`: a `(low:high)` range never rolls `high`) |
+| `EvPltMod` | `tPlanetModifiersEffect` | Its modifiers on the planet picked when it struck |
+| `EvLdrMod` | `tLeaderModifiersEffect` | `M;LeadLuck-=100`: the part after `;` read as modifiers for a leader the empire picks (slot 322). That slot looks over the four entourage places but always returns none, so the event does nothing |
+| `EvResApp` | `tResearchEffect` | That many times: the empire's projects shown or being researched and not known (`0x55bd10` with an allowance of 5 for the first field), a roll among them, and the pick completes at once (`0x55fdf0`, with the completion bonus if it overran) |
+| `EvResSab` | `tResearchSabotageEffect` | The same with an allowance of 1, and the pick costs half as much again (`0x55fd80`) |
+| `EvCollat` | `tCollateralDamageEffect` | `strength,class`: one of the empire's planets (a roll), one of its regions (a roll), and the region's collateral damage (region slot 64) with that strength, as in a bombardment |
+
+Region slot 64 (`0x6c0620`) is described in `ground-combat.md`; with no
+buildings in the port only its toll on the region's people is ported.
+The other classes (sector, system, building, ship, ground unit,
+technology and leader effects) are never used by the shipped table and
+are not ported.
+
+### Not ported
+
+The reports (sitreps), and the parts of collateral damage that need
+buildings.
+
+## Pass 53: the power ranking (`0x6b9750`)
+
+At the end of the aging step, after diplomacy (and once when the game is
+set up, `0x4c62d0`), a `tPowerGraphEntry` snapshot is added to the list
+at `[0x9d9148] +0x44`; `0x6b9cf0` returns the newest. Per slot it keeps
+the power (`+8`), the place (`+0x108`), the fields' average level
+(`+0x128`), the planet count (`+0x148`), the planets' average region
+count (`+0x1c8`) and a planet sum (`+0x1e8`). The contact history in the
+same function is described in `diplomacy.md`.
+
+**Place** (`0x6ba140`): one more than the number of the 32 slots with
+strictly more power (an empty slot has 0).
+
+**Power** (`tEmpire` slot 255, `0x67bf30`), with `PowerGraph.txt`
+(`0x6b9ed0`; `PowerGraphMods` into `0x97ee50`, the `UnitValues` `Own`
+column into `0x9c5f08`, a missing cell reading as 1):
+
+* people: from each planet's regions, those of the empire's race count
+  `RacePopMult` (4), of its species too `SpeciesPopMult` (2) more,
+  others `NonRacePopMult` (1);
+* the three schools `PS`, `EN` and `MC`: the level needed byte (`+0x11`)
+  of the empire's record (not ported: the port does not keep it);
+* the treasury over `TreasuryDiv` (100);
+* the sizes of its ships (`+0x488`, `+0x49c`, `+0x4ac`, counted by slot
+  112; not ported);
+* its ground units by type, summed from three tallies (`+0x3d4`,
+  `+0x400`, `+0x42c`; slot 112 counts the units in the empire's pool
+  into the last two): the chain multiplies the running total by each
+  type's value instead of each count by its own, `(((((n0 u1 + n1) u2 +
+  n2) u3 + n3) u4 + n4) u5 + n6 + n7 + n10) u6` (Infantry to Battleoid,
+  then Support; ported as read, with the pool);
+* planet shields and bases (the sectors' slots 55 and 58, times the last
+  two values; not ported, no buildings).
+
+The rankings also settle ties in the senate and feed the spies' risk
+(both still read none in the port).

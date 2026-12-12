@@ -13,6 +13,7 @@
 pub mod combat;
 pub mod dea;
 pub mod diplomacy;
+pub mod events;
 pub mod fleet;
 pub mod galaxy;
 pub mod government;
@@ -43,6 +44,7 @@ use crate::sheet::Spreadsheet;
 pub use combat::CombatRules;
 pub use dea::DeaTables;
 pub use diplomacy::DiplomacyRules;
+pub use events::{EventRules, PowerRules};
 pub use fleet::{Colonists, StartingShips, TaskForceRules};
 pub use galaxy::GalaxyConfiguration;
 pub use government::GovernmentTables;
@@ -148,6 +150,7 @@ impl RuleSet {
 
     /// Build every typed view.
     pub fn game_rules(&self) -> Result<GameRules> {
+        let (events, power) = events::load(self)?;
         Ok(GameRules {
             galaxy_configurations: galaxy::load(self)?,
             star_lanes: star_lane::load(self)?,
@@ -172,6 +175,8 @@ impl RuleSet {
             diplomacy: diplomacy::load(self)?,
             senate: senate::load(self)?,
             spies: spies::load(self)?,
+            events,
+            power,
         })
     }
 }
@@ -228,6 +233,10 @@ pub struct GameRules {
     pub senate: SenateRules,
     /// Spies: training, skills and the dice of their missions.
     pub spies: SpyRules,
+    /// Random events (`RandomEvents.txt`).
+    pub events: EventRules,
+    /// What counts toward an empire's power (`PowerGraph.txt`).
+    pub power: PowerRules,
 }
 
 /// `-1` is the tables' "not set" marker.
