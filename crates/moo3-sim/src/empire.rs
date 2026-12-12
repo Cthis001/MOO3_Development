@@ -81,6 +81,10 @@ pub struct Empire {
     /// What the entourage does (kept with the empire so every read of
     /// its modifiers sees it).
     pub leader_effects: Vec<crate::modifiers::Entry>,
+    /// The ruler (empire job of kind `0x2c`, empire `+0x20`).
+    pub ruler: Option<crate::leaders::Ruler>,
+    /// The plain leader in the empire's job of kind `0x2b` (`+0x238`).
+    pub deputy: Option<crate::leaders::PlainLeader>,
 }
 
 impl Empire {
@@ -116,6 +120,20 @@ impl StableHash for Empire {
                 }
                 None => h.bool(false),
             }
+        }
+        match &self.ruler {
+            Some(r) => {
+                h.bool(true);
+                h.value(r);
+            }
+            None => h.bool(false),
+        }
+        match &self.deputy {
+            Some(d) => {
+                h.bool(true);
+                h.value(d);
+            }
+            None => h.bool(false),
         }
         match self.home {
             Some(s) => {

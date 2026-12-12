@@ -56,13 +56,78 @@ random stream and hire if the roll is below `round(chance × 1000)` (slot
 slot 24, `0x68e9e0`, through `tEntourageLeaderEffect`). The port adds them
 to the empire's technology modifiers wherever those are read.
 
-## Main leaders
+## Jobs
 
-`0x6908f0` makes a `tLeaderMain` for a job: it rolls, by weights from the
-personality tables, a type (9), nature (8), priority (11) and style (7),
-and an ability and clout (11 each), from the empire's species,
-government, social state and oppression (`0x6916b0`, weights summed by
-`0x691620` and `0x691660`); a name from the race's name lists; and four
-stats, each the sum of five rolls of 1 to 20 (`0x690350`). `LeadLuck` and
-`LeadAbil` modifiers change luck and ability (slot 25, `0x68f3c0`). Not
-ported yet.
+A job's id (`0x68fbe0`) packs the empire (bits 26 to 31), the job's
+class (bits 23 to 25, from the table at `0x929798` by kind) and a detail
+(the planet, sector or slot). `0x68fb70` turns the class into the job
+kind that picks a leader's ability table: classes 0 to 3 are Admin, 6
+HallsofPower, 4 Diplomatic, 5 Military.
+
+The empire makes its jobs when it is set up (`0x6714a0`): the ruler
+(kind `0x2c`, class 4, at `+0x20`), kind `0x2b` (`+0x238`), `0x27`, six
+from the list at `0x9262e0` (`0x26 0x21 0x14 0x12 0x05 0x03`), `0x25`,
+`0x1b` and `0x1c`. Planets (`0x693690`, kinds 7, `0x15`, `0x17`), task
+forces, sectors and systems make theirs.
+
+A job fills itself on messages (job slot 5, `0x68f9b0`): `0x52` rolls a
+ruler from the message's three seeds (`0x6908f0`), `0x53` makes a plain
+leader (`0x6907f0`), `0x2c` copies one, `0x0e` drops its leader.
+
+## Rulers
+
+Every empire's AI (`tAIEmpire`, made for people too) checks its jobs in
+its turn (`0x61e0b0`):
+
+- **No ruler:** it sends order 82 (`0x61e120`) to the ruler's job with
+  three seeds, each 1 to 255 from the AI's random stream (`0x9d8ec8`).
+- **Nobody in job `0x2b`:** it sends order 83 (AI slot 2, `0x61b190`).
+
+**Rolling a ruler** (`0x6908f0`). With any seed above 0, the leader
+stream (`0x95f908`) is reseeded from them. The weights read the job's
+context (`0x6916b0`): its kind, and its empire's species family (`+0x80`),
+government (`+0x90`) and oppression (`+0x200`). The social state is
+always the first column (`-3`).
+
+1. Type, nature, priority and style each come from a weighted pick
+   (`0x690730`, `0x690390`): a roll of 1 to the total, landing in the
+   option whose running total passes it. An option's weight
+   (`0x691620`) is its `…Base` column for the species, plus its
+   `…ModGov` column for the government, `…ModSocState` column 0 and
+   `…ModOppressLeader` column for the oppression; at least 1. Columns
+   are read by position, so `PersTypeModGov`'s two extra columns
+   (`Kin-based`, `Group-based`) shift its governments by two.
+2. Ability is a weighted pick over levels 0 to 10 (`0x690790`); a level's
+   weight (`0x691660`) is `AbilityBase`, plus the government's column in
+   the job kind's `AbilityModGov…` table, plus the social state and
+   oppression columns; at least 1.
+3. Clout is rolled the same way and dropped.
+4. The names are drawn from `wsLeaderNames.txt` by a syllable generator
+   (`tAINameGenerator`, `0x63eb00` and `0x63ed20`) on the same stream.
+   Not ported yet; the port makes no draws here.
+5. Ambition (`+0x9d`), loyalty (`+0x9e`), luck (`+0x06`) and persuasion
+   (`+0x9c`), each the sum of five rolls of 1 to 20 (`0x690350`).
+
+A ruler never ages (its slot 27 always keeps it). `LeadAmbi`, `LeadLoya`,
+`LeadLuck`, `LeadAbil` and `LeadPers` modifiers change those stats (slot
+25, `0x68f0d0`); other modifiers given to a ruler join its own list,
+which it applies to its job's owner (slot 24, `0x68ee60`). Nothing gives
+a ruler modifiers yet in the port.
+
+**Plain leaders** (`tLeaderFB`, `0x6907f0`): ability is the level with
+the highest weight (the first on a tie), luck is 50, and nothing is
+rolled. Job `0x2b` reads the Admin table.
+
+The port runs the AI's check for every empire at the start of each turn,
+so every empire has a ruler and a plain leader from its first turn. The
+seeds come from the port's own stream, and the ruler's rolls from a
+stream started from the seeds.
+
+## Leader stats tables
+
+`LeaderBonus.txt` (`0x691710`) has `LeaderStats` (43 personality
+columns by 26 rows of diplomacy and research effects), `StyleChangeUp`
+and `StyleChangeDown` (read by `0x6919b0`, which rolls whether a change
+in luck moves the style), and `LeaderStatMults`. No reader of
+`LeaderStats` or `LeaderStatMults` was found besides the loader; the
+diplomacy pass (5.3) should look again.

@@ -15,3 +15,33 @@ Alpha	LEADER	DESC1	PicA	"ReseaEff*=1.5,gTaxColl*=.5"	icon	U1					0	0	10	20
 Beta	LEADER	DESC2	PicB	"ManufEff*=2"	icon	U2					1	0	5	6
 Gamma	LEADER	DESC3	PicC	"FoodEff+=1"	icon	U3
 TableEnd
+
+TableStart	PersTypeBase
+ColumnHeadingsStart	A	B
+RowHeadingsStart
+Plain	3	1
+Bold	-2	4
+TableEnd
+
+TableStart	PersTypeModGov
+ColumnHeadingsStart	Unique	Despot
+RowHeadingsStart
+Plain	1	2
+Bold	0	5
+TableEnd
+
+TableStart	AbilityBase
+ColumnHeadingsStart	Base
+RowHeadingsStart
+0	1
+1	6
+2	1
+TableEnd
+
+TableStart	AbilityModGovDiplomatic
+ColumnHeadingsStart	Unique	Despot
+RowHeadingsStart
+0	0	0
+1	0	-9
+2	0	3
+TableEnd

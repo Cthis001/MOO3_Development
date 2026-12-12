@@ -321,6 +321,11 @@ fn government_tables_load() {
     assert_eq!(human.name, "Human 1");
     assert_eq!(human.modifiers.len(), 3);
     assert_eq!((human.min_luck, human.max_luck), (50, 100));
+    assert_eq!(g.leaders.kind[1].name, "Evil");
+    assert_eq!(g.leaders.kind[1].weights[..3], [4, 1, 3]);
+    assert_eq!(g.leaders.nature[0].name, "Garden Variety");
+    assert_eq!(g.leaders.style.len(), 7);
+    assert_eq!(g.leaders.ability[5].weights[0], 14);
     let atmo = g
         .tech
         .applications
