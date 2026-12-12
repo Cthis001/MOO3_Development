@@ -5,9 +5,11 @@
 * **Waiting to merge, in order:**
   1. PR 64, branch `claude/auto-resolve`: provisional auto-resolve of a battle (`moo3_sim::battle::resolve`).
   2. Branch `claude/find-battles` (pushed, no PR yet; stacked on `claude/auto-resolve`): find battles each turn, then fight them in the turn's space combat step, with designs carrying their combat weapons and defenses.
-* **To resume once CI runs:** `gh run rerun <run id>` on PR 64, merge when all four checks pass on its head, then rebase `claude/find-battles` onto main (`git rebase --onto main <old PR 64 head> claude/find-battles`), open its PR and merge the same way.
-* **Provisional parts of 5.1:** one engagement distance (4500) for every shot, three-minute time limit, random targets, planets do not fight, every pair of different empires is hostile (no diplomacy yet). The original's ship placement, movement and AI targeting (`tSCAI_*`) are not decoded. Notes in `docs/reverse-engineering/combat-and-columns.md` (passes 12 to 17).
-* **Still open in 5.1:** missiles and fighters, planets in combat, movement and targeting. Then 5.2 onward, and 4.8 (played battles in multiplayer).
+  3. Branch `claude/missiles` (stacked on `claude/find-battles`): missile racks launch, missiles fly and fire their warhead.
+  4. Branch `claude/fighters` (stacked on `claude/missiles`): fighter bays launch fighters every 90 seconds; fighters fight and can be shot down.
+* **To resume once CI runs:** `gh run rerun <run id>` on PR 64 and merge when all four checks pass on its head. Then for each branch in order: rebase it onto main (`git rebase --onto main <previous branch's old head> <branch>`), open its PR, wait for green, merge. Because each branch includes the ones before it, merging only the last branch's PR (rebased onto main after PR 64) also works and saves CI runs.
+* **Provisional parts of 5.1:** one engagement distance (4500) for every shot, three-minute time limit, random targets, planets do not fight, every pair of different empires is hostile (no diplomacy yet). Missile and fighter speed is a guess (the chassis's first extra value, 800), point defense does not target missiles, one fighter per launch, fighters never return. The original's ship placement, movement and AI targeting (`tSCAI_*`) are not decoded. Notes in `docs/reverse-engineering/combat-and-columns.md` (passes 12 to 17).
+* **Still open in 5.1:** planets in combat (needs planetary buildings), point defense against missiles, movement and targeting. Then 5.2 onward, and 4.8 (played battles in multiplayer).
 * RE output stays in `~/MOO3_RE`, never in the repo.
 
 # Handoff: graphics library decision (2026-12-12)
