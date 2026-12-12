@@ -1159,6 +1159,7 @@ fn ships_that_meet_fight() {
         combat: CombatProfile {
             mounts: vec![gun; guns],
             racks: Vec::new(),
+            bays: Vec::new(),
             defenses: Defenses {
                 shield: None,
                 armor: Armor {

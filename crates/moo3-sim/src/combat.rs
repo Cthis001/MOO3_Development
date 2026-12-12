@@ -125,6 +125,9 @@ pub struct Rack {
     /// taken as distance a second. This is a guess: the flight code is
     /// not decoded.
     pub speed: Fixed,
+    /// The missile's hull: the chassis's first value (rack item `+0x90`).
+    /// Kept for when point defense can shoot missiles down.
+    pub hull: Fixed,
 }
 
 impl Rack {
@@ -133,10 +136,40 @@ impl Rack {
             warhead: Weapon::from_warhead(&chassis.warhead),
             ammo,
             speed: Fixed::from_raw(chassis.more_values[0].raw()),
+            hull: Fixed::from_raw(chassis.values[0].raw()),
         }
     }
 
     /// Clock units (hundredths of a second) to fly `distance`; at least 1.
+    pub fn flight_time(&self, distance: Fixed) -> i64 {
+        let secs = distance.checked_div(self.speed).unwrap_or(Fixed::ZERO);
+        (secs * Fixed::from_int(100)).trunc().max(1)
+    }
+}
+
+/// A fighter bay: the fighter it launches.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Bay {
+    /// The fighter's weapon, which it fires again and again.
+    pub weapon: Weapon,
+    /// The fighter's hull: its weapon's first value (bay item `+0xb0`).
+    pub hull: Fixed,
+    /// As for missiles, a guess (see [`Rack::speed`]).
+    pub speed: Fixed,
+}
+
+/// `0x540b30`: a bay launches again 90 seconds after it last did.
+pub const BAY_RELAUNCH: i64 = 90 * 100;
+
+impl Bay {
+    pub fn from_design(c: &ships::FighterChassis) -> Self {
+        Self {
+            weapon: Weapon::from_warhead(&c.weapon),
+            hull: Fixed::from_raw(c.weapon.values[0].raw()),
+            speed: Fixed::from_raw(c.more_values[0].raw()),
+        }
+    }
+
     pub fn flight_time(&self, distance: Fixed) -> i64 {
         let secs = distance.checked_div(self.speed).unwrap_or(Fixed::ZERO);
         (secs * Fixed::from_int(100)).trunc().max(1)

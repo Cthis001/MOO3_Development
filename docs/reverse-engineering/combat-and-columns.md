@@ -437,6 +437,22 @@ shipped design) as its speed, which is a guess. It then fires its
 warhead once. Point defense does not shoot missiles down yet, and the
 missile's own hull, armor and shield are not used.
 
+## Fighters (pass 20)
+
+A fighter bay (`tSC_FighterBay`, `0x540b30`) has no ammunition. Its case
+8 launches and makes it ready again 90 seconds later (`0x5a` x 100). The
+launched record becomes a combat ship of task force type 3 (`Fighter`,
+`DiveBomb`) the same way a missile does. Its hull is the fighter
+weapon's first value (bay item `+0xb0`), and the first warhead value is
+the hull for missiles too (rack item `+0x90`, the chassis's first value).
+The launch count (`+0xb0` of the bay) comes from stat 14 of the weapon
+table for the fighter's weapon and is not decoded.
+
+The provisional battle launches one fighter per bay at once and every
+90 seconds. It flies in at the chassis speed (the same guess as for
+missiles), joins with its hull and weapon, fires as a ship does, and
+can be shot down. It never returns to its carrier.
+
 ## Planets in combat (pass 18, not ported)
 
 `0x520e80` builds a planet's combat object. It first picks the owner's

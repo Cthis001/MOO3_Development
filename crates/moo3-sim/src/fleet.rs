@@ -70,6 +70,8 @@ pub struct CombatProfile {
     pub mounts: Vec<crate::combat::Weapon>,
     /// One per copy of each missile rack.
     pub racks: Vec<crate::combat::Rack>,
+    /// One per copy of each fighter bay.
+    pub bays: Vec<crate::combat::Bay>,
     pub defenses: crate::combat::Defenses,
 }
 
@@ -79,6 +81,7 @@ impl Default for CombatProfile {
         Self {
             mounts: Vec::new(),
             racks: Vec::new(),
+            bays: Vec::new(),
             defenses: Defenses {
                 shield: None,
                 armor: Armor {
@@ -101,6 +104,7 @@ impl CombatProfile {
         use moo3_data::ships::Item;
         let mut mounts = Vec::new();
         let mut racks = Vec::new();
+        let mut bays = Vec::new();
         for c in &d.items {
             match &c.item {
                 Item::Weapon(w) => {
@@ -120,12 +124,19 @@ impl CombatProfile {
                         racks.push(rack);
                     }
                 }
+                Item::FighterChassis(f) => {
+                    let bay = crate::combat::Bay::from_design(f);
+                    for _ in 0..f.standard.count {
+                        bays.push(bay);
+                    }
+                }
                 _ => {}
             }
         }
         Self {
             mounts,
             racks,
+            bays,
             defenses: crate::combat::Defenses::from_design(d),
         }
     }
