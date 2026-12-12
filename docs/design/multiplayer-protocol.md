@@ -256,6 +256,27 @@ The first message on a new connection is
 
 Chat is routed by the host to the listed recipients only.
 
+**Built (4.3).** The `moo3-net` crate has the frames, the message bodies
+above with fixed type numbers (1 to 20 in table order), the handshake,
+commit hashes and TCP connections:
+
+* A frame's `u32` length counts the type and body. A frame claiming more
+  than its type's limit is refused before its body is read, and every
+  list count is checked against the bytes left.
+* The lobby, `StartGame`, `Resync` and battle messages keep their numbers
+  but have no body yet; decoding one is refused until 4.5, 4.6 and 4.8
+  define them.
+* `Host::accept` runs the handshake: a client with another protocol,
+  build or rule files gets `Refused` naming which, and the host moves on.
+  A client has 10 seconds to say `Hello`.
+* SHA-256 is written in the crate and checked against the FIPS 180-4
+  vectors, and commit salts mix the standard library's OS-seeded hasher
+  keys and the clock through it, so the workspace still has no outside
+  dependencies. `getrandom` and `sha2` can replace them if wanted.
+* Who does what in a turn (collecting commits, timers, routing chat, the
+  host's own commit) is the session logic built with the lobby (4.5) and
+  drop handling (4.7).
+
 ## Dependencies this design needs
 
 * `sha2` (SHA-256) for commits and state hashes. Small, widely used, pure

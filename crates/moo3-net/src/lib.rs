@@ -1,0 +1,25 @@
+//! Multiplayer transport (plan 4.3): framed, versioned messages over TCP,
+//! the handshake that refuses a different build or different rule files,
+//! and the commit hashes that bind each player's orders before anyone sees
+//! them.
+//!
+//! The design is `docs/design/multiplayer-protocol.md`. Nothing here
+//! touches game rules: the host relays and checks, and every machine runs
+//! the same `moo3_sim` turn.
+
+pub mod commit;
+pub mod conn;
+pub mod frame;
+pub mod message;
+pub mod sha256;
+pub mod wire;
+
+pub use commit::{build_id, commit_hash, data_id, new_salt, reveal_matches};
+pub use conn::{Connection, Host, NetError, Versions};
+pub use message::{Digest, Message, Recipients};
+
+/// Wire format version; both ends must match.
+pub const PROTOCOL: u16 = 1;
+
+/// The original game's port, so existing firewall rules keep working.
+pub const DEFAULT_PORT: u16 = 25711;

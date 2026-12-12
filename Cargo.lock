@@ -23,6 +23,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "moo3-net"
+version = "0.1.0"
+dependencies = [
+ "moo3-core",
+ "moo3-sim",
+]
+
+[[package]]
 name = "moo3-sim"
 version = "0.1.0"
 dependencies = [

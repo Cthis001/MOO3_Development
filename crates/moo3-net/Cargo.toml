@@ -1,0 +1,15 @@
+[package]
+name = "moo3-net"
+description = "Multiplayer transport for the MOO3 rewrite: framed, versioned messages over TCP, the handshake, and commit hashes for turn orders."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish = false
+repository.workspace = true
+
+[dependencies]
+moo3-core.workspace = true
+moo3-sim.workspace = true
+
+[lints]
+workspace = true
