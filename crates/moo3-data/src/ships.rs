@@ -331,7 +331,11 @@ pub struct ShipDesign {
     pub tail_bytes: [u8; 2],
     pub tail_u16: u16,
     pub tail_u32: u32,
-    /// Nine totals the game caches with the design; not mapped yet.
+    /// Nine totals the game caches with the design (`+0x70` to `+0xb0`).
+    /// Known: 2 hull points, 4 warp speed, 5 armor points, 6 armor
+    /// threshold, 8 cost. Armor points are the armor class's first value
+    /// times the thickness's first, the threshold their second values
+    /// multiplied.
     pub totals: [Fixed; 9],
     pub tail_flags: [u8; 3],
 }

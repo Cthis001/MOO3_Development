@@ -384,6 +384,41 @@ fn design_weapons_match_their_rows() {
     assert!(n >= 30);
 }
 
+/// The armor totals a design caches are its armor class times its
+/// thickness.
+#[test]
+fn design_armor_totals() {
+    use moo3_data::ships::Item;
+    let Some(install) = install() else { return };
+    let designs = install.ship_designs().unwrap();
+    for (_, d) in designs.iter() {
+        let mut class = None;
+        let mut thick = None;
+        for c in &d.frame {
+            match &c.item {
+                Item::ArmorClass { values, .. } => class = Some(*values),
+                Item::ArmorThickness { values, .. } => thick = Some(*values),
+                _ => {}
+            }
+        }
+        let (c, t) = (class.unwrap(), thick.unwrap());
+        let product = |a: f64, b: f64| (a * b).round();
+        assert_eq!(
+            d.totals[5].to_f64().round(),
+            product(c[0].to_f64(), t[0].to_f64()),
+            "{}",
+            d.name
+        );
+        assert_eq!(
+            d.totals[6].to_f64().round(),
+            product(c[1].to_f64(), t[1].to_f64()),
+            "{}",
+            d.name
+        );
+        assert!(d.totals[2].to_f64() > 0.0, "{}", d.name);
+    }
+}
+
 #[test]
 fn combat_rules_load() {
     let Some(install) = install() else { return };

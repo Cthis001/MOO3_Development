@@ -38,7 +38,7 @@ Loaded by `0x49f070`, constructed at `0x49e830`.
 | items | u8 count, then items | weapons and systems |
 | frame | u8 count, then items (`0x49e7e0`) | always 4: armor class, armor thickness, hull size, hull style |
 | (unknown) | u8, u8, u16, u32 | 0, 1, 18, 7 |
-| cached totals | 9 fixed | not mapped yet |
+| cached totals (`+0x70` to `+0xb0`) | 9 fixed | 2 hull points, 4 warp speed, 5 armor points, 6 armor threshold, 8 cost; the rest not mapped |
 | (unknown) | 3 × u8 | 0, 0, 0 |
 
 ## Items
@@ -110,5 +110,8 @@ shipped designs (counts over all 19 files: `ShipItem` 64, `ShWepSys` 35,
   5732 to 5733.33), and a Mauler and a Particle Beam tell the last two
   apart. `DmgDelta` is never modified. Fire delay and shots are not
   stored; they come from the row.
-* What the 9 cached totals are (likely space, cost, mass and similar totals
-  the design screen shows).
+* What cached totals 0, 1, 3 and 7 are (likely space, mass and similar
+  totals the design screen shows). Totals 5 and 6 are the armor class's
+  values times the thickness's (checked on every shipped design); the
+  combat ship builder reads 2, 5 and 6 (pass 15).
+* The shield generator's tag (`TALGSHDG`, `TASMSHDG`) and last value.

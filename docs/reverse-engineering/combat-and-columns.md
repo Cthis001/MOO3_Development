@@ -350,6 +350,17 @@ component offset holds which has not been traced through the builder,
 so this is an inference. `Weapon::from_design` builds a combat weapon
 from a design and `Weapon::hit` makes the hit.
 
+## A ship's defenses from its design (pass 15)
+
+The combat ship builder (`0x520260`) makes the armor (component 2) from
+the design's cached totals at `+0x98` (points and maximum) and `+0xa0`
+(threshold), and the hull (component 3) from `+0x80`. Those are totals
+5, 6 and 2 in file order. For a shield generator item it sets strength
+and maximum from the item's `+0x58`, the block share from `+0x50` and the
+recharge from `+0x60`: the generator's three values in file order are
+block share, strength and recharge. The shield's last hit time starts at
+0. `Defenses::from_design` ports this.
+
 ## Open items
 
 - The shield soak formula: which of the hit's factors are weapon-type

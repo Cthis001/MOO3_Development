@@ -281,6 +281,39 @@ pub struct Defenses {
     pub destroyed: bool,
 }
 
+impl Defenses {
+    /// `0x520260`: a ship's defenses as its design gives them. Armor
+    /// points and threshold are the design's cached totals 5 and 6
+    /// (`+0x98`, `+0xa0`), the hull its total 2 (`+0x80`). A shield
+    /// generator item (`ShldTech`) gives the block share, strength and
+    /// recharge from its first three values (`+0x50`, `+0x58`, `+0x60`);
+    /// it starts at full strength.
+    pub fn from_design(d: &ships::ShipDesign) -> Self {
+        let fx = |v: ships::Fixed| Fixed::from_raw(v.raw());
+        let shield = d.items.iter().find_map(|c| match &c.item {
+            ships::Item::Shield { values, .. } => Some(Shield {
+                strength: fx(values[1]),
+                max: fx(values[1]),
+                block: fx(values[0]),
+                recharge: fx(values[2]),
+                last_hit: 0,
+            }),
+            _ => None,
+        });
+        let armor = fx(d.totals[5]);
+        Self {
+            shield,
+            armor: Armor {
+                points: armor,
+                max: armor,
+                threshold: fx(d.totals[6]),
+            },
+            hull: fx(d.totals[2]),
+            destroyed: false,
+        }
+    }
+}
+
 impl Shield {
     /// `0x53f3c3`: recharge for the time since the last hit, then, if any
     /// strength is left, block the hit's damage times the block share and
@@ -394,6 +427,66 @@ mod tests {
         }
     }
 
+    fn base() -> ships::ItemBase {
+        ships::ItemBase {
+            category: Default::default(),
+            code: Default::default(),
+            value: Default::default(),
+            application: Default::default(),
+            tech: Default::default(),
+            number: 0,
+        }
+    }
+
+    #[test]
+    fn defenses_from_a_design() {
+        let sf = |v: i64| ships::Fixed::from_int(v);
+        let mut totals = [ships::Fixed::default(); 9];
+        totals[2] = sf(300);
+        totals[5] = sf(120);
+        totals[6] = sf(4);
+        let mut d = ships::ShipDesign {
+            name: "Test".into(),
+            hull: Default::default(),
+            hull_style: Default::default(),
+            hull_style_code: Default::default(),
+            armor_thickness: Default::default(),
+            armor_class: Default::default(),
+            mission: 0,
+            header_flag: 0,
+            items: Vec::new(),
+            frame: Vec::new(),
+            tail_bytes: [0; 2],
+            tail_u16: 0,
+            tail_u32: 0,
+            totals,
+            tail_flags: [0; 3],
+        };
+        let s = Defenses::from_design(&d);
+        assert_eq!(s.shield, None);
+        assert_eq!((s.armor.points, s.armor.max), (f(120), f(120)));
+        assert_eq!(s.armor.threshold, f(4));
+        assert_eq!(s.hull, f(300));
+        d.items.push(ships::Component {
+            class: Default::default(),
+            item: ships::Item::Shield {
+                standard: ships::Standard {
+                    base: base(),
+                    amount: Default::default(),
+                    count: 1,
+                    modifiers: Vec::new(),
+                },
+                values: [ships::Fixed(1 << 15), sf(80), sf(6)],
+                tag: Default::default(),
+                value: Default::default(),
+            },
+        });
+        let s = Defenses::from_design(&d).shield.unwrap();
+        assert_eq!((s.strength, s.max), (f(80), f(80)));
+        assert_eq!(s.block, Fixed::from_ratio(1, 2).unwrap());
+        assert_eq!(s.recharge, f(6));
+    }
+
     #[test]
     fn a_design_weapon_takes_shots_and_delay_from_its_row() {
         use moo3_data::rules::combat::{ShipWeapon, WeaponStats};
@@ -424,14 +517,7 @@ mod tests {
         let half = ships::Fixed(1 << 15);
         let w = ships::Weapon {
             standard: ships::Standard {
-                base: ships::ItemBase {
-                    category: Default::default(),
-                    code: Default::default(),
-                    value: Default::default(),
-                    application: Default::default(),
-                    tech: Default::default(),
-                    number: 0,
-                },
+                base: base(),
                 amount: Default::default(),
                 count: 1,
                 modifiers: Vec::new(),
