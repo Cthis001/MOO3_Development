@@ -33,6 +33,7 @@ pub mod research;
 pub mod senate;
 pub mod shipyard;
 pub mod spending;
+pub mod spies;
 pub mod start;
 pub mod state;
 pub mod system;

@@ -182,6 +182,21 @@ pub enum Command {
     },
     /// Vote for `candidate` in the senate's next presidential election.
     SenateBallot { candidate: EmpireId },
+    /// AU a turn for intelligence (budget item 8, order 1): paid each
+    /// turn, then the office pays its spies' upkeep and trains recruits
+    /// with what is left.
+    IntelligenceBudget { amount: u32 },
+    /// Train a spy of `circle` (0 to 6), paying for it now (order `0x2a`).
+    RecruitSpy { circle: u8 },
+    /// Take the recruit at `index` out of training, refunding the turns
+    /// it had left (order `0x2b`).
+    CancelRecruit { index: u8 },
+    /// Send the spy in office slot `spy` into `target` (order `0x1d`).
+    InsertSpy { spy: u16, target: EmpireId },
+    /// Bring the spy home (order `0x1c`).
+    ExtractSpy { spy: u16 },
+    /// Retire the spy (order `0x1e`).
+    RetireSpy { spy: u16 },
 }
 
 impl Command {
@@ -211,6 +226,12 @@ impl Command {
             Self::SenateSecond { .. } => 21,
             Self::SenateVote { .. } => 22,
             Self::SenateBallot { .. } => 23,
+            Self::IntelligenceBudget { .. } => 24,
+            Self::RecruitSpy { .. } => 25,
+            Self::CancelRecruit { .. } => 26,
+            Self::InsertSpy { .. } => 27,
+            Self::ExtractSpy { .. } => 28,
+            Self::RetireSpy { .. } => 29,
         }
     }
 }
@@ -374,6 +395,16 @@ impl CommandBuffer {
                 Command::SenateBallot { candidate } => {
                     w.extend(candidate.0.to_le_bytes());
                 }
+                Command::IntelligenceBudget { amount } => w.extend(amount.to_le_bytes()),
+                Command::RecruitSpy { circle } => w.push(*circle),
+                Command::CancelRecruit { index } => w.push(*index),
+                Command::InsertSpy { spy, target } => {
+                    w.extend(spy.to_le_bytes());
+                    w.extend(target.0.to_le_bytes());
+                }
+                Command::ExtractSpy { spy } | Command::RetireSpy { spy } => {
+                    w.extend(spy.to_le_bytes());
+                }
                 Command::GroundPlan { star, orbit, plan } => {
                     w.extend(star.0.to_le_bytes());
                     w.push(*orbit);
@@ -521,6 +552,15 @@ impl CommandBuffer {
                 23 => Command::SenateBallot {
                     candidate: EmpireId(r.u32()?),
                 },
+                24 => Command::IntelligenceBudget { amount: r.u32()? },
+                25 => Command::RecruitSpy { circle: r.u8()? },
+                26 => Command::CancelRecruit { index: r.u8()? },
+                27 => Command::InsertSpy {
+                    spy: r.u16()?,
+                    target: EmpireId(r.u32()?),
+                },
+                28 => Command::ExtractSpy { spy: r.u16()? },
+                29 => Command::RetireSpy { spy: r.u16()? },
                 19 => Command::ReplyMessage {
                     to: EmpireId(r.u32()?),
                     index: r.u32()?,
@@ -779,7 +819,16 @@ mod tests {
         })
         .push(Command::SenateBallot {
             candidate: EmpireId(1),
-        });
+        })
+        .push(Command::IntelligenceBudget { amount: 120 })
+        .push(Command::RecruitSpy { circle: 3 })
+        .push(Command::CancelRecruit { index: 1 })
+        .push(Command::InsertSpy {
+            spy: 2,
+            target: EmpireId(1),
+        })
+        .push(Command::ExtractSpy { spy: 4 })
+        .push(Command::RetireSpy { spy: 5 });
         b
     }
 

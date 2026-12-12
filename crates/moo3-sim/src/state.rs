@@ -25,6 +25,7 @@ pub mod streams {
     pub const GROUND: u64 = 5;
     pub const BOMBARD: u64 = 6;
     pub const DIPLOMACY: u64 = 7;
+    pub const SPIES: u64 = 8;
 }
 
 /// The steps of a turn, in the order they run. Mirrors the original's
@@ -90,7 +91,7 @@ pub struct Rejected {
 
 /// The subsystem parts of [`StateHash`], in hash order. The network layer
 /// decodes part names against this list.
-pub const HASH_PARTS: [&str; 9] = [
+pub const HASH_PARTS: [&str; 10] = [
     "header",
     "galaxy",
     "empires",
@@ -100,6 +101,7 @@ pub const HASH_PARTS: [&str; 9] = [
     "ground",
     "diplomacy",
     "senate",
+    "spies",
 ];
 
 /// Hash of the whole game state plus one per subsystem and one per empire,
@@ -157,6 +159,8 @@ pub struct GameState {
     pub diplomacy: crate::diplomacy::Diplomacy,
     /// The Orion Senate.
     pub senate: crate::senate::Senate,
+    /// Every empire's intelligence office.
+    pub spies: crate::spies::Spies,
     /// Random numbers drawn by the last turn, or by setting up the game.
     /// Two machines that draw a different count have diverged even if
     /// the state still matches.
@@ -288,6 +292,7 @@ impl GameState {
             ground: Default::default(),
             diplomacy: Default::default(),
             senate,
+            spies: Default::default(),
             draws: 0,
         };
         // The senate opens (`0x5c1000`): its members make contact.
@@ -347,7 +352,7 @@ impl GameState {
                 Phase::SpaceCombat => crate::battle::fight_battles(self, &conflicts),
                 Phase::GroundCombat => crate::ground::fight_ground_battles(self),
                 Phase::Bombardment => crate::ground::bombard_planets(self),
-                Phase::EmpirePhases => {}
+                Phase::EmpirePhases => self.spy_phases(),
             }
             report.phases.push(phase);
         }
@@ -394,7 +399,15 @@ impl GameState {
                     ));
                 }
             }
-            // Each empire's turn starts by ageing its entourage (slot 44).
+            // Each empire's turn starts with its intelligence office (slot
+            // 44 calls office slot 11): edges, risks and spies' luck.
+            Self::spies_start_turn(
+                rules,
+                (&self.empires, &self.diplomacy, &mut self.spies),
+                self.seed,
+                self.turn,
+            );
+            // Then it ages its entourage.
             // The senate's laws were applied just before (`0x4ac140`).
             for e in &mut self.empires {
                 crate::leaders::age(&mut e.entourage);
@@ -566,6 +579,94 @@ impl GameState {
         }
     }
 
+    /// An empire's modifiers: race, technologies, leaders and laws.
+    fn empire_mods(&self, rules: &RaceRules, id: EmpireId) -> crate::modifiers::Modifiers {
+        self.empire(id)
+            .map(|e| empire_mods(rules, e))
+            .unwrap_or_default()
+    }
+
+    fn spy_mut(&mut self, owner: EmpireId, slot: u16) -> Result<&mut crate::spies::Spy, Rejection> {
+        self.spies
+            .office_mut(owner)
+            .spies
+            .get_mut(usize::from(slot))
+            .and_then(Option::as_mut)
+            .ok_or_else(|| Rejection::Invalid(format!("no spy {slot}")))
+    }
+
+    /// Each empire's update after the orders: the intelligence budget.
+    fn spy_budgets(&mut self) {
+        let Some(rules) = self.races.clone() else {
+            return;
+        };
+        let mut rng = GameRng::stream(self.seed, &[u64::from(self.turn) + 1, streams::SPIES, 0]);
+        for i in 0..self.empires.len() {
+            if !self.empires[i].alive {
+                continue;
+            }
+            let id = self.empires[i].id;
+            let mods = self.empire_mods(&rules, id);
+            let office = self.spies.office_mut(id);
+            let budget = office.budget;
+            let spent = crate::spies::budget(&rules.spies, &mods, office, id, &mut rng);
+            let e = &mut self.empires[i];
+            e.treasury = e.treasury - budget - spent;
+        }
+    }
+
+    /// Step 6: the five spy phases, each run by every empire in turn.
+    fn spy_phases(&mut self) {
+        let Some(rules) = self.races.clone() else {
+            return;
+        };
+        let empires = spy_empires(&rules, &self.empires);
+        let world = crate::spies::World {
+            rules: &rules.spies,
+            empires: &empires,
+        };
+        let mut rng = GameRng::stream(self.seed, &[u64::from(self.turn) + 1, streams::SPIES, 1]);
+        for phase in 1..=5 {
+            crate::spies::phase(&world, &mut self.spies, phase, &mut rng);
+        }
+    }
+
+    /// The start of each empire's turn: its office's edges, risks and
+    /// spies' luck.
+    fn spies_start_turn(
+        rules: &RaceRules,
+        state: (
+            &[Empire],
+            &crate::diplomacy::Diplomacy,
+            &mut crate::spies::Spies,
+        ),
+        seed: u64,
+        turn: u32,
+    ) {
+        let (all, diplomacy, spies) = state;
+        let empires = spy_empires(rules, all);
+        let world = crate::spies::World {
+            rules: &rules.spies,
+            empires: &empires,
+        };
+        let mut rng = GameRng::stream(seed, &[u64::from(turn) + 1, streams::SPIES, 2]);
+        for e in empires.iter().filter(|e| e.alive) {
+            // An empire is risky to spy on only once they have met and
+            // are not under enforced peace (`0x5bdfb0`); the relation and
+            // casus belli bands never count (the original compares band
+            // numbers with relation values), and neither do the treaty
+            // term and the rankings, not ported.
+            let alive = |id: EmpireId| empires.iter().any(|o| o.id == id && o.alive);
+            let risk = |id: EmpireId| {
+                diplomacy
+                    .relation(e.id, id)
+                    .filter(|r| r.stance != crate::diplomacy::Stance::EnforcedPeace && alive(id))
+                    .map(|_| 0)
+            };
+            crate::spies::start_turn(&world, spies.office_mut(e.id), e.id, &risk, &mut rng);
+        }
+    }
+
     /// What the senate's vote count reads about an empire: systems it
     /// holds a planet in, its planets and its whole population points.
     fn holdings(&self, e: EmpireId) -> crate::senate::Holdings {
@@ -706,6 +807,9 @@ impl GameState {
             e.treasury = e.treasury.saturating_add(e.trade_income);
             e.trade_income = 0;
         }
+        // The same update pays the intelligence budget (budget item 8),
+        // then the office pays upkeep and trains recruits (office slot 12).
+        self.spy_budgets();
         // Task forces move right after orders, in each empire's update
         // (`tEmpire` slot 78 reaches every sector's slot 45, `0x6c34a0`).
         let costs = self
@@ -770,6 +874,12 @@ impl GameState {
                 | Command::SenateSecond { .. }
                 | Command::SenateVote { .. }
                 | Command::SenateBallot { .. }
+                | Command::IntelligenceBudget { .. }
+                | Command::RecruitSpy { .. }
+                | Command::CancelRecruit { .. }
+                | Command::InsertSpy { .. }
+                | Command::ExtractSpy { .. }
+                | Command::RetireSpy { .. }
                 | Command::BuildShips { .. }
                 | Command::AddDesign { .. }
                 | Command::DeleteDesign { .. },
@@ -876,6 +986,55 @@ impl GameState {
                 self.senate
                     .ballot(id, *candidate)
                     .map_err(Rejection::Invalid)
+            }
+            (Issuer::Empire(id), Command::IntelligenceBudget { amount }) => {
+                self.spies.office_mut(id).budget = i64::from(*amount);
+                Ok(())
+            }
+            (Issuer::Empire(id), Command::RecruitSpy { circle }) => {
+                let rules = self.races.clone().ok_or(Rejection::NotAllowed)?;
+                let c = usize::from(*circle);
+                if c >= moo3_data::rules::spies::CIRCLES {
+                    return Err(Rejection::Invalid(format!("no circle {circle}")));
+                }
+                let mods = self.empire_mods(&rules, id);
+                let cost = crate::spies::recruit_cost(&rules.spies, &mods, c);
+                // Order 0x2a pays first; a full line keeps the money.
+                let e = self.empire_mut(id).ok_or(Rejection::NoSuchIssuer)?;
+                e.treasury -= cost;
+                crate::spies::enqueue(&rules.spies, &mods, self.spies.office_mut(id), *circle);
+                Ok(())
+            }
+            (Issuer::Empire(id), Command::CancelRecruit { index }) => {
+                let refund = crate::spies::cancel(self.spies.office_mut(id), usize::from(*index))
+                    .ok_or_else(|| Rejection::Invalid(format!("no recruit {index}")))?;
+                let e = self.empire_mut(id).ok_or(Rejection::NoSuchIssuer)?;
+                e.treasury += refund;
+                Ok(())
+            }
+            (Issuer::Empire(id), Command::InsertSpy { spy, target }) => {
+                if *target == id {
+                    return Err(Rejection::Invalid("a spy works abroad".into()));
+                }
+                self.empire(*target)
+                    .filter(|e| e.alive)
+                    .ok_or(Rejection::NoSuchEmpire(*target))?;
+                let s = self.spy_mut(id, *spy)?;
+                s.order = crate::spies::order::INSERT;
+                s.order_target = Some(*target);
+                Ok(())
+            }
+            (Issuer::Empire(id), Command::ExtractSpy { spy }) => {
+                let s = self.spy_mut(id, *spy)?;
+                s.order = crate::spies::order::EXTRACT;
+                s.order_target = None;
+                Ok(())
+            }
+            (Issuer::Empire(id), Command::RetireSpy { spy }) => {
+                let s = self.spy_mut(id, *spy)?;
+                s.order = crate::spies::order::RETIRE;
+                s.order_target = None;
+                Ok(())
             }
             (Issuer::Empire(id), Command::GroundPlan { star, orbit, plan }) => {
                 let p = usize::from(*plan);
@@ -1302,6 +1461,7 @@ impl GameState {
             (HASH_PARTS[6], stable_hash(&self.ground)),
             (HASH_PARTS[7], stable_hash(&self.diplomacy)),
             (HASH_PARTS[8], stable_hash(&self.senate)),
+            (HASH_PARTS[9], stable_hash(&self.spies)),
         ];
         let mut h = StateHasher::new();
         for (name, v) in &parts {
@@ -1329,6 +1489,28 @@ impl StableHash for GameState {
 /// original reads them from the empire's modifier list, which also gets
 /// government modifiers; not ported yet. Technology effects are added
 /// where they are read.)
+/// An empire's modifiers: race, technologies, leaders and laws.
+fn empire_mods(rules: &RaceRules, e: &Empire) -> crate::modifiers::Modifiers {
+    rules
+        .race(e.race)
+        .map(|i| i.modifiers(&e.effects()))
+        .unwrap_or_default()
+}
+
+/// What the spies' dice read about every empire.
+fn spy_empires(rules: &RaceRules, empires: &[Empire]) -> Vec<crate::spies::Empire> {
+    empires
+        .iter()
+        .map(|e| crate::spies::Empire {
+            id: e.id,
+            alive: e.alive,
+            government: e.government,
+            oppression: e.oppression,
+            mods: empire_mods(rules, e),
+        })
+        .collect()
+}
+
 fn tech_modifiers(race: &moo3_data::rules::Race) -> crate::modifiers::Modifiers {
     crate::modifiers::Modifiers(
         race.modifiers

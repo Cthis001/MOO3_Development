@@ -2088,3 +2088,79 @@ fn real_senate() {
     }
     assert!(s.senate.bills.iter().all(|x| x.id != id), "carried");
 }
+
+#[test]
+fn real_spies() {
+    use moo3_data::rules::spies::row;
+    use moo3_sim::spies::{order, status};
+    use moo3_sim::{Command, CommandBuffer, Controller, EmpireSetup, GameState, Issuer};
+    let Some(install) = moo3_data::Install::from_env() else {
+        eprintln!("skipped: set MOO3_INSTALL_DIR to a Master of Orion 3 install to run");
+        return;
+    };
+    let g = install.unwrap().rules().unwrap().game_rules().unwrap();
+    let r = &g.spies;
+    assert_eq!((r.time, r.cost, r.max_training), (3, 100, 4));
+    assert_eq!((r.loyalty, r.reserve_per_oppression), (95, 5));
+    assert_eq!(r.training(6), (6, 150));
+    assert_eq!(r.upkeep[0], moo3_core::Fixed::from_ratio(1, 25).unwrap());
+    assert_eq!(r.skill_balls[1], 12);
+    assert_eq!(r.circle_balls[3][1], 3, "Data Analyst, Military");
+    assert_eq!(r.die(row::INSERTION), 120);
+    assert_eq!(
+        r.dice[row::INSERTION].outcomes,
+        vec![9, 25, 50, 60, 75, 115, 999]
+    );
+    assert_eq!(r.dice[row::SECRET_POLICE].outcomes[0], -1);
+    assert_eq!((r.saving_die, r.saving), (100, [5, 3, 2]));
+    assert_eq!(r.skill_mod(4, row::INSERTION), 15, "Deep Cover");
+    assert_eq!((r.misc(0, 0), r.misc(1, 0)), (2, -10));
+    assert_eq!(r.misc(9, row::EVASION), 0, "0.5 reads as 0");
+    assert_eq!(r.misc(10, row::ESCAPE), 2);
+    assert_eq!(r.panic[1], moo3_core::Fixed::from_ratio(3, 2).unwrap());
+    assert!(r.names > 100);
+
+    let setups: Vec<_> = (0..2)
+        .map(|i| EmpireSetup {
+            name: format!("E{i}"),
+            controller: Controller::Human,
+            start: moo3_sim::StartPreference::Inner,
+            race: 0,
+        })
+        .collect();
+    let mut s = GameState::with_empires(5, &fleet_config(), &setups);
+    {
+        let races = std::sync::Arc::make_mut(s.races.as_mut().unwrap());
+        races.spies = g.spies.clone();
+    }
+    let (a, b) = (s.empires[0].id, s.empires[1].id);
+    let order_of = |turn, who, c| CommandBuffer {
+        issuer: Issuer::Empire(who),
+        turn,
+        commands: vec![c],
+    };
+    let t = s.turn;
+    s.advance(&[order_of(t, a, Command::IntelligenceBudget { amount: 300 })]);
+    assert!(!s.spies.offices[0].queue.is_empty(), "recruits in training");
+    for _ in 0..8 {
+        s.advance_turn();
+    }
+    let slot = s.spies.offices[0]
+        .spies
+        .iter()
+        .position(Option::is_some)
+        .expect("a spy has trained") as u16;
+    let t = s.turn;
+    s.advance(&[order_of(
+        t,
+        a,
+        Command::InsertSpy {
+            spy: slot,
+            target: b,
+        },
+    )]);
+    if let Some(spy) = &s.spies.offices[0].spies[usize::from(slot)] {
+        assert_eq!(spy.order, order::NONE);
+        assert!(spy.status != status::BENCH || spy.target == Some(b));
+    }
+}

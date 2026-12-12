@@ -53,6 +53,7 @@ pub struct RaceRules {
     pub diplomacy: moo3_data::rules::DiplomacyRules,
     /// The Orion Senate (`OrionSenate`).
     pub senate: moo3_data::rules::SenateRules,
+    pub spies: moo3_data::rules::SpyRules,
 }
 
 // The race table's food columns are `f64`, but nothing compares them in a
@@ -86,6 +87,7 @@ impl RaceRules {
             ground: rules.ground.clone(),
             diplomacy: rules.diplomacy.clone(),
             senate: rules.senate.clone(),
+            spies: rules.spies.clone(),
         })
     }
 

@@ -26,6 +26,7 @@ pub mod race;
 pub mod research;
 pub mod senate;
 pub mod specials;
+pub mod spies;
 pub mod star_lane;
 pub mod starsheet;
 pub mod start;
@@ -55,6 +56,7 @@ pub use race::Race;
 pub use research::ResearchTables;
 pub use senate::SenateRules;
 pub use specials::GalacticSpecials;
+pub use spies::SpyRules;
 pub use star_lane::StarLaneRules;
 pub use starsheet::StarSheet;
 pub use start::HomeworldSelection;
@@ -169,6 +171,7 @@ impl RuleSet {
             ground: ground::load(self)?,
             diplomacy: diplomacy::load(self)?,
             senate: senate::load(self)?,
+            spies: spies::load(self)?,
         })
     }
 }
@@ -223,6 +226,8 @@ pub struct GameRules {
     pub diplomacy: DiplomacyRules,
     /// The Orion Senate's proposals, laws and votes (`OrionSenate.txt`).
     pub senate: SenateRules,
+    /// Spies: training, skills and the dice of their missions.
+    pub spies: SpyRules,
 }
 
 /// `-1` is the tables' "not set" marker.
