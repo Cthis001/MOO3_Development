@@ -455,6 +455,7 @@ fn fleet_config() -> moo3_sim::GalaxyConfig {
             colony_pods: i64::from(name == "Colony"),
             outpost_pods: 0,
             troop_capacity: 0,
+            bombard: moo3_core::Fixed::ZERO,
             cost: moo3_core::Fixed::from_int(50),
             deleted: false,
             combat: Default::default(),
@@ -772,6 +773,61 @@ fn invasion_setup(
     (s, mine[0], mine[1], target, orbit)
 }
 
+/// A task force bombards another empire's colony in the bombardment
+/// step: the planet's people die off; bad levels and the issuer's own
+/// planets are refused.
+#[test]
+fn task_forces_bombard_planets() {
+    use moo3_sim::{Command, CommandBuffer, Issuer};
+    let (mut s, tf, _, target, orbit) = invasion_setup(Vec::new());
+    let me = s.empires[0].id;
+    for d in &mut s.empires[0].designs {
+        d.bombard = moo3_core::Fixed::from_int(400);
+    }
+    let home = s.empires[0].home.unwrap();
+    let home_orbit = s.galaxy.systems[home.0 as usize]
+        .as_ref()
+        .unwrap()
+        .planets
+        .iter()
+        .find(|p| p.owner == Some(me))
+        .unwrap()
+        .orbit;
+    let people = |s: &moo3_sim::GameState| {
+        s.galaxy.systems[target.0 as usize]
+            .as_ref()
+            .unwrap()
+            .planets
+            .iter()
+            .find(|p| p.orbit == orbit)
+            .unwrap()
+            .body
+            .regions
+            .iter()
+            .fold(moo3_core::Fixed::ZERO, |a, r| a + r.population)
+    };
+    let before = people(&s);
+    assert!(before > moo3_core::Fixed::ZERO);
+    let bombard = |star, orbit, level| Command::Bombard {
+        task_force: tf,
+        star,
+        orbit,
+        level,
+    };
+    let mut b = CommandBuffer::new(Issuer::Empire(me), 0);
+    b.push(bombard(target, orbit, 4))
+        .push(bombard(target, orbit, 0))
+        .push(bombard(target, orbit, 5))
+        .push(bombard(home, home_orbit, 4));
+    let report = s.advance(&[b]);
+    let bad: Vec<_> = report.rejected.iter().map(|r| r.command).collect();
+    assert_eq!(bad, [Some(1), Some(2), Some(3)]);
+    let after = people(&s);
+    eprintln!("people {} -> {}", before.to_f64(), after.to_f64());
+    assert!(after < before);
+    assert!(s.ground.bombardments.is_empty());
+}
+
 /// Troops aboard a task force land on a colony where it is, and the task
 /// force disbands. On another empire's colony that starts a ground
 /// battle the same turn; with the fixture's tables the invaders are
@@ -1018,6 +1074,16 @@ fn real_design_pods_and_speed() {
         .collect();
     eprintln!("troop carriers: {carriers:?}");
     assert!(!carriers.is_empty());
+    // Armed designs can bombard (the scout's gun too).
+    assert!(scout.bombard > moo3_core::Fixed::ZERO);
+    assert_eq!(colony.bombard, moo3_core::Fixed::ZERO);
+    let armed = designs
+        .iter()
+        .map(|(_, d)| moo3_sim::fleet::Design::from_data(d, &[]))
+        .filter(|d| d.bombard > moo3_core::Fixed::ZERO)
+        .count();
+    eprintln!("{armed} designs can bombard");
+    assert!(armed > 10);
 }
 
 /// A person orders ships at the homeworld; the ship queue takes build
@@ -1506,6 +1572,7 @@ fn ships_that_meet_fight() {
         colony_pods: 0,
         outpost_pods: 0,
         troop_capacity: 0,
+        bombard: moo3_core::Fixed::ZERO,
         cost: Fixed::ZERO,
         deleted: false,
         combat: CombatProfile {

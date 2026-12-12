@@ -367,6 +367,7 @@ mod tests {
             colony_pods: 0,
             outpost_pods: 0,
             troop_capacity: 0,
+            bombard: Fixed::ZERO,
             cost: Fixed::ZERO,
             deleted: false,
             combat: Default::default(),

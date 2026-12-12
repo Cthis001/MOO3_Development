@@ -150,6 +150,27 @@ impl RaceInfo<'_> {
         )
     }
 
+    /// What each region of `planet` holds for this race at most, with
+    /// the owner's modifiers (see [`RaceInfo::limit_with`]).
+    pub fn region_limits(
+        &self,
+        tables: &PopulationTables,
+        planet: &Planet,
+        mods: &Modifiers,
+    ) -> Vec<Fixed> {
+        crate::population::region_limits(
+            tables,
+            &planet.body,
+            self.habitability,
+            self.lifestyle,
+            CapModifiers {
+                max_pop: mods.add(Tag::new("MaxPop")),
+                min_max_pop: mods.add(Tag::new("MnMaxPop")),
+                class_shift: 0,
+            },
+        )
+    }
+
     /// The race's own modifiers and `effects` (its empire's technologies).
     pub fn modifiers(&self, effects: &[Entry]) -> Modifiers {
         Modifiers(

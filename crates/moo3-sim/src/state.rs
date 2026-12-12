@@ -23,6 +23,7 @@ pub mod streams {
     pub const COMBAT: u64 = 3;
     pub const ECONOMY: u64 = 4;
     pub const GROUND: u64 = 5;
+    pub const BOMBARD: u64 = 6;
 }
 
 /// The steps of a turn, in the order they run. Mirrors the original's
@@ -311,7 +312,8 @@ impl GameState {
                 Phase::FindBattles => conflicts = crate::battle::find_battles(self),
                 Phase::SpaceCombat => crate::battle::fight_battles(self, &conflicts),
                 Phase::GroundCombat => crate::ground::fight_ground_battles(self),
-                Phase::EmpirePhases | Phase::Bombardment => {}
+                Phase::Bombardment => crate::ground::bombard_planets(self),
+                Phase::EmpirePhases => {}
             }
             report.phases.push(phase);
         }
@@ -588,10 +590,51 @@ impl GameState {
                 | Command::LoadTroops { .. }
                 | Command::GarrisonTroops { .. }
                 | Command::RecruitTroops { .. }
+                | Command::Bombard { .. }
                 | Command::BuildShips { .. }
                 | Command::AddDesign { .. }
                 | Command::DeleteDesign { .. },
             ) => Err(Rejection::NotAllowed),
+            (
+                Issuer::Empire(id),
+                Command::Bombard {
+                    task_force,
+                    star,
+                    orbit,
+                    level,
+                },
+            ) => {
+                if *level == 0 || *level > crate::ground::FULL_BOMBARDMENT {
+                    return Err(Rejection::Invalid(format!("no bombardment level {level}")));
+                }
+                self.fleets
+                    .task_forces
+                    .get(task_force.0 as usize)
+                    .filter(|t| t.owner == id && !t.disbanded)
+                    .ok_or_else(|| {
+                        Rejection::Invalid(format!("no task force {} of yours", task_force.0))
+                    })?;
+                let planet = self
+                    .galaxy
+                    .systems
+                    .get(star.0 as usize)
+                    .and_then(|s| s.as_ref())
+                    .and_then(|s| s.planets.iter().find(|p| p.orbit == *orbit))
+                    .ok_or_else(|| {
+                        Rejection::Invalid(format!("no planet at orbit {orbit} of star {}", star.0))
+                    })?;
+                if planet.owner == Some(id) {
+                    return Err(Rejection::Invalid("cannot bombard your own planet".into()));
+                }
+                self.ground.bombardments.push(crate::ground::Bombardment {
+                    empire: id,
+                    task_force: *task_force,
+                    star: *star,
+                    orbit: *orbit,
+                    level: *level,
+                });
+                Ok(())
+            }
             (
                 Issuer::Empire(id),
                 Command::RecruitTroops {

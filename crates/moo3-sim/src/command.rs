@@ -86,6 +86,15 @@ pub enum Command {
         star: StarId,
         orbit: u8,
     },
+    /// Bombard the planet at `orbit` of `star` with a task force there,
+    /// at `level` 1 to 4 (quarters of its full strength), in the turn's
+    /// bombardment step (planet slot 316).
+    Bombard {
+        task_force: TaskForceId,
+        star: StarId,
+        orbit: u8,
+        level: u8,
+    },
     /// Put units from the issuer's pool aboard a task force as a new
     /// ground force (orders 49 and 50). `units` are pool indexes.
     LoadTroops {
@@ -142,6 +151,7 @@ impl Command {
             Self::DeleteDesign { .. } => 11,
             Self::LandTroops { .. } => 12,
             Self::LoadTroops { .. } => 13,
+            Self::Bombard { .. } => 16,
             Self::RecruitTroops { .. } => 15,
             Self::GarrisonTroops { .. } => 14,
         }
@@ -262,6 +272,17 @@ impl CommandBuffer {
                     w.extend(star.0.to_le_bytes());
                     w.push(*orbit);
                 }
+                Command::Bombard {
+                    task_force,
+                    star,
+                    orbit,
+                    level,
+                } => {
+                    w.extend(task_force.0.to_le_bytes());
+                    w.extend(star.0.to_le_bytes());
+                    w.push(*orbit);
+                    w.push(*level);
+                }
                 Command::RecruitTroops {
                     star,
                     orbit,
@@ -368,6 +389,12 @@ impl CommandBuffer {
                     orbit: r.u8()?,
                     design: r.u16()?,
                     count: r.u8()?,
+                },
+                16 => Command::Bombard {
+                    task_force: TaskForceId(r.u32()?),
+                    star: StarId(r.u32()?),
+                    orbit: r.u8()?,
+                    level: r.u8()?,
                 },
                 15 => Command::RecruitTroops {
                     star: StarId(r.u32()?),
@@ -558,6 +585,12 @@ mod tests {
         .push(Command::LoadTroops {
             task_force: TaskForceId(4),
             units: vec![0, 7],
+        })
+        .push(Command::Bombard {
+            task_force: TaskForceId(4),
+            star: StarId(9),
+            orbit: 2,
+            level: 3,
         })
         .push(Command::RecruitTroops {
             star: StarId(9),

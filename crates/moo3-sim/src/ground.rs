@@ -1056,11 +1056,134 @@ impl moo3_core::StableHash for Siege {
 pub struct Ground {
     /// Planets to fight over, first listed first.
     pub sieges: Vec<Siege>,
+    /// Bombardments ordered this turn, for the bombardment step.
+    pub bombardments: Vec<Bombardment>,
 }
 
 impl moo3_core::StableHash for Ground {
     fn stable_hash(&self, h: &mut moo3_core::StateHasher) {
         h.value(&self.sieges);
+        h.value(&self.bombardments);
+    }
+}
+
+/// A bombardment ordered by an empire's task force.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Bombardment {
+    pub empire: moo3_core::EmpireId,
+    pub task_force: moo3_core::TaskForceId,
+    pub star: moo3_core::StarId,
+    pub orbit: u8,
+    /// 1 to 4: quarters of the full strength.
+    pub level: u8,
+}
+
+impl moo3_core::StableHash for Bombardment {
+    fn stable_hash(&self, h: &mut moo3_core::StateHasher) {
+        h.u32(self.empire.0);
+        h.u32(self.task_force.0);
+        h.u32(self.star.0);
+        h.u8(self.orbit);
+        h.u8(self.level);
+    }
+}
+
+/// The highest bombardment level, full strength.
+pub const FULL_BOMBARDMENT: u8 = 4;
+
+/// A bombardment's strength (`0x43e2e0`, `0x637720`): the task force's
+/// summed bombard power (`0x525c70`), truncated, times the level, over 4.
+pub fn bombard_strength(power: Fixed, level: u8) -> u32 {
+    let p = u64::try_from(power.trunc()).unwrap_or(0);
+    u32::try_from(p * u64::from(level) / 4).unwrap_or(u32::MAX)
+}
+
+/// The turn's bombardment step: each ordered bombardment whose task force
+/// is still at the planet hits it (planet slot 317, `0x6a5970`): the
+/// strength split evenly over the regions takes each region's people
+/// (see [`bombard_population`]; buildings are not ported), then the full
+/// strength wears the troops down ([`bombard_troops`]). A planet's own
+/// empire cannot bombard it.
+pub fn bombard_planets(state: &mut crate::GameState) {
+    let orders = std::mem::take(&mut state.ground.bombardments);
+    let Some(races) = state.races.clone() else {
+        return;
+    };
+    for (n, order) in orders.into_iter().enumerate() {
+        let index = order.task_force.0 as usize;
+        let Some(tf) = state.fleets.task_forces.get(index) else {
+            continue;
+        };
+        if tf.owner != order.empire || tf.disbanded || tf.travel.is_some() || tf.star != order.star
+        {
+            continue;
+        }
+        let Some(empire) = state.empires.iter().find(|e| e.id == order.empire) else {
+            continue;
+        };
+        let power = tf
+            .rings
+            .core
+            .iter()
+            .chain(&tf.rings.escorts)
+            .chain(&tf.rings.pickets)
+            .filter_map(|id| state.fleets.ships.get(id.0 as usize))
+            .filter(|s| !s.gone)
+            .filter_map(|s| empire.designs.get(usize::from(s.design)))
+            .fold(Fixed::ZERO, |a, d| a + d.bombard);
+        let strength = bombard_strength(power, order.level);
+        if strength == 0 {
+            continue;
+        }
+        let owners: Vec<(moo3_core::EmpireId, u8, Vec<crate::modifiers::Entry>)> = state
+            .empires
+            .iter()
+            .map(|e| (e.id, e.race, e.effects()))
+            .collect();
+        let mut rng = state.rng(crate::state::streams::BOMBARD, n as u64);
+        let Some(planet) = state
+            .galaxy
+            .systems
+            .get_mut(order.star.0 as usize)
+            .and_then(Option::as_mut)
+            .and_then(|s| s.planets.iter_mut().find(|p| p.orbit == order.orbit))
+        else {
+            continue;
+        };
+        if planet.owner == Some(order.empire) {
+            continue;
+        }
+        let regions = planet.body.regions.len();
+        let share = if regions == 0 {
+            0
+        } else {
+            strength / regions as u32
+        };
+        if share > 0 {
+            let limits = planet
+                .owner
+                .and_then(|o| owners.iter().find(|(id, _, _)| *id == o))
+                .and_then(|(_, race, fx)| {
+                    races.race(*race).map(|info| {
+                        info.region_limits(&races.population, planet, &info.modifiers(fx))
+                    })
+                })
+                .unwrap_or_default();
+            for (i, region) in planet.body.regions.iter_mut().enumerate() {
+                let max = limits.get(i).copied().unwrap_or(Fixed::ONE);
+                region.population = bombard_population(region.population, max, share);
+            }
+        }
+        let mut forces: Vec<(Vec<Trooper>, Option<Gear>)> = planet
+            .troops
+            .iter_mut()
+            .map(|f| (std::mem::take(&mut f.units), None))
+            .collect();
+        bombard_troops(&races.ground, &mut forces, regions, strength, &mut rng);
+        for (f, (units, _)) in planet.troops.iter_mut().zip(forces) {
+            f.units = units;
+        }
+        planet.troops.retain(|f| !f.units.is_empty());
     }
 }
 
@@ -2431,6 +2554,15 @@ mod tests {
         regroup_pool(&mut pool);
         assert_eq!(pool[3].unwrap().regroup, 0);
         assert_eq!(pool[0].unwrap().regroup, REGROUP_TURNS - 2);
+    }
+
+    #[test]
+    fn bombardment_strength_by_level() {
+        let power = Fixed::from_ratio(379, 10).unwrap();
+        assert_eq!(bombard_strength(power, 4), 37);
+        assert_eq!(bombard_strength(power, 1), 9);
+        assert_eq!(bombard_strength(power, 3), 27);
+        assert_eq!(bombard_strength(-power, 4), 0);
     }
 
     #[test]

@@ -56,6 +56,11 @@ pub struct Design {
     /// Ground units one ship carries: the design's `  TrpCap` tag total
     /// (`0x49f380`; troop pods give 4 each).
     pub troop_capacity: i64,
+    /// What one ship adds to a bombardment (`tQuery_BombardmentStrength`,
+    /// kind 7): each weapon mount's near damage (`tSC_Weapon` `+0x20`,
+    /// design item `+0x70`), and each missile rack with missiles its
+    /// warhead's near damage once (`tSC_MissileRack` `+0x60`).
+    pub bombard: Fixed,
     /// What one ship costs to build before modifiers (design `+0xb0`, the
     /// last cached total).
     pub cost: Fixed,
@@ -157,11 +162,29 @@ impl Design {
             colony_pods: tag_total(d, b"  Colony"),
             outpost_pods: tag_total(d, b" Outpost"),
             troop_capacity: tag_total(d, b"  TrpCap"),
+            bombard: bombard_power(d),
             cost: Fixed::from_raw(d.totals[8].0),
             deleted: false,
             combat: CombatProfile::from_data(d, weapons),
         }
     }
+}
+
+/// A design's [`Design::bombard`].
+fn bombard_power(d: &moo3_data::ShipDesign) -> Fixed {
+    use moo3_data::ships::Item;
+    let fx = |v: moo3_data::ships::Fixed| Fixed::from_raw(v.raw());
+    d.items.iter().fold(Fixed::ZERO, |total, c| match &c.item {
+        Item::Weapon(w) => {
+            total + fx(w.stats().near_damage) * Fixed::from_int(i64::from(w.standard.count))
+        }
+        Item::MissileRack {
+            number, chassis, ..
+        } if *number > 0 => {
+            total + crate::combat::Weapon::from_warhead(&chassis.warhead).near_damage
+        }
+        _ => total,
+    })
 }
 
 /// `0x49ec80`: a tag's total over a design's items. Each item's value for
@@ -204,6 +227,7 @@ impl StableHash for Design {
         h.i64(self.colony_pods);
         h.i64(self.outpost_pods);
         h.i64(self.troop_capacity);
+        h.value(&self.bombard);
         h.value(&self.cost);
         h.bool(self.deleted);
     }
@@ -836,6 +860,7 @@ mod tests {
             colony_pods: 0,
             outpost_pods: 0,
             troop_capacity: 0,
+            bombard: Fixed::ZERO,
             cost: Fixed::ZERO,
             deleted: false,
             combat: Default::default(),
@@ -938,6 +963,7 @@ mod tests {
                 colony_pods: 0,
                 outpost_pods: 0,
                 troop_capacity: 0,
+                bombard: Fixed::ZERO,
                 cost: Fixed::ZERO,
                 deleted: false,
                 combat: Default::default(),
@@ -1034,6 +1060,7 @@ mod tests {
                 colony_pods: 0,
                 outpost_pods: 0,
                 troop_capacity: 0,
+                bombard: Fixed::ZERO,
                 cost: Fixed::ZERO,
                 deleted: false,
                 combat: Default::default(),

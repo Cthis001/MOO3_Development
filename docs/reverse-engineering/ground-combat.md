@@ -8,7 +8,7 @@ simulation has no ground units, so there is nothing to fight with.
 From `tGameStateProcessGameTurn` (see `turn-and-multiplayer.md`):
 
 * **Bombardment** (step 9, `bombDone`) only marks the step done; the
-  bombardment itself is ordered during space combat and not traced yet.
+  bombardment itself is ordered during space combat (pass 43).
 * **Ground combat set-up** (step 10, `0x4d2080` calls `0x59c270`): for
   each planet the ground combat list holds (`0x74`-byte entries, `+8` the
   planet's id), it asks the planet whether it has a colony (`+0x42c`) and
@@ -695,6 +695,46 @@ type; 1 to 10 units), `ground::recruit_order`, `ground::recruits` and the
 pool. Recruits take the planet owner's species and race row 0, as
 militia do here; the place's `GndCombt` is not ported. The AI does not
 recruit yet.
+
+## Ordering a bombardment (pass 43)
+
+Two places call planet slot 316 (`0x6a5880`) with a strength:
+
+* the player's order (`0x43e2e0`, from the combat screen): with the
+  destroy flag the strength is 0 and the planet is destroyed; otherwise
+  the strength is `level x power >> 2` (unsigned), where the power is the
+  `tQuery_BombardmentStrength` total (`0x525c70`) truncated and `level`
+  the chosen level; with graphics on it also plays the bombardment
+  animation, sized by the strength;
+* the AI (`0x637720`, called from `0x637080`): `power x level / 4` with
+  level 1, repeated up to four times while its test of the planet's
+  defences (`0x637560`) says to go on, or level 4 at once when the planet
+  is undefended or the battle is ceded. It never bombards its own
+  planet, nor a planet it is not at war with.
+
+**Power** (`0x525c70`). A query object (`0x5a7a80`, kind 7 at `+4`, its
+total at `+0x60` from 0) visits every ship of each of the side's task
+forces that is at the planet (`+0x1a` 1) and not retreating (`+0x1e`
+0), once per ship in a stack (`+0x20`), and every combat item of the
+ship answers it (slot 5):
+
+* a weapon (`tSC_Weapon`, one per mount, built in `0x520260` from the
+  design item) adds its `+0x20`, the item's `+0x70`: its near damage;
+* a missile rack (`tSC_MissileRack`, one per rack item) with missiles
+  left (`+8` above 0) adds its `+0x60`, the warhead's near damage (item
+  `+0x118`);
+* shields, armor, the hull and fighter bays add nothing.
+
+Ported as `Design::bombard` (from the design, so a rack counts while it
+has missiles in the design) and `ground::bombard_strength`. The order is
+`Bombard` (a task force of the issuer's at the planet, level 1 to 4, not
+its own planet), kept on `Ground::bombardments` and carried out in the
+turn's bombardment step (`ground::bombard_planets`, after space combat,
+when the task force is still there and not travelling): each region
+takes `strength / regions` (its people, against what the region holds
+for the owner's race, `population::region_limits`), then the troops the
+full strength. Not ported: buildings (collateral damage), the destroy
+flag, the reports and the AI's choice to bombard.
 
 ## What a port needs first
 
