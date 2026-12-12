@@ -320,14 +320,116 @@ messages (`0x5b6070`) and picks one by lottery.
 
 ### What the port does
 
-`Command::SendMessage` (order 90) for kinds 1 to 14; the receiver reads
-it in the same turn's diplomacy step, as above, with the rolls drawn from
-the diplomacy stream when it is read (the original rolls when the
-message is made). Ranges are scaled by the decimals of the values, not of
-the text. `TradeAmt`, the read list, the reply flags, the notices and the
-moral outrage of ending enforced peace are not ported.
+`Command::SendMessage` (order 90); the receiver reads it in the same
+turn's diplomacy step, as above, with the rolls drawn from the diplomacy
+stream when it is first read (the original rolls when the message is
+made). Ranges are scaled by the decimals of the values, not of the text.
+`TradeAmt`, the notices and the moral outrage of ending enforced peace
+are not ported.
+
+## Pass 46: proposals, answers and treaties
+
+### Where a proposal goes
+
+A pronouncement's slot 2 (`0x5c7df0`, shared by every pronouncement)
+sets its status to 6 once read. Proposals keep theirs; the port gives a
+new proposal status 7 (any status above 6 counts as unanswered when
+answers are settled), as the original's own constructors leave it to the
+sender's interface.
+
+Answers are settled right after the orders (`0x4ac530` calls
+`0x5bea10`, which calls `0x5b1f10` on every relation): the relation's
+change counter and both sides' casus belli change counters go back to 0,
+then each side, the lower id's first, goes through its read list
+(`0x5b5000`):
+
+* its own message coming back (with no counter-offer): kept (`0x5b2b90`)
+  when accepted and not lapsing, else dropped;
+* the other's message: a status above 6 becomes 1 (no answer); slot 4
+  runs (`0x5b5fb0`: when accepted, slot 3 applies its `AcceptMods`
+  through `0x5b1fa0`, sender first, and a counter-offer's items change
+  hands; the surrenders also make a tribute); then by status: refused (0)
+  or accepted (4) or countered (3) go back to the sender's list to be
+  read, stalled (2) waits in the receiver's own list to be read again
+  (keeping its status until answered again), no answer (1) is dropped, a
+  pronouncement that is done (6) is kept unless it lapses.
+
+So an accepted proposal takes effect in three steps: the receiver reads
+it (turn T), answers with order 88 (applied at the start of T+1), and the
+answer is settled at once (`AcceptMods`: `DiploPts`, and for the peace
+offers `EnfPeace`); the sender reads the answer in T+1's diplomacy step
+(the local player hears it was accepted, declined or countered; an answer
+with emphasis 0, 5 or 6 marks the sender's side `0x100`, `0x200` or
+`0x400`), and at the start of T+2 keeps it.
+
+Slot 19 says whether a message lapses once done: true for `Attaboy`,
+`Warning`, `Threat`, `End Their Tribute`, `End Tribute`, `End All Trade
+Agreements` and `End All Treaties` (`0x5b2fa0`), false for the others.
+
+### Keeping a message (`0x5b2b90`)
+
+| Kind | Kept as |
+|---|---|
+| Declaration of war (14) | `+0x1c`, if none is held |
+| Other pronouncements (1 to 15) | the `+0x24` list |
+| Peace (16 to 20) | `+0x2c`, replacing the last; the declaration of war is dropped |
+| Anything else while a war is declared | dropped |
+| Treaties (21 to 23) | `+0x30`, replacing the one in force |
+| `Fullfill Full Obligation` (24) | dropped |
+| Trade (25 to 30) | the `+0x38` list; an improvement (26, 30) improves the agreement it belongs to (slot 28) |
+| Embassy, exchanges (0, 31 to 33) | dropped |
+
+Each turn, during the drift (between the relation's two steps and the
+casus belli's), every message kept and not lapsing applies its
+`OngoingMods` through `0x5b1fa0`, sender first (slot 18): the
+declaration of war, the peace, the treaty, the pronouncements, then the
+trade agreements. The stance is treaty (1) when a treaty or a trade
+agreement is held; only a treaty stops the fighting.
+
+### The AI's answer (`0x620a70`)
+
+At the start of its diplomacy turn the AI goes through the messages it
+read: when it proposed the same treaty or trade agreement itself
+(`+0x64`, 21 to 30), it accepts with emphasis 2; otherwise it takes the
+reply roll (slot 11; pronouncements answer 6 there and get no order).
+A refusal can turn into acceptance, and an acceptance into refusal, with
+a chance of the two empires' rank difference (`0x6ba1b0`) times a game
+setting, in 5000. A counter-offer needs exchange items (`0x5bcd40`,
+`0x6207e0`) and is sent with order 89; with none to offer nothing is
+sent, so the message counts as unanswered. Answers go out with order 88
+(`0x5be400`).
+
+The reply roll (`0x5b78d0`) and the value of a message (slot 5):
+
+* peace (`0x5c9420`): (casus belli + 1) / 2 + `BaseCore` up to 60 + the
+  governments' view + `CRPeaceT`, all from the receiver's side;
+* treaties (`0x5c98a0`): (relation + casus belli) / 4 + the same +
+  `CRTreaty`;
+* trade (`0x5c9d30`): (relation + 1) / 2 + the same + `CRTradeM`;
+* pronouncements (`0x5c7d70`): the attitude.
+
+Slot 0 of the original's empires is not a player; it answers only peace
+offers.
+
+### What the port does
+
+`Command::SendMessage` sends `Attaboy`, `Warning`, declarations of war,
+the peace offers and the treaties; `Command::ReplyMessage` answers a
+read message by its index (refuse, no answer, stall, accept; counters
+are not ported). `diplomacy::settle_replies` runs right after the
+orders. The AI answers in its orders (`ai::answer_messages`), from the
+state at the start of the turn, which is when the original's AI has
+read them; it does not yet accept a treaty it proposed itself, use the
+rank chance or counter.
+
+A declaration of war marks the declarer for good (until contact is
+lost), so `OathBreaker` costs it relation every turn: with the shipped
+tables a war the player declares sinks the relation to -200 within a few
+turns, and the AI refuses every peace offer after that.
 
 ### Not ported yet
 
-Proposals, replies and treaties; the AI's messages; war losses; the
-Senate's contact; the local player's notices; the empires' war counters.
+Trade agreements and their value; exchanges, gifts, demands and
+counter-offers; tribute; sanctions and embargoes; `Threat`; the AI's
+own messages; war losses; the Senate's contact; the local player's
+notices; the empires' war counters.

@@ -1882,7 +1882,7 @@ fn real_empires_meet() {
     })
     .push(Command::SendMessage {
         to: me,
-        kind: 20,
+        kind: 25,
         emphasis: 3,
         justified: false,
     });
@@ -1896,4 +1896,28 @@ fn real_empires_meet() {
     );
     assert!(r.relation < before, "{} {}", r.relation, before);
     assert!(s.diplomacy.hostile(me, them));
+
+    // The other empire, now a computer player, answers peace offers.
+    s.empires[1].controller = Controller::Ai;
+    let mut answers = Vec::new();
+    for _ in 0..12 {
+        let mut b = CommandBuffer::new(Issuer::Empire(me), s.turn);
+        b.push(Command::SendMessage {
+            to: them,
+            kind: moo3_sim::diplomacy::CEASE_FIRE,
+            emphasis: 0,
+            justified: false,
+        });
+        let report = s.advance(&[b]);
+        assert!(report.rejected.is_empty(), "{:?}", report.rejected);
+        answers.extend(report.applied.iter().filter_map(|(i, c)| match c {
+            Command::ReplyMessage { status, .. } if *i == Issuer::Empire(them) => Some(*status),
+            _ => None,
+        }));
+    }
+    // The declarer pays the oath breaker's toll every turn, so the
+    // relation sinks and every offer is refused.
+    assert_eq!(answers.len(), 11, "{answers:?}");
+    assert!(answers.iter().all(|&a| a == 0));
+    assert_eq!(s.diplomacy.relation(me, them).unwrap().relation, -200);
 }

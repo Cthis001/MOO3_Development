@@ -96,6 +96,9 @@ pub struct DiplomacyRules {
     pub war_checks: Vec<WarCheck>,
     /// `EmphasisModifiers` `BaseValue`: `Beg` to `Demand`.
     pub emphasis: [i64; 7],
+    /// `MissedByModifier` `CRmult`: how much of the emphasis counts, by
+    /// how far the reply roll missed it (0 to 6).
+    pub missed_by: [f64; 7],
 }
 
 impl Default for DiplomacyRules {
@@ -112,6 +115,7 @@ impl Default for DiplomacyRules {
             oath_breaker: [Vec::new(), Vec::new()],
             war_checks: vec![WarCheck::default(); 6],
             emphasis: [0; 7],
+            missed_by: [0.0; 7],
         }
     }
 }
@@ -213,6 +217,11 @@ fn load_foreign(set: &RuleSet, d: &mut DiplomacyRules) {
     if let Some(t) = sheet.table("EmphasisModifiers") {
         for (row, v) in d.emphasis.iter_mut().enumerate() {
             *v = cell(t, 0, row);
+        }
+    }
+    if let Some(t) = sheet.table("MissedByModifier") {
+        for (row, v) in d.missed_by.iter_mut().enumerate() {
+            *v = crate::sheet::parse_number(text(t, 0, row)).unwrap_or(0.0);
         }
     }
 }

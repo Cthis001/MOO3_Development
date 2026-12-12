@@ -492,12 +492,7 @@ impl GameState {
             return;
         };
         crate::diplomacy::mark_seen(&mut self.diplomacy, &self.galaxy);
-        let parties: Vec<crate::diplomacy::Party> = self
-            .empires
-            .iter()
-            .filter(|e| e.alive)
-            .map(|e| self.party(&rules, e))
-            .collect();
+        let parties = self.parties(&rules);
         crate::diplomacy::make_contact(&mut self.diplomacy, &rules.diplomacy, &parties);
         let planets = crate::diplomacy::PlanetCounts::of(&self.galaxy);
         let mut rng = GameRng::stream(self.seed, &[u64::from(self.turn) + 1, streams::DIPLOMACY]);
@@ -508,6 +503,15 @@ impl GameState {
             &planets,
             &mut rng,
         );
+    }
+
+    /// What diplomacy reads about every living empire.
+    pub(crate) fn parties(&self, rules: &RaceRules) -> Vec<crate::diplomacy::Party> {
+        self.empires
+            .iter()
+            .filter(|e| e.alive)
+            .map(|e| self.party(rules, e))
+            .collect()
     }
 
     /// What diplomacy reads about an empire.
@@ -596,6 +600,12 @@ impl GameState {
                 }
             }
         }
+        // Answers to messages take effect right after the orders
+        // (`0x4ac530` → `0x5bea10`).
+        if let Some(rules) = self.races.clone() {
+            let parties = self.parties(&rules);
+            crate::diplomacy::settle_replies(&mut self.diplomacy, &parties);
+        }
         // Task forces move right after orders, in each empire's update
         // (`tEmpire` slot 78 reaches every sector's slot 45, `0x6c34a0`).
         let costs = self
@@ -655,6 +665,7 @@ impl GameState {
                 | Command::Bombard { .. }
                 | Command::GroundPlan { .. }
                 | Command::SendMessage { .. }
+                | Command::ReplyMessage { .. }
                 | Command::BuildShips { .. }
                 | Command::AddDesign { .. }
                 | Command::DeleteDesign { .. },
@@ -668,7 +679,7 @@ impl GameState {
                     justified,
                 },
             ) => {
-                if !crate::diplomacy::PRONOUNCEMENTS.contains(kind) {
+                if !crate::diplomacy::can_send(*kind) {
                     return Err(Rejection::Invalid(format!(
                         "message kind {kind} cannot be sent yet"
                     )));
@@ -680,13 +691,29 @@ impl GameState {
                     .filter(|e| e.alive)
                     .ok_or(Rejection::NoSuchEmpire(*to))?;
                 self.diplomacy
-                    .send(crate::diplomacy::Message {
-                        kind: *kind,
-                        from: id,
-                        to: *to,
-                        emphasis: *emphasis,
-                        justified: *justified,
-                    })
+                    .send(crate::diplomacy::Message::new(
+                        *kind, id, *to, *emphasis, *justified,
+                    ))
+                    .map_err(Rejection::Invalid)
+            }
+            (
+                Issuer::Empire(id),
+                Command::ReplyMessage {
+                    to,
+                    index,
+                    status,
+                    emphasis,
+                },
+            ) => {
+                use crate::diplomacy::status as st;
+                if ![st::REFUSED, st::NO_ANSWER, st::STALL, st::ACCEPTED].contains(status) {
+                    return Err(Rejection::Invalid(format!("no answer {status}")));
+                }
+                if *emphasis > 6 {
+                    return Err(Rejection::Invalid(format!("no emphasis {emphasis}")));
+                }
+                self.diplomacy
+                    .reply(id, *to, *index as usize, *status, *emphasis)
                     .map_err(Rejection::Invalid)
             }
             (Issuer::Empire(id), Command::GroundPlan { star, orbit, plan }) => {

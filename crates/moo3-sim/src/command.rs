@@ -149,6 +149,17 @@ pub enum Command {
         emphasis: u8,
         justified: bool,
     },
+    /// Answer message `index` of those the issuer read last turn from
+    /// empire `to` (order 88): `status` 0 refuse, 1 no answer, 2 stall
+    /// (read it again next turn) or 4 accept, with the answer's
+    /// `emphasis` (0 to 6). It takes effect after this turn's orders.
+    /// Counter-offers are not ported.
+    ReplyMessage {
+        to: EmpireId,
+        index: u32,
+        status: u8,
+        emphasis: u8,
+    },
 }
 
 impl Command {
@@ -173,6 +184,7 @@ impl Command {
             Self::RecruitTroops { .. } => 15,
             Self::GarrisonTroops { .. } => 14,
             Self::SendMessage { .. } => 18,
+            Self::ReplyMessage { .. } => 19,
         }
     }
 }
@@ -302,6 +314,17 @@ impl CommandBuffer {
                     w.push(*emphasis);
                     w.push(u8::from(*justified));
                 }
+                Command::ReplyMessage {
+                    to,
+                    index,
+                    status,
+                    emphasis,
+                } => {
+                    w.extend(to.0.to_le_bytes());
+                    w.extend(index.to_le_bytes());
+                    w.push(*status);
+                    w.push(*emphasis);
+                }
                 Command::GroundPlan { star, orbit, plan } => {
                     w.extend(star.0.to_le_bytes());
                     w.push(*orbit);
@@ -430,6 +453,12 @@ impl CommandBuffer {
                     kind: r.u8()?,
                     emphasis: r.u8()?,
                     justified: r.u8()? != 0,
+                },
+                19 => Command::ReplyMessage {
+                    to: EmpireId(r.u32()?),
+                    index: r.u32()?,
+                    status: r.u8()?,
+                    emphasis: r.u8()?,
                 },
                 17 => Command::GroundPlan {
                     star: StarId(r.u32()?),
@@ -659,6 +688,12 @@ mod tests {
             kind: 14,
             emphasis: 3,
             justified: true,
+        })
+        .push(Command::ReplyMessage {
+            to: EmpireId(2),
+            index: 1,
+            status: 4,
+            emphasis: 6,
         });
         b
     }
