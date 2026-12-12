@@ -378,6 +378,26 @@ for all, every mount firing as soon as it is ready at a random living
 enemy, and fire within one instant simultaneous. Only the rolls, damage
 and hit handling are the original's.
 
+## Finding battles (pass 17)
+
+The turn's find-battles step (`0x4d0a50`) goes star by star. It collects
+the owners of the fleets at the star and the owners of its planets (two
+planet checks, `+0x12c` and one over the planet's items, decide which
+planets count; not traced). With fewer than two empires there is no
+battle. Otherwise, for every pair in order, it asks `0x5be180` whether
+they are hostile and makes a combat record (`0x188` bytes: a combat id,
+the star, a float from the random table, 500 as a fixed value at
+`+0xd8`, and one side entry per empire, flagged for a human player).
+
+`0x5be180` says two different empires are hostile when there is no
+relation record between them (`0x5b36a0`), or when the record's state is
+not 0; for state 1 it checks once more (`0x5b2f00` returning -1 means
+hostile). With diplomacy not ported, every pair has no record, so every
+pair of empires that meets fights.
+
+`moo3_sim::battle::find_battles` ports this; ships on a lane count only
+when they arrive.
+
 ## Open items
 
 - The shield soak formula: which of the hit's factors are weapon-type

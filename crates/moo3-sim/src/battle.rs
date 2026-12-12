@@ -17,7 +17,7 @@
 //!
 //! The rolls, damage and what a hit does are the original's.
 
-use moo3_core::{Fixed, GameRng};
+use moo3_core::{EmpireId, Fixed, GameRng, StarId};
 use moo3_data::rules::combat::ShipWeapon;
 use moo3_data::ships;
 
@@ -162,6 +162,67 @@ pub fn resolve(mut ships: Vec<CombatShip>, cfg: BattleConfig, rng: &mut GameRng)
     }
 }
 
+/// Two empires that fight at a star this turn.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub struct Conflict {
+    pub star: StarId,
+    /// The lower empire id first.
+    pub empires: (EmpireId, EmpireId),
+}
+
+/// `0x5be180`: whether two empires fight when they meet. An empire never
+/// fights itself. Two empires with no diplomatic relation fight; so do
+/// two whose relation is not peace (state 0), with one more check for
+/// state 1. Diplomacy is not ported yet (plan 5.3), so every pair of
+/// empires has no relation and fights.
+pub fn hostile(a: EmpireId, b: EmpireId) -> bool {
+    a != b
+}
+
+/// `0x4d0a50` (find battles): at each star, the empires with ships there
+/// (not passing through on a lane) and the empires whose colonies are
+/// there, in id order, and one conflict for each hostile pair, the lower
+/// id first. Stars in id order.
+///
+/// Which planets the original counts is decided by two planet methods
+/// (`+0x12c` and a check of the planet's items) that are not traced yet;
+/// here every owned planet counts.
+pub fn find_battles(state: &crate::GameState) -> Vec<Conflict> {
+    use std::collections::{BTreeMap, BTreeSet};
+    let mut present: BTreeMap<StarId, BTreeSet<EmpireId>> = BTreeMap::new();
+    let fleets = &state.fleets;
+    for ship in fleets.ships.iter().filter(|s| !s.gone) {
+        let moving = ship
+            .task_force
+            .and_then(|t| fleets.task_forces.get(t.0 as usize))
+            .is_some_and(|t| t.travel.is_some());
+        if !moving {
+            present.entry(ship.star).or_default().insert(ship.owner);
+        }
+    }
+    for (i, system) in state.galaxy.systems.iter().enumerate() {
+        let Some(system) = system else { continue };
+        for owner in system.planets.iter().filter_map(|p| p.owner) {
+            present.entry(StarId(i as u32)).or_default().insert(owner);
+        }
+    }
+    let mut out = Vec::new();
+    for (star, empires) in present {
+        let empires: Vec<EmpireId> = empires.into_iter().collect();
+        for (n, &a) in empires.iter().enumerate() {
+            for &b in &empires[n + 1..] {
+                if hostile(a, b) {
+                    out.push(Conflict {
+                        star,
+                        empires: (a, b),
+                    });
+                }
+            }
+        }
+    }
+    out
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -272,6 +333,65 @@ mod tests {
         );
         assert_eq!((r.winner, r.volleys, r.ended_at), (None, 2, 0));
         assert!(r.ships.iter().all(|s| !s.alive()));
+    }
+
+    #[test]
+    fn battles_where_empires_meet() {
+        use crate::fleet::{Rings, Ship, TaskForce};
+        use crate::travel::Leg;
+        use moo3_core::{ShipId, TaskForceId};
+        let mut s = crate::GameState::new(1, &Default::default());
+        // No colonies in this test: only ships.
+        for sys in s.galaxy.systems.iter_mut().flatten() {
+            for p in &mut sys.planets {
+                p.owner = None;
+            }
+        }
+        let mut add = |owner: u32, star: u32, task_force: Option<u32>| {
+            let id = ShipId(s.fleets.ships.len() as u32);
+            s.fleets.ships.push(Ship {
+                id,
+                owner: EmpireId(owner),
+                design: 0,
+                star: StarId(star),
+                task_force: task_force.map(TaskForceId),
+                gone: false,
+            });
+        };
+        add(2, 5, None);
+        add(0, 5, None);
+        add(1, 5, None);
+        add(0, 5, None);
+        add(3, 6, None);
+        // Empire 1 is only passing star 6.
+        add(1, 6, Some(0));
+        add(3, 7, None);
+        s.fleets.task_forces.push(TaskForce {
+            id: TaskForceId(0),
+            owner: EmpireId(1),
+            name: String::new(),
+            mission: 0,
+            size: 0,
+            stealth: 0,
+            star: StarId(6),
+            rings: Rings::default(),
+            travel: Some(Leg {
+                to: StarId(7),
+                progress: Fixed::ZERO,
+                total: Fixed::ONE,
+            }),
+            route: Vec::new(),
+            colonize: None,
+            disbanded: false,
+        });
+        let c = |star: u32, a: u32, b: u32| Conflict {
+            star: StarId(star),
+            empires: (EmpireId(a), EmpireId(b)),
+        };
+        assert_eq!(find_battles(&s), vec![c(5, 0, 1), c(5, 0, 2), c(5, 1, 2)]);
+        // Landing at 6 brings it into a fight there.
+        s.fleets.task_forces[0].travel = None;
+        assert_eq!(find_battles(&s).last(), Some(&c(6, 1, 3)));
     }
 
     #[test]
