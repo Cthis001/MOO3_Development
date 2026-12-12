@@ -113,6 +113,9 @@ pub struct Planet {
     /// Each empire's scan of the planet, by empire id (`+0x154`); empires
     /// past the end have none.
     pub scans: Vec<crate::fog::Scan>,
+    /// Ground forces here, every empire's, in the order they came
+    /// (planet slot `0x39c`).
+    pub troops: Vec<crate::ground::GroundForce>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -444,6 +447,7 @@ impl StarSystem {
                 outpost: None,
                 ship_queue: Vec::new(),
                 scans: Vec::new(),
+                troops: Vec::new(),
             });
         }
         Some(system)
@@ -502,6 +506,7 @@ impl StableHash for Planet {
         }
         h.value(&self.ship_queue);
         h.value(&self.scans);
+        h.value(&self.troops);
     }
 }
 
@@ -640,6 +645,7 @@ impl Planet {
             outpost: None,
             ship_queue: Vec::new(),
             scans: Vec::new(),
+            troops: Vec::new(),
         }
     }
 }

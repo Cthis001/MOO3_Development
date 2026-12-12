@@ -350,6 +350,8 @@ pub struct TaskForce {
     pub colonize: Option<(StarId, u8)>,
     /// Its mission is over (`0x49a340`): its ships went back to the empire.
     pub disbanded: bool,
+    /// Ground forces aboard (`+0x94`).
+    pub troops: Vec<crate::ground::GroundForce>,
 }
 
 impl StableHash for TaskForce {
@@ -381,6 +383,7 @@ impl StableHash for TaskForce {
             None => h.bool(false),
         }
         h.bool(self.disbanded);
+        h.value(&self.troops);
     }
 }
 
@@ -391,6 +394,29 @@ pub struct Fleets {
     pub ships: Vec<Ship>,
     /// A task force's id is its index.
     pub task_forces: Vec<TaskForce>,
+}
+
+impl Fleets {
+    /// End a task force's mission (`0x49a340`): its ships go back to the
+    /// empire.
+    pub(crate) fn disband(&mut self, task_force: usize) {
+        let Some(tf) = self.task_forces.get_mut(task_force) else {
+            return;
+        };
+        tf.disbanded = true;
+        let ships: Vec<_> = tf
+            .rings
+            .core
+            .drain(..)
+            .chain(tf.rings.escorts.drain(..))
+            .chain(tf.rings.pickets.drain(..))
+            .collect();
+        for id in ships {
+            if let Some(s) = self.ships.get_mut(id.0 as usize) {
+                s.task_force = None;
+            }
+        }
+    }
 }
 
 impl StableHash for Fleets {
@@ -706,6 +732,7 @@ pub fn form_starting_task_forces(rules: &FleetRules, fleets: &mut Fleets, empire
                 route: Vec::new(),
                 colonize: None,
                 disbanded: false,
+                troops: Vec::new(),
             });
         }
     }

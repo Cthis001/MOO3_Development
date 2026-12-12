@@ -986,6 +986,94 @@ impl Trooper {
     }
 }
 
+impl moo3_core::StableHash for Trooper {
+    fn stable_hash(&self, h: &mut moo3_core::StateHasher) {
+        for v in [
+            self.rows.level,
+            self.rows.kind,
+            self.rows.race_trait,
+            self.rows.species,
+        ] {
+            h.u64(v as u64);
+        }
+        h.i64(self.wounds);
+    }
+}
+
+/// One empire's ground units together (`tGroundForce`): on a planet or
+/// aboard a task force.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct GroundForce {
+    /// Its empire (`+0x1c`).
+    pub empire: moo3_core::EmpireId,
+    /// Its units (`+0x14`/`+0x18`).
+    pub units: Vec<Trooper>,
+}
+
+impl moo3_core::StableHash for GroundForce {
+    fn stable_hash(&self, h: &mut moo3_core::StateHasher) {
+        h.value(&self.empire);
+        h.value(&self.units);
+    }
+}
+
+/// A planet with another empire's troops on it: an entry of the galaxy's
+/// ground battle list (galaxy `+0x7c`, 0x74-byte entries).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Siege {
+    pub star: moo3_core::StarId,
+    pub orbit: u8,
+    /// Turns the entry has been on the list (`+0`, one more at each
+    /// turn's end, `0x59ca70`).
+    pub turns: u32,
+}
+
+impl moo3_core::StableHash for Siege {
+    fn stable_hash(&self, h: &mut moo3_core::StateHasher) {
+        h.value(&self.star);
+        h.u8(self.orbit);
+        h.u32(self.turns);
+    }
+}
+
+/// Ground war state kept between turns.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct Ground {
+    /// Planets to fight over, first listed first.
+    pub sieges: Vec<Siege>,
+}
+
+impl moo3_core::StableHash for Ground {
+    fn stable_hash(&self, h: &mut moo3_core::StateHasher) {
+        h.value(&self.sieges);
+    }
+}
+
+/// Put a force on the planet at `orbit` of `star` (`0x59dcd0`): it joins
+/// the planet's forces, and a force not of the planet's owner puts the
+/// planet on the ground battle list unless it is there already
+/// (`0x59c140`).
+pub fn place_force(
+    planet: &mut crate::system::Planet,
+    star: moo3_core::StarId,
+    force: GroundForce,
+    ground: &mut Ground,
+) {
+    if planet.owner != Some(force.empire)
+        && !ground
+            .sieges
+            .iter()
+            .any(|s| s.star == star && s.orbit == planet.orbit)
+    {
+        ground.sieges.push(Siege {
+            star,
+            orbit: planet.orbit,
+            turns: 0,
+        });
+    }
+    planet.troops.push(force);
+}
+
 /// Bombardment's toll on the troops on a planet (`0x6a5970`, after the
 /// regions take their share). `forces` are the planet's ground forces,
 /// each with its empire's equipment; `regions` the planet's region
@@ -1386,6 +1474,7 @@ mod tests {
             outpost: None,
             ship_queue: Vec::new(),
             scans: Vec::new(),
+            troops: Vec::new(),
         };
         assert_eq!(militia(&p), 0);
         p.owner = Some(moo3_core::EmpireId(1));

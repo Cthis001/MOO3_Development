@@ -133,7 +133,7 @@ fn golden_systems() {
     assert_eq!(h, GOLDEN, "generation changed: {h:#x}");
 }
 
-const GOLDEN: u64 = 0xbabc_9a03_e4bd_ad93;
+const GOLDEN: u64 = 0x5392_c7c0_e1dc_e6d3;
 
 /// On the shipped tables, when `MOO3_INSTALL_DIR` points at an install:
 /// every roll lands on a table entry and the spread looks like the game's.
@@ -715,6 +715,92 @@ fn a_colony_ship_settles_a_free_planet() {
         orbit,
     });
     assert_eq!(s.advance(&[b]).rejected.len(), 1);
+}
+
+/// Troops aboard a task force land on a colony where it is: on another
+/// empire's colony that puts the planet on the ground battle list, and
+/// the task force disbands either way.
+#[test]
+fn troops_land_on_a_colony() {
+    use moo3_sim::ground::{GroundForce, Siege, Trooper};
+    use moo3_sim::{Command, CommandBuffer, Controller, EmpireSetup, GameState, Issuer};
+    let config = fleet_config();
+    let setups: Vec<_> = (0..2)
+        .map(|i| EmpireSetup {
+            name: format!("E{i}"),
+            controller: if i == 0 {
+                Controller::Human
+            } else {
+                Controller::Ai
+            },
+            start: Default::default(),
+            race: 0,
+        })
+        .collect();
+    let mut s = GameState::with_empires(5, &config, &setups);
+    let (me, them) = (s.empires[0].id, s.empires[1].id);
+    let target = s.empires[1].home.unwrap();
+    let orbit = s.galaxy.systems[target.0 as usize]
+        .as_ref()
+        .unwrap()
+        .planets
+        .iter()
+        .find(|p| p.owner == Some(them))
+        .expect("their homeworld")
+        .orbit;
+    let mine: Vec<_> = s
+        .fleets
+        .task_forces
+        .iter()
+        .filter(|t| t.owner == me)
+        .map(|t| t.id)
+        .collect();
+    let (tf, empty) = (mine[0], mine[1]);
+    let force = GroundForce {
+        empire: me,
+        units: vec![Trooper::default(); 3],
+    };
+    for id in [tf, empty] {
+        let t = &mut s.fleets.task_forces[id.0 as usize];
+        t.star = target;
+        t.travel = None;
+    }
+    s.fleets.task_forces[tf.0 as usize].troops = vec![force.clone()];
+    let land = |task_force, orbit| Command::LandTroops {
+        task_force,
+        star: target,
+        orbit,
+    };
+    let mut b = CommandBuffer::new(Issuer::Empire(me), 0);
+    b.push(land(empty, orbit))
+        .push(land(tf, 9))
+        .push(land(tf, orbit))
+        .push(land(tf, orbit));
+    let report = s.advance(&[b]);
+    let bad: Vec<_> = report.rejected.iter().map(|r| r.command).collect();
+    assert_eq!(
+        bad,
+        [Some(0), Some(1), Some(3)],
+        "no troops, no planet, gone"
+    );
+    let planet = s.galaxy.systems[target.0 as usize]
+        .as_ref()
+        .unwrap()
+        .planets
+        .iter()
+        .find(|p| p.orbit == orbit)
+        .unwrap();
+    assert_eq!(planet.troops, vec![force]);
+    let t = &s.fleets.task_forces[tf.0 as usize];
+    assert!(t.disbanded && t.troops.is_empty() && t.rings.core.is_empty());
+    assert_eq!(
+        s.ground.sieges,
+        vec![Siege {
+            star: target,
+            orbit,
+            turns: 0
+        }]
+    );
 }
 
 /// The shipped designs: the colony ships carry one pod, the outpost ship

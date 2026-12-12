@@ -87,7 +87,9 @@ pub struct Rejected {
 
 /// The subsystem parts of [`StateHash`], in hash order. The network layer
 /// decodes part names against this list.
-pub const HASH_PARTS: [&str; 6] = ["header", "galaxy", "empires", "fleets", "fog", "leaders"];
+pub const HASH_PARTS: [&str; 7] = [
+    "header", "galaxy", "empires", "fleets", "fog", "leaders", "ground",
+];
 
 /// Hash of the whole game state plus one per subsystem and one per empire,
 /// so a desync report can say where two machines diverged.
@@ -138,6 +140,8 @@ pub struct GameState {
     pub fog: crate::fog::Fog,
     /// Which empires have had each entourage leader.
     pub hired: crate::leaders::Hired,
+    /// Planets being fought over on the ground.
+    pub ground: crate::ground::Ground,
     /// Random numbers drawn by the last turn, or by setting up the game.
     /// Two machines that draw a different count have diverged even if
     /// the state still matches.
@@ -257,6 +261,7 @@ impl GameState {
             fleet_rules: config.fleet.clone(),
             fog,
             hired: Default::default(),
+            ground: Default::default(),
             draws: moo3_core::rng::draws().wrapping_sub(first_draw),
         }
     }
@@ -569,6 +574,7 @@ impl GameState {
                 Issuer::System,
                 Command::AddWaypoint { .. }
                 | Command::Colonize { .. }
+                | Command::LandTroops { .. }
                 | Command::BuildShips { .. }
                 | Command::AddDesign { .. }
                 | Command::DeleteDesign { .. },
@@ -669,6 +675,56 @@ impl GameState {
                         Rejection::Invalid(format!("no task force {} of yours", task_force.0))
                     })?;
                 tf.colonize = Some((*star, *orbit));
+                Ok(())
+            }
+            (
+                Issuer::Empire(id),
+                Command::LandTroops {
+                    task_force,
+                    star,
+                    orbit,
+                },
+            ) => {
+                // `tLandGroundForceEvent` (`0x59f920`): every force aboard
+                // goes to the planet, and the task force disbands.
+                let index = task_force.0 as usize;
+                let tf = self
+                    .fleets
+                    .task_forces
+                    .get(index)
+                    .filter(|t| t.owner == id && !t.disbanded)
+                    .ok_or_else(|| {
+                        Rejection::Invalid(format!("no task force {} of yours", task_force.0))
+                    })?;
+                if tf.travel.is_some() || tf.star != *star {
+                    return Err(Rejection::Invalid(format!(
+                        "task force {} is not at star {}",
+                        task_force.0, star.0
+                    )));
+                }
+                if tf.troops.is_empty() {
+                    return Err(Rejection::Invalid(format!(
+                        "task force {} carries no troops",
+                        task_force.0
+                    )));
+                }
+                let planet = self
+                    .galaxy
+                    .systems
+                    .get_mut(star.0 as usize)
+                    .and_then(|s| s.as_mut())
+                    .and_then(|s| s.planets.iter_mut().find(|p| p.orbit == *orbit))
+                    .ok_or_else(|| {
+                        Rejection::Invalid(format!("no planet at orbit {orbit} of star {}", star.0))
+                    })?;
+                if planet.owner.is_none() {
+                    return Err(Rejection::Invalid("troops land only on a colony".into()));
+                }
+                let forces = std::mem::take(&mut self.fleets.task_forces[index].troops);
+                for force in forces {
+                    crate::ground::place_force(planet, *star, force, &mut self.ground);
+                }
+                self.fleets.disband(index);
                 Ok(())
             }
             (Issuer::Empire(id), Command::AddWaypoint { task_force, star }) => {
@@ -774,6 +830,7 @@ impl GameState {
             (HASH_PARTS[3], stable_hash(&self.fleets)),
             (HASH_PARTS[4], stable_hash(&self.fog)),
             (HASH_PARTS[5], stable_hash(&self.hired)),
+            (HASH_PARTS[6], stable_hash(&self.ground)),
         ];
         let mut h = StateHasher::new();
         for (name, v) in &parts {

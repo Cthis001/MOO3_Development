@@ -78,6 +78,14 @@ pub enum Command {
         star: StarId,
         orbit: u8,
     },
+    /// Land every ground force aboard a task force on the colony at
+    /// `orbit` of `star`, where the task force is (`tLandGroundForceEvent`).
+    /// The task force then disbands.
+    LandTroops {
+        task_force: TaskForceId,
+        star: StarId,
+        orbit: u8,
+    },
     /// Add `count` ships (1 to 10) of one of the issuer's designs to the
     /// end of the ship queue of its planet at `orbit` of `star` (order 61,
     /// adding to queue 1).
@@ -110,6 +118,7 @@ impl Command {
             Self::BuildShips { .. } => 9,
             Self::AddDesign { .. } => 10,
             Self::DeleteDesign { .. } => 11,
+            Self::LandTroops { .. } => 12,
         }
     }
 }
@@ -218,6 +227,11 @@ impl CommandBuffer {
                     task_force,
                     star,
                     orbit,
+                }
+                | Command::LandTroops {
+                    task_force,
+                    star,
+                    orbit,
                 } => {
                     w.extend(task_force.0.to_le_bytes());
                     w.extend(star.0.to_le_bytes());
@@ -312,6 +326,11 @@ impl CommandBuffer {
                 },
                 10 => Command::AddDesign { data: r.bytes()? },
                 11 => Command::DeleteDesign { design: r.u16()? },
+                12 => Command::LandTroops {
+                    task_force: TaskForceId(r.u32()?),
+                    star: StarId(r.u32()?),
+                    orbit: r.u8()?,
+                },
                 t => return Err(r.err_at(at, format!("unknown command tag {t}"))),
             };
             commands.push(command);
@@ -453,7 +472,12 @@ mod tests {
         .push(Command::AddDesign {
             data: vec![0xc1, 0, 7, 255],
         })
-        .push(Command::DeleteDesign { design: 2 });
+        .push(Command::DeleteDesign { design: 2 })
+        .push(Command::LandTroops {
+            task_force: TaskForceId(4),
+            star: StarId(9),
+            orbit: 2,
+        });
         b
     }
 

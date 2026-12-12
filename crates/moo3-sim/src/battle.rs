@@ -597,6 +597,7 @@ mod tests {
             route: Vec::new(),
             colonize: None,
             disbanded: false,
+            troops: Vec::new(),
         });
         let c = |star: u32, a: u32, b: u32| Conflict {
             star: StarId(star),

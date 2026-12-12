@@ -533,6 +533,45 @@ battle counts a unit out once its wounds reach its battle `Hits`.
 Ported as `ground::bombard_troops` and `Trooper`; `fight_invasion` takes
 each unit's wounds into battle.
 
+## Landing troops and the battle list (pass 39)
+
+A ground force (`tGroundForce`) is one empire's units together: empire
+at `+0x1c`, units at `+0x14`/`+0x18`, and where it is at `+0x3c`/`+0x40`
+(0 and a planet id, or 1 and a task force id; `0x59dcb0`/`0x59dcc0` set
+them). A task force carries forces at `+0x94`/`+0x98`; what its ships
+can carry (`0x462340` per ship still flying) caps them, and the last
+units past the cap are dropped (`0x49ba50`). A task force whose mission
+ends away from a planet hands its forces to the empire (`0x49a340`), or
+refunds them (`0x49a400`).
+
+Landing is `tLandGroundForceEvent` ('LAND' 'GFRC', vtable `0x9000d8`;
+task force id, planet id), posted by the task force (vtable slot,
+`0x49b7e0`) when it has forces and the planet has an owner: from the
+battle report's land button (`0x43f3f8`) or the AI's invasion routine
+(`0x637080`, `0x637770`: every task force of the empire at the planet).
+Its handler (slot 11, `0x59f920`) does nothing unless the task force
+exists and the planet is owned; then each force is placed on the planet
+(`0x59dcd0`: it joins the planet's list, slot `0x39c`; a force of the
+owner also joins the sector's garrison), the task force's list is
+emptied and the task force disbands (`0x49c460`, "TaskForceDisband").
+
+Placing a force not of the planet's owner registers the planet on the
+galaxy's ground battle list (galaxy `+0x7c`, `0x59c140`: one 0x74-byte
+entry per planet, appended once). Each turn the list is prepared
+(`0x59c270`): an entry whose planet no longer has a colony or another
+empire's force goes; otherwise the defender is the owner (`+0x13`) and
+the attacker the last other empire found among the planet's forces
+(`+0x12`), and a battle object is made for it. Each side's plan comes
+back as an order (`0x59c6c0`: flags `+0x10`/`+0x11`), and when both are
+in the battle runs and its result is kept (`+0x6c`: 2 conquered, 1
+gained, 0, -1 lost, -2 repulsed). At the turn's end every entry's count
+of turns (`+0`) goes up and its battle is deleted (`0x59ca70`).
+
+Ported: `ground::GroundForce`, `Siege`, `place_force`, the forces on
+`Planet::troops` and `TaskForce::troops`, and the `LandTroops` order
+(the port also asks that the task force be at the planet's star, which
+the original's buttons and AI see to).
+
 ## What a port needs first
 
 1. Ground units: unit types and their stats (from the tech tables),
