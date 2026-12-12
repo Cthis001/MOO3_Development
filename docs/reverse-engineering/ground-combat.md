@@ -60,8 +60,20 @@ equipment tables (`Armor Level`, `Armor Material`, `Combat Shields`,
 `Weapons`, `SpecialAttacks`), the battlefield tables (`Atmospheric`,
 `Surface`, `Underwater`, `Underground`, `Environment`, `Gravity`,
 `Terrain`, each from green to red), `Leadership` (0 to 10), `RaceTrait`
-and `SpeciesModifier`. Values written `+N` add to the base. How the
-rows combine is not decoded yet; adding them is the working guess.
+and `SpeciesModifier`. Values written `+N` add to the base.
+
+The rows add up (`0x59e690`, pass 29): a unit's stat is its
+`UnitLevels` row (experience, `+0x26`) plus its `UnitTypes` row (`+0x24`),
+its `RaceTrait` row (the race's `GndCombt`, `+0x40`) and its
+`SpeciesModifier` row (`+0x34`), plus, when its empire has a ground
+equipment record (empire slot `0x3e4`), that record's rows of `Armor
+Level`, `Armor Material`, `Combat Shields` and `Weapons` (in that order,
+`+0`, `+4`, `+8`, `+0xc`). Each table is its own global (`0x97ee90`,
+`0x97a000`, `0x9d8410`, `0x9c7330`, `0x9c5270`, `0x9c0448`, `0x9c0028`,
+`0x97a020`). `0x59e7d0` then adds the battlefield (the planet's
+`Atmospheric` to `Terrain` rows by the unit's `RaceTable` stat and
+`gcRaceModifiers`), not ported yet. Experience points per level are 0,
+10, 30, 60, 100 and 150 (`0x59f100`). Ported as `ground::base_stat`.
 The `Weapons` table closes after its first ten rows; the fourteen rows
 after `TableEnd` are not read.
 
