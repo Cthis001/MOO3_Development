@@ -21,14 +21,14 @@ pub enum Controller {
 }
 
 impl Controller {
-    pub(crate) fn code(self) -> u8 {
+    pub fn code(self) -> u8 {
         match self {
             Self::Human => 0,
             Self::Ai => 1,
         }
     }
 
-    pub(crate) fn from_code(code: u8) -> Option<Self> {
+    pub fn from_code(code: u8) -> Option<Self> {
         match code {
             0 => Some(Self::Human),
             1 => Some(Self::Ai),

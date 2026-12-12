@@ -1,0 +1,490 @@
+//! The lobby (plan 4.5): seats, who sits in them, the game settings, chat
+//! routing, and the start message every machine builds the same game from.
+//!
+//! The host owns a [`Lobby`] and is client 0. Clients send
+//! [`LobbyChoice`]; after every change the host sends everyone
+//! [`LobbyState`]. When every seated person is ready, the host sends
+//! [`StartGame`], and each machine builds its `GameState` from it and its
+//! own copy of the rules (the handshake already checked they match).
+
+use crate::message::Recipients;
+use crate::wire::{Reader, WireError, Writer};
+use moo3_sim::{Controller, EmpireSetup, StartPreference};
+
+/// The host's client id.
+pub const HOST: u8 = 0;
+
+/// What the host chose for the galaxy. Names are keys of the original's
+/// rule tables, looked up on each machine.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Settings {
+    /// `GalaxyConfigurations` shape key or name; empty for the built-in
+    /// test galaxy.
+    pub galaxy: String,
+    /// Star-lane preset key or name, if not the shape's own.
+    pub lanes: Option<String>,
+    /// Star count, if not the shape's own.
+    pub stars: Option<u32>,
+    /// 0 (easiest) to 4.
+    pub difficulty: u8,
+}
+
+/// Who sits in a seat.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Seat {
+    Open,
+    Closed,
+    Ai,
+    Person { client: u8, name: String },
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Slot {
+    pub seat: Seat,
+    /// Position in the race list.
+    pub race: u8,
+    pub start: StartPreference,
+    pub ready: bool,
+}
+
+/// The host's view of the lobby, sent to everyone after each change.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LobbyState {
+    pub settings: Settings,
+    pub slots: Vec<Slot>,
+}
+
+/// A client's choice: which seat to take (`None` to stand up), the race and
+/// starting area, and whether it is ready.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LobbyChoice {
+    pub seat: Option<u8>,
+    pub race: u8,
+    pub start: StartPreference,
+    pub ready: bool,
+}
+
+/// Everything a machine needs to build the game: the settings, the seed,
+/// one setup per empire in slot order, and each person's empire and
+/// address (for rejoining and host migration, 4.7).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct StartGame {
+    pub settings: Settings,
+    pub seed: u64,
+    pub empires: Vec<EmpireSetup>,
+    /// `(client, empire slot, address)` for every person.
+    pub people: Vec<(u8, u8, String)>,
+}
+
+/// The lobby as the host keeps it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Lobby {
+    pub state: LobbyState,
+}
+
+impl Lobby {
+    /// A lobby with `seats` open seats (at most [`moo3_sim::empire::MAX_EMPIRES`]).
+    pub fn new(settings: Settings, seats: usize) -> Self {
+        let slot = Slot {
+            seat: Seat::Open,
+            race: 0,
+            start: StartPreference::Either,
+            ready: false,
+        };
+        Self {
+            state: LobbyState {
+                settings,
+                slots: vec![slot; seats.min(moo3_sim::empire::MAX_EMPIRES)],
+            },
+        }
+    }
+
+    fn seat_of(&self, client: u8) -> Option<usize> {
+        self.state
+            .slots
+            .iter()
+            .position(|s| matches!(&s.seat, Seat::Person { client: c, .. } if *c == client))
+    }
+
+    /// Apply a person's choice. A seat must be open or already theirs;
+    /// taking a new seat frees the old one.
+    pub fn choose(&mut self, client: u8, name: &str, c: &LobbyChoice) -> Result<(), String> {
+        if let Some(i) = c.seat {
+            let i = usize::from(i);
+            let slot = self
+                .state
+                .slots
+                .get(i)
+                .ok_or_else(|| format!("no seat {i}"))?;
+            let theirs = matches!(&slot.seat, Seat::Person { client: x, .. } if *x == client);
+            if !theirs && slot.seat != Seat::Open {
+                return Err(format!("seat {i} is taken"));
+            }
+        }
+        self.leave(client);
+        if let Some(i) = c.seat {
+            let slot = &mut self.state.slots[usize::from(i)];
+            *slot = Slot {
+                seat: Seat::Person {
+                    client,
+                    name: name.to_owned(),
+                },
+                race: c.race,
+                start: c.start,
+                ready: c.ready,
+            };
+        }
+        Ok(())
+    }
+
+    /// A person left: their seat opens.
+    pub fn leave(&mut self, client: u8) {
+        if let Some(i) = self.seat_of(client) {
+            let s = &mut self.state.slots[i];
+            s.seat = Seat::Open;
+            s.ready = false;
+        }
+    }
+
+    /// The host opens, closes or gives a seat to the AI, standing up
+    /// anyone in it.
+    pub fn set_seat(&mut self, seat: usize, to: Seat, race: u8) -> Result<(), String> {
+        if matches!(to, Seat::Person { .. }) {
+            return Err("people take seats themselves".into());
+        }
+        let slot = self
+            .state
+            .slots
+            .get_mut(seat)
+            .ok_or_else(|| format!("no seat {seat}"))?;
+        *slot = Slot {
+            seat: to,
+            race,
+            start: StartPreference::Either,
+            ready: false,
+        };
+        Ok(())
+    }
+
+    /// New settings make everyone confirm again.
+    pub fn set_settings(&mut self, settings: Settings) {
+        self.state.settings = settings;
+        for s in &mut self.state.slots {
+            s.ready = false;
+        }
+    }
+
+    /// At least one person is seated and every seated person is ready.
+    pub fn can_start(&self) -> bool {
+        let people: Vec<_> = self
+            .state
+            .slots
+            .iter()
+            .filter(|s| matches!(s.seat, Seat::Person { .. }))
+            .collect();
+        !people.is_empty() && people.iter().all(|s| s.ready)
+    }
+
+    /// The start message: open and closed seats are left out, so empire
+    /// ids follow the remaining seats in order. `address` gives each
+    /// client's address as the host sees it.
+    pub fn start(&self, seed: u64, address: impl Fn(u8) -> String) -> Result<StartGame, String> {
+        if !self.can_start() {
+            return Err("not everyone is ready".into());
+        }
+        let mut empires = Vec::new();
+        let mut people = Vec::new();
+        for s in &self.state.slots {
+            let (name, controller) = match &s.seat {
+                Seat::Open | Seat::Closed => continue,
+                Seat::Ai => (format!("AI {}", empires.len() + 1), Controller::Ai),
+                Seat::Person { client, name } => {
+                    people.push((*client, empires.len() as u8, address(*client)));
+                    (name.clone(), Controller::Human)
+                }
+            };
+            empires.push(EmpireSetup {
+                name,
+                controller,
+                start: s.start,
+                race: s.race,
+            });
+        }
+        Ok(StartGame {
+            settings: self.state.settings.clone(),
+            seed,
+            empires,
+            people,
+        })
+    }
+
+    /// Which clients a chat line from `from` goes to. In the lobby there
+    /// are no treaties yet, so `allied` says who counts as an ally (5.3
+    /// gives it); the sender never gets their own line back.
+    pub fn route(&self, from: u8, to: Recipients, allied: impl Fn(u8, u8) -> bool) -> Vec<u8> {
+        let mut clients: Vec<u8> = vec![HOST];
+        for s in &self.state.slots {
+            if let Seat::Person { client, .. } = s.seat {
+                if !clients.contains(&client) {
+                    clients.push(client);
+                }
+            }
+        }
+        clients.retain(|&c| c != from);
+        match to {
+            Recipients::All => clients,
+            Recipients::Allies => clients.into_iter().filter(|&c| allied(from, c)).collect(),
+            Recipients::Enemies => clients.into_iter().filter(|&c| !allied(from, c)).collect(),
+            Recipients::One(seat) => match self.state.slots.get(usize::from(seat)).map(|s| &s.seat)
+            {
+                Some(Seat::Person { client, .. }) if *client != from => vec![*client],
+                _ => Vec::new(),
+            },
+        }
+    }
+}
+
+// ---- wire encoding ----
+
+fn put_start(w: &mut Writer, s: StartPreference) {
+    w.u8(match s {
+        StartPreference::Either => 0,
+        StartPreference::Inner => 1,
+        StartPreference::Outer => 2,
+    });
+}
+
+fn get_start(r: &mut Reader) -> Result<StartPreference, WireError> {
+    Ok(match r.u8()? {
+        0 => StartPreference::Either,
+        1 => StartPreference::Inner,
+        2 => StartPreference::Outer,
+        k => return Err(r.err(format!("unknown start {k}"))),
+    })
+}
+
+fn get_flag(r: &mut Reader) -> Result<bool, WireError> {
+    match r.u8()? {
+        0 => Ok(false),
+        1 => Ok(true),
+        k => Err(r.err(format!("flag {k}"))),
+    }
+}
+
+pub(crate) fn put_settings(w: &mut Writer, s: &Settings) {
+    w.string(&s.galaxy);
+    match &s.lanes {
+        Some(l) => {
+            w.u8(1);
+            w.string(l);
+        }
+        None => w.u8(0),
+    }
+    match s.stars {
+        Some(n) => {
+            w.u8(1);
+            w.u32(n);
+        }
+        None => w.u8(0),
+    }
+    w.u8(s.difficulty);
+}
+
+pub(crate) fn get_settings(r: &mut Reader) -> Result<Settings, WireError> {
+    Ok(Settings {
+        galaxy: r.string()?,
+        lanes: if get_flag(r)? {
+            Some(r.string()?)
+        } else {
+            None
+        },
+        stars: if get_flag(r)? { Some(r.u32()?) } else { None },
+        difficulty: r.u8()?,
+    })
+}
+
+pub(crate) fn put_state(w: &mut Writer, s: &LobbyState) {
+    put_settings(w, &s.settings);
+    w.u32(s.slots.len() as u32);
+    for slot in &s.slots {
+        match &slot.seat {
+            Seat::Open => w.u8(0),
+            Seat::Closed => w.u8(1),
+            Seat::Ai => w.u8(2),
+            Seat::Person { client, name } => {
+                w.u8(3);
+                w.u8(*client);
+                w.string(name);
+            }
+        }
+        w.u8(slot.race);
+        put_start(w, slot.start);
+        w.u8(u8::from(slot.ready));
+    }
+}
+
+pub(crate) fn get_state(r: &mut Reader) -> Result<LobbyState, WireError> {
+    let settings = get_settings(r)?;
+    let n = r.count(4)?;
+    let mut slots = Vec::with_capacity(n);
+    for _ in 0..n {
+        let seat = match r.u8()? {
+            0 => Seat::Open,
+            1 => Seat::Closed,
+            2 => Seat::Ai,
+            3 => Seat::Person {
+                client: r.u8()?,
+                name: r.string()?,
+            },
+            k => return Err(r.err(format!("unknown seat {k}"))),
+        };
+        slots.push(Slot {
+            seat,
+            race: r.u8()?,
+            start: get_start(r)?,
+            ready: get_flag(r)?,
+        });
+    }
+    Ok(LobbyState { settings, slots })
+}
+
+pub(crate) fn put_choice(w: &mut Writer, c: &LobbyChoice) {
+    match c.seat {
+        Some(s) => {
+            w.u8(1);
+            w.u8(s);
+        }
+        None => w.u8(0),
+    }
+    w.u8(c.race);
+    put_start(w, c.start);
+    w.u8(u8::from(c.ready));
+}
+
+pub(crate) fn get_choice(r: &mut Reader) -> Result<LobbyChoice, WireError> {
+    Ok(LobbyChoice {
+        seat: if get_flag(r)? { Some(r.u8()?) } else { None },
+        race: r.u8()?,
+        start: get_start(r)?,
+        ready: get_flag(r)?,
+    })
+}
+
+pub(crate) fn put_start_game(w: &mut Writer, s: &StartGame) {
+    put_settings(w, &s.settings);
+    w.u64(s.seed);
+    w.u32(s.empires.len() as u32);
+    for e in &s.empires {
+        w.string(&e.name);
+        w.u8(e.controller.code());
+        put_start(w, e.start);
+        w.u8(e.race);
+    }
+    w.u32(s.people.len() as u32);
+    for (client, empire, address) in &s.people {
+        w.u8(*client);
+        w.u8(*empire);
+        w.string(address);
+    }
+}
+
+pub(crate) fn get_start_game(r: &mut Reader) -> Result<StartGame, WireError> {
+    let settings = get_settings(r)?;
+    let seed = r.u64()?;
+    let n = r.count(4 + 3)?;
+    let mut empires = Vec::with_capacity(n);
+    for _ in 0..n {
+        let name = r.string()?;
+        let code = r.u8()?;
+        let controller =
+            Controller::from_code(code).ok_or_else(|| r.err(format!("controller {code}")))?;
+        empires.push(EmpireSetup {
+            name,
+            controller,
+            start: get_start(r)?,
+            race: r.u8()?,
+        });
+    }
+    let n = r.count(2 + 4)?;
+    let mut people = Vec::with_capacity(n);
+    for _ in 0..n {
+        people.push((r.u8()?, r.u8()?, r.string()?));
+    }
+    Ok(StartGame {
+        settings,
+        seed,
+        empires,
+        people,
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn settings() -> Settings {
+        Settings {
+            galaxy: "D".into(),
+            lanes: None,
+            stars: Some(40),
+            difficulty: 2,
+        }
+    }
+
+    fn choice(seat: Option<u8>, ready: bool) -> LobbyChoice {
+        LobbyChoice {
+            seat,
+            race: 3,
+            start: StartPreference::Outer,
+            ready,
+        }
+    }
+
+    #[test]
+    fn seats_are_taken_freed_and_started() {
+        let mut l = Lobby::new(settings(), 4);
+        l.choose(HOST, "Host", &choice(Some(0), true)).unwrap();
+        assert!(l.choose(1, "Ann", &choice(Some(0), true)).is_err());
+        l.choose(1, "Ann", &choice(Some(2), false)).unwrap();
+        // Moving frees the old seat.
+        l.choose(1, "Ann", &choice(Some(1), false)).unwrap();
+        assert_eq!(l.state.slots[2].seat, Seat::Open);
+        l.set_seat(3, Seat::Ai, 5).unwrap();
+        assert!(!l.can_start());
+        l.choose(1, "Ann", &choice(Some(1), true)).unwrap();
+        assert!(l.can_start());
+        l.set_settings(Settings {
+            stars: None,
+            ..settings()
+        });
+        assert!(!l.can_start());
+        l.choose(HOST, "Host", &choice(Some(0), true)).unwrap();
+        l.choose(1, "Ann", &choice(Some(1), true)).unwrap();
+        let s = l.start(9, |c| format!("10.0.0.{c}")).unwrap();
+        assert_eq!(s.empires.len(), 3);
+        assert_eq!(s.empires[1].name, "Ann");
+        assert_eq!(s.empires[2].controller, Controller::Ai);
+        assert_eq!(s.empires[2].race, 5);
+        assert_eq!(
+            s.people,
+            [(0, 0, "10.0.0.0".into()), (1, 1, "10.0.0.1".into())]
+        );
+        l.leave(1);
+        assert_eq!(l.state.slots[1].seat, Seat::Open);
+    }
+
+    #[test]
+    fn chat_goes_where_it_is_sent() {
+        let mut l = Lobby::new(settings(), 3);
+        l.choose(HOST, "Host", &choice(Some(0), false)).unwrap();
+        l.choose(1, "Ann", &choice(Some(1), false)).unwrap();
+        l.choose(2, "Bo", &choice(Some(2), false)).unwrap();
+        let allied = |a: u8, b: u8| a + b == 3;
+        assert_eq!(l.route(1, Recipients::All, allied), [0, 2]);
+        assert_eq!(l.route(1, Recipients::Allies, allied), [2]);
+        assert_eq!(l.route(1, Recipients::Enemies, allied), [0]);
+        assert_eq!(l.route(1, Recipients::One(2), allied), [2]);
+        assert!(l.route(1, Recipients::One(1), allied).is_empty());
+        assert!(l.route(1, Recipients::One(7), allied).is_empty());
+    }
+}

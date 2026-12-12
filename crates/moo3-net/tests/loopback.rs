@@ -161,3 +161,91 @@ fn one_turn_over_the_wire() {
     assert_eq!(client.join().unwrap(), "Guests");
     assert_eq!(state.empires[0].name, "Hosts");
 }
+
+/// Two guests join the host's lobby, take seats and get ready; the host
+/// gives a seat to the AI and starts; every machine builds the same game.
+#[test]
+fn a_lobby_starts_the_same_game_everywhere() {
+    use moo3_net::{Lobby, LobbyChoice, Seat, Settings, StartGame};
+    use moo3_sim::StartPreference;
+
+    fn build(s: &StartGame) -> GameState {
+        let mut config = GalaxyConfig::default();
+        if let Some(n) = s.settings.stars {
+            config.star_count = n;
+        }
+        GameState::with_empires(s.seed, &config, &s.empires)
+    }
+
+    let mut host = Host::bind("127.0.0.1:0", versions()).unwrap();
+    let addr = host.local_addr().unwrap();
+    let guest = |name: &'static str, seat: u8| {
+        thread::spawn(move || {
+            let mut c = Connection::connect(addr).unwrap();
+            c.hello(&versions(), name).unwrap();
+            c.send(&Message::LobbyChoice(LobbyChoice {
+                seat: Some(seat),
+                race: seat,
+                start: StartPreference::Inner,
+                ready: true,
+            }))
+            .unwrap();
+            loop {
+                match c.recv().unwrap() {
+                    Message::LobbyState(_) => {}
+                    Message::StartGame(s) => {
+                        let state = build(&s);
+                        return (s, state.state_hash());
+                    }
+                    other => panic!("{other:?}"),
+                }
+            }
+        })
+    };
+    let settings = Settings {
+        galaxy: String::new(),
+        lanes: None,
+        stars: Some(24),
+        difficulty: 2,
+    };
+    let mut lobby = Lobby::new(settings, 4);
+    lobby
+        .choose(
+            0,
+            "Host",
+            &LobbyChoice {
+                seat: Some(0),
+                race: 0,
+                start: StartPreference::Either,
+                ready: true,
+            },
+        )
+        .unwrap();
+    lobby.set_seat(3, Seat::Ai, 6).unwrap();
+    let a = guest("Ann", 1);
+    let b = guest("Bo", 2);
+    let mut guests = Vec::new();
+    for _ in 0..2 {
+        let (mut c, id, name) = host.accept().unwrap();
+        let Message::LobbyChoice(choice) = c.recv().unwrap() else {
+            panic!("expected a choice");
+        };
+        lobby.choose(id, &name, &choice).unwrap();
+        guests.push((c, id));
+    }
+    for (c, _) in &mut guests {
+        c.send(&Message::LobbyState(lobby.state.clone())).unwrap();
+    }
+    assert!(lobby.can_start());
+    let start = lobby.start(1234, |c| format!("client {c}")).unwrap();
+    assert_eq!(start.empires.len(), 4);
+    for (c, _) in &mut guests {
+        c.send(&Message::StartGame(start.clone())).unwrap();
+    }
+    let mine = build(&start).state_hash();
+    for g in [a, b] {
+        let (theirs, hash) = g.join().unwrap();
+        assert_eq!(theirs, start);
+        assert_eq!(hash, mine);
+    }
+}

@@ -263,9 +263,8 @@ commit hashes and TCP connections:
 * A frame's `u32` length counts the type and body. A frame claiming more
   than its type's limit is refused before its body is read, and every
   list count is checked against the bytes left.
-* The lobby, `StartGame`, `Resync` and battle messages keep their numbers
-  but have no body yet; decoding one is refused until 4.5, 4.6 and 4.8
-  define them.
+* `Resync` and the battle messages keep their numbers but have no body
+  yet; decoding one is refused until 4.6 and 4.8 define them.
 * `Host::accept` runs the handshake: a client with another protocol,
   build or rule files gets `Refused` naming which, and the host moves on.
   A client has 10 seconds to say `Hello`.
@@ -282,6 +281,26 @@ commit hashes and TCP connections:
   checks the build and rule files. `parse_address` reads an address typed
   for a direct join (`host`, `host:port`, IPv4 or `[IPv6]:port`). It uses
   port 25711 when none is given.
+* **The lobby (4.5)** is `moo3_net::lobby`. The host is client 0 and
+  keeps a `Lobby`: the settings (galaxy shape and lane preset by key,
+  star count, difficulty) and one slot per seat (open, closed, AI or a
+  person, with race, starting area and ready flag).
+  * A person sends `LobbyChoice` (a seat, or none to stand up, and race,
+    start and ready). A taken seat is refused, and moving frees the old
+    seat.
+  * The host opens or closes seats or gives them to the AI. New settings
+    clear everyone's ready flag. After each change the host sends
+    `LobbyState` to everyone.
+  * Once every seated person is ready, `StartGame` carries the settings,
+    the seed, one empire setup per filled seat in seat order, and each
+    person's empire and address. Each machine builds the game from it and
+    its own rules.
+  * `Lobby::route` sends a chat line to everyone, to one seat, or to
+    allies or enemies by a relation the caller gives. Until treaties
+    exist (5.3), that relation decides.
+  * Turning the galaxy key into a `GalaxyConfig` from the install stays
+    with the caller (the headless runner does it today; the client will,
+    6.6).
 * Who does what in a turn (collecting commits, timers, routing chat, the
   host's own commit) is the session logic built with the lobby (4.5) and
   drop handling (4.7).
