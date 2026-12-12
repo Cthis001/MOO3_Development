@@ -185,6 +185,150 @@ pub fn damage_rate(w: &Weapon, s: &Shot) -> Fixed {
     hit * rate
 }
 
+/// One incoming hit as the target's components see it (the original's
+/// hit record).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Hit {
+    /// Damage still to be taken; each component lowers it.
+    pub damage: Fixed,
+    /// Multiplies what the shield blocks (`+0x70`).
+    pub shield_factor: Fixed,
+    /// Multiplies the armor's chance to block (`+0x78`).
+    pub armor_factor: Fixed,
+    /// Combat clock when it lands, for shield recharge.
+    pub time: i64,
+}
+
+/// What happened to a hit (the original's result bits).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct HitResult {
+    /// Damage the shield took (bit 2 when the shield was up).
+    pub shielded: Option<Fixed>,
+    /// Damage the armor took when it blocked (bit 4).
+    pub armored: Option<Fixed>,
+    /// Damage the hull took (bit 8), after any overkill is taken off.
+    pub hull: Fixed,
+    /// The ship was destroyed by this hit (bits 0x18).
+    pub destroyed: bool,
+}
+
+/// A ship's shield generator.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Shield {
+    pub strength: Fixed,
+    pub max: Fixed,
+    /// Share of each hit it blocks, before the hit's shield factor.
+    pub block: Fixed,
+    /// Strength regained per 100 clock units.
+    pub recharge: Fixed,
+    /// Clock of the last hit.
+    pub last_hit: i64,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Armor {
+    pub points: Fixed,
+    pub max: Fixed,
+    /// Hits below this do nothing when the armor blocks them.
+    pub threshold: Fixed,
+}
+
+/// A ship in combat: what stands between a hit and its hull.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Defenses {
+    pub shield: Option<Shield>,
+    pub armor: Armor,
+    pub hull: Fixed,
+    pub destroyed: bool,
+}
+
+impl Shield {
+    /// `0x53f3c3`: recharge for the time since the last hit, then, if any
+    /// strength is left, block the hit's damage times the block share and
+    /// the hit's shield factor (all of it if that is more than the
+    /// damage). Strength can go below zero; the shield is then down until
+    /// it recharges.
+    fn take(&mut self, hit: &mut Hit) -> Option<Fixed> {
+        let elapsed = hit.time - self.last_hit;
+        self.last_hit = hit.time;
+        self.strength += (self.recharge * Fixed::from_int(elapsed)).div_int(100);
+        if self.strength > self.max {
+            self.strength = self.max;
+        }
+        if self.strength <= Fixed::ZERO {
+            return None;
+        }
+        let blocked = hit.damage * self.block * hit.shield_factor;
+        let taken = if hit.damage < blocked {
+            hit.damage
+        } else {
+            blocked
+        };
+        self.strength -= taken;
+        hit.damage -= taken;
+        Some(taken)
+    }
+}
+
+impl Armor {
+    /// `0x53f554`: block with a chance of the armor left over its
+    /// maximum, times 1000 and the hit's armor factor, against a roll of 0
+    /// to 999. A blocked hit below the threshold does nothing; one the
+    /// armor can hold wears it down; one it cannot wears it away. In that
+    /// last case the original takes the (already zeroed) armor off the
+    /// damage, so the whole hit goes on to the hull; the port keeps that.
+    fn take(&mut self, hit: &mut Hit, rng: &mut GameRng) -> Option<Fixed> {
+        if self.max <= Fixed::ZERO || self.points <= Fixed::ZERO {
+            return None;
+        }
+        let share = self.points.checked_div(self.max).unwrap_or(Fixed::ZERO);
+        let chance = (share * Fixed::from_int(1000) * hit.armor_factor).trunc();
+        if rng.range_i64(0, 1000) >= chance {
+            return None;
+        }
+        if hit.damage < self.threshold {
+            hit.damage = Fixed::ZERO;
+            Some(Fixed::ZERO)
+        } else if hit.damage < self.points {
+            let taken = hit.damage;
+            self.points -= taken;
+            hit.damage = Fixed::ZERO;
+            Some(taken)
+        } else {
+            let taken = self.points;
+            self.points = Fixed::ZERO;
+            Some(taken)
+        }
+    }
+}
+
+impl Defenses {
+    /// A hit runs through the shield, then the armor, then the hull, as
+    /// the components are numbered.
+    pub fn take(&mut self, mut hit: Hit, rng: &mut GameRng) -> HitResult {
+        let mut r = HitResult::default();
+        if self.destroyed {
+            return r;
+        }
+        if let Some(s) = &mut self.shield {
+            r.shielded = s.take(&mut hit);
+        }
+        r.armored = self.armor.take(&mut hit, rng);
+        // `0x53f6fe`.
+        let mut taken = hit.damage;
+        self.hull -= hit.damage;
+        if hit.damage > Fixed::ZERO && self.hull <= Fixed::ZERO {
+            self.destroyed = true;
+            r.destroyed = true;
+        }
+        if self.hull < Fixed::ZERO {
+            taken += self.hull;
+        }
+        r.hull = taken;
+        r
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -261,6 +405,89 @@ mod tests {
         assert!((1400..1600).contains(&hits), "{hits}");
         assert_eq!(fire(&w, &Shot::at(f(9000)), &mut rng).hits, 0);
         assert_eq!(next_fire(1000, &w), 1250);
+    }
+
+    fn ship(shield: bool) -> Defenses {
+        Defenses {
+            shield: shield.then_some(Shield {
+                strength: f(20),
+                max: f(30),
+                block: Fixed::from_ratio(1, 2).unwrap(),
+                recharge: f(1),
+                last_hit: 0,
+            }),
+            armor: Armor {
+                points: f(40),
+                max: f(40),
+                threshold: f(5),
+            },
+            hull: f(50),
+            destroyed: false,
+        }
+    }
+
+    fn hit(damage: i64, time: i64) -> Hit {
+        Hit {
+            damage: f(damage),
+            shield_factor: Fixed::ONE,
+            armor_factor: Fixed::ONE,
+            time,
+        }
+    }
+
+    #[test]
+    fn hits_go_through_shield_armor_and_hull() {
+        let mut rng = GameRng::new(1);
+        let mut s = ship(true);
+        // Full armor always blocks (chance 1000). The shield takes half
+        // of 16; the armor takes the other 8.
+        let r = s.take(hit(16, 0), &mut rng);
+        assert_eq!(r.shielded, Some(f(8)));
+        assert_eq!(r.armored, Some(f(8)));
+        assert_eq!(r.hull, Fixed::ZERO);
+        assert_eq!(s.shield.unwrap().strength, f(12));
+        assert_eq!(s.armor.points, f(32));
+        // 300 units later the shield has regained 3.
+        let r = s.take(hit(4, 300), &mut rng);
+        assert_eq!(s.shield.unwrap().strength, f(13));
+        // 2 gets past the shield, under the armor's threshold: nothing.
+        assert_eq!(r.armored, Some(Fixed::ZERO));
+        assert_eq!(s.armor.points, f(32));
+    }
+
+    #[test]
+    fn worn_through_armor_lets_the_whole_hit_through() {
+        let mut rng = GameRng::new(1);
+        let mut s = ship(false);
+        s.armor.points = f(40);
+        let r = s.take(hit(45, 0), &mut rng);
+        assert_eq!(r.armored, Some(f(40)));
+        assert_eq!(s.armor.points, Fixed::ZERO);
+        assert_eq!(r.hull, f(45));
+        assert_eq!(s.hull, f(5));
+        // Overkill is not counted as damage taken.
+        let r = s.take(hit(9, 0), &mut rng);
+        assert!(r.destroyed && s.destroyed);
+        assert_eq!(r.hull, f(5));
+        assert_eq!(s.take(hit(9, 0), &mut rng), HitResult::default());
+    }
+
+    #[test]
+    fn worn_armor_blocks_less_often() {
+        let mut rng = GameRng::new(9);
+        let mut blocked = 0;
+        for _ in 0..1000 {
+            let mut a = Armor {
+                points: f(10),
+                max: f(40),
+                threshold: f(100),
+            };
+            let mut h = hit(1, 0);
+            if a.take(&mut h, &mut rng).is_some() {
+                blocked += 1;
+            }
+        }
+        assert!((200..300).contains(&blocked), "{blocked}");
     }
 
     #[test]

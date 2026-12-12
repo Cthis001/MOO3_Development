@@ -298,6 +298,49 @@ likely shield penetration, armor piercing and one more), what the
 setting at `+0xa0` stands for, and where the distance and modifiers
 come from (the coordinator, positions and maneuvering).
 
+## What a hit does (pass 13)
+
+Read from the disassembly, since the decompiler loses the registers in
+these jump-table cases. The hit record has the damage at `+0x68`, a
+shield factor at `+0x70`, an armor factor at `+0x78`, the destroyed flag
+at `+0x80`, the clock at `+0x84`, result bits at `+0x88` and what the
+last component took at `+0x90`. The builder numbers the components
+shield 1, armor 2, hull 3, and a hit meets them in that order.
+
+**Shield** (`0x53f3c3`; strength, maximum, block share, recharge rate
+and last hit time, from the generator's design item `+0x58`, `+0x50`,
+`+0x60`):
+
+1. Strength grows by the recharge rate times the clock since the last
+   hit, divided by 100, up to the maximum.
+2. If strength is above zero, the shield blocks damage times the block
+   share times the hit's shield factor, or the whole hit if that is
+   more. Strength drops by what it blocked and can go below zero; the
+   shield is then down until it recharges. Bit 2 is set.
+
+**Armor** (`0x53f554`; points, maximum and a threshold, from the design's
+`+0x98` and `+0xa0`):
+
+1. Nothing if the maximum or the points are zero or less, or the ship is
+   already destroyed.
+2. Chance = points / maximum x 1000 x the hit's armor factor, truncated;
+   a roll of 0 to 999 under it blocks. Bit 4 is set.
+3. A blocked hit below the threshold does nothing. One below the points
+   wears them down and stops. One at or above the points wears the armor
+   away, and then the original subtracts the armor, already set to
+   zero, from the damage: the whole hit goes on to the hull. That looks
+   like a bug; the port keeps it.
+
+**Hull** (`0x53f6fe`, points from the design's `+0x80`): the remaining
+damage comes off the hull. If any damage was left and the hull is at or
+below zero, the ship is destroyed (bits `0x18`), otherwise bit 8. Damage
+past zero is not counted as taken.
+
+The hull's other cases (`0x53f799` to `0x53f83a`) copy values in and out
+of query records: repairs and reports between rounds.
+
+`moo3_sim::combat::Defenses::take` ports this.
+
 ## Open items
 
 - The shield soak formula: which of the hit's factors are weapon-type
