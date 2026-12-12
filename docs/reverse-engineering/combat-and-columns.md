@@ -361,6 +361,23 @@ recharge from `+0x60`: the generator's three values in file order are
 block share, strength and recharge. The shield's last hit time starts at
 0. `Defenses::from_design` ports this.
 
+## Battle setup and auto-resolve (pass 16)
+
+`0x46b480` sets a battle up. It picks the attacking and defending side
+(at random, 50/50, when neither is set), then places the system's
+planets on rings around the star: the first at 7500, each further one
+at (its orbit + 1) x 4680, at angles from a seeded random walk. Each
+planet that belongs to a side gets a combat object, and its defenses
+are built with `0x520e80`. Ship placement, movement and the AI's
+targeting (`tSCAI_*`: shooting, intercepts, group attack, retreat) are
+not decoded yet.
+
+Until they are, `moo3_sim::battle::resolve` auto-resolves a battle with a
+provisional model on top of the ported rules: one engagement distance
+for all, every mount firing as soon as it is ready at a random living
+enemy, and fire within one instant simultaneous. Only the rolls, damage
+and hit handling are the original's.
+
 ## Open items
 
 - The shield soak formula: which of the hit's factors are weapon-type

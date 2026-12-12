@@ -10,6 +10,7 @@
 //! `docs/design/multiplayer-protocol.md`.
 
 pub mod ai;
+pub mod battle;
 pub mod colonize;
 pub mod combat;
 pub mod command;

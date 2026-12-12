@@ -1051,3 +1051,52 @@ fn empires_hire_entourage_leaders() {
         assert_eq!(bits & !0b11, 0);
     }
 }
+
+/// Shipped warships fight a battle to a result, the same each time.
+#[test]
+fn real_designs_fight() {
+    use moo3_sim::battle::{resolve, BattleConfig, CombatShip};
+    let Some(install) = moo3_data::Install::from_env() else {
+        eprintln!("skipped: set MOO3_INSTALL_DIR to a Master of Orion 3 install to run");
+        return;
+    };
+    let install = install.unwrap();
+    let table = install
+        .rules()
+        .unwrap()
+        .game_rules()
+        .unwrap()
+        .combat
+        .weapons;
+    let designs = install.ship_designs().unwrap();
+    let find = |name: &str| {
+        designs
+            .iter()
+            .map(|(_, d)| d)
+            .find(|d| d.name == name)
+            .unwrap_or_else(|| panic!("no design {name}"))
+    };
+    let fleet = || {
+        let mut v = Vec::new();
+        for _ in 0..3 {
+            v.push(CombatShip::from_design(0, find("Orion CR"), &table));
+        }
+        for _ in 0..3 {
+            v.push(CombatShip::from_design(1, find("Eagle Attack"), &table));
+        }
+        v
+    };
+    assert!(fleet().iter().all(|s| !s.mounts.is_empty()));
+    let cfg = BattleConfig {
+        distance: moo3_core::Fixed::from_int(3000),
+        time_limit: 60_000,
+    };
+    let a = resolve(fleet(), cfg, &mut moo3_core::GameRng::new(3));
+    let b = resolve(fleet(), cfg, &mut moo3_core::GameRng::new(3));
+    assert_eq!(a, b);
+    eprintln!(
+        "winner {:?} after {} volleys, clock {}",
+        a.winner, a.volleys, a.ended_at
+    );
+    assert!(a.volleys > 0);
+}
