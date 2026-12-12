@@ -11,6 +11,19 @@
 //! numbers drawn anywhere else.
 
 use crate::fixed::Fixed;
+use std::cell::Cell;
+
+thread_local! {
+    static DRAWS: Cell<u64> = const { Cell::new(0) };
+}
+
+/// How many numbers every generator on this thread has drawn so far. The
+/// sim runs a turn on one thread, so the difference across a turn is that
+/// turn's draw count, compared between machines to catch a desync early
+/// (plan 4.2).
+pub fn draws() -> u64 {
+    DRAWS.with(Cell::get)
+}
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct GameRng {
@@ -43,6 +56,7 @@ impl GameRng {
     }
 
     pub fn next_u64(&mut self) -> u64 {
+        DRAWS.with(|d| d.set(d.get().wrapping_add(1)));
         self.state = self.state.wrapping_add(GAMMA);
         mix(self.state)
     }
