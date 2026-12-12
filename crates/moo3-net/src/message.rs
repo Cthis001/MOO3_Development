@@ -88,6 +88,12 @@ pub enum Message {
     HostChange {
         empire: u8,
     },
+    /// After turn `turn` the machine playing `empire` came out different
+    /// from the host; a `Resync` follows.
+    Desync {
+        turn: u32,
+        empire: u8,
+    },
 }
 
 /// Message type numbers on the wire.
@@ -112,6 +118,7 @@ pub mod kind {
     pub const BATTLE_INPUT: u16 = 18;
     pub const BATTLE_TICK: u16 = 19;
     pub const HOST_CHANGE: u16 = 20;
+    pub const DESYNC: u16 = 21;
 }
 
 /// Largest body: saves in `Resync` may be large, anything else is small.
@@ -148,6 +155,7 @@ impl Message {
             Message::TurnOrders { .. } => kind::TURN_ORDERS,
             Message::StateHash { .. } => kind::STATE_HASH,
             Message::TurnOk { .. } => kind::TURN_OK,
+            Message::Desync { .. } => kind::DESYNC,
             Message::PlayerLeft { .. } => kind::PLAYER_LEFT,
             Message::PlayerJoined { .. } => kind::PLAYER_JOINED,
             Message::Chat { .. } => kind::CHAT,
@@ -183,6 +191,10 @@ impl Message {
                 w.raw(hash);
             }
             Message::RevealRequest { turn } | Message::TurnOk { turn } => w.u32(*turn),
+            Message::Desync { turn, empire } => {
+                w.u32(*turn);
+                w.u8(*empire);
+            }
             Message::Reveal {
                 turn,
                 empire,
@@ -307,6 +319,10 @@ impl Message {
                 }
             }
             kind::TURN_OK => Message::TurnOk { turn: r.u32()? },
+            kind::DESYNC => Message::Desync {
+                turn: r.u32()?,
+                empire: r.u8()?,
+            },
             kind::PLAYER_LEFT => Message::PlayerLeft { empire: r.u8()? },
             kind::PLAYER_JOINED => Message::PlayerJoined { empire: r.u8()? },
             kind::CHAT => {
@@ -436,6 +452,10 @@ mod tests {
                 },
             },
             Message::TurnOk { turn: 10 },
+            Message::Desync {
+                turn: 10,
+                empire: 2,
+            },
             Message::PlayerLeft { empire: 1 },
             Message::PlayerJoined { empire: 1 },
             Message::Chat {

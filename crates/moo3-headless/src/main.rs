@@ -18,7 +18,7 @@ use moo3_data::Install;
 use moo3_sim::{Controller, EmpireSetup, GalaxyConfig, GameState};
 
 const USAGE: &str =
-    "usage: moo3-headless [--seed N] [--turns N] [--stars N] [--galaxy NAME|KEY|list] [--lanes NAME|KEY|list] [--install DIR] [--verify]";
+    "usage: moo3-headless [--seed N] [--turns N] [--stars N] [--galaxy NAME|KEY|list] [--lanes NAME|KEY|list] [--install DIR] [--verify] [--players N]";
 
 struct Args {
     seed: u64,
@@ -29,6 +29,8 @@ struct Args {
     install: Option<String>,
     /// Run a second copy alongside and compare hashes every turn.
     verify: bool,
+    /// Play over loopback sockets with this many machines (plan 4.10).
+    players: Option<u8>,
 }
 
 fn parse_args() -> Result<Args, String> {
@@ -40,6 +42,7 @@ fn parse_args() -> Result<Args, String> {
         lanes: None,
         install: None,
         verify: false,
+        players: None,
     };
     let mut it = std::env::args().skip(1);
     while let Some(flag) = it.next() {
@@ -66,6 +69,15 @@ fn parse_args() -> Result<Args, String> {
             "--lanes" => args.lanes = Some(value("--lanes")?),
             "--install" => args.install = Some(value("--install")?),
             "--verify" => args.verify = true,
+            "--players" => {
+                let n: u8 = value("--players")?
+                    .parse()
+                    .map_err(|e| format!("--players: {e}"))?;
+                if !(1..=8).contains(&n) {
+                    return Err("--players takes 1 to 8".into());
+                }
+                args.players = Some(n);
+            }
             "-h" | "--help" => {
                 println!("{USAGE}");
                 std::process::exit(0);
@@ -109,6 +121,30 @@ fn main() -> ExitCode {
             race: (i - 1) as u8,
         })
         .collect();
+    if let Some(people) = args.players {
+        let soak = moo3_net::soak::Soak {
+            seed: args.seed,
+            config,
+            empires,
+            people,
+            turns: args.turns,
+            tamper: None,
+        };
+        println!(
+            "seed {} | {people} machines over loopback | running {} turns",
+            args.seed, args.turns
+        );
+        return match soak.run() {
+            Ok(hash) => {
+                println!("in step: every machine ended with state {hash:016x}");
+                ExitCode::SUCCESS
+            }
+            Err(e) => {
+                eprintln!("error: {e}");
+                ExitCode::FAILURE
+            }
+        };
+    }
     let mut state = GameState::with_empires(args.seed, &config, &empires);
     println!(
         "seed {} | {} stars | {} lanes | {} off-road | {} wormholes | {} nebulae | {} systems | {} empires | running {} turns",
