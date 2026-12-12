@@ -110,6 +110,10 @@ pub struct Losses {
 pub const SANCTIONS: u32 = 1;
 /// [`Side::flags`]: this empire has an embargo on the other.
 pub const EMBARGO: u32 = 2;
+/// [`Side::flags`]: this empire pays the other tribute.
+pub const PAYS_TRIBUTE: u32 = 4;
+/// [`Side::flags`]: this empire receives tribute from the other.
+pub const GETS_TRIBUTE: u32 = 8;
 /// [`Side::flags`]: this empire declared war without cause; `OathBreaker`
 /// `Standard` applies to it every turn.
 pub const DECLARED_WAR: u32 = 0x20;
@@ -120,6 +124,8 @@ pub const DECLARED_JUSTIFIED_WAR: u32 = 0x10;
 /// `ForeignRelations` rows.
 pub const ATTABOY: u8 = 1;
 pub const WARNING: u8 = 2;
+pub const END_THEIR_TRIBUTE: u8 = 4;
+pub const END_TRIBUTE: u8 = 5;
 pub const IMPOSE_SANCTIONS: u8 = 6;
 pub const SANCTIONS_TO_EMBARGO: u8 = 7;
 pub const IMPOSE_EMBARGO: u8 = 8;
@@ -129,6 +135,7 @@ pub const END_EMBARGO: u8 = 11;
 pub const EASE_EMBARGO: u8 = 12;
 pub const END_SANCTIONS: u8 = 13;
 pub const DECLARE_WAR: u8 = 14;
+pub const PAY_TRIBUTE: u8 = 15;
 pub const CEASE_FIRE: u8 = 16;
 pub const UNCONDITIONAL_SURRENDER: u8 = 20;
 pub const NON_AGGRESSION_PACT: u8 = 21;
@@ -145,8 +152,8 @@ pub const IMPROVE_RESEARCH_TRADE: u8 = 30;
 /// Surrender`) and the treaties (`Non-Aggression Pact` to `Full
 /// Alliance`).
 pub fn can_send(kind: u8) -> bool {
-    matches!(kind, ATTABOY | WARNING | DECLARE_WAR)
-        || (IMPOSE_SANCTIONS..=END_SANCTIONS).contains(&kind)
+    matches!(kind, ATTABOY | WARNING | DECLARE_WAR | PAY_TRIBUTE)
+        || (END_THEIR_TRIBUTE..=END_SANCTIONS).contains(&kind)
         || is_peace(kind)
         || is_treaty(kind)
         || is_trade(kind)
@@ -1318,6 +1325,27 @@ fn read_messages(
                 r.pronouncements
                     .retain(|x| x.kind != IMPOSE_SANCTIONS || x.from != m.from);
             }
+            END_THEIR_TRIBUTE => {
+                *flags &= !GETS_TRIBUTE;
+                r.pronouncements
+                    .retain(|x| x.kind != PAY_TRIBUTE || x.from != m.to);
+            }
+            END_TRIBUTE => {
+                *flags &= !PAYS_TRIBUTE;
+                r.pronouncements
+                    .retain(|x| x.kind != PAY_TRIBUTE || x.from != m.from);
+            }
+            PAY_TRIBUTE => {
+                // The receiver warms to the payer: (200 - relation) / 2.
+                let v = Fixed::from_int(i64::from((200 - r.relation) >> 1));
+                let points = Rolled {
+                    tag: Tag::new("DiploPts"),
+                    op: Op::Add,
+                    value: v,
+                };
+                relation_modifier(r, me, sender, &points);
+                r.sides[1 - i].flags |= PAYS_TRIBUTE;
+            }
             _ => {}
         }
         if pronounced {
@@ -1336,6 +1364,22 @@ fn read_messages(
                 _ => 0,
             };
             r.sides[i].flags |= flag;
+        }
+        // Slot 2 of the tribute messages, on the receiver's side.
+        match m.kind {
+            PAY_TRIBUTE => {
+                let v = (200 - r.sides[i].casus_belli) >> 1;
+                let cb = Rolled {
+                    tag: Tag::new("CasusBel"),
+                    op: Op::Add,
+                    value: Fixed::from_int(i64::from(v)),
+                };
+                side_modifier(&mut r.sides[i], &me.mods, &cb);
+                r.sides[i].flags |= GETS_TRIBUTE;
+            }
+            END_THEIR_TRIBUTE => r.sides[i].flags &= !PAYS_TRIBUTE,
+            END_TRIBUTE => r.sides[i].flags &= !GETS_TRIBUTE,
+            _ => {}
         }
         r.sides[i].read.push(m);
     }
@@ -2308,6 +2352,38 @@ mod tests {
         turn(&mut d);
         assert!(d.relations[0].trade.is_empty());
         assert_eq!(d.relations[0].sides[1].flags, DECLARED_JUSTIFIED_WAR);
+    }
+
+    #[test]
+    fn tribute() {
+        let mut r = rules();
+        r.gravitation = [0; 10];
+        let (a, b) = (party(0, 0, 0), party(1, 0, 0));
+        let parties = [a.clone(), b.clone()];
+        let mut d = Diplomacy::default();
+        establish(&mut d, &r, &a, &b, 1);
+        d.relations[0].relation = 0;
+        d.relations[0].base = 0;
+        d.send(Message::new(PAY_TRIBUTE, a.id, b.id, 3, false))
+            .unwrap();
+        let mut rng = GameRng::new(1);
+        relation_turn(&mut d.relations[0], &r, &a, &b, &mut rng, &mut Vec::new());
+        let rel = &d.relations[0];
+        // (200 - 0) / 2 = 100 points, damped to a third past 66.
+        assert!(rel.relation > 66, "{}", rel.relation);
+        // The receiver's casus belli rises by (200 - 0) / 2, damped too.
+        assert!(rel.sides[1].casus_belli > 66);
+        assert_eq!(rel.sides[0].flags, PAYS_TRIBUTE);
+        assert_eq!(rel.sides[1].flags, GETS_TRIBUTE);
+        settle_replies(&mut d, &r, &parties);
+        assert_eq!(d.relations[0].pronouncements.len(), 1, "kept");
+        // The receiver lets the payer off.
+        d.send(Message::new(END_THEIR_TRIBUTE, b.id, a.id, 3, false))
+            .unwrap();
+        relation_turn(&mut d.relations[0], &r, &a, &b, &mut rng, &mut Vec::new());
+        let rel = &d.relations[0];
+        assert_eq!((rel.sides[0].flags, rel.sides[1].flags), (0, 0));
+        assert!(rel.pronouncements.is_empty());
     }
 
     #[test]

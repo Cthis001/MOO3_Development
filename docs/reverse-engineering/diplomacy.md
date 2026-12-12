@@ -578,15 +578,20 @@ flag 4; slot 2 raises the receiver's casus belli by (200 - casus belli)
 / 2 and sets its flag 8; each turn (slot 18) the payer's `+0x340` and
 the receiver's `+0x33c` grow by the amount at `+0x50`. `End Their
 Tribute` clears the sender's 8 and the receiver's 4 and drops the
-receiver's kept tribute; `End Tribute` the reverse. Where `+0x33c` and
-`+0x340` reach the treasury is not traced (`+0x340` is in the expenses
-slot 347 sums); not ported.
+receiver's kept tribute; `End Tribute` the reverse. `+0x33c` and `+0x340`
+never reach the treasury: besides the interface and the AI
+(`0x61e6d0`), only the expense total (slot 347, inside the net income
+of slot 348) reads `+0x340`, and nothing reads `+0x33c`. Both are
+cleared only when the empire is made (`0x6714a0`) and by slot 9. So in
+the original tribute moves no money; it changes only the relation, the
+casus belli and the flags.
 
 ### What the port does
 
-`SendMessage` takes kinds 6 to 13 too. Their slot 1 effects, the
-multiplier and the lapsing are as above. `Threat` and tribute are not
-ported.
+`SendMessage` takes kinds 4 to 13 and 15 too. Their slot 1 and 2
+effects, the multiplier and the lapsing are as above. The tribute
+amount is not carried (it would only feed the two counters). `Threat`
+is not ported.
 
 ### Not ported yet
 
