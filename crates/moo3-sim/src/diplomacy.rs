@@ -378,7 +378,7 @@ impl Diplomacy {
             .map(|i| &self.relations[i])
     }
 
-    fn relation_mut(&mut self, a: EmpireId, b: EmpireId) -> Option<&mut Relation> {
+    pub fn relation_mut(&mut self, a: EmpireId, b: EmpireId) -> Option<&mut Relation> {
         let k = key(a, b);
         self.relations
             .binary_search_by_key(&k, |r| r.empires)
@@ -591,6 +591,8 @@ pub struct Party {
     /// Government series (slot 97): 0 Unique, 1 Absolutist, 2
     /// Representative, 3 Collectivist.
     pub series: u8,
+    /// Whether it has a seat in the Orion Senate (`0x5c0c40` above -1).
+    pub member: bool,
 }
 
 fn tag_total(mods: &Modifiers, tag: &str) -> i32 {
@@ -718,16 +720,26 @@ pub fn mark_seen(diplomacy: &mut Diplomacy, galaxy: &crate::galaxy::Galaxy) {
 /// Contact between every pair of empires (`0x67b3b0`, run by each
 /// empire): an empire that has seen another makes contact
 /// (`0x5bd720`, creating the record the first time); one that has not
-/// loses it (`0x5bdb90`). Orion Senate members always have contact with
-/// each other; the Senate is not ported (plan 5.4).
+/// loses it (`0x5bdb90`). Two empires with seats in the Orion Senate
+/// always have contact.
 pub fn make_contact(diplomacy: &mut Diplomacy, rules: &DiplomacyRules, parties: &[Party]) {
     for me in parties {
         for other in parties.iter().filter(|o| o.id != me.id) {
-            if diplomacy.has_seen(me.id, other.id) {
+            if (me.member && other.member) || diplomacy.has_seen(me.id, other.id) {
                 establish(diplomacy, rules, me, other, 1);
             } else {
                 lose_contact(diplomacy, me.id, other.id);
             }
+        }
+    }
+}
+
+/// When the Orion Senate opens at game start (`0x5c1000`), every member
+/// makes contact with every other.
+pub fn make_contact_members(diplomacy: &mut Diplomacy, rules: &DiplomacyRules, parties: &[Party]) {
+    for me in parties.iter().filter(|p| p.member) {
+        for other in parties.iter().filter(|o| o.member && o.id != me.id) {
+            establish(diplomacy, rules, other, me, 1);
         }
     }
 }
@@ -1803,6 +1815,7 @@ mod tests {
             gross_product: 0,
             research: 0,
             series: 0,
+            member: false,
         }
     }
 

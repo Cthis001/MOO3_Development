@@ -1,0 +1,1091 @@
+//! The Orion Senate (plan item 5.4): who sits in it, how many votes each
+//! member has, the bills members propose, second and vote on, the laws
+//! it passes, the punishments it hands out and its president. A port of
+//! the senate object at `0x9593e4` and its turn (`0x5c21e0`); see
+//! `docs/reverse-engineering/senate.md`.
+//!
+//! The New Orions (the original's empire 0) are not in the port yet
+//! (plan 5.6), so their votes, their permanent seat and their part in the
+//! elections are missing.
+
+use moo3_core::{EmpireId, Fixed, GameRng};
+use moo3_data::rules::senate::SenateRules;
+use moo3_data::rules::DiplomacyRules;
+
+use crate::diplomacy::{establish, relation_modifier, roll, Diplomacy, Party};
+use crate::modifiers::{Entry, Tag};
+use moo3_core::hash::{StableHash, StateHasher};
+
+/// Empire slots the senate keeps.
+pub const SLOTS: usize = 32;
+/// Turns a president serves (`+0x54`).
+pub const TERM: i64 = 20;
+/// Turns a seconded bill is voted on (`+0x2e`, set to 3 by `0x5c1000`).
+pub const VOTE_TURNS: u8 = 3;
+
+/// An empire's seat (`+0x0c`, eight bytes each).
+pub mod seat {
+    /// Not in the senate.
+    pub const OUT: i8 = -1;
+    /// Readmitted after losing its seat: half the senate's trade, no
+    /// votes.
+    pub const OBSERVER: i8 = 0;
+    pub const MEMBER: i8 = 1;
+    /// The New Orions' permanent seat.
+    pub const ORION: i8 = 2;
+}
+
+/// Punishments, by bit of [`Senate::punished`] (`0x918d20`).
+pub mod punish {
+    pub const SANCTIONS: u8 = 0;
+    pub const EMBARGO: u8 = 1;
+    pub const REDUCTION: u8 = 2;
+    pub const ISOLATION: u8 = 3;
+    pub const EXPULSION: u8 = 4;
+    pub const LIMITED_WAR: u8 = 5;
+    pub const TOTAL_WAR: u8 = 6;
+}
+
+/// What a proposal does (`0x5c3060` picks the class by its id). The
+/// first thirteen are `OrionProposals` rows in order; the last two have
+/// no row, so no modifiers.
+pub mod kind {
+    pub const MEMBERSHIP: u8 = 0;
+    pub const COMMENDATION: u8 = 1;
+    pub const CONDEMNATION: u8 = 2;
+    pub const SANCTIONS: u8 = 3;
+    pub const EMBARGO: u8 = 4;
+    pub const ISOLATION: u8 = 5;
+    pub const EXPULSION: u8 = 6;
+    pub const LIMITED_WAR: u8 = 7;
+    pub const TOTAL_WAR: u8 = 8;
+    pub const CEASE_SANCTIONS: u8 = 9;
+    pub const CEASE_EMBARGO: u8 = 10;
+    pub const CEASE_LIMITED_WAR: u8 = 11;
+    pub const CEASE_TOTAL_WAR: u8 = 12;
+    pub const REDUCTION: u8 = 13;
+    pub const CEASE_REDUCTION: u8 = 14;
+    pub const COUNT: u8 = 15;
+    /// Their ids, by kind.
+    pub const IDS: [&str; COUNT as usize] = [
+        "OSPFLMBR", "OSPCOMND", "OSPCONDM", "OSPECSAN", "OSPECEMB", "OSPDIPIS", "OSPEXSEN",
+        "OSPLIMWR", "OSPTOTWR", "OSPCSECS", "OSPCSECE", "OSPCSLWR", "OSPCSTWR", "OSPMREDC",
+        "OSPCSRDC",
+    ];
+}
+
+/// A vote on a bill (`+0x20`, one per empire).
+pub mod vote {
+    pub const NONE: u8 = 0;
+    pub const AGAINST: u8 = 2;
+    pub const FOR: u8 = 3;
+}
+
+/// Which bill: a proposal, by [`kind`], or a law, by its `Orion Senate
+/// Laws` row.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum BillId {
+    Proposal(u8),
+    Law(u16),
+}
+
+/// A bill before the senate, or a law in force (`tOrionSenateBill`,
+/// `0xb8` bytes).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Bill {
+    pub id: BillId,
+    /// `+0x18`: none for the laws the senate proposes itself.
+    pub proposer: Option<EmpireId>,
+    /// `+0x19`.
+    pub seconder: Option<EmpireId>,
+    /// `+0xb0`: the empire a proposal is about.
+    pub target: Option<EmpireId>,
+    /// `+0xb8`: the seat a membership proposal gives, or the punishment
+    /// a proposal to cease one lifts.
+    pub param: i8,
+    /// `+0x1c`: 0 proposed, 1 waiting for a second, 2 and on voted.
+    pub stage: u8,
+    /// `+0x20`: each empire's [`vote`].
+    pub votes: [u8; SLOTS],
+    /// `+0xa0`, `+0xa2`: the votes for and against when counted.
+    pub yes: i64,
+    pub no: i64,
+    /// `+0xa4`: turns a law has left.
+    pub turns: i64,
+}
+
+impl Bill {
+    pub fn new(id: BillId, proposer: Option<EmpireId>, target: Option<EmpireId>) -> Self {
+        let param = match id {
+            BillId::Proposal(kind::MEMBERSHIP) => seat::MEMBER,
+            BillId::Proposal(kind::CEASE_SANCTIONS) => punish::SANCTIONS as i8,
+            BillId::Proposal(kind::CEASE_EMBARGO) => punish::EMBARGO as i8,
+            BillId::Proposal(kind::CEASE_REDUCTION) => punish::REDUCTION as i8,
+            BillId::Proposal(kind::CEASE_LIMITED_WAR) => punish::LIMITED_WAR as i8,
+            BillId::Proposal(kind::CEASE_TOTAL_WAR) => punish::TOTAL_WAR as i8,
+            _ => 0,
+        };
+        Bill {
+            id,
+            proposer,
+            seconder: None,
+            target,
+            param,
+            stage: 0,
+            votes: [vote::NONE; SLOTS],
+            yes: 0,
+            no: 0,
+            turns: 0,
+        }
+    }
+}
+
+/// What an empire's seat earns this turn (`0x5c2230`): `au` goes straight
+/// to the treasury (slot 276), `research` to this turn's points (slot
+/// 307).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Dues {
+    pub empire: EmpireId,
+    pub au: i64,
+    pub research: i64,
+}
+
+/// What the votes count reads about an empire (`0x5c27f0`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct Holdings {
+    /// Systems it holds a planet in (slot 182).
+    pub systems: i64,
+    /// Planets it owns (slot 181).
+    pub planets: i64,
+    /// Its population, whole points (slot 19).
+    pub population: i64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Senate {
+    /// Each empire's [`seat`].
+    pub seats: [i8; SLOTS],
+    /// Each empire's votes, counted every turn (`+0x0c` second word).
+    pub votes: [i64; SLOTS],
+    /// Bills before the senate (`+0x18`).
+    pub bills: Vec<Bill>,
+    /// Laws in force (`+0x24`).
+    pub laws: Vec<Bill>,
+    /// Each empire's [`punish`] bits (`+0x34`).
+    pub punished: [u8; SLOTS],
+    /// Who each empire votes for as president (`+0x48`).
+    pub ballots: [Option<EmpireId>; SLOTS],
+    /// `+0x50`: the New Orions (none in the port) at first.
+    pub president: Option<EmpireId>,
+    /// `+0x54`: turns until the next election.
+    pub term: i64,
+    /// `+0x40`: an election is under way.
+    pub election: bool,
+    /// `+0x58`, `+0x5c`: the two members with the most votes.
+    pub leaders: [Option<EmpireId>; 2],
+    /// `+0x3c`: turns until the senate puts a law forward.
+    pub next_law: i64,
+}
+
+impl Default for Senate {
+    /// The senate as `0x5c1000` opens it, with nobody in it.
+    fn default() -> Self {
+        Senate {
+            seats: [seat::OUT; SLOTS],
+            votes: [0; SLOTS],
+            bills: Vec::new(),
+            laws: Vec::new(),
+            punished: [0; SLOTS],
+            ballots: [None; SLOTS],
+            president: None,
+            term: TERM,
+            election: false,
+            leaders: [None; 2],
+            next_law: 1,
+        }
+    }
+}
+
+fn slot(e: EmpireId) -> Option<usize> {
+    let i = e.0 as usize;
+    (i < SLOTS).then_some(i)
+}
+
+impl Senate {
+    /// The senate at game start: `members` sit in it (`0x405260` seats the
+    /// empires placed nearer the centre).
+    pub fn new(members: impl IntoIterator<Item = EmpireId>) -> Self {
+        let mut s = Senate::default();
+        for e in members {
+            if let Some(i) = slot(e) {
+                s.seats[i] = seat::MEMBER;
+            }
+        }
+        s
+    }
+
+    /// `0x5c0c40`.
+    pub fn seat(&self, e: EmpireId) -> i8 {
+        slot(e).map_or(seat::OUT, |i| self.seats[i])
+    }
+
+    /// In the senate at all, as an observer or better.
+    pub fn sits(&self, e: EmpireId) -> bool {
+        self.seat(e) != seat::OUT
+    }
+
+    /// Can propose, second and vote (`0x5c1750` asks for a seat above 0).
+    pub fn can_vote(&self, e: EmpireId) -> bool {
+        self.seat(e) > seat::OBSERVER
+    }
+
+    pub fn is_punished(&self, e: EmpireId, p: u8) -> bool {
+        slot(e).is_some_and(|i| self.punished[i] & (1 << p) != 0)
+    }
+
+    fn punish(&mut self, e: EmpireId, p: u8) {
+        if let Some(i) = slot(e) {
+            self.punished[i] |= 1 << p;
+        }
+    }
+
+    fn pardon(&mut self, e: EmpireId, p: u8) {
+        if let Some(i) = slot(e) {
+            self.punished[i] &= !(1 << p);
+        }
+    }
+
+    /// The bill with this id and target (`0x5c1280`).
+    pub fn bill_mut(&mut self, id: BillId, target: Option<EmpireId>) -> Option<&mut Bill> {
+        self.bills
+            .iter_mut()
+            .find(|b| b.id == id && b.target == target)
+    }
+
+    /// Order `0x25`: a member puts a proposal forward (`0x5c3060`).
+    pub fn propose(&mut self, by: EmpireId, k: u8, target: EmpireId) -> Result<(), String> {
+        if !self.can_vote(by) {
+            return Err("only senate members can propose".into());
+        }
+        if k >= kind::COUNT {
+            return Err(format!("no senate proposal {k}"));
+        }
+        slot(target).ok_or_else(|| format!("no empire {}", target.0))?;
+        self.bills
+            .push(Bill::new(BillId::Proposal(k), Some(by), Some(target)));
+        Ok(())
+    }
+
+    /// Order `0x26`: a member seconds a bill waiting for one.
+    pub fn second(
+        &mut self,
+        by: EmpireId,
+        id: BillId,
+        target: Option<EmpireId>,
+    ) -> Result<(), String> {
+        if !self.can_vote(by) {
+            return Err("only senate members can second".into());
+        }
+        let b = self.bill_mut(id, target).ok_or("no such bill")?;
+        if b.stage == 1 && b.seconder.is_none() {
+            b.seconder = Some(by);
+        }
+        Ok(())
+    }
+
+    /// Order `0x27`: a member votes on a seconded bill (a later vote
+    /// replaces an earlier one).
+    pub fn cast(
+        &mut self,
+        by: EmpireId,
+        id: BillId,
+        target: Option<EmpireId>,
+        v: u8,
+    ) -> Result<(), String> {
+        if !self.can_vote(by) {
+            return Err("only senate members can vote".into());
+        }
+        if v != vote::FOR && v != vote::AGAINST {
+            return Err(format!("no vote {v}"));
+        }
+        let i = slot(by).ok_or("no such empire")?;
+        let b = self.bill_mut(id, target).ok_or("no such bill")?;
+        if b.stage > 1 || b.seconder.is_some() {
+            b.votes[i] = v;
+        }
+        Ok(())
+    }
+
+    /// `0x5c1600`: an empire's vote for president.
+    pub fn ballot(&mut self, by: EmpireId, candidate: EmpireId) -> Result<(), String> {
+        let i = slot(by).ok_or("no such empire")?;
+        slot(candidate).ok_or("no such candidate")?;
+        self.ballots[i] = Some(candidate);
+        Ok(())
+    }
+
+    /// What the laws in force do to empire `e` (`0x5c2a70`): every law,
+    /// to everyone in the senate but the law's target. (An empire can
+    /// ignore a law, slot 323, at a casus belli of -5 with every other
+    /// member; nothing in the port ignores laws yet.)
+    pub fn law_effects(&self, rules: &SenateRules, e: EmpireId) -> Vec<Entry> {
+        if !self.sits(e) {
+            return Vec::new();
+        }
+        self.laws
+            .iter()
+            .filter(|l| l.target != Some(e))
+            .filter_map(|l| match l.id {
+                BillId::Law(row) => rules.laws.get(usize::from(row)),
+                BillId::Proposal(_) => None,
+            })
+            .flat_map(|r| r.modifiers.iter().filter_map(Entry::from_data))
+            .collect()
+    }
+
+    /// `0x5c0ed0`: give `e` a seat. An empire that had none makes contact
+    /// with everyone in the senate.
+    fn seat_empire(
+        &mut self,
+        e: EmpireId,
+        s: i8,
+        diplomacy: &mut Diplomacy,
+        drules: &DiplomacyRules,
+        parties: &[Party],
+    ) {
+        let Some(i) = slot(e) else {
+            return;
+        };
+        if self.seats[i] == seat::OUT && s != seat::OUT {
+            if let Some(me) = parties.iter().find(|p| p.id == e) {
+                for other in parties.iter().filter(|p| self.sits(p.id)) {
+                    establish(diplomacy, drules, other, me, 1);
+                }
+            }
+        }
+        self.seats[i] = s;
+    }
+}
+
+impl StableHash for BillId {
+    fn stable_hash(&self, h: &mut StateHasher) {
+        match self {
+            BillId::Proposal(k) => {
+                h.u8(0);
+                h.u8(*k);
+            }
+            BillId::Law(r) => {
+                h.u8(1);
+                h.u32(u32::from(*r));
+            }
+        }
+    }
+}
+
+fn hash_empire(h: &mut StateHasher, e: Option<EmpireId>) {
+    h.u32(e.map_or(u32::MAX, |e| e.0));
+}
+
+impl StableHash for Bill {
+    fn stable_hash(&self, h: &mut StateHasher) {
+        h.value(&self.id);
+        hash_empire(h, self.proposer);
+        hash_empire(h, self.seconder);
+        hash_empire(h, self.target);
+        h.i64(i64::from(self.param));
+        h.u8(self.stage);
+        h.bytes(&self.votes);
+        h.i64(self.yes);
+        h.i64(self.no);
+        h.i64(self.turns);
+    }
+}
+
+impl StableHash for Senate {
+    fn stable_hash(&self, h: &mut StateHasher) {
+        for s in self.seats {
+            h.i64(i64::from(s));
+        }
+        for v in self.votes {
+            h.i64(v);
+        }
+        h.value(&self.bills);
+        h.value(&self.laws);
+        h.bytes(&self.punished);
+        for b in self.ballots {
+            hash_empire(h, b);
+        }
+        hash_empire(h, self.president);
+        h.i64(self.term);
+        h.bool(self.election);
+        hash_empire(h, self.leaders[0]);
+        hash_empire(h, self.leaders[1]);
+        h.i64(self.next_law);
+    }
+}
+
+/// Everything the senate's turn reads.
+pub struct World<'a> {
+    pub rules: &'a SenateRules,
+    pub diplomacy_rules: &'a DiplomacyRules,
+    /// The living empires.
+    pub parties: &'a [Party],
+    /// Each party's holdings, in the same order.
+    pub holdings: &'a [Holdings],
+    /// Stars in the galaxy.
+    pub stars: i64,
+}
+
+impl World<'_> {
+    fn party(&self, e: EmpireId) -> Option<&Party> {
+        self.parties.iter().find(|p| p.id == e)
+    }
+}
+
+/// The senate's turn (`0x5c21e0`), the first step of the diplomacy turn.
+/// Returns what each seat earned.
+pub fn senate_turn(
+    senate: &mut Senate,
+    diplomacy: &mut Diplomacy,
+    world: &World<'_>,
+    rng: &mut GameRng,
+) -> Vec<Dues> {
+    // An empire that died lost its seat then (`0x5c0670`).
+    for (i, s) in senate.seats.iter_mut().enumerate() {
+        if world.party(EmpireId(i as u32)).is_none() {
+            *s = seat::OUT;
+        }
+    }
+    age_laws(senate);
+    let dues = dues(senate, world);
+    count_votes(senate, world);
+    resolve_bills(senate, diplomacy, world, rng);
+    find_leaders(senate, rng);
+    if senate.election {
+        elect(senate);
+    } else if senate.term < 1 {
+        // `0x5c24a0`: the election runs next turn; ballots start empty.
+        senate.election = true;
+        senate.ballots = [None; SLOTS];
+    } else {
+        senate.term -= 1;
+    }
+    if !senate.election {
+        // `0x5c25c0`: every 10 to 22 turns the senate puts a law forward.
+        if senate.next_law < 1 {
+            put_law_forward(senate, world.rules, rng);
+            senate.next_law = rng.range_i64(10, 23);
+        } else {
+            senate.next_law -= 1;
+        }
+    }
+    dues
+}
+
+/// `0x5c2a00`: each law's turns run down; one at 0 lapses.
+fn age_laws(senate: &mut Senate) {
+    for l in &mut senate.laws {
+        if l.turns != 0 {
+            l.turns -= 1;
+        }
+    }
+    senate.laws.retain(|l| l.turns != 0);
+}
+
+/// `0x5c2230`: the senate's trade. Every seat counts 1, a sanctioned
+/// empire's a half and an embargoed one's nothing; each seat earns the
+/// square of the total (an observer half that), times its `OSTradAU`
+/// product, in AU, and half that in research.
+fn dues(senate: &Senate, world: &World<'_>) -> Vec<Dues> {
+    let mut total = Fixed::ZERO;
+    for i in 0..SLOTS {
+        let e = EmpireId(i as u32);
+        if !senate.sits(e) {
+            continue;
+        }
+        if senate.is_punished(e, punish::SANCTIONS) {
+            total += Fixed::ONE.div_int(2);
+        } else if !senate.is_punished(e, punish::EMBARGO) {
+            total += Fixed::ONE;
+        }
+    }
+    total = total * total;
+    world
+        .parties
+        .iter()
+        .filter(|p| senate.sits(p.id))
+        .map(|p| {
+            let mut amount = total;
+            if senate.seat(p.id) == seat::OBSERVER {
+                amount = amount.div_int(2);
+            }
+            amount = amount * p.mods.mul(Tag::new("OSTradAU"));
+            Dues {
+                empire: p.id,
+                au: amount.trunc(),
+                research: amount.div_int(2).trunc(),
+            }
+        })
+        .collect()
+}
+
+/// `0x5c27f0`: each member's votes. (The New Orions' row of `VoteParams`
+/// waits for them.)
+fn count_votes(senate: &mut Senate, world: &World<'_>) {
+    let v = world.rules.members;
+    senate.votes = [0; SLOTS];
+    for (p, h) in world.parties.iter().zip(world.holdings) {
+        let Some(i) = slot(p.id) else {
+            continue;
+        };
+        if senate.seats[i] == seat::MEMBER {
+            senate.votes[i] = v.base
+                + v.per_star * world.stars
+                + v.per_system * h.systems
+                + v.per_planet * h.planets
+                + v.per_pop * h.population;
+        }
+    }
+}
+
+/// `0x5c37c0`: move every bill on; a passed proposal takes effect, a
+/// passed law comes into force.
+fn resolve_bills(
+    senate: &mut Senate,
+    diplomacy: &mut Diplomacy,
+    world: &World<'_>,
+    rng: &mut GameRng,
+) {
+    let bills = std::mem::take(&mut senate.bills);
+    let mut kept = Vec::new();
+    for mut b in bills {
+        match advance(&mut b, senate, diplomacy, world, rng) {
+            Outcome::Pending => kept.push(b),
+            Outcome::Failed => {}
+            Outcome::Passed => {
+                take_effect(&b, senate, diplomacy, world);
+                if let BillId::Law(row) = b.id {
+                    b.turns = duration(world.rules, row, rng);
+                    senate.laws.push(b);
+                }
+            }
+        }
+    }
+    // Proposals made while the bills moved (none in the port) go after.
+    kept.append(&mut senate.bills);
+    senate.bills = kept;
+}
+
+enum Outcome {
+    Pending,
+    Failed,
+    Passed,
+}
+
+/// Roll a modifier list and apply it to `target`'s view of `of`
+/// (`0x418960`, then `0x5bec40`). The dice are rolled even when the two
+/// have no relation.
+fn react(
+    list: &[moo3_data::modifier::Modifier],
+    target: Option<EmpireId>,
+    of: Option<EmpireId>,
+    diplomacy: &mut Diplomacy,
+    world: &World<'_>,
+    rng: &mut GameRng,
+) {
+    let rolled: Vec<_> = list.iter().map(|m| roll(m, rng)).collect();
+    let (Some(t), Some(o)) = (target, of) else {
+        return;
+    };
+    let (Some(tp), Some(op)) = (world.party(t), world.party(o)) else {
+        return;
+    };
+    if let Some(r) = diplomacy.relation_mut(t, o) {
+        for m in &rolled {
+            relation_modifier(r, tp, op, m);
+        }
+    }
+}
+
+/// `0x5c3c50`: one turn of a bill.
+fn advance(
+    b: &mut Bill,
+    senate: &Senate,
+    diplomacy: &mut Diplomacy,
+    world: &World<'_>,
+    rng: &mut GameRng,
+) -> Outcome {
+    if let Some(t) = b.target {
+        if world.party(t).is_none() {
+            return Outcome::Failed;
+        }
+    }
+    let row = match b.id {
+        BillId::Proposal(k) => kind::IDS
+            .get(usize::from(k))
+            .and_then(|id| world.rules.proposal(id)),
+        BillId::Law(_) => None,
+    };
+    match b.stage {
+        0 => {
+            b.stage = 1;
+            if let Some(r) = row {
+                react(&r.propose, b.target, b.proposer, diplomacy, world, rng);
+            }
+            Outcome::Pending
+        }
+        1 => {
+            if b.seconder.is_none() {
+                return Outcome::Failed;
+            }
+            b.stage = 2;
+            if let Some(r) = row {
+                react(&r.second, b.target, b.seconder, diplomacy, world, rng);
+            }
+            Outcome::Pending
+        }
+        _ => {
+            b.stage += 1;
+            if b.stage - 2 < VOTE_TURNS {
+                return Outcome::Pending;
+            }
+            let (mut yes, mut no) = (0, 0);
+            for i in 0..SLOTS {
+                let voter = Some(EmpireId(i as u32));
+                match b.votes[i] {
+                    vote::AGAINST => {
+                        no += senate.votes[i];
+                        if let Some(r) = row {
+                            react(&r.vote_against, b.target, voter, diplomacy, world, rng);
+                        }
+                    }
+                    vote::FOR => {
+                        yes += senate.votes[i];
+                        if let Some(r) = row {
+                            react(&r.vote_for, b.target, voter, diplomacy, world, rng);
+                        }
+                    }
+                    _ => {}
+                }
+            }
+            (b.yes, b.no) = (yes, no);
+            if no < yes {
+                Outcome::Passed
+            } else {
+                Outcome::Failed
+            }
+        }
+    }
+}
+
+/// Slot 3 of each proposal class: what passing it does.
+fn take_effect(b: &Bill, senate: &mut Senate, diplomacy: &mut Diplomacy, world: &World<'_>) {
+    let BillId::Proposal(k) = b.id else {
+        return;
+    };
+    let Some(t) = b.target else {
+        return;
+    };
+    let alive = world.party(t).is_some();
+    let mut seat_as = |senate: &mut Senate, s: i8| {
+        senate.seat_empire(t, s, diplomacy, world.diplomacy_rules, world.parties);
+    };
+    match k {
+        kind::MEMBERSHIP => {
+            if alive {
+                seat_as(senate, b.param);
+            }
+        }
+        kind::COMMENDATION => {
+            if let Some(i) = slot(t) {
+                senate.punished[i] = 0;
+            }
+        }
+        // `Condemnation` marks the empire (slot 325: the turn and who
+        // proposed it); nothing found reads the mark.
+        kind::CONDEMNATION => {}
+        kind::SANCTIONS => senate.punish(t, punish::SANCTIONS),
+        kind::EMBARGO => senate.punish(t, punish::EMBARGO),
+        kind::ISOLATION => senate.punish(t, punish::ISOLATION),
+        kind::LIMITED_WAR => senate.punish(t, punish::LIMITED_WAR),
+        kind::REDUCTION => {
+            // As shipped it takes the whole seat, like an expulsion.
+            if alive {
+                seat_as(senate, seat::OUT);
+            }
+            senate.punish(t, punish::REDUCTION);
+        }
+        kind::EXPULSION => {
+            if alive {
+                seat_as(senate, seat::OUT);
+                senate.punish(t, punish::EXPULSION);
+            }
+        }
+        kind::TOTAL_WAR => {
+            if alive {
+                seat_as(senate, seat::OUT);
+            }
+            senate.punish(t, punish::TOTAL_WAR);
+        }
+        kind::CEASE_SANCTIONS | kind::CEASE_LIMITED_WAR | kind::CEASE_TOTAL_WAR => {
+            senate.pardon(t, b.param as u8);
+        }
+        kind::CEASE_EMBARGO => {
+            // Eased to sanctions.
+            senate.pardon(t, punish::EMBARGO);
+            senate.punish(t, punish::SANCTIONS);
+        }
+        kind::CEASE_REDUCTION => {
+            senate.pardon(t, punish::REDUCTION);
+            match senate.seat(t) {
+                seat::OUT => seat_as(senate, seat::OBSERVER),
+                seat::OBSERVER => seat_as(senate, seat::MEMBER),
+                _ => {}
+            }
+        }
+        _ => {}
+    }
+}
+
+/// `0x5c4320`: how long a law lasts: its `Duration`, or when that is -1
+/// its dice.
+fn duration(rules: &SenateRules, row: u16, rng: &mut GameRng) -> i64 {
+    let Some(l) = rules.laws.get(usize::from(row)) else {
+        return 0;
+    };
+    if l.duration != -1 {
+        return l.duration;
+    }
+    (0..l.dice.max(0))
+        .map(|_| rng.range_i64(1, l.die_size + 1))
+        .sum()
+}
+
+/// `0x5c2610`: the two members (or the New Orions) with the most votes.
+/// A three-way tie is settled by a roll of 0 to 2: 0 or 1 takes that
+/// place. (With the galaxy's rankings set, `0x6b9cf0`, the original
+/// settles ties by rank instead; not ported.)
+fn find_leaders(senate: &mut Senate, rng: &mut GameRng) {
+    let mut best: [Option<EmpireId>; 2] = [None, None];
+    let mut most: [i64; 2] = [-1, -1];
+    for i in 0..SLOTS {
+        if senate.seats[i] <= seat::OBSERVER {
+            continue;
+        }
+        let e = Some(EmpireId(i as u32));
+        let v = senate.votes[i];
+        if most[0] < v {
+            best = [e, best[0]];
+            most = [v, most[0]];
+        } else if most[1] < v {
+            best[1] = e;
+            most[1] = v;
+        } else if most[0] == most[1] && most[0] == v {
+            let u = rng.range_i64(0, 3) as usize;
+            if u < 2 {
+                best[u] = e;
+                most[u] = v;
+            }
+        }
+    }
+    senate.leaders = best;
+}
+
+/// `0x5c34c0`: count the ballots. A leader with more than half the votes
+/// cast by the senate becomes president; otherwise the president stays.
+/// (When the galaxy's victory settings include it, `0x4ae400` makes the
+/// new president the winner; plan 5.7.)
+fn elect(senate: &mut Senate) {
+    let (mut first, mut second, mut total) = (0, 0, 0);
+    for i in 0..SLOTS {
+        if senate.seats[i] <= seat::OBSERVER {
+            continue;
+        }
+        let v = senate.votes[i];
+        if senate.ballots[i] == senate.leaders[0] {
+            first += v;
+        } else if senate.ballots[i] == senate.leaders[1] {
+            second += v;
+        }
+        total += v;
+    }
+    senate.ballots = [None; SLOTS];
+    if total - first < first {
+        senate.president = senate.leaders[0];
+    } else if total - second < second && senate.leaders[1].is_some() {
+        senate.president = senate.leaders[1];
+    }
+    senate.term = TERM;
+    senate.election = false;
+}
+
+/// `0x5c2e80`: the senate puts a random law forward, unless it is in
+/// force already; a member must second it by the next turn.
+fn put_law_forward(senate: &mut Senate, rules: &SenateRules, rng: &mut GameRng) {
+    if rules.laws.is_empty() {
+        return;
+    }
+    let row = rng.range_i64(0, rules.laws.len() as i64) as u16;
+    if senate.laws.iter().any(|l| l.id == BillId::Law(row)) {
+        return;
+    }
+    let mut b = Bill::new(BillId::Law(row), None, None);
+    b.stage = 1;
+    senate.bills.push(b);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use moo3_data::rules::diplomacy::modifiers;
+    use moo3_data::rules::senate::{LawRules, ProposalRules, VoteParams};
+
+    fn party(id: u32) -> Party {
+        Party {
+            id: EmpireId(id),
+            species: 0,
+            government: 0,
+            no_slaves: false,
+            mods: Default::default(),
+            gross_product: 0,
+            research: 0,
+            series: 0,
+            member: true,
+        }
+    }
+
+    fn rules() -> SenateRules {
+        let mut proposals: Vec<ProposalRules> = kind::IDS[..13]
+            .iter()
+            .map(|id| ProposalRules {
+                id: (*id).into(),
+                ..Default::default()
+            })
+            .collect();
+        proposals[usize::from(kind::SANCTIONS)].vote_for = modifiers("CasusBel+=7");
+        SenateRules {
+            proposals,
+            laws: vec![
+                LawRules {
+                    id: "SenLaw01".into(),
+                    duration: 4,
+                    modifiers: modifiers("MineEff+=1"),
+                    ..Default::default()
+                },
+                LawRules {
+                    id: "SenLaw02".into(),
+                    duration: -1,
+                    dice: 2,
+                    die_size: 3,
+                    ..Default::default()
+                },
+            ],
+            members: VoteParams {
+                base: 1,
+                per_planet: 10,
+                ..Default::default()
+            },
+            ..Default::default()
+        }
+    }
+
+    struct Game {
+        senate: Senate,
+        diplomacy: Diplomacy,
+        rules: SenateRules,
+        drules: DiplomacyRules,
+        parties: Vec<Party>,
+        holdings: Vec<Holdings>,
+        rng: GameRng,
+    }
+
+    impl Game {
+        fn new(n: u32, planets: &[i64]) -> Self {
+            let parties: Vec<Party> = (0..n).map(party).collect();
+            let drules = DiplomacyRules::default();
+            let mut diplomacy = Diplomacy::default();
+            for a in &parties {
+                for b in &parties {
+                    establish(&mut diplomacy, &drules, a, b, 1);
+                }
+            }
+            Game {
+                senate: Senate::new((0..n).map(EmpireId)),
+                diplomacy,
+                rules: rules(),
+                drules,
+                holdings: planets
+                    .iter()
+                    .map(|&p| Holdings {
+                        planets: p,
+                        ..Default::default()
+                    })
+                    .collect(),
+                parties,
+                rng: GameRng::new(3),
+            }
+        }
+
+        fn turn(&mut self) -> Vec<Dues> {
+            let world = World {
+                rules: &self.rules,
+                diplomacy_rules: &self.drules,
+                parties: &self.parties,
+                holdings: &self.holdings,
+                stars: 50,
+            };
+            senate_turn(&mut self.senate, &mut self.diplomacy, &world, &mut self.rng)
+        }
+    }
+
+    #[test]
+    fn seats_earn_the_square_of_the_senate() {
+        let mut g = Game::new(3, &[1, 1, 1]);
+        g.senate.punish(EmpireId(2), punish::SANCTIONS);
+        g.senate.seats[1] = seat::OBSERVER;
+        let dues = g.turn();
+        // 1 + 1 + 0.5 = 2.5, squared 6.25.
+        assert_eq!((dues[0].au, dues[0].research), (6, 3));
+        assert_eq!((dues[1].au, dues[1].research), (3, 1), "an observer half");
+        assert_eq!(g.senate.votes[..3], [11, 0, 11]);
+    }
+
+    #[test]
+    fn a_proposal_is_seconded_voted_and_passed() {
+        let mut g = Game::new(3, &[3, 1, 1]);
+        g.senate.next_law = 99;
+        g.senate
+            .propose(EmpireId(0), kind::SANCTIONS, EmpireId(2))
+            .unwrap();
+        let id = BillId::Proposal(kind::SANCTIONS);
+        let target = Some(EmpireId(2));
+        // Votes before a second do not count.
+        g.senate
+            .cast(EmpireId(1), id, target, vote::AGAINST)
+            .unwrap();
+        g.turn();
+        assert_eq!(g.senate.bills[0].stage, 1);
+        assert_eq!(g.senate.bills[0].votes[1], vote::NONE);
+        g.senate.second(EmpireId(1), id, target).unwrap();
+        g.senate.cast(EmpireId(0), id, target, vote::FOR).unwrap();
+        g.senate
+            .cast(EmpireId(1), id, target, vote::AGAINST)
+            .unwrap();
+        g.turn();
+        assert_eq!(g.senate.bills[0].stage, 2);
+        g.turn();
+        g.turn();
+        assert!(g.senate.bills.len() == 1, "voted on for three turns");
+        let cb = g
+            .diplomacy
+            .relation(EmpireId(0), EmpireId(2))
+            .unwrap()
+            .sides[1]
+            .casus_belli;
+        g.turn();
+        assert!(g.senate.bills.is_empty());
+        // 31 votes for, 11 against.
+        assert!(g.senate.is_punished(EmpireId(2), punish::SANCTIONS));
+        let after = g
+            .diplomacy
+            .relation(EmpireId(0), EmpireId(2))
+            .unwrap()
+            .sides[1]
+            .casus_belli;
+        assert_eq!(
+            after - cb,
+            7,
+            "the target holds the vote against its backer"
+        );
+        // Sanctions halve what the target brings the senate.
+        let dues = g.turn();
+        assert_eq!(dues[0].au, 6);
+    }
+
+    #[test]
+    fn an_unseconded_bill_fails() {
+        let mut g = Game::new(2, &[1, 1]);
+        g.senate.next_law = 99;
+        g.senate
+            .propose(EmpireId(0), kind::EXPULSION, EmpireId(1))
+            .unwrap();
+        g.turn();
+        g.turn();
+        assert!(g.senate.bills.is_empty());
+        assert!(g.senate.sits(EmpireId(1)));
+        assert!(g
+            .senate
+            .propose(EmpireId(5), kind::EXPULSION, EmpireId(1))
+            .is_err());
+    }
+
+    #[test]
+    fn laws_come_and_go() {
+        let mut g = Game::new(2, &[1, 1]);
+        g.senate.next_law = 0;
+        g.turn();
+        assert_eq!(g.senate.bills.len(), 1);
+        assert!(g.senate.next_law >= 10 && g.senate.next_law < 23);
+        let BillId::Law(row) = g.senate.bills[0].id else {
+            panic!("a law");
+        };
+        g.senate
+            .second(EmpireId(1), BillId::Law(row), None)
+            .unwrap();
+        g.senate
+            .cast(EmpireId(0), BillId::Law(row), None, vote::FOR)
+            .unwrap();
+        for _ in 0..4 {
+            g.turn();
+        }
+        assert_eq!(g.senate.laws.len(), 1);
+        let turns = g.senate.laws[0].turns;
+        assert!((2..=6).contains(&turns) || turns == 4);
+        if row == 0 {
+            assert_eq!(g.senate.law_effects(&g.rules, EmpireId(0)).len(), 1);
+        }
+        for _ in 0..turns {
+            g.turn();
+        }
+        assert!(g.senate.laws.is_empty(), "lapsed");
+    }
+
+    #[test]
+    fn elections_follow_the_term() {
+        let mut g = Game::new(3, &[5, 1, 2]);
+        g.senate.next_law = 99;
+        g.senate.term = 0;
+        g.turn();
+        assert!(g.senate.election);
+        assert_eq!(g.senate.leaders, [Some(EmpireId(0)), Some(EmpireId(2))]);
+        // 51 + 21 of 83 votes for empire 2.
+        g.senate.ballot(EmpireId(0), EmpireId(2)).unwrap();
+        g.senate.ballot(EmpireId(2), EmpireId(2)).unwrap();
+        g.senate.ballot(EmpireId(1), EmpireId(0)).unwrap();
+        g.turn();
+        assert!(!g.senate.election);
+        assert_eq!(g.senate.president, Some(EmpireId(2)));
+        assert_eq!(g.senate.term, TERM);
+    }
+
+    #[test]
+    fn expulsion_and_readmission() {
+        let mut g = Game::new(2, &[1, 1]);
+        let mut b = Bill::new(BillId::Proposal(kind::EXPULSION), None, Some(EmpireId(1)));
+        let world = World {
+            rules: &g.rules,
+            diplomacy_rules: &g.drules,
+            parties: &g.parties,
+            holdings: &g.holdings,
+            stars: 0,
+        };
+        take_effect(&b, &mut g.senate, &mut g.diplomacy, &world);
+        assert!(!g.senate.sits(EmpireId(1)));
+        assert!(g.senate.is_punished(EmpireId(1), punish::EXPULSION));
+        b.id = BillId::Proposal(kind::CEASE_REDUCTION);
+        take_effect(&b, &mut g.senate, &mut g.diplomacy, &world);
+        assert_eq!(g.senate.seat(EmpireId(1)), seat::OBSERVER);
+        take_effect(&b, &mut g.senate, &mut g.diplomacy, &world);
+        assert_eq!(g.senate.seat(EmpireId(1)), seat::MEMBER);
+    }
+}

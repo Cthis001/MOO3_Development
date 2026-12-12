@@ -24,6 +24,7 @@ pub mod modifier_scale;
 pub mod population;
 pub mod race;
 pub mod research;
+pub mod senate;
 pub mod specials;
 pub mod star_lane;
 pub mod starsheet;
@@ -52,6 +53,7 @@ pub use modifier_scale::ModifierScale;
 pub use population::PopulationTables;
 pub use race::Race;
 pub use research::ResearchTables;
+pub use senate::SenateRules;
 pub use specials::GalacticSpecials;
 pub use star_lane::StarLaneRules;
 pub use starsheet::StarSheet;
@@ -166,6 +168,7 @@ impl RuleSet {
             combat: combat::load(self)?,
             ground: ground::load(self)?,
             diplomacy: diplomacy::load(self)?,
+            senate: senate::load(self)?,
         })
     }
 }
@@ -218,6 +221,8 @@ pub struct GameRules {
     pub ground: GroundRules,
     /// Starting relations and how they drift (`BaseRelations.txt`).
     pub diplomacy: DiplomacyRules,
+    /// The Orion Senate's proposals, laws and votes (`OrionSenate.txt`).
+    pub senate: SenateRules,
 }
 
 /// `-1` is the tables' "not set" marker.

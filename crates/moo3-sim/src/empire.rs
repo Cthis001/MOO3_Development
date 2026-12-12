@@ -84,6 +84,9 @@ pub struct Empire {
     /// What the entourage does (kept with the empire so every read of
     /// its modifiers sees it).
     pub leader_effects: Vec<crate::modifiers::Entry>,
+    /// What the Orion Senate's laws do to it (refreshed with the
+    /// leaders'; not hashed, the senate is).
+    pub law_effects: Vec<crate::modifiers::Entry>,
     /// The ruler (empire job of kind `0x2c`, empire `+0x20`).
     pub ruler: Option<crate::leaders::Ruler>,
     /// The plain leader in the empire's job of kind `0x2b` (`+0x238`).
@@ -94,11 +97,12 @@ pub struct Empire {
 }
 
 impl Empire {
-    /// The modifiers the empire's technologies and leaders add to its
-    /// race's.
+    /// The modifiers the empire's technologies, leaders and the senate's
+    /// laws add to its race's.
     pub fn effects(&self) -> Vec<crate::modifiers::Entry> {
         let mut v = self.tech.effects.0.clone();
         v.extend_from_slice(&self.leader_effects);
+        v.extend_from_slice(&self.law_effects);
         v
     }
 }

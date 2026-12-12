@@ -51,6 +51,8 @@ pub struct RaceRules {
     pub ground: moo3_data::rules::GroundRules,
     /// Starting relations and their drift (`BaseRelations`).
     pub diplomacy: moo3_data::rules::DiplomacyRules,
+    /// The Orion Senate (`OrionSenate`).
+    pub senate: moo3_data::rules::SenateRules,
 }
 
 // The race table's food columns are `f64`, but nothing compares them in a
@@ -83,6 +85,7 @@ impl RaceRules {
             leaders: crate::leaders::LeaderRules::from_data(&rules.leaders),
             ground: rules.ground.clone(),
             diplomacy: rules.diplomacy.clone(),
+            senate: rules.senate.clone(),
         })
     }
 

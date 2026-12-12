@@ -30,6 +30,7 @@ pub mod modifiers;
 pub mod population;
 pub mod projects;
 pub mod research;
+pub mod senate;
 pub mod shipyard;
 pub mod spending;
 pub mod start;

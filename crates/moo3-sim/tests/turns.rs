@@ -195,7 +195,7 @@ fn golden_hash_is_the_same_on_every_platform() {
     assert_eq!(h.full, GOLDEN);
 }
 
-const GOLDEN: u64 = 0x0046_943b_520b_962f;
+const GOLDEN: u64 = 0xda98_d9fd_73df_d844;
 
 /// Two machines running the same game agree every turn; a change on one
 /// shows up as a divergence naming the part, the empire and the draws.

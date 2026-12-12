@@ -196,11 +196,11 @@ included.
    with one is marked and skipped) and at least `MinStarLanes` lanes; each
    new candidate marks every star within `separation` jumps (walking
    through marked stars too).
-3. **Groups**: each empire in slot order goes to the inner group if a
-   species byte says 2, the outer group if it says 1, else on
-   `rng[0, 2) != 0` to the inner group. The byte starts at 0 and nothing
-   in the shipped game was found setting it, so in practice it is a coin
-   toss. Then `(E + 5) / 2` times: two rolls in `[0, inner)` swap those
+3. **Groups**: each empire in slot order goes to the inner group if its
+   race's senate pick (`_Senate`) says 2, the outer group if it says 1,
+   else on `rng[0, 2) != 0` to the inner group. The inner group are the
+   Orion Senate's members (see `senate.md`); every shipped race picks
+   random except the Ithkul, who pick no. Then `(E + 5) / 2` times: two rolls in `[0, inner)` swap those
    two if they differ, then the same for the outer group.
 4. **Antaran X**: five times, `rng[1, candidates)` picks a candidate
    (never the first) and removes it; those become `AntarX01` to

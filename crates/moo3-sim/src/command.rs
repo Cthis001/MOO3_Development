@@ -160,6 +160,28 @@ pub enum Command {
         status: u8,
         emphasis: u8,
     },
+    /// Put a proposal about empire `target` before the Orion Senate
+    /// (order `0x25`): `kind` is a [`crate::senate::kind`]. Only members
+    /// can; another member must second it next turn.
+    SenatePropose { kind: u8, target: EmpireId },
+    /// Second a bill waiting for one (order `0x26`): a proposal (`law`
+    /// false, `id` its kind, with its target) or a law the senate put
+    /// forward (`law` true, `id` its row, no target).
+    SenateSecond {
+        law: bool,
+        id: u16,
+        target: Option<EmpireId>,
+    },
+    /// Vote for or against a seconded bill (order `0x27`), named as for
+    /// [`Command::SenateSecond`].
+    SenateVote {
+        law: bool,
+        id: u16,
+        target: Option<EmpireId>,
+        support: bool,
+    },
+    /// Vote for `candidate` in the senate's next presidential election.
+    SenateBallot { candidate: EmpireId },
 }
 
 impl Command {
@@ -185,6 +207,10 @@ impl Command {
             Self::GarrisonTroops { .. } => 14,
             Self::SendMessage { .. } => 18,
             Self::ReplyMessage { .. } => 19,
+            Self::SenatePropose { .. } => 20,
+            Self::SenateSecond { .. } => 21,
+            Self::SenateVote { .. } => 22,
+            Self::SenateBallot { .. } => 23,
         }
     }
 }
@@ -325,6 +351,29 @@ impl CommandBuffer {
                     w.push(*status);
                     w.push(*emphasis);
                 }
+                Command::SenatePropose { kind, target } => {
+                    w.push(*kind);
+                    w.extend(target.0.to_le_bytes());
+                }
+                Command::SenateSecond { law, id, target } => {
+                    w.push(u8::from(*law));
+                    w.extend(id.to_le_bytes());
+                    w.extend(target.map_or(u32::MAX, |t| t.0).to_le_bytes());
+                }
+                Command::SenateVote {
+                    law,
+                    id,
+                    target,
+                    support,
+                } => {
+                    w.push(u8::from(*law));
+                    w.extend(id.to_le_bytes());
+                    w.extend(target.map_or(u32::MAX, |t| t.0).to_le_bytes());
+                    w.push(u8::from(*support));
+                }
+                Command::SenateBallot { candidate } => {
+                    w.extend(candidate.0.to_le_bytes());
+                }
                 Command::GroundPlan { star, orbit, plan } => {
                     w.extend(star.0.to_le_bytes());
                     w.push(*orbit);
@@ -453,6 +502,24 @@ impl CommandBuffer {
                     kind: r.u8()?,
                     emphasis: r.u8()?,
                     justified: r.u8()? != 0,
+                },
+                20 => Command::SenatePropose {
+                    kind: r.u8()?,
+                    target: EmpireId(r.u32()?),
+                },
+                21 => Command::SenateSecond {
+                    law: r.u8()? != 0,
+                    id: r.u16()?,
+                    target: Some(r.u32()?).filter(|&t| t != u32::MAX).map(EmpireId),
+                },
+                22 => Command::SenateVote {
+                    law: r.u8()? != 0,
+                    id: r.u16()?,
+                    target: Some(r.u32()?).filter(|&t| t != u32::MAX).map(EmpireId),
+                    support: r.u8()? != 0,
+                },
+                23 => Command::SenateBallot {
+                    candidate: EmpireId(r.u32()?),
                 },
                 19 => Command::ReplyMessage {
                     to: EmpireId(r.u32()?),
@@ -694,6 +761,24 @@ mod tests {
             index: 1,
             status: 4,
             emphasis: 6,
+        })
+        .push(Command::SenatePropose {
+            kind: 3,
+            target: EmpireId(2),
+        })
+        .push(Command::SenateSecond {
+            law: true,
+            id: 12,
+            target: None,
+        })
+        .push(Command::SenateVote {
+            law: false,
+            id: 3,
+            target: Some(EmpireId(2)),
+            support: true,
+        })
+        .push(Command::SenateBallot {
+            candidate: EmpireId(1),
         });
         b
     }

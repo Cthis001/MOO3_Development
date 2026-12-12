@@ -230,6 +230,9 @@ fn homeworlds_placed_growing_producing_and_taxed() {
         start.push(total(&s, e.id.0));
         assert!(start[e.id.0 as usize] > Fixed::ZERO);
     }
+    // An empty senate, so research is the planets' alone (the senate's
+    // dues are tested with the senate).
+    s.senate = moo3_sim::senate::Senate::default();
     for _ in 0..300 {
         s.advance_turn();
     }
@@ -1673,6 +1676,7 @@ fn ships_that_meet_fight() {
         gross_product: 0,
         research: 0,
         series: 0,
+        member: false,
     };
     moo3_sim::diplomacy::establish(
         &mut s.diplomacy,
@@ -1995,4 +1999,92 @@ fn real_empires_meet() {
     assert_eq!(answers.len(), 11, "{answers:?}");
     assert!(answers.iter().all(|&a| a == 0));
     assert_eq!(s.diplomacy.relation(me, them).unwrap().relation, -200);
+}
+
+/// The real `OrionSenate.txt`, and two members of the senate at game
+/// start: in contact at once, earning the senate's trade.
+#[test]
+fn real_senate() {
+    use moo3_sim::senate::{kind, seat, BillId};
+    use moo3_sim::{Command, CommandBuffer, Controller, EmpireSetup, GameState, Issuer};
+    let Some(install) = moo3_data::Install::from_env() else {
+        eprintln!("skipped: set MOO3_INSTALL_DIR to a Master of Orion 3 install to run");
+        return;
+    };
+    let g = install.unwrap().rules().unwrap().game_rules().unwrap();
+    let r = &g.senate;
+    assert_eq!(r.proposals.len(), 13);
+    for (k, id) in kind::IDS[..13].iter().enumerate() {
+        assert_eq!(&r.proposals[k].id, id, "row {k}");
+    }
+    assert_eq!(r.proposals[0].propose.len(), 2);
+    assert_eq!(r.laws.len(), 25);
+    assert_eq!(r.laws[0].id, "SenLaw01");
+    assert_eq!(
+        (r.laws[1].duration, r.laws[1].dice, r.laws[1].die_size),
+        (-1, 25, 50)
+    );
+    assert_eq!(r.laws[6].modifiers.len(), 3);
+    assert_eq!(r.lottery, [1, 1, 0, 0, 1, 1, 1]);
+    assert_eq!((r.new_orions.base, r.new_orions.per_star), (100, 25));
+    assert_eq!((r.members.per_planet, r.members.per_pop), (5, 1));
+
+    let setups: Vec<_> = (0..2)
+        .map(|i| EmpireSetup {
+            name: format!("E{i}"),
+            controller: Controller::Human,
+            start: moo3_sim::StartPreference::Inner,
+            race: 0,
+        })
+        .collect();
+    let mut s = GameState::with_empires(5, &fleet_config(), &setups);
+    {
+        let races = std::sync::Arc::make_mut(s.races.as_mut().unwrap());
+        races.diplomacy = g.diplomacy.clone();
+        races.senate = g.senate.clone();
+    }
+    let (a, b) = (s.empires[0].id, s.empires[1].id);
+    assert_eq!(s.senate.seat(a), seat::MEMBER);
+    assert!(s.diplomacy.relation(a, b).is_some(), "members meet at once");
+    let before = s.empires[0].treasury;
+    s.advance_turn();
+    assert!(s.senate.votes[0] > 0);
+    // Two seats: 2 squared AU each, less what the turn spent otherwise.
+    assert!(s.empires[0].treasury >= before);
+    // A condemnation, seconded and carried.
+    let order = |turn, who, c| CommandBuffer {
+        issuer: Issuer::Empire(who),
+        turn,
+        commands: vec![c],
+    };
+    let t = s.turn;
+    s.advance(&[order(
+        t,
+        a,
+        Command::SenatePropose {
+            kind: kind::CONDEMNATION,
+            target: b,
+        },
+    )]);
+    let id = BillId::Proposal(kind::CONDEMNATION);
+    assert_eq!(s.senate.bills.iter().filter(|x| x.id == id).count(), 1);
+    let t = s.turn;
+    let second = Command::SenateSecond {
+        law: false,
+        id: u16::from(kind::CONDEMNATION),
+        target: Some(b),
+    };
+    s.advance(&[order(t, a, second)]);
+    for _ in 0..3 {
+        let t = s.turn;
+        let vote = Command::SenateVote {
+            law: false,
+            id: u16::from(kind::CONDEMNATION),
+            target: Some(b),
+            support: true,
+        };
+        let r = s.advance(&[order(t, a, vote)]);
+        assert!(r.rejected.is_empty(), "{:?}", r.rejected);
+    }
+    assert!(s.senate.bills.iter().all(|x| x.id != id), "carried");
 }

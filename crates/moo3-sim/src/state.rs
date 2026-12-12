@@ -90,7 +90,7 @@ pub struct Rejected {
 
 /// The subsystem parts of [`StateHash`], in hash order. The network layer
 /// decodes part names against this list.
-pub const HASH_PARTS: [&str; 8] = [
+pub const HASH_PARTS: [&str; 9] = [
     "header",
     "galaxy",
     "empires",
@@ -99,6 +99,7 @@ pub const HASH_PARTS: [&str; 8] = [
     "leaders",
     "ground",
     "diplomacy",
+    "senate",
 ];
 
 /// Hash of the whole game state plus one per subsystem and one per empire,
@@ -154,6 +155,8 @@ pub struct GameState {
     pub ground: crate::ground::Ground,
     /// Relations between empires.
     pub diplomacy: crate::diplomacy::Diplomacy,
+    /// The Orion Senate.
+    pub senate: crate::senate::Senate,
     /// Random numbers drawn by the last turn, or by setting up the game.
     /// Two machines that draw a different count have diverged even if
     /// the state still matches.
@@ -197,6 +200,7 @@ impl GameState {
                 designs: Vec::new(),
                 entourage: [None; crate::leaders::PLACES],
                 leader_effects: Vec::new(),
+                law_effects: Vec::new(),
                 ruler: None,
                 deputy: None,
                 troop_pool: Vec::new(),
@@ -265,7 +269,13 @@ impl GameState {
         // home system.
         let mut fog = crate::fog::Fog::new(&galaxy);
         fog.claim_owned(&mut galaxy);
-        Self {
+        let senate = crate::senate::Senate::new(
+            empires
+                .iter()
+                .filter(|e| starts.members.get(e.id.0 as usize) == Some(&true))
+                .map(|e| e.id),
+        );
+        let mut state = Self {
             seed,
             turn: 0,
             galaxy,
@@ -277,8 +287,20 @@ impl GameState {
             hired: Default::default(),
             ground: Default::default(),
             diplomacy: Default::default(),
-            draws: moo3_core::rng::draws().wrapping_sub(first_draw),
+            senate,
+            draws: 0,
+        };
+        // The senate opens (`0x5c1000`): its members make contact.
+        if let Some(rules) = state.races.clone() {
+            let parties = state.parties(&rules);
+            crate::diplomacy::make_contact_members(
+                &mut state.diplomacy,
+                &rules.diplomacy,
+                &parties,
+            );
         }
+        state.draws = moo3_core::rng::draws().wrapping_sub(first_draw);
+        state
     }
 
     pub fn empire(&self, id: EmpireId) -> Option<&Empire> {
@@ -373,9 +395,11 @@ impl GameState {
                 }
             }
             // Each empire's turn starts by ageing its entourage (slot 44).
+            // The senate's laws were applied just before (`0x4ac140`).
             for e in &mut self.empires {
                 crate::leaders::age(&mut e.entourage);
                 e.leader_effects = crate::leaders::modifiers(&rules.leaders, &e.entourage);
+                e.law_effects = self.senate.law_effects(&rules.senate, e.id);
             }
             let effects: Vec<Vec<crate::modifiers::Entry>> =
                 self.empires.iter().map(Empire::effects).collect();
@@ -495,6 +519,34 @@ impl GameState {
         crate::diplomacy::mark_seen(&mut self.diplomacy, &self.galaxy);
         let parties = self.parties(&rules);
         crate::diplomacy::make_contact(&mut self.diplomacy, &rules.diplomacy, &parties);
+        // The senate's turn comes first (`0x5be770`).
+        let holdings: Vec<crate::senate::Holdings> =
+            parties.iter().map(|p| self.holdings(p.id)).collect();
+        let mut senate_rng = GameRng::stream(
+            self.seed,
+            &[u64::from(self.turn) + 1, streams::DIPLOMACY, 1],
+        );
+        let world = crate::senate::World {
+            rules: &rules.senate,
+            diplomacy_rules: &rules.diplomacy,
+            parties: &parties,
+            holdings: &holdings,
+            stars: self.galaxy.stars.len() as i64,
+        };
+        let dues = crate::senate::senate_turn(
+            &mut self.senate,
+            &mut self.diplomacy,
+            &world,
+            &mut senate_rng,
+        );
+        for d in dues {
+            if let Some(e) = self.empire_mut(d.empire) {
+                e.treasury = e.treasury.saturating_add(d.au);
+                e.research = e.research.saturating_add(d.research);
+            }
+        }
+        // Seats may have changed.
+        let parties = self.parties(&rules);
         let planets = crate::diplomacy::PlanetCounts::of(&self.galaxy);
         let mut rng = GameRng::stream(self.seed, &[u64::from(self.turn) + 1, streams::DIPLOMACY]);
         let gains = crate::diplomacy::diplomacy_turn(
@@ -512,6 +564,26 @@ impl GameState {
                 e.research = e.research.saturating_add(g.research);
             }
         }
+    }
+
+    /// What the senate's vote count reads about an empire: systems it
+    /// holds a planet in, its planets and its whole population points.
+    fn holdings(&self, e: EmpireId) -> crate::senate::Holdings {
+        let mut h = crate::senate::Holdings::default();
+        let mut population = Fixed::ZERO;
+        for sys in self.galaxy.systems.iter().flatten() {
+            let mut here = false;
+            for p in sys.planets.iter().filter(|p| p.owner == Some(e)) {
+                here = true;
+                h.planets += 1;
+                for r in &p.body.regions {
+                    population += r.population;
+                }
+            }
+            h.systems += i64::from(here);
+        }
+        h.population = population.trunc();
+        h
     }
 
     /// What diplomacy reads about every living empire.
@@ -555,6 +627,7 @@ impl GameState {
             gross_product,
             research: e.research,
             series: crate::government::series(e.government),
+            member: self.senate.sits(e.id),
         }
     }
 
@@ -693,6 +766,10 @@ impl GameState {
                 | Command::GroundPlan { .. }
                 | Command::SendMessage { .. }
                 | Command::ReplyMessage { .. }
+                | Command::SenatePropose { .. }
+                | Command::SenateSecond { .. }
+                | Command::SenateVote { .. }
+                | Command::SenateBallot { .. }
                 | Command::BuildShips { .. }
                 | Command::AddDesign { .. }
                 | Command::DeleteDesign { .. },
@@ -753,6 +830,51 @@ impl GameState {
                 }
                 self.diplomacy
                     .reply(id, *to, *index as usize, *status, *emphasis)
+                    .map_err(Rejection::Invalid)
+            }
+            (Issuer::Empire(id), Command::SenatePropose { kind, target }) => {
+                self.empire(*target)
+                    .filter(|e| e.alive)
+                    .ok_or(Rejection::NoSuchEmpire(*target))?;
+                self.senate
+                    .propose(id, *kind, *target)
+                    .map_err(Rejection::Invalid)
+            }
+            (
+                Issuer::Empire(id),
+                Command::SenateSecond {
+                    law,
+                    id: bill,
+                    target,
+                },
+            ) => self
+                .senate
+                .second(id, senate_bill(*law, *bill)?, *target)
+                .map_err(Rejection::Invalid),
+            (
+                Issuer::Empire(id),
+                Command::SenateVote {
+                    law,
+                    id: bill,
+                    target,
+                    support,
+                },
+            ) => {
+                let v = if *support {
+                    crate::senate::vote::FOR
+                } else {
+                    crate::senate::vote::AGAINST
+                };
+                self.senate
+                    .cast(id, senate_bill(*law, *bill)?, *target, v)
+                    .map_err(Rejection::Invalid)
+            }
+            (Issuer::Empire(id), Command::SenateBallot { candidate }) => {
+                self.empire(*candidate)
+                    .filter(|e| e.alive)
+                    .ok_or(Rejection::NoSuchEmpire(*candidate))?;
+                self.senate
+                    .ballot(id, *candidate)
                     .map_err(Rejection::Invalid)
             }
             (Issuer::Empire(id), Command::GroundPlan { star, orbit, plan }) => {
@@ -1179,6 +1301,7 @@ impl GameState {
             (HASH_PARTS[5], stable_hash(&self.hired)),
             (HASH_PARTS[6], stable_hash(&self.ground)),
             (HASH_PARTS[7], stable_hash(&self.diplomacy)),
+            (HASH_PARTS[8], stable_hash(&self.senate)),
         ];
         let mut h = StateHasher::new();
         for (name, v) in &parts {
@@ -1219,6 +1342,17 @@ fn tech_modifiers(race: &moo3_data::rules::Race) -> crate::modifiers::Modifiers 
 fn tech_chance(race: &moo3_data::rules::Race) -> Fixed {
     let mods = tech_modifiers(race);
     Fixed::from_int(race.techs.unwrap_or(0)) + mods.add(crate::modifiers::Tag::new("TechKnow"))
+}
+
+/// A senate bill named in an order.
+fn senate_bill(law: bool, id: u16) -> Result<crate::senate::BillId, Rejection> {
+    if law {
+        Ok(crate::senate::BillId::Law(id))
+    } else {
+        u8::try_from(id)
+            .map(crate::senate::BillId::Proposal)
+            .map_err(|_| Rejection::Invalid(format!("no senate proposal {id}")))
+    }
 }
 
 fn check_slider(v: u8) -> Result<(), Rejection> {
