@@ -256,6 +256,57 @@ are next.
   6 to 9, never below 0). The total is scaled by the side's percentage
   (`+0x34`, `x / 100`).
 
+## The rounds (pass 32)
+
+`0x599260` fights the battle: it opens it (`0x597620`), then runs
+`0x597060` once per round while rounds remain and both unit lists
+(`+0xc4` attackers, `+0x1b4` defenders) have units, then `0x5978a0`
+wraps up (not decoded yet). All rolls use the battle's stream
+(`+0x18`), half-open ranges.
+
+A unit's battle stats come from `0x59ea80` (stat numbers as in the
+tables: 0 `Initiative` to 10 `Rally`). Per unit: `+0x2c` hits taken,
+`+0x30` shaken, `+0x31` routed, `+0x32` out, `+0x44` this round's
+initiative. Each side's record (unit `+4`) counts shots at it (`+0x3c`),
+misses (`+0x40`), shots stopped by armor (`+0x44`), wounds (`+0x48`) and
+losses (`+0x50`).
+
+A round (`0x597060`):
+
+1. every attacker, then every defender, rolls initiative:
+   `Initiative + [0, 100)` (`0x59f160`);
+2. each side is sorted by it, highest first, ties keeping their order
+   (`0x59b160`, an insertion sort);
+3. each unit goes into its side's target pool `TargetPriority` times
+   (`0x59f1b0`; an attacker whose `UnitTypes` class, read by its
+   *level*, is 10 adds the defender plan's `ASFD`, which the shipped
+   table never triggers);
+4. the two sides act in turn, the higher initiative first and the
+   defender on a tie (`0x596f70`). A unit acts if it is ready
+   (`0x59ef60`) and its `UnitLevels` class, again by level, is under 10
+   (always, as shipped). It draws a target from the other side's pool;
+   if that target dies, every copy of it leaves the pool. The actor
+   then goes into its own pool twice more;
+5. units that are out leave both lists.
+
+Firing (`0x59ee20`): for each of the shooter's `NumberOfAttacks`, roll
+`[0, Accuracy + target Evade)`; under `Accuracy` hits. A hit rolls
+`[0, AttackStrength + target Armor)`; under `AttackStrength` wounds: the
+target is shaken and takes a hit, and is out once its hits reach its
+`Hits`.
+
+Ready (`0x59ef60`): out or routed units are not; a steady unit is. A
+shaken unit rolls `[0, Morale + Routs + 10)`: under `Routs + 2` it
+routs, else under `Morale + 3` it steadies and acts, else it is pinned
+this round.
+
+Rally (`0x59f000`, called outside the rounds): an out unit stays out;
+the unit is steadied, and a routed one rolls `[0, Rally + n + 4)` and is
+lost under `n + 4`, else it stops running.
+
+Ported as `ground::ground_round`, `fight_ground_battle`, `Fighter` and
+`Tally`, with the stats given by the caller.
+
 ## What a port needs first
 
 1. Ground units: unit types and their stats (from the tech tables),

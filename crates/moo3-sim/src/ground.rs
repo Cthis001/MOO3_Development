@@ -293,6 +293,231 @@ pub fn open_battle(
     }
 }
 
+/// A unit in a ground battle: its battle stats (`0x59ea80`, stats 0 to
+/// 10 by [`moo3_data::rules::ground::stat`]) and how it stands. The
+/// caller works the stats out; [`base_stat`] is their first part.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct Fighter {
+    pub stats: [i64; 11],
+    /// Experience level (`+0x26`).
+    pub level: usize,
+    /// Hits taken (`+0x2c`).
+    pub wounds: i64,
+    /// Hit since it last acted (`+0x30`).
+    pub shaken: bool,
+    /// Running (`+0x31`).
+    pub routed: bool,
+    /// Out of the battle (`+0x32`).
+    pub dead: bool,
+    /// This round's initiative (`+0x44`).
+    pub initiative: i64,
+}
+
+/// What a side suffered (its battle record `+0x3c` to `+0x50`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct Tally {
+    pub shots_at: u32,
+    pub missed: u32,
+    pub stopped: u32,
+    pub wounded: u32,
+    pub killed: u32,
+}
+
+/// Units of this class or above do not fight (`0x596f70`).
+const NON_COMBAT_CLASS: i64 = 10;
+
+fn class_cell(rules: &moo3_data::rules::GroundRules, table: &str, level: usize) -> i64 {
+    use moo3_data::rules::ground::stat;
+    rules
+        .table(table)
+        .and_then(|t| t.rows.get(level))
+        .map_or(0, |r| fixed_from_f64(r.stats[stat::CLASS]).trunc())
+}
+
+impl Fighter {
+    /// Whether it may act (`0x59ef60`). A shaken unit tests its nerve:
+    /// a roll of `[0, Morale + Routs + 10)` under `Routs + 2` routs it,
+    /// under `Morale + 3` steadies it, and anything else pins it.
+    fn ready(&mut self, rng: &mut GameRng) -> bool {
+        use moo3_data::rules::ground::stat;
+        if self.dead || self.routed {
+            return false;
+        }
+        if !self.shaken {
+            return true;
+        }
+        let morale = self.stats[stat::MORALE];
+        let routs = self.stats[stat::ROUTS];
+        let roll = rng.range_i64(0, morale + 8 + routs + 2);
+        if roll < routs + 2 {
+            self.routed = true;
+            return false;
+        }
+        if roll < morale + 3 {
+            self.shaken = false;
+            return true;
+        }
+        false
+    }
+
+    /// Rally a routed unit (`0x59f000`): a roll of `[0, Rally + odds +
+    /// 4)` under `odds + 4` loses it. Returns whether it is still in the
+    /// battle.
+    pub fn rally(&mut self, odds: i64, tally: &mut Tally, rng: &mut GameRng) -> bool {
+        use moo3_data::rules::ground::stat;
+        if self.dead {
+            return false;
+        }
+        self.shaken = false;
+        if self.routed {
+            let roll = rng.range_i64(0, self.stats[stat::RALLY] + odds + 4);
+            if roll < odds + 4 {
+                tally.killed += 1;
+                self.dead = true;
+                return false;
+            }
+            self.routed = false;
+        }
+        true
+    }
+}
+
+/// One unit firing on another (`0x59ee20`): each of its attacks rolls
+/// `[0, Accuracy + Evade)` and hits under its `Accuracy`; a hit rolls
+/// `[0, AttackStrength + Armor)` and wounds under its `AttackStrength`,
+/// shaking the target. The target is out once its wounds reach its
+/// `Hits`.
+fn fire(shooter: &Fighter, target: &mut Fighter, tally: &mut Tally, rng: &mut GameRng) {
+    use moo3_data::rules::ground::stat;
+    let accuracy = shooter.stats[stat::ACCURACY];
+    let strength = shooter.stats[stat::ATTACK_STRENGTH];
+    for _ in 0..shooter.stats[stat::ATTACKS].max(0) {
+        let roll = rng.range_i64(0, accuracy + target.stats[stat::EVADE]);
+        tally.shots_at += 1;
+        if roll >= accuracy {
+            tally.missed += 1;
+            continue;
+        }
+        let roll = rng.range_i64(0, strength + target.stats[stat::ARMOR]);
+        if roll >= strength {
+            tally.stopped += 1;
+            continue;
+        }
+        target.shaken = true;
+        target.wounds += 1;
+        tally.wounded += 1;
+        if target.wounds >= target.stats[stat::HITS] {
+            target.dead = true;
+            tally.killed += 1;
+            return;
+        }
+    }
+}
+
+/// How many times a unit goes into its side's target pool (`0x59f1b0`):
+/// its `TargetPriority`, plus the defender plan's `ASFD` for an attacker
+/// whose class is 10. The original reads the class from `UnitTypes` by
+/// the unit's level, so with the shipped table that never happens.
+fn exposure(
+    rules: &moo3_data::rules::GroundRules,
+    unit: &Fighter,
+    attacker: bool,
+    defend_plan: usize,
+) -> usize {
+    use moo3_data::rules::ground::stat;
+    let mut n = unit.stats[stat::TARGET_PRIORITY];
+    if attacker && class_cell(rules, "UnitTypes", unit.level) == NON_COMBAT_CLASS {
+        n += rules.plan_params.get(defend_plan).map_or(0, |r| r[3]);
+    }
+    // A 16-bit count in the original.
+    (n & 0xffff) as usize
+}
+
+/// One round of a ground battle (`0x597060`). Every unit rolls its
+/// initiative (`Initiative` + `[0, 100)`, attackers first) and each side
+/// is sorted by it, highest first. Each unit goes into its side's target
+/// pool by [`exposure`]. The two sides then act in turn by initiative,
+/// the defender on a tie: a ready unit fires on a target drawn from the
+/// other side's pool (a dead target leaves the pool) and goes into its
+/// own pool twice more. The dead leave both sides at the end.
+pub fn ground_round(
+    rules: &moo3_data::rules::GroundRules,
+    plans: [usize; 2],
+    sides: &mut [Vec<Fighter>; 2],
+    tallies: &mut [Tally; 2],
+    rng: &mut GameRng,
+) {
+    use moo3_data::rules::ground::stat;
+    for side in sides.iter_mut() {
+        for u in side.iter_mut() {
+            u.initiative = u.stats[stat::INITIATIVE] + rng.range_i64(0, 100);
+        }
+        side.sort_by_key(|u| std::cmp::Reverse(u.initiative));
+    }
+    // Pools of (side, index).
+    let mut pools: [Vec<usize>; 2] = [Vec::new(), Vec::new()];
+    for (s, pool) in pools.iter_mut().enumerate() {
+        for (i, u) in sides[s].iter().enumerate() {
+            pool.extend(std::iter::repeat(i).take(exposure(rules, u, s == 0, plans[1])));
+        }
+    }
+    let (mut a, mut d) = (0, 0);
+    while a < sides[0].len() || d < sides[1].len() {
+        let s = if d >= sides[1].len()
+            || (a < sides[0].len() && sides[0][a].initiative > sides[1][d].initiative)
+        {
+            a += 1;
+            0
+        } else {
+            d += 1;
+            1
+        };
+        let i = if s == 0 { a - 1 } else { d - 1 };
+        let o = 1 - s;
+        if !sides[s][i].ready(rng) {
+            continue;
+        }
+        if class_cell(rules, "UnitLevels", sides[s][i].level) >= NON_COMBAT_CLASS {
+            continue;
+        }
+        if !pools[o].is_empty() {
+            let pick = rng.range_i64(0, pools[o].len() as i64) as usize;
+            let t = pools[o][pick];
+            let shooter = sides[s][i].clone();
+            fire(&shooter, &mut sides[o][t], &mut tallies[o], rng);
+            if sides[o][t].dead {
+                pools[o].retain(|&x| x != t);
+            }
+        }
+        pools[s].push(i);
+        pools[s].push(i);
+    }
+    for side in sides.iter_mut() {
+        side.retain(|u| !u.dead);
+    }
+}
+
+/// Fight a ground battle (`0x599260`): open it, then fight up to its
+/// rounds while both sides have units. Returns the opening; `sides` and
+/// `tallies` hold the outcome. What follows the rounds (`0x5978a0`) is
+/// not ported yet.
+pub fn fight_ground_battle(
+    rules: &moo3_data::rules::GroundRules,
+    plans: [usize; 2],
+    extra: [bool; 2],
+    sides: &mut [Vec<Fighter>; 2],
+    tallies: &mut [Tally; 2],
+    rng: &mut GameRng,
+) -> Opening {
+    let opening = open_battle(rules, plans[0], plans[1], extra, rng);
+    let mut round = 0;
+    while round < opening.rounds && !sides[0].is_empty() && !sides[1].is_empty() {
+        ground_round(rules, plans, sides, tallies, rng);
+        round += 1;
+    }
+    opening
+}
+
 /// Region unrest state 4: in revolt (see [`crate::system::Region`]).
 const REVOLT: u8 = 4;
 
@@ -525,6 +750,104 @@ mod tests {
         assert_eq!(open_battle(&rules, 1, 28, [false; 2], &mut rng).rounds, 0);
         rules.plan_params[28][param::INITIATIVE] = -2;
         assert!(!open_battle(&rules, 2, 28, [false; 2], &mut rng).attacker_first);
+    }
+
+    fn trooper(stats: [i64; 11]) -> Fighter {
+        Fighter {
+            stats,
+            ..Default::default()
+        }
+    }
+
+    #[test]
+    fn a_sure_shot_kills() {
+        let rules = moo3_data::rules::GroundRules::default();
+        // Initiative, priority, 2 attacks, sure accuracy and strength, 2 hits.
+        let strong = trooper([50, 1, 2, 10, 0, 10, 0, 2, 0, 0, 0]);
+        let weak = trooper([0, 1, 0, 0, 0, 0, 0, 2, 0, 0, 0]);
+        let mut sides = [vec![strong], vec![weak]];
+        let mut tallies = [Tally::default(); 2];
+        let mut rng = GameRng::new(1);
+        ground_round(&rules, [2, 25], &mut sides, &mut tallies, &mut rng);
+        assert!(sides[1].is_empty());
+        assert_eq!(
+            tallies[1],
+            Tally {
+                shots_at: 2,
+                missed: 0,
+                stopped: 0,
+                wounded: 2,
+                killed: 1,
+            }
+        );
+        assert_eq!(tallies[0], Tally::default());
+    }
+
+    #[test]
+    fn misses_and_armor() {
+        let rules = moo3_data::rules::GroundRules::default();
+        // Never hits: no accuracy.
+        let blind = trooper([0, 1, 3, 0, 0, 10, 0, 1, 0, 0, 0]);
+        // Always hits, never gets through.
+        let weak = trooper([0, 1, 3, 10, 0, 0, 0, 1, 0, 0, 0]);
+        let target = trooper([0, 1, 0, 0, 5, 0, 5, 1, 0, 0, 0]);
+        let mut rng = GameRng::new(2);
+        let mut sides = [vec![blind, weak], vec![target]];
+        let mut tallies = [Tally::default(); 2];
+        ground_round(&rules, [2, 25], &mut sides, &mut tallies, &mut rng);
+        assert_eq!(tallies[1].shots_at, 6);
+        assert_eq!(tallies[1].missed, 3);
+        assert_eq!(tallies[1].stopped, 3);
+        assert_eq!(sides[1].len(), 1);
+    }
+
+    #[test]
+    fn shaken_units_may_rout() {
+        // No morale: a shaken unit routs on any roll under 2 of 10.
+        let mut rng = GameRng::new(5);
+        let mut routed = 0;
+        for _ in 0..1000 {
+            let mut u = trooper([0; 11]);
+            u.shaken = true;
+            if !u.ready(&mut rng) {
+                assert!(u.routed || u.shaken);
+                routed += usize::from(u.routed);
+            }
+        }
+        assert!((150..250).contains(&routed), "{routed}");
+        // A routed unit rallies or is lost.
+        let mut t = Tally::default();
+        let mut u = trooper([0; 11]);
+        u.routed = true;
+        assert!(!u.rally(0, &mut t, &mut rng));
+        assert_eq!(t.killed, 1);
+    }
+
+    #[test]
+    fn a_battle_ends_when_a_side_is_gone() {
+        let mut rules = moo3_data::rules::GroundRules {
+            plan_matrix: vec![[100; 23]; 23],
+            plan_params: vec![[0; 14]; 46],
+            ..Default::default()
+        };
+        rules.plan_params[2][param::ROUNDS] = 10;
+        let strong = trooper([50, 1, 2, 10, 0, 10, 0, 2, 0, 0, 0]);
+        let weak = trooper([0, 1, 0, 0, 0, 0, 0, 2, 0, 0, 0]);
+        let mut sides = [vec![strong], vec![weak.clone(), weak]];
+        let mut tallies = [Tally::default(); 2];
+        let mut rng = GameRng::new(9);
+        let o = fight_ground_battle(
+            &rules,
+            [2, 25],
+            [false; 2],
+            &mut sides,
+            &mut tallies,
+            &mut rng,
+        );
+        assert_eq!(o.rounds, 10);
+        assert!(sides[1].is_empty());
+        assert_eq!(tallies[1].killed, 2);
+        assert_eq!(sides[0].len(), 1);
     }
 
     #[test]
