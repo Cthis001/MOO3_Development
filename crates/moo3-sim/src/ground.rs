@@ -664,6 +664,118 @@ pub fn battle_stat(
     (v * side.share).max(0) / 100
 }
 
+/// Whether a unit has an ability (`0x59ed30`): a non-zero `stat` in its
+/// `UnitLevels` or `UnitTypes` row or, with its empire's equipment, any
+/// of the four equipment rows. Race and species rows do not count.
+pub fn has_ability(
+    rules: &moo3_data::rules::GroundRules,
+    rows: &UnitRows,
+    gear: Option<&Gear>,
+    stat: usize,
+) -> bool {
+    let cell = |table: &str, row: usize| {
+        rules
+            .table(table)
+            .and_then(|t| t.rows.get(row))
+            .and_then(|r| r.stats.get(stat))
+            .is_some_and(|&v| fixed_from_f64(v).trunc() != 0)
+    };
+    cell("UnitLevels", rows.level)
+        || cell("UnitTypes", rows.kind)
+        || gear.is_some_and(|g| {
+            cell("Armor Level", g.armor_level)
+                || cell("Armor Material", g.armor_material)
+                || cell("Combat Shields", g.shield)
+                || cell("Weapons", g.weapon)
+        })
+}
+
+/// What a side fields (`0x594ec0`), counted from its units' types.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct Makeup {
+    /// PsyOps, Commandos, Hackers and CommandCenters (side `+0x20` to
+    /// `+0x2c`): [`BattleSide::support`].
+    pub support: [i64; 4],
+    /// Line weight (`+0x5c`): 7 per infantry, 9 per marine, 15 per mobile
+    /// or armor unit, 25 per battleoid.
+    pub weight: i64,
+    /// Any unit with `VerticalEnv` (`+0x30`): the side may pick vertical
+    /// plans.
+    pub vertical: bool,
+}
+
+/// Count a side's units by type (`0x594ec0`). Magazines also add 50 less
+/// 10 times a unit value not decoded (`+0x58`); not ported.
+pub fn makeup(
+    rules: &moo3_data::rules::GroundRules,
+    units: &[UnitRows],
+    gear: Option<&Gear>,
+) -> Makeup {
+    use moo3_data::rules::ground::stat;
+    let mut m = Makeup::default();
+    for u in units {
+        if has_ability(rules, u, gear, stat::VERTICAL_ENV) {
+            m.vertical = true;
+        }
+        match u.kind {
+            unit::INFANTRY => m.weight += 7,
+            unit::MARINE => m.weight += 9,
+            unit::MOBILE | unit::ARMOR => m.weight += 15,
+            unit::BATTLEOID => m.weight += 25,
+            unit::PSYOPS => m.support[0] += 1,
+            unit::COMMANDO => m.support[1] += 1,
+            unit::HACKER => m.support[2] += 1,
+            unit::COMMAND_CENTER => m.support[3] += 1,
+            _ => {}
+        }
+    }
+    m
+}
+
+/// A side's default orders (`0x595080`), before any player or AI order
+/// replaces them.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct SideOrders {
+    pub plan: usize,
+    /// [`BattleSide::special`]: nuclear one time in ten, never the
+    /// others.
+    pub special: [bool; 3],
+    /// Side `+0xd0`, even odds (meaning not decoded).
+    pub flag: bool,
+    /// The terrain column the side's species rates best (`+0x60`, 10 to
+    /// 12, the first on a tie) and its preferred battleground (`+0x64`).
+    pub terrain: usize,
+    pub battleground: usize,
+}
+
+/// Draw a side's default orders (`0x595080`) on the battle's stream:
+/// rolls of `[0, 10)` for nuclear (on a 1), biological and chemical (both
+/// ignored) and the flag (5 or more), then a plan of `[0, 15)` from the
+/// side's first ordinary plan (`A_MAS` or `D_MAS`). `race` is the side's
+/// `gcRaceModifiers` row (picked by the unit type's table).
+pub fn default_orders(attacker: bool, race: Option<&[i64; 22]>, rng: &mut GameRng) -> SideOrders {
+    let rate = |col: usize| race.map_or(0, |r| r[col]);
+    let mut terrain = 10;
+    for col in 11..13 {
+        if rate(col) < rate(terrain) {
+            terrain = col;
+        }
+    }
+    let nuclear = rng.range_i64(0, 10) == 1;
+    rng.range_i64(0, 10);
+    rng.range_i64(0, 10);
+    let flag = rng.range_i64(0, 10) >= 5;
+    let roll = rng.range_i64(0, 15) as usize;
+    let first = if attacker { 2 } else { 25 };
+    SideOrders {
+        plan: first + roll,
+        special: [nuclear, false, false],
+        flag,
+        terrain,
+        battleground: rate(5) as usize,
+    }
+}
+
 /// The planet is the attacker's (`+0xa0` = 99).
 pub const CONQUERED: i64 = 99;
 /// The invasion is thrown off (-99).
@@ -1302,6 +1414,67 @@ mod tests {
             field_stat(&rules, 0, stat::ACCURACY, &infantry, &open, 0, false),
             555
         );
+    }
+
+    #[test]
+    fn sides_count_their_units() {
+        use moo3_data::rules::ground::{stat, GroundRow, GroundTable};
+        let mut flyer = GroundRow::default();
+        flyer.stats[stat::VERTICAL_ENV] = 1.0;
+        let rules = moo3_data::rules::GroundRules {
+            tables: vec![GroundTable {
+                name: "UnitTypes".into(),
+                rows: (0..11)
+                    .map(|k| {
+                        if k == unit::MARINE {
+                            flyer.clone()
+                        } else {
+                            GroundRow::default()
+                        }
+                    })
+                    .collect(),
+            }],
+            ..Default::default()
+        };
+        let of = |kind| UnitRows {
+            kind,
+            ..Default::default()
+        };
+        let m = makeup(
+            &rules,
+            &[
+                of(unit::INFANTRY),
+                of(unit::BATTLEOID),
+                of(unit::PSYOPS),
+                of(unit::COMMAND_CENTER),
+            ],
+            None,
+        );
+        assert_eq!(m.weight, 32);
+        assert_eq!(m.support, [1, 0, 0, 1]);
+        assert!(!m.vertical);
+        assert!(makeup(&rules, &[of(unit::MARINE)], None).vertical);
+    }
+
+    #[test]
+    fn default_orders_draw_a_plan() {
+        let mut race = [0; 22];
+        race[10] = 3;
+        race[11] = 1;
+        race[12] = 1;
+        race[5] = 9;
+        let mut rng = GameRng::new(7);
+        let mut nuclear = 0;
+        for _ in 0..1000 {
+            let a = default_orders(true, Some(&race), &mut rng);
+            assert!((2..17).contains(&a.plan));
+            assert_eq!((a.terrain, a.battleground), (11, 9));
+            nuclear += usize::from(a.special[0]);
+            let d = default_orders(false, None, &mut rng);
+            assert!((25..40).contains(&d.plan));
+            assert_eq!(d.terrain, 10);
+        }
+        assert!((50..150).contains(&nuclear), "{nuclear}");
     }
 
     #[test]

@@ -243,7 +243,9 @@ are next.
   player is not in the battle. If the attacker's strength (`0x595460`)
   is more than twice the defender's, attacker plans gain `Rounds` x 5
   and defender plans lose it; the other way round when the defender is
-  more than twice as strong. The rest of the choice is not decoded.
+  more than twice as strong. The scores are then freed without being
+read (the loops over them are empty in the binary), so they choose
+nothing: see pass 36.
 * `0x59ea80` is a unit's stat in battle; see pass 34 below.
 
 ## The rounds (pass 32)
@@ -394,6 +396,49 @@ better (less 1, not below 0) when the unit has `NegNBCEnv`.
 
 Ported as `ground::field_stat` and `Battlefield`; the tables load into
 `GroundRules::race_modifiers`.
+
+## Setting a battle up (pass 36)
+
+`0x59c270` looks at every planet with ground forces of more than one
+empire and builds a battle object for it (`0x596480`, then `0x596a40`):
+
+* `0x596930` records each region's terrain (region vtable `+0x20`) and
+  owner (`+100`), and the share of regions not the defender's
+  (`+0x304`);
+* every task force's troops join their empire's side (`0x594d10`): the
+  force goes on the side's force list, each unit on its unit list
+  (`+0x74`) with its side record at unit `+4`;
+* the defender raises militia (pass 25);
+* each side copies its empire's ground equipment record (`+0x3e4`, four
+  rows) to side `+0xc`;
+* the battle's stream (`+0x18`) is seeded from three bytes of a
+  1024-entry seed table (game data `+0x34`), at (planet id + 1) mod 1024;
+* then, per side, `0x594ec0` counts the units (support counts at side
+  `+0x20` to `+0x2c` by type 6 to 9; a line weight `+0x5c` of 7, 9, 15,
+  15 and 25 for types 0 to 4; magazines add 50 less 10 times unit
+  `+0x2c` to `+0x58`; `+0x30` when any unit has `VerticalEnv` by
+  `0x59ed30`) and `0x595080` draws default orders on the battle's
+  stream: the terrain column its species rates best (`+0x60`, 10 to 12,
+  the first on a tie), its preferred battleground (`+0x64`), then rolls
+  of `[0, 10)` for nuclear (on a 1), biological and chemical (both set
+  off whatever the roll), a flag `+0xd0` (5 or more), and a plan of
+  `[0, 15)` added to 2 (attacker) or 25 (defender);
+* `0x59acf0` scores the plans but nothing reads the scores, so a side's
+  plan stays the random one unless its owner orders another.
+
+`0x59ed30(stat)` asks whether a unit has an ability: a non-zero `stat` in
+its `UnitLevels` or `UnitTypes` row or in any of its empire's four
+equipment rows (not its race or species rows).
+
+Orders come back through `0x59c6c0`, one per empire and planet: the
+side's plan (`+0x10`, `+0x14`), and for the defender the battle's seed
+bytes (`+0xc` to `+0xe`); then the special attack flags (`+0x18` to
+`+0x1a`) and two values (`+0x1c`, `+0x20`). Once both sides have ordered,
+the battle is fought (`0x599260`) and the planet's record keeps the
+casualty totals and a result of 2 (conquered), 1 (gained), 0, -1 (lost
+ground) or -2 (repulsed).
+
+Ported as `ground::makeup`, `has_ability` and `default_orders`.
 
 ## What a port needs first
 
