@@ -593,8 +593,46 @@ effects, the multiplier and the lapsing are as above. The tribute
 amount is not carried (it would only feed the two counters). `Threat`
 is not ported.
 
+## Pass 50: gifts, demands and exchanges (notes only)
+
+`Gift` (31, `tGiveGiftMessage`), `Demand` (32, `tDemandGiftMessage`) and
+`Exhange Items` (33, `tQuidProQuoMessage`) carry up to three items from
+each side: the sender's at `+0x4c`, the receiver's at `+0x58` (slot 28
+picks the list for an empire). The item classes:
+
+| Class | Slot 10 (hand over) | Slot 7 / 8 (value to the giver / taker) |
+|---|---|---|
+| `tMoneyExchangeItem` | nothing: returns 0 (`0x5b9500`) | nothing |
+| `tTechnologyExchangeItem` | `0x5b3450` (a report), then a project at state 3, so the taker knows it at once (`0x55d3c0(taker, tech, 3, 1)`); the five Antaran `rX01` to `rX05` technologies also call `0x464ba0` | 0 when the empire already knows it (`0x55be00`) |
+| `tPlanetExchangeItem` | `0x5b3410` (a report), then the planet's slot 139 gives it to the taker | the planet's value to the empire (planet slot 282), plus 3 times its slot 279 above 200 for the owner, doubled when it is the empire's home system |
+| `tPronouncementExchangeItem`, `tThirdPartyPronouncementExchangeItem` | keep the promised message | |
+
+So money offered in a trade or gift never moves.
+
+* Slots 29 and 30 sum what an empire gives and gets, by the items' slots
+  5 and 6.
+* A gift, read (slot 2): `DiploPts` of round(2000 × what the receiver
+  gets / the receiver's slot 37) plus the answer's emphasis bonus, if
+  above 0, to the receiver's view of the sender (through `0x5b1fa0`);
+  `CRLarges` of -2 times that through `0x5b4b50`, a tag that function
+  does not know. Slot 4 hands the items over.
+* A demand: slot 26 sets `+0x64` to how much of the receiver's slot 37
+  the demand is (100 when 400 × the value is above 100 × slot 37);
+  reading it (slot 1) costs `DiploPts` of `-(+0x64)`; accepted (slot 4,
+  status 4), the receiver's items go to the sender.
+* An exchange, accepted (slot 4): both lists change hands. The AI's
+  answer (slot 7) refuses (returns 10) when its roll of 1 to 100 plus
+  the message's base value (slot 5) is above the kind's threshold, or
+  when what it gets is no more than what it gives scaled by
+  `(gravitation_table[stance] + 10) / 100` (`0x5bd6b0`, a 17-entry table
+  at `+0xaf0` of the rules).
+
+Porting them needs the planets' value to an empire (planet slots 279 and
+282), the hand-over of a planet with its regions, and items in
+`SendMessage`; they wait for the AI (5.8), which is the main user.
+
 ### Not ported yet
 
-Exchanges, gifts, demands and counter-offers; tribute; sanctions and embargoes; `Threat`; the AI's
+Exchanges, gifts, demands and counter-offers (notes above); tribute; sanctions and embargoes; `Threat`; the AI's
 own messages; the Senate's contact; the local player's notices; the
 empires' war counters.
