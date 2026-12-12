@@ -160,6 +160,28 @@ units (its handler) and how troops get aboard a transport (task force
 `+0x94`) are not decoded. Fleet mission kinds other than 1 (settle)
 are not used by `0x49c6c0`, so invasion is not a fleet mission.
 
+## The ground combat data set (pass 28)
+
+One loader (`0x58fbd0`) reads every ground combat file:
+
+| File | Tables |
+|---|---|
+| `GroundCombat.txt` | the seventeen stat tables (`UnitLevels` to `SpeciesModifier`), then `UnitIcon` |
+| `bonustables.txt` | `AttackingGrunts`, `AttackingVerticalGrunts`, `DefendingGrunts` (stat bonuses by battle plan) and `MiscParams` (per plan: `AMB`, `ACB`, `AXB`, `ASFD`, `DMB`, `DCB`, `DXB`, `DFB`, `DSFD`, `HOW`, `Initiative`, `Rounds`, `AAC`, `BG`, ...) |
+| `gcRaceModifiers.txt` | `RaceModifiers0` to `2` (infantry, armor, battleoids by gravity, battlefield and terrain) |
+| `Restrictions.txt` | `Selection_Restrictions`: per battle plan the leader level it needs, whether it is a vertical (orbital) attack, a success chance and an intensity |
+| `AdvanceAfterCombat.txt` | `AdvanceAfterCombat`, `CasualtyRatio`, `StrengthRatio` |
+| `BattlePlan.txt` | `BattlePlanMatrix` (attacker plan by defender plan) |
+| `RadioShowTags.txt` | the battle report's text tables (`TextIntro`, `TextWinLoseDraw`, ...) |
+| `GCArmySize.txt` | `FormationSize` |
+
+The battle object keeps each side's battle plan at `+0x250` (attacker,
+19 by default) and `+0x254` (defender, 41 by default); `0x5992xx` to
+`0x5994xx` choose them. Plans are the `A_` and `D_` rows (`A_MF`,
+`A_S` ...). The resolution itself, which uses these tables, is not
+found yet: the tables are loaded into objects passed in `ecx`, so the
+next step is to follow where those objects live.
+
 ## What a port needs first
 
 1. Ground units: unit types and their stats (from the tech tables),
