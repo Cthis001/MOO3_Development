@@ -454,6 +454,7 @@ fn fleet_config() -> moo3_sim::GalaxyConfig {
             warp_speed: moo3_core::Fixed::from_int(40),
             colony_pods: i64::from(name == "Colony"),
             outpost_pods: 0,
+            troop_capacity: 0,
             cost: moo3_core::Fixed::from_int(50),
             deleted: false,
             combat: Default::default(),
@@ -830,6 +831,13 @@ fn troops_board_and_garrison() {
         .unwrap()
         .orbit;
     s.fleets.task_forces[tf.0 as usize].troops.clear();
+    for d in &mut s.empires[0].designs {
+        d.troop_capacity = 2;
+    }
+    let room = s
+        .fleets
+        .troop_capacity(tf.0 as usize, &s.empires[0].designs);
+    assert!(room >= 2);
     let waiting = Trooper {
         regroup: 3,
         ..Default::default()
@@ -880,6 +888,24 @@ fn troops_board_and_garrison() {
     let pool = &s.empires[0].troop_pool;
     assert!(pool[..4].iter().all(Option::is_none));
     assert_eq!(pool[4].unwrap().regroup, 2, "one turn closer");
+    // The task force has room for `room` units in all.
+    let free = (room - 2) as u32;
+    let base = s.empires[0].troop_pool.len() as u32;
+    s.empires[0]
+        .troop_pool
+        .extend(vec![Some(Trooper::default()); free as usize + 1]);
+    let mut b = CommandBuffer::new(Issuer::Empire(me), 1);
+    b.push(Command::LoadTroops {
+        task_force: tf,
+        units: (base..=base + free).collect(),
+    })
+    .push(Command::LoadTroops {
+        task_force: tf,
+        units: (base..base + free).collect(),
+    });
+    let report = s.advance(&[b]);
+    let bad: Vec<_> = report.rejected.iter().map(|r| r.command).collect();
+    assert_eq!(bad, [Some(0)], "no room");
 }
 
 /// On the shipped tables a big landing of elite battleoids takes a
@@ -982,6 +1008,16 @@ fn real_design_pods_and_speed() {
     assert!(colony.cost > moo3_core::Fixed::ZERO && outpost.cost > moo3_core::Fixed::ZERO);
     let scout = get("Scout Ship.shp");
     assert_eq!((scout.colony_pods, scout.outpost_pods), (0, 0));
+    assert_eq!(scout.troop_capacity, 0);
+    // Some shipped design carries troops (troop pods, `TrpCap += 4`).
+    let carriers: Vec<_> = designs
+        .iter()
+        .map(|(_, d)| moo3_sim::fleet::Design::from_data(d, &[]))
+        .filter(|d| d.troop_capacity > 0)
+        .map(|d| (d.name, d.troop_capacity))
+        .collect();
+    eprintln!("troop carriers: {carriers:?}");
+    assert!(!carriers.is_empty());
 }
 
 /// A person orders ships at the homeworld; the ship queue takes build
@@ -1469,6 +1505,7 @@ fn ships_that_meet_fight() {
         warp_speed: Fixed::ZERO,
         colony_pods: 0,
         outpost_pods: 0,
+        troop_capacity: 0,
         cost: Fixed::ZERO,
         deleted: false,
         combat: CombatProfile {

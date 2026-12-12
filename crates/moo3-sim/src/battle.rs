@@ -417,6 +417,7 @@ pub fn fight_battles(state: &mut crate::GameState, conflicts: &[Conflict]) {
         };
         let report = resolve(ships, cfg, &mut rng);
         // Fighters were added after the fleet's ships.
+        let mut hit = Vec::new();
         for (ship, &i) in report.ships.iter().zip(&ids) {
             if ship.alive() {
                 continue;
@@ -428,7 +429,18 @@ pub fn fight_battles(state: &mut crate::GameState, conflicts: &[Conflict]) {
                     tf.rings.core.retain(|&s| s != id);
                     tf.rings.escorts.retain(|&s| s != id);
                     tf.rings.pickets.retain(|&s| s != id);
+                    hit.push(t.0 as usize);
                 }
+            }
+        }
+        // A task force that lost ships loses the troops it no longer has
+        // room for (`0x4998c0`).
+        hit.sort_unstable();
+        hit.dedup();
+        for t in hit {
+            let owner = state.fleets.task_forces[t].owner;
+            if let Some(e) = state.empires.iter().find(|e| e.id == owner) {
+                state.fleets.cap_troops(t, &e.designs);
             }
         }
     }

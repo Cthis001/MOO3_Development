@@ -366,6 +366,7 @@ mod tests {
             warp_speed: Fixed::from_int(v),
             colony_pods: 0,
             outpost_pods: 0,
+            troop_capacity: 0,
             cost: Fixed::ZERO,
             deleted: false,
             combat: Default::default(),

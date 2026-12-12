@@ -637,10 +637,22 @@ Ported: `Empire::troop_pool`, `Trooper::regroup`,
 each make a force and fill it from the pool: `LoadTroops` (aboard one of
 the issuer's task forces) and `GarrisonTroops` (on one of its
 colonies). A side beaten outright in a ground battle now breaks its
-forces up into the pool instead of losing them. Not ported yet: what a
-task force can carry (each ship's troop capacity, `0x462340`, caps its
-forces and the last units past it are dropped, `0x49ba50`), order 78,
-and the espionage effects on the pool (`0x67bba0` to `0x67be80`).
+forces up into the pool instead of losing them. Not ported yet: order
+78 and the espionage effects on the pool (`0x67bba0` to `0x67be80`).
+
+**What a task force carries** (`0x49ba50`). Its room is the sum, over
+the ships in its three rings, of each ship's design `  TrpCap` total
+(`0x462340`, `0x49f380`; a ship whose design is gone counts 0 and is
+marked dead, `0x462410`). Troops past the room are deleted, from the
+last force's last unit backwards; forces left empty stay. It runs when
+the task force updates (`0x49bb90`), when it loses a ship that carried
+troops (`0x4998c0`), and before a task force is deleted (`0x499fc0`),
+which then hands every unit left aboard back to the empire's pool (slot
+231, no regroup wait) and deletes the forces. Shipped designs: only the
+Troop Ship carries troops (4). Ported as `Design::troop_capacity`,
+`Fleets::troop_capacity` and `Fleets::cap_troops` (after space battles);
+`LoadTroops` refuses units past the room instead of loading them to be
+deleted.
 
 ## Recruiting (pass 42)
 

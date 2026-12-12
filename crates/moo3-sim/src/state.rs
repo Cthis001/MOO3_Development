@@ -803,6 +803,20 @@ impl GameState {
                     .ok_or_else(|| {
                         Rejection::Invalid(format!("no task force {} of yours", task_force.0))
                     })?;
+                let empire = self.empire(id).ok_or(Rejection::NoSuchIssuer)?;
+                let room = self.fleets.troop_capacity(index, &empire.designs);
+                let carried: i64 = self.fleets.task_forces[index]
+                    .troops
+                    .iter()
+                    .map(|f| f.units.len() as i64)
+                    .sum();
+                if carried + units.len() as i64 > room {
+                    return Err(Rejection::Invalid(format!(
+                        "task force {} has room for {} more units",
+                        task_force.0,
+                        (room - carried).max(0)
+                    )));
+                }
                 let empire = self.empire_mut(id).ok_or(Rejection::NoSuchIssuer)?;
                 let units = crate::ground::take_from_pool(&mut empire.troop_pool, units)
                     .map_err(Rejection::Invalid)?;
