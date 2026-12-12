@@ -69,6 +69,9 @@ pub struct Empire {
     pub slave_oppression: i64,
     /// Money in hand, in AU.
     pub treasury: i64,
+    /// What trade agreements paid this turn (`+0x334`), into the treasury
+    /// at the start of the next.
+    pub trade_income: i64,
     /// Research points this turn (empire `+0x110`): what its planets
     /// bought.
     pub research: i64,
@@ -112,6 +115,7 @@ impl StableHash for Empire {
         h.i64(self.oppression);
         h.i64(self.slave_oppression);
         h.i64(self.treasury);
+        h.i64(self.trade_income);
         h.i64(self.research);
         h.value(&self.tech);
         h.value(&self.designs);

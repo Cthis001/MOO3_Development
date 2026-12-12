@@ -471,9 +471,70 @@ the victim. Not ported: the bases, the forces lost at a conquest, the
 unidentified callers (population), the side's `+0x30` exception, and
 last turn's score.
 
+## Pass 48: trade agreements
+
+Kinds 25 to 30: `TA: Economic`, `Improve TA: Economic`, `TA:
+Intelligence`, `TA: Open Border : Trade`, `TA: Research`, `Improve TA:
+Research`. Each has a size (`+0x4c`, unsigned) and a value (`+0x50`,
+fixed point, -1 to 1): what share of its size it pays.
+
+**Size** (slot 26, `0x5c9d90`, from the constructor `0x5ca230` with
+the sender and receiver; column 0 for economic, 1 for research, in the
+`TradeAgreementValues` block at rules `+0xa70`, `0x40` bytes a column):
+`BaseValue`, plus `SameSpecies` when the two species families match
+(empire slot 93, `+0x80`), plus `SameGovSeries` when the governments'
+series match (slot 97, the table at `0x9283c0`), plus `ShareSystem` x
+the number of systems in the receiver's star set `+0x35c` where the
+sender has a presence (star slot 29; counted to 2) and `OneJumpAway` x
+the same for the set `+0x39c` (counted to 4). That times the smaller of
+the two empires' gross products (slot 37, `+0x34`; research points,
+slot 207, `+0x110`, for research), divided by `MinimumMaxValue` and
+rounded up (`0x6f3bb0`), times `MinimumMaxValue`. The value starts at
+`StartingValue`.
+
+**Kept** (`0x5b2b90`, see pass 46): an agreement of a kind already held
+(an improvement counting as the kind it improves) goes to that one
+(slot 28, `0x5ca080`): when larger, the held one takes the new size, and
+its value becomes (new size - old size) x `StartingValue` (the economic
+column when the held one is `TA: Economic`, else the research column)
+plus old size x old value, over the new size. Otherwise it joins the
+list.
+
+**Each turn** (slot 18, in the relation's turn with the other kept
+messages): its `OngoingMods` (`0x5b7ba0`), then (`0x5ca150`) the value
+moves by `trunc((relation / 2 + rng(1..200) + 25) / 60) / 100` and is
+held within -1 and 1. Then:
+
+* Economic (`0x5ca330`): `pay = trunc(value x size)`, times the
+  relation's trade multiplier (`+0x170`, set to 1 every turn by
+  `0x5b1be0`) when not 0. For the receiver, then the sender: `pay` plus
+  its `TradeAmt` sum (`0x418260`), times its `TradeAmt` product
+  (`0x418440`) when above 0, goes to empire slot 303 (`+0x334`). Empire
+  slot 78 puts `+0x334` into the treasury at the next turn's start (with
+  the budget categories) and clears it. When both gross products are
+  above 0, `DiploPts` of `rng(1, pay x 500 / smaller gross product + 2)`
+  from the sender to the receiver, source at rules `+0x640`.
+* Research (`0x5ca810`): `pay = min(trunc(value x size), smaller
+  research points)`. Below 0 it comes out of both empires' `+0x334`;
+  above 0 both get it as research points (slot 307: `+0x110` and
+  `+0x13c`), and `DiploPts` is `pay x 50 / smaller research + 1`,
+  otherwise 1, from the receiver to the sender.
+* Intelligence (`0x5ca6f0`) and open borders: the value moves; what
+  intelligence exchanges is not traced.
+
+### What the port does
+
+`SendMessage` takes kinds 25 to 30; the size is worked out when the
+order is applied. The port counts no shared or nearby systems (the two
+star sets are not identified), so `ShareSystem` and `OneJumpAway` add
+nothing. The trade multiplier is 1. Research points go to the empire's
+points after the port's research has flowed into the fields this turn,
+so they do not reach the fields yet (when the original spends `+0x110`
+relative to the diplomacy step is not traced). `MinTradeAmt` and
+`ImprovementReq` are read by the AI, not ported.
+
 ### Not ported yet
 
-Trade agreements and their value; exchanges, gifts, demands and
-counter-offers; tribute; sanctions and embargoes; `Threat`; the AI's
+Exchanges, gifts, demands and counter-offers; tribute; sanctions and embargoes; `Threat`; the AI's
 own messages; the Senate's contact; the local player's notices; the
 empires' war counters.

@@ -1670,6 +1670,9 @@ fn ships_that_meet_fight() {
         government: 0,
         no_slaves: false,
         mods: Default::default(),
+        gross_product: 0,
+        research: 0,
+        series: 0,
     };
     moo3_sim::diplomacy::establish(
         &mut s.diplomacy,
@@ -1893,6 +1896,56 @@ fn real_empires_meet() {
     assert_eq!(d.war_loss_means_war, [0.0, 0.0, 0.0, 0.0, 1.0]);
     assert_eq!(d.missed_by, [1.0, 0.4, 0.0, -0.2, -0.4, -0.6, -0.8]);
 
+    // A trade agreement, proposed and accepted.
+    let t = &d.trade[0];
+    assert_eq!((t.min_max_value, t.base, t.starting), (20, 0.01, -0.1));
+    assert_eq!(d.trade[1].same_species, 0.025);
+    let mut b = CommandBuffer::new(Issuer::Empire(me), s.turn);
+    b.push(Command::SendMessage {
+        to: them,
+        kind: moo3_sim::diplomacy::ECONOMIC_TRADE,
+        emphasis: 3,
+        justified: false,
+    });
+    assert!(s.advance(&[b]).rejected.is_empty());
+    let read = &s
+        .diplomacy
+        .relation(me, them)
+        .unwrap()
+        .side(them)
+        .unwrap()
+        .read;
+    assert_eq!(read.len(), 1);
+    let size = read[0].size;
+    assert!(size > 0 && size % 20 == 0, "{size}");
+    let mut b = CommandBuffer::new(Issuer::Empire(them), s.turn);
+    b.push(Command::ReplyMessage {
+        to: me,
+        index: 0,
+        status: moo3_sim::diplomacy::status::ACCEPTED,
+        emphasis: 3,
+    });
+    assert!(s.advance(&[b]).rejected.is_empty());
+    s.advance_turn();
+    let r = s.diplomacy.relation(me, them).unwrap();
+    assert_eq!(r.trade.len(), 1);
+    assert_eq!(r.trade[0].size, size);
+    let start = r.trade[0].value;
+    let mut paid = Vec::new();
+    for _ in 0..3 {
+        s.advance_turn();
+        paid.push(s.empires[0].trade_income);
+    }
+    let r = s.diplomacy.relation(me, them).unwrap();
+    assert_eq!(r.stance, Stance::Treaty, "trade alone");
+    assert!(
+        s.diplomacy.hostile(me, them),
+        "trade alone does not stop fighting"
+    );
+    assert!(r.trade[0].value != start);
+    // It starts below 0, so it costs until it has grown.
+    assert!(paid.iter().all(|&p| p <= 0), "{paid:?}");
+
     // Declaring war.
     let before = s.diplomacy.relation(me, them).unwrap().relation;
     let mut b = CommandBuffer::new(Issuer::Empire(them), s.turn);
@@ -1904,7 +1957,7 @@ fn real_empires_meet() {
     })
     .push(Command::SendMessage {
         to: me,
-        kind: 25,
+        kind: 33,
         emphasis: 3,
         justified: false,
     });

@@ -191,6 +191,7 @@ impl GameState {
                 oppression: 0,
                 slave_oppression: 0,
                 treasury: 0,
+                trade_income: 0,
                 research: 0,
                 tech: Default::default(),
                 designs: Vec::new(),
@@ -496,13 +497,21 @@ impl GameState {
         crate::diplomacy::make_contact(&mut self.diplomacy, &rules.diplomacy, &parties);
         let planets = crate::diplomacy::PlanetCounts::of(&self.galaxy);
         let mut rng = GameRng::stream(self.seed, &[u64::from(self.turn) + 1, streams::DIPLOMACY]);
-        crate::diplomacy::diplomacy_turn(
+        let gains = crate::diplomacy::diplomacy_turn(
             &mut self.diplomacy,
             &rules.diplomacy,
             &parties,
             &planets,
             &mut rng,
         );
+        // Trade agreements' income waits for the next turn's start (empire
+        // `+0x334`); their research points add to this turn's (`+0x110`).
+        for g in gains {
+            if let Some(e) = self.empire_mut(g.empire) {
+                e.trade_income = e.trade_income.saturating_add(g.income);
+                e.research = e.research.saturating_add(g.research);
+            }
+        }
     }
 
     /// What diplomacy reads about every living empire.
@@ -528,12 +537,24 @@ impl GameState {
             .get(usize::try_from(species.clamp(0, 20)).unwrap_or(0))
             .and_then(|r| r.get(usize::from(e.government)))
             .is_some_and(|&v| v == -1);
+        let gross_product = self
+            .galaxy
+            .systems
+            .iter()
+            .flatten()
+            .flat_map(|s| &s.planets)
+            .filter(|p| p.owner == Some(e.id))
+            .map(|p| p.economy.gross_product)
+            .sum();
         crate::diplomacy::Party {
             id: e.id,
             species: usize::try_from(species).unwrap_or(0),
             government: usize::from(e.government),
             no_slaves,
             mods,
+            gross_product,
+            research: e.research,
+            series: crate::government::series(e.government),
         }
     }
 
@@ -604,7 +625,13 @@ impl GameState {
         // (`0x4ac530` → `0x5bea10`).
         if let Some(rules) = self.races.clone() {
             let parties = self.parties(&rules);
-            crate::diplomacy::settle_replies(&mut self.diplomacy, &parties);
+            crate::diplomacy::settle_replies(&mut self.diplomacy, &rules.diplomacy, &parties);
+        }
+        // Each empire's update (`tEmpire` slot 78): last turn's trade
+        // income goes into the treasury.
+        for e in &mut self.empires {
+            e.treasury = e.treasury.saturating_add(e.trade_income);
+            e.trade_income = 0;
         }
         // Task forces move right after orders, in each empire's update
         // (`tEmpire` slot 78 reaches every sector's slot 45, `0x6c34a0`).
@@ -679,6 +706,22 @@ impl GameState {
                     justified,
                 },
             ) => {
+                let mut message =
+                    crate::diplomacy::Message::new(*kind, id, *to, *emphasis, *justified);
+                if let (Some(col), Some(rules)) =
+                    (crate::diplomacy::trade_column(*kind), self.races.clone())
+                {
+                    let from = self.empire(id).map(|e| self.party(&rules, e));
+                    let other = self.empire(*to).map(|e| self.party(&rules, e));
+                    if let (Some(from), Some(other)) = (from, other) {
+                        (message.size, message.value) = crate::diplomacy::trade_size(
+                            &rules.diplomacy.trade[col],
+                            col == 1,
+                            &from,
+                            &other,
+                        );
+                    }
+                }
                 if !crate::diplomacy::can_send(*kind) {
                     return Err(Rejection::Invalid(format!(
                         "message kind {kind} cannot be sent yet"
@@ -690,11 +733,7 @@ impl GameState {
                 self.empire(*to)
                     .filter(|e| e.alive)
                     .ok_or(Rejection::NoSuchEmpire(*to))?;
-                self.diplomacy
-                    .send(crate::diplomacy::Message::new(
-                        *kind, id, *to, *emphasis, *justified,
-                    ))
-                    .map_err(Rejection::Invalid)
+                self.diplomacy.send(message).map_err(Rejection::Invalid)
             }
             (
                 Issuer::Empire(id),

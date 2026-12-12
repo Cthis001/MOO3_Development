@@ -17,6 +17,7 @@ use moo3_core::hash::{StableHash, StateHasher};
 use moo3_core::rng::GameRng;
 use moo3_core::{EmpireId, Fixed, StarId};
 use moo3_data::modifier::{Modifier, Op, Value};
+use moo3_data::rules::diplomacy::TradeTerms;
 use moo3_data::rules::DiplomacyRules;
 
 use crate::modifiers::{fixed_from_f64, Modifiers, Tag};
@@ -120,13 +121,37 @@ pub const CEASE_FIRE: u8 = 16;
 pub const UNCONDITIONAL_SURRENDER: u8 = 20;
 pub const NON_AGGRESSION_PACT: u8 = 21;
 pub const FULL_ALLIANCE: u8 = 23;
+pub const ECONOMIC_TRADE: u8 = 25;
+pub const IMPROVE_ECONOMIC_TRADE: u8 = 26;
+pub const INTELLIGENCE_TRADE: u8 = 27;
+pub const OPEN_BORDER_TRADE: u8 = 28;
+pub const RESEARCH_TRADE: u8 = 29;
+pub const IMPROVE_RESEARCH_TRADE: u8 = 30;
 
 /// Whether a message of this kind can be sent yet: `Attaboy`, `Warning`,
 /// `Declare War`, the peace offers (`Cease Fire` to `Unconditional
 /// Surrender`) and the treaties (`Non-Aggression Pact` to `Full
 /// Alliance`).
 pub fn can_send(kind: u8) -> bool {
-    matches!(kind, ATTABOY | WARNING | DECLARE_WAR) || is_peace(kind) || is_treaty(kind)
+    matches!(kind, ATTABOY | WARNING | DECLARE_WAR)
+        || is_peace(kind)
+        || is_treaty(kind)
+        || is_trade(kind)
+}
+
+/// Trade agreements, `TA: Economic` to `Improve TA: Research`.
+pub fn is_trade(kind: u8) -> bool {
+    (ECONOMIC_TRADE..=IMPROVE_RESEARCH_TRADE).contains(&kind)
+}
+
+/// The `TradeAgreementValues` column of a sized agreement: economic (0)
+/// or research (1).
+pub fn trade_column(kind: u8) -> Option<usize> {
+    match kind {
+        ECONOMIC_TRADE | IMPROVE_ECONOMIC_TRADE => Some(0),
+        RESEARCH_TRADE | IMPROVE_RESEARCH_TRADE => Some(1),
+        _ => None,
+    }
 }
 
 /// `Cease Fire` to `Unconditional Surrender`.
@@ -180,6 +205,10 @@ pub struct Message {
     /// `OngoingMods` (`+0x18` to `+0x3c`), empty until the message is
     /// first read.
     pub mods: Vec<Vec<Rolled>>,
+    /// A trade agreement's size (`+0x4c`), see [`trade_size`].
+    pub size: u32,
+    /// How much of its size a trade agreement pays (`+0x50`), -1 to 1.
+    pub value: Fixed,
 }
 
 impl Message {
@@ -198,6 +227,8 @@ impl Message {
             },
             reply_emphasis: 7,
             mods: Vec::new(),
+            size: 0,
+            value: Fixed::ZERO,
         }
     }
 
@@ -469,6 +500,8 @@ impl StableHash for Message {
         for l in &self.mods {
             h.value(l);
         }
+        h.u32(self.size);
+        h.i64(self.value.raw());
     }
 }
 
@@ -526,6 +559,13 @@ pub struct Party {
     pub no_slaves: bool,
     /// The empire's modifiers (race and technologies).
     pub mods: Modifiers,
+    /// Gross product (`+0x34`, slot 37): its planets' summed.
+    pub gross_product: i64,
+    /// Research points (`+0x110`, slot 207).
+    pub research: i64,
+    /// Government series (slot 97): 0 Unique, 1 Absolutist, 2
+    /// Representative, 3 Collectivist.
+    pub series: u8,
 }
 
 fn tag_total(mods: &Modifiers, tag: &str) -> i32 {
@@ -745,6 +785,7 @@ pub fn relation_turn(
     lo: &Party,
     hi: &Party,
     rng: &mut GameRng,
+    gains: &mut Vec<Gain>,
 ) -> Vec<Thanks> {
     let mut thanks = Vec::new();
     set_government(r, rules, lo, hi);
@@ -796,7 +837,7 @@ pub fn relation_turn(
         let (low, high) = if b < a { (b, a) } else { (a, b) };
         drift(rules, rng, &mut r.relation, &mut r.change, low);
         drift(rules, rng, &mut r.relation, &mut r.change, high);
-        ongoing(r, lo, hi);
+        ongoing(r, lo, hi, rng, gains);
         let target = r.relation;
         for s in &mut r.sides {
             drift(
@@ -1049,15 +1090,10 @@ pub fn start_war(r: &mut Relation) {
 /// force that does not lapse applies its `OngoingMods`, sender first.
 /// The declaration of war, the peace, the treaty, then the pronouncements
 /// and trade agreements.
-fn ongoing(r: &mut Relation, lo: &Party, hi: &Party) {
+fn ongoing(r: &mut Relation, lo: &Party, hi: &Party, rng: &mut GameRng, gains: &mut Vec<Gain>) {
     let mut lists: Vec<(EmpireId, Vec<Rolled>)> = Vec::new();
     let held = [&r.war_declaration, &r.peace, &r.treaty];
-    for m in held
-        .into_iter()
-        .flatten()
-        .chain(&r.pronouncements)
-        .chain(&r.trade)
-    {
+    for m in held.into_iter().flatten().chain(&r.pronouncements) {
         if !m.lapses() {
             lists.push((m.from, m.list(3).to_vec()));
         }
@@ -1067,6 +1103,111 @@ fn ongoing(r: &mut Relation, lo: &Party, hi: &Party) {
         for x in &list {
             relation_modifier(r, a, b, x);
         }
+    }
+    for n in 0..r.trade.len() {
+        let (from, list) = (r.trade[n].from, r.trade[n].list(3).to_vec());
+        let (a, b) = if from == lo.id { (lo, hi) } else { (hi, lo) };
+        for x in &list {
+            relation_modifier(r, a, b, x);
+        }
+        trade_turn(r, n, a, b, rng, gains);
+    }
+}
+
+/// What a trade agreement paid an empire this turn: AU (empire
+/// `+0x334`, into the treasury at the start of next turn) and research
+/// points (`+0x110`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Gain {
+    pub empire: EmpireId,
+    pub income: i64,
+    pub research: i64,
+}
+
+/// A trade agreement's turn (slot 18, after its `OngoingMods`), `from`
+/// its proposer and `to` the other.
+///
+/// Its value moves by (relation / 2 + 1 to 200 + 25) / 60, truncated,
+/// hundredths, and stays within -1 to 1 (`0x5ca150`). Then:
+///
+/// * Economic (`0x5ca330`): it pays its value times its size, truncated
+///   (times the relation's trade multiplier, 1 unless sanctions change
+///   it, not ported). Each empire, the receiver first, adds its own
+///   `TradeAmt` (`+` and `-`) and, when the total is above 0, multiplies
+///   by its `TradeAmt` (`*`, `/`); that is its income. When both have a
+///   gross product, the proposer gains `DiploPts` of 1 to the payment x
+///   500 / the smaller gross product + 1 with the other.
+/// * Research (`0x5ca810`): the payment, at most the smaller of the two
+///   empires' research points, is research for both; a loss is taken
+///   from both incomes. The two gain `DiploPts` of payment x 50 / those
+///   points + 1 (just 1 when nothing is paid).
+fn trade_turn(
+    r: &mut Relation,
+    n: usize,
+    from: &Party,
+    to: &Party,
+    rng: &mut GameRng,
+    gains: &mut Vec<Gain>,
+) {
+    let roll = rng.range_i64(1, 201);
+    let step = (Fixed::from_int(i64::from(r.relation)).div_int(2) + Fixed::from_int(roll + 25))
+        .div_int(60)
+        .trunc();
+    let t = &mut r.trade[n];
+    t.value += Fixed::from_int(step).div_int(100);
+    t.value = t.value.clamp(-Fixed::ONE, Fixed::ONE);
+    let pay = Fixed::from_raw(t.value.raw() * i64::from(t.size)).trunc();
+    let kind = t.kind;
+    let tag = Tag::new("TradeAmt");
+    let diplo = |v: Fixed| Rolled {
+        tag: Tag::new("DiploPts"),
+        op: Op::Add,
+        value: v,
+    };
+    match kind {
+        ECONOMIC_TRADE | IMPROVE_ECONOMIC_TRADE => {
+            for p in [to, from] {
+                let mut amount = pay + p.mods.add(tag).trunc();
+                if amount > 0 {
+                    amount = (Fixed::from_int(amount) * p.mods.mul(tag)).trunc();
+                }
+                gains.push(Gain {
+                    empire: p.id,
+                    income: amount,
+                    research: 0,
+                });
+            }
+            let least = to.gross_product.min(from.gross_product);
+            if to.gross_product > 0 && from.gross_product > 0 {
+                let v = rng.range_i64(1, pay * 500 / least + 2);
+                relation_modifier(r, from, to, &diplo(Fixed::from_int(v)));
+            }
+        }
+        RESEARCH_TRADE | IMPROVE_RESEARCH_TRADE => {
+            let least = to.research.min(from.research);
+            let pay = pay.min(least);
+            let mut points = Fixed::ONE;
+            for p in [to, from] {
+                if pay < 0 {
+                    gains.push(Gain {
+                        empire: p.id,
+                        income: pay,
+                        research: 0,
+                    });
+                } else if pay > 0 {
+                    gains.push(Gain {
+                        empire: p.id,
+                        income: 0,
+                        research: pay,
+                    });
+                }
+            }
+            if pay > 0 {
+                points = Fixed::from_int(pay * 50).div_int(least) + Fixed::ONE;
+            }
+            relation_modifier(r, to, from, &diplo(points));
+        }
+        _ => {}
     }
 }
 
@@ -1143,7 +1284,7 @@ fn read_messages(
 /// no war is declared, a treaty (replacing the one in force) or a trade
 /// agreement; pronouncements go to their list. `Fullfill Full
 /// Obligation`, the embassy and exchanges are not kept.
-fn keep(r: &mut Relation, m: Message) {
+fn keep(r: &mut Relation, m: Message, terms: &[TradeTerms; 2]) {
     let k = m.kind;
     if k == DECLARE_WAR {
         if r.war_declaration.is_none() {
@@ -1157,9 +1298,66 @@ fn keep(r: &mut Relation, m: Message) {
     } else if r.war_declaration.is_some() {
     } else if is_treaty(k) {
         r.treaty = Some(m);
-    } else if (25..=30).contains(&k) {
-        r.trade.push(m);
+    } else if is_trade(k) {
+        // An improvement goes to the agreement it improves, and a second
+        // agreement of a kind to the first (slot 28).
+        let target = match k {
+            IMPROVE_ECONOMIC_TRADE => ECONOMIC_TRADE,
+            IMPROVE_RESEARCH_TRADE => RESEARCH_TRADE,
+            _ => k,
+        };
+        match r.trade.iter_mut().find(|t| t.kind == target) {
+            Some(t) => improve(t, &m, terms),
+            None => r.trade.push(m),
+        }
     }
+}
+
+/// `0x5ca080`: a larger size for an agreement in force. The new part
+/// starts at `StartingValue` (the economic column's for `TA: Economic`,
+/// the research column's for the others), the old part keeps its value,
+/// weighted by size.
+fn improve(t: &mut Message, new: &Message, terms: &[TradeTerms; 2]) {
+    if t.size >= new.size {
+        return;
+    }
+    let start = fixed_from_f64(terms[usize::from(t.kind != ECONOMIC_TRADE)].starting);
+    let mut v = Fixed::from_int(i64::from(new.size - t.size)) * start;
+    v += Fixed::from_raw(t.value.raw() * i64::from(t.size));
+    t.value = v.div_int(i64::from(new.size));
+    t.size = new.size;
+}
+
+/// The size of a trade agreement `from` proposes to `to` (`0x5c9d90`,
+/// slot 26, when the proposal is made): `BaseValue`, plus `SameSpecies`
+/// for the same species family and `SameGovSeries` for governments of
+/// the same series, times the smaller of the two empires' gross products
+/// (research points for a research agreement), divided by
+/// `MinimumMaxValue` and rounded up, times `MinimumMaxValue`. Its value
+/// starts at `StartingValue`. (`ShareSystem` and `OneJumpAway` count
+/// systems in two of the empires' star sets, `+0x35c` and `+0x39c`, not
+/// identified: the port counts none.)
+pub fn trade_size(terms: &TradeTerms, research: bool, from: &Party, to: &Party) -> (u32, Fixed) {
+    let mut base = fixed_from_f64(terms.base);
+    if from.species == to.species {
+        base += fixed_from_f64(terms.same_species);
+    }
+    if from.series == to.series {
+        base += fixed_from_f64(terms.same_series);
+    }
+    let least = if research {
+        from.research.min(to.research)
+    } else {
+        from.gross_product.min(to.gross_product)
+    };
+    let mut size = 0;
+    if terms.min_max_value != 0 {
+        let t = (Fixed::from_int(least) * base).div_int(terms.min_max_value);
+        let raw = t.raw();
+        let steps = raw / 0x10000 + i64::from(raw & 0xffff != 0);
+        size = (steps * terms.min_max_value).clamp(0, i64::from(u32::MAX)) as u32;
+    }
+    (size, fixed_from_f64(terms.starting))
 }
 
 /// Settle the answers (`0x5be7a0` → `0x5b1f10` for every relation, right
@@ -1173,7 +1371,8 @@ fn keep(r: &mut Relation, m: Message) {
 /// waits to be read again, one with no answer is dropped, and a
 /// pronouncement that is done is kept unless it lapses. Counter-offers
 /// are not ported.
-pub fn settle_replies(diplomacy: &mut Diplomacy, parties: &[Party]) {
+pub fn settle_replies(diplomacy: &mut Diplomacy, rules: &DiplomacyRules, parties: &[Party]) {
+    let terms = &rules.trade;
     let find = |id: EmpireId| parties.iter().find(|p| p.id == id);
     for r in &mut diplomacy.relations {
         r.change = 0;
@@ -1188,7 +1387,7 @@ pub fn settle_replies(diplomacy: &mut Diplomacy, parties: &[Party]) {
             for mut m in read {
                 if m.from == me {
                     if m.status == status::ACCEPTED && !m.lapses() {
-                        keep(r, m);
+                        keep(r, m, terms);
                     }
                     continue;
                 }
@@ -1207,7 +1406,7 @@ pub fn settle_replies(diplomacy: &mut Diplomacy, parties: &[Party]) {
                         r.sides[1 - i].inbox.push(m)
                     }
                     status::STALL => r.sides[i].inbox.push(m),
-                    status::DONE if !m.lapses() => keep(r, m),
+                    status::DONE if !m.lapses() => keep(r, m, terms),
                     _ => {}
                 }
             }
@@ -1301,7 +1500,8 @@ pub fn diplomacy_turn(
     parties: &[Party],
     planets: &PlanetCounts,
     rng: &mut GameRng,
-) {
+) -> Vec<Gain> {
+    let mut gains = Vec::new();
     let find = |id: EmpireId| parties.iter().find(|p| p.id == id);
     for n in 0..diplomacy.relations.len() {
         let r = &mut diplomacy.relations[n];
@@ -1310,7 +1510,7 @@ pub fn diplomacy_turn(
         };
         // The empire that caused a side's war losses earns `DiploPts`
         // with that side's enemies (`0x5bdd60`).
-        for t in relation_turn(r, rules, lo, hi, rng) {
+        for t in relation_turn(r, rules, lo, hi, rng, &mut gains) {
             let Thanks { victim, by, points } = t;
             let enemies: Vec<EmpireId> = diplomacy
                 .relations
@@ -1349,6 +1549,7 @@ pub fn diplomacy_turn(
             diplomacy_points(r, value, &lo.mods, &hi.mods);
         }
     }
+    gains
 }
 
 /// What a message is worth to its receiver (slot 5), from the receiver's
@@ -1470,6 +1671,9 @@ mod tests {
             government,
             no_slaves: false,
             mods: Modifiers::default(),
+            gross_product: 0,
+            research: 0,
+            series: 0,
         }
     }
 
@@ -1541,7 +1745,7 @@ mod tests {
         let mut rng = GameRng::new(1);
         let mut turns = 0;
         while rel.stance == Stance::War && turns < 30 {
-            relation_turn(&mut rel, &r, &a, &b, &mut rng);
+            relation_turn(&mut rel, &r, &a, &b, &mut rng, &mut Vec::new());
             turns += 1;
         }
         // 4 turns can never lapse; by 15 the chance is over 100 percent.
@@ -1557,9 +1761,9 @@ mod tests {
         let mut rel = new_relation(&r, &a, &b, 1);
         rel.peace_turns = 2;
         let mut rng = GameRng::new(1);
-        relation_turn(&mut rel, &r, &a, &b, &mut rng);
+        relation_turn(&mut rel, &r, &a, &b, &mut rng, &mut Vec::new());
         assert_eq!((rel.stance, rel.peace_turns), (Stance::EnforcedPeace, 1));
-        relation_turn(&mut rel, &r, &a, &b, &mut rng);
+        relation_turn(&mut rel, &r, &a, &b, &mut rng, &mut Vec::new());
         assert_eq!((rel.stance, rel.peace_turns), (Stance::Neutral, 0));
     }
 
@@ -1698,7 +1902,7 @@ mod tests {
         assert_eq!(d.relations[0].sides[0].inbox.len(), 1);
         let mut rng = GameRng::new(1);
         let rel = &mut d.relations[0];
-        relation_turn(rel, &r, &a, &b, &mut rng);
+        relation_turn(rel, &r, &a, &b, &mut rng, &mut Vec::new());
         assert_eq!(rel.stance, Stance::War);
         assert!(rel.sides[0].inbox.is_empty());
         // The receiver's reactions: -10 for the message, -75 received,
@@ -1711,12 +1915,12 @@ mod tests {
         assert_eq!(rel.sides[1].base_core, -5);
         // -30 damped to -10 at 0, then the drift.
         assert!(rel.relation < -3, "{}", rel.relation);
-        relation_turn(rel, &r, &a, &b, &mut rng);
+        relation_turn(rel, &r, &a, &b, &mut rng, &mut Vec::new());
         assert_eq!(rel.sides[1].base_core, -10);
         assert_eq!(rel.war_turns, 0);
         assert_eq!(rel.sides[1].means_war, 0);
         // Settled, the declaration is kept.
-        settle_replies(&mut d, &[a.clone(), b.clone()]);
+        settle_replies(&mut d, &r, &[a.clone(), b.clone()]);
         assert!(d.relations[0].war_declaration.is_some());
         lose_contact(&mut d, a.id, b.id);
         assert_eq!(d.relations[0].sides[1].flags, 0);
@@ -1741,7 +1945,7 @@ mod tests {
         d.send(Message::new(NON_AGGRESSION_PACT, a.id, b.id, 3, false))
             .unwrap();
         let mut rng = GameRng::new(2);
-        relation_turn(&mut d.relations[0], &r, &a, &b, &mut rng);
+        relation_turn(&mut d.relations[0], &r, &a, &b, &mut rng, &mut Vec::new());
         // Read, not pronounced: no reactions lost, waiting for an answer.
         assert_eq!(d.relations[0].sides[1].reactions[0], 0);
         assert_eq!(d.relations[0].sides[1].read.len(), 1);
@@ -1749,16 +1953,16 @@ mod tests {
         assert!(d.reply(a.id, b.id, 0, status::ACCEPTED, 2).is_err());
         d.reply(b.id, a.id, 0, status::ACCEPTED, 2).unwrap();
         d.relations[0].relation = 10;
-        settle_replies(&mut d, &parties);
+        settle_replies(&mut d, &r, &parties);
         // Accepted: the full 40 from 0 to 66.
         assert_eq!(d.relations[0].relation, 50);
         assert_eq!(d.relations[0].sides[0].inbox.len(), 1, "back to the sender");
-        relation_turn(&mut d.relations[0], &r, &a, &b, &mut rng);
+        relation_turn(&mut d.relations[0], &r, &a, &b, &mut rng, &mut Vec::new());
         assert_eq!(d.relations[0].sides[0].read.len(), 1);
-        settle_replies(&mut d, &parties);
+        settle_replies(&mut d, &r, &parties);
         assert!(d.relations[0].treaty.is_some());
         assert!(d.hostile(a.id, b.id), "the stance changes in the next turn");
-        relation_turn(&mut d.relations[0], &r, &a, &b, &mut rng);
+        relation_turn(&mut d.relations[0], &r, &a, &b, &mut rng, &mut Vec::new());
         assert_eq!(d.relations[0].stance, Stance::Treaty);
         assert!(!d.hostile(a.id, b.id));
         // War ends it.
@@ -1777,18 +1981,18 @@ mod tests {
         d.send(Message::new(CEASE_FIRE, a.id, b.id, 3, false))
             .unwrap();
         let mut rng = GameRng::new(4);
-        relation_turn(&mut d.relations[0], &r, &a, &b, &mut rng);
+        relation_turn(&mut d.relations[0], &r, &a, &b, &mut rng, &mut Vec::new());
         d.reply(b.id, a.id, 0, status::STALL, 5).unwrap();
-        settle_replies(&mut d, &parties);
+        settle_replies(&mut d, &r, &parties);
         assert_eq!(d.relations[0].sides[1].inbox.len(), 1);
-        relation_turn(&mut d.relations[0], &r, &a, &b, &mut rng);
+        relation_turn(&mut d.relations[0], &r, &a, &b, &mut rng, &mut Vec::new());
         assert_eq!(d.relations[0].sides[1].flags & 0x200, 0x200);
         // A stalled message keeps its answer until it gets another.
-        settle_replies(&mut d, &parties);
+        settle_replies(&mut d, &r, &parties);
         assert_eq!(d.relations[0].sides[1].inbox.len(), 1);
-        relation_turn(&mut d.relations[0], &r, &a, &b, &mut rng);
+        relation_turn(&mut d.relations[0], &r, &a, &b, &mut rng, &mut Vec::new());
         d.reply(b.id, a.id, 0, status::NO_ANSWER, 3).unwrap();
-        settle_replies(&mut d, &parties);
+        settle_replies(&mut d, &r, &parties);
         let rel = &d.relations[0];
         assert!(rel
             .sides
@@ -1855,6 +2059,108 @@ mod tests {
         // Empire 1 hurt empire 0, which is at war with empire 2: 1 and 2
         // grow closer by the root of 16.
         assert_eq!(run(8), run(0) + 4);
+    }
+
+    fn terms() -> TradeTerms {
+        TradeTerms {
+            min_max_value: 20,
+            base: 0.01,
+            same_species: 0.0025,
+            same_series: 0.0025,
+            share_system: 0.005,
+            one_jump_away: 0.0025,
+            starting: -0.1,
+            improvement_req: 1.25,
+        }
+    }
+
+    #[test]
+    fn trade_agreements_are_sized_in_steps() {
+        let mut a = party(0, 0, 0);
+        let mut b = party(1, 0, 0);
+        a.gross_product = 1000;
+        b.gross_product = 3000;
+        // Same species and series: 0.015 x 1000 = 15, one step of 20.
+        let (size, value) = trade_size(&terms(), false, &a, &b);
+        assert_eq!(size, 20);
+        assert_eq!(value, fixed_from_f64(-0.1));
+        b.species = 1;
+        b.series = 2;
+        a.gross_product = 4000;
+        b.gross_product = 5000;
+        // 0.01 x 4000 is a hair under 40 in fixed point: two steps.
+        assert_eq!(trade_size(&terms(), false, &a, &b).0, 40);
+        // Research agreements go by research points.
+        a.research = 100;
+        b.research = 900;
+        assert_eq!(trade_size(&terms(), true, &a, &b).0, 20);
+        // Improving: the new 20 starts at -0.1, the old 20 keeps 0.5.
+        let mut old = Message::new(ECONOMIC_TRADE, a.id, b.id, 3, false);
+        old.size = 20;
+        old.value = Fixed::ONE.div_int(2);
+        let mut new = Message::new(IMPROVE_ECONOMIC_TRADE, a.id, b.id, 3, false);
+        new.size = 40;
+        improve(&mut old, &new, &[terms(), terms()]);
+        assert_eq!(old.size, 40);
+        assert_eq!(
+            old.value,
+            (fixed_from_f64(-0.1) * Fixed::from_int(20) + Fixed::from_int(10)).div_int(40)
+        );
+    }
+
+    #[test]
+    fn trade_agreements_pay() {
+        let r = rules();
+        let mut a = party(0, 0, 0);
+        let mut b = party(1, 0, 0);
+        a.gross_product = 1000;
+        b.gross_product = 2000;
+        b.mods
+            .push(Tag::new("TradeAmt"), Combine::Add, Fixed::from_int(5));
+        b.mods
+            .push(Tag::new("TradeAmt"), Combine::Mul, Fixed::from_int(2));
+        let mut rel = new_relation(&r, &a, &b, 1);
+        let mut m = Message::new(ECONOMIC_TRADE, a.id, b.id, 3, false);
+        m.size = 40;
+        m.value = Fixed::ONE.div_int(2);
+        rel.trade.push(m);
+        rel.relation = 0;
+        let mut gains = Vec::new();
+        let mut rng = GameRng::new(5);
+        let before = rel.relation;
+        trade_turn(&mut rel, 0, &a, &b, &mut rng, &mut gains);
+        let t = &rel.trade[0];
+        assert!(
+            t.value >= Fixed::ONE.div_int(2),
+            "relation 0 never moves it down"
+        );
+        let pay = Fixed::from_raw(t.value.raw() * 40).trunc();
+        // The receiver first, with its own trade modifiers.
+        assert_eq!(gains[0].empire, b.id);
+        assert_eq!(gains[0].income, (pay + 5) * 2);
+        assert_eq!(gains[1].income, pay);
+        assert!(rel.relation > before, "goodwill");
+        // The value stays within -1 and 1.
+        rel.trade[0].value = Fixed::ONE;
+        trade_turn(&mut rel, 0, &a, &b, &mut rng, &mut gains);
+        assert_eq!(rel.trade[0].value, Fixed::ONE);
+
+        // Research: no more than the smaller empire makes.
+        a.research = 7;
+        b.research = 50;
+        let mut m = Message::new(RESEARCH_TRADE, a.id, b.id, 3, false);
+        m.size = 40;
+        m.value = Fixed::ONE.div_int(2);
+        rel.trade = vec![m];
+        let mut gains = Vec::new();
+        trade_turn(&mut rel, 0, &a, &b, &mut rng, &mut gains);
+        assert_eq!(gains.len(), 2);
+        assert!(gains.iter().all(|g| g.research == 7 && g.income == 0));
+        // A loss comes out of income instead.
+        rel.trade[0].value = -Fixed::ONE;
+        let mut gains = Vec::new();
+        trade_turn(&mut rel, 0, &a, &b, &mut rng, &mut gains);
+        assert!(gains.iter().all(|g| g.income < 0 && g.research == 0));
     }
 
     #[test]

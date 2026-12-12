@@ -60,6 +60,21 @@ pub struct MessageRules {
     pub ongoing: Vec<Modifier>,
 }
 
+/// A `TradeAgreementValues` column: `Economic` or `Research`.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct TradeTerms {
+    /// `MinimumMaxValue`: an agreement's size is a multiple of this.
+    pub min_max_value: i64,
+    pub base: f64,
+    pub same_species: f64,
+    pub same_series: f64,
+    pub share_system: f64,
+    pub one_jump_away: f64,
+    /// `StartingValue`: how far an agreement starts from paying (-0.1).
+    pub starting: f64,
+    pub improvement_req: f64,
+}
+
 /// A `DeclareWarChecks` row: when the AI may declare war.
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct WarCheck {
@@ -104,6 +119,8 @@ pub struct DiplomacyRules {
     pub war_loss: [f64; 7],
     /// `WarLossValues` `MeansWar`: the first five rows.
     pub war_loss_means_war: [f64; 5],
+    /// `TradeAgreementValues`: economic, then research.
+    pub trade: [TradeTerms; 2],
 }
 
 impl Default for DiplomacyRules {
@@ -123,6 +140,7 @@ impl Default for DiplomacyRules {
             missed_by: [0.0; 7],
             war_loss: [0.0; 7],
             war_loss_means_war: [0.0; 5],
+            trade: Default::default(),
         }
     }
 }
@@ -224,6 +242,21 @@ fn load_foreign(set: &RuleSet, d: &mut DiplomacyRules) {
     if let Some(t) = sheet.table("EmphasisModifiers") {
         for (row, v) in d.emphasis.iter_mut().enumerate() {
             *v = cell(t, 0, row);
+        }
+    }
+    if let Some(t) = sheet.table("TradeAgreementValues") {
+        for (c, terms) in d.trade.iter_mut().enumerate() {
+            let n = |r: usize| crate::sheet::parse_number(text(t, c, r)).unwrap_or(0.0);
+            *terms = TradeTerms {
+                min_max_value: cell(t, c, 0),
+                base: n(1),
+                same_species: n(2),
+                same_series: n(3),
+                share_system: n(4),
+                one_jump_away: n(5),
+                starting: n(6),
+                improvement_req: n(7),
+            };
         }
     }
     if let Some(t) = sheet.table("MissedByModifier") {
