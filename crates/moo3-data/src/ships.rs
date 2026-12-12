@@ -136,9 +136,10 @@ pub struct Standard {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Weapon {
     pub standard: Standard,
+    /// The weapon's row in `WeaponsTable` (its `Weapon#`).
     pub kind: u32,
-    /// Ten numbers whose meaning is not mapped yet (accuracy, ranges and
-    /// damage figures, judging by their values).
+    /// The weapon's stats after the design's modifications; see
+    /// [`Weapon::stats`] for which is which.
     pub values: [Fixed; 10],
     pub mode: u8,
     pub value2: Fixed,
@@ -147,6 +148,49 @@ pub struct Weapon {
     pub tag2: Tag,
     /// Weapon modification tags applied to this weapon.
     pub modifications: Vec<Tag>,
+}
+
+/// A design weapon's ten values by name. They are the `WeaponsTable`
+/// columns of the same names after the design's modifications (matched
+/// against the sheet: an unmodified Laser or Mass Driver carries its row
+/// unchanged).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct DesignWeaponStats {
+    /// `MaxAccry`.
+    pub max_accuracy: Fixed,
+    /// `AccDisSt`, `AccDisEn`.
+    pub accuracy_falloff_start: Fixed,
+    pub accuracy_falloff_end: Fixed,
+    /// `NearDamg`, `FarDamag`.
+    pub near_damage: Fixed,
+    pub far_damage: Fixed,
+    /// `DmgDisSt`, `DmgDisEn`.
+    pub damage_falloff_start: Fixed,
+    pub damage_falloff_end: Fixed,
+    /// `DmgDelta`.
+    pub damage_delta: Fixed,
+    /// `ArmrPier`.
+    pub armor_piercing: Fixed,
+    /// `ShldPen`.
+    pub shield_penetration: Fixed,
+}
+
+impl Weapon {
+    pub fn stats(&self) -> DesignWeaponStats {
+        let v = &self.values;
+        DesignWeaponStats {
+            max_accuracy: v[0],
+            accuracy_falloff_start: v[1],
+            accuracy_falloff_end: v[2],
+            near_damage: v[3],
+            far_damage: v[4],
+            damage_falloff_start: v[5],
+            damage_falloff_end: v[6],
+            damage_delta: v[7],
+            armor_piercing: v[8],
+            shield_penetration: v[9],
+        }
+    }
 }
 
 /// `tMissileWarhead` and `tFighterWeapon`, which share one layout.

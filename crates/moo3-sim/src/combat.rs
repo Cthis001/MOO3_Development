@@ -10,7 +10,8 @@
 //! 0 to 999, against the chance in thousandths.
 
 use moo3_core::{Fixed, GameRng};
-use moo3_data::rules::combat::WeaponStats;
+use moo3_data::rules::combat::{ShipWeapon, WeaponStats};
+use moo3_data::ships;
 
 use crate::modifiers::fixed_from_f64;
 
@@ -29,6 +30,10 @@ pub struct Weapon {
     pub shots: u32,
     /// Seconds between firings.
     pub fire_delay: Fixed,
+    /// Multiplies what a shield blocks of its hits (`ShldPen`).
+    pub shield_penetration: Fixed,
+    /// Multiplies an armor's chance to block its hits (`ArmrPier`).
+    pub armor_piercing: Fixed,
 }
 
 impl Weapon {
@@ -43,6 +48,40 @@ impl Weapon {
             damage_end: fixed_from_f64(s.damage_falloff_end),
             shots: s.multifire.max(0.0) as u32,
             fire_delay: fixed_from_f64(s.fire_delay),
+            shield_penetration: fixed_from_f64(s.shield_penetration),
+            armor_piercing: fixed_from_f64(s.armor_piercing),
+        }
+    }
+
+    /// A weapon as a ship design carries it: its own (modified) stats,
+    /// with the shots and fire delay of its `WeaponsTable` row, which the
+    /// design does not store. `None` if the row is missing.
+    pub fn from_design(w: &ships::Weapon, table: &[ShipWeapon]) -> Option<Self> {
+        let row = table.iter().find(|r| r.index == i64::from(w.kind))?;
+        let s = w.stats();
+        let fx = |v: ships::Fixed| Fixed::from_raw(v.raw());
+        Some(Self {
+            max_accuracy: fx(s.max_accuracy),
+            accuracy_start: fx(s.accuracy_falloff_start),
+            accuracy_end: fx(s.accuracy_falloff_end),
+            near_damage: fx(s.near_damage),
+            far_damage: fx(s.far_damage),
+            damage_start: fx(s.damage_falloff_start),
+            damage_end: fx(s.damage_falloff_end),
+            shots: row.stats.multifire.max(0.0) as u32,
+            fire_delay: fixed_from_f64(row.stats.fire_delay),
+            shield_penetration: fx(s.shield_penetration),
+            armor_piercing: fx(s.armor_piercing),
+        })
+    }
+
+    /// The hit this weapon makes on a target, for [`Defenses::take`].
+    pub fn hit(&self, damage: Fixed, time: i64) -> Hit {
+        Hit {
+            damage,
+            shield_factor: self.shield_penetration,
+            armor_factor: self.armor_piercing,
+            time,
         }
     }
 }
@@ -350,7 +389,83 @@ mod tests {
             damage_end: f(3000),
             shots: 2,
             fire_delay: Fixed::from_ratio(5, 2).unwrap(),
+            shield_penetration: Fixed::ONE,
+            armor_piercing: Fixed::ONE,
         }
+    }
+
+    #[test]
+    fn a_design_weapon_takes_shots_and_delay_from_its_row() {
+        use moo3_data::rules::combat::{ShipWeapon, WeaponStats};
+        let sf = |v: i64| ships::Fixed::from_int(v);
+        let row = ShipWeapon {
+            stats: WeaponStats {
+                name: "Beam".into(),
+                fire_delay: 2.5,
+                multifire: 3.0,
+                near_damage: 1.0,
+                far_damage: 1.0,
+                damage_falloff_start: 1.0,
+                damage_falloff_end: 1.0,
+                damage_delta: 0.0,
+                max_accuracy: 1.0,
+                accuracy_falloff_start: 1.0,
+                accuracy_falloff_end: 1.0,
+                cost: 1.0,
+                space: 1.0,
+                shield_penetration: 1.0,
+                armor_piercing: 1.0,
+            },
+            kind: "Beam".into(),
+            level: 1,
+            index: 4,
+            size_fudge: 1.0,
+        };
+        let half = ships::Fixed(1 << 15);
+        let w = ships::Weapon {
+            standard: ships::Standard {
+                base: ships::ItemBase {
+                    category: Default::default(),
+                    code: Default::default(),
+                    value: Default::default(),
+                    application: Default::default(),
+                    tech: Default::default(),
+                    number: 0,
+                },
+                amount: Default::default(),
+                count: 1,
+                modifiers: Vec::new(),
+            },
+            kind: 4,
+            values: [
+                half,
+                sf(100),
+                sf(300),
+                sf(20),
+                sf(4),
+                sf(150),
+                sf(350),
+                sf(16),
+                ships::Fixed::ONE,
+                half,
+            ],
+            mode: 1,
+            value2: Default::default(),
+            mount: Default::default(),
+            tag2: Default::default(),
+            modifications: Vec::new(),
+        };
+        let got = Weapon::from_design(&w, std::slice::from_ref(&row)).unwrap();
+        assert_eq!(got.max_accuracy, Fixed::from_ratio(1, 2).unwrap());
+        assert_eq!((got.accuracy_start, got.accuracy_end), (f(100), f(300)));
+        assert_eq!((got.near_damage, got.far_damage), (f(20), f(4)));
+        assert_eq!((got.damage_start, got.damage_end), (f(150), f(350)));
+        assert_eq!(got.shots, 3);
+        assert_eq!(got.fire_delay, Fixed::from_ratio(5, 2).unwrap());
+        let h = got.hit(f(10), 7);
+        assert_eq!(h.shield_factor, Fixed::from_ratio(1, 2).unwrap());
+        assert_eq!(h.armor_factor, Fixed::ONE);
+        assert!(Weapon::from_design(&ships::Weapon { kind: 5, ..w }, &[row]).is_none());
     }
 
     #[test]
