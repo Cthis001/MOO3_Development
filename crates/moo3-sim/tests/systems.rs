@@ -1091,6 +1091,17 @@ fn real_designs_fight() {
         v
     };
     assert!(fleet().iter().all(|s| !s.mounts.is_empty()));
+    // Every shipped rack gives its missiles a warhead that can hurt.
+    for (_, d) in designs.iter() {
+        let ship = CombatShip::from_design(0, d, &table);
+        for r in &ship.racks {
+            assert!(r.ammo > 0 && r.rack.warhead.near_damage > moo3_core::Fixed::ZERO);
+            assert!(r.rack.warhead.shots > 0, "{}", d.name);
+        }
+    }
+    assert!(!CombatShip::from_design(0, find("Orion IF"), &table)
+        .racks
+        .is_empty());
     let cfg = BattleConfig {
         distance: moo3_core::Fixed::from_int(3000),
         time_limit: 60_000,
@@ -1147,6 +1158,7 @@ fn ships_that_meet_fight() {
         deleted: false,
         combat: CombatProfile {
             mounts: vec![gun; guns],
+            racks: Vec::new(),
             defenses: Defenses {
                 shield: None,
                 armor: Armor {

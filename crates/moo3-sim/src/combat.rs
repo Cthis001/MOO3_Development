@@ -75,6 +75,31 @@ impl Weapon {
         })
     }
 
+    /// A missile warhead or fighter weapon as a design carries it. Its 14
+    /// values are, as far as they match the `MissileInfo` and
+    /// `fighterweapons` columns: 0 not known (it scales with the
+    /// missile's size), then `MaxAccry`, `AccDisSt`, `AccDisEn`,
+    /// `NearDamg`, `FarDamag`, `DmgDisSt`, `DmgDisEn`, `DmgDelta`,
+    /// `ArmrPier`, `ShldPen` (the last two in the order ship weapons use),
+    /// 11 not known, `Multfire` and `FireDlay`.
+    pub fn from_warhead(w: &ships::Warhead) -> Self {
+        let v = &w.values;
+        let fx = |v: ships::Fixed| Fixed::from_raw(v.raw());
+        Self {
+            max_accuracy: fx(v[1]),
+            accuracy_start: fx(v[2]),
+            accuracy_end: fx(v[3]),
+            near_damage: fx(v[4]),
+            far_damage: fx(v[5]),
+            damage_start: fx(v[6]),
+            damage_end: fx(v[7]),
+            shots: u32::try_from(fx(v[12]).trunc()).unwrap_or(0),
+            fire_delay: fx(v[13]),
+            armor_piercing: fx(v[9]),
+            shield_penetration: fx(v[10]),
+        }
+    }
+
     /// The hit this weapon makes on a target, for [`Defenses::take`].
     pub fn hit(&self, damage: Fixed, time: i64) -> Hit {
         Hit {
@@ -83,6 +108,38 @@ impl Weapon {
             armor_factor: self.armor_piercing,
             time,
         }
+    }
+}
+
+/// A missile rack: the warhead its missiles carry, how many launches it
+/// has and how fast its missiles fly.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Rack {
+    /// The warhead; its fire delay is also the rack's reload time (the
+    /// original uses the same value, `+0xa0`, for both).
+    pub warhead: Weapon,
+    /// The rack's own number (design item `+0x50`), copied to the combat
+    /// rack's ammunition (`+8`), which each launch takes one from.
+    pub ammo: u32,
+    /// The chassis's first extra value (800 in every shipped design),
+    /// taken as distance a second. This is a guess: the flight code is
+    /// not decoded.
+    pub speed: Fixed,
+}
+
+impl Rack {
+    pub fn from_design(ammo: u32, chassis: &ships::MissileChassis) -> Self {
+        Self {
+            warhead: Weapon::from_warhead(&chassis.warhead),
+            ammo,
+            speed: Fixed::from_raw(chassis.more_values[0].raw()),
+        }
+    }
+
+    /// Clock units (hundredths of a second) to fly `distance`; at least 1.
+    pub fn flight_time(&self, distance: Fixed) -> i64 {
+        let secs = distance.checked_div(self.speed).unwrap_or(Fixed::ZERO);
+        (secs * Fixed::from_int(100)).trunc().max(1)
     }
 }
 

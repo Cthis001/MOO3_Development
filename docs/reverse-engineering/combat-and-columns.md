@@ -407,6 +407,36 @@ planets do not fight yet. Destroyed ships are gone and leave their task
 forces. Each design's weapons and defenses are worked out once, when
 the design is added (`fleet::CombatProfile`).
 
+## Missiles (pass 19)
+
+A missile rack component (`tSC_MissileRack`, built in `0x520260`) holds
+its ammunition (`+8`, the rack item's own number), the missile's hull,
+armor, shield and warhead stats, a shot count and a reload time
+(`+0xa0`). Its case 8 launches: one round of ammunition goes, the rack
+is ready again after the reload time x 100, and a missile record (`0xb0`
+bytes) is queued. `0x5238c0` turns each queued record into a small
+combat ship of its own (task force type 4, `Missile` / `Explode`; type 3
+is `Fighter` / `DiveBomb`): a hull, armor and a shield if the record has
+them, and one weapon (component 4) with the warhead's stats. The same
+query setting as beam fire applies (both fall-off ends doubled at 0,
+accuracy x 0.7 at 2 or more). So a missile is a ship that flies at its
+target and can be shot at on the way.
+
+The design's warhead has 14 values. Against the `MissileInfo`
+`Warheads` columns they are: one not known (it scales with the
+missile's size), `MaxAccry`, `AccDisSt`, `AccDisEn`, `NearDamg`,
+`FarDamag`, `DmgDisSt`, `DmgDisEn`, `DmgDelta`, two of `ShldPen` and
+`ArmrPier` (taken in the order ship weapons use), one not known,
+`Multfire` and `FireDlay` (45 seconds for an unmodified warhead, the
+sheet's value).
+
+The provisional battle adds racks: each launches as soon as it is ready
+while it has ammunition, and the missile lands after flying the
+engagement distance at the chassis's first extra value (800 in every
+shipped design) as its speed, which is a guess. It then fires its
+warhead once. Point defense does not shoot missiles down yet, and the
+missile's own hull, armor and shield are not used.
+
 ## Planets in combat (pass 18, not ported)
 
 `0x520e80` builds a planet's combat object. It first picks the owner's

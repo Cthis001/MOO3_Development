@@ -68,6 +68,8 @@ pub struct Design {
 pub struct CombatProfile {
     /// One weapon per mount.
     pub mounts: Vec<crate::combat::Weapon>,
+    /// One per copy of each missile rack.
+    pub racks: Vec<crate::combat::Rack>,
     pub defenses: crate::combat::Defenses,
 }
 
@@ -76,6 +78,7 @@ impl Default for CombatProfile {
         use crate::combat::{Armor, Defenses};
         Self {
             mounts: Vec::new(),
+            racks: Vec::new(),
             defenses: Defenses {
                 shield: None,
                 armor: Armor {
@@ -92,20 +95,37 @@ impl Default for CombatProfile {
 
 impl CombatProfile {
     /// One mount for each copy of each weapon (left off if its
-    /// `WeaponsTable` row is missing), defenses from the design.
+    /// `WeaponsTable` row is missing), one rack for each copy of each
+    /// missile rack, defenses from the design.
     pub fn from_data(d: &moo3_data::ShipDesign, weapons: &[WeaponRow]) -> Self {
+        use moo3_data::ships::Item;
         let mut mounts = Vec::new();
+        let mut racks = Vec::new();
         for c in &d.items {
-            if let moo3_data::ships::Item::Weapon(w) = &c.item {
-                if let Some(weapon) = crate::combat::Weapon::from_design(w, weapons) {
-                    for _ in 0..w.standard.count {
-                        mounts.push(weapon);
+            match &c.item {
+                Item::Weapon(w) => {
+                    if let Some(weapon) = crate::combat::Weapon::from_design(w, weapons) {
+                        for _ in 0..w.standard.count {
+                            mounts.push(weapon);
+                        }
                     }
                 }
+                Item::MissileRack {
+                    standard,
+                    number,
+                    chassis,
+                } => {
+                    let rack = crate::combat::Rack::from_design(*number, chassis);
+                    for _ in 0..standard.count {
+                        racks.push(rack);
+                    }
+                }
+                _ => {}
             }
         }
         Self {
             mounts,
+            racks,
             defenses: crate::combat::Defenses::from_design(d),
         }
     }
