@@ -476,6 +476,40 @@ port takes one stream from the caller. Which empire's species a side
 uses (`0x594df0`) and the planet's rating for it (`+0x5c`) come from the
 caller too.
 
+## Bombardment (pass 38)
+
+A bombard order runs through the planet: planet slot 316 (`0x6a5880`)
+posts a `tBombardPlanetEvent` (vtable `0x91ebf0`, type `BOMB`/`PLNT`;
+planet id, two values, the bombarding empire, a destroy flag and a
+report flag), seeds a stream from the planet's entry in the seed table
+(planet id mod 1024), and calls planet slot 317 (`0x6a5970`) with the
+strength, the stream, the empire and the two flags.
+
+`0x6a5970`:
+
+* with the destroy flag the planet is destroyed (`0x6a27a0`, "We
+  destroyed" / "They destroyed" reports);
+* otherwise ("We bombarded" / "They bombarded"), if strength divided by
+  the region count is 0 nothing happens; else each region takes that
+  share (region slot 64, `0x6c0620`, not decoded yet);
+* then the troops on the planet (every empire's forces, planet slot
+  `0x39c`): `N` units holding `S` hits left between them (`0x59f280`:
+  base `Hits` less the unit's wounds at `+0x2c`), room `cap` = regions x
+  (the last `GCArmySize` level's last column + 9; `0x58f820` on
+  `0x9e3910`). Starting from `N`, `strength / 3` times the count loses
+  `0.015 x count / cap` (fixed point); the hits dealt are `S x (N - count)
+  / N`, truncated. They are split evenly over the forces, the first
+  forces taking one more for the remainder; each hit goes to a unit
+  drawn from the force (`[0, units)`) while the force has more than one,
+  which takes a wound (`0x59ef20`: wounds + 1, removed when its hits left
+  are exactly 0).
+
+Wounds stay on a unit (`+0x2c`) between battles and bombardments; a
+battle counts a unit out once its wounds reach its battle `Hits`.
+
+Ported as `ground::bombard_troops` and `Trooper`; `fight_invasion` takes
+each unit's wounds into battle.
+
 ## What a port needs first
 
 1. Ground units: unit types and their stats (from the tech tables),

@@ -1242,7 +1242,7 @@ fn real_ground_unit_techs() {
 /// more often than not, and a battle is the same for the same seed.
 #[test]
 fn real_ground_battle() {
-    use moo3_sim::ground::{fight_invasion, unit, Force, UnitRows, CONQUERED, REPULSED};
+    use moo3_sim::ground::{fight_invasion, unit, Force, Trooper, UnitRows, CONQUERED, REPULSED};
     let Some(install) = moo3_data::Install::from_env() else {
         eprintln!("skipped: set MOO3_INSTALL_DIR to a Master of Orion 3 install to run");
         return;
@@ -1250,10 +1250,13 @@ fn real_ground_battle() {
     let g = install.unwrap().rules().unwrap().game_rules().unwrap();
     let rules = &g.ground;
     let race = rules.race_modifiers[0].first().copied();
-    let of = |kind, level| UnitRows {
-        kind,
-        level,
-        ..Default::default()
+    let of = |kind, level| Trooper {
+        rows: UnitRows {
+            kind,
+            level,
+            ..Default::default()
+        },
+        wounds: 0,
     };
     let invader = Force {
         empire: 1,

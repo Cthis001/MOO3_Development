@@ -961,11 +961,95 @@ pub fn transfer_regions(owners: &mut [u8], winner: u8, count: usize, start: usiz
     }
 }
 
+/// A ground unit as the game keeps it between battles.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct Trooper {
+    pub rows: UnitRows,
+    /// Hits taken (`+0x2c`): they stay with the unit from battle to
+    /// battle and from bombardment.
+    pub wounds: i64,
+}
+
+impl Trooper {
+    /// Hits it can still take (`0x59f280`): its base `Hits` less its
+    /// wounds.
+    pub fn hits_left(&self, rules: &moo3_data::rules::GroundRules, gear: Option<&Gear>) -> i64 {
+        use moo3_data::rules::ground::stat;
+        base_stat(rules, &self.rows, gear, stat::HITS) - self.wounds
+    }
+
+    /// Take a hit (`0x59ef20`); returns whether that leaves it with none
+    /// (exactly none: a unit already past its hits never falls).
+    fn wound(&mut self, rules: &moo3_data::rules::GroundRules, gear: Option<&Gear>) -> bool {
+        self.wounds += 1;
+        self.hits_left(rules, gear) == 0
+    }
+}
+
+/// Bombardment's toll on the troops on a planet (`0x6a5970`, after the
+/// regions take their share). `forces` are the planet's ground forces,
+/// each with its empire's equipment; `regions` the planet's region
+/// count; `strength` the bombardment's strength.
+///
+/// With `N` units holding `S` hits between them and room for `cap` (each
+/// region holds the last `GCArmySize` level's army plus 9), `strength /
+/// 3` times `N` loses `0.015 x N / cap`; the hits dealt are `S` times the
+/// share of `N` lost, truncated. They are split evenly over
+/// the forces (the first ones take the remainder), each landing on a
+/// unit drawn from its force while the force has more than one; units
+/// left with no hits are removed.
+pub fn bombard_troops(
+    rules: &moo3_data::rules::GroundRules,
+    forces: &mut [(Vec<Trooper>, Option<Gear>)],
+    regions: usize,
+    strength: u32,
+    rng: &mut GameRng,
+) {
+    if regions == 0 || strength / regions as u32 == 0 {
+        return;
+    }
+    let biggest = rules.formations.last().map_or(0, |f| f.army);
+    let cap = Fixed::from_int(regions as i64 * (biggest + 9));
+    let count: i64 = forces.iter().map(|(u, _)| u.len() as i64).sum();
+    let hits: i64 = forces
+        .iter()
+        .flat_map(|(u, g)| u.iter().map(move |t| t.hits_left(rules, g.as_ref())))
+        .sum();
+    if count == 0 {
+        return;
+    }
+    let start = Fixed::from_int(count);
+    let rate = Fixed::parse_decimal("0.015").unwrap_or(Fixed::ZERO);
+    let mut left = start;
+    for _ in 0..strength / 3 {
+        let density = left.checked_div(cap).unwrap_or(Fixed::ZERO);
+        left -= rate * density;
+    }
+    let dealt = (Fixed::from_int(hits) * (start - left))
+        .checked_div(start)
+        .unwrap_or(Fixed::ZERO)
+        .trunc();
+    if dealt <= 0 {
+        return;
+    }
+    let n = forces.len() as i64;
+    for (i, (units, gear)) in forces.iter_mut().enumerate() {
+        let mut share = dealt / n + i64::from((i as i64) < dealt % n);
+        while share > 0 && units.len() > 1 {
+            let pick = rng.range_i64(0, units.len() as i64) as usize;
+            if units[pick].wound(rules, gear.as_ref()) {
+                units.remove(pick);
+            }
+            share -= 1;
+        }
+    }
+}
+
 /// One side of a ground battle as the game knows it.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct Force {
     pub empire: u8,
-    pub units: Vec<UnitRows>,
+    pub units: Vec<Trooper>,
     /// The empire's ground equipment, if it has a record.
     pub gear: Option<Gear>,
     /// How well the planet suits the side's species (see [`field_stat`]).
@@ -1055,7 +1139,10 @@ pub fn fight_invasion(
     extra: [bool; 2],
     rng: &mut GameRng,
 ) -> Outcome {
-    let makeups = forces.map(|f| makeup(rules, &f.units, f.gear.as_ref()));
+    let makeups = forces.map(|f| {
+        let rows: Vec<UnitRows> = f.units.iter().map(|t| t.rows).collect();
+        makeup(rules, &rows, f.gear.as_ref())
+    });
     let defaults = [
         default_orders(true, forces[0].race.as_ref(), rng),
         default_orders(false, forces[1].race.as_ref(), rng),
@@ -1092,10 +1179,11 @@ pub fn fight_invasion(
         forces[i]
             .units
             .iter()
-            .map(|u| {
-                muster(
+            .map(|t| Fighter {
+                wounds: t.wounds,
+                ..muster(
                     rules,
-                    u,
+                    &t.rows,
                     forces[i].gear.as_ref(),
                     &field,
                     forces[i].planet_rating,
@@ -1817,7 +1905,7 @@ mod tests {
         }
         let force = |empire, n| Force {
             empire,
-            units: vec![UnitRows::default(); n],
+            units: vec![Trooper::default(); n],
             ..Default::default()
         };
         let (big, small) = (force(1, 12), force(2, 2));
@@ -1861,6 +1949,44 @@ mod tests {
             )
         };
         assert_eq!(run(5), run(5));
+    }
+
+    #[test]
+    fn bombardment_wears_troops_down() {
+        use moo3_data::rules::ground::{stat, FormationSize, GroundRow, GroundTable};
+        let mut tough = GroundRow::default();
+        tough.stats[stat::HITS] = 3.0;
+        let rules = moo3_data::rules::GroundRules {
+            tables: vec![GroundTable {
+                name: "UnitTypes".into(),
+                rows: vec![tough],
+            }],
+            formations: vec![FormationSize {
+                level: "Elite".into(),
+                division: 1,
+                corps: 2,
+                army: 1,
+            }],
+            ..Default::default()
+        };
+        let force = |n| (vec![Trooper::default(); n], None);
+        // 30 units of 3 hits, room for 1 x (1 + 9) = 10.
+        let mut forces = vec![force(20), force(10)];
+        let mut rng = GameRng::new(3);
+        // Too weak to share among the regions: nothing happens.
+        bombard_troops(&rules, &mut forces, 4, 3, &mut rng);
+        assert_eq!(forces[0].0, vec![Trooper::default(); 20]);
+        bombard_troops(&rules, &mut forces, 1, 300, &mut rng);
+        let wounds: i64 = forces.iter().flat_map(|f| &f.0).map(|t| t.wounds).sum();
+        let lost = 30 - forces[0].0.len() - forces[1].0.len();
+        // 100 steps each losing 0.15% of what is left: about 14% of 90
+        // hits, 12, split 6 and 6.
+        assert_eq!(wounds + 3 * lost as i64, 12);
+        // A force keeps its last unit.
+        let mut lone = vec![force(1)];
+        bombard_troops(&rules, &mut lone, 1, 300, &mut rng);
+        assert_eq!(lone[0].0.len(), 1);
+        assert_eq!(lone[0].0[0].wounds, 0);
     }
 
     #[test]
