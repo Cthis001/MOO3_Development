@@ -1,3 +1,15 @@
+# Handoff: project plan work (2026-12-12)
+
+* **CI is blocked.** Since 2026-12-12 GitHub Actions refuses to start jobs ("recent account payments have failed or your spending limit needs to be increased"). Clay said to keep working locally and not merge until CI is green again.
+* **Merged so far:** plan items 3.1 to 3.11, 4.1 to 4.7, 4.9, 4.10, and the first five steps of 5.1 (PRs 59 to 63: combat rules, weapon fire, what a hit does to shields, armor and hull, design weapons, design defenses).
+* **Waiting to merge, in order:**
+  1. PR 64, branch `claude/auto-resolve`: provisional auto-resolve of a battle (`moo3_sim::battle::resolve`).
+  2. Branch `claude/find-battles` (pushed, no PR yet; stacked on `claude/auto-resolve`): find battles each turn, then fight them in the turn's space combat step, with designs carrying their combat weapons and defenses.
+* **To resume once CI runs:** `gh run rerun <run id>` on PR 64, merge when all four checks pass on its head, then rebase `claude/find-battles` onto main (`git rebase --onto main <old PR 64 head> claude/find-battles`), open its PR and merge the same way.
+* **Provisional parts of 5.1:** one engagement distance (4500) for every shot, three-minute time limit, random targets, planets do not fight, every pair of different empires is hostile (no diplomacy yet). The original's ship placement, movement and AI targeting (`tSCAI_*`) are not decoded. Notes in `docs/reverse-engineering/combat-and-columns.md` (passes 12 to 17).
+* **Still open in 5.1:** missiles and fighters, planets in combat, movement and targeting. Then 5.2 onward, and 4.8 (played battles in multiplayer).
+* RE output stays in `~/MOO3_RE`, never in the repo.
+
 # Handoff: graphics library decision (2026-12-12)
 
 * Decided: Clay chose **wgpu + winit** (2026-12-12). Write-up in `docs/decisions/graphics-library.md` (status Accepted).
