@@ -80,6 +80,19 @@ fn read_answer(b: &[u8]) -> Result<GameInfo, WireError> {
     Ok(info)
 }
 
+/// Errors that only mean nothing useful arrived: a timeout, or (on
+/// Windows) a reset reported for an earlier answer sent to a socket that
+/// has since closed. Neither should stop a beacon or a search.
+fn quiet(e: &io::Error) -> bool {
+    matches!(
+        e.kind(),
+        io::ErrorKind::WouldBlock
+            | io::ErrorKind::TimedOut
+            | io::ErrorKind::ConnectionReset
+            | io::ErrorKind::ConnectionRefused
+    )
+}
+
 /// The host's side: a UDP socket that answers probes.
 #[derive(Debug)]
 pub struct Beacon {
@@ -121,14 +134,7 @@ impl Beacon {
                 None => Ok(false),
             },
             Ok(_) => Ok(false),
-            Err(e)
-                if matches!(
-                    e.kind(),
-                    io::ErrorKind::WouldBlock | io::ErrorKind::TimedOut
-                ) =>
-            {
-                Ok(false)
-            }
+            Err(e) if quiet(&e) => Ok(false),
             Err(e) => Err(e),
         }
     }
@@ -203,13 +209,15 @@ pub fn discover_at(targets: &[SocketAddr], wait: Duration) -> io::Result<Vec<Fou
                     }
                 }
             }
-            Err(e)
+            Err(e) if quiet(&e) => {
+                // A reset is about an earlier datagram; keep listening
+                // until the deadline.
                 if matches!(
                     e.kind(),
                     io::ErrorKind::WouldBlock | io::ErrorKind::TimedOut
-                ) =>
-            {
-                break
+                ) {
+                    break;
+                }
             }
             Err(e) => return Err(e),
         }
