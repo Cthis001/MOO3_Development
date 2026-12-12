@@ -1218,4 +1218,22 @@ fn real_ground_unit_techs() {
     });
     assert_eq!(mix[unit::INFANTRY], moo3_core::Fixed::ZERO);
     assert!(mix[unit::ARMOR] > mix[unit::PSYOPS]);
+    // Every unit takes hits and battleoids outlast infantry at any level.
+    use moo3_sim::ground::{base_stat, UnitRows};
+    let hits = |level, kind| {
+        base_stat(
+            &g.ground,
+            &UnitRows {
+                level,
+                kind,
+                ..Default::default()
+            },
+            None,
+            7,
+        )
+    };
+    for level in 0..6 {
+        assert!(hits(level, unit::INFANTRY) > 0);
+        assert!(hits(level, unit::BATTLEOID) > hits(level, unit::INFANTRY));
+    }
 }

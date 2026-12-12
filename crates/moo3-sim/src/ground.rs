@@ -165,6 +165,64 @@ pub fn weighted_pick<T: Copy>(entries: &[(T, i64)], floor: Fixed, rng: &mut Game
     None
 }
 
+/// Which row of each stat table a ground unit uses.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct UnitRows {
+    /// Experience, Recruit (0) to Elite (5) (`+0x26`).
+    pub level: usize,
+    /// Unit type, see [`unit`] (`+0x24`).
+    pub kind: usize,
+    /// The race's `GndCombt` value: its `RaceTrait` row (`+0x40`).
+    pub race_trait: usize,
+    /// The `SpeciesModifier` row (`+0x34`).
+    pub species: usize,
+}
+
+/// The empire's best ground equipment (empire slot `0x3e4`): a row of
+/// `Armor Level`, `Armor Material`, `Combat Shields` and `Weapons`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct Gear {
+    pub armor_level: usize,
+    pub armor_material: usize,
+    pub shield: usize,
+    pub weapon: usize,
+}
+
+/// Experience points at each level (`0x59f100`).
+pub const LEVEL_XP: [i64; 6] = [0, 10, 30, 60, 100, 150];
+
+/// One of a ground unit's eighteen stats before the battlefield
+/// (`0x59e690`): the sum of its rows in `UnitLevels`, `UnitTypes`,
+/// `RaceTrait` and `SpeciesModifier`, plus, when its empire has ground
+/// equipment, its rows in `Armor Level`, `Armor Material`, `Combat
+/// Shields` and `Weapons`. A row or stat out of range counts 0, as in the
+/// original (`0x58d0e0`).
+pub fn base_stat(
+    rules: &moo3_data::rules::GroundRules,
+    rows: &UnitRows,
+    gear: Option<&Gear>,
+    stat: usize,
+) -> i64 {
+    let cell = |table: &str, row: usize| {
+        rules
+            .table(table)
+            .and_then(|t| t.rows.get(row))
+            .and_then(|r| r.stats.get(stat))
+            .map_or(0, |&v| fixed_from_f64(v).trunc())
+    };
+    let mut v = cell("UnitLevels", rows.level)
+        + cell("UnitTypes", rows.kind)
+        + cell("RaceTrait", rows.race_trait)
+        + cell("SpeciesModifier", rows.species);
+    if let Some(g) = gear {
+        v += cell("Armor Level", g.armor_level)
+            + cell("Armor Material", g.armor_material)
+            + cell("Combat Shields", g.shield)
+            + cell("Weapons", g.weapon);
+    }
+    v
+}
+
 /// Region unrest state 4: in revolt (see [`crate::system::Region`]).
 const REVOLT: u8 = 4;
 
@@ -318,6 +376,54 @@ mod tests {
         // Subjugated regions still raise militia.
         p.body.regions[2].unrest_state = 5;
         assert_eq!(militia(&p), 2);
+    }
+
+    #[test]
+    fn stats_add_up_by_table() {
+        use moo3_data::rules::ground::{GroundRow, GroundRules, GroundTable};
+        let row = |hits: f64| {
+            let mut stats = [0.0; 18];
+            stats[7] = hits;
+            GroundRow {
+                name: String::new(),
+                tag: String::new(),
+                stats,
+                special: String::new(),
+            }
+        };
+        let table = |name: &str, hits: &[f64]| GroundTable {
+            name: name.into(),
+            rows: hits.iter().map(|&h| row(h)).collect(),
+        };
+        let rules = GroundRules {
+            tables: vec![
+                table("UnitLevels", &[1.0, 2.0]),
+                table("UnitTypes", &[10.0, 20.0]),
+                table("RaceTrait", &[100.0]),
+                table("SpeciesModifier", &[0.0, 1000.0]),
+                table("Armor Level", &[5.0]),
+                table("Weapons", &[0.0, 7.0]),
+            ],
+            ..Default::default()
+        };
+        let u = UnitRows {
+            level: 1,
+            kind: 1,
+            race_trait: 0,
+            species: 1,
+        };
+        assert_eq!(base_stat(&rules, &u, None, 7), 1122);
+        let gear = Gear {
+            weapon: 1,
+            ..Default::default()
+        };
+        // Missing tables count 0.
+        assert_eq!(base_stat(&rules, &u, Some(&gear), 7), 1134);
+        assert_eq!(base_stat(&rules, &u, None, 18), 0);
+        assert_eq!(
+            base_stat(&rules, &UnitRows { level: 9, ..u }, None, 7),
+            1120
+        );
     }
 
     #[test]
