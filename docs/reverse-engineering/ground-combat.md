@@ -42,6 +42,36 @@ From `tGameStateProcessGameTurn` (see `turn-and-multiplayer.md`):
 * `BattlePlan`: a matrix of attacker plans (`A_MF` ... `A_AM`, 23) by
   defender plans (`D_MF` ... `D_AM`, 23).
 
+## Unit stats (pass 22)
+
+`GroundCombat.txt` (in `Spreadsheets.mob`) holds the unit stat tables.
+Each has the same eighteen columns, which match the stat names the
+original uses (`0x58d600`, eight-letter tags, indexes 0 to 17):
+`Inititiv`, `TrgetPri`, `NumAttak`, `Accuracy`, `Evade`, `AttakStr`,
+`GndArmor`, `Hits`, `Morale`, `Routs`, `Rally`, `VertRnv`, `NegNBCEn`,
+`Strength`, `Mobility`, `Race`, `Class`, `Fortify`. A unit's stat is
+read from a table of 18 shorts per row (`0x58d0e0`, row x `0x18` plus
+the stat).
+
+The tables are `UnitLevels` (Recruit to Elite, the base values),
+`UnitTypes` (infantry, space marines, mobile, armor, battleoids,
+militia, psyops, commandos, hackers, command centres, magazines), the
+equipment tables (`Armor Level`, `Armor Material`, `Combat Shields`,
+`Weapons`, `SpecialAttacks`), the battlefield tables (`Atmospheric`,
+`Surface`, `Underwater`, `Underground`, `Environment`, `Gravity`,
+`Terrain`, each from green to red), `Leadership` (0 to 10), `RaceTrait`
+and `SpeciesModifier`. Values written `+N` add to the base. How the
+rows combine is not decoded yet; adding them is the working guess.
+The `Weapons` table closes after its first ten rows; the fourteen rows
+after `TableEnd` are not read.
+
+`GCArmySize.txt` gives the units in a division, corps and army at each
+experience level. The tech table rows for unit types (`GCUT...`) carry
+each type's cost and the share of the garrison it may make up
+(`Cost=20, MinRatio=0.20, MaxRatio=0.60` for infantry).
+
+The moo3-data crate loads both files (`rules::ground`).
+
 ## What a port needs first
 
 1. Ground units: unit types and their stats (from the tech tables),

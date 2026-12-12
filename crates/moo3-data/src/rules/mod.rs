@@ -15,6 +15,7 @@ pub mod dea;
 pub mod fleet;
 pub mod galaxy;
 pub mod government;
+pub mod ground;
 pub mod habitability;
 pub mod homeworld;
 pub mod leader;
@@ -41,6 +42,7 @@ pub use dea::DeaTables;
 pub use fleet::{Colonists, StartingShips, TaskForceRules};
 pub use galaxy::GalaxyConfiguration;
 pub use government::GovernmentTables;
+pub use ground::GroundRules;
 pub use habitability::SpeciesHabitability;
 pub use homeworld::Homeworlds;
 pub use leader::{EntourageLeader, LeaderRules};
@@ -160,6 +162,7 @@ impl RuleSet {
             dea: dea::load(self)?,
             government: government::load(self)?,
             combat: combat::load(self)?,
+            ground: ground::load(self)?,
         })
     }
 }
@@ -208,6 +211,8 @@ pub struct GameRules {
     pub government: GovernmentTables,
     /// Space combat: weapons, warheads, fighter weapons and constants.
     pub combat: CombatRules,
+    /// Ground combat: unit stats and formation sizes.
+    pub ground: GroundRules,
 }
 
 /// `-1` is the tables' "not set" marker.

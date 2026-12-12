@@ -375,3 +375,26 @@ fn combat_rules() {
     assert_eq!(k.delays[0].1.max, Some(2_000_000.0));
     assert_eq!(k.delays[1].1.max, None);
 }
+
+#[test]
+fn ground_rules() {
+    use moo3_data::rules::ground::stat;
+    let g = fixture_rules().game_rules().unwrap().ground;
+    // The icon table has no stats and is left out.
+    let names: Vec<_> = g.tables.iter().map(|t| t.name.as_str()).collect();
+    assert_eq!(names, ["UnitLevels", "UnitTypes", "SpecialAttacks"]);
+    assert_eq!(g.levels()[1].name, "Hardened");
+    assert_eq!(g.levels()[1].stats[stat::ATTACKS], 2.0);
+    let walker = &g.unit_types()[1];
+    assert_eq!(walker.tag, "TSTWalk");
+    assert_eq!(walker.stats[stat::TARGET_PRIORITY], 3.0);
+    assert_eq!(walker.stats[stat::HITS], 9.0);
+    assert_eq!(walker.stats[stat::RACE_TABLE], 2.0);
+    assert_eq!(walker.special, "Stomps");
+    assert_eq!(
+        g.table("SpecialAttacks").unwrap().rows[0].special,
+        "Hurts, a lot"
+    );
+    assert_eq!(g.formations[1].army, 21);
+    assert_eq!(g.formations[0].division, 2);
+}

@@ -437,3 +437,21 @@ fn combat_rules_load() {
     assert_eq!(c.constants.suppression.len(), 3);
     assert_eq!(c.constants.delays.len(), 3);
 }
+
+#[test]
+fn ground_rules_load() {
+    use moo3_data::rules::ground::stat;
+    let Some(install) = install() else {
+        return;
+    };
+    let g = install.rules().unwrap().game_rules().unwrap().ground;
+    assert_eq!(g.levels().len(), 6);
+    assert!(g.unit_types().len() >= 10);
+    // Every unit type takes some hits and every level attacks.
+    assert!(g.unit_types().iter().all(|u| u.stats[stat::HITS] > 0.0));
+    assert!(g.levels().iter().all(|l| l.stats[stat::ATTACKS] > 0.0));
+    assert_eq!(g.formations.len(), 6);
+    for t in ["Armor Level", "Armor Material", "Combat Shields", "Weapons"] {
+        assert!(g.table(t).is_some_and(|t| !t.rows.is_empty()), "{t}");
+    }
+}
