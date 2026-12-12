@@ -244,17 +244,7 @@ are next.
   is more than twice the defender's, attacker plans gain `Rounds` x 5
   and defender plans lose it; the other way round when the defender is
   more than twice as strong. The rest of the choice is not decoded.
-* `0x59ea80` is a unit's stat in battle: its stat with the battlefield
-  (`0x59e7d0`), plus the battle plan's bonus row for its side
-  (`0x58d930`: `AttackingGrunts`, `AttackingVerticalGrunts` or
-  `DefendingGrunts`), plus `MiscParams` columns for some stats (for
-  stat 3, accuracy: `AMB`, `AXB`, `ACB` for the attacker, `DMB`, `DXB`,
-  `DCB` for the defender; for stat 6, armor: `DFB`), plus a leader's or
-  formation's bonuses (`0x594d90` / `0x594dd0` / `0x594db0` with table
-  rows 0 to 2), plus for stats 0, 3 and 5 a weighted sum of four battle
-  values (`+0x20` to `+0x2c` of each side's record, `0x58d0e0` columns
-  6 to 9, never below 0). The total is scaled by the side's percentage
-  (`+0x34`, `x / 100`).
+* `0x59ea80` is a unit's stat in battle; see pass 34 below.
 
 ## The rounds (pass 32)
 
@@ -342,6 +332,31 @@ missing table or one with other than one row is a single (0, 0).
 
 Ported as `ground::finish_battle` and `transfer_regions`; the tables
 load into `GroundRules::advance`, `casualty_ratio` and `strength_ratio`.
+
+## A unit's stat in battle (pass 34)
+
+`0x59ea80(stat, foe)` starts from the unit's stat with the battlefield
+(`0x59e7d0`). It then looks up the plan's row in `DefendingGrunts`
+(`0x9d8b8c`) or `AttackingGrunts` (`0x9d9420`, and
+`AttackingVerticalGrunts`, `0x9d91b0`, when the unit has `VerticalEnv`)
+and, for some stats, `MiscParams` columns, but the disassembly shows
+every one of those results is dropped: none reaches the total.
+
+What does count:
+
+* unless the foe has `NegNBCEnv` in any of its rows (`0x59ed30(12)`),
+  each special attack the unit's side has adds its `SpecialAttacks` row
+  (`0x9d7378`): nuclear (side `+0xd8`, row 0), biological (`+0xda`,
+  row 1), chemical (`+0xd9`, row 2);
+* for stats 0, 3 and 5 (`Initiative`, `Accuracy`, `AttackStrength`):
+  the side's `+0x20`, `+0x24` and `+0x28` times the `UnitTypes` rows of
+  PsyOps, Commandos and Hackers, less the foe side's `+0x2c` times the
+  CommandCenter row, never below 0;
+* the total is multiplied by the side's share (`+0x34`) and divided by
+  100 (unsigned), except `TargetPriority` and `Hits`, which return the
+  battlefield stat untouched.
+
+Ported as `ground::battle_stat` and `BattleSide`.
 
 ## What a port needs first
 

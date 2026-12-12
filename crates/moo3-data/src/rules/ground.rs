@@ -92,7 +92,7 @@ pub mod stat {
 }
 
 /// One row of a ground combat table.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Default)]
 pub struct GroundRow {
     pub name: String,
     /// The `Unicode` string tag, such as `GCUTInfn`.

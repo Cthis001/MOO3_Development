@@ -522,6 +522,72 @@ pub fn fight_ground_battle(
     opening
 }
 
+/// What a unit's side brings to its battle stats (the side's battle
+/// record, unit `+4`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct BattleSide {
+    /// The side's share from the plan matrix (`+0x34`, the opening's
+    /// [`Opening::attacker_share`] or `defender_share`).
+    pub share: i64,
+    /// Special attacks it can make: nuclear (`+0xd8`), biological
+    /// (`+0xda`), chemical (`+0xd9`), the `SpecialAttacks` rows 0 to 2.
+    pub special: [bool; 3],
+    /// Its four support values (`+0x20` to `+0x2c`), weighting the
+    /// `UnitTypes` rows of PsyOps, Commandos, Hackers and CommandCenter.
+    pub support: [i64; 4],
+}
+
+/// A unit's stat in battle (`0x59ea80`), from `stat_here`, its stat with
+/// the battlefield (`0x59e7d0`; [`base_stat`] before the battlefield).
+///
+/// The side's special attacks add their `SpecialAttacks` rows unless the
+/// unit it faces is shielded (`foe_shielded`: any of its rows has
+/// `NegNBCEnv`). For `Initiative`, `Accuracy` and `AttackStrength`, the
+/// side's support adds `PsyOps`, `Commandos` and `Hackers` rows by its
+/// first three support values, less the `CommandCenter` row by the foe's
+/// fourth, never below 0. The sum is scaled by the side's share (in
+/// percent) for every stat but `TargetPriority` and `Hits`, which stay
+/// as they are and get no bonus. The original also looks up the plan's
+/// `AttackingGrunts`, `AttackingVerticalGrunts` or `DefendingGrunts`
+/// row and the plans' `MiscParams` here, but never adds them.
+pub fn battle_stat(
+    rules: &moo3_data::rules::GroundRules,
+    stat_here: i64,
+    stat: usize,
+    side: &BattleSide,
+    foe: &BattleSide,
+    foe_shielded: bool,
+) -> i64 {
+    use moo3_data::rules::ground::stat as s;
+    if stat == s::TARGET_PRIORITY || stat == s::HITS {
+        return stat_here;
+    }
+    let cell = |table: &str, row: usize| {
+        rules
+            .table(table)
+            .and_then(|t| t.rows.get(row))
+            .and_then(|r| r.stats.get(stat))
+            .map_or(0, |&v| fixed_from_f64(v).trunc())
+    };
+    let mut v = stat_here;
+    if !foe_shielded {
+        for (row, &on) in side.special.iter().enumerate() {
+            if on {
+                v += cell("SpecialAttacks", row);
+            }
+        }
+    }
+    if matches!(stat, s::INITIATIVE | s::ACCURACY | s::ATTACK_STRENGTH) {
+        let support = cell("UnitTypes", unit::PSYOPS) * side.support[0]
+            + cell("UnitTypes", unit::COMMANDO) * side.support[1]
+            + cell("UnitTypes", unit::HACKER) * side.support[2]
+            - cell("UnitTypes", unit::COMMAND_CENTER) * foe.support[3];
+        v += support.max(0);
+    }
+    // An unsigned multiply and divide in the original.
+    (v * side.share).max(0) / 100
+}
+
 /// The planet is the attacker's (`+0xa0` = 99).
 pub const CONQUERED: i64 = 99;
 /// The invasion is thrown off (-99).
@@ -1036,6 +1102,59 @@ mod tests {
         assert_eq!(owners, [1, 1, 2, 2, 2]);
         transfer_regions(&mut owners, 2, 2, 0);
         assert_eq!(owners, [2; 5]);
+    }
+
+    #[test]
+    fn battle_stats_scale_by_share() {
+        use moo3_data::rules::ground::{stat, GroundRow, GroundTable};
+        let row = |name: &str, at: usize, v: f64| {
+            let mut stats = [0.0; 18];
+            stats[at] = v;
+            GroundRow {
+                name: name.into(),
+                stats,
+                ..Default::default()
+            }
+        };
+        let mut types: Vec<GroundRow> = (0..10).map(|i| row(&i.to_string(), 0, 0.0)).collect();
+        types[unit::PSYOPS] = row("PsyOps", stat::ACCURACY, 5.0);
+        types[unit::COMMAND_CENTER] = row("CommandCenter", stat::ACCURACY, 2.0);
+        let rules = moo3_data::rules::GroundRules {
+            tables: vec![
+                GroundTable {
+                    name: "UnitTypes".into(),
+                    rows: types,
+                },
+                GroundTable {
+                    name: "SpecialAttacks".into(),
+                    rows: vec![row("Nuclear", stat::ACCURACY, 10.0)],
+                },
+            ],
+            ..Default::default()
+        };
+        let side = BattleSide {
+            share: 150,
+            special: [true, false, false],
+            support: [2, 0, 0, 0],
+        };
+        let foe = BattleSide {
+            share: 50,
+            special: [false; 3],
+            support: [0, 0, 0, 1],
+        };
+        // (20 + 10 nuclear + 2 x 5 psyops - 1 x 2 command centre) x 150%.
+        assert_eq!(
+            battle_stat(&rules, 20, stat::ACCURACY, &side, &foe, false),
+            57
+        );
+        // Shielded foes stop the special attack.
+        assert_eq!(
+            battle_stat(&rules, 20, stat::ACCURACY, &side, &foe, true),
+            42
+        );
+        // Evade gets no support, and hits nothing at all.
+        assert_eq!(battle_stat(&rules, 20, stat::EVADE, &side, &foe, true), 30);
+        assert_eq!(battle_stat(&rules, 20, stat::HITS, &side, &foe, false), 20);
     }
 
     #[test]
