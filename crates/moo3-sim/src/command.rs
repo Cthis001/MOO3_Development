@@ -138,6 +138,17 @@ pub enum Command {
     /// Delete one of the issuer's designs (order 52). Its index stays
     /// taken, so later designs keep theirs.
     DeleteDesign { design: u16 },
+    /// Send empire `to` a message (order 90): `kind` is its
+    /// `ForeignRelations` row and `emphasis` its `EmphasisModifiers` row
+    /// (`Beg` 0 to `Demand` 6). For a declaration of war, `justified` says
+    /// the issuer has cause. Only pronouncements (kinds 1 to 14) can be
+    /// sent so far. The receiver reads it in this turn's diplomacy step.
+    SendMessage {
+        to: EmpireId,
+        kind: u8,
+        emphasis: u8,
+        justified: bool,
+    },
 }
 
 impl Command {
@@ -161,6 +172,7 @@ impl Command {
             Self::GroundPlan { .. } => 17,
             Self::RecruitTroops { .. } => 15,
             Self::GarrisonTroops { .. } => 14,
+            Self::SendMessage { .. } => 18,
         }
     }
 }
@@ -278,6 +290,17 @@ impl CommandBuffer {
                     w.extend(task_force.0.to_le_bytes());
                     w.extend(star.0.to_le_bytes());
                     w.push(*orbit);
+                }
+                Command::SendMessage {
+                    to,
+                    kind,
+                    emphasis,
+                    justified,
+                } => {
+                    w.extend(to.0.to_le_bytes());
+                    w.push(*kind);
+                    w.push(*emphasis);
+                    w.push(u8::from(*justified));
                 }
                 Command::GroundPlan { star, orbit, plan } => {
                     w.extend(star.0.to_le_bytes());
@@ -401,6 +424,12 @@ impl CommandBuffer {
                     orbit: r.u8()?,
                     design: r.u16()?,
                     count: r.u8()?,
+                },
+                18 => Command::SendMessage {
+                    to: EmpireId(r.u32()?),
+                    kind: r.u8()?,
+                    emphasis: r.u8()?,
+                    justified: r.u8()? != 0,
                 },
                 17 => Command::GroundPlan {
                     star: StarId(r.u32()?),
@@ -624,6 +653,12 @@ mod tests {
             star: StarId(9),
             orbit: 2,
             units: vec![],
+        })
+        .push(Command::SendMessage {
+            to: EmpireId(2),
+            kind: 14,
+            emphasis: 3,
+            justified: true,
         });
         b
     }

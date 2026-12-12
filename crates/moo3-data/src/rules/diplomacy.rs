@@ -1,6 +1,7 @@
 //! `BaseRelations.txt`: how empires feel about each other before anything
 //! happens between them, and the constants that move those feelings each
-//! turn. The original loads it in `0x5bf110`; see
+//! turn; `ForeignRelations.txt`: the messages empires send each other.
+//! The original loads both in `0x5bf110`; see
 //! `docs/reverse-engineering/diplomacy.md`.
 //!
 //! The original reads these tables by position (column, then row), not by
@@ -11,8 +12,13 @@
 
 use super::RuleSet;
 use crate::error::Result;
+use crate::modifier::{parse_one, Modifier};
 
 pub const FILE: &str = "BaseRelations";
+pub const FOREIGN_FILE: &str = "ForeignRelations";
+/// Kinds of message (`ForeignRelations` rows, `EstablishEmbassy` to
+/// `Exhange Items`).
+pub const MESSAGE_KINDS: usize = 34;
 
 /// Species families in `SpeciesBaseRel` (the original reads 21 by 21; the
 /// sheet has 20, the rest read as 0).
@@ -22,7 +28,49 @@ pub const GOVERNMENTS: usize = 11;
 /// Bands of the relation bar and of casus belli, `Feud` to `Solidarity`.
 pub const BANDS: usize = 17;
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+/// One kind of message (a `ForeignRelations` row, `0x40` bytes at
+/// `0x9d91f4`).
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct MessageRules {
+    /// The row heading, e.g. `Declare War`.
+    pub name: String,
+    /// `CRMinAsk`, `CRMaxAsk`: the relation within which an empire asks.
+    pub cr_min_ask: i64,
+    pub cr_max_ask: i64,
+    /// `CBMinAsk`, `CBMaxAsk`: the casus belli within which it asks.
+    pub cb_min_ask: i64,
+    pub cb_max_ask: i64,
+    /// `AskingCheck`.
+    pub asking_check: i64,
+    /// `LottryWt`: how likely the AI is to pick this message.
+    pub lottery: i64,
+    /// `MaxRefuse`, `MaxNoAns`, `MaxStall`, `MaxCounter`: the reply roll's
+    /// bands.
+    pub max_refuse: i64,
+    pub max_no_answer: i64,
+    pub max_stall: i64,
+    pub max_counter: i64,
+    /// `OfferMods`: applied when the message is sent.
+    pub offer: Vec<Modifier>,
+    /// `ReceiveMods`: applied to the empire that receives it.
+    pub receive: Vec<Modifier>,
+    /// `AcceptMods`: applied when it is accepted.
+    pub accept: Vec<Modifier>,
+    /// `OngoingMods`: applied each turn while it is in force.
+    pub ongoing: Vec<Modifier>,
+}
+
+/// A `DeclareWarChecks` row: when the AI may declare war.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct WarCheck {
+    pub cb_min: i64,
+    pub cb_max: i64,
+    pub asking_check: i64,
+    /// `FailMods`: applied when the check fails.
+    pub fail: Vec<Modifier>,
+}
+
+#[derive(Debug, Clone, PartialEq)]
 pub struct DiplomacyRules {
     /// `SpeciesBaseRel`, `[column][row]`: the relation an empire of the
     /// column's species family starts with towards one of the row's.
@@ -39,6 +87,15 @@ pub struct DiplomacyRules {
     pub pre_lapse: i64,
     /// `LapseParams` `PostLapse`: the war counter after a lapse.
     pub post_lapse: i64,
+    /// `ForeignRelations`, one per kind of message.
+    pub messages: Vec<MessageRules>,
+    /// `OathBreaker`: `Standard`, then `Justified`. Applied every turn to
+    /// an empire that declared war, by how it did.
+    pub oath_breaker: [Vec<Modifier>; 2],
+    /// `DeclareWarChecks`: `Goaded` to `MeansWarCount`.
+    pub war_checks: Vec<WarCheck>,
+    /// `EmphasisModifiers` `BaseValue`: `Beg` to `Demand`.
+    pub emphasis: [i64; 7],
 }
 
 impl Default for DiplomacyRules {
@@ -51,6 +108,10 @@ impl Default for DiplomacyRules {
             gravitation: [0; 10],
             pre_lapse: 0,
             post_lapse: 0,
+            messages: vec![MessageRules::default(); MESSAGE_KINDS],
+            oath_breaker: [Vec::new(), Vec::new()],
+            war_checks: vec![WarCheck::default(); 6],
+            emphasis: [0; 7],
         }
     }
 }
@@ -87,9 +148,79 @@ fn cell(table: &crate::sheet::Table, column: usize, row: usize) -> i64 {
         .map_or(0, |c| atoi(c))
 }
 
-/// The file is optional: without it every value is 0.
+/// A modifier list cell. As in the original (`0x418960`), an item that
+/// does not parse is skipped and the rest kept.
+pub fn modifiers(cell: &str) -> Vec<Modifier> {
+    cell.split(',')
+        .map(str::trim)
+        .filter(|i| !i.is_empty())
+        .filter_map(|i| parse_one(i).ok())
+        .collect()
+}
+
+fn text(table: &crate::sheet::Table, column: usize, row: usize) -> &str {
+    table
+        .rows
+        .get(row)
+        .and_then(|r| r.cells.get(column))
+        .map_or("", String::as_str)
+}
+
+/// `ForeignRelations.txt`. Its main table is read by column heading and
+/// row position; the small tables by position.
+fn load_foreign(set: &RuleSet, d: &mut DiplomacyRules) {
+    let Some(sheet) = set.sheet(FOREIGN_FILE) else {
+        return;
+    };
+    if let Some(t) = sheet.table("ForeignRelations") {
+        let col = |h: &str| t.column(h);
+        let num = |h: &str, row: usize| col(h).map_or(0, |c| cell(t, c, row));
+        let list =
+            |h: &str, row: usize| col(h).map_or_else(Vec::new, |c| modifiers(text(t, c, row)));
+        for (row, m) in d.messages.iter_mut().enumerate() {
+            *m = MessageRules {
+                name: t.rows.get(row).map_or_else(String::new, |r| r.key.clone()),
+                cr_min_ask: num("CRMinAsk", row),
+                cr_max_ask: num("CRMaxAsk", row),
+                cb_min_ask: num("CBMinAsk", row),
+                cb_max_ask: num("CBMaxAsk", row),
+                asking_check: num("AskingCheck", row),
+                lottery: num("LottryWt", row),
+                max_refuse: num("MaxRefuse", row),
+                max_no_answer: num("MaxNoAns", row),
+                max_stall: num("MaxStall", row),
+                max_counter: num("MaxCounter", row),
+                offer: list("OfferMods", row),
+                receive: list("ReceiveMods", row),
+                accept: list("AcceptMods", row),
+                ongoing: list("OngoingMods", row),
+            };
+        }
+    }
+    if let Some(t) = sheet.table("OathBreaker") {
+        d.oath_breaker = [modifiers(text(t, 0, 0)), modifiers(text(t, 1, 0))];
+    }
+    if let Some(t) = sheet.table("DeclareWarChecks") {
+        for (row, w) in d.war_checks.iter_mut().enumerate() {
+            *w = WarCheck {
+                cb_min: cell(t, 0, row),
+                cb_max: cell(t, 1, row),
+                asking_check: cell(t, 2, row),
+                fail: modifiers(text(t, 3, row)),
+            };
+        }
+    }
+    if let Some(t) = sheet.table("EmphasisModifiers") {
+        for (row, v) in d.emphasis.iter_mut().enumerate() {
+            *v = cell(t, 0, row);
+        }
+    }
+}
+
+/// The files are optional: without them every value is 0.
 pub fn load(set: &RuleSet) -> Result<DiplomacyRules> {
     let mut d = DiplomacyRules::default();
+    load_foreign(set, &mut d);
     let Some(sheet) = set.sheet(FILE) else {
         return Ok(d);
     };
@@ -165,5 +296,29 @@ mod tests {
         assert_eq!(d.species[1][0], 2);
         assert_eq!(d.species[20][20], 0);
         assert_eq!((d.pre_lapse, d.post_lapse), (4, 5));
+    }
+
+    #[test]
+    fn messages_read_by_heading() {
+        let text = "TableStart\tForeignRelations\n\
+                    ColumnHeadingsStart\tUnicode\tCRMinAsk\tOfferMods\tReceiveMods\n\
+                    RowHeadingsStart\n\
+                    Hello\tDPHello\t-5\t\"DiploPts+=(-3:2), MeansWar+=1, bad\"\tCRDipGone+=-30\n\
+                    TableEnd\n\
+                    TableStart\tOathBreaker\n\
+                    ColumnHeadingsStart\tStandard\tJustified\n\
+                    RowHeadingsStart\n\
+                    Penalty\tBaseCore+=-5\tBaseCore+=-3\n\
+                    TableEnd\n";
+        let mut set = RuleSet::default();
+        set.insert(Spreadsheet::parse_str(FOREIGN_FILE, text).unwrap());
+        let d = load(&set).unwrap();
+        let m = &d.messages[0];
+        assert_eq!(m.name, "Hello");
+        assert_eq!(m.cr_min_ask, -5);
+        assert_eq!(m.offer.len(), 2);
+        assert_eq!(m.receive[0].tag, "CRDipGone");
+        assert_eq!(d.messages[1], MessageRules::default());
+        assert_eq!(d.oath_breaker[1].len(), 1);
     }
 }

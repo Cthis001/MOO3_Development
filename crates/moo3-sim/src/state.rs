@@ -654,10 +654,41 @@ impl GameState {
                 | Command::RecruitTroops { .. }
                 | Command::Bombard { .. }
                 | Command::GroundPlan { .. }
+                | Command::SendMessage { .. }
                 | Command::BuildShips { .. }
                 | Command::AddDesign { .. }
                 | Command::DeleteDesign { .. },
             ) => Err(Rejection::NotAllowed),
+            (
+                Issuer::Empire(id),
+                Command::SendMessage {
+                    to,
+                    kind,
+                    emphasis,
+                    justified,
+                },
+            ) => {
+                if !crate::diplomacy::PRONOUNCEMENTS.contains(kind) {
+                    return Err(Rejection::Invalid(format!(
+                        "message kind {kind} cannot be sent yet"
+                    )));
+                }
+                if *emphasis > 6 {
+                    return Err(Rejection::Invalid(format!("no emphasis {emphasis}")));
+                }
+                self.empire(*to)
+                    .filter(|e| e.alive)
+                    .ok_or(Rejection::NoSuchEmpire(*to))?;
+                self.diplomacy
+                    .send(crate::diplomacy::Message {
+                        kind: *kind,
+                        from: id,
+                        to: *to,
+                        emphasis: *emphasis,
+                        justified: *justified,
+                    })
+                    .map_err(Rejection::Invalid)
+            }
             (Issuer::Empire(id), Command::GroundPlan { star, orbit, plan }) => {
                 let p = usize::from(*plan);
                 if !crate::ground::plan_allowed(p, true) && !crate::ground::plan_allowed(p, false) {

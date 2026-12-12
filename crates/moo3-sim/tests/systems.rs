@@ -1792,7 +1792,7 @@ fn real_ground_battle() {
 #[test]
 fn real_empires_meet() {
     use moo3_sim::diplomacy::Stance;
-    use moo3_sim::{Controller, EmpireSetup, GameState};
+    use moo3_sim::{Command, CommandBuffer, Controller, EmpireSetup, GameState, Issuer};
     let Some(install) = moo3_data::Install::from_env() else {
         eprintln!("skipped: set MOO3_INSTALL_DIR to a Master of Orion 3 install to run");
         return;
@@ -1859,4 +1859,41 @@ fn real_empires_meet() {
     }
     let r = s.diplomacy.relation(me, them).unwrap();
     assert!((-200..=200).contains(&r.relation));
+
+    // The message tables.
+    let war = &d.messages[moo3_sim::diplomacy::DECLARE_WAR as usize];
+    assert_eq!(war.name, "Declare War");
+    assert_eq!((war.lottery, war.cb_max_ask), (100_000, -136));
+    assert_eq!(war.offer.len(), 2);
+    assert_eq!(war.receive.len(), 6);
+    assert_eq!(d.messages[16].accept.len(), 2, "Cease Fire");
+    assert_eq!(d.oath_breaker[0].len(), 3);
+    assert_eq!(d.war_checks[1].asking_check, 50);
+    assert_eq!(d.emphasis, [60, 30, 10, 5, 10, 30, 60]);
+
+    // Declaring war.
+    let before = s.diplomacy.relation(me, them).unwrap().relation;
+    let mut b = CommandBuffer::new(Issuer::Empire(them), s.turn);
+    b.push(Command::SendMessage {
+        to: me,
+        kind: moo3_sim::diplomacy::DECLARE_WAR,
+        emphasis: 3,
+        justified: false,
+    })
+    .push(Command::SendMessage {
+        to: me,
+        kind: 20,
+        emphasis: 3,
+        justified: false,
+    });
+    let report = s.advance(&[b]);
+    assert_eq!(report.rejected.len(), 1, "{:?}", report.rejected);
+    let r = s.diplomacy.relation(me, them).unwrap();
+    assert_eq!(r.stance, Stance::War);
+    assert_eq!(
+        r.side(them).unwrap().flags,
+        moo3_sim::diplomacy::DECLARED_WAR
+    );
+    assert!(r.relation < before, "{} {}", r.relation, before);
+    assert!(s.diplomacy.hostile(me, them));
 }

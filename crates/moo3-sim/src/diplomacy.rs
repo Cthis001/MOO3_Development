@@ -8,15 +8,18 @@
 //! it drifts back to (`+0x12`), and one block for each side's own view of
 //! the other (`+0x40` for the lower id, `+0xd0` for the higher).
 //!
-//! Treaties, proposals and the messages between empires are not ported
-//! yet, so the stance only moves between "no treaty" and war.
+//! Empires send each other messages ([`Message`]). Pronouncements
+//! (warnings, threats, declaring war and the like) are ported; proposals,
+//! their replies and treaties are not yet, so the stance only moves
+//! between enforced peace, "no treaty" and war.
 
 use moo3_core::hash::{StableHash, StateHasher};
 use moo3_core::rng::GameRng;
 use moo3_core::{EmpireId, Fixed, StarId};
+use moo3_data::modifier::{Modifier, Op, Value};
 use moo3_data::rules::DiplomacyRules;
 
-use crate::modifiers::{Modifiers, Tag};
+use crate::modifiers::{fixed_from_f64, Modifiers, Tag};
 
 /// A pair's stance (`+8`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -70,6 +73,38 @@ pub struct Side {
     /// Set each turn when diplomacy has broken down (`+0x20`): the
     /// `CRDipGon` reaction plus the attitude is below -100.
     pub gave_up: bool,
+    /// Flags (`+0x28`): [`DECLARED_WAR`], [`DECLARED_JUSTIFIED_WAR`] and
+    /// others not ported yet. Cleared when contact is lost.
+    pub flags: u32,
+    /// Messages from the other empire waiting to be read (`+0x5c`).
+    pub inbox: Vec<Message>,
+}
+
+/// [`Side::flags`]: this empire declared war without cause; `OathBreaker`
+/// `Standard` applies to it every turn.
+pub const DECLARED_WAR: u32 = 0x20;
+/// [`Side::flags`]: this empire declared war with cause; `OathBreaker`
+/// `Justified` applies to it every turn.
+pub const DECLARED_JUSTIFIED_WAR: u32 = 0x10;
+
+/// The `ForeignRelations` row of a declaration of war.
+pub const DECLARE_WAR: u8 = 14;
+/// Kinds of message that can be sent so far: the pronouncements,
+/// `Attaboy` to `Declare War`.
+pub const PRONOUNCEMENTS: std::ops::RangeInclusive<u8> = 1..=DECLARE_WAR;
+
+/// A message from one empire to another (`tDiplomaticMessage` and its
+/// subclasses): a `ForeignRelations` row, how strongly it is put, and for
+/// a declaration of war whether the sender had cause (`+0x4c`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Message {
+    pub kind: u8,
+    pub from: EmpireId,
+    pub to: EmpireId,
+    /// `EmphasisModifiers` row (`+4`), `Beg` 0 to `Demand` 6; 3 (`State`)
+    /// by default.
+    pub emphasis: u8,
+    pub justified: bool,
 }
 
 /// Core reaction tags, in [`Side::reactions`] order.
@@ -172,6 +207,23 @@ impl Diplomacy {
         }
     }
 
+    /// Send a message (order 90): it waits in the receiver's view of the
+    /// sender until the receiver's next turn. The two must have met.
+    pub fn send(&mut self, message: Message) -> Result<(), String> {
+        if message.from == message.to {
+            return Err("an empire cannot send itself a message".into());
+        }
+        let r = self.relation_mut(message.from, message.to).ok_or_else(|| {
+            format!(
+                "empire {} has not met empire {}",
+                message.from.0, message.to.0
+            )
+        })?;
+        let i = usize::from(message.to != r.empires.0);
+        r.sides[i].inbox.push(message);
+        Ok(())
+    }
+
     /// Whether `a` has seen `b`.
     pub fn has_seen(&self, a: EmpireId, b: EmpireId) -> bool {
         self.seen
@@ -206,6 +258,15 @@ impl StableHash for Side {
             h.i64(i64::from(*v));
         }
         h.bool(self.gave_up);
+        h.u32(self.flags);
+        h.u64(self.inbox.len() as u64);
+        for m in &self.inbox {
+            h.u8(m.kind);
+            h.value(&m.from);
+            h.value(&m.to);
+            h.u8(m.emphasis);
+            h.bool(m.justified);
+        }
     }
 }
 
@@ -424,6 +485,8 @@ pub fn lose_contact(diplomacy: &mut Diplomacy, a: EmpireId, b: EmpireId) {
     r.stance = Stance::Neutral;
     for s in &mut r.sides {
         s.casus_belli = 0;
+        s.flags = 0;
+        s.inbox.clear();
     }
     r.contact = 0;
 }
@@ -528,10 +591,197 @@ pub fn relation_turn(
         drift(rules, rng, &mut r.relation, &mut r.change, base);
     }
     let _ = expired;
-    let relation = r.relation;
-    let contact = r.contact;
-    for (side, party) in r.sides.iter_mut().zip([lo, hi]) {
-        side_turn(side, party, relation, contact);
+    for (i, (party, other)) in [(lo, hi), (hi, lo)].into_iter().enumerate() {
+        read_messages(r, i, rules, party, other, rng);
+        let flags = r.sides[i].flags;
+        let list = if flags & DECLARED_WAR != 0 {
+            Some(&rules.oath_breaker[0])
+        } else if flags & DECLARED_JUSTIFIED_WAR != 0 {
+            Some(&rules.oath_breaker[1])
+        } else {
+            None
+        };
+        if let Some(list) = list {
+            for m in list {
+                let m = roll(m, rng);
+                relation_modifier(r, party, other, &m);
+            }
+        }
+        let relation = r.relation;
+        let contact = r.contact;
+        side_turn(&mut r.sides[i], party, relation, contact);
+    }
+}
+
+/// A modifier with its value rolled (`0x418560`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Rolled {
+    pub tag: Tag,
+    pub op: Op,
+    pub value: Fixed,
+}
+
+/// Roll a modifier's value (`0x418560`): a range `(low:high)` is scaled
+/// to whole numbers by its decimals, rolled with the high end left out,
+/// and scaled back.
+pub fn roll(m: &Modifier, rng: &mut GameRng) -> Rolled {
+    let value = match m.value {
+        Value::Number(v) => fixed_from_f64(v),
+        Value::Range(a, b) => {
+            let mut scale = 1i64;
+            while scale < 10_000
+                && ((a * scale as f64).fract() != 0.0 || (b * scale as f64).fract() != 0.0)
+            {
+                scale *= 10;
+            }
+            let lo = (a * scale as f64) as i64;
+            let hi = (b * scale as f64) as i64;
+            Fixed::from_int(rng.range_i64(lo, hi)).div_int(scale)
+        }
+    };
+    Rolled {
+        tag: Tag::new(&m.tag),
+        op: m.op,
+        value,
+    }
+}
+
+/// `0x5b1fa0`: apply a modifier to the relation between `a` and `b`.
+/// `DiploPts` changes the relation ([`diplomacy_points`]); `EnfPeace`
+/// imposes that many turns of enforced peace if more than are left;
+/// `TradeAmt` (`*=`) scales trade, which is not ported; anything else
+/// goes to `a`'s view of `b` ([`side_modifier`]).
+pub fn relation_modifier(r: &mut Relation, a: &Party, b: &Party, m: &Rolled) {
+    if m.tag == Tag::new("DiploPts") {
+        diplomacy_points(r, m.value, &a.mods, &b.mods);
+    } else if m.tag == Tag::new("EnfPeace") {
+        let turns = m.value.trunc() as i32;
+        if r.peace_turns < turns {
+            r.peace_turns = turns;
+            r.stance = Stance::EnforcedPeace;
+        }
+    } else if m.tag == Tag::new("TradeAmt") {
+    } else if let Some(i) = side_index(r, a.id) {
+        side_modifier(&mut r.sides[i], &a.mods, m);
+    }
+}
+
+fn side_index(r: &Relation, e: EmpireId) -> Option<usize> {
+    if e == r.empires.0 {
+        Some(0)
+    } else if e == r.empires.1 {
+        Some(1)
+    } else {
+        None
+    }
+}
+
+/// `0x5b4b50`: apply a modifier to one empire's view of another. Only
+/// `+=` counts. The core reactions, `BaseCore` and `MeansWar` (never
+/// below 0) add the value; `CasusBel` is damped like [`diplomacy_points`]
+/// (with `owner`'s `PositvCB` multiplier on gains) and held to -200 to
+/// 200. Other tags have no effect (the original logs them).
+pub fn side_modifier(s: &mut Side, owner: &Modifiers, m: &Rolled) {
+    if m.op != Op::Add {
+        return;
+    }
+    let v = m.value.trunc() as i32;
+    let reaction = REACTIONS.iter().position(|t| Tag::new(t) == m.tag);
+    if let Some(i) = reaction {
+        s.reactions[i] += v;
+    } else if m.tag == Tag::new("BaseCore") {
+        s.base_core += v;
+    } else if m.tag == Tag::new("MeansWar") {
+        s.means_war = (s.means_war + v).max(0);
+    } else if m.tag == Tag::new("CasusBel") {
+        let mut v = m.value;
+        let cb = s.casus_belli as i16 as u16;
+        if v > Fixed::ZERO {
+            if cb >= 0x86 {
+                v = v.div_int(3);
+            } else if cb > 0x42 {
+                v = (v * Fixed::from_int(2)).div_int(3);
+            }
+            v = v * owner.mul(Tag::new("PositvCB"));
+        } else if v < Fixed::ZERO {
+            if cb < 0xff7b {
+                v = v.div_int(3);
+            } else if cb < 0xffbe {
+                v = (v * Fixed::from_int(2)).div_int(3);
+            } else {
+                v = v * Fixed::from_int(2);
+            }
+        }
+        let now = Fixed::from_int(i64::from(s.casus_belli));
+        if now + v > Fixed::from_int(200) {
+            v = Fixed::from_int(200 - i64::from(s.casus_belli));
+        } else if now + v < Fixed::from_int(-200) {
+            v = Fixed::from_int(-200 - i64::from(s.casus_belli));
+        }
+        let d = v.trunc() as i32;
+        s.casus_belli += d;
+        s.casus_belli_change += d;
+    }
+}
+
+/// `0x5b34a0`: war. The stance becomes war, the war and peace counters
+/// go to 0, and treaties end (none are ported yet).
+pub fn start_war(r: &mut Relation) {
+    r.stance = Stance::War;
+    r.war_turns = 0;
+    r.peace_turns = 0;
+    for s in &mut r.sides {
+        s.flags &= !0xc;
+    }
+}
+
+/// The messages part of a side's turn (`0x5b3a20`): side `i` reads what
+/// the other empire sent. Each message's modifier lists are rolled
+/// (`tDiplomaticMessage` slot 0: offer, receive, accept, ongoing); its
+/// `OfferMods` apply to the sender (`DiploPts` to the relation, the rest
+/// to the sender's view); a declaration of war marks the sender (cause
+/// or none) and starts the war; every pronouncement costs each of the
+/// receiver's core reactions 10; then its `ReceiveMods` apply to the
+/// receiver's view (straight to the view, so `DiploPts` there does
+/// nothing).
+fn read_messages(
+    r: &mut Relation,
+    i: usize,
+    rules: &DiplomacyRules,
+    me: &Party,
+    sender: &Party,
+    rng: &mut GameRng,
+) {
+    let inbox = std::mem::take(&mut r.sides[i].inbox);
+    for m in inbox {
+        let Some(kind) = rules.messages.get(usize::from(m.kind)) else {
+            continue;
+        };
+        let mut lists: Vec<Vec<Rolled>> = Vec::with_capacity(4);
+        for list in [&kind.offer, &kind.receive, &kind.accept, &kind.ongoing] {
+            lists.push(list.iter().map(|x| roll(x, rng)).collect());
+        }
+        for x in &lists[0] {
+            if x.tag == Tag::new("DiploPts") {
+                diplomacy_points(r, x.value, &sender.mods, &me.mods);
+            } else {
+                side_modifier(&mut r.sides[1 - i], &sender.mods, x);
+            }
+        }
+        if m.kind == DECLARE_WAR {
+            r.sides[1 - i].flags |= if m.justified {
+                DECLARED_JUSTIFIED_WAR
+            } else {
+                DECLARED_WAR
+            };
+            start_war(r);
+        }
+        for v in &mut r.sides[i].reactions {
+            *v -= 10;
+        }
+        for x in &lists[1] {
+            side_modifier(&mut r.sides[i], &me.mods, x);
+        }
     }
 }
 
@@ -847,5 +1097,122 @@ mod tests {
         // 40 below -200 comes off the casus belli.
         assert_eq!(s.casus_belli, -40);
         assert!(s.gave_up);
+    }
+
+    fn rolled(tag: &str, op: Op, v: i64) -> Rolled {
+        Rolled {
+            tag: Tag::new(tag),
+            op,
+            value: Fixed::from_int(v),
+        }
+    }
+
+    #[test]
+    fn ranges_roll_without_their_high_end() {
+        let mut rng = GameRng::new(3);
+        let m = moo3_data::modifier::parse_one("DiploPts+=(-3:-1)").unwrap();
+        let mut seen = [false; 2];
+        for _ in 0..200 {
+            let v = roll(&m, &mut rng).value.trunc();
+            assert!((-3..-1).contains(&v), "{v}");
+            seen[(v + 3) as usize] = true;
+        }
+        assert_eq!(seen, [true, true]);
+        let half = moo3_data::modifier::parse_one("X+=(0.5:1)").unwrap();
+        for _ in 0..50 {
+            let v = roll(&half, &mut rng).value;
+            assert!(v >= Fixed::from_ratio(1, 2).unwrap() && v < Fixed::ONE);
+        }
+    }
+
+    #[test]
+    fn side_modifiers_count_only_additions() {
+        let mut s = Side::default();
+        let none = Modifiers::default();
+        side_modifier(&mut s, &none, &rolled("CRDipGone", Op::Add, -30));
+        side_modifier(&mut s, &none, &rolled("CRTreaty", Op::Sub, 20));
+        side_modifier(&mut s, &none, &rolled("MeansWar", Op::Add, -3));
+        side_modifier(&mut s, &none, &rolled("BaseCore", Op::Add, -5));
+        assert_eq!(s.reactions, [0, 0, 0, 0, -30, 0]);
+        assert_eq!((s.means_war, s.base_core), (0, -5));
+        // Casus belli is damped by how far it already is.
+        let cases = [
+            (0, 30, 30),
+            (100, 30, 20),
+            (150, 30, 10),
+            (-10, 30, 10),
+            (0, -30, -10),
+            (-100, -30, -20),
+            (-50, -30, -60),
+            (-190, -30, -10),
+            (195, 30, 5),
+        ];
+        for (cb, v, want) in cases {
+            let mut s = Side {
+                casus_belli: cb,
+                ..Default::default()
+            };
+            side_modifier(&mut s, &none, &rolled("CasusBel", Op::Add, v));
+            assert_eq!(s.casus_belli - cb, want, "{cb} {v}");
+            assert_eq!(s.casus_belli_change, want);
+        }
+    }
+
+    #[test]
+    fn declaring_war() {
+        let mut r = rules();
+        r.messages[usize::from(DECLARE_WAR)] = moo3_data::rules::diplomacy::MessageRules {
+            offer: moo3_data::rules::diplomacy::modifiers("DiploPts+=(-30:-29), MeansWar+=1"),
+            receive: moo3_data::rules::diplomacy::modifiers("CRTreaty+=-75"),
+            ..Default::default()
+        };
+        r.oath_breaker = [
+            moo3_data::rules::diplomacy::modifiers("BaseCore+=-5"),
+            moo3_data::rules::diplomacy::modifiers("BaseCore+=-3"),
+        ];
+        let (a, b) = (party(0, 0, 0), party(1, 0, 0));
+        let mut d = Diplomacy::default();
+        assert!(d
+            .send(Message {
+                kind: DECLARE_WAR,
+                from: b.id,
+                to: a.id,
+                emphasis: 3,
+                justified: false,
+            })
+            .is_err());
+        establish(&mut d, &r, &a, &b, 1);
+        d.relations[0].relation = 0;
+        d.relations[0].base = 0;
+        d.send(Message {
+            kind: DECLARE_WAR,
+            from: b.id,
+            to: a.id,
+            emphasis: 3,
+            justified: false,
+        })
+        .unwrap();
+        assert_eq!(d.relations[0].sides[0].inbox.len(), 1);
+        let mut rng = GameRng::new(1);
+        let rel = &mut d.relations[0];
+        relation_turn(rel, &r, &a, &b, &mut rng);
+        assert_eq!(rel.stance, Stance::War);
+        assert!(rel.sides[0].inbox.is_empty());
+        // The receiver's reactions: -10 for the message, -75 received,
+        // then 10 back.
+        assert_eq!(rel.sides[0].reactions[0], -75);
+        // The sender: marked, means war (reset by the war next turn), and
+        // the oath breaker's toll in its own turn.
+        assert_eq!(rel.sides[1].flags, DECLARED_WAR);
+        assert_eq!(rel.sides[1].means_war, 1);
+        assert_eq!(rel.sides[1].base_core, -5);
+        // -30 damped to -10 at 0, then the drift.
+        assert!(rel.relation < -3, "{}", rel.relation);
+        relation_turn(rel, &r, &a, &b, &mut rng);
+        assert_eq!(rel.sides[1].base_core, -10);
+        assert_eq!(rel.war_turns, 0);
+        assert_eq!(rel.sides[1].means_war, 0);
+        lose_contact(&mut d, a.id, b.id);
+        assert_eq!(d.relations[0].sides[1].flags, 0);
     }
 }

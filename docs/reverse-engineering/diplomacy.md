@@ -44,7 +44,11 @@ A side block:
 | `+0x2c` | "This means war" count (`MeansWar` modifiers from messages, never below 0) |
 | `+0x2e` | The count at which the empire is ready to declare war |
 | `+0x3a` on | War losses: troops, hulls, population, planet value, planets (`WarLossValues`) |
-| `+0x50`/`+0x54` | Per-message-type slots, used by orders 88 and 89 |
+| `+0x24` | Set to -1 when the empire sends a pronouncement |
+| `+0x28` | Flags: `0x20` declared war without cause, `0x10` with cause (both cleared only when contact is lost, or on loading a game) |
+| `+0x50`/`+0x54` | Messages already read, which orders 88 and 89 answer by index |
+| `+0x5c`/`+0x60` | Messages from the other empire, read in this side's next turn |
+| `+0x64` | The kind of message this empire last sent the other |
 
 ### Hostility
 
@@ -178,11 +182,11 @@ during the systems' and empires' own turns.
       proposal of each kind.
    2. The local player hears that enforced peace is expiring (three turns
       left) or has expired.
-   3. The side's outgoing messages are handled: a broken treaty or trade
-      agreement or a declaration of war (result 8) costs every core
-      reaction 10. (Messages are the next pass.)
-   4. Two flags of the side (`+0x28`, `0x20` and `0x10`) apply a modifier
-      list.
+   3. The side reads the messages the other empire sent it (below).
+   4. If this empire declared war, `OathBreaker` applies: `Standard`
+      (flag `0x20`) or `Justified` (`0x10`), rolled again and applied
+      every turn through `0x5b1fa0` (this empire first), until contact is
+      lost.
    5. War losses: troops x 2, hulls x 1, population x 4, planet value x
       0.01 and planets x 4 (`WarLossValues`), summed; when above 0 its
       square root, times `VictimMult` 1.5, raises the side's casus belli
@@ -229,7 +233,101 @@ the other core reactions, `BaseCore`, `CasusBel` damped like `DiploPts`
 and multiplied by `PositvCB`, `MeansWar`), which logs what it does not
 know.
 
+## Pass 45: messages and declaring war
+
+### Messages
+
+Each `ForeignRelations` row is a kind of message (`tDiplomaticMessage`,
+vtable `0x918174`, and its subclasses; the row is slot 10). `0x5b5a10`
+builds one from an order by its row: 1 to 13 are pronouncements
+(`tPronouncementMessage`, vtable `0x917e28`), 14 is `tDeclareWarMessage`
+(`0x917804`), 16 on are proposals (`tQuidProQuoMessage`, `0x9170ac`).
+Fields: `+4` emphasis (`EmphasisModifiers` row, 3 `State` by default),
+`+8` sender, `+9` receiver, `+0xc` the AI's interest (its `LottryWt` when
+its checks pass), `+0x10` status, `+0x14` the reply's emphasis, then four
+modifier lists, each rolled by slot 0 from the row's columns: `OfferMods`
+(`+0x18`), `ReceiveMods` (`+0x24`), `AcceptMods` (`+0x30`),
+`OngoingMods` (`+0x3c`). `+0x48` is a counter-offer, `+0x4c` (declaring
+war) whether the sender had cause. A plain message starts with status 8,
+"pronounced".
+
+Rolling a modifier (`0x418560`): `TAG op= value` or `TAG op= (low:high)`;
+an operator other than `+ - * / < >` reads as `=`. A range is scaled by
+ten to the power of the decimals written, rolled with
+`rng_range(low, high)` (so the high end is never rolled: `(4:9)` gives 4
+to 8) and scaled back. An item that does not parse is skipped. A tag
+longer than 8 characters keeps its first 8 (`CRDipGone` is `CRDipGon`).
+
+Order 90 (`0x5be2b0` sends it) carries the message; the relation puts it
+in the receiver's side list (`+0x5c`) and records the kind on the
+sender's (`+0x64`). Order 88 sets a read message's status and reply
+emphasis; order 89 attaches a counter-offer and sets status 3.
+
+### Reading messages
+
+In each side's turn (step 3 above), for every message in its list, in
+order:
+
+1. Slot 1. For a pronouncement: while the status is 8, each `OfferMods`
+   item applies, `DiploPts` to the relation (`0x5b1fa0`) and the rest to
+   the sender's side (`0x5b4b50`); the sender's side `+0x24` becomes -1.
+   A declaration of war then flags the sender's side (`0x10` with cause,
+   `0x20` without) and starts the war (`0x5b34a0`).
+2. With status 8, every core reaction of the receiver's side drops 10,
+   the proposal counter for that kind of message goes back to 0, and the
+   local player hears of a broken trade agreement (row 9), broken treaty
+   (10) or declaration of war (14). With status 0, 3 or 4 the local
+   player hears that an offer was declined, countered or accepted.
+3. Slot 2: with status 8, each `ReceiveMods` item applies to the
+   receiver's side through `0x5b4b50` directly, so a `DiploPts` among
+   them does nothing; otherwise reply emphasis 0, 5 and 6 set flags
+   `0x100`, `0x200` and `0x400` on the receiver's side. A declaration of
+   war's status then becomes 6.
+4. The message moves to the side's read list (`+0x50`).
+
+`0x5b34a0`, war: stance 3, the war counter 0, agreements (`+0x38`) and
+the treaty (`+0x30`) dropped, flags 4 and 8 of both sides cleared, and
+turns of enforced peace 0. If there was a message at `+0x2c`, it is
+dropped and `0x5befa0` applies `MoralOutrage` `EndEnforcedPeace` (halved
+with cause) to the declarer's relations with every empire, by Senate
+membership, when a game setting's percent roll passes.
+
+### Modifiers on a side
+
+`0x5b1fa0` hands anything but `DiploPts`, `EnfPeace` and `TradeAmt` to
+the side of the empire it is applied for. `0x5b4b50` counts only `+=`:
+`CRTreaty`, `CRPeaceT`, `CRTradeM`, `CRExchng`, `CRDipGon`, `CRLarges`
+and `BaseCore` add the value; `MeansWar` adds it and stops at 0;
+`CasusBel` is damped like `DiploPts` (gains times the side's empire's
+`PositvCB`) and held to -200 to 200, and is logged. Anything else is only
+logged.
+
+### The AI's side (later passes)
+
+Slot 6 is the AI's interest in sending a message: for a proposal
+(`0x5b74e0`) a roll of 1 to 100 plus the attitude (slot 5) plus some of
+the AI's modifiers, against `AskingCheck`; for a declaration of war
+(`0x5c8f50`) checks against the `DeclareWarChecks` rows using the
+receiver's casus belli, the stance and the "means war" count, where a
+failed check applies its `FailMods`. Slot 11 (`0x5b78d0`) is the reply:
+two rolls of 1 to 4 less 2 give a number 0 to 6; how far it is from the
+message's emphasis picks a `MissedByModifier` row that scales the
+emphasis's `EmphasisModifiers` value; a roll of 1 to 100 plus that plus
+slot 5 is compared with `MaxRefuse` (refuse, 0), `MaxNoAns` (no answer,
+1), `MaxStall` (stall, 2) and `MaxCounter` (counter, 3), and above that
+the offer is accepted (4). The AI's turn `0x6210b0` builds its possible
+messages (`0x5b6070`) and picks one by lottery.
+
+### What the port does
+
+`Command::SendMessage` (order 90) for kinds 1 to 14; the receiver reads
+it in the same turn's diplomacy step, as above, with the rolls drawn from
+the diplomacy stream when it is read (the original rolls when the
+message is made). Ranges are scaled by the decimals of the values, not of
+the text. `TradeAmt`, the read list, the reply flags, the notices and the
+moral outrage of ending enforced peace are not ported.
+
 ### Not ported yet
 
-Treaties, agreements and the messages that make them; war losses; the
+Proposals, replies and treaties; the AI's messages; war losses; the
 Senate's contact; the local player's notices; the empires' war counters.
