@@ -1,0 +1,6 @@
+TableStart	Weapon Basic Information
+ColumnHeadingsStart	FireDlay	Multfire	NearDamg	FarDamag	DmgDisSt	DmgDisEn	DmgDelta	MaxAccry	AccDisSt	AccDisEn	SystCost	UniSpace	ShldPen	ArmrPier	Visual	Type	Level	Weapon#	SizeFudge
+RowHeadingsStart
+Test Beam	2	1	10	2	1000	3000	8	0.75	1000	3000	4	9	1	0.5	1	Beam	1	0	1
+Test Slug	3	2	20	20	5000	5001	0	0.5	1000	5001	6	12	0.5	1	2	Mass	5	1	1.25
+TableEnd

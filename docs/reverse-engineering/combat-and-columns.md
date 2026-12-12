@@ -218,6 +218,32 @@ anywhere can look up, from leader stats (`LeadAbil`, `LeadLuck`) to farming
 | WeaponsTable | 1 of 1 | `0x4ae450` | - |
 
 
+## Combat sheets as loaded (5.1)
+
+`moo3_data::rules::combat` reads four sheets into `GameRules::combat`:
+
+* `WeaponsTable` (24 ship weapons): the twelve shared stats plus shield
+  penetration (`ShldPen`), type (`Beam`, `Plasma`, `Particle`, `Mass`),
+  tech level, index and a size fudge factor.
+* `MissileInfo` `Warheads` (10): the same stats and a size modifier. The
+  other blocks in that file are designers' notes, not tables.
+* `fighterweapons` `Weapons` (12): the same stats and the fighter-only
+  columns (`MaxShrnk`, `MinFactr`, `MinimSiz`, `ShieldDmg`, `HullDMod`,
+  `DamagCap`, `Fragilty`).
+* `SpaceCombat`: snapshot length, shield recharge time, the strength at
+  which a collapsed shield comes back on, the share of excess shield
+  damage that hits the generator, the maneuver modifiers (rear armor
+  save, masking and flanking accuracy), suppression modifiers by level
+  (unengaged, lightly engaged, under fire, stunned), crew quality
+  modifiers (Recruit 2.0 to Elite 0.5) and the AI's think and tracking
+  delays.
+
+Combat time is in microseconds: a snapshot is a million, one second. The
+original's combat is a real-time 3-D simulation (formations, maneuvering,
+missiles and fighters in flight, `tSCD_*` events). The multiplayer
+design ships auto-resolve first; how closely it can follow the original
+depends on decoding the round loop below.
+
 ## Open items
 
 - The shield soak formula: which of the hit's factors are weapon-type

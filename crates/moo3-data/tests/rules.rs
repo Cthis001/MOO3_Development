@@ -23,7 +23,7 @@ fn fixture_rules() -> RuleSet {
 #[test]
 fn loads_every_sheet_from_archive() {
     let rules = fixture_rules();
-    assert_eq!(rules.len(), 18);
+    assert_eq!(rules.len(), 22);
     assert!(rules.sheet("starlane").is_some());
     assert!(rules.sheet("StarLane.txt").is_some());
     let hab = rules.sheet("habitability").unwrap();
@@ -341,4 +341,37 @@ fn entourage_leaders() {
     assert_eq!(l.ability[1].weights[0], 6);
     // Diplomatic is the third government block, after the base column.
     assert_eq!(l.ability[1].weights[1 + 2 * 11 + 1], -9);
+}
+
+#[test]
+fn combat_rules() {
+    let c = fixture_rules().game_rules().unwrap().combat;
+    assert_eq!(c.weapons.len(), 2);
+    let slug = &c.weapons[1];
+    assert_eq!(slug.stats.name, "Test Slug");
+    assert_eq!(slug.kind, "Mass");
+    assert_eq!((slug.level, slug.index), (5, 1));
+    assert_eq!(slug.stats.multifire, 2.0);
+    assert_eq!(slug.stats.shield_penetration, 0.5);
+    assert_eq!(slug.size_fudge, 1.25);
+    assert_eq!(c.weapons[0].stats.armor_piercing, 0.5);
+    assert_eq!(c.warheads[0].stats.fire_delay, 40.0);
+    assert_eq!(c.warheads[0].size_mod, 0.5);
+    let f = &c.fighter_weapons[0];
+    assert_eq!(
+        (f.min_size, f.damage_capacity, f.fragility),
+        (5.0, 8.0, 16.0)
+    );
+    let k = &c.constants;
+    assert_eq!(k.snapshot_length, 500_000.0);
+    assert_eq!(k.shield_turns_back_on, 0.5);
+    assert_eq!(k.excess_to_generator, 0.25);
+    assert_eq!(k.flanking_accuracy, 1.5);
+    assert_eq!(k.suppression[1], ("Speed".into(), [0.0, 0.1, 0.3, 0.6]));
+    assert_eq!(
+        k.crew_quality,
+        [("Green".into(), 1.5), ("Seasoned".into(), 1.0)]
+    );
+    assert_eq!(k.delays[0].1.max, Some(2_000_000.0));
+    assert_eq!(k.delays[1].1.max, None);
 }

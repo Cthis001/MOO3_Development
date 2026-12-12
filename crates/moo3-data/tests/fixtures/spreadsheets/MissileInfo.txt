@@ -1,0 +1,5 @@
+TableStart	Warheads
+ColumnHeadingsStart	FireDlay	Multfire	NearDamg	FarDamag	DmgDisSt	DmgDisEn	DmgDelta	MaxAccry	AccDisSt	AccDisEn	SystCost	UniSpace	ShldPen	ArmrPier	Visual	SizeMod
+RowHeadingsStart
+Test Warhead	40	1	50	50	20000	20001	0	0.9	20000	20001	10	5	1	1	1	0.5
+TableEnd
