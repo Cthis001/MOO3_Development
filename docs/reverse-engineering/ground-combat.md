@@ -456,6 +456,26 @@ region 0. The region goes to `+0x270`, its terrain column to `+0x3c`.
 
 Ported as `ground::pick_battlefield` and `battleground`.
 
+## The whole battle in the port
+
+`ground::fight_invasion` runs one battle from the pieces above: count
+each side, draw default orders (attacker first) unless the side has
+its own, open the battle, pick the region and battleground, muster
+every unit (`ground::muster`: base stat, battlefield, then battle stat,
+kept twice when special attacks are in play so a shielded foe can be
+faced without them), fight the rounds, finish, and hand over the
+regions; a side left without a region loses outright. A unit's stats
+against a given foe follow the original's foe argument: the shooter's
+`NumberOfAttacks`, `Accuracy` and `AttackStrength` against its target,
+the target's `Evade`, `Armor` and `Hits` against the shooter, and
+everything else against the unit itself.
+
+Not modelled yet: the original reseeds the battle's stream from the
+planet's seed table and again from the defender's order bytes; the
+port takes one stream from the caller. Which empire's species a side
+uses (`0x594df0`) and the planet's rating for it (`+0x5c`) come from the
+caller too.
+
 ## What a port needs first
 
 1. Ground units: unit types and their stats (from the tech tables),
