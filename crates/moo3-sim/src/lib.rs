@@ -11,6 +11,7 @@
 
 pub mod ai;
 pub mod colonize;
+pub mod combat;
 pub mod command;
 pub mod desync;
 pub mod economy;
