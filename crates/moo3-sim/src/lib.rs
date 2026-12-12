@@ -20,6 +20,7 @@ pub mod galaxy;
 pub mod government;
 pub mod homeworld;
 pub mod lanes;
+pub mod leaders;
 pub mod modifiers;
 pub mod population;
 pub mod projects;

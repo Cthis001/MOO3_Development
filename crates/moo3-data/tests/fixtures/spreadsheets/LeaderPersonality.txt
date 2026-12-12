@@ -1,0 +1,17 @@
+"Synthetic fixture: entourage leaders."
+TableStart	EntourageLeaderProbabilities
+ColumnHeadingsStart	Probability
+RowHeadingsStart
+0	0.5
+1	0.25
+2	0.125
+3	0.0625
+TableEnd
+
+TableStart	EntourageLeaderListb
+ColumnHeadingsStart	Name	Description	Picture	Modifiers	Icon1	Unicode1	Icon2	Unicode2	Icon3	Unicode3	Species	Race	MinLuck	MaxLuck
+RowHeadingsStart
+Alpha	LEADER	DESC1	PicA	"ReseaEff*=1.5,gTaxColl*=.5"	icon	U1					0	0	10	20
+Beta	LEADER	DESC2	PicB	"ManufEff*=2"	icon	U2					1	0	5	6
+Gamma	LEADER	DESC3	PicC	"FoodEff+=1"	icon	U3
+TableEnd

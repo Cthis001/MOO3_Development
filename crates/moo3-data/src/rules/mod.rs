@@ -16,6 +16,7 @@ pub mod galaxy;
 pub mod government;
 pub mod habitability;
 pub mod homeworld;
+pub mod leader;
 pub mod modifier_scale;
 pub mod population;
 pub mod race;
@@ -40,6 +41,7 @@ pub use galaxy::GalaxyConfiguration;
 pub use government::GovernmentTables;
 pub use habitability::SpeciesHabitability;
 pub use homeworld::Homeworlds;
+pub use leader::{EntourageLeader, LeaderRules};
 pub use modifier_scale::ModifierScale;
 pub use population::PopulationTables;
 pub use race::Race;
@@ -147,6 +149,7 @@ impl RuleSet {
             starting_ships: fleet::load_start(self)?,
             task_forces: fleet::load_task_forces(self)?,
             colonists: fleet::load_colonists(self)?,
+            leaders: leader::load(self)?,
             stars: starsheet::load(self)?,
             homeworlds: homeworld::load(self)?,
             specials: specials::load(self)?,
@@ -184,6 +187,8 @@ pub struct GameRules {
     pub task_forces: TaskForceRules,
     /// Population colony and outpost ships land with (`MilitaryAI.txt`).
     pub colonists: Colonists,
+    /// Entourage leaders (`LeaderPersonality.txt`).
+    pub leaders: LeaderRules,
     /// Star and planet generation tables.
     pub stars: StarSheet,
     /// Starting planets.

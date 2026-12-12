@@ -23,7 +23,7 @@ fn fixture_rules() -> RuleSet {
 #[test]
 fn loads_every_sheet_from_archive() {
     let rules = fixture_rules();
-    assert_eq!(rules.len(), 17);
+    assert_eq!(rules.len(), 18);
     assert!(rules.sheet("starlane").is_some());
     assert!(rules.sheet("StarLane.txt").is_some());
     let hab = rules.sheet("habitability").unwrap();
@@ -313,4 +313,22 @@ fn dea_tables_read_like_the_original() {
         [7, 8, 9, 10, 11].map(Fixed::from_int)
     );
     assert_eq!(d.overdrive_research[1][0], Fixed::from_int(2));
+}
+
+#[test]
+fn entourage_leaders() {
+    let rules = fixture_rules().game_rules().unwrap();
+    let l = &rules.leaders;
+    assert_eq!(l.hire_chance, [0.5, 0.25, 0.125, 0.0625]);
+    assert_eq!(l.entourage.len(), 3);
+    let a = &l.entourage[0];
+    assert_eq!(a.name, "Alpha");
+    assert_eq!(a.modifiers.len(), 2);
+    assert_eq!(a.modifiers[1].tag, "gTaxColl");
+    assert_eq!((a.species, a.race, a.min_luck, a.max_luck), (0, 0, 10, 20));
+    let g = &l.entourage[2];
+    assert_eq!(
+        (g.species, g.race, g.min_luck, g.max_luck),
+        (-1, -1, 50, 100)
+    );
 }

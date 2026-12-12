@@ -71,7 +71,7 @@ impl StableHash for Entry {
 
 /// A fixed-point value from a number read as a decimal, with the fraction
 /// truncated as the original's reader does.
-fn fixed_from_f64(v: f64) -> Fixed {
+pub(crate) fn fixed_from_f64(v: f64) -> Fixed {
     Fixed::from_raw((v * 65536.0) as i64)
 }
 
