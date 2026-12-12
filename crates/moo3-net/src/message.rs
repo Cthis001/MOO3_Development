@@ -1,10 +1,11 @@
 //! The messages of `docs/design/multiplayer-protocol.md` and their bodies.
 //!
-//! Message types are fixed numbers. The resync (4.6) and played-battle
-//! (4.8) messages have their numbers kept here but no body yet; decoding
-//! one is refused until those items define it.
+//! Message types are fixed numbers. The played-battle (4.8) messages have
+//! their numbers kept here but no body yet; decoding one is refused until
+//! that item defines it.
 
 use crate::lobby::{self, LobbyChoice, LobbyState, StartGame};
+use crate::save::SaveGame;
 use crate::wire::{Reader, WireError, Writer};
 use moo3_sim::{CommandBuffer, StateHash};
 
@@ -40,6 +41,9 @@ pub enum Message {
     LobbyState(LobbyState),
     LobbyChoice(LobbyChoice),
     StartGame(StartGame),
+    /// The whole game so far, as a replay: for resuming a saved game and
+    /// for repairing a machine that desynced.
+    Resync(Box<SaveGame>),
     Commit {
         turn: u32,
         empire: u8,
@@ -137,6 +141,7 @@ impl Message {
             Message::LobbyState(_) => kind::LOBBY_STATE,
             Message::LobbyChoice(_) => kind::LOBBY_CHOICE,
             Message::StartGame(_) => kind::START_GAME,
+            Message::Resync(_) => kind::RESYNC,
             Message::Commit { .. } => kind::COMMIT,
             Message::RevealRequest { .. } => kind::REVEAL_REQUEST,
             Message::Reveal { .. } => kind::REVEAL,
@@ -171,6 +176,7 @@ impl Message {
             Message::LobbyState(l) => lobby::put_state(&mut w, l),
             Message::LobbyChoice(c) => lobby::put_choice(&mut w, c),
             Message::StartGame(g) => lobby::put_start_game(&mut w, g),
+            Message::Resync(save) => w.bytes(&save.encode()),
             Message::Commit { turn, empire, hash } => {
                 w.u32(*turn);
                 w.u8(*empire);
@@ -247,6 +253,7 @@ impl Message {
             kind::LOBBY_STATE => Message::LobbyState(lobby::get_state(&mut r)?),
             kind::LOBBY_CHOICE => Message::LobbyChoice(lobby::get_choice(&mut r)?),
             kind::START_GAME => Message::StartGame(lobby::get_start_game(&mut r)?),
+            kind::RESYNC => Message::Resync(Box::new(SaveGame::decode(r.bytes()?)?)),
             kind::COMMIT => Message::Commit {
                 turn: r.u32()?,
                 empire: r.u8()?,
@@ -317,7 +324,7 @@ impl Message {
             }
             kind::HEARTBEAT => Message::Heartbeat { seq: r.u32()? },
             kind::HOST_CHANGE => Message::HostChange { empire: r.u8()? },
-            kind::RESYNC | kind::BATTLE_INPUT | kind::BATTLE_TICK => {
+            kind::BATTLE_INPUT | kind::BATTLE_TICK => {
                 return Err(r.err(format!("message type {kind} has no body defined yet")))
             }
             k => return Err(r.err(format!("unknown message type {k}"))),
@@ -466,6 +473,7 @@ mod tests {
     fn refuses_what_it_does_not_know() {
         assert!(Message::decode_body(99, &[]).is_err());
         assert!(Message::decode_body(kind::RESYNC, &[]).is_err());
+        assert!(Message::decode_body(kind::BATTLE_TICK, &[]).is_err());
         let mut w = Writer::default();
         w.u32(1);
         w.u64(0);

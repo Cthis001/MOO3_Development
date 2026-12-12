@@ -217,7 +217,8 @@ The original runs real-time tactical combat inside the turn, between
   the data readers, with no general serialisation framework: integers
   fixed-width, strings as `u32 length + UTF-8`, lists as `u32 count +
   items`. A decoder never trusts a length beyond the frame.
-* Saves sent in `Resync` are compressed.
+* Saves sent in `Resync` are replays (see 4.6 below), so they stay small
+  without compression.
 
 ### Handshake
 
@@ -263,8 +264,22 @@ commit hashes and TCP connections:
 * A frame's `u32` length counts the type and body. A frame claiming more
   than its type's limit is refused before its body is read, and every
   list count is checked against the bytes left.
-* `Resync` and the battle messages keep their numbers but have no body
-  yet; decoding one is refused until 4.6 and 4.8 define them.
+* The battle messages keep their numbers but have no body yet; decoding
+  one is refused until 4.8 defines them.
+* **Resume and resync (4.6)** are `moo3_net::save`. A `SaveGame` is a
+  replay: the build and rule ids, the `StartGame` message, and each
+  played turn's orders with the full state hash after it.
+  * The turn is deterministic, so replaying the orders from the start
+    rebuilds the exact state. The save needs no encoding of the state
+    itself, and it is small (a few hundred bytes a turn).
+  * `replay` checks each turn's hash and stops with `Diverged` at the
+    first turn that comes out different (another build, other rules or a
+    damaged save) instead of going on wrong.
+  * `Resync` carries a `SaveGame`. The host sends it to resume a saved
+    game and to repair a machine that desynced; the client replays it.
+  * Replaying a long game costs every turn again. Snapshot saves that
+    load without replaying come with save and load (7.1); `Resync` can
+    switch to them then.
 * `Host::accept` runs the handshake: a client with another protocol,
   build or rule files gets `Refused` naming which, and the host moves on.
   A client has 10 seconds to say `Hello`.
@@ -312,7 +327,8 @@ commit hashes and TCP connections:
   for state hashes keeps one dependency.
 * A random source for commit salts: `getrandom`, used only in the network
   layer, never in the sim.
-* A compression crate for `Resync` saves (`miniz_oxide`, pure Rust).
+* A compression crate for `Resync` saves (`miniz_oxide`, pure Rust). Not
+  needed while saves are replays.
 
 ## Later
 

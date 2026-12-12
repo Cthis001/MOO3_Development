@@ -1,0 +1,226 @@
+//! Saved games as replays (plan 4.6): the start message and every turn's
+//! orders. Because every machine runs the same deterministic turn, playing
+//! the orders again from the start rebuilds the exact state, so a save is
+//! small and needs no encoding of the state itself. The hash after each
+//! turn is kept, so a load with another build or other rules stops at the
+//! first turn that comes out different instead of going on wrong.
+//!
+//! The host sends this to clients to resume a game, and to a machine that
+//! desynced to repair it (`Resync`). Snapshot saves, which load without
+//! replaying, come with save and load in 7.1.
+
+use crate::lobby::{get_start_game, put_start_game, StartGame};
+use crate::message::Digest;
+use crate::wire::{Reader, WireError, Writer};
+use moo3_sim::{CommandBuffer, GameState};
+
+const MAGIC: &[u8; 8] = b"MOO3SAVE";
+const VERSION: u16 = 1;
+
+/// A game as its start and its orders.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SaveGame {
+    /// The build and rules it was played with ([`crate::build_id`],
+    /// [`crate::data_id`]).
+    pub build: Digest,
+    pub data: Digest,
+    pub start: StartGame,
+    /// Each turn played: its orders and the full state hash after it.
+    pub turns: Vec<SavedTurn>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SavedTurn {
+    pub orders: Vec<CommandBuffer>,
+    pub hash: u64,
+}
+
+/// Why a save did not load.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum LoadError {
+    Wire(WireError),
+    /// Turn `turn` gave another hash than the one saved: another build,
+    /// other rules, or a damaged save.
+    Diverged {
+        turn: u32,
+        saved: u64,
+        got: u64,
+    },
+}
+
+impl std::fmt::Display for LoadError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            LoadError::Wire(e) => write!(f, "bad save: {e}"),
+            LoadError::Diverged { turn, saved, got } => write!(
+                f,
+                "turn {turn} came out {got:016x}, the save says {saved:016x}: another build or other rules"
+            ),
+        }
+    }
+}
+
+impl std::error::Error for LoadError {}
+
+impl From<WireError> for LoadError {
+    fn from(e: WireError) -> Self {
+        LoadError::Wire(e)
+    }
+}
+
+impl SaveGame {
+    pub fn new(build: Digest, data: Digest, start: StartGame) -> Self {
+        Self {
+            build,
+            data,
+            start,
+            turns: Vec::new(),
+        }
+    }
+
+    /// Record a turn just played: its orders and the hash it ended with.
+    pub fn record(&mut self, orders: &[CommandBuffer], hash: u64) {
+        self.turns.push(SavedTurn {
+            orders: orders.to_vec(),
+            hash,
+        });
+    }
+
+    /// Rebuild the game: `build` turns the start message into the first
+    /// state (the caller loads the rules from its install), then every
+    /// saved turn is played again and its hash checked.
+    pub fn replay(
+        &self,
+        build: impl FnOnce(&StartGame) -> GameState,
+    ) -> Result<GameState, LoadError> {
+        let mut state = build(&self.start);
+        for t in &self.turns {
+            let report = state.advance(&t.orders);
+            if report.hash.full != t.hash {
+                return Err(LoadError::Diverged {
+                    turn: report.turn,
+                    saved: t.hash,
+                    got: report.hash.full,
+                });
+            }
+        }
+        Ok(state)
+    }
+
+    pub fn encode(&self) -> Vec<u8> {
+        let mut w = Writer::default();
+        w.raw(MAGIC);
+        w.u16(VERSION);
+        w.raw(&self.build);
+        w.raw(&self.data);
+        put_start_game(&mut w, &self.start);
+        w.u32(self.turns.len() as u32);
+        for t in &self.turns {
+            w.u64(t.hash);
+            w.u32(t.orders.len() as u32);
+            for b in &t.orders {
+                w.bytes(&b.encode());
+            }
+        }
+        w.0
+    }
+
+    pub fn decode(bytes: &[u8]) -> Result<Self, WireError> {
+        let mut r = Reader::new(bytes);
+        if r.take(8)? != MAGIC {
+            return Err(r.err("not a saved game"));
+        }
+        let version = r.u16()?;
+        if version != VERSION {
+            return Err(r.err(format!("save version {version} is not supported")));
+        }
+        let build = r.array32()?;
+        let data = r.array32()?;
+        let start = get_start_game(&mut r)?;
+        let n = r.count(8 + 4)?;
+        let mut turns = Vec::with_capacity(n);
+        for _ in 0..n {
+            let hash = r.u64()?;
+            let m = r.count(4)?;
+            let mut orders = Vec::with_capacity(m);
+            for _ in 0..m {
+                let b = r.bytes()?;
+                orders.push(CommandBuffer::decode(b).map_err(|e| r.err(format!("orders: {e}")))?);
+            }
+            turns.push(SavedTurn { orders, hash });
+        }
+        r.end()?;
+        Ok(Self {
+            build,
+            data,
+            start,
+            turns,
+        })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::lobby::Settings;
+    use moo3_core::EmpireId;
+    use moo3_sim::{Command, Controller, EmpireSetup, GalaxyConfig, Issuer, StartPreference};
+
+    fn start() -> StartGame {
+        StartGame {
+            settings: Settings {
+                galaxy: String::new(),
+                lanes: None,
+                stars: Some(20),
+                difficulty: 2,
+            },
+            seed: 5,
+            empires: (0..2)
+                .map(|i| EmpireSetup {
+                    name: format!("E{i}"),
+                    controller: Controller::Human,
+                    start: StartPreference::Either,
+                    race: 0,
+                })
+                .collect(),
+            people: vec![(0, 0, "host".into()), (1, 1, "guest".into())],
+        }
+    }
+
+    fn build(s: &StartGame) -> GameState {
+        let mut c = GalaxyConfig::default();
+        c.star_count = s.settings.stars.unwrap_or(c.star_count);
+        GameState::with_empires(s.seed, &c, &s.empires)
+    }
+
+    #[test]
+    fn a_replay_rebuilds_the_game() {
+        let mut state = build(&start());
+        let mut save = SaveGame::new([1; 32], [2; 32], start());
+        for turn in 0..4 {
+            let mut b = CommandBuffer::new(Issuer::Empire(EmpireId(turn % 2)), state.turn);
+            b.push(Command::SetName {
+                name: format!("Name {turn}"),
+            });
+            let orders = vec![b];
+            let r = state.advance(&orders);
+            save.record(&orders, r.hash.full);
+        }
+        let bytes = save.encode();
+        let back = SaveGame::decode(&bytes).unwrap();
+        assert_eq!(back, save);
+        let loaded = back.replay(build).unwrap();
+        assert_eq!(loaded.state_hash(), state.state_hash());
+        assert_eq!(loaded.turn, 4);
+        // A save from other rules stops at the first turn that differs.
+        let mut other = save.clone();
+        other.turns[2].hash ^= 1;
+        assert!(matches!(
+            other.replay(build),
+            Err(LoadError::Diverged { turn: 3, .. })
+        ));
+        for cut in [0, 8, 10, bytes.len() - 1] {
+            assert!(SaveGame::decode(&bytes[..cut]).is_err());
+        }
+    }
+}

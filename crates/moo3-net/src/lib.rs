@@ -13,6 +13,7 @@ pub mod discovery;
 pub mod frame;
 pub mod lobby;
 pub mod message;
+pub mod save;
 pub mod sha256;
 pub mod wire;
 
@@ -21,6 +22,7 @@ pub use conn::{Connection, Host, NetError, Versions};
 pub use discovery::{discover, parse_address, Beacon, Found, GameInfo};
 pub use lobby::{Lobby, LobbyChoice, LobbyState, Seat, Settings, Slot, StartGame};
 pub use message::{Digest, Message, Recipients};
+pub use save::{LoadError, SaveGame, SavedTurn};
 
 /// Wire format version; both ends must match.
 pub const PROTOCOL: u16 = 1;
