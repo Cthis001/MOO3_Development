@@ -106,6 +106,25 @@ weight)`, rolls the AI stream (`0x9d8ec8`) in `[0, sum)` and walks the
 list front to back. It returns 11 when nothing can be built. Ported as
 `ground::pick_troop` and `ground::weighted_pick`.
 
+## Setting up a battle: militia (pass 25, not ported)
+
+The battle object's set-up (`0x596a40`) takes the planet's ground units
+(`+0x39c` on the planet, each unit's empire at `+0x1c`) and splits them
+into the defender (the planet's owner) and the first other empire it
+meets. Then, for every region of the planet (`+0x1c0`, a count from
+the planet's `+0x60` object) that belongs to the defender, is not of
+kind 4 and has a map position, it asks the region for a militia count
+(`+0xa4` with the unit tag ` Militia`, 4 and 1; rounded), and raises
+that many militia units (type 5) in that region, all in one political
+unit (`0x60` bytes) kept at `+0x234`. The `MilitiaU` modifier ("Militia
+Units generated", lowered by unrest in `unrest.txt`) is the likely
+source of the count; the region query is not decoded. Each side's
+battle values come from its empire (`+0x3e4`, four words, at `+0x60`
+and `+0x150`), and the battle's own random stream is seeded from the
+planet's entry in the game's seed table (`rng_seed` at `+0x18`). The
+unit stat rows (`0x58d0e0`, stat 16 `Class` up to 9) and the support
+row `GCUTSupp` are then listed for the battle screen.
+
 ## What a port needs first
 
 1. Ground units: unit types and their stats (from the tech tables),
