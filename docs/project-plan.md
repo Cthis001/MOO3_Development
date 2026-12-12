@@ -146,7 +146,7 @@ Status: **Done**, **In progress**, Not started. PR numbers link the work.
 | 6.1 | Choose the graphics/windowing library (Clay's decision) | Deferred |
 | 6.2 | `moo3-client` crate reading sim state and sending commands | Not started |
 | 6.3 | Asset loaders: graphics, 3D objects, sound, music, fonts, UI layouts (`DataTags`) | Not started |
-| 6.4 | Main screens: galaxy map, planets, empire, research, ships, diplomacy, Senate | Not started |
+| 6.4 | Main screens: galaxy map, planets, empire, research, ships, diplomacy, Senate | Not started. Includes leader names, generated from `wsLeaderNames.txt` ([`leaders.md`](reverse-engineering/leaders.md)) |
 | 6.5 | Space combat view | Not started |
 | 6.6 | Multiplayer screens: lobby, wait screens, chat | Not started |
 | 6.7 | Video (Bink) playback or skip | Not started |
