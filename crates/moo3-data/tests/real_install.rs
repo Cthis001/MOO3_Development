@@ -451,6 +451,9 @@ fn ground_rules_load() {
     assert!(g.unit_types().iter().all(|u| u.stats[stat::HITS] > 0.0));
     assert!(g.levels().iter().all(|l| l.stats[stat::ATTACKS] > 0.0));
     assert_eq!(g.formations.len(), 6);
+    // Militia are never built on purpose.
+    assert_eq!(g.troop_ratios[5], 0.0);
+    assert!(g.troop_ratios[0] > 0.0);
     for t in ["Armor Level", "Armor Material", "Combat Shields", "Weapons"] {
         assert!(g.table(t).is_some_and(|t| !t.rows.is_empty()), "{t}");
     }

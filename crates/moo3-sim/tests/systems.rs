@@ -1199,3 +1199,23 @@ fn ships_that_meet_fight() {
     // each: empire 0 loses both.
     assert_eq!(left, vec![(ids[0], true), (ids[0], true), (ids[1], false)]);
 }
+
+/// Every unit type's technology is in the shipped tech tree, and the AI's
+/// troop mix favours the best line unit.
+#[test]
+fn real_ground_unit_techs() {
+    use moo3_sim::ground::{troop_mix, unit, UNIT_TECH};
+    let Some(install) = moo3_data::Install::from_env() else {
+        eprintln!("skipped: set MOO3_INSTALL_DIR to a Master of Orion 3 install to run");
+        return;
+    };
+    let g = install.unwrap().rules().unwrap().game_rules().unwrap();
+    for id in UNIT_TECH.iter().flatten() {
+        assert!(g.tech.applications.iter().any(|a| a.type_id == *id), "{id}");
+    }
+    let mix = troop_mix(&g.ground.troop_ratios, |u| {
+        u == unit::INFANTRY || u == unit::ARMOR || u == unit::PSYOPS
+    });
+    assert_eq!(mix[unit::INFANTRY], moo3_core::Fixed::ZERO);
+    assert!(mix[unit::ARMOR] > mix[unit::PSYOPS]);
+}

@@ -21,6 +21,7 @@ pub mod fleet;
 pub mod fog;
 pub mod galaxy;
 pub mod government;
+pub mod ground;
 pub mod homeworld;
 pub mod lanes;
 pub mod leaders;

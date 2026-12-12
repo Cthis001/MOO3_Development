@@ -90,10 +90,30 @@ pub struct FormationSize {
     pub army: i64,
 }
 
+/// The unit types by the original's index (`0x58d7d0`), as the
+/// `TroopRatios` columns name them.
+pub const TROOP_COLUMNS: [&str; 11] = [
+    "Infantry",
+    "Marine",
+    "MobileInf",
+    "Armor",
+    "Battleoid",
+    "Militia",
+    "Psyops",
+    "Commando",
+    "Hacker",
+    "CommandCtr",
+    "Magazine",
+];
+
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct GroundRules {
     pub tables: Vec<GroundTable>,
     pub formations: Vec<FormationSize>,
+    /// `MilitaryAI.txt` `TroopRatios`: how much of each unit type an AI
+    /// empire wants, by [`TROOP_COLUMNS`] (`0x686890`). Zero when the
+    /// file or table is missing.
+    pub troop_ratios: [f64; 11],
 }
 
 impl GroundRules {
@@ -174,5 +194,24 @@ pub fn load(set: &RuleSet) -> Result<GroundRules> {
             })
             .collect::<Result<_>>()?
     };
-    Ok(GroundRules { tables, formations })
+    let mut troop_ratios = [0.0; 11];
+    if let Some(t) = set
+        .sheet(super::fleet::MILITARY_AI_FILE)
+        .and_then(|s| s.table("TroopRatios"))
+    {
+        let cx = Ctx {
+            file: super::fleet::MILITARY_AI_FILE,
+            table: t,
+        };
+        if let Some(row) = t.rows.first() {
+            for (v, col) in troop_ratios.iter_mut().zip(TROOP_COLUMNS) {
+                *v = cx.f64(row, col)?;
+            }
+        }
+    }
+    Ok(GroundRules {
+        tables,
+        formations,
+        troop_ratios,
+    })
 }

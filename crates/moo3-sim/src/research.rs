@@ -360,6 +360,16 @@ fn set_slider(sliders: &mut [u8], locked: &[bool], i: usize, v: u8) {
 }
 
 impl Research {
+    /// Whether the empire knows the technology with this `Type_ID`.
+    pub fn knows(&self, rules: &ResearchRules, id: &str) -> bool {
+        rules.applications.iter().zip(&self.apps).any(|(a, app)| {
+            a.id == id
+                && app
+                    .project
+                    .is_some_and(|p| p.state == crate::projects::state::COMPLETE)
+        })
+    }
+
     /// A new empire's research (`0x55a610`, then the fields opening in
     /// `0x55b6a0`, then the first split at game start).
     pub fn new(rules: &ResearchRules) -> Self {

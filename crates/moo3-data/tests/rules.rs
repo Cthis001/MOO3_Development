@@ -397,4 +397,6 @@ fn ground_rules() {
     );
     assert_eq!(g.formations[1].army, 21);
     assert_eq!(g.formations[0].division, 2);
+    assert_eq!(g.troop_ratios[1], 20.0);
+    assert_eq!(g.troop_ratios[10], 5.0);
 }

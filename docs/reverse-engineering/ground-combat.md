@@ -72,6 +72,22 @@ each type's cost and the share of the garrison it may make up
 
 The moo3-data crate loads both files (`rules::ground`).
 
+## Which troops an AI builds (pass 23)
+
+`tEmpire` `0x67cbf0` fills eleven shares, one per unit type in the
+original's order (`0x58d730` names them, `0x58d7d0` maps a name back:
+infantry 0, marines 1, mobile 2, armor 3, battleoids 4, militia 5,
+psyops 6, commandos 7, hackers 8, command centres 9, magazines 10). It
+asks whether the empire knows each type's technology (`0x55be00` with
+the tech's `Type_ID`: `Infantry`, `SpcMarin`, `Mobile`, `Armor`,
+`Battloid`, `ComCntr`, `Magazine`, `Commando`, `Hackers`, `Psyops`).
+Of the line units only the best counts: battleoids, else armor, else
+marines and mobile infantry (each one known), else infantry. Every
+known support unit is added. Each takes its `MilitaryAI.txt`
+`TroopRatios` value (`0x686890`, an integer), and every share is then
+divided by the sum, unless the sum is 0. This matches the sheet's own
+comment. Ported as `ground::troop_mix`.
+
 ## What a port needs first
 
 1. Ground units: unit types and their stats (from the tech tables),
