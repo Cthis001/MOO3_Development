@@ -185,6 +185,32 @@ pull side (`PushPullPlanet`, `PushPullRegion`) afterwards.
 ## Open items
 
 - Confirm step 3 of growth (direction of each gap) with a save-game test.
-- `tMilitaryDEA` and `tRecDEA` output are not traced yet. Government
+- `tRecDEA` output is not traced yet. `tMilitaryDEA` is below. Government
   buildings, tax income, unrest, research spending and order names are in
   [`government-unrest-research.md`](government-unrest-research.md).
+
+## Military areas (`tMilitaryDEA`, pass 26)
+
+Slot 4 (`0x66d1f0`) works like the government area's:
+
+```
+eff    = (0x959914 + sum(MilEff)) x product(MilEff) x (area factor, slot 10 of the planet)
+         x (planet factor, 0x6692e0)
+govmod = 0x686b30(empire slot 0x17c, column 2)      (a Governmod value)
+level  = slot 18 (+0x48) of the area, as an integer
+
+planet:  MilStack += MilDEA[level].ExtraRgn                    (`+`)
+         MdUnrest -= MilDEA[Base].UnrestRed x govmod x eff     (`-`; also kept at +0x40)
+level 2+: the system: MdUnrest -= MilDEA[2].UnrestRed x govmod x eff x MilDimRet[n][0]
+level 3+: the sector, with MilDimRet[n][1]
+level 4+: the empire's part of the sector, MilDimRet[n][2]
+level 5:  the same with MilDimRet[n][3], and on every other sector
+          of the system for the owner
+```
+
+`n` is how many level-2-or-more military areas the unit at that level
+already has (planet slot `0x434`, unit slot `0x178`; slot 3, `0x66da60`,
+counts them in as levels are reached). The `DraftPool` column of
+`MilDEA` is not referenced by a constant address; where the draft pool
+is raised is still open (see `ground-combat.md`).
+
