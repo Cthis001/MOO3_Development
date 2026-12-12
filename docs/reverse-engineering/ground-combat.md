@@ -125,6 +125,27 @@ planet's entry in the game's seed table (`rng_seed` at `+0x18`). The
 unit stat rows (`0x58d0e0`, stat 16 `Class` up to 9) and the support
 row `GCUTSupp` are then listed for the battle screen.
 
+## Landing troops (pass 27, partial)
+
+Troops land through an event, `tLandGroundForceEvent` (vtable
+`0x9000d8`, `0x14` bytes): `0x49b7e0`, a task force method, posts one
+with the task force's id (`+0x5c`, `+4`) and the planet's id
+(`0x692170`) when the task force carries ground forces (`+0x94` not 0)
+and the planet has a map position. Two places post it:
+
+* the battle report after space combat (`0x43f3f8`, a "land troops"
+  button, `BTRTROP2`), for task forces of kind 1 at the battle that
+  carry troops: the player's own landing;
+* `0x637770`, an AI method that walks a list of task forces and lands
+  every one that belongs to the given empire (`0x49a520`) and is not
+  busy (`+0x75`).
+
+Planets with landed troops of another empire then take part in the
+ground combat set-up of the turn (step 10). How the event moves the
+units (its handler) and how troops get aboard a transport (task force
+`+0x94`) are not decoded. Fleet mission kinds other than 1 (settle)
+are not used by `0x49c6c0`, so invasion is not a fleet mission.
+
 ## What a port needs first
 
 1. Ground units: unit types and their stats (from the tech tables),
