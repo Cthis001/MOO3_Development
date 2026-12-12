@@ -1,0 +1,658 @@
+//! Random events (`0x6baba0`) and the power graph's rankings
+//! (`0x6b9750`, `tEmpire` slot 255). See
+//! `docs/reverse-engineering/random-events.md`.
+//!
+//! Each turn, while the galaxy ages, the events under way take their turn
+//! and the finished ones end; then each empire has a one in
+//! `TurnsPerEventPerEmpire` chance of making a new one. A new event
+//! strikes a random empire, is good or bad by that empire's place in last
+//! turn's power ranking, and is a weighted pick among the table's good or
+//! bad rows. What it does depends on its class.
+
+use moo3_core::{EmpireId, Fixed, GameRng, StableHash, StarId, StateHasher};
+use moo3_data::modifier::{parse_one, Op};
+use moo3_data::rules::events::{EventRow, EventRules, PowerRules};
+
+use crate::modifiers::{Combine, Entry};
+
+/// The original's player slots.
+pub const SLOTS: usize = 32;
+
+/// What an event does (the effect classes of `0x9274d8`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Effect {
+    /// `EvEmpMod`: modifiers on the empire.
+    Empire(Vec<Entry>),
+    /// `EvPltMod`: modifiers on one of its planets, picked when the event
+    /// strikes (none if it had none).
+    Planet {
+        at: Option<(StarId, u8)>,
+        mods: Vec<Entry>,
+    },
+    /// `EvLdrMod`: modifiers on a leader. The original asks the empire
+    /// for one (slot 322), which never finds any, so it does nothing.
+    Leader(Vec<Entry>),
+    /// `EvResApp`: that many technologies within reach become known.
+    Research(i64),
+    /// `EvResSab`: that many projects cost half as much again.
+    Sabotage(i64),
+    /// `EvCollat`: one of the empire's regions takes collateral damage
+    /// of this strength (aimed at `class`).
+    Collateral { strength: i64, class: i64 },
+    /// A class the original knows but the shipped table never uses
+    /// (sector, system and building effects and the like): not ported.
+    Other,
+}
+
+/// The classes the original can make (`0x67eac0`); any other makes no
+/// event.
+const CLASSES: [&str; 20] = [
+    "EvEmpMod", "EvSctMod", "EvSysMod", "EvPltMod", "EvLdrMod", "EvResApp", "EvResFld", "EvResSab",
+    "EvCollat", "EvBldDes", "EvShADly", "EvShRDly", "EvShADes", "EvShRDes", "EvGrADly", "EvGrRDly",
+    "EvGrADes", "EvGrRDes", "EvTechXf", "EvLdrEnt",
+];
+
+/// One event under way (`tRandomEvent`, `0x20` bytes).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Event {
+    /// Its row in the loaded table (`+8`).
+    pub row: usize,
+    /// Turns left (`+4`).
+    pub turns: i64,
+    /// The empire it struck (`+0xc`).
+    pub empire: EmpireId,
+    /// Not yet past its first turn (`+0x1c`; the reports read it).
+    pub first: bool,
+    pub effect: Effect,
+}
+
+/// The events under way, and last turn's power ranking.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Events {
+    pub active: Vec<Event>,
+    /// The game's "random events" setting (`0x9c711b`): 0 to 2, 1 by
+    /// default.
+    pub setting: u8,
+    /// Each slot's power in the last snapshot (`tPowerGraphEntry +8`).
+    pub power: [Fixed; SLOTS],
+    /// Each slot's place, 1 for the strongest (`+0x108`).
+    pub ranks: [u8; SLOTS],
+}
+
+impl Default for Events {
+    fn default() -> Self {
+        Self {
+            active: Vec::new(),
+            setting: 1,
+            power: [Fixed::ZERO; SLOTS],
+            ranks: [1; SLOTS],
+        }
+    }
+}
+
+fn hash_entries(h: &mut StateHasher, v: &[Entry]) {
+    h.u64(v.len() as u64);
+    for e in v {
+        h.value(e);
+    }
+}
+
+impl StableHash for Event {
+    fn stable_hash(&self, h: &mut StateHasher) {
+        h.u64(self.row as u64);
+        h.i64(self.turns);
+        h.value(&self.empire);
+        h.bool(self.first);
+        match &self.effect {
+            Effect::Empire(m) => {
+                h.u8(0);
+                hash_entries(h, m);
+            }
+            Effect::Planet { at, mods } => {
+                h.u8(1);
+                match at {
+                    Some((s, o)) => {
+                        h.bool(true);
+                        h.value(s);
+                        h.u8(*o);
+                    }
+                    None => h.bool(false),
+                }
+                hash_entries(h, mods);
+            }
+            Effect::Leader(m) => {
+                h.u8(2);
+                hash_entries(h, m);
+            }
+            Effect::Research(n) => {
+                h.u8(3);
+                h.i64(*n);
+            }
+            Effect::Sabotage(n) => {
+                h.u8(4);
+                h.i64(*n);
+            }
+            Effect::Collateral { strength, class } => {
+                h.u8(5);
+                h.i64(*strength);
+                h.i64(*class);
+            }
+            Effect::Other => h.u8(6),
+        }
+    }
+}
+
+impl StableHash for Events {
+    fn stable_hash(&self, h: &mut StateHasher) {
+        h.u8(self.setting);
+        h.value(&self.active);
+        for p in &self.power {
+            h.value(p);
+        }
+        h.bytes(&self.ranks);
+    }
+}
+
+/// `0x6e6210`: a whole number, or nothing.
+fn strict(s: &str) -> Option<i64> {
+    s.trim().parse().ok()
+}
+
+/// `0x418960`: comma-separated modifiers, each rolled (`0x418560`);
+/// items that do not read are skipped.
+fn modifiers(text: &str, rng: &mut GameRng) -> Vec<Entry> {
+    text.split(',')
+        .filter(|s| !s.is_empty())
+        .filter_map(|item| parse_one(item).ok())
+        .filter_map(|m| {
+            let r = crate::diplomacy::roll(&m, rng);
+            let op = match r.op {
+                Op::Set => Combine::Set,
+                Op::Add => Combine::Add,
+                Op::Sub => Combine::Sub,
+                Op::Mul => Combine::Mul,
+                Op::Div => Combine::Div,
+                Op::AtMost | Op::AtLeast | Op::NotEqual => return None,
+            };
+            Some(Entry {
+                tag: r.tag,
+                op,
+                value: r.value,
+            })
+        })
+        .collect()
+}
+
+/// The class's effect, read from the row's `Modifiers` (each class's slot
+/// 7). `None` for a class the original cannot make.
+fn make(row: &EventRow, rng: &mut GameRng) -> Option<Effect> {
+    let class = row.class.as_str();
+    if !CLASSES.contains(&class) {
+        return None;
+    }
+    let text = row.modifiers.as_str();
+    Some(match class {
+        "EvEmpMod" => Effect::Empire(modifiers(text, rng)),
+        "EvPltMod" => Effect::Planet {
+            at: None,
+            mods: modifiers(text, rng),
+        },
+        // `0x67f150`: what comes before the `;` is not used.
+        "EvLdrMod" => Effect::Leader(modifiers(
+            text.split_once(';').map_or("", |(_, rest)| rest),
+            rng,
+        )),
+        "EvResApp" => Effect::Research(strict(text).unwrap_or(0)),
+        "EvResSab" => Effect::Sabotage(strict(text).unwrap_or(0)),
+        "EvCollat" => {
+            let (a, b) = text.split_once(',').unwrap_or((text, ""));
+            Effect::Collateral {
+                strength: strict(a).unwrap_or(1),
+                class: strict(b).unwrap_or(1),
+            }
+        }
+        _ => Effect::Other,
+    })
+}
+
+/// `0x6bb0a0`: whether the event that strikes an empire is good. The
+/// further from the middle of the ranking, the likelier the luck turns
+/// against the leaders and for the stragglers. An empire not in the
+/// game always gets good luck.
+fn good_luck(rank: Option<u8>, players: i64, mult: i64, rng: &mut GameRng) -> bool {
+    let Some(rank) = rank else {
+        return true;
+    };
+    let x = (i64::from(rank) * 2 - players - 1) * mult;
+    let r = rng.range_i64(0, 10_000_000);
+    let p = 100_000_000 / (x.abs() + 20);
+    if x < 0 {
+        r < p
+    } else {
+        r >= p
+    }
+}
+
+/// A row of the given luck, picked by its lottery balls (the table is
+/// walked from its last row to its second: the first row never comes).
+fn pick(rows: &[EventRow], good: bool, rng: &mut GameRng) -> Option<usize> {
+    let mut picks = Vec::new();
+    let mut total = 0;
+    for i in (1..rows.len()).rev() {
+        if rows[i].good == good {
+            total += rows[i].balls;
+            picks.push((i, total));
+        }
+    }
+    if picks.is_empty() {
+        return None;
+    }
+    let r = rng.range_i64(0, total);
+    let k = picks[..picks.len() - 1]
+        .iter()
+        .position(|&(_, cum)| r < cum)
+        .unwrap_or(picks.len() - 1);
+    Some(picks[k].0)
+}
+
+/// `NdS`: N rolls of 1 to S, or just N when S is 1.
+fn duration(row: &EventRow, rng: &mut GameRng) -> i64 {
+    if row.sides == 1 {
+        return row.dice;
+    }
+    (0..row.dice).map(|_| rng.range_i64(0, row.sides) + 1).sum()
+}
+
+/// What the events need of the galaxy.
+pub struct World<'a> {
+    pub rules: &'a EventRules,
+    /// Each slot's empire, if it is in the game.
+    pub alive: &'a [bool],
+    /// Each empire's planets, in the empire's order.
+    pub planets: &'a [Vec<(StarId, u8)>],
+}
+
+/// What an event's turn does to the galaxy, carried out as it happens.
+pub trait Host {
+    /// The projects within reach of `empire` with `allowance`
+    /// (`0x55bd10`).
+    fn reach(&self, empire: EmpireId, allowance: i64) -> Vec<usize>;
+    /// Make a technology known at once (`0x55fdf0`).
+    fn complete(&mut self, empire: EmpireId, app: usize);
+    /// Raise a project's cost by half (`0x55fd80`).
+    fn sabotage(&mut self, empire: EmpireId, app: usize);
+    /// How many regions a planet has.
+    fn regions(&self, at: (StarId, u8)) -> usize;
+    /// Collateral damage to a region (region slot 64).
+    fn collateral(&mut self, at: (StarId, u8), region: usize, strength: i64);
+}
+
+/// The start of `0x6baba0`: each event under way, last first, takes its
+/// turn (slot 4 of its effects), loses one turn left and ends at none.
+/// Research and collateral effects act here, so they come the turn after
+/// the event strikes.
+pub fn tick(
+    events: &mut Events,
+    planets: &[Vec<(StarId, u8)>],
+    host: &mut dyn Host,
+    rng: &mut GameRng,
+) {
+    for i in (0..events.active.len()).rev() {
+        let e = events.active[i].empire;
+        match events.active[i].effect {
+            Effect::Research(n) | Effect::Sabotage(n) => {
+                let research = matches!(events.active[i].effect, Effect::Research(_));
+                let list = host.reach(e, if research { 5 } else { 1 });
+                for _ in 0..n.max(0) {
+                    if list.is_empty() {
+                        break;
+                    }
+                    let k = list[rng.range_i64(0, list.len() as i64) as usize];
+                    if research {
+                        host.complete(e, k);
+                    } else {
+                        host.sabotage(e, k);
+                    }
+                }
+            }
+            Effect::Collateral { strength, .. } => {
+                let own = planets.get(e.0 as usize).map_or(&[][..], Vec::as_slice);
+                if !own.is_empty() {
+                    let at = own[rng.range_i64(0, own.len() as i64) as usize];
+                    let n = host.regions(at);
+                    if n > 0 {
+                        let region = rng.range_i64(0, n as i64) as usize;
+                        host.collateral(at, region, strength);
+                    }
+                }
+            }
+            _ => {}
+        }
+        let ev = &mut events.active[i];
+        ev.first = false;
+        ev.turns -= 1;
+        if ev.turns < 1 {
+            events.active.remove(i);
+        }
+    }
+}
+
+/// The rest of `0x6baba0`: new events. Each slot in the game has a one in
+/// `TurnsPerEventPerEmpire` chance (`0x6bb140`); each event strikes a
+/// random empire, rolls its luck and its row, reads its effect, rolls its
+/// duration and picks its target (a planet for planet modifiers).
+pub fn strike(events: &mut Events, world: &World<'_>, rng: &mut GameRng) {
+    let rules = world.rules;
+    let slots = world.alive.len() as i64;
+    let every = rules.turns_per_event(events.setting);
+    let count = (0..slots).filter(|_| rng.range_i64(0, every) == 0).count();
+    for _ in 0..count {
+        let slot = rng.range_i64(0, slots) as usize;
+        let empire = EmpireId(slot as u32);
+        let rank = world
+            .alive
+            .get(slot)
+            .copied()
+            .unwrap_or(false)
+            .then(|| events.ranks.get(slot).copied().unwrap_or(1));
+        let good = good_luck(rank, slots, rules.pgraph_mult, rng);
+        let Some(row) = pick(&rules.rows, good, rng) else {
+            return;
+        };
+        let def = &rules.rows[row];
+        let Some(mut effect) = make(def, rng) else {
+            continue;
+        };
+        let turns = duration(def, rng);
+        if let Effect::Planet { at, .. } = &mut effect {
+            let own = world.planets.get(slot).map_or(&[][..], Vec::as_slice);
+            if !own.is_empty() {
+                *at = Some(own[rng.range_i64(0, own.len() as i64) as usize]);
+            }
+        }
+        events.active.push(Event {
+            row,
+            turns,
+            empire,
+            first: true,
+            effect,
+        });
+    }
+}
+
+/// `0x6baf20`: the modifiers the events put on an empire this turn.
+pub fn empire_effects(events: &Events, empire: EmpireId) -> Vec<Entry> {
+    let mut out = Vec::new();
+    for ev in events.active.iter().rev() {
+        if let (Effect::Empire(m), true) = (&ev.effect, ev.empire == empire) {
+            out.extend_from_slice(m);
+        }
+    }
+    out
+}
+
+/// `0x6baf20`: the modifiers the events put on a planet this turn.
+pub fn planet_effects(events: &Events, at: (StarId, u8)) -> Vec<Entry> {
+    let mut out = Vec::new();
+    for ev in events.active.iter().rev() {
+        if let Effect::Planet { at: Some(p), mods } = &ev.effect {
+            if *p == at {
+                out.extend_from_slice(mods);
+            }
+        }
+    }
+    out
+}
+
+/// What counts toward an empire's power that the port tracks.
+#[derive(Debug, Clone, Default)]
+pub struct Holdings {
+    /// Its people on its planets (all of its own race and species).
+    pub population: Fixed,
+    pub treasury: i64,
+    /// Ground units in its pool, by type.
+    pub units: [i64; crate::ground::unit::COUNT],
+}
+
+/// `tEmpire` slot 255: an empire's power. People of its own race count
+/// `RacePopMult` and, of its species too, `SpeciesPopMult` more (others
+/// `NonRacePopMult`; the port has none); the treasury over
+/// `TreasuryDiv`; its ground units through the `UnitValues` chain (which
+/// multiplies each running sum by the next type's value instead of each
+/// count by its own). Not ported: the three schools' levels needed, ship
+/// sizes, planet shields and bases.
+pub fn power(rules: &PowerRules, h: &Holdings) -> Fixed {
+    let [race, species, _, div] = rules.mods;
+    let mut total = h.population * race + h.population * species;
+    total += Fixed::from_int(h.treasury)
+        .checked_div(div)
+        .unwrap_or(Fixed::ZERO);
+    let u = &rules.units;
+    let n = &h.units;
+    let mut chain = Fixed::from_int(n[0]) * u[1];
+    for k in 1..5 {
+        chain = (chain + Fixed::from_int(n[k])) * u[k + 1];
+    }
+    chain = (chain + Fixed::from_int(n[6] + n[7] + n[10])) * u[6];
+    total + chain
+}
+
+/// `0x6ba140`: each slot's place, one more than the slots with strictly
+/// more power.
+pub fn rank(power: &[Fixed; SLOTS]) -> [u8; SLOTS] {
+    let mut out = [1u8; SLOTS];
+    for (i, r) in out.iter_mut().enumerate() {
+        *r += power.iter().filter(|p| **p > power[i]).count() as u8;
+    }
+    out
+}
+
+/// Take the power snapshot (`0x6b9750`): every slot in the game, the rest
+/// at 0.
+pub fn snapshot(events: &mut Events, rules: &PowerRules, holdings: &[Option<Holdings>]) {
+    events.power = [Fixed::ZERO; SLOTS];
+    for (i, h) in holdings.iter().enumerate().take(SLOTS) {
+        if let Some(h) = h {
+            events.power[i] = power(rules, h);
+        }
+    }
+    events.ranks = rank(&events.power);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::modifiers::Tag;
+
+    #[derive(Default)]
+    struct Log(Vec<String>);
+
+    impl Host for Log {
+        fn reach(&self, e: EmpireId, allowance: i64) -> Vec<usize> {
+            if e.0 == 0 {
+                assert_eq!(allowance, 5);
+                vec![7]
+            } else {
+                assert_eq!(allowance, 1);
+                vec![4, 9]
+            }
+        }
+        fn complete(&mut self, e: EmpireId, app: usize) {
+            self.0.push(format!("complete {} {app}", e.0));
+        }
+        fn sabotage(&mut self, e: EmpireId, app: usize) {
+            self.0.push(format!("sabotage {} {app}", e.0));
+        }
+        fn regions(&self, _: (StarId, u8)) -> usize {
+            3
+        }
+        fn collateral(&mut self, at: (StarId, u8), region: usize, strength: i64) {
+            assert!(region < 3);
+            assert_eq!(strength, 5);
+            self.0
+                .push(format!("collateral {} {} {region}", at.0 .0, at.1));
+        }
+    }
+
+    fn row(name: &str, good: bool, balls: i64, class: &str, mods: &str) -> EventRow {
+        EventRow {
+            name: name.into(),
+            sitrep: name.into(),
+            good,
+            deck: 0,
+            dice: 2,
+            sides: 6,
+            balls,
+            class: class.into(),
+            modifiers: mods.into(),
+        }
+    }
+
+    fn rules() -> EventRules {
+        EventRules {
+            rows: vec![
+                row("Never", true, 1000, "EvResApp", "1"),
+                row(
+                    "Boom",
+                    true,
+                    10,
+                    "EvEmpMod",
+                    "TTperPop*=1.5,PositvDP+=(1:6)",
+                ),
+                row("Bust", false, 10, "EvPltMod", "MineEff*=.5"),
+                row("Quake", false, 10, "EvCollat", "60,1"),
+            ],
+            frequency: vec![20, 1, 6],
+            pgraph_mult: 5,
+            ifp_mult: 5,
+        }
+    }
+
+    #[test]
+    fn luck_turns_against_the_leaders() {
+        let mut rng = GameRng::new(1);
+        let mut top = 0;
+        let mut bottom = 0;
+        for _ in 0..2000 {
+            top += i32::from(good_luck(Some(1), 8, 5, &mut rng));
+            bottom += i32::from(good_luck(Some(8), 8, 5, &mut rng));
+        }
+        assert!(top < 600 && bottom > 1400, "{top} {bottom}");
+        assert!(good_luck(None, 8, 5, &mut rng));
+    }
+
+    #[test]
+    fn the_first_row_never_comes() {
+        let r = rules();
+        let mut rng = GameRng::new(2);
+        for _ in 0..200 {
+            assert_eq!(pick(&r.rows, true, &mut rng), Some(1));
+            assert!(matches!(pick(&r.rows, false, &mut rng), Some(2 | 3)));
+        }
+    }
+
+    #[test]
+    fn events_strike_last_and_end() {
+        let r = rules();
+        let mut ev = Events::default();
+        let planets = vec![vec![(StarId(3), 2)], vec![]];
+        let world = World {
+            rules: &r,
+            alive: &[true, true],
+            planets: &planets,
+        };
+        let mut rng = GameRng::new(5);
+        // The setting gives one in 1: every slot makes an event.
+        strike(&mut ev, &world, &mut rng);
+        assert_eq!(ev.active.len(), 2);
+        for e in &ev.active {
+            assert!((2..=12).contains(&e.turns));
+            match &e.effect {
+                Effect::Empire(m) => {
+                    assert_eq!(m[0].tag, Tag::new("TTperPop"));
+                    let dp = m[1].value.trunc();
+                    assert!((1..6).contains(&dp));
+                    assert_eq!(empire_effects(&ev, e.empire).len(), 2);
+                }
+                Effect::Planet { at, mods } => match at {
+                    Some(at) => {
+                        assert_eq!(e.empire, EmpireId(0));
+                        assert_eq!(planet_effects(&ev, *at), *mods);
+                    }
+                    // Empire 1 has no planet to strike.
+                    None => assert_eq!(e.empire, EmpireId(1)),
+                },
+                Effect::Collateral { strength, class } => assert_eq!((*strength, *class), (60, 1)),
+                other => panic!("{other:?}"),
+            }
+        }
+        let mut host = Log::default();
+        for _ in 0..12 {
+            tick(&mut ev, &planets, &mut host, &mut rng);
+        }
+        assert!(ev.active.is_empty());
+    }
+
+    #[test]
+    fn research_and_quakes_act_on_their_turn() {
+        let mut ev = Events::default();
+        for (n, effect) in [
+            (0, Effect::Research(1)),
+            (1, Effect::Sabotage(2)),
+            (
+                0,
+                Effect::Collateral {
+                    strength: 5,
+                    class: 1,
+                },
+            ),
+        ] {
+            ev.active.push(Event {
+                row: 1,
+                turns: 1,
+                empire: EmpireId(n),
+                first: true,
+                effect,
+            });
+        }
+        let planets = vec![vec![(StarId(3), 2)], vec![]];
+        let mut host = Log::default();
+        let mut rng = GameRng::new(9);
+        tick(&mut ev, &planets, &mut host, &mut rng);
+        assert!(ev.active.is_empty());
+        assert_eq!(host.0.len(), 4);
+        assert!(host.0[0].starts_with("collateral 3 2 "), "{:?}", host.0);
+        assert!(host.0[1] == "sabotage 1 4" || host.0[1] == "sabotage 1 9");
+        assert_eq!(host.0[3], "complete 0 7");
+    }
+
+    #[test]
+    fn power_counts_people_money_and_the_unit_chain() {
+        let rules = PowerRules {
+            mods: [4, 2, 1, 100].map(Fixed::from_int),
+            units: [1, 1, 2, 1, 1, 1, 3, 1, 1].map(Fixed::from_int),
+        };
+        let mut h = Holdings {
+            population: Fixed::from_int(10),
+            treasury: 250,
+            ..Default::default()
+        };
+        assert_eq!(
+            power(&rules, &h),
+            Fixed::from_int(60) + Fixed::from_ratio(5, 2).unwrap()
+        );
+        h.population = Fixed::ZERO;
+        h.treasury = 0;
+        // ((((1 x 1 + 1) x 2 + 0) x 1 + 0) x 1 + 0) x 1 + 1) x 3 = 15
+        h.units[0] = 1;
+        h.units[1] = 1;
+        h.units[10] = 1;
+        assert_eq!(power(&rules, &h), Fixed::from_int(15));
+        let mut p = [Fixed::ZERO; SLOTS];
+        p[0] = Fixed::from_int(5);
+        p[1] = Fixed::from_int(9);
+        p[2] = Fixed::from_int(5);
+        let r = rank(&p);
+        assert_eq!(&r[..4], &[2, 1, 2, 4]);
+    }
+}

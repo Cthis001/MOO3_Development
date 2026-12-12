@@ -361,6 +361,115 @@ recharge from `+0x60`: the generator's three values in file order are
 block share, strength and recharge. The shield's last hit time starts at
 0. `Defenses::from_design` ports this.
 
+## Battle setup and auto-resolve (pass 16)
+
+`0x46b480` sets a battle up. It picks the attacking and defending side
+(at random, 50/50, when neither is set), then places the system's
+planets on rings around the star: the first at 7500, each further one
+at (its orbit + 1) x 4680, at angles from a seeded random walk. Each
+planet that belongs to a side gets a combat object, and its defenses
+are built with `0x520e80`. Ship placement, movement and the AI's
+targeting (`tSCAI_*`: shooting, intercepts, group attack, retreat) are
+not decoded yet.
+
+Until they are, `moo3_sim::battle::resolve` auto-resolves a battle with a
+provisional model on top of the ported rules: one engagement distance
+for all, every mount firing as soon as it is ready at a random living
+enemy, and fire within one instant simultaneous. Only the rolls, damage
+and hit handling are the original's.
+
+## Finding battles (pass 17)
+
+The turn's find-battles step (`0x4d0a50`) goes star by star. It collects
+the owners of the fleets at the star and the owners of its planets (two
+planet checks, `+0x12c` and one over the planet's items, decide which
+planets count; not traced). With fewer than two empires there is no
+battle. Otherwise, for every pair in order, it asks `0x5be180` whether
+they are hostile and makes a combat record (`0x188` bytes: a combat id,
+the star, a float from the random table, 500 as a fixed value at
+`+0xd8`, and one side entry per empire, flagged for a human player).
+
+`0x5be180` says two different empires are hostile when there is no
+relation record between them (`0x5b36a0`), or when the record's state is
+not 0; for state 1 it checks once more (`0x5b2f00` returning -1 means
+hostile). Empires that have met but signed nothing are in state 2 and
+fight too; see `diplomacy.md`, which the port follows
+(`Diplomacy::hostile`).
+
+`moo3_sim::battle::find_battles` ports this; ships on a lane count only
+when they arrive.
+
+The turn now runs it: `fight_battles` fights each conflict with the
+provisional auto-resolve, between the two empires' ships at the star,
+at an engagement distance of 4500 (where most weapons are at full
+accuracy and damage) for at most three minutes of combat clock. A
+conflict needs ships on both sides and a weapon on at least one;
+planets do not fight yet. Destroyed ships are gone and leave their task
+forces. Each design's weapons and defenses are worked out once, when
+the design is added (`fleet::CombatProfile`).
+
+## Missiles (pass 19)
+
+A missile rack component (`tSC_MissileRack`, built in `0x520260`) holds
+its ammunition (`+8`, the rack item's own number), the missile's hull,
+armor, shield and warhead stats, a shot count and a reload time
+(`+0xa0`). Its case 8 launches: one round of ammunition goes, the rack
+is ready again after the reload time x 100, and a missile record (`0xb0`
+bytes) is queued. `0x5238c0` turns each queued record into a small
+combat ship of its own (task force type 4, `Missile` / `Explode`; type 3
+is `Fighter` / `DiveBomb`): a hull, armor and a shield if the record has
+them, and one weapon (component 4) with the warhead's stats. The same
+query setting as beam fire applies (both fall-off ends doubled at 0,
+accuracy x 0.7 at 2 or more). So a missile is a ship that flies at its
+target and can be shot at on the way.
+
+The design's warhead has 14 values. Against the `MissileInfo`
+`Warheads` columns they are: one not known (it scales with the
+missile's size), `MaxAccry`, `AccDisSt`, `AccDisEn`, `NearDamg`,
+`FarDamag`, `DmgDisSt`, `DmgDisEn`, `DmgDelta`, two of `ShldPen` and
+`ArmrPier` (taken in the order ship weapons use), one not known,
+`Multfire` and `FireDlay` (45 seconds for an unmodified warhead, the
+sheet's value).
+
+The provisional battle adds racks: each launches as soon as it is ready
+while it has ammunition, and the missile lands after flying the
+engagement distance at the chassis's first extra value (800 in every
+shipped design) as its speed, which is a guess. It then fires its
+warhead once. Point defense does not shoot missiles down yet, and the
+missile's own hull, armor and shield are not used.
+
+## Fighters (pass 20)
+
+A fighter bay (`tSC_FighterBay`, `0x540b30`) has no ammunition. Its case
+8 launches and makes it ready again 90 seconds later (`0x5a` x 100). The
+launched record becomes a combat ship of task force type 3 (`Fighter`,
+`DiveBomb`) the same way a missile does. Its hull is the fighter
+weapon's first value (bay item `+0xb0`), and the first warhead value is
+the hull for missiles too (rack item `+0x90`, the chassis's first value).
+The launch count (`+0xb0` of the bay) comes from stat 14 of the weapon
+table for the fighter's weapon and is not decoded.
+
+The provisional battle launches one fighter per bay at once and every
+90 seconds. It flies in at the chassis speed (the same guess as for
+missiles), joins with its hull and weapon, fires as a ship does, and
+can be shot down. It never returns to its carrier.
+
+## Planets in combat (pass 18, not ported)
+
+`0x520e80` builds a planet's combat object. It first picks the owner's
+best known item of each kind (by the item's number at `+0x30`): shield
+generator, fighter weapon, missile warhead, armor class, missile
+chassis, fighter chassis and ship weapon. Missile and fighter chassis
+options add multipliers by tag (`Recharge`, `ArmorVal`, `  ShdStr`,
+`Deflects`, `  StpPow`). Then for each of the planet's working buildings
+(`+0x398`; method `+0x14` says whether it is out of action) it adds a
+component by the building's code: `PlnShd01` adds a shield from the best
+generator, its strength, block share and recharge multiplied by the
+building's `  ShdStr`, `  StpPow` and `Recharge` values; `MisBase1`
+adds a missile rack from the best warhead and chassis; the other codes
+add fighter bays, armor and beam weapons the same way. Porting this
+needs planetary buildings, which the simulation does not have yet.
+
 ## Open items
 
 - The shield soak formula: which of the hit's factors are weapon-type

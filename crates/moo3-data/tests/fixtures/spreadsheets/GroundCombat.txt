@@ -1,0 +1,25 @@
+TableStart	UnitLevels
+ColumnHeadingsStart	Unicode	Initiative	TargetPriority	NumberOfAttacks	Accuracy	Evade	AttackStrength	Armor	Hits	Morale	Routs	Rally	VerticalEnv	NegNBCEnv	Strength	Mobility	RaceTable	Class	Fortification	Special Abilities
+RowHeadingsStart
+Green	TSTGreen	10	1	1	20	50	30	10	+1	+1	0	+1	0	0	1	0	0	0	0	
+Hardened	TSTHard	20	1	2	30	60	35	10	+2	+2	0	+2	0	0	2	1	0	0	1	
+TableEnd
+
+TableStart	UnitTypes
+ColumnHeadingsStart	Unicode	Initiative	TargetPriority	NumberOfAttacks	Accuracy	Evade	AttackStrength	Armor	Hits	Morale	Routs	Rally	VerticalEnv	NegNBCEnv	Strength	Mobility	RaceTable	Class	Fortification	Special Abilities
+RowHeadingsStart
+Foot	TSTFoot	+5	0	0	0	+10	0	0	3	0	0	0	0	0	0	+1	0	0	+1	
+Walker	TSTWalk	0	+3	+2	+15	0	+12	+25	9	0	0	0	1	1	+20	0	2	0	0	Stomps
+TableEnd
+
+TableStart	SpecialAttacks
+ColumnHeadingsStart	Unicode	Initiative	TargetPriority	NumberOfAttacks	Accuracy	Evade	AttackStrength	Armor	Hits	Morale	Routs	Rally	VerticalEnv	NegNBCEnv	Strength	Mobility	RaceTable	Class	Fortification	Special Abilities
+RowHeadingsStart
+Gas	TSTGas	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	"Hurts, a lot"
+TableEnd
+
+TableStart	UnitIcon
+ColumnHeadingsStart	IconTag
+RowHeadingsStart
+Foot	ICO_Foot
+TableEnd

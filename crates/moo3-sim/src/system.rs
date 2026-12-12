@@ -110,9 +110,18 @@ pub struct Planet {
     pub outpost: Option<u8>,
     /// Ships ordered here, first first (colony queue 1).
     pub ship_queue: Vec<crate::shipyard::BuildItem>,
+    /// Ground units ordered here (colony queue 2); an item's `design` is
+    /// the unit type.
+    pub troop_queue: Vec<crate::shipyard::BuildItem>,
     /// Each empire's scan of the planet, by empire id (`+0x154`); empires
     /// past the end have none.
     pub scans: Vec<crate::fog::Scan>,
+    /// Ground forces here, every empire's, in the order they came
+    /// (planet slot `0x39c`).
+    pub troops: Vec<crate::ground::GroundForce>,
+    /// What random events do to it this turn (set from the events each
+    /// turn; not hashed, the events are).
+    pub event_effects: Vec<crate::modifiers::Entry>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -443,7 +452,10 @@ impl StarSystem {
                 budget: Default::default(),
                 outpost: None,
                 ship_queue: Vec::new(),
+                troop_queue: Vec::new(),
                 scans: Vec::new(),
+                troops: Vec::new(),
+                event_effects: Vec::new(),
             });
         }
         Some(system)
@@ -501,7 +513,9 @@ impl StableHash for Planet {
             None => h.bool(false),
         }
         h.value(&self.ship_queue);
+        h.value(&self.troop_queue);
         h.value(&self.scans);
+        h.value(&self.troops);
     }
 }
 
@@ -639,7 +653,10 @@ impl Planet {
             budget: Default::default(),
             outpost: None,
             ship_queue: Vec::new(),
+            troop_queue: Vec::new(),
             scans: Vec::new(),
+            troops: Vec::new(),
+            event_effects: Vec::new(),
         }
     }
 }

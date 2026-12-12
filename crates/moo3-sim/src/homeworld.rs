@@ -47,6 +47,15 @@ pub struct RaceRules {
     pub research: crate::research::ResearchRules,
     /// Entourage leaders (`LeaderPersonality`).
     pub leaders: crate::leaders::LeaderRules,
+    /// Ground combat tables.
+    pub ground: moo3_data::rules::GroundRules,
+    /// Starting relations and their drift (`BaseRelations`).
+    pub diplomacy: moo3_data::rules::DiplomacyRules,
+    /// The Orion Senate (`OrionSenate`).
+    pub senate: moo3_data::rules::SenateRules,
+    pub spies: moo3_data::rules::SpyRules,
+    pub events: moo3_data::rules::EventRules,
+    pub power: moo3_data::rules::PowerRules,
 }
 
 // The race table's food columns are `f64`, but nothing compares them in a
@@ -77,6 +86,12 @@ impl RaceRules {
                 &rules.modifier_scale,
             ),
             leaders: crate::leaders::LeaderRules::from_data(&rules.leaders),
+            ground: rules.ground.clone(),
+            diplomacy: rules.diplomacy.clone(),
+            senate: rules.senate.clone(),
+            spies: rules.spies.clone(),
+            events: rules.events.clone(),
+            power: rules.power.clone(),
         })
     }
 
@@ -135,6 +150,27 @@ impl RaceInfo<'_> {
         mods: &Modifiers,
     ) -> Fixed {
         population_limit(
+            tables,
+            &planet.body,
+            self.habitability,
+            self.lifestyle,
+            CapModifiers {
+                max_pop: mods.add(Tag::new("MaxPop")),
+                min_max_pop: mods.add(Tag::new("MnMaxPop")),
+                class_shift: 0,
+            },
+        )
+    }
+
+    /// What each region of `planet` holds for this race at most, with
+    /// the owner's modifiers (see [`RaceInfo::limit_with`]).
+    pub fn region_limits(
+        &self,
+        tables: &PopulationTables,
+        planet: &Planet,
+        mods: &Modifiers,
+    ) -> Vec<Fixed> {
+        crate::population::region_limits(
             tables,
             &planet.body,
             self.habitability,
@@ -249,7 +285,8 @@ pub(crate) fn grow(
         else {
             continue;
         };
-        let mods = info.modifiers(effects);
+        let mut mods = info.modifiers(effects);
+        mods.0.extend_from_slice(&planet.event_effects);
         let limit = info.limit_with(tables, planet, &mods);
         let class = climate_class(tables, &planet.body, info.habitability);
         let food = crate::economy::food_share(
@@ -309,6 +346,9 @@ pub(crate) struct EmpireIncome {
     /// Ship queue items finished this turn, with the star they were built
     /// at.
     pub built: Vec<(moo3_core::StarId, crate::shipyard::BuildItem)>,
+    /// Ground units finished this turn (`0x667110`), for the empire's
+    /// pool.
+    pub recruits: Vec<crate::ground::Trooper>,
 }
 
 /// One turn of every owned planet's economy (see `crate::economy`): the
@@ -341,7 +381,8 @@ pub(crate) fn produce(
         let Some(info) = rules.race(empire.race) else {
             continue;
         };
-        let mods = info.modifiers(empire.effects);
+        let mut mods = info.modifiers(empire.effects);
+        mods.0.extend_from_slice(&planet.event_effects);
         // Planet slot 45 runs at the start of the turn (empire slot 76),
         // on last turn's figures. The price level is slot 368: the
         // `OverRsch` research achievements, rounded.
@@ -359,6 +400,7 @@ pub(crate) fn produce(
                 build_prices: &rules.dea.overdrive_production,
                 build_level: level("OverProd"),
                 ships_queued: !planet.ship_queue.is_empty(),
+                troops_queued: !planet.troop_queue.is_empty(),
             },
         );
         income[slot].research += bought.research;
@@ -367,6 +409,12 @@ pub(crate) fn produce(
             income[slot]
                 .built
                 .push((moo3_core::StarId(star as u32), item));
+        }
+        for item in crate::shipyard::progress(&mut planet.troop_queue, bought.troop_points) {
+            let species = usize::try_from(info.race.species).unwrap_or(0);
+            income[slot]
+                .recruits
+                .extend(crate::ground::recruits(&item, species));
         }
         let gov = &rules.government;
         let rate = viceroy_rate(

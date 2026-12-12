@@ -69,6 +69,9 @@ pub struct Empire {
     pub slave_oppression: i64,
     /// Money in hand, in AU.
     pub treasury: i64,
+    /// What trade agreements paid this turn (`+0x334`), into the treasury
+    /// at the start of the next.
+    pub trade_income: i64,
     /// Research points this turn (empire `+0x110`): what its planets
     /// bought.
     pub research: i64,
@@ -81,18 +84,29 @@ pub struct Empire {
     /// What the entourage does (kept with the empire so every read of
     /// its modifiers sees it).
     pub leader_effects: Vec<crate::modifiers::Entry>,
+    /// What the Orion Senate's laws do to it (refreshed with the
+    /// leaders'; not hashed, the senate is).
+    pub law_effects: Vec<crate::modifiers::Entry>,
+    /// What random events do to it this turn (not hashed, the events
+    /// are).
+    pub event_effects: Vec<crate::modifiers::Entry>,
     /// The ruler (empire job of kind `0x2c`, empire `+0x20`).
     pub ruler: Option<crate::leaders::Ruler>,
     /// The plain leader in the empire's job of kind `0x2b` (`+0x238`).
     pub deputy: Option<crate::leaders::PlainLeader>,
+    /// Ground units not in any force (`+0x2b4`): a unit's index here
+    /// names it in orders, so emptied slots stay.
+    pub troop_pool: Vec<Option<crate::ground::Trooper>>,
 }
 
 impl Empire {
-    /// The modifiers the empire's technologies and leaders add to its
-    /// race's.
+    /// The modifiers the empire's technologies, leaders, the senate's
+    /// laws and random events add to its race's.
     pub fn effects(&self) -> Vec<crate::modifiers::Entry> {
         let mut v = self.tech.effects.0.clone();
         v.extend_from_slice(&self.leader_effects);
+        v.extend_from_slice(&self.law_effects);
+        v.extend_from_slice(&self.event_effects);
         v
     }
 }
@@ -109,6 +123,7 @@ impl StableHash for Empire {
         h.i64(self.oppression);
         h.i64(self.slave_oppression);
         h.i64(self.treasury);
+        h.i64(self.trade_income);
         h.i64(self.research);
         h.value(&self.tech);
         h.value(&self.designs);
@@ -141,6 +156,16 @@ impl StableHash for Empire {
                 h.value(&s);
             }
             None => h.bool(false),
+        }
+        h.u64(self.troop_pool.len() as u64);
+        for unit in &self.troop_pool {
+            match unit {
+                Some(u) => {
+                    h.bool(true);
+                    h.value(u);
+                }
+                None => h.bool(false),
+            }
         }
     }
 }

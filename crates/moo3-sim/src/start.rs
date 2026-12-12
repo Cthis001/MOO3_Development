@@ -14,17 +14,19 @@ use moo3_data::rules::HomeworldSelection;
 
 use crate::galaxy::Galaxy;
 
-/// Where an empire would like to start. The original reads this from a
-/// species byte that the shipped game never sets, so every empire is
-/// `Either` there.
+/// Whether an empire starts in the Orion Senate, which also decides
+/// where it starts: members among the candidates nearer the centre. The
+/// original reads the race's `RaceSenateMember` pick (`_Senate`: 0
+/// random, 1 no, 2 yes); every shipped race picks random but the Ithkul,
+/// who pick no.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum StartPreference {
     /// A coin toss between the two.
     #[default]
     Either,
-    /// Among the candidates nearer the centre.
+    /// A member, among the candidates nearer the centre.
     Inner,
-    /// Among the candidates farther out.
+    /// Not a member, among the candidates farther out.
     Outer,
 }
 
@@ -42,6 +44,9 @@ pub struct Starts {
     /// candidates; the original then leaves that empire in the best
     /// system for its species (not ported yet, needs habitability scoring).
     pub homes: Vec<Option<StarId>>,
+    /// One per empire: whether it sits in the Orion Senate (the empires
+    /// placed nearer the centre).
+    pub members: Vec<bool>,
 }
 
 /// Breadth-first marking along lanes from `from`, `jumps` deep
@@ -114,6 +119,7 @@ pub fn place(
         orion: galaxy.stars.first().map(|s| s.id),
         antaran_x: Vec::new(),
         homes: vec![None; prefs.len()],
+        members: vec![false; prefs.len()],
     };
     // The original counts Orion as an empire here.
     let slots = prefs.len() as i64 + 1;
@@ -138,6 +144,7 @@ pub fn place(
             StartPreference::Either => rng.range_i64(0, 2) != 0,
         };
         if to_inner {
+            starts.members[i] = true;
             inner.push(i);
         } else {
             outer.push(i);

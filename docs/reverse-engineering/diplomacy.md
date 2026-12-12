@@ -1,0 +1,638 @@
+# Diplomacy
+
+How empires meet, what they think of each other, and when they fight.
+Ported in `moo3_sim::diplomacy`; the tables are `moo3_data::rules::diplomacy`.
+
+## Pass 44: relations, contact and the turn
+
+### The relation record
+
+The original keeps one `tCivRelationship` record (`0x178` bytes, vtable
+`0x916650`) for each pair of empires that has met, in a map keyed by the
+two ids as one 16-bit number, the lower id in the high byte (`0x5b57c0`
+finds one, `0x5c0960` adds one). `0x5b36a0` looks a pair up in either
+order. The fields we know:
+
+| Offset | What |
+|---|---|
+| `+4`, `+5` | The two empires, lower id first |
+| `+8` | Stance: 0 enforced peace, 1 treaty, 2 no treaty, 3 war |
+| `+0xc` | Contact level; 0 means contact was lost |
+| `+0x10` | Relation, -200 to 200 (`RelationBar` names its 17 bands, `0x5c07d0`) |
+| `+0x12` | Base relation, which the relation drifts back to |
+| `+0x14` | Every change to the relation is added here too |
+| `+0x16` | Turns at war since the last act of war; after a lapse, a countdown |
+| `+0x18` | Turns of enforced peace left |
+| `+0x1c` | The declaration of war (a message object) |
+| `+0x24`/`+0x28`, `+0x38`/`+0x3c` | Lists of agreements (types 6, 8 and 15 are counted by `0x5b2fb0`, `0x5b2f20`, `0x5b3030`) |
+| `+0x2c`, `+0x30` | Two more message objects; `+0x30` is the treaty in force |
+| `+0x40`, `+0xd0` | Each side's view of the other, `0x90` bytes: the lower id's at `+0x40` (`0x5b3780`) |
+| `+0x164`/`+0x168` | A log of the modifiers applied to the relation |
+| `+0x170` | A trade multiplier (`TradeAmt`), reset to 1 each turn |
+
+A side block:
+
+| Offset | What |
+|---|---|
+| `+0` | Casus belli, -200 to 200 (`CasusBelli` names 17 bands, from "demand extermination" to "demand alliance") |
+| `+2` | Every change to the casus belli is added here too |
+| `+4` | `BaseCore` modifiers received |
+| `+6` | The governments' view of each other (below) |
+| `+0xc` to `+0x12` | Four counters, probably turns since the last proposal of each kind (peace, treaty, trade, exchange) |
+| `+0x14` to `+0x1e` | Core reactions `CRTreaty`, `CRPeaceT`, `CRTradeM`, `CRExchng`, `CRDipGon`, `CRLarges` |
+| `+0x20` | Diplomacy has broken down (below) |
+| `+0x2c` | "This means war" count (`MeansWar` modifiers from messages, never below 0) |
+| `+0x2e` | The count at which the empire is ready to declare war |
+| `+0x3a` on | War losses: troops, hulls, population, planet value, planets (`WarLossValues`) |
+| `+0x24` | Set to -1 when the empire sends a pronouncement |
+| `+0x28` | Flags: `0x20` declared war without cause, `0x10` with cause (both cleared only when contact is lost, or on loading a game) |
+| `+0x50`/`+0x54` | Messages already read, which orders 88 and 89 answer by index |
+| `+0x5c`/`+0x60` | Messages from the other empire, read in this side's next turn |
+| `+0x64` | The kind of message this empire last sent the other |
+
+### Hostility
+
+`0x5be180` decides whether two empires fight when they meet (find
+battles, a system's turn, the AI). An empire never fights itself and
+always fights an empire it has no record with. With a record, they fight
+unless the stance is enforced peace, or a treaty with the treaty object at
+`+0x30` in force (`0x5b2f00` returns its type, or -1 when there is none).
+So empires that have met and signed nothing (stance 2) fight, as do
+empires at war. `0x5be1d0` is the opposite question with one difference:
+an empire is at peace with itself.
+
+### Meeting other empires
+
+Each system's turn (`tSystemImp` slot 44, `0x6da280`) calls `0x6db9c0`:
+when the system's owner has planets there (`tSystemImp` `+0xc`, the count
+of its planets in the system, read by slot 75), every empire that also has
+planets there, at a star one warp lane away, or two warp lanes away, is
+marked as seen (empire slot 327 sets bit `e` of `+0x6b4`). Off-road links
+(`tOffRoadLane` slot 15 returns 1) do not count. The same pass marks the
+neighbouring systems explored. The seen bits are cleared only when the
+empire is made (`0x6714a0`).
+
+Each empire's turn (`tEmpire` slot 44, `0x6736f0`) calls `0x67b3b0`: for
+every other empire, contact is made (`0x5bd720`, level 1) when it has been
+seen, or when both are Orion Senate members (`0x5c0c40` gives their
+Senate seat, -1 for none); otherwise contact is lost (`0x5bdb90`). Senate
+members also all meet when the Senate forms (`0x5c1000`) and when an
+empire joins it (`0x5c0ed0`). The Senate is plan 5.4; the port has none.
+
+`0x5bd720` raises an existing record's contact level (telling the local
+player `ReestablishContact`) or makes a new one (`FirstContact`). A new
+record (`0x5b14f0`):
+
+* base relation = `SpeciesBaseRel` for the two species families (empire
+  `+0x80`; the lower id's family picks the column, the other's the row)
+  plus both empires' `BaseRel` modifiers. The relation starts there;
+* stance 2, nothing at war;
+* the governments' view and the war limits (`0x5b1da0`, below);
+* each side's core reactions are its own empire's modifier totals
+  (`0x5b3850`).
+
+Losing contact (`0x5b1c20` with 0) tells both empires' AIs, sets the
+stance back to 2, drops every agreement and pending message and the
+declaration of war, and clears each side's casus belli and messages
+(`0x5b4a70`).
+
+### The governments' view
+
+`0x5b1da0`, at the start of every relation's turn: `GovBaseRel` for the
+two governments (empire `+0x90`; again the lower id picks the column),
+less the square of the difference between their slavery flags (empire
+`+0x1fc`, set at the start when the species and government allow no slaves,
+`SlaveOppress` -1), at most 40. Both sides get the same value.
+
+The war limits: both empires' `MeansWar` modifiers go into one list and
+are summed; the lower id's side gets the sum held to 1 to 8, the higher
+id's the plain sum (the original sums the list a second time and does not
+clamp it). The race table gives most races `MeansWar+=2`.
+
+### The tables
+
+`0x5bf110` loads `BaseRelations.txt` into a block at `0x9e3844`, by
+position (column, then row), each cell through `atoi`:
+
+| Table | Where | Size |
+|---|---|---|
+| `SpeciesBaseRel` | `+0` | 21 by 21 (the sheet has 20) |
+| `GovBaseRel` | `+0x6e4` | 11 by 11 |
+| `RelationBar` | `+0x8c8` | 17 |
+| `CasusBelli` | `+0x90c` | 17 |
+| `PerceivedImage` | `+0x950`, `+0x960` | 4 and 4 |
+| `RelationsGravitation` | `+0x970` | 10 |
+| `WarLossValues` | `+0x9a0` on (fixed point) | 7 by 2 |
+| `LapseParams` | `+0x998`, `+0x99c` | `PreLapse` 4, `PostLapse` 5 |
+
+Several `GovBaseRel` cells in the Despot column start with an en dash
+(byte `0x96`) instead of a minus sign; `atoi` reads them as 0, and so does
+the port.
+
+`ForeignRelations.txt` goes into a block at `0x9d91f4`: 34 message types
+of `0x40` bytes (`CRMinAsk` `+8`, `CRMaxAsk` `+0xc`, `CBMinAsk` `+0x10`,
+`CBMaxAsk` `+0x14`, `AskingCheck` `+0x18`, `LottryWt` `+0x1c`, `MaxRefuse`
+to `MaxCounter` `+0x20` to `+0x2c`, then the four modifier lists), then
+`DeclareWarChecks` (`+0x880`, six rows of four), `SenateSanctions`
+(`+0x8e0` on), `TradeAgreementValues` (`+0xa70`), `TradePronounce`
+(`+0xa50`), `EmphasisModifiers` (`+0xb88`) and more. These are for the
+messages (next pass).
+
+### The turn
+
+`0x5be770` runs in the galaxy's ageing step after the treasury. It walks
+every record in map order (`0x5b2420` on each), then applies the size
+check. The port runs it at the end of the ageing step, right after
+marking who has seen whom and making contact, which the original does
+during the systems' and empires' own turns.
+
+`0x5b2420`, one relation:
+
+1. Reset the trade multiplier; recompute the governments' view and the war
+   limits.
+2. Out of contact, the relation moves one point towards the base. Nothing
+   else happens, and no random numbers are drawn.
+3. In contact:
+   1. At war, the war counter goes up; if either side's "means war"
+      count is above 0, the counter and both counts go back to 0. Once
+      the counter is above `PreLapse`, the war lapses with a chance of
+      relation / 4 (relation / 2 when it is not above 0) plus the counter
+      squared, in percent, rolled 1 to 100. A lapsed war goes back to
+      stance 2, drops its declaration, and the counter becomes
+      `PostLapse` (which then counts down).
+   2. Not at war, the counter counts down to 0.
+   3. With turns of enforced peace left, the stance is enforced peace and
+      one turn is used; when the last one is used, the local player is
+      told the peace has expired.
+   4. With no peace left and not at war, the stance becomes 1 when there
+      is a treaty or an agreement (`+0x30` or `+0x38`), else 2.
+   5. The values drift. Each step rolls 1 to 10, takes that row of
+      `RelationsGravitation` (1, 1, 1, 2, 2, 3, 3, 4, 5, 6), and moves the
+      value that far towards a target (up when equal), adding the step to
+      the value's change field too. In order: the relation towards the
+      lower casus belli, then the higher; each agreement and message
+      object's turn (slot 18); each casus belli towards the relation; each
+      casus belli towards the base; the relation towards the base.
+   6. Each empire's war counters (slot 308) go up for war and for two
+      flags of the other side.
+4. Each side's turn (`0x5b3a20`), the lower id's first:
+   1. Four counters (`+0xc` to `+0x12`) go up, and the one for the kind
+      of message at `+0x64` (peace 16 to 20, treaty 21 to 24, trade 25 to
+      30, exchange 31 to 33) goes back to 0: probably turns since the last
+      proposal of each kind.
+   2. The local player hears that enforced peace is expiring (three turns
+      left) or has expired.
+   3. The side reads the messages the other empire sent it (below).
+   4. If this empire declared war, `OathBreaker` applies: `Standard`
+      (flag `0x20`) or `Justified` (`0x10`), rolled again and applied
+      every turn through `0x5b1fa0` (this empire first), until contact is
+      lost.
+   5. War losses: troops x 2, hulls x 1, population x 4, planet value x
+      0.01 and planets x 4 (`WarLossValues`), summed; when above 0 its
+      square root, times `VictimMult` 1.5, raises the side's casus belli
+      (lowers it when not at war, or when the side's `+0x30` is 3,
+      perhaps a holy war), and times `EnemyOfEnemyMult` becomes `DiploPts`
+      between the other empire and every empire at war with this one
+      (`0x5bdd60`) that it is in contact with. Before the war, the same losses times the
+      `MeansWar` column add to the "means war" count. See pass 47.
+   6. In contact: each core reaction moves 10 towards the empire's own
+      modifier total, or to it when within 10 (`0x5b37b0`). Diplomacy has
+      broken down (`+0x20`) when `CRDipGon` plus the attitude (below) is
+      below -100. Every core reaction below -200 takes the difference off
+      the casus belli, which stops at -200.
+   7. The side's AI runs (slot 4 of `+0x48`).
+
+The attitude (`0x5c7d70`, the declaration of war's slot 5): (relation +
+casus belli) / 4, plus `BaseCore` up to 60, plus the governments' view.
+
+Then the size check: the galaxy's planet count (`0x4039a0`, each star's
+`+0x54`) divided by 8. An empire owning more planets than that (empire
+slot 54, summing its systems' counts) gets `DiploPts` of the difference
+(negative), tagged `OrbtLimt`, on every relation it is in contact with.
+
+### Diplomacy points
+
+`0x5b1fa0` applies a `DiploPts` modifier to a relation. The change is
+damped by how far the relation already is in that direction:
+
+* a gain is cut to two thirds when the relation is 67 to 133 and to a
+  third from 134 up. The original compares the relation as an unsigned
+  16-bit number, so a negative relation also cuts a gain to a third;
+* a loss is cut to a third when the relation is 0 or above or -134 or
+  below, to two thirds from -133 to -67, and doubled from -66 to -1.
+
+Then both empires' `PositvDP` (gains) or `NegatvDP` (losses) multipliers
+apply, and the change is held so the relation stays within -200 to 200.
+The change goes to the relation and its change field, and the modifier
+is logged. The same routine handles `EnfPeace` (enforced peace for that
+many turns if longer than what is left; the stance becomes 0 and the
+declaration of war is dropped), `TradeAmt` (`*`: the trade multiplier)
+and passes anything else to the side's handler `0x5b4b50` (`CRTreaty` and
+the other core reactions, `BaseCore`, `CasusBel` damped like `DiploPts`
+and multiplied by `PositvCB`, `MeansWar`), which logs what it does not
+know.
+
+## Pass 45: messages and declaring war
+
+### Messages
+
+Each `ForeignRelations` row is a kind of message (`tDiplomaticMessage`,
+vtable `0x918174`, and its subclasses; the row is slot 10). `0x5b5a10`
+builds one from an order by its row: 1 to 13 are pronouncements
+(`tPronouncementMessage`, vtable `0x917e28`), 14 is `tDeclareWarMessage`
+(`0x917804`), 16 on are proposals (`tQuidProQuoMessage`, `0x9170ac`).
+Fields: `+4` emphasis (`EmphasisModifiers` row, 3 `State` by default),
+`+8` sender, `+9` receiver, `+0xc` the AI's interest (its `LottryWt` when
+its checks pass), `+0x10` status, `+0x14` the reply's emphasis, then four
+modifier lists, each rolled by slot 0 from the row's columns: `OfferMods`
+(`+0x18`), `ReceiveMods` (`+0x24`), `AcceptMods` (`+0x30`),
+`OngoingMods` (`+0x3c`). `+0x48` is a counter-offer, `+0x4c` (declaring
+war) whether the sender had cause. A plain message starts with status 8,
+"pronounced".
+
+Rolling a modifier (`0x418560`): `TAG op= value` or `TAG op= (low:high)`;
+an operator other than `+ - * / < >` reads as `=`. A range is scaled by
+ten to the power of the decimals written, rolled with
+`rng_range(low, high)` (so the high end is never rolled: `(4:9)` gives 4
+to 8) and scaled back. An item that does not parse is skipped. A tag
+longer than 8 characters keeps its first 8 (`CRDipGone` is `CRDipGon`).
+
+Order 90 (`0x5be2b0` sends it) carries the message; the relation puts it
+in the receiver's side list (`+0x5c`) and records the kind on the
+sender's (`+0x64`). Order 88 sets a read message's status and reply
+emphasis; order 89 attaches a counter-offer and sets status 3.
+
+### Reading messages
+
+In each side's turn (step 3 above), for every message in its list, in
+order:
+
+1. Slot 1. For a pronouncement: while the status is 8, each `OfferMods`
+   item applies, `DiploPts` to the relation (`0x5b1fa0`) and the rest to
+   the sender's side (`0x5b4b50`); the sender's side `+0x24` becomes -1.
+   A declaration of war then flags the sender's side (`0x10` with cause,
+   `0x20` without) and starts the war (`0x5b34a0`).
+2. With status 8, every core reaction of the receiver's side drops 10,
+   the proposal counter for that kind of message goes back to 0, and the
+   local player hears of a broken trade agreement (row 9), broken treaty
+   (10) or declaration of war (14). With status 0, 3 or 4 the local
+   player hears that an offer was declined, countered or accepted.
+3. Slot 2: with status 8, each `ReceiveMods` item applies to the
+   receiver's side through `0x5b4b50` directly, so a `DiploPts` among
+   them does nothing; otherwise reply emphasis 0, 5 and 6 set flags
+   `0x100`, `0x200` and `0x400` on the receiver's side. A declaration of
+   war's status then becomes 6.
+4. The message moves to the side's read list (`+0x50`).
+
+`0x5b34a0`, war: stance 3, the war counter 0, agreements (`+0x38`) and
+the treaty (`+0x30`) dropped, flags 4 and 8 of both sides cleared, and
+turns of enforced peace 0. If there was a message at `+0x2c`, it is
+dropped and `0x5befa0` applies `MoralOutrage` `EndEnforcedPeace` (halved
+with cause) to the declarer's relations with every empire, by Senate
+membership, when a game setting's percent roll passes.
+
+### Modifiers on a side
+
+`0x5b1fa0` hands anything but `DiploPts`, `EnfPeace` and `TradeAmt` to
+the side of the empire it is applied for. `0x5b4b50` counts only `+=`:
+`CRTreaty`, `CRPeaceT`, `CRTradeM`, `CRExchng`, `CRDipGon`, `CRLarges`
+and `BaseCore` add the value; `MeansWar` adds it and stops at 0;
+`CasusBel` is damped like `DiploPts` (gains times the side's empire's
+`PositvCB`) and held to -200 to 200, and is logged. Anything else is only
+logged.
+
+### The AI's side (later passes)
+
+Slot 6 is the AI's interest in sending a message: for a proposal
+(`0x5b74e0`) a roll of 1 to 100 plus the attitude (slot 5) plus some of
+the AI's modifiers, against `AskingCheck`; for a declaration of war
+(`0x5c8f50`) checks against the `DeclareWarChecks` rows using the
+receiver's casus belli, the stance and the "means war" count, where a
+failed check applies its `FailMods`. Slot 11 (`0x5b78d0`) is the reply:
+two rolls of 1 to 4 less 2 give a number 0 to 6; how far it is from the
+message's emphasis picks a `MissedByModifier` row that scales the
+emphasis's `EmphasisModifiers` value; a roll of 1 to 100 plus that plus
+slot 5 is compared with `MaxRefuse` (refuse, 0), `MaxNoAns` (no answer,
+1), `MaxStall` (stall, 2) and `MaxCounter` (counter, 3), and above that
+the offer is accepted (4). The AI's turn `0x6210b0` builds its possible
+messages (`0x5b6070`) and picks one by lottery.
+
+### What the port does
+
+`Command::SendMessage` (order 90); the receiver reads it in the same
+turn's diplomacy step, as above, with the rolls drawn from the diplomacy
+stream when it is first read (the original rolls when the message is
+made). Ranges are scaled by the decimals of the values, not of the text.
+`TradeAmt`, the notices and the moral outrage of ending enforced peace
+are not ported.
+
+## Pass 46: proposals, answers and treaties
+
+### Where a proposal goes
+
+A pronouncement's slot 2 (`0x5c7df0`, shared by every pronouncement)
+sets its status to 6 once read. Proposals keep theirs; the port gives a
+new proposal status 7 (any status above 6 counts as unanswered when
+answers are settled), as the original's own constructors leave it to the
+sender's interface.
+
+Answers are settled right after the orders (`0x4ac530` calls
+`0x5bea10`, which calls `0x5b1f10` on every relation): the relation's
+change counter and both sides' casus belli change counters go back to 0,
+then each side, the lower id's first, goes through its read list
+(`0x5b5000`):
+
+* its own message coming back (with no counter-offer): kept (`0x5b2b90`)
+  when accepted and not lapsing, else dropped;
+* the other's message: a status above 6 becomes 1 (no answer); slot 4
+  runs (`0x5b5fb0`: when accepted, slot 3 applies its `AcceptMods`
+  through `0x5b1fa0`, sender first, and a counter-offer's items change
+  hands; the surrenders also make a tribute); then by status: refused (0)
+  or accepted (4) or countered (3) go back to the sender's list to be
+  read, stalled (2) waits in the receiver's own list to be read again
+  (keeping its status until answered again), no answer (1) is dropped, a
+  pronouncement that is done (6) is kept unless it lapses.
+
+So an accepted proposal takes effect in three steps: the receiver reads
+it (turn T), answers with order 88 (applied at the start of T+1), and the
+answer is settled at once (`AcceptMods`: `DiploPts`, and for the peace
+offers `EnfPeace`); the sender reads the answer in T+1's diplomacy step
+(the local player hears it was accepted, declined or countered; an answer
+with emphasis 0, 5 or 6 marks the sender's side `0x100`, `0x200` or
+`0x400`), and at the start of T+2 keeps it.
+
+Slot 19 says whether a message lapses once done: true for `Attaboy`,
+`Warning`, `Threat`, `End Their Tribute`, `End Tribute`, `End All Trade
+Agreements` and `End All Treaties` (`0x5b2fa0`), false for the others.
+
+### Keeping a message (`0x5b2b90`)
+
+| Kind | Kept as |
+|---|---|
+| Declaration of war (14) | `+0x1c`, if none is held |
+| Other pronouncements (1 to 15) | the `+0x24` list |
+| Peace (16 to 20) | `+0x2c`, replacing the last; the declaration of war is dropped |
+| Anything else while a war is declared | dropped |
+| Treaties (21 to 23) | `+0x30`, replacing the one in force |
+| `Fullfill Full Obligation` (24) | dropped |
+| Trade (25 to 30) | the `+0x38` list; an improvement (26, 30) improves the agreement it belongs to (slot 28) |
+| Embassy, exchanges (0, 31 to 33) | dropped |
+
+Each turn, during the drift (between the relation's two steps and the
+casus belli's), every message kept and not lapsing applies its
+`OngoingMods` through `0x5b1fa0`, sender first (slot 18): the
+declaration of war, the peace, the treaty, the pronouncements, then the
+trade agreements. The stance is treaty (1) when a treaty or a trade
+agreement is held; only a treaty stops the fighting.
+
+### The AI's answer (`0x620a70`)
+
+At the start of its diplomacy turn the AI goes through the messages it
+read: when it proposed the same treaty or trade agreement itself
+(`+0x64`, 21 to 30), it accepts with emphasis 2; otherwise it takes the
+reply roll (slot 11; pronouncements answer 6 there and get no order).
+A refusal can turn into acceptance, and an acceptance into refusal, with
+a chance of the two empires' rank difference (`0x6ba1b0`) times a game
+setting, in 5000. A counter-offer needs exchange items (`0x5bcd40`,
+`0x6207e0`) and is sent with order 89; with none to offer nothing is
+sent, so the message counts as unanswered. Answers go out with order 88
+(`0x5be400`).
+
+The reply roll (`0x5b78d0`) and the value of a message (slot 5):
+
+* peace (`0x5c9420`): (casus belli + 1) / 2 + `BaseCore` up to 60 + the
+  governments' view + `CRPeaceT`, all from the receiver's side;
+* treaties (`0x5c98a0`): (relation + casus belli) / 4 + the same +
+  `CRTreaty`;
+* trade (`0x5c9d30`): (relation + 1) / 2 + the same + `CRTradeM`;
+* pronouncements (`0x5c7d70`): the attitude.
+
+Slot 0 of the original's empires is not a player; it answers only peace
+offers.
+
+### What the port does
+
+`Command::SendMessage` sends `Attaboy`, `Warning`, declarations of war,
+the peace offers and the treaties; `Command::ReplyMessage` answers a
+read message by its index (refuse, no answer, stall, accept; counters
+are not ported). `diplomacy::settle_replies` runs right after the
+orders. The AI answers in its orders (`ai::answer_messages`), from the
+state at the start of the turn, which is when the original's AI has
+read them; it does not yet accept a treaty it proposed itself, use the
+rank chance or counter.
+
+A declaration of war marks the declarer for good (until contact is
+lost), so `OathBreaker` costs it relation every turn: with the shipped
+tables a war the player declares sinks the relation to -200 within a few
+turns, and the AI refuses every peace offer after that.
+
+## Pass 47: war losses
+
+Each side counts what the other empire cost it this turn (`+0x74` to
+`+0x8c`), cleared in step 4 of the turn (`0x5bebf0` → `0x5b1be0` →
+`0x5b4b00` on both sides, before the orders). Two functions add to it,
+both taking the victim and the empire responsible, and doing nothing
+when the two have not met (`0x5b3700`):
+
+* `0x5becb0(victim, by, a, b, c, population)`: `+0x74` += a, `+0x78` +=
+  b + c, `+0x80` += population;
+* `0x5bed00(victim, by, value)`: `+0x88` += value when above 0, `+0x8c`
+  += 1.
+
+The callers:
+
+| Where | What is recorded |
+|---|---|
+| Space combat results (`0x468970`) | For each empire that lost ships: the design hull points (`+0x80`) of the ships lost, summed, / 100, rounded, at least 1, into `+0x74`, against every empire on the other side. Planetary defense bases destroyed (`PlnShd01`, `MisBase1`, `BeamBase`, `SpaceBase`), counted, into `+0x78` |
+| A planet taken (`0x6a2c40`, when it changes hands by conquest) | The planet's value (`+0x168`) and one planet |
+| A planet's forces lost at its conquest (`0x6a27a0`) | Counts of the old owner's things there into `+0x78`, and its troops (`0x49f0f0` summed) into `+0x74` |
+| `0x5952b0` and two places in `0x6c0xxx` (not identified; one passes a population figure and a region's population) | Counts into `+0x78`, population into `+0x80` |
+
+So the table's row names do not match what the game puts in each place:
+ship hull points go in the `Troops` row. The diplomacy step weighs them
+as step 5 of the side turn above, in this order: the war score
+(`+0x38`, last turn's kept at `+0x40`) is the sum; its square root, times
+`VictimMult`, goes to the casus belli through `0x5b4b50` (so damped and
+multiplied by `PositvCB` like any other), negated (`0x6f4380`) when the
+stance is not war; the root times `EnemyOfEnemyMult` is `DiploPts`
+(source `EnemEnem`) through `0x5b1fa0` between the empire responsible
+and each empire in `0x5bdd60`'s list for this one other than it, in
+contact with it. The "means war" part truncates each product but
+rounds the planets'.
+
+### What the port does
+
+`Diplomacy::record_loss` adds to the victim's side; settling answers
+after the orders clears them (the port's equivalent of step 4). Space
+combat records the hull points of ships lost; a ground battle that takes
+a planet records one planet (its value is not ported). The side turn
+weighs them as above, with `0x5bdd60` read as the empires at war with
+the victim. Not ported: the bases, the forces lost at a conquest, the
+unidentified callers (population), the side's `+0x30` exception, and
+last turn's score.
+
+## Pass 48: trade agreements
+
+Kinds 25 to 30: `TA: Economic`, `Improve TA: Economic`, `TA:
+Intelligence`, `TA: Open Border : Trade`, `TA: Research`, `Improve TA:
+Research`. Each has a size (`+0x4c`, unsigned) and a value (`+0x50`,
+fixed point, -1 to 1): what share of its size it pays.
+
+**Size** (slot 26, `0x5c9d90`, from the constructor `0x5ca230` with
+the sender and receiver; column 0 for economic, 1 for research, in the
+`TradeAgreementValues` block at rules `+0xa70`, `0x40` bytes a column):
+`BaseValue`, plus `SameSpecies` when the two species families match
+(empire slot 93, `+0x80`), plus `SameGovSeries` when the governments'
+series match (slot 97, the table at `0x9283c0`), plus `ShareSystem` x
+the number of systems in the receiver's star set `+0x35c` where the
+sender has a presence (star slot 29; counted to 2) and `OneJumpAway` x
+the same for the set `+0x39c` (counted to 4). That times the smaller of
+the two empires' gross products (slot 37, `+0x34`; research points,
+slot 207, `+0x110`, for research), divided by `MinimumMaxValue` and
+rounded up (`0x6f3bb0`), times `MinimumMaxValue`. The value starts at
+`StartingValue`.
+
+**Kept** (`0x5b2b90`, see pass 46): an agreement of a kind already held
+(an improvement counting as the kind it improves) goes to that one
+(slot 28, `0x5ca080`): when larger, the held one takes the new size, and
+its value becomes (new size - old size) x `StartingValue` (the economic
+column when the held one is `TA: Economic`, else the research column)
+plus old size x old value, over the new size. Otherwise it joins the
+list.
+
+**Each turn** (slot 18, in the relation's turn with the other kept
+messages): its `OngoingMods` (`0x5b7ba0`), then (`0x5ca150`) the value
+moves by `trunc((relation / 2 + rng(1..200) + 25) / 60) / 100` and is
+held within -1 and 1. Then:
+
+* Economic (`0x5ca330`): `pay = trunc(value x size)`, times the
+  relation's trade multiplier (`+0x170`, set to 1 every turn by
+  `0x5b1be0`) when not 0. For the receiver, then the sender: `pay` plus
+  its `TradeAmt` sum (`0x418260`), times its `TradeAmt` product
+  (`0x418440`) when above 0, goes to empire slot 303 (`+0x334`). Empire
+  slot 78 puts `+0x334` into the treasury at the next turn's start (with
+  the budget categories) and clears it. When both gross products are
+  above 0, `DiploPts` of `rng(1, pay x 500 / smaller gross product + 2)`
+  from the sender to the receiver, source at rules `+0x640`.
+* Research (`0x5ca810`): `pay = min(trunc(value x size), smaller
+  research points)`. Below 0 it comes out of both empires' `+0x334`;
+  above 0 both get it as research points (slot 307: `+0x110` and
+  `+0x13c`), and `DiploPts` is `pay x 50 / smaller research + 1`,
+  otherwise 1, from the receiver to the sender.
+* Intelligence (`0x5ca6f0`) and open borders: the value moves; what
+  intelligence exchanges is not traced.
+
+### What the port does
+
+`SendMessage` takes kinds 25 to 30; the size is worked out when the
+order is applied. The port counts no shared or nearby systems (the two
+star sets are not identified), so `ShareSystem` and `OneJumpAway` add
+nothing. The trade multiplier is 1. Research points go to the empire's
+points after the port's research has flowed into the fields this turn,
+so they do not reach the fields yet (when the original spends `+0x110`
+relative to the diplomacy step is not traced). `MinTradeAmt` and
+`ImprovementReq` are read by the AI, not ported.
+
+## Pass 49: sanctions, embargoes and ending agreements
+
+The message kinds, by `ForeignRelations` row: 0 `EstablishEmbassy`, 1
+`Attaboy`, 2 `Warning`, 3 `Threat`, 4 `End Their Tribute to Us`, 5 `End
+Tribute`, 6 `Impose Sanctions`, 7 `Increase Sanctions to Embargo`, 8
+`Impose Embargo`, 9 `End All Trade Agreements`, 10 `End All Treaties`, 11
+`Ending Your Embargo`, 12 `Ease Your Embargo`, 13 `Ending Your
+Sanctions`, 14 `Declare War`, 15 `Pay Tribute`, 16 to 20 peace, 21 to 23
+treaties, 24 `Fullfill Full Obligation`, 25 to 30 trade, 31 `Gift`, 32
+`Demand`, 33 `Exhange Items`.
+
+Slot 1 of each, when the receiver reads it (the sender's side is
+`param_3`):
+
+| Kind | Slot 1 | Effect on the sender's side flags and the relation |
+|---|---|---|
+| 6 | `0x5c86b0` | flag 1 (sanctions) |
+| 7 | `0x5c8790` | clear 1, set 2 (embargo); the sender's kept kind 6 go (`0x5b2db0(kind, sender)`); a new kind 8 from the sender, its lists rolled, is kept (`0x5b2d80`) |
+| 8 | `0x5c88e0` | clear 1, set 2 |
+| 9 | `0x5c8da0` | trade agreements dropped (`0x5b35a0`); flag `0x10` (with cause) or `0x20`, so `OathBreaker` applies every turn as for a declaration of war |
+| 10 | `0x5c8ec0` | the treaty (`0x5b35f0`) and trade agreements dropped; flag `0x10` or `0x20` |
+| 11 | `0x5c8b30` | clear 1 and 2; the sender's kept kind 8 go |
+| 12 | `0x5c8a30` | set 1, clear 2; the sender's kept kind 8 go; a new kind 6 is kept |
+| 13 | `0x5c8990` | clear 1; the sender's kept kind 6 go |
+
+Slot 19 (lapses once done): 1 to 5, 9, 10 and 12; the rest are kept,
+including 7, 11 and 13, whose `OngoingMods` keep applying.
+
+The flags count, at the end of each relation's turn, into the other
+empire's counters (slot 308: `+0x5c8` at war, `+0x5cc` embargoed,
+`+0x5d0` sanctioned), which only the interface reads. What sanctions do
+comes from their `OngoingMods`: shipped, `TradeAmt*=0.6` for sanctions
+and `*=0.1` for an embargo (and for `Increase Sanctions to Embargo`,
+which is kept beside the embargo it makes, so 0.01 together). `0x5b1fa0`
+multiplies the relation's trade multiplier (`+0x170`) by a `TradeAmt
+*=`; the relation's turn (`0x5b2420`) first sets it to 1, and kept
+pronouncements run before trade agreements, so it applies to the same
+turn's payments.
+
+Tribute (4, 5 and 15): `Pay Tribute` (slot 1) gives the receiver
+`DiploPts` of (200 - relation) / 2 with the sender and sets the sender's
+flag 4; slot 2 raises the receiver's casus belli by (200 - casus belli)
+/ 2 and sets its flag 8; each turn (slot 18) the payer's `+0x340` and
+the receiver's `+0x33c` grow by the amount at `+0x50`. `End Their
+Tribute` clears the sender's 8 and the receiver's 4 and drops the
+receiver's kept tribute; `End Tribute` the reverse. `+0x33c` and `+0x340`
+never reach the treasury: besides the interface and the AI
+(`0x61e6d0`), only the expense total (slot 347, inside the net income
+of slot 348) reads `+0x340`, and nothing reads `+0x33c`. Both are
+cleared only when the empire is made (`0x6714a0`) and by slot 9. So in
+the original tribute moves no money; it changes only the relation, the
+casus belli and the flags.
+
+### What the port does
+
+`SendMessage` takes kinds 4 to 13 and 15 too. Their slot 1 and 2
+effects, the multiplier and the lapsing are as above. The tribute
+amount is not carried (it would only feed the two counters). `Threat`
+is not ported.
+
+## Pass 50: gifts, demands and exchanges (notes only)
+
+`Gift` (31, `tGiveGiftMessage`), `Demand` (32, `tDemandGiftMessage`) and
+`Exhange Items` (33, `tQuidProQuoMessage`) carry up to three items from
+each side: the sender's at `+0x4c`, the receiver's at `+0x58` (slot 28
+picks the list for an empire). The item classes:
+
+| Class | Slot 10 (hand over) | Slot 7 / 8 (value to the giver / taker) |
+|---|---|---|
+| `tMoneyExchangeItem` | nothing: returns 0 (`0x5b9500`) | nothing |
+| `tTechnologyExchangeItem` | `0x5b3450` (a report), then a project at state 3, so the taker knows it at once (`0x55d3c0(taker, tech, 3, 1)`); the five Antaran `rX01` to `rX05` technologies also call `0x464ba0` | 0 when the empire already knows it (`0x55be00`) |
+| `tPlanetExchangeItem` | `0x5b3410` (a report), then the planet's slot 139 gives it to the taker | the planet's value to the empire (planet slot 282), plus 3 times its slot 279 above 200 for the owner, doubled when it is the empire's home system |
+| `tPronouncementExchangeItem`, `tThirdPartyPronouncementExchangeItem` | keep the promised message | |
+
+So money offered in a trade or gift never moves.
+
+* Slots 29 and 30 sum what an empire gives and gets, by the items' slots
+  5 and 6.
+* A gift, read (slot 2): `DiploPts` of round(2000 × what the receiver
+  gets / the receiver's slot 37) plus the answer's emphasis bonus, if
+  above 0, to the receiver's view of the sender (through `0x5b1fa0`);
+  `CRLarges` of -2 times that through `0x5b4b50`, a tag that function
+  does not know. Slot 4 hands the items over.
+* A demand: slot 26 sets `+0x64` to how much of the receiver's slot 37
+  the demand is (100 when 400 × the value is above 100 × slot 37);
+  reading it (slot 1) costs `DiploPts` of `-(+0x64)`; accepted (slot 4,
+  status 4), the receiver's items go to the sender.
+* An exchange, accepted (slot 4): both lists change hands. The AI's
+  answer (slot 7) refuses (returns 10) when its roll of 1 to 100 plus
+  the message's base value (slot 5) is above the kind's threshold, or
+  when what it gets is no more than what it gives scaled by
+  `(gravitation_table[stance] + 10) / 100` (`0x5bd6b0`, a 17-entry table
+  at `+0xaf0` of the rules).
+
+Porting them needs the planets' value to an empire (planet slots 279 and
+282), the hand-over of a planet with its regions, and items in
+`SendMessage`; they wait for the AI (5.8), which is the main user.
+
+### Not ported yet
+
+Exchanges, gifts, demands and counter-offers (notes above); tribute; sanctions and embargoes; `Threat`; the AI's
+own messages; the Senate's contact; the local player's notices; the
+empires' war counters.

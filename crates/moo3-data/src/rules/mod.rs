@@ -12,9 +12,12 @@
 
 pub mod combat;
 pub mod dea;
+pub mod diplomacy;
+pub mod events;
 pub mod fleet;
 pub mod galaxy;
 pub mod government;
+pub mod ground;
 pub mod habitability;
 pub mod homeworld;
 pub mod leader;
@@ -22,7 +25,9 @@ pub mod modifier_scale;
 pub mod population;
 pub mod race;
 pub mod research;
+pub mod senate;
 pub mod specials;
+pub mod spies;
 pub mod star_lane;
 pub mod starsheet;
 pub mod start;
@@ -38,9 +43,12 @@ use crate::sheet::Spreadsheet;
 
 pub use combat::CombatRules;
 pub use dea::DeaTables;
+pub use diplomacy::DiplomacyRules;
+pub use events::{EventRules, PowerRules};
 pub use fleet::{Colonists, StartingShips, TaskForceRules};
 pub use galaxy::GalaxyConfiguration;
 pub use government::GovernmentTables;
+pub use ground::GroundRules;
 pub use habitability::SpeciesHabitability;
 pub use homeworld::Homeworlds;
 pub use leader::{EntourageLeader, LeaderRules};
@@ -48,7 +56,9 @@ pub use modifier_scale::ModifierScale;
 pub use population::PopulationTables;
 pub use race::Race;
 pub use research::ResearchTables;
+pub use senate::SenateRules;
 pub use specials::GalacticSpecials;
+pub use spies::SpyRules;
 pub use star_lane::StarLaneRules;
 pub use starsheet::StarSheet;
 pub use start::HomeworldSelection;
@@ -140,6 +150,7 @@ impl RuleSet {
 
     /// Build every typed view.
     pub fn game_rules(&self) -> Result<GameRules> {
+        let (events, power) = events::load(self)?;
         Ok(GameRules {
             galaxy_configurations: galaxy::load(self)?,
             star_lanes: star_lane::load(self)?,
@@ -160,6 +171,12 @@ impl RuleSet {
             dea: dea::load(self)?,
             government: government::load(self)?,
             combat: combat::load(self)?,
+            ground: ground::load(self)?,
+            diplomacy: diplomacy::load(self)?,
+            senate: senate::load(self)?,
+            spies: spies::load(self)?,
+            events,
+            power,
         })
     }
 }
@@ -208,6 +225,18 @@ pub struct GameRules {
     pub government: GovernmentTables,
     /// Space combat: weapons, warheads, fighter weapons and constants.
     pub combat: CombatRules,
+    /// Ground combat: unit stats and formation sizes.
+    pub ground: GroundRules,
+    /// Starting relations and how they drift (`BaseRelations.txt`).
+    pub diplomacy: DiplomacyRules,
+    /// The Orion Senate's proposals, laws and votes (`OrionSenate.txt`).
+    pub senate: SenateRules,
+    /// Spies: training, skills and the dice of their missions.
+    pub spies: SpyRules,
+    /// Random events (`RandomEvents.txt`).
+    pub events: EventRules,
+    /// What counts toward an empire's power (`PowerGraph.txt`).
+    pub power: PowerRules,
 }
 
 /// `-1` is the tables' "not set" marker.

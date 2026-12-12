@@ -28,6 +28,14 @@ pub const NAMES: [&str; GOVERNMENTS] = [
 /// `0x9283a0`): Unique; Absolutist; Representative; Collectivist.
 const SERIES: [(u8, u8); 4] = [(0, 0), (1, 4), (5, 8), (9, 10)];
 
+/// The series a government belongs to (`0x9283c0`, empire slot 97).
+pub fn series(government: u8) -> u8 {
+    SERIES
+        .iter()
+        .position(|&(a, b)| (a..=b).contains(&government))
+        .unwrap_or(0) as u8
+}
+
 /// Highest planet tax rate the viceroy sets, in thousandths (`0x922e78`).
 pub const MAX_PLANET_TAX: i64 = 450;
 

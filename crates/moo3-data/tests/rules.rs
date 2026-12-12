@@ -23,7 +23,7 @@ fn fixture_rules() -> RuleSet {
 #[test]
 fn loads_every_sheet_from_archive() {
     let rules = fixture_rules();
-    assert_eq!(rules.len(), 22);
+    assert_eq!(rules.len(), 24);
     assert!(rules.sheet("starlane").is_some());
     assert!(rules.sheet("StarLane.txt").is_some());
     let hab = rules.sheet("habitability").unwrap();
@@ -374,4 +374,36 @@ fn combat_rules() {
     );
     assert_eq!(k.delays[0].1.max, Some(2_000_000.0));
     assert_eq!(k.delays[1].1.max, None);
+}
+
+#[test]
+fn ground_rules() {
+    use moo3_data::rules::ground::stat;
+    let g = fixture_rules().game_rules().unwrap().ground;
+    // The icon table has no stats and is left out.
+    let names: Vec<_> = g.tables.iter().map(|t| t.name.as_str()).collect();
+    assert_eq!(names, ["UnitLevels", "UnitTypes", "SpecialAttacks"]);
+    assert_eq!(g.levels()[1].name, "Hardened");
+    assert_eq!(g.levels()[1].stats[stat::ATTACKS], 2.0);
+    let walker = &g.unit_types()[1];
+    assert_eq!(walker.tag, "TSTWalk");
+    assert_eq!(walker.stats[stat::TARGET_PRIORITY], 3.0);
+    assert_eq!(walker.stats[stat::HITS], 9.0);
+    assert_eq!(walker.stats[stat::RACE_TABLE], 2.0);
+    assert_eq!(walker.special, "Stomps");
+    assert_eq!(
+        g.table("SpecialAttacks").unwrap().rows[0].special,
+        "Hurts, a lot"
+    );
+    assert_eq!(g.formations[1].army, 21);
+    assert_eq!(g.formations[0].division, 2);
+    assert_eq!(g.troop_ratios[1], 20.0);
+    assert_eq!(g.troop_ratios[10], 5.0);
+    // No battle plan files in the fixtures: every matchup is even.
+    assert_eq!(g.plan_matrix.len(), 23);
+    assert!(g.plan_matrix.iter().flatten().all(|&v| v == 100));
+    assert!(g.plan_params.iter().flatten().all(|&v| v == 0));
+    assert_eq!(g.advance, vec![(0, 0)]);
+    assert_eq!(g.strength_ratio, vec![(0, 0)]);
+    assert!(g.race_modifiers.iter().all(|t| t.is_empty()));
 }

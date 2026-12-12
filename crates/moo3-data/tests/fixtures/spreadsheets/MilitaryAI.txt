@@ -11,3 +11,9 @@ Yellow2	0.75	0.25
 Red1	0.5	0.25
 Red2	0.25	0.25
 TableEnd
+
+TableStart	TroopRatios
+ColumnHeadingsStart	Infantry	Marine	MobileInf	Armor	Battleoid	Militia	Psyops	Commando	Hacker	CommandCtr	Magazine
+RowHeadingsStart
+preference	10	20	25	40	50	0	1	2	3	4	5
+TableEnd

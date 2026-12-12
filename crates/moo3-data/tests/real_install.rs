@@ -437,3 +437,48 @@ fn combat_rules_load() {
     assert_eq!(c.constants.suppression.len(), 3);
     assert_eq!(c.constants.delays.len(), 3);
 }
+
+#[test]
+fn ground_rules_load() {
+    use moo3_data::rules::ground::stat;
+    let Some(install) = install() else {
+        return;
+    };
+    let g = install.rules().unwrap().game_rules().unwrap().ground;
+    assert_eq!(g.levels().len(), 6);
+    assert!(g.unit_types().len() >= 10);
+    // Every unit type takes some hits and every level attacks.
+    assert!(g.unit_types().iter().all(|u| u.stats[stat::HITS] > 0.0));
+    assert!(g.levels().iter().all(|l| l.stats[stat::ATTACKS] > 0.0));
+    assert_eq!(g.formations.len(), 6);
+    // Militia are never built on purpose.
+    assert_eq!(g.troop_ratios[5], 0.0);
+    assert!(g.troop_ratios[0] > 0.0);
+    // The shipped matrix, by attacker then defender plan: a massed
+    // assault on a surrendering defender is 190, a failed attack on one
+    // is 30.
+    assert_eq!(g.plan_matrix[0][0], 100);
+    assert_eq!(g.plan_matrix[0][1], 30);
+    assert_eq!(g.plan_matrix[2][1], 190);
+    // After combat: a 5-to-1 strength edge is the first ratio step, and
+    // a score of -4 or less gains the attacker two regions.
+    assert_eq!(g.strength_ratio[0], (-5, 500));
+    assert_eq!(g.casualty_ratio.len(), 11);
+    assert_eq!(g.advance[0], (-4, 2));
+    // Three race tables, one row per species; the first species prefers
+    // the surface (column 7) and rates it Green0.
+    use moo3_data::rules::ground::RACE_COLUMNS;
+    for t in &g.race_modifiers {
+        assert!(t.len() > 10);
+    }
+    let first = g.race_modifiers[0][0];
+    assert_eq!(first[5], 7);
+    assert_eq!(first[7], 0);
+    assert!(first[..5].iter().all(|&r| (0..6).contains(&r)));
+    assert_eq!(RACE_COLUMNS[21], "VerticalEnv");
+    // A massed assault takes four rounds.
+    assert_eq!(g.plan_params[2][11], 4);
+    for t in ["Armor Level", "Armor Material", "Combat Shields", "Weapons"] {
+        assert!(g.table(t).is_some_and(|t| !t.rows.is_empty()), "{t}");
+    }
+}

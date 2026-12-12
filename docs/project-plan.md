@@ -130,12 +130,12 @@ Status: **Done**, **In progress**, Not started. PR numbers link the work.
 
 | ID | Deliverable | Status |
 |---|---|---|
-| 5.1 | Space combat resolution (weapons, shields, damage order, missiles, fighters) | In progress: combat rules load (#59); weapon fire ported (#60); shields, armor and hull (#61); design weapons (#62); design defenses (#63) |
-| 5.2 | Bombardment and ground combat | Not started |
-| 5.3 | Diplomacy messages and treaties | Not started |
-| 5.4 | Orion Senate, laws and votes | Not started |
-| 5.5 | Intelligence and spies | Not started |
-| 5.6 | Random events, Antarans, New Orions | Not started |
+| 5.1 | Space combat resolution (weapons, shields, damage order, missiles, fighters) | In progress: combat rules load (#59); weapon fire ported (#60); shields, armor and hull (#61); design weapons (#62); design defenses (#63); provisional auto-resolve (#64); find battles and space combat in the turn, missiles, fighters (local, waiting for CI) |
+| 5.2 | Bombardment and ground combat | Done locally, waiting for CI (what is left needs buildings, special attack technologies or the AI, 5.8): turn steps scoped, ground unit tables loaded, the AI's troop mix and next troop, militia a planet raises, a unit's base stats, how a battle opens, its rounds and how it ends, a unit's stats in battle and on the battlefield, how each side is set up and where they fight, a whole battle end to end, bombardment's toll on troops and people, troops on planets and transports, the landing order, ground battles in the turn, the empire's unit pool and the orders that load or garrison troops, recruiting through the planet's ground unit queue, what transports carry, the bombard order and its strength, battle plan orders |
+| 5.3 | Diplomacy messages and treaties | Done locally, waiting for CI: relations, contact, base relations, the turn's drift, war lapse and enforced peace (pass 44); messages and declaring war (pass 45); peace offers, treaties, answers and the AI's answer (pass 46); war losses (pass 47); trade agreements (pass 48); sanctions, embargoes, ending agreements and tribute (pass 49). Left for later: gifts, demands and exchanges of items (notes in pass 50; they need planet values and wait for the AI, 5.8), `Threat`, counter-offers, and the AI's own messages (5.8) |
+| 5.4 | Orion Senate, laws and votes | In progress, local while CI is blocked: seats, votes, the senate's trade, bills, laws, punishments and elections, with orders to propose, second, vote and choose a president (pass 51). Left: the New Orions' seat (5.6), the diplomatic victory (5.7), the AI's senate play (5.8) |
+| 5.5 | Intelligence and spies | In progress, local while CI is blocked: the intelligence budget, recruiting, upkeep, orders to insert, extract and retire, luck, and the turn's five spy phases with every die-roll chain (pass 52). Left: what missions do, scandals, disinformation, moles and rings, operation points, the AI's spies (5.8) |
+| 5.6 | Random events, Antarans, New Orions | In progress, local while CI is blocked: random events (how many, whose, good or bad luck, the weighted pick, durations, empire and planet modifiers, free and sabotaged research, collateral damage) and the power ranking they read (pass 53). Left: Antarans, New Orions |
 | 5.7 | Victory conditions and endgame | Not started |
 | 5.8 | AI by ministry, issuing commands like a player; difficulty levels | Not started. Includes the research ministry (`tAIResearch` `0x654ee0`, `0x6577a0`); until then AI empires keep their sliders and split each turn's points with them |
 

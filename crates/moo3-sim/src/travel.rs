@@ -291,6 +291,7 @@ mod tests {
             route: route.iter().map(|&s| StarId(s)).collect(),
             colonize: None,
             disbanded: false,
+            troops: Vec::new(),
         }
     }
 
@@ -365,8 +366,11 @@ mod tests {
             warp_speed: Fixed::from_int(v),
             colony_pods: 0,
             outpost_pods: 0,
+            troop_capacity: 0,
+            bombard: Fixed::ZERO,
             cost: Fixed::ZERO,
             deleted: false,
+            combat: Default::default(),
         };
         let designs = [d(85), d(60), d(0)];
         let ship = |i: u32, design| Ship {

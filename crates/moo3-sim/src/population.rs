@@ -113,6 +113,26 @@ pub fn population_limit(
     total.div_int(i64::from(body.size))
 }
 
+/// [`population_limit`]'s limit for each region of `body`, not
+/// averaged: what each region can hold for the species (region slots
+/// `0x3c`/`0x50`).
+pub fn region_limits(
+    tables: &PopulationTables,
+    body: &Body,
+    species: &SpeciesHabitability,
+    lifestyle: Lifestyle,
+    mods: CapModifiers,
+) -> Vec<Fixed> {
+    let class = climate_class(tables, body, species);
+    let class = class.saturating_sub(mods.class_shift).max(1) as usize;
+    let regions = body.regions.len().min(12);
+    let floor = Fixed::ONE + mods.min_max_pop;
+    body.regions
+        .iter()
+        .map(|r| region_limit(tables, body, regions, class, lifestyle, mods, floor, r))
+        .collect()
+}
+
 /// `0x6ca950`, for one region.
 #[allow(clippy::too_many_arguments)]
 fn region_limit(

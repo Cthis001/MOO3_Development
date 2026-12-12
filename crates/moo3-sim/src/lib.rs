@@ -10,16 +10,20 @@
 //! `docs/design/multiplayer-protocol.md`.
 
 pub mod ai;
+pub mod battle;
 pub mod colonize;
 pub mod combat;
 pub mod command;
 pub mod desync;
+pub mod diplomacy;
 pub mod economy;
 pub mod empire;
+pub mod events;
 pub mod fleet;
 pub mod fog;
 pub mod galaxy;
 pub mod government;
+pub mod ground;
 pub mod homeworld;
 pub mod lanes;
 pub mod leaders;
@@ -27,8 +31,10 @@ pub mod modifiers;
 pub mod population;
 pub mod projects;
 pub mod research;
+pub mod senate;
 pub mod shipyard;
 pub mod spending;
+pub mod spies;
 pub mod start;
 pub mod state;
 pub mod system;

@@ -78,6 +78,42 @@ pub enum Command {
         star: StarId,
         orbit: u8,
     },
+    /// Land every ground force aboard a task force on the colony at
+    /// `orbit` of `star`, where the task force is (`tLandGroundForceEvent`).
+    /// The task force then disbands.
+    LandTroops {
+        task_force: TaskForceId,
+        star: StarId,
+        orbit: u8,
+    },
+    /// Bombard the planet at `orbit` of `star` with a task force there,
+    /// at `level` 1 to 4 (quarters of its full strength), in the turn's
+    /// bombardment step (planet slot 316).
+    Bombard {
+        task_force: TaskForceId,
+        star: StarId,
+        orbit: u8,
+        level: u8,
+    },
+    /// The battle plan for the issuer's side in this turn's ground battle
+    /// for the planet at `orbit` of `star` (`0x59c6c0`): an attacker plan
+    /// 2 to 22 or a defender plan 25 to 45 (`BattlePlan` order). A plan
+    /// for the other side is ignored; without one the side draws its
+    /// default.
+    GroundPlan { star: StarId, orbit: u8, plan: u8 },
+    /// Put units from the issuer's pool aboard a task force as a new
+    /// ground force (orders 49 and 50). `units` are pool indexes.
+    LoadTroops {
+        task_force: TaskForceId,
+        units: Vec<u32>,
+    },
+    /// Put units from the issuer's pool on one of its colonies as a new
+    /// ground force (orders 49 and 50).
+    GarrisonTroops {
+        star: StarId,
+        orbit: u8,
+        units: Vec<u32>,
+    },
     /// Add `count` ships (1 to 10) of one of the issuer's designs to the
     /// end of the ship queue of its planet at `orbit` of `star` (order 61,
     /// adding to queue 1).
@@ -87,12 +123,80 @@ pub enum Command {
         design: u16,
         count: u8,
     },
+    /// Add `count` ground units (1 to 10) of type `kind` to the end of the
+    /// ground unit queue of the issuer's planet at `orbit` of `star`
+    /// (order 61, adding to queue 2). The empire must know the type.
+    RecruitTroops {
+        star: StarId,
+        orbit: u8,
+        kind: u8,
+        count: u8,
+    },
     /// Add a ship design to the issuer's designs (order 54). `data` is
     /// the design as the game serializes it, the `.shp` file format.
     AddDesign { data: Vec<u8> },
     /// Delete one of the issuer's designs (order 52). Its index stays
     /// taken, so later designs keep theirs.
     DeleteDesign { design: u16 },
+    /// Send empire `to` a message (order 90): `kind` is its
+    /// `ForeignRelations` row and `emphasis` its `EmphasisModifiers` row
+    /// (`Beg` 0 to `Demand` 6). For a declaration of war, `justified` says
+    /// the issuer has cause. Only pronouncements (kinds 1 to 14) can be
+    /// sent so far. The receiver reads it in this turn's diplomacy step.
+    SendMessage {
+        to: EmpireId,
+        kind: u8,
+        emphasis: u8,
+        justified: bool,
+    },
+    /// Answer message `index` of those the issuer read last turn from
+    /// empire `to` (order 88): `status` 0 refuse, 1 no answer, 2 stall
+    /// (read it again next turn) or 4 accept, with the answer's
+    /// `emphasis` (0 to 6). It takes effect after this turn's orders.
+    /// Counter-offers are not ported.
+    ReplyMessage {
+        to: EmpireId,
+        index: u32,
+        status: u8,
+        emphasis: u8,
+    },
+    /// Put a proposal about empire `target` before the Orion Senate
+    /// (order `0x25`): `kind` is a [`crate::senate::kind`]. Only members
+    /// can; another member must second it next turn.
+    SenatePropose { kind: u8, target: EmpireId },
+    /// Second a bill waiting for one (order `0x26`): a proposal (`law`
+    /// false, `id` its kind, with its target) or a law the senate put
+    /// forward (`law` true, `id` its row, no target).
+    SenateSecond {
+        law: bool,
+        id: u16,
+        target: Option<EmpireId>,
+    },
+    /// Vote for or against a seconded bill (order `0x27`), named as for
+    /// [`Command::SenateSecond`].
+    SenateVote {
+        law: bool,
+        id: u16,
+        target: Option<EmpireId>,
+        support: bool,
+    },
+    /// Vote for `candidate` in the senate's next presidential election.
+    SenateBallot { candidate: EmpireId },
+    /// AU a turn for intelligence (budget item 8, order 1): paid each
+    /// turn, then the office pays its spies' upkeep and trains recruits
+    /// with what is left.
+    IntelligenceBudget { amount: u32 },
+    /// Train a spy of `circle` (0 to 6), paying for it now (order `0x2a`).
+    RecruitSpy { circle: u8 },
+    /// Take the recruit at `index` out of training, refunding the turns
+    /// it had left (order `0x2b`).
+    CancelRecruit { index: u8 },
+    /// Send the spy in office slot `spy` into `target` (order `0x1d`).
+    InsertSpy { spy: u16, target: EmpireId },
+    /// Bring the spy home (order `0x1c`).
+    ExtractSpy { spy: u16 },
+    /// Retire the spy (order `0x1e`).
+    RetireSpy { spy: u16 },
 }
 
 impl Command {
@@ -110,6 +214,24 @@ impl Command {
             Self::BuildShips { .. } => 9,
             Self::AddDesign { .. } => 10,
             Self::DeleteDesign { .. } => 11,
+            Self::LandTroops { .. } => 12,
+            Self::LoadTroops { .. } => 13,
+            Self::Bombard { .. } => 16,
+            Self::GroundPlan { .. } => 17,
+            Self::RecruitTroops { .. } => 15,
+            Self::GarrisonTroops { .. } => 14,
+            Self::SendMessage { .. } => 18,
+            Self::ReplyMessage { .. } => 19,
+            Self::SenatePropose { .. } => 20,
+            Self::SenateSecond { .. } => 21,
+            Self::SenateVote { .. } => 22,
+            Self::SenateBallot { .. } => 23,
+            Self::IntelligenceBudget { .. } => 24,
+            Self::RecruitSpy { .. } => 25,
+            Self::CancelRecruit { .. } => 26,
+            Self::InsertSpy { .. } => 27,
+            Self::ExtractSpy { .. } => 28,
+            Self::RetireSpy { .. } => 29,
         }
     }
 }
@@ -218,10 +340,97 @@ impl CommandBuffer {
                     task_force,
                     star,
                     orbit,
+                }
+                | Command::LandTroops {
+                    task_force,
+                    star,
+                    orbit,
                 } => {
                     w.extend(task_force.0.to_le_bytes());
                     w.extend(star.0.to_le_bytes());
                     w.push(*orbit);
+                }
+                Command::SendMessage {
+                    to,
+                    kind,
+                    emphasis,
+                    justified,
+                } => {
+                    w.extend(to.0.to_le_bytes());
+                    w.push(*kind);
+                    w.push(*emphasis);
+                    w.push(u8::from(*justified));
+                }
+                Command::ReplyMessage {
+                    to,
+                    index,
+                    status,
+                    emphasis,
+                } => {
+                    w.extend(to.0.to_le_bytes());
+                    w.extend(index.to_le_bytes());
+                    w.push(*status);
+                    w.push(*emphasis);
+                }
+                Command::SenatePropose { kind, target } => {
+                    w.push(*kind);
+                    w.extend(target.0.to_le_bytes());
+                }
+                Command::SenateSecond { law, id, target } => {
+                    w.push(u8::from(*law));
+                    w.extend(id.to_le_bytes());
+                    w.extend(target.map_or(u32::MAX, |t| t.0).to_le_bytes());
+                }
+                Command::SenateVote {
+                    law,
+                    id,
+                    target,
+                    support,
+                } => {
+                    w.push(u8::from(*law));
+                    w.extend(id.to_le_bytes());
+                    w.extend(target.map_or(u32::MAX, |t| t.0).to_le_bytes());
+                    w.push(u8::from(*support));
+                }
+                Command::SenateBallot { candidate } => {
+                    w.extend(candidate.0.to_le_bytes());
+                }
+                Command::IntelligenceBudget { amount } => w.extend(amount.to_le_bytes()),
+                Command::RecruitSpy { circle } => w.push(*circle),
+                Command::CancelRecruit { index } => w.push(*index),
+                Command::InsertSpy { spy, target } => {
+                    w.extend(spy.to_le_bytes());
+                    w.extend(target.0.to_le_bytes());
+                }
+                Command::ExtractSpy { spy } | Command::RetireSpy { spy } => {
+                    w.extend(spy.to_le_bytes());
+                }
+                Command::GroundPlan { star, orbit, plan } => {
+                    w.extend(star.0.to_le_bytes());
+                    w.push(*orbit);
+                    w.push(*plan);
+                }
+                Command::Bombard {
+                    task_force,
+                    star,
+                    orbit,
+                    level,
+                } => {
+                    w.extend(task_force.0.to_le_bytes());
+                    w.extend(star.0.to_le_bytes());
+                    w.push(*orbit);
+                    w.push(*level);
+                }
+                Command::RecruitTroops {
+                    star,
+                    orbit,
+                    kind,
+                    count,
+                } => {
+                    w.extend(star.0.to_le_bytes());
+                    w.push(*orbit);
+                    w.push(*kind);
+                    w.push(*count);
                 }
                 Command::BuildShips {
                     star,
@@ -239,6 +448,15 @@ impl CommandBuffer {
                     w.extend(data);
                 }
                 Command::DeleteDesign { design } => w.extend(design.to_le_bytes()),
+                Command::LoadTroops { task_force, units } => {
+                    w.extend(task_force.0.to_le_bytes());
+                    put_units(&mut w, units);
+                }
+                Command::GarrisonTroops { star, orbit, units } => {
+                    w.extend(star.0.to_le_bytes());
+                    w.push(*orbit);
+                    put_units(&mut w, units);
+                }
             }
         }
         w
@@ -310,8 +528,78 @@ impl CommandBuffer {
                     design: r.u16()?,
                     count: r.u8()?,
                 },
+                18 => Command::SendMessage {
+                    to: EmpireId(r.u32()?),
+                    kind: r.u8()?,
+                    emphasis: r.u8()?,
+                    justified: r.u8()? != 0,
+                },
+                20 => Command::SenatePropose {
+                    kind: r.u8()?,
+                    target: EmpireId(r.u32()?),
+                },
+                21 => Command::SenateSecond {
+                    law: r.u8()? != 0,
+                    id: r.u16()?,
+                    target: Some(r.u32()?).filter(|&t| t != u32::MAX).map(EmpireId),
+                },
+                22 => Command::SenateVote {
+                    law: r.u8()? != 0,
+                    id: r.u16()?,
+                    target: Some(r.u32()?).filter(|&t| t != u32::MAX).map(EmpireId),
+                    support: r.u8()? != 0,
+                },
+                23 => Command::SenateBallot {
+                    candidate: EmpireId(r.u32()?),
+                },
+                24 => Command::IntelligenceBudget { amount: r.u32()? },
+                25 => Command::RecruitSpy { circle: r.u8()? },
+                26 => Command::CancelRecruit { index: r.u8()? },
+                27 => Command::InsertSpy {
+                    spy: r.u16()?,
+                    target: EmpireId(r.u32()?),
+                },
+                28 => Command::ExtractSpy { spy: r.u16()? },
+                29 => Command::RetireSpy { spy: r.u16()? },
+                19 => Command::ReplyMessage {
+                    to: EmpireId(r.u32()?),
+                    index: r.u32()?,
+                    status: r.u8()?,
+                    emphasis: r.u8()?,
+                },
+                17 => Command::GroundPlan {
+                    star: StarId(r.u32()?),
+                    orbit: r.u8()?,
+                    plan: r.u8()?,
+                },
+                16 => Command::Bombard {
+                    task_force: TaskForceId(r.u32()?),
+                    star: StarId(r.u32()?),
+                    orbit: r.u8()?,
+                    level: r.u8()?,
+                },
+                15 => Command::RecruitTroops {
+                    star: StarId(r.u32()?),
+                    orbit: r.u8()?,
+                    kind: r.u8()?,
+                    count: r.u8()?,
+                },
                 10 => Command::AddDesign { data: r.bytes()? },
                 11 => Command::DeleteDesign { design: r.u16()? },
+                13 => Command::LoadTroops {
+                    task_force: TaskForceId(r.u32()?),
+                    units: r.units()?,
+                },
+                14 => Command::GarrisonTroops {
+                    star: StarId(r.u32()?),
+                    orbit: r.u8()?,
+                    units: r.units()?,
+                },
+                12 => Command::LandTroops {
+                    task_force: TaskForceId(r.u32()?),
+                    star: StarId(r.u32()?),
+                    orbit: r.u8()?,
+                },
                 t => return Err(r.err_at(at, format!("unknown command tag {t}"))),
             };
             commands.push(command);
@@ -324,6 +612,13 @@ impl CommandBuffer {
             turn,
             commands,
         })
+    }
+}
+
+fn put_units(w: &mut Vec<u8>, units: &[u32]) {
+    w.extend((units.len() as u32).to_le_bytes());
+    for u in units {
+        w.extend(u.to_le_bytes());
     }
 }
 
@@ -392,6 +687,16 @@ impl Reader<'_> {
         Ok(self.take(n)?.to_vec())
     }
 
+    /// A list of pool indexes, at most as many as the rest of the buffer
+    /// can hold.
+    fn units(&mut self) -> Result<Vec<u32>, DecodeError> {
+        let n = self.u32()? as usize;
+        if n > self.remaining() / 4 {
+            return Err(self.err(format!("{n} units do not fit in the buffer")));
+        }
+        (0..n).map(|_| self.u32()).collect()
+    }
+
     fn string(&mut self) -> Result<String, DecodeError> {
         let n = self.u32()? as usize;
         if n > MAX_STRING_BYTES {
@@ -453,7 +758,77 @@ mod tests {
         .push(Command::AddDesign {
             data: vec![0xc1, 0, 7, 255],
         })
-        .push(Command::DeleteDesign { design: 2 });
+        .push(Command::DeleteDesign { design: 2 })
+        .push(Command::LandTroops {
+            task_force: TaskForceId(4),
+            star: StarId(9),
+            orbit: 2,
+        })
+        .push(Command::LoadTroops {
+            task_force: TaskForceId(4),
+            units: vec![0, 7],
+        })
+        .push(Command::GroundPlan {
+            star: StarId(9),
+            orbit: 2,
+            plan: 30,
+        })
+        .push(Command::Bombard {
+            task_force: TaskForceId(4),
+            star: StarId(9),
+            orbit: 2,
+            level: 3,
+        })
+        .push(Command::RecruitTroops {
+            star: StarId(9),
+            orbit: 2,
+            kind: 3,
+            count: 4,
+        })
+        .push(Command::GarrisonTroops {
+            star: StarId(9),
+            orbit: 2,
+            units: vec![],
+        })
+        .push(Command::SendMessage {
+            to: EmpireId(2),
+            kind: 14,
+            emphasis: 3,
+            justified: true,
+        })
+        .push(Command::ReplyMessage {
+            to: EmpireId(2),
+            index: 1,
+            status: 4,
+            emphasis: 6,
+        })
+        .push(Command::SenatePropose {
+            kind: 3,
+            target: EmpireId(2),
+        })
+        .push(Command::SenateSecond {
+            law: true,
+            id: 12,
+            target: None,
+        })
+        .push(Command::SenateVote {
+            law: false,
+            id: 3,
+            target: Some(EmpireId(2)),
+            support: true,
+        })
+        .push(Command::SenateBallot {
+            candidate: EmpireId(1),
+        })
+        .push(Command::IntelligenceBudget { amount: 120 })
+        .push(Command::RecruitSpy { circle: 3 })
+        .push(Command::CancelRecruit { index: 1 })
+        .push(Command::InsertSpy {
+            spy: 2,
+            target: EmpireId(1),
+        })
+        .push(Command::ExtractSpy { spy: 4 })
+        .push(Command::RetireSpy { spy: 5 });
         b
     }
 

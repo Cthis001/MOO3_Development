@@ -3,6 +3,7 @@
 //!
 //! See `docs/reverse-engineering/ships-and-task-forces.md`.
 
+use crate::combat::WeaponRow;
 use moo3_core::{EmpireId, Fixed, ShipId, StableHash, StarId, StateHasher, TaskForceId};
 use moo3_data::rules::fleet::{StartTaskForce, TaskForceRules};
 use moo3_data::rules::GameRules;
@@ -52,15 +53,107 @@ pub struct Design {
     pub colony_pods: i64,
     /// Outpost pods: the design's ` Outpost` tag total (`0x49f330`).
     pub outpost_pods: i64,
+    /// Ground units one ship carries: the design's `  TrpCap` tag total
+    /// (`0x49f380`; troop pods give 4 each).
+    pub troop_capacity: i64,
+    /// What one ship adds to a bombardment (`tQuery_BombardmentStrength`,
+    /// kind 7): each weapon mount's near damage (`tSC_Weapon` `+0x20`,
+    /// design item `+0x70`), and each missile rack with missiles its
+    /// warhead's near damage once (`tSC_MissileRack` `+0x60`).
+    pub bombard: Fixed,
     /// What one ship costs to build before modifiers (design `+0xb0`, the
     /// last cached total).
     pub cost: Fixed,
     /// Deleted by its empire (order 52): it can no longer be built.
     pub deleted: bool,
+    /// What its ships fight with. Derived from the design data, so not
+    /// part of the state hash.
+    pub combat: CombatProfile,
+}
+
+/// A design's weapons and defenses as combat builds them.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CombatProfile {
+    /// One weapon per mount.
+    pub mounts: Vec<crate::combat::Weapon>,
+    /// One per copy of each missile rack.
+    pub racks: Vec<crate::combat::Rack>,
+    /// One per copy of each fighter bay.
+    pub bays: Vec<crate::combat::Bay>,
+    pub defenses: crate::combat::Defenses,
+}
+
+impl Default for CombatProfile {
+    fn default() -> Self {
+        use crate::combat::{Armor, Defenses};
+        Self {
+            mounts: Vec::new(),
+            racks: Vec::new(),
+            bays: Vec::new(),
+            defenses: Defenses {
+                shield: None,
+                armor: Armor {
+                    points: Fixed::ZERO,
+                    max: Fixed::ZERO,
+                    threshold: Fixed::ZERO,
+                },
+                hull: Fixed::ZERO,
+                destroyed: false,
+            },
+        }
+    }
+}
+
+impl CombatProfile {
+    /// One mount for each copy of each weapon (left off if its
+    /// `WeaponsTable` row is missing), one rack for each copy of each
+    /// missile rack, defenses from the design.
+    pub fn from_data(d: &moo3_data::ShipDesign, weapons: &[WeaponRow]) -> Self {
+        use moo3_data::ships::Item;
+        let mut mounts = Vec::new();
+        let mut racks = Vec::new();
+        let mut bays = Vec::new();
+        for c in &d.items {
+            match &c.item {
+                Item::Weapon(w) => {
+                    if let Some(weapon) = crate::combat::Weapon::from_design(w, weapons) {
+                        for _ in 0..w.standard.count {
+                            mounts.push(weapon);
+                        }
+                    }
+                }
+                Item::MissileRack {
+                    standard,
+                    number,
+                    chassis,
+                } => {
+                    let rack = crate::combat::Rack::from_design(*number, chassis);
+                    for _ in 0..standard.count {
+                        racks.push(rack);
+                    }
+                }
+                Item::FighterChassis(f) => {
+                    let bay = crate::combat::Bay::from_design(f);
+                    for _ in 0..f.standard.count {
+                        bays.push(bay);
+                    }
+                }
+                _ => {}
+            }
+        }
+        Self {
+            mounts,
+            racks,
+            bays,
+            defenses: crate::combat::Defenses::from_design(d),
+        }
+    }
 }
 
 impl Design {
-    pub fn from_data(d: &moo3_data::ShipDesign) -> Self {
+    /// `weapons` is the `WeaponsTable`, for the shots and fire delay the
+    /// design does not store.
+    pub fn from_data(d: &moo3_data::ShipDesign, weapons: &[WeaponRow]) -> Self {
         Self {
             name: d.name.clone(),
             kind: HullKind::from_code(d.hull_style_code.as_str()),
@@ -68,10 +161,30 @@ impl Design {
             warp_speed: Fixed::from_raw(d.totals[4].0),
             colony_pods: tag_total(d, b"  Colony"),
             outpost_pods: tag_total(d, b" Outpost"),
+            troop_capacity: tag_total(d, b"  TrpCap"),
+            bombard: bombard_power(d),
             cost: Fixed::from_raw(d.totals[8].0),
             deleted: false,
+            combat: CombatProfile::from_data(d, weapons),
         }
     }
+}
+
+/// A design's [`Design::bombard`].
+fn bombard_power(d: &moo3_data::ShipDesign) -> Fixed {
+    use moo3_data::ships::Item;
+    let fx = |v: moo3_data::ships::Fixed| Fixed::from_raw(v.raw());
+    d.items.iter().fold(Fixed::ZERO, |total, c| match &c.item {
+        Item::Weapon(w) => {
+            total + fx(w.stats().near_damage) * Fixed::from_int(i64::from(w.standard.count))
+        }
+        Item::MissileRack {
+            number, chassis, ..
+        } if *number > 0 => {
+            total + crate::combat::Weapon::from_warhead(&chassis.warhead).near_damage
+        }
+        _ => total,
+    })
 }
 
 /// `0x49ec80`: a tag's total over a design's items. Each item's value for
@@ -113,6 +226,8 @@ impl StableHash for Design {
         h.value(&self.warp_speed);
         h.i64(self.colony_pods);
         h.i64(self.outpost_pods);
+        h.i64(self.troop_capacity);
+        h.value(&self.bombard);
         h.value(&self.cost);
         h.bool(self.deleted);
     }
@@ -137,10 +252,13 @@ pub struct FleetRules {
     pub task_forces: TaskForceRules,
     pub travel: crate::travel::TravelCosts,
     pub colonists: crate::colonize::Colonists,
+    /// `WeaponsTable`, for designs sent as orders.
+    pub weapons: Vec<WeaponRow>,
 }
 
 impl FleetRules {
     pub fn new(rules: &GameRules, designs: &ShipDesigns) -> Self {
+        let weapons = WeaponRow::from_table(&rules.combat.weapons);
         Self {
             start: rules
                 .starting_ships
@@ -149,7 +267,7 @@ impl FleetRules {
                 .map(|r| StartRow {
                     design: designs
                         .by_file_name(&r.file)
-                        .map(|(_, d)| Design::from_data(d)),
+                        .map(|(_, d)| Design::from_data(d, &weapons)),
                     count: r.count,
                     species: r.species,
                     race: r.race,
@@ -159,6 +277,7 @@ impl FleetRules {
             task_forces: rules.task_forces.clone(),
             travel: crate::travel::TravelCosts::from_data(&rules.star_lanes.speed),
             colonists: crate::colonize::Colonists::from_data(&rules.colonists),
+            weapons,
         }
     }
 
@@ -190,7 +309,8 @@ pub struct Ship {
     pub design: u16,
     pub star: StarId,
     pub task_force: Option<TaskForceId>,
-    /// Gone for good: landed as a colony or outpost. Its id is not reused.
+    /// Gone for good: landed as a colony or outpost, or destroyed in
+    /// battle. Its id is not reused.
     pub gone: bool,
 }
 
@@ -259,6 +379,8 @@ pub struct TaskForce {
     pub colonize: Option<(StarId, u8)>,
     /// Its mission is over (`0x49a340`): its ships went back to the empire.
     pub disbanded: bool,
+    /// Ground forces aboard (`+0x94`).
+    pub troops: Vec<crate::ground::GroundForce>,
 }
 
 impl StableHash for TaskForce {
@@ -290,6 +412,7 @@ impl StableHash for TaskForce {
             None => h.bool(false),
         }
         h.bool(self.disbanded);
+        h.value(&self.troops);
     }
 }
 
@@ -300,6 +423,65 @@ pub struct Fleets {
     pub ships: Vec<Ship>,
     /// A task force's id is its index.
     pub task_forces: Vec<TaskForce>,
+}
+
+impl Fleets {
+    /// Ground units a task force can carry (`0x49ba50`): the troop
+    /// capacity of each ship in it (`0x462340`), from its owner's
+    /// `designs`.
+    pub fn troop_capacity(&self, task_force: usize, designs: &[Design]) -> i64 {
+        let Some(tf) = self.task_forces.get(task_force) else {
+            return 0;
+        };
+        tf.rings
+            .core
+            .iter()
+            .chain(&tf.rings.escorts)
+            .chain(&tf.rings.pickets)
+            .filter_map(|id| self.ships.get(id.0 as usize))
+            .filter(|s| !s.gone)
+            .filter_map(|s| designs.get(usize::from(s.design)))
+            .map(|d| d.troop_capacity)
+            .sum()
+    }
+
+    /// Drop the ground units a task force has no room for (`0x49ba50`),
+    /// last force and last unit first; they are lost. Forces left empty
+    /// stay.
+    pub(crate) fn cap_troops(&mut self, task_force: usize, designs: &[Design]) {
+        let room = self.troop_capacity(task_force, designs);
+        let Some(tf) = self.task_forces.get_mut(task_force) else {
+            return;
+        };
+        let carried: i64 = tf.troops.iter().map(|f| f.units.len() as i64).sum();
+        let mut over = carried - room;
+        for force in tf.troops.iter_mut().rev() {
+            while over > 0 && force.units.pop().is_some() {
+                over -= 1;
+            }
+        }
+    }
+
+    /// End a task force's mission (`0x49a340`): its ships go back to the
+    /// empire.
+    pub(crate) fn disband(&mut self, task_force: usize) {
+        let Some(tf) = self.task_forces.get_mut(task_force) else {
+            return;
+        };
+        tf.disbanded = true;
+        let ships: Vec<_> = tf
+            .rings
+            .core
+            .drain(..)
+            .chain(tf.rings.escorts.drain(..))
+            .chain(tf.rings.pickets.drain(..))
+            .collect();
+        for id in ships {
+            if let Some(s) = self.ships.get_mut(id.0 as usize) {
+                s.task_force = None;
+            }
+        }
+    }
 }
 
 impl StableHash for Fleets {
@@ -615,6 +797,7 @@ pub fn form_starting_task_forces(rules: &FleetRules, fleets: &mut Fleets, empire
                 route: Vec::new(),
                 colonize: None,
                 disbanded: false,
+                troops: Vec::new(),
             });
         }
     }
@@ -676,8 +859,11 @@ mod tests {
             warp_speed: Fixed::ZERO,
             colony_pods: 0,
             outpost_pods: 0,
+            troop_capacity: 0,
+            bombard: Fixed::ZERO,
             cost: Fixed::ZERO,
             deleted: false,
+            combat: Default::default(),
         };
         vec![
             d("Fighter", HullKind::Star, 0),
@@ -707,6 +893,66 @@ mod tests {
     }
 
     #[test]
+    fn transports_carry_what_they_have_room_for() {
+        use crate::ground::{GroundForce, Trooper};
+        let mut d = designs();
+        d[1].troop_capacity = 4;
+        d[2].troop_capacity = 1;
+        let mut fleets = Fleets {
+            ships: ships(&[1, 2, 0, 1]),
+            task_forces: vec![TaskForce {
+                id: TaskForceId(0),
+                owner: EmpireId(0),
+                name: String::new(),
+                mission: 0,
+                size: 0,
+                stealth: 0,
+                star: StarId(0),
+                rings: Rings {
+                    core: ids(3),
+                    escorts: Vec::new(),
+                    pickets: vec![ShipId(3)],
+                },
+                travel: None,
+                route: Vec::new(),
+                colonize: None,
+                disbanded: false,
+                troops: vec![
+                    GroundForce {
+                        empire: EmpireId(0),
+                        units: vec![Trooper::default(); 3],
+                    },
+                    GroundForce {
+                        empire: EmpireId(0),
+                        units: vec![Trooper::default(); 4],
+                    },
+                ],
+            }],
+        };
+        assert_eq!(fleets.troop_capacity(0, &d), 9, "the fighter carries none");
+        fleets.cap_troops(0, &d);
+        assert_eq!(fleets.task_forces[0].troops[1].units.len(), 4);
+        // The second lookout is lost: two units too many, from the last
+        // force.
+        fleets.ships[3].gone = true;
+        fleets.cap_troops(0, &d);
+        let left: Vec<_> = fleets.task_forces[0]
+            .troops
+            .iter()
+            .map(|f| f.units.len())
+            .collect();
+        assert_eq!(left, [3, 2]);
+        d[1].troop_capacity = 0;
+        fleets.cap_troops(0, &d);
+        let left: Vec<_> = fleets.task_forces[0]
+            .troops
+            .iter()
+            .map(|f| f.units.len())
+            .collect();
+        assert_eq!(left, [1, 0], "empty forces stay");
+    }
+
+    #[test]
     fn an_empire_uses_its_own_rows_if_it_has_any() {
         let row = |name: &str, species, race| StartRow {
             design: Some(Design {
@@ -716,8 +962,11 @@ mod tests {
                 warp_speed: Fixed::ZERO,
                 colony_pods: 0,
                 outpost_pods: 0,
+                troop_capacity: 0,
+                bombard: Fixed::ZERO,
                 cost: Fixed::ZERO,
                 deleted: false,
+                combat: Default::default(),
             }),
             count: 1,
             species,
@@ -810,8 +1059,11 @@ mod tests {
                 warp_speed: Fixed::ZERO,
                 colony_pods: 0,
                 outpost_pods: 0,
+                troop_capacity: 0,
+                bombard: Fixed::ZERO,
                 cost: Fixed::ZERO,
                 deleted: false,
+                combat: Default::default(),
             });
         }
         let mut rules = rules();

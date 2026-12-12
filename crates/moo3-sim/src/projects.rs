@@ -50,6 +50,10 @@ pub struct AppRule {
     /// and `CollatSz`/`CollatDs`/`CollatCl`; any other technology's
     /// `Global_Tags`.
     pub effects: Vec<crate::modifiers::Entry>,
+    /// The item's own `Cost` and `MinTurn` values, what building one
+    /// takes (`0x664a70` reads them for anything that is not a ship).
+    pub cost: Option<Fixed>,
+    pub min_turns: Option<Fixed>,
 }
 
 /// Add a known technology's effects to the empire's (`0x55ec90`). An `=`
@@ -244,7 +248,7 @@ pub fn project_cost(rules: &ResearchRules, app: &AppRule, first_level: u8) -> i6
 }
 
 /// `0x6f3bb0`: the whole part, plus one when there is any fraction.
-fn ceil(v: Fixed) -> i64 {
+pub(crate) fn ceil(v: Fixed) -> i64 {
     let whole = v.raw() >> 16;
     if v.raw() & 0xffff != 0 {
         whole + 1
@@ -339,6 +343,16 @@ impl Project {
 /// level is short and by no more than [`ALLOWANCE`], else 0. A project
 /// already available or complete keeps its state.
 pub fn status(rules: &ResearchRules, research: &crate::research::Research, app: usize) -> u8 {
+    status_with(rules, research, app, ALLOWANCE)
+}
+
+/// [`status`] with another allowance for the first field.
+pub fn status_with(
+    rules: &ResearchRules,
+    research: &crate::research::Research,
+    app: usize,
+    allowance: i64,
+) -> u8 {
     let a = &research.apps[app];
     if let Some(p) = &a.project {
         if p.state == state::AVAILABLE || p.state == state::COMPLETE {
@@ -361,7 +375,7 @@ pub fn status(rules: &ResearchRules, research: &crate::research::Research, app: 
         let short = i64::from(level) - i64::from(research.fields[f].level);
         if short > 0 {
             met = false;
-            if k == 0 && short > ALLOWANCE {
+            if k == 0 && short > allowance {
                 near = false;
             }
         }
@@ -558,23 +572,77 @@ pub fn turn(
             p.discovered = discovery(rules, scores, rng);
         }
         if p.points >= p.cost {
-            let reqs = &rules.applications[i].requires;
-            let (first, second) = bonus(rules, &p, reqs.len() >= 2, scores);
-            for (r, pts) in reqs.iter().zip([first, second]) {
-                if let (Some(f), false) = (r.field, r.antaran) {
-                    if pts != 0 {
-                        research.fields[f].points += pts;
-                    }
-                }
-            }
-            p.complete();
-            research.apps[i].project = Some(p);
-            learn(rules, research, i);
+            finish(rules, research, i, p, scores);
             continue;
         }
         research.apps[i].project = Some(p);
     }
     open(rules, research, rng);
+}
+
+/// Completion (`0x55ec90`): the bonus to the fields if it overran, then
+/// the technology is known and its effects learned.
+fn finish(
+    rules: &ResearchRules,
+    research: &mut crate::research::Research,
+    i: usize,
+    mut p: Project,
+    scores: &Scores,
+) {
+    let reqs = &rules.applications[i].requires;
+    let (first, second) = bonus(rules, &p, reqs.len() >= 2, scores);
+    for (r, pts) in reqs.iter().zip([first, second]) {
+        if let (Some(f), false) = (r.field, r.antaran) {
+            if pts != 0 {
+                research.fields[f].points += pts;
+            }
+        }
+    }
+    p.complete();
+    research.apps[i].project = Some(p);
+    learn(rules, research, i);
+}
+
+/// The projects (by technology, in order) shown or being researched and
+/// not known yet, judged with `allowance` (`0x55bd10`, which random events
+/// call with 5 and 1).
+pub fn within_reach(
+    rules: &ResearchRules,
+    research: &crate::research::Research,
+    allowance: i64,
+) -> Vec<usize> {
+    (0..rules.applications.len().min(research.apps.len()))
+        .filter(|&i| {
+            matches!(
+                status_with(rules, research, i, allowance),
+                state::VISIBLE | state::AVAILABLE
+            ) && research.apps[i]
+                .project
+                .is_some_and(|p| p.state != state::COMPLETE)
+        })
+        .collect()
+}
+
+/// Finish a project at once (`0x55fdf0`: its points set to its cost,
+/// then completion), as a random event's free technology does.
+pub fn complete_now(
+    rules: &ResearchRules,
+    research: &mut crate::research::Research,
+    i: usize,
+    scores: &Scores,
+) {
+    let Some(mut p) = research.apps.get(i).and_then(|a| a.project) else {
+        return;
+    };
+    p.points = p.cost;
+    finish(rules, research, i, p, scores);
+}
+
+/// Sabotage (`0x55fd80`): the project costs half as much again.
+pub fn sabotage(research: &mut crate::research::Research, i: usize) {
+    if let Some(p) = research.apps.get_mut(i).and_then(|a| a.project.as_mut()) {
+        p.cost += p.cost / 2;
+    }
 }
 
 /// New and newly available projects (`0x55ba30`), in technology order. A
@@ -643,6 +711,8 @@ mod tests {
                     antaran_x: false,
                     requires: vec![req(0, 0)],
                     effects: Vec::new(),
+                    cost: None,
+                    min_turns: None,
                 },
                 AppRule {
                     id: "Next".into(),
@@ -650,6 +720,8 @@ mod tests {
                     antaran_x: false,
                     requires: vec![req(0, 2)],
                     effects: Vec::new(),
+                    cost: None,
+                    min_turns: None,
                 },
                 AppRule {
                     id: "Far".into(),
@@ -657,6 +729,8 @@ mod tests {
                     antaran_x: false,
                     requires: vec![req(0, 9)],
                     effects: Vec::new(),
+                    cost: None,
+                    min_turns: None,
                 },
             ],
             tables: ResearchTables {

@@ -1,0 +1,753 @@
+# Ground combat and bombardment (plan 5.2, pass 21)
+
+First look, to scope the port. Nothing here is ported yet: the
+simulation has no ground units, so there is nothing to fight with.
+
+## Turn steps
+
+From `tGameStateProcessGameTurn` (see `turn-and-multiplayer.md`):
+
+* **Bombardment** (step 9, `bombDone`) only marks the step done; the
+  bombardment itself is ordered during space combat (pass 43).
+* **Ground combat set-up** (step 10, `0x4d2080` calls `0x59c270`): for
+  each planet the ground combat list holds (`0x74`-byte entries, `+8` the
+  planet's id), it asks the planet whether it has a colony (`+0x42c`) and
+  walks its ground units (`+0x39c`). If any unit belongs to an empire
+  other than the planet's owner (`0x59dca0`), the planet has a battle:
+  a `0x310`-byte battle object is built from the planet (`0x596a40`),
+  with each side's battle plan (`+0x1c`, `+0x3c`, from `0x595460`) and
+  strength (object `+0xc8`, `+0x1b8`). Entries with no battle are
+  dropped. Entries where the local player takes part are listed for the
+  player to watch.
+* **Resolve** (step 11, `0x59c5e0`): every battle whose empires are not
+  human players (empire kind 2) is resolved at once (`0x595a50`), which
+  sends a `tGroundCombatEvent` with both empires, the planet, the
+  result (`0x599740` or `0x599750` by who attacks), three result bytes
+  and two counts (`+0x68`, `+0x6c`).
+* **Wait** (step 12, `0x59c8d0`): until every battle reports it is done
+  (`0x5992a0`), the turn holds; this is where human players fight their
+  battles.
+* **Clean up** (step 13, `0x4d2100`, `0x59ca70`): battle objects are
+  freed, and each empire's ministry AI is told (`0x654a30`, `0x6549d0`).
+
+## Data
+
+* `UnitValues`: upkeep and scrap value by kind (buildings, ships, armies
+  in reserve and service, divisions, corps, spies, leaders) and the
+  `Draft Pool` points each unit or building takes (infantry 1.1, space
+  marines 1, armor 0.8, battleoids 0.6, ... and ship hulls by size).
+* `AdvanceAfterCombat`: how far the attacker advances by result
+  (`AttackerGains`, -4 to 15), `CasualtyRatio` and `StrengthRatio`
+  (each -5 to 5 to a per-cent ratio).
+* `BattlePlan`: a matrix of attacker plans (`A_MF` ... `A_AM`, 23) by
+  defender plans (`D_MF` ... `D_AM`, 23).
+
+## Unit stats (pass 22)
+
+`GroundCombat.txt` (in `Spreadsheets.mob`) holds the unit stat tables.
+Each has the same eighteen columns, which match the stat names the
+original uses (`0x58d600`, eight-letter tags, indexes 0 to 17):
+`Inititiv`, `TrgetPri`, `NumAttak`, `Accuracy`, `Evade`, `AttakStr`,
+`GndArmor`, `Hits`, `Morale`, `Routs`, `Rally`, `VertRnv`, `NegNBCEn`,
+`Strength`, `Mobility`, `Race`, `Class`, `Fortify`. A unit's stat is
+read from a table of 18 shorts per row (`0x58d0e0`, row x `0x18` plus
+the stat).
+
+The tables are `UnitLevels` (Recruit to Elite, the base values),
+`UnitTypes` (infantry, space marines, mobile, armor, battleoids,
+militia, psyops, commandos, hackers, command centres, magazines), the
+equipment tables (`Armor Level`, `Armor Material`, `Combat Shields`,
+`Weapons`, `SpecialAttacks`), the battlefield tables (`Atmospheric`,
+`Surface`, `Underwater`, `Underground`, `Environment`, `Gravity`,
+`Terrain`, each from green to red), `Leadership` (0 to 10), `RaceTrait`
+and `SpeciesModifier`. Values written `+N` add to the base.
+
+The rows add up (`0x59e690`, pass 29): a unit's stat is its
+`UnitLevels` row (experience, `+0x26`) plus its `UnitTypes` row (`+0x24`),
+its `RaceTrait` row (the race's `GndCombt`, `+0x40`) and its
+`SpeciesModifier` row (`+0x34`), plus, when its empire has a ground
+equipment record (empire slot `0x3e4`), that record's rows of `Armor
+Level`, `Armor Material`, `Combat Shields` and `Weapons` (in that order,
+`+0`, `+4`, `+8`, `+0xc`). Each table is its own global (`0x97ee90`,
+`0x97a000`, `0x9d8410`, `0x9c7330`, `0x9c5270`, `0x9c0448`, `0x9c0028`,
+`0x97a020`). `0x59e7d0` then adds the battlefield (the planet's
+`Atmospheric` to `Terrain` rows by the unit's `RaceTable` stat and
+`gcRaceModifiers`), not ported yet. Experience points per level are 0,
+10, 30, 60, 100 and 150 (`0x59f100`). Ported as `ground::base_stat`.
+The `Weapons` table closes after its first ten rows; the fourteen rows
+after `TableEnd` are not read.
+
+`GCArmySize.txt` gives the units in a division, corps and army at each
+experience level. The tech table rows for unit types (`GCUT...`) carry
+each type's cost and the share of the garrison it may make up
+(`Cost=20, MinRatio=0.20, MaxRatio=0.60` for infantry).
+
+The moo3-data crate loads both files (`rules::ground`).
+
+## Which troops an AI builds (pass 23)
+
+`tEmpire` `0x67cbf0` fills eleven shares, one per unit type in the
+original's order (`0x58d730` names them, `0x58d7d0` maps a name back:
+infantry 0, marines 1, mobile 2, armor 3, battleoids 4, militia 5,
+psyops 6, commandos 7, hackers 8, command centres 9, magazines 10). It
+asks whether the empire knows each type's technology (`0x55be00` with
+the tech's `Type_ID`: `Infantry`, `SpcMarin`, `Mobile`, `Armor`,
+`Battloid`, `ComCntr`, `Magazine`, `Commando`, `Hackers`, `Psyops`).
+Of the line units only the best counts: battleoids, else armor, else
+marines and mobile infantry (each one known), else infantry. Every
+known support unit is added. Each takes its `MilitaryAI.txt`
+`TroopRatios` value (`0x686890`, an integer), and every share is then
+divided by the sum, unless the sum is 0. This matches the sheet's own
+comment. Ported as `ground::troop_mix`.
+
+## The next troop to build (pass 24)
+
+`0x62c3b0` (an AI ministry method; the empire is at `+0x28`) decides
+which unit type to raise next. It counts the empire's units of each
+type from three lists (`+0x1e8`, `+0x1ec`, `+0x1f0`; probably reserve,
+service and production) and their total (`+0x1d8` to `+0x1e0`), gets
+the wanted shares from the troop mix (`0x67cbf0`, empire slot 342) and
+the types the empire can raise (from a planet, `+0x154` then `+0x46c`).
+Each wanted, buildable type gets the weight `ceil((wanted - has) x 10 +
+2)` (has = its count over the total, 0 with no units), at least 1, and
+goes into the generic weighted list (`0x4201c0` mode 2: always a new
+entry, at the front) with its squared flag set and thresholds `"0.2"`
+of the average and `"0"` of the largest. The draw (`0x420760`) leaves
+out entries whose squared weight is under `ceil(0.2 x average squared
+weight)`, rolls the AI stream (`0x9d8ec8`) in `[0, sum)` and walks the
+list front to back. It returns 11 when nothing can be built. Ported as
+`ground::pick_troop` and `ground::weighted_pick`.
+
+## Setting up a battle: militia (pass 25, not ported)
+
+The battle object's set-up (`0x596a40`) takes the planet's ground units
+(`+0x39c` on the planet, each unit's empire at `+0x1c`) and splits them
+into the defender (the planet's owner) and the first other empire it
+meets. Then, for every region of the planet (`+0x1c0`, a count from
+the planet's `+0x60` object) that belongs to the defender, is not of
+kind 4 and has a map position, it asks the region for a militia count
+(`+0xa4` with the unit tag ` Militia`, 4 and 1; rounded), and raises
+that many militia units (type 5) in that region, all in one political
+unit (`0x60` bytes) kept at `+0x234`. The planet's regions are its list
+at `+0x100` (slot 112, `0x693df0`); the region class's vtable is
+`0x92c6cc`. Slot 41 there (`0x6c0160`) gathers the region's own
+modifiers for the tag, then its race's (`0x6cab60`), then the planet's
+(`+0xb8`); `0x418440` multiplies the `*` and `/` ones, starting from 1.
+No shipped table has a ` Militia` modifier (`MilitiaU`, "Militia Units
+generated", is a different tag, and no code reads it), so every
+qualifying region raises one militia unit. The region test "kind 4" is
+the unrest state at `+0x1c`: regions in revolt raise none. Ported as
+`ground::militia`.
+
+A ground unit (`0x4c` bytes, `0x59e3b0`) has its experience level
+(`0x59f100`), its type at `+0x24`, its region at `+0x34`/`+0x38`, a flag
+at `+0x3c`, and at `+0x40` the race's `GndCombt` value for that place
+(`0x6cacb0`); it is named after its type and number ("Militia 1").
+A ground force (`tGroundForce`, vtable `0x914bc8`, `0x59d4d0`) is an
+army: its empire at `+0x1c`, its units listed at `+0x14`/`+0x18`. Each side's
+battle values come from its empire (`+0x3e4`, four words, at `+0x60`
+and `+0x150`), and the battle's own random stream is seeded from the
+planet's entry in the game's seed table (`rng_seed` at `+0x18`). The
+unit stat rows (`0x58d0e0`, stat 16 `Class` up to 9) and the support
+row `GCUTSupp` are then listed for the battle screen.
+
+## Landing troops (pass 27, partial)
+
+Troops land through an event, `tLandGroundForceEvent` (vtable
+`0x9000d8`, `0x14` bytes): `0x49b7e0`, a task force method, posts one
+with the task force's id (`+0x5c`, `+4`) and the planet's id
+(`0x692170`) when the task force carries ground forces (`+0x94` not 0)
+and the planet has a map position. Two places post it:
+
+* the battle report after space combat (`0x43f3f8`, a "land troops"
+  button, `BTRTROP2`), for task forces of kind 1 at the battle that
+  carry troops: the player's own landing;
+* `0x637770`, an AI method that walks a list of task forces and lands
+  every one that belongs to the given empire (`0x49a520`) and is not
+  busy (`+0x75`).
+
+Planets with landed troops of another empire then take part in the
+ground combat set-up of the turn (step 10). How the event moves the
+units (its handler) and how troops get aboard a transport (task force
+`+0x94`) are not decoded. Fleet mission kinds other than 1 (settle)
+are not used by `0x49c6c0`, so invasion is not a fleet mission.
+
+## The ground combat data set (pass 28)
+
+One loader (`0x58fbd0`) reads every ground combat file:
+
+| File | Tables |
+|---|---|
+| `GroundCombat.txt` | the seventeen stat tables (`UnitLevels` to `SpeciesModifier`), then `UnitIcon` |
+| `bonustables.txt` | `AttackingGrunts`, `AttackingVerticalGrunts`, `DefendingGrunts` (stat bonuses by battle plan) and `MiscParams` (per plan: `AMB`, `ACB`, `AXB`, `ASFD`, `DMB`, `DCB`, `DXB`, `DFB`, `DSFD`, `HOW`, `Initiative`, `Rounds`, `AAC`, `BG`, ...) |
+| `gcRaceModifiers.txt` | `RaceModifiers0` to `2` (infantry, armor, battleoids by gravity, battlefield and terrain) |
+| `Restrictions.txt` | `Selection_Restrictions`: per battle plan the leader level it needs, whether it is a vertical (orbital) attack, a success chance and an intensity |
+| `AdvanceAfterCombat.txt` | `AdvanceAfterCombat`, `CasualtyRatio`, `StrengthRatio` |
+| `BattlePlan.txt` | `BattlePlanMatrix` (attacker plan by defender plan) |
+| `RadioShowTags.txt` | the battle report's text tables (`TextIntro`, `TextWinLoseDraw`, ...) |
+| `GCArmySize.txt` | `FormationSize` |
+
+The battle object keeps each side's battle plan at `+0x250` (attacker,
+19 by default) and `+0x254` (defender, 41 by default); `0x5992xx` to
+`0x5994xx` choose them. Plans are the `A_` and `D_` rows (`A_MF`,
+`A_S` ...). The resolution itself, which uses these tables, is not
+found yet: the tables are loaded into objects passed in `ecx`, so the
+next step is to follow where those objects live.
+
+## Opening a battle (pass 30)
+
+Battle plans have fixed indexes (`0x58da30`): attacker plans 0 to 22
+(`A_MF`, `A_S`, `A_MAS`, `A_VE`, `A_PA`, `A_SW`, `A_PR`, `A_HAR`, `A_EC`,
+`A_AT`, `A_FL`, `A_MAN`, `A_LR`, `A_FE`, `A_RUS`, `A_SUP`, `A_TR`,
+`A_DIV`, `A_SL`, `A_SD`, `A_RET`, `A_FW`, `A_AM`), then the defender
+plans 23 to 45 in the same order with `D_FOR` after `D_SD` and no
+`D_VE`. The defaults (19 and 41) are `A_SD` and `D_SD`.
+
+`BattlePlanMatrix` is read (`0x58ebc0`) by attacker column, then
+defender row, into bytes; a missing or empty cell is 100. `MiscParams`
+(`0x58df70`) is read by plan name into 14 shorts per plan: `AMB`, `ACB`,
+`AXB`, `ASFD`, `DMB`, `DCB`, `DXB`, `DFB`, `DSFD`, `HOW`, `Initiative`,
+`Rounds`, `AAC`, `BG`; 0 where missing.
+
+`0x597620` opens the battle:
+
+* the battle's stream (`+0x18`) is seeded again from three bytes at
+  `+0x278`;
+* the attacker's share (`+0x88`) is the matrix cell for the two plans
+  and the defender's (`+0x178`) is 200 minus it;
+* rounds (`+0x26c`) are the two plans' `Rounds`, plus 1 for each side
+  whose flag (`+0x260`, `+0x264`) is 1, at least 1; none when the
+  attacker plans `A_S` or the defender `D_S` (surrender);
+* the attacker acts first (`+0x268`) when the plans' `Initiative` sums
+  above 0; at 0, two rolls of `[0, 11)` and the attacker first if the
+  second is lower;
+* `0x597410` then picks the battlefield region (pass 37), and the two
+  plans' `BG` sum picks the battleground (`+0x40`): above 0 the
+  attacker's `BG_Pref` (its species' `RaceModifiers0` row), below 0 the
+  defender's, else none.
+
+Ported as `ground::open_battle`; the tables load into
+`GroundRules::plan_matrix` and `plan_params`. The rounds themselves
+(`0x5997f0` to `0x599bb7`, `0x59ae30` to `0x59af50`, `0x59eac1` on)
+are next.
+
+## Choosing plans and a unit's battle stat (pass 31, not ported)
+
+* `0x5997a0` lists the plans a side may pick for the battle screen:
+  attacker plans 2 to 22 and defender plans 25 to 45 (the fail and
+  surrender plans are left out), each only when `0x58e620(1, plan)`
+  (the `Restrictions` row: probably the vertical-attack column) is 0 or
+  the side can attack from orbit (`+0x84`, `+0x174`).
+* `0x59acf0` scores the plans for the AI: every allowed plan starts at
+  0, a forbidden one at -500. Each plan loses (attacker) or gains
+  (defender) its `AAC` value times 20, or times 80 when the local
+  player is not in the battle. If the attacker's strength (`0x595460`)
+  is more than twice the defender's, attacker plans gain `Rounds` x 5
+  and defender plans lose it; the other way round when the defender is
+  more than twice as strong. The scores are then freed without being
+read (the loops over them are empty in the binary), so they choose
+nothing: see pass 36.
+* `0x59ea80` is a unit's stat in battle; see pass 34 below.
+
+## The rounds (pass 32)
+
+`0x599260` fights the battle: it opens it (`0x597620`), then runs
+`0x597060` once per round while rounds remain and both unit lists
+(`+0xc4` attackers, `+0x1b4` defenders) have units, then `0x5978a0`
+wraps up (not decoded yet). All rolls use the battle's stream
+(`+0x18`), half-open ranges.
+
+A unit's battle stats come from `0x59ea80` (stat numbers as in the
+tables: 0 `Initiative` to 10 `Rally`). Per unit: `+0x2c` hits taken,
+`+0x30` shaken, `+0x31` routed, `+0x32` out, `+0x44` this round's
+initiative. Each side's record (unit `+4`) counts shots at it (`+0x3c`),
+misses (`+0x40`), shots stopped by armor (`+0x44`), wounds (`+0x48`) and
+losses (`+0x50`).
+
+A round (`0x597060`):
+
+1. every attacker, then every defender, rolls initiative:
+   `Initiative + [0, 100)` (`0x59f160`);
+2. each side is sorted by it, highest first, ties keeping their order
+   (`0x59b160`, an insertion sort);
+3. each unit goes into its side's target pool `TargetPriority` times
+   (`0x59f1b0`; an attacker whose `UnitTypes` class, read by its
+   *level*, is 10 adds the defender plan's `ASFD`, which the shipped
+   table never triggers);
+4. the two sides act in turn, the higher initiative first and the
+   defender on a tie (`0x596f70`). A unit acts if it is ready
+   (`0x59ef60`) and its `UnitLevels` class, again by level, is under 10
+   (always, as shipped). It draws a target from the other side's pool;
+   if that target dies, every copy of it leaves the pool. The actor
+   then goes into its own pool twice more;
+5. units that are out leave both lists.
+
+Firing (`0x59ee20`): for each of the shooter's `NumberOfAttacks`, roll
+`[0, Accuracy + target Evade)`; under `Accuracy` hits. A hit rolls
+`[0, AttackStrength + target Armor)`; under `AttackStrength` wounds: the
+target is shaken and takes a hit, and is out once its hits reach its
+`Hits`.
+
+Ready (`0x59ef60`): out or routed units are not; a steady unit is. A
+shaken unit rolls `[0, Morale + Routs + 10)`: under `Routs + 2` it
+routs, else under `Morale + 3` it steadies and acts, else it is pinned
+this round.
+
+Rally (`0x59f000`, called outside the rounds): an out unit stays out;
+the unit is steadied, and a routed one rolls `[0, Rally + n + 4)` and is
+lost under `n + 4`, else it stops running.
+
+Ported as `ground::ground_round`, `fight_ground_battle`, `Fighter` and
+`Tally`, with the stats given by the caller.
+
+## After the rounds (pass 33)
+
+`0x5978a0` wraps the battle up:
+
+1. both sides rally (`0x597850`, attackers first): each unit runs
+   `0x59f000` with odds 5, or 6 when one side's flag (`+0x260`,
+   `+0x264`) is set, or 8 when both are; units it drops leave;
+2. the attacker's result (`+0xa0`, the defender's `+0x190` is its
+   negative): -99 when no attacker is left or it planned `A_S`, 99 when
+   no defender is left or it planned `D_S`; otherwise a score of
+   * the `StrengthRatio` heading for attacker strength x 100 / defender
+     strength (strength: the sum of each unit's `Strength` with the
+     battlefield, `0x595460`), taking the heading of the last entry,
+     from the first, whose cell is still above the ratio;
+   * the `CasualtyRatio` heading likewise for (attacker wounds + 1) x
+     100 / (defender wounds + 1), with "at or above";
+   * plus 1 when `+0x268` is set, else minus 1;
+   * plus both plans' `AAC` and a roll of `[0, 10)`;
+
+   and the result is the cell of the first `AdvanceAfterCombat` heading
+   at or above the score, else the last cell (positive: regions the
+   attacker takes);
+3. the winner of any regions takes them (`0x59afd0`): all it lacks if
+   that is no more than the count, else outward from the battlefield
+   region (`+0x270`), after then before it;
+4. a side left owning no region loses outright (-99 or 99);
+5. then the report ("You have gained [number] regions", "Your invasion
+   has failed", ...) for the local player.
+
+The three tables are (heading, cell) pairs read from `AdvanceAfterCombat.txt`
+by `0x58f000` (row `AttackerGains`) and `0x58f1d0` (row `Ratio`); a
+missing table or one with other than one row is a single (0, 0).
+
+Ported as `ground::finish_battle` and `transfer_regions`; the tables
+load into `GroundRules::advance`, `casualty_ratio` and `strength_ratio`.
+
+## A unit's stat in battle (pass 34)
+
+`0x59ea80(stat, foe)` starts from the unit's stat with the battlefield
+(`0x59e7d0`). It then looks up the plan's row in `DefendingGrunts`
+(`0x9d8b8c`) or `AttackingGrunts` (`0x9d9420`, and
+`AttackingVerticalGrunts`, `0x9d91b0`, when the unit has `VerticalEnv`)
+and, for some stats, `MiscParams` columns, but the disassembly shows
+every one of those results is dropped: none reaches the total.
+
+What does count:
+
+* unless the foe has `NegNBCEnv` in any of its rows (`0x59ed30(12)`),
+  each special attack the unit's side has adds its `SpecialAttacks` row
+  (`0x9d7378`): nuclear (side `+0xd8`, row 0), biological (`+0xda`,
+  row 1), chemical (`+0xd9`, row 2);
+* for stats 0, 3 and 5 (`Initiative`, `Accuracy`, `AttackStrength`):
+  the side's `+0x20`, `+0x24` and `+0x28` times the `UnitTypes` rows of
+  PsyOps, Commandos and Hackers, less the foe side's `+0x2c` times the
+  CommandCenter row, never below 0;
+* the total is multiplied by the side's share (`+0x34`) and divided by
+  100 (unsigned), except `TargetPriority` and `Hits`, which return the
+  battlefield stat untouched.
+
+Ported as `ground::battle_stat` and `BattleSide`.
+
+## The battlefield (pass 35)
+
+`0x59e7d0(stat)` is a unit's stat where it fights: its base stat
+(`0x59e690`) plus four rows, when it is in a battle. (Outside one it
+adds a value from its owner instead; not decoded.)
+
+`gcRaceModifiers.txt` loads (`0x58e2c0`) into three tables,
+`RaceModifiers0` to `RaceModifiers2` (`0x9c2a20`, `0x9c2a28`,
+`0x9c2a18`): one row per species in file order, 22 columns by the
+original's own order (`0x58e1b0`: `Zero-G` to `Crushing-G` 0 to 4,
+`BG_Pref` 5, `Atmospheric`, `Surface`, `Underwater`, `Underground` 6 to
+9, `Plain`, `Broken`, `Mountain` 10 to 12, the eight `Hostile_Reg_Elm_*`
+13 to 20, `VerticalEnv` 21). Cells are ratings `Green0` to `Red5` read as
+0 to 5 (anything else 0); `BG_Pref` is read as its battleground column
+(an unknown word counts as `Surface`, 7); `VerticalEnv` is 1 for `Yes`.
+
+The unit type's `RaceTable` (0 Infantry-like, 1 Armor-like, 2
+Battleoid) picks the table (another value: every rating 0) and the
+unit's species row (`+0x34`) the row. The battle object holds three
+columns: battleground `+0x40` (6 to 9, from the `BG_Pref` of the
+battlefield owner's species when the plans' `BG` sum is not 0), terrain
+`+0x3c` (10 to 12: the battlefield region's terrain plus 10) and gravity
+`+0x44` (0 to 4). Their ratings are rows of:
+
+* the battleground's own table (`Atmospheric` `0x9c2a60`, `Surface`
+  `0x9c7090`, `Underwater` `0x9c29f8`, `Underground` `0x97ad68`), when
+  there is a battleground;
+* `Terrain` (`0x9d8af8`);
+* `Gravity` (`0x9c2a48`);
+
+and a fourth row of `Environment` (`0x9c2460`) is the planet's rating
+for the species (planet vtable `+0x5c`) less 2, at least 0, and one
+better (less 1, not below 0) when the unit has `NegNBCEnv`.
+
+Ported as `ground::field_stat` and `Battlefield`; the tables load into
+`GroundRules::race_modifiers`.
+
+## Setting a battle up (pass 36)
+
+`0x59c270` looks at every planet with ground forces of more than one
+empire and builds a battle object for it (`0x596480`, then `0x596a40`):
+
+* `0x596930` records each region's terrain (region vtable `+0x20`) and
+  owner (`+100`), and the share of regions not the defender's
+  (`+0x304`);
+* every task force's troops join their empire's side (`0x594d10`): the
+  force goes on the side's force list, each unit on its unit list
+  (`+0x74`) with its side record at unit `+4`;
+* the defender raises militia (pass 25);
+* each side copies its empire's ground equipment record (`+0x3e4`, four
+  rows) to side `+0xc`;
+* the battle's stream (`+0x18`) is seeded from three bytes of a
+  1024-entry seed table (game data `+0x34`), at (planet id + 1) mod 1024;
+* then, per side, `0x594ec0` counts the units (support counts at side
+  `+0x20` to `+0x2c` by type 6 to 9; a line weight `+0x5c` of 7, 9, 15,
+  15 and 25 for types 0 to 4; magazines add 50 less 10 times unit
+  `+0x2c` to `+0x58`; `+0x30` when any unit has `VerticalEnv` by
+  `0x59ed30`) and `0x595080` draws default orders on the battle's
+  stream: the terrain column its species rates best (`+0x60`, 10 to 12,
+  the first on a tie), its preferred battleground (`+0x64`), then rolls
+  of `[0, 10)` for nuclear (on a 1), biological and chemical (both set
+  off whatever the roll), a flag `+0xd0` (5 or more), and a plan of
+  `[0, 15)` added to 2 (attacker) or 25 (defender);
+* `0x59acf0` scores the plans but nothing reads the scores, so a side's
+  plan stays the random one unless its owner orders another.
+
+`0x59ed30(stat)` asks whether a unit has an ability: a non-zero `stat` in
+its `UnitLevels` or `UnitTypes` row or in any of its empire's four
+equipment rows (not its race or species rows).
+
+Orders come back through `0x59c6c0`, one per empire and planet: the
+side's plan (`+0x10`, `+0x14`), and for the defender the battle's seed
+bytes (`+0xc` to `+0xe`); then the special attack flags (`+0x18` to
+`+0x1a`) and two values (`+0x1c`, `+0x20`). Once both sides have ordered,
+the battle is fought (`0x599260`) and the planet's record keeps the
+casualty totals and a result of 2 (conquered), 1 (gained), 0, -1 (lost
+ground) or -2 (repulsed).
+
+Ported as `ground::makeup`, `has_ability` and `default_orders`. A side's
+plan can be ordered with `GroundPlan` (kept on `Ground::plans` for the
+turn's ground combat step; only the plans `0x5997a0` offers the side
+count, the last one ordered wins). The `Restrictions` check on orbital
+plans, the special attack flags and the two values are not ordered yet:
+special attacks need the weapons' technologies.
+
+## The battlefield region (pass 37)
+
+`0x597410` picks where on the ring of regions the battle is fought.
+If the attacker (side `+0x54`) owns no region, every region is a
+candidate and the attacker's species judges. Otherwise, with `+0x268`
+clear, the candidates are the attacker's regions with a defender's
+region on either side (region `i - 1` or `i + 1`, wrapping) and the
+attacker judges; with it set, the defender's regions bordering the
+attacker's, judged by the defender. The judge's species row of
+`RaceModifiers0` rates each candidate's terrain column (terrain + 10);
+the lowest wins, the first on a tie, starting from a rating of 99 and
+region 0. The region goes to `+0x270`, its terrain column to `+0x3c`.
+
+Ported as `ground::pick_battlefield` and `battleground`.
+
+## The whole battle in the port
+
+`ground::fight_invasion` runs one battle from the pieces above: count
+each side, draw default orders (attacker first) unless the side has
+its own, open the battle, pick the region and battleground, muster
+every unit (`ground::muster`: base stat, battlefield, then battle stat,
+kept twice when special attacks are in play so a shielded foe can be
+faced without them), fight the rounds, finish, and hand over the
+regions; a side left without a region loses outright. A unit's stats
+against a given foe follow the original's foe argument: the shooter's
+`NumberOfAttacks`, `Accuracy` and `AttackStrength` against its target,
+the target's `Evade`, `Armor` and `Hits` against the shooter, and
+everything else against the unit itself.
+
+Not modelled yet: the original reseeds the battle's stream from the
+planet's seed table and again from the defender's order bytes; the
+port takes one stream from the caller. Which empire's species a side
+uses (`0x594df0`) and the planet's rating for it (`+0x5c`) come from the
+caller too.
+
+## Bombardment (pass 38)
+
+A bombard order runs through the planet: planet slot 316 (`0x6a5880`)
+posts a `tBombardPlanetEvent` (vtable `0x91ebf0`, type `BOMB`/`PLNT`;
+planet id, two values, the bombarding empire, a destroy flag and a
+report flag), seeds a stream from the planet's entry in the seed table
+(planet id mod 1024), and calls planet slot 317 (`0x6a5970`) with the
+strength, the stream, the empire and the two flags.
+
+`0x6a5970`:
+
+* with the destroy flag the planet is destroyed (`0x6a27a0`, "We
+  destroyed" / "They destroyed" reports);
+* otherwise ("We bombarded" / "They bombarded"), if strength divided by
+  the region count is 0 nothing happens; else each region takes that
+  share (region slot 64, `0x6c0620`, below);
+* then the troops on the planet (every empire's forces, planet slot
+  `0x39c`): `N` units holding `S` hits left between them (`0x59f280`:
+  base `Hits` less the unit's wounds at `+0x2c`), room `cap` = regions x
+  (the last `GCArmySize` level's last column + 9; `0x58f820` on
+  `0x9e3910`). Starting from `N`, `strength / 3` times the count loses
+  `0.015 x count / cap` (fixed point); the hits dealt are `S x (N - count)
+  / N`, truncated. They are split evenly over the forces, the first
+  forces taking one more for the remainder; each hit goes to a unit
+  drawn from the force (`[0, units)`) while the force has more than one,
+  which takes a wound (`0x59ef20`: wounds + 1, removed when its hits left
+  are exactly 0).
+
+A region's share (`0x6c0620`, with a target class):
+
+* targets and their weights: each of the planet's items (planet slot
+  `0x398`) and the region's own (`+0x5c`/`+0x60`) not yet destroyed
+  weighs its ` CollatSz` modifier (the region's own and those inside its
+  two DEAs at `+0x64`, `+0x68` times the planet's region count), doubled
+  when its ` CollatCl` is the target class; each of the three DEAs
+  (`+0x64` to `+0x6c`) still standing adds 100 x regions to the total;
+* the total, at least 1000 x regions, takes one roll of `[0, total)`
+  per point of strength; the rolls are sorted and walk the targets by
+  their running weight: each roll landing on a standing item destroys
+  it on a `[0, 100)` roll under its ` CollatDs`; then each DEA (running
+  weight + 100 x regions) whose items are all gone falls to each of its
+  rolls one time in ten;
+* people: `strength / 5` times the population loses `0.02 x population
+  / max` (max: the region's room for the race, slots `0x3c`/`0x50`), and
+  is wiped out under 0.02; the dead and destroyed count go into an
+  event against the bombarding empire (`0x5becb0`).
+
+The item weights come from `CollateralDamage.txt` through the items'
+modifiers; the port has no buildings yet, so only the people's part is
+ported (`ground::bombard_population`).
+
+Wounds stay on a unit (`+0x2c`) between battles and bombardments; a
+battle counts a unit out once its wounds reach its battle `Hits`.
+
+Ported as `ground::bombard_troops` and `Trooper`; `fight_invasion` takes
+each unit's wounds into battle.
+
+## Landing troops and the battle list (pass 39)
+
+A ground force (`tGroundForce`) is one empire's units together: empire
+at `+0x1c`, units at `+0x14`/`+0x18`, and where it is at `+0x3c`/`+0x40`
+(0 and a planet id, or 1 and a task force id; `0x59dcb0`/`0x59dcc0` set
+them). A task force carries forces at `+0x94`/`+0x98`; what its ships
+can carry (`0x462340` per ship still flying) caps them, and the last
+units past the cap are dropped (`0x49ba50`). A task force whose mission
+ends away from a planet hands its forces to the empire (`0x49a340`), or
+refunds them (`0x49a400`).
+
+Landing is `tLandGroundForceEvent` ('LAND' 'GFRC', vtable `0x9000d8`;
+task force id, planet id), posted by the task force (vtable slot,
+`0x49b7e0`) when it has forces and the planet has an owner: from the
+battle report's land button (`0x43f3f8`) or the AI's invasion routine
+(`0x637080`, `0x637770`: every task force of the empire at the planet).
+Its handler (slot 11, `0x59f920`) does nothing unless the task force
+exists and the planet is owned; then each force is placed on the planet
+(`0x59dcd0`: it joins the planet's list, slot `0x39c`; a force of the
+owner also joins the sector's garrison), the task force's list is
+emptied and the task force disbands (`0x49c460`, "TaskForceDisband").
+
+Placing a force not of the planet's owner registers the planet on the
+galaxy's ground battle list (galaxy `+0x7c`, `0x59c140`: one 0x74-byte
+entry per planet, appended once). Each turn the list is prepared
+(`0x59c270`): an entry whose planet no longer has a colony or another
+empire's force goes; otherwise the defender is the owner (`+0x13`) and
+the attacker the last other empire found among the planet's forces
+(`+0x12`), and a battle object is made for it. Each side's plan comes
+back as an order (`0x59c6c0`: flags `+0x10`/`+0x11`), and when both are
+in the battle runs and its result is kept (`+0x6c`: 2 conquered, 1
+gained, 0, -1 lost, -2 repulsed). At the turn's end every entry's count
+of turns (`+0`) goes up and its battle is deleted (`0x59ca70`).
+
+Ported: `ground::GroundForce`, `Siege`, `place_force`, the forces on
+`Planet::troops` and `TaskForce::troops`, and the `LandTroops` order
+(the port also asks that the task force be at the planet's star, which
+the original's buttons and AI see to).
+
+## A battle's result on the planet (pass 40)
+
+The battle works on the planet itself. Regions are the planet's (slot
+`0x1c0` by index), each with its owner at `+8` (slot 100); handing them
+over (`0x59afd0`) calls the region's set-owner (slot `0x68`,
+`0x6bca90`), which also sets the region's unrest state: a region of the
+planet's owner taken by another empire becomes Subjugated (5, or 0 when
+it goes to nobody) and the planet is told (slot `0x420`); a region the
+owner takes back, or a subjugated one of the owner's, goes to Unrest2
+(2). A side left owning no region of the planet loses outright and is
+marked beaten (`0x595400`); then each side's forces are brought up to
+date (`0x5952b0`): units out of the battle leave their force, a beaten
+side's forces other than the militia disband, and losses go into an
+event against the other empire (`0x5becb0`). The battlefield region then
+takes collateral damage twice (region slot `0x100`, the bombardment
+routine above) from each side's strength.
+
+`tGroundCombatEvent` (vtable `0x914250`) is a side's battle orders: its
+handler (slot 11) is `0x59c6c0`, which takes the plan and flags and runs
+the battle once both sides have answered.
+
+Ported as `ground::fight_ground_battles`, the turn's ground combat
+step: each listed planet with a colony and another empire's forces has
+one battle (the owner's forces and militia against the last other
+empire's), regions change hands with those unrest states, survivors
+keep their wounds, a beaten side loses its forces there, and a conquest
+gives the planet to the attacker. Until regions carry their own owner
+the port keeps the region owners on the list entry (`Siege::held`). The
+planet's rating for a species is taken to be its climate class
+(`population::climate_class`, 0 to 7, less 2 in the battlefield
+table), a working guess.
+
+## Forming forces and the unit pool (pass 41)
+
+An empire keeps the ground units that are in no force in a pool
+(`+0x2b4`/`+0x2b8`, a list with holes: empire slot 231, `0x676880`,
+fills the first empty slot, else appends). Forces are made by orders to
+the empire's sector (`tSector`, dispatcher `0x6c41b0`):
+
+* order 49 (`0x6c3d30`, slot 75) makes an empty force (`0x59d4d0`, a
+  `tGroundForce` of 0x60 bytes) in the first free place of the sector's
+  force list (`+0x7c`/`+0x80`), on a planet or aboard a task force, and
+  places it there (`0x59dcd0`, so a force on another empire's planet
+  starts a ground battle); the AI issues it through `0x6c3ec0`;
+* order 50 to the force (`tGroundForce` dispatcher `0x59d6a0`) takes
+  pool unit a0 (empire slot 233, `0x676820`: only when the unit's
+  regroup count `+0x2a` is 0; the slot is emptied) and adds it to the
+  force (`0x59de30`);
+* order 78 to the force marks it to break up at the end of the turn
+  (`+0x45`; the sector's turn, slot 45 `0x6c34a0`, then calls
+  `0x59d920`);
+* order 46 makes a task force with a mission at a planet (`0x6c3640`).
+
+Breaking a force up (`0x59d920`) sends every unit still in the fight
+back to the pool with a regroup count of 5 (`0x59f8d0`) and reports
+"GroundForceDisband" to its owner. Each empire turn (slot 44,
+`0x6736f0`) counts every pool unit's regroup down by one. Nothing ties a
+pool unit to a place: a unit can join a force anywhere.
+
+Ported: `Empire::troop_pool`, `Trooper::regroup`,
+`ground::return_to_pool`, `disband_force`, `take_from_pool` and
+`regroup_pool` (run in the galaxy's aging step), and two orders that
+each make a force and fill it from the pool: `LoadTroops` (aboard one of
+the issuer's task forces) and `GarrisonTroops` (on one of its
+colonies). A side beaten outright in a ground battle now breaks its
+forces up into the pool instead of losing them. Not ported yet: order
+78 and the espionage effects on the pool (`0x67bba0` to `0x67be80`).
+
+**What a task force carries** (`0x49ba50`). Its room is the sum, over
+the ships in its three rings, of each ship's design `  TrpCap` total
+(`0x462340`, `0x49f380`; a ship whose design is gone counts 0 and is
+marked dead, `0x462410`). Troops past the room are deleted, from the
+last force's last unit backwards; forces left empty stay. It runs when
+the task force updates (`0x49bb90`), when it loses a ship that carried
+troops (`0x4998c0`), and before a task force is deleted (`0x499fc0`),
+which then hands every unit left aboard back to the empire's pool (slot
+231, no regroup wait) and deletes the forces. Shipped designs: only the
+Troop Ship carries troops (4). Ported as `Design::troop_capacity`,
+`Fleets::troop_capacity` and `Fleets::cap_troops` (after space battles);
+`LoadTroops` refuses units past the room instead of loading them to be
+deleted.
+
+## Recruiting (pass 42)
+
+Ground units are built in a colony's build queues like ships (order 61,
+planet case `0x3d`, `0x666d00`), as entries whose id is the unit's
+technology id (`0x58d7d0` turns `Infantry`, `SpcMarin`, `Mobile`,
+`Armor`, `Battloid`, `Psyops`, `Commando`, `Hackers`, `ComCntr` and
+`Magazine` into types 0 to 10, ` Militia` into 5, anything else into 11).
+The port puts them in queue 2, which category 3 pays for.
+
+**Cost** (`0x664a70`, any type but 1 and 2). The technology (looked up in
+the empire's map, `0x55d690`) gives `Cost` and `MinTurn` from its own
+values (the last of each; no `MinTurn` means 1 turn). The cost is at
+least 0; an item whose technology carries a `  Planet` tag is also
+multiplied by the square root of the planet's size (no unit has one);
+then the owner's `mBuildAU` additions are added and its multipliers and
+the third factor applied, each step at least 0, truncated, or the
+`Cost` rounded when that gives 0, as for ships. Ground units, like
+ships, take batches of 1 to 10 (`0x665200`: the count when the item is
+a ship or `0x58d7d0` knows the id), costing the count times the cost,
+less the count in percent (`0x665140`).
+
+**Paying** (`0x69b930`, `0x69b9c0`). The money of the queues that have
+items buys build points together; the points are then shared by money:
+each queue's share truncated, then of what is left the queue with the
+second least money gets one if two or more are left, the one with the
+least gets one, and the rest go one at a time to the queue whose exact
+share is furthest above what it got. Ported as `spending::share_points`.
+
+**Finished units** (`0x665470` default case, `0x667110`). A finished
+entry whose type is a unit makes `count` units (1 when 0 or over 10):
+`0x59e3b0` with experience 0, the type, the place the planet's slot
+`0x2a8` names (`+0x34`/`+0x38`) and that place's `GndCombt`; each gets
+the next number from the empire's counter (slot 256, `+0x2e4`) and goes
+into the empire's pool (slot 231). An id that is not a unit goes to the
+AI planet's handlers instead (a build that failed is retried there).
+
+Ported: `RecruitTroops` (the issuer's planet; the empire must know the
+type; 1 to 10 units), `ground::recruit_order`, `ground::recruits` and the
+pool. Recruits take the planet owner's species and race row 0, as
+militia do here; the place's `GndCombt` is not ported. The AI does not
+recruit yet.
+
+## Ordering a bombardment (pass 43)
+
+Two places call planet slot 316 (`0x6a5880`) with a strength:
+
+* the player's order (`0x43e2e0`, from the combat screen): with the
+  destroy flag the strength is 0 and the planet is destroyed; otherwise
+  the strength is `level x power >> 2` (unsigned), where the power is the
+  `tQuery_BombardmentStrength` total (`0x525c70`) truncated and `level`
+  the chosen level; with graphics on it also plays the bombardment
+  animation, sized by the strength;
+* the AI (`0x637720`, called from `0x637080`): `power x level / 4` with
+  level 1, repeated up to four times while its test of the planet's
+  defences (`0x637560`) says to go on, or level 4 at once when the planet
+  is undefended or the battle is ceded. It never bombards its own
+  planet, nor a planet it is not at war with.
+
+**Power** (`0x525c70`). A query object (`0x5a7a80`, kind 7 at `+4`, its
+total at `+0x60` from 0) visits every ship of each of the side's task
+forces that is at the planet (`+0x1a` 1) and not retreating (`+0x1e`
+0), once per ship in a stack (`+0x20`), and every combat item of the
+ship answers it (slot 5):
+
+* a weapon (`tSC_Weapon`, one per mount, built in `0x520260` from the
+  design item) adds its `+0x20`, the item's `+0x70`: its near damage;
+* a missile rack (`tSC_MissileRack`, one per rack item) with missiles
+  left (`+8` above 0) adds its `+0x60`, the warhead's near damage (item
+  `+0x118`);
+* shields, armor, the hull and fighter bays add nothing.
+
+Ported as `Design::bombard` (from the design, so a rack counts while it
+has missiles in the design) and `ground::bombard_strength`. The order is
+`Bombard` (a task force of the issuer's at the planet, level 1 to 4, not
+its own planet), kept on `Ground::bombardments` and carried out in the
+turn's bombardment step (`ground::bombard_planets`, after space combat,
+when the task force is still there and not travelling): each region
+takes `strength / regions` (its people, against what the region holds
+for the owner's race, `population::region_limits`), then the troops the
+full strength. Not ported: buildings (collateral damage), the destroy
+flag, the reports and the AI's choice to bombard.
+
+## What a port needs first
+
+1. Ground units: unit types and their stats (from the tech tables),
+   recruiting from the draft pool, armies on planets and in transports.
+2. Troop transport and invasion orders (landing units on an enemy
+   planet).
+3. The battle object (`0x596a40`) and its resolution (`0x599740`,
+   `0x599750`): battle plans, strength and casualty ratios, advance
+   after combat.
+4. Bombardment, ordered during space combat.

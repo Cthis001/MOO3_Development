@@ -1,0 +1,2672 @@
+//! Ground forces (plan 5.2). So far: which troops an empire builds.
+//!
+//! See `docs/reverse-engineering/ground-combat.md`.
+
+use moo3_core::{Fixed, GameRng};
+
+use crate::projects::ceil;
+
+use crate::modifiers::fixed_from_f64;
+
+/// Unit types by the original's index (`0x58d7d0`).
+pub mod unit {
+    pub const INFANTRY: usize = 0;
+    pub const MARINE: usize = 1;
+    pub const MOBILE: usize = 2;
+    pub const ARMOR: usize = 3;
+    pub const BATTLEOID: usize = 4;
+    pub const MILITIA: usize = 5;
+    pub const PSYOPS: usize = 6;
+    pub const COMMANDO: usize = 7;
+    pub const HACKER: usize = 8;
+    pub const COMMAND_CENTER: usize = 9;
+    pub const MAGAZINE: usize = 10;
+    pub const COUNT: usize = 11;
+}
+
+/// The technology (`Type_ID`) that lets an empire build each unit type,
+/// as `0x67cbf0` asks for it. Militia need none.
+pub const UNIT_TECH: [Option<&str>; unit::COUNT] = [
+    Some("Infantry"),
+    Some("SpcMarin"),
+    Some("Mobile"),
+    Some("Armor"),
+    Some("Battloid"),
+    None,
+    Some("Psyops"),
+    Some("Commando"),
+    Some("Hackers"),
+    Some("ComCntr"),
+    Some("Magazine"),
+];
+
+/// The share of new troops of each type an AI empire builds
+/// (`tEmpire` `0x67cbf0`). Of the line units it uses only the best it
+/// knows: battleoids, else armor, else marines and mobile infantry (either
+/// or both), else infantry. Every support unit it knows is added. Each
+/// share is the type's `TroopRatios` value over the sum; all zero when
+/// nothing is known.
+pub fn troop_mix(
+    ratios: &[f64; unit::COUNT],
+    knows: impl Fn(usize) -> bool,
+) -> [Fixed; unit::COUNT] {
+    let mut want = [0i64; unit::COUNT];
+    let mut take = |u: usize| want[u] = fixed_from_f64(ratios[u]).trunc();
+    if knows(unit::BATTLEOID) {
+        take(unit::BATTLEOID);
+    } else if knows(unit::ARMOR) {
+        take(unit::ARMOR);
+    } else if knows(unit::MARINE) || knows(unit::MOBILE) {
+        for u in [unit::MARINE, unit::MOBILE] {
+            if knows(u) {
+                take(u);
+            }
+        }
+    } else if knows(unit::INFANTRY) {
+        take(unit::INFANTRY);
+    }
+    for u in [
+        unit::COMMAND_CENTER,
+        unit::MAGAZINE,
+        unit::COMMANDO,
+        unit::HACKER,
+        unit::PSYOPS,
+    ] {
+        if knows(u) {
+            take(u);
+        }
+    }
+    let total: i64 = want.iter().sum();
+    let mut out = [Fixed::ZERO; unit::COUNT];
+    if total == 0 {
+        return out;
+    }
+    for (o, w) in out.iter_mut().zip(want) {
+        *o = Fixed::from_int(w)
+            .checked_div(Fixed::from_int(total))
+            .unwrap_or(Fixed::ZERO);
+    }
+    out
+}
+
+/// The next unit type an AI empire builds (`0x62c3b0`), or `None` when it
+/// can build none it wants.
+///
+/// `want` is [`troop_mix`]; `have` counts the empire's units of each type
+/// (the original adds three lists, by the look of it units in reserve, in
+/// service and being built); `can_build` says which types the empire can
+/// raise now. Each wanted, buildable type gets a weight of
+/// `ceil((wanted share - share it has) x 10 + 2)`, at least 1, and one is
+/// drawn from the original's weighted list ([`weighted_pick`]).
+pub fn pick_troop(
+    want: &[Fixed; unit::COUNT],
+    have: &[i64; unit::COUNT],
+    can_build: impl Fn(usize) -> bool,
+    rng: &mut GameRng,
+) -> Option<usize> {
+    let total: i64 = have.iter().sum();
+    let mut list = Vec::new();
+    for u in 0..unit::COUNT {
+        if !can_build(u) || want[u] <= Fixed::ZERO {
+            continue;
+        }
+        let share = if total == 0 {
+            Fixed::ZERO
+        } else {
+            Fixed::from_int(have[u])
+                .checked_div(Fixed::from_int(total))
+                .unwrap_or(Fixed::ZERO)
+        };
+        let w = ceil((want[u] - share) * Fixed::from_int(10) + Fixed::from_int(2)).max(1);
+        list.push((u, w));
+    }
+    weighted_pick(&list, Fixed::from_ratio(1, 5).unwrap_or(Fixed::ZERO), rng)
+}
+
+/// The original's weighted list with its "squared" flag set
+/// (`0x4201c0` mode 2 adds, `0x420760` draws), given the entries in the
+/// order they were added. Each entry counts with its weight squared.
+/// Entries go in at the front, so the draw walks them last to first, and
+/// any whose squared weight is below `floor` x the average squared
+/// weight (rounded up) is left out. One roll of `rng` in `[0, sum)`.
+pub fn weighted_pick<T: Copy>(entries: &[(T, i64)], floor: Fixed, rng: &mut GameRng) -> Option<T> {
+    if entries.is_empty() {
+        return None;
+    }
+    let sq = |w: i64| if w < 1 { 0 } else { w * w };
+    let total: i64 = entries.iter().map(|&(_, w)| sq(w)).sum();
+    if total == 0 {
+        // The entry with the largest weight (`0x4209c0`): none is above 0.
+        return None;
+    }
+    let n = i64::try_from(entries.len()).unwrap_or(i64::MAX);
+    let avg = Fixed::from_int(total)
+        .checked_div(Fixed::from_int(n))
+        .unwrap_or(Fixed::ZERO);
+    // The second threshold, a share of the largest weight, is 0 here.
+    let threshold = ceil(avg * floor).max(0);
+    let sum: i64 = entries
+        .iter()
+        .map(|&(_, w)| sq(w))
+        .filter(|&s| s >= threshold)
+        .sum();
+    let roll = rng.range_i64(0, sum);
+    let mut acc = 0;
+    for &(t, w) in entries.iter().rev() {
+        let s = sq(w);
+        if s < threshold || s <= 0 {
+            continue;
+        }
+        acc += s;
+        if roll < acc {
+            return Some(t);
+        }
+    }
+    None
+}
+
+/// Which row of each stat table a ground unit uses.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct UnitRows {
+    /// Experience, Recruit (0) to Elite (5) (`+0x26`).
+    pub level: usize,
+    /// Unit type, see [`unit`] (`+0x24`).
+    pub kind: usize,
+    /// The race's `GndCombt` value: its `RaceTrait` row (`+0x40`).
+    pub race_trait: usize,
+    /// The `SpeciesModifier` row (`+0x34`).
+    pub species: usize,
+}
+
+/// The empire's best ground equipment (empire slot `0x3e4`): a row of
+/// `Armor Level`, `Armor Material`, `Combat Shields` and `Weapons`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct Gear {
+    pub armor_level: usize,
+    pub armor_material: usize,
+    pub shield: usize,
+    pub weapon: usize,
+}
+
+/// Experience points at each level (`0x59f100`).
+pub const LEVEL_XP: [i64; 6] = [0, 10, 30, 60, 100, 150];
+
+/// One of a ground unit's eighteen stats before the battlefield
+/// (`0x59e690`): the sum of its rows in `UnitLevels`, `UnitTypes`,
+/// `RaceTrait` and `SpeciesModifier`, plus, when its empire has ground
+/// equipment, its rows in `Armor Level`, `Armor Material`, `Combat
+/// Shields` and `Weapons`. A row or stat out of range counts 0, as in the
+/// original (`0x58d0e0`).
+pub fn base_stat(
+    rules: &moo3_data::rules::GroundRules,
+    rows: &UnitRows,
+    gear: Option<&Gear>,
+    stat: usize,
+) -> i64 {
+    let cell = |table: &str, row: usize| {
+        rules
+            .table(table)
+            .and_then(|t| t.rows.get(row))
+            .and_then(|r| r.stats.get(stat))
+            .map_or(0, |&v| fixed_from_f64(v).trunc())
+    };
+    let mut v = cell("UnitLevels", rows.level)
+        + cell("UnitTypes", rows.kind)
+        + cell("RaceTrait", rows.race_trait)
+        + cell("SpeciesModifier", rows.species);
+    if let Some(g) = gear {
+        v += cell("Armor Level", g.armor_level)
+            + cell("Armor Material", g.armor_material)
+            + cell("Combat Shields", g.shield)
+            + cell("Weapons", g.weapon);
+    }
+    v
+}
+
+/// `MiscParams` columns used when a battle opens.
+mod param {
+    pub const INITIATIVE: usize = 10;
+    pub const ROUNDS: usize = 11;
+    pub const AAC: usize = 12;
+    pub const BG: usize = 13;
+}
+
+/// The surrender plans (`A_S`, `D_S`): no rounds are fought.
+pub const ATTACKER_SURRENDERS: usize = 1;
+pub const DEFENDER_SURRENDERS: usize = 24;
+
+/// How a ground battle opens (`0x597620`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Opening {
+    /// The attacker's and defender's shares from `BattlePlanMatrix`
+    /// (`+0x88`, `+0x178`): the cell and 200 minus it.
+    pub attacker_share: i64,
+    pub defender_share: i64,
+    /// Rounds to fight (`+0x26c`).
+    pub rounds: i64,
+    /// Whether the attacker acts first (`+0x268`).
+    pub attacker_first: bool,
+}
+
+/// Open a ground battle (`0x597620`) with the attacker's plan (0 to 22)
+/// and the defender's (23 to 45). `extra` is each side's flag at
+/// `+0x260` / `+0x264` (not decoded; 1 adds a round). Rounds are both
+/// plans' `Rounds` plus the flags, at least 1, or none when either side
+/// surrenders. The attacker goes first when the plans' `Initiative` sums
+/// above 0; at exactly 0 two rolls of `[0, 11)` on the battle's stream
+/// decide (the attacker's must be the lower).
+pub fn open_battle(
+    rules: &moo3_data::rules::GroundRules,
+    attack: usize,
+    defend: usize,
+    extra: [bool; 2],
+    rng: &mut GameRng,
+) -> Opening {
+    let plans = moo3_data::rules::ground::ATTACK_PLANS;
+    let share = defend
+        .checked_sub(plans)
+        .and_then(|d| rules.plan_matrix.get(attack).and_then(|r| r.get(d)))
+        .copied()
+        .unwrap_or(100)
+        // A byte in the original.
+        & 0xff;
+    let p = |plan: usize, col: usize| rules.plan_params.get(plan).map_or(0, |r| r[col]);
+    let mut rounds = p(defend, param::ROUNDS) + p(attack, param::ROUNDS);
+    rounds += i64::from(extra[0]) + i64::from(extra[1]);
+    rounds = rounds.max(1);
+    if attack == ATTACKER_SURRENDERS || defend == DEFENDER_SURRENDERS {
+        rounds = 0;
+    }
+    let initiative = p(defend, param::INITIATIVE) + p(attack, param::INITIATIVE);
+    let attacker_first = match initiative {
+        i if i > 0 => true,
+        0 => {
+            let a = rng.range_i64(0, 11);
+            let d = rng.range_i64(0, 11);
+            d < a
+        }
+        _ => false,
+    };
+    Opening {
+        attacker_share: share,
+        defender_share: 200 - share,
+        rounds,
+        attacker_first,
+    }
+}
+
+/// A unit in a ground battle: its battle stats (`0x59ea80`, stats 0 to
+/// 10 by [`moo3_data::rules::ground::stat`]) and how it stands. The
+/// caller works the stats out; [`base_stat`] is their first part.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct Fighter {
+    pub stats: [i64; 11],
+    /// Experience level (`+0x26`).
+    pub level: usize,
+    /// Hits taken (`+0x2c`).
+    pub wounds: i64,
+    /// Hit since it last acted (`+0x30`).
+    pub shaken: bool,
+    /// Running (`+0x31`).
+    pub routed: bool,
+    /// Out of the battle (`+0x32`).
+    pub dead: bool,
+    /// This round's initiative (`+0x44`).
+    pub initiative: i64,
+    /// Its `Strength` with the battlefield (`0x59e7d0` stat 13), summed
+    /// for the strength ratio when the battle ends.
+    pub strength: i64,
+    /// Has `NegNBCEnv`: special attacks do not help against it.
+    pub shielded: bool,
+    /// Its stats when facing a shielded unit, if they differ (its side's
+    /// special attacks do not count); `stats` otherwise.
+    pub vs_shielded: Option<[i64; 11]>,
+    /// Its place in its side's unit list (the port's bookkeeping, to
+    /// write the battle back to the units).
+    pub unit: usize,
+}
+
+/// What a side suffered (its battle record `+0x3c` to `+0x50`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct Tally {
+    pub shots_at: u32,
+    pub missed: u32,
+    pub stopped: u32,
+    pub wounded: u32,
+    pub killed: u32,
+}
+
+/// Units of this class or above do not fight (`0x596f70`).
+const NON_COMBAT_CLASS: i64 = 10;
+
+fn class_cell(rules: &moo3_data::rules::GroundRules, table: &str, level: usize) -> i64 {
+    use moo3_data::rules::ground::stat;
+    rules
+        .table(table)
+        .and_then(|t| t.rows.get(level))
+        .map_or(0, |r| fixed_from_f64(r.stats[stat::CLASS]).trunc())
+}
+
+impl Fighter {
+    /// A stat against a foe (`0x59ea80`'s second argument).
+    fn stat(&self, stat: usize, foe_shielded: bool) -> i64 {
+        match (foe_shielded, &self.vs_shielded) {
+            (true, Some(v)) => v[stat],
+            _ => self.stats[stat],
+        }
+    }
+
+    /// A stat the unit asks of itself (it is its own foe argument).
+    fn own(&self, stat: usize) -> i64 {
+        self.stat(stat, self.shielded)
+    }
+
+    /// Whether it may act (`0x59ef60`). A shaken unit tests its nerve:
+    /// a roll of `[0, Morale + Routs + 10)` under `Routs + 2` routs it,
+    /// under `Morale + 3` steadies it, and anything else pins it.
+    fn ready(&mut self, rng: &mut GameRng) -> bool {
+        use moo3_data::rules::ground::stat;
+        if self.dead || self.routed {
+            return false;
+        }
+        if !self.shaken {
+            return true;
+        }
+        let morale = self.own(stat::MORALE);
+        let routs = self.own(stat::ROUTS);
+        let roll = rng.range_i64(0, morale + 8 + routs + 2);
+        if roll < routs + 2 {
+            self.routed = true;
+            return false;
+        }
+        if roll < morale + 3 {
+            self.shaken = false;
+            return true;
+        }
+        false
+    }
+
+    /// Rally a routed unit (`0x59f000`): a roll of `[0, Rally + odds +
+    /// 4)` under `odds + 4` loses it. Returns whether it is still in the
+    /// battle.
+    pub fn rally(&mut self, odds: i64, tally: &mut Tally, rng: &mut GameRng) -> bool {
+        use moo3_data::rules::ground::stat;
+        if self.dead {
+            return false;
+        }
+        self.shaken = false;
+        if self.routed {
+            let roll = rng.range_i64(0, self.own(stat::RALLY) + odds + 4);
+            if roll < odds + 4 {
+                tally.killed += 1;
+                self.dead = true;
+                return false;
+            }
+            self.routed = false;
+        }
+        true
+    }
+}
+
+/// One unit firing on another (`0x59ee20`): each of its attacks rolls
+/// `[0, Accuracy + Evade)` and hits under its `Accuracy`; a hit rolls
+/// `[0, AttackStrength + Armor)` and wounds under its `AttackStrength`,
+/// shaking the target. The target is out once its wounds reach its
+/// `Hits`.
+fn fire(shooter: &Fighter, target: &mut Fighter, tally: &mut Tally, rng: &mut GameRng) {
+    use moo3_data::rules::ground::stat;
+    let accuracy = shooter.stat(stat::ACCURACY, target.shielded);
+    let strength = shooter.stat(stat::ATTACK_STRENGTH, target.shielded);
+    let attacks = shooter.stat(stat::ATTACKS, target.shielded);
+    let evade = target.stat(stat::EVADE, shooter.shielded);
+    let armor = target.stat(stat::ARMOR, shooter.shielded);
+    let hits = target.stat(stat::HITS, shooter.shielded);
+    for _ in 0..attacks.max(0) {
+        let roll = rng.range_i64(0, accuracy + evade);
+        tally.shots_at += 1;
+        if roll >= accuracy {
+            tally.missed += 1;
+            continue;
+        }
+        let roll = rng.range_i64(0, strength + armor);
+        if roll >= strength {
+            tally.stopped += 1;
+            continue;
+        }
+        target.shaken = true;
+        target.wounds += 1;
+        tally.wounded += 1;
+        if target.wounds >= hits {
+            target.dead = true;
+            tally.killed += 1;
+            return;
+        }
+    }
+}
+
+/// How many times a unit goes into its side's target pool (`0x59f1b0`):
+/// its `TargetPriority`, plus the defender plan's `ASFD` for an attacker
+/// whose class is 10. The original reads the class from `UnitTypes` by
+/// the unit's level, so with the shipped table that never happens.
+fn exposure(
+    rules: &moo3_data::rules::GroundRules,
+    unit: &Fighter,
+    attacker: bool,
+    defend_plan: usize,
+) -> usize {
+    use moo3_data::rules::ground::stat;
+    let mut n = unit.own(stat::TARGET_PRIORITY);
+    if attacker && class_cell(rules, "UnitTypes", unit.level) == NON_COMBAT_CLASS {
+        n += rules.plan_params.get(defend_plan).map_or(0, |r| r[3]);
+    }
+    // A 16-bit count in the original.
+    (n & 0xffff) as usize
+}
+
+/// One round of a ground battle (`0x597060`). Every unit rolls its
+/// initiative (`Initiative` + `[0, 100)`, attackers first) and each side
+/// is sorted by it, highest first. Each unit goes into its side's target
+/// pool by [`exposure`]. The two sides then act in turn by initiative,
+/// the defender on a tie: a ready unit fires on a target drawn from the
+/// other side's pool (a dead target leaves the pool) and goes into its
+/// own pool twice more. The dead leave both sides at the end.
+pub fn ground_round(
+    rules: &moo3_data::rules::GroundRules,
+    plans: [usize; 2],
+    sides: &mut [Vec<Fighter>; 2],
+    tallies: &mut [Tally; 2],
+    rng: &mut GameRng,
+) {
+    use moo3_data::rules::ground::stat;
+    for side in sides.iter_mut() {
+        for u in side.iter_mut() {
+            u.initiative = u.own(stat::INITIATIVE) + rng.range_i64(0, 100);
+        }
+        side.sort_by_key(|u| std::cmp::Reverse(u.initiative));
+    }
+    // Pools of (side, index).
+    let mut pools: [Vec<usize>; 2] = [Vec::new(), Vec::new()];
+    for (s, pool) in pools.iter_mut().enumerate() {
+        for (i, u) in sides[s].iter().enumerate() {
+            pool.extend(std::iter::repeat(i).take(exposure(rules, u, s == 0, plans[1])));
+        }
+    }
+    let (mut a, mut d) = (0, 0);
+    while a < sides[0].len() || d < sides[1].len() {
+        let s = if d >= sides[1].len()
+            || (a < sides[0].len() && sides[0][a].initiative > sides[1][d].initiative)
+        {
+            a += 1;
+            0
+        } else {
+            d += 1;
+            1
+        };
+        let i = if s == 0 { a - 1 } else { d - 1 };
+        let o = 1 - s;
+        if !sides[s][i].ready(rng) {
+            continue;
+        }
+        if class_cell(rules, "UnitLevels", sides[s][i].level) >= NON_COMBAT_CLASS {
+            continue;
+        }
+        if !pools[o].is_empty() {
+            let pick = rng.range_i64(0, pools[o].len() as i64) as usize;
+            let t = pools[o][pick];
+            let shooter = sides[s][i].clone();
+            fire(&shooter, &mut sides[o][t], &mut tallies[o], rng);
+            if sides[o][t].dead {
+                pools[o].retain(|&x| x != t);
+            }
+        }
+        pools[s].push(i);
+        pools[s].push(i);
+    }
+    for side in sides.iter_mut() {
+        side.retain(|u| !u.dead);
+    }
+}
+
+/// Fight a ground battle (`0x599260`): open it, then fight up to its
+/// rounds while both sides have units. Returns the opening; `sides` and
+/// `tallies` hold the outcome. What follows the rounds (`0x5978a0`) is
+/// not ported yet.
+pub fn fight_ground_battle(
+    rules: &moo3_data::rules::GroundRules,
+    plans: [usize; 2],
+    extra: [bool; 2],
+    sides: &mut [Vec<Fighter>; 2],
+    tallies: &mut [Tally; 2],
+    rng: &mut GameRng,
+) -> Opening {
+    let opening = open_battle(rules, plans[0], plans[1], extra, rng);
+    let mut round = 0;
+    while round < opening.rounds && !sides[0].is_empty() && !sides[1].is_empty() {
+        ground_round(rules, plans, sides, tallies, rng);
+        round += 1;
+    }
+    opening
+}
+
+/// Where a battle is fought, as the battle object holds it: the
+/// battleground column (`+0x40`: 6 to 9, else none), the terrain column
+/// (`+0x3c`: 10 to 12) and the gravity column (`+0x44`: 0 to 4) of
+/// `gcRaceModifiers`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct Battlefield {
+    pub battleground: usize,
+    pub terrain: usize,
+    pub gravity: usize,
+}
+
+/// A unit's stat on the battlefield (`0x59e7d0`): `base` ([`base_stat`])
+/// plus four rows chosen by how its species rates the place (`unit`
+/// gives its type and species rows). Its unit type's `RaceTable` (0 to 2) picks a `RaceModifiers` table, its species
+/// row (`+0x34`) a row of it, and the battleground, terrain and gravity
+/// columns give ratings 0 to 5, which are rows of the battleground's own
+/// table (none when there is no battleground), `Terrain` and `Gravity`.
+/// The fourth row, of `Environment`, is how well the planet suits the
+/// species (the planet's rating, less 2, at least 0), one better when
+/// the unit has `NegNBCEnv` (`shielded`). A unit not in a battle gets
+/// another bonus instead (not ported).
+pub fn field_stat(
+    rules: &moo3_data::rules::GroundRules,
+    base: i64,
+    stat: usize,
+    unit: &UnitRows,
+    field: &Battlefield,
+    planet_rating: i64,
+    shielded: bool,
+) -> i64 {
+    use moo3_data::rules::ground::{BATTLEGROUNDS, FIRST_BATTLEGROUND};
+    if stat >= 18 {
+        return 0;
+    }
+    let cell = |table: &str, row: i64| {
+        usize::try_from(row)
+            .ok()
+            .and_then(|row| rules.table(table).and_then(|t| t.rows.get(row)))
+            .map_or(0, |r| fixed_from_f64(r.stats[stat]).trunc())
+    };
+    // A race table other than 0 to 2, or a species past the table's
+    // end, rates everything 0 (Green0).
+    let rating = |col: usize| {
+        usize::try_from(race_table_of(rules, unit.kind))
+            .ok()
+            .and_then(|t| rules.race_modifiers.get(t))
+            .and_then(|t| t.get(unit.species))
+            .and_then(|r| r.get(col))
+            .copied()
+            .unwrap_or(0)
+    };
+    let mut v = base;
+    if let Some(table) = field
+        .battleground
+        .checked_sub(FIRST_BATTLEGROUND)
+        .and_then(|i| BATTLEGROUNDS.get(i))
+    {
+        v += cell(table, rating(field.battleground));
+    }
+    v += cell("Terrain", rating(field.terrain));
+    v += cell("Gravity", rating(field.gravity));
+    let mut env = (planet_rating - 2).max(0);
+    if shielded && env != 0 {
+        env -= 1;
+    }
+    v + cell("Environment", env)
+}
+
+fn race_table_of(rules: &moo3_data::rules::GroundRules, kind: usize) -> i64 {
+    use moo3_data::rules::ground::stat as s;
+    rules
+        .table("UnitTypes")
+        .and_then(|t| t.rows.get(kind))
+        .map_or(0, |r| fixed_from_f64(r.stats[s::RACE_TABLE]).trunc())
+}
+
+/// What a unit's side brings to its battle stats (the side's battle
+/// record, unit `+4`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct BattleSide {
+    /// The side's share from the plan matrix (`+0x34`, the opening's
+    /// [`Opening::attacker_share`] or `defender_share`).
+    pub share: i64,
+    /// Special attacks it can make: nuclear (`+0xd8`), biological
+    /// (`+0xda`), chemical (`+0xd9`), the `SpecialAttacks` rows 0 to 2.
+    pub special: [bool; 3],
+    /// Its four support values (`+0x20` to `+0x2c`), weighting the
+    /// `UnitTypes` rows of PsyOps, Commandos, Hackers and CommandCenter.
+    pub support: [i64; 4],
+}
+
+/// A unit's stat in battle (`0x59ea80`), from `stat_here`, its stat with
+/// the battlefield (`0x59e7d0`; [`base_stat`] before the battlefield).
+///
+/// The side's special attacks add their `SpecialAttacks` rows unless the
+/// unit it faces is shielded (`foe_shielded`: any of its rows has
+/// `NegNBCEnv`). For `Initiative`, `Accuracy` and `AttackStrength`, the
+/// side's support adds `PsyOps`, `Commandos` and `Hackers` rows by its
+/// first three support values, less the `CommandCenter` row by the foe's
+/// fourth, never below 0. The sum is scaled by the side's share (in
+/// percent) for every stat but `TargetPriority` and `Hits`, which stay
+/// as they are and get no bonus. The original also looks up the plan's
+/// `AttackingGrunts`, `AttackingVerticalGrunts` or `DefendingGrunts`
+/// row and the plans' `MiscParams` here, but never adds them.
+pub fn battle_stat(
+    rules: &moo3_data::rules::GroundRules,
+    stat_here: i64,
+    stat: usize,
+    side: &BattleSide,
+    foe: &BattleSide,
+    foe_shielded: bool,
+) -> i64 {
+    use moo3_data::rules::ground::stat as s;
+    if stat == s::TARGET_PRIORITY || stat == s::HITS {
+        return stat_here;
+    }
+    let cell = |table: &str, row: usize| {
+        rules
+            .table(table)
+            .and_then(|t| t.rows.get(row))
+            .and_then(|r| r.stats.get(stat))
+            .map_or(0, |&v| fixed_from_f64(v).trunc())
+    };
+    let mut v = stat_here;
+    if !foe_shielded {
+        for (row, &on) in side.special.iter().enumerate() {
+            if on {
+                v += cell("SpecialAttacks", row);
+            }
+        }
+    }
+    if matches!(stat, s::INITIATIVE | s::ACCURACY | s::ATTACK_STRENGTH) {
+        let support = cell("UnitTypes", unit::PSYOPS) * side.support[0]
+            + cell("UnitTypes", unit::COMMANDO) * side.support[1]
+            + cell("UnitTypes", unit::HACKER) * side.support[2]
+            - cell("UnitTypes", unit::COMMAND_CENTER) * foe.support[3];
+        v += support.max(0);
+    }
+    // An unsigned multiply and divide in the original.
+    (v * side.share).max(0) / 100
+}
+
+/// Whether a unit has an ability (`0x59ed30`): a non-zero `stat` in its
+/// `UnitLevels` or `UnitTypes` row or, with its empire's equipment, any
+/// of the four equipment rows. Race and species rows do not count.
+pub fn has_ability(
+    rules: &moo3_data::rules::GroundRules,
+    rows: &UnitRows,
+    gear: Option<&Gear>,
+    stat: usize,
+) -> bool {
+    let cell = |table: &str, row: usize| {
+        rules
+            .table(table)
+            .and_then(|t| t.rows.get(row))
+            .and_then(|r| r.stats.get(stat))
+            .is_some_and(|&v| fixed_from_f64(v).trunc() != 0)
+    };
+    cell("UnitLevels", rows.level)
+        || cell("UnitTypes", rows.kind)
+        || gear.is_some_and(|g| {
+            cell("Armor Level", g.armor_level)
+                || cell("Armor Material", g.armor_material)
+                || cell("Combat Shields", g.shield)
+                || cell("Weapons", g.weapon)
+        })
+}
+
+/// What a side fields (`0x594ec0`), counted from its units' types.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct Makeup {
+    /// PsyOps, Commandos, Hackers and CommandCenters (side `+0x20` to
+    /// `+0x2c`): [`BattleSide::support`].
+    pub support: [i64; 4],
+    /// Line weight (`+0x5c`): 7 per infantry, 9 per marine, 15 per mobile
+    /// or armor unit, 25 per battleoid.
+    pub weight: i64,
+    /// Any unit with `VerticalEnv` (`+0x30`): the side may pick vertical
+    /// plans.
+    pub vertical: bool,
+}
+
+/// Count a side's units by type (`0x594ec0`). Magazines also add 50 less
+/// 10 times a unit value not decoded (`+0x58`); not ported.
+pub fn makeup(
+    rules: &moo3_data::rules::GroundRules,
+    units: &[UnitRows],
+    gear: Option<&Gear>,
+) -> Makeup {
+    use moo3_data::rules::ground::stat;
+    let mut m = Makeup::default();
+    for u in units {
+        if has_ability(rules, u, gear, stat::VERTICAL_ENV) {
+            m.vertical = true;
+        }
+        match u.kind {
+            unit::INFANTRY => m.weight += 7,
+            unit::MARINE => m.weight += 9,
+            unit::MOBILE | unit::ARMOR => m.weight += 15,
+            unit::BATTLEOID => m.weight += 25,
+            unit::PSYOPS => m.support[0] += 1,
+            unit::COMMANDO => m.support[1] += 1,
+            unit::HACKER => m.support[2] += 1,
+            unit::COMMAND_CENTER => m.support[3] += 1,
+            _ => {}
+        }
+    }
+    m
+}
+
+/// A side's default orders (`0x595080`), before any player or AI order
+/// replaces them.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct SideOrders {
+    pub plan: usize,
+    /// [`BattleSide::special`]: nuclear one time in ten, never the
+    /// others.
+    pub special: [bool; 3],
+    /// Side `+0xd0`, even odds (meaning not decoded).
+    pub flag: bool,
+    /// The terrain column the side's species rates best (`+0x60`, 10 to
+    /// 12, the first on a tie) and its preferred battleground (`+0x64`).
+    pub terrain: usize,
+    pub battleground: usize,
+}
+
+/// Draw a side's default orders (`0x595080`) on the battle's stream:
+/// rolls of `[0, 10)` for nuclear (on a 1), biological and chemical (both
+/// ignored) and the flag (5 or more), then a plan of `[0, 15)` from the
+/// side's first ordinary plan (`A_MAS` or `D_MAS`). `race` is the side's
+/// `gcRaceModifiers` row (picked by the unit type's table).
+pub fn default_orders(attacker: bool, race: Option<&[i64; 22]>, rng: &mut GameRng) -> SideOrders {
+    let rate = |col: usize| race.map_or(0, |r| r[col]);
+    let mut terrain = 10;
+    for col in 11..13 {
+        if rate(col) < rate(terrain) {
+            terrain = col;
+        }
+    }
+    let nuclear = rng.range_i64(0, 10) == 1;
+    rng.range_i64(0, 10);
+    rng.range_i64(0, 10);
+    let flag = rng.range_i64(0, 10) >= 5;
+    let roll = rng.range_i64(0, 15) as usize;
+    let first = if attacker { 2 } else { 25 };
+    SideOrders {
+        plan: first + roll,
+        special: [nuclear, false, false],
+        flag,
+        terrain,
+        battleground: rate(5) as usize,
+    }
+}
+
+/// Where on the planet the battle is fought (`0x597410`): returns the
+/// region and its terrain column (`+0x270`, `+0x3c`). `owners` and
+/// `terrain` are each region's owner and terrain (0 to 2); `races` the
+/// attacker's and defender's `RaceModifiers0` rows.
+///
+/// If the attacker holds no region, every region is a candidate and the
+/// attacker's species judges. Otherwise, without `attacker_first`, the
+/// attacker's regions that border a defender's (the regions form a ring)
+/// are candidates and the attacker judges; with it, the defender's
+/// regions bordering the attacker's, judged by the defender. The
+/// candidate whose terrain the judge rates best (lowest; the first on a
+/// tie) wins, else region 0.
+pub fn pick_battlefield(
+    owners: &[u8],
+    terrain: &[u8],
+    sides: [u8; 2],
+    attacker_first: bool,
+    races: [Option<&[i64; 22]>; 2],
+) -> (usize, usize) {
+    let n = owners.len().min(terrain.len());
+    let [attacker, defender] = sides;
+    let (holder, foe, judge) = if !owners[..n].contains(&attacker) {
+        (None, attacker, races[0])
+    } else if attacker_first {
+        (Some(defender), attacker, races[1])
+    } else {
+        (Some(attacker), defender, races[0])
+    };
+    let candidate = |i: usize| match holder {
+        None => true,
+        Some(h) => owners[i] == h && (owners[(i + n - 1) % n] == foe || owners[(i + 1) % n] == foe),
+    };
+    let col = |i: usize| usize::from(terrain[i]) + 10;
+    let mut best = (0, terrain.first().map_or(10, |&t| usize::from(t) + 10));
+    let mut best_rating = 99;
+    for i in (0..n).filter(|&i| candidate(i)) {
+        let rating = judge.map_or(0, |r| r.get(col(i)).copied().unwrap_or(0));
+        if rating < best_rating {
+            best_rating = rating;
+            best = (i, col(i));
+        }
+    }
+    best
+}
+
+/// The battleground column (`+0x40`, end of `0x597620`): when the two
+/// plans' `BG` sum is above 0 the attacker's preferred battleground
+/// (`BG_Pref` of its `RaceModifiers0` row), below 0 the defender's, else
+/// none (0).
+pub fn battleground(
+    rules: &moo3_data::rules::GroundRules,
+    plans: [usize; 2],
+    races: [Option<&[i64; 22]>; 2],
+) -> usize {
+    let p = |plan: usize| rules.plan_params.get(plan).map_or(0, |r| r[param::BG]);
+    let pref = |r: Option<&[i64; 22]>| r.map_or(0, |r| r[5].max(0) as usize);
+    match (p(plans[1]) + p(plans[0])).signum() {
+        1 => pref(races[0]),
+        -1 => pref(races[1]),
+        _ => 0,
+    }
+}
+
+/// The planet is the attacker's (`+0xa0` = 99).
+pub const CONQUERED: i64 = 99;
+/// The invasion is thrown off (-99).
+pub const REPULSED: i64 = -99;
+
+/// After the rounds (`0x5978a0`), every unit rallies (`Fighter::rally`)
+/// with odds of 5, 6 when one side's flag is set and 8 when both are;
+/// those lost or out leave. Returns the attacker's result: regions it
+/// gains (negative: loses), [`CONQUERED`] or [`REPULSED`].
+///
+/// With no attackers left, or the attacker surrendering, it is
+/// repulsed; with no defenders, or the defender surrendering, the planet
+/// falls. Otherwise the score is the `StrengthRatio` heading for the
+/// attacker's strength over the defender's (in percent), plus the
+/// `CasualtyRatio` heading for the attacker's wounds over the
+/// defender's (each plus one, in percent), plus 1 if `attacker_first`
+/// (else minus 1), plus both plans' `AAC`, plus a roll of `[0, 10)`; the
+/// first `AdvanceAfterCombat` heading at or above it gives the regions,
+/// else the last cell.
+pub fn finish_battle(
+    rules: &moo3_data::rules::GroundRules,
+    plans: [usize; 2],
+    opening: &Opening,
+    extra: [bool; 2],
+    sides: &mut [Vec<Fighter>; 2],
+    tallies: &mut [Tally; 2],
+    rng: &mut GameRng,
+) -> i64 {
+    let odds = match extra {
+        [true, true] => 8,
+        [true, false] | [false, true] => 6,
+        [false, false] => 5,
+    };
+    for (side, tally) in sides.iter_mut().zip(tallies.iter_mut()) {
+        side.retain_mut(|u| u.rally(odds, tally, rng));
+    }
+    if sides[0].is_empty() || plans[0] == ATTACKER_SURRENDERS {
+        return REPULSED;
+    }
+    if sides[1].is_empty() || plans[1] == DEFENDER_SURRENDERS {
+        return CONQUERED;
+    }
+    let strength = |s: &[Fighter]| s.iter().map(|u| u.strength).sum::<i64>().max(0);
+    let (att, def) = (strength(&sides[0]), strength(&sides[1]));
+    // The original divides unsigned and would fault on a defender with no
+    // strength; count that as no limit.
+    let ratio = (att * 100).checked_div(def).unwrap_or(i64::MAX);
+    let mut score = heading_while(&rules.strength_ratio, |thr| ratio < thr);
+    let wounds = |t: &Tally| i64::from(t.wounded);
+    let casualties = (wounds(&tallies[0]) + 1) * 100 / (wounds(&tallies[1]) + 1);
+    score += heading_while(&rules.casualty_ratio, |thr| casualties <= thr);
+    score += if opening.attacker_first { 1 } else { -1 };
+    let aac = |plan: usize| rules.plan_params.get(plan).map_or(0, |r| r[param::AAC]);
+    score += aac(plans[1]) + aac(plans[0]);
+    score += rng.range_i64(0, 10);
+    rules
+        .advance
+        .iter()
+        .find(|&&(head, _)| score <= head)
+        .or(rules.advance.last())
+        .map_or(0, |&(_, gain)| gain)
+}
+
+/// The heading of the last entry, walking from the first, whose
+/// threshold still holds; the first heading if none does.
+fn heading_while(table: &[(i64, i64)], holds: impl Fn(i64) -> bool) -> i64 {
+    let mut v = table.first().map_or(0, |e| e.0);
+    for &(head, thr) in table {
+        if !holds(thr) {
+            break;
+        }
+        v = head;
+    }
+    v
+}
+
+/// Hand `count` regions to `winner` (`0x59afd0`). If it would take all
+/// it lacks, it takes them all; otherwise it takes them outward from the
+/// battlefield region `start`, alternately after and before it.
+pub fn transfer_regions(owners: &mut [u8], winner: u8, count: usize, start: usize) {
+    let n = owners.len();
+    if owners.iter().filter(|&&o| o != winner).count() <= count {
+        owners.iter_mut().for_each(|o| *o = winner);
+        return;
+    }
+    let mut taken = 0;
+    for k in 0..n {
+        for i in [(start + k) % n, (start + n - k % n) % n] {
+            if owners[i] != winner {
+                owners[i] = winner;
+                taken += 1;
+                if taken == count {
+                    return;
+                }
+            }
+        }
+    }
+}
+
+/// A ground unit as the game keeps it between battles.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct Trooper {
+    pub rows: UnitRows,
+    /// Hits taken (`+0x2c`): they stay with the unit from battle to
+    /// battle and from bombardment.
+    pub wounds: i64,
+    /// Turns before it may join a force again (`+0x2a`): 5 when its
+    /// force breaks up, one less at each of its empire's turns while it
+    /// waits in the empire's pool.
+    pub regroup: u8,
+}
+
+impl Trooper {
+    /// Hits it can still take (`0x59f280`): its base `Hits` less its
+    /// wounds.
+    pub fn hits_left(&self, rules: &moo3_data::rules::GroundRules, gear: Option<&Gear>) -> i64 {
+        use moo3_data::rules::ground::stat;
+        base_stat(rules, &self.rows, gear, stat::HITS) - self.wounds
+    }
+
+    /// Take a hit (`0x59ef20`); returns whether that leaves it with none
+    /// (exactly none: a unit already past its hits never falls).
+    fn wound(&mut self, rules: &moo3_data::rules::GroundRules, gear: Option<&Gear>) -> bool {
+        self.wounds += 1;
+        self.hits_left(rules, gear) == 0
+    }
+}
+
+impl moo3_core::StableHash for Trooper {
+    fn stable_hash(&self, h: &mut moo3_core::StateHasher) {
+        for v in [
+            self.rows.level,
+            self.rows.kind,
+            self.rows.race_trait,
+            self.rows.species,
+        ] {
+            h.u64(v as u64);
+        }
+        h.i64(self.wounds);
+        h.u8(self.regroup);
+    }
+}
+
+/// One empire's ground units together (`tGroundForce`): on a planet or
+/// aboard a task force.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct GroundForce {
+    /// Its empire (`+0x1c`).
+    pub empire: moo3_core::EmpireId,
+    /// Its units (`+0x14`/`+0x18`).
+    pub units: Vec<Trooper>,
+}
+
+impl moo3_core::StableHash for GroundForce {
+    fn stable_hash(&self, h: &mut moo3_core::StateHasher) {
+        h.value(&self.empire);
+        h.value(&self.units);
+    }
+}
+
+/// A planet with another empire's troops on it: an entry of the galaxy's
+/// ground battle list (galaxy `+0x7c`, 0x74-byte entries).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Siege {
+    pub star: moo3_core::StarId,
+    pub orbit: u8,
+    /// Each region's owner (`0xff` for none) once a battle has been
+    /// fought here. The original keeps them on the regions (`+8`); the
+    /// port's regions have no owner of their own yet, so they are kept
+    /// here while the planet is fought over.
+    pub held: Vec<u8>,
+    /// Turns the entry has been on the list (`+0`, one more at each
+    /// turn's end, `0x59ca70`).
+    pub turns: u32,
+}
+
+impl moo3_core::StableHash for Siege {
+    fn stable_hash(&self, h: &mut moo3_core::StateHasher) {
+        h.value(&self.star);
+        h.u8(self.orbit);
+        h.u64(self.held.len() as u64);
+        h.bytes(&self.held);
+        h.u32(self.turns);
+    }
+}
+
+/// Ground war state kept between turns.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct Ground {
+    /// Planets to fight over, first listed first.
+    pub sieges: Vec<Siege>,
+    /// Bombardments ordered this turn, for the bombardment step.
+    pub bombardments: Vec<Bombardment>,
+    /// Battle plans ordered this turn (order 0x59c6c0's plan), for the
+    /// ground combat step: empire, star, orbit and plan.
+    pub plans: Vec<(moo3_core::EmpireId, moo3_core::StarId, u8, u8)>,
+}
+
+impl moo3_core::StableHash for Ground {
+    fn stable_hash(&self, h: &mut moo3_core::StateHasher) {
+        h.value(&self.sieges);
+        h.value(&self.bombardments);
+        h.u32(self.plans.len() as u32);
+        for (e, star, orbit, plan) in &self.plans {
+            h.u32(e.0);
+            h.u32(star.0);
+            h.u8(*orbit);
+            h.u8(*plan);
+        }
+    }
+}
+
+/// The plans a side may order (`0x5997a0`): attacker plans 2 to 22 and
+/// defender plans 25 to 45; the fail and surrender plans are left out.
+pub fn plan_allowed(plan: usize, attacker: bool) -> bool {
+    if attacker {
+        (2..=22).contains(&plan)
+    } else {
+        (25..=45).contains(&plan)
+    }
+}
+
+/// A bombardment ordered by an empire's task force.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Bombardment {
+    pub empire: moo3_core::EmpireId,
+    pub task_force: moo3_core::TaskForceId,
+    pub star: moo3_core::StarId,
+    pub orbit: u8,
+    /// 1 to 4: quarters of the full strength.
+    pub level: u8,
+}
+
+impl moo3_core::StableHash for Bombardment {
+    fn stable_hash(&self, h: &mut moo3_core::StateHasher) {
+        h.u32(self.empire.0);
+        h.u32(self.task_force.0);
+        h.u32(self.star.0);
+        h.u8(self.orbit);
+        h.u8(self.level);
+    }
+}
+
+/// The highest bombardment level, full strength.
+pub const FULL_BOMBARDMENT: u8 = 4;
+
+/// A bombardment's strength (`0x43e2e0`, `0x637720`): the task force's
+/// summed bombard power (`0x525c70`), truncated, times the level, over 4.
+pub fn bombard_strength(power: Fixed, level: u8) -> u32 {
+    let p = u64::try_from(power.trunc()).unwrap_or(0);
+    u32::try_from(p * u64::from(level) / 4).unwrap_or(u32::MAX)
+}
+
+/// The turn's bombardment step: each ordered bombardment whose task force
+/// is still at the planet hits it (planet slot 317, `0x6a5970`): the
+/// strength split evenly over the regions takes each region's people
+/// (see [`bombard_population`]; buildings are not ported), then the full
+/// strength wears the troops down ([`bombard_troops`]). A planet's own
+/// empire cannot bombard it.
+pub fn bombard_planets(state: &mut crate::GameState) {
+    let orders = std::mem::take(&mut state.ground.bombardments);
+    let Some(races) = state.races.clone() else {
+        return;
+    };
+    for (n, order) in orders.into_iter().enumerate() {
+        let index = order.task_force.0 as usize;
+        let Some(tf) = state.fleets.task_forces.get(index) else {
+            continue;
+        };
+        if tf.owner != order.empire || tf.disbanded || tf.travel.is_some() || tf.star != order.star
+        {
+            continue;
+        }
+        let Some(empire) = state.empires.iter().find(|e| e.id == order.empire) else {
+            continue;
+        };
+        let power = tf
+            .rings
+            .core
+            .iter()
+            .chain(&tf.rings.escorts)
+            .chain(&tf.rings.pickets)
+            .filter_map(|id| state.fleets.ships.get(id.0 as usize))
+            .filter(|s| !s.gone)
+            .filter_map(|s| empire.designs.get(usize::from(s.design)))
+            .fold(Fixed::ZERO, |a, d| a + d.bombard);
+        let strength = bombard_strength(power, order.level);
+        if strength == 0 {
+            continue;
+        }
+        let owners: Vec<(moo3_core::EmpireId, u8, Vec<crate::modifiers::Entry>)> = state
+            .empires
+            .iter()
+            .map(|e| (e.id, e.race, e.effects()))
+            .collect();
+        let mut rng = state.rng(crate::state::streams::BOMBARD, n as u64);
+        let Some(planet) = state
+            .galaxy
+            .systems
+            .get_mut(order.star.0 as usize)
+            .and_then(Option::as_mut)
+            .and_then(|s| s.planets.iter_mut().find(|p| p.orbit == order.orbit))
+        else {
+            continue;
+        };
+        if planet.owner == Some(order.empire) {
+            continue;
+        }
+        let regions = planet.body.regions.len();
+        let share = if regions == 0 {
+            0
+        } else {
+            strength / regions as u32
+        };
+        if share > 0 {
+            let limits = planet
+                .owner
+                .and_then(|o| owners.iter().find(|(id, _, _)| *id == o))
+                .and_then(|(_, race, fx)| {
+                    races.race(*race).map(|info| {
+                        info.region_limits(&races.population, planet, &info.modifiers(fx))
+                    })
+                })
+                .unwrap_or_default();
+            for (i, region) in planet.body.regions.iter_mut().enumerate() {
+                let max = limits.get(i).copied().unwrap_or(Fixed::ONE);
+                region.population = bombard_population(region.population, max, share);
+            }
+        }
+        let mut forces: Vec<(Vec<Trooper>, Option<Gear>)> = planet
+            .troops
+            .iter_mut()
+            .map(|f| (std::mem::take(&mut f.units), None))
+            .collect();
+        bombard_troops(&races.ground, &mut forces, regions, strength, &mut rng);
+        for (f, (units, _)) in planet.troops.iter_mut().zip(forces) {
+            f.units = units;
+        }
+        planet.troops.retain(|f| !f.units.is_empty());
+    }
+}
+
+/// Put a force on the planet at `orbit` of `star` (`0x59dcd0`): it joins
+/// the planet's forces, and a force not of the planet's owner puts the
+/// planet on the ground battle list unless it is there already
+/// (`0x59c140`).
+pub fn place_force(
+    planet: &mut crate::system::Planet,
+    star: moo3_core::StarId,
+    force: GroundForce,
+    ground: &mut Ground,
+) {
+    if planet.owner != Some(force.empire)
+        && !ground
+            .sieges
+            .iter()
+            .any(|s| s.star == star && s.orbit == planet.orbit)
+    {
+        ground.sieges.push(Siege {
+            star,
+            orbit: planet.orbit,
+            held: Vec::new(),
+            turns: 0,
+        });
+    }
+    planet.troops.push(force);
+}
+
+/// Turns a unit waits after its force breaks up (`0x59f8d0`).
+pub const REGROUP_TURNS: u8 = 5;
+
+/// Put a unit in its empire's pool (empire slot 231, `0x676880`): in the
+/// first empty slot, else at the end.
+pub fn return_to_pool(pool: &mut Vec<Option<Trooper>>, unit: Trooper) {
+    match pool.iter_mut().find(|s| s.is_none()) {
+        Some(slot) => *slot = Some(unit),
+        None => pool.push(Some(unit)),
+    }
+}
+
+/// Break a force up (`0x59d920`): its units go back to the empire's pool,
+/// each to wait [`REGROUP_TURNS`] before it may join another force.
+pub fn disband_force(pool: &mut Vec<Option<Trooper>>, force: GroundForce) {
+    for mut unit in force.units {
+        unit.regroup = REGROUP_TURNS;
+        return_to_pool(pool, unit);
+    }
+}
+
+/// Take units out of an empire's pool for a new force (order 50, empire
+/// slot 233, `0x676820`): each index must name a unit that is not still
+/// regrouping, and none twice. Takes nothing on an error.
+pub fn take_from_pool(pool: &mut [Option<Trooper>], units: &[u32]) -> Result<Vec<Trooper>, String> {
+    for (i, &u) in units.iter().enumerate() {
+        match pool.get(u as usize) {
+            Some(Some(t)) if t.regroup == 0 => {}
+            Some(Some(_)) => return Err(format!("unit {u} is still regrouping")),
+            _ => return Err(format!("no unit {u} in the pool")),
+        }
+        if units[..i].contains(&u) {
+            return Err(format!("unit {u} named twice"));
+        }
+    }
+    Ok(units
+        .iter()
+        .filter_map(|&u| pool[u as usize].take())
+        .collect())
+}
+
+/// One empire turn for its pool (empire slot 44, `0x6736f0`): every unit
+/// waiting to regroup is a turn closer.
+pub fn regroup_pool(pool: &mut [Option<Trooper>]) {
+    for unit in pool.iter_mut().flatten() {
+        unit.regroup = unit.regroup.saturating_sub(1);
+    }
+}
+
+/// Region unrest state 5: subjugated (see [`crate::system::Region`]).
+const SUBJUGATED: u8 = 5;
+/// Region unrest state 2, which a region retaken by the planet's owner
+/// gets (`0x6bca90`).
+const RETAKEN: u8 = 2;
+/// No owner, in a region owner byte.
+const NO_OWNER: u8 = 0xff;
+
+/// The ground combat step of the turn (`0x59c270` to `0x59ca70`): every
+/// planet on the ground battle list, first listed first, has one battle
+/// between its owner and the last other empire with forces there.
+///
+/// The owner's forces and the planet's militia ([`militia`]) defend; the
+/// other empire's forces attack. Units knocked out or dropped at the
+/// rally leave their forces, survivors keep their wounds, and the forces
+/// of a side that loses outright break up, their survivors going back to
+/// the empire's pool ([`disband_force`]; `0x595400`, `0x5952b0`). Regions change hands as the battle says, each taking
+/// the unrest state the original's `0x6bca90` gives it: a region of the
+/// planet's owner taken by another empire is subjugated, one the owner
+/// takes back goes to unrest 2. A conquest gives the planet to the
+/// attacker. A planet with no colony or no foreign force left leaves the
+/// list; the others stay, one turn older.
+///
+/// Not modelled yet: orders for a side's plan (the defaults are used),
+/// the empires' ground equipment, which species a force's units are
+/// (militia take the owner's race's species row, `RaceTrait` row 0), the
+/// battle's own reseeded stream, the battlefield region's collateral
+/// damage, and the reports.
+pub fn fight_ground_battles(state: &mut crate::GameState) {
+    let Some(races) = state.races.clone() else {
+        return;
+    };
+    let rules = &races.ground;
+    let sieges = std::mem::take(&mut state.ground.sieges);
+    let plans = std::mem::take(&mut state.ground.plans);
+    let mut kept = Vec::with_capacity(sieges.len());
+    let mut lost_planets = Vec::new();
+    let mut pools: Vec<(moo3_core::EmpireId, Vec<Option<Trooper>>)> = state
+        .empires
+        .iter_mut()
+        .map(|e| (e.id, std::mem::take(&mut e.troop_pool)))
+        .collect();
+    for (n, mut siege) in sieges.into_iter().enumerate() {
+        let mut rng = state.rng(crate::state::streams::GROUND, n as u64);
+        let empires: Vec<(moo3_core::EmpireId, u8)> =
+            state.empires.iter().map(|e| (e.id, e.race)).collect();
+        let Some(planet) = state
+            .galaxy
+            .systems
+            .get_mut(siege.star.0 as usize)
+            .and_then(Option::as_mut)
+            .and_then(|s| s.planets.iter_mut().find(|p| p.orbit == siege.orbit))
+        else {
+            continue;
+        };
+        let Some(owner) = planet.owner else {
+            continue;
+        };
+        let Some(attacker) = planet
+            .troops
+            .iter()
+            .rev()
+            .map(|f| f.empire)
+            .find(|&e| e != owner)
+        else {
+            continue;
+        };
+        let byte = |e: moo3_core::EmpireId| u8::try_from(e.0).unwrap_or(NO_OWNER);
+        if siege.held.len() != planet.body.regions.len() {
+            siege.held = planet
+                .body
+                .regions
+                .iter()
+                .enumerate()
+                .map(|(i, r)| {
+                    if r.population > Fixed::ZERO || planet.outpost == Some(i as u8) {
+                        byte(owner)
+                    } else {
+                        NO_OWNER
+                    }
+                })
+                .collect();
+        }
+        let info = |e: moo3_core::EmpireId| {
+            empires
+                .iter()
+                .find(|(id, _)| *id == e)
+                .and_then(|&(_, race)| races.race(race))
+        };
+        let side = |e: moo3_core::EmpireId, units: Vec<Trooper>| {
+            let race = info(e);
+            // The side's last plan for this planet, if it may use it.
+            let plan = plans
+                .iter()
+                .rev()
+                .find(|(pe, star, orbit, p)| {
+                    *pe == e
+                        && *star == siege.star
+                        && *orbit == siege.orbit
+                        && plan_allowed(usize::from(*p), e == attacker)
+                })
+                .map(|(_, _, _, p)| usize::from(*p));
+            let species = race.map(|r| usize::try_from(r.race.species).unwrap_or(0));
+            Force {
+                empire: byte(e),
+                units,
+                gear: None,
+                planet_rating: race.map_or(0, |r| {
+                    i64::from(crate::population::climate_class(
+                        &races.population,
+                        &planet.body,
+                        r.habitability,
+                    ))
+                }),
+                race: species.and_then(|s| rules.race_modifiers[0].get(s).copied()),
+                plan,
+                special: None,
+            }
+        };
+        let gather = |e: moo3_core::EmpireId| -> (Vec<Trooper>, Vec<(usize, usize)>) {
+            let mut units = Vec::new();
+            let mut at = Vec::new();
+            for (fi, f) in planet
+                .troops
+                .iter()
+                .enumerate()
+                .filter(|(_, f)| f.empire == e)
+            {
+                for (ui, u) in f.units.iter().enumerate() {
+                    units.push(*u);
+                    at.push((fi, ui));
+                }
+            }
+            (units, at)
+        };
+        let (attack_units, attack_at) = gather(attacker);
+        let (mut defend_units, defend_at) = gather(owner);
+        let militia_rows = UnitRows {
+            kind: unit::MILITIA,
+            species: info(owner).map_or(0, |r| usize::try_from(r.race.species).unwrap_or(0)),
+            ..Default::default()
+        };
+        defend_units.extend(
+            std::iter::repeat(Trooper {
+                rows: militia_rows,
+                ..Default::default()
+            })
+            .take(militia(planet)),
+        );
+        let forces = [side(attacker, attack_units), side(owner, defend_units)];
+        let terrain: Vec<u8> = planet.body.regions.iter().map(|r| r.terrain).collect();
+        let before = siege.held.clone();
+        let outcome = fight_invasion(
+            rules,
+            [&forces[0], &forces[1]],
+            &mut siege.held,
+            &terrain,
+            usize::from(planet.body.gravity),
+            [false; 2],
+            &mut rng,
+        );
+        // Regions that changed hands.
+        for ((region, was), now) in planet.body.regions.iter_mut().zip(&before).zip(&siege.held) {
+            if was == now {
+                continue;
+            }
+            if *was == byte(owner) {
+                region.unrest_state = SUBJUGATED;
+            } else if *now == byte(owner) {
+                region.unrest_state = RETAKEN;
+            }
+        }
+        // The units' fate: survivors keep their wounds, the rest leave; a
+        // side beaten outright loses all its forces here.
+        let beaten = [outcome.result == REPULSED, outcome.result == CONQUERED];
+        let mut fate: Vec<Vec<Option<i64>>> = planet
+            .troops
+            .iter()
+            .map(|f| vec![None; f.units.len()])
+            .collect();
+        for (s, at) in [attack_at, defend_at].iter().enumerate() {
+            for f in &outcome.survivors[s] {
+                if let Some(&(fi, ui)) = at.get(f.unit) {
+                    fate[fi][ui] = Some(f.wounds);
+                }
+            }
+        }
+        for (force, fate) in planet.troops.iter_mut().zip(fate) {
+            if force.empire != attacker && force.empire != owner {
+                continue;
+            }
+            let mut i = 0;
+            force.units.retain_mut(|u| {
+                let keep = fate[i].map(|w| u.wounds = w).is_some();
+                i += 1;
+                keep
+            });
+        }
+        // A beaten side's forces break up; their survivors go back to
+        // their empire's pool.
+        let forces = std::mem::take(&mut planet.troops);
+        for force in forces {
+            let side = [attacker, owner].iter().position(|&e| e == force.empire);
+            if side.is_some_and(|s| beaten[s]) {
+                if let Some(e) = pools.iter_mut().find(|(id, _)| *id == force.empire) {
+                    disband_force(&mut e.1, force);
+                }
+            } else if !force.units.is_empty() {
+                planet.troops.push(force);
+            }
+        }
+        if outcome.result == CONQUERED {
+            planet.owner = Some(attacker);
+            // A war loss for the old owner (`0x6a2c40` → `0x5bed00`; the
+            // planet's value, `+0x168`, is not ported).
+            lost_planets.push((owner, attacker));
+        }
+        let new_owner = planet.owner;
+        if planet.troops.iter().any(|f| Some(f.empire) != new_owner) {
+            if outcome.result == CONQUERED {
+                siege.held.clear();
+            }
+            siege.turns += 1;
+            kept.push(siege);
+        }
+    }
+    state.ground.sieges = kept;
+    for (e, (_, pool)) in state.empires.iter_mut().zip(pools) {
+        e.troop_pool = pool;
+    }
+    for (victim, by) in lost_planets {
+        state.diplomacy.record_loss(victim, by, |l| l.planets += 1);
+    }
+}
+
+/// Bombardment's toll on the troops on a planet (`0x6a5970`, after the
+/// regions take their share). `forces` are the planet's ground forces,
+/// each with its empire's equipment; `regions` the planet's region
+/// count; `strength` the bombardment's strength.
+///
+/// With `N` units holding `S` hits between them and room for `cap` (each
+/// region holds the last `GCArmySize` level's army plus 9), `strength /
+/// 3` times `N` loses `0.015 x N / cap`; the hits dealt are `S` times the
+/// share of `N` lost, truncated. They are split evenly over
+/// the forces (the first ones take the remainder), each landing on a
+/// unit drawn from its force while the force has more than one; units
+/// left with no hits are removed.
+pub fn bombard_troops(
+    rules: &moo3_data::rules::GroundRules,
+    forces: &mut [(Vec<Trooper>, Option<Gear>)],
+    regions: usize,
+    strength: u32,
+    rng: &mut GameRng,
+) {
+    if regions == 0 || strength / regions as u32 == 0 {
+        return;
+    }
+    let biggest = rules.formations.last().map_or(0, |f| f.army);
+    let cap = Fixed::from_int(regions as i64 * (biggest + 9));
+    let count: i64 = forces.iter().map(|(u, _)| u.len() as i64).sum();
+    let hits: i64 = forces
+        .iter()
+        .flat_map(|(u, g)| u.iter().map(move |t| t.hits_left(rules, g.as_ref())))
+        .sum();
+    if count == 0 {
+        return;
+    }
+    let start = Fixed::from_int(count);
+    let rate = Fixed::parse_decimal("0.015").unwrap_or(Fixed::ZERO);
+    let mut left = start;
+    for _ in 0..strength / 3 {
+        let density = left.checked_div(cap).unwrap_or(Fixed::ZERO);
+        left -= rate * density;
+    }
+    let dealt = (Fixed::from_int(hits) * (start - left))
+        .checked_div(start)
+        .unwrap_or(Fixed::ZERO)
+        .trunc();
+    if dealt <= 0 {
+        return;
+    }
+    let n = forces.len() as i64;
+    for (i, (units, gear)) in forces.iter_mut().enumerate() {
+        let mut share = dealt / n + i64::from((i as i64) < dealt % n);
+        while share > 0 && units.len() > 1 {
+            let pick = rng.range_i64(0, units.len() as i64) as usize;
+            if units[pick].wound(rules, gear.as_ref()) {
+                units.remove(pick);
+            }
+            share -= 1;
+        }
+    }
+}
+
+/// Bombardment's toll on a region's people (end of `0x6c0620`): with
+/// `strength` the region's share, `strength / 5` times the population
+/// loses `0.02 x population / max`, where `max` is what the region can
+/// hold for the race; under 0.02 it is wiped out. Returns the new
+/// population.
+pub fn bombard_population(population: Fixed, max: Fixed, strength: u32) -> Fixed {
+    let rate = Fixed::parse_decimal("0.02").unwrap_or(Fixed::ZERO);
+    let mut left = population;
+    for _ in 0..strength / 5 {
+        let density = left.checked_div(max).unwrap_or(Fixed::ZERO);
+        left -= rate * density;
+    }
+    if left < rate {
+        Fixed::ZERO
+    } else {
+        left
+    }
+}
+
+/// One side of a ground battle as the game knows it.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct Force {
+    pub empire: u8,
+    pub units: Vec<Trooper>,
+    /// The empire's ground equipment, if it has a record.
+    pub gear: Option<Gear>,
+    /// How well the planet suits the side's species (see [`field_stat`]).
+    pub planet_rating: i64,
+    /// Its species' `RaceModifiers0` row, which judges terrain and names
+    /// its preferred battleground.
+    pub race: Option<[i64; 22]>,
+    /// Its owner's orders, replacing the defaults when given.
+    pub plan: Option<usize>,
+    pub special: Option<[bool; 3]>,
+}
+
+/// How a ground battle went.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Outcome {
+    /// The attacker's result: regions gained, [`CONQUERED`] or
+    /// [`REPULSED`].
+    pub result: i64,
+    pub plans: [usize; 2],
+    pub opening: Opening,
+    /// The battlefield region.
+    pub region: usize,
+    pub survivors: [Vec<Fighter>; 2],
+    pub tallies: [Tally; 2],
+}
+
+/// Build a unit for battle: its stats on this battlefield (`field_stat`)
+/// as its side brings them to bear (`battle_stat`).
+#[allow(clippy::too_many_arguments)]
+pub fn muster(
+    rules: &moo3_data::rules::GroundRules,
+    rows: &UnitRows,
+    gear: Option<&Gear>,
+    field: &Battlefield,
+    planet_rating: i64,
+    side: &BattleSide,
+    foe: &BattleSide,
+) -> Fighter {
+    use moo3_data::rules::ground::stat;
+    let shielded = has_ability(rules, rows, gear, stat::NEG_NBC_ENV);
+    let here = |s: usize| {
+        field_stat(
+            rules,
+            base_stat(rules, rows, gear, s),
+            s,
+            rows,
+            field,
+            planet_rating,
+            shielded,
+        )
+    };
+    let mut stats = [0; 11];
+    let mut vs_shielded = [0; 11];
+    for (s, (v, w)) in stats.iter_mut().zip(vs_shielded.iter_mut()).enumerate() {
+        let h = here(s);
+        *v = battle_stat(rules, h, s, side, foe, false);
+        *w = battle_stat(rules, h, s, side, foe, true);
+    }
+    Fighter {
+        stats,
+        level: rows.level,
+        strength: here(stat::STRENGTH),
+        shielded,
+        vs_shielded: (vs_shielded != stats).then_some(vs_shielded),
+        ..Default::default()
+    }
+}
+
+/// Fight a ground battle for a planet from start to end, as `0x596a40`
+/// sets it up and `0x599260` fights it, on the battle's stream `rng`.
+/// `owners` and `terrain` are the planet's regions (owners change with
+/// the result), `gravity` its gravity column (0 to 4) and `extra` the
+/// two side flags of [`open_battle`].
+///
+/// Each side is counted ([`makeup`]) and draws default orders, the
+/// attacker first; a side's own orders replace them. The battle opens,
+/// picks its region and battleground, musters both sides and fights its
+/// rounds while both have units, then [`finish_battle`] scores it. The
+/// regions won change hands ([`transfer_regions`], all of them on a
+/// conquest), and a side left with no region loses outright.
+pub fn fight_invasion(
+    rules: &moo3_data::rules::GroundRules,
+    forces: [&Force; 2],
+    owners: &mut [u8],
+    terrain: &[u8],
+    gravity: usize,
+    extra: [bool; 2],
+    rng: &mut GameRng,
+) -> Outcome {
+    let makeups = forces.map(|f| {
+        let rows: Vec<UnitRows> = f.units.iter().map(|t| t.rows).collect();
+        makeup(rules, &rows, f.gear.as_ref())
+    });
+    let defaults = [
+        default_orders(true, forces[0].race.as_ref(), rng),
+        default_orders(false, forces[1].race.as_ref(), rng),
+    ];
+    let plans = [0, 1].map(|i| forces[i].plan.unwrap_or(defaults[i].plan));
+    let special = [0, 1].map(|i| forces[i].special.unwrap_or(defaults[i].special));
+    let opening = open_battle(rules, plans[0], plans[1], extra, rng);
+    let races = [forces[0].race.as_ref(), forces[1].race.as_ref()];
+    let (region, terrain_col) = pick_battlefield(
+        owners,
+        terrain,
+        [forces[0].empire, forces[1].empire],
+        opening.attacker_first,
+        races,
+    );
+    let field = Battlefield {
+        battleground: battleground(rules, plans, races),
+        terrain: terrain_col,
+        gravity,
+    };
+    let sides_of = [
+        BattleSide {
+            share: opening.attacker_share,
+            special: special[0],
+            support: makeups[0].support,
+        },
+        BattleSide {
+            share: opening.defender_share,
+            special: special[1],
+            support: makeups[1].support,
+        },
+    ];
+    let mut sides = [0, 1].map(|i| {
+        forces[i]
+            .units
+            .iter()
+            .enumerate()
+            .map(|(unit, t)| Fighter {
+                wounds: t.wounds,
+                unit,
+                ..muster(
+                    rules,
+                    &t.rows,
+                    forces[i].gear.as_ref(),
+                    &field,
+                    forces[i].planet_rating,
+                    &sides_of[i],
+                    &sides_of[1 - i],
+                )
+            })
+            .collect::<Vec<_>>()
+    });
+    let mut tallies = [Tally::default(); 2];
+    let mut round = 0;
+    while round < opening.rounds && !sides[0].is_empty() && !sides[1].is_empty() {
+        ground_round(rules, plans, &mut sides, &mut tallies, rng);
+        round += 1;
+    }
+    let mut result = finish_battle(rules, plans, &opening, extra, &mut sides, &mut tallies, rng);
+    if result != 0 {
+        let winner = if result > 0 {
+            forces[0].empire
+        } else {
+            forces[1].empire
+        };
+        transfer_regions(owners, winner, result.unsigned_abs() as usize, region);
+    }
+    if !owners.contains(&forces[0].empire) {
+        result = REPULSED;
+    }
+    if !owners.contains(&forces[1].empire) {
+        result = CONQUERED;
+    }
+    Outcome {
+        result,
+        plans,
+        opening,
+        region,
+        survivors: sides,
+        tallies,
+    }
+}
+
+/// Region unrest state 4: in revolt (see [`crate::system::Region`]).
+const REVOLT: u8 = 4;
+
+/// How many militia units a planet raises when it is invaded
+/// (`0x596a40`): one for each of its owner's settled regions that is not
+/// in revolt.
+///
+/// The original asks each region for its ` Militia` modifiers
+/// (`0x6c0160`: the region's, then its race's, then the planet's) and
+/// multiplies the `*` and `/` ones from 1 (`0x418440`), rounded. No
+/// shipped table has such a modifier, so each region gives one. A region
+/// counts when its owner is the planet's (here: it has population) and it
+/// has a place on the planet map.
+pub fn militia(planet: &crate::system::Planet) -> usize {
+    if planet.owner.is_none() {
+        return 0;
+    }
+    planet
+        .body
+        .regions
+        .iter()
+        .filter(|r| r.population > Fixed::ZERO && r.unrest_state != REVOLT)
+        .count()
+}
+
+/// An order for `count` new units of type `kind` (`0x665140`,
+/// `0x664a70`): the cost is the unit technology's `Cost` plus the
+/// `mBuildAU` additions, times its multipliers, as for a ship (see
+/// [`crate::shipyard::ship_cost`]); a batch of 1 to 10 costs the count
+/// times that, less the count in percent. It takes its `MinTurn` turns,
+/// 1 when it has none. `None` for a type without a technology or a
+/// technology without a cost.
+pub fn recruit_order(
+    rules: &crate::research::ResearchRules,
+    kind: usize,
+    count: u8,
+    add: Fixed,
+    mul: Fixed,
+) -> Option<crate::shipyard::BuildItem> {
+    let id = UNIT_TECH.get(kind).copied().flatten()?;
+    let app = rules.applications.iter().find(|a| a.id == id)?;
+    let cost = app.cost?;
+    let count = if count == 0 || count > crate::shipyard::MAX_BATCH {
+        1
+    } else {
+        count
+    };
+    let one = crate::shipyard::ship_cost(cost, add, mul);
+    Some(crate::shipyard::BuildItem {
+        design: u16::try_from(kind).ok()?,
+        count,
+        cost: crate::shipyard::batch_cost(one, count),
+        min_turns: app.min_turns.map_or(1, Fixed::trunc),
+        turns: 0,
+        progress: 0,
+    })
+}
+
+/// The units a finished ground unit order makes (`0x667110`): `count`
+/// recruits of its type (1 when the count is 0 or over 10), of the
+/// planet's species. In the original each also takes its place's
+/// `GndCombt` (`0x6cacb0`) and a number from the empire's counter (slot
+/// 256); like militia here, they take race row 0.
+pub fn recruits(item: &crate::shipyard::BuildItem, species: usize) -> Vec<Trooper> {
+    let count = if item.count == 0 || item.count > crate::shipyard::MAX_BATCH {
+        1
+    } else {
+        item.count
+    };
+    let unit = Trooper {
+        rows: UnitRows {
+            kind: usize::from(item.design),
+            species,
+            ..Default::default()
+        },
+        ..Default::default()
+    };
+    vec![unit; usize::from(count)]
+}
+
+/// Whether an empire's research knows the unit type's technology.
+pub fn knows_unit(
+    rules: &crate::research::ResearchRules,
+    research: &crate::research::Research,
+    u: usize,
+) -> bool {
+    UNIT_TECH[u].is_some_and(|id| research.knows(rules, id))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const RATIOS: [f64; unit::COUNT] = [10.0, 20.0, 30.0, 40.0, 50.0, 0.0, 1.0, 2.0, 3.0, 4.0, 5.0];
+
+    fn half() -> Fixed {
+        Fixed::from_ratio(1, 2).unwrap()
+    }
+
+    #[test]
+    fn only_the_best_line_unit() {
+        let mix = troop_mix(&RATIOS, |u| u <= unit::ARMOR);
+        // Armor beats marines, mobile and infantry.
+        assert_eq!(mix[unit::ARMOR], Fixed::ONE);
+        assert_eq!(mix[unit::INFANTRY], Fixed::ZERO);
+    }
+
+    #[test]
+    fn marines_and_mobile_together() {
+        let mix = troop_mix(&RATIOS, |u| u <= unit::MOBILE);
+        assert_eq!(mix[unit::MARINE], Fixed::from_ratio(2, 5).unwrap());
+        assert_eq!(mix[unit::MOBILE], Fixed::from_ratio(3, 5).unwrap());
+        assert_eq!(mix[unit::INFANTRY], Fixed::ZERO);
+    }
+
+    #[test]
+    fn support_units_add_to_the_line() {
+        let mix = troop_mix(&RATIOS, |u| u == unit::INFANTRY || u == unit::MAGAZINE);
+        assert_eq!(mix[unit::INFANTRY], Fixed::from_ratio(2, 3).unwrap());
+        assert_eq!(mix[unit::MAGAZINE], Fixed::from_ratio(1, 3).unwrap());
+        let mix = troop_mix(&[1.0; unit::COUNT], |u| {
+            u == unit::MARINE || u == unit::HACKER
+        });
+        assert_eq!((mix[unit::MARINE], mix[unit::HACKER]), (half(), half()));
+    }
+
+    #[test]
+    fn picks_what_is_missing() {
+        // Wanted half and half; it has only marines, so mobile infantry
+        // weighs ceil(0.5 x 10 + 2) = 7 against ceil(-0.5 x 10 + 2) = 1
+        // for marines: 49 to 1.
+        let mut want = [Fixed::ZERO; unit::COUNT];
+        want[unit::MARINE] = half();
+        want[unit::MOBILE] = half();
+        let mut have = [0; unit::COUNT];
+        have[unit::MARINE] = 10;
+        let mut rng = GameRng::new(5);
+        let picks: Vec<_> = (0..200)
+            .filter_map(|_| pick_troop(&want, &have, |_| true, &mut rng))
+            .collect();
+        let mobile = picks.iter().filter(|&&u| u == unit::MOBILE).count();
+        // The average squared weight is 25, so the floor is ceil(5) and
+        // marines (1) drop out entirely.
+        assert_eq!(mobile, 200);
+        // A type it cannot build is never picked.
+        assert_eq!(
+            pick_troop(&want, &have, |u| u == unit::MARINE, &mut rng),
+            Some(unit::MARINE)
+        );
+        assert_eq!(pick_troop(&want, &have, |_| false, &mut rng), None);
+    }
+
+    #[test]
+    fn weighted_pick_draws_every_entry() {
+        // Equal weights: each entry is drawn about a third of the time.
+        let mut rng = GameRng::new(1);
+        let mut seen = [0; 3];
+        for _ in 0..300 {
+            let t = weighted_pick(&[(0usize, 2), (1, 2), (2, 2)], Fixed::ZERO, &mut rng).unwrap();
+            seen[t] += 1;
+        }
+        assert!(seen.iter().all(|&n| n > 60), "{seen:?}");
+        assert_eq!(weighted_pick::<u8>(&[], Fixed::ZERO, &mut rng), None);
+    }
+
+    #[test]
+    fn militia_from_settled_calm_regions() {
+        use crate::system::{Body, Planet, Region};
+        let region = Region {
+            terrain: 0,
+            ecosystem: 0,
+            population: Fixed::ZERO,
+            areas: Default::default(),
+            unrest: Fixed::ZERO,
+            unrest_state: 0,
+        };
+        let mut p = Planet {
+            orbit: 1,
+            variant: 0,
+            body: Body {
+                size: 4,
+                minerals: 0,
+                biodiversity: 0,
+                gravity: 0,
+                atmosphere: 50,
+                temperature: Fixed::ZERO,
+                temperature_index: 0,
+                regions: vec![region; 4],
+            },
+            year: Fixed::ONE,
+            moons: Vec::new(),
+            owner: None,
+            economy: Default::default(),
+            tax_rate: Fixed::ZERO,
+            budget: Default::default(),
+            outpost: None,
+            ship_queue: Vec::new(),
+            troop_queue: Vec::new(),
+            scans: Vec::new(),
+            troops: Vec::new(),
+            event_effects: Vec::new(),
+        };
+        assert_eq!(militia(&p), 0);
+        p.owner = Some(moo3_core::EmpireId(1));
+        for r in &mut p.body.regions[..3] {
+            r.population = Fixed::ONE;
+        }
+        p.body.regions[1].unrest_state = REVOLT;
+        // Subjugated regions still raise militia.
+        p.body.regions[2].unrest_state = 5;
+        assert_eq!(militia(&p), 2);
+    }
+
+    #[test]
+    fn stats_add_up_by_table() {
+        use moo3_data::rules::ground::{GroundRow, GroundRules, GroundTable};
+        let row = |hits: f64| {
+            let mut stats = [0.0; 18];
+            stats[7] = hits;
+            GroundRow {
+                name: String::new(),
+                tag: String::new(),
+                stats,
+                special: String::new(),
+            }
+        };
+        let table = |name: &str, hits: &[f64]| GroundTable {
+            name: name.into(),
+            rows: hits.iter().map(|&h| row(h)).collect(),
+        };
+        let rules = GroundRules {
+            tables: vec![
+                table("UnitLevels", &[1.0, 2.0]),
+                table("UnitTypes", &[10.0, 20.0]),
+                table("RaceTrait", &[100.0]),
+                table("SpeciesModifier", &[0.0, 1000.0]),
+                table("Armor Level", &[5.0]),
+                table("Weapons", &[0.0, 7.0]),
+            ],
+            ..Default::default()
+        };
+        let u = UnitRows {
+            level: 1,
+            kind: 1,
+            race_trait: 0,
+            species: 1,
+        };
+        assert_eq!(base_stat(&rules, &u, None, 7), 1122);
+        let gear = Gear {
+            weapon: 1,
+            ..Default::default()
+        };
+        // Missing tables count 0.
+        assert_eq!(base_stat(&rules, &u, Some(&gear), 7), 1134);
+        assert_eq!(base_stat(&rules, &u, None, 18), 0);
+        assert_eq!(
+            base_stat(&rules, &UnitRows { level: 9, ..u }, None, 7),
+            1120
+        );
+    }
+
+    #[test]
+    fn a_battle_opens() {
+        use moo3_data::rules::ground::GroundRules;
+        let mut rules = GroundRules {
+            plan_matrix: vec![[100; 23]; 23],
+            plan_params: vec![[0; 14]; 46],
+            ..Default::default()
+        };
+        rules.plan_matrix[2][5] = 130;
+        rules.plan_params[2][param::ROUNDS] = 3;
+        rules.plan_params[28][param::ROUNDS] = -1;
+        rules.plan_params[2][param::INITIATIVE] = 1;
+        let mut rng = GameRng::new(3);
+        let o = open_battle(&rules, 2, 28, [true, false], &mut rng);
+        assert_eq!(
+            o,
+            Opening {
+                attacker_share: 130,
+                defender_share: 70,
+                rounds: 3,
+                attacker_first: true,
+            }
+        );
+        // At least one round, none on surrender.
+        assert_eq!(open_battle(&rules, 0, 28, [false; 2], &mut rng).rounds, 1);
+        assert_eq!(open_battle(&rules, 2, 24, [false; 2], &mut rng).rounds, 0);
+        assert_eq!(open_battle(&rules, 1, 28, [false; 2], &mut rng).rounds, 0);
+        rules.plan_params[28][param::INITIATIVE] = -2;
+        assert!(!open_battle(&rules, 2, 28, [false; 2], &mut rng).attacker_first);
+    }
+
+    fn trooper(stats: [i64; 11]) -> Fighter {
+        Fighter {
+            stats,
+            ..Default::default()
+        }
+    }
+
+    #[test]
+    fn a_sure_shot_kills() {
+        let rules = moo3_data::rules::GroundRules::default();
+        // Initiative, priority, 2 attacks, sure accuracy and strength, 2 hits.
+        let strong = trooper([50, 1, 2, 10, 0, 10, 0, 2, 0, 0, 0]);
+        let weak = trooper([0, 1, 0, 0, 0, 0, 0, 2, 0, 0, 0]);
+        let mut sides = [vec![strong], vec![weak]];
+        let mut tallies = [Tally::default(); 2];
+        let mut rng = GameRng::new(1);
+        ground_round(&rules, [2, 25], &mut sides, &mut tallies, &mut rng);
+        assert!(sides[1].is_empty());
+        assert_eq!(
+            tallies[1],
+            Tally {
+                shots_at: 2,
+                missed: 0,
+                stopped: 0,
+                wounded: 2,
+                killed: 1,
+            }
+        );
+        assert_eq!(tallies[0], Tally::default());
+    }
+
+    #[test]
+    fn misses_and_armor() {
+        let rules = moo3_data::rules::GroundRules::default();
+        // Never hits: no accuracy.
+        let blind = trooper([0, 1, 3, 0, 0, 10, 0, 1, 0, 0, 0]);
+        // Always hits, never gets through.
+        let weak = trooper([0, 1, 3, 10, 0, 0, 0, 1, 0, 0, 0]);
+        let target = trooper([0, 1, 0, 0, 5, 0, 5, 1, 0, 0, 0]);
+        let mut rng = GameRng::new(2);
+        let mut sides = [vec![blind, weak], vec![target]];
+        let mut tallies = [Tally::default(); 2];
+        ground_round(&rules, [2, 25], &mut sides, &mut tallies, &mut rng);
+        assert_eq!(tallies[1].shots_at, 6);
+        assert_eq!(tallies[1].missed, 3);
+        assert_eq!(tallies[1].stopped, 3);
+        assert_eq!(sides[1].len(), 1);
+    }
+
+    #[test]
+    fn shaken_units_may_rout() {
+        // No morale: a shaken unit routs on any roll under 2 of 10.
+        let mut rng = GameRng::new(5);
+        let mut routed = 0;
+        for _ in 0..1000 {
+            let mut u = trooper([0; 11]);
+            u.shaken = true;
+            if !u.ready(&mut rng) {
+                assert!(u.routed || u.shaken);
+                routed += usize::from(u.routed);
+            }
+        }
+        assert!((150..250).contains(&routed), "{routed}");
+        // A routed unit rallies or is lost.
+        let mut t = Tally::default();
+        let mut u = trooper([0; 11]);
+        u.routed = true;
+        assert!(!u.rally(0, &mut t, &mut rng));
+        assert_eq!(t.killed, 1);
+    }
+
+    #[test]
+    fn a_battle_ends_when_a_side_is_gone() {
+        let mut rules = moo3_data::rules::GroundRules {
+            plan_matrix: vec![[100; 23]; 23],
+            plan_params: vec![[0; 14]; 46],
+            ..Default::default()
+        };
+        rules.plan_params[2][param::ROUNDS] = 10;
+        let strong = trooper([50, 1, 2, 10, 0, 10, 0, 2, 0, 0, 0]);
+        let weak = trooper([0, 1, 0, 0, 0, 0, 0, 2, 0, 0, 0]);
+        let mut sides = [vec![strong], vec![weak.clone(), weak]];
+        let mut tallies = [Tally::default(); 2];
+        let mut rng = GameRng::new(9);
+        let o = fight_ground_battle(
+            &rules,
+            [2, 25],
+            [false; 2],
+            &mut sides,
+            &mut tallies,
+            &mut rng,
+        );
+        assert_eq!(o.rounds, 10);
+        assert!(sides[1].is_empty());
+        assert_eq!(tallies[1].killed, 2);
+        assert_eq!(sides[0].len(), 1);
+    }
+
+    fn after_rules() -> moo3_data::rules::GroundRules {
+        moo3_data::rules::GroundRules {
+            plan_matrix: vec![[100; 23]; 23],
+            plan_params: vec![[0; 14]; 46],
+            advance: vec![(-2, 2), (0, 1), (2, 0), (4, -1)],
+            casualty_ratio: vec![(2, 300), (1, 150), (0, 67), (-1, 0)],
+            strength_ratio: vec![(-2, 300), (-1, 150), (0, 67), (1, 0)],
+            ..Default::default()
+        }
+    }
+
+    #[test]
+    fn a_battle_scores_its_ground() {
+        let rules = after_rules();
+        let opening = Opening {
+            attacker_share: 100,
+            defender_share: 100,
+            rounds: 1,
+            attacker_first: false,
+        };
+        let unit = |strength| Fighter {
+            strength,
+            ..Default::default()
+        };
+        let mut tallies = [Tally::default(); 2];
+        let mut rng = GameRng::new(4);
+        // Gone or surrendering sides decide it.
+        let mut sides = [vec![], vec![unit(1)]];
+        assert_eq!(
+            finish_battle(
+                &rules,
+                [2, 25],
+                &opening,
+                [false; 2],
+                &mut sides,
+                &mut tallies,
+                &mut rng
+            ),
+            REPULSED
+        );
+        let mut sides = [vec![unit(1)], vec![unit(1)]];
+        assert_eq!(
+            finish_battle(
+                &rules,
+                [2, 24],
+                &opening,
+                [false; 2],
+                &mut sides,
+                &mut tallies,
+                &mut rng
+            ),
+            CONQUERED
+        );
+        // Four times as strong (-2), even losses (1), not first (-1):
+        // -2 plus a roll of 0 to 9, so anything from 2 regions gained to
+        // 1 lost.
+        for _ in 0..50 {
+            let mut sides = [vec![unit(4)], vec![unit(1)]];
+            let r = finish_battle(
+                &rules,
+                [2, 25],
+                &opening,
+                [false; 2],
+                &mut sides,
+                &mut tallies,
+                &mut rng,
+            );
+            assert!((-1..=2).contains(&r), "{r}");
+        }
+        assert_eq!(heading_while(&rules.strength_ratio, |t| 400 < t), -2);
+        assert_eq!(heading_while(&rules.strength_ratio, |t| 100 < t), -1);
+        assert_eq!(heading_while(&rules.casualty_ratio, |t| 100 <= t), 1);
+    }
+
+    #[test]
+    fn regions_change_hands_outward() {
+        let mut owners = [1, 1, 1, 1, 1];
+        transfer_regions(&mut owners, 2, 2, 3);
+        assert_eq!(owners, [1, 1, 1, 2, 2]);
+        transfer_regions(&mut owners, 2, 1, 3);
+        assert_eq!(owners, [1, 1, 2, 2, 2]);
+        transfer_regions(&mut owners, 2, 2, 0);
+        assert_eq!(owners, [2; 5]);
+    }
+
+    #[test]
+    fn battle_stats_scale_by_share() {
+        use moo3_data::rules::ground::{stat, GroundRow, GroundTable};
+        let row = |name: &str, at: usize, v: f64| {
+            let mut stats = [0.0; 18];
+            stats[at] = v;
+            GroundRow {
+                name: name.into(),
+                stats,
+                ..Default::default()
+            }
+        };
+        let mut types: Vec<GroundRow> = (0..10).map(|i| row(&i.to_string(), 0, 0.0)).collect();
+        types[unit::PSYOPS] = row("PsyOps", stat::ACCURACY, 5.0);
+        types[unit::COMMAND_CENTER] = row("CommandCenter", stat::ACCURACY, 2.0);
+        let rules = moo3_data::rules::GroundRules {
+            tables: vec![
+                GroundTable {
+                    name: "UnitTypes".into(),
+                    rows: types,
+                },
+                GroundTable {
+                    name: "SpecialAttacks".into(),
+                    rows: vec![row("Nuclear", stat::ACCURACY, 10.0)],
+                },
+            ],
+            ..Default::default()
+        };
+        let side = BattleSide {
+            share: 150,
+            special: [true, false, false],
+            support: [2, 0, 0, 0],
+        };
+        let foe = BattleSide {
+            share: 50,
+            special: [false; 3],
+            support: [0, 0, 0, 1],
+        };
+        // (20 + 10 nuclear + 2 x 5 psyops - 1 x 2 command centre) x 150%.
+        assert_eq!(
+            battle_stat(&rules, 20, stat::ACCURACY, &side, &foe, false),
+            57
+        );
+        // Shielded foes stop the special attack.
+        assert_eq!(
+            battle_stat(&rules, 20, stat::ACCURACY, &side, &foe, true),
+            42
+        );
+        // Evade gets no support, and hits nothing at all.
+        assert_eq!(battle_stat(&rules, 20, stat::EVADE, &side, &foe, true), 30);
+        assert_eq!(battle_stat(&rules, 20, stat::HITS, &side, &foe, false), 20);
+    }
+
+    #[test]
+    fn the_battlefield_adds_rows_by_rating() {
+        use moo3_data::rules::ground::{stat, GroundRow, GroundTable};
+        let table = |name: &str, per_row: [f64; 6]| GroundTable {
+            name: name.into(),
+            rows: per_row
+                .iter()
+                .map(|&v| {
+                    let mut stats = [0.0; 18];
+                    stats[stat::ACCURACY] = v;
+                    GroundRow {
+                        stats,
+                        ..Default::default()
+                    }
+                })
+                .collect(),
+        };
+        let mut kind = GroundRow::default();
+        kind.stats[stat::RACE_TABLE] = 1.0;
+        let mut row = [0; 22];
+        row[7] = 1; // Surface: Green1
+        row[11] = 4; // Broken: Red4
+        row[2] = 2; // Middle-G: Yellow2
+        let rules = moo3_data::rules::GroundRules {
+            tables: vec![
+                GroundTable {
+                    name: "UnitTypes".into(),
+                    rows: vec![GroundRow::default(), kind],
+                },
+                table("Surface", [10.0, 8.0, 6.0, 4.0, 2.0, 0.0]),
+                table("Terrain", [5.0, 4.0, 3.0, 2.0, 1.0, 0.0]),
+                table("Gravity", [50.0, 40.0, 30.0, 20.0, 10.0, 0.0]),
+                table("Environment", [500.0, 400.0, 300.0, 200.0, 100.0, 0.0]),
+            ],
+            race_modifiers: [vec![], vec![[0; 22], row], vec![]],
+            ..Default::default()
+        };
+        let armor = UnitRows {
+            kind: 1,
+            species: 1,
+            ..Default::default()
+        };
+        let infantry = UnitRows { kind: 0, ..armor };
+        let field = Battlefield {
+            battleground: 7,
+            terrain: 11,
+            gravity: 2,
+        };
+        // 1 + Surface Green1 (8) + Terrain Red4 (1) + Gravity Yellow2 (30)
+        // + Environment row 3 - 2 = 1 (400).
+        assert_eq!(
+            field_stat(&rules, 1, stat::ACCURACY, &armor, &field, 3, false),
+            440
+        );
+        // Shielded: one row better.
+        assert_eq!(
+            field_stat(&rules, 1, stat::ACCURACY, &armor, &field, 3, true),
+            540
+        );
+        // No battleground; unit type 0 uses RaceModifiers0, which is empty:
+        // every rating is 0.
+        let open = Battlefield {
+            battleground: 0,
+            ..field
+        };
+        assert_eq!(
+            field_stat(&rules, 0, stat::ACCURACY, &infantry, &open, 0, false),
+            555
+        );
+    }
+
+    #[test]
+    fn sides_count_their_units() {
+        use moo3_data::rules::ground::{stat, GroundRow, GroundTable};
+        let mut flyer = GroundRow::default();
+        flyer.stats[stat::VERTICAL_ENV] = 1.0;
+        let rules = moo3_data::rules::GroundRules {
+            tables: vec![GroundTable {
+                name: "UnitTypes".into(),
+                rows: (0..11)
+                    .map(|k| {
+                        if k == unit::MARINE {
+                            flyer.clone()
+                        } else {
+                            GroundRow::default()
+                        }
+                    })
+                    .collect(),
+            }],
+            ..Default::default()
+        };
+        let of = |kind| UnitRows {
+            kind,
+            ..Default::default()
+        };
+        let m = makeup(
+            &rules,
+            &[
+                of(unit::INFANTRY),
+                of(unit::BATTLEOID),
+                of(unit::PSYOPS),
+                of(unit::COMMAND_CENTER),
+            ],
+            None,
+        );
+        assert_eq!(m.weight, 32);
+        assert_eq!(m.support, [1, 0, 0, 1]);
+        assert!(!m.vertical);
+        assert!(makeup(&rules, &[of(unit::MARINE)], None).vertical);
+    }
+
+    #[test]
+    fn default_orders_draw_a_plan() {
+        let mut race = [0; 22];
+        race[10] = 3;
+        race[11] = 1;
+        race[12] = 1;
+        race[5] = 9;
+        let mut rng = GameRng::new(7);
+        let mut nuclear = 0;
+        for _ in 0..1000 {
+            let a = default_orders(true, Some(&race), &mut rng);
+            assert!((2..17).contains(&a.plan));
+            assert_eq!((a.terrain, a.battleground), (11, 9));
+            nuclear += usize::from(a.special[0]);
+            let d = default_orders(false, None, &mut rng);
+            assert!((25..40).contains(&d.plan));
+            assert_eq!(d.terrain, 10);
+        }
+        assert!((50..150).contains(&nuclear), "{nuclear}");
+    }
+
+    #[test]
+    fn the_battlefield_is_chosen_on_the_front() {
+        let mut attacker = [0; 22];
+        attacker[10] = 3; // plain
+        attacker[11] = 1; // broken
+        attacker[12] = 5; // mountain
+        let mut defender = [0; 22];
+        defender[10] = 0;
+        defender[11] = 4;
+        defender[12] = 4;
+        let races = [Some(&attacker), Some(&defender)];
+        let terrain = [0, 1, 2, 1, 0, 2];
+        // No foothold: the attacker picks the best terrain anywhere.
+        assert_eq!(
+            pick_battlefield(&[2; 6], &terrain, [1, 2], false, races),
+            (1, 11)
+        );
+        // A foothold at 2 and 3: its border regions are 2 and 3; the
+        // attacker likes broken ground (3).
+        let owners = [2, 2, 1, 1, 2, 2];
+        assert_eq!(
+            pick_battlefield(&owners, &terrain, [1, 2], false, races),
+            (3, 11)
+        );
+        // With the initiative the defender picks among 1 and 4: plain (4).
+        assert_eq!(
+            pick_battlefield(&owners, &terrain, [1, 2], true, races),
+            (4, 10)
+        );
+    }
+
+    #[test]
+    fn plans_may_pick_a_battleground() {
+        let mut rules = moo3_data::rules::GroundRules {
+            plan_params: vec![[0; 14]; 46],
+            ..Default::default()
+        };
+        let mut a = [0; 22];
+        a[5] = 9;
+        let mut d = [0; 22];
+        d[5] = 6;
+        let races = [Some(&a), Some(&d)];
+        assert_eq!(battleground(&rules, [2, 25], races), 0);
+        rules.plan_params[2][param::BG] = 1;
+        assert_eq!(battleground(&rules, [2, 25], races), 9);
+        rules.plan_params[25][param::BG] = -2;
+        assert_eq!(battleground(&rules, [2, 25], races), 6);
+    }
+
+    #[test]
+    fn an_invasion_runs_to_a_result() {
+        use moo3_data::rules::ground::{stat, GroundRow, GroundTable};
+        // One unit type, every stat given by the type row.
+        let mut grunt = GroundRow::default();
+        for (s, v) in [
+            (stat::INITIATIVE, 10.0),
+            (stat::TARGET_PRIORITY, 1.0),
+            (stat::ATTACKS, 2.0),
+            (stat::ACCURACY, 60.0),
+            (stat::EVADE, 40.0),
+            (stat::ATTACK_STRENGTH, 50.0),
+            (stat::ARMOR, 50.0),
+            (stat::HITS, 2.0),
+            (stat::MORALE, 5.0),
+            (stat::RALLY, 5.0),
+            (stat::STRENGTH, 3.0),
+        ] {
+            grunt.stats[s] = v;
+        }
+        let mut rules = after_rules();
+        rules.tables = vec![GroundTable {
+            name: "UnitTypes".into(),
+            rows: vec![grunt],
+        }];
+        for plan in &mut rules.plan_params {
+            plan[param::ROUNDS] = 3;
+        }
+        let force = |empire, n| Force {
+            empire,
+            units: vec![Trooper::default(); n],
+            ..Default::default()
+        };
+        let (big, small) = (force(1, 12), force(2, 2));
+        let terrain = [0; 6];
+        let mut won = 0;
+        for seed in 0..20 {
+            let mut owners = [2; 6];
+            let mut rng = GameRng::new(seed);
+            let o = fight_invasion(
+                &rules,
+                [&big, &small],
+                &mut owners,
+                &terrain,
+                2,
+                [false; 2],
+                &mut rng,
+            );
+            assert!((2..17).contains(&o.plans[0]) && (25..40).contains(&o.plans[1]));
+            assert!(o.tallies[1].shots_at > 0);
+            let held = owners.iter().filter(|&&e| e == 1).count() as i64;
+            match o.result {
+                CONQUERED => assert_eq!(held, 6),
+                REPULSED => assert_eq!(held, 0),
+                r => assert_eq!(held, r.max(0)),
+            }
+            won += usize::from(o.result > 0);
+        }
+        // Six to one, the invader nearly always gains ground.
+        assert!(won >= 15, "{won}");
+        // The same seed fights the same battle.
+        let run = |seed| {
+            let mut owners = [2; 6];
+            fight_invasion(
+                &rules,
+                [&big, &small],
+                &mut owners,
+                &terrain,
+                2,
+                [false; 2],
+                &mut GameRng::new(seed),
+            )
+        };
+        assert_eq!(run(5), run(5));
+    }
+
+    #[test]
+    fn the_pool_hands_out_ready_units() {
+        let ready = |kind| {
+            Some(Trooper {
+                rows: UnitRows {
+                    kind,
+                    ..Default::default()
+                },
+                ..Default::default()
+            })
+        };
+        let mut pool = vec![ready(1), None, ready(2), ready(3)];
+        pool[3].as_mut().unwrap().regroup = 2;
+        assert!(take_from_pool(&mut pool, &[1]).is_err(), "empty slot");
+        assert!(take_from_pool(&mut pool, &[3]).is_err(), "regrouping");
+        assert!(take_from_pool(&mut pool, &[0, 0]).is_err(), "twice");
+        assert!(take_from_pool(&mut pool, &[0, 9]).is_err(), "no such unit");
+        assert_eq!(pool[0], ready(1), "an error takes nothing");
+        let got = take_from_pool(&mut pool, &[2, 0]).unwrap();
+        assert_eq!(got.iter().map(|u| u.rows.kind).collect::<Vec<_>>(), [2, 1]);
+        assert_eq!(pool, vec![None, None, None, pool[3]]);
+        // A broken-up force fills the empty slots first, then the end.
+        let force = GroundForce {
+            empire: moo3_core::EmpireId(0),
+            units: vec![Trooper::default(); 4],
+        };
+        disband_force(&mut pool, force);
+        assert_eq!(pool.len(), 5);
+        assert!(pool.iter().flatten().all(|u| u.regroup >= 2));
+        regroup_pool(&mut pool);
+        regroup_pool(&mut pool);
+        assert_eq!(pool[3].unwrap().regroup, 0);
+        assert_eq!(pool[0].unwrap().regroup, REGROUP_TURNS - 2);
+    }
+
+    #[test]
+    fn bombardment_strength_by_level() {
+        let power = Fixed::from_ratio(379, 10).unwrap();
+        assert_eq!(bombard_strength(power, 4), 37);
+        assert_eq!(bombard_strength(power, 1), 9);
+        assert_eq!(bombard_strength(power, 3), 27);
+        assert_eq!(bombard_strength(-power, 4), 0);
+    }
+
+    #[test]
+    fn bombardment_wears_troops_down() {
+        use moo3_data::rules::ground::{stat, FormationSize, GroundRow, GroundTable};
+        let mut tough = GroundRow::default();
+        tough.stats[stat::HITS] = 3.0;
+        let rules = moo3_data::rules::GroundRules {
+            tables: vec![GroundTable {
+                name: "UnitTypes".into(),
+                rows: vec![tough],
+            }],
+            formations: vec![FormationSize {
+                level: "Elite".into(),
+                division: 1,
+                corps: 2,
+                army: 1,
+            }],
+            ..Default::default()
+        };
+        let force = |n| (vec![Trooper::default(); n], None);
+        // 30 units of 3 hits, room for 1 x (1 + 9) = 10.
+        let mut forces = vec![force(20), force(10)];
+        let mut rng = GameRng::new(3);
+        // Too weak to share among the regions: nothing happens.
+        bombard_troops(&rules, &mut forces, 4, 3, &mut rng);
+        assert_eq!(forces[0].0, vec![Trooper::default(); 20]);
+        bombard_troops(&rules, &mut forces, 1, 300, &mut rng);
+        let wounds: i64 = forces.iter().flat_map(|f| &f.0).map(|t| t.wounds).sum();
+        let lost = 30 - forces[0].0.len() - forces[1].0.len();
+        // 100 steps each losing 0.15% of what is left: about 14% of 90
+        // hits, 12, split 6 and 6.
+        assert_eq!(wounds + 3 * lost as i64, 12);
+        // A force keeps its last unit.
+        let mut lone = vec![force(1)];
+        bombard_troops(&rules, &mut lone, 1, 300, &mut rng);
+        assert_eq!(lone[0].0.len(), 1);
+        assert_eq!(lone[0].0[0].wounds, 0);
+    }
+
+    #[test]
+    fn bombardment_kills_people() {
+        let fx = Fixed::from_int;
+        // Too weak for a single step.
+        assert_eq!(bombard_population(fx(5), fx(10), 4), fx(5));
+        // Each step loses 0.02 x 5/10 = 0.01 at first.
+        let p = bombard_population(fx(5), fx(10), 5);
+        assert_eq!(
+            p,
+            fx(5) - Fixed::parse_decimal("0.02").unwrap() * fx(5).checked_div(fx(10)).unwrap()
+        );
+        let long = bombard_population(fx(5), fx(10), 500);
+        assert!(long < fx(5) && long > fx(4), "{long}");
+        // Remnants are wiped out.
+        assert_eq!(
+            bombard_population(Fixed::from_ratio(1, 100).unwrap(), fx(10), 5),
+            Fixed::ZERO
+        );
+    }
+
+    #[test]
+    fn nothing_known_builds_nothing() {
+        assert!(troop_mix(&RATIOS, |_| false)
+            .iter()
+            .all(|&s| s == Fixed::ZERO));
+    }
+}

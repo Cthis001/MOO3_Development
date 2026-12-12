@@ -1,0 +1,6 @@
+TableStart	FormationSize
+ColumnHeadingsStart	Unicode	GCSzDvsn	GCSzCorp	GCSzArmy
+RowHeadingsStart
+Green	TSTGreen	2	9	17
+Hardened	TSTHard	3	11	21
+TableEnd

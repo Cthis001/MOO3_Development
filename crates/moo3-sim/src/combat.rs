@@ -56,8 +56,8 @@ impl Weapon {
     /// A weapon as a ship design carries it: its own (modified) stats,
     /// with the shots and fire delay of its `WeaponsTable` row, which the
     /// design does not store. `None` if the row is missing.
-    pub fn from_design(w: &ships::Weapon, table: &[ShipWeapon]) -> Option<Self> {
-        let row = table.iter().find(|r| r.index == i64::from(w.kind))?;
+    pub fn from_design(w: &ships::Weapon, table: &[WeaponRow]) -> Option<Self> {
+        let row = table.iter().find(|r| r.index == w.kind)?;
         let s = w.stats();
         let fx = |v: ships::Fixed| Fixed::from_raw(v.raw());
         Some(Self {
@@ -68,11 +68,36 @@ impl Weapon {
             far_damage: fx(s.far_damage),
             damage_start: fx(s.damage_falloff_start),
             damage_end: fx(s.damage_falloff_end),
-            shots: row.stats.multifire.max(0.0) as u32,
-            fire_delay: fixed_from_f64(row.stats.fire_delay),
+            shots: row.shots,
+            fire_delay: row.fire_delay,
             shield_penetration: fx(s.shield_penetration),
             armor_piercing: fx(s.armor_piercing),
         })
+    }
+
+    /// A missile warhead or fighter weapon as a design carries it. Its 14
+    /// values are, as far as they match the `MissileInfo` and
+    /// `fighterweapons` columns: 0 not known (it scales with the
+    /// missile's size), then `MaxAccry`, `AccDisSt`, `AccDisEn`,
+    /// `NearDamg`, `FarDamag`, `DmgDisSt`, `DmgDisEn`, `DmgDelta`,
+    /// `ArmrPier`, `ShldPen` (the last two in the order ship weapons use),
+    /// 11 not known, `Multfire` and `FireDlay`.
+    pub fn from_warhead(w: &ships::Warhead) -> Self {
+        let v = &w.values;
+        let fx = |v: ships::Fixed| Fixed::from_raw(v.raw());
+        Self {
+            max_accuracy: fx(v[1]),
+            accuracy_start: fx(v[2]),
+            accuracy_end: fx(v[3]),
+            near_damage: fx(v[4]),
+            far_damage: fx(v[5]),
+            damage_start: fx(v[6]),
+            damage_end: fx(v[7]),
+            shots: u32::try_from(fx(v[12]).trunc()).unwrap_or(0),
+            fire_delay: fx(v[13]),
+            armor_piercing: fx(v[9]),
+            shield_penetration: fx(v[10]),
+        }
     }
 
     /// The hit this weapon makes on a target, for [`Defenses::take`].
@@ -83,6 +108,95 @@ impl Weapon {
             armor_factor: self.armor_piercing,
             time,
         }
+    }
+}
+
+/// A missile rack: the warhead its missiles carry, how many launches it
+/// has and how fast its missiles fly.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Rack {
+    /// The warhead; its fire delay is also the rack's reload time (the
+    /// original uses the same value, `+0xa0`, for both).
+    pub warhead: Weapon,
+    /// The rack's own number (design item `+0x50`), copied to the combat
+    /// rack's ammunition (`+8`), which each launch takes one from.
+    pub ammo: u32,
+    /// The chassis's first extra value (800 in every shipped design),
+    /// taken as distance a second. This is a guess: the flight code is
+    /// not decoded.
+    pub speed: Fixed,
+    /// The missile's hull: the chassis's first value (rack item `+0x90`).
+    /// Kept for when point defense can shoot missiles down.
+    pub hull: Fixed,
+}
+
+impl Rack {
+    pub fn from_design(ammo: u32, chassis: &ships::MissileChassis) -> Self {
+        Self {
+            warhead: Weapon::from_warhead(&chassis.warhead),
+            ammo,
+            speed: Fixed::from_raw(chassis.more_values[0].raw()),
+            hull: Fixed::from_raw(chassis.values[0].raw()),
+        }
+    }
+
+    /// Clock units (hundredths of a second) to fly `distance`; at least 1.
+    pub fn flight_time(&self, distance: Fixed) -> i64 {
+        let secs = distance.checked_div(self.speed).unwrap_or(Fixed::ZERO);
+        (secs * Fixed::from_int(100)).trunc().max(1)
+    }
+}
+
+/// A fighter bay: the fighter it launches.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Bay {
+    /// The fighter's weapon, which it fires again and again.
+    pub weapon: Weapon,
+    /// The fighter's hull: its weapon's first value (bay item `+0xb0`).
+    pub hull: Fixed,
+    /// As for missiles, a guess (see [`Rack::speed`]).
+    pub speed: Fixed,
+}
+
+/// `0x540b30`: a bay launches again 90 seconds after it last did.
+pub const BAY_RELAUNCH: i64 = 90 * 100;
+
+impl Bay {
+    pub fn from_design(c: &ships::FighterChassis) -> Self {
+        Self {
+            weapon: Weapon::from_warhead(&c.weapon),
+            hull: Fixed::from_raw(c.weapon.values[0].raw()),
+            speed: Fixed::from_raw(c.more_values[0].raw()),
+        }
+    }
+
+    pub fn flight_time(&self, distance: Fixed) -> i64 {
+        let secs = distance.checked_div(self.speed).unwrap_or(Fixed::ZERO);
+        (secs * Fixed::from_int(100)).trunc().max(1)
+    }
+}
+
+/// What a design weapon takes from its `WeaponsTable` row.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct WeaponRow {
+    /// `Weapon#`, which a design weapon names.
+    pub index: u32,
+    pub shots: u32,
+    pub fire_delay: Fixed,
+}
+
+impl WeaponRow {
+    pub fn from_table(table: &[ShipWeapon]) -> Vec<Self> {
+        table
+            .iter()
+            .filter_map(|r| {
+                Some(Self {
+                    index: u32::try_from(r.index).ok()?,
+                    shots: r.stats.multifire.max(0.0) as u32,
+                    fire_delay: fixed_from_f64(r.stats.fire_delay),
+                })
+            })
+            .collect()
     }
 }
 
@@ -541,7 +655,8 @@ mod tests {
             tag2: Default::default(),
             modifications: Vec::new(),
         };
-        let got = Weapon::from_design(&w, std::slice::from_ref(&row)).unwrap();
+        let rows = WeaponRow::from_table(&[row]);
+        let got = Weapon::from_design(&w, &rows).unwrap();
         assert_eq!(got.max_accuracy, Fixed::from_ratio(1, 2).unwrap());
         assert_eq!((got.accuracy_start, got.accuracy_end), (f(100), f(300)));
         assert_eq!((got.near_damage, got.far_damage), (f(20), f(4)));
@@ -551,7 +666,7 @@ mod tests {
         let h = got.hit(f(10), 7);
         assert_eq!(h.shield_factor, Fixed::from_ratio(1, 2).unwrap());
         assert_eq!(h.armor_factor, Fixed::ONE);
-        assert!(Weapon::from_design(&ships::Weapon { kind: 5, ..w }, &[row]).is_none());
+        assert!(Weapon::from_design(&ships::Weapon { kind: 5, ..w }, &rows).is_none());
     }
 
     #[test]

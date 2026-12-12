@@ -57,6 +57,17 @@ pub struct ResearchRules {
     pub lower_better: std::collections::BTreeSet<crate::modifiers::Tag>,
 }
 
+/// The last value a technology's own tags give `tag` (`0x664a70` walks
+/// them and keeps the last).
+fn own_value(a: &moo3_data::rules::tech::TechApplication, tag: &str) -> Option<Fixed> {
+    a.values
+        .iter()
+        .rev()
+        .filter(|m| m.tag.trim() == tag)
+        .find_map(crate::modifiers::Entry::from_data)
+        .map(|e| e.value)
+}
+
 /// The original's map order for an id.
 fn map_key(id: &str) -> [u8; 8] {
     let b = id.as_bytes();
@@ -137,6 +148,8 @@ impl ResearchRules {
                         .filter_map(crate::modifiers::Entry::from_data)
                         .collect()
                 },
+                cost: own_value(a, "Cost"),
+                min_turns: own_value(a, "MinTurn"),
             })
             .collect();
         applications.sort_by_key(|a| map_key(&a.id));
@@ -360,6 +373,16 @@ fn set_slider(sliders: &mut [u8], locked: &[bool], i: usize, v: u8) {
 }
 
 impl Research {
+    /// Whether the empire knows the technology with this `Type_ID`.
+    pub fn knows(&self, rules: &ResearchRules, id: &str) -> bool {
+        rules.applications.iter().zip(&self.apps).any(|(a, app)| {
+            a.id == id
+                && app
+                    .project
+                    .is_some_and(|p| p.state == crate::projects::state::COMPLETE)
+        })
+    }
+
     /// A new empire's research (`0x55a610`, then the fields opening in
     /// `0x55b6a0`, then the first split at game start).
     pub fn new(rules: &ResearchRules) -> Self {

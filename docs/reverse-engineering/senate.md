@@ -1,0 +1,203 @@
+# The Orion Senate
+
+Plan item 5.4. The senate is one global object at `0x9593e4`; the
+functions that use it are at `0x5c0a00` to `0x5c6500`. The port is in
+`crates/moo3-sim/src/senate.rs`, its tables in
+`crates/moo3-data/src/rules/senate.rs`.
+
+## Pass 51: seats, votes, bills, laws and the presidency
+
+### Tables (`OrionSenate.txt`, loaded by `0x5c52a0`, by position)
+
+* `OrionProposals`, 13 rows of `0x48` bytes at senate `+0x18`: `ID`
+  (`+0x00`), the text columns, then `ProposeMods` (`+0x38`), `SecondMods`
+  (`+0x3c`), `VoteMods` (`+0x40`) and `VoteAgainst` (`+0x44`).
+* `Orion Senate Laws`, 25 rows of `0x48` bytes at `+0x0c`: `ID`, text,
+  `Duration` (`+0x40`, a byte; -1 rolls the dice), `Duration Dice`
+  (`+0x41`), `Duration Die Size` (`+0x42`), `Modifiers` (`+0x44`).
+* `Punishment Lottery`, 7 values at `+0x1c`: the AI's weights for the
+  punishments, in the order of the bits below.
+* `VoteParams`: `New Orions` then `Everyone Else`, five numbers each
+  (`0x959444` to `0x959468`).
+
+### The senate object
+
+| Offset | Global | What |
+|---|---|---|
+| `+0x00` | `0x9593e4` | open (set by `0x5c1000`) |
+| `+0x08`, `+0x0c` | `0x9593ec`, `0x9593f0` | per empire: seat, votes (8 bytes each) |
+| `+0x18`, `+0x1c` | `0x9593fc`, `0x959400` | bills before the senate |
+| `+0x24`, `+0x28` | `0x959408`, `0x95940c` | laws in force |
+| `+0x2e` | `0x959412` | turns a bill is voted on (3) |
+| `+0x34`, `+0x38` | `0x959418`, `0x95941c` | per empire: punishment bits |
+| `+0x3c` | `0x959420` | turns until the senate puts a law forward (1 at start) |
+| `+0x40` | `0x959424` | election under way; also read by `0x5c0ff0` (see stage 1 below) |
+| `+0x48`, `+0x4c` | `0x95942c`, `0x959430` | per empire: its presidential ballot (-1 none); after a count, each leader's share in percent |
+| `+0x50` | `0x959434` | president (0, the New Orions, at start) |
+| `+0x54` | `0x959438` | turns until the next election (20) |
+| `+0x58`, `+0x5c` | | the two members with the most votes |
+
+Seats (`0x5c0c40`; `0x5c0ed0` sets one, `0x5c23f0` the raw value): -1
+none, 0 an observer (readmitted), 1 a member, 2 the New Orions. Giving a
+seat to an empire that had none (`0x5c0ed0`, senate open) makes contact
+(`0x5bd720`, level 1) between it and every empire with a seat. Only seats
+above 0 can propose, second and vote (`0x5c1750`).
+
+Punishment bits (`0x918d20`, bit `1 << n`): 0 sanctions, 1 embargo, 2
+membership reduction, 3 diplomatic isolation, 4 expulsion, 5 limited war,
+6 total war. `0x5c1850` sets one, `0x5c18d0` clears one, `0x5c1950`
+clears them all, `0x5c2420` tests one.
+
+### Who sits in it
+
+At galaxy creation (`0x405260`) the New Orions take seat 2. Every other
+empire goes by its race's `RaceSenateMember` pick (`_Senate`, byte `+5`
+of the race-pick record from `0x6ca730`): 2 yes, 1 no, else a coin toss
+on the setup generator (`rng[0, 2) != 0`). The members get seat 1 and go
+to the inner group of starting positions, the rest to the outer (see
+`galaxy-generation.md`, step 3, which this corrects: the byte is the
+senate pick, and every shipped race picks random except the Ithkul,
+who pick no). An empire with no home loses its seat. When the game is
+made (`0x4c62d0` calls `0x5c1000`), the senate opens: every member makes
+contact with every other; the election is 20 turns off, the president is
+the New Orions, a law comes forward after one turn and ballots are
+empty.
+
+Every empire's contact pass (`0x67b3b0`) keeps two empires with seats in
+contact whatever they have seen. An empire that dies (`0x4ae1b0` calls
+`0x5c0670`) loses its seat.
+
+### The senate's turn (`0x5c21e0`)
+
+The first step of the diplomacy turn (`0x5be770`, at the end of ageing
+the galaxy), before every relation's turn:
+
+1. **Laws age** (`0x5c2a00`): each law's turns (`+0xa4`) go down by one
+   (`0x5c4210`, not below 0); a law at 0 is removed.
+2. **Trade** (`0x5c2230`): over every seat above -1, a sanctioned
+   empire counts a half, an embargoed one nothing, any other 1. The
+   total is squared. Every empire with a seat earns that (half for an
+   observer) times the product of its `OSTradAU` modifiers (`0x418440`):
+   the whole part to the treasury (slot 276, `+0x9c`) and to `+0x338`
+   (slot 304); half of it to this turn's research (slot 307, `+0x110`
+   and `+0x13c`).
+3. **Votes** (`0x5c27f0`): the New Orions get `Base + PerStar × stars
+   in the galaxy + PerSystem × their systems + PerPlanet × their planets
+   + PerPop × their population` from their row; every seat-1 member the
+   same from `Everyone Else`; everyone else 0. Systems and planets are
+   the lengths of the empire's lists (slots 182 and 181), population its
+   total (slot 19, kind 1), truncated.
+4. **Bills** (`0x5c37c0`): each bill moves on (`0x5c3c50`, below). One
+   that fails is deleted; one that passes takes effect (class slot 3) and,
+   if a law, gets its duration (`0x5c4320`) and joins the laws, else is
+   deleted.
+5. **Leaders** (`0x5c2610`): the two seats above 0 with the most votes,
+   in slot order, starting from -1. A vote count equal to both leaders'
+   is a three-way tie: a roll of 0 to 2 puts that empire in place 0 or 1
+   (2 leaves them). When the galaxy keeps rankings (`0x6b9cf0`), ties go
+   by rank (`0x6ba1b0`) instead; not ported.
+6. **Election**: while one is under way (`+0x40`), count it
+   (`0x5c34c0`); else (`0x5c24a0`) with the term at 0 or below start one
+   (the ballots are emptied), otherwise take a turn off the term.
+7. **A law** (`0x5c25c0`, not during an election): when the countdown is
+   below 1, the senate puts a law forward (`0x5c2e80`) and the countdown
+   is set to `rng[10, 23)`; otherwise it counts down.
+
+### A bill (`tOrionSenateBill`, `0xb8` bytes, `0x5c3aa0`)
+
+`+0x04` 1 for a proposal, 0 for a law; `+0x10` its id; `+0x18`
+proposer and `+0x19` seconder (`0xff` none); `+0x1c` stage; `+0x20` a
+vote per empire (2 against, 3 for); `+0xa0`, `+0xa2` the votes for and
+against when counted; `+0xa4` a law's turns; `+0xb0` the target empire
+(`0xff` none); `+0xb8` a membership proposal's seat or a lifting
+proposal's punishment.
+
+Each turn (`0x5c3c50`):
+
+* A bill whose target no longer exists is dropped.
+* Stage 0 (a member just proposed it): stage 1, and the target reacts to
+  the proposer with the row's `ProposeMods` (rolled with the game's
+  generator, `0x418960`, then applied by `0x5bec40` to the target's view
+  of the proposer, as any modifier on a relation; the dice are rolled
+  even when the two have no relation).
+* Stage 1: seconded, stage 2 and `SecondMods` towards the seconder;
+  not seconded, it fails (unless `0x5c0ff0` returns true; it returns
+  `+0x40`, which is 0 whenever bills are counted, so it always fails).
+* Stage 2 and on: the stage goes up; once it is 3 above 2 (three turns
+  of voting) the votes are counted: each empire's current votes go to
+  the side it voted, and the target reacts to each voter with
+  `VoteMods` or `VoteAgainst`. More for than against passes.
+
+Orders (made by `0x5c1d30`, `0x5c1e80`, `0x5c1f80` for the AI; read by
+`0x5c1750`, which checks the issuer's seat is above 0):
+
+* `0x25` propose (`0x5c3060`): a bill of the class for the id, at stage
+  0, with proposer and target.
+* `0x26` second: a bill (found by id and target, `0x5c1280`) at stage 1
+  with no seconder.
+* `0x27` vote: on a bill past stage 1 or seconded; a later vote replaces
+  an earlier one.
+* A presidential ballot (`0x5c1600`, from the empire's command slot 1):
+  any time; only an election's count reads it.
+
+The senate's own laws (`0x5c2e80`): a random row of the law table; if
+that law is not in force, a law bill with no proposer at stage 1 is
+added, so a member must second it by the next turn. Laws never have a
+target. Duration (`0x5c4320`): `Duration`, or when it is -1 the sum of
+`Duration Dice` rolls of 1 to `Duration Die Size`.
+
+### What passing does (class slot 3)
+
+| Class | Id | Effect on the target |
+|---|---|---|
+| `tMembershipProposal` | `OSPFLMBR` | seat `+0xb8` (1) |
+| `tCommendation` | `OSPCOMND` | all punishments lifted |
+| `tCondemnation` | `OSPCONDM` | slot 325 marks it (`+0x348` the turn, `+0x34c` the proposer); nothing found reads the mark |
+| `tEconomicSanctions` | `OSPECSAN` | bit 0 |
+| `tEconomicEmbargo` | `OSPECEMB` | bit 1 |
+| `tMembershipReduction` | `OSPMREDC` (no row) | seat -1 (it looks the seat up and drops the result), bit 2 |
+| `tDiplomaticIsolation` | `OSPDIPIS` | bit 3 |
+| `tSenateExpulsion` | `OSPEXSEN` | seat -1, bit 4 |
+| `tDeclareLimitedWar` | `OSPLIMWR` | bit 5 |
+| `tDeclareTotalWar` | `OSPTOTWR` | seat -1, bit 6 |
+| `tCeasePunishment` | `OSPCSECS`, `OSPCSECE`, `OSPCSRDC` (no row), `OSPCSLWR`, `OSPCSTWR` | clears its bit; lifting the embargo sets sanctions; lifting the reduction raises the seat (-1 to 0, 0 to 1; the New Orions to 2) |
+
+Only the senate's trade reads sanctions and embargoes; the other bits
+are read by the AI and the interface (and copied to the interface's list
+by `0x5c1430`).
+
+### Laws in force (`0x5c2a70`)
+
+Run by `0x4ac140`, after the orders and at the start of ageing. For
+every empire with a seat and every law whose target it is not: if the
+empire does not ignore the law (slot 323, a map at `+0x6b8`), the law's
+`Modifiers` go to the empire through an `EvEmpMod` event; if it ignores
+it, every other empire with a seat takes `CasusBel += -5` (tag
+`IgnorLaw`) against it.
+
+### The election (`0x5c34c0`)
+
+Over the seats above 0: each one's votes count for the leader it chose
+(if it chose one of the two), and all of them count in the total. The
+ballots are then reset. A leader with more than half the total becomes
+president (the first leader checked first); otherwise the president
+stays. The shares in percent go to the ballot array for the interface;
+the term is set to 20 and the election ends. A president other than the
+New Orions is passed to `0x4ae400(president, 2)`: when the game's
+victory settings include it, the president wins the game (plan 5.7).
+
+### What the port does
+
+The senate, its seats, votes, trade, bills, laws, punishments, leaders
+and elections as above, run first in the diplomacy turn, with the orders
+`SenatePropose`, `SenateSecond`, `SenateVote` and `SenateBallot`. Laws'
+modifiers are added to every seated empire's (`Empire::law_effects`) at
+the start of the empire phases. Members come from the starting
+positions' inner group and make contact at game start.
+
+Not ported: the New Orions (no empire 0 yet, plan 5.6), so their seat,
+votes and starting presidency; ties settled by ranking; ignoring a law;
+the condemnation mark; the diplomatic victory (5.7); the AI's proposals,
+seconds, votes and ballots (5.8, `0x621af0` to `0x622840`, with the
+lottery and `OSMayILB`, `OSMembLB`); races' own senate picks (setups
+still default to the coin toss).
