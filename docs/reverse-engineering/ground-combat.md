@@ -307,6 +307,42 @@ lost under `n + 4`, else it stops running.
 Ported as `ground::ground_round`, `fight_ground_battle`, `Fighter` and
 `Tally`, with the stats given by the caller.
 
+## After the rounds (pass 33)
+
+`0x5978a0` wraps the battle up:
+
+1. both sides rally (`0x597850`, attackers first): each unit runs
+   `0x59f000` with odds 5, or 6 when one side's flag (`+0x260`,
+   `+0x264`) is set, or 8 when both are; units it drops leave;
+2. the attacker's result (`+0xa0`, the defender's `+0x190` is its
+   negative): -99 when no attacker is left or it planned `A_S`, 99 when
+   no defender is left or it planned `D_S`; otherwise a score of
+   * the `StrengthRatio` heading for attacker strength x 100 / defender
+     strength (strength: the sum of each unit's `Strength` with the
+     battlefield, `0x595460`), taking the heading of the last entry,
+     from the first, whose cell is still above the ratio;
+   * the `CasualtyRatio` heading likewise for (attacker wounds + 1) x
+     100 / (defender wounds + 1), with "at or above";
+   * plus 1 when `+0x268` is set, else minus 1;
+   * plus both plans' `AAC` and a roll of `[0, 10)`;
+
+   and the result is the cell of the first `AdvanceAfterCombat` heading
+   at or above the score, else the last cell (positive: regions the
+   attacker takes);
+3. the winner of any regions takes them (`0x59afd0`): all it lacks if
+   that is no more than the count, else outward from the battlefield
+   region (`+0x270`), after then before it;
+4. a side left owning no region loses outright (-99 or 99);
+5. then the report ("You have gained [number] regions", "Your invasion
+   has failed", ...) for the local player.
+
+The three tables are (heading, cell) pairs read from `AdvanceAfterCombat.txt`
+by `0x58f000` (row `AttackerGains`) and `0x58f1d0` (row `Ratio`); a
+missing table or one with other than one row is a single (0, 0).
+
+Ported as `ground::finish_battle` and `transfer_regions`; the tables
+load into `GroundRules::advance`, `casualty_ratio` and `strength_ratio`.
+
 ## What a port needs first
 
 1. Ground units: unit types and their stats (from the tech tables),

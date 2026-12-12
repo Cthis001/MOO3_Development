@@ -403,4 +403,6 @@ fn ground_rules() {
     assert_eq!(g.plan_matrix.len(), 23);
     assert!(g.plan_matrix.iter().flatten().all(|&v| v == 100));
     assert!(g.plan_params.iter().flatten().all(|&v| v == 0));
+    assert_eq!(g.advance, vec![(0, 0)]);
+    assert_eq!(g.strength_ratio, vec![(0, 0)]);
 }

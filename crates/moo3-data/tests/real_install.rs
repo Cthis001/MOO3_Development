@@ -460,6 +460,11 @@ fn ground_rules_load() {
     assert_eq!(g.plan_matrix[0][0], 100);
     assert_eq!(g.plan_matrix[0][1], 30);
     assert_eq!(g.plan_matrix[2][1], 190);
+    // After combat: a 5-to-1 strength edge is the first ratio step, and
+    // a score of -4 or less gains the attacker two regions.
+    assert_eq!(g.strength_ratio[0], (-5, 500));
+    assert_eq!(g.casualty_ratio.len(), 11);
+    assert_eq!(g.advance[0], (-4, 2));
     // A massed assault takes four rounds.
     assert_eq!(g.plan_params[2][11], 4);
     for t in ["Armor Level", "Armor Material", "Combat Shields", "Weapons"] {

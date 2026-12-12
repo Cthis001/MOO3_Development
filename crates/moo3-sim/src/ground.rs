@@ -227,6 +227,7 @@ pub fn base_stat(
 mod param {
     pub const INITIATIVE: usize = 10;
     pub const ROUNDS: usize = 11;
+    pub const AAC: usize = 12;
 }
 
 /// The surrender plans (`A_S`, `D_S`): no rounds are fought.
@@ -311,6 +312,9 @@ pub struct Fighter {
     pub dead: bool,
     /// This round's initiative (`+0x44`).
     pub initiative: i64,
+    /// Its `Strength` with the battlefield (`0x59e7d0` stat 13), summed
+    /// for the strength ratio when the battle ends.
+    pub strength: i64,
 }
 
 /// What a side suffered (its battle record `+0x3c` to `+0x50`).
@@ -516,6 +520,105 @@ pub fn fight_ground_battle(
         round += 1;
     }
     opening
+}
+
+/// The planet is the attacker's (`+0xa0` = 99).
+pub const CONQUERED: i64 = 99;
+/// The invasion is thrown off (-99).
+pub const REPULSED: i64 = -99;
+
+/// After the rounds (`0x5978a0`), every unit rallies (`Fighter::rally`)
+/// with odds of 5, 6 when one side's flag is set and 8 when both are;
+/// those lost or out leave. Returns the attacker's result: regions it
+/// gains (negative: loses), [`CONQUERED`] or [`REPULSED`].
+///
+/// With no attackers left, or the attacker surrendering, it is
+/// repulsed; with no defenders, or the defender surrendering, the planet
+/// falls. Otherwise the score is the `StrengthRatio` heading for the
+/// attacker's strength over the defender's (in percent), plus the
+/// `CasualtyRatio` heading for the attacker's wounds over the
+/// defender's (each plus one, in percent), plus 1 if `attacker_first`
+/// (else minus 1), plus both plans' `AAC`, plus a roll of `[0, 10)`; the
+/// first `AdvanceAfterCombat` heading at or above it gives the regions,
+/// else the last cell.
+pub fn finish_battle(
+    rules: &moo3_data::rules::GroundRules,
+    plans: [usize; 2],
+    opening: &Opening,
+    extra: [bool; 2],
+    sides: &mut [Vec<Fighter>; 2],
+    tallies: &mut [Tally; 2],
+    rng: &mut GameRng,
+) -> i64 {
+    let odds = match extra {
+        [true, true] => 8,
+        [true, false] | [false, true] => 6,
+        [false, false] => 5,
+    };
+    for (side, tally) in sides.iter_mut().zip(tallies.iter_mut()) {
+        side.retain_mut(|u| u.rally(odds, tally, rng));
+    }
+    if sides[0].is_empty() || plans[0] == ATTACKER_SURRENDERS {
+        return REPULSED;
+    }
+    if sides[1].is_empty() || plans[1] == DEFENDER_SURRENDERS {
+        return CONQUERED;
+    }
+    let strength = |s: &[Fighter]| s.iter().map(|u| u.strength).sum::<i64>().max(0);
+    let (att, def) = (strength(&sides[0]), strength(&sides[1]));
+    // The original divides unsigned and would fault on a defender with no
+    // strength; count that as no limit.
+    let ratio = (att * 100).checked_div(def).unwrap_or(i64::MAX);
+    let mut score = heading_while(&rules.strength_ratio, |thr| ratio < thr);
+    let wounds = |t: &Tally| i64::from(t.wounded);
+    let casualties = (wounds(&tallies[0]) + 1) * 100 / (wounds(&tallies[1]) + 1);
+    score += heading_while(&rules.casualty_ratio, |thr| casualties <= thr);
+    score += if opening.attacker_first { 1 } else { -1 };
+    let aac = |plan: usize| rules.plan_params.get(plan).map_or(0, |r| r[param::AAC]);
+    score += aac(plans[1]) + aac(plans[0]);
+    score += rng.range_i64(0, 10);
+    rules
+        .advance
+        .iter()
+        .find(|&&(head, _)| score <= head)
+        .or(rules.advance.last())
+        .map_or(0, |&(_, gain)| gain)
+}
+
+/// The heading of the last entry, walking from the first, whose
+/// threshold still holds; the first heading if none does.
+fn heading_while(table: &[(i64, i64)], holds: impl Fn(i64) -> bool) -> i64 {
+    let mut v = table.first().map_or(0, |e| e.0);
+    for &(head, thr) in table {
+        if !holds(thr) {
+            break;
+        }
+        v = head;
+    }
+    v
+}
+
+/// Hand `count` regions to `winner` (`0x59afd0`). If it would take all
+/// it lacks, it takes them all; otherwise it takes them outward from the
+/// battlefield region `start`, alternately after and before it.
+pub fn transfer_regions(owners: &mut [u8], winner: u8, count: usize, start: usize) {
+    let n = owners.len();
+    if owners.iter().filter(|&&o| o != winner).count() <= count {
+        owners.iter_mut().for_each(|o| *o = winner);
+        return;
+    }
+    let mut taken = 0;
+    for k in 0..n {
+        for i in [(start + k) % n, (start + n - k % n) % n] {
+            if owners[i] != winner {
+                owners[i] = winner;
+                taken += 1;
+                if taken == count {
+                    return;
+                }
+            }
+        }
+    }
 }
 
 /// Region unrest state 4: in revolt (see [`crate::system::Region`]).
@@ -848,6 +951,91 @@ mod tests {
         assert!(sides[1].is_empty());
         assert_eq!(tallies[1].killed, 2);
         assert_eq!(sides[0].len(), 1);
+    }
+
+    fn after_rules() -> moo3_data::rules::GroundRules {
+        moo3_data::rules::GroundRules {
+            plan_matrix: vec![[100; 23]; 23],
+            plan_params: vec![[0; 14]; 46],
+            advance: vec![(-2, 2), (0, 1), (2, 0), (4, -1)],
+            casualty_ratio: vec![(2, 300), (1, 150), (0, 67), (-1, 0)],
+            strength_ratio: vec![(-2, 300), (-1, 150), (0, 67), (1, 0)],
+            ..Default::default()
+        }
+    }
+
+    #[test]
+    fn a_battle_scores_its_ground() {
+        let rules = after_rules();
+        let opening = Opening {
+            attacker_share: 100,
+            defender_share: 100,
+            rounds: 1,
+            attacker_first: false,
+        };
+        let unit = |strength| Fighter {
+            strength,
+            ..Default::default()
+        };
+        let mut tallies = [Tally::default(); 2];
+        let mut rng = GameRng::new(4);
+        // Gone or surrendering sides decide it.
+        let mut sides = [vec![], vec![unit(1)]];
+        assert_eq!(
+            finish_battle(
+                &rules,
+                [2, 25],
+                &opening,
+                [false; 2],
+                &mut sides,
+                &mut tallies,
+                &mut rng
+            ),
+            REPULSED
+        );
+        let mut sides = [vec![unit(1)], vec![unit(1)]];
+        assert_eq!(
+            finish_battle(
+                &rules,
+                [2, 24],
+                &opening,
+                [false; 2],
+                &mut sides,
+                &mut tallies,
+                &mut rng
+            ),
+            CONQUERED
+        );
+        // Four times as strong (-2), even losses (1), not first (-1):
+        // -2 plus a roll of 0 to 9, so anything from 2 regions gained to
+        // 1 lost.
+        for _ in 0..50 {
+            let mut sides = [vec![unit(4)], vec![unit(1)]];
+            let r = finish_battle(
+                &rules,
+                [2, 25],
+                &opening,
+                [false; 2],
+                &mut sides,
+                &mut tallies,
+                &mut rng,
+            );
+            assert!((-1..=2).contains(&r), "{r}");
+        }
+        assert_eq!(heading_while(&rules.strength_ratio, |t| 400 < t), -2);
+        assert_eq!(heading_while(&rules.strength_ratio, |t| 100 < t), -1);
+        assert_eq!(heading_while(&rules.casualty_ratio, |t| 100 <= t), 1);
+    }
+
+    #[test]
+    fn regions_change_hands_outward() {
+        let mut owners = [1, 1, 1, 1, 1];
+        transfer_regions(&mut owners, 2, 2, 3);
+        assert_eq!(owners, [1, 1, 1, 2, 2]);
+        transfer_regions(&mut owners, 2, 1, 3);
+        assert_eq!(owners, [1, 1, 2, 2, 2]);
+        transfer_regions(&mut owners, 2, 2, 0);
+        assert_eq!(owners, [2; 5]);
     }
 
     #[test]

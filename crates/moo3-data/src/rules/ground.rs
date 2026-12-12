@@ -14,6 +14,7 @@ pub const GROUND_FILE: &str = "GroundCombat";
 pub const ARMY_SIZE_FILE: &str = "GCArmySize";
 pub const PLAN_FILE: &str = "BattlePlan";
 pub const BONUS_FILE: &str = "bonustables";
+pub const ADVANCE_FILE: &str = "AdvanceAfterCombat";
 
 /// Battle plans by the original's index (`0x58da30`): attacker plans
 /// 0 to 22, defender plans 23 to 45.
@@ -154,6 +155,40 @@ pub struct GroundRules {
     /// `bonustables.txt` `MiscParams` by plan ([`PLANS`]) and column
     /// ([`PLAN_PARAMS`]); 0 where a row or cell is missing (`0x58df70`).
     pub plan_params: Vec<[i64; 14]>,
+    /// `AdvanceAfterCombat.txt`: (heading, cell) pairs of the one-row
+    /// tables `AdvanceAfterCombat` (row `AttackerGains`), `CasualtyRatio`
+    /// and `StrengthRatio` (row `Ratio`), as `0x58f000` / `0x58f1d0` read
+    /// them. A missing table, or one without exactly one such row, is a
+    /// single `(0, 0)`.
+    pub advance: Vec<(i64, i64)>,
+    pub casualty_ratio: Vec<(i64, i64)>,
+    pub strength_ratio: Vec<(i64, i64)>,
+}
+
+fn pair_table(set: &RuleSet, table: &str, row: &str) -> Vec<(i64, i64)> {
+    let pairs = set
+        .sheet(ADVANCE_FILE)
+        .and_then(|s| s.table(table))
+        .and_then(|t| {
+            if t.rows.len() != 1 {
+                return None;
+            }
+            let r = t.row(row)?;
+            Some(
+                t.columns
+                    .iter()
+                    .enumerate()
+                    .map(|(c, h)| {
+                        let head = h.trim().parse::<i64>().unwrap_or(0);
+                        (head, r.cell(c).and_then(|v| v.as_i64()).unwrap_or(0))
+                    })
+                    .collect::<Vec<_>>(),
+            )
+        });
+    match pairs {
+        Some(p) if !p.is_empty() => p,
+        _ => vec![(0, 0)],
+    }
 }
 
 impl GroundRules {
@@ -290,5 +325,8 @@ pub fn load(set: &RuleSet) -> Result<GroundRules> {
         troop_ratios,
         plan_matrix,
         plan_params,
+        advance: pair_table(set, "AdvanceAfterCombat", "AttackerGains"),
+        casualty_ratio: pair_table(set, "CasualtyRatio", "Ratio"),
+        strength_ratio: pair_table(set, "StrengthRatio", "Ratio"),
     })
 }
