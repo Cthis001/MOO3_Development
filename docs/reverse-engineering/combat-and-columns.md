@@ -244,6 +244,60 @@ missiles and fighters in flight, `tSCD_*` events). The multiplayer
 design ships auto-resolve first; how closely it can follow the original
 depends on decoding the round loop below.
 
+## Weapon fire (pass 12)
+
+**Stat indexes.** `0x5a73c0` turns a column tag into a stat index:
+`FireDlay` 0, `Multfire` 1, `NearDamg` 2, `FarDamag` 3, `DmgDisSt` 4,
+`DmgDisEn` 5, `DmgDelta` 6, `MaxAccry` 7, `AccDisSt` 8, `AccDisEn` 9,
+`SystCost` 10, `UniSpace` 11, `ShldPen` 12, `ArmrPier` 13, anything else
+15. `0x5a6f90` reads stat `i` of weapon `n` from a table of 17 fixed-point
+values a weapon (indexes above 14 give zero). Its callers are the AI's
+tech evaluation (`0x656620`) and the combat ship builder (`0x520260`,
+`0x520e80`).
+
+**Combat ships.** `0x520260` builds a ship's combat object from its
+design: one component each for armor (`tSC_Armor`) and hull
+(`tSC_Hull`), then one for each missile rack, shield generator, fighter
+bay and weapon mount (`tSC_Weapon`, one per mount), numbered in order.
+Ship modifiers in the design's other parts multiply the hull's
+offensive and defensive targeting ranges (`OffTgtRg`, `DefTgtRg`) and
+its near damage, far damage and accuracy.
+
+**Firing** is the weapon component's query handler (`0x53f890`), case
+4. The fire-weapons query carries the distance (a value times a scale),
+an accuracy modifier, near and far damage modifiers, and a setting at
+`+0xa0`:
+
+1. The weapon's next fire time becomes now plus the fire delay times 100.
+2. If the setting is 0, both fall-off ends are doubled. If it is 2 or
+   more, accuracy is multiplied by 0.7 (a float constant).
+3. Accuracy is the weapon's maximum times the modifier. The chance to
+   hit is that up to the accuracy fall-off start, nothing from the end,
+   and a straight line between. It is turned into thousandths,
+   truncated.
+4. Damage is near damage times its modifier up to the damage fall-off
+   start, far damage times its modifier from the end, and a straight
+   line between the plain near and far values. The modifiers do not
+   apply in between, which looks like an oversight in the original; the
+   port keeps it.
+5. One roll from 0 to 999 per shot (`Multfire`): under the chance is a
+   hit. The handler then sends the target a hit record: the damage, three
+   more stats of the weapon, a value from stat 14, and the hits and
+   misses.
+
+Case 3 is the ready-to-fire check (the clock has passed the next fire
+time), case 5 the AI's damage estimate over a run of distances (chance
+times shots over fire delay times damage, with the damage modifiers
+applied at every distance), and case 7 adds the near damage to a total.
+
+`moo3_sim::combat` ports this: `hit_chance`, `damage`, `fire`,
+`next_fire` and `damage_rate`.
+
+Still open: which stats the three values in the hit record are (most
+likely shield penetration, armor piercing and one more), what the
+setting at `+0xa0` stands for, and where the distance and modifiers
+come from (the coordinator, positions and maneuvering).
+
 ## Open items
 
 - The shield soak formula: which of the hit's factors are weapon-type
