@@ -1237,3 +1237,74 @@ fn real_ground_unit_techs() {
         assert!(hits(level, unit::BATTLEOID) > hits(level, unit::INFANTRY));
     }
 }
+
+/// Real tables: armor and battleoids against militia take ground far
+/// more often than not, and a battle is the same for the same seed.
+#[test]
+fn real_ground_battle() {
+    use moo3_sim::ground::{fight_invasion, unit, Force, UnitRows, CONQUERED, REPULSED};
+    let Some(install) = moo3_data::Install::from_env() else {
+        eprintln!("skipped: set MOO3_INSTALL_DIR to a Master of Orion 3 install to run");
+        return;
+    };
+    let g = install.unwrap().rules().unwrap().game_rules().unwrap();
+    let rules = &g.ground;
+    let race = rules.race_modifiers[0].first().copied();
+    let of = |kind, level| UnitRows {
+        kind,
+        level,
+        ..Default::default()
+    };
+    let invader = Force {
+        empire: 1,
+        units: [unit::ARMOR, unit::BATTLEOID, unit::ARMOR, unit::BATTLEOID]
+            .iter()
+            .map(|&k| of(k, 3))
+            .collect(),
+        race,
+        planet_rating: 2,
+        ..Default::default()
+    };
+    let defender = Force {
+        empire: 2,
+        units: vec![of(unit::MILITIA, 0); 2],
+        race,
+        planet_rating: 2,
+        ..Default::default()
+    };
+    let terrain = [0, 1, 2, 0, 1, 2];
+    let mut gained = 0;
+    for seed in 0..40 {
+        let mut owners = [2; 6];
+        let mut rng = moo3_core::GameRng::new(seed);
+        let o = fight_invasion(
+            rules,
+            [&invader, &defender],
+            &mut owners,
+            &terrain,
+            2,
+            [false; 2],
+            &mut rng,
+        );
+        assert!(
+            o.result == CONQUERED || o.result == REPULSED || o.result.abs() <= 2,
+            "{}",
+            o.result
+        );
+        gained += usize::from(o.result > 0);
+    }
+    assert!(gained > 20, "{gained}");
+    let run = || {
+        let mut owners = [2; 6];
+        fight_invasion(
+            rules,
+            [&invader, &defender],
+            &mut owners,
+            &terrain,
+            2,
+            [false; 2],
+            &mut moo3_core::GameRng::new(9),
+        )
+    };
+    assert_eq!(run(), run());
+}
