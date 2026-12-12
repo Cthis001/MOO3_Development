@@ -522,6 +522,82 @@ pub fn fight_ground_battle(
     opening
 }
 
+/// Where a battle is fought, as the battle object holds it: the
+/// battleground column (`+0x40`: 6 to 9, else none), the terrain column
+/// (`+0x3c`: 10 to 12) and the gravity column (`+0x44`: 0 to 4) of
+/// `gcRaceModifiers`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct Battlefield {
+    pub battleground: usize,
+    pub terrain: usize,
+    pub gravity: usize,
+}
+
+/// A unit's stat on the battlefield (`0x59e7d0`): `base` ([`base_stat`])
+/// plus four rows chosen by how its species rates the place (`unit`
+/// gives its type and species rows). Its unit type's `RaceTable` (0 to 2) picks a `RaceModifiers` table, its species
+/// row (`+0x34`) a row of it, and the battleground, terrain and gravity
+/// columns give ratings 0 to 5, which are rows of the battleground's own
+/// table (none when there is no battleground), `Terrain` and `Gravity`.
+/// The fourth row, of `Environment`, is how well the planet suits the
+/// species (the planet's rating, less 2, at least 0), one better when
+/// the unit has `NegNBCEnv` (`shielded`). A unit not in a battle gets
+/// another bonus instead (not ported).
+pub fn field_stat(
+    rules: &moo3_data::rules::GroundRules,
+    base: i64,
+    stat: usize,
+    unit: &UnitRows,
+    field: &Battlefield,
+    planet_rating: i64,
+    shielded: bool,
+) -> i64 {
+    use moo3_data::rules::ground::{BATTLEGROUNDS, FIRST_BATTLEGROUND};
+    if stat >= 18 {
+        return 0;
+    }
+    let cell = |table: &str, row: i64| {
+        usize::try_from(row)
+            .ok()
+            .and_then(|row| rules.table(table).and_then(|t| t.rows.get(row)))
+            .map_or(0, |r| fixed_from_f64(r.stats[stat]).trunc())
+    };
+    // A race table other than 0 to 2, or a species past the table's
+    // end, rates everything 0 (Green0).
+    let rating = |col: usize| {
+        usize::try_from(race_table_of(rules, unit.kind))
+            .ok()
+            .and_then(|t| rules.race_modifiers.get(t))
+            .and_then(|t| t.get(unit.species))
+            .and_then(|r| r.get(col))
+            .copied()
+            .unwrap_or(0)
+    };
+    let mut v = base;
+    if let Some(table) = field
+        .battleground
+        .checked_sub(FIRST_BATTLEGROUND)
+        .and_then(|i| BATTLEGROUNDS.get(i))
+    {
+        v += cell(table, rating(field.battleground));
+    }
+    v += cell("Terrain", rating(field.terrain));
+    v += cell("Gravity", rating(field.gravity));
+    let mut env = (planet_rating - 2).max(0);
+    if shielded && env != 0 {
+        env -= 1;
+    }
+    v + cell("Environment", env)
+}
+
+fn race_table_of(rules: &moo3_data::rules::GroundRules, kind: usize) -> i64 {
+    use moo3_data::rules::ground::stat as s;
+    rules
+        .table("UnitTypes")
+        .and_then(|t| t.rows.get(kind))
+        .map_or(0, |r| fixed_from_f64(r.stats[s::RACE_TABLE]).trunc())
+}
+
 /// What a unit's side brings to its battle stats (the side's battle
 /// record, unit `+4`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -1155,6 +1231,77 @@ mod tests {
         // Evade gets no support, and hits nothing at all.
         assert_eq!(battle_stat(&rules, 20, stat::EVADE, &side, &foe, true), 30);
         assert_eq!(battle_stat(&rules, 20, stat::HITS, &side, &foe, false), 20);
+    }
+
+    #[test]
+    fn the_battlefield_adds_rows_by_rating() {
+        use moo3_data::rules::ground::{stat, GroundRow, GroundTable};
+        let table = |name: &str, per_row: [f64; 6]| GroundTable {
+            name: name.into(),
+            rows: per_row
+                .iter()
+                .map(|&v| {
+                    let mut stats = [0.0; 18];
+                    stats[stat::ACCURACY] = v;
+                    GroundRow {
+                        stats,
+                        ..Default::default()
+                    }
+                })
+                .collect(),
+        };
+        let mut kind = GroundRow::default();
+        kind.stats[stat::RACE_TABLE] = 1.0;
+        let mut row = [0; 22];
+        row[7] = 1; // Surface: Green1
+        row[11] = 4; // Broken: Red4
+        row[2] = 2; // Middle-G: Yellow2
+        let rules = moo3_data::rules::GroundRules {
+            tables: vec![
+                GroundTable {
+                    name: "UnitTypes".into(),
+                    rows: vec![GroundRow::default(), kind],
+                },
+                table("Surface", [10.0, 8.0, 6.0, 4.0, 2.0, 0.0]),
+                table("Terrain", [5.0, 4.0, 3.0, 2.0, 1.0, 0.0]),
+                table("Gravity", [50.0, 40.0, 30.0, 20.0, 10.0, 0.0]),
+                table("Environment", [500.0, 400.0, 300.0, 200.0, 100.0, 0.0]),
+            ],
+            race_modifiers: [vec![], vec![[0; 22], row], vec![]],
+            ..Default::default()
+        };
+        let armor = UnitRows {
+            kind: 1,
+            species: 1,
+            ..Default::default()
+        };
+        let infantry = UnitRows { kind: 0, ..armor };
+        let field = Battlefield {
+            battleground: 7,
+            terrain: 11,
+            gravity: 2,
+        };
+        // 1 + Surface Green1 (8) + Terrain Red4 (1) + Gravity Yellow2 (30)
+        // + Environment row 3 - 2 = 1 (400).
+        assert_eq!(
+            field_stat(&rules, 1, stat::ACCURACY, &armor, &field, 3, false),
+            440
+        );
+        // Shielded: one row better.
+        assert_eq!(
+            field_stat(&rules, 1, stat::ACCURACY, &armor, &field, 3, true),
+            540
+        );
+        // No battleground; unit type 0 uses RaceModifiers0, which is empty:
+        // every rating is 0.
+        let open = Battlefield {
+            battleground: 0,
+            ..field
+        };
+        assert_eq!(
+            field_stat(&rules, 0, stat::ACCURACY, &infantry, &open, 0, false),
+            555
+        );
     }
 
     #[test]

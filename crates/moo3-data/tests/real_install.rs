@@ -465,6 +465,17 @@ fn ground_rules_load() {
     assert_eq!(g.strength_ratio[0], (-5, 500));
     assert_eq!(g.casualty_ratio.len(), 11);
     assert_eq!(g.advance[0], (-4, 2));
+    // Three race tables, one row per species; the first species prefers
+    // the surface (column 7) and rates it Green0.
+    use moo3_data::rules::ground::RACE_COLUMNS;
+    for t in &g.race_modifiers {
+        assert!(t.len() > 10);
+    }
+    let first = g.race_modifiers[0][0];
+    assert_eq!(first[5], 7);
+    assert_eq!(first[7], 0);
+    assert!(first[..5].iter().all(|&r| (0..6).contains(&r)));
+    assert_eq!(RACE_COLUMNS[21], "VerticalEnv");
     // A massed assault takes four rounds.
     assert_eq!(g.plan_params[2][11], 4);
     for t in ["Armor Level", "Armor Material", "Combat Shields", "Weapons"] {

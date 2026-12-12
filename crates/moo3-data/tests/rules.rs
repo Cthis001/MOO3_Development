@@ -405,4 +405,5 @@ fn ground_rules() {
     assert!(g.plan_params.iter().flatten().all(|&v| v == 0));
     assert_eq!(g.advance, vec![(0, 0)]);
     assert_eq!(g.strength_ratio, vec![(0, 0)]);
+    assert!(g.race_modifiers.iter().all(|t| t.is_empty()));
 }

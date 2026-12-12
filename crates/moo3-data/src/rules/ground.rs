@@ -15,6 +15,45 @@ pub const ARMY_SIZE_FILE: &str = "GCArmySize";
 pub const PLAN_FILE: &str = "BattlePlan";
 pub const BONUS_FILE: &str = "bonustables";
 pub const ADVANCE_FILE: &str = "AdvanceAfterCombat";
+pub const RACE_FILE: &str = "gcRaceModifiers";
+
+/// `gcRaceModifiers` columns by the original's index (`0x58e1b0`):
+/// gravity 0 to 4, the preferred battleground 5, battlegrounds 6 to 9,
+/// terrain 10 to 12, hostile life 13 to 20, `VerticalEnv` 21.
+pub const RACE_COLUMNS: [&str; 22] = [
+    "Zero-G",
+    "Low-G",
+    "Middle-G",
+    "High-G",
+    "Crushing-G",
+    "BG_Pref",
+    "Atmospheric",
+    "Surface",
+    "Underwater",
+    "Underground",
+    "Plain",
+    "Broken",
+    "Mountain",
+    "Hostile_Reg_Elm_Micro",
+    "Hostile_Reg_Elm_Insect",
+    "Hostile_Reg_Elm_Sm_Animal",
+    "Hostile_Reg_Elm_Lg_Animal",
+    "Hostile_Reg_Elm_Huge_Animal",
+    "Hostile_Reg_Elm_Flora",
+    "Hostile_Reg_Elm_Mineral",
+    "Hostile_Reg_Elm_Elemental",
+    "VerticalEnv",
+];
+
+/// Battleground columns of [`RACE_COLUMNS`], which also name the tables
+/// of the same name.
+pub const BATTLEGROUNDS: [&str; 4] = ["Atmospheric", "Surface", "Underwater", "Underground"];
+/// The first battleground column (`Atmospheric`).
+pub const FIRST_BATTLEGROUND: usize = 6;
+
+/// Rating words in `gcRaceModifiers` cells, by the value they stand for
+/// (`0x58e280`), which is also the row of the battlefield tables.
+const RATINGS: [&str; 6] = ["Green0", "Green1", "Yellow2", "Yellow3", "Red4", "Red5"];
 
 /// Battle plans by the original's index (`0x58da30`): attacker plans
 /// 0 to 22, defender plans 23 to 45.
@@ -163,6 +202,39 @@ pub struct GroundRules {
     pub advance: Vec<(i64, i64)>,
     pub casualty_ratio: Vec<(i64, i64)>,
     pub strength_ratio: Vec<(i64, i64)>,
+    /// `gcRaceModifiers.txt` tables `RaceModifiers0` to `RaceModifiers2`
+    /// (picked by a unit type's `RaceTable`), one row per species in file
+    /// order, a value per [`RACE_COLUMNS`] (`0x58e2c0`): ratings as 0 to
+    /// 5, `BG_Pref` as its battleground column (`Surface` when not
+    /// named), `VerticalEnv` 1 for `Yes`; anything else 0.
+    pub race_modifiers: [Vec<[i64; 22]>; 3],
+}
+
+fn race_table(set: &RuleSet, name: &str) -> Vec<[i64; 22]> {
+    let Some(t) = set.sheet(RACE_FILE).and_then(|s| s.table(name)) else {
+        return Vec::new();
+    };
+    let cols: Vec<Option<usize>> = RACE_COLUMNS.iter().map(|c| t.column(c)).collect();
+    t.rows
+        .iter()
+        .map(|r| {
+            let mut out = [0; 22];
+            for (i, (v, col)) in out.iter_mut().zip(&cols).enumerate() {
+                let Some(text) = col.and_then(|c| r.cell(c)).map(|c| c.as_str().trim()) else {
+                    continue;
+                };
+                *v = match i {
+                    5 => BATTLEGROUNDS
+                        .iter()
+                        .position(|&b| b == text)
+                        .map_or(7, |p| (FIRST_BATTLEGROUND + p) as i64),
+                    21 => i64::from(text == "Yes"),
+                    _ => RATINGS.iter().position(|&w| w == text).unwrap_or(0) as i64,
+                };
+            }
+            out
+        })
+        .collect()
 }
 
 fn pair_table(set: &RuleSet, table: &str, row: &str) -> Vec<(i64, i64)> {
@@ -328,5 +400,10 @@ pub fn load(set: &RuleSet) -> Result<GroundRules> {
         advance: pair_table(set, "AdvanceAfterCombat", "AttackerGains"),
         casualty_ratio: pair_table(set, "CasualtyRatio", "Ratio"),
         strength_ratio: pair_table(set, "StrengthRatio", "Ratio"),
+        race_modifiers: [
+            race_table(set, "RaceModifiers0"),
+            race_table(set, "RaceModifiers1"),
+            race_table(set, "RaceModifiers2"),
+        ],
     })
 }

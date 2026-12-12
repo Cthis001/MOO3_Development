@@ -358,6 +358,43 @@ What does count:
 
 Ported as `ground::battle_stat` and `BattleSide`.
 
+## The battlefield (pass 35)
+
+`0x59e7d0(stat)` is a unit's stat where it fights: its base stat
+(`0x59e690`) plus four rows, when it is in a battle. (Outside one it
+adds a value from its owner instead; not decoded.)
+
+`gcRaceModifiers.txt` loads (`0x58e2c0`) into three tables,
+`RaceModifiers0` to `RaceModifiers2` (`0x9c2a20`, `0x9c2a28`,
+`0x9c2a18`): one row per species in file order, 22 columns by the
+original's own order (`0x58e1b0`: `Zero-G` to `Crushing-G` 0 to 4,
+`BG_Pref` 5, `Atmospheric`, `Surface`, `Underwater`, `Underground` 6 to
+9, `Plain`, `Broken`, `Mountain` 10 to 12, the eight `Hostile_Reg_Elm_*`
+13 to 20, `VerticalEnv` 21). Cells are ratings `Green0` to `Red5` read as
+0 to 5 (anything else 0); `BG_Pref` is read as its battleground column
+(an unknown word counts as `Surface`, 7); `VerticalEnv` is 1 for `Yes`.
+
+The unit type's `RaceTable` (0 Infantry-like, 1 Armor-like, 2
+Battleoid) picks the table (another value: every rating 0) and the
+unit's species row (`+0x34`) the row. The battle object holds three
+columns: battleground `+0x40` (6 to 9, from the `BG_Pref` of the
+battlefield owner's species when the plans' `BG` sum is not 0), terrain
+`+0x3c` (10 to 12: the battlefield region's terrain plus 10) and gravity
+`+0x44` (0 to 4). Their ratings are rows of:
+
+* the battleground's own table (`Atmospheric` `0x9c2a60`, `Surface`
+  `0x9c7090`, `Underwater` `0x9c29f8`, `Underground` `0x97ad68`), when
+  there is a battleground;
+* `Terrain` (`0x9d8af8`);
+* `Gravity` (`0x9c2a48`);
+
+and a fourth row of `Environment` (`0x9c2460`) is the planet's rating
+for the species (planet vtable `+0x5c`) less 2, at least 0, and one
+better (less 1, not below 0) when the unit has `NegNBCEnv`.
+
+Ported as `ground::field_stat` and `Battlefield`; the tables load into
+`GroundRules::race_modifiers`.
+
 ## What a port needs first
 
 1. Ground units: unit types and their stats (from the tech tables),
