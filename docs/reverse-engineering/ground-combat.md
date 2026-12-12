@@ -572,6 +572,38 @@ Ported: `ground::GroundForce`, `Siege`, `place_force`, the forces on
 (the port also asks that the task force be at the planet's star, which
 the original's buttons and AI see to).
 
+## A battle's result on the planet (pass 40)
+
+The battle works on the planet itself. Regions are the planet's (slot
+`0x1c0` by index), each with its owner at `+8` (slot 100); handing them
+over (`0x59afd0`) calls the region's set-owner (slot `0x68`,
+`0x6bca90`), which also sets the region's unrest state: a region of the
+planet's owner taken by another empire becomes Subjugated (5, or 0 when
+it goes to nobody) and the planet is told (slot `0x420`); a region the
+owner takes back, or a subjugated one of the owner's, goes to Unrest2
+(2). A side left owning no region of the planet loses outright and is
+marked beaten (`0x595400`); then each side's forces are brought up to
+date (`0x5952b0`): units out of the battle leave their force, a beaten
+side's forces other than the militia disband, and losses go into an
+event against the other empire (`0x5becb0`). The battlefield region then
+takes collateral damage twice (region slot `0x100`, the bombardment
+routine above) from each side's strength.
+
+`tGroundCombatEvent` (vtable `0x914250`) is a side's battle orders: its
+handler (slot 11) is `0x59c6c0`, which takes the plan and flags and runs
+the battle once both sides have answered.
+
+Ported as `ground::fight_ground_battles`, the turn's ground combat
+step: each listed planet with a colony and another empire's forces has
+one battle (the owner's forces and militia against the last other
+empire's), regions change hands with those unrest states, survivors
+keep their wounds, a beaten side loses its forces there, and a conquest
+gives the planet to the attacker. Until regions carry their own owner
+the port keeps the region owners on the list entry (`Siege::held`). The
+planet's rating for a species is taken to be its climate class
+(`population::climate_class`, 0 to 7, less 2 in the battlefield
+table), a working guess.
+
 ## What a port needs first
 
 1. Ground units: unit types and their stats (from the tech tables),

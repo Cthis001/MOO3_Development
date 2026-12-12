@@ -717,14 +717,21 @@ fn a_colony_ship_settles_a_free_planet() {
     assert_eq!(s.advance(&[b]).rejected.len(), 1);
 }
 
-/// Troops aboard a task force land on a colony where it is: on another
-/// empire's colony that puts the planet on the ground battle list, and
-/// the task force disbands either way.
-#[test]
-fn troops_land_on_a_colony() {
-    use moo3_sim::ground::{GroundForce, Siege, Trooper};
-    use moo3_sim::{Command, CommandBuffer, Controller, EmpireSetup, GameState, Issuer};
-    let config = fleet_config();
+/// A game with two empires and one of the first empire's task forces
+/// moved to the second's home star carrying `units`; returns the state,
+/// the task force, a second (empty) one of the first empire there, the
+/// star and the homeworld's orbit.
+fn invasion_setup(
+    units: Vec<moo3_sim::ground::Trooper>,
+) -> (
+    moo3_sim::GameState,
+    moo3_core::TaskForceId,
+    moo3_core::TaskForceId,
+    moo3_core::StarId,
+    u8,
+) {
+    use moo3_sim::ground::GroundForce;
+    use moo3_sim::{Controller, EmpireSetup, GameState};
     let setups: Vec<_> = (0..2)
         .map(|i| EmpireSetup {
             name: format!("E{i}"),
@@ -737,7 +744,7 @@ fn troops_land_on_a_colony() {
             race: 0,
         })
         .collect();
-    let mut s = GameState::with_empires(5, &config, &setups);
+    let mut s = GameState::with_empires(5, &fleet_config(), &setups);
     let (me, them) = (s.empires[0].id, s.empires[1].id);
     let target = s.empires[1].home.unwrap();
     let orbit = s.galaxy.systems[target.0 as usize]
@@ -746,7 +753,7 @@ fn troops_land_on_a_colony() {
         .planets
         .iter()
         .find(|p| p.owner == Some(them))
-        .expect("their homeworld")
+        .unwrap()
         .orbit;
     let mine: Vec<_> = s
         .fleets
@@ -755,17 +762,25 @@ fn troops_land_on_a_colony() {
         .filter(|t| t.owner == me)
         .map(|t| t.id)
         .collect();
-    let (tf, empty) = (mine[0], mine[1]);
-    let force = GroundForce {
-        empire: me,
-        units: vec![Trooper::default(); 3],
-    };
-    for id in [tf, empty] {
+    for &id in &mine[..2] {
         let t = &mut s.fleets.task_forces[id.0 as usize];
         t.star = target;
         t.travel = None;
     }
-    s.fleets.task_forces[tf.0 as usize].troops = vec![force.clone()];
+    s.fleets.task_forces[mine[0].0 as usize].troops = vec![GroundForce { empire: me, units }];
+    (s, mine[0], mine[1], target, orbit)
+}
+
+/// Troops aboard a task force land on a colony where it is, and the task
+/// force disbands. On another empire's colony that starts a ground
+/// battle the same turn; with the fixture's tables the invaders are
+/// beaten and the planet leaves the battle list.
+#[test]
+fn troops_land_on_a_colony() {
+    use moo3_sim::ground::Trooper;
+    use moo3_sim::{Command, CommandBuffer, Issuer};
+    let (mut s, tf, empty, target, orbit) = invasion_setup(vec![Trooper::default(); 3]);
+    let (me, them) = (s.empires[0].id, s.empires[1].id);
     let land = |task_force, orbit| Command::LandTroops {
         task_force,
         star: target,
@@ -783,6 +798,8 @@ fn troops_land_on_a_colony() {
         [Some(0), Some(1), Some(3)],
         "no troops, no planet, gone"
     );
+    let t = &s.fleets.task_forces[tf.0 as usize];
+    assert!(t.disbanded && t.troops.is_empty() && t.rings.core.is_empty());
     let planet = s.galaxy.systems[target.0 as usize]
         .as_ref()
         .unwrap()
@@ -790,17 +807,84 @@ fn troops_land_on_a_colony() {
         .iter()
         .find(|p| p.orbit == orbit)
         .unwrap();
-    assert_eq!(planet.troops, vec![force]);
-    let t = &s.fleets.task_forces[tf.0 as usize];
-    assert!(t.disbanded && t.troops.is_empty() && t.rings.core.is_empty());
-    assert_eq!(
-        s.ground.sieges,
-        vec![Siege {
+    assert_eq!(planet.owner, Some(them));
+    assert!(planet.troops.iter().all(|f| f.empire != me));
+    assert!(s.ground.sieges.is_empty());
+}
+
+/// On the shipped tables a big landing of elite battleoids takes a
+/// homeworld held only by militia: the planet changes hands, its regions
+/// are subjugated, the invaders stay on it, and the run is repeatable.
+#[test]
+fn real_invasion_in_the_turn() {
+    use moo3_sim::ground::{unit, Trooper, UnitRows};
+    use moo3_sim::{Command, CommandBuffer, Issuer};
+    let Some(install) = moo3_data::Install::from_env() else {
+        eprintln!("skipped: set MOO3_INSTALL_DIR to a Master of Orion 3 install to run");
+        return;
+    };
+    let g = install.unwrap().rules().unwrap().game_rules().unwrap();
+    let run = || {
+        let elite = Trooper {
+            rows: UnitRows {
+                kind: unit::BATTLEOID,
+                level: 5,
+                ..Default::default()
+            },
+            wounds: 0,
+        };
+        let (mut s, tf, _, target, orbit) = invasion_setup(vec![elite; 40]);
+        std::sync::Arc::make_mut(s.races.as_mut().unwrap()).ground = g.ground.clone();
+        let me = s.empires[0].id;
+        let mut b = CommandBuffer::new(Issuer::Empire(me), 0);
+        b.push(Command::LandTroops {
+            task_force: tf,
             star: target,
             orbit,
-            turns: 0
-        }]
+        });
+        assert!(s.advance(&[b]).rejected.is_empty());
+        for _ in 0..5 {
+            if s.ground.sieges.is_empty() {
+                break;
+            }
+            s.advance_turn();
+        }
+        let planet = s.galaxy.systems[target.0 as usize]
+            .as_ref()
+            .unwrap()
+            .planets
+            .iter()
+            .find(|p| p.orbit == orbit)
+            .unwrap()
+            .clone();
+        (s.state_hash().full, s.ground.sieges.clone(), planet, me)
+    };
+    let (hash, sieges, planet, me) = run();
+    eprintln!(
+        "owner {:?} troops {:?} unrest {:?} sieges {sieges:?}",
+        planet.owner,
+        planet
+            .troops
+            .iter()
+            .map(|f| (f.empire, f.units.len()))
+            .collect::<Vec<_>>(),
+        planet
+            .body
+            .regions
+            .iter()
+            .map(|r| r.unrest_state)
+            .collect::<Vec<_>>()
     );
+    assert_eq!(planet.owner, Some(me));
+    assert!(sieges.is_empty());
+    assert!(planet.troops.iter().all(|f| f.empire == me));
+    assert!(planet
+        .body
+        .regions
+        .iter()
+        .filter(|r| r.population > moo3_core::Fixed::ZERO)
+        .all(|r| r.unrest_state == 5));
+    assert_eq!(run().0, hash);
 }
 
 /// The shipped designs: the colony ships carry one pod, the outpost ship

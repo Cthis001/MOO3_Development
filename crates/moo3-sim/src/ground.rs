@@ -321,6 +321,9 @@ pub struct Fighter {
     /// Its stats when facing a shielded unit, if they differ (its side's
     /// special attacks do not count); `stats` otherwise.
     pub vs_shielded: Option<[i64; 11]>,
+    /// Its place in its side's unit list (the port's bookkeeping, to
+    /// write the battle back to the units).
+    pub unit: usize,
 }
 
 /// What a side suffered (its battle record `+0x3c` to `+0x50`).
@@ -1019,10 +1022,15 @@ impl moo3_core::StableHash for GroundForce {
 
 /// A planet with another empire's troops on it: an entry of the galaxy's
 /// ground battle list (galaxy `+0x7c`, 0x74-byte entries).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Siege {
     pub star: moo3_core::StarId,
     pub orbit: u8,
+    /// Each region's owner (`0xff` for none) once a battle has been
+    /// fought here. The original keeps them on the regions (`+8`); the
+    /// port's regions have no owner of their own yet, so they are kept
+    /// here while the planet is fought over.
+    pub held: Vec<u8>,
     /// Turns the entry has been on the list (`+0`, one more at each
     /// turn's end, `0x59ca70`).
     pub turns: u32,
@@ -1032,6 +1040,8 @@ impl moo3_core::StableHash for Siege {
     fn stable_hash(&self, h: &mut moo3_core::StateHasher) {
         h.value(&self.star);
         h.u8(self.orbit);
+        h.u64(self.held.len() as u64);
+        h.bytes(&self.held);
         h.u32(self.turns);
     }
 }
@@ -1068,10 +1078,210 @@ pub fn place_force(
         ground.sieges.push(Siege {
             star,
             orbit: planet.orbit,
+            held: Vec::new(),
             turns: 0,
         });
     }
     planet.troops.push(force);
+}
+
+/// Region unrest state 5: subjugated (see [`crate::system::Region`]).
+const SUBJUGATED: u8 = 5;
+/// Region unrest state 2, which a region retaken by the planet's owner
+/// gets (`0x6bca90`).
+const RETAKEN: u8 = 2;
+/// No owner, in a region owner byte.
+const NO_OWNER: u8 = 0xff;
+
+/// The ground combat step of the turn (`0x59c270` to `0x59ca70`): every
+/// planet on the ground battle list, first listed first, has one battle
+/// between its owner and the last other empire with forces there.
+///
+/// The owner's forces and the planet's militia ([`militia`]) defend; the
+/// other empire's forces attack. Units knocked out or dropped at the
+/// rally leave their forces, survivors keep their wounds, and a side
+/// that loses outright loses every force it has there (`0x595400`,
+/// `0x5952b0`). Regions change hands as the battle says, each taking
+/// the unrest state the original's `0x6bca90` gives it: a region of the
+/// planet's owner taken by another empire is subjugated, one the owner
+/// takes back goes to unrest 2. A conquest gives the planet to the
+/// attacker. A planet with no colony or no foreign force left leaves the
+/// list; the others stay, one turn older.
+///
+/// Not modelled yet: orders for a side's plan (the defaults are used),
+/// the empires' ground equipment, which species a force's units are
+/// (militia take the owner's race's species row, `RaceTrait` row 0), the
+/// battle's own reseeded stream, the battlefield region's collateral
+/// damage, and the reports.
+pub fn fight_ground_battles(state: &mut crate::GameState) {
+    let Some(races) = state.races.clone() else {
+        return;
+    };
+    let rules = &races.ground;
+    let sieges = std::mem::take(&mut state.ground.sieges);
+    let mut kept = Vec::with_capacity(sieges.len());
+    for (n, mut siege) in sieges.into_iter().enumerate() {
+        let mut rng = state.rng(crate::state::streams::GROUND, n as u64);
+        let empires: Vec<(moo3_core::EmpireId, u8)> =
+            state.empires.iter().map(|e| (e.id, e.race)).collect();
+        let Some(planet) = state
+            .galaxy
+            .systems
+            .get_mut(siege.star.0 as usize)
+            .and_then(Option::as_mut)
+            .and_then(|s| s.planets.iter_mut().find(|p| p.orbit == siege.orbit))
+        else {
+            continue;
+        };
+        let Some(owner) = planet.owner else {
+            continue;
+        };
+        let Some(attacker) = planet
+            .troops
+            .iter()
+            .rev()
+            .map(|f| f.empire)
+            .find(|&e| e != owner)
+        else {
+            continue;
+        };
+        let byte = |e: moo3_core::EmpireId| u8::try_from(e.0).unwrap_or(NO_OWNER);
+        if siege.held.len() != planet.body.regions.len() {
+            siege.held = planet
+                .body
+                .regions
+                .iter()
+                .enumerate()
+                .map(|(i, r)| {
+                    if r.population > Fixed::ZERO || planet.outpost == Some(i as u8) {
+                        byte(owner)
+                    } else {
+                        NO_OWNER
+                    }
+                })
+                .collect();
+        }
+        let info = |e: moo3_core::EmpireId| {
+            empires
+                .iter()
+                .find(|(id, _)| *id == e)
+                .and_then(|&(_, race)| races.race(race))
+        };
+        let side = |e: moo3_core::EmpireId, units: Vec<Trooper>| {
+            let race = info(e);
+            let species = race.map(|r| usize::try_from(r.race.species).unwrap_or(0));
+            Force {
+                empire: byte(e),
+                units,
+                gear: None,
+                planet_rating: race.map_or(0, |r| {
+                    i64::from(crate::population::climate_class(
+                        &races.population,
+                        &planet.body,
+                        r.habitability,
+                    ))
+                }),
+                race: species.and_then(|s| rules.race_modifiers[0].get(s).copied()),
+                plan: None,
+                special: None,
+            }
+        };
+        let gather = |e: moo3_core::EmpireId| -> (Vec<Trooper>, Vec<(usize, usize)>) {
+            let mut units = Vec::new();
+            let mut at = Vec::new();
+            for (fi, f) in planet
+                .troops
+                .iter()
+                .enumerate()
+                .filter(|(_, f)| f.empire == e)
+            {
+                for (ui, u) in f.units.iter().enumerate() {
+                    units.push(*u);
+                    at.push((fi, ui));
+                }
+            }
+            (units, at)
+        };
+        let (attack_units, attack_at) = gather(attacker);
+        let (mut defend_units, defend_at) = gather(owner);
+        let militia_rows = UnitRows {
+            kind: unit::MILITIA,
+            species: info(owner).map_or(0, |r| usize::try_from(r.race.species).unwrap_or(0)),
+            ..Default::default()
+        };
+        defend_units.extend(
+            std::iter::repeat(Trooper {
+                rows: militia_rows,
+                wounds: 0,
+            })
+            .take(militia(planet)),
+        );
+        let forces = [side(attacker, attack_units), side(owner, defend_units)];
+        let terrain: Vec<u8> = planet.body.regions.iter().map(|r| r.terrain).collect();
+        let before = siege.held.clone();
+        let outcome = fight_invasion(
+            rules,
+            [&forces[0], &forces[1]],
+            &mut siege.held,
+            &terrain,
+            usize::from(planet.body.gravity),
+            [false; 2],
+            &mut rng,
+        );
+        // Regions that changed hands.
+        for ((region, was), now) in planet.body.regions.iter_mut().zip(&before).zip(&siege.held) {
+            if was == now {
+                continue;
+            }
+            if *was == byte(owner) {
+                region.unrest_state = SUBJUGATED;
+            } else if *now == byte(owner) {
+                region.unrest_state = RETAKEN;
+            }
+        }
+        // The units' fate: survivors keep their wounds, the rest leave; a
+        // side beaten outright loses all its forces here.
+        let beaten = [outcome.result == REPULSED, outcome.result == CONQUERED];
+        let mut fate: Vec<Vec<Option<i64>>> = planet
+            .troops
+            .iter()
+            .map(|f| vec![None; f.units.len()])
+            .collect();
+        for (s, at) in [attack_at, defend_at].iter().enumerate() {
+            if beaten[s] {
+                continue;
+            }
+            for f in &outcome.survivors[s] {
+                if let Some(&(fi, ui)) = at.get(f.unit) {
+                    fate[fi][ui] = Some(f.wounds);
+                }
+            }
+        }
+        for (force, fate) in planet.troops.iter_mut().zip(fate) {
+            if force.empire != attacker && force.empire != owner {
+                continue;
+            }
+            let mut i = 0;
+            force.units.retain_mut(|u| {
+                let keep = fate[i].map(|w| u.wounds = w).is_some();
+                i += 1;
+                keep
+            });
+        }
+        planet.troops.retain(|f| !f.units.is_empty());
+        if outcome.result == CONQUERED {
+            planet.owner = Some(attacker);
+        }
+        let new_owner = planet.owner;
+        if planet.troops.iter().any(|f| Some(f.empire) != new_owner) {
+            if outcome.result == CONQUERED {
+                siege.held.clear();
+            }
+            siege.turns += 1;
+            kept.push(siege);
+        }
+    }
+    state.ground.sieges = kept;
 }
 
 /// Bombardment's toll on the troops on a planet (`0x6a5970`, after the
@@ -1286,8 +1496,10 @@ pub fn fight_invasion(
         forces[i]
             .units
             .iter()
-            .map(|t| Fighter {
+            .enumerate()
+            .map(|(unit, t)| Fighter {
                 wounds: t.wounds,
+                unit,
                 ..muster(
                     rules,
                     &t.rows,

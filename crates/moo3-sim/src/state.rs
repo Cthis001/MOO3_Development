@@ -22,6 +22,7 @@ pub mod streams {
     pub const AI: u64 = 2;
     pub const COMBAT: u64 = 3;
     pub const ECONOMY: u64 = 4;
+    pub const GROUND: u64 = 5;
 }
 
 /// The steps of a turn, in the order they run. Mirrors the original's
@@ -308,7 +309,8 @@ impl GameState {
                 Phase::AgeGalaxy => self.age_galaxy(),
                 Phase::FindBattles => conflicts = crate::battle::find_battles(self),
                 Phase::SpaceCombat => crate::battle::fight_battles(self, &conflicts),
-                Phase::EmpirePhases | Phase::Bombardment | Phase::GroundCombat => {}
+                Phase::GroundCombat => crate::ground::fight_ground_battles(self),
+                Phase::EmpirePhases | Phase::Bombardment => {}
             }
             report.phases.push(phase);
         }
