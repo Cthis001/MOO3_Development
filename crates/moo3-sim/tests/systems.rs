@@ -1018,6 +1018,15 @@ fn empires_hire_entourage_leaders() {
     assert_eq!(rules.leaders.entourage.len(), 3);
     assert_eq!(rules.leaders.hire_per_mille, [500, 250, 125, 63]);
     let mut seen = 0;
+    s.advance_turn();
+    // Every empire gets a ruler and a plain leader in its first turn, and
+    // keeps them.
+    let rulers: Vec<_> = s.empires.iter().map(|e| e.ruler.unwrap()).collect();
+    for (e, r) in s.empires.iter().zip(&rulers) {
+        assert!((5..=100).contains(&r.luck));
+        assert!(usize::from(r.kind) < 9 && usize::from(r.style) < 7);
+        assert_eq!(e.deputy.unwrap().luck, 50);
+    }
     for _ in 0..40 {
         s.advance_turn();
         for e in &s.empires {
@@ -1035,6 +1044,8 @@ fn empires_hire_entourage_leaders() {
         }
     }
     assert!(seen > 0, "nobody hired a leader in 40 turns");
+    let now: Vec<_> = s.empires.iter().map(|e| e.ruler.unwrap()).collect();
+    assert_eq!(now, rulers);
     // Each leader is hired at most once per empire.
     for bits in &s.hired.0 {
         assert_eq!(bits & !0b11, 0);

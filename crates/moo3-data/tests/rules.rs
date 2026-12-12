@@ -331,4 +331,14 @@ fn entourage_leaders() {
         (g.species, g.race, g.min_luck, g.max_luck),
         (-1, -1, 50, 100)
     );
+    // Personality weights, by column position; missing tables read 0.
+    assert_eq!(l.kind.len(), 9);
+    assert_eq!(l.kind[1].name, "Bold");
+    assert_eq!(l.kind[1].weights[..2], [-2, 4]);
+    assert_eq!(l.kind[1].weights[20..22], [0, 5]);
+    assert_eq!(l.kind[2].weights, [0; 49]);
+    assert_eq!(l.nature.len(), 8);
+    assert_eq!(l.ability[1].weights[0], 6);
+    // Diplomatic is the third government block, after the base column.
+    assert_eq!(l.ability[1].weights[1 + 2 * 11 + 1], -9);
 }

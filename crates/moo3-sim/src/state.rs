@@ -165,6 +165,8 @@ impl GameState {
                 designs: Vec::new(),
                 entourage: [None; crate::leaders::PLACES],
                 leader_effects: Vec::new(),
+                ruler: None,
+                deputy: None,
             })
             .collect();
         let mut empires = empires;
@@ -296,6 +298,36 @@ impl GameState {
     /// Production, growth and research; only growth so far.
     fn age_galaxy(&mut self) {
         if let Some(rules) = &self.races {
+            // Every empire's AI (`tAIEmpire`, run for people too) orders a
+            // ruler for an empty ruler's place (order 82, three seeds) and a
+            // plain leader for its second place (order 83).
+            let mut ai_rng =
+                GameRng::stream(self.seed, &[u64::from(self.turn) + 1, streams::ECONOMY, 3]);
+            for e in self.empires.iter_mut().filter(|e| e.alive) {
+                let Some(info) = rules.race(e.race) else {
+                    continue;
+                };
+                let cx = |job| crate::leaders::Context {
+                    job,
+                    species: usize::try_from(info.race.species).unwrap_or(0),
+                    government: usize::from(e.government),
+                    oppression: usize::try_from(e.oppression.clamp(0, 10)).unwrap_or(0),
+                };
+                if e.ruler.is_none() {
+                    let seeds = crate::leaders::ruler_seeds(&mut ai_rng);
+                    e.ruler = Some(crate::leaders::roll_ruler(
+                        &rules.leaders,
+                        &cx(crate::leaders::JobKind::Diplomatic),
+                        seeds,
+                    ));
+                }
+                if e.deputy.is_none() {
+                    e.deputy = Some(crate::leaders::plain_leader(
+                        &rules.leaders,
+                        &cx(crate::leaders::JobKind::Admin),
+                    ));
+                }
+            }
             // Each empire's turn starts by ageing its entourage (slot 44).
             for e in &mut self.empires {
                 crate::leaders::age(&mut e.entourage);

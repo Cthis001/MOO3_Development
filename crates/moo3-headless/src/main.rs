@@ -267,6 +267,23 @@ fn main() -> ExitCode {
                     .map(|r| r.name.as_str())
                     .collect();
                 println!("    entourage: {}", names.join(", "));
+                if let Some(r) = &e.ruler {
+                    let name = |rows: &[moo3_data::rules::leader::TraitRow<49>], i: u8| {
+                        rows.get(usize::from(i))
+                            .map_or("?", |r| r.name.as_str())
+                            .to_owned()
+                    };
+                    let l = &rules.leaders;
+                    println!(
+                        "    ruler: {} {}, {} priority, {} style, ability {}, luck {}",
+                        name(&l.kind, r.kind),
+                        name(&l.nature, r.nature),
+                        name(&l.priority, r.priority),
+                        name(&l.style, r.style),
+                        r.ability,
+                        r.luck
+                    );
+                }
             }
         }
     }
