@@ -1045,6 +1045,25 @@ pub fn bombard_troops(
     }
 }
 
+/// Bombardment's toll on a region's people (end of `0x6c0620`): with
+/// `strength` the region's share, `strength / 5` times the population
+/// loses `0.02 x population / max`, where `max` is what the region can
+/// hold for the race; under 0.02 it is wiped out. Returns the new
+/// population.
+pub fn bombard_population(population: Fixed, max: Fixed, strength: u32) -> Fixed {
+    let rate = Fixed::parse_decimal("0.02").unwrap_or(Fixed::ZERO);
+    let mut left = population;
+    for _ in 0..strength / 5 {
+        let density = left.checked_div(max).unwrap_or(Fixed::ZERO);
+        left -= rate * density;
+    }
+    if left < rate {
+        Fixed::ZERO
+    } else {
+        left
+    }
+}
+
 /// One side of a ground battle as the game knows it.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct Force {
@@ -1987,6 +2006,26 @@ mod tests {
         bombard_troops(&rules, &mut lone, 1, 300, &mut rng);
         assert_eq!(lone[0].0.len(), 1);
         assert_eq!(lone[0].0[0].wounds, 0);
+    }
+
+    #[test]
+    fn bombardment_kills_people() {
+        let fx = Fixed::from_int;
+        // Too weak for a single step.
+        assert_eq!(bombard_population(fx(5), fx(10), 4), fx(5));
+        // Each step loses 0.02 x 5/10 = 0.01 at first.
+        let p = bombard_population(fx(5), fx(10), 5);
+        assert_eq!(
+            p,
+            fx(5) - Fixed::parse_decimal("0.02").unwrap() * fx(5).checked_div(fx(10)).unwrap()
+        );
+        let long = bombard_population(fx(5), fx(10), 500);
+        assert!(long < fx(5) && long > fx(4), "{long}");
+        // Remnants are wiped out.
+        assert_eq!(
+            bombard_population(Fixed::from_ratio(1, 100).unwrap(), fx(10), 5),
+            Fixed::ZERO
+        );
     }
 
     #[test]

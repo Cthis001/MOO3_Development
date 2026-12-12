@@ -491,7 +491,7 @@ strength, the stream, the empire and the two flags.
   destroyed" / "They destroyed" reports);
 * otherwise ("We bombarded" / "They bombarded"), if strength divided by
   the region count is 0 nothing happens; else each region takes that
-  share (region slot 64, `0x6c0620`, not decoded yet);
+  share (region slot 64, `0x6c0620`, below);
 * then the troops on the planet (every empire's forces, planet slot
   `0x39c`): `N` units holding `S` hits left between them (`0x59f280`:
   base `Hits` less the unit's wounds at `+0x2c`), room `cap` = regions x
@@ -503,6 +503,29 @@ strength, the stream, the empire and the two flags.
   drawn from the force (`[0, units)`) while the force has more than one,
   which takes a wound (`0x59ef20`: wounds + 1, removed when its hits left
   are exactly 0).
+
+A region's share (`0x6c0620`, with a target class):
+
+* targets and their weights: each of the planet's items (planet slot
+  `0x398`) and the region's own (`+0x5c`/`+0x60`) not yet destroyed
+  weighs its ` CollatSz` modifier (the region's own and those inside its
+  two DEAs at `+0x64`, `+0x68` times the planet's region count), doubled
+  when its ` CollatCl` is the target class; each of the three DEAs
+  (`+0x64` to `+0x6c`) still standing adds 100 x regions to the total;
+* the total, at least 1000 x regions, takes one roll of `[0, total)`
+  per point of strength; the rolls are sorted and walk the targets by
+  their running weight: each roll landing on a standing item destroys
+  it on a `[0, 100)` roll under its ` CollatDs`; then each DEA (running
+  weight + 100 x regions) whose items are all gone falls to each of its
+  rolls one time in ten;
+* people: `strength / 5` times the population loses `0.02 x population
+  / max` (max: the region's room for the race, slots `0x3c`/`0x50`), and
+  is wiped out under 0.02; the dead and destroyed count go into an
+  event against the bombarding empire (`0x5becb0`).
+
+The item weights come from `CollateralDamage.txt` through the items'
+modifiers; the port has no buildings yet, so only the people's part is
+ported (`ground::bombard_population`).
 
 Wounds stay on a unit (`+0x2c`) between battles and bombardments; a
 battle counts a unit out once its wounds reach its battle `Hits`.
