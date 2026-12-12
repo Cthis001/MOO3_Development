@@ -106,6 +106,10 @@ pub struct Losses {
     pub planets: i32,
 }
 
+/// [`Side::flags`]: this empire has sanctions on the other.
+pub const SANCTIONS: u32 = 1;
+/// [`Side::flags`]: this empire has an embargo on the other.
+pub const EMBARGO: u32 = 2;
 /// [`Side::flags`]: this empire declared war without cause; `OathBreaker`
 /// `Standard` applies to it every turn.
 pub const DECLARED_WAR: u32 = 0x20;
@@ -116,6 +120,14 @@ pub const DECLARED_JUSTIFIED_WAR: u32 = 0x10;
 /// `ForeignRelations` rows.
 pub const ATTABOY: u8 = 1;
 pub const WARNING: u8 = 2;
+pub const IMPOSE_SANCTIONS: u8 = 6;
+pub const SANCTIONS_TO_EMBARGO: u8 = 7;
+pub const IMPOSE_EMBARGO: u8 = 8;
+pub const END_TRADE_AGREEMENTS: u8 = 9;
+pub const END_TREATIES: u8 = 10;
+pub const END_EMBARGO: u8 = 11;
+pub const EASE_EMBARGO: u8 = 12;
+pub const END_SANCTIONS: u8 = 13;
 pub const DECLARE_WAR: u8 = 14;
 pub const CEASE_FIRE: u8 = 16;
 pub const UNCONDITIONAL_SURRENDER: u8 = 20;
@@ -134,6 +146,7 @@ pub const IMPROVE_RESEARCH_TRADE: u8 = 30;
 /// Alliance`).
 pub fn can_send(kind: u8) -> bool {
     matches!(kind, ATTABOY | WARNING | DECLARE_WAR)
+        || (IMPOSE_SANCTIONS..=END_SANCTIONS).contains(&kind)
         || is_peace(kind)
         || is_treaty(kind)
         || is_trade(kind)
@@ -239,7 +252,7 @@ impl Message {
     /// Slot 19: whether the message lapses once read rather than staying
     /// in force: `Attaboy`, `Warning`, `Threat` and the like.
     fn lapses(&self) -> bool {
-        matches!(self.kind, 1..=5 | 9 | 10)
+        matches!(self.kind, 1..=5 | 9 | 10 | EASE_EMBARGO)
     }
 }
 
@@ -279,6 +292,10 @@ pub struct Relation {
     pub pronouncements: Vec<Message>,
     /// Trade agreements (`+0x38`).
     pub trade: Vec<Message>,
+    /// What trade agreements pay this turn (`+0x170`): 1 at the start of
+    /// each turn, times every `TradeAmt *=` that reaches the relation
+    /// (sanctions and embargoes carry them).
+    pub trade_mult: Fixed,
 }
 
 impl Relation {
@@ -533,6 +550,7 @@ impl StableHash for Relation {
         }
         h.value(&self.pronouncements);
         h.value(&self.trade);
+        h.i64(self.trade_mult.raw());
     }
 }
 
@@ -631,6 +649,7 @@ pub fn new_relation(rules: &DiplomacyRules, lo: &Party, hi: &Party, contact: u8)
         treaty: None,
         pronouncements: Vec::new(),
         trade: Vec::new(),
+        trade_mult: Fixed::ONE,
     };
     set_government(&mut r, rules, lo, hi);
     for (side, party) in r.sides.iter_mut().zip([lo, hi]) {
@@ -788,6 +807,7 @@ pub fn relation_turn(
     gains: &mut Vec<Gain>,
 ) -> Vec<Thanks> {
     let mut thanks = Vec::new();
+    r.trade_mult = Fixed::ONE;
     set_government(r, rules, lo, hi);
     let mut expired = false;
     if r.contact == 0 {
@@ -1007,6 +1027,9 @@ pub fn relation_modifier(r: &mut Relation, a: &Party, b: &Party, m: &Rolled) {
             r.war_declaration = None;
         }
     } else if m.tag == Tag::new("TradeAmt") {
+        if m.op == Op::Mul {
+            r.trade_mult = r.trade_mult * m.value;
+        }
     } else if let Some(i) = side_index(r, a.id) {
         side_modifier(&mut r.sides[i], &a.mods, m);
     }
@@ -1132,7 +1155,7 @@ pub struct Gain {
 ///
 /// * Economic (`0x5ca330`): it pays its value times its size, truncated
 ///   (times the relation's trade multiplier, 1 unless sanctions change
-///   it, not ported). Each empire, the receiver first, adds its own
+///   it, see [`Relation::trade_mult`]). Each empire, the receiver first, adds its own
 ///   `TradeAmt` (`+` and `-`) and, when the total is above 0, multiplies
 ///   by its `TradeAmt` (`*`, `/`); that is its income. When both have a
 ///   gross product, the proposer gains `DiploPts` of 1 to the payment x
@@ -1166,6 +1189,11 @@ fn trade_turn(
     };
     match kind {
         ECONOMIC_TRADE | IMPROVE_ECONOMIC_TRADE => {
+            let pay = if pay != 0 {
+                (Fixed::from_int(pay) * r.trade_mult).trunc()
+            } else {
+                pay
+            };
             for p in [to, from] {
                 let mut amount = pay + p.mods.add(tag).trunc();
                 if amount > 0 {
@@ -1250,13 +1278,47 @@ fn read_messages(
                 }
             }
         }
-        if m.kind == DECLARE_WAR {
-            r.sides[1 - i].flags |= if m.justified {
-                DECLARED_JUSTIFIED_WAR
-            } else {
-                DECLARED_WAR
-            };
-            start_war(r);
+        let oath = if m.justified {
+            DECLARED_JUSTIFIED_WAR
+        } else {
+            DECLARED_WAR
+        };
+        let flags = &mut r.sides[1 - i].flags;
+        match m.kind {
+            DECLARE_WAR => {
+                *flags |= oath;
+                start_war(r);
+            }
+            IMPOSE_SANCTIONS => *flags |= SANCTIONS,
+            SANCTIONS_TO_EMBARGO => {
+                *flags = (*flags & !SANCTIONS) | EMBARGO;
+                replace(r, &m, IMPOSE_SANCTIONS, IMPOSE_EMBARGO, rules, rng);
+            }
+            IMPOSE_EMBARGO => *flags = (*flags & !SANCTIONS) | EMBARGO,
+            END_TRADE_AGREEMENTS => {
+                r.trade.clear();
+                r.sides[1 - i].flags |= oath;
+            }
+            END_TREATIES => {
+                r.treaty = None;
+                r.trade.clear();
+                r.sides[1 - i].flags |= oath;
+            }
+            END_EMBARGO => {
+                *flags &= !(SANCTIONS | EMBARGO);
+                r.pronouncements
+                    .retain(|x| x.kind != IMPOSE_EMBARGO || x.from != m.from);
+            }
+            EASE_EMBARGO => {
+                *flags = (*flags | SANCTIONS) & !EMBARGO;
+                replace(r, &m, IMPOSE_EMBARGO, IMPOSE_SANCTIONS, rules, rng);
+            }
+            END_SANCTIONS => {
+                *flags &= !SANCTIONS;
+                r.pronouncements
+                    .retain(|x| x.kind != IMPOSE_SANCTIONS || x.from != m.from);
+            }
+            _ => {}
         }
         if pronounced {
             for v in &mut r.sides[i].reactions {
@@ -1277,6 +1339,29 @@ fn read_messages(
         }
         r.sides[i].read.push(m);
     }
+}
+
+/// Moving between sanctions and an embargo (slot 1 of `Increase
+/// Sanctions to Embargo` and `Ease Your Embargo`): the sender's kept
+/// `old` pronouncements to the other go (`0x5b2db0`), and a new `new` one
+/// from it, its lists rolled, is kept in their place (`0x5b2d80`).
+fn replace(
+    r: &mut Relation,
+    m: &Message,
+    old: u8,
+    new: u8,
+    rules: &DiplomacyRules,
+    rng: &mut GameRng,
+) {
+    r.pronouncements
+        .retain(|x| x.kind != old || x.from != m.from);
+    let mut made = Message::new(new, m.from, m.to, 3, false);
+    if let Some(kind) = rules.messages.get(usize::from(new)) {
+        for list in [&kind.offer, &kind.receive, &kind.accept, &kind.ongoing] {
+            made.mods.push(list.iter().map(|x| roll(x, rng)).collect());
+        }
+    }
+    r.pronouncements.push(made);
 }
 
 /// Keep a message that has taken effect (`0x5b2b90`): a declaration of
@@ -2161,6 +2246,68 @@ mod tests {
         let mut gains = Vec::new();
         trade_turn(&mut rel, 0, &a, &b, &mut rng, &mut gains);
         assert!(gains.iter().all(|g| g.income < 0 && g.research == 0));
+    }
+
+    #[test]
+    fn sanctions_and_embargoes() {
+        use moo3_data::rules::diplomacy::{modifiers, MessageRules};
+        let mut r = rules();
+        r.gravitation = [0; 10];
+        let mods = |ongoing: &str| MessageRules {
+            ongoing: modifiers(ongoing),
+            ..Default::default()
+        };
+        r.messages[usize::from(IMPOSE_SANCTIONS)] = mods("TradeAmt*=0.5");
+        r.messages[usize::from(IMPOSE_EMBARGO)] = mods("TradeAmt*=0");
+        let (mut a, mut b) = (party(0, 0, 0), party(1, 0, 0));
+        a.gross_product = 100;
+        b.gross_product = 100;
+        let parties = [a.clone(), b.clone()];
+        let mut d = Diplomacy::default();
+        establish(&mut d, &r, &a, &b, 1);
+        d.relations[0].relation = 0;
+        d.relations[0].base = 0;
+        let mut t = Message::new(ECONOMIC_TRADE, a.id, b.id, 3, false);
+        t.size = 40;
+        t.value = Fixed::ONE;
+        d.relations[0].trade.push(t);
+        let mut rng = GameRng::new(8);
+        let mut turn = |d: &mut Diplomacy| {
+            let mut gains = Vec::new();
+            relation_turn(&mut d.relations[0], &r, &a, &b, &mut rng, &mut gains);
+            settle_replies(d, &r, &parties);
+            gains.first().map_or(0, |g| g.income)
+        };
+        assert_eq!(turn(&mut d), 40, "nothing in the way");
+        d.send(Message::new(IMPOSE_SANCTIONS, b.id, a.id, 3, false))
+            .unwrap();
+        // Read this turn (after the agreement paid), kept when settled.
+        assert_eq!(turn(&mut d), 40);
+        assert_eq!(d.relations[0].sides[1].flags, SANCTIONS);
+        assert_eq!(d.relations[0].pronouncements.len(), 1);
+        assert_eq!(turn(&mut d), 20, "sanctions halve it");
+        d.send(Message::new(SANCTIONS_TO_EMBARGO, b.id, a.id, 3, false))
+            .unwrap();
+        turn(&mut d);
+        assert_eq!(d.relations[0].sides[1].flags, EMBARGO);
+        let kinds: Vec<u8> = d.relations[0]
+            .pronouncements
+            .iter()
+            .map(|m| m.kind)
+            .collect();
+        assert_eq!(kinds, [IMPOSE_EMBARGO, SANCTIONS_TO_EMBARGO]);
+        assert_eq!(turn(&mut d), 0, "an embargo stops it");
+        d.send(Message::new(END_EMBARGO, b.id, a.id, 3, false))
+            .unwrap();
+        turn(&mut d);
+        assert_eq!(d.relations[0].sides[1].flags, 0);
+        assert_eq!(turn(&mut d), 40);
+        // Ending all trade agreements breaks an oath.
+        d.send(Message::new(END_TRADE_AGREEMENTS, b.id, a.id, 3, true))
+            .unwrap();
+        turn(&mut d);
+        assert!(d.relations[0].trade.is_empty());
+        assert_eq!(d.relations[0].sides[1].flags, DECLARED_JUSTIFIED_WAR);
     }
 
     #[test]

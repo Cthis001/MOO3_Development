@@ -533,6 +533,61 @@ so they do not reach the fields yet (when the original spends `+0x110`
 relative to the diplomacy step is not traced). `MinTradeAmt` and
 `ImprovementReq` are read by the AI, not ported.
 
+## Pass 49: sanctions, embargoes and ending agreements
+
+The message kinds, by `ForeignRelations` row: 0 `EstablishEmbassy`, 1
+`Attaboy`, 2 `Warning`, 3 `Threat`, 4 `End Their Tribute to Us`, 5 `End
+Tribute`, 6 `Impose Sanctions`, 7 `Increase Sanctions to Embargo`, 8
+`Impose Embargo`, 9 `End All Trade Agreements`, 10 `End All Treaties`, 11
+`Ending Your Embargo`, 12 `Ease Your Embargo`, 13 `Ending Your
+Sanctions`, 14 `Declare War`, 15 `Pay Tribute`, 16 to 20 peace, 21 to 23
+treaties, 24 `Fullfill Full Obligation`, 25 to 30 trade, 31 `Gift`, 32
+`Demand`, 33 `Exhange Items`.
+
+Slot 1 of each, when the receiver reads it (the sender's side is
+`param_3`):
+
+| Kind | Slot 1 | Effect on the sender's side flags and the relation |
+|---|---|---|
+| 6 | `0x5c86b0` | flag 1 (sanctions) |
+| 7 | `0x5c8790` | clear 1, set 2 (embargo); the sender's kept kind 6 go (`0x5b2db0(kind, sender)`); a new kind 8 from the sender, its lists rolled, is kept (`0x5b2d80`) |
+| 8 | `0x5c88e0` | clear 1, set 2 |
+| 9 | `0x5c8da0` | trade agreements dropped (`0x5b35a0`); flag `0x10` (with cause) or `0x20`, so `OathBreaker` applies every turn as for a declaration of war |
+| 10 | `0x5c8ec0` | the treaty (`0x5b35f0`) and trade agreements dropped; flag `0x10` or `0x20` |
+| 11 | `0x5c8b30` | clear 1 and 2; the sender's kept kind 8 go |
+| 12 | `0x5c8a30` | set 1, clear 2; the sender's kept kind 8 go; a new kind 6 is kept |
+| 13 | `0x5c8990` | clear 1; the sender's kept kind 6 go |
+
+Slot 19 (lapses once done): 1 to 5, 9, 10 and 12; the rest are kept,
+including 7, 11 and 13, whose `OngoingMods` keep applying.
+
+The flags count, at the end of each relation's turn, into the other
+empire's counters (slot 308: `+0x5c8` at war, `+0x5cc` embargoed,
+`+0x5d0` sanctioned), which only the interface reads. What sanctions do
+comes from their `OngoingMods`: shipped, `TradeAmt*=0.6` for sanctions
+and `*=0.1` for an embargo (and for `Increase Sanctions to Embargo`,
+which is kept beside the embargo it makes, so 0.01 together). `0x5b1fa0`
+multiplies the relation's trade multiplier (`+0x170`) by a `TradeAmt
+*=`; the relation's turn (`0x5b2420`) first sets it to 1, and kept
+pronouncements run before trade agreements, so it applies to the same
+turn's payments.
+
+Tribute (4, 5 and 15): `Pay Tribute` (slot 1) gives the receiver
+`DiploPts` of (200 - relation) / 2 with the sender and sets the sender's
+flag 4; slot 2 raises the receiver's casus belli by (200 - casus belli)
+/ 2 and sets its flag 8; each turn (slot 18) the payer's `+0x340` and
+the receiver's `+0x33c` grow by the amount at `+0x50`. `End Their
+Tribute` clears the sender's 8 and the receiver's 4 and drops the
+receiver's kept tribute; `End Tribute` the reverse. Where `+0x33c` and
+`+0x340` reach the treasury is not traced (`+0x340` is in the expenses
+slot 347 sums); not ported.
+
+### What the port does
+
+`SendMessage` takes kinds 6 to 13 too. Their slot 1 effects, the
+multiplier and the lapsing are as above. `Threat` and tribute are not
+ported.
+
 ### Not ported yet
 
 Exchanges, gifts, demands and counter-offers; tribute; sanctions and embargoes; `Threat`; the AI's
