@@ -249,3 +249,64 @@ fn a_lobby_starts_the_same_game_everywhere() {
         assert_eq!(hash, mine);
     }
 }
+
+/// The host plays some turns, saves, and a client that joins later gets
+/// the save in `Resync`, replays it and ends up in the host's exact state.
+#[test]
+fn a_resync_rebuilds_the_hosts_game() {
+    use moo3_net::{SaveGame, Settings, StartGame};
+    use moo3_sim::StartPreference;
+
+    fn build(s: &StartGame) -> GameState {
+        let mut config = GalaxyConfig::default();
+        config.star_count = s.settings.stars.unwrap_or(config.star_count);
+        GameState::with_empires(s.seed, &config, &s.empires)
+    }
+
+    let start = StartGame {
+        settings: Settings {
+            galaxy: String::new(),
+            lanes: None,
+            stars: Some(24),
+            difficulty: 2,
+        },
+        seed: 99,
+        empires: ["Host", "Ann"]
+            .iter()
+            .map(|n| EmpireSetup {
+                name: (*n).into(),
+                controller: Controller::Human,
+                start: StartPreference::Either,
+                race: 0,
+            })
+            .collect(),
+        people: vec![(0, 0, "host".into()), (1, 1, "ann".into())],
+    };
+    let v = versions();
+    let mut save = SaveGame::new(v.build, v.data, start.clone());
+    let mut state = build(&start);
+    for t in 0..5u32 {
+        let mut b = CommandBuffer::new(Issuer::Empire(EmpireId(t % 2)), state.turn);
+        b.push(Command::SetName {
+            name: format!("Turn {t}"),
+        });
+        let orders = vec![b];
+        let report = state.advance(&orders);
+        save.record(&orders, report.hash.full);
+    }
+
+    let mut host = Host::bind("127.0.0.1:0", versions()).unwrap();
+    let addr = host.local_addr().unwrap();
+    let client = thread::spawn(move || {
+        let mut c = Connection::connect(addr).unwrap();
+        c.hello(&versions(), "Ann").unwrap();
+        let Message::Resync(save) = c.recv().unwrap() else {
+            panic!("expected a resync");
+        };
+        assert_eq!(save.build, versions().build);
+        save.replay(build).unwrap().state_hash()
+    });
+    let (mut c, _, _) = host.accept().unwrap();
+    c.send(&Message::Resync(Box::new(save))).unwrap();
+    assert_eq!(client.join().unwrap(), state.state_hash());
+}
