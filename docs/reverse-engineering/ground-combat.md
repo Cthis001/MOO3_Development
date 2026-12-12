@@ -194,6 +194,42 @@ The battle object keeps each side's battle plan at `+0x250` (attacker,
 found yet: the tables are loaded into objects passed in `ecx`, so the
 next step is to follow where those objects live.
 
+## Opening a battle (pass 30)
+
+Battle plans have fixed indexes (`0x58da30`): attacker plans 0 to 22
+(`A_MF`, `A_S`, `A_MAS`, `A_VE`, `A_PA`, `A_SW`, `A_PR`, `A_HAR`, `A_EC`,
+`A_AT`, `A_FL`, `A_MAN`, `A_LR`, `A_FE`, `A_RUS`, `A_SUP`, `A_TR`,
+`A_DIV`, `A_SL`, `A_SD`, `A_RET`, `A_FW`, `A_AM`), then the defender
+plans 23 to 45 in the same order with `D_FOR` after `D_SD` and no
+`D_VE`. The defaults (19 and 41) are `A_SD` and `D_SD`.
+
+`BattlePlanMatrix` is read (`0x58ebc0`) by attacker column, then
+defender row, into bytes; a missing or empty cell is 100. `MiscParams`
+(`0x58df70`) is read by plan name into 14 shorts per plan: `AMB`, `ACB`,
+`AXB`, `ASFD`, `DMB`, `DCB`, `DXB`, `DFB`, `DSFD`, `HOW`, `Initiative`,
+`Rounds`, `AAC`, `BG`; 0 where missing.
+
+`0x597620` opens the battle:
+
+* the battle's stream (`+0x18`) is seeded again from three bytes at
+  `+0x278`;
+* the attacker's share (`+0x88`) is the matrix cell for the two plans
+  and the defender's (`+0x178`) is 200 minus it;
+* rounds (`+0x26c`) are the two plans' `Rounds`, plus 1 for each side
+  whose flag (`+0x260`, `+0x264`) is 1, at least 1; none when the
+  attacker plans `A_S` or the defender `D_S` (surrender);
+* the attacker acts first (`+0x268`) when the plans' `Initiative` sums
+  above 0; at 0, two rolls of `[0, 11)` and the attacker first if the
+  second is lower;
+* `0x597410` then picks the battlefield region (the lowest `0x58e5a0`
+  value among candidate regions), and the two plans' `BG` sum decides
+  whether the battlefield's value at column 5 is used (`+0x40`).
+
+Ported as `ground::open_battle`; the tables load into
+`GroundRules::plan_matrix` and `plan_params`. The rounds themselves
+(`0x5997f0` to `0x599bb7`, `0x59ae30` to `0x59af50`, `0x59eac1` on)
+are next.
+
 ## What a port needs first
 
 1. Ground units: unit types and their stats (from the tech tables),

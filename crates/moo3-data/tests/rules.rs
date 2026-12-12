@@ -399,4 +399,8 @@ fn ground_rules() {
     assert_eq!(g.formations[0].division, 2);
     assert_eq!(g.troop_ratios[1], 20.0);
     assert_eq!(g.troop_ratios[10], 5.0);
+    // No battle plan files in the fixtures: every matchup is even.
+    assert_eq!(g.plan_matrix.len(), 23);
+    assert!(g.plan_matrix.iter().flatten().all(|&v| v == 100));
+    assert!(g.plan_params.iter().flatten().all(|&v| v == 0));
 }

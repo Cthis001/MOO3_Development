@@ -454,6 +454,14 @@ fn ground_rules_load() {
     // Militia are never built on purpose.
     assert_eq!(g.troop_ratios[5], 0.0);
     assert!(g.troop_ratios[0] > 0.0);
+    // The shipped matrix, by attacker then defender plan: a massed
+    // assault on a surrendering defender is 190, a failed attack on one
+    // is 30.
+    assert_eq!(g.plan_matrix[0][0], 100);
+    assert_eq!(g.plan_matrix[0][1], 30);
+    assert_eq!(g.plan_matrix[2][1], 190);
+    // A massed assault takes four rounds.
+    assert_eq!(g.plan_params[2][11], 4);
     for t in ["Armor Level", "Armor Material", "Combat Shields", "Weapons"] {
         assert!(g.table(t).is_some_and(|t| !t.rows.is_empty()), "{t}");
     }

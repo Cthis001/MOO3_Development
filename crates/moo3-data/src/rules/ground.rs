@@ -12,6 +12,39 @@ use crate::error::Result;
 
 pub const GROUND_FILE: &str = "GroundCombat";
 pub const ARMY_SIZE_FILE: &str = "GCArmySize";
+pub const PLAN_FILE: &str = "BattlePlan";
+pub const BONUS_FILE: &str = "bonustables";
+
+/// Battle plans by the original's index (`0x58da30`): attacker plans
+/// 0 to 22, defender plans 23 to 45.
+pub const PLANS: [&str; 46] = [
+    "A_MF", "A_S", "A_MAS", "A_VE", "A_PA", "A_SW", "A_PR", "A_HAR", "A_EC", "A_AT", "A_FL",
+    "A_MAN", "A_LR", "A_FE", "A_RUS", "A_SUP", "A_TR", "A_DIV", "A_SL", "A_SD", "A_RET", "A_FW",
+    "A_AM", "D_MF", "D_S", "D_MAS", "D_PA", "D_SW", "D_PR", "D_HAR", "D_EC", "D_AT", "D_FL",
+    "D_MAN", "D_LR", "D_FE", "D_RUS", "D_SUP", "D_TR", "D_DIV", "D_SL", "D_SD", "D_FOR", "D_RET",
+    "D_FW", "D_AM",
+];
+
+/// Attacker plans come first in [`PLANS`].
+pub const ATTACK_PLANS: usize = 23;
+
+/// `MiscParams` columns (`0x58dea0`).
+pub const PLAN_PARAMS: [&str; 14] = [
+    "AMB",
+    "ACB",
+    "AXB",
+    "ASFD",
+    "DMB",
+    "DCB",
+    "DXB",
+    "DFB",
+    "DSFD",
+    "HOW",
+    "Initiative",
+    "Rounds",
+    "AAC",
+    "BG",
+];
 
 /// The stat columns, in the original's order.
 pub const STATS: [&str; 18] = [
@@ -114,6 +147,13 @@ pub struct GroundRules {
     /// empire wants, by [`TROOP_COLUMNS`] (`0x686890`). Zero when the
     /// file or table is missing.
     pub troop_ratios: [f64; 11],
+    /// `BattlePlan.txt` `BattlePlanMatrix`, by attacker plan then
+    /// defender plan (0 to 22 each): read by `0x58ebc0`, 100 where a cell
+    /// is missing or empty.
+    pub plan_matrix: Vec<[i64; ATTACK_PLANS]>,
+    /// `bonustables.txt` `MiscParams` by plan ([`PLANS`]) and column
+    /// ([`PLAN_PARAMS`]); 0 where a row or cell is missing (`0x58df70`).
+    pub plan_params: Vec<[i64; 14]>,
 }
 
 impl GroundRules {
@@ -209,9 +249,46 @@ pub fn load(set: &RuleSet) -> Result<GroundRules> {
             }
         }
     }
+    let mut plan_matrix = vec![[100; ATTACK_PLANS]; ATTACK_PLANS];
+    if let Some(t) = set
+        .sheet(PLAN_FILE)
+        .and_then(|s| s.table("BattlePlanMatrix"))
+    {
+        for (a, row) in plan_matrix.iter_mut().enumerate() {
+            let Some(col) = t.column(PLANS[a]) else {
+                continue;
+            };
+            for (d, v) in row.iter_mut().enumerate() {
+                if let Some(c) = t
+                    .row(PLANS[ATTACK_PLANS + d])
+                    .and_then(|r| r.cell(col))
+                    .and_then(|c| c.as_i64())
+                {
+                    *v = c;
+                }
+            }
+        }
+    }
+    let mut plan_params = vec![[0; 14]; PLANS.len()];
+    if let Some(t) = set.sheet(BONUS_FILE).and_then(|s| s.table("MiscParams")) {
+        for (p, row) in plan_params.iter_mut().enumerate() {
+            let Some(r) = t.row(PLANS[p]) else {
+                continue;
+            };
+            for (v, name) in row.iter_mut().zip(PLAN_PARAMS) {
+                *v = t
+                    .column(name)
+                    .and_then(|c| r.cell(c))
+                    .and_then(|c| c.as_i64())
+                    .unwrap_or(0);
+            }
+        }
+    }
     Ok(GroundRules {
         tables,
         formations,
         troop_ratios,
+        plan_matrix,
+        plan_params,
     })
 }

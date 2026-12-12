@@ -223,6 +223,76 @@ pub fn base_stat(
     v
 }
 
+/// `MiscParams` columns used when a battle opens.
+mod param {
+    pub const INITIATIVE: usize = 10;
+    pub const ROUNDS: usize = 11;
+}
+
+/// The surrender plans (`A_S`, `D_S`): no rounds are fought.
+pub const ATTACKER_SURRENDERS: usize = 1;
+pub const DEFENDER_SURRENDERS: usize = 24;
+
+/// How a ground battle opens (`0x597620`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Opening {
+    /// The attacker's and defender's shares from `BattlePlanMatrix`
+    /// (`+0x88`, `+0x178`): the cell and 200 minus it.
+    pub attacker_share: i64,
+    pub defender_share: i64,
+    /// Rounds to fight (`+0x26c`).
+    pub rounds: i64,
+    /// Whether the attacker acts first (`+0x268`).
+    pub attacker_first: bool,
+}
+
+/// Open a ground battle (`0x597620`) with the attacker's plan (0 to 22)
+/// and the defender's (23 to 45). `extra` is each side's flag at
+/// `+0x260` / `+0x264` (not decoded; 1 adds a round). Rounds are both
+/// plans' `Rounds` plus the flags, at least 1, or none when either side
+/// surrenders. The attacker goes first when the plans' `Initiative` sums
+/// above 0; at exactly 0 two rolls of `[0, 11)` on the battle's stream
+/// decide (the attacker's must be the lower).
+pub fn open_battle(
+    rules: &moo3_data::rules::GroundRules,
+    attack: usize,
+    defend: usize,
+    extra: [bool; 2],
+    rng: &mut GameRng,
+) -> Opening {
+    let plans = moo3_data::rules::ground::ATTACK_PLANS;
+    let share = defend
+        .checked_sub(plans)
+        .and_then(|d| rules.plan_matrix.get(attack).and_then(|r| r.get(d)))
+        .copied()
+        .unwrap_or(100)
+        // A byte in the original.
+        & 0xff;
+    let p = |plan: usize, col: usize| rules.plan_params.get(plan).map_or(0, |r| r[col]);
+    let mut rounds = p(defend, param::ROUNDS) + p(attack, param::ROUNDS);
+    rounds += i64::from(extra[0]) + i64::from(extra[1]);
+    rounds = rounds.max(1);
+    if attack == ATTACKER_SURRENDERS || defend == DEFENDER_SURRENDERS {
+        rounds = 0;
+    }
+    let initiative = p(defend, param::INITIATIVE) + p(attack, param::INITIATIVE);
+    let attacker_first = match initiative {
+        i if i > 0 => true,
+        0 => {
+            let a = rng.range_i64(0, 11);
+            let d = rng.range_i64(0, 11);
+            d < a
+        }
+        _ => false,
+    };
+    Opening {
+        attacker_share: share,
+        defender_share: 200 - share,
+        rounds,
+        attacker_first,
+    }
+}
+
 /// Region unrest state 4: in revolt (see [`crate::system::Region`]).
 const REVOLT: u8 = 4;
 
@@ -424,6 +494,37 @@ mod tests {
             base_stat(&rules, &UnitRows { level: 9, ..u }, None, 7),
             1120
         );
+    }
+
+    #[test]
+    fn a_battle_opens() {
+        use moo3_data::rules::ground::GroundRules;
+        let mut rules = GroundRules {
+            plan_matrix: vec![[100; 23]; 23],
+            plan_params: vec![[0; 14]; 46],
+            ..Default::default()
+        };
+        rules.plan_matrix[2][5] = 130;
+        rules.plan_params[2][param::ROUNDS] = 3;
+        rules.plan_params[28][param::ROUNDS] = -1;
+        rules.plan_params[2][param::INITIATIVE] = 1;
+        let mut rng = GameRng::new(3);
+        let o = open_battle(&rules, 2, 28, [true, false], &mut rng);
+        assert_eq!(
+            o,
+            Opening {
+                attacker_share: 130,
+                defender_share: 70,
+                rounds: 3,
+                attacker_first: true,
+            }
+        );
+        // At least one round, none on surrender.
+        assert_eq!(open_battle(&rules, 0, 28, [false; 2], &mut rng).rounds, 1);
+        assert_eq!(open_battle(&rules, 2, 24, [false; 2], &mut rng).rounds, 0);
+        assert_eq!(open_battle(&rules, 1, 28, [false; 2], &mut rng).rounds, 0);
+        rules.plan_params[28][param::INITIATIVE] = -2;
+        assert!(!open_battle(&rules, 2, 28, [false; 2], &mut rng).attacker_first);
     }
 
     #[test]
