@@ -1,9 +1,10 @@
 //! The messages of `docs/design/multiplayer-protocol.md` and their bodies.
 //!
-//! Message types are fixed numbers. The lobby (4.5), resync (4.6) and
-//! played-battle (4.8) messages have their numbers kept here but no body
-//! yet; decoding one is refused until those items define it.
+//! Message types are fixed numbers. The resync (4.6) and played-battle
+//! (4.8) messages have their numbers kept here but no body yet; decoding
+//! one is refused until those items define it.
 
+use crate::lobby::{self, LobbyChoice, LobbyState, StartGame};
 use crate::wire::{Reader, WireError, Writer};
 use moo3_sim::{CommandBuffer, StateHash};
 
@@ -36,6 +37,9 @@ pub enum Message {
     Refused {
         reason: String,
     },
+    LobbyState(LobbyState),
+    LobbyChoice(LobbyChoice),
+    StartGame(StartGame),
     Commit {
         turn: u32,
         empire: u8,
@@ -130,6 +134,9 @@ impl Message {
             Message::Hello { .. } => kind::HELLO,
             Message::Welcome { .. } => kind::WELCOME,
             Message::Refused { .. } => kind::REFUSED,
+            Message::LobbyState(_) => kind::LOBBY_STATE,
+            Message::LobbyChoice(_) => kind::LOBBY_CHOICE,
+            Message::StartGame(_) => kind::START_GAME,
             Message::Commit { .. } => kind::COMMIT,
             Message::RevealRequest { .. } => kind::REVEAL_REQUEST,
             Message::Reveal { .. } => kind::REVEAL,
@@ -161,6 +168,9 @@ impl Message {
             }
             Message::Welcome { client } => w.u8(*client),
             Message::Refused { reason } => w.string(reason),
+            Message::LobbyState(l) => lobby::put_state(&mut w, l),
+            Message::LobbyChoice(c) => lobby::put_choice(&mut w, c),
+            Message::StartGame(g) => lobby::put_start_game(&mut w, g),
             Message::Commit { turn, empire, hash } => {
                 w.u32(*turn);
                 w.u8(*empire);
@@ -234,6 +244,9 @@ impl Message {
             kind::REFUSED => Message::Refused {
                 reason: r.string()?,
             },
+            kind::LOBBY_STATE => Message::LobbyState(lobby::get_state(&mut r)?),
+            kind::LOBBY_CHOICE => Message::LobbyChoice(lobby::get_choice(&mut r)?),
+            kind::START_GAME => Message::StartGame(lobby::get_start_game(&mut r)?),
             kind::COMMIT => Message::Commit {
                 turn: r.u32()?,
                 empire: r.u8()?,
@@ -304,12 +317,7 @@ impl Message {
             }
             kind::HEARTBEAT => Message::Heartbeat { seq: r.u32()? },
             kind::HOST_CHANGE => Message::HostChange { empire: r.u8()? },
-            kind::LOBBY_STATE
-            | kind::LOBBY_CHOICE
-            | kind::START_GAME
-            | kind::RESYNC
-            | kind::BATTLE_INPUT
-            | kind::BATTLE_TICK => {
+            kind::RESYNC | kind::BATTLE_INPUT | kind::BATTLE_TICK => {
                 return Err(r.err(format!("message type {kind} has no body defined yet")))
             }
             k => return Err(r.err(format!("unknown message type {k}"))),
@@ -342,6 +350,53 @@ mod tests {
                 name: "Clay's PC".into(),
             },
             Message::Welcome { client: 3 },
+            Message::LobbyState(crate::lobby::LobbyState {
+                settings: crate::lobby::Settings {
+                    galaxy: "D".into(),
+                    lanes: Some("L".into()),
+                    stars: None,
+                    difficulty: 1,
+                },
+                slots: vec![
+                    crate::lobby::Slot {
+                        seat: crate::lobby::Seat::Person {
+                            client: 2,
+                            name: "Ann".into(),
+                        },
+                        race: 4,
+                        start: moo3_sim::StartPreference::Inner,
+                        ready: true,
+                    },
+                    crate::lobby::Slot {
+                        seat: crate::lobby::Seat::Ai,
+                        race: 1,
+                        start: moo3_sim::StartPreference::Either,
+                        ready: false,
+                    },
+                ],
+            }),
+            Message::LobbyChoice(crate::lobby::LobbyChoice {
+                seat: Some(1),
+                race: 2,
+                start: moo3_sim::StartPreference::Outer,
+                ready: true,
+            }),
+            Message::StartGame(crate::lobby::StartGame {
+                settings: crate::lobby::Settings {
+                    galaxy: String::new(),
+                    lanes: None,
+                    stars: Some(30),
+                    difficulty: 4,
+                },
+                seed: 77,
+                empires: vec![moo3_sim::EmpireSetup {
+                    name: "Ann".into(),
+                    controller: moo3_sim::Controller::Human,
+                    start: moo3_sim::StartPreference::Inner,
+                    race: 4,
+                }],
+                people: vec![(2, 0, "10.0.0.2:5000".into())],
+            }),
             Message::Refused {
                 reason: "build differs".into(),
             },
