@@ -407,6 +407,22 @@ planets do not fight yet. Destroyed ships are gone and leave their task
 forces. Each design's weapons and defenses are worked out once, when
 the design is added (`fleet::CombatProfile`).
 
+## Planets in combat (pass 18, not ported)
+
+`0x520e80` builds a planet's combat object. It first picks the owner's
+best known item of each kind (by the item's number at `+0x30`): shield
+generator, fighter weapon, missile warhead, armor class, missile
+chassis, fighter chassis and ship weapon. Missile and fighter chassis
+options add multipliers by tag (`Recharge`, `ArmorVal`, `  ShdStr`,
+`Deflects`, `  StpPow`). Then for each of the planet's working buildings
+(`+0x398`; method `+0x14` says whether it is out of action) it adds a
+component by the building's code: `PlnShd01` adds a shield from the best
+generator, its strength, block share and recharge multiplied by the
+building's `  ShdStr`, `  StpPow` and `Recharge` values; `MisBase1`
+adds a missile rack from the best warhead and chassis; the other codes
+add fighter bays, armor and beam weapons the same way. Porting this
+needs planetary buildings, which the simulation does not have yet.
+
 ## Open items
 
 - The shield soak formula: which of the hit's factors are weapon-type
