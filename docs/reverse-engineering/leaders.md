@@ -118,6 +118,25 @@ a ruler modifiers yet in the port.
 the highest weight (the first on a tie), luck is 50, and nothing is
 rolled. Job `0x2b` reads the Admin table.
 
+Every other job gets a plain leader the same way: the AI's ministries
+send order 83 for their own jobs (the shared AI slot 2), and a task
+force's leader is made when it is given a mission (message `0x2f`,
+`0x49e0c0`, through `0x6908a0`). Plain leaders give no modifiers (slots
+23 and 24 do nothing), so they change nothing in the economy; what reads
+their ability (combat, the AI) is for those items.
+
+## Names
+
+A ruler's first and last names come from `wsLeaderNames.txt` in
+`MiscText.mob` (UTF-16). Its `\*KEY` lines list prefixes, suffixes,
+vowels, consonants, which name lists force a vowel, hyphen or
+apostrophe, titles, a censor list, a 20-letter limit, and first and last
+names per species and race (`FSTNAM00` for Humans; races 30 and 31 are
+made from a fixed stem; 90 to 96 are fixed names such as `Loknar`). The
+generator (`0x63eb00` first, `0x63ed20` last) builds new names letter by
+letter from the lists (`0x63e700`). Not ported: the names are only shown,
+so they come with the screens that show them (6.4).
+
 The port runs the AI's check for every empire at the start of each turn,
 so every empire has a ruler and a plain leader from its first turn. The
 seeds come from the port's own stream, and the ruler's rolls from a
