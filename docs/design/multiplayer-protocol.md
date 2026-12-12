@@ -273,6 +273,15 @@ commit hashes and TCP connections:
   vectors, and commit salts mix the standard library's OS-seeded hasher
   keys and the clock through it, so the workspace still has no outside
   dependencies. `getrandom` and `sha2` can replace them if wanted.
+* **LAN discovery (4.4)** is `moo3_net::discovery`. A client broadcasts
+  a 7-byte probe (`MOO3?` and its protocol) to UDP port 25711. Each
+  host's `Beacon` answers with `MOO3!`, its protocol, TCP port, game
+  name, seats taken and seats in all, and whether the game has started.
+  An answer from another protocol is still listed, so the client can say
+  why it cannot join. The answer is only a hint: the TCP handshake still
+  checks the build and rule files. `parse_address` reads an address typed
+  for a direct join (`host`, `host:port`, IPv4 or `[IPv6]:port`). It uses
+  port 25711 when none is given.
 * Who does what in a turn (collecting commits, timers, routing chat, the
   host's own commit) is the session logic built with the lobby (4.5) and
   drop handling (4.7).
