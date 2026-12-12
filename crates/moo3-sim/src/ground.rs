@@ -971,6 +971,10 @@ pub struct Trooper {
     /// Hits taken (`+0x2c`): they stay with the unit from battle to
     /// battle and from bombardment.
     pub wounds: i64,
+    /// Turns before it may join a force again (`+0x2a`): 5 when its
+    /// force breaks up, one less at each of its empire's turns while it
+    /// waits in the empire's pool.
+    pub regroup: u8,
 }
 
 impl Trooper {
@@ -1000,6 +1004,7 @@ impl moo3_core::StableHash for Trooper {
             h.u64(v as u64);
         }
         h.i64(self.wounds);
+        h.u8(self.regroup);
     }
 }
 
@@ -1085,6 +1090,55 @@ pub fn place_force(
     planet.troops.push(force);
 }
 
+/// Turns a unit waits after its force breaks up (`0x59f8d0`).
+pub const REGROUP_TURNS: u8 = 5;
+
+/// Put a unit in its empire's pool (empire slot 231, `0x676880`): in the
+/// first empty slot, else at the end.
+pub fn return_to_pool(pool: &mut Vec<Option<Trooper>>, unit: Trooper) {
+    match pool.iter_mut().find(|s| s.is_none()) {
+        Some(slot) => *slot = Some(unit),
+        None => pool.push(Some(unit)),
+    }
+}
+
+/// Break a force up (`0x59d920`): its units go back to the empire's pool,
+/// each to wait [`REGROUP_TURNS`] before it may join another force.
+pub fn disband_force(pool: &mut Vec<Option<Trooper>>, force: GroundForce) {
+    for mut unit in force.units {
+        unit.regroup = REGROUP_TURNS;
+        return_to_pool(pool, unit);
+    }
+}
+
+/// Take units out of an empire's pool for a new force (order 50, empire
+/// slot 233, `0x676820`): each index must name a unit that is not still
+/// regrouping, and none twice. Takes nothing on an error.
+pub fn take_from_pool(pool: &mut [Option<Trooper>], units: &[u32]) -> Result<Vec<Trooper>, String> {
+    for (i, &u) in units.iter().enumerate() {
+        match pool.get(u as usize) {
+            Some(Some(t)) if t.regroup == 0 => {}
+            Some(Some(_)) => return Err(format!("unit {u} is still regrouping")),
+            _ => return Err(format!("no unit {u} in the pool")),
+        }
+        if units[..i].contains(&u) {
+            return Err(format!("unit {u} named twice"));
+        }
+    }
+    Ok(units
+        .iter()
+        .filter_map(|&u| pool[u as usize].take())
+        .collect())
+}
+
+/// One empire turn for its pool (empire slot 44, `0x6736f0`): every unit
+/// waiting to regroup is a turn closer.
+pub fn regroup_pool(pool: &mut [Option<Trooper>]) {
+    for unit in pool.iter_mut().flatten() {
+        unit.regroup = unit.regroup.saturating_sub(1);
+    }
+}
+
 /// Region unrest state 5: subjugated (see [`crate::system::Region`]).
 const SUBJUGATED: u8 = 5;
 /// Region unrest state 2, which a region retaken by the planet's owner
@@ -1099,9 +1153,9 @@ const NO_OWNER: u8 = 0xff;
 ///
 /// The owner's forces and the planet's militia ([`militia`]) defend; the
 /// other empire's forces attack. Units knocked out or dropped at the
-/// rally leave their forces, survivors keep their wounds, and a side
-/// that loses outright loses every force it has there (`0x595400`,
-/// `0x5952b0`). Regions change hands as the battle says, each taking
+/// rally leave their forces, survivors keep their wounds, and the forces
+/// of a side that loses outright break up, their survivors going back to
+/// the empire's pool ([`disband_force`]; `0x595400`, `0x5952b0`). Regions change hands as the battle says, each taking
 /// the unrest state the original's `0x6bca90` gives it: a region of the
 /// planet's owner taken by another empire is subjugated, one the owner
 /// takes back goes to unrest 2. A conquest gives the planet to the
@@ -1120,6 +1174,11 @@ pub fn fight_ground_battles(state: &mut crate::GameState) {
     let rules = &races.ground;
     let sieges = std::mem::take(&mut state.ground.sieges);
     let mut kept = Vec::with_capacity(sieges.len());
+    let mut pools: Vec<(moo3_core::EmpireId, Vec<Option<Trooper>>)> = state
+        .empires
+        .iter_mut()
+        .map(|e| (e.id, std::mem::take(&mut e.troop_pool)))
+        .collect();
     for (n, mut siege) in sieges.into_iter().enumerate() {
         let mut rng = state.rng(crate::state::streams::GROUND, n as u64);
         let empires: Vec<(moo3_core::EmpireId, u8)> =
@@ -1212,7 +1271,7 @@ pub fn fight_ground_battles(state: &mut crate::GameState) {
         defend_units.extend(
             std::iter::repeat(Trooper {
                 rows: militia_rows,
-                wounds: 0,
+                ..Default::default()
             })
             .take(militia(planet)),
         );
@@ -1248,9 +1307,6 @@ pub fn fight_ground_battles(state: &mut crate::GameState) {
             .map(|f| vec![None; f.units.len()])
             .collect();
         for (s, at) in [attack_at, defend_at].iter().enumerate() {
-            if beaten[s] {
-                continue;
-            }
             for f in &outcome.survivors[s] {
                 if let Some(&(fi, ui)) = at.get(f.unit) {
                     fate[fi][ui] = Some(f.wounds);
@@ -1268,7 +1324,19 @@ pub fn fight_ground_battles(state: &mut crate::GameState) {
                 keep
             });
         }
-        planet.troops.retain(|f| !f.units.is_empty());
+        // A beaten side's forces break up; their survivors go back to
+        // their empire's pool.
+        let forces = std::mem::take(&mut planet.troops);
+        for force in forces {
+            let side = [attacker, owner].iter().position(|&e| e == force.empire);
+            if side.is_some_and(|s| beaten[s]) {
+                if let Some(e) = pools.iter_mut().find(|(id, _)| *id == force.empire) {
+                    disband_force(&mut e.1, force);
+                }
+            } else if !force.units.is_empty() {
+                planet.troops.push(force);
+            }
+        }
         if outcome.result == CONQUERED {
             planet.owner = Some(attacker);
         }
@@ -1282,6 +1350,9 @@ pub fn fight_ground_battles(state: &mut crate::GameState) {
         }
     }
     state.ground.sieges = kept;
+    for (e, (_, pool)) in state.empires.iter_mut().zip(pools) {
+        e.troop_pool = pool;
+    }
 }
 
 /// Bombardment's toll on the troops on a planet (`0x6a5970`, after the
@@ -2269,6 +2340,41 @@ mod tests {
             )
         };
         assert_eq!(run(5), run(5));
+    }
+
+    #[test]
+    fn the_pool_hands_out_ready_units() {
+        let ready = |kind| {
+            Some(Trooper {
+                rows: UnitRows {
+                    kind,
+                    ..Default::default()
+                },
+                ..Default::default()
+            })
+        };
+        let mut pool = vec![ready(1), None, ready(2), ready(3)];
+        pool[3].as_mut().unwrap().regroup = 2;
+        assert!(take_from_pool(&mut pool, &[1]).is_err(), "empty slot");
+        assert!(take_from_pool(&mut pool, &[3]).is_err(), "regrouping");
+        assert!(take_from_pool(&mut pool, &[0, 0]).is_err(), "twice");
+        assert!(take_from_pool(&mut pool, &[0, 9]).is_err(), "no such unit");
+        assert_eq!(pool[0], ready(1), "an error takes nothing");
+        let got = take_from_pool(&mut pool, &[2, 0]).unwrap();
+        assert_eq!(got.iter().map(|u| u.rows.kind).collect::<Vec<_>>(), [2, 1]);
+        assert_eq!(pool, vec![None, None, None, pool[3]]);
+        // A broken-up force fills the empty slots first, then the end.
+        let force = GroundForce {
+            empire: moo3_core::EmpireId(0),
+            units: vec![Trooper::default(); 4],
+        };
+        disband_force(&mut pool, force);
+        assert_eq!(pool.len(), 5);
+        assert!(pool.iter().flatten().all(|u| u.regroup >= 2));
+        regroup_pool(&mut pool);
+        regroup_pool(&mut pool);
+        assert_eq!(pool[3].unwrap().regroup, 0);
+        assert_eq!(pool[0].unwrap().regroup, REGROUP_TURNS - 2);
     }
 
     #[test]

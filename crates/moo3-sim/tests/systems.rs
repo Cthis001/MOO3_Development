@@ -812,6 +812,76 @@ fn troops_land_on_a_colony() {
     assert!(s.ground.sieges.is_empty());
 }
 
+/// Units in an empire's pool board a task force or garrison a colony as
+/// new forces; a unit cannot be used twice or while it regroups.
+#[test]
+fn troops_board_and_garrison() {
+    use moo3_sim::ground::Trooper;
+    use moo3_sim::{Command, CommandBuffer, Issuer};
+    let (mut s, tf, _, target, orbit) = invasion_setup(Vec::new());
+    let me = s.empires[0].id;
+    let home = s.empires[0].home.unwrap();
+    let home_orbit = s.galaxy.systems[home.0 as usize]
+        .as_ref()
+        .unwrap()
+        .planets
+        .iter()
+        .find(|p| p.owner == Some(me))
+        .unwrap()
+        .orbit;
+    s.fleets.task_forces[tf.0 as usize].troops.clear();
+    let waiting = Trooper {
+        regroup: 3,
+        ..Default::default()
+    };
+    s.empires[0].troop_pool = vec![Some(Trooper::default()); 4];
+    s.empires[0].troop_pool.push(Some(waiting));
+    let mut b = CommandBuffer::new(Issuer::Empire(me), 0);
+    b.push(Command::LoadTroops {
+        task_force: tf,
+        units: vec![0, 1],
+    })
+    .push(Command::LoadTroops {
+        task_force: tf,
+        units: vec![1],
+    })
+    .push(Command::LoadTroops {
+        task_force: tf,
+        units: vec![4],
+    })
+    .push(Command::GarrisonTroops {
+        star: target,
+        orbit,
+        units: vec![2],
+    })
+    .push(Command::GarrisonTroops {
+        star: home,
+        orbit: home_orbit,
+        units: vec![2, 3],
+    });
+    let report = s.advance(&[b]);
+    let bad: Vec<_> = report.rejected.iter().map(|r| r.command).collect();
+    assert_eq!(
+        bad,
+        [Some(1), Some(2), Some(3)],
+        "taken, regrouping, not ours"
+    );
+    assert_eq!(s.fleets.task_forces[tf.0 as usize].troops[0].units.len(), 2);
+    let planet = s.galaxy.systems[home.0 as usize]
+        .as_ref()
+        .unwrap()
+        .planets
+        .iter()
+        .find(|p| p.orbit == home_orbit)
+        .unwrap();
+    assert_eq!(planet.troops.len(), 1);
+    assert_eq!(planet.troops[0].units.len(), 2);
+    assert!(s.ground.sieges.is_empty(), "our own colony");
+    let pool = &s.empires[0].troop_pool;
+    assert!(pool[..4].iter().all(Option::is_none));
+    assert_eq!(pool[4].unwrap().regroup, 2, "one turn closer");
+}
+
 /// On the shipped tables a big landing of elite battleoids takes a
 /// homeworld held only by militia: the planet changes hands, its regions
 /// are subjugated, the invaders stay on it, and the run is repeatable.
@@ -831,7 +901,7 @@ fn real_invasion_in_the_turn() {
                 level: 5,
                 ..Default::default()
             },
-            wounds: 0,
+            ..Default::default()
         };
         let (mut s, tf, _, target, orbit) = invasion_setup(vec![elite; 40]);
         std::sync::Arc::make_mut(s.races.as_mut().unwrap()).ground = g.ground.clone();
@@ -1426,7 +1496,7 @@ fn real_ground_battle() {
             level,
             ..Default::default()
         },
-        wounds: 0,
+        ..Default::default()
     };
     let invader = Force {
         empire: 1,

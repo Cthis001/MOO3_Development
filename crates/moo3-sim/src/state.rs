@@ -187,6 +187,7 @@ impl GameState {
                 leader_effects: Vec::new(),
                 ruler: None,
                 deputy: None,
+                troop_pool: Vec::new(),
             })
             .collect();
         let mut empires = empires;
@@ -323,6 +324,9 @@ impl GameState {
 
     /// Production, growth and research; only growth so far.
     fn age_galaxy(&mut self) {
+        for e in self.empires.iter_mut().filter(|e| e.alive) {
+            crate::ground::regroup_pool(&mut e.troop_pool);
+        }
         if let Some(rules) = &self.races {
             // Every empire's AI (`tAIEmpire`, run for people too) orders a
             // ruler for an empty ruler's place (order 82, three seeds) and a
@@ -577,6 +581,8 @@ impl GameState {
                 Command::AddWaypoint { .. }
                 | Command::Colonize { .. }
                 | Command::LandTroops { .. }
+                | Command::LoadTroops { .. }
+                | Command::GarrisonTroops { .. }
                 | Command::BuildShips { .. }
                 | Command::AddDesign { .. }
                 | Command::DeleteDesign { .. },
@@ -727,6 +733,55 @@ impl GameState {
                     crate::ground::place_force(planet, *star, force, &mut self.ground);
                 }
                 self.fleets.disband(index);
+                Ok(())
+            }
+            (Issuer::Empire(id), Command::LoadTroops { task_force, units }) => {
+                // Order 49 for a force aboard the task force, then order
+                // 50 for each unit.
+                let index = task_force.0 as usize;
+                self.fleets
+                    .task_forces
+                    .get(index)
+                    .filter(|t| t.owner == id && !t.disbanded)
+                    .ok_or_else(|| {
+                        Rejection::Invalid(format!("no task force {} of yours", task_force.0))
+                    })?;
+                let empire = self.empire_mut(id).ok_or(Rejection::NoSuchIssuer)?;
+                let units = crate::ground::take_from_pool(&mut empire.troop_pool, units)
+                    .map_err(Rejection::Invalid)?;
+                self.fleets.task_forces[index]
+                    .troops
+                    .push(crate::ground::GroundForce { empire: id, units });
+                Ok(())
+            }
+            (Issuer::Empire(id), Command::GarrisonTroops { star, orbit, units }) => {
+                // Order 49 for a force on one of the issuer's planets, then
+                // order 50 for each unit.
+                let owned = self
+                    .galaxy
+                    .systems
+                    .get(star.0 as usize)
+                    .and_then(|s| s.as_ref())
+                    .and_then(|s| s.planets.iter().find(|p| p.orbit == *orbit))
+                    .is_some_and(|p| p.owner == Some(id));
+                if !owned {
+                    return Err(Rejection::Invalid(format!(
+                        "no colony of yours at orbit {orbit} of star {}",
+                        star.0
+                    )));
+                }
+                let empire = self.empire_mut(id).ok_or(Rejection::NoSuchIssuer)?;
+                let units = crate::ground::take_from_pool(&mut empire.troop_pool, units)
+                    .map_err(Rejection::Invalid)?;
+                let planet = self
+                    .galaxy
+                    .systems
+                    .get_mut(star.0 as usize)
+                    .and_then(|s| s.as_mut())
+                    .and_then(|s| s.planets.iter_mut().find(|p| p.orbit == *orbit))
+                    .ok_or(Rejection::NotAllowed)?;
+                let force = crate::ground::GroundForce { empire: id, units };
+                crate::ground::place_force(planet, *star, force, &mut self.ground);
                 Ok(())
             }
             (Issuer::Empire(id), Command::AddWaypoint { task_force, star }) => {

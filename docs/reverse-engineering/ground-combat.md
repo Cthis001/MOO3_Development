@@ -604,6 +604,44 @@ planet's rating for a species is taken to be its climate class
 (`population::climate_class`, 0 to 7, less 2 in the battlefield
 table), a working guess.
 
+## Forming forces and the unit pool (pass 41)
+
+An empire keeps the ground units that are in no force in a pool
+(`+0x2b4`/`+0x2b8`, a list with holes: empire slot 231, `0x676880`,
+fills the first empty slot, else appends). Forces are made by orders to
+the empire's sector (`tSector`, dispatcher `0x6c41b0`):
+
+* order 49 (`0x6c3d30`, slot 75) makes an empty force (`0x59d4d0`, a
+  `tGroundForce` of 0x60 bytes) in the first free place of the sector's
+  force list (`+0x7c`/`+0x80`), on a planet or aboard a task force, and
+  places it there (`0x59dcd0`, so a force on another empire's planet
+  starts a ground battle); the AI issues it through `0x6c3ec0`;
+* order 50 to the force (`tGroundForce` dispatcher `0x59d6a0`) takes
+  pool unit a0 (empire slot 233, `0x676820`: only when the unit's
+  regroup count `+0x2a` is 0; the slot is emptied) and adds it to the
+  force (`0x59de30`);
+* order 78 to the force marks it to break up at the end of the turn
+  (`+0x45`; the sector's turn, slot 45 `0x6c34a0`, then calls
+  `0x59d920`);
+* order 46 makes a task force with a mission at a planet (`0x6c3640`).
+
+Breaking a force up (`0x59d920`) sends every unit still in the fight
+back to the pool with a regroup count of 5 (`0x59f8d0`) and reports
+"GroundForceDisband" to its owner. Each empire turn (slot 44,
+`0x6736f0`) counts every pool unit's regroup down by one. Nothing ties a
+pool unit to a place: a unit can join a force anywhere.
+
+Ported: `Empire::troop_pool`, `Trooper::regroup`,
+`ground::return_to_pool`, `disband_force`, `take_from_pool` and
+`regroup_pool` (run in the galaxy's aging step), and two orders that
+each make a force and fill it from the pool: `LoadTroops` (aboard one of
+the issuer's task forces) and `GarrisonTroops` (on one of its
+colonies). A side beaten outright in a ground battle now breaks its
+forces up into the pool instead of losing them. Not ported yet: what a
+task force can carry (each ship's troop capacity, `0x462340`, caps its
+forces and the last units past it are dropped, `0x49ba50`), order 78,
+and the espionage effects on the pool (`0x67bba0` to `0x67be80`).
+
 ## What a port needs first
 
 1. Ground units: unit types and their stats (from the tech tables),

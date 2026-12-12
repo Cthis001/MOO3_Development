@@ -86,6 +86,19 @@ pub enum Command {
         star: StarId,
         orbit: u8,
     },
+    /// Put units from the issuer's pool aboard a task force as a new
+    /// ground force (orders 49 and 50). `units` are pool indexes.
+    LoadTroops {
+        task_force: TaskForceId,
+        units: Vec<u32>,
+    },
+    /// Put units from the issuer's pool on one of its colonies as a new
+    /// ground force (orders 49 and 50).
+    GarrisonTroops {
+        star: StarId,
+        orbit: u8,
+        units: Vec<u32>,
+    },
     /// Add `count` ships (1 to 10) of one of the issuer's designs to the
     /// end of the ship queue of its planet at `orbit` of `star` (order 61,
     /// adding to queue 1).
@@ -119,6 +132,8 @@ impl Command {
             Self::AddDesign { .. } => 10,
             Self::DeleteDesign { .. } => 11,
             Self::LandTroops { .. } => 12,
+            Self::LoadTroops { .. } => 13,
+            Self::GarrisonTroops { .. } => 14,
         }
     }
 }
@@ -253,6 +268,15 @@ impl CommandBuffer {
                     w.extend(data);
                 }
                 Command::DeleteDesign { design } => w.extend(design.to_le_bytes()),
+                Command::LoadTroops { task_force, units } => {
+                    w.extend(task_force.0.to_le_bytes());
+                    put_units(&mut w, units);
+                }
+                Command::GarrisonTroops { star, orbit, units } => {
+                    w.extend(star.0.to_le_bytes());
+                    w.push(*orbit);
+                    put_units(&mut w, units);
+                }
             }
         }
         w
@@ -326,6 +350,15 @@ impl CommandBuffer {
                 },
                 10 => Command::AddDesign { data: r.bytes()? },
                 11 => Command::DeleteDesign { design: r.u16()? },
+                13 => Command::LoadTroops {
+                    task_force: TaskForceId(r.u32()?),
+                    units: r.units()?,
+                },
+                14 => Command::GarrisonTroops {
+                    star: StarId(r.u32()?),
+                    orbit: r.u8()?,
+                    units: r.units()?,
+                },
                 12 => Command::LandTroops {
                     task_force: TaskForceId(r.u32()?),
                     star: StarId(r.u32()?),
@@ -343,6 +376,13 @@ impl CommandBuffer {
             turn,
             commands,
         })
+    }
+}
+
+fn put_units(w: &mut Vec<u8>, units: &[u32]) {
+    w.extend((units.len() as u32).to_le_bytes());
+    for u in units {
+        w.extend(u.to_le_bytes());
     }
 }
 
@@ -411,6 +451,16 @@ impl Reader<'_> {
         Ok(self.take(n)?.to_vec())
     }
 
+    /// A list of pool indexes, at most as many as the rest of the buffer
+    /// can hold.
+    fn units(&mut self) -> Result<Vec<u32>, DecodeError> {
+        let n = self.u32()? as usize;
+        if n > self.remaining() / 4 {
+            return Err(self.err(format!("{n} units do not fit in the buffer")));
+        }
+        (0..n).map(|_| self.u32()).collect()
+    }
+
     fn string(&mut self) -> Result<String, DecodeError> {
         let n = self.u32()? as usize;
         if n > MAX_STRING_BYTES {
@@ -477,6 +527,15 @@ mod tests {
             task_force: TaskForceId(4),
             star: StarId(9),
             orbit: 2,
+        })
+        .push(Command::LoadTroops {
+            task_force: TaskForceId(4),
+            units: vec![0, 7],
+        })
+        .push(Command::GarrisonTroops {
+            star: StarId(9),
+            orbit: 2,
+            units: vec![],
         });
         b
     }

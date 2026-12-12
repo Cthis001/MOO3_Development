@@ -85,6 +85,9 @@ pub struct Empire {
     pub ruler: Option<crate::leaders::Ruler>,
     /// The plain leader in the empire's job of kind `0x2b` (`+0x238`).
     pub deputy: Option<crate::leaders::PlainLeader>,
+    /// Ground units not in any force (`+0x2b4`): a unit's index here
+    /// names it in orders, so emptied slots stay.
+    pub troop_pool: Vec<Option<crate::ground::Trooper>>,
 }
 
 impl Empire {
@@ -141,6 +144,16 @@ impl StableHash for Empire {
                 h.value(&s);
             }
             None => h.bool(false),
+        }
+        h.u64(self.troop_pool.len() as u64);
+        for unit in &self.troop_pool {
+            match unit {
+                Some(u) => {
+                    h.bool(true);
+                    h.value(u);
+                }
+                None => h.bool(false),
+            }
         }
     }
 }
