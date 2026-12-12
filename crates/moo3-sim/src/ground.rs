@@ -165,6 +165,31 @@ pub fn weighted_pick<T: Copy>(entries: &[(T, i64)], floor: Fixed, rng: &mut Game
     None
 }
 
+/// Region unrest state 4: in revolt (see [`crate::system::Region`]).
+const REVOLT: u8 = 4;
+
+/// How many militia units a planet raises when it is invaded
+/// (`0x596a40`): one for each of its owner's settled regions that is not
+/// in revolt.
+///
+/// The original asks each region for its ` Militia` modifiers
+/// (`0x6c0160`: the region's, then its race's, then the planet's) and
+/// multiplies the `*` and `/` ones from 1 (`0x418440`), rounded. No
+/// shipped table has such a modifier, so each region gives one. A region
+/// counts when its owner is the planet's (here: it has population) and it
+/// has a place on the planet map.
+pub fn militia(planet: &crate::system::Planet) -> usize {
+    if planet.owner.is_none() {
+        return 0;
+    }
+    planet
+        .body
+        .regions
+        .iter()
+        .filter(|r| r.population > Fixed::ZERO && r.unrest_state != REVOLT)
+        .count()
+}
+
 /// Whether an empire's research knows the unit type's technology.
 pub fn knows_unit(
     rules: &crate::research::ResearchRules,
@@ -248,6 +273,51 @@ mod tests {
         }
         assert!(seen.iter().all(|&n| n > 60), "{seen:?}");
         assert_eq!(weighted_pick::<u8>(&[], Fixed::ZERO, &mut rng), None);
+    }
+
+    #[test]
+    fn militia_from_settled_calm_regions() {
+        use crate::system::{Body, Planet, Region};
+        let region = Region {
+            terrain: 0,
+            ecosystem: 0,
+            population: Fixed::ZERO,
+            areas: Default::default(),
+            unrest: Fixed::ZERO,
+            unrest_state: 0,
+        };
+        let mut p = Planet {
+            orbit: 1,
+            variant: 0,
+            body: Body {
+                size: 4,
+                minerals: 0,
+                biodiversity: 0,
+                gravity: 0,
+                atmosphere: 50,
+                temperature: Fixed::ZERO,
+                temperature_index: 0,
+                regions: vec![region; 4],
+            },
+            year: Fixed::ONE,
+            moons: Vec::new(),
+            owner: None,
+            economy: Default::default(),
+            tax_rate: Fixed::ZERO,
+            budget: Default::default(),
+            outpost: None,
+            ship_queue: Vec::new(),
+            scans: Vec::new(),
+        };
+        assert_eq!(militia(&p), 0);
+        p.owner = Some(moo3_core::EmpireId(1));
+        for r in &mut p.body.regions[..3] {
+            r.population = Fixed::ONE;
+        }
+        p.body.regions[1].unrest_state = REVOLT;
+        // Subjugated regions still raise militia.
+        p.body.regions[2].unrest_state = 5;
+        assert_eq!(militia(&p), 2);
     }
 
     #[test]

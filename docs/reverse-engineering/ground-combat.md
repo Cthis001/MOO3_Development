@@ -116,9 +116,23 @@ the planet's `+0x60` object) that belongs to the defender, is not of
 kind 4 and has a map position, it asks the region for a militia count
 (`+0xa4` with the unit tag ` Militia`, 4 and 1; rounded), and raises
 that many militia units (type 5) in that region, all in one political
-unit (`0x60` bytes) kept at `+0x234`. The `MilitiaU` modifier ("Militia
-Units generated", lowered by unrest in `unrest.txt`) is the likely
-source of the count; the region query is not decoded. Each side's
+unit (`0x60` bytes) kept at `+0x234`. The planet's regions are its list
+at `+0x100` (slot 112, `0x693df0`); the region class's vtable is
+`0x92c6cc`. Slot 41 there (`0x6c0160`) gathers the region's own
+modifiers for the tag, then its race's (`0x6cab60`), then the planet's
+(`+0xb8`); `0x418440` multiplies the `*` and `/` ones, starting from 1.
+No shipped table has a ` Militia` modifier (`MilitiaU`, "Militia Units
+generated", is a different tag, and no code reads it), so every
+qualifying region raises one militia unit. The region test "kind 4" is
+the unrest state at `+0x1c`: regions in revolt raise none. Ported as
+`ground::militia`.
+
+A ground unit (`0x4c` bytes, `0x59e3b0`) has its experience level
+(`0x59f100`), its type at `+0x24`, its region at `+0x34`/`+0x38`, a flag
+at `+0x3c`, and at `+0x40` the race's `GndCombt` value for that place
+(`0x6cacb0`); it is named after its type and number ("Militia 1").
+A ground force (`tGroundForce`, vtable `0x914bc8`, `0x59d4d0`) is an
+army: its empire at `+0x1c`, its units listed at `+0x14`/`+0x18`. Each side's
 battle values come from its empire (`+0x3e4`, four words, at `+0x60`
 and `+0x150`), and the battle's own random stream is seeded from the
 planet's entry in the game's seed table (`rng_seed` at `+0x18`). The
