@@ -18,10 +18,9 @@
 //! The rolls, damage and what a hit does are the original's.
 
 use moo3_core::{EmpireId, Fixed, GameRng, StarId};
-use moo3_data::rules::combat::ShipWeapon;
 use moo3_data::ships;
 
-use crate::combat::{fire, next_fire, Defenses, Shot, Weapon};
+use crate::combat::{fire, next_fire, Defenses, Shot, Weapon, WeaponRow};
 
 /// One weapon mount and when it can fire next.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -43,7 +42,7 @@ impl CombatShip {
     /// A ship as its design builds it: one mount for each copy of each
     /// weapon, defenses from [`Defenses::from_design`]. Weapons whose
     /// table row is missing are left off.
-    pub fn from_design(side: u8, d: &ships::ShipDesign, table: &[ShipWeapon]) -> Self {
+    pub fn from_design(side: u8, d: &ships::ShipDesign, table: &[WeaponRow]) -> Self {
         let mut mounts = Vec::new();
         for c in &d.items {
             if let ships::Item::Weapon(w) = &c.item {
@@ -221,6 +220,94 @@ pub fn find_battles(state: &crate::GameState) -> Vec<Conflict> {
         }
     }
     out
+}
+
+/// Distance every battle is fought at, for now: where most weapons in
+/// `WeaponsTable` are still at full accuracy and damage. Provisional.
+pub const ENGAGEMENT_DISTANCE: i64 = 4500;
+/// Combat clock at which a battle stops: three minutes. Provisional.
+pub const TIME_LIMIT: i64 = 18_000;
+
+/// The ships one empire has at a star and not on a lane, in id order.
+fn ships_at(state: &crate::GameState, star: StarId, owner: EmpireId) -> Vec<usize> {
+    let fleets = &state.fleets;
+    (0..fleets.ships.len())
+        .filter(|&i| {
+            let s = &fleets.ships[i];
+            !s.gone
+                && s.owner == owner
+                && s.star == star
+                && !s
+                    .task_force
+                    .and_then(|t| fleets.task_forces.get(t.0 as usize))
+                    .is_some_and(|t| t.travel.is_some())
+        })
+        .collect()
+}
+
+/// Space combat: each conflict, in order, fought out with [`resolve`]
+/// between the two empires' ships at the star. A conflict needs ships on
+/// both sides and a weapon on at least one; planets do not fight yet.
+/// Destroyed ships are gone and leave their task forces.
+pub fn fight_battles(state: &mut crate::GameState, conflicts: &[Conflict]) {
+    for (n, c) in conflicts.iter().enumerate() {
+        let (a, b) = c.empires;
+        let sides = [ships_at(state, c.star, a), ships_at(state, c.star, b)];
+        if sides.iter().any(Vec::is_empty) {
+            continue;
+        }
+        let mut ids = Vec::new();
+        let mut ships = Vec::new();
+        for (side, list) in sides.iter().enumerate() {
+            for &i in list {
+                let ship = &state.fleets.ships[i];
+                let Some(design) = state
+                    .empire(ship.owner)
+                    .and_then(|e| e.designs.get(usize::from(ship.design)))
+                else {
+                    continue;
+                };
+                ids.push(i);
+                ships.push(CombatShip {
+                    side: side as u8,
+                    mounts: design
+                        .combat
+                        .mounts
+                        .iter()
+                        .map(|&weapon| Mount {
+                            weapon,
+                            ready_at: 0,
+                        })
+                        .collect(),
+                    defenses: design.combat.defenses,
+                });
+            }
+        }
+        if ships.iter().all(|s| s.mounts.is_empty()) {
+            continue;
+        }
+        let mut rng = state.rng(crate::state::streams::COMBAT, n as u64);
+        let cfg = BattleConfig {
+            distance: Fixed::from_int(ENGAGEMENT_DISTANCE),
+            time_limit: TIME_LIMIT,
+        };
+        let report = resolve(ships, cfg, &mut rng);
+        for (k, ship) in report.ships.iter().enumerate() {
+            if ship.alive() {
+                continue;
+            }
+            let i = ids[k];
+            let id = state.fleets.ships[i].id;
+            state.fleets.ships[i].gone = true;
+            if let Some(t) = state.fleets.ships[i].task_force.take() {
+                if let Some(tf) = state.fleets.task_forces.get_mut(t.0 as usize) {
+                    tf.rings.core.retain(|&s| s != id);
+                    tf.rings.escorts.retain(|&s| s != id);
+                    tf.rings.pickets.retain(|&s| s != id);
+                }
+            }
+        }
+    }
 }
 
 #[cfg(test)]

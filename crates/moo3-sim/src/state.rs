@@ -295,16 +295,15 @@ impl GameState {
                 draws: 0,
             },
         };
+        let mut conflicts = Vec::new();
         for phase in Phase::ALL {
             match phase {
                 Phase::ApplyOrders => self.apply_orders(orders, &mut report),
                 // Filled in as the systems are built (plan 3.4 onward).
                 Phase::AgeGalaxy => self.age_galaxy(),
-                Phase::EmpirePhases
-                | Phase::FindBattles
-                | Phase::SpaceCombat
-                | Phase::Bombardment
-                | Phase::GroundCombat => {}
+                Phase::FindBattles => conflicts = crate::battle::find_battles(self),
+                Phase::SpaceCombat => crate::battle::fight_battles(self, &conflicts),
+                Phase::EmpirePhases | Phase::Bombardment | Phase::GroundCombat => {}
             }
             report.phases.push(phase);
         }
@@ -577,11 +576,14 @@ impl GameState {
             (Issuer::Empire(id), Command::AddDesign { data }) => {
                 let d = moo3_data::ShipDesign::parse("design order", data)
                     .map_err(|e| Rejection::Invalid(format!("bad design: {e}")))?;
+                let rules = self.fleet_rules.clone();
+                let weapons = rules.as_deref().map_or(&[][..], |r| &r.weapons[..]);
+                let design = crate::fleet::Design::from_data(&d, weapons);
                 let empire = self.empire_mut(id).ok_or(Rejection::NoSuchIssuer)?;
                 if empire.designs.len() >= usize::from(u16::MAX) {
                     return Err(Rejection::Invalid("too many designs".into()));
                 }
-                empire.designs.push(crate::fleet::Design::from_data(&d));
+                empire.designs.push(design);
                 Ok(())
             }
             (Issuer::Empire(id), Command::DeleteDesign { design }) => {

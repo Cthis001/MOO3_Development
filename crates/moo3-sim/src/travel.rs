@@ -367,6 +367,7 @@ mod tests {
             outpost_pods: 0,
             cost: Fixed::ZERO,
             deleted: false,
+            combat: Default::default(),
         };
         let designs = [d(85), d(60), d(0)];
         let ship = |i: u32, design| Ship {

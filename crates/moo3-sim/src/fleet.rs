@@ -3,6 +3,7 @@
 //!
 //! See `docs/reverse-engineering/ships-and-task-forces.md`.
 
+use crate::combat::WeaponRow;
 use moo3_core::{EmpireId, Fixed, ShipId, StableHash, StarId, StateHasher, TaskForceId};
 use moo3_data::rules::fleet::{StartTaskForce, TaskForceRules};
 use moo3_data::rules::GameRules;
@@ -57,10 +58,63 @@ pub struct Design {
     pub cost: Fixed,
     /// Deleted by its empire (order 52): it can no longer be built.
     pub deleted: bool,
+    /// What its ships fight with. Derived from the design data, so not
+    /// part of the state hash.
+    pub combat: CombatProfile,
+}
+
+/// A design's weapons and defenses as combat builds them.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CombatProfile {
+    /// One weapon per mount.
+    pub mounts: Vec<crate::combat::Weapon>,
+    pub defenses: crate::combat::Defenses,
+}
+
+impl Default for CombatProfile {
+    fn default() -> Self {
+        use crate::combat::{Armor, Defenses};
+        Self {
+            mounts: Vec::new(),
+            defenses: Defenses {
+                shield: None,
+                armor: Armor {
+                    points: Fixed::ZERO,
+                    max: Fixed::ZERO,
+                    threshold: Fixed::ZERO,
+                },
+                hull: Fixed::ZERO,
+                destroyed: false,
+            },
+        }
+    }
+}
+
+impl CombatProfile {
+    /// One mount for each copy of each weapon (left off if its
+    /// `WeaponsTable` row is missing), defenses from the design.
+    pub fn from_data(d: &moo3_data::ShipDesign, weapons: &[WeaponRow]) -> Self {
+        let mut mounts = Vec::new();
+        for c in &d.items {
+            if let moo3_data::ships::Item::Weapon(w) = &c.item {
+                if let Some(weapon) = crate::combat::Weapon::from_design(w, weapons) {
+                    for _ in 0..w.standard.count {
+                        mounts.push(weapon);
+                    }
+                }
+            }
+        }
+        Self {
+            mounts,
+            defenses: crate::combat::Defenses::from_design(d),
+        }
+    }
 }
 
 impl Design {
-    pub fn from_data(d: &moo3_data::ShipDesign) -> Self {
+    /// `weapons` is the `WeaponsTable`, for the shots and fire delay the
+    /// design does not store.
+    pub fn from_data(d: &moo3_data::ShipDesign, weapons: &[WeaponRow]) -> Self {
         Self {
             name: d.name.clone(),
             kind: HullKind::from_code(d.hull_style_code.as_str()),
@@ -70,6 +124,7 @@ impl Design {
             outpost_pods: tag_total(d, b" Outpost"),
             cost: Fixed::from_raw(d.totals[8].0),
             deleted: false,
+            combat: CombatProfile::from_data(d, weapons),
         }
     }
 }
@@ -137,10 +192,13 @@ pub struct FleetRules {
     pub task_forces: TaskForceRules,
     pub travel: crate::travel::TravelCosts,
     pub colonists: crate::colonize::Colonists,
+    /// `WeaponsTable`, for designs sent as orders.
+    pub weapons: Vec<WeaponRow>,
 }
 
 impl FleetRules {
     pub fn new(rules: &GameRules, designs: &ShipDesigns) -> Self {
+        let weapons = WeaponRow::from_table(&rules.combat.weapons);
         Self {
             start: rules
                 .starting_ships
@@ -149,7 +207,7 @@ impl FleetRules {
                 .map(|r| StartRow {
                     design: designs
                         .by_file_name(&r.file)
-                        .map(|(_, d)| Design::from_data(d)),
+                        .map(|(_, d)| Design::from_data(d, &weapons)),
                     count: r.count,
                     species: r.species,
                     race: r.race,
@@ -159,6 +217,7 @@ impl FleetRules {
             task_forces: rules.task_forces.clone(),
             travel: crate::travel::TravelCosts::from_data(&rules.star_lanes.speed),
             colonists: crate::colonize::Colonists::from_data(&rules.colonists),
+            weapons,
         }
     }
 
@@ -190,7 +249,8 @@ pub struct Ship {
     pub design: u16,
     pub star: StarId,
     pub task_force: Option<TaskForceId>,
-    /// Gone for good: landed as a colony or outpost. Its id is not reused.
+    /// Gone for good: landed as a colony or outpost, or destroyed in
+    /// battle. Its id is not reused.
     pub gone: bool,
 }
 
@@ -678,6 +738,7 @@ mod tests {
             outpost_pods: 0,
             cost: Fixed::ZERO,
             deleted: false,
+            combat: Default::default(),
         };
         vec![
             d("Fighter", HullKind::Star, 0),
@@ -718,6 +779,7 @@ mod tests {
                 outpost_pods: 0,
                 cost: Fixed::ZERO,
                 deleted: false,
+                combat: Default::default(),
             }),
             count: 1,
             species,
@@ -812,6 +874,7 @@ mod tests {
                 outpost_pods: 0,
                 cost: Fixed::ZERO,
                 deleted: false,
+                combat: Default::default(),
             });
         }
         let mut rules = rules();

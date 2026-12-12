@@ -56,8 +56,8 @@ impl Weapon {
     /// A weapon as a ship design carries it: its own (modified) stats,
     /// with the shots and fire delay of its `WeaponsTable` row, which the
     /// design does not store. `None` if the row is missing.
-    pub fn from_design(w: &ships::Weapon, table: &[ShipWeapon]) -> Option<Self> {
-        let row = table.iter().find(|r| r.index == i64::from(w.kind))?;
+    pub fn from_design(w: &ships::Weapon, table: &[WeaponRow]) -> Option<Self> {
+        let row = table.iter().find(|r| r.index == w.kind)?;
         let s = w.stats();
         let fx = |v: ships::Fixed| Fixed::from_raw(v.raw());
         Some(Self {
@@ -68,8 +68,8 @@ impl Weapon {
             far_damage: fx(s.far_damage),
             damage_start: fx(s.damage_falloff_start),
             damage_end: fx(s.damage_falloff_end),
-            shots: row.stats.multifire.max(0.0) as u32,
-            fire_delay: fixed_from_f64(row.stats.fire_delay),
+            shots: row.shots,
+            fire_delay: row.fire_delay,
             shield_penetration: fx(s.shield_penetration),
             armor_piercing: fx(s.armor_piercing),
         })
@@ -83,6 +83,30 @@ impl Weapon {
             armor_factor: self.armor_piercing,
             time,
         }
+    }
+}
+
+/// What a design weapon takes from its `WeaponsTable` row.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct WeaponRow {
+    /// `Weapon#`, which a design weapon names.
+    pub index: u32,
+    pub shots: u32,
+    pub fire_delay: Fixed,
+}
+
+impl WeaponRow {
+    pub fn from_table(table: &[ShipWeapon]) -> Vec<Self> {
+        table
+            .iter()
+            .filter_map(|r| {
+                Some(Self {
+                    index: u32::try_from(r.index).ok()?,
+                    shots: r.stats.multifire.max(0.0) as u32,
+                    fire_delay: fixed_from_f64(r.stats.fire_delay),
+                })
+            })
+            .collect()
     }
 }
 
@@ -541,7 +565,8 @@ mod tests {
             tag2: Default::default(),
             modifications: Vec::new(),
         };
-        let got = Weapon::from_design(&w, std::slice::from_ref(&row)).unwrap();
+        let rows = WeaponRow::from_table(&[row]);
+        let got = Weapon::from_design(&w, &rows).unwrap();
         assert_eq!(got.max_accuracy, Fixed::from_ratio(1, 2).unwrap());
         assert_eq!((got.accuracy_start, got.accuracy_end), (f(100), f(300)));
         assert_eq!((got.near_damage, got.far_damage), (f(20), f(4)));
@@ -551,7 +576,7 @@ mod tests {
         let h = got.hit(f(10), 7);
         assert_eq!(h.shield_factor, Fixed::from_ratio(1, 2).unwrap());
         assert_eq!(h.armor_factor, Fixed::ONE);
-        assert!(Weapon::from_design(&ships::Weapon { kind: 5, ..w }, &[row]).is_none());
+        assert!(Weapon::from_design(&ships::Weapon { kind: 5, ..w }, &rows).is_none());
     }
 
     #[test]

@@ -398,6 +398,15 @@ pair of empires that meets fights.
 `moo3_sim::battle::find_battles` ports this; ships on a lane count only
 when they arrive.
 
+The turn now runs it: `fight_battles` fights each conflict with the
+provisional auto-resolve, between the two empires' ships at the star,
+at an engagement distance of 4500 (where most weapons are at full
+accuracy and damage) for at most three minutes of combat clock. A
+conflict needs ships on both sides and a weapon on at least one;
+planets do not fight yet. Destroyed ships are gone and leave their task
+forces. Each design's weapons and defenses are worked out once, when
+the design is added (`fleet::CombatProfile`).
+
 ## Open items
 
 - The shield soak formula: which of the hit's factors are weapon-type

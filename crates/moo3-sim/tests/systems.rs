@@ -456,6 +456,7 @@ fn fleet_config() -> moo3_sim::GalaxyConfig {
             outpost_pods: 0,
             cost: moo3_core::Fixed::from_int(50),
             deleted: false,
+            combat: Default::default(),
         })
     };
     // Designs for the fixture's four rows, by ship mission: 1 lookout,
@@ -483,6 +484,7 @@ fn fleet_config() -> moo3_sim::GalaxyConfig {
         task_forces: g.task_forces.clone(),
         travel: moo3_sim::travel::TravelCosts::from_data(&g.star_lanes.speed),
         colonists: moo3_sim::colonize::Colonists::from_data(&g.colonists),
+        weapons: Vec::new(),
     };
     GalaxyConfig {
         star_count: 80,
@@ -725,7 +727,7 @@ fn real_design_pods_and_speed() {
     };
     let designs = install.unwrap().ship_designs().unwrap();
     let get =
-        |name: &str| moo3_sim::fleet::Design::from_data(designs.by_file_name(name).unwrap().1);
+        |name: &str| moo3_sim::fleet::Design::from_data(designs.by_file_name(name).unwrap().1, &[]);
     let colony = get("Colony Ship.shp");
     assert_eq!((colony.colony_pods, colony.outpost_pods), (1, 0));
     assert_eq!(colony.warp_speed, moo3_core::Fixed::from_int(85));
@@ -1061,13 +1063,15 @@ fn real_designs_fight() {
         return;
     };
     let install = install.unwrap();
-    let table = install
-        .rules()
-        .unwrap()
-        .game_rules()
-        .unwrap()
-        .combat
-        .weapons;
+    let table = moo3_sim::combat::WeaponRow::from_table(
+        &install
+            .rules()
+            .unwrap()
+            .game_rules()
+            .unwrap()
+            .combat
+            .weapons,
+    );
     let designs = install.ship_designs().unwrap();
     let find = |name: &str| {
         designs
@@ -1099,4 +1103,86 @@ fn real_designs_fight() {
         a.winner, a.volleys, a.ended_at
     );
     assert!(a.volleys > 0);
+}
+
+/// Two empires' warships at one star fight during the turn, and the
+/// losers' ships are gone.
+#[test]
+fn ships_that_meet_fight() {
+    use moo3_core::{Fixed, ShipId, StarId};
+    use moo3_sim::combat::{Armor, Defenses, Weapon};
+    use moo3_sim::fleet::{CombatProfile, Design, HullKind, Ship};
+    use moo3_sim::{Controller, EmpireSetup, GameState};
+    let setups: Vec<EmpireSetup> = (0..2)
+        .map(|i| EmpireSetup {
+            name: format!("E{i}"),
+            controller: Controller::Human,
+            start: Default::default(),
+            race: 0,
+        })
+        .collect();
+    let mut s = GameState::with_empires(5, &moo3_sim::GalaxyConfig::default(), &setups);
+    // Made-up warships: guns always hit for 10, one shot a second.
+    let gun = Weapon {
+        max_accuracy: Fixed::ONE,
+        accuracy_start: Fixed::from_int(10_000),
+        accuracy_end: Fixed::from_int(20_000),
+        near_damage: Fixed::from_int(10),
+        far_damage: Fixed::from_int(10),
+        damage_start: Fixed::from_int(10_000),
+        damage_end: Fixed::from_int(20_000),
+        shots: 1,
+        fire_delay: Fixed::ONE,
+        shield_penetration: Fixed::ONE,
+        armor_piercing: Fixed::ONE,
+    };
+    let design = |guns: usize, hull: i64| Design {
+        name: "W".into(),
+        kind: HullKind::Star,
+        mission: 0,
+        warp_speed: Fixed::ZERO,
+        colony_pods: 0,
+        outpost_pods: 0,
+        cost: Fixed::ZERO,
+        deleted: false,
+        combat: CombatProfile {
+            mounts: vec![gun; guns],
+            defenses: Defenses {
+                shield: None,
+                armor: Armor {
+                    points: Fixed::ZERO,
+                    max: Fixed::ZERO,
+                    threshold: Fixed::ZERO,
+                },
+                hull: Fixed::from_int(hull),
+                destroyed: false,
+            },
+        },
+    };
+    let ids: Vec<_> = s.empires.iter().map(|e| e.id).collect();
+    s.empires[0].designs.push(design(1, 30));
+    s.empires[1].designs.push(design(4, 100));
+    let star = StarId(s.galaxy.stars.len() as u32 - 1);
+    for &owner in &[ids[0], ids[0], ids[1]] {
+        let e = s.empire(owner).unwrap();
+        let d = (e.designs.len() - 1) as u16;
+        let id = ShipId(s.fleets.ships.len() as u32);
+        s.fleets.ships.push(Ship {
+            id,
+            owner,
+            design: d,
+            star,
+            task_force: None,
+            gone: false,
+        });
+    }
+    let before = s.fleets.ships.iter().filter(|x| !x.gone).count();
+    s.advance_turn();
+    let left: Vec<_> = s.fleets.ships[before - 3..]
+        .iter()
+        .map(|x| (x.owner, x.gone))
+        .collect();
+    // Four guns and 100 hull against two ships with one gun and 30 hull
+    // each: empire 0 loses both.
+    assert_eq!(left, vec![(ids[0], true), (ids[0], true), (ids[1], false)]);
 }
