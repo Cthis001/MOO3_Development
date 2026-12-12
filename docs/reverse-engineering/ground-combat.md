@@ -88,6 +88,24 @@ known support unit is added. Each takes its `MilitaryAI.txt`
 divided by the sum, unless the sum is 0. This matches the sheet's own
 comment. Ported as `ground::troop_mix`.
 
+## The next troop to build (pass 24)
+
+`0x62c3b0` (an AI ministry method; the empire is at `+0x28`) decides
+which unit type to raise next. It counts the empire's units of each
+type from three lists (`+0x1e8`, `+0x1ec`, `+0x1f0`; probably reserve,
+service and production) and their total (`+0x1d8` to `+0x1e0`), gets
+the wanted shares from the troop mix (`0x67cbf0`, empire slot 342) and
+the types the empire can raise (from a planet, `+0x154` then `+0x46c`).
+Each wanted, buildable type gets the weight `ceil((wanted - has) x 10 +
+2)` (has = its count over the total, 0 with no units), at least 1, and
+goes into the generic weighted list (`0x4201c0` mode 2: always a new
+entry, at the front) with its squared flag set and thresholds `"0.2"`
+of the average and `"0"` of the largest. The draw (`0x420760`) leaves
+out entries whose squared weight is under `ceil(0.2 x average squared
+weight)`, rolls the AI stream (`0x9d8ec8`) in `[0, sum)` and walks the
+list front to back. It returns 11 when nothing can be built. Ported as
+`ground::pick_troop` and `ground::weighted_pick`.
+
 ## What a port needs first
 
 1. Ground units: unit types and their stats (from the tech tables),

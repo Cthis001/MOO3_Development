@@ -2,7 +2,9 @@
 //!
 //! See `docs/reverse-engineering/ground-combat.md`.
 
-use moo3_core::Fixed;
+use moo3_core::{Fixed, GameRng};
+
+use crate::projects::ceil;
 
 use crate::modifiers::fixed_from_f64;
 
@@ -87,6 +89,82 @@ pub fn troop_mix(
     out
 }
 
+/// The next unit type an AI empire builds (`0x62c3b0`), or `None` when it
+/// can build none it wants.
+///
+/// `want` is [`troop_mix`]; `have` counts the empire's units of each type
+/// (the original adds three lists, by the look of it units in reserve, in
+/// service and being built); `can_build` says which types the empire can
+/// raise now. Each wanted, buildable type gets a weight of
+/// `ceil((wanted share - share it has) x 10 + 2)`, at least 1, and one is
+/// drawn from the original's weighted list ([`weighted_pick`]).
+pub fn pick_troop(
+    want: &[Fixed; unit::COUNT],
+    have: &[i64; unit::COUNT],
+    can_build: impl Fn(usize) -> bool,
+    rng: &mut GameRng,
+) -> Option<usize> {
+    let total: i64 = have.iter().sum();
+    let mut list = Vec::new();
+    for u in 0..unit::COUNT {
+        if !can_build(u) || want[u] <= Fixed::ZERO {
+            continue;
+        }
+        let share = if total == 0 {
+            Fixed::ZERO
+        } else {
+            Fixed::from_int(have[u])
+                .checked_div(Fixed::from_int(total))
+                .unwrap_or(Fixed::ZERO)
+        };
+        let w = ceil((want[u] - share) * Fixed::from_int(10) + Fixed::from_int(2)).max(1);
+        list.push((u, w));
+    }
+    weighted_pick(&list, Fixed::from_ratio(1, 5).unwrap_or(Fixed::ZERO), rng)
+}
+
+/// The original's weighted list with its "squared" flag set
+/// (`0x4201c0` mode 2 adds, `0x420760` draws), given the entries in the
+/// order they were added. Each entry counts with its weight squared.
+/// Entries go in at the front, so the draw walks them last to first, and
+/// any whose squared weight is below `floor` x the average squared
+/// weight (rounded up) is left out. One roll of `rng` in `[0, sum)`.
+pub fn weighted_pick<T: Copy>(entries: &[(T, i64)], floor: Fixed, rng: &mut GameRng) -> Option<T> {
+    if entries.is_empty() {
+        return None;
+    }
+    let sq = |w: i64| if w < 1 { 0 } else { w * w };
+    let total: i64 = entries.iter().map(|&(_, w)| sq(w)).sum();
+    if total == 0 {
+        // The entry with the largest weight (`0x4209c0`): none is above 0.
+        return None;
+    }
+    let n = i64::try_from(entries.len()).unwrap_or(i64::MAX);
+    let avg = Fixed::from_int(total)
+        .checked_div(Fixed::from_int(n))
+        .unwrap_or(Fixed::ZERO);
+    // The second threshold, a share of the largest weight, is 0 here.
+    let threshold = ceil(avg * floor).max(0);
+    let sum: i64 = entries
+        .iter()
+        .map(|&(_, w)| sq(w))
+        .filter(|&s| s >= threshold)
+        .sum();
+    let roll = rng.range_i64(0, sum);
+    let mut acc = 0;
+    for &(t, w) in entries.iter().rev() {
+        let s = sq(w);
+        if s < threshold || s <= 0 {
+            continue;
+        }
+        acc += s;
+        if roll < acc {
+            return Some(t);
+        }
+    }
+    None
+}
+
 /// Whether an empire's research knows the unit type's technology.
 pub fn knows_unit(
     rules: &crate::research::ResearchRules,
@@ -131,6 +209,45 @@ mod tests {
             u == unit::MARINE || u == unit::HACKER
         });
         assert_eq!((mix[unit::MARINE], mix[unit::HACKER]), (half(), half()));
+    }
+
+    #[test]
+    fn picks_what_is_missing() {
+        // Wanted half and half; it has only marines, so mobile infantry
+        // weighs ceil(0.5 x 10 + 2) = 7 against ceil(-0.5 x 10 + 2) = 1
+        // for marines: 49 to 1.
+        let mut want = [Fixed::ZERO; unit::COUNT];
+        want[unit::MARINE] = half();
+        want[unit::MOBILE] = half();
+        let mut have = [0; unit::COUNT];
+        have[unit::MARINE] = 10;
+        let mut rng = GameRng::new(5);
+        let picks: Vec<_> = (0..200)
+            .filter_map(|_| pick_troop(&want, &have, |_| true, &mut rng))
+            .collect();
+        let mobile = picks.iter().filter(|&&u| u == unit::MOBILE).count();
+        // The average squared weight is 25, so the floor is ceil(5) and
+        // marines (1) drop out entirely.
+        assert_eq!(mobile, 200);
+        // A type it cannot build is never picked.
+        assert_eq!(
+            pick_troop(&want, &have, |u| u == unit::MARINE, &mut rng),
+            Some(unit::MARINE)
+        );
+        assert_eq!(pick_troop(&want, &have, |_| false, &mut rng), None);
+    }
+
+    #[test]
+    fn weighted_pick_draws_every_entry() {
+        // Equal weights: each entry is drawn about a third of the time.
+        let mut rng = GameRng::new(1);
+        let mut seen = [0; 3];
+        for _ in 0..300 {
+            let t = weighted_pick(&[(0usize, 2), (1, 2), (2, 2)], Fixed::ZERO, &mut rng).unwrap();
+            seen[t] += 1;
+        }
+        assert!(seen.iter().all(|&n| n > 60), "{seen:?}");
+        assert_eq!(weighted_pick::<u8>(&[], Fixed::ZERO, &mut rng), None);
     }
 
     #[test]

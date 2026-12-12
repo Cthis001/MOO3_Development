@@ -244,7 +244,7 @@ pub fn project_cost(rules: &ResearchRules, app: &AppRule, first_level: u8) -> i6
 }
 
 /// `0x6f3bb0`: the whole part, plus one when there is any fraction.
-fn ceil(v: Fixed) -> i64 {
+pub(crate) fn ceil(v: Fixed) -> i64 {
     let whole = v.raw() >> 16;
     if v.raw() & 0xffff != 0 {
         whole + 1
