@@ -401,3 +401,48 @@ fn drops_and_host_migration() {
     states[1].advance(&[order]);
     assert_eq!(states[1].empires[2].controller, Controller::Human);
 }
+
+/// A host and a player who cannot reach each other meet through a relay
+/// with a room code, then play over it as if connected directly.
+#[test]
+fn a_game_through_a_relay() {
+    use moo3_net::{relay, Relay, RelayRoom};
+
+    let relay_addr = Relay::bind("127.0.0.1:0")
+        .unwrap()
+        .spawn()
+        .local_addr()
+        .unwrap();
+    let mut room = RelayRoom::open(relay_addr).unwrap();
+    let code = room.code().to_lowercase();
+    let player = thread::spawn(move || {
+        let mut c = relay::join(relay_addr, &code).unwrap();
+        let id = c.hello(&versions(), "Ann").unwrap();
+        c.send(&Message::Chat {
+            to: Recipients::All,
+            text: "hello through the relay".into(),
+        })
+        .unwrap();
+        (id, c.recv().unwrap())
+    });
+    let mut host = Host::unlistening(versions());
+    let (mut c, id, name) = host.admit(room.next_player().unwrap()).unwrap();
+    assert_eq!((id, name.as_str()), (1, "Ann"));
+    match c.recv().unwrap() {
+        Message::Chat { text, .. } => assert_eq!(text, "hello through the relay"),
+        other => panic!("{other:?}"),
+    }
+    c.send(&Message::Heartbeat { seq: 9 }).unwrap();
+    let (their_id, last) = player.join().unwrap();
+    assert_eq!(their_id, 1);
+    assert_eq!(last, Message::Heartbeat { seq: 9 });
+    // A player with a modded build is still refused through the relay.
+    let code = room.code().to_owned();
+    let modded = thread::spawn(move || {
+        let mut v = versions();
+        v.data[0] ^= 1;
+        relay::join(relay_addr, &code).unwrap().hello(&v, "Mod")
+    });
+    assert!(host.admit(room.next_player().unwrap()).is_err());
+    assert!(matches!(modded.join().unwrap(), Err(NetError::Refused(_))));
+}

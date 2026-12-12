@@ -123,7 +123,7 @@ Status: **Done**, **In progress**, Not started. PR numbers link the work.
 | 4.6 | Resume from save with host-to-client save copy | **Done** (#55): saves as replays (the start message and each turn's orders, with the state hash after each turn, checked on load), sent to clients in `Resync`. Snapshot saves come with 7.1 |
 | 4.7 | Disconnect handling: drop to AI, rejoin, host migration so host loss doesn't end the game | **Done** (#56): heartbeat drop detection, the roster every machine keeps, AI takeover and rejoin as system orders, and the next host chosen by lowest connected empire. The AI writing a dropped empire's orders waits for 5.x |
 | 4.8 | Shared real-time space combat: lockstep tick or host-authoritative mode | Not started (needs 5.x combat) |
-| 4.9 | Internet play: self-hostable relay/lobby to replace GameSpy, NAT traversal | Not started |
+| 4.9 | Internet play: self-hostable relay/lobby to replace GameSpy, NAT traversal | **Done** (#57): a `moo3-relay` program; hosts open rooms with a short code, players join with it, and the relay joins their connections, so no one needs an open port. Direct UDP hole punching is left for later |
 | 4.10 | Multiplayer soak test: several headless clients play to the end with no desync | Not started |
 
 ### 5. Conflict, politics and AI

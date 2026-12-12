@@ -218,6 +218,26 @@ The original runs real-time tactical combat inside the turn, between
     dropped in (needs the AI, 5.x), and the client loop that runs all of
     this (6.6).
 
+## Internet play (4.9)
+
+Built in `moo3_net::relay`, with a `moo3-relay` program anyone can run on
+a machine with a public address (port 25712 by default). Home routers
+stop strangers connecting in but let anyone connect out, so everyone
+connects out to the relay:
+
+1. The host opens a room (`RelayRoom::open`) and gets a six-character
+   code without easily misread characters. Its connection stays open as
+   the room's control line, and the room closes with it.
+2. A player joins with the code (`relay::join`). The relay tells the host
+   on the control line that a ticket is waiting.
+3. The host takes the ticket on a new connection
+   (`RelayRoom::next_player`). The relay joins the two connections end to
+   end, and the host runs the normal handshake with `Host::admit`.
+
+From then on the relay only copies bytes. The handshake still checks
+build and rules, and commit-reveal keeps the relay from seeing orders
+early. A relay holds at most 1000 rooms and 32 waiting players a room.
+
 ## Transport and wire format (4.3)
 
 * TCP with `TCP_NODELAY`, default port 25711 (same as the original, so
@@ -345,7 +365,10 @@ commit hashes and TCP connections:
 
 ## Later
 
-* Internet relay and NAT traversal to replace GameSpy (4.9).
+* ~~Internet relay and NAT traversal to replace GameSpy (4.9).~~ Built:
+  see "Internet play (4.9)" above. UDP hole punching, so players behind
+  NAT can connect directly without the relay copying their bytes, is
+  left for later.
 * Host-authoritative mode for anti-cheat (send each player only what they
   can see). Costs: the host must run the whole sim and send per-player
   views; desync detection becomes moot.

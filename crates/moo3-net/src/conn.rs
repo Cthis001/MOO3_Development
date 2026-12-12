@@ -141,7 +141,8 @@ pub const HELLO_TIMEOUT: Duration = Duration::from_secs(10);
 /// The host's listening socket.
 #[derive(Debug)]
 pub struct Host {
-    listener: TcpListener,
+    /// `None` for a host reached only through a relay (4.9).
+    listener: Option<TcpListener>,
     versions: Versions,
     next_client: u8,
 }
@@ -149,14 +150,30 @@ pub struct Host {
 impl Host {
     pub fn bind(addr: impl ToSocketAddrs, versions: Versions) -> Result<Self, NetError> {
         Ok(Self {
-            listener: TcpListener::bind(addr)?,
+            listener: Some(TcpListener::bind(addr)?),
             versions,
             next_client: 1,
         })
     }
 
+    /// A host with no listening socket, whose clients arrive through a
+    /// relay and are passed to [`admit`](Self::admit).
+    pub fn unlistening(versions: Versions) -> Self {
+        Self {
+            listener: None,
+            versions,
+            next_client: 1,
+        }
+    }
+
     pub fn local_addr(&self) -> Result<SocketAddr, NetError> {
-        Ok(self.listener.local_addr()?)
+        match &self.listener {
+            Some(l) => Ok(l.local_addr()?),
+            None => Err(NetError::Io(std::io::Error::new(
+                std::io::ErrorKind::NotConnected,
+                "this host has no listening socket",
+            ))),
+        }
     }
 
     /// Wait for a client and run the host side of the handshake. A client
@@ -164,8 +181,19 @@ impl Host {
     /// refused; the error carries the same reason. Returns the connection,
     /// the client id given and the name the client sent.
     pub fn accept(&mut self) -> Result<(Connection, u8, String), NetError> {
-        let (stream, _) = self.listener.accept()?;
-        let mut conn = Connection::from_stream(stream)?;
+        let listener = self.listener.as_ref().ok_or_else(|| {
+            NetError::Io(std::io::Error::new(
+                std::io::ErrorKind::NotConnected,
+                "this host has no listening socket",
+            ))
+        })?;
+        let (stream, _) = listener.accept()?;
+        self.admit(Connection::from_stream(stream)?)
+    }
+
+    /// Run the host side of the handshake on a connection that arrived
+    /// another way (through a relay).
+    pub fn admit(&mut self, mut conn: Connection) -> Result<(Connection, u8, String), NetError> {
         conn.set_timeout(Some(HELLO_TIMEOUT))?;
         let (theirs, name) = match conn.recv()? {
             Message::Hello {

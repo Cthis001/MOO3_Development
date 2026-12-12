@@ -13,6 +13,7 @@ pub mod discovery;
 pub mod frame;
 pub mod lobby;
 pub mod message;
+pub mod relay;
 pub mod save;
 pub mod session;
 pub mod sha256;
@@ -23,6 +24,7 @@ pub use conn::{Connection, Host, NetError, Versions};
 pub use discovery::{discover, parse_address, Beacon, Found, GameInfo};
 pub use lobby::{Lobby, LobbyChoice, LobbyState, Seat, Settings, Slot, StartGame};
 pub use message::{Digest, Message, Recipients};
+pub use relay::{Relay, RelayRoom, RELAY_PORT};
 pub use save::{LoadError, SaveGame, SavedTurn};
 pub use session::{Liveness, Person, Roster, DROP_AFTER, HEARTBEAT_EVERY};
 
