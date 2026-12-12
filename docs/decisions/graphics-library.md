@@ -1,6 +1,6 @@
 # Decision: graphics library for the MOO3 frontend
 
-Status: **Proposed** (Clay decides; plan item 6.1). Written 2026-12-12.
+Status: **Accepted** by Clay on 2026-12-12: wgpu + winit (plan item 6.1). Written 2026-12-12.
 
 ## Plan of execution (followed)
 
@@ -58,7 +58,7 @@ or `rodio` for sound when phase 6 reaches audio.
 Fallback: if building our own 2D layer proves too slow, Bevy is the upgrade path,
 since it uses the same wgpu/winit underneath.
 
-Nothing is added to `Cargo.toml` until Clay approves and phase 6 starts.
+Nothing is added to `Cargo.toml` until phase 6 starts.
 
 ## Sources
 

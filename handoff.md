@@ -1,6 +1,6 @@
-# Handoff: graphics library comparison (2026-12-12)
+# Handoff: graphics library decision (2026-12-12)
 
-* Done: comparison and recommendation in `docs/decisions/graphics-library.md`.
-* Recommendation: wgpu + winit (egui for early/debug UI, custom 2D layer, kira/rodio for audio). Bevy is the fallback. SDL2 ruled out.
-* Not done: no dependency added, plan item 6.1 still awaits Clay's decision.
-* Next: once Clay decides, update docs/project-plan.md item 6.1 and the decisions table, then start 6.2 (`moo3-client`).
+* Decided: Clay chose **wgpu + winit** (2026-12-12). Write-up in `docs/decisions/graphics-library.md` (status Accepted).
+* Plan updated: decisions table and item 6.1 (Done) in `docs/project-plan.md`.
+* Not done (on purpose): no dependency added. wgpu/winit go only in `moo3-client` when phase 6 starts; core and sim never depend on them.
+* Next: plan item 6.2 (`moo3-client` crate) when phase 6 begins.
