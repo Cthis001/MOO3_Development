@@ -130,7 +130,7 @@ Status: **Done**, **In progress**, Not started. PR numbers link the work.
 
 | ID | Deliverable | Status |
 |---|---|---|
-| 5.1 | Space combat resolution (weapons, shields, damage order, missiles, fighters) | In progress: combat rules load (#59); weapon fire ported (#60); shields, armor and hull (#61) |
+| 5.1 | Space combat resolution (weapons, shields, damage order, missiles, fighters) | In progress: combat rules load (#59); weapon fire ported (#60); shields, armor and hull (#61); design weapons (#62) |
 | 5.2 | Bombardment and ground combat | Not started |
 | 5.3 | Diplomacy messages and treaties | Not started |
 | 5.4 | Orion Senate, laws and votes | Not started |

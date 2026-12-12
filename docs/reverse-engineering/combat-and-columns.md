@@ -341,6 +341,15 @@ of query records: repairs and reports between rounds.
 
 `moo3_sim::combat::Defenses::take` ports this.
 
+The hit's shield and armor factors are, as far as the data shows, the
+weapon's `ShldPen` and `ArmrPier`: the fire handler copies three of the
+weapon component's values after the damage into the hit message, and
+those two are the only per-weapon stats of that kind (a Particle Beam's
+`ShldPen` of 0.1 makes shields block a tenth as much of it). Which
+component offset holds which has not been traced through the builder,
+so this is an inference. `Weapon::from_design` builds a combat weapon
+from a design and `Weapon::hit` makes the hit.
+
 ## Open items
 
 - The shield soak formula: which of the hit's factors are weapon-type

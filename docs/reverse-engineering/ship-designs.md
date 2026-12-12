@@ -100,9 +100,15 @@ shipped designs (counts over all 19 files: `ShipItem` 64, `ShWepSys` 35,
 
 ## Still open
 
-* Names for the unknown integers and the arrays of fixed values. The weapon
-  values look like accuracy, ranges and damage (for a Particle Beam:
-  1.05, 4500, 20655.56, 231, 27, …); they should be matched against the
-  `ShipWeapons` spreadsheet columns found in pass 2.9.
+* Names for the unknown integers and most arrays of fixed values. The
+  weapon's are known (pass 14): its u32 is the `WeaponsTable` row
+  (`Weapon#`), and its ten values are, in order, `MaxAccry`, `AccDisSt`,
+  `AccDisEn`, `NearDamg`, `FarDamag`, `DmgDisSt`, `DmgDisEn`, `DmgDelta`,
+  `ArmrPier` and `ShldPen`, after the design's modifications. An
+  unmodified Laser or Mass Driver carries its row unchanged, a Mass
+  Driver tells the two fall-offs apart (accuracy 4500 to 5733.33, damage
+  5732 to 5733.33), and a Mauler and a Particle Beam tell the last two
+  apart. `DmgDelta` is never modified. Fire delay and shots are not
+  stored; they come from the row.
 * What the 9 cached totals are (likely space, cost, mass and similar totals
   the design screen shows).

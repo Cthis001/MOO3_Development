@@ -347,6 +347,44 @@ fn government_tables_load() {
 }
 
 #[test]
+fn design_weapons_match_their_rows() {
+    use moo3_data::ships::Item;
+    let Some(install) = install() else { return };
+    let c = install.rules().unwrap().game_rules().unwrap().combat;
+    let designs = install.ship_designs().unwrap();
+    let mut n = 0;
+    for (_, d) in designs.iter() {
+        for item in &d.items {
+            let Item::Weapon(w) = &item.item else {
+                continue;
+            };
+            let row = c
+                .weapons
+                .iter()
+                .find(|r| r.index == i64::from(w.kind))
+                .unwrap_or_else(|| panic!("{}: no row {}", d.name, w.kind));
+            let s = w.stats();
+            // Modifications scale damage and reach, but the stats keep
+            // their shape: near at least far and fall-offs in order. The
+            // delta is the row's, never modified.
+            assert!(s.near_damage >= s.far_damage, "{}", d.name);
+            assert!(s.accuracy_falloff_start <= s.accuracy_falloff_end);
+            assert!(s.damage_falloff_start <= s.damage_falloff_end);
+            assert_eq!(
+                s.damage_delta.to_f64().round(),
+                row.stats.damage_delta.round(),
+                "{} {}",
+                d.name,
+                row.stats.name
+            );
+            n += 1;
+        }
+    }
+    eprintln!("{n} design weapons");
+    assert!(n >= 30);
+}
+
+#[test]
 fn combat_rules_load() {
     let Some(install) = install() else { return };
     let c = install.rules().unwrap().game_rules().unwrap().combat;
