@@ -1318,6 +1318,7 @@ pub fn fight_ground_battles(state: &mut crate::GameState) {
     let sieges = std::mem::take(&mut state.ground.sieges);
     let plans = std::mem::take(&mut state.ground.plans);
     let mut kept = Vec::with_capacity(sieges.len());
+    let mut lost_planets = Vec::new();
     let mut pools: Vec<(moo3_core::EmpireId, Vec<Option<Trooper>>)> = state
         .empires
         .iter_mut()
@@ -1494,6 +1495,9 @@ pub fn fight_ground_battles(state: &mut crate::GameState) {
         }
         if outcome.result == CONQUERED {
             planet.owner = Some(attacker);
+            // A war loss for the old owner (`0x6a2c40` → `0x5bed00`; the
+            // planet's value, `+0x168`, is not ported).
+            lost_planets.push((owner, attacker));
         }
         let new_owner = planet.owner;
         if planet.troops.iter().any(|f| Some(f.empire) != new_owner) {
@@ -1507,6 +1511,9 @@ pub fn fight_ground_battles(state: &mut crate::GameState) {
     state.ground.sieges = kept;
     for (e, (_, pool)) in state.empires.iter_mut().zip(pools) {
         e.troop_pool = pool;
+    }
+    for (victim, by) in lost_planets {
+        state.diplomacy.record_loss(victim, by, |l| l.planets += 1);
     }
 }
 

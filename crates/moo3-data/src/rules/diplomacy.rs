@@ -99,6 +99,11 @@ pub struct DiplomacyRules {
     /// `MissedByModifier` `CRmult`: how much of the emphasis counts, by
     /// how far the reply roll missed it (0 to 6).
     pub missed_by: [f64; 7],
+    /// `WarLossValues` `Factor`: `Troops`, `Hull Size`, `Population`,
+    /// `Univalue`, `Planets`, `VictimMult`, `EnemyOfEnemyMult`.
+    pub war_loss: [f64; 7],
+    /// `WarLossValues` `MeansWar`: the first five rows.
+    pub war_loss_means_war: [f64; 5],
 }
 
 impl Default for DiplomacyRules {
@@ -116,6 +121,8 @@ impl Default for DiplomacyRules {
             war_checks: vec![WarCheck::default(); 6],
             emphasis: [0; 7],
             missed_by: [0.0; 7],
+            war_loss: [0.0; 7],
+            war_loss_means_war: [0.0; 5],
         }
     }
 }
@@ -265,6 +272,15 @@ pub fn load(set: &RuleSet) -> Result<DiplomacyRules> {
     if let Some(t) = sheet.table("LapseParams") {
         d.pre_lapse = cell(t, 0, 0);
         d.post_lapse = cell(t, 0, 1);
+    }
+    if let Some(t) = sheet.table("WarLossValues") {
+        let number = |c: usize, r: usize| crate::sheet::parse_number(text(t, c, r)).unwrap_or(0.0);
+        for (r, v) in d.war_loss.iter_mut().enumerate() {
+            *v = number(0, r);
+        }
+        for (r, v) in d.war_loss_means_war.iter_mut().enumerate() {
+            *v = number(1, r);
+        }
     }
     Ok(d)
 }

@@ -406,13 +406,17 @@ pub fn fight_battles(state: &mut crate::GameState, conflicts: &[Conflict]) {
             distance: Fixed::from_int(ENGAGEMENT_DISTANCE),
             time_limit: TIME_LIMIT,
         };
+        let hulls: Vec<Fixed> = ships.iter().map(|s| s.defenses.hull).collect();
         let report = resolve(ships, cfg, &mut rng);
         // Fighters were added after the fleet's ships.
         let mut hit = Vec::new();
-        for (ship, &i) in report.ships.iter().zip(&ids) {
+        let mut lost = [Fixed::ZERO; 2];
+        for ((ship, &i), hull) in report.ships.iter().zip(&ids).zip(&hulls) {
             if ship.alive() {
                 continue;
             }
+            let side = usize::from(state.fleets.ships[i].owner != a);
+            lost[side] += *hull;
             let id = state.fleets.ships[i].id;
             state.fleets.ships[i].gone = true;
             if let Some(t) = state.fleets.ships[i].task_force.take() {
@@ -432,6 +436,14 @@ pub fn fight_battles(state: &mut crate::GameState, conflicts: &[Conflict]) {
             let owner = state.fleets.task_forces[t].owner;
             if let Some(e) = state.empires.iter().find(|e| e.id == owner) {
                 state.fleets.cap_troops(t, &e.designs);
+            }
+        }
+        // War losses (`0x468970`): each side's lost hull points / 100,
+        // rounded, at least 1, against the other.
+        for (side, (victim, by)) in [(a, b), (b, a)].into_iter().enumerate() {
+            if lost[side] > Fixed::ZERO {
+                let n = lost[side].div_int(100).round().max(1) as i32;
+                state.diplomacy.record_loss(victim, by, |l| l.troops += n);
             }
         }
     }

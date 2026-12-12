@@ -194,8 +194,7 @@ during the systems' and empires' own turns.
       perhaps a holy war), and times `EnemyOfEnemyMult` becomes `DiploPts`
       between the other empire and every empire at war with this one
       (`0x5bdd60`) that it is in contact with. Before the war, the same losses times the
-      `MeansWar` column add to the "means war" count. The port does not
-      count war losses yet.
+      `MeansWar` column add to the "means war" count. See pass 47.
    6. In contact: each core reaction moves 10 towards the empire's own
       modifier total, or to it when within 10 (`0x5b37b0`). Diplomacy has
       broken down (`+0x20`) when `CRDipGon` plus the attitude (below) is
@@ -427,9 +426,54 @@ lost), so `OathBreaker` costs it relation every turn: with the shipped
 tables a war the player declares sinks the relation to -200 within a few
 turns, and the AI refuses every peace offer after that.
 
+## Pass 47: war losses
+
+Each side counts what the other empire cost it this turn (`+0x74` to
+`+0x8c`), cleared in step 4 of the turn (`0x5bebf0` → `0x5b1be0` →
+`0x5b4b00` on both sides, before the orders). Two functions add to it,
+both taking the victim and the empire responsible, and doing nothing
+when the two have not met (`0x5b3700`):
+
+* `0x5becb0(victim, by, a, b, c, population)`: `+0x74` += a, `+0x78` +=
+  b + c, `+0x80` += population;
+* `0x5bed00(victim, by, value)`: `+0x88` += value when above 0, `+0x8c`
+  += 1.
+
+The callers:
+
+| Where | What is recorded |
+|---|---|
+| Space combat results (`0x468970`) | For each empire that lost ships: the design hull points (`+0x80`) of the ships lost, summed, / 100, rounded, at least 1, into `+0x74`, against every empire on the other side. Planetary defense bases destroyed (`PlnShd01`, `MisBase1`, `BeamBase`, `SpaceBase`), counted, into `+0x78` |
+| A planet taken (`0x6a2c40`, when it changes hands by conquest) | The planet's value (`+0x168`) and one planet |
+| A planet's forces lost at its conquest (`0x6a27a0`) | Counts of the old owner's things there into `+0x78`, and its troops (`0x49f0f0` summed) into `+0x74` |
+| `0x5952b0` and two places in `0x6c0xxx` (not identified; one passes a population figure and a region's population) | Counts into `+0x78`, population into `+0x80` |
+
+So the table's row names do not match what the game puts in each place:
+ship hull points go in the `Troops` row. The diplomacy step weighs them
+as step 5 of the side turn above, in this order: the war score
+(`+0x38`, last turn's kept at `+0x40`) is the sum; its square root, times
+`VictimMult`, goes to the casus belli through `0x5b4b50` (so damped and
+multiplied by `PositvCB` like any other), negated (`0x6f4380`) when the
+stance is not war; the root times `EnemyOfEnemyMult` is `DiploPts`
+(source `EnemEnem`) through `0x5b1fa0` between the empire responsible
+and each empire in `0x5bdd60`'s list for this one other than it, in
+contact with it. The "means war" part truncates each product but
+rounds the planets'.
+
+### What the port does
+
+`Diplomacy::record_loss` adds to the victim's side; settling answers
+after the orders clears them (the port's equivalent of step 4). Space
+combat records the hull points of ships lost; a ground battle that takes
+a planet records one planet (its value is not ported). The side turn
+weighs them as above, with `0x5bdd60` read as the empires at war with
+the victim. Not ported: the bases, the forces lost at a conquest, the
+unidentified callers (population), the side's `+0x30` exception, and
+last turn's score.
+
 ### Not ported yet
 
 Trade agreements and their value; exchanges, gifts, demands and
 counter-offers; tribute; sanctions and embargoes; `Threat`; the AI's
-own messages; war losses; the Senate's contact; the local player's
-notices; the empires' war counters.
+own messages; the Senate's contact; the local player's notices; the
+empires' war counters.

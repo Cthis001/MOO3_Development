@@ -1663,6 +1663,21 @@ fn ships_that_meet_fight() {
             gone: false,
         });
     }
+    // The two have met, so the losses count against the winner.
+    let party = |id| moo3_sim::diplomacy::Party {
+        id,
+        species: 0,
+        government: 0,
+        no_slaves: false,
+        mods: Default::default(),
+    };
+    moo3_sim::diplomacy::establish(
+        &mut s.diplomacy,
+        &Default::default(),
+        &party(ids[0]),
+        &party(ids[1]),
+        1,
+    );
     let before = s.fleets.ships.iter().filter(|x| !x.gone).count();
     s.advance_turn();
     let left: Vec<_> = s.fleets.ships[before - 3..]
@@ -1672,6 +1687,10 @@ fn ships_that_meet_fight() {
     // Four guns and 100 hull against two ships with one gun and 30 hull
     // each: empire 0 loses both.
     assert_eq!(left, vec![(ids[0], true), (ids[0], true), (ids[1], false)]);
+    // 60 hull points lost: 0.6, rounded, at least 1.
+    let r = s.diplomacy.relation(ids[0], ids[1]).unwrap();
+    assert_eq!(r.side(ids[0]).unwrap().losses.troops, 1);
+    assert_eq!(r.side(ids[1]).unwrap().losses.troops, 0);
 }
 
 /// Every unit type's technology is in the shipped tech tree, and the AI's
@@ -1870,6 +1889,9 @@ fn real_empires_meet() {
     assert_eq!(d.oath_breaker[0].len(), 3);
     assert_eq!(d.war_checks[1].asking_check, 50);
     assert_eq!(d.emphasis, [60, 30, 10, 5, 10, 30, 60]);
+    assert_eq!(d.war_loss, [2.0, 1.0, 4.0, 0.01, 4.0, 1.5, 1.0]);
+    assert_eq!(d.war_loss_means_war, [0.0, 0.0, 0.0, 0.0, 1.0]);
+    assert_eq!(d.missed_by, [1.0, 0.4, 0.0, -0.2, -0.4, -0.6, -0.8]);
 
     // Declaring war.
     let before = s.diplomacy.relation(me, them).unwrap().relation;

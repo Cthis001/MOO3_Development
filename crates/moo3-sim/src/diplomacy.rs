@@ -81,6 +81,28 @@ pub struct Side {
     /// Messages read this turn (`+0x50`), answered by index
     /// ([`Diplomacy::reply`]) and settled after the next orders.
     pub read: Vec<Message>,
+    /// What the other empire cost this one this turn (`+0x74` to `+0x8c`).
+    pub losses: Losses,
+    /// This turn's war losses, weighed (`+0x38`).
+    pub war_score: Fixed,
+}
+
+/// War losses one empire suffered from another in a turn (`+0x74` to
+/// `+0x8c`), counted from the start of the turn (step 4, `0x5b4b00`) and
+/// weighed in the diplomacy step by `WarLossValues`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct Losses {
+    /// `Troops` (`+0x74`): space combat puts each battle's lost hull
+    /// points / 100 here (`0x468970`).
+    pub troops: i32,
+    /// `Hull Size` (`+0x78`).
+    pub hulls: i32,
+    /// `Population` (`+0x80`).
+    pub population: Fixed,
+    /// `Univalue` (`+0x88`): the value of planets lost.
+    pub planet_value: i32,
+    /// `Planets` (`+0x8c`): planets lost.
+    pub planets: i32,
 }
 
 /// [`Side::flags`]: this empire declared war without cause; `OathBreaker`
@@ -229,6 +251,28 @@ pub struct Relation {
 }
 
 impl Relation {
+    /// The view of `empire`, to change.
+    pub fn side_mut(&mut self, empire: EmpireId) -> Option<&mut Side> {
+        if empire == self.empires.0 {
+            Some(&mut self.sides[0])
+        } else if empire == self.empires.1 {
+            Some(&mut self.sides[1])
+        } else {
+            None
+        }
+    }
+
+    /// The other empire of the pair, if `empire` is one of them.
+    pub fn other(&self, empire: EmpireId) -> Option<EmpireId> {
+        if empire == self.empires.0 {
+            Some(self.empires.1)
+        } else if empire == self.empires.1 {
+            Some(self.empires.0)
+        } else {
+            None
+        }
+    }
+
     /// The view of `empire`, if it is one of the pair.
     pub fn side(&self, empire: EmpireId) -> Option<&Side> {
         if empire == self.empires.0 {
@@ -346,6 +390,17 @@ impl Diplomacy {
         Ok(())
     }
 
+    /// `victim` lost something to `by` (`0x5becb0`, `0x5bed00`): added to
+    /// the victim's view of `by`, when they have met.
+    pub fn record_loss(&mut self, victim: EmpireId, by: EmpireId, add: impl FnOnce(&mut Losses)) {
+        if let Some(s) = self
+            .relation_mut(victim, by)
+            .and_then(|r| r.side_mut(victim))
+        {
+            add(&mut s.losses);
+        }
+    }
+
     /// Whether `a` has seen `b`.
     pub fn has_seen(&self, a: EmpireId, b: EmpireId) -> bool {
         self.seen
@@ -383,6 +438,13 @@ impl StableHash for Side {
         h.u32(self.flags);
         h.value(&self.inbox);
         h.value(&self.read);
+        let l = &self.losses;
+        h.i64(i64::from(l.troops));
+        h.i64(i64::from(l.hulls));
+        h.i64(l.population.raw());
+        h.i64(i64::from(l.planet_value));
+        h.i64(i64::from(l.planets));
+        h.i64(self.war_score.raw());
     }
 }
 
@@ -683,7 +745,8 @@ pub fn relation_turn(
     lo: &Party,
     hi: &Party,
     rng: &mut GameRng,
-) {
+) -> Vec<Thanks> {
+    let mut thanks = Vec::new();
     set_government(r, rules, lo, hi);
     let mut expired = false;
     if r.contact == 0 {
@@ -773,10 +836,85 @@ pub fn relation_turn(
                 relation_modifier(r, party, other, &m);
             }
         }
+        war_losses(r, i, rules, party, other, &mut thanks);
         let relation = r.relation;
         let contact = r.contact;
         side_turn(&mut r.sides[i], party, relation, contact);
     }
+    thanks
+}
+
+/// Step 5 of a side's turn: what the other empire cost this one. Troops
+/// x 2, hulls x 1, population x 4, planet value x 0.01 and planets x 4
+/// (`WarLossValues` `Factor`) make the war score. When it is above 0 its
+/// square root, times `VictimMult`, raises this empire's casus belli
+/// against the other (in contact only; it lowers it when they are not at
+/// war); and the root times `EnemyOfEnemyMult` becomes `DiploPts`
+/// between the other empire and every empire at war with this one that
+/// it is in contact with, which the caller applies (returned with
+/// [`Thanks`]). Before a war, each
+/// loss times its `MeansWar` adds to the "this means war" count. (The
+/// original also lowers instead of raises when the side's `+0x30` is 3,
+/// not ported.)
+fn war_losses(
+    r: &mut Relation,
+    i: usize,
+    rules: &DiplomacyRules,
+    me: &Party,
+    other: &Party,
+    thanks: &mut Vec<Thanks>,
+) {
+    let f = |k: usize| fixed_from_f64(rules.war_loss[k]);
+    let l = r.sides[i].losses;
+    let ints = [l.troops, l.hulls];
+    let mut score = Fixed::from_int(i64::from(ints[0])) * f(0);
+    score += Fixed::from_int(i64::from(ints[1])) * f(1);
+    score += l.population * f(2);
+    score += Fixed::from_int(i64::from(l.planet_value)) * f(3);
+    score += Fixed::from_int(i64::from(l.planets)) * f(4);
+    r.sides[i].war_score = score;
+    if r.stance != Stance::War {
+        let m = |k: usize| fixed_from_f64(rules.war_loss_means_war[k]);
+        let mut add = (Fixed::from_int(i64::from(l.troops)) * m(0)).trunc();
+        add += (Fixed::from_int(i64::from(l.hulls)) * m(1)).trunc();
+        add += (l.population * m(2)).trunc();
+        add += (Fixed::from_int(i64::from(l.planet_value)) * m(3)).trunc();
+        add += (Fixed::from_int(i64::from(l.planets)) * m(4)).round();
+        r.sides[i].means_war = (r.sides[i].means_war + add as i32) as i16 as i32;
+    }
+    if score <= Fixed::ZERO {
+        return;
+    }
+    let root = score.sqrt();
+    if r.contact != 0 {
+        let mut v = root * f(5);
+        if r.stance != Stance::War {
+            v = -v;
+        }
+        let m = Rolled {
+            tag: Tag::new("CasusBel"),
+            op: Op::Add,
+            value: v,
+        };
+        side_modifier(&mut r.sides[i], &me.mods, &m);
+    }
+    thanks.push(Thanks {
+        victim: me.id,
+        by: other.id,
+        points: Rolled {
+            tag: Tag::new("DiploPts"),
+            op: Op::Add,
+            value: root * f(6),
+        },
+    });
+}
+
+/// `DiploPts` an empire earns with its victim's enemies.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Thanks {
+    pub victim: EmpireId,
+    pub by: EmpireId,
+    pub points: Rolled,
 }
 
 /// A modifier with its value rolled (`0x418560`).
@@ -1039,8 +1177,11 @@ pub fn settle_replies(diplomacy: &mut Diplomacy, parties: &[Party]) {
     let find = |id: EmpireId| parties.iter().find(|p| p.id == id);
     for r in &mut diplomacy.relations {
         r.change = 0;
-        r.sides[0].casus_belli_change = 0;
-        r.sides[1].casus_belli_change = 0;
+        for s in &mut r.sides {
+            s.casus_belli_change = 0;
+            // Step 4 of the turn (`0x5b4b00`), before anything is lost.
+            s.losses = Losses::default();
+        }
         for i in 0..2 {
             let me = if i == 0 { r.empires.0 } else { r.empires.1 };
             let read = std::mem::take(&mut r.sides[i].read);
@@ -1162,11 +1303,34 @@ pub fn diplomacy_turn(
     rng: &mut GameRng,
 ) {
     let find = |id: EmpireId| parties.iter().find(|p| p.id == id);
-    for r in &mut diplomacy.relations {
+    for n in 0..diplomacy.relations.len() {
+        let r = &mut diplomacy.relations[n];
         let (Some(lo), Some(hi)) = (find(r.empires.0), find(r.empires.1)) else {
             continue;
         };
-        relation_turn(r, rules, lo, hi, rng);
+        // The empire that caused a side's war losses earns `DiploPts`
+        // with that side's enemies (`0x5bdd60`).
+        for t in relation_turn(r, rules, lo, hi, rng) {
+            let Thanks { victim, by, points } = t;
+            let enemies: Vec<EmpireId> = diplomacy
+                .relations
+                .iter()
+                .filter(|x| x.stance == Stance::War)
+                .filter_map(|x| x.other(victim))
+                .filter(|&x| x != by)
+                .collect();
+            for x in enemies {
+                let Some(rel) = diplomacy.relation_mut(by, x) else {
+                    continue;
+                };
+                if rel.contact == 0 {
+                    continue;
+                }
+                if let (Some(p), Some(q)) = (find(by), find(x)) {
+                    relation_modifier(rel, p, q, &points);
+                }
+            }
+        }
     }
     let limit = planets.total / 8;
     for p in parties {
@@ -1631,6 +1795,66 @@ mod tests {
             .iter()
             .all(|s| s.inbox.is_empty() && s.read.is_empty()));
         assert!(rel.peace.is_none());
+    }
+
+    fn loss_rules() -> DiplomacyRules {
+        let mut r = rules();
+        r.war_loss = [2.0, 1.0, 4.0, 0.01, 4.0, 1.5, 1.0];
+        r.war_loss_means_war = [0.0, 0.0, 0.0, 0.0, 1.0];
+        r
+    }
+
+    #[test]
+    fn war_losses_raise_the_victims_grievance() {
+        let r = loss_rules();
+        let (a, b) = (party(0, 0, 0), party(1, 0, 0));
+        let mut rel = new_relation(&r, &a, &b, 1);
+        rel.stance = Stance::War;
+        rel.sides[0].losses.troops = 8;
+        let mut thanks = Vec::new();
+        war_losses(&mut rel, 0, &r, &a, &b, &mut thanks);
+        // 8 x 2 = 16, root 4, x 1.5.
+        assert_eq!(rel.sides[0].war_score, Fixed::from_int(16));
+        assert_eq!(rel.sides[0].casus_belli, 6);
+        assert_eq!(rel.sides[0].means_war, 0, "already at war");
+        assert_eq!(thanks.len(), 1);
+        assert_eq!(thanks[0].by, b.id);
+        assert_eq!(thanks[0].points.value, Fixed::from_int(4));
+        // Not at war: the grievance goes down, and a lost planet means war.
+        let mut rel = new_relation(&r, &a, &b, 1);
+        rel.sides[1].losses.planets = 1;
+        war_losses(&mut rel, 1, &r, &b, &a, &mut thanks);
+        assert_eq!(rel.sides[1].casus_belli, -1, "-3 a third when falling");
+        assert_eq!(rel.sides[1].means_war, 1);
+        // Nothing lost, nothing happens.
+        let mut rel = new_relation(&r, &a, &b, 1);
+        war_losses(&mut rel, 0, &r, &a, &b, &mut thanks);
+        assert_eq!(thanks.len(), 2);
+    }
+
+    #[test]
+    fn the_enemy_of_my_enemy() {
+        let mut r = loss_rules();
+        // No drift, so only the points move the relation.
+        r.gravitation = [0; 10];
+        let (a, b, c) = (party(0, 0, 0), party(1, 0, 0), party(2, 0, 0));
+        let parties = [a.clone(), b.clone(), c.clone()];
+        let run = |troops: i32| {
+            let mut d = Diplomacy::default();
+            establish(&mut d, &r, &a, &b, 1);
+            establish(&mut d, &r, &a, &c, 1);
+            establish(&mut d, &r, &b, &c, 1);
+            for (x, y) in [(a.id, b.id), (a.id, c.id)] {
+                start_war(d.relation_mut(x, y).unwrap());
+            }
+            d.record_loss(a.id, b.id, |l| l.troops = troops);
+            let mut rng = GameRng::new(3);
+            diplomacy_turn(&mut d, &r, &parties, &PlanetCounts::default(), &mut rng);
+            d.relation(b.id, c.id).unwrap().relation
+        };
+        // Empire 1 hurt empire 0, which is at war with empire 2: 1 and 2
+        // grow closer by the root of 16.
+        assert_eq!(run(8), run(0) + 4);
     }
 
     #[test]
