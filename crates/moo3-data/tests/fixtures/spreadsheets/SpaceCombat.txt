@@ -1,0 +1,42 @@
+TableStart	Snapshots
+ColumnHeadingsStart	value
+RowHeadingsStart
+Snapshot Length	500000.0
+TableEnd
+
+TableStart	Shields
+ColumnHeadingsStart	value
+RowHeadingsStart
+Time for shield to recharge specified amount	2000000.0
+% Strength Shield Turns Back On	0.5
+% Of Excess Shield Dam Applied To Generator	0.25
+TableEnd
+
+TableStart	Maneuver
+ColumnHeadingsStart	value
+RowHeadingsStart
+Modification to Chance Armor Blocks Rear Hit	0.75
+Modification to Accuracy from Masking Fires	0.9
+Modification to Accuracy from Flanking Fires	1.5
+TableEnd
+
+TableStart	Base Suppression Modifiers
+ColumnHeadingsStart	Unengaged	Lightly Engaged	Under Fire	Stunned
+RowHeadingsStart
+Accuracy	0.0	0.1	0.2	0.9
+Speed	0.0	0.1	0.3	0.6
+TableEnd
+
+TableStart	Crew Quality Modifiers
+ColumnHeadingsStart	value
+RowHeadingsStart
+Green	1.5
+Seasoned	1.0
+TableEnd
+
+TableStart	Base Delays
+ColumnHeadingsStart	minimum	maximum
+RowHeadingsStart
+Think Delay	1000000.0	2000000.0
+Quick Look	0.5
+TableEnd

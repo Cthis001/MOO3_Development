@@ -345,3 +345,22 @@ fn government_tables_load() {
         12
     );
 }
+
+#[test]
+fn combat_rules_load() {
+    let Some(install) = install() else { return };
+    let c = install.rules().unwrap().game_rules().unwrap().combat;
+    eprintln!(
+        "{} ship weapons, {} warheads, {} fighter weapons",
+        c.weapons.len(),
+        c.warheads.len(),
+        c.fighter_weapons.len()
+    );
+    assert!(c.weapons.len() >= 20);
+    assert!(c.warheads.len() >= 10);
+    assert!(c.fighter_weapons.len() >= 10);
+    assert!(c.constants.snapshot_length > 0.0);
+    assert_eq!(c.constants.crew_quality.len(), 6);
+    assert_eq!(c.constants.suppression.len(), 3);
+    assert_eq!(c.constants.delays.len(), 3);
+}

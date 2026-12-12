@@ -1,0 +1,5 @@
+TableStart	Weapons
+ColumnHeadingsStart	FireDlay	Multfire	NearDamg	FarDamag	DmgDisSt	DmgDisEn	DmgDelta	MaxAccry	AccDisSt	AccDisEn	SystCost	UniSpace	MaxShrnk	MinFactr	MinimSiz	ShldPen	ShieldDmg	HullDMod	ArmrPier	DamagCap	Fragilty	Visual
+RowHeadingsStart
+Test Fighter Gun	2	1	5	1	2000	3000	4	0.6	2000	3000	3	4	3	1	5	1	1	1	1	8	16	1	Beam	1	1
+TableEnd

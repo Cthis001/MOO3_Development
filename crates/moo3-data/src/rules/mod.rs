@@ -10,6 +10,7 @@
 //! values turned into `Option`, and an error naming the file, table, row
 //! and column when the data does not fit.
 
+pub mod combat;
 pub mod dea;
 pub mod fleet;
 pub mod galaxy;
@@ -35,6 +36,7 @@ use crate::error::{DataError, Result};
 use crate::mob::MobArchive;
 use crate::sheet::Spreadsheet;
 
+pub use combat::CombatRules;
 pub use dea::DeaTables;
 pub use fleet::{Colonists, StartingShips, TaskForceRules};
 pub use galaxy::GalaxyConfiguration;
@@ -157,6 +159,7 @@ impl RuleSet {
             population: population::load(self)?,
             dea: dea::load(self)?,
             government: government::load(self)?,
+            combat: combat::load(self)?,
         })
     }
 }
@@ -203,6 +206,8 @@ pub struct GameRules {
     pub dea: DeaTables,
     /// Governments, their tax rates and the viceroy's tax adjustment.
     pub government: GovernmentTables,
+    /// Space combat: weapons, warheads, fighter weapons and constants.
+    pub combat: CombatRules,
 }
 
 /// `-1` is the tables' "not set" marker.
