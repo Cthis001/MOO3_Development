@@ -9,6 +9,7 @@
 
 pub mod commit;
 pub mod conn;
+pub mod discovery;
 pub mod frame;
 pub mod message;
 pub mod sha256;
@@ -16,6 +17,7 @@ pub mod wire;
 
 pub use commit::{build_id, commit_hash, data_id, new_salt, reveal_matches};
 pub use conn::{Connection, Host, NetError, Versions};
+pub use discovery::{discover, parse_address, Beacon, Found, GameInfo};
 pub use message::{Digest, Message, Recipients};
 
 /// Wire format version; both ends must match.
