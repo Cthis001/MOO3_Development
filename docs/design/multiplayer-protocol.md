@@ -218,6 +218,25 @@ The original runs real-time tactical combat inside the turn, between
     dropped in (needs the AI, 5.x), and the client loop that runs all of
     this (6.6).
 
+## Running a turn and the soak (4.10)
+
+* `moo3_net::turn` runs one turn on each side: `host_turn` and
+  `client_turn`. The host collects every commit before sending anyone
+  the others' commits and `RevealRequest`, checks each reveal against its
+  commit, and sends `TurnOrders`. Clients check the reveals against the
+  commits they saw too. After the turn the host compares each client's
+  `StateHash` and answers `TurnOk`, or `Desync { turn, empire }` (message
+  21) naming the machine that differs.
+* `moo3_net::soak` plays a whole game this way with a host and several
+  clients on one machine, each choosing its own orders (renames, fleet
+  waypoints, a rejected order now and then). The headless runner's
+  `--players N` runs it on any galaxy, the original's included. CI plays
+  300 turns with four machines.
+* A test makes one client change its own state after a turn and checks
+  the host names that machine on the next turn.
+* Playing "to the end" waits for victory conditions (5.7); until then the
+  soak plays a set number of turns.
+
 ## Internet play (4.9)
 
 Built in `moo3_net::relay`, with a `moo3-relay` program anyone can run on
@@ -281,6 +300,7 @@ The first message on a new connection is
 | `TurnOrders` | H→all | turn, every revealed buffer and salt |
 | `StateHash` | C→H | turn, full hash, subsystem hashes |
 | `TurnOk` | H→all | turn |
+| `Desync` | H→all | turn, the empire whose machine differs (number 21) |
 | `Resync` | H→C | turn, compressed save, committed orders |
 | `PlayerLeft` / `PlayerJoined` | H→all | empire |
 | `Chat` | C→H→recipients | recipients (all, allies, enemies, one empire), text |

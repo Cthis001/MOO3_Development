@@ -17,6 +17,8 @@ pub mod relay;
 pub mod save;
 pub mod session;
 pub mod sha256;
+pub mod soak;
+pub mod turn;
 pub mod wire;
 
 pub use commit::{build_id, commit_hash, data_id, new_salt, reveal_matches};
@@ -27,6 +29,7 @@ pub use message::{Digest, Message, Recipients};
 pub use relay::{Relay, RelayRoom, RELAY_PORT};
 pub use save::{LoadError, SaveGame, SavedTurn};
 pub use session::{Liveness, Person, Roster, DROP_AFTER, HEARTBEAT_EVERY};
+pub use turn::{client_turn, host_turn, TurnError};
 
 /// Wire format version; both ends must match.
 pub const PROTOCOL: u16 = 1;

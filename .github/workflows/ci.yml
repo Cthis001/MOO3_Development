@@ -39,3 +39,5 @@ jobs:
         run: cargo run --release -p moo3-headless -- --seed 1 --turns 10000
       - name: Two copies of a game agree every turn
         run: cargo run --release -p moo3-headless -- --seed 7 --turns 300 --verify
+      - name: Four machines play in step over sockets
+        run: cargo run --release -p moo3-headless -- --seed 7 --turns 300 --players 4

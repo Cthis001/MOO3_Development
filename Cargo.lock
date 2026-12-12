@@ -19,6 +19,7 @@ version = "0.1.0"
 dependencies = [
  "moo3-core",
  "moo3-data",
+ "moo3-net",
  "moo3-sim",
 ]
 
