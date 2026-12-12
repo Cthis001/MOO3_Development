@@ -131,7 +131,7 @@ Status: **Done**, **In progress**, Not started. PR numbers link the work.
 | ID | Deliverable | Status |
 |---|---|---|
 | 5.1 | Space combat resolution (weapons, shields, damage order, missiles, fighters) | In progress: combat rules load (#59); weapon fire ported (#60); shields, armor and hull (#61); design weapons (#62); design defenses (#63); provisional auto-resolve (#64); find battles and space combat in the turn, missiles, fighters (local, waiting for CI) |
-| 5.2 | Bombardment and ground combat | Not started |
+| 5.2 | Bombardment and ground combat | Scoped: turn steps and tables noted in `docs/reverse-engineering/ground-combat.md`; needs ground units, transports and invasion orders first |
 | 5.3 | Diplomacy messages and treaties | Not started |
 | 5.4 | Orion Senate, laws and votes | Not started |
 | 5.5 | Intelligence and spies | Not started |

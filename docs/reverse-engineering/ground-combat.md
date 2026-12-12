@@ -1,0 +1,54 @@
+# Ground combat and bombardment (plan 5.2, pass 21)
+
+First look, to scope the port. Nothing here is ported yet: the
+simulation has no ground units, so there is nothing to fight with.
+
+## Turn steps
+
+From `tGameStateProcessGameTurn` (see `turn-and-multiplayer.md`):
+
+* **Bombardment** (step 9, `bombDone`) only marks the step done; the
+  bombardment itself is ordered during space combat and not traced yet.
+* **Ground combat set-up** (step 10, `0x4d2080` calls `0x59c270`): for
+  each planet the ground combat list holds (`0x74`-byte entries, `+8` the
+  planet's id), it asks the planet whether it has a colony (`+0x42c`) and
+  walks its ground units (`+0x39c`). If any unit belongs to an empire
+  other than the planet's owner (`0x59dca0`), the planet has a battle:
+  a `0x310`-byte battle object is built from the planet (`0x596a40`),
+  with each side's battle plan (`+0x1c`, `+0x3c`, from `0x595460`) and
+  strength (object `+0xc8`, `+0x1b8`). Entries with no battle are
+  dropped. Entries where the local player takes part are listed for the
+  player to watch.
+* **Resolve** (step 11, `0x59c5e0`): every battle whose empires are not
+  human players (empire kind 2) is resolved at once (`0x595a50`), which
+  sends a `tGroundCombatEvent` with both empires, the planet, the
+  result (`0x599740` or `0x599750` by who attacks), three result bytes
+  and two counts (`+0x68`, `+0x6c`).
+* **Wait** (step 12, `0x59c8d0`): until every battle reports it is done
+  (`0x5992a0`), the turn holds; this is where human players fight their
+  battles.
+* **Clean up** (step 13, `0x4d2100`, `0x59ca70`): battle objects are
+  freed, and each empire's ministry AI is told (`0x654a30`, `0x6549d0`).
+
+## Data
+
+* `UnitValues`: upkeep and scrap value by kind (buildings, ships, armies
+  in reserve and service, divisions, corps, spies, leaders) and the
+  `Draft Pool` points each unit or building takes (infantry 1.1, space
+  marines 1, armor 0.8, battleoids 0.6, ... and ship hulls by size).
+* `AdvanceAfterCombat`: how far the attacker advances by result
+  (`AttackerGains`, -4 to 15), `CasualtyRatio` and `StrengthRatio`
+  (each -5 to 5 to a per-cent ratio).
+* `BattlePlan`: a matrix of attacker plans (`A_MF` ... `A_AM`, 23) by
+  defender plans (`D_MF` ... `D_AM`, 23).
+
+## What a port needs first
+
+1. Ground units: unit types and their stats (from the tech tables),
+   recruiting from the draft pool, armies on planets and in transports.
+2. Troop transport and invasion orders (landing units on an enemy
+   planet).
+3. The battle object (`0x596a40`) and its resolution (`0x599740`,
+   `0x599750`): battle plans, strength and casualty ratios, advance
+   after combat.
+4. Bombardment, ordered during space combat.
