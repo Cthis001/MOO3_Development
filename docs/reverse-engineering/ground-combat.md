@@ -221,9 +221,10 @@ defender row, into bytes; a missing or empty cell is 100. `MiscParams`
 * the attacker acts first (`+0x268`) when the plans' `Initiative` sums
   above 0; at 0, two rolls of `[0, 11)` and the attacker first if the
   second is lower;
-* `0x597410` then picks the battlefield region (the lowest `0x58e5a0`
-  value among candidate regions), and the two plans' `BG` sum decides
-  whether the battlefield's value at column 5 is used (`+0x40`).
+* `0x597410` then picks the battlefield region (pass 37), and the two
+  plans' `BG` sum picks the battleground (`+0x40`): above 0 the
+  attacker's `BG_Pref` (its species' `RaceModifiers0` row), below 0 the
+  defender's, else none.
 
 Ported as `ground::open_battle`; the tables load into
 `GroundRules::plan_matrix` and `plan_params`. The rounds themselves
@@ -439,6 +440,21 @@ casualty totals and a result of 2 (conquered), 1 (gained), 0, -1 (lost
 ground) or -2 (repulsed).
 
 Ported as `ground::makeup`, `has_ability` and `default_orders`.
+
+## The battlefield region (pass 37)
+
+`0x597410` picks where on the ring of regions the battle is fought.
+If the attacker (side `+0x54`) owns no region, every region is a
+candidate and the attacker's species judges. Otherwise, with `+0x268`
+clear, the candidates are the attacker's regions with a defender's
+region on either side (region `i - 1` or `i + 1`, wrapping) and the
+attacker judges; with it set, the defender's regions bordering the
+attacker's, judged by the defender. The judge's species row of
+`RaceModifiers0` rates each candidate's terrain column (terrain + 10);
+the lowest wins, the first on a tie, starting from a rating of 99 and
+region 0. The region goes to `+0x270`, its terrain column to `+0x3c`.
+
+Ported as `ground::pick_battlefield` and `battleground`.
 
 ## What a port needs first
 

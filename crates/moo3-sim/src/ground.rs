@@ -228,6 +228,7 @@ mod param {
     pub const INITIATIVE: usize = 10;
     pub const ROUNDS: usize = 11;
     pub const AAC: usize = 12;
+    pub const BG: usize = 13;
 }
 
 /// The surrender plans (`A_S`, `D_S`): no rounds are fought.
@@ -773,6 +774,69 @@ pub fn default_orders(attacker: bool, race: Option<&[i64; 22]>, rng: &mut GameRn
         flag,
         terrain,
         battleground: rate(5) as usize,
+    }
+}
+
+/// Where on the planet the battle is fought (`0x597410`): returns the
+/// region and its terrain column (`+0x270`, `+0x3c`). `owners` and
+/// `terrain` are each region's owner and terrain (0 to 2); `races` the
+/// attacker's and defender's `RaceModifiers0` rows.
+///
+/// If the attacker holds no region, every region is a candidate and the
+/// attacker's species judges. Otherwise, without `attacker_first`, the
+/// attacker's regions that border a defender's (the regions form a ring)
+/// are candidates and the attacker judges; with it, the defender's
+/// regions bordering the attacker's, judged by the defender. The
+/// candidate whose terrain the judge rates best (lowest; the first on a
+/// tie) wins, else region 0.
+pub fn pick_battlefield(
+    owners: &[u8],
+    terrain: &[u8],
+    sides: [u8; 2],
+    attacker_first: bool,
+    races: [Option<&[i64; 22]>; 2],
+) -> (usize, usize) {
+    let n = owners.len().min(terrain.len());
+    let [attacker, defender] = sides;
+    let (holder, foe, judge) = if !owners[..n].contains(&attacker) {
+        (None, attacker, races[0])
+    } else if attacker_first {
+        (Some(defender), attacker, races[1])
+    } else {
+        (Some(attacker), defender, races[0])
+    };
+    let candidate = |i: usize| match holder {
+        None => true,
+        Some(h) => owners[i] == h && (owners[(i + n - 1) % n] == foe || owners[(i + 1) % n] == foe),
+    };
+    let col = |i: usize| usize::from(terrain[i]) + 10;
+    let mut best = (0, terrain.first().map_or(10, |&t| usize::from(t) + 10));
+    let mut best_rating = 99;
+    for i in (0..n).filter(|&i| candidate(i)) {
+        let rating = judge.map_or(0, |r| r.get(col(i)).copied().unwrap_or(0));
+        if rating < best_rating {
+            best_rating = rating;
+            best = (i, col(i));
+        }
+    }
+    best
+}
+
+/// The battleground column (`+0x40`, end of `0x597620`): when the two
+/// plans' `BG` sum is above 0 the attacker's preferred battleground
+/// (`BG_Pref` of its `RaceModifiers0` row), below 0 the defender's, else
+/// none (0).
+pub fn battleground(
+    rules: &moo3_data::rules::GroundRules,
+    plans: [usize; 2],
+    races: [Option<&[i64; 22]>; 2],
+) -> usize {
+    let p = |plan: usize| rules.plan_params.get(plan).map_or(0, |r| r[param::BG]);
+    let pref = |r: Option<&[i64; 22]>| r.map_or(0, |r| r[5].max(0) as usize);
+    match (p(plans[1]) + p(plans[0])).signum() {
+        1 => pref(races[0]),
+        -1 => pref(races[1]),
+        _ => 0,
     }
 }
 
@@ -1475,6 +1539,55 @@ mod tests {
             assert_eq!(d.terrain, 10);
         }
         assert!((50..150).contains(&nuclear), "{nuclear}");
+    }
+
+    #[test]
+    fn the_battlefield_is_chosen_on_the_front() {
+        let mut attacker = [0; 22];
+        attacker[10] = 3; // plain
+        attacker[11] = 1; // broken
+        attacker[12] = 5; // mountain
+        let mut defender = [0; 22];
+        defender[10] = 0;
+        defender[11] = 4;
+        defender[12] = 4;
+        let races = [Some(&attacker), Some(&defender)];
+        let terrain = [0, 1, 2, 1, 0, 2];
+        // No foothold: the attacker picks the best terrain anywhere.
+        assert_eq!(
+            pick_battlefield(&[2; 6], &terrain, [1, 2], false, races),
+            (1, 11)
+        );
+        // A foothold at 2 and 3: its border regions are 2 and 3; the
+        // attacker likes broken ground (3).
+        let owners = [2, 2, 1, 1, 2, 2];
+        assert_eq!(
+            pick_battlefield(&owners, &terrain, [1, 2], false, races),
+            (3, 11)
+        );
+        // With the initiative the defender picks among 1 and 4: plain (4).
+        assert_eq!(
+            pick_battlefield(&owners, &terrain, [1, 2], true, races),
+            (4, 10)
+        );
+    }
+
+    #[test]
+    fn plans_may_pick_a_battleground() {
+        let mut rules = moo3_data::rules::GroundRules {
+            plan_params: vec![[0; 14]; 46],
+            ..Default::default()
+        };
+        let mut a = [0; 22];
+        a[5] = 9;
+        let mut d = [0; 22];
+        d[5] = 6;
+        let races = [Some(&a), Some(&d)];
+        assert_eq!(battleground(&rules, [2, 25], races), 0);
+        rules.plan_params[2][param::BG] = 1;
+        assert_eq!(battleground(&rules, [2, 25], races), 9);
+        rules.plan_params[25][param::BG] = -2;
+        assert_eq!(battleground(&rules, [2, 25], races), 6);
     }
 
     #[test]
