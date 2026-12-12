@@ -230,6 +230,32 @@ Ported as `ground::open_battle`; the tables load into
 (`0x5997f0` to `0x599bb7`, `0x59ae30` to `0x59af50`, `0x59eac1` on)
 are next.
 
+## Choosing plans and a unit's battle stat (pass 31, not ported)
+
+* `0x5997a0` lists the plans a side may pick for the battle screen:
+  attacker plans 2 to 22 and defender plans 25 to 45 (the fail and
+  surrender plans are left out), each only when `0x58e620(1, plan)`
+  (the `Restrictions` row: probably the vertical-attack column) is 0 or
+  the side can attack from orbit (`+0x84`, `+0x174`).
+* `0x59acf0` scores the plans for the AI: every allowed plan starts at
+  0, a forbidden one at -500. Each plan loses (attacker) or gains
+  (defender) its `AAC` value times 20, or times 80 when the local
+  player is not in the battle. If the attacker's strength (`0x595460`)
+  is more than twice the defender's, attacker plans gain `Rounds` x 5
+  and defender plans lose it; the other way round when the defender is
+  more than twice as strong. The rest of the choice is not decoded.
+* `0x59ea80` is a unit's stat in battle: its stat with the battlefield
+  (`0x59e7d0`), plus the battle plan's bonus row for its side
+  (`0x58d930`: `AttackingGrunts`, `AttackingVerticalGrunts` or
+  `DefendingGrunts`), plus `MiscParams` columns for some stats (for
+  stat 3, accuracy: `AMB`, `AXB`, `ACB` for the attacker, `DMB`, `DXB`,
+  `DCB` for the defender; for stat 6, armor: `DFB`), plus a leader's or
+  formation's bonuses (`0x594d90` / `0x594dd0` / `0x594db0` with table
+  rows 0 to 2), plus for stats 0, 3 and 5 a weighted sum of four battle
+  values (`+0x20` to `+0x2c` of each side's record, `0x58d0e0` columns
+  6 to 9, never below 0). The total is scaled by the side's percentage
+  (`+0x34`, `x / 100`).
+
 ## What a port needs first
 
 1. Ground units: unit types and their stats (from the tech tables),
