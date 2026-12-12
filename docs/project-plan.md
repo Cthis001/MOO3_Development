@@ -28,7 +28,7 @@ player's own install, without that class of bug.
 | Memory safety | `unsafe` forbidden workspace-wide | PR #1 |
 | Determinism | Sim is deterministic from a seed (`GameRng`, no OS RNG or clock). Needed for lockstep multiplayer and replayable bugs | PR #1 |
 | Original files | Never in the repo. Read at runtime from the player's install via `MOO3_INSTALL_DIR` | PR #2, #4 |
-| Graphics library | **Deferred on purpose.** Chosen only when the frontend phase starts. Core and sim may never depend on one | PR #1 |
+| Graphics library | **wgpu + winit** (see [decision doc](decisions/graphics-library.md)). Added only in the client crate when phase 6 starts. Core and sim may never depend on one | 2026-12-12 |
 | Licence | Private project, no licence | 2026-12-10 |
 | Merging | PRs merge as soon as CI is green | 2026-12-10 |
 
@@ -139,11 +139,11 @@ Status: **Done**, **In progress**, Not started. PR numbers link the work.
 | 5.7 | Victory conditions and endgame | Not started |
 | 5.8 | AI by ministry, issuing commands like a player; difficulty levels | Not started. Includes the research ministry (`tAIResearch` `0x654ee0`, `0x6577a0`); until then AI empires keep their sliders and split each turn's points with them |
 
-### 6. Frontend (graphics library deferred)
+### 6. Frontend (wgpu + winit)
 
 | ID | Deliverable | Status |
 |---|---|---|
-| 6.1 | Choose the graphics/windowing library (Clay's decision) | Deferred |
+| 6.1 | Choose the graphics/windowing library: wgpu + winit ([decision](decisions/graphics-library.md)) | Done |
 | 6.2 | `moo3-client` crate reading sim state and sending commands | Not started |
 | 6.3 | Asset loaders: graphics, 3D objects, sound, music, fonts, UI layouts (`DataTags`) | Not started |
 | 6.4 | Main screens: galaxy map, planets, empire, research, ships, diplomacy, Senate | Not started. Includes leader names, generated from `wsLeaderNames.txt` ([`leaders.md`](reverse-engineering/leaders.md)) |
