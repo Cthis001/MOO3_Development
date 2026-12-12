@@ -12,6 +12,7 @@
 pub mod ai;
 pub mod colonize;
 pub mod command;
+pub mod desync;
 pub mod economy;
 pub mod empire;
 pub mod fleet;

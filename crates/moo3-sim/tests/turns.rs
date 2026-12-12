@@ -195,4 +195,34 @@ fn golden_hash_is_the_same_on_every_platform() {
     assert_eq!(h.full, GOLDEN);
 }
 
-const GOLDEN: u64 = 0x0fb6_c0ca_5590_9e22;
+const GOLDEN: u64 = 0xe0fa_2562_b81b_6dba;
+
+/// Two machines running the same game agree every turn; a change on one
+/// shows up as a divergence naming the part, the empire and the draws.
+#[test]
+fn desync_is_caught_and_located() {
+    use moo3_sim::desync::{compare, HashHistory};
+    let mut a = game();
+    let mut b = game();
+    let mut history = HashHistory::new(4);
+    for _ in 0..5 {
+        let ra = a.advance_turn();
+        let rb = b.advance_turn();
+        assert!(ra.hash.draws > 0 || a.races.is_none());
+        history.record(ra.turn, ra.hash.clone());
+        assert_eq!(compare(ra.turn, &ra.hash, &rb.hash), None);
+    }
+    assert_eq!(history.turns().count(), 4);
+    b.empires[1].treasury += 1;
+    let d = compare(a.turn, &a.state_hash(), &b.state_hash()).unwrap();
+    assert_eq!(d.parts, ["empires"]);
+    assert_eq!(d.empires, [1]);
+    assert_eq!(d.draws, None);
+    // A different draw count alone is a desync.
+    b.empires[1].treasury -= 1;
+    b.draws += 1;
+    let d = compare(a.turn, &a.state_hash(), &b.state_hash()).unwrap();
+    assert_eq!(d.parts, ["header"]);
+    assert!(d.empires.is_empty());
+    assert_eq!(d.draws, Some((a.draws, a.draws + 1)));
+}

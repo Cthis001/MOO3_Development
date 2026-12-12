@@ -152,6 +152,21 @@ before any reveal, so it gains nothing from being the relay.
 * CI runs the multiplayer soak test (4.10) on all three OSes and compares
   hashes across them, which catches platform differences before players do.
 
+**Built (4.2).** `GameState::state_hash` gives the full hash, one per
+subsystem (`header`, `galaxy`, `empires`, `fleets`, `fog`, `leaders`) and
+one per empire. These are 64-bit FNV-1a over a fixed field order
+(`moo3_core::hash`), not SHA-256 of the save: there is no save encoding
+yet, and a desync check does not need a cryptographic hash. When saves
+exist (7.1) the full hash can move to the save bytes. Every random draw
+counts on a per-thread counter (`moo3_core::rng::draws`); the state keeps
+the count for the last turn and hashes it in `header`, so a machine that
+drew a different number of times is caught even if its state still
+matches. `moo3_sim::desync` compares two hashes and names the differing
+parts, empire slots and draw counts, keeps the last few turns' hashes
+(`HashHistory`), and renders the local report (`DesyncReport`). The
+headless runner's `--verify` plays a second copy in lockstep and compares
+every turn; CI runs it. Sending `StateHash` and `Resync` is 4.3 and 4.6.
+
 ## Combat inside a turn (4.8)
 
 The original runs real-time tactical combat inside the turn, between

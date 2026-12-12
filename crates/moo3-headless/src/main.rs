@@ -18,7 +18,7 @@ use moo3_data::Install;
 use moo3_sim::{Controller, EmpireSetup, GalaxyConfig, GameState};
 
 const USAGE: &str =
-    "usage: moo3-headless [--seed N] [--turns N] [--stars N] [--galaxy NAME|KEY|list] [--lanes NAME|KEY|list] [--install DIR]";
+    "usage: moo3-headless [--seed N] [--turns N] [--stars N] [--galaxy NAME|KEY|list] [--lanes NAME|KEY|list] [--install DIR] [--verify]";
 
 struct Args {
     seed: u64,
@@ -27,6 +27,8 @@ struct Args {
     galaxy: Option<String>,
     lanes: Option<String>,
     install: Option<String>,
+    /// Run a second copy alongside and compare hashes every turn.
+    verify: bool,
 }
 
 fn parse_args() -> Result<Args, String> {
@@ -37,6 +39,7 @@ fn parse_args() -> Result<Args, String> {
         galaxy: None,
         lanes: None,
         install: None,
+        verify: false,
     };
     let mut it = std::env::args().skip(1);
     while let Some(flag) = it.next() {
@@ -62,6 +65,7 @@ fn parse_args() -> Result<Args, String> {
             "--galaxy" => args.galaxy = Some(value("--galaxy")?),
             "--lanes" => args.lanes = Some(value("--lanes")?),
             "--install" => args.install = Some(value("--install")?),
+            "--verify" => args.verify = true,
             "-h" | "--help" => {
                 println!("{USAGE}");
                 std::process::exit(0);
@@ -118,8 +122,31 @@ fn main() -> ExitCode {
         state.empires.len(),
         args.turns
     );
+    // With --verify a second copy plays the same game, as a second machine
+    // would, and the two are compared after every turn (plan 4.2).
+    let mut twin = args
+        .verify
+        .then(|| GameState::with_empires(args.seed, &config, &empires));
     for _ in 0..args.turns {
-        state.advance_turn();
+        let report = state.advance_turn();
+        if let Some(twin) = &mut twin {
+            let other = twin.advance_turn();
+            if let Some(d) = moo3_sim::desync::compare(report.turn, &report.hash, &other.hash) {
+                let r = moo3_sim::desync::DesyncReport {
+                    build: env!("CARGO_PKG_VERSION").to_owned(),
+                    seed: state.seed,
+                    divergence: d,
+                    local: report.hash,
+                    remote: other.hash,
+                    orders: Vec::new(),
+                };
+                eprint!("{}", r.render());
+                return ExitCode::FAILURE;
+            }
+        }
+    }
+    if args.verify {
+        println!("verified: a second copy matched every turn");
     }
     // Two runs with the same arguments must print the same hash, on any
     // machine. Compare it across platforms to check determinism.

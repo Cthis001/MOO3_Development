@@ -85,12 +85,18 @@ pub struct Rejected {
     pub reason: Rejection,
 }
 
-/// Hash of the whole game state plus one per subsystem, so a desync report
-/// can say where two machines diverged.
+/// Hash of the whole game state plus one per subsystem and one per empire,
+/// so a desync report can say where two machines diverged.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct StateHash {
+    /// Covers the parts, which cover everything (the empires through the
+    /// `empires` part).
     pub full: u64,
     pub parts: Vec<(&'static str, u64)>,
+    /// Each empire's own hash, in slot order.
+    pub empires: Vec<u64>,
+    /// Random numbers drawn in the last turn (also in the `header` part).
+    pub draws: u64,
 }
 
 /// What happened during one turn, for logs, frontends and tests.
@@ -128,6 +134,10 @@ pub struct GameState {
     pub fog: crate::fog::Fog,
     /// Which empires have had each entourage leader.
     pub hired: crate::leaders::Hired,
+    /// Random numbers drawn by the last turn, or by setting up the game.
+    /// Two machines that draw a different count have diverged even if
+    /// the state still matches.
+    pub draws: u64,
 }
 
 impl GameState {
@@ -139,6 +149,7 @@ impl GameState {
     /// A new game. Empires get ids in slot order; more than
     /// [`MAX_EMPIRES`] are ignored.
     pub fn with_empires(seed: u64, config: &GalaxyConfig, empires: &[EmpireSetup]) -> Self {
+        let first_draw = moo3_core::rng::draws();
         let mut rng = GameRng::stream(seed, &[0, streams::GALAXY]);
         let mut galaxy = Galaxy::generate(config, &mut rng);
         let setups = &empires[..empires.len().min(MAX_EMPIRES)];
@@ -242,6 +253,7 @@ impl GameState {
             fleet_rules: config.fleet.clone(),
             fog,
             hired: Default::default(),
+            draws: moo3_core::rng::draws().wrapping_sub(first_draw),
         }
     }
 
@@ -266,6 +278,7 @@ impl GameState {
     /// Run one turn. `orders` may come in any order; they are sorted by
     /// issuer here, so every machine applies them identically.
     pub fn advance(&mut self, orders: &[CommandBuffer]) -> TurnReport {
+        let first_draw = moo3_core::rng::draws();
         let mut report = TurnReport {
             turn: self.turn,
             phases: Vec::with_capacity(Phase::ALL.len()),
@@ -274,6 +287,8 @@ impl GameState {
             hash: StateHash {
                 full: 0,
                 parts: Vec::new(),
+                empires: Vec::new(),
+                draws: 0,
             },
         };
         for phase in Phase::ALL {
@@ -290,6 +305,7 @@ impl GameState {
             report.phases.push(phase);
         }
         self.turn += 1;
+        self.draws = moo3_core::rng::draws().wrapping_sub(first_draw);
         report.turn = self.turn;
         report.hash = self.state_hash();
         report
@@ -744,6 +760,7 @@ impl GameState {
                 let mut h = StateHasher::new();
                 h.u64(self.seed);
                 h.u32(self.turn);
+                h.u64(self.draws);
                 h.finish()
             }),
             ("galaxy", stable_hash(&self.galaxy)),
@@ -760,6 +777,8 @@ impl GameState {
         StateHash {
             full: h.finish(),
             parts,
+            empires: self.empires.iter().map(stable_hash).collect(),
+            draws: self.draws,
         }
     }
 }
