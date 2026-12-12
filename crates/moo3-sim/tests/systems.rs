@@ -133,7 +133,7 @@ fn golden_systems() {
     assert_eq!(h, GOLDEN, "generation changed: {h:#x}");
 }
 
-const GOLDEN: u64 = 0x5392_c7c0_e1dc_e6d3;
+const GOLDEN: u64 = 0x2799_4b05_9a90_c993;
 
 /// On the shipped tables, when `MOO3_INSTALL_DIR` points at an install:
 /// every roll lands on a table entry and the spread looks like the game's.
@@ -1063,6 +1063,81 @@ fn a_planet_builds_ordered_ships() {
     assert!(new
         .iter()
         .all(|x| x.owner == me && x.star == home && x.design == 0 && x.task_force.is_none()));
+}
+
+/// Real tables: a homeworld recruits infantry through its ground unit
+/// queue; the units join the empire's pool, ready to form forces.
+#[test]
+fn real_recruits_join_the_pool() {
+    use moo3_sim::ground::unit;
+    use moo3_sim::{
+        Command, CommandBuffer, Controller, EmpireSetup, GalaxyConfig, GameState, Issuer, RaceRules,
+    };
+    let Some(install) = moo3_data::Install::from_env() else {
+        eprintln!("skipped: set MOO3_INSTALL_DIR to a Master of Orion 3 install to run");
+        return;
+    };
+    let g = install.unwrap().rules().unwrap().game_rules().unwrap();
+    let config = GalaxyConfig {
+        star_count: 40,
+        systems: Some(std::sync::Arc::new(g.stars.clone())),
+        races: Some(RaceRules::new(&g, 2)),
+        ..GalaxyConfig::default()
+    };
+    let setups = [EmpireSetup {
+        name: "E0".into(),
+        controller: Controller::Human,
+        start: Default::default(),
+        race: 0,
+    }];
+    let mut s = GameState::with_empires(7, &config, &setups);
+    let me = s.empires[0].id;
+    let home = s.empires[0].home.unwrap();
+    let orbit = s.galaxy.systems[home.0 as usize]
+        .as_ref()
+        .unwrap()
+        .planets
+        .iter()
+        .find(|p| p.owner == Some(me))
+        .unwrap()
+        .orbit;
+    let order = |kind, count| Command::RecruitTroops {
+        star: home,
+        orbit,
+        kind,
+        count,
+    };
+    let mut b = CommandBuffer::new(Issuer::Empire(me), 0);
+    b.push(order(unit::INFANTRY as u8, 3))
+        .push(order(unit::BATTLEOID as u8, 1))
+        .push(order(unit::MILITIA as u8, 1))
+        .push(order(unit::INFANTRY as u8, 11));
+    let report = s.advance(&[b]);
+    let bad: Vec<_> = report.rejected.iter().map(|r| r.command).collect();
+    assert_eq!(bad, [Some(1), Some(2), Some(3)], "{:?}", report.rejected);
+    let queue = |s: &GameState| {
+        s.galaxy.systems[home.0 as usize]
+            .as_ref()
+            .unwrap()
+            .planets
+            .iter()
+            .find(|p| p.orbit == orbit)
+            .unwrap()
+            .troop_queue
+            .clone()
+    };
+    for _ in 0..30 {
+        if queue(&s).is_empty() {
+            break;
+        }
+        s.advance_turn();
+    }
+    assert!(queue(&s).is_empty(), "the queue never finished");
+    let pool: Vec<_> = s.empires[0].troop_pool.iter().flatten().collect();
+    assert_eq!(pool.len(), 3);
+    assert!(pool
+        .iter()
+        .all(|u| u.rows.kind == unit::INFANTRY && u.rows.level == 0 && u.regroup == 0));
 }
 
 /// Design orders: a bad design is refused; deleting a design keeps the

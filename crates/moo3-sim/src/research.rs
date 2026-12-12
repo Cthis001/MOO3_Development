@@ -57,6 +57,17 @@ pub struct ResearchRules {
     pub lower_better: std::collections::BTreeSet<crate::modifiers::Tag>,
 }
 
+/// The last value a technology's own tags give `tag` (`0x664a70` walks
+/// them and keeps the last).
+fn own_value(a: &moo3_data::rules::tech::TechApplication, tag: &str) -> Option<Fixed> {
+    a.values
+        .iter()
+        .rev()
+        .filter(|m| m.tag.trim() == tag)
+        .find_map(crate::modifiers::Entry::from_data)
+        .map(|e| e.value)
+}
+
 /// The original's map order for an id.
 fn map_key(id: &str) -> [u8; 8] {
     let b = id.as_bytes();
@@ -137,6 +148,8 @@ impl ResearchRules {
                         .filter_map(crate::modifiers::Entry::from_data)
                         .collect()
                 },
+                cost: own_value(a, "Cost"),
+                min_turns: own_value(a, "MinTurn"),
             })
             .collect();
         applications.sort_by_key(|a| map_key(&a.id));

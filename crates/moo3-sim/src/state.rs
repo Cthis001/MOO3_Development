@@ -393,6 +393,10 @@ impl GameState {
             let mut built = Vec::new();
             for (e, i) in self.empires.iter_mut().zip(income) {
                 built.extend(i.built.into_iter().map(|(star, item)| (e.id, star, item)));
+                // New ground units join the pool (empire slot 231).
+                for unit in i.recruits {
+                    crate::ground::return_to_pool(&mut e.troop_pool, unit);
+                }
                 e.treasury = e.treasury.saturating_add(i.taxes);
                 e.research = i.research.max(0);
                 // The turn's points flow into the fields along last turn's
@@ -583,10 +587,63 @@ impl GameState {
                 | Command::LandTroops { .. }
                 | Command::LoadTroops { .. }
                 | Command::GarrisonTroops { .. }
+                | Command::RecruitTroops { .. }
                 | Command::BuildShips { .. }
                 | Command::AddDesign { .. }
                 | Command::DeleteDesign { .. },
             ) => Err(Rejection::NotAllowed),
+            (
+                Issuer::Empire(id),
+                Command::RecruitTroops {
+                    star,
+                    orbit,
+                    kind,
+                    count,
+                },
+            ) => {
+                if *count == 0 || *count > crate::shipyard::MAX_BATCH {
+                    return Err(Rejection::Invalid(format!(
+                        "cannot recruit {count} units at once"
+                    )));
+                }
+                let races = self.races.clone();
+                let rules = races
+                    .as_deref()
+                    .ok_or_else(|| Rejection::Invalid("no rules loaded".into()))?;
+                let empire = self.empire(id).ok_or(Rejection::NoSuchIssuer)?;
+                let kind = usize::from(*kind);
+                if !crate::ground::knows_unit(&rules.research, &empire.tech, kind) {
+                    return Err(Rejection::Invalid(format!("unit type {kind} is not known")));
+                }
+                let mods = rules
+                    .race(empire.race)
+                    .map(|i| i.modifiers(&empire.effects()))
+                    .unwrap_or_default();
+                let tag = crate::modifiers::Tag::new("mBuildAU");
+                let item = crate::ground::recruit_order(
+                    &rules.research,
+                    kind,
+                    *count,
+                    mods.add(tag),
+                    mods.mul(tag),
+                )
+                .ok_or_else(|| Rejection::Invalid(format!("unit type {kind} has no cost")))?;
+                let planet = self
+                    .galaxy
+                    .systems
+                    .get_mut(star.0 as usize)
+                    .and_then(|s| s.as_mut())
+                    .and_then(|s| s.planets.iter_mut().find(|p| p.orbit == *orbit))
+                    .filter(|p| p.owner == Some(id))
+                    .ok_or_else(|| {
+                        Rejection::Invalid(format!(
+                            "no planet of yours at orbit {orbit} of star {}",
+                            star.0
+                        ))
+                    })?;
+                planet.troop_queue.push(item);
+                Ok(())
+            }
             (Issuer::Empire(id), Command::AddDesign { data }) => {
                 let d = moo3_data::ShipDesign::parse("design order", data)
                     .map_err(|e| Rejection::Invalid(format!("bad design: {e}")))?;

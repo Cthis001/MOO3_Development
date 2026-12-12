@@ -1639,6 +1639,61 @@ pub fn militia(planet: &crate::system::Planet) -> usize {
         .count()
 }
 
+/// An order for `count` new units of type `kind` (`0x665140`,
+/// `0x664a70`): the cost is the unit technology's `Cost` plus the
+/// `mBuildAU` additions, times its multipliers, as for a ship (see
+/// [`crate::shipyard::ship_cost`]); a batch of 1 to 10 costs the count
+/// times that, less the count in percent. It takes its `MinTurn` turns,
+/// 1 when it has none. `None` for a type without a technology or a
+/// technology without a cost.
+pub fn recruit_order(
+    rules: &crate::research::ResearchRules,
+    kind: usize,
+    count: u8,
+    add: Fixed,
+    mul: Fixed,
+) -> Option<crate::shipyard::BuildItem> {
+    let id = UNIT_TECH.get(kind).copied().flatten()?;
+    let app = rules.applications.iter().find(|a| a.id == id)?;
+    let cost = app.cost?;
+    let count = if count == 0 || count > crate::shipyard::MAX_BATCH {
+        1
+    } else {
+        count
+    };
+    let one = crate::shipyard::ship_cost(cost, add, mul);
+    Some(crate::shipyard::BuildItem {
+        design: u16::try_from(kind).ok()?,
+        count,
+        cost: crate::shipyard::batch_cost(one, count),
+        min_turns: app.min_turns.map_or(1, Fixed::trunc),
+        turns: 0,
+        progress: 0,
+    })
+}
+
+/// The units a finished ground unit order makes (`0x667110`): `count`
+/// recruits of its type (1 when the count is 0 or over 10), of the
+/// planet's species. In the original each also takes its place's
+/// `GndCombt` (`0x6cacb0`) and a number from the empire's counter (slot
+/// 256); like militia here, they take race row 0.
+pub fn recruits(item: &crate::shipyard::BuildItem, species: usize) -> Vec<Trooper> {
+    let count = if item.count == 0 || item.count > crate::shipyard::MAX_BATCH {
+        1
+    } else {
+        item.count
+    };
+    let unit = Trooper {
+        rows: UnitRows {
+            kind: usize::from(item.design),
+            species,
+            ..Default::default()
+        },
+        ..Default::default()
+    };
+    vec![unit; usize::from(count)]
+}
+
 /// Whether an empire's research knows the unit type's technology.
 pub fn knows_unit(
     rules: &crate::research::ResearchRules,
@@ -1756,6 +1811,7 @@ mod tests {
             budget: Default::default(),
             outpost: None,
             ship_queue: Vec::new(),
+            troop_queue: Vec::new(),
             scans: Vec::new(),
             troops: Vec::new(),
         };

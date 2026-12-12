@@ -16,6 +16,9 @@ pub const CATEGORIES: usize = 7;
 pub const RESEARCH: usize = 5;
 /// The category that pays for the ship queue (queue 1, colony `+0x34`).
 pub const SHIPS: usize = 2;
+/// The category that pays for the ground unit queue (queue 2, colony
+/// `+0x50`).
+pub const TROOPS: usize = 3;
 /// The shares a new colony starts with, in thousandths (`0x6923c0`).
 pub const DEFAULT_SHARES: [u16; CATEGORIES] = [80, 180, 180, 180, 80, 180, 0];
 /// Price tiers (`OverDriveRsch` columns); the last takes whatever is left.
@@ -152,6 +155,8 @@ pub struct Capacity<'a> {
     /// Whether the ship queue has anything in it (slot 284); an empty
     /// queue's money is set aside.
     pub ships_queued: bool,
+    /// The same for the ground unit queue (slot 285).
+    pub troops_queued: bool,
 }
 
 /// What a turn of spending bought.
@@ -160,17 +165,23 @@ pub struct Bought {
     pub research: i64,
     /// Build points for the ship queue.
     pub ship_points: i64,
+    /// Build points for the ground unit queue.
+    pub troop_points: i64,
 }
 
 /// One turn of a planet's spending (slot 45): split the budget, buy
-/// research, and buy build points for the ship queue from industry
-/// (`0x69b930`; with the other two queues not built, all the points go
-/// to ships). What was spent comes off the balance.
+/// research, and buy build points for the ship and ground unit queues
+/// from industry with their money together (`0x69b930`), shared out by
+/// [`share_points`] (queue 0, planet improvements, is not built and gets
+/// nothing). What was spent comes off the balance.
 pub fn spend(b: &mut Budget, gross_product: i64, c: &Capacity<'_>) -> Bought {
     let budget = available(b, gross_product);
     let mut parts = split(budget, &b.shares, c.research);
     if !c.ships_queued {
         parts[SHIPS] = 0;
+    }
+    if !c.troops_queued {
+        parts[TROOPS] = 0;
     }
     let research = buy_research(
         c.research_prices,
@@ -178,16 +189,107 @@ pub fn spend(b: &mut Budget, gross_product: i64, c: &Capacity<'_>) -> Bought {
         c.research,
         parts[RESEARCH],
     );
-    let ship_points = buy_research(c.build_prices, c.build_level, c.industry, parts[SHIPS]);
+    let money = [0, parts[SHIPS], parts[TROOPS]];
+    let points = buy_research(
+        c.build_prices,
+        c.build_level,
+        c.industry,
+        money.iter().sum(),
+    );
+    let [_, ship_points, troop_points] = share_points(points, money);
     b.research_points = research;
     b.balance = b
         .balance
         .saturating_sub(parts[RESEARCH])
-        .saturating_sub(parts[SHIPS]);
+        .saturating_sub(parts[SHIPS])
+        .saturating_sub(parts[TROOPS]);
     Bought {
         research,
         ship_points,
+        troop_points,
     }
+}
+
+/// Share `points` between the three build queues by their money
+/// (`0x69b9c0`, with no caps as `0x69b930` calls it). Each queue gets its
+/// share of the points, truncated. Of what is left, the queue with the
+/// second least money (above 0) gets one point if at least two are left,
+/// then the one with the least gets one; the rest go one at a time to the
+/// queue whose exact share is furthest above what it has (the first on a
+/// tie).
+pub fn share_points(points: i64, money: [i64; 3]) -> [i64; 3] {
+    let mut got = [0i64; 3];
+    let mut m = money.map(|v| u32::try_from(v.max(0)).unwrap_or(u32::MAX));
+    let total = m.iter().map(|&v| u64::from(v)).sum::<u64>();
+    if total == 0 {
+        return got;
+    }
+    if total > 0x7fff_ffff {
+        m = m.map(|v| v >> 1);
+    }
+    let points = Fixed::from_int(points.clamp(-1, i64::from(i32::MAX)));
+    let exact: [Fixed; 3] = m.map(|v| {
+        if v == 0 {
+            Fixed::ZERO
+        } else {
+            Fixed::from_int(i64::from(v)).div_int(total as i64) * points
+        }
+    });
+    for i in 0..3 {
+        got[i] = exact[i].trunc();
+    }
+    let mut left = points.trunc() - got.iter().sum::<i64>();
+    if left <= 0 {
+        return got;
+    }
+    // The least and second least money among queues that have some.
+    let (mut least, mut second) = (None::<usize>, None::<usize>);
+    for i in 0..3 {
+        if m[i] == 0 {
+            continue;
+        }
+        match least {
+            None => least = Some(i),
+            Some(l) if m[i] < m[l] => {
+                if second.map_or(true, |s| m[l] < m[s]) {
+                    second = Some(l);
+                }
+                least = Some(i);
+            }
+            Some(_) => {
+                if second.map_or(true, |s| m[i] < m[s]) {
+                    second = Some(i);
+                }
+            }
+        }
+    }
+    if left > 1 {
+        if let Some(s) = second {
+            got[s] += 1;
+            left -= 1;
+        }
+    }
+    if left > 0 {
+        if let Some(l) = least {
+            got[l] += 1;
+            left -= 1;
+        }
+    }
+    while left > 0 {
+        let mut best = None;
+        let mut gap = Fixed::from_int(i64::from(i32::MIN));
+        for i in 0..3 {
+            let g = exact[i] - Fixed::from_int(got[i]);
+            if g > gap {
+                gap = g;
+                best = Some(i);
+            }
+        }
+        let Some(i) = best else { break };
+        got[i] += 1;
+        left -= 1;
+    }
+    got
 }
 
 #[cfg(test)]
@@ -259,6 +361,7 @@ mod tests {
             build_prices: &t,
             build_level: 0,
             ships_queued: false,
+            troops_queued: false,
         };
         let p = spend(&mut b, 1000, &c).research;
         assert_eq!(p, 100 + 40);
@@ -283,5 +386,20 @@ mod tests {
         assert_eq!(got.research, 140);
         assert_eq!(got.ship_points, 50 + 50 + 7);
         assert_eq!(b.balance, -360);
+    }
+
+    #[test]
+    fn points_shared_by_money() {
+        // 11 points over 300, 200 and 100 AU: 5, 3 and 1 by share, and
+        // the two left go to the second least (200), then the least.
+        assert_eq!(share_points(11, [300, 200, 100]), [5, 4, 2]);
+        // With 10, one is left and the least money gets it.
+        assert_eq!(share_points(10, [300, 200, 100]), [5, 3, 2]);
+        // One left goes to the least money.
+        assert_eq!(share_points(7, [0, 100, 200]), [0, 3, 4]);
+        // Larger remainders: after the two small ones, by the gap.
+        assert_eq!(share_points(11, [1, 1, 1]), [4, 4, 3]);
+        assert_eq!(share_points(9, [0, 0, 50]), [0, 0, 9]);
+        assert_eq!(share_points(5, [0, 0, 0]), [0, 0, 0]);
     }
 }

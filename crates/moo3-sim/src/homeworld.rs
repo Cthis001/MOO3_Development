@@ -312,6 +312,9 @@ pub(crate) struct EmpireIncome {
     /// Ship queue items finished this turn, with the star they were built
     /// at.
     pub built: Vec<(moo3_core::StarId, crate::shipyard::BuildItem)>,
+    /// Ground units finished this turn (`0x667110`), for the empire's
+    /// pool.
+    pub recruits: Vec<crate::ground::Trooper>,
 }
 
 /// One turn of every owned planet's economy (see `crate::economy`): the
@@ -362,6 +365,7 @@ pub(crate) fn produce(
                 build_prices: &rules.dea.overdrive_production,
                 build_level: level("OverProd"),
                 ships_queued: !planet.ship_queue.is_empty(),
+                troops_queued: !planet.troop_queue.is_empty(),
             },
         );
         income[slot].research += bought.research;
@@ -370,6 +374,12 @@ pub(crate) fn produce(
             income[slot]
                 .built
                 .push((moo3_core::StarId(star as u32), item));
+        }
+        for item in crate::shipyard::progress(&mut planet.troop_queue, bought.troop_points) {
+            let species = usize::try_from(info.race.species).unwrap_or(0);
+            income[slot]
+                .recruits
+                .extend(crate::ground::recruits(&item, species));
         }
         let gov = &rules.government;
         let rate = viceroy_rate(

@@ -110,6 +110,9 @@ pub struct Planet {
     pub outpost: Option<u8>,
     /// Ships ordered here, first first (colony queue 1).
     pub ship_queue: Vec<crate::shipyard::BuildItem>,
+    /// Ground units ordered here (colony queue 2); an item's `design` is
+    /// the unit type.
+    pub troop_queue: Vec<crate::shipyard::BuildItem>,
     /// Each empire's scan of the planet, by empire id (`+0x154`); empires
     /// past the end have none.
     pub scans: Vec<crate::fog::Scan>,
@@ -446,6 +449,7 @@ impl StarSystem {
                 budget: Default::default(),
                 outpost: None,
                 ship_queue: Vec::new(),
+                troop_queue: Vec::new(),
                 scans: Vec::new(),
                 troops: Vec::new(),
             });
@@ -505,6 +509,7 @@ impl StableHash for Planet {
             None => h.bool(false),
         }
         h.value(&self.ship_queue);
+        h.value(&self.troop_queue);
         h.value(&self.scans);
         h.value(&self.troops);
     }
@@ -644,6 +649,7 @@ impl Planet {
             budget: Default::default(),
             outpost: None,
             ship_queue: Vec::new(),
+            troop_queue: Vec::new(),
             scans: Vec::new(),
             troops: Vec::new(),
         }

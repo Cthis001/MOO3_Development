@@ -50,6 +50,10 @@ pub struct AppRule {
     /// and `CollatSz`/`CollatDs`/`CollatCl`; any other technology's
     /// `Global_Tags`.
     pub effects: Vec<crate::modifiers::Entry>,
+    /// The item's own `Cost` and `MinTurn` values, what building one
+    /// takes (`0x664a70` reads them for anything that is not a ship).
+    pub cost: Option<Fixed>,
+    pub min_turns: Option<Fixed>,
 }
 
 /// Add a known technology's effects to the empire's (`0x55ec90`). An `=`
@@ -643,6 +647,8 @@ mod tests {
                     antaran_x: false,
                     requires: vec![req(0, 0)],
                     effects: Vec::new(),
+                    cost: None,
+                    min_turns: None,
                 },
                 AppRule {
                     id: "Next".into(),
@@ -650,6 +656,8 @@ mod tests {
                     antaran_x: false,
                     requires: vec![req(0, 2)],
                     effects: Vec::new(),
+                    cost: None,
+                    min_turns: None,
                 },
                 AppRule {
                     id: "Far".into(),
@@ -657,6 +665,8 @@ mod tests {
                     antaran_x: false,
                     requires: vec![req(0, 9)],
                     effects: Vec::new(),
+                    cost: None,
+                    min_turns: None,
                 },
             ],
             tables: ResearchTables {

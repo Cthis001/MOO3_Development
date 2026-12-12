@@ -242,8 +242,9 @@ the planet: by hull kind, orbital ships at the planet, system ships in the
 system, others among the empire's free ships there, waiting for a task
 force.
 
-The port keeps only the ship queue; queues 0 and 2 (planet improvements
-and ground forces) and the repeat and reissue paths are not ported.
+The port keeps the ship queue and the ground unit queue (queue 2, see
+pass 42 in [`ground-combat.md`](ground-combat.md)); queue 0 (planet
+improvements) and the repeat and reissue paths are not ported.
 
 ## Design orders
 

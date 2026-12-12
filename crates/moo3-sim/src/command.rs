@@ -108,6 +108,15 @@ pub enum Command {
         design: u16,
         count: u8,
     },
+    /// Add `count` ground units (1 to 10) of type `kind` to the end of the
+    /// ground unit queue of the issuer's planet at `orbit` of `star`
+    /// (order 61, adding to queue 2). The empire must know the type.
+    RecruitTroops {
+        star: StarId,
+        orbit: u8,
+        kind: u8,
+        count: u8,
+    },
     /// Add a ship design to the issuer's designs (order 54). `data` is
     /// the design as the game serializes it, the `.shp` file format.
     AddDesign { data: Vec<u8> },
@@ -133,6 +142,7 @@ impl Command {
             Self::DeleteDesign { .. } => 11,
             Self::LandTroops { .. } => 12,
             Self::LoadTroops { .. } => 13,
+            Self::RecruitTroops { .. } => 15,
             Self::GarrisonTroops { .. } => 14,
         }
     }
@@ -252,6 +262,17 @@ impl CommandBuffer {
                     w.extend(star.0.to_le_bytes());
                     w.push(*orbit);
                 }
+                Command::RecruitTroops {
+                    star,
+                    orbit,
+                    kind,
+                    count,
+                } => {
+                    w.extend(star.0.to_le_bytes());
+                    w.push(*orbit);
+                    w.push(*kind);
+                    w.push(*count);
+                }
                 Command::BuildShips {
                     star,
                     orbit,
@@ -346,6 +367,12 @@ impl CommandBuffer {
                     star: StarId(r.u32()?),
                     orbit: r.u8()?,
                     design: r.u16()?,
+                    count: r.u8()?,
+                },
+                15 => Command::RecruitTroops {
+                    star: StarId(r.u32()?),
+                    orbit: r.u8()?,
+                    kind: r.u8()?,
                     count: r.u8()?,
                 },
                 10 => Command::AddDesign { data: r.bytes()? },
@@ -531,6 +558,12 @@ mod tests {
         .push(Command::LoadTroops {
             task_force: TaskForceId(4),
             units: vec![0, 7],
+        })
+        .push(Command::RecruitTroops {
+            star: StarId(9),
+            orbit: 2,
+            kind: 3,
+            count: 4,
         })
         .push(Command::GarrisonTroops {
             star: StarId(9),

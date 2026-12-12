@@ -642,6 +642,48 @@ task force can carry (each ship's troop capacity, `0x462340`, caps its
 forces and the last units past it are dropped, `0x49ba50`), order 78,
 and the espionage effects on the pool (`0x67bba0` to `0x67be80`).
 
+## Recruiting (pass 42)
+
+Ground units are built in a colony's build queues like ships (order 61,
+planet case `0x3d`, `0x666d00`), as entries whose id is the unit's
+technology id (`0x58d7d0` turns `Infantry`, `SpcMarin`, `Mobile`,
+`Armor`, `Battloid`, `Psyops`, `Commando`, `Hackers`, `ComCntr` and
+`Magazine` into types 0 to 10, ` Militia` into 5, anything else into 11).
+The port puts them in queue 2, which category 3 pays for.
+
+**Cost** (`0x664a70`, any type but 1 and 2). The technology (looked up in
+the empire's map, `0x55d690`) gives `Cost` and `MinTurn` from its own
+values (the last of each; no `MinTurn` means 1 turn). The cost is at
+least 0; an item whose technology carries a `  Planet` tag is also
+multiplied by the square root of the planet's size (no unit has one);
+then the owner's `mBuildAU` additions are added and its multipliers and
+the third factor applied, each step at least 0, truncated, or the
+`Cost` rounded when that gives 0, as for ships. Ground units, like
+ships, take batches of 1 to 10 (`0x665200`: the count when the item is
+a ship or `0x58d7d0` knows the id), costing the count times the cost,
+less the count in percent (`0x665140`).
+
+**Paying** (`0x69b930`, `0x69b9c0`). The money of the queues that have
+items buys build points together; the points are then shared by money:
+each queue's share truncated, then of what is left the queue with the
+second least money gets one if two or more are left, the one with the
+least gets one, and the rest go one at a time to the queue whose exact
+share is furthest above what it got. Ported as `spending::share_points`.
+
+**Finished units** (`0x665470` default case, `0x667110`). A finished
+entry whose type is a unit makes `count` units (1 when 0 or over 10):
+`0x59e3b0` with experience 0, the type, the place the planet's slot
+`0x2a8` names (`+0x34`/`+0x38`) and that place's `GndCombt`; each gets
+the next number from the empire's counter (slot 256, `+0x2e4`) and goes
+into the empire's pool (slot 231). An id that is not a unit goes to the
+AI planet's handlers instead (a build that failed is retried there).
+
+Ported: `RecruitTroops` (the issuer's planet; the empire must know the
+type; 1 to 10 units), `ground::recruit_order`, `ground::recruits` and the
+pool. Recruits take the planet owner's species and race row 0, as
+militia do here; the place's `GndCombt` is not ported. The AI does not
+recruit yet.
+
 ## What a port needs first
 
 1. Ground units: unit types and their stats (from the tech tables),
