@@ -85,6 +85,10 @@ pub struct Rejected {
     pub reason: Rejection,
 }
 
+/// The subsystem parts of [`StateHash`], in hash order. The network layer
+/// decodes part names against this list.
+pub const HASH_PARTS: [&str; 6] = ["header", "galaxy", "empires", "fleets", "fog", "leaders"];
+
 /// Hash of the whole game state plus one per subsystem and one per empire,
 /// so a desync report can say where two machines diverged.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -756,18 +760,18 @@ impl GameState {
     /// The desync check value: a hash of everything that affects the game.
     pub fn state_hash(&self) -> StateHash {
         let parts = vec![
-            ("header", {
+            (HASH_PARTS[0], {
                 let mut h = StateHasher::new();
                 h.u64(self.seed);
                 h.u32(self.turn);
                 h.u64(self.draws);
                 h.finish()
             }),
-            ("galaxy", stable_hash(&self.galaxy)),
-            ("empires", stable_hash(&self.empires)),
-            ("fleets", stable_hash(&self.fleets)),
-            ("fog", stable_hash(&self.fog)),
-            ("leaders", stable_hash(&self.hired)),
+            (HASH_PARTS[1], stable_hash(&self.galaxy)),
+            (HASH_PARTS[2], stable_hash(&self.empires)),
+            (HASH_PARTS[3], stable_hash(&self.fleets)),
+            (HASH_PARTS[4], stable_hash(&self.fog)),
+            (HASH_PARTS[5], stable_hash(&self.hired)),
         ];
         let mut h = StateHasher::new();
         for (name, v) in &parts {

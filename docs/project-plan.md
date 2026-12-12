@@ -117,7 +117,7 @@ Status: **Done**, **In progress**, Not started. PR numbers link the work.
 |---|---|---|
 | 4.1 | Protocol design doc: lockstep, command buffers, commit/reveal of orders, hashing ([`multiplayer-protocol.md`](design/multiplayer-protocol.md)) | **Done** (#15) |
 | 4.2 | Desync detection: state hash and RNG draw counter compared every turn | **Done** (#50): per-subsystem and per-empire hashes, the turn's draw count in the hash, comparison naming where two machines differ, a short history of hashes, the desync report, and `--verify` in the headless runner and CI. Sending the hashes is 4.3; repair by resync is 4.6 |
-| 4.3 | Transport crate: TCP host/client, `TCP_NODELAY`, versioned messages | Not started |
+| 4.3 | Transport crate: TCP host/client, `TCP_NODELAY`, versioned messages | **Done** (#51): `moo3-net` with frames and size limits, every message body the design defines, the handshake that refuses another protocol, build or rule files, commit hashes and salts, and a loopback test playing one turn of commit, reveal, orders and hashes |
 | 4.4 | LAN discovery and direct IP join | Not started |
 | 4.5 | Lobby: choose empires, settings, chat (all / allies / enemies / one) | Not started |
 | 4.6 | Resume from save with host-to-client save copy | Not started |
