@@ -1058,12 +1058,32 @@ pub struct Ground {
     pub sieges: Vec<Siege>,
     /// Bombardments ordered this turn, for the bombardment step.
     pub bombardments: Vec<Bombardment>,
+    /// Battle plans ordered this turn (order 0x59c6c0's plan), for the
+    /// ground combat step: empire, star, orbit and plan.
+    pub plans: Vec<(moo3_core::EmpireId, moo3_core::StarId, u8, u8)>,
 }
 
 impl moo3_core::StableHash for Ground {
     fn stable_hash(&self, h: &mut moo3_core::StateHasher) {
         h.value(&self.sieges);
         h.value(&self.bombardments);
+        h.u32(self.plans.len() as u32);
+        for (e, star, orbit, plan) in &self.plans {
+            h.u32(e.0);
+            h.u32(star.0);
+            h.u8(*orbit);
+            h.u8(*plan);
+        }
+    }
+}
+
+/// The plans a side may order (`0x5997a0`): attacker plans 2 to 22 and
+/// defender plans 25 to 45; the fail and surrender plans are left out.
+pub fn plan_allowed(plan: usize, attacker: bool) -> bool {
+    if attacker {
+        (2..=22).contains(&plan)
+    } else {
+        (25..=45).contains(&plan)
     }
 }
 
@@ -1296,6 +1316,7 @@ pub fn fight_ground_battles(state: &mut crate::GameState) {
     };
     let rules = &races.ground;
     let sieges = std::mem::take(&mut state.ground.sieges);
+    let plans = std::mem::take(&mut state.ground.plans);
     let mut kept = Vec::with_capacity(sieges.len());
     let mut pools: Vec<(moo3_core::EmpireId, Vec<Option<Trooper>>)> = state
         .empires
@@ -1351,6 +1372,17 @@ pub fn fight_ground_battles(state: &mut crate::GameState) {
         };
         let side = |e: moo3_core::EmpireId, units: Vec<Trooper>| {
             let race = info(e);
+            // The side's last plan for this planet, if it may use it.
+            let plan = plans
+                .iter()
+                .rev()
+                .find(|(pe, star, orbit, p)| {
+                    *pe == e
+                        && *star == siege.star
+                        && *orbit == siege.orbit
+                        && plan_allowed(usize::from(*p), e == attacker)
+                })
+                .map(|(_, _, _, p)| usize::from(*p));
             let species = race.map(|r| usize::try_from(r.race.species).unwrap_or(0));
             Force {
                 empire: byte(e),
@@ -1364,7 +1396,7 @@ pub fn fight_ground_battles(state: &mut crate::GameState) {
                     ))
                 }),
                 race: species.and_then(|s| rules.race_modifiers[0].get(s).copied()),
-                plan: None,
+                plan,
                 special: None,
             }
         };

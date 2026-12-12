@@ -95,6 +95,12 @@ pub enum Command {
         orbit: u8,
         level: u8,
     },
+    /// The battle plan for the issuer's side in this turn's ground battle
+    /// for the planet at `orbit` of `star` (`0x59c6c0`): an attacker plan
+    /// 2 to 22 or a defender plan 25 to 45 (`BattlePlan` order). A plan
+    /// for the other side is ignored; without one the side draws its
+    /// default.
+    GroundPlan { star: StarId, orbit: u8, plan: u8 },
     /// Put units from the issuer's pool aboard a task force as a new
     /// ground force (orders 49 and 50). `units` are pool indexes.
     LoadTroops {
@@ -152,6 +158,7 @@ impl Command {
             Self::LandTroops { .. } => 12,
             Self::LoadTroops { .. } => 13,
             Self::Bombard { .. } => 16,
+            Self::GroundPlan { .. } => 17,
             Self::RecruitTroops { .. } => 15,
             Self::GarrisonTroops { .. } => 14,
         }
@@ -272,6 +279,11 @@ impl CommandBuffer {
                     w.extend(star.0.to_le_bytes());
                     w.push(*orbit);
                 }
+                Command::GroundPlan { star, orbit, plan } => {
+                    w.extend(star.0.to_le_bytes());
+                    w.push(*orbit);
+                    w.push(*plan);
+                }
                 Command::Bombard {
                     task_force,
                     star,
@@ -389,6 +401,11 @@ impl CommandBuffer {
                     orbit: r.u8()?,
                     design: r.u16()?,
                     count: r.u8()?,
+                },
+                17 => Command::GroundPlan {
+                    star: StarId(r.u32()?),
+                    orbit: r.u8()?,
+                    plan: r.u8()?,
                 },
                 16 => Command::Bombard {
                     task_force: TaskForceId(r.u32()?),
@@ -585,6 +602,11 @@ mod tests {
         .push(Command::LoadTroops {
             task_force: TaskForceId(4),
             units: vec![0, 7],
+        })
+        .push(Command::GroundPlan {
+            star: StarId(9),
+            orbit: 2,
+            plan: 30,
         })
         .push(Command::Bombard {
             task_force: TaskForceId(4),

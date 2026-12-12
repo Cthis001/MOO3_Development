@@ -439,7 +439,12 @@ the battle is fought (`0x599260`) and the planet's record keeps the
 casualty totals and a result of 2 (conquered), 1 (gained), 0, -1 (lost
 ground) or -2 (repulsed).
 
-Ported as `ground::makeup`, `has_ability` and `default_orders`.
+Ported as `ground::makeup`, `has_ability` and `default_orders`. A side's
+plan can be ordered with `GroundPlan` (kept on `Ground::plans` for the
+turn's ground combat step; only the plans `0x5997a0` offers the side
+count, the last one ordered wins). The `Restrictions` check on orbital
+plans, the special attack flags and the two values are not ordered yet:
+special attacks need the weapons' technologies.
 
 ## The battlefield region (pass 37)
 

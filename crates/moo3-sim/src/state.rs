@@ -591,10 +591,27 @@ impl GameState {
                 | Command::GarrisonTroops { .. }
                 | Command::RecruitTroops { .. }
                 | Command::Bombard { .. }
+                | Command::GroundPlan { .. }
                 | Command::BuildShips { .. }
                 | Command::AddDesign { .. }
                 | Command::DeleteDesign { .. },
             ) => Err(Rejection::NotAllowed),
+            (Issuer::Empire(id), Command::GroundPlan { star, orbit, plan }) => {
+                let p = usize::from(*plan);
+                if !crate::ground::plan_allowed(p, true) && !crate::ground::plan_allowed(p, false) {
+                    return Err(Rejection::Invalid(format!("no battle plan {plan}")));
+                }
+                self.galaxy
+                    .systems
+                    .get(star.0 as usize)
+                    .and_then(|s| s.as_ref())
+                    .and_then(|s| s.planets.iter().find(|p| p.orbit == *orbit))
+                    .ok_or_else(|| {
+                        Rejection::Invalid(format!("no planet at orbit {orbit} of star {}", star.0))
+                    })?;
+                self.ground.plans.push((id, *star, *orbit, *plan));
+                Ok(())
+            }
             (
                 Issuer::Empire(id),
                 Command::Bombard {

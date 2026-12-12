@@ -773,6 +773,61 @@ fn invasion_setup(
     (s, mine[0], mine[1], target, orbit)
 }
 
+/// Each side may order its battle plan for a planet's ground battle;
+/// plans outside the side's range are refused or ignored, and the plans
+/// are used up by the turn's battles.
+#[test]
+fn sides_order_battle_plans() {
+    use moo3_sim::ground::{unit, Trooper, UnitRows};
+    use moo3_sim::{Command, CommandBuffer, Issuer};
+    let Some(install) = moo3_data::Install::from_env() else {
+        eprintln!("skipped: set MOO3_INSTALL_DIR to a Master of Orion 3 install to run");
+        return;
+    };
+    let g = install.unwrap().rules().unwrap().game_rules().unwrap();
+    let run = |plans: &[u8]| {
+        let unit = Trooper {
+            rows: UnitRows {
+                kind: unit::ARMOR,
+                level: 2,
+                ..Default::default()
+            },
+            ..Default::default()
+        };
+        let (mut s, tf, _, target, orbit) = invasion_setup(vec![unit; 12]);
+        std::sync::Arc::make_mut(s.races.as_mut().unwrap()).ground = g.ground.clone();
+        let me = s.empires[0].id;
+        let mut b = CommandBuffer::new(Issuer::Empire(me), 0);
+        b.push(Command::LandTroops {
+            task_force: tf,
+            star: target,
+            orbit,
+        });
+        for &plan in plans {
+            b.push(Command::GroundPlan {
+                star: target,
+                orbit,
+                plan,
+            });
+        }
+        let report = s.advance(&[b]);
+        let bad: Vec<_> = report.rejected.iter().filter_map(|r| r.command).collect();
+        assert!(s.ground.plans.is_empty());
+        (bad, s.state_hash())
+    };
+    let (bad, plain) = run(&[]);
+    assert!(bad.is_empty());
+    let (bad, _) = run(&[0, 1, 23, 24, 46]);
+    assert_eq!(bad, [1, 2, 3, 4, 5], "fail, surrender and unknown plans");
+    // A defender plan from the attacker is ignored.
+    let (bad, ignored) = run(&[30]);
+    assert!(bad.is_empty());
+    assert_eq!(ignored, plain);
+    let (_, a) = run(&[2]);
+    let (_, b) = run(&[22]);
+    assert!(a != b, "the plan changes the battle");
+}
+
 /// A task force bombards another empire's colony in the bombardment
 /// step: the planet's people die off; bad levels and the issuer's own
 /// planets are refused.
