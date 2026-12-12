@@ -310,3 +310,94 @@ fn a_resync_rebuilds_the_hosts_game() {
     c.send(&Message::Resync(Box::new(save))).unwrap();
     assert_eq!(client.join().unwrap(), state.state_hash());
 }
+
+/// Host drops a silent client and hands its empire to the AI; then the host
+/// is lost, and the remaining two agree on the new host from the roster,
+/// reconnect, and keep the same state.
+#[test]
+fn drops_and_host_migration() {
+    use moo3_net::{Liveness, Roster, Settings, StartGame, DROP_AFTER};
+    use moo3_sim::StartPreference;
+    use std::time::Instant;
+
+    // Bo (empire 1) will be the next host, so it listens from the start.
+    let mut bo_listener = Host::bind("127.0.0.1:0", versions()).unwrap();
+    let bo_addr = bo_listener.local_addr().unwrap().to_string();
+    let start = StartGame {
+        settings: Settings {
+            galaxy: String::new(),
+            lanes: None,
+            stars: Some(20),
+            difficulty: 2,
+        },
+        seed: 3,
+        empires: ["Host", "Bo", "Cy"]
+            .iter()
+            .map(|n| EmpireSetup {
+                name: (*n).into(),
+                controller: Controller::Human,
+                start: StartPreference::Either,
+                race: 0,
+            })
+            .collect(),
+        people: vec![
+            (0, 0, "127.0.0.1:1".into()),
+            (1, 1, bo_addr.clone()),
+            (2, 2, "127.0.0.1:2".into()),
+        ],
+    };
+    let build = |s: &StartGame| {
+        let c = GalaxyConfig {
+            star_count: s.settings.stars.unwrap(),
+            ..GalaxyConfig::default()
+        };
+        GameState::with_empires(s.seed, &c, &s.empires)
+    };
+
+    // Everyone keeps a roster and a state.
+    let mut rosters = [
+        Roster::new(&start),
+        Roster::new(&start),
+        Roster::new(&start),
+    ];
+    let mut states = [build(&start), build(&start), build(&start)];
+
+    // Cy goes quiet; the host notices and every machine applies PlayerLeft.
+    let t0 = Instant::now();
+    let mut live = Liveness::default();
+    live.heard(1, t0 + DROP_AFTER);
+    live.heard(2, t0);
+    assert_eq!(live.dropped(t0 + DROP_AFTER), [2]);
+    let empire = rosters[0].by_client(2).unwrap().empire;
+    for (r, s) in rosters.iter_mut().zip(&mut states).take(2) {
+        let order = r.left(empire, s.turn).unwrap();
+        s.advance(&[order]);
+    }
+    assert_eq!(states[1].empires[2].controller, Controller::Ai);
+    assert_eq!(states[0].state_hash(), states[1].state_hash());
+
+    // The host is lost. Bo is the only one left; it is the successor.
+    let next = rosters[1].successors()[0].clone();
+    assert_eq!(next.empire, 1);
+    assert_eq!(next.address, bo_addr);
+    rosters[1].host_changed(next.empire);
+    assert_eq!(rosters[1].host, 1);
+
+    // Cy comes back and finds Bo at the address everyone was given; Bo
+    // takes Cy back and the empire returns to a person.
+    let cy = thread::spawn(move || {
+        let mut c = Connection::connect(next.address.as_str()).unwrap();
+        c.hello(&versions(), "Cy").unwrap();
+        match c.recv().unwrap() {
+            Message::HostChange { empire } => empire,
+            other => panic!("{other:?}"),
+        }
+    });
+    let (mut c, client, name) = bo_listener.accept().unwrap();
+    assert_eq!(name, "Cy");
+    c.send(&Message::HostChange { empire: 1 }).unwrap();
+    assert_eq!(cy.join().unwrap(), 1);
+    let order = rosters[1].joined(2, client, states[1].turn).unwrap();
+    states[1].advance(&[order]);
+    assert_eq!(states[1].empires[2].controller, Controller::Human);
+}

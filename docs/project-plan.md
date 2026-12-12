@@ -121,7 +121,7 @@ Status: **Done**, **In progress**, Not started. PR numbers link the work.
 | 4.4 | LAN discovery and direct IP join | **Done** (#52): UDP probe and answer on the game's port with the game's name, seats and TCP port, a host beacon that answers with the current seats, and typed addresses for a direct join. The screens that use them are 6.6 |
 | 4.5 | Lobby: choose empires, settings, chat (all / allies / enemies / one) | **Done** (#54): seats (open, closed, AI, person) with race, starting area and ready flags, the host's settings, the lobby messages and the start message every machine builds the same game from, and chat routing. Allies and enemies come from treaties in 5.3; the lobby screen is 6.6 |
 | 4.6 | Resume from save with host-to-client save copy | **Done** (#55): saves as replays (the start message and each turn's orders, with the state hash after each turn, checked on load), sent to clients in `Resync`. Snapshot saves come with 7.1 |
-| 4.7 | Disconnect handling: drop to AI, rejoin, host migration so host loss doesn't end the game | Not started |
+| 4.7 | Disconnect handling: drop to AI, rejoin, host migration so host loss doesn't end the game | **Done** (#56): heartbeat drop detection, the roster every machine keeps, AI takeover and rejoin as system orders, and the next host chosen by lowest connected empire. The AI writing a dropped empire's orders waits for 5.x |
 | 4.8 | Shared real-time space combat: lockstep tick or host-authoritative mode | Not started (needs 5.x combat) |
 | 4.9 | Internet play: self-hostable relay/lobby to replace GameSpy, NAT traversal | Not started |
 | 4.10 | Multiplayer soak test: several headless clients play to the end with no desync | Not started |

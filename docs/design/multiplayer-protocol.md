@@ -204,6 +204,19 @@ The original runs real-time tactical combat inside the turn, between
   connected as an observer and keeps hosting.
 * **Resume from save**: the host loads the save and sends it with
   `Resync`; each player re-takes their empire in the lobby.
+* **Built (4.7)** in `moo3_net::session`, decided only from facts every
+  machine shares, so all reach the same answer without asking:
+  * `Liveness` records when each connection was last heard from and
+    reports the ones silent for 15 s, once each. Heartbeats every 2 s.
+  * `Roster` comes from the start message's people. `left` and `joined`
+    apply `PlayerLeft` and `PlayerJoined` and return the system
+    `SetController` order (AI, then Human again) for the turn.
+  * `successors` lists the connected people other than the host, lowest
+    empire first, with their addresses. The first one reachable hosts
+    next, and `host_changed` applies `HostChange`.
+  * Not yet: the AI writing a dropped empire's orders for the turn it
+    dropped in (needs the AI, 5.x), and the client loop that runs all of
+    this (6.6).
 
 ## Transport and wire format (4.3)
 
