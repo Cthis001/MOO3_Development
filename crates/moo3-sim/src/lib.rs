@@ -15,6 +15,7 @@ pub mod colonize;
 pub mod combat;
 pub mod command;
 pub mod desync;
+pub mod diplomacy;
 pub mod economy;
 pub mod empire;
 pub mod fleet;

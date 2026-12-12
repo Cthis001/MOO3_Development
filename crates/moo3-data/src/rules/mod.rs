@@ -12,6 +12,7 @@
 
 pub mod combat;
 pub mod dea;
+pub mod diplomacy;
 pub mod fleet;
 pub mod galaxy;
 pub mod government;
@@ -39,6 +40,7 @@ use crate::sheet::Spreadsheet;
 
 pub use combat::CombatRules;
 pub use dea::DeaTables;
+pub use diplomacy::DiplomacyRules;
 pub use fleet::{Colonists, StartingShips, TaskForceRules};
 pub use galaxy::GalaxyConfiguration;
 pub use government::GovernmentTables;
@@ -163,6 +165,7 @@ impl RuleSet {
             government: government::load(self)?,
             combat: combat::load(self)?,
             ground: ground::load(self)?,
+            diplomacy: diplomacy::load(self)?,
         })
     }
 }
@@ -213,6 +216,8 @@ pub struct GameRules {
     pub combat: CombatRules,
     /// Ground combat: unit stats and formation sizes.
     pub ground: GroundRules,
+    /// Starting relations and how they drift (`BaseRelations.txt`).
+    pub diplomacy: DiplomacyRules,
 }
 
 /// `-1` is the tables' "not set" marker.

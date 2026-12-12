@@ -1785,3 +1785,78 @@ fn real_ground_battle() {
     };
     assert_eq!(run(), run());
 }
+
+/// Empires whose colonies are within two star lanes meet: the relation
+/// starts at the real `SpeciesBaseRel` value and they still fight, as
+/// they have no treaty. Empires far apart have no relation.
+#[test]
+fn real_empires_meet() {
+    use moo3_sim::diplomacy::Stance;
+    use moo3_sim::{Controller, EmpireSetup, GameState};
+    let Some(install) = moo3_data::Install::from_env() else {
+        eprintln!("skipped: set MOO3_INSTALL_DIR to a Master of Orion 3 install to run");
+        return;
+    };
+    let g = install.unwrap().rules().unwrap().game_rules().unwrap();
+    let d = &g.diplomacy;
+    // Column Cybernetik, row Humanoid; an en dash reads as 0 (column
+    // Despot, row Corporate); column Unique, row Despot.
+    assert_eq!(d.species[3][0], -60);
+    assert_eq!(d.government[1][5], 0);
+    assert_eq!(d.government[0][1], -8);
+    assert_eq!((d.pre_lapse, d.post_lapse), (4, 5));
+    assert_eq!(d.gravitation[9], 6);
+    let setups: Vec<_> = (0..2)
+        .map(|i| EmpireSetup {
+            name: format!("E{i}"),
+            controller: Controller::Human,
+            start: Default::default(),
+            race: 0,
+        })
+        .collect();
+    let mut s = GameState::with_empires(5, &fleet_config(), &setups);
+    std::sync::Arc::make_mut(s.races.as_mut().unwrap()).diplomacy = d.clone();
+    let (me, them) = (s.empires[0].id, s.empires[1].id);
+    s.advance_turn();
+    assert!(s.diplomacy.relation(me, them).is_none(), "too far apart");
+    // Give the second empire a planet next to the first's home.
+    let home = s.empires[0].home.unwrap();
+    let next = s
+        .galaxy
+        .lanes
+        .iter()
+        .filter_map(|l| {
+            if l.from == home {
+                Some(l.to)
+            } else if l.to == home {
+                Some(l.from)
+            } else {
+                None
+            }
+        })
+        .find(|st| {
+            s.galaxy.systems[st.0 as usize]
+                .as_ref()
+                .is_some_and(|sys| sys.planets.iter().any(|p| p.owner.is_none()))
+        })
+        .unwrap();
+    let sys = s.galaxy.systems[next.0 as usize].as_mut().unwrap();
+    sys.planets
+        .iter_mut()
+        .find(|p| p.owner.is_none())
+        .unwrap()
+        .owner = Some(them);
+    s.advance_turn();
+    let r = s.diplomacy.relation(me, them).unwrap();
+    assert_eq!(r.contact, 1);
+    assert_eq!(r.stance, Stance::Neutral);
+    let species = s.races.as_ref().unwrap().race(0).unwrap().race.species as usize;
+    assert_eq!(r.base, d.species[species][species] as i32);
+    assert!(s.diplomacy.hostile(me, them));
+    assert!(s.diplomacy.has_seen(me, them) && s.diplomacy.has_seen(them, me));
+    for _ in 0..10 {
+        s.advance_turn();
+    }
+    let r = s.diplomacy.relation(me, them).unwrap();
+    assert!((-200..=200).contains(&r.relation));
+}

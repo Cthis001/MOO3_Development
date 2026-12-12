@@ -305,15 +305,6 @@ pub struct Conflict {
     pub empires: (EmpireId, EmpireId),
 }
 
-/// `0x5be180`: whether two empires fight when they meet. An empire never
-/// fights itself. Two empires with no diplomatic relation fight; so do
-/// two whose relation is not peace (state 0), with one more check for
-/// state 1. Diplomacy is not ported yet (plan 5.3), so every pair of
-/// empires has no relation and fights.
-pub fn hostile(a: EmpireId, b: EmpireId) -> bool {
-    a != b
-}
-
 /// `0x4d0a50` (find battles): at each star, the empires with ships there
 /// (not passing through on a lane) and the empires whose colonies are
 /// there, in id order, and one conflict for each hostile pair, the lower
@@ -346,7 +337,7 @@ pub fn find_battles(state: &crate::GameState) -> Vec<Conflict> {
         let empires: Vec<EmpireId> = empires.into_iter().collect();
         for (n, &a) in empires.iter().enumerate() {
             for &b in &empires[n + 1..] {
-                if hostile(a, b) {
+                if state.diplomacy.hostile(a, b) {
                     out.push(Conflict {
                         star,
                         empires: (a, b),

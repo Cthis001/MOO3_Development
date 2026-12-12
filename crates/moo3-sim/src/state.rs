@@ -24,6 +24,7 @@ pub mod streams {
     pub const ECONOMY: u64 = 4;
     pub const GROUND: u64 = 5;
     pub const BOMBARD: u64 = 6;
+    pub const DIPLOMACY: u64 = 7;
 }
 
 /// The steps of a turn, in the order they run. Mirrors the original's
@@ -89,8 +90,15 @@ pub struct Rejected {
 
 /// The subsystem parts of [`StateHash`], in hash order. The network layer
 /// decodes part names against this list.
-pub const HASH_PARTS: [&str; 7] = [
-    "header", "galaxy", "empires", "fleets", "fog", "leaders", "ground",
+pub const HASH_PARTS: [&str; 8] = [
+    "header",
+    "galaxy",
+    "empires",
+    "fleets",
+    "fog",
+    "leaders",
+    "ground",
+    "diplomacy",
 ];
 
 /// Hash of the whole game state plus one per subsystem and one per empire,
@@ -144,6 +152,8 @@ pub struct GameState {
     pub hired: crate::leaders::Hired,
     /// Planets being fought over on the ground.
     pub ground: crate::ground::Ground,
+    /// Relations between empires.
+    pub diplomacy: crate::diplomacy::Diplomacy,
     /// Random numbers drawn by the last turn, or by setting up the game.
     /// Two machines that draw a different count have diverged even if
     /// the state still matches.
@@ -265,6 +275,7 @@ impl GameState {
             fog,
             hired: Default::default(),
             ground: Default::default(),
+            diplomacy: Default::default(),
             draws: moo3_core::rng::draws().wrapping_sub(first_draw),
         }
     }
@@ -469,6 +480,57 @@ impl GameState {
         // explore the systems they are in.
         self.fog
             .explore_with_task_forces(&mut self.galaxy, &self.fleets);
+        self.diplomacy_turn();
+    }
+
+    /// Who has met whom, then the relations' turn (`0x5be770`, after the
+    /// treasury and the statistics). In the original each system marks
+    /// whom its owner has seen and each empire makes contact during the
+    /// objects' own turns; here both run just before the relations.
+    fn diplomacy_turn(&mut self) {
+        let Some(rules) = self.races.clone() else {
+            return;
+        };
+        crate::diplomacy::mark_seen(&mut self.diplomacy, &self.galaxy);
+        let parties: Vec<crate::diplomacy::Party> = self
+            .empires
+            .iter()
+            .filter(|e| e.alive)
+            .map(|e| self.party(&rules, e))
+            .collect();
+        crate::diplomacy::make_contact(&mut self.diplomacy, &rules.diplomacy, &parties);
+        let planets = crate::diplomacy::PlanetCounts::of(&self.galaxy);
+        let mut rng = GameRng::stream(self.seed, &[u64::from(self.turn) + 1, streams::DIPLOMACY]);
+        crate::diplomacy::diplomacy_turn(
+            &mut self.diplomacy,
+            &rules.diplomacy,
+            &parties,
+            &planets,
+            &mut rng,
+        );
+    }
+
+    /// What diplomacy reads about an empire.
+    fn party(&self, rules: &RaceRules, e: &Empire) -> crate::diplomacy::Party {
+        let info = rules.race(e.race);
+        let species = info.as_ref().map_or(0, |i| i.race.species);
+        let mods = info
+            .as_ref()
+            .map(|i| i.modifiers(&e.effects()))
+            .unwrap_or_default();
+        let no_slaves = rules
+            .government
+            .slave_oppression
+            .get(usize::try_from(species.clamp(0, 20)).unwrap_or(0))
+            .and_then(|r| r.get(usize::from(e.government)))
+            .is_some_and(|&v| v == -1);
+        crate::diplomacy::Party {
+            id: e.id,
+            species: usize::try_from(species).unwrap_or(0),
+            government: usize::from(e.government),
+            no_slaves,
+            mods,
+        }
     }
 
     fn apply_orders(&mut self, orders: &[CommandBuffer], report: &mut TurnReport) {
@@ -1019,6 +1081,7 @@ impl GameState {
             (HASH_PARTS[4], stable_hash(&self.fog)),
             (HASH_PARTS[5], stable_hash(&self.hired)),
             (HASH_PARTS[6], stable_hash(&self.ground)),
+            (HASH_PARTS[7], stable_hash(&self.diplomacy)),
         ];
         let mut h = StateHasher::new();
         for (name, v) in &parts {

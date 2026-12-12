@@ -392,8 +392,9 @@ the star, a float from the random table, 500 as a fixed value at
 `0x5be180` says two different empires are hostile when there is no
 relation record between them (`0x5b36a0`), or when the record's state is
 not 0; for state 1 it checks once more (`0x5b2f00` returning -1 means
-hostile). With diplomacy not ported, every pair has no record, so every
-pair of empires that meets fights.
+hostile). Empires that have met but signed nothing are in state 2 and
+fight too; see `diplomacy.md`, which the port follows
+(`Diplomacy::hostile`).
 
 `moo3_sim::battle::find_battles` ports this; ships on a lane count only
 when they arrive.
