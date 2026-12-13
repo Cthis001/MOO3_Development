@@ -328,6 +328,20 @@ expenses and the starting bank show "-", and the tax arrows and Planet
 Econ AI are not wired. The other folding panels, picture, mask and
 RENAME are hidden.
 
+PLANETARY INFRASTRUCTURE (`PStrBtnR`, an `SMRTAPTR` to
+`Planetary_structures_panel`) lays that panel in `PStrcDst`. It has
+REGIONS AND STRUCTURES (`PlntBldg`, a `StrucTmp` template per region:
+terrain, fertility, its areas with their effects, its buildings), a
+drop-down of the area to add (`DEA2AddR`), ADD TO REGION (`AddToReg`),
+the selected item's name, count and details, and REMOVE THIS ITEM. The
+port lists each region with its ecosystem density, people and areas.
+The drop-down steps through the eight area kinds (a right click goes
+back). ADD TO REGION puts one at the end of the improvement queue
+(`BuildArea`). The sim places an area in the region that suits it best
+when it is built, so the selected region is not used. The details give
+its cost with `mBuildAU` and how many are queued. Terrain, fertility,
+buildings and REMOVE are not wired.
+
 ## Technology screen
 
 `Technology_screen` has two tabs: RESEARCH (`Technology_Research_Panel`,
