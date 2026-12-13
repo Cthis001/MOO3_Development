@@ -156,7 +156,7 @@ Status: **Done**, **In progress**, Not started. PR numbers link the work.
 | ID | Deliverable | Status |
 |---|---|---|
 | 7.1 | Save and load (our own format) | Done. A save is the game's start and every turn's orders, played again on load and checked turn by turn against the saved state hashes (`docs/decisions/save-format.md`). GAME MENU's Save Game and Load Game open the original's panels (`LoadSave.dat`): saves listed by name, turn and race, a name to save as, asking before overwriting or deleting. `moo3-client --load NAME` opens one; `moo3-headless --save` and `--load` save a run and carry it on. Network games are not saved yet. |
-| 7.2 | Settings and preferences | Not started |
+| 7.2 | Settings and preferences | Done. GAME MENU's Options opens the original's GAME OPTIONS screen (`Options_Screen`). It sets the interface sound and music volumes (used at once), the space combat sound volume, whether the SITREP opens after every turn, and whether the movies play; CONFIRM OPTIONS keeps them in `Settings.ini` (next to the saves, or `MOO3_SETTINGS`) under the original's own key names, and BACK TO MAIN MENU drops the changes. Diplomacy animations, the Master's notes, the space combat control panel and damage text are kept for the screens that will use them. Help speed, animation speed, cursor, graphic detail, reminders, the alarm and the combat scheduler show "-" and are not used. |
 | 7.3 | Performance on large galaxies (200 stars, 8 players) | Not started |
 | 7.4 | Parity test suite against observed behaviour of the original | Not started |
 | 7.5 | Import of original `.gam` saves (optional) | Not started |

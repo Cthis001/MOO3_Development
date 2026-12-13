@@ -360,6 +360,11 @@ struct Hud {
     save_acts: Vec<moo3_client::saves::Act>,
     /// The races' names, by their place in the race list.
     races: Vec<String>,
+    /// The player's settings, the GAME OPTIONS screen while it is up, and
+    /// how it was left.
+    settings: moo3_client::options::Options,
+    options: Option<moo3_client::options::Screen>,
+    options_done: Option<moo3_client::options::Done>,
     /// The space battles the player fought last turn, its side first,
     /// shown until a click or Escape.
     combat: Vec<moo3_sim::battle::BattleRecord>,
@@ -616,6 +621,9 @@ impl Hud {
             saves: None,
             save_acts: Vec::new(),
             races,
+            settings: moo3_client::options::Options::default(),
+            options: None,
+            options_done: None,
             combat: Vec::new(),
             menu: false,
             confirm_exit: false,
@@ -796,6 +804,9 @@ impl Hud {
 
     /// What the player hears after a turn, from the state before it.
     fn turn_done(&mut self, before: &GameState, session: &Session, report: &TurnReport) {
+        if self.settings.sitrep_every_turn && session.player.is_some() {
+            self.open = Some(main_screen::SITREP.to_owned());
+        }
         self.combat = session
             .player
             .map(|me| main_screen::own_battles(&report.battles, me))
@@ -1117,6 +1128,27 @@ impl Hud {
             }
             return (true, None);
         }
+        // The GAME OPTIONS screen covers everything while it is up.
+        if let Some(screen) = &mut self.options {
+            use moo3_client::options::{group_key, GROUPS, LAYOUT};
+            if let Some(l) = self.all.get(&LAYOUT.to_ascii_lowercase()) {
+                let parts = moo3_client::screen::areas(l, [0.0, 0.0], &View::default());
+                let button = parts
+                    .iter()
+                    .find(|a| a.name.starts_with("RBtnR") && a.contains(q));
+                let group = parts
+                    .iter()
+                    .find(|a| a.contains(q) && GROUPS.contains(&group_key(&a.name, a.at).as_str()));
+                match (button, group) {
+                    (Some(b), Some(g)) => screen.radio(&group_key(&g.name, g.at), &b.name),
+                    _ => {
+                        let name = moo3_client::screen::hit(&parts, q).map(|a| a.name.clone());
+                        self.options_done = name.and_then(|n| screen.click(&n));
+                    }
+                }
+            }
+            return (true, None);
+        }
         // The SAVE GAME or LOAD GAME panel, and its questions.
         if let Some(panel) = &mut self.saves {
             let shown = panel.question().unwrap_or(panel.layout());
@@ -1151,6 +1183,7 @@ impl Hud {
                 main_screen::QUIT_GAME,
                 main_screen::SAVE_GAME,
                 main_screen::LOAD_GAME,
+                main_screen::OPTIONS,
             ];
             let item = parts
                 .iter()
@@ -1165,6 +1198,9 @@ impl Hud {
                 }
                 Some(main_screen::LOAD_GAME) => {
                     self.saves = Some(Panel::open(Mode::Load, moo3_client::saves::dir(), ""));
+                }
+                Some(main_screen::OPTIONS) => {
+                    self.options = Some(moo3_client::options::Screen::new(&self.settings));
                 }
                 _ => {}
             }
@@ -1706,6 +1742,14 @@ impl Hud {
                 out.extend(lay_out(panel, [0.0, 0.0], &View::default(), painter));
             }
         }
+        if let Some(screen) = &self.options {
+            let l = self
+                .all
+                .get(&moo3_client::options::LAYOUT.to_ascii_lowercase());
+            if let Some(l) = l {
+                out.extend(content_pictures(l, [0.0, 0.0], &screen.content(), painter));
+            }
+        }
         out
     }
 
@@ -2192,7 +2236,7 @@ impl App {
 
     /// Queue `names` and play them, when movies can play.
     fn play_movies(&mut self, names: &[&'static str]) {
-        if self.movie_from.is_none() {
+        if self.movie_from.is_none() || !self.hud.settings.cinematics {
             return;
         }
         self.movies.extend(names);
@@ -2437,6 +2481,23 @@ impl App {
         }
     }
 
+    /// The GAME OPTIONS screen closed: keep and use the settings if
+    /// confirmed.
+    fn options_done(&mut self, done: moo3_client::options::Done) {
+        use moo3_client::options::{self, Done};
+        self.hud.options = None;
+        if let Done::Confirm(o) = done {
+            if let Err(e) = o.save(&options::path()) {
+                eprintln!("error: saving settings: {e}");
+            }
+            if let Some(a) = &self.audio {
+                a.set_volumes(options::gain(o.ui_volume), options::gain(o.music_volume));
+            }
+            self.hud.settings = o;
+        }
+        self.refresh();
+    }
+
     /// What the SAVE GAME and LOAD GAME panels asked for.
     fn save_acts(&mut self) {
         use moo3_client::saves::{self, Act};
@@ -2608,7 +2669,14 @@ impl ApplicationHandler for App {
         self.window = Some(window);
         if let Some(install) = self.sound_from.take() {
             match audio::Audio::start(&install) {
-                Ok(a) => self.audio = Some(a),
+                Ok(a) => {
+                    let s = &self.hud.settings;
+                    a.set_volumes(
+                        moo3_client::options::gain(s.ui_volume),
+                        moo3_client::options::gain(s.music_volume),
+                    );
+                    self.audio = Some(a);
+                }
                 Err(e) => eprintln!("no sound: {e}"),
             }
         }
@@ -2684,6 +2752,10 @@ impl ApplicationHandler for App {
                     self.save_acts();
                     return;
                 }
+                if let Some(done) = self.hud.options_done.take() {
+                    self.options_done(done);
+                    return;
+                }
                 if self.hud.setup.is_some() {
                     if pressed {
                         self.setup_actions(event_loop);
@@ -2740,6 +2812,13 @@ impl ApplicationHandler for App {
                 };
                 self.camera.zoom_at(self.cursor, 1.15_f32.powf(steps));
                 self.moved_map();
+            }
+            WindowEvent::KeyboardInput { event, .. }
+                if self.hud.options.is_some() && event.state == ElementState::Pressed =>
+            {
+                if event.logical_key == Key::Named(NamedKey::Escape) {
+                    self.options_done(moo3_client::options::Done::Back);
+                }
             }
             WindowEvent::KeyboardInput { event, .. }
                 if self.hud.saves.is_some() && event.state == ElementState::Pressed =>
@@ -2897,6 +2976,7 @@ fn main() -> ExitCode {
         args.layout.as_deref(),
     );
     hud.open = args.open.clone();
+    hud.settings = moo3_client::options::Options::load(&moo3_client::options::path());
     if args.multiplayer {
         hud.setup = Some(moo3_client::setup::Setup::new(&args.name));
     }

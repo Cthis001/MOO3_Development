@@ -135,8 +135,8 @@ pub trait Painter {
 /// name or `name@x,y`, with everything inside them), as a slider's thumb
 /// moves, the
 /// picture a rect's `BINFODSP` shows when the game sets it at run time,
-/// and the chosen button of a radio group (by the group rect's name,
-/// counting its buttons from 0 in name order), and rects whose only text
+/// and the chosen button of a radio group (by the group rect's name or
+/// `name@x,y`, counting its buttons from 0 in name order), and rects whose only text
 /// goes at the top.
 #[derive(Debug, Clone, Default)]
 pub struct View {
@@ -376,7 +376,11 @@ fn place(
                 continue;
             };
             let h = strip.height / 4;
-            let chosen = view.radio.get(&name).copied();
+            let chosen = view
+                .radio
+                .get(&format!("{name}@{},{}", pos[0], pos[1]))
+                .or_else(|| view.radio.get(&name))
+                .copied();
             for (i, b) in radio_buttons(layout, rect).into_iter().enumerate() {
                 let frame = u32::from(chosen == Some(i));
                 let p = b.position().unwrap_or_default();

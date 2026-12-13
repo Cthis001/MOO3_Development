@@ -34,15 +34,21 @@ pub const NAME_MAX: usize = 40;
 /// the user's application data (`%APPDATA%` on Windows,
 /// `$XDG_DATA_HOME` or `~/.local/share` elsewhere).
 pub fn dir() -> PathBuf {
-    if let Some(d) = std::env::var_os("MOO3_SAVE_DIR") {
-        return PathBuf::from(d);
+    match std::env::var_os("MOO3_SAVE_DIR") {
+        Some(d) => PathBuf::from(d),
+        None => app_dir().join("Saves"),
     }
+}
+
+/// The port's folder in the user's application data, which holds the
+/// saves and the settings.
+pub fn app_dir() -> PathBuf {
     let base = std::env::var_os("APPDATA")
         .map(PathBuf::from)
         .or_else(|| std::env::var_os("XDG_DATA_HOME").map(PathBuf::from))
         .or_else(|| std::env::var_os("HOME").map(|h| Path::new(&h).join(".local/share")))
         .unwrap_or_else(|| PathBuf::from("."));
-    base.join("MOO3").join("Saves")
+    base.join("MOO3")
 }
 
 /// A save's file: its name with the characters file names cannot hold

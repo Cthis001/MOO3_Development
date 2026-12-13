@@ -74,6 +74,14 @@ impl Audio {
         }
     }
 
+    /// Set how loud interface sounds and music play, 0 to 1.
+    pub fn set_volumes(&self, effects: f32, music: f32) {
+        if let Ok(mut m) = self.mixer.lock() {
+            m.effects_volume = effects;
+            m.music_volume = music;
+        }
+    }
+
     /// Play an interface sound by its file stem.
     pub fn play(&self, name: &str) {
         if let (Some(s), Ok(mut m)) = (self.sounds.get(name), self.mixer.lock()) {
