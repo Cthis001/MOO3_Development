@@ -4174,10 +4174,11 @@ fn real_computer_empires_order_buildings() {
     let install = install.unwrap();
     let g = install.rules().unwrap().game_rules().unwrap();
     let designs = install.ship_designs().unwrap();
+    let races = RaceRules::new(&g, 2);
     let config = GalaxyConfig {
         star_count: 40,
         systems: Some(std::sync::Arc::new(g.stars.clone())),
-        races: Some(RaceRules::new(&g, 2)),
+        races: Some(races.clone()),
         fleet: Some(std::sync::Arc::new(FleetRules::new(&g, &designs))),
         ..GalaxyConfig::default()
     };
@@ -4205,18 +4206,63 @@ fn real_computer_empires_order_buildings() {
                 + p.buildings.len()
         })
         .sum();
-    let (mut areas, mut buildings) = (0, 0);
+    let (mut areas, mut buildings, mut planetary) = (0, 0, 0);
     for _ in 0..40 {
         let r = s.advance(&[]);
         assert!(r.rejected.is_empty(), "{:?}", r.rejected);
         for (_, c) in &r.applied {
             match c {
                 Command::BuildArea { .. } => areas += 1,
-                Command::BuildBuilding { .. } => buildings += 1,
+                Command::BuildBuilding { tech, .. } => {
+                    buildings += 1;
+                    let a = moo3_sim::planet_buildings::rule(&races.research, *tech).unwrap();
+                    if moo3_sim::planet_buildings::queue_of(a)
+                        == Some(moo3_sim::planet_buildings::Queue::Planetary)
+                    {
+                        planetary += 1;
+                    }
+                }
                 _ => {}
             }
         }
     }
+    // Planet-wide (`PlanPlan`) buildings need more research than 40
+    // turns bring; an empire that knows everything orders them.
+    eprintln!("areas {areas}, buildings {buildings}, planetary {planetary}");
+    let mut rng = moo3_core::GameRng::new(3);
+    for e in &mut s.empires {
+        for (i, a) in races.research.applications.iter().enumerate() {
+            if a.class.trim() == "PlanPlan" {
+                moo3_sim::projects::know(&races.research, &mut e.tech, i, &mut rng);
+            }
+        }
+    }
+    for _ in 0..5 {
+        let r = s.advance(&[]);
+        assert!(r.rejected.is_empty(), "{:?}", r.rejected);
+        for (_, c) in &r.applied {
+            if let Command::BuildBuilding { tech, .. } = c {
+                let a = moo3_sim::planet_buildings::rule(&races.research, *tech).unwrap();
+                if moo3_sim::planet_buildings::queue_of(a)
+                    == Some(moo3_sim::planet_buildings::Queue::Planetary)
+                {
+                    planetary += 1;
+                }
+            }
+        }
+    }
+    assert!(planetary > 0, "the planetary queue is filled too");
+    assert!(s
+        .galaxy
+        .systems
+        .iter()
+        .flatten()
+        .flat_map(|sys| &sys.planets)
+        .flat_map(|p| &p.planet_queue)
+        .all(|i| i.building.is_some_and(|(t, _)| {
+            moo3_sim::planet_buildings::rule(&races.research, t)
+                .is_some_and(|a| a.class.trim() == "PlanPlan")
+        })));
     let end: usize = s
         .galaxy
         .systems
