@@ -117,18 +117,54 @@ fn unrest_name(state: u8) -> &'static str {
     }
 }
 
-/// The planets `empire` owns, by star and orbit. Star names are not
-/// ported yet, so a planet is named by its star's number and its orbit.
+/// A number in Roman numerals, as planets are numbered within a system.
+pub fn roman(mut n: u32) -> String {
+    const PARTS: [(u32, &str); 9] = [
+        (100, "C"),
+        (90, "XC"),
+        (50, "L"),
+        (40, "XL"),
+        (10, "X"),
+        (9, "IX"),
+        (5, "V"),
+        (4, "IV"),
+        (1, "I"),
+    ];
+    let mut out = String::new();
+    for (v, s) in PARTS {
+        while n >= v {
+            out.push_str(s);
+            n -= v;
+        }
+    }
+    out
+}
+
+/// A planet's name: its star's name and its place among the system's
+/// planets, counted out from the star (`Sol III`). Without names, the
+/// star's number stands in.
+pub fn planet_name(state: &GameState, star: usize, index: usize) -> String {
+    let star = state
+        .galaxy
+        .names
+        .get(star)
+        .cloned()
+        .unwrap_or_else(|| format!("Star {star}"));
+    format!("{star} {}", roman(index as u32 + 1))
+}
+
+/// The planets `empire` owns, by star and orbit.
 pub fn planet_rows(state: &GameState, empire: EmpireId) -> Vec<PlanetRow> {
     let mut out = Vec::new();
     for (star, system) in state.galaxy.systems.iter().enumerate() {
         let Some(system) = system else { continue };
-        for p in system.planets.iter().filter(|p| p.owner == Some(empire)) {
+        let owned = system.planets.iter().enumerate();
+        for (index, p) in owned.filter(|(_, p)| p.owner == Some(empire)) {
             let regions = &p.body.regions;
             let people: f64 = regions.iter().map(|r| r.population.to_f64()).sum();
             let worst = regions.iter().map(|r| r.unrest_state).max().unwrap_or(0);
             out.push(PlanetRow {
-                name: format!("Star {star} {}", p.orbit),
+                name: planet_name(state, star, index),
                 population: format!("{people:.1}"),
                 food: p.economy.bio.to_f64() as i64,
                 minerals: p.economy.minerals.to_f64() as i64,
@@ -251,10 +287,21 @@ mod tests {
         assert_eq!(rows.len(), 2);
         assert_eq!(
             rows[0].cells(),
-            ["Star 1 2", "5.0", "12", "0", "7", "Revolt"].map(String::from)
+            ["Star 1 I", "5.0", "12", "0", "7", "Revolt"].map(String::from)
         );
-        assert_eq!(rows[1].name, "Star 1 5");
+        assert_eq!(rows[1].name, "Star 1 III");
+        state.galaxy.names = vec!["Alpha".into(), "Beta".into()];
+        assert_eq!(planet_rows(&state, me)[1].name, "Beta III");
         assert_eq!(production(&state, me), [24, 0, 14]);
+    }
+
+    #[test]
+    fn roman_numerals() {
+        let r: Vec<_> = [1, 2, 3, 4, 5, 9, 10, 14, 40, 99].map(roman).to_vec();
+        assert_eq!(
+            r,
+            ["I", "II", "III", "IV", "V", "IX", "X", "XIV", "XL", "XCIX"]
+        );
     }
 
     #[test]

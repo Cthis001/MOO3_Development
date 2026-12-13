@@ -60,6 +60,42 @@ pub struct Orbit {
     pub rsol: Fixed,
 }
 
+/// `StarNames.txt` (table `Starnames`): name lists by star class. Columns
+/// are a spectral class and a luminosity class (`G V`); after the `BLANK`
+/// column come the special objects (`S NS` neutron stars, `S BH` black
+/// holes). Empty cells are kept, since the original draws a row number
+/// and skips empty cells.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct StarNames {
+    pub columns: Vec<String>,
+    /// `rows[r][c]`, every row as long as `columns`.
+    pub rows: Vec<Vec<String>>,
+}
+
+impl StarNames {
+    pub const FILE: &'static str = "StarNames";
+
+    pub fn column(&self, heading: &str) -> Option<usize> {
+        self.columns.iter().position(|c| c == heading)
+    }
+
+    pub fn load(set: &RuleSet) -> Result<StarNames> {
+        let cx = Ctx::new(set, Self::FILE, "Starnames")?;
+        let columns = cx.table.columns.clone();
+        let rows = cx
+            .table
+            .rows
+            .iter()
+            .map(|r| {
+                (0..columns.len())
+                    .map(|i| r.cell(i).map_or(String::new(), |c| c.as_str().to_owned()))
+                    .collect()
+            })
+            .collect();
+        Ok(StarNames { columns, rows })
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct StarSheet {
     /// `LuminClassProb`.
@@ -103,6 +139,8 @@ pub struct StarSheet {
     pub k_sb: Fixed,
     pub k_ir: Fixed,
     pub region_divisor: i64,
+    /// `StarNames.txt`; empty when the file is missing.
+    pub names: StarNames,
 }
 
 impl StarSheet {
@@ -410,6 +448,7 @@ pub fn load(set: &RuleSet) -> Result<StarSheet> {
         k_sb,
         k_ir,
         region_divisor,
+        names: StarNames::load(set).unwrap_or_default(),
     })
 }
 
