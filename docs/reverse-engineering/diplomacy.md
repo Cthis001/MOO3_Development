@@ -466,7 +466,9 @@ rounds the planets'.
 `Diplomacy::record_loss` adds to the victim's side; settling answers
 after the orders clears them (the port's equivalent of step 4). Space
 combat records the hull points of ships lost; a ground battle that takes
-a planet records one planet (its value is not ported). The side turn
+a planet records one planet and its value to the old owner (pass 108,
+`planet_value::planet_value` worked out before the battle, as the
+original reads the figure from its last economy turn). The side turn
 weighs them as above, with `0x5bdd60` read as the empires at war with
 the victim. Not ported: the bases, the forces lost at a conquest, the
 unidentified callers (population), the side's `+0x30` exception, and

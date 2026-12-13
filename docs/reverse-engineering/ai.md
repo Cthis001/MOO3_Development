@@ -1055,8 +1055,8 @@ as it stands rather than kept from the last economy turn:
   nothing for pollution.
 * Planetary bases are not ported (0). The ships at the planet are the
   owner's base designs at the star.
-* The garrisons and the capital's move (pass 106) read the value. The
-  war losses and the planet exchange still leave it out.
+* The garrisons, the capital's move (pass 106) and the war losses (pass
+  108) read the value. The planet exchange still leaves it out.
 
 ## Disbanding task forces (order 79, pass 87)
 

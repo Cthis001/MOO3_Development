@@ -4836,3 +4836,76 @@ fn real_computer_empires_set_expected_oppression() {
         .iter()
         .any(|c| matches!(c, Command::SetOppression { .. })));
 }
+
+/// A conquered planet is recorded as a war loss for its old owner: one
+/// planet and its value (`0x6a2c40` → `0x5bed00`).
+#[test]
+fn real_conquest_records_the_planets_value() {
+    use moo3_sim::ground::{unit, Trooper, UnitRows};
+    use moo3_sim::{Command, CommandBuffer, Issuer};
+    let Some(install) = moo3_data::Install::from_env() else {
+        return;
+    };
+    let g = install.unwrap().rules().unwrap().game_rules().unwrap();
+    let elite = Trooper {
+        rows: UnitRows {
+            kind: unit::BATTLEOID,
+            level: 5,
+            ..Default::default()
+        },
+        ..Default::default()
+    };
+    let (mut s, tf, _, target, orbit) = invasion_setup(vec![elite; 40]);
+    std::sync::Arc::make_mut(s.races.as_mut().unwrap()).ground = g.ground.clone();
+    let (me, them) = (s.empires[1].id, s.empires[2].id);
+    let party = |id| moo3_sim::diplomacy::Party {
+        id,
+        species: 0,
+        government: 0,
+        no_slaves: false,
+        mods: Default::default(),
+        gross_product: 0,
+        research: 0,
+        series: 0,
+        member: false,
+    };
+    if s.diplomacy.relation(me, them).is_none() {
+        moo3_sim::diplomacy::establish(
+            &mut s.diplomacy,
+            &Default::default(),
+            &party(me),
+            &party(them),
+            1,
+        );
+    }
+    let mut b = CommandBuffer::new(Issuer::Empire(me), 0);
+    b.push(Command::LandTroops {
+        task_force: tf,
+        star: target,
+        orbit,
+    });
+    assert!(s.advance(&[b]).rejected.is_empty());
+    for _ in 0..5 {
+        let owner = s.galaxy.systems[target.0 as usize]
+            .as_ref()
+            .unwrap()
+            .planets
+            .iter()
+            .find(|p| p.orbit == orbit)
+            .unwrap()
+            .owner;
+        if owner == Some(me) {
+            break;
+        }
+        s.advance_turn();
+    }
+    let losses = s
+        .diplomacy
+        .relation(me, them)
+        .unwrap()
+        .side(them)
+        .unwrap()
+        .losses;
+    assert_eq!(losses.planets, 1);
+    assert!(losses.planet_value > 0, "{losses:?}");
+}
