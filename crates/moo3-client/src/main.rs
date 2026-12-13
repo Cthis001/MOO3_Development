@@ -1,6 +1,6 @@
 //! The game's window.
 //!
-//! Usage: `moo3-client [--seed N] [--stars N] [--galaxy KEY] [--install DIR] [--play] [--turns N] [--layout NAME] [--screenshot FILE]`
+//! Usage: `moo3-client [--seed N] [--stars N] [--galaxy KEY] [--install DIR] [--play] [--turns N] [--layout NAME] [--open SCREEN] [--screenshot FILE]`
 //!
 //! Shows the galaxy map of a new game: stars, star lanes, the empires'
 //! systems (a ring in their colour) and task forces. Drag to pan, scroll
@@ -12,7 +12,10 @@
 //! first. With the install there, the original's main game screen is
 //! drawn over the map, scaled to the window; `--layout` draws another of
 //! its screen layouts instead (by its name, as `moo3-data`'s `layout_ls`
-//! example lists them), and `--layout none` none;
+//! example lists them), and `--layout none` none. A click on a bottom
+//! button opens its screen (so far the planets screen fills in; the rest
+//! show their frame), Escape closes it; `--open` opens one at the start,
+//! by its frame's layout name (`MainUI_PlanetsPanel_Frame`);
 //! `--screenshot` draws the whole galaxy to a BMP file and exits
 //! without opening a window.
 
@@ -35,7 +38,7 @@ use winit::keyboard::{Key, NamedKey};
 use winit::window::{Window, WindowId};
 
 const USAGE: &str =
-    "usage: moo3-client [--seed N] [--stars N] [--galaxy KEY] [--install DIR] [--play] [--turns N] [--layout NAME] [--screenshot FILE]";
+    "usage: moo3-client [--seed N] [--stars N] [--galaxy KEY] [--install DIR] [--play] [--turns N] [--layout NAME] [--open SCREEN] [--screenshot FILE]";
 
 struct Args {
     seed: u64,
@@ -46,6 +49,7 @@ struct Args {
     turns: u32,
     screenshot: Option<String>,
     layout: Option<String>,
+    open: Option<String>,
 }
 
 fn parse_args() -> Result<Args, String> {
@@ -58,6 +62,7 @@ fn parse_args() -> Result<Args, String> {
         turns: 0,
         screenshot: None,
         layout: None,
+        open: None,
     };
     let mut it = std::env::args().skip(1);
     while let Some(flag) = it.next() {
@@ -85,6 +90,7 @@ fn parse_args() -> Result<Args, String> {
             }
             "--screenshot" => args.screenshot = Some(value("--screenshot")?),
             "--layout" => args.layout = Some(value("--layout")?),
+            "--open" => args.open = Some(value("--open")?),
             "-h" | "--help" => {
                 println!("{USAGE}");
                 std::process::exit(0);
@@ -142,6 +148,13 @@ struct Hud {
     layout: Option<moo3_data::layout::Layout>,
     /// Whether `layout` is the main screen, filled with the game's numbers.
     main: bool,
+    /// Every layout in the install, by lower-case name, for the screens
+    /// the main screen opens.
+    all: HashMap<String, moo3_data::layout::Layout>,
+    /// The frame layout of the open screen.
+    open: Option<String>,
+    /// Where the layouts sit in the window: scale and top-left corner.
+    fit: (f32, [f32; 2]),
 }
 
 /// The font file for a text style's font number: an index into the names
@@ -200,21 +213,43 @@ impl moo3_client::screen::Painter for InstallPainter<'_> {
     }
 }
 
-/// The layout called `name` in any of the install's layout files.
-fn find_layout(
-    install: &moo3_data::Install,
-    name: &str,
-) -> Result<moo3_data::layout::Layout, String> {
-    for (_, file) in Assets::layouts(install)? {
-        if let Some(l) = file
-            .layouts
-            .into_iter()
-            .find(|l| l.name.eq_ignore_ascii_case(name))
-        {
-            return Ok(l);
+/// Rows of text in columns across `area`, the first row as headings.
+fn table(
+    painter: &mut InstallPainter<'_>,
+    area: &moo3_client::screen::Area,
+    rows: &[[String; 6]],
+) -> Vec<Placed> {
+    use moo3_client::screen::{Align, Painter};
+    const COLUMNS: [f32; 6] = [0.0, 0.27, 0.43, 0.57, 0.71, 0.85];
+    const LINE: f32 = 18.0;
+    let k = painter.scale();
+    let mut out = Vec::new();
+    for (i, row) in rows.iter().enumerate() {
+        let y = area.at[1] + 4.0 + LINE * i as f32;
+        if y + LINE > area.at[1] + area.size[1] {
+            break;
+        }
+        // Headings in the buttons' font, rows in the condensed one.
+        let style = TextStyle {
+            words: String::new(),
+            key: None,
+            size: if i == 0 { 8.0 } else { 11.0 },
+            font: if i == 0 { 2 } else { 1 },
+            align: Align::Left,
+            inset: 0.0,
+        };
+        for (cell, col) in row.iter().zip(COLUMNS) {
+            if let Some(image) = painter.text(cell, &style) {
+                let size = [image.width as f32 / k, image.height as f32 / k];
+                out.push(Placed {
+                    image,
+                    at: [area.at[0] + 8.0 + col * (area.size[0] - 16.0), y],
+                    size,
+                });
+            }
         }
     }
-    Err(format!("no screen layout called {name}"))
+    out
 }
 
 impl Hud {
@@ -226,11 +261,22 @@ impl Hud {
                 .ok()
         });
         let name = layout.unwrap_or(main_screen::LAYOUT);
-        let layout = match install {
-            Some(i) if !name.eq_ignore_ascii_case("none") => {
-                find_layout(i, name).map_err(|e| eprintln!("{e}")).ok()
+        let mut all = HashMap::new();
+        if let Some(files) = install.and_then(|i| Assets::layouts(i).ok()) {
+            for (_, file) in files {
+                for l in file.layouts {
+                    all.entry(l.name.to_ascii_lowercase()).or_insert(l);
+                }
             }
-            _ => None,
+        }
+        let layout = if name.eq_ignore_ascii_case("none") {
+            None
+        } else {
+            let l = all.get(&name.to_ascii_lowercase()).cloned();
+            if l.is_none() && install.is_some() {
+                eprintln!("no screen layout called {name}");
+            }
+            l
         };
         Hud {
             assets,
@@ -240,7 +286,86 @@ impl Hud {
                 .as_ref()
                 .is_some_and(|l| l.name == main_screen::LAYOUT),
             layout,
+            all,
+            open: None,
+            fit: (1.0, [0.0, 0.0]),
         }
+    }
+
+    /// Opens or closes the screen a click at window point `p` asks for.
+    /// Returns whether the click was on the screen's controls.
+    fn click(&mut self, p: [f32; 2]) -> bool {
+        let Some(layout) = self.layout.as_ref().filter(|_| self.main) else {
+            return false;
+        };
+        let (scale, at) = self.fit;
+        let q = [(p[0] - at[0]) / scale, (p[1] - at[1]) / scale];
+        let view = View {
+            hide: main_screen::view_hidden(),
+            ..View::default()
+        };
+        let areas = moo3_client::screen::areas(layout, [0.0, 0.0], &view);
+        match moo3_client::screen::hit(&areas, q) {
+            Some(area) => {
+                if let Some(target) = &area.opens {
+                    let same = self.open.as_deref() == Some(target.as_str());
+                    self.open = (!same).then(|| target.clone());
+                }
+                true
+            }
+            // Clicks inside an open screen stay there.
+            None => self.open.is_some() && q[1] > main_screen::FRAME_ORIGIN[1],
+        }
+    }
+
+    /// The open screen's pictures, in layout coordinates.
+    fn open_screen(
+        &self,
+        state: &GameState,
+        player: Option<EmpireId>,
+        painter: &mut InstallPainter<'_>,
+    ) -> Vec<Placed> {
+        let mut out = Vec::new();
+        let Some(frame) = self.open.as_ref() else {
+            return out;
+        };
+        // The map stops at the screen's edge, as in the original.
+        if let Some(black) = painter.assets.picture_named("c4black_1pb") {
+            out.push(Placed {
+                image: black,
+                at: main_screen::FRAME_ORIGIN,
+                size: main_screen::FRAME_SIZE,
+            });
+        }
+        if let Some(l) = self.all.get(&frame.to_ascii_lowercase()) {
+            out.extend(lay_out(
+                l,
+                main_screen::FRAME_ORIGIN,
+                &View::default(),
+                painter,
+            ));
+        }
+        let screen = main_screen::SCREENS
+            .iter()
+            .find(|(f, _)| f.eq_ignore_ascii_case(frame))
+            .and_then(|(_, s)| self.all.get(&s.to_ascii_lowercase()));
+        let Some(screen) = screen else {
+            return out;
+        };
+        out.extend(lay_out(screen, [0.0, 0.0], &View::default(), painter));
+        let areas = moo3_client::screen::areas(screen, [0.0, 0.0], &View::default());
+        let list = areas.iter().find(|a| a.name == "plsDSRct");
+        let empire = main_screen::shown_empire(state, player);
+        if let (Some(list), Some(empire)) = (list, empire) {
+            let mut rows = vec![main_screen::PlanetRow::HEADINGS.map(String::from)];
+            rows.extend(
+                main_screen::planet_rows(state, empire)
+                    .iter()
+                    .map(|r| r.cells()),
+            );
+            out.extend(table(painter, list, &rows));
+        }
+        out
     }
 
     /// The pictures for a window `window` pixels big.
@@ -250,19 +375,26 @@ impl Hud {
         player: Option<EmpireId>,
         window: [f32; 2],
     ) -> Vec<Placed> {
-        if let (Some(layout), Some(assets)) = (&self.layout, self.assets.as_mut()) {
+        if let (Some(layout), Some(mut assets)) = (self.layout.clone(), self.assets.take()) {
             let view = if self.main {
                 main_screen::view(state, player)
             } else {
                 View::default()
             };
             let (scale, at) = main_screen::fit(window);
+            self.fit = (scale, at);
+            let mut fonts = std::mem::take(&mut self.fonts);
             let mut painter = InstallPainter {
-                assets,
-                fonts: &mut self.fonts,
+                assets: &mut assets,
+                fonts: &mut fonts,
                 scale,
             };
-            let mut out = lay_out(layout, [0.0, 0.0], &view, &mut painter);
+            let mut out = lay_out(&layout, [0.0, 0.0], &view, &mut painter);
+            if self.main {
+                out.extend(self.open_screen(state, player, &mut painter));
+            }
+            self.assets = Some(assets);
+            self.fonts = fonts;
             transform(&mut out, scale, at);
             return out;
         }
@@ -402,7 +534,14 @@ impl ApplicationHandler for App {
                 state,
                 button: MouseButton::Left | MouseButton::Right,
                 ..
-            } => self.dragging = state == ElementState::Pressed,
+            } => {
+                let pressed = state == ElementState::Pressed;
+                if pressed && self.hud.click(self.cursor) {
+                    self.refresh();
+                } else {
+                    self.dragging = pressed;
+                }
+            }
             WindowEvent::MouseWheel { delta, .. } => {
                 let steps = match delta {
                     MouseScrollDelta::LineDelta(_, y) => y,
@@ -421,7 +560,13 @@ impl ApplicationHandler for App {
                         self.fit();
                         self.redraw();
                     }
-                    Key::Named(NamedKey::Escape) => event_loop.exit(),
+                    Key::Named(NamedKey::Escape) => {
+                        if self.hud.open.take().is_some() {
+                            self.refresh();
+                        } else {
+                            event_loop.exit();
+                        }
+                    }
                     _ => {}
                 }
             }
@@ -478,6 +623,7 @@ fn main() -> ExitCode {
         player.map_or(1, |e| e.0),
         args.layout.as_deref(),
     );
+    hud.open = args.open.clone();
     let mut session = Session::new(state, player);
     for _ in 0..args.turns {
         session.end_turn();
