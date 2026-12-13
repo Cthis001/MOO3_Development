@@ -155,7 +155,7 @@ Status: **Done**, **In progress**, Not started. PR numbers link the work.
 
 | ID | Deliverable | Status |
 |---|---|---|
-| 7.1 | Save and load (our own format) | Not started |
+| 7.1 | Save and load (our own format) | Done. A save is the game's start and every turn's orders, played again on load and checked turn by turn against the saved state hashes (`docs/decisions/save-format.md`). GAME MENU's Save Game and Load Game open the original's panels (`LoadSave.dat`): saves listed by name, turn and race, a name to save as, asking before overwriting or deleting. `moo3-client --load NAME` opens one; `moo3-headless --save` and `--load` save a run and carry it on. Network games are not saved yet. |
 | 7.2 | Settings and preferences | Not started |
 | 7.3 | Performance on large galaxies (200 stars, 8 players) | Not started |
 | 7.4 | Parity test suite against observed behaviour of the original | Not started |

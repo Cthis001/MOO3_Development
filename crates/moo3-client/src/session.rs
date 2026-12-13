@@ -2,6 +2,7 @@
 //! the orders queued for the turn.
 
 use moo3_core::EmpireId;
+use moo3_net::SaveGame;
 use moo3_sim::{Command, CommandBuffer, GameState, Issuer, TurnReport};
 
 pub struct Session {
@@ -9,6 +10,9 @@ pub struct Session {
     /// The player's empire; `None` to watch the computer play.
     pub player: Option<EmpireId>,
     queued: Vec<Command>,
+    /// The game so far, to save: its start and every turn's orders. `None`
+    /// where it is not kept (network games).
+    pub record: Option<SaveGame>,
 }
 
 impl Session {
@@ -17,6 +21,7 @@ impl Session {
             state,
             player,
             queued: Vec::new(),
+            record: None,
         }
     }
 
@@ -35,7 +40,11 @@ impl Session {
     /// would over the network, and the computer empires play theirs.
     pub fn end_turn(&mut self) -> TurnReport {
         let buffers: Vec<CommandBuffer> = self.take_orders().into_iter().collect();
-        self.state.advance(&buffers)
+        let report = self.state.advance(&buffers);
+        if let Some(r) = &mut self.record {
+            r.record(&buffers, report.hash.full);
+        }
+        report
     }
 
     /// The player's orders for this turn as they go over the network,
@@ -85,6 +94,32 @@ mod tests {
         assert_eq!(s.state.turn, turn + 1);
         assert!(s.queued().is_empty());
         assert_eq!(s.state.empire(me).map(|e| e.oppression), Some(4));
+    }
+
+    #[test]
+    fn a_recorded_game_replays_to_the_same_state() {
+        let mut s = session(true);
+        let start = moo3_net::StartGame {
+            settings: moo3_net::Settings {
+                galaxy: String::new(),
+                lanes: None,
+                stars: None,
+                difficulty: 2,
+            },
+            seed: 9,
+            empires: Vec::new(),
+            people: Vec::new(),
+        };
+        let first = s.state.clone();
+        s.record = Some(SaveGame::new([0; 32], [0; 32], start));
+        for level in [2, 5] {
+            s.queue(Command::SetOppression { level });
+            s.end_turn();
+        }
+        let saved = s.record.clone().unwrap_or_else(|| unreachable!());
+        assert_eq!(saved.turns.len(), 2);
+        let back = saved.replay(|_| first.clone()).unwrap();
+        assert_eq!(back.state_hash(), s.state.state_hash());
     }
 
     #[test]

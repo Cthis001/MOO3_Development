@@ -23,7 +23,9 @@
 //! forces at the selected star there. `--click`
 //! clicks at a window point before `--screenshot`;
 //! `--screenshot` draws the whole galaxy to a BMP file and exits
-//! without opening a window.
+//! without opening a window. GAME MENU's Save Game and Load Game keep
+//! games in [`moo3_client::saves::dir`]; `--load` opens one at the start,
+//! by its name there or by its path.
 
 mod audio;
 mod render;
@@ -45,7 +47,7 @@ use winit::keyboard::{Key, NamedKey};
 use winit::window::{Window, WindowId};
 
 const USAGE: &str =
-    "usage: moo3-client [--seed N] [--stars N] [--galaxy KEY] [--install DIR] [--play] [--turns N] [--layout NAME] [--open SCREEN] [--click X,Y[,right]] [--screenshot FILE] [--host [ADDRESS:]PORT [--players N] | --join ADDRESS] [--name NAME] [--mute] [--no-movies] [--multiplayer]";
+    "usage: moo3-client [--seed N] [--stars N] [--galaxy KEY] [--install DIR] [--play] [--turns N] [--layout NAME] [--open SCREEN] [--click X,Y[,right]] [--screenshot FILE] [--host [ADDRESS:]PORT [--players N] | --join ADDRESS] [--name NAME] [--mute] [--no-movies] [--multiplayer] [--load SAVE]";
 
 struct Args {
     seed: u64,
@@ -72,6 +74,8 @@ struct Args {
     no_movies: bool,
     /// Open the MULTI-PLAYER SETUP screen.
     multiplayer: bool,
+    /// A saved game to open, by name or path.
+    load: Option<String>,
 }
 
 fn parse_args() -> Result<Args, String> {
@@ -93,6 +97,7 @@ fn parse_args() -> Result<Args, String> {
         mute: false,
         no_movies: false,
         multiplayer: false,
+        load: None,
     };
     let mut it = std::env::args().skip(1);
     while let Some(flag) = it.next() {
@@ -133,6 +138,7 @@ fn parse_args() -> Result<Args, String> {
             "--mute" => args.mute = true,
             "--no-movies" => args.no_movies = true,
             "--multiplayer" => args.multiplayer = true,
+            "--load" => args.load = Some(value("--load")?),
             "--layout" => args.layout = Some(value("--layout")?),
             "--open" => args.open = Some(value("--open")?),
             "--click" => {
@@ -182,10 +188,38 @@ fn network_state(
     joined: &moo3_client::net::Joined,
     install: Option<&str>,
 ) -> Result<(GameState, EmpireId), String> {
-    let s = &joined.start.settings;
-    let config = game_config(Some(&s.galaxy), s.stars, install)?;
-    let state = GameState::with_empires(joined.start.seed, &config, &joined.start.empires);
+    let state = start_state(&joined.start, install)?;
     Ok((state, EmpireId(u32::from(joined.empire))))
+}
+
+/// The first state of the game a start describes.
+fn start_state(start: &moo3_net::StartGame, install: Option<&str>) -> Result<GameState, String> {
+    let s = &start.settings;
+    let config = game_config(Some(&s.galaxy), s.stars, install)?;
+    Ok(GameState::with_empires(start.seed, &config, &start.empires))
+}
+
+/// A saved game, by its name in the saves folder or its path, played
+/// again to where it was saved: the state, the player's empire, and the
+/// record to go on from.
+fn load_game(
+    wanted: &str,
+    install: Option<&str>,
+) -> Result<(GameState, Option<EmpireId>, moo3_net::SaveGame), String> {
+    use moo3_client::saves;
+    let path = std::path::Path::new(wanted);
+    let path = if path.exists() {
+        path.to_path_buf()
+    } else {
+        saves::path_for(&saves::dir(), wanted)
+    };
+    let save = saves::read(&path)?;
+    let first = start_state(&save.start, install)?;
+    let state = save
+        .replay(|_| first)
+        .map_err(|e| format!("{}: {e}", path.display()))?;
+    let player = saves::player_slot(&save).map(|slot| EmpireId(u32::from(slot)));
+    Ok((state, player, save))
 }
 
 fn game_config(
@@ -320,6 +354,12 @@ struct Hud {
     /// asked for.
     setup: Option<moo3_client::setup::Setup>,
     setup_actions: Vec<moo3_client::setup::Action>,
+    /// The SAVE GAME or LOAD GAME panel, while it is up, and what its
+    /// clicks and keys asked for.
+    saves: Option<moo3_client::saves::Panel>,
+    save_acts: Vec<moo3_client::saves::Act>,
+    /// The races' names, by their place in the race list.
+    races: Vec<String>,
     /// The space battles the player fought last turn, its side first,
     /// shown until a click or Escape.
     combat: Vec<moo3_sim::battle::BattleRecord>,
@@ -460,7 +500,9 @@ fn table(
 ) -> Vec<Placed> {
     use main_screen::{LINE, TOP};
     use moo3_client::screen::{Align, Painter};
-    let rows = std::iter::once(&t.headings).chain(&t.rows);
+    // A table with no headings starts with its first row.
+    let headings = (!t.headings.is_empty()).then_some(&t.headings);
+    let rows = headings.into_iter().chain(&t.rows);
     let k = painter.scale();
     let mut out = Vec::new();
     for (i, row) in rows.enumerate() {
@@ -472,8 +514,12 @@ fn table(
         let style = TextStyle {
             words: String::new(),
             key: None,
-            size: if i == 0 { 8.0 } else { 11.0 },
-            font: if i == 0 { 2 } else { 1 },
+            size: if i == 0 && headings.is_some() {
+                8.0
+            } else {
+                11.0
+            },
+            font: if i == 0 && headings.is_some() { 2 } else { 1 },
             align: Align::Left,
             valign: Align::Centre,
             wrap: false,
@@ -481,7 +527,7 @@ fn table(
             // The setup screen's lists sit on pale panels.
             colour: matches!(
                 t.rect,
-                moo3_client::setup::MESSAGES | moo3_client::setup::GAMES
+                moo3_client::setup::MESSAGES | moo3_client::setup::GAMES | moo3_client::saves::LIST
             )
             .then_some(moo3_client::screen::TYPED_TEXT),
         };
@@ -537,6 +583,21 @@ impl Hud {
         if let Some(s) = &strings {
             names = names.with_strings(s);
         }
+        // A race choice is the first race of its species group.
+        let race_rows = install
+            .and_then(|i| i.rules().ok())
+            .and_then(|r| moo3_data::rules::race::load(&r).ok())
+            .unwrap_or_default();
+        let races = (0..8)
+            .filter_map(|ui| {
+                let r = race_rows.iter().find(|r| r.ui_species == Some(ui))?;
+                let mut name = r.name.to_ascii_lowercase();
+                if let Some(first) = name.get_mut(..1) {
+                    first.make_ascii_uppercase();
+                }
+                Some(name)
+            })
+            .collect();
         Hud {
             assets,
             fonts: HashMap::new(),
@@ -552,6 +613,9 @@ impl Hud {
             waiting: false,
             setup: None,
             setup_actions: Vec::new(),
+            saves: None,
+            save_acts: Vec::new(),
+            races,
             combat: Vec::new(),
             menu: false,
             confirm_exit: false,
@@ -1053,16 +1117,56 @@ impl Hud {
             }
             return (true, None);
         }
+        // The SAVE GAME or LOAD GAME panel, and its questions.
+        if let Some(panel) = &mut self.saves {
+            let shown = panel.question().unwrap_or(panel.layout());
+            if let Some(l) = self.all.get(&shown.to_ascii_lowercase()) {
+                let parts = moo3_client::screen::areas(l, [0.0, 0.0], &View::default());
+                let list = parts
+                    .iter()
+                    .find(|a| a.name == moo3_client::saves::LIST && a.contains(q));
+                let content = panel.content(&|_| String::new());
+                match (list, panel.ask) {
+                    (Some(a), None) => {
+                        if let Some(row) = content.tables[0].row_at(a.at[1], q[1]) {
+                            panel.pick(row);
+                        }
+                    }
+                    _ => {
+                        let name = moo3_client::screen::hit(&parts, q).map(|a| a.name.clone());
+                        if let Some(act) = name.and_then(|n| panel.click(&n)) {
+                            self.save_acts.push(act);
+                        }
+                    }
+                }
+            }
+            return (true, None);
+        }
         // The GAME MENU's list, while it is down: a click anywhere closes
         // it, and Quit Game asks whether to leave.
         if self.menu {
             self.menu = false;
             let parts = moo3_client::screen::areas(&layout, [0.0, 0.0], &View::default());
+            let items = [
+                main_screen::QUIT_GAME,
+                main_screen::SAVE_GAME,
+                main_screen::LOAD_GAME,
+            ];
             let item = parts
                 .iter()
-                .find(|a| a.name == main_screen::QUIT_GAME && a.contains(q));
-            if item.is_some() {
-                self.confirm_exit = true;
+                .find(|a| a.contains(q) && items.contains(&a.name.as_str()))
+                .map(|a| a.name.as_str());
+            use moo3_client::saves::{Mode, Panel};
+            match item {
+                Some(main_screen::QUIT_GAME) => self.confirm_exit = true,
+                Some(main_screen::SAVE_GAME) => {
+                    let name = format!("Turn {}", state.turn);
+                    self.saves = Some(Panel::open(Mode::Save, moo3_client::saves::dir(), &name));
+                }
+                Some(main_screen::LOAD_GAME) => {
+                    self.saves = Some(Panel::open(Mode::Load, moo3_client::saves::dir(), ""));
+                }
+                _ => {}
             }
             return (true, None);
         }
@@ -1572,6 +1676,24 @@ impl Hud {
                     "Waiting for the other players/pto end their turn".into(),
                 );
                 out.extend(lay_out(screen, [0.0, 0.0], &view, painter));
+            }
+        }
+        if let Some(saves) = &self.saves {
+            let race = |r: u8| self.races.get(usize::from(r)).cloned().unwrap_or_default();
+            let content = saves.content(&race);
+            if let Some(panel) = self.all.get(&saves.layout().to_ascii_lowercase()) {
+                out.extend(content_pictures(panel, [0.0, 0.0], &content, painter));
+            }
+            let ask = saves
+                .question()
+                .and_then(|q| self.all.get(&q.to_ascii_lowercase()));
+            if let Some(ask) = ask {
+                // Its tile is see-through: back it.
+                let parts = moo3_client::screen::areas(ask, [0.0, 0.0], &View::default());
+                if let Some(whole) = parts.first() {
+                    out.push(dark_backing(whole.at, whole.size));
+                }
+                out.extend(lay_out(ask, [0.0, 0.0], &View::default(), painter));
             }
         }
         if self.confirm_exit {
@@ -2315,6 +2437,71 @@ impl App {
         }
     }
 
+    /// What the SAVE GAME and LOAD GAME panels asked for.
+    fn save_acts(&mut self) {
+        use moo3_client::saves::{self, Act};
+        for act in std::mem::take(&mut self.hud.save_acts) {
+            let problem = match act {
+                Act::Close => {
+                    self.hud.saves = None;
+                    None
+                }
+                Act::Save(path) => match &self.session.record {
+                    None => Some("NETWORK GAMES DO NOT SAVE YET".to_owned()),
+                    Some(record) => match saves::write(&path, record) {
+                        Ok(()) => {
+                            self.hud.saves = None;
+                            None
+                        }
+                        Err(e) => {
+                            eprintln!("error: saving: {e}");
+                            Some("COULD NOT SAVE".to_owned())
+                        }
+                    },
+                },
+                Act::Load(path) => {
+                    let wanted = path.to_string_lossy().into_owned();
+                    match load_game(&wanted, self.host.install.as_deref()) {
+                        Ok((state, player, record)) => {
+                            self.session = Session::new(state, player);
+                            self.session.record = Some(record);
+                            // A loaded game is played here, not over the
+                            // network.
+                            self.net = None;
+                            let hud = &mut self.hud;
+                            hud.saves = None;
+                            hud.open = None;
+                            hud.selected = None;
+                            hud.waiting = false;
+                            hud.combat.clear();
+                            hud.sitrep.clear();
+                            self.scene = Scene::build_for(&self.session.state, self.session.player);
+                            self.fit();
+                            None
+                        }
+                        Err(e) => {
+                            eprintln!("error: loading: {e}");
+                            Some("COULD NOT LOAD THAT GAME".to_owned())
+                        }
+                    }
+                }
+                Act::Delete(path) => {
+                    if let Err(e) = std::fs::remove_file(&path) {
+                        eprintln!("error: deleting {}: {e}", path.display());
+                    }
+                    if let Some(p) = &mut self.hud.saves {
+                        p.refresh();
+                    }
+                    None
+                }
+            };
+            if let (Some(p), Some(text)) = (&mut self.hud.saves, problem) {
+                p.problem = Some(text);
+            }
+        }
+        self.refresh();
+    }
+
     /// End the turn: here, or over the network, where the waiting screen
     /// shows until everyone has played it.
     fn end_turn(&mut self) {
@@ -2493,6 +2680,10 @@ impl ApplicationHandler for App {
                         a.play(audio::CLICK);
                     }
                 }
+                if !self.hud.save_acts.is_empty() {
+                    self.save_acts();
+                    return;
+                }
                 if self.hud.setup.is_some() {
                     if pressed {
                         self.setup_actions(event_loop);
@@ -2551,21 +2742,18 @@ impl ApplicationHandler for App {
                 self.moved_map();
             }
             WindowEvent::KeyboardInput { event, .. }
+                if self.hud.saves.is_some() && event.state == ElementState::Pressed =>
+            {
+                let key = typed(&event);
+                let act = self.hud.saves.as_mut().and_then(|p| p.key(key.as_ref()));
+                self.hud.save_acts.extend(act);
+                self.save_acts();
+            }
+            WindowEvent::KeyboardInput { event, .. }
                 if self.hud.setup.is_some() && event.state == ElementState::Pressed =>
             {
-                use moo3_client::setup::{Action, Key as K};
-                let key = match &event.logical_key {
-                    Key::Named(NamedKey::Escape) => None,
-                    Key::Named(NamedKey::Backspace) => Some(K::Backspace),
-                    Key::Named(NamedKey::Delete) => Some(K::Delete),
-                    Key::Named(NamedKey::ArrowLeft) => Some(K::Left),
-                    Key::Named(NamedKey::ArrowRight) => Some(K::Right),
-                    Key::Named(NamedKey::Home) => Some(K::Home),
-                    Key::Named(NamedKey::End) => Some(K::End),
-                    Key::Named(NamedKey::Tab) => Some(K::Tab),
-                    Key::Named(NamedKey::Enter) => Some(K::Enter),
-                    _ => event.text.as_ref().map(|t| K::Text(t.to_string())),
-                };
+                use moo3_client::setup::Action;
+                let key = typed(&event);
                 let action = match (&key, self.hud.setup.as_mut()) {
                     (None, _) => Some(Action::Back),
                     (Some(k), Some(s)) => s.key(k),
@@ -2607,6 +2795,23 @@ impl ApplicationHandler for App {
     }
 }
 
+/// A key as the text boxes take it; `None` for Escape.
+fn typed(event: &winit::event::KeyEvent) -> Option<moo3_client::setup::Key> {
+    use moo3_client::setup::Key as K;
+    match &event.logical_key {
+        Key::Named(NamedKey::Escape) => None,
+        Key::Named(NamedKey::Backspace) => Some(K::Backspace),
+        Key::Named(NamedKey::Delete) => Some(K::Delete),
+        Key::Named(NamedKey::ArrowLeft) => Some(K::Left),
+        Key::Named(NamedKey::ArrowRight) => Some(K::Right),
+        Key::Named(NamedKey::Home) => Some(K::Home),
+        Key::Named(NamedKey::End) => Some(K::End),
+        Key::Named(NamedKey::Tab) => Some(K::Tab),
+        Key::Named(NamedKey::Enter) => Some(K::Enter),
+        _ => event.text.as_ref().map(|t| K::Text(t.to_string())),
+    }
+}
+
 fn main() -> ExitCode {
     let args = match parse_args() {
         Ok(a) => a,
@@ -2620,7 +2825,19 @@ fn main() -> ExitCode {
         None => moo3_data::Install::from_env().and_then(Result::ok),
     };
     let networked = !args.multiplayer && (args.host.is_some() || args.join.is_some());
-    let (state, player, net) = if networked {
+    let mut record = None;
+    let (state, player, net) = if let Some(wanted) = &args.load {
+        match load_game(wanted, args.install.as_deref()) {
+            Ok((state, player, save)) => {
+                record = Some(save);
+                (state, player, None)
+            }
+            Err(e) => {
+                eprintln!("error: {e}");
+                return ExitCode::FAILURE;
+            }
+        }
+    } else if networked {
         match network_game(&args, install.as_ref()) {
             Ok((state, me, turns)) => (state, Some(me), Some(turns)),
             Err(e) => {
@@ -2655,6 +2872,23 @@ fn main() -> ExitCode {
             .play
             .then(|| state.empires.get(1).map(|e| e.id))
             .flatten();
+        let v = versions(install.as_ref());
+        let start = moo3_net::StartGame {
+            settings: moo3_net::Settings {
+                galaxy: args.galaxy.clone().unwrap_or_default(),
+                lanes: None,
+                stars: args.stars,
+                difficulty: 2,
+            },
+            seed: args.seed,
+            empires,
+            people: player
+                .and_then(|p| u8::try_from(p.0).ok())
+                .map(|slot| (0, slot, args.name.clone()))
+                .into_iter()
+                .collect(),
+        };
+        record = Some(moo3_net::SaveGame::new(v.build, v.data, start));
         (state, player, None)
     };
     let mut hud = Hud::load(
@@ -2667,6 +2901,7 @@ fn main() -> ExitCode {
         hud.setup = Some(moo3_client::setup::Setup::new(&args.name));
     }
     let mut session = Session::new(state, player);
+    session.record = record;
     let mut net = net;
     for _ in 0..args.turns {
         match &mut net {
@@ -2703,6 +2938,18 @@ fn main() -> ExitCode {
             let (used, order) = hud.click(at, right, &session.state, player, session.queued());
             if let Some(order) = order {
                 session.queue(order);
+            }
+            // Saving works here too (loading needs the window).
+            for act in std::mem::take(&mut hud.save_acts) {
+                use moo3_client::saves::{self, Act};
+                match (act, &session.record) {
+                    (Act::Save(path), Some(record)) => match saves::write(&path, record) {
+                        Ok(()) => hud.saves = None,
+                        Err(e) => eprintln!("error: saving: {e}"),
+                    },
+                    (Act::Close, _) => hud.saves = None,
+                    _ => {}
+                }
             }
             if std::mem::take(&mut hud.end_turn) {
                 hud.end_turn(&mut session);

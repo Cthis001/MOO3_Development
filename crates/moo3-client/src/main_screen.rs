@@ -591,10 +591,11 @@ pub const WAITING_TEXT: &str = "waiting/@164,138";
 /// The GAME MENU button, its drop-down list and the list's items.
 pub const GAME_MENU: &str = "GmeMenuR";
 pub const GAME_MENU_LIST: &str = "GMenuDsp";
-/// Quit Game is the only item the port does yet: New Game, Race Picks,
-/// Options, Load Game and Save Game (plan 7.1) show but only close the
-/// list.
+/// The port does Save Game, Load Game and Quit Game; New Game, Race Picks
+/// and Options show but only close the list.
 pub const QUIT_GAME: &str = "QutGameR";
+pub const SAVE_GAME: &str = "SavGameR";
+pub const LOAD_GAME: &str = "LodGameR";
 /// The panel asking whether to leave the game, and its buttons.
 pub const EXIT_PANEL: &str = "MainUI_ExitGame_Panel";
 pub const EXIT_CONFIRM: &str = "CnfrmBtR";
@@ -875,8 +876,9 @@ impl Table {
     /// The data row (not the headings) at height `y`.
     pub fn row_at(&self, rect_top: f32, y: f32) -> Option<usize> {
         let i = ((y - rect_top - TOP) / LINE).floor();
-        (i >= 1.0)
-            .then(|| i as usize - 1)
+        let first = if self.headings.is_empty() { 0.0 } else { 1.0 };
+        (i >= first)
+            .then_some((i - first) as usize)
             .filter(|r| *r < self.rows.len())
     }
 }
