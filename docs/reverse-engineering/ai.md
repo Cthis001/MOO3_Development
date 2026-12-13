@@ -481,9 +481,9 @@ empire does not reset its policy on a change of stance.
 ## Defending colonies (the military, pass 72)
 
 The military's warship deployment (military slot 10, `0x62d5d0`) runs
-once a turn for each computer empire. Pass 72 ports its first half, the
-defense of the empire's own systems. Attacks (`0x630b10`, `0x630d20`,
-`0x630560`) and garrisons (`0x6319c0`, `0x631b20`) come later.
+once a turn for each computer empire. Pass 72 ports the defense of the
+empire's own systems, and pass 73 the attacks (see "Attacks" below).
+Garrisons (`0x6319c0`, `0x631b20`) come later.
 
 **Strength.** A task force's strength is the hull points of its ships
 (design `+0x80`, `0x49e2d0`). A foreign task force's strength is scaled
@@ -539,9 +539,12 @@ While it is less than the want, the military acts in two steps.
    needed, or when it has no way there. It is also skipped when its
    current lane plus the way there take more than `t + 4` turns. Each
    one sent gets order 73 (kind 3, the system) and its route (order 64).
-2. **It forms new task forces** at the star nearest the system that has
-   free warships (empire slot `0x330`; the port takes the fewest steps
-   along known links, then the lowest id). Sizes go from Armada down,
+2. **It forms new task forces** at the nearest of the systems it gathers
+   its fleets at (empire slot `0x330` over a tree from empire slot
+   `0x334`'s systems). Those are its capital system and systems with a
+   Mobilization Center (`MobCent`, planet slot `0x6c`). Planetary
+   buildings are not ported, so in the port it is the capital. The port
+   takes the fewest steps along known links, then the lowest id. Sizes go from Armada down,
    but never below one size larger than the biggest task force already
    defending the system (`+0x48` `+0x64`). It stops two sizes below the
    first size it formed, after 10 task forces (`DAT_009055d0`), or once
@@ -564,13 +567,89 @@ Orions stop after this call, and their idle task forces get order 79.
 Other empires go on to attack, garrison, and run `0x62f990` again in
 mode 0 with a ratio of 3.
 
-**In the port:** `military_ai::defend`, called after the ship orders.
-`TaskForce::duty` holds order 73's kind and target. Two new orders carry
-it. `SetDuty` (tag 36) gives an existing task force its duty; waypoints
+**Releases before the defense.** After the gather, each threatened
+system that has more defenders there than its threat releases what it
+can spare (`0x62eae0`): defenders, earliest first, each one no stronger
+than what is left over, go free. Attackers whose target star no longer
+holds a system of their target empire go free (`0x6302b0`). So do those
+whose target empire it no longer fights, or keeps a quiet front with.
+
+**In the port:** `military_ai::deploy`, called after the ship orders.
+`TaskForce::duty` holds order 73's kind, target star and, for an attack,
+target empire. Two new orders carry it. `SetDuty` (tag 36) gives an existing task force its duty; waypoints
 send it. `FormTaskForceFor` (tag 37) forms a task force like
 `FormTaskForce` and gives it its duty and route at once, as the
 original does with `0x5a27d0` and orders 73 and 64. The engine never
 acts on these duties: only the AI reads them.
+
+## Attacks (the military, pass 73)
+
+After the defense, the New Orions stop. Every other computer empire
+attacks.
+
+**The stars it knows.** For each other empire, these are the stars where
+that empire has a system and this one knows of it (`0x631e10`: the other
+empire's slot `0x2f0` set against this one's slot `0x324` set). The New
+Orions are never in it. The port takes the stars where the other empire
+has a planet and that this empire has explored.
+
+**Picking a target** (`0x630d20`):
+
+* **Which empire.** An empire is a candidate when at least one of its
+  stars can be reached from where the attack starts (`0x6d3d30`). When a
+  new attack is formed, stars already under attack are left out. The two
+  empires must fight when they meet (`0x5be180`), and the border policy
+  towards it must not be a quiet front.
+* **Its weight.** It starts at `400 - 10 x` this empire's casus belli
+  band towards it, `- 10 x` its band towards this one (`0x5bdfe0`,
+  `0x5be0f0`). Without a record, each band is its race's `RceDiplo`
+  times 5. Then:
+  * The weight is divided by 4 under a treaty and doubled at war.
+  * Without a record, it is multiplied by `1 + x / -300`, where `x` is
+    `SpeciesBaseRel` (`0x9e3844`) kept between -200 and 200.
+  * A defensive front halves it. Policy 3 doubles it.
+  * Against a person's empire at a difficulty above 1, it is multiplied
+    by the difficulty.
+  * If this empire already attacks that one (the gather's mask), it is
+    doubled.
+  * If a star is in the empire's `+0x35c` set it is tripled, or if it is
+    in its `+0x38c` set it is multiplied by 1.5. Nothing in the code
+    fills either set, so the port leaves both empty.
+* **The draw.** One empire is drawn from the squared weighted list with
+  a `0.2` floor. Unless the two are at war:
+  * a casus belli band above 10 gives up;
+  * a band above 4, or no record, makes a second draw between going ahead
+    (the empire's weight) and holding off (2000).
+* **Which star.** A star of that empire is drawn the same way, among those
+  that can be reached and hold one of its systems. Every star has the
+  empire's weight. The original works out `100000` over the length of
+  the way to each star, scaled by 1.5 for stars already under attack,
+  then adds the empire's weight instead. The `+0x35c` and `+0x38c` stars
+  would come first.
+
+**A new attack** (`0x630b10`). It needs a reserve above what the empire
+keeps back, and at most four systems already under attack. The target
+is reckoned from the systems it gathers its fleets at. It forms task
+forces there as for the defense (`0x62f240`), with these differences:
+
+* the arrival turn is 20;
+* it wants the whole reserve above what it keeps back;
+* the duty is kind 5 with the target empire;
+* sizes go down to one size larger than the biggest attacker already
+  bound for the star, and never below a squadron.
+
+**Free task forces attack** (`0x630560`). Every free task force not sent
+to defend is grouped by where it is going. For each group, a target is
+picked from that star; stars already under attack are allowed. Each
+task force in the group gets kind 5, the target and its empire, and a
+route there if it is going elsewhere. Transports at the same star go
+along (not ported: the port leaves transports out of the military's
+task forces). Those for which no target is found get order 79, and so
+do the transports left. The port does not send order 79.
+
+**Then** (not ported) the garrisons (`0x6319c0`), and the defense again
+in mode 0 with a ratio of 3 when there are threats. At the end, task
+forces flagged at `+0x2c` get order 79.
 
 ## Colony task forces (pass 67)
 

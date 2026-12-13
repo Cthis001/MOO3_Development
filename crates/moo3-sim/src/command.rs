@@ -236,6 +236,8 @@ pub enum Command {
         task_force: TaskForceId,
         kind: u8,
         target: StarId,
+        /// The empire it attacks, for kind 5.
+        against: Option<EmpireId>,
     },
     /// Form a task force as [`Command::FormTaskForce`] does, give it a
     /// duty towards `target` and send it along `route` (the stars after
@@ -247,6 +249,7 @@ pub enum Command {
         size: u8,
         kind: u8,
         target: StarId,
+        against: Option<EmpireId>,
         route: Vec<StarId>,
     },
 }
@@ -489,10 +492,12 @@ impl CommandBuffer {
                     task_force,
                     kind,
                     target,
+                    against,
                 } => {
                     w.extend(task_force.0.to_le_bytes());
                     w.push(*kind);
                     w.extend(target.0.to_le_bytes());
+                    put_empire(&mut w, *against);
                 }
                 Command::FormTaskForceFor {
                     star,
@@ -500,6 +505,7 @@ impl CommandBuffer {
                     size,
                     kind,
                     target,
+                    against,
                     route,
                 } => {
                     w.extend(star.0.to_le_bytes());
@@ -507,6 +513,7 @@ impl CommandBuffer {
                     w.push(*size);
                     w.push(*kind);
                     w.extend(target.0.to_le_bytes());
+                    put_empire(&mut w, *against);
                     w.extend((route.len() as u32).to_le_bytes());
                     for s in route {
                         w.extend(s.0.to_le_bytes());
@@ -699,6 +706,7 @@ impl CommandBuffer {
                     task_force: TaskForceId(r.u32()?),
                     kind: r.u8()?,
                     target: StarId(r.u32()?),
+                    against: r.empire()?,
                 },
                 37 => {
                     let star = StarId(r.u32()?);
@@ -706,6 +714,7 @@ impl CommandBuffer {
                     let size = r.u8()?;
                     let kind = r.u8()?;
                     let target = StarId(r.u32()?);
+                    let against = r.empire()?;
                     let n = r.u32()?;
                     let mut route = Vec::new();
                     for _ in 0..n {
@@ -717,6 +726,7 @@ impl CommandBuffer {
                         size,
                         kind,
                         target,
+                        against,
                         route,
                     }
                 }
@@ -787,6 +797,14 @@ fn put_units(w: &mut Vec<u8>, units: &[u32]) {
     }
 }
 
+/// An optional empire: a flag, then its id.
+fn put_empire(w: &mut Vec<u8>, e: Option<EmpireId>) {
+    w.push(u8::from(e.is_some()));
+    if let Some(e) = e {
+        w.extend(e.0.to_le_bytes());
+    }
+}
+
 fn put_string(w: &mut Vec<u8>, s: &str) {
     w.extend((s.len() as u32).to_le_bytes());
     w.extend(s.as_bytes());
@@ -837,6 +855,14 @@ impl Reader<'_> {
     fn u16(&mut self) -> Result<u16, DecodeError> {
         let s = self.take(2)?;
         Ok(u16::from_le_bytes([s[0], s[1]]))
+    }
+
+    fn empire(&mut self) -> Result<Option<EmpireId>, DecodeError> {
+        Ok(if self.flag()? {
+            Some(EmpireId(self.u32()?))
+        } else {
+            None
+        })
     }
 
     fn u32(&mut self) -> Result<u32, DecodeError> {
@@ -1021,13 +1047,15 @@ mod tests {
             task_force: TaskForceId(2),
             kind: 3,
             target: StarId(7),
+            against: None,
         })
         .push(Command::FormTaskForceFor {
             star: StarId(6),
             mission: 1,
             size: 2,
-            kind: 3,
+            kind: 5,
             target: StarId(8),
+            against: Some(EmpireId(3)),
             route: vec![StarId(7), StarId(8)],
         });
         b

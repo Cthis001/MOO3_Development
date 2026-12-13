@@ -410,12 +410,16 @@ pub struct Duty {
     /// [`duty`](self::duty).
     pub kind: u8,
     pub target: StarId,
+    /// The empire it attacks (`+0x27`).
+    pub against: Option<EmpireId>,
 }
 
 /// Order 73 kinds the military AI sets.
 pub mod duty {
     /// Defend a system an enemy threatens (`0x62fde0`).
     pub const DEFEND: u8 = 3;
+    /// Attack another empire's system (`0x630b10`, `0x630560`).
+    pub const ATTACK: u8 = 5;
 }
 
 impl TaskForce {
@@ -461,6 +465,13 @@ impl StableHash for TaskForce {
                 h.bool(true);
                 h.u8(d.kind);
                 h.value(&d.target);
+                match d.against {
+                    Some(e) => {
+                        h.bool(true);
+                        h.value(&e);
+                    }
+                    None => h.bool(false),
+                }
             }
             None => h.bool(false),
         }

@@ -1250,6 +1250,7 @@ impl GameState {
                     task_force,
                     kind,
                     target,
+                    against,
                 },
             ) => {
                 if target.0 as usize >= self.galaxy.stars.len() {
@@ -1266,6 +1267,7 @@ impl GameState {
                 tf.duty = Some(crate::fleet::Duty {
                     kind: *kind,
                     target: *target,
+                    against: *against,
                 });
                 Ok(())
             }
@@ -1277,6 +1279,7 @@ impl GameState {
                     size,
                     kind,
                     target,
+                    against,
                     route,
                 },
             ) => {
@@ -1314,6 +1317,7 @@ impl GameState {
                 tf.duty = Some(crate::fleet::Duty {
                     kind: *kind,
                     target: *target,
+                    against: *against,
                 });
                 tf.route = route.clone();
                 Ok(())

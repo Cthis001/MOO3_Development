@@ -23,7 +23,7 @@ pub fn orders(state: &GameState, empire: EmpireId) -> Vec<Command> {
     settle(state, empire, &mut rng, &mut out);
     scout(state, empire, &mut rng, &mut out);
     ships(state, empire, &mut rng, &mut out);
-    out.extend(crate::military_ai::defend(state, empire, &mut rng));
+    out.extend(crate::military_ai::deploy(state, empire, &mut rng));
     foreign_office(state, empire, &mut rng, &mut out);
     senate(state, empire, &mut rng, &mut out);
     out
