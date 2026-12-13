@@ -266,6 +266,7 @@ pub fn screen_content(
                 "TREASURY BALANCE AT BEGINNING OF CYCLE:  %value% AU".into(),
                 e.treasury.to_string(),
             );
+            c.tables.push(income_ledger(state, e.id));
         }
         "Planets_Screen" => {
             let mut t = Table::new(
@@ -420,6 +421,37 @@ pub fn planet_name(state: &GameState, star: usize, index: usize) -> String {
     format!("{star} {}", roman(index as u32 + 1))
 }
 
+/// The finance ledger's income side: what each of `empire`'s planets
+/// raised in tax last turn, then what trade agreements paid, then the
+/// total.
+pub fn income_ledger(state: &GameState, empire: EmpireId) -> Table {
+    let mut t = Table::new("budLIncR", &[40, 720], &["", ""]);
+    let mut total = 0;
+    for (star, system) in state.galaxy.systems.iter().enumerate() {
+        let Some(system) = system else { continue };
+        for (index, p) in system.planets.iter().enumerate() {
+            if p.owner == Some(empire) {
+                total += p.budget.income;
+                t.rows.push(vec![
+                    planet_name(state, star, index),
+                    p.budget.income.to_string(),
+                ]);
+            }
+        }
+    }
+    let trade = state
+        .empires
+        .get(empire.0 as usize)
+        .map_or(0, |e| e.trade_income);
+    if trade != 0 {
+        total += trade;
+        t.rows
+            .push(vec!["Trade agreements".into(), trade.to_string()]);
+    }
+    t.rows.push(vec!["Total".into(), total.to_string()]);
+    t
+}
+
 /// The planets `empire` owns, by star and orbit.
 pub fn planet_rows(state: &GameState, empire: EmpireId) -> Vec<PlanetRow> {
     let mut out = Vec::new();
@@ -550,6 +582,9 @@ mod tests {
                 planets: vec![planet(2, Some(me)), planet(3, None), planet(5, Some(me))],
             }),
         ];
+        let ledger = income_ledger(&state, me);
+        let names: Vec<_> = ledger.rows.iter().map(|r| r[0].as_str()).collect();
+        assert_eq!(names, ["Star 1 I", "Star 1 III", "Total"]);
         let rows = planet_rows(&state, me);
         assert_eq!(rows.len(), 2);
         assert_eq!(
