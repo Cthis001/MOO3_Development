@@ -41,6 +41,30 @@ impl Bought {
 const HIGH: i64 = 50;
 const MEDIUM: i64 = 20;
 
+/// What buying out every planet's unrest costs (`0x679950`), for
+/// planets at 50 or more, at 20 or more, and the rest: each costs
+/// `unrest x gross / 100`, rounded up, as [`unrest`] prices it.
+pub fn unrest_costs(planets: &[Planet]) -> [i64; 3] {
+    let mut out = [0; 3];
+    for p in planets {
+        let u = p.unrest.min(Fixed::from_int(100));
+        if u <= Fixed::ZERO {
+            continue;
+        }
+        let cost =
+            crate::projects::ceil((u * Fixed::from_int(p.gross_product.max(1))).div_int(100));
+        let g = if u >= Fixed::from_int(HIGH) {
+            0
+        } else if u >= Fixed::from_int(MEDIUM) {
+            1
+        } else {
+            2
+        };
+        out[g] += cost;
+    }
+    out
+}
+
 /// Spend `amount` on the planets' unrest (`0x679ae0`). First `loss`
 /// (rounded up) is taken off. A planet's unrest, at most 100, costs
 /// `unrest x gross / 100` (rounded up, gross at least 1). Planets at 50

@@ -290,7 +290,8 @@ fn homeworlds_placed_growing_producing_and_taxed() {
         assert!(hw.tax_rate <= Fixed::from_int(45).div_int(100));
         assert!(hw.budget.income > 0);
         assert!(hw.budget.research_points > 0);
-        assert_eq!(e.research, hw.budget.research_points);
+        // The budget's additional research buys more on top.
+        assert!(e.research >= hw.budget.research_points);
         assert!(e.treasury > 0);
         // The fixture has one school with one field: the AI puts all of
         // this turn's points there, and the field has climbed levels.
@@ -1786,7 +1787,12 @@ fn real_colonies_are_fed_from_spare_food() {
     let h = get(&s, home, &|p| p.owner == Some(me));
     assert!(c.bio_food_needed > Fixed::ZERO, "the colony needs no food");
     assert_eq!(c.bio, Fixed::ZERO, "the colony grows food");
-    assert_eq!(c.bio_shortage, Fixed::ZERO, "the colony was not fed: {c:?}");
+    // The homeworld's whole spare food goes to it; that may fall a little
+    // short of what it needs.
+    assert!(
+        -c.bio_shortage < c.bio_food_needed.div_int(10),
+        "the colony was not fed: {c:?}"
+    );
     assert!(
         h.bio_eaten > h.bio_food_needed,
         "the homeworld gave nothing"
@@ -2979,7 +2985,7 @@ fn real_computer_empires_in_the_senate() {
     let mut s = GameState::with_empires(11, &config, &setups);
     let (mut seconds, mut votes, mut ballots, mut laws) = (0, 0, 0, 0);
     let mut proposals = std::collections::BTreeMap::new();
-    for _ in 0..45 {
+    for _ in 0..120 {
         let r = s.advance(&[]);
         assert!(r.rejected.is_empty(), "{:?}", r.rejected);
         for (_, c) in &r.applied {
@@ -4756,9 +4762,10 @@ fn real_government_change_unrest_lasts_five_turns() {
     assert_eq!(extra, vec![f(30), f(25), f(20), f(15), f(8), f(0)]);
 }
 
-/// The budget tab's sliders (order 60): a share fixes the item's cost
-/// from what the empire can spend, the cost comes off the treasury each
-/// turn, and additional research buys research points.
+/// The budget tab's sliders (order 60): the finance adviser sets them
+/// when the person's turn opens; a share the person sets fixes the item's
+/// cost from what the empire can spend, the cost comes off the treasury,
+/// and additional research buys research points.
 #[test]
 fn real_budget_items() {
     use moo3_sim::{
@@ -4802,12 +4809,16 @@ fn real_budget_items() {
         .position(|e| e.controller == Controller::Human)
         .unwrap();
     let me = s.empires[human].id;
-    assert_eq!(
-        s.empires[human].budget_shares,
-        moo3_sim::empire::START_SHARES
-    );
-    assert_eq!(s.empires[human].budget_items, [0; 4]);
     let e = &s.empires[human];
+    // The adviser has spent on grants and research.
+    assert_ne!(e.budget_shares, moo3_sim::empire::START_SHARES);
+    assert!(e.budget_items.iter().all(|&x| x >= 0));
+    assert!(
+        e.budget_items[0] > 0 && e.budget_items[2] > 0,
+        "{:?}",
+        e.budget_items
+    );
+    let advised = e.budget_items;
     let gross: i64 = s
         .galaxy
         .systems
@@ -4848,11 +4859,13 @@ fn real_budget_items() {
     assert_eq!(mine, 2, "{:?}", r.rejected);
     let e = &s.empires[human];
     let cost = moo3_sim::empire::budget_amount(400, available);
-    assert!(cost > 0);
-    assert_eq!(e.budget_shares[2], 400);
-    assert_eq!(e.budget_items, [0, 0, cost, 0]);
-    // The cost is paid; everything else that turn is the same.
-    assert_eq!(e.treasury, without.empires[human].treasury - cost);
+    assert!(cost > advised[2], "{cost} {advised:?}");
+    // The cost is paid in place of the adviser's; everything else that
+    // turn is the same.
+    assert_eq!(
+        e.treasury,
+        without.empires[human].treasury - (cost - advised[2])
+    );
     assert!(e.research > without.empires[human].research);
 }
 

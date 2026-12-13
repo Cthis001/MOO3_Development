@@ -97,12 +97,25 @@ EMPIRE: the colonisation policy starts Off for the player.
 
 ### Against the port
 
-The port's Human empire on galaxy B, after its first turn, has 188 AU of
-taxes, no Orion Senate trade, and nothing in its four budget items; the
-original shows its ledger, budget and senate trade already on turn 1. The
-original works out the turn's economy before the first turn is played, and
-pays 25 AU of senate trade from the start. The port does neither yet. This
-is the next part of 7.4.
+Two causes of the gap were found in the code and fixed (plan 7.4, part
+2; `docs/reverse-engineering/ai.md`, "Making a game" and "The finance
+adviser"):
+
+* Making a game ages the galaxy once, so turn 1 opens with taxes,
+  output, research and senate trade worked out. The port did not.
+* The finance adviser sets the budget when the person's turn opens.
+  The port had no adviser, so a person's budget stayed at its starting
+  shares, which cost nothing.
+
+With both, a Human player on galaxy B (Average difficulty, the original's
+game was Easy) opens turn 1 with 119 AU of taxes, the same in the
+treasury, and a budget of 62 AU of grants to planets, 10 of military
+grants and 31 of additional research, against the original's 140 AU of
+taxes and 77, 33 and 14. Still different: the home world's output
+(different galaxies and difficulty, so not yet comparable figure for
+figure), military maintenance (not in the port), and the 25 AU of senate
+trade (the port's Human empire on galaxy B has no senate seat). Reading
+the original's saves (7.5) will allow a like-for-like check.
 
 ## Saves
 
