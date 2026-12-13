@@ -738,6 +738,8 @@ fn real_computer_empires_order_ships() {
     let install = install.unwrap();
     let g = install.rules().unwrap().game_rules().unwrap();
     assert!(g.military_build.urgency[0] > 0);
+    assert_eq!(g.military_build.border_policy, [1, 0, 1, 2]);
+    assert_eq!(g.military_build.border_shift, [8, 7, 3]);
     assert!(g.military_build.reserve_size[0] > moo3_core::Fixed::ZERO);
     let designs = install.ship_designs().unwrap();
     let config = GalaxyConfig {
@@ -2987,17 +2989,27 @@ fn real_computer_empires_send_messages() {
         .collect();
     let mut s = GameState::with_empires(11, &config, &setups);
     let mut kinds = std::collections::BTreeMap::new();
+    let (mut notes, mut policies) = (0, std::collections::BTreeMap::new());
     for _ in 0..45 {
         let r = s.advance(&[]);
         assert!(r.rejected.is_empty(), "{:?}", r.rejected);
         for (_, c) in &r.applied {
-            if let Command::SendMessage { kind, emphasis, .. } = c {
-                assert!(*emphasis <= 6);
-                *kinds.entry(*kind).or_insert(0) += 1;
+            match c {
+                Command::SendMessage { kind, emphasis, .. } => {
+                    assert!(*emphasis <= 6);
+                    *kinds.entry(*kind).or_insert(0) += 1;
+                }
+                Command::NoteStance { .. } => notes += 1,
+                Command::SetBorderPolicy { policy, .. } => {
+                    *policies.entry(*policy).or_insert(0) += 1
+                }
+                _ => {}
             }
         }
     }
     eprintln!("messages by kind: {kinds:?}");
+    eprintln!("stances noted {notes}, border policies set: {policies:?}");
+    assert!(notes > 0 && !policies.is_empty());
     assert!(kinds.keys().any(|&k| k < 16), "no pronouncement: {kinds:?}");
     assert!(kinds.keys().any(|&k| k >= 16), "no proposal: {kinds:?}");
 }

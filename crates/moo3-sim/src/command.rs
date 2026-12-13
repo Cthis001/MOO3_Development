@@ -222,6 +222,13 @@ pub enum Command {
     /// order 55 for each ship). Refused when the ships there cannot make
     /// it.
     FormTaskForce { star: StarId, mission: u8, size: u8 },
+    /// Set the issuer's border policy towards `empire` (order 32, side
+    /// `+0x30`): 0 quiet front, 1 defensive front, 2 total war, 3, or 4
+    /// none.
+    SetBorderPolicy { empire: EmpireId, policy: u8 },
+    /// The issuer's military notes the stance it sees with `empire`
+    /// (order 31, the military's `+0x1f0` table).
+    NoteStance { empire: EmpireId, stance: u8 },
 }
 
 impl Command {
@@ -261,6 +268,8 @@ impl Command {
             Self::SplitResearch { .. } => 31,
             Self::BuildArea { .. } => 32,
             Self::FormTaskForce { .. } => 33,
+            Self::SetBorderPolicy { .. } => 34,
+            Self::NoteStance { .. } => 35,
         }
     }
 }
@@ -446,6 +455,14 @@ impl CommandBuffer {
                     w.push(*mission);
                     w.push(*size);
                 }
+                Command::SetBorderPolicy { empire, policy } => {
+                    w.extend(empire.0.to_le_bytes());
+                    w.push(*policy);
+                }
+                Command::NoteStance { empire, stance } => {
+                    w.extend(empire.0.to_le_bytes());
+                    w.push(*stance);
+                }
                 Command::RecruitSpy { circle } => w.push(*circle),
                 Command::CancelRecruit { index } => w.push(*index),
                 Command::InsertSpy { spy, target } => {
@@ -620,6 +637,14 @@ impl CommandBuffer {
                     star: StarId(r.u32()?),
                     mission: r.u8()?,
                     size: r.u8()?,
+                },
+                34 => Command::SetBorderPolicy {
+                    empire: EmpireId(r.u32()?),
+                    policy: r.u8()?,
+                },
+                35 => Command::NoteStance {
+                    empire: EmpireId(r.u32()?),
+                    stance: r.u8()?,
                 },
                 32 => Command::BuildArea {
                     star: StarId(r.u32()?),
@@ -904,6 +929,14 @@ mod tests {
             orbit: 3,
             kind: 4,
             at: 1,
+        })
+        .push(Command::SetBorderPolicy {
+            empire: EmpireId(4),
+            policy: 2,
+        })
+        .push(Command::NoteStance {
+            empire: EmpireId(4),
+            stance: 3,
         })
         .push(Command::FormTaskForce {
             star: StarId(6),

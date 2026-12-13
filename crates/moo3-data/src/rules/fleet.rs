@@ -261,6 +261,13 @@ pub struct MilitaryBuild {
     /// and prosperity to holy war): the reserve wanted, in percent of the
     /// deployed ships (`0x95d3a8`, read by `0x686630`).
     pub reserve_size: [Fixed; 5],
+    /// `DefaultBorderPolicy` `Policy` by stance (enforced peace, treaty,
+    /// no treaty, war): 0 quiet front, 1 defensive front, 2 total war
+    /// (`0x95c1c0`, read by `0x686850`).
+    pub border_policy: [i64; 4],
+    /// `BorderPolicyModificationPref` `preference`: keep, raise, lower
+    /// the border policy (`0x95c284`, read by `0x6868a0`).
+    pub border_shift: [i64; 3],
 }
 
 pub const UNREST_FILE: &str = "unrest";
@@ -276,6 +283,16 @@ pub fn load_military_build(set: &RuleSet) -> MilitaryBuild {
     }
     if let Some(row) = table("ShipRatios").and_then(|t| t.rows.first()) {
         for (i, v) in out.ship_ratios.iter_mut().enumerate() {
+            *v = text(row, i).map_or(0, |s| super::diplomacy::atoi(&s));
+        }
+    }
+    if let Some(t) = table("DefaultBorderPolicy") {
+        for (i, row) in t.rows.iter().take(4).enumerate() {
+            out.border_policy[i] = text(row, 0).map_or(0, |s| super::diplomacy::atoi(&s));
+        }
+    }
+    if let Some(row) = table("BorderPolicyModificationPref").and_then(|t| t.rows.first()) {
+        for (i, v) in out.border_shift.iter_mut().enumerate() {
             *v = text(row, i).map_or(0, |s| super::diplomacy::atoi(&s));
         }
     }

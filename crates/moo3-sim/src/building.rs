@@ -317,6 +317,7 @@ mod tests {
                 Fixed::from_int(80),
                 Fixed::from_int(100),
             ],
+            ..Default::default()
         }
     }
 
