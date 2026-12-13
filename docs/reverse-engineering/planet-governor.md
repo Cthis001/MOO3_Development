@@ -282,10 +282,8 @@ in the order. Since pass 99 the governor also fills the planetary queue
 empire knows, with no areas. Planet `+0x178` (slot `0x3c4`), which gates
 it and the scrapping step, is set to 1 when a planet is made (`0x692cd1`,
 `0x692fa3`, `0x6935a2`), comes back from a save as saved, and is changed
-by nothing else found, so the port treats it as always set. The seats are
-left out of the draw (their goals are not scored, and the original prices
-a seat whose goal is 0 at -10). Not ported: the seats'
-goals, the special planet allowances, and goals the port does not score
+by nothing else found, so the port treats it as always set. Since pass 102
+the seats are drawn too (below). Not ported: goals the port does not score
 (a building serving only those is never drawn, as in the original when
 their priority is 0).
 
@@ -403,3 +401,63 @@ military's band exists), the money asked of the empire, fixed amounts
 and pollution clean-up (0 in the port), the spending setting (always 1),
 planet `+0x3c`, and the research building requests. The race for
 terraforming's class test is the owner's.
+
+## Seats and the queue's limits (pass 102)
+
+**The seats' values.** `0x64a7a0` gives the imperial seat 1000 on the
+empire's capital (empire slot 85) when it lacks one, else -1000.
+`0x64a330` gives the system seat -100 unless (names below: the system's
+main planet is the empire's system `+0x1c`; "has" is planet slot 274,
+`0x6a33a0`, which finds a seat in a government area and says a planet has
+`MoblCent` when it is the capital):
+
+* the planet is not in the capital's system (slot 301, `0x6a62c0`: the
+  system byte of `0x694000` against the capital's), or the main planet
+  has no imperial seat, or the planet is the main planet; and
+* the main planet has no system seat, or the planet is not the main one.
+
+Then, with `P` the planet's people (slot 19) and `M` the main planet's:
+
+* when the main planet has the seat (so this is another planet): if the
+  main planet has neither the imperial seat nor `MoblCent`, `P > 5` and
+  `P > 2M`, the value is `(P - 2M) x 300`;
+* otherwise, when the main planet lacks `MoblCent` or this is the main
+  planet: if `P > 5` and (this is the main planet or `P > 2M`), `50 P`,
+  plus 50 when it has a kind-5 building (slot 226) or room for an area
+  (slot 270 with `(0, 0, 1)`), plus 500 when the planet has the
+  imperial seat.
+
+In the scoring, an imperial value above 0 becomes the `ImpeSeat` goal,
+adds to `  DEAGov` when the planet has no government area, and adds to
+the system value when the planet lacks the system seat. A system value
+above 0 becomes the `SystSeat` goal and, with no government area, adds to
+`  DEAGov`. A seat's priority is `1 +` its goal (serving it), or -10 when
+the goal is not above 0 (`0x649020`, `0x9232a8`, `0x9232c0`).
+
+**The queue's limits** (`0x666020`). Besides those already queued, the
+planetary queue (queue 1) drops what the planet has. A `System` building
+(`0x666680`) needs the system's main planet, an `Imperial` one
+(`0x6666d0`) the capital. Then by sort tag: one of the special tags (the
+list at `0x9d8e9c`), or a `Planet` place, needs an allowance (slot 272,
+`0x6a3170`) above the number queued. The allowance is 1 when the planet
+lacks the building, else 0. The exceptions are the bases (`GFightBa`,
+`GDirFBas`, `GMissBas`), which allow `1 -` the planet's `FightBas`,
+`FireBase` or ` MisBase` values (slot 373, `0x6a3790`, over the planet's
+buildings), and the ship yard, which needs no `ShipYard` value and a
+region with a factory area (slot 292, `0x6a41d0`, with 3). With a
+government area on the planet (slot 292 with 5): a system seat needs slot
+275 (`0x6a34d0`: not in the capital's system unless it is the capital),
+and the imperial seat needs the main planet with a system seat.
+
+The main planet is set to the first of the system's planets when the old
+one leaves (`tSystemImp` slot 15, `0x6d9d00`) and moved by slot 14
+(`0x6d9d30`).
+
+**In the port** (`governor::system_seat`, `imperial_seat`, `SeatFacts`,
+the `ImpeSeat` and `SystSeat` goals; `planet_buildings::has`,
+`allowance`, `regions_with`, `BuildingRule::special`; the filters in
+`ai::governor_pick`). The main planet is the one with a seat, else the
+first in orbit order (the port keeps no order of settling), and the
+capital the home system's planet with the imperial seat, else its first.
+Kind-5 buildings (slot 226) are not counted; room for an area is any
+region with a general slot free.

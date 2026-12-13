@@ -96,7 +96,16 @@ pub struct BuildingRule {
     pub planet_tag: bool,
     /// `MinRgPop`: the region needs at least this many people.
     pub min_region_pop: Option<Fixed>,
+    /// The first of its sort tags with a special allowance (the list at
+    /// `0x9d8e9c`, read by `0x6a3170`): bases, the ship yard and a few
+    /// more.
+    pub special: Option<Tag>,
 }
+
+/// The sort tags `0x6a3170` treats apart.
+const SPECIAL_TAGS: [&str; 7] = [
+    "GFightBa", "GDirFBas", "GMissBas", "ShipYard", "ReconFig", "SpaSuper", "AntiFlot",
+];
 
 /// The `DEA…` sort tags and their area codes (`0x667940`).
 const DEA_TAGS: [(&str, u8); 8] = [
@@ -136,6 +145,10 @@ impl BuildingRule {
             system: has("System"),
             imperial: has("Imperial"),
             planet_tag: has("Planet"),
+            special: tags
+                .iter()
+                .copied()
+                .find(|t| SPECIAL_TAGS.iter().any(|n| Tag::new(n) == *t)),
             min_region_pop: values.iter().find(|m| m.tag.trim() == "MinRgPop").and_then(
                 |m| match m.value {
                     moo3_data::modifier::Value::Number(v) => {
@@ -146,6 +159,63 @@ impl BuildingRule {
             ),
         }
     }
+}
+
+/// Whether `planet` has the building `id` (planet slot 274, `0x6a33a0`):
+/// a seat in one of its areas, else on the planet's own list.
+pub fn has(planet: &Planet, id: Tag) -> bool {
+    if id == SYSTEM_SEAT || id == IMPERIAL_SEAT {
+        return planet
+            .body
+            .regions
+            .iter()
+            .any(|r| r.area_buildings.iter().any(|a| a.contains(&id)));
+    }
+    planet.buildings.contains(&id)
+}
+
+/// Regions with an area of `kind` in a general slot (planet slot 292,
+/// `0x6a41d0`).
+pub fn regions_with(planet: &Planet, kind: AreaKind) -> usize {
+    planet
+        .body
+        .regions
+        .iter()
+        .filter(|r| r.areas.0[..2].contains(&Some(kind)))
+        .count()
+}
+
+/// How many more of a planet building `planet` may have (planet slot 272,
+/// `0x6a3170`): one if it has none, except that a base (`GFightBa`,
+/// `GDirFBas`, `GMissBas`) allows one less than the planet's own
+/// buildings' `FightBas`, `FireBase` or `MisBase` values, and a ship yard
+/// needs none built and a region with a factory area.
+pub fn allowance(rules: &ResearchRules, planet: &Planet, a: &AppRule) -> i64 {
+    let id = Tag::new(&a.id);
+    let sum = |tag: &str| {
+        let t = Tag::new(tag);
+        planet
+            .buildings
+            .iter()
+            .flat_map(|&b| values(rules, b))
+            .filter(|e| e.tag == t)
+            .fold(Fixed::ZERO, |acc, e| acc + e.value)
+    };
+    let base = |tag: &str| 1 - sum(tag).trunc();
+    match a.building.special.map(|t| t.0) {
+        Some(t) if t == Tag::new("GFightBa").0 => return base("FightBas"),
+        Some(t) if t == Tag::new("GDirFBas").0 => return base("FireBase"),
+        Some(t) if t == Tag::new("GMissBas").0 => return base("MisBase"),
+        Some(t)
+            if t == Tag::new("ShipYard").0
+                && (sum("ShipYard") != Fixed::ZERO
+                    || regions_with(planet, AreaKind::Industry) == 0) =>
+        {
+            return 0
+        }
+        _ => {}
+    }
+    i64::from(!has(planet, id))
 }
 
 /// What a building costs and the turns it takes (`0x664a70`, any other
@@ -789,6 +859,38 @@ mod tests {
         assert_eq!(place_code(&a, &p, &W, &f), 0x0300_0000);
         assert!(finish(&a, 0x0300_0000, &mut p, &W, &f));
         assert_eq!(p.buildings, vec![Tag::new("Weather")]);
+    }
+
+    #[test]
+    fn a_planet_may_have_one_of_each_and_bases_by_their_values() {
+        let mut lab = app("Lab", 1, Vec::new());
+        lab.building.place = Some(Place::Planet);
+        let mut base = app("MisBase1", 1, vec![entry("MisBase", Combine::Set, 1)]);
+        base.building = BuildingRule::new(&["GMissBas".into(), "Planet".into()], &[]);
+        let mut yard = app("ShipYard", 1, vec![entry("ShipYard", Combine::Set, 1)]);
+        yard.building = BuildingRule::new(&["ShipYard".into(), "Planet".into()], &[]);
+        assert_eq!(base.building.special, Some(Tag::new("GMissBas")));
+        let mut apps = vec![lab.clone(), base.clone(), yard.clone()];
+        apps.sort_by_key(|a| crate::research::map_key(&a.id));
+        let rules = ResearchRules {
+            applications: apps,
+            ..ResearchRules::default()
+        };
+        let mut p = planet(vec![region([None; 3], 6)]);
+        assert_eq!(allowance(&rules, &p, &lab), 1);
+        assert_eq!(allowance(&rules, &p, &base), 1);
+        // A ship yard needs a factory area.
+        assert_eq!(allowance(&rules, &p, &yard), 0);
+        p.body.regions[0].areas.0[0] = Some(AreaKind::Industry);
+        assert_eq!(allowance(&rules, &p, &yard), 1);
+        p.buildings = vec![Tag::new("Lab"), Tag::new("MisBase1"), Tag::new("ShipYard")];
+        assert_eq!(allowance(&rules, &p, &lab), 0);
+        assert_eq!(allowance(&rules, &p, &base), 0);
+        assert_eq!(allowance(&rules, &p, &yard), 0);
+        // Seats are found in the areas.
+        assert!(!has(&p, SYSTEM_SEAT));
+        p.body.regions[0].area_buildings[1].push(SYSTEM_SEAT);
+        assert!(has(&p, SYSTEM_SEAT));
     }
 
     fn collat_rules(size: i64, chance: i64) -> ResearchRules {
