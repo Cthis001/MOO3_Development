@@ -251,6 +251,119 @@ struct Plan<'a> {
 }
 
 impl Plan<'_> {
+    /// Send a task force to defend `star` (`0x62ef00`): one at a star, no
+    /// more than twice what is still needed, that can get there within
+    /// [`LATE`] turns. It gets the duty and the way there.
+    fn try_send(&mut self, f: &mut Force, star: usize, want: Fixed, have: &mut Fixed) -> bool {
+        if f.sent || f.moving || f.strength.div_int(2) > want - *have {
+            return false;
+        }
+        let Some(path) = crate::settling::route(&self.map, self.me, f.next.0 as usize, star) else {
+            return false;
+        };
+        let galaxy = &self.state.galaxy;
+        if path_turns(&self.fleet_rules.travel, galaxy, f.next, &path, f.speed) > LATE {
+            return false;
+        }
+        let target = StarId(star as u32);
+        send(&mut self.out, f.id, duty::DEFEND, target, None, Some(path));
+        *have += f.strength;
+        f.sent = true;
+        true
+    }
+
+    /// One pass of the defense over the threatened systems (`0x62f990`).
+    /// Each wants `ratio` times its threat. Short of it, it sends free
+    /// task forces, then forms new ones (`0x62fde0`). In mode 1, short of
+    /// 1.5 times the threat, it also takes attackers, then the defenders
+    /// of the systems after it (`0x630040`). Mode 1 would first take
+    /// guards (kind 2) from systems under no threat when short of twice
+    /// it (`0x62ff90`); nothing gives that duty in the port.
+    fn defend(
+        &mut self,
+        order: &[usize],
+        threats: &BTreeMap<usize, Fixed>,
+        ratio: Fixed,
+        mode1: bool,
+        forces: &mut Forces<'_>,
+        rng: &mut GameRng,
+    ) {
+        for (i, &star) in order.iter().enumerate() {
+            let threat = threats[&star];
+            let want = threat * ratio;
+            let mut have = forces
+                .defenders
+                .get(&star)
+                .map_or(Fixed::ZERO, |l| arrived(l));
+            if have < want {
+                let mut sent = Vec::new();
+                for f in forces.free.iter_mut() {
+                    if have >= want {
+                        break;
+                    }
+                    if self.try_send(f, star, want, &mut have) {
+                        sent.push(f.clone());
+                    }
+                }
+                forces.defenders.entry(star).or_default().extend(sent);
+                if have < want {
+                    // New task forces, at least a size larger than the
+                    // biggest already defending it.
+                    let smallest = forces
+                        .defenders
+                        .get(&star)
+                        .into_iter()
+                        .flatten()
+                        .map(|f| f.size.saturating_add(1))
+                        .max()
+                        .unwrap_or(0)
+                        .min(5);
+                    if let Some((source, path)) = self.yard_for(star) {
+                        self.form(
+                            star,
+                            duty::DEFEND,
+                            None,
+                            want,
+                            &mut have,
+                            smallest,
+                            source,
+                            &path,
+                            rng,
+                        );
+                    }
+                }
+            }
+            let short = threat * Fixed::from_ratio(3, 2).unwrap_or(Fixed::ONE);
+            if !mode1 || have >= short {
+                continue;
+            }
+            let mut sent = Vec::new();
+            for list in forces.attackers.values_mut() {
+                if have >= short {
+                    break;
+                }
+                for (f, _) in list.iter_mut() {
+                    if self.try_send(f, star, short, &mut have) {
+                        sent.push(f.clone());
+                    }
+                }
+                list.retain(|(f, _)| !f.sent);
+            }
+            forces.attackers.retain(|_, l| !l.is_empty());
+            for other in &order[i + 1..] {
+                if let Some(list) = forces.defenders.get_mut(other) {
+                    for f in list.iter_mut() {
+                        if self.try_send(f, star, short, &mut have) {
+                            sent.push(f.clone());
+                        }
+                    }
+                    list.retain(|f| !f.sent);
+                }
+            }
+            forces.defenders.entry(star).or_default().extend(sent);
+        }
+    }
+
     /// Troop transports for the systems it attacks (`0x6319c0`). What its
     /// ships can carry (empire slots `0x248`, its task forces, and
     /// `0x24c`, its free ships) is shared out evenly, over at least four
@@ -790,11 +903,6 @@ pub fn deploy(state: &GameState, me: EmpireId, rng: &mut GameRng) -> Vec<Command
             order.insert(0, h);
         }
     }
-    let arrived = |list: &[Force]| {
-        list.iter()
-            .filter(|f| f.eta <= 0)
-            .fold(Fixed::ZERO, |a, f| a + f.strength)
-    };
     // Defenders a system can spare go free (`0x62eae0`).
     for &star in &order {
         let Some(list) = defenders.get_mut(&star) else {
@@ -909,61 +1017,12 @@ pub fn deploy(state: &GameState, me: EmpireId, rng: &mut GameRng) -> Vec<Command
             .checked_div(threat)
             .unwrap_or(high)
             .clamp(low, high);
-        for &star in &order {
-            let target = StarId(star as u32);
-            let want = threats[&star] * ratio;
-            let mut have = defenders.get(&star).map_or(Fixed::ZERO, |l| arrived(l));
-            if have >= want {
-                continue;
-            }
-            // Free task forces first (`0x62ef00`).
-            for f in free.iter_mut() {
-                if have >= want {
-                    break;
-                }
-                if f.sent || f.moving || f.strength.div_int(2) > want - have {
-                    continue;
-                }
-                let Some(path) = crate::settling::route(&plan.map, me, f.next.0 as usize, star)
-                else {
-                    continue;
-                };
-                if path_turns(costs, galaxy, f.next, &path, f.speed) > LATE {
-                    continue;
-                }
-                send(&mut plan.out, f.id, duty::DEFEND, target, None, Some(path));
-                have += f.strength;
-                f.sent = true;
-                defenders.entry(star).or_default().push(f.clone());
-            }
-            if have >= want {
-                continue;
-            }
-            // Then new task forces, at least a size larger than the
-            // biggest already defending it (`0x62fde0`).
-            let smallest = defenders
-                .get(&star)
-                .into_iter()
-                .flatten()
-                .map(|f| f.size.saturating_add(1))
-                .max()
-                .unwrap_or(0)
-                .min(5);
-            let Some((source, path)) = plan.yard_for(star) else {
-                continue;
-            };
-            plan.form(
-                star,
-                duty::DEFEND,
-                None,
-                want,
-                &mut have,
-                smallest,
-                source,
-                &path,
-                rng,
-            );
-        }
+        let mut forces = Forces {
+            free: &mut free,
+            defenders: &mut defenders,
+            attackers: &mut attackers,
+        };
+        plan.defend(&order, &threats, ratio, true, &mut forces, rng);
     }
     // The New Orions only defend.
     if me.0 == 0 {
@@ -1017,7 +1076,7 @@ pub fn deploy(state: &GameState, me: EmpireId, rng: &mut GameRng) -> Vec<Command
         };
         let mut sent = false;
         for i in list {
-            let f = &free[i];
+            let f = &mut free[i];
             let path = if star == target {
                 None
             } else {
@@ -1034,6 +1093,7 @@ pub fn deploy(state: &GameState, me: EmpireId, rng: &mut GameRng) -> Vec<Command
                 Some(against),
                 path,
             );
+            f.sent = true;
             sent = true;
         }
         if sent {
@@ -1042,7 +1102,41 @@ pub fn deploy(state: &GameState, me: EmpireId, rng: &mut GameRng) -> Vec<Command
     }
     // Troops for the systems under attack (`0x6319c0`).
     plan.invasions(&targeted);
+    // The defense again, for three times each threat (`0x62f990` mode
+    // 0).
+    if threat > Fixed::ZERO {
+        let mut forces = Forces {
+            free: &mut free,
+            defenders: &mut defenders,
+            attackers: &mut attackers,
+        };
+        plan.defend(
+            &order,
+            &threats,
+            Fixed::from_int(3),
+            false,
+            &mut forces,
+            rng,
+        );
+    }
     plan.out
+}
+
+/// Hull points of the task forces in `list` that were there when the
+/// turn's deployment began.
+fn arrived(list: &[Force]) -> Fixed {
+    list.iter()
+        .filter(|f| f.eta <= 0 && !f.sent)
+        .fold(Fixed::ZERO, |a, f| a + f.strength)
+}
+
+/// The empire's warship task forces as the deployment sorts them: free,
+/// defending each threatened system (with those sent this turn), and
+/// attacking each star.
+struct Forces<'a> {
+    free: &'a mut Vec<Force>,
+    defenders: &'a mut BTreeMap<usize, Vec<Force>>,
+    attackers: &'a mut BTreeMap<usize, Vec<(Force, Option<EmpireId>)>>,
 }
 
 /// Order 73 for a task force, then its new route (order 64), if any.

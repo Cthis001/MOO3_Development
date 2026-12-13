@@ -559,13 +559,32 @@ While it is less than the want, the military acts in two steps.
    taken. A task force that is taken gets its duty and route, and its
    strength comes off the reserve.
 
-Mode 1 (this call) also pulls guards from systems that are not
-threatened when the defense is under twice the threat (`0x62ff90`). When
-it is under 1.5 times the threat, it pulls attackers and then defenders
-of later systems (`0x630040`). Neither exists in the port yet. The New
-Orions stop after this call, and their idle task forces get order 79.
-Other empires go on to attack, garrison, and run `0x62f990` again in
-mode 0 with a ratio of 3.
+**Mode 1** (this call) also takes task forces from elsewhere, after the
+free ones and the new ones (pass 75):
+
+* **Guards.** When the defense is under twice the threat, it takes
+  guards (duty kind 2) from systems under no threat (`0x62ff90`). Nothing
+  gives that duty in the port, so it finds none.
+* **Attackers and later defenders.** When the defense is under 1.5 times
+  the threat, it takes attackers (`0x630040`), by target star, each by
+  the same rules as a free task force (`0x62ef00`). Then it takes the
+  defenders of the systems after this one in the list.
+* **Where they go.** Those taken get the defending duty, and leave the
+  lists they came from.
+
+The New Orions stop after this call, and their idle task forces get
+order 79. Other empires go on to attack and send troops.
+
+**Mode 0** comes last, when there are threats. It runs the defense again
+with a ratio of 3:
+
+* each system wants three times its threat;
+* it counts only the defenders it had when the turn began, not those
+  sent or formed this turn;
+* short of that, it sends what is still free and forms new task forces
+  from what is left of the reserve.
+
+**In the port** both passes are `Plan::defend`. Order 79 is not ported.
 
 **Releases before the defense.** After the gather, each threatened
 system that has more defenders there than its threat releases what it
@@ -647,10 +666,9 @@ along (not ported: the port leaves transports out of the military's
 task forces). Those for which no target is found get order 79, and so
 do the transports left. The port does not send order 79.
 
-**Then** come the troops for the attacks (below). The rest is not
-ported: the defense runs again in mode 0 with a ratio of 3 when there
-are threats, and at the end task forces flagged at `+0x2c` get order
-79.
+**Then** come the troops for the attacks (below), and the defense again
+in mode 0 (above). At the end, task forces flagged at `+0x2c` get order
+79 (not ported).
 
 ## Troops for the attacks (the military, pass 74)
 
