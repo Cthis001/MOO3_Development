@@ -120,22 +120,45 @@ pub trait Painter {
 /// What to change when laying a layout out: rects to leave out (with
 /// everything inside them; `name#n` for the n-th of several alike, or
 /// `name@x,y` for the one of that name at that place in its parent), texts
-/// to put in rects (by rect name, or `name@x,y`; a rect's second text hook
+/// to put in rects (by rect name, `name@x,y` or `parent/name@x,y`; a
+/// rect's second text hook
 /// goes by `name#2`, and so on), numbers for texts
-/// with a `%value%` in them (by the whole text), and rects to move (by
-/// name, with everything inside them), as a slider's thumb moves.
+/// with a `%value%` in them (by the whole text), rects to move (by
+/// name or `name@x,y`, with everything inside them), as a slider's thumb
+/// moves, the
+/// picture a rect's `BINFODSP` shows when the game sets it at run time,
+/// and the chosen button of a radio group (by the group rect's name,
+/// counting its buttons from 0 in name order).
 #[derive(Debug, Clone, Default)]
 pub struct View {
     pub hide: Vec<String>,
     pub texts: std::collections::BTreeMap<String, String>,
     pub values: std::collections::BTreeMap<String, String>,
     pub shift: std::collections::BTreeMap<String, [f32; 2]>,
+    pub pictures: std::collections::BTreeMap<String, String>,
+    pub radio: std::collections::BTreeMap<String, usize>,
+}
+
+/// A radio group's buttons (`SMVALBTN` rects) in name order.
+pub fn radio_buttons<'a>(layout: &'a Layout, group: &Node) -> Vec<&'a Node> {
+    let mut buttons: Vec<&Node> = layout
+        .children(group)
+        .into_iter()
+        .filter(|c| layout.hooks(c).iter().any(|h| h.class.text() == "SMVALBTN"))
+        .collect();
+    buttons.sort_by_key(|b| b.name.text());
+    buttons
 }
 
 /// Where a rect goes: its place in its parent, moved by the view.
 fn place_of(rect: &Node, name: &str, origin: [f32; 2], view: &View) -> [f32; 2] {
     let pos = rect.position().unwrap_or_default();
-    let d = view.shift.get(name).copied().unwrap_or_default();
+    let d = view
+        .shift
+        .get(&format!("{name}@{},{}", pos[0], pos[1]))
+        .or_else(|| view.shift.get(name))
+        .copied()
+        .unwrap_or_default();
     [origin[0] + pos[0] + d[0], origin[1] + pos[1] + d[1]]
 }
 
@@ -280,7 +303,7 @@ fn hidden(layout: &Layout, rect: &Node, name: &str, view: &View) -> bool {
 
 fn place(
     layout: &Layout,
-    rect: &Node,
+    (rect, parent): (&Node, &str),
     origin: [f32; 2],
     view: &View,
     paint: &mut dyn Painter,
@@ -303,11 +326,46 @@ fn place(
     for hook in layout.hooks(rect) {
         let class = hook.class.text();
         let class = class.as_str();
-        if STRETCHED.contains(&class) || ICONS.contains(&class) {
-            let Some(image) = picture_name(hook).and_then(|n| paint.picture(n)) else {
+        if class == "SMRBHOOK" {
+            // A radio group: its picture holds four frames, off and on
+            // first; each button gets one at its corner.
+            let Some(strip) = picture_name(hook).and_then(|n| paint.picture(n)) else {
                 continue;
             };
-            if size[0] <= 0.0 || size[1] <= 0.0 || ICONS.contains(&class) {
+            let h = strip.height / 4;
+            let chosen = view.radio.get(&name).copied();
+            for (i, b) in radio_buttons(layout, rect).into_iter().enumerate() {
+                let frame = u32::from(chosen == Some(i));
+                let p = b.position().unwrap_or_default();
+                out.push(Placed::at(
+                    strip.crop(0, frame * h, strip.width, h),
+                    [at[0] + p[0], at[1] + p[1]],
+                ));
+            }
+        } else if class == "SPCBKI32" {
+            // A spinner's step button: four frames (normal, lit, pressed,
+            // greyed) stacked; it shows the first.
+            let Some(strip) = picture_name(hook).and_then(|n| paint.picture(n)) else {
+                continue;
+            };
+            let h = strip.height / 4;
+            out.push(Placed::at(strip.crop(0, 0, strip.width, h), at));
+        } else if STRETCHED.contains(&class) || ICONS.contains(&class) {
+            let set = ICONS
+                .contains(&class)
+                .then(|| view.pictures.get(&name))
+                .flatten();
+            let Some(image) = set
+                .map(String::as_str)
+                .or_else(|| picture_name(hook))
+                .and_then(|n| paint.picture(n))
+            else {
+                continue;
+            };
+            // A picture the game sets at run time fills its rect.
+            if set.is_some() && size[0] > 0.0 && size[1] > 0.0 {
+                out.push(Placed { image, at, size });
+            } else if size[0] <= 0.0 || size[1] <= 0.0 || ICONS.contains(&class) {
                 out.push(Placed::at(image, at));
             } else if class == "SMSTTILE" {
                 out.extend(Placed::nine_slice(&image, at, size));
@@ -332,9 +390,11 @@ fn place(
             };
             // A rect named like others is told apart by its place.
             let placed = format!("{name}@{},{}{suffix}", pos[0], pos[1]);
+            // Unnamed rects can also go by their parent: `parent/@x,y`.
             let text = view
                 .texts
-                .get(&placed)
+                .get(&format!("{parent}/{placed}"))
+                .or_else(|| view.texts.get(&placed))
                 .or_else(|| view.texts.get(&format!("{name}{suffix}")));
             let words = match text {
                 Some(w) => {
@@ -357,7 +417,7 @@ fn place(
         }
     }
     for child in layout.children(rect) {
-        place(layout, child, at, view, paint, out);
+        place(layout, (child, &name), at, view, paint, out);
     }
 }
 
@@ -385,7 +445,9 @@ impl Area {
 }
 
 /// Hooks that make a rect react to clicks.
-const CLICKABLE: &[&str] = &["SMRTAPTR", "CALBKATO", "CALBKI32", "SMVALBTN", "TMADJBTN"];
+const CLICKABLE: &[&str] = &[
+    "SMRTAPTR", "CALBKATO", "CALBKI32", "SMVALBTN", "TMADJBTN", "SPCBKI32",
+];
 
 fn collect(layout: &Layout, rect: &Node, origin: [f32; 2], view: &View, out: &mut Vec<Area>) {
     let name = rect.name.text();
@@ -404,7 +466,12 @@ fn collect(layout: &Layout, rect: &Node, origin: [f32; 2], view: &View, out: &mu
     for hook in layout.hooks(rect) {
         let class = hook.class.text();
         if class == "SMRTAPTR" {
-            area.opens = picture_name(hook).map(str::to_owned);
+            // Its button picture, then the layout it opens (field 6) and
+            // the rect that layout goes into.
+            area.opens = match hook.values.get(6) {
+                Some(Value::Str(t)) if !t.is_empty() => Some(t.clone()),
+                _ => None,
+            };
         }
         area.clickable |= CLICKABLE.contains(&class.as_str());
     }
@@ -467,7 +534,7 @@ pub fn lay_out(
 ) -> Vec<Placed> {
     let mut out = Vec::new();
     for root in layout.roots() {
-        place(layout, root, origin, view, paint, &mut out);
+        place(layout, (root, ""), origin, view, paint, &mut out);
     }
     out
 }
@@ -500,7 +567,7 @@ pub fn lay_out_rect(
     let pos = rect.position().unwrap_or_default();
     let d = view.shift.get(name).copied().unwrap_or_default();
     let parent = [at[0] - pos[0] - d[0], at[1] - pos[1] - d[1]];
-    place(layout, rect, parent, view, paint, &mut out);
+    place(layout, (rect, ""), parent, view, paint, &mut out);
     out
 }
 
@@ -655,7 +722,11 @@ mod tests {
                 Value::U32(2),
                 Value::U32(20),
                 Value::U32(0),
+                Value::U8(1),
+                Value::Strs(vec!["but_other".into()]),
+                Value::Tag(Tag(*b"\0\0\0\0\0\0\0\0")),
                 Value::Str("Other".into()),
+                Value::Str("Dest".into()),
             ],
         });
         layout.nodes[3].values[2] = Value::U32(30);
@@ -746,5 +817,52 @@ mod tests {
             lay_out(&panel("OK", 0xa2), [0.0, 0.0], &view, &mut Fake).len(),
             1
         );
+    }
+
+    #[test]
+    fn radio_groups_light_the_chosen_button() {
+        // A group with two buttons, named out of their order.
+        let mut group = rect(1, [2, 0, 0, 0, 10], [10.0, 10.0], [100.0, 60.0]);
+        group.name = tag("Group");
+        let mut b = rect(2, [0, 1, 0, 3, 20], [5.0, 30.0], [80.0, 15.0]);
+        b.name = tag("Btn2");
+        let mut a = rect(3, [0, 1, 2, 0, 30], [5.0, 5.0], [80.0, 15.0]);
+        a.name = tag("Btn1");
+        let layout = Layout {
+            name: "Radios".into(),
+            flags: 0,
+            nodes: vec![
+                group,
+                hook(10, 1, 0, "SMRBHOOK", Value::Strs(vec!["radio".into()])),
+                b,
+                hook(20, 2, 0, "SMVALBTN", Value::U32(0)),
+                a,
+                hook(30, 3, 0, "SMVALBTN", Value::U32(0)),
+            ],
+        };
+        let names: Vec<String> = radio_buttons(&layout, &layout.nodes[0])
+            .iter()
+            .map(|n| n.name.text())
+            .collect();
+        assert_eq!(names, ["Btn1", "Btn2"]);
+        struct Strip;
+        impl Painter for Strip {
+            fn picture(&mut self, name: &str) -> Option<Image> {
+                // Four 2-high frames, each filled with its number.
+                (name == "radio").then(|| Image {
+                    width: 1,
+                    height: 8,
+                    rgba: (0..8u8).flat_map(|y| [y / 2; 4]).collect(),
+                })
+            }
+            fn text(&mut self, _: &str, _: &TextStyle) -> Option<Image> {
+                None
+            }
+        }
+        let mut view = View::default();
+        view.radio.insert("Group".into(), 1);
+        let placed = lay_out(&layout, [0.0, 0.0], &view, &mut Strip);
+        let frames: Vec<([f32; 2], u8)> = placed.iter().map(|p| (p.at, p.image.rgba[0])).collect();
+        assert_eq!(frames, [([15.0, 15.0], 0), ([15.0, 40.0], 1)]);
     }
 }
