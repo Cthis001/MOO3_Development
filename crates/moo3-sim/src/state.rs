@@ -1242,7 +1242,8 @@ impl GameState {
                 | Command::SetBorderPolicy { .. }
                 | Command::NoteStance { .. }
                 | Command::SetDuty { .. }
-                | Command::FormTaskForceFor { .. },
+                | Command::FormTaskForceFor { .. }
+                | Command::FormTransport { .. },
             ) => Err(Rejection::NotAllowed),
             (
                 Issuer::Empire(id),
@@ -1314,6 +1315,62 @@ impl GameState {
                     ))
                 })?;
                 let tf = &mut self.fleets.task_forces[new.0 as usize];
+                tf.duty = Some(crate::fleet::Duty {
+                    kind: *kind,
+                    target: *target,
+                    against: *against,
+                });
+                tf.route = route.clone();
+                Ok(())
+            }
+            (
+                Issuer::Empire(id),
+                Command::FormTransport {
+                    star,
+                    units,
+                    kind,
+                    target,
+                    against,
+                    route,
+                },
+            ) => {
+                let stars = self.galaxy.stars.len();
+                if let Some(s) = std::iter::once(target)
+                    .chain(route.iter())
+                    .find(|s| s.0 as usize >= stars)
+                {
+                    return Err(Rejection::Invalid(format!("no star {}", s.0)));
+                }
+                let rules = self
+                    .fleet_rules
+                    .clone()
+                    .ok_or_else(|| Rejection::Invalid("no fleet rules loaded".into()))?;
+                let empire = self.empire(id).ok_or(Rejection::NoSuchIssuer)?;
+                let designs = empire.designs.clone();
+                // The units must all be there before any ship moves.
+                crate::ground::take_from_pool(&mut empire.troop_pool.clone(), units)
+                    .map_err(Rejection::Invalid)?;
+                let new = crate::fleet::form_transport(
+                    &rules.task_forces,
+                    &mut self.fleets,
+                    id,
+                    &designs,
+                    *star,
+                    units.len() as i64,
+                )
+                .ok_or_else(|| {
+                    Rejection::Invalid(format!(
+                        "the ships at star {} cannot carry {} units",
+                        star.0,
+                        units.len()
+                    ))
+                })?;
+                let empire = self.empire_mut(id).ok_or(Rejection::NoSuchIssuer)?;
+                let units = crate::ground::take_from_pool(&mut empire.troop_pool, units)
+                    .map_err(Rejection::Invalid)?;
+                let tf = &mut self.fleets.task_forces[new.0 as usize];
+                tf.troops
+                    .push(crate::ground::GroundForce { empire: id, units });
                 tf.duty = Some(crate::fleet::Duty {
                     kind: *kind,
                     target: *target,

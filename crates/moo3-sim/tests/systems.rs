@@ -3212,7 +3212,8 @@ fn real_computer_empires_defend_their_systems() {
 }
 
 /// Computer empires send their warships against each other's systems
-/// (`0x630b10`, `0x630560`).
+/// (`0x630b10`, `0x630560`), and troop transports after them
+/// (`0x6319c0`).
 #[test]
 fn real_computer_empires_attack() {
     use moo3_sim::{
@@ -3241,7 +3242,7 @@ fn real_computer_empires_attack() {
         })
         .collect();
     let mut s = GameState::with_empires(13, &config, &setups);
-    let (mut formed, mut sent) = (0, 0);
+    let (mut formed, mut sent, mut transports) = (0, 0, 0);
     for turn in 0..60 {
         // They are all at war from turn 20 (pass 69 sends no
         // declarations of war yet).
@@ -3271,10 +3272,15 @@ fn real_computer_empires_attack() {
                     assert!(against.is_some());
                     sent += 1;
                 }
+                Command::FormTransport { units, .. } => {
+                    assert!(!units.is_empty());
+                    transports += 1;
+                }
                 _ => {}
             }
         }
     }
-    eprintln!("attack task forces formed {formed}, sent {sent}");
+    eprintln!("attack task forces formed {formed}, sent {sent}; transports {transports}");
     assert!(formed > 0, "no attack");
+    assert!(transports > 0, "no troops sent");
 }

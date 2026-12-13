@@ -1233,6 +1233,178 @@ pub fn place_force(
     planet.troops.push(force);
 }
 
+/// Units in a formation of experience row `quality` and `level`
+/// (division 0, corps 1, army 2): `GCArmySize` (`0x58f820`), 0 out of
+/// range.
+pub fn formation_size(rules: &moo3_data::rules::GroundRules, quality: usize, level: usize) -> i64 {
+    rules.formations.get(quality).map_or(0, |f| match level {
+        0 => f.division,
+        1 => f.corps,
+        2 => f.army,
+        _ => 0,
+    })
+}
+
+/// Unit types a formation can be built around: infantry to battleoids.
+const FORMATION_TYPES: usize = 5;
+
+/// An army a computer empire puts together from its troop pool for a
+/// formation `level` (the army builder `0x590ab0`, `0x592dc0` in mode 2,
+/// `0x592840` and `0x5911b0`): the indexes of its units in `pool`. Units
+/// still regrouping and those in `skip` are left out. `None` when no
+/// formation of that level can be made.
+///
+/// For each unit type from battleoids down to infantry, first at
+/// experience row 1 and then row 0, a formation can be built when the
+/// units of the type at that row or above are at least half its size
+/// (rounded up). The first that can is filled: half its size from the
+/// type's least experienced units at the row or above, then the rest of
+/// the type, experienced before recruits, up to its size; then other
+/// combat units (by experience, then type) at the row or above, up to a
+/// third of its size; then support units (class 10 and up), a type at a
+/// time, up to the square of the level plus one. It must hold at least
+/// half its size at the row or above, at most its size in combat units,
+/// at most a third of it in combat units of other types, and at most the
+/// square of the level plus one in support units.
+pub fn build_army(
+    rules: &moo3_data::rules::GroundRules,
+    pool: &[Option<Trooper>],
+    skip: &[u32],
+    level: usize,
+) -> Option<Vec<u32>> {
+    #[derive(Clone, Copy)]
+    struct Unit {
+        index: u32,
+        kind: usize,
+        level: usize,
+        support: bool,
+    }
+    let class = |kind: usize| class_cell(rules, "UnitTypes", kind);
+    let free: Vec<Unit> = pool
+        .iter()
+        .enumerate()
+        .filter_map(|(i, u)| {
+            let u = u.as_ref()?;
+            let index = i as u32;
+            (u.regroup == 0 && !skip.contains(&index)).then(|| Unit {
+                index,
+                kind: u.rows.kind,
+                level: u.rows.level,
+                support: class(u.rows.kind) >= NON_COMBAT_CLASS,
+            })
+        })
+        .collect();
+    // How big a formation each type can make at each row (`0x5924b0`).
+    let rows = rules.levels().len().min(6);
+    let mut at_or_above = [[0i64; 6]; FORMATION_TYPES];
+    for u in &free {
+        if u.kind < FORMATION_TYPES && u.level < rows {
+            at_or_above[u.kind][u.level] += 1;
+        }
+    }
+    for counts in &mut at_or_above {
+        for q in (0..rows.saturating_sub(1)).rev() {
+            counts[q] += counts[q + 1];
+        }
+    }
+    let can = |t: usize, q: usize| {
+        q < rows
+            && (0..3).any(|l| {
+                let size = formation_size(rules, q, l);
+                l >= level && size - size / 2 <= at_or_above[t][q]
+            })
+    };
+    let (kind, quality) = [1usize, 0]
+        .into_iter()
+        .flat_map(|q| [4usize, 3, 2, 1, 0].map(|t| (t, q)))
+        .find(|&(t, q)| can(t, q))?;
+    // Fill it (`0x592840`).
+    let size = formation_size(rules, quality, level);
+    let mut left = free.clone();
+    let mut army: Vec<Unit> = Vec::new();
+    let take = |u: Unit, left: &mut Vec<Unit>, army: &mut Vec<Unit>| {
+        left.retain(|x| x.index != u.index);
+        army.push(u);
+    };
+    let others: Vec<Unit> = {
+        let mut v: Vec<Unit> = free
+            .iter()
+            .filter(|u| u.kind != kind && !u.support)
+            .copied()
+            .collect();
+        v.sort_by_key(|u| (u.level, u.kind));
+        v
+    };
+    let mut supports: Vec<Unit> = free
+        .iter()
+        .filter(|u| u.kind != kind && u.support)
+        .copied()
+        .collect();
+    let mut support_kinds: Vec<usize> = Vec::new();
+    for u in &supports {
+        if !support_kinds.contains(&u.kind) {
+            support_kinds.push(u.kind);
+        }
+    }
+    let of_kind = |left: &[Unit]| {
+        let mut v: Vec<Unit> = left.iter().filter(|u| u.kind == kind).copied().collect();
+        v.sort_by_key(|u| u.level);
+        v
+    };
+    let half = size - size / 2;
+    let mut n = 0;
+    for u in of_kind(&left) {
+        if n >= half {
+            break;
+        }
+        if u.level >= quality {
+            take(u, &mut left, &mut army);
+            n += 1;
+        }
+    }
+    let rest = of_kind(&left);
+    if army.len() as i64 != size {
+        for veteran in [true, false] {
+            for &u in &rest {
+                if army.len() as i64 >= size {
+                    break;
+                }
+                if (u.level != 0) == veteran {
+                    take(u, &mut left, &mut army);
+                }
+            }
+        }
+        let mut budget = size / 3;
+        for &u in &others {
+            if budget <= 0 || army.len() as i64 >= size {
+                break;
+            }
+            if u.level >= quality {
+                take(u, &mut left, &mut army);
+                budget -= 1;
+            }
+        }
+        let cap = ((level + 1) * (level + 1)) as i64;
+        let mut added = 0;
+        let mut k = 0;
+        while added < cap && !supports.is_empty() {
+            if let Some(pos) = supports.iter().position(|u| u.kind == support_kinds[k]) {
+                let u = supports.remove(pos);
+                take(u, &mut left, &mut army);
+                added += 1;
+            }
+            k = (k + 1) % support_kinds.len();
+        }
+    }
+    // Check it (`0x5911b0`).
+    let count = |f: &dyn Fn(&Unit) -> bool| army.iter().filter(|u| f(u)).count() as i64;
+    let ok = count(&|u| u.level >= quality) >= size / 2
+        && count(&|u| !u.support) <= size
+        && count(&|u| !u.support && u.kind != kind) <= size / 3
+        && count(&|u| u.support) <= ((level + 1) * (level + 1)) as i64;
+    ok.then(|| army.iter().map(|u| u.index).collect())
+}
+
 /// Turns a unit waits after its force breaks up (`0x59f8d0`).
 pub const REGROUP_TURNS: u8 = 5;
 
@@ -2595,6 +2767,68 @@ mod tests {
         regroup_pool(&mut pool);
         assert_eq!(pool[3].unwrap().regroup, 0);
         assert_eq!(pool[0].unwrap().regroup, REGROUP_TURNS - 2);
+    }
+
+    #[test]
+    fn armies_are_built_around_one_type() {
+        use moo3_data::rules::ground::{stat, FormationSize, GroundRow, GroundTable};
+        // Unit type 9 supports (class 10); the others fight.
+        let mut types = vec![GroundRow::default(); 10];
+        types[9].stats[stat::CLASS] = 10.0;
+        let size = |n| FormationSize {
+            level: String::new(),
+            division: n,
+            corps: 2 * n,
+            army: 3 * n,
+        };
+        let rules = moo3_data::rules::GroundRules {
+            tables: vec![
+                GroundTable {
+                    name: "UnitTypes".into(),
+                    rows: types,
+                },
+                GroundTable {
+                    name: "UnitLevels".into(),
+                    rows: vec![GroundRow::default(); 3],
+                },
+            ],
+            formations: vec![size(4), size(4), size(4)],
+            ..Default::default()
+        };
+        let unit = |kind, level| {
+            Some(Trooper {
+                rows: UnitRows {
+                    kind,
+                    level,
+                    ..Default::default()
+                },
+                ..Default::default()
+            })
+        };
+        // Infantry 0 to 5 (four seasoned), armor 6, supports 7 and 8,
+        // a battleoid 9.
+        let pool = vec![
+            unit(0, 1),
+            unit(0, 1),
+            unit(0, 1),
+            unit(0, 1),
+            unit(0, 0),
+            unit(0, 0),
+            unit(3, 2),
+            unit(9, 0),
+            unit(9, 0),
+            unit(4, 0),
+        ];
+        // A seasoned infantry division and one support unit.
+        assert_eq!(build_army(&rules, &pool, &[], 0), Some(vec![0, 1, 2, 3, 7]));
+        // With three of the seasoned ones taken: a recruit division, the
+        // seasoned one, a battleoid and a support unit.
+        assert_eq!(
+            build_army(&rules, &pool, &[0, 1, 2], 0),
+            Some(vec![4, 5, 3, 9, 7])
+        );
+        // Not enough for a corps of 8.
+        assert_eq!(build_army(&rules, &pool, &[0, 1, 2, 3], 1), None);
     }
 
     #[test]

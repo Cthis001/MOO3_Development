@@ -252,6 +252,19 @@ pub enum Command {
         against: Option<EmpireId>,
         route: Vec<StarId>,
     },
+    /// Form a transport task force at `star` (the military AI's
+    /// `0x5a11c0` with an army, `0x5a3190`, `0x5a27d0`), put `units` from
+    /// the issuer's troop pool aboard as one force, give it a duty
+    /// towards `target` and send it along `route`, as
+    /// [`Command::FormTaskForceFor`] does.
+    FormTransport {
+        star: StarId,
+        units: Vec<u32>,
+        kind: u8,
+        target: StarId,
+        against: Option<EmpireId>,
+        route: Vec<StarId>,
+    },
 }
 
 impl Command {
@@ -295,6 +308,7 @@ impl Command {
             Self::NoteStance { .. } => 35,
             Self::SetDuty { .. } => 36,
             Self::FormTaskForceFor { .. } => 37,
+            Self::FormTransport { .. } => 38,
         }
     }
 }
@@ -519,6 +533,24 @@ impl CommandBuffer {
                         w.extend(s.0.to_le_bytes());
                     }
                 }
+                Command::FormTransport {
+                    star,
+                    units,
+                    kind,
+                    target,
+                    against,
+                    route,
+                } => {
+                    w.extend(star.0.to_le_bytes());
+                    put_units(&mut w, units);
+                    w.push(*kind);
+                    w.extend(target.0.to_le_bytes());
+                    put_empire(&mut w, *against);
+                    w.extend((route.len() as u32).to_le_bytes());
+                    for s in route {
+                        w.extend(s.0.to_le_bytes());
+                    }
+                }
                 Command::RecruitSpy { circle } => w.push(*circle),
                 Command::CancelRecruit { index } => w.push(*index),
                 Command::InsertSpy { spy, target } => {
@@ -724,6 +756,26 @@ impl CommandBuffer {
                         star,
                         mission,
                         size,
+                        kind,
+                        target,
+                        against,
+                        route,
+                    }
+                }
+                38 => {
+                    let star = StarId(r.u32()?);
+                    let units = r.units()?;
+                    let kind = r.u8()?;
+                    let target = StarId(r.u32()?);
+                    let against = r.empire()?;
+                    let n = r.u32()?;
+                    let mut route = Vec::new();
+                    for _ in 0..n {
+                        route.push(StarId(r.u32()?));
+                    }
+                    Command::FormTransport {
+                        star,
+                        units,
                         kind,
                         target,
                         against,
@@ -1057,6 +1109,14 @@ mod tests {
             target: StarId(8),
             against: Some(EmpireId(3)),
             route: vec![StarId(7), StarId(8)],
+        })
+        .push(Command::FormTransport {
+            star: StarId(6),
+            units: vec![4, 1, 9],
+            kind: 5,
+            target: StarId(8),
+            against: None,
+            route: vec![StarId(8)],
         });
         b
     }

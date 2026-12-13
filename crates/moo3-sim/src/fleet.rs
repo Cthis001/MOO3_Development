@@ -621,8 +621,8 @@ impl Builder<'_> {
 /// size's least and most ships to fill, and how many of those extra ships
 /// must fit the mission. `None` when the pool cannot make the task force.
 ///
-/// Transport task forces (mission 5) take a separate path in the original
-/// (`0x5a3190`), not ported yet: they get `None`.
+/// Transport task forces (mission 5) take a separate path
+/// ([`build_transport`]): they get `None` here.
 pub fn build(
     rules: &TaskForceRules,
     designs: &[Design],
@@ -751,6 +751,80 @@ pub fn build(
     Some(bld.rings)
 }
 
+/// The ship mission of transports (design `+0x48`).
+pub const TRANSPORT_SHIP: u32 = 7;
+
+/// Fill a transport task force for `troops` ground units from `pool`
+/// (`0x5a3190`), taking the ships it uses out of `pool`. `None` when the
+/// pool's ships cannot carry them all (their `TrpCap`, counted over every
+/// ship in the pool), when the transports among them cannot, when no size
+/// has room for the transports with its escorts and pickets, or when there
+/// are not enough of those.
+///
+/// Transports go in the core, last in the pool first, until they carry
+/// the troops. The size is the smallest whose `MaxShip` holds them with
+/// its `Escorts` and `Pickets`; escort-capable ships then fill the
+/// escorts and picket-capable ones the pickets, first in the pool first.
+pub fn build_transport(
+    rules: &TaskForceRules,
+    designs: &[Design],
+    ships: &[Ship],
+    pool: &mut Vec<ShipId>,
+    troops: i64,
+) -> Option<(Rings, u8)> {
+    let mut bld = Builder {
+        rules,
+        designs,
+        ships,
+        rings: Rings::default(),
+    };
+    let capacity = |bld: &Builder<'_>, s: ShipId| bld.design(s).map_or(0, |d| d.troop_capacity);
+    if pool.iter().map(|&s| capacity(&bld, s)).sum::<i64>() < troops {
+        return None;
+    }
+    let mut carried = 0;
+    let mut transports = 0;
+    let mut i = pool.len();
+    while carried < troops && i > 0 {
+        i -= 1;
+        let s = pool[i];
+        let c = capacity(&bld, s);
+        let transport = bld.design(s).is_some_and(|d| d.mission == TRANSPORT_SHIP);
+        if transport && c > 0 && bld.add(s, Role::Core) {
+            transports += 1;
+            carried += c;
+            pool.remove(i);
+        }
+    }
+    if carried < troops {
+        return None;
+    }
+    let size = rules.sizes.iter().position(|z| {
+        transports + i32::from(z.escorts) + i32::from(z.pickets) <= i32::from(z.max)
+    })?;
+    let sizes = &rules.sizes[size];
+    for (role, want) in [(Role::Escort, sizes.escorts), (Role::Picket, sizes.pickets)] {
+        let mut have = 0u8;
+        let mut i = 0;
+        while i < pool.len() && have < want {
+            let s = pool[i];
+            if bld.role_value(s, role) == 1 {
+                if !bld.add(s, role) {
+                    return None;
+                }
+                have += 1;
+                pool.remove(i);
+            } else {
+                i += 1;
+            }
+        }
+        if have < want {
+            return None;
+        }
+    }
+    Some((bld.rings, size as u8))
+}
+
 /// Give an empire its starting designs and ships at its home star
 /// (`0x672d40`). Every row's design joins the empire's designs, even with
 /// a count of 0. Orbital and system ships stay where they are made; the
@@ -825,6 +899,43 @@ pub fn form_starting_task_forces(rules: &FleetRules, fleets: &mut Fleets, empire
     }
 }
 
+/// The free star ships of `owner` at `star`, by id: a task force
+/// builder's ships (`0x5a11c0`).
+fn free_ships(fleets: &Fleets, owner: EmpireId, designs: &[Design], star: StarId) -> Vec<ShipId> {
+    fleets
+        .ships
+        .iter()
+        .filter(|s| {
+            s.owner == owner
+                && s.star == star
+                && !s.gone
+                && s.task_force.is_none()
+                && designs
+                    .get(usize::from(s.design))
+                    .is_some_and(|d| d.kind == HullKind::Star)
+        })
+        .map(|s| s.id)
+        .collect()
+}
+
+/// Form a transport task force (mission 5) of `owner` at `star` that can
+/// carry `troops` units ([`build_transport`]), named after its number.
+/// `None` if the ships there cannot form it.
+pub fn form_transport(
+    rules: &TaskForceRules,
+    fleets: &mut Fleets,
+    owner: EmpireId,
+    designs: &[Design],
+    star: StarId,
+    troops: i64,
+) -> Option<TaskForceId> {
+    let mut pool = free_ships(fleets, owner, designs, star);
+    let (rings, size) = build_transport(rules, designs, &fleets.ships, &mut pool, troops)?;
+    Some(push_task_force(
+        fleets, owner, star, 5, size, 0, None, rings,
+    ))
+}
+
 /// Form a task force of `mission` and `size` from `owner`'s free
 /// starships at `star`, in ship order ([`build`]). The empire's size
 /// settings are not traced yet and count 0. A task force without a name
@@ -842,20 +953,7 @@ pub fn form_task_force(
     stealth: u8,
     name: Option<String>,
 ) -> Option<TaskForceId> {
-    let mut pool: Vec<ShipId> = fleets
-        .ships
-        .iter()
-        .filter(|s| {
-            s.owner == owner
-                && s.star == star
-                && !s.gone
-                && s.task_force.is_none()
-                && designs
-                    .get(usize::from(s.design))
-                    .is_some_and(|d| d.kind == HullKind::Star)
-        })
-        .map(|s| s.id)
-        .collect();
+    let mut pool = free_ships(fleets, owner, designs, star);
     let rings = build(
         rules,
         designs,
@@ -865,6 +963,22 @@ pub fn form_task_force(
         size,
         (0, 0),
     )?;
+    Some(push_task_force(
+        fleets, owner, star, mission, size, stealth, name, rings,
+    ))
+}
+
+#[allow(clippy::too_many_arguments)]
+fn push_task_force(
+    fleets: &mut Fleets,
+    owner: EmpireId,
+    star: StarId,
+    mission: u8,
+    size: u8,
+    stealth: u8,
+    name: Option<String>,
+    rings: Rings,
+) -> TaskForceId {
     let id = TaskForceId(fleets.task_forces.len() as u32);
     for s in rings
         .core
@@ -891,7 +1005,7 @@ pub fn form_task_force(
         duty: None,
         troops: Vec::new(),
     });
-    Some(id)
+    id
 }
 
 #[cfg(test)]
@@ -988,6 +1102,35 @@ mod tests {
 
     fn ids(n: u32) -> Vec<ShipId> {
         (0..n).map(ShipId).collect()
+    }
+
+    #[test]
+    fn transport_task_forces_carry_the_troops() {
+        let mut r = rules();
+        for _ in 3..7 {
+            r.ships.push(mission_row("", 0, 0, 0));
+        }
+        r.ships.push(mission_row("Transport", 1, 0, 0));
+        let mut d = designs();
+        let mut transport = d[0].clone();
+        transport.mission = TRANSPORT_SHIP;
+        transport.troop_capacity = 4;
+        d.push(transport);
+        // A fighter, two transports, a lookout, a fighter.
+        let s = ships(&[0, 4, 4, 1, 0]);
+        let mut pool = ids(5);
+        let (rings, size) = build_transport(&r, &d, &s, &mut pool, 6).unwrap();
+        // Last transports first; a cruiser fits two of them with its
+        // escort and picket.
+        assert_eq!(rings.core, vec![ShipId(2), ShipId(1)]);
+        assert_eq!(rings.escorts, vec![ShipId(0)]);
+        assert_eq!(rings.pickets, vec![ShipId(3)]);
+        assert_eq!(size, 1);
+        assert_eq!(pool, vec![ShipId(4)]);
+        // Room for 8 at most.
+        assert!(build_transport(&r, &d, &s, &mut ids(5), 9).is_none());
+        // No transports, no task force.
+        assert!(build_transport(&r, &d, &ships(&[0, 1]), &mut ids(2), 1).is_none());
     }
 
     #[test]
