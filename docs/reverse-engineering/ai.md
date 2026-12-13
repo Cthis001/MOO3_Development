@@ -187,7 +187,8 @@ them (`0x651800`, `0x64fa40`), for people and computer empires alike; see
 "Building economy areas" in [`economy-turn.md`](economy-turn.md) (pass
 60). The territory ministry's planet governor (tAIPlanet slot 18,
 `0x64f4a0`, which chooses what to order from `AIPlanet.txt`'s
-`PlanetAIValues`) is not ported yet, so computer empires order no areas.
+`PlanetAIValues`) is traced in [`planet-governor.md`](planet-governor.md)
+(pass 61).
 
 ## What a port needs, in order
 
