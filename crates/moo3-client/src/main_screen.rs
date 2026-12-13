@@ -13,6 +13,47 @@ pub const HEIGHT: f32 = 600.0;
 /// The layout's name in `PlayingGame.dat`.
 pub const LAYOUT: &str = "MainUI_Screen";
 
+/// The panel for the selected star (`SystInfo`, 94 by 166 with its list
+/// beside it, at 165, 116 in the original's coordinates).
+pub const SYSTEM_PANEL: &str = "SectorLevel_SystemInfo";
+/// Where it goes on the 800 by 600 screen: right of centre, below the
+/// top bar.
+pub const SYSTEM_PANEL_AT: [f32; 2] = [430.0, 90.0];
+
+/// What the system panel shows for `star`: its name, then its planets
+/// (orbit, owner) once the viewer has explored it, then the viewer's task
+/// forces there with their ship counts.
+pub fn system_content(state: &GameState, star: usize, viewer: Option<EmpireId>) -> ScreenContent {
+    let mut view = View::default();
+    let name = state.galaxy.names.get(star).cloned().unwrap_or_default();
+    view.texts.insert("Top".into(), name);
+    let mut list = Table::new("SInfoRct", &[0, 720], &["SYSTEM", ""]);
+    let explored = viewer.is_none_or(|v| state.fog.is_explored(v, moo3_core::StarId(star as u32)));
+    let system = state.galaxy.systems.get(star).and_then(|s| s.as_ref());
+    if let (true, Some(system)) = (explored, system) {
+        for (i, p) in system.planets.iter().enumerate() {
+            let owner = p
+                .owner
+                .and_then(|e| state.empires.get(e.0 as usize))
+                .map(|e| e.name.chars().take(3).collect::<String>())
+                .unwrap_or_default();
+            list.rows.push(vec![roman(i as u32 + 1), owner]);
+        }
+    }
+    if let Some(v) = viewer {
+        for tf in state.fleets.task_forces.iter().filter(|t| {
+            t.owner == v && t.active() && t.star.0 as usize == star && t.travel.is_none()
+        }) {
+            list.rows
+                .push(vec![tf.name.clone(), tf.rings.len().to_string()]);
+        }
+    }
+    ScreenContent {
+        view,
+        tables: vec![list],
+    }
+}
+
 /// The marker on the selected star: a target animation (`AnimTarg`, 46
 /// pixels square at 159, 77) with the system's name to its left.
 pub const SELECTION: &str = "GalaxyLevel_SystemInfo";
@@ -562,6 +603,32 @@ mod tests {
         let q = [set("EN", 30), set("BS", 10), set("EN", 35)];
         assert_eq!(school_slider(&q, "EN", 17), 35);
         assert_eq!(school_slider(&q, "MC", 17), 17);
+    }
+
+    #[test]
+    fn the_system_panel_lists_planets_once_explored() {
+        let mut state = GameState::new(7, &moo3_sim::GalaxyConfig::default());
+        let star = 0;
+        state.galaxy.systems = vec![Some(moo3_sim::system::StarSystem {
+            star: moo3_sim::system::StarInfo {
+                luminosity_class: "V".into(),
+                spectral: "G2".into(),
+                temperature: 5800,
+                luminosity: moo3_core::Fixed::ONE,
+                mass: moo3_core::Fixed::ONE,
+                radius: moo3_core::Fixed::ONE,
+                first_orbit: 1,
+                age: 1000,
+            },
+            planets: vec![planet(2, None), planet(4, Some(EmpireId(1)))],
+        })];
+        let rows = |c: ScreenContent| c.tables[0].rows.clone();
+        let all = rows(system_content(&state, star, None));
+        assert_eq!(all.len(), 2);
+        assert_eq!(all[0][0], "I");
+        assert_eq!(all[1][0], "II");
+        // An empire that has not been there sees no planets.
+        assert!(rows(system_content(&state, star, Some(EmpireId(1)))).is_empty());
     }
 
     #[test]
