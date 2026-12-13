@@ -9,17 +9,23 @@
 //! from `--install` or `MOO3_INSTALL_DIR`. With `--play` you hold the
 //! first empire (no screens to give orders yet); otherwise every empire
 //! is the computer's and you watch. `--turns` plays that many turns
-//! first; `--layout` draws one of the original's screen layouts (by its
-//! name, as `moo3-data`'s `layout_ls` example lists them) over the map;
+//! first. With the install there, the original's main game screen is
+//! drawn over the map, scaled to the window; `--layout` draws another of
+//! its screen layouts instead (by its name, as `moo3-data`'s `layout_ls`
+//! example lists them), and `--layout none` none;
 //! `--screenshot` draws the whole galaxy to a BMP file and exits
 //! without opening a window.
 
 mod render;
 
+use std::collections::HashMap;
 use std::process::ExitCode;
 use std::sync::Arc;
 
+use moo3_client::main_screen;
+use moo3_client::screen::{lay_out, transform, TextStyle, View};
 use moo3_client::{Assets, Camera, Image, Placed, Scene, Session};
+use moo3_core::EmpireId;
 use moo3_data::rules::galaxy::GalaxyMenu;
 use moo3_sim::{Controller, EmpireSetup, GalaxyConfig, GameState};
 use winit::application::ApplicationHandler;
@@ -126,19 +132,54 @@ fn original_galaxy(wanted: &str, install: Option<&str>) -> Result<GalaxyConfig, 
     })
 }
 
-/// The turn bar's look: the game's own font and the empire's flag, when
-/// the install is there.
+/// What is drawn over the map: the original's main screen (or another
+/// layout) when the install is there, else a turn bar.
 struct Hud {
-    font: Option<ab_glyph::FontVec>,
+    assets: Option<Assets>,
+    /// Fonts by file name, loaded when first used.
+    fonts: HashMap<String, Option<ab_glyph::FontVec>>,
     flag: Option<Image>,
-    /// A screen layout from the original, drawn under the turn bar.
-    screen: Vec<Placed>,
+    layout: Option<moo3_data::layout::Layout>,
+    /// Whether `layout` is the main screen, filled with the game's numbers.
+    main: bool,
 }
 
-/// Pictures from the install and text in its font.
+/// The font file for a text style's font number: an index into the names
+/// in `fonts.txt` (Verdana, Eurostile Bold Condensed, Eurostile Bold
+/// Extended, Eurostile Extended, ...). Verdana is not shipped; the
+/// condensed Eurostile stands in for it.
+fn font_file(table: &moo3_data::assets::FontTable, number: u8) -> &'static str {
+    let name = table
+        .names
+        .get(usize::from(number))
+        .map(|n| n.name.to_ascii_lowercase())
+        .unwrap_or_default();
+    if name.contains("bold condensed") {
+        "EUBC____.ttf"
+    } else if name.contains("bold extended") {
+        "EurostileLTStd-BoldEx2.otf"
+    } else if name.contains("extended") {
+        "EurostileLTStd-Ex2.otf"
+    } else {
+        "EurostileLTStd-Cn.otf"
+    }
+}
+
+/// Pictures from the install and text in its fonts.
 struct InstallPainter<'a> {
     assets: &'a mut Assets,
-    font: Option<&'a ab_glyph::FontVec>,
+    fonts: &'a mut HashMap<String, Option<ab_glyph::FontVec>>,
+    scale: f32,
+}
+
+impl InstallPainter<'_> {
+    fn font(&mut self, file: &str) -> Option<&ab_glyph::FontVec> {
+        if !self.fonts.contains_key(file) {
+            let f = self.assets.font(file).ok();
+            self.fonts.insert(file.to_owned(), f);
+        }
+        self.fonts.get(file)?.as_ref()
+    }
 }
 
 impl moo3_client::screen::Painter for InstallPainter<'_> {
@@ -146,9 +187,16 @@ impl moo3_client::screen::Painter for InstallPainter<'_> {
         self.assets.picture_named(name)
     }
 
-    fn text(&mut self, words: &str, height: f32) -> Option<Image> {
-        let font = self.font?;
-        Some(Image::from_text(font, height, words, [235, 235, 220]))
+    fn text(&mut self, line: &str, style: &TextStyle) -> Option<Image> {
+        let file = font_file(&self.assets.font_table, style.font);
+        // Sizes are points; the original draws at 96 pixels an inch.
+        let px = style.size * 4.0 / 3.0 * self.scale;
+        let font = self.font(file)?;
+        Some(Image::from_text(font, px, line, [235, 235, 220]))
+    }
+
+    fn scale(&self) -> f32 {
+        self.scale
     }
 }
 
@@ -170,49 +218,70 @@ fn find_layout(
 }
 
 impl Hud {
+    /// `layout` names a layout to draw; with none, the main screen is.
     fn load(install: Option<&moo3_data::Install>, slot: u32, layout: Option<&str>) -> Hud {
         let mut assets = install.and_then(|i| Assets::open(i).ok());
-        let font = assets.as_mut().and_then(|a| {
-            let file = a
-                .font_table
-                .files
-                .iter()
-                .find(|f| f.eq_ignore_ascii_case("EUBC____.ttf"))
-                .or_else(|| a.font_table.files.first())
-                .cloned()?;
-            a.font(&file).ok()
-        });
         let flag = assets.as_mut().and_then(|a| {
             a.picture(&format!("Graphics/Player Flags/pflag{slot:02}_cr.png"))
                 .ok()
         });
-        let mut screen = Vec::new();
-        if let (Some(install), Some(name), Some(assets)) = (install, layout, assets.as_mut()) {
-            match find_layout(install, name) {
-                Ok(l) => {
-                    let mut painter = InstallPainter {
-                        assets,
-                        font: font.as_ref(),
-                    };
-                    screen = moo3_client::screen::lay_out(&l, [0.0, 0.0], &mut painter);
-                }
-                Err(e) => eprintln!("{e}"),
+        let name = layout.unwrap_or(main_screen::LAYOUT);
+        let layout = match install {
+            Some(i) if !name.eq_ignore_ascii_case("none") => {
+                find_layout(i, name).map_err(|e| eprintln!("{e}")).ok()
             }
+            _ => None,
+        };
+        Hud {
+            assets,
+            fonts: HashMap::new(),
+            flag,
+            main: layout
+                .as_ref()
+                .is_some_and(|l| l.name == main_screen::LAYOUT),
+            layout,
         }
-        Hud { font, flag, screen }
     }
 
-    /// The pictures for a line of text at the top left.
-    fn pictures(&self, line: &str) -> Vec<Placed> {
-        let mut out = self.screen.clone();
+    /// The pictures for a window `window` pixels big.
+    fn pictures(
+        &mut self,
+        state: &GameState,
+        player: Option<EmpireId>,
+        window: [f32; 2],
+    ) -> Vec<Placed> {
+        if let (Some(layout), Some(assets)) = (&self.layout, self.assets.as_mut()) {
+            let view = if self.main {
+                main_screen::view(state, player)
+            } else {
+                View::default()
+            };
+            let (scale, at) = main_screen::fit(window);
+            let mut painter = InstallPainter {
+                assets,
+                fonts: &mut self.fonts,
+                scale,
+            };
+            let mut out = lay_out(layout, [0.0, 0.0], &view, &mut painter);
+            transform(&mut out, scale, at);
+            return out;
+        }
+        // No install: a plain turn bar.
+        let mut out = Vec::new();
         let mut x = 12.0;
         if let Some(flag) = &self.flag {
             out.push(Placed::at(flag.clone(), [x, 10.0]));
             x += flag.width as f32 + 10.0;
         }
-        if let Some(font) = &self.font {
+        let who = player.map_or("Watching".to_owned(), |e| format!("Empire {}", e.0));
+        let line = format!("Turn {}   {who}   Enter: end turn", state.turn);
+        let font = self
+            .assets
+            .as_mut()
+            .and_then(|a| a.font("EUBC____.ttf").ok());
+        if let Some(font) = font {
             out.push(Placed::at(
-                Image::from_text(font, 22.0, line, [220, 230, 255]),
+                Image::from_text(&font, 22.0, &line, [220, 230, 255]),
                 [x, 14.0],
             ));
         }
@@ -244,17 +313,13 @@ impl App {
         )
     }
 
-    fn status(&self) -> String {
-        let who = match self.session.player {
-            Some(e) => format!("Empire {}", e.0),
-            None => "Watching".to_owned(),
-        };
-        format!("Turn {}   {who}   Enter: end turn", self.session.state.turn)
-    }
-
     fn refresh(&mut self) {
         self.scene = Scene::build(&self.session.state);
-        let pictures = self.hud.pictures(&self.status());
+        let pictures = self.hud.pictures(
+            &self.session.state,
+            self.session.player,
+            self.camera.viewport,
+        );
         if let Some(r) = &mut self.renderer {
             r.set_scene(&self.scene);
             r.set_overlay(&pictures);
@@ -317,7 +382,7 @@ impl ApplicationHandler for App {
                 if let Some(r) = &mut self.renderer {
                     r.resize(size.width, size.height);
                 }
-                self.redraw();
+                self.refresh();
             }
             WindowEvent::RedrawRequested => {
                 if let Some(r) = &mut self.renderer {
@@ -408,7 +473,7 @@ fn main() -> ExitCode {
         Some(dir) => moo3_data::Install::open(dir).ok(),
         None => moo3_data::Install::from_env().and_then(Result::ok),
     };
-    let hud = Hud::load(
+    let mut hud = Hud::load(
         install.as_ref(),
         player.map_or(1, |e| e.0),
         args.layout.as_deref(),
@@ -423,9 +488,7 @@ fn main() -> ExitCode {
         if let Some((lo, hi)) = scene.bounds {
             camera.fit(lo, hi);
         }
-        let turn = session.state.turn;
-        let who = player.map_or("Watching".to_owned(), |e| format!("Empire {}", e.0));
-        let pictures = hud.pictures(&format!("Turn {turn}   {who}   Enter: end turn"));
+        let pictures = hud.pictures(&session.state, player, camera.viewport);
         return match render::screenshot(&scene, &camera, &pictures)
             .and_then(|b| std::fs::write(path, b).map_err(|e| format!("{path}: {e}")))
         {

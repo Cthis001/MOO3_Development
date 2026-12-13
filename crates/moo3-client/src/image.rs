@@ -62,6 +62,25 @@ impl Image {
         })
     }
 
+    /// The part of the picture from `x`, `y`, `w` by `h` pixels, clipped to
+    /// the picture.
+    pub fn crop(&self, x: u32, y: u32, w: u32, h: u32) -> Image {
+        let w = w.min(self.width.saturating_sub(x));
+        let h = h.min(self.height.saturating_sub(y));
+        let mut out = Image::new(w, h);
+        for row in 0..h {
+            let from = (((y + row) * self.width + x) * 4) as usize;
+            let to = (row * w * 4) as usize;
+            let n = (w * 4) as usize;
+            if let (Some(src), Some(dst)) =
+                (self.rgba.get(from..from + n), out.rgba.get_mut(to..to + n))
+            {
+                dst.copy_from_slice(src);
+            }
+        }
+        out
+    }
+
     /// Text in one colour on a clear background, `px` pixels high, with
     /// the font's own spacing and kerning.
     pub fn from_text(font: &ab_glyph::FontVec, px: f32, text: &str, color: [u8; 3]) -> Image {
@@ -114,6 +133,45 @@ pub struct Placed {
 }
 
 impl Placed {
+    /// The picture stretched over `at`/`size` the way the original's
+    /// "smart stretch" tiles are: corners kept, edges stretched one way,
+    /// the middle both ways. The stretched row and column are the
+    /// picture's middle ones.
+    pub fn nine_slice(image: &Image, at: [f32; 2], size: [f32; 2]) -> Vec<Placed> {
+        let (w, h) = (image.width, image.height);
+        let cx = w.saturating_sub(1) / 2;
+        let cy = h.saturating_sub(1) / 2;
+        let mid_w = w - 2 * cx;
+        let mid_h = h - 2 * cy;
+        // Corners shrink when the target is smaller than the picture.
+        let kx = (cx as f32).min(size[0] / 2.0);
+        let ky = (cy as f32).min(size[1] / 2.0);
+        let cols = [
+            (0, cx, at[0], kx),
+            (cx, mid_w, at[0] + kx, size[0] - 2.0 * kx),
+            (cx + mid_w, cx, at[0] + size[0] - kx, kx),
+        ];
+        let rows = [
+            (0, cy, at[1], ky),
+            (cy, mid_h, at[1] + ky, size[1] - 2.0 * ky),
+            (cy + mid_h, cy, at[1] + size[1] - ky, ky),
+        ];
+        let mut out = Vec::new();
+        for &(sy, sh, dy, dh) in &rows {
+            for &(sx, sw, dx, dw) in &cols {
+                if sw == 0 || sh == 0 || dw <= 0.0 || dh <= 0.0 {
+                    continue;
+                }
+                out.push(Placed {
+                    image: image.crop(sx, sy, sw, sh),
+                    at: [dx, dy],
+                    size: [dw, dh],
+                });
+            }
+        }
+        out
+    }
+
     /// At its own size.
     pub fn at(image: Image, at: [f32; 2]) -> Placed {
         let size = [image.width as f32, image.height as f32];
@@ -137,6 +195,25 @@ mod tests {
                 .unwrap_or_else(|e| panic!("{e}"));
         }
         out
+    }
+
+    #[test]
+    fn nine_slice_keeps_corners() {
+        let mut img = Image::new(5, 5);
+        for (k, p) in img.rgba.chunks_exact_mut(4).enumerate() {
+            p[0] = k as u8;
+        }
+        let parts = Placed::nine_slice(&img, [10.0, 20.0], [50.0, 30.0]);
+        assert_eq!(parts.len(), 9);
+        // Top-left corner: 2x2 at its own size.
+        assert_eq!((parts[0].at, parts[0].size), ([10.0, 20.0], [2.0, 2.0]));
+        assert_eq!(parts[0].image.width, 2);
+        // The middle is the picture's centre pixel, stretched.
+        assert_eq!((parts[4].at, parts[4].size), ([12.0, 22.0], [46.0, 26.0]));
+        assert_eq!(parts[4].image.rgba[0], 12);
+        // Bottom-right corner.
+        assert_eq!(parts[8].at, [58.0, 48.0]);
+        assert_eq!(parts[8].image.rgba[0], 18);
     }
 
     #[test]
