@@ -13,10 +13,11 @@ pub mod assets;
 pub mod camera;
 pub mod image;
 pub mod scene;
+pub mod screen;
 pub mod session;
 
 pub use assets::Assets;
 pub use camera::Camera;
-pub use image::Image;
+pub use image::{Image, Placed};
 pub use scene::{Scene, Shape};
 pub use session::Session;

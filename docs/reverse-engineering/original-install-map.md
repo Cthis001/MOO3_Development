@@ -58,7 +58,7 @@ language-neutral, `English` is localised.
 | Archive | Size | Contents |
 |---|---|---|
 | `GameData/Common/Spreadsheets.mob` | 0.8 MB | 86 tab-separated `.txt` rule tables (list below). |
-| `GameData/Common/DataTags.mob` | 2.4 MB | 43 `.dat` UI layout files, one per screen (`MultiPlayerScreen`, `ShipDesign`, `SpaceCombat`, ...). Binary, big-endian, tag-based with byte-reversed FourCCs (`TCERNIUE` = `EUINRECT`, `reffuB` = `Buffer`). |
+| `GameData/Common/DataTags.mob` | 2.4 MB | 43 `.dat` UI layout files, one per screen (`MultiPlayerScreen`, `ShipDesign`, `SpaceCombat`, ...). Binary, big-endian, tag-based with byte-reversed FourCCs (`TCERNIUE` = `EUINRECT`, `reffuB` = `Buffer`). Read by `moo3_data::layout`; see [`ui-layouts.md`](ui-layouts.md). |
 | `GameData/Common/Ships.mob` | 33 KB | 19 `.shp` prebuilt ship designs (`General/` starter ships, `New Orions/`). Binary, big-endian, UTF-16 names, reversed FourCC tags. |
 | `GameData/Common/MiscText.mob` | 0.2 MB | Credits and leader names (UTF-16LE). |
 | `GameData/English/wStrings.mob` | 2.6 MB | 64 UTF-16LE string tables, one per screen, `\*KEY text` lines. Includes encyclopedia and help text. |

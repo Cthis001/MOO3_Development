@@ -1,6 +1,6 @@
 //! The game's window.
 //!
-//! Usage: `moo3-client [--seed N] [--stars N] [--galaxy KEY] [--install DIR] [--play] [--turns N] [--screenshot FILE]`
+//! Usage: `moo3-client [--seed N] [--stars N] [--galaxy KEY] [--install DIR] [--play] [--turns N] [--layout NAME] [--screenshot FILE]`
 //!
 //! Shows the galaxy map of a new game: stars, star lanes, the empires'
 //! systems (a ring in their colour) and task forces. Drag to pan, scroll
@@ -9,7 +9,9 @@
 //! from `--install` or `MOO3_INSTALL_DIR`. With `--play` you hold the
 //! first empire (no screens to give orders yet); otherwise every empire
 //! is the computer's and you watch. `--turns` plays that many turns
-//! first; `--screenshot` draws the whole galaxy to a BMP file and exits
+//! first; `--layout` draws one of the original's screen layouts (by its
+//! name, as `moo3-data`'s `layout_ls` example lists them) over the map;
+//! `--screenshot` draws the whole galaxy to a BMP file and exits
 //! without opening a window.
 
 mod render;
@@ -17,7 +19,7 @@ mod render;
 use std::process::ExitCode;
 use std::sync::Arc;
 
-use moo3_client::{Assets, Camera, Image, Scene, Session};
+use moo3_client::{Assets, Camera, Image, Placed, Scene, Session};
 use moo3_data::rules::galaxy::GalaxyMenu;
 use moo3_sim::{Controller, EmpireSetup, GalaxyConfig, GameState};
 use winit::application::ApplicationHandler;
@@ -27,7 +29,7 @@ use winit::keyboard::{Key, NamedKey};
 use winit::window::{Window, WindowId};
 
 const USAGE: &str =
-    "usage: moo3-client [--seed N] [--stars N] [--galaxy KEY] [--install DIR] [--play] [--turns N] [--screenshot FILE]";
+    "usage: moo3-client [--seed N] [--stars N] [--galaxy KEY] [--install DIR] [--play] [--turns N] [--layout NAME] [--screenshot FILE]";
 
 struct Args {
     seed: u64,
@@ -37,6 +39,7 @@ struct Args {
     play: bool,
     turns: u32,
     screenshot: Option<String>,
+    layout: Option<String>,
 }
 
 fn parse_args() -> Result<Args, String> {
@@ -48,6 +51,7 @@ fn parse_args() -> Result<Args, String> {
         play: false,
         turns: 0,
         screenshot: None,
+        layout: None,
     };
     let mut it = std::env::args().skip(1);
     while let Some(flag) = it.next() {
@@ -74,6 +78,7 @@ fn parse_args() -> Result<Args, String> {
                     .map_err(|e| format!("--turns: {e}"))?
             }
             "--screenshot" => args.screenshot = Some(value("--screenshot")?),
+            "--layout" => args.layout = Some(value("--layout")?),
             "-h" | "--help" => {
                 println!("{USAGE}");
                 std::process::exit(0);
@@ -126,10 +131,46 @@ fn original_galaxy(wanted: &str, install: Option<&str>) -> Result<GalaxyConfig, 
 struct Hud {
     font: Option<ab_glyph::FontVec>,
     flag: Option<Image>,
+    /// A screen layout from the original, drawn under the turn bar.
+    screen: Vec<Placed>,
+}
+
+/// Pictures from the install and text in its font.
+struct InstallPainter<'a> {
+    assets: &'a mut Assets,
+    font: Option<&'a ab_glyph::FontVec>,
+}
+
+impl moo3_client::screen::Painter for InstallPainter<'_> {
+    fn picture(&mut self, name: &str) -> Option<Image> {
+        self.assets.picture_named(name)
+    }
+
+    fn text(&mut self, words: &str, height: f32) -> Option<Image> {
+        let font = self.font?;
+        Some(Image::from_text(font, height, words, [235, 235, 220]))
+    }
+}
+
+/// The layout called `name` in any of the install's layout files.
+fn find_layout(
+    install: &moo3_data::Install,
+    name: &str,
+) -> Result<moo3_data::layout::Layout, String> {
+    for (_, file) in Assets::layouts(install)? {
+        if let Some(l) = file
+            .layouts
+            .into_iter()
+            .find(|l| l.name.eq_ignore_ascii_case(name))
+        {
+            return Ok(l);
+        }
+    }
+    Err(format!("no screen layout called {name}"))
 }
 
 impl Hud {
-    fn load(install: Option<&moo3_data::Install>, slot: u32) -> Hud {
+    fn load(install: Option<&moo3_data::Install>, slot: u32, layout: Option<&str>) -> Hud {
         let mut assets = install.and_then(|i| Assets::open(i).ok());
         let font = assets.as_mut().and_then(|a| {
             let file = a
@@ -145,19 +186,32 @@ impl Hud {
             a.picture(&format!("Graphics/Player Flags/pflag{slot:02}_cr.png"))
                 .ok()
         });
-        Hud { font, flag }
+        let mut screen = Vec::new();
+        if let (Some(install), Some(name), Some(assets)) = (install, layout, assets.as_mut()) {
+            match find_layout(install, name) {
+                Ok(l) => {
+                    let mut painter = InstallPainter {
+                        assets,
+                        font: font.as_ref(),
+                    };
+                    screen = moo3_client::screen::lay_out(&l, [0.0, 0.0], &mut painter);
+                }
+                Err(e) => eprintln!("{e}"),
+            }
+        }
+        Hud { font, flag, screen }
     }
 
     /// The pictures for a line of text at the top left.
-    fn pictures(&self, line: &str) -> Vec<(Image, [f32; 2])> {
-        let mut out = Vec::new();
+    fn pictures(&self, line: &str) -> Vec<Placed> {
+        let mut out = self.screen.clone();
         let mut x = 12.0;
         if let Some(flag) = &self.flag {
-            out.push((flag.clone(), [x, 10.0]));
+            out.push(Placed::at(flag.clone(), [x, 10.0]));
             x += flag.width as f32 + 10.0;
         }
         if let Some(font) = &self.font {
-            out.push((
+            out.push(Placed::at(
                 Image::from_text(font, 22.0, line, [220, 230, 255]),
                 [x, 14.0],
             ));
@@ -354,7 +408,11 @@ fn main() -> ExitCode {
         Some(dir) => moo3_data::Install::open(dir).ok(),
         None => moo3_data::Install::from_env().and_then(Result::ok),
     };
-    let hud = Hud::load(install.as_ref(), player.map_or(1, |e| e.0));
+    let hud = Hud::load(
+        install.as_ref(),
+        player.map_or(1, |e| e.0),
+        args.layout.as_deref(),
+    );
     let mut session = Session::new(state, player);
     for _ in 0..args.turns {
         session.end_turn();

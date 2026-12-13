@@ -550,3 +550,31 @@ fn asset_archives_read_cleanly() {
         assert_eq!(d.get(..8), Some(&b"\x89PNG\r\n\x1a\n"[..]), "{n}");
     }
 }
+
+/// Every screen layout reads (only the editor's own test file has layouts
+/// that do not), and every rect's children point back at it.
+#[test]
+fn screen_layouts_read_cleanly() {
+    let Some(install) = install() else { return };
+    let files = moo3_data::layout::from_mob_file(install.layouts_mob()).expect("DataTags.mob");
+    assert!(files.len() > 40);
+    let mut nodes = 0;
+    for (name, file) in &files {
+        if !name.to_ascii_lowercase().ends_with("test/test.dat") {
+            assert!(file.errors.is_empty(), "{name}: {:?}", file.errors);
+        }
+        for layout in &file.layouts {
+            nodes += layout.nodes.len();
+            for rect in layout.nodes.iter().filter(|n| n.links().is_some()) {
+                for child in layout.children(rect) {
+                    let parent = child.links().map(|l| l.parent);
+                    assert_eq!(parent, Some(rect.id), "{name} {}", layout.name);
+                }
+                for hook in layout.hooks(rect) {
+                    assert_eq!(hook.hook_links().map(|h| h.0), Some(rect.id), "{name}");
+                }
+            }
+        }
+    }
+    assert!(nodes > 30_000, "{nodes}");
+}

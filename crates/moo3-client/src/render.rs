@@ -2,7 +2,7 @@
 
 use std::sync::Arc;
 
-use moo3_client::{Camera, Image, Scene, Shape};
+use moo3_client::{Camera, Placed, Scene, Shape};
 use winit::window::Window;
 
 /// One shape as the shader reads it.
@@ -319,15 +319,11 @@ impl Overlay {
         }
     }
 
-    /// Replaces the pictures shown, each with its top-left pixel.
-    pub fn set(
-        &mut self,
-        device: &wgpu::Device,
-        queue: &wgpu::Queue,
-        pictures: &[(Image, [f32; 2])],
-    ) {
+    /// Replaces the pictures shown.
+    pub fn set(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, pictures: &[Placed]) {
         self.sprites.clear();
-        for (img, at) in pictures {
+        for p in pictures {
+            let img = &p.image;
             if img.width == 0 || img.height == 0 {
                 continue;
             }
@@ -390,8 +386,8 @@ impl Overlay {
             self.sprites.push(Sprite {
                 place,
                 bind_group,
-                at: *at,
-                size: [img.width as f32, img.height as f32],
+                at: p.at,
+                size: p.size,
             });
         }
     }
@@ -528,7 +524,7 @@ impl Renderer {
     }
 
     /// The pictures and text over the map.
-    pub fn set_overlay(&mut self, pictures: &[(Image, [f32; 2])]) {
+    pub fn set_overlay(&mut self, pictures: &[Placed]) {
         self.overlay.set(&self.device, &self.queue, pictures);
     }
 
@@ -558,11 +554,7 @@ impl Renderer {
 }
 
 /// Draws the map without a window and returns it as a 24-bit BMP file.
-pub fn screenshot(
-    scene: &Scene,
-    camera: &Camera,
-    pictures: &[(Image, [f32; 2])],
-) -> Result<Vec<u8>, String> {
+pub fn screenshot(scene: &Scene, camera: &Camera, pictures: &[Placed]) -> Result<Vec<u8>, String> {
     let instance = wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle());
     let (_, device, queue) = adapter(&instance, None)?;
     let width = camera.viewport[0].max(1.0) as u32;

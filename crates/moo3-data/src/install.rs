@@ -79,6 +79,11 @@ impl Install {
         RuleSet::from_mob_file(self.spreadsheets_mob())
     }
 
+    /// `GameData/Common/DataTags.mob`, the screen layouts.
+    pub fn layouts_mob(&self) -> PathBuf {
+        self.path(&["GameData", "Common", "DataTags.mob"])
+    }
+
     /// `GameData/Common/Ships.mob`, the premade ship designs.
     pub fn ships_mob(&self) -> PathBuf {
         self.path(&["GameData", "Common", "Ships.mob"])
