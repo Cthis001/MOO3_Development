@@ -12,6 +12,7 @@
 pub mod assets;
 pub mod camera;
 pub mod image;
+pub mod locate;
 pub mod main_screen;
 pub mod mixer;
 pub mod movie;

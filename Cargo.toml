@@ -25,3 +25,11 @@ expect_used = "warn"
 
 [profile.release]
 debug = 1
+
+# The build that is packaged for players (plan 7.6, `tools/package.ps1`):
+# about 10% faster turns than `release`, at four minutes for a clean build.
+[profile.dist]
+inherits = "release"
+lto = "fat"
+codegen-units = 1
+debug = 0
