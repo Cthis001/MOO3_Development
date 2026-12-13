@@ -18,7 +18,7 @@ use moo3_data::Install;
 use moo3_sim::{Controller, EmpireSetup, GalaxyConfig, GameState};
 
 const USAGE: &str =
-    "usage: moo3-headless [--seed N] [--turns N] [--stars N] [--galaxy NAME|KEY|list] [--lanes NAME|KEY|list] [--install DIR] [--verify] [--players N]";
+    "usage: moo3-headless [--seed N] [--turns N] [--stars N] [--galaxy NAME|KEY|list] [--lanes NAME|KEY|list] [--install DIR] [--verify] [--players N] [--load FILE] [--save FILE]";
 
 struct Args {
     seed: u64,
@@ -31,6 +31,9 @@ struct Args {
     verify: bool,
     /// Play over loopback sockets with this many machines (plan 4.10).
     players: Option<u8>,
+    /// Go on from a saved game (plan 7.1), and save the game at the end.
+    load: Option<String>,
+    save: Option<String>,
 }
 
 fn parse_args() -> Result<Args, String> {
@@ -43,6 +46,8 @@ fn parse_args() -> Result<Args, String> {
         install: None,
         verify: false,
         players: None,
+        load: None,
+        save: None,
     };
     let mut it = std::env::args().skip(1);
     while let Some(flag) = it.next() {
@@ -69,6 +74,8 @@ fn parse_args() -> Result<Args, String> {
             "--lanes" => args.lanes = Some(value("--lanes")?),
             "--install" => args.install = Some(value("--install")?),
             "--verify" => args.verify = true,
+            "--load" => args.load = Some(value("--load")?),
+            "--save" => args.save = Some(value("--save")?),
             "--players" => {
                 let n: u8 = value("--players")?
                     .parse()
@@ -85,6 +92,9 @@ fn parse_args() -> Result<Args, String> {
             other => return Err(format!("unknown argument: {other}")),
         }
     }
+    if args.players.is_some() && (args.load.is_some() || args.save.is_some()) {
+        return Err("--players does not go with --load or --save".into());
+    }
     Ok(args)
 }
 
@@ -97,20 +107,46 @@ fn main() -> ExitCode {
         }
     };
 
-    let mut config = match &args.galaxy {
-        None => GalaxyConfig::default(),
-        Some(wanted) => {
-            match original_galaxy(wanted, args.lanes.as_deref(), args.install.as_deref()) {
-                Ok(Some(c)) => c,
-                Ok(None) => return ExitCode::SUCCESS,
-                Err(e) => {
-                    eprintln!("error: {e}");
-                    return ExitCode::FAILURE;
-                }
+    let loaded = match &args.load {
+        None => None,
+        Some(path) => match std::fs::read(path)
+            .map_err(|e| e.to_string())
+            .and_then(|b| moo3_net::SaveGame::decode(&b).map_err(|e| e.to_string()))
+        {
+            Ok(save) => Some(save),
+            Err(e) => {
+                eprintln!("error: {path}: {e}");
+                return ExitCode::FAILURE;
+            }
+        },
+    };
+    // A saved game brings its own galaxy, seed and empires.
+    let settings = match &loaded {
+        Some(save) => save.start.settings.clone(),
+        None => moo3_net::Settings {
+            galaxy: args.galaxy.clone().unwrap_or_default(),
+            lanes: args.lanes.clone(),
+            stars: args.stars,
+            difficulty: 2,
+        },
+    };
+    let mut config = if settings.galaxy.is_empty() {
+        GalaxyConfig::default()
+    } else {
+        match original_galaxy(
+            &settings.galaxy,
+            settings.lanes.as_deref(),
+            args.install.as_deref(),
+        ) {
+            Ok(Some(c)) => c,
+            Ok(None) => return ExitCode::SUCCESS,
+            Err(e) => {
+                eprintln!("error: {e}");
+                return ExitCode::FAILURE;
             }
         }
     };
-    if let Some(stars) = args.stars {
+    if let Some(stars) = settings.stars {
         config.star_count = stars;
     }
     let empires: Vec<_> = (1..=8)
@@ -145,7 +181,38 @@ fn main() -> ExitCode {
             }
         };
     }
-    let mut state = GameState::with_empires(args.seed, &config, &empires);
+    let (mut state, mut record) = match loaded {
+        Some(save) => {
+            let first = GameState::with_empires(save.start.seed, &config, &save.start.empires);
+            match save.replay(|_| first) {
+                Ok(state) => {
+                    println!("loaded {} turns", save.turns.len());
+                    (state, Some(save))
+                }
+                Err(e) => {
+                    eprintln!("error: {e}");
+                    return ExitCode::FAILURE;
+                }
+            }
+        }
+        None => {
+            let state = GameState::with_empires(args.seed, &config, &empires);
+            let start = moo3_net::StartGame {
+                settings,
+                seed: args.seed,
+                empires: empires.clone(),
+                people: Vec::new(),
+            };
+            let record = args.save.as_ref().map(|_| {
+                moo3_net::SaveGame::new(
+                    moo3_net::build_id(concat!("moo3-headless ", env!("CARGO_PKG_VERSION"))),
+                    [0; 32],
+                    start,
+                )
+            });
+            (state, record)
+        }
+    };
     println!(
         "seed {} | {} stars | {} lanes | {} off-road | {} wormholes | {} nebulae | {} systems | {} empires | running {} turns",
         state.seed,
@@ -160,11 +227,12 @@ fn main() -> ExitCode {
     );
     // With --verify a second copy plays the same game, as a second machine
     // would, and the two are compared after every turn (plan 4.2).
-    let mut twin = args
-        .verify
-        .then(|| GameState::with_empires(args.seed, &config, &empires));
+    let mut twin = args.verify.then(|| state.clone());
     for _ in 0..args.turns {
         let report = state.advance_turn();
+        if let Some(r) = &mut record {
+            r.record(&[], report.hash.full);
+        }
         if let Some(twin) = &mut twin {
             let other = twin.advance_turn();
             if let Some(d) = moo3_sim::desync::compare(report.turn, &report.hash, &other.hash) {
@@ -183,6 +251,13 @@ fn main() -> ExitCode {
     }
     if args.verify {
         println!("verified: a second copy matched every turn");
+    }
+    if let (Some(path), Some(r)) = (&args.save, &record) {
+        if let Err(e) = std::fs::write(path, r.encode()) {
+            eprintln!("error: {path}: {e}");
+            return ExitCode::FAILURE;
+        }
+        println!("saved {} turns to {path}", r.turns.len());
     }
     // Two runs with the same arguments must print the same hash, on any
     // machine. Compare it across platforms to check determinism.

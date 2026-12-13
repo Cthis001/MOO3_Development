@@ -1,0 +1,450 @@
+//! Saved games on disk, and the original's SAVE GAME and LOAD GAME panels
+//! (plan 7.1, `LoadSave.dat`).
+//!
+//! A save is a [`moo3_net::SaveGame`]: the start of the game and every
+//! turn's orders, with the state hash after each turn. Loading plays the
+//! turns again, which rebuilds the exact state and stops at the first turn
+//! that comes out different (another build or other rules). The files go
+//! in one folder, named after the save, with [`EXTENSION`].
+
+use crate::main_screen::{ScreenContent, Table};
+use crate::screen::View;
+use crate::setup::{Key, TextField};
+use moo3_net::SaveGame;
+use std::path::{Path, PathBuf};
+
+pub const EXTENSION: &str = "moo3save";
+/// The panels, and the questions they ask before overwriting or deleting.
+pub const SAVE_PANEL: &str = "LoadSave_SaveGame_Panel";
+pub const LOAD_PANEL: &str = "LoadSave_LoadGame_Panel";
+pub const OVERWRITE_PANEL: &str = "LoadSave_OverwriteSave";
+pub const DELETE_PANEL: &str = "LoadSave_DeleteSaveGame";
+/// The panels' parts.
+pub const LIST: &str = "GListRct";
+pub const NAME_BOX: &str = "SavNameR";
+pub const NAME_TEXT: &str = "SavNameR/@3,4";
+pub const HEADER: &str = "Header";
+pub const CONFIRM: &str = "CnfrmBtR";
+pub const CANCEL: &str = "CncelBtR";
+pub const DELETE: &str = "DelFileR";
+/// The most characters in a save's name.
+pub const NAME_MAX: usize = 40;
+
+/// The folder saves go in: `MOO3_SAVE_DIR` if set, else `MOO3/Saves` in
+/// the user's application data (`%APPDATA%` on Windows,
+/// `$XDG_DATA_HOME` or `~/.local/share` elsewhere).
+pub fn dir() -> PathBuf {
+    if let Some(d) = std::env::var_os("MOO3_SAVE_DIR") {
+        return PathBuf::from(d);
+    }
+    let base = std::env::var_os("APPDATA")
+        .map(PathBuf::from)
+        .or_else(|| std::env::var_os("XDG_DATA_HOME").map(PathBuf::from))
+        .or_else(|| std::env::var_os("HOME").map(|h| Path::new(&h).join(".local/share")))
+        .unwrap_or_else(|| PathBuf::from("."));
+    base.join("MOO3").join("Saves")
+}
+
+/// A save's file: its name with the characters file names cannot hold
+/// changed to `_`.
+pub fn path_for(dir: &Path, name: &str) -> PathBuf {
+    let clean: String = name
+        .trim()
+        .chars()
+        .map(|c| match c {
+            '/' | '\\' | ':' | '*' | '?' | '"' | '<' | '>' | '|' => '_',
+            c if c.is_control() => '_',
+            c => c,
+        })
+        .collect();
+    let clean = clean.trim_matches('.');
+    let clean = if clean.is_empty() {
+        "Saved game"
+    } else {
+        clean
+    };
+    dir.join(format!("{clean}.{EXTENSION}"))
+}
+
+/// Writes a save, through a temporary file so a failed write leaves the
+/// old one whole.
+pub fn write(path: &Path, save: &SaveGame) -> Result<(), String> {
+    if let Some(d) = path.parent() {
+        std::fs::create_dir_all(d).map_err(|e| format!("{}: {e}", d.display()))?;
+    }
+    let tmp = path.with_extension(format!("{EXTENSION}.tmp"));
+    std::fs::write(&tmp, save.encode()).map_err(|e| format!("{}: {e}", tmp.display()))?;
+    std::fs::rename(&tmp, path).map_err(|e| format!("{}: {e}", path.display()))
+}
+
+pub fn read(path: &Path) -> Result<SaveGame, String> {
+    let bytes = std::fs::read(path).map_err(|e| format!("{}: {e}", path.display()))?;
+    SaveGame::decode(&bytes).map_err(|e| format!("{}: {e}", path.display()))
+}
+
+/// A save as the panels list it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Saved {
+    pub name: String,
+    pub path: PathBuf,
+    /// Turns played.
+    pub turns: u32,
+    /// The player's race (its place in the race list), if a person plays.
+    pub race: Option<u8>,
+}
+
+/// The player's empire slot in a game's start, if a person plays.
+pub fn player_slot(save: &SaveGame) -> Option<u8> {
+    save.start.people.first().map(|p| p.1)
+}
+
+/// The saves in `dir`, newest first. Files that do not read are left out.
+pub fn list(dir: &Path) -> Vec<Saved> {
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return Vec::new();
+    };
+    let mut found: Vec<(std::time::SystemTime, Saved)> = entries
+        .flatten()
+        .map(|e| e.path())
+        .filter(|p| p.extension().is_some_and(|x| x == EXTENSION))
+        .filter_map(|path| {
+            let save = read(&path).ok()?;
+            let name = path.file_stem()?.to_string_lossy().into_owned();
+            let when = std::fs::metadata(&path)
+                .and_then(|m| m.modified())
+                .unwrap_or(std::time::UNIX_EPOCH);
+            let race = player_slot(&save)
+                .and_then(|slot| save.start.empires.get(usize::from(slot).checked_sub(1)?))
+                .map(|e| e.race);
+            Some((
+                when,
+                Saved {
+                    name,
+                    path,
+                    turns: save.turns.len() as u32,
+                    race,
+                },
+            ))
+        })
+        .collect();
+    found.sort_by(|a, b| b.0.cmp(&a.0).then_with(|| a.1.name.cmp(&b.1.name)));
+    found.into_iter().map(|(_, s)| s).collect()
+}
+
+/// Which panel is up.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Mode {
+    Save,
+    Load,
+}
+
+/// A question over the panel.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Ask {
+    Overwrite,
+    Delete,
+}
+
+/// What a click or key on the panels asks the window to do.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Act {
+    Save(PathBuf),
+    Load(PathBuf),
+    Delete(PathBuf),
+    Close,
+}
+
+/// The SAVE GAME or LOAD GAME panel.
+#[derive(Debug, Clone)]
+pub struct Panel {
+    pub mode: Mode,
+    pub dir: PathBuf,
+    pub saves: Vec<Saved>,
+    pub picked: Option<usize>,
+    /// The name to save as.
+    pub name: TextField,
+    pub ask: Option<Ask>,
+    /// A line in place of the heading, after something went wrong.
+    pub problem: Option<String>,
+}
+
+impl Panel {
+    pub fn open(mode: Mode, dir: PathBuf, suggested: &str) -> Panel {
+        let saves = list(&dir);
+        let mut p = Panel {
+            mode,
+            dir,
+            saves,
+            picked: None,
+            name: TextField::with(suggested, NAME_MAX),
+            ask: None,
+            problem: None,
+        };
+        if mode == Mode::Load && !p.saves.is_empty() {
+            p.pick(0);
+        }
+        p
+    }
+
+    /// The panel's layout name.
+    pub fn layout(&self) -> &'static str {
+        match self.mode {
+            Mode::Save => SAVE_PANEL,
+            Mode::Load => LOAD_PANEL,
+        }
+    }
+
+    /// The question's layout name, while one is up.
+    pub fn question(&self) -> Option<&'static str> {
+        self.ask.map(|a| match a {
+            Ask::Overwrite => OVERWRITE_PANEL,
+            Ask::Delete => DELETE_PANEL,
+        })
+    }
+
+    pub fn pick(&mut self, row: usize) {
+        if let Some(s) = self.saves.get(row) {
+            self.picked = Some(row);
+            self.name = TextField::with(&s.name, NAME_MAX);
+        }
+    }
+
+    /// Reads the folder again, after a save or delete.
+    pub fn refresh(&mut self) {
+        self.saves = list(&self.dir);
+        self.picked = self.saves.iter().position(|s| s.name == self.name.text);
+    }
+
+    fn target(&self) -> PathBuf {
+        path_for(&self.dir, &self.name.text)
+    }
+
+    /// A click on the panel's part `name` (or a question's).
+    pub fn click(&mut self, name: &str) -> Option<Act> {
+        if let Some(ask) = self.ask {
+            return match name {
+                CONFIRM => {
+                    self.ask = None;
+                    match ask {
+                        Ask::Overwrite => Some(Act::Save(self.target())),
+                        Ask::Delete => {
+                            let s = self.saves.get(self.picked?)?;
+                            Some(Act::Delete(s.path.clone()))
+                        }
+                    }
+                }
+                CANCEL => {
+                    self.ask = None;
+                    None
+                }
+                _ => None,
+            };
+        }
+        match name {
+            CANCEL => Some(Act::Close),
+            CONFIRM => self.confirm(),
+            DELETE if self.picked.is_some() => {
+                self.ask = Some(Ask::Delete);
+                None
+            }
+            _ => None,
+        }
+    }
+
+    /// SAVE or LOAD: saving over a save asks first.
+    fn confirm(&mut self) -> Option<Act> {
+        match self.mode {
+            Mode::Load => {
+                let s = self.saves.get(self.picked?)?;
+                Some(Act::Load(s.path.clone()))
+            }
+            Mode::Save => {
+                if self.name.text.trim().is_empty() {
+                    return None;
+                }
+                let path = self.target();
+                if path.exists() {
+                    self.ask = Some(Ask::Overwrite);
+                    None
+                } else {
+                    Some(Act::Save(path))
+                }
+            }
+        }
+    }
+
+    /// A key: typing goes into the name, Enter confirms, Escape cancels
+    /// (the question, then the panel).
+    pub fn key(&mut self, key: Option<&Key>) -> Option<Act> {
+        match key {
+            None if self.ask.is_some() => {
+                self.ask = None;
+                None
+            }
+            None => Some(Act::Close),
+            Some(Key::Enter) if self.ask.is_some() => self.click(CONFIRM),
+            Some(Key::Enter) => self.confirm(),
+            Some(k) if self.mode == Mode::Save && self.ask.is_none() => {
+                self.name.key(k);
+                self.picked = self.saves.iter().position(|s| s.name == self.name.text);
+                None
+            }
+            Some(_) => None,
+        }
+    }
+
+    /// What the panel shows. `race` names a race by its place in the
+    /// race list.
+    pub fn content(&self, race: &dyn Fn(u8) -> String) -> ScreenContent {
+        let mut view = View::default();
+        if let Some(p) = &self.problem {
+            view.texts.insert(HEADER.into(), p.clone());
+        }
+        if self.mode == Mode::Save {
+            view.texts
+                .insert(NAME_TEXT.into(), self.name.shown(self.ask.is_none()));
+        }
+        let rows = self
+            .saves
+            .iter()
+            .enumerate()
+            .map(|(i, s)| {
+                let mark = if Some(i) == self.picked { "> " } else { "" };
+                vec![
+                    format!("{mark}{}", s.name),
+                    s.turns.to_string(),
+                    s.race.map(race).unwrap_or_default(),
+                ]
+            })
+            .collect();
+        ScreenContent {
+            view,
+            tables: vec![Table {
+                rect: LIST,
+                // NAME, TURN and RACE start at 13, 376 and 463 of 587.
+                columns: vec![8, 627, 776],
+                headings: Vec::new(),
+                rows,
+                clicks: Vec::new(),
+            }],
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use moo3_net::{Settings, StartGame};
+    use moo3_sim::{Controller, EmpireSetup, StartPreference};
+
+    fn scratch(name: &str) -> PathBuf {
+        let d = std::env::temp_dir().join(format!("moo3-saves-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        d
+    }
+
+    fn save(turns: usize) -> SaveGame {
+        let start = StartGame {
+            settings: Settings {
+                galaxy: String::new(),
+                lanes: None,
+                stars: Some(12),
+                difficulty: 2,
+            },
+            seed: 3,
+            empires: (0..2)
+                .map(|i| EmpireSetup {
+                    name: format!("E{i}"),
+                    controller: Controller::Ai,
+                    start: StartPreference::Either,
+                    race: 4 + i,
+                })
+                .collect(),
+            people: vec![(0, 2, "me".into())],
+        };
+        let mut s = SaveGame::new([0; 32], [0; 32], start);
+        for t in 0..turns {
+            s.record(&[], t as u64);
+        }
+        s
+    }
+
+    #[test]
+    fn names_become_file_names() {
+        let d = Path::new("saves");
+        assert_eq!(
+            path_for(d, " Turn 5: war? "),
+            d.join("Turn 5_ war_.moo3save")
+        );
+        assert_eq!(path_for(d, ".."), d.join("Saved game.moo3save"));
+        assert_eq!(path_for(d, "a/b\\c"), d.join("a_b_c.moo3save"));
+    }
+
+    #[test]
+    fn saves_are_written_read_and_listed() {
+        let d = scratch("list");
+        write(&path_for(&d, "first"), &save(3)).unwrap();
+        write(&path_for(&d, "second"), &save(7)).unwrap();
+        std::fs::write(d.join("junk.moo3save"), b"nope").unwrap();
+        std::fs::write(d.join("other.txt"), b"nope").unwrap();
+        assert_eq!(read(&path_for(&d, "first")).unwrap(), save(3));
+        let mut names: Vec<_> = list(&d)
+            .into_iter()
+            .map(|s| (s.name, s.turns, s.race))
+            .collect();
+        names.sort();
+        assert_eq!(
+            names,
+            vec![("first".into(), 3, Some(5)), ("second".into(), 7, Some(5))]
+        );
+        assert!(!d.join("first.moo3save.tmp").exists());
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn saving_over_a_save_asks_first() {
+        let d = scratch("over");
+        write(&path_for(&d, "mine"), &save(1)).unwrap();
+        let mut p = Panel::open(Mode::Save, d.clone(), "new one");
+        assert_eq!(p.click(CONFIRM), Some(Act::Save(path_for(&d, "new one"))));
+        p.pick(0);
+        assert_eq!(p.name.text, "mine");
+        assert_eq!(p.click(CONFIRM), None);
+        assert_eq!(p.question(), Some(OVERWRITE_PANEL));
+        assert_eq!(p.click(CANCEL), None);
+        assert_eq!(p.ask, None);
+        assert_eq!(p.key(Some(&Key::Enter)), None);
+        assert_eq!(
+            p.key(Some(&Key::Enter)),
+            Some(Act::Save(path_for(&d, "mine")))
+        );
+        // Typing a name picks the save it matches.
+        p.name = TextField::new(NAME_MAX);
+        for c in ["m", "i", "n", "e"] {
+            p.key(Some(&Key::Text(c.into())));
+        }
+        assert_eq!(p.picked, Some(0));
+        assert_eq!(p.key(None), Some(Act::Close));
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn loading_and_deleting_take_the_picked_save() {
+        let d = scratch("load");
+        write(&path_for(&d, "only"), &save(2)).unwrap();
+        let mut p = Panel::open(Mode::Load, d.clone(), "");
+        assert_eq!(p.picked, Some(0));
+        // Typing does nothing on the load panel.
+        p.key(Some(&Key::Text("x".into())));
+        assert_eq!(p.name.text, "only");
+        assert_eq!(p.click(CONFIRM), Some(Act::Load(path_for(&d, "only"))));
+        assert_eq!(p.click(DELETE), None);
+        assert_eq!(p.question(), Some(DELETE_PANEL));
+        assert_eq!(p.click(CONFIRM), Some(Act::Delete(path_for(&d, "only"))));
+        let c = p.content(&|r| format!("race {r}"));
+        assert_eq!(c.tables[0].rows, vec![vec!["> only", "2", "race 5"]]);
+        let empty = Panel::open(Mode::Load, scratch("none"), "");
+        assert_eq!(empty.picked, None);
+        let _ = std::fs::remove_dir_all(&d);
+    }
+}
