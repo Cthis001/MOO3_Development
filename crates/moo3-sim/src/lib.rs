@@ -12,6 +12,7 @@
 pub mod ai;
 pub mod antarans;
 pub mod battle;
+pub mod building;
 pub mod colonize;
 pub mod combat;
 pub mod command;

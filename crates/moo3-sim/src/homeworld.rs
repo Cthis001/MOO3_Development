@@ -61,6 +61,8 @@ pub struct RaceRules {
     pub placement: moo3_data::rules::PlacementWeights,
     /// The planet governor's values (`AIPlanet`).
     pub planet_ai: moo3_data::rules::PlanetAiValues,
+    /// What the AI weighs when it orders ships and troops.
+    pub military_build: moo3_data::rules::fleet::MilitaryBuild,
 }
 
 // The race table's food columns are `f64`, but nothing compares them in a
@@ -100,6 +102,7 @@ impl RaceRules {
             antarans: rules.antarans,
             placement: rules.placement,
             planet_ai: rules.planet_ai.clone(),
+            military_build: rules.military_build.clone(),
         })
     }
 

@@ -21,7 +21,172 @@ pub fn orders(state: &GameState, empire: EmpireId) -> Vec<Command> {
     planets(state, empire, &mut rng, &mut out);
     settle(state, empire, &mut rng, &mut out);
     scout(state, empire, &mut rng, &mut out);
+    ships(state, empire, &mut rng, &mut out);
     out
+}
+
+/// The military ministry's build step (`0x6297a0`; see `ai.md`, "Ordering
+/// ships and troops"). Every colony whose ship queue holds fewer than
+/// three items asks for the difference; that many items are drawn
+/// ([`crate::building::next_item`]); then the colonies take them, the
+/// half with the most industry first and any item, the rest only items
+/// they can build in under 11 turns of their industry. A colony takes
+/// the first item it can build (a ship whose hull is not too large for
+/// it), at most one for each free place in its queue.
+fn ships(state: &GameState, empire: EmpireId, rng: &mut GameRng, out: &mut Vec<Command>) {
+    use crate::building::{self, Counts, Item};
+    use crate::modifiers::Tag;
+    use moo3_core::StarId;
+    // The New Orions build nothing here.
+    if empire.0 == 0 {
+        return;
+    }
+    let Some(rules) = state.races.as_deref() else {
+        return;
+    };
+    let Some(e) = state.empire(empire) else {
+        return;
+    };
+    let Some(info) = rules.race(e.race) else {
+        return;
+    };
+    let b = &rules.military_build;
+    let effects = e.effects();
+    let mods = info.modifiers(&effects);
+    let hull = Tag::new("_BldHull");
+    // The largest hull the empire can build (empire slot `0x384`).
+    let max_hull = mods.add(hull).round() + 4;
+    let designs = &e.designs;
+    let mut c = Counts::default();
+    for s in state
+        .fleets
+        .ships
+        .iter()
+        .filter(|s| s.owner == empire && !s.gone)
+    {
+        let Some(m) = designs
+            .get(usize::from(s.design))
+            .map(|d| d.mission as usize)
+        else {
+            continue;
+        };
+        if m >= building::mission::COUNT {
+            continue;
+        }
+        match s.task_force {
+            None => c.reserve[m] += 1,
+            Some(_) => c.deployed[m] += 1,
+        }
+    }
+    for u in e.troop_pool.iter().flatten() {
+        if let Some(n) = c.troops.get_mut(u.rows.kind) {
+            *n += 1;
+        }
+    }
+    c.fronts = 1 + state
+        .empires
+        .iter()
+        .filter(|o| o.id != empire)
+        .filter(|o| {
+            state.diplomacy.relation(empire, o.id).is_some_and(|r| {
+                matches!(
+                    r.stance,
+                    crate::diplomacy::Stance::Neutral | crate::diplomacy::Stance::War
+                )
+            })
+        })
+        .count() as i64;
+    c.transport_capacity = state
+        .fleets
+        .task_forces
+        .iter()
+        .enumerate()
+        .filter(|(_, t)| t.owner == empire && t.active())
+        .map(|(i, _)| state.fleets.troop_capacity(i, designs))
+        .sum();
+    let knows = |u: usize| crate::ground::knows_unit(&rules.research, &e.tech, u);
+    let mix = crate::ground::troop_mix(&rules.ground.troop_ratios, knows);
+    // The colonies, and the places free in their ship queues.
+    let mut colonies: Vec<(usize, &crate::system::Planet)> = Vec::new();
+    for (star, system) in state.galaxy.systems.iter().enumerate() {
+        let Some(system) = system else {
+            continue;
+        };
+        for p in &system.planets {
+            if p.owner == Some(empire) && p.outpost.is_none() && p.ship_queue.len() < 3 {
+                colonies.push((star, p));
+            }
+        }
+    }
+    let picks: usize = colonies.iter().map(|(_, p)| 3 - p.ship_queue.len()).sum();
+    let mut items = Vec::new();
+    for _ in 0..picks {
+        // The war footing (empire `+0x14c`) is not ported: peace.
+        match building::next_item(b, &mut c, 0, designs, max_hull, &mix, &knows, rng) {
+            Some(i) => items.push(i),
+            None => break,
+        }
+    }
+    if items.is_empty() {
+        return;
+    }
+    let build = Tag::new("mBuildAU");
+    let cost = |i: Item| match i {
+        Item::Ship(d) => designs.get(usize::from(d)).map(|d| {
+            crate::shipyard::BuildItem::new(0, 1, d.cost, mods.add(build), mods.mul(build)).cost
+        }),
+        Item::Troop(u) => {
+            crate::ground::recruit_order(&rules.research, u, 1, mods.add(build), mods.mul(build))
+                .map(|i| i.cost)
+        }
+    };
+    // Most industry first (planet slot `0x2d4`); the sort keeps star order
+    // on ties.
+    colonies.sort_by_key(|(_, p)| std::cmp::Reverse(p.economy.industry.trunc()));
+    let half = colonies.len().saturating_sub(1) / 2;
+    for (i, (star, p)) in colonies.iter().enumerate() {
+        let mut pmods = mods.clone();
+        pmods.0.extend_from_slice(&p.event_effects);
+        let room = pmods.add(hull).round() + 4;
+        let rate = p.economy.industry.trunc();
+        for _ in p.ship_queue.len()..3 {
+            if items.is_empty() {
+                break;
+            }
+            let fits = |&it: &Item| {
+                if i > half {
+                    let Some(c) = cost(it) else { return false };
+                    if rate <= 0 || c / rate >= 11 {
+                        return false;
+                    }
+                }
+                match it {
+                    Item::Ship(d) => designs
+                        .get(usize::from(d))
+                        .is_some_and(|d| !d.deleted && d.hull_size <= room),
+                    Item::Troop(_) => true,
+                }
+            };
+            let Some(k) = items.iter().position(fits) else {
+                continue;
+            };
+            let star = StarId(*star as u32);
+            out.push(match items.remove(k) {
+                Item::Ship(design) => Command::BuildShips {
+                    star,
+                    orbit: p.orbit,
+                    design,
+                    count: 1,
+                },
+                Item::Troop(u) => Command::RecruitTroops {
+                    star,
+                    orbit: p.orbit,
+                    kind: u as u8,
+                    count: 1,
+                },
+            });
+        }
+    }
 }
 
 /// The sector admiral's scouts (`0x65a0b0`; see `ai.md`, "Scouting"). Up

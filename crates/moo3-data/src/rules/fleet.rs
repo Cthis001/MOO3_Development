@@ -7,6 +7,8 @@
 //! tables by `0x5a0c80`. Both files are optional: without them an empire
 //! starts with no ships.
 
+use moo3_core::Fixed;
+
 use super::{Ctx, RuleSet};
 use crate::error::{DataError, Result};
 
@@ -238,4 +240,63 @@ pub fn load_colonists(set: &RuleSet) -> Result<Colonists> {
         }
     }
     Ok(out)
+}
+
+/// What an AI empire weighs when it orders ships and troops: tables of
+/// `MilitaryAI.txt` read by `0x686be0`, and the reserve sizes of
+/// `unrest.txt` (see `docs/reverse-engineering/ai.md`, "Ordering ships
+/// and troops"). A missing table or cell leaves 0.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct MilitaryBuild {
+    /// `UrgencyToFillReserves` `NumberOfBalls`, for reserves below 10%,
+    /// 20%, ... 100%, 120%, 150% of the wanted size, then more
+    /// (`0x95c168`, read by `0x686660`).
+    pub urgency: [i64; 13],
+    /// `ShipRatios` `preference` by ship mission (`LRSS` to `Transport`).
+    pub ship_ratios: [i64; 8],
+    /// `BuildItemBalance` `multiplier`: military ships, colony ships,
+    /// transports, grunts (`0x95c388` to `0x95c3a0`).
+    pub balance: [Fixed; 4],
+    /// `unrest.txt` `EconUnrest` row `ReserveSize`, by war footing (peace
+    /// and prosperity to holy war): the reserve wanted, in percent of the
+    /// deployed ships (`0x95d3a8`, read by `0x686630`).
+    pub reserve_size: [Fixed; 5],
+}
+
+pub const UNREST_FILE: &str = "unrest";
+
+pub fn load_military_build(set: &RuleSet) -> MilitaryBuild {
+    let mut out = MilitaryBuild::default();
+    let table = |name: &str| set.sheet(MILITARY_AI_FILE).and_then(|s| s.table(name));
+    let text = |row: &crate::sheet::Row, col: usize| row.cell(col).map(|c| c.as_str().to_owned());
+    if let Some(t) = table("UrgencyToFillReserves") {
+        for (i, row) in t.rows.iter().take(13).enumerate() {
+            out.urgency[i] = text(row, 0).map_or(0, |s| super::diplomacy::atoi(&s));
+        }
+    }
+    if let Some(row) = table("ShipRatios").and_then(|t| t.rows.first()) {
+        for (i, v) in out.ship_ratios.iter_mut().enumerate() {
+            *v = text(row, i).map_or(0, |s| super::diplomacy::atoi(&s));
+        }
+    }
+    if let Some(row) = table("BuildItemBalance").and_then(|t| t.rows.first()) {
+        for (i, v) in out.balance.iter_mut().enumerate() {
+            *v = text(row, i)
+                .and_then(|s| Fixed::parse_decimal(&s))
+                .unwrap_or(Fixed::ZERO);
+        }
+    }
+    if let Some(row) = set
+        .sheet(UNREST_FILE)
+        .and_then(|s| s.table("EconUnrest"))
+        .and_then(|t| t.row("ReserveSize"))
+    {
+        // Column 0 is the `Unicode` tag.
+        for (i, v) in out.reserve_size.iter_mut().enumerate() {
+            *v = text(row, i + 1)
+                .and_then(|s| Fixed::parse_decimal(&s))
+                .unwrap_or(Fixed::ZERO);
+        }
+    }
+    out
 }
