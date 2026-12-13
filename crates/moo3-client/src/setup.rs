@@ -1,0 +1,679 @@
+//! The MULTI-PLAYER SETUP screen (plan 6.6, `multiPlr` in
+//! `MultiPlayerScreen.dat`): how to connect, the names, and creating or
+//! joining a game. The window draws it from [`Setup::content`] and passes
+//! it clicks and keys; the network work it asks for is the window's.
+
+use crate::main_screen::{ScreenContent, Table};
+use crate::screen::View;
+
+/// The screen's layout.
+pub const LAYOUT: &str = "multiPlr";
+/// The panel at the top right, by what it is for: the master servers
+/// (`upperRT0`, GameSpy only), a picked game (`upperRT1`) and a new
+/// game's parameters (`upperRT2`).
+pub const JOIN_PANEL: &str = "upperRT1";
+pub const CREATE_PANEL: &str = "upperRT2";
+/// Where the top-right panel goes, in the frame.
+pub const PANEL_AT: &str = "GamePrmR";
+/// The status and chat lines, and the games found.
+pub const MESSAGES: &str = "ChatRect";
+pub const GAMES: &str = "GamesRct";
+/// The game port, which the address boxes leave out.
+pub const PORT: u16 = moo3_net::DEFAULT_PORT;
+
+/// Text typed into a box: its words and the cursor, in characters.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct TextField {
+    pub text: String,
+    pub cursor: usize,
+    /// The most characters it holds.
+    pub max: usize,
+    /// Only digits go in (the address boxes).
+    pub digits: bool,
+}
+
+/// The cursor's mark in a box with the focus.
+pub const CARET: char = '_';
+
+/// A key that edits a box, from the window's keyboard.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Key {
+    Text(String),
+    Backspace,
+    Delete,
+    Left,
+    Right,
+    Home,
+    End,
+    Tab,
+    Enter,
+}
+
+impl TextField {
+    pub fn new(max: usize) -> TextField {
+        TextField {
+            max,
+            ..TextField::default()
+        }
+    }
+
+    pub fn with(text: &str, max: usize) -> TextField {
+        let mut f = TextField::new(max);
+        f.insert(text);
+        f
+    }
+
+    fn byte(&self, chars: usize) -> usize {
+        self.text
+            .char_indices()
+            .nth(chars)
+            .map_or(self.text.len(), |(i, _)| i)
+    }
+
+    fn len(&self) -> usize {
+        self.text.chars().count()
+    }
+
+    /// Type `s` at the cursor, as much of it as fits and is allowed.
+    pub fn insert(&mut self, s: &str) {
+        for c in s.chars() {
+            if self.len() >= self.max || c.is_control() || (self.digits && !c.is_ascii_digit()) {
+                continue;
+            }
+            let at = self.byte(self.cursor);
+            self.text.insert(at, c);
+            self.cursor += 1;
+        }
+    }
+
+    /// Edit with `key`; whether it was an editing key.
+    pub fn key(&mut self, key: &Key) -> bool {
+        match key {
+            Key::Text(s) => self.insert(s),
+            Key::Backspace if self.cursor > 0 => {
+                self.cursor -= 1;
+                let at = self.byte(self.cursor);
+                self.text.remove(at);
+            }
+            Key::Delete if self.cursor < self.len() => {
+                let at = self.byte(self.cursor);
+                self.text.remove(at);
+            }
+            Key::Left => self.cursor = self.cursor.saturating_sub(1),
+            Key::Right => self.cursor = (self.cursor + 1).min(self.len()),
+            Key::Home => self.cursor = 0,
+            Key::End => self.cursor = self.len(),
+            Key::Backspace | Key::Delete => {}
+            Key::Tab | Key::Enter => return false,
+        }
+        true
+    }
+
+    /// The words as drawn: with a mark at the cursor when the box has the
+    /// focus.
+    pub fn shown(&self, focused: bool) -> String {
+        if !focused {
+            return self.text.clone();
+        }
+        let at = self.byte(self.cursor);
+        format!("{}{CARET}{}", &self.text[..at], &self.text[at..])
+    }
+}
+
+/// How to find the other machines (`CnTypesR`'s buttons; GameSpy's
+/// service is gone).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Connect {
+    Lan,
+    Address,
+}
+
+/// The boxes, in the order Tab moves through them.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Field {
+    Octet(usize),
+    YourName,
+    PlayerName,
+    GameName,
+    Chat,
+}
+
+/// The top-right panel.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Panel {
+    Join,
+    Create,
+}
+
+/// A game seen on the network.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Listed {
+    pub name: String,
+    pub address: String,
+    pub players: String,
+}
+
+/// What the screen asks the window to do.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Action {
+    /// Host a game named `game` as `name`.
+    Create { name: String, game: String },
+    /// Start the hosted game with whoever has joined.
+    Launch,
+    /// Join the game at `address` as `name`.
+    Join { address: String, name: String },
+    /// Look for games on the local network.
+    Refresh,
+    /// Send a chat line.
+    Say(String),
+    /// Leave the screen (or the game being set up).
+    Back,
+}
+
+/// The screen's state.
+#[derive(Debug, Clone)]
+pub struct Setup {
+    pub connect: Connect,
+    pub octets: [TextField; 4],
+    pub your_name: TextField,
+    pub player_name: TextField,
+    pub game_name: TextField,
+    pub chat: TextField,
+    pub panel: Panel,
+    pub focus: Option<Field>,
+    /// Status and chat lines, oldest first.
+    pub lines: Vec<String>,
+    /// Games found on the network, and the one picked.
+    pub games: Vec<Listed>,
+    pub picked: Option<usize>,
+    /// A game is being hosted or joined: the buttons that start one are
+    /// off, and LAUNCH is on for the host.
+    pub hosting: bool,
+    pub joining: bool,
+}
+
+/// The lines shown at once.
+pub const SHOWN_LINES: usize = 8;
+
+impl Setup {
+    pub fn new(name: &str) -> Setup {
+        let octet = || TextField {
+            max: 3,
+            digits: true,
+            ..TextField::default()
+        };
+        Setup {
+            connect: Connect::Address,
+            octets: [octet(), octet(), octet(), octet()],
+            your_name: TextField::with(name, 24),
+            player_name: TextField::with(name, 24),
+            game_name: TextField::with(&format!("{name}'s game"), 24),
+            chat: TextField::new(120),
+            panel: Panel::Join,
+            focus: Some(Field::Octet(0)),
+            lines: Vec::new(),
+            games: Vec::new(),
+            picked: None,
+            hosting: false,
+            joining: false,
+        }
+    }
+
+    /// Add a status or chat line.
+    pub fn say(&mut self, line: impl Into<String>) {
+        self.lines.push(line.into());
+    }
+
+    fn field(&mut self, f: Field) -> &mut TextField {
+        match f {
+            Field::Octet(i) => &mut self.octets[i.min(3)],
+            Field::YourName => &mut self.your_name,
+            Field::PlayerName => &mut self.player_name,
+            Field::GameName => &mut self.game_name,
+            Field::Chat => &mut self.chat,
+        }
+    }
+
+    /// The address typed, with the game's port, once the four boxes hold
+    /// numbers up to 255.
+    pub fn typed_address(&self) -> Option<String> {
+        let mut parts = Vec::new();
+        for o in &self.octets {
+            let n: u8 = o.text.parse().ok()?;
+            parts.push(n.to_string());
+        }
+        Some(format!("{}:{PORT}", parts.join(".")))
+    }
+
+    /// Where a join goes: the picked game on the network, or the typed
+    /// address.
+    pub fn join_address(&self) -> Option<String> {
+        match self.connect {
+            Connect::Lan => self
+                .picked
+                .and_then(|i| self.games.get(i))
+                .map(|g| g.address.clone()),
+            Connect::Address => self.typed_address(),
+        }
+    }
+
+    fn tab_order(&self) -> Vec<Field> {
+        let mut order = Vec::new();
+        if self.connect == Connect::Address {
+            order.extend((0..4).map(Field::Octet));
+        }
+        match self.panel {
+            Panel::Join => order.push(Field::YourName),
+            Panel::Create => order.extend([Field::PlayerName, Field::GameName]),
+        }
+        order.push(Field::Chat);
+        order
+    }
+
+    /// A key from the keyboard: it edits the box with the focus; Tab moves
+    /// on; Enter sends a chat line, or joins from the address boxes. A
+    /// full address box moves on by itself, as a dot does.
+    pub fn key(&mut self, key: &Key) -> Option<Action> {
+        let focus = self.focus?;
+        if let (Field::Octet(i), Key::Text(t)) = (focus, key) {
+            if t == "." {
+                self.focus = Some(Field::Octet((i + 1).min(3)));
+                return None;
+            }
+        }
+        if self.field(focus).key(key) {
+            if let Field::Octet(i) = focus {
+                if i < 3 && self.octets[i].text.len() == 3 && matches!(key, Key::Text(_)) {
+                    self.focus = Some(Field::Octet(i + 1));
+                }
+            }
+            return None;
+        }
+        match key {
+            Key::Tab => {
+                let order = self.tab_order();
+                let at = order.iter().position(|f| *f == focus).unwrap_or(0);
+                self.focus = order.get((at + 1) % order.len().max(1)).copied();
+                None
+            }
+            Key::Enter => match focus {
+                Field::Chat => self.send_chat(),
+                Field::Octet(_) | Field::YourName => self.join(),
+                Field::PlayerName | Field::GameName => self.create(),
+            },
+            _ => None,
+        }
+    }
+
+    fn send_chat(&mut self) -> Option<Action> {
+        let text = std::mem::take(&mut self.chat.text);
+        self.chat.cursor = 0;
+        let text = text.trim().to_owned();
+        (!text.is_empty()).then_some(Action::Say(text))
+    }
+
+    fn join(&mut self) -> Option<Action> {
+        if self.hosting || self.joining {
+            return None;
+        }
+        let name = self.your_name.text.trim().to_owned();
+        match self.join_address() {
+            Some(address) if !name.is_empty() => Some(Action::Join { address, name }),
+            Some(_) => {
+                self.say("Type your name first.");
+                None
+            }
+            None => {
+                self.say(match self.connect {
+                    Connect::Lan => "Pick a game from the list first.",
+                    Connect::Address => "Type the host's address: four numbers up to 255.",
+                });
+                None
+            }
+        }
+    }
+
+    fn create(&mut self) -> Option<Action> {
+        if self.hosting || self.joining {
+            return None;
+        }
+        let name = self.player_name.text.trim().to_owned();
+        let game = self.game_name.text.trim().to_owned();
+        if name.is_empty() || game.is_empty() {
+            self.say("Type a player name and a game name first.");
+            return None;
+        }
+        Some(Action::Create { name, game })
+    }
+
+    /// A click on the rect `name` of the screen (`panel` set when it is in
+    /// the top-right panel). Rects of the address and name boxes take the
+    /// focus.
+    pub fn click(&mut self, name: &str, label: &str, panel: Option<Panel>) -> Option<Action> {
+        match (panel, name) {
+            (None, "RBtnR001") => {
+                self.connect = Connect::Lan;
+                self.focus = Some(Field::YourName);
+                Some(Action::Refresh)
+            }
+            (None, "RBtnR002") => {
+                self.connect = Connect::Address;
+                self.focus = Some(Field::Octet(0));
+                None
+            }
+            (None, "RBtnR003") => {
+                self.say("GameSpy's service has closed: use LAN or an IP address.");
+                None
+            }
+            (None, "0" | "1" | "2" | "3") => {
+                self.connect = Connect::Address;
+                self.focus = name.parse().ok().map(Field::Octet);
+                None
+            }
+            (None, "createR") => {
+                self.panel = Panel::Create;
+                self.focus = Some(Field::PlayerName);
+                None
+            }
+            (None, "resumeR") => {
+                self.say("Resuming a saved game comes with saving and loading.");
+                None
+            }
+            (None, "ChatMsgR") => {
+                self.focus = Some(Field::Chat);
+                None
+            }
+            (None, "SendMsgR") => self.send_chat(),
+            (None, _) if label.starts_with("Back") => Some(Action::Back),
+            (Some(Panel::Create), "createR") => self.create(),
+            (Some(Panel::Create), "launchR") if self.hosting => Some(Action::Launch),
+            (Some(Panel::Create), "closeR") => {
+                if self.hosting {
+                    Some(Action::Back)
+                } else {
+                    self.panel = Panel::Join;
+                    self.focus = Some(Field::YourName);
+                    None
+                }
+            }
+            (Some(Panel::Join), "joinR") => self.join(),
+            (Some(Panel::Join), "refreshR") => {
+                self.connect = Connect::Lan;
+                Some(Action::Refresh)
+            }
+            (Some(Panel::Join), _) if label == "CANCEL" => {
+                if self.joining {
+                    Some(Action::Back)
+                } else {
+                    self.picked = None;
+                    None
+                }
+            }
+            _ => None,
+        }
+    }
+
+    /// A click on a box's rect, by the field it holds.
+    pub fn focus_on(&mut self, field: Field) {
+        self.focus = Some(field);
+    }
+
+    /// A click on row `i` of the games found.
+    pub fn pick_game(&mut self, i: usize) {
+        if i < self.games.len() {
+            self.picked = Some(i);
+            self.connect = Connect::Lan;
+            self.panel = Panel::Join;
+        }
+    }
+
+    /// What the screen shows.
+    pub fn content(&self) -> ScreenContent {
+        let mut view = View::default();
+        let shown = |f: &TextField, field: Field| f.shown(self.focus == Some(field));
+        for (i, o) in self.octets.iter().enumerate() {
+            view.texts.insert(i.to_string(), shown(o, Field::Octet(i)));
+        }
+        view.texts
+            .insert("ChatMsgR/@3,4".into(), shown(&self.chat, Field::Chat));
+        view.radio.insert(
+            "CnTypesR".into(),
+            match self.connect {
+                Connect::Lan => 0,
+                Connect::Address => 1,
+            },
+        );
+        // The master server panel and GameSpy's logo are for a service
+        // that has closed.
+        view.hide.push("GSpyLgoR".into());
+        // CONNECTION sits on a white bar.
+        view.dark.push("Header".into());
+        let start = self.lines.len().saturating_sub(SHOWN_LINES);
+        let mut tables = vec![Table {
+            rect: MESSAGES,
+            columns: vec![0],
+            headings: vec![String::new()],
+            rows: self.lines[start..]
+                .iter()
+                .map(|l| vec![l.clone()])
+                .collect(),
+            clicks: Vec::new(),
+        }];
+        if self.connect == Connect::Lan {
+            tables.push(Table {
+                rect: GAMES,
+                columns: vec![0, 700],
+                headings: vec!["GAME".into(), "PLAYERS".into()],
+                rows: self
+                    .games
+                    .iter()
+                    .enumerate()
+                    .map(|(i, g)| {
+                        let mark = if self.picked == Some(i) { "> " } else { "" };
+                        vec![format!("{mark}{}", g.name), g.players.clone()]
+                    })
+                    .collect(),
+                clicks: Vec::new(),
+            });
+        }
+        ScreenContent { view, tables }
+    }
+
+    /// What the top-right panel shows: its layout and its view.
+    pub fn panel_content(&self) -> (&'static str, View) {
+        let mut view = View::default();
+        match self.panel {
+            Panel::Join => {
+                view.texts.insert(JOIN_PANEL.into(), String::new());
+                view.texts.insert(
+                    "EUINRect@77,9/@4,2".into(),
+                    self.your_name.shown(self.focus == Some(Field::YourName)),
+                );
+                let info = match (self.connect, self.join_address()) {
+                    (_, _) if self.joining => "Waiting for the host to start".to_owned(),
+                    (Connect::Lan, Some(_)) => self
+                        .picked
+                        .and_then(|i| self.games.get(i))
+                        .map_or(String::new(), |g| g.name.clone()),
+                    (Connect::Address, Some(a)) => a,
+                    _ => String::new(),
+                };
+                view.texts.insert("upperRT1@0,0/@0,34".into(), info);
+                (JOIN_PANEL, view)
+            }
+            Panel::Create => {
+                view.texts.insert(CREATE_PANEL.into(), String::new());
+                view.texts.insert(
+                    "EUINRect@88,9/@4,2".into(),
+                    self.player_name
+                        .shown(self.focus == Some(Field::PlayerName)),
+                );
+                view.texts.insert(
+                    "EUINRect@88,32/@4,2".into(),
+                    self.game_name.shown(self.focus == Some(Field::GameName)),
+                );
+                if !self.hosting {
+                    view.hide.push("launchR".into());
+                } else {
+                    view.hide.push("createR".into());
+                }
+                (CREATE_PANEL, view)
+            }
+        }
+    }
+
+    /// The box a click at a panel rect's place goes to: the rects the
+    /// text boxes sit in, by their place in the panel.
+    pub fn panel_field(&self, rect_at: [f32; 2]) -> Option<Field> {
+        match (self.panel, rect_at) {
+            (Panel::Join, [x, y]) if x == 77.0 && y == 9.0 => Some(Field::YourName),
+            (Panel::Create, [x, y]) if x == 88.0 && y == 9.0 => Some(Field::PlayerName),
+            (Panel::Create, [x, y]) if x == 88.0 && y == 32.0 => Some(Field::GameName),
+            _ => None,
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn typed(s: &mut Setup, text: &str) -> Option<Action> {
+        let mut last = None;
+        for c in text.chars() {
+            last = s.key(&Key::Text(c.to_string()));
+        }
+        last
+    }
+
+    #[test]
+    fn a_text_box_edits_at_its_cursor() {
+        let mut f = TextField::with("helo", 7);
+        f.key(&Key::Left);
+        f.key(&Key::Text("l".into()));
+        assert_eq!((f.text.as_str(), f.cursor), ("hello", 4));
+        f.key(&Key::Text("!?x".into()));
+        assert_eq!(f.text, "hell!?o");
+        f.key(&Key::Home);
+        f.key(&Key::Delete);
+        f.key(&Key::End);
+        f.key(&Key::Backspace);
+        assert_eq!(f.text, "ell!?");
+        assert_eq!(f.shown(true), "ell!?_");
+        assert_eq!(f.shown(false), "ell!?");
+        let mut d = TextField {
+            max: 3,
+            digits: true,
+            ..TextField::default()
+        };
+        d.insert("1a2.34");
+        assert_eq!(d.text, "123");
+        let mut u = TextField::with("é", 5);
+        u.key(&Key::Backspace);
+        assert_eq!(u.text, "");
+    }
+
+    #[test]
+    fn an_address_is_typed_into_four_boxes() {
+        let mut s = Setup::new("Ann");
+        assert_eq!(s.typed_address(), None);
+        typed(&mut s, "192168");
+        assert_eq!(s.focus, Some(Field::Octet(2)));
+        typed(&mut s, "0.7");
+        assert_eq!(s.typed_address(), Some(format!("192.168.0.7:{PORT}")));
+        assert_eq!(
+            s.key(&Key::Enter),
+            Some(Action::Join {
+                address: format!("192.168.0.7:{PORT}"),
+                name: "Ann".into()
+            })
+        );
+        s.octets[0] = TextField::with("300", 3);
+        assert_eq!(s.typed_address(), None);
+        assert_eq!(s.key(&Key::Enter), None);
+        assert!(s.lines.last().unwrap().contains("four numbers"));
+    }
+
+    #[test]
+    fn create_then_launch() {
+        let mut s = Setup::new("Ann");
+        assert_eq!(s.click("createR", "CREATE GAME", None), None);
+        assert_eq!(s.panel, Panel::Create);
+        assert_eq!(s.click("launchR", "LAUNCH", Some(Panel::Create)), None);
+        assert_eq!(
+            s.click("createR", "CREATE", Some(Panel::Create)),
+            Some(Action::Create {
+                name: "Ann".into(),
+                game: "Ann's game".into()
+            })
+        );
+        s.hosting = true;
+        let (_, view) = s.panel_content();
+        assert!(view.hide.contains(&"createR".to_owned()));
+        assert_eq!(
+            s.click("launchR", "LAUNCH", Some(Panel::Create)),
+            Some(Action::Launch)
+        );
+        assert_eq!(
+            s.click("closeR", "CANCEL", Some(Panel::Create)),
+            Some(Action::Back)
+        );
+    }
+
+    #[test]
+    fn chat_lines_are_sent_and_shown() {
+        let mut s = Setup::new("Ann");
+        s.click("ChatMsgR", "", None);
+        typed(&mut s, "hi all");
+        assert_eq!(s.key(&Key::Enter), Some(Action::Say("hi all".into())));
+        assert_eq!(s.chat.text, "");
+        for i in 0..12 {
+            s.say(format!("line {i}"));
+        }
+        let c = s.content();
+        assert_eq!(c.tables[0].rows.len(), SHOWN_LINES);
+        assert_eq!(c.tables[0].rows.last().unwrap()[0], "line 11");
+    }
+
+    #[test]
+    fn games_found_on_the_network_are_picked_to_join() {
+        let mut s = Setup::new("Ann");
+        assert_eq!(s.click("RBtnR001", "LAN", None), Some(Action::Refresh));
+        assert_eq!(s.click("joinR", "REQUEST JOIN", Some(Panel::Join)), None);
+        s.games.push(Listed {
+            name: "Bo's game".into(),
+            address: "10.0.0.2:25790".into(),
+            players: "1 of 4".into(),
+        });
+        s.pick_game(0);
+        assert_eq!(s.content().tables[1].rows[0][0], "> Bo's game");
+        assert_eq!(
+            s.click("joinR", "REQUEST JOIN", Some(Panel::Join)),
+            Some(Action::Join {
+                address: "10.0.0.2:25790".into(),
+                name: "Ann".into()
+            })
+        );
+    }
+
+    #[test]
+    fn tab_moves_through_the_boxes() {
+        let mut s = Setup::new("Ann");
+        let mut seen = Vec::new();
+        for _ in 0..6 {
+            s.key(&Key::Tab);
+            seen.push(s.focus.unwrap());
+        }
+        assert_eq!(
+            seen,
+            [
+                Field::Octet(1),
+                Field::Octet(2),
+                Field::Octet(3),
+                Field::YourName,
+                Field::Chat,
+                Field::Octet(0)
+            ]
+        );
+    }
+}
