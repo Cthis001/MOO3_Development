@@ -17,7 +17,7 @@ mod render;
 use std::process::ExitCode;
 use std::sync::Arc;
 
-use moo3_client::{Camera, Scene, Session};
+use moo3_client::{Assets, Camera, Image, Scene, Session};
 use moo3_data::rules::galaxy::GalaxyMenu;
 use moo3_sim::{Controller, EmpireSetup, GalaxyConfig, GameState};
 use winit::application::ApplicationHandler;
@@ -121,8 +121,54 @@ fn original_galaxy(wanted: &str, install: Option<&str>) -> Result<GalaxyConfig, 
     })
 }
 
+/// The turn bar's look: the game's own font and the empire's flag, when
+/// the install is there.
+struct Hud {
+    font: Option<ab_glyph::FontVec>,
+    flag: Option<Image>,
+}
+
+impl Hud {
+    fn load(install: Option<&moo3_data::Install>, slot: u32) -> Hud {
+        let mut assets = install.and_then(|i| Assets::open(i).ok());
+        let font = assets.as_mut().and_then(|a| {
+            let file = a
+                .font_table
+                .files
+                .iter()
+                .find(|f| f.eq_ignore_ascii_case("EUBC____.ttf"))
+                .or_else(|| a.font_table.files.first())
+                .cloned()?;
+            a.font(&file).ok()
+        });
+        let flag = assets.as_mut().and_then(|a| {
+            a.picture(&format!("Graphics/Player Flags/pflag{slot:02}_cr.png"))
+                .ok()
+        });
+        Hud { font, flag }
+    }
+
+    /// The pictures for a line of text at the top left.
+    fn pictures(&self, line: &str) -> Vec<(Image, [f32; 2])> {
+        let mut out = Vec::new();
+        let mut x = 12.0;
+        if let Some(flag) = &self.flag {
+            out.push((flag.clone(), [x, 10.0]));
+            x += flag.width as f32 + 10.0;
+        }
+        if let Some(font) = &self.font {
+            out.push((
+                Image::from_text(font, 22.0, line, [220, 230, 255]),
+                [x, 14.0],
+            ));
+        }
+        out
+    }
+}
+
 struct App {
     session: Session,
+    hud: Hud,
     camera: Camera,
     scene: Scene,
     window: Option<Arc<Window>>,
@@ -144,10 +190,20 @@ impl App {
         )
     }
 
+    fn status(&self) -> String {
+        let who = match self.session.player {
+            Some(e) => format!("Empire {}", e.0),
+            None => "Watching".to_owned(),
+        };
+        format!("Turn {}   {who}   Enter: end turn", self.session.state.turn)
+    }
+
     fn refresh(&mut self) {
         self.scene = Scene::build(&self.session.state);
+        let pictures = self.hud.pictures(&self.status());
         if let Some(r) = &mut self.renderer {
             r.set_scene(&self.scene);
+            r.set_overlay(&pictures);
         }
         if let Some(w) = &self.window {
             w.set_title(&self.title());
@@ -294,6 +350,11 @@ fn main() -> ExitCode {
         .play
         .then(|| state.empires.get(1).map(|e| e.id))
         .flatten();
+    let install = match &args.install {
+        Some(dir) => moo3_data::Install::open(dir).ok(),
+        None => moo3_data::Install::from_env().and_then(Result::ok),
+    };
+    let hud = Hud::load(install.as_ref(), player.map_or(1, |e| e.0));
     let mut session = Session::new(state, player);
     for _ in 0..args.turns {
         session.end_turn();
@@ -304,7 +365,10 @@ fn main() -> ExitCode {
         if let Some((lo, hi)) = scene.bounds {
             camera.fit(lo, hi);
         }
-        return match render::screenshot(&scene, &camera)
+        let turn = session.state.turn;
+        let who = player.map_or("Watching".to_owned(), |e| format!("Empire {}", e.0));
+        let pictures = hud.pictures(&format!("Turn {turn}   {who}   Enter: end turn"));
+        return match render::screenshot(&scene, &camera, &pictures)
             .and_then(|b| std::fs::write(path, b).map_err(|e| format!("{path}: {e}")))
         {
             Ok(()) => ExitCode::SUCCESS,
@@ -316,6 +380,7 @@ fn main() -> ExitCode {
     }
     let mut app = App {
         session,
+        hud,
         camera: Camera::new([1280.0, 800.0]),
         scene: Scene::default(),
         window: None,

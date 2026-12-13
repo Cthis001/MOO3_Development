@@ -15,12 +15,15 @@
 //!   strongly typed views of the tables the simulation uses so far.
 //! * [`ships`]: the premade ship designs (`.shp`) in `Ships.mob`.
 //! * [`strings`]: the UTF-16 display-text tables in `wStrings.mob`.
+//! * [`assets`]: the asset archives (graphics, fonts, sound) and readers
+//!   for their simple formats.
 //! * [`install`]: finds the files inside an install folder.
 //!
 //! Nothing here touches a clock, the OS RNG or hash-map iteration order, so
 //! loading the same files always gives the same data on every machine. That
 //! matters for multiplayer lockstep.
 
+pub mod assets;
 pub mod error;
 pub mod install;
 pub mod mob;
