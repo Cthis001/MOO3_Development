@@ -23,7 +23,9 @@
 //! forces at the selected star there. `--click`
 //! clicks at a window point before `--screenshot`;
 //! `--screenshot` draws the whole galaxy to a BMP file and exits
-//! without opening a window. GAME MENU's Save Game and Load Game keep
+//! without opening a window. With neither `--install` nor
+//! `MOO3_INSTALL_DIR`, the original is looked for where GOG recorded it,
+//! beside the program, and in GOG's default folder. GAME MENU's Save Game and Load Game keep
 //! games in [`moo3_client::saves::dir`]; `--load` opens one at the start,
 //! by its name there or by its path.
 
@@ -2892,13 +2894,19 @@ fn typed(event: &winit::event::KeyEvent) -> Option<moo3_client::setup::Key> {
 }
 
 fn main() -> ExitCode {
-    let args = match parse_args() {
+    let mut args = match parse_args() {
         Ok(a) => a,
         Err(e) => {
             eprintln!("error: {e}\n{USAGE}");
             return ExitCode::from(2);
         }
     };
+    // With no install named, look for the original where GOG put it.
+    let named =
+        std::env::var_os(moo3_data::install::INSTALL_DIR_ENV).is_some_and(|v| !v.is_empty());
+    if args.install.is_none() && !named {
+        args.install = moo3_client::locate::find().map(|p| p.display().to_string());
+    }
     let install = match &args.install {
         Some(dir) => moo3_data::Install::open(dir).ok(),
         None => moo3_data::Install::from_env().and_then(Result::ok),
