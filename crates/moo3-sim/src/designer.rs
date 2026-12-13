@@ -365,6 +365,73 @@ pub fn part(tree: &TechTree, index: usize) -> Option<Component> {
             base: base(one),
             values: MOUNT_TAGS.map(|t| value_of(app, t, one)),
         },
+        // 0x4a1ba0: factors 1 but the cost (0), and no armor or shield
+        // until the missile is put together.
+        "MslChass" => Item::MissileChassis(ships::MissileChassis {
+            base: base(zero),
+            values: ["UniSpace", "NearDamg", "FarDamag", "FireDlay"].map(|t| value_of(app, t, one)),
+            number: values(app)
+                .filter(|(t, ..)| *t == "UseGraph")
+                .last()
+                .map_or(0, |(_, v, _)| fx(v).trunc() as u32),
+            warhead: ships::Warhead {
+                base: ItemBase {
+                    category: Tag::default(),
+                    code: Tag::default(),
+                    value: zero,
+                    application: Tag::default(),
+                    tech: Tag::default(),
+                    number: 0,
+                },
+                kind: 0,
+                values: [zero; 14],
+                tags: Vec::new(),
+            },
+            more_values: [zero, zero, zero, zero, zero, number(1000.0)],
+            tags: Vec::new(),
+        }),
+        // 0x4a1db0: `UniSpace` is its size (and stays a modifier when it is
+        // a share), `SystCost` its cost, anything else a modifier.
+        "MslChOpt" => {
+            let mut size = one;
+            let mut cost = zero;
+            let mut modifiers = Vec::new();
+            for (t, v, op) in values(app) {
+                match t {
+                    "UniSpace" => {
+                        size = v;
+                        if op == b'*' {
+                            modifiers.push(modifier(t, v, op));
+                        }
+                    }
+                    "SystCost" => cost = v,
+                    _ => modifiers.push(modifier(t, v, op)),
+                }
+            }
+            let mut b = base(zero);
+            b.value = cost;
+            Item::ChassisOption {
+                base: b,
+                value: size,
+                modifiers,
+            }
+        }
+        // 0x4a17f0: as a weapon modification, for a warhead (`InfoMisl`).
+        "WarhdMod" => Item::Modification {
+            base: base(one),
+            value: value_of(app, "UniSpace", one),
+            number: values(app)
+                .filter(|(t, ..)| *t == "InfoMisl")
+                .last()
+                .map_or(u32::MAX, |(_, v, _)| fx(v).trunc() as u32),
+            values: MOD_TAGS.map(|t| {
+                if t.is_empty() {
+                    zero
+                } else {
+                    value_of(app, t, one)
+                }
+            }),
+        },
         // 0x4a1060; the `InfoWeap` value is the weapon it fits (-1 for
         // none), and the eleventh factor is never set.
         "ShWepMod" => Item::Modification {
@@ -467,6 +534,162 @@ pub fn weapon_part(
             modifications: Vec::new(),
         }),
     })
+}
+
+/// The part a warhead technology gives (`0x4a1480`): its `InfoMisl` row
+/// of the missile table gives its stats, cost and space.
+pub fn warhead_part(
+    tree: &TechTree,
+    warheads: &[moo3_data::rules::combat::Warhead],
+    index: usize,
+) -> Option<Component> {
+    let app = tree.applications.get(index)?;
+    if app.class.trim() != "Warheads" {
+        return None;
+    }
+    let kind = values(app)
+        .filter(|(t, ..)| *t == "InfoMisl")
+        .last()
+        .map(|(_, v, _)| fx(v).trunc())?;
+    let w = &warheads.get(usize::try_from(kind).ok()?)?.stats;
+    Some(Component {
+        class: tag("Warheads"),
+        item: Item::Warhead(ships::Warhead {
+            base: ItemBase {
+                category: tag("Warheads"),
+                code: tag(&app.type_id),
+                value: number(w.cost),
+                application: code(&app.string_key),
+                tech: code(&app.description_key),
+                number: u32::try_from(index).unwrap_or(u32::MAX),
+            },
+            kind: kind as u32,
+            // +0x40 to +0xa8.
+            values: [
+                number(w.space),
+                number(w.max_accuracy),
+                number(w.accuracy_falloff_start),
+                number(w.accuracy_falloff_end),
+                number(w.near_damage),
+                number(w.far_damage),
+                number(w.damage_falloff_start),
+                number(w.damage_falloff_end),
+                number(w.damage_delta),
+                number(w.armor_piercing),
+                number(w.shield_penetration),
+                ships::Fixed(0),
+                number(w.multifire),
+                number(w.fire_delay),
+            ],
+            tags: Vec::new(),
+        }),
+    })
+}
+
+/// A missile: a warhead in a chassis with warhead modifications and
+/// chassis options (`0x507d40`). The chassis scales the warhead's damage
+/// and fire delay, then each modification all of its stats, then the
+/// chassis its size; the chassis costs its own cost times the warhead's,
+/// plus each option's. The options set its armor and shield values, which
+/// the newest armor class and shield the empire knows (`armor`, `shield`)
+/// then multiply.
+pub fn missile(
+    warhead: &Component,
+    chassis: &Component,
+    mods: &[&Component],
+    options: &[&Component],
+    armor: Option<&Component>,
+    shield: Option<&Component>,
+) -> Option<ships::MissileChassis> {
+    let (Item::Warhead(h), Item::MissileChassis(c)) = (&warhead.item, &chassis.item) else {
+        return None;
+    };
+    let mul = |a: &mut ships::Fixed, b: ships::Fixed| *a = raw(fx(*a) * fx(b));
+    let mut c = c.clone();
+    let mut h = h.clone();
+    c.more_values = [ships::Fixed(0); 6];
+    c.tags.clear();
+    mul(&mut h.values[4], c.values[1]);
+    mul(&mut h.values[5], c.values[2]);
+    mul(&mut h.values[13], c.values[3]);
+    for p in mods {
+        let Item::Modification {
+            base,
+            value,
+            values,
+            ..
+        } = &p.item
+        else {
+            return None;
+        };
+        mul(&mut h.base.value, base.value);
+        mul(&mut h.values[0], *value);
+        for i in 0..13 {
+            mul(&mut h.values[i + 1], values[i]);
+        }
+        h.tags.push(base.application);
+    }
+    mul(&mut h.values[0], c.values[0]);
+    c.values[0] = h.values[0];
+    mul(&mut c.base.value, h.base.value);
+    for p in options {
+        let Item::ChassisOption {
+            base, modifiers, ..
+        } = &p.item
+        else {
+            return None;
+        };
+        c.base.value = raw(fx(c.base.value) + fx(base.value));
+        for m in modifiers {
+            let slot = match m.target.as_str().trim() {
+                "ArmorVal" => 0,
+                "Deflects" => 1,
+                "StpPow" => 2,
+                "ShdStr" => 3,
+                "Recharge" => 4,
+                _ => continue,
+            };
+            c.more_values[slot] = m.value;
+        }
+        c.tags.push(base.application);
+    }
+    if let Some(Item::ArmorClass { values, .. }) = armor.map(|a| &a.item) {
+        mul(&mut c.more_values[0], values[0]);
+        mul(&mut c.more_values[1], values[1]);
+    }
+    if let Some(Item::Shield { values, .. }) = shield.map(|s| &s.item) {
+        mul(&mut c.more_values[2], values[0]);
+        mul(&mut c.more_values[3], values[1]);
+        mul(&mut c.more_values[4], values[2]);
+    }
+    c.warhead = h;
+    Some(c)
+}
+
+/// A missile rack part (`0x507670`): `racks` racks of `per_rack`
+/// missiles. A rack takes the missile's space for each missile and one
+/// more, and costs the missile's cost for each missile.
+pub fn rack(m: &ships::MissileChassis, per_rack: u32, racks: u32) -> Component {
+    Component {
+        class: tag("TAMISRAK"),
+        item: Item::MissileRack {
+            standard: Standard {
+                base: ItemBase {
+                    category: tag("TAMISRAK"),
+                    code: m.base.code,
+                    value: ships::Fixed(m.base.value.0.wrapping_mul(i64::from(per_rack))),
+                    application: m.warhead.base.application,
+                    tech: m.warhead.base.tech,
+                    number: 0,
+                },
+                amount: ships::Fixed(m.values[0].0.wrapping_mul(i64::from(per_rack) + 1)),
+                count: racks,
+                modifiers: Vec::new(),
+            },
+            number: per_rack,
+            chassis: m.clone(),
+        },
+    }
 }
 
 /// A weapon on a mount with modifications, `count` of them (`0x509f10`):
@@ -620,16 +843,24 @@ pub struct Catalog {
     pub mounts: Vec<Component>,
     /// `ShWepMod` (`+0x98`).
     pub weapon_mods: Vec<Component>,
+    /// `WarhdMod` (`+0xa4`).
+    pub warhead_mods: Vec<Component>,
+    /// `Warheads` (`+0xb0`).
+    pub warheads: Vec<Component>,
+    /// `MslChOpt` (`+0xbc`).
+    pub chassis_options: Vec<Component>,
+    /// `MslChass` (`+0xc8`).
+    pub chassis: Vec<Component>,
     /// Each class's `Pick_Limit` (`ApplicationsClasses`).
     pub limits: Vec<(Tag, i64)>,
 }
 
 impl Catalog {
     /// The parts of the technologies `known` accepts (by `Type_ID`), from
-    /// `tree`; weapons read their rows of `weapons` (`WeaponsTable`).
+    /// `tree`; weapons and warheads read their rows of `combat`'s tables.
     pub fn new(
         tree: &TechTree,
-        weapons: &[moo3_data::rules::combat::ShipWeapon],
+        combat: &moo3_data::rules::combat::CombatRules,
         known: impl Fn(&str) -> bool,
     ) -> Self {
         let mut c = Self {
@@ -644,13 +875,20 @@ impl Catalog {
             if !known(&app.type_id) {
                 continue;
             }
-            let Some(p) = part(tree, i).or_else(|| weapon_part(tree, weapons, i)) else {
+            let Some(p) = part(tree, i)
+                .or_else(|| weapon_part(tree, &combat.weapons, i))
+                .or_else(|| warhead_part(tree, &combat.warheads, i))
+            else {
                 continue;
             };
             let list = match app.class.trim() {
                 "ShWepSys" => &mut c.weapons,
                 "WpnMntOp" => &mut c.mounts,
                 "ShWepMod" => &mut c.weapon_mods,
+                "WarhdMod" => &mut c.warhead_mods,
+                "Warheads" => &mut c.warheads,
+                "MslChOpt" => &mut c.chassis_options,
+                "MslChass" => &mut c.chassis,
                 "ShipHull" => &mut c.hulls,
                 "ShHulOpt" => &mut c.styles,
                 "ArmorThk" => &mut c.thicknesses,
@@ -671,7 +909,7 @@ impl Catalog {
     /// The parts of the technologies an empire has finished researching.
     pub fn of_empire(
         tree: &TechTree,
-        weapons: &[moo3_data::rules::combat::ShipWeapon],
+        combat: &moo3_data::rules::combat::CombatRules,
         rules: &crate::research::ResearchRules,
         research: &crate::research::Research,
     ) -> Self {
@@ -685,7 +923,7 @@ impl Catalog {
             })
             .map(|(r, _)| r.id.as_str())
             .collect();
-        Self::new(tree, weapons, |id| known.contains(id))
+        Self::new(tree, combat, |id| known.contains(id))
     }
 }
 
@@ -1138,7 +1376,8 @@ pub fn auto_design(
                 return None;
             }
         }
-        "InfoMisl" | "InfoFWpn" => return None,
+        "InfoMisl" => missiles(&mut d, catalog)?,
+        "InfoFWpn" => return None,
         want => {
             let want = tag(want);
             let limit_of = |p: &Component| {
@@ -1388,6 +1627,102 @@ fn beam_weapons_in(d: &mut Draft, catalog: &Catalog, maximize: &str) -> Option<(
         let pd = armed(catalog, w, 0, &mods, n as u32)?;
         d.add_at(catalog, pd, 1);
     }
+    Some(())
+}
+
+/// The missile of the catalog's warhead `wh` in chassis `ch`, with the
+/// warhead modifications `mods` (places in the catalog's list) and the
+/// chassis options switched on in `options`.
+fn missile_of(
+    catalog: &Catalog,
+    wh: usize,
+    ch: usize,
+    mods: &[usize],
+    options: &[bool],
+) -> Option<ships::MissileChassis> {
+    let mut mods = mods.to_vec();
+    mods.sort_unstable();
+    let mods: Vec<&Component> = mods.iter().map(|&m| &catalog.warhead_mods[m]).collect();
+    let options: Vec<&Component> = catalog
+        .chassis_options
+        .iter()
+        .zip(options)
+        .filter(|(_, &on)| on)
+        .map(|(o, _)| o)
+        .collect();
+    missile(
+        catalog.warheads.get(wh)?,
+        catalog.chassis.get(ch)?,
+        &mods,
+        &options,
+        catalog.armors.last(),
+        catalog.shields.last(),
+    )
+}
+
+/// Missile racks for a design (the `InfoMisl` branch of `0x504480`): the
+/// newest warhead in the newest chassis whose missile fits in a sixth of
+/// the free space, with every chassis option and warhead modification that
+/// keeps it there, in racks of five filling the space; then racks of the
+/// first warhead and chassis in what is left. `None` when no missile
+/// fits.
+fn missiles(d: &mut Draft, catalog: &Catalog) -> Option<()> {
+    let room = free(&d.design);
+    let budget = room.div_int(6);
+    let mut options = vec![false; catalog.chassis_options.len()];
+    let size = |m: &ships::MissileChassis| fx(m.values[0]);
+    let mut found = None;
+    'search: for wh in (0..catalog.warheads.len()).rev() {
+        for ch in (0..catalog.chassis.len()).rev() {
+            if missile_of(catalog, wh, ch, &[], &options).is_some_and(|m| size(&m) <= budget) {
+                found = Some((wh, ch));
+                break 'search;
+            }
+        }
+    }
+    let (wh, ch) = found?;
+    for o in (0..options.len()).rev() {
+        options[o] = true;
+        if missile_of(catalog, wh, ch, &[], &options).is_some_and(|m| size(&m) > budget) {
+            options[o] = false;
+        }
+    }
+    let kind = match &catalog.warheads[wh].item {
+        Item::Warhead(h) => h.kind,
+        _ => u32::MAX,
+    };
+    let mut mods = Vec::new();
+    for m in (0..catalog.warhead_mods.len()).rev() {
+        if !matches!(catalog.warhead_mods[m].item, Item::Modification { number, .. } if number == kind)
+        {
+            continue;
+        }
+        mods.push(m);
+        if missile_of(catalog, wh, ch, &mods, &options).is_some_and(|m| size(&m) > budget) {
+            mods.pop();
+        }
+    }
+    let m = missile_of(catalog, wh, ch, &mods, &options)?;
+    let per_rack = 5;
+    let rack_size = Fixed::from_raw(size(&m).raw().wrapping_mul(per_rack + 1));
+    let racks = room.checked_div(rack_size).map_or(0, Fixed::trunc);
+    d.add_at(catalog, rack(&m, per_rack as u32, racks as u32), 1);
+    let left = free(&d.design);
+    if left < Fixed::ZERO {
+        return Some(());
+    }
+    // Small missiles in what is left.
+    let small = missile_of(catalog, 0, 0, &[], &options)?;
+    let n = left.checked_div(size(&small))?;
+    if n < Fixed::from_int(2) {
+        return Some(());
+    }
+    let (per_rack, racks) = if n >= Fixed::from_int(6) {
+        (5, n.trunc() / 6)
+    } else {
+        (n.trunc() - 1, 1)
+    };
+    d.add_at(catalog, rack(&small, per_rack as u32, racks as u32), 1);
     Some(())
 }
 
@@ -1779,6 +2114,75 @@ mod tests {
             w.standard.amount = n(500);
         }
         assert!(auto_design(&tiny, &r, 1, None, None, 1, 0).is_none());
+    }
+
+    #[test]
+    fn missiles_put_their_warhead_in_their_chassis() {
+        let mut wv = [n(1); 14];
+        wv[0] = n(6);
+        wv[4] = n(50);
+        wv[5] = n(50);
+        wv[11] = n(0);
+        wv[13] = n(45);
+        let warhead = Component {
+            class: tag("Warheads"),
+            item: Item::Warhead(ships::Warhead {
+                base: base("Warheads", "Head", 10),
+                kind: 0,
+                values: wv,
+                tags: Vec::new(),
+            }),
+        };
+        let chassis = Component {
+            class: tag("MslChass"),
+            item: Item::MissileChassis(ships::MissileChassis {
+                base: base("MslChass", "Rocket", 3),
+                values: [n(2), n(2), n(1), number(0.5)],
+                number: 0,
+                warhead: match &warhead.item {
+                    Item::Warhead(h) => h.clone(),
+                    _ => unreachable!(),
+                },
+                more_values: [n(0); 6],
+                tags: Vec::new(),
+            }),
+        };
+        let option = Component {
+            class: tag("MslChOpt"),
+            item: Item::ChassisOption {
+                base: base("MslChOpt", "Armor", 5),
+                value: n(1),
+                modifiers: vec![TagModifier {
+                    target: tag("ArmorVal"),
+                    value: number(0.5),
+                    op: b'*',
+                }],
+            },
+        };
+        let c = catalog();
+        let m = missile(&warhead, &chassis, &[], &[&option], c.armors.first(), None).unwrap();
+        // Twice the warhead's space and near damage, half its delay; the
+        // chassis costs 3 times the warhead's 10, plus the option's 5; the
+        // option's half armor times the plate's 10.
+        assert_eq!(m.values[0], n(12));
+        assert_eq!(m.warhead.values[4], n(100));
+        assert_eq!(m.warhead.values[5], n(50));
+        assert_eq!(m.warhead.values[13], number(22.5));
+        assert_eq!(m.base.value, n(35));
+        assert_eq!(m.more_values[0], n(5));
+        assert_eq!(m.tags, [tag("TAArmor")]);
+        let Item::MissileRack {
+            standard,
+            number: per,
+            ..
+        } = rack(&m, 5, 2).item
+        else {
+            panic!()
+        };
+        // A rack of five takes room for six and costs five missiles.
+        assert_eq!((standard.amount, standard.base.value), (n(72), n(175)));
+        assert_eq!((standard.count, per), (2, 5));
+        assert_eq!(standard.base.application, tag("TAHead"));
     }
 
     #[test]

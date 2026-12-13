@@ -241,9 +241,7 @@ three) are still a first reading. With the mission, hull and style set
 8. Missions that maximize a value pick parts by the `DefTgtRg` tag
    (`0x50b900`); only a person's designs ask for it.
 9. Then by the mandatory column:
-   * `InfoMisl`: the best missile chassis and warhead that fit in a sixth
-     of the free space, modifications that fit, racks of 5 missiles,
-     as many as fit;
+   * `InfoMisl` (ported in pass 81): see "Missiles" below;
    * `InfoFWpn`: the best fighter chassis and weapon that fit, bays to
      fill the space;
    * `InfoWeap` (ported in pass 80, `designer::auto_design`): see
@@ -305,6 +303,47 @@ The AI's choice (the `InfoWeap` branch of `0x504480`):
 
 The first mount in the catalog's list is the point defense mount when the
 empire knows it (it comes first in `TechApplications`).
+
+### Missiles
+
+Ported in pass 81.
+
+* A warhead (`0x4a1480`, `designer::warhead_part`) reads its `InfoMisl`
+  row of the missile table, columns 0 to 13 as a weapon's, laid out like
+  a weapon modification: space `+0x40`, accuracy `+0x48`, accuracy
+  falloff `+0x50`, `+0x58`, damage `+0x60`, `+0x68`, damage falloff
+  `+0x70`, `+0x78`, delta `+0x80`, armor piercing `+0x88`, shield
+  penetration `+0x90`, shots `+0xa0`, fire delay `+0xa8`.
+* Warhead modifications (`0x4a17f0`) are weapon modifications for an
+  `InfoMisl` row.
+* A chassis (`0x4a1ba0`) keeps factors for space, damage and fire delay (1
+  by default), its cost (0 by default) and `UseGraph`.
+* A chassis option (`0x4a1db0`) keeps its cost and its other values as
+  modifiers.
+
+A missile (`0x507d40`, `designer::missile`) multiplies the warhead's near
+and far damage and fire delay by the chassis's factors, then every stat by
+each chosen modification's (and its cost), then its space by the
+chassis's; that is also the missile's space. The chassis costs its own
+cost times the warhead's, plus each option's cost. The options set the
+missile's armor, deflection, shield stopping power, strength and recharge,
+which are then multiplied by the newest armor class's armor and deflection
+and the newest shield's three values. The premade racks agree in every
+field but cost: they were saved when the options' cost was added to the
+warhead's before multiplying.
+
+A rack (`0x507670`, `designer::rack`) of n missiles takes the missile's
+space n + 1 times and costs n missiles; it is named after the chassis
+and the warhead's codes.
+
+The AI (the `InfoMisl` branch of `0x504480`) takes the newest warhead in
+the newest chassis whose missile fits in a sixth of the free space (none:
+no design), switches on each chassis option and warhead modification
+from the newest that keeps it there, and adds as many racks of 5 as fit
+in the free space at place 1. With 2 or more missiles of the first
+warhead in the first chassis still fitting, it adds racks of those too:
+of 5 when 6 or more fit (a sixth as many racks), otherwise one rack of
+one fewer than fit.
 
 ### Colony and outpost ships (`0x506130`)
 

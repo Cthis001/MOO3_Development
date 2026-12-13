@@ -3424,7 +3424,7 @@ fn real_new_designs_from_the_catalog() {
     let races = s.races.clone().unwrap();
     let me = s.empires[1].id;
     let e = &s.empires[1];
-    let catalog = Catalog::of_empire(&g.tech, &g.combat.weapons, &races.research, &e.tech);
+    let catalog = Catalog::of_empire(&g.tech, &g.combat, &races.research, &e.tech);
     assert!(!catalog.hulls.is_empty() && !catalog.engines.is_empty());
     assert!(!catalog.required.is_empty());
     let mut d = Draft::new(&catalog, me.0 as u8, e.designs.len());
@@ -3540,7 +3540,7 @@ fn real_auto_designs_for_beam_and_unarmed_missions() {
     let s = GameState::with_empires(5, &config, &setups);
     let races = s.races.clone().unwrap();
     let e = &s.empires[1];
-    let catalog = Catalog::of_empire(&g.tech, &g.combat.weapons, &races.research, &e.tech);
+    let catalog = Catalog::of_empire(&g.tech, &g.combat, &races.research, &e.tech);
     let rules = &g.task_forces.ships;
     let n = e.designs.len();
     for (mission, style) in [(8, 2), (8, 1), (9, 2), (9, 1)] {
@@ -3549,7 +3549,7 @@ fn real_auto_designs_for_beam_and_unarmed_missions() {
         assert!(designer::check(&d.design, &catalog));
         eprintln!("{} hull {:?} {:?}", d.design.name, d.hull, d.design.totals);
     }
-    for mission in [0usize, 1, 2, 5, 6, 7] {
+    for mission in [0usize, 1, 2, 3, 5, 6, 7] {
         for hull in 0..catalog.hulls.len() {
             let d = designer::auto_design(
                 &catalog,
@@ -3563,11 +3563,13 @@ fn real_auto_designs_for_beam_and_unarmed_missions() {
             match d {
                 Some(d) => {
                     assert!(designer::check(&d.design, &catalog), "{}", d.design.name);
-                    let armed = d
-                        .design
-                        .items
-                        .iter()
-                        .any(|c| matches!(c.item, moo3_data::ships::Item::Weapon(_)));
+                    let armed = d.design.items.iter().any(|c| {
+                        matches!(
+                            c.item,
+                            moo3_data::ships::Item::Weapon(_)
+                                | moo3_data::ships::Item::MissileRack { .. }
+                        )
+                    });
                     assert_eq!(armed, mission <= 5, "{}", d.design.name);
                 }
                 // Long and short range warships fit on every hull; a
@@ -3625,4 +3627,84 @@ fn real_design_weapons_come_from_their_parts() {
         }
     }
     assert!(checked > 10, "{checked}");
+}
+
+/// The premade missile racks are their warheads in their chassis with
+/// their options, against the newest armor and shield.
+#[test]
+fn real_design_missiles_come_from_their_parts() {
+    use moo3_data::ships::Item;
+    use moo3_sim::designer;
+    let Some(install) = moo3_data::Install::from_env() else {
+        return;
+    };
+    let install = install.expect("install");
+    let designs = install.ship_designs().expect("designs");
+    let g = install.rules().unwrap().game_rules().unwrap();
+    let tree = &g.tech;
+    let catalog = designer::Catalog::new(tree, &g.combat, |_| true);
+    let by_code = |code: &moo3_data::ships::Tag| {
+        let i = tree
+            .applications
+            .iter()
+            .position(|a| a.string_key.eq_ignore_ascii_case(code.as_str().trim()))
+            .unwrap_or_else(|| panic!("no technology {:?}", code.as_str()));
+        designer::part(tree, i).expect("part")
+    };
+    let mut checked = 0;
+    for (path, d) in designs.iter() {
+        for c in &d.items {
+            let Item::MissileRack {
+                number,
+                chassis,
+                standard,
+                ..
+            } = &c.item
+            else {
+                continue;
+            };
+            let warhead = designer::warhead_part(
+                tree,
+                &g.combat.warheads,
+                chassis.warhead.base.number as usize,
+            )
+            .expect("warhead");
+            let frame = designer::part(tree, chassis.base.number as usize).expect("chassis");
+            let mods: Vec<_> = chassis.warhead.tags.iter().map(by_code).collect();
+            let options: Vec<_> = chassis.tags.iter().map(by_code).collect();
+            let m = designer::missile(
+                &warhead,
+                &frame,
+                &mods.iter().collect::<Vec<_>>(),
+                &options.iter().collect::<Vec<_>>(),
+                catalog.armors.last(),
+                catalog.shields.last(),
+            )
+            .expect("missile");
+            let mut made = designer::rack(&m, *number, standard.count);
+            // The files were saved when a chassis cost its own cost times
+            // the warhead and options together; the game now adds the
+            // options' cost after (0x507d40). Everything else agrees.
+            if let Item::MissileRack {
+                standard: s,
+                chassis: k,
+                ..
+            } = &mut made.item
+            {
+                let options: i64 = options
+                    .iter()
+                    .map(|o| designer::base_of(&o.item).map_or(0, |b| b.value.0))
+                    .sum();
+                let own =
+                    (k.base.value.0 - options) as i128 * 65536 / k.warhead.base.value.0 as i128;
+                let old = ((own * (k.warhead.base.value.0 + options) as i128) >> 16) as i64;
+                assert_eq!(old, chassis.base.value.0, "{path}");
+                k.base.value = chassis.base.value;
+                s.base.value = standard.base.value;
+            }
+            assert_eq!(made, *c, "{path}");
+            checked += 1;
+        }
+    }
+    assert!(checked >= 5, "{checked}");
 }
