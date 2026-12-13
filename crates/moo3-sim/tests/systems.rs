@@ -3116,8 +3116,16 @@ fn real_computer_empires_defend_their_systems() {
     let them = s.empires[2].id;
     let home = s.empires[1].home.unwrap();
     let mut rng = moo3_core::GameRng::new(3);
+    let defends = |c: &Command| {
+        matches!(
+            c,
+            Command::SetDuty { kind: 3, .. } | Command::FormTaskForceFor { kind: 3, .. }
+        )
+    };
     assert!(
-        moo3_sim::military_ai::defend(&s, me, &mut rng).is_empty(),
+        !moo3_sim::military_ai::deploy(&s, me, &mut rng)
+            .iter()
+            .any(defends),
         "nothing threatens it yet"
     );
     // Every task force of the other empire moves to its home.
@@ -3175,10 +3183,10 @@ fn real_computer_empires_defend_their_systems() {
         None,
     )
     .expect("a squadron forms");
-    let orders = moo3_sim::military_ai::defend(&s, me, &mut rng);
+    let orders = moo3_sim::military_ai::deploy(&s, me, &mut rng);
     // Free task forces are sent before any is formed.
     assert!(
-        matches!(orders.first(), Some(Command::SetDuty { task_force, kind: 3, target }) if *task_force == free && *target == home),
+        matches!(orders.first(), Some(Command::SetDuty { task_force, kind: 3, target, against: None }) if *task_force == free && *target == home),
         "{orders:?}"
     );
     let sent = orders
@@ -3201,4 +3209,72 @@ fn real_computer_empires_defend_their_systems() {
         .filter(|t| t.owner == me && t.duty.is_some_and(|d| d.kind == 3 && d.target == home))
         .count();
     assert!(defenders > 0, "no task force took the duty");
+}
+
+/// Computer empires send their warships against each other's systems
+/// (`0x630b10`, `0x630560`).
+#[test]
+fn real_computer_empires_attack() {
+    use moo3_sim::{
+        Command, Controller, EmpireSetup, FleetRules, GalaxyConfig, GameState, RaceRules,
+    };
+    let Some(install) = moo3_data::Install::from_env() else {
+        eprintln!("skipped: set MOO3_INSTALL_DIR to a Master of Orion 3 install to run");
+        return;
+    };
+    let install = install.unwrap();
+    let g = install.rules().unwrap().game_rules().unwrap();
+    let designs = install.ship_designs().unwrap();
+    let config = GalaxyConfig {
+        star_count: 40,
+        systems: Some(std::sync::Arc::new(g.stars.clone())),
+        races: Some(RaceRules::new(&g, 2)),
+        fleet: Some(std::sync::Arc::new(FleetRules::new(&g, &designs))),
+        ..GalaxyConfig::default()
+    };
+    let setups: Vec<_> = (0..4)
+        .map(|i| EmpireSetup {
+            name: format!("E{i}"),
+            controller: Controller::Ai,
+            start: moo3_sim::StartPreference::Inner,
+            race: i,
+        })
+        .collect();
+    let mut s = GameState::with_empires(13, &config, &setups);
+    let (mut formed, mut sent) = (0, 0);
+    for turn in 0..60 {
+        // They are all at war from turn 20 (pass 69 sends no
+        // declarations of war yet).
+        if turn >= 20 {
+            for a in 1..5 {
+                for b in a + 1..5 {
+                    let (a, b) = (moo3_core::EmpireId(a), moo3_core::EmpireId(b));
+                    if let Some(r) = s.diplomacy.relation_mut(a, b) {
+                        r.stance = moo3_sim::diplomacy::Stance::War;
+                    }
+                }
+            }
+        }
+        let r = s.advance(&[]);
+        assert!(r.rejected.is_empty(), "{:?}", r.rejected);
+        for (_, c) in &r.applied {
+            match c {
+                Command::FormTaskForceFor {
+                    kind: 5, against, ..
+                } => {
+                    assert!(against.is_some());
+                    formed += 1;
+                }
+                Command::SetDuty {
+                    kind: 5, against, ..
+                } => {
+                    assert!(against.is_some());
+                    sent += 1;
+                }
+                _ => {}
+            }
+        }
+    }
+    eprintln!("attack task forces formed {formed}, sent {sent}");
+    assert!(formed > 0, "no attack");
 }
