@@ -126,7 +126,7 @@ pub fn land_colonies(
         let Some((star, orbit)) = tf.colonize else {
             continue;
         };
-        if tf.disbanded || tf.travel.is_some() || tf.star != star {
+        if !tf.active() || tf.travel.is_some() || tf.star != star {
             continue;
         }
         let owner = tf.owner;
@@ -136,7 +136,7 @@ pub fn land_colonies(
         if fleets
             .task_forces
             .iter()
-            .any(|o| o.owner != owner && !o.disbanded && o.travel.is_none() && o.star == star)
+            .any(|o| o.owner != owner && o.active() && o.travel.is_none() && o.star == star)
         {
             continue;
         }

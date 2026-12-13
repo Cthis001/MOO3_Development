@@ -458,6 +458,7 @@ fn fleet_config() -> moo3_sim::GalaxyConfig {
             colony_pods: i64::from(name == "Colony"),
             outpost_pods: 0,
             troop_capacity: 0,
+            hull_size: 0,
             bombard: moo3_core::Fixed::ZERO,
             cost: moo3_core::Fixed::from_int(50),
             deleted: false,
@@ -1630,6 +1631,7 @@ fn ships_that_meet_fight() {
         colony_pods: 0,
         outpost_pods: 0,
         troop_capacity: 0,
+        hull_size: 0,
         bombard: moo3_core::Fixed::ZERO,
         cost: Fixed::ZERO,
         deleted: false,
@@ -2227,4 +2229,103 @@ fn real_events() {
         }
     }
     assert!(seen > 3, "{seen} events in 30 turns");
+}
+
+#[test]
+fn expeditions() {
+    use moo3_sim::antarans::{phase, Expedition};
+    use moo3_sim::{Command, CommandBuffer, Controller, EmpireSetup, GameState, Issuer};
+    let setups: Vec<_> = (0..2)
+        .map(|i| EmpireSetup {
+            name: format!("E{i}"),
+            controller: Controller::Human,
+            start: moo3_sim::StartPreference::Inner,
+            race: 0,
+        })
+        .collect();
+    let mut s = GameState::with_empires(4, &fleet_config(), &setups);
+    {
+        // Every draw a success. A score of 1 would give coming home no
+        // balls (half of 1), so the multiplier is 4.
+        let races = std::sync::Arc::make_mut(s.races.as_mut().unwrap());
+        races.antarans = moo3_data::rules::AntaranRules {
+            phases: [[0, 0, 4]; 3],
+        };
+    }
+    let me = s.empires[0].id;
+    let tf = s
+        .fleets
+        .task_forces
+        .iter()
+        .find(|t| t.owner == me && !t.rings.is_empty())
+        .unwrap()
+        .id;
+    let ships: Vec<_> = {
+        let t = &s.fleets.task_forces[tf.0 as usize];
+        t.rings
+            .core
+            .iter()
+            .chain(&t.rings.escorts)
+            .chain(&t.rings.pickets)
+            .copied()
+            .collect()
+    };
+    let mut b = CommandBuffer::new(Issuer::Empire(me), s.turn);
+    b.push(Command::SendExpedition { task_force: tf })
+        .push(Command::SendExpedition { task_force: tf });
+    let report = s.advance(&[b]);
+    assert_eq!(
+        report.applied.len(),
+        1,
+        "it is away already: {:?}",
+        report.rejected
+    );
+    assert!(s.fleets.task_forces[tf.0 as usize].expedition);
+    let Expedition { phase: p, .. } = s.antarans.expeditions[0];
+    assert!(p <= phase::DESTINATION);
+    // Away task forces take no orders.
+    let mut b = CommandBuffer::new(Issuer::Empire(me), s.turn);
+    b.push(Command::AddWaypoint {
+        task_force: tf,
+        star: Some(s.fleets.task_forces[tf.0 as usize].star),
+    });
+    assert!(s.advance(&[b]).applied.is_empty());
+    for _ in 0..200 {
+        if s.antarans.expeditions.is_empty() {
+            break;
+        }
+        s.advance_turn();
+    }
+    assert!(
+        s.antarans.expeditions.is_empty(),
+        "it came home: {:?}",
+        s.antarans
+    );
+    let t = &s.fleets.task_forces[tf.0 as usize];
+    assert!(t.disbanded && !t.expedition);
+    assert!(ships
+        .iter()
+        .all(|id| s.fleets.ships[id.0 as usize].task_force.is_none()));
+    let held: Vec<_> = (0..5).filter(|&k| s.antarans.claimed[k]).collect();
+    assert_eq!(held.len(), 1, "one artifact");
+    assert_eq!(s.antarans.holders[held[0]], vec![me]);
+}
+
+#[test]
+fn real_antarans() {
+    let Some(install) = moo3_data::Install::from_env() else {
+        eprintln!("skipped: set MOO3_INSTALL_DIR to a Master of Orion 3 install to run");
+        return;
+    };
+    let g = install.unwrap().rules().unwrap().game_rules().unwrap();
+    assert_eq!(
+        g.antarans.phases,
+        [[800, 100, 1], [400, 100, 1], [250, 35, 1]]
+    );
+    let r = moo3_sim::research::ResearchRules::new(&g.tech, &g.research, &g.modifier_scale);
+    for k in 0..5 {
+        let id = moo3_sim::antarans::tech_id(k);
+        let app = r.applications.iter().find(|a| a.id == id).unwrap();
+        assert!(app.antaran_x, "{id}");
+    }
 }

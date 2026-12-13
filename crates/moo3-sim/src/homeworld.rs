@@ -56,6 +56,7 @@ pub struct RaceRules {
     pub spies: moo3_data::rules::SpyRules,
     pub events: moo3_data::rules::EventRules,
     pub power: moo3_data::rules::PowerRules,
+    pub antarans: moo3_data::rules::AntaranRules,
 }
 
 // The race table's food columns are `f64`, but nothing compares them in a
@@ -92,6 +93,7 @@ impl RaceRules {
             spies: rules.spies.clone(),
             events: rules.events.clone(),
             power: rules.power.clone(),
+            antarans: rules.antarans,
         })
     }
 

@@ -27,6 +27,7 @@ pub mod streams {
     pub const DIPLOMACY: u64 = 7;
     pub const SPIES: u64 = 8;
     pub const EVENTS: u64 = 9;
+    pub const ANTARANS: u64 = 10;
 }
 
 /// The steps of a turn, in the order they run. Mirrors the original's
@@ -92,7 +93,7 @@ pub struct Rejected {
 
 /// The subsystem parts of [`StateHash`], in hash order. The network layer
 /// decodes part names against this list.
-pub const HASH_PARTS: [&str; 11] = [
+pub const HASH_PARTS: [&str; 12] = [
     "header",
     "galaxy",
     "empires",
@@ -104,6 +105,7 @@ pub const HASH_PARTS: [&str; 11] = [
     "senate",
     "spies",
     "events",
+    "antarans",
 ];
 
 /// Hash of the whole game state plus one per subsystem and one per empire,
@@ -165,6 +167,8 @@ pub struct GameState {
     pub spies: crate::spies::Spies,
     /// Random events under way and the power ranking.
     pub events: crate::events::Events,
+    /// Antaran expeditions and artifacts.
+    pub antarans: crate::antarans::Antarans,
     /// Random numbers drawn by the last turn, or by setting up the game.
     /// Two machines that draw a different count have diverged even if
     /// the state still matches.
@@ -302,6 +306,7 @@ impl GameState {
                 setting: config.event_frequency,
                 ..Default::default()
             },
+            antarans: Default::default(),
             draws: 0,
         };
         // The senate opens (`0x5c1000`): its members make contact.
@@ -378,6 +383,7 @@ impl GameState {
     fn age_galaxy(&mut self) {
         // Random events come before the empires' turns (`0x6baba0`).
         self.random_events();
+        self.expeditions();
         for e in self.empires.iter_mut().filter(|e| e.alive) {
             crate::ground::regroup_pool(&mut e.troop_pool);
         }
@@ -616,6 +622,99 @@ impl GameState {
         };
         crate::events::strike(&mut events, &world, &mut rng);
         self.events = events;
+    }
+
+    /// Every empire's expeditions take their turn (`tEmpire` slot 354).
+    fn expeditions(&mut self) {
+        let Some(rules) = self.races.clone() else {
+            return;
+        };
+        if self.antarans.expeditions.is_empty() {
+            return;
+        }
+        let mut rng = GameRng::stream(self.seed, &[u64::from(self.turn) + 1, streams::ANTARANS, 0]);
+        let mut all = std::mem::take(&mut self.antarans);
+        let mut host = ExpeditionHost {
+            state: self,
+            rules: &rules,
+        };
+        crate::antarans::turn(&rules.antarans, &mut all, &mut host, &mut rng);
+        self.antarans = all;
+    }
+
+    /// Order 86 (`tFlotilla` case `0x56`): the task force's ships leave
+    /// the map on an expedition (`0x463040`). Its countdown is 1 for an
+    /// empire whose `TransDim` is 1; otherwise the original asks its path
+    /// finder (`0x463110`, not traced), and the port takes the turns the
+    /// task force needs to reach the nearest Antaran X system in a
+    /// straight line, at least 1.
+    fn send_expedition(
+        &mut self,
+        id: EmpireId,
+        task_force: moo3_core::TaskForceId,
+    ) -> Result<(), Rejection> {
+        let i = task_force.0 as usize;
+        let ok = self.fleets.task_forces.get(i).is_some_and(|t| {
+            t.owner == id && t.active() && t.travel.is_none() && !t.rings.is_empty()
+        });
+        if !ok {
+            return Err(Rejection::Invalid(format!(
+                "no task force {} of yours at a star",
+                task_force.0
+            )));
+        }
+        let trans_dim = self.empire_value(id, "TransDim");
+        let countdown = if trans_dim == Fixed::ONE {
+            1
+        } else {
+            let tf = &self.fleets.task_forces[i];
+            let speed = self
+                .empire(id)
+                .map(|e| crate::travel::speed(&e.designs, &self.fleets.ships, tf))
+                .unwrap_or(Fixed::ONE);
+            let costs = self
+                .fleet_rules
+                .as_ref()
+                .map(|r| r.travel)
+                .unwrap_or_default();
+            self.galaxy
+                .antaran_x
+                .iter()
+                .filter_map(|&x| crate::travel::leg_cost(&costs, &self.galaxy, tf.star, x))
+                .map(|c| crate::projects::ceil(c.checked_div(speed).unwrap_or(c)))
+                .min()
+                .unwrap_or(1)
+                .max(1)
+        };
+        let tf = &mut self.fleets.task_forces[i];
+        tf.expedition = true;
+        tf.route.clear();
+        tf.colonize = None;
+        self.antarans.expeditions.push(crate::antarans::Expedition {
+            task_force,
+            empire: id,
+            phase: crate::antarans::phase::TRAVEL,
+            finds: 0,
+            brought: false,
+            countdown,
+        });
+        Ok(())
+    }
+
+    /// An empire's total for one modifier tag: its race's and its
+    /// technologies' and effects', added (`0x418260`).
+    fn empire_value(&self, id: EmpireId, tag: &str) -> Fixed {
+        let Some(e) = self.empire(id) else {
+            return Fixed::ZERO;
+        };
+        let mut mods = self
+            .races
+            .as_ref()
+            .and_then(|r| r.race(e.race))
+            .map(|i| tech_modifiers(i.race))
+            .unwrap_or_default();
+        mods.0.extend(e.effects());
+        mods.add(crate::modifiers::Tag::new(tag))
     }
 
     /// Who has met whom, then the relations' turn (`0x5be770`, after the
@@ -977,6 +1076,7 @@ impl GameState {
                 | Command::InsertSpy { .. }
                 | Command::ExtractSpy { .. }
                 | Command::RetireSpy { .. }
+                | Command::SendExpedition { .. }
                 | Command::BuildShips { .. }
                 | Command::AddDesign { .. }
                 | Command::DeleteDesign { .. },
@@ -1127,6 +1227,9 @@ impl GameState {
                 s.order_target = None;
                 Ok(())
             }
+            (Issuer::Empire(id), Command::SendExpedition { task_force }) => {
+                self.send_expedition(id, *task_force)
+            }
             (Issuer::Empire(id), Command::RetireSpy { spy }) => {
                 let s = self.spy_mut(id, *spy)?;
                 s.order = crate::spies::order::RETIRE;
@@ -1164,7 +1267,7 @@ impl GameState {
                 self.fleets
                     .task_forces
                     .get(task_force.0 as usize)
-                    .filter(|t| t.owner == id && !t.disbanded)
+                    .filter(|t| t.owner == id && t.active())
                     .ok_or_else(|| {
                         Rejection::Invalid(format!("no task force {} of yours", task_force.0))
                     })?;
@@ -1332,7 +1435,7 @@ impl GameState {
                     .fleets
                     .task_forces
                     .get_mut(task_force.0 as usize)
-                    .filter(|t| t.owner == id && !t.disbanded)
+                    .filter(|t| t.owner == id && t.active())
                     .ok_or_else(|| {
                         Rejection::Invalid(format!("no task force {} of yours", task_force.0))
                     })?;
@@ -1354,7 +1457,7 @@ impl GameState {
                     .fleets
                     .task_forces
                     .get(index)
-                    .filter(|t| t.owner == id && !t.disbanded)
+                    .filter(|t| t.owner == id && t.active())
                     .ok_or_else(|| {
                         Rejection::Invalid(format!("no task force {} of yours", task_force.0))
                     })?;
@@ -1396,7 +1499,7 @@ impl GameState {
                 self.fleets
                     .task_forces
                     .get(index)
-                    .filter(|t| t.owner == id && !t.disbanded)
+                    .filter(|t| t.owner == id && t.active())
                     .ok_or_else(|| {
                         Rejection::Invalid(format!("no task force {} of yours", task_force.0))
                     })?;
@@ -1462,7 +1565,7 @@ impl GameState {
                     .fleets
                     .task_forces
                     .get_mut(task_force.0 as usize)
-                    .filter(|t| t.owner == id && !t.disbanded)
+                    .filter(|t| t.owner == id && t.active())
                     .ok_or_else(|| {
                         Rejection::Invalid(format!("no task force {} of yours", task_force.0))
                     })?;
@@ -1560,6 +1663,7 @@ impl GameState {
             (HASH_PARTS[8], stable_hash(&self.senate)),
             (HASH_PARTS[9], stable_hash(&self.spies)),
             (HASH_PARTS[10], stable_hash(&self.events)),
+            (HASH_PARTS[11], stable_hash(&self.antarans)),
         ];
         let mut h = StateHasher::new();
         for (name, v) in &parts {
@@ -1644,6 +1748,156 @@ fn check_slider(v: u8) -> Result<(), Rejection> {
 
 /// What a random event's turn reaches into: the struck empire's research
 /// and its planets.
+struct ExpeditionHost<'a> {
+    state: &'a mut GameState,
+    rules: &'a RaceRules,
+}
+
+impl ExpeditionHost<'_> {
+    fn ring_ships(&self, ex: &crate::antarans::Expedition) -> Vec<moo3_core::ShipId> {
+        self.state
+            .fleets
+            .task_forces
+            .get(ex.task_force.0 as usize)
+            .map(|t| {
+                t.rings
+                    .core
+                    .iter()
+                    .chain(&t.rings.escorts)
+                    .chain(&t.rings.pickets)
+                    .copied()
+                    .collect()
+            })
+            .unwrap_or_default()
+    }
+
+    fn live(&self, id: moo3_core::ShipId) -> Option<&crate::fleet::Ship> {
+        self.state
+            .fleets
+            .ships
+            .get(id.0 as usize)
+            .filter(|s| !s.gone)
+    }
+}
+
+impl crate::antarans::Host for ExpeditionHost<'_> {
+    fn score_parts(
+        &self,
+        ex: &crate::antarans::Expedition,
+        all: &crate::antarans::Antarans,
+    ) -> crate::antarans::ScoreParts {
+        use crate::antarans::phase;
+        let ships = self.ring_ships(ex);
+        let ships = if ex.phase == phase::DESTINATION {
+            ships.iter().filter(|&&s| self.live(s).is_some()).count() as i64
+        } else {
+            ships
+                .iter()
+                .filter_map(|&s| self.live(s))
+                .filter_map(|s| {
+                    self.state
+                        .empire(s.owner)
+                        .and_then(|e| e.designs.get(usize::from(s.design)))
+                })
+                .map(|d| d.hull_size)
+                .sum()
+        };
+        let schools: &[&str] = if ex.phase == phase::INBOUND {
+            &["EN", "MC"]
+        } else {
+            &["BS", "PS", "SS"]
+        };
+        let research = &self.rules.research;
+        let (mut sum, mut n) = (0i64, 0i64);
+        if let Some(e) = self.state.empire(ex.empire) {
+            for (f, rule) in e.tech.fields.iter().zip(&research.fields) {
+                let school = rule.school.and_then(|s| research.schools.get(s));
+                if school.is_some_and(|s| schools.contains(&s.id.trim())) && f.highest != 0 {
+                    sum += i64::from(f.highest);
+                    n += 1;
+                }
+            }
+        }
+        let tech = if n == 0 {
+            Fixed::ONE
+        } else {
+            Fixed::from_int(sum).div_int(n)
+        };
+        crate::antarans::ScoreParts {
+            tech,
+            antar_mod: self.state.empire_value(ex.empire, "AntarMod"),
+            active: all.active(ex.empire),
+            ships,
+            leader: 0,
+        }
+    }
+
+    fn lose_ship(&mut self, ex: &crate::antarans::Expedition, rng: &mut GameRng) -> i64 {
+        let ring = self.ring_ships(ex);
+        let n = ring.iter().filter(|&&s| self.live(s).is_some()).count() as i64;
+        if n == 0 {
+            return 0;
+        }
+        let r = rng.range_i64(0, n);
+        let Some(tf) = self
+            .state
+            .fleets
+            .task_forces
+            .get_mut(ex.task_force.0 as usize)
+        else {
+            return 0;
+        };
+        let mut r = usize::try_from(r).unwrap_or(0);
+        let mut lost = None;
+        for list in [
+            &mut tf.rings.core,
+            &mut tf.rings.escorts,
+            &mut tf.rings.pickets,
+        ] {
+            if r < list.len() {
+                lost = Some(list.remove(r));
+                break;
+            }
+            r -= list.len();
+        }
+        if let Some(s) = lost.and_then(|id| self.state.fleets.ships.get_mut(id.0 as usize)) {
+            s.gone = true;
+            s.task_force = None;
+        }
+        self.ring_ships(ex)
+            .iter()
+            .filter(|&&s| self.live(s).is_some())
+            .count() as i64
+    }
+
+    fn come_home(&mut self, ex: &crate::antarans::Expedition) {
+        let i = ex.task_force.0 as usize;
+        if let Some(tf) = self.state.fleets.task_forces.get_mut(i) {
+            tf.expedition = false;
+        }
+        self.state.fleets.disband(i);
+    }
+
+    fn open_tech(&mut self, empire: EmpireId, k: usize, rng: &mut GameRng) {
+        let research = &self.rules.research;
+        let id = crate::antarans::tech_id(k);
+        let Some(app) = research.applications.iter().position(|a| a.id == id) else {
+            return;
+        };
+        if let Some(e) = self.state.empire_mut(empire) {
+            crate::projects::make_available(research, &mut e.tech, app, rng);
+        }
+    }
+
+    fn end(&mut self, ex: &crate::antarans::Expedition) {
+        let i = ex.task_force.0 as usize;
+        if let Some(tf) = self.state.fleets.task_forces.get_mut(i) {
+            tf.expedition = false;
+        }
+        self.state.fleets.disband(i);
+    }
+}
+
 struct EventHost<'a> {
     state: &'a mut GameState,
     rules: &'a RaceRules,

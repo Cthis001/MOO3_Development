@@ -321,7 +321,7 @@ pub fn find_battles(state: &crate::GameState) -> Vec<Conflict> {
         let moving = ship
             .task_force
             .and_then(|t| fleets.task_forces.get(t.0 as usize))
-            .is_some_and(|t| t.travel.is_some());
+            .is_some_and(|t| t.travel.is_some() || t.expedition);
         if !moving {
             present.entry(ship.star).or_default().insert(ship.owner);
         }
@@ -612,6 +612,7 @@ mod tests {
             route: Vec::new(),
             colonize: None,
             disbanded: false,
+            expedition: false,
             troops: Vec::new(),
         });
         let c = |star: u32, a: u32, b: u32| Conflict {
