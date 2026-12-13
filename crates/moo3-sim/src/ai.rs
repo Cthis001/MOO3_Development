@@ -569,7 +569,8 @@ fn settle(state: &GameState, empire: EmpireId, rng: &mut GameRng, out: &mut Vec<
         }
     }
     // Free colony ships (`0x6274c0`: the empire's `+0x3ac` list, pods
-    // above 0), New Orions aside.
+    // above 0), New Orions aside. Ships of an obsolete design still count:
+    // a redesign only stops new ones being built.
     let free: Vec<_> = if empire.0 == 0 {
         Vec::new()
     } else {
@@ -580,10 +581,7 @@ fn settle(state: &GameState, empire: EmpireId, rng: &mut GameRng, out: &mut Vec<
             .filter(|s| s.owner == empire && !s.gone && s.task_force.is_none())
             .filter(|s| {
                 e.designs.get(usize::from(s.design)).is_some_and(|d| {
-                    !d.deleted
-                        && !d.obsolete
-                        && d.colony_pods > 0
-                        && d.kind == crate::fleet::HullKind::Star
+                    !d.deleted && d.colony_pods > 0 && d.kind == crate::fleet::HullKind::Star
                 })
             })
             .collect()
@@ -681,17 +679,9 @@ fn settle(state: &GameState, empire: EmpireId, rng: &mut GameRng, out: &mut Vec<
             continue;
         }
         open -= 1;
-        out.push(Command::FormTaskForce {
-            star: s.star,
-            mission: COLONY_TASK_FORCE,
-            size: 0,
-        });
+        out.push(Command::FormColonyTaskForce { ship: s.id });
     }
 }
-
-/// The `TaskForceRules.txt` mission of colony task forces (`0x5a2100(0, 6,
-/// 0)`).
-const COLONY_TASK_FORCE: u8 = 6;
 
 /// Each planet's governor (AI planet slot 18, `0x64f4a0`; see
 /// [`crate::governor`]), for economy areas: one area at most per planet

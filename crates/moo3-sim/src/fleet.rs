@@ -404,6 +404,9 @@ pub struct TaskForce {
     pub colonize: Option<(StarId, u8)>,
     /// Its mission is over (`0x49a340`): its ships went back to the empire.
     pub disbanded: bool,
+    /// Order 79 marked it to be disbanded at the end of the turn
+    /// (`tFlotilla` `+0x09`).
+    pub disbanding: bool,
     /// Ground forces aboard (`+0x94`).
     pub troops: Vec<crate::ground::GroundForce>,
     /// Away on an Antaran expedition (order 86 took its ships off the
@@ -471,6 +474,7 @@ impl StableHash for TaskForce {
             None => h.bool(false),
         }
         h.bool(self.disbanded);
+        h.bool(self.disbanding);
         h.value(&self.troops);
         h.bool(self.expedition);
         match self.duty {
@@ -981,6 +985,50 @@ pub fn form_task_force(
     ))
 }
 
+/// Make a colony task force (mission 6, the smallest size) of `owner`
+/// from one free colony ship, where it is (the military AI's `0x6274c0`:
+/// `0x5a2100(0, 6, 0)` with the ship it took). `None` if the ship is not
+/// a free colony starship of `owner` or cannot form one alone.
+pub fn form_colony_task_force(
+    rules: &TaskForceRules,
+    fleets: &mut Fleets,
+    owner: EmpireId,
+    designs: &[Design],
+    ship: ShipId,
+) -> Option<TaskForceId> {
+    let s = fleets.ships.get(ship.0 as usize)?;
+    let colony = designs
+        .get(usize::from(s.design))
+        .is_some_and(|d| d.kind == HullKind::Star && d.colony_pods > 0);
+    if s.owner != owner || s.gone || s.task_force.is_some() || !colony {
+        return None;
+    }
+    let star = s.star;
+    let mut pool = vec![ship];
+    let rings = build(
+        rules,
+        designs,
+        &fleets.ships,
+        &mut pool,
+        COLONY_TASK_FORCE,
+        0,
+        (0, 0),
+    )?;
+    Some(push_task_force(
+        fleets,
+        owner,
+        star,
+        COLONY_TASK_FORCE,
+        0,
+        0,
+        None,
+        rings,
+    ))
+}
+
+/// The `TaskForceRules.txt` mission of colony task forces.
+pub const COLONY_TASK_FORCE: u8 = 6;
+
 #[allow(clippy::too_many_arguments)]
 fn push_task_force(
     fleets: &mut Fleets,
@@ -1014,6 +1062,7 @@ fn push_task_force(
         route: Vec::new(),
         colonize: None,
         disbanded: false,
+        disbanding: false,
         expedition: false,
         duty: None,
         troops: Vec::new(),
@@ -1175,6 +1224,7 @@ mod tests {
                 route: Vec::new(),
                 colonize: None,
                 disbanded: false,
+                disbanding: false,
                 expedition: false,
                 duty: None,
                 troops: vec![

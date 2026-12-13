@@ -13,7 +13,7 @@
 
 use std::fmt;
 
-use moo3_core::{EmpireId, StarId, TaskForceId};
+use moo3_core::{EmpireId, ShipId, StarId, TaskForceId};
 
 use crate::empire::Controller;
 
@@ -276,6 +276,12 @@ pub enum Command {
     /// (by its place in the planet's list of forces) to break up at the
     /// end of the turn, its units going back to the pool (order 78).
     BreakUpForce { star: StarId, orbit: u8, force: u16 },
+    /// Mark one of the issuer's task forces to be disbanded at the end of
+    /// the turn, its ships going back to the empire (order 79).
+    DisbandTaskForce { task_force: TaskForceId },
+    /// Make a colony task force of one of the issuer's free colony ships,
+    /// where it is (the military AI's colony step, `0x6274c0`).
+    FormColonyTaskForce { ship: ShipId },
 }
 
 impl Command {
@@ -323,6 +329,8 @@ impl Command {
             Self::Redesign { .. } => 39,
             Self::ForgetRefits => 40,
             Self::BreakUpForce { .. } => 41,
+            Self::DisbandTaskForce { .. } => 42,
+            Self::FormColonyTaskForce { .. } => 43,
         }
     }
 }
@@ -581,7 +589,9 @@ impl CommandBuffer {
                 Command::ExtractSpy { spy } | Command::RetireSpy { spy } => {
                     w.extend(spy.to_le_bytes());
                 }
-                Command::SendExpedition { task_force } => w.extend(task_force.0.to_le_bytes()),
+                Command::SendExpedition { task_force }
+                | Command::DisbandTaskForce { task_force } => w.extend(task_force.0.to_le_bytes()),
+                Command::FormColonyTaskForce { ship } => w.extend(ship.0.to_le_bytes()),
                 Command::GroundPlan { star, orbit, plan } => {
                     w.extend(star.0.to_le_bytes());
                     w.push(*orbit);
@@ -744,6 +754,12 @@ impl CommandBuffer {
                 31 => Command::SplitResearch { points: r.u32()? },
                 39 => Command::Redesign { mission: r.u8()? },
                 40 => Command::ForgetRefits,
+                43 => Command::FormColonyTaskForce {
+                    ship: ShipId(r.u32()?),
+                },
+                42 => Command::DisbandTaskForce {
+                    task_force: TaskForceId(r.u32()?),
+                },
                 41 => Command::BreakUpForce {
                     star: StarId(r.u32()?),
                     orbit: r.u8()?,
@@ -1152,7 +1168,11 @@ mod tests {
             star: StarId(3),
             orbit: 2,
             force: 1,
-        });
+        })
+        .push(Command::DisbandTaskForce {
+            task_force: TaskForceId(7),
+        })
+        .push(Command::FormColonyTaskForce { ship: ShipId(12) });
         b
     }
 

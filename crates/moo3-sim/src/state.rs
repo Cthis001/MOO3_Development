@@ -438,6 +438,14 @@ impl GameState {
         // Random events come before the empires' turns (`0x6baba0`).
         self.random_events();
         self.expeditions();
+        // Task forces marked by order 79 are disbanded (the sectors'
+        // turns, `0x6c34a0`, `0x49c460`): their ships go back to the
+        // empire.
+        for i in 0..self.fleets.task_forces.len() {
+            if std::mem::take(&mut self.fleets.task_forces[i].disbanding) {
+                self.fleets.disband(i);
+            }
+        }
         // Forces marked by order 78 break up (the sectors' turns) before
         // the empires' turns count their pools down.
         let mut pools: Vec<(EmpireId, &mut Vec<Option<crate::ground::Trooper>>)> = self
@@ -1262,7 +1270,9 @@ impl GameState {
                 | Command::FormTransport { .. }
                 | Command::Redesign { .. }
                 | Command::ForgetRefits
-                | Command::BreakUpForce { .. },
+                | Command::BreakUpForce { .. }
+                | Command::DisbandTaskForce { .. }
+                | Command::FormColonyTaskForce { .. },
             ) => Err(Rejection::NotAllowed),
             (
                 Issuer::Empire(id),
@@ -1970,6 +1980,37 @@ impl GameState {
                         units,
                         breaking: false,
                     });
+                Ok(())
+            }
+            (Issuer::Empire(id), Command::FormColonyTaskForce { ship }) => {
+                let rules = self
+                    .fleet_rules
+                    .clone()
+                    .ok_or_else(|| Rejection::Invalid("no fleet rules loaded".into()))?;
+                let empire = self.empire(id).ok_or(Rejection::NoSuchIssuer)?;
+                let designs = empire.designs.clone();
+                crate::fleet::form_colony_task_force(
+                    &rules.task_forces,
+                    &mut self.fleets,
+                    id,
+                    &designs,
+                    *ship,
+                )
+                .map(|_| ())
+                .ok_or_else(|| {
+                    Rejection::Invalid(format!("ship {} cannot form a colony task force", ship.0))
+                })
+            }
+            (Issuer::Empire(id), Command::DisbandTaskForce { task_force }) => {
+                let tf = self
+                    .fleets
+                    .task_forces
+                    .get_mut(task_force.0 as usize)
+                    .filter(|tf| tf.owner == id && tf.active())
+                    .ok_or_else(|| {
+                        Rejection::Invalid(format!("no task force {} of yours", task_force.0))
+                    })?;
+                tf.disbanding = true;
                 Ok(())
             }
             (Issuer::Empire(id), Command::BreakUpForce { star, orbit, force }) => {
