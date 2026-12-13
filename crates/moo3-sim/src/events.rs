@@ -284,7 +284,14 @@ pub trait Host {
     /// How many regions a planet has.
     fn regions(&self, at: (StarId, u8)) -> usize;
     /// Collateral damage to a region (region slot 64).
-    fn collateral(&mut self, at: (StarId, u8), region: usize, strength: i64);
+    fn collateral(
+        &mut self,
+        at: (StarId, u8),
+        region: usize,
+        strength: i64,
+        class: i64,
+        rng: &mut GameRng,
+    );
 }
 
 /// The start of `0x6baba0`: each event under way, last first, takes its
@@ -315,14 +322,14 @@ pub fn tick(
                     }
                 }
             }
-            Effect::Collateral { strength, .. } => {
+            Effect::Collateral { strength, class } => {
                 let own = planets.get(e.0 as usize).map_or(&[][..], Vec::as_slice);
                 if !own.is_empty() {
                     let at = own[rng.range_i64(0, own.len() as i64) as usize];
                     let n = host.regions(at);
                     if n > 0 {
                         let region = rng.range_i64(0, n as i64) as usize;
-                        host.collateral(at, region, strength);
+                        host.collateral(at, region, strength, class, rng);
                     }
                 }
             }
@@ -486,7 +493,14 @@ mod tests {
         fn regions(&self, _: (StarId, u8)) -> usize {
             3
         }
-        fn collateral(&mut self, at: (StarId, u8), region: usize, strength: i64) {
+        fn collateral(
+            &mut self,
+            at: (StarId, u8),
+            region: usize,
+            strength: i64,
+            _class: i64,
+            _rng: &mut GameRng,
+        ) {
             assert!(region < 3);
             assert_eq!(strength, 5);
             self.0

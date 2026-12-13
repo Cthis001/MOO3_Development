@@ -1123,8 +1123,9 @@ pub fn bombard_strength(power: Fixed, level: u8) -> u32 {
 
 /// The turn's bombardment step: each ordered bombardment whose task force
 /// is still at the planet hits it (planet slot 317, `0x6a5970`): the
-/// strength split evenly over the regions takes each region's people
-/// (see [`bombard_population`]; buildings are not ported), then the full
+/// strength split evenly over the regions hits each region's buildings
+/// and areas ([`crate::planet_buildings::collateral`], aimed at class 0)
+/// and then its people (see [`bombard_population`]), then the full
 /// strength wears the troops down ([`bombard_troops`]). A planet's own
 /// empire cannot bombard it.
 pub fn bombard_planets(state: &mut crate::GameState) {
@@ -1183,17 +1184,20 @@ pub fn bombard_planets(state: &mut crate::GameState) {
             strength / regions as u32
         };
         if share > 0 {
-            let limits = planet
-                .owner
-                .and_then(|o| owners.iter().find(|(id, _, _)| *id == o))
-                .and_then(|(_, race, fx)| {
-                    races.race(*race).map(|info| {
-                        info.region_limits(&races.population, planet, &info.modifiers(fx))
+            for i in 0..regions {
+                // A bombardment aims at military targets (class 0).
+                crate::planet_buildings::collateral(&races.research, planet, i, 0, share, &mut rng);
+                let limits = planet
+                    .owner
+                    .and_then(|o| owners.iter().find(|(id, _, _)| *id == o))
+                    .and_then(|(_, race, fx)| {
+                        races.race(*race).map(|info| {
+                            info.region_limits(&races.population, planet, &info.modifiers(fx))
+                        })
                     })
-                })
-                .unwrap_or_default();
-            for (i, region) in planet.body.regions.iter_mut().enumerate() {
+                    .unwrap_or_default();
                 let max = limits.get(i).copied().unwrap_or(Fixed::ONE);
+                let region = &mut planet.body.regions[i];
                 region.population = bombard_population(region.population, max, share);
             }
         }

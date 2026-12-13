@@ -311,6 +311,159 @@ pub(crate) fn hash(h: &mut StateHasher, ids: &[Tag]) {
     }
 }
 
+/// A building's value for `tag` as a whole number (`tBuildingBase` slot
+/// 0 with a default of 0, then `fx_to_int`).
+fn whole(rules: &ResearchRules, id: Tag, tag: &str) -> i64 {
+    let t = Tag::new(tag);
+    values(rules, id)
+        .iter()
+        .rev()
+        .find(|e| e.tag == t)
+        .map_or(0, |e| e.value.trunc())
+}
+
+/// Where a collateral damage target sits.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Spot {
+    Planet(usize),
+    Region(usize),
+    Area(usize, usize),
+}
+
+/// The buildings and areas part of a region's collateral damage (region
+/// slot 64, `0x6c0620`), aimed at `class` (` CollatCl`; a bombardment
+/// aims at 0) with `strength` rolls. Returns how many things it
+/// destroyed.
+///
+/// The targets, in order: the planet's buildings, weighing their
+/// ` CollatSz`; the region's own buildings and those of its two general
+/// areas, weighing ` CollatSz` x the planet's regions; a target of the
+/// aimed class weighs twice as much. Each standing area (all three)
+/// adds 100 x regions to the total, which is at least 1000 x regions
+/// (no rolls when it is 0). `strength` rolls of `[0, total)`, sorted,
+/// walk the targets by their running weight: each roll landing on a
+/// standing target destroys it on a `[0, 100)` roll under its
+/// ` CollatDs`. Then each general area (running weight + 100 x regions)
+/// whose buildings are all gone takes the rolls landing on it, each
+/// destroying it, with its buildings, one time in ten.
+///
+/// The original marks what it destroys and removes it at the planet's
+/// next turn (region slot 65, `0x6c12c0`, which moves the second general
+/// area into the first slot when the first goes); here it goes at once.
+pub fn collateral(
+    rules: &ResearchRules,
+    planet: &mut Planet,
+    region: usize,
+    class: i64,
+    strength: u32,
+    rng: &mut moo3_core::GameRng,
+) -> u32 {
+    let regions = planet.body.regions.len() as i64;
+    let Some(r) = planet.body.regions.get(region) else {
+        return 0;
+    };
+    let weight = |id: Tag, scale: i64| {
+        let w = whole(rules, id, "CollatSz") * scale;
+        if whole(rules, id, "CollatCl") == class {
+            w * 2
+        } else {
+            w
+        }
+    };
+    let mut targets: Vec<(Spot, Tag, i64)> = Vec::new();
+    let mut total = 0i64;
+    for (i, &b) in planet.buildings.iter().enumerate() {
+        total += weight(b, 1);
+        targets.push((Spot::Planet(i), b, total));
+    }
+    for (i, &b) in r.buildings.iter().enumerate() {
+        total += weight(b, regions);
+        targets.push((Spot::Region(i), b, total));
+    }
+    for slot in 0..2 {
+        if r.areas.0[slot].is_none() {
+            continue;
+        }
+        for (i, &b) in r.area_buildings[slot].iter().enumerate() {
+            total += weight(b, regions);
+            targets.push((Spot::Area(slot, i), b, total));
+        }
+    }
+    let standing = r.areas.0.iter().filter(|a| a.is_some()).count() as i64;
+    total += standing * 100 * regions;
+    if total == 0 {
+        return 0;
+    }
+    let total = total.max(1000 * regions);
+    let mut rolls: Vec<i64> = (0..strength).map(|_| rng.range_i64(0, total)).collect();
+    rolls.sort_unstable();
+    let mut gone = vec![false; targets.len()];
+    let mut destroyed = 0u32;
+    let mut u = 0usize;
+    let mut running = 0i64;
+    for (k, &(_, id, w)) in targets.iter().enumerate() {
+        running = w;
+        let chance = whole(rules, id, "CollatDs");
+        while u < rolls.len() && rolls[u] <= w {
+            if !gone[k] && rng.range_i64(0, 100) < chance {
+                gone[k] = true;
+                destroyed += 1;
+            }
+            u += 1;
+        }
+    }
+    let mut areas_gone = [false; 2];
+    for (slot, area_gone) in areas_gone.iter_mut().enumerate() {
+        if r.areas.0[slot].is_none() {
+            continue;
+        }
+        running += 100 * regions;
+        let bare = targets
+            .iter()
+            .zip(&gone)
+            .all(|(t, &g)| !matches!(t.0, Spot::Area(s, _) if s == slot) || g);
+        if !bare {
+            continue;
+        }
+        while u < rolls.len() && rolls[u] <= running {
+            if !*area_gone && rng.range_i64(0, 100) < 10 {
+                *area_gone = true;
+                destroyed += 1;
+            }
+            u += 1;
+        }
+    }
+    // Remove what was destroyed, last first so the indices hold.
+    for (k, &(spot, ..)) in targets.iter().enumerate().rev() {
+        if !gone[k] {
+            continue;
+        }
+        match spot {
+            Spot::Planet(i) => {
+                planet.buildings.remove(i);
+            }
+            Spot::Region(i) => {
+                planet.body.regions[region].buildings.remove(i);
+            }
+            Spot::Area(s, i) => {
+                planet.body.regions[region].area_buildings[s].remove(i);
+            }
+        }
+    }
+    let r = &mut planet.body.regions[region];
+    for slot in (0..2).rev() {
+        if areas_gone[slot] {
+            r.areas.0[slot] = None;
+            r.area_buildings[slot].clear();
+            if slot == 0 {
+                r.areas.0[0] = r.areas.0[1].take();
+                r.area_buildings[0] = std::mem::take(&mut r.area_buildings[1]);
+            }
+        }
+    }
+    destroyed
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -586,5 +739,68 @@ mod tests {
         assert_eq!(place_code(&a, &p, &W, &f), 0x0300_0000);
         assert!(finish(&a, 0x0300_0000, &mut p, &W, &f));
         assert_eq!(p.buildings, vec![Tag::new("Weather")]);
+    }
+
+    fn collat_rules(size: i64, chance: i64) -> ResearchRules {
+        let mut apps = vec![
+            app(
+                "Bunker",
+                1,
+                vec![
+                    entry("CollatSz", Combine::Set, size),
+                    entry("CollatDs", Combine::Set, chance),
+                ],
+            ),
+            app("Shed", 1, Vec::new()),
+        ];
+        apps.sort_by_key(|a| crate::research::map_key(&a.id));
+        ResearchRules {
+            applications: apps,
+            ..ResearchRules::default()
+        }
+    }
+
+    #[test]
+    fn collateral_damage_destroys_what_it_hits() {
+        let mut p = planet(vec![region([None; 3], 5)]);
+        p.body.regions[0].buildings = vec![Tag::new("Bunker"), Tag::new("Shed")];
+        // One region: the bunker weighs the whole floor of 1000, so every
+        // roll lands on it, and its ` CollatDs` of 100 always destroys it.
+        let r = collat_rules(1000, 100);
+        let mut rng = moo3_core::GameRng::new(4);
+        assert_eq!(collateral(&r, &mut p, 0, 3, 1, &mut rng), 1);
+        assert_eq!(p.body.regions[0].buildings, vec![Tag::new("Shed")]);
+        // A chance of 0 never destroys; a building without ` CollatSz` is
+        // never a target, and nothing to aim at means no rolls.
+        let mut p = planet(vec![region([None; 3], 5)]);
+        p.body.regions[0].buildings = vec![Tag::new("Bunker"), Tag::new("Shed")];
+        let r = collat_rules(1000, 0);
+        assert_eq!(collateral(&r, &mut p, 0, 3, 50, &mut rng), 0);
+        assert_eq!(p.body.regions[0].buildings.len(), 2);
+        let r = collat_rules(0, 100);
+        let before = rng.clone();
+        assert_eq!(collateral(&r, &mut p, 0, 3, 50, &mut rng), 0);
+        assert_eq!(rng, before, "no targets, no rolls");
+        assert_eq!(collateral(&r, &mut p, 7, 3, 50, &mut rng), 0, "no region");
+    }
+
+    #[test]
+    fn bare_areas_fall_one_time_in_ten() {
+        let mut p = planet(vec![region(
+            [Some(AreaKind::Farm), Some(AreaKind::Mine), None],
+            5,
+        )]);
+        p.body.regions[0].area_buildings[1] = vec![Tag::new("Bunker")];
+        // The bunker (weight 0 here, so only rolls of 0 land on it, and a
+        // chance of 0) stands, so the mine area is safe; the farm comes
+        // first, takes about a tenth of 2000 rolls (its 100 of the 1000)
+        // and falls, the mine moving into the first slot.
+        let r = collat_rules(0, 0);
+        let mut rng = moo3_core::GameRng::new(9);
+        assert_eq!(collateral(&r, &mut p, 0, 0, 2000, &mut rng), 1);
+        let reg = &p.body.regions[0];
+        assert_eq!(reg.areas.0, [Some(AreaKind::Mine), None, None]);
+        assert_eq!(reg.area_buildings[0], vec![Tag::new("Bunker")]);
+        assert!(reg.area_buildings[1].is_empty());
     }
 }

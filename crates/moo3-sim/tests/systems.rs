@@ -4282,3 +4282,69 @@ fn real_planets_fight_with_their_buildings() {
     assert!(r.ships[0].alive());
     assert!(r.ships[1..4].iter().any(|s| !s.alive()));
 }
+
+#[test]
+fn real_bombardment_knocks_down_buildings() {
+    use moo3_sim::modifiers::Tag;
+    use moo3_sim::{Controller, EmpireSetup, GalaxyConfig, GameState, RaceRules};
+    let Some(install) = moo3_data::Install::from_env() else {
+        eprintln!("skipped: set MOO3_INSTALL_DIR to a Master of Orion 3 install to run");
+        return;
+    };
+    let g = install.unwrap().rules().unwrap().game_rules().unwrap();
+    let races = RaceRules::new(&g, 2);
+    // The seats are military targets that a hit always destroys.
+    let size = |t: &str, v: &str| {
+        moo3_sim::planet_buildings::values(&races.research, Tag::new(t))
+            .iter()
+            .rev()
+            .find(|e| e.tag == Tag::new(v))
+            .map(|e| e.value.trunc())
+    };
+    assert!(size("ImpeSeat", "CollatSz").is_some(), "seats are targets");
+    let config = GalaxyConfig {
+        star_count: 30,
+        systems: Some(std::sync::Arc::new(g.stars.clone())),
+        races: Some(races.clone()),
+        ..GalaxyConfig::default()
+    };
+    let setups = vec![EmpireSetup {
+        name: "E1".into(),
+        controller: Controller::Ai,
+        start: moo3_sim::StartPreference::Inner,
+        race: 0,
+    }];
+    let mut s = GameState::with_empires(7, &config, &setups);
+    let home = s
+        .galaxy
+        .systems
+        .iter_mut()
+        .flatten()
+        .flat_map(|sys| &mut sys.planets)
+        .find(|p| p.owner == Some(moo3_core::EmpireId(1)))
+        .expect("homeworld");
+    let count = |p: &moo3_sim::system::Planet| {
+        p.buildings.len()
+            + p.body
+                .regions
+                .iter()
+                .map(|r| {
+                    r.buildings.len()
+                        + r.area_buildings.iter().map(Vec::len).sum::<usize>()
+                        + r.areas.0.iter().flatten().count()
+                })
+                .sum::<usize>()
+    };
+    let before = count(home);
+    let mut rng = moo3_core::GameRng::new(5);
+    let mut destroyed = 0;
+    for _ in 0..20 {
+        for i in 0..home.body.regions.len() {
+            destroyed +=
+                moo3_sim::planet_buildings::collateral(&races.research, home, i, 0, 500, &mut rng);
+        }
+    }
+    assert!(destroyed > 0);
+    assert_eq!(count(home) + destroyed as usize, before);
+    eprintln!("bombardment destroyed {destroyed} of {before}");
+}
