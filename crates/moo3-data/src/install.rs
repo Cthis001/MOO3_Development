@@ -135,6 +135,12 @@ impl Install {
         self.path(&["GameAssets", "Common", "Movies.mob"])
     }
 
+    /// `GameAssets/Common/FSMovies`: the full-screen Bink movies (intro,
+    /// endings, Senate), as loose files.
+    pub fn movies_dir(&self) -> PathBuf {
+        self.path(&["GameAssets", "Common", "FSMovies"])
+    }
+
     /// `GameData/Common/MiscText.mob`: name lists and other text.
     pub fn misc_text_mob(&self) -> PathBuf {
         self.path(&["GameData", "Common", "MiscText.mob"])
