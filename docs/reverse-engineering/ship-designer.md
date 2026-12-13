@@ -1,0 +1,199 @@
+# The ship designer and the AI's designs
+
+Plan item 5.8. Addresses are in the GOG v1.25 `moo3.exe`. The file format
+of a design is in [`ship-designs.md`](ship-designs.md). Ported so far in
+`crates/moo3-sim/src/designer.rs` (the totals) and
+`moo3_data::ships` (reading and writing `.shp`).
+
+## How a computer empire gets new designs
+
+Every 16 turns a computer empire runs `0x6378a0`. It calls `0x637da0`
+and then the empire's slot `0x110` (`0x6b59c0`).
+
+`0x637da0` walks the technologies the empire learned since the last
+time (AI empire `+0x274` count, `+0x278` items, 8-byte class tags). Each
+class marks some missions for a redesign, once each:
+
+| Class | Missions redesigned |
+|---|---|
+| `ShWepMod`, `WpnMntOp`, `ShWepSys` | 0, 1, 2 (the beam ships) |
+| `ShEngine`, `ShpMItem`, `ShipItem`, `ShipWarp` | 0 to 9 (all) |
+| `ShldTech`, `ArmorThk`, `ArmorCls` | 0 to 5 |
+| `WarhdMod`, `Warheads`, `MslChass`, `MslChOpt` | 5 and 3 |
+| `FtrWpMod`, `FtrWeapn`, `FtrChass`, `FtrChOpt` | 4 |
+
+For each marked mission it issues order 53 (`0x638020`: a two-argument
+command with the mission). After the list it issues order 33
+(`0x638320`), which only empties the list (`0x6383a0`).
+
+The missions are the rows of `TaskForceRules` `MissionShipRules`:
+
+| Row | Mission | Mandatory | Recommended | Maximize | Defense | Speed |
+|---|---|---|---|---|---|---|
+| 0 | long range | `InfoWeap` | `UniSpace` | `AccDisEn` | 3 | 100 |
+| 1 | short range | `InfoWeap` | `UniSpace` | `NearDamg` | 3 | 100 |
+| 2 | planet destroyer | `InfoWeap` | `UniSpace` | `PntDstWp` | 3 | 100 |
+| 3 | indirect fire | `InfoMisl` | `InfoMisl` | `FarDamag` | 1 | 80 |
+| 4 | carrier | `InfoFWpn` | `InfoFWpn` | `UniSpace` | 1 | 100 |
+| 5 | flotsam defense | `InfoWeap` | `UniSpace` | `FireDlay` | 2 | 100 |
+| 6 | recon | `OffTgtRg` | `UniSpace` | `UniSpace` | 1 | 100 |
+| 7 | transport | `TrpCap` | `UniSpace` | `UniSpace` | 1 | 60 |
+| 8 | colony | `Colony` | `UniSpace` | `UniSpace` | 0 | 60 |
+| 9 | outpost | `Outpost` | `UniSpace` | `UniSpace` | 0 | 60 |
+
+(`0x5a0990` reads columns 0 to 4 of a row: mandatory, recommended,
+maximize, defense, speed.)
+
+## Order 53: redesign a mission
+
+The empire's order handler (`0x674c30`, case `0x35`) calls `0x6380d0`
+with the mission and mode 2:
+
+1. A designer is made for the empire (`0x4fa270`, 0x618 bytes) and it
+   builds its catalog of parts (below).
+2. `0x62b550` gives the hull rows to design for, from the largest hull
+   the empire can build (`h`, empire slot `0x384`):
+
+   | Missions | First row | Last row |
+   |---|---|---|
+   | 0, 3, 4 | `ceil(2h/3) + 1` | `h` |
+   | 1, 5, 6 | `ceil(h/2)` | `h` |
+   | 2 | `h` | `h` |
+   | 7 | `ceil(h/4)` | `ceil(h/2)` |
+   | others (8, 9) | none | |
+
+   Both are then lowered by one (rows count from 0).
+   Hull styles are numbered by `0x49f150`: 2 `Starship`, 1 `Systship`,
+   0 `Orbital`.
+3. Mode 2 first drops the empire's designs of that mission with style 2,
+   and with style 1 unless the mission is 7 (`0x6790d0`, any hull size;
+   it does nothing for a person's empire, and a design still in use is
+   only marked, `+0xba`).
+4. With no rows (colony and outpost ships) it designs once for style 2
+   and once for style 1 with `0x506130`, which picks the smallest hull
+   that fits the mandatory part (below).
+5. Otherwise it walks the hull sizes `0x49f540` names (`  Hull01` to
+   `  Hull20` for rows 1 to 20). Sizes before the first row that the
+   empire does not have shift the count down; from the first row to the
+   last, each size the empire has gets a design for style 2 and, unless
+   the mission is 7, style 1 (`0x5060b0`: mission, hull, style, then the
+   auto-design `0x504480`).
+6. For missions below 5 it also drops its style-0 designs and designs a
+   base (style 0) from the largest hull down, keeping the first that
+   works.
+7. Each design that works is added (`0x508d00`): its totals are checked
+   (`0x508ea0`: a warp drive if and only if the style needs one, the
+   parts fit the hull, a sub-light engine, every required system), the
+   design is written to a buffer (`0x5f6cb0`) and sent as order 54
+   (`0x49ee70`, `AddDesign` in the port).
+
+## The catalog of parts (`0x4fb980`)
+
+For each technology the empire knows (state 3, in the tech map's order),
+the class of its row in `ApplicationsClasses` decides the list it joins
+and the class of the part:
+
+| Class | Part | Designer list |
+|---|---|---|
+| `ShipHull` | `tShipHullSize` | `+0x08` |
+| `ShHulOpt` | `tShipHullStyle` | `+0x14` |
+| `ArmorThk` | `tShipArmorThickness` | `+0x20` |
+| `ArmorCls` | `tShipArmorClass` | `+0x2c` |
+| `ShldTech` | `tShipShieldGenerator` | `+0x38` |
+| `ShdGenSz` | `tShipShieldGeneratorSize` | `+0x44` |
+| `ShEngine` | `tShipEngine` | `+0x50` |
+| `ShipWarp` | `tShipWarpEngine` | `+0x5c` |
+| `ShpMItem`, `ShipItem` | standard parts | `+0x68` |
+| `ShReqSys` | standard parts (required) | `+0x74` |
+| `ShWepSys` | `tShipWeapon` | `+0x80` |
+| `WpnMntOp` | `tShipWeaponMountOption` | `+0x8c` |
+| `ShWepMod` | `tShipWeaponModification` | `+0x98` |
+| `WarhdMod` | `tMissileWarheadModification` | `+0xa4` |
+| `Warheads` | `tMissileWarhead` | `+0xb0` |
+| `MslChOpt` | `tMissileChassisModification` | `+0xbc` |
+| `MslChass` | `tMissileChassis` | `+0xc8` |
+| `FtrWpMod` | `tFighterWeaponModification` | `+0xd4` |
+| `FtrWeapn` | `tFighterWeapon` | `+0xe0` |
+| `FtrChOpt` | `tFighterChassisModification` | `+0xec` |
+| `FtrChass` | `tFighterChassis` | `+0xf8` |
+
+Each part reads its values from the technology's `Tag_Values` (virtual
+slot 1). Every part keeps the class (`+0x08`), the technology's id
+(`+0x10`), `SystCost` as its cost (`+0x18`), the `TA…` and `TB…` codes
+and the technology's row. The rest, by class:
+
+* hull size: `ShpCpcty` (capacity, default 1), `UseGraph`;
+* hull style: `ShpCpcty`, and whether it needs a warp drive (unless
+  `ShipWarp` is given as 0);
+* armor class and thickness: `ArmorVal`, `Deflects` (default 1);
+* sub-light engine: `MaxSpeed`, `UniSpace` (its share of the hull);
+* warp drive: `MaxWarp`, and its `UniSpace` modifier;
+* shield: `UniSpace`, `Recharge`, `  ShdStr`, `  StpPow`;
+* standard parts: `UniSpace` (kept as a modifier when it is `*=`) and
+  every other tag as a modifier;
+* weapon: its `InfoWeap` row of `WeaponsTable` (columns 0 to 13 fill its
+  stats, cost and space);
+* mount options and weapon modifications: `UniSpace`, `SystCost`,
+  `MaxAccry`, `AccDisSt`, `AccDisEn`, `NearDamg`, `FarDamag`, `DmgDisSt`,
+  `DmgDisEn`, `DmgDelta`, `FireDlay` (modifications also `MultFire`,
+  `ArmrPier`, ` ShldPen` and the `InfoWeap` row they fit);
+* missile and fighter chassis: `UniSpace`, `NearDamg`, `FarDamag`,
+  `FireDlay`, `UseGraph`; warheads and fighter weapons: an `Info…` row.
+
+`ApplicationsClasses` `Pick_Limit` decides how a part joins a design
+(`0x506910`): 0 or 1 replace the part of that class already there, 3
+refuses a second copy of the same technology, 2 adds freely.
+
+## What a design adds up to (`0x49eaf0`)
+
+Ported as `designer::recompute`; it gives exactly the totals and part
+sizes stored in all 19 premade designs.
+
+1. The totals start at 1 for the hull cost, armor cost, capacity, armor
+   and deflection, and 0 for speed, warp, space used and cost.
+2. The frame, in order: hull size and style multiply the capacity by
+   their `ShpCpcty` and the hull cost by their `SystCost`; the style
+   says whether a warp drive is needed. Armor class and thickness
+   multiply armor by `ArmorVal`, deflection by `Deflects` and the armor
+   cost by `SystCost`.
+3. Cost starts at the hull cost plus the armor cost, truncated.
+4. Each part after the first, by class: a standard part with a
+   `UniSpace *` modifier takes that share of the capacity; a sub-light
+   engine its chosen share (`+0x60`), and it sets the speed; a warp drive
+   the share its `UniSpace` modifier gives (1 without one), and it sets
+   the warp speed; a shield its `+0x70` share. Every part adds its space
+   times its count to the space used and its cost times its count to the
+   cost (weapons, missile racks and fighter bays too).
+5. If the parts fit, the first part (empty space) is given what is left.
+
+## The auto-design (`0x504480`)
+
+Not ported yet, and only read once: the steps below are a first reading
+to confirm when it is ported. With the mission, hull and style set:
+
+1. A new design (`0x4ff1e0`) gets every required system (`ShReqSys`),
+   then the smallest armor class and thickness.
+2. Hull size, style and mission are set back; the largest hull style
+   and size the catalog has are used when none was given.
+3. The best armor class goes in if the style allows armor, then the best
+   sub-light engine, at the speed the mission wants: the engine's top
+   speed (a tenth of it for style 0) times the mission's speed column,
+   over 100 (`0x506e70`).
+4. Armor thickness: for a mission with defense 0 the thinnest, otherwise
+   the hull's row times (defense − 2) over the number of hull sizes, times
+   the number of thicknesses, between 1 and the last.
+5. Shields for a mission with defense: the best shield, and the largest
+   generator size below the defense.
+6. Missions that maximize a value pick parts by the `DefTgtRg` and
+   `OffTgtRg` tags (`0x50b900`).
+7. Then by the mandatory column:
+   * `InfoMisl`: the best missile chassis and warhead that fit in a sixth
+     of the free space, modifications that fit, racks of 5 missiles,
+     as many as fit;
+   * `InfoFWpn`: the best fighter chassis and weapon that fit, bays to
+     fill the space;
+   * `InfoWeap`: the weapon with the best value of the maximize column,
+     its best mount, the modifications that help, as many as fit in
+     eight tenths of the space; then point defense in the rest;
+   * otherwise (recon, transport, colony, outpost): the first special
+     part whose tag is the mandatory one and that fits, as many as fit.

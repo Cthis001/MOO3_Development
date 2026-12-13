@@ -468,8 +468,9 @@ record starts both sides at 1 (`0x5b5500`).
 4. If the policy changed, order 32.
 
 Every 16th turn a computer empire also refreshes its ship designs
-(`0x637da0`, by which technologies it has, then empire slot `0x110`); not
-ported.
+(`0x637da0`, by the technologies it learned since, then empire slot
+`0x110`); traced in [`ship-designer.md`](ship-designer.md), not ported
+yet.
 
 **In the port** (`military_ai.rs`, `ai.rs` `border_policies`, after the
 planets' governors): exact for computer empires. The orders are

@@ -356,6 +356,274 @@ impl ShipDesign {
     }
 }
 
+impl ShipDesign {
+    /// The design in the `.shp` format, as the game's serializer writes it
+    /// (`0x5f6cb0`, the buffer order 54 carries). [`ShipDesign::parse`]
+    /// reads it back unchanged.
+    pub fn to_bytes(&self) -> Vec<u8> {
+        let mut w = Writer(Vec::new());
+        w.design(self);
+        w.0
+    }
+}
+
+/// Writes what [`Reader`] reads, field for field.
+struct Writer(Vec<u8>);
+
+impl Writer {
+    fn marker(&mut self) {
+        self.0.push(MARKER);
+    }
+
+    fn u8(&mut self, v: u8) {
+        self.0.push(v);
+    }
+
+    fn u16(&mut self, v: u16) {
+        self.0.extend(v.to_be_bytes());
+    }
+
+    fn u32(&mut self, v: u32) {
+        self.0.extend(v.to_be_bytes());
+    }
+
+    fn fixed(&mut self, v: Fixed) {
+        self.0.extend(v.0.to_be_bytes());
+    }
+
+    fn fixeds(&mut self, v: &[Fixed]) {
+        for &x in v {
+            self.fixed(x);
+        }
+    }
+
+    fn tag(&mut self, t: Tag) {
+        let mut b = t.0;
+        b.reverse();
+        self.0.extend(b);
+    }
+
+    fn len(&mut self, n: usize) {
+        self.u32(u32::try_from(n).unwrap_or(u32::MAX));
+    }
+
+    fn count(&mut self, n: usize) {
+        self.u8(u8::try_from(n).unwrap_or(u8::MAX));
+    }
+
+    fn string(&mut self, s: &str) {
+        let units: Vec<u16> = s.encode_utf16().collect();
+        self.len(units.len());
+        for u in units {
+            self.u16(u);
+        }
+    }
+
+    fn tag_list(&mut self, tags: &[Tag]) {
+        self.len(tags.len());
+        for &t in tags {
+            self.tag(t);
+        }
+    }
+
+    fn modifiers(&mut self, mods: &[TagModifier]) {
+        self.count(mods.len());
+        for m in mods {
+            self.tag(m.target);
+            self.fixed(m.value);
+            self.u8(m.op);
+        }
+    }
+
+    fn base(&mut self, b: &ItemBase) {
+        self.marker();
+        self.tag(b.category);
+        self.tag(b.code);
+        self.fixed(b.value);
+        self.tag(b.application);
+        self.tag(b.tech);
+        self.u32(b.number);
+    }
+
+    fn standard(&mut self, s: &Standard) {
+        self.marker();
+        self.base(&s.base);
+        self.fixed(s.amount);
+        self.u32(s.count);
+        self.modifiers(&s.modifiers);
+    }
+
+    fn warhead(&mut self, h: &Warhead) {
+        self.marker();
+        self.base(&h.base);
+        self.u32(h.kind);
+        self.fixeds(&h.values);
+        self.tag_list(&h.tags);
+    }
+
+    fn missile_chassis(&mut self, c: &MissileChassis) {
+        self.marker();
+        self.base(&c.base);
+        self.fixeds(&c.values);
+        self.u32(c.number);
+        self.warhead(&c.warhead);
+        self.fixeds(&c.more_values);
+        self.tag_list(&c.tags);
+    }
+
+    fn component(&mut self, c: &Component) {
+        self.tag(c.class);
+        match &c.item {
+            Item::Weapon(wp) => {
+                self.marker();
+                self.standard(&wp.standard);
+                self.u32(wp.kind);
+                self.fixeds(&wp.values);
+                self.u8(wp.mode);
+                self.fixed(wp.value2);
+                self.tag(wp.mount);
+                self.tag(wp.tag2);
+                self.tag_list(&wp.modifications);
+            }
+            Item::Empty(s) => {
+                self.marker();
+                self.standard(s);
+            }
+            Item::Standard(s) => self.standard(s),
+            Item::HullSize {
+                base,
+                value,
+                number,
+            } => {
+                self.marker();
+                self.base(base);
+                self.fixed(*value);
+                self.u32(*number);
+            }
+            Item::HullStyle { base, value, flag } => {
+                self.marker();
+                self.base(base);
+                self.fixed(*value);
+                self.u8(*flag);
+            }
+            Item::ArmorThickness { base, values } => {
+                self.marker();
+                self.base(base);
+                self.fixeds(values);
+            }
+            Item::ArmorClass { base, values } => {
+                self.marker();
+                self.base(base);
+                self.fixeds(values);
+            }
+            Item::Engine { standard, values } => {
+                self.marker();
+                self.standard(standard);
+                self.fixeds(values);
+            }
+            Item::Shield {
+                standard,
+                values,
+                tag,
+                value,
+            } => {
+                self.marker();
+                self.standard(standard);
+                self.fixeds(values);
+                self.tag(*tag);
+                self.fixed(*value);
+            }
+            Item::ShieldSize { standard, values } => {
+                self.marker();
+                self.standard(standard);
+                self.fixeds(values);
+            }
+            Item::Warp { standard, value } => {
+                self.marker();
+                self.standard(standard);
+                self.fixed(*value);
+            }
+            Item::MountOption { base, values } => {
+                self.marker();
+                self.base(base);
+                self.fixeds(values);
+            }
+            Item::Modification {
+                base,
+                value,
+                number,
+                values,
+            } => {
+                self.marker();
+                self.base(base);
+                self.fixed(*value);
+                self.u32(*number);
+                self.fixeds(values);
+            }
+            Item::Warhead(h) => self.warhead(h),
+            Item::ChassisOption {
+                base,
+                value,
+                modifiers,
+            } => {
+                self.marker();
+                self.base(base);
+                self.fixed(*value);
+                self.modifiers(modifiers);
+            }
+            Item::MissileChassis(c) => self.missile_chassis(c),
+            Item::MissileRack {
+                standard,
+                number,
+                chassis,
+            } => {
+                self.marker();
+                self.standard(standard);
+                self.u32(*number);
+                self.missile_chassis(chassis);
+            }
+            Item::FighterChassis(f) => {
+                self.marker();
+                self.standard(&f.standard);
+                self.fixeds(&f.values);
+                self.u32(f.number);
+                self.warhead(&f.weapon);
+                self.fixeds(&f.more_values);
+                self.tag_list(&f.tags);
+            }
+        }
+    }
+
+    fn components(&mut self, list: &[Component]) {
+        self.count(list.len());
+        for c in list {
+            self.component(c);
+        }
+    }
+
+    fn design(&mut self, d: &ShipDesign) {
+        self.marker();
+        self.string(&d.name);
+        self.tag(d.hull);
+        self.tag(d.hull_style);
+        self.tag(d.hull_style_code);
+        self.tag(d.armor_thickness);
+        self.tag(d.armor_class);
+        self.u32(d.mission);
+        self.u8(d.header_flag);
+        self.components(&d.items);
+        self.components(&d.frame);
+        self.u8(d.tail_bytes[0]);
+        self.u8(d.tail_bytes[1]);
+        self.u16(d.tail_u16);
+        self.u32(d.tail_u32);
+        self.fixeds(&d.totals);
+        for &f in &d.tail_flags {
+            self.u8(f);
+        }
+    }
+}
+
 /// Every design in `Ships.mob`, keyed by archive path
 /// (`Ships/General/Scout Ship.shp`).
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -903,6 +1171,25 @@ mod tests {
         };
         assert_eq!(f.tags.len(), 2);
         assert_eq!(f.weapon.values[13], Fixed::from_int(13));
+    }
+
+    #[test]
+    fn designs_write_back_byte_for_byte() {
+        let bytes = design(
+            |w| {
+                w.tag("tShipEmt").m().std("Empty");
+                w.tag("ShWepSys").m().std("PartBm40");
+                w.u32(20).fxn(10).u8(1).fx(2).tag("TASTDMNT").u32(0).u32(0);
+                w.u32(2).tag("TAPT40M1").tag("TAPT40M2");
+                w.tag("TAMISRAK").m().std(" Torpedo").u32(1);
+                w.m().base(" Torpedo").fxn(4).u32(0).warhead().fxn(6).u32(0);
+                w.tag("FtrChass").m().std("FtrChs01").fxn(3).u32(0);
+                w.warhead().fxn(6).u32(2).tag("TAFSHD01").tag("TAFTRARM");
+            },
+            4,
+        );
+        let d = ShipDesign::parse("t.shp", &bytes).unwrap();
+        assert_eq!(d.to_bytes(), bytes);
     }
 
     #[test]
