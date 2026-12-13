@@ -16,6 +16,7 @@ pub mod main_screen;
 pub mod mixer;
 pub mod movie;
 pub mod net;
+pub mod options;
 pub mod orders;
 pub mod saves;
 pub mod scene;

@@ -517,6 +517,23 @@ own thread (`moo3_client::net::host_lobby`, `join_lobby`): players are
 seated as they come, chat lines are passed to everyone, and LAUNCH starts
 the game for all.
 
+## Game options
+
+`Options_Screen` (`Options.dat`, 800 x 600) has two panels, `GenOptsR`
+(GENERAL OPTIONS) and `SpcOptsR` (SPACE COMBAT OPTIONS), whose titles go
+in the white bars at their tops. Each volume is a picture, `pic_vol00` to
+`pic_vol11` (`UsrVolmR`, `MusVoluR`, `SpcVolmR`), stepped by the arrow
+rects beside it (`UIVolDnR` and `UIVolUpR`, and so on). The switches are
+radio groups whose `RBtnR002` is On (or Raised) and `RBtnR001` Off (or
+Lowered). The combat damage text group is also named `SitrpOnR`, like the
+sitrep group, so the client tells them apart by place (`SitrpOnR@85.5,287`;
+a `View`'s radio groups now take `name@x,y`). The original keeps these
+settings in `Moo3Prefs.ini`; the key names are at `0x4f0e00` in
+`moo3.exe` (`UISoundEffects`, `MusicVolume`, `checkSitrepEveryTurn`,
+`showCinematics` and the rest), and the port's `Settings.ini` uses the
+same names. How the original scales its values is not traced, so the
+files are not meant to be swapped. The screen is `moo3_client::options`.
+
 ## Not done
 
 * What the rect's other own fields, the transform's three `u16` and most

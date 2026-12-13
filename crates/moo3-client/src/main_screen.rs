@@ -591,9 +591,10 @@ pub const WAITING_TEXT: &str = "waiting/@164,138";
 /// The GAME MENU button, its drop-down list and the list's items.
 pub const GAME_MENU: &str = "GmeMenuR";
 pub const GAME_MENU_LIST: &str = "GMenuDsp";
-/// The port does Save Game, Load Game and Quit Game; New Game, Race Picks
-/// and Options show but only close the list.
+/// The port does Options, Save Game, Load Game and Quit Game; New Game
+/// and Race Picks show but only close the list.
 pub const QUIT_GAME: &str = "QutGameR";
+pub const OPTIONS: &str = "GenOptsR";
 pub const SAVE_GAME: &str = "SavGameR";
 pub const LOAD_GAME: &str = "LodGameR";
 /// The panel asking whether to leave the game, and its buttons.
