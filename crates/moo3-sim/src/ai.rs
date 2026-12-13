@@ -705,23 +705,15 @@ fn planets(state: &GameState, empire: EmpireId, rng: &mut GameRng, out: &mut Vec
     let effects = e.effects();
     // The main planet of a system the empire holds (its system `+0x1c`):
     // the one with a seat, else the first.
-    let main_of = |system: &crate::system::StarSystem| {
-        let owned = || system.planets.iter().filter(|p| p.owner == Some(empire));
-        owned()
-            .find(|p| {
-                crate::planet_buildings::has(p, crate::planet_buildings::IMPERIAL_SEAT)
-                    || crate::planet_buildings::has(p, crate::planet_buildings::SYSTEM_SEAT)
-            })
-            .or_else(|| owned().next())
-            .map(|p| p.orbit)
-    };
-    let capital = e.home.and_then(|home| {
-        let system = state.galaxy.systems.get(home.0 as usize)?.as_ref()?;
-        let owned = || system.planets.iter().filter(|p| p.owner == Some(empire));
-        owned()
-            .find(|p| crate::planet_buildings::has(p, crate::planet_buildings::IMPERIAL_SEAT))
-            .or_else(|| owned().next())
-            .map(|p| (home, p.orbit))
+    let main_of = |system: &crate::system::StarSystem| main_planet(system, empire);
+    let capital = e.home.zip(e.capital).filter(|&(home, orbit)| {
+        state
+            .galaxy
+            .systems
+            .get(home.0 as usize)
+            .and_then(Option::as_ref)
+            .and_then(|s| s.planets.iter().find(|p| p.orbit == orbit))
+            .is_some_and(|p| p.owner == Some(empire))
     });
     for (star, system) in state.galaxy.systems.iter().enumerate() {
         let Some(system) = system else {
@@ -881,6 +873,20 @@ fn spending_split(
         terraform_want,
         factory_first,
     })
+}
+
+/// A system's main planet for `empire` (system `+0x1c`): the one with
+/// its imperial or system seat, else the first it owns. (The original
+/// keeps it on the system; the port finds it from the seats.)
+pub(crate) fn main_planet(system: &crate::system::StarSystem, empire: EmpireId) -> Option<u8> {
+    let owned = || system.planets.iter().filter(|p| p.owner == Some(empire));
+    owned()
+        .find(|p| {
+            crate::planet_buildings::has(p, crate::planet_buildings::IMPERIAL_SEAT)
+                || crate::planet_buildings::has(p, crate::planet_buildings::SYSTEM_SEAT)
+        })
+        .or_else(|| owned().next())
+        .map(|p| p.orbit)
 }
 
 /// What the seat values read (see `governor::SeatFacts`).

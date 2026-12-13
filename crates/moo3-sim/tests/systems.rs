@@ -4723,3 +4723,74 @@ fn real_government_change_unrest_lasts_five_turns() {
     let f = Fixed::from_int;
     assert_eq!(extra, vec![f(30), f(25), f(20), f(15), f(8), f(0)]);
 }
+
+/// When an empire loses its capital, the capital check at the end of the
+/// turn makes another of its planets the capital.
+#[test]
+fn real_capital_moves_when_lost() {
+    use moo3_sim::{Controller, EmpireSetup, GalaxyConfig, GameState, RaceRules};
+    let Some(install) = moo3_data::Install::from_env() else {
+        return;
+    };
+    let install = install.unwrap();
+    let g = install.rules().unwrap().game_rules().unwrap();
+    let config = GalaxyConfig {
+        star_count: 30,
+        systems: Some(std::sync::Arc::new(g.stars.clone())),
+        races: Some(RaceRules::new(&g, 2)),
+        ..GalaxyConfig::default()
+    };
+    let setups: Vec<_> = [Controller::Human, Controller::Human]
+        .into_iter()
+        .enumerate()
+        .map(|(i, controller)| EmpireSetup {
+            name: format!("E{i}"),
+            controller,
+            start: Default::default(),
+            race: 0,
+        })
+        .collect();
+    let mut s = GameState::with_empires(3, &config, &setups);
+    let (me, other) = (s.empires[1].id, s.empires[2].id);
+    let home = s.empires[1].home.unwrap();
+    let orbit = s.empires[1].capital.unwrap();
+    // Give the empire a planet with people elsewhere.
+    let (star, target) = s
+        .galaxy
+        .systems
+        .iter()
+        .enumerate()
+        .filter(|(i, _)| *i != home.0 as usize)
+        .find_map(|(i, sys)| {
+            let sys = sys.as_ref()?;
+            let p = sys
+                .planets
+                .iter()
+                .find(|p| p.owner.is_none() && p.body.regions.len() >= 3)?;
+            sys.planets
+                .iter()
+                .all(|q| q.owner.is_none())
+                .then_some((i, p.orbit))
+        })
+        .unwrap();
+    {
+        let sys = s.galaxy.systems[star].as_mut().unwrap();
+        let p = sys.planets.iter_mut().find(|p| p.orbit == target).unwrap();
+        p.owner = Some(me);
+        for r in &mut p.body.regions {
+            r.population = Fixed::from_int(4);
+        }
+    }
+    s.advance(&[]);
+    assert_eq!(s.empires[1].home, Some(home));
+    // The homeworld is taken.
+    {
+        let sys = s.galaxy.systems[home.0 as usize].as_mut().unwrap();
+        let p = sys.planets.iter_mut().find(|p| p.orbit == orbit).unwrap();
+        p.owner = Some(other);
+    }
+    s.advance(&[]);
+    assert!(s.empires[1].alive);
+    assert_eq!(s.empires[1].home, Some(moo3_core::StarId(star as u32)));
+    assert_eq!(s.empires[1].capital, Some(target));
+}

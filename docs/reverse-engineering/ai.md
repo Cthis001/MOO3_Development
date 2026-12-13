@@ -128,8 +128,43 @@ capital (slot 341, `0x675c00`, which also moves the seat of government).
 With no planet at all it returns false, and the empire dies
 (`0x4ae1b0`, reason from slot `0x15c`; see `victory.md`).
 
-Not ported: the port does not use the capital after the game starts, so
-a moved capital would change nothing yet.
+**Pass 106, the details.** `0x61de70` reads the empire's capital through
+slot 85 (`0x154`) and compares its owner (`+0x14`). The pieces of the
+score:
+
+* The people are planet slot 19 with kind 0 (`0x4c(0, 0)`), and the
+  planet counts only with more than 5 (`0x6f44d0` is "above").
+* Slot 300 (`0x6a6420`) is true only when slot `0x538` (`0x6a6320`) is
+  true, the old capital's system is another, and `+0x168` is at most 250.
+  Slot `0x538` is true when the planet's system holds more than one
+  political unit, or a system one lane away (the system's lane list,
+  `+0x44`) holds more than one, or exactly one that is another empire's.
+* `+0x168 / 100` is added as an integer (`0x6f4d30`).
+* `+0x14c` is the highest unrest state of the planet's regions: planet
+  slot 359 (`0x699630`, the planet's unrest turn) runs each region's
+  slot 3, which returns the region's state, and keeps the highest.
+* Slot 226 (`0x6ae960`) with 5 counts the planet's general areas of type
+  5: government.
+* Slot `0x438` (`0x6a30a0`) asks each region's slot `0x7c` (`0x6bc6e0`)
+  with `(0, 0, 1)`: two general slots, less the area orders in the
+  planet's queue for that region (any but type 2), less each slot that
+  holds an area; true when above 0.
+
+The move is slot 341 (`0x675c00`) with 0: it sets `+0x84` and `+0x88 =
+4` and tells the new capital's system (`0x6d44b0`); the seat of
+government moves only when the third argument is 1, which this call does
+not pass.
+
+Ported in `crates/moo3-sim/src/capital.rs`, run for every living empire
+after the turn's ground combat. The capital is `Empire::home` (its star)
+and `Empire::capital` (its orbit), the homeworld at the start. The port's
+approximations: political units are the empires owning planets at a
+star; neighbours are star lanes only, not off-road links; queued areas
+have no region in the port, so they are not counted against a region's
+room; the main planet is the one with a seat, else the empire's first
+there (`ai::main_planet`). An empire with no planets is left to the
+turn's deaths (`victory.md`) instead of dying here. The planet governor's
+imperial seat follows the moved capital.
 
 ## The research ministry (`tAIResearch`, slot 10 `0x654ee0`)
 
@@ -1020,7 +1055,7 @@ as it stands rather than kept from the last economy turn:
   nothing for pollution.
 * Planetary bases are not ported (0). The ships at the planet are the
   owner's base designs at the star.
-* Only the garrisons read the value so far. The capital's move, the
+* The garrisons and the capital's move (pass 106) read the value. The
   war losses and the planet exchange still leave it out.
 
 ## Disbanding task forces (order 79, pass 87)

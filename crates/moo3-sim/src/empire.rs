@@ -70,8 +70,12 @@ pub struct Empire {
     pub controller: Controller,
     /// False once the empire is eliminated or has resigned.
     pub alive: bool,
-    /// The starting star, if the galaxy had room for one.
+    /// The starting star, if the galaxy had room for one; the capital's
+    /// star once the capital has moved.
     pub home: Option<StarId>,
+    /// The capital's orbit at `home` (empire `+0x84`): the homeworld, until
+    /// the capital check moves it (see [`crate::capital`]).
+    pub capital: Option<u8>,
     /// Position in the race-selection list.
     pub race: u8,
     /// Government, by index into [`crate::government::NAMES`].
@@ -156,6 +160,13 @@ impl StableHash for Empire {
         h.i64(self.oppression);
         h.u8(self.war_footing);
         h.u32(self.government_turns);
+        match self.capital {
+            Some(o) => {
+                h.bool(true);
+                h.u8(o);
+            }
+            None => h.bool(false),
+        }
         h.bool(self.other_series);
         h.i64(self.slave_oppression);
         h.i64(self.treasury);
