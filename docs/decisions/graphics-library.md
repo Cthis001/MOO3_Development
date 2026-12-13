@@ -1,6 +1,6 @@
 # Decision: graphics library for the MOO3 frontend
 
-Status: **Accepted** by Clay on 2026-12-12: wgpu + winit (plan item 6.1). Written 2026-12-12.
+Status: **Accepted** by cthis on 2026-12-12: wgpu + winit (plan item 6.1). Written 2026-12-12.
 
 ## Plan of execution (followed)
 

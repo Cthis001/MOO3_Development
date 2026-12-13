@@ -151,7 +151,7 @@ Observations:
 ## Next steps (Ghidra pass)
 
 Needs Ghidra plus a Java 21 runtime installed outside the repo (pending
-Clay's OK). Then, in this order:
+cthis's OK). Then, in this order:
 
 1. Import `moo3.exe`, mark `.cms_t`/`.cms_d` as non-code, run auto-analysis
    headless, and use the class-name strings to label vtables.

@@ -370,7 +370,7 @@ mod tests {
                 protocol: 1,
                 build: [1; 32],
                 data: [2; 32],
-                name: "Clay's PC".into(),
+                name: "cthis's PC".into(),
             },
             Message::Welcome { client: 3 },
             Message::LobbyState(crate::lobby::LobbyState {
