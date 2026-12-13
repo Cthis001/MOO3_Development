@@ -336,6 +336,79 @@ the constant at `0x92632c`.
 `DEATables`: columns are tiers (`1to1` to `8to1`), rows are achievement
 levels (`Base`, then 1 to 4), read by `0x667d80` and `0x667e00`.
 
+## Building economy areas (pass 60)
+
+A planet's build queues are colony queues 0 (improvements), 1 (ships)
+and 2 (ground units), paid by spending categories 1, 2 and 3. Queue 0
+holds new economy areas (item type 2) and buildings.
+
+**Ordering an area.** Queue item type 2 is keyed by the area code, 1
+farm (BioHarvest) to 8 spaceport; `0x667940` maps the `DEA...` tags to
+codes. The cost (`0x664a70`, type 2) is `BaseCost` (`0x667d50`, the
+table at `0x959920`, so `BaseCost[code - 1]`) plus the owner's `mBuildAU`
+additions, times its multipliers, each step at least 0, truncated; 0
+falls back to `BaseCost` rounded. The spaceport's column is never
+loaded (`0x959940` has no writer), so a spaceport costs 0. An area takes
+at least 2 turns. The queue fills the way the ship queue does
+(`0x665470`).
+
+**Where it goes.** A finished type 2 item goes to AI planet slot 3
+(`0x651f90`): byte 3 of its placement code says where (1 a region's
+area, 2 a region, 3 the planet, 4 `FLUBot`/`GCResrv`, 5 a ground unit).
+For an area with no region yet, or whose region has no room, it asks
+`0x6517e0`, which calls `0x651800(kind, requests, out)`, then adds the
+area through region slot `0x70` (`0x6bc870`, `Areas::add` in the port).
+`0x667200` then marks the AI's matching request done.
+
+`0x651800` walks the planet's regions the owner holds that have room
+(region slot `0x7c`, `0x6bc6e0`: the spaceport slot for a spaceport,
+else two general slots less filled ones and, when asked, the region's
+pending requests). A spaceport also needs empire slot `0x360`
+(`0x676580`: the `SpcePort` modifier above 0, which the Space Port
+technology sets) and region people at least the spaceport's
+`PopulationReq` (`0x6696a0(8)`, never loaded, so 0). A farm also needs
+region slot `0xd4` (`0x6c04e0`, farms reaching the planet's climate). The
+best score from `0x64fa40` above -10000 wins, the first on a tie.
+
+**The score** (`0x64fa40`). It starts at `BaseValue` from
+`AITables.txt`'s `AIPlanetPlacementLotteryWeights` (Region column, 100;
+loaded by `0x61b910`). It reads the region's population (slot `0x2c`), its
+limit for the owner's race (slot `0x3c`), the food and minerals a full
+farm and mine would give there (`0x66b0c0`, `0x66e080`: capacity with
+`BioHaCap`/`MineCap`, times efficiency, without the job share), how many
+government and recreation areas it has (slot `0x90`), and the region's
+modifiers (slot `0xa8`, `0x6c01c0`: the region's two lists, then the
+planet's) in six groups, each summing its additions and multiplying its
+multipliers: industry (`ManufCap`, `ManufEff`, `ManuCapB`, `CraftsMa`),
+research (`ReseaCap`, `ReseaEff`), recreation (`RecCap`, `RecEff`),
+government (`GovCap`, `GovEff`, `CorrCap`), military (`MilCap`, `MilEff`)
+and spaceport (`SPortCap`, `SPortEff`). Then, by kind:
+
+| Kind | Food `F`, minerals `M` | Extra | Own group | Other groups |
+|---|---|---|---|---|
+| Farm | `-M²`; `+F² + F`, or -50 when `F² < 1` | | none | the five but spaceport |
+| Mine | `-F²`; `+M² + M`, or -50 when `M² < 1` | | none | the five but spaceport |
+| Industry, research | `-F - M` | | its own | the other four |
+| Government | `-F - M` | -100 with one already | government | the other four |
+| Military | `-F - M` | + the region's unrest | military | the other four |
+| Recreation | `-F - M` | | recreation and spaceport | the other four |
+| Spaceport | `-F - M` | `+2 × IncrementSize` with a recreation area, else `-IncrementSize`; `+ IncrementSize × people / limit` | recreation and spaceport | the other four |
+
+`IncrementSize` is the Region column's (10). Finally, with the own
+group's sum `a` and product `p`, and the other groups' sum `b` and
+product `q`: `+20a`, `-10b`; `+20p²` when `p > 1`, `-(60 - 40p²)` when
+`p < 1`; `-10q` when `q > 1`, `+(10 - 5q)` when `q < 1`. (The decompiler
+lost the operands of the subtractions, `0x6f43f0`; they come from the
+disassembly.)
+
+**Ported** in `crates/moo3-sim/src/improvements.rs`: the order (new
+`BuildArea`, wire tag 32), the cost, the queue paid by category 1, the
+score and the region choice. A region's modifiers are the owner's with
+its unrest state's effects, as the port's region output reads them. A
+player's area always goes where the score says (the original's placement
+code can name a region). An area no region takes is lost. Buildings are
+not ported.
+
 ## Still open
 
 - What changes region slot 10, region slot 47's pollution share and the
@@ -344,6 +417,6 @@ levels (`Base`, then 1 to 4), read by `0x667d80` and `0x667e00`.
   empire turn: slot 25 and how the treasury is spent. Tax rates are
   answered in
   [`government-unrest-research.md`](government-unrest-research.md).
-- The rest of planet spending: build queues 0 and 2, the military, pollution clean-up, debt interest. The ship queue (category 2) is ported; see [`ships-and-task-forces.md`](ships-and-task-forces.md).
+- The rest of planet spending: buildings in queue 0, the military, pollution clean-up, debt interest. The three build queues are paid (areas, ships and ground units).
 - The tag scopes passed to the modifier lookup (`0x667cb0`): planet,
   empire and race sources, and which areas pass "include inactive".

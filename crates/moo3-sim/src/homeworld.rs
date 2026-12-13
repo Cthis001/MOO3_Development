@@ -335,6 +335,83 @@ fn share(v: Option<f64>) -> Fixed {
     Fixed::from_raw((v.unwrap_or(0.0) * 65536.0) as i64).div_int(100)
 }
 
+/// The economy's view of a race on `planet`.
+fn species_of(info: &RaceInfo<'_>, tables: &PopulationTables, planet: &Planet) -> Species {
+    Species {
+        family: info.race.species,
+        class: climate_class(tables, &planet.body, info.habitability),
+        gravity: info.gravity,
+        bio_food: share(info.race.bio_food),
+        mineral_food: share(info.race.mineral_food),
+    }
+}
+
+/// Put finished economy areas into `planet`'s regions (`0x651f90`, then
+/// `0x6517e0`): each goes where [`crate::improvements::pick_region`]
+/// says, or is lost when no region takes it. A region's modifiers are
+/// the owner's with its unrest state's effects.
+fn place_areas(
+    rules: &RaceRules,
+    info: &RaceInfo<'_>,
+    mods: &Modifiers,
+    planet: &mut Planet,
+    items: &[crate::shipyard::BuildItem],
+) {
+    use crate::improvements::{pick_region, RegionFacts};
+    if items.is_empty() {
+        return;
+    }
+    let tables = &rules.population;
+    let limits = info.region_limits(tables, planet, mods);
+    let spaceport = Tag::new("SpcePort");
+    let spaceports = mods
+        .level(spaceport)
+        .unwrap_or_else(|| mods.add(spaceport))
+        .trunc()
+        > 0;
+    for item in items {
+        let Some(kind) = crate::economy::AreaKind::from_code(i64::from(item.design)) else {
+            continue;
+        };
+        let cx = Context {
+            dea: &rules.dea,
+            base: &rules.base_values,
+            population: tables,
+            species: species_of(info, tables, planet),
+            mods,
+            state_mods: &rules.state_mods,
+            conditions: Conditions::default(),
+        };
+        let facts: Vec<RegionFacts> = planet
+            .body
+            .regions
+            .iter()
+            .enumerate()
+            .map(|(i, r)| {
+                let mut m = mods.clone();
+                if let Some(e) = rules.state_mods.get(usize::from(r.unrest_state)) {
+                    m.0.extend_from_slice(&e.0);
+                }
+                let (food, minerals) =
+                    crate::economy::potentials(&Context { mods: &m, ..cx }, planet, r);
+                RegionFacts {
+                    population: r.population,
+                    max_population: limits.get(i).copied().unwrap_or(Fixed::ZERO),
+                    food,
+                    minerals,
+                    unrest: r.unrest,
+                    areas: r.areas,
+                    mods: m,
+                }
+            })
+            .collect();
+        let reach = crate::economy::farms_reach(&cx);
+        if let Some(i) = pick_region(&rules.placement, kind, &facts, spaceports, reach) {
+            planet.body.regions[i].areas.add(i64::from(kind.code()));
+        }
+    }
+}
+
 /// What the economy turn needs to know about each empire, by slot.
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct EmpireEconomy<'a> {
@@ -410,11 +487,17 @@ pub(crate) fn produce(
                 industry: planet.economy.industry.trunc(),
                 build_prices: &rules.dea.overdrive_production,
                 build_level: level("OverProd"),
+                improvements_queued: !planet.improvement_queue.is_empty(),
                 ships_queued: !planet.ship_queue.is_empty(),
                 troops_queued: !planet.troop_queue.is_empty(),
             },
         );
         income[slot].research += bought.research;
+        // The improvement queue takes its points; a finished area goes to
+        // the region that suits it best (AI planet slot 3, `0x651f90`).
+        let areas =
+            crate::shipyard::progress(&mut planet.improvement_queue, bought.improvement_points);
+        place_areas(rules, &info, &mods, planet, &areas);
         // The ship queue takes its points (`0x665470`).
         for item in crate::shipyard::progress(&mut planet.ship_queue, bought.ship_points) {
             income[slot]
@@ -475,13 +558,7 @@ pub(crate) fn produce(
             dea: &rules.dea,
             base: &rules.base_values,
             population: tables,
-            species: Species {
-                family: info.race.species,
-                class: climate_class(tables, &planet.body, info.habitability),
-                gravity: info.gravity,
-                bio_food: share(info.race.bio_food),
-                mineral_food: share(info.race.mineral_food),
-            },
+            species: species_of(&info, tables, planet),
             mods: &mods,
             state_mods: &rules.state_mods,
             conditions: Conditions {

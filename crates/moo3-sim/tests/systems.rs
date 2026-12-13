@@ -133,7 +133,7 @@ fn golden_systems() {
     assert_eq!(h, GOLDEN, "generation changed: {h:#x}");
 }
 
-const GOLDEN: u64 = 0x2799_4b05_9a90_c993;
+const GOLDEN: u64 = 0x4512_f37e_18d5_54d3;
 
 /// On the shipped tables, when `MOO3_INSTALL_DIR` points at an install:
 /// every roll lands on a table entry and the spread looks like the game's.
@@ -1309,6 +1309,95 @@ fn real_recruits_join_the_pool() {
     assert!(pool
         .iter()
         .all(|u| u.rows.kind == unit::INFANTRY && u.rows.level == 0 && u.regroup == 0));
+}
+
+/// Real tables: a homeworld builds economy areas through its
+/// improvement queue; each lands in a region with room, and areas of a
+/// kind that cannot go anywhere (spaceports, before the technology) are
+/// lost.
+#[test]
+fn real_areas_are_built_into_regions() {
+    use moo3_sim::economy::AreaKind;
+    use moo3_sim::{
+        Command, CommandBuffer, Controller, EmpireSetup, GalaxyConfig, GameState, Issuer, RaceRules,
+    };
+    let Some(install) = moo3_data::Install::from_env() else {
+        eprintln!("skipped: set MOO3_INSTALL_DIR to a Master of Orion 3 install to run");
+        return;
+    };
+    let g = install.unwrap().rules().unwrap().game_rules().unwrap();
+    let config = GalaxyConfig {
+        star_count: 40,
+        systems: Some(std::sync::Arc::new(g.stars.clone())),
+        races: Some(RaceRules::new(&g, 2)),
+        ..GalaxyConfig::default()
+    };
+    let setups = [EmpireSetup {
+        name: "E0".into(),
+        controller: Controller::Human,
+        start: Default::default(),
+        race: 0,
+    }];
+    let mut s = GameState::with_empires(7, &config, &setups);
+    let me = s.empires[1].id;
+    let home = s.empires[1].home.unwrap();
+    let planet = |s: &GameState| {
+        s.galaxy.systems[home.0 as usize]
+            .as_ref()
+            .unwrap()
+            .planets
+            .iter()
+            .find(|p| p.owner == Some(me))
+            .unwrap()
+            .clone()
+    };
+    let orbit = planet(&s).orbit;
+    let count = |s: &GameState, k: AreaKind| {
+        planet(s)
+            .body
+            .regions
+            .iter()
+            .flat_map(|r| r.areas.iter())
+            .filter(|&a| a == k)
+            .count()
+    };
+    let research = count(&s, AreaKind::Research);
+    let free: usize = planet(&s)
+        .body
+        .regions
+        .iter()
+        .map(|r| r.areas.0[..2].iter().filter(|a| a.is_none()).count())
+        .sum();
+    assert!(free > 0, "the homeworld has no free slot");
+    let order = |kind| Command::BuildArea {
+        star: home,
+        orbit,
+        kind,
+    };
+    let mut b = CommandBuffer::new(Issuer::Empire(me), 0);
+    b.push(order(AreaKind::Research.code()))
+        .push(order(AreaKind::Spaceport.code()))
+        .push(order(0))
+        .push(order(9));
+    let report = s.advance(&[b]);
+    let bad: Vec<_> = report.rejected.iter().map(|r| r.command).collect();
+    assert_eq!(bad, [Some(2), Some(3)], "{:?}", report.rejected);
+    let queue = planet(&s).improvement_queue;
+    assert_eq!(queue.len(), 2);
+    assert_eq!(queue[0].min_turns, 2);
+    assert_eq!(queue[1].cost, 0);
+    for _ in 0..40 {
+        if planet(&s).improvement_queue.is_empty() {
+            break;
+        }
+        s.advance_turn();
+    }
+    assert!(
+        planet(&s).improvement_queue.is_empty(),
+        "the queue never finished"
+    );
+    assert_eq!(count(&s, AreaKind::Research), research + 1);
+    assert_eq!(count(&s, AreaKind::Spaceport), 0);
 }
 
 /// Design orders: a bad design is refused; deleting a design keeps the
