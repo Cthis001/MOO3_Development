@@ -229,6 +229,26 @@ pub enum Command {
     /// The issuer's military notes the stance it sees with `empire`
     /// (order 31, the military's `+0x1f0` table).
     NoteStance { empire: EmpireId, stance: u8 },
+    /// Give the issuer's task force a duty towards a star (order 73 with
+    /// kinds 2 to 5, the military AI's bookkeeping; see
+    /// [`crate::fleet::duty`]). It does not move it: waypoints do.
+    SetDuty {
+        task_force: TaskForceId,
+        kind: u8,
+        target: StarId,
+    },
+    /// Form a task force as [`Command::FormTaskForce`] does, give it a
+    /// duty towards `target` and send it along `route` (the stars after
+    /// `star`, the last one `target`): the military AI's `0x5a27d0`, then
+    /// orders 73 and 64 for the new task force.
+    FormTaskForceFor {
+        star: StarId,
+        mission: u8,
+        size: u8,
+        kind: u8,
+        target: StarId,
+        route: Vec<StarId>,
+    },
 }
 
 impl Command {
@@ -270,6 +290,8 @@ impl Command {
             Self::FormTaskForce { .. } => 33,
             Self::SetBorderPolicy { .. } => 34,
             Self::NoteStance { .. } => 35,
+            Self::SetDuty { .. } => 36,
+            Self::FormTaskForceFor { .. } => 37,
         }
     }
 }
@@ -463,6 +485,33 @@ impl CommandBuffer {
                     w.extend(empire.0.to_le_bytes());
                     w.push(*stance);
                 }
+                Command::SetDuty {
+                    task_force,
+                    kind,
+                    target,
+                } => {
+                    w.extend(task_force.0.to_le_bytes());
+                    w.push(*kind);
+                    w.extend(target.0.to_le_bytes());
+                }
+                Command::FormTaskForceFor {
+                    star,
+                    mission,
+                    size,
+                    kind,
+                    target,
+                    route,
+                } => {
+                    w.extend(star.0.to_le_bytes());
+                    w.push(*mission);
+                    w.push(*size);
+                    w.push(*kind);
+                    w.extend(target.0.to_le_bytes());
+                    w.extend((route.len() as u32).to_le_bytes());
+                    for s in route {
+                        w.extend(s.0.to_le_bytes());
+                    }
+                }
                 Command::RecruitSpy { circle } => w.push(*circle),
                 Command::CancelRecruit { index } => w.push(*index),
                 Command::InsertSpy { spy, target } => {
@@ -646,6 +695,31 @@ impl CommandBuffer {
                     empire: EmpireId(r.u32()?),
                     stance: r.u8()?,
                 },
+                36 => Command::SetDuty {
+                    task_force: TaskForceId(r.u32()?),
+                    kind: r.u8()?,
+                    target: StarId(r.u32()?),
+                },
+                37 => {
+                    let star = StarId(r.u32()?);
+                    let mission = r.u8()?;
+                    let size = r.u8()?;
+                    let kind = r.u8()?;
+                    let target = StarId(r.u32()?);
+                    let n = r.u32()?;
+                    let mut route = Vec::new();
+                    for _ in 0..n {
+                        route.push(StarId(r.u32()?));
+                    }
+                    Command::FormTaskForceFor {
+                        star,
+                        mission,
+                        size,
+                        kind,
+                        target,
+                        route,
+                    }
+                }
                 32 => Command::BuildArea {
                     star: StarId(r.u32()?),
                     orbit: r.u8()?,
@@ -942,6 +1016,19 @@ mod tests {
             star: StarId(6),
             mission: 6,
             size: 0,
+        })
+        .push(Command::SetDuty {
+            task_force: TaskForceId(2),
+            kind: 3,
+            target: StarId(7),
+        })
+        .push(Command::FormTaskForceFor {
+            star: StarId(6),
+            mission: 1,
+            size: 2,
+            kind: 3,
+            target: StarId(8),
+            route: vec![StarId(7), StarId(8)],
         });
         b
     }

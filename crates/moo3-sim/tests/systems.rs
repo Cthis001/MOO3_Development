@@ -740,6 +740,7 @@ fn real_computer_empires_order_ships() {
     assert!(g.military_build.urgency[0] > 0);
     assert_eq!(g.military_build.border_policy, [1, 0, 1, 2]);
     assert_eq!(g.military_build.border_shift, [8, 7, 3]);
+    assert_eq!(g.military_build.task_force_ratios, [4, 4, 4, 4, 0, 0]);
     assert!(g.military_build.reserve_size[0] > moo3_core::Fixed::ZERO);
     let designs = install.ship_designs().unwrap();
     let config = GalaxyConfig {
@@ -3074,4 +3075,130 @@ fn real_ai_research_sliders() {
         }
     }
     assert!(seen.len() > 2, "the sliders never moved: {seen:?}");
+}
+
+/// A computer empire sends its warships to a system an enemy task force
+/// sits at, and forms new task forces for it (`0x62d5d0`).
+#[test]
+fn real_computer_empires_defend_their_systems() {
+    use moo3_sim::{
+        Command, Controller, EmpireSetup, FleetRules, GalaxyConfig, GameState, RaceRules,
+    };
+    let Some(install) = moo3_data::Install::from_env() else {
+        eprintln!("skipped: set MOO3_INSTALL_DIR to a Master of Orion 3 install to run");
+        return;
+    };
+    let install = install.unwrap();
+    let g = install.rules().unwrap().game_rules().unwrap();
+    let designs = install.ship_designs().unwrap();
+    let config = GalaxyConfig {
+        star_count: 40,
+        systems: Some(std::sync::Arc::new(g.stars.clone())),
+        races: Some(RaceRules::new(&g, 2)),
+        fleet: Some(std::sync::Arc::new(FleetRules::new(&g, &designs))),
+        ..GalaxyConfig::default()
+    };
+    let setups: Vec<_> = (0..2)
+        .map(|i| EmpireSetup {
+            name: format!("E{i}"),
+            controller: Controller::Ai,
+            start: Default::default(),
+            race: i,
+        })
+        .collect();
+    let mut s = GameState::with_empires(5, &config, &setups);
+    // Let it build some warships first.
+    for _ in 0..20 {
+        let r = s.advance(&[]);
+        assert!(r.rejected.is_empty(), "{:?}", r.rejected);
+    }
+    let me = s.empires[1].id;
+    let them = s.empires[2].id;
+    let home = s.empires[1].home.unwrap();
+    let mut rng = moo3_core::GameRng::new(3);
+    assert!(
+        moo3_sim::military_ai::defend(&s, me, &mut rng).is_empty(),
+        "nothing threatens it yet"
+    );
+    // Every task force of the other empire moves to its home.
+    for tf in s.fleets.task_forces.iter_mut().filter(|t| t.owner == them) {
+        tf.star = home;
+        tf.travel = None;
+        tf.route.clear();
+    }
+    let ids: Vec<_> = s
+        .fleets
+        .task_forces
+        .iter()
+        .filter(|t| t.owner == them)
+        .flat_map(|t| {
+            t.rings
+                .core
+                .iter()
+                .chain(&t.rings.escorts)
+                .chain(&t.rings.pickets)
+        })
+        .copied()
+        .collect();
+    for id in ids {
+        s.fleets.ships[id.0 as usize].star = home;
+    }
+    // And it has six free warships at home.
+    let design = s.empires[1]
+        .designs
+        .iter()
+        .position(|d| !d.deleted && d.kind == moo3_sim::fleet::HullKind::Star && d.mission < 2)
+        .expect("a starship warship design") as u16;
+    for _ in 0..6 {
+        let id = moo3_core::ShipId(s.fleets.ships.len() as u32);
+        s.fleets.ships.push(moo3_sim::fleet::Ship {
+            id,
+            owner: me,
+            design,
+            star: home,
+            task_force: None,
+            gone: false,
+        });
+    }
+    // Some of them already form a task force there, with no duty.
+    let fleet = s.fleet_rules.clone().unwrap();
+    let designs = s.empires[1].designs.clone();
+    let free = moo3_sim::fleet::form_task_force(
+        &fleet.task_forces,
+        &mut s.fleets,
+        me,
+        &designs,
+        home,
+        designs[usize::from(design)].mission as u8,
+        1,
+        0,
+        None,
+    )
+    .expect("a squadron forms");
+    let orders = moo3_sim::military_ai::defend(&s, me, &mut rng);
+    // Free task forces are sent before any is formed.
+    assert!(
+        matches!(orders.first(), Some(Command::SetDuty { task_force, kind: 3, target }) if *task_force == free && *target == home),
+        "{orders:?}"
+    );
+    let sent = orders
+        .iter()
+        .filter(|c| matches!(c, Command::SetDuty { kind: 3, target, .. } if *target == home))
+        .count();
+    let formed = orders
+        .iter()
+        .filter(
+            |c| matches!(c, Command::FormTaskForceFor { kind: 3, target, .. } if *target == home),
+        )
+        .count();
+    assert!(sent + formed > 0, "nothing defends its home");
+    let r = s.advance(&[]);
+    assert!(r.rejected.is_empty(), "{:?}", r.rejected);
+    let defenders = s
+        .fleets
+        .task_forces
+        .iter()
+        .filter(|t| t.owner == me && t.duty.is_some_and(|d| d.kind == 3 && d.target == home))
+        .count();
+    assert!(defenders > 0, "no task force took the duty");
 }
