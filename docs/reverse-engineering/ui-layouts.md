@@ -318,7 +318,14 @@ by index, population in millions) and production from last turn's
 ledger (mineral need is what food and industry wanted); fertility,
 shipyard capacity, specials, production points, test tubes and DEA
 figures show "-". Back... returns to the planets screen, and the arrows
-step through the empire's planets. The folding panels, picture, mask and
+step through the empire's planets. The ECONOMICS panel (`PlntEcon`) shows
+GDP (the ledger's AU), the planet's own tax rate, its tax income and its
+bank (`RevnuRct`), and in INCOME SOURCES tables of the areas built, by
+kind with a count (`DEAsBltR`), and the areas in the improvement queue
+(`DEAsPrgR`), named from string list `DEATP`; the original fills these
+from a `DEACnTmp` template per kind, hidden here. Trade, grants,
+expenses and the starting bank show "-", and the tax arrows and Planet
+Econ AI are not wired. The other folding panels, picture, mask and
 RENAME are hidden.
 
 ## Technology screen

@@ -880,6 +880,8 @@ pub struct Names {
     pub mineral_ratings: Vec<String>,
     pub biodiversity: Vec<String>,
     pub gravity: Vec<String>,
+    /// Economy area kinds by code, 0 for none (string list `DEATP`).
+    pub area_kinds: Vec<String>,
 }
 
 impl Names {
@@ -923,6 +925,7 @@ impl Names {
         self.mineral_ratings = list("MINER").unwrap_or_default();
         self.biodiversity = list("BIODV").unwrap_or_default();
         self.gravity = list("PlGrv").unwrap_or_default();
+        self.area_kinds = list("DEATP").unwrap_or_default();
         // The game shows a part by its `TA…` code's string (upper case),
         // where it has one (`Hull00` is `Lancer`).
         for (key, name) in self.parts.iter_mut() {
@@ -1086,9 +1089,9 @@ pub const PLANET_NEXT: &str = "NxtPlntR";
 
 /// Panels of the planet screen the port does not fill yet, and the mask
 /// over its buttons.
-const PLANET_INFO_HIDDEN: [&str; 10] = [
-    "PlntEcon", "PlntEnvr", "PlntClss", "PlntMtry", "PlntDemg", "PStrBtnR", "PStrcDst", "PlntImgR",
-    "RnmePltR", "BtnMaskR",
+const PLANET_INFO_HIDDEN: [&str; 11] = [
+    "DEACnTmp", "BuildAIR", "PlntEnvr", "PlntClss", "PlntMtry", "PlntDemg", "PStrBtnR", "PStrcDst",
+    "PlntImgR", "RnmePltR", "BtnMaskR",
 ];
 
 /// A rating word from one of the planet screen's lists, or the number.
@@ -1160,7 +1163,49 @@ pub fn planet_info_content(
     }
     let worst = b.regions.iter().map(|r| r.unrest_state).max().unwrap_or(0);
     t.insert("UnrstLvR/EUINRect@190,0".into(), unrest_name(worst).into());
+    planet_economics(p, names, &mut c);
     Some(c)
+}
+
+/// The ECONOMICS panel: last turn's revenue and the planet's bank, and
+/// its economy areas, built and in its improvement queue.
+fn planet_economics(p: &moo3_sim::system::Planet, names: &Names, c: &mut ScreenContent) {
+    let t = &mut c.view.texts;
+    let money = |n: i64| n.to_string();
+    t.insert("RevnuRct/@101,22".into(), money(p.economy.au));
+    let rate = (p.tax_rate.to_f64() * 100.0).round() as i64;
+    t.insert("RevnuRct/EUINRect@116,36".into(), format!("{rate}%"));
+    t.insert("RevnuRct/@101,53".into(), money(p.budget.income));
+    for k in ["@101,65", "@101,78", "@118,117", "@125,140"] {
+        t.insert(format!("RevnuRct/{k}"), "-".into());
+    }
+    t.insert("RevnuRct/@101,98".into(), money(p.budget.income));
+    t.insert("RevnuRct/@125,154".into(), money(p.budget.balance));
+    let kind = |code: u8| {
+        names
+            .area_kinds
+            .get(usize::from(code))
+            .cloned()
+            .unwrap_or_else(|| format!("Area {code}"))
+    };
+    let mut built = [0usize; 9];
+    for r in &p.body.regions {
+        for a in r.areas.0.iter().flatten() {
+            built[usize::from(a.code())] += 1;
+        }
+    }
+    let mut have = Table::new("DEAsBltR", &[0, 780], &["BUILT", ""]);
+    for (code, n) in built.iter().enumerate().filter(|(_, n)| **n > 0) {
+        have.rows.push(vec![kind(code as u8), n.to_string()]);
+    }
+    let mut planned = Table::new("DEAsPrgR", &[0], &["PLANNED"]);
+    for i in p.improvement_queue.iter().filter(|i| i.building.is_none()) {
+        planned
+            .rows
+            .push(vec![kind(u8::try_from(i.design).unwrap_or(0))]);
+    }
+    c.tables.push(have);
+    c.tables.push(planned);
 }
 
 /// The viewer's planet before or after the one at `at`, in the planets
@@ -2517,6 +2562,29 @@ mod tests {
         assert!(t["MnrlRatR#2"].parse::<u8>().is_ok());
         assert_eq!(t["UnrstLvR/EUINRect@190,0"], rows[0].unrest);
         assert!(c.view.top.contains(&"PlntStat".to_owned()));
+        // The economics panel counts the planet's areas by kind.
+        let planet = state.galaxy.systems[at.0]
+            .as_ref()
+            .unwrap()
+            .planets
+            .iter()
+            .find(|p| p.orbit == at.1)
+            .unwrap();
+        let areas: usize = planet
+            .body
+            .regions
+            .iter()
+            .map(|r| r.areas.0.iter().flatten().count())
+            .sum();
+        let built = &c.tables[0];
+        assert_eq!(built.rect, "DEAsBltR");
+        let counted: usize = built
+            .rows
+            .iter()
+            .map(|r| r[1].parse::<usize>().unwrap())
+            .sum();
+        assert_eq!(counted, areas);
+        assert_eq!(t["RevnuRct/@125,154"], planet.budget.balance.to_string());
         // Someone else's planet shows nothing.
         assert!(planet_info_content(&state, Some(EmpireId(2)), &names, at.0, at.1).is_none());
         // Stepping goes round the empire's planets.
