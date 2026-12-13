@@ -182,12 +182,17 @@ split. Not ported: the goal (it needs the other ministries' requests, so
 a computer empire has none), order 19, the slider curves (`0x6552c0`, not
 read by the sliders), and the advisers' orders for a person.
 
+After the research ministry each owned planet's governor runs, by star
+then orbit, for economy areas only (`crates/moo3-sim/src/governor.rs`,
+pass 62; see [`planet-governor.md`](planet-governor.md), "In the port").
+
 Economy areas a planet builds go where the AI planet's region score puts
 them (`0x651800`, `0x64fa40`), for people and computer empires alike; see
 "Building economy areas" in [`economy-turn.md`](economy-turn.md) (pass
 60). The territory ministry's planet governor (tAIPlanet slot 18,
 `0x64f4a0`, which chooses what to order from `AIPlanet.txt`'s
-`PlanetAIValues`) is not ported yet, so computer empires order no areas.
+`PlanetAIValues`) is traced in [`planet-governor.md`](planet-governor.md)
+(pass 61).
 
 ## What a port needs, in order
 

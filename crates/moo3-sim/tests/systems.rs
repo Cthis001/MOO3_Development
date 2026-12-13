@@ -1373,6 +1373,7 @@ fn real_areas_are_built_into_regions() {
         star: home,
         orbit,
         kind,
+        at: u8::MAX,
     };
     let mut b = CommandBuffer::new(Issuer::Empire(me), 0);
     b.push(order(AreaKind::Research.code()))
@@ -1398,6 +1399,62 @@ fn real_areas_are_built_into_regions() {
     );
     assert_eq!(count(&s, AreaKind::Research), research + 1);
     assert_eq!(count(&s, AreaKind::Spaceport), 0);
+}
+
+/// A computer empire's planet governor orders economy areas on its own:
+/// the homeworld's queue fills (never past three items from one order a
+/// turn) and finished areas land in its regions.
+#[test]
+fn real_computer_empires_build_areas() {
+    use moo3_sim::{Controller, EmpireSetup, GalaxyConfig, GameState, RaceRules};
+    let Some(install) = moo3_data::Install::from_env() else {
+        eprintln!("skipped: set MOO3_INSTALL_DIR to a Master of Orion 3 install to run");
+        return;
+    };
+    let g = install.unwrap().rules().unwrap().game_rules().unwrap();
+    let config = GalaxyConfig {
+        star_count: 40,
+        systems: Some(std::sync::Arc::new(g.stars.clone())),
+        races: Some(RaceRules::new(&g, 2)),
+        ..GalaxyConfig::default()
+    };
+    let setups = [EmpireSetup {
+        name: "AI".into(),
+        controller: Controller::Ai,
+        start: Default::default(),
+        race: 0,
+    }];
+    let mut s = GameState::with_empires(7, &config, &setups);
+    let me = s.empires[1].id;
+    let home = s.empires[1].home.unwrap();
+    let planet = |s: &GameState| {
+        s.galaxy.systems[home.0 as usize]
+            .as_ref()
+            .unwrap()
+            .planets
+            .iter()
+            .find(|p| p.owner == Some(me))
+            .unwrap()
+            .clone()
+    };
+    let areas = |s: &GameState| {
+        planet(s)
+            .body
+            .regions
+            .iter()
+            .flat_map(|r| r.areas.iter())
+            .count()
+    };
+    let before = areas(&s);
+    let mut most = 0;
+    for _ in 0..30 {
+        let r = s.advance(&[]);
+        assert!(r.rejected.is_empty(), "{:?}", r.rejected);
+        most = most.max(planet(&s).improvement_queue.len());
+    }
+    assert!(most > 0, "the governor queued nothing");
+    assert!(most <= 3, "the queue grew to {most}");
+    assert!(areas(&s) > before, "no area was built");
 }
 
 /// Design orders: a bad design is refused; deleting a design keeps the

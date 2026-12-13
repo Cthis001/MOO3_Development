@@ -8,6 +8,7 @@
 use moo3_core::{EmpireId, Fixed, GameRng};
 
 use crate::command::Command;
+use crate::economy::AreaKind;
 use crate::state::GameState;
 
 /// This turn's orders for an AI empire. Grows with the systems it can act
@@ -17,7 +18,189 @@ pub fn orders(state: &GameState, empire: EmpireId) -> Vec<Command> {
     let mut rng = state.rng(crate::state::streams::AI, u64::from(empire.0));
     answer_messages(state, empire, &mut rng, &mut out);
     research(state, empire, &mut rng, &mut out);
+    planets(state, empire, &mut rng, &mut out);
     out
+}
+
+/// Each planet's governor (AI planet slot 18, `0x64f4a0`; see
+/// [`crate::governor`]), for economy areas: one area at most per planet
+/// and turn, ordered into the improvement queue at the place it earns.
+/// Planets go by star, then orbit. The original draws from the game's
+/// stream; here the empire's AI stream.
+fn planets(state: &GameState, empire: EmpireId, rng: &mut GameRng, out: &mut Vec<Command>) {
+    let Some(rules) = state.races.as_deref() else {
+        return;
+    };
+    let Some(e) = state.empire(empire) else {
+        return;
+    };
+    let Some(info) = rules.race(e.race) else {
+        return;
+    };
+    let effects = e.effects();
+    for (star, system) in state.galaxy.systems.iter().enumerate() {
+        let Some(system) = system else {
+            continue;
+        };
+        for planet in system.planets.iter().filter(|p| p.owner == Some(empire)) {
+            let mut mods = info.modifiers(&effects);
+            mods.0.extend_from_slice(&planet.event_effects);
+            let military = system
+                .planets
+                .iter()
+                .filter(|p| p.owner == Some(empire) && p.orbit != planet.orbit)
+                .flat_map(|p| p.body.regions.iter().flat_map(|r| general(&r.areas)))
+                .filter(|&k| k == AreaKind::Military)
+                .count();
+            if let Some((kind, at)) = governor_pick(rules, &info, &mods, planet, military, rng) {
+                out.push(Command::BuildArea {
+                    star: moo3_core::StarId(star as u32),
+                    orbit: planet.orbit,
+                    kind: kind.code(),
+                    at,
+                });
+            }
+        }
+    }
+}
+
+/// A region's areas in its two general slots (region slot `0x80`).
+fn general(a: &crate::economy::Areas) -> impl Iterator<Item = AreaKind> + '_ {
+    a.0[..2].iter().flatten().copied()
+}
+
+/// What the governor adds to `planet`'s improvement queue, and where.
+fn governor_pick(
+    rules: &crate::homeworld::RaceRules,
+    info: &crate::homeworld::RaceInfo<'_>,
+    mods: &crate::modifiers::Modifiers,
+    planet: &crate::system::Planet,
+    system_military: usize,
+    rng: &mut GameRng,
+) -> Option<(AreaKind, u8)> {
+    use crate::governor::{self, Candidate, PlanetFacts, Supply};
+    use crate::modifiers::Tag;
+    let sites = crate::homeworld::area_sites(rules, info, mods, planet);
+    let (population, jobs, _) = crate::economy::planet_staffing(&rules.dea, planet);
+    let l = &planet.economy;
+    let mut f = PlanetFacts {
+        population,
+        jobs,
+        food: Supply {
+            eaten: l.bio_food_needed,
+            industry: l.industry_bio_wanted,
+            produced: l.bio,
+            balance: l.bio_balance,
+        },
+        minerals: Supply {
+            eaten: l.mineral_food_needed,
+            industry: l.industry_minerals_wanted,
+            produced: l.minerals,
+            balance: l.mineral_balance,
+        },
+        industry: l.industry.trunc(),
+        food_regions: sites.regions.iter().any(|r| r.food > Fixed::ZERO),
+        mineral_regions: sites.regions.iter().any(|r| r.minerals > Fixed::ZERO),
+        unrest: sites
+            .regions
+            .iter()
+            .fold(Fixed::ZERO, |a, r| a.max(r.unrest)),
+        gov_mul: mods.mul(Tag::new("GovEff")) * mods.mul(Tag::new("GovCap")),
+        rec_mul: mods.mul(Tag::new("RecEff")) * mods.mul(Tag::new("RecCap")),
+        mil_mul: mods.mul(Tag::new("MilEff")) * mods.mul(Tag::new("MilCap")),
+        system_military: u8::try_from(system_military).unwrap_or(u8::MAX),
+        ..PlanetFacts::default()
+    };
+    for r in &planet.body.regions {
+        for k in general(&r.areas) {
+            f.counts[usize::from(k.code())] += 1;
+        }
+    }
+    // A queued farm or mine is counted at the best region's yield; the
+    // original's queued area already has its region.
+    let best_food = sites.regions.iter().fold(Fixed::ZERO, |a, r| a.max(r.food));
+    let best_minerals = sites
+        .regions
+        .iter()
+        .fold(Fixed::ZERO, |a, r| a.max(r.minerals));
+    let queued: Vec<AreaKind> = planet
+        .improvement_queue
+        .iter()
+        .filter_map(|i| AreaKind::from_code(i64::from(i.design)))
+        .collect();
+    for &k in &queued {
+        let c = usize::from(k.code());
+        f.counts[c] = f.counts[c].saturating_add(1);
+        f.queued[c] = f.queued[c].saturating_add(1);
+        match k {
+            AreaKind::Farm => f.queued_food += best_food,
+            AreaKind::Mine => f.queued_minerals += best_minerals,
+            AreaKind::Industry => f.queued_industry += sites.factory,
+            _ => {}
+        }
+    }
+    let goals = governor::score(&rules.planet_ai, &f);
+    // Room left once the queued areas are placed.
+    let general_room = sites
+        .regions
+        .iter()
+        .map(|r| 2 - general(&r.areas).count())
+        .sum::<usize>();
+    let port_room = sites
+        .regions
+        .iter()
+        .filter(|r| r.areas.0[2].is_none())
+        .count();
+    let queued_ports = queued.iter().filter(|&&k| k == AreaKind::Spaceport).count();
+    let queued_general = queued.len() - queued_ports;
+    let tag = Tag::new("mBuildAU");
+    let cost = |k: AreaKind| {
+        crate::improvements::area_order(&rules.dea.base_cost, k, mods.add(tag), mods.mul(tag)).cost
+    };
+    let candidates: Vec<Candidate> = (1..=8)
+        .filter_map(AreaKind::from_code)
+        .filter(|&k| {
+            let room = if k == AreaKind::Spaceport {
+                port_room > queued_ports
+            } else {
+                general_room > queued_general
+            };
+            room && crate::improvements::pick_region(
+                &rules.placement,
+                k,
+                &sites.regions,
+                sites.spaceports,
+                sites.farms_reach,
+            )
+            .is_some()
+        })
+        .map(|k| {
+            let jobs = crate::economy::jobs(&rules.dea, k);
+            Candidate {
+                kind: k,
+                jobs,
+                priority: governor::area_priority(&goals, k, jobs, cost(k)),
+            }
+        })
+        .collect();
+    let pick = governor::draw(&goals, &candidates, rng)?;
+    let standings: Vec<Fixed> = planet
+        .improvement_queue
+        .iter()
+        .take(3)
+        .enumerate()
+        .map(|(i, item)| {
+            let p = AreaKind::from_code(i64::from(item.design)).map_or(Fixed::ZERO, |k| {
+                governor::area_priority(&goals, k, crate::economy::jobs(&rules.dea, k), item.cost)
+            });
+            let share = Fixed::from_int(item.progress)
+                .checked_div(Fixed::from_int(item.cost))
+                .unwrap_or(Fixed::ZERO);
+            governor::queued_priority(p, i, share, item.turns)
+        })
+        .collect();
+    let at = governor::place(pick.priority, &standings, planet.improvement_queue.len())?;
+    Some((pick.kind, u8::try_from(at).unwrap_or(u8::MAX)))
 }
 
 /// Most rounds spent bringing the sliders back to 100 (`0x2711`).

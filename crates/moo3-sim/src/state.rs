@@ -1450,7 +1450,15 @@ impl GameState {
                 });
                 Ok(())
             }
-            (Issuer::Empire(id), Command::BuildArea { star, orbit, kind }) => {
+            (
+                Issuer::Empire(id),
+                Command::BuildArea {
+                    star,
+                    orbit,
+                    kind,
+                    at,
+                },
+            ) => {
                 let area = crate::economy::AreaKind::from_code(i64::from(*kind))
                     .ok_or_else(|| Rejection::Invalid(format!("no area kind {kind}")))?;
                 let races = self.races.clone();
@@ -1482,7 +1490,8 @@ impl GameState {
                             star.0
                         ))
                     })?;
-                planet.improvement_queue.push(item);
+                let at = usize::from(*at).min(planet.improvement_queue.len());
+                planet.improvement_queue.insert(at, item);
                 Ok(())
             }
             (
