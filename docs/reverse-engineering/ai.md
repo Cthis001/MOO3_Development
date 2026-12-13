@@ -478,6 +478,100 @@ the diplomacy side (`Side::seen_stance`) next to the policy
 (`Side::border_policy`), so it is lost if the record is. A person's
 empire does not reset its policy on a change of stance.
 
+## Defending colonies (the military, pass 72)
+
+The military's warship deployment (military slot 10, `0x62d5d0`) runs
+once a turn for each computer empire. Pass 72 ports its first half, the
+defense of the empire's own systems. Attacks (`0x630b10`, `0x630d20`,
+`0x630560`) and garrisons (`0x6319c0`, `0x631b20`) come later.
+
+**Strength.** A task force's strength is the hull points of its ships
+(design `+0x80`, `0x49e2d0`). A foreign task force's strength is scaled
+by `0x631f30`. Take each empire's level: 1 plus its levels in the
+`Energ`, `MthCm` and `Const` fields (`0x922210`), or 200 for the New
+Orions and ids past 31. Let `v` be the other empire's level over this
+one's. The factor is 1 when `v` is 1 or less, else `v - (v - 1) / 2`.
+
+**The reserve** (empire `+0x4a0`) is the hull points of the empire's free
+warships: ships of missions 0 to 6 in no task force. The port counts only
+starships here, because system ships cannot leave their system.
+**Deployed** (`+0x490`) is the same for ships in task forces. With
+`total` the two together and `r` the war footing's `ReserveSize` over
+100, the military keeps back `total - trunc(total / (1 + r))`. The war
+footing is not ported, so it is always peace.
+
+**The gather** (`0x62e3b0`) fills maps keyed by star and then by arrival
+turn.
+
+* **Threats.** These come from every task force of every other empire
+  that the military knows of (the military's `+0x54` lists, checked by
+  `0x631dd0`), placed at the star it is at (`0x49cbf0`; in transit it has
+  none). Under enforced peace, a task force counts once the peace has
+  run out, if it is at a star where this empire has a system (`0x74`,
+  `0x12c`). Under enforced peace with 1 to 3 turns left, it is only noted
+  (`G`). With any other stance, it counts if the two fight when they
+  meet (`0x5be180`) and it is at such a star. The port reads "a system
+  of this empire" as a star with one of its planets.
+* **Its own task forces.** These are placed at their destination
+  (`0x49de00`), at the turn they get there (`0x49cc80`). One whose duty
+  (order 73, `+0x20`) is to defend a threatened system counts as that
+  system's defense (`B`). Guards (kind 2) are also defense (`C`).
+  Attackers (kind 5) are noted by target empire (`D`). Transports (`E`)
+  are set apart. Every other task force is free (`A`): no duty, kind 4,
+  or a defender of a system no longer threatened. The port treats
+  warship task forces (missions 0 to 3) with no colony target and no
+  troops as the military's.
+* **Planet defenses.** Planets add their own defense (`0x632260`), which
+  needs planetary buildings and is not ported.
+
+**How much to send.** The ratio is what the empire has (reserve,
+defenders and free task forces) over all the threats, kept between 1.5
+and 3 (`"1.5"` at `0x92256b`). For each threatened system, the empire
+wants that ratio times the threat. The systems are taken capital first
+(`0x62d4a0` then puts shipyard systems and planet class first; the port
+goes by star after the capital). At each arrival turn `t` of the
+threats (`0x62f990`), the defense is the defenders there by turn `t`.
+While it is less than the want, the military acts in two steps.
+
+1. **It sends free task forces** (`0x62fde0` → `0x62ef00`), in map order
+   (destination star, then arrival turn). A task force is skipped when it
+   is in transit, when half its strength is more than what is still
+   needed, or when it has no way there. It is also skipped when its
+   current lane plus the way there take more than `t + 4` turns. Each
+   one sent gets order 73 (kind 3, the system) and its route (order 64).
+2. **It forms new task forces** at the star nearest the system that has
+   free warships (empire slot `0x330`; the port takes the fewest steps
+   along known links, then the lowest id). Sizes go from Armada down,
+   but never below one size larger than the biggest task force already
+   defending the system (`+0x48` `+0x64`). It stops two sizes below the
+   first size it formed, after 10 task forces (`DAT_009055d0`), or once
+   it has what it wants (`0x62f240`). For each size, the missions it has
+   designs for (slot `0x3f0`) are drawn by `TaskForceRatios` (`0x686880`)
+   from the squared weighted list with a `0.2` floor. These are long
+   range (long range or planet destroyer ships), short range, indirect
+   fire, carrier and recon. A mission is dropped when the free ships
+   there cannot form it (`0x5a2100`). It is also dropped when the task
+   force would be stronger than what is still needed, or than the
+   reserve above what is kept back. A detachment (size 0) is always
+   taken. A task force that is taken gets its duty and route, and its
+   strength comes off the reserve.
+
+Mode 1 (this call) also pulls guards from systems that are not
+threatened when the defense is under twice the threat (`0x62ff90`). When
+it is under 1.5 times the threat, it pulls attackers and then defenders
+of later systems (`0x630040`). Neither exists in the port yet. The New
+Orions stop after this call, and their idle task forces get order 79.
+Other empires go on to attack, garrison, and run `0x62f990` again in
+mode 0 with a ratio of 3.
+
+**In the port:** `military_ai::defend`, called after the ship orders.
+`TaskForce::duty` holds order 73's kind and target. Two new orders carry
+it. `SetDuty` (tag 36) gives an existing task force its duty; waypoints
+send it. `FormTaskForceFor` (tag 37) forms a task force like
+`FormTaskForce` and gives it its duty and route at once, as the
+original does with `0x5a27d0` and orders 73 and 64. The engine never
+acts on these duties: only the AI reads them.
+
 ## Colony task forces (pass 67)
 
 `0x6274c0` (military slot 9, for computer empires) turns free colony

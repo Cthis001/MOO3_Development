@@ -268,6 +268,10 @@ pub struct MilitaryBuild {
     /// `BorderPolicyModificationPref` `preference`: keep, raise, lower
     /// the border policy (`0x95c284`, read by `0x6868a0`).
     pub border_shift: [i64; 3],
+    /// `TaskForceRatios` `preference`: how often the military forms long
+    /// range, short range, indirect fire, carrier, recon and transport
+    /// task forces (`0x95c240`, read by `0x686880`).
+    pub task_force_ratios: [i64; 6],
 }
 
 pub const UNREST_FILE: &str = "unrest";
@@ -293,6 +297,11 @@ pub fn load_military_build(set: &RuleSet) -> MilitaryBuild {
     }
     if let Some(row) = table("BorderPolicyModificationPref").and_then(|t| t.rows.first()) {
         for (i, v) in out.border_shift.iter_mut().enumerate() {
+            *v = text(row, i).map_or(0, |s| super::diplomacy::atoi(&s));
+        }
+    }
+    if let Some(row) = table("TaskForceRatios").and_then(|t| t.rows.first()) {
+        for (i, v) in out.task_force_ratios.iter_mut().enumerate() {
             *v = text(row, i).map_or(0, |s| super::diplomacy::atoi(&s));
         }
     }

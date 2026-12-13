@@ -397,6 +397,25 @@ pub struct TaskForce {
     /// map, `tFlotilla` `+0x50`): it is in no battle, moves nowhere and
     /// takes no orders.
     pub expedition: bool,
+    /// What the military AI has it doing (order 73 kinds 2 to 5, the AI's
+    /// own bookkeeping: the engine acts only on kind 1, settling).
+    pub duty: Option<Duty>,
+}
+
+/// A computer empire's task force duty (order 73, `tFlotilla` `+0x20`
+/// kind and `+0x26` star).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Duty {
+    /// 2 guard, 3 defend a threatened system, 5 attack; see
+    /// [`duty`](self::duty).
+    pub kind: u8,
+    pub target: StarId,
+}
+
+/// Order 73 kinds the military AI sets.
+pub mod duty {
+    /// Defend a system an enemy threatens (`0x62fde0`).
+    pub const DEFEND: u8 = 3;
 }
 
 impl TaskForce {
@@ -437,6 +456,14 @@ impl StableHash for TaskForce {
         h.bool(self.disbanded);
         h.value(&self.troops);
         h.bool(self.expedition);
+        match self.duty {
+            Some(d) => {
+                h.bool(true);
+                h.u8(d.kind);
+                h.value(&d.target);
+            }
+            None => h.bool(false),
+        }
     }
 }
 
@@ -850,6 +877,7 @@ pub fn form_task_force(
         colonize: None,
         disbanded: false,
         expedition: false,
+        duty: None,
         troops: Vec::new(),
     });
     Some(id)
@@ -977,6 +1005,7 @@ mod tests {
                 colonize: None,
                 disbanded: false,
                 expedition: false,
+                duty: None,
                 troops: vec![
                     GroundForce {
                         empire: EmpireId(0),

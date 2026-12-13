@@ -1240,8 +1240,84 @@ impl GameState {
                 | Command::DeleteDesign { .. }
                 | Command::FormTaskForce { .. }
                 | Command::SetBorderPolicy { .. }
-                | Command::NoteStance { .. },
+                | Command::NoteStance { .. }
+                | Command::SetDuty { .. }
+                | Command::FormTaskForceFor { .. },
             ) => Err(Rejection::NotAllowed),
+            (
+                Issuer::Empire(id),
+                Command::SetDuty {
+                    task_force,
+                    kind,
+                    target,
+                },
+            ) => {
+                if target.0 as usize >= self.galaxy.stars.len() {
+                    return Err(Rejection::Invalid(format!("no star {}", target.0)));
+                }
+                let tf = self
+                    .fleets
+                    .task_forces
+                    .get_mut(task_force.0 as usize)
+                    .filter(|t| t.owner == id && t.active())
+                    .ok_or_else(|| {
+                        Rejection::Invalid(format!("no task force {} of yours", task_force.0))
+                    })?;
+                tf.duty = Some(crate::fleet::Duty {
+                    kind: *kind,
+                    target: *target,
+                });
+                Ok(())
+            }
+            (
+                Issuer::Empire(id),
+                Command::FormTaskForceFor {
+                    star,
+                    mission,
+                    size,
+                    kind,
+                    target,
+                    route,
+                },
+            ) => {
+                let stars = self.galaxy.stars.len();
+                if let Some(s) = std::iter::once(target)
+                    .chain(route.iter())
+                    .find(|s| s.0 as usize >= stars)
+                {
+                    return Err(Rejection::Invalid(format!("no star {}", s.0)));
+                }
+                let rules = self
+                    .fleet_rules
+                    .clone()
+                    .ok_or_else(|| Rejection::Invalid("no fleet rules loaded".into()))?;
+                let empire = self.empire(id).ok_or(Rejection::NoSuchIssuer)?;
+                let designs = empire.designs.clone();
+                let new = crate::fleet::form_task_force(
+                    &rules.task_forces,
+                    &mut self.fleets,
+                    id,
+                    &designs,
+                    *star,
+                    *mission,
+                    *size,
+                    0,
+                    None,
+                )
+                .ok_or_else(|| {
+                    Rejection::Invalid(format!(
+                        "the ships at star {} cannot form that task force",
+                        star.0
+                    ))
+                })?;
+                let tf = &mut self.fleets.task_forces[new.0 as usize];
+                tf.duty = Some(crate::fleet::Duty {
+                    kind: *kind,
+                    target: *target,
+                });
+                tf.route = route.clone();
+                Ok(())
+            }
             (Issuer::Empire(id), Command::SetBorderPolicy { empire, policy }) => {
                 if *policy > crate::diplomacy::NO_POLICY {
                     return Err(Rejection::Invalid(format!("no border policy {policy}")));

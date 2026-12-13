@@ -613,6 +613,7 @@ mod tests {
             colonize: None,
             disbanded: false,
             expedition: false,
+            duty: None,
             troops: Vec::new(),
         });
         let c = |star: u32, a: u32, b: u32| Conflict {

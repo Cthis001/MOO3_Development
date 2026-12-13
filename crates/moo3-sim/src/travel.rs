@@ -292,6 +292,7 @@ mod tests {
             colonize: None,
             disbanded: false,
             expedition: false,
+            duty: None,
             troops: Vec::new(),
         }
     }
