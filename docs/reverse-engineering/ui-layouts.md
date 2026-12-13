@@ -186,6 +186,28 @@ planets' spending target in `spending_ai`, see `planet-governor.md`),
 `SetEmpireTax` and `SetSystemTax`. Order 60 and the budget items' effects
 are not ported yet.
 
+The finance screen's BUDGET and LEDGER buttons are `SMRTAPTR` hooks whose
+seventh field names the layout they open (`BudgetBigItems`,
+`BudgetLedger`) and the eighth the rect it goes in (`budDestR`); the first
+string is the button's picture. The port shows `BudgetScreen_BigItems` or
+`BudgetScreen` whole for the chosen tab. On the budget tab it adds what
+the original adds at run time: three more slider rows under `budSlidR`
+(36 high), the three policy rows in `budBISDR` (28 high; the chosen one
+lit with `c4white_semi`), the chosen policy's picture in `BudgIcnR`, its
+description in `budOptIR` (the chosen choice's line of `BFMPE` or `BFGBP`,
+or `BUDGTAXD`) and its panel in `budPOHld`. A radio group (`SMRBHOOK`)
+draws its picture's frames at each `SMVALBTN` button, in name order: the
+picture is four frames high, off then on. A spinner button (`SPCBKI32`:
+picture, then the step, -1 or 1) is four frames too (normal, lit,
+pressed, greyed). The port sends each choice as it is made instead of on
+close; the sliders show 0 until order 60 is in the sim.
+
+Text font numbers (field 8 of a text hook) index the font file list at
+the top of `fonts.txt`, from 0: condensed, bold condensed, bold extended,
+extended, condensed. The layouts agree: number 4 (1649 texts) is mixed
+case body text, 2 (704) and 3 (149) are capital headings, 1 (2242) bold
+labels. The names under the list are not in that order.
+
 ## Not done
 
 * What the rect's other own fields, the transform's three `u16` and most

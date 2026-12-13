@@ -1302,6 +1302,190 @@ pub fn policy_click(
     }
 }
 
+/// The finance screen's two tabs: the layout each tab button names
+/// (`SMRTAPTR`) and the whole screen layout that shows it.
+pub const FINANCE_TABS: [(&str, &str); 2] = [
+    ("BudgetBigItems", "BudgetScreen_BigItems"),
+    ("BudgetLedger", "BudgetScreen"),
+];
+
+/// The budget tab's three financial policies (`0x4215c0`): the panel
+/// layout, its radio group (none for tax levels), the picture beside the
+/// list and the string list (or key) that describes the choice.
+pub const BUDGET_POLICIES: [(&str, &str, &str, &str); 3] = [
+    ("Budg_MilPolEco", "budPOMPE", "pic_militarypolicy", "BFMPE"),
+    ("Budg_GenBudPol", "budPOGBP", "pic_budgetpolicy", "BFGBP"),
+    ("Budg_TaxLevels", "", "pic_taxevels", "BUDGTAXD"),
+];
+
+/// Where the budget tab puts its pieces: the policy list, the open
+/// policy's panel, and the four spending sliders' template.
+pub const POLICY_LIST: &str = "budBISDR";
+pub const POLICY_HOLDER: &str = "budPOHld";
+pub const SPENDING_SLIDER: &str = "budSlidR";
+
+/// A policy list row (`Budget_Policy_Item`) and a slider row are this
+/// high; the copies stack under the first.
+pub const POLICY_ROW: f32 = 28.0;
+pub const SLIDER_ROW: f32 = 36.0;
+
+/// The tax spinners (`0x4222b0`): the row's place in `budPOTax`, the
+/// highest rate in thousandths, and the order. The planet spinner the
+/// original keeps elsewhere starts at 0 and orders nothing, and this
+/// panel has no row for it.
+pub const TAX_ROWS: [(f32, i64, bool); 2] = [(25.0, 200, false), (60.0, 300, true)];
+
+/// The war footing, spending policy and the system and empire tax rates
+/// (thousandths) the player last queued, or the empire's.
+pub fn budget_settings(e: &moo3_sim::Empire, queued: &[Command]) -> (u8, u8, [i64; 2]) {
+    let thousandths = |f: moo3_core::Fixed| (f * moo3_core::Fixed::from_int(1000)).round();
+    let mut footing = e.war_footing;
+    let mut policy = e.spending_policy;
+    let mut taxes = [thousandths(e.taxes.system), thousandths(e.taxes.empire)];
+    for c in queued {
+        match c {
+            Command::SetWarFooting { level } => footing = *level,
+            Command::SetSpendingPolicy { policy: p } => policy = *p,
+            Command::SetSystemTax { rate } => taxes[0] = i64::from(*rate),
+            Command::SetEmpireTax { rate } => taxes[1] = i64::from(*rate),
+            _ => {}
+        }
+    }
+    (footing, policy, taxes)
+}
+
+/// The views of the open policy's panel: one for a panel with a radio
+/// group, and one a row for the tax spinners (their value rects have no
+/// names, so each row is laid out on its own with the other hidden).
+pub fn budget_panel_views(
+    item: usize,
+    state: &GameState,
+    player: Option<EmpireId>,
+    queued: &[Command],
+) -> Vec<View> {
+    let Some(e) = shown_empire(state, player).and_then(|id| state.empire(id)) else {
+        return Vec::new();
+    };
+    let (footing, policy, taxes) = budget_settings(e, queued);
+    match item {
+        0 | 1 => {
+            let mut v = View::default();
+            let chosen = if item == 0 { footing } else { policy };
+            v.radio
+                .insert(BUDGET_POLICIES[item].1.into(), usize::from(chosen));
+            vec![v]
+        }
+        _ => TAX_ROWS
+            .iter()
+            .zip(taxes)
+            .enumerate()
+            .map(|(i, (_, rate))| {
+                let mut v = View::default();
+                let other = TAX_ROWS[1 - i].0;
+                v.hide.push(format!("EUINRect@8,{other}"));
+                v.texts.insert("@3,-1".into(), format!("{}%", rate / 10));
+                v
+            })
+            .collect(),
+    }
+}
+
+/// What a click on the open policy's panel orders: a radio button
+/// (`index` of the group's buttons) or a tax spinner (`row`, up or down).
+pub enum BudgetClick {
+    Radio(usize),
+    Tax { row: usize, up: bool },
+}
+
+/// The order for a click on the budget tab's policy panel. The original
+/// sends the settings when the screen closes (`0x4228b0`); the port sends
+/// each as it is made, and the last of each kind wins.
+pub fn budget_click(
+    item: usize,
+    click: BudgetClick,
+    state: &GameState,
+    player: Option<EmpireId>,
+    queued: &[Command],
+) -> Option<Command> {
+    let e = shown_empire(state, player).and_then(|id| state.empire(id))?;
+    let (_, _, taxes) = budget_settings(e, queued);
+    match (item, click) {
+        (0, BudgetClick::Radio(i)) => Some(Command::SetWarFooting {
+            level: u8::try_from(i).ok()?,
+        }),
+        (1, BudgetClick::Radio(i)) => Some(Command::SetSpendingPolicy {
+            policy: u8::try_from(i).ok()?,
+        }),
+        (2, BudgetClick::Tax { row, up }) => {
+            let (_, max, empire) = *TAX_ROWS.get(row)?;
+            let step = if up { 10 } else { -10 };
+            let rate = u16::try_from((taxes[row] + step).clamp(0, max)).ok()?;
+            Some(if empire {
+                Command::SetEmpireTax { rate }
+            } else {
+                Command::SetSystemTax { rate }
+            })
+        }
+        _ => None,
+    }
+}
+
+/// The budget tab's own view: the chosen policy's picture, its
+/// description and the four spending sliders' rows, each its own view to
+/// lay `budSlidR` out again one row lower. Order 60 (what the sliders
+/// set) is not in the sim yet, so they sit at 0.
+pub fn budget_tab(
+    item: usize,
+    state: &GameState,
+    player: Option<EmpireId>,
+    queued: &[Command],
+    strings: Option<&moo3_data::Strings>,
+) -> (View, Vec<View>) {
+    let mut v = View::default();
+    let Some(e) = shown_empire(state, player).and_then(|id| state.empire(id)) else {
+        return (v, Vec::new());
+    };
+    let (footing, policy, _) = budget_settings(e, queued);
+    let p = BUDGET_POLICIES[item.min(2)];
+    v.pictures.insert("BudgIcnR".into(), p.2.into());
+    let words = match item {
+        0 | 1 => {
+            let chosen = if item == 0 { footing } else { policy };
+            strings
+                .and_then(|s| s.list(p.3))
+                .and_then(|l| l.get(usize::from(chosen)))
+                .cloned()
+        }
+        _ => strings.and_then(|s| s.get(p.3)).map(str::to_owned),
+    };
+    v.texts
+        .insert("budOptIR/@6,5".into(), words.unwrap_or_default());
+    v.values
+        .insert("TOTAL SPENT:  %value% AU".into(), "0".into());
+    // The first slider row is the layout's own; three copies go under it.
+    let names = strings.and_then(|s| s.list("BFSLI"));
+    let row = |i: usize| {
+        let mut r = View::default();
+        if let Some(n) = names.and_then(|l| l.get(i)) {
+            r.texts.insert("budSlidR/@7,0".into(), n.clone());
+        }
+        r.values.insert("%value% AU".into(), "0".into());
+        // The thumb at a share of 0, the left end; the unrest slider's
+        // cost marks need the unrest costs, not in the sim.
+        r.shift.insert("@104,0".into(), [-104.0 - 7.5, 0.0]);
+        for m in ["LowUnrsR", "MedUnrsR", "HghUnrsR"] {
+            r.hide.push(m.into());
+        }
+        r
+    };
+    let first = row(0);
+    v.texts.extend(first.texts.clone());
+    v.values.extend(first.values.clone());
+    v.shift.extend(first.shift.clone());
+    v.hide.extend(first.hide.clone());
+    (v, (1..4).map(row).collect())
+}
+
 #[cfg(test)]
 mod policy_tests {
     use super::*;
@@ -1357,5 +1541,46 @@ mod policy_tests {
         );
         assert_eq!(government_choices(6), 5..=8);
         assert_eq!(government_choices(0), 0..=0);
+    }
+
+    #[test]
+    fn the_budget_tab_orders_from_the_queued_settings() {
+        let s = state();
+        let e = s.empire(shown_empire(&s, None).unwrap()).unwrap().clone();
+        let radio = |item, i| budget_click(item, BudgetClick::Radio(i), &s, None, &[]);
+        assert_eq!(radio(0, 3), Some(Command::SetWarFooting { level: 3 }));
+        assert_eq!(radio(1, 2), Some(Command::SetSpendingPolicy { policy: 2 }));
+        assert_eq!(radio(2, 0), None);
+        let tax = |row, up, queued: &[Command]| {
+            budget_click(2, BudgetClick::Tax { row, up }, &s, None, queued)
+        };
+        let (_, _, now) = budget_settings(&e, &[]);
+        let rate = u16::try_from(now[1] + 10).unwrap();
+        assert_eq!(tax(1, true, &[]), Some(Command::SetEmpireTax { rate }));
+        // Steps go from what was queued, and stop at the caps.
+        let queued = [
+            Command::SetSystemTax { rate: 200 },
+            Command::SetEmpireTax { rate: 0 },
+        ];
+        assert_eq!(
+            tax(0, true, &queued),
+            Some(Command::SetSystemTax { rate: 200 })
+        );
+        assert_eq!(
+            tax(1, false, &queued),
+            Some(Command::SetEmpireTax { rate: 0 })
+        );
+        let views = budget_panel_views(2, &s, None, &queued);
+        assert_eq!(views.len(), 2);
+        assert_eq!(views[0].texts["@3,-1"], "20%");
+        assert_eq!(views[0].hide, vec!["EUINRect@8,60".to_owned()]);
+        let queued = [Command::SetSpendingPolicy { policy: 2 }];
+        assert_eq!(
+            budget_panel_views(1, &s, None, &queued)[0].radio["budPOGBP"],
+            2
+        );
+        let (v, rows) = budget_tab(1, &s, None, &queued, None);
+        assert_eq!(v.pictures["BudgIcnR"], "pic_budgetpolicy");
+        assert_eq!(rows.len(), 3);
     }
 }

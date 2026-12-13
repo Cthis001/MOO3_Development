@@ -191,29 +191,27 @@ struct Hud {
     /// `main_screen::POLICIES`, and the government shown in its box.
     policy: Option<usize>,
     government_pick: Option<u8>,
+    /// The finance screen's tab (`main_screen::FINANCE_TABS`), the ledger
+    /// until another is chosen, and the budget tab's chosen policy.
+    finance_tab: usize,
+    budget_item: usize,
     /// The display strings, for the policies' descriptions.
     strings: Option<moo3_data::Strings>,
 }
 
-/// The font file for a text style's font number: an index into the names
-/// in `fonts.txt` (Verdana, Eurostile Bold Condensed, Eurostile Bold
-/// Extended, Eurostile Extended, ...). Verdana is not shipped; the
-/// condensed Eurostile stands in for it.
-fn font_file(table: &moo3_data::assets::FontTable, number: u8) -> &'static str {
-    let name = table
-        .names
+/// The font file for a text style's font number: an index, from 0, into
+/// the file list at the top of `fonts.txt` (condensed, bold condensed,
+/// bold extended, extended, condensed). The names under it are not in the
+/// same order: by them, number 4 would be a bold extended face, which
+/// overflows every rect that asks for it; by the files it is the
+/// condensed one, which fits. A number past the list takes the first.
+fn font_file(table: &moo3_data::assets::FontTable, number: u8) -> String {
+    table
+        .files
         .get(usize::from(number))
-        .map(|n| n.name.to_ascii_lowercase())
-        .unwrap_or_default();
-    if name.contains("bold condensed") {
-        "EUBC____.ttf"
-    } else if name.contains("bold extended") {
-        "EurostileLTStd-BoldEx2.otf"
-    } else if name.contains("extended") {
-        "EurostileLTStd-Ex2.otf"
-    } else {
-        "EurostileLTStd-Cn.otf"
-    }
+        .or_else(|| table.files.first())
+        .cloned()
+        .unwrap_or_else(|| "EurostileLTStd-Cn.otf".to_owned())
 }
 
 /// Pictures from the install and text in its fonts.
@@ -242,7 +240,7 @@ impl moo3_client::screen::Painter for InstallPainter<'_> {
         let file = font_file(&self.assets.font_table, style.font);
         // Sizes are points; the original draws at 96 pixels an inch.
         let px = style.size * 4.0 / 3.0 * self.scale;
-        let font = self.font(file)?;
+        let font = self.font(&file)?;
         Some(Image::from_text(font, px, line, [235, 235, 220]))
     }
 
@@ -374,6 +372,8 @@ impl Hud {
             sitrep: Vec::new(),
             policy: None,
             government_pick: None,
+            finance_tab: 1,
+            budget_item: 0,
             strings,
             fit: (1.0, [0.0, 0.0]),
             names,
@@ -404,12 +404,29 @@ impl Hud {
         main_screen::ScreenContent,
     )> {
         let frame = self.open.as_ref()?;
-        let screen = main_screen::SCREENS
+        let mut screen = main_screen::SCREENS
             .iter()
             .find(|(f, _)| f.eq_ignore_ascii_case(frame))
             .and_then(|(_, s)| self.all.get(&s.to_ascii_lowercase()))?;
+        // The finance screen shows its chosen tab's layout.
+        if screen.name == "BudgetScreen" {
+            let tab = main_screen::FINANCE_TABS.get(self.finance_tab);
+            if let Some(l) = tab.and_then(|t| self.all.get(&t.1.to_ascii_lowercase())) {
+                screen = l;
+            }
+        }
         let mut content =
             main_screen::screen_content(&screen.name, state, player, &self.names, queued);
+        if screen.name == main_screen::FINANCE_TABS[0].1 {
+            let (view, _) = main_screen::budget_tab(
+                self.budget_item,
+                state,
+                player,
+                queued,
+                self.strings.as_ref(),
+            );
+            content.view = view;
+        }
         if let (true, Some(i)) = (screen.name == main_screen::EMPIRE_SCREEN, self.policy) {
             let words = main_screen::POLICIES
                 .get(i)
@@ -481,6 +498,24 @@ impl Hud {
             if close {
                 self.open = None;
                 return (true, None);
+            }
+            // The finance screen's tabs.
+            let tab = moo3_client::screen::hit(&tables, q)
+                .and_then(|a| a.opens.as_deref())
+                .and_then(|o| main_screen::FINANCE_TABS.iter().position(|t| t.0 == o));
+            if let Some(t) = tab {
+                self.finance_tab = t;
+                return (true, None);
+            }
+            if screen.name == main_screen::FINANCE_TABS[0].1 {
+                if let Some((item, order)) =
+                    self.budget_tab_click(screen, origin, q, state, player, queued)
+                {
+                    if let Some(i) = item {
+                        self.budget_item = i;
+                    }
+                    return (true, order);
+                }
             }
             if let Some((panel, at, view)) =
                 self.policy_panel(screen, origin, state, player, queued)
@@ -601,7 +636,140 @@ impl Hud {
                 ));
             }
         }
+        if screen.name == main_screen::FINANCE_TABS[0].1 {
+            out.extend(self.budget_pieces(screen, origin, state, player, queued, painter));
+        }
         out
+    }
+
+    /// The budget tab's pieces the original adds at run time: three more
+    /// slider rows, the policy list and the chosen policy's panel.
+    fn budget_pieces(
+        &self,
+        screen: &moo3_data::layout::Layout,
+        origin: [f32; 2],
+        state: &GameState,
+        player: Option<EmpireId>,
+        queued: &[Command],
+        painter: &mut InstallPainter<'_>,
+    ) -> Vec<Placed> {
+        let mut out = Vec::new();
+        let (view, rows) = main_screen::budget_tab(
+            self.budget_item,
+            state,
+            player,
+            queued,
+            self.strings.as_ref(),
+        );
+        for (i, row) in rows.iter().enumerate() {
+            let at = [
+                origin[0],
+                origin[1] + main_screen::SLIDER_ROW * (i + 1) as f32,
+            ];
+            out.extend(moo3_client::screen::lay_out_rect(
+                screen,
+                main_screen::SPENDING_SLIDER,
+                at,
+                row,
+                painter,
+            ));
+        }
+        let areas = moo3_client::screen::areas(screen, origin, &view);
+        let find = |name: &str| areas.iter().find(|a| a.name == name).map(|a| a.at);
+        let names = self.strings.as_ref().and_then(|s| s.list("BFPOL"));
+        let list = areas.iter().find(|a| a.name == main_screen::POLICY_LIST);
+        if let (Some(list), Some(item)) = (list, self.all.get("budget_policy_item")) {
+            for i in 0..main_screen::BUDGET_POLICIES.len() {
+                let row = [list.at[0], list.at[1] + main_screen::POLICY_ROW * i as f32];
+                // The chosen policy's row is lit across the list.
+                if i == self.budget_item {
+                    let lit = moo3_client::screen::Painter::picture(painter, "c4white_semi");
+                    if let Some(image) = lit {
+                        let size = [list.size[0], main_screen::POLICY_ROW];
+                        out.push(Placed {
+                            image,
+                            at: row,
+                            size,
+                        });
+                    }
+                }
+                let mut v = View::default();
+                let words = names.and_then(|l| l.get(i)).cloned().unwrap_or_default();
+                v.texts.insert("budFPItm/@17,0".into(), words);
+                out.extend(lay_out(item, row, &v, painter));
+            }
+        }
+        let panel = main_screen::BUDGET_POLICIES.get(self.budget_item);
+        if let (Some(at), Some(panel)) = (
+            find(main_screen::POLICY_HOLDER),
+            panel.and_then(|p| self.all.get(&p.0.to_ascii_lowercase())),
+        ) {
+            for v in main_screen::budget_panel_views(self.budget_item, state, player, queued) {
+                out.extend(lay_out(panel, at, &v, painter));
+            }
+        }
+        out
+    }
+
+    /// A click on the budget tab: a policy in the list (the policy to
+    /// show), or a radio button or tax spinner on its panel (the order).
+    fn budget_tab_click(
+        &self,
+        screen: &moo3_data::layout::Layout,
+        origin: [f32; 2],
+        q: [f32; 2],
+        state: &GameState,
+        player: Option<EmpireId>,
+        queued: &[Command],
+    ) -> Option<(Option<usize>, Option<Command>)> {
+        let areas = moo3_client::screen::areas(screen, origin, &View::default());
+        let find = |name: &str| areas.iter().find(|a| a.name == name).map(|a| a.at);
+        if let Some(at) = find(main_screen::POLICY_LIST) {
+            let row = (q[1] - at[1]) / main_screen::POLICY_ROW;
+            let inside = q[0] >= at[0] && q[0] < at[0] + 285.0;
+            if inside && row >= 0.0 && row < main_screen::BUDGET_POLICIES.len() as f32 {
+                return Some((Some(row as usize), None));
+            }
+        }
+        let at = find(main_screen::POLICY_HOLDER)?;
+        let (name, group, _, _) = *main_screen::BUDGET_POLICIES.get(self.budget_item)?;
+        let panel = self.all.get(&name.to_ascii_lowercase())?;
+        let hit = |p: [f32; 2], size: f32| {
+            q[0] >= p[0] && q[0] < p[0] + size && q[1] >= p[1] && q[1] < p[1] + size
+        };
+        let click = if group.is_empty() {
+            // The spinners: down at the left of each row, up at the right.
+            main_screen::TAX_ROWS
+                .iter()
+                .enumerate()
+                .find_map(|(row, r)| {
+                    let y = at[1] + r.0 + 5.0 + 1.0;
+                    let down = [at[0] + 8.0 + 62.0 + 1.0, y];
+                    let up = [at[0] + 8.0 + 62.0 + 55.0, y];
+                    if hit(down, 15.0) {
+                        Some(main_screen::BudgetClick::Tax { row, up: false })
+                    } else if hit(up, 15.0) {
+                        Some(main_screen::BudgetClick::Tax { row, up: true })
+                    } else {
+                        None
+                    }
+                })
+        } else {
+            let root = panel.nodes.iter().find(|n| n.name.text() == group)?;
+            let gp = root.position().unwrap_or_default();
+            moo3_client::screen::radio_buttons(panel, root)
+                .iter()
+                .position(|b| {
+                    let p = b.position().unwrap_or_default();
+                    let size = b.size().unwrap_or_default();
+                    let x = at[0] + gp[0] + p[0];
+                    let y = at[1] + gp[1] + p[1];
+                    q[0] >= x && q[0] < x + size[0] && q[1] >= y && q[1] < y + size[1]
+                })
+                .map(main_screen::BudgetClick::Radio)
+        }?;
+        let order = main_screen::budget_click(self.budget_item, click, state, player, queued);
+        Some((None, order))
     }
 
     /// The selected star's panel, when no screen covers the map.
