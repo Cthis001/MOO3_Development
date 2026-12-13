@@ -79,6 +79,11 @@ impl Install {
         RuleSet::from_mob_file(self.spreadsheets_mob())
     }
 
+    /// `GameData/Common/Music`: one folder of AIFF tracks per race family.
+    pub fn music_dir(&self) -> PathBuf {
+        self.path(&["GameData", "Common", "Music"])
+    }
+
     /// `GameData/Common/DataTags.mob`, the screen layouts.
     pub fn layouts_mob(&self) -> PathBuf {
         self.path(&["GameData", "Common", "DataTags.mob"])

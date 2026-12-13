@@ -18,6 +18,7 @@
 //! * [`assets`]: the asset archives (graphics, fonts, sound) and readers
 //!   for their simple formats.
 //! * [`layout`]: the screen layouts in `DataTags.mob`.
+//! * [`music`]: the music tracks and `.ifl` animation lists.
 //! * [`install`]: finds the files inside an install folder.
 //!
 //! Nothing here touches a clock, the OS RNG or hash-map iteration order, so
@@ -30,6 +31,7 @@ pub mod install;
 pub mod layout;
 pub mod mob;
 pub mod modifier;
+pub mod music;
 pub mod rules;
 pub mod sheet;
 pub mod ships;
