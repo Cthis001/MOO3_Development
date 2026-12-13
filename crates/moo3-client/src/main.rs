@@ -214,6 +214,11 @@ struct Hud {
     info_structures: bool,
     /// The panel's pick, by place in `main_screen::structure_offers`.
     info_area: usize,
+    /// The foreign office shows its DIPLOMACY tab: this list, about this
+    /// empire.
+    fo_diplomacy: bool,
+    fo_view: main_screen::DiplomacyView,
+    fo_them: Option<EmpireId>,
     tech_school: usize,
     /// The display strings, for the policies' descriptions.
     strings: Option<moo3_data::Strings>,
@@ -403,6 +408,9 @@ impl Hud {
             info_at: None,
             info_structures: false,
             info_area: 0,
+            fo_diplomacy: false,
+            fo_view: main_screen::DiplomacyView::Empires,
+            fo_them: None,
             tech_school: 0,
             strings,
             fit: (1.0, [0.0, 0.0]),
@@ -491,6 +499,10 @@ impl Hud {
         {
             content = main_screen::planet_info_content(state, player, &self.names, star, orbit)
                 .unwrap_or_default();
+        }
+        if screen.name == main_screen::FOREIGN_OFFICE && self.fo_diplomacy {
+            content.view.hide.push(main_screen::FOREIGN_MATRIX.into());
+            content.tables.clear();
         }
         if screen.name == main_screen::TECH_SCREEN && self.tech_matrix {
             content
@@ -588,6 +600,35 @@ impl Hud {
             orbit,
             self.structure_pick(state, player)?,
         )?;
+        Some((layout, at, content))
+    }
+
+    /// The foreign office's DIPLOMACY in-box, where it goes, and what it
+    /// shows, while that tab is chosen.
+    fn diplomacy_panel(
+        &self,
+        screen: &moo3_data::layout::Layout,
+        origin: [f32; 2],
+        state: &GameState,
+        player: Option<EmpireId>,
+        queued: &[Command],
+    ) -> Option<(
+        &moo3_data::layout::Layout,
+        [f32; 2],
+        main_screen::ScreenContent,
+    )> {
+        if screen.name != main_screen::FOREIGN_OFFICE || !self.fo_diplomacy {
+            return None;
+        }
+        let layout = self
+            .all
+            .get(&main_screen::DIPLOMACY_PANEL.to_ascii_lowercase())?;
+        let at = moo3_client::screen::areas(screen, origin, &View::default())
+            .into_iter()
+            .find(|a| a.name == main_screen::FOREIGN_PANEL_AT)?
+            .at;
+        let content =
+            main_screen::diplomacy_content(state, player, self.fo_view, self.fo_them, queued)?;
         Some((layout, at, content))
     }
 
@@ -738,6 +779,61 @@ impl Hud {
                 }
                 if in_panel {
                     return (true, None);
+                }
+            }
+            // The foreign office's tabs, and its DIPLOMACY in-box.
+            if screen.name == main_screen::FOREIGN_OFFICE {
+                match opens.as_deref() {
+                    Some(main_screen::DIPLOMACY_TAB) => {
+                        self.fo_diplomacy = true;
+                        self.fo_view = main_screen::DiplomacyView::Empires;
+                        return (true, None);
+                    }
+                    Some(main_screen::MATRIX_TAB) => {
+                        self.fo_diplomacy = false;
+                        return (true, None);
+                    }
+                    _ => {}
+                }
+            }
+            if let Some((panel, at, inbox)) =
+                self.diplomacy_panel(screen, origin, state, player, queued)
+            {
+                let parts = moo3_client::screen::areas(panel, at, &inbox.view);
+                let name = moo3_client::screen::hit(&parts, q).map(|a| a.name.clone());
+                match name.as_deref() {
+                    Some(main_screen::NEW_EXCHANGE) if self.fo_them.is_some() => {
+                        self.fo_view = main_screen::DiplomacyView::Compose;
+                        return (true, None);
+                    }
+                    Some(main_screen::VIEW_INCOMING) if self.fo_them.is_some() => {
+                        self.fo_view = main_screen::DiplomacyView::Incoming;
+                        return (true, None);
+                    }
+                    _ => {}
+                }
+                let list = parts
+                    .iter()
+                    .find(|a| a.name == main_screen::DIPLOMACY_LIST && a.contains(q));
+                if let (Some(list), Some(t)) = (list, inbox.tables.first()) {
+                    let row = t.row_at(list.at[1], q[1]);
+                    if self.fo_view == main_screen::DiplomacyView::Empires {
+                        let all = main_screen::shown_empire(state, player)
+                            .map(|me| main_screen::diplomacy_empires(state, me))
+                            .unwrap_or_default();
+                        if let Some(&them) = row.and_then(|r| all.get(r)) {
+                            self.fo_them = Some(them);
+                        }
+                        return (true, None);
+                    }
+                    let order = row.and_then(|r| t.clicks.get(r)).map(|(l, r)| {
+                        if right {
+                            r.clone()
+                        } else {
+                            l.clone()
+                        }
+                    });
+                    return (true, order);
                 }
             }
             if screen.name == main_screen::PLANET_INFO_SCREEN
@@ -1044,6 +1140,11 @@ impl Hud {
             out.extend(content_pictures(panel, at, &content, painter));
         }
         if let Some((panel, at, content)) = self.structures_panel(screen, origin, state, player) {
+            out.extend(content_pictures(panel, at, &content, painter));
+        }
+        if let Some((panel, at, content)) =
+            self.diplomacy_panel(screen, origin, state, player, queued)
+        {
             out.extend(content_pictures(panel, at, &content, painter));
         }
         out

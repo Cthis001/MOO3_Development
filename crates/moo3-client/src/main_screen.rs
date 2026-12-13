@@ -1208,6 +1208,174 @@ fn planet_economics(p: &moo3_sim::system::Planet, names: &Names, c: &mut ScreenC
     c.tables.push(planned);
 }
 
+/// The foreign office screen, its DIPLOMACY and FOREIGN MATRIX tabs (the
+/// original's `SMRTAPTR` targets; the first holds the in-box panel),
+/// where the tab's panel goes and the matrix it replaces, and the
+/// in-box's parts.
+pub const FOREIGN_OFFICE: &str = "ForeignOffice_screen_Matrix";
+pub const DIPLOMACY_TAB: &str = "FO_Diplomacy_panel";
+pub const MATRIX_TAB: &str = "FO_Foreign_Matrix_panel";
+pub const DIPLOMACY_PANEL: &str = "FO_Diplomacy_MsgInbox_panel";
+pub const FOREIGN_PANEL_AT: &str = "FODstRct";
+pub const FOREIGN_MATRIX: &str = "ForMaRct";
+pub const DIPLOMACY_LIST: &str = "DipEmpsR";
+pub const NEW_EXCHANGE: &str = "InitXchR";
+pub const VIEW_INCOMING: &str = "ViewIncR";
+
+/// What the in-box lists.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum DiplomacyView {
+    /// The empires the player is in contact with.
+    #[default]
+    Empires,
+    /// The messages the picked empire sent, read this turn.
+    Incoming,
+    /// The messages the player can send it.
+    Compose,
+}
+
+/// The empires the viewer is in contact with, in empire order.
+pub fn diplomacy_empires(state: &GameState, viewer: EmpireId) -> Vec<EmpireId> {
+    analysable_empires(state, viewer)
+        .into_iter()
+        .filter(|e| *e != viewer)
+        .collect()
+}
+
+/// The messages `viewer` read this turn from `them`, by their place in
+/// the read list (the index `ReplyMessage` takes).
+fn read_from(
+    state: &GameState,
+    viewer: EmpireId,
+    them: EmpireId,
+) -> Vec<(u32, moo3_sim::diplomacy::Message)> {
+    let Some(r) = state.diplomacy.relation(viewer, them) else {
+        return Vec::new();
+    };
+    let i = usize::from(viewer != r.empires.0);
+    r.sides[i]
+        .read
+        .iter()
+        .enumerate()
+        .filter(|(_, m)| m.from == them)
+        .filter_map(|(n, m)| Some((u32::try_from(n).ok()?, m.clone())))
+        .collect()
+}
+
+/// The emphasis the screen puts on what the player sends and answers:
+/// `State`, the middle of `Beg` (0) to `Demand` (6).
+const STATE: u8 = 3;
+
+/// The DIPLOMACY tab's in-box: by `view`, the empires in contact (with
+/// their stance and how many of their messages wait), the messages `them`
+/// sent (a click accepts one, a right click refuses it, order 88), or the
+/// messages the player can send `them` (a click sends one, order 90).
+pub fn diplomacy_content(
+    state: &GameState,
+    player: Option<EmpireId>,
+    view: DiplomacyView,
+    them: Option<EmpireId>,
+    queued: &[Command],
+) -> Option<ScreenContent> {
+    let me = shown_empire(state, player)?;
+    let mut c = ScreenContent::default();
+    c.view.hide = ["DipEmprR", "FlagBox"].map(String::from).to_vec();
+    let name = |id: EmpireId| state.empire(id).map(|e| e.name.clone()).unwrap_or_default();
+    let kind_name = |k: u8| {
+        state
+            .races
+            .as_ref()
+            .and_then(|r| r.diplomacy.messages.get(usize::from(k)))
+            .map(|m| m.name.clone())
+            .unwrap_or_else(|| format!("Message {k}"))
+    };
+    if let Some(t) = them {
+        c.view.texts.insert("Header#2".into(), name(t));
+    }
+    let table = match (view, them) {
+        (DiplomacyView::Incoming, Some(t)) => {
+            let mut table = Table::new(DIPLOMACY_LIST, &[0, 600], &["MESSAGE", "ANSWER"]);
+            for (index, m) in read_from(state, me, t) {
+                let answer = queued.iter().rev().find_map(|c| match c {
+                    Command::ReplyMessage {
+                        to,
+                        index: i,
+                        status,
+                        ..
+                    } if *to == t && *i == index => Some(*status),
+                    _ => None,
+                });
+                table.rows.push(vec![
+                    kind_name(m.kind),
+                    match answer {
+                        Some(4) => "Accept".into(),
+                        Some(0) => "Refuse".into(),
+                        Some(_) => "Answered".into(),
+                        None => "-".into(),
+                    },
+                ]);
+                let reply = |status: u8| Command::ReplyMessage {
+                    to: t,
+                    index,
+                    status,
+                    emphasis: STATE,
+                };
+                table.clicks.push((reply(4), reply(0)));
+            }
+            table
+        }
+        (DiplomacyView::Compose, Some(t)) => {
+            let mut table = Table::new(DIPLOMACY_LIST, &[0, 600], &["SEND", ""]);
+            let kinds = (0..=u8::MAX).filter(|k| moo3_sim::diplomacy::can_send(*k));
+            for k in kinds {
+                let sent = queued.iter().any(|c| {
+                    matches!(c, Command::SendMessage { to, kind, .. } if *to == t && *kind == k)
+                });
+                table.rows.push(vec![
+                    kind_name(k),
+                    if sent { "Sent".into() } else { String::new() },
+                ]);
+                let send = Command::SendMessage {
+                    to: t,
+                    kind: k,
+                    emphasis: STATE,
+                    justified: false,
+                };
+                table.clicks.push((send.clone(), send));
+            }
+            table
+        }
+        _ => {
+            let mut table = Table::new(
+                DIPLOMACY_LIST,
+                &[0, 450, 750],
+                &["EMPIRE", "STANCE", "MESSAGES"],
+            );
+            for t in diplomacy_empires(state, me) {
+                let stance = state
+                    .diplomacy
+                    .relation(me, t)
+                    .map(|r| match r.stance {
+                        moo3_sim::diplomacy::Stance::EnforcedPeace => "Enforced Peace",
+                        moo3_sim::diplomacy::Stance::Treaty => "Treaty",
+                        moo3_sim::diplomacy::Stance::Neutral => "Neutral",
+                        moo3_sim::diplomacy::Stance::War => "At War",
+                    })
+                    .unwrap_or("-");
+                let mark = if them == Some(t) { "> " } else { "" };
+                table.rows.push(vec![
+                    format!("{mark}{}", name(t)),
+                    stance.into(),
+                    read_from(state, me, t).len().to_string(),
+                ]);
+            }
+            table
+        }
+    };
+    c.tables.push(table);
+    Some(c)
+}
+
 /// The planet screen's PLANETARY INFRASTRUCTURE panel, where it goes
 /// (`PStrcDst`), and its parts.
 pub const STRUCTURES_PANEL: &str = "Planetary_structures_panel";
@@ -2889,6 +3057,78 @@ mod tests {
             }]);
             assert!(r.rejected.is_empty(), "{:?}", r.rejected);
         }
+    }
+
+    #[test]
+    fn the_diplomacy_inbox_answers_and_sends_messages() {
+        use moo3_sim::diplomacy::{self as d, Party};
+        let Some(mut state) = crate::orders::tests::real_game() else {
+            eprintln!("skipped: set MOO3_INSTALL_DIR to a Master of Orion 3 install to run");
+            return;
+        };
+        let me = EmpireId(1);
+        let them = EmpireId(2);
+        let party = |id| Party {
+            id: EmpireId(id),
+            species: 0,
+            government: 0,
+            no_slaves: false,
+            mods: Default::default(),
+            gross_product: 0,
+            research: 0,
+            series: 0,
+            member: false,
+        };
+        let rules = state.races.as_ref().unwrap().diplomacy.clone();
+        // In contact with empire 2 only.
+        state.diplomacy.relations = vec![d::new_relation(&rules, &party(1), &party(2), 1)];
+        // A message from them waits, read this turn.
+        state
+            .diplomacy
+            .relation_mut(me, them)
+            .unwrap()
+            .side_mut(me)
+            .unwrap()
+            .read
+            .push(d::Message::new(d::WARNING, them, me, 3, false));
+        assert_eq!(diplomacy_empires(&state, me), [them]);
+        let c =
+            diplomacy_content(&state, Some(me), DiplomacyView::Empires, Some(them), &[]).unwrap();
+        assert_eq!(c.tables[0].rows[0][2], "1");
+        assert_eq!(c.view.texts["Header#2"], state.empires[2].name);
+        let c =
+            diplomacy_content(&state, Some(me), DiplomacyView::Incoming, Some(them), &[]).unwrap();
+        assert_eq!(
+            c.tables[0].rows[0][0],
+            rules.messages[usize::from(d::WARNING)].name
+        );
+        let (accept, refuse) = c.tables[0].clicks[0].clone();
+        assert!(matches!(refuse, Command::ReplyMessage { status: 0, .. }));
+        let shown = diplomacy_content(
+            &state,
+            Some(me),
+            DiplomacyView::Incoming,
+            Some(them),
+            std::slice::from_ref(&accept),
+        )
+        .unwrap();
+        assert_eq!(shown.tables[0].rows[0][1], "Accept");
+        let c =
+            diplomacy_content(&state, Some(me), DiplomacyView::Compose, Some(them), &[]).unwrap();
+        let send = c.tables[0].clicks[0].0.clone();
+        assert!(matches!(
+            send,
+            Command::SendMessage {
+                kind: d::ATTABOY,
+                ..
+            }
+        ));
+        let r = state.advance(&[moo3_sim::CommandBuffer {
+            issuer: moo3_sim::Issuer::Empire(me),
+            turn: state.turn,
+            commands: vec![accept, send],
+        }]);
+        assert!(r.rejected.is_empty(), "{:?}", r.rejected);
     }
 
     #[test]
