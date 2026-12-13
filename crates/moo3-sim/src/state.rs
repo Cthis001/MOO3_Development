@@ -132,6 +132,8 @@ pub struct TurnReport {
     /// Commands applied, per issuer, in application order.
     pub applied: Vec<(Issuer, Command)>,
     pub rejected: Vec<Rejected>,
+    /// The space battles fought, in the order fought.
+    pub battles: Vec<crate::battle::BattleRecord>,
     pub hash: StateHash,
 }
 
@@ -434,6 +436,7 @@ impl GameState {
             phases: Vec::with_capacity(Phase::ALL.len()),
             applied: Vec::new(),
             rejected: Vec::new(),
+            battles: Vec::new(),
             hash: StateHash {
                 full: 0,
                 parts: Vec::new(),
@@ -448,7 +451,9 @@ impl GameState {
                 // Filled in as the systems are built (plan 3.4 onward).
                 Phase::AgeGalaxy => self.age_galaxy(),
                 Phase::FindBattles => conflicts = crate::battle::find_battles(self),
-                Phase::SpaceCombat => crate::battle::fight_battles(self, &conflicts),
+                Phase::SpaceCombat => {
+                    report.battles = crate::battle::fight_battles(self, &conflicts);
+                }
                 Phase::GroundCombat => {
                     crate::ground::fight_ground_battles(self);
                     // The turn's last state step (slot 18): every empire's
