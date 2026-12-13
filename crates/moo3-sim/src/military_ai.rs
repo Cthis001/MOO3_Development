@@ -1171,6 +1171,195 @@ fn send(
     }
 }
 
+/// A ground force's strength (`0x59e160`): each unit's `Strength` times
+/// the hits it has left over its full `Hits` (`0x59f2b0`), added up.
+/// Ground equipment is not tracked, so none counts.
+pub fn force_strength(
+    rules: &moo3_data::rules::GroundRules,
+    f: &crate::ground::GroundForce,
+) -> i64 {
+    use moo3_data::rules::ground::stat;
+    f.units
+        .iter()
+        .map(|u| {
+            let strength = crate::ground::base_stat(rules, &u.rows, None, stat::STRENGTH);
+            let hits = crate::ground::base_stat(rules, &u.rows, None, stat::HITS);
+            let left = u.hits_left(rules, None);
+            // Unsigned in the original.
+            match (u64::try_from(strength * left), u64::try_from(hits)) {
+                (Ok(a), Ok(b)) if b > 0 => i64::try_from(a / b).unwrap_or(i64::MAX),
+                _ => 0,
+            }
+        })
+        .sum()
+}
+
+/// What the troops on a planet say about invading it (`0x637560`): the
+/// owner's strength there, the other empire found there first (`me` as
+/// soon as one of my forces is found) with its strength, and whether no
+/// force of mine or of an empire I have a treaty with is there.
+fn troops_on(
+    rules: &moo3_data::rules::GroundRules,
+    diplomacy: &Diplomacy,
+    planet: &crate::system::Planet,
+    me: EmpireId,
+) -> (i64, Option<EmpireId>, i64, bool) {
+    let (mut held, mut other, mut theirs, mut alone) = (0, None, 0, true);
+    for f in &planet.troops {
+        let s = force_strength(rules, f);
+        if Some(f.empire) == planet.owner {
+            held += s;
+        } else if Some(f.empire) == other {
+            theirs += s;
+        } else if f.empire == me {
+            other = Some(me);
+            alone = false;
+            theirs = s;
+        } else {
+            // `0x5be1d0`: a treaty in force with the force's empire.
+            if diplomacy
+                .relation(me, f.empire)
+                .is_some_and(|r| r.stance == Stance::Treaty && r.treaty.is_some())
+            {
+                alone = false;
+            }
+            if other.is_none() {
+                other = Some(f.empire);
+                theirs = s;
+            }
+        }
+    }
+    (held, other, theirs, alone)
+}
+
+/// Landing troops and bombarding planets (`0x637080`). The original runs
+/// it for a computer empire's side after a battle at a planet
+/// (`0x475bd0`), with the side's task forces there; the port has no
+/// battles at planets yet, so each turn it runs for every colony of an
+/// empire at war with this one at a star where it has task forces (not
+/// moving), in star and orbit order:
+///
+/// * a planet with defense bases (planet slot 58) or ships of its own
+///   (slot 60, here the owner's bases at the star) is left alone;
+/// * with no troops aboard, and none of mine or of a treaty partner's on
+///   the planet, it is bombarded at full strength (a planet destroyer would
+///   destroy it; the AI designs none yet);
+/// * if another empire's troops are fighting there, it is left alone;
+/// * if the planet has people and my troops aboard and on the planet are
+///   stronger than the owner's there, every task force with troops lands
+///   them;
+/// * otherwise it is bombarded at level 1. The original bombards up to
+///   four times in a row, looking again after each; here bombardments
+///   happen later in the turn, so the AI bombards once a turn and looks
+///   again the next.
+///
+/// A bombardment is ordered for each of the task forces, as the port
+/// bombards with one task force at a time (the original with the side's
+/// total). The New Orions' own branch is not ported.
+pub fn land_or_bombard(state: &GameState, me: EmpireId) -> Vec<Command> {
+    let mut out = Vec::new();
+    let Some(races) = state.races.as_deref() else {
+        return out;
+    };
+    if me.0 == 0 {
+        return out;
+    }
+    let ground = &races.ground;
+    let fleets = &state.fleets;
+    let mut stars: BTreeMap<StarId, Vec<&TaskForce>> = BTreeMap::new();
+    for tf in &fleets.task_forces {
+        if tf.owner == me && tf.active() && tf.travel.is_none() {
+            stars.entry(tf.star).or_default().push(tf);
+        }
+    }
+    for (star, tfs) in stars {
+        let Some(system) = state
+            .galaxy
+            .systems
+            .get(star.0 as usize)
+            .and_then(|s| s.as_ref())
+        else {
+            continue;
+        };
+        for planet in &system.planets {
+            let Some(owner) = planet.owner.filter(|&o| o != me) else {
+                continue;
+            };
+            let at_war = state
+                .diplomacy
+                .relation(me, owner)
+                .is_some_and(|r| r.stance == Stance::War);
+            if !at_war {
+                continue;
+            }
+            let bases = fleets.ships.iter().any(|s| {
+                s.owner == owner
+                    && !s.gone
+                    && s.star == star
+                    && state
+                        .empire(owner)
+                        .and_then(|e| e.designs.get(usize::from(s.design)))
+                        .is_some_and(|d| d.kind == HullKind::Orbital)
+            });
+            if bases {
+                continue;
+            }
+            // `0x637660`: my troops aboard.
+            let mut aboard = 0;
+            let mut carrying = false;
+            for tf in &tfs {
+                if !tf.troops.is_empty() {
+                    carrying = true;
+                    aboard += tf
+                        .troops
+                        .iter()
+                        .filter(|f| f.empire == me)
+                        .map(|f| force_strength(ground, f))
+                        .sum::<i64>();
+                }
+            }
+            let (held, other, theirs, alone) = troops_on(ground, &state.diplomacy, planet, me);
+            let bombard = |out: &mut Vec<Command>, level: u8| {
+                for tf in &tfs {
+                    out.push(Command::Bombard {
+                        task_force: tf.id,
+                        star,
+                        orbit: planet.orbit,
+                        level,
+                    });
+                }
+            };
+            if !carrying && alone {
+                bombard(&mut out, crate::ground::FULL_BOMBARDMENT);
+                continue;
+            }
+            if other.is_some_and(|o| o != me) {
+                continue;
+            }
+            let mine = aboard + if other == Some(me) { theirs } else { 0 };
+            let people = planet
+                .body
+                .regions
+                .iter()
+                .fold(Fixed::ZERO, |a, r| a + r.population);
+            if people > Fixed::ZERO && held < mine {
+                for tf in &tfs {
+                    if !tf.troops.is_empty() {
+                        out.push(Command::LandTroops {
+                            task_force: tf.id,
+                            star,
+                            orbit: planet.orbit,
+                        });
+                    }
+                }
+            } else {
+                bombard(&mut out, 1);
+            }
+        }
+    }
+    out
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

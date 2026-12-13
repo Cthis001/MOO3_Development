@@ -3246,6 +3246,7 @@ fn real_computer_empires_attack() {
         .collect();
     let mut s = GameState::with_empires(13, &config, &setups);
     let (mut formed, mut sent, mut transports) = (0, 0, 0);
+    let (mut landed, mut bombarded) = (0, 0);
     for turn in 0..60 {
         // They are all at war from turn 20 (pass 69 sends no
         // declarations of war yet).
@@ -3279,16 +3280,25 @@ fn real_computer_empires_attack() {
                     assert!(!units.is_empty());
                     transports += 1;
                 }
+                Command::LandTroops { .. } => landed += 1,
+                Command::Bombard { .. } => bombarded += 1,
                 _ => {}
             }
         }
     }
-    eprintln!("attack task forces formed {formed}, sent {sent}; transports {transports}");
+    eprintln!(
+        "attack task forces formed {formed}, sent {sent}; transports {transports}; \
+         landings {landed}, bombardments {bombarded}"
+    );
     // Since computer empires redesign their ships (pass 83) their warships
     // cost more and they build fewer: attacks may go out with task forces
     // they already have rather than new ones.
     assert!(formed + sent > 0, "no attack");
     assert!(transports > 0, "no troops sent");
+    assert!(
+        landed > 0 && bombarded > 0,
+        "no troops landed or planets bombarded"
+    );
 }
 
 #[test]
