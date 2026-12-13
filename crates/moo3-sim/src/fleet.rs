@@ -1181,10 +1181,12 @@ mod tests {
                     GroundForce {
                         empire: EmpireId(0),
                         units: vec![Trooper::default(); 3],
+                        breaking: false,
                     },
                     GroundForce {
                         empire: EmpireId(0),
                         units: vec![Trooper::default(); 4],
+                        breaking: false,
                     },
                 ],
             }],

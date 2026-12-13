@@ -1360,6 +1360,339 @@ pub fn land_or_bombard(state: &GameState, me: EmpireId) -> Vec<Command> {
     out
 }
 
+/// A planet's value to its owner (planet `+0x168`, `0x6a79e0`): the sum
+/// of four scores for its economy areas, its resources, its environment
+/// and its defences, up to 1000. Not ported yet, so every planet is worth
+/// 0.
+pub fn planet_value(_planet: &crate::system::Planet) -> u64 {
+    0
+}
+
+/// How exposed the star is to other empires (`0x697aa0`, before the
+/// planet's value): 2 when another empire has a system there, else 1
+/// when a linked star has two empires' systems or another empire's, else
+/// 0.
+fn exposure(
+    galaxy: &crate::galaxy::Galaxy,
+    links: &[Vec<usize>],
+    star: usize,
+    me: EmpireId,
+) -> u64 {
+    let owners = |s: usize| -> Vec<EmpireId> {
+        let mut v: Vec<EmpireId> = Vec::new();
+        if let Some(Some(system)) = galaxy.systems.get(s) {
+            for o in system.planets.iter().filter_map(|p| p.owner) {
+                if !v.contains(&o) {
+                    v.push(o);
+                }
+            }
+        }
+        v
+    };
+    if owners(star).len() >= 2 {
+        return 2;
+    }
+    let near = links.get(star).map_or(&[][..], |l| l.as_slice());
+    let exposed = near.iter().any(|&n| {
+        let o = owners(n);
+        o.len() >= 2 || (o.len() == 1 && o[0] != me)
+    });
+    u64::from(exposed)
+}
+
+/// A planet the garrison step may send troops to (an entry of the
+/// military's lists at `+0x2b0`, `+0x2bc` and `+0x2c8`, made by
+/// `0x628440` and `0x6284f0`).
+#[derive(Debug, Clone)]
+struct Post {
+    star: StarId,
+    orbit: u8,
+    /// `1` for the threat list, else `0` (`+4`): which army builder mode
+    /// fills it.
+    level: u8,
+    /// The defence it wants (`+8`).
+    want: Fixed,
+    /// Three for each of the owner's units on it (`+0x18`), raised as
+    /// troops are sent.
+    troops: i64,
+    /// Its planetary shields and orbiting ships (`+0x1c`).
+    shield: i64,
+}
+
+/// The margin over a planet's wanted defence (`"0.3"`, `0x9235e5`).
+fn garrison_margin() -> Fixed {
+    Fixed::parse_decimal("0.3").unwrap_or(Fixed::ZERO)
+}
+
+/// Garrisons (`0x628ad0`, part of the military's slot 10): troops from
+/// the empire's pool are formed into forces on its planets that need
+/// them. `taken` are the pool units already given out this turn (the
+/// transports formed by [`deploy`]), which count as deployed.
+///
+/// **Which planets** (`0x64f240`, the end of each planet governor's run).
+/// For each of the empire's planets, in star and orbit order:
+///
+/// * its defence `D` is three for each of the owner's units on it, plus
+///   the smaller of that and its shields (its `PltScAbi` modifiers,
+///   truncated, plus a quarter of the hull sizes of the owner's bases
+///   at the star) (planet slot 28, `0x697df0`);
+/// * the threat `a` is [`exposure`] times its value times its regions,
+///   over 100 (`0x697aa0`, planet slot 0x464);
+/// * the unrest want `b` is its population times its `PolitSec`
+///   modifiers plus 15% of the empire's oppression plus a quarter of its
+///   slave oppression (`0x697c00`); `c` is `b x 1.3`.
+///
+/// When `a > D` it goes on the threat list; when `b > D` on the second
+/// list, else when `c > D` on the third.
+///
+/// **How many** troops: of the pool's ready units and the deployed ones
+/// (in forces anywhere), the deployed should be the total over one plus
+/// the reserve ratio (`ReserveSize`, at peace as the war footing is not
+/// ported); the shortfall `u` is shared out: 30% (`75u/100` less the
+/// others) to the threat list, 25% (`45u/100` less the first) to the
+/// second, 20% (`20u/100`) to the third, the rest staying in reserve.
+///
+/// **The draw.** One squared weighted list (floor 0.2 of the average)
+/// across all three lists. The threat list's planets go in first with
+/// weight `3v/50 + 1` (`v` the planet's value); while the list has
+/// entries and the threat share is above 0, one is drawn and taken out:
+///
+/// 1. `x` is `(want - troops - shield) / 3` and `y` the same for `want x
+///    1.3`, both rounded up; the planet asks for `min(y, share)` units;
+/// 2. a force is built: the smallest formation of experience row 1
+///    (division, corps) that holds that many, else an army, from the
+///    pool by the army builder in mode 2 for the threat list, mode 0 for
+///    the others (`0x628560`), and goes on the planet; when none can be
+///    built the step stops drawing;
+/// 3. the share loses the force's units (a share below 0 is taken from
+///    the next one); when `x` is still above the force's units the planet
+///    is counted three for each and goes back in with weight `2v/50 + 1`,
+///    else when the force has more units than `y` the owner's forces on
+///    the planet with no more units than the excess are broken up, in
+///    order, the excess shrinking by each (`0x628680`, order 78).
+///
+/// Then the second list goes in (weight `2v/50 + 1`, back in with
+/// `v/50 + 1`) and the draw goes on while its share is above 0, then the
+/// third (`v/50 + 1` both). A planet left from an earlier list can still
+/// be drawn.
+///
+/// The original keeps every entry it ever adds (the lists are only
+/// emptied when the military is), each with the numbers of its turn; the
+/// port builds the lists afresh each turn. Planet modifiers are the
+/// race's, the empire's and the planet's events'. A fourth list the
+/// original reads at the end is never filled.
+pub fn garrison(state: &GameState, me: EmpireId, taken: &[u32], rng: &mut GameRng) -> Vec<Command> {
+    let mut out = Vec::new();
+    let (Some(races), Some(e)) = (state.races.as_deref(), state.empire(me)) else {
+        return out;
+    };
+    let ground = &races.ground;
+    let Some(info) = races.race(e.race) else {
+        return out;
+    };
+    let effects = e.effects();
+    let galaxy = &state.galaxy;
+    let links = crate::settling::links(galaxy);
+    let tag = crate::modifiers::Tag::new;
+    let margin = garrison_margin();
+    let mut lists: [Vec<Post>; 3] = [Vec::new(), Vec::new(), Vec::new()];
+    let mut deployed: i64 = taken.len() as i64;
+    for tf in &state.fleets.task_forces {
+        if tf.owner == me && tf.active() {
+            deployed += tf
+                .troops
+                .iter()
+                .filter(|f| f.empire == me)
+                .map(|f| f.units.len() as i64)
+                .sum::<i64>();
+        }
+    }
+    let mut planets: Vec<(usize, &crate::system::Planet)> = Vec::new();
+    for (star, system) in galaxy.systems.iter().enumerate() {
+        let Some(system) = system else { continue };
+        for p in &system.planets {
+            deployed += p
+                .troops
+                .iter()
+                .filter(|f| f.empire == me)
+                .map(|f| f.units.len() as i64)
+                .sum::<i64>();
+            if p.owner == Some(me) {
+                planets.push((star, p));
+            }
+        }
+    }
+    let ships_here = |star: usize| -> i64 {
+        state
+            .fleets
+            .ships
+            .iter()
+            .filter(|s| s.owner == me && !s.gone && s.star.0 as usize == star)
+            .filter_map(|s| e.designs.get(usize::from(s.design)))
+            .filter(|d| d.kind == HullKind::Orbital)
+            .map(|d| d.hull_size)
+            .sum()
+    };
+    for (star, p) in planets {
+        let mut mods = info.modifiers(&effects);
+        mods.0.extend(p.event_effects.iter().copied());
+        let units: i64 = p
+            .troops
+            .iter()
+            .filter(|f| f.empire == me)
+            .map(|f| f.units.len() as i64)
+            .sum();
+        let troops = 3 * units;
+        let shield = mods.add(tag("PltScAbi")).trunc() + ships_here(star) / 4;
+        let defence = Fixed::from_int(troops + troops.min(shield));
+        let value = planet_value(p);
+        let threat =
+            exposure(galaxy, &links, star, me) * (value * p.body.regions.len() as u64 / 100);
+        let threat = Fixed::from_int(i64::try_from(threat).unwrap_or(i64::MAX));
+        let people = p
+            .body
+            .regions
+            .iter()
+            .fold(Fixed::ZERO, |a, r| a + r.population);
+        let unrest = Fixed::from_int(e.oppression * 15).div_int(100)
+            + Fixed::from_int(e.slave_oppression).div_int(4);
+        let calm = people * (mods.add(tag("PolitSec")) + unrest);
+        let post = |level: u8, want: Fixed| Post {
+            star: StarId(star as u32),
+            orbit: p.orbit,
+            level,
+            want,
+            troops,
+            shield,
+        };
+        if threat > defence {
+            lists[2].push(post(1, threat));
+        }
+        let wide = calm * (Fixed::ONE + margin);
+        if calm > defence {
+            lists[1].push(post(0, calm));
+        } else if wide > defence {
+            lists[0].push(post(0, wide));
+        }
+    }
+    let value_of = |post: &Post| -> u64 {
+        galaxy
+            .systems
+            .get(post.star.0 as usize)
+            .and_then(|s| s.as_ref())
+            .and_then(|s| s.planets.iter().find(|p| p.orbit == post.orbit))
+            .map_or(0, planet_value)
+    };
+    // The shares.
+    let ready = e
+        .troop_pool
+        .iter()
+        .flatten()
+        .filter(|u| u.regroup == 0)
+        .count() as i64
+        - taken.len() as i64;
+    let ratio = races.military_build.reserve_size[0].div_int(100);
+    let total = Fixed::from_int(ready + deployed)
+        .checked_div(Fixed::ONE + ratio)
+        .unwrap_or(Fixed::ZERO)
+        .trunc();
+    let u = total - deployed;
+    let mut low = u * 20 / 100;
+    let mut mid = u * 45 / 100 - low;
+    let mut high = u * 75 / 100 - (low + mid);
+    let mut skip: Vec<u32> = taken.to_vec();
+    let mut breaking: BTreeSet<(StarId, u8, usize)> = BTreeSet::new();
+    let mut lottery: Vec<((usize, usize), i64)> = Vec::new();
+    let weight = |v: u64, k: u64| i64::try_from(v * k / 50 + 1).unwrap_or(i64::MAX);
+    let floor = Fixed::from_ratio(1, 5).unwrap_or(Fixed::ZERO);
+    for (list, again) in [(2usize, 2u64), (1, 1), (0, 1)] {
+        let first = [1u64, 2, 3][list];
+        for (i, post) in lists[list].iter().enumerate() {
+            lottery.push(((list, i), weight(value_of(post), first)));
+        }
+        loop {
+            let share = [low, mid, high][list];
+            if lottery.is_empty() || share <= 0 {
+                break;
+            }
+            let Some(key) = crate::ground::weighted_pick(&lottery, floor, rng) else {
+                break;
+            };
+            if let Some(pos) = lottery.iter().position(|(k, _)| *k == key) {
+                lottery.remove(pos);
+            }
+            let post = lists[key.0][key.1].clone();
+            let have = Fixed::from_int(post.troops + post.shield);
+            let x = crate::projects::ceil((post.want - have).div_int(3));
+            let y = crate::projects::ceil((post.want * (Fixed::ONE + margin) - have).div_int(3));
+            let n = y.min(share);
+            // `0x628560`.
+            let level = (0..2)
+                .find(|&l| crate::ground::formation_size(ground, 1, l) >= n)
+                .unwrap_or(2);
+            let mode = if post.level == 1 { 2 } else { 0 };
+            let Some(units) =
+                crate::ground::build_army_in(ground, &e.troop_pool, &skip, level, mode)
+            else {
+                break;
+            };
+            if units.is_empty() {
+                break;
+            }
+            let m = units.len() as i64;
+            skip.extend(&units);
+            out.push(Command::GarrisonTroops {
+                star: post.star,
+                orbit: post.orbit,
+                units,
+            });
+            match list {
+                2 => high -= m,
+                1 => mid -= m,
+                _ => low -= m,
+            }
+            if x - m >= 1 {
+                lists[key.0][key.1].troops += 3 * m;
+                lottery.push((key, weight(value_of(&post), again)));
+            } else if y - m < 0 {
+                let mut excess = m - y;
+                let planet = galaxy
+                    .systems
+                    .get(post.star.0 as usize)
+                    .and_then(|s| s.as_ref())
+                    .and_then(|s| s.planets.iter().find(|p| p.orbit == post.orbit));
+                let forces = planet.map_or(&[][..], |p| p.troops.as_slice());
+                for (i, f) in forces.iter().enumerate() {
+                    if excess <= 0 {
+                        break;
+                    }
+                    let size = f.units.len() as i64;
+                    if f.empire != me || size > excess {
+                        continue;
+                    }
+                    excess -= size;
+                    if !f.breaking && breaking.insert((post.star, post.orbit, i)) {
+                        out.push(Command::BreakUpForce {
+                            star: post.star,
+                            orbit: post.orbit,
+                            force: u16::try_from(i).unwrap_or(u16::MAX),
+                        });
+                    }
+                }
+            }
+            if list == 2 && high < 0 {
+                mid += high;
+                high = 0;
+            }
+            if list >= 1 && mid < 0 {
+                low += mid;
+                mid = 0;
+            }
+        }
+    }
+    out
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

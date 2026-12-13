@@ -438,6 +438,22 @@ impl GameState {
         // Random events come before the empires' turns (`0x6baba0`).
         self.random_events();
         self.expeditions();
+        // Forces marked by order 78 break up (the sectors' turns) before
+        // the empires' turns count their pools down.
+        let mut pools: Vec<(EmpireId, &mut Vec<Option<crate::ground::Trooper>>)> = self
+            .empires
+            .iter_mut()
+            .map(|e| (e.id, &mut e.troop_pool))
+            .collect();
+        for planet in self
+            .galaxy
+            .systems
+            .iter_mut()
+            .flatten()
+            .flat_map(|s| s.planets.iter_mut())
+        {
+            crate::ground::break_up_marked(&mut planet.troops, &mut pools);
+        }
         for e in self.empires.iter_mut().filter(|e| e.alive) {
             crate::ground::regroup_pool(&mut e.troop_pool);
         }
@@ -1245,7 +1261,8 @@ impl GameState {
                 | Command::FormTaskForceFor { .. }
                 | Command::FormTransport { .. }
                 | Command::Redesign { .. }
-                | Command::ForgetRefits,
+                | Command::ForgetRefits
+                | Command::BreakUpForce { .. },
             ) => Err(Rejection::NotAllowed),
             (
                 Issuer::Empire(id),
@@ -1371,8 +1388,11 @@ impl GameState {
                 let units = crate::ground::take_from_pool(&mut empire.troop_pool, units)
                     .map_err(Rejection::Invalid)?;
                 let tf = &mut self.fleets.task_forces[new.0 as usize];
-                tf.troops
-                    .push(crate::ground::GroundForce { empire: id, units });
+                tf.troops.push(crate::ground::GroundForce {
+                    empire: id,
+                    units,
+                    breaking: false,
+                });
                 tf.duty = Some(crate::fleet::Duty {
                     kind: *kind,
                     target: *target,
@@ -1945,7 +1965,29 @@ impl GameState {
                     .map_err(Rejection::Invalid)?;
                 self.fleets.task_forces[index]
                     .troops
-                    .push(crate::ground::GroundForce { empire: id, units });
+                    .push(crate::ground::GroundForce {
+                        empire: id,
+                        units,
+                        breaking: false,
+                    });
+                Ok(())
+            }
+            (Issuer::Empire(id), Command::BreakUpForce { star, orbit, force }) => {
+                let f = self
+                    .galaxy
+                    .systems
+                    .get_mut(star.0 as usize)
+                    .and_then(|s| s.as_mut())
+                    .and_then(|s| s.planets.iter_mut().find(|p| p.orbit == *orbit))
+                    .and_then(|p| p.troops.get_mut(usize::from(*force)))
+                    .filter(|f| f.empire == id)
+                    .ok_or_else(|| {
+                        Rejection::Invalid(format!(
+                            "no force {force} of yours at orbit {orbit} of star {}",
+                            star.0
+                        ))
+                    })?;
+                f.breaking = true;
                 Ok(())
             }
             (Issuer::Empire(id), Command::GarrisonTroops { star, orbit, units }) => {
@@ -1974,7 +2016,11 @@ impl GameState {
                     .and_then(|s| s.as_mut())
                     .and_then(|s| s.planets.iter_mut().find(|p| p.orbit == *orbit))
                     .ok_or(Rejection::NotAllowed)?;
-                let force = crate::ground::GroundForce { empire: id, units };
+                let force = crate::ground::GroundForce {
+                    empire: id,
+                    units,
+                    breaking: false,
+                };
                 crate::ground::place_force(planet, *star, force, &mut self.ground);
                 Ok(())
             }
