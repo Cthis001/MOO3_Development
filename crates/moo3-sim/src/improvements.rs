@@ -52,6 +52,27 @@ pub struct RegionFacts {
     pub areas: Areas,
     /// The region's modifiers (slot 42, `0x6c01c0`).
     pub mods: Modifiers,
+    /// The score's sums of `mods` by group, worked out at the first score
+    /// and kept, since a region is scored for every kind of area and
+    /// building. Leave it empty (`Default`) when making the facts.
+    pub sums: std::cell::OnceCell<GroupSums>,
+}
+
+/// What [`score`] reads from a region's modifiers: each group's add and
+/// multiply sums.
+pub type GroupSums = ([Fixed; 6], [Fixed; 6]);
+
+fn group_sums(mods: &Modifiers) -> GroupSums {
+    let mut add = [Fixed::ZERO; 6];
+    let mut mul = [Fixed::ONE; 6];
+    for (g, tags) in GROUPS.iter().enumerate() {
+        for t in tags.iter() {
+            let tag = Tag::new(t);
+            add[g] += mods.add(tag);
+            mul[g] = mul[g] * mods.mul(tag);
+        }
+    }
+    (add, mul)
 }
 
 /// The modifier tags the score sums, by group: industry, research,
@@ -96,15 +117,7 @@ pub fn score(w: &PlacementWeights, kind: AreaKind, f: &RegionFacts) -> Fixed {
     let mut s = Fixed::from_int(w.base);
     let food2 = f.food * f.food;
     let min2 = f.minerals * f.minerals;
-    let mut add = [Fixed::ZERO; 6];
-    let mut mul = [Fixed::ONE; 6];
-    for (g, tags) in GROUPS.iter().enumerate() {
-        for t in tags.iter() {
-            let tag = Tag::new(t);
-            add[g] += f.mods.add(tag);
-            mul[g] = mul[g] * f.mods.mul(tag);
-        }
-    }
+    let (add, mul) = *f.sums.get_or_init(|| group_sums(&f.mods));
     let ratio = if f.population > Fixed::ZERO {
         f.population
             .checked_div(f.max_population)
@@ -243,6 +256,7 @@ mod tests {
             unrest: Fixed::ZERO,
             areas: Areas::default(),
             mods: Modifiers::default(),
+            sums: Default::default(),
         }
     }
 

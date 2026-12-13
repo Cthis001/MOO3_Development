@@ -491,6 +491,7 @@ pub(crate) fn area_sites(
                 unrest: r.unrest,
                 areas: r.areas,
                 mods: m,
+                sums: Default::default(),
             }
         })
         .collect();

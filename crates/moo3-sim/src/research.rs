@@ -419,6 +419,21 @@ impl Research {
         })
     }
 
+    /// The ids of every application the empire knows: [`Self::knows`] for
+    /// many ids at once, without a pass over the applications for each.
+    pub fn known_ids<'a>(&self, rules: &'a ResearchRules) -> std::collections::BTreeSet<&'a str> {
+        rules
+            .applications
+            .iter()
+            .zip(&self.apps)
+            .filter(|(_, app)| {
+                app.project
+                    .is_some_and(|p| p.state == crate::projects::state::COMPLETE)
+            })
+            .map(|(a, _)| a.id.as_str())
+            .collect()
+    }
+
     /// The largest hull the empire can build (empire slot `0x384`,
     /// `0x6765f0`): 4, plus the `Hull_Bld` of every application it knows.
     pub fn max_hull(&self, rules: &ResearchRules) -> i64 {

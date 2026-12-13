@@ -18,7 +18,7 @@ use moo3_data::Install;
 use moo3_sim::{Controller, EmpireSetup, GalaxyConfig, GameState};
 
 const USAGE: &str =
-    "usage: moo3-headless [--seed N] [--turns N] [--stars N] [--galaxy NAME|KEY|list] [--lanes NAME|KEY|list] [--install DIR] [--verify] [--players N] [--load FILE] [--save FILE]";
+    "usage: moo3-headless [--seed N] [--turns N] [--stars N] [--galaxy NAME|KEY|list] [--lanes NAME|KEY|list] [--install DIR] [--verify] [--players N] [--load FILE] [--save FILE] [--time]";
 
 struct Args {
     seed: u64,
@@ -34,6 +34,8 @@ struct Args {
     /// Go on from a saved game (plan 7.1), and save the game at the end.
     load: Option<String>,
     save: Option<String>,
+    /// Print how long the turns took.
+    time: bool,
 }
 
 fn parse_args() -> Result<Args, String> {
@@ -48,6 +50,7 @@ fn parse_args() -> Result<Args, String> {
         players: None,
         load: None,
         save: None,
+        time: false,
     };
     let mut it = std::env::args().skip(1);
     while let Some(flag) = it.next() {
@@ -76,6 +79,7 @@ fn parse_args() -> Result<Args, String> {
             "--verify" => args.verify = true,
             "--load" => args.load = Some(value("--load")?),
             "--save" => args.save = Some(value("--save")?),
+            "--time" => args.time = true,
             "--players" => {
                 let n: u8 = value("--players")?
                     .parse()
@@ -228,8 +232,12 @@ fn main() -> ExitCode {
     // With --verify a second copy plays the same game, as a second machine
     // would, and the two are compared after every turn (plan 4.2).
     let mut twin = args.verify.then(|| state.clone());
+    // How long each turn took, to find slow ones (plan 7.3).
+    let mut times = Vec::new();
     for _ in 0..args.turns {
+        let started = std::time::Instant::now();
         let report = state.advance_turn();
+        times.push(started.elapsed());
         if let Some(r) = &mut record {
             r.record(&[], report.hash.full);
         }
@@ -251,6 +259,19 @@ fn main() -> ExitCode {
     }
     if args.verify {
         println!("verified: a second copy matched every turn");
+    }
+    if args.time && !times.is_empty() {
+        let total: std::time::Duration = times.iter().sum();
+        let ms = |d: std::time::Duration| d.as_secs_f64() * 1000.0;
+        let slowest = times.iter().max().copied().unwrap_or_default();
+        let last = &times[times.len().saturating_sub(10)..];
+        println!(
+            "turns took {:.1} ms on average, {:.1} ms at most, {:.1} ms on average over the last {}",
+            ms(total) / times.len() as f64,
+            ms(slowest),
+            ms(last.iter().sum()) / last.len() as f64,
+            last.len()
+        );
     }
     if let (Some(path), Some(r)) = (&args.save, &record) {
         if let Err(e) = std::fs::write(path, r.encode()) {
