@@ -1089,9 +1089,9 @@ pub const PLANET_NEXT: &str = "NxtPlntR";
 
 /// Panels of the planet screen the port does not fill yet, and the mask
 /// over its buttons.
-const PLANET_INFO_HIDDEN: [&str; 11] = [
-    "DEACnTmp", "BuildAIR", "PlntEnvr", "PlntClss", "PlntMtry", "PlntDemg", "PStrBtnR", "PStrcDst",
-    "PlntImgR", "RnmePltR", "BtnMaskR",
+const PLANET_INFO_HIDDEN: [&str; 10] = [
+    "DEACnTmp", "BuildAIR", "PlntEnvr", "PlntClss", "PlntMtry", "PlntDemg", "PStrcDst", "PlntImgR",
+    "RnmePltR", "BtnMaskR",
 ];
 
 /// A rating word from one of the planet screen's lists, or the number.
@@ -1206,6 +1206,134 @@ fn planet_economics(p: &moo3_sim::system::Planet, names: &Names, c: &mut ScreenC
     }
     c.tables.push(have);
     c.tables.push(planned);
+}
+
+/// The planet screen's PLANETARY INFRASTRUCTURE panel, where it goes
+/// (`PStrcDst`), and its parts.
+pub const STRUCTURES_PANEL: &str = "Planetary_structures_panel";
+pub const STRUCTURES_AT: &str = "PStrcDst";
+pub const STRUCTURES_CLOSE: &str = "ClseBtnR";
+pub const AREA_BOX: &str = "DEA2AddR";
+pub const ADD_TO_REGION: &str = "AddToReg";
+
+/// The economy area kind after (or before) `kind`, going round farm to
+/// spaceport (codes 1 to 8).
+pub fn next_area(kind: u8, back: bool) -> u8 {
+    let k = kind.clamp(1, 8) - 1;
+    if back {
+        (k + 7) % 8 + 1
+    } else {
+        (k + 1) % 8 + 1
+    }
+}
+
+/// What an economy area of `kind` costs the empire to build, as the
+/// order prices it (`mBuildAU`).
+fn area_cost(state: &GameState, e: &moo3_sim::Empire, kind: u8) -> Option<i64> {
+    let rules = state.races.as_deref()?;
+    let area = moo3_sim::economy::AreaKind::from_code(i64::from(kind))?;
+    let mods = rules
+        .race(e.race)
+        .map(|i| i.modifiers(&e.effects()))
+        .unwrap_or_default();
+    let tag = moo3_sim::modifiers::Tag::new("mBuildAU");
+    let item = moo3_sim::improvements::area_order(
+        &rules.dea.base_cost,
+        area,
+        mods.add(tag),
+        mods.mul(tag),
+    );
+    Some(item.cost)
+}
+
+/// The words for ecosystem density -2 (very sparse) to 2 (very dense).
+const ECOSYSTEMS: [&str; 5] = ["Very Sparse", "Sparse", "Average", "Dense", "Very Dense"];
+
+/// The PLANETARY INFRASTRUCTURE panel for the viewer's planet at `orbit`
+/// of `star`: its regions (ecosystem, people, areas), and the area kind
+/// `area` that ADD TO REGION would put in its improvement queue, with
+/// its cost.
+pub fn structures_content(
+    state: &GameState,
+    player: Option<EmpireId>,
+    names: &Names,
+    star: usize,
+    orbit: u8,
+    area: u8,
+) -> Option<ScreenContent> {
+    let e = shown_empire(state, player).and_then(|id| state.empire(id))?;
+    let p = state
+        .galaxy
+        .systems
+        .get(star)?
+        .as_ref()?
+        .planets
+        .iter()
+        .find(|p| p.orbit == orbit && p.owner == Some(e.id))?;
+    let kind = |code: u8| {
+        names
+            .area_kinds
+            .get(usize::from(code))
+            .cloned()
+            .unwrap_or_else(|| format!("Area {code}"))
+    };
+    let mut c = ScreenContent::default();
+    c.view.hide = ["StrucTmp", "ScrpBldR", "ItmBmpR"]
+        .map(String::from)
+        .to_vec();
+    let mut regions = Table::new("PlntBldg", &[0, 380, 530], &["REGION", "PEOPLE", "AREAS"]);
+    for (i, r) in p.body.regions.iter().enumerate() {
+        let eco = ECOSYSTEMS
+            .get(usize::try_from(i64::from(r.ecosystem) + 2).unwrap_or(2))
+            .copied()
+            .unwrap_or("Average");
+        let areas: Vec<String> = r.areas.0.iter().flatten().map(|a| kind(a.code())).collect();
+        regions.rows.push(vec![
+            format!("{} {eco}", i + 1),
+            format!("{:.1}", r.population.to_f64()),
+            if areas.is_empty() {
+                "-".into()
+            } else {
+                areas.join(", ")
+            },
+        ]);
+    }
+    c.tables.push(regions);
+    let t = &mut c.view.texts;
+    t.insert(AREA_BOX.into(), kind(area));
+    t.insert("ItmNameR".into(), kind(area));
+    // "Number of this item": how many the planet has.
+    let built = p
+        .body
+        .regions
+        .iter()
+        .flat_map(|r| r.areas.0.iter().flatten())
+        .filter(|a| a.code() == area)
+        .count();
+    t.insert("ItmQuanR".into(), built.to_string());
+    let planned = p
+        .improvement_queue
+        .iter()
+        .filter(|i| i.building.is_none() && u8::try_from(i.design).ok() == Some(area))
+        .count();
+    let cost = area_cost(state, e, area).unwrap_or_default();
+    t.insert(
+        "IDescLst".into(),
+        format!("Cost: {cost} AU. In the queue: {planned}."),
+    );
+    Some(c)
+}
+
+/// The order ADD TO REGION gives: an economy area of `kind` at the end of
+/// the planet's improvement queue (it goes to the region that suits it
+/// best when built).
+pub fn area_build_order(star: usize, orbit: u8, kind: u8) -> Option<Command> {
+    Some(Command::BuildArea {
+        star: moo3_core::StarId(u32::try_from(star).ok()?),
+        orbit,
+        kind,
+        at: u8::MAX,
+    })
 }
 
 /// The viewer's planet before or after the one at `at`, in the planets
@@ -2597,6 +2725,58 @@ mod tests {
         assert_eq!(
             step_planet(&state, me, at, true),
             Some((rows[n - 1].star, rows[n - 1].orbit))
+        );
+    }
+
+    #[test]
+    fn the_infrastructure_panel_adds_economy_areas() {
+        assert_eq!(next_area(1, false), 2);
+        assert_eq!(next_area(8, false), 1);
+        assert_eq!(next_area(1, true), 8);
+        let Some(mut state) = crate::orders::tests::real_game() else {
+            eprintln!("skipped: set MOO3_INSTALL_DIR to a Master of Orion 3 install to run");
+            return;
+        };
+        let me = EmpireId(1);
+        let rows = planet_rows(&state, me);
+        let (star, orbit) = (rows[0].star, rows[0].orbit);
+        let names = Names::default();
+        let c = structures_content(&state, Some(me), &names, star, orbit, 3).unwrap();
+        let planet = |state: &GameState| {
+            state.galaxy.systems[star]
+                .as_ref()
+                .unwrap()
+                .planets
+                .iter()
+                .find(|p| p.orbit == orbit)
+                .unwrap()
+                .clone()
+        };
+        assert_eq!(c.tables[0].rows.len(), planet(&state).body.regions.len());
+        assert_eq!(c.view.texts[AREA_BOX], "Area 3");
+        assert!(c.view.texts["IDescLst"].starts_with("Cost: "));
+        assert!(structures_content(&state, Some(EmpireId(2)), &names, star, orbit, 3).is_none());
+        let order = area_build_order(star, orbit, 3).unwrap();
+        let industry = |p: &moo3_sim::system::Planet| {
+            p.body
+                .regions
+                .iter()
+                .flat_map(|r| r.areas.0.iter().flatten())
+                .filter(|a| a.code() == 3)
+                .count()
+        };
+        let before = planet(&state);
+        let r = state.advance(&[moo3_sim::CommandBuffer {
+            issuer: moo3_sim::Issuer::Empire(me),
+            turn: state.turn,
+            commands: vec![order],
+        }]);
+        assert!(r.rejected.is_empty(), "{:?}", r.rejected);
+        // It joined the queue, or was built at once.
+        let after = planet(&state);
+        assert!(
+            after.improvement_queue.len() > before.improvement_queue.len()
+                || industry(&after) > industry(&before)
         );
     }
 

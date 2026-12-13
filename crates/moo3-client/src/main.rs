@@ -210,6 +210,9 @@ struct Hud {
     tech_matrix: bool,
     /// The planet the planet information screen shows.
     info_at: Option<(usize, u8)>,
+    /// Its PLANETARY INFRASTRUCTURE panel is open, offering this area kind.
+    info_structures: bool,
+    info_area: u8,
     tech_school: usize,
     /// The display strings, for the policies' descriptions.
     strings: Option<moo3_data::Strings>,
@@ -397,6 +400,8 @@ impl Hud {
             build_pick: None,
             tech_matrix: false,
             info_at: None,
+            info_structures: false,
+            info_area: 1,
             tech_school: 0,
             strings,
             fit: (1.0, [0.0, 0.0]),
@@ -550,6 +555,41 @@ impl Hud {
         Some((layout, at, content))
     }
 
+    /// The planet screen's PLANETARY INFRASTRUCTURE panel, where it goes,
+    /// and what it shows, while it is open.
+    fn structures_panel(
+        &self,
+        screen: &moo3_data::layout::Layout,
+        origin: [f32; 2],
+        state: &GameState,
+        player: Option<EmpireId>,
+    ) -> Option<(
+        &moo3_data::layout::Layout,
+        [f32; 2],
+        main_screen::ScreenContent,
+    )> {
+        if screen.name != main_screen::PLANET_INFO_SCREEN || !self.info_structures {
+            return None;
+        }
+        let (star, orbit) = self.info_at?;
+        let layout = self
+            .all
+            .get(&main_screen::STRUCTURES_PANEL.to_ascii_lowercase())?;
+        let at = moo3_client::screen::areas(screen, origin, &View::default())
+            .into_iter()
+            .find(|a| a.name == main_screen::STRUCTURES_AT)?
+            .at;
+        let content = main_screen::structures_content(
+            state,
+            player,
+            &self.names,
+            star,
+            orbit,
+            self.info_area,
+        )?;
+        Some((layout, at, content))
+    }
+
     fn policy_panel(
         &self,
         screen: &moo3_data::layout::Layout,
@@ -648,6 +688,41 @@ impl Hud {
                     return (true, order);
                 }
             }
+            // The planet screen's PLANETARY INFRASTRUCTURE panel lies over
+            // it, so it takes clicks first.
+            if let Some((panel, at, structures)) =
+                self.structures_panel(screen, origin, state, player)
+            {
+                let parts = moo3_client::screen::areas(panel, at, &structures.view);
+                let in_panel = parts.first().is_some_and(|a| a.contains(q));
+                let name = moo3_client::screen::hit(&parts, q).map(|a| a.name.clone());
+                match name.as_deref() {
+                    Some(main_screen::STRUCTURES_CLOSE) => {
+                        self.info_structures = false;
+                        return (true, None);
+                    }
+                    Some(main_screen::AREA_BOX) => {
+                        self.info_area = main_screen::next_area(self.info_area, right);
+                        return (true, None);
+                    }
+                    Some(main_screen::ADD_TO_REGION) => {
+                        let order = self.info_at.and_then(|(star, orbit)| {
+                            main_screen::area_build_order(star, orbit, self.info_area)
+                        });
+                        return (true, order);
+                    }
+                    _ => {}
+                }
+                if in_panel {
+                    return (true, None);
+                }
+            }
+            if screen.name == main_screen::PLANET_INFO_SCREEN
+                && opens.as_deref() == Some(main_screen::STRUCTURES_PANEL)
+            {
+                self.info_structures = true;
+                return (true, None);
+            }
             if screen.name == main_screen::FINANCE_TABS[0].1 {
                 if let Some((item, order)) =
                     self.budget_tab_click(screen, origin, q, state, player, queued)
@@ -730,6 +805,7 @@ impl Hud {
                             self.open = None;
                         } else {
                             self.info_at = Some((star, orbit));
+                            self.info_structures = false;
                             self.open = Some(main_screen::PLANET_INFO.to_owned());
                         }
                         return (true, None);
@@ -941,6 +1017,9 @@ impl Hud {
             out.extend(self.budget_pieces(screen, origin, state, player, queued, painter));
         }
         if let Some((panel, at, content)) = self.tech_panel(screen, origin, state, player, queued) {
+            out.extend(content_pictures(panel, at, &content, painter));
+        }
+        if let Some((panel, at, content)) = self.structures_panel(screen, origin, state, player) {
             out.extend(content_pictures(panel, at, &content, painter));
         }
         out
