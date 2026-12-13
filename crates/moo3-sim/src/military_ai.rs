@@ -1585,6 +1585,7 @@ pub fn garrison(state: &GameState, me: EmpireId, taken: &[u32], rng: &mut GameRn
     let effects = e.effects();
     let galaxy = &state.galaxy;
     let links = crate::settling::links(galaxy);
+    let values = crate::planet_value::Valuer::new(state);
     let tag = crate::modifiers::Tag::new;
     let margin = garrison_margin();
     let mut lists: [Vec<Post>; 3] = [Vec::new(), Vec::new(), Vec::new()];
@@ -1614,17 +1615,24 @@ pub fn garrison(state: &GameState, me: EmpireId, taken: &[u32], rng: &mut GameRn
             }
         }
     }
-    let ships_here = |star: usize| -> i64 {
-        state
-            .fleets
-            .ships
-            .iter()
-            .filter(|s| s.owner == me && !s.gone && s.star.0 as usize == star)
-            .filter_map(|s| e.designs.get(usize::from(s.design)))
+    // The hull sizes of the empire's orbital ships at each star, added up
+    // in one pass over the ships.
+    let mut orbital_hulls = std::collections::BTreeMap::<usize, i64>::new();
+    for s in state
+        .fleets
+        .ships
+        .iter()
+        .filter(|s| s.owner == me && !s.gone)
+    {
+        if let Some(d) = e
+            .designs
+            .get(usize::from(s.design))
             .filter(|d| d.kind == HullKind::Orbital)
-            .map(|d| d.hull_size)
-            .sum()
-    };
+        {
+            *orbital_hulls.entry(s.star.0 as usize).or_insert(0) += d.hull_size;
+        }
+    }
+    let ships_here = |star: usize| -> i64 { orbital_hulls.get(&star).copied().unwrap_or(0) };
     for (star, p) in planets {
         let mut mods = info.modifiers(&effects);
         mods.0.extend(p.event_effects.iter().copied());
@@ -1637,7 +1645,7 @@ pub fn garrison(state: &GameState, me: EmpireId, taken: &[u32], rng: &mut GameRn
         let troops = 3 * units;
         let shield = mods.add(tag("PltScAbi")).trunc() + ships_here(star) / 4;
         let defence = Fixed::from_int(troops + troops.min(shield));
-        let value = u64::from(crate::planet_value::planet_value(state, star, p).total());
+        let value = u64::from(values.value(star, p).total());
         let threat =
             exposure(galaxy, &links, star, me) * (value * p.body.regions.len() as u64 / 100);
         let threat = Fixed::from_int(i64::try_from(threat).unwrap_or(i64::MAX));
@@ -1674,7 +1682,7 @@ pub fn garrison(state: &GameState, me: EmpireId, taken: &[u32], rng: &mut GameRn
             .and_then(|s| s.as_ref())
             .and_then(|s| s.planets.iter().find(|p| p.orbit == post.orbit))
             .map_or(0, |p| {
-                u64::from(crate::planet_value::planet_value(state, post.star.0 as usize, p).total())
+                u64::from(values.value(post.star.0 as usize, p).total())
             })
     };
     // The shares.

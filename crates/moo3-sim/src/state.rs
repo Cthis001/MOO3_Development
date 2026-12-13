@@ -1330,6 +1330,7 @@ impl GameState {
         let effects: Vec<Vec<crate::modifiers::Entry>> =
             self.empires.iter().map(Empire::effects).collect();
         let mut facts: Vec<Vec<crate::labour::Facts>> = Vec::new();
+        let values = crate::planet_value::Valuer::new(self);
         for (star, system) in self.galaxy.systems.iter().enumerate() {
             let planets = system.iter().flat_map(|s| &s.planets);
             facts.push(
@@ -1342,9 +1343,7 @@ impl GameState {
                                 effects.get(e.id.0 as usize).map_or(&[], Vec::as_slice),
                                 p,
                             ),
-                            value: i64::from(
-                                crate::planet_value::planet_value(self, star, p).total(),
-                            ),
+                            value: i64::from(values.value(star, p).total()),
                         },
                         None => crate::labour::Facts::default(),
                     })

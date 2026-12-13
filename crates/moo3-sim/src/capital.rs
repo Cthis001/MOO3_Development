@@ -103,6 +103,7 @@ pub fn border(state: &GameState, star: StarId, empire: EmpireId) -> bool {
 
 fn candidate(
     state: &GameState,
+    values: &crate::planet_value::Valuer<'_>,
     empire: EmpireId,
     old: Option<StarId>,
     star: usize,
@@ -110,7 +111,7 @@ fn candidate(
     p: &Planet,
 ) -> Candidate {
     let s = StarId(star as u32);
-    let value = crate::planet_value::planet_value(state, star, p).total();
+    let value = values.value(star, p).total();
     let regions = &p.body.regions;
     Candidate {
         star: s,
@@ -146,11 +147,12 @@ pub fn moves(state: &GameState) -> Vec<(usize, StarId, u8)> {
             continue;
         }
         let mut list = Vec::new();
+        let values = crate::planet_value::Valuer::new(state);
         for (star, system) in state.galaxy.systems.iter().enumerate() {
             let Some(system) = system else { continue };
             let main = crate::ai::main_planet(system, e.id);
             for p in system.planets.iter().filter(|p| p.owner == Some(e.id)) {
-                list.push(candidate(state, e.id, e.home, star, main, p));
+                list.push(candidate(state, &values, e.id, e.home, star, main, p));
             }
         }
         if let Some((star, orbit)) = choose(&list) {
