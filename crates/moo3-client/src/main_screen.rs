@@ -236,6 +236,11 @@ pub const SCREEN_ORIGIN: [f32; 2] = [7.0, 26.0];
 pub struct Names {
     pub schools: std::collections::BTreeMap<String, String>,
     pub fields: std::collections::BTreeMap<String, String>,
+    /// The ledger's income and expense lines (string lists `BFINC` and
+    /// `BFEXP`), then its two totals (`BUDGINCT`, `BUDGEXPT`).
+    pub income_lines: Vec<String>,
+    pub expense_lines: Vec<String>,
+    pub totals: [String; 2],
 }
 
 impl Names {
@@ -251,7 +256,17 @@ impl Names {
                 .iter()
                 .map(|f| (f.type_id.clone(), f.name.clone()))
                 .collect(),
+            ..Names::default()
         }
+    }
+
+    /// Adds the words the screens take from the game's strings.
+    pub fn with_strings(mut self, strings: &moo3_data::Strings) -> Names {
+        let list = |name: &str| strings.list(name).map(<[String]>::to_vec);
+        self.income_lines = list("BFINC").unwrap_or_default();
+        self.expense_lines = list("BFEXP").unwrap_or_default();
+        self.totals = ["BUDGINCT", "BUDGEXPT"].map(|k| strings.get(k).unwrap_or(k).to_owned());
+        self
     }
 
     pub fn get(map: &std::collections::BTreeMap<String, String>, id: &str) -> String {
@@ -275,13 +290,7 @@ pub fn screen_content(
         return c;
     };
     match screen {
-        "BudgetScreen" => {
-            c.view.values.insert(
-                "TREASURY BALANCE AT BEGINNING OF CYCLE:  %value% AU".into(),
-                e.treasury.to_string(),
-            );
-            c.tables.push(income_ledger(state, e.id));
-        }
+        "BudgetScreen" => finance(state, e, names, &mut c),
         "ForeignOffice_screen_Matrix" => foreign_office(state, e.id, &mut c.view),
         "ShipDesignScreen" => c.tables.push(design_list(e)),
         "Personnel_Screen" => personnel(state, e, &mut c.view),
@@ -679,35 +688,78 @@ fn foreign_office(state: &GameState, me: EmpireId, view: &mut View) {
     }
 }
 
-/// The finance ledger's income side: what each of `empire`'s planets
-/// raised in tax last turn, then what trade agreements paid, then the
-/// total.
-pub fn income_ledger(state: &GameState, empire: EmpireId) -> Table {
-    let mut t = Table::new("budLIncR", &[40, 720], &["", ""]);
-    let mut total = 0;
-    for (star, system) in state.galaxy.systems.iter().enumerate() {
-        let Some(system) = system else { continue };
-        for (index, p) in system.planets.iter().enumerate() {
-            if p.owner == Some(empire) {
-                total += p.budget.income;
-                t.rows.push(vec![
-                    planet_name(state, star, index),
-                    p.budget.income.to_string(),
-                ]);
-            }
-        }
+/// The finance ledger's figures for `empire` (`0x420b50`, `0x420c40`):
+/// seven kinds of income and nine of expenses, by the lines of `BFINC`
+/// and `BFEXP`. What the port does not have yet (tribute, the economy's
+/// robots, scrapping, the budget's big items) is 0.
+pub fn ledger(state: &GameState, empire: EmpireId) -> ([i64; 7], [i64; 9]) {
+    let Some(e) = state.empire(empire) else {
+        return ([0; 7], [0; 9]);
+    };
+    let l = &e.ledger;
+    let income = [l.taxes, e.trade_income.max(0), l.senate_trade, 0, 0, 0, 0];
+    // Spy maintenance is the office's upkeep as it stands (office slot
+    // 30, `0x689bf0`).
+    let spies = match (&state.races, state.spies.office(empire)) {
+        (Some(rules), Some(office)) => office
+            .spies
+            .iter()
+            .flatten()
+            .map(|s| moo3_sim::spies::upkeep(&rules.spies, office, s))
+            .sum(),
+        _ => 0,
+    };
+    let tribute = (-e.trade_income).max(0);
+    let interest = (-l.debt_interest).max(0);
+    (income, [0, 0, spies, 0, 0, 0, tribute, 0, interest])
+}
+
+/// One side of the ledger: a row a line, then the total. A line below 0
+/// is left out, as the original does.
+fn ledger_table(rect: &'static str, lines: &[String], figures: &[i64], total: &str) -> Table {
+    let mut t = Table::new(rect, &[40, 720], &["", ""]);
+    for (i, &v) in figures.iter().enumerate().filter(|(_, v)| **v >= 0) {
+        let name = lines
+            .get(i)
+            .cloned()
+            .unwrap_or_else(|| format!("{}", i + 1));
+        t.rows.push(vec![name, v.to_string()]);
     }
-    let trade = state
-        .empires
-        .get(empire.0 as usize)
-        .map_or(0, |e| e.trade_income);
-    if trade != 0 {
-        total += trade;
-        t.rows
-            .push(vec!["Trade agreements".into(), trade.to_string()]);
-    }
-    t.rows.push(vec!["Total".into(), total.to_string()]);
+    let sum: i64 = figures.iter().filter(|v| **v >= 0).sum();
+    t.rows.push(vec![total.to_owned(), sum.to_string()]);
     t
+}
+
+/// The finance screen's two ledgers and its four balances (`0x422b30`).
+fn finance(state: &GameState, e: &moo3_sim::empire::Empire, names: &Names, c: &mut ScreenContent) {
+    let (income, expenses) = ledger(state, e.id);
+    let total_in: i64 = income.iter().filter(|v| **v >= 0).sum();
+    let total_out: i64 = expenses.iter().filter(|v| **v >= 0).sum();
+    let start = e.ledger.start_treasury;
+    let end = start + total_in - total_out;
+    for (template, v) in [
+        ("TREASURY BALANCE AT BEGINNING OF CYCLE:  %value% AU", start),
+        ("TREASURY BALANCE AT END OF CYCLE:  %value% AU", end),
+        ("NET SURPLUS/DEFICIT THIS CYCLE:  %value% AU", end - start),
+        (
+            "AVAILABLE BALANCE FOR THIS CYCLE:  %value% AU",
+            start + total_in,
+        ),
+    ] {
+        c.view.values.insert(template.into(), v.to_string());
+    }
+    c.tables.push(ledger_table(
+        "budLIncR",
+        &names.income_lines,
+        &income,
+        &names.totals[0],
+    ));
+    c.tables.push(ledger_table(
+        "budLExpR",
+        &names.expense_lines,
+        &expenses,
+        &names.totals[1],
+    ));
 }
 
 /// The planets `empire` owns, by star and orbit.
@@ -840,9 +892,6 @@ mod tests {
                 planets: vec![planet(2, Some(me)), planet(3, None), planet(5, Some(me))],
             }),
         ];
-        let ledger = income_ledger(&state, me);
-        let names: Vec<_> = ledger.rows.iter().map(|r| r[0].as_str()).collect();
-        assert_eq!(names, ["Star 1 I", "Star 1 III", "Total"]);
         let rows = planet_rows(&state, me);
         assert_eq!(rows.len(), 2);
         assert_eq!(
@@ -898,6 +947,45 @@ mod tests {
                 .tables
                 .is_empty()
         );
+    }
+
+    #[test]
+    fn the_ledger_lines_and_balances() {
+        use moo3_sim::{Controller, EmpireSetup, GalaxyConfig};
+        let setups: Vec<_> = (0..2)
+            .map(|i| EmpireSetup {
+                name: format!("E{i}"),
+                controller: Controller::Ai,
+                start: Default::default(),
+                race: i,
+            })
+            .collect();
+        let mut state = GameState::with_empires(9, &GalaxyConfig::default(), &setups);
+        let me = state.empires[0].id;
+        state.empires[0].ledger.taxes = 30;
+        state.empires[0].ledger.start_treasury = 100;
+        state.empires[0].trade_income = -4;
+        let (income, expenses) = ledger(&state, me);
+        assert_eq!(income, [30, 0, 0, 0, 0, 0, 0]);
+        assert_eq!(expenses[6], 4, "a trade deficit is tribute paid");
+        let names = Names {
+            income_lines: vec!["Gold".into(), "Silver".into()],
+            totals: ["In".into(), "Out".into()],
+            ..Names::default()
+        };
+        let finance = screen_content("BudgetScreen", &state, Some(me), &names, &[]);
+        let rows: Vec<_> = finance.tables[0]
+            .rows
+            .iter()
+            .map(|r| r[0].as_str())
+            .collect();
+        assert_eq!(rows, ["Gold", "Silver", "3", "4", "5", "6", "7", "In"]);
+        assert_eq!(finance.tables[0].rows[7][1], "30");
+        assert_eq!(finance.tables[1].rows[9], ["Out", "4"]);
+        let v = &finance.view.values;
+        assert_eq!(v["TREASURY BALANCE AT END OF CYCLE:  %value% AU"], "126");
+        assert_eq!(v["NET SURPLUS/DEFICIT THIS CYCLE:  %value% AU"], "26");
+        assert_eq!(v["AVAILABLE BALANCE FOR THIS CYCLE:  %value% AU"], "130");
     }
 
     #[test]

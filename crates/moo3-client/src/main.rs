@@ -350,6 +350,15 @@ impl Hud {
             }
             l
         };
+        let strings = install.and_then(|i| i.strings("English").ok());
+        let mut names = install
+            .and_then(|i| i.rules().ok())
+            .and_then(|r| moo3_data::rules::tech::load(&r).ok())
+            .map(|t| main_screen::Names::from_tech(&t))
+            .unwrap_or_default();
+        if let Some(s) = &strings {
+            names = names.with_strings(s);
+        }
         Hud {
             assets,
             fonts: HashMap::new(),
@@ -365,13 +374,9 @@ impl Hud {
             sitrep: Vec::new(),
             policy: None,
             government_pick: None,
-            strings: install.and_then(|i| i.strings("English").ok()),
+            strings,
             fit: (1.0, [0.0, 0.0]),
-            names: install
-                .and_then(|i| i.rules().ok())
-                .and_then(|r| moo3_data::rules::tech::load(&r).ok())
-                .map(|t| main_screen::Names::from_tech(&t))
-                .unwrap_or_default(),
+            names,
         }
     }
 

@@ -235,6 +235,7 @@ impl GameState {
                 other_series: false,
                 treasury: 0,
                 trade_income: 0,
+                ledger: Default::default(),
                 research: 0,
                 tech: Default::default(),
                 designs: Vec::new(),
@@ -553,6 +554,15 @@ impl GameState {
                 // Then its main turn starts by counting the turns since
                 // its government changed (slot 44, `+0x94`).
                 e.government_turns = e.government_turns.saturating_add(1);
+                // It keeps the treasury it starts with (`+0x148`) for the
+                // ledger, and the interest on it when in debt (slot 302,
+                // the first thing slot 77 does).
+                e.ledger.start_treasury = e.treasury;
+                e.ledger.debt_interest = if e.treasury < 0 {
+                    (Fixed::from_int(e.treasury) * crate::spending::debt_rate()).round()
+                } else {
+                    0
+                };
             }
             for (star, system) in self.galaxy.systems.iter_mut().enumerate() {
                 for p in system.iter_mut().flat_map(|s| &mut s.planets) {
@@ -619,6 +629,7 @@ impl GameState {
                     crate::ground::return_to_pool(&mut e.troop_pool, unit);
                 }
                 e.treasury = e.treasury.saturating_add(i.taxes);
+                e.ledger.taxes = i.taxes;
                 e.research = i.research.max(0);
                 // The turn's points flow into the fields along the split
                 // made when orders were applied (`0x55cf00`): the AI's
@@ -996,6 +1007,7 @@ impl GameState {
         for d in dues {
             if let Some(e) = self.empire_mut(d.empire) {
                 e.treasury = e.treasury.saturating_add(d.au);
+                e.ledger.senate_trade = d.au;
                 e.research = e.research.saturating_add(d.research);
             }
         }
@@ -1053,6 +1065,8 @@ impl GameState {
             let spent = crate::spies::budget(&rules.spies, &mods, office, id, &mut rng);
             let e = &mut self.empires[i];
             e.treasury = e.treasury - budget - spent;
+            // Slot 78 then clears the senate's trade (`+0x338`).
+            e.ledger.senate_trade = 0;
         }
     }
 

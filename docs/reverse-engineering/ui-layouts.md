@@ -107,6 +107,49 @@ series (a right click steps back), and Change sends order 47. Colonization,
 zoning and the forced labour radio are not in the sim and only show their
 choices.
 
+## Finance ledger
+
+The ledger tab (`0x422b30`) fills `budLIncR` with the seven income lines
+(`0x420ff0`, names from the string list `BFINC`) and `budLExpR` with the
+nine expense lines (`0x421070`, `BFEXP`), each a row (`budLedIE`) with
+the line's name and figure, then a total row (`BUDGINCT`, `BUDGEXPT`). A
+line whose figure is below 0 is left out. The figures (`0x420b50`,
+`0x420c40`; empire vtable `0x926958`, the slot labels two lower):
+
+| Income | From |
+|---|---|
+| Imperial tax revenue | `+0x30`, the planets' taxes this turn |
+| Inter-civilization trade | `+0x334`, trade agreements, when above 0 |
+| Orion Senate trade | `+0x338`, the senate's dues |
+| Tribute received | `+0x33c` |
+| Economic FLU production | the economy's forced labour (`+0x5d8`, its `+0x7c`) |
+| Scrapped items | `+0x3bc` plus `+0x3c0` |
+| Gifts from planets | `+0x330` |
+
+| Expense | From |
+|---|---|
+| Military maintenance | budget item 9 (empire `+0xb8 + 4n`, slot `0x454`) |
+| Military grants | item 1 |
+| Spy maintenance | the intelligence office's upkeep, every spy's (office slot 30, `0x689bf0`) |
+| Additional research | item 2 |
+| Grants to planets | item 0 |
+| Unrest | item 3 |
+| Tribute paid | `-+0x334` when below 0, plus item 7 |
+| Robotic FLU maintenance | `+0x2c4` |
+| Interest on debt | `-+0x328` when below 0 (slot 302, never paid) |
+
+The balances: beginning of cycle is `+0x148`, the treasury the empire's
+turn started with; end of cycle is that plus the income less the
+expenses; the surplus is their difference; available is the beginning
+plus the income. The update after the orders (slot 78, `0x6777c0`) pays
+items 8, 2, 7, 4, 5, 1 and 9 out of the treasury, adds `+0x334`, then
+clears `+0x334`, `+0x338` and `+0x32c`.
+
+The port keeps the figures it has nowhere else in `Empire.ledger`
+(starting treasury, taxes, senate trade, debt interest; not hashed). The
+budget's big items other than intelligence (item 8), tribute, scrapping
+and the economy's robots are not in the sim yet, so their lines show 0.
+
 ## Not done
 
 * What the rect's other own fields, the transform's three `u16` and most

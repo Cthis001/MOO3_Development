@@ -247,7 +247,17 @@ fn homeworlds_placed_growing_producing_and_taxed() {
     }
     // The research ministry splits last turn's points.
     let last: Vec<i64> = s.empires.iter().map(|e| e.research).collect();
+    let treasuries: Vec<i64> = s.empires.iter().map(|e| e.treasury).collect();
     s.advance_turn();
+    // The ledger keeps the treasury each empire's turn started with and
+    // the taxes it took.
+    for (e, before) in s.empires.iter().zip(&treasuries).skip(1) {
+        assert!(e.ledger.taxes > 0);
+        // The update after the orders only pays out of it (no trade
+        // without contact).
+        assert!(e.ledger.start_treasury <= *before + e.trade_income.max(0));
+        assert_eq!(e.ledger.debt_interest == 0, e.ledger.start_treasury >= 0);
+    }
     let races = s.races.clone().unwrap();
     let race = races.race(0).unwrap();
     for e in &s.empires[1..] {

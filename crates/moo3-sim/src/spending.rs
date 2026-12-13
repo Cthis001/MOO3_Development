@@ -86,7 +86,7 @@ pub fn debt_rate() -> Fixed {
 /// for the players they apply to. Untimed games, the only kind the port
 /// plays, have none. The empire's own figure (slot 302, `0x67b290`: its
 /// treasury at the start of the turn times the same rate) only feeds the
-/// expense reports and is not ported.
+/// expense reports: `Empire.ledger.debt_interest`.
 pub fn pay_interest(b: &mut Budget) -> i64 {
     if b.balance >= 0 {
         return 0;

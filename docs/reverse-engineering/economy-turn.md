@@ -640,6 +640,6 @@ negative number such as `-3` to `-4`. `Fixed::round` now does exactly
 this.
 
 **In the port**: `spending::pay_interest` after every planet's turn
-(`homeworld::grow`), and `spending::debt_rate`. Not ported: the timed
-adjustments (the port plays untimed games) and the empire's report
-figure.
+(`homeworld::grow`), and `spending::debt_rate`. The empire's report
+figure is `Empire.ledger.debt_interest`, for the finance ledger. Not
+ported: the timed adjustments (the port plays untimed games).
