@@ -238,6 +238,35 @@ impl moo3_client::screen::Painter for InstallPainter<'_> {
 }
 
 /// Rows of text in columns across `area`, the first row as headings.
+/// A screen's layout with its texts filled and its tables drawn.
+fn content_pictures(
+    layout: &moo3_data::layout::Layout,
+    origin: [f32; 2],
+    content: &main_screen::ScreenContent,
+    painter: &mut InstallPainter<'_>,
+) -> Vec<Placed> {
+    let mut out = lay_out(layout, origin, &content.view, painter);
+    let areas = moo3_client::screen::areas(layout, origin, &View::default());
+    for t in &content.tables {
+        if let Some(area) = areas.iter().find(|a| a.name == t.rect) {
+            out.extend(table(painter, area, t));
+        }
+    }
+    out
+}
+
+/// Where the system panel's layout goes so that its root lands on
+/// `SYSTEM_PANEL_AT`.
+fn system_panel_origin(layout: &moo3_data::layout::Layout) -> [f32; 2] {
+    let root = layout
+        .roots()
+        .next()
+        .and_then(|r| r.position())
+        .unwrap_or([0.0, 0.0]);
+    let at = main_screen::SYSTEM_PANEL_AT;
+    [at[0] - root[0], at[1] - root[1]]
+}
+
 fn table(
     painter: &mut InstallPainter<'_>,
     area: &moo3_client::screen::Area,
@@ -428,14 +457,28 @@ impl Hud {
         let Some((screen, origin, content)) = self.open_content(state, player, queued) else {
             return out;
         };
-        out.extend(lay_out(screen, origin, &content.view, painter));
-        let areas = moo3_client::screen::areas(screen, origin, &View::default());
-        for t in &content.tables {
-            if let Some(area) = areas.iter().find(|a| a.name == t.rect) {
-                out.extend(table(painter, area, t));
-            }
-        }
+        out.extend(content_pictures(screen, origin, &content, painter));
         out
+    }
+
+    /// The selected star's panel, when no screen covers the map.
+    fn system_panel(
+        &self,
+        state: &GameState,
+        player: Option<EmpireId>,
+        painter: &mut InstallPainter<'_>,
+    ) -> Vec<Placed> {
+        let (Some(star), None) = (self.selected, &self.open) else {
+            return Vec::new();
+        };
+        let Some(layout) = self
+            .all
+            .get(&main_screen::SYSTEM_PANEL.to_ascii_lowercase())
+        else {
+            return Vec::new();
+        };
+        let content = main_screen::system_content(state, star.0 as usize, player);
+        content_pictures(layout, system_panel_origin(layout), &content, painter)
     }
 
     /// The pictures for a window `window` pixels big.
@@ -502,6 +545,7 @@ impl Hud {
             };
             let mut out = lay_out(&layout, [0.0, 0.0], &view, &mut painter);
             if self.main {
+                out.extend(self.system_panel(state, player, &mut painter));
                 out.extend(self.open_screen(state, player, queued, &mut painter));
             }
             transform(&mut out, scale, at);
