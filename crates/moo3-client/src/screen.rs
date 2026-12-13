@@ -193,6 +193,72 @@ fn place(
     }
 }
 
+/// A rect of a laid-out layout, where it ended up.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Area {
+    pub name: String,
+    pub at: [f32; 2],
+    pub size: [f32; 2],
+    /// The layout a click opens (`SMRTAPTR`).
+    pub opens: Option<String>,
+    /// Whether a click does something (a callback, button or link hook).
+    pub clickable: bool,
+}
+
+impl Area {
+    pub fn contains(&self, p: [f32; 2]) -> bool {
+        p[0] >= self.at[0]
+            && p[1] >= self.at[1]
+            && p[0] < self.at[0] + self.size[0]
+            && p[1] < self.at[1] + self.size[1]
+    }
+}
+
+/// Hooks that make a rect react to clicks.
+const CLICKABLE: &[&str] = &["SMRTAPTR", "CALBKATO", "CALBKI32", "SMVALBTN", "TMADJBTN"];
+
+fn collect(layout: &Layout, rect: &Node, origin: [f32; 2], view: &View, out: &mut Vec<Area>) {
+    let name = rect.name.text();
+    if !name.is_empty() && view.hide.contains(&name) {
+        return;
+    }
+    let pos = rect.position().unwrap_or_default();
+    let at = [origin[0] + pos[0], origin[1] + pos[1]];
+    let mut area = Area {
+        name,
+        at,
+        size: rect.size().unwrap_or_default(),
+        opens: None,
+        clickable: false,
+    };
+    for hook in layout.hooks(rect) {
+        let class = hook.class.text();
+        if class == "SMRTAPTR" {
+            area.opens = picture_name(hook).map(str::to_owned);
+        }
+        area.clickable |= CLICKABLE.contains(&class.as_str());
+    }
+    out.push(area);
+    for child in layout.children(rect) {
+        collect(layout, child, at, view, out);
+    }
+}
+
+/// Every rect of a layout, in drawing order, with its top-left rect at
+/// `origin`.
+pub fn areas(layout: &Layout, origin: [f32; 2], view: &View) -> Vec<Area> {
+    let mut out = Vec::new();
+    for root in layout.roots() {
+        collect(layout, root, origin, view, &mut out);
+    }
+    out
+}
+
+/// The clickable rect on top at `p`.
+pub fn hit(areas: &[Area], p: [f32; 2]) -> Option<&Area> {
+    areas.iter().rev().find(|a| a.clickable && a.contains(p))
+}
+
 /// Moves and scales laid-out pictures: `scale` times bigger, from `origin`.
 pub fn transform(placed: &mut [Placed], scale: f32, origin: [f32; 2]) {
     for p in placed {
@@ -328,6 +394,33 @@ mod tests {
         assert_eq!(placed[1].at, [123.0, 84.0]);
         assert_eq!(placed[2].at, [123.0, 100.0]);
         assert_eq!(placed[2].size, [15.0, 16.0]);
+    }
+
+    #[test]
+    fn areas_know_where_they_are_and_what_they_open() {
+        let mut layout = panel("OK", 0xa2);
+        layout.nodes.push(Node {
+            id: 30,
+            class: tag("SMRTAPTR"),
+            name: tag(""),
+            kind: Kind::Hook,
+            values: vec![
+                Value::U32(2),
+                Value::U32(20),
+                Value::U32(0),
+                Value::Str("Other".into()),
+            ],
+        });
+        layout.nodes[3].values[2] = Value::U32(30);
+        let areas = areas(&layout, [0.0, 0.0], &View::default());
+        assert_eq!(areas.len(), 2);
+        assert_eq!((areas[1].at, areas[1].size), ([120.0, 80.0], [60.0, 40.0]));
+        assert_eq!(areas[1].opens.as_deref(), Some("Other"));
+        assert_eq!(
+            hit(&areas, [130.0, 90.0]).map(|a| a.name.as_str()),
+            Some("Label")
+        );
+        assert!(hit(&areas, [110.0, 60.0]).is_none());
     }
 
     #[test]
