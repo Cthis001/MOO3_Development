@@ -189,6 +189,20 @@ fn school_slider(queued: &[Command], school: &str, now: u8) -> u8 {
         .unwrap_or(now)
 }
 
+/// A field's slider as the player last queued it.
+fn field_slider(queued: &[Command], field: &str, now: u8) -> u8 {
+    queued
+        .iter()
+        .rev()
+        .find_map(|c| match c {
+            Command::SetFieldSlider {
+                field: f, slider, ..
+            } if f == field => Some(*slider),
+            _ => None,
+        })
+        .unwrap_or(now)
+}
+
 impl Table {
     pub fn new(rect: &'static str, columns: &[u16], headings: &[&str]) -> Table {
         Table {
@@ -319,7 +333,11 @@ pub fn screen_content(
             let rules = state.races.as_ref().map(|r| &r.research);
             let mut schools =
                 Table::new("SchoolsR", &[0, 330, 540], &["SCHOOL", "FUNDING", "POINTS"]);
-            let mut fields = Table::new("RItmsRct", &[0, 620, 800], &["FIELD", "LEVEL", "%"]);
+            let mut fields = Table::new(
+                "RItmsRct",
+                &[0, 590, 800, 910],
+                &["FIELD", "FUND", "LV", "%"],
+            );
             if let Some(rules) = rules {
                 for (rule, s) in rules.schools.iter().zip(&e.tech.schools) {
                     let to = school_slider(queued, &rule.id, s.slider);
@@ -349,11 +367,30 @@ pub fn screen_content(
                     } else {
                         0
                     };
+                    // The list is narrow: a queued change shows as the new
+                    // share, marked.
+                    let to = field_slider(queued, &rule.id, f.slider);
+                    let funding = if to == f.slider {
+                        format!("{to}%")
+                    } else {
+                        format!("{to}%*")
+                    };
                     fields.rows.push(vec![
                         Names::get(&names.fields, &rule.id),
+                        funding,
                         f.level.to_string(),
                         done.to_string(),
                     ]);
+                    // Order 58: the field's share within its school.
+                    let set = |slider: u8| Command::SetFieldSlider {
+                        field: rule.id.clone(),
+                        slider,
+                        raw: false,
+                    };
+                    fields.clicks.push((
+                        set(to.saturating_add(SLIDER_STEP).min(100)),
+                        set(to.saturating_sub(SLIDER_STEP)),
+                    ));
                 }
             }
             c.tables.push(schools);
@@ -1018,6 +1055,14 @@ mod tests {
         let q = [set("EN", 30), set("BS", 10), set("EN", 35)];
         assert_eq!(school_slider(&q, "EN", 17), 35);
         assert_eq!(school_slider(&q, "MC", 17), 17);
+        let field = |field: &str, slider| Command::SetFieldSlider {
+            field: field.into(),
+            slider,
+            raw: false,
+        };
+        let q = [field("Phys", 40), set("Phys", 10), field("Phys", 45)];
+        assert_eq!(field_slider(&q, "Phys", 20), 45);
+        assert_eq!(field_slider(&q, "Chem", 20), 20);
     }
 
     #[test]
