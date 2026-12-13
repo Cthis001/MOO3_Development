@@ -446,3 +446,30 @@ fn a_game_through_a_relay() {
     assert!(host.admit(room.next_player().unwrap()).is_err());
     assert!(matches!(modded.join().unwrap(), Err(NetError::Refused(_))));
 }
+
+#[test]
+fn ready_says_whether_a_message_waits_without_reading_it() {
+    let mut host = Host::bind("127.0.0.1:0", versions()).unwrap();
+    let addr = host.local_addr().unwrap();
+    let client = thread::spawn(move || {
+        let mut c = Connection::connect(addr).unwrap();
+        c.hello(&versions(), "Ann").unwrap();
+        c
+    });
+    let (mut conn, _, _) = host.accept().unwrap();
+    let mut c = client.join().unwrap();
+    assert!(!conn.ready(std::time::Duration::from_millis(20)).unwrap());
+    c.send(&Message::Chat {
+        to: Recipients::All,
+        text: "hello".into(),
+    })
+    .unwrap();
+    assert!(conn.ready(std::time::Duration::from_secs(5)).unwrap());
+    // Asking again reads nothing.
+    assert!(conn.ready(std::time::Duration::from_millis(1)).unwrap());
+    assert!(matches!(conn.recv().unwrap(), Message::Chat { text, .. } if text == "hello"));
+    drop(c);
+    // A closed connection is ready, for recv to report it.
+    assert!(conn.ready(std::time::Duration::from_secs(5)).unwrap());
+    assert!(conn.recv().is_err());
+}

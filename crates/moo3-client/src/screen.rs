@@ -47,7 +47,14 @@ pub struct TextStyle {
     /// the rect has room for two lines and its text to itself.
     pub wrap: bool,
     pub inset: f32,
+    /// The colour, where it is not the screens' light text: the dark
+    /// words typed into a white text box.
+    pub colour: Option<[u8; 3]>,
 }
+
+/// The colour of words typed into a text box (`SRTXTEDT`): the boxes are
+/// white, and their colour field is 0.
+pub const TYPED_TEXT: [u8; 3] = [12, 14, 24];
 
 impl TextStyle {
     pub fn of(hook: &Node) -> Option<TextStyle> {
@@ -97,6 +104,7 @@ impl TextStyle {
             valign,
             wrap: flags & 0x10 != 0,
             inset,
+            colour: None,
         })
     }
 }
@@ -141,6 +149,8 @@ pub struct View {
     /// Rects (by name) whose only text sits at the top, where the game
     /// draws a title over a panel.
     pub top: Vec<String>,
+    /// Rects (by name) whose words are dark: titles on white bars.
+    pub dark: Vec<String>,
 }
 
 /// A radio group's buttons (`SMVALBTN` rects) in name order.
@@ -274,6 +284,14 @@ fn place_text(
             .count()
             .max(1);
         lines.truncate(keep);
+    } else if size[0] > 0.0 {
+        // So is one line wider than its rect, down to the same size.
+        let mut smaller = style.clone();
+        let wide = |lines: &[Image]| lines.iter().any(|i| i.width as f32 / k > size[0]);
+        while wide(&lines) && smaller.size > style.size * 0.7 {
+            smaller.size *= 0.9;
+            lines = text_lines(size, words, &smaller, paint);
+        }
     }
     let total: f32 = lines.iter().map(|i| i.height as f32 / k).sum();
     let mut y = match style.valign {
@@ -401,6 +419,9 @@ fn place(
             let Some(mut style) = TextStyle::of(hook) else {
                 continue;
             };
+            if class == "SRTXTEDT" || view.dark.contains(&name) {
+                style.colour = Some(TYPED_TEXT);
+            }
             if shared {
                 // Several texts in one rect stack by their flags, a line each.
                 style.wrap = false;
@@ -417,10 +438,13 @@ fn place(
             };
             // A rect named like others is told apart by its place.
             let placed = format!("{name}@{},{}{suffix}", pos[0], pos[1]);
-            // Unnamed rects can also go by their parent: `parent/@x,y`.
+            // Unnamed rects can also go by their parent: `parent/@x,y`,
+            // or `parent@x,y/@x,y` where parents share a name.
+            let bare = parent.split('@').next().unwrap_or(parent);
             let text = view
                 .texts
                 .get(&format!("{parent}/{placed}"))
+                .or_else(|| view.texts.get(&format!("{bare}/{placed}")))
                 .or_else(|| view.texts.get(&placed))
                 .or_else(|| view.texts.get(&format!("{name}{suffix}")));
             let words = match text {
@@ -443,8 +467,9 @@ fn place(
             }
         }
     }
+    let full = format!("{name}@{},{}", pos[0], pos[1]);
     for child in layout.children(rect) {
-        place(layout, (child, &name), at, view, paint, out);
+        place(layout, (child, &full), at, view, paint, out);
     }
 }
 
@@ -731,6 +756,48 @@ mod tests {
         let placed = lay_out(&panel(words, 0x94), [0.0, 0.0], &View::default(), &mut Fake);
         assert_eq!(placed.len(), 4);
         assert!(placed[1..].iter().all(|p| p.size[1] == 12.0));
+    }
+
+    #[test]
+    fn a_line_too_wide_for_its_rect_is_drawn_smaller() {
+        // The fake font is 5 wide a letter whatever its size: 14 letters
+        // never fit the 60-wide rect, so the line stops at 70% of 16.
+        let wide = lay_out(
+            &panel("aaaaaaaaaaaaaa", 0xa2),
+            [0.0; 2],
+            &View::default(),
+            &mut Fake,
+        );
+        assert_eq!(wide[1].size[1], 10.0);
+        let fits = lay_out(&panel("aaaa", 0xa2), [0.0; 2], &View::default(), &mut Fake);
+        assert_eq!(fits[1].size[1], 16.0);
+    }
+
+    #[test]
+    fn typed_words_are_dark() {
+        let mut l = panel("", 0xa2);
+        if let Some(h) = l
+            .nodes
+            .iter_mut()
+            .find(|n| n.kind == Kind::Hook && n.id == 20)
+        {
+            h.class = tag("SRTXTEDT");
+        }
+        let mut view = View::default();
+        view.texts.insert("Label".into(), "typed".into());
+        struct Colours(Vec<Option<[u8; 3]>>);
+        impl Painter for Colours {
+            fn picture(&mut self, _: &str) -> Option<Image> {
+                None
+            }
+            fn text(&mut self, _: &str, style: &TextStyle) -> Option<Image> {
+                self.0.push(style.colour);
+                Some(Image::new(5, 5))
+            }
+        }
+        let mut c = Colours(Vec::new());
+        lay_out(&l, [0.0; 2], &view, &mut c);
+        assert_eq!(c.0, [Some(TYPED_TEXT)]);
     }
 
     #[test]

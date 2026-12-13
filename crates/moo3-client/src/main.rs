@@ -45,7 +45,7 @@ use winit::keyboard::{Key, NamedKey};
 use winit::window::{Window, WindowId};
 
 const USAGE: &str =
-    "usage: moo3-client [--seed N] [--stars N] [--galaxy KEY] [--install DIR] [--play] [--turns N] [--layout NAME] [--open SCREEN] [--click X,Y[,right]] [--screenshot FILE] [--host [ADDRESS:]PORT [--players N] | --join ADDRESS] [--name NAME] [--mute] [--no-movies]";
+    "usage: moo3-client [--seed N] [--stars N] [--galaxy KEY] [--install DIR] [--play] [--turns N] [--layout NAME] [--open SCREEN] [--click X,Y[,right]] [--screenshot FILE] [--host [ADDRESS:]PORT [--players N] | --join ADDRESS] [--name NAME] [--mute] [--no-movies] [--multiplayer]";
 
 struct Args {
     seed: u64,
@@ -70,6 +70,8 @@ struct Args {
     mute: bool,
     /// Skip the original's movies.
     no_movies: bool,
+    /// Open the MULTI-PLAYER SETUP screen.
+    multiplayer: bool,
 }
 
 fn parse_args() -> Result<Args, String> {
@@ -90,6 +92,7 @@ fn parse_args() -> Result<Args, String> {
         name: "Player".into(),
         mute: false,
         no_movies: false,
+        multiplayer: false,
     };
     let mut it = std::env::args().skip(1);
     while let Some(flag) = it.next() {
@@ -129,6 +132,7 @@ fn parse_args() -> Result<Args, String> {
             "--name" => args.name = value("--name")?,
             "--mute" => args.mute = true,
             "--no-movies" => args.no_movies = true,
+            "--multiplayer" => args.multiplayer = true,
             "--layout" => args.layout = Some(value("--layout")?),
             "--open" => args.open = Some(value("--open")?),
             "--click" => {
@@ -160,6 +164,30 @@ fn parse_args() -> Result<Args, String> {
 /// The galaxy to build: one of the original's shapes when `galaxy` names
 /// one (empty or `None` is the built-in test galaxy), with `stars` if
 /// given.
+/// What the handshake compares: the same program and the same rule
+/// files, or the host refuses.
+fn versions(install: Option<&moo3_data::Install>) -> moo3_net::Versions {
+    let rules = install
+        .and_then(|i| std::fs::read(i.spreadsheets_mob()).ok())
+        .unwrap_or_default();
+    moo3_net::Versions {
+        protocol: moo3_net::PROTOCOL,
+        build: moo3_net::build_id(concat!("moo3-client ", env!("CARGO_PKG_VERSION"))),
+        data: moo3_net::data_id([("Spreadsheets.mob", &rules[..])]),
+    }
+}
+
+/// The game a network start describes, as every machine builds it.
+fn network_state(
+    joined: &moo3_client::net::Joined,
+    install: Option<&str>,
+) -> Result<(GameState, EmpireId), String> {
+    let s = &joined.start.settings;
+    let config = game_config(Some(&s.galaxy), s.stars, install)?;
+    let state = GameState::with_empires(joined.start.seed, &config, &joined.start.empires);
+    Ok((state, EmpireId(u32::from(joined.empire))))
+}
+
 fn game_config(
     galaxy: Option<&str>,
     stars: Option<u32>,
@@ -183,15 +211,7 @@ fn network_game(
     install: Option<&moo3_data::Install>,
 ) -> Result<(GameState, moo3_core::EmpireId, moo3_client::net::NetTurns), String> {
     use moo3_client::net;
-    // The same program and the same rule files, or the host refuses.
-    let rules = install
-        .and_then(|i| std::fs::read(i.spreadsheets_mob()).ok())
-        .unwrap_or_default();
-    let versions = moo3_net::Versions {
-        protocol: moo3_net::PROTOCOL,
-        build: moo3_net::build_id(concat!("moo3-client ", env!("CARGO_PKG_VERSION"))),
-        data: moo3_net::data_id([("Spreadsheets.mob", &rules[..])]),
-    };
+    let versions = versions(install);
     let joined = match (&args.host, &args.join) {
         (Some(at), _) => {
             // A bare port listens on every network.
@@ -224,10 +244,7 @@ fn network_game(
         }
         (None, None) => return Err("neither --host nor --join".into()),
     };
-    let s = &joined.start.settings;
-    let config = game_config(Some(&s.galaxy), s.stars, args.install.as_deref())?;
-    let state = GameState::with_empires(joined.start.seed, &config, &joined.start.empires);
-    let me = moo3_core::EmpireId(u32::from(joined.empire));
+    let (state, me) = network_state(&joined, args.install.as_deref())?;
     println!(
         "the game starts: you play {}",
         state.empire(me).map_or("?", |e| e.name.as_str())
@@ -299,6 +316,10 @@ struct Hud {
     end_turn: bool,
     /// A network turn is out: the waiting screen covers everything.
     waiting: bool,
+    /// The MULTI-PLAYER SETUP screen, while it is up, and what its clicks
+    /// asked for.
+    setup: Option<moo3_client::setup::Setup>,
+    setup_actions: Vec<moo3_client::setup::Action>,
     /// The space battles the player fought last turn, its side first,
     /// shown until a click or Escape.
     combat: Vec<moo3_sim::battle::BattleRecord>,
@@ -393,7 +414,8 @@ impl moo3_client::screen::Painter for InstallPainter<'_> {
         // Sizes are points; the original draws at 96 pixels an inch.
         let px = style.size * 4.0 / 3.0 * self.scale;
         let font = self.font(&file)?;
-        Some(Image::from_text(font, px, line, [235, 235, 220]))
+        let colour = style.colour.unwrap_or([235, 235, 220]);
+        Some(Image::from_text(font, px, line, colour))
     }
 
     fn scale(&self) -> f32 {
@@ -456,6 +478,12 @@ fn table(
             valign: Align::Centre,
             wrap: false,
             inset: 0.0,
+            // The setup screen's lists sit on pale panels.
+            colour: matches!(
+                t.rect,
+                moo3_client::setup::MESSAGES | moo3_client::setup::GAMES
+            )
+            .then_some(moo3_client::screen::TYPED_TEXT),
         };
         for (cell, col) in row.iter().zip(&t.columns) {
             if let Some(image) = painter.text(cell, &style) {
@@ -522,6 +550,8 @@ impl Hud {
             selected: None,
             end_turn: false,
             waiting: false,
+            setup: None,
+            setup_actions: Vec::new(),
             combat: Vec::new(),
             menu: false,
             confirm_exit: false,
@@ -550,6 +580,147 @@ impl Hud {
             fit: (1.0, [0.0, 0.0]),
             names,
         }
+    }
+
+    /// The setup screen's scale and corner in the window (it is 800 x 600).
+    fn setup_fit(window: [f32; 2]) -> (f32, [f32; 2]) {
+        let s = (window[0] / 800.0).min(window[1] / 600.0).max(0.01);
+        (
+            s,
+            [(window[0] - 800.0 * s) / 2.0, (window[1] - 600.0 * s) / 2.0],
+        )
+    }
+
+    /// The setup screen's layouts: the screen and its top-right panel,
+    /// with where the panel goes.
+    fn setup_layouts(
+        &self,
+    ) -> Option<(
+        moo3_data::layout::Layout,
+        moo3_data::layout::Layout,
+        [f32; 2],
+        moo3_client::setup::Panel,
+    )> {
+        use moo3_client::setup;
+        let s = self.setup.as_ref()?;
+        let screen = self.all.get(&setup::LAYOUT.to_ascii_lowercase())?.clone();
+        let (name, _) = s.panel_content();
+        let panel = self.all.get(&name.to_ascii_lowercase())?.clone();
+        let at = moo3_client::screen::areas(&screen, [0.0, 0.0], &View::default())
+            .into_iter()
+            .find(|a| a.name == setup::PANEL_AT)?
+            .at;
+        Some((screen, panel, at, s.panel))
+    }
+
+    fn setup_pictures(&mut self, window: [f32; 2]) -> Vec<Placed> {
+        let (scale, at) = Hud::setup_fit(window);
+        self.fit = (scale, at);
+        let (Some((screen, panel, panel_at, _)), Some(setup)) =
+            (self.setup_layouts(), self.setup.clone())
+        else {
+            return Vec::new();
+        };
+        let Some(mut assets) = self.assets.take() else {
+            return Vec::new();
+        };
+        let mut fonts = std::mem::take(&mut self.fonts);
+        let mut painter = InstallPainter {
+            assets: &mut assets,
+            fonts: &mut fonts,
+            scale,
+        };
+        let content = setup.content();
+        let mut out = content_pictures(&screen, [0.0, 0.0], &content, &mut painter);
+        let (_, view) = setup.panel_content();
+        out.extend(lay_out(&panel, panel_at, &view, &mut painter));
+        // The panel's title goes above it, level with CONNECTION.
+        let title = panel.roots().next().and_then(|r| {
+            panel
+                .hooks(r)
+                .iter()
+                .find(|h| h.class.text() == "SRTEXT")
+                .and_then(|h| TextStyle::of(h))
+        });
+        if let Some(style) = title {
+            use moo3_client::screen::Painter;
+            let words = style
+                .key
+                .as_deref()
+                .and_then(|k| painter.words(k))
+                .unwrap_or_else(|| style.words.clone());
+            if let Some(image) = painter.text(&words, &style) {
+                let size = [image.width as f32 / scale, image.height as f32 / scale];
+                out.push(Placed {
+                    image,
+                    at: [panel_at[0] + 4.0, panel_at[1] - size[1] - 4.0],
+                    size,
+                });
+            }
+        }
+        transform(&mut out, scale, at);
+        self.assets = Some(assets);
+        self.fonts = fonts;
+        out
+    }
+
+    /// A click on the setup screen: what it asks for waits in
+    /// `setup_actions` for the app.
+    fn setup_click(&mut self, p: [f32; 2]) {
+        use moo3_client::screen::{areas, hit};
+        use moo3_client::setup::Field;
+        let (scale, at) = self.fit;
+        let q = [(p[0] - at[0]) / scale, (p[1] - at[1]) / scale];
+        let Some((screen, panel, panel_at, which)) = self.setup_layouts() else {
+            return;
+        };
+        let Some(setup) = self.setup.as_mut() else {
+            return;
+        };
+        let (_, view) = setup.panel_content();
+        let parts = areas(&panel, panel_at, &view);
+        let action = if let Some(a) = hit(&parts, q) {
+            setup.click(&a.name, &a.label, Some(which))
+        } else if let Some(field) = parts
+            .iter()
+            .rev()
+            .filter(|a| a.contains(q))
+            .find_map(|a| setup.panel_field([a.at[0] - panel_at[0], a.at[1] - panel_at[1]]))
+        {
+            setup.focus_on(field);
+            None
+        } else {
+            let content = setup.content();
+            let parts = areas(&screen, [0.0, 0.0], &content.view);
+            let boxes = ["0", "1", "2", "3", "ChatMsgR"];
+            if let Some(a) = hit(&parts, q) {
+                setup.click(&a.name, &a.label, None)
+            } else if let Some(a) = parts
+                .iter()
+                .rev()
+                .find(|a| a.contains(q) && boxes.contains(&a.name.as_str()))
+            {
+                setup.click(&a.name, "", None)
+            } else {
+                let games = content
+                    .tables
+                    .iter()
+                    .find(|t| t.rect == moo3_client::setup::GAMES);
+                let area = parts
+                    .iter()
+                    .find(|a| a.name == moo3_client::setup::GAMES && a.contains(q));
+                if let (Some(t), Some(a)) = (games, area) {
+                    if let Some(row) = t.row_at(a.at[1], q[1]) {
+                        setup.pick_game(row);
+                    }
+                }
+                if setup.focus.is_none() {
+                    setup.focus_on(Field::Chat);
+                }
+                None
+            }
+        };
+        self.setup_actions.extend(action);
     }
 
     /// Ends the session's turn and keeps what changed for the sitrep.
@@ -852,6 +1023,10 @@ impl Hud {
         player: Option<EmpireId>,
         queued: &[Command],
     ) -> (bool, Option<Command>) {
+        if self.setup.is_some() {
+            self.setup_click(p);
+            return (true, None);
+        }
         let Some(layout) = self.layout.as_ref().filter(|_| self.main) else {
             return (false, None);
         };
@@ -1700,6 +1875,9 @@ impl Hud {
         camera: &Camera,
     ) -> Vec<Placed> {
         let window = camera.viewport;
+        if self.setup.is_some() {
+            return self.setup_pictures(window);
+        }
         if let (Some(layout), Some(mut assets)) = (self.layout.clone(), self.assets.take()) {
             let view = if self.main {
                 main_screen::view(state, player)
@@ -1753,6 +1931,15 @@ impl Hud {
     }
 }
 
+/// What the setup screen hosts with: the install (for the handshake and
+/// the galaxy), the galaxy settings, the seed and where to listen.
+struct HostPlan {
+    install: Option<String>,
+    settings: moo3_net::Settings,
+    seed: u64,
+    at: String,
+}
+
 struct App {
     session: Session,
     /// The speakers, once the window is open (`None` when muted or with
@@ -1774,6 +1961,12 @@ struct App {
     movie_picture: Option<Image>,
     /// The turns of a network game, played on their own thread.
     net: Option<moo3_client::net::NetTurns>,
+    /// The lobby being hosted or joined from the setup screen, and the
+    /// LAN beacon answering for a hosted game.
+    lobby: Option<moo3_client::net::LobbyTask>,
+    beacon: Option<moo3_net::discovery::BeaconHandle>,
+    /// What a hosted game is made with, and where it listens.
+    host: HostPlan,
     hud: Hud,
     camera: Camera,
     scene: Scene,
@@ -1947,6 +2140,181 @@ impl App {
         ));
     }
 
+    /// Carry out what the setup screen's clicks and keys asked for.
+    fn setup_actions(&mut self, event_loop: &ActiveEventLoop) {
+        use moo3_client::net::{host_lobby, join_lobby, LobbyOrder};
+        use moo3_client::setup::{Action, Connect, Listed};
+        let actions = std::mem::take(&mut self.hud.setup_actions);
+        for action in actions {
+            let install = self
+                .host
+                .install
+                .as_deref()
+                .map(moo3_data::Install::open)
+                .and_then(Result::ok)
+                .or_else(|| moo3_data::Install::from_env().and_then(Result::ok));
+            let Some(setup) = self.hud.setup.as_mut() else {
+                return;
+            };
+            match action {
+                Action::Create { name, game } => {
+                    match std::net::TcpListener::bind(self.host.at.as_str()) {
+                        Ok(listener) => {
+                            let lan = setup.connect == Connect::Lan;
+                            let info = lan.then(|| {
+                                std::sync::Arc::new(std::sync::Mutex::new(moo3_net::GameInfo {
+                                    protocol: moo3_net::PROTOCOL,
+                                    port: listener.local_addr().map_or(0, |a| a.port()),
+                                    name: game.clone(),
+                                    players: 1,
+                                    seats: (moo3_sim::empire::MAX_EMPIRES - 1) as u8,
+                                    started: false,
+                                }))
+                            });
+                            if let Some(info) = &info {
+                                match moo3_net::Beacon::bind(("0.0.0.0", moo3_net::DEFAULT_PORT)) {
+                                    Ok(b) => self.beacon = Some(b.spawn(info.clone())),
+                                    Err(e) => {
+                                        setup.say(format!("LAN players cannot find this game: {e}"))
+                                    }
+                                }
+                            }
+                            setup.say(format!(
+                                "Hosting {game} on {}. Press LAUNCH when everyone has joined.",
+                                self.host.at
+                            ));
+                            setup.hosting = true;
+                            self.lobby = Some(host_lobby(
+                                listener,
+                                versions(install.as_ref()),
+                                self.host.settings.clone(),
+                                self.host.seed,
+                                name,
+                                info,
+                            ));
+                        }
+                        Err(e) => setup.say(format!("Cannot host on {}: {e}", self.host.at)),
+                    }
+                }
+                Action::Launch => {
+                    if let Some(l) = &self.lobby {
+                        l.order(LobbyOrder::Launch);
+                    }
+                }
+                Action::Join { address, name } => {
+                    setup.say(format!("Joining {address} ..."));
+                    setup.joining = true;
+                    self.lobby = Some(join_lobby(address, versions(install.as_ref()), name));
+                }
+                Action::Refresh => {
+                    let found = moo3_net::discover(
+                        moo3_net::DEFAULT_PORT,
+                        std::time::Duration::from_millis(400),
+                    )
+                    .unwrap_or_default();
+                    setup.games = found
+                        .into_iter()
+                        .filter(|f| !f.info.started)
+                        .map(|f| Listed {
+                            name: f.info.name,
+                            address: f.addr.to_string(),
+                            players: format!("{} of {}", f.info.players, f.info.seats),
+                        })
+                        .collect();
+                    setup.picked = None;
+                    setup.say(format!(
+                        "Found {} game(s) on the network.",
+                        setup.games.len()
+                    ));
+                }
+                Action::Say(text) => match &self.lobby {
+                    Some(l) => l.order(LobbyOrder::Say(text)),
+                    None => setup.say("Create or join a game to chat."),
+                },
+                Action::Back => {
+                    if self.lobby.take().is_some() {
+                        self.beacon = None;
+                        setup.hosting = false;
+                        setup.joining = false;
+                        setup.say("Left the game.");
+                    } else {
+                        event_loop.exit();
+                        return;
+                    }
+                }
+            }
+        }
+        self.refresh();
+    }
+
+    /// News from the lobby; once the game starts, the setup screen gives
+    /// way to it.
+    fn poll_lobby(&mut self, event_loop: &ActiveEventLoop) {
+        use moo3_client::net::LobbyEvent;
+        let Some(lobby) = &self.lobby else {
+            return;
+        };
+        let events = lobby.poll();
+        let mut changed = false;
+        for e in events {
+            changed = true;
+            match e {
+                LobbyEvent::Line(l) => {
+                    if let Some(s) = &mut self.hud.setup {
+                        s.say(l);
+                    }
+                }
+                LobbyEvent::Failed(why) => {
+                    self.lobby = None;
+                    self.beacon = None;
+                    if let Some(s) = &mut self.hud.setup {
+                        s.hosting = false;
+                        s.joining = false;
+                        s.say(why);
+                    }
+                    break;
+                }
+                LobbyEvent::Started(joined) => {
+                    self.lobby = None;
+                    self.beacon = None;
+                    match network_state(&joined, self.host.install.as_deref()) {
+                        Ok((state, me)) => {
+                            let install = self
+                                .host
+                                .install
+                                .as_deref()
+                                .map(moo3_data::Install::open)
+                                .and_then(Result::ok)
+                                .or_else(|| moo3_data::Install::from_env().and_then(Result::ok));
+                            self.hud = Hud::load(install.as_ref(), me.0, None);
+                            self.session = Session::new(state, Some(me));
+                            self.net = Some(moo3_client::net::NetTurns::spawn(
+                                joined.role,
+                                joined.empire,
+                            ));
+                            self.scene = Scene::build_for(&self.session.state, Some(me));
+                            self.fit();
+                        }
+                        Err(e) => {
+                            if let Some(s) = &mut self.hud.setup {
+                                s.say(format!("The game could not start: {e}"));
+                            }
+                        }
+                    }
+                    break;
+                }
+            }
+        }
+        if changed {
+            self.refresh();
+        }
+        if self.lobby.is_some() {
+            event_loop.set_control_flow(winit::event_loop::ControlFlow::WaitUntil(
+                std::time::Instant::now() + std::time::Duration::from_millis(50),
+            ));
+        }
+    }
+
     /// End the turn: here, or over the network, where the waiting screen
     /// shows until everyone has played it.
     fn end_turn(&mut self) {
@@ -2021,6 +2389,7 @@ impl App {
 impl ApplicationHandler for App {
     fn about_to_wait(&mut self, event_loop: &ActiveEventLoop) {
         self.poll_net(event_loop);
+        self.poll_lobby(event_loop);
         self.poll_movie(event_loop);
     }
 
@@ -2124,6 +2493,12 @@ impl ApplicationHandler for App {
                         a.play(audio::CLICK);
                     }
                 }
+                if self.hud.setup.is_some() {
+                    if pressed {
+                        self.setup_actions(event_loop);
+                    }
+                    return;
+                }
                 let left = button == MouseButton::Left;
                 if std::mem::take(&mut self.hud.end_turn) {
                     self.end_turn();
@@ -2175,6 +2550,30 @@ impl ApplicationHandler for App {
                 self.camera.zoom_at(self.cursor, 1.15_f32.powf(steps));
                 self.moved_map();
             }
+            WindowEvent::KeyboardInput { event, .. }
+                if self.hud.setup.is_some() && event.state == ElementState::Pressed =>
+            {
+                use moo3_client::setup::{Action, Key as K};
+                let key = match &event.logical_key {
+                    Key::Named(NamedKey::Escape) => None,
+                    Key::Named(NamedKey::Backspace) => Some(K::Backspace),
+                    Key::Named(NamedKey::Delete) => Some(K::Delete),
+                    Key::Named(NamedKey::ArrowLeft) => Some(K::Left),
+                    Key::Named(NamedKey::ArrowRight) => Some(K::Right),
+                    Key::Named(NamedKey::Home) => Some(K::Home),
+                    Key::Named(NamedKey::End) => Some(K::End),
+                    Key::Named(NamedKey::Tab) => Some(K::Tab),
+                    Key::Named(NamedKey::Enter) => Some(K::Enter),
+                    _ => event.text.as_ref().map(|t| K::Text(t.to_string())),
+                };
+                let action = match (&key, self.hud.setup.as_mut()) {
+                    (None, _) => Some(Action::Back),
+                    (Some(k), Some(s)) => s.key(k),
+                    _ => None,
+                };
+                self.hud.setup_actions.extend(action);
+                self.setup_actions(event_loop);
+            }
             WindowEvent::KeyboardInput { event, .. } if event.state == ElementState::Pressed => {
                 match event.logical_key {
                     Key::Named(NamedKey::Enter | NamedKey::Space) => self.end_turn(),
@@ -2220,7 +2619,7 @@ fn main() -> ExitCode {
         Some(dir) => moo3_data::Install::open(dir).ok(),
         None => moo3_data::Install::from_env().and_then(Result::ok),
     };
-    let networked = args.host.is_some() || args.join.is_some();
+    let networked = !args.multiplayer && (args.host.is_some() || args.join.is_some());
     let (state, player, net) = if networked {
         match network_game(&args, install.as_ref()) {
             Ok((state, me, turns)) => (state, Some(me), Some(turns)),
@@ -2264,6 +2663,9 @@ fn main() -> ExitCode {
         args.layout.as_deref(),
     );
     hud.open = args.open.clone();
+    if args.multiplayer {
+        hud.setup = Some(moo3_client::setup::Setup::new(&args.name));
+    }
     let mut session = Session::new(state, player);
     let mut net = net;
     for _ in 0..args.turns {
@@ -2358,6 +2760,25 @@ fn main() -> ExitCode {
         movie: None,
         movie_picture: None,
         net,
+        lobby: None,
+        beacon: None,
+        host: HostPlan {
+            install: args.install.clone(),
+            settings: moo3_net::Settings {
+                galaxy: args.galaxy.clone().unwrap_or_default(),
+                lanes: None,
+                stars: args.stars,
+                difficulty: 2,
+            },
+            seed: args.seed,
+            at: args.host.clone().map_or_else(
+                || format!("0.0.0.0:{}", moo3_net::DEFAULT_PORT),
+                |h| match h.parse::<u16>() {
+                    Ok(port) => format!("0.0.0.0:{port}"),
+                    Err(_) => h,
+                },
+            ),
+        },
         hud,
         camera: Camera::new([1280.0, 800.0]),
         scene: Scene::default(),

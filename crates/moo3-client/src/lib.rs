@@ -20,6 +20,7 @@ pub mod orders;
 pub mod scene;
 pub mod screen;
 pub mod session;
+pub mod setup;
 pub mod sitrep;
 
 pub use assets::Assets;

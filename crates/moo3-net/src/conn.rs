@@ -110,6 +110,30 @@ impl Connection {
         Ok(())
     }
 
+    /// Whether something has arrived to `recv`, waiting up to `wait`
+    /// (at least a millisecond). Nothing is read, so a message is never
+    /// cut in two by a timeout. A closed connection counts as ready, for
+    /// `recv` to report it.
+    pub fn ready(&self, wait: Duration) -> Result<bool, NetError> {
+        self.stream
+            .set_read_timeout(Some(wait.max(Duration::from_millis(1))))?;
+        let mut b = [0u8; 1];
+        let r = match self.stream.peek(&mut b) {
+            Ok(_) => Ok(true),
+            Err(e)
+                if matches!(
+                    e.kind(),
+                    std::io::ErrorKind::WouldBlock | std::io::ErrorKind::TimedOut
+                ) =>
+            {
+                Ok(false)
+            }
+            Err(e) => Err(e.into()),
+        };
+        self.stream.set_read_timeout(None)?;
+        r
+    }
+
     pub fn send(&mut self, m: &Message) -> Result<(), NetError> {
         frame::write(&mut self.stream, m)
     }

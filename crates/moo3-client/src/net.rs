@@ -94,6 +94,275 @@ pub fn join_game(mut conn: Connection, versions: &Versions, name: &str) -> Resul
     }
 }
 
+/// What a lobby thread tells the window.
+pub enum LobbyEvent {
+    /// A status or chat line to show.
+    Line(String),
+    /// The game starts.
+    Started(Joined),
+    /// The lobby ended, saying why.
+    Failed(String),
+}
+
+/// What the window tells a lobby thread.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum LobbyOrder {
+    /// The host starts the game with whoever has joined.
+    Launch,
+    /// A chat line from this machine's player.
+    Say(String),
+}
+
+/// A lobby running on its own thread: hosting, or joined and waiting for
+/// the host to start. Dropping it leaves the lobby.
+pub struct LobbyTask {
+    orders: Sender<LobbyOrder>,
+    events: Receiver<LobbyEvent>,
+}
+
+impl LobbyTask {
+    pub fn order(&self, o: LobbyOrder) {
+        let _ = self.orders.send(o);
+    }
+
+    /// Everything the thread has said since last asked.
+    pub fn poll(&self) -> Vec<LobbyEvent> {
+        let mut out = Vec::new();
+        loop {
+            match self.events.try_recv() {
+                Ok(e) => out.push(e),
+                Err(TryRecvError::Empty) => break,
+                Err(TryRecvError::Disconnected) => {
+                    out.push(LobbyEvent::Failed("the lobby stopped".into()));
+                    break;
+                }
+            }
+        }
+        out
+    }
+}
+
+/// How often the lobby threads look for news.
+const LOBBY_TICK: std::time::Duration = std::time::Duration::from_millis(25);
+
+fn seat(i: usize) -> LobbyChoice {
+    LobbyChoice {
+        seat: Some(i as u8),
+        race: i as u8,
+        start: StartPreference::Either,
+        ready: true,
+    }
+}
+
+/// Host a game on `listener`: players are seated as they come (up to the
+/// game's eight empires), chat lines are passed on to everyone, and
+/// [`LobbyOrder::Launch`] starts the game. `info`, when given, is kept
+/// up to date for a LAN beacon to answer with.
+pub fn host_lobby(
+    listener: std::net::TcpListener,
+    versions: Versions,
+    settings: Settings,
+    seed: u64,
+    name: String,
+    info: Option<std::sync::Arc<std::sync::Mutex<moo3_net::GameInfo>>>,
+) -> LobbyTask {
+    let (orders, inbox) = channel();
+    let (outbox, events) = channel();
+    thread::spawn(move || {
+        let out = outbox;
+        let fail = |e: String| {
+            let _ = out.send(LobbyEvent::Failed(e));
+        };
+        if let Err(e) = listener.set_nonblocking(true) {
+            return fail(e.to_string());
+        }
+        let mut host = Host::unlistening(versions);
+        let seats = moo3_sim::empire::MAX_EMPIRES - 1;
+        let mut lobby = Lobby::new(settings, seats);
+        if let Err(e) = lobby.choose(moo3_net::lobby::HOST, &name, &seat(0)) {
+            return fail(e);
+        }
+        let mut guests: Vec<(Connection, u8, String)> = Vec::new();
+        let set_players = |n: usize| {
+            if let Some(info) = &info {
+                if let Ok(mut i) = info.lock() {
+                    i.players = n as u8;
+                }
+            }
+        };
+        set_players(1);
+        loop {
+            let mut lines = Vec::new();
+            match inbox.try_recv() {
+                Ok(LobbyOrder::Launch) if guests.is_empty() => {
+                    lines.push("Nobody has joined yet.".to_owned());
+                }
+                Ok(LobbyOrder::Launch) => {
+                    let started = lobby
+                        .start(seed, |c| format!("client {c}"))
+                        .and_then(|start| {
+                            let mut seats = Vec::new();
+                            for (mut conn, client, _) in guests.drain(..) {
+                                conn.send(&Message::StartGame(start.clone())).map_err(net)?;
+                                seats.push(moo3_net::turn::Seat {
+                                    conn,
+                                    empire: empire_of(&start, client)?,
+                                });
+                            }
+                            Ok(Joined {
+                                empire: empire_of(&start, moo3_net::lobby::HOST)?,
+                                start,
+                                role: Role::Host(seats),
+                            })
+                        });
+                    let _ = out.send(match started {
+                        Ok(j) => LobbyEvent::Started(j),
+                        Err(e) => LobbyEvent::Failed(e),
+                    });
+                    return;
+                }
+                Ok(LobbyOrder::Say(text)) => lines.push(format!("{name}: {text}")),
+                Err(TryRecvError::Disconnected) => return,
+                Err(TryRecvError::Empty) => {}
+            }
+            match listener.accept() {
+                Ok((stream, _)) => {
+                    let admitted = stream
+                        .set_nonblocking(false)
+                        .map_err(|e| e.to_string())
+                        .and_then(|_| Connection::from_stream(stream).map_err(net))
+                        .and_then(|conn| host.admit(conn).map_err(net));
+                    match admitted {
+                        Ok((conn, client, who)) => {
+                            let free = lobby
+                                .state
+                                .slots
+                                .iter()
+                                .position(|s| s.seat == moo3_net::Seat::Open);
+                            match free.map(|i| lobby.choose(client, &who, &seat(i))) {
+                                Some(Ok(())) => {
+                                    lines.push(format!("{who} joined."));
+                                    guests.push((conn, client, who));
+                                    set_players(guests.len() + 1);
+                                }
+                                _ => {
+                                    let mut conn = conn;
+                                    let _ = conn.send(&Message::Refused {
+                                        reason: "the game is full".into(),
+                                    });
+                                }
+                            }
+                        }
+                        Err(e) => lines.push(format!("A player could not join: {e}")),
+                    }
+                }
+                Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => {}
+                Err(e) => return fail(e.to_string()),
+            }
+            let mut left = Vec::new();
+            for (i, (conn, _, who)) in guests.iter_mut().enumerate() {
+                if !conn.ready(std::time::Duration::ZERO).unwrap_or(true) {
+                    continue;
+                }
+                match conn.recv() {
+                    Ok(Message::Chat { text, .. }) => lines.push(format!("{who}: {text}")),
+                    Ok(_) => {}
+                    Err(_) => left.push(i),
+                }
+            }
+            for i in left.into_iter().rev() {
+                let (_, client, who) = guests.remove(i);
+                lobby.leave(client);
+                set_players(guests.len() + 1);
+                lines.push(format!("{who} left."));
+            }
+            for line in lines {
+                for (conn, _, _) in &mut guests {
+                    let _ = conn.send(&Message::Chat {
+                        to: moo3_net::Recipients::All,
+                        text: line.clone(),
+                    });
+                }
+                if out.send(LobbyEvent::Line(line)).is_err() {
+                    return;
+                }
+            }
+            thread::sleep(LOBBY_TICK);
+        }
+    });
+    LobbyTask { orders, events }
+}
+
+/// Join the game at `to` as `name`, and wait in its lobby for the host to
+/// start it, passing chat both ways.
+pub fn join_lobby(to: String, versions: Versions, name: String) -> LobbyTask {
+    let (orders, inbox) = channel();
+    let (out, events) = channel();
+    thread::spawn(move || {
+        let mut conn = match moo3_net::parse_address(&to)
+            .map_err(|e| e.to_string())
+            .and_then(|a| Connection::connect(a).map_err(net))
+        {
+            Ok(c) => c,
+            Err(e) => {
+                let _ = out.send(LobbyEvent::Failed(format!("cannot reach {to}: {e}")));
+                return;
+            }
+        };
+        let client = match conn.hello(&versions, &name) {
+            Ok(c) => c,
+            Err(e) => {
+                let _ = out.send(LobbyEvent::Failed(net(e)));
+                return;
+            }
+        };
+        let _ = out.send(LobbyEvent::Line(format!(
+            "Joined {to}. Waiting for the host to launch."
+        )));
+        loop {
+            match inbox.try_recv() {
+                Ok(LobbyOrder::Say(text)) => {
+                    let said = conn.send(&Message::Chat {
+                        to: moo3_net::Recipients::All,
+                        text,
+                    });
+                    if let Err(e) = said {
+                        let _ = out.send(LobbyEvent::Failed(net(e)));
+                        return;
+                    }
+                }
+                Ok(LobbyOrder::Launch) | Err(TryRecvError::Empty) => {}
+                Err(TryRecvError::Disconnected) => return,
+            }
+            if !conn.ready(LOBBY_TICK).unwrap_or(true) {
+                continue;
+            }
+            let event = match conn.recv() {
+                Ok(Message::StartGame(start)) => match empire_of(&start, client) {
+                    Ok(empire) => LobbyEvent::Started(Joined {
+                        empire,
+                        start,
+                        role: Role::Guest(conn),
+                    }),
+                    Err(e) => LobbyEvent::Failed(e),
+                },
+                Ok(Message::Chat { text, .. }) => {
+                    if out.send(LobbyEvent::Line(text)).is_err() {
+                        return;
+                    }
+                    continue;
+                }
+                Ok(Message::Refused { reason }) => LobbyEvent::Failed(reason),
+                Ok(_) => continue,
+                Err(e) => LobbyEvent::Failed(format!("the host left: {}", net(e))),
+            };
+            let _ = out.send(event);
+            return;
+        }
+    });
+    LobbyTask { orders, events }
+}
+
 /// The empire a client plays in the start message.
 fn empire_of(start: &StartGame, client: u8) -> Result<u8, String> {
     start
@@ -205,6 +474,80 @@ mod tests {
         let mut c = GalaxyConfig::default();
         c.star_count = start.settings.stars.unwrap_or(c.star_count);
         GameState::with_empires(start.seed, &c, &start.empires)
+    }
+
+    fn wait_for(task: &LobbyTask, what: impl Fn(&LobbyEvent) -> bool) -> LobbyEvent {
+        let start = std::time::Instant::now();
+        loop {
+            for e in task.poll() {
+                if what(&e) {
+                    return e;
+                }
+                if let LobbyEvent::Failed(f) = &e {
+                    panic!("lobby failed: {f}");
+                }
+            }
+            assert!(start.elapsed().as_secs() < 20, "timed out");
+            thread::sleep(std::time::Duration::from_millis(5));
+        }
+    }
+
+    fn line(e: &LobbyEvent) -> Option<&str> {
+        match e {
+            LobbyEvent::Line(l) => Some(l),
+            _ => None,
+        }
+    }
+
+    #[test]
+    fn players_meet_in_the_lobby_chat_and_start() {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = listener.local_addr().unwrap().to_string();
+        let settings = Settings {
+            galaxy: String::new(),
+            lanes: None,
+            stars: Some(20),
+            difficulty: 2,
+        };
+        let host = host_lobby(listener, versions(), settings, 5, "Ann".into(), None);
+        host.order(LobbyOrder::Launch);
+        wait_for(&host, |e| line(e) == Some("Nobody has joined yet."));
+        let guest = join_lobby(addr, versions(), "Bo".into());
+        wait_for(&guest, |e| line(e).is_some_and(|l| l.starts_with("Joined")));
+        wait_for(&host, |e| line(e) == Some("Bo joined."));
+        guest.order(LobbyOrder::Say("hello".into()));
+        wait_for(&host, |e| line(e) == Some("Bo: hello"));
+        host.order(LobbyOrder::Say("welcome".into()));
+        wait_for(&guest, |e| line(e) == Some("Ann: welcome"));
+        host.order(LobbyOrder::Launch);
+        let LobbyEvent::Started(me) = wait_for(&host, |e| matches!(e, LobbyEvent::Started(_)))
+        else {
+            unreachable!()
+        };
+        let LobbyEvent::Started(them) = wait_for(&guest, |e| matches!(e, LobbyEvent::Started(_)))
+        else {
+            unreachable!()
+        };
+        assert_eq!(me.start, them.start);
+        assert_eq!((me.empire, them.empire), (1, 2));
+        assert_eq!(me.start.empires[1].name, "Bo");
+        // The game plays on the connections the lobby made.
+        let mut states = [build(&me.start), build(&them.start)];
+        let mut turns = [
+            NetTurns::spawn(me.role, me.empire),
+            NetTurns::spawn(them.role, them.empire),
+        ];
+        for (i, (t, state)) in turns.iter_mut().zip(&states).enumerate() {
+            let empire = [me.empire, them.empire][i];
+            t.end_turn(
+                state.clone(),
+                CommandBuffer::new(Issuer::Empire(EmpireId(empire.into())), state.turn),
+            );
+        }
+        for (t, state) in turns.iter_mut().zip(&mut states) {
+            *state = t.wait().unwrap().unwrap().0;
+        }
+        assert_eq!(states[0].state_hash(), states[1].state_hash());
     }
 
     #[test]

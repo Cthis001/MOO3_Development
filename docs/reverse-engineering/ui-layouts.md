@@ -78,6 +78,17 @@ same way), and cuts them at the rect's bottom. Texts like
 `<<Insert Colonization On policy description.>>` are editor placeholders
 and are left out, as `[bracketed]` ones are.
 
+Field 6 looks like a colour in 15-bit RGB (`0x7fff` white). About 1,760
+texts are white, 3,020 have 0 and a few dozen other colours. Of the 0s,
+645 are buttons (with `SRMOVRTX`, whose own fields probably colour them);
+the rest include texts on white or pale backgrounds (`CONNECTION`, list
+rows), where 0 reads as black. Since many 0s also sit on dark panels, the
+client does not apply the field yet: it draws light text, except for words
+typed into a text box (`SRTXTEDT`, all 30 of them 0, in white boxes), which
+are dark, and titles a view marks as dark. `SRTXTEDT`'s last `u32` is the
+most characters the box takes (3 for each address number, 31 for names,
+255 for a chat line).
+
 ## Empire policies
 
 The empire screen's policy categories (`Emp_Policies_panel`) are handled
@@ -480,6 +491,31 @@ TRANSPORT forms a transport (mission 5) from the free ships. It carries
 as many of the empire's waiting ground units (pool units done
 regrouping) as the ships can, with a duty to defend the star. The panel
 lists the free ships as "Free ships".
+
+## Multi-player setup
+
+`multiPlr` (`MultiPlayerScreen.dat`, 800 x 600, opened with
+`--multiplayer`). Its `CONNECTION` box (`ConTypeR`) picks `LAN` or
+`IP Address` (`CnTypesR`, buttons `RBtnR001` to `RBtnR003`; `GameSpy`'s
+service is gone and its logo `GSpyLgoR` is hidden). The address is four
+boxes named `0` to `3`. `CREATE GAME` (`createR`) brings up the game
+parameters panel. The top-right panel goes into `GamePrmR`:
+
+* `upperRT1`, SELECTED GAME INFO: Your Name, the game picked or the
+  address typed, and CANCEL, REFRESH SERVERS and REQUEST JOIN (`joinR`).
+* `upperRT2`, GAME PARAMETERS: Player Name, Game Name, CANCEL (`closeR`),
+  CREATE (`createR`) and, once hosting, LAUNCH (`launchR`).
+* `upperRT0`, MASTER SERVERS, was GameSpy's and is not used.
+
+The panel's title is drawn above it, level with CONNECTION. The chat box
+(`ChatRect`, a typed line in `ChatMsgR` and `SEND MESSAGE`) shows the
+lobby's status and chat lines. AVAILABLE GAMES (`GamesRct`) lists LAN
+games found by REFRESH SERVERS or by picking LAN; a click picks one to
+join. RESUME GAME waits for save and load (phase 7). The screen's state
+and its clicks and keys are `moo3_client::setup`. The lobby runs on its
+own thread (`moo3_client::net::host_lobby`, `join_lobby`): players are
+seated as they come, chat lines are passed to everyone, and LAUNCH starts
+the game for all.
 
 ## Not done
 
