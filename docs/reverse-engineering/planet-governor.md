@@ -192,3 +192,31 @@ beats it; in queue 2 the same when two are queued. An area takes a
 region at once (`0x6517e0` for a spaceport, `0x64b5e0` otherwise), and
 no region means no item. The new item's priority is kept in
 `tAIPlanet +0x30`.
+
+## In the port (pass 62)
+
+`crates/moo3-sim/src/governor.rs` scores the goals the eight areas
+serve, prices each area the planet has room for (an area whose kind no
+region would take, by [`economy-turn.md`](economy-turn.md)'s region
+score, or that the queued areas already fill, is left out), draws a goal
+and an area, and places it among the improvement queue's first three
+standings. `crate::ai` orders it with `BuildArea`, which now names the
+queue place (`at`). One area at most per planet and turn, as in the
+original; a full queue of three gets a new item only when it outranks
+one of them, which a fresh area rarely does (each queued item gets at
+least 300 for its place).
+
+Differences:
+
+* The goal map starts empty (the original seeds it from a list by the
+  empire's focus, not mapped).
+* Not scored: lush and rich regions, research (`ImpRes`, `ResDEA`: the
+  empire fields they read are not mapped), zones (the empire's level is
+  taken as 1), seats, `MilUni`, the factory efficiency terms, a person's
+  requests, and every goal no area serves.
+* The draw uses the empire's AI stream, not the game stream.
+* A queued farm or mine counts the best region's yield; the original's
+  queued area already has a region, and the port places areas when they
+  finish.
+* The improvement queue's special case (an item of the same kind already
+  queued) and the queued items' `+500` terms are left out.

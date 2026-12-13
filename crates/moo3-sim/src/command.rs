@@ -204,12 +204,17 @@ pub enum Command {
     /// fields with the current sliders (order 93, `0x55c930`). The AI's
     /// research ministry sends it after setting its sliders.
     SplitResearch { points: u32 },
-    /// Add an economy area of `kind` (1 farm to 8 spaceport, the area
-    /// codes) to the end of the improvement queue of the issuer's planet
-    /// at `orbit` of `star` (colony queue 0, item type 2). When it is
-    /// built it goes to the region that suits it best (see
-    /// `crate::improvements`).
-    BuildArea { star: StarId, orbit: u8, kind: u8 },
+    /// Put an economy area of `kind` (1 farm to 8 spaceport, the area
+    /// codes) into the improvement queue of the issuer's planet at `orbit`
+    /// of `star` (colony queue 0, item type 2), before the item at place
+    /// `at` (at the end when `at` is past it). When it is built it goes to
+    /// the region that suits it best (see `crate::improvements`).
+    BuildArea {
+        star: StarId,
+        orbit: u8,
+        kind: u8,
+        at: u8,
+    },
 }
 
 impl Command {
@@ -413,10 +418,16 @@ impl CommandBuffer {
                 }
                 Command::IntelligenceBudget { amount } => w.extend(amount.to_le_bytes()),
                 Command::SplitResearch { points } => w.extend(points.to_le_bytes()),
-                Command::BuildArea { star, orbit, kind } => {
+                Command::BuildArea {
+                    star,
+                    orbit,
+                    kind,
+                    at,
+                } => {
                     w.extend(star.0.to_le_bytes());
                     w.push(*orbit);
                     w.push(*kind);
+                    w.push(*at);
                 }
                 Command::RecruitSpy { circle } => w.push(*circle),
                 Command::CancelRecruit { index } => w.push(*index),
@@ -592,6 +603,7 @@ impl CommandBuffer {
                     star: StarId(r.u32()?),
                     orbit: r.u8()?,
                     kind: r.u8()?,
+                    at: r.u8()?,
                 },
                 19 => Command::ReplyMessage {
                     to: EmpireId(r.u32()?),
@@ -869,6 +881,7 @@ mod tests {
             star: StarId(5),
             orbit: 3,
             kind: 4,
+            at: 1,
         });
         b
     }

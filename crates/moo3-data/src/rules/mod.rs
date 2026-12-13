@@ -43,7 +43,7 @@ use crate::error::{DataError, Result};
 use crate::mob::MobArchive;
 use crate::sheet::Spreadsheet;
 
-pub use ai_tables::PlacementWeights;
+pub use ai_tables::{PlacementWeights, PlanetAiValues};
 pub use antarans::AntaranRules;
 pub use combat::CombatRules;
 pub use dea::DeaTables;
@@ -157,6 +157,7 @@ impl RuleSet {
         let (events, power) = events::load(self)?;
         let antarans = antarans::load(self);
         let placement = ai_tables::load(self);
+        let planet_ai = ai_tables::load_planet_values(self);
         Ok(GameRules {
             galaxy_configurations: galaxy::load(self)?,
             star_lanes: star_lane::load(self)?,
@@ -185,6 +186,7 @@ impl RuleSet {
             antarans,
             power,
             placement,
+            planet_ai,
         })
     }
 }
@@ -249,6 +251,8 @@ pub struct GameRules {
     pub power: PowerRules,
     /// Where the AI puts new economy areas (`AITables.txt`).
     pub placement: PlacementWeights,
+    /// The planet governor's values (`AIPlanet.txt`).
+    pub planet_ai: PlanetAiValues,
 }
 
 /// `-1` is the tables' "not set" marker.

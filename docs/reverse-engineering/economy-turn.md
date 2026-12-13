@@ -402,7 +402,8 @@ lost the operands of the subtractions, `0x6f43f0`; they come from the
 disassembly.)
 
 **Ported** in `crates/moo3-sim/src/improvements.rs`: the order (new
-`BuildArea`, wire tag 32), the cost, the queue paid by category 1, the
+`BuildArea`, wire tag 32: star, orbit, kind and the queue place, which
+the governor uses; past the end means last), the cost, the queue paid by category 1, the
 score and the region choice. A region's modifiers are the owner's with
 its unrest state's effects, as the port's region output reads them. A
 player's area always goes where the score says (the original's placement

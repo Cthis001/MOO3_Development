@@ -59,6 +59,8 @@ pub struct RaceRules {
     pub antarans: moo3_data::rules::AntaranRules,
     /// Where new economy areas go (`AITables`).
     pub placement: moo3_data::rules::PlacementWeights,
+    /// The planet governor's values (`AIPlanet`).
+    pub planet_ai: moo3_data::rules::PlanetAiValues,
 }
 
 // The race table's food columns are `f64`, but nothing compares them in a
@@ -97,6 +99,7 @@ impl RaceRules {
             power: rules.power.clone(),
             antarans: rules.antarans,
             placement: rules.placement,
+            planet_ai: rules.planet_ai.clone(),
         })
     }
 
@@ -346,21 +349,26 @@ fn species_of(info: &RaceInfo<'_>, tables: &PopulationTables, planet: &Planet) -
     }
 }
 
-/// Put finished economy areas into `planet`'s regions (`0x651f90`, then
-/// `0x6517e0`): each goes where [`crate::improvements::pick_region`]
-/// says, or is lost when no region takes it. A region's modifiers are
-/// the owner's with its unrest state's effects.
-fn place_areas(
+/// Where economy areas could go on a planet: what the region score reads
+/// about each region, and the planet-wide checks.
+pub(crate) struct AreaSites {
+    pub regions: Vec<crate::improvements::RegionFacts>,
+    /// The owner's `SpcePort` (empire slot `0x360`).
+    pub spaceports: bool,
+    /// Farms reach the planet's climate.
+    pub farms_reach: bool,
+    /// What one fully staffed factory would make here.
+    pub factory: Fixed,
+}
+
+/// [`AreaSites`] for `planet`, owned by a race `info` with `mods`. A
+/// region's modifiers are the owner's with its unrest state's effects.
+pub(crate) fn area_sites(
     rules: &RaceRules,
     info: &RaceInfo<'_>,
     mods: &Modifiers,
-    planet: &mut Planet,
-    items: &[crate::shipyard::BuildItem],
-) {
-    use crate::improvements::{pick_region, RegionFacts};
-    if items.is_empty() {
-        return;
-    }
+    planet: &Planet,
+) -> AreaSites {
     let tables = &rules.population;
     let limits = info.region_limits(tables, planet, mods);
     let spaceport = Tag::new("SpcePort");
@@ -369,44 +377,68 @@ fn place_areas(
         .unwrap_or_else(|| mods.add(spaceport))
         .trunc()
         > 0;
+    let cx = Context {
+        dea: &rules.dea,
+        base: &rules.base_values,
+        population: tables,
+        species: species_of(info, tables, planet),
+        mods,
+        state_mods: &rules.state_mods,
+        conditions: Conditions::default(),
+    };
+    let regions = planet
+        .body
+        .regions
+        .iter()
+        .enumerate()
+        .map(|(i, r)| {
+            let mut m = mods.clone();
+            if let Some(e) = rules.state_mods.get(usize::from(r.unrest_state)) {
+                m.0.extend_from_slice(&e.0);
+            }
+            let (food, minerals) =
+                crate::economy::potentials(&Context { mods: &m, ..cx }, planet, r);
+            crate::improvements::RegionFacts {
+                population: r.population,
+                max_population: limits.get(i).copied().unwrap_or(Fixed::ZERO),
+                food,
+                minerals,
+                unrest: r.unrest,
+                areas: r.areas,
+                mods: m,
+            }
+        })
+        .collect();
+    AreaSites {
+        regions,
+        spaceports,
+        farms_reach: crate::economy::farms_reach(&cx),
+        factory: crate::economy::capacity(&cx, crate::economy::AreaKind::Industry, Fixed::ONE),
+    }
+}
+
+/// Put finished economy areas into `planet`'s regions (`0x651f90`, then
+/// `0x6517e0`): each goes where [`crate::improvements::pick_region`]
+/// says, or is lost when no region takes it.
+fn place_areas(
+    rules: &RaceRules,
+    info: &RaceInfo<'_>,
+    mods: &Modifiers,
+    planet: &mut Planet,
+    items: &[crate::shipyard::BuildItem],
+) {
     for item in items {
         let Some(kind) = crate::economy::AreaKind::from_code(i64::from(item.design)) else {
             continue;
         };
-        let cx = Context {
-            dea: &rules.dea,
-            base: &rules.base_values,
-            population: tables,
-            species: species_of(info, tables, planet),
-            mods,
-            state_mods: &rules.state_mods,
-            conditions: Conditions::default(),
-        };
-        let facts: Vec<RegionFacts> = planet
-            .body
-            .regions
-            .iter()
-            .enumerate()
-            .map(|(i, r)| {
-                let mut m = mods.clone();
-                if let Some(e) = rules.state_mods.get(usize::from(r.unrest_state)) {
-                    m.0.extend_from_slice(&e.0);
-                }
-                let (food, minerals) =
-                    crate::economy::potentials(&Context { mods: &m, ..cx }, planet, r);
-                RegionFacts {
-                    population: r.population,
-                    max_population: limits.get(i).copied().unwrap_or(Fixed::ZERO),
-                    food,
-                    minerals,
-                    unrest: r.unrest,
-                    areas: r.areas,
-                    mods: m,
-                }
-            })
-            .collect();
-        let reach = crate::economy::farms_reach(&cx);
-        if let Some(i) = pick_region(&rules.placement, kind, &facts, spaceports, reach) {
+        let sites = area_sites(rules, info, mods, planet);
+        if let Some(i) = crate::improvements::pick_region(
+            &rules.placement,
+            kind,
+            &sites.regions,
+            sites.spaceports,
+            sites.farms_reach,
+        ) {
             planet.body.regions[i].areas.add(i64::from(kind.code()));
         }
     }

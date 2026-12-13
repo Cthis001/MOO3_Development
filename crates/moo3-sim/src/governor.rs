@@ -1,0 +1,648 @@
+//! The planet governor's economy areas (AI planet slot 18, `0x64f4a0`):
+//! each turn it scores goals for the planet (`0x644c70`), prices each
+//! area it could build (`0x649020`), draws a goal and then an area that
+//! serves it (`0x64ab80`), and puts the area into the improvement queue
+//! at the place its priority earns. See
+//! `docs/reverse-engineering/planet-governor.md`.
+//!
+//! Only the goals the eight areas serve are scored. Not ported: the goal
+//! map's starting values (a list by the empire's focus), lush and rich
+//! regions, research (it reads empire fields not mapped yet), zones (the
+//! empire's level, empire `+0x208`, is not mapped; 1 skips them), the
+//! system and imperial seats, buildings, ships and terraforming, a
+//! person's area requests, `MilUni`, and the factory efficiency terms.
+
+use moo3_core::{Fixed, GameRng};
+use moo3_data::rules::PlanetAiValues;
+
+use crate::economy::AreaKind;
+
+/// The goals the areas serve, in the order of their 8-character keys
+/// (the original's map is sorted by key; padding spaces come first).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum Goal {
+    DeaGov,
+    DeaMil,
+    DeaRec,
+    GovCap,
+    GovEff,
+    MilCap,
+    MilEff,
+    RecCap,
+    RecEff,
+    CorrCap,
+    DeaFarm,
+    DeaManu,
+    DeaMine,
+    MineCap,
+    MineEff,
+    PlanDef,
+    BioHaCap,
+    BioHaEff,
+    DeaResea,
+    DeaSPort,
+    Employee,
+    ManufCap,
+    ManufEff,
+    ReseaCap,
+    ReseaEff,
+    SPortCap,
+    SPortEff,
+    MAddGold,
+    MTaxColl,
+}
+
+impl Goal {
+    pub const ALL: [Goal; 29] = [
+        Goal::DeaGov,
+        Goal::DeaMil,
+        Goal::DeaRec,
+        Goal::GovCap,
+        Goal::GovEff,
+        Goal::MilCap,
+        Goal::MilEff,
+        Goal::RecCap,
+        Goal::RecEff,
+        Goal::CorrCap,
+        Goal::DeaFarm,
+        Goal::DeaManu,
+        Goal::DeaMine,
+        Goal::MineCap,
+        Goal::MineEff,
+        Goal::PlanDef,
+        Goal::BioHaCap,
+        Goal::BioHaEff,
+        Goal::DeaResea,
+        Goal::DeaSPort,
+        Goal::Employee,
+        Goal::ManufCap,
+        Goal::ManufEff,
+        Goal::ReseaCap,
+        Goal::ReseaEff,
+        Goal::SPortCap,
+        Goal::SPortEff,
+        Goal::MAddGold,
+        Goal::MTaxColl,
+    ];
+
+    /// The area code whose own goal this is (`0x667a20`).
+    pub fn dea(kind: AreaKind) -> Goal {
+        match kind {
+            AreaKind::Farm => Goal::DeaFarm,
+            AreaKind::Mine => Goal::DeaMine,
+            AreaKind::Industry => Goal::DeaManu,
+            AreaKind::Research => Goal::DeaResea,
+            AreaKind::Government => Goal::DeaGov,
+            AreaKind::Military => Goal::DeaMil,
+            AreaKind::Recreation => Goal::DeaRec,
+            AreaKind::Spaceport => Goal::DeaSPort,
+        }
+    }
+}
+
+/// The goals an area serves besides `Employee` (`0x648ed0` calls in
+/// `0x649020`).
+pub fn serves(kind: AreaKind) -> &'static [Goal] {
+    match kind {
+        AreaKind::Farm => &[Goal::BioHaCap, Goal::DeaFarm],
+        AreaKind::Mine => &[Goal::MineCap, Goal::DeaMine],
+        AreaKind::Industry => &[Goal::ManufCap, Goal::DeaManu],
+        AreaKind::Research => &[Goal::ReseaCap, Goal::DeaResea],
+        AreaKind::Government => &[Goal::GovCap, Goal::MTaxColl, Goal::DeaGov, Goal::CorrCap],
+        AreaKind::Military => &[Goal::MilCap, Goal::PlanDef, Goal::DeaMil],
+        AreaKind::Recreation => &[Goal::RecCap, Goal::RecEff, Goal::DeaRec],
+        AreaKind::Spaceport => &[Goal::MAddGold, Goal::SPortCap, Goal::DeaSPort],
+    }
+}
+
+/// Each goal's priority.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Goals(pub [Fixed; 29]);
+
+impl Default for Goals {
+    fn default() -> Self {
+        Goals([Fixed::ZERO; 29])
+    }
+}
+
+impl Goals {
+    pub fn get(&self, g: Goal) -> Fixed {
+        self.0[g as usize]
+    }
+
+    fn add(&mut self, g: Goal, v: Fixed) {
+        self.0[g as usize] += v;
+    }
+
+    fn mul(&mut self, g: Goal, v: Fixed) {
+        self.0[g as usize] = self.0[g as usize] * v;
+    }
+}
+
+/// One side of the planet's food or mineral balance, from the colony's
+/// ledger.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct Supply {
+    /// What the people eat (ledger `+0x0` or `+0x8`).
+    pub eaten: Fixed,
+    /// What industry asks for (`+0x10` or `+0x18`).
+    pub industry: Fixed,
+    /// What is produced (`+0x20` or `+0x28`).
+    pub produced: Fixed,
+    /// The balance (`+0xa0` or `+0xa8`).
+    pub balance: Fixed,
+}
+
+impl Supply {
+    fn needs(&self) -> Fixed {
+        self.eaten + self.industry
+    }
+
+    /// Planet slot `0x3fc` or `0x3f8`: `(extra + balance + D) / D` with
+    /// `D` the needs, at least 1.
+    pub fn ratio(&self, extra: Fixed) -> Fixed {
+        let d = self.needs().max(Fixed::ONE);
+        (extra + self.balance + d)
+            .checked_div(d)
+            .unwrap_or(Fixed::ZERO)
+    }
+
+    /// Planet slot `0x404` or `0x410`: balance plus needs above what is
+    /// produced.
+    fn short(&self) -> bool {
+        self.balance + self.needs() > self.produced
+    }
+}
+
+/// What the scoring reads about a planet.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct PlanetFacts {
+    /// Planet slot 19.
+    pub population: Fixed,
+    /// The jobs its areas offer (slot `0x21c`).
+    pub jobs: Fixed,
+    pub food: Supply,
+    pub minerals: Supply,
+    /// Industry output (slot `0x2d4`), a whole number.
+    pub industry: i64,
+    /// Areas of each kind (by code), built in a general slot or queued.
+    pub counts: [u8; 9],
+    /// Areas of each kind (by code) in the improvement queue.
+    pub queued: [u8; 9],
+    /// What the queued farms and mines would give, and the queued
+    /// factories would make.
+    pub queued_food: Fixed,
+    pub queued_minerals: Fixed,
+    pub queued_industry: Fixed,
+    /// Some region could grow food, or mine minerals.
+    pub food_regions: bool,
+    pub mineral_regions: bool,
+    /// The worst region unrest, at least 0 (slot `0x2cc`).
+    pub unrest: Fixed,
+    /// The planet's `GovEff` times `GovCap` product, and the same for
+    /// recreation and military (slot `0xb8`, `0x418440`).
+    pub gov_mul: Fixed,
+    pub rec_mul: Fixed,
+    pub mil_mul: Fixed,
+    /// Military areas in the rest of the planet's system (system slot
+    /// `0x17c`).
+    pub system_military: u8,
+}
+
+fn count(f: &PlanetFacts, k: AreaKind) -> i64 {
+    i64::from(f.counts[usize::from(k.code())])
+}
+
+/// The scoring's small constant, `1 / 10`.
+fn k() -> Fixed {
+    Fixed::ONE.div_int(10)
+}
+
+/// A food or mineral goal (the shape both blocks of `0x644c70` share).
+fn supply_value(
+    s: &Supply,
+    r: Fixed,
+    target: Fixed,
+    need: Fixed,
+    extra: Fixed,
+    scrap_pct: Fixed,
+) -> Fixed {
+    let hundred = Fixed::from_int(100);
+    let needy = s.short() || s.needs() == Fixed::ZERO;
+    if needy {
+        ((target - r) * hundred).max(k()) * need
+    } else if s.balance < extra || r <= target {
+        // The second test's left operand is lost in the decompile; read
+        // as the ratio.
+        extra * Fixed::from_int(10) * need
+    } else {
+        (scrap_pct - r * hundred).max(Fixed::ONE)
+    }
+}
+
+/// The goals of `0x644c70` that the areas serve. A planet with nobody
+/// scores nothing.
+pub fn score(v: &PlanetAiValues, f: &PlanetFacts) -> Goals {
+    let mut g = Goals::default();
+    if f.population <= Fixed::ZERO {
+        return g;
+    }
+    let val = |t: &str| v.get(t);
+    // Unemployment.
+    let mut u = (f.population - f.jobs)
+        .checked_div(f.population)
+        .unwrap_or(Fixed::ZERO);
+    if u < Fixed::ZERO {
+        u = u * Fixed::from_int(2);
+    }
+    g.add(Goal::Employee, u * val("UnemPri"));
+    // Areas already queued.
+    let any_queued = f.queued.iter().any(|&n| n > 0);
+    for code in 1..=8 {
+        let Some(kind) = AreaKind::from_code(code) else {
+            continue;
+        };
+        let n = i64::from(f.queued[code as usize]);
+        g.add(Goal::dea(kind), -(val("DEARedNB") * Fixed::from_int(n)));
+        if any_queued {
+            g.add(Goal::dea(kind), -val("DEARedAB"));
+        }
+    }
+    if count(f, AreaKind::Farm) == 0 && !f.food_regions {
+        g.add(Goal::DeaFarm, -val("PlayDEAD"));
+    }
+    if count(f, AreaKind::Mine) == 0 && !f.mineral_regions {
+        g.add(Goal::DeaMine, -val("PlayDEAD"));
+    }
+    // Food.
+    let one = Fixed::ONE;
+    let three_k = k() + k() + k();
+    let rf = f.food.ratio(f.queued_food).max(k());
+    let mut food = Fixed::from_int(5);
+    if f.food.eaten > Fixed::ZERO || f.food.industry > Fixed::ZERO {
+        food = supply_value(
+            &f.food,
+            rf,
+            one + three_k,
+            val("NeedFood"),
+            val("XtraFood"),
+            val("ScrpFPct"),
+        );
+        g.add(Goal::DeaFarm, food.div_int(count(f, AreaKind::Farm) + 1));
+    }
+    if count(f, AreaKind::Farm) > 0 {
+        g.add(Goal::BioHaCap, food);
+        g.add(Goal::BioHaEff, food);
+    }
+    // Minerals.
+    let rm = f.minerals.ratio(f.queued_minerals).max(k());
+    let mut target = one + three_k;
+    if f.minerals.eaten.round() > 0 {
+        target += k();
+        if f.food.eaten.round() < 1 {
+            target += k();
+        }
+    }
+    let mineral = supply_value(
+        &f.minerals,
+        rm,
+        target,
+        val("NeedMin"),
+        val("XtraMin"),
+        val("ScrpMPct"),
+    );
+    let mines = count(f, AreaKind::Mine);
+    if mines > 0 {
+        g.add(Goal::MineCap, mineral);
+        g.add(Goal::MineEff, mineral);
+    }
+    g.add(Goal::DeaMine, mineral.div_int(mines + 1));
+    // Industry.
+    let d = (rm - one) * Fixed::from_int(100);
+    let needy_m = f.minerals.short() || f.minerals.needs() == Fixed::ZERO;
+    if d > Fixed::ZERO || (needy_m && rm > one - k()) {
+        let have = f.queued_industry.round() + f.industry;
+        if have < 20 {
+            g.add(Goal::DeaManu, Fixed::from_int((20 - have) * 10));
+        }
+        if count(f, AreaKind::Industry) == 0 {
+            g.add(Goal::DeaManu, val("FrstFact"));
+        } else {
+            g.add(Goal::ManufCap, d * val("FactCap"));
+        }
+    }
+    g.add(Goal::DeaManu, d * val("ManDEA"));
+    // Every planet wants taxes collected.
+    g.add(Goal::MTaxColl, Fixed::from_int(5));
+    let eff = g.get(Goal::ReseaEff)
+        + g.get(Goal::ManufEff)
+        + g.get(Goal::BioHaEff)
+        + g.get(Goal::MineEff);
+    g.add(Goal::CorrCap, eff.div_int(12));
+    // Unrest.
+    let gov = count(f, AreaKind::Government);
+    if gov == 1 {
+        g.add(Goal::DeaGov, val("GovDEA"));
+    }
+    let w = f.unrest;
+    let blocks = [
+        (
+            gov,
+            "UnrGov",
+            Goal::GovCap,
+            Goal::GovEff,
+            Goal::DeaGov,
+            f.gov_mul,
+        ),
+        (
+            count(f, AreaKind::Recreation),
+            "UnrRec",
+            Goal::RecCap,
+            Goal::RecEff,
+            Goal::DeaRec,
+            f.rec_mul,
+        ),
+        (
+            count(f, AreaKind::Military),
+            "UnrMil",
+            Goal::MilCap,
+            Goal::MilEff,
+            Goal::DeaMil,
+            f.mil_mul,
+        ),
+    ];
+    for (n, tag, cap, eff, dea, mul) in blocks {
+        let x = w * val(tag);
+        if n > 0 {
+            g.add(cap, x);
+            g.add(eff, x);
+        }
+        g.add(dea, x.div_int(n + 1));
+        g.mul(dea, mul);
+    }
+    // Spaceports.
+    let sport = val("SPort");
+    g.add(
+        Goal::DeaSPort,
+        sport * Fixed::from_int(count(f, AreaKind::Recreation) + 1),
+    );
+    g.add(Goal::SPortCap, sport);
+    g.add(Goal::SPortEff, sport);
+    match i64::from(f.system_military) + count(f, AreaKind::Military) {
+        0 => g.add(Goal::DeaMil, val("SysMlDEA")),
+        1 => g.add(Goal::DeaMil, val("SysMilD2")),
+        _ => {}
+    }
+    g
+}
+
+/// An area's priority (`0x649020`, item type 2): `2 + Employee x jobs`
+/// plus twice the goals it serves, then `10p / cost` (a cost of 0 counts
+/// 1); a result between 0 and 1 becomes 5.
+pub fn area_priority(g: &Goals, kind: AreaKind, jobs: Fixed, cost: i64) -> Fixed {
+    let mut p = Fixed::from_int(2) + g.get(Goal::Employee) * jobs;
+    for &goal in serves(kind) {
+        p += Fixed::from_int(2) * g.get(goal);
+    }
+    let c = if cost == 0 { 1 } else { cost };
+    let v = (p * Fixed::from_int(10)).div_int(c);
+    if v > Fixed::ZERO && v < Fixed::ONE {
+        Fixed::from_int(5)
+    } else {
+        v
+    }
+}
+
+/// An area the planet could build now.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Candidate {
+    pub kind: AreaKind,
+    /// Jobs it offers.
+    pub jobs: Fixed,
+    /// [`area_priority`].
+    pub priority: Fixed,
+}
+
+/// Does the area serve `goal` (`Employee` when the area has jobs and the
+/// goal is above 0)?
+fn serves_goal(g: &Goals, c: &Candidate, goal: Goal) -> bool {
+    if goal == Goal::Employee {
+        return c.jobs > Fixed::ZERO && g.get(Goal::Employee) > Fixed::ZERO;
+    }
+    serves(c.kind).contains(&goal)
+}
+
+/// The draw of `0x64ab80`: a goal from those some candidate serves, by
+/// priority (squared weights, the floor at 0.2 of the average), then one
+/// of its candidates by priority, the same way. `None` when nothing has
+/// weight.
+pub fn draw(g: &Goals, candidates: &[Candidate], rng: &mut GameRng) -> Option<Candidate> {
+    let floor = Fixed::from_ratio(1, 5).unwrap_or(Fixed::ZERO);
+    let goals: Vec<(Goal, i64)> = Goal::ALL
+        .iter()
+        .filter(|&&goal| candidates.iter().any(|c| serves_goal(g, c, goal)))
+        .map(|&goal| (goal, g.get(goal).trunc()))
+        .collect();
+    let goal = crate::ground::weighted_pick(&goals, floor, rng)?;
+    let items: Vec<(usize, i64)> = candidates
+        .iter()
+        .enumerate()
+        .filter(|(_, c)| serves_goal(g, c, goal))
+        .map(|(i, c)| (i, c.priority.trunc()))
+        .collect();
+    crate::ground::weighted_pick(&items, floor, rng).map(|i| candidates[i])
+}
+
+/// A queued item's standing (`0x64a910`): its priority, plus
+/// `max(500 x share, 1) + max(sqrt(turns) / 3, 1) x 100` while it is under
+/// way, plus `max(3 - place, 1) x 300`; at least 1. (The `+500` for an
+/// item with no `+0x20`, and for the item the empire asked for, are not
+/// ported.)
+pub fn queued_priority(priority: Fixed, place: usize, share: Fixed, turns: i64) -> Fixed {
+    let mut v = priority;
+    if share > Fixed::ZERO && share < Fixed::ONE {
+        v += (share * Fixed::from_int(500)).max(Fixed::ONE);
+        let root = Fixed::from_int(isqrt(turns.max(0)));
+        v += root.div_int(3).max(Fixed::ONE) * Fixed::from_int(100);
+    }
+    let bonus = 3i64
+        .saturating_sub(i64::try_from(place).unwrap_or(i64::MAX))
+        .max(1);
+    v += Fixed::from_int(bonus * 300);
+    v.max(Fixed::ONE)
+}
+
+fn isqrt(n: i64) -> i64 {
+    let mut r = 0i64;
+    while (r + 1) * (r + 1) <= n {
+        r += 1;
+    }
+    r
+}
+
+/// Where a new item of priority `p` goes among the queue's first three
+/// standings (`0x64ab80`): after the last one it is below, else first.
+/// `None` at place 3 or later: the item is not queued. With more than
+/// three items queued the original reads past its three standings; here
+/// only they count.
+pub fn place(p: Fixed, standings: &[Fixed], queued: usize) -> Option<usize> {
+    let n = queued.min(3).min(standings.len());
+    let mut at = 0;
+    for d in (0..n).rev() {
+        if p < standings[d] {
+            at = d + 1;
+            break;
+        }
+    }
+    (at < 3).then_some(at)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn values(pairs: &[(&str, i64)]) -> PlanetAiValues {
+        PlanetAiValues {
+            values: pairs
+                .iter()
+                .map(|&(t, v)| (t.to_owned(), Fixed::from_int(v)))
+                .collect(),
+        }
+    }
+
+    #[test]
+    fn goals_follow_the_key_order() {
+        let keys = [
+            "  DEAGov", "  DEAMil", "  DEARec", "  GovCap", "  GovEff", "  MilCap", "  MilEff",
+            "  RecCap", "  RecEff", " CorrCap", " DEAFarm", " DEAManu", " DEAMine", " MineCap",
+            " MineEff", " PlanDef", "BioHaCap", "BioHaEff", "DEAResea", "DEASPort", "Employee",
+            "ManufCap", "ManufEff", "ReseaCap", "ReseaEff", "SPortCap", "SPortEff", "mAddGold",
+            "mTaxColl",
+        ];
+        let mut sorted = keys;
+        sorted.sort_unstable();
+        assert_eq!(sorted, keys);
+        assert_eq!(keys.len(), Goal::ALL.len());
+    }
+
+    #[test]
+    fn empty_planets_score_nothing() {
+        assert_eq!(
+            score(&PlanetAiValues::default(), &PlanetFacts::default()),
+            Goals::default()
+        );
+    }
+
+    #[test]
+    fn hungry_planets_want_farms() {
+        let v = values(&[("NeedFood", 3), ("XtraFood", 5), ("DEARedNB", 20)]);
+        let mut f = PlanetFacts {
+            population: Fixed::from_int(10),
+            jobs: Fixed::from_int(10),
+            food_regions: true,
+            ..PlanetFacts::default()
+        };
+        f.food = Supply {
+            eaten: Fixed::from_int(10),
+            produced: Fixed::from_int(10),
+            ..Supply::default()
+        };
+        let g = score(&v, &f);
+        // Balance 0 is under XtraFood: 10 x 5 x 3, over no farms + 1.
+        assert_eq!(g.get(Goal::DeaFarm), Fixed::from_int(150));
+        assert_eq!(g.get(Goal::Employee), Fixed::ZERO);
+        // A farm in the queue takes 20 off, and every kind loses the
+        // default 1 for DEARedAB.
+        f.queued[1] = 1;
+        f.counts[1] = 1;
+        let g = score(&v, &f);
+        assert_eq!(g.get(Goal::DeaFarm), Fixed::from_int(75 - 20 - 1));
+        assert_eq!(g.get(Goal::BioHaCap), Fixed::from_int(150));
+    }
+
+    #[test]
+    fn unrest_scales_with_area_products() {
+        let v = values(&[("UnrGov", 2), ("GovDEA", 7)]);
+        let f = PlanetFacts {
+            population: Fixed::from_int(4),
+            jobs: Fixed::from_int(2),
+            unrest: Fixed::from_int(10),
+            gov_mul: Fixed::from_int(2),
+            rec_mul: Fixed::ONE,
+            mil_mul: Fixed::ONE,
+            ..PlanetFacts::default()
+        };
+        let g = score(&v, &f);
+        // Half the people have no job: Employee 0.5 x UnemPri (1).
+        assert_eq!(g.get(Goal::Employee), Fixed::from_ratio(1, 2).unwrap());
+        // 10 x 2 over no government areas + 1, times the product 2.
+        assert_eq!(g.get(Goal::DeaGov), Fixed::from_int(40));
+        assert_eq!(g.get(Goal::GovCap), Fixed::ZERO);
+    }
+
+    #[test]
+    fn area_priority_counts_jobs_and_goals() {
+        let mut g = Goals::default();
+        g.0[Goal::Employee as usize] = Fixed::from_int(2);
+        g.0[Goal::DeaFarm as usize] = Fixed::from_int(10);
+        // (2 + 2 x 3 + 2 x 10) x 10 / 40 = 7.
+        assert_eq!(
+            area_priority(&g, AreaKind::Farm, Fixed::from_int(3), 40),
+            Fixed::from_int(7)
+        );
+        // A small positive result becomes 5; a free area divides by 1.
+        assert_eq!(
+            area_priority(&Goals::default(), AreaKind::Spaceport, Fixed::ZERO, 1000),
+            Fixed::from_int(5)
+        );
+        assert_eq!(
+            area_priority(&Goals::default(), AreaKind::Spaceport, Fixed::ZERO, 0),
+            Fixed::from_int(20)
+        );
+    }
+
+    #[test]
+    fn draw_picks_a_served_goal_then_its_area() {
+        let mut g = Goals::default();
+        g.0[Goal::DeaMine as usize] = Fixed::from_int(50);
+        // A larger goal no candidate serves is never drawn.
+        g.0[Goal::DeaFarm as usize] = Fixed::from_int(500);
+        let c = [
+            Candidate {
+                kind: AreaKind::Research,
+                jobs: Fixed::ONE,
+                priority: Fixed::from_int(9),
+            },
+            Candidate {
+                kind: AreaKind::Mine,
+                jobs: Fixed::ONE,
+                priority: Fixed::from_int(3),
+            },
+        ];
+        let mut rng = GameRng::new(7);
+        for _ in 0..20 {
+            assert_eq!(draw(&g, &c, &mut rng).map(|c| c.kind), Some(AreaKind::Mine));
+        }
+        assert_eq!(draw(&Goals::default(), &c, &mut rng), None);
+    }
+
+    #[test]
+    fn new_items_go_after_higher_standings() {
+        let s = [900, 600, 300].map(Fixed::from_int);
+        assert_eq!(place(Fixed::from_int(50), &[], 0), Some(0));
+        assert_eq!(place(Fixed::from_int(50), &s[..1], 1), Some(1));
+        assert_eq!(place(Fixed::from_int(700), &s[..2], 2), Some(1));
+        assert_eq!(place(Fixed::from_int(950), &s, 3), Some(0));
+        assert_eq!(place(Fixed::from_int(50), &s, 3), None);
+        assert_eq!(place(Fixed::from_int(50), &s, 5), None);
+        assert_eq!(
+            queued_priority(Fixed::from_int(7), 0, Fixed::ZERO, 0),
+            Fixed::from_int(907)
+        );
+        // Half built after 9 turns: + 250 + 100 (sqrt 9 / 3 = 1).
+        assert_eq!(
+            queued_priority(Fixed::from_int(7), 4, Fixed::from_ratio(1, 2).unwrap(), 9),
+            Fixed::from_int(7 + 250 + 100 + 300)
+        );
+    }
+}
