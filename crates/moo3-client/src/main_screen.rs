@@ -283,6 +283,7 @@ pub fn screen_content(
             c.tables.push(income_ledger(state, e.id));
         }
         "ForeignOffice_screen_Matrix" => foreign_office(state, e.id, &mut c.view),
+        "ShipDesignScreen" => c.tables.push(design_list(e)),
         "Planets_Screen" => {
             let mut t = Table::new(
                 "plsDSRct",
@@ -434,6 +435,25 @@ pub fn planet_name(state: &GameState, star: usize, index: usize) -> String {
         .cloned()
         .unwrap_or_else(|| format!("Star {star}"));
     format!("{star} {}", roman(index as u32 + 1))
+}
+
+/// The shipyards' list of the empire's current designs (not deleted):
+/// name, hull size and cost, obsolete ones marked.
+pub fn design_list(e: &moo3_sim::Empire) -> Table {
+    let mut t = Table::new("SDBucket", &[0, 640, 820], &["DESIGN", "SIZE", "COST"]);
+    for d in e.designs.iter().filter(|d| !d.deleted) {
+        let name = if d.obsolete {
+            format!("{} (obsolete)", d.name)
+        } else {
+            d.name.clone()
+        };
+        t.rows.push(vec![
+            name,
+            d.hull_size.to_string(),
+            d.cost.trunc().to_string(),
+        ]);
+    }
+    t
 }
 
 /// How the foreign office's legend names a relation.
@@ -670,6 +690,10 @@ mod tests {
         assert_eq!(rects, ["SchoolsR", "RItmsRct"]);
         assert!(tech.view.hide.iter().any(|h| h == "SchlFndR"));
         assert!(tech.view.texts["RPAvailR"].starts_with("TOTAL RESEARCH POINTS"));
+        let yards = screen_content("ShipDesignScreen", &state, None, &Names::default(), &[]);
+        let shown = &state.empires[shown_empire(&state, None).map_or(0, |e| e.0 as usize)];
+        let live = shown.designs.iter().filter(|d| !d.deleted).count();
+        assert_eq!(yards.tables[0].rows.len(), live);
         let planets = screen_content("Planets_Screen", &state, None, &Names::default(), &[]);
         assert_eq!(
             planets.tables[0].headings.len(),
