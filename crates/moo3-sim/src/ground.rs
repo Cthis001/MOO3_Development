@@ -1557,6 +1557,17 @@ pub fn fight_ground_battles(state: &mut crate::GameState) {
             state.empires.iter().map(|e| (e.id, e.race)).collect();
         let effects: Vec<(moo3_core::EmpireId, Vec<crate::modifiers::Entry>)> =
             state.empires.iter().map(|e| (e.id, e.effects())).collect();
+        // The planet's value to its owner (`+0x168`), which a conquest
+        // records as a war loss.
+        let value = state
+            .galaxy
+            .systems
+            .get(siege.star.0 as usize)
+            .and_then(Option::as_ref)
+            .and_then(|s| s.planets.iter().find(|p| p.orbit == siege.orbit))
+            .map_or(0, |p| {
+                crate::planet_value::planet_value(state, siege.star.0 as usize, p).total()
+            });
         let Some(planet) = state
             .galaxy
             .systems
@@ -1750,9 +1761,9 @@ pub fn fight_ground_battles(state: &mut crate::GameState) {
         }
         if outcome.result == CONQUERED {
             planet.owner = Some(attacker);
-            // A war loss for the old owner (`0x6a2c40` → `0x5bed00`; the
-            // planet's value, `+0x168`, is not ported).
-            lost_planets.push((owner, attacker));
+            // A war loss for the old owner (`0x6a2c40` → `0x5bed00`): the
+            // planet's value and one planet.
+            lost_planets.push((owner, attacker, value));
         }
         let new_owner = planet.owner;
         if planet.troops.iter().any(|f| Some(f.empire) != new_owner) {
@@ -1767,8 +1778,14 @@ pub fn fight_ground_battles(state: &mut crate::GameState) {
     for (e, (_, pool)) in state.empires.iter_mut().zip(pools) {
         e.troop_pool = pool;
     }
-    for (victim, by) in lost_planets {
-        state.diplomacy.record_loss(victim, by, |l| l.planets += 1);
+    for (victim, by, value) in lost_planets {
+        state.diplomacy.record_loss(victim, by, |l| {
+            let value = i32::try_from(value).unwrap_or(i32::MAX);
+            if value > 0 {
+                l.planet_value = l.planet_value.saturating_add(value);
+            }
+            l.planets += 1;
+        });
     }
 }
 
