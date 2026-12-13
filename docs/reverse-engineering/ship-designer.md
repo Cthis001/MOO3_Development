@@ -242,8 +242,7 @@ three) are still a first reading. With the mission, hull and style set
    (`0x50b900`); only a person's designs ask for it.
 9. Then by the mandatory column:
    * `InfoMisl` (ported in pass 81): see "Missiles" below;
-   * `InfoFWpn`: the best fighter chassis and weapon that fit, bays to
-     fill the space;
+   * `InfoFWpn` (ported in pass 82): see "Fighters" below;
    * `InfoWeap` (ported in pass 80, `designer::auto_design`): see
      "Beam weapons" below;
    * otherwise (recon, transport, colony, outpost): the special parts
@@ -344,6 +343,34 @@ in the free space at place 1. With 2 or more missiles of the first
 warhead in the first chassis still fitting, it adds racks of those too:
 of 5 when 6 or more fit (a sixth as many racks), otherwise one rack of
 one fewer than fit.
+
+### Fighters
+
+Ported in pass 82.
+
+* A fighter weapon (`0x4a1f30`, `designer::fighter_weapon_part`) reads
+  its `InfoFWpn` row of the fighter weapon table, laid out as a warhead.
+* Fighter weapon modifications (`0x4a2280`) are weapon modifications for
+  an `InfoFWpn` row.
+* A fighter chassis (`0x4a25f0`) keeps its space share and cost as a
+  standard item's, factors for near and far damage and fire delay (1 by
+  default), and `UseGraph`.
+* Its options (`0x4a27e0`) are read as missile chassis options.
+
+A fighter (`0x50acf0`, `designer::fighter`) multiplies the weapon's cost
+and every stat by each chosen modification's. The chassis's space is its
+share times the weapon's space, its cost its own times the weapon's; it
+multiplies the weapon's near and far damage and fire delay by its
+factors. Options add their cost and set the armor and shield values,
+which the newest armor class and shield multiply, as for missiles. The
+three premade fighters agree in every field, cost included.
+
+The AI (the `InfoFWpn` branch of `0x504480`) takes the newest weapon in
+the newest chassis whose fighter fits in the free space (none: no
+design), switches on each chassis option and weapon modification from
+the newest that keeps it fitting, and adds as many as fit at place 1.
+Fighters of the first weapon in the first chassis then fill what is left,
+when one or more fit.
 
 ### Colony and outpost ships (`0x506130`)
 
