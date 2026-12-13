@@ -253,7 +253,9 @@ fn starting_positions() {
     let g = &s.galaxy;
     assert_eq!(g.orion, Some(g.stars[0].id));
     assert_eq!(g.antaran_x.len(), 5);
-    let homes: Vec<_> = s.empires.iter().filter_map(|e| e.home).collect();
+    // The New Orions live at Orion; every player has a home of its own.
+    assert_eq!(s.empires[0].home, g.orion);
+    let homes: Vec<_> = s.empires[1..].iter().filter_map(|e| e.home).collect();
     assert_eq!(homes.len(), 6, "every empire placed");
     let mut used = std::collections::BTreeSet::new();
     for h in homes.iter().chain(&g.antaran_x) {

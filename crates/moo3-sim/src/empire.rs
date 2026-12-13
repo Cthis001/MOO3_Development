@@ -5,8 +5,23 @@ use moo3_core::{EmpireId, StableHash, StarId, StateHasher};
 use crate::government::TaxRates;
 use crate::start::StartPreference;
 
-/// Most empires a game can hold, as in the original (32 player slots).
+/// Most empires a game can hold, as in the original (32 slots).
 pub const MAX_EMPIRES: usize = 32;
+
+/// The New Orions: the original's empire 0, which no player controls. A
+/// game with players has them; the players follow from id 1.
+pub const NEW_ORIONS: EmpireId = EmpireId(0);
+
+/// Most players a game can hold: every slot but the New Orions'.
+pub const MAX_PLAYERS: usize = MAX_EMPIRES - 1;
+
+/// The New Orions' race "choice": they are not in the race-selection list,
+/// so they are found by species and race (`Elder Civilizations`, species
+/// 19, race 0, in `racemodifiers.txt`).
+pub const ELDER_RACE: u8 = 0xff;
+
+/// The Elder Civilizations' species (`0x4c62d0` makes empire 0 with `0x13`).
+pub const ELDER_SPECIES: i64 = 19;
 
 /// Longest empire name accepted, in characters.
 pub const MAX_NAME_CHARS: usize = 40;

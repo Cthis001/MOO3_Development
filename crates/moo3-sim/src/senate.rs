@@ -4,9 +4,7 @@
 //! the senate object at `0x9593e4` and its turn (`0x5c21e0`); see
 //! `docs/reverse-engineering/senate.md`.
 //!
-//! The New Orions (the original's empire 0) are not in the port yet
-//! (plan 5.6), so their votes, their permanent seat and their part in the
-//! elections are missing.
+//! The New Orions are empire 0, in seat 2 and president at the start.
 
 use moo3_core::{EmpireId, Fixed, GameRng};
 use moo3_data::rules::senate::SenateRules;
@@ -175,7 +173,7 @@ pub struct Senate {
     pub punished: [u8; SLOTS],
     /// Who each empire votes for as president (`+0x48`).
     pub ballots: [Option<EmpireId>; SLOTS],
-    /// `+0x50`: the New Orions (none in the port) at first.
+    /// `+0x50`: the New Orions at first.
     pub president: Option<EmpireId>,
     /// `+0x54`: turns until the next election.
     pub term: i64,
@@ -222,6 +220,15 @@ impl Senate {
             }
         }
         s
+    }
+
+    /// The New Orions take seat 2 (`0x5c0ed0(0, 2)`) and the presidency
+    /// (`0x5c1000`).
+    pub fn seat_new_orions(&mut self) {
+        if let Some(i) = slot(crate::empire::NEW_ORIONS) {
+            self.seats[i] = seat::ORION;
+        }
+        self.president = Some(crate::empire::NEW_ORIONS);
     }
 
     /// `0x5c0c40`.
@@ -529,16 +536,20 @@ fn dues(senate: &Senate, world: &World<'_>) -> Vec<Dues> {
         .collect()
 }
 
-/// `0x5c27f0`: each member's votes. (The New Orions' row of `VoteParams`
-/// waits for them.)
+/// `0x5c27f0`: each member's votes: the New Orions' row of `VoteParams`
+/// for seat 2, `Everyone Else` for seat 1.
 fn count_votes(senate: &mut Senate, world: &World<'_>) {
-    let v = world.rules.members;
     senate.votes = [0; SLOTS];
     for (p, h) in world.parties.iter().zip(world.holdings) {
         let Some(i) = slot(p.id) else {
             continue;
         };
-        if senate.seats[i] == seat::MEMBER {
+        let v = match senate.seats[i] {
+            seat::ORION => world.rules.new_orions,
+            seat::MEMBER => world.rules.members,
+            _ => continue,
+        };
+        {
             senate.votes[i] = v.base
                 + v.per_star * world.stars
                 + v.per_system * h.systems
@@ -739,6 +750,7 @@ fn take_effect(b: &Bill, senate: &mut Senate, diplomacy: &mut Diplomacy, world: 
             senate.pardon(t, punish::REDUCTION);
             match senate.seat(t) {
                 seat::OUT => seat_as(senate, seat::OBSERVER),
+                seat::OBSERVER if t == crate::empire::NEW_ORIONS => seat_as(senate, seat::ORION),
                 seat::OBSERVER => seat_as(senate, seat::MEMBER),
                 _ => {}
             }

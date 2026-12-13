@@ -174,7 +174,7 @@ impl StableHash for App {
 /// Every empire's tech tree at game start (`0x55a720`). `chances[e]` is
 /// empire `e`'s chance in percent that a technology is in its tree: the
 /// race's `Techs` plus its `TechKnow` modifiers. Our empire `e` is the
-/// original's player slot `e + 1` (slot 0 is not a player).
+/// original's slot `e` (0 is the New Orions).
 pub fn trees(rules: &ResearchRules, chances: &[Fixed], rng: &mut GameRng) -> Vec<Vec<App>> {
     let n = chances.len();
     let mut out: Vec<Vec<App>> = (0..n)
@@ -216,8 +216,8 @@ pub fn trees(rules: &ResearchRules, chances: &[Fixed], rng: &mut GameRng) -> Vec
             if v < 80 {
                 v = v.min(50);
             }
-            if let Some(e) = slot.checked_sub(1).filter(|&e| e < n) {
-                out[e][i].first_level = v as u8;
+            if let Some(row) = out.get_mut(slot) {
+                row[i].first_level = v as u8;
             }
         }
     }
@@ -666,6 +666,29 @@ pub fn make_available(
     }
     p.state = state::AVAILABLE;
     p.fund(FULL);
+}
+
+/// Know a technology at once (`0x55d3c0` with state 3): a project is made
+/// if there is none (rolling its rate and overrun point), then completed
+/// with no overrun.
+pub fn know(
+    rules: &ResearchRules,
+    research: &mut crate::research::Research,
+    i: usize,
+    rng: &mut GameRng,
+) {
+    let (Some(rule), Some(app)) = (rules.applications.get(i), research.apps.get_mut(i)) else {
+        return;
+    };
+    let p = app
+        .project
+        .get_or_insert_with(|| Project::new(rules, rule, app.first_level, rng));
+    if p.state == state::COMPLETE {
+        return;
+    }
+    p.points = p.cost;
+    p.complete();
+    learn(rules, research, i);
 }
 
 /// Sabotage (`0x55fd80`): the project costs half as much again.

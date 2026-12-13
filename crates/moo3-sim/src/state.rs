@@ -9,7 +9,7 @@ use moo3_core::{stable_hash, EmpireId, Fixed, GameRng, StableHash, StateHasher};
 
 use crate::ai;
 use crate::command::{Command, CommandBuffer, Issuer};
-use crate::empire::{Controller, Empire, EmpireSetup, MAX_EMPIRES, MAX_NAME_CHARS};
+use crate::empire::{Controller, Empire, EmpireSetup, MAX_NAME_CHARS, MAX_PLAYERS, NEW_ORIONS};
 use crate::galaxy::{Galaxy, GalaxyConfig};
 use crate::government::TaxRates;
 use crate::homeworld::RaceRules;
@@ -93,7 +93,7 @@ pub struct Rejected {
 
 /// The subsystem parts of [`StateHash`], in hash order. The network layer
 /// decodes part names against this list.
-pub const HASH_PARTS: [&str; 12] = [
+pub const HASH_PARTS: [&str; 13] = [
     "header",
     "galaxy",
     "empires",
@@ -106,6 +106,7 @@ pub const HASH_PARTS: [&str; 12] = [
     "spies",
     "events",
     "antarans",
+    "victory",
 ];
 
 /// Hash of the whole game state plus one per subsystem and one per empire,
@@ -169,6 +170,8 @@ pub struct GameState {
     pub events: crate::events::Events,
     /// Antaran expeditions and artifacts.
     pub antarans: crate::antarans::Antarans,
+    /// Who has died and whether the game is won.
+    pub victory: crate::victory::Victory,
     /// Random numbers drawn by the last turn, or by setting up the game.
     /// Two machines that draw a different count have diverged even if
     /// the state still matches.
@@ -181,25 +184,46 @@ impl GameState {
         Self::with_empires(seed, config, &[])
     }
 
-    /// A new game. Empires get ids in slot order; more than
-    /// [`MAX_EMPIRES`] are ignored.
+    /// A new game. With any players, the New Orions are empire 0 (the
+    /// original's slot 0, made by `0x4c62d0` and housed at Orion by
+    /// `0x405260`) and the players follow from id 1 in order; more than
+    /// [`MAX_PLAYERS`] are ignored.
     pub fn with_empires(seed: u64, config: &GalaxyConfig, empires: &[EmpireSetup]) -> Self {
         let first_draw = moo3_core::rng::draws();
         let mut rng = GameRng::stream(seed, &[0, streams::GALAXY]);
         let mut galaxy = Galaxy::generate(config, &mut rng);
-        let setups = &empires[..empires.len().min(MAX_EMPIRES)];
+        let setups = &empires[..empires.len().min(MAX_PLAYERS)];
         let prefs: Vec<_> = setups.iter().map(|e| e.start).collect();
         let mut start_rng = GameRng::stream(seed, &[0, streams::GALAXY, 2]);
         let starts = crate::start::place(&galaxy, &prefs, &config.start, &mut start_rng);
-        let empires: Vec<Empire> = setups
+        // Slot 0 first: the New Orions, at Orion.
+        let elder = EmpireSetup {
+            name: "New Orions".into(),
+            controller: Controller::Ai,
+            start: Default::default(),
+            race: crate::empire::ELDER_RACE,
+        };
+        let all: Vec<(&EmpireSetup, Option<moo3_core::StarId>)> = if setups.is_empty() {
+            Vec::new()
+        } else {
+            std::iter::once((&elder, starts.orion))
+                .chain(
+                    setups
+                        .iter()
+                        .enumerate()
+                        .map(|(i, e)| (e, starts.homes.get(i).copied().flatten())),
+                )
+                .collect()
+        };
+        let empires: Vec<Empire> = all
             .iter()
             .enumerate()
-            .map(|(i, e)| Empire {
+            .map(|(i, &(e, home))| Empire {
                 id: EmpireId(i as u32),
                 name: e.name.clone(),
                 controller: e.controller,
                 alive: true,
-                home: starts.homes.get(i).copied().flatten(),
+                home,
                 race: e.race,
                 government: 0,
                 taxes: TaxRates::default(),
@@ -259,6 +283,23 @@ impl GameState {
             for (e, tree) in empires.iter_mut().zip(trees) {
                 e.tech = crate::research::Research::with_tree(&races.research, tree, &mut rng);
             }
+            // The New Orions know the Antaran technologies and every other
+            // project they have (`0x40a780`).
+            if let Some(e) = empires.first_mut().filter(|e| e.id == NEW_ORIONS) {
+                let r = &races.research;
+                for k in 0..crate::antarans::ARTIFACTS {
+                    let id = crate::antarans::tech_id(k);
+                    if let Some(i) = r.applications.iter().position(|a| a.id == id) {
+                        crate::projects::know(r, &mut e.tech, i, &mut rng);
+                    }
+                }
+                let made: Vec<usize> = (0..e.tech.apps.len())
+                    .filter(|&i| e.tech.apps[i].project.is_some())
+                    .collect();
+                for i in made {
+                    crate::projects::know(r, &mut e.tech, i, &mut rng);
+                }
+            }
         }
         galaxy.orion = starts.orion;
         galaxy.antaran_x = starts.antaran_x;
@@ -282,12 +323,20 @@ impl GameState {
         // home system.
         let mut fog = crate::fog::Fog::new(&galaxy);
         fog.claim_owned(&mut galaxy);
-        let senate = crate::senate::Senate::new(
+        // Players' seats follow their starting positions (setup order).
+        let mut senate = crate::senate::Senate::new(
             empires
                 .iter()
-                .filter(|e| starts.members.get(e.id.0 as usize) == Some(&true))
+                .filter(|e| {
+                    (e.id.0 as usize)
+                        .checked_sub(1)
+                        .is_some_and(|i| starts.members.get(i) == Some(&true))
+                })
                 .map(|e| e.id),
         );
+        if !empires.is_empty() {
+            senate.seat_new_orions();
+        }
         let mut state = Self {
             seed,
             turn: 0,
@@ -307,6 +356,10 @@ impl GameState {
                 ..Default::default()
             },
             antarans: Default::default(),
+            victory: crate::victory::Victory {
+                enabled: config.victories,
+                ..Default::default()
+            },
             draws: 0,
         };
         // The senate opens (`0x5c1000`): its members make contact.
@@ -372,6 +425,7 @@ impl GameState {
             }
             report.phases.push(phase);
         }
+        self.deaths();
         self.turn += 1;
         self.draws = moo3_core::rng::draws().wrapping_sub(first_draw);
         report.turn = self.turn;
@@ -477,10 +531,10 @@ impl GameState {
                 }
                 e.treasury = e.treasury.saturating_add(i.taxes);
                 e.research = i.research.max(0);
-                // The turn's points flow into the fields along last turn's
-                // split (`0x55cf00`); then the AI splits this turn's points
-                // with its sliders (`tAIResearch` calls `0x55c930`). A
-                // person changes the split with orders, not ported yet.
+                // The turn's points flow into the fields along the split
+                // made when orders were applied (`0x55cf00`): the AI's
+                // research ministry splits last turn's points with its new
+                // sliders (order 93, see `ai.rs`).
                 let mut mods = rules
                     .race(e.race)
                     .map(|i| tech_modifiers(i.race))
@@ -497,9 +551,6 @@ impl GameState {
                 };
                 e.tech
                     .turn(&rules.research, e.research, &scores, &mut research_rng);
-                if e.controller == crate::empire::Controller::Ai {
-                    e.tech.allocate(&rules.research, e.research, false);
-                }
             }
             // Finished ship queue items become ships at their star.
             for (owner, star, item) in built {
@@ -545,6 +596,8 @@ impl GameState {
         // explore the systems they are in.
         self.fog
             .explore_with_task_forces(&mut self.galaxy, &self.fleets);
+        // Research checked each empire for the Antaran win (`0x464dd0`).
+        self.antaran_victory();
         self.diplomacy_turn();
         // The statistics after the relations (`0x6b9750`).
         self.snapshot_power();
@@ -622,6 +675,101 @@ impl GameState {
         };
         crate::events::strike(&mut events, &world, &mut rng);
         self.events = events;
+    }
+
+    /// `0x464dd0`, for every empire in order: knowing `AntarX01` to
+    /// `AntarX05` wins.
+    fn antaran_victory(&mut self) {
+        let Some(rules) = self.races.clone() else {
+            return;
+        };
+        let apps: Vec<Option<usize>> = (0..crate::antarans::ARTIFACTS)
+            .map(|k| {
+                let id = crate::antarans::tech_id(k);
+                rules.research.applications.iter().position(|a| a.id == id)
+            })
+            .collect();
+        let winners: Vec<EmpireId> = self
+            .empires
+            .iter()
+            // The New Orions start knowing them; the original checks when a
+            // technology is learned, so they never win this way.
+            .filter(|e| e.alive && e.id != NEW_ORIONS)
+            .filter(|e| {
+                apps.iter().all(|a| {
+                    a.and_then(|i| e.tech.apps.get(i))
+                        .and_then(|a| a.project)
+                        .is_some_and(|p| p.state == crate::projects::state::COMPLETE)
+                })
+            })
+            .map(|e| e.id)
+            .collect();
+        for w in winners {
+            self.victory
+                .win(Some(w), crate::victory::kind::ANTARAN, self.turn);
+        }
+    }
+
+    /// The end of the turn (`0x4ac190`'s last loop): an empire with no
+    /// planets left dies (`0x4ae1b0`), as does one that resigned. A death
+    /// takes the empire out of the artifacts' lists (`0x464c70`; an
+    /// artifact nobody holds is free again) and, when one empire is left,
+    /// it wins by conquest. Its senate seat goes at the senate's next turn.
+    /// Not ported: the bankruptcy death (empire `+0x8c`, slot 281).
+    fn deaths(&mut self) {
+        let mut owners = vec![false; self.empires.len()];
+        for p in self
+            .galaxy
+            .systems
+            .iter()
+            .flatten()
+            .flat_map(|s| &s.planets)
+        {
+            if let Some(o) = p.owner.and_then(|o| owners.get_mut(o.0 as usize)) {
+                *o = true;
+            }
+        }
+        // Without race rules no homeworlds are made, so nobody can lose
+        // them; nor can an empire whose race the rules lack.
+        let has_homeworld = |race: u8| self.races.as_ref().is_some_and(|r| r.race(race).is_some());
+        let recorded: Vec<EmpireId> = self.victory.deaths.iter().map(|d| d.empire).collect();
+        for i in 0..self.empires.len() {
+            let e = &self.empires[i];
+            let reason = if !e.alive {
+                if recorded.contains(&e.id) {
+                    continue;
+                }
+                crate::victory::reason::RESIGNED
+            } else if !owners[i] && has_homeworld(e.race) {
+                crate::victory::reason::NO_PLANETS
+            } else {
+                continue;
+            };
+            let id = e.id;
+            self.empires[i].alive = false;
+            self.victory.deaths.push(crate::victory::Death {
+                empire: id,
+                reason,
+                turn: self.turn,
+            });
+            for k in 0..crate::antarans::ARTIFACTS {
+                let list = &mut self.antarans.holders[k];
+                list.retain(|&h| h != id);
+                if list.is_empty() {
+                    self.antarans.claimed[k] = false;
+                }
+            }
+            let alive: Vec<(EmpireId, bool)> =
+                self.empires.iter().map(|e| (e.id, e.alive)).collect();
+            let left = alive.iter().filter(|(_, a)| *a).count();
+            if left == 1 {
+                self.victory.win(
+                    crate::victory::last_standing(&alive),
+                    crate::victory::kind::CONQUEST,
+                    self.turn,
+                );
+            }
+        }
     }
 
     /// Every empire's expeditions take their turn (`tEmpire` slot 354).
@@ -742,12 +890,20 @@ impl GameState {
             holdings: &holdings,
             stars: self.galaxy.stars.len() as i64,
         };
+        let electing = self.senate.election;
         let dues = crate::senate::senate_turn(
             &mut self.senate,
             &mut self.diplomacy,
             &world,
             &mut senate_rng,
         );
+        // `0x5c34c0`: a president other than the New Orions wins.
+        if electing && !self.senate.election {
+            if let Some(p) = self.senate.president.filter(|&p| p != NEW_ORIONS) {
+                self.victory
+                    .win(Some(p), crate::victory::kind::DIPLOMATIC, self.turn);
+            }
+        }
         for d in dues {
             if let Some(e) = self.empire_mut(d.empire) {
                 e.treasury = e.treasury.saturating_add(d.au);
@@ -1052,7 +1208,8 @@ impl GameState {
                 | Command::Resign
                 | Command::SetResearchFunding { .. }
                 | Command::SetSchoolSlider { .. }
-                | Command::SetFieldSlider { .. },
+                | Command::SetFieldSlider { .. }
+                | Command::SplitResearch { .. },
             ) => Err(Rejection::NotAllowed),
             (
                 Issuer::System,
@@ -1633,6 +1790,12 @@ impl GameState {
                 e.tech.set_field_slider(&rules.research, i, *slider, *raw);
                 Ok(())
             }
+            (Issuer::Empire(id), Command::SplitResearch { points }) => {
+                let rules = self.research_rules()?;
+                let e = self.empire_mut(id).ok_or(Rejection::NoSuchIssuer)?;
+                e.tech.allocate(&rules.research, i64::from(*points), false);
+                Ok(())
+            }
         }
     }
 
@@ -1664,6 +1827,7 @@ impl GameState {
             (HASH_PARTS[9], stable_hash(&self.spies)),
             (HASH_PARTS[10], stable_hash(&self.events)),
             (HASH_PARTS[11], stable_hash(&self.antarans)),
+            (HASH_PARTS[12], stable_hash(&self.victory)),
         ];
         let mut h = StateHasher::new();
         for (name, v) in &parts {

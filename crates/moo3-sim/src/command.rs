@@ -200,6 +200,10 @@ pub enum Command {
     /// Send a task force on an Antaran expedition (order 86): its ships
     /// leave the map until it comes home or is lost.
     SendExpedition { task_force: TaskForceId },
+    /// Split this many research points a turn across the schools and
+    /// fields with the current sliders (order 93, `0x55c930`). The AI's
+    /// research ministry sends it after setting its sliders.
+    SplitResearch { points: u32 },
 }
 
 impl Command {
@@ -236,6 +240,7 @@ impl Command {
             Self::ExtractSpy { .. } => 28,
             Self::RetireSpy { .. } => 29,
             Self::SendExpedition { .. } => 30,
+            Self::SplitResearch { .. } => 31,
         }
     }
 }
@@ -400,6 +405,7 @@ impl CommandBuffer {
                     w.extend(candidate.0.to_le_bytes());
                 }
                 Command::IntelligenceBudget { amount } => w.extend(amount.to_le_bytes()),
+                Command::SplitResearch { points } => w.extend(points.to_le_bytes()),
                 Command::RecruitSpy { circle } => w.push(*circle),
                 Command::CancelRecruit { index } => w.push(*index),
                 Command::InsertSpy { spy, target } => {
@@ -569,6 +575,7 @@ impl CommandBuffer {
                 30 => Command::SendExpedition {
                     task_force: TaskForceId(r.u32()?),
                 },
+                31 => Command::SplitResearch { points: r.u32()? },
                 19 => Command::ReplyMessage {
                     to: EmpireId(r.u32()?),
                     index: r.u32()?,
@@ -839,7 +846,8 @@ mod tests {
         .push(Command::RetireSpy { spy: 5 })
         .push(Command::SendExpedition {
             task_force: TaskForceId(3),
-        });
+        })
+        .push(Command::SplitResearch { points: 77 });
         b
     }
 

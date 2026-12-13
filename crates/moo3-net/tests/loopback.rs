@@ -62,7 +62,7 @@ fn one_turn_over_the_wire() {
         let mut c = Connection::connect(addr).unwrap();
         assert_eq!(c.hello(&versions(), "guest").unwrap(), 1);
         let mut state = game();
-        let mut mine = CommandBuffer::new(Issuer::Empire(EmpireId(1)), state.turn);
+        let mut mine = CommandBuffer::new(Issuer::Empire(EmpireId(2)), state.turn);
         mine.push(Command::SetName {
             name: "Guests".into(),
         });
@@ -103,13 +103,13 @@ fn one_turn_over_the_wire() {
             text: "gg".into(),
         })
         .unwrap();
-        state.empires[1].name.clone()
+        state.empires[2].name.clone()
     });
 
     let (mut c, _, _) = host.accept().unwrap();
     let mut state = game();
     let turn = state.turn;
-    let mut mine = CommandBuffer::new(Issuer::Empire(EmpireId(0)), turn);
+    let mut mine = CommandBuffer::new(Issuer::Empire(EmpireId(1)), turn);
     mine.push(Command::SetName {
         name: "Hosts".into(),
     });
@@ -159,7 +159,7 @@ fn one_turn_over_the_wire() {
         }
     );
     assert_eq!(client.join().unwrap(), "Guests");
-    assert_eq!(state.empires[0].name, "Hosts");
+    assert_eq!(state.empires[1].name, "Hosts");
 }
 
 /// Two guests join the host's lobby, take seats and get ready; the host
@@ -341,9 +341,9 @@ fn drops_and_host_migration() {
             })
             .collect(),
         people: vec![
-            (0, 0, "127.0.0.1:1".into()),
-            (1, 1, bo_addr.clone()),
-            (2, 2, "127.0.0.1:2".into()),
+            (0, 1, "127.0.0.1:1".into()),
+            (1, 2, bo_addr.clone()),
+            (2, 3, "127.0.0.1:2".into()),
         ],
     };
     let build = |s: &StartGame| {
@@ -373,15 +373,15 @@ fn drops_and_host_migration() {
         let order = r.left(empire, s.turn).unwrap();
         s.advance(&[order]);
     }
-    assert_eq!(states[1].empires[2].controller, Controller::Ai);
+    assert_eq!(states[1].empires[3].controller, Controller::Ai);
     assert_eq!(states[0].state_hash(), states[1].state_hash());
 
     // The host is lost. Bo is the only one left; it is the successor.
     let next = rosters[1].successors()[0].clone();
-    assert_eq!(next.empire, 1);
+    assert_eq!(next.empire, 2);
     assert_eq!(next.address, bo_addr);
     rosters[1].host_changed(next.empire);
-    assert_eq!(rosters[1].host, 1);
+    assert_eq!(rosters[1].host, 2);
 
     // Cy comes back and finds Bo at the address everyone was given; Bo
     // takes Cy back and the empire returns to a person.
@@ -395,11 +395,11 @@ fn drops_and_host_migration() {
     });
     let (mut c, client, name) = bo_listener.accept().unwrap();
     assert_eq!(name, "Cy");
-    c.send(&Message::HostChange { empire: 1 }).unwrap();
-    assert_eq!(cy.join().unwrap(), 1);
-    let order = rosters[1].joined(2, client, states[1].turn).unwrap();
+    c.send(&Message::HostChange { empire: 2 }).unwrap();
+    assert_eq!(cy.join().unwrap(), 2);
+    let order = rosters[1].joined(3, client, states[1].turn).unwrap();
     states[1].advance(&[order]);
-    assert_eq!(states[1].empires[2].controller, Controller::Human);
+    assert_eq!(states[1].empires[3].controller, Controller::Human);
 }
 
 /// A host and a player who cannot reach each other meet through a relay

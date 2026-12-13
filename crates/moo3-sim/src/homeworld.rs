@@ -97,12 +97,18 @@ impl RaceRules {
         })
     }
 
-    /// The race at `choice` in the race-selection list.
+    /// The race at `choice` in the race-selection list, or the New Orions'
+    /// for [`crate::empire::ELDER_RACE`].
     pub fn race(&self, choice: u8) -> Option<RaceInfo<'_>> {
-        let index = self
-            .races
-            .iter()
-            .position(|r| r.ui_species == Some(i64::from(choice)))?;
+        let index = if choice == crate::empire::ELDER_RACE {
+            self.races
+                .iter()
+                .position(|r| r.species == crate::empire::ELDER_SPECIES && r.race == 0)?
+        } else {
+            self.races
+                .iter()
+                .position(|r| r.ui_species == Some(i64::from(choice)))?
+        };
         let race = &self.races[index];
         let habitability = self
             .habitability
