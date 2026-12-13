@@ -3314,7 +3314,10 @@ fn real_computer_empires_attack() {
     // with total war fronts, some go further.
     eprintln!("war footings set: {footings:?}");
     assert!(footings.contains(&1));
-    assert!(footings.iter().any(|&l| l > 1), "no empire went on a war footing");
+    assert!(
+        footings.iter().any(|&l| l > 1),
+        "no empire went on a war footing"
+    );
 }
 
 #[test]

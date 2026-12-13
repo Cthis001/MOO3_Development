@@ -309,7 +309,10 @@ impl GameState {
             let homes: Vec<_> = empires.iter().map(|e| (e.id, e.race, e.home)).collect();
             crate::homeworld::place_homeworlds(races, sheet, &mut galaxy.systems, &homes, seed);
         }
-        let mut fleets = crate::fleet::Fleets::default();
+        let mut fleets = crate::fleet::Fleets {
+            combat_timer: config.combat_timer,
+            ..Default::default()
+        };
         if let Some(rules) = &config.fleet {
             for e in &mut empires {
                 let info = config.races.as_ref().and_then(|r| r.race(e.race));

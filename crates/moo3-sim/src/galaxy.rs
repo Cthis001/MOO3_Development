@@ -77,6 +77,9 @@ pub struct GalaxyConfig {
     /// Which wins end the game (game `+0x30`): conquest, the Antaran
     /// technologies, the senate's presidency. All on by default.
     pub victories: [bool; 3],
+    /// The space combat timer in minutes (`0x97a030`, kept in seconds):
+    /// 5 by default, `None` for no limit.
+    pub combat_timer: Option<u32>,
 }
 
 impl Default for GalaxyConfig {
@@ -110,6 +113,7 @@ impl Default for GalaxyConfig {
             fleet: None,
             event_frequency: 1,
             victories: [true; 3],
+            combat_timer: Some(5),
         }
     }
 }
@@ -169,6 +173,7 @@ impl GalaxyConfig {
             fleet: None,
             event_frequency: 1,
             victories: [true; 3],
+            combat_timer: Some(5),
         })
     }
 }

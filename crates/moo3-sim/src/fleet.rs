@@ -502,6 +502,9 @@ pub struct Fleets {
     pub ships: Vec<Ship>,
     /// A task force's id is its index.
     pub task_forces: Vec<TaskForce>,
+    /// The game's space combat timer in minutes, `None` for no limit
+    /// ([`crate::GalaxyConfig::combat_timer`]).
+    pub combat_timer: Option<u32>,
 }
 
 impl Fleets {
@@ -567,6 +570,8 @@ impl StableHash for Fleets {
     fn stable_hash(&self, h: &mut StateHasher) {
         h.value(&self.ships);
         h.value(&self.task_forces);
+        h.bool(self.combat_timer.is_some());
+        h.u32(self.combat_timer.unwrap_or(0));
     }
 }
 
@@ -1240,6 +1245,7 @@ mod tests {
                     },
                 ],
             }],
+            combat_timer: None,
         };
         assert_eq!(fleets.troop_capacity(0, &d), 9, "the fighter carries none");
         fleets.cap_troops(0, &d);

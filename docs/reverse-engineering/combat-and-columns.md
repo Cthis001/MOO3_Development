@@ -402,7 +402,7 @@ when they arrive.
 The turn now runs it: `fight_battles` fights each conflict with the
 provisional auto-resolve, between the two empires' ships at the star,
 at an engagement distance of 4500 (where most weapons are at full
-accuracy and damage) for at most three minutes of combat clock. A
+accuracy and damage) for at most the battle's time limit (pass 90). A
 conflict needs ships on both sides and a weapon on at least one;
 planets do not fight yet. Destroyed ships are gone and leave their task
 forces. Each design's weapons and defenses are worked out once, when
@@ -470,13 +470,98 @@ adds a missile rack from the best warhead and chassis; the other codes
 add fighter bays, armor and beam weapons the same way. Porting this
 needs planetary buildings, which the simulation does not have yet.
 
+## The real-time battle (pass 90)
+
+**Stages.** Each combat (`0x188` bytes, the record find-battles makes)
+has a stage at `+0x28`, which the space combat game state's frame
+(`tGameStateSpaceCombat` slot 5, `0x4d9f00`) moves on through
+`0x472380`:
+
+1. Set up (`0x46bf70`): place the planets (`0x46b480`, pass 16) and each
+   side's task forces (`0x5256d0`, or `0x524f00` for the other side),
+   set side 0's empire at `+0x70` to 1 and side 1's at `+0xc0` to 2, and
+   start the AI. In a multiplayer game this waits until enough combats
+   are ready (`0x97a08c`).
+2. One frame on.
+3. Wait until every side has said it is ready (`0x46c390`, flag `0x10`
+   of the side's player entry).
+4. Fight, every frame, until either side's `+0x182`/`+0x183` is set:
+   the AI thinks for each side this machine runs (`0x545710`), the
+   attacks are worked through (`0x46d1f0`), and the ships move
+   (`0x532de0`).
+5. Clean up (`0x46ec80`, `0x46ea70`) and move to 6.
+
+The ships fight in **stacks**: a task force's three rings (`+0x48`, a
+`0xc`-byte list each) hold stacks of identical ships with a count
+(`+0x20`) and a count lost (`+0x2c`). A hit that destroys a ship takes one
+off the count.
+
+**Attacks.** Shooting is a protocol between the two sides' machines,
+kept as attack records (`+0x17c`) and sent as `tSCD_CoordinateCombat`
+events (`0x46ce50`, `0x46cf20`, `0x46d890`; handlers `0x53e1c0`,
+`0x53e2b0`, `0x53e350`, `0x53e400` for kinds 0 to 3):
+
+* Kind 0: the attacker's AI opens an attack (stage 0): attacking and
+  target task force, their positions and layers, the distance, and how
+  many ships of each are in range.
+* The target's machine answers with its own positions and the distance
+  (`0x46d700`, kind 1), and the attack moves to stage 2.
+* The attacker's machine then resolves it (`0x46f1f0`): every stack with
+  ships fires each weapon that is ready (`tQuery_ReadyToFire`) at a
+  random stack of the target task force (`0x46f660`; or `0x46fe40`, a
+  variant), at the attack's distance, and the hits are applied and
+  counted (`0x470a30`). Kind 3 sends the outcome; stage 4 deletes the
+  attack.
+
+Every random roll uses the global generator, and the clock is the
+machine's own time in hundredths of a second (`0x76c1d0` x 100), which
+is why real-time battles were hard to keep in step between machines.
+
+**Shooting** (`tSCAI_Shooting`, built by `0x54de80` for each target of a
+group attack, `0x548f80`): its slot 1 (`0x54e730`) runs every frame.
+It shoots every 1.5 seconds (`+0x3c`), plus a jitter: a third of the
+period, turned into tenths and plus one (`0x90d85c`, `0x90d860`,
+`0x90d854`), so a random 0 to 5 tenths of a second either way (a coin
+flip, then a roll below 6). When it is time, it measures the distance
+between the two task forces in the plane, less 1000 when the target is
+a planet (`0x90d8b0`, never below 0), and shoots when that is within the
+attacker's range (`+0x78`) and nothing lies on the line between them
+(`0x54e3e0`: objects of type 100, through `0x5aef10`). A task force with
+indirect fire (`+0xd8`, or launchers at `+0xdc`) also shoots indirectly
+(missiles and fighters) whatever the distance. Shooting stops when
+either task force is gone or retreating (`+0x1e`, `+0x20`).
+
+**The computer's goal** (`tSCAI_DestroyEverythingActionGoal`, slots 2
+and 3) gives each of its task forces a fire-at-anything-in-range order
+(`0x54a5d0`; one flag is 0 for task forces of kinds 2 and 3, `+0x1b` or
+`+0x1c`, and 1 for the rest), orbital movement (`0x54f560`) and a
+detection AI (`0x5522b0`). Slot 3 also gives task forces of kinds 2 and
+3, and any its slot 9 turns down, indirect fire and carrier attack
+(`0x54bb20`), and the rest a group attack together (`0x546680`). The
+kinds and what each order does are not decoded yet.
+
+**The time limit** (`0x46caa0`): the game's space combat timer
+(`0x97a030`, chosen in the lobby in minutes, 5 by default, or no limit,
+kept as seconds or -1). A combat that no one plays (`+0x2b` unset) has
+half of it as a float, raised to 120 seconds when below: so 150 seconds
+by default, and 120 with no timer (-1 / 2 is below 120). A played combat
+has the whole timer, or no limit. When the time is up the combat ends
+(`+0x1a4`, `+0x1b5`).
+
+**In the port** (`battle::time_limit`, `GalaxyConfig::combat_timer`,
+kept in `Fleets::combat_timer` and hashed): auto-resolved battles stop
+at half the timer, at least two minutes. The provisional resolver keeps
+its own firing (every mount when ready, one engagement distance), since
+positions, ranges and movement are not ported yet.
+
 ## Open items
 
 - The shield soak formula: which of the hit's factors are weapon-type
   modifiers (for example armor piercing against shields) is not yet tied to
   a sheet column.
-- The `tSCD_CoordinateCombat` round loop: targeting order and when each
-  weapon fires (`FireDlay`) is not decoded yet.
+- Ship placement (`0x5256d0`, `0x524f00`), movement
+  (`tSCD_FormationManuvering`, `tSCAI_GroupMovement`) and the rest of the
+  combat AI's goals (pass 90 has the outline).
 - Column-level use inside `DEATables` and the other big loaders: the loader
   names every table, but the per-column formulas are in the economy code,
   covered by plan item 2.7b.
