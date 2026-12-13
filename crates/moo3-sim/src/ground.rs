@@ -1527,14 +1527,16 @@ const NO_OWNER: u8 = 0xff;
 /// the unrest state the original's `0x6bca90` gives it: a region of the
 /// planet's owner taken by another empire is subjugated, one the owner
 /// takes back goes to unrest 2. A conquest gives the planet to the
-/// attacker. A planet with no colony or no foreign force left leaves the
-/// list; the others stay, one turn older.
+/// attacker. The battlefield region then takes each side's collateral
+/// damage ([`battle_collateral`], then
+/// [`crate::planet_buildings::collateral`] and [`bombard_population`]).
+/// A planet with no colony or no foreign force left leaves the list; the
+/// others stay, one turn older.
 ///
 /// Not modelled yet: orders for a side's plan (the defaults are used),
 /// the empires' ground equipment, which species a force's units are
 /// (militia take the owner's race's species row, `RaceTrait` row 0), the
-/// battle's own reseeded stream, the battlefield region's collateral
-/// damage, and the reports.
+/// battle's own reseeded stream, and the reports.
 pub fn fight_ground_battles(state: &mut crate::GameState) {
     let Some(races) = state.races.clone() else {
         return;
@@ -1553,6 +1555,8 @@ pub fn fight_ground_battles(state: &mut crate::GameState) {
         let mut rng = state.rng(crate::state::streams::GROUND, n as u64);
         let empires: Vec<(moo3_core::EmpireId, u8)> =
             state.empires.iter().map(|e| (e.id, e.race)).collect();
+        let effects: Vec<(moo3_core::EmpireId, Vec<crate::modifiers::Entry>)> =
+            state.empires.iter().map(|e| (e.id, e.effects())).collect();
         let Some(planet) = state
             .galaxy
             .systems
@@ -1677,6 +1681,32 @@ pub fn fight_ground_battles(state: &mut crate::GameState) {
                 region.unrest_state = SUBJUGATED;
             } else if *now == byte(owner) {
                 region.unrest_state = RETAKEN;
+            }
+        }
+        // The battlefield region takes collateral damage from each side
+        // in turn, attacker first (`0x5978a0`), aimed at the side's target
+        // class (side `+0x6c`, 0 from the default orders) and reported to
+        // no one.
+        for s in 0..2 {
+            let strength = battle_collateral(outcome.tallies[s].shots_at, 0, outcome.special[s]);
+            crate::planet_buildings::collateral(
+                &races.research,
+                planet,
+                outcome.region,
+                0,
+                strength,
+                &mut rng,
+            );
+            let max = info(owner)
+                .zip(effects.iter().find(|(id, _)| *id == owner))
+                .and_then(|(i, (_, fx))| {
+                    i.region_limits(&races.population, planet, &i.modifiers(fx))
+                        .get(outcome.region)
+                        .copied()
+                })
+                .unwrap_or(Fixed::ONE);
+            if let Some(r) = planet.body.regions.get_mut(outcome.region) {
+                r.population = bombard_population(r.population, max, strength);
             }
         }
         // The units' fate: survivors keep their wounds, the rest leave; a
@@ -1849,6 +1879,26 @@ pub struct Outcome {
     pub region: usize,
     pub survivors: [Vec<Fighter>; 2],
     pub tallies: [Tally; 2],
+    /// Each side's special attacks in play ([`BattleSide::special`]).
+    pub special: [[bool; 3]; 2],
+}
+
+/// The strength of a side's collateral damage to the battlefield region
+/// after a ground battle (`0x594fa0`): the shots fired at the side
+/// (`+0x3c`) times 2/3 for the side's collateral setting 0, 1 for 1 and
+/// 3/2 for 2 (side `+0x68`, from its orders; the default orders set 0),
+/// and 3/2 again for each of its special attacks in play, truncated.
+pub fn battle_collateral(shots_at: u32, setting: u32, special: [bool; 3]) -> u32 {
+    let (mut num, mut den) = match setting {
+        0 => (2u64, 3u64),
+        2 => (3, 2),
+        _ => (1, 1),
+    };
+    for _ in special.iter().filter(|s| **s) {
+        num *= 3;
+        den *= 2;
+    }
+    u32::try_from(u64::from(shots_at) * num / den).unwrap_or(u32::MAX)
 }
 
 /// Build a unit for battle: its stats on this battlefield (`field_stat`)
@@ -1998,6 +2048,7 @@ pub fn fight_invasion(
         region,
         survivors: sides,
         tallies,
+        special,
     }
 }
 
@@ -2991,5 +3042,17 @@ mod tests {
         assert!(troop_mix(&RATIOS, |_| false)
             .iter()
             .all(|&s| s == Fixed::ZERO));
+    }
+
+    #[test]
+    fn battle_collateral_follows_the_shots_and_specials() {
+        // Setting 0 (the default): two thirds, truncated.
+        assert_eq!(battle_collateral(10, 0, [false; 3]), 6);
+        assert_eq!(battle_collateral(10, 1, [false; 3]), 10);
+        assert_eq!(battle_collateral(10, 2, [false; 3]), 15);
+        // Each special attack in play: half as much again.
+        assert_eq!(battle_collateral(10, 1, [true, false, true]), 22);
+        assert_eq!(battle_collateral(12, 0, [true; 3]), 27);
+        assert_eq!(battle_collateral(0, 2, [true; 3]), 0);
     }
 }
