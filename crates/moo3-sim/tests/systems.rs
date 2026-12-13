@@ -618,8 +618,9 @@ fn waypoint_orders_move_a_task_force() {
         task_force: tf,
         star: Some(StarId(10_000)),
     });
+    let who = b.issuer;
     let report = s.advance(&[b]);
-    assert_eq!(report.applied.len(), 1);
+    assert_eq!(by(&report, who), 1);
     let bad: Vec<_> = report.rejected.iter().map(|r| r.command).collect();
     assert_eq!(bad, [Some(1), Some(2), Some(3)]);
     assert!(report
@@ -703,7 +704,7 @@ fn a_colony_ship_settles_a_free_planet() {
         orbit,
     });
     let report = s.advance(&[b]);
-    assert_eq!(report.applied.len(), 1, "orbit 9 has no planet");
+    assert_eq!(by(&report, Issuer::Empire(me)), 1, "orbit 9 has no planet");
     let planet = s.galaxy.systems[home.0 as usize]
         .as_ref()
         .unwrap()
@@ -1205,7 +1206,7 @@ fn a_planet_builds_ordered_ships() {
         count: 11,
     });
     let report = s.advance(&[b]);
-    assert_eq!(report.applied.len(), 1);
+    assert_eq!(by(&report, Issuer::Empire(me)), 1);
     assert_eq!(report.rejected.len(), 2);
     let queue = |s: &GameState| {
         s.galaxy.systems[home.0 as usize]
@@ -2284,7 +2285,7 @@ fn expeditions() {
         .push(Command::SendExpedition { task_force: tf });
     let report = s.advance(&[b]);
     assert_eq!(
-        report.applied.len(),
+        by(&report, Issuer::Empire(me)),
         1,
         "it is away already: {:?}",
         report.rejected
@@ -2298,7 +2299,7 @@ fn expeditions() {
         task_force: tf,
         star: Some(s.fleets.task_forces[tf.0 as usize].star),
     });
-    assert!(s.advance(&[b]).applied.is_empty());
+    assert_eq!(by(&s.advance(&[b]), Issuer::Empire(me)), 0);
     for _ in 0..200 {
         if s.antarans.expeditions.is_empty() {
             break;
@@ -2449,4 +2450,66 @@ fn real_new_orions() {
     assert!(s.senate.votes[0] > 0);
     assert!(s.empires[0].alive);
     assert!(!s.victory.over());
+}
+
+/// How many of the turn's applied orders came from `who` (the AI's own
+/// orders are applied too).
+fn by(report: &moo3_sim::state::TurnReport, who: moo3_sim::command::Issuer) -> usize {
+    report.applied.iter().filter(|(i, _)| *i == who).count()
+}
+
+/// On real data the AI's research ministry moves its sliders each turn
+/// and keeps every school's fields, and the schools, at 100; its points
+/// are split with them.
+#[test]
+fn real_ai_research_sliders() {
+    use moo3_sim::{Controller, EmpireSetup, GalaxyConfig, GameState, RaceRules};
+    let Some(install) = moo3_data::Install::from_env() else {
+        eprintln!("skipped: set MOO3_INSTALL_DIR to a Master of Orion 3 install to run");
+        return;
+    };
+    let g = install.unwrap().rules().unwrap().game_rules().unwrap();
+    let config = GalaxyConfig {
+        star_count: 60,
+        systems: Some(std::sync::Arc::new(g.stars.clone())),
+        races: Some(RaceRules::new(&g, 2)),
+        ..GalaxyConfig::default()
+    };
+    let setups: Vec<_> = (0..2)
+        .map(|i| EmpireSetup {
+            name: format!("E{i}"),
+            controller: Controller::Ai,
+            start: Default::default(),
+            race: i,
+        })
+        .collect();
+    let mut s = GameState::with_empires(5, &config, &setups);
+    let rules = s.races.clone().unwrap();
+    let mut seen = std::collections::BTreeSet::new();
+    for _ in 0..10 {
+        let report = s.advance_turn();
+        assert!(report
+            .applied
+            .iter()
+            .any(|(_, c)| matches!(c, moo3_sim::command::Command::SplitResearch { .. })));
+        for e in &s.empires[1..] {
+            let t = &e.tech;
+            let schools: u32 = t.schools.iter().map(|k| u32::from(k.slider)).sum();
+            assert!(schools <= 100, "{schools}");
+            for k in 0..t.schools.len() {
+                let fields: Vec<u8> = rules
+                    .research
+                    .fields
+                    .iter()
+                    .zip(&t.fields)
+                    .filter(|(r, _)| r.school == Some(k))
+                    .map(|(_, f)| f.slider)
+                    .collect();
+                let sum: u32 = fields.iter().map(|&v| u32::from(v)).sum();
+                assert!(sum == 100 || sum == 0, "school {k}: {fields:?}");
+            }
+            seen.insert(t.schools.iter().map(|k| k.slider).collect::<Vec<_>>());
+        }
+    }
+    assert!(seen.len() > 2, "the sliders never moved: {seen:?}");
 }

@@ -531,10 +531,10 @@ impl GameState {
                 }
                 e.treasury = e.treasury.saturating_add(i.taxes);
                 e.research = i.research.max(0);
-                // The turn's points flow into the fields along last turn's
-                // split (`0x55cf00`); then the AI splits this turn's points
-                // with its sliders (`tAIResearch` calls `0x55c930`). A
-                // person changes the split with orders, not ported yet.
+                // The turn's points flow into the fields along the split
+                // made when orders were applied (`0x55cf00`): the AI's
+                // research ministry splits last turn's points with its new
+                // sliders (order 93, see `ai.rs`).
                 let mut mods = rules
                     .race(e.race)
                     .map(|i| tech_modifiers(i.race))
@@ -551,9 +551,6 @@ impl GameState {
                 };
                 e.tech
                     .turn(&rules.research, e.research, &scores, &mut research_rng);
-                if e.controller == crate::empire::Controller::Ai {
-                    e.tech.allocate(&rules.research, e.research, false);
-                }
             }
             // Finished ship queue items become ships at their star.
             for (owner, star, item) in built {
@@ -1211,7 +1208,8 @@ impl GameState {
                 | Command::Resign
                 | Command::SetResearchFunding { .. }
                 | Command::SetSchoolSlider { .. }
-                | Command::SetFieldSlider { .. },
+                | Command::SetFieldSlider { .. }
+                | Command::SplitResearch { .. },
             ) => Err(Rejection::NotAllowed),
             (
                 Issuer::System,
@@ -1790,6 +1788,12 @@ impl GameState {
                 check_slider(*slider)?;
                 let e = self.empire_mut(id).ok_or(Rejection::NoSuchIssuer)?;
                 e.tech.set_field_slider(&rules.research, i, *slider, *raw);
+                Ok(())
+            }
+            (Issuer::Empire(id), Command::SplitResearch { points }) => {
+                let rules = self.research_rules()?;
+                let e = self.empire_mut(id).ok_or(Rejection::NoSuchIssuer)?;
+                e.tech.allocate(&rules.research, i64::from(*points), false);
                 Ok(())
             }
         }

@@ -129,18 +129,47 @@ research index) and the research object (`[0x9d9148 + 0x40]`).
    (`0x656620` scores them by `AchievetPoliticalUnit` and their weapon,
    missile and ground unit stats), and the one whose fields lag least is
    started (`0x6574c0`, "TechStartProject").
-4. **Sliders** (`0x6577a0`): split this turn's points with the current
-   sliders (`0x55c930(empire, 0, 0, 0, points, 0)`, ported); set each
-   field's and school's band (its slider ± 10, kept within 0 to 100,
-   `0x6583e0`); the goal's fields are pushed up by 10 (`0x658130`,
-   `0x6582c0`); every other field and school has a 40% chance (a roll of
-   1 to 100 above 60) of a nudge of `r - 8`, `r - 6` or `r - 3`, with `r`
-   from 1 to 11, when its slider is above, at or below its target; then each school's fields and then the schools are
-   brought back to 100 one point at a time (at most 10,000 rounds).
+4. **Sliders** (`0x6577a0`, pass 59): split this turn's points with the
+   current sliders (`0x55c930(empire, 0, 0, 0, points, 0)`, ported) and
+   copy every open field's and school's slider. Each school's even share
+   is `100 / its open fields` for its fields and `100 / schools` for the
+   schools (fixed point, truncated; `0x6575d0`; the map's first word is
+   its size). Bands (`0x6583e0`, the slider ± `10 - ministry +0x40`, kept
+   within 0 to 100) are made only for the fields and schools this empire
+   has already ordered this turn (orders 58 and 57 in its own buffer,
+   `0x61b6c0`), so a computer empire has none. The goal's fields are
+   pushed up by 10 (`0x658130`, `0x6582c0`). Then each field, and after
+   them each school, has a 40% chance (a roll of 1 to 100 above 60) of a
+   nudge of `r - 8`, `r - 6` or `r - 3`, with `r` from 1 to 11, as its
+   slider is above, at or below its even share (a field with no school
+   gets `r - 6` and does not move). Moving a field (`0x658130`) keeps it,
+   unless forced, between a third of its share and twice it, then within
+   its band, and at least 0. Moving a school (`0x6582c0`) keeps it, unless
+   forced, between 10 and twice its share, then within its band; these
+   bounds are compared unsigned, so a school pushed below 0 jumps to the
+   top; then at least 0. Then each school's fields, and then the schools,
+   are brought back to 100 one point at a time from the first, turning
+   back on an overshoot; a round where nothing moves forces the rest
+   (no bounds); at most 10,000 rounds, counted across all the fields'
+   schools together and again for the schools.
 5. **Orders** (`0x6585a0`): for a computer empire, or any empire on turn
    1, order 58 for every field and 57 for every school with the new
    slider, then order 93 with the turn's points (the split again); then
    order 19 with the goal (`+0x78`) and its weight (`+0x80`).
+
+## In the port
+
+`crates/moo3-sim/src/ai.rs`. The AI's orders are made from the state at
+the start of the turn, before anyone's orders are applied, for every
+computer empire in id order, from the empire's own AI stream; the
+diplomacy answers come first, then the research ministry. The research
+ministry splits last turn's points on a copy, nudges and rebalances the
+sliders as above, and orders every field's and school's slider (raw, as
+orders 58 and 57 with their last argument 1 are) and then the split
+(`SplitResearch`, order 93). The empire's research turn spends along that
+split. Not ported: the goal (it needs the other ministries' requests, so
+a computer empire has none), order 19, the slider curves (`0x6552c0`, not
+read by the sliders), and the advisers' orders for a person.
 
 ## What a port needs, in order
 
@@ -149,7 +178,8 @@ research index) and the research object (`[0x9d9148 + 0x40]`).
    AI stream reseeded per slot, and turns what it decides into ordinary
    `Command`s in that empire's buffer.
 2. The capital check at the end of each turn.
-3. The research ministry, which needs the ministries' plan entries
-   (orders 34, 35, 66 to 71) and the AI's lottery.
+3. The research ministry's goal, which needs the ministries' plan
+   entries (orders 34, 35, 66 to 71) and the AI's lottery. Its sliders
+   are ported.
 4. The territory (planets' builds and settlers), military, foreign office
    and the rest, each in its own pass.
