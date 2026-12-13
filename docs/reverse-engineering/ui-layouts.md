@@ -297,6 +297,29 @@ screen; a right click closes the screen with its star picked on the map,
 so the system panel shows it. VIEW BY, DETAILS, the filters and the
 orders are not wired.
 
+## Foreign office: diplomacy
+
+The foreign office's tabs are `SMRTAPTR` buttons: DIPLOMACY
+(`FO_Diplomacy_panel`, an empty rect the game fills), ORION SENATE
+(`FO_Orion_Senate_panel`) and FOREIGN MATRIX (`FO_Foreign_Matrix_panel`).
+The diplomacy tab shows `FO_Diplomacy_MsgInbox_panel`: MESSAGES IN-BOX
+with the picked empire's name and flag in its header, a box per empire
+(`DipEmprR` in `DipEmpsR`: picture, message count `MsgsCntR`, status
+icon), and Initiate New Diplomatic Exchange (`InitXchR`, which opens
+`FO_Diplomacy_NewMsg_panel`) and View Incoming Messages (`ViewIncR`).
+
+The port lays the in-box in `FODstRct` in place of the matrix
+(`ForMaRct`) and draws one list in `DipEmpsR`. The list shows the
+empires in contact, with their stance and how many of their messages
+were read this turn; a click picks one. View Incoming Messages lists that
+empire's messages: a click accepts one and a right click refuses it
+(`ReplyMessage`, statuses 4 and 0). Initiate New Diplomatic Exchange
+lists the kinds the sim can send (`can_send`, named from
+`ForeignRelations`), and a click sends one (`SendMessage`, not
+justified). Both use `State` emphasis (3). DIPLOMACY again goes back to
+the empires. The new-message panel, emphasis, counter-offers, stalling
+and the Senate tab are not wired.
+
 ## Planet information
 
 `Planet_information` fills the map area. It has Back... (`PltBackR`),
