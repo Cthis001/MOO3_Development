@@ -452,10 +452,13 @@ pub(crate) fn area_sites(
         .iter()
         .enumerate()
         .map(|(i, r)| {
-            let mut m = mods.clone();
-            if let Some(e) = rules.state_mods.get(usize::from(r.unrest_state)) {
-                m.0.extend_from_slice(&e.0);
-            }
+            let m = crate::planet_buildings::region_modifiers(
+                &rules.research,
+                r,
+                mods,
+                rules.state_mods.get(usize::from(r.unrest_state)),
+            )
+            .unwrap_or_else(|| mods.clone());
             let (food, minerals) =
                 crate::economy::potentials(&Context { mods: &m, ..cx }, planet, r);
             crate::improvements::RegionFacts {
@@ -686,10 +689,13 @@ pub(crate) fn produce(
             planet_mods.push(unrest_tags::UNREST, op, v);
         }
         for region in &mut planet.body.regions {
-            let mut m = planet_mods.clone();
-            if let Some(effects) = rules.state_mods.get(usize::from(region.unrest_state)) {
-                m.0.extend_from_slice(&effects.0);
-            }
+            let mut m = crate::planet_buildings::region_modifiers(
+                &rules.research,
+                region,
+                &planet_mods,
+                rules.state_mods.get(usize::from(region.unrest_state)),
+            )
+            .unwrap_or_else(|| planet_mods.clone());
             if region.population > Fixed::ZERO {
                 if let Some(v) = hunger {
                     m.push(unrest_tags::UNREST, Combine::Add, v);
