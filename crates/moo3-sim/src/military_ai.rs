@@ -1328,6 +1328,9 @@ fn troops_on(
 ///   happen later in the turn, so the AI bombards once a turn and looks
 ///   again the next.
 ///
+/// A task force that lands its troops disbands, so it gives no orders at
+/// the system's later planets.
+///
 /// A bombardment is ordered for each of the task forces, as the port
 /// bombards with one task force at a time (the original with the side's
 /// total). The New Orions' own branch is not ported.
@@ -1347,7 +1350,7 @@ pub fn land_or_bombard(state: &GameState, me: EmpireId) -> Vec<Command> {
             stars.entry(tf.star).or_default().push(tf);
         }
     }
-    for (star, tfs) in stars {
+    for (star, mut tfs) in stars {
         let Some(system) = state
             .galaxy
             .systems
@@ -1427,6 +1430,9 @@ pub fn land_or_bombard(state: &GameState, me: EmpireId) -> Vec<Command> {
                         });
                     }
                 }
+                // A task force that lands its troops disbands, so it
+                // takes no part at the system's other planets.
+                tfs.retain(|t| t.troops.is_empty());
             } else {
                 bombard(&mut out, 1);
             }

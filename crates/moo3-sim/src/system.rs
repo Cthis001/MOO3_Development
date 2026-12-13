@@ -62,6 +62,11 @@ pub struct Region {
     /// Unrest state (region `+0x1c`): 0 Content, 1 to 3 Unrest1 to
     /// Unrest3, 4 Revolt, 5 Subjugated.
     pub unrest_state: u8,
+    /// Buildings in the region (region `+0x5c`), by technology id. See
+    /// [`crate::planet_buildings`].
+    pub buildings: Vec<crate::modifiers::Tag>,
+    /// Buildings in each economy area, by area slot (area `+0x14`).
+    pub area_buildings: [Vec<crate::modifiers::Tag>; 3],
 }
 
 /// Physical properties shared by planets and moons.
@@ -125,6 +130,8 @@ pub struct Planet {
     /// What random events do to it this turn (set from the events each
     /// turn; not hashed, the events are).
     pub event_effects: Vec<crate::modifiers::Entry>,
+    /// Buildings on the planet (colony `+0xb8`), by technology id.
+    pub buildings: Vec<crate::modifiers::Tag>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -269,6 +276,8 @@ fn roll_regions(sheet: &StarSheet, rng: &mut GameRng, body: &mut Body) {
                 areas: Areas::default(),
                 unrest: Fixed::ZERO,
                 unrest_state: 0,
+                buildings: Vec::new(),
+                area_buildings: Default::default(),
             }
         })
         .collect();
@@ -460,6 +469,7 @@ impl StarSystem {
                 scans: Vec::new(),
                 troops: Vec::new(),
                 event_effects: Vec::new(),
+                buildings: Vec::new(),
             });
         }
         Some(system)
@@ -489,6 +499,10 @@ impl StableHash for Region {
         h.value(&self.areas);
         h.value(&self.unrest);
         h.u8(self.unrest_state);
+        crate::planet_buildings::hash(h, &self.buildings);
+        for b in &self.area_buildings {
+            crate::planet_buildings::hash(h, b);
+        }
     }
 }
 
@@ -521,6 +535,7 @@ impl StableHash for Planet {
         h.value(&self.improvement_queue);
         h.value(&self.scans);
         h.value(&self.troops);
+        crate::planet_buildings::hash(h, &self.buildings);
     }
 }
 
@@ -598,8 +613,22 @@ impl Planet {
                 .map(|r| {
                     // `0x4062d0`: each template area code in turn.
                     let mut areas = Areas::default();
+                    let mut area_buildings: [Vec<crate::modifiers::Tag>; 3] = Default::default();
                     for &code in &r.deas {
                         areas.add(code);
+                        // `0x4062d0`: a government area gets the imperial
+                        // and system seats, when the last area the region
+                        // has is that government area.
+                        if code == 5 {
+                            if let Some(last) = (0..3).rev().find(|&i| areas.0[i].is_some()) {
+                                if areas.0[last] == Some(crate::economy::AreaKind::Government) {
+                                    area_buildings[last].extend([
+                                        crate::planet_buildings::IMPERIAL_SEAT,
+                                        crate::planet_buildings::SYSTEM_SEAT,
+                                    ]);
+                                }
+                            }
+                        }
                     }
                     Region {
                         terrain: small(r.terrain, 255),
@@ -608,6 +637,8 @@ impl Planet {
                         areas,
                         unrest: Fixed::ZERO,
                         unrest_state: 0,
+                        buildings: Vec::new(),
+                        area_buildings,
                     }
                 })
                 .collect(),
@@ -640,6 +671,8 @@ impl Planet {
                         areas: Areas::default(),
                         unrest: Fixed::ZERO,
                         unrest_state: 0,
+                        buildings: Vec::new(),
+                        area_buildings: Default::default(),
                     })
                     .collect(),
             };
@@ -663,6 +696,7 @@ impl Planet {
             scans: Vec::new(),
             troops: Vec::new(),
             event_effects: Vec::new(),
+            buildings: Vec::new(),
         }
     }
 }

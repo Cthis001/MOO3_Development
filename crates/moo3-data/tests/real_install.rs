@@ -196,6 +196,13 @@ fn homeworlds_load() {
     for kind in HomeworldKind::ALL {
         assert_eq!(hw.templates(kind).len(), 5, "{kind:?}");
     }
+    let b = hw.buildings(HomeworldKind::Standard).unwrap();
+    assert_eq!(b.planet, vec!["BscSysMd", "SWLEMMod"]);
+    let elder = hw.buildings(HomeworldKind::Elder).unwrap();
+    assert_eq!(elder.planet.len(), 17);
+    assert_eq!(elder.region.len(), 23);
+    assert_eq!(elder.areas[3][0], "RegResNt");
+    assert_eq!(elder.areas[4][0], "SecurBrd");
     let t = &hw.for_difficulty(HomeworldKind::Standard, 0)[0];
     assert_eq!((t.regions.len(), t.gravity), (6, None));
     assert_eq!(

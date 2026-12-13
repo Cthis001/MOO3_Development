@@ -487,6 +487,8 @@ mod tests {
             areas: Default::default(),
             unrest: Fixed::ZERO,
             unrest_state: 0,
+            buildings: Vec::new(),
+            area_buildings: Default::default(),
         };
         let mut m = Modifiers::default();
         m.push(tags::UNREST, Combine::Add, Fixed::from_int(30));
