@@ -144,7 +144,7 @@ Status: **Done**, **In progress**, Not started. PR numbers link the work.
 | ID | Deliverable | Status |
 |---|---|---|
 | 6.1 | Choose the graphics/windowing library: wgpu + winit ([decision](decisions/graphics-library.md)) | Done |
-| 6.2 | `moo3-client` crate reading sim state and sending commands | Not started |
+| 6.2 | `moo3-client` crate reading sim state and sending commands | Done: wgpu 31 + winit 0.30. A GPU-free library (map camera, the scene built from the state, a session that queues the player's orders and ends turns) and a window that draws the galaxy map (stars, lanes, empires' systems, task forces) with pan, zoom and end turn; `--screenshot` draws it offscreen. No text or screens yet |
 | 6.3 | Asset loaders: graphics, 3D objects, sound, music, fonts, UI layouts (`DataTags`) | Not started |
 | 6.4 | Main screens: galaxy map, planets, empire, research, ships, diplomacy, Senate | Not started. Includes leader names, generated from `wsLeaderNames.txt` ([`leaders.md`](reverse-engineering/leaders.md)) |
 | 6.5 | Space combat view | Not started |
