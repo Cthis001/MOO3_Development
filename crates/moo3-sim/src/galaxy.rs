@@ -74,6 +74,9 @@ pub struct GalaxyConfig {
     /// The "random events" setting (`0x9c711b`): which `Frequency` row
     /// of `RandomEvents.txt` to use, 0 to 2; 1 by default.
     pub event_frequency: u8,
+    /// Which wins end the game (game `+0x30`): conquest, the Antaran
+    /// technologies, the senate's presidency. All on by default.
+    pub victories: [bool; 3],
 }
 
 impl Default for GalaxyConfig {
@@ -106,6 +109,7 @@ impl Default for GalaxyConfig {
             races: None,
             fleet: None,
             event_frequency: 1,
+            victories: [true; 3],
         }
     }
 }
@@ -164,6 +168,7 @@ impl GalaxyConfig {
             races: None,
             fleet: None,
             event_frequency: 1,
+            victories: [true; 3],
         })
     }
 }

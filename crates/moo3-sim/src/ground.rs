@@ -1134,7 +1134,7 @@ pub fn bombard_planets(state: &mut crate::GameState) {
         let Some(tf) = state.fleets.task_forces.get(index) else {
             continue;
         };
-        if tf.owner != order.empire || tf.disbanded || tf.travel.is_some() || tf.star != order.star
+        if tf.owner != order.empire || !tf.active() || tf.travel.is_some() || tf.star != order.star
         {
             continue;
         }

@@ -56,6 +56,10 @@ pub struct Design {
     /// Ground units one ship carries: the design's `  TrpCap` tag total
     /// (`0x49f380`; troop pods give 4 each).
     pub troop_capacity: i64,
+    /// Its hull size's number plus one (`0x49f0f0`: the last two digits of
+    /// the hull tech application, such as `TAHULL13`, read as a number,
+    /// plus one). Antaran expeditions add these up.
+    pub hull_size: i64,
     /// What one ship adds to a bombardment (`tQuery_BombardmentStrength`,
     /// kind 7): each weapon mount's near damage (`tSC_Weapon` `+0x20`,
     /// design item `+0x70`), and each missile rack with missiles its
@@ -162,12 +166,19 @@ impl Design {
             colony_pods: tag_total(d, b"  Colony"),
             outpost_pods: tag_total(d, b" Outpost"),
             troop_capacity: tag_total(d, b"  TrpCap"),
+            hull_size: hull_number(&d.hull.0),
             bombard: bombard_power(d),
             cost: Fixed::from_raw(d.totals[8].0),
             deleted: false,
             combat: CombatProfile::from_data(d, weapons),
         }
     }
+}
+
+/// `0x49f0f0`: `(c6 - '0') x 10 + c7 - '0' + 1` for the tag's bytes 6
+/// and 7, whatever they are.
+fn hull_number(tag: &[u8; 8]) -> i64 {
+    (i64::from(tag[6]) - 48) * 10 + i64::from(tag[7]) - 47
 }
 
 /// A design's [`Design::bombard`].
@@ -227,6 +238,7 @@ impl StableHash for Design {
         h.i64(self.colony_pods);
         h.i64(self.outpost_pods);
         h.i64(self.troop_capacity);
+        h.i64(self.hull_size);
         h.value(&self.bombard);
         h.value(&self.cost);
         h.bool(self.deleted);
@@ -381,6 +393,17 @@ pub struct TaskForce {
     pub disbanded: bool,
     /// Ground forces aboard (`+0x94`).
     pub troops: Vec<crate::ground::GroundForce>,
+    /// Away on an Antaran expedition (order 86 took its ships off the
+    /// map, `tFlotilla` `+0x50`): it is in no battle, moves nowhere and
+    /// takes no orders.
+    pub expedition: bool,
+}
+
+impl TaskForce {
+    /// On the map and not finished: it can be given orders.
+    pub fn active(&self) -> bool {
+        !self.disbanded && !self.expedition
+    }
 }
 
 impl StableHash for TaskForce {
@@ -413,6 +436,7 @@ impl StableHash for TaskForce {
         }
         h.bool(self.disbanded);
         h.value(&self.troops);
+        h.bool(self.expedition);
     }
 }
 
@@ -797,6 +821,7 @@ pub fn form_starting_task_forces(rules: &FleetRules, fleets: &mut Fleets, empire
                 route: Vec::new(),
                 colonize: None,
                 disbanded: false,
+                expedition: false,
                 troops: Vec::new(),
             });
         }
@@ -806,6 +831,12 @@ pub fn form_starting_task_forces(rules: &FleetRules, fleets: &mut Fleets, empire
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn hull_number_reads_the_last_two_digits() {
+        assert_eq!(hull_number(b"TAHULL13"), 14);
+        assert_eq!(hull_number(b"TAHULL01"), 2);
+    }
     use moo3_data::rules::fleet::{ShipMission, TaskForceMission, TaskForceSize};
 
     fn mission_row(name: &str, core: u8, escort: u8, picket: u8) -> ShipMission {
@@ -860,6 +891,7 @@ mod tests {
             colony_pods: 0,
             outpost_pods: 0,
             troop_capacity: 0,
+            hull_size: 0,
             bombard: Fixed::ZERO,
             cost: Fixed::ZERO,
             deleted: false,
@@ -917,6 +949,7 @@ mod tests {
                 route: Vec::new(),
                 colonize: None,
                 disbanded: false,
+                expedition: false,
                 troops: vec![
                     GroundForce {
                         empire: EmpireId(0),
@@ -963,6 +996,7 @@ mod tests {
                 colony_pods: 0,
                 outpost_pods: 0,
                 troop_capacity: 0,
+                hull_size: 0,
                 bombard: Fixed::ZERO,
                 cost: Fixed::ZERO,
                 deleted: false,
@@ -1060,6 +1094,7 @@ mod tests {
                 colony_pods: 0,
                 outpost_pods: 0,
                 troop_capacity: 0,
+                hull_size: 0,
                 bombard: Fixed::ZERO,
                 cost: Fixed::ZERO,
                 deleted: false,

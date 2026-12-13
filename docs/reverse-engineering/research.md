@@ -400,8 +400,9 @@ Population growth and limits also read the list (`MaxPop`, `MnMaxPop`,
 `mPopGrow`, `StrvRate`), with the race's own modifiers; on real data the
 homeworlds hold 141 people at turn 30 instead of 131.
 
-Not yet: ground unit levels, the AI's slider nudges and funding
-choices, order 93, the per-field "highest level"
+The AI's slider nudges and order 93 are ported (see
+[`ai.md`](ai.md)). Not yet: ground unit levels, the AI's funding
+choices, the per-field "highest level"
 counters, field dependencies (none in the shipped data), technologies given
 by events (`0x55d5a0`), and the Antaran win. Our random numbers come from
 our own streams, so the same seed does not give the original's tree or

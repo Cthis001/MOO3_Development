@@ -174,7 +174,7 @@ impl StableHash for App {
 /// Every empire's tech tree at game start (`0x55a720`). `chances[e]` is
 /// empire `e`'s chance in percent that a technology is in its tree: the
 /// race's `Techs` plus its `TechKnow` modifiers. Our empire `e` is the
-/// original's player slot `e + 1` (slot 0 is not a player).
+/// original's slot `e` (0 is the New Orions).
 pub fn trees(rules: &ResearchRules, chances: &[Fixed], rng: &mut GameRng) -> Vec<Vec<App>> {
     let n = chances.len();
     let mut out: Vec<Vec<App>> = (0..n)
@@ -216,8 +216,8 @@ pub fn trees(rules: &ResearchRules, chances: &[Fixed], rng: &mut GameRng) -> Vec
             if v < 80 {
                 v = v.min(50);
             }
-            if let Some(e) = slot.checked_sub(1).filter(|&e| e < n) {
-                out[e][i].first_level = v as u8;
+            if let Some(row) = out.get_mut(slot) {
+                row[i].first_level = v as u8;
             }
         }
     }
@@ -590,6 +590,12 @@ fn finish(
     scores: &Scores,
 ) {
     let reqs = &rules.applications[i].requires;
+    // `0x55ee4d`: the first required field's highest level needed.
+    if let Some(r) = reqs.first().filter(|r| !r.antaran) {
+        if let Some(f) = r.field.and_then(|f| research.fields.get_mut(f)) {
+            f.highest = f.highest.max(r.level);
+        }
+    }
     let (first, second) = bonus(rules, &p, reqs.len() >= 2, scores);
     for (r, pts) in reqs.iter().zip([first, second]) {
         if let (Some(f), false) = (r.field, r.antaran) {
@@ -636,6 +642,53 @@ pub fn complete_now(
     };
     p.points = p.cost;
     finish(rules, research, i, p, scores);
+}
+
+/// Open a technology to research at full funding (`0x55d3c0` with state
+/// 2, as an Antaran artifact does): a project is made if there is none
+/// (rolling its rate and overrun point), whether or not the technology is
+/// in the empire's tree. The original would also turn a known technology
+/// back to state 2; here a known one stays known.
+pub fn make_available(
+    rules: &ResearchRules,
+    research: &mut crate::research::Research,
+    i: usize,
+    rng: &mut GameRng,
+) {
+    let (Some(rule), Some(app)) = (rules.applications.get(i), research.apps.get_mut(i)) else {
+        return;
+    };
+    let p = app
+        .project
+        .get_or_insert_with(|| Project::new(rules, rule, app.first_level, rng));
+    if p.state == state::AVAILABLE || p.state == state::COMPLETE {
+        return;
+    }
+    p.state = state::AVAILABLE;
+    p.fund(FULL);
+}
+
+/// Know a technology at once (`0x55d3c0` with state 3): a project is made
+/// if there is none (rolling its rate and overrun point), then completed
+/// with no overrun.
+pub fn know(
+    rules: &ResearchRules,
+    research: &mut crate::research::Research,
+    i: usize,
+    rng: &mut GameRng,
+) {
+    let (Some(rule), Some(app)) = (rules.applications.get(i), research.apps.get_mut(i)) else {
+        return;
+    };
+    let p = app
+        .project
+        .get_or_insert_with(|| Project::new(rules, rule, app.first_level, rng));
+    if p.state == state::COMPLETE {
+        return;
+    }
+    p.points = p.cost;
+    p.complete();
+    learn(rules, research, i);
 }
 
 /// Sabotage (`0x55fd80`): the project costs half as much again.

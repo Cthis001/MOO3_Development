@@ -192,7 +192,7 @@ impl Fog {
         let present: Vec<(EmpireId, StarId)> = fleets
             .task_forces
             .iter()
-            .filter(|t| !t.disbanded && t.travel.is_none())
+            .filter(|t| t.active() && t.travel.is_none())
             .map(|t| (t.owner, t.star))
             .collect();
         for (owner, star) in present {

@@ -181,7 +181,7 @@ pub fn move_fleets(
     galaxy: &Galaxy,
 ) {
     for i in 0..fleets.task_forces.len() {
-        if fleets.task_forces[i].disbanded {
+        if !fleets.task_forces[i].active() {
             continue;
         }
         let owner = fleets.task_forces[i].owner;
@@ -195,7 +195,7 @@ pub fn move_fleets(
         };
         let others = before.iter().chain(after.iter());
         let fleets_at: Vec<StarId> = others
-            .filter(|o| o.owner != owner && o.travel.is_none() && !o.disbanded)
+            .filter(|o| o.owner != owner && o.travel.is_none() && o.active())
             .map(|o| o.star)
             .collect();
         let stops_at = |star: StarId| {
@@ -291,6 +291,7 @@ mod tests {
             route: route.iter().map(|&s| StarId(s)).collect(),
             colonize: None,
             disbanded: false,
+            expedition: false,
             troops: Vec::new(),
         }
     }
@@ -367,6 +368,7 @@ mod tests {
             colony_pods: 0,
             outpost_pods: 0,
             troop_capacity: 0,
+            hull_size: 0,
             bombard: Fixed::ZERO,
             cost: Fixed::ZERO,
             deleted: false,

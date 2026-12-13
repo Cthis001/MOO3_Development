@@ -56,6 +56,7 @@ pub struct RaceRules {
     pub spies: moo3_data::rules::SpyRules,
     pub events: moo3_data::rules::EventRules,
     pub power: moo3_data::rules::PowerRules,
+    pub antarans: moo3_data::rules::AntaranRules,
 }
 
 // The race table's food columns are `f64`, but nothing compares them in a
@@ -92,15 +93,22 @@ impl RaceRules {
             spies: rules.spies.clone(),
             events: rules.events.clone(),
             power: rules.power.clone(),
+            antarans: rules.antarans,
         })
     }
 
-    /// The race at `choice` in the race-selection list.
+    /// The race at `choice` in the race-selection list, or the New Orions'
+    /// for [`crate::empire::ELDER_RACE`].
     pub fn race(&self, choice: u8) -> Option<RaceInfo<'_>> {
-        let index = self
-            .races
-            .iter()
-            .position(|r| r.ui_species == Some(i64::from(choice)))?;
+        let index = if choice == crate::empire::ELDER_RACE {
+            self.races
+                .iter()
+                .position(|r| r.species == crate::empire::ELDER_SPECIES && r.race == 0)?
+        } else {
+            self.races
+                .iter()
+                .position(|r| r.ui_species == Some(i64::from(choice)))?
+        };
         let race = &self.races[index];
         let habitability = self
             .habitability

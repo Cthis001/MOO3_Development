@@ -10,6 +10,7 @@
 //! `docs/design/multiplayer-protocol.md`.
 
 pub mod ai;
+pub mod antarans;
 pub mod battle;
 pub mod colonize;
 pub mod combat;
@@ -39,6 +40,7 @@ pub mod start;
 pub mod state;
 pub mod system;
 pub mod travel;
+pub mod victory;
 
 pub use command::{Command, CommandBuffer, Issuer};
 pub use empire::{Controller, Empire, EmpireSetup};
