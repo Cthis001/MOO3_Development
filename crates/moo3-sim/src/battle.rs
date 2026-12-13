@@ -22,7 +22,8 @@
 //!   even those on ships destroyed in that instant, so neither side gets
 //!   a first shot and the result depends only on the ships and seed;
 //! * the battle ends when at most one side has ships left or the time
-//!   limit passes.
+//!   limit passes. A planet ([`crate::planet_combat`]) fights as a ship
+//!   that cannot move.
 //!
 //! The rolls, damage and what a hit does are the original's.
 
@@ -66,6 +67,8 @@ pub struct CombatShip {
     pub defenses: Defenses,
     /// A fighter launched in this battle, not one of the fleet's ships.
     pub fighter: bool,
+    /// A planet ([`crate::planet_combat`]).
+    pub planet: bool,
 }
 
 impl CombatShip {
@@ -102,6 +105,7 @@ impl CombatShip {
                 .collect(),
             defenses: p.defenses,
             fighter: false,
+            planet: false,
         }
     }
 
@@ -126,6 +130,7 @@ impl CombatShip {
                 destroyed: false,
             },
             fighter: true,
+            planet: false,
         }
     }
 
@@ -383,15 +388,53 @@ fn ships_at(state: &crate::GameState, star: StarId, owner: EmpireId) -> Vec<usiz
         .collect()
 }
 
+/// The planets one empire owns at a star, in orbit order.
+fn planets_at(state: &crate::GameState, star: StarId, owner: EmpireId) -> Vec<usize> {
+    state
+        .galaxy
+        .systems
+        .get(star.0 as usize)
+        .and_then(|s| s.as_ref())
+        .map(|s| {
+            (0..s.planets.len())
+                .filter(|&i| s.planets[i].owner == Some(owner))
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+/// The parts an empire's planets fight with (none without the designer's
+/// rules).
+fn arsenal(state: &crate::GameState, empire: EmpireId) -> crate::planet_combat::Arsenal {
+    let (Some(fleet), Some(races), Some(e)) = (
+        state.fleet_rules.as_ref(),
+        state.races.as_ref(),
+        state.empire(empire),
+    ) else {
+        return Default::default();
+    };
+    let Some(design) = fleet.design.as_ref() else {
+        return Default::default();
+    };
+    crate::planet_combat::Arsenal::of_empire(design, &races.research, &e.tech, &fleet.weapons)
+}
+
 /// Space combat: each conflict, in order, fought out with [`resolve`]
-/// between the two empires' ships at the star. A conflict needs ships on
-/// both sides and a weapon on at least one; planets do not fight yet.
-/// Destroyed ships are gone and leave their task forces.
+/// between the two empires' ships at the star and their planets there
+/// ([`crate::planet_combat`], after the ships). A conflict needs ships on
+/// at least one side, ships or a planet on the other, and a weapon on
+/// either. Destroyed ships are gone and leave their task forces; a
+/// planet keeps nothing of the battle.
 pub fn fight_battles(state: &mut crate::GameState, conflicts: &[Conflict]) {
+    let mut arsenals: std::collections::BTreeMap<EmpireId, crate::planet_combat::Arsenal> =
+        std::collections::BTreeMap::new();
     for (n, c) in conflicts.iter().enumerate() {
         let (a, b) = c.empires;
         let sides = [ships_at(state, c.star, a), ships_at(state, c.star, b)];
-        if sides.iter().any(Vec::is_empty) {
+        let planets = [planets_at(state, c.star, a), planets_at(state, c.star, b)];
+        if sides.iter().all(Vec::is_empty)
+            || (0..2).any(|i| sides[i].is_empty() && planets[i].is_empty())
+        {
             continue;
         }
         let mut ids = Vec::new();
@@ -407,6 +450,33 @@ pub fn fight_battles(state: &mut crate::GameState, conflicts: &[Conflict]) {
                 };
                 ids.push(i);
                 ships.push(CombatShip::from_profile(side as u8, &design.combat));
+            }
+        }
+        for (side, (list, owner)) in planets.iter().zip([a, b]).enumerate() {
+            if list.is_empty() {
+                continue;
+            }
+            arsenals
+                .entry(owner)
+                .or_insert_with(|| arsenal(state, owner));
+            let (Some(x), Some(races), Some(system)) = (
+                arsenals.get(&owner),
+                state.races.as_ref(),
+                state
+                    .galaxy
+                    .systems
+                    .get(c.star.0 as usize)
+                    .and_then(|s| s.as_ref()),
+            ) else {
+                continue;
+            };
+            for &p in list {
+                ships.push(crate::planet_combat::combatant(
+                    side as u8,
+                    x,
+                    &races.research,
+                    &system.planets[p].buildings,
+                ));
             }
         }
         if !ships.iter().any(CombatShip::armed) {
@@ -504,6 +574,7 @@ mod tests {
             racks: Vec::new(),
             bays: Vec::new(),
             fighter: false,
+            planet: false,
             mounts: vec![
                 Mount {
                     weapon: gun(),

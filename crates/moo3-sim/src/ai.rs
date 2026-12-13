@@ -10,6 +10,7 @@ use moo3_core::{EmpireId, Fixed, GameRng};
 use crate::command::Command;
 use crate::economy::AreaKind;
 use crate::governor;
+use crate::planet_buildings::Queue;
 use crate::state::GameState;
 
 /// This turn's orders for an AI empire. Grows with the systems it can act
@@ -702,10 +703,31 @@ fn planets(state: &GameState, empire: EmpireId, rng: &mut GameRng, out: &mut Vec
         return;
     };
     let effects = e.effects();
+    // The main planet of a system the empire holds (its system `+0x1c`):
+    // the one with a seat, else the first.
+    let main_of = |system: &crate::system::StarSystem| {
+        let owned = || system.planets.iter().filter(|p| p.owner == Some(empire));
+        owned()
+            .find(|p| {
+                crate::planet_buildings::has(p, crate::planet_buildings::IMPERIAL_SEAT)
+                    || crate::planet_buildings::has(p, crate::planet_buildings::SYSTEM_SEAT)
+            })
+            .or_else(|| owned().next())
+            .map(|p| p.orbit)
+    };
+    let capital = e.home.and_then(|home| {
+        let system = state.galaxy.systems.get(home.0 as usize)?.as_ref()?;
+        let owned = || system.planets.iter().filter(|p| p.owner == Some(empire));
+        owned()
+            .find(|p| crate::planet_buildings::has(p, crate::planet_buildings::IMPERIAL_SEAT))
+            .or_else(|| owned().next())
+            .map(|p| (home, p.orbit))
+    });
     for (star, system) in state.galaxy.systems.iter().enumerate() {
         let Some(system) = system else {
             continue;
         };
+        let main = main_of(system).and_then(|o| system.planets.iter().find(|p| p.orbit == o));
         for planet in system.planets.iter().filter(|p| p.owner == Some(empire)) {
             let mut mods = info.modifiers(&effects);
             mods.0.extend_from_slice(&planet.event_effects);
@@ -720,26 +742,178 @@ fn planets(state: &GameState, empire: EmpireId, rng: &mut GameRng, out: &mut Vec
                 .flat_map(|p| p.body.regions.iter().flat_map(|r| general(&r.areas)))
                 .filter(|&k| k == AreaKind::Military)
                 .count();
-            let pick = governor_pick(rules, &info, &mods, planet, military, &e.tech, rng);
             let star = moo3_core::StarId(star as u32);
-            match pick {
-                Some((governor::Item::Area(kind), at)) => out.push(Command::BuildArea {
-                    star,
-                    orbit: planet.orbit,
-                    kind: kind.code(),
-                    at,
-                }),
-                Some((governor::Item::Building(tech, _), at)) => {
-                    out.push(Command::BuildBuilding {
+            let seats = seat_facts(planet, main, capital, star);
+            // The improvement queue, then the planetary queue (planet
+            // `+0x178` is set from the start, so the governor always
+            // fills it).
+            // The governor's priorities of each queue's first items:
+            // military, planetary, improvements. The military queue is not
+            // the governor's, so its stay 0.
+            let mut weights = [[0i64; 3]; 3];
+            for queue in [Queue::Improvements, Queue::Planetary] {
+                let row = if queue == Queue::Planetary { 1 } else { 2 };
+                let pick = governor_pick(
+                    rules,
+                    &info,
+                    &mods,
+                    planet,
+                    military,
+                    &seats,
+                    &e.tech,
+                    queue,
+                    rng,
+                    &mut weights[row],
+                );
+                match pick {
+                    Some((governor::Item::Area(kind), at)) => out.push(Command::BuildArea {
                         star,
                         orbit: planet.orbit,
-                        tech,
+                        kind: kind.code(),
                         at,
+                    }),
+                    Some((governor::Item::Building(tech, _), at)) => {
+                        out.push(Command::BuildBuilding {
+                            star,
+                            orbit: planet.orbit,
+                            tech,
+                            at,
+                        });
+                    }
+                    None => {}
+                }
+            }
+            // Then the spending split (`0x64c910`).
+            let shares = spending_split(rules, &info, &mods, planet, e.war_footing, &weights);
+            for (k, &share) in shares.iter().enumerate() {
+                let share = u16::try_from(share.clamp(0, 1000)).unwrap_or(0);
+                if planet.budget.shares[k] != share {
+                    out.push(Command::SetSpendingShare {
+                        star,
+                        orbit: planet.orbit,
+                        category: k as u8,
+                        share,
                     });
                 }
-                None => {}
             }
         }
+    }
+}
+
+/// A computer planet's spending shares for categories 0 to 5 (see
+/// `crate::spending_ai`), from last turn's figures and the queues as they
+/// stand (this turn's new items are orders not yet carried out).
+fn spending_split(
+    rules: &crate::homeworld::RaceRules,
+    info: &crate::homeworld::RaceInfo<'_>,
+    mods: &crate::modifiers::Modifiers,
+    planet: &crate::system::Planet,
+    footing: u8,
+    weights: &[[i64; 3]; 3],
+) -> [i64; crate::spending_ai::SET] {
+    use crate::spending_ai::{QueueItem, SplitInput};
+    let level =
+        |tag: &str| usize::try_from(mods.add(crate::modifiers::Tag::new(tag)).round()).unwrap_or(0);
+    let l = &planet.economy;
+    let industry = l.industry.trunc();
+    let research = l.research.trunc();
+    let build_level = level("OverProd");
+    let money = |points: i64| {
+        crate::spending::money_for(
+            &rules.dea.overdrive_production,
+            build_level,
+            industry,
+            points,
+        )
+    };
+    let left = |q: &[crate::shipyard::BuildItem]| -> Vec<QueueItem> {
+        q.iter()
+            .take(crate::spending_ai::ITEMS)
+            .map(|i| QueueItem {
+                left: i.cost - i.progress,
+            })
+            .collect()
+    };
+    let (mil, plan, imp) = (
+        left(&planet.ship_queue),
+        left(&planet.planet_queue),
+        left(&planet.improvement_queue),
+    );
+    let queue_costs = crate::spending_ai::queue_money([&mil, &plan, &imp], weights, money);
+    let tables = &rules.population;
+    let terraform = crate::terraform::Terraform::new(
+        &tables.terraform,
+        tables,
+        info.habitability,
+        mods,
+        planet.body.regions.len(),
+    );
+    let terraform_want = if terraform.possible(&planet.body) {
+        let finish = terraform.to_finish(&planet.body).trunc().max(0);
+        let step = terraform.cost(&planet.body, Fixed::ONE).trunc().max(0);
+        finish.min(step)
+    } else {
+        0
+    };
+    let factory_first = industry < 15
+        && planet.improvement_queue.first().is_some_and(|i| {
+            i.building.is_none()
+                && AreaKind::from_code(i64::from(i.design)) == Some(AreaKind::Industry)
+        });
+    let f = usize::from(footing.min(4));
+    let mb = &rules.military_build;
+    crate::spending_ai::split(&SplitInput {
+        budget: crate::spending::available(&planet.budget, l.gross_product),
+        balance: planet.budget.balance,
+        income: planet.budget.income,
+        gross_product: l.gross_product,
+        military_floor: mb.mil_spending_floor[f],
+        military_cap: mb.mil_spending_cap[f],
+        queue_costs,
+        weights: *weights,
+        research_capacity: research,
+        research_want: crate::spending::money_for(
+            &rules.dea.overdrive_research,
+            level("OverRsch"),
+            research,
+            research,
+        ),
+        terraform_want,
+        factory_first,
+    })
+}
+
+/// What the seat values read (see `governor::SeatFacts`).
+fn seat_facts(
+    planet: &crate::system::Planet,
+    main: Option<&crate::system::Planet>,
+    capital: Option<(moo3_core::StarId, u8)>,
+    star: moo3_core::StarId,
+) -> governor::SeatFacts {
+    use crate::planet_buildings::{has, IMPERIAL_SEAT, SYSTEM_SEAT};
+    let people = |p: &crate::system::Planet| {
+        p.body
+            .regions
+            .iter()
+            .fold(Fixed::ZERO, |a, r| a + r.population)
+    };
+    let is_capital = |p: &crate::system::Planet| capital == Some((star, p.orbit));
+    let main = main.unwrap_or(planet);
+    governor::SeatFacts {
+        is_main: main.orbit == planet.orbit,
+        is_capital: is_capital(planet),
+        in_capital_system: capital.is_some_and(|(s, _)| s == star),
+        main_system_seat: has(main, SYSTEM_SEAT),
+        main_imperial_seat: has(main, IMPERIAL_SEAT),
+        main_is_capital: is_capital(main),
+        imperial_seat: has(planet, IMPERIAL_SEAT),
+        population: people(planet),
+        main_population: people(main),
+        room: planet
+            .body
+            .regions
+            .iter()
+            .any(|r| general(&r.areas).count() < 2),
     }
 }
 
@@ -748,15 +922,21 @@ fn general(a: &crate::economy::Areas) -> impl Iterator<Item = AreaKind> + '_ {
     a.0[..2].iter().flatten().copied()
 }
 
-/// What the governor adds to `planet`'s improvement queue, and where.
+/// What the governor adds to one of `planet`'s queues (`0x643280`), and
+/// where: the improvement queue draws from its buildings and the areas,
+/// the planetary queue from its buildings alone.
+#[allow(clippy::too_many_arguments)]
 fn governor_pick(
     rules: &crate::homeworld::RaceRules,
     info: &crate::homeworld::RaceInfo<'_>,
     mods: &crate::modifiers::Modifiers,
     planet: &crate::system::Planet,
     system_military: usize,
+    seats: &governor::SeatFacts,
     tech: &crate::research::Research,
+    queue: Queue,
     rng: &mut GameRng,
+    weights: &mut [i64; 3],
 ) -> Option<(governor::Item, u8)> {
     use crate::governor::{Candidate, PlanetFacts, Supply};
     use crate::modifiers::Tag;
@@ -791,6 +971,9 @@ fn governor_pick(
         rec_mul: mods.mul(Tag::new("RecEff")) * mods.mul(Tag::new("RecCap")),
         mil_mul: mods.mul(Tag::new("MilEff")) * mods.mul(Tag::new("MilCap")),
         system_military: u8::try_from(system_military).unwrap_or(u8::MAX),
+        system_seat: governor::system_seat(seats),
+        imperial_seat: governor::imperial_seat(seats),
+        has_system_seat: crate::planet_buildings::has(planet, crate::planet_buildings::SYSTEM_SEAT),
         ..PlanetFacts::default()
     };
     for r in &planet.body.regions {
@@ -857,14 +1040,38 @@ fn governor_pick(
     let cost = |k: AreaKind| {
         crate::improvements::area_order(&rules.dea.base_cost, k, mods.add(tag), mods.mul(tag)).cost
     };
+    let items = match queue {
+        Queue::Planetary => &planet.planet_queue,
+        _ => &planet.improvement_queue,
+    };
     // The buildings come first (`0x666020`), in map order: those the
-    // empire knows for this queue (class `PlanEcon`, `SystEcon` or
-    // `SystSoci`, `0x666720`), not already queued, with a place.
+    // empire knows for this queue (by class, `0x666720`), not already
+    // queued (nor, for the planetary queue, built), with a place. A
+    // `System` building is only for the system's main planet, an
+    // `Imperial` one only for the capital, and a planet building needs
+    // its allowance. With a government area on the planet, a system seat
+    // is not for the capital's system (but the capital), and the imperial
+    // seat needs the main planet's system seat.
+    let gov_regions = crate::planet_buildings::regions_with(planet, AreaKind::Government);
+    let has = |id: &str| crate::planet_buildings::has(planet, Tag::new(id));
     let mut candidates: Vec<Candidate> = rules
         .research
         .applications
         .iter()
-        .filter(|a| matches!(a.class.trim(), "PlanEcon" | "SystEcon" | "SystSoci"))
+        .filter(|a| crate::planet_buildings::queue_of(a) == Some(queue))
+        .filter(|a| {
+            (!a.building.system || seats.is_main) && (!a.building.imperial || seats.is_capital)
+        })
+        .filter(|a| queue != Queue::Planetary || !has(&a.id))
+        .filter(|a| match a.id.as_str() {
+            "SystSeat" => gov_regions == 0 || !seats.in_capital_system || seats.is_capital,
+            "ImpeSeat" => gov_regions == 0 || (seats.is_main && has("SystSeat")),
+            _ => true,
+        })
+        .filter(|a| {
+            (a.building.place != Some(Place::Planet) && a.building.special.is_none())
+                || crate::planet_buildings::allowance(&rules.research, planet, a) >= 1
+        })
         .filter(|a| {
             matches!(
                 a.building.place,
@@ -873,10 +1080,7 @@ fn governor_pick(
         })
         .filter(|a| {
             let id = Tag::new(&a.id);
-            !planet
-                .improvement_queue
-                .iter()
-                .any(|i| i.building.map(|b| b.0) == Some(id))
+            !items.iter().any(|i| i.building.map(|b| b.0) == Some(id))
         })
         .filter(|a| tech.knows(&rules.research, &a.id))
         .filter(|a| {
@@ -894,6 +1098,7 @@ fn governor_pick(
     candidates.extend(
         (1..=8)
             .filter_map(AreaKind::from_code)
+            .filter(|_| queue == Queue::Improvements)
             .filter(|&k| {
                 let room = if k == AreaKind::Spaceport {
                     port_room > queued_ports
@@ -918,32 +1123,36 @@ fn governor_pick(
                 }
             }),
     );
-    let pick = governor::draw(&goals, &candidates, rng)?;
-    let standings: Vec<Fixed> = planet
-        .improvement_queue
+    // The priorities of the queue's first three items (`0x643280`),
+    // which the spending split weighs them by (`tAIPlanet +0x30`).
+    let base: Vec<Fixed> = items
         .iter()
         .take(3)
+        .map(|item| match item.building {
+            Some((id, _)) => crate::planet_buildings::rule(&rules.research, id)
+                .map_or(Fixed::ZERO, |a| building_priority(&goals, planet, a).0),
+            None => AreaKind::from_code(i64::from(item.design)).map_or(Fixed::ZERO, |k| {
+                governor::area_priority(&goals, k, crate::economy::jobs(&rules.dea, k), item.cost)
+            }),
+        })
+        .collect();
+    for (w, p) in weights.iter_mut().zip(&base) {
+        *w = p.round().max(0);
+    }
+    let pick = governor::draw(&goals, &candidates, rng)?;
+    let standings: Vec<Fixed> = items
+        .iter()
+        .take(3)
+        .zip(&base)
         .enumerate()
-        .map(|(i, item)| {
-            let p = match item.building {
-                Some((id, _)) => crate::planet_buildings::rule(&rules.research, id)
-                    .map_or(Fixed::ZERO, |a| building_priority(&goals, planet, a).0),
-                None => AreaKind::from_code(i64::from(item.design)).map_or(Fixed::ZERO, |k| {
-                    governor::area_priority(
-                        &goals,
-                        k,
-                        crate::economy::jobs(&rules.dea, k),
-                        item.cost,
-                    )
-                }),
-            };
+        .map(|(i, (item, &p))| {
             let share = Fixed::from_int(item.progress)
                 .checked_div(Fixed::from_int(item.cost))
                 .unwrap_or(Fixed::ZERO);
             governor::queued_priority(p, i, share, item.turns)
         })
         .collect();
-    let at = governor::place(pick.priority, &standings, planet.improvement_queue.len())?;
+    let at = governor::place(pick.priority, &standings, items.len())?;
     Some((pick.item, u8::try_from(at).unwrap_or(u8::MAX)))
 }
 

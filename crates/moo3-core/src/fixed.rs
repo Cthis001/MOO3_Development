@@ -68,14 +68,19 @@ impl Fixed {
         }
     }
 
-    /// Nearest integer, halves rounded away from zero (as the original's
-    /// rounding helper at `0x6f3b50` does).
+    /// Nearest integer, as the original's rounding helper at `0x6f3b50`
+    /// does: truncate toward zero, then step one away from zero when the
+    /// fraction's top bit (`0x8000` of the raw value) says so. That bit is
+    /// read from the two's-complement value, so for a negative number it
+    /// is set when the part dropped is at most a half: `-2.5` rounds to
+    /// `-2`, and a whole negative number steps down (`-3` gives `-4`).
     pub const fn round(self) -> i64 {
-        let half = 1 << (FRAC_BITS - 1);
-        if self.0 >= 0 {
-            (self.0 + half) >> FRAC_BITS
-        } else {
-            -((-self.0 + half) >> FRAC_BITS)
+        let t = self.trunc();
+        let top = self.0 & (1 << (FRAC_BITS - 1)) != 0;
+        match (self.0 >= 0, top) {
+            (true, true) => t + 1,
+            (false, false) => t - 1,
+            _ => t,
         }
     }
 
@@ -255,9 +260,14 @@ mod tests {
     fn rounding() {
         let h = Fixed::from_ratio(5, 2).unwrap();
         assert_eq!((h.floor(), h.round()), (2, 3));
-        assert_eq!(((-h).floor(), (-h).round()), (-3, -3));
+        assert_eq!(((-h).floor(), (-h).round()), (-3, -2));
         let q = Fixed::from_ratio(9, 4).unwrap();
         assert_eq!(q.round(), 2);
+        assert_eq!((-q).round(), -2);
+        assert_eq!(Fixed::from_ratio(-11, 4).unwrap().round(), -3);
+        // The original's quirk: a whole negative number steps down.
+        assert_eq!(Fixed::from_int(-3).round(), -4);
+        assert_eq!(Fixed::from_raw(-1).round(), 0);
     }
 
     #[test]

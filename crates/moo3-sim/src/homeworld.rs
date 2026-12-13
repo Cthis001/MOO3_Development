@@ -158,8 +158,8 @@ impl RaceInfo<'_> {
     }
 
     /// The limit with the owner's `MaxPop` and `MnMaxPop` modifiers (the
-    /// add sums). The climate class shift (empire slot `0x358`) is not
-    /// known yet.
+    /// add sums), and the climate classes shifted by its `TFormRin` level
+    /// (empire slot `0x358`).
     pub fn limit_with(
         &self,
         tables: &PopulationTables,
@@ -174,7 +174,7 @@ impl RaceInfo<'_> {
             CapModifiers {
                 max_pop: mods.add(Tag::new("MaxPop")),
                 min_max_pop: mods.add(Tag::new("MnMaxPop")),
-                class_shift: 0,
+                class_shift: crate::terraform::level(mods),
             },
         )
     }
@@ -195,7 +195,7 @@ impl RaceInfo<'_> {
             CapModifiers {
                 max_pop: mods.add(Tag::new("MaxPop")),
                 min_max_pop: mods.add(Tag::new("MnMaxPop")),
-                class_shift: 0,
+                class_shift: crate::terraform::level(mods),
             },
         )
     }
@@ -452,10 +452,13 @@ pub(crate) fn area_sites(
         .iter()
         .enumerate()
         .map(|(i, r)| {
-            let mut m = mods.clone();
-            if let Some(e) = rules.state_mods.get(usize::from(r.unrest_state)) {
-                m.0.extend_from_slice(&e.0);
-            }
+            let m = crate::planet_buildings::region_modifiers(
+                &rules.research,
+                r,
+                mods,
+                rules.state_mods.get(usize::from(r.unrest_state)),
+            )
+            .unwrap_or_else(|| mods.clone());
             let (food, minerals) =
                 crate::economy::potentials(&Context { mods: &m, ..cx }, planet, r);
             crate::improvements::RegionFacts {
@@ -629,6 +632,13 @@ pub(crate) fn produce(
         let level = |tag: &str| {
             usize::try_from(mods.add(crate::modifiers::Tag::new(tag)).round()).unwrap_or(0)
         };
+        let terraform = crate::terraform::Terraform::new(
+            &tables.terraform,
+            tables,
+            info.habitability,
+            &mods,
+            planet.body.regions.len(),
+        );
         let bought = crate::spending::spend(
             &mut planet.budget,
             planet.economy.gross_product,
@@ -639,29 +649,44 @@ pub(crate) fn produce(
                 industry: planet.economy.industry.trunc(),
                 build_prices: &rules.dea.overdrive_production,
                 build_level: level("OverProd"),
+                military_queued: !planet.ship_queue.is_empty(),
+                planetary_queued: !planet.planet_queue.is_empty(),
                 improvements_queued: !planet.improvement_queue.is_empty(),
-                ships_queued: !planet.ship_queue.is_empty(),
-                troops_queued: !planet.troop_queue.is_empty(),
+                terraform_cap: terraform.to_finish(&planet.body).trunc(),
             },
         );
+        // Then terraforming (`0x69c4f6` on): upkeep, and category 4.
+        let spent = terraform.turn(&mut planet.body, bought.terraform);
+        planet.budget.balance = planet.budget.balance.saturating_sub(spent);
         income[slot].research += bought.research;
         // The improvement queue takes its points; a finished area goes to
         // the region that suits it best (AI planet slot 3, `0x651f90`).
-        let areas =
-            crate::shipyard::progress(&mut planet.improvement_queue, bought.improvement_points);
-        place_areas(rules, &info, &mods, planet, &areas);
-        // The ship queue takes its points (`0x665470`).
-        for item in crate::shipyard::progress(&mut planet.ship_queue, bought.ship_points) {
-            income[slot]
-                .built
-                .push((moo3_core::StarId(star as u32), item));
+        // The three queues take their points (`0x665470`) in the
+        // original's order: military, planetary, improvements.
+        let mut done = Vec::new();
+        for item in crate::shipyard::progress(&mut planet.ship_queue, bought.military_points) {
+            if item.troop {
+                let species = usize::try_from(info.race.species).unwrap_or(0);
+                income[slot]
+                    .recruits
+                    .extend(crate::ground::recruits(&item, species));
+            } else if item.building.is_some() {
+                done.push(item);
+            } else {
+                income[slot]
+                    .built
+                    .push((moo3_core::StarId(star as u32), item));
+            }
         }
-        for item in crate::shipyard::progress(&mut planet.troop_queue, bought.troop_points) {
-            let species = usize::try_from(info.race.species).unwrap_or(0);
-            income[slot]
-                .recruits
-                .extend(crate::ground::recruits(&item, species));
-        }
+        done.extend(crate::shipyard::progress(
+            &mut planet.planet_queue,
+            bought.planetary_points,
+        ));
+        done.extend(crate::shipyard::progress(
+            &mut planet.improvement_queue,
+            bought.improvement_points,
+        ));
+        place_areas(rules, &info, &mods, planet, &done);
         let gov = &rules.government;
         let rate = viceroy_rate(
             gov,
@@ -686,10 +711,13 @@ pub(crate) fn produce(
             planet_mods.push(unrest_tags::UNREST, op, v);
         }
         for region in &mut planet.body.regions {
-            let mut m = planet_mods.clone();
-            if let Some(effects) = rules.state_mods.get(usize::from(region.unrest_state)) {
-                m.0.extend_from_slice(&effects.0);
-            }
+            let mut m = crate::planet_buildings::region_modifiers(
+                &rules.research,
+                region,
+                &planet_mods,
+                rules.state_mods.get(usize::from(region.unrest_state)),
+            )
+            .unwrap_or_else(|| planet_mods.clone());
             if region.population > Fixed::ZERO {
                 if let Some(v) = hunger {
                     m.push(unrest_tags::UNREST, Combine::Add, v);
@@ -816,6 +844,7 @@ mod tests {
                 atmosphere: 50,
                 temperature: Fixed::ZERO,
                 temperature_index: 0,
+                terraformed: None,
                 regions: vec![region(a), region(b)],
             },
             year: Fixed::ONE,
@@ -827,7 +856,7 @@ mod tests {
             outpost: None,
             improvement_queue: Vec::new(),
             ship_queue: Vec::new(),
-            troop_queue: Vec::new(),
+            planet_queue: Vec::new(),
             scans: Vec::new(),
             troops: Vec::new(),
             event_effects: Vec::new(),

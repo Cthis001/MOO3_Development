@@ -268,7 +268,7 @@ colony object (planet `+0x15c`); its ledger starts at `+0xd0`.
 The balance is colony `+0x88`. Planet slot 288 (`0x69c870`) adds to it;
 slot 45 ends by taking everything spent from it. A negative balance pays
 interest: `0x6ad060` sets colony `+0x8c = balance x` the owner's rate
-(empire slot 293) and adds it (not ported yet).
+(empire slot 293) and adds it (pass 103; see "Debt interest" below).
 
 **A planet funds itself.** A planet's tax recipient (`+0x1c`, used by slot
 41) is the planet itself: the planet's set-up (`0x693500`) points it there.
@@ -323,9 +323,10 @@ capacity. Production and taxes come later, in aging.
 **Ported** in `crates/moo3-sim/src/spending.rs`: the planet's balance and
 income, the budget (slot 246; the fixed costs of slot 187 and the
 transfer of slot 184 are not ported, and are 0 for a new colony apart
-from pollution clean-up), the split, and the research purchase. Build
-queues, the military, category 4 and pollution clean-up spend nothing
-yet. The empire's research points are what its planets bought, at least
+from pollution clean-up), the split, and the research purchase. The build
+queues and category 4 (terraforming, capped at what finishing costs; see
+[`terraforming.md`](terraforming.md)) spend too; the military and
+pollution clean-up spend nothing yet. The empire's research points are what its planets bought, at least
 0; the empire's research share (`+0x678`, set by an order, 0 at the
 start), `0x6775a0` and `AddReseE` are not ported. The total goes to colony `+0x1d0` (ledger `+0x100`); production
 carries it into the ledger the empire sums, and the empire's research
@@ -339,9 +340,16 @@ levels (`Base`, then 1 to 4), read by `0x667d80` and `0x667e00`.
 
 ## Building economy areas (pass 60)
 
-A planet's build queues are colony queues 0 (improvements), 1 (ships)
-and 2 (ground units), paid by spending categories 1, 2 and 3. Queue 0
-holds new economy areas (item type 2) and buildings.
+A planet's build queues are, in the order planet spending pays them
+(pass 98: `0x69a410` measures colony `+0x18`, `+0x34` and `+0x50` for
+categories 1, 2 and 3, and `0x69be90` hands the points out to slots
+283, 285 and 284 in that order): the military queue (`+0x18`: ships,
+ground units and `PlanSecu`/`SystSecu` buildings), the planetary queue
+(`+0x34`: `PlanPlan` buildings) and the improvement queue (`+0x50`: new
+economy areas, item type 2, and `PlanEcon`, `SystEcon` and `SystSoci`
+buildings). Which queue a building goes in is its class's (`0x666720`;
+any other class has none). Before pass 98 the port paid category 1 to
+the improvement queue, 2 to ships and 3 to a separate ground unit queue.
 
 **Ordering an area.** Queue item type 2 is keyed by the area code, 1
 farm (BioHarvest) to 8 spaceport; `0x667940` maps the `DEA...` tags to
@@ -504,8 +512,19 @@ slot 65 (`0x6c12c0`) removes destroyed region buildings and areas.
   plus its buildings' `Employee` values. `0x4181f0` adds the `=` (and
   `?`) entries of a tag, so `Employee=0.125` is 0.125 jobs.
 - Region buildings add their `Cost` to the region's value in the AI's
-  region score (region slot 88, `0x6bd690`). Where else their values go is
-  not found yet.
+  region score (region slot 88, `0x6bd690`).
+- **The region's list** (pass 97). Region slot 87 (`0x6bff60`) rebuilds
+  the region's own modifier list at `+0x70` each turn: the two objects at
+  `+0x50`/`+0x54` (slot 8 each), each area's slot 3 (the government
+  area's infrastructure), every value of the region's buildings
+  (building slot 2, whether working or not), then the unrest state's
+  modifiers (`0x686580`), then `0x6bd590`. Every region lookup (slot
+  `0xa4`, `0x6c0160`) reads that list before the planet's, and an area
+  lookup falls back to it, so a region building changes its whole
+  region. Region jobs (`0x6bf8a0`) count its `Employee` values too.
+  Ported as `planet_buildings::region_modifiers` (used for the region's
+  output, its area sites and its unrest) and in
+  `economy::planet_staffing`.
 
 **Homeworlds.** `0x4062d0` puts each region's starting areas in place; a
 government area (code 5) also gets an `ImpeSeat` (on a capital) and a
@@ -569,8 +588,9 @@ technology's id and the queue place). The empire must know the
 technology. A building item is a `BuildItem` with `building` set; it
 shares the queue with economy areas. Not ported: the `SystSeat` check
 (planet slot `0x44c`), the `FLUBot`/`GCResrv` items, destroying
-buildings, region buildings' effects, the working flag, the AI's
-building choices.
+buildings, the working flag, the AI's building choices (region
+buildings' effects since pass 97; destroying buildings since pass 95; the
+AI's choices since pass 93).
 
 ## Still open
 
@@ -580,6 +600,46 @@ building choices.
   empire turn: slot 25 and how the treasury is spent. Tax rates are
   answered in
   [`government-unrest-research.md`](government-unrest-research.md).
-- The rest of planet spending: buildings in queue 0, the military, pollution clean-up, debt interest. The three build queues are paid (areas, ships and ground units).
+- The rest of planet spending: buildings in queue 0, the military, pollution clean-up, debt interest. The three build queues are paid (military, planetary, improvements), and category 4 pays for terraforming ([`terraforming.md`](terraforming.md), pass 100).
 - The tag scopes passed to the modifier lookup (`0x667cb0`): planet,
   empire and race sources, and which areas pass "include inactive".
+
+## Debt interest (pass 103)
+
+**The rates.** Each turn (empire slot 78, `0x6777c0`, which calls slot
+291, `0x67b340`) an empire's surplus rate (`+0x308`) is set to `"0.06"`
+and its debt rate (`+0x310`) to `"0.08"`, both read as fixed point
+(`0x6f3f70`; 0.08 is 5242/65536). For the players the per-empire table at
+`0x9d8d94 +4` marks with 2, the timed-game adjustments (`+0x318`,
+`+0x320`) are added. Those come from order 94, which `0x6b4260` issues
+with the `InterestRateAdjust` row for the player's segment of the turn
+time (10 segments; the debt row runs -3 to +3, divided by 100), and only
+in timed games (`0x9c7128` clear). Slot 293 (`0x67ddb0`) reads the debt
+rate; slot 292 (`0x67dd90`) the surplus rate.
+
+**A planet's debt** (`0x6ad060`, the last step of the planet turn). With
+the colony's balance (`+0x88`) below 0: interest = `0x6f3b50(balance x
+debt rate)` (the product by `0x6f47f0`, an integer times a fixed-point
+value), stored at colony `+0x8c` and added to the balance through slot
+288 (`0x69c870`). Otherwise `+0x8c` is 0. Nothing reads the surplus rate
+for a planet: savings earn nothing, as the Readme says.
+
+**The empire's figure** (slot 302, `0x67b290`, first thing in empire
+slot 77, `0x673a20`): with the treasury at the start of the turn
+(`+0x148`, copied from `+0x9c` by slot 44) below 0, `+0x328 =
+0x6f3b50(treasury x debt rate)`, else 0. Slot 301 (`0x678010`) returns it.
+It is read only by the reports: the expense totals (slots 281, 347,
+`0x678120`, `0x678050`) and the expense category 8 (`0x420c40`). It is
+never taken from the treasury.
+
+**Rounding** (`0x6f3b50`). The value is divided by 65536 toward zero, then
+one is added for a positive value whose raw bit `0x8000` is set, or taken
+away for a negative value whose bit `0x8000` is clear. As the bit is read
+from the two's-complement value, `-2.5` rounds to `-2` and a whole
+negative number such as `-3` to `-4`. `Fixed::round` now does exactly
+this.
+
+**In the port**: `spending::pay_interest` after every planet's turn
+(`homeworld::grow`), and `spending::debt_rate`. Not ported: the timed
+adjustments (the port plays untimed games) and the empire's report
+figure.

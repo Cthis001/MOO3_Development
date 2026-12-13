@@ -19,6 +19,20 @@ RowHeadingsStart
 -1	6	6	5	4	3	2	1	1
 -2	5	5	4	3	2	1	1	1
 TableEnd
+TableStart	TerraformCost
+ColumnHeadingsStart	Multiplier	First
+RowHeadingsStart
+RingEquivDist	6	10
+0 Level	2.0	100
+1 Level	1.9	90
+2 Level	1.8	80
+3 Level	1.7	70
+4 Level	1.6	60
+5 Level	1.5	50
+6 Level	1.4	40
+7 Level	1.3	30
+8 Level	1.2	20
+TableEnd
 TableStart	PlanetRings
 ColumnHeadingsStart	Ring_Diameter
 RowHeadingsStart

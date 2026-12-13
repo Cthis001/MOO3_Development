@@ -242,9 +242,12 @@ fn homeworlds_placed_growing_producing_and_taxed() {
     // An empty senate, so research is the planets' alone (the senate's
     // dues are tested with the senate).
     s.senate = moo3_sim::senate::Senate::default();
-    for _ in 0..300 {
+    for _ in 0..299 {
         s.advance_turn();
     }
+    // The research ministry splits last turn's points.
+    let last: Vec<i64> = s.empires.iter().map(|e| e.research).collect();
+    s.advance_turn();
     let races = s.races.clone().unwrap();
     let race = races.race(0).unwrap();
     for e in &s.empires[1..] {
@@ -283,7 +286,7 @@ fn homeworlds_placed_growing_producing_and_taxed() {
         // this turn's points there, and the field has climbed levels.
         assert_eq!(e.tech.schools.len(), 1);
         let field = e.tech.fields[0];
-        assert_eq!(field.allocation, e.research);
+        assert_eq!(field.allocation, last[e.id.0 as usize]);
         assert!(field.points > 0);
         assert!(field.level > 1, "level {}", field.level);
         // TstPlate needs Fixtr level 0 and is kept in every tree: known
@@ -786,7 +789,7 @@ fn real_computer_empires_order_ships() {
         .flatten()
         .flat_map(|x| &x.planets)
         .filter(|p| p.owner == Some(me))
-        .map(|p| p.ship_queue.len() + p.troop_queue.len())
+        .map(|p| p.ship_queue.len())
         .sum();
     assert!(queued > 0, "nothing ordered");
     for _ in 0..45 {
@@ -1544,8 +1547,11 @@ fn real_recruits_join_the_pool() {
             .iter()
             .find(|p| p.orbit == orbit)
             .unwrap()
-            .troop_queue
-            .clone()
+            .ship_queue
+            .iter()
+            .filter(|i| i.troop)
+            .cloned()
+            .collect::<Vec<_>>()
     };
     for _ in 0..30 {
         if queue(&s).is_empty() {
@@ -4128,19 +4134,29 @@ fn real_buildings_are_ordered_and_built() {
             .unwrap()
             .clone()
     };
-    let before = planet(&s).buildings.iter().filter(|&&t| t == tech).count();
-    for _ in 0..60 {
-        if planet(&s)
-            .improvement_queue
+    // It waits in the queue its class names (here the planetary or the
+    // military queue).
+    let waiting = |p: &moo3_sim::system::Planet| {
+        p.improvement_queue
             .iter()
-            .all(|i| i.building.is_none())
-        {
+            .chain(&p.planet_queue)
+            .chain(&p.ship_queue)
+            .any(|i| i.building.is_some())
+    };
+    let before = planet(&s).buildings.iter().filter(|&&t| t == tech).count();
+    assert!(waiting(&planet(&s)));
+    assert!(planet(&s)
+        .improvement_queue
+        .iter()
+        .all(|i| i.building.is_none()));
+    for _ in 0..60 {
+        if !waiting(&planet(&s)) {
             break;
         }
         s.advance(&[]);
     }
     let p = planet(&s);
-    assert!(p.improvement_queue.iter().all(|i| i.building.is_none()));
+    assert!(!waiting(&p));
     assert_eq!(
         p.buildings.iter().filter(|&&t| t == tech).count(),
         before + 1
@@ -4161,10 +4177,11 @@ fn real_computer_empires_order_buildings() {
     let install = install.unwrap();
     let g = install.rules().unwrap().game_rules().unwrap();
     let designs = install.ship_designs().unwrap();
+    let races = RaceRules::new(&g, 2);
     let config = GalaxyConfig {
         star_count: 40,
         systems: Some(std::sync::Arc::new(g.stars.clone())),
-        races: Some(RaceRules::new(&g, 2)),
+        races: Some(races.clone()),
         fleet: Some(std::sync::Arc::new(FleetRules::new(&g, &designs))),
         ..GalaxyConfig::default()
     };
@@ -4192,18 +4209,63 @@ fn real_computer_empires_order_buildings() {
                 + p.buildings.len()
         })
         .sum();
-    let (mut areas, mut buildings) = (0, 0);
+    let (mut areas, mut buildings, mut planetary) = (0, 0, 0);
     for _ in 0..40 {
         let r = s.advance(&[]);
         assert!(r.rejected.is_empty(), "{:?}", r.rejected);
         for (_, c) in &r.applied {
             match c {
                 Command::BuildArea { .. } => areas += 1,
-                Command::BuildBuilding { .. } => buildings += 1,
+                Command::BuildBuilding { tech, .. } => {
+                    buildings += 1;
+                    let a = moo3_sim::planet_buildings::rule(&races.research, *tech).unwrap();
+                    if moo3_sim::planet_buildings::queue_of(a)
+                        == Some(moo3_sim::planet_buildings::Queue::Planetary)
+                    {
+                        planetary += 1;
+                    }
+                }
                 _ => {}
             }
         }
     }
+    // Planet-wide (`PlanPlan`) buildings need more research than 40
+    // turns bring; an empire that knows everything orders them.
+    eprintln!("areas {areas}, buildings {buildings}, planetary {planetary}");
+    let mut rng = moo3_core::GameRng::new(3);
+    for e in &mut s.empires {
+        for (i, a) in races.research.applications.iter().enumerate() {
+            if a.class.trim() == "PlanPlan" {
+                moo3_sim::projects::know(&races.research, &mut e.tech, i, &mut rng);
+            }
+        }
+    }
+    for _ in 0..5 {
+        let r = s.advance(&[]);
+        assert!(r.rejected.is_empty(), "{:?}", r.rejected);
+        for (_, c) in &r.applied {
+            if let Command::BuildBuilding { tech, .. } = c {
+                let a = moo3_sim::planet_buildings::rule(&races.research, *tech).unwrap();
+                if moo3_sim::planet_buildings::queue_of(a)
+                    == Some(moo3_sim::planet_buildings::Queue::Planetary)
+                {
+                    planetary += 1;
+                }
+            }
+        }
+    }
+    assert!(planetary > 0, "the planetary queue is filled too");
+    assert!(s
+        .galaxy
+        .systems
+        .iter()
+        .flatten()
+        .flat_map(|sys| &sys.planets)
+        .flat_map(|p| &p.planet_queue)
+        .all(|i| i.building.is_some_and(|(t, _)| {
+            moo3_sim::planet_buildings::rule(&races.research, t)
+                .is_some_and(|a| a.class.trim() == "PlanPlan")
+        })));
     let end: usize = s
         .galaxy
         .systems
@@ -4222,4 +4284,315 @@ fn real_computer_empires_order_buildings() {
     assert!(areas > 0);
     assert!(buildings > 0);
     assert!(end > start);
+}
+
+/// Pass 94: a planet fights with its buildings and the best parts its
+/// owner knows (here every part).
+#[test]
+fn real_planets_fight_with_their_buildings() {
+    use moo3_sim::battle::{resolve, BattleConfig, CombatShip};
+    use moo3_sim::modifiers::Tag;
+    use moo3_sim::planet_combat::{combatant, Arsenal};
+    let Some(install) = moo3_data::Install::from_env() else {
+        eprintln!("skipped: set MOO3_INSTALL_DIR to a Master of Orion 3 install to run");
+        return;
+    };
+    let install = install.unwrap();
+    let g = install.rules().unwrap().game_rules().unwrap();
+    let table = moo3_sim::combat::WeaponRow::from_table(&g.combat.weapons);
+    let catalog = moo3_sim::designer::Catalog::new(&g.tech, &g.combat, |_| true);
+    let one = moo3_core::Fixed::ONE;
+    let arsenal = Arsenal::new(&catalog, [one; 5], [one; 5], &table);
+    assert!(arsenal.shield.is_some() && arsenal.weapon.is_some());
+    assert!(arsenal.warhead.is_some() && arsenal.chassis.is_some());
+    assert!(arsenal.fighter_weapon.is_some() && arsenal.fighter_chassis.is_some());
+    let races = moo3_sim::RaceRules::new(&g, 2);
+    let ids = ["PlnShd01", "MisBase1", "BeamBase", "SpaceBas"].map(Tag::new);
+    let planet = combatant(0, &arsenal, &races.research, &ids);
+    let shield = planet.defenses.shield.expect("shield");
+    let best = arsenal.shield.unwrap();
+    // `  ShdStr` x20 and `Recharge` x5 on PlnShd01.
+    assert_eq!(shield.strength, best[1] * moo3_core::Fixed::from_int(20));
+    assert_eq!(shield.recharge, best[2] * moo3_core::Fixed::from_int(5));
+    assert_eq!(planet.mounts.len(), 1);
+    // `MultFire` x10 on BeamBase.
+    assert_eq!(planet.mounts[0].weapon.shots, 10);
+    assert_eq!(planet.racks.len(), 1);
+    assert_eq!(planet.racks[0].ammo, 100);
+    assert!(planet.racks[0].rack.warhead.near_damage > moo3_core::Fixed::ZERO);
+    assert_eq!(planet.bays.len(), 1);
+    assert_eq!(
+        planet.defenses.hull,
+        arsenal.armor.unwrap() * moo3_core::Fixed::from_int(15)
+    );
+    // An armed planet holds off a few frigates.
+    let designs = install.ship_designs().unwrap();
+    let eagle = designs
+        .iter()
+        .map(|(_, d)| d)
+        .find(|d| d.name == "Eagle Attack")
+        .unwrap();
+    let mut ships = vec![planet];
+    for _ in 0..3 {
+        ships.push(CombatShip::from_design(1, eagle, &table));
+    }
+    let cfg = BattleConfig {
+        distance: moo3_core::Fixed::from_int(4500),
+        time_limit: 15_000,
+    };
+    let r = resolve(ships, cfg, &mut moo3_core::GameRng::new(5));
+    assert!(r.ships[0].alive());
+    assert!(r.ships[1..4].iter().any(|s| !s.alive()));
+}
+
+#[test]
+fn real_bombardment_knocks_down_buildings() {
+    use moo3_sim::modifiers::Tag;
+    use moo3_sim::{Controller, EmpireSetup, GalaxyConfig, GameState, RaceRules};
+    let Some(install) = moo3_data::Install::from_env() else {
+        eprintln!("skipped: set MOO3_INSTALL_DIR to a Master of Orion 3 install to run");
+        return;
+    };
+    let g = install.unwrap().rules().unwrap().game_rules().unwrap();
+    let races = RaceRules::new(&g, 2);
+    // The seats are military targets that a hit always destroys.
+    let size = |t: &str, v: &str| {
+        moo3_sim::planet_buildings::values(&races.research, Tag::new(t))
+            .iter()
+            .rev()
+            .find(|e| e.tag == Tag::new(v))
+            .map(|e| e.value.trunc())
+    };
+    assert!(size("ImpeSeat", "CollatSz").is_some(), "seats are targets");
+    let config = GalaxyConfig {
+        star_count: 30,
+        systems: Some(std::sync::Arc::new(g.stars.clone())),
+        races: Some(races.clone()),
+        ..GalaxyConfig::default()
+    };
+    let setups = vec![EmpireSetup {
+        name: "E1".into(),
+        controller: Controller::Ai,
+        start: moo3_sim::StartPreference::Inner,
+        race: 0,
+    }];
+    let mut s = GameState::with_empires(7, &config, &setups);
+    let home = s
+        .galaxy
+        .systems
+        .iter_mut()
+        .flatten()
+        .flat_map(|sys| &mut sys.planets)
+        .find(|p| p.owner == Some(moo3_core::EmpireId(1)))
+        .expect("homeworld");
+    let count = |p: &moo3_sim::system::Planet| {
+        p.buildings.len()
+            + p.body
+                .regions
+                .iter()
+                .map(|r| {
+                    r.buildings.len()
+                        + r.area_buildings.iter().map(Vec::len).sum::<usize>()
+                        + r.areas.0.iter().flatten().count()
+                })
+                .sum::<usize>()
+    };
+    let before = count(home);
+    let mut rng = moo3_core::GameRng::new(5);
+    let mut destroyed = 0;
+    for _ in 0..20 {
+        for i in 0..home.body.regions.len() {
+            destroyed +=
+                moo3_sim::planet_buildings::collateral(&races.research, home, i, 0, 500, &mut rng);
+        }
+    }
+    assert!(destroyed > 0);
+    assert_eq!(count(home) + destroyed as usize, before);
+    eprintln!("bombardment destroyed {destroyed} of {before}");
+}
+
+/// With the terraforming technologies known, a homeworld whose climate is
+/// set further from its race's ideal is moved back toward it by its
+/// spending, a little each turn.
+#[test]
+fn real_terraforming_moves_a_planets_climate() {
+    use moo3_sim::{Controller, EmpireSetup, FleetRules, GalaxyConfig, GameState, RaceRules};
+    let Some(install) = moo3_data::Install::from_env() else {
+        eprintln!("skipped: set MOO3_INSTALL_DIR to a Master of Orion 3 install to run");
+        return;
+    };
+    let install = install.unwrap();
+    let g = install.rules().unwrap().game_rules().unwrap();
+    let designs = install.ship_designs().unwrap();
+    let races = RaceRules::new(&g, 2);
+    let config = GalaxyConfig {
+        star_count: 40,
+        systems: Some(std::sync::Arc::new(g.stars.clone())),
+        races: Some(races.clone()),
+        fleet: Some(std::sync::Arc::new(FleetRules::new(&g, &designs))),
+        ..GalaxyConfig::default()
+    };
+    let setups: Vec<_> = (0..2)
+        .map(|i| EmpireSetup {
+            name: format!("E{i}"),
+            controller: Controller::Ai,
+            start: moo3_sim::StartPreference::Inner,
+            race: i,
+        })
+        .collect();
+    let mut s = GameState::with_empires(5, &config, &setups);
+    let mut rng = moo3_core::GameRng::new(3);
+    let rings = moo3_sim::terraform::tags::RINGS;
+    for e in &mut s.empires {
+        for (i, a) in races.research.applications.iter().enumerate() {
+            if a.effects.iter().any(|m| m.tag == rings) {
+                moo3_sim::projects::know(&races.research, &mut e.tech, i, &mut rng);
+            }
+        }
+    }
+    // Move the first empire's homeworld 30 points hotter.
+    let home = s.empires[0].home.unwrap();
+    let owner = Some(moo3_core::EmpireId(0));
+    fn planet(
+        s: &mut GameState,
+        home: moo3_core::StarId,
+        owner: Option<moo3_core::EmpireId>,
+    ) -> &mut moo3_sim::system::Planet {
+        s.galaxy.systems[home.0 as usize]
+            .as_mut()
+            .unwrap()
+            .planets
+            .iter_mut()
+            .find(|p| p.owner == owner)
+            .unwrap()
+    }
+    let before = {
+        let p = planet(&mut s, home, owner);
+        p.body.temperature_index = p.body.temperature_index.saturating_add(30);
+        p.body.temperature_index
+    };
+    let mut temps = Vec::new();
+    for _ in 0..10 {
+        let r = s.advance(&[]);
+        assert!(r.rejected.is_empty(), "{:?}", r.rejected);
+        let p = planet(&mut s, home, owner);
+        temps.push(moo3_sim::population::climate(&p.body)[0]);
+    }
+    eprintln!(
+        "terraformed: {:?}",
+        temps.iter().map(|t| t.to_f64()).collect::<Vec<_>>()
+    );
+    let last = *temps.last().unwrap();
+    assert!(
+        last < moo3_core::Fixed::from_int(i64::from(before)),
+        "the climate moved"
+    );
+    assert!(
+        temps.windows(2).all(|w| w[1] <= w[0]),
+        "and keeps moving toward the ideal"
+    );
+}
+
+/// Computer planets set their own spending shares (`0x64c910`): the
+/// military gets its war footing's floor (at least 5% of what the planet
+/// aims to spend), category 0 nothing, and the shares fit in the budget.
+#[test]
+fn real_computer_planets_split_their_spending() {
+    use moo3_sim::spending::{CATEGORIES, DEFAULT_SHARES, MILITARY};
+    use moo3_sim::{Controller, EmpireSetup, FleetRules, GalaxyConfig, GameState, RaceRules};
+    let Some(install) = moo3_data::Install::from_env() else {
+        eprintln!("skipped: set MOO3_INSTALL_DIR to a Master of Orion 3 install to run");
+        return;
+    };
+    let install = install.unwrap();
+    let g = install.rules().unwrap().game_rules().unwrap();
+    let designs = install.ship_designs().unwrap();
+    let races = RaceRules::new(&g, 2);
+    // The shipped bands: 0 to 10% of the budget in peace and prosperity.
+    let mb = &races.military_build;
+    assert_eq!(mb.mil_spending_floor[0], Fixed::ZERO);
+    assert_eq!(mb.mil_spending_cap[0], Fixed::from_int(10));
+    assert_eq!(mb.mil_spending_cap[4], Fixed::from_int(67));
+    let config = GalaxyConfig {
+        star_count: 40,
+        systems: Some(std::sync::Arc::new(g.stars.clone())),
+        races: Some(races.clone()),
+        fleet: Some(std::sync::Arc::new(FleetRules::new(&g, &designs))),
+        ..GalaxyConfig::default()
+    };
+    let setups: Vec<_> = (0..2)
+        .map(|i| EmpireSetup {
+            name: format!("E{i}"),
+            controller: Controller::Ai,
+            start: moo3_sim::StartPreference::Inner,
+            race: i,
+        })
+        .collect();
+    let mut s = GameState::with_empires(5, &config, &setups);
+    for _ in 0..5 {
+        s.advance_turn();
+    }
+    let mut seen = 0;
+    for e in &s.empires {
+        let home = e.home.unwrap();
+        let sys = s.galaxy.systems[home.0 as usize].as_ref().unwrap();
+        let hw = sys.planets.iter().find(|p| p.owner == Some(e.id)).unwrap();
+        let shares = hw.budget.shares;
+        assert_ne!(shares, DEFAULT_SHARES, "{}", e.name);
+        assert_eq!(shares[0], 0);
+        assert!(shares[MILITARY] > 0, "{shares:?}");
+        let set: u32 = shares[..CATEGORIES - 1].iter().map(|&v| u32::from(v)).sum();
+        assert!(set <= 1000, "{shares:?}");
+        seen += 1;
+    }
+    // Both empires and the New Orions.
+    assert_eq!(seen, 3);
+}
+
+/// The governor keeps to the original's limits on buildings: no second
+/// copy of a planet building, and `System` and `Imperial` buildings only
+/// on a system's main planet and the capital (`0x666020`).
+#[test]
+fn real_governor_keeps_one_of_each_planet_building() {
+    use moo3_sim::{Controller, EmpireSetup, FleetRules, GalaxyConfig, GameState, RaceRules};
+    let Some(install) = moo3_data::Install::from_env() else {
+        eprintln!("skipped: set MOO3_INSTALL_DIR to a Master of Orion 3 install to run");
+        return;
+    };
+    let install = install.unwrap();
+    let g = install.rules().unwrap().game_rules().unwrap();
+    let designs = install.ship_designs().unwrap();
+    let races = RaceRules::new(&g, 2);
+    let config = GalaxyConfig {
+        star_count: 40,
+        systems: Some(std::sync::Arc::new(g.stars.clone())),
+        races: Some(races.clone()),
+        fleet: Some(std::sync::Arc::new(FleetRules::new(&g, &designs))),
+        ..GalaxyConfig::default()
+    };
+    let setups: Vec<_> = (0..2)
+        .map(|i| EmpireSetup {
+            name: format!("E{i}"),
+            controller: Controller::Ai,
+            start: moo3_sim::StartPreference::Inner,
+            race: i,
+        })
+        .collect();
+    let mut s = GameState::with_empires(7, &config, &setups);
+    for _ in 0..60 {
+        s.advance_turn();
+    }
+    for system in s.galaxy.systems.iter().flatten() {
+        for p in system.planets.iter().filter(|p| p.owner.is_some()) {
+            let mut seen = std::collections::BTreeSet::new();
+            for &b in &p.buildings {
+                assert!(seen.insert(b), "a second {b:?}");
+            }
+            for item in &p.planet_queue {
+                if let Some((id, _)) = item.building {
+                    assert!(!p.buildings.contains(&id), "{id:?} queued again");
+                }
+            }
+        }
+    }
 }

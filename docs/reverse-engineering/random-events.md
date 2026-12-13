@@ -81,8 +81,9 @@ are not ported.
 
 ### Not ported
 
-The reports (sitreps), and the parts of collateral damage that need
-buildings.
+The reports (sitreps). Collateral damage reaches buildings and areas
+since pass 95 (`planet_buildings::collateral`, aimed at the event's
+class).
 
 ## Pass 53: the power ranking (`0x6b9750`)
 

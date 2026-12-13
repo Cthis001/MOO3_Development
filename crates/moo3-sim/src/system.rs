@@ -86,6 +86,11 @@ pub struct Body {
     pub temperature: Fixed,
     /// 10..=100, compared with each species' `Temp_factor`.
     pub temperature_index: u8,
+    /// The climate after terraforming (planet `+0x80` and `+0x88`): the
+    /// temperature index and the atmosphere, moved toward a race's ideal.
+    /// `None` while it is still the planet's own (`temperature_index` and
+    /// `atmosphere`, which the original keeps at `+0x79` and `+0x7a`).
+    pub terraformed: Option<[Fixed; 2]>,
     /// One per size step.
     pub regions: Vec<Region>,
 }
@@ -113,14 +118,18 @@ pub struct Planet {
     /// The region an outpost ship settled (planet `+0x1a8`); a planet
     /// takes one outpost.
     pub outpost: Option<u8>,
-    /// Economy areas ordered here, first first (colony queue 0); an item's
-    /// `design` is the area code. See [`crate::improvements`].
+    /// The improvement queue (colony `+0x50`, planet slot 284, paid by
+    /// spending category 3): economy areas, whose `design` is the area
+    /// code (see [`crate::improvements`]), and `PlanEcon`, `SystEcon` and
+    /// `SystSoci` buildings.
     pub improvement_queue: Vec<crate::shipyard::BuildItem>,
-    /// Ships ordered here, first first (colony queue 1).
+    /// The military queue (colony `+0x18`, slot 283, category 1): ships,
+    /// ground units ([`crate::shipyard::BuildItem::troop`]) and
+    /// `PlanSecu` and `SystSecu` buildings, first first.
     pub ship_queue: Vec<crate::shipyard::BuildItem>,
-    /// Ground units ordered here (colony queue 2); an item's `design` is
-    /// the unit type.
-    pub troop_queue: Vec<crate::shipyard::BuildItem>,
+    /// The planetary queue (colony `+0x34`, slot 285, category 2):
+    /// `PlanPlan` buildings.
+    pub planet_queue: Vec<crate::shipyard::BuildItem>,
     /// Each empire's scan of the planet, by empire id (`+0x154`); empires
     /// past the end have none.
     pub scans: Vec<crate::fog::Scan>,
@@ -238,6 +247,7 @@ fn roll_body(
         atmosphere,
         temperature: Fixed::ZERO,
         temperature_index: 0,
+        terraformed: None,
         regions: Vec::new(),
     };
     Some((body, factor))
@@ -465,7 +475,7 @@ impl StarSystem {
                 outpost: None,
                 improvement_queue: Vec::new(),
                 ship_queue: Vec::new(),
-                troop_queue: Vec::new(),
+                planet_queue: Vec::new(),
                 scans: Vec::new(),
                 troops: Vec::new(),
                 event_effects: Vec::new(),
@@ -487,6 +497,13 @@ impl StableHash for Body {
             self.temperature_index,
         ]);
         h.value(&self.temperature);
+        // Only a terraformed climate is hashed, so untouched planets hash
+        // as before.
+        if let Some([t, a]) = self.terraformed {
+            h.u8(1);
+            h.value(&t);
+            h.value(&a);
+        }
         h.value(&self.regions);
     }
 }
@@ -531,7 +548,7 @@ impl StableHash for Planet {
             None => h.bool(false),
         }
         h.value(&self.ship_queue);
-        h.value(&self.troop_queue);
+        h.value(&self.planet_queue);
         h.value(&self.improvement_queue);
         h.value(&self.scans);
         h.value(&self.troops);
@@ -607,6 +624,7 @@ impl Planet {
             atmosphere: small(hab.atmosphere_factor + da, 255),
             temperature: kelvin_for_index(index),
             temperature_index: small(index, 255),
+            terraformed: None,
             regions: template
                 .regions
                 .iter()
@@ -661,6 +679,7 @@ impl Planet {
                 atmosphere: small(m.atmosphere, 255),
                 temperature: kelvin_for_index(m.temperature),
                 temperature_index: small(m.temperature, 255),
+                terraformed: None,
                 regions: m
                     .regions
                     .iter()
@@ -692,7 +711,7 @@ impl Planet {
             outpost: None,
             improvement_queue: Vec::new(),
             ship_queue: Vec::new(),
-            troop_queue: Vec::new(),
+            planet_queue: Vec::new(),
             scans: Vec::new(),
             troops: Vec::new(),
             event_effects: Vec::new(),

@@ -272,6 +272,12 @@ pub struct MilitaryBuild {
     /// and prosperity to holy war): the reserve wanted, in percent of the
     /// deployed ships (`0x95d3a8`, read by `0x686630`).
     pub reserve_size: [Fixed; 5],
+    /// `EconUnrest` rows `MilSpendingCap` and `MilSpendingFloor`, by war
+    /// footing: the most and least of its budget, in percent, a computer
+    /// planet spends on its military queue (`0x95d240` and `0x95d290`,
+    /// read by `0x6865f0`).
+    pub mil_spending_cap: [Fixed; 5],
+    pub mil_spending_floor: [Fixed; 5],
     /// `DefaultBorderPolicy` `Policy` by stance (enforced peace, treaty,
     /// no treaty, war): 0 quiet front, 1 defensive front, 2 total war
     /// (`0x95c1c0`, read by `0x686850`).
@@ -323,16 +329,19 @@ pub fn load_military_build(set: &RuleSet) -> MilitaryBuild {
                 .unwrap_or(Fixed::ZERO);
         }
     }
-    if let Some(row) = set
-        .sheet(UNREST_FILE)
-        .and_then(|s| s.table("EconUnrest"))
-        .and_then(|t| t.row("ReserveSize"))
-    {
-        // Column 0 is the `Unicode` tag.
-        for (i, v) in out.reserve_size.iter_mut().enumerate() {
-            *v = text(row, i + 1)
-                .and_then(|s| Fixed::parse_decimal(&s))
-                .unwrap_or(Fixed::ZERO);
+    let econ = set.sheet(UNREST_FILE).and_then(|s| s.table("EconUnrest"));
+    for (name, out) in [
+        ("ReserveSize", &mut out.reserve_size),
+        ("MilSpendingCap", &mut out.mil_spending_cap),
+        ("MilSpendingFloor", &mut out.mil_spending_floor),
+    ] {
+        if let Some(row) = econ.and_then(|t| t.row(name)) {
+            // Column 0 is the `Unicode` tag.
+            for (i, v) in out.iter_mut().enumerate() {
+                *v = text(row, i + 1)
+                    .and_then(|s| Fixed::parse_decimal(&s))
+                    .unwrap_or(Fixed::ZERO);
+            }
         }
     }
     out

@@ -4,7 +4,8 @@
 //! See `docs/reverse-engineering/economy-turn.md`.
 //!
 //! Ported so far: the budget from the planet's income and balance, the
-//! split, research, and the three build queues' points. The military,
+//! split, research, the three build queues' points, and terraforming's
+//! money (category 4, spent by `crate::terraform`). The military,
 //! pollution clean-up and the planet's transfers are not built yet, so
 //! they spend nothing.
 
@@ -14,13 +15,17 @@ use moo3_core::{Fixed, StableHash, StateHasher};
 pub const CATEGORIES: usize = 7;
 /// The research category.
 pub const RESEARCH: usize = 5;
-/// The category that pays for the improvement queue (queue 0).
-pub const IMPROVEMENTS: usize = 1;
-/// The category that pays for the ship queue (queue 1, colony `+0x34`).
-pub const SHIPS: usize = 2;
-/// The category that pays for the ground unit queue (queue 2, colony
-/// `+0x50`).
-pub const TROOPS: usize = 3;
+/// The terraforming category.
+pub const TERRAFORMING: usize = 4;
+/// The category that pays for the military queue (colony `+0x18`, planet
+/// slot 283: ships, ground units and `PlanSecu` buildings).
+pub const MILITARY: usize = 1;
+/// The category that pays for the planetary queue (colony `+0x34`, slot
+/// 285: `PlanPlan` buildings).
+pub const PLANETARY: usize = 2;
+/// The category that pays for the improvement queue (colony `+0x50`, slot
+/// 284: economy areas and their buildings).
+pub const IMPROVEMENTS: usize = 3;
 /// The shares a new colony starts with, in thousandths (`0x6923c0`).
 pub const DEFAULT_SHARES: [u16; CATEGORIES] = [80, 180, 180, 180, 80, 180, 0];
 /// Price tiers (`OverDriveRsch` columns); the last takes whatever is left.
@@ -61,6 +66,34 @@ impl StableHash for Budget {
         }
         h.i64(self.research_points);
     }
+}
+
+/// The debt interest rate every empire starts each turn with (empire
+/// slot 291, `0x67b340`: `"0.08"` read as fixed point). Savings earn
+/// nothing: the surplus rate (`"0.06"`) is never applied.
+pub fn debt_rate() -> Fixed {
+    Fixed::parse_decimal("0.08").unwrap_or(Fixed::ZERO)
+}
+
+/// The debt step at the end of the planet turn (`0x6ad060`): a planet in
+/// debt adds `balance x` its owner's debt rate (empire slot 293), rounded
+/// by `0x6f3b50`, to its balance (slot 288) and keeps it as this turn's
+/// interest (colony `+0x8c`, read only by reports). Returns the interest,
+/// 0 without debt.
+///
+/// Not ported: the timed-game adjustments (order 94 from `0x6b4260`, the
+/// `InterestRateAdjust` table by turn-time segment), added in slot 291
+/// for the players they apply to. Untimed games, the only kind the port
+/// plays, have none. The empire's own figure (slot 302, `0x67b290`: its
+/// treasury at the start of the turn times the same rate) only feeds the
+/// expense reports and is not ported.
+pub fn pay_interest(b: &mut Budget) -> i64 {
+    if b.balance >= 0 {
+        return 0;
+    }
+    let interest = (Fixed::from_int(b.balance) * debt_rate()).round();
+    b.balance = b.balance.saturating_add(interest);
+    interest
 }
 
 /// Money the planet can spend (slot 246, `0x69f940`): its balance, plus
@@ -141,6 +174,35 @@ pub fn buy_research(table: &[Vec<Fixed>], level: usize, capacity: i64, money: i6
     total
 }
 
+/// The money `points` cost at a planet with `capacity` (slot 364,
+/// `0x6a0fe0`, build points at `OverDriveProd` prices; slot 366,
+/// `0x6a1140`, research at `OverDriveRsch`): each tier sells up to the
+/// capacity at its price, the last tier the rest, and the sum is
+/// truncated. With no capacity, every point is at the last tier's price
+/// for level 0.
+pub fn money_for(table: &[Vec<Fixed>], level: usize, capacity: i64, points: i64) -> i64 {
+    if points == 0 {
+        return 0;
+    }
+    if capacity < 1 {
+        return (Fixed::from_int(points) * tier_price(table, TIERS - 1, 0)).trunc();
+    }
+    let mut total = Fixed::ZERO;
+    let mut left = points;
+    let mut tier = 0;
+    while left > 0 {
+        let chunk = if tier < TIERS - 1 && capacity <= left {
+            capacity
+        } else {
+            left
+        };
+        total += tier_price(table, tier, level) * Fixed::from_int(chunk);
+        left -= chunk;
+        tier = (tier + 1).min(TIERS - 1);
+    }
+    total.trunc()
+}
+
 /// What a planet's spending reads besides its budget.
 #[derive(Debug, Clone, Copy)]
 pub struct Capacity<'a> {
@@ -154,71 +216,79 @@ pub struct Capacity<'a> {
     /// `OverDriveProd` and its price level (slot 369, `OverProd` adds).
     pub build_prices: &'a [Vec<Fixed>],
     pub build_level: usize,
-    /// Whether the improvement queue has anything in it (slot 283); an
-    /// empty queue's money is set aside.
+    /// Whether the military queue has anything in it (`0x6653f0` on
+    /// colony `+0x18`); an empty queue's money is set aside.
+    pub military_queued: bool,
+    /// The same for the planetary queue (`+0x34`).
+    pub planetary_queued: bool,
+    /// The same for the improvement queue (`+0x50`).
     pub improvements_queued: bool,
-    /// Whether the ship queue has anything in it (slot 284); an empty
-    /// queue's money is set aside.
-    pub ships_queued: bool,
-    /// The same for the ground unit queue (slot 285).
-    pub troops_queued: bool,
+    /// What finishing the planet's terraforming costs, truncated (slot
+    /// 122, `0x695070`): terraforming's money is capped at it, and is 0
+    /// when it is 0.
+    pub terraform_cap: i64,
 }
 
 /// What a turn of spending bought.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct Bought {
     pub research: i64,
+    /// Build points for the military queue.
+    pub military_points: i64,
+    /// Build points for the planetary queue.
+    pub planetary_points: i64,
     /// Build points for the improvement queue.
     pub improvement_points: i64,
-    /// Build points for the ship queue.
-    pub ship_points: i64,
-    /// Build points for the ground unit queue.
-    pub troop_points: i64,
+    /// Money for terraforming, not yet taken from the balance: the caller
+    /// takes off what is spent.
+    pub terraform: i64,
 }
 
 /// One turn of a planet's spending (slot 45): split the budget, buy
 /// research, and buy build points for the three build queues
-/// (improvements, ships and ground units) from industry with their money
+/// (military, planetary and improvements) from industry with their money
 /// together (`0x69b930`), shared out by [`share_points`]. What was spent
 /// comes off the balance.
 pub fn spend(b: &mut Budget, gross_product: i64, c: &Capacity<'_>) -> Bought {
     let budget = available(b, gross_product);
     let mut parts = split(budget, &b.shares, c.research);
+    if !c.military_queued {
+        parts[MILITARY] = 0;
+    }
+    if !c.planetary_queued {
+        parts[PLANETARY] = 0;
+    }
     if !c.improvements_queued {
         parts[IMPROVEMENTS] = 0;
     }
-    if !c.ships_queued {
-        parts[SHIPS] = 0;
-    }
-    if !c.troops_queued {
-        parts[TROOPS] = 0;
-    }
+    parts[TERRAFORMING] = parts[TERRAFORMING].min(c.terraform_cap.max(0));
     let research = buy_research(
         c.research_prices,
         c.research_level,
         c.research,
         parts[RESEARCH],
     );
-    let money = [parts[IMPROVEMENTS], parts[SHIPS], parts[TROOPS]];
+    let money = [parts[MILITARY], parts[PLANETARY], parts[IMPROVEMENTS]];
     let points = buy_research(
         c.build_prices,
         c.build_level,
         c.industry,
         money.iter().sum(),
     );
-    let [improvement_points, ship_points, troop_points] = share_points(points, money);
+    let [military_points, planetary_points, improvement_points] = share_points(points, money);
     b.research_points = research;
     b.balance = b
         .balance
         .saturating_sub(parts[RESEARCH])
-        .saturating_sub(parts[IMPROVEMENTS])
-        .saturating_sub(parts[SHIPS])
-        .saturating_sub(parts[TROOPS]);
+        .saturating_sub(parts[MILITARY])
+        .saturating_sub(parts[PLANETARY])
+        .saturating_sub(parts[IMPROVEMENTS]);
     Bought {
         research,
+        military_points,
+        planetary_points,
         improvement_points,
-        ship_points,
-        troop_points,
+        terraform: parts[TERRAFORMING],
     }
 }
 
@@ -308,6 +378,28 @@ pub fn share_points(points: i64, money: [i64; 3]) -> [i64; 3] {
 mod tests {
     use super::*;
 
+    #[test]
+    fn debt_pays_interest_and_savings_earn_none() {
+        let mut b = Budget {
+            balance: -1000,
+            ..Budget::default()
+        };
+        // 0.08 is 5242/65536: 1000 of debt costs 79.98, rounded to 80.
+        assert_eq!(pay_interest(&mut b), -80);
+        assert_eq!(b.balance, -1080);
+        // 100 of debt: -7.998 rounds to -8; 25 of debt: -1.9995 to -2.
+        b.balance = -100;
+        assert_eq!(pay_interest(&mut b), -8);
+        b.balance = -25;
+        assert_eq!(pay_interest(&mut b), -2);
+        // A debt of 1 costs nothing (-0.08 rounds to 0).
+        b.balance = -1;
+        assert_eq!(pay_interest(&mut b), 0);
+        b.balance = 500;
+        assert_eq!(pay_interest(&mut b), 0);
+        assert_eq!(b.balance, 500);
+    }
+
     fn prices() -> Vec<Vec<Fixed>> {
         // Base row only: 1, 2, 4 ... 128 AU a point.
         (0..8).map(|t| vec![Fixed::from_int(1 << t)]).collect()
@@ -372,15 +464,16 @@ mod tests {
             industry: 50,
             build_prices: &t,
             build_level: 0,
+            military_queued: false,
+            planetary_queued: false,
             improvements_queued: false,
-            ships_queued: false,
-            troops_queued: false,
+            terraform_cap: 0,
         };
         let p = spend(&mut b, 1000, &c).research;
         assert_eq!(p, 100 + 40);
         assert_eq!(b.research_points, p);
         assert_eq!(b.balance, -180);
-        // With ships queued, category 2 buys build points too: 50 at 1,
+        // With ships queued, category 1 buys build points too: 50 at 1,
         // then 130 at 2 buys 50 more (capped by the industry), 15 left
         // at 4 buy 3... until the money runs out.
         let mut b = Budget {
@@ -392,12 +485,12 @@ mod tests {
             &mut b,
             1000,
             &Capacity {
-                ships_queued: true,
+                military_queued: true,
                 ..c
             },
         );
         assert_eq!(got.research, 140);
-        assert_eq!(got.ship_points, 50 + 50 + 7);
+        assert_eq!(got.military_points, 50 + 50 + 7);
         assert_eq!(b.balance, -360);
     }
 

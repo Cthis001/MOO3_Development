@@ -828,7 +828,8 @@ pub fn food_share(ledger: &Ledger, bio_weight: Fixed, mineral_weight: Fixed) -> 
 
 /// The planet's population, jobs and staffing. Jobs (planet slot 135,
 /// `0x698770`) are the planet's buildings' `Employee` values plus each
-/// area's jobs with its buildings' (`0x669880`).
+/// region's (`0x6bf8a0`): its own buildings' values, then each area's jobs
+/// with its buildings' (`0x669880`).
 pub fn planet_staffing(
     dea: &DeaTables,
     research: &crate::research::ResearchRules,
@@ -839,6 +840,7 @@ pub fn planet_staffing(
     let people = regions.iter().fold(Fixed::ZERO, |a, r| a + r.population);
     let mut total = building_jobs(research, &planet.buildings);
     for r in regions {
+        total += building_jobs(research, &r.buildings);
         for (slot, kind) in r.areas.0.iter().enumerate() {
             if let Some(kind) = *kind {
                 total += jobs(dea, kind) + building_jobs(research, &r.area_buildings[slot]);
@@ -856,15 +858,12 @@ pub fn planet_ledger(cx: &Context<'_>, planet: &Planet) -> Ledger {
     let mut l = Ledger::default();
     let mut region_mods = Vec::with_capacity(planet.body.regions.len());
     for region in &planet.body.regions {
-        let extra = cx
-            .state_mods
-            .get(usize::from(region.unrest_state))
-            .filter(|m| !m.0.is_empty());
-        region_mods.push(extra.map(|e| {
-            let mut m = cx.mods.clone();
-            m.0.extend_from_slice(&e.0);
-            m
-        }));
+        region_mods.push(crate::planet_buildings::region_modifiers(
+            cx.research,
+            region,
+            cx.mods,
+            cx.state_mods.get(usize::from(region.unrest_state)),
+        ));
     }
     let region_cx = |i: usize| match &region_mods[i] {
         Some(m) => Context { mods: m, ..*cx },

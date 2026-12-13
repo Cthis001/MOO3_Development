@@ -297,6 +297,15 @@ pub enum Command {
         tech: crate::modifiers::Tag,
         at: u8,
     },
+    /// Set one spending share, in thousandths (0 to 1000), of the issuer's
+    /// planet at `orbit` of `star` (order 6, `0x692200`): category 0 to 6
+    /// (see `crate::spending`).
+    SetSpendingShare {
+        star: StarId,
+        orbit: u8,
+        category: u8,
+        share: u16,
+    },
 }
 
 impl Command {
@@ -348,6 +357,7 @@ impl Command {
             Self::FormColonyTaskForce { .. } => 43,
             Self::SetWarFooting { .. } => 44,
             Self::BuildBuilding { .. } => 45,
+            Self::SetSpendingShare { .. } => 46,
         }
     }
 }
@@ -525,6 +535,17 @@ impl CommandBuffer {
                     w.push(*orbit);
                     w.extend(tech.0);
                     w.push(*at);
+                }
+                Command::SetSpendingShare {
+                    star,
+                    orbit,
+                    category,
+                    share,
+                } => {
+                    w.extend(star.0.to_le_bytes());
+                    w.push(*orbit);
+                    w.push(*category);
+                    w.extend(share.to_le_bytes());
                 }
                 Command::ForgetRefits => {}
                 Command::BreakUpForce { star, orbit, force } => {
@@ -793,6 +814,12 @@ impl CommandBuffer {
                         crate::modifiers::Tag(t)
                     },
                     at: r.u8()?,
+                },
+                46 => Command::SetSpendingShare {
+                    star: StarId(r.u32()?),
+                    orbit: r.u8()?,
+                    category: r.u8()?,
+                    share: r.u16()?,
                 },
                 43 => Command::FormColonyTaskForce {
                     ship: ShipId(r.u32()?),
@@ -1219,6 +1246,12 @@ mod tests {
             orbit: 3,
             tech: crate::modifiers::Tag::new("SoilEnrc"),
             at: 1,
+        })
+        .push(Command::SetSpendingShare {
+            star: StarId(4),
+            orbit: 3,
+            category: 5,
+            share: 420,
         });
         b
     }

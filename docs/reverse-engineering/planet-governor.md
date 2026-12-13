@@ -277,7 +277,187 @@ and 1 becomes 5.
 (`planet_buildings::place_code`) and not yet queued before the areas,
 draws as before, and orders a drawn building with `BuildBuilding`. The
 planet's own buildings' values now count in the governor's modifiers, as
-in the order. Not ported: the `PlanPlan` queue (queue 1), the seats'
-goals, the special planet allowances, and goals the port does not score
+in the order. Since pass 99 the governor also fills the planetary queue
+(queue 1, colony `+0x34`) the same way from the `PlanPlan` buildings the
+empire knows, with no areas. Planet `+0x178` (slot `0x3c4`), which gates
+it and the scrapping step, is set to 1 when a planet is made (`0x692cd1`,
+`0x692fa3`, `0x6935a2`), comes back from a save as saved, and is changed
+by nothing else found, so the port treats it as always set. Since pass 102
+the seats are drawn too (below). Not ported: goals the port does not score
 (a building serving only those is never drawn, as in the original when
 their priority is 0).
+
+## The spending split (`0x64c910`, pass 101)
+
+The governor's last step sets the planet's spending shares (colony
+`+0x90`, seven 16-bit thousandths; see
+[`economy-turn.md`](economy-turn.md), "Planet spending"). `B` is the
+budget to split (planet slot 245), and every category is measured in
+money. The amounts `a[k]` start at 0.
+
+**Giving up.** When the balance is negative and its size is more than
+twice the gross product, the planet asks its empire for `-balance + 1000`
+and every share becomes 0. So does a budget under 1 (or under 1 after
+pollution clean-up, slot 244). An income under 1000 also asks the empire
+for `1000 - income` (`0x64c780`, an AI command of type 20).
+
+**Requests.** `0x61b720(owner, 6, planet)` gathers the ministries'
+requests for this planet. Each has a category, a share (capped at 1000)
+and a priority `p`; it sets that category's band to `share x B / 1000`
+(at most `B`), widened by `10(10 - p)` thousandths either way. A band
+holds its amount (`0x61bb00`, unsigned). When categories 1 to 5 all have
+bands of no width, the amounts are those and the split is done (cut, if
+they pass `B`, by `0x64f140`: in the order 4, 5, 2, 1, 3, down to each
+band's floor, then to nothing).
+
+**The target.** With income `I` (planet slot 34: `+0x30` plus `+0x3c`)
+and balance `M`, by the empire's spending setting (`+0x150`, setting
+order 1; every empire starts at 1, `0x671c10`):
+
+* 0: `I x min(B x 1000 / I, 1200) / 1000`;
+* 2: the same with 880;
+* 1: when `M > I` (unsigned), `I + (M - I) x 25%`; when lower,
+  `max(I + (M - I) x 20%, I / 2)`; equal, `I`.
+
+The result goes through a ratio in thousandths (`r = aim x 1000 / I`,
+then `I x r / 1000`), truncated both times; with no income it is 100. A
+negative balance compares as a huge unsigned number, and the quarter step
+then wraps to a huge target. Less fixed amounts and pollution clean-up
+(slots 187 and 128), at least 0, at most `B`: that is `S`.
+
+**The military's band.** `0x6865f0` reads the war footing's
+`MilSpendingCap` (`hi`) and `MilSpendingFloor` (`lo`) from `unrest.txt`
+`EconUnrest` (`0x95d240` and `0x95d290`, fixed values in rows of five
+footings). Both become 0 when `hi < lo`; `lo` is at least 0 and `hi` at
+most 100. As shares, `lo' = lo + (hi - lo) / 4` (at least 0.05) and
+`hi' = lo + 3(hi - lo) / 4`; `S x lo'` and `S x hi'`, truncated, less
+category 1's fixed amount (colony `+0xa0`), at least 0, make the band
+(created, or narrowed if a request set one). `a[1]` starts at the band's
+floor. If the amounts now equal `B` the split is done; above `B` they
+are cut as above.
+
+**A first factory.** When industry capacity is under 15 and the
+improvement queue starts with an industry area (item kind 2, code 3),
+category 3 takes everything up to `B`.
+
+**Wants** (`0x64c140`). Each queue's first three items are priced in
+rounds: round `i` prices item `i` of each queue at the build points it
+still needs (`+0x10 - +0x1c`) on top of all points of earlier rounds,
+through slot 364 (`0x6a0fe0`: `OverDriveProd` tiers at the planet's
+industry capacity, the level from `OverProd`, truncated), less what the
+earlier rounds cost. When the round's points together cost more than its
+items one by one, the difference is shared by `max(items in the queue
+(at most 3), the queue's remembered priority for round i)`. The queue
+wants are the sums (the military's held in its band). Research wants
+slot 366 of its capacity (`0x6a1140`: what buying the whole capacity
+costs at `OverDriveRsch` prices), terraforming `min(to finish, cost of
+one step)` when possible (slots `0x1ec`, `0x1e8`, `0x1dc`), and slot 131
+adds the pollution clean-up the queues' spending would bring.
+
+**Short of money** (`S` below the wants). Three rounds, each with these
+wants: the queues' round-`i` costs, terraforming's whole want, and
+research's half, quarter and quarter; each at most its band's top. The
+money left is `S` less the amounts. If it covers the round, every
+category takes its want. Otherwise it is shared by weight among the
+categories that want something: categories 1 to 3 weigh their queue's
+remembered priorities for the round (`tAIPlanet +0x30`, 3 x 3, set by
+`0x643280` from the first three items' priorities, rounded and at least
+0, for the queues the governor fills; cleared each turn), terraforming
+`w`, `w/2`, `w/2` with `w = max(50, TFormVal's goal)`, research 75, 75,
+50. A category takes `a + money / total weight x weight` (truncated), at
+most `a +` its want, held in its band; what is left over goes, in the
+order 3, 2, 1, 4, 5, to those still short (research always counts as
+short by half its want): all of it when under 4, else half each time.
+
+**Enough money.** Every category takes its want (the queues a third of
+the pollution extra each); the planet asks its empire for `2 x wants -
+balance` when positive. What is left of `S` goes to terraforming when its
+want is above 0 and the planet's class is not 0, else to research.
+
+**Military against research.** When the military gets less than its
+queues want and less than research, and research more than three times
+its capacity, research gives up `min(research - 2 x capacity,
+research / 2, (research - military) / 2, military want - military)`
+(held in its band). The military takes it: its band, if the split made
+it, is dropped; a requested band is widened.
+
+**Shares.** Each of categories 0 to 5 gets the least share in
+thousandths that pays its amount (slot 252, `0x69b2c0`: `a x 1000 / B`,
+truncated, then up by one at a time, at most ten times). Over 1000 in
+all, the excess is cut evenly (rounded up, so a little more can go) from
+what each has above its band's floor, then, in a second pass, from the
+floors too. Every share that differs from the colony's is ordered (slot
+332, `0x692370`: order 6). When research money is more than its capacity
+the planet asks the empire for research buildings (`ReseaCap`,
+`ReseaEff`, through `0x61b680`).
+
+**In the port** (`crate::spending_ai`, `Command::SetSpendingShare`, tag
+46, `EconUnrest`'s two rows in `MilitaryBuild`). `ai::planets` remembers
+the priorities of the first three items of the queues it fills and runs
+the split after them, ordering the shares that change. It works on the
+queues as they stand, before this turn's new items are carried out. Left
+out: the ministries' requests (the port has none for planets, so only the
+military's band exists), the money asked of the empire, fixed amounts
+and pollution clean-up (0 in the port), the spending setting (always 1),
+planet `+0x3c`, and the research building requests. The race for
+terraforming's class test is the owner's.
+
+## Seats and the queue's limits (pass 102)
+
+**The seats' values.** `0x64a7a0` gives the imperial seat 1000 on the
+empire's capital (empire slot 85) when it lacks one, else -1000.
+`0x64a330` gives the system seat -100 unless (names below: the system's
+main planet is the empire's system `+0x1c`; "has" is planet slot 274,
+`0x6a33a0`, which finds a seat in a government area and says a planet has
+`MoblCent` when it is the capital):
+
+* the planet is not in the capital's system (slot 301, `0x6a62c0`: the
+  system byte of `0x694000` against the capital's), or the main planet
+  has no imperial seat, or the planet is the main planet; and
+* the main planet has no system seat, or the planet is not the main one.
+
+Then, with `P` the planet's people (slot 19) and `M` the main planet's:
+
+* when the main planet has the seat (so this is another planet): if the
+  main planet has neither the imperial seat nor `MoblCent`, `P > 5` and
+  `P > 2M`, the value is `(P - 2M) x 300`;
+* otherwise, when the main planet lacks `MoblCent` or this is the main
+  planet: if `P > 5` and (this is the main planet or `P > 2M`), `50 P`,
+  plus 50 when it has a kind-5 building (slot 226) or room for an area
+  (slot 270 with `(0, 0, 1)`), plus 500 when the planet has the
+  imperial seat.
+
+In the scoring, an imperial value above 0 becomes the `ImpeSeat` goal,
+adds to `  DEAGov` when the planet has no government area, and adds to
+the system value when the planet lacks the system seat. A system value
+above 0 becomes the `SystSeat` goal and, with no government area, adds to
+`  DEAGov`. A seat's priority is `1 +` its goal (serving it), or -10 when
+the goal is not above 0 (`0x649020`, `0x9232a8`, `0x9232c0`).
+
+**The queue's limits** (`0x666020`). Besides those already queued, the
+planetary queue (queue 1) drops what the planet has. A `System` building
+(`0x666680`) needs the system's main planet, an `Imperial` one
+(`0x6666d0`) the capital. Then by sort tag: one of the special tags (the
+list at `0x9d8e9c`), or a `Planet` place, needs an allowance (slot 272,
+`0x6a3170`) above the number queued. The allowance is 1 when the planet
+lacks the building, else 0. The exceptions are the bases (`GFightBa`,
+`GDirFBas`, `GMissBas`), which allow `1 -` the planet's `FightBas`,
+`FireBase` or ` MisBase` values (slot 373, `0x6a3790`, over the planet's
+buildings), and the ship yard, which needs no `ShipYard` value and a
+region with a factory area (slot 292, `0x6a41d0`, with 3). With a
+government area on the planet (slot 292 with 5): a system seat needs slot
+275 (`0x6a34d0`: not in the capital's system unless it is the capital),
+and the imperial seat needs the main planet with a system seat.
+
+The main planet is set to the first of the system's planets when the old
+one leaves (`tSystemImp` slot 15, `0x6d9d00`) and moved by slot 14
+(`0x6d9d30`).
+
+**In the port** (`governor::system_seat`, `imperial_seat`, `SeatFacts`,
+the `ImpeSeat` and `SystSeat` goals; `planet_buildings::has`,
+`allowance`, `regions_with`, `BuildingRule::special`; the filters in
+`ai::governor_pick`). The main planet is the one with a seat, else the
+first in orbit order (the port keeps no order of settling), and the
+capital the home system's planet with the imperial seat, else its first.
+Kind-5 buildings (slot 226) are not counted; room for an area is any
+region with a general slot free.

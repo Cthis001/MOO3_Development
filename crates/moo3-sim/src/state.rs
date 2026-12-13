@@ -542,6 +542,17 @@ impl GameState {
                 .map(|(e, fx)| (e.race, fx.as_slice()))
                 .collect();
             crate::homeworld::grow(rules, &mut self.galaxy.systems, &owners);
+            // The planet turn ends with the debt step (`0x6ad060`).
+            for planet in self
+                .galaxy
+                .systems
+                .iter_mut()
+                .flatten()
+                .flat_map(|s| s.planets.iter_mut())
+                .filter(|p| p.owner.is_some())
+            {
+                crate::spending::pay_interest(&mut planet.budget);
+            }
             let economies: Vec<_> = self
                 .empires
                 .iter()
@@ -1249,7 +1260,8 @@ impl GameState {
                 | Command::SetFieldSlider { .. }
                 | Command::SplitResearch { .. }
                 | Command::BuildArea { .. }
-                | Command::BuildBuilding { .. },
+                | Command::BuildBuilding { .. }
+                | Command::SetSpendingShare { .. },
             ) => Err(Rejection::NotAllowed),
             (
                 Issuer::System,
@@ -1425,6 +1437,36 @@ impl GameState {
                     against: *against,
                 });
                 tf.route = route.clone();
+                Ok(())
+            }
+            (
+                Issuer::Empire(id),
+                Command::SetSpendingShare {
+                    star,
+                    orbit,
+                    category,
+                    share,
+                },
+            ) => {
+                if usize::from(*category) >= crate::spending::CATEGORIES || *share > 1000 {
+                    return Err(Rejection::Invalid(format!(
+                        "no share {share} of category {category}"
+                    )));
+                }
+                let planet = self
+                    .galaxy
+                    .systems
+                    .get_mut(star.0 as usize)
+                    .and_then(|s| s.as_mut())
+                    .and_then(|s| s.planets.iter_mut().find(|p| p.orbit == *orbit))
+                    .filter(|p| p.owner == Some(id))
+                    .ok_or_else(|| {
+                        Rejection::Invalid(format!(
+                            "no planet of yours at orbit {orbit} of star {}",
+                            star.0
+                        ))
+                    })?;
+                planet.budget.shares[usize::from(*category)] = *share;
                 Ok(())
             }
             (Issuer::Empire(id), Command::SetWarFooting { level }) => {
@@ -1787,9 +1829,23 @@ impl GameState {
                     turns: 0,
                     progress: 0,
                     building: Some((*tech, code)),
+                    troop: false,
                 };
-                let at = usize::from(*at).min(planet.improvement_queue.len());
-                planet.improvement_queue.insert(at, item);
+                let queue = match crate::planet_buildings::queue_of(app) {
+                    Some(crate::planet_buildings::Queue::Military) => &mut planet.ship_queue,
+                    Some(crate::planet_buildings::Queue::Planetary) => &mut planet.planet_queue,
+                    Some(crate::planet_buildings::Queue::Improvements) => {
+                        &mut planet.improvement_queue
+                    }
+                    None => {
+                        return Err(Rejection::Invalid(format!(
+                            "{} is not built in a planet's queues",
+                            app.id
+                        )))
+                    }
+                };
+                let at = usize::from(*at).min(queue.len());
+                queue.insert(at, item);
                 Ok(())
             }
             (
@@ -1841,7 +1897,7 @@ impl GameState {
                             star.0
                         ))
                     })?;
-                planet.troop_queue.push(item);
+                planet.ship_queue.push(item);
                 Ok(())
             }
             (Issuer::Empire(id), Command::AddDesign { data }) => {
@@ -2589,9 +2645,17 @@ impl crate::events::Host for EventHost<'_> {
             .map_or(0, |p| p.body.regions.len())
     }
 
-    /// Region slot 64: only the people's part is ported (no buildings),
-    /// as for bombardment.
-    fn collateral(&mut self, at: (moo3_core::StarId, u8), region: usize, strength: i64) {
+    /// Region slot 64: the buildings and areas
+    /// ([`crate::planet_buildings::collateral`]), then the people, as for
+    /// bombardment.
+    fn collateral(
+        &mut self,
+        at: (moo3_core::StarId, u8),
+        region: usize,
+        strength: i64,
+        class: i64,
+        rng: &mut moo3_core::GameRng,
+    ) {
         let owner = self
             .planet_mut(at)
             .and_then(|p| p.owner)
@@ -2601,6 +2665,8 @@ impl crate::events::Host for EventHost<'_> {
         let Some(planet) = self.planet_mut(at) else {
             return;
         };
+        let strength = u32::try_from(strength.max(0)).unwrap_or(0);
+        crate::planet_buildings::collateral(&rules.research, planet, region, class, strength, rng);
         let limits = owner
             .and_then(|(race, fx)| {
                 rules
@@ -2610,7 +2676,6 @@ impl crate::events::Host for EventHost<'_> {
             .unwrap_or_default();
         let max = limits.get(region).copied().unwrap_or(Fixed::ONE);
         if let Some(r) = planet.body.regions.get_mut(region) {
-            let strength = u32::try_from(strength.max(0)).unwrap_or(0);
             r.population = crate::ground::bombard_population(r.population, max, strength);
         }
     }

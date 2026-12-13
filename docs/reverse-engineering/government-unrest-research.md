@@ -373,8 +373,9 @@ the tax split, the viceroy (for every planet, with unrest 0) and planet
 taxes into the empire's treasury.
 
 `InterestRateAdjust` is loaded by `0x6b3c80` into two vectors read only by
-`0x6b4260` (which issues order 94); the interest formula itself is not
-traced yet.
+`0x6b4260` (which issues order 94, the timed-game adjustments to the
+rates). The interest itself is in
+[`economy-turn.md`](economy-turn.md), "Debt interest" (pass 103).
 
 ## Research
 
@@ -532,5 +533,5 @@ where it could not read the type.
 ## Open items
 
 * Who calls the unrest check, and how its result moves the state.
-* Tech-advance unrest and the interest-rate formula.
+* Tech-advance unrest. (The interest rates are traced: see `economy-turn.md`, pass 103.)
 * Handlers for the order types listed as still unnamed.

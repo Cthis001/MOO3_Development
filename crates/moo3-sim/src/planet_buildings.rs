@@ -96,7 +96,16 @@ pub struct BuildingRule {
     pub planet_tag: bool,
     /// `MinRgPop`: the region needs at least this many people.
     pub min_region_pop: Option<Fixed>,
+    /// The first of its sort tags with a special allowance (the list at
+    /// `0x9d8e9c`, read by `0x6a3170`): bases, the ship yard and a few
+    /// more.
+    pub special: Option<Tag>,
 }
+
+/// The sort tags `0x6a3170` treats apart.
+const SPECIAL_TAGS: [&str; 7] = [
+    "GFightBa", "GDirFBas", "GMissBas", "ShipYard", "ReconFig", "SpaSuper", "AntiFlot",
+];
 
 /// The `DEA…` sort tags and their area codes (`0x667940`).
 const DEA_TAGS: [(&str, u8); 8] = [
@@ -136,6 +145,10 @@ impl BuildingRule {
             system: has("System"),
             imperial: has("Imperial"),
             planet_tag: has("Planet"),
+            special: tags
+                .iter()
+                .copied()
+                .find(|t| SPECIAL_TAGS.iter().any(|n| Tag::new(n) == *t)),
             min_region_pop: values.iter().find(|m| m.tag.trim() == "MinRgPop").and_then(
                 |m| match m.value {
                     moo3_data::modifier::Value::Number(v) => {
@@ -146,6 +159,63 @@ impl BuildingRule {
             ),
         }
     }
+}
+
+/// Whether `planet` has the building `id` (planet slot 274, `0x6a33a0`):
+/// a seat in one of its areas, else on the planet's own list.
+pub fn has(planet: &Planet, id: Tag) -> bool {
+    if id == SYSTEM_SEAT || id == IMPERIAL_SEAT {
+        return planet
+            .body
+            .regions
+            .iter()
+            .any(|r| r.area_buildings.iter().any(|a| a.contains(&id)));
+    }
+    planet.buildings.contains(&id)
+}
+
+/// Regions with an area of `kind` in a general slot (planet slot 292,
+/// `0x6a41d0`).
+pub fn regions_with(planet: &Planet, kind: AreaKind) -> usize {
+    planet
+        .body
+        .regions
+        .iter()
+        .filter(|r| r.areas.0[..2].contains(&Some(kind)))
+        .count()
+}
+
+/// How many more of a planet building `planet` may have (planet slot 272,
+/// `0x6a3170`): one if it has none, except that a base (`GFightBa`,
+/// `GDirFBas`, `GMissBas`) allows one less than the planet's own
+/// buildings' `FightBas`, `FireBase` or `MisBase` values, and a ship yard
+/// needs none built and a region with a factory area.
+pub fn allowance(rules: &ResearchRules, planet: &Planet, a: &AppRule) -> i64 {
+    let id = Tag::new(&a.id);
+    let sum = |tag: &str| {
+        let t = Tag::new(tag);
+        planet
+            .buildings
+            .iter()
+            .flat_map(|&b| values(rules, b))
+            .filter(|e| e.tag == t)
+            .fold(Fixed::ZERO, |acc, e| acc + e.value)
+    };
+    let base = |tag: &str| 1 - sum(tag).trunc();
+    match a.building.special.map(|t| t.0) {
+        Some(t) if t == Tag::new("GFightBa").0 => return base("FightBas"),
+        Some(t) if t == Tag::new("GDirFBas").0 => return base("FireBase"),
+        Some(t) if t == Tag::new("GMissBas").0 => return base("MisBase"),
+        Some(t)
+            if t == Tag::new("ShipYard").0
+                && (sum("ShipYard") != Fixed::ZERO
+                    || regions_with(planet, AreaKind::Industry) == 0) =>
+        {
+            return 0
+        }
+        _ => {}
+    }
+    i64::from(!has(planet, id))
 }
 
 /// What a building costs and the turns it takes (`0x664a70`, any other
@@ -309,6 +379,208 @@ pub(crate) fn hash(h: &mut StateHasher, ids: &[Tag]) {
     for id in ids {
         h.bytes(&id.0);
     }
+}
+
+/// A planet's three build queues.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Queue {
+    /// Colony `+0x18`: ships, ground units and security buildings.
+    Military,
+    /// Colony `+0x34`: planet-wide buildings.
+    Planetary,
+    /// Colony `+0x50`: economy areas and their buildings.
+    Improvements,
+}
+
+/// The queue a building is ordered in, by its `ApplicationsClasses` type
+/// (`0x666720`): `PlanSecu` and `SystSecu` the military queue (the
+/// governor's queue 0), `PlanPlan` the planetary queue (1), `PlanEcon`,
+/// `SystEcon` and `SystSoci` the improvement queue (2); any other none.
+pub fn queue_of(app: &AppRule) -> Option<Queue> {
+    match app.class.trim() {
+        "PlanSecu" | "SystSecu" => Some(Queue::Military),
+        "PlanPlan" => Some(Queue::Planetary),
+        "PlanEcon" | "SystEcon" | "SystSoci" => Some(Queue::Improvements),
+        _ => None,
+    }
+}
+
+/// A region's modifier list (region slot 87, `0x6bff60`, rebuilt each
+/// turn at region `+0x70`, which every region lookup reads): `base` (the
+/// planet's and the empire's), then every value of the region's own
+/// buildings (building slot 2, working or not), then its unrest state's
+/// modifiers (`0x686580`). `None` when it adds nothing to `base`.
+pub fn region_modifiers(
+    research: &ResearchRules,
+    region: &Region,
+    base: &Modifiers,
+    state: Option<&Modifiers>,
+) -> Option<Modifiers> {
+    let state = state.filter(|m| !m.0.is_empty());
+    if region.buildings.is_empty() && state.is_none() {
+        return None;
+    }
+    let mut m = base.clone();
+    for &b in &region.buildings {
+        m.0.extend_from_slice(values(research, b));
+    }
+    if let Some(s) = state {
+        m.0.extend_from_slice(&s.0);
+    }
+    Some(m)
+}
+
+/// A building's value for `tag` as a whole number (`tBuildingBase` slot
+/// 0 with a default of 0, then `fx_to_int`).
+fn whole(rules: &ResearchRules, id: Tag, tag: &str) -> i64 {
+    let t = Tag::new(tag);
+    values(rules, id)
+        .iter()
+        .rev()
+        .find(|e| e.tag == t)
+        .map_or(0, |e| e.value.trunc())
+}
+
+/// Where a collateral damage target sits.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Spot {
+    Planet(usize),
+    Region(usize),
+    Area(usize, usize),
+}
+
+/// The buildings and areas part of a region's collateral damage (region
+/// slot 64, `0x6c0620`), aimed at `class` (` CollatCl`; a bombardment
+/// aims at 0) with `strength` rolls. Returns how many things it
+/// destroyed.
+///
+/// The targets, in order: the planet's buildings, weighing their
+/// ` CollatSz`; the region's own buildings and those of its two general
+/// areas, weighing ` CollatSz` x the planet's regions; a target of the
+/// aimed class weighs twice as much. Each standing area (all three)
+/// adds 100 x regions to the total, which is at least 1000 x regions
+/// (no rolls when it is 0). `strength` rolls of `[0, total)`, sorted,
+/// walk the targets by their running weight: each roll landing on a
+/// standing target destroys it on a `[0, 100)` roll under its
+/// ` CollatDs`. Then each general area (running weight + 100 x regions)
+/// whose buildings are all gone takes the rolls landing on it, each
+/// destroying it, with its buildings, one time in ten.
+///
+/// The original marks what it destroys and removes it at the planet's
+/// next turn (region slot 65, `0x6c12c0`, which moves the second general
+/// area into the first slot when the first goes); here it goes at once.
+pub fn collateral(
+    rules: &ResearchRules,
+    planet: &mut Planet,
+    region: usize,
+    class: i64,
+    strength: u32,
+    rng: &mut moo3_core::GameRng,
+) -> u32 {
+    let regions = planet.body.regions.len() as i64;
+    let Some(r) = planet.body.regions.get(region) else {
+        return 0;
+    };
+    let weight = |id: Tag, scale: i64| {
+        let w = whole(rules, id, "CollatSz") * scale;
+        if whole(rules, id, "CollatCl") == class {
+            w * 2
+        } else {
+            w
+        }
+    };
+    let mut targets: Vec<(Spot, Tag, i64)> = Vec::new();
+    let mut total = 0i64;
+    for (i, &b) in planet.buildings.iter().enumerate() {
+        total += weight(b, 1);
+        targets.push((Spot::Planet(i), b, total));
+    }
+    for (i, &b) in r.buildings.iter().enumerate() {
+        total += weight(b, regions);
+        targets.push((Spot::Region(i), b, total));
+    }
+    for slot in 0..2 {
+        if r.areas.0[slot].is_none() {
+            continue;
+        }
+        for (i, &b) in r.area_buildings[slot].iter().enumerate() {
+            total += weight(b, regions);
+            targets.push((Spot::Area(slot, i), b, total));
+        }
+    }
+    let standing = r.areas.0.iter().filter(|a| a.is_some()).count() as i64;
+    total += standing * 100 * regions;
+    if total == 0 {
+        return 0;
+    }
+    let total = total.max(1000 * regions);
+    let mut rolls: Vec<i64> = (0..strength).map(|_| rng.range_i64(0, total)).collect();
+    rolls.sort_unstable();
+    let mut gone = vec![false; targets.len()];
+    let mut destroyed = 0u32;
+    let mut u = 0usize;
+    let mut running = 0i64;
+    for (k, &(_, id, w)) in targets.iter().enumerate() {
+        running = w;
+        let chance = whole(rules, id, "CollatDs");
+        while u < rolls.len() && rolls[u] <= w {
+            if !gone[k] && rng.range_i64(0, 100) < chance {
+                gone[k] = true;
+                destroyed += 1;
+            }
+            u += 1;
+        }
+    }
+    let mut areas_gone = [false; 2];
+    for (slot, area_gone) in areas_gone.iter_mut().enumerate() {
+        if r.areas.0[slot].is_none() {
+            continue;
+        }
+        running += 100 * regions;
+        let bare = targets
+            .iter()
+            .zip(&gone)
+            .all(|(t, &g)| !matches!(t.0, Spot::Area(s, _) if s == slot) || g);
+        if !bare {
+            continue;
+        }
+        while u < rolls.len() && rolls[u] <= running {
+            if !*area_gone && rng.range_i64(0, 100) < 10 {
+                *area_gone = true;
+                destroyed += 1;
+            }
+            u += 1;
+        }
+    }
+    // Remove what was destroyed, last first so the indices hold.
+    for (k, &(spot, ..)) in targets.iter().enumerate().rev() {
+        if !gone[k] {
+            continue;
+        }
+        match spot {
+            Spot::Planet(i) => {
+                planet.buildings.remove(i);
+            }
+            Spot::Region(i) => {
+                planet.body.regions[region].buildings.remove(i);
+            }
+            Spot::Area(s, i) => {
+                planet.body.regions[region].area_buildings[s].remove(i);
+            }
+        }
+    }
+    let r = &mut planet.body.regions[region];
+    for slot in (0..2).rev() {
+        if areas_gone[slot] {
+            r.areas.0[slot] = None;
+            r.area_buildings[slot].clear();
+            if slot == 0 {
+                r.areas.0[0] = r.areas.0[1].take();
+                r.area_buildings[0] = std::mem::take(&mut r.area_buildings[1]);
+            }
+        }
+    }
+    destroyed
 }
 
 #[cfg(test)]
@@ -484,6 +756,7 @@ mod tests {
                 atmosphere: 50,
                 temperature: Fixed::ZERO,
                 temperature_index: 0,
+                terraformed: None,
                 regions,
             },
             year: Fixed::ONE,
@@ -495,7 +768,7 @@ mod tests {
             outpost: None,
             improvement_queue: Vec::new(),
             ship_queue: Vec::new(),
-            troop_queue: Vec::new(),
+            planet_queue: Vec::new(),
             scans: Vec::new(),
             troops: Vec::new(),
             event_effects: Vec::new(),
@@ -586,5 +859,115 @@ mod tests {
         assert_eq!(place_code(&a, &p, &W, &f), 0x0300_0000);
         assert!(finish(&a, 0x0300_0000, &mut p, &W, &f));
         assert_eq!(p.buildings, vec![Tag::new("Weather")]);
+    }
+
+    #[test]
+    fn a_planet_may_have_one_of_each_and_bases_by_their_values() {
+        let mut lab = app("Lab", 1, Vec::new());
+        lab.building.place = Some(Place::Planet);
+        let mut base = app("MisBase1", 1, vec![entry("MisBase", Combine::Set, 1)]);
+        base.building = BuildingRule::new(&["GMissBas".into(), "Planet".into()], &[]);
+        let mut yard = app("ShipYard", 1, vec![entry("ShipYard", Combine::Set, 1)]);
+        yard.building = BuildingRule::new(&["ShipYard".into(), "Planet".into()], &[]);
+        assert_eq!(base.building.special, Some(Tag::new("GMissBas")));
+        let mut apps = vec![lab.clone(), base.clone(), yard.clone()];
+        apps.sort_by_key(|a| crate::research::map_key(&a.id));
+        let rules = ResearchRules {
+            applications: apps,
+            ..ResearchRules::default()
+        };
+        let mut p = planet(vec![region([None; 3], 6)]);
+        assert_eq!(allowance(&rules, &p, &lab), 1);
+        assert_eq!(allowance(&rules, &p, &base), 1);
+        // A ship yard needs a factory area.
+        assert_eq!(allowance(&rules, &p, &yard), 0);
+        p.body.regions[0].areas.0[0] = Some(AreaKind::Industry);
+        assert_eq!(allowance(&rules, &p, &yard), 1);
+        p.buildings = vec![Tag::new("Lab"), Tag::new("MisBase1"), Tag::new("ShipYard")];
+        assert_eq!(allowance(&rules, &p, &lab), 0);
+        assert_eq!(allowance(&rules, &p, &base), 0);
+        assert_eq!(allowance(&rules, &p, &yard), 0);
+        // Seats are found in the areas.
+        assert!(!has(&p, SYSTEM_SEAT));
+        p.body.regions[0].area_buildings[1].push(SYSTEM_SEAT);
+        assert!(has(&p, SYSTEM_SEAT));
+    }
+
+    fn collat_rules(size: i64, chance: i64) -> ResearchRules {
+        let mut apps = vec![
+            app(
+                "Bunker",
+                1,
+                vec![
+                    entry("CollatSz", Combine::Set, size),
+                    entry("CollatDs", Combine::Set, chance),
+                ],
+            ),
+            app("Shed", 1, Vec::new()),
+        ];
+        apps.sort_by_key(|a| crate::research::map_key(&a.id));
+        ResearchRules {
+            applications: apps,
+            ..ResearchRules::default()
+        }
+    }
+
+    #[test]
+    fn collateral_damage_destroys_what_it_hits() {
+        let mut p = planet(vec![region([None; 3], 5)]);
+        p.body.regions[0].buildings = vec![Tag::new("Bunker"), Tag::new("Shed")];
+        // One region: the bunker weighs the whole floor of 1000, so every
+        // roll lands on it, and its ` CollatDs` of 100 always destroys it.
+        let r = collat_rules(1000, 100);
+        let mut rng = moo3_core::GameRng::new(4);
+        assert_eq!(collateral(&r, &mut p, 0, 3, 1, &mut rng), 1);
+        assert_eq!(p.body.regions[0].buildings, vec![Tag::new("Shed")]);
+        // A chance of 0 never destroys; a building without ` CollatSz` is
+        // never a target, and nothing to aim at means no rolls.
+        let mut p = planet(vec![region([None; 3], 5)]);
+        p.body.regions[0].buildings = vec![Tag::new("Bunker"), Tag::new("Shed")];
+        let r = collat_rules(1000, 0);
+        assert_eq!(collateral(&r, &mut p, 0, 3, 50, &mut rng), 0);
+        assert_eq!(p.body.regions[0].buildings.len(), 2);
+        let r = collat_rules(0, 100);
+        let before = rng.clone();
+        assert_eq!(collateral(&r, &mut p, 0, 3, 50, &mut rng), 0);
+        assert_eq!(rng, before, "no targets, no rolls");
+        assert_eq!(collateral(&r, &mut p, 7, 3, 50, &mut rng), 0, "no region");
+    }
+
+    #[test]
+    fn bare_areas_fall_one_time_in_ten() {
+        let mut p = planet(vec![region(
+            [Some(AreaKind::Farm), Some(AreaKind::Mine), None],
+            5,
+        )]);
+        p.body.regions[0].area_buildings[1] = vec![Tag::new("Bunker")];
+        // The bunker (weight 0 here, so only rolls of 0 land on it, and a
+        // chance of 0) stands, so the mine area is safe; the farm comes
+        // first, takes about a tenth of 2000 rolls (its 100 of the 1000)
+        // and falls, the mine moving into the first slot.
+        let r = collat_rules(0, 0);
+        let mut rng = moo3_core::GameRng::new(9);
+        assert_eq!(collateral(&r, &mut p, 0, 0, 2000, &mut rng), 1);
+        let reg = &p.body.regions[0];
+        assert_eq!(reg.areas.0, [Some(AreaKind::Mine), None, None]);
+        assert_eq!(reg.area_buildings[0], vec![Tag::new("Bunker")]);
+        assert!(reg.area_buildings[1].is_empty());
+    }
+
+    #[test]
+    fn region_buildings_join_the_region_list() {
+        let r = rules();
+        let base = Modifiers(vec![entry("BioHaCap", Combine::Add, 1)]);
+        let mut reg = region([None; 3], 5);
+        assert!(region_modifiers(&r, &reg, &base, None).is_none());
+        let unrest = Modifiers(vec![entry("BioHaCap", Combine::Add, 10)]);
+        let m = region_modifiers(&r, &reg, &base, Some(&unrest)).unwrap();
+        assert_eq!(m.add(Tag::new("BioHaCap")), Fixed::from_int(11));
+        reg.buildings.push(Tag::new("Farm"));
+        let m = region_modifiers(&r, &reg, &base, Some(&Modifiers::default())).unwrap();
+        assert_eq!(m.add(Tag::new("BioHaCap")), Fixed::from_int(6));
+        assert_eq!(jobs(&r, &reg.buildings), Fixed::from_int(2));
     }
 }

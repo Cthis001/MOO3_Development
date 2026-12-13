@@ -529,8 +529,18 @@ A region's share (`0x6c0620`, with a target class):
   event against the bombarding empire (`0x5becb0`).
 
 The item weights come from `CollateralDamage.txt` through the items'
-modifiers; the port has no buildings yet, so only the people's part is
-ported (`ground::bombard_population`).
+modifiers. Destroyed buildings are only marked (building slot 6,
+`0x6645d0`: destroyed and not working); an area's slot 22 (`0x66a350`)
+marks it and all its buildings destroyed. The planet's next turn takes
+them away (region slot 65, `0x6c12c0`, which also moves the second
+general area into the first slot when the first goes).
+
+Ported (pass 95) as `planet_buildings::collateral` for the buildings and
+areas, which go at once rather than at the next turn, and
+`ground::bombard_population` for the people. A bombardment aims at class
+0 (both callers of planet slot 316 pass 0); a random event aims at its
+own class. The battlefield region's collateral damage after a ground
+battle follows (pass 96, below).
 
 Wounds stay on a unit (`+0x2c`) between battles and bombardments; a
 battle counts a unit out once its wounds reach its battle `Hits`.
@@ -593,6 +603,20 @@ side's forces other than the militia disband, and losses go into an
 event against the other empire (`0x5becb0`). The battlefield region then
 takes collateral damage twice (region slot `0x100`, the bombardment
 routine above) from each side's strength.
+
+**Collateral damage after the battle (pass 96).** `0x5978a0` calls
+the battlefield region's slot 64 (`+0x270`) once for each side, the
+attacker (`+0x54`) first, on the battle's stream (`+0x18`), with no
+empire for the event (-1). The target class is the side's `+0x6c`
+(`0x595030`) and the strength `0x594fa0`: the shots fired at the side
+(its record `+0x3c`) times 2/3, 1 or 3/2 for the side's collateral
+setting (`+0x68`) 0, 1 or 2, and 3/2 again for each special attack in
+play (`+0xd8`, `+0xd9`, `+0xda`), in integers. Both values come from the
+side's orders (the order's `+0x1c` sets `+0x68` through `0x595450`, its
+`+0x20` sets `+0x6c` through `0x595440`); the default orders
+(`0x595080`) set both to 0. Ported as `ground::battle_collateral`, run
+in `fight_ground_battles` with setting 0 and class 0, as no order sets
+them yet.
 
 `tGroundCombatEvent` (vtable `0x914250`) is a side's battle orders: its
 handler (slot 11) is `0x59c6c0`, which takes the plan and flags and runs
@@ -667,7 +691,8 @@ planet case `0x3d`, `0x666d00`), as entries whose id is the unit's
 technology id (`0x58d7d0` turns `Infantry`, `SpcMarin`, `Mobile`,
 `Armor`, `Battloid`, `Psyops`, `Commando`, `Hackers`, `ComCntr` and
 `Magazine` into types 0 to 10, ` Militia` into 5, anything else into 11).
-The port puts them in queue 2, which category 3 pays for.
+Since pass 98 the port puts them in the military queue with the ships
+(colony `+0x18`), which category 1 pays for, as the original does.
 
 **Cost** (`0x664a70`, any type but 1 and 2). The technology (looked up in
 the empire's map, `0x55d690`) gives `Cost` and `MinTurn` from its own
@@ -739,7 +764,8 @@ turn's bombardment step (`ground::bombard_planets`, after space combat,
 when the task force is still there and not travelling): each region
 takes `strength / regions` (its people, against what the region holds
 for the owner's race, `population::region_limits`), then the troops the
-full strength. Not ported: buildings (collateral damage), the destroy
+full strength. Since pass 95 each region's share also hits its buildings
+and areas (`planet_buildings::collateral`). Not ported: the destroy
 flag, the reports and the AI's choice to bombard.
 
 ## What a port needs first

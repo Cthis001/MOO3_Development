@@ -38,21 +38,46 @@ impl Lifestyle {
 }
 
 /// `0x6b1370`: squared distance between a body's climate and a species'
-/// ideal.
+/// ideal, from the climate as terraformed (planet `+0x80` and `+0x88`),
+/// truncated.
 pub fn climate_distance(body: &Body, species: &SpeciesHabitability) -> i64 {
-    let dt = species.temperature_factor - i64::from(body.temperature_index);
-    let da = species.atmosphere_factor - i64::from(body.atmosphere);
-    dt * dt + da * da
+    let [t, a] = climate(body);
+    distance(
+        [species.temperature_factor, species.atmosphere_factor],
+        t,
+        a,
+    )
+}
+
+/// A body's climate as it is now: the temperature index and atmosphere,
+/// as terraformed.
+pub fn climate(body: &Body) -> [Fixed; 2] {
+    body.terraformed.unwrap_or([
+        Fixed::from_int(i64::from(body.temperature_index)),
+        Fixed::from_int(i64::from(body.atmosphere)),
+    ])
+}
+
+/// `0x6b1370`: `(p - t)² + (q - a)²` for a point `[p, q]` and a climate
+/// `t`, `a`, truncated.
+pub fn distance(point: [i64; 2], t: Fixed, a: Fixed) -> i64 {
+    let dt = Fixed::from_int(point[0]) - t;
+    let da = Fixed::from_int(point[1]) - a;
+    (dt * dt + da * da).trunc()
+}
+
+/// The climate class of a climate distance (`0x6ca800`, `0x6ca860`).
+pub fn class_of(tables: &PopulationTables, d: i64) -> u8 {
+    (0..7)
+        .rev()
+        .find(|&i| tables.ring_limits[i] < d)
+        .map_or(0, |i| i as u8 + 1)
 }
 
 /// `0x6ca800`: the climate class, 0 (Paradise) to 7 (R2). Only the first
 /// seven ring limits are compared, so R2 starts where R1's limit ends.
 pub fn climate_class(tables: &PopulationTables, body: &Body, species: &SpeciesHabitability) -> u8 {
-    let d = climate_distance(body, species);
-    (0..7)
-        .rev()
-        .find(|&i| tables.ring_limits[i] < d)
-        .map_or(0, |i| i as u8 + 1)
+    class_of(tables, climate_distance(body, species))
 }
 
 /// The `EcosystemMods` multiplier for a region's density: below -2 means
@@ -79,7 +104,8 @@ fn tenths_index(v: u8, len: usize) -> usize {
 pub struct CapModifiers {
     /// Added to each region's base (`MaxPop` modifiers).
     pub max_pop: Fixed,
-    /// Climate classes the empire can ignore (empire slot `0x358`).
+    /// Climate classes the empire can ignore: its `TFormRin` level
+    /// (empire slot `0x358`).
     pub class_shift: u8,
     /// Raises the floor of 1 per region (`MinMaxPop` modifiers).
     pub min_max_pop: Fixed,
@@ -295,6 +321,11 @@ mod tests {
                 f("0.06"),
             ],
             preferred_gravity: vec![2],
+            terraform: moo3_data::rules::population::TerraformCost {
+                step: Fixed::from_int(8),
+                upkeep: Fixed::ZERO,
+                levels: [(Fixed::ONE, Fixed::ONE); 9],
+            },
         }
     }
 
@@ -316,6 +347,7 @@ mod tests {
             atmosphere: atm,
             temperature: Fixed::ZERO,
             temperature_index: temp,
+            terraformed: None,
             regions: (0..size)
                 .map(|_| Region {
                     terrain: 0,
