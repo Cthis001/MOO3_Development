@@ -451,8 +451,8 @@ pub fn stance_label(r: &moo3_sim::diplomacy::Relation) -> &'static str {
 
 /// The foreign office matrix: the player's empire in the middle and, in
 /// the cells around it, each empire it is in contact with, its relation
-/// and how warm it is (-200 to 200). Unused cells and the relation lines
-/// (which the layout does not name apart) are left out.
+/// and how warm it is (-200 to 200), joined to the middle by its line.
+/// Unused cells and their lines are left out.
 fn foreign_office(state: &GameState, me: EmpireId, view: &mut View) {
     const CELLS: usize = 16;
     if let Some(e) = state.empires.get(me.0 as usize) {
@@ -470,10 +470,11 @@ fn foreign_office(state: &GameState, me: EmpireId, view: &mut View) {
         );
         used = cell + 1;
     }
+    // The n-th line runs from the middle to the n-th cell.
     for cell in used..CELLS {
         view.hide.push(format!("MtrxRc{cell:02}"));
+        view.hide.push(format!("RelLineR#{}", cell + 1));
     }
-    view.hide.push("RelLineR".into());
 }
 
 /// The finance ledger's income side: what each of `empire`'s planets
@@ -765,7 +766,7 @@ mod tests {
         let state = GameState::new(3, &moo3_sim::GalaxyConfig::default());
         let mut view = View::default();
         foreign_office(&state, EmpireId(1), &mut view);
-        assert_eq!(view.hide.len(), 17);
+        assert_eq!(view.hide.len(), 32);
     }
 
     #[test]
