@@ -265,6 +265,13 @@ pub enum Command {
         against: Option<EmpireId>,
         route: Vec<StarId>,
     },
+    /// Redesign the issuer's ships for a row of `MissionShipRules` (order
+    /// 53, `0x6380d0` in mode 2): its old designs of that mission are
+    /// dropped and the ship designer's new ones added.
+    Redesign { mission: u8 },
+    /// Forget the kinds of ship part learned since the last redesign
+    /// (order 33, `0x6383a0`).
+    ForgetRefits,
 }
 
 impl Command {
@@ -309,6 +316,8 @@ impl Command {
             Self::SetDuty { .. } => 36,
             Self::FormTaskForceFor { .. } => 37,
             Self::FormTransport { .. } => 38,
+            Self::Redesign { .. } => 39,
+            Self::ForgetRefits => 40,
         }
     }
 }
@@ -474,6 +483,8 @@ impl CommandBuffer {
                 }
                 Command::IntelligenceBudget { amount } => w.extend(amount.to_le_bytes()),
                 Command::SplitResearch { points } => w.extend(points.to_le_bytes()),
+                Command::Redesign { mission } => w.push(*mission),
+                Command::ForgetRefits => {}
                 Command::BuildArea {
                     star,
                     orbit,
@@ -721,6 +732,8 @@ impl CommandBuffer {
                     task_force: TaskForceId(r.u32()?),
                 },
                 31 => Command::SplitResearch { points: r.u32()? },
+                39 => Command::Redesign { mission: r.u8()? },
+                40 => Command::ForgetRefits,
                 33 => Command::FormTaskForce {
                     star: StarId(r.u32()?),
                     mission: r.u8()?,
@@ -1117,7 +1130,9 @@ mod tests {
             target: StarId(8),
             against: None,
             route: vec![StarId(8)],
-        });
+        })
+        .push(Command::Redesign { mission: 4 })
+        .push(Command::ForgetRefits);
         b
     }
 

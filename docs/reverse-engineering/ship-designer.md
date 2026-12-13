@@ -7,8 +7,22 @@ of a design is in [`ship-designs.md`](ship-designs.md). Ported so far in
 
 ## How a computer empire gets new designs
 
-Every 16 turns a computer empire runs `0x6378a0`. It calls `0x637da0`
-and then the empire's slot `0x110` (`0x6b59c0`).
+Every 16 turns a computer empire runs `0x6378a0`: when the game's turn
+counter is a multiple of 16 and the slot is not a person's, after the
+border policies (`0x6378f0`). It calls `0x637da0` and then the empire's
+slot `0x110` (`0x6b59c0`, not traced).
+
+Ported in pass 83: `ai.rs` `redesign`, `designer::redesign`, and the
+orders `Redesign` (tag 39) and `ForgetRefits` (tag 40).
+
+The list is filled as technologies are learned: the end of `0x55ec90`
+(at `0x55f3fa`) adds the technology's class (application `+0x20`) to the
+list of the empire's AI military (`0x62d040`) through `0x6382f0`, when
+the empire has one. The port keeps it on `Research::refits`, as the
+group of missions each class marks (the same class or group twice
+changes nothing), for every empire. Technologies known at game start go
+through the same code, so the port redesigns on turn 0; whether the
+original's AI military exists by then is not checked.
 
 `0x637da0` walks the technologies the empire learned since the last
 time (AI empire `+0x274` count, `+0x278` items, 8-byte class tags). Each
@@ -68,13 +82,16 @@ with the mission and mode 2:
 3. Mode 2 first drops the empire's designs of that mission with style 2,
    and with style 1 unless the mission is 7 (`0x6790d0`, any hull size;
    it does nothing for a person's empire, and a design still in use is
-   only marked, `+0xba`).
+   only marked, `+0xba`). The port marks every one (`Design::obsolete`):
+   orders given for it this turn still stand, and the AI no longer picks
+   it.
 4. With no rows (colony and outpost ships) it designs once for style 2
    and once for style 1 with `0x506130`, which picks the smallest hull
    that fits the mandatory part (below).
-5. Otherwise it walks the hull sizes `0x49f540` names (`  Hull01` to
-   `  Hull20` for rows 1 to 20). Sizes before the first row that the
-   empire does not have shift the count down; from the first row to the
+5. Otherwise it walks the hull sizes `0x49f540` names (`  Hull00` to
+   `  Hull13` for rows 0 to 13, which it is passed plus one), each known
+   when the empire knows that technology (`0x55be00`). Sizes before the
+   first row that the empire does not have shift the count down; from the first row to the
    last, each size the empire has gets a design for style 2 and, unless
    the mission is 7, style 1 (`0x5060b0`: mission, hull, style, then the
    auto-design `0x504480`).

@@ -1243,7 +1243,9 @@ impl GameState {
                 | Command::NoteStance { .. }
                 | Command::SetDuty { .. }
                 | Command::FormTaskForceFor { .. }
-                | Command::FormTransport { .. },
+                | Command::FormTransport { .. }
+                | Command::Redesign { .. }
+                | Command::ForgetRefits,
             ) => Err(Rejection::NotAllowed),
             (
                 Issuer::Empire(id),
@@ -1749,6 +1751,34 @@ impl GameState {
                         star.0
                     ))
                 })
+            }
+            (Issuer::Empire(id), Command::Redesign { mission }) => {
+                let (Some(fleet), Some(races)) = (self.fleet_rules.clone(), self.races.clone())
+                else {
+                    return Err(Rejection::Invalid("no ship rules loaded".into()));
+                };
+                let Some(design) = fleet.design.as_deref() else {
+                    return Err(Rejection::Invalid("no ship designer rules loaded".into()));
+                };
+                let rows = &fleet.task_forces.ships;
+                if usize::from(*mission) >= rows.len() {
+                    return Err(Rejection::Invalid(format!("no mission {mission}")));
+                }
+                let empire = self.empire_mut(id).ok_or(Rejection::NoSuchIssuer)?;
+                crate::designer::redesign(
+                    design,
+                    rows,
+                    &races.research,
+                    &fleet.weapons,
+                    empire,
+                    *mission,
+                );
+                Ok(())
+            }
+            (Issuer::Empire(id), Command::ForgetRefits) => {
+                let empire = self.empire_mut(id).ok_or(Rejection::NoSuchIssuer)?;
+                empire.tech.refits.clear();
+                Ok(())
             }
             (Issuer::Empire(id), Command::DeleteDesign { design }) => {
                 let empire = self.empire_mut(id).ok_or(Rejection::NoSuchIssuer)?;

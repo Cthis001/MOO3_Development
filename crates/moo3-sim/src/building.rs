@@ -157,7 +157,7 @@ pub fn hull_range(m: u32, max: i64) -> Option<(i64, i64)> {
 pub fn design_near(designs: &[Design], m: u32, kind: HullKind, size: i64) -> Option<u16> {
     let mut best: Option<(usize, i64)> = None;
     for (i, d) in designs.iter().enumerate().rev() {
-        if d.deleted || d.mission != m || d.kind != kind {
+        if d.deleted || d.obsolete || d.mission != m || d.kind != kind {
             continue;
         }
         let s = d.hull_size;
@@ -201,7 +201,7 @@ pub fn warship_mix(b: &MilitaryBuild, designs: &[Design]) -> [Fixed; 7] {
     let has = |m: u32| {
         designs
             .iter()
-            .any(|d| !d.deleted && d.mission == m && d.kind == HullKind::Star)
+            .any(|d| !d.deleted && !d.obsolete && d.mission == m && d.kind == HullKind::Star)
     };
     let mut want = [0i64; 7];
     for (m, w) in want.iter_mut().enumerate() {
@@ -334,6 +334,7 @@ mod tests {
             bombard: Fixed::ZERO,
             cost: Fixed::ZERO,
             deleted: false,
+            obsolete: false,
             combat: Default::default(),
         }
     }

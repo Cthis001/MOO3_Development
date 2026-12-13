@@ -8,6 +8,7 @@ use moo3_core::{EmpireId, Fixed, ShipId, StableHash, StarId, StateHasher, TaskFo
 use moo3_data::rules::fleet::{StartTaskForce, TaskForceRules};
 use moo3_data::rules::GameRules;
 use moo3_data::ShipDesigns;
+use std::sync::Arc;
 
 /// Where a design's ships live (`0x49f150`, from the hull style code).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -70,6 +71,9 @@ pub struct Design {
     pub cost: Fixed,
     /// Deleted by its empire (order 52): it can no longer be built.
     pub deleted: bool,
+    /// Replaced by a computer empire's new designs (order 53; design
+    /// `+0xba`): it can still be built, but the AI no longer picks it.
+    pub obsolete: bool,
     /// What its ships fight with. Derived from the design data, so not
     /// part of the state hash.
     pub combat: CombatProfile,
@@ -170,6 +174,7 @@ impl Design {
             bombard: bombard_power(d),
             cost: Fixed::from_raw(d.totals[8].0),
             deleted: false,
+            obsolete: false,
             combat: CombatProfile::from_data(d, weapons),
         }
     }
@@ -242,6 +247,7 @@ impl StableHash for Design {
         h.value(&self.bombard);
         h.value(&self.cost);
         h.bool(self.deleted);
+        h.bool(self.obsolete);
     }
 }
 
@@ -266,6 +272,9 @@ pub struct FleetRules {
     pub colonists: crate::colonize::Colonists,
     /// `WeaponsTable`, for designs sent as orders.
     pub weapons: Vec<WeaponRow>,
+    /// What the ship designer builds designs from (none in small test
+    /// setups).
+    pub design: Option<Arc<crate::designer::DesignRules>>,
 }
 
 impl FleetRules {
@@ -290,6 +299,10 @@ impl FleetRules {
             travel: crate::travel::TravelCosts::from_data(&rules.star_lanes.speed),
             colonists: crate::colonize::Colonists::from_data(&rules.colonists),
             weapons,
+            design: Some(Arc::new(crate::designer::DesignRules {
+                tech: rules.tech.clone(),
+                combat: rules.combat.clone(),
+            })),
         }
     }
 
@@ -1078,6 +1091,7 @@ mod tests {
             bombard: Fixed::ZERO,
             cost: Fixed::ZERO,
             deleted: false,
+            obsolete: false,
             combat: Default::default(),
         };
         vec![
@@ -1213,6 +1227,7 @@ mod tests {
                 bombard: Fixed::ZERO,
                 cost: Fixed::ZERO,
                 deleted: false,
+                obsolete: false,
                 combat: Default::default(),
             }),
             count: 1,
@@ -1311,6 +1326,7 @@ mod tests {
                 bombard: Fixed::ZERO,
                 cost: Fixed::ZERO,
                 deleted: false,
+                obsolete: false,
                 combat: Default::default(),
             });
         }

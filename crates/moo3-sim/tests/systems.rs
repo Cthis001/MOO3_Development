@@ -471,6 +471,7 @@ fn fleet_config() -> moo3_sim::GalaxyConfig {
             bombard: moo3_core::Fixed::ZERO,
             cost: moo3_core::Fixed::from_int(50),
             deleted: false,
+            obsolete: false,
             combat: Default::default(),
         })
     };
@@ -500,6 +501,7 @@ fn fleet_config() -> moo3_sim::GalaxyConfig {
         travel: moo3_sim::travel::TravelCosts::from_data(&g.star_lanes.speed),
         colonists: moo3_sim::colonize::Colonists::from_data(&g.colonists),
         weapons: Vec::new(),
+        design: None,
     };
     GalaxyConfig {
         star_count: 80,
@@ -2105,6 +2107,7 @@ fn ships_that_meet_fight() {
         bombard: moo3_core::Fixed::ZERO,
         cost: Fixed::ZERO,
         deleted: false,
+        obsolete: false,
         combat: CombatProfile {
             mounts: vec![gun; guns],
             racks: Vec::new(),
@@ -3281,7 +3284,10 @@ fn real_computer_empires_attack() {
         }
     }
     eprintln!("attack task forces formed {formed}, sent {sent}; transports {transports}");
-    assert!(formed > 0, "no attack");
+    // Since computer empires redesign their ships (pass 83) their warships
+    // cost more and they build fewer: attacks may go out with task forces
+    // they already have rather than new ones.
+    assert!(formed + sent > 0, "no attack");
     assert!(transports > 0, "no troops sent");
 }
 
@@ -3762,4 +3768,51 @@ fn real_design_fighters_come_from_their_parts() {
         }
     }
     assert!(checked >= 3, "{checked}");
+}
+
+/// Computer empires redesign their ships on turn 0 from what they know,
+/// and the new designs pass the designer's checks.
+#[test]
+fn real_computer_empires_redesign_their_ships() {
+    use moo3_sim::{Controller, EmpireSetup, FleetRules, GalaxyConfig, GameState, RaceRules};
+    let Some(install) = moo3_data::Install::from_env() else {
+        return;
+    };
+    let install = install.unwrap();
+    let g = install.rules().unwrap().game_rules().unwrap();
+    let ships = install.ship_designs().unwrap();
+    let config = GalaxyConfig {
+        star_count: 20,
+        systems: Some(std::sync::Arc::new(g.stars.clone())),
+        races: Some(RaceRules::new(&g, 2)),
+        fleet: Some(std::sync::Arc::new(FleetRules::new(&g, &ships))),
+        ..GalaxyConfig::default()
+    };
+    let setups: Vec<_> = (0..2)
+        .map(|i| EmpireSetup {
+            name: format!("E{i}"),
+            controller: Controller::Ai,
+            start: moo3_sim::StartPreference::Inner,
+            race: i,
+        })
+        .collect();
+    let mut s = GameState::with_empires(5, &config, &setups);
+    let before = s.empires[1].designs.len();
+    assert!(!s.empires[1].tech.refits.is_empty());
+    s.advance(&[]);
+    let e = &s.empires[1];
+    assert!(e.tech.refits.is_empty());
+    let new = &e.designs[before..];
+    for m in [0, 1, 3, 4, 5, 6, 8, 9] {
+        assert!(
+            new.iter().any(|d| d.mission == m),
+            "no new design for mission {m}: {:?}",
+            new.iter().map(|d| &d.name).collect::<Vec<_>>()
+        );
+    }
+    // The AI no longer picks the old designs of the redesigned missions.
+    assert!(e.designs[..before]
+        .iter()
+        .filter(|d| d.mission <= 9 && d.mission != 2 && d.mission != 7)
+        .all(|d| d.obsolete));
 }

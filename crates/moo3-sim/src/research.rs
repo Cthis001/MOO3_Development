@@ -110,6 +110,7 @@ impl ResearchRules {
             .iter()
             .map(|a| AppRule {
                 id: a.type_id.clone(),
+                class: a.class.trim().to_owned(),
                 keep: a.sort_tags.iter().any(|t| t == "KEEPTHIS"),
                 antaran_x: matches!(
                     a.type_id.as_str(),
@@ -227,6 +228,10 @@ pub struct Research {
     /// What the technologies it knows give the empire, in the order they
     /// were learned.
     pub effects: crate::modifiers::Modifiers,
+    /// The kinds of ship part learned since the AI last redesigned
+    /// (`0x55f3fa` adds each, order 33 forgets them): a
+    /// [`crate::designer::refit_group`] each, in the order first learned.
+    pub refits: Vec<u8>,
 }
 
 impl StableHash for Research {
@@ -254,6 +259,10 @@ impl StableHash for Research {
         h.u64(self.effects.0.len() as u64);
         for e in &self.effects.0 {
             h.value(e);
+        }
+        h.u64(self.refits.len() as u64);
+        for g in &self.refits {
+            h.u8(*g);
         }
     }
 }
@@ -431,6 +440,7 @@ impl Research {
                 .collect(),
             apps: Vec::new(),
             effects: crate::modifiers::Modifiers::default(),
+            refits: Vec::new(),
         };
         r.allocate(rules, 0, true);
         r
