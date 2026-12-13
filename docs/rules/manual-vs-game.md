@@ -60,7 +60,7 @@ the same 2002 print as far as checked; differences, if any, were not reviewed.
 | Custom race | Spend pick points; may not start below 0 | Data `RacePickPoints`, `RacePicks` tables; string "You must have at least 0 Pick Points remaining" | Agrees |
 | AI opponents | 1 to 15 | Strings contain both "You can have 1-16 players" and "0-16 players"; the real spin-box limits are not in data | Manual only (test in game) |
 | Turn timer | 1 to 20 minutes, or unlimited | No range in data | Manual only |
-| Space combat timer | Per-combat time limit or unlimited; timeout is a draw | Pref keys `MaxTimeAllowedForSpaceCombatInSeconds`, `MaxTimeAllowedForTheCombatSchedulerInSeconds` | Agrees (range unconfirmed) |
+| Space combat timer | Per-combat time limit or unlimited; timeout is a draw | Pref keys `MaxTimeAllowedForSpaceCombatInSeconds`, `MaxTimeAllowedForTheCombatSchedulerInSeconds`; the lobby's setting is in minutes (5 by default) or none, and a battle no one plays gets half of it, at least two minutes (`combat-and-columns.md`, pass 90) | Agrees |
 | Combats per turn | Optional cap per player; extras auto-resolved | Pref key `MaxCombatsPlayerCanParticipateIn`, option "Unlimited Combats" | Agrees |
 | Random events | Rare / Normal / Frequent | Data `RandomEvents.txt` `TurnsPerEventPerEmpire`: Frequent 20, Normal 10, Rare 6 | Differs in spirit: the numbers rise with frequency, so the column name is likely wrong (it acts like events per N turns). Needs a test |
 | Specials | Fewer / Average / More | Same three | Agrees |

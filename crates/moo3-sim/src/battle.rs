@@ -352,8 +352,19 @@ pub fn find_battles(state: &crate::GameState) -> Vec<Conflict> {
 /// Distance every battle is fought at, for now: where most weapons in
 /// `WeaponsTable` are still at full accuracy and damage. Provisional.
 pub const ENGAGEMENT_DISTANCE: i64 = 4500;
-/// Combat clock at which a battle stops: three minutes. Provisional.
-pub const TIME_LIMIT: i64 = 18_000;
+/// Combat clock at which a battle no one plays stops (`0x46caa0`, the
+/// combat's `+0x2b` unset): half the game's combat timer, never under two
+/// minutes. With no timer (-1 seconds in the original) half of it is below
+/// two minutes too, so such a battle also stops at two minutes.
+pub fn time_limit(timer: Option<u32>) -> i64 {
+    let seconds = timer.map_or(-1, |m| i64::from(m) * 60);
+    // The original halves a float: -0.5 for no timer.
+    if seconds < 240 {
+        12_000
+    } else {
+        seconds * 100 / 2
+    }
+}
 
 /// The ships one empire has at a star and not on a lane, in id order.
 fn ships_at(state: &crate::GameState, star: StarId, owner: EmpireId) -> Vec<usize> {
@@ -404,7 +415,7 @@ pub fn fight_battles(state: &mut crate::GameState, conflicts: &[Conflict]) {
         let mut rng = state.rng(crate::state::streams::COMBAT, n as u64);
         let cfg = BattleConfig {
             distance: Fixed::from_int(ENGAGEMENT_DISTANCE),
-            time_limit: TIME_LIMIT,
+            time_limit: time_limit(state.fleets.combat_timer),
         };
         let hulls: Vec<Fixed> = ships.iter().map(|s| s.defenses.hull).collect();
         let report = resolve(ships, cfg, &mut rng);
@@ -456,6 +467,17 @@ mod tests {
 
     fn f(v: i64) -> Fixed {
         Fixed::from_int(v)
+    }
+
+    #[test]
+    fn the_time_limit_is_half_the_combat_timer() {
+        // Five minutes (the default): two and a half.
+        assert_eq!(time_limit(Some(5)), 15_000);
+        assert_eq!(time_limit(Some(20)), 60_000);
+        // Never under two minutes, nor with no timer.
+        assert_eq!(time_limit(Some(1)), 12_000);
+        assert_eq!(time_limit(Some(4)), 12_000);
+        assert_eq!(time_limit(None), 12_000);
     }
 
     /// Made-up numbers: always hits within 1000, 10 damage, one shot a
