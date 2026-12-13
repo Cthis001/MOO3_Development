@@ -4,7 +4,8 @@
 //!
 //! Shows the galaxy map of a new game: stars, star lanes, the empires'
 //! systems (a ring in their colour) and task forces. Drag to pan, scroll
-//! to zoom, Home to see the whole galaxy, Enter or Space to end the turn.
+//! to zoom, Home to see the whole galaxy, Enter or Space (or the TURN
+//! button) to end the turn.
 //! `--galaxy` takes one of the original's galaxy shapes and its rules,
 //! from `--install` or `MOO3_INSTALL_DIR`. With `--play` you hold the
 //! first empire (no screens to give orders yet); otherwise every empire
@@ -179,6 +180,8 @@ struct Hud {
     names: main_screen::Names,
     /// The star picked on the map.
     selected: Option<moo3_core::StarId>,
+    /// Set when the TURN button was clicked; the app ends the turn.
+    end_turn: bool,
 }
 
 /// The font file for a text style's font number: an index into the names
@@ -345,6 +348,7 @@ impl Hud {
             all,
             open: None,
             selected: None,
+            end_turn: false,
             fit: (1.0, [0.0, 0.0]),
             names: install
                 .and_then(|i| i.rules().ok())
@@ -417,6 +421,9 @@ impl Hud {
                 if let Some(target) = &area.opens {
                     let same = self.open.as_deref() == Some(target.as_str());
                     self.open = (!same).then(|| target.clone());
+                }
+                if area.name == main_screen::END_TURN && !right {
+                    self.end_turn = true;
                 }
                 true
             }
@@ -726,6 +733,9 @@ impl ApplicationHandler for App {
                     self.session.queue(order);
                 }
                 let left = button == MouseButton::Left;
+                if std::mem::take(&mut self.hud.end_turn) {
+                    self.session.end_turn();
+                }
                 if used {
                     self.refresh();
                 } else {
@@ -859,6 +869,9 @@ fn main() -> ExitCode {
             let (used, order) = hud.click(at, right, &session.state, player, session.queued());
             if let Some(order) = order {
                 session.queue(order);
+            }
+            if std::mem::take(&mut hud.end_turn) {
+                session.end_turn();
             }
             let star = moo3_client::scene::star_at(&session.state, &camera, at, 12.0);
             if !used && !right {
