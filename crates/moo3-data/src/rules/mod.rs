@@ -10,6 +10,7 @@
 //! values turned into `Option`, and an error naming the file, table, row
 //! and column when the data does not fit.
 
+pub mod ai_tables;
 pub mod antarans;
 pub mod combat;
 pub mod dea;
@@ -42,6 +43,7 @@ use crate::error::{DataError, Result};
 use crate::mob::MobArchive;
 use crate::sheet::Spreadsheet;
 
+pub use ai_tables::PlacementWeights;
 pub use antarans::AntaranRules;
 pub use combat::CombatRules;
 pub use dea::DeaTables;
@@ -154,6 +156,7 @@ impl RuleSet {
     pub fn game_rules(&self) -> Result<GameRules> {
         let (events, power) = events::load(self)?;
         let antarans = antarans::load(self);
+        let placement = ai_tables::load(self);
         Ok(GameRules {
             galaxy_configurations: galaxy::load(self)?,
             star_lanes: star_lane::load(self)?,
@@ -181,6 +184,7 @@ impl RuleSet {
             events,
             antarans,
             power,
+            placement,
         })
     }
 }
@@ -243,6 +247,8 @@ pub struct GameRules {
     pub antarans: AntaranRules,
     /// What counts toward an empire's power (`PowerGraph.txt`).
     pub power: PowerRules,
+    /// Where the AI puts new economy areas (`AITables.txt`).
+    pub placement: PlacementWeights,
 }
 
 /// `-1` is the tables' "not set" marker.

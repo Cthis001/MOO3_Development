@@ -1,0 +1,344 @@
+//! A planet's improvement queue (colony queue 0) and where a finished
+//! economy area goes. See `docs/reverse-engineering/economy-turn.md`
+//! (pass 60).
+//!
+//! Ported: economy areas (queue item type 2). Buildings, the other items
+//! of queue 0, are not.
+
+use moo3_core::Fixed;
+use moo3_data::rules::PlacementWeights;
+
+use crate::economy::{AreaKind, Areas};
+use crate::modifiers::{Modifiers, Tag};
+use crate::shipyard::BuildItem;
+
+/// An area takes at least this many turns (`0x664a70`, type 2).
+pub const MIN_TURNS: i64 = 2;
+
+/// An order for an economy area of `kind` (`0x664a70`, type 2): the
+/// area's `BaseCost` plus the owner's `mBuildAU` additions, times its
+/// multipliers, as for a ship (see [`crate::shipyard::ship_cost`]). The
+/// spaceport's cost is never loaded, so it costs 0 and takes only its
+/// turns. `base_cost` is `DEATables`' `BaseCost` row. The item's `design`
+/// is the area code.
+pub fn area_order(base_cost: &[i64], kind: AreaKind, add: Fixed, mul: Fixed) -> BuildItem {
+    let i = usize::from(kind.code()) - 1;
+    let base = base_cost.get(i).copied().unwrap_or(0);
+    BuildItem {
+        design: u16::from(kind.code()),
+        count: 1,
+        cost: crate::shipyard::ship_cost(Fixed::from_int(base), add, mul),
+        min_turns: MIN_TURNS,
+        turns: 0,
+        progress: 0,
+    }
+}
+
+/// What the score reads about one region.
+#[derive(Debug, Clone)]
+pub struct RegionFacts {
+    /// Region slot 11 (`0x2c`).
+    pub population: Fixed,
+    /// Region slot 15 (`0x3c`): what it holds for the owner's race.
+    pub max_population: Fixed,
+    /// What a full farm and mine would give here (`0x66b0c0`,
+    /// `0x66e080`).
+    pub food: Fixed,
+    pub minerals: Fixed,
+    /// The region's unrest score (`+0x20`, slot 4).
+    pub unrest: Fixed,
+    pub areas: Areas,
+    /// The region's modifiers (slot 42, `0x6c01c0`).
+    pub mods: Modifiers,
+}
+
+/// The modifier tags the score sums, by group: industry, research,
+/// recreation, government, military, spaceport.
+const GROUPS: [&[&str]; 6] = [
+    &["ManufCap", "ManufEff", "ManuCapB", "CraftsMa"],
+    &["ReseaCap", "ReseaEff"],
+    &["RecCap", "RecEff"],
+    &["GovCap", "GovEff", "CorrCap"],
+    &["MilCap", "MilEff"],
+    &["SPortCap", "SPortEff"],
+];
+const INDUSTRY: usize = 0;
+const RESEARCH: usize = 1;
+const RECREATION: usize = 2;
+const GOVERNMENT: usize = 3;
+const MILITARY: usize = 4;
+const SPACEPORT: usize = 5;
+
+fn count(areas: &Areas, kind: AreaKind) -> usize {
+    areas.iter().filter(|&k| k == kind).count()
+}
+
+/// How well a region suits a new area of `kind` (`0x64fa40`).
+///
+/// The score starts at `BaseValue`. Farms add `food² + food` (or lose 50
+/// when `food²` is under 1) and lose `minerals²`; mines the other way
+/// round; every other kind loses `food + minerals`. A government area
+/// loses 100 where there is one already, a military area gains the
+/// region's unrest, and a spaceport gains twice `IncrementSize` where
+/// there is a recreation area (else loses it) plus `IncrementSize` times
+/// the share of the region's room that is filled.
+///
+/// Each group of modifier tags sums its additions and multiplies its
+/// multipliers. The kind's own group (none for farms and mines;
+/// recreation and spaceports share theirs) adds 20 times its sum, and
+/// its product `p` adds `20p²` above 1 or takes `60 - 40p²` below 1. The
+/// other groups (the spaceport's only for those two) take 10 times their
+/// sums, and their product `q` takes `10q` above 1 or adds `10 - 5q`
+/// below 1.
+pub fn score(w: &PlacementWeights, kind: AreaKind, f: &RegionFacts) -> Fixed {
+    let mut s = Fixed::from_int(w.base);
+    let food2 = f.food * f.food;
+    let min2 = f.minerals * f.minerals;
+    let mut add = [Fixed::ZERO; 6];
+    let mut mul = [Fixed::ONE; 6];
+    for (g, tags) in GROUPS.iter().enumerate() {
+        for t in tags.iter() {
+            let tag = Tag::new(t);
+            add[g] += f.mods.add(tag);
+            mul[g] = mul[g] * f.mods.mul(tag);
+        }
+    }
+    let ratio = if f.population > Fixed::ZERO {
+        f.population
+            .checked_div(f.max_population)
+            .unwrap_or(Fixed::ZERO)
+    } else {
+        Fixed::ZERO
+    };
+    let others = |own: &[usize]| {
+        let gs = (0..SPACEPORT).filter(|g| !own.contains(g));
+        let a = gs.clone().fold(Fixed::ZERO, |a, g| a + add[g]);
+        let m = gs.fold(Fixed::ONE, |m, g| m * mul[g]);
+        (a, m)
+    };
+    let own = |g: usize| (add[g], mul[g]);
+    let (own_add, own_mul, other_add, other_mul) = match kind {
+        AreaKind::Farm | AreaKind::Mine => {
+            let (mine, other) = if kind == AreaKind::Farm {
+                ((food2, f.food), min2)
+            } else {
+                ((min2, f.minerals), food2)
+            };
+            s -= other;
+            if mine.0 >= Fixed::ONE {
+                s += mine.0 + mine.1;
+            } else {
+                s -= Fixed::from_int(50);
+            }
+            let (a, m) = others(&[]);
+            (Fixed::ZERO, Fixed::ONE, a, m)
+        }
+        AreaKind::Recreation | AreaKind::Spaceport => {
+            s -= f.food;
+            s -= f.minerals;
+            if kind == AreaKind::Spaceport {
+                let step = Fixed::from_int(w.increment);
+                if count(&f.areas, AreaKind::Recreation) > 0 {
+                    s += step * Fixed::from_int(2);
+                } else {
+                    s -= step;
+                }
+                s += ratio * step;
+            }
+            let (a, m) = others(&[RECREATION]);
+            (
+                add[RECREATION] + add[SPACEPORT],
+                mul[RECREATION] * mul[SPACEPORT],
+                a,
+                m,
+            )
+        }
+        _ => {
+            s -= f.food;
+            s -= f.minerals;
+            let g = match kind {
+                AreaKind::Industry => INDUSTRY,
+                AreaKind::Research => RESEARCH,
+                AreaKind::Government => GOVERNMENT,
+                _ => MILITARY,
+            };
+            if kind == AreaKind::Government && count(&f.areas, AreaKind::Government) > 0 {
+                s -= Fixed::from_int(100);
+            }
+            if kind == AreaKind::Military {
+                s += f.unrest;
+            }
+            let (a, m) = own(g);
+            let (oa, om) = others(&[g]);
+            (a, m, oa, om)
+        }
+    };
+    s += own_add * Fixed::from_int(20);
+    s -= other_add * Fixed::from_int(10);
+    if own_mul > Fixed::ONE {
+        s += Fixed::from_int(20) * own_mul * own_mul;
+    } else if own_mul < Fixed::ONE {
+        s -= Fixed::from_int(60) - Fixed::from_int(40) * own_mul * own_mul;
+    }
+    if other_mul > Fixed::ONE {
+        s -= Fixed::from_int(10) * other_mul;
+    } else if other_mul < Fixed::ONE {
+        s += Fixed::from_int(10) - Fixed::from_int(5) * other_mul;
+    }
+    s
+}
+
+/// Whether `areas` has room for `kind`: the spaceport slot for a
+/// spaceport, else a general slot (region slot `0x7c`, `0x6bc6e0`, with
+/// no pending requests).
+pub fn has_room(areas: &Areas, kind: AreaKind) -> bool {
+    let mut a = *areas;
+    a.add(i64::from(kind.code()))
+}
+
+/// The region a new area of `kind` goes to (`0x651800`, with no request
+/// list): of the regions with room, the best score above -10000; the
+/// first wins a tie. A spaceport needs the empire's `SpcePort`
+/// (`spaceports`, empire slot `0x360`; regions need at least the
+/// spaceport's `PopulationReq`, which is never loaded, so 0); a farm needs
+/// farms to reach the planet's climate (`farms_reach`).
+pub fn pick_region(
+    w: &PlacementWeights,
+    kind: AreaKind,
+    regions: &[RegionFacts],
+    spaceports: bool,
+    farms_reach: bool,
+) -> Option<usize> {
+    if (kind == AreaKind::Spaceport && !spaceports) || (kind == AreaKind::Farm && !farms_reach) {
+        return None;
+    }
+    let mut best = Fixed::from_int(-10000);
+    let mut pick = None;
+    for (i, r) in regions.iter().enumerate() {
+        if !has_room(&r.areas, kind) {
+            continue;
+        }
+        let s = score(w, kind, r);
+        if s > best {
+            best = s;
+            pick = Some(i);
+        }
+    }
+    pick
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::modifiers::Combine;
+
+    fn facts() -> RegionFacts {
+        RegionFacts {
+            population: Fixed::ZERO,
+            max_population: Fixed::from_int(4),
+            food: Fixed::ZERO,
+            minerals: Fixed::ZERO,
+            unrest: Fixed::ZERO,
+            areas: Areas::default(),
+            mods: Modifiers::default(),
+        }
+    }
+
+    const W: PlacementWeights = PlacementWeights {
+        base: 100,
+        increment: 10,
+    };
+
+    #[test]
+    fn farms_follow_food_and_shun_minerals() {
+        let mut f = facts();
+        // Food under 1 costs 50.
+        assert_eq!(score(&W, AreaKind::Farm, &f), Fixed::from_int(50));
+        f.food = Fixed::from_int(3);
+        f.minerals = Fixed::from_int(2);
+        // 100 - 4 + 9 + 3.
+        assert_eq!(score(&W, AreaKind::Farm, &f), Fixed::from_int(108));
+        // A mine here: 100 - 9 + 4 + 2.
+        assert_eq!(score(&W, AreaKind::Mine, &f), Fixed::from_int(97));
+        // Anything else: 100 - 3 - 2.
+        assert_eq!(score(&W, AreaKind::Research, &f), Fixed::from_int(95));
+    }
+
+    #[test]
+    fn own_and_other_modifiers() {
+        let mut f = facts();
+        f.mods
+            .push(Tag::new("ReseaCap"), Combine::Add, Fixed::from_int(2));
+        f.mods
+            .push(Tag::new("ReseaEff"), Combine::Mul, Fixed::from_int(2));
+        // Own: +40, and 2 × 2 × 20 = 80.
+        assert_eq!(score(&W, AreaKind::Research, &f), Fixed::from_int(220));
+        // Someone else's: -20, and -20.
+        assert_eq!(score(&W, AreaKind::Industry, &f), Fixed::from_int(60));
+        // A product under 1: own takes 60 - 40 × 0.25 = 50.
+        let mut g = facts();
+        g.mods.push(
+            Tag::new("ManufEff"),
+            Combine::Mul,
+            Fixed::from_ratio(1, 2).unwrap(),
+        );
+        assert_eq!(score(&W, AreaKind::Industry, &g), Fixed::from_int(50));
+        // and others gain 10 - 2.5.
+        assert_eq!(
+            score(&W, AreaKind::Research, &g),
+            Fixed::from_int(215).div_int(2)
+        );
+    }
+
+    #[test]
+    fn government_spaceport_and_military() {
+        let mut f = facts();
+        f.areas = Areas([Some(AreaKind::Government), None, None]);
+        assert_eq!(score(&W, AreaKind::Government, &f), Fixed::ZERO);
+        // No recreation: -10; half full: +5.
+        f.population = Fixed::from_int(2);
+        assert_eq!(score(&W, AreaKind::Spaceport, &f), Fixed::from_int(95));
+        f.areas = Areas([Some(AreaKind::Recreation), None, None]);
+        assert_eq!(score(&W, AreaKind::Spaceport, &f), Fixed::from_int(125));
+        f.unrest = Fixed::from_int(7);
+        assert_eq!(score(&W, AreaKind::Military, &f), Fixed::from_int(107));
+    }
+
+    #[test]
+    fn picks_the_best_region_with_room() {
+        let mut a = facts();
+        a.food = Fixed::from_int(2);
+        let mut b = facts();
+        b.food = Fixed::from_int(3);
+        b.areas = Areas([Some(AreaKind::Mine), Some(AreaKind::Mine), None]);
+        let mut c = facts();
+        c.food = Fixed::from_int(3);
+        let regions = [a, b, c];
+        assert_eq!(
+            pick_region(&W, AreaKind::Farm, &regions, false, true),
+            Some(2)
+        );
+        assert_eq!(
+            pick_region(&W, AreaKind::Farm, &regions, false, false),
+            None
+        );
+        // The full region still has its spaceport slot.
+        assert_eq!(
+            pick_region(&W, AreaKind::Spaceport, &regions, true, true),
+            Some(0)
+        );
+        assert_eq!(
+            pick_region(&W, AreaKind::Spaceport, &regions, false, true),
+            None
+        );
+    }
+
+    #[test]
+    fn area_costs() {
+        let costs = [50, 50, 150, 150, 100, 100, 50];
+        let o = area_order(&costs, AreaKind::Industry, Fixed::ZERO, Fixed::ONE);
+        assert_eq!((o.design, o.cost, o.min_turns), (3, 150, 2));
+        let o = area_order(&costs, AreaKind::Spaceport, Fixed::ZERO, Fixed::ONE);
+        assert_eq!(o.cost, 0);
+    }
+}

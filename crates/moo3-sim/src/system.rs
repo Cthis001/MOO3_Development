@@ -108,6 +108,9 @@ pub struct Planet {
     /// The region an outpost ship settled (planet `+0x1a8`); a planet
     /// takes one outpost.
     pub outpost: Option<u8>,
+    /// Economy areas ordered here, first first (colony queue 0); an item's
+    /// `design` is the area code. See [`crate::improvements`].
+    pub improvement_queue: Vec<crate::shipyard::BuildItem>,
     /// Ships ordered here, first first (colony queue 1).
     pub ship_queue: Vec<crate::shipyard::BuildItem>,
     /// Ground units ordered here (colony queue 2); an item's `design` is
@@ -451,6 +454,7 @@ impl StarSystem {
                 tax_rate: Fixed::ZERO,
                 budget: Default::default(),
                 outpost: None,
+                improvement_queue: Vec::new(),
                 ship_queue: Vec::new(),
                 troop_queue: Vec::new(),
                 scans: Vec::new(),
@@ -514,6 +518,7 @@ impl StableHash for Planet {
         }
         h.value(&self.ship_queue);
         h.value(&self.troop_queue);
+        h.value(&self.improvement_queue);
         h.value(&self.scans);
         h.value(&self.troops);
     }
@@ -652,6 +657,7 @@ impl Planet {
             tax_rate: Fixed::ZERO,
             budget: Default::default(),
             outpost: None,
+            improvement_queue: Vec::new(),
             ship_queue: Vec::new(),
             troop_queue: Vec::new(),
             scans: Vec::new(),

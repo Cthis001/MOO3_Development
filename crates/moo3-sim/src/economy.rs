@@ -453,6 +453,61 @@ fn mineral_level(cx: &Context<'_>, planet: &Planet, region: &Region) -> usize {
     (m + adj).clamp(0, 5) as usize
 }
 
+/// `0x66ac50`: farms work only within `4 + BioHRing` climate classes of
+/// ideal (region slot `0xd4`, `0x6c04e0`, asks the same).
+pub fn farms_reach(cx: &Context<'_>) -> bool {
+    let reach = cx.mods.add(tags::FARM_RING).trunc() + 4;
+    i64::from(cx.species.class) <= reach
+}
+
+/// A farm's efficiency in `region`: the fertility level's efficiency,
+/// with the race's terrain bonus from fertility 3 up (half at 3, double
+/// from 8).
+fn farm_efficiency(cx: &Context<'_>, planet: &Planet, region: &Region) -> Fixed {
+    let f = fertility(cx, region);
+    let e0 = cx
+        .dea
+        .fertility_efficiency
+        .get(f.wrapping_sub(1))
+        .copied()
+        .unwrap_or(Fixed::ZERO);
+    let mut mods = cx.mods.clone();
+    if e0 > Fixed::ZERO && f > 2 {
+        let mut bonus = Fixed::from_int(by_species_terrain(
+            &cx.dea.fertility_terrain,
+            cx.species.family,
+            region.terrain,
+        ));
+        if f == 3 {
+            bonus = bonus.div_int(2);
+        } else if f >= 8 {
+            bonus = bonus * Fixed::from_int(2);
+        }
+        mods.push(tags::FARM_EFF, crate::modifiers::Combine::Add, bonus);
+    }
+    let cx2 = Context { mods: &mods, ..*cx };
+    efficiency(&cx2, tags::FARM_EFF, e0, planet)
+}
+
+/// A mine's efficiency in `region` (`0x66ddc0`): the region factor
+/// applies here and again in the efficiency step.
+fn mine_efficiency(cx: &Context<'_>, planet: &Planet, region: &Region) -> Fixed {
+    let level = mineral_level(cx, planet, region);
+    let e0 = Fixed::from_int(cx.dea.mine_efficiency[level]) * cx.conditions.region_factor;
+    efficiency(cx, tags::MINE_EFF, e0, planet)
+}
+
+/// What a fully staffed farm and mine would give in `region`
+/// (`0x66b0c0` and `0x66e080`): capacity times efficiency. The AI's
+/// region score reads these. Unlike output, the farm figure does not ask
+/// whether farms reach the region's climate.
+pub fn potentials(cx: &Context<'_>, planet: &Planet, region: &Region) -> (Fixed, Fixed) {
+    (
+        capacity(cx, AreaKind::Farm, Fixed::ONE) * farm_efficiency(cx, planet, region),
+        capacity(cx, AreaKind::Mine, Fixed::ONE) * mine_efficiency(cx, planet, region),
+    )
+}
+
 /// One area's output into the region's ledger (area slot 29).
 fn area_output(
     cx: &Context<'_>,
@@ -464,44 +519,12 @@ fn area_output(
 ) {
     match kind {
         AreaKind::Farm => {
-            // `0x66ac50`: farms work only within `4 + BioHRing` climate
-            // classes of ideal.
-            let reach = cx.mods.add(tags::FARM_RING).trunc() + 4;
-            if i64::from(cx.species.class) > reach {
-                return;
+            if farms_reach(cx) {
+                ledger.bio += capacity(cx, kind, staffing) * farm_efficiency(cx, planet, region);
             }
-            let f = fertility(cx, region);
-            let e0 = cx
-                .dea
-                .fertility_efficiency
-                .get(f.wrapping_sub(1))
-                .copied()
-                .unwrap_or(Fixed::ZERO);
-            let mut mods = cx.mods.clone();
-            if e0 > Fixed::ZERO && f > 2 {
-                let mut bonus = Fixed::from_int(by_species_terrain(
-                    &cx.dea.fertility_terrain,
-                    cx.species.family,
-                    region.terrain,
-                ));
-                if f == 3 {
-                    bonus = bonus.div_int(2);
-                } else if f >= 8 {
-                    bonus = bonus * Fixed::from_int(2);
-                }
-                mods.push(tags::FARM_EFF, crate::modifiers::Combine::Add, bonus);
-            }
-            let cx2 = Context { mods: &mods, ..*cx };
-            let e = efficiency(&cx2, tags::FARM_EFF, e0, planet);
-            ledger.bio += capacity(cx, kind, staffing) * e;
         }
         AreaKind::Mine => {
-            // `0x66ddc0`: the region factor applies here and again in the
-            // efficiency step.
-            let level = mineral_level(cx, planet, region);
-            let e0 = Fixed::from_int(cx.dea.mine_efficiency[level]) * cx.conditions.region_factor;
-            let e = efficiency(cx, tags::MINE_EFF, e0, planet);
-            ledger.minerals += capacity(cx, kind, staffing) * e;
+            ledger.minerals += capacity(cx, kind, staffing) * mine_efficiency(cx, planet, region);
         }
         AreaKind::Research => {
             let e0 = Fixed::from_int(cx.dea.base_capacity[3][1]);
