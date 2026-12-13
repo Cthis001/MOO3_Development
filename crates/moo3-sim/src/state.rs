@@ -733,14 +733,14 @@ impl GameState {
         // them; nor can an empire whose race the rules lack.
         let has_homeworld = |race: u8| self.races.as_ref().is_some_and(|r| r.race(race).is_some());
         let recorded: Vec<EmpireId> = self.victory.deaths.iter().map(|d| d.empire).collect();
-        for i in 0..self.empires.len() {
+        for (i, &owned) in owners.iter().enumerate() {
             let e = &self.empires[i];
             let reason = if !e.alive {
                 if recorded.contains(&e.id) {
                     continue;
                 }
                 crate::victory::reason::RESIGNED
-            } else if !owners[i] && has_homeworld(e.race) {
+            } else if !owned && has_homeworld(e.race) {
                 crate::victory::reason::NO_PLANETS
             } else {
                 continue;
