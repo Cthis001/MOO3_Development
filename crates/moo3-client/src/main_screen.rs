@@ -285,6 +285,7 @@ pub fn screen_content(
         "ForeignOffice_screen_Matrix" => foreign_office(state, e.id, &mut c.view),
         "ShipDesignScreen" => c.tables.push(design_list(e)),
         "Personnel_Screen" => personnel(state, e, &mut c.view),
+        "Victory_screen" => victory_overview(state, e.id, &mut c.view),
         "Planets_Screen" => {
             let mut t = Table::new(
                 "plsDSRct",
@@ -508,6 +509,133 @@ fn personnel(state: &GameState, e: &moo3_sim::Empire, view: &mut View) {
     // The sample leader's picture, its eye-points box and the action panel.
     view.hide.push("psoLPicR".into());
     view.hide.push("EUINRect@415,275".into());
+}
+
+/// The empire `viewer` analyses on the victory overview: the first it is
+/// in contact with, or itself when it knows no one.
+pub fn analysed_empire(state: &GameState, viewer: EmpireId) -> EmpireId {
+    state
+        .empires
+        .iter()
+        .filter(|o| o.id != viewer)
+        .find(|o| {
+            state
+                .diplomacy
+                .relation(viewer, o.id)
+                .is_some_and(|r| r.contact > 0)
+        })
+        .map_or(viewer, |o| o.id)
+}
+
+/// Ships an empire has in service.
+fn ship_count(state: &GameState, e: EmpireId) -> usize {
+    state
+        .fleets
+        .ships
+        .iter()
+        .filter(|s| s.owner == e && !s.gone)
+        .count()
+}
+
+/// The victory overview: on the left, the analysed empire's species,
+/// government, Senate seat, interest rate and strongest friends and worst
+/// enemies among those it has met; on the right, the viewer's relation
+/// with it and its own unrest; above, the ships each has. What the sim
+/// does not track yet (power rank, labour policy, the heavy foot of
+/// government, rules of engagement) shows as "-".
+fn victory_overview(state: &GameState, me: EmpireId, view: &mut View) {
+    let them = analysed_empire(state, me);
+    let empire = |id: EmpireId| state.empires.get(id.0 as usize);
+    let mut set = |k: &str, v: String| {
+        view.texts.insert(k.into(), v);
+    };
+    if let Some(t) = empire(them) {
+        set("SelEmpDR", t.name.clone());
+        let species = state
+            .races
+            .as_ref()
+            .and_then(|r| r.races.get(t.race as usize))
+            .map(|r| r.name.clone());
+        set("SpeciesR#2", species.unwrap_or_else(|| "-".into()));
+        let gov = moo3_sim::government::NAMES.get(t.government as usize);
+        set("GovTypeR#2", gov.map_or("-", |g| *g).into());
+        let seat = if state.senate.sits(them) {
+            "Member"
+        } else {
+            "Not a member"
+        };
+        set("OrSnStsR#2", seat.into());
+        let rate = moo3_sim::spending::debt_rate().to_f64() * 100.0;
+        set("IntRateR#2", format!("{rate:.0}%"));
+        // Who it likes most and least, best first and worst first.
+        let mut met: Vec<(i32, String)> = state
+            .empires
+            .iter()
+            .filter(|o| o.id != them)
+            .filter_map(|o| {
+                let r = state.diplomacy.relation(them, o.id)?;
+                (r.contact > 0).then(|| (r.relation, o.name.clone()))
+            })
+            .collect();
+        met.sort();
+        let worst: Vec<_> = met.iter().take(3).map(|(_, n)| n.clone()).collect();
+        let best: Vec<_> = met.iter().rev().take(3).map(|(_, n)| n.clone()).collect();
+        // The layout's three name texts share one place, so the label's
+        // own text carries the names on its next line.
+        for (rect, label, names) in [
+            ("StgAllsR", "Strongest Allies:", best),
+            ("WrtEnesR", "Worst Enemies:", worst),
+        ] {
+            let list = if names.is_empty() {
+                "-".to_string()
+            } else {
+                names.join(", ")
+            };
+            set(rect, format!("{label}/p{list}"));
+            for i in 2..=4 {
+                set(&format!("{rect}#{i}"), String::new());
+            }
+        }
+    }
+    for k in [
+        "PwerGrfR#2",
+        "M-PEconR#2",
+        "FLUPolcR#2",
+        "HFOGLvlR#2",
+        "RulsEngR#2",
+    ] {
+        set(k, "-".into());
+    }
+    let relation = (them != me)
+        .then(|| state.diplomacy.relation(me, them))
+        .flatten();
+    set(
+        "CurrRelR#2",
+        relation.map_or("-".into(), |r| r.relation.to_string()),
+    );
+    set("CRelStaR#2", relation.map_or("-", stance_label).into());
+    set("CsBlEmpR#2", "-".into());
+    let worst = state
+        .galaxy
+        .systems
+        .iter()
+        .flatten()
+        .flat_map(|s| &s.planets)
+        .filter(|p| p.owner == Some(me))
+        .flat_map(|p| &p.body.regions)
+        .map(|r| r.unrest_state)
+        .max();
+    set("UnrestLR#2", worst.map_or("-", unrest_name).into());
+    // The layout names the Heavy Foot line UnrestLR too.
+    set("UnrestLR@16,125#2", "-".into());
+    view.values
+        .insert("Ours: %numShips%".into(), ship_count(state, me).to_string());
+    let theirs = if them == me {
+        "-".to_string()
+    } else {
+        ship_count(state, them).to_string()
+    };
+    view.values.insert("Theirs: %numShips%".into(), theirs);
 }
 
 /// How the foreign office's legend names a relation.
@@ -744,6 +872,12 @@ mod tests {
         assert_eq!(rects, ["SchoolsR", "RItmsRct"]);
         assert!(tech.view.hide.iter().any(|h| h == "SchlFndR"));
         assert!(tech.view.texts["RPAvailR"].starts_with("TOTAL RESEARCH POINTS"));
+        // Knowing no one, an empire analyses itself.
+        let me = shown_empire(&state, None).unwrap_or(EmpireId(0));
+        assert_eq!(analysed_empire(&state, me), me);
+        let victory = screen_content("Victory_screen", &state, None, &Names::default(), &[]);
+        assert_eq!(victory.view.values["Theirs: %numShips%"], "-");
+        assert_eq!(victory.view.texts["StgAllsR"], "Strongest Allies:/p-");
         // No made-up sample from the layout is left showing.
         let staff = screen_content("Personnel_Screen", &state, None, &Names::default(), &[]);
         for k in ["psoLNamR", "psoLCirR", "psoLPeAR"] {

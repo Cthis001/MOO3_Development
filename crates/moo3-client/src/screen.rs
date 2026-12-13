@@ -103,8 +103,9 @@ pub trait Painter {
 
 /// What to change when laying a layout out: rects to leave out (with
 /// everything inside them; `name#n` for the n-th of several alike, or
-/// `name@x,y` for the one of that name at that place in its parent), texts to put in rects (by rect name; a rect's
-/// second text hook goes by `name#2`, and so on), and numbers for texts
+/// `name@x,y` for the one of that name at that place in its parent), texts
+/// to put in rects (by rect name, or `name@x,y`; a rect's second text hook
+/// goes by `name#2`, and so on), and numbers for texts
 /// with a `%value%` in them (by the whole text).
 #[derive(Debug, Clone, Default)]
 pub struct View {
@@ -241,12 +242,18 @@ fn place(
                 continue;
             };
             texts += 1;
-            let key = if texts == 1 {
-                name.clone()
+            let suffix = if texts == 1 {
+                String::new()
             } else {
-                format!("{name}#{texts}")
+                format!("#{texts}")
             };
-            let words = match view.texts.get(&key) {
+            // A rect named like others is told apart by its place.
+            let placed = format!("{name}@{},{}{suffix}", pos[0], pos[1]);
+            let text = view
+                .texts
+                .get(&placed)
+                .or_else(|| view.texts.get(&format!("{name}{suffix}")));
+            let words = match text {
                 Some(w) => w.clone(),
                 None => fill(
                     &style
@@ -554,6 +561,11 @@ mod tests {
         };
         let mut view = View::default();
         assert_eq!(widths(&view), [25.0, 30.0]);
+        // A text keyed by the rect's place wins over its name.
+        view.texts.insert("Label@20,30".into(), "abc".into());
+        view.texts.insert("Label".into(), "abcdefgh".into());
+        assert_eq!(widths(&view), [15.0, 30.0]);
+        view.texts.clear();
         view.texts.insert("Label#2".into(), String::new());
         assert_eq!(widths(&view), [25.0]);
         view.texts.insert("Label".into(), "ab".into());
