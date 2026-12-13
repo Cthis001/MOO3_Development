@@ -923,7 +923,12 @@ pub fn form_starting_task_forces(rules: &FleetRules, fleets: &mut Fleets, empire
 
 /// The free star ships of `owner` at `star`, by id: a task force
 /// builder's ships (`0x5a11c0`).
-fn free_ships(fleets: &Fleets, owner: EmpireId, designs: &[Design], star: StarId) -> Vec<ShipId> {
+pub fn free_ships(
+    fleets: &Fleets,
+    owner: EmpireId,
+    designs: &[Design],
+    star: StarId,
+) -> Vec<ShipId> {
     fleets
         .ships
         .iter()
