@@ -200,14 +200,14 @@ pub fn fill(words: &str, view: &View) -> String {
     out
 }
 
-fn place_text(
-    at: [f32; 2],
+/// A text's lines, each drawn: broken at "/p", and between words where
+/// the style wraps and the rect has room for two lines.
+fn text_lines(
     size: [f32; 2],
     words: &str,
     style: &TextStyle,
     paint: &mut dyn Painter,
-    out: &mut Vec<Placed>,
-) {
+) -> Vec<Image> {
     // "/p" breaks a line.
     let k = paint.scale();
     let room = (size[0] - style.inset) * k;
@@ -241,8 +241,29 @@ fn place_text(
         }
         lines.extend(paint.text(&line, style));
     }
+    lines
+}
+
+fn place_text(
+    at: [f32; 2],
+    size: [f32; 2],
+    words: &str,
+    style: &TextStyle,
+    paint: &mut dyn Painter,
+    out: &mut Vec<Placed>,
+) {
+    let k = paint.scale();
+    let mut lines = text_lines(size, words, style, paint);
     if style.wrap {
-        // Wrapped words stop at the rect's bottom.
+        // Wrapped words that run past the rect's bottom are drawn smaller
+        // first (the port's fonts are wider than the original's), down to
+        // two thirds of their size; what still does not fit is cut.
+        let mut smaller = style.clone();
+        let tall = |lines: &[Image]| lines.iter().map(|i| i.height as f32 / k).sum::<f32>();
+        while tall(&lines) > size[1] && smaller.size > style.size * 0.7 {
+            smaller.size *= 0.9;
+            lines = text_lines(size, words, &smaller, paint);
+        }
         let mut room = size[1];
         let keep = lines
             .iter()
@@ -700,6 +721,16 @@ mod tests {
         // Centred text in the child rect, which sits inside its parent.
         assert_eq!(placed[1].size, [10.0, 16.0]);
         assert_eq!(placed[1].at, [120.0 + 25.0, 80.0 + 12.0]);
+    }
+
+    #[test]
+    fn wrapped_text_too_tall_for_its_rect_is_drawn_smaller() {
+        // Two 20-wide words a line in the 60 by 40 rect: three lines of 16
+        // do not fit, three of 12 do.
+        let words = "aaaa bbbb cccc dddd eeee ffff";
+        let placed = lay_out(&panel(words, 0x94), [0.0, 0.0], &View::default(), &mut Fake);
+        assert_eq!(placed.len(), 4);
+        assert!(placed[1..].iter().all(|p| p.size[1] == 12.0));
     }
 
     #[test]

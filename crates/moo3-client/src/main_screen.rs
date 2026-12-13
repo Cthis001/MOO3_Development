@@ -503,6 +503,18 @@ pub fn production(state: &GameState, empire: EmpireId) -> [i64; 3] {
     sum
 }
 
+/// The GAME MENU button, its drop-down list and the list's items.
+pub const GAME_MENU: &str = "GmeMenuR";
+pub const GAME_MENU_LIST: &str = "GMenuDsp";
+/// Quit Game is the only item the port does yet: New Game, Race Picks,
+/// Options, Load Game and Save Game (plan 7.1) show but only close the
+/// list.
+pub const QUIT_GAME: &str = "QutGameR";
+/// The panel asking whether to leave the game, and its buttons.
+pub const EXIT_PANEL: &str = "MainUI_ExitGame_Panel";
+pub const EXIT_CONFIRM: &str = "CnfrmBtR";
+pub const EXIT_CANCEL: &str = "CncelBtR";
+
 /// The rect names the main screen hides.
 pub fn view_hidden() -> Vec<String> {
     HIDDEN.iter().map(|s| (*s).to_owned()).collect()

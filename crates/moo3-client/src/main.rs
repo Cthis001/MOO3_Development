@@ -185,6 +185,12 @@ struct Hud {
     selected: Option<moo3_core::StarId>,
     /// Set when the TURN button was clicked; the app ends the turn.
     end_turn: bool,
+    /// The GAME MENU's list is down.
+    menu: bool,
+    /// The panel asking whether to leave the game is up; `quit` is set
+    /// when the player confirms it, for the window to close.
+    confirm_exit: bool,
+    quit: bool,
     /// What changed in the last turn.
     sitrep: Vec<moo3_client::sitrep::Item>,
     /// The empire screen's open policy panel, by index into
@@ -398,6 +404,9 @@ impl Hud {
             open: None,
             selected: None,
             end_turn: false,
+            menu: false,
+            confirm_exit: false,
+            quit: false,
             sitrep: Vec::new(),
             policy: None,
             government_pick: None,
@@ -721,6 +730,31 @@ impl Hud {
         let layout = layout.clone();
         let (scale, at) = self.fit;
         let q = [(p[0] - at[0]) / scale, (p[1] - at[1]) / scale];
+        // The exit question takes every click while it is up.
+        if self.confirm_exit {
+            if let Some(panel) = self.all.get(&main_screen::EXIT_PANEL.to_ascii_lowercase()) {
+                let parts = moo3_client::screen::areas(panel, [0.0, 0.0], &View::default());
+                match moo3_client::screen::hit(&parts, q).map(|a| a.name.as_str()) {
+                    Some(main_screen::EXIT_CONFIRM) => self.quit = true,
+                    Some(main_screen::EXIT_CANCEL) => self.confirm_exit = false,
+                    _ => {}
+                }
+            }
+            return (true, None);
+        }
+        // The GAME MENU's list, while it is down: a click anywhere closes
+        // it, and Quit Game asks whether to leave.
+        if self.menu {
+            self.menu = false;
+            let parts = moo3_client::screen::areas(&layout, [0.0, 0.0], &View::default());
+            let item = parts
+                .iter()
+                .find(|a| a.name == main_screen::QUIT_GAME && a.contains(q));
+            if item.is_some() {
+                self.confirm_exit = true;
+            }
+            return (true, None);
+        }
         if let Some((screen, origin, content)) = self.open_content(state, player, queued) {
             let tables = moo3_client::screen::areas(screen, origin, &View::default());
             // The screen's own CLOSE button.
@@ -1156,6 +1190,9 @@ impl Hud {
                 if area.name == main_screen::END_TURN && !right {
                     self.end_turn = true;
                 }
+                if area.name == main_screen::GAME_MENU {
+                    self.menu = true;
+                }
                 if area.name == main_screen::SITREP {
                     let same = self.open.as_deref() == Some(main_screen::SITREP);
                     self.open = (!same).then(|| main_screen::SITREP.to_owned());
@@ -1166,6 +1203,45 @@ impl Hud {
             None => self.open.is_some() && q[1] > main_screen::FRAME_ORIGIN[1],
         };
         (used, None)
+    }
+
+    /// The GAME MENU's list and the exit question, over everything else,
+    /// in layout coordinates. The list has no backing of its own in the
+    /// layout, so it gets a dark one.
+    fn menus(
+        &self,
+        layout: &moo3_data::layout::Layout,
+        painter: &mut InstallPainter,
+    ) -> Vec<Placed> {
+        let mut out = Vec::new();
+        if self.menu {
+            let view = View::default();
+            let list = moo3_client::screen::areas(layout, [0.0, 0.0], &view)
+                .into_iter()
+                .find(|a| a.name == main_screen::GAME_MENU_LIST);
+            if let Some(list) = list {
+                out.push(dark_backing(list.at, list.size));
+            }
+            let words = moo3_client::screen::lay_out_rect(
+                layout,
+                main_screen::GAME_MENU_LIST,
+                [0.0, 0.0],
+                &view,
+                painter,
+            );
+            out.extend(words);
+        }
+        if self.confirm_exit {
+            if let Some(panel) = self.all.get(&main_screen::EXIT_PANEL.to_ascii_lowercase()) {
+                // Its picture is see-through on the right: back it.
+                let parts = moo3_client::screen::areas(panel, [0.0, 0.0], &View::default());
+                if let Some(whole) = parts.first() {
+                    out.push(dark_backing(whole.at, whole.size));
+                }
+                out.extend(lay_out(panel, [0.0, 0.0], &View::default(), painter));
+            }
+        }
+        out
     }
 
     /// The open screen's pictures, in layout coordinates.
@@ -1474,6 +1550,7 @@ impl Hud {
             if self.main {
                 out.extend(self.system_panel(state, player, queued, &mut painter));
                 out.extend(self.open_screen(state, player, queued, &mut painter));
+                out.extend(self.menus(&layout, &mut painter));
             }
             transform(&mut out, scale, at);
             if self.main {
@@ -1656,6 +1733,10 @@ impl ApplicationHandler for App {
                 if std::mem::take(&mut self.hud.end_turn) {
                     self.hud.end_turn(&mut self.session);
                 }
+                if self.hud.quit {
+                    event_loop.exit();
+                    return;
+                }
                 if used {
                     self.refresh();
                 } else {
@@ -1710,7 +1791,15 @@ impl ApplicationHandler for App {
                         self.redraw();
                     }
                     Key::Named(NamedKey::Escape) => {
-                        if self.hud.open.take().is_some() || self.hud.selected.take().is_some() {
+                        if std::mem::take(&mut self.hud.menu)
+                            || self.hud.open.take().is_some()
+                            || self.hud.selected.take().is_some()
+                        {
+                            self.refresh();
+                        } else if self.hud.main {
+                            // Ask first, as GAME MENU's Quit Game does; a
+                            // second Escape cancels.
+                            self.hud.confirm_exit = !self.hud.confirm_exit;
                             self.refresh();
                         } else {
                             event_loop.exit();
@@ -1847,4 +1936,11 @@ fn main() -> ExitCode {
         }
         None => ExitCode::SUCCESS,
     }
+}
+
+/// A dark, opaque rect, behind parts the layouts leave see-through.
+fn dark_backing(at: [f32; 2], size: [f32; 2]) -> Placed {
+    let mut image = moo3_client::image::Image::new(1, 1);
+    image.rgba = vec![8, 12, 28, 255];
+    Placed { image, at, size }
 }
