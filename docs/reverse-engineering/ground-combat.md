@@ -540,8 +540,7 @@ areas, which go at once rather than at the next turn, and
 `ground::bombard_population` for the people. A bombardment aims at class
 0 (both callers of planet slot 316 pass 0); a random event aims at its
 own class. The battlefield region's collateral damage after a ground
-battle (twice, with each side's strength from `0x594fa0`/`0x595030`) is
-not ported yet.
+battle follows (pass 96, below).
 
 Wounds stay on a unit (`+0x2c`) between battles and bombardments; a
 battle counts a unit out once its wounds reach its battle `Hits`.
@@ -604,6 +603,20 @@ side's forces other than the militia disband, and losses go into an
 event against the other empire (`0x5becb0`). The battlefield region then
 takes collateral damage twice (region slot `0x100`, the bombardment
 routine above) from each side's strength.
+
+**Collateral damage after the battle (pass 96).** `0x5978a0` calls
+the battlefield region's slot 64 (`+0x270`) once for each side, the
+attacker (`+0x54`) first, on the battle's stream (`+0x18`), with no
+empire for the event (-1). The target class is the side's `+0x6c`
+(`0x595030`) and the strength `0x594fa0`: the shots fired at the side
+(its record `+0x3c`) times 2/3, 1 or 3/2 for the side's collateral
+setting (`+0x68`) 0, 1 or 2, and 3/2 again for each special attack in
+play (`+0xd8`, `+0xd9`, `+0xda`), in integers. Both values come from the
+side's orders (the order's `+0x1c` sets `+0x68` through `0x595450`, its
+`+0x20` sets `+0x6c` through `0x595440`); the default orders
+(`0x595080`) set both to 0. Ported as `ground::battle_collateral`, run
+in `fight_ground_battles` with setting 0 and class 0, as no order sets
+them yet.
 
 `tGroundCombatEvent` (vtable `0x914250`) is a side's battle orders: its
 handler (slot 11) is `0x59c6c0`, which takes the plan and flags and runs
