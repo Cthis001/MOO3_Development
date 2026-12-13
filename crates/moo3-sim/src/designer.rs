@@ -764,6 +764,261 @@ pub fn check(d: &ShipDesign, catalog: &Catalog) -> bool {
     })
 }
 
+/// What a mission asks of its designs: a row of `MissionShipRules`
+/// (`0x5a0990`).
+pub use moo3_data::rules::fleet::ShipMission;
+
+/// Whether a hull style needs a warp drive (`+0x40`).
+fn needs_warp(style: &Component) -> bool {
+    matches!(style.item, Item::HullStyle { flag, .. } if flag != 0)
+}
+
+/// A part's space (`+0x38`).
+fn space(p: &Component) -> Fixed {
+    match &p.item {
+        Item::HullSize { value, .. } => fx(*value),
+        Item::Empty(s) | Item::Standard(s) => fx(s.amount),
+        Item::Engine { standard, .. }
+        | Item::Shield { standard, .. }
+        | Item::ShieldSize { standard, .. }
+        | Item::Warp { standard, .. }
+        | Item::MissileRack { standard, .. } => fx(standard.amount),
+        Item::Weapon(w) => fx(w.standard.amount),
+        Item::FighterChassis(f) => fx(f.standard.amount),
+        _ => Fixed::ZERO,
+    }
+}
+
+/// An engine's top speed (`+0x50`).
+fn top_speed(engine: &Component) -> Fixed {
+    match &engine.item {
+        Item::Engine { values, .. } => fx(values[0]),
+        _ => Fixed::ZERO,
+    }
+}
+
+/// A part with `count` copies.
+fn with_count(mut p: Component, count: u32) -> Component {
+    match &mut p.item {
+        Item::Empty(s) | Item::Standard(s) => s.count = count,
+        Item::Engine { standard, .. }
+        | Item::Shield { standard, .. }
+        | Item::ShieldSize { standard, .. }
+        | Item::Warp { standard, .. }
+        | Item::MissileRack { standard, .. } => standard.count = count,
+        Item::Weapon(w) => w.standard.count = count,
+        Item::FighterChassis(f) => f.standard.count = count,
+        _ => {}
+    }
+    p
+}
+
+/// The space the design has left.
+fn free(d: &ShipDesign) -> Fixed {
+    fx(d.totals[total::CAPACITY]) - fx(d.totals[total::USED])
+}
+
+/// The last special part (the newest technology) with a modifier of tag
+/// `want`, as `(place in the list, part)`.
+fn special_for(catalog: &Catalog, want: Tag) -> impl Iterator<Item = (usize, &Component)> + '_ {
+    catalog
+        .specials
+        .iter()
+        .enumerate()
+        .rev()
+        .filter(move |(_, p)| {
+            matches!(&p.item, Item::Empty(s) | Item::Standard(s)
+            if s.modifiers.iter().any(|m| m.target == want))
+        })
+}
+
+impl Draft {
+    /// Put the catalog's sub-light engine `engine` in at `speed`
+    /// (`0x506e40`, `0x506e70`, `0x508810`). `false` when the engine
+    /// cannot go that fast or there is none.
+    fn engine(&mut self, catalog: &Catalog, engine: usize, speed: Fixed) -> bool {
+        let Some(part) = catalog
+            .engines
+            .get(engine)
+            .and_then(|e| engine_at(e, speed))
+        else {
+            return false;
+        };
+        self.add(catalog, part)
+    }
+
+    /// Choose a frame part from one of the catalog's lists.
+    fn frame_from(&mut self, list: &[Component], i: usize) -> bool {
+        let Some(p) = list.get(i) else { return false };
+        self.set_frame(p.clone());
+        true
+    }
+}
+
+/// A design for `mission`, made the way the AI makes one (`0x5060b0`
+/// then `0x504480`): on the catalog's hull `hull` and style `style` (the
+/// largest when `None`). `None` when the mission's mandatory part cannot
+/// go in. Missions armed with beams, missiles or fighters are not ported
+/// yet and give `None`.
+///
+/// `designs` is how many designs the empire has, for the name.
+pub fn auto_design(
+    catalog: &Catalog,
+    rules: &ShipMission,
+    mission: u32,
+    hull: Option<usize>,
+    style: Option<usize>,
+    owner: u8,
+    designs: usize,
+) -> Option<Draft> {
+    let mut d = Draft::new(catalog, owner, designs);
+    d.set_mission(mission);
+    let style = style.or(catalog.styles.len().checked_sub(1))?;
+    let hull = hull.or(catalog.hulls.len().checked_sub(1))?;
+    if !d.set_style(catalog, style) || !d.set_hull(catalog, hull) {
+        return None;
+    }
+    d.name(designs);
+    // A star ship needs a warp drive: the newest.
+    if needs_warp(&catalog.styles[style]) {
+        if let Some(w) = catalog.warps.last() {
+            d.add(catalog, w.clone());
+        }
+    }
+    // The newest sub-light engine, at the mission's share of its top
+    // speed (a tenth of it for the first style, bases).
+    let engine = catalog.engines.len().checked_sub(1)?;
+    let mut speed = top_speed(&catalog.engines[engine]);
+    if style == 0 {
+        speed = speed.div_int(10);
+    }
+    let speed = Fixed::from_raw(speed.raw().wrapping_mul(rules.speed)).div_int(100);
+    let engine_in = d.engine(catalog, engine, speed);
+    // The best armor, as thick as the hull and the mission's defense ask.
+    d.frame_from(&catalog.armors, catalog.armors.len().saturating_sub(1));
+    let thickest = catalog.thicknesses.len() as i64 - 1;
+    let thickness = if rules.defense == 0 || thickest < 0 {
+        0
+    } else {
+        let mut v = Fixed::from_int(hull as i64) + Fixed::from_int(rules.defense - 2);
+        if style == 0 {
+            v += Fixed::ONE;
+        }
+        let v = v.div_int(catalog.hulls.len() as i64);
+        let v = Fixed::from_raw(v.raw().wrapping_mul(catalog.thicknesses.len() as i64));
+        v.trunc().min(thickest).max(1)
+    };
+    d.frame_from(&catalog.thicknesses, thickness as usize);
+    // Shields for a mission with defense: the newest, with a generator
+    // size by the defense.
+    if rules.defense != 0 && !catalog.shields.is_empty() && !catalog.shield_sizes.is_empty() {
+        let size = (rules.defense - 1)
+            .min(catalog.shield_sizes.len() as i64 - 1)
+            .max(0);
+        let capacity = fx(d.design.totals[total::CAPACITY]);
+        if let Some(p) = shield_of(
+            catalog.shields.last()?,
+            &catalog.shield_sizes[size as usize],
+            capacity,
+        ) {
+            d.add(catalog, p);
+        }
+    }
+    // The maximizing pass (`0x50b900`, `DefTgtRg`) runs only for a person's
+    // designs: the AI passes 0.
+    match rules.mandatory.as_str() {
+        "InfoWeap" | "InfoMisl" | "InfoFWpn" => return None,
+        want => {
+            let want = tag(want);
+            let limit_of = |p: &Component| {
+                base_of(&p.item)
+                    .and_then(|b| catalog.limits.iter().find(|(t, _)| *t == b.category))
+                    .map(|&(_, l)| l)
+            };
+            let mut placed = false;
+            for (_, p) in special_for(catalog, want) {
+                let room = free(&d.design);
+                let size = space(p);
+                if size > room {
+                    // It goes in anyway, and the design fails.
+                    d.add(catalog, p.clone());
+                    return None;
+                }
+                let mut part = p.clone();
+                if limit_of(p) == Some(2) && size > Fixed::ZERO {
+                    let n = room.checked_div(size).map_or(1, Fixed::trunc);
+                    part = with_count(part, u32::try_from(n).unwrap_or(1));
+                }
+                if d.add(catalog, part) {
+                    placed = true;
+                    break;
+                }
+            }
+            if !placed {
+                return None;
+            }
+        }
+    }
+    engine_in.then_some(d)
+}
+
+/// A colony or outpost ship on the smallest hull that holds the mission's
+/// part (`0x506130`), with style `style`. `None` for armed missions, or
+/// when no hull is large enough or the design fails its checks.
+pub fn smallest_design(
+    catalog: &Catalog,
+    rules: &ShipMission,
+    mission: u32,
+    style: usize,
+    owner: u8,
+    designs: usize,
+) -> Option<Draft> {
+    if matches!(
+        rules.mandatory.as_str(),
+        "InfoWeap" | "InfoMisl" | "InfoFWpn"
+    ) {
+        return None;
+    }
+    let (_, pod) = special_for(catalog, tag(&rules.mandatory)).next()?;
+    // Shares of the hull the required systems, a warp drive and a tenth of
+    // the engine take; the part must fit in the rest.
+    let mut shares = catalog
+        .required
+        .iter()
+        .map(space)
+        .fold(Fixed::ZERO, |a, b| a + b);
+    if needs_warp(catalog.styles.get(style)?) {
+        shares += catalog.warps.last().map_or(Fixed::ZERO, space);
+    }
+    let engine = catalog.engines.last()?;
+    shares += space(engine).div_int(10);
+    if shares >= Fixed::ONE {
+        return None;
+    }
+    let needed = space(pod).checked_div(Fixed::ONE - shares)?;
+    let hull = catalog.hulls.iter().position(|h| space(h) > needed)?;
+    let mut d = Draft::new(catalog, owner, designs);
+    d.set_mission(mission);
+    d.set_style(catalog, style);
+    d.set_hull(catalog, hull);
+    if needs_warp(&catalog.styles[style]) {
+        if let Some(w) = catalog.warps.last() {
+            d.add(catalog, w.clone());
+        }
+    }
+    d.add(catalog, pod.clone());
+    d.engine(
+        catalog,
+        catalog.engines.len() - 1,
+        top_speed(engine).div_int(10),
+    );
+    if !check(&d.design, catalog) {
+        return None;
+    }
+    d.name(designs);
+    Some(d)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -916,6 +1171,90 @@ mod tests {
         assert_eq!(s.amount, n(30));
         d.name(4);
         assert_eq!(d.design.name, "SysLanTrn005");
+    }
+
+    fn mission(mandatory: &str, defense: i64, speed: i64) -> ShipMission {
+        ShipMission {
+            name: "Settle".into(),
+            core: 1,
+            escort: 0,
+            picket: 0,
+            mandatory: mandatory.into(),
+            recommended: "UniSpace".into(),
+            maximize: "UniSpace".into(),
+            defense,
+            speed,
+        }
+    }
+
+    fn pod() -> Component {
+        let mut p = special("Pod", 10, 4);
+        if let Item::Empty(s) = &mut p.item {
+            s.modifiers.push(TagModifier {
+                target: tag("Colony"),
+                value: n(1),
+                op: b'+',
+            });
+        }
+        p
+    }
+
+    #[test]
+    fn colony_ships_fill_their_hull_with_pods() {
+        let mut c = catalog();
+        c.specials = vec![special("Lab", 5, 1), pod()];
+        let rules = mission("Colony", 0, 60);
+        let d = auto_design(&c, &rules, 8, None, None, 1, 0).unwrap();
+        // A tenth of the top speed for the first style, then 60 percent:
+        // 24, for 1.5 of the hull's 100 (a quarter at full speed).
+        assert_eq!(d.design.totals[total::SPEED], n(24));
+        // The bridge takes 25, so 73.5 is left: 7 pods of 10.
+        let pods: Vec<_> = d
+            .design
+            .items
+            .iter()
+            .filter_map(|p| match &p.item {
+                Item::Empty(s) if s.base.code == tag("Pod") => Some(s.count),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(pods, [7]);
+        assert_eq!(d.design.name, "SysLanCol001");
+        assert!(check(&d.design, &c));
+        // No part with the mission's tag: no design.
+        assert!(auto_design(&c, &mission("Outpost", 0, 60), 9, None, None, 1, 0).is_none());
+        // Armed missions are not ported yet.
+        assert!(auto_design(&c, &mission("InfoWeap", 3, 100), 0, None, None, 1, 0).is_none());
+    }
+
+    #[test]
+    fn the_smallest_hull_that_holds_the_pod() {
+        let mut c = catalog();
+        c.specials = vec![pod()];
+        let mut big = c.hulls[0].clone();
+        if let Item::HullSize { value, base, .. } = &mut big.item {
+            *value = n(500);
+            base.code = tag("Hull02");
+        }
+        c.hulls.push(big);
+        let rules = mission("Colony", 0, 60);
+        // The bridge (a quarter) and a tenth of the engine's quarter leave
+        // 72.5 percent: the pod needs a hull over 13.8.
+        let d = smallest_design(&c, &rules, 8, 0, 1, 2).unwrap();
+        assert_eq!(d.hull, Some(0));
+        assert_eq!(d.design.name, "SysLanCol003");
+        // Too big a pod for every hull.
+        if let Item::Empty(s) = &mut c.specials[0].item {
+            s.amount = n(400);
+        }
+        assert!(smallest_design(&c, &rules, 8, 0, 1, 2).is_none());
+        if let Item::Empty(s) = &mut c.specials[0].item {
+            s.amount = n(300);
+        }
+        assert_eq!(
+            smallest_design(&c, &rules, 8, 0, 1, 2).unwrap().hull,
+            Some(1)
+        );
     }
 
     #[test]

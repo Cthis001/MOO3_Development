@@ -215,6 +215,8 @@ fn typed_rules() {
     assert_eq!(tf.ships.len(), 10);
     assert_eq!((tf.ships[1].core, tf.ships[1].picket), (0, 1));
     assert_eq!((tf.ships[3].defense, tf.ships[3].speed), (3, 100));
+    assert_eq!(tf.ships[0].mandatory, "InfoWeap");
+    assert_eq!(tf.ships[2].maximize, "UniSpace");
     assert_eq!(tf.missions.len(), 3);
     assert!(tf.missions[0].escort_rules);
     assert_eq!(tf.missions[0].ships[..4], [1, 0, 0, 3]);

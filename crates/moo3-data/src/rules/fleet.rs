@@ -79,6 +79,14 @@ pub struct ShipMission {
     pub core: u8,
     pub escort: u8,
     pub picket: u8,
+    /// The tag a design of this mission must carry: `InfoWeap`,
+    /// `InfoMisl` or `InfoFWpn` for armed ships, otherwise the tag of a
+    /// special part's modifier, such as `Colony`.
+    pub mandatory: String,
+    pub recommended: String,
+    /// The value the designer makes as large as it can, such as
+    /// `NearDamg`.
+    pub maximize: String,
     /// 0 none to 3 heavy.
     pub defense: i64,
     /// Percent of top speed the AI flies these ships at.
@@ -177,6 +185,9 @@ pub fn load_task_forces(set: &RuleSet) -> Result<TaskForceRules> {
                 core: byte(&cx, row, "Core")?,
                 escort: byte(&cx, row, "Escort")?,
                 picket: byte(&cx, row, "Picket")?,
+                mandatory: cx.str_or_empty(row, "Mandatory").trim().to_owned(),
+                recommended: cx.str_or_empty(row, "Recommended").trim().to_owned(),
+                maximize: cx.str_or_empty(row, "Maximize").trim().to_owned(),
                 defense: cx.i64(row, "Defense").unwrap_or(0),
                 speed: cx.i64(row, "Speed").unwrap_or(100),
             })

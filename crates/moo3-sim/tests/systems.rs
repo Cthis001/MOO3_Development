@@ -3508,3 +3508,65 @@ fn real_new_designs_from_the_catalog() {
     assert!(added.colony_pods > 0);
     assert!(added.warp_speed > moo3_core::Fixed::ZERO);
 }
+
+/// A starting empire designs colony and outpost ships on the smallest hull
+/// that holds the pod, and transports and scouts the way the AI does; each
+/// passes the designer's checks.
+#[test]
+fn real_auto_designs_for_unarmed_missions() {
+    use moo3_sim::designer::{self, Catalog};
+    use moo3_sim::{Controller, EmpireSetup, FleetRules, GalaxyConfig, GameState, RaceRules};
+    let Some(install) = moo3_data::Install::from_env() else {
+        return;
+    };
+    let install = install.unwrap();
+    let g = install.rules().unwrap().game_rules().unwrap();
+    let ships = install.ship_designs().unwrap();
+    let config = GalaxyConfig {
+        star_count: 20,
+        systems: Some(std::sync::Arc::new(g.stars.clone())),
+        races: Some(RaceRules::new(&g, 2)),
+        fleet: Some(std::sync::Arc::new(FleetRules::new(&g, &ships))),
+        ..GalaxyConfig::default()
+    };
+    let setups: Vec<_> = (0..2)
+        .map(|i| EmpireSetup {
+            name: format!("E{i}"),
+            controller: Controller::Ai,
+            start: moo3_sim::StartPreference::Inner,
+            race: i,
+        })
+        .collect();
+    let s = GameState::with_empires(5, &config, &setups);
+    let races = s.races.clone().unwrap();
+    let e = &s.empires[1];
+    let catalog = Catalog::of_empire(&g.tech, &races.research, &e.tech);
+    let rules = &g.task_forces.ships;
+    let n = e.designs.len();
+    for (mission, style) in [(8, 2), (8, 1), (9, 2), (9, 1)] {
+        let d = designer::smallest_design(&catalog, &rules[mission], mission as u32, style, 1, n)
+            .unwrap_or_else(|| panic!("mission {mission} style {style}"));
+        assert!(designer::check(&d.design, &catalog));
+        eprintln!("{} hull {:?} {:?}", d.design.name, d.hull, d.design.totals);
+    }
+    for mission in [6usize, 7] {
+        for hull in 0..catalog.hulls.len() {
+            let d = designer::auto_design(
+                &catalog,
+                &rules[mission],
+                mission as u32,
+                Some(hull),
+                Some(2),
+                1,
+                n,
+            );
+            match d {
+                Some(d) => {
+                    assert!(designer::check(&d.design, &catalog), "{}", d.design.name);
+                    eprintln!("{} {:?}", d.design.name, d.design.totals);
+                }
+                None => eprintln!("mission {mission} hull {hull}: none"),
+            }
+        }
+    }
+}
