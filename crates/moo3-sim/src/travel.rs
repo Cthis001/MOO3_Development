@@ -373,6 +373,7 @@ mod tests {
             bombard: Fixed::ZERO,
             cost: Fixed::ZERO,
             deleted: false,
+            obsolete: false,
             combat: Default::default(),
         };
         let designs = [d(85), d(60), d(0)];

@@ -20,6 +20,7 @@ pub fn orders(state: &GameState, empire: EmpireId) -> Vec<Command> {
     research(state, empire, &mut rng, &mut out);
     planets(state, empire, &mut rng, &mut out);
     border_policies(state, empire, &mut rng, &mut out);
+    redesign(state, empire, &mut out);
     settle(state, empire, &mut rng, &mut out);
     scout(state, empire, &mut rng, &mut out);
     ships(state, empire, &mut rng, &mut out);
@@ -27,6 +28,26 @@ pub fn orders(state: &GameState, empire: EmpireId) -> Vec<Command> {
     foreign_office(state, empire, &mut rng, &mut out);
     senate(state, empire, &mut rng, &mut out);
     out
+}
+
+/// New ship designs (`0x6378a0`, after the border policies): every 16th
+/// turn, order 53 for each mission the kinds of ship part learned since
+/// the last time mark (`0x637da0`), then order 33 to forget them.
+fn redesign(state: &GameState, empire: EmpireId, out: &mut Vec<Command>) {
+    let designer = state.fleet_rules.as_ref().and_then(|f| f.design.as_ref());
+    if state.turn % 16 != 0 || designer.is_none() {
+        return;
+    }
+    let Some(e) = state.empire(empire) else {
+        return;
+    };
+    if e.tech.refits.is_empty() {
+        return;
+    }
+    for mission in crate::designer::refit_missions(&e.tech.refits) {
+        out.push(Command::Redesign { mission });
+    }
+    out.push(Command::ForgetRefits);
 }
 
 /// The military's border policies (`0x6378a0` → `0x6378f0`, after the
@@ -339,7 +360,7 @@ fn ships(state: &GameState, empire: EmpireId, rng: &mut GameRng, out: &mut Vec<C
                 match it {
                     Item::Ship(d) => designs
                         .get(usize::from(d))
-                        .is_some_and(|d| !d.deleted && d.hull_size <= room),
+                        .is_some_and(|d| !d.deleted && !d.obsolete && d.hull_size <= room),
                     Item::Troop(_) => true,
                 }
             };
@@ -548,7 +569,10 @@ fn settle(state: &GameState, empire: EmpireId, rng: &mut GameRng, out: &mut Vec<
             .filter(|s| s.owner == empire && !s.gone && s.task_force.is_none())
             .filter(|s| {
                 e.designs.get(usize::from(s.design)).is_some_and(|d| {
-                    !d.deleted && d.colony_pods > 0 && d.kind == crate::fleet::HullKind::Star
+                    !d.deleted
+                        && !d.obsolete
+                        && d.colony_pods > 0
+                        && d.kind == crate::fleet::HullKind::Star
                 })
             })
             .collect()

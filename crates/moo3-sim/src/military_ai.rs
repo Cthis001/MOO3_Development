@@ -576,9 +576,12 @@ impl Plan<'_> {
             let mut entries: Vec<(u8, i64)> = MISSIONS
                 .iter()
                 .filter(|(_, ms)| {
-                    self.designs
-                        .iter()
-                        .any(|d| !d.deleted && d.kind == HullKind::Star && ms.contains(&d.mission))
+                    self.designs.iter().any(|d| {
+                        !d.deleted
+                            && !d.obsolete
+                            && d.kind == HullKind::Star
+                            && ms.contains(&d.mission)
+                    })
                 })
                 .map(|&(m, _)| (m, ratios[usize::from(m)]))
                 .collect();

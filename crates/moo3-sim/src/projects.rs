@@ -57,6 +57,9 @@ pub struct AppRule {
     /// Its `Hull_Bld+=` values above 0, each rounded, added up: how much
     /// larger the hulls the empire can build once it knows it (`0x6765f0`).
     pub hull_bld: i64,
+    /// Its row's class in `ApplicationsClasses` (`Type`, such as
+    /// `ShWepSys`).
+    pub class: String,
 }
 
 /// Add a known technology's effects to the empire's (`0x55ec90`). An `=`
@@ -64,6 +67,13 @@ pub struct AppRule {
 /// higher, unless `Modifiers.txt` says lower is better) instead of being
 /// added.
 fn learn(rules: &ResearchRules, research: &mut crate::research::Research, app: usize) {
+    // `0x55f3fa`: a ship part class goes on the list the AI's designers
+    // read (`+0x274`), here kept as the groups of missions it marks.
+    if let Some(g) = crate::designer::refit_group(&rules.applications[app].class) {
+        if !research.refits.contains(&g) {
+            research.refits.push(g);
+        }
+    }
     use crate::modifiers::Combine;
     for e in &rules.applications[app].effects {
         if e.op == Combine::Set {
@@ -770,6 +780,7 @@ mod tests {
                     cost: None,
                     min_turns: None,
                     hull_bld: 0,
+                    class: String::new(),
                 },
                 AppRule {
                     id: "Next".into(),
@@ -780,6 +791,7 @@ mod tests {
                     cost: None,
                     min_turns: None,
                     hull_bld: 0,
+                    class: String::new(),
                 },
                 AppRule {
                     id: "Far".into(),
@@ -790,6 +802,7 @@ mod tests {
                     cost: None,
                     min_turns: None,
                     hull_bld: 0,
+                    class: String::new(),
                 },
             ],
             tables: ResearchTables {

@@ -1073,6 +1073,176 @@ impl Catalog {
     }
 }
 
+/// What the ship designer builds designs from: the technologies and the
+/// combat tables their parts read.
+#[derive(Debug, Clone)]
+pub struct DesignRules {
+    pub tech: TechTree,
+    pub combat: moo3_data::rules::combat::CombatRules,
+}
+
+// The rules never hold a NaN, so they compare as a whole.
+impl PartialEq for DesignRules {
+    fn eq(&self, other: &Self) -> bool {
+        self.tech == other.tech && self.combat == other.combat
+    }
+}
+impl Eq for DesignRules {}
+
+/// The kinds of ship part whose learning makes the AI redesign
+/// (`0x637da0`), by the missions each kind marks: beam weapon parts,
+/// engines and systems, armor and shields, missile parts, fighter parts.
+const REFIT_GROUPS: [(&[&str], &[u8]); 5] = [
+    (&["ShWepMod", "WpnMntOp", "ShWepSys"], &[0, 1, 2]),
+    (
+        &["ShEngine", "ShpMItem", "ShipItem", "ShipWarp"],
+        &[0, 1, 2, 3, 4, 5, 6, 7, 8, 9],
+    ),
+    (&["ShldTech", "ArmorThk", "ArmorCls"], &[0, 1, 2, 3, 4, 5]),
+    (&["WarhdMod", "Warheads", "MslChass", "MslChOpt"], &[5, 3]),
+    (&["FtrWpMod", "FtrWeapn", "FtrChass", "FtrChOpt"], &[4]),
+];
+
+/// Which of the kinds of ship part (`REFIT_GROUPS`) a technology class
+/// is, if any.
+pub fn refit_group(class: &str) -> Option<u8> {
+    REFIT_GROUPS
+        .iter()
+        .position(|(classes, _)| classes.contains(&class))
+        .and_then(|g| u8::try_from(g).ok())
+}
+
+/// The missions to redesign for the kinds of part learned, each once, in
+/// the order they are first marked (`0x637da0`).
+pub fn refit_missions(groups: &[u8]) -> Vec<u8> {
+    let mut out: Vec<u8> = Vec::new();
+    for g in groups {
+        let Some((_, missions)) = REFIT_GROUPS.get(usize::from(*g)) else {
+            continue;
+        };
+        for m in missions.iter() {
+            if !out.contains(m) {
+                out.push(*m);
+            }
+        }
+    }
+    out
+}
+
+/// The hull rows the AI designs a mission on (`0x62b550`), first and last,
+/// counted from 0, for an empire whose largest hull is `h`; `None` for the
+/// missions designed on the smallest hull that holds them.
+pub fn hull_rows(mission: u8, h: i64) -> Option<(i64, i64)> {
+    let ceil = |a: i64, b: i64| (a + b - 1).div_euclid(b);
+    let (first, last) = match mission {
+        0 | 3 | 4 => (ceil(2 * h, 3) + 1, h),
+        1 | 5 | 6 => (ceil(h, 2), h),
+        2 => (h, h),
+        7 => (ceil(h, 4), ceil(h, 2)),
+        _ => return None,
+    };
+    Some((first - 1, last - 1))
+}
+
+/// Order 53 (`0x6380d0`, mode 2): redesign `empire`'s ships for
+/// `mission`. Its designs of that mission for starships and (but for
+/// transports) system ships are made obsolete, and new ones made on the hull
+/// rows of [`hull_rows`] (or the smallest hull that fits), for both
+/// styles; for warships (missions below 5) its bases too, on the largest
+/// hull that works. A design is added only if it passes [`check`]. The
+/// original deletes a design no ship uses and marks one in use
+/// (`0x6790d0`); here both are marked obsolete, so orders already given
+/// for them still stand and the AI picks the new ones from then on.
+pub fn redesign(
+    rules: &DesignRules,
+    missions: &[ShipMission],
+    research: &crate::research::ResearchRules,
+    weapons: &[crate::combat::WeaponRow],
+    empire: &mut crate::empire::Empire,
+    mission: u8,
+) {
+    use crate::fleet::HullKind;
+    let Some(row) = missions.get(usize::from(mission)) else {
+        return;
+    };
+    let catalog = Catalog::of_empire(&rules.tech, &rules.combat, research, &empire.tech);
+    let h = empire.tech.max_hull(research);
+    let owner = u8::try_from(empire.id.0).unwrap_or(u8::MAX);
+    let m = u32::from(mission);
+    let drop = |empire: &mut crate::empire::Empire, kind: HullKind| {
+        for d in empire.designs.iter_mut().rev() {
+            if d.mission == m && d.kind == kind {
+                d.obsolete = true;
+            }
+        }
+    };
+    let add = |empire: &mut crate::empire::Empire, d: Option<Draft>| {
+        let Some(mut d) = d else {
+            return;
+        };
+        recompute(&mut d.design);
+        if check(&d.design, &catalog) && empire.designs.len() < usize::from(u16::MAX) {
+            empire
+                .designs
+                .push(crate::fleet::Design::from_data(&d.design, weapons));
+        }
+    };
+    drop(empire, HullKind::Star);
+    if mission != 7 {
+        drop(empire, HullKind::System);
+    }
+    match hull_rows(mission, h) {
+        None => {
+            for style in [2, 1] {
+                if style == 1 && mission == 7 {
+                    continue;
+                }
+                let d = smallest_design(&catalog, row, m, style, owner, empire.designs.len());
+                add(empire, d);
+            }
+        }
+        Some((first, last)) => {
+            let has = |r: i64| {
+                let name = format!("Hull{r:02}");
+                catalog
+                    .hulls
+                    .iter()
+                    .any(|p| base_of(&p.item).is_some_and(|b| b.code.as_str().trim() == name))
+            };
+            // The catalog's hulls are the known ones in order: unknown
+            // sizes below the first row move it down.
+            let mut at = first - (0..first.max(0)).filter(|&r| !has(r)).count() as i64;
+            for r in first..=last {
+                if !has(r) {
+                    continue;
+                }
+                let hull = usize::try_from(at).ok();
+                for style in [2, 1] {
+                    if style == 1 && mission == 7 {
+                        continue;
+                    }
+                    if let Some(hull) = hull {
+                        let n = empire.designs.len();
+                        let d = auto_design(&catalog, row, m, Some(hull), Some(style), owner, n);
+                        add(empire, d);
+                    }
+                }
+                at += 1;
+            }
+        }
+    }
+    if mission < 5 {
+        drop(empire, HullKind::Orbital);
+        for hull in (0..usize::try_from(h).unwrap_or(0)).rev() {
+            let n = empire.designs.len();
+            if let Some(d) = auto_design(&catalog, row, m, Some(hull), Some(0), owner, n) {
+                add(empire, Some(d));
+                break;
+            }
+        }
+    }
+}
+
 /// The base fields of any part.
 pub fn base_of(item: &Item) -> Option<&ItemBase> {
     Some(match item {
@@ -2495,6 +2665,34 @@ mod tests {
         assert_eq!(f.weapon.tags, [tag("TAPod")]);
         assert_eq!((f.standard.amount, f.standard.base.value), (n(24), n(24)));
         assert_eq!(f.standard.count, 4);
+    }
+
+    #[test]
+    fn learned_parts_mark_missions_once() {
+        let g = |c| refit_group(c).unwrap();
+        assert_eq!(refit_group("Achieve"), None);
+        // Missile parts mark 5 then 3; beam parts then add 0 to 2 only.
+        assert_eq!(
+            refit_missions(&[g("Warheads"), g("ShWepSys")]),
+            [5, 3, 0, 1, 2]
+        );
+        assert_eq!(
+            refit_missions(&[g("ArmorCls"), g("FtrChass")]),
+            [0, 1, 2, 3, 4, 5]
+        );
+    }
+
+    #[test]
+    fn missions_take_their_share_of_the_hulls() {
+        // With hulls up to row 6: the top third for long range, the top
+        // half for short range, the largest for planet destroyers, a
+        // quarter to a half for transports.
+        assert_eq!(hull_rows(0, 6), Some((4, 5)));
+        assert_eq!(hull_rows(1, 6), Some((2, 5)));
+        assert_eq!(hull_rows(2, 6), Some((5, 5)));
+        assert_eq!(hull_rows(7, 6), Some((1, 2)));
+        assert_eq!(hull_rows(7, 5), Some((1, 2)));
+        assert_eq!(hull_rows(8, 6), None);
     }
 
     #[test]
