@@ -205,7 +205,7 @@ struct Hud {
     /// The planet whose build list is open (star, orbit), and the design
     /// picked in it.
     build_at: Option<(usize, u8)>,
-    build_pick: Option<u16>,
+    build_pick: Option<main_screen::BuildPick>,
     /// The technology screen shows its MATRIX tab, for this school.
     tech_matrix: bool,
     tech_school: usize,
@@ -683,12 +683,12 @@ impl Hud {
                 let list = tables
                     .iter()
                     .find(|a| a.name == main_screen::BUILD_ITEMS && a.contains(q));
-                let designs = main_screen::shown_empire(state, player)
+                let picks = main_screen::shown_empire(state, player)
                     .and_then(|id| state.empire(id))
-                    .map(main_screen::buildable_designs)
+                    .map(|e| main_screen::build_picks(state, e))
                     .unwrap_or_default();
                 if let (Some(list), Some(t)) = (list, content.tables.first()) {
-                    if let Some(&d) = t.row_at(list.at[1], q[1]).and_then(|r| designs.get(r)) {
+                    if let Some(&d) = t.row_at(list.at[1], q[1]).and_then(|r| picks.get(r)) {
                         self.build_pick = Some(d);
                     }
                     return (true, None);

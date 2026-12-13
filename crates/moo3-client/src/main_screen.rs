@@ -563,6 +563,63 @@ pub const BUILD_QUEUE_SCREEN: &str = "PlanetBuildQueue";
 pub const BUILD_ITEMS: &str = "BItmsRct";
 pub const BUILD_ITEM: &str = "BQItmRct";
 
+/// Something a planet's build list offers.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum BuildPick {
+    /// One of the empire's designs, by index.
+    Design(u16),
+    /// A ground unit type (`moo3_sim::ground::unit`).
+    Troop(u8),
+}
+
+/// Ground unit types by `moo3_sim::ground::unit`, as the list names them.
+const UNIT_NAMES: [&str; moo3_sim::ground::unit::COUNT] = [
+    "Infantry",
+    "Space Marines",
+    "Mobile Infantry",
+    "Armor",
+    "Battleoids",
+    "Militia",
+    "Psyops",
+    "Commandos",
+    "Hackers",
+    "Command Center",
+    "Magazine",
+];
+
+/// What one ground unit of type `kind` costs the empire, as the order
+/// prices it (`mBuildAU`); `None` when it cannot recruit them.
+fn unit_cost(state: &GameState, e: &moo3_sim::Empire, kind: usize) -> Option<i64> {
+    let rules = state.races.as_deref()?;
+    if !moo3_sim::ground::knows_unit(&rules.research, &e.tech, kind) {
+        return None;
+    }
+    let mods = rules
+        .race(e.race)
+        .map(|i| i.modifiers(&e.effects()))
+        .unwrap_or_default();
+    let tag = moo3_sim::modifiers::Tag::new("mBuildAU");
+    moo3_sim::ground::recruit_order(&rules.research, kind, 1, mods.add(tag), mods.mul(tag))
+        .map(|i| i.cost)
+}
+
+/// Everything a planet's build list offers, in list order: the designs,
+/// then the ground units the empire can recruit.
+pub fn build_picks(state: &GameState, e: &moo3_sim::Empire) -> Vec<BuildPick> {
+    let mut out: Vec<BuildPick> = buildable_designs(e)
+        .into_iter()
+        .map(BuildPick::Design)
+        .collect();
+    for kind in 0..moo3_sim::ground::unit::COUNT {
+        if unit_cost(state, e, kind).is_some() {
+            if let Ok(k) = u8::try_from(kind) {
+                out.push(BuildPick::Troop(k));
+            }
+        }
+    }
+    out
+}
+
 /// The designs a planet can build: the empire's, less deleted and
 /// obsolete ones, by index.
 pub fn buildable_designs(e: &moo3_sim::Empire) -> Vec<u16> {
@@ -582,7 +639,7 @@ pub fn build_queue_content(
     player: Option<EmpireId>,
     star: usize,
     orbit: u8,
-    pick: Option<u16>,
+    pick: Option<BuildPick>,
     queued: &[Command],
 ) -> Option<ScreenContent> {
     let e = shown_empire(state, player).and_then(|id| state.empire(id))?;
@@ -600,31 +657,38 @@ pub fn build_queue_content(
             .map(|d| d.name.clone())
             .unwrap_or_default()
     };
+    let unit = |k: usize| UNIT_NAMES.get(k).copied().unwrap_or("Unit").to_owned();
     let mut lines: Vec<String> = planet
         .ship_queue
         .iter()
-        .filter(|i| i.building.is_none() && !i.troop)
+        .filter(|i| i.building.is_none())
         .map(|i| {
-            format!(
-                "{} x {} ({}/{})",
-                i.count,
-                name(i.design),
-                i.progress,
-                i.cost
-            )
+            let what = if i.troop {
+                unit(usize::from(i.design))
+            } else {
+                name(i.design)
+            };
+            format!("{} x {what} ({}/{})", i.count, i.progress, i.cost)
         })
         .collect();
     for c in queued {
-        if let Command::BuildShips {
-            star: s,
-            orbit: o,
-            design,
-            count,
-        } = c
-        {
-            if s.0 as usize == star && *o == orbit {
-                lines.push(format!("{count} x {} (ordered)", name(*design)));
-            }
+        let (s, o, what, count) = match c {
+            Command::BuildShips {
+                star,
+                orbit,
+                design,
+                count,
+            } => (star, orbit, name(*design), count),
+            Command::RecruitTroops {
+                star,
+                orbit,
+                kind,
+                count,
+            } => (star, orbit, unit(usize::from(*kind)), count),
+            _ => continue,
+        };
+        if s.0 as usize == star && *o == orbit {
+            lines.push(format!("{count} x {what} (ordered)"));
         }
     }
     let mut c = ScreenContent::default();
@@ -633,18 +697,26 @@ pub fn build_queue_content(
             .texts
             .insert((*k).into(), lines.get(i).cloned().unwrap_or_default());
     }
-    let mut items = Table::new(BUILD_ITEMS, &[0, 760], &["DESIGN", "COST"]);
-    for d in buildable_designs(e) {
-        let mark = if pick == Some(d) { "> " } else { "" };
-        let cost = e.designs[usize::from(d)].cost.trunc();
-        items
-            .rows
-            .push(vec![format!("{mark}{}", name(d)), cost.to_string()]);
+    let mut items = Table::new(BUILD_ITEMS, &[0, 760], &["ITEM", "COST"]);
+    let cost = |p: BuildPick| match p {
+        BuildPick::Design(d) => e.designs.get(usize::from(d)).map(|d| d.cost.trunc()),
+        BuildPick::Troop(k) => unit_cost(state, e, usize::from(k)),
+    };
+    for p in build_picks(state, e) {
+        let mark = if pick == Some(p) { "> " } else { "" };
+        let what = match p {
+            BuildPick::Design(d) => name(d),
+            BuildPick::Troop(k) => unit(usize::from(k)),
+        };
+        items.rows.push(vec![
+            format!("{mark}{what}"),
+            cost(p).unwrap_or_default().to_string(),
+        ]);
     }
     c.view.texts.insert(
         "BldQCstR".into(),
-        pick.and_then(|d| e.designs.get(usize::from(d)))
-            .map(|d| format!("Cost: {} AU", d.cost.trunc()))
+        pick.and_then(cost)
+            .map(|c| format!("Cost: {c} AU"))
             .unwrap_or_default(),
     );
     c.tables.push(items);
@@ -658,14 +730,23 @@ pub fn own_planet_at(state: &GameState, star: usize, row: usize, viewer: EmpireI
     (p.owner == Some(viewer)).then_some(p.orbit)
 }
 
-/// The order BUILD ITEM gives: one ship of the picked design at the
-/// planet (order 61).
-pub fn build_order(star: usize, orbit: u8, pick: Option<u16>) -> Option<Command> {
-    Some(Command::BuildShips {
-        star: moo3_core::StarId(u32::try_from(star).ok()?),
-        orbit,
-        design: pick?,
-        count: 1,
+/// The order BUILD ITEM gives: one ship of the picked design, or one
+/// ground unit of the picked type, at the planet (order 61).
+pub fn build_order(star: usize, orbit: u8, pick: Option<BuildPick>) -> Option<Command> {
+    let star = moo3_core::StarId(u32::try_from(star).ok()?);
+    Some(match pick? {
+        BuildPick::Design(design) => Command::BuildShips {
+            star,
+            orbit,
+            design,
+            count: 1,
+        },
+        BuildPick::Troop(kind) => Command::RecruitTroops {
+            star,
+            orbit,
+            kind,
+            count: 1,
+        },
     })
 }
 
@@ -2125,10 +2206,12 @@ mod tests {
         let row = planets.iter().position(|p| p.owner == Some(me)).unwrap();
         let orbit = own_planet_at(&state, home, row, me).unwrap();
         assert_eq!(own_planet_at(&state, home, row, EmpireId(2)), None);
+        let picks = build_picks(&state, &state.empires[1]);
         let designs = buildable_designs(&state.empires[1]);
-        let pick = designs[0];
+        assert_eq!(picks[0], BuildPick::Design(designs[0]));
+        let pick = picks[0];
         let c = build_queue_content(&state, Some(me), home, orbit, Some(pick), &[]).unwrap();
-        assert_eq!(c.tables[0].rows.len(), designs.len());
+        assert_eq!(c.tables[0].rows.len(), picks.len());
         assert!(c.tables[0].rows[0][0].starts_with("> "));
         assert!(c.view.texts["BldQCstR"].starts_with("Cost: "));
         // Not our planet: no list.
@@ -2145,19 +2228,27 @@ mod tests {
         )
         .unwrap();
         assert!(c.view.texts["BldItem0"].ends_with("(ordered)"));
+        // The empire starts knowing some ground units; one goes in the
+        // same queue.
+        let troop = *picks
+            .iter()
+            .find(|p| matches!(p, BuildPick::Troop(_)))
+            .unwrap();
+        let recruit = build_order(home, orbit, Some(troop)).unwrap();
+        assert!(matches!(recruit, Command::RecruitTroops { count: 1, .. }));
         let before = state.galaxy.systems[home].as_ref().unwrap().planets[row]
             .ship_queue
             .len();
         let r = state.advance(&[moo3_sim::CommandBuffer {
             issuer: moo3_sim::Issuer::Empire(me),
             turn: state.turn,
-            commands: vec![order],
+            commands: vec![order, recruit],
         }]);
         assert!(r.rejected.is_empty(), "{:?}", r.rejected);
         let after = state.galaxy.systems[home].as_ref().unwrap().planets[row]
             .ship_queue
             .len();
-        assert_eq!(after, before + 1);
+        assert_eq!(after, before + 2);
         let c = build_queue_content(&state, Some(me), home, orbit, None, &[]).unwrap();
         assert!(!c.view.texts["BldItem0"].is_empty());
     }
