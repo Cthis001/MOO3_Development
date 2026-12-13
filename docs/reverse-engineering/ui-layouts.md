@@ -342,6 +342,24 @@ every member's votes and vote. A vote button gives `SenateVote`
 CLOSE hides the panel. The law panel, ignoring a law, proposing bills
 and the presidential ballot are not wired.
 
+## Game menu
+
+GAME MENU (`GmeMenuR`, a callback) has its list inside it: `GMenuDsp`
+holds `GameMnuR`, six items of 18 a line (New Game..., Race Picks...,
+Options..., Load Game..., Save Game..., Quit Game...). The list has no
+picture of its own. Leaving asks first: `MainUI_ExitGame_Panel` ("Do you
+want to exit the game?", `EXITPROG`) or `MainUI_QuitCurrentGame_Panel`
+("Do you want to end the current game?", `QUITCURG`), each a 400x200
+`pic_errorwindow` with CANCEL (`CncelBtR`) and CONFIRM (`CnfrmBtR`).
+
+The port draws the list over everything on a dark backing. A click
+anywhere closes it, and Quit Game asks with the exit panel, since the
+port has no main menu to go back to yet. Escape with nothing open asks
+too, and a second Escape cancels. The other items do nothing yet. The
+panel's text is 16 point in a 211x59 rect and wraps to three lines in the
+port's wider font. Wrapped text too tall for its rect is now drawn
+smaller, down to 70% of its size, before any of it is cut.
+
 ## Planet information
 
 `Planet_information` fills the map area. It has Back... (`PltBackR`),
