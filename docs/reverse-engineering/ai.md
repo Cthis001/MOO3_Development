@@ -1124,6 +1124,12 @@ level of the military's build weights (`0x62cad0`).
 **In the port** (`military_ai::war_footing`, `Command::SetWarFooting`,
 tag 44, `Empire::war_footing`): as above, reading the border policies
 as they stand (this turn's own policy orders apply after). The
-oppression part gives no order, since the port keeps every empire at
-what its species expects and never changes government.
+oppression part (pass 107, `military_ai::oppression`) sends
+`SetOppression` (order 7) when the empire's oppression is not
+`min(expected, 10)`, which is what the formula always gives (the clamps
+are `0x921870` = 2, `0x921874` = 0, `0x921878` = 10). The computer never
+sends order 1 (government) or order 8 (slave oppression): the callers of
+their builders (`0x67d9e0`, `0x67d7c0`, empire slots `0x180` and
+`0x19c`) are the player's screens and other objects' slots, not the AI.
+So a computer empire keeps its starting government.
 

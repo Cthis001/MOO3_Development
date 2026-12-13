@@ -4794,3 +4794,45 @@ fn real_capital_moves_when_lost() {
     assert_eq!(s.empires[1].home, Some(moo3_core::StarId(star as u32)));
     assert_eq!(s.empires[1].capital, Some(target));
 }
+
+/// A computer empire keeps its oppression at what its species expects
+/// under its government (`0x61e300`).
+#[test]
+fn real_computer_empires_set_expected_oppression() {
+    use moo3_sim::{Command, Controller, EmpireSetup, GalaxyConfig, GameState, RaceRules};
+    let Some(install) = moo3_data::Install::from_env() else {
+        return;
+    };
+    let install = install.unwrap();
+    let g = install.rules().unwrap().game_rules().unwrap();
+    let config = GalaxyConfig {
+        star_count: 30,
+        systems: Some(std::sync::Arc::new(g.stars.clone())),
+        races: Some(RaceRules::new(&g, 2)),
+        ..GalaxyConfig::default()
+    };
+    let setups: Vec<_> = [Controller::Ai, Controller::Ai]
+        .into_iter()
+        .enumerate()
+        .map(|(i, controller)| EmpireSetup {
+            name: format!("E{i}"),
+            controller,
+            start: Default::default(),
+            race: 0,
+        })
+        .collect();
+    let mut s = GameState::with_empires(5, &config, &setups);
+    let me = s.empires[1].id;
+    let expected = s.empires[1].oppression;
+    assert!(moo3_sim::military_ai::oppression(&s, me).is_none());
+    s.empires[1].oppression = expected + 3;
+    assert_eq!(
+        moo3_sim::military_ai::oppression(&s, me),
+        Some(Command::SetOppression {
+            level: u8::try_from(expected.clamp(0, 10)).unwrap()
+        })
+    );
+    assert!(moo3_sim::ai::orders(&s, me)
+        .iter()
+        .any(|c| matches!(c, Command::SetOppression { .. })));
+}

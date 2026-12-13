@@ -600,7 +600,15 @@ positions, ranges and movement are not ported yet.
   a sheet column.
 - Ship placement (`0x5256d0`, `0x524f00`), movement
   (`tSCD_FormationManuvering`, `tSCAI_GroupMovement`) and the rest of the
-  combat AI's goals (pass 90 has the outline).
+  combat AI's goals (pass 90 has the outline). Pass 107 looked at the
+  placement: `0x5256d0` and `0x524f00` only build each task force's
+  combat object (`0xe0` bytes) and its stacks; positions are read from
+  the combat world's object map (`0x530240`, world `+0x170`, position at
+  the object's `+0x18`, a 3D vector) and each side's task forces are
+  given an approach goal there (`0x5af5b0`: speeds 90, 1200, 1800 and the
+  object's heading). The world is the 3D combat scene (`0x5301c0`), so
+  placement and movement belong with the combat view (plan 6.5); the
+  auto-resolved battle keeps one engagement distance.
 - Column-level use inside `DEATables` and the other big loaders: the loader
   names every table, but the per-column formulas are in the economy code,
   covered by plan item 2.7b.
