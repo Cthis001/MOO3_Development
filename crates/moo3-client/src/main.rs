@@ -1,6 +1,6 @@
 //! The game's window.
 //!
-//! Usage: `moo3-client [--seed N] [--stars N] [--galaxy KEY] [--install DIR] [--play] [--turns N] [--layout NAME] [--open SCREEN] [--screenshot FILE]`
+//! Usage: `moo3-client [--seed N] [--stars N] [--galaxy KEY] [--install DIR] [--play] [--turns N] [--layout NAME] [--open SCREEN] [--click X,Y[,right]] [--screenshot FILE]`
 //!
 //! Shows the galaxy map of a new game: stars, star lanes, the empires'
 //! systems (a ring in their colour) and task forces. Drag to pan, scroll
@@ -15,7 +15,10 @@
 //! example lists them), and `--layout none` none. A click on a bottom
 //! button opens its screen (so far the planets screen fills in; the rest
 //! show their frame), Escape closes it; `--open` opens one at the start,
-//! by its frame's layout name (`MainUI_PlanetsPanel_Frame`);
+//! by its frame's layout name (`MainUI_PlanetsPanel_Frame`). On the
+//! technology screen a click on a school raises its funding a step, a
+//! right click lowers it; the change goes in with the turn. `--click`
+//! clicks at a window point before `--screenshot`;
 //! `--screenshot` draws the whole galaxy to a BMP file and exits
 //! without opening a window.
 
@@ -30,7 +33,7 @@ use moo3_client::screen::{lay_out, transform, TextStyle, View};
 use moo3_client::{Assets, Camera, Image, Placed, Scene, Session};
 use moo3_core::EmpireId;
 use moo3_data::rules::galaxy::GalaxyMenu;
-use moo3_sim::{Controller, EmpireSetup, GalaxyConfig, GameState};
+use moo3_sim::{Command, Controller, EmpireSetup, GalaxyConfig, GameState};
 use winit::application::ApplicationHandler;
 use winit::event::{ElementState, MouseButton, MouseScrollDelta, WindowEvent};
 use winit::event_loop::{ActiveEventLoop, EventLoop};
@@ -38,7 +41,7 @@ use winit::keyboard::{Key, NamedKey};
 use winit::window::{Window, WindowId};
 
 const USAGE: &str =
-    "usage: moo3-client [--seed N] [--stars N] [--galaxy KEY] [--install DIR] [--play] [--turns N] [--layout NAME] [--open SCREEN] [--screenshot FILE]";
+    "usage: moo3-client [--seed N] [--stars N] [--galaxy KEY] [--install DIR] [--play] [--turns N] [--layout NAME] [--open SCREEN] [--click X,Y[,right]] [--screenshot FILE]";
 
 struct Args {
     seed: u64,
@@ -50,6 +53,8 @@ struct Args {
     screenshot: Option<String>,
     layout: Option<String>,
     open: Option<String>,
+    /// Clicks to make before the screenshot: window point, right button.
+    clicks: Vec<([f32; 2], bool)>,
 }
 
 fn parse_args() -> Result<Args, String> {
@@ -63,6 +68,7 @@ fn parse_args() -> Result<Args, String> {
         screenshot: None,
         layout: None,
         open: None,
+        clicks: Vec::new(),
     };
     let mut it = std::env::args().skip(1);
     while let Some(flag) = it.next() {
@@ -91,6 +97,19 @@ fn parse_args() -> Result<Args, String> {
             "--screenshot" => args.screenshot = Some(value("--screenshot")?),
             "--layout" => args.layout = Some(value("--layout")?),
             "--open" => args.open = Some(value("--open")?),
+            "--click" => {
+                let v = value("--click")?;
+                let mut parts = v.split(',');
+                let mut num = || -> Result<f32, String> {
+                    parts
+                        .next()
+                        .and_then(|p| p.trim().parse().ok())
+                        .ok_or_else(|| format!("--click takes X,Y[,right], not {v}"))
+                };
+                let at = [num()?, num()?];
+                let right = v.ends_with(",right");
+                args.clicks.push((at, right));
+            }
             "-h" | "--help" => {
                 println!("{USAGE}");
                 std::process::exit(0);
@@ -220,13 +239,13 @@ fn table(
     area: &moo3_client::screen::Area,
     t: &main_screen::Table,
 ) -> Vec<Placed> {
+    use main_screen::{LINE, TOP};
     use moo3_client::screen::{Align, Painter};
-    const LINE: f32 = 18.0;
     let rows = std::iter::once(&t.headings).chain(&t.rows);
     let k = painter.scale();
     let mut out = Vec::new();
     for (i, row) in rows.enumerate() {
-        let y = area.at[1] + 4.0 + LINE * i as f32;
+        let y = area.at[1] + TOP + LINE * i as f32;
         if y + LINE > area.at[1] + area.size[1] {
             break;
         }
@@ -301,20 +320,65 @@ impl Hud {
         }
     }
 
-    /// Opens or closes the screen a click at window point `p` asks for.
-    /// Returns whether the click was on the screen's controls.
-    fn click(&mut self, p: [f32; 2]) -> bool {
+    /// The open screen's layout, where it goes, and what it shows.
+    fn open_content(
+        &self,
+        state: &GameState,
+        player: Option<EmpireId>,
+        queued: &[Command],
+    ) -> Option<(
+        &moo3_data::layout::Layout,
+        [f32; 2],
+        main_screen::ScreenContent,
+    )> {
+        let frame = self.open.as_ref()?;
+        let screen = main_screen::SCREENS
+            .iter()
+            .find(|(f, _)| f.eq_ignore_ascii_case(frame))
+            .and_then(|(_, s)| self.all.get(&s.to_ascii_lowercase()))?;
+        let content = main_screen::screen_content(&screen.name, state, player, &self.names, queued);
+        Some((screen, main_screen::screen_origin(screen), content))
+    }
+
+    /// Handles a click at window point `p`: opens or closes a screen, or
+    /// gives an order from the open one. Returns whether the click was on
+    /// the screens (so the map should not take it) and any order.
+    fn click(
+        &mut self,
+        p: [f32; 2],
+        right: bool,
+        state: &GameState,
+        player: Option<EmpireId>,
+        queued: &[Command],
+    ) -> (bool, Option<Command>) {
         let Some(layout) = self.layout.as_ref().filter(|_| self.main) else {
-            return false;
+            return (false, None);
         };
+        let layout = layout.clone();
         let (scale, at) = self.fit;
         let q = [(p[0] - at[0]) / scale, (p[1] - at[1]) / scale];
+        if let Some((screen, origin, content)) = self.open_content(state, player, queued) {
+            let tables = moo3_client::screen::areas(screen, origin, &View::default());
+            for t in &content.tables {
+                let Some(area) = tables.iter().find(|a| a.name == t.rect) else {
+                    continue;
+                };
+                if !area.contains(q) {
+                    continue;
+                }
+                let row = t.row_at(area.at[1], q[1]).and_then(|r| t.clicks.get(r));
+                if let Some((left, right_order)) = row {
+                    let order = if right { right_order } else { left };
+                    return (true, Some(order.clone()));
+                }
+            }
+        }
         let view = View {
             hide: main_screen::view_hidden(),
             ..View::default()
         };
-        let areas = moo3_client::screen::areas(layout, [0.0, 0.0], &view);
-        match moo3_client::screen::hit(&areas, q) {
+        let areas = moo3_client::screen::areas(&layout, [0.0, 0.0], &view);
+        let used = match moo3_client::screen::hit(&areas, q) {
             Some(area) => {
                 if let Some(target) = &area.opens {
                     let same = self.open.as_deref() == Some(target.as_str());
@@ -324,7 +388,8 @@ impl Hud {
             }
             // Clicks inside an open screen stay there.
             None => self.open.is_some() && q[1] > main_screen::FRAME_ORIGIN[1],
-        }
+        };
+        (used, None)
     }
 
     /// The open screen's pictures, in layout coordinates.
@@ -332,6 +397,7 @@ impl Hud {
         &self,
         state: &GameState,
         player: Option<EmpireId>,
+        queued: &[Command],
         painter: &mut InstallPainter<'_>,
     ) -> Vec<Placed> {
         let mut out = Vec::new();
@@ -354,15 +420,9 @@ impl Hud {
                 painter,
             ));
         }
-        let screen = main_screen::SCREENS
-            .iter()
-            .find(|(f, _)| f.eq_ignore_ascii_case(frame))
-            .and_then(|(_, s)| self.all.get(&s.to_ascii_lowercase()));
-        let Some(screen) = screen else {
+        let Some((screen, origin, content)) = self.open_content(state, player, queued) else {
             return out;
         };
-        let content = main_screen::screen_content(&screen.name, state, player, &self.names);
-        let origin = main_screen::screen_origin(screen);
         out.extend(lay_out(screen, origin, &content.view, painter));
         let areas = moo3_client::screen::areas(screen, origin, &View::default());
         for t in &content.tables {
@@ -378,6 +438,7 @@ impl Hud {
         &mut self,
         state: &GameState,
         player: Option<EmpireId>,
+        queued: &[Command],
         window: [f32; 2],
     ) -> Vec<Placed> {
         if let (Some(layout), Some(mut assets)) = (self.layout.clone(), self.assets.take()) {
@@ -396,7 +457,7 @@ impl Hud {
             };
             let mut out = lay_out(&layout, [0.0, 0.0], &view, &mut painter);
             if self.main {
-                out.extend(self.open_screen(state, player, &mut painter));
+                out.extend(self.open_screen(state, player, queued, &mut painter));
             }
             self.assets = Some(assets);
             self.fonts = fonts;
@@ -455,6 +516,7 @@ impl App {
         let pictures = self.hud.pictures(
             &self.session.state,
             self.session.player,
+            self.session.queued(),
             self.camera.viewport,
         );
         if let Some(r) = &mut self.renderer {
@@ -537,11 +599,25 @@ impl ApplicationHandler for App {
             }
             WindowEvent::MouseInput {
                 state,
-                button: MouseButton::Left | MouseButton::Right,
+                button: button @ (MouseButton::Left | MouseButton::Right),
                 ..
             } => {
                 let pressed = state == ElementState::Pressed;
-                if pressed && self.hud.click(self.cursor) {
+                let (used, order) = if pressed {
+                    self.hud.click(
+                        self.cursor,
+                        button == MouseButton::Right,
+                        &self.session.state,
+                        self.session.player,
+                        self.session.queued(),
+                    )
+                } else {
+                    (false, None)
+                };
+                if let Some(order) = order {
+                    self.session.queue(order);
+                }
+                if used {
                     self.refresh();
                 } else {
                     self.dragging = pressed;
@@ -639,7 +715,15 @@ fn main() -> ExitCode {
         if let Some((lo, hi)) = scene.bounds {
             camera.fit(lo, hi);
         }
-        let pictures = hud.pictures(&session.state, player, camera.viewport);
+        for &(at, right) in &args.clicks {
+            // Laying out first places the screens for the click.
+            hud.pictures(&session.state, player, session.queued(), camera.viewport);
+            let (_, order) = hud.click(at, right, &session.state, player, session.queued());
+            if let Some(order) = order {
+                session.queue(order);
+            }
+        }
+        let pictures = hud.pictures(&session.state, player, session.queued(), camera.viewport);
         return match render::screenshot(&scene, &camera, &pictures)
             .and_then(|b| std::fs::write(path, b).map_err(|e| format!("{path}: {e}")))
         {

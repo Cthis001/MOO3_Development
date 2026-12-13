@@ -2,7 +2,7 @@
 //! with this game's numbers in it.
 
 use moo3_core::EmpireId;
-use moo3_sim::GameState;
+use moo3_sim::{Command, GameState};
 
 use crate::screen::View;
 
@@ -91,6 +91,40 @@ pub struct Table {
     pub columns: Vec<u16>,
     pub headings: Vec<String>,
     pub rows: Vec<Vec<String>>,
+    /// Orders a click on a row gives, by row: the left button's, then the
+    /// right's. Empty when the rows are not clickable.
+    pub clicks: Vec<(Command, Command)>,
+}
+
+/// Rows are this far apart, and start this far below the rect's top.
+pub const LINE: f32 = 18.0;
+pub const TOP: f32 = 4.0;
+
+impl Table {
+    /// The data row (not the headings) at height `y`.
+    pub fn row_at(&self, rect_top: f32, y: f32) -> Option<usize> {
+        let i = ((y - rect_top - TOP) / LINE).floor();
+        (i >= 1.0)
+            .then(|| i as usize - 1)
+            .filter(|r| *r < self.rows.len())
+    }
+}
+
+/// How far one click moves a research slider.
+pub const SLIDER_STEP: u8 = 5;
+
+/// A school's slider as it will be after this turn's queued orders.
+fn school_slider(queued: &[Command], school: &str, now: u8) -> u8 {
+    queued
+        .iter()
+        .rev()
+        .find_map(|c| match c {
+            Command::SetSchoolSlider {
+                school: s, slider, ..
+            } if s == school => Some(*slider),
+            _ => None,
+        })
+        .unwrap_or(now)
 }
 
 impl Table {
@@ -100,6 +134,7 @@ impl Table {
             columns: columns.to_vec(),
             headings: headings.iter().map(|h| (*h).to_owned()).collect(),
             rows: Vec::new(),
+            clicks: Vec::new(),
         }
     }
 }
@@ -165,6 +200,7 @@ pub fn screen_content(
     state: &GameState,
     player: Option<EmpireId>,
     names: &Names,
+    queued: &[Command],
 ) -> ScreenContent {
     let mut c = ScreenContent::default();
     let Some(id) = shown_empire(state, player) else {
@@ -203,15 +239,30 @@ pub fn screen_content(
             );
             let rules = state.races.as_ref().map(|r| &r.research);
             let mut schools =
-                Table::new("SchoolsR", &[0, 340, 500], &["SCHOOL", "FUNDING", "POINTS"]);
+                Table::new("SchoolsR", &[0, 330, 540], &["SCHOOL", "FUNDING", "POINTS"]);
             let mut fields = Table::new("RItmsRct", &[0, 620, 800], &["FIELD", "LEVEL", "%"]);
             if let Some(rules) = rules {
                 for (rule, s) in rules.schools.iter().zip(&e.tech.schools) {
+                    let to = school_slider(queued, &rule.id, s.slider);
+                    let funding = if to == s.slider {
+                        format!("{}%", s.slider)
+                    } else {
+                        format!("{}% > {to}%", s.slider)
+                    };
                     schools.rows.push(vec![
                         Names::get(&names.schools, &rule.id),
-                        format!("{}%", s.slider),
+                        funding,
                         s.allocation.to_string(),
                     ]);
+                    let set = |slider: u8| Command::SetSchoolSlider {
+                        school: rule.id.clone(),
+                        slider,
+                        raw: false,
+                    };
+                    schools.clicks.push((
+                        set(to.saturating_add(SLIDER_STEP).min(100)),
+                        set(to.saturating_sub(SLIDER_STEP)),
+                    ));
                 }
                 for (rule, f) in rules.fields.iter().zip(&e.tech.fields) {
                     let done = if f.cost > 0 {
@@ -472,19 +523,39 @@ mod tests {
             })
             .collect();
         let state = GameState::with_empires(9, &GalaxyConfig::default(), &setups);
-        let tech = screen_content("Technology_screen", &state, None, &Names::default());
+        let tech = screen_content("Technology_screen", &state, None, &Names::default(), &[]);
         let rects: Vec<_> = tech.tables.iter().map(|t| t.rect).collect();
         assert_eq!(rects, ["SchoolsR", "RItmsRct"]);
         assert!(tech.view.hide.iter().any(|h| h == "SchlFndR"));
         assert!(tech.view.texts["RPAvailR"].starts_with("TOTAL RESEARCH POINTS"));
-        let planets = screen_content("Planets_Screen", &state, None, &Names::default());
+        let planets = screen_content("Planets_Screen", &state, None, &Names::default(), &[]);
         assert_eq!(
             planets.tables[0].headings.len(),
             planets.tables[0].columns.len()
         );
-        assert!(screen_content("Nothing", &state, None, &Names::default())
-            .tables
-            .is_empty());
+        assert!(
+            screen_content("Nothing", &state, None, &Names::default(), &[])
+                .tables
+                .is_empty()
+        );
+    }
+
+    #[test]
+    fn rows_under_the_mouse_and_queued_sliders() {
+        let mut t = Table::new("R", &[0], &["A"]);
+        t.rows = vec![vec!["x".into()], vec!["y".into()]];
+        assert_eq!(t.row_at(100.0, 100.0 + TOP + 5.0), None);
+        assert_eq!(t.row_at(100.0, 100.0 + TOP + LINE + 1.0), Some(0));
+        assert_eq!(t.row_at(100.0, 100.0 + TOP + 2.0 * LINE + 1.0), Some(1));
+        assert_eq!(t.row_at(100.0, 100.0 + TOP + 3.0 * LINE + 1.0), None);
+        let set = |school: &str, slider| Command::SetSchoolSlider {
+            school: school.into(),
+            slider,
+            raw: false,
+        };
+        let q = [set("EN", 30), set("BS", 10), set("EN", 35)];
+        assert_eq!(school_slider(&q, "EN", 17), 35);
+        assert_eq!(school_slider(&q, "MC", 17), 17);
     }
 
     #[test]
