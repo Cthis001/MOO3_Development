@@ -47,8 +47,8 @@ always class 7.
 
 For a race on a planet:
 
-1. The class drops by an empire value (empire slot `0x358`, probably
-   habitability technology), but never below 1. So **Paradise is treated
+1. The class drops by the empire's `TFormRin` level (empire slot
+   `0x358`; see [`terraforming.md`](terraforming.md)), but never below 1. So **Paradise is treated
    as Sweet Spot** for limits.
 2. For each region:
    `v = MaxPop modifiers + PopCapSize[regions]`, then the lifestyle bonus
@@ -146,7 +146,7 @@ and mineral food needs that were met.
 
 - The galaxy-wide home-system choice and swap, once the region evaluation
   (`0x6c1ea0`) can be ported with the DEA formulas.
-- The empire's class shift (empire slot `0x358`). The modifiers are read
+- The modifiers are read
   from the race's own list and its known technologies' effects: `MaxPop`
   and `MnMaxPop` (the floor's tag; written `MinMaxPop` above) as add sums,
   `mPopGrow` or `StrvRate` as multipliers and add sums. Government

@@ -4407,3 +4407,85 @@ fn real_bombardment_knocks_down_buildings() {
     assert_eq!(count(home) + destroyed as usize, before);
     eprintln!("bombardment destroyed {destroyed} of {before}");
 }
+
+/// With the terraforming technologies known, a homeworld whose climate is
+/// set further from its race's ideal is moved back toward it by its
+/// spending, a little each turn.
+#[test]
+fn real_terraforming_moves_a_planets_climate() {
+    use moo3_sim::{Controller, EmpireSetup, FleetRules, GalaxyConfig, GameState, RaceRules};
+    let Some(install) = moo3_data::Install::from_env() else {
+        eprintln!("skipped: set MOO3_INSTALL_DIR to a Master of Orion 3 install to run");
+        return;
+    };
+    let install = install.unwrap();
+    let g = install.rules().unwrap().game_rules().unwrap();
+    let designs = install.ship_designs().unwrap();
+    let races = RaceRules::new(&g, 2);
+    let config = GalaxyConfig {
+        star_count: 40,
+        systems: Some(std::sync::Arc::new(g.stars.clone())),
+        races: Some(races.clone()),
+        fleet: Some(std::sync::Arc::new(FleetRules::new(&g, &designs))),
+        ..GalaxyConfig::default()
+    };
+    let setups: Vec<_> = (0..2)
+        .map(|i| EmpireSetup {
+            name: format!("E{i}"),
+            controller: Controller::Ai,
+            start: moo3_sim::StartPreference::Inner,
+            race: i,
+        })
+        .collect();
+    let mut s = GameState::with_empires(5, &config, &setups);
+    let mut rng = moo3_core::GameRng::new(3);
+    let rings = moo3_sim::terraform::tags::RINGS;
+    for e in &mut s.empires {
+        for (i, a) in races.research.applications.iter().enumerate() {
+            if a.effects.iter().any(|m| m.tag == rings) {
+                moo3_sim::projects::know(&races.research, &mut e.tech, i, &mut rng);
+            }
+        }
+    }
+    // Move the first empire's homeworld 30 points hotter.
+    let home = s.empires[0].home.unwrap();
+    let owner = Some(moo3_core::EmpireId(0));
+    fn planet(
+        s: &mut GameState,
+        home: moo3_core::StarId,
+        owner: Option<moo3_core::EmpireId>,
+    ) -> &mut moo3_sim::system::Planet {
+        s.galaxy.systems[home.0 as usize]
+            .as_mut()
+            .unwrap()
+            .planets
+            .iter_mut()
+            .find(|p| p.owner == owner)
+            .unwrap()
+    }
+    let before = {
+        let p = planet(&mut s, home, owner);
+        p.body.temperature_index = p.body.temperature_index.saturating_add(30);
+        p.body.temperature_index
+    };
+    let mut temps = Vec::new();
+    for _ in 0..10 {
+        let r = s.advance(&[]);
+        assert!(r.rejected.is_empty(), "{:?}", r.rejected);
+        let p = planet(&mut s, home, owner);
+        temps.push(moo3_sim::population::climate(&p.body)[0]);
+    }
+    eprintln!(
+        "terraformed: {:?}",
+        temps.iter().map(|t| t.to_f64()).collect::<Vec<_>>()
+    );
+    let last = *temps.last().unwrap();
+    assert!(
+        last < moo3_core::Fixed::from_int(i64::from(before)),
+        "the climate moved"
+    );
+    assert!(
+        temps.windows(2).all(|w| w[1] <= w[0]),
+        "and keeps moving toward the ideal"
+    );
+}

@@ -45,6 +45,40 @@ pub struct PopulationTables {
     /// highest `PlanetaryGravityModifier`, the first on a tie (`0x6c9c00`
     /// keeps this; `0x6ca930` reads it).
     pub preferred_gravity: Vec<u8>,
+    /// `TerraformCost`.
+    pub terraform: TerraformCost,
+}
+
+/// `TerraformCost` (`0x6c9c00` keeps it at `+0x3f8`): what moving a
+/// planet's climate costs.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TerraformCost {
+    /// `RingEquivDist`, first column: the climate distance of one price
+    /// step (8).
+    pub step: Fixed,
+    /// `RingEquivDist`, second column over 100: the share of what has been
+    /// done that upkeep costs each turn (0.05).
+    pub upkeep: Fixed,
+    /// By `TFormRin` level (rows 0 to 8): the price multiplier from one
+    /// step to the next, and the price of the first step.
+    pub levels: [(Fixed, Fixed); 9],
+}
+
+fn terraform_cost(set: &RuleSet) -> Result<TerraformCost> {
+    let cx = Ctx::new(set, HABITABILITY, "TerraformCost")?;
+    let rows = &cx.table.rows;
+    let first = rows
+        .first()
+        .ok_or_else(|| DataError::rules(cx.file, "TerraformCost has no rows"))?;
+    let mut levels = [(Fixed::ZERO, Fixed::ZERO); 9];
+    for (row, slot) in rows.iter().skip(1).zip(levels.iter_mut()) {
+        *slot = (cell(&cx, row, 0)?, cell(&cx, row, 1)?);
+    }
+    Ok(TerraformCost {
+        step: cell(&cx, first, 0)?,
+        upkeep: cell(&cx, first, 1)?.div_int(100),
+        levels,
+    })
 }
 
 fn bad(cx: &Ctx<'_>, row: &Row, got: &str) -> DataError {
@@ -117,5 +151,6 @@ pub fn load(set: &RuleSet) -> Result<PopulationTables> {
         fertility,
         growth_rate,
         preferred_gravity,
+        terraform: terraform_cost(set)?,
     })
 }
