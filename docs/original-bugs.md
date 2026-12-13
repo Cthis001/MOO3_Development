@@ -1,0 +1,39 @@
+# The original's broken behavior
+
+Some parts of Master of Orion 3 do not do what their data, their screen or
+the manual says. The rewrite keeps the original's behavior for now, so
+games play the same way. This list records each such case for fixing
+later.
+
+Each entry gives what goes wrong, where it is in `moo3.exe`, how the port
+keeps it, and where the full write-up is. Add an entry whenever a pass
+finds another one.
+
+| # | What goes wrong | Where in the original | How the port keeps it | Write-up |
+|---|---|---|---|---|
+| 1 | **The unrest budget item buys nothing.** The finance screen's unrest slider takes money, but its reduction lands on each planet's modifier list. That list is cleared at the start of aging, before any region reads it. | Budget `0x679ae0` (end of empire slot 78) writes `MdUnrest-`; empire and planet slot 49 clear the list | `moo3_sim::budget` takes the money and leaves unrest alone | [ui-layouts.md](reverse-engineering/ui-layouts.md), finance budget |
+| 2 | **Every star gets its lower-bound mass.** The mass is meant to fall between the luminosity table's lower and upper bounds, but the random term goes into the wrong variable. A random number is still drawn. Heavier stars would give larger planets, shorter lives and shorter years. | Star generation, step 6 of the star build | Kept behind a rules switch, `StarMass::LowerBound` (the default) | [star-system-generation.md](reverse-engineering/star-system-generation.md) |
+| 3 | **Armor that is worn away passes the whole hit to the hull.** When a hit is at or above the armor's points, the armor goes to zero, and then that zero is taken off the damage. | Armor step of the hit, before the hull at `0x53f6fe` | Ported as is in `moo3_sim::combat` | [combat-and-columns.md](reverse-engineering/combat-and-columns.md) |
+| 4 | **Research money wraps past 65,535 AU.** Buying research points divides a 32-bit amount shifted left by 16, so spending of 65,536 AU or more wraps. | Research purchase, `OverDriveRsch` tiers (`0x6a1490`) | Ported with the same wrap | [economy-turn.md](reverse-engineering/economy-turn.md) |
+| 5 | **Spy risk ignores casus belli and relations.** The risk sum is meant to add -3 to 3 for each band, but it compares band numbers (0 to 16) with relation values such as 170, so both always add 0. | Risk `0x689810` (spy office slot 11) | Both terms are 0 in the port | [spies.md](reverse-engineering/spies.md) |
+| 6 | **Military spending never changes unrest.** The unrest table has rows for spending over the cap and under the floor, and the under-floor row reuses the over-cap value. Nothing calls the unrest adder with those kinds, so neither applies. | Unrest adder `0x685c50`, kinds 13 to 17 (no callers) | Not applied | [government-unrest-research.md](reverse-engineering/government-unrest-research.md) |
+| 7 | **Social sect forced labourers never ease unrest.** The planet's kind 7 labourers would each take 5 unrest off, but the forced-labour lottery gives kind 7 a weight of 0. | `0x699630` (planet vtable `+0x59c`) | Not applied | [government-unrest-research.md](reverse-engineering/government-unrest-research.md), [forced-labour.md](reverse-engineering/forced-labour.md) |
+| 8 | **Sensor ranges are never read.** The planet's sensor and task force stealth exist, but no code asks for them. What an empire sees comes from where its ships and planets are. | Planet sensor slot; `tFlotilla` `+0x2c` | The map shows other empires' task forces only where you have a task force or a planet | [fog-of-war.md](reverse-engineering/fog-of-war.md) |
+| 9 | **A terraforming step moves the same amount each time.** Once one step is paid, every further whole step moves the first step's remainder `r` again, while the price goes up. | Terraforming spend loop | Ported as is | [terraforming.md](reverse-engineering/terraforming.md) |
+| 10 | **Two lane-placement checks are off.** Lanes to skip are matched by slot number instead of target star. Two segments that share an end count as crossing when their bounding boxes overlap. | Lane check `0x40ab60`, crossing test `0x745170` | Ported as is | [galaxy-generation.md](reverse-engineering/galaxy-generation.md) |
+| 11 | **Some rule cells are never read.** Cells missing from a table leave their value at 0, and rows or columns past a loop's bounds are skipped. Both happen in the shipped spreadsheets. `FLUModifiers` is never read at all. | Table loaders | Ported as is | [economy-tables.md](reverse-engineering/economy-tables.md), [forced-labour.md](reverse-engineering/forced-labour.md) |
+
+## Fixed rather than kept
+
+One original fault is corrected, because keeping it would only corrupt
+the port's own records and would not change play:
+
+* Off-road links (`0x410190`): pass 2 builds each link with the loop counter (the star count)
+  as its start. The port records the right star
+  ([galaxy-generation.md](reverse-engineering/galaxy-generation.md)).
+
+## Dead code, not a fault
+
+Code the game never runs is noted where it was found, and is not listed
+above. For example, the second growth function `0x6b6aa0` is
+unreachable ([population.md](reverse-engineering/population.md)).
