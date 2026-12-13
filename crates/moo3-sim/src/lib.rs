@@ -23,6 +23,7 @@ pub mod empire;
 pub mod events;
 pub mod fleet;
 pub mod fog;
+pub mod foreign_ai;
 pub mod galaxy;
 pub mod government;
 pub mod governor;

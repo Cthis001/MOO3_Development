@@ -121,6 +121,12 @@ pub struct DiplomacyRules {
     pub war_loss_means_war: [f64; 5],
     /// `TradeAgreementValues`: economic, then research.
     pub trade: [TradeTerms; 2],
+    /// `SenateSanctions` (`+0x8e0`, by column): for `Sanctions`,
+    /// `IncreaseSanctions`, `Embargo`, `EndTradeAgreements` and
+    /// `DissolveTreaties`, the `AskingCheck` and `LottryWt` the AI uses
+    /// against an empire the senate punishes, `Voting` then `Lottery`,
+    /// `Non-Voting` then `NVLottery`.
+    pub senate_sanctions: [[i64; 5]; 4],
 }
 
 impl Default for DiplomacyRules {
@@ -141,6 +147,7 @@ impl Default for DiplomacyRules {
             war_loss: [0.0; 7],
             war_loss_means_war: [0.0; 5],
             trade: Default::default(),
+            senate_sanctions: [[0; 5]; 4],
         }
     }
 }
@@ -237,6 +244,13 @@ fn load_foreign(set: &RuleSet, d: &mut DiplomacyRules) {
                 asking_check: cell(t, 2, row),
                 fail: modifiers(text(t, 3, row)),
             };
+        }
+    }
+    if let Some(t) = sheet.table("SenateSanctions") {
+        for (col, c) in d.senate_sanctions.iter_mut().enumerate() {
+            for (row, v) in c.iter_mut().enumerate() {
+                *v = cell(t, col, row);
+            }
         }
     }
     if let Some(t) = sheet.table("EmphasisModifiers") {

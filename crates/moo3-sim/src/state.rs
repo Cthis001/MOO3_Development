@@ -1049,7 +1049,7 @@ impl GameState {
     }
 
     /// What diplomacy reads about an empire.
-    fn party(&self, rules: &RaceRules, e: &Empire) -> crate::diplomacy::Party {
+    pub(crate) fn party(&self, rules: &RaceRules, e: &Empire) -> crate::diplomacy::Party {
         let info = rules.race(e.race);
         let species = info.as_ref().map_or(0, |i| i.race.species);
         let mods = info
