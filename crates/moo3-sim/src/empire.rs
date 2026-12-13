@@ -102,6 +102,10 @@ pub struct Empire {
     /// What the Orion Senate's laws do to it (refreshed with the
     /// leaders'; not hashed, the senate is).
     pub law_effects: Vec<crate::modifiers::Entry>,
+    /// What its government, oppression and the difficulty do to it each
+    /// turn ([`crate::government::empire_modifiers`]; not hashed, they
+    /// follow from what is).
+    pub government_effects: Vec<crate::modifiers::Entry>,
     /// What random events do to it this turn (not hashed, the events
     /// are).
     pub event_effects: Vec<crate::modifiers::Entry>,
@@ -121,6 +125,7 @@ impl Empire {
         let mut v = self.tech.effects.0.clone();
         v.extend_from_slice(&self.leader_effects);
         v.extend_from_slice(&self.law_effects);
+        v.extend_from_slice(&self.government_effects);
         v.extend_from_slice(&self.event_effects);
         v
     }

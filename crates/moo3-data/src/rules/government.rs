@@ -63,6 +63,20 @@ pub struct GovernmentTables {
     /// `UnrestEffects`: what each unrest state adds to a region's
     /// modifiers. Content, Unrest1 to Unrest3, Revolt, Subjugated.
     pub unrest_effects: Vec<Vec<Modifier>>,
+    /// `SpeciesGType`, by species family (data row position, after the
+    /// `Unicode` row): what each government does to each species' empire
+    /// each turn (`0x95a9e0`).
+    pub species_government: Vec<Vec<Vec<Modifier>>>,
+    /// `EconSettingMods` `Mods`, by war footing (empire `+0x14c`): Peace
+    /// and Prosperity, Peace through Strength, Limited War, Total War,
+    /// Holy War.
+    pub economy_settings: Vec<Vec<Modifier>>,
+    /// `AgentOppress` `Mods`, by the empire's oppression (`+0x200`), 0 to
+    /// 10.
+    pub agent_oppression: Vec<Vec<Modifier>>,
+    /// `DifficultyModifiers` `Modifiers`, by difficulty: what computer
+    /// empires get each turn. Easy, Medium, Hard, Impossible.
+    pub difficulty: Vec<Vec<Modifier>>,
 }
 
 impl GovernmentTables {
@@ -273,7 +287,38 @@ pub fn load(set: &RuleSet) -> Result<GovernmentTables> {
             .iter()
             .map(|r| effects.modifiers(r, "Modifiers"))
             .collect::<Result<_>>()?,
+        species_government: set
+            .sheet(FILE)
+            .and_then(|s| s.table("SpeciesGType"))
+            .map_or_else(Vec::new, |t| {
+                t.rows
+                    .iter()
+                    .filter(|r| r.key != "Unicode")
+                    .map(|r| (0..GOVERNMENTS).map(|g| lists(cell(r, g))).collect())
+                    .collect()
+            }),
+        economy_settings: list_column(set, "EconSettingMods", "Mods"),
+        agent_oppression: list_column(set, "AgentOppress", "Mods"),
+        difficulty: list_column(set, "DifficultyModifiers", "Modifiers"),
     })
+}
+
+/// A modifier list cell; an item that does not parse is skipped
+/// (`0x418960`).
+fn lists(s: &str) -> Vec<Modifier> {
+    super::diplomacy::modifiers(s)
+}
+
+/// One modifier list column of a `GovernModifiers` table, by row; empty
+/// when the table is missing.
+fn list_column(set: &RuleSet, table: &str, column: &str) -> Vec<Vec<Modifier>> {
+    let Some(t) = set.sheet(FILE).and_then(|s| s.table(table)) else {
+        return Vec::new();
+    };
+    let Some(c) = t.column(column) else {
+        return Vec::new();
+    };
+    t.rows.iter().map(|r| lists(cell(r, c))).collect()
 }
 
 #[cfg(test)]
@@ -305,6 +350,10 @@ mod tests {
             unrest_check: vec![vec![0, 0, -1, 1], vec![50, 1, 2, 3]],
             unrest_bad: Vec::new(),
             unrest_effects: Vec::new(),
+            species_government: Vec::new(),
+            economy_settings: Vec::new(),
+            agent_oppression: Vec::new(),
+            difficulty: Vec::new(),
         };
         assert_eq!(t.tax_adjustment(0), 3);
         assert_eq!(t.tax_adjustment(5), 1);

@@ -237,6 +237,7 @@ impl GameState {
                 entourage: [None; crate::leaders::PLACES],
                 leader_effects: Vec::new(),
                 law_effects: Vec::new(),
+                government_effects: Vec::new(),
                 event_effects: Vec::new(),
                 ruler: None,
                 deputy: None,
@@ -512,6 +513,8 @@ impl GameState {
                 e.law_effects = self.senate.law_effects(&rules.senate, e.id);
                 // Then the events' (`0x6baf20`).
                 e.event_effects = crate::events::empire_effects(&self.events, e.id);
+                // Then the empire's own (slot 47).
+                e.government_effects = government_effects(rules, e);
             }
             for (star, system) in self.galaxy.systems.iter_mut().enumerate() {
                 for p in system.iter_mut().flat_map(|s| &mut s.planets) {
@@ -2506,4 +2509,22 @@ impl crate::events::Host for EventHost<'_> {
             r.population = crate::ground::bombard_population(r.population, max, strength);
         }
     }
+}
+
+/// An empire's slot-47 modifiers ([`crate::government::empire_modifiers`]).
+fn government_effects(
+    rules: &crate::homeworld::RaceRules,
+    e: &crate::empire::Empire,
+) -> Vec<crate::modifiers::Entry> {
+    let Some(info) = rules.race(e.race) else {
+        return Vec::new();
+    };
+    crate::government::empire_modifiers(
+        &rules.government,
+        info.race.species,
+        e.government,
+        e.oppression,
+        e.controller == Controller::Ai,
+        rules.difficulty,
+    )
 }
