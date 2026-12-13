@@ -284,6 +284,7 @@ pub fn screen_content(
         }
         "ForeignOffice_screen_Matrix" => foreign_office(state, e.id, &mut c.view),
         "ShipDesignScreen" => c.tables.push(design_list(e)),
+        "Personnel_Screen" => personnel(state, e, &mut c.view),
         "Planets_Screen" => {
             let mut t = Table::new(
                 "plsDSRct",
@@ -454,6 +455,59 @@ pub fn design_list(e: &moo3_sim::Empire) -> Table {
         ]);
     }
     t
+}
+
+/// The personnel screen's leader box, for the ruler: rank, race, ability,
+/// ambition, luck, clout (persuasion) and leadership style, with the
+/// personality its kind and nature give. The layout carries made-up
+/// sample values in every one of these places (a name, hobbies, an
+/// agenda, an action panel full of 5s); what the sim does not have yet
+/// is left blank or out, so no sample shows as if it were real. Leader
+/// names (`wsLeaderNames.txt`) are not ported yet.
+fn personnel(state: &GameState, e: &moo3_sim::Empire, view: &mut View) {
+    let rules = state.races.as_ref();
+    let race = rules
+        .and_then(|r| r.races.get(e.race as usize))
+        .map(|r| r.name.clone())
+        .unwrap_or_default();
+    let mut set = |k: &str, v: String| {
+        view.texts.insert(k.into(), v);
+    };
+    set("psoLNamR", String::new());
+    set("psoLRacR", race);
+    for k in ["psoLCirR", "psoLPeAR", "psoLHiAR"] {
+        set(k, String::new());
+    }
+    match &e.ruler {
+        Some(r) => {
+            let leaders = rules.map(|r| &r.leaders);
+            use moo3_data::rules::leader::{TraitRow, TRAIT_COLUMNS};
+            let row = |rows: Option<&Vec<TraitRow<TRAIT_COLUMNS>>>, i: u8| {
+                rows.and_then(|t| t.get(i as usize))
+                    .map(|t| t.name.clone())
+                    .unwrap_or_default()
+            };
+            set("psoLRnkR", "Ruler".into());
+            set("psoLAbiR", r.ability.to_string());
+            set("psoLAmbR", r.ambition.to_string());
+            set("psoLLucR", r.luck.to_string());
+            set("psoLCloR", r.persuasion.to_string());
+            set("psoLStyR", row(leaders.map(|l| &l.style), r.style));
+            let kind = row(leaders.map(|l| &l.kind), r.kind);
+            let nature = row(leaders.map(|l| &l.nature), r.nature);
+            set("psoLPltR", format!("{kind}, {nature}"));
+        }
+        None => {
+            for k in [
+                "psoLRnkR", "psoLAbiR", "psoLAmbR", "psoLLucR", "psoLCloR", "psoLStyR", "psoLPltR",
+            ] {
+                set(k, String::new());
+            }
+        }
+    }
+    // The sample leader's picture, its eye-points box and the action panel.
+    view.hide.push("psoLPicR".into());
+    view.hide.push("EUINRect@415,275".into());
 }
 
 /// How the foreign office's legend names a relation.
@@ -690,6 +744,12 @@ mod tests {
         assert_eq!(rects, ["SchoolsR", "RItmsRct"]);
         assert!(tech.view.hide.iter().any(|h| h == "SchlFndR"));
         assert!(tech.view.texts["RPAvailR"].starts_with("TOTAL RESEARCH POINTS"));
+        // No made-up sample from the layout is left showing.
+        let staff = screen_content("Personnel_Screen", &state, None, &Names::default(), &[]);
+        for k in ["psoLNamR", "psoLCirR", "psoLPeAR"] {
+            assert_eq!(staff.view.texts[k], "", "{k}");
+        }
+        assert!(staff.view.hide.iter().any(|h| h == "psoLPicR"));
         let yards = screen_content("ShipDesignScreen", &state, None, &Names::default(), &[]);
         let shown = &state.empires[shown_empire(&state, None).map_or(0, |e| e.0 as usize)];
         let live = shown.designs.iter().filter(|d| !d.deleted).count();
