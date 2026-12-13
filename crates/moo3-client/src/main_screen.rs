@@ -548,11 +548,12 @@ pub const SCREENS: &[(&str, &str)] = &[
         "MainUI_ForeignOfficePanel_Frame",
         "ForeignOffice_screen_Matrix",
     ),
-    ("MainUI_PlanetsPanel_Frame", "Planets_Screen"),
+    (PLANETS_FRAME, "Planets_Screen"),
     ("MainUI_ShipDesignPanel_Frame", "ShipDesignScreen"),
     ("MainUI_VictoryPanel_Frame", "Victory_screen"),
     (SITREP, "Sitrep_screen"),
     (BUILD_QUEUE, "PlanetBuildQueue"),
+    (PLANET_INFO, PLANET_INFO_SCREEN),
 ];
 
 /// A planet's build list (`PlanetBuildQueue`), opened from the system
@@ -873,6 +874,12 @@ pub struct Names {
     /// the game's strings.
     pub techs: std::collections::BTreeMap<String, String>,
     pub tech_keys: std::collections::BTreeMap<String, String>,
+    /// The planet screen's words for mineral ratings, biodiversity and
+    /// gravity (string lists `MINER`, `BIODV` and `PlGrv`), by the
+    /// planet's 0 to 4 rating.
+    pub mineral_ratings: Vec<String>,
+    pub biodiversity: Vec<String>,
+    pub gravity: Vec<String>,
 }
 
 impl Names {
@@ -913,6 +920,9 @@ impl Names {
         self.income_lines = list("BFINC").unwrap_or_default();
         self.expense_lines = list("BFEXP").unwrap_or_default();
         self.totals = ["BUDGINCT", "BUDGEXPT"].map(|k| strings.get(k).unwrap_or(k).to_owned());
+        self.mineral_ratings = list("MINER").unwrap_or_default();
+        self.biodiversity = list("BIODV").unwrap_or_default();
+        self.gravity = list("PlGrv").unwrap_or_default();
         // The game shows a part by its `TA…` code's string (upper case),
         // where it has one (`Hull00` is `Lancer`).
         for (key, name) in self.parts.iter_mut() {
@@ -1013,8 +1023,9 @@ pub const FRAME_SIZE: [f32; 2] = [796.0, 533.0];
 /// One line of the planets screen.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PlanetRow {
-    /// The planet's star.
+    /// The planet's star and orbit.
     pub star: usize,
+    pub orbit: u8,
     pub name: String,
     /// Tenths of millions, for sorting.
     pub people: i64,
@@ -1058,6 +1069,116 @@ fn unrest_name(state: u8) -> &'static str {
         4 => "Revolt",
         _ => "Subjugated",
     }
+}
+
+/// The frame that opens the planets screen.
+pub const PLANETS_FRAME: &str = "MainUI_PlanetsPanel_Frame";
+
+/// The planet information screen (`Planet_information`), opened from the
+/// planets screen: it has no frame, so this name stands in for one in
+/// [`SCREENS`].
+pub const PLANET_INFO: &str = "PlanetInfo";
+pub const PLANET_INFO_SCREEN: &str = "Planet_information";
+/// Its Back..., previous and next planet buttons.
+pub const PLANET_BACK: &str = "PltBackR";
+pub const PLANET_PREVIOUS: &str = "PrvPlntR";
+pub const PLANET_NEXT: &str = "NxtPlntR";
+
+/// Panels of the planet screen the port does not fill yet, and the mask
+/// over its buttons.
+const PLANET_INFO_HIDDEN: [&str; 10] = [
+    "PlntEcon", "PlntEnvr", "PlntClss", "PlntMtry", "PlntDemg", "PStrBtnR", "PStrcDst", "PlntImgR",
+    "RnmePltR", "BtnMaskR",
+];
+
+/// A rating word from one of the planet screen's lists, or the number.
+fn rating(list: &[String], n: u8) -> String {
+    list.get(usize::from(n))
+        .cloned()
+        .unwrap_or_else(|| n.to_string())
+}
+
+/// What the planet information screen shows for the viewer's planet at
+/// `orbit` of `star`: who holds it, its size and ratings, its people, and
+/// what it produced and needed last turn.
+pub fn planet_info_content(
+    state: &GameState,
+    player: Option<EmpireId>,
+    names: &Names,
+    star: usize,
+    orbit: u8,
+) -> Option<ScreenContent> {
+    let me = shown_empire(state, player)?;
+    let system = state.galaxy.systems.get(star)?.as_ref()?;
+    let (index, p) = system
+        .planets
+        .iter()
+        .enumerate()
+        .find(|(_, p)| p.orbit == orbit && p.owner == Some(me))?;
+    let mut c = ScreenContent::default();
+    c.view.hide = PLANET_INFO_HIDDEN.map(String::from).to_vec();
+    // The planet's name is the panel's title, above its lines.
+    c.view.top.push("PlntStat".into());
+    let t = &mut c.view.texts;
+    t.insert("PlntStat".into(), planet_name(state, star, index));
+    let owner = state.empire(me).map(|e| e.name.clone()).unwrap_or_default();
+    t.insert("CtrldByR#2".into(), owner);
+    let b = &p.body;
+    t.insert("NumRegnR#2".into(), format!("{} regions", b.regions.len()));
+    t.insert(
+        "MnrlRatR#2".into(),
+        rating(&names.mineral_ratings, b.minerals),
+    );
+    t.insert(
+        "BiodvrsR#2".into(),
+        rating(&names.biodiversity, b.biodiversity),
+    );
+    t.insert("GravityR#2".into(), rating(&names.gravity, b.gravity));
+    let people: f64 = b.regions.iter().map(|r| r.population.to_f64()).sum();
+    t.insert("PopulatR#2".into(), format!("{people:.1} M"));
+    for k in ["AvgFertR#2", "SYrdCapR#2", "SpecialR#2"] {
+        t.insert(k.into(), "-".into());
+    }
+    let e = &p.economy;
+    let n = |f: moo3_core::Fixed| (f.to_f64() as i64).to_string();
+    let produced = "@121,0";
+    let need = "@189,0";
+    t.insert(format!("FoodProR/EUINRect{produced}"), n(e.bio));
+    t.insert(format!("FoodProR/EUINRect{need}"), n(e.bio_food_needed));
+    t.insert(format!("MnrlProR/EUINRect{produced}"), n(e.minerals));
+    t.insert(
+        format!("MnrlProR/EUINRect{need}"),
+        n(e.mineral_food_needed + e.industry_minerals_wanted),
+    );
+    t.insert(format!("CmntProR/EUINRect{produced}"), n(e.industry));
+    t.insert(format!("RsrcPtsR/EUINRect{produced}"), n(e.research));
+    for k in ["ProdPtsR", "TestTbsR"] {
+        t.insert(format!("{k}/EUINRect{produced}"), "-".into());
+    }
+    for k in ["DEAEmplR", "PopProdR"] {
+        t.insert(format!("{k}/EUINRect@190,0"), "-".into());
+    }
+    let worst = b.regions.iter().map(|r| r.unrest_state).max().unwrap_or(0);
+    t.insert("UnrstLvR/EUINRect@190,0".into(), unrest_name(worst).into());
+    Some(c)
+}
+
+/// The viewer's planet before or after the one at `at`, in the planets
+/// screen's unsorted order, going round.
+pub fn step_planet(
+    state: &GameState,
+    empire: EmpireId,
+    at: (usize, u8),
+    back: bool,
+) -> Option<(usize, u8)> {
+    let all: Vec<(usize, u8)> = planet_rows(state, empire)
+        .iter()
+        .map(|r| (r.star, r.orbit))
+        .collect();
+    let n = all.len();
+    let i = all.iter().position(|&p| p == at)?;
+    let j = if back { (i + n - 1) % n } else { (i + 1) % n };
+    all.get(j).copied()
 }
 
 /// A number in Roman numerals, as planets are numbered within a system.
@@ -1701,7 +1822,7 @@ pub fn planets_list(
     state: &GameState,
     empire: EmpireId,
     sort: [usize; 2],
-) -> (View, Table, Vec<usize>) {
+) -> (View, Table, Vec<(usize, u8)>) {
     let mut rows = planet_rows(state, empire);
     rows.sort_by(|a, b| {
         compare_planets(a, b, sort[0]).then_with(|| compare_planets(a, b, sort[1]))
@@ -1717,7 +1838,7 @@ pub fn planets_list(
         let name = PLANET_SORTS.get(s).copied().unwrap_or_default();
         view.texts.insert((*k).into(), name.into());
     }
-    (view, t, rows.iter().map(|r| r.star).collect())
+    (view, t, rows.iter().map(|r| (r.star, r.orbit)).collect())
 }
 
 /// A sort box's next choice (`back`: the one before).
@@ -1741,6 +1862,7 @@ pub fn planet_rows(state: &GameState, empire: EmpireId) -> Vec<PlanetRow> {
             let worst = regions.iter().map(|r| r.unrest_state).max().unwrap_or(0);
             out.push(PlanetRow {
                 star,
+                orbit: p.orbit,
                 people: (people * 10.0).round() as i64,
                 unrest_state: worst,
                 name: planet_name(state, star, index),
@@ -1877,7 +1999,7 @@ mod tests {
         assert_eq!(view.texts["plsSorRP"], "Unrest");
         assert_eq!(view.texts["plsSorRS"], "Planet");
         assert_eq!(t.rows[0][5], "Revolt");
-        assert_eq!(stars, [1, 1]);
+        assert_eq!(stars.iter().map(|s| s.0).collect::<Vec<_>>(), [1, 1]);
         let (_, t, _) = planets_list(&state, me, [1, 0]);
         assert_eq!(t.rows[0][0], "Beta I");
         assert_eq!(next_planet_sort(6, false), 0);
@@ -2369,6 +2491,45 @@ mod tests {
         }]);
         assert!(r.rejected.is_empty(), "{:?}", r.rejected);
         assert!(state.fleets.task_forces.len() > before);
+    }
+
+    #[test]
+    fn the_planet_information_screen_shows_a_planet() {
+        let Some(state) = crate::orders::tests::real_game() else {
+            eprintln!("skipped: set MOO3_INSTALL_DIR to a Master of Orion 3 install to run");
+            return;
+        };
+        let me = EmpireId(1);
+        let rows = planet_rows(&state, me);
+        let at = (rows[0].star, rows[0].orbit);
+        let names = Names {
+            gravity: ["Light", "Mid", "Heavy", "Huge", "Vast"]
+                .map(String::from)
+                .to_vec(),
+            ..Names::default()
+        };
+        let c = planet_info_content(&state, Some(me), &names, at.0, at.1).unwrap();
+        let t = &c.view.texts;
+        assert_eq!(t["PlntStat"], rows[0].name);
+        assert_eq!(t["CtrldByR#2"], state.empires[1].name);
+        assert!(names.gravity.contains(&t["GravityR#2"]));
+        // No list for the mineral words: the rating's number.
+        assert!(t["MnrlRatR#2"].parse::<u8>().is_ok());
+        assert_eq!(t["UnrstLvR/EUINRect@190,0"], rows[0].unrest);
+        assert!(c.view.top.contains(&"PlntStat".to_owned()));
+        // Someone else's planet shows nothing.
+        assert!(planet_info_content(&state, Some(EmpireId(2)), &names, at.0, at.1).is_none());
+        // Stepping goes round the empire's planets.
+        let n = rows.len();
+        let mut p = at;
+        for _ in 0..n {
+            p = step_planet(&state, me, p, false).unwrap();
+        }
+        assert_eq!(p, at);
+        assert_eq!(
+            step_planet(&state, me, at, true),
+            Some((rows[n - 1].star, rows[n - 1].orbit))
+        );
     }
 
     #[test]
