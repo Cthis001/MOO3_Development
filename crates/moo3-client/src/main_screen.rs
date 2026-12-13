@@ -23,8 +23,93 @@ pub const SYSTEM_PANEL_AT: [f32; 2] = [430.0, 90.0];
 /// What the system panel shows for `star`: its name, then its planets
 /// (orbit, owner) once the viewer has explored it, then the viewer's task
 /// forces there with their ship counts.
-/// The system panel's list of planets and task forces.
+/// The system panel's list of planets and task forces, and its DEPLOY
+/// TASK FORCE button.
 pub const SYSTEM_LIST: &str = "SInfoRct";
+pub const DEPLOY: &str = "DspTFBtn";
+
+/// The viewer's free star ships at `star` (in no task force), less those
+/// a queued order already takes.
+fn free_ships(
+    state: &GameState,
+    star: usize,
+    viewer: EmpireId,
+    queued: &[Command],
+) -> Vec<moo3_core::ShipId> {
+    let Some(e) = state.empire(viewer) else {
+        return Vec::new();
+    };
+    let star_id = moo3_core::StarId(star as u32);
+    let formed = queued
+        .iter()
+        .any(|c| matches!(c, Command::FormTaskForce { star: s, .. } if *s == star_id));
+    if formed {
+        return Vec::new();
+    }
+    moo3_sim::fleet::free_ships(&state.fleets, viewer, &e.designs, star_id)
+        .into_iter()
+        .filter(|id| {
+            !queued
+                .iter()
+                .any(|c| matches!(c, Command::FormColonyTaskForce { ship } if ship == id))
+        })
+        .collect()
+}
+
+/// The order DEPLOY TASK FORCE gives for the viewer's free ships at
+/// `star`: a free colony ship becomes a colony task force on its own (as
+/// the computer's colony step does, `0x6274c0`); otherwise the ships form
+/// a task force of the first mission they can make, at the smallest size
+/// (order 55). The original asks for the mission and size in a dialog,
+/// which is not traced.
+pub fn deploy_order(
+    state: &GameState,
+    star: usize,
+    viewer: EmpireId,
+    queued: &[Command],
+) -> Option<Command> {
+    let e = state.empire(viewer)?;
+    let free = free_ships(state, star, viewer, queued);
+    let colony = free.iter().find(|id| {
+        state
+            .fleets
+            .ships
+            .get(id.0 as usize)
+            .and_then(|s| e.designs.get(usize::from(s.design)))
+            .is_some_and(|d| d.colony_pods > 0)
+    });
+    if let Some(&ship) = colony {
+        return Some(Command::FormColonyTaskForce { ship });
+    }
+    if free.is_empty() {
+        return None;
+    }
+    let rules = &state.fleet_rules.as_ref()?.task_forces;
+    let star_id = moo3_core::StarId(star as u32);
+    (0..rules.missions.len())
+        .filter_map(|m| u8::try_from(m).ok())
+        .filter(|&m| m != moo3_sim::fleet::COLONY_TASK_FORCE)
+        .find(|&m| {
+            let mut fleets = state.fleets.clone();
+            moo3_sim::fleet::form_task_force(
+                rules,
+                &mut fleets,
+                viewer,
+                &e.designs,
+                star_id,
+                m,
+                0,
+                0,
+                None,
+            )
+            .is_some()
+        })
+        .map(|mission| Command::FormTaskForce {
+            star: star_id,
+            mission,
+            size: 0,
+        })
+}
 
 /// The planet whose orbit `orbit` of `star` one of `viewer`'s task forces
 /// is sent to settle, or will be by a queued order.
@@ -136,6 +221,11 @@ pub fn system_content(
         }) {
             list.rows
                 .push(vec![tf.name.clone(), tf.rings.len().to_string()]);
+        }
+        // New ships wait here until DEPLOY TASK FORCE puts them in one.
+        let free = free_ships(state, star, v, queued).len();
+        if free > 0 {
+            list.rows.push(vec!["Free ships".into(), free.to_string()]);
         }
     }
     ScreenContent {
@@ -1845,6 +1935,69 @@ mod tests {
         assert_eq!(after, before + 1);
         let c = build_queue_content(&state, Some(me), home, orbit, None, &[]).unwrap();
         assert!(!c.view.texts["BldItem0"].is_empty());
+    }
+
+    #[test]
+    fn deploy_task_force_gathers_free_ships() {
+        use moo3_sim::{CommandBuffer, Issuer};
+        let Some(mut state) = crate::orders::tests::real_game() else {
+            eprintln!("skipped: set MOO3_INSTALL_DIR to a Master of Orion 3 install to run");
+            return;
+        };
+        let me = EmpireId(1);
+        let home = state.empires[1].home.unwrap().0 as usize;
+        // Every ship starts in a task force: nothing to deploy.
+        assert_eq!(deploy_order(&state, home, me, &[]), None);
+        // Disbanding them frees the ships at the end of the turn.
+        let mine: Vec<_> = state
+            .fleets
+            .task_forces
+            .iter()
+            .filter(|t| t.owner == me && t.active() && t.star.0 as usize == home)
+            .map(|t| t.id)
+            .collect();
+        assert!(!mine.is_empty());
+        let send = |state: &mut GameState, commands: Vec<Command>| {
+            let r = state.advance(&[CommandBuffer {
+                issuer: Issuer::Empire(me),
+                turn: state.turn,
+                commands,
+            }]);
+            assert!(r.rejected.is_empty(), "{:?}", r.rejected);
+        };
+        let disband = mine
+            .iter()
+            .map(|&t| Command::DisbandTaskForce { task_force: t })
+            .collect();
+        send(&mut state, disband);
+        let free = free_ships(&state, home, me, &[]).len();
+        assert!(free > 0);
+        let rows = system_content(&state, home, Some(me), &[]).tables[0]
+            .rows
+            .clone();
+        assert_eq!(
+            rows.last().unwrap(),
+            &["Free ships".to_owned(), free.to_string()]
+        );
+        // The colony ship goes first, on its own; then the rest form a
+        // task force; then nothing is left to deploy.
+        let first = deploy_order(&state, home, me, &[]).unwrap();
+        assert!(
+            matches!(first, Command::FormColonyTaskForce { .. }),
+            "{first:?}"
+        );
+        let queued = [first.clone()];
+        let second = deploy_order(&state, home, me, &queued);
+        assert!(second.is_some(), "the scouts form nothing");
+        let mut orders = vec![first];
+        if let Some(o) = second.clone() {
+            assert!(matches!(o, Command::FormTaskForce { size: 0, .. }), "{o:?}");
+            orders.push(o);
+        }
+        assert_eq!(deploy_order(&state, home, me, &orders), None);
+        let before = state.fleets.task_forces.len();
+        send(&mut state, orders);
+        assert!(state.fleets.task_forces.len() > before);
     }
 
     #[test]

@@ -712,6 +712,12 @@ impl Hud {
             if let Some(panel) = panel {
                 let parts =
                     moo3_client::screen::areas(panel, system_panel_origin(panel), &View::default());
+                let deploy = moo3_client::screen::hit(&parts, q)
+                    .is_some_and(|a| a.name == main_screen::DEPLOY);
+                if deploy {
+                    let order = main_screen::deploy_order(state, star.0 as usize, me, queued);
+                    return (true, order);
+                }
                 let list = parts
                     .iter()
                     .find(|a| a.name == main_screen::SYSTEM_LIST && a.contains(q));
