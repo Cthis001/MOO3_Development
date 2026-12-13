@@ -536,6 +536,13 @@ fn place_areas(
     items: &[crate::shipyard::BuildItem],
 ) {
     for item in items {
+        if let Some((tech, code)) = item.building {
+            if let Some(a) = crate::planet_buildings::rule(&rules.research, tech) {
+                let sites = area_sites(rules, info, mods, planet);
+                crate::planet_buildings::finish(a, code, planet, &rules.placement, &sites.regions);
+            }
+            continue;
+        }
         let Some(kind) = crate::economy::AreaKind::from_code(i64::from(item.design)) else {
             continue;
         };
@@ -761,6 +768,7 @@ mod tests {
                 op: Combine::Set,
                 value: Fixed::from_int(jobs),
             }],
+            building: Default::default(),
         }
     }
 

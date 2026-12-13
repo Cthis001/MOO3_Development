@@ -2052,6 +2052,7 @@ pub fn recruit_order(
         min_turns: app.min_turns.map_or(1, Fixed::trunc),
         turns: 0,
         progress: 0,
+        building: None,
     })
 }
 
