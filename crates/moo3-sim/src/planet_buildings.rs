@@ -311,6 +311,31 @@ pub(crate) fn hash(h: &mut StateHasher, ids: &[Tag]) {
     }
 }
 
+/// A region's modifier list (region slot 87, `0x6bff60`, rebuilt each
+/// turn at region `+0x70`, which every region lookup reads): `base` (the
+/// planet's and the empire's), then every value of the region's own
+/// buildings (building slot 2, working or not), then its unrest state's
+/// modifiers (`0x686580`). `None` when it adds nothing to `base`.
+pub fn region_modifiers(
+    research: &ResearchRules,
+    region: &Region,
+    base: &Modifiers,
+    state: Option<&Modifiers>,
+) -> Option<Modifiers> {
+    let state = state.filter(|m| !m.0.is_empty());
+    if region.buildings.is_empty() && state.is_none() {
+        return None;
+    }
+    let mut m = base.clone();
+    for &b in &region.buildings {
+        m.0.extend_from_slice(values(research, b));
+    }
+    if let Some(s) = state {
+        m.0.extend_from_slice(&s.0);
+    }
+    Some(m)
+}
+
 /// A building's value for `tag` as a whole number (`tBuildingBase` slot
 /// 0 with a default of 0, then `fx_to_int`).
 fn whole(rules: &ResearchRules, id: Tag, tag: &str) -> i64 {
@@ -802,5 +827,20 @@ mod tests {
         assert_eq!(reg.areas.0, [Some(AreaKind::Mine), None, None]);
         assert_eq!(reg.area_buildings[0], vec![Tag::new("Bunker")]);
         assert!(reg.area_buildings[1].is_empty());
+    }
+
+    #[test]
+    fn region_buildings_join_the_region_list() {
+        let r = rules();
+        let base = Modifiers(vec![entry("BioHaCap", Combine::Add, 1)]);
+        let mut reg = region([None; 3], 5);
+        assert!(region_modifiers(&r, &reg, &base, None).is_none());
+        let unrest = Modifiers(vec![entry("BioHaCap", Combine::Add, 10)]);
+        let m = region_modifiers(&r, &reg, &base, Some(&unrest)).unwrap();
+        assert_eq!(m.add(Tag::new("BioHaCap")), Fixed::from_int(11));
+        reg.buildings.push(Tag::new("Farm"));
+        let m = region_modifiers(&r, &reg, &base, Some(&Modifiers::default())).unwrap();
+        assert_eq!(m.add(Tag::new("BioHaCap")), Fixed::from_int(6));
+        assert_eq!(jobs(&r, &reg.buildings), Fixed::from_int(2));
     }
 }

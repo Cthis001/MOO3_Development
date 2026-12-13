@@ -504,8 +504,19 @@ slot 65 (`0x6c12c0`) removes destroyed region buildings and areas.
   plus its buildings' `Employee` values. `0x4181f0` adds the `=` (and
   `?`) entries of a tag, so `Employee=0.125` is 0.125 jobs.
 - Region buildings add their `Cost` to the region's value in the AI's
-  region score (region slot 88, `0x6bd690`). Where else their values go is
-  not found yet.
+  region score (region slot 88, `0x6bd690`).
+- **The region's list** (pass 97). Region slot 87 (`0x6bff60`) rebuilds
+  the region's own modifier list at `+0x70` each turn: the two objects at
+  `+0x50`/`+0x54` (slot 8 each), each area's slot 3 (the government
+  area's infrastructure), every value of the region's buildings
+  (building slot 2, whether working or not), then the unrest state's
+  modifiers (`0x686580`), then `0x6bd590`. Every region lookup (slot
+  `0xa4`, `0x6c0160`) reads that list before the planet's, and an area
+  lookup falls back to it, so a region building changes its whole
+  region. Region jobs (`0x6bf8a0`) count its `Employee` values too.
+  Ported as `planet_buildings::region_modifiers` (used for the region's
+  output, its area sites and its unrest) and in
+  `economy::planet_staffing`.
 
 **Homeworlds.** `0x4062d0` puts each region's starting areas in place; a
 government area (code 5) also gets an `ImpeSeat` (on a capital) and a
@@ -569,8 +580,9 @@ technology's id and the queue place). The empire must know the
 technology. A building item is a `BuildItem` with `building` set; it
 shares the queue with economy areas. Not ported: the `SystSeat` check
 (planet slot `0x44c`), the `FLUBot`/`GCResrv` items, destroying
-buildings, region buildings' effects, the working flag, the AI's
-building choices.
+buildings, the working flag, the AI's building choices (region
+buildings' effects since pass 97; destroying buildings since pass 95; the
+AI's choices since pass 93).
 
 ## Still open
 
