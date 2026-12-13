@@ -634,6 +634,50 @@ Porting them needs the planets' value to an empire (planet slots 279 and
 282), the hand-over of a planet with its regions, and items in
 `SendMessage`; they wait for the AI (5.8), which is the main user.
 
+### Pass 109: how the AI fills them (notes only)
+
+The builder's list 5 (`0x5b6070`, after the trade agreements, when
+nothing was found and the other's exchange counter `+0x12` is above two
+dice of ten) makes up to three empty messages: a gift (`0x9171bc`) when
+the other's view has flag `0x400` or the exchange counter is set
+(`0x5bce00`), a demand (`0x917138`, `0x5b7850` with kind 32) and an
+exchange (`0x9170b4`, kind 33, only below stance 3). Their interest
+(slot 6): a gift's is 0, so it is never drawn there; a demand's
+(`0x5bd2a0`) is its `LottryWt` (rules `+0x81c`) when, over the empires
+in contact with both that are at war (state 3) with both, this empire's
+summed casus belli and relation beat the other's and a roll of 1 to 100
+is below half the gap; an exchange's is the usual roll (`0x5b74e0`).
+
+The items are added in the pick (`0x6210b0`) once a message is drawn:
+
+* **Demand** (32): the other's candidate items (`0x5bcd40` with 0) go in
+  a weighted list (`0x6207e0`: items whose value to the taker, slot 5,
+  is in `(0, 0x7fffffff)`, weight slot 9); up to three are drawn
+  (`0x6209b0`) while the demand's value stays below `slot 37 × rng(1,
+  21) / 400` of the other.
+* **Exchange** (33): both sides' candidates; one item of the other's,
+  a second at 1 in 3 and a third at 1 in 3 again; then this empire's own
+  items to balance against `(gravitation[stance] + 10) / 100`. An
+  exchange with nothing asked is dropped.
+* **Gift** (31): only from the flag-`0x400` branch (a roll of 100 or
+  more): one of this empire's technologies (`0x5b9cb0`), with the
+  message's emphasis forced to `0x32`.
+
+The candidates (`0x5bcd40`) are four lists:
+
+1. Planets (`0x5b9630`): the giver's planets other than its capital,
+   with fewer than 4 (slot `0x2c4`) of something when offered; their
+   value to each side is planet slot `0x468` for the empire.
+2. Technologies (`0x5b9cb0`): those the taker does not know
+   (`0x55be00`), valued from the two empires' research costs
+   (`0x55b230`, `0x55b4b0`) times 0.3 and 0.05, doubled when the field
+   is not shared (`+0x1e8`), scaled 1, 0.9 or 0.75 by race and species
+   match, and by the taker's progress.
+3. Pronouncements (`0x5babd0`): sanctions, embargoes and tribute
+   (classes 11 to 13, 15, 4) by the relation and the power ranks.
+4. Third-party pronouncements (`0x5bb350`): kinds 6 and 7 against
+   empires both are in contact with, gated by `+0x930` to `+0x964`.
+
 ### Not ported yet
 
 Exchanges, gifts, demands and counter-offers (notes above); tribute; sanctions and embargoes; `Threat`; the AI's
