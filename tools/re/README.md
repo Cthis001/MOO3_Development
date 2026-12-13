@@ -27,7 +27,7 @@ Needs `pip install --user pefile capstone`.
 
 ## Ghidra (headless)
 
-Setup used on Clay's PC (no admin rights needed): Ghidra 12.2 unzipped to
+Setup used on cthis's PC (no admin rights needed): Ghidra 12.2 unzipped to
 `C:\Tools\ghidra_12.2_PUBLIC` and Temurin **Java 25** to `C:\Tools\jdk-25...`
 (Ghidra 12 refuses Java 21). In the Claude desktop app, AppData is
 virtualised, which breaks Ghidra's OSGi cache; `run_script.ps1` points
