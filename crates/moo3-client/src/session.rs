@@ -34,15 +34,19 @@ impl Session {
     /// Ends the turn: the player's orders go in with the turn, as they
     /// would over the network, and the computer empires play theirs.
     pub fn end_turn(&mut self) -> TurnReport {
-        let mut buffers = Vec::new();
-        if let Some(me) = self.player {
-            let mut b = CommandBuffer::new(Issuer::Empire(me), self.state.turn);
-            for c in self.queued.drain(..) {
-                b.push(c);
-            }
-            buffers.push(b);
-        }
+        let buffers: Vec<CommandBuffer> = self.take_orders().into_iter().collect();
         self.state.advance(&buffers)
+    }
+
+    /// The player's orders for this turn as they go over the network,
+    /// emptying the queue; `None` when watching.
+    pub fn take_orders(&mut self) -> Option<CommandBuffer> {
+        let me = self.player?;
+        let mut b = CommandBuffer::new(Issuer::Empire(me), self.state.turn);
+        for c in self.queued.drain(..) {
+            b.push(c);
+        }
+        Some(b)
     }
 }
 

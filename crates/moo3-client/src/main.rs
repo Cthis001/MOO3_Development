@@ -36,7 +36,7 @@ use moo3_client::screen::{lay_out, transform, TextStyle, View};
 use moo3_client::{Assets, Camera, Image, Placed, Scene, Session};
 use moo3_core::EmpireId;
 use moo3_data::rules::galaxy::GalaxyMenu;
-use moo3_sim::{Command, Controller, EmpireSetup, GalaxyConfig, GameState};
+use moo3_sim::{Command, Controller, EmpireSetup, GalaxyConfig, GameState, TurnReport};
 use winit::application::ApplicationHandler;
 use winit::event::{ElementState, MouseButton, MouseScrollDelta, WindowEvent};
 use winit::event_loop::{ActiveEventLoop, EventLoop};
@@ -44,7 +44,7 @@ use winit::keyboard::{Key, NamedKey};
 use winit::window::{Window, WindowId};
 
 const USAGE: &str =
-    "usage: moo3-client [--seed N] [--stars N] [--galaxy KEY] [--install DIR] [--play] [--turns N] [--layout NAME] [--open SCREEN] [--click X,Y[,right]] [--screenshot FILE]";
+    "usage: moo3-client [--seed N] [--stars N] [--galaxy KEY] [--install DIR] [--play] [--turns N] [--layout NAME] [--open SCREEN] [--click X,Y[,right]] [--screenshot FILE] [--host [ADDRESS:]PORT [--players N] | --join ADDRESS] [--name NAME]";
 
 struct Args {
     seed: u64,
@@ -58,6 +58,13 @@ struct Args {
     open: Option<String>,
     /// Clicks to make before the screenshot: window point, right button.
     clicks: Vec<([f32; 2], bool)>,
+    /// Host a network game on this port (or `address:port`), for this
+    /// many players in all.
+    host: Option<String>,
+    players: usize,
+    /// Join the network game at this address.
+    join: Option<String>,
+    name: String,
 }
 
 fn parse_args() -> Result<Args, String> {
@@ -72,6 +79,10 @@ fn parse_args() -> Result<Args, String> {
         layout: None,
         open: None,
         clicks: Vec::new(),
+        host: None,
+        players: 2,
+        join: None,
+        name: "Player".into(),
     };
     let mut it = std::env::args().skip(1);
     while let Some(flag) = it.next() {
@@ -98,6 +109,17 @@ fn parse_args() -> Result<Args, String> {
                     .map_err(|e| format!("--turns: {e}"))?
             }
             "--screenshot" => args.screenshot = Some(value("--screenshot")?),
+            "--host" => args.host = Some(value("--host")?),
+            "--players" => {
+                args.players = value("--players")?
+                    .parse()
+                    .map_err(|e| format!("--players: {e}"))?;
+                if !(2..=8).contains(&args.players) {
+                    return Err("--players takes 2 to 8".into());
+                }
+            }
+            "--join" => args.join = Some(value("--join")?),
+            "--name" => args.name = value("--name")?,
             "--layout" => args.layout = Some(value("--layout")?),
             "--open" => args.open = Some(value("--open")?),
             "--click" => {
@@ -120,7 +142,88 @@ fn parse_args() -> Result<Args, String> {
             other => return Err(format!("unknown argument: {other}")),
         }
     }
+    if args.host.is_some() && args.join.is_some() {
+        return Err("--host and --join cannot go together".into());
+    }
     Ok(args)
+}
+
+/// The galaxy to build: one of the original's shapes when `galaxy` names
+/// one (empty or `None` is the built-in test galaxy), with `stars` if
+/// given.
+fn game_config(
+    galaxy: Option<&str>,
+    stars: Option<u32>,
+    install: Option<&str>,
+) -> Result<GalaxyConfig, String> {
+    let mut config = match galaxy.filter(|g| !g.is_empty()) {
+        None => GalaxyConfig::default(),
+        Some(g) => original_galaxy(g, install)?,
+    };
+    if let Some(stars) = stars {
+        config.star_count = stars;
+    }
+    Ok(config)
+}
+
+/// Host or join a network game (`--host` or `--join`), wait for the
+/// start, and build the game every machine builds from it. Returns the
+/// game, this player's empire and the turns' thread.
+fn network_game(
+    args: &Args,
+    install: Option<&moo3_data::Install>,
+) -> Result<(GameState, moo3_core::EmpireId, moo3_client::net::NetTurns), String> {
+    use moo3_client::net;
+    // The same program and the same rule files, or the host refuses.
+    let rules = install
+        .and_then(|i| std::fs::read(i.spreadsheets_mob()).ok())
+        .unwrap_or_default();
+    let versions = moo3_net::Versions {
+        protocol: moo3_net::PROTOCOL,
+        build: moo3_net::build_id(concat!("moo3-client ", env!("CARGO_PKG_VERSION"))),
+        data: moo3_net::data_id([("Spreadsheets.mob", &rules[..])]),
+    };
+    let joined = match (&args.host, &args.join) {
+        (Some(at), _) => {
+            // A bare port listens on every network.
+            let at = match at.parse::<u16>() {
+                Ok(port) => format!("0.0.0.0:{port}"),
+                Err(_) => at.clone(),
+            };
+            let mut host = moo3_net::Host::bind(at.as_str(), versions)
+                .map_err(|e| format!("cannot host on {at}: {e}"))?;
+            println!(
+                "hosting on {at}: waiting for {} more player(s)",
+                args.players - 1
+            );
+            let settings = moo3_net::Settings {
+                galaxy: args.galaxy.clone().unwrap_or_default(),
+                lanes: None,
+                stars: args.stars,
+                difficulty: 2,
+            };
+            net::host_game(&mut host, settings, args.players - 1, args.seed, &mut |m| {
+                println!("{m}")
+            })?
+        }
+        (None, Some(address)) => {
+            let to = moo3_net::parse_address(address).map_err(|e| format!("{address}: {e}"))?;
+            println!("joining {to}");
+            let conn =
+                moo3_net::Connection::connect(to).map_err(|e| format!("cannot reach {to}: {e}"))?;
+            net::join_game(conn, &versions, &args.name)?
+        }
+        (None, None) => return Err("neither --host nor --join".into()),
+    };
+    let s = &joined.start.settings;
+    let config = game_config(Some(&s.galaxy), s.stars, args.install.as_deref())?;
+    let state = GameState::with_empires(joined.start.seed, &config, &joined.start.empires);
+    let me = moo3_core::EmpireId(u32::from(joined.empire));
+    println!(
+        "the game starts: you play {}",
+        state.empire(me).map_or("?", |e| e.name.as_str())
+    );
+    Ok((state, me, net::NetTurns::spawn(joined.role, joined.empire)))
 }
 
 /// A galaxy of one of the original's shapes, with its races and ships.
@@ -185,6 +288,8 @@ struct Hud {
     selected: Option<moo3_core::StarId>,
     /// Set when the TURN button was clicked; the app ends the turn.
     end_turn: bool,
+    /// A network turn is out: the waiting screen covers everything.
+    waiting: bool,
     /// The space battles the player fought last turn, its side first,
     /// shown until a click or Escape.
     combat: Vec<moo3_sim::battle::BattleRecord>,
@@ -407,6 +512,7 @@ impl Hud {
             open: None,
             selected: None,
             end_turn: false,
+            waiting: false,
             combat: Vec::new(),
             menu: false,
             confirm_exit: false,
@@ -441,13 +547,18 @@ impl Hud {
     fn end_turn(&mut self, session: &mut Session) {
         let before = session.state.clone();
         let report = session.end_turn();
+        self.turn_done(&before, session, &report);
+    }
+
+    /// What the player hears after a turn, from the state before it.
+    fn turn_done(&mut self, before: &GameState, session: &Session, report: &TurnReport) {
         self.combat = session
             .player
             .map(|me| main_screen::own_battles(&report.battles, me))
             .unwrap_or_default();
         self.sitrep = match session.player {
             Some(me) => {
-                moo3_client::sitrep::changes(&before, &session.state, &report, me, &self.names)
+                moo3_client::sitrep::changes(before, &session.state, report, me, &self.names)
             }
             None => Vec::new(),
         };
@@ -738,6 +849,9 @@ impl Hud {
         let layout = layout.clone();
         let (scale, at) = self.fit;
         let q = [(p[0] - at[0]) / scale, (p[1] - at[1]) / scale];
+        if self.waiting {
+            return (true, None);
+        }
         // The combat results close at a click.
         if !self.combat.is_empty() && !self.confirm_exit {
             self.combat.clear();
@@ -1266,6 +1380,16 @@ impl Hud {
             );
             out.extend(words);
         }
+        if self.waiting {
+            if let Some(screen) = self.all.get(&main_screen::WAITING.to_ascii_lowercase()) {
+                let mut view = View::default();
+                view.texts.insert(
+                    main_screen::WAITING_TEXT.into(),
+                    "Waiting for the other players/pto end their turn".into(),
+                );
+                out.extend(lay_out(screen, [0.0, 0.0], &view, painter));
+            }
+        }
         if self.confirm_exit {
             if let Some(panel) = self.all.get(&main_screen::EXIT_PANEL.to_ascii_lowercase()) {
                 // Its picture is see-through on the right: back it.
@@ -1622,6 +1746,8 @@ impl Hud {
 
 struct App {
     session: Session,
+    /// The turns of a network game, played on their own thread.
+    net: Option<moo3_client::net::NetTurns>,
     hud: Hud,
     camera: Camera,
     scene: Scene,
@@ -1667,6 +1793,50 @@ impl App {
         }
     }
 
+    /// End the turn: here, or over the network, where the waiting screen
+    /// shows until everyone has played it.
+    fn end_turn(&mut self) {
+        match &mut self.net {
+            Some(net) => {
+                if net.busy {
+                    return;
+                }
+                let state = self.session.state.clone();
+                if let Some(mine) = self.session.take_orders() {
+                    net.end_turn(state, mine);
+                    self.hud.waiting = true;
+                }
+            }
+            None => self.hud.end_turn(&mut self.session),
+        }
+        self.refresh();
+    }
+
+    /// A network turn's result, when it has come.
+    fn poll_net(&mut self, event_loop: &ActiveEventLoop) {
+        let Some(net) = &mut self.net else {
+            return;
+        };
+        match net.poll() {
+            Some(Ok((after, report))) => {
+                let before = std::mem::replace(&mut self.session.state, after);
+                self.hud.waiting = false;
+                self.hud.turn_done(&before, &self.session, &report);
+                self.refresh();
+            }
+            Some(Err(e)) => {
+                self.error = Some(format!("network game: {e}"));
+                event_loop.exit();
+            }
+            None if net.busy => {
+                event_loop.set_control_flow(winit::event_loop::ControlFlow::WaitUntil(
+                    std::time::Instant::now() + std::time::Duration::from_millis(50),
+                ));
+            }
+            None => event_loop.set_control_flow(winit::event_loop::ControlFlow::Wait),
+        }
+    }
+
     fn fit(&mut self) {
         if let Some((lo, hi)) = self.scene.bounds {
             self.camera.fit(lo, hi);
@@ -1690,6 +1860,10 @@ impl App {
 }
 
 impl ApplicationHandler for App {
+    fn about_to_wait(&mut self, event_loop: &ActiveEventLoop) {
+        self.poll_net(event_loop);
+    }
+
     fn resumed(&mut self, event_loop: &ActiveEventLoop) {
         if self.window.is_some() {
             return;
@@ -1766,7 +1940,7 @@ impl ApplicationHandler for App {
                 }
                 let left = button == MouseButton::Left;
                 if std::mem::take(&mut self.hud.end_turn) {
-                    self.hud.end_turn(&mut self.session);
+                    self.end_turn();
                 }
                 if self.hud.quit {
                     event_loop.exit();
@@ -1817,10 +1991,7 @@ impl ApplicationHandler for App {
             }
             WindowEvent::KeyboardInput { event, .. } if event.state == ElementState::Pressed => {
                 match event.logical_key {
-                    Key::Named(NamedKey::Enter | NamedKey::Space) => {
-                        self.hud.end_turn(&mut self.session);
-                        self.refresh();
-                    }
+                    Key::Named(NamedKey::Enter | NamedKey::Space) => self.end_turn(),
                     Key::Named(NamedKey::Home) => {
                         self.fit();
                         self.redraw();
@@ -1859,40 +2030,47 @@ fn main() -> ExitCode {
             return ExitCode::from(2);
         }
     };
-    let mut config = match &args.galaxy {
-        None => GalaxyConfig::default(),
-        Some(g) => match original_galaxy(g, args.install.as_deref()) {
+    let install = match &args.install {
+        Some(dir) => moo3_data::Install::open(dir).ok(),
+        None => moo3_data::Install::from_env().and_then(Result::ok),
+    };
+    let networked = args.host.is_some() || args.join.is_some();
+    let (state, player, net) = if networked {
+        match network_game(&args, install.as_ref()) {
+            Ok((state, me, turns)) => (state, Some(me), Some(turns)),
+            Err(e) => {
+                eprintln!("error: {e}");
+                return ExitCode::FAILURE;
+            }
+        }
+    } else {
+        let config = match game_config(args.galaxy.as_deref(), args.stars, args.install.as_deref())
+        {
             Ok(c) => c,
             Err(e) => {
                 eprintln!("error: {e}");
                 return ExitCode::FAILURE;
             }
-        },
-    };
-    if let Some(stars) = args.stars {
-        config.star_count = stars;
-    }
-    let empires: Vec<_> = (0..8)
-        .map(|i| EmpireSetup {
-            name: format!("Empire {}", i + 1),
-            controller: if i == 0 && args.play {
-                Controller::Human
-            } else {
-                Controller::Ai
-            },
-            start: Default::default(),
-            race: i as u8,
-        })
-        .collect();
-    let state = GameState::with_empires(args.seed, &config, &empires);
-    // Slot 0 is the New Orions; the first player's empire is slot 1.
-    let player = args
-        .play
-        .then(|| state.empires.get(1).map(|e| e.id))
-        .flatten();
-    let install = match &args.install {
-        Some(dir) => moo3_data::Install::open(dir).ok(),
-        None => moo3_data::Install::from_env().and_then(Result::ok),
+        };
+        let empires: Vec<_> = (0..8)
+            .map(|i| EmpireSetup {
+                name: format!("Empire {}", i + 1),
+                controller: if i == 0 && args.play {
+                    Controller::Human
+                } else {
+                    Controller::Ai
+                },
+                start: Default::default(),
+                race: i as u8,
+            })
+            .collect();
+        let state = GameState::with_empires(args.seed, &config, &empires);
+        // Slot 0 is the New Orions; the first player's empire is slot 1.
+        let player = args
+            .play
+            .then(|| state.empires.get(1).map(|e| e.id))
+            .flatten();
+        (state, player, None)
     };
     let mut hud = Hud::load(
         install.as_ref(),
@@ -1901,8 +2079,29 @@ fn main() -> ExitCode {
     );
     hud.open = args.open.clone();
     let mut session = Session::new(state, player);
+    let mut net = net;
     for _ in 0..args.turns {
-        hud.end_turn(&mut session);
+        match &mut net {
+            Some(turns) => {
+                let before = session.state.clone();
+                let Some(mine) = session.take_orders() else {
+                    break;
+                };
+                turns.end_turn(before.clone(), mine);
+                match turns.wait() {
+                    Some(Ok((after, report))) => {
+                        session.state = after;
+                        hud.turn_done(&before, &session, &report);
+                    }
+                    Some(Err(e)) => {
+                        eprintln!("error: network game: {e}");
+                        return ExitCode::FAILURE;
+                    }
+                    None => break,
+                }
+            }
+            None => hud.end_turn(&mut session),
+        }
     }
     if let Some(path) = &args.screenshot {
         let mut scene = Scene::build_for(&session.state, player);
@@ -1946,6 +2145,7 @@ fn main() -> ExitCode {
     }
     let mut app = App {
         session,
+        net,
         hud,
         camera: Camera::new([1280.0, 800.0]),
         scene: Scene::default(),

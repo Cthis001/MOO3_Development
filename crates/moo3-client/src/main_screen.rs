@@ -583,6 +583,11 @@ pub fn combat_result_content(
     c
 }
 
+/// The screen a network game shows while the other players finish their
+/// turn (`Waiting.dat`), and its one text.
+pub const WAITING: &str = "waiting";
+pub const WAITING_TEXT: &str = "waiting/@164,138";
+
 /// The GAME MENU button, its drop-down list and the list's items.
 pub const GAME_MENU: &str = "GmeMenuR";
 pub const GAME_MENU_LIST: &str = "GMenuDsp";
