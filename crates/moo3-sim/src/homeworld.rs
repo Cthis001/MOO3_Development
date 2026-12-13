@@ -605,6 +605,12 @@ pub(crate) fn produce(
         planet.budget.balance = planet.budget.balance.saturating_add(own);
         gross[slot] += planet.economy.gross_product;
     }
+    // Each empire's planets share food and minerals (empire slot 77,
+    // after every planet's turn).
+    let owners: Vec<moo3_core::EmpireId> = (0..empires.len())
+        .map(|i| moo3_core::EmpireId(i as u32))
+        .collect();
+    crate::sharing::share(systems, &owners);
     for ((i, g), e) in income.iter_mut().zip(gross).zip(empires) {
         i.taxes = empire_taxes(g, e.taxes.empire);
     }

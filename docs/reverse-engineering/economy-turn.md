@@ -410,6 +410,55 @@ player's area always goes where the score says (the original's placement
 code can name a region). An area no region takes is lost. Buildings are
 not ported.
 
+## Sharing food and minerals (pass 63)
+
+Each empire's slot 77 (`0x673a20`, in the galaxy's ageing, after every
+planet's turn) calls its `tAIEmpire` slot 18 (`0x6202f0`) twice, first with
+1 and then with 0. This runs for people's empires too. Slot 18 hands the
+call to the territory ministry's slot 19 (`0x65dcd0`).
+
+**In each system** (`tAISystem` slot 19, `0x65cb60`, over the empire's
+planets there):
+
+1. In the second pass, each planet first runs slot `0x5c8` (`0x69fda0`):
+   its stock (ledger `+0xb0`/`+0xb8`) loses the people's needs (`+0x0`,
+   `+0x8`), and its balance becomes the stock less industry's wants
+   (`+0x10`, `+0x18`).
+2. The system adds up its planets' balances.
+3. Food: each planet whose balance is below 0 needs minus that balance.
+   It takes from the other planets in order, from each with a balance
+   above 0, the smaller of that balance and what it still needs. This
+   continues until it needs nothing.
+4. Each amount goes through the system's slot `0x214` (`0x6daec0`): it is
+   divided by 10, passed to the empire's slot `0x350`, then multiplied by
+   10. The empire's slot only subtracts the amount from empire `+0x578`.
+5. The giver's slot `0x3b0` (`0x69fac0`) gives the amount if its balance
+   covers it. Otherwise it gives the whole part of a positive balance and
+   the balance becomes 0. Either way, balance and stock both drop. What it
+   gives is added to its food eaten (`+0x70`) in the first pass, or to
+   used (`+0x78`) in the second.
+6. The taker's slot `0x3ac` (`0x69fa40`) adds the amount to its stock and
+   balance. In the first pass it also adds it to its shortage (`+0x90`),
+   and a shortage above 0 is set to 0.
+7. Minerals work the same way (slots `0x3b8`, `0x3b4`; eaten `+0x80`,
+   used `+0x88`, shortage `+0x98`). The one difference: a planet counts as
+   short only when the whole part of its balance is below 0.
+8. If the system's food or mineral total was not 0 and the system is not
+   blockaded (system `+0x8c`), each of its planets with a balance not 0
+   joins an empire-wide list.
+
+**Across the empire** (the rest of `0x65dcd0`): the planets on the list
+share food, then minerals, the same way. The amount is not divided and
+multiplied by 10 here, and a short mineral balance is any balance below 0.
+
+Growth (planet slot 44) reads the met share as `(needed + shortage) /
+needed`, so food that arrives in the first pass feeds people.
+
+**Ported** in `crates/moo3-sim/src/sharing.rs`, at the end of the
+economy step, for every empire. Not ported: blockades (the port has none)
+and the territory's second list (`+0x58`). Growth's food share now reads
+the shortage.
+
 ## Still open
 
 - What changes region slot 10, region slot 47's pollution share and the

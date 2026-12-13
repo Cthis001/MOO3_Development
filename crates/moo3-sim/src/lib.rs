@@ -35,6 +35,7 @@ pub mod population;
 pub mod projects;
 pub mod research;
 pub mod senate;
+pub mod sharing;
 pub mod shipyard;
 pub mod spending;
 pub mod spies;
