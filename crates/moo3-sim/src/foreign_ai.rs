@@ -524,23 +524,28 @@ impl View<'_> {
 /// The original's plain weighted list (`0x620ff0`: `0x4201c0` mode 0, no
 /// thresholds, `0x420760`): one roll in `[0, total)`, the entries walked
 /// last to first.
-fn draw(list: &[Entry], rng: &mut GameRng) -> Option<Entry> {
+pub(crate) fn plain_draw<T: Copy>(list: &[(T, i64)], rng: &mut GameRng) -> Option<T> {
     let total: i64 = list.iter().map(|e| e.1.max(0)).sum();
     if total <= 0 {
         return None;
     }
     let roll = rng.range_i64(0, total);
     let mut acc = 0;
-    for &e in list.iter().rev() {
-        if e.1 <= 0 {
+    for &(t, w) in list.iter().rev() {
+        if w <= 0 {
             continue;
         }
-        acc += e.1;
+        acc += w;
         if roll < acc {
-            return Some(e);
+            return Some(t);
         }
     }
     None
+}
+
+fn draw(list: &[Entry], rng: &mut GameRng) -> Option<Entry> {
+    let entries: Vec<(Entry, i64)> = list.iter().map(|&e| (e, e.1)).collect();
+    plain_draw(&entries, rng)
 }
 
 /// `0x6210b0`: the message `me` sends `other` this turn, if any. The New

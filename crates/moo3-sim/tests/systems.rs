@@ -2937,11 +2937,13 @@ fn real_computer_empires_in_the_senate() {
         .collect();
     let mut s = GameState::with_empires(11, &config, &setups);
     let (mut seconds, mut votes, mut ballots, mut laws) = (0, 0, 0, 0);
+    let mut proposals = std::collections::BTreeMap::new();
     for _ in 0..45 {
         let r = s.advance(&[]);
         assert!(r.rejected.is_empty(), "{:?}", r.rejected);
         for (_, c) in &r.applied {
             match c {
+                Command::SenatePropose { kind, .. } => *proposals.entry(*kind).or_insert(0) += 1,
                 Command::SenateSecond { .. } => seconds += 1,
                 Command::SenateVote { .. } => votes += 1,
                 Command::SenateBallot { .. } => ballots += 1,
@@ -2954,6 +2956,8 @@ fn real_computer_empires_in_the_senate() {
     assert!(votes > 0, "nobody voted");
     assert!(laws > 0, "no law passed");
     assert!(ballots > 0, "no ballot in the election");
+    eprintln!("proposals by kind: {proposals:?}");
+    assert!(!proposals.is_empty(), "nobody proposed anything");
 }
 
 /// On real data computer empires that have met send each other

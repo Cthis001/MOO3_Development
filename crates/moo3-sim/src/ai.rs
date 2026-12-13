@@ -22,15 +22,20 @@ pub fn orders(state: &GameState, empire: EmpireId) -> Vec<Command> {
     settle(state, empire, &mut rng, &mut out);
     scout(state, empire, &mut rng, &mut out);
     ships(state, empire, &mut rng, &mut out);
-    messages(state, empire, &mut rng, &mut out);
+    foreign_office(state, empire, &mut rng, &mut out);
     senate(state, empire, &mut rng, &mut out);
     out
 }
 
-/// The foreign office's messages (`0x620620` asks `0x6210b0` about every
-/// empire it is in contact with, lowest id first; see `diplomacy.md`,
-/// "The AI's messages"): at most one message to each.
-fn messages(state: &GameState, empire: EmpireId, rng: &mut GameRng, out: &mut Vec<Command>) {
+/// The foreign office's turn (`0x620620`; see `diplomacy.md`, "Pass 69",
+/// and `senate.md`, "The AI in the senate"). A member first draws whether
+/// it puts a proposal forward this turn (`0x5c0d00`). Then for every
+/// empire, lowest id first: for itself, lifting its own punishments; for
+/// each empire it is in contact with, at most one message (`0x6210b0`)
+/// and the proposals that follow from it. One proposal is drawn from
+/// those (`0x622180`).
+fn foreign_office(state: &GameState, empire: EmpireId, rng: &mut GameRng, out: &mut Vec<Command>) {
+    use crate::senate_ai as sa;
     let Some(rules) = state.races.as_ref() else {
         return;
     };
@@ -38,32 +43,73 @@ fn messages(state: &GameState, empire: EmpireId, rng: &mut GameRng, out: &mut Ve
         return;
     };
     let me = state.party(rules, me);
+    let parties: Vec<crate::diplomacy::Party> = state
+        .empires
+        .iter()
+        .map(|e| state.party(rules, e))
+        .collect();
+    let seated: Vec<(EmpireId, usize)> = parties.iter().map(|p| (p.id, p.species)).collect();
+    let new_orions = state.empire(crate::empire::NEW_ORIONS).is_some();
+    let may = sa::may_propose(&state.senate, &me, &seated, new_orions, rng);
     let view = crate::foreign_ai::View {
         rules: &rules.diplomacy,
         diplomacy: &state.diplomacy,
         senate: &state.senate,
         ranks: &state.events.ranks,
     };
-    let mut others: Vec<EmpireId> = state
-        .diplomacy
-        .relations
-        .iter()
-        .filter(|r| r.contact > 0)
-        .filter_map(|r| r.other(empire))
-        .collect();
-    others.sort_by_key(|e| e.0);
-    for to in others {
-        let Some(other) = state.empire(to).filter(|e| e.alive) else {
+    let senate_view = sa::View {
+        diplomacy: &state.diplomacy,
+        power: &state.events.power,
+        ranks: &state.events.ranks,
+    };
+    let mut candidates = Vec::new();
+    for id in 0..32u32 {
+        let to = EmpireId(id);
+        if to == empire {
+            if may {
+                sa::lift(&senate_view, &state.senate, empire, empire, &mut candidates);
+            }
+            continue;
+        }
+        if !state
+            .diplomacy
+            .relation(empire, to)
+            .is_some_and(|r| r.contact > 0)
+        {
+            continue;
+        }
+        let Some(other) = parties
+            .iter()
+            .find(|p| p.id == to)
+            .filter(|_| state.empire(to).is_some_and(|e| e.alive))
+        else {
             continue;
         };
-        let other = state.party(rules, other);
-        if let Some(c) = crate::foreign_ai::choose(&view, &me, &other, rng) {
+        let sent = crate::foreign_ai::choose(&view, &me, other, rng);
+        if let Some(c) = sent {
             out.push(Command::SendMessage {
                 to,
                 kind: c.kind,
                 emphasis: c.emphasis,
                 justified: c.justified,
             });
+        }
+        if may {
+            sa::about(
+                &senate_view,
+                &state.senate,
+                &rules.senate,
+                &me,
+                other,
+                sent.map(|c| c.kind),
+                rng,
+                &mut candidates,
+            );
+        }
+    }
+    if may {
+        if let Some((kind, target)) = sa::pick(&candidates, rng) {
+            out.push(Command::SenatePropose { kind, target });
         }
     }
 }
@@ -72,9 +118,8 @@ fn messages(state: &GameState, empire: EmpireId, rng: &mut GameRng, out: &mut Ve
 /// ministries by `0x6202b0`; see `senate.md`, "The AI in the senate"):
 /// a member seconds at most one bill (`0x622210`), then votes on every
 /// bill it has not voted on, or during an election casts its ballot
-/// (`0x622840`). Proposals (`0x621a70` to `0x622180`) are not ported:
-/// they hang on the foreign office's view of each relation
-/// (`0x6210b0`), which comes with its diplomacy messages.
+/// (`0x622840`). Its proposals come before, with its messages
+/// ([`foreign_office`]).
 fn senate(state: &GameState, empire: EmpireId, rng: &mut GameRng, out: &mut Vec<Command>) {
     use crate::senate::{self as s, BillId};
     let seat = state.senate.seat(empire);

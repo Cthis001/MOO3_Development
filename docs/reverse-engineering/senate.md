@@ -213,9 +213,9 @@ office's senate step (`0x6202b0` calls `0x620620`). In order:
    commendation, a condemnation, a punishment, or lifting one
    (`0x621a70` to `0x6220a0`), and membership for an empire without a
    seat (`0x621de0`, `OSMembLB`); one is drawn (`0x622180`). The view
-   and its messages are ported (pass 69, `diplomacy.md`); the proposals
-   are not yet. The loop runs `0x6210b0` whether or not proposals are
-   allowed.
+   and its messages are ported (pass 69, `diplomacy.md`), the proposals
+   in pass 70 (below). The loop runs `0x6210b0` whether or not
+   proposals are allowed.
 2. **Seconds** (`0x622210`), with a seat above 0. Every bill at stage 1
    that the empire did not propose and wants goes into a weighted list
    (`0x4201c0` mode 0, squared, `"0.2"` of the average) at weight 10,
@@ -266,3 +266,57 @@ count, and a member with a vote above 0 is not asked again.
 ballots as above, from the empire's AI stream. The vote order now
 carries the vote (`vote` 1 abstain, 2 against, 3 for). Proposals are not
 ported.
+
+## The AI's proposals (pass 70)
+
+`0x620620` builds one list for the turn (`0x4201c0` mode 0, squared,
+`"0.2"` of the average, the same as the seconds) and walks the empire
+ids 0 to 31.
+
+**Whether to propose** (`0x5c0d00`, drawn first, only with a seat above
+0): a plain list of yes at (20 + `OSMayILB` added) x `OSMayILB`
+multiplied, rounded down, against no at 100 when the New Orions exist
+and the empire is not them, plus 2 for every member (seats 1 and 2,
+`0x5c0cc0(1)`), 1 for every observer (`0x5c0c60(0)`), and 1 for every
+seated empire whose empire slot 93 (`+0x80`, the species family) is 0.
+
+**For itself:** lifting each of its own punishments (`0x621af0`).
+
+**For every other empire in contact**, after the view (`0x6210b0`) picks
+its message (`0x621a70`, by the kind sent):
+
+* `Attaboy`: a commendation (`0x621c20`) at 20, unless one about that
+  empire is pending (`0x5c1280`).
+* `Warning`, `Threat`: a condemnation (`0x621cf0`) at 20, unless one is
+  pending or a treaty other than a non-aggression pact is in force.
+* `Impose Sanctions` (6), `Increase Sanctions to Embargo` (7), `Declare
+  Embargo` (8), `End All Trade Agreements` (9), `End All Treaties` (10)
+  and `Declare War` (14): a punishment (`0x6220a0`), isolation, isolation
+  (expulsion when the empire has a seat), limited war, sanctions, an
+  embargo and total war, unless the empire is already under it, at its
+  `Punishment Lottery` weight (`0x5c5210`).
+* `End Embargo`, `Ease Embargo`, `End Sanctions`: lifting its
+  punishments (`0x621af0`).
+* Then membership (`0x621de0`) for an empire without a seat and with no
+  membership bill pending: when the proposer is the New Orions and the
+  empire is placed first or second (`0x6ba1b0`) with twice its power at
+  least theirs, or when the two are allies (`0x5be220`). The weight is a
+  roll of 1 to 20 times the proposer's `OSMembLB` multiplier, rounded
+  down, times the empire's, rounded down. The bill gives seat 1.
+
+**Lifting** (`0x621af0`): for every punishment bit the empire is under
+(`0x5c2e30`), the proposal that ends it (`0x5c1b20`; isolation and
+expulsion have none) at (punishment + 1) x 20 when it is the proposer
+itself, x 5 when they hold a treaty (x 10 a full alliance, `0x5be280`),
+0 at war, x 1 otherwise. No check for one already pending.
+
+**The draw** (`0x622180`): one entry; order `0x25` proposes it
+(`0x5c1e50`).
+
+### What the port does
+
+`senate_ai::may_propose`, `lift`, `about` and `pick`, run from the AI's
+`foreign_office` step with its messages, and `SenatePropose` orders.
+Empire slot 93 is read as the race's species family, and the place and
+power come from the last power snapshot.
+
