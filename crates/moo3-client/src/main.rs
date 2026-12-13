@@ -422,6 +422,13 @@ impl Hud {
         let q = [(p[0] - at[0]) / scale, (p[1] - at[1]) / scale];
         if let Some((screen, origin, content)) = self.open_content(state, player, queued) {
             let tables = moo3_client::screen::areas(screen, origin, &View::default());
+            // The screen's own CLOSE button.
+            let close = moo3_client::screen::hit(&tables, q)
+                .is_some_and(|a| a.label.eq_ignore_ascii_case("close"));
+            if close {
+                self.open = None;
+                return (true, None);
+            }
             for t in &content.tables {
                 let Some(area) = tables.iter().find(|a| a.name == t.rect) else {
                     continue;
