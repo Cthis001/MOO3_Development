@@ -100,13 +100,24 @@ The AI player (`0x654780`):
 The turn's last state method (`tGameStateProcessGameTurn` slot 18, after
 ground combat)
 runs `0x6549d0` for every slot that has an AI player. `0x61de70` returns
-true when the empire's capital (slot `0x154`) is still its own. Otherwise
-it scores each planet it owns that is its system's main planet: `2 ×` its
-value (slot `0x4c`), `+10` if slot `0x4b0` is false, `+` slot `0x45c` / 100,
-`- 10 ×` slot `0x2c4`, and only when the value is at least 5; the best
-one that passes slot `0x388(5)` or `0x438` becomes the capital (slot
-`0x554`). With no planet at all it returns false, and the empire dies
+true when the empire's capital (empire slot 85, `+0x84`) is still its
+own. Otherwise, over the empire's planets (slot 181's list), it scores
+each that is its system's main planet (system `+0x1c`) and has at least 5
+people (planet slot 19, the regions' populations): `2 ×` the people,
+`+10` unless planet slot 300 (`0x6a6420`) is true, `+` planet `+0x168`
+(the unrest and morale total, slot 279) `/ 100` (unsigned), `- 10 ×`
+planet `+0x14c` (slot 177). Slot 300 is false for a planet in the
+capital's system, or when planet slot `0x538` is false, or when
+`+0x168` is above 250. A planet scoring above the best so far (which
+starts at 0) is taken when it has a building of kind 5 (slot 226 counts
+them) or any region passes region slot `0x7c(0, 0, 1)` (slot 270). The
+one taken, or the first planet in the list when none is, becomes the
+capital (slot 341, `0x675c00`, which also moves the seat of government).
+With no planet at all it returns false, and the empire dies
 (`0x4ae1b0`, reason from slot `0x15c`; see `victory.md`).
+
+Not ported: the port does not use the capital after the game starts, so
+a moved capital would change nothing yet.
 
 ## The research ministry (`tAIResearch`, slot 10 `0x654ee0`)
 
