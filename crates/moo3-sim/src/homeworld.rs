@@ -158,8 +158,8 @@ impl RaceInfo<'_> {
     }
 
     /// The limit with the owner's `MaxPop` and `MnMaxPop` modifiers (the
-    /// add sums). The climate class shift (empire slot `0x358`) is not
-    /// known yet.
+    /// add sums), and the climate classes shifted by its `TFormRin` level
+    /// (empire slot `0x358`).
     pub fn limit_with(
         &self,
         tables: &PopulationTables,
@@ -174,7 +174,7 @@ impl RaceInfo<'_> {
             CapModifiers {
                 max_pop: mods.add(Tag::new("MaxPop")),
                 min_max_pop: mods.add(Tag::new("MnMaxPop")),
-                class_shift: 0,
+                class_shift: crate::terraform::level(mods),
             },
         )
     }
@@ -195,7 +195,7 @@ impl RaceInfo<'_> {
             CapModifiers {
                 max_pop: mods.add(Tag::new("MaxPop")),
                 min_max_pop: mods.add(Tag::new("MnMaxPop")),
-                class_shift: 0,
+                class_shift: crate::terraform::level(mods),
             },
         )
     }
@@ -632,6 +632,13 @@ pub(crate) fn produce(
         let level = |tag: &str| {
             usize::try_from(mods.add(crate::modifiers::Tag::new(tag)).round()).unwrap_or(0)
         };
+        let terraform = crate::terraform::Terraform::new(
+            &tables.terraform,
+            tables,
+            info.habitability,
+            &mods,
+            planet.body.regions.len(),
+        );
         let bought = crate::spending::spend(
             &mut planet.budget,
             planet.economy.gross_product,
@@ -645,8 +652,12 @@ pub(crate) fn produce(
                 military_queued: !planet.ship_queue.is_empty(),
                 planetary_queued: !planet.planet_queue.is_empty(),
                 improvements_queued: !planet.improvement_queue.is_empty(),
+                terraform_cap: terraform.to_finish(&planet.body).trunc(),
             },
         );
+        // Then terraforming (`0x69c4f6` on): upkeep, and category 4.
+        let spent = terraform.turn(&mut planet.body, bought.terraform);
+        planet.budget.balance = planet.budget.balance.saturating_sub(spent);
         income[slot].research += bought.research;
         // The improvement queue takes its points; a finished area goes to
         // the region that suits it best (AI planet slot 3, `0x651f90`).
@@ -833,6 +844,7 @@ mod tests {
                 atmosphere: 50,
                 temperature: Fixed::ZERO,
                 temperature_index: 0,
+                terraformed: None,
                 regions: vec![region(a), region(b)],
             },
             year: Fixed::ONE,

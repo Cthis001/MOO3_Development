@@ -323,9 +323,10 @@ capacity. Production and taxes come later, in aging.
 **Ported** in `crates/moo3-sim/src/spending.rs`: the planet's balance and
 income, the budget (slot 246; the fixed costs of slot 187 and the
 transfer of slot 184 are not ported, and are 0 for a new colony apart
-from pollution clean-up), the split, and the research purchase. Build
-queues, the military, category 4 and pollution clean-up spend nothing
-yet. The empire's research points are what its planets bought, at least
+from pollution clean-up), the split, and the research purchase. The build
+queues and category 4 (terraforming, capped at what finishing costs; see
+[`terraforming.md`](terraforming.md)) spend too; the military and
+pollution clean-up spend nothing yet. The empire's research points are what its planets bought, at least
 0; the empire's research share (`+0x678`, set by an order, 0 at the
 start), `0x6775a0` and `AddReseE` are not ported. The total goes to colony `+0x1d0` (ledger `+0x100`); production
 carries it into the ledger the empire sums, and the empire's research
@@ -599,6 +600,6 @@ AI's choices since pass 93).
   empire turn: slot 25 and how the treasury is spent. Tax rates are
   answered in
   [`government-unrest-research.md`](government-unrest-research.md).
-- The rest of planet spending: buildings in queue 0, the military, pollution clean-up, debt interest. The three build queues are paid (military, planetary, improvements).
+- The rest of planet spending: buildings in queue 0, the military, pollution clean-up, debt interest. The three build queues are paid (military, planetary, improvements), and category 4 pays for terraforming ([`terraforming.md`](terraforming.md), pass 100).
 - The tag scopes passed to the modifier lookup (`0x667cb0`): planet,
   empire and race sources, and which areas pass "include inactive".

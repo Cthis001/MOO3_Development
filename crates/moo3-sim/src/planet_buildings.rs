@@ -686,6 +686,7 @@ mod tests {
                 atmosphere: 50,
                 temperature: Fixed::ZERO,
                 temperature_index: 0,
+                terraformed: None,
                 regions,
             },
             year: Fixed::ONE,

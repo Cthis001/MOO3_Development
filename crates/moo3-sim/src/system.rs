@@ -86,6 +86,11 @@ pub struct Body {
     pub temperature: Fixed,
     /// 10..=100, compared with each species' `Temp_factor`.
     pub temperature_index: u8,
+    /// The climate after terraforming (planet `+0x80` and `+0x88`): the
+    /// temperature index and the atmosphere, moved toward a race's ideal.
+    /// `None` while it is still the planet's own (`temperature_index` and
+    /// `atmosphere`, which the original keeps at `+0x79` and `+0x7a`).
+    pub terraformed: Option<[Fixed; 2]>,
     /// One per size step.
     pub regions: Vec<Region>,
 }
@@ -242,6 +247,7 @@ fn roll_body(
         atmosphere,
         temperature: Fixed::ZERO,
         temperature_index: 0,
+        terraformed: None,
         regions: Vec::new(),
     };
     Some((body, factor))
@@ -491,6 +497,13 @@ impl StableHash for Body {
             self.temperature_index,
         ]);
         h.value(&self.temperature);
+        // Only a terraformed climate is hashed, so untouched planets hash
+        // as before.
+        if let Some([t, a]) = self.terraformed {
+            h.u8(1);
+            h.value(&t);
+            h.value(&a);
+        }
         h.value(&self.regions);
     }
 }
@@ -611,6 +624,7 @@ impl Planet {
             atmosphere: small(hab.atmosphere_factor + da, 255),
             temperature: kelvin_for_index(index),
             temperature_index: small(index, 255),
+            terraformed: None,
             regions: template
                 .regions
                 .iter()
@@ -665,6 +679,7 @@ impl Planet {
                 atmosphere: small(m.atmosphere, 255),
                 temperature: kelvin_for_index(m.temperature),
                 temperature_index: small(m.temperature, 255),
+                terraformed: None,
                 regions: m
                     .regions
                     .iter()

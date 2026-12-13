@@ -27,7 +27,7 @@ fn loads_every_sheet_from_archive() {
     assert!(rules.sheet("starlane").is_some());
     assert!(rules.sheet("StarLane.txt").is_some());
     let hab = rules.sheet("habitability").unwrap();
-    assert_eq!(hab.tables.len(), 12);
+    assert_eq!(hab.tables.len(), 13);
     assert_eq!(
         hab.table("SomeOtherTable")
             .unwrap()
@@ -115,6 +115,17 @@ fn typed_rules() {
     assert_eq!(p.growth_rate[0], moo3_core::Fixed::from_int(-1));
     // First best column wins a tie.
     assert_eq!(p.preferred_gravity, vec![2, 0]);
+    // TerraformCost: the step, the upkeep share (10 / 100), and each
+    // level's multiplier and first price.
+    let t = &p.terraform;
+    assert_eq!(t.step, moo3_core::Fixed::from_int(6));
+    assert_eq!(t.upkeep, moo3_core::Fixed::from_int(10).div_int(100));
+    assert_eq!(t.levels[0].1, moo3_core::Fixed::from_int(100));
+    assert_eq!(t.levels[8].1, moo3_core::Fixed::from_int(20));
+    assert_eq!(
+        t.levels[1].0,
+        moo3_core::Fixed::parse_decimal("1.9").unwrap()
+    );
 
     let stars = &g.stars;
     assert_eq!(stars.ecosystem_density[0], (2, vec![0, 1, 2, 3, 4]));

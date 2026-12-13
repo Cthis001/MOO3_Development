@@ -51,6 +51,7 @@ pub mod spies;
 pub mod start;
 pub mod state;
 pub mod system;
+pub mod terraform;
 pub mod travel;
 pub mod victory;
 

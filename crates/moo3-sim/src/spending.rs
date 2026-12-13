@@ -4,7 +4,8 @@
 //! See `docs/reverse-engineering/economy-turn.md`.
 //!
 //! Ported so far: the budget from the planet's income and balance, the
-//! split, research, and the three build queues' points. The military,
+//! split, research, the three build queues' points, and terraforming's
+//! money (category 4, spent by `crate::terraform`). The military,
 //! pollution clean-up and the planet's transfers are not built yet, so
 //! they spend nothing.
 
@@ -14,6 +15,8 @@ use moo3_core::{Fixed, StableHash, StateHasher};
 pub const CATEGORIES: usize = 7;
 /// The research category.
 pub const RESEARCH: usize = 5;
+/// The terraforming category.
+pub const TERRAFORMING: usize = 4;
 /// The category that pays for the military queue (colony `+0x18`, planet
 /// slot 283: ships, ground units and `PlanSecu` buildings).
 pub const MILITARY: usize = 1;
@@ -163,6 +166,10 @@ pub struct Capacity<'a> {
     pub planetary_queued: bool,
     /// The same for the improvement queue (`+0x50`).
     pub improvements_queued: bool,
+    /// What finishing the planet's terraforming costs, truncated (slot
+    /// 122, `0x695070`): terraforming's money is capped at it, and is 0
+    /// when it is 0.
+    pub terraform_cap: i64,
 }
 
 /// What a turn of spending bought.
@@ -175,6 +182,9 @@ pub struct Bought {
     pub planetary_points: i64,
     /// Build points for the improvement queue.
     pub improvement_points: i64,
+    /// Money for terraforming, not yet taken from the balance: the caller
+    /// takes off what is spent.
+    pub terraform: i64,
 }
 
 /// One turn of a planet's spending (slot 45): split the budget, buy
@@ -194,6 +204,7 @@ pub fn spend(b: &mut Budget, gross_product: i64, c: &Capacity<'_>) -> Bought {
     if !c.improvements_queued {
         parts[IMPROVEMENTS] = 0;
     }
+    parts[TERRAFORMING] = parts[TERRAFORMING].min(c.terraform_cap.max(0));
     let research = buy_research(
         c.research_prices,
         c.research_level,
@@ -220,6 +231,7 @@ pub fn spend(b: &mut Budget, gross_product: i64, c: &Capacity<'_>) -> Bought {
         military_points,
         planetary_points,
         improvement_points,
+        terraform: parts[TERRAFORMING],
     }
 }
 
@@ -376,6 +388,7 @@ mod tests {
             military_queued: false,
             planetary_queued: false,
             improvements_queued: false,
+            terraform_cap: 0,
         };
         let p = spend(&mut b, 1000, &c).research;
         assert_eq!(p, 100 + 40);
