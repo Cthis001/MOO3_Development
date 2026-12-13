@@ -554,6 +554,36 @@ fn starting_ships_and_task_forces() {
     assert_eq!(in_forces, 3, "the guards stay in the system");
 }
 
+/// Forming a task force takes the empire's free starships at the star;
+/// with none there (the guards are system ships) it is refused.
+#[test]
+fn forming_a_task_force_needs_free_starships() {
+    use moo3_sim::{Command, CommandBuffer, Controller, EmpireSetup, GameState, Issuer};
+    let config = fleet_config();
+    let setups = [EmpireSetup {
+        name: "P".into(),
+        controller: Controller::Human,
+        start: Default::default(),
+        race: 0,
+    }];
+    let mut s = GameState::with_empires(5, &config, &setups);
+    let me = s.empires[1].id;
+    let home = s.empires[1].home.unwrap();
+    let before = s.fleets.task_forces.len();
+    let order = CommandBuffer {
+        issuer: Issuer::Empire(me),
+        turn: s.turn,
+        commands: vec![Command::FormTaskForce {
+            star: home,
+            mission: 1,
+            size: 0,
+        }],
+    };
+    let r = s.advance(&[order]);
+    assert_eq!(r.rejected.len(), 1);
+    assert_eq!(s.fleets.task_forces.len(), before);
+}
+
 /// A computer empire sends its colony ship to settle a planet it has
 /// scanned in a nearby system: its settlers get a route and a target, and
 /// within a few turns it owns one more planet.
@@ -696,8 +726,8 @@ fn real_computer_empires_scout_then_settle() {
     assert!(owned(&s) > had, "no planet was settled");
 }
 
-/// A computer empire orders ships and troops at its colonies, and the
-/// ships get built.
+/// A computer empire orders ships and troops at its colonies; the colony
+/// ships it builds form task forces and go on to settle planets.
 #[test]
 fn real_computer_empires_order_ships() {
     use moo3_sim::{Controller, EmpireSetup, FleetRules, GalaxyConfig, GameState, RaceRules};
@@ -725,14 +755,23 @@ fn real_computer_empires_order_ships() {
     }];
     let mut s = GameState::with_empires(7, &config, &setups);
     let me = s.empires[1].id;
-    let ships = |s: &GameState| {
+    let colony_tfs = |s: &GameState| {
         s.fleets
-            .ships
+            .task_forces
             .iter()
-            .filter(|x| x.owner == me && !x.gone)
+            .filter(|t| t.owner == me && t.mission == 6)
             .count()
     };
-    let had = ships(&s);
+    let owned = |s: &GameState| {
+        s.galaxy
+            .systems
+            .iter()
+            .flatten()
+            .flat_map(|x| &x.planets)
+            .filter(|p| p.owner == Some(me))
+            .count()
+    };
+    let (tfs, planets) = (colony_tfs(&s), owned(&s));
     let r = s.advance(&[]);
     assert!(r.rejected.is_empty(), "{:?}", r.rejected);
     let queued: usize = s
@@ -745,11 +784,15 @@ fn real_computer_empires_order_ships() {
         .map(|p| p.ship_queue.len() + p.troop_queue.len())
         .sum();
     assert!(queued > 0, "nothing ordered");
-    for _ in 0..20 {
+    for _ in 0..45 {
         let r = s.advance(&[]);
         assert!(r.rejected.is_empty(), "{:?}", r.rejected);
     }
-    assert!(ships(&s) > had, "no ship was built");
+    assert!(colony_tfs(&s) > tfs + 1, "no colony task force was formed");
+    assert!(
+        owned(&s) > planets + 1,
+        "the new colony ships settled nothing"
+    );
 }
 
 /// A person sends a task force along a lane with waypoint orders; it moves

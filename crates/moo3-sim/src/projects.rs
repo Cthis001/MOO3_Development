@@ -54,6 +54,9 @@ pub struct AppRule {
     /// takes (`0x664a70` reads them for anything that is not a ship).
     pub cost: Option<Fixed>,
     pub min_turns: Option<Fixed>,
+    /// Its `Hull_Bld+=` values above 0, each rounded, added up: how much
+    /// larger the hulls the empire can build once it knows it (`0x6765f0`).
+    pub hull_bld: i64,
 }
 
 /// Add a known technology's effects to the empire's (`0x55ec90`). An `=`
@@ -766,6 +769,7 @@ mod tests {
                     effects: Vec::new(),
                     cost: None,
                     min_turns: None,
+                    hull_bld: 0,
                 },
                 AppRule {
                     id: "Next".into(),
@@ -775,6 +779,7 @@ mod tests {
                     effects: Vec::new(),
                     cost: None,
                     min_turns: None,
+                    hull_bld: 0,
                 },
                 AppRule {
                     id: "Far".into(),
@@ -784,6 +789,7 @@ mod tests {
                     effects: Vec::new(),
                     cost: None,
                     min_turns: None,
+                    hull_bld: 0,
                 },
             ],
             tables: ResearchTables {

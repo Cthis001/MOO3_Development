@@ -401,16 +401,51 @@ centre or a system colony ship (`LocalDefensePriority`,
 `PlanetaryDefensePriority`, `DeploymentCenterPriority`,
 `SystemColonyShipPriority`).
 
+The largest hull (`0x6765f0`, cached at `+0xcf4`) is 4 plus every `+`
+`Hull_Bld` value above 0 (rounded) of the technologies the empire knows
+(`0x55bfe0(empire, 5, 3)`); they are the planetary modules of
+`TechTables.txt` (Basic Systems Module and on). A planet's own limit
+(planet slot `0x334`, `0x695eb0`) is 4 plus its `Hull_Bld` modifiers,
+from the modules it has built. Without the two starting modules no
+colony ship (hull 5, size 6) can be built.
+
 **In the port** (`building.rs`, `ai.rs` `ships`). The four weights, the
-design picks and the placing are ported. Differences: the war footing is
+design picks and the placing are ported. Planetary buildings are not, so
+every colony counts the empire's largest hull. Differences: the war footing is
 taken as peace (level 0); every free ship counts as ready; the deployed
 ships are those in task forces; the troop room is the task forces' only;
 the relation test reads stance neutral or war; a colony's build points
 are its industry; troops go to the ground unit queue (the original's
 item goes to the same queue as ships); the turn-1 colony ships and local
-defence are left out; the draws use the AI stream. Ships built this way
-wait among the empire's free ships: forming them into task forces
-(`0x6274c0` for colony ships) is the next step.
+defence are left out; the draws use the AI stream. Missions without a
+hull range (colony ships, 8) take the last design of the mission, as the
+original's size −1 does.
+
+## Colony task forces (pass 67)
+
+`0x6274c0` (military slot 9, for computer empires) turns free colony
+ships into colony task forces. It counts the free ships with colony pods
+that are ready (the empire's `+0x3ac` list, `0x462300`, not `0x462470`)
+and the open targets (the empire's candidates in state 0, the player's
+list), and while both last and the task force builder can be set up
+(`0x5a11c0(empire, 1)`, `0x5a2100(size 0, mission 6, stealth 0)`) it
+takes a colony ship (from twelve buckets of the pool), draws its target
+(the player's list first, `0x625a70`; else `0x6248f0`, as in "Settling
+new planets"), finds the way (`0x6d3d30`), and makes the task force at
+the ship's star (`0x5a27c0`, `0x5a27d0`: empire slot `0x148` makes the
+task force, then order 55 puts each ship in its ring). It gets order 73
+(kind 1, the target) and the route at once; the local player's own get
+the `ColonyTFChristened` message. A drawn candidate is marked taken
+(order 34).
+
+**In the port.** The new `FormTaskForce` order makes a task force of a
+mission and size from the issuer's free starships at a star (`fleet::form_task_force`,
+which the starting task forces use too). `ai.rs` `settle` orders one
+colony task force (mission 6, size 0) at the star of each free colony
+ship that has an open target within reach, while open targets last. The
+new task force is idle the next turn, when `settle` draws its target and
+sends it, one turn later than the original. The ready flag and the
+buckets are not ported (ship order instead).
 
 ## In the port
 
