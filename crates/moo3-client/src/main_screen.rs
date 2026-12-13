@@ -130,8 +130,42 @@ pub fn screen_origin(screen: &moo3_data::layout::Layout) -> [f32; 2] {
 /// `BudgetSc`).
 pub const SCREEN_ORIGIN: [f32; 2] = [7.0, 26.0];
 
+/// Display names for the ids the simulation keeps, from the install's
+/// tables (the first cell of each row); ids stand in without them.
+#[derive(Debug, Clone, Default)]
+pub struct Names {
+    pub schools: std::collections::BTreeMap<String, String>,
+    pub fields: std::collections::BTreeMap<String, String>,
+}
+
+impl Names {
+    pub fn from_tech(tree: &moo3_data::rules::TechTree) -> Names {
+        Names {
+            schools: tree
+                .schools
+                .iter()
+                .map(|s| (s.type_id.clone(), s.name.clone()))
+                .collect(),
+            fields: tree
+                .fields
+                .iter()
+                .map(|f| (f.type_id.clone(), f.name.clone()))
+                .collect(),
+        }
+    }
+
+    fn get(map: &std::collections::BTreeMap<String, String>, id: &str) -> String {
+        map.get(id).cloned().unwrap_or_else(|| id.to_owned())
+    }
+}
+
 /// What the screen layout `screen` shows of this game.
-pub fn screen_content(screen: &str, state: &GameState, player: Option<EmpireId>) -> ScreenContent {
+pub fn screen_content(
+    screen: &str,
+    state: &GameState,
+    player: Option<EmpireId>,
+    names: &Names,
+) -> ScreenContent {
     let mut c = ScreenContent::default();
     let Some(id) = shown_empire(state, player) else {
         return c;
@@ -169,12 +203,12 @@ pub fn screen_content(screen: &str, state: &GameState, player: Option<EmpireId>)
             );
             let rules = state.races.as_ref().map(|r| &r.research);
             let mut schools =
-                Table::new("SchoolsR", &[0, 260, 450], &["SCHOOL", "FUNDING", "POINTS"]);
-            let mut fields = Table::new("RItmsRct", &[0, 500, 750], &["FIELD", "LEVEL", "%"]);
+                Table::new("SchoolsR", &[0, 340, 500], &["SCHOOL", "FUNDING", "POINTS"]);
+            let mut fields = Table::new("RItmsRct", &[0, 620, 800], &["FIELD", "LEVEL", "%"]);
             if let Some(rules) = rules {
                 for (rule, s) in rules.schools.iter().zip(&e.tech.schools) {
                     schools.rows.push(vec![
-                        rule.id.clone(),
+                        Names::get(&names.schools, &rule.id),
                         format!("{}%", s.slider),
                         s.allocation.to_string(),
                     ]);
@@ -185,9 +219,11 @@ pub fn screen_content(screen: &str, state: &GameState, player: Option<EmpireId>)
                     } else {
                         0
                     };
-                    fields
-                        .rows
-                        .push(vec![rule.id.clone(), f.level.to_string(), done.to_string()]);
+                    fields.rows.push(vec![
+                        Names::get(&names.fields, &rule.id),
+                        f.level.to_string(),
+                        done.to_string(),
+                    ]);
                 }
             }
             c.tables.push(schools);
@@ -436,17 +472,27 @@ mod tests {
             })
             .collect();
         let state = GameState::with_empires(9, &GalaxyConfig::default(), &setups);
-        let tech = screen_content("Technology_screen", &state, None);
+        let tech = screen_content("Technology_screen", &state, None, &Names::default());
         let rects: Vec<_> = tech.tables.iter().map(|t| t.rect).collect();
         assert_eq!(rects, ["SchoolsR", "RItmsRct"]);
         assert!(tech.view.hide.iter().any(|h| h == "SchlFndR"));
         assert!(tech.view.texts["RPAvailR"].starts_with("TOTAL RESEARCH POINTS"));
-        let planets = screen_content("Planets_Screen", &state, None);
+        let planets = screen_content("Planets_Screen", &state, None, &Names::default());
         assert_eq!(
             planets.tables[0].headings.len(),
             planets.tables[0].columns.len()
         );
-        assert!(screen_content("Nothing", &state, None).tables.is_empty());
+        assert!(screen_content("Nothing", &state, None, &Names::default())
+            .tables
+            .is_empty());
+    }
+
+    #[test]
+    fn names_fall_back_to_ids() {
+        let mut n = Names::default();
+        n.schools.insert("EN".into(), "Energy".into());
+        assert_eq!(Names::get(&n.schools, "EN"), "Energy");
+        assert_eq!(Names::get(&n.schools, "BS"), "BS");
     }
 
     #[test]

@@ -155,6 +155,7 @@ struct Hud {
     open: Option<String>,
     /// Where the layouts sit in the window: scale and top-left corner.
     fit: (f32, [f32; 2]),
+    names: main_screen::Names,
 }
 
 /// The font file for a text style's font number: an index into the names
@@ -292,6 +293,11 @@ impl Hud {
             all,
             open: None,
             fit: (1.0, [0.0, 0.0]),
+            names: install
+                .and_then(|i| i.rules().ok())
+                .and_then(|r| moo3_data::rules::tech::load(&r).ok())
+                .map(|t| main_screen::Names::from_tech(&t))
+                .unwrap_or_default(),
         }
     }
 
@@ -355,7 +361,7 @@ impl Hud {
         let Some(screen) = screen else {
             return out;
         };
-        let content = main_screen::screen_content(&screen.name, state, player);
+        let content = main_screen::screen_content(&screen.name, state, player, &self.names);
         let origin = main_screen::screen_origin(screen);
         out.extend(lay_out(screen, origin, &content.view, painter));
         let areas = moo3_client::screen::areas(screen, origin, &View::default());
