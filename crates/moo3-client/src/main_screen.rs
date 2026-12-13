@@ -27,6 +27,10 @@ pub fn system_content(state: &GameState, star: usize, viewer: Option<EmpireId>) 
     let mut view = View::default();
     let name = state.galaxy.names.get(star).cloned().unwrap_or_default();
     view.texts.insert("Top".into(), name);
+    // The title's second text sits on the first in a bigger font ("Orangey"
+    // in the layout); what the original puts there is not known yet, so it
+    // stays empty.
+    view.texts.insert("Top#2".into(), String::new());
     let mut list = Table::new("SInfoRct", &[0, 720], &["SYSTEM", ""]);
     let explored = viewer.is_none_or(|v| state.fog.is_explored(v, moo3_core::StarId(star as u32)));
     let system = state.galaxy.systems.get(star).and_then(|s| s.as_ref());

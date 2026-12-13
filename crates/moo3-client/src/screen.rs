@@ -102,8 +102,9 @@ pub trait Painter {
 }
 
 /// What to change when laying a layout out: rects to leave out (with
-/// everything inside them), texts to put in rects (by rect name), and
-/// numbers for texts with a `%value%` in them (by the whole text).
+/// everything inside them), texts to put in rects (by rect name; a rect's
+/// second text hook goes by `name#2`, and so on), and numbers for texts
+/// with a `%value%` in them (by the whole text).
 #[derive(Debug, Clone, Default)]
 pub struct View {
     pub hide: Vec<String>,
@@ -191,6 +192,7 @@ fn place(
     let pos = rect.position().unwrap_or_default();
     let at = [origin[0] + pos[0], origin[1] + pos[1]];
     let size = rect.size().unwrap_or_default();
+    let mut texts = 0;
     for hook in layout.hooks(rect) {
         let class = hook.class.text();
         let class = class.as_str();
@@ -209,7 +211,13 @@ fn place(
             let Some(style) = TextStyle::of(hook) else {
                 continue;
             };
-            let words = match view.texts.get(&name) {
+            texts += 1;
+            let key = if texts == 1 {
+                name.clone()
+            } else {
+                format!("{name}#{texts}")
+            };
+            let words = match view.texts.get(&key) {
                 Some(w) => w.clone(),
                 None => fill(
                     &style
@@ -471,6 +479,30 @@ mod tests {
         assert_eq!(fill(" [number] ", &view), "");
         assert_eq!(fill("Ours: %numShips% of 5%", &view), "Ours: - of 5%");
         assert_eq!(fill("100% sure", &view), "100% sure");
+    }
+
+    #[test]
+    fn a_rects_second_text_goes_by_its_number() {
+        let mut layout = panel("first", 0xa2);
+        let mut second = text_hook(21, 2, "second", 0xa2, 3);
+        second.values[2] = Value::U32(0);
+        if let Some(Value::U32(next)) = layout.nodes[3].values.get_mut(2) {
+            *next = 21;
+        }
+        layout.nodes.push(second);
+        let widths = |view: &View| {
+            lay_out(&layout, [0.0, 0.0], view, &mut Fake)
+                .iter()
+                .skip(1)
+                .map(|p| p.size[0])
+                .collect::<Vec<_>>()
+        };
+        let mut view = View::default();
+        assert_eq!(widths(&view), [25.0, 30.0]);
+        view.texts.insert("Label#2".into(), String::new());
+        assert_eq!(widths(&view), [25.0]);
+        view.texts.insert("Label".into(), "ab".into());
+        assert_eq!(widths(&view), [10.0]);
     }
 
     #[test]
