@@ -142,6 +142,36 @@ impl Scene {
     }
 }
 
+impl Scene {
+    /// Draws each route (a task force and the stars it will go to, in
+    /// order) as lines in its owner's colour.
+    pub fn add_routes(
+        &mut self,
+        state: &GameState,
+        routes: &[(moo3_core::TaskForceId, Vec<moo3_core::StarId>)],
+    ) {
+        for (id, stars) in routes {
+            let Some(tf) = state.fleets.task_forces.get(id.0 as usize) else {
+                continue;
+            };
+            let color = empire_color(tf.owner);
+            let mut from = point(state, tf.star);
+            for s in stars {
+                let to = point(state, *s);
+                if let (Some(a), Some(b)) = (from, to) {
+                    self.shapes.push(Shape::Line {
+                        from: a,
+                        to: b,
+                        width: 2.5,
+                        color,
+                    });
+                }
+                from = to;
+            }
+        }
+    }
+}
+
 /// Where a star is on the map, in parsecs.
 pub fn star_point(state: &GameState, star: moo3_core::StarId) -> Option<[f32; 2]> {
     point(state, star)
