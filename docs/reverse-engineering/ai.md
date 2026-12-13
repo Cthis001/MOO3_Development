@@ -1038,7 +1038,7 @@ The AI gives the order to:
 * the free task forces the attack (`0x630560`) sends nowhere, and the
   transports left at stars with no target;
 * blocked task forces, at the end of the military's turn;
-* scouts with nowhere to go (see "Exploring").
+* scouts with nowhere to go (see "Scouting").
 
 **In the port** (`Command::DisbandTaskForce`, tag 42): the order marks
 the task force (`TaskForce::disbanding`), and the turn disbands it after
