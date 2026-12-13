@@ -42,6 +42,19 @@ are 1 (start of turn), 9 (think) and 10 (send the requests it gathered,
 then clear them with `0x61c260`). Most home ministries leave 9 and 10
 empty; `tAIResearch` does all its work in slot 10.
 
+The base keeps two lists of `0x18`-byte requests: `+0x4`/`+0x8`, what
+this object asks of others this turn (cleared by `0x61c260`), and
+`+0x14`/`+0x18`, what others asked of it (slot 11, `0x61b650`, appends).
+`tAIEmpire` gathers its ministries' requests in `+0x40`/`+0x44` and
+`0x620180` hands each to the ministry that owns its job: the empire's
+slot `0x2b4(1)` job goes to administration's research (`+0x30`), slot
+`0x2b8(1)` to administration's `+0x38`, else (when the empire's slot
+`0x2c4` is set) to the foreign office. A research request's `+0x10` is
+its weight in the research goal lottery. The base's slot 2 (`0x61b190`)
+queues order 83 (or 82) for a job with nobody in it; slot 14
+(`0x61b310`) queues order 21 with a value times 1000; slot 15
+(`0x61b3e0`) counts down each kept plan entry (`+0x59`).
+
 ## When the AI runs
 
 * **Computer empires**, in turn step 2 (`0x4ac3c0`, collecting orders):
@@ -109,7 +122,9 @@ research index) and the research object (`[0x9d9148 + 0x40]`).
    its political unit's value, and three more tickets (`0x655650`): the
    deepest and the shallowest of the projects shown, by how far their
    fields lag, and one to keep the last goal. A draw (`0x420760` on the
-   AI stream) picks the goal. A new goal (`0x6588c0`) that no shown
+   AI stream) picks the goal; with no requests only the three extra
+   tickets exist, none of them is a goal, and the draw only uses up a
+   number from the AI stream. A new goal (`0x6588c0`) that no shown
    project serves leads to `0x656390`: the projects that would lead to it
    (`0x656620` scores them by `AchievetPoliticalUnit` and their weapon,
    missile and ground unit stats), and the one whose fields lag least is
