@@ -578,3 +578,42 @@ fn screen_layouts_read_cleanly() {
     }
     assert!(nodes > 30_000, "{nodes}");
 }
+
+/// Every music track parses as AIFF, each race-specific one names a race
+/// `musicInfo.txt` lists, and every `.ifl` animation's frames exist.
+#[test]
+fn music_and_animations_read_cleanly() {
+    let Some(install) = install() else { return };
+    let dir = install.music_dir();
+    let info = std::fs::read(dir.join("musicInfo.txt")).expect("musicInfo.txt");
+    let codes = moo3_data::music::race_codes(&String::from_utf8_lossy(&info));
+    assert!(codes.len() > 10);
+    let tracks = moo3_data::music::tracks(&dir).expect("music");
+    assert!(tracks.len() > 40);
+    for t in &tracks {
+        if let Some(code) = &t.race {
+            assert!(codes.iter().any(|(c, _)| c == code), "{:?}", t.path);
+        }
+        let d = std::fs::read(&t.path).expect("track");
+        let a = moo3_data::assets::Aiff::parse(&t.mood, &d).expect("AIFF");
+        assert!(a.frames() > 0);
+    }
+    let mut g = MobArchive::open(install.graphics_mob()).expect("Graphics.mob");
+    let ifls: Vec<_> = g
+        .files()
+        .filter(|e| e.name.to_ascii_lowercase().ends_with(".ifl"))
+        .map(|e| e.name.clone())
+        .collect();
+    assert!(!ifls.is_empty());
+    for n in ifls {
+        let text = String::from_utf8_lossy(&g.read(&n).expect("ifl")).into_owned();
+        let folder = &n[..n.rfind('/').map_or(0, |i| i + 1)];
+        let frames = moo3_data::music::ifl_frames(&text);
+        assert!(!frames.is_empty(), "{n}");
+        for f in frames {
+            let path = format!("{folder}{f}");
+            let found = g.files().any(|e| e.name.eq_ignore_ascii_case(&path));
+            assert!(found, "{path}");
+        }
+    }
+}

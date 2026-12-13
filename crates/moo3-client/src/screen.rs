@@ -5,7 +5,9 @@ use moo3_data::layout::{Layout, Node, Value};
 use crate::image::{Image, Placed};
 
 /// Hooks that draw a picture over their whole rect.
-const PICTURE_HOOKS: &[&str] = &["SMSTTILE", "BKNDTILE", "BINFODSP", "BMPDISP", "TRISTILE"];
+const PICTURE_HOOKS: &[&str] = &[
+    "SMSTTILE", "BKNDTILE", "BINFODSP", "BMPDISP", "TRISTILE", "ANIMBMP",
+];
 /// Hooks that draw a line of text.
 const TEXT_HOOKS: &[&str] = &["SRTEXT", "SRTXTEDT"];
 

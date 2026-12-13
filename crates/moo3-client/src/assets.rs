@@ -27,7 +27,12 @@ impl Assets {
         let mut by_name = std::collections::BTreeMap::new();
         for e in graphics.files() {
             let lower = e.name.to_ascii_lowercase();
-            if let Some(stem) = lower.strip_suffix(".png") {
+            if lower.ends_with(".ifl") {
+                let file = lower.rsplit('/').next().unwrap_or(&lower);
+                by_name
+                    .entry(file.to_owned())
+                    .or_insert_with(|| e.name.clone());
+            } else if let Some(stem) = lower.strip_suffix(".png") {
                 let base = stem.rsplit('/').next().unwrap_or(stem);
                 by_name
                     .entry(base.to_owned())
@@ -49,10 +54,26 @@ impl Assets {
     }
 
     /// A picture by its bare name, as screen layouts give it
-    /// (`pic_background_1pb`).
+    /// (`pic_background_1pb`). An animation (`name.ifl`) gives its first
+    /// frame.
     pub fn picture_named(&mut self, name: &str) -> Option<Image> {
         let path = self.by_name.get(&name.to_ascii_lowercase())?.clone();
+        if path.to_ascii_lowercase().ends_with(".ifl") {
+            return self.animation(&path).into_iter().next();
+        }
         self.picture(&path).ok()
+    }
+
+    /// The frames of an `.ifl` animation, by its path in `Graphics.mob`.
+    pub fn animation(&mut self, path: &str) -> Vec<Image> {
+        let Ok(text) = self.graphics.read(path) else {
+            return Vec::new();
+        };
+        let folder = &path[..path.rfind('/').map_or(0, |i| i + 1)];
+        moo3_data::music::ifl_frames(&String::from_utf8_lossy(&text))
+            .iter()
+            .filter_map(|f| self.picture(&format!("{folder}{f}")).ok())
+            .collect()
     }
 
     /// A screen layout from `DataTags.mob`.

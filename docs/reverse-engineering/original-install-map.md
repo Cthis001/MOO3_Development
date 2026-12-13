@@ -73,9 +73,9 @@ language-neutral, `English` is localised.
 
 * `GameAssets/Common/FSMovies/*.bik`: 14 full-screen Bink movies (intro, victory/defeat, senate, logos).
 * `GameAssets/Common/Cursors/*.cur, *.ani`: 19 Windows cursors.
-* `GameData/Common/Music/<RaceGroup>/*.aif`: 49 AIFF tracks per race family
+* `GameData/Common/Music/<RaceGroup>/*.aif`: 49 AIFF tracks in all, a folder per race family plus `UI` and `Credits`
   (Buildup / Conflict / Defeat / Diplomatic / Victory); `musicInfo.txt` maps
-  the two-digit suffix to races (00 Human ... 72 Grendarl).
+  the two-digit suffix to races (00 Human ... 72 Grendarl). Read by `moo3_data::music`.
 
 ### Spreadsheet format
 
