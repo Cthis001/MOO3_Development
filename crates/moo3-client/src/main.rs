@@ -217,14 +217,14 @@ impl moo3_client::screen::Painter for InstallPainter<'_> {
 fn table(
     painter: &mut InstallPainter<'_>,
     area: &moo3_client::screen::Area,
-    rows: &[[String; 6]],
+    t: &main_screen::Table,
 ) -> Vec<Placed> {
     use moo3_client::screen::{Align, Painter};
-    const COLUMNS: [f32; 6] = [0.0, 0.27, 0.43, 0.57, 0.71, 0.85];
     const LINE: f32 = 18.0;
+    let rows = std::iter::once(&t.headings).chain(&t.rows);
     let k = painter.scale();
     let mut out = Vec::new();
-    for (i, row) in rows.iter().enumerate() {
+    for (i, row) in rows.enumerate() {
         let y = area.at[1] + 4.0 + LINE * i as f32;
         if y + LINE > area.at[1] + area.size[1] {
             break;
@@ -238,12 +238,15 @@ fn table(
             align: Align::Left,
             inset: 0.0,
         };
-        for (cell, col) in row.iter().zip(COLUMNS) {
+        for (cell, col) in row.iter().zip(&t.columns) {
             if let Some(image) = painter.text(cell, &style) {
                 let size = [image.width as f32 / k, image.height as f32 / k];
                 out.push(Placed {
                     image,
-                    at: [area.at[0] + 8.0 + col * (area.size[0] - 16.0), y],
+                    at: [
+                        area.at[0] + 8.0 + f32::from(*col) / 1000.0 * (area.size[0] - 16.0),
+                        y,
+                    ],
                     size,
                 });
             }
@@ -352,19 +355,14 @@ impl Hud {
         let Some(screen) = screen else {
             return out;
         };
-        let view = main_screen::screen_view(&screen.name, state, player);
-        out.extend(lay_out(screen, [0.0, 0.0], &view, painter));
-        let areas = moo3_client::screen::areas(screen, [0.0, 0.0], &View::default());
-        let list = areas.iter().find(|a| a.name == "plsDSRct");
-        let empire = main_screen::shown_empire(state, player);
-        if let (Some(list), Some(empire)) = (list, empire) {
-            let mut rows = vec![main_screen::PlanetRow::HEADINGS.map(String::from)];
-            rows.extend(
-                main_screen::planet_rows(state, empire)
-                    .iter()
-                    .map(|r| r.cells()),
-            );
-            out.extend(table(painter, list, &rows));
+        let content = main_screen::screen_content(&screen.name, state, player);
+        let origin = main_screen::screen_origin(screen);
+        out.extend(lay_out(screen, origin, &content.view, painter));
+        let areas = moo3_client::screen::areas(screen, origin, &View::default());
+        for t in &content.tables {
+            if let Some(area) = areas.iter().find(|a| a.name == t.rect) {
+                out.extend(table(painter, area, t));
+            }
         }
         out
     }

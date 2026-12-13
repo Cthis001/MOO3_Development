@@ -68,7 +68,7 @@ pub fn view(state: &GameState, player: Option<EmpireId>) -> View {
 /// names: the screens are not tied to the buttons in the data, so this is
 /// the client's own table. Screens not drawn yet open their frame alone.
 pub const SCREENS: &[(&str, &str)] = &[
-    ("MainUI_TechPanel_Frame", "TechView"),
+    ("MainUI_TechPanel_Frame", "Technology_screen"),
     ("MainUI_FinancePanel_Frame", "BudgetScreen"),
     ("MainUI_EmpirePanel_Frame", "Empire_screen"),
     ("MainUI_LeadersPanel_Frame", "Personnel_Screen"),
@@ -78,20 +78,124 @@ pub const SCREENS: &[(&str, &str)] = &[
     ),
     ("MainUI_PlanetsPanel_Frame", "Planets_Screen"),
     ("MainUI_ShipDesignPanel_Frame", "ShipDesignScreen"),
+    ("MainUI_VictoryPanel_Frame", "Victory_screen"),
 ];
 
-/// What the screen layout `screen` shows of this game.
-pub fn screen_view(screen: &str, state: &GameState, player: Option<EmpireId>) -> View {
-    let mut v = View::default();
-    let empire =
-        shown_empire(state, player).and_then(|id| state.empires.iter().find(|e| e.id == id));
-    if let (Some(e), "BudgetScreen") = (empire, screen) {
-        v.values.insert(
-            "TREASURY BALANCE AT BEGINNING OF CYCLE:  %value% AU".into(),
-            e.treasury.to_string(),
-        );
+/// Lines of text drawn in columns over a rect of a screen, for the lists
+/// the original builds at run time.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Table {
+    /// The rect, by name.
+    pub rect: &'static str,
+    /// Where each column starts, as a share of the rect's width.
+    pub columns: Vec<u16>,
+    pub headings: Vec<String>,
+    pub rows: Vec<Vec<String>>,
+}
+
+impl Table {
+    fn new(rect: &'static str, columns: &[u16], headings: &[&str]) -> Table {
+        Table {
+            rect,
+            columns: columns.to_vec(),
+            headings: headings.iter().map(|h| (*h).to_owned()).collect(),
+            rows: Vec::new(),
+        }
     }
-    v
+}
+
+/// What a screen shows of this game: its view and its lists.
+#[derive(Debug, Clone, Default)]
+pub struct ScreenContent {
+    pub view: View,
+    pub tables: Vec<Table>,
+}
+
+/// Where a screen layout goes: where it says, except that screens made at
+/// the top-left corner go where the others start.
+pub fn screen_origin(screen: &moo3_data::layout::Layout) -> [f32; 2] {
+    let at_corner = screen
+        .roots()
+        .next()
+        .and_then(|r| r.position())
+        .is_some_and(|p| p == [0.0, 0.0]);
+    if at_corner {
+        SCREEN_ORIGIN
+    } else {
+        [0.0, 0.0]
+    }
+}
+
+/// Where most screen layouts put their top-left corner (`PlanetsS`,
+/// `BudgetSc`).
+pub const SCREEN_ORIGIN: [f32; 2] = [7.0, 26.0];
+
+/// What the screen layout `screen` shows of this game.
+pub fn screen_content(screen: &str, state: &GameState, player: Option<EmpireId>) -> ScreenContent {
+    let mut c = ScreenContent::default();
+    let Some(id) = shown_empire(state, player) else {
+        return c;
+    };
+    let Some(e) = state.empires.iter().find(|e| e.id == id) else {
+        return c;
+    };
+    match screen {
+        "BudgetScreen" => {
+            c.view.values.insert(
+                "TREASURY BALANCE AT BEGINNING OF CYCLE:  %value% AU".into(),
+                e.treasury.to_string(),
+            );
+        }
+        "Planets_Screen" => {
+            let mut t = Table::new(
+                "plsDSRct",
+                &[0, 270, 430, 570, 710, 850],
+                &PlanetRow::HEADINGS,
+            );
+            t.rows = planet_rows(state, id)
+                .iter()
+                .map(|r| r.cells().to_vec())
+                .collect();
+            c.tables.push(t);
+        }
+        "Technology_screen" => {
+            // The original fills these templates once per school and item.
+            c.view.hide = ["SchlFndR", "RschItmR", "UpPossb0", "UpPossb1", "UpPossb2"]
+                .map(String::from)
+                .to_vec();
+            c.view.texts.insert(
+                "RPAvailR".into(),
+                format!("TOTAL RESEARCH POINTS AVAILABLE: {}", e.research),
+            );
+            let rules = state.races.as_ref().map(|r| &r.research);
+            let mut schools =
+                Table::new("SchoolsR", &[0, 260, 450], &["SCHOOL", "FUNDING", "POINTS"]);
+            let mut fields = Table::new("RItmsRct", &[0, 500, 750], &["FIELD", "LEVEL", "%"]);
+            if let Some(rules) = rules {
+                for (rule, s) in rules.schools.iter().zip(&e.tech.schools) {
+                    schools.rows.push(vec![
+                        rule.id.clone(),
+                        format!("{}%", s.slider),
+                        s.allocation.to_string(),
+                    ]);
+                }
+                for (rule, f) in rules.fields.iter().zip(&e.tech.fields) {
+                    let done = if f.cost > 0 {
+                        (f.points.saturating_mul(100) / f.cost).clamp(0, 100)
+                    } else {
+                        0
+                    };
+                    fields
+                        .rows
+                        .push(vec![rule.id.clone(), f.level.to_string(), done.to_string()]);
+                }
+            }
+            c.tables.push(schools);
+            c.tables.push(fields);
+        }
+        _ => {}
+    }
+    c
 }
 
 /// Where an open screen's frame goes: the map's rect (`StarDspR`).
@@ -318,6 +422,31 @@ mod tests {
         state.galaxy.names = vec!["Alpha".into(), "Beta".into()];
         assert_eq!(planet_rows(&state, me)[1].name, "Beta III");
         assert_eq!(production(&state, me), [24, 0, 14]);
+    }
+
+    #[test]
+    fn screens_carry_their_lists() {
+        use moo3_sim::{Controller, EmpireSetup, GalaxyConfig};
+        let setups: Vec<_> = (0..2)
+            .map(|i| EmpireSetup {
+                name: format!("E{i}"),
+                controller: Controller::Ai,
+                start: Default::default(),
+                race: i,
+            })
+            .collect();
+        let state = GameState::with_empires(9, &GalaxyConfig::default(), &setups);
+        let tech = screen_content("Technology_screen", &state, None);
+        let rects: Vec<_> = tech.tables.iter().map(|t| t.rect).collect();
+        assert_eq!(rects, ["SchoolsR", "RItmsRct"]);
+        assert!(tech.view.hide.iter().any(|h| h == "SchlFndR"));
+        assert!(tech.view.texts["RPAvailR"].starts_with("TOTAL RESEARCH POINTS"));
+        let planets = screen_content("Planets_Screen", &state, None);
+        assert_eq!(
+            planets.tables[0].headings.len(),
+            planets.tables[0].columns.len()
+        );
+        assert!(screen_content("Nothing", &state, None).tables.is_empty());
     }
 
     #[test]
