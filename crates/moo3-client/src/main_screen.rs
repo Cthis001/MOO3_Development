@@ -327,17 +327,10 @@ pub fn screen_content(
             let them = analysed_empire(state, e.id);
             victory_overview(state, e.id, them, &mut c.view);
         }
-        "Planets_Screen" => {
-            let mut t = Table::new(
-                "plsDSRct",
-                &[0, 270, 430, 570, 710, 850],
-                &PlanetRow::HEADINGS,
-            );
-            t.rows = planet_rows(state, id)
-                .iter()
-                .map(|r| r.cells().to_vec())
-                .collect();
-            c.tables.push(t);
+        PLANETS_SCREEN => {
+            let (view, table, _) = planets_list(state, id, [0, 0]);
+            c.view = view;
+            c.tables.push(table);
         }
         "Technology_screen" => {
             // The original fills these templates once per school and item.
@@ -426,7 +419,13 @@ pub const FRAME_SIZE: [f32; 2] = [796.0, 533.0];
 /// One line of the planets screen.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PlanetRow {
+    /// The planet's star.
+    pub star: usize,
     pub name: String,
+    /// Tenths of millions, for sorting.
+    pub people: i64,
+    /// The worst region's unrest state, for sorting.
+    pub unrest_state: u8,
     /// Millions, one decimal.
     pub population: String,
     pub food: i64,
@@ -1072,6 +1071,71 @@ fn finance(state: &GameState, e: &moo3_sim::empire::Empire, names: &Names, c: &m
 }
 
 /// The planets `empire` owns, by star and orbit.
+pub const PLANETS_SCREEN: &str = "Planets_Screen";
+/// The planets screen's PRIMARY and SECONDARY sort boxes (drop-down menus
+/// in the original), its list, and the port's names for the orders it can
+/// sort in (the original's own menu entries are not traced).
+pub const PLANET_SORT_BOXES: [&str; 2] = ["plsSorRP", "plsSorRS"];
+pub const PLANET_LIST: &str = "plsDSRct";
+pub const PLANET_SORTS: [&str; 7] = [
+    "None",
+    "Planet",
+    "Population",
+    "Food",
+    "Minerals",
+    "Industry",
+    "Unrest",
+];
+
+/// Two planets compared by sort `by` (an index into [`PLANET_SORTS`]):
+/// names A to Z, figures and unrest largest first.
+fn compare_planets(a: &PlanetRow, b: &PlanetRow, by: usize) -> std::cmp::Ordering {
+    match by {
+        1 => a.name.cmp(&b.name),
+        2 => b.people.cmp(&a.people),
+        3 => b.food.cmp(&a.food),
+        4 => b.minerals.cmp(&a.minerals),
+        5 => b.industry.cmp(&a.industry),
+        6 => b.unrest_state.cmp(&a.unrest_state),
+        _ => std::cmp::Ordering::Equal,
+    }
+}
+
+/// The planets screen: its list sorted by `sort` (primary, then
+/// secondary), the boxes naming the sorts, and each line's star.
+pub fn planets_list(
+    state: &GameState,
+    empire: EmpireId,
+    sort: [usize; 2],
+) -> (View, Table, Vec<usize>) {
+    let mut rows = planet_rows(state, empire);
+    rows.sort_by(|a, b| {
+        compare_planets(a, b, sort[0]).then_with(|| compare_planets(a, b, sort[1]))
+    });
+    let mut t = Table::new(
+        PLANET_LIST,
+        &[0, 270, 430, 570, 710, 850],
+        &PlanetRow::HEADINGS,
+    );
+    t.rows = rows.iter().map(|r| r.cells().to_vec()).collect();
+    let mut view = View::default();
+    for (k, s) in PLANET_SORT_BOXES.iter().zip(sort) {
+        let name = PLANET_SORTS.get(s).copied().unwrap_or_default();
+        view.texts.insert((*k).into(), name.into());
+    }
+    (view, t, rows.iter().map(|r| r.star).collect())
+}
+
+/// A sort box's next choice (`back`: the one before).
+pub fn next_planet_sort(now: usize, back: bool) -> usize {
+    let n = PLANET_SORTS.len();
+    if back {
+        (now % n + n - 1) % n
+    } else {
+        (now + 1) % n
+    }
+}
+
 pub fn planet_rows(state: &GameState, empire: EmpireId) -> Vec<PlanetRow> {
     let mut out = Vec::new();
     for (star, system) in state.galaxy.systems.iter().enumerate() {
@@ -1082,6 +1146,9 @@ pub fn planet_rows(state: &GameState, empire: EmpireId) -> Vec<PlanetRow> {
             let people: f64 = regions.iter().map(|r| r.population.to_f64()).sum();
             let worst = regions.iter().map(|r| r.unrest_state).max().unwrap_or(0);
             out.push(PlanetRow {
+                star,
+                people: (people * 10.0).round() as i64,
+                unrest_state: worst,
                 name: planet_name(state, star, index),
                 population: format!("{people:.1}"),
                 food: p.economy.bio.to_f64() as i64,
@@ -1210,6 +1277,17 @@ mod tests {
         assert_eq!(rows[1].name, "Star 1 III");
         state.galaxy.names = vec!["Alpha".into(), "Beta".into()];
         assert_eq!(planet_rows(&state, me)[1].name, "Beta III");
+        // By unrest the worst comes first, by name A to Z; each line
+        // keeps its star.
+        let (view, t, stars) = planets_list(&state, me, [6, 1]);
+        assert_eq!(view.texts["plsSorRP"], "Unrest");
+        assert_eq!(view.texts["plsSorRS"], "Planet");
+        assert_eq!(t.rows[0][5], "Revolt");
+        assert_eq!(stars, [1, 1]);
+        let (_, t, _) = planets_list(&state, me, [1, 0]);
+        assert_eq!(t.rows[0][0], "Beta I");
+        assert_eq!(next_planet_sort(6, false), 0);
+        assert_eq!(next_planet_sort(0, true), 6);
         assert_eq!(production(&state, me), [24, 0, 14]);
     }
 

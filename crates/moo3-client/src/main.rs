@@ -200,6 +200,8 @@ struct Hud {
     analysed: Option<EmpireId>,
     /// The shipyards' NEW DESIGN tab.
     new_design: main_screen::NewDesign,
+    /// The planets screen's primary and secondary sorts.
+    planet_sort: [usize; 2],
     /// The display strings, for the policies' descriptions.
     strings: Option<moo3_data::Strings>,
 }
@@ -381,6 +383,7 @@ impl Hud {
             budget_item: 0,
             analysed: None,
             new_design: Default::default(),
+            planet_sort: [0, 0],
             strings,
             fit: (1.0, [0.0, 0.0]),
             names,
@@ -447,6 +450,13 @@ impl Hud {
         if let (true, Some(them)) = (screen.name == main_screen::VICTORY_SCREEN, self.analysed) {
             if let Some(view) = main_screen::victory_view(state, player, them) {
                 content.view = view;
+            }
+        }
+        if screen.name == main_screen::PLANETS_SCREEN {
+            if let Some(id) = main_screen::shown_empire(state, player) {
+                let (view, table, _) = main_screen::planets_list(state, id, self.planet_sort);
+                content.view = view;
+                content.tables = vec![table];
             }
         }
         if screen.name == main_screen::SHIPYARDS {
@@ -557,6 +567,33 @@ impl Hud {
                     );
                     self.government_pick = pick;
                     return (true, order);
+                }
+            }
+            if screen.name == main_screen::PLANETS_SCREEN {
+                let hit = moo3_client::screen::hit(&tables, q);
+                let sort = hit.and_then(|a| {
+                    main_screen::PLANET_SORT_BOXES
+                        .iter()
+                        .position(|b| *b == a.name)
+                });
+                if let Some(i) = sort {
+                    self.planet_sort[i] = main_screen::next_planet_sort(self.planet_sort[i], right);
+                    return (true, None);
+                }
+                // A planet's line picks its star on the map and closes
+                // the screen, so the system panel shows it.
+                let list = tables
+                    .iter()
+                    .find(|a| a.name == main_screen::PLANET_LIST && a.contains(q));
+                let id = main_screen::shown_empire(state, player);
+                if let (Some(list), Some(id), Some(t)) = (list, id, content.tables.first()) {
+                    let (_, _, stars) = main_screen::planets_list(state, id, self.planet_sort);
+                    let star = t.row_at(list.at[1], q[1]).and_then(|r| stars.get(r));
+                    if let Some(&star) = star {
+                        self.selected = u32::try_from(star).ok().map(moo3_core::StarId);
+                        self.open = None;
+                        return (true, None);
+                    }
                 }
             }
             if screen.name == main_screen::SHIPYARDS {
