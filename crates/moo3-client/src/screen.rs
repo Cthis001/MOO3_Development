@@ -128,7 +128,8 @@ pub trait Painter {
 /// moves, the
 /// picture a rect's `BINFODSP` shows when the game sets it at run time,
 /// and the chosen button of a radio group (by the group rect's name,
-/// counting its buttons from 0 in name order).
+/// counting its buttons from 0 in name order), and rects whose only text
+/// goes at the top.
 #[derive(Debug, Clone, Default)]
 pub struct View {
     pub hide: Vec<String>,
@@ -137,6 +138,9 @@ pub struct View {
     pub shift: std::collections::BTreeMap<String, [f32; 2]>,
     pub pictures: std::collections::BTreeMap<String, String>,
     pub radio: std::collections::BTreeMap<String, usize>,
+    /// Rects (by name) whose only text sits at the top, where the game
+    /// draws a title over a panel.
+    pub top: Vec<String>,
 }
 
 /// A radio group's buttons (`SMVALBTN` rects) in name order.
@@ -379,6 +383,8 @@ fn place(
             if shared {
                 // Several texts in one rect stack by their flags, a line each.
                 style.wrap = false;
+            } else if view.top.contains(&name) {
+                style.valign = Align::Left;
             } else {
                 style.valign = Align::Centre;
             }

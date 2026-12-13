@@ -208,6 +208,8 @@ struct Hud {
     build_pick: Option<main_screen::BuildPick>,
     /// The technology screen shows its MATRIX tab, for this school.
     tech_matrix: bool,
+    /// The planet the planet information screen shows.
+    info_at: Option<(usize, u8)>,
     tech_school: usize,
     /// The display strings, for the policies' descriptions.
     strings: Option<moo3_data::Strings>,
@@ -394,6 +396,7 @@ impl Hud {
             build_at: None,
             build_pick: None,
             tech_matrix: false,
+            info_at: None,
             tech_school: 0,
             strings,
             fit: (1.0, [0.0, 0.0]),
@@ -476,6 +479,12 @@ impl Hud {
                 queued,
             )
             .unwrap_or_default();
+        }
+        if let (true, Some((star, orbit))) =
+            (screen.name == main_screen::PLANET_INFO_SCREEN, self.info_at)
+        {
+            content = main_screen::planet_info_content(state, player, &self.names, star, orbit)
+                .unwrap_or_default();
         }
         if screen.name == main_screen::TECH_SCREEN && self.tech_matrix {
             content
@@ -705,20 +714,48 @@ impl Hud {
                     self.planet_sort[i] = main_screen::next_planet_sort(self.planet_sort[i], right);
                     return (true, None);
                 }
-                // A planet's line picks its star on the map and closes
-                // the screen, so the system panel shows it.
+                // A planet's line opens its information screen; a right
+                // click picks its star on the map and closes the screen,
+                // so the system panel shows it.
                 let list = tables
                     .iter()
                     .find(|a| a.name == main_screen::PLANET_LIST && a.contains(q));
                 let id = main_screen::shown_empire(state, player);
                 if let (Some(list), Some(id), Some(t)) = (list, id, content.tables.first()) {
-                    let (_, _, stars) = main_screen::planets_list(state, id, self.planet_sort);
-                    let star = t.row_at(list.at[1], q[1]).and_then(|r| stars.get(r));
-                    if let Some(&star) = star {
-                        self.selected = u32::try_from(star).ok().map(moo3_core::StarId);
-                        self.open = None;
+                    let (_, _, spots) = main_screen::planets_list(state, id, self.planet_sort);
+                    let spot = t.row_at(list.at[1], q[1]).and_then(|r| spots.get(r));
+                    if let Some(&(star, orbit)) = spot {
+                        if right {
+                            self.selected = u32::try_from(star).ok().map(moo3_core::StarId);
+                            self.open = None;
+                        } else {
+                            self.info_at = Some((star, orbit));
+                            self.open = Some(main_screen::PLANET_INFO.to_owned());
+                        }
                         return (true, None);
                     }
+                }
+            }
+            if let (true, Some(at)) = (screen.name == main_screen::PLANET_INFO_SCREEN, self.info_at)
+            {
+                let name = moo3_client::screen::hit(&tables, q).map(|a| a.name.clone());
+                let id = main_screen::shown_empire(state, player);
+                match (name.as_deref(), id) {
+                    (Some(main_screen::PLANET_BACK), _) => {
+                        self.open = Some(main_screen::PLANETS_FRAME.to_owned());
+                        return (true, None);
+                    }
+                    (
+                        Some(b @ (main_screen::PLANET_PREVIOUS | main_screen::PLANET_NEXT)),
+                        Some(id),
+                    ) => {
+                        let back = b == main_screen::PLANET_PREVIOUS;
+                        if let Some(next) = main_screen::step_planet(state, id, at, back) {
+                            self.info_at = Some(next);
+                        }
+                        return (true, None);
+                    }
+                    _ => {}
                 }
             }
             if screen.name == main_screen::SHIPYARDS {

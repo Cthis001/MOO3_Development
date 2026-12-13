@@ -292,9 +292,34 @@ entries and handlers are not traced.
 
 The port's PRIMARY and SECONDARY boxes step through its own sorts (none,
 planet name A to Z, then population, food, minerals, industry and unrest,
-largest first), and a click on a planet's line closes the screen with its
-star picked on the map, so the system panel shows it. VIEW BY, DETAILS,
-the filters and the orders are not wired.
+largest first). A click on a planet's line opens its information
+screen; a right click closes the screen with its star picked on the map,
+so the system panel shows it. VIEW BY, DETAILS, the filters and the
+orders are not wired.
+
+## Planet information
+
+`Planet_information` fills the map area. It has Back... (`PltBackR`),
+previous and next planet (`PrvPlntR`, `NxtPlntR`), the planet's picture,
+a statistics box (`PlntStat`: title, then Controlled by, Planet Size,
+Mineral Rating, Biodiversity, Average Fertility, Population, Gravity,
+Shipyard Capacity, Specials and RENAME), production (`PlntProd`: food,
+minerals and industry produced and needed, production points, test
+tubes, research points, DEA employment and productivity, unrest state),
+and folding panels for economics, environment, classifications, military
+and demographic information, with PLANETARY INFRASTRUCTURE opening
+`Planetary_structures_panel`. A black rect (`BtnMaskR`) lies over the
+three buttons. The rating words are string lists in
+`wsEnumsPlanetary.txt`: `MINER` (six words for ratings 0 to 4, so how
+they line up is a guess), `BIODV`, `PlGrv`, `UNRST`, `PLFRT`.
+
+The port fills the statistics (size as regions, ratings from those lists
+by index, population in millions) and production from last turn's
+ledger (mineral need is what food and industry wanted); fertility,
+shipyard capacity, specials, production points, test tubes and DEA
+figures show "-". Back... returns to the planets screen, and the arrows
+step through the empire's planets. The folding panels, picture, mask and
+RENAME are hidden.
 
 ## Technology screen
 
