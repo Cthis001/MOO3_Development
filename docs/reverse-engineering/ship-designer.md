@@ -144,6 +144,52 @@ and the technology's row. The rest, by class:
 (`0x506910`): 0 or 1 replace the part of that class already there, 3
 refuses a second copy of the same technology, 2 adds freely.
 
+Ported in pass 78 as `designer::Catalog` (hulls through required systems;
+weapons, missiles and fighters wait for their auto-design) and
+`designer::part`, which builds a technology's part: every part of the 19
+premade designs comes out the same from its technology, once the choices
+the designer makes are put back (counts, an engine's speed, a shield's
+generator size). The lists are sorted by the technology's place in
+`TechApplications` (`0x49f0d0` compares `+0x30`), which is also the
+part's number in a `.shp`. `TechApplication` now keeps `kUnicode` and
+`kUnicodD` (the `TA…` and `TB…` codes), and `TechTree::classes` the
+`ApplicationsClasses` rows.
+
+### Choices a design makes
+
+* **Sub-light engine** at a chosen speed (`0x506ea0`, ported as
+  `designer::engine_at`): refused above the engine's `MaxSpeed`. The part
+  takes the speed, and its `UniSpace` and second value are scaled by the
+  speed over `MaxSpeed`.
+* **Shield** of a technology and a generator size (`0x506c20`,
+  `designer::shield_of`): cost, the share of the hull, strength
+  (`+0x58`) and recharge (`+0x60`) are the technology's times the size's;
+  the part keeps the size's `TA…` code and its share, and its space is
+  the share times the hull's capacity.
+
+### A new design (`0x4ff1e0`)
+
+`designer::Draft::new`: a design named `Untitled n` (n is the empire's
+design count plus one, `0x90a83c`) owned by the empire, with the empty
+space part, every required system (`ShReqSys`), then the first armor
+class and thickness. The hull size and style are chosen from their lists
+(`0x5088b0`, `0x5089c0`; armor `0x508ae0`, `0x508be0`): each replaces the
+frame part of its class and names it in the design's header. The hull's
+`UseGraph` becomes the design's graphic number (the last `u32` of the
+tail).
+
+Designs the AI makes are named by `0x5066e0`: hull style (`Orb`, `Sys`,
+`Str`, by the style's number), hull (`Lan` to `Lev` by its place in the
+hull list), mission (`LR`, `SR`, `Plt`, `IF`, `Car`, `PtD`, `Rec`, `Trn`,
+`Col`, `Out`) and the design count plus one in three digits, such as
+`StrFriCol009` (`???` for anything unknown).
+
+### Checks before a design is added (`0x508ea0`)
+
+`designer::check`: a warp drive exactly when the hull style needs one,
+the parts fit the hull, a sub-light engine gives some speed, and every
+required system is there.
+
 ## What a design adds up to (`0x49eaf0`)
 
 Ported as `designer::recompute`; it gives exactly the totals and part

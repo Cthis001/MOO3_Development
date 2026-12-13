@@ -14,11 +14,26 @@ pub struct TechTree {
     pub schools: Vec<TechSchool>,
     pub fields: Vec<TechField>,
     pub applications: Vec<TechApplication>,
+    /// `ApplicationsClasses`: the kinds of technology.
+    pub classes: Vec<ApplicationClass>,
+}
+
+/// `ApplicationsClasses`: a kind of technology, such as `ShipHull`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ApplicationClass {
+    pub type_id: String,
+    /// `Pick_Limit`: how many a ship design may carry. 0 exactly one, 1 at
+    /// most one, 2 any number, 3 any number but no two the same.
+    pub pick_limit: i64,
 }
 
 impl TechTree {
     pub fn application(&self, type_id: &str) -> Option<&TechApplication> {
         self.applications.iter().find(|a| a.type_id == type_id)
+    }
+
+    pub fn class(&self, type_id: &str) -> Option<&ApplicationClass> {
+        self.classes.iter().find(|c| c.type_id == type_id)
     }
 
     pub fn field(&self, type_id: &str) -> Option<&TechField> {
@@ -66,6 +81,10 @@ pub struct FieldLevel {
 #[derive(Debug, Clone, PartialEq)]
 pub struct TechApplication {
     pub name: String,
+    /// `kUnicode`: its `TA…` code (`TAArmr01`), which designs name it by.
+    pub string_key: String,
+    /// `kUnicodD`: its `TB…` code.
+    pub description_key: String,
     /// Unique 8-character id, e.g. `ArmTitan`.
     pub type_id: String,
     /// `Type_ID` of its row in `ApplicationsClasses`.
@@ -149,6 +168,8 @@ pub fn load(set: &RuleSet) -> Result<TechTree> {
             .collect::<Result<_>>()?;
         applications.push(TechApplication {
             name: row.key.clone(),
+            string_key: cx.str_or_empty(row, "kUnicode").to_owned(),
+            description_key: cx.str_or_empty(row, "kUnicodD").to_owned(),
             class: cx.str_or_empty(row, "Application_Class").to_owned(),
             sort_tags: crate::sheet::Cell(cx.str_or_empty(row, "Sort_Tag"))
                 .as_words()
@@ -162,10 +183,24 @@ pub fn load(set: &RuleSet) -> Result<TechTree> {
         });
     }
 
+    let cx = Ctx::new(set, FILE, "ApplicationsClasses")?;
+    let classes = cx
+        .table
+        .rows
+        .iter()
+        .map(|row| {
+            Ok(ApplicationClass {
+                type_id: cx.str(row, "Type_ID")?.to_owned(),
+                pick_limit: cx.i64(row, "Pick_Limit")?,
+            })
+        })
+        .collect::<Result<_>>()?;
+
     Ok(TechTree {
         schools,
         fields,
         applications,
+        classes,
     })
 }
 

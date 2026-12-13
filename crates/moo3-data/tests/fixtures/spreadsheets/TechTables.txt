@@ -14,3 +14,8 @@ RowHeadingsStart
 Test Plating	TATest01	TBTest01	SDTest	"Ship, Military, KEEPTHIS"	TstPlate	ArmorCls	Fixtr_00	Armor	None	"SystCost = 5, ArmorVal = 50"
 Test Lab	TATest02	TBTest02	SDTest	Planet	TstLab01	BuildCls	"Fixtr_03, Fixtr_05"	Lab	"ReseaEff += 1"	"SystCost = 9, InfoMisl >= 1, CasusBel+=(-3:2)"			trailing note
 TableEnd
+TableStart	ApplicationsClasses
+ColumnHeadingsStart	kUnicode	kUnicodD	Type_ID	Pick_Limit
+RowHeadingsStart
+Armor Type	ACArmrTp	CDArmrTp	ArmorCls	0	// Must pick exactly one
+TableEnd
