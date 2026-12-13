@@ -510,3 +510,43 @@ fn ground_rules_load() {
         assert!(g.table(t).is_some_and(|t| !t.rows.is_empty()), "{t}");
     }
 }
+
+/// The asset archives open; `fonts.txt` names fonts that are there, every
+/// sound parses as AIFF, and the pictures are PNG files.
+#[test]
+fn asset_archives_read_cleanly() {
+    let Some(install) = install() else { return };
+    let mut fonts = MobArchive::open(install.fonts_mob()).expect("Fonts.mob");
+    let table = moo3_data::assets::FontTable::parse(&String::from_utf8_lossy(
+        &fonts.read("Fonts/fonts.txt").expect("fonts.txt"),
+    ));
+    assert!(!table.files.is_empty() && !table.names.is_empty());
+    for f in &table.files {
+        assert!(fonts.entry(&format!("Fonts/{f}")).is_some(), "{f}");
+    }
+    for mob in [install.sound_mob(), install.voice_mob("English")] {
+        let mut a = MobArchive::open(&mob).expect("sound archive");
+        let names: Vec<_> = a
+            .files()
+            .filter(|e| e.name.to_ascii_lowercase().ends_with(".aif"))
+            .map(|e| e.name.clone())
+            .collect();
+        assert!(names.len() > 100, "{mob:?}");
+        for n in names {
+            let d = a.read(&n).expect("sound");
+            let s = moo3_data::assets::Aiff::parse(&n, &d).expect("AIFF");
+            assert!(s.sample_rate > 0 && s.frames() > 0, "{n}");
+        }
+    }
+    let mut g = MobArchive::open(install.graphics_mob()).expect("Graphics.mob");
+    let pngs: Vec<_> = g
+        .files()
+        .filter(|e| e.name.to_ascii_lowercase().ends_with(".png"))
+        .map(|e| e.name.clone())
+        .collect();
+    assert!(pngs.len() > 1000);
+    for n in pngs {
+        let d = g.read(&n).expect("picture");
+        assert_eq!(d.get(..8), Some(&b"\x89PNG\r\n\x1a\n"[..]), "{n}");
+    }
+}

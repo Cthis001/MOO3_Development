@@ -62,11 +62,11 @@ language-neutral, `English` is localised.
 | `GameData/Common/Ships.mob` | 33 KB | 19 `.shp` prebuilt ship designs (`General/` starter ships, `New Orions/`). Binary, big-endian, UTF-16 names, reversed FourCC tags. |
 | `GameData/Common/MiscText.mob` | 0.2 MB | Credits and leader names (UTF-16LE). |
 | `GameData/English/wStrings.mob` | 2.6 MB | 64 UTF-16LE string tables, one per screen, `\*KEY text` lines. Includes encyclopedia and help text. |
-| `GameAssets/Common/Graphics.mob` | 90 MB | UI and planet graphics (PNG via libpng 1.0.6, PCX also supported). Not yet listed. |
-| `GameAssets/Common/Objects.mob` | 44 MB | 3D models for ships etc. (strings mention pos/colour/normal "packing modes"). Not yet listed. |
-| `GameAssets/Common/Movies.mob` | 70 MB | In-game video. Not yet listed. |
-| `GameAssets/Common/Sound.mob` | 35 MB | Sound effects. Not yet listed. |
-| `GameAssets/English/EnglishSound.mob` | 48 MB | Voice. Not yet listed. |
+| `GameAssets/Common/Graphics.mob` | 90 MB | 2,789 entries, 1,858 of them PNG pictures (UI, planets, flags, space combat frames), plus 5 `.ifl` animation lists and one `.vsx`. Read by `moo3-client`. |
+| `GameAssets/Common/Objects.mob` | 44 MB | 27 `.vsx` 3D models (strings mention pos/colour/normal "packing modes"). Not decoded yet. |
+| `GameAssets/Common/Movies.mob` | 70 MB | 150 entries, Bink (`.bik`) video, mostly diplomacy portraits. |
+| `GameAssets/Common/Sound.mob` | 35 MB | 251 AIFF sound effects (uncompressed PCM). Read by `moo3_data::assets::Aiff`. |
+| `GameAssets/English/EnglishSound.mob` | 48 MB | 221 AIFF voice files. |
 | `GameAssets/Common/Fonts.mob` | 0.1 MB | Eurostile TTF/OTF + `fonts.txt`. |
 
 ### Loose files

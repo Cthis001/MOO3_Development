@@ -95,6 +95,36 @@ impl Install {
         self.path(&["GameData", language, "wStrings.mob"])
     }
 
+    /// `GameAssets/Common/Graphics.mob`: the PNG pictures.
+    pub fn graphics_mob(&self) -> PathBuf {
+        self.path(&["GameAssets", "Common", "Graphics.mob"])
+    }
+
+    /// `GameAssets/Common/Fonts.mob`: the fonts and `fonts.txt`.
+    pub fn fonts_mob(&self) -> PathBuf {
+        self.path(&["GameAssets", "Common", "Fonts.mob"])
+    }
+
+    /// `GameAssets/Common/Sound.mob`: sound effects (AIFF).
+    pub fn sound_mob(&self) -> PathBuf {
+        self.path(&["GameAssets", "Common", "Sound.mob"])
+    }
+
+    /// `GameAssets/<language>/<language>Sound.mob`: voices (AIFF).
+    pub fn voice_mob(&self, language: &str) -> PathBuf {
+        self.path(&["GameAssets", language, &format!("{language}Sound.mob")])
+    }
+
+    /// `GameAssets/Common/Objects.mob`: 3D models (`.vsx`).
+    pub fn objects_mob(&self) -> PathBuf {
+        self.path(&["GameAssets", "Common", "Objects.mob"])
+    }
+
+    /// `GameAssets/Common/Movies.mob`: Bink video.
+    pub fn movies_mob(&self) -> PathBuf {
+        self.path(&["GameAssets", "Common", "Movies.mob"])
+    }
+
     /// Load every display string of a language.
     pub fn strings(&self, language: &str) -> Result<Strings> {
         Strings::from_mob_file(self.strings_mob(language))

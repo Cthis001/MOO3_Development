@@ -9,10 +9,14 @@
 //! [`moo3_sim::Command`]s, as a remote machine would: nothing measured
 //! from frames or floats ever goes back into the simulation.
 
+pub mod assets;
 pub mod camera;
+pub mod image;
 pub mod scene;
 pub mod session;
 
+pub use assets::Assets;
 pub use camera::Camera;
+pub use image::Image;
 pub use scene::{Scene, Shape};
 pub use session::Session;

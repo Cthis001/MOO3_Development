@@ -2,7 +2,7 @@
 
 use std::sync::Arc;
 
-use moo3_client::{Camera, Scene, Shape};
+use moo3_client::{Camera, Image, Scene, Shape};
 use winit::window::Window;
 
 /// One shape as the shader reads it.
@@ -211,6 +211,234 @@ impl Painter {
     }
 }
 
+#[repr(C)]
+#[derive(Debug, Clone, Copy, bytemuck::Pod, bytemuck::Zeroable)]
+struct PlaceUniform {
+    rect: [f32; 4],
+    screen: [f32; 2],
+    _pad: [f32; 2],
+}
+
+/// A picture on the GPU, drawn over the map at a pixel position.
+struct Sprite {
+    place: wgpu::Buffer,
+    bind_group: wgpu::BindGroup,
+    at: [f32; 2],
+    size: [f32; 2],
+}
+
+/// Pictures and text over the map: one textured quad each.
+pub struct Overlay {
+    pipeline: wgpu::RenderPipeline,
+    layout: wgpu::BindGroupLayout,
+    sampler: wgpu::Sampler,
+    sprites: Vec<Sprite>,
+}
+
+impl Overlay {
+    pub fn new(device: &wgpu::Device, format: wgpu::TextureFormat) -> Self {
+        let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+            label: Some("overlay"),
+            source: wgpu::ShaderSource::Wgsl(include_str!("overlay.wgsl").into()),
+        });
+        let layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+            label: Some("overlay"),
+            entries: &[
+                wgpu::BindGroupLayoutEntry {
+                    binding: 0,
+                    visibility: wgpu::ShaderStages::VERTEX,
+                    ty: wgpu::BindingType::Buffer {
+                        ty: wgpu::BufferBindingType::Uniform,
+                        has_dynamic_offset: false,
+                        min_binding_size: None,
+                    },
+                    count: None,
+                },
+                wgpu::BindGroupLayoutEntry {
+                    binding: 1,
+                    visibility: wgpu::ShaderStages::FRAGMENT,
+                    ty: wgpu::BindingType::Texture {
+                        sample_type: wgpu::TextureSampleType::Float { filterable: true },
+                        view_dimension: wgpu::TextureViewDimension::D2,
+                        multisampled: false,
+                    },
+                    count: None,
+                },
+                wgpu::BindGroupLayoutEntry {
+                    binding: 2,
+                    visibility: wgpu::ShaderStages::FRAGMENT,
+                    ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
+                    count: None,
+                },
+            ],
+        });
+        let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+            label: Some("overlay"),
+            bind_group_layouts: &[Some(&layout)],
+            immediate_size: 0,
+        });
+        let pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+            label: Some("overlay"),
+            layout: Some(&pipeline_layout),
+            vertex: wgpu::VertexState {
+                module: &shader,
+                entry_point: Some("vs"),
+                compilation_options: Default::default(),
+                buffers: &[],
+            },
+            fragment: Some(wgpu::FragmentState {
+                module: &shader,
+                entry_point: Some("fs"),
+                compilation_options: Default::default(),
+                targets: &[Some(wgpu::ColorTargetState {
+                    format,
+                    blend: Some(wgpu::BlendState::ALPHA_BLENDING),
+                    write_mask: wgpu::ColorWrites::ALL,
+                })],
+            }),
+            primitive: wgpu::PrimitiveState {
+                topology: wgpu::PrimitiveTopology::TriangleStrip,
+                ..Default::default()
+            },
+            depth_stencil: None,
+            multisample: wgpu::MultisampleState::default(),
+            multiview_mask: None,
+            cache: None,
+        });
+        let sampler = device.create_sampler(&wgpu::SamplerDescriptor {
+            label: Some("overlay"),
+            mag_filter: wgpu::FilterMode::Linear,
+            min_filter: wgpu::FilterMode::Linear,
+            ..Default::default()
+        });
+        Overlay {
+            pipeline,
+            layout,
+            sampler,
+            sprites: Vec::new(),
+        }
+    }
+
+    /// Replaces the pictures shown, each with its top-left pixel.
+    pub fn set(
+        &mut self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        pictures: &[(Image, [f32; 2])],
+    ) {
+        self.sprites.clear();
+        for (img, at) in pictures {
+            if img.width == 0 || img.height == 0 {
+                continue;
+            }
+            let size = wgpu::Extent3d {
+                width: img.width,
+                height: img.height,
+                depth_or_array_layers: 1,
+            };
+            let texture = device.create_texture(&wgpu::TextureDescriptor {
+                label: Some("picture"),
+                size,
+                mip_level_count: 1,
+                sample_count: 1,
+                dimension: wgpu::TextureDimension::D2,
+                format: wgpu::TextureFormat::Rgba8UnormSrgb,
+                usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+                view_formats: &[],
+                texture_binding_view_dimension: None,
+            });
+            queue.write_texture(
+                wgpu::TexelCopyTextureInfo {
+                    texture: &texture,
+                    mip_level: 0,
+                    origin: wgpu::Origin3d::ZERO,
+                    aspect: wgpu::TextureAspect::All,
+                },
+                &img.rgba,
+                wgpu::TexelCopyBufferLayout {
+                    offset: 0,
+                    bytes_per_row: Some(img.width * 4),
+                    rows_per_image: Some(img.height),
+                },
+                size,
+            );
+            let place = device.create_buffer(&wgpu::BufferDescriptor {
+                label: Some("place"),
+                size: std::mem::size_of::<PlaceUniform>() as u64,
+                usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+                mapped_at_creation: false,
+            });
+            let view = texture.create_view(&wgpu::TextureViewDescriptor::default());
+            let bind_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
+                label: Some("picture"),
+                layout: &self.layout,
+                entries: &[
+                    wgpu::BindGroupEntry {
+                        binding: 0,
+                        resource: place.as_entire_binding(),
+                    },
+                    wgpu::BindGroupEntry {
+                        binding: 1,
+                        resource: wgpu::BindingResource::TextureView(&view),
+                    },
+                    wgpu::BindGroupEntry {
+                        binding: 2,
+                        resource: wgpu::BindingResource::Sampler(&self.sampler),
+                    },
+                ],
+            });
+            self.sprites.push(Sprite {
+                place,
+                bind_group,
+                at: *at,
+                size: [img.width as f32, img.height as f32],
+            });
+        }
+    }
+
+    /// Draws the pictures over what `target` holds.
+    pub fn paint(
+        &self,
+        queue: &wgpu::Queue,
+        encoder: &mut wgpu::CommandEncoder,
+        target: &wgpu::TextureView,
+        screen: [f32; 2],
+    ) {
+        if self.sprites.is_empty() {
+            return;
+        }
+        for s in &self.sprites {
+            let u = PlaceUniform {
+                rect: [s.at[0], s.at[1], s.size[0], s.size[1]],
+                screen,
+                _pad: [0.0; 2],
+            };
+            queue.write_buffer(&s.place, 0, bytemuck::bytes_of(&u));
+        }
+        let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+            label: Some("overlay"),
+            color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                view: target,
+                depth_slice: None,
+                resolve_target: None,
+                ops: wgpu::Operations {
+                    load: wgpu::LoadOp::Load,
+                    store: wgpu::StoreOp::Store,
+                },
+            })],
+            depth_stencil_attachment: None,
+            timestamp_writes: None,
+            occlusion_query_set: None,
+            multiview_mask: None,
+        });
+        pass.set_pipeline(&self.pipeline);
+        for s in &self.sprites {
+            pass.set_bind_group(0, &s.bind_group, &[]);
+            pass.draw(0..4, 0..1);
+        }
+    }
+}
+
 fn adapter(
     instance: &wgpu::Instance,
     surface: Option<&wgpu::Surface<'_>>,
@@ -235,6 +463,7 @@ pub struct Renderer {
     queue: wgpu::Queue,
     config: wgpu::SurfaceConfiguration,
     painter: Painter,
+    overlay: Overlay,
 }
 
 impl Renderer {
@@ -275,12 +504,14 @@ impl Renderer {
         };
         surface.configure(&device, &config);
         let painter = Painter::new(&device, format);
+        let overlay = Overlay::new(&device, format);
         Ok(Renderer {
             surface,
             device,
             queue,
             config,
             painter,
+            overlay,
         })
     }
 
@@ -294,6 +525,11 @@ impl Renderer {
 
     pub fn set_scene(&mut self, scene: &Scene) {
         self.painter.set_scene(&self.device, &self.queue, scene);
+    }
+
+    /// The pictures and text over the map.
+    pub fn set_overlay(&mut self, pictures: &[(Image, [f32; 2])]) {
+        self.overlay.set(&self.device, &self.queue, pictures);
     }
 
     pub fn draw(&mut self, camera: &Camera) {
@@ -314,13 +550,19 @@ impl Renderer {
             .create_command_encoder(&wgpu::CommandEncoderDescriptor { label: Some("map") });
         self.painter
             .paint(&self.queue, &mut encoder, &target, camera);
+        self.overlay
+            .paint(&self.queue, &mut encoder, &target, camera.viewport);
         self.queue.submit([encoder.finish()]);
         self.queue.present(frame);
     }
 }
 
 /// Draws the map without a window and returns it as a 24-bit BMP file.
-pub fn screenshot(scene: &Scene, camera: &Camera) -> Result<Vec<u8>, String> {
+pub fn screenshot(
+    scene: &Scene,
+    camera: &Camera,
+    pictures: &[(Image, [f32; 2])],
+) -> Result<Vec<u8>, String> {
     let instance = wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle());
     let (_, device, queue) = adapter(&instance, None)?;
     let width = camera.viewport[0].max(1.0) as u32;
@@ -355,6 +597,9 @@ pub fn screenshot(scene: &Scene, camera: &Camera) -> Result<Vec<u8>, String> {
         label: Some("screenshot"),
     });
     painter.paint(&queue, &mut encoder, &view, camera);
+    let mut overlay = Overlay::new(&device, format);
+    overlay.set(&device, &queue, pictures);
+    overlay.paint(&queue, &mut encoder, &view, camera.viewport);
     encoder.copy_texture_to_buffer(
         wgpu::TexelCopyTextureInfo {
             texture: &texture,
