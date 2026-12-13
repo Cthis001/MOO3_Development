@@ -1216,14 +1216,47 @@ pub const STRUCTURES_CLOSE: &str = "ClseBtnR";
 pub const AREA_BOX: &str = "DEA2AddR";
 pub const ADD_TO_REGION: &str = "AddToReg";
 
-/// The economy area kind after (or before) `kind`, going round farm to
-/// spaceport (codes 1 to 8).
-pub fn next_area(kind: u8, back: bool) -> u8 {
-    let k = kind.clamp(1, 8) - 1;
+/// What the infrastructure panel's drop-down offers.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum StructurePick {
+    /// An economy area, by code (1 farm to 8 spaceport).
+    Area(u8),
+    /// A building the empire knows and the planet has a place for.
+    Building(moo3_sim::modifiers::Tag),
+}
+
+/// Everything the panel offers for the viewer's planet at `orbit` of
+/// `star`: the eight area kinds, then the buildings the game would accept
+/// there ([`GameState::building_item`]), in technology order.
+pub fn structure_offers(
+    state: &GameState,
+    empire: EmpireId,
+    star: usize,
+    orbit: u8,
+) -> Vec<StructurePick> {
+    let mut out: Vec<StructurePick> = (1..=8).map(StructurePick::Area).collect();
+    let (Some(rules), Ok(at)) = (state.races.as_deref(), u32::try_from(star)) else {
+        return out;
+    };
+    for a in &rules.research.applications {
+        let tag = moo3_sim::modifiers::Tag::new(&a.id);
+        if state
+            .building_item(empire, moo3_core::StarId(at), orbit, tag)
+            .is_ok()
+        {
+            out.push(StructurePick::Building(tag));
+        }
+    }
+    out
+}
+
+/// The offer after (or before) `i` of `n`, going round.
+pub fn next_offer(i: usize, n: usize, back: bool) -> usize {
+    let n = n.max(1);
     if back {
-        (k + 7) % 8 + 1
+        (i % n + n - 1) % n
     } else {
-        (k + 1) % 8 + 1
+        (i + 1) % n
     }
 }
 
@@ -1250,16 +1283,15 @@ fn area_cost(state: &GameState, e: &moo3_sim::Empire, kind: u8) -> Option<i64> {
 const ECOSYSTEMS: [&str; 5] = ["Very Sparse", "Sparse", "Average", "Dense", "Very Dense"];
 
 /// The PLANETARY INFRASTRUCTURE panel for the viewer's planet at `orbit`
-/// of `star`: its regions (ecosystem, people, areas), and the area kind
-/// `area` that ADD TO REGION would put in its improvement queue, with
-/// its cost.
+/// of `star`: its regions (ecosystem, people, areas and buildings), and
+/// what ADD TO REGION would queue (`pick`), with its cost.
 pub fn structures_content(
     state: &GameState,
     player: Option<EmpireId>,
     names: &Names,
     star: usize,
     orbit: u8,
-    area: u8,
+    pick: StructurePick,
 ) -> Option<ScreenContent> {
     let e = shown_empire(state, player).and_then(|id| state.empire(id))?;
     let p = state
@@ -1287,7 +1319,12 @@ pub fn structures_content(
             .get(usize::try_from(i64::from(r.ecosystem) + 2).unwrap_or(2))
             .copied()
             .unwrap_or("Average");
-        let areas: Vec<String> = r.areas.0.iter().flatten().map(|a| kind(a.code())).collect();
+        let mut areas: Vec<String> = r.areas.0.iter().flatten().map(|a| kind(a.code())).collect();
+        areas.extend(
+            r.buildings
+                .iter()
+                .map(|b| Names::get(&names.techs, &b.to_string())),
+        );
         regions.rows.push(vec![
             format!("{} {eco}", i + 1),
             format!("{:.1}", r.population.to_f64()),
@@ -1300,39 +1337,77 @@ pub fn structures_content(
     }
     c.tables.push(regions);
     let t = &mut c.view.texts;
-    t.insert(AREA_BOX.into(), kind(area));
-    t.insert("ItmNameR".into(), kind(area));
+    let queues = || {
+        p.improvement_queue
+            .iter()
+            .chain(&p.ship_queue)
+            .chain(&p.planet_queue)
+    };
     // "Number of this item": how many the planet has.
-    let built = p
-        .body
-        .regions
-        .iter()
-        .flat_map(|r| r.areas.0.iter().flatten())
-        .filter(|a| a.code() == area)
-        .count();
+    let (name, built, planned, cost) = match pick {
+        StructurePick::Area(area) => (
+            kind(area),
+            p.body
+                .regions
+                .iter()
+                .flat_map(|r| r.areas.0.iter().flatten())
+                .filter(|a| a.code() == area)
+                .count(),
+            p.improvement_queue
+                .iter()
+                .filter(|i| i.building.is_none() && u8::try_from(i.design).ok() == Some(area))
+                .count(),
+            area_cost(state, e, area),
+        ),
+        StructurePick::Building(tag) => (
+            Names::get(&names.techs, &tag.to_string()),
+            p.buildings.iter().filter(|b| **b == tag).count()
+                + p.body
+                    .regions
+                    .iter()
+                    .flat_map(|r| r.buildings.iter())
+                    .filter(|b| **b == tag)
+                    .count(),
+            queues()
+                .filter(|i| i.building.map(|b| b.0) == Some(tag))
+                .count(),
+            u32::try_from(star).ok().and_then(|s| {
+                state
+                    .building_item(e.id, moo3_core::StarId(s), orbit, tag)
+                    .ok()
+                    .map(|(i, _)| i.cost)
+            }),
+        ),
+    };
+    t.insert(AREA_BOX.into(), name.clone());
+    t.insert("ItmNameR".into(), name);
     t.insert("ItmQuanR".into(), built.to_string());
-    let planned = p
-        .improvement_queue
-        .iter()
-        .filter(|i| i.building.is_none() && u8::try_from(i.design).ok() == Some(area))
-        .count();
-    let cost = area_cost(state, e, area).unwrap_or_default();
     t.insert(
         "IDescLst".into(),
-        format!("Cost: {cost} AU. In the queue: {planned}."),
+        format!("Cost: {} AU, {planned} queued", cost.unwrap_or_default()),
     );
     Some(c)
 }
 
-/// The order ADD TO REGION gives: an economy area of `kind` at the end of
-/// the planet's improvement queue (it goes to the region that suits it
-/// best when built).
-pub fn area_build_order(star: usize, orbit: u8, kind: u8) -> Option<Command> {
-    Some(Command::BuildArea {
-        star: moo3_core::StarId(u32::try_from(star).ok()?),
-        orbit,
-        kind,
-        at: u8::MAX,
+/// The order ADD TO REGION gives: an economy area at the end of the
+/// planet's improvement queue (it goes to the region that suits it best
+/// when built), or a building at the end of its queue (the game picks
+/// where it goes).
+pub fn structure_order(star: usize, orbit: u8, pick: StructurePick) -> Option<Command> {
+    let star = moo3_core::StarId(u32::try_from(star).ok()?);
+    Some(match pick {
+        StructurePick::Area(kind) => Command::BuildArea {
+            star,
+            orbit,
+            kind,
+            at: u8::MAX,
+        },
+        StructurePick::Building(tech) => Command::BuildBuilding {
+            star,
+            orbit,
+            tech,
+            at: u8::MAX,
+        },
     })
 }
 
@@ -2730,9 +2805,9 @@ mod tests {
 
     #[test]
     fn the_infrastructure_panel_adds_economy_areas() {
-        assert_eq!(next_area(1, false), 2);
-        assert_eq!(next_area(8, false), 1);
-        assert_eq!(next_area(1, true), 8);
+        assert_eq!(next_offer(0, 9, false), 1);
+        assert_eq!(next_offer(8, 9, false), 0);
+        assert_eq!(next_offer(0, 9, true), 8);
         let Some(mut state) = crate::orders::tests::real_game() else {
             eprintln!("skipped: set MOO3_INSTALL_DIR to a Master of Orion 3 install to run");
             return;
@@ -2741,7 +2816,8 @@ mod tests {
         let rows = planet_rows(&state, me);
         let (star, orbit) = (rows[0].star, rows[0].orbit);
         let names = Names::default();
-        let c = structures_content(&state, Some(me), &names, star, orbit, 3).unwrap();
+        let industry_area = StructurePick::Area(3);
+        let c = structures_content(&state, Some(me), &names, star, orbit, industry_area).unwrap();
         let planet = |state: &GameState| {
             state.galaxy.systems[star]
                 .as_ref()
@@ -2755,8 +2831,31 @@ mod tests {
         assert_eq!(c.tables[0].rows.len(), planet(&state).body.regions.len());
         assert_eq!(c.view.texts[AREA_BOX], "Area 3");
         assert!(c.view.texts["IDescLst"].starts_with("Cost: "));
-        assert!(structures_content(&state, Some(EmpireId(2)), &names, star, orbit, 3).is_none());
-        let order = area_build_order(star, orbit, 3).unwrap();
+        assert!(structures_content(
+            &state,
+            Some(EmpireId(2)),
+            &names,
+            star,
+            orbit,
+            industry_area
+        )
+        .is_none());
+        // After the eight areas come the buildings the game would take
+        // here; each is one it accepts.
+        let offers = structure_offers(&state, me, star, orbit);
+        assert_eq!(
+            offers[..8],
+            (1..=8).map(StructurePick::Area).collect::<Vec<_>>()[..]
+        );
+        let building = offers.iter().find_map(|o| match o {
+            StructurePick::Building(t) => Some(*t),
+            StructurePick::Area(_) => None,
+        });
+        assert!(
+            building.is_some(),
+            "the home planet has room for some building"
+        );
+        let order = structure_order(star, orbit, industry_area).unwrap();
         let industry = |p: &moo3_sim::system::Planet| {
             p.body
                 .regions
@@ -2778,6 +2877,18 @@ mod tests {
             after.improvement_queue.len() > before.improvement_queue.len()
                 || industry(&after) > industry(&before)
         );
+        if let Some(tag) = building {
+            let pick = StructurePick::Building(tag);
+            let c = structures_content(&state, Some(me), &names, star, orbit, pick).unwrap();
+            assert!(c.view.texts["IDescLst"].starts_with("Cost: "));
+            let order = structure_order(star, orbit, pick).unwrap();
+            let r = state.advance(&[moo3_sim::CommandBuffer {
+                issuer: moo3_sim::Issuer::Empire(me),
+                turn: state.turn,
+                commands: vec![order],
+            }]);
+            assert!(r.rejected.is_empty(), "{:?}", r.rejected);
+        }
     }
 
     #[test]

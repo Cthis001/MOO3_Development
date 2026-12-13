@@ -334,13 +334,15 @@ REGIONS AND STRUCTURES (`PlntBldg`, a `StrucTmp` template per region:
 terrain, fertility, its areas with their effects, its buildings), a
 drop-down of the area to add (`DEA2AddR`), ADD TO REGION (`AddToReg`),
 the selected item's name, count and details, and REMOVE THIS ITEM. The
-port lists each region with its ecosystem density, people and areas.
-The drop-down steps through the eight area kinds (a right click goes
-back). ADD TO REGION puts one at the end of the improvement queue
-(`BuildArea`). The sim places an area in the region that suits it best
-when it is built, so the selected region is not used. The details give
-its cost with `mBuildAU` and how many are queued. Terrain, fertility,
-buildings and REMOVE are not wired.
+port lists each region with its ecosystem density, people, areas and
+buildings. The drop-down steps through the eight area kinds and then
+the buildings the game would accept on the planet (a right click goes
+back). ADD TO REGION puts an area at the end of the improvement queue
+(`BuildArea`) or a building at the end of its queue (`BuildBuilding`).
+The sim places an area in the region that suits it best when it is
+built, and picks a building's place when it is ordered, so the selected
+region is not used. The details give the cost with `mBuildAU` and how
+many are queued. Terrain, fertility and REMOVE are not wired.
 
 ## Technology screen
 
