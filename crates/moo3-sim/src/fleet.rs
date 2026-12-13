@@ -772,60 +772,87 @@ pub fn form_starting_task_forces(rules: &FleetRules, fleets: &mut Fleets, empire
     let Some(home) = empire.home else { return };
     for row in &rules.start_task_forces {
         for _ in 0..row.count.max(0) {
-            let mut pool: Vec<ShipId> = fleets
-                .ships
-                .iter()
-                .filter(|s| {
-                    s.owner == empire.id
-                        && s.star == home
-                        && s.task_force.is_none()
-                        && empire
-                            .designs
-                            .get(usize::from(s.design))
-                            .is_some_and(|d| d.kind == HullKind::Star)
-                })
-                .map(|s| s.id)
-                .collect();
-            // The empire's size settings are not traced yet; starting task
-            // forces are one-ship detachments, which they do not change.
-            let Some(rings) = build(
+            form_task_force(
                 &rules.task_forces,
+                fleets,
+                empire.id,
                 &empire.designs,
-                &fleets.ships,
-                &mut pool,
+                home,
                 row.mission,
                 row.size,
-                (0, 0),
-            ) else {
-                continue;
-            };
-            let id = TaskForceId(fleets.task_forces.len() as u32);
-            for s in rings
-                .core
-                .iter()
-                .chain(&rings.escorts)
-                .chain(&rings.pickets)
-            {
-                fleets.ships[s.0 as usize].task_force = Some(id);
-            }
-            fleets.task_forces.push(TaskForce {
-                id,
-                owner: empire.id,
-                name: row.name.clone(),
-                mission: row.mission,
-                size: row.size,
-                stealth: row.stealth,
-                star: home,
-                rings,
-                travel: None,
-                route: Vec::new(),
-                colonize: None,
-                disbanded: false,
-                expedition: false,
-                troops: Vec::new(),
-            });
+                row.stealth,
+                Some(row.name.clone()),
+            );
         }
     }
+}
+
+/// Form a task force of `mission` and `size` from `owner`'s free
+/// starships at `star`, in ship order ([`build`]). The empire's size
+/// settings are not traced yet and count 0. A task force without a name
+/// is called "Task Force" and its number. `None` when the ships there
+/// cannot make it.
+#[allow(clippy::too_many_arguments)]
+pub fn form_task_force(
+    rules: &TaskForceRules,
+    fleets: &mut Fleets,
+    owner: EmpireId,
+    designs: &[Design],
+    star: StarId,
+    mission: u8,
+    size: u8,
+    stealth: u8,
+    name: Option<String>,
+) -> Option<TaskForceId> {
+    let mut pool: Vec<ShipId> = fleets
+        .ships
+        .iter()
+        .filter(|s| {
+            s.owner == owner
+                && s.star == star
+                && !s.gone
+                && s.task_force.is_none()
+                && designs
+                    .get(usize::from(s.design))
+                    .is_some_and(|d| d.kind == HullKind::Star)
+        })
+        .map(|s| s.id)
+        .collect();
+    let rings = build(
+        rules,
+        designs,
+        &fleets.ships,
+        &mut pool,
+        mission,
+        size,
+        (0, 0),
+    )?;
+    let id = TaskForceId(fleets.task_forces.len() as u32);
+    for s in rings
+        .core
+        .iter()
+        .chain(&rings.escorts)
+        .chain(&rings.pickets)
+    {
+        fleets.ships[s.0 as usize].task_force = Some(id);
+    }
+    fleets.task_forces.push(TaskForce {
+        id,
+        owner,
+        name: name.unwrap_or_else(|| format!("Task Force {}", id.0 + 1)),
+        mission,
+        size,
+        stealth,
+        star,
+        rings,
+        travel: None,
+        route: Vec::new(),
+        colonize: None,
+        disbanded: false,
+        expedition: false,
+        troops: Vec::new(),
+    });
+    Some(id)
 }
 
 #[cfg(test)]

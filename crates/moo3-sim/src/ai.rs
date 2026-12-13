@@ -53,9 +53,11 @@ fn ships(state: &GameState, empire: EmpireId, rng: &mut GameRng, out: &mut Vec<C
     let b = &rules.military_build;
     let effects = e.effects();
     let mods = info.modifiers(&effects);
-    let hull = Tag::new("_BldHull");
-    // The largest hull the empire can build (empire slot `0x384`).
-    let max_hull = mods.add(hull).round() + 4;
+    // The largest hull the empire can build (empire slot `0x384`). A
+    // planet's own limit (planet slot `0x334`: 4 plus its buildings'
+    // `Hull_Bld`) needs planetary buildings, not ported: every colony
+    // takes the empire's.
+    let max_hull = e.tech.max_hull(&rules.research);
     let designs = &e.designs;
     let mut c = Counts::default();
     for s in state
@@ -145,9 +147,7 @@ fn ships(state: &GameState, empire: EmpireId, rng: &mut GameRng, out: &mut Vec<C
     colonies.sort_by_key(|(_, p)| std::cmp::Reverse(p.economy.industry.trunc()));
     let half = colonies.len().saturating_sub(1) / 2;
     for (i, (star, p)) in colonies.iter().enumerate() {
-        let mut pmods = mods.clone();
-        pmods.0.extend_from_slice(&p.event_effects);
-        let room = pmods.add(hull).round() + 4;
+        let room = max_hull;
         let rate = p.economy.industry.trunc();
         for _ in p.ship_queue.len()..3 {
             if items.is_empty() {
@@ -360,7 +360,24 @@ fn settle(state: &GameState, empire: EmpireId, rng: &mut GameRng, out: &mut Vec<
             }
         }
     }
-    if idle.is_empty() {
+    // Free colony ships (`0x6274c0`: the empire's `+0x3ac` list, pods
+    // above 0), New Orions aside.
+    let free: Vec<_> = if empire.0 == 0 {
+        Vec::new()
+    } else {
+        state
+            .fleets
+            .ships
+            .iter()
+            .filter(|s| s.owner == empire && !s.gone && s.task_force.is_none())
+            .filter(|s| {
+                e.designs.get(usize::from(s.design)).is_some_and(|d| {
+                    !d.deleted && d.colony_pods > 0 && d.kind == crate::fleet::HullKind::Star
+                })
+            })
+            .collect()
+    };
+    if idle.is_empty() && free.is_empty() {
         return;
     }
     let mods = info.modifiers(&e.effects());
@@ -435,7 +452,35 @@ fn settle(state: &GameState, empire: EmpireId, rng: &mut GameRng, out: &mut Vec<
             orbit,
         });
     }
+    // Each free colony ship with an open target it can reach becomes a
+    // colony task force (mission 6, the smallest size) where it is; it is
+    // sent out once it is idle, next turn. The original draws the target
+    // and sends it in the same step.
+    let mut open = candidates.len().saturating_sub(taken.len());
+    for s in free {
+        if open == 0 {
+            break;
+        }
+        let from = s.star.0 as usize;
+        let reachable = candidates.iter().any(|((t, o), _)| {
+            !taken.contains(&(*t, *o))
+                && settling::route(&map, empire, from, t.0 as usize).is_some()
+        });
+        if !reachable {
+            continue;
+        }
+        open -= 1;
+        out.push(Command::FormTaskForce {
+            star: s.star,
+            mission: COLONY_TASK_FORCE,
+            size: 0,
+        });
+    }
 }
+
+/// The `TaskForceRules.txt` mission of colony task forces (`0x5a2100(0, 6,
+/// 0)`).
+const COLONY_TASK_FORCE: u8 = 6;
 
 /// Each planet's governor (AI planet slot 18, `0x64f4a0`; see
 /// [`crate::governor`]), for economy areas: one area at most per planet

@@ -177,11 +177,16 @@ pub fn design_near(designs: &[Design], m: u32, kind: HullKind, size: i64) -> Opt
 }
 
 /// A starship design for `mission` (`0x62b400`): a hull size drawn evenly
-/// from [`hull_range`], then [`design_near`].
+/// from [`hull_range`], then [`design_near`]. Missions without a range
+/// (colony ships) take any size: the last such design.
 pub fn pick_design(designs: &[Design], m: u32, max_hull: i64, rng: &mut GameRng) -> Option<u16> {
-    let (lo, hi) = hull_range(m, max_hull)?;
-    let sizes: Vec<(i64, i64)> = (lo..=hi).map(|s| (s, 1)).collect();
-    let size = crate::ground::weighted_pick(&sizes, floor(), rng).unwrap_or(-1);
+    let size = match hull_range(m, max_hull) {
+        Some((lo, hi)) => {
+            let sizes: Vec<(i64, i64)> = (lo..=hi).map(|s| (s, 1)).collect();
+            crate::ground::weighted_pick(&sizes, floor(), rng).unwrap_or(-1)
+        }
+        None => -1,
+    };
     design_near(designs, m, HullKind::Star, size)
 }
 

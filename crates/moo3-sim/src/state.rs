@@ -1237,7 +1237,8 @@ impl GameState {
                 | Command::SendExpedition { .. }
                 | Command::BuildShips { .. }
                 | Command::AddDesign { .. }
-                | Command::DeleteDesign { .. },
+                | Command::DeleteDesign { .. }
+                | Command::FormTaskForce { .. },
             ) => Err(Rejection::NotAllowed),
             (
                 Issuer::Empire(id),
@@ -1558,6 +1559,39 @@ impl GameState {
                 }
                 empire.designs.push(design);
                 Ok(())
+            }
+            (
+                Issuer::Empire(id),
+                Command::FormTaskForce {
+                    star,
+                    mission,
+                    size,
+                },
+            ) => {
+                let rules = self
+                    .fleet_rules
+                    .clone()
+                    .ok_or_else(|| Rejection::Invalid("no fleet rules loaded".into()))?;
+                let empire = self.empire(id).ok_or(Rejection::NoSuchIssuer)?;
+                let designs = empire.designs.clone();
+                crate::fleet::form_task_force(
+                    &rules.task_forces,
+                    &mut self.fleets,
+                    id,
+                    &designs,
+                    *star,
+                    *mission,
+                    *size,
+                    0,
+                    None,
+                )
+                .map(|_| ())
+                .ok_or_else(|| {
+                    Rejection::Invalid(format!(
+                        "the ships at star {} cannot form that task force",
+                        star.0
+                    ))
+                })
             }
             (Issuer::Empire(id), Command::DeleteDesign { design }) => {
                 let empire = self.empire_mut(id).ok_or(Rejection::NoSuchIssuer)?;

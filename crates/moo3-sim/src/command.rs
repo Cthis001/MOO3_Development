@@ -215,6 +215,12 @@ pub enum Command {
         kind: u8,
         at: u8,
     },
+    /// Form a task force of `mission` and `size` (rows of
+    /// `TaskForceRules.txt`) from the issuer's free starships at `star`
+    /// (the task force builder, `0x5a11c0`, `0x5a2100`, `0x5a27d0`, then
+    /// order 55 for each ship). Refused when the ships there cannot make
+    /// it.
+    FormTaskForce { star: StarId, mission: u8, size: u8 },
 }
 
 impl Command {
@@ -253,6 +259,7 @@ impl Command {
             Self::SendExpedition { .. } => 30,
             Self::SplitResearch { .. } => 31,
             Self::BuildArea { .. } => 32,
+            Self::FormTaskForce { .. } => 33,
         }
     }
 }
@@ -429,6 +436,15 @@ impl CommandBuffer {
                     w.push(*kind);
                     w.push(*at);
                 }
+                Command::FormTaskForce {
+                    star,
+                    mission,
+                    size,
+                } => {
+                    w.extend(star.0.to_le_bytes());
+                    w.push(*mission);
+                    w.push(*size);
+                }
                 Command::RecruitSpy { circle } => w.push(*circle),
                 Command::CancelRecruit { index } => w.push(*index),
                 Command::InsertSpy { spy, target } => {
@@ -599,6 +615,11 @@ impl CommandBuffer {
                     task_force: TaskForceId(r.u32()?),
                 },
                 31 => Command::SplitResearch { points: r.u32()? },
+                33 => Command::FormTaskForce {
+                    star: StarId(r.u32()?),
+                    mission: r.u8()?,
+                    size: r.u8()?,
+                },
                 32 => Command::BuildArea {
                     star: StarId(r.u32()?),
                     orbit: r.u8()?,
@@ -882,6 +903,11 @@ mod tests {
             orbit: 3,
             kind: 4,
             at: 1,
+        })
+        .push(Command::FormTaskForce {
+            star: StarId(6),
+            mission: 6,
+            size: 0,
         });
         b
     }

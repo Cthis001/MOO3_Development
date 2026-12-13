@@ -150,6 +150,14 @@ impl ResearchRules {
                 },
                 cost: own_value(a, "Cost"),
                 min_turns: own_value(a, "MinTurn"),
+                hull_bld: a
+                    .values
+                    .iter()
+                    .filter(|m| m.tag.trim() == "Hull_Bld")
+                    .filter_map(crate::modifiers::Entry::from_data)
+                    .filter(|e| e.op == crate::modifiers::Combine::Add && e.value > Fixed::ZERO)
+                    .map(|e| e.value.round())
+                    .sum(),
             })
             .collect();
         applications.sort_by_key(|a| map_key(&a.id));
@@ -386,6 +394,21 @@ impl Research {
                     .project
                     .is_some_and(|p| p.state == crate::projects::state::COMPLETE)
         })
+    }
+
+    /// The largest hull the empire can build (empire slot `0x384`,
+    /// `0x6765f0`): 4, plus the `Hull_Bld` of every application it knows.
+    pub fn max_hull(&self, rules: &ResearchRules) -> i64 {
+        4 + rules
+            .applications
+            .iter()
+            .zip(&self.apps)
+            .filter(|(_, app)| {
+                app.project
+                    .is_some_and(|p| p.state == crate::projects::state::COMPLETE)
+            })
+            .map(|(a, _)| a.hull_bld)
+            .sum::<i64>()
     }
 
     /// A new empire's research (`0x55a610`, then the fields opening in
