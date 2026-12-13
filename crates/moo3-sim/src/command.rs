@@ -197,6 +197,9 @@ pub enum Command {
     ExtractSpy { spy: u16 },
     /// Retire the spy (order `0x1e`).
     RetireSpy { spy: u16 },
+    /// Send a task force on an Antaran expedition (order 86): its ships
+    /// leave the map until it comes home or is lost.
+    SendExpedition { task_force: TaskForceId },
 }
 
 impl Command {
@@ -232,6 +235,7 @@ impl Command {
             Self::InsertSpy { .. } => 27,
             Self::ExtractSpy { .. } => 28,
             Self::RetireSpy { .. } => 29,
+            Self::SendExpedition { .. } => 30,
         }
     }
 }
@@ -405,6 +409,7 @@ impl CommandBuffer {
                 Command::ExtractSpy { spy } | Command::RetireSpy { spy } => {
                     w.extend(spy.to_le_bytes());
                 }
+                Command::SendExpedition { task_force } => w.extend(task_force.0.to_le_bytes()),
                 Command::GroundPlan { star, orbit, plan } => {
                     w.extend(star.0.to_le_bytes());
                     w.push(*orbit);
@@ -561,6 +566,9 @@ impl CommandBuffer {
                 },
                 28 => Command::ExtractSpy { spy: r.u16()? },
                 29 => Command::RetireSpy { spy: r.u16()? },
+                30 => Command::SendExpedition {
+                    task_force: TaskForceId(r.u32()?),
+                },
                 19 => Command::ReplyMessage {
                     to: EmpireId(r.u32()?),
                     index: r.u32()?,
@@ -828,7 +836,10 @@ mod tests {
             target: EmpireId(1),
         })
         .push(Command::ExtractSpy { spy: 4 })
-        .push(Command::RetireSpy { spy: 5 });
+        .push(Command::RetireSpy { spy: 5 })
+        .push(Command::SendExpedition {
+            task_force: TaskForceId(3),
+        });
         b
     }
 

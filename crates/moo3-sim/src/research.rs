@@ -192,6 +192,10 @@ pub struct School {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Field {
     pub level: u8,
+    /// The highest level a known technology needed of it (`+11`, 1 at
+    /// first; raised when a project whose first requirement is this field
+    /// completes). Antaran expeditions read it.
+    pub highest: u8,
     /// Total points that reach the next level: the costs of every level so
     /// far added up, like `points`.
     pub cost: i64,
@@ -228,6 +232,7 @@ impl StableHash for Research {
         h.u64(self.fields.len() as u64);
         for f in &self.fields {
             h.u8(f.level);
+            h.u8(f.highest);
             h.i64(f.cost);
             h.i64(f.points);
             h.u8(f.slider);
@@ -393,6 +398,7 @@ impl Research {
                 .iter()
                 .map(|f| Field {
                     level: START_LEVEL,
+                    highest: 1,
                     cost: level_cost(f, START_LEVEL + 1),
                     points: 0,
                     slider: 0,

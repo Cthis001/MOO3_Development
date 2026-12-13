@@ -10,6 +10,7 @@
 //! values turned into `Option`, and an error naming the file, table, row
 //! and column when the data does not fit.
 
+pub mod antarans;
 pub mod combat;
 pub mod dea;
 pub mod diplomacy;
@@ -41,6 +42,7 @@ use crate::error::{DataError, Result};
 use crate::mob::MobArchive;
 use crate::sheet::Spreadsheet;
 
+pub use antarans::AntaranRules;
 pub use combat::CombatRules;
 pub use dea::DeaTables;
 pub use diplomacy::DiplomacyRules;
@@ -151,6 +153,7 @@ impl RuleSet {
     /// Build every typed view.
     pub fn game_rules(&self) -> Result<GameRules> {
         let (events, power) = events::load(self)?;
+        let antarans = antarans::load(self);
         Ok(GameRules {
             galaxy_configurations: galaxy::load(self)?,
             star_lanes: star_lane::load(self)?,
@@ -176,6 +179,7 @@ impl RuleSet {
             senate: senate::load(self)?,
             spies: spies::load(self)?,
             events,
+            antarans,
             power,
         })
     }
@@ -235,6 +239,8 @@ pub struct GameRules {
     pub spies: SpyRules,
     /// Random events (`RandomEvents.txt`).
     pub events: EventRules,
+    /// Antaran expeditions' lottery (`Antaran.txt`).
+    pub antarans: AntaranRules,
     /// What counts toward an empire's power (`PowerGraph.txt`).
     pub power: PowerRules,
 }
