@@ -1209,7 +1209,8 @@ impl GameState {
                 | Command::SetResearchFunding { .. }
                 | Command::SetSchoolSlider { .. }
                 | Command::SetFieldSlider { .. }
-                | Command::SplitResearch { .. },
+                | Command::SplitResearch { .. }
+                | Command::BuildArea { .. },
             ) => Err(Rejection::NotAllowed),
             (
                 Issuer::System,
@@ -1447,6 +1448,41 @@ impl GameState {
                     orbit: *orbit,
                     level: *level,
                 });
+                Ok(())
+            }
+            (Issuer::Empire(id), Command::BuildArea { star, orbit, kind }) => {
+                let area = crate::economy::AreaKind::from_code(i64::from(*kind))
+                    .ok_or_else(|| Rejection::Invalid(format!("no area kind {kind}")))?;
+                let races = self.races.clone();
+                let rules = races
+                    .as_deref()
+                    .ok_or_else(|| Rejection::Invalid("no rules loaded".into()))?;
+                let empire = self.empire(id).ok_or(Rejection::NoSuchIssuer)?;
+                let mods = rules
+                    .race(empire.race)
+                    .map(|i| i.modifiers(&empire.effects()))
+                    .unwrap_or_default();
+                let tag = crate::modifiers::Tag::new("mBuildAU");
+                let item = crate::improvements::area_order(
+                    &rules.dea.base_cost,
+                    area,
+                    mods.add(tag),
+                    mods.mul(tag),
+                );
+                let planet = self
+                    .galaxy
+                    .systems
+                    .get_mut(star.0 as usize)
+                    .and_then(|s| s.as_mut())
+                    .and_then(|s| s.planets.iter_mut().find(|p| p.orbit == *orbit))
+                    .filter(|p| p.owner == Some(id))
+                    .ok_or_else(|| {
+                        Rejection::Invalid(format!(
+                            "no planet of yours at orbit {orbit} of star {}",
+                            star.0
+                        ))
+                    })?;
+                planet.improvement_queue.push(item);
                 Ok(())
             }
             (

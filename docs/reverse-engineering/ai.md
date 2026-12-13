@@ -182,6 +182,13 @@ split. Not ported: the goal (it needs the other ministries' requests, so
 a computer empire has none), order 19, the slider curves (`0x6552c0`, not
 read by the sliders), and the advisers' orders for a person.
 
+Economy areas a planet builds go where the AI planet's region score puts
+them (`0x651800`, `0x64fa40`), for people and computer empires alike; see
+"Building economy areas" in [`economy-turn.md`](economy-turn.md) (pass
+60). The territory ministry's planet governor (tAIPlanet slot 18,
+`0x64f4a0`, which chooses what to order from `AIPlanet.txt`'s
+`PlanetAIValues`) is not ported yet, so computer empires order no areas.
+
 ## What a port needs, in order
 
 1. The driver: an AI pass in `GameState::advance` that, before the

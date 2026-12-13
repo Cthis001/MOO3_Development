@@ -4,9 +4,9 @@
 //! See `docs/reverse-engineering/economy-turn.md`.
 //!
 //! Ported so far: the budget from the planet's income and balance, the
-//! split, research, and the ship queue's build points. The other two
-//! build queues, the military, pollution clean-up and the planet's
-//! transfers are not built yet, so they spend nothing.
+//! split, research, and the three build queues' points. The military,
+//! pollution clean-up and the planet's transfers are not built yet, so
+//! they spend nothing.
 
 use moo3_core::{Fixed, StableHash, StateHasher};
 
@@ -14,6 +14,8 @@ use moo3_core::{Fixed, StableHash, StateHasher};
 pub const CATEGORIES: usize = 7;
 /// The research category.
 pub const RESEARCH: usize = 5;
+/// The category that pays for the improvement queue (queue 0).
+pub const IMPROVEMENTS: usize = 1;
 /// The category that pays for the ship queue (queue 1, colony `+0x34`).
 pub const SHIPS: usize = 2;
 /// The category that pays for the ground unit queue (queue 2, colony
@@ -152,6 +154,9 @@ pub struct Capacity<'a> {
     /// `OverDriveProd` and its price level (slot 369, `OverProd` adds).
     pub build_prices: &'a [Vec<Fixed>],
     pub build_level: usize,
+    /// Whether the improvement queue has anything in it (slot 283); an
+    /// empty queue's money is set aside.
+    pub improvements_queued: bool,
     /// Whether the ship queue has anything in it (slot 284); an empty
     /// queue's money is set aside.
     pub ships_queued: bool,
@@ -163,6 +168,8 @@ pub struct Capacity<'a> {
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct Bought {
     pub research: i64,
+    /// Build points for the improvement queue.
+    pub improvement_points: i64,
     /// Build points for the ship queue.
     pub ship_points: i64,
     /// Build points for the ground unit queue.
@@ -170,13 +177,16 @@ pub struct Bought {
 }
 
 /// One turn of a planet's spending (slot 45): split the budget, buy
-/// research, and buy build points for the ship and ground unit queues
-/// from industry with their money together (`0x69b930`), shared out by
-/// [`share_points`] (queue 0, planet improvements, is not built and gets
-/// nothing). What was spent comes off the balance.
+/// research, and buy build points for the three build queues
+/// (improvements, ships and ground units) from industry with their money
+/// together (`0x69b930`), shared out by [`share_points`]. What was spent
+/// comes off the balance.
 pub fn spend(b: &mut Budget, gross_product: i64, c: &Capacity<'_>) -> Bought {
     let budget = available(b, gross_product);
     let mut parts = split(budget, &b.shares, c.research);
+    if !c.improvements_queued {
+        parts[IMPROVEMENTS] = 0;
+    }
     if !c.ships_queued {
         parts[SHIPS] = 0;
     }
@@ -189,22 +199,24 @@ pub fn spend(b: &mut Budget, gross_product: i64, c: &Capacity<'_>) -> Bought {
         c.research,
         parts[RESEARCH],
     );
-    let money = [0, parts[SHIPS], parts[TROOPS]];
+    let money = [parts[IMPROVEMENTS], parts[SHIPS], parts[TROOPS]];
     let points = buy_research(
         c.build_prices,
         c.build_level,
         c.industry,
         money.iter().sum(),
     );
-    let [_, ship_points, troop_points] = share_points(points, money);
+    let [improvement_points, ship_points, troop_points] = share_points(points, money);
     b.research_points = research;
     b.balance = b
         .balance
         .saturating_sub(parts[RESEARCH])
+        .saturating_sub(parts[IMPROVEMENTS])
         .saturating_sub(parts[SHIPS])
         .saturating_sub(parts[TROOPS]);
     Bought {
         research,
+        improvement_points,
         ship_points,
         troop_points,
     }
@@ -360,6 +372,7 @@ mod tests {
             industry: 50,
             build_prices: &t,
             build_level: 0,
+            improvements_queued: false,
             ships_queued: false,
             troops_queued: false,
         };
