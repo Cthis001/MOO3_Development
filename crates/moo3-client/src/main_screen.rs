@@ -61,6 +61,9 @@ pub fn system_content(state: &GameState, star: usize, viewer: Option<EmpireId>) 
     }
 }
 
+/// The main screen's TURN button, which ends the turn.
+pub const END_TURN: &str = "DoneBtn";
+
 /// The marker on the selected star: a target animation (`AnimTarg`, 46
 /// pixels square at 159, 77) with the system's name to its left.
 pub const SELECTION: &str = "GalaxyLevel_SystemInfo";
