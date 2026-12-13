@@ -86,6 +86,12 @@ pub struct Empire {
     /// 0 peace and prosperity, 1 peace through strength, 2 limited war,
     /// 3 total war, 4 holy war. It starts at 0.
     pub war_footing: u8,
+    /// Turns since its government changed (`+0x94`), counted at the
+    /// start of each of its turns; 5 at the start of the game, so no
+    /// `GovChange` unrest.
+    pub government_turns: u32,
+    /// Whether that change moved to another series (`+0x98`).
+    pub other_series: bool,
     /// Money in hand, in AU.
     pub treasury: i64,
     /// What trade agreements paid this turn (`+0x334`), into the treasury
@@ -149,6 +155,8 @@ impl StableHash for Empire {
         h.value(&self.taxes);
         h.i64(self.oppression);
         h.u8(self.war_footing);
+        h.u32(self.government_turns);
+        h.bool(self.other_series);
         h.i64(self.slave_oppression);
         h.i64(self.treasury);
         h.i64(self.trade_income);

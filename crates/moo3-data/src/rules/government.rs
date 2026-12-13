@@ -77,6 +77,10 @@ pub struct GovernmentTables {
     /// `DifficultyModifiers` `Modifiers`, by difficulty: what computer
     /// empires get each turn. Easy, Medium, Hard, Impossible.
     pub difficulty: Vec<Vec<Modifier>>,
+    /// `GovChange`, by row (`SameSeries`, `DiffSeries`), then by turn
+    /// after a change of government (`FirstTurn` to `FifthTurn`), kept at
+    /// `0x95c078`.
+    pub government_change: Vec<Vec<Vec<Modifier>>>,
 }
 
 impl GovernmentTables {
@@ -300,6 +304,30 @@ pub fn load(set: &RuleSet) -> Result<GovernmentTables> {
         economy_settings: list_column(set, "EconSettingMods", "Mods"),
         agent_oppression: list_column(set, "AgentOppress", "Mods"),
         difficulty: list_column(set, "DifficultyModifiers", "Modifiers"),
+        government_change: set
+            .sheet(FILE)
+            .and_then(|s| s.table("GovChange"))
+            .map_or_else(Vec::new, |t| {
+                let columns: Vec<Option<usize>> = [
+                    "FirstTurn",
+                    "SecondTurn",
+                    "ThirdTurn",
+                    "FourthTurn",
+                    "FifthTurn",
+                ]
+                .iter()
+                .map(|c| t.column(c))
+                .collect();
+                t.rows
+                    .iter()
+                    .map(|r| {
+                        columns
+                            .iter()
+                            .map(|c| c.map_or_else(Vec::new, |c| lists(cell(r, c))))
+                            .collect()
+                    })
+                    .collect()
+            }),
     })
 }
 
@@ -354,6 +382,7 @@ mod tests {
             economy_settings: Vec::new(),
             agent_oppression: Vec::new(),
             difficulty: Vec::new(),
+            government_change: Vec::new(),
         };
         assert_eq!(t.tax_adjustment(0), 3);
         assert_eq!(t.tax_adjustment(5), 1);

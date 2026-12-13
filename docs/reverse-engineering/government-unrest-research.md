@@ -148,7 +148,19 @@ tagged `MilSpCap`. Negative: the same `UnrestPerExcess` value is used again
 (not `UnrestPerDeficit`), tagged `MilSpFlr`, so under-spending *lowers*
 unrest. That looks like a bug in the original: the sheet clearly means
 "points per percent under the floor". Errata decision needed (see
-[`../rules/manual-vs-game.md`](../rules/manual-vs-game.md)).
+[`../rules/manual-vs-game.md`](../rules/manual-vs-game.md)). Pass 105:
+nothing calls `0x685c50` with kinds 13 to 17. Its only callers pass kinds
+0, 2, 9, 11 and 12 (the pointer at `0x8e36a8` is an entry in a table of
+function ranges, not a call), so military spending never adds unrest and
+there is nothing to port.
+
+**Social sect FLU (9).** Planet function `0x699630` (planet vtable
+`+0x59c`) adds the planet's kind 7 forced labourers (colony `+0x15c`
+list) as the amount, onto the colony list, so each takes 5 unrest off.
+The forced labour lottery never gives a planet kind 7 labourers (their
+weight is always 0; see [`forced-labour.md`](forced-labour.md)), so this
+never applies either. The rest of `0x699630` sums the regions' slot 3
+values for a report to the local player.
 
 ### Tax unrest (`0x685620`, called each turn from `tPlanet` slot 48)
 
@@ -232,8 +244,27 @@ It runs in the aging step after the events and the senate (see
 
 **In the port** (`government::empire_modifiers`, `Empire::government_effects`,
 refreshed with the leaders', laws' and events' each turn): the footing is
-`Empire::war_footing` (pass 89, `ai.md` "The war footing"); the port
-never changes government, so `GovChange` never applies. Computer empires
+`Empire::war_footing` (pass 89, `ai.md` "The war footing").
+
+**Changing government** (pass 105). Order 1 (`tEmpire` slot 1,
+`0x674c30`, case 1) calls `0x6853b0`: when the new government differs,
+it is stored at `+0x90`, `+0x98` is set to 1 when the new government's
+series (`0x928348`: 0; 1 to 4; 5 to 8; 9 and 10) differs from the old
+one's, else 0, and the counter `+0x94` is set to 0. The empire's turn
+(slot 44, `0x6736f0`) adds one to `+0x94` near its start, after slot 47
+has read it, so the five `GovChange` cells apply on the turn of the change
+and the four after it: `+10, +8, +6, +4, +2` within a series and `+30,
++25, +20, +15, +8` across. `GovChange` keeps its strings at `0x95c078`,
+five a row (`SameSeries`, then `DiffSeries`); the `HFOGfactor` column is
+not read here. The counter starts at 5 (`0x685140`). Nothing in the order
+checks which governments the race may choose. In the port: the
+`SetGovernment` order (tag 47), `Empire::government_turns` and
+`Empire::other_series`, `GovernmentTables::government_change`.
+
+Orders 7 and 8 set the oppression (`+0x200`) and the slave oppression
+(`+0x204`) as given. The port has them as `SetOppression` and
+`SetSlaveOppression` (tags 48, 49), from 0 to 10 (`AgentOppress` has rows
+0 to 10). Whether computer empires send orders 1, 7 or 8 is not traced. Computer empires
 are those with `Controller::Ai`. The difficulty is `RaceRules::difficulty`;
 at 4, past the four rows, nothing is added.
 
