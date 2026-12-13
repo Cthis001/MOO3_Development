@@ -716,6 +716,19 @@ fn planets(state: &GameState, empire: EmpireId, rng: &mut GameRng, out: &mut Vec
             .and_then(|s| s.planets.iter().find(|p| p.orbit == orbit))
             .is_some_and(|p| p.owner == Some(empire))
     });
+    // The buildings the empire knows for each of the governor's queues,
+    // in map order: the same for every planet, so found once.
+    let known = e.tech.known_ids(&rules.research);
+    let offers = |queue: Queue| -> Vec<&crate::projects::AppRule> {
+        rules
+            .research
+            .applications
+            .iter()
+            .filter(|a| crate::planet_buildings::queue_of(a) == Some(queue))
+            .filter(|a| known.contains(a.id.as_str()))
+            .collect()
+    };
+    let (improvements, planetary) = (offers(Queue::Improvements), offers(Queue::Planetary));
     for (star, system) in state.galaxy.systems.iter().enumerate() {
         let Some(system) = system else {
             continue;
@@ -753,7 +766,11 @@ fn planets(state: &GameState, empire: EmpireId, rng: &mut GameRng, out: &mut Vec
                     planet,
                     military,
                     &seats,
-                    &e.tech,
+                    if queue == Queue::Planetary {
+                        &planetary
+                    } else {
+                        &improvements
+                    },
                     queue,
                     rng,
                     &mut weights[row],
@@ -948,7 +965,7 @@ fn governor_pick(
     planet: &crate::system::Planet,
     system_military: usize,
     seats: &governor::SeatFacts,
-    tech: &crate::research::Research,
+    offers: &[&crate::projects::AppRule],
     queue: Queue,
     rng: &mut GameRng,
     weights: &mut [i64; 3],
@@ -1069,11 +1086,9 @@ fn governor_pick(
     // seat needs the main planet's system seat.
     let gov_regions = crate::planet_buildings::regions_with(planet, AreaKind::Government);
     let has = |id: &str| crate::planet_buildings::has(planet, Tag::new(id));
-    let mut candidates: Vec<Candidate> = rules
-        .research
-        .applications
+    let mut candidates: Vec<Candidate> = offers
         .iter()
-        .filter(|a| crate::planet_buildings::queue_of(a) == Some(queue))
+        .copied()
         .filter(|a| {
             (!a.building.system || seats.is_main) && (!a.building.imperial || seats.is_capital)
         })
@@ -1097,7 +1112,6 @@ fn governor_pick(
             let id = Tag::new(&a.id);
             !items.iter().any(|i| i.building.map(|b| b.0) == Some(id))
         })
-        .filter(|a| tech.knows(&rules.research, &a.id))
         .filter(|a| {
             crate::planet_buildings::place_code(a, planet, &rules.placement, &sites.regions) != 0
         })

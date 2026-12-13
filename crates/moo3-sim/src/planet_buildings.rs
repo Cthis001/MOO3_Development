@@ -788,6 +788,7 @@ mod tests {
                 unrest: Fixed::ZERO,
                 areas: Default::default(),
                 mods: Modifiers::default(),
+                sums: Default::default(),
             })
             .collect()
     }
