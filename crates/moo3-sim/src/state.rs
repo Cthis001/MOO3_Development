@@ -230,6 +230,7 @@ impl GameState {
                 oppression: 0,
                 slave_oppression: 0,
                 war_footing: 0,
+                spending_policy: crate::empire::BALANCED,
                 government_turns: crate::government::CHANGE_TURNS,
                 capital: None,
                 other_series: false,
@@ -1420,6 +1421,9 @@ impl GameState {
                 | Command::SetGovernment { .. }
                 | Command::SetOppression { .. }
                 | Command::SetSlaveOppression { .. }
+                | Command::SetEmpireTax { .. }
+                | Command::SetSystemTax { .. }
+                | Command::SetSpendingPolicy { .. }
                 | Command::NoteStance { .. }
                 | Command::SetDuty { .. }
                 | Command::FormTaskForceFor { .. }
@@ -1627,6 +1631,31 @@ impl GameState {
                 self.empire_mut(id)
                     .ok_or(Rejection::NoSuchIssuer)?
                     .slave_oppression = i64::from(*level);
+                Ok(())
+            }
+            (Issuer::Empire(id), Command::SetEmpireTax { rate }) => {
+                let rate = tax_rate(*rate)?;
+                self.empire_mut(id)
+                    .ok_or(Rejection::NoSuchIssuer)?
+                    .taxes
+                    .empire = rate;
+                Ok(())
+            }
+            (Issuer::Empire(id), Command::SetSystemTax { rate }) => {
+                let rate = tax_rate(*rate)?;
+                self.empire_mut(id)
+                    .ok_or(Rejection::NoSuchIssuer)?
+                    .taxes
+                    .system = rate;
+                Ok(())
+            }
+            (Issuer::Empire(id), Command::SetSpendingPolicy { policy }) => {
+                if *policy > crate::empire::SAVINGS {
+                    return Err(Rejection::Invalid(format!("no spending policy {policy}")));
+                }
+                self.empire_mut(id)
+                    .ok_or(Rejection::NoSuchIssuer)?
+                    .spending_policy = *policy;
                 Ok(())
             }
             (Issuer::Empire(id), Command::SetWarFooting { level }) => {
@@ -2843,6 +2872,16 @@ impl crate::events::Host for EventHost<'_> {
 
 /// The highest war footing, holy war (`EconSettingMods` has five rows).
 const MAX_WAR_FOOTING: u8 = 4;
+
+/// A tax order's rate in thousandths as the share the empire keeps
+/// (orders 4 and 5 divide by 1000 and check nothing; the port refuses more
+/// than the whole).
+fn tax_rate(rate: u16) -> Result<Fixed, Rejection> {
+    if rate > 1000 {
+        return Err(Rejection::Invalid(format!("no tax rate {rate}")));
+    }
+    Ok(Fixed::from_int(i64::from(rate)).div_int(1000))
+}
 
 /// Highest oppression and slave oppression (`AgentOppress` has rows 0 to
 /// 10).

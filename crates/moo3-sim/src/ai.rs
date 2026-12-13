@@ -777,7 +777,14 @@ fn planets(state: &GameState, empire: EmpireId, rng: &mut GameRng, out: &mut Vec
                 }
             }
             // Then the spending split (`0x64c910`).
-            let shares = spending_split(rules, &info, &mods, planet, e.war_footing, &weights);
+            let shares = spending_split(
+                rules,
+                &info,
+                &mods,
+                planet,
+                (e.war_footing, e.spending_policy),
+                &weights,
+            );
             for (k, &share) in shares.iter().enumerate() {
                 let share = u16::try_from(share.clamp(0, 1000)).unwrap_or(0);
                 if planet.budget.shares[k] != share {
@@ -801,7 +808,7 @@ fn spending_split(
     info: &crate::homeworld::RaceInfo<'_>,
     mods: &crate::modifiers::Modifiers,
     planet: &crate::system::Planet,
-    footing: u8,
+    (footing, policy): (u8, u8),
     weights: &[[i64; 3]; 3],
 ) -> [i64; crate::spending_ai::SET] {
     use crate::spending_ai::{QueueItem, SplitInput};
@@ -860,6 +867,7 @@ fn spending_split(
         balance: planet.budget.balance,
         income: planet.budget.income,
         gross_product: l.gross_product,
+        policy,
         military_floor: mb.mil_spending_floor[f],
         military_cap: mb.mil_spending_cap[f],
         queue_costs,
