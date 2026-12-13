@@ -3513,7 +3513,7 @@ fn real_new_designs_from_the_catalog() {
 /// that holds the pod, and beam ships, transports and scouts the way the AI
 /// does; each passes the designer's checks.
 #[test]
-fn real_auto_designs_for_beam_and_unarmed_missions() {
+fn real_auto_designs_for_every_mission() {
     use moo3_sim::designer::{self, Catalog};
     use moo3_sim::{Controller, EmpireSetup, FleetRules, GalaxyConfig, GameState, RaceRules};
     let Some(install) = moo3_data::Install::from_env() else {
@@ -3549,7 +3549,7 @@ fn real_auto_designs_for_beam_and_unarmed_missions() {
         assert!(designer::check(&d.design, &catalog));
         eprintln!("{} hull {:?} {:?}", d.design.name, d.hull, d.design.totals);
     }
-    for mission in [0usize, 1, 2, 3, 5, 6, 7] {
+    for mission in [0usize, 1, 2, 3, 4, 5, 6, 7] {
         for hull in 0..catalog.hulls.len() {
             let d = designer::auto_design(
                 &catalog,
@@ -3568,6 +3568,7 @@ fn real_auto_designs_for_beam_and_unarmed_missions() {
                             c.item,
                             moo3_data::ships::Item::Weapon(_)
                                 | moo3_data::ships::Item::MissileRack { .. }
+                                | moo3_data::ships::Item::FighterChassis(_)
                         )
                     });
                     assert_eq!(armed, mission <= 5, "{}", d.design.name);
@@ -3707,4 +3708,58 @@ fn real_design_missiles_come_from_their_parts() {
         }
     }
     assert!(checked >= 5, "{checked}");
+}
+
+/// The premade fighters are their weapons in their chassis with their
+/// modifications and options, against the newest armor and shield.
+#[test]
+fn real_design_fighters_come_from_their_parts() {
+    use moo3_data::ships::Item;
+    use moo3_sim::designer;
+    let Some(install) = moo3_data::Install::from_env() else {
+        return;
+    };
+    let install = install.expect("install");
+    let designs = install.ship_designs().expect("designs");
+    let g = install.rules().unwrap().game_rules().unwrap();
+    let tree = &g.tech;
+    let catalog = designer::Catalog::new(tree, &g.combat, |_| true);
+    let by_code = |code: &moo3_data::ships::Tag| {
+        let i = tree
+            .applications
+            .iter()
+            .position(|a| a.string_key.eq_ignore_ascii_case(code.as_str().trim()))
+            .unwrap_or_else(|| panic!("no technology {:?}", code.as_str()));
+        designer::part(tree, i).expect("part")
+    };
+    let mut checked = 0;
+    for (path, d) in designs.iter() {
+        for c in &d.items {
+            let Item::FighterChassis(f) = &c.item else {
+                continue;
+            };
+            let weapon = designer::fighter_weapon_part(
+                tree,
+                &g.combat.fighter_weapons,
+                f.weapon.base.number as usize,
+            )
+            .expect("weapon");
+            let frame = designer::part(tree, f.standard.base.number as usize).expect("chassis");
+            let mods: Vec<_> = f.weapon.tags.iter().map(by_code).collect();
+            let options: Vec<_> = f.tags.iter().map(by_code).collect();
+            let made = designer::fighter(
+                &weapon,
+                &frame,
+                &mods.iter().collect::<Vec<_>>(),
+                &options.iter().collect::<Vec<_>>(),
+                catalog.armors.last(),
+                catalog.shields.last(),
+                f.standard.count,
+            )
+            .expect("fighter");
+            assert_eq!(made, *c, "{path}");
+            checked += 1;
+        }
+    }
+    assert!(checked >= 3, "{checked}");
 }
