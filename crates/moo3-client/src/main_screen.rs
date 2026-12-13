@@ -463,8 +463,7 @@ pub fn design_list(e: &moo3_sim::Empire) -> Table {
 /// personality its kind and nature give. The layout carries made-up
 /// sample values in every one of these places (a name, hobbies, an
 /// agenda, an action panel full of 5s); what the sim does not have yet
-/// is left blank or out, so no sample shows as if it were real. Leader
-/// names (`wsLeaderNames.txt`) are not ported yet.
+/// is left blank or out, so no sample shows as if it were real.
 fn personnel(state: &GameState, e: &moo3_sim::Empire, view: &mut View) {
     let rules = state.races.as_ref();
     let race = rules
@@ -488,6 +487,7 @@ fn personnel(state: &GameState, e: &moo3_sim::Empire, view: &mut View) {
                     .map(|t| t.name.clone())
                     .unwrap_or_default()
             };
+            set("psoLNamR", r.name.full());
             set("psoLRnkR", "Ruler".into());
             set("psoLAbiR", r.ability.to_string());
             set("psoLAmbR", r.ambition.to_string());

@@ -338,7 +338,9 @@ fn main() -> ExitCode {
                     };
                     let l = &rules.leaders;
                     println!(
-                        "    ruler: {} {}, {} priority, {} style, ability {}, luck {}",
+                        "    ruler: {} ({}), {} {}, {} priority, {} style, ability {}, luck {}",
+                        r.name.full(),
+                        r.name.title,
                         name(&l.kind, r.kind),
                         name(&l.nature, r.nature),
                         name(&l.priority, r.priority),
@@ -422,7 +424,10 @@ fn original_galaxy(
             systems: sheet,
             start: moo3_data::rules::start::load(&rules).unwrap_or_default(),
             // Average difficulty until there is a setting for it.
-            races: game.as_ref().map(|g| moo3_sim::RaceRules::new(g, 2)),
+            races: game.as_ref().map(|g| match install.leader_names() {
+                Ok(n) => moo3_sim::RaceRules::with_names(g, 2, &n),
+                Err(_) => moo3_sim::RaceRules::new(g, 2),
+            }),
             fleet: game
                 .as_ref()
                 .zip(designs.as_ref())
