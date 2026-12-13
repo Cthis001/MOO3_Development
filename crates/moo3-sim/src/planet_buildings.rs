@@ -327,7 +327,7 @@ pub enum Queue {
 /// governor's queue 0), `PlanPlan` the planetary queue (1), `PlanEcon`,
 /// `SystEcon` and `SystSoci` the improvement queue (2); any other none.
 pub fn queue_of(app: &AppRule) -> Option<Queue> {
-    match app.class.as_str() {
+    match app.class.trim() {
         "PlanSecu" | "SystSecu" => Some(Queue::Military),
         "PlanPlan" => Some(Queue::Planetary),
         "PlanEcon" | "SystEcon" | "SystSoci" => Some(Queue::Improvements),

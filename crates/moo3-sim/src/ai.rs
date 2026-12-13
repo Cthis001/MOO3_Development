@@ -10,6 +10,7 @@ use moo3_core::{EmpireId, Fixed, GameRng};
 use crate::command::Command;
 use crate::economy::AreaKind;
 use crate::governor;
+use crate::planet_buildings::Queue;
 use crate::state::GameState;
 
 /// This turn's orders for an AI empire. Grows with the systems it can act
@@ -720,24 +721,30 @@ fn planets(state: &GameState, empire: EmpireId, rng: &mut GameRng, out: &mut Vec
                 .flat_map(|p| p.body.regions.iter().flat_map(|r| general(&r.areas)))
                 .filter(|&k| k == AreaKind::Military)
                 .count();
-            let pick = governor_pick(rules, &info, &mods, planet, military, &e.tech, rng);
             let star = moo3_core::StarId(star as u32);
-            match pick {
-                Some((governor::Item::Area(kind), at)) => out.push(Command::BuildArea {
-                    star,
-                    orbit: planet.orbit,
-                    kind: kind.code(),
-                    at,
-                }),
-                Some((governor::Item::Building(tech, _), at)) => {
-                    out.push(Command::BuildBuilding {
+            // The improvement queue, then the planetary queue (planet
+            // `+0x178` is set from the start, so the governor always
+            // fills it).
+            for queue in [Queue::Improvements, Queue::Planetary] {
+                let pick =
+                    governor_pick(rules, &info, &mods, planet, military, &e.tech, queue, rng);
+                match pick {
+                    Some((governor::Item::Area(kind), at)) => out.push(Command::BuildArea {
                         star,
                         orbit: planet.orbit,
-                        tech,
+                        kind: kind.code(),
                         at,
-                    });
+                    }),
+                    Some((governor::Item::Building(tech, _), at)) => {
+                        out.push(Command::BuildBuilding {
+                            star,
+                            orbit: planet.orbit,
+                            tech,
+                            at,
+                        });
+                    }
+                    None => {}
                 }
-                None => {}
             }
         }
     }
@@ -748,7 +755,10 @@ fn general(a: &crate::economy::Areas) -> impl Iterator<Item = AreaKind> + '_ {
     a.0[..2].iter().flatten().copied()
 }
 
-/// What the governor adds to `planet`'s improvement queue, and where.
+/// What the governor adds to one of `planet`'s queues (`0x643280`), and
+/// where: the improvement queue draws from its buildings and the areas,
+/// the planetary queue from its buildings alone.
+#[allow(clippy::too_many_arguments)]
 fn governor_pick(
     rules: &crate::homeworld::RaceRules,
     info: &crate::homeworld::RaceInfo<'_>,
@@ -756,6 +766,7 @@ fn governor_pick(
     planet: &crate::system::Planet,
     system_military: usize,
     tech: &crate::research::Research,
+    queue: Queue,
     rng: &mut GameRng,
 ) -> Option<(governor::Item, u8)> {
     use crate::governor::{Candidate, PlanetFacts, Supply};
@@ -857,14 +868,20 @@ fn governor_pick(
     let cost = |k: AreaKind| {
         crate::improvements::area_order(&rules.dea.base_cost, k, mods.add(tag), mods.mul(tag)).cost
     };
+    let items = match queue {
+        Queue::Planetary => &planet.planet_queue,
+        _ => &planet.improvement_queue,
+    };
     // The buildings come first (`0x666020`), in map order: those the
-    // empire knows for this queue (class `PlanEcon`, `SystEcon` or
-    // `SystSoci`, `0x666720`), not already queued, with a place.
+    // empire knows for this queue (by class, `0x666720`), not already
+    // queued, with a place. The seats are left out: their goals are not
+    // scored, and the original prices a seat whose goal is 0 at -10.
     let mut candidates: Vec<Candidate> = rules
         .research
         .applications
         .iter()
-        .filter(|a| matches!(a.class.trim(), "PlanEcon" | "SystEcon" | "SystSoci"))
+        .filter(|a| crate::planet_buildings::queue_of(a) == Some(queue))
+        .filter(|a| !matches!(a.id.as_str(), "ImpeSeat" | "SystSeat"))
         .filter(|a| {
             matches!(
                 a.building.place,
@@ -873,10 +890,7 @@ fn governor_pick(
         })
         .filter(|a| {
             let id = Tag::new(&a.id);
-            !planet
-                .improvement_queue
-                .iter()
-                .any(|i| i.building.map(|b| b.0) == Some(id))
+            !items.iter().any(|i| i.building.map(|b| b.0) == Some(id))
         })
         .filter(|a| tech.knows(&rules.research, &a.id))
         .filter(|a| {
@@ -894,6 +908,7 @@ fn governor_pick(
     candidates.extend(
         (1..=8)
             .filter_map(AreaKind::from_code)
+            .filter(|_| queue == Queue::Improvements)
             .filter(|&k| {
                 let room = if k == AreaKind::Spaceport {
                     port_room > queued_ports
@@ -919,8 +934,7 @@ fn governor_pick(
             }),
     );
     let pick = governor::draw(&goals, &candidates, rng)?;
-    let standings: Vec<Fixed> = planet
-        .improvement_queue
+    let standings: Vec<Fixed> = items
         .iter()
         .take(3)
         .enumerate()
@@ -943,7 +957,7 @@ fn governor_pick(
             governor::queued_priority(p, i, share, item.turns)
         })
         .collect();
-    let at = governor::place(pick.priority, &standings, planet.improvement_queue.len())?;
+    let at = governor::place(pick.priority, &standings, items.len())?;
     Some((pick.item, u8::try_from(at).unwrap_or(u8::MAX)))
 }
 

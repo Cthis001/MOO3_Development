@@ -277,7 +277,14 @@ and 1 becomes 5.
 (`planet_buildings::place_code`) and not yet queued before the areas,
 draws as before, and orders a drawn building with `BuildBuilding`. The
 planet's own buildings' values now count in the governor's modifiers, as
-in the order. Not ported: the `PlanPlan` queue (queue 1), the seats'
+in the order. Since pass 99 the governor also fills the planetary queue
+(queue 1, colony `+0x34`) the same way from the `PlanPlan` buildings the
+empire knows, with no areas. Planet `+0x178` (slot `0x3c4`), which gates
+it and the scrapping step, is set to 1 when a planet is made (`0x692cd1`,
+`0x692fa3`, `0x6935a2`), comes back from a save as saved, and is changed
+by nothing else found, so the port treats it as always set. The seats are
+left out of the draw (their goals are not scored, and the original prices
+a seat whose goal is 0 at -10). Not ported: the seats'
 goals, the special planet allowances, and goals the port does not score
 (a building serving only those is never drawn, as in the original when
 their priority is 0).
