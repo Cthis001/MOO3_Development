@@ -668,6 +668,11 @@ pub(crate) struct EmpireIncome {
     pub taxes: i64,
     /// Research points the planets bought.
     pub research: i64,
+    /// The points the planets bought in each price tier, and their
+    /// research capacity after this turn's production (empire `+0x11c`
+    /// and `+0x118`), for the empire's additional research.
+    pub research_tiers: [i64; crate::spending::TIERS],
+    pub research_capacity: Fixed,
     /// Ship queue items finished this turn, with the star they were built
     /// at.
     pub built: Vec<(moo3_core::StarId, crate::shipyard::BuildItem)>,
@@ -740,6 +745,13 @@ pub(crate) fn produce(
         let spent = terraform.turn(&mut planet.body, bought.terraform);
         planet.budget.balance = planet.budget.balance.saturating_sub(spent);
         income[slot].research += bought.research;
+        for (sum, t) in income[slot]
+            .research_tiers
+            .iter_mut()
+            .zip(bought.research_tiers)
+        {
+            *sum += t;
+        }
         // The improvement queue takes its points; a finished area goes to
         // the region that suits it best (AI planet slot 3, `0x651f90`).
         // The three queues take their points (`0x665470`) in the
@@ -831,6 +843,7 @@ pub(crate) fn produce(
             research: &rules.research,
         };
         planet.economy = crate::economy::planet_ledger(&cx, planet);
+        income[slot].research_capacity += planet.economy.research;
         let own = planet_taxes(planet.economy.gross_product, planet.tax_rate, &mods);
         planet.budget.income = own;
         planet.budget.balance = planet.budget.balance.saturating_add(own);

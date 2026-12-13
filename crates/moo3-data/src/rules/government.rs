@@ -81,6 +81,11 @@ pub struct GovernmentTables {
     /// after a change of government (`FirstTurn` to `FifthTurn`), kept at
     /// `0x95c078`.
     pub government_change: Vec<Vec<Vec<Modifier>>>,
+    /// `MoneyTransferInefficiency` `PercentHit`, by budget item (economic
+    /// development, military, research, unrest), kept at `0x95c128`: the
+    /// share of an item's money lost on the way. Empty when the table is
+    /// missing.
+    pub transfer_loss: Vec<Fixed>,
 }
 
 impl GovernmentTables {
@@ -304,6 +309,15 @@ pub fn load(set: &RuleSet) -> Result<GovernmentTables> {
         economy_settings: list_column(set, "EconSettingMods", "Mods"),
         agent_oppression: list_column(set, "AgentOppress", "Mods"),
         difficulty: list_column(set, "DifficultyModifiers", "Modifiers"),
+        transfer_loss: set
+            .sheet(FILE)
+            .and_then(|s| s.table("MoneyTransferInefficiency"))
+            .map_or_else(Vec::new, |t| {
+                t.rows
+                    .iter()
+                    .map(|r| Fixed::parse_decimal(cell(r, 0)).unwrap_or(Fixed::ZERO))
+                    .collect()
+            }),
         government_change: set
             .sheet(FILE)
             .and_then(|s| s.table("GovChange"))
@@ -383,6 +397,7 @@ mod tests {
             agent_oppression: Vec::new(),
             difficulty: Vec::new(),
             government_change: Vec::new(),
+            transfer_loss: Vec::new(),
         };
         assert_eq!(t.tax_adjustment(0), 3);
         assert_eq!(t.tax_adjustment(5), 1);

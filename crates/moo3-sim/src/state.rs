@@ -231,6 +231,8 @@ impl GameState {
                 slave_oppression: 0,
                 war_footing: 0,
                 spending_policy: crate::empire::BALANCED,
+                budget_shares: crate::empire::START_SHARES,
+                budget_items: [0; crate::empire::BUDGET_ITEMS],
                 government_turns: crate::government::CHANGE_TURNS,
                 capital: None,
                 other_series: false,
@@ -631,16 +633,29 @@ impl GameState {
                 }
                 e.treasury = e.treasury.saturating_add(i.taxes);
                 e.ledger.taxes = i.taxes;
-                e.research = i.research.max(0);
-                // The turn's points flow into the fields along the split
-                // made when orders were applied (`0x55cf00`): the AI's
-                // research ministry splits last turn's points with its new
-                // sliders (order 93, see `ai.rs`).
                 let mut mods = rules
                     .race(e.race)
                     .map(|i| tech_modifiers(i.race))
                     .unwrap_or_default();
                 mods.0.extend(e.effects());
+                // The empire's points (slot 77): what its planets bought,
+                // plus what the budget's additional research buys at the
+                // empire's `OverRsch` price level (`0x677440`).
+                let level =
+                    usize::try_from(mods.add(crate::modifiers::Tag::new("OverRsch")).round())
+                        .unwrap_or(0);
+                let extra = crate::spending::additional_research(
+                    &rules.dea.overdrive_research,
+                    level,
+                    i.research_capacity.trunc(),
+                    &i.research_tiers,
+                    e.budget_items[crate::empire::ADDITIONAL_RESEARCH],
+                );
+                e.research = (i.research + extra).max(0);
+                // The turn's points flow into the fields along the split
+                // made when orders were applied (`0x55cf00`): the AI's
+                // research ministry splits last turn's points with its new
+                // sliders (order 93, see `ai.rs`).
                 let tag = |t: &str| mods.add(crate::modifiers::Tag::new(t));
                 let scores = crate::projects::Scores {
                     seed: self.seed,
@@ -1050,6 +1065,73 @@ impl GameState {
     }
 
     /// Each empire's update after the orders: the intelligence budget.
+    /// What an empire can put into the budget tab's items (slot 349):
+    /// last turn's taxes and its planets' gross product, the treasury,
+    /// and the intelligence budget.
+    pub fn budget_available(&self, id: EmpireId) -> Option<i64> {
+        let e = self.empire(id)?;
+        let gross: i64 = self
+            .galaxy
+            .systems
+            .iter()
+            .flatten()
+            .flat_map(|s| &s.planets)
+            .filter(|p| p.owner == Some(id))
+            .map(|p| p.economy.gross_product)
+            .sum();
+        let intelligence = self.spies.office(id).map_or(0, |o| o.budget);
+        Some(crate::empire::budget_available(
+            e.ledger.taxes,
+            gross,
+            e.treasury,
+            intelligence,
+        ))
+    }
+
+    /// The rest of slot 78's payments: additional research and military
+    /// grants (items 2 and 1; grants to planets, item 0, are paid only by
+    /// computer empires, which the port does not do yet), then the unrest
+    /// item ([`crate::budget::unrest`]), which reaches the planets in the
+    /// empire's planet order.
+    fn pay_budget_items(&mut self) {
+        let loss = self
+            .races
+            .as_ref()
+            .and_then(|r| {
+                r.government
+                    .transfer_loss
+                    .get(crate::empire::UNREST)
+                    .copied()
+            })
+            .unwrap_or(Fixed::ZERO);
+        for i in 0..self.empires.len() {
+            let e = &self.empires[i];
+            if !e.alive {
+                continue;
+            }
+            let id = e.id;
+            let items = e.budget_items;
+            let planets: Vec<crate::budget::Planet> = self
+                .galaxy
+                .systems
+                .iter()
+                .flatten()
+                .flat_map(|s| &s.planets)
+                .filter(|p| p.owner == Some(id))
+                .map(|p| crate::budget::Planet {
+                    unrest: crate::government::planet_unrest(&p.body.regions),
+                    gross_product: p.economy.gross_product,
+                })
+                .collect();
+            let unrest = crate::budget::unrest(items[crate::empire::UNREST], loss, &planets);
+            let e = &mut self.empires[i];
+            e.treasury = e.treasury
+                - items[crate::empire::ADDITIONAL_RESEARCH]
+                - items[crate::empire::MILITARY_GRANTS]
+                - unrest.cost();
+        }
+    }
+
     fn spy_budgets(&mut self) {
         let Some(rules) = self.races.clone() else {
             return;
@@ -1337,6 +1419,7 @@ impl GameState {
         // The same update pays the intelligence budget (budget item 8),
         // then the office pays upkeep and trains recruits (office slot 12).
         self.spy_budgets();
+        self.pay_budget_items();
         // Task forces move right after orders, in each empire's update
         // (`tEmpire` slot 78 reaches every sector's slot 45, `0x6c34a0`).
         let costs = self
@@ -1424,6 +1507,7 @@ impl GameState {
                 | Command::SetEmpireTax { .. }
                 | Command::SetSystemTax { .. }
                 | Command::SetSpendingPolicy { .. }
+                | Command::SetBudgetShare { .. }
                 | Command::NoteStance { .. }
                 | Command::SetDuty { .. }
                 | Command::FormTaskForceFor { .. }
@@ -1647,6 +1731,19 @@ impl GameState {
                     .ok_or(Rejection::NoSuchIssuer)?
                     .taxes
                     .system = rate;
+                Ok(())
+            }
+            (Issuer::Empire(id), Command::SetBudgetShare { item, share }) => {
+                let item = usize::from(*item);
+                if item >= crate::empire::BUDGET_ITEMS || *share > 1000 {
+                    return Err(Rejection::Invalid(format!(
+                        "budget item {item} cannot take {share} thousandths"
+                    )));
+                }
+                let available = self.budget_available(id).ok_or(Rejection::NoSuchIssuer)?;
+                let e = self.empire_mut(id).ok_or(Rejection::NoSuchIssuer)?;
+                e.budget_shares[item] = *share;
+                e.budget_items[item] = crate::empire::budget_amount(*share, available);
                 Ok(())
             }
             (Issuer::Empire(id), Command::SetSpendingPolicy { policy }) => {

@@ -29,7 +29,7 @@ pub const IMPROVEMENTS: usize = 3;
 /// The shares a new colony starts with, in thousandths (`0x6923c0`).
 pub const DEFAULT_SHARES: [u16; CATEGORIES] = [80, 180, 180, 180, 80, 180, 0];
 /// Price tiers (`OverDriveRsch` columns); the last takes whatever is left.
-const TIERS: usize = 8;
+pub const TIERS: usize = 8;
 
 /// A colony's money (colony `+0x88` and planet `+0x30`) and spending
 /// settings.
@@ -152,8 +152,20 @@ fn points_for(money: i64, price: Fixed) -> i64 {
 /// takes all that is left. Build points are bought the same way from
 /// industry, at `OverDriveProd` prices (slot 365, `0x6a12a0`).
 pub fn buy_research(table: &[Vec<Fixed>], level: usize, capacity: i64, money: i64) -> i64 {
+    buy_in_tiers(table, level, capacity, money).0
+}
+
+/// [`buy_research`], with the points each tier sold (the colony keeps
+/// them at `+0x1b0`, eight counts).
+pub fn buy_in_tiers(
+    table: &[Vec<Fixed>],
+    level: usize,
+    capacity: i64,
+    money: i64,
+) -> (i64, [i64; TIERS]) {
+    let mut tiers = [0; TIERS];
     if money == 0 || capacity < 1 {
-        return 0;
+        return (0, tiers);
     }
     let mut left = money;
     let mut total: i64 = 0;
@@ -167,11 +179,54 @@ pub fn buy_research(table: &[Vec<Fixed>], level: usize, capacity: i64, money: i6
                 spend = full;
             }
         }
-        total += points_for(spend, price).min(capacity);
+        let points = points_for(spend, price).min(capacity);
+        tiers[tier] += points;
+        total += points;
         left -= spend;
         tier = (tier + 1).min(TIERS - 1);
     }
-    total
+    (total, tiers)
+}
+
+/// Research points an empire's additional research money buys
+/// (`0x6775c0`, from empire slot 77). It buys in the planets' price
+/// tiers, on top of what they bought: tier `t` sells up to the planets'
+/// research capacity less the points they bought at `t` (empire `+0x118`
+/// and `+0x11c + 4t`, sums of colony `+0x100` and `+0x1b0 + 4t`), and the
+/// last tier sells without limit. Unlike a planet's purchase, a tier's
+/// points are not capped and are added up unrounded; the sum is
+/// truncated and at least 0. `level` is the empire's `OverRsch`
+/// achievement (`0x677440`).
+pub fn additional_research(
+    table: &[Vec<Fixed>],
+    level: usize,
+    capacity: i64,
+    bought: &[i64; TIERS],
+    money: i64,
+) -> i64 {
+    if money < 1 {
+        return 0;
+    }
+    let mut left = money;
+    let mut points = Fixed::ZERO;
+    let mut tier = 0;
+    while left > 0 {
+        let price = tier_price(table, tier, level);
+        let room = if tier < TIERS - 1 {
+            (capacity - bought[tier]).max(0)
+        } else {
+            // The last tier's room is `0x7fffffff / price`: all of it.
+            i64::from(i32::MAX)
+        };
+        let spend = (Fixed::from_int(room) * price).trunc().min(left);
+        if price.raw() != 0 {
+            let wide = (u64::from((spend as u32) << 16) << 16) as i64;
+            points += Fixed::from_raw(wide / price.raw());
+        }
+        left -= spend;
+        tier = (tier + 1).min(TIERS - 1);
+    }
+    points.trunc().max(0)
 }
 
 /// The money `points` cost at a planet with `capacity` (slot 364,
@@ -233,6 +288,8 @@ pub struct Capacity<'a> {
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct Bought {
     pub research: i64,
+    /// The research points each price tier sold (colony `+0x1b0`).
+    pub research_tiers: [i64; TIERS],
     /// Build points for the military queue.
     pub military_points: i64,
     /// Build points for the planetary queue.
@@ -262,7 +319,7 @@ pub fn spend(b: &mut Budget, gross_product: i64, c: &Capacity<'_>) -> Bought {
         parts[IMPROVEMENTS] = 0;
     }
     parts[TERRAFORMING] = parts[TERRAFORMING].min(c.terraform_cap.max(0));
-    let research = buy_research(
+    let (research, research_tiers) = buy_in_tiers(
         c.research_prices,
         c.research_level,
         c.research,
@@ -285,6 +342,7 @@ pub fn spend(b: &mut Budget, gross_product: i64, c: &Capacity<'_>) -> Bought {
         .saturating_sub(parts[IMPROVEMENTS]);
     Bought {
         research,
+        research_tiers,
         military_points,
         planetary_points,
         improvement_points,
@@ -438,6 +496,24 @@ mod tests {
         // the capacity: 1+2+4+...+64 = 127 x 10 AU buy 70 points, then
         // 10 000 AU at 128 each buy 78, capped at 10.
         assert_eq!(buy_research(&t, 0, 10, 1270 + 10_000), 80);
+    }
+
+    #[test]
+    fn the_empire_buys_above_what_its_planets_bought() {
+        let t = prices();
+        // Capacity 10, 15 AU: 10 at 1, then 2 points at 2 (1 AU over).
+        let (points, tiers) = buy_in_tiers(&t, 0, 10, 15);
+        assert_eq!((points, tiers[0], tiers[1]), (12, 10, 2));
+        // The empire's money starts where the planets stopped: tier 0 is
+        // full, tier 1 has 8 points of room at 2 AU.
+        assert_eq!(additional_research(&t, 0, 10, &tiers, 16), 8);
+        // 16 more AU go to tier 2 at 4: 4 points more.
+        assert_eq!(additional_research(&t, 0, 10, &tiers, 32), 12);
+        // Tiers' points are not capped, and the last sells without limit:
+        // with no room anywhere, 128 x 3 AU buy 3 points at the last tier.
+        let full = [10; TIERS];
+        assert_eq!(additional_research(&t, 0, 10, &full, 384), 3);
+        assert_eq!(additional_research(&t, 0, 10, &full, 0), 0);
     }
 
     #[test]

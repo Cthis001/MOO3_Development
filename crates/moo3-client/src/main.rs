@@ -724,6 +724,29 @@ impl Hud {
     ) -> Option<(Option<usize>, Option<Command>)> {
         let areas = moo3_client::screen::areas(screen, origin, &View::default());
         let find = |name: &str| areas.iter().find(|a| a.name == name).map(|a| a.at);
+        // The four spending sliders: the bar, or the arrows either side.
+        if let Some(at) = find(main_screen::SPENDING_SLIDER) {
+            for row in 0..main_screen::SLIDER_ITEMS.len() {
+                let bx = at[0] + main_screen::SLIDER_BAR[0];
+                let by = at[1] + main_screen::SLIDER_BAR[1] + main_screen::SLIDER_ROW * row as f32;
+                if q[1] < by || q[1] >= by + 15.0 {
+                    continue;
+                }
+                let x = q[0] - bx;
+                let at = if (0.0..main_screen::SLIDER_WIDTH).contains(&x) {
+                    Ok(x)
+                } else if (-10.0..0.0).contains(&x) {
+                    Err(-1)
+                } else if (main_screen::SLIDER_WIDTH..main_screen::SLIDER_WIDTH + 10.0).contains(&x)
+                {
+                    Err(1)
+                } else {
+                    continue;
+                };
+                let order = main_screen::slider_click(row, at, state, player, queued);
+                return Some((None, order));
+            }
+        }
         if let Some(at) = find(main_screen::POLICY_LIST) {
             let row = (q[1] - at[1]) / main_screen::POLICY_ROW;
             let inside = q[0] >= at[0] && q[0] < at[0] + 285.0;

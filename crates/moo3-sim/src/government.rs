@@ -418,6 +418,7 @@ mod tests {
             agent_oppression: Vec::new(),
             difficulty: Vec::new(),
             government_change: Vec::new(),
+            transfer_loss: Vec::new(),
         }
     }
 
