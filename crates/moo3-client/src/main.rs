@@ -661,6 +661,31 @@ impl Hud {
             hide: main_screen::view_hidden(),
             ..View::default()
         };
+        // A planet's line on the selected star's panel: settle it.
+        if let (Some(star), None, Some(me)) = (self.selected, &self.open, player) {
+            let panel = self
+                .all
+                .get(&main_screen::SYSTEM_PANEL.to_ascii_lowercase());
+            if let Some(panel) = panel {
+                let parts =
+                    moo3_client::screen::areas(panel, system_panel_origin(panel), &View::default());
+                let list = parts
+                    .iter()
+                    .find(|a| a.name == main_screen::SYSTEM_LIST && a.contains(q));
+                if let Some(list) = list {
+                    let content =
+                        main_screen::system_content(state, star.0 as usize, player, queued);
+                    let row = content
+                        .tables
+                        .first()
+                        .and_then(|t| t.row_at(list.at[1], q[1]));
+                    let order = row.and_then(|r| {
+                        main_screen::settle_order(state, star.0 as usize, r, me, queued)
+                    });
+                    return (true, order);
+                }
+            }
+        }
         let areas = moo3_client::screen::areas(&layout, [0.0, 0.0], &view);
         let used = match moo3_client::screen::hit(&areas, q) {
             Some(area) => {
@@ -894,6 +919,7 @@ impl Hud {
         &self,
         state: &GameState,
         player: Option<EmpireId>,
+        queued: &[Command],
         painter: &mut InstallPainter<'_>,
     ) -> Vec<Placed> {
         let (Some(star), None) = (self.selected, &self.open) else {
@@ -905,7 +931,7 @@ impl Hud {
         else {
             return Vec::new();
         };
-        let content = main_screen::system_content(state, star.0 as usize, player);
+        let content = main_screen::system_content(state, star.0 as usize, player, queued);
         content_pictures(layout, system_panel_origin(layout), &content, painter)
     }
 
@@ -973,7 +999,7 @@ impl Hud {
             };
             let mut out = lay_out(&layout, [0.0, 0.0], &view, &mut painter);
             if self.main {
-                out.extend(self.system_panel(state, player, &mut painter));
+                out.extend(self.system_panel(state, player, queued, &mut painter));
                 out.extend(self.open_screen(state, player, queued, &mut painter));
             }
             transform(&mut out, scale, at);

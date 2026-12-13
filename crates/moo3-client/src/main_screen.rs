@@ -23,7 +23,85 @@ pub const SYSTEM_PANEL_AT: [f32; 2] = [430.0, 90.0];
 /// What the system panel shows for `star`: its name, then its planets
 /// (orbit, owner) once the viewer has explored it, then the viewer's task
 /// forces there with their ship counts.
-pub fn system_content(state: &GameState, star: usize, viewer: Option<EmpireId>) -> ScreenContent {
+/// The system panel's list of planets and task forces.
+pub const SYSTEM_LIST: &str = "SInfoRct";
+
+/// The planet whose orbit `orbit` of `star` one of `viewer`'s task forces
+/// is sent to settle, or will be by a queued order.
+fn settling(
+    state: &GameState,
+    star: usize,
+    orbit: u8,
+    viewer: EmpireId,
+    queued: &[Command],
+) -> bool {
+    let target = Some((moo3_core::StarId(star as u32), orbit));
+    let sent = state
+        .fleets
+        .task_forces
+        .iter()
+        .any(|t| t.owner == viewer && t.active() && t.colonize == target);
+    let ordered = queued.iter().any(|c| {
+        matches!(c, Command::Colonize { star: s, orbit: o, .. }
+            if s.0 as usize == star && *o == orbit)
+    });
+    sent || ordered
+}
+
+/// The order a click on line `row` of the system panel's list gives: for
+/// a planet `viewer` sees no owner on, settle it (order 73) with the first
+/// of its colony task forces idle at the star that is not already sent
+/// or ordered to settle somewhere. The landing itself is the sim's
+/// (`moo3_sim::colonize::land_colonies`).
+pub fn settle_order(
+    state: &GameState,
+    star: usize,
+    row: usize,
+    viewer: EmpireId,
+    queued: &[Command],
+) -> Option<Command> {
+    if !state
+        .fog
+        .is_explored(viewer, moo3_core::StarId(star as u32))
+    {
+        return None;
+    }
+    let p = state.galaxy.systems.get(star)?.as_ref()?.planets.get(row)?;
+    if moo3_sim::fog::view(p, viewer)
+        .surface
+        .and_then(|s| s.owner)
+        .is_some()
+        || settling(state, star, p.orbit, viewer, queued)
+    {
+        return None;
+    }
+    let busy = |id: moo3_core::TaskForceId| {
+        queued
+            .iter()
+            .any(|c| matches!(c, Command::Colonize { task_force, .. } if *task_force == id))
+    };
+    let tf = state.fleets.task_forces.iter().find(|t| {
+        t.owner == viewer
+            && t.active()
+            && t.mission == moo3_sim::fleet::COLONY_TASK_FORCE
+            && t.star.0 as usize == star
+            && t.travel.is_none()
+            && t.colonize.is_none()
+            && !busy(t.id)
+    })?;
+    Some(Command::Colonize {
+        task_force: tf.id,
+        star: moo3_core::StarId(star as u32),
+        orbit: p.orbit,
+    })
+}
+
+pub fn system_content(
+    state: &GameState,
+    star: usize,
+    viewer: Option<EmpireId>,
+    queued: &[Command],
+) -> ScreenContent {
     let mut view = View::default();
     let name = state.galaxy.names.get(star).cloned().unwrap_or_default();
     view.texts.insert("Top".into(), name);
@@ -40,10 +118,15 @@ pub fn system_content(state: &GameState, star: usize, viewer: Option<EmpireId>) 
                 Some(v) => moo3_sim::fog::view(p, v).surface.and_then(|s| s.owner),
                 None => p.owner,
             };
-            let owner = seen
+            let mut owner = seen
                 .and_then(|e| state.empires.get(e.0 as usize))
                 .map(|e| e.name.chars().take(3).collect::<String>())
                 .unwrap_or_default();
+            if let (None, Some(v)) = (seen, viewer) {
+                if settling(state, star, p.orbit, v, queued) {
+                    owner = "Settling".into();
+                }
+            }
             list.rows.push(vec![roman(i as u32 + 1), owner]);
         }
     }
@@ -1428,12 +1511,12 @@ mod tests {
             planets: vec![planet(2, None), planet(4, Some(EmpireId(1)))],
         })];
         let rows = |c: ScreenContent| c.tables[0].rows.clone();
-        let all = rows(system_content(&state, star, None));
+        let all = rows(system_content(&state, star, None, &[]));
         assert_eq!(all.len(), 2);
         assert_eq!(all[0][0], "I");
         assert_eq!(all[1][0], "II");
         // An empire that has not been there sees no planets.
-        assert!(rows(system_content(&state, star, Some(EmpireId(1)))).is_empty());
+        assert!(rows(system_content(&state, star, Some(EmpireId(1)), &[])).is_empty());
     }
 
     #[test]
@@ -1560,6 +1643,44 @@ mod tests {
         }]);
         assert!(r.rejected.is_empty(), "{:?}", r.rejected);
         assert!(state.empires[1].designs.len() > before);
+    }
+
+    #[test]
+    fn a_planet_line_on_the_system_panel_settles_it() {
+        let Some(mut state) = crate::orders::tests::real_game() else {
+            eprintln!("skipped: set MOO3_INSTALL_DIR to a Master of Orion 3 install to run");
+            return;
+        };
+        let me = EmpireId(1);
+        let home = state.empires[1].home.unwrap().0 as usize;
+        let planets = &state.galaxy.systems[home].as_ref().unwrap().planets;
+        let free: Vec<usize> = (0..planets.len())
+            .filter(|&i| planets[i].owner.is_none())
+            .collect();
+        let owned = (0..planets.len()).find(|&i| planets[i].owner == Some(me));
+        assert!(!free.is_empty());
+        // Our own planet and other empires' stars give nothing.
+        assert_eq!(settle_order(&state, home, owned.unwrap(), me, &[]), None);
+        assert_eq!(settle_order(&state, home, free[0], EmpireId(2), &[]), None);
+        let order = settle_order(&state, home, free[0], me, &[]).unwrap();
+        let queued = [order.clone()];
+        // Queued, the planet shows as being settled and the task force is
+        // taken.
+        assert_eq!(settle_order(&state, home, free[0], me, &queued), None);
+        if let Some(&other) = free.get(1) {
+            assert_eq!(settle_order(&state, home, other, me, &queued), None);
+        }
+        let content = system_content(&state, home, Some(me), &queued);
+        assert_eq!(content.tables[0].rows[free[0]][1], "Settling");
+        // The game lands the colony at the end of the turn.
+        let r = state.advance(&[moo3_sim::CommandBuffer {
+            issuer: moo3_sim::Issuer::Empire(me),
+            turn: state.turn,
+            commands: vec![order],
+        }]);
+        assert!(r.rejected.is_empty(), "{:?}", r.rejected);
+        let planets = &state.galaxy.systems[home].as_ref().unwrap().planets;
+        assert_eq!(planets[free[0]].owner, Some(me));
     }
 
     #[test]
