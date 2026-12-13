@@ -135,6 +135,18 @@ impl Install {
         self.path(&["GameAssets", "Common", "Movies.mob"])
     }
 
+    /// `GameData/Common/MiscText.mob`: name lists and other text.
+    pub fn misc_text_mob(&self) -> PathBuf {
+        self.path(&["GameData", "Common", "MiscText.mob"])
+    }
+
+    /// `wsLeaderNames.txt`, the lists leader names are made from.
+    pub fn leader_names(&self) -> Result<crate::strings::StringTable> {
+        let mut mob = crate::MobArchive::open(self.misc_text_mob())?;
+        let bytes = mob.read("MiscText/wsLeaderNames.txt")?;
+        crate::strings::StringTable::parse("wsLeaderNames.txt", &bytes)
+    }
+
     /// Load every display string of a language.
     pub fn strings(&self, language: &str) -> Result<Strings> {
         Strings::from_mob_file(self.strings_mob(language))

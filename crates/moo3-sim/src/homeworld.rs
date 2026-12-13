@@ -65,6 +65,8 @@ pub struct RaceRules {
     pub planet_ai: moo3_data::rules::PlanetAiValues,
     /// What the AI weighs when it orders ships and troops.
     pub military_build: moo3_data::rules::fleet::MilitaryBuild,
+    /// Leader names, learned from `wsLeaderNames.txt`; empty without it.
+    pub names: crate::names::NameRules,
 }
 
 // The race table's food columns are `f64`, but nothing compares them in a
@@ -73,7 +75,23 @@ impl Eq for RaceRules {}
 
 impl RaceRules {
     pub fn new(rules: &GameRules, difficulty: usize) -> Arc<Self> {
+        Arc::new(Self::build(rules, difficulty))
+    }
+
+    /// As [`Self::new`], with the leader name lists (`wsLeaderNames.txt`).
+    pub fn with_names(
+        rules: &GameRules,
+        difficulty: usize,
+        names: &moo3_data::strings::StringTable,
+    ) -> Arc<Self> {
         Arc::new(Self {
+            names: crate::names::NameRules::learn(names),
+            ..Self::build(rules, difficulty)
+        })
+    }
+
+    fn build(rules: &GameRules, difficulty: usize) -> Self {
+        Self {
             races: rules.races.clone(),
             habitability: rules.habitability.clone(),
             homeworlds: rules.homeworlds.clone(),
@@ -106,7 +124,8 @@ impl RaceRules {
             placement: rules.placement,
             planet_ai: rules.planet_ai.clone(),
             military_build: rules.military_build.clone(),
-        })
+            names: crate::names::NameRules::default(),
+        }
     }
 
     /// The race at `choice` in the race-selection list, or the New Orions'

@@ -151,7 +151,10 @@ fn original_galaxy(wanted: &str, install: Option<&str>) -> Result<GalaxyConfig, 
     Ok(GalaxyConfig {
         systems: sheet,
         start: moo3_data::rules::start::load(&rules).unwrap_or_default(),
-        races: game.as_ref().map(|g| moo3_sim::RaceRules::new(g, 2)),
+        races: game.as_ref().map(|g| match install.leader_names() {
+            Ok(n) => moo3_sim::RaceRules::with_names(g, 2, &n),
+            Err(_) => moo3_sim::RaceRules::new(g, 2),
+        }),
         fleet: game
             .as_ref()
             .zip(designs.as_ref())

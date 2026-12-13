@@ -519,6 +519,8 @@ impl GameState {
                     let seeds = crate::leaders::ruler_seeds(&mut ai_rng);
                     e.ruler = Some(crate::leaders::roll_ruler(
                         &rules.leaders,
+                        &rules.names,
+                        (info.race.species, info.race.race),
                         &cx(crate::leaders::JobKind::Diplomatic),
                         seeds,
                     ));

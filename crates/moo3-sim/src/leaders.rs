@@ -240,8 +240,10 @@ fn dice(n: u32, sides: i64, rng: &mut GameRng) -> i64 {
 }
 
 /// An empire's ruler (`tLeaderMain`, in the empire's job of kind `0x2c`).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Ruler {
+    /// Names, from [`crate::names`].
+    pub name: crate::names::LeaderName,
     /// Row of `PersType` (`+0x8c`).
     pub kind: u8,
     /// Row of `PersNature` (`+0x90`).
@@ -264,6 +266,7 @@ pub struct Ruler {
 
 impl StableHash for Ruler {
     fn stable_hash(&self, h: &mut StateHasher) {
+        self.name.stable_hash(h);
         for v in [
             self.kind,
             self.nature,
@@ -283,9 +286,15 @@ impl StableHash for Ruler {
 /// the order's three seeds; the port starts a stream from them.
 ///
 /// Between the clout roll and the four stats the original draws the
-/// leader's names (`wsLeaderNames.txt`), not ported yet; the port makes
-/// no draws there.
-pub fn roll_ruler(rules: &LeaderRules, cx: &Context, seeds: [u8; 3]) -> Ruler {
+/// leader's names (see [`crate::names`]); with no name lists there are no
+/// draws there. `race` is the race's family and number in it.
+pub fn roll_ruler(
+    rules: &LeaderRules,
+    names: &crate::names::NameRules,
+    race: (i64, i64),
+    cx: &Context,
+    seeds: [u8; 3],
+) -> Ruler {
     let mut rng = GameRng::stream(
         u64::from(u32::from_le_bytes([seeds[0], seeds[1], seeds[2], 0])),
         &[streams::RULER],
@@ -303,7 +312,9 @@ pub fn roll_ruler(rules: &LeaderRules, cx: &Context, seeds: [u8; 3]) -> Ruler {
     let ability = pick(&levels(&rules.ability), &mut rng);
     // Clout is rolled and dropped.
     pick(&levels(&rules.clout), &mut rng);
+    let name = names.leader(race.0, race.1, &mut rng);
     Ruler {
+        name,
         kind,
         nature,
         priority,
@@ -423,8 +434,11 @@ mod tests {
             government: 0,
             oppression: 0,
         };
-        let a = roll_ruler(&r, &cx, [1, 2, 3]);
-        assert_eq!(a, roll_ruler(&r, &cx, [1, 2, 3]));
+        let a = roll_ruler(&r, &Default::default(), (0, 0), &cx, [1, 2, 3]);
+        assert_eq!(
+            a,
+            roll_ruler(&r, &Default::default(), (0, 0), &cx, [1, 2, 3])
+        );
         assert!((5..=100).contains(&a.luck));
         assert_eq!(
             plain_leader(&r, &cx),

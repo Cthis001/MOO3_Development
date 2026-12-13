@@ -1981,7 +1981,10 @@ fn empires_hire_entourage_leaders() {
     s.advance_turn();
     // Every empire gets a ruler and a plain leader in its first turn, and
     // keeps them.
-    let rulers: Vec<_> = s.empires[1..].iter().map(|e| e.ruler.unwrap()).collect();
+    let rulers: Vec<_> = s.empires[1..]
+        .iter()
+        .map(|e| e.ruler.clone().unwrap())
+        .collect();
     for (e, r) in s.empires[1..].iter().zip(&rulers) {
         assert!((5..=100).contains(&r.luck));
         assert!(usize::from(r.kind) < 9 && usize::from(r.style) < 7);
@@ -2004,7 +2007,10 @@ fn empires_hire_entourage_leaders() {
         }
     }
     assert!(seen > 0, "nobody hired a leader in 40 turns");
-    let now: Vec<_> = s.empires[1..].iter().map(|e| e.ruler.unwrap()).collect();
+    let now: Vec<_> = s.empires[1..]
+        .iter()
+        .map(|e| e.ruler.clone().unwrap())
+        .collect();
     assert_eq!(now, rulers);
     // Each leader is hired at most once per empire.
     for bits in &s.hired.0 {
@@ -4908,4 +4914,29 @@ fn real_conquest_records_the_planets_value() {
         .losses;
     assert_eq!(losses.planets, 1);
     assert!(losses.planet_value > 0, "{losses:?}");
+}
+
+/// The real name lists give every playable race a first name, and every
+/// race but the Meklar and Cynoids a last name.
+#[test]
+fn real_leader_names_for_every_race() {
+    let Some(install) = moo3_data::Install::from_env() else {
+        eprintln!("skipped: set MOO3_INSTALL_DIR to a Master of Orion 3 install to run");
+        return;
+    };
+    let install = install.unwrap();
+    let rules = install.rules().unwrap().game_rules().unwrap();
+    let names = moo3_sim::names::NameRules::learn(&install.leader_names().unwrap());
+    let mut rng = moo3_core::GameRng::new(11);
+    for race in rules.races.iter().filter(|r| r.ui_species.is_some()) {
+        let n = names.leader(race.species, race.race, &mut rng);
+        assert!(!n.first.trim().is_empty(), "{}: {n:?}", race.name);
+        assert_eq!(
+            n.last.trim().is_empty(),
+            race.species == 3,
+            "{}: {n:?}",
+            race.name
+        );
+        assert!(!n.title.is_empty() && n.nickname.starts_with('"'));
+    }
 }

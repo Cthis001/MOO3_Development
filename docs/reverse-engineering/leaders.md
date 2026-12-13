@@ -127,15 +127,70 @@ their ability (combat, the AI) is for those items.
 
 ## Names
 
-A ruler's first and last names come from `wsLeaderNames.txt` in
-`MiscText.mob` (UTF-16). Its `\*KEY` lines list prefixes, suffixes,
-vowels, consonants, which name lists force a vowel, hyphen or
-apostrophe, titles, a censor list, a 20-letter limit, and first and last
-names per species and race (`FSTNAM00` for Humans; races 30 and 31 are
-made from a fixed stem; 90 to 96 are fixed names such as `Loknar`). The
-generator (`0x63eb00` first, `0x63ed20` last) builds new names letter by
-letter from the lists (`0x63e700`). Not ported: the names are only shown,
-so they come with the screens that show them (6.4).
+A ruler's names come from `wsLeaderNames.txt` in `MiscText.mob`
+(UTF-16, the same `\*KEY value` lines as the string tables). The
+generator object (`tAINameGenImp`, built by `0x63c5f0`, loaded by
+`0x63dae0`) reads the lists: `PREFIXES` (`FSTNAM`, `LSTNAM`), `SUFFIXES`
+(the keys `00` to `96`: species family times ten plus the race number in
+the family), `VOWELS`, `CONSONTS`, `DIGITS`, `HYPHEN`, `APSTRPHE`, which
+keys force a vowel in the first two letters, a hyphen or an apostrophe
+(`FRCEVOW1/2`, `FRCEHYP1/2`, `FRCEAPO1/2`, first and last names),
+`TITLENAM`, `NICKNAME` and `MONIKER` (split on commas but not trimmed),
+and `MAXCHARS` (20; nothing read here uses it). Items are split on commas
+and trimmed of spaces.
+
+**Learning.** For each key, `0x63f300` (first names) and `0x63f720` (last
+names) go through the names in `FSTNAMnn` and `LSTNAMnn` and count, per key
+and per first or last: each length (a byte that wraps), each first letter
+and each letter pair (16-bit counts; `0x63cf70`); and, by length, the
+apostrophe count and places of each name that has any, the same for
+hyphens, and the vowel count (ignoring case) of each name that has any.
+The Psilons' last names (`02`) are not learned: they are kept whole, as
+written (`of Geometry`).
+
+**A name** (`0x63eb00` first, `0x63ed20` last). The species and race are
+folded first (`0x63d240`: a race beyond its family's count becomes 0; an
+unknown family, and the New Orions' 19, become `00`). Then by key:
+
+* `30`, `31` (Meklar, Cynoids): the first name is a pattern (`0x63fc40`):
+  two consonants, the hyphen, three digits, the hyphen, a consonant, two
+  vowels, a consonant, each a roll of 0 to the list's count, excluded;
+  then capitals (`ZZ-655-KAIL`). No last name.
+* `90` to `96`: fixed names (`Minax`, `Loknar`, `Karae`, `Ree'hal`,
+  `Maeghan`, `Arrlaan`, `Cha`; last `Ch'Therion`, none, `Othohr`, `Syn`,
+  `Terron`, none, `Hode'`).
+* last name for `02`: a roll of 0 to count - 1, excluded, so the list's
+  last entry never comes up.
+* otherwise `0x63e700` grows one: a length (`0x63da00`), a first letter
+  (`0x63e7f0`), then next letters (`0x63e900`) until the length is reached.
+  Each is a roll of 1 to the total, taking the first entry, in key order,
+  whose running total reaches it; a letter with no next letters stops the
+  try (-999) and the try is thrown away. With the vowel rule, a name whose
+  first two letters have no vowel stops there and goes to the checks as
+  it is. A try that ran to its end must pass `0x63fd30`, or it starts over:
+  * no letter three times running (twice at the very start), ignoring case
+    (`0x63d1a0`);
+  * if the key forces apostrophes or the name has any: one learned count
+    for the name's length, weighted by the counts themselves (the roll is
+    1 to their sum), must equal the name's (`0x63d2d0`), and the last
+    apostrophe must sit at a learned place for that length (`0x63d430`);
+    a length with no list fails;
+  * hyphens the same (`0x63d520`, `0x63d680`), except that the roll's
+    total is only the list's last count;
+  * the vowel count the same way (`0x63d770`, last count as the total).
+
+Then a nickname (`0x63ecc0`: a roll over `NICKNAME`, in quotes) and a
+title (`0x63ef20`: a roll over `TITLENAM`). `0x6908f0` draws all four on
+the ruler's stream between the clout roll and the four stats, so the
+names change the stats that follow.
+
+The port is `moo3_sim::names` (`NameRules::learn`, `NameRules::leader`),
+with the lists from `Install::leader_names`. The original tries until a
+name passes; the port stops after 10,000 tries and keeps the last. With no
+name lists (synthetic rules) there are no names and no draws, so the
+synthetic golden hash is unchanged; on the real install the headless state
+hash changed (`1899fd96b4e59cd9` for galaxy D, 2 turns). The client shows
+the first and last name on the personnel screen.
 
 The port runs the AI's check for every empire at the start of each turn,
 so every empire has a ruler and a plain leader from its first turn. The
