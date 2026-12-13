@@ -20,8 +20,17 @@ empires start at slot 1. What slot 0 gets:
   on the game generator, through `0x55b4b0`).
 * The eleven designs under `Ships/New Orions/` (species 19).
 * `MaxOrionReserves` in `MilitaryAI.txt` (200, 500, no limit, no limit by
-  difficulty): the most ships they may keep in reserve; the rest are
-  scrapped.
+  difficulty, `0x686ad0`; 0 past difficulty 3): the most ships they may
+  keep in reserve; the rest are scrapped. `0x639640` (from the military's
+  turn, empire 0 only) takes the count of free ships (empire slot
+  `0x208`) less the limit, and for each ship over scraps one (slot
+  `0x3bc`): of the free ships (slot `0x3ac`), not gone and not held
+  (slot `0x3c4`), the one with the lowest design number outside the
+  range of designs the New Orions were set up with (`0x686af0`, set by
+  the empire set-up `0x672d40`: the first design it added to the last).
+  If there is none, it stops. The port's New Orions only ever have
+  ships of their starting designs, so the cap never scraps anything and
+  is not ported (pass 89).
 * The "smackdown" (`tClearOrionSmackdownEvent`): their military's
   punishment of empires, which caused the v1.2 multiplayer desync.
 

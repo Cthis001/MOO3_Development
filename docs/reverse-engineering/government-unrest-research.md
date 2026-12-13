@@ -231,8 +231,8 @@ It runs in the aging step after the events and the senate (see
 `orders-espionage-aging.md`, step 14).
 
 **In the port** (`government::empire_modifiers`, `Empire::government_effects`,
-refreshed with the leaders', laws' and events' each turn): the war footing
-is not ported, so the row is always Peace and Prosperity, and the port
+refreshed with the leaders', laws' and events' each turn): the footing is
+`Empire::war_footing` (pass 89, `ai.md` "The war footing"); the port
 never changes government, so `GovChange` never applies. Computer empires
 are those with `Controller::Ai`. The difficulty is `RaceRules::difficulty`;
 at 4, past the four rows, nothing is added.
@@ -451,7 +451,7 @@ Arguments are written `a0..a4` (64-bit each), `buf` for a data buffer and
 | 19 | empire | two values stored at `+0x350` | SetEmpireValue19 |
 | 20 | empire | empire method with obj2 and a0 | EmpireAction20 |
 | 21 | any political unit | trade, through a jump table (issued by the AI commerce minister) | Trade |
-| 22 | empire | `0x678d40(a0, a1)` | EmpireAction22 |
+| 22 | empire | empire setting a0 = a1 (`0x678d40`): 0 the war footing `+0x14c`, others `+0x20c`, `+0x208`, ... | SetEmpireSetting |
 | 23, 24 | planet | planet economy values at `+10` / `+14` = a0 (24 falls through into 99's code: a missing `break` in the original, harmless because a one-argument order has no buffer) | SetPlanetValue |
 | 25 | planet | add to the build queue of region a2, DEA a3 | QueueBuildDEA |
 | 26 | planet | add to the build queue of region a2 | QueueBuildRegion |

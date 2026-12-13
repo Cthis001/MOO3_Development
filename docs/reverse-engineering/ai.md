@@ -93,7 +93,8 @@ The AI player (`0x654780`):
 5. Slot 9 (`0x61e230`): the empire's slots `0x434` and `0x414`, the
    territory's think (`0x48`), `0x6378a0` (every 16 turns for a computer
    empire: `0x637da0` and the empire's slot `0x110`), for a computer
-   empire `0x61e300`, then `0x61e6d0`, then administration, foreign office
+   empire `0x61e300` (oppression and war footing, "The war footing"
+   below), then `0x61e6d0`, then administration, foreign office
    and military slot 9, then `0x620180` (hands the gathered requests to
    whichever ministry owns each).
 6. Slot 10 (`0x620100`): each ministry sends what it gathered (foreign
@@ -423,8 +424,7 @@ colony ship (hull 5, size 6) can be built.
 
 **In the port** (`building.rs`, `ai.rs` `ships`). The four weights, the
 design picks and the placing are ported. Planetary buildings are not, so
-every colony counts the empire's largest hull. Differences: the war footing is
-taken as peace (level 0); every free ship counts as ready; the deployed
+every colony counts the empire's largest hull. Differences: every free ship counts as ready; the deployed
 ships are those in task forces; the troop room is the task forces' only;
 the relation test reads stance neutral or war; a colony's build points
 are its industry; troops go to the ground unit queue (the original's
@@ -499,8 +499,7 @@ warships: ships of missions 0 to 6 in no task force. The port counts only
 starships here, because system ships cannot leave their system.
 **Deployed** (`+0x490`) is the same for ships in task forces. With
 `total` the two together and `r` the war footing's `ReserveSize` over
-100, the military keeps back `total - trunc(total / (1 + r))`. The war
-footing is not ported, so it is always peace.
+100, the military keeps back `total - trunc(total / (1 + r))`.
 
 **The gather** (`0x62e3b0`) fills maps keyed by star and then by arrival
 turn.
@@ -954,7 +953,7 @@ sector's turn (slot 45), its units going back to the pool to regroup.
 * Planet modifiers are the race's, the empire's technologies' and the
   planet's events'. The ships at the planet are the owner's base
   designs at the star. A star's links are its lanes, off-road links and
-  wormholes. The war footing is not ported (peace).
+  wormholes.
 * The units given to this turn's transports count as deployed, not
   ready.
 * Order 78 is `Command::BreakUpForce` (tag 41), which marks a force on a
@@ -1057,4 +1056,36 @@ an obsolete design count, as the redesign only stops new ones being
 built. Task forces carrying colony ships are left out of the deployment,
 since the colony step, which comes first in the original, gives them
 their target.
+
+## The war footing (pass 89)
+
+`0x61e300`, in the AI's slot 9 after the border policies, for computer
+empires (player type 3, the New Orions too), sets two things:
+
+* **Oppression.** Over the empire's planets (slot `0x2d4`), `k` gains
+  one for each whose slot `0x2c4` is below 1 and loses one for each
+  other, and gains one more when the smallest is 0. The oppression is
+  then `min(expected, min(10, max(0, expected + max(k, 2))))`, with
+  `expected` what the species expects under its government (`0x684fc0`,
+  `Oppressometer`): so with `expected` between 0 and 10 it is always
+  `expected`. When it differs from the empire's (slot `0x190`), slot
+  `0x194` gives the order.
+* **War footing.** `1` (`0x684fb0`, the same for every species), plus
+  one for each other slot the empire keeps total war with (border
+  policy 2 or 3, `0x5be080`), less one for each it keeps a quiet front
+  with (policy 0); between 0 and 4 (`0x92187c`, `0x921880`). When it
+  differs from the empire's (`+0x14c`, slot `0x298`), slot `0x294`
+  (`0x67d5a0`) gives order 22 with setting 0 and the level (`0x678d40`
+  stores it). The levels are `EconSettingMods`' rows: peace and
+  prosperity, peace through strength, limited war, total war, holy war.
+
+The footing picks the `EconSettingMods` row each turn (slot 47), the
+`ReserveSize` the military keeps back and wants in its garrisons, and the
+level of the military's build weights (`0x62cad0`).
+
+**In the port** (`military_ai::war_footing`, `Command::SetWarFooting`,
+tag 44, `Empire::war_footing`): as above, reading the border policies
+as they stand (this turn's own policy orders apply after). The
+oppression part gives no order, since the port keeps every empire at
+what its species expects and never changes government.
 

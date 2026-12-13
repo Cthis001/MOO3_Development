@@ -282,6 +282,9 @@ pub enum Command {
     /// Make a colony task force of one of the issuer's free colony ships,
     /// where it is (the military AI's colony step, `0x6274c0`).
     FormColonyTaskForce { ship: ShipId },
+    /// Set the issuer's war footing, 0 (peace and prosperity) to 4 (holy
+    /// war) (order 22 with setting 0, `0x678d40`).
+    SetWarFooting { level: u8 },
 }
 
 impl Command {
@@ -331,6 +334,7 @@ impl Command {
             Self::BreakUpForce { .. } => 41,
             Self::DisbandTaskForce { .. } => 42,
             Self::FormColonyTaskForce { .. } => 43,
+            Self::SetWarFooting { .. } => 44,
         }
     }
 }
@@ -497,6 +501,7 @@ impl CommandBuffer {
                 Command::IntelligenceBudget { amount } => w.extend(amount.to_le_bytes()),
                 Command::SplitResearch { points } => w.extend(points.to_le_bytes()),
                 Command::Redesign { mission } => w.push(*mission),
+                Command::SetWarFooting { level } => w.push(*level),
                 Command::ForgetRefits => {}
                 Command::BreakUpForce { star, orbit, force } => {
                     w.extend(star.0.to_le_bytes());
@@ -754,6 +759,7 @@ impl CommandBuffer {
                 31 => Command::SplitResearch { points: r.u32()? },
                 39 => Command::Redesign { mission: r.u8()? },
                 40 => Command::ForgetRefits,
+                44 => Command::SetWarFooting { level: r.u8()? },
                 43 => Command::FormColonyTaskForce {
                     ship: ShipId(r.u32()?),
                 },
@@ -1172,7 +1178,8 @@ mod tests {
         .push(Command::DisbandTaskForce {
             task_force: TaskForceId(7),
         })
-        .push(Command::FormColonyTaskForce { ship: ShipId(12) });
+        .push(Command::FormColonyTaskForce { ship: ShipId(12) })
+        .push(Command::SetWarFooting { level: 3 });
         b
     }
 
