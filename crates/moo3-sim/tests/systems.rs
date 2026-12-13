@@ -4223,3 +4223,62 @@ fn real_computer_empires_order_buildings() {
     assert!(buildings > 0);
     assert!(end > start);
 }
+
+/// Pass 94: a planet fights with its buildings and the best parts its
+/// owner knows (here every part).
+#[test]
+fn real_planets_fight_with_their_buildings() {
+    use moo3_sim::battle::{resolve, BattleConfig, CombatShip};
+    use moo3_sim::modifiers::Tag;
+    use moo3_sim::planet_combat::{combatant, Arsenal};
+    let Some(install) = moo3_data::Install::from_env() else {
+        eprintln!("skipped: set MOO3_INSTALL_DIR to a Master of Orion 3 install to run");
+        return;
+    };
+    let install = install.unwrap();
+    let g = install.rules().unwrap().game_rules().unwrap();
+    let table = moo3_sim::combat::WeaponRow::from_table(&g.combat.weapons);
+    let catalog = moo3_sim::designer::Catalog::new(&g.tech, &g.combat, |_| true);
+    let one = moo3_core::Fixed::ONE;
+    let arsenal = Arsenal::new(&catalog, [one; 5], [one; 5], &table);
+    assert!(arsenal.shield.is_some() && arsenal.weapon.is_some());
+    assert!(arsenal.warhead.is_some() && arsenal.chassis.is_some());
+    assert!(arsenal.fighter_weapon.is_some() && arsenal.fighter_chassis.is_some());
+    let races = moo3_sim::RaceRules::new(&g, 2);
+    let ids = ["PlnShd01", "MisBase1", "BeamBase", "SpaceBas"].map(Tag::new);
+    let planet = combatant(0, &arsenal, &races.research, &ids);
+    let shield = planet.defenses.shield.expect("shield");
+    let best = arsenal.shield.unwrap();
+    // `  ShdStr` x20 and `Recharge` x5 on PlnShd01.
+    assert_eq!(shield.strength, best[1] * moo3_core::Fixed::from_int(20));
+    assert_eq!(shield.recharge, best[2] * moo3_core::Fixed::from_int(5));
+    assert_eq!(planet.mounts.len(), 1);
+    // `MultFire` x10 on BeamBase.
+    assert_eq!(planet.mounts[0].weapon.shots, 10);
+    assert_eq!(planet.racks.len(), 1);
+    assert_eq!(planet.racks[0].ammo, 100);
+    assert!(planet.racks[0].rack.warhead.near_damage > moo3_core::Fixed::ZERO);
+    assert_eq!(planet.bays.len(), 1);
+    assert_eq!(
+        planet.defenses.hull,
+        arsenal.armor.unwrap() * moo3_core::Fixed::from_int(15)
+    );
+    // An armed planet holds off a few frigates.
+    let designs = install.ship_designs().unwrap();
+    let eagle = designs
+        .iter()
+        .map(|(_, d)| d)
+        .find(|d| d.name == "Eagle Attack")
+        .unwrap();
+    let mut ships = vec![planet];
+    for _ in 0..3 {
+        ships.push(CombatShip::from_design(1, eagle, &table));
+    }
+    let cfg = BattleConfig {
+        distance: moo3_core::Fixed::from_int(4500),
+        time_limit: 15_000,
+    };
+    let r = resolve(ships, cfg, &mut moo3_core::GameRng::new(5));
+    assert!(r.ships[0].alive());
+    assert!(r.ships[1..4].iter().any(|s| !s.alive()));
+}
