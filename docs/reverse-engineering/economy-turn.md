@@ -522,9 +522,55 @@ Orions', for every homeworld. Standard homeworlds get `BscSysMd` and
 **Ported** in `crates/moo3-sim/src/planet_buildings.rs`: the building
 lists on planets, regions and areas, homeworld buildings with the seats,
 planet buildings' values on the planet's modifier list, area buildings'
-values in their area's output, and building jobs. Not ported: ordering
-and finishing buildings (queue 0, the cost in `0x664a70`), destroying
-them, region buildings' effects, the working flag.
+values in their area's output, and building jobs.
+
+### Ordering a building (pass 92)
+
+A building is an improvement queue item keyed by its technology, with a
+placement code worked out when it is ordered (`0x6515f0`):
+
+- **Kind.** The technology's first sort tag in the `DEA…` list decides
+  an area kind (`0x667940`). Without one, the first of `Region`,
+  `Planet`, `FLUBot` and `GCResrv` decides; anything else is no
+  building (code 0).
+- **Area** (`0x64f7d0`, code `0x01KKSSRR`: kind, area slot, region). A
+  `SystSeat` is only placed where planet slot `0x44c` (`0x6a34d0`)
+  allows. For each region the owner holds, region slot `0xc8`
+  (`0x6c0290`) lists its areas that can take it: the region's people at
+  least the building's `MinRgPop`, the area of the kind, not destroyed
+  and without one already (area slot 25); a building with the `System`
+  tag also needs a `SystSeat` in that area, one with `Imperial` an
+  `ImpeSeat`. The best region by the area placement score (`0x64fa40`,
+  the same as for a new area) above -10000 wins, the first on a tie.
+- **Region** (`0x64f6c0`, code `0x020000RR`): it walks the regions from
+  the first; a region that has one already is skipped; the first region
+  without one whose people are below `MinRgPop` ends the walk; the code
+  is the last region the walk passed. So it is the last free region.
+- **Planet**: `0x03000000`. **`FLUBot`, `GCResrv`**: `0x04000000`.
+
+**Cost** (`0x664a70`, any other item type): the technology's `Cost`;
+with the `Planet` sort tag, times the square root of the planet's
+region count (planet `+0x1c` sub-object `+0x60`, slot 1); plus the
+`mBuildAU` additions, times the multipliers, times the third factor
+(`0x45df00`, taken as 1 as for ships), each step at least 0; then
+truncated, or the `Cost` rounded when nothing is left. It takes
+`MinTurn` turns, 1 when there is none.
+
+**Finished** (AI planet slot 3, `0x651f90`, by byte 3): 1, area slot
+`0x4c` puts it in the coded area, and when that fails asks `0x64f7d0`
+again and tries once more; 2, unless the region has one already
+(`0x6c0490`), a new building goes in through region slot `0x94`; 3, on
+the planet through planet slot `0x394`; 4, AI planet slot `0x54`; 5 is a
+ground unit (`GrndInfo` count).
+
+**Ported** (`planet_buildings::BuildingRule`, `place_code`, `cost`,
+`finish`; new order `BuildBuilding`, wire tag 45: star, orbit, the
+technology's id and the queue place). The empire must know the
+technology. A building item is a `BuildItem` with `building` set; it
+shares the queue with economy areas. Not ported: the `SystSeat` check
+(planet slot `0x44c`), the `FLUBot`/`GCResrv` items, destroying
+buildings, region buildings' effects, the working flag, the AI's
+building choices.
 
 ## Still open
 

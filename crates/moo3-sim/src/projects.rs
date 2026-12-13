@@ -63,6 +63,8 @@ pub struct AppRule {
     /// All of its own `Tag_Values`: what a building of it puts on the list
     /// it is placed on (`tBuildingBase` slot 2).
     pub values: Vec<crate::modifiers::Entry>,
+    /// Where a building of it goes and what that needs.
+    pub building: crate::planet_buildings::BuildingRule,
 }
 
 /// Add a known technology's effects to the empire's (`0x55ec90`). An `=`
@@ -785,6 +787,7 @@ mod tests {
                     hull_bld: 0,
                     class: String::new(),
                     values: Vec::new(),
+                    building: Default::default(),
                 },
                 AppRule {
                     id: "Next".into(),
@@ -797,6 +800,7 @@ mod tests {
                     hull_bld: 0,
                     class: String::new(),
                     values: Vec::new(),
+                    building: Default::default(),
                 },
                 AppRule {
                     id: "Far".into(),
@@ -809,6 +813,7 @@ mod tests {
                     hull_bld: 0,
                     class: String::new(),
                     values: Vec::new(),
+                    building: Default::default(),
                 },
             ],
             tables: ResearchTables {

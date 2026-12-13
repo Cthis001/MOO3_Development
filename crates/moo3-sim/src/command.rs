@@ -285,6 +285,18 @@ pub enum Command {
     /// Set the issuer's war footing, 0 (peace and prosperity) to 4 (holy
     /// war) (order 22 with setting 0, `0x678d40`).
     SetWarFooting { level: u8 },
+    /// Put a building, the technology `tech` (its 8-letter id), into the
+    /// improvement queue of the issuer's planet at `orbit` of `star`
+    /// (colony queue 0), before the item at place `at`. The empire must
+    /// know the technology and the planet have a place for it; where it
+    /// goes is decided now and checked again when it is built (see
+    /// `crate::planet_buildings`).
+    BuildBuilding {
+        star: StarId,
+        orbit: u8,
+        tech: crate::modifiers::Tag,
+        at: u8,
+    },
 }
 
 impl Command {
@@ -335,6 +347,7 @@ impl Command {
             Self::DisbandTaskForce { .. } => 42,
             Self::FormColonyTaskForce { .. } => 43,
             Self::SetWarFooting { .. } => 44,
+            Self::BuildBuilding { .. } => 45,
         }
     }
 }
@@ -502,6 +515,17 @@ impl CommandBuffer {
                 Command::SplitResearch { points } => w.extend(points.to_le_bytes()),
                 Command::Redesign { mission } => w.push(*mission),
                 Command::SetWarFooting { level } => w.push(*level),
+                Command::BuildBuilding {
+                    star,
+                    orbit,
+                    tech,
+                    at,
+                } => {
+                    w.extend(star.0.to_le_bytes());
+                    w.push(*orbit);
+                    w.extend(tech.0);
+                    w.push(*at);
+                }
                 Command::ForgetRefits => {}
                 Command::BreakUpForce { star, orbit, force } => {
                     w.extend(star.0.to_le_bytes());
@@ -760,6 +784,16 @@ impl CommandBuffer {
                 39 => Command::Redesign { mission: r.u8()? },
                 40 => Command::ForgetRefits,
                 44 => Command::SetWarFooting { level: r.u8()? },
+                45 => Command::BuildBuilding {
+                    star: StarId(r.u32()?),
+                    orbit: r.u8()?,
+                    tech: {
+                        let mut t = [0u8; 8];
+                        t.copy_from_slice(r.take(8)?);
+                        crate::modifiers::Tag(t)
+                    },
+                    at: r.u8()?,
+                },
                 43 => Command::FormColonyTaskForce {
                     ship: ShipId(r.u32()?),
                 },
@@ -1179,7 +1213,13 @@ mod tests {
             task_force: TaskForceId(7),
         })
         .push(Command::FormColonyTaskForce { ship: ShipId(12) })
-        .push(Command::SetWarFooting { level: 3 });
+        .push(Command::SetWarFooting { level: 3 })
+        .push(Command::BuildBuilding {
+            star: StarId(4),
+            orbit: 3,
+            tech: crate::modifiers::Tag::new("SoilEnrc"),
+            at: 1,
+        });
         b
     }
 

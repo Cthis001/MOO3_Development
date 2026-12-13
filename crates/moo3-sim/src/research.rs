@@ -154,6 +154,7 @@ impl ResearchRules {
                     .iter()
                     .filter_map(crate::modifiers::Entry::from_data)
                     .collect(),
+                building: crate::planet_buildings::BuildingRule::new(&a.sort_tags, &a.values),
                 cost: own_value(a, "Cost"),
                 min_turns: own_value(a, "MinTurn"),
                 hull_bld: a

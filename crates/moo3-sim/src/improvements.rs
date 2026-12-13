@@ -2,8 +2,8 @@
 //! economy area goes. See `docs/reverse-engineering/economy-turn.md`
 //! (pass 60).
 //!
-//! Ported: economy areas (queue item type 2). Buildings, the other items
-//! of queue 0, are not.
+//! Economy areas (queue item type 2) are here; buildings, the other items
+//! of queue 0, are in `crate::planet_buildings`.
 
 use moo3_core::Fixed;
 use moo3_data::rules::PlacementWeights;
@@ -31,6 +31,7 @@ pub fn area_order(base_cost: &[i64], kind: AreaKind, add: Fixed, mul: Fixed) -> 
         min_turns: MIN_TURNS,
         turns: 0,
         progress: 0,
+        building: None,
     }
 }
 

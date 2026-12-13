@@ -25,6 +25,10 @@ pub struct BuildItem {
     pub turns: i64,
     /// Build points put in (entry `+0x1c` low).
     pub progress: i64,
+    /// A building in the improvement queue: its technology and placement
+    /// code (see `crate::planet_buildings::place_code`); `design` is then
+    /// unused.
+    pub building: Option<(crate::modifiers::Tag, u32)>,
 }
 
 impl StableHash for BuildItem {
@@ -35,6 +39,10 @@ impl StableHash for BuildItem {
         h.i64(self.min_turns);
         h.i64(self.turns);
         h.i64(self.progress);
+        if let Some((t, code)) = self.building {
+            h.bytes(&t.0);
+            h.u32(code);
+        }
     }
 }
 
@@ -61,6 +69,7 @@ impl BuildItem {
             min_turns: 1,
             turns: 0,
             progress: 0,
+            building: None,
         }
     }
 }
@@ -151,6 +160,7 @@ mod tests {
             min_turns: 1,
             turns: 0,
             progress: 0,
+            building: None,
         };
         let mut q = vec![item(50), item(30), item(40)];
         let done = progress(&mut q, 70);
@@ -173,6 +183,7 @@ mod tests {
             min_turns: 3,
             turns: 0,
             progress: 0,
+            building: None,
         }];
         // Turn 1: keeps back a point for each of the 2 turns still to go.
         assert!(progress(&mut q, 100).is_empty());

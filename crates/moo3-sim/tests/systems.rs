@@ -4037,3 +4037,112 @@ fn real_homeworlds_start_with_buildings() {
         }
     }
 }
+
+#[test]
+fn real_buildings_are_ordered_and_built() {
+    use moo3_sim::modifiers::Tag;
+    use moo3_sim::planet_buildings::Place;
+    use moo3_sim::{
+        Command, CommandBuffer, Controller, EmpireSetup, GalaxyConfig, GameState, Issuer, RaceRules,
+    };
+    let Some(install) = moo3_data::Install::from_env() else {
+        eprintln!("skipped: set MOO3_INSTALL_DIR to a Master of Orion 3 install to run");
+        return;
+    };
+    let g = install.unwrap().rules().unwrap().game_rules().unwrap();
+    let config = GalaxyConfig {
+        star_count: 30,
+        systems: Some(std::sync::Arc::new(g.stars.clone())),
+        races: Some(RaceRules::new(&g, 2)),
+        ..GalaxyConfig::default()
+    };
+    let setups = vec![EmpireSetup {
+        name: "E0".into(),
+        controller: Controller::Human,
+        start: moo3_sim::StartPreference::Inner,
+        race: 0,
+    }];
+    let mut s = GameState::with_empires(3, &config, &setups);
+    let rules = s.races.clone().unwrap();
+    let me = moo3_core::EmpireId(1);
+    let (star, orbit) = s
+        .galaxy
+        .systems
+        .iter()
+        .enumerate()
+        .find_map(|(i, sys)| {
+            let p = sys.as_ref()?.planets.iter().find(|p| p.owner == Some(me))?;
+            Some((moo3_core::StarId(i as u32), p.orbit))
+        })
+        .unwrap();
+    // A planet building the empire knows from the start.
+    let empire = s.empire(me).unwrap();
+    let known = rules
+        .research
+        .applications
+        .iter()
+        .find(|a| {
+            a.building.place == Some(Place::Planet)
+                && a.cost.is_some()
+                && empire.tech.knows(&rules.research, &a.id)
+        })
+        .map(|a| Tag::new(&a.id));
+    let Some(tech) = known else {
+        panic!("no planet building known at the start");
+    };
+    let unknown = rules
+        .research
+        .applications
+        .iter()
+        .find(|a| a.building.place.is_some() && !empire.tech.knows(&rules.research, &a.id))
+        .map(|a| Tag::new(&a.id))
+        .unwrap();
+    let mut b = CommandBuffer::new(Issuer::Empire(me), s.turn);
+    b.push(Command::BuildBuilding {
+        star,
+        orbit,
+        tech,
+        at: 0,
+    })
+    .push(Command::BuildBuilding {
+        star,
+        orbit,
+        tech: unknown,
+        at: 0,
+    });
+    let r = s.advance(&[b]);
+    let mine: Vec<_> = r
+        .rejected
+        .iter()
+        .filter(|x| x.issuer == Issuer::Empire(me))
+        .collect();
+    assert_eq!(mine.len(), 1, "{mine:?}");
+    assert_eq!(mine[0].command, Some(1), "the unknown technology");
+    let planet = |s: &GameState| {
+        s.galaxy.systems[star.0 as usize]
+            .as_ref()
+            .unwrap()
+            .planets
+            .iter()
+            .find(|p| p.orbit == orbit)
+            .unwrap()
+            .clone()
+    };
+    let before = planet(&s).buildings.iter().filter(|&&t| t == tech).count();
+    for _ in 0..60 {
+        if planet(&s)
+            .improvement_queue
+            .iter()
+            .all(|i| i.building.is_none())
+        {
+            break;
+        }
+        s.advance(&[]);
+    }
+    let p = planet(&s);
+    assert!(p.improvement_queue.iter().all(|i| i.building.is_none()));
+    assert_eq!(
+        p.buildings.iter().filter(|&&t| t == tech).count(),
+        before + 1
+    );
+}
