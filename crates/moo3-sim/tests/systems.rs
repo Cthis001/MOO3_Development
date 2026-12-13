@@ -1457,6 +1457,76 @@ fn real_computer_empires_build_areas() {
     assert!(areas(&s) > before, "no area was built");
 }
 
+/// A new colony with no farms is fed from the homeworld's spare food:
+/// after the turn its shortage is filled and the homeworld counts the
+/// food as eaten.
+#[test]
+fn real_colonies_are_fed_from_spare_food() {
+    use moo3_core::Fixed;
+    use moo3_sim::{Controller, EmpireSetup, GalaxyConfig, GameState, RaceRules};
+    let Some(install) = moo3_data::Install::from_env() else {
+        eprintln!("skipped: set MOO3_INSTALL_DIR to a Master of Orion 3 install to run");
+        return;
+    };
+    let g = install.unwrap().rules().unwrap().game_rules().unwrap();
+    let config = GalaxyConfig {
+        star_count: 40,
+        systems: Some(std::sync::Arc::new(g.stars.clone())),
+        races: Some(RaceRules::new(&g, 2)),
+        ..GalaxyConfig::default()
+    };
+    let setups = [EmpireSetup {
+        name: "E".into(),
+        controller: Controller::Human,
+        start: Default::default(),
+        race: 0,
+    }];
+    let mut s = GameState::with_empires(7, &config, &setups);
+    let me = s.empires[1].id;
+    let home = s.empires[1].home.unwrap().0 as usize;
+    // Settle a planet of another system: a few people, no areas.
+    let star = (0..s.galaxy.systems.len())
+        .find(|&i| {
+            i != home
+                && s.galaxy.systems[i]
+                    .as_ref()
+                    .is_some_and(|sys| sys.planets.iter().any(|p| !p.body.regions.is_empty()))
+        })
+        .unwrap();
+    let colony = {
+        let sys = s.galaxy.systems[star].as_mut().unwrap();
+        let p = sys
+            .planets
+            .iter_mut()
+            .find(|p| !p.body.regions.is_empty())
+            .unwrap();
+        p.owner = Some(me);
+        p.body.regions[0].population = Fixed::ONE;
+        p.orbit
+    };
+    s.advance_turn();
+    s.advance_turn();
+    let get = |s: &GameState, star: usize, f: &dyn Fn(&moo3_sim::system::Planet) -> bool| {
+        s.galaxy.systems[star]
+            .as_ref()
+            .unwrap()
+            .planets
+            .iter()
+            .find(|p| f(p))
+            .unwrap()
+            .economy
+    };
+    let c = get(&s, star, &|p| p.orbit == colony);
+    let h = get(&s, home, &|p| p.owner == Some(me));
+    assert!(c.bio_food_needed > Fixed::ZERO, "the colony needs no food");
+    assert_eq!(c.bio, Fixed::ZERO, "the colony grows food");
+    assert_eq!(c.bio_shortage, Fixed::ZERO, "the colony was not fed: {c:?}");
+    assert!(
+        h.bio_eaten > h.bio_food_needed,
+        "the homeworld gave nothing"
+    );
+}
+
 /// Design orders: a bad design is refused; deleting a design keeps the
 /// other designs' indexes and stops it being built.
 #[test]

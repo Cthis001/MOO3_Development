@@ -759,12 +759,25 @@ pub fn met(produced: Fixed, needed: Fixed) -> Fixed {
     }
 }
 
+/// The share of a need met, from the shortage (planet slot 44): 1, or
+/// `(needed + shortage) / needed` when short. Food shared from other
+/// planets fills the shortage (see `crate::sharing`).
+fn met_after(needed: Fixed, shortage: Fixed) -> Fixed {
+    if shortage < Fixed::ZERO {
+        (needed + shortage)
+            .checked_div(needed)
+            .unwrap_or(Fixed::ONE)
+    } else {
+        Fixed::ONE
+    }
+}
+
 /// The food share growth reads (`0x6bccc0`): bio and mineral food met,
 /// weighted by the race's `BioFood` and `MinFood`. With both weights 0 the
 /// original divides by zero; the port takes the race as fed.
 pub fn food_share(ledger: &Ledger, bio_weight: Fixed, mineral_weight: Fixed) -> Fixed {
-    let x = met(ledger.bio, ledger.bio_food_needed);
-    let y = met(ledger.minerals, ledger.mineral_food_needed);
+    let x = met_after(ledger.bio_food_needed, ledger.bio_shortage);
+    let y = met_after(ledger.mineral_food_needed, ledger.mineral_shortage);
     (x * bio_weight + y * mineral_weight)
         .checked_div(bio_weight + mineral_weight)
         .unwrap_or(Fixed::ONE)
@@ -868,6 +881,7 @@ mod tests {
         let l = Ledger {
             bio: f(3),
             bio_food_needed: f(6),
+            bio_shortage: f(-3),
             minerals: f(9),
             mineral_food_needed: f(2),
             ..Ledger::default()
