@@ -203,6 +203,9 @@ pub struct Ledger {
     pub pollution_absorbed: Fixed,
     /// Planet `+0x34` (planet slot 22): the planet's gross product.
     pub gross_product: i64,
+    /// Planet `+0x48` (planet slot 31): the idle share of people times the
+    /// tax rate. Forced labour reads it a turn later.
+    pub idle: Fixed,
 }
 
 /// Every fixed-point field of [`Ledger`], in offset order.
@@ -255,6 +258,7 @@ impl StableHash for Ledger {
         ledger_fixed!(hash);
         h.i64(self.au);
         h.i64(self.gross_product);
+        h.value(&self.idle);
     }
 }
 
@@ -289,6 +293,9 @@ pub struct Conditions {
     /// The planet's tax rate plus its parent's (planet slot 40, colony
     /// `+0x80`); 0 until government is ported.
     pub tax_rate: Fixed,
+    /// The owner's slave oppression (empire `+0x204`): forced labourers
+    /// add a tenth of it each to their area's capacity.
+    pub slave_oppression: i64,
 }
 
 impl Default for Conditions {
@@ -299,6 +306,7 @@ impl Default for Conditions {
             colony_factor: Fixed::ONE,
             unrest: 0,
             tax_rate: Fixed::ZERO,
+            slave_oppression: 0,
         }
     }
 }
@@ -317,6 +325,9 @@ mod tags {
     pub const INDUSTRY_CONV: Tag = Tag::new("ManuConv");
     pub const INDUSTRY_CONV_B: Tag = Tag::new("ManuConB");
     pub const RESEARCH_CAP: Tag = Tag::new("ReseaCap");
+    pub const GOVERNMENT_CAP: Tag = Tag::new("GovCap");
+    pub const MILITARY_CAP: Tag = Tag::new("MilCap");
+    pub const RECREATION_CAP: Tag = Tag::new("RecCap");
     pub const RESEARCH_EFF: Tag = Tag::new("ReseaEff");
     pub const GRAVITY: Tag = Tag::new("GravPen");
     pub const MINERALS_PER_POP: Tag = Tag::new("MinprPop");
@@ -388,23 +399,59 @@ pub fn staffing(people: Fixed, jobs: Fixed) -> Fixed {
     }
 }
 
-/// Area slot 18: `(BaseCapacity + add) × mul × staffing`. Farms, mines and
-/// industry clamp at 0; research does not. (The bonus some areas add when
-/// asked is not ported.)
+/// Area slot 18 without its bonus: `(BaseCapacity + add) × mul ×
+/// staffing`. See [`capacity_with`].
 pub fn capacity(cx: &Context<'_>, kind: AreaKind, staffing: Fixed) -> Fixed {
-    let (tag, clamp) = match kind {
-        AreaKind::Farm => (tags::FARM_CAP, true),
-        AreaKind::Mine => (tags::MINE_CAP, true),
-        AreaKind::Industry => (tags::INDUSTRY_CAP, true),
-        AreaKind::Research => (tags::RESEARCH_CAP, false),
-        _ => return Fixed::ZERO,
+    capacity_with(cx, kind, staffing, 0)
+}
+
+/// `0x66a790`: what an area's forced labourers add to its capacity, a
+/// tenth of the owner's slave oppression each when that is above 0 (the
+/// robots' term is left out: the shipped data makes none).
+pub fn labour_bonus(cx: &Context<'_>, labourers: i64) -> Fixed {
+    let o = cx.conditions.slave_oppression;
+    if labourers <= 0 || o <= 0 {
+        return Fixed::ZERO;
+    }
+    Fixed::from_ratio(labourers.saturating_mul(o), 10).unwrap_or(Fixed::ZERO)
+}
+
+/// Area slot 18 asked with its bonus (the output's way): `(BaseCapacity +
+/// add) × mul × staffing`, plus [`labour_bonus`] for the area's
+/// `labourers`. Farms clamp at 0 before the bonus, mines and industry
+/// after it; research, government and recreation never clamp. Military
+/// areas take no bonus; spaceports have no capacity.
+pub fn capacity_with(cx: &Context<'_>, kind: AreaKind, staffing: Fixed, labourers: i64) -> Fixed {
+    let tag = match kind {
+        AreaKind::Farm => tags::FARM_CAP,
+        AreaKind::Mine => tags::MINE_CAP,
+        AreaKind::Industry => tags::INDUSTRY_CAP,
+        AreaKind::Research => tags::RESEARCH_CAP,
+        AreaKind::Government => tags::GOVERNMENT_CAP,
+        AreaKind::Military => tags::MILITARY_CAP,
+        AreaKind::Recreation => tags::RECREATION_CAP,
+        AreaKind::Spaceport => return Fixed::ZERO,
     };
     let base = kind.column().map_or(0, |c| cx.dea.base_capacity[c][0]);
     let cap = cx.mods.apply(tag, Fixed::from_int(base)) * staffing;
-    if clamp {
-        cap.max(Fixed::ZERO)
-    } else {
-        cap
+    let bonus = || labour_bonus(cx, labourers);
+    match kind {
+        AreaKind::Farm => cap.max(Fixed::ZERO) + bonus(),
+        AreaKind::Mine | AreaKind::Industry => (cap + bonus()).max(Fixed::ZERO),
+        AreaKind::Military => cap,
+        _ => cap + bonus(),
+    }
+}
+
+/// An area's capacity without its bonus, with its buildings' values: what
+/// forced labour fills it up to.
+pub fn area_capacity(cx: &Context<'_>, region: &Region, slot: usize, staffing: Fixed) -> Fixed {
+    let Some(kind) = region.areas.0.get(slot).copied().flatten() else {
+        return Fixed::ZERO;
+    };
+    match cx.for_area(region, slot) {
+        Some(m) => capacity(&Context { mods: &m, ..*cx }, kind, staffing),
+        None => capacity(cx, kind, staffing),
     }
 }
 
@@ -536,11 +583,20 @@ pub fn potentials(cx: &Context<'_>, planet: &Planet, region: &Region) -> (Fixed,
     )
 }
 
+/// The forced labourers working in a region's area.
+fn labourers(region: &Region, slot: usize) -> i64 {
+    region
+        .labourers
+        .get(slot)
+        .map_or(0, |l| i64::try_from(l.len()).unwrap_or(i64::MAX))
+}
+
 /// One area's output into the region's ledger (area slot 29).
 fn area_output(
     cx: &Context<'_>,
     kind: AreaKind,
     staffing: Fixed,
+    labourers: i64,
     planet: &Planet,
     region: &Region,
     ledger: &mut Ledger,
@@ -548,21 +604,23 @@ fn area_output(
     match kind {
         AreaKind::Farm => {
             if farms_reach(cx) {
-                ledger.bio += capacity(cx, kind, staffing) * farm_efficiency(cx, planet, region);
+                ledger.bio += capacity_with(cx, kind, staffing, labourers)
+                    * farm_efficiency(cx, planet, region);
             }
         }
         AreaKind::Mine => {
-            ledger.minerals += capacity(cx, kind, staffing) * mine_efficiency(cx, planet, region);
+            ledger.minerals +=
+                capacity_with(cx, kind, staffing, labourers) * mine_efficiency(cx, planet, region);
         }
         AreaKind::Research => {
             let e0 = Fixed::from_int(cx.dea.base_capacity[3][1]);
             let e = efficiency(cx, tags::RESEARCH_EFF, e0, planet);
-            ledger.research += capacity(cx, kind, staffing) * e;
+            ledger.research += capacity_with(cx, kind, staffing, labourers) * e;
         }
         AreaKind::Industry => {
             // `0x66cb40`: what industry asks for; it is used up in the
             // industry step (`industry_apply`).
-            let a = industry_area(cx, staffing, planet);
+            let a = industry_area(cx, staffing, labourers, planet);
             ledger.industry_minerals_wanted += a.minerals_wanted();
             if a.cap_bio > Fixed::ZERO {
                 ledger.industry_bio_wanted += a.bio_wanted();
@@ -593,7 +651,12 @@ impl IndustryArea {
     }
 }
 
-fn industry_area(cx: &Context<'_>, staffing: Fixed, planet: &Planet) -> IndustryArea {
+fn industry_area(
+    cx: &Context<'_>,
+    staffing: Fixed,
+    labourers: i64,
+    planet: &Planet,
+) -> IndustryArea {
     let e0 = Fixed::from_int(cx.dea.base_capacity[2][1]);
     let rate = |tag: Tag, col: usize| {
         let level = cx.mods.add(tag).trunc().clamp(0, 6) as usize;
@@ -601,7 +664,7 @@ fn industry_area(cx: &Context<'_>, staffing: Fixed, planet: &Planet) -> Industry
     };
     IndustryArea {
         efficiency: efficiency(cx, tags::INDUSTRY_EFF, e0, planet),
-        capacity: capacity(cx, AreaKind::Industry, staffing),
+        capacity: capacity_with(cx, AreaKind::Industry, staffing, labourers),
         mineral_rate: rate(tags::INDUSTRY_CONV, 0),
         cap_bio: (cx.mods.apply(tags::INDUSTRY_CAP_B, Fixed::ZERO) * staffing).max(Fixed::ZERO),
         bio_rate: rate(tags::INDUSTRY_CONV_B, 1),
@@ -666,9 +729,10 @@ fn region_industry(
     l.industry = Fixed::ZERO;
     for (slot, kind) in region.areas.0.iter().enumerate() {
         if *kind == Some(AreaKind::Industry) {
+            let n = labourers(region, slot);
             let a = match cx.for_area(region, slot) {
-                Some(m) => industry_area(&Context { mods: &m, ..*cx }, staffing, planet),
-                None => industry_area(cx, staffing, planet),
+                Some(m) => industry_area(&Context { mods: &m, ..*cx }, staffing, n, planet),
+                None => industry_area(cx, staffing, n, planet),
             };
             industry_apply(&a, l);
         }
@@ -743,16 +807,18 @@ pub fn region_ledger(
     };
     for (slot, kind) in region.areas.0.iter().enumerate() {
         let Some(kind) = *kind else { continue };
+        let n = labourers(region, slot);
         match cx.for_area(region, slot) {
             Some(m) => area_output(
                 &Context { mods: &m, ..*cx },
                 kind,
                 staffing,
+                n,
                 planet,
                 region,
                 &mut l,
             ),
-            None => area_output(cx, kind, staffing, planet, region, &mut l),
+            None => area_output(cx, kind, staffing, n, planet, region, &mut l),
         }
     }
     l.minerals += (cx.base.mineral_per_pop + m.add(tags::MINERALS_PER_POP))
@@ -897,6 +963,7 @@ pub fn planet_ledger(cx: &Context<'_>, planet: &Planet) -> Ledger {
         Fixed::ZERO
     };
     l.gross_product = gross_product(cx, &l, idle);
+    l.idle = idle;
     l
 }
 

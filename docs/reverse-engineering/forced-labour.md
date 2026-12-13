@@ -1,0 +1,150 @@
+# Forced labour
+
+Pass 104. Each empire's turn (empire slot 44, `0x6736f0`) runs a forced
+labour step (`0x6838d0`) just before its planets' turns: it takes
+labourers ("forced labour units", FLUs) from its planets' people, hands
+them to planets whose economy areas have room, and loses some each turn.
+A labourer in an area raises that area's capacity. Ported for organic
+labourers in `crates/moo3-sim/src/labour.rs`.
+
+## The tables
+
+`ForcedLabor.txt` is loaded by `0x682ef0` into globals from `0x9c7148`:
+
+| Table | Where | Read by |
+|---|---|---|
+| `FLUbasevals` `ExpireChance` | `0x9c7148` organic (3.25), `0x9c7150` robots (3) | survival checks |
+| `FLUbasevals` `OppressFactor` | `0x9c7158` organic (0.75) | organic survival |
+| `FLUbasevals` `CapacityIncrease` | `0x9c7160` | nothing |
+| `FLUbasevals` `Maintenance` | `0x9c7168` (8) | robots' upkeep (area slot 15, `0x669d00`) |
+| `EthosVals`, `SocietyVals`, HabRing factors | `0x9c7170`, `0x9c71a8`, `0x9c71c0` | robot survival only |
+| Lottery (robotic column) | `0x9c7220` balls 150, `0x9c7228` multiplier 10, `0x9c7230` cutoff 0.15 | robot weights only |
+| `FLUSource1` | `0x9c7238`, rows of 0x18 | `[0][0]` Domestic Special (9), `[0][2]` Domestic Aliens (3) |
+| `FLUSource2`, `UnrestPopMods`, `DisenfranchisedLevels` | `0x9c7268`, `0x9c7298`, `0x9c72c8` | not on the organic path |
+| `FLUModifiers` | strings from `0x9c72e0` | never read |
+| `PopulationPerFLU` | `0x9c7200`, `0x9c7208` | read as integers (1, 1) |
+| `PopulationPerEmancipatedFLU` | `0x9c7210` | read as an integer, so the shipped `0.1` is 0 |
+
+The port loads only what the organic path reads (`rules::labour`).
+
+## Labourers
+
+`tOrganicFLU` (vtable `0x9281c0`, 12 bytes, constructor `0x682b30`) keeps
+its kind at `+4`, race at `+8` and species at `+9`. Kinds (`0x682a30`):
+Mine 0, Bio 1, Com 2, Manu 3, Mick 4, Econ 5, Gov 6, Hapy 7, Sci 8.
+
+`tRoboticFLU` (`0x928180`, constructor `0x682c90`) comes only from
+`FLUBot` items, through AI planet slot `0x54` (`0x651c10`). The one
+shipped `FLUBot` item, ComBots, becomes a ground unit instead, and the
+other "Bots" items are area buildings. So robots never exist in a shipped
+game and are not ported (their survival `0x682d90`, upkeep and lottery
+are noted above only).
+
+Labourers live in three places:
+
+* an economy area's list (area `+0x20` count, `+0x24` data), for kinds
+  that work there;
+* the planet's own list (colony `+0x15c`), for kind 7;
+* the empire's list (`+0x27c`), for kind 5.
+
+## The step (`0x6838d0`)
+
+It runs only when empire setting 3 (`+0x1fc`, "no slaves") is 0. The
+setting is 1 when the empire's `SlaveOppress` value for its species and
+government is -1; the shipped table has none, so every empire may hold
+labourers. When it changes to 1, `0x67d320` frees them all, which adds
+`PopulationPerEmancipatedFLU` people each: none.
+
+Just before, `0x673550` runs each of the empire's own labourers' survival
+check (slot 5) and deletes those that fail (counted at `+0x624`).
+
+1. **New labourers** (`0x683560`). For each planet, its people are planet
+   slot 19 (kind 1): the regions' populations, each truncated. With more
+   than 4, and a roll in `[0, 100)` below the people, it gives
+   `rng(0, round(Domestic Aliens))` labourers, so 0 to 2, each of a
+   random kind `rng(0, 9)`, with the race and species of the planet's
+   first population entry. Then each region's special sites of type
+   `tSpecFLUGen` give `Domestic Special` labourers (9) of the site's kind,
+   when the site's race is not the empire's. (Regions have no special
+   sites in the port, so this part is left out.)
+2. **Wants** (planet slot `0x4c8`, `0x6a3ab0`). Each planet fills a want
+   per kind, organic and robotic:
+   * kind 7: half its regions, rounded, less the labourers it has, when
+     that is more;
+   * each region's two general areas (region slot 59, `0x6c13e0`, area
+     slot 16) add `round(capacity without the bonus) - their labourers`
+     to their kind: Mine 0, Farm 1, Industry 3, Recreation 4,
+     Government 6, Research 8. Military areas and spaceports have no slot
+     16. A want can go below 0.
+3. **The lists.** For each kind with a nonzero want, the planet is added
+   to that kind's list (`0x4201c0`), with weight `(1000 - planet value) /
+   10` (planet `+0x168`, slot `0x45c`; see "The planet's value" in
+   [`ai.md`](ai.md)). Kind 7's weight is planet slot `0x4cc`, a loop that
+   always gives 0, and a weight of 0 is not added. The lists
+   (`0x6843e0`) are squared lists with a floor of 0.2 of the average, as
+   in `crate::ground::weighted_pick`.
+4. **Handing out**, each new labourer of kind `K` in turn:
+   * a start kind `b` is drawn from a plain list of kinds 0 to `K`, weight
+     1 each and 2 for `K`, kind 2 left out;
+   * going up from `b` to `K`: kind 5 goes to the empire's list when a
+     roll in `[0, 3)` is above 1, and the labourer is placed; kind 2 is
+     skipped; any other kind with a nonempty list draws a planet, sets the
+     labourer's kind and offers it (below). Taken, the planet's want
+     drops by one, and at 0 it leaves the list. Either way the upward
+     pass ends there;
+   * not placed: the same from `b` down to 0;
+   * a labourer nobody takes is deleted.
+5. **Offering** (planet slot `0x4d8`, `0x6a3c00`). Kind 7 joins the
+   planet's list. Other kinds go to an area: 0 Mine, 1 Farm, 2 Military,
+   3 Industry, 4 Recreation, 6 Government, 8 Research; kind 5 has none.
+   Region slot `0xdc` (`0x6c1490`) lists the general areas of that type
+   with fewer labourers than `round(capacity without the bonus)`. None:
+   refused. Otherwise one is drawn from a plain list with weight
+   `round((capacity - labourers) × 3 × (5 - region factor) × max(10 -
+   idle, 1))`, where the region factor is region slot 10 (`+0x40`, 1 in
+   the port) and idle is planet `+0x48` (planet slot `0x80`), and the
+   area takes it (area slot 8).
+
+## Losing them
+
+Area slot 1 (`0x6699d0`) runs each labourer's survival check with the
+area's region, deletes those that fail (counted at empire `+0x4c`), then
+lets go of any above `round(capacity without the bonus)` of each type
+(slot 17, `0x669fb0`). An area with no owner frees them all (slot 10).
+
+Organic survival (`0x682c10`): the labourer stays when `ExpireChance +
+OppressFactor × slave oppression` (empire slot `0x198`, `+0x204`) is
+below a roll in `[0, 100)`.
+
+The caller of area slot 1 was not found. The port runs it for the
+empire's areas at the start of the step, after the empire's own list.
+Kind 7 labourers on the planet's list are never checked.
+
+## What they do
+
+Area capacity (slot 18) asked with its bonus adds `0x66a790` when the area
+has labourers: each organic labourer adds a tenth of the empire's slave
+oppression when that is above 0 (robots would add a tenth of the robot
+level). The farm clamps at 0 before adding it, mines and industry after;
+research, government and recreation never clamp; military areas take no
+bonus. The output step asks with the bonus; the wants and the offer ask
+without it. The labourers on the planet's and the empire's lists have no
+effect the port has found (`FLUModifiers` is never read).
+
+Region population kind 8 (`0x6be100`) counts robots (both of its terms
+use type 1); it is shown only, as jobs use kind 0.
+
+## In the port
+
+* `rules::labour::LabourRules`: the values the organic path reads.
+* `labour::empire_turn`: the step above, run for every living empire
+  before the planets' turns (`GameState::forced_labour`, its own random
+  stream), with each planet's area room from
+  `homeworld::labour_capacity` and its value from `planet_value`.
+* `Region::labourers`, `Planet::labourers`, `Empire::labourers`, all in
+  the state hash.
+* `economy::capacity_with` adds `labour_bonus`; `Ledger::idle` keeps
+  planet `+0x48` for the next turn's offers. Government, military and
+  recreation areas now have a capacity (`GovCap`, `MilCap`, `RecCap`),
+  though only forced labour reads it.
+* Planets nobody owns let their labourers go.

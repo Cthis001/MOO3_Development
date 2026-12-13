@@ -120,6 +120,9 @@ pub struct Empire {
     /// Ground units not in any force (`+0x2b4`): a unit's index here
     /// names it in orders, so emptied slots stay.
     pub troop_pool: Vec<Option<crate::ground::Trooper>>,
+    /// Forced labourers working for the economy as a whole (`+0x27c`,
+    /// kind 5). See [`crate::labour`].
+    pub labourers: Vec<crate::labour::Labourer>,
 }
 
 impl Empire {
@@ -192,5 +195,6 @@ impl StableHash for Empire {
                 None => h.bool(false),
             }
         }
+        crate::labour::hash(h, &self.labourers);
     }
 }
