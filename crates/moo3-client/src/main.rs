@@ -202,6 +202,10 @@ struct Hud {
     new_design: main_screen::NewDesign,
     /// The planets screen's primary and secondary sorts.
     planet_sort: [usize; 2],
+    /// The planet whose build list is open (star, orbit), and the design
+    /// picked in it.
+    build_at: Option<(usize, u8)>,
+    build_pick: Option<u16>,
     /// The display strings, for the policies' descriptions.
     strings: Option<moo3_data::Strings>,
 }
@@ -384,6 +388,8 @@ impl Hud {
             analysed: None,
             new_design: Default::default(),
             planet_sort: [0, 0],
+            build_at: None,
+            build_pick: None,
             strings,
             fit: (1.0, [0.0, 0.0]),
             names,
@@ -451,6 +457,20 @@ impl Hud {
             if let Some(view) = main_screen::victory_view(state, player, them) {
                 content.view = view;
             }
+        }
+        if let (true, Some((star, orbit))) = (
+            screen.name == main_screen::BUILD_QUEUE_SCREEN,
+            self.build_at,
+        ) {
+            content = main_screen::build_queue_content(
+                state,
+                player,
+                star,
+                orbit,
+                self.build_pick,
+                queued,
+            )
+            .unwrap_or_default();
         }
         if screen.name == main_screen::PLANETS_SCREEN {
             if let Some(id) = main_screen::shown_empire(state, player) {
@@ -569,6 +589,29 @@ impl Hud {
                     return (true, order);
                 }
             }
+            if let (true, Some((star, orbit))) = (
+                screen.name == main_screen::BUILD_QUEUE_SCREEN,
+                self.build_at,
+            ) {
+                if moo3_client::screen::hit(&tables, q)
+                    .is_some_and(|a| a.name == main_screen::BUILD_ITEM)
+                {
+                    return (true, main_screen::build_order(star, orbit, self.build_pick));
+                }
+                let list = tables
+                    .iter()
+                    .find(|a| a.name == main_screen::BUILD_ITEMS && a.contains(q));
+                let designs = main_screen::shown_empire(state, player)
+                    .and_then(|id| state.empire(id))
+                    .map(main_screen::buildable_designs)
+                    .unwrap_or_default();
+                if let (Some(list), Some(t)) = (list, content.tables.first()) {
+                    if let Some(&d) = t.row_at(list.at[1], q[1]).and_then(|r| designs.get(r)) {
+                        self.build_pick = Some(d);
+                    }
+                    return (true, None);
+                }
+            }
             if screen.name == main_screen::PLANETS_SCREEN {
                 let hit = moo3_client::screen::hit(&tables, q);
                 let sort = hit.and_then(|a| {
@@ -682,6 +725,14 @@ impl Hud {
                     let order = row.and_then(|r| {
                         main_screen::settle_order(state, star.0 as usize, r, me, queued)
                     });
+                    // Our own planet opens its build list.
+                    let own =
+                        row.and_then(|r| main_screen::own_planet_at(state, star.0 as usize, r, me));
+                    if let Some(orbit) = own {
+                        self.open = Some(main_screen::BUILD_QUEUE.to_owned());
+                        self.build_at = Some((star.0 as usize, orbit));
+                        self.build_pick = None;
+                    }
                     return (true, order);
                 }
             }

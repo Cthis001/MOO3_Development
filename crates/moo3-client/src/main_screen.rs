@@ -220,7 +220,122 @@ pub const SCREENS: &[(&str, &str)] = &[
     ("MainUI_ShipDesignPanel_Frame", "ShipDesignScreen"),
     ("MainUI_VictoryPanel_Frame", "Victory_screen"),
     (SITREP, "Sitrep_screen"),
+    (BUILD_QUEUE, "PlanetBuildQueue"),
 ];
+
+/// A planet's build list (`PlanetBuildQueue`), opened from the system
+/// panel: it has no frame, so this name stands in for one in [`SCREENS`].
+pub const BUILD_QUEUE: &str = "BuildQueue";
+pub const BUILD_QUEUE_SCREEN: &str = "PlanetBuildQueue";
+/// Its list of what can be built, and its BUILD ITEM button.
+pub const BUILD_ITEMS: &str = "BItmsRct";
+pub const BUILD_ITEM: &str = "BQItmRct";
+
+/// The designs a planet can build: the empire's, less deleted and
+/// obsolete ones, by index.
+pub fn buildable_designs(e: &moo3_sim::Empire) -> Vec<u16> {
+    e.designs
+        .iter()
+        .enumerate()
+        .filter(|(_, d)| !d.deleted && !d.obsolete)
+        .filter_map(|(i, _)| u16::try_from(i).ok())
+        .collect()
+}
+
+/// The build list of the viewer's planet at `orbit` of `star`: its ship
+/// queue's first three entries (then orders queued for it this turn), the
+/// designs it can build with `pick` marked, and the picked design's cost.
+pub fn build_queue_content(
+    state: &GameState,
+    player: Option<EmpireId>,
+    star: usize,
+    orbit: u8,
+    pick: Option<u16>,
+    queued: &[Command],
+) -> Option<ScreenContent> {
+    let e = shown_empire(state, player).and_then(|id| state.empire(id))?;
+    let planet = state
+        .galaxy
+        .systems
+        .get(star)?
+        .as_ref()?
+        .planets
+        .iter()
+        .find(|p| p.orbit == orbit && p.owner == Some(e.id))?;
+    let name = |d: u16| {
+        e.designs
+            .get(usize::from(d))
+            .map(|d| d.name.clone())
+            .unwrap_or_default()
+    };
+    let mut lines: Vec<String> = planet
+        .ship_queue
+        .iter()
+        .filter(|i| i.building.is_none() && !i.troop)
+        .map(|i| {
+            format!(
+                "{} x {} ({}/{})",
+                i.count,
+                name(i.design),
+                i.progress,
+                i.cost
+            )
+        })
+        .collect();
+    for c in queued {
+        if let Command::BuildShips {
+            star: s,
+            orbit: o,
+            design,
+            count,
+        } = c
+        {
+            if s.0 as usize == star && *o == orbit {
+                lines.push(format!("{count} x {} (ordered)", name(*design)));
+            }
+        }
+    }
+    let mut c = ScreenContent::default();
+    for (i, k) in ["BldItem0", "BldItem1", "BldItem2"].iter().enumerate() {
+        c.view
+            .texts
+            .insert((*k).into(), lines.get(i).cloned().unwrap_or_default());
+    }
+    let mut items = Table::new(BUILD_ITEMS, &[0, 760], &["DESIGN", "COST"]);
+    for d in buildable_designs(e) {
+        let mark = if pick == Some(d) { "> " } else { "" };
+        let cost = e.designs[usize::from(d)].cost.trunc();
+        items
+            .rows
+            .push(vec![format!("{mark}{}", name(d)), cost.to_string()]);
+    }
+    c.view.texts.insert(
+        "BldQCstR".into(),
+        pick.and_then(|d| e.designs.get(usize::from(d)))
+            .map(|d| format!("Cost: {} AU", d.cost.trunc()))
+            .unwrap_or_default(),
+    );
+    c.tables.push(items);
+    Some(c)
+}
+
+/// The orbit of the viewer's own planet on line `row` of the system
+/// panel's list, if it is one.
+pub fn own_planet_at(state: &GameState, star: usize, row: usize, viewer: EmpireId) -> Option<u8> {
+    let p = state.galaxy.systems.get(star)?.as_ref()?.planets.get(row)?;
+    (p.owner == Some(viewer)).then_some(p.orbit)
+}
+
+/// The order BUILD ITEM gives: one ship of the picked design at the
+/// planet (order 61).
+pub fn build_order(star: usize, orbit: u8, pick: Option<u16>) -> Option<Command> {
+    Some(Command::BuildShips {
+        star: moo3_core::StarId(u32::try_from(star).ok()?),
+        orbit,
+        design: pick?,
+        count: 1,
+    })
+}
 
 /// The main screen's SITREP button: it has no frame of its own, so its
 /// name stands in for one in [`SCREENS`].
@@ -1681,6 +1796,55 @@ mod tests {
         assert!(r.rejected.is_empty(), "{:?}", r.rejected);
         let planets = &state.galaxy.systems[home].as_ref().unwrap().planets;
         assert_eq!(planets[free[0]].owner, Some(me));
+    }
+
+    #[test]
+    fn a_planets_build_list_orders_ships() {
+        let Some(mut state) = crate::orders::tests::real_game() else {
+            eprintln!("skipped: set MOO3_INSTALL_DIR to a Master of Orion 3 install to run");
+            return;
+        };
+        let me = EmpireId(1);
+        let home = state.empires[1].home.unwrap().0 as usize;
+        let planets = &state.galaxy.systems[home].as_ref().unwrap().planets;
+        let row = planets.iter().position(|p| p.owner == Some(me)).unwrap();
+        let orbit = own_planet_at(&state, home, row, me).unwrap();
+        assert_eq!(own_planet_at(&state, home, row, EmpireId(2)), None);
+        let designs = buildable_designs(&state.empires[1]);
+        let pick = designs[0];
+        let c = build_queue_content(&state, Some(me), home, orbit, Some(pick), &[]).unwrap();
+        assert_eq!(c.tables[0].rows.len(), designs.len());
+        assert!(c.tables[0].rows[0][0].starts_with("> "));
+        assert!(c.view.texts["BldQCstR"].starts_with("Cost: "));
+        // Not our planet: no list.
+        assert!(build_queue_content(&state, Some(EmpireId(2)), home, orbit, None, &[]).is_none());
+        assert_eq!(build_order(home, orbit, None), None);
+        let order = build_order(home, orbit, Some(pick)).unwrap();
+        let c = build_queue_content(
+            &state,
+            Some(me),
+            home,
+            orbit,
+            None,
+            std::slice::from_ref(&order),
+        )
+        .unwrap();
+        assert!(c.view.texts["BldItem0"].ends_with("(ordered)"));
+        let before = state.galaxy.systems[home].as_ref().unwrap().planets[row]
+            .ship_queue
+            .len();
+        let r = state.advance(&[moo3_sim::CommandBuffer {
+            issuer: moo3_sim::Issuer::Empire(me),
+            turn: state.turn,
+            commands: vec![order],
+        }]);
+        assert!(r.rejected.is_empty(), "{:?}", r.rejected);
+        let after = state.galaxy.systems[home].as_ref().unwrap().planets[row]
+            .ship_queue
+            .len();
+        assert_eq!(after, before + 1);
+        let c = build_queue_content(&state, Some(me), home, orbit, None, &[]).unwrap();
+        assert!(!c.view.texts["BldItem0"].is_empty());
     }
 
     #[test]

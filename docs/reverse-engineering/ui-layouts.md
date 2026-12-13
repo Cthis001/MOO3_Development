@@ -296,6 +296,23 @@ largest first), and a click on a planet's line closes the screen with its
 star picked on the map, so the system panel shows it. VIEW BY, DETAILS,
 the filters and the orders are not wired.
 
+## Build list
+
+`PlanetBuildQueue` is a planet's build list: CURRENT BUILD ORDER shows
+three entries (`BldItem0` to `BldItem2`, drag-and-drop in the original,
+with a lock at `LckMltQR`), SELECTED ITEM DETAILS the picked item's
+picture, cost (`BldQCstR`) and description, AVAILABLE ITEMS a tree
+(`BItmsTre`) of what can be built, and BUILD ITEM (`BQItmRct`) adds the
+picked item. How the original opens it and fills its tree is not traced.
+
+The port opens it with a click on one of your own planets in the system
+panel. The entries are the planet's ship queue (count, design, points so
+far of the cost), then this turn's queued orders marked "(ordered)"; the
+available items are the empire's designs that are neither deleted nor
+obsolete; a click picks one and BUILD ITEM orders one ship of it
+(`BuildShips`, order 61). Buildings and ground units, reordering, the
+counts and the lock are not wired.
+
 ## Not done
 
 * What the rect's other own fields, the transform's three `u16` and most
