@@ -172,13 +172,14 @@ pub enum Command {
         id: u16,
         target: Option<EmpireId>,
     },
-    /// Vote for or against a seconded bill (order `0x27`), named as for
-    /// [`Command::SenateSecond`].
+    /// Vote on a seconded bill (order `0x27`), named as for
+    /// [`Command::SenateSecond`]: `vote` is a [`crate::senate::vote`],
+    /// for, against or abstain.
     SenateVote {
         law: bool,
         id: u16,
         target: Option<EmpireId>,
-        support: bool,
+        vote: u8,
     },
     /// Vote for `candidate` in the senate's next presidential election.
     SenateBallot { candidate: EmpireId },
@@ -413,12 +414,12 @@ impl CommandBuffer {
                     law,
                     id,
                     target,
-                    support,
+                    vote,
                 } => {
                     w.push(u8::from(*law));
                     w.extend(id.to_le_bytes());
                     w.extend(target.map_or(u32::MAX, |t| t.0).to_le_bytes());
-                    w.push(u8::from(*support));
+                    w.push(*vote);
                 }
                 Command::SenateBallot { candidate } => {
                     w.extend(candidate.0.to_le_bytes());
@@ -597,7 +598,7 @@ impl CommandBuffer {
                     law: r.u8()? != 0,
                     id: r.u16()?,
                     target: Some(r.u32()?).filter(|&t| t != u32::MAX).map(EmpireId),
-                    support: r.u8()? != 0,
+                    vote: r.u8()?,
                 },
                 23 => Command::SenateBallot {
                     candidate: EmpireId(r.u32()?),
@@ -880,7 +881,7 @@ mod tests {
             law: false,
             id: 3,
             target: Some(EmpireId(2)),
-            support: true,
+            vote: crate::senate::vote::FOR,
         })
         .push(Command::SenateBallot {
             candidate: EmpireId(1),

@@ -22,7 +22,58 @@ pub fn orders(state: &GameState, empire: EmpireId) -> Vec<Command> {
     settle(state, empire, &mut rng, &mut out);
     scout(state, empire, &mut rng, &mut out);
     ships(state, empire, &mut rng, &mut out);
+    senate(state, empire, &mut rng, &mut out);
     out
+}
+
+/// The foreign office's senate play (`0x620620`, run after the
+/// ministries by `0x6202b0`; see `senate.md`, "The AI in the senate"):
+/// a member seconds at most one bill (`0x622210`), then votes on every
+/// bill it has not voted on, or during an election casts its ballot
+/// (`0x622840`). Proposals (`0x621a70` to `0x622180`) are not ported:
+/// they hang on the foreign office's view of each relation
+/// (`0x6210b0`), which comes with its diplomacy messages.
+fn senate(state: &GameState, empire: EmpireId, rng: &mut GameRng, out: &mut Vec<Command>) {
+    use crate::senate::{self as s, BillId};
+    let seat = state.senate.seat(empire);
+    if seat < s::seat::MEMBER {
+        return;
+    }
+    let view = crate::senate_ai::View {
+        diplomacy: &state.diplomacy,
+        power: &state.events.power,
+        ranks: &state.events.ranks,
+    };
+    let name = |b: &s::Bill| match b.id {
+        BillId::Proposal(k) => (false, u16::from(k)),
+        BillId::Law(row) => (true, row),
+    };
+    if let Some(b) = crate::senate_ai::second(&view, &state.senate.bills, empire, rng) {
+        let (law, id) = name(b);
+        out.push(Command::SenateSecond {
+            law,
+            id,
+            target: b.target,
+        });
+    }
+    if state.senate.election {
+        if let Some(candidate) = crate::senate_ai::ballot(&view, state.senate.leaders, empire) {
+            out.push(Command::SenateBallot { candidate });
+        }
+        return;
+    }
+    for b in &state.senate.bills {
+        let v = crate::senate_ai::vote(&view, b, empire, rng);
+        if v != s::vote::NONE {
+            let (law, id) = name(b);
+            out.push(Command::SenateVote {
+                law,
+                id,
+                target: b.target,
+                vote: v,
+            });
+        }
+    }
 }
 
 /// The military ministry's build step (`0x6297a0`; see `ai.md`, "Ordering

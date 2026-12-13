@@ -37,6 +37,17 @@ The administration holds `tAIResearch` (`+0x30`, `0x654ac0`),
 (`+0x40`, `0x61c3c0`) and `tAIStatisticsBureau` (`+0x44`, `0x65c0e0`).
 `tAIPersonnel` and `tAICensor` also exist.
 
+What the home ministries do (pass 68): each one's slot 1 checks its own
+leader's job (the empire's slot `0x2b4` or `0x2b8` with a job number)
+and, when nobody holds it, sends order 83 for a plain leader (AI slot 2).
+Budget and security also run their children's slot 1 (budget holds
+commerce at `+0x30`; security holds the censor `0x61c7d0` at `+0x30` and
+personnel `0x6425c0` at `+0x34`). Slots 9 and 10 do nothing else. Plain
+leaders give no modifiers, so in the port the home ministries have
+nothing to do; the foreign office's slot 1 does the same for its jobs,
+and its senate play runs after the ministries (`senate.md`, "The AI in
+the senate").
+
 Every AI object shares a base (`0x921508`, slots 2 to 17); its own slots
 are 1 (start of turn), 9 (think) and 10 (send the requests it gathered,
 then clear them with `0x61c260`). Most home ministries leave 9 and 10

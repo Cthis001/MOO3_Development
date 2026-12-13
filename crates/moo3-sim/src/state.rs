@@ -1323,18 +1323,12 @@ impl GameState {
                     law,
                     id: bill,
                     target,
-                    support,
+                    vote,
                 },
-            ) => {
-                let v = if *support {
-                    crate::senate::vote::FOR
-                } else {
-                    crate::senate::vote::AGAINST
-                };
-                self.senate
-                    .cast(id, senate_bill(*law, *bill)?, *target, v)
-                    .map_err(Rejection::Invalid)
-            }
+            ) => self
+                .senate
+                .cast(id, senate_bill(*law, *bill)?, *target, *vote)
+                .map_err(Rejection::Invalid),
             (Issuer::Empire(id), Command::SenateBallot { candidate }) => {
                 self.empire(*candidate)
                     .filter(|e| e.alive)

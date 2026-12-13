@@ -74,7 +74,10 @@ pub mod kind {
 
 /// A vote on a bill (`+0x20`, one per empire).
 pub mod vote {
+    /// Not voted yet: the member may still vote.
     pub const NONE: u8 = 0;
+    /// Voted neither way; counted on neither side.
+    pub const ABSTAIN: u8 = 1;
     pub const AGAINST: u8 = 2;
     pub const FOR: u8 = 3;
 }
@@ -301,7 +304,8 @@ impl Senate {
     }
 
     /// Order `0x27`: a member votes on a seconded bill (a later vote
-    /// replaces an earlier one).
+    /// replaces an earlier one). The original takes any value; only for
+    /// and against count.
     pub fn cast(
         &mut self,
         by: EmpireId,
@@ -312,7 +316,7 @@ impl Senate {
         if !self.can_vote(by) {
             return Err("only senate members can vote".into());
         }
-        if v != vote::FOR && v != vote::AGAINST {
+        if v > vote::FOR {
             return Err(format!("no vote {v}"));
         }
         let i = slot(by).ok_or("no such empire")?;
