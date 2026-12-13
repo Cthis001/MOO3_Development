@@ -4,11 +4,11 @@ use moo3_data::layout::{Layout, Node, Value};
 
 use crate::image::{Image, Placed};
 
-/// Hooks that draw a picture over their whole rect.
-const PICTURE_HOOKS: &[&str] = &[
-    "SMSTTILE", "BKNDTILE", "BINFODSP", "BMPDISP", "TRISTILE", "ANIMBMP",
-];
-/// Hooks that draw a line of text.
+/// Hooks that draw a picture: stretched over the rect.
+const STRETCHED: &[&str] = &["SMSTTILE", "BKNDTILE", "BMPDISP", "TRISTILE", "ANIMBMP"];
+/// Hooks that draw a picture at its own size, at the rect's corner.
+const ICONS: &[&str] = &["BINFODSP"];
+/// Hooks that draw text.
 const TEXT_HOOKS: &[&str] = &["SRTEXT", "SRTXTEDT"];
 
 fn picture_name(hook: &Node) -> Option<&str> {
@@ -19,63 +19,199 @@ fn picture_name(hook: &Node) -> Option<&str> {
     })
 }
 
-fn text(hook: &Node) -> Option<&str> {
-    hook.values.iter().find_map(|v| match v {
-        Value::WStr(s) if !s.is_empty() => Some(s.as_str()),
-        _ => None,
-    })
+/// Horizontal placement of a text in its rect.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Align {
+    Left,
+    Centre,
+    Right,
 }
 
-/// Where to get pictures and text images from.
+/// How a text hook asks to be drawn (`SRTEXT` fields 3 to 11: words,
+/// string-table key, point size, two `u16` (the second's low bits are the
+/// alignment), font number, scale, left and right inset).
+#[derive(Debug, Clone, PartialEq)]
+pub struct TextStyle {
+    pub words: String,
+    /// Key into the screen's string table, when the text has one.
+    pub key: Option<String>,
+    pub size: f32,
+    /// 1-based index into `fonts.txt`'s font names.
+    pub font: u8,
+    pub align: Align,
+    pub inset: f32,
+}
+
+impl TextStyle {
+    pub fn of(hook: &Node) -> Option<TextStyle> {
+        let v = &hook.values;
+        let words = v.get(3)?.as_str()?.to_owned();
+        let key = match v.get(4)? {
+            Value::Tag(t)
+                if t.0
+                    .iter()
+                    .all(|b| b.is_ascii_graphic() || *b == b' ' || *b == 0) =>
+            {
+                Some(t.text()).filter(|k| !k.is_empty())
+            }
+            _ => None,
+        };
+        let size = v.get(5)?.as_f32()?;
+        let flags = match v.get(7)? {
+            Value::U16(f) => *f,
+            _ => 0,
+        };
+        let font = match v.get(8)? {
+            Value::U8(f) => *f,
+            _ => 1,
+        };
+        let inset = match v.get(10) {
+            Some(Value::U8(i)) => f32::from(*i),
+            _ => 0.0,
+        };
+        let align = match flags & 7 {
+            4 => Align::Left,
+            1 => Align::Right,
+            _ => Align::Centre,
+        };
+        Some(TextStyle {
+            words,
+            key,
+            size,
+            font,
+            align,
+            inset,
+        })
+    }
+}
+
+/// Where to get pictures, text images and translated words from.
 pub trait Painter {
     fn picture(&mut self, name: &str) -> Option<Image>;
-    /// A line of text no taller than `height` pixels.
-    fn text(&mut self, words: &str, height: f32) -> Option<Image>;
+    /// One line of text in the style's font and size.
+    fn text(&mut self, line: &str, style: &TextStyle) -> Option<Image>;
+    /// How many window pixels one layout pixel takes: text is drawn that
+    /// much larger so it stays sharp once the screen is scaled.
+    fn scale(&self) -> f32 {
+        1.0
+    }
+    /// The words for a string-table key.
+    fn words(&mut self, _key: &str) -> Option<String> {
+        None
+    }
+}
+
+/// What to change when laying a layout out: rects to leave out (with
+/// everything inside them) and texts to put in rects, by rect name.
+#[derive(Debug, Clone, Default)]
+pub struct View {
+    pub hide: Vec<String>,
+    pub texts: std::collections::BTreeMap<String, String>,
+}
+
+fn place_text(
+    at: [f32; 2],
+    size: [f32; 2],
+    words: &str,
+    style: &TextStyle,
+    paint: &mut dyn Painter,
+    out: &mut Vec<Placed>,
+) {
+    // "/p" breaks a line.
+    let k = paint.scale();
+    let lines: Vec<Image> = words
+        .split("/p")
+        .filter_map(|l| paint.text(l.trim(), style))
+        .collect();
+    let total: f32 = lines.iter().map(|i| i.height as f32 / k).sum();
+    let mut y = at[1] + ((size[1] - total) / 2.0).max(0.0);
+    for image in lines {
+        let w = image.width as f32 / k;
+        let h = image.height as f32 / k;
+        let x = match style.align {
+            Align::Left => at[0] + style.inset,
+            Align::Right => at[0] + size[0] - w - style.inset,
+            Align::Centre => at[0] + ((size[0] - w) / 2.0).max(0.0),
+        };
+        out.push(Placed {
+            image,
+            at: [x, y],
+            size: [w, h],
+        });
+        y += h;
+    }
 }
 
 fn place(
     layout: &Layout,
     rect: &Node,
     origin: [f32; 2],
+    view: &View,
     paint: &mut dyn Painter,
     out: &mut Vec<Placed>,
 ) {
+    let name = rect.name.text();
+    if !name.is_empty() && view.hide.contains(&name) {
+        return;
+    }
     let pos = rect.position().unwrap_or_default();
     let at = [origin[0] + pos[0], origin[1] + pos[1]];
     let size = rect.size().unwrap_or_default();
     for hook in layout.hooks(rect) {
         let class = hook.class.text();
-        if PICTURE_HOOKS.contains(&class.as_str()) {
-            let pic = picture_name(hook).and_then(|n| paint.picture(n));
-            if let Some(image) = pic {
-                let size = if size[0] > 0.0 && size[1] > 0.0 {
-                    size
-                } else {
-                    [image.width as f32, image.height as f32]
-                };
+        let class = class.as_str();
+        if STRETCHED.contains(&class) || ICONS.contains(&class) {
+            let Some(image) = picture_name(hook).and_then(|n| paint.picture(n)) else {
+                continue;
+            };
+            if size[0] <= 0.0 || size[1] <= 0.0 || ICONS.contains(&class) {
+                out.push(Placed::at(image, at));
+            } else if class == "SMSTTILE" {
+                out.extend(Placed::nine_slice(&image, at, size));
+            } else {
                 out.push(Placed { image, at, size });
             }
-        } else if TEXT_HOOKS.contains(&class.as_str()) {
-            let height = size[1].clamp(8.0, 18.0);
-            if let Some(image) = text(hook).and_then(|t| paint.text(t, height)) {
-                // Centred in its rect, as the original's buttons are.
-                let x = at[0] + ((size[0] - image.width as f32) / 2.0).max(0.0);
-                let y = at[1] + ((size[1] - image.height as f32) / 2.0).max(0.0);
-                out.push(Placed::at(image, [x, y]));
+        } else if TEXT_HOOKS.contains(&class) {
+            let Some(style) = TextStyle::of(hook) else {
+                continue;
+            };
+            let words = match view.texts.get(&name) {
+                Some(w) => w.clone(),
+                None => style
+                    .key
+                    .as_deref()
+                    .and_then(|k| paint.words(k))
+                    .unwrap_or_else(|| style.words.clone()),
+            };
+            if !words.is_empty() {
+                place_text(at, size, &words, &style, paint, out);
             }
         }
     }
     for child in layout.children(rect) {
-        place(layout, child, at, paint, out);
+        place(layout, child, at, view, paint, out);
+    }
+}
+
+/// Moves and scales laid-out pictures: `scale` times bigger, from `origin`.
+pub fn transform(placed: &mut [Placed], scale: f32, origin: [f32; 2]) {
+    for p in placed {
+        p.at = [origin[0] + p.at[0] * scale, origin[1] + p.at[1] * scale];
+        p.size = [p.size[0] * scale, p.size[1] * scale];
     }
 }
 
 /// Every picture and text of a layout, in drawing order, with its top-left
 /// rect at `origin`.
-pub fn lay_out(layout: &Layout, origin: [f32; 2], paint: &mut dyn Painter) -> Vec<Placed> {
+pub fn lay_out(
+    layout: &Layout,
+    origin: [f32; 2],
+    view: &View,
+    paint: &mut dyn Painter,
+) -> Vec<Placed> {
     let mut out = Vec::new();
     for root in layout.roots() {
-        place(layout, root, origin, paint, &mut out);
+        place(layout, root, origin, view, paint, &mut out);
     }
     out
 }
@@ -119,6 +255,29 @@ mod tests {
         }
     }
 
+    fn text_hook(id: u32, owner: u32, words: &str, flags: u16, inset: u8) -> Node {
+        Node {
+            id,
+            class: tag("SRTEXT"),
+            name: tag(""),
+            kind: Kind::Hook,
+            values: vec![
+                Value::U32(owner),
+                Value::U32(0),
+                Value::U32(0),
+                Value::WStr(words.into()),
+                Value::Tag(Tag([0xff; 8])),
+                Value::U32(f32::to_bits(16.0)),
+                Value::U16(0),
+                Value::U16(flags),
+                Value::U8(2),
+                Value::U32(f32::to_bits(1.0)),
+                Value::U8(inset),
+                Value::U8(0),
+            ],
+        }
+    }
+
     struct Fake;
 
     impl Painter for Fake {
@@ -126,32 +285,61 @@ mod tests {
             (name == "frame").then(|| Image::new(4, 4))
         }
 
-        fn text(&mut self, words: &str, height: f32) -> Option<Image> {
-            Some(Image::new(words.len() as u32 * 5, height as u32))
+        fn text(&mut self, line: &str, style: &TextStyle) -> Option<Image> {
+            Some(Image::new(line.len() as u32 * 5, style.size as u32))
+        }
+    }
+
+    fn panel(words: &str, flags: u16) -> Layout {
+        let mut child = rect(2, [0, 1, 0, 0, 20], [20.0, 30.0], [60.0, 40.0]);
+        child.name = tag("Label");
+        Layout {
+            name: "Panel".into(),
+            flags: 0,
+            nodes: vec![
+                rect(1, [2, 0, 0, 0, 10], [100.0, 50.0], [200.0, 80.0]),
+                hook(10, 1, 0, "BINFODSP", Value::Str("frame".into())),
+                child,
+                text_hook(20, 2, words, flags, 3),
+            ],
         }
     }
 
     #[test]
     fn places_pictures_and_text_relative_to_parents() {
-        let layout = Layout {
-            name: "Panel".into(),
-            flags: 0,
-            nodes: vec![
-                rect(1, [2, 0, 0, 0, 10], [100.0, 50.0], [200.0, 80.0]),
-                hook(10, 1, 0, "SMSTTILE", Value::Str("frame".into())),
-                rect(2, [0, 1, 0, 0, 20], [20.0, 30.0], [60.0, 16.0]),
-                hook(20, 2, 0, "SRTEXT", Value::WStr("OK".into())),
-            ],
-        };
-        let placed = lay_out(&layout, [0.0, 0.0], &mut Fake);
+        let placed = lay_out(&panel("OK", 0xa2), [0.0, 0.0], &View::default(), &mut Fake);
         assert_eq!(placed.len(), 2);
-        // The frame is stretched over its rect.
-        assert_eq!(
-            (placed[0].at, placed[0].size),
-            ([100.0, 50.0], [200.0, 80.0])
-        );
-        // The text is centred in the child rect, which sits inside its parent.
+        // An icon picture keeps its own size at the rect's corner.
+        assert_eq!((placed[0].at, placed[0].size), ([100.0, 50.0], [4.0, 4.0]));
+        // Centred text in the child rect, which sits inside its parent.
         assert_eq!(placed[1].size, [10.0, 16.0]);
-        assert_eq!(placed[1].at, [120.0 + 25.0, 80.0]);
+        assert_eq!(placed[1].at, [120.0 + 25.0, 80.0 + 12.0]);
+    }
+
+    #[test]
+    fn left_text_breaks_lines_and_takes_its_inset() {
+        let placed = lay_out(
+            &panel("AB/pCDE", 0xa4),
+            [0.0, 0.0],
+            &View::default(),
+            &mut Fake,
+        );
+        assert_eq!(placed.len(), 3);
+        assert_eq!(placed[1].at, [123.0, 84.0]);
+        assert_eq!(placed[2].at, [123.0, 100.0]);
+        assert_eq!(placed[2].size, [15.0, 16.0]);
+    }
+
+    #[test]
+    fn a_view_hides_rects_and_fills_texts() {
+        let mut view = View::default();
+        view.texts.insert("Label".into(), "1234".into());
+        let placed = lay_out(&panel("OK", 0xa2), [0.0, 0.0], &view, &mut Fake);
+        assert_eq!(placed[1].size, [20.0, 16.0]);
+        view.hide.push("Label".into());
+        assert_eq!(
+            lay_out(&panel("OK", 0xa2), [0.0, 0.0], &view, &mut Fake).len(),
+            1
+        );
     }
 }
