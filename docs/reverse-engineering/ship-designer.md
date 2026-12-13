@@ -214,25 +214,32 @@ sizes stored in all 19 premade designs.
 
 ## The auto-design (`0x504480`)
 
-Not ported yet, and only read once: the steps below are a first reading
-to confirm when it is ported. With the mission, hull and style set:
+Ported in pass 79 as `designer::auto_design` for the unarmed missions
+(recon, transport, colony, outpost); the armed branches (step 7's first
+three) are still a first reading. With the mission, hull and style set
+(`0x5060b0`; the AI passes 0 for the maximizing flag):
 
 1. A new design (`0x4ff1e0`) gets every required system (`ShReqSys`),
-   then the smallest armor class and thickness.
-2. Hull size, style and mission are set back; the largest hull style
-   and size the catalog has are used when none was given.
-3. The best armor class goes in if the style allows armor, then the best
-   sub-light engine, at the speed the mission wants: the engine's top
-   speed (a tenth of it for style 0) times the mission's speed column,
-   over 100 (`0x506e70`).
-4. Armor thickness: for a mission with defense 0 the thinnest, otherwise
-   the hull's row times (defense − 2) over the number of hull sizes, times
-   the number of thicknesses, between 1 and the last.
-5. Shields for a mission with defense: the best shield, and the largest
-   generator size below the defense.
-6. Missions that maximize a value pick parts by the `DefTgtRg` and
-   `OffTgtRg` tags (`0x50b900`).
-7. Then by the mandatory column:
+   then the first armor class and thickness.
+2. Mission, hull style and hull size are set (the last style and hull
+   of the catalog when none was given), and the design is named.
+3. The mission's row of `MissionShipRules` gives the mandatory tag, the
+   defense and the speed (`0x5a0990`, columns 0, 3 and 4).
+4. A style that needs a warp drive gets the newest one (`0x507060`).
+5. The newest sub-light engine goes in at the mission's speed: its top
+   speed (a tenth of it on the first style in the list) times the speed
+   column, over 100 (`0x506e40`, `0x506e70`, `0x508810`). Whether the
+   engine went in is what the auto-design returns.
+6. The newest armor class (`0x508ae0`). Armor thickness (`0x508be0`):
+   the first for a mission with defense 0, otherwise the hull's place
+   plus the defense minus 2 (plus 1 on the first style), over the number
+   of hulls, times the number of thicknesses, truncated, between 1 and the
+   last.
+7. A mission with defense gets the newest shield with generator size
+   defense − 1 (at most the largest), `0x506b80`, `0x506bd0`, `0x5087c0`.
+8. Missions that maximize a value pick parts by the `DefTgtRg` tag
+   (`0x50b900`); only a person's designs ask for it.
+9. Then by the mandatory column:
    * `InfoMisl`: the best missile chassis and warhead that fit in a sixth
      of the free space, modifications that fit, racks of 5 missiles,
      as many as fit;
@@ -241,5 +248,25 @@ to confirm when it is ported. With the mission, hull and style set:
    * `InfoWeap`: the weapon with the best value of the maximize column,
      its best mount, the modifications that help, as many as fit in
      eight tenths of the space; then point defense in the rest;
-   * otherwise (recon, transport, colony, outpost): the first special
-     part whose tag is the mandatory one and that fits, as many as fit.
+   * otherwise (recon, transport, colony, outpost): the special parts
+     from the newest, with a modifier of the mandatory tag (`Colony`,
+     `Outpost`, `TrpCap`, `OffTgtRg`). The first one found goes in: if it
+     is larger than the free space it goes in anyway and the design
+     fails; if its class has `Pick_Limit` 2 it goes in as many times as
+     whole copies fit.
+
+### Colony and outpost ships (`0x506130`)
+
+`designer::smallest_design`: for missions with no hull rows. It takes
+the newest special part with the mandatory tag, and the shares of the
+hull that the required systems, the newest warp drive (if the style
+needs one) and a tenth of the newest engine's share take. With those at
+1 or more it gives up; otherwise the part's space over what is left is
+the capacity needed, and the first hull in the list with a larger
+`ShpCpcty` is used (the style's own capacity is not counted). The design
+gets the warp drive, one copy of the part and the engine at a tenth of
+its top speed, and must pass the checks (`0x508ea0`).
+
+For a starting empire this gives a colony ship on `Hull05` (star ship)
+or `Hull04` (system ship), outposts on `Hull03` or `Hull02`, scouts on
+every hull, and transports from `Hull02` up.

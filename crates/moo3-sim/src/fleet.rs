@@ -1025,6 +1025,9 @@ mod tests {
             core,
             escort,
             picket,
+            mandatory: String::new(),
+            recommended: String::new(),
+            maximize: String::new(),
             defense: 0,
             speed: 100,
         }
