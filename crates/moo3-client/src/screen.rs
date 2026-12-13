@@ -102,7 +102,8 @@ pub trait Painter {
 }
 
 /// What to change when laying a layout out: rects to leave out (with
-/// everything inside them; `name#n` for the n-th of several alike), texts to put in rects (by rect name; a rect's
+/// everything inside them; `name#n` for the n-th of several alike, or
+/// `name@x,y` for the one of that name at that place in its parent), texts to put in rects (by rect name; a rect's
 /// second text hook goes by `name#2`, and so on), and numbers for texts
 /// with a `%value%` in them (by the whole text).
 #[derive(Debug, Clone, Default)]
@@ -186,6 +187,11 @@ fn hidden(layout: &Layout, rect: &Node, name: &str, view: &View) -> bool {
     }
     if view.hide.iter().any(|h| h == name) {
         return true;
+    }
+    if let Some([x, y]) = rect.position() {
+        if view.hide.contains(&format!("{name}@{x},{y}")) {
+            return true;
+        }
     }
     let prefix = format!("{name}#");
     if !view.hide.iter().any(|h| h.starts_with(&prefix)) {
@@ -569,6 +575,9 @@ mod tests {
         assert_eq!(rects(&view), 2);
         view.hide.push("Label#1".into());
         assert_eq!(rects(&view), 1);
+        let mut view = View::default();
+        view.hide.push("Label@0,0".into());
+        assert_eq!(rects(&view), 2);
     }
 
     #[test]
