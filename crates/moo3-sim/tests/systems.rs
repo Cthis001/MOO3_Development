@@ -3920,3 +3920,51 @@ fn disbanding_a_task_force_frees_its_ships() {
     assert!(t.disbanded && !t.disbanding);
     assert!(s.fleets.ships.iter().all(|x| x.task_force != Some(tf)));
 }
+
+/// Each turn an empire gets its government's modifiers for its species,
+/// its footing's and its oppression's; a computer empire also gets the
+/// difficulty's, a person's empire does not.
+#[test]
+fn real_empires_get_government_and_difficulty_modifiers() {
+    use moo3_sim::{Controller, EmpireSetup, GalaxyConfig, GameState, RaceRules};
+    let Some(install) = moo3_data::Install::from_env() else {
+        return;
+    };
+    let install = install.unwrap();
+    let g = install.rules().unwrap().game_rules().unwrap();
+    let t = &g.government;
+    assert_eq!(t.species_government.len(), 21);
+    assert_eq!(t.economy_settings.len(), 5);
+    assert_eq!(t.agent_oppression.len(), 11);
+    assert_eq!(t.difficulty.len(), 4);
+    assert!(t.agent_oppression[4].is_empty() && !t.agent_oppression[0].is_empty());
+    let config = GalaxyConfig {
+        star_count: 30,
+        races: Some(RaceRules::new(&g, 2)),
+        ..GalaxyConfig::default()
+    };
+    let setups: Vec<_> = [Controller::Human, Controller::Ai]
+        .into_iter()
+        .enumerate()
+        .map(|(i, controller)| EmpireSetup {
+            name: format!("E{i}"),
+            controller,
+            start: Default::default(),
+            race: 0,
+        })
+        .collect();
+    let mut s = GameState::with_empires(3, &config, &setups);
+    s.advance(&[]);
+    let (person, computer) = (&s.empires[1], &s.empires[2]);
+    assert!(!person.government_effects.is_empty());
+    let hard = t.difficulty[2].len();
+    assert!(hard > 0);
+    if person.government == computer.government && person.oppression == computer.oppression {
+        assert_eq!(
+            computer.government_effects.len(),
+            person.government_effects.len() + hard
+        );
+    } else {
+        assert!(computer.government_effects.len() >= hard);
+    }
+}

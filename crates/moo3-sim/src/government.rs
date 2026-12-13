@@ -191,6 +191,46 @@ pub fn slave_oppression(tables: &GovernmentTables, species: i64, government: u8)
         .max(0)
 }
 
+/// What an empire's government, footing, oppression and difficulty add to
+/// its modifiers each turn (`tEmpire` slot 47, `0x685450`):
+///
+/// * `SpeciesGType` for its species family and government;
+/// * `EconSettingMods` for its war footing (empire `+0x14c`; the port
+///   has no war footing, so always Peace and Prosperity, row 0);
+/// * `AgentOppress` for its oppression (`+0x200`);
+/// * `GovChange` for five turns after a change of government (`+0x94`
+///   counts them; it starts at 5, and the port never changes
+///   government, so never);
+/// * `DifficultyModifiers` for the game's difficulty (`0x9c7100`, 0 to
+///   3), for computer empires only (a slot that is not the local person
+///   and whose player type is above 2).
+pub fn empire_modifiers(
+    tables: &GovernmentTables,
+    species: i64,
+    government: u8,
+    oppression: i64,
+    computer: bool,
+    difficulty: usize,
+) -> Vec<crate::modifiers::Entry> {
+    use crate::modifiers::Entry;
+    let species_row = usize::try_from(species)
+        .ok()
+        .and_then(|s| tables.species_government.get(s))
+        .and_then(|r| r.get(usize::from(government)));
+    let footing = tables.economy_settings.first();
+    let oppressed = usize::try_from(oppression)
+        .ok()
+        .and_then(|o| tables.agent_oppression.get(o));
+    let hard = computer
+        .then(|| tables.difficulty.get(difficulty))
+        .flatten();
+    [species_row, footing, oppressed, hard]
+        .into_iter()
+        .flatten()
+        .flat_map(|l| l.iter().filter_map(Entry::from_data))
+        .collect()
+}
+
 /// Unrest from a planet's taxes (`0x685620`): how many points its total
 /// rate is over the government's normal total, priced by
 /// `UnrestTaxMod`. An `MdUnrest` entry, `+` when over and `-` when under.
@@ -347,6 +387,10 @@ mod tests {
             ],
             unrest_bad: vec![Fixed::from_int(5)],
             unrest_effects: Vec::new(),
+            species_government: Vec::new(),
+            economy_settings: Vec::new(),
+            agent_oppression: Vec::new(),
+            difficulty: Vec::new(),
         }
     }
 

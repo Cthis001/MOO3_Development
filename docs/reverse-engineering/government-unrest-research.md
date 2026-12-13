@@ -211,10 +211,31 @@ Hive, Unification. For the next five turns every planet gets `GovChange`
 modifiers: `MdUnrest += 10, 8, 6, 4, 2` within a series, or
 `30, 25, 20, 15, 8` across series.
 
-Each turn `tEmpire` slot 47 (`0x685450`) also adds the government's
-`SpeciesGType` modifiers (by race), the war stance's `EconSettingMods`, a
-second per-setting list, and for AI empires the `DifficultyModifiers` row
-for the game difficulty.
+Each turn `tEmpire` slot 47 (`0x685450`, pass 88) clears the empire's
+own modifier list (`+0x54`) and adds, in order:
+
+* `SpeciesGType` for the empire's species family (slot `0x174`) and
+  government (`+0x90`) (`0x95a9e0`, 11 lists a row);
+* `EconSettingMods` for the war footing (`+0x14c`) (`0x95bf88`);
+* `AgentOppress` for the oppression (`+0x200`, rows 0 to 10)
+  (`0x95bfc4`);
+* while `+0x94` is under 5, the `GovChange` cell for that turn and
+  whether the new government is in the old one's series (`+0x98`); it
+  starts at 5;
+* for a slot that is not the local person and whose player type
+  (`[0x9d8d94+4]`) is above 2, the `DifficultyModifiers` row for the
+  game's difficulty (`0x9c7100`, 0 to 3; set from the new-game screen,
+  `0x4be430`).
+
+It runs in the aging step after the events and the senate (see
+`orders-espionage-aging.md`, step 14).
+
+**In the port** (`government::empire_modifiers`, `Empire::government_effects`,
+refreshed with the leaders', laws' and events' each turn): the war footing
+is not ported, so the row is always Peace and Prosperity, and the port
+never changes government, so `GovChange` never applies. Computer empires
+are those with `Controller::Ai`. The difficulty is `RaceRules::difficulty`;
+at 4, past the four rows, nothing is added.
 
 ### Starting government and tax split (`0x685140`)
 
