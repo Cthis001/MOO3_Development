@@ -68,6 +68,34 @@ impl StableHash for Budget {
     }
 }
 
+/// The debt interest rate every empire starts each turn with (empire
+/// slot 291, `0x67b340`: `"0.08"` read as fixed point). Savings earn
+/// nothing: the surplus rate (`"0.06"`) is never applied.
+pub fn debt_rate() -> Fixed {
+    Fixed::parse_decimal("0.08").unwrap_or(Fixed::ZERO)
+}
+
+/// The debt step at the end of the planet turn (`0x6ad060`): a planet in
+/// debt adds `balance x` its owner's debt rate (empire slot 293), rounded
+/// by `0x6f3b50`, to its balance (slot 288) and keeps it as this turn's
+/// interest (colony `+0x8c`, read only by reports). Returns the interest,
+/// 0 without debt.
+///
+/// Not ported: the timed-game adjustments (order 94 from `0x6b4260`, the
+/// `InterestRateAdjust` table by turn-time segment), added in slot 291
+/// for the players they apply to. Untimed games, the only kind the port
+/// plays, have none. The empire's own figure (slot 302, `0x67b290`: its
+/// treasury at the start of the turn times the same rate) only feeds the
+/// expense reports and is not ported.
+pub fn pay_interest(b: &mut Budget) -> i64 {
+    if b.balance >= 0 {
+        return 0;
+    }
+    let interest = (Fixed::from_int(b.balance) * debt_rate()).round();
+    b.balance = b.balance.saturating_add(interest);
+    interest
+}
+
 /// Money the planet can spend (slot 246, `0x69f940`): its balance, plus
 /// its income capped at twice its gross product plus the balance (slot
 /// 247). The budget to split (slot 245) is this less fixed costs (slot
@@ -349,6 +377,28 @@ pub fn share_points(points: i64, money: [i64; 3]) -> [i64; 3] {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn debt_pays_interest_and_savings_earn_none() {
+        let mut b = Budget {
+            balance: -1000,
+            ..Budget::default()
+        };
+        // 0.08 is 5242/65536: 1000 of debt costs 79.98, rounded to 80.
+        assert_eq!(pay_interest(&mut b), -80);
+        assert_eq!(b.balance, -1080);
+        // 100 of debt: -7.998 rounds to -8; 25 of debt: -1.9995 to -2.
+        b.balance = -100;
+        assert_eq!(pay_interest(&mut b), -8);
+        b.balance = -25;
+        assert_eq!(pay_interest(&mut b), -2);
+        // A debt of 1 costs nothing (-0.08 rounds to 0).
+        b.balance = -1;
+        assert_eq!(pay_interest(&mut b), 0);
+        b.balance = 500;
+        assert_eq!(pay_interest(&mut b), 0);
+        assert_eq!(b.balance, 500);
+    }
 
     fn prices() -> Vec<Vec<Fixed>> {
         // Base row only: 1, 2, 4 ... 128 AU a point.
