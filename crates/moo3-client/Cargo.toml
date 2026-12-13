@@ -23,6 +23,8 @@ pollster = "1"
 bytemuck = { version = "1", features = ["derive"] }
 png = "0.18"
 ab_glyph = "0.2"
+# Sound output (the audio library cthis chose).
+cpal = "0.18"
 
 [lints]
 workspace = true
