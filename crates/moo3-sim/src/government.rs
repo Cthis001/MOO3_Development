@@ -198,37 +198,63 @@ pub fn slave_oppression(tables: &GovernmentTables, species: i64, government: u8)
 /// * `EconSettingMods` for its war footing (empire `+0x14c`);
 /// * `AgentOppress` for its oppression (`+0x200`);
 /// * `GovChange` for five turns after a change of government (`+0x94`
-///   counts them; it starts at 5, and the port never changes
-///   government, so never);
+///   counts the turns since, from 0; it starts at 5), its row picked by
+///   whether the new government is in the old one's series (`+0x98`);
 /// * `DifficultyModifiers` for the game's difficulty (`0x9c7100`, 0 to
 ///   3), for computer empires only (a slot that is not the local person
 ///   and whose player type is above 2).
 pub fn empire_modifiers(
     tables: &GovernmentTables,
-    species: i64,
-    government: u8,
-    footing: u8,
-    oppression: i64,
-    computer: bool,
-    difficulty: usize,
+    s: &EmpireSettings,
 ) -> Vec<crate::modifiers::Entry> {
     use crate::modifiers::Entry;
-    let species_row = usize::try_from(species)
+    let species_row = usize::try_from(s.species)
         .ok()
-        .and_then(|s| tables.species_government.get(s))
-        .and_then(|r| r.get(usize::from(government)));
-    let footing = tables.economy_settings.get(usize::from(footing));
-    let oppressed = usize::try_from(oppression)
+        .and_then(|i| tables.species_government.get(i))
+        .and_then(|r| r.get(usize::from(s.government)));
+    let footing = tables.economy_settings.get(usize::from(s.footing));
+    let oppressed = usize::try_from(s.oppression)
         .ok()
         .and_then(|o| tables.agent_oppression.get(o));
-    let hard = computer
-        .then(|| tables.difficulty.get(difficulty))
+    let change = (s.change_turns < CHANGE_TURNS)
+        .then(|| {
+            tables
+                .government_change
+                .get(usize::from(s.other_series))
+                .and_then(|r| r.get(s.change_turns as usize))
+        })
         .flatten();
-    [species_row, footing, oppressed, hard]
+    let hard = s
+        .computer
+        .then(|| tables.difficulty.get(s.difficulty))
+        .flatten();
+    [species_row, footing, oppressed, change, hard]
         .into_iter()
         .flatten()
         .flat_map(|l| l.iter().filter_map(Entry::from_data))
         .collect()
+}
+
+/// Turns of `GovChange` unrest after a change of government.
+pub const CHANGE_TURNS: u32 = 5;
+
+/// What [`empire_modifiers`] reads about an empire.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct EmpireSettings {
+    /// Its species family (empire slot `0x174`).
+    pub species: i64,
+    /// `+0x90`.
+    pub government: u8,
+    /// The war footing (`+0x14c`).
+    pub footing: u8,
+    /// `+0x200`.
+    pub oppression: i64,
+    /// Turns since its government last changed (`+0x94`).
+    pub change_turns: u32,
+    /// Whether that change left its series (`+0x98`).
+    pub other_series: bool,
+    pub computer: bool,
+    pub difficulty: usize,
 }
 
 /// Unrest from a planet's taxes (`0x685620`): how many points its total
@@ -391,6 +417,7 @@ mod tests {
             economy_settings: Vec::new(),
             agent_oppression: Vec::new(),
             difficulty: Vec::new(),
+            government_change: Vec::new(),
         }
     }
 

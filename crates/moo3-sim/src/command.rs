@@ -306,6 +306,14 @@ pub enum Command {
         category: u8,
         share: u16,
     },
+    /// Change the issuer's government, 0 to 10 (order 1, `0x6853b0`).
+    /// For five turns its planets take `GovChange` unrest.
+    SetGovernment { government: u8 },
+    /// Set the issuer's oppression, 0 to 10 (order 7, empire `+0x200`).
+    SetOppression { level: u8 },
+    /// Set the issuer's slave oppression, 0 to 10 (order 8, empire
+    /// `+0x204`).
+    SetSlaveOppression { level: u8 },
 }
 
 impl Command {
@@ -358,6 +366,9 @@ impl Command {
             Self::SetWarFooting { .. } => 44,
             Self::BuildBuilding { .. } => 45,
             Self::SetSpendingShare { .. } => 46,
+            Self::SetGovernment { .. } => 47,
+            Self::SetOppression { .. } => 48,
+            Self::SetSlaveOppression { .. } => 49,
         }
     }
 }
@@ -525,6 +536,10 @@ impl CommandBuffer {
                 Command::SplitResearch { points } => w.extend(points.to_le_bytes()),
                 Command::Redesign { mission } => w.push(*mission),
                 Command::SetWarFooting { level } => w.push(*level),
+                Command::SetGovernment { government } => w.push(*government),
+                Command::SetOppression { level } | Command::SetSlaveOppression { level } => {
+                    w.push(*level)
+                }
                 Command::BuildBuilding {
                     star,
                     orbit,
@@ -805,6 +820,11 @@ impl CommandBuffer {
                 39 => Command::Redesign { mission: r.u8()? },
                 40 => Command::ForgetRefits,
                 44 => Command::SetWarFooting { level: r.u8()? },
+                47 => Command::SetGovernment {
+                    government: r.u8()?,
+                },
+                48 => Command::SetOppression { level: r.u8()? },
+                49 => Command::SetSlaveOppression { level: r.u8()? },
                 45 => Command::BuildBuilding {
                     star: StarId(r.u32()?),
                     orbit: r.u8()?,
@@ -1252,7 +1272,10 @@ mod tests {
             orbit: 3,
             category: 5,
             share: 420,
-        });
+        })
+        .push(Command::SetGovernment { government: 6 })
+        .push(Command::SetOppression { level: 2 })
+        .push(Command::SetSlaveOppression { level: 9 });
         b
     }
 

@@ -4646,3 +4646,80 @@ fn real_empires_put_forced_labourers_to_work() {
     eprintln!("labourers in areas {working}, with the empires {pooled}");
     assert!(working + pooled > 0);
 }
+
+/// Changing government (order 1) puts `GovChange` unrest on the empire
+/// for five turns, more when the new government is in another series;
+/// the oppression orders set their values, within 0 to 10.
+#[test]
+fn real_government_change_unrest_lasts_five_turns() {
+    use moo3_sim::modifiers::Tag;
+    use moo3_sim::{
+        Command, CommandBuffer, Controller, EmpireSetup, GalaxyConfig, GameState, Issuer, RaceRules,
+    };
+    let Some(install) = moo3_data::Install::from_env() else {
+        return;
+    };
+    let install = install.unwrap();
+    let g = install.rules().unwrap().game_rules().unwrap();
+    let t = &g.government;
+    assert_eq!(t.government_change.len(), 2);
+    assert!(t.government_change.iter().all(|r| r.len() == 5));
+    let config = GalaxyConfig {
+        star_count: 30,
+        systems: Some(std::sync::Arc::new(g.stars.clone())),
+        races: Some(RaceRules::new(&g, 2)),
+        ..GalaxyConfig::default()
+    };
+    let setups: Vec<_> = [Controller::Human, Controller::Ai]
+        .into_iter()
+        .enumerate()
+        .map(|(i, controller)| EmpireSetup {
+            name: format!("E{i}"),
+            controller,
+            start: Default::default(),
+            race: 0,
+        })
+        .collect();
+    let mut s = GameState::with_empires(3, &config, &setups);
+    let me = s.empires[1].id;
+    let unrest = |s: &GameState| -> Fixed {
+        s.empires[1]
+            .government_effects
+            .iter()
+            .filter(|e| e.tag == Tag::new("MdUnrest"))
+            .fold(Fixed::ZERO, |a, e| a + e.value)
+    };
+    s.advance(&[]);
+    let old = s.empires[1].government;
+    // A government in another series.
+    let new = if old >= 5 { 1 } else { 6 };
+    let o = CommandBuffer {
+        issuer: Issuer::Empire(me),
+        turn: s.turn,
+        commands: vec![
+            Command::SetGovernment { government: new },
+            Command::SetOppression { level: 3 },
+            Command::SetSlaveOppression { level: 11 },
+        ],
+    };
+    let r = s.advance(&[o]);
+    let mine: Vec<_> = r
+        .rejected
+        .iter()
+        .filter(|x| x.issuer == Issuer::Empire(me))
+        .collect();
+    assert_eq!(mine.len(), 1, "{mine:?}");
+    assert_eq!(s.empires[1].government, new, "{mine:?}");
+    assert_eq!(s.empires[1].oppression, 3);
+    assert!(s.empires[1].other_series);
+    let mut seen = Vec::new();
+    seen.push(unrest(&s));
+    for _ in 0..5 {
+        s.advance(&[]);
+        seen.push(unrest(&s));
+    }
+    let calm_new = seen[5];
+    let extra: Vec<Fixed> = seen.iter().map(|&u| u - calm_new).collect();
+    let f = Fixed::from_int;
+    assert_eq!(extra, vec![f(30), f(25), f(20), f(15), f(8), f(0)]);
+}

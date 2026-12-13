@@ -230,6 +230,8 @@ impl GameState {
                 oppression: 0,
                 slave_oppression: 0,
                 war_footing: 0,
+                government_turns: crate::government::CHANGE_TURNS,
+                other_series: false,
                 treasury: 0,
                 trade_income: 0,
                 research: 0,
@@ -527,6 +529,9 @@ impl GameState {
                 e.event_effects = crate::events::empire_effects(&self.events, e.id);
                 // Then the empire's own (slot 47).
                 e.government_effects = government_effects(rules, e);
+                // Then its main turn starts by counting the turns since
+                // its government changed (slot 44, `+0x94`).
+                e.government_turns = e.government_turns.saturating_add(1);
             }
             for (star, system) in self.galaxy.systems.iter_mut().enumerate() {
                 for p in system.iter_mut().flat_map(|s| &mut s.planets) {
@@ -1377,6 +1382,9 @@ impl GameState {
                 | Command::FormTaskForce { .. }
                 | Command::SetBorderPolicy { .. }
                 | Command::SetWarFooting { .. }
+                | Command::SetGovernment { .. }
+                | Command::SetOppression { .. }
+                | Command::SetSlaveOppression { .. }
                 | Command::NoteStance { .. }
                 | Command::SetDuty { .. }
                 | Command::FormTaskForceFor { .. }
@@ -1552,6 +1560,38 @@ impl GameState {
                         ))
                     })?;
                 planet.budget.shares[usize::from(*category)] = *share;
+                Ok(())
+            }
+            (Issuer::Empire(id), Command::SetGovernment { government }) => {
+                if usize::from(*government) >= moo3_data::rules::government::GOVERNMENTS {
+                    return Err(Rejection::Invalid(format!("no government {government}")));
+                }
+                let e = self.empire_mut(id).ok_or(Rejection::NoSuchIssuer)?;
+                // `0x6853b0`: the same government changes nothing.
+                if e.government != *government {
+                    e.other_series = crate::government::series(*government)
+                        != crate::government::series(e.government);
+                    e.government = *government;
+                    e.government_turns = 0;
+                }
+                Ok(())
+            }
+            (Issuer::Empire(id), Command::SetOppression { level }) => {
+                if *level > MAX_OPPRESSION {
+                    return Err(Rejection::Invalid(format!("no oppression {level}")));
+                }
+                self.empire_mut(id)
+                    .ok_or(Rejection::NoSuchIssuer)?
+                    .oppression = i64::from(*level);
+                Ok(())
+            }
+            (Issuer::Empire(id), Command::SetSlaveOppression { level }) => {
+                if *level > MAX_OPPRESSION {
+                    return Err(Rejection::Invalid(format!("no slave oppression {level}")));
+                }
+                self.empire_mut(id)
+                    .ok_or(Rejection::NoSuchIssuer)?
+                    .slave_oppression = i64::from(*level);
                 Ok(())
             }
             (Issuer::Empire(id), Command::SetWarFooting { level }) => {
@@ -2769,6 +2809,10 @@ impl crate::events::Host for EventHost<'_> {
 /// The highest war footing, holy war (`EconSettingMods` has five rows).
 const MAX_WAR_FOOTING: u8 = 4;
 
+/// Highest oppression and slave oppression (`AgentOppress` has rows 0 to
+/// 10).
+const MAX_OPPRESSION: u8 = 10;
+
 /// An empire's slot-47 modifiers ([`crate::government::empire_modifiers`]).
 fn government_effects(
     rules: &crate::homeworld::RaceRules,
@@ -2779,11 +2823,15 @@ fn government_effects(
     };
     crate::government::empire_modifiers(
         &rules.government,
-        info.race.species,
-        e.government,
-        e.war_footing,
-        e.oppression,
-        e.controller == Controller::Ai,
-        rules.difficulty,
+        &crate::government::EmpireSettings {
+            species: info.race.species,
+            government: e.government,
+            footing: e.war_footing,
+            oppression: e.oppression,
+            change_turns: e.government_turns,
+            other_series: e.other_series,
+            computer: e.controller == Controller::Ai,
+            difficulty: rules.difficulty,
+        },
     )
 }
