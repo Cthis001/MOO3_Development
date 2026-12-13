@@ -8,7 +8,9 @@
 //! `docs/reverse-engineering/ship-designer.md`.
 
 use moo3_core::Fixed;
-use moo3_data::ships::{self, Item, ShipDesign, Standard};
+use moo3_data::modifier::{Op, Value};
+use moo3_data::rules::tech::{TechApplication, TechTree};
+use moo3_data::ships::{self, Component, Item, ItemBase, ShipDesign, Standard, Tag, TagModifier};
 
 /// The design's nine totals (design `+0x70` to `+0xb0`), by name.
 pub mod total {
@@ -89,12 +91,18 @@ pub fn recompute(d: &mut ShipDesign) {
     ];
     let mut needs_warp = false;
     let mut has_warp = false;
+    let mut graphic = None;
     for c in &d.frame {
         match &c.item {
             // 0x49ff60, 0x4a00f0.
-            Item::HullSize { base, value, .. } => {
+            Item::HullSize {
+                base,
+                value,
+                number,
+            } => {
                 t[total::CAPACITY] = t[total::CAPACITY] * fx(*value);
                 t[total::HULL_COST] = t[total::HULL_COST] * fx(base.value);
+                graphic = Some(*number);
             }
             Item::HullStyle { base, value, flag } => {
                 t[total::CAPACITY] = t[total::CAPACITY] * fx(*value);
@@ -162,6 +170,796 @@ pub fn recompute(d: &mut ShipDesign) {
     for (out, v) in d.totals.iter_mut().zip(t) {
         *out = raw(v);
     }
+    if let Some(g) = graphic {
+        d.tail_u32 = g;
+    }
     d.tail_flags[0] = u8::from(needs_warp);
     d.tail_flags[1] = u8::from(has_warp);
+}
+
+/// A tag as the game keeps one: the text right-aligned in 8 bytes,
+/// padded with spaces on the left (`"  Hull05"`).
+pub fn tag(text: &str) -> Tag {
+    let b = text.as_bytes();
+    let b = &b[..b.len().min(8)];
+    let mut out = [b' '; 8];
+    out[8 - b.len()..].copy_from_slice(b);
+    Tag(out)
+}
+
+/// A `TA…` or `TB…` code as designs store it: upper case.
+fn code(text: &str) -> Tag {
+    tag(&text.to_ascii_uppercase())
+}
+
+/// A sheet number in 48.16, as the game reads one (truncated).
+fn number(v: f64) -> ships::Fixed {
+    ships::Fixed((v * 65536.0) as i64)
+}
+
+/// The operator byte a `tTagValueOperator` keeps.
+fn op_byte(op: Op) -> u8 {
+    match op {
+        Op::Set => b'=',
+        Op::Add => b'+',
+        Op::Sub => b'-',
+        Op::Mul => b'*',
+        Op::Div => b'/',
+        Op::AtMost => b'<',
+        Op::AtLeast => b'>',
+        Op::NotEqual => b'!',
+    }
+}
+
+/// The technology's own values as `(tag, value, operator)`, in order;
+/// random ranges are left out.
+fn values(app: &TechApplication) -> impl Iterator<Item = (&str, ships::Fixed, u8)> {
+    app.values.iter().filter_map(|m| match m.value {
+        Value::Number(v) => Some((m.tag.trim(), number(v), op_byte(m.op))),
+        Value::Range(..) => None,
+    })
+}
+
+fn modifier(tag_text: &str, value: ships::Fixed, op: u8) -> TagModifier {
+    TagModifier {
+        target: tag(tag_text),
+        value,
+        op,
+    }
+}
+
+/// The first value of `name`, or `default`.
+fn value_of(app: &TechApplication, name: &str, default: ships::Fixed) -> ships::Fixed {
+    values(app)
+        .filter(|(t, ..)| *t == name)
+        .last()
+        .map_or(default, |(_, v, _)| v)
+}
+
+/// A standard part's fields (`0x49f910`): `UniSpace` is its size and
+/// stays a modifier when it is a share (`*=`), `SystCost` its cost, and
+/// every other value a modifier.
+fn standard_part(base: ItemBase, app: &TechApplication) -> Standard {
+    let mut s = Standard {
+        base,
+        amount: ships::Fixed(0),
+        count: 1,
+        modifiers: Vec::new(),
+    };
+    for (t, v, op) in values(app) {
+        match t {
+            "UniSpace" => {
+                s.amount = v;
+                if op == b'*' {
+                    s.modifiers.push(modifier(t, v, op));
+                }
+            }
+            "SystCost" => s.base.value = v,
+            _ => s.modifiers.push(modifier(t, v, op)),
+        }
+    }
+    s
+}
+
+/// The part the technology at `index` of the tech tree gives a design, as
+/// the designer's catalog makes it (`0x4fb980`, each class's slot 1). The
+/// classes of weapons, missiles and fighters are not ported yet.
+pub fn part(tree: &TechTree, index: usize) -> Option<Component> {
+    let app = tree.applications.get(index)?;
+    let class = app.class.trim();
+    let one = ships::Fixed(1 << 16);
+    let zero = ships::Fixed(0);
+    let base = |cost: ships::Fixed| ItemBase {
+        category: tag(class),
+        code: tag(&app.type_id),
+        value: value_of(app, "SystCost", cost),
+        application: code(&app.string_key),
+        tech: code(&app.description_key),
+        number: u32::try_from(index).unwrap_or(u32::MAX),
+    };
+    let item = match class {
+        // 0x49fe30.
+        "ShipHull" => Item::HullSize {
+            base: base(zero),
+            value: value_of(app, "ShpCpcty", one),
+            number: (value_of(app, "UseGraph", zero).0 / (1 << 16)) as u32,
+        },
+        // 0x49ffc0: a style needs a warp drive unless `ShipWarp` is 0.
+        "ShHulOpt" => Item::HullStyle {
+            base: base(zero),
+            value: value_of(app, "ShpCpcty", one),
+            flag: u8::from(value_of(app, "ShipWarp", one) != zero),
+        },
+        // 0x4a0340, 0x4a0150.
+        "ArmorCls" => Item::ArmorClass {
+            base: base(one),
+            values: [
+                value_of(app, "ArmorVal", one),
+                value_of(app, "Deflects", one),
+            ],
+        },
+        "ArmorThk" => Item::ArmorThickness {
+            base: base(one),
+            values: [
+                value_of(app, "ArmorVal", one),
+                value_of(app, "Deflects", one),
+                zero,
+            ],
+        },
+        // 0x4a0530: the engine's share of the hull is chosen later.
+        "ShEngine" => Item::Engine {
+            standard: Standard {
+                base: base(zero),
+                amount: value_of(app, "UniSpace", one),
+                count: 1,
+                modifiers: Vec::new(),
+            },
+            values: [value_of(app, "MaxSpeed", zero), zero, one],
+        },
+        // 0x4a0b20: the `UniSpace` value is kept as a modifier too.
+        "ShipWarp" => Item::Warp {
+            standard: Standard {
+                base: base(zero),
+                amount: value_of(app, "UniSpace", one),
+                count: 1,
+                modifiers: values(app)
+                    .filter(|(t, ..)| *t == "UniSpace")
+                    .map(|(t, v, op)| modifier(t, v, op))
+                    .collect(),
+            },
+            value: value_of(app, " MaxWarp", value_of(app, "MaxWarp", zero)),
+        },
+        // 0x4a0740.
+        "ShldTech" => Item::Shield {
+            standard: Standard {
+                base: base(zero),
+                amount: value_of(app, "UniSpace", one),
+                count: 1,
+                modifiers: Vec::new(),
+            },
+            values: [
+                value_of(app, "StpPow", zero),
+                value_of(app, "ShdStr", zero),
+                value_of(app, "Recharge", zero),
+            ],
+            tag: Tag::default(),
+            value: one,
+        },
+        // 0x4a0990.
+        "ShdGenSz" => Item::ShieldSize {
+            standard: Standard {
+                base: base(zero),
+                amount: value_of(app, "UniSpace", one),
+                count: 1,
+                modifiers: Vec::new(),
+            },
+            values: [
+                value_of(app, "ShdStr", zero),
+                value_of(app, "Recharge", zero),
+            ],
+        },
+        "ShReqSys" | "ShipItem" => Item::Standard(standard_part(base(zero), app)),
+        "ShpMItem" => Item::Empty(standard_part(base(zero), app)),
+        _ => return None,
+    };
+    let class_tag = match class {
+        "ShReqSys" => "ShipItem",
+        c => c,
+    };
+    Some(Component {
+        class: tag(class_tag),
+        item,
+    })
+}
+
+/// The engine part a design carries for a chosen top speed (`0x506ea0`):
+/// it takes the engine's share of the hull scaled by the speed over the
+/// engine's best, and `None` above the engine's best.
+pub fn engine_at(engine: &Component, speed: Fixed) -> Option<Component> {
+    let Item::Engine { standard, values } = &engine.item else {
+        return None;
+    };
+    let best = fx(values[0]);
+    if speed > best {
+        return None;
+    }
+    let share = speed.checked_div(best)?;
+    let mut s = standard.clone();
+    s.count = 1;
+    Some(Component {
+        class: engine.class,
+        item: Item::Engine {
+            values: [
+                raw(speed),
+                raw(fx(values[1]) * share),
+                raw(fx(standard.amount) * share),
+            ],
+            standard: s,
+        },
+    })
+}
+
+/// The shield part a design carries: a shield technology at a generator
+/// size (`0x506c20`). Costs, space and strength multiply; it keeps the
+/// size's code, and takes its share of a hull of `capacity`.
+pub fn shield_of(tech: &Component, size: &Component, capacity: Fixed) -> Option<Component> {
+    let (
+        Item::Shield {
+            standard: t,
+            values: tv,
+            ..
+        },
+        Item::ShieldSize {
+            standard: z,
+            values: zv,
+        },
+    ) = (&tech.item, &size.item)
+    else {
+        return None;
+    };
+    let share = fx(t.amount) * fx(z.amount);
+    let mut s = t.clone();
+    s.base.value = raw(fx(t.base.value) * fx(z.base.value));
+    s.amount = raw(share * capacity);
+    s.count = 1;
+    Some(Component {
+        class: tech.class,
+        item: Item::Shield {
+            standard: s,
+            values: [
+                tv[0],
+                raw(fx(tv[1]) * fx(zv[0])),
+                raw(fx(tv[2]) * fx(zv[1])),
+            ],
+            tag: z.base.application,
+            value: raw(share),
+        },
+    })
+}
+
+/// What an empire can put in a design (the designer's lists, `0x4fb980`):
+/// a part for each technology it knows, by class, each list in the order
+/// of the technologies in `TechTables` (the sort at the end, by `+0x30`).
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Catalog {
+    /// `ShipHull` (`+0x08`).
+    pub hulls: Vec<Component>,
+    /// `ShHulOpt` (`+0x14`).
+    pub styles: Vec<Component>,
+    /// `ArmorThk` (`+0x20`).
+    pub thicknesses: Vec<Component>,
+    /// `ArmorCls` (`+0x2c`).
+    pub armors: Vec<Component>,
+    /// `ShldTech` (`+0x38`).
+    pub shields: Vec<Component>,
+    /// `ShdGenSz` (`+0x44`).
+    pub shield_sizes: Vec<Component>,
+    /// `ShEngine` (`+0x50`).
+    pub engines: Vec<Component>,
+    /// `ShipWarp` (`+0x5c`).
+    pub warps: Vec<Component>,
+    /// `ShpMItem` and `ShipItem` (`+0x68`).
+    pub specials: Vec<Component>,
+    /// `ShReqSys`: every design carries all of them (`+0x74`).
+    pub required: Vec<Component>,
+    /// Each class's `Pick_Limit` (`ApplicationsClasses`).
+    pub limits: Vec<(Tag, i64)>,
+}
+
+impl Catalog {
+    /// The parts of the technologies `known` accepts (by `Type_ID`), from
+    /// `tree`.
+    pub fn new(tree: &TechTree, known: impl Fn(&str) -> bool) -> Self {
+        let mut c = Self {
+            limits: tree
+                .classes
+                .iter()
+                .map(|k| (tag(&k.type_id), k.pick_limit))
+                .collect(),
+            ..Self::default()
+        };
+        for (i, app) in tree.applications.iter().enumerate() {
+            if !known(&app.type_id) {
+                continue;
+            }
+            let Some(p) = part(tree, i) else { continue };
+            let list = match app.class.trim() {
+                "ShipHull" => &mut c.hulls,
+                "ShHulOpt" => &mut c.styles,
+                "ArmorThk" => &mut c.thicknesses,
+                "ArmorCls" => &mut c.armors,
+                "ShldTech" => &mut c.shields,
+                "ShdGenSz" => &mut c.shield_sizes,
+                "ShEngine" => &mut c.engines,
+                "ShipWarp" => &mut c.warps,
+                "ShpMItem" | "ShipItem" => &mut c.specials,
+                "ShReqSys" => &mut c.required,
+                _ => continue,
+            };
+            list.push(p);
+        }
+        c
+    }
+
+    /// The parts of the technologies an empire has finished researching.
+    pub fn of_empire(
+        tree: &TechTree,
+        rules: &crate::research::ResearchRules,
+        research: &crate::research::Research,
+    ) -> Self {
+        let known: std::collections::BTreeSet<&str> = rules
+            .applications
+            .iter()
+            .zip(&research.apps)
+            .filter(|(_, a)| {
+                a.project
+                    .is_some_and(|p| p.state == crate::projects::state::COMPLETE)
+            })
+            .map(|(r, _)| r.id.as_str())
+            .collect();
+        Self::new(tree, |id| known.contains(id))
+    }
+}
+
+/// The base fields of any part.
+pub fn base_of(item: &Item) -> Option<&ItemBase> {
+    Some(match item {
+        Item::Weapon(w) => &w.standard.base,
+        Item::Empty(s) | Item::Standard(s) => &s.base,
+        Item::HullSize { base, .. }
+        | Item::HullStyle { base, .. }
+        | Item::ArmorThickness { base, .. }
+        | Item::ArmorClass { base, .. }
+        | Item::MountOption { base, .. }
+        | Item::Modification { base, .. }
+        | Item::ChassisOption { base, .. } => base,
+        Item::Engine { standard, .. }
+        | Item::Shield { standard, .. }
+        | Item::ShieldSize { standard, .. }
+        | Item::Warp { standard, .. }
+        | Item::MissileRack { standard, .. } => &standard.base,
+        Item::Warhead(h) => &h.base,
+        Item::MissileChassis(c) => &c.base,
+        Item::FighterChassis(f) => &f.standard.base,
+    })
+}
+
+/// A design being made in the designer, with what was picked from the
+/// catalog (the designer's `+0x49c` hull, `+0x4a0` style, `+0x4a4`
+/// mission).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Draft {
+    pub design: ShipDesign,
+    pub hull: Option<usize>,
+    pub style: Option<usize>,
+    pub mission: Option<u32>,
+}
+
+/// Hull classes by place in the hull list, for names (`0x5066e0`).
+const HULL_NAMES: [&str; 14] = [
+    "Lan", "Cut", "Cor", "Fri", "Des", "Lcr", "Cru", "Bcr", "Bat", "Dre", "Sup", "Tit", "Beh",
+    "Lev",
+];
+/// Missions, for names.
+const MISSION_NAMES: [&str; 10] = [
+    "LR", "SR", "Plt", "IF", "Car", "PtD", "Rec", "Trn", "Col", "Out",
+];
+/// Hull styles by their style number (`0x49f150`: 0 orbital, 1 system,
+/// 2 star ship), for names.
+const STYLE_NAMES: [&str; 3] = ["Orb", "Sys", "Str"];
+
+/// A hull style's number from its code (`0x49f150`).
+pub fn style_number(code: &Tag) -> Option<usize> {
+    match code.as_str().trim() {
+        "Orbital" => Some(0),
+        "Systship" => Some(1),
+        "Starship" => Some(2),
+        _ => None,
+    }
+}
+
+impl Draft {
+    /// A new design (`0x4ff1e0`) for empire `owner`: every required
+    /// system, then the first armor class and thickness. `designs` is how
+    /// many designs the empire has, for the name `Untitled n`.
+    pub fn new(catalog: &Catalog, owner: u8, designs: usize) -> Self {
+        let empty = Standard {
+            base: ItemBase {
+                category: Tag::default(),
+                code: Tag::default(),
+                value: ships::Fixed(0),
+                application: Tag(*b"tShipEmt"),
+                tech: Tag(*b"tShipEmt"),
+                number: 0,
+            },
+            amount: ships::Fixed(0),
+            count: 1,
+            modifiers: Vec::new(),
+        };
+        let mut d = Self {
+            design: ShipDesign {
+                name: format!("Untitled {}", designs + 1),
+                hull: Tag::default(),
+                hull_style: Tag::default(),
+                hull_style_code: Tag::default(),
+                armor_thickness: Tag::default(),
+                armor_class: Tag::default(),
+                mission: 0,
+                header_flag: 0,
+                items: vec![Component {
+                    class: Tag(*b"tShipEmt"),
+                    item: Item::Empty(empty),
+                }],
+                frame: Vec::new(),
+                tail_bytes: [0, owner],
+                tail_u16: 0,
+                tail_u32: 0,
+                totals: [ships::Fixed(0); 9],
+                tail_flags: [0; 3],
+            },
+            hull: None,
+            style: None,
+            mission: None,
+        };
+        for p in &catalog.required {
+            d.add(catalog, p.clone());
+        }
+        if let Some(a) = catalog.armors.first() {
+            d.set_frame(a.clone());
+        }
+        if let Some(t) = catalog.thicknesses.first() {
+            d.set_frame(t.clone());
+        }
+        d
+    }
+
+    /// Put a frame part in place of the one of its class, last in the
+    /// frame, and name it in the design's header (`0x5088b0`, `0x5089c0`,
+    /// `0x508ae0`, `0x508be0`).
+    pub fn set_frame(&mut self, p: Component) {
+        let d = &mut self.design;
+        if let Some(b) = base_of(&p.item) {
+            match &p.item {
+                Item::HullSize { .. } => d.hull = b.application,
+                Item::HullStyle { .. } => {
+                    d.hull_style = b.application;
+                    d.hull_style_code = b.code;
+                }
+                Item::ArmorClass { .. } => d.armor_class = b.application,
+                Item::ArmorThickness { .. } => d.armor_thickness = b.application,
+                _ => {}
+            }
+        }
+        d.frame.retain(|c| c.class != p.class);
+        d.frame.push(p);
+        recompute(d);
+    }
+
+    /// Choose the hull from the catalog's list.
+    pub fn set_hull(&mut self, catalog: &Catalog, i: usize) -> bool {
+        let Some(p) = catalog.hulls.get(i) else {
+            return false;
+        };
+        self.hull = Some(i);
+        self.set_frame(p.clone());
+        true
+    }
+
+    /// Choose the hull style from the catalog's list.
+    pub fn set_style(&mut self, catalog: &Catalog, i: usize) -> bool {
+        let Some(p) = catalog.styles.get(i) else {
+            return false;
+        };
+        self.style = Some(i);
+        self.set_frame(p.clone());
+        true
+    }
+
+    /// Set the mission (`0x504400`).
+    pub fn set_mission(&mut self, mission: u32) {
+        self.mission = Some(mission);
+        self.design.mission = mission;
+    }
+
+    /// Add a part by its class's `Pick_Limit` (`0x506910`): a class with
+    /// limit 0 or 1 keeps one part, a part of limit 3 is refused when the
+    /// design has it already, limit 2 adds freely. `false` when refused.
+    pub fn add_with(&mut self, p: Component, limit: i64) -> bool {
+        let Some(base) = base_of(&p.item).cloned() else {
+            return false;
+        };
+        let items = &mut self.design.items;
+        if limit != 2 {
+            let mut i = 1;
+            while i < items.len() {
+                let same_class =
+                    base_of(&items[i].item).is_some_and(|b| b.category == base.category);
+                if same_class {
+                    if limit == 3 {
+                        if base_of(&items[i].item).is_some_and(|b| b.code == base.code) {
+                            return false;
+                        }
+                    } else {
+                        items.remove(i);
+                        continue;
+                    }
+                }
+                i += 1;
+            }
+        }
+        items.push(p);
+        recompute(&mut self.design);
+        true
+    }
+
+    /// Add a part with its class's limit from the catalog; a class the
+    /// catalog does not list adds freely.
+    pub fn add(&mut self, catalog: &Catalog, p: Component) -> bool {
+        let limit = base_of(&p.item)
+            .and_then(|b| catalog.limits.iter().find(|(t, _)| *t == b.category))
+            .map_or(2, |&(_, l)| l);
+        self.add_with(p, limit)
+    }
+
+    /// Name the design by style, hull, mission and number (`0x5066e0`),
+    /// such as `StrFriLR003`.
+    pub fn name(&mut self, designs: usize) {
+        let pick = |list: &[&str], i: Option<usize>| -> String {
+            i.and_then(|i| list.get(i))
+                .copied()
+                .unwrap_or("???")
+                .to_owned()
+        };
+        self.design.name = format!(
+            "{}{}{}{:03}",
+            pick(&STYLE_NAMES, style_number(&self.design.hull_style_code)),
+            pick(&HULL_NAMES, self.hull),
+            pick(&MISSION_NAMES, self.mission.map(|m| m as usize)),
+            designs + 1
+        );
+    }
+}
+
+/// Whether a design may be built (`0x508ea0`): a warp drive exactly when
+/// its hull style needs one, its parts fit the hull, it has a sub-light
+/// engine, and it carries every required system the catalog lists.
+pub fn check(d: &ShipDesign, catalog: &Catalog) -> bool {
+    let t = |i: usize| fx(d.totals[i]);
+    if d.tail_flags[0] != d.tail_flags[1] {
+        return false;
+    }
+    if t(total::USED) > t(total::CAPACITY) {
+        return false;
+    }
+    if t(total::SPEED) == Fixed::ZERO {
+        return false;
+    }
+    catalog.required.iter().all(|r| {
+        let Some(want) = base_of(&r.item) else {
+            return true;
+        };
+        d.items
+            .iter()
+            .any(|c| base_of(&c.item).is_some_and(|b| b.application == want.application))
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn n(v: i64) -> ships::Fixed {
+        ships::Fixed(v << 16)
+    }
+
+    fn base(category: &str, code: &str, cost: i64) -> ItemBase {
+        ItemBase {
+            category: tag(category),
+            code: tag(code),
+            value: n(cost),
+            application: tag(&format!("TA{code}")),
+            tech: tag(&format!("TB{code}")),
+            number: 0,
+        }
+    }
+
+    fn special(code: &str, space: i64, cost: i64) -> Component {
+        Component {
+            class: tag("ShpMItem"),
+            item: Item::Empty(Standard {
+                base: base("ShpMItem", code, cost),
+                amount: n(space),
+                count: 1,
+                modifiers: Vec::new(),
+            }),
+        }
+    }
+
+    fn catalog() -> Catalog {
+        Catalog {
+            hulls: vec![Component {
+                class: tag("ShipHull"),
+                item: Item::HullSize {
+                    base: base("ShipHull", "Hull01", 100),
+                    value: n(50),
+                    number: 2,
+                },
+            }],
+            styles: vec![Component {
+                class: tag("ShHulOpt"),
+                item: Item::HullStyle {
+                    base: base("ShHulOpt", "Systship", 1),
+                    value: n(2),
+                    flag: 0,
+                },
+            }],
+            armors: vec![Component {
+                class: tag("ArmorCls"),
+                item: Item::ArmorClass {
+                    base: base("ArmorCls", "Plate", 3),
+                    values: [n(10), n(2)],
+                },
+            }],
+            thicknesses: vec![Component {
+                class: tag("ArmorThk"),
+                item: Item::ArmorThickness {
+                    base: base("ArmorThk", "Thin", 2),
+                    values: [n(1), n(1), n(0)],
+                },
+            }],
+            engines: vec![Component {
+                class: tag("ShEngine"),
+                item: Item::Engine {
+                    standard: Standard {
+                        base: base("ShEngine", "Engine", 5),
+                        amount: ships::Fixed(1 << 14),
+                        count: 1,
+                        modifiers: Vec::new(),
+                    },
+                    values: [n(400), n(0), n(1)],
+                },
+            }],
+            required: vec![Component {
+                class: tag("ShipItem"),
+                item: Item::Standard(Standard {
+                    base: base("ShReqSys", "Bridge", 7),
+                    amount: ships::Fixed(1 << 14),
+                    count: 1,
+                    modifiers: vec![TagModifier {
+                        target: tag("UniSpace"),
+                        value: ships::Fixed(1 << 14),
+                        op: b'*',
+                    }],
+                }),
+            }],
+            limits: vec![
+                (tag("ShEngine"), 0),
+                (tag("ShipItem"), 3),
+                (tag("ShReqSys"), 3),
+                (tag("ShpMItem"), 2),
+            ],
+            ..Catalog::default()
+        }
+    }
+
+    #[test]
+    fn tags_are_right_aligned() {
+        assert_eq!(&tag("Hull05").0, b"  Hull05");
+        assert_eq!(&tag("UniSpace").0, b"UniSpace");
+    }
+
+    #[test]
+    fn a_new_design_adds_up() {
+        let c = catalog();
+        let mut d = Draft::new(&c, 3, 4);
+        assert_eq!(d.design.name, "Untitled 5");
+        assert_eq!(d.design.tail_bytes, [0, 3]);
+        assert!(d.set_style(&c, 0) && d.set_hull(&c, 0));
+        d.set_mission(7);
+        // Systship: no warp drive needed. Capacity 50 x 2, the bridge a
+        // quarter of it.
+        let t = |d: &Draft, i| d.design.totals[i];
+        assert_eq!(t(&d, total::CAPACITY), n(100));
+        assert_eq!(t(&d, total::USED), n(25));
+        // Cost: hull 100 x 1, armor 3 x 2, then the bridge's 7.
+        assert_eq!(t(&d, total::COST), n(113));
+        assert_eq!(t(&d, total::ARMOR), n(10));
+        assert_eq!(d.design.tail_u32, 2);
+        assert!(!check(&d.design, &c), "no engine yet");
+        let engine = engine_at(&c.engines[0], Fixed::from_int(200)).unwrap();
+        assert!(d.add(&c, engine));
+        // Half the top speed: half the engine's quarter of the hull.
+        assert_eq!(t(&d, total::USED), ships::Fixed(n(25).0 + n(25).0 / 2));
+        assert_eq!(t(&d, total::SPEED), n(200));
+        assert!(check(&d.design, &c));
+        assert!(engine_at(&c.engines[0], Fixed::from_int(401)).is_none());
+        // One engine at a time; required systems once; specials freely.
+        let again = engine_at(&c.engines[0], Fixed::from_int(400)).unwrap();
+        assert!(d.add(&c, again));
+        assert!(!d.add(&c, c.required[0].clone()));
+        assert!(d.add(&c, special("Pod", 10, 1)));
+        assert!(d.add(&c, special("Pod", 10, 1)));
+        let kinds: Vec<_> = d
+            .design
+            .items
+            .iter()
+            .map(|c| c.class.as_str().to_owned())
+            .collect();
+        assert_eq!(
+            kinds,
+            ["tShipEmt", "ShipItem", "ShEngine", "ShpMItem", "ShpMItem"]
+        );
+        // The empty space takes what is left: 100 - 25 - 25 - 20.
+        let Item::Empty(s) = &d.design.items[0].item else {
+            panic!()
+        };
+        assert_eq!(s.amount, n(30));
+        d.name(4);
+        assert_eq!(d.design.name, "SysLanTrn005");
+    }
+
+    #[test]
+    fn shields_combine_with_their_size() {
+        let tech = Component {
+            class: tag("ShldTech"),
+            item: Item::Shield {
+                standard: Standard {
+                    base: base("ShldTech", "Shield", 100),
+                    amount: ships::Fixed(1 << 15),
+                    count: 1,
+                    modifiers: Vec::new(),
+                },
+                values: [n(1), n(40), n(8)],
+                tag: Tag::default(),
+                value: n(1),
+            },
+        };
+        let size = Component {
+            class: tag("ShdGenSz"),
+            item: Item::ShieldSize {
+                standard: Standard {
+                    base: base("ShdGenSz", "Large", 2),
+                    amount: ships::Fixed(1 << 14),
+                    count: 1,
+                    modifiers: Vec::new(),
+                },
+                values: [n(3), ships::Fixed(1 << 15)],
+            },
+        };
+        let s = shield_of(&tech, &size, Fixed::from_int(80)).unwrap();
+        let Item::Shield {
+            standard,
+            values,
+            tag: t,
+            value,
+        } = s.item
+        else {
+            panic!()
+        };
+        assert_eq!(standard.base.value, n(200));
+        assert_eq!(value, ships::Fixed(1 << 13));
+        assert_eq!(standard.amount, n(10));
+        assert_eq!(values, [n(1), n(120), n(4)]);
+        assert_eq!(t, tag("TALarge"));
+    }
 }

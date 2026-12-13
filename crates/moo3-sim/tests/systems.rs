@@ -3301,3 +3301,210 @@ fn real_design_totals_add_up() {
         assert_eq!(again.items, d.items, "{path}: parts");
     }
 }
+
+/// The catalog makes each premade design's parts from the technology
+/// alone, but for what a design chooses: counts, and the share of the hull
+/// that scaled parts and the engine take.
+#[test]
+fn real_design_parts_come_from_their_technologies() {
+    use moo3_data::ships::Item;
+    let Some(install) = moo3_data::Install::from_env() else {
+        return;
+    };
+    let install = install.expect("install");
+    let designs = install.ship_designs().expect("designs");
+    let rules = install.rules().expect("rules");
+    let tree = moo3_data::rules::tech::load(&rules).expect("tech");
+    let mut checked = 0;
+    for (path, d) in designs.iter() {
+        for c in d.frame.iter().chain(&d.items) {
+            let base = match &c.item {
+                Item::HullSize { base, .. }
+                | Item::HullStyle { base, .. }
+                | Item::ArmorClass { base, .. }
+                | Item::ArmorThickness { base, .. } => base,
+                Item::Standard(s) | Item::Empty(s) => &s.base,
+                Item::Engine { standard, .. }
+                | Item::Warp { standard, .. }
+                | Item::Shield { standard, .. }
+                | Item::ShieldSize { standard, .. } => &standard.base,
+                _ => continue,
+            };
+            if base.category.as_str().is_empty() {
+                continue;
+            }
+            let index = base.number as usize;
+            let Some(mut made) = moo3_sim::designer::part(&tree, index) else {
+                panic!("{path}: no part for {:?}", base.code.as_str());
+            };
+            // What the design chose.
+            match (&mut made.item, &c.item) {
+                (Item::Standard(m), Item::Standard(s)) | (Item::Empty(m), Item::Empty(s)) => {
+                    m.count = s.count;
+                    if m.modifiers.iter().any(|x| x.op == b'*') {
+                        m.amount = s.amount;
+                    }
+                }
+                (
+                    Item::Engine { .. },
+                    Item::Engine {
+                        standard: s,
+                        values,
+                    },
+                ) => {
+                    let speed = moo3_core::Fixed::from_raw(values[0].raw());
+                    made = moo3_sim::designer::engine_at(&made, speed).expect("speed");
+                    if let Item::Engine { standard: m, .. } = &mut made.item {
+                        m.count = s.count;
+                        m.amount = s.amount;
+                    }
+                }
+                (
+                    Item::Shield { .. },
+                    Item::Shield {
+                        standard: s, tag, ..
+                    },
+                ) => {
+                    let size = tree
+                        .applications
+                        .iter()
+                        .position(|a| a.string_key.eq_ignore_ascii_case(tag.as_str().trim()))
+                        .and_then(|i| moo3_sim::designer::part(&tree, i))
+                        .expect("generator size");
+                    let capacity = moo3_core::Fixed::from_raw(d.totals[2].raw());
+                    made = moo3_sim::designer::shield_of(&made, &size, capacity).expect("shield");
+                    if let Item::Shield { standard: m, .. } = &mut made.item {
+                        m.count = s.count;
+                    }
+                }
+                (Item::Warp { standard: m, .. }, Item::Warp { standard: s, .. }) => {
+                    m.count = s.count;
+                    m.amount = s.amount;
+                }
+                _ => {}
+            }
+            assert_eq!(&made, c, "{path}");
+            checked += 1;
+        }
+    }
+    assert!(checked > 100, "{checked}");
+}
+
+/// A starting empire's catalog makes a colony ship the designer accepts,
+/// and the design goes through order 54 like any other.
+#[test]
+fn real_new_designs_from_the_catalog() {
+    use moo3_sim::designer::{self, Catalog, Draft};
+    use moo3_sim::{
+        Command, CommandBuffer, Controller, EmpireSetup, FleetRules, GalaxyConfig, GameState,
+        Issuer, RaceRules,
+    };
+    let Some(install) = moo3_data::Install::from_env() else {
+        return;
+    };
+    let install = install.unwrap();
+    let g = install.rules().unwrap().game_rules().unwrap();
+    let ships = install.ship_designs().unwrap();
+    let config = GalaxyConfig {
+        star_count: 20,
+        systems: Some(std::sync::Arc::new(g.stars.clone())),
+        races: Some(RaceRules::new(&g, 2)),
+        fleet: Some(std::sync::Arc::new(FleetRules::new(&g, &ships))),
+        ..GalaxyConfig::default()
+    };
+    let setups: Vec<_> = (0..2)
+        .map(|i| EmpireSetup {
+            name: format!("E{i}"),
+            controller: Controller::Human,
+            start: moo3_sim::StartPreference::Inner,
+            race: i,
+        })
+        .collect();
+    let mut s = GameState::with_empires(5, &config, &setups);
+    let races = s.races.clone().unwrap();
+    let me = s.empires[1].id;
+    let e = &s.empires[1];
+    let catalog = Catalog::of_empire(&g.tech, &races.research, &e.tech);
+    assert!(!catalog.hulls.is_empty() && !catalog.engines.is_empty());
+    assert!(!catalog.required.is_empty());
+    let mut d = Draft::new(&catalog, me.0 as u8, e.designs.len());
+    assert!(d.design.name.starts_with("Untitled "));
+    let star = catalog
+        .styles
+        .iter()
+        .position(|c| {
+            c.class.as_str() == "ShHulOpt" && {
+                matches!(&c.item, moo3_data::ships::Item::HullStyle { base, .. }
+                if base.code.as_str().trim() == "Starship")
+            }
+        })
+        .expect("starship style");
+    assert!(d.set_style(&catalog, star));
+    assert!(d.set_hull(&catalog, catalog.hulls.len() - 1));
+    d.set_mission(8);
+    let engine = catalog.engines.last().unwrap();
+    let moo3_data::ships::Item::Engine { values, .. } = &engine.item else {
+        panic!()
+    };
+    let best = moo3_core::Fixed::from_raw(values[0].raw());
+    let fast = designer::engine_at(engine, best).unwrap();
+    assert!(d.add(&catalog, fast));
+    assert!(d.add(&catalog, catalog.warps.last().unwrap().clone()));
+    let pod = catalog
+        .specials
+        .iter()
+        .find(|c| designer::base_of(&c.item).is_some_and(|b| b.code.as_str().trim() == "ShColony"))
+        .expect("colony bay")
+        .clone();
+    assert!(d.add(&catalog, pod.clone()));
+    // At full speed the engine leaves no room for the colony bay.
+    assert!(!designer::check(&d.design, &catalog));
+    // A second engine replaces the first: engines pick one.
+    let slow = designer::engine_at(engine, best.div_int(3)).unwrap();
+    assert!(d.add(&catalog, slow));
+    let engines = d
+        .design
+        .items
+        .iter()
+        .filter(|c| matches!(c.item, moo3_data::ships::Item::Engine { .. }))
+        .count();
+    assert_eq!(engines, 1);
+    d.name(e.designs.len());
+    assert!(d.design.name.starts_with("Str"), "{}", d.design.name);
+    assert!(d.design.name.ends_with("Col009"), "{}", d.design.name);
+    assert!(
+        designer::check(&d.design, &catalog),
+        "{:?}",
+        d.design.totals
+    );
+    // What a design adds up to does not depend on how it was put together.
+    let mut again = d.design.clone();
+    designer::recompute(&mut again);
+    assert_eq!(again, d.design);
+    // Without the warp drive a star ship is refused.
+    let mut no_warp = d.clone();
+    no_warp
+        .design
+        .items
+        .retain(|c| !matches!(c.item, moo3_data::ships::Item::Warp { .. }));
+    designer::recompute(&mut no_warp.design);
+    assert!(!designer::check(&no_warp.design, &catalog));
+
+    let bytes = d.design.to_bytes();
+    assert_eq!(
+        moo3_data::ShipDesign::parse("new", &bytes).unwrap(),
+        d.design
+    );
+    let mut b = CommandBuffer::new(Issuer::Empire(me), 0);
+    b.push(Command::AddDesign { data: bytes });
+    let report = s.advance(&[b]);
+    assert!(report.rejected.is_empty(), "{:?}", report.rejected);
+    let added = s.empires[1]
+        .designs
+        .iter()
+        .find(|x| x.name == d.design.name)
+        .expect("added");
+    assert_eq!(added.mission, 8);
+    assert!(added.colony_pods > 0);
+    assert!(added.warp_speed > moo3_core::Fixed::ZERO);
+}

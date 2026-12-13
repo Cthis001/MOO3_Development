@@ -250,6 +250,10 @@ fn typed_rules() {
         .unwrap()
         .global_modifiers
         .is_empty());
+    let plate = g.tech.application("TstPlate").unwrap();
+    assert_eq!(plate.string_key, "TATest01");
+    assert_eq!(plate.description_key, "TBTest01");
+    assert_eq!(g.tech.class("ArmorCls").unwrap().pick_limit, 0);
 }
 
 #[test]
