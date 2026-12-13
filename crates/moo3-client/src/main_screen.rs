@@ -1020,3 +1020,254 @@ mod tests {
         assert!(v.hide.iter().any(|h| h == "ChatDspR"));
     }
 }
+
+/// The empire screen's policy categories (`0x42ad60` to `0x42b950`): the
+/// rect clicked, the panel it opens under the categories, and the
+/// description (`wStrings`) shown in `PolDescR`.
+pub const POLICIES: [(&str, &str, &str); 5] = [
+    ("ColonizR", "Emp_Policies_Colonization_Panel", "EMPL1DSC"),
+    ("OppressR", "Emp_Policies_Oppressometer_Panel", "EMPL2DSC"),
+    ("RZoningR", "Emp_Policies_RegionalZoning_Panel", "EMPL3DSC"),
+    ("GovTypeR", "Emp_Policies_GovernmentType_Panel", "EMPL4DSC"),
+    ("LaborRct", "Emp_Policies_Labor_Panel", "EMPL5DSC"),
+];
+
+/// The empire screen, and the rect its policy panels go in.
+pub const EMPIRE_SCREEN: &str = "Empire_screen";
+pub const POLICY_RECT: &str = "PolicRct";
+
+/// Width of the oppressometer bars; a setting of 0 to 10 sits in the
+/// middle of the eleventh of the bar it falls in (`0x42acb0`).
+const BAR: f32 = 243.0;
+
+fn on_bar(level: i64) -> f32 {
+    (level.clamp(0, 10) as f32 + 0.5) * BAR / 11.0
+}
+
+/// The setting the player last queued, or the empire's.
+fn queued_level(queued: &[Command], slave: bool, now: i64) -> i64 {
+    queued
+        .iter()
+        .rev()
+        .find_map(|c| match (c, slave) {
+            (Command::SetOppression { level }, false)
+            | (Command::SetSlaveOppression { level }, true) => Some(i64::from(*level)),
+            _ => None,
+        })
+        .unwrap_or(now)
+}
+
+/// The government the player last queued, or the empire's.
+fn queued_government(queued: &[Command], now: u8) -> u8 {
+    queued
+        .iter()
+        .rev()
+        .find_map(|c| match c {
+            Command::SetGovernment { government } => Some(*government),
+            _ => None,
+        })
+        .unwrap_or(now)
+}
+
+/// The governments the empire can pick (its series, `0x42b370`).
+pub fn government_choices(government: u8) -> std::ops::RangeInclusive<u8> {
+    match moo3_sim::government::series(government) {
+        1 => 1..=4,
+        2 => 5..=8,
+        3 => 9..=10,
+        _ => 0..=0,
+    }
+}
+
+fn species(state: &GameState, e: &moo3_sim::Empire) -> i64 {
+    state
+        .races
+        .as_ref()
+        .and_then(|r| r.race(e.race))
+        .map_or(0, |i| i.race.species)
+}
+
+/// A slider's thumb at `level` and its low and high marks at two either
+/// side of what the species expects (`0x42af60`, `0x42b950`).
+fn slider(view: &mut View, level: i64, expected: i64) -> [i64; 2] {
+    let low = if expected > 1 { expected - 2 } else { 0 };
+    let high = if expected < 9 { expected + 2 } else { 10 };
+    view.shift.insert("Thumb".into(), [on_bar(level), 0.0]);
+    // The marks are 15 wide, centred on their setting, plus one.
+    view.shift
+        .insert("LowIconR".into(), [on_bar(low) - 7.5 + 1.0 - 4.0, 0.0]);
+    view.shift
+        .insert("HghIconR".into(), [on_bar(high) - 7.5 + 1.0 - 225.0, 0.0]);
+    [low, high]
+}
+
+/// The open policy panel's view: the oppressometer and forced labour
+/// sliders at the empire's (or the queued) setting with their low and high
+/// marks, and the government picked. Colonization and zoning are not in
+/// the sim; their panels show only their choices.
+pub fn policy_panel(
+    panel: usize,
+    state: &GameState,
+    player: Option<EmpireId>,
+    queued: &[Command],
+    pick: Option<u8>,
+) -> View {
+    let mut view = View::default();
+    let Some(e) = shown_empire(state, player).and_then(|id| state.empire(id)) else {
+        return view;
+    };
+    let tables = state.races.as_ref().map(|r| &r.government);
+    let species = species(state, e);
+    match POLICIES.get(panel).map(|p| p.1) {
+        Some("Emp_Policies_Oppressometer_Panel") => {
+            let level = queued_level(queued, false, e.oppression);
+            let expected = tables.map_or(5, |t| {
+                moo3_sim::government::expected_oppression(t, species, e.government)
+            });
+            let [low, high] = slider(&mut view, level, expected);
+            view.values.insert(
+                "Currently a setting of %oppressHigh% or above is considered high for you empire."
+                    .into(),
+                high.to_string(),
+            );
+            view.values.insert(
+                "Currently a setting of %oppressLow% or below is considered low for your empire."
+                    .into(),
+                low.to_string(),
+            );
+        }
+        Some("Emp_Policies_Labor_Panel") => {
+            let level = queued_level(queued, true, e.slave_oppression);
+            let expected = tables.map_or(5, |t| {
+                moo3_sim::government::slave_oppression(t, species, e.government)
+            });
+            let [low, high] = slider(&mut view, level, expected);
+            view.values.insert(
+                "Currently a slider setting of %laborLow% or below is considered low for your empire."
+                    .into(),
+                low.to_string(),
+            );
+            view.values.insert(
+                "Currently a slider setting of %laborHigh% or above is considered high for you empire."
+                    .into(),
+                high.to_string(),
+            );
+        }
+        Some("Emp_Policies_GovernmentType_Panel") => {
+            let g = pick.unwrap_or_else(|| queued_government(queued, e.government));
+            let name = moo3_sim::government::NAMES
+                .get(usize::from(g))
+                .copied()
+                .unwrap_or_default();
+            view.texts.insert("GTypeDDM".into(), name.to_owned());
+        }
+        _ => {}
+    }
+    view
+}
+
+/// What a click on a policy panel's rect `rect` does: the arrows step the
+/// slider by one (order 48 or 49), the government box steps to the next
+/// government of the series, and Change orders the one shown (order 47).
+/// Returns the order and the government now shown.
+pub fn policy_click(
+    panel: usize,
+    rect: &str,
+    right: bool,
+    state: &GameState,
+    player: Option<EmpireId>,
+    queued: &[Command],
+    pick: Option<u8>,
+) -> (Option<Command>, Option<u8>) {
+    let Some(e) = shown_empire(state, player).and_then(|id| state.empire(id)) else {
+        return (None, pick);
+    };
+    let step = match rect {
+        "HighrRct" => 1,
+        "LowerRct" => -1,
+        _ => 0,
+    };
+    match POLICIES.get(panel).map(|p| p.1) {
+        Some("Emp_Policies_Oppressometer_Panel") if step != 0 => {
+            let level = (queued_level(queued, false, e.oppression) + step).clamp(0, 10) as u8;
+            (Some(Command::SetOppression { level }), pick)
+        }
+        Some("Emp_Policies_Labor_Panel") if step != 0 => {
+            let level = (queued_level(queued, true, e.slave_oppression) + step).clamp(0, 10) as u8;
+            (Some(Command::SetSlaveOppression { level }), pick)
+        }
+        Some("Emp_Policies_GovernmentType_Panel") => {
+            let now = pick.unwrap_or_else(|| queued_government(queued, e.government));
+            match rect {
+                "GTypeDDM" => {
+                    let all: Vec<u8> = government_choices(e.government).collect();
+                    let i = all.iter().position(|&g| g == now).unwrap_or(0);
+                    let n = all.len().max(1);
+                    let next = if right { i + n - 1 } else { i + 1 } % n;
+                    (None, all.get(next).copied())
+                }
+                "ChgGovtR" => (Some(Command::SetGovernment { government: now }), Some(now)),
+                _ => (None, pick),
+            }
+        }
+        _ => (None, pick),
+    }
+}
+
+#[cfg(test)]
+mod policy_tests {
+    use super::*;
+    use moo3_sim::{Controller, EmpireSetup, GalaxyConfig};
+
+    fn state() -> GameState {
+        let setups: Vec<_> = (0..2)
+            .map(|i| EmpireSetup {
+                name: format!("E{i}"),
+                controller: Controller::Ai,
+                start: Default::default(),
+                race: i,
+            })
+            .collect();
+        GameState::with_empires(9, &GalaxyConfig::default(), &setups)
+    }
+
+    #[test]
+    fn sliders_step_from_the_queued_setting() {
+        let s = state();
+        let e = s.empire(shown_empire(&s, None).unwrap()).unwrap().clone();
+        let up = policy_click(1, "HighrRct", false, &s, None, &[], None).0;
+        let level = (e.oppression + 1).clamp(0, 10) as u8;
+        assert_eq!(up, Some(Command::SetOppression { level }));
+        let top = [Command::SetOppression { level: 10 }];
+        let up = policy_click(1, "HighrRct", false, &s, None, &top, None).0;
+        assert_eq!(up, Some(Command::SetOppression { level: 10 }));
+        let down = policy_click(4, "LowerRct", false, &s, None, &top, None).0;
+        assert!(matches!(down, Some(Command::SetSlaveOppression { .. })));
+        let v = policy_panel(1, &s, None, &top, None);
+        assert_eq!(v.shift["Thumb"], [on_bar(10), 0.0]);
+        assert!(v.values.keys().any(|k| k.contains("%oppressLow%")));
+    }
+
+    #[test]
+    fn the_government_box_steps_through_the_series() {
+        let s = state();
+        let e = s.empire(shown_empire(&s, None).unwrap()).unwrap().clone();
+        let choices: Vec<u8> = government_choices(e.government).collect();
+        let (none, pick) = policy_click(3, "GTypeDDM", false, &s, None, &[], None);
+        assert_eq!(none, None);
+        let pick = pick.unwrap();
+        assert!(choices.contains(&pick));
+        if choices.len() > 1 {
+            assert_ne!(pick, e.government);
+        }
+        let (order, _) = policy_click(3, "ChgGovtR", false, &s, None, &[], Some(pick));
+        assert_eq!(order, Some(Command::SetGovernment { government: pick }));
+        let v = policy_panel(3, &s, None, &[], Some(pick));
+        assert_eq!(
+            v.texts["GTypeDDM"],
+            moo3_sim::government::NAMES[usize::from(pick)]
+        );
+        assert_eq!(government_choices(6), 5..=8);
+        assert_eq!(government_choices(0), 0..=0);
+    }
+}

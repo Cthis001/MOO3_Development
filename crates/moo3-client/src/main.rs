@@ -187,6 +187,12 @@ struct Hud {
     end_turn: bool,
     /// What changed in the last turn.
     sitrep: Vec<moo3_client::sitrep::Item>,
+    /// The empire screen's open policy panel, by index into
+    /// `main_screen::POLICIES`, and the government shown in its box.
+    policy: Option<usize>,
+    government_pick: Option<u8>,
+    /// The display strings, for the policies' descriptions.
+    strings: Option<moo3_data::Strings>,
 }
 
 /// The font file for a text style's font number: an index into the names
@@ -297,6 +303,8 @@ fn table(
             size: if i == 0 { 8.0 } else { 11.0 },
             font: if i == 0 { 2 } else { 1 },
             align: Align::Left,
+            valign: Align::Centre,
+            wrap: false,
             inset: 0.0,
         };
         for (cell, col) in row.iter().zip(&t.columns) {
@@ -355,6 +363,9 @@ impl Hud {
             selected: None,
             end_turn: false,
             sitrep: Vec::new(),
+            policy: None,
+            government_pick: None,
+            strings: install.and_then(|i| i.strings("English").ok()),
             fit: (1.0, [0.0, 0.0]),
             names: install
                 .and_then(|i| i.rules().ok())
@@ -394,6 +405,16 @@ impl Hud {
             .and_then(|(_, s)| self.all.get(&s.to_ascii_lowercase()))?;
         let mut content =
             main_screen::screen_content(&screen.name, state, player, &self.names, queued);
+        if let (true, Some(i)) = (screen.name == main_screen::EMPIRE_SCREEN, self.policy) {
+            let words = main_screen::POLICIES
+                .get(i)
+                .and_then(|p| self.strings.as_ref()?.get(p.2))
+                .unwrap_or_default();
+            content
+                .view
+                .texts
+                .insert("PolDescR".into(), words.to_owned());
+        }
         if screen.name == "Sitrep_screen" {
             content
                 .tables
@@ -404,6 +425,30 @@ impl Hud {
                 .insert("GameTrnR".into(), format!("TURN {}", state.turn));
         }
         Some((screen, main_screen::screen_origin(screen), content))
+    }
+
+    /// The open policy panel: its layout, where it goes and its view.
+    fn policy_panel(
+        &self,
+        screen: &moo3_data::layout::Layout,
+        origin: [f32; 2],
+        state: &GameState,
+        player: Option<EmpireId>,
+        queued: &[Command],
+    ) -> Option<(&moo3_data::layout::Layout, [f32; 2], View)> {
+        if screen.name != main_screen::EMPIRE_SCREEN {
+            return None;
+        }
+        let i = self.policy?;
+        let layout = self
+            .all
+            .get(&main_screen::POLICIES.get(i)?.1.to_ascii_lowercase())?;
+        let at = moo3_client::screen::areas(screen, origin, &View::default())
+            .into_iter()
+            .find(|a| a.name == main_screen::POLICY_RECT)?
+            .at;
+        let view = main_screen::policy_panel(i, state, player, queued, self.government_pick);
+        Some((layout, at, view))
     }
 
     /// Handles a click at window point `p`: opens or closes a screen, or
@@ -432,6 +477,38 @@ impl Hud {
                 self.open = None;
                 return (true, None);
             }
+            if let Some((panel, at, view)) =
+                self.policy_panel(screen, origin, state, player, queued)
+            {
+                let parts = moo3_client::screen::areas(panel, at, &view);
+                let hit = parts.iter().rev().find(|a| {
+                    ["HighrRct", "LowerRct", "GTypeDDM", "ChgGovtR"].contains(&a.name.as_str())
+                        && a.contains(q)
+                });
+                if let (Some(a), Some(i)) = (hit, self.policy) {
+                    let (order, pick) = main_screen::policy_click(
+                        i,
+                        &a.name,
+                        right,
+                        state,
+                        player,
+                        queued,
+                        self.government_pick,
+                    );
+                    self.government_pick = pick;
+                    return (true, order);
+                }
+            }
+            if screen.name == main_screen::EMPIRE_SCREEN {
+                let category = main_screen::POLICIES
+                    .iter()
+                    .position(|p| tables.iter().any(|a| a.name == p.0 && a.contains(q)));
+                if let Some(i) = category {
+                    self.policy = Some(i);
+                    self.government_pick = None;
+                    return (true, None);
+                }
+            }
             for t in &content.tables {
                 let Some(area) = tables.iter().find(|a| a.name == t.rect) else {
                     continue;
@@ -456,6 +533,8 @@ impl Hud {
                 if let Some(target) = &area.opens {
                     let same = self.open.as_deref() == Some(target.as_str());
                     self.open = (!same).then(|| target.clone());
+                    self.policy = None;
+                    self.government_pick = None;
                 }
                 if area.name == main_screen::END_TURN && !right {
                     self.end_turn = true;
@@ -504,6 +583,19 @@ impl Hud {
             return out;
         };
         out.extend(content_pictures(screen, origin, &content, painter));
+        if let Some((panel, at, view)) = self.policy_panel(screen, origin, state, player, queued) {
+            out.extend(lay_out(panel, at, &view, painter));
+            // The chosen category stays on top of the panel's strut.
+            if let Some(p) = self.policy.and_then(|i| main_screen::POLICIES.get(i)) {
+                out.extend(moo3_client::screen::lay_out_rect(
+                    screen,
+                    p.0,
+                    origin,
+                    &content.view,
+                    painter,
+                ));
+            }
+        }
         out
     }
 
