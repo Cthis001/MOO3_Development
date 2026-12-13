@@ -2187,7 +2187,16 @@ fn ships_that_meet_fight() {
         1,
     );
     let before = s.fleets.ships.iter().filter(|x| !x.gone).count();
-    s.advance_turn();
+    let report = s.advance_turn();
+    // The report says what the battle came to.
+    let b = &report.battles[..];
+    assert_eq!(b.len(), 1);
+    assert_eq!((b[0].star, b[0].empires), (star, [ids[1], ids[2]]));
+    assert_eq!(
+        (b[0].ships, b[0].hull, b[0].lost),
+        ([2, 1], [60, 100], [2, 0])
+    );
+    assert_eq!(b[0].winner, Some(ids[2]));
     let left: Vec<_> = s.fleets.ships[before - 3..]
         .iter()
         .map(|x| (x.owner, x.gone))

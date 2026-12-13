@@ -360,6 +360,24 @@ panel's text is 16 point in a 211x59 rect and wraps to three lines in the
 port's wider font. Wrapped text too tall for its rect is now drawn
 smaller, down to 70% of its size, before any of it is cut.
 
+## Combat results
+
+`combatResults` (`CombatSchedulerScreen.dat`) holds one battle's entry,
+`resEntry` (745x90 at 21, 292): the system (`SysNameR`, its name in the
+text at 0, 5 and a planet picture in `PlntBmpR`), the allied side
+(`FriendsR`: "Allied Strength:" and its number at 169, 7, a list
+`AllysRct` under a header of icon, name and count), the enemy side
+(`HostileR`: "Enemy Strength:" and its number at 173, 7, a list
+`HostlRct`), and the result (`ResultR`/`BitmapsR`: `pic_victorycircle`,
+`pic_defeatcircle` or `pic_drawcircle` with a word over it).
+
+The port stacks one entry a battle from y 60, 95 apart, five at most, on
+a dark backing, after a turn in which the player fought. The strength is
+the side's hull points at the start, the port's own measure. Each list
+gives the empire, its ships, the ships it lost and its planets in the
+battle. The numbers move 14 to the right of their labels, which run
+wider in the port's fonts. The planet picture is not drawn yet.
+
 ## Planet information
 
 `Planet_information` fills the map area. It has Back... (`PltBackR`),

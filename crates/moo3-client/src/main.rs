@@ -185,6 +185,9 @@ struct Hud {
     selected: Option<moo3_core::StarId>,
     /// Set when the TURN button was clicked; the app ends the turn.
     end_turn: bool,
+    /// The space battles the player fought last turn, its side first,
+    /// shown until a click or Escape.
+    combat: Vec<moo3_sim::battle::BattleRecord>,
     /// The GAME MENU's list is down.
     menu: bool,
     /// The panel asking whether to leave the game is up; `quit` is set
@@ -404,6 +407,7 @@ impl Hud {
             open: None,
             selected: None,
             end_turn: false,
+            combat: Vec::new(),
             menu: false,
             confirm_exit: false,
             quit: false,
@@ -437,6 +441,10 @@ impl Hud {
     fn end_turn(&mut self, session: &mut Session) {
         let before = session.state.clone();
         let report = session.end_turn();
+        self.combat = session
+            .player
+            .map(|me| main_screen::own_battles(&report.battles, me))
+            .unwrap_or_default();
         self.sitrep = match session.player {
             Some(me) => {
                 moo3_client::sitrep::changes(&before, &session.state, &report, me, &self.names)
@@ -730,6 +738,11 @@ impl Hud {
         let layout = layout.clone();
         let (scale, at) = self.fit;
         let q = [(p[0] - at[0]) / scale, (p[1] - at[1]) / scale];
+        // The combat results close at a click.
+        if !self.combat.is_empty() && !self.confirm_exit {
+            self.combat.clear();
+            return (true, None);
+        }
         // The exit question takes every click while it is up.
         if self.confirm_exit {
             if let Some(panel) = self.all.get(&main_screen::EXIT_PANEL.to_ascii_lowercase()) {
@@ -1205,15 +1218,37 @@ impl Hud {
         (used, None)
     }
 
-    /// The GAME MENU's list and the exit question, over everything else,
+    /// The combat results, the GAME MENU's list and the exit question,
+    /// over everything else,
     /// in layout coordinates. The list has no backing of its own in the
     /// layout, so it gets a dark one.
     fn menus(
         &self,
         layout: &moo3_data::layout::Layout,
+        state: &GameState,
         painter: &mut InstallPainter,
     ) -> Vec<Placed> {
         let mut out = Vec::new();
+        let results = self
+            .all
+            .get(&main_screen::COMBAT_RESULTS.to_ascii_lowercase());
+        if let Some(results) = results {
+            let shown = &self.combat[..self.combat.len().min(main_screen::COMBAT_SHOWN)];
+            if !shown.is_empty() {
+                let [x, _] = main_screen::COMBAT_ENTRY_AT;
+                let tall = main_screen::COMBAT_STEP * shown.len() as f32;
+                out.push(dark_backing(
+                    [x - 5.0, main_screen::COMBAT_TOP - 5.0],
+                    [755.0, tall + 5.0],
+                ));
+            }
+            for (i, b) in shown.iter().enumerate() {
+                let top = main_screen::COMBAT_TOP + main_screen::COMBAT_STEP * i as f32;
+                let content = main_screen::combat_result_content(state, b);
+                let origin = [0.0, top - main_screen::COMBAT_ENTRY_AT[1]];
+                out.extend(content_pictures(results, origin, &content, painter));
+            }
+        }
         if self.menu {
             let view = View::default();
             let list = moo3_client::screen::areas(layout, [0.0, 0.0], &view)
@@ -1550,7 +1585,7 @@ impl Hud {
             if self.main {
                 out.extend(self.system_panel(state, player, queued, &mut painter));
                 out.extend(self.open_screen(state, player, queued, &mut painter));
-                out.extend(self.menus(&layout, &mut painter));
+                out.extend(self.menus(&layout, state, &mut painter));
             }
             transform(&mut out, scale, at);
             if self.main {
@@ -1791,7 +1826,10 @@ impl ApplicationHandler for App {
                         self.redraw();
                     }
                     Key::Named(NamedKey::Escape) => {
-                        if std::mem::take(&mut self.hud.menu)
+                        let had_combat = !self.hud.combat.is_empty();
+                        self.hud.combat.clear();
+                        if had_combat
+                            || std::mem::take(&mut self.hud.menu)
                             || self.hud.open.take().is_some()
                             || self.hud.selected.take().is_some()
                         {

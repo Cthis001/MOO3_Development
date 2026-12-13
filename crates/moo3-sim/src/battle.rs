@@ -425,7 +425,8 @@ fn arsenal(state: &crate::GameState, empire: EmpireId) -> crate::planet_combat::
 /// at least one side, ships or a planet on the other, and a weapon on
 /// either. Destroyed ships are gone and leave their task forces; a
 /// planet keeps nothing of the battle.
-pub fn fight_battles(state: &mut crate::GameState, conflicts: &[Conflict]) {
+pub fn fight_battles(state: &mut crate::GameState, conflicts: &[Conflict]) -> Vec<BattleRecord> {
+    let mut records = Vec::new();
     let mut arsenals: std::collections::BTreeMap<EmpireId, crate::planet_combat::Arsenal> =
         std::collections::BTreeMap::new();
     for (n, c) in conflicts.iter().enumerate() {
@@ -488,7 +489,24 @@ pub fn fight_battles(state: &mut crate::GameState, conflicts: &[Conflict]) {
             time_limit: time_limit(state.fleets.combat_timer),
         };
         let hulls: Vec<Fixed> = ships.iter().map(|s| s.defenses.hull).collect();
+        let mut record = BattleRecord {
+            star: c.star,
+            empires: [a, b],
+            ships: [0; 2],
+            planets: [planets[0].len() as u32, planets[1].len() as u32],
+            hull: [0; 2],
+            lost: [0; 2],
+            winner: None,
+        };
+        for (ship, hull) in ships.iter().zip(&hulls) {
+            let side = usize::from(ship.side);
+            record.hull[side] += hull.round();
+        }
+        for &i in &ids {
+            record.ships[usize::from(state.fleets.ships[i].owner != a)] += 1;
+        }
         let report = resolve(ships, cfg, &mut rng);
+        record.winner = report.winner.map(|w| record.empires[usize::from(w)]);
         // Fighters were added after the fleet's ships.
         let mut hit = Vec::new();
         let mut lost = [Fixed::ZERO; 2];
@@ -498,6 +516,7 @@ pub fn fight_battles(state: &mut crate::GameState, conflicts: &[Conflict]) {
             }
             let side = usize::from(state.fleets.ships[i].owner != a);
             lost[side] += *hull;
+            record.lost[side] += 1;
             let id = state.fleets.ships[i].id;
             state.fleets.ships[i].gone = true;
             if let Some(t) = state.fleets.ships[i].task_force.take() {
@@ -527,7 +546,25 @@ pub fn fight_battles(state: &mut crate::GameState, conflicts: &[Conflict]) {
                 state.diplomacy.record_loss(victim, by, |l| l.troops += n);
             }
         }
+        records.push(record);
     }
+    records
+}
+
+/// What a space battle came to, for the turn report: the two sides
+/// (the lower empire id first) and, for each, its ships (task force ships
+/// only, not fighters), planets, hull points at the start, and ships
+/// lost.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct BattleRecord {
+    pub star: StarId,
+    pub empires: [EmpireId; 2],
+    pub ships: [u32; 2],
+    pub planets: [u32; 2],
+    pub hull: [i64; 2],
+    pub lost: [u32; 2],
+    /// The only side with ships left, if exactly one has.
+    pub winner: Option<EmpireId>,
 }
 
 #[cfg(test)]

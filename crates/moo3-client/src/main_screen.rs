@@ -503,6 +503,86 @@ pub fn production(state: &GameState, empire: EmpireId) -> [i64; 3] {
     sum
 }
 
+/// The space combat results (`combatResults`): one entry (`resEntry`, 745
+/// by 90 at 21, 292 in its layout) a battle, stacked from `COMBAT_TOP`.
+pub const COMBAT_RESULTS: &str = "combatResults";
+pub const COMBAT_ENTRY: &str = "resEntry";
+pub const COMBAT_ENTRY_AT: [f32; 2] = [21.0, 292.0];
+pub const COMBAT_TOP: f32 = 60.0;
+pub const COMBAT_STEP: f32 = 95.0;
+/// As many entries as fit above the bottom buttons.
+pub const COMBAT_SHOWN: usize = 5;
+
+/// The battles of the turn `viewer` fought in, its own side first.
+pub fn own_battles(
+    battles: &[moo3_sim::battle::BattleRecord],
+    viewer: EmpireId,
+) -> Vec<moo3_sim::battle::BattleRecord> {
+    battles
+        .iter()
+        .filter(|b| b.empires.contains(&viewer))
+        .map(|b| {
+            let mut b = b.clone();
+            if b.empires[1] == viewer {
+                b.empires.swap(0, 1);
+                b.ships.swap(0, 1);
+                b.planets.swap(0, 1);
+                b.hull.swap(0, 1);
+                b.lost.swap(0, 1);
+            }
+            b
+        })
+        .collect()
+}
+
+/// One battle's results entry, seen by the side listed first: the
+/// system, each side's empire, ships, hull points (the port's measure of
+/// strength), losses and planets, and victory, defeat or a draw.
+pub fn combat_result_content(
+    state: &GameState,
+    b: &moo3_sim::battle::BattleRecord,
+) -> ScreenContent {
+    let mut c = ScreenContent::default();
+    let name = |id: EmpireId| state.empire(id).map(|e| e.name.clone()).unwrap_or_default();
+    let star = state
+        .galaxy
+        .names
+        .get(b.star.0 as usize)
+        .cloned()
+        .unwrap_or_else(|| format!("Star {}", b.star.0));
+    let t = &mut c.view.texts;
+    t.insert("SysNameR/@0,5".into(), star);
+    t.insert("FriendsR/@169,7".into(), b.hull[0].to_string());
+    t.insert("HostileR/@173,7".into(), b.hull[1].to_string());
+    t.insert("AllysBkg/@21,1".into(), String::new());
+    // The port's labels run wider than the original's: move the numbers
+    // clear of "Allied Strength:" and "Enemy Strength:".
+    c.view.shift.insert("@169,7".into(), [14.0, 0.0]);
+    c.view.shift.insert("@173,7".into(), [14.0, 0.0]);
+    t.insert("AllysBkg/@156,1".into(), String::new());
+    let (result, picture) = match b.winner {
+        Some(w) if w == b.empires[0] => ("VICTORY", "pic_victorycircle"),
+        Some(_) => ("DEFEAT", "pic_defeatcircle"),
+        None => ("DRAW", "pic_drawcircle"),
+    };
+    t.insert("BitmapsR/@0,27".into(), result.into());
+    c.view.pictures.insert("BitmapsR".into(), picture.into());
+    for (side, rect) in [(0, "AllysRct"), (1, "HostlRct")] {
+        let count = |n: u32, one: &str| match n {
+            1 => format!("1 {one}"),
+            n => format!("{n} {one}s"),
+        };
+        let mut table = Table::new(rect, &[0, 600], &["", ""]);
+        table.headings = vec![name(b.empires[side]), count(b.ships[side], "ship")];
+        table.rows.push(vec![
+            format!("{} lost", b.lost[side]),
+            count(b.planets[side], "planet"),
+        ]);
+        c.tables.push(table);
+    }
+    c
+}
+
 /// The GAME MENU button, its drop-down list and the list's items.
 pub const GAME_MENU: &str = "GmeMenuR";
 pub const GAME_MENU_LIST: &str = "GMenuDsp";
@@ -3219,6 +3299,63 @@ mod tests {
             }]);
             assert!(r.rejected.is_empty(), "{:?}", r.rejected);
         }
+    }
+
+    #[test]
+    fn combat_results_show_the_viewers_side_first() {
+        use moo3_sim::battle::BattleRecord;
+        use moo3_sim::{Controller, EmpireSetup, GalaxyConfig};
+        let setups: Vec<_> = (0..3)
+            .map(|i| EmpireSetup {
+                name: format!("E{i}"),
+                controller: Controller::Ai,
+                start: Default::default(),
+                race: 0,
+            })
+            .collect();
+        let state = GameState::with_empires(5, &GalaxyConfig::default(), &setups);
+        let (a, b, c) = (EmpireId(1), EmpireId(2), EmpireId(3));
+        let star = moo3_core::StarId(2);
+        let battles = [
+            BattleRecord {
+                star,
+                empires: [a, b],
+                ships: [3, 1],
+                planets: [0, 1],
+                hull: [300, 80],
+                lost: [0, 1],
+                winner: Some(a),
+            },
+            BattleRecord {
+                star,
+                empires: [a, c],
+                ships: [1, 2],
+                planets: [0, 0],
+                hull: [50, 90],
+                lost: [1, 0],
+                winner: None,
+            },
+        ];
+        // Empire 2 fought only the first, on the second side.
+        let mine = own_battles(&battles, b);
+        assert_eq!(mine.len(), 1);
+        assert_eq!(mine[0].empires, [b, a]);
+        assert_eq!((mine[0].ships, mine[0].hull), ([1, 3], [80, 300]));
+        let view = combat_result_content(&state, &mine[0]);
+        // A made-up galaxy names no stars.
+        assert_eq!(view.view.texts["SysNameR/@0,5"], "Star 2");
+        assert_eq!(view.view.texts["FriendsR/@169,7"], "80");
+        assert_eq!(view.view.texts["BitmapsR/@0,27"], "DEFEAT");
+        assert_eq!(view.view.pictures["BitmapsR"], "pic_defeatcircle");
+        let ours = &view.tables[0];
+        assert_eq!(
+            ours.headings,
+            [state.empires[2].name.clone(), "1 ship".into()]
+        );
+        assert_eq!(ours.rows[0], ["1 lost", "1 planet"]);
+        let draw = combat_result_content(&state, &own_battles(&battles, c)[0]);
+        assert_eq!(draw.view.texts["BitmapsR/@0,27"], "DRAW");
+        assert!(own_battles(&battles, EmpireId(4)).is_empty());
     }
 
     #[test]
