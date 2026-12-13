@@ -337,6 +337,18 @@ obsolete; a click picks one and BUILD ITEM orders one ship of it
 (`BuildShips`, order 61). Buildings and ground units, reordering, the
 counts and the lock are not wired.
 
+## System panel buttons
+
+Below the system panel's list (`SInfoRct`) are CREATE GROUND TRANSPORT
+(`DspGFBtn`) and DEPLOY TASK FORCE (`DspTFBtn`). Their dialogs in the
+original are not traced. In the port, DEPLOY TASK FORCE forms a colony
+task force from a free colony ship, or else a task force of the first
+mission the free ships can make at the smallest size. CREATE GROUND
+TRANSPORT forms a transport (mission 5) from the free ships. It carries
+as many of the empire's waiting ground units (pool units done
+regrouping) as the ships can, with a duty to defend the star. The panel
+lists the free ships as "Free ships".
+
 ## Not done
 
 * What the rect's other own fields, the transform's three `u16` and most
