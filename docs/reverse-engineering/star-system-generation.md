@@ -83,9 +83,21 @@ are never picked.
    `...UpperBound` (row = luminosity class, column = spectral code). Because
    of the bug above, the result is always the **lower bound**. A random
    number is still drawn for it.
-7. Star name: a random unused name from `StarNames` in the column for the
-   star's class (`0x4091f0`), falling back to neighbouring columns, then
-   "Unnamed Star".
+7. Star name (`0x4091f0`, with the star's own generator): table
+   `Starnames` in `StarNames.txt` has a column per spectral letter and
+   luminosity class (`G V`), then `BLANK`, then `S NS` and `S BH` for
+   neutron stars and black holes (named the same way when galaxy
+   generation makes them). It draws a row in `0..rows`; a row already
+   drawn in that column (by any star) is drawn again, and a drawn row
+   stays used even when its cell is empty, in which case it draws again.
+   When every row of the column has been drawn, it tries the next column
+   (only from columns before `BLANK`), then the one before, and otherwise
+   gives up with "Unnamed Star". Classes with no column (`Ia+`, `VI`) are
+   "Unnamed Star". The used rows live in a global per-column list that
+   galaxy generation clears first. The rewrite names stars after making
+   the systems, nearest the centre first, from a stream of its own
+   (`moo3_sim::galaxy::name_stars`), so the names did not move any other
+   random draw.
 8. **Radius** (`+0x98`): `sqrt(L / k_SB) / ((T div 1000)² / 100)`, with
    `T div 1000` an integer division.
 9. **Innermost usable orbit**: `d_min = k_IR * sqrt(L)` in AU. Walking the

@@ -256,6 +256,80 @@ pub struct Galaxy {
     /// Indexed by star id; `None` for black holes, neutron stars, and every
     /// star when the galaxy was made without the star sheet.
     pub systems: Vec<Option<StarSystem>>,
+    /// Star names, indexed by star id; empty when the galaxy was made
+    /// without the star sheet. See [`name_stars`].
+    pub names: Vec<String>,
+}
+
+/// What the original calls a star it finds no name for.
+pub const UNNAMED: &str = "Unnamed Star";
+
+/// The `StarNames` column a star's name comes from: its spectral class
+/// letter and luminosity class (`G V`), or `S BH` and `S NS` for black
+/// holes and neutron stars.
+pub fn name_column(kind: StarKind, system: Option<&StarSystem>) -> Option<String> {
+    match kind {
+        StarKind::BlackHole => Some("S BH".to_owned()),
+        StarKind::NeutronStar => Some("S NS".to_owned()),
+        StarKind::Normal => {
+            let star = &system?.star;
+            let letter = star.spectral.chars().next()?;
+            Some(format!("{letter} {}", star.luminosity_class))
+        }
+    }
+}
+
+/// Names every star, nearest the centre first, as the original's
+/// `0x4091f0` does while it makes them. In the star's column it draws row
+/// numbers in `0..rows`, skipping rows already drawn in that column (a
+/// drawn row stays used even when its cell is empty) until it finds a
+/// name; when every row of the column has been drawn it tries the next
+/// column (only for columns before `BLANK`), then the one before, then
+/// gives up with [`UNNAMED`]. Columns missing from the table (such as
+/// `Ia+` and `VI` stars) get [`UNNAMED`] too.
+pub fn name_stars(
+    names: &moo3_data::rules::starsheet::StarNames,
+    columns: &[Option<String>],
+    rng: &mut GameRng,
+) -> Vec<String> {
+    let rows = names.rows.len();
+    let blank = names.column("BLANK");
+    let mut used: Vec<Vec<usize>> = vec![Vec::new(); names.columns.len()];
+    let mut pick = |col: usize, rng: &mut GameRng| -> Option<String> {
+        let taken = used.get_mut(col)?;
+        while taken.len() < rows {
+            let r = rng.range_i64(0, rows as i64) as usize;
+            if taken.contains(&r) {
+                continue;
+            }
+            taken.push(r);
+            match names.rows.get(r).and_then(|row| row.get(col)) {
+                Some(n) if !n.is_empty() => return Some(n.clone()),
+                _ => {}
+            }
+        }
+        None
+    };
+    columns
+        .iter()
+        .map(|c| {
+            let Some(col) = c.as_deref().and_then(|c| names.column(c)) else {
+                return UNNAMED.to_owned();
+            };
+            if let Some(n) = pick(col, rng) {
+                return n;
+            }
+            if blank.is_some_and(|b| col < b) {
+                if let Some(n) = pick(col + 1, rng) {
+                    return n;
+                }
+                if let Some(n) = col.checked_sub(1).and_then(|c| pick(c, rng)) {
+                    return n;
+                }
+            }
+            UNNAMED.to_owned()
+        })
+        .collect()
 }
 
 /// A point `r` from the centre at a random angle, as the original rolls
@@ -537,7 +611,18 @@ impl Galaxy {
                 let mut r = GameRng::stream(system_seed, &[u64::from(s.id.0)]);
                 StarSystem::generate(sheet, &mut r, config.star_mass)
             })
-            .collect();
+            .collect::<Vec<_>>();
+        // Names draw from a stream of their own (the key is past every
+        // star id), so adding them changed no system.
+        let names = config.systems.as_ref().map_or_else(Vec::new, |sheet| {
+            let columns: Vec<_> = stars
+                .iter()
+                .zip(&systems)
+                .map(|(s, sys)| name_column(s.kind, sys.as_ref()))
+                .collect();
+            let mut r = GameRng::stream(system_seed, &[u64::MAX]);
+            name_stars(&sheet.names, &columns, &mut r)
+        });
         Self {
             stars,
             lanes,
@@ -547,6 +632,7 @@ impl Galaxy {
             orion: None,
             antaran_x: Vec::new(),
             systems,
+            names,
         }
     }
 
@@ -620,5 +706,56 @@ impl StableHash for Galaxy {
                 None => h.bool(false),
             }
         }
+        h.u32(self.names.len() as u32);
+        for n in &self.names {
+            h.str(n);
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn names_table() -> moo3_data::rules::starsheet::StarNames {
+        let cols = ["G V", "K V", "BLANK", "S BH"];
+        let rows = [
+            ["Alpha", "", "", "Hole"],
+            ["Beta", "Kappa", "", ""],
+            ["", "", "", ""],
+        ];
+        moo3_data::rules::starsheet::StarNames {
+            columns: cols.map(String::from).to_vec(),
+            rows: rows.iter().map(|r| r.map(String::from).to_vec()).collect(),
+        }
+    }
+
+    #[test]
+    fn stars_get_unused_names_from_their_column_then_its_neighbours() {
+        let t = names_table();
+        let col = |c: &str| Some(c.to_owned());
+        let columns = [
+            col("G V"),
+            col("G V"),
+            col("G V"),
+            col("G V"),
+            col("S BH"),
+            col("S BH"),
+            None,
+            col("M Ia"),
+        ];
+        let names = name_stars(&t, &columns, &mut GameRng::new(3));
+        // Two names in G V, then the next column's one, then nothing left
+        // (there is no column before G V).
+        let mut g = names[..3].to_vec();
+        g.sort();
+        assert_eq!(g, ["Alpha", "Beta", "Kappa"]);
+        assert_eq!(names[3], UNNAMED);
+        // Special columns, after BLANK, do not borrow.
+        assert_eq!(names[4], "Hole");
+        assert_eq!(names[5], UNNAMED);
+        assert_eq!(names[6], UNNAMED);
+        assert_eq!(names[7], UNNAMED);
+        assert_eq!(names, name_stars(&t, &columns, &mut GameRng::new(3)));
     }
 }

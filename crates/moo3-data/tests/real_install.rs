@@ -178,6 +178,17 @@ fn star_sheet_loads() {
     assert_eq!(s.moon_size.len(), 12);
     assert_eq!(s.k_sb, Fixed::parse_decimal("8.84").unwrap());
     assert_eq!(s.region_divisor, 505);
+    // Star names: a column per class, then BLANK and the special objects.
+    for c in ["G V", "M Ia", "BLANK", "S NS", "S BH"] {
+        assert!(s.names.column(c).is_some(), "{c}");
+    }
+    assert!(s.names.column("BLANK") < s.names.column("S BH"));
+    assert!(!s.names.rows.is_empty());
+    assert!(s
+        .names
+        .rows
+        .iter()
+        .all(|r| r.len() == s.names.columns.len()));
     eprintln!(
         "G2: {} K, V luminosity {}, mass {}..{}",
         s.spectral["G2"].temperature,
