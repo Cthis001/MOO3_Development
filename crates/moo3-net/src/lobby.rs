@@ -199,7 +199,8 @@ impl Lobby {
                 Seat::Open | Seat::Closed => continue,
                 Seat::Ai => (format!("AI {}", empires.len() + 1), Controller::Ai),
                 Seat::Person { client, name } => {
-                    people.push((*client, empires.len() as u8, address(*client)));
+                    // Empire 0 is the New Orions, so the players start at 1.
+                    people.push((*client, empires.len() as u8 + 1, address(*client)));
                     (name.clone(), Controller::Human)
                 }
             };
@@ -467,7 +468,7 @@ mod tests {
         assert_eq!(s.empires[2].race, 5);
         assert_eq!(
             s.people,
-            [(0, 0, "10.0.0.0".into()), (1, 1, "10.0.0.1".into())]
+            [(0, 1, "10.0.0.0".into()), (1, 2, "10.0.0.1".into())]
         );
         l.leave(1);
         assert_eq!(l.state.slots[1].seat, Seat::Open);

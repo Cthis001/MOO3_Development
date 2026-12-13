@@ -30,7 +30,7 @@ fn buffer(issuer: Issuer, turn: u32, commands: Vec<Command>) -> CommandBuffer {
 }
 
 fn human(n: u32) -> Issuer {
-    Issuer::Empire(EmpireId(n))
+    Issuer::Empire(EmpireId(n + 1))
 }
 
 #[test]
@@ -59,8 +59,8 @@ fn order_of_submission_does_not_matter() {
     let r2 = g2.advance(&[b, a]);
     assert_eq!(g1, g2);
     assert_eq!(r1, r2);
-    assert_eq!(g1.empires[0].name, "Terrans");
-    assert!(!g1.empires[1].alive);
+    assert_eq!(g1.empires[1].name, "Terrans");
+    assert!(!g1.empires[2].alive);
 }
 
 #[test]
@@ -79,7 +79,7 @@ fn commands_are_checked() {
             0,
             vec![
                 Command::SetController {
-                    empire: EmpireId(0),
+                    empire: EmpireId(1),
                     controller: Controller::Ai,
                 },
                 Command::SetName { name: "  ".into() },
@@ -113,9 +113,9 @@ fn commands_are_checked() {
         .iter()
         .any(|(i, c, r)| *i == human(1) && *c == Some(1) && matches!(r, Rejection::Invalid(_))));
     assert_eq!(r.applied.len(), 1);
-    assert_eq!(g.empires[1].name, "Psilon Research Collective");
+    assert_eq!(g.empires[2].name, "Psilon Research Collective");
     assert!(g.empires.iter().all(|e| e.alive));
-    assert_eq!(g.empires[0].controller, Controller::Human);
+    assert_eq!(g.empires[1].controller, Controller::Human);
 }
 
 #[test]
@@ -125,13 +125,13 @@ fn system_hands_a_dropped_player_to_the_ai() {
         Issuer::System,
         0,
         vec![Command::SetController {
-            empire: EmpireId(1),
+            empire: EmpireId(2),
             controller: Controller::Ai,
         }],
     );
     // From the next turn the AI decides for that empire.
     g.advance(&[drop]);
-    assert_eq!(g.empires[1].controller, Controller::Ai);
+    assert_eq!(g.empires[2].controller, Controller::Ai);
     let r = g.advance(&[buffer(human(1), 1, vec![Command::Resign])]);
     assert_eq!(r.rejected[0].reason, Rejection::IssuerIsAi);
 }
@@ -195,7 +195,7 @@ fn golden_hash_is_the_same_on_every_platform() {
     assert_eq!(h.full, GOLDEN);
 }
 
-const GOLDEN: u64 = 0xc1a3_859d_f35c_fcb3;
+const GOLDEN: u64 = 0x991d_3a55_6d02_1221;
 
 /// Two machines running the same game agree every turn; a change on one
 /// shows up as a divergence naming the part, the empire and the draws.
@@ -213,13 +213,13 @@ fn desync_is_caught_and_located() {
         assert_eq!(compare(ra.turn, &ra.hash, &rb.hash), None);
     }
     assert_eq!(history.turns().count(), 4);
-    b.empires[1].treasury += 1;
+    b.empires[2].treasury += 1;
     let d = compare(a.turn, &a.state_hash(), &b.state_hash()).unwrap();
     assert_eq!(d.parts, ["empires"]);
-    assert_eq!(d.empires, [1]);
+    assert_eq!(d.empires, [2]);
     assert_eq!(d.draws, None);
     // A different draw count alone is a desync.
-    b.empires[1].treasury -= 1;
+    b.empires[2].treasury -= 1;
     b.draws += 1;
     let d = compare(a.turn, &a.state_hash(), &b.state_hash()).unwrap();
     assert_eq!(d.parts, ["header"]);

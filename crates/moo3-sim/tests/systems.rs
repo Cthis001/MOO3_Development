@@ -212,8 +212,17 @@ fn homeworlds_placed_growing_producing_and_taxed() {
             .flat_map(|p| &p.body.regions)
             .fold(Fixed::ZERO, |a, r| a + r.population)
     };
-    let mut start = Vec::new();
-    for e in &s.empires {
+    // The players: the New Orions' race is not in the test rules, so they
+    // have no homeworld.
+    let mut start = vec![Fixed::ZERO];
+    assert!(s
+        .galaxy
+        .systems
+        .iter()
+        .flatten()
+        .flat_map(|y| &y.planets)
+        .all(|p| p.owner != Some(s.empires[0].id)));
+    for e in &s.empires[1..] {
         // TESTRACE starts Representative; its species likes Corporate,
         // Democracy and Republicanism.
         assert!([5, 6, 8].contains(&e.government), "{}", e.government);
@@ -238,7 +247,7 @@ fn homeworlds_placed_growing_producing_and_taxed() {
     }
     let races = s.races.clone().unwrap();
     let race = races.race(0).unwrap();
-    for e in &s.empires {
+    for e in &s.empires[1..] {
         let after = total(&s, e.id.0);
         assert!(after > start[e.id.0 as usize], "population grew");
         let sys = s.galaxy.systems[e.home.unwrap().0 as usize]
@@ -389,7 +398,7 @@ fn research_orders_move_sliders_and_funding() {
         .unwrap()
         .id
         .clone();
-    let me = s.empires[0].id;
+    let me = s.empires[1].id;
     let mut b = CommandBuffer::new(Issuer::Empire(me), s.turn);
     b.push(Command::SetSchoolSlider {
         school: school.clone(),
@@ -430,7 +439,7 @@ fn research_orders_move_sliders_and_funding() {
     assert!(mine
         .iter()
         .all(|r| matches!(r.reason, Rejection::Invalid(_))));
-    let e = &s.empires[0];
+    let e = &s.empires[1];
     assert_eq!(e.tech.schools[0].slider, 60);
     let f = rules
         .research
@@ -517,7 +526,7 @@ fn starting_ships_and_task_forces() {
         })
         .collect();
     let s = GameState::with_empires(5, &config, &setups);
-    let e = &s.empires[1];
+    let e = &s.empires[2];
     let names: Vec<_> = e.designs.iter().map(|d| d.name.as_str()).collect();
     assert_eq!(names, ["Colony", "Scout", "Guard"]);
     let ships: Vec<_> = s.fleets.ships.iter().filter(|x| x.owner == e.id).collect();
@@ -565,19 +574,19 @@ fn waypoint_orders_move_a_task_force() {
         })
         .collect();
     let mut s = GameState::with_empires(5, &config, &setups);
-    let home = s.empires[0].home.unwrap();
+    let home = s.empires[1].home.unwrap();
     let tf = s
         .fleets
         .task_forces
         .iter()
-        .find(|t| t.owner == s.empires[0].id)
+        .find(|t| t.owner == s.empires[1].id)
         .unwrap()
         .id;
     let theirs = s
         .fleets
         .task_forces
         .iter()
-        .find(|t| t.owner != s.empires[0].id)
+        .find(|t| t.owner != s.empires[1].id)
         .unwrap()
         .id;
     let next = s
@@ -592,7 +601,7 @@ fn waypoint_orders_move_a_task_force() {
         .unwrap();
     let rules = s.fleet_rules.clone().unwrap();
     let cost = moo3_sim::travel::leg_cost(&rules.travel, &s.galaxy, home, next).unwrap();
-    let mut b = CommandBuffer::new(Issuer::Empire(s.empires[0].id), 0);
+    let mut b = CommandBuffer::new(Issuer::Empire(s.empires[1].id), 0);
     b.push(Command::AddWaypoint {
         task_force: tf,
         star: Some(next),
@@ -656,8 +665,8 @@ fn a_colony_ship_settles_a_free_planet() {
         })
         .collect();
     let mut s = GameState::with_empires(5, &config, &setups);
-    let me = s.empires[0].id;
-    let home = s.empires[0].home.unwrap();
+    let me = s.empires[1].id;
+    let home = s.empires[1].home.unwrap();
     let orbit = s.galaxy.systems[home.0 as usize]
         .as_ref()
         .unwrap()
@@ -751,8 +760,8 @@ fn invasion_setup(
         })
         .collect();
     let mut s = GameState::with_empires(5, &fleet_config(), &setups);
-    let (me, them) = (s.empires[0].id, s.empires[1].id);
-    let target = s.empires[1].home.unwrap();
+    let (me, them) = (s.empires[1].id, s.empires[2].id);
+    let target = s.empires[2].home.unwrap();
     let orbit = s.galaxy.systems[target.0 as usize]
         .as_ref()
         .unwrap()
@@ -800,7 +809,7 @@ fn sides_order_battle_plans() {
         };
         let (mut s, tf, _, target, orbit) = invasion_setup(vec![unit; 12]);
         std::sync::Arc::make_mut(s.races.as_mut().unwrap()).ground = g.ground.clone();
-        let me = s.empires[0].id;
+        let me = s.empires[1].id;
         let mut b = CommandBuffer::new(Issuer::Empire(me), 0);
         b.push(Command::LandTroops {
             task_force: tf,
@@ -839,11 +848,11 @@ fn sides_order_battle_plans() {
 fn task_forces_bombard_planets() {
     use moo3_sim::{Command, CommandBuffer, Issuer};
     let (mut s, tf, _, target, orbit) = invasion_setup(Vec::new());
-    let me = s.empires[0].id;
-    for d in &mut s.empires[0].designs {
+    let me = s.empires[1].id;
+    for d in &mut s.empires[1].designs {
         d.bombard = moo3_core::Fixed::from_int(400);
     }
-    let home = s.empires[0].home.unwrap();
+    let home = s.empires[1].home.unwrap();
     let home_orbit = s.galaxy.systems[home.0 as usize]
         .as_ref()
         .unwrap()
@@ -896,7 +905,7 @@ fn troops_land_on_a_colony() {
     use moo3_sim::ground::Trooper;
     use moo3_sim::{Command, CommandBuffer, Issuer};
     let (mut s, tf, empty, target, orbit) = invasion_setup(vec![Trooper::default(); 3]);
-    let (me, them) = (s.empires[0].id, s.empires[1].id);
+    let (me, them) = (s.empires[1].id, s.empires[2].id);
     let land = |task_force, orbit| Command::LandTroops {
         task_force,
         star: target,
@@ -935,8 +944,8 @@ fn troops_board_and_garrison() {
     use moo3_sim::ground::Trooper;
     use moo3_sim::{Command, CommandBuffer, Issuer};
     let (mut s, tf, _, target, orbit) = invasion_setup(Vec::new());
-    let me = s.empires[0].id;
-    let home = s.empires[0].home.unwrap();
+    let me = s.empires[1].id;
+    let home = s.empires[1].home.unwrap();
     let home_orbit = s.galaxy.systems[home.0 as usize]
         .as_ref()
         .unwrap()
@@ -946,19 +955,19 @@ fn troops_board_and_garrison() {
         .unwrap()
         .orbit;
     s.fleets.task_forces[tf.0 as usize].troops.clear();
-    for d in &mut s.empires[0].designs {
+    for d in &mut s.empires[1].designs {
         d.troop_capacity = 2;
     }
     let room = s
         .fleets
-        .troop_capacity(tf.0 as usize, &s.empires[0].designs);
+        .troop_capacity(tf.0 as usize, &s.empires[1].designs);
     assert!(room >= 2);
     let waiting = Trooper {
         regroup: 3,
         ..Default::default()
     };
-    s.empires[0].troop_pool = vec![Some(Trooper::default()); 4];
-    s.empires[0].troop_pool.push(Some(waiting));
+    s.empires[1].troop_pool = vec![Some(Trooper::default()); 4];
+    s.empires[1].troop_pool.push(Some(waiting));
     let mut b = CommandBuffer::new(Issuer::Empire(me), 0);
     b.push(Command::LoadTroops {
         task_force: tf,
@@ -1000,13 +1009,13 @@ fn troops_board_and_garrison() {
     assert_eq!(planet.troops.len(), 1);
     assert_eq!(planet.troops[0].units.len(), 2);
     assert!(s.ground.sieges.is_empty(), "our own colony");
-    let pool = &s.empires[0].troop_pool;
+    let pool = &s.empires[1].troop_pool;
     assert!(pool[..4].iter().all(Option::is_none));
     assert_eq!(pool[4].unwrap().regroup, 2, "one turn closer");
     // The task force has room for `room` units in all.
     let free = (room - 2) as u32;
-    let base = s.empires[0].troop_pool.len() as u32;
-    s.empires[0]
+    let base = s.empires[1].troop_pool.len() as u32;
+    s.empires[1]
         .troop_pool
         .extend(vec![Some(Trooper::default()); free as usize + 1]);
     let mut b = CommandBuffer::new(Issuer::Empire(me), 1);
@@ -1046,7 +1055,7 @@ fn real_invasion_in_the_turn() {
         };
         let (mut s, tf, _, target, orbit) = invasion_setup(vec![elite; 40]);
         std::sync::Arc::make_mut(s.races.as_mut().unwrap()).ground = g.ground.clone();
-        let me = s.empires[0].id;
+        let me = s.empires[1].id;
         let mut b = CommandBuffer::new(Issuer::Empire(me), 0);
         b.push(Command::LandTroops {
             task_force: tf,
@@ -1165,8 +1174,8 @@ fn a_planet_builds_ordered_ships() {
         })
         .collect();
     let mut s = GameState::with_empires(5, &config, &setups);
-    let me = s.empires[0].id;
-    let home = s.empires[0].home.unwrap();
+    let me = s.empires[1].id;
+    let home = s.empires[1].home.unwrap();
     let orbit = s.galaxy.systems[home.0 as usize]
         .as_ref()
         .unwrap()
@@ -1252,8 +1261,8 @@ fn real_recruits_join_the_pool() {
         race: 0,
     }];
     let mut s = GameState::with_empires(7, &config, &setups);
-    let me = s.empires[0].id;
-    let home = s.empires[0].home.unwrap();
+    let me = s.empires[1].id;
+    let home = s.empires[1].home.unwrap();
     let orbit = s.galaxy.systems[home.0 as usize]
         .as_ref()
         .unwrap()
@@ -1294,7 +1303,7 @@ fn real_recruits_join_the_pool() {
         s.advance_turn();
     }
     assert!(queue(&s).is_empty(), "the queue never finished");
-    let pool: Vec<_> = s.empires[0].troop_pool.iter().flatten().collect();
+    let pool: Vec<_> = s.empires[1].troop_pool.iter().flatten().collect();
     assert_eq!(pool.len(), 3);
     assert!(pool
         .iter()
@@ -1314,9 +1323,9 @@ fn design_orders() {
         race: 0,
     }];
     let mut s = GameState::with_empires(5, &config, &setups);
-    let me = s.empires[0].id;
-    let n = s.empires[0].designs.len();
-    let home = s.empires[0].home.unwrap();
+    let me = s.empires[1].id;
+    let n = s.empires[1].designs.len();
+    let home = s.empires[1].home.unwrap();
     let orbit = s.galaxy.systems[home.0 as usize]
         .as_ref()
         .unwrap()
@@ -1346,9 +1355,9 @@ fn design_orders() {
     let report = s.advance(&[b]);
     let bad: Vec<_> = report.rejected.iter().map(|r| r.command).collect();
     assert_eq!(bad, [Some(0), Some(2), Some(3)]);
-    assert_eq!(s.empires[0].designs.len(), n);
-    assert!(s.empires[0].designs[0].deleted);
-    assert!(!s.empires[0].designs[1].deleted);
+    assert_eq!(s.empires[1].designs.len(), n);
+    assert!(s.empires[1].designs[0].deleted);
+    assert!(!s.empires[1].designs[1].deleted);
 }
 
 /// A shipped design sent as an order joins the empire's designs with the
@@ -1370,12 +1379,12 @@ fn real_design_order() {
         race: 0,
     }];
     let mut s = GameState::with_empires(5, &fleet_config(), &setups);
-    let me = s.empires[0].id;
-    let n = s.empires[0].designs.len();
+    let me = s.empires[1].id;
+    let n = s.empires[1].designs.len();
     let mut b = CommandBuffer::new(Issuer::Empire(me), 0);
     b.push(Command::AddDesign { data });
     assert!(s.advance(&[b]).rejected.is_empty());
-    let d = &s.empires[0].designs[n];
+    let d = &s.empires[1].designs[n];
     assert_eq!(d.name, "Colony Ship");
     assert_eq!((d.mission, d.colony_pods), (8, 1));
     assert_eq!(d.cost, moo3_core::Fixed::from_int(925));
@@ -1398,9 +1407,9 @@ fn task_forces_explore_what_they_reach() {
         })
         .collect();
     let mut s = GameState::with_empires(5, &config, &setups);
-    let me = s.empires[0].id;
-    let them = s.empires[1].id;
-    let home = s.empires[0].home.unwrap();
+    let me = s.empires[1].id;
+    let them = s.empires[2].id;
+    let home = s.empires[1].home.unwrap();
     assert!(s.fog.is_explored(me, home));
     assert!(!s.fog.is_explored(them, home));
     let system = s.galaxy.systems[home.0 as usize].as_ref().unwrap();
@@ -1468,7 +1477,7 @@ fn task_forces_explore_what_they_reach() {
     assert!(s.fog.is_explored(me, next));
     assert!(!s.fog.is_explored(them, next));
     // Both ends of the lane are now explored.
-    assert_ne!(s.fog.lanes[lane][1] & 1, 0);
+    assert_ne!(s.fog.lanes[lane][1] & 2, 0);
     if let Some(system) = &s.galaxy.systems[next.0 as usize] {
         for p in &system.planets {
             assert!(moo3_sim::fog::scan(p, me) >= Scan::Surface);
@@ -1499,8 +1508,8 @@ fn empires_hire_entourage_leaders() {
     s.advance_turn();
     // Every empire gets a ruler and a plain leader in its first turn, and
     // keeps them.
-    let rulers: Vec<_> = s.empires.iter().map(|e| e.ruler.unwrap()).collect();
-    for (e, r) in s.empires.iter().zip(&rulers) {
+    let rulers: Vec<_> = s.empires[1..].iter().map(|e| e.ruler.unwrap()).collect();
+    for (e, r) in s.empires[1..].iter().zip(&rulers) {
         assert!((5..=100).contains(&r.luck));
         assert!(usize::from(r.kind) < 9 && usize::from(r.style) < 7);
         assert_eq!(e.deputy.unwrap().luck, 50);
@@ -1522,11 +1531,11 @@ fn empires_hire_entourage_leaders() {
         }
     }
     assert!(seen > 0, "nobody hired a leader in 40 turns");
-    let now: Vec<_> = s.empires.iter().map(|e| e.ruler.unwrap()).collect();
+    let now: Vec<_> = s.empires[1..].iter().map(|e| e.ruler.unwrap()).collect();
     assert_eq!(now, rulers);
     // Each leader is hired at most once per empire.
     for bits in &s.hired.0 {
-        assert_eq!(bits & !0b11, 0);
+        assert_eq!(bits & !0b111, 0);
     }
 }
 
@@ -1652,10 +1661,10 @@ fn ships_that_meet_fight() {
         },
     };
     let ids: Vec<_> = s.empires.iter().map(|e| e.id).collect();
-    s.empires[0].designs.push(design(1, 30));
-    s.empires[1].designs.push(design(4, 100));
+    s.empires[1].designs.push(design(1, 30));
+    s.empires[2].designs.push(design(4, 100));
     let star = StarId(s.galaxy.stars.len() as u32 - 1);
-    for &owner in &[ids[0], ids[0], ids[1]] {
+    for &owner in &[ids[1], ids[1], ids[2]] {
         let e = s.empire(owner).unwrap();
         let d = (e.designs.len() - 1) as u16;
         let id = ShipId(s.fleets.ships.len() as u32);
@@ -1683,8 +1692,8 @@ fn ships_that_meet_fight() {
     moo3_sim::diplomacy::establish(
         &mut s.diplomacy,
         &Default::default(),
-        &party(ids[0]),
         &party(ids[1]),
+        &party(ids[2]),
         1,
     );
     let before = s.fleets.ships.iter().filter(|x| !x.gone).count();
@@ -1695,11 +1704,11 @@ fn ships_that_meet_fight() {
         .collect();
     // Four guns and 100 hull against two ships with one gun and 30 hull
     // each: empire 0 loses both.
-    assert_eq!(left, vec![(ids[0], true), (ids[0], true), (ids[1], false)]);
+    assert_eq!(left, vec![(ids[1], true), (ids[1], true), (ids[2], false)]);
     // 60 hull points lost: 0.6, rounded, at least 1.
-    let r = s.diplomacy.relation(ids[0], ids[1]).unwrap();
-    assert_eq!(r.side(ids[0]).unwrap().losses.troops, 1);
-    assert_eq!(r.side(ids[1]).unwrap().losses.troops, 0);
+    let r = s.diplomacy.relation(ids[1], ids[2]).unwrap();
+    assert_eq!(r.side(ids[1]).unwrap().losses.troops, 1);
+    assert_eq!(r.side(ids[2]).unwrap().losses.troops, 0);
 }
 
 /// Every unit type's technology is in the shipped tech tree, and the AI's
@@ -1844,11 +1853,11 @@ fn real_empires_meet() {
         .collect();
     let mut s = GameState::with_empires(5, &fleet_config(), &setups);
     std::sync::Arc::make_mut(s.races.as_mut().unwrap()).diplomacy = d.clone();
-    let (me, them) = (s.empires[0].id, s.empires[1].id);
+    let (me, them) = (s.empires[1].id, s.empires[2].id);
     s.advance_turn();
     assert!(s.diplomacy.relation(me, them).is_none(), "too far apart");
     // Give the second empire a planet next to the first's home.
-    let home = s.empires[0].home.unwrap();
+    let home = s.empires[1].home.unwrap();
     let next = s
         .galaxy
         .lanes
@@ -1940,7 +1949,7 @@ fn real_empires_meet() {
     let mut paid = Vec::new();
     for _ in 0..3 {
         s.advance_turn();
-        paid.push(s.empires[0].trade_income);
+        paid.push(s.empires[1].trade_income);
     }
     let r = s.diplomacy.relation(me, them).unwrap();
     assert_eq!(r.stance, Stance::Treaty, "trade alone");
@@ -1979,7 +1988,7 @@ fn real_empires_meet() {
     assert!(s.diplomacy.hostile(me, them));
 
     // The other empire, now a computer player, answers peace offers.
-    s.empires[1].controller = Controller::Ai;
+    s.empires[2].controller = Controller::Ai;
     let mut answers = Vec::new();
     for _ in 0..12 {
         let mut b = CommandBuffer::new(Issuer::Empire(me), s.turn);
@@ -2045,14 +2054,14 @@ fn real_senate() {
         races.diplomacy = g.diplomacy.clone();
         races.senate = g.senate.clone();
     }
-    let (a, b) = (s.empires[0].id, s.empires[1].id);
+    let (a, b) = (s.empires[1].id, s.empires[2].id);
     assert_eq!(s.senate.seat(a), seat::MEMBER);
     assert!(s.diplomacy.relation(a, b).is_some(), "members meet at once");
-    let before = s.empires[0].treasury;
+    let before = s.empires[1].treasury;
     s.advance_turn();
     assert!(s.senate.votes[0] > 0);
     // Two seats: 2 squared AU each, less what the turn spent otherwise.
-    assert!(s.empires[0].treasury >= before);
+    assert!(s.empires[1].treasury >= before);
     // A condemnation, seconded and carried.
     let order = |turn, who, c| CommandBuffer {
         issuer: Issuer::Empire(who),
@@ -2135,7 +2144,7 @@ fn real_spies() {
         let races = std::sync::Arc::make_mut(s.races.as_mut().unwrap());
         races.spies = g.spies.clone();
     }
-    let (a, b) = (s.empires[0].id, s.empires[1].id);
+    let (a, b) = (s.empires[1].id, s.empires[2].id);
     let order_of = |turn, who, c| CommandBuffer {
         issuer: Issuer::Empire(who),
         turn,
@@ -2143,11 +2152,11 @@ fn real_spies() {
     };
     let t = s.turn;
     s.advance(&[order_of(t, a, Command::IntelligenceBudget { amount: 300 })]);
-    assert!(!s.spies.offices[0].queue.is_empty(), "recruits in training");
+    assert!(!s.spies.offices[1].queue.is_empty(), "recruits in training");
     for _ in 0..8 {
         s.advance_turn();
     }
-    let slot = s.spies.offices[0]
+    let slot = s.spies.offices[1]
         .spies
         .iter()
         .position(Option::is_some)
@@ -2161,7 +2170,7 @@ fn real_spies() {
             target: b,
         },
     )]);
-    if let Some(spy) = &s.spies.offices[0].spies[usize::from(slot)] {
+    if let Some(spy) = &s.spies.offices[1].spies[usize::from(slot)] {
         assert_eq!(spy.order, order::NONE);
         assert!(spy.status != status::BENCH || spy.target == Some(b));
     }
@@ -2252,7 +2261,7 @@ fn expeditions() {
             phases: [[0, 0, 4]; 3],
         };
     }
-    let me = s.empires[0].id;
+    let me = s.empires[1].id;
     let tf = s
         .fleets
         .task_forces
@@ -2346,7 +2355,9 @@ fn an_empire_without_planets_dies_and_the_last_one_wins() {
     s.advance_turn();
     assert!(s.empires.iter().all(|e| e.alive), "both have planets");
     assert!(!s.victory.over());
-    let loser = s.empires[1].id;
+    // The New Orions count until they go too.
+    s.empires[0].alive = false;
+    let loser = s.empires[2].id;
     s.antarans.claimed[2] = true;
     s.antarans.holders[2] = vec![loser];
     for p in s
@@ -2361,16 +2372,81 @@ fn an_empire_without_planets_dies_and_the_last_one_wins() {
     }
     let turn = s.turn;
     s.advance_turn();
-    assert!(!s.empires[1].alive);
-    assert_eq!(s.victory.deaths.len(), 1);
-    assert_eq!(s.victory.deaths[0].reason, reason::NO_PLANETS);
+    assert!(!s.empires[2].alive);
+    assert_eq!(s.victory.deaths.len(), 2);
+    assert_eq!(s.victory.deaths[0].reason, reason::RESIGNED);
+    assert_eq!(s.victory.deaths[1].reason, reason::NO_PLANETS);
     assert!(!s.antarans.claimed[2] && s.antarans.holders[2].is_empty());
     let won = s.victory.outcome.unwrap();
     assert_eq!(
         (won.winner, won.kind, won.turn),
-        (Some(s.empires[0].id), kind::CONQUEST, turn)
+        (Some(s.empires[1].id), kind::CONQUEST, turn)
     );
     // Later turns record nothing new.
     s.advance_turn();
-    assert_eq!(s.victory.deaths.len(), 1);
+    assert_eq!(s.victory.deaths.len(), 2);
+}
+
+/// The New Orions are empire 0 in a real game: at Orion on an Elder
+/// homeworld, in seat 2 with the presidency, knowing the Antaran
+/// technologies; the players follow from 1.
+#[test]
+fn real_new_orions() {
+    use moo3_sim::senate::seat;
+    use moo3_sim::{Controller, EmpireSetup, GalaxyConfig, GameState, RaceRules};
+    let Some(install) = moo3_data::Install::from_env() else {
+        eprintln!("skipped: set MOO3_INSTALL_DIR to a Master of Orion 3 install to run");
+        return;
+    };
+    let g = install.unwrap().rules().unwrap().game_rules().unwrap();
+    let config = GalaxyConfig {
+        star_count: 60,
+        systems: Some(std::sync::Arc::new(g.stars.clone())),
+        races: Some(RaceRules::new(&g, 2)),
+        ..GalaxyConfig::default()
+    };
+    let setups: Vec<_> = (0..3)
+        .map(|i| EmpireSetup {
+            name: format!("E{i}"),
+            controller: Controller::Ai,
+            start: Default::default(),
+            race: i,
+        })
+        .collect();
+    let mut s = GameState::with_empires(8, &config, &setups);
+    assert_eq!(s.empires.len(), 4);
+    let orions = &s.empires[0];
+    assert_eq!(orions.id, moo3_sim::empire::NEW_ORIONS);
+    assert_eq!(orions.name, "New Orions");
+    assert_eq!(orions.home, s.galaxy.orion);
+    assert_eq!(s.empires[1].name, "E0");
+    let home = s.galaxy.systems[orions.home.unwrap().0 as usize]
+        .as_ref()
+        .unwrap();
+    assert_eq!(
+        home.planets
+            .iter()
+            .filter(|p| p.owner == Some(orions.id))
+            .count(),
+        1,
+        "an Elder homeworld at Orion"
+    );
+    assert_eq!(s.senate.seat(orions.id), seat::ORION);
+    assert_eq!(s.senate.president, Some(orions.id));
+    let rules = s.races.clone().unwrap();
+    let r = &rules.research;
+    for k in 0..moo3_sim::antarans::ARTIFACTS {
+        let id = moo3_sim::antarans::tech_id(k);
+        let i = r.applications.iter().position(|a| a.id == id).unwrap();
+        let p = orions.tech.apps[i].project.unwrap();
+        assert_eq!(p.state, moo3_sim::projects::state::COMPLETE, "{id}");
+        let theirs = s.empires[1].tech.apps[i].project;
+        assert!(theirs.map_or(true, |p| p.state != moo3_sim::projects::state::COMPLETE));
+    }
+    // The New Orions' seat votes from the first turn; the presidency is
+    // no win for them.
+    s.advance_turn();
+    assert!(s.senate.votes[0] > 0);
+    assert!(s.empires[0].alive);
+    assert!(!s.victory.over());
 }

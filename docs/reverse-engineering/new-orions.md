@@ -1,13 +1,13 @@
-# The New Orions and the Guardian (pass 55, first look)
+# The New Orions and the Guardian (passes 55 and 57)
 
-Plan item 5.6. Nothing here is ported yet; this records what galaxy
-creation does for them and what a port needs.
+Plan item 5.6. Pass 55 recorded what galaxy creation does for them; pass
+57 made the New Orions the port's empire 0 (see "In the port" below).
+The Guardian is not ported.
 
 ## The New Orions are empire 0
 
 The original's empire slot 0 is the New Orions, a full `tEmpire`. Player
-empires start at slot 1, which is why the port's empire `e` is the
-original's slot `e + 1` (see `projects::trees`). What slot 0 gets:
+empires start at slot 1. What slot 0 gets:
 
 * Seat 2 in the Orion Senate and the presidency at start, and their own
   `VoteParams` row (`senate.md`).
@@ -51,11 +51,37 @@ Settling a planet a Guardian guards fails (`ColonyFailedGuardianPlanet`,
 (`0x588ed0`) and the Guardian system defense ships (`0x525970`) are the
 combat side.
 
-## What a port needs
+## Game creation order (`0x4c62d0`)
 
-* An empire 0 that is no player's: ids shift by one, or the New Orions sit
-  in the empire list under another id with a marker. Their home is the
-  Orion star (`Galaxy::orion`).
-* Planet specials (`tSpecAntaranX`, `tSpecGuardian`), for the artifacts
-  on planets and the Guardian.
-* Their military AI and the smackdown, with the rest of the AI (5.8).
+1. `Elder Civilizations`: `0x4adaf0(0, 3, 0x13, 0, ...)` makes empire 0,
+   species 19 race 0, named from `RACENORI`.
+2. The players: the lobby's, or for a quick start `0x63fec0` fills slots
+   `32 - n` to 31 with random races.
+3. Every slot's tech tree (`0x55a610(0x20)`, then each empire's fields
+   and projects).
+4. The galaxy (`0x405260`): empire 0's homeworld at Orion through the same
+   path as a player's (`0x406180`, `0x4106b0`, `0x4116c0`, `0x4062d0`),
+   the system named `Orion`; then seat 2 (`0x5c0ed0(0, 2)`) and
+   `0x40a780`; then the players' seats (a member when the start is inner,
+   by the race's `+5` byte or a coin when it is either) and homes.
+5. Each empire's start (`+0x128`, `+0x7c`), the senate (`0x5c1000`, which
+   also makes empire 0 president), the power snapshot.
+
+## In the port (pass 57)
+
+* `GameState::with_empires` puts the New Orions at id 0 (`NEW_ORIONS`)
+  whenever the game has players; the players follow from 1 in setup
+  order. They are AI-controlled, named "New Orions", race `ELDER_RACE`
+  (looked up by species 19, race 0), with home `Galaxy::orion`, so their
+  Elder homeworld is placed like any other.
+* Seat 2 and the presidency (`Senate::seat_new_orions`), voting with their
+  own `VoteParams`; lifting a reduction brings them back to seat 2. Their
+  presidency is no diplomatic win.
+* `0x40a780`'s technologies: the five Antaran technologies and then every
+  project they have are known at once (`projects::know`). Knowing them is
+  no Antaran win: the original checks when a technology is learned.
+* Multiplayer: lobby and soak seats map client `c` to empire `c + 1`.
+
+Not yet: their Antaran field levels (`rng[DAT_8f1414, DAT_8f1410 + 1]`),
+their eleven designs, reserves and smackdown, their AI (5.8), and the
+Guardian with the planet specials (`tSpecAntaranX`, `tSpecGuardian`).

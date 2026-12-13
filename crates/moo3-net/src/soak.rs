@@ -14,8 +14,9 @@ pub struct Soak {
     pub seed: u64,
     pub config: GalaxyConfig,
     pub empires: Vec<EmpireSetup>,
-    /// People, each on its own machine: empires `0..people` (the host is
-    /// empire 0). Their empires are made human; the rest stay as given.
+    /// People, each on its own machine: the first `people` setups, which
+    /// are empires `1..=people` (0 is the New Orions; the host is empire
+    /// 1). Their empires are made human; the rest stay as given.
     pub people: u8,
     pub turns: u32,
     /// For testing the check itself: the client playing this empire
@@ -52,8 +53,9 @@ impl Soak {
                 thread::spawn(move || -> Result<u64, TurnError> {
                     let mut c = Connection::connect(addr)?;
                     // Clients connect in any order; each plays the empire
-                    // numbered like the client id the host gave it.
-                    let empire = c.hello(&versions(), "soak")?;
+                    // after the client id the host gave it (the host,
+                    // client 0, plays empire 1).
+                    let empire = c.hello(&versions(), "soak")? + 1;
                     let mut state = soak.start();
                     let mut seed = 0x9e37_79b9_7f4a_7c15 ^ u64::from(empire);
                     for _ in 0..soak.turns {
@@ -69,16 +71,19 @@ impl Soak {
             .collect();
         let mut seats = Vec::new();
         for _ in 1..self.people.max(1) {
-            let (conn, empire, _) = host.accept()?;
-            seats.push(Seat { conn, empire });
+            let (conn, client, _) = host.accept()?;
+            seats.push(Seat {
+                conn,
+                empire: client + 1,
+            });
         }
         seats.sort_by_key(|s| s.empire);
         let mut state = self.start();
         let mut seed = 0x9e37_79b9_7f4a_7c15;
         let mut result = Ok(());
         for _ in 0..self.turns {
-            let mine = orders(&state, 0, &mut seed);
-            if let Err(e) = host_turn(&mut state, Some(0), Some(mine), &mut seats) {
+            let mine = orders(&state, 1, &mut seed);
+            if let Err(e) = host_turn(&mut state, Some(1), Some(mine), &mut seats) {
                 result = Err(e);
                 break;
             }

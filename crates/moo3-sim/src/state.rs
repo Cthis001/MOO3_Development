@@ -9,7 +9,7 @@ use moo3_core::{stable_hash, EmpireId, Fixed, GameRng, StableHash, StateHasher};
 
 use crate::ai;
 use crate::command::{Command, CommandBuffer, Issuer};
-use crate::empire::{Controller, Empire, EmpireSetup, MAX_EMPIRES, MAX_NAME_CHARS};
+use crate::empire::{Controller, Empire, EmpireSetup, MAX_NAME_CHARS, MAX_PLAYERS, NEW_ORIONS};
 use crate::galaxy::{Galaxy, GalaxyConfig};
 use crate::government::TaxRates;
 use crate::homeworld::RaceRules;
@@ -184,25 +184,46 @@ impl GameState {
         Self::with_empires(seed, config, &[])
     }
 
-    /// A new game. Empires get ids in slot order; more than
-    /// [`MAX_EMPIRES`] are ignored.
+    /// A new game. With any players, the New Orions are empire 0 (the
+    /// original's slot 0, made by `0x4c62d0` and housed at Orion by
+    /// `0x405260`) and the players follow from id 1 in order; more than
+    /// [`MAX_PLAYERS`] are ignored.
     pub fn with_empires(seed: u64, config: &GalaxyConfig, empires: &[EmpireSetup]) -> Self {
         let first_draw = moo3_core::rng::draws();
         let mut rng = GameRng::stream(seed, &[0, streams::GALAXY]);
         let mut galaxy = Galaxy::generate(config, &mut rng);
-        let setups = &empires[..empires.len().min(MAX_EMPIRES)];
+        let setups = &empires[..empires.len().min(MAX_PLAYERS)];
         let prefs: Vec<_> = setups.iter().map(|e| e.start).collect();
         let mut start_rng = GameRng::stream(seed, &[0, streams::GALAXY, 2]);
         let starts = crate::start::place(&galaxy, &prefs, &config.start, &mut start_rng);
-        let empires: Vec<Empire> = setups
+        // Slot 0 first: the New Orions, at Orion.
+        let elder = EmpireSetup {
+            name: "New Orions".into(),
+            controller: Controller::Ai,
+            start: Default::default(),
+            race: crate::empire::ELDER_RACE,
+        };
+        let all: Vec<(&EmpireSetup, Option<moo3_core::StarId>)> = if setups.is_empty() {
+            Vec::new()
+        } else {
+            std::iter::once((&elder, starts.orion))
+                .chain(
+                    setups
+                        .iter()
+                        .enumerate()
+                        .map(|(i, e)| (e, starts.homes.get(i).copied().flatten())),
+                )
+                .collect()
+        };
+        let empires: Vec<Empire> = all
             .iter()
             .enumerate()
-            .map(|(i, e)| Empire {
+            .map(|(i, &(e, home))| Empire {
                 id: EmpireId(i as u32),
                 name: e.name.clone(),
                 controller: e.controller,
                 alive: true,
-                home: starts.homes.get(i).copied().flatten(),
+                home,
                 race: e.race,
                 government: 0,
                 taxes: TaxRates::default(),
@@ -262,6 +283,23 @@ impl GameState {
             for (e, tree) in empires.iter_mut().zip(trees) {
                 e.tech = crate::research::Research::with_tree(&races.research, tree, &mut rng);
             }
+            // The New Orions know the Antaran technologies and every other
+            // project they have (`0x40a780`).
+            if let Some(e) = empires.first_mut().filter(|e| e.id == NEW_ORIONS) {
+                let r = &races.research;
+                for k in 0..crate::antarans::ARTIFACTS {
+                    let id = crate::antarans::tech_id(k);
+                    if let Some(i) = r.applications.iter().position(|a| a.id == id) {
+                        crate::projects::know(r, &mut e.tech, i, &mut rng);
+                    }
+                }
+                let made: Vec<usize> = (0..e.tech.apps.len())
+                    .filter(|&i| e.tech.apps[i].project.is_some())
+                    .collect();
+                for i in made {
+                    crate::projects::know(r, &mut e.tech, i, &mut rng);
+                }
+            }
         }
         galaxy.orion = starts.orion;
         galaxy.antaran_x = starts.antaran_x;
@@ -285,12 +323,20 @@ impl GameState {
         // home system.
         let mut fog = crate::fog::Fog::new(&galaxy);
         fog.claim_owned(&mut galaxy);
-        let senate = crate::senate::Senate::new(
+        // Players' seats follow their starting positions (setup order).
+        let mut senate = crate::senate::Senate::new(
             empires
                 .iter()
-                .filter(|e| starts.members.get(e.id.0 as usize) == Some(&true))
+                .filter(|e| {
+                    (e.id.0 as usize)
+                        .checked_sub(1)
+                        .is_some_and(|i| starts.members.get(i) == Some(&true))
+                })
                 .map(|e| e.id),
         );
+        if !empires.is_empty() {
+            senate.seat_new_orions();
+        }
         let mut state = Self {
             seed,
             turn: 0,
@@ -649,7 +695,9 @@ impl GameState {
         let winners: Vec<EmpireId> = self
             .empires
             .iter()
-            .filter(|e| e.alive)
+            // The New Orions start knowing them; the original checks when a
+            // technology is learned, so they never win this way.
+            .filter(|e| e.alive && e.id != NEW_ORIONS)
             .filter(|e| {
                 apps.iter().all(|a| {
                     a.and_then(|i| e.tech.apps.get(i))
@@ -685,8 +733,8 @@ impl GameState {
             }
         }
         // Without race rules no homeworlds are made, so nobody can lose
-        // them.
-        let has_homeworlds = self.races.is_some();
+        // them; nor can an empire whose race the rules lack.
+        let has_homeworld = |race: u8| self.races.as_ref().is_some_and(|r| r.race(race).is_some());
         let recorded: Vec<EmpireId> = self.victory.deaths.iter().map(|d| d.empire).collect();
         for i in 0..self.empires.len() {
             let e = &self.empires[i];
@@ -695,7 +743,7 @@ impl GameState {
                     continue;
                 }
                 crate::victory::reason::RESIGNED
-            } else if !owners[i] && has_homeworlds {
+            } else if !owners[i] && has_homeworld(e.race) {
                 crate::victory::reason::NO_PLANETS
             } else {
                 continue;
@@ -854,7 +902,7 @@ impl GameState {
         );
         // `0x5c34c0`: a president other than the New Orions wins.
         if electing && !self.senate.election {
-            if let Some(p) = self.senate.president {
+            if let Some(p) = self.senate.president.filter(|&p| p != NEW_ORIONS) {
                 self.victory
                     .win(Some(p), crate::victory::kind::DIPLOMATIC, self.turn);
             }
