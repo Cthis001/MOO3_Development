@@ -280,6 +280,22 @@ passes the designer's checks. Adding parts by hand (the WEAPONS, ENGINES,
 DEFENSE and SPECIALS panels), the counts, the name box, the Stealth
 option and the CURRENT DESIGNS tab are not wired.
 
+## Planets screen
+
+`Planets_Screen` lists the planets in `plsDSRct`. Under it, four drop-down
+menus (`plsSorRP` PRIMARY, `plsSorRS` SECONDARY, `plsSorRV` VIEW BY,
+`plsShowR` DETAILS, all `None` in the layout), eight filter check boxes
+(`SMVALBTN`: Revolt, Unrest, Uncontrolled, Owned Planets, No Enemy
+Presence, Within Borders, Similar Environment, Blockaded) and three
+orders (Send Colony Ship, Send Outpost Ship, Set Migration). Their menus'
+entries and handlers are not traced.
+
+The port's PRIMARY and SECONDARY boxes step through its own sorts (none,
+planet name A to Z, then population, food, minerals, industry and unrest,
+largest first), and a click on a planet's line closes the screen with its
+star picked on the map, so the system panel shows it. VIEW BY, DETAILS,
+the filters and the orders are not wired.
+
 ## Not done
 
 * What the rect's other own fields, the transform's three `u16` and most
