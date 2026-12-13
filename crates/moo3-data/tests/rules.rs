@@ -190,6 +190,11 @@ fn typed_rules() {
     assert!(!g.modifier_scale.higher_is_better("FixCost"));
     assert!(!g.modifier_scale.higher_is_better("FixNote"));
     assert!(g.modifier_scale.higher_is_better("Unlisted"));
+    assert_eq!(
+        g.modifier_scale.scale("FixCost"),
+        Some(('-', moo3_core::Fixed::from_int(20)))
+    );
+    assert_eq!(g.modifier_scale.scale("Unlisted"), None);
 
     let start = &g.starting_ships;
     assert_eq!(start.designs.len(), 4);

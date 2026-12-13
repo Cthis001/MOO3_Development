@@ -307,6 +307,10 @@ fn government_tables_load() {
     let g = install.rules().unwrap().game_rules().unwrap();
     assert!(g.modifier_scale.higher_is_better("ReseaEff"));
     assert!(!g.modifier_scale.higher_is_better("Cost"));
+    assert_eq!(
+        g.modifier_scale.scale("Employee"),
+        Some(('+', moo3_core::Fixed::from_int(100)))
+    );
 
     let start = &g.starting_ships;
     assert_eq!(start.designs.len(), 18);

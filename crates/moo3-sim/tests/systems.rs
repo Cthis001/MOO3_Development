@@ -4146,3 +4146,80 @@ fn real_buildings_are_ordered_and_built() {
         before + 1
     );
 }
+
+/// Pass 93: the planet governors of computer empires choose buildings as
+/// well as areas, and the orders go through.
+#[test]
+fn real_computer_empires_order_buildings() {
+    use moo3_sim::{
+        Command, Controller, EmpireSetup, FleetRules, GalaxyConfig, GameState, RaceRules,
+    };
+    let Some(install) = moo3_data::Install::from_env() else {
+        eprintln!("skipped: set MOO3_INSTALL_DIR to a Master of Orion 3 install to run");
+        return;
+    };
+    let install = install.unwrap();
+    let g = install.rules().unwrap().game_rules().unwrap();
+    let designs = install.ship_designs().unwrap();
+    let config = GalaxyConfig {
+        star_count: 40,
+        systems: Some(std::sync::Arc::new(g.stars.clone())),
+        races: Some(RaceRules::new(&g, 2)),
+        fleet: Some(std::sync::Arc::new(FleetRules::new(&g, &designs))),
+        ..GalaxyConfig::default()
+    };
+    let setups: Vec<_> = (0..4)
+        .map(|i| EmpireSetup {
+            name: format!("E{i}"),
+            controller: Controller::Ai,
+            start: moo3_sim::StartPreference::Inner,
+            race: i,
+        })
+        .collect();
+    let mut s = GameState::with_empires(17, &config, &setups);
+    let start: usize = s
+        .galaxy
+        .systems
+        .iter()
+        .flatten()
+        .flat_map(|sys| &sys.planets)
+        .map(|p| {
+            p.body
+                .regions
+                .iter()
+                .map(|r| r.buildings.len() + r.area_buildings.iter().map(Vec::len).sum::<usize>())
+                .sum::<usize>()
+                + p.buildings.len()
+        })
+        .sum();
+    let (mut areas, mut buildings) = (0, 0);
+    for _ in 0..40 {
+        let r = s.advance(&[]);
+        assert!(r.rejected.is_empty(), "{:?}", r.rejected);
+        for (_, c) in &r.applied {
+            match c {
+                Command::BuildArea { .. } => areas += 1,
+                Command::BuildBuilding { .. } => buildings += 1,
+                _ => {}
+            }
+        }
+    }
+    let end: usize = s
+        .galaxy
+        .systems
+        .iter()
+        .flatten()
+        .flat_map(|sys| &sys.planets)
+        .map(|p| {
+            p.body
+                .regions
+                .iter()
+                .map(|r| r.buildings.len() + r.area_buildings.iter().map(Vec::len).sum::<usize>())
+                .sum::<usize>()
+                + p.buildings.len()
+        })
+        .sum();
+    assert!(areas > 0);
+    assert!(buildings > 0);
+    assert!(end > start);
+}

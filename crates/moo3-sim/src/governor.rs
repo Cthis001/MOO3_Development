@@ -9,13 +9,23 @@
 //! map's starting values (a list by the empire's focus), lush and rich
 //! regions, research (it reads empire fields not mapped yet), zones (the
 //! empire's level, empire `+0x208`, is not mapped; 1 skips them), the
-//! system and imperial seats, buildings, ships and terraforming, a
-//! person's area requests, `MilUni`, and the factory efficiency terms.
+//! system and imperial seats, ships and terraforming, a person's area
+//! requests, `MilUni`, and the factory efficiency terms. Buildings are
+//! priced by [`building_priority`] (pass 93).
 
 use moo3_core::{Fixed, GameRng};
 use moo3_data::rules::PlanetAiValues;
 
 use crate::economy::AreaKind;
+use crate::modifiers::{Combine, Entry, Tag};
+
+/// The goals' keys, in [`Goal::ALL`] order.
+const KEYS: [&str; 29] = [
+    "DEAGov", "DEAMil", "DEARec", "GovCap", "GovEff", "MilCap", "MilEff", "RecCap", "RecEff",
+    "CorrCap", "DEAFarm", "DEAManu", "DEAMine", "MineCap", "MineEff", "PlanDef", "BioHaCap",
+    "BioHaEff", "DEAResea", "DEASPort", "Employee", "ManufCap", "ManufEff", "ReseaCap", "ReseaEff",
+    "SPortCap", "SPortEff", "mAddGold", "mTaxColl",
+];
 
 /// The goals the areas serve, in the order of their 8-character keys
 /// (the original's map is sorted by key; padding spaces come first).
@@ -53,6 +63,13 @@ pub enum Goal {
 }
 
 impl Goal {
+    /// The goal whose key is `tag`.
+    pub fn from_tag(tag: Tag) -> Option<Goal> {
+        KEYS.iter()
+            .position(|k| Tag::new(k) == tag)
+            .and_then(|i| Goal::ALL.get(i).copied())
+    }
+
     pub const ALL: [Goal; 29] = [
         Goal::DeaGov,
         Goal::DeaMil,
@@ -413,23 +430,166 @@ pub fn area_priority(g: &Goals, kind: AreaKind, jobs: Fixed, cost: i64) -> Fixed
     }
 }
 
-/// An area the planet could build now.
+/// What one of a building's values is worth to the goal it names
+/// (`0x418ab0`), from the tag's sign and scale factor in `Modifiers.txt`
+/// (a tag the table lacks is worth 1). `+` and `=` give `scale x value`,
+/// `-` its negative; `*` goes by the value alone: 0 is -10000, 1 is 0,
+/// above 1 or at most -1 ten times the value, between -1 and 0 a hundred
+/// times its inverse, between 0 and 1 minus ten times its inverse; `/`
+/// is `*` of the inverse (0 stays 0). A tag whose sign is `-` turns the
+/// result around.
+pub fn value_worth(scale: Option<(char, Fixed)>, e: &Entry) -> Fixed {
+    let Some((sign, factor)) = scale else {
+        return Fixed::ONE;
+    };
+    let v = e.value;
+    let ratio = |v: Fixed| -> Fixed {
+        let ten = Fixed::from_int(10);
+        if v == Fixed::ZERO {
+            Fixed::from_int(-10000)
+        } else if v == Fixed::ONE {
+            Fixed::ZERO
+        } else if v > Fixed::ONE || v <= -Fixed::ONE {
+            v * ten
+        } else {
+            let inv = Fixed::ONE.checked_div(v).unwrap_or(Fixed::ZERO);
+            if v < Fixed::ZERO {
+                inv * Fixed::from_int(100)
+            } else {
+                -(inv * ten)
+            }
+        }
+    };
+    let r = match e.op {
+        Combine::Add | Combine::Set => factor * v,
+        Combine::Sub => -(factor * v),
+        Combine::Mul => ratio(v),
+        Combine::Div if v == Fixed::ZERO => Fixed::ZERO,
+        Combine::Div => ratio(Fixed::ONE.checked_div(v).unwrap_or(Fixed::ZERO)),
+    };
+    if sign == '-' {
+        -r
+    } else {
+        r
+    }
+}
+
+/// `0x682a30`: the class of the `…Bots` buildings, which the governor
+/// prices apart and scales the other way.
+pub fn bots_class(id: &str) -> Option<u8> {
+    Some(match id.trim() {
+        "MineBots" => 0,
+        "BioBots" => 1,
+        "ComBots" => 2,
+        "ManuBots" => 3,
+        "MickBots" => 4,
+        "EconBots" => 5,
+        "GovBots" => 6,
+        "HapyBots" => 7,
+        "SciBots" => 8,
+        _ => return None,
+    })
+}
+
+/// `0x649020` for a building (any item that is not an area or a ship).
+/// `p` starts at 1; class 5 bots add the `SPort` planet value, class 7
+/// bots the least of 1, `RecCap`, `RecEff` and `  DEARec` when above 0.
+/// Then `-5 x (turns - 1)`, and for each of the technology's own values
+/// (not `Cost` or `MinTurn`) on a goal, the goal's priority times
+/// [`value_worth`]; the building serves the goals where that is above 0.
+/// A `mTaxColl` value then multiplies `p` by `cost / 5`. The result is
+/// `10p / cost` (a cost of 0 counts 1); for bots one above 3 is divided
+/// by 3, for the rest one between 0 and 1 becomes 5. Returns it and the
+/// goals served (a bit per goal, by [`Goal::ALL`] index).
+///
+/// Not ported: the seats (their values are not scored, so the original
+/// gives them -10) and goals the port does not score.
+pub fn building_priority(
+    g: &Goals,
+    planet_ai: &PlanetAiValues,
+    scales: &std::collections::BTreeMap<Tag, (char, Fixed)>,
+    id: &str,
+    values: &[Entry],
+    cost: i64,
+    turns: i64,
+) -> (Fixed, u32) {
+    let mut p = Fixed::ONE;
+    let mut goals = 0u32;
+    let class = bots_class(id);
+    match class {
+        Some(5) => p += planet_ai.get("SPort"),
+        Some(7) => {
+            let least = [Goal::RecCap, Goal::RecEff, Goal::DeaRec]
+                .iter()
+                .fold(Fixed::ONE, |a, &goal| a.min(g.get(goal)));
+            if least > Fixed::ZERO {
+                p += least;
+                for goal in [Goal::RecCap, Goal::RecEff, Goal::DeaRec] {
+                    goals |= 1 << goal as u32;
+                }
+            }
+        }
+        _ => {}
+    }
+    p -= Fixed::from_int(5 * (turns - 1));
+    let c = if cost == 0 { 1 } else { cost };
+    for e in values {
+        if e.tag == Tag::new("Cost") || e.tag == Tag::new("MinTurn") {
+            continue;
+        }
+        let Some(goal) = Goal::from_tag(e.tag) else {
+            continue;
+        };
+        let worth = value_worth(scales.get(&e.tag).copied(), e);
+        if worth > Fixed::ZERO {
+            goals |= 1 << goal as u32;
+        }
+        p += g.get(goal) * worth;
+        if e.tag == Tag::new("mTaxColl") {
+            p = p * Fixed::from_int(cost).div_int(5);
+        }
+    }
+    let v = (p * Fixed::from_int(10)).div_int(c);
+    let v = match class {
+        Some(_) if v > Fixed::from_int(3) => v.div_int(3),
+        None if v > Fixed::ZERO && v < Fixed::ONE => Fixed::from_int(5),
+        _ => v,
+    };
+    (v, goals)
+}
+
+/// What the governor could add to the improvement queue.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Item {
+    Area(AreaKind),
+    /// A building, by technology id, and the goals it serves (a bit per
+    /// goal).
+    Building(Tag, u32),
+}
+
+/// An item the planet could build now.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Candidate {
-    pub kind: AreaKind,
+    pub item: Item,
     /// Jobs it offers.
     pub jobs: Fixed,
-    /// [`area_priority`].
+    /// [`area_priority`] or [`building_priority`].
     pub priority: Fixed,
 }
 
-/// Does the area serve `goal` (`Employee` when the area has jobs and the
-/// goal is above 0)?
+/// Does the item serve `goal`? An area serves its goals and `Employee`
+/// when it has jobs and that goal is above 0; a building the goals its
+/// values name.
 fn serves_goal(g: &Goals, c: &Candidate, goal: Goal) -> bool {
-    if goal == Goal::Employee {
-        return c.jobs > Fixed::ZERO && g.get(Goal::Employee) > Fixed::ZERO;
+    match c.item {
+        Item::Area(kind) => {
+            if goal == Goal::Employee {
+                return c.jobs > Fixed::ZERO && g.get(Goal::Employee) > Fixed::ZERO;
+            }
+            serves(kind).contains(&goal)
+        }
+        Item::Building(_, mask) => mask & (1 << goal as u32) != 0,
     }
-    serves(c.kind).contains(&goal)
 }
 
 /// The draw of `0x64ab80`: a goal from those some candidate serves, by
@@ -609,21 +769,117 @@ mod tests {
         g.0[Goal::DeaFarm as usize] = Fixed::from_int(500);
         let c = [
             Candidate {
-                kind: AreaKind::Research,
+                item: Item::Area(AreaKind::Research),
                 jobs: Fixed::ONE,
                 priority: Fixed::from_int(9),
             },
             Candidate {
-                kind: AreaKind::Mine,
+                item: Item::Area(AreaKind::Mine),
                 jobs: Fixed::ONE,
                 priority: Fixed::from_int(3),
             },
         ];
         let mut rng = GameRng::new(7);
         for _ in 0..20 {
-            assert_eq!(draw(&g, &c, &mut rng).map(|c| c.kind), Some(AreaKind::Mine));
+            assert_eq!(
+                draw(&g, &c, &mut rng).map(|c| c.item),
+                Some(Item::Area(AreaKind::Mine))
+            );
         }
         assert_eq!(draw(&Goals::default(), &c, &mut rng), None);
+    }
+
+    fn entry(tag: &str, op: Combine, v: Fixed) -> Entry {
+        Entry {
+            tag: Tag::new(tag),
+            op,
+            value: v,
+        }
+    }
+
+    #[test]
+    fn values_are_worth_their_scale() {
+        let half = Fixed::from_ratio(1, 2).unwrap();
+        let up = Some(('+', Fixed::from_int(20)));
+        let down = Some(('-', Fixed::from_int(20)));
+        let e = |op, v| entry("BioHaCap", op, v);
+        assert_eq!(value_worth(None, &e(Combine::Add, half)), Fixed::ONE);
+        assert_eq!(value_worth(up, &e(Combine::Add, half)), Fixed::from_int(10));
+        assert_eq!(value_worth(up, &e(Combine::Set, half)), Fixed::from_int(10));
+        assert_eq!(
+            value_worth(up, &e(Combine::Sub, half)),
+            Fixed::from_int(-10)
+        );
+        assert_eq!(
+            value_worth(down, &e(Combine::Add, half)),
+            Fixed::from_int(-10)
+        );
+        // `*` goes by the value alone.
+        let ten = Fixed::from_int(10);
+        assert_eq!(
+            value_worth(up, &e(Combine::Mul, Fixed::ZERO)),
+            Fixed::from_int(-10000)
+        );
+        assert_eq!(value_worth(up, &e(Combine::Mul, Fixed::ONE)), Fixed::ZERO);
+        assert_eq!(
+            value_worth(up, &e(Combine::Mul, Fixed::from_int(2))),
+            Fixed::from_int(20)
+        );
+        assert_eq!(
+            value_worth(up, &e(Combine::Mul, -Fixed::from_int(2))),
+            Fixed::from_int(-20)
+        );
+        assert_eq!(
+            value_worth(up, &e(Combine::Mul, half)),
+            -(Fixed::from_int(2) * ten)
+        );
+        assert_eq!(
+            value_worth(down, &e(Combine::Mul, half)),
+            Fixed::from_int(20)
+        );
+        assert_eq!(
+            value_worth(up, &e(Combine::Mul, -half)),
+            Fixed::from_int(-200)
+        );
+        // `/` is `*` of the inverse.
+        assert_eq!(value_worth(up, &e(Combine::Div, half)), Fixed::from_int(20));
+        assert_eq!(value_worth(up, &e(Combine::Div, Fixed::ZERO)), Fixed::ZERO);
+    }
+
+    #[test]
+    fn buildings_are_priced_by_their_goals() {
+        let mut g = Goals::default();
+        g.0[Goal::BioHaCap as usize] = Fixed::from_int(3);
+        g.0[Goal::Employee as usize] = Fixed::from_int(2);
+        let scales: std::collections::BTreeMap<Tag, (char, Fixed)> = [
+            (Tag::new("BioHaCap"), ('+', Fixed::from_int(20))),
+            (Tag::new("Employee"), ('+', Fixed::from_int(100))),
+        ]
+        .into_iter()
+        .collect();
+        let pai = values(&[]);
+        let half = Fixed::from_ratio(1, 2).unwrap();
+        let vals = [
+            entry("Cost", Combine::Set, Fixed::from_int(40)),
+            entry("BioHaCap", Combine::Add, half),
+            entry("Employee", Combine::Set, half),
+            entry("Unscored", Combine::Add, Fixed::ONE),
+        ];
+        // p = 1 - 5 + 3 x 10 + 2 x 50 = 126; 10p / 40 = 31.5.
+        let (p, goals) = building_priority(&g, &pai, &scales, "SoilEnrc", &vals, 40, 2);
+        assert_eq!(p, Fixed::from_int(63).div_int(2));
+        assert_eq!(
+            goals,
+            1 << Goal::BioHaCap as u32 | 1 << Goal::Employee as u32
+        );
+        // Bots divide a result above 3 by 3.
+        let (p, _) = building_priority(&g, &pai, &scales, "BioBots", &vals, 40, 2);
+        assert_eq!(p, Fixed::from_int(63).div_int(6));
+        // A small result becomes 5, for anything but bots.
+        let (p, goals) = building_priority(&Goals::default(), &pai, &scales, "X", &[], 100, 1);
+        assert_eq!((p, goals), (Fixed::from_int(5), 0));
+        assert_eq!(Goal::from_tag(Tag::new("DEAFarm")), Some(Goal::DeaFarm));
+        assert_eq!(Goal::from_tag(Tag::new("Cost")), None);
     }
 
     #[test]

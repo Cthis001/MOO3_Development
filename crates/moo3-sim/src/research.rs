@@ -55,6 +55,9 @@ pub struct ResearchRules {
     pub tables: ResearchTables,
     /// Tags where a lower `=` value is better (`Modifiers.txt`).
     pub lower_better: std::collections::BTreeSet<crate::modifiers::Tag>,
+    /// Each tag's `UpOrDown` sign and `Scale Factor` (`Modifiers.txt`),
+    /// which the planet governor prices buildings with.
+    pub scales: std::collections::BTreeMap<crate::modifiers::Tag, (char, Fixed)>,
 }
 
 /// The last value a technology's own tags give `tag` (`0x664a70` walks
@@ -178,6 +181,11 @@ impl ResearchRules {
                 .lower_better
                 .iter()
                 .map(|t| crate::modifiers::Tag::new(t))
+                .collect(),
+            scales: scale
+                .scales
+                .iter()
+                .map(|(t, &v)| (crate::modifiers::Tag::new(t), v))
                 .collect(),
         }
     }
