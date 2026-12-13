@@ -542,6 +542,17 @@ impl GameState {
                 .map(|(e, fx)| (e.race, fx.as_slice()))
                 .collect();
             crate::homeworld::grow(rules, &mut self.galaxy.systems, &owners);
+            // The planet turn ends with the debt step (`0x6ad060`).
+            for planet in self
+                .galaxy
+                .systems
+                .iter_mut()
+                .flatten()
+                .flat_map(|s| s.planets.iter_mut())
+                .filter(|p| p.owner.is_some())
+            {
+                crate::spending::pay_interest(&mut planet.budget);
+            }
             let economies: Vec<_> = self
                 .empires
                 .iter()

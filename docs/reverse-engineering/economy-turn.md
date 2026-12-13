@@ -268,7 +268,7 @@ colony object (planet `+0x15c`); its ledger starts at `+0xd0`.
 The balance is colony `+0x88`. Planet slot 288 (`0x69c870`) adds to it;
 slot 45 ends by taking everything spent from it. A negative balance pays
 interest: `0x6ad060` sets colony `+0x8c = balance x` the owner's rate
-(empire slot 293) and adds it (not ported yet).
+(empire slot 293) and adds it (pass 103; see "Debt interest" below).
 
 **A planet funds itself.** A planet's tax recipient (`+0x1c`, used by slot
 41) is the planet itself: the planet's set-up (`0x693500`) points it there.
@@ -603,3 +603,43 @@ AI's choices since pass 93).
 - The rest of planet spending: buildings in queue 0, the military, pollution clean-up, debt interest. The three build queues are paid (military, planetary, improvements), and category 4 pays for terraforming ([`terraforming.md`](terraforming.md), pass 100).
 - The tag scopes passed to the modifier lookup (`0x667cb0`): planet,
   empire and race sources, and which areas pass "include inactive".
+
+## Debt interest (pass 103)
+
+**The rates.** Each turn (empire slot 78, `0x6777c0`, which calls slot
+291, `0x67b340`) an empire's surplus rate (`+0x308`) is set to `"0.06"`
+and its debt rate (`+0x310`) to `"0.08"`, both read as fixed point
+(`0x6f3f70`; 0.08 is 5242/65536). For the players the per-empire table at
+`0x9d8d94 +4` marks with 2, the timed-game adjustments (`+0x318`,
+`+0x320`) are added. Those come from order 94, which `0x6b4260` issues
+with the `InterestRateAdjust` row for the player's segment of the turn
+time (10 segments; the debt row runs -3 to +3, divided by 100), and only
+in timed games (`0x9c7128` clear). Slot 293 (`0x67ddb0`) reads the debt
+rate; slot 292 (`0x67dd90`) the surplus rate.
+
+**A planet's debt** (`0x6ad060`, the last step of the planet turn). With
+the colony's balance (`+0x88`) below 0: interest = `0x6f3b50(balance x
+debt rate)` (the product by `0x6f47f0`, an integer times a fixed-point
+value), stored at colony `+0x8c` and added to the balance through slot
+288 (`0x69c870`). Otherwise `+0x8c` is 0. Nothing reads the surplus rate
+for a planet: savings earn nothing, as the Readme says.
+
+**The empire's figure** (slot 302, `0x67b290`, first thing in empire
+slot 77, `0x673a20`): with the treasury at the start of the turn
+(`+0x148`, copied from `+0x9c` by slot 44) below 0, `+0x328 =
+0x6f3b50(treasury x debt rate)`, else 0. Slot 301 (`0x678010`) returns it.
+It is read only by the reports: the expense totals (slots 281, 347,
+`0x678120`, `0x678050`) and the expense category 8 (`0x420c40`). It is
+never taken from the treasury.
+
+**Rounding** (`0x6f3b50`). The value is divided by 65536 toward zero, then
+one is added for a positive value whose raw bit `0x8000` is set, or taken
+away for a negative value whose bit `0x8000` is clear. As the bit is read
+from the two's-complement value, `-2.5` rounds to `-2` and a whole
+negative number such as `-3` to `-4`. `Fixed::round` now does exactly
+this.
+
+**In the port**: `spending::pay_interest` after every planet's turn
+(`homeworld::grow`), and `spending::debt_rate`. Not ported: the timed
+adjustments (the port plays untimed games) and the empire's report
+figure.

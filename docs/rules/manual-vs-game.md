@@ -292,7 +292,7 @@ choice about. Decide once and record it in code.
 * Spy queue (1 vs 4).
 * Default sub-light speed 500.
 * Leaders cost "up to 10%".
-* How "fixed interest rates" work in untimed games.
+* How "fixed interest rates" work in untimed games: answered from the code (pass 103, `economy-turn.md`, "Debt interest"). Debt costs a fixed 8% a turn, and savings earn nothing.
 * Whether difficulty bonuses apply only to AI empires.
 
 ## What this means for the rewrite
