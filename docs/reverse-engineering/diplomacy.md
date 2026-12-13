@@ -765,7 +765,7 @@ empire slot 329 allows it, and so is a message of the kind sent last
 
 ### What the port does
 
-`foreign_ai::choose`, run by the AI's `messages` step before its senate
+`foreign_ai::choose`, run by the AI's `foreign_office` step before its senate
 play, sends lists 1 to 4 with `SendMessage`. Left out: `Threat`, the
 alliance obligations, list 5 and the exchanges, and the `FailMods` of
 a failed war check (applying them would change the relation from inside
