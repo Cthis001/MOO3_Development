@@ -282,6 +282,7 @@ pub fn screen_content(
             );
             c.tables.push(income_ledger(state, e.id));
         }
+        "ForeignOffice_screen_Matrix" => foreign_office(state, e.id, &mut c.view),
         "Planets_Screen" => {
             let mut t = Table::new(
                 "plsDSRct",
@@ -433,6 +434,46 @@ pub fn planet_name(state: &GameState, star: usize, index: usize) -> String {
         .cloned()
         .unwrap_or_else(|| format!("Star {star}"));
     format!("{star} {}", roman(index as u32 + 1))
+}
+
+/// How the foreign office's legend names a relation.
+pub fn stance_label(r: &moo3_sim::diplomacy::Relation) -> &'static str {
+    use moo3_sim::diplomacy::{Stance, FULL_ALLIANCE};
+    match r.stance {
+        Stance::War => "At War",
+        Stance::EnforcedPeace => "Enforced Peace",
+        Stance::Treaty if r.treaty.as_ref().is_some_and(|t| t.kind == FULL_ALLIANCE) => "Alliance",
+        Stance::Treaty => "Non-Aggression Pact",
+        Stance::Neutral if !r.trade.is_empty() => "Trade Agreement",
+        Stance::Neutral => "Diplomatic Channels",
+    }
+}
+
+/// The foreign office matrix: the player's empire in the middle and, in
+/// the cells around it, each empire it is in contact with, its relation
+/// and how warm it is (-200 to 200). Unused cells and the relation lines
+/// (which the layout does not name apart) are left out.
+fn foreign_office(state: &GameState, me: EmpireId, view: &mut View) {
+    const CELLS: usize = 16;
+    if let Some(e) = state.empires.get(me.0 as usize) {
+        view.texts.insert("EmpNameR".into(), e.name.clone());
+    }
+    let known = state.empires.iter().filter(|o| o.id != me).filter_map(|o| {
+        let r = state.diplomacy.relation(me, o.id)?;
+        (r.contact > 0).then_some((o, r))
+    });
+    let mut used = 0;
+    for (cell, (other, r)) in known.take(CELLS).enumerate() {
+        view.texts.insert(
+            format!("MtrxRc{cell:02}"),
+            format!("{}/p{}/p{}", other.name, stance_label(r), r.relation),
+        );
+        used = cell + 1;
+    }
+    for cell in used..CELLS {
+        view.hide.push(format!("MtrxRc{cell:02}"));
+    }
+    view.hide.push("RelLineR".into());
 }
 
 /// The finance ledger's income side: what each of `empire`'s planets
@@ -682,6 +723,49 @@ mod tests {
         assert_eq!(all[1][0], "II");
         // An empire that has not been there sees no planets.
         assert!(rows(system_content(&state, star, Some(EmpireId(1)))).is_empty());
+    }
+
+    #[test]
+    fn relations_take_the_legends_names() {
+        use moo3_sim::diplomacy::{self as d, Message, Party, Stance};
+        let party = |id| Party {
+            id: EmpireId(id),
+            species: 0,
+            government: 0,
+            no_slaves: false,
+            mods: Default::default(),
+            gross_product: 0,
+            research: 0,
+            series: 0,
+            member: false,
+        };
+        let mut r = d::new_relation(&Default::default(), &party(1), &party(2), 1);
+        assert_eq!(stance_label(&r), "Diplomatic Channels");
+        r.trade.push(Message::new(
+            d::ECONOMIC_TRADE,
+            EmpireId(1),
+            EmpireId(2),
+            0,
+            false,
+        ));
+        assert_eq!(stance_label(&r), "Trade Agreement");
+        r.stance = Stance::Treaty;
+        assert_eq!(stance_label(&r), "Non-Aggression Pact");
+        r.treaty = Some(Message::new(
+            d::FULL_ALLIANCE,
+            EmpireId(1),
+            EmpireId(2),
+            0,
+            false,
+        ));
+        assert_eq!(stance_label(&r), "Alliance");
+        r.stance = Stance::War;
+        assert_eq!(stance_label(&r), "At War");
+        // With no contacts every cell and line is left out.
+        let state = GameState::new(3, &moo3_sim::GalaxyConfig::default());
+        let mut view = View::default();
+        foreign_office(&state, EmpireId(1), &mut view);
+        assert_eq!(view.hide.len(), 17);
     }
 
     #[test]
