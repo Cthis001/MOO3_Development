@@ -1,0 +1,506 @@
+//! Where computer empires send their colony ships (the military ministry,
+//! pass 64; see `docs/reverse-engineering/ai.md`, "Settling new planets").
+//!
+//! Each empire keeps a list of the unowned planets it has scanned
+//! (`tColonyRequest`s, military `+0x1d0`, filled by planet slot 167 and
+//! emptied by slot 169). Each turn (`0x6274c0`) a free colony ship draws one
+//! of them (`0x6248f0`), weighted by what the planet is worth to the
+//! colonists aboard (planet slot `0x264`, `0x6a81e0`), and is sent there.
+
+use std::collections::VecDeque;
+
+use moo3_core::{EmpireId, Fixed, GameRng, StarId};
+
+use crate::fog::Fog;
+use crate::galaxy::Galaxy;
+use crate::homeworld::ColonyRegion;
+use crate::system::{Planet, StarSystem};
+
+/// How far the system report looks along the lanes (the `9` passed to star
+/// slots `0xb0`, `0xb4` and `0xb8`).
+const REACH: u8 = 9;
+
+/// A decimal the original keeps as text (`0x92a2a3` and on).
+fn dec(text: &str) -> Fixed {
+    Fixed::parse_decimal(text).unwrap_or(Fixed::ZERO)
+}
+
+/// One region's worth to a colony (`0x6c1ea0`): with its population limit
+/// `L`, fertility growth rate `g` and full farm and mine output `F` and `M`,
+/// `(2L / 3)² + (300g - 2)² + (F + 1)² + M²`.
+pub(crate) fn region_value(r: &ColonyRegion, growth: Fixed) -> Fixed {
+    let a = (r.limit * Fixed::from_int(2)).div_int(3);
+    let b = growth * Fixed::from_int(300) - Fixed::from_int(2);
+    let c = r.food + Fixed::ONE;
+    let d = r.minerals;
+    a * a + b * b + c * c + d * d
+}
+
+/// Planet slot `0x260` (`0x6a80f0`): the regions' worth, times the square of
+/// the planet's gravity efficiency for the race.
+pub(crate) fn base_value(regions: &[ColonyRegion], gravity: Fixed, growth: &[Fixed]) -> Fixed {
+    let sum = regions.iter().rev().fold(Fixed::ZERO, |a, r| {
+        let g = growth.get(r.fertility).copied().unwrap_or(Fixed::ZERO);
+        a + region_value(r, g)
+    });
+    sum * (gravity * gravity)
+}
+
+/// A planet is a colony (slot 300) when someone owns it and it is not an
+/// outpost; an outpost (slot `0x138`) when an outpost ship settled it.
+fn colony(p: &Planet) -> bool {
+    p.owner.is_some() && p.outpost.is_none()
+}
+
+fn outpost(p: &Planet) -> bool {
+    p.owner.is_some() && p.outpost.is_some()
+}
+
+/// The stars one link away from each star: lanes, then off-road links,
+/// then wormholes, each in the galaxy's order.
+pub(crate) fn links(galaxy: &Galaxy) -> Vec<Vec<usize>> {
+    let mut out = vec![Vec::new(); galaxy.stars.len()];
+    let mut add = |a: StarId, b: StarId| {
+        let (a, b) = (a.0 as usize, b.0 as usize);
+        if a == b || a >= out.len() || b >= out.len() || out[a].contains(&b) {
+            return;
+        }
+        out[a].push(b);
+        out[b].push(a);
+    };
+    for l in galaxy.lanes.iter().chain(&galaxy.offroad) {
+        add(l.from, l.to);
+    }
+    for w in &galaxy.wormholes {
+        add(w.a, w.b);
+    }
+    out
+}
+
+/// What an empire's AI sees around a star (star slot `0xa8`, `0x6d5f20`).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub(crate) struct Report {
+    /// A colony of its own lies within [`REACH`] steps through systems it
+    /// has explored, with no other empire's colony on the way (slot
+    /// `0xb4`).
+    pub reach: bool,
+    /// Every link from the star is known to it (slot `0x94`).
+    pub interior: bool,
+    pub own_colony: bool,
+    pub own_outpost: bool,
+    /// Another empire has a colony in a neighbouring system it explored.
+    pub enemy_near: bool,
+    pub other_colony: bool,
+    pub other_outpost: bool,
+    /// Counted along every path out of the star (slot `0xb8`), when it has
+    /// nothing here and the star is not interior: systems with no planet
+    /// of anyone's, its own colonies at interior and other stars, other
+    /// empires' colonies and outposts, and whether its capital was met.
+    pub empty: i64,
+    pub own_interior: i64,
+    pub own_border: i64,
+    pub foreign_colonies: i64,
+    pub foreign_outposts: i64,
+    pub capital: bool,
+}
+
+/// What the report reads about the galaxy.
+pub(crate) struct Map<'a> {
+    pub systems: &'a [Option<StarSystem>],
+    pub links: &'a [Vec<usize>],
+    pub fog: &'a Fog,
+    /// The empire's capital: its home star.
+    pub home: Option<StarId>,
+}
+
+impl Map<'_> {
+    fn planets(&self, star: usize) -> &[Planet] {
+        self.systems
+            .get(star)
+            .and_then(|s| s.as_ref())
+            .map_or(&[], |s| s.planets.as_slice())
+    }
+
+    fn explored(&self, empire: EmpireId, star: usize) -> bool {
+        self.fog.is_explored(empire, StarId(star as u32))
+    }
+
+    /// Slot `0x94`: each link from the star known to the empire (one end
+    /// explored).
+    fn interior(&self, empire: EmpireId, star: usize) -> bool {
+        self.links.get(star).map_or(true, |l| {
+            l.iter()
+                .all(|&n| self.explored(empire, star) || self.explored(empire, n))
+        })
+    }
+
+    fn own_colony(&self, empire: EmpireId, star: usize) -> bool {
+        self.planets(star)
+            .iter()
+            .any(|p| p.owner == Some(empire) && colony(p))
+    }
+
+    fn foreign_colony(&self, empire: EmpireId, star: usize) -> bool {
+        self.planets(star)
+            .iter()
+            .any(|p| p.owner != Some(empire) && colony(p))
+    }
+
+    /// Slot `0xb4` from each neighbour: the nearest systems first, so a
+    /// walk of at most [`REACH`] steps.
+    fn reaches(&self, empire: EmpireId, star: usize) -> bool {
+        let mut seen = vec![false; self.links.len()];
+        let mut queue = VecDeque::new();
+        if let Some(s) = seen.get_mut(star) {
+            *s = true;
+        }
+        queue.push_back((star, 0u8));
+        while let Some((s, d)) = queue.pop_front() {
+            if d >= REACH {
+                continue;
+            }
+            for &n in self.links.get(s).map_or(&[][..], |l| l.as_slice()) {
+                if seen[n] {
+                    continue;
+                }
+                seen[n] = true;
+                if !self.explored(empire, n) {
+                    continue;
+                }
+                if self.own_colony(empire, n) {
+                    return true;
+                }
+                if self.foreign_colony(empire, n) {
+                    continue;
+                }
+                queue.push_back((n, d + 1));
+            }
+        }
+        false
+    }
+
+    /// Slot `0xb0` (`0x6d6370`): every way on from `star` within `depth`
+    /// steps is explored and ends at one of the empire's colonies or at a
+    /// dead end.
+    fn enclosed(&self, empire: EmpireId, star: usize, depth: u8, path: &mut Vec<usize>) -> bool {
+        if !self.explored(empire, star) {
+            return false;
+        }
+        if self.own_colony(empire, star) {
+            return true;
+        }
+        if depth == 0 {
+            return false;
+        }
+        path.push(star);
+        let mut all = true;
+        for &n in self.links.get(star).map_or(&[][..], |l| l.as_slice()) {
+            if !path.contains(&n) && !self.enclosed(empire, n, depth - 1, path) {
+                all = false;
+            }
+        }
+        path.pop();
+        all
+    }
+
+    /// Slot `0xb8` (`0x6d67a0`): count what lies along every path out.
+    fn count(
+        &self,
+        empire: EmpireId,
+        star: usize,
+        depth: u8,
+        path: &mut Vec<usize>,
+        r: &mut Report,
+    ) {
+        if !self.explored(empire, star) {
+            return;
+        }
+        let (mut own, mut other) = (false, false);
+        for p in self.planets(star) {
+            if p.owner == Some(empire) {
+                if colony(p) {
+                    if self.home == Some(StarId(star as u32)) {
+                        r.capital = true;
+                    }
+                    if self.interior(empire, star) {
+                        r.own_interior += 1;
+                    } else {
+                        r.own_border += 1;
+                    }
+                    own = true;
+                }
+            } else if p.owner.is_some() {
+                if colony(p) {
+                    r.foreign_colonies += 1;
+                } else {
+                    r.foreign_outposts += 1;
+                }
+                other = true;
+            }
+        }
+        if !own && !other {
+            r.empty += 1;
+        }
+        if own {
+            return;
+        }
+        path.push(star);
+        for &n in self.links.get(star).map_or(&[][..], |l| l.as_slice()) {
+            if !path.contains(&n) && depth > 1 {
+                self.count(empire, n, depth - 1, path, r);
+            }
+        }
+        path.pop();
+    }
+
+    /// Star slot `0xa8` for `empire` at `star`.
+    pub(crate) fn report(&self, empire: EmpireId, star: usize) -> Report {
+        let mut r = Report {
+            interior: self.interior(empire, star),
+            reach: self.reaches(empire, star),
+            ..Report::default()
+        };
+        let mut own_here = false;
+        for p in self.planets(star) {
+            if p.owner == Some(empire) {
+                if colony(p) {
+                    r.own_colony = true;
+                    own_here = true;
+                } else if outpost(p) {
+                    r.own_outpost = true;
+                    own_here = true;
+                }
+            } else if colony(p) {
+                r.other_colony = true;
+            } else if outpost(p) {
+                r.other_outpost = true;
+            }
+        }
+        let near = self.links.get(star).map_or(&[][..], |l| l.as_slice());
+        r.enemy_near = near
+            .iter()
+            .any(|&n| self.explored(empire, n) && self.foreign_colony(empire, n));
+        if own_here || r.interior {
+            return r;
+        }
+        let mut path = vec![star];
+        for &n in near {
+            if self.enclosed(empire, n, REACH, &mut path) {
+                self.count(empire, n, REACH, &mut path, &mut r);
+            }
+        }
+        r
+    }
+}
+
+/// The report's factor on a planet's worth (`0x6a81e0`, the AI branch),
+/// before it is squared. 0 when no colony of the empire is in reach.
+pub(crate) fn situation(r: &Report) -> Fixed {
+    if !r.reach {
+        return Fixed::ZERO;
+    }
+    let mut f = Fixed::ONE;
+    if r.enemy_near {
+        f = f * dec("0.6");
+    }
+    if r.own_colony {
+        f = f * if r.other_colony {
+            dec("1.5")
+        } else if r.other_outpost {
+            dec("1.2")
+        } else {
+            dec("0.8")
+        };
+    } else if r.other_outpost {
+        f = f * dec("0.5");
+    } else if r.other_colony {
+        f = f * dec("0.3");
+    } else if r.interior {
+        f = f * dec("0.9");
+    } else {
+        f = f * dec("0.5");
+        for _ in 0..r.foreign_colonies {
+            f = f * dec("0.3");
+        }
+        for _ in 0..r.foreign_outposts {
+            f = f * dec("0.6");
+        }
+        if r.foreign_colonies == 0 && r.foreign_outposts == 0 {
+            let g = Fixed::ONE
+                + dec("0.25") * Fixed::from_int(r.empty)
+                + dec("0.5") * Fixed::from_int(r.own_border)
+                + Fixed::from_int(r.own_interior)
+                + Fixed::from_int(i64::from(r.capital));
+            f = f * g;
+        }
+    }
+    f
+}
+
+/// A planet's worth as a target (`0x6a81e0` in mode 0): the base value,
+/// divided by 4 when the climate is 4 or 5 classes worse than the empire
+/// can terraform away and by 8 beyond that, times the situation factor
+/// squared; rounded up.
+pub(crate) fn target_value(base: Fixed, class: i64, terraform: i64, f: Fixed) -> i64 {
+    let c = class - terraform;
+    let mut v = base;
+    if c >= 4 {
+        v = if c < 6 { v.div_int(4) } else { v.div_int(8) };
+    }
+    crate::projects::ceil(v * (f * f))
+}
+
+/// The original's weighted list in its plain mode (`0x420090(0)`): each
+/// entry counts with its weight, and only entries of at least half the
+/// largest weight (rounded up) take part. Entries go in at the front, so
+/// the draw walks them last to first. One roll of `rng`.
+pub(crate) fn draw<T: Copy>(entries: &[(T, i64)], rng: &mut GameRng) -> Option<T> {
+    let max = entries.iter().map(|&(_, w)| w).max()?;
+    if max <= 0 {
+        return None;
+    }
+    let threshold = crate::projects::ceil(Fixed::from_int(max) * dec("0.5"));
+    let sum: i64 = entries
+        .iter()
+        .map(|&(_, w)| w)
+        .filter(|&w| w >= threshold)
+        .sum();
+    let roll = rng.range_i64(0, sum);
+    let mut acc = 0;
+    for &(t, w) in entries.iter().rev() {
+        if w < threshold || w <= 0 {
+            continue;
+        }
+        acc += w;
+        if roll < acc {
+            return Some(t);
+        }
+    }
+    None
+}
+
+/// The stars from `from` to `to` (not counting `from`) along the fewest
+/// links the empire knows, or `None` when there is no such way. The
+/// original reads a tree of the cheapest ways out of the empire's systems
+/// (`0x6d3c50`, `0x6d3d30`).
+pub(crate) fn route(
+    map: &Map<'_>,
+    empire: EmpireId,
+    from: usize,
+    to: usize,
+) -> Option<Vec<StarId>> {
+    if from == to {
+        return Some(Vec::new());
+    }
+    let n = map.links.len();
+    let mut prev = vec![usize::MAX; n];
+    let mut queue = VecDeque::new();
+    *prev.get_mut(from)? = from;
+    queue.push_back(from);
+    while let Some(s) = queue.pop_front() {
+        for &m in &map.links[s] {
+            if prev[m] != usize::MAX || !(map.explored(empire, s) || map.explored(empire, m)) {
+                continue;
+            }
+            prev[m] = s;
+            if m == to {
+                let mut out = vec![StarId(m as u32)];
+                let mut at = s;
+                while at != from {
+                    out.push(StarId(at as u32));
+                    at = prev[at];
+                }
+                out.reverse();
+                return Some(out);
+            }
+            queue.push_back(m);
+        }
+    }
+    None
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn f(v: i64) -> Fixed {
+        Fixed::from_int(v)
+    }
+
+    #[test]
+    fn region_value_sums_four_squares() {
+        let r = ColonyRegion {
+            limit: f(6),
+            fertility: 0,
+            food: f(2),
+            minerals: f(1),
+        };
+        // (12/3)² + (300 × 1/64 - 2)² + 3² + 1² = 16 + 2.6875² + 9 + 1
+        let g = Fixed::from_ratio(1, 64).unwrap();
+        let b = Fixed::from_ratio(43, 16).unwrap();
+        let want = f(26) + b * b;
+        assert_eq!(region_value(&r, g), want);
+        // Gravity squares in.
+        let half = Fixed::from_ratio(1, 2).unwrap();
+        assert_eq!(base_value(&[r], half, &[g]), want.div_int(4));
+    }
+
+    #[test]
+    fn climate_divides_and_situation_squares() {
+        assert_eq!(target_value(f(80), 3, 0, Fixed::ONE), 80);
+        assert_eq!(target_value(f(80), 5, 0, Fixed::ONE), 20);
+        assert_eq!(target_value(f(80), 7, 0, Fixed::ONE), 10);
+        assert_eq!(target_value(f(80), 7, 2, Fixed::ONE), 20);
+        assert_eq!(target_value(f(80), 0, 0, f(2)), 320);
+        assert_eq!(target_value(f(80), 0, 0, Fixed::ZERO), 0);
+    }
+
+    #[test]
+    fn situation_factors() {
+        let none = Report::default();
+        assert_eq!(situation(&none), Fixed::ZERO);
+        let open = Report {
+            reach: true,
+            empty: 4,
+            own_interior: 1,
+            ..Report::default()
+        };
+        // 0.5 × (1 + 0.25 × 4 + 1)
+        assert_eq!(
+            situation(&open),
+            dec("0.5") * (Fixed::ONE + dec("0.25") * f(4) + f(1))
+        );
+        let home = Report {
+            reach: true,
+            own_colony: true,
+            other_colony: true,
+            ..Report::default()
+        };
+        assert_eq!(situation(&home), dec("1.5"));
+        let crowded = Report {
+            reach: true,
+            enemy_near: true,
+            foreign_colonies: 2,
+            ..Report::default()
+        };
+        assert_eq!(
+            situation(&crowded),
+            dec("0.6") * dec("0.5") * dec("0.3") * dec("0.3")
+        );
+    }
+
+    #[test]
+    fn draw_keeps_the_upper_half() {
+        // 10 and 6 take part (threshold 5); 4 never does.
+        let entries = [(0, 10), (1, 4), (2, 6)];
+        let mut seen = [0; 3];
+        for seed in 0..200 {
+            let mut rng = GameRng::stream(seed, &[1]);
+            seen[draw(&entries, &mut rng).unwrap()] += 1;
+        }
+        assert_eq!(seen[1], 0);
+        assert!(seen[0] > seen[2] && seen[2] > 0);
+        assert_eq!(draw::<u8>(&[], &mut GameRng::stream(1, &[1])), None);
+        assert_eq!(draw(&[(0, 0)], &mut GameRng::stream(1, &[1])), None);
+    }
+}

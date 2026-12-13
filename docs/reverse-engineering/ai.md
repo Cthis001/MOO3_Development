@@ -168,6 +168,114 @@ research index) and the research object (`[0x9d9148 + 0x40]`).
    slider, then order 93 with the turn's points (the split again); then
    order 19 with the goal (`+0x78`) and its weight (`+0x80`).
 
+## Settling new planets (the military ministry, pass 64)
+
+`tAIMilitary` (vtable `0x922730`) runs in slot 9 (`0x6242e0`, the
+gathering step) and slot 10 (`0x624380`). Slot 9 runs, for every empire
+but the New Orions, `0x626900`: `0x626980`, `0x626ad0` (colony task
+forces on the player's own list), `0x626fa0` (outposts, same),
+`0x6272e0` (colony ships in a system), `0x6274c0` (new colony task
+forces) and `0x627e30` (new outpost task forces). Slot 10 sends ship
+requests (`0x6296c0`, empty in the shipped game), deploys ships
+(`0x62d5d0`), finds blocked colony ships (`0x639640`), ground troops,
+then the sector admirals.
+
+**Three lists.** The player's colony targets (military `+0x1dc`, orders
+66 and 68, filled from the galaxy map) and outpost targets (`+0x1e8`) are
+a person's. The AI's own list is a vector of `tColonyRequest`s (vtable
+`0x9228a8`; military `+0x1d0` count, `+0x1d4` items): the planet (`+4`
+star, `+5` orbit, `+6` moon), an id (`+0x10`), the empire (`+0x14`),
+species and race filters (`+0x15`, `+0x16`, both `0xff`) and a state
+(`+0x18`: 0 free, 2 taken; order 34 sets it, order 35 drops the request).
+`0x624670` adds one, to the first empty slot, when an empire's scan of an
+unowned planet is raised (planet slot 167, `0x698050`, and from planet
+slot 45); planet slot 169 (`0x698280`, a new owner's full view) drops the
+planet from every empire's list (`0x624e90`).
+
+**New colony task forces** (`0x6274c0`). For a computer empire (or a
+person with targets of their own), while the empire has free colony
+ships (empire slot `0x3ac`: ships with colony pods, `0x462300`):
+
+1. A ship is taken, by star.
+2. Its target is the player's list first (`0x625a70`), else a draw from
+   the AI's list (`0x6248f0`, below).
+3. A route is read from a tree of the cheapest ways out of the empire's
+   systems (`0x6d3c50` once, then `0x6d3d30`), a task force is made for
+   the ship (`0x5a27c0`, `0x5a27d0`), given order 73 (mission 1, settle
+   that planet) and the route (`0x49dea0`). `ColonyTFChristened` is shown
+   to the local player.
+4. Order 34 marks the request taken.
+
+**The draw** (`0x6248f0`). Over the AI's list, last to first: a free
+request whose planet exists and is not owned (a planet "owned" by `0x20`,
+a guardian, only when slot `0x274` says it is gone), that is not on the
+player's list, in a system where no other empire, unless allied
+(`0x5be280` test `0x17`), has a colony with ships, with a route from the
+tree, goes into a weighted list with its worth to the ship's colonists
+(`0x63c3c0`: planet slot `0x264`). The list is the plain kind
+(`0x420090(0)`: weights as they are, and only entries of at least half the
+largest weight, rounded up, take part); one entry is drawn from the game
+stream.
+
+**A planet's worth** (planet slot `0x264`, `0x6a81e0`, mode 0). 0 unless
+the empire's scan is at least a surface view and the planet has no owner
+and some region is free. The base is planet slot `0x260` (`0x6a80f0`): the
+sum of each region's value (region slot `0xfc`, `0x6c1ea0`)
+
+    (2L / 3)² + (300 × MaxGrowthRate[fertility] − 2)² + (F + 1)² + M²
+
+(`L` the region's population limit for the race, `F` and `M` the food
+and minerals a full farm and mine would give, `0x66b0c0` and `0x66e080`),
+times the square of the planet's gravity efficiency (`0x6692e0`). For a
+computer empire it is then weighed by what the empire sees around the
+system (star slot `0xa8`, `0x6d5f20`), a factor `f` starting at 1:
+
+* 0 when none of its colonies is within 9 steps through systems it has
+  explored, with no other empire's colony on the way (star slot `0xb4`,
+  from each neighbour; the system itself does not count);
+* × 0.6 when another empire has a colony in a neighbouring system it has
+  explored;
+* × 2 for each of: its people on the planet (above 0.25, or 0.1 where it
+  holds the system), another empire's people there likewise, both, and
+  natives above 1;
+* with a colony of its own in the system: × 1.5 when another empire has a
+  colony there too, else × 1.2 with another's outpost, else × 0.8;
+* otherwise × 0.5 with another's outpost there, × 0.3 with another's
+  colony, × 0.9 when every lane from the star is known to it (star slot
+  `0x94`), else × 0.5 and a walk along every path of up to 9 steps out
+  (star slots `0xb0` and `0xb8`, only into directions that are explored
+  and end at its colonies): × 0.3 for each other empire's colony met and
+  × 0.6 for each outpost, or with none, × (1 + 0.25 × empty systems + 0.5
+  × its colonies at border stars + its colonies at interior stars + 1 if
+  its capital was met). The walk counts a system once per path.
+
+The base is divided by 4 when the planet's climate class for the race,
+less the empire's `TFormRin` level (empire slot `0x358`), is 4 or 5, and
+by 8 when higher. The worth is the base × `f²`, rounded up.
+
+**In the port** (`crates/moo3-sim/src/settling.rs`, `ai.rs`). Each turn,
+each idle task force of a computer empire with colony pods, in id order,
+draws a target from the unowned planets the empire has a surface scan of,
+by star then orbit, and is ordered there (`AddWaypoint`, `Colonize`).
+Differences:
+
+* The port's colony ships start in task forces, so the idle task force is
+  sent rather than a new one made; outposts and the player's lists are
+  left out.
+* The list is rebuilt each turn in star and orbit order; the original's
+  order is the order planets were scanned, with holes refilled.
+* The route is the fewest links the empire knows from the task force's
+  star; the original's tree starts from the empire's systems and weighs
+  travel cost.
+* A colony is an owned planet without an outpost; an outpost one with.
+  Natives and mixed populations are not ported, so the × 2 factors never
+  apply; nor do alliances, a planet's own ships, guardians, or which lane
+  flags the walks skip. A star's links are its lanes, off-road links and
+  wormholes.
+* The draw uses the empire's AI stream.
+* A computer empire does not scout yet, so it only knows its home system
+  until something explores for it.
+
 ## In the port
 
 `crates/moo3-sim/src/ai.rs`. The AI's orders are made from the state at
@@ -205,4 +313,5 @@ them (`0x651800`, `0x64fa40`), for people and computer empires alike; see
    entries (orders 34, 35, 66 to 71) and the AI's lottery. Its sliders
    are ported.
 4. The territory (planets' builds and settlers), military, foreign office
-   and the rest, each in its own pass.
+   and the rest, each in its own pass. The military's colony ships are
+   ported (pass 64); scouting is next.

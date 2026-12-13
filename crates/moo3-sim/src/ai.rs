@@ -19,7 +19,136 @@ pub fn orders(state: &GameState, empire: EmpireId) -> Vec<Command> {
     answer_messages(state, empire, &mut rng, &mut out);
     research(state, empire, &mut rng, &mut out);
     planets(state, empire, &mut rng, &mut out);
+    settle(state, empire, &mut rng, &mut out);
     out
+}
+
+/// The military ministry's colony ships (`0x6274c0`; see
+/// [`crate::settling`]): each idle task force carrying colony pods, in id
+/// order, draws an unowned planet the empire has scanned, weighted by its
+/// worth to the empire's race, and is routed there to settle it. A planet
+/// drawn this turn, or already some task force's target, is not drawn
+/// again. The original forms a new task force for each free colony ship;
+/// the port's colony ships start in task forces, so those are used.
+fn settle(state: &GameState, empire: EmpireId, rng: &mut GameRng, out: &mut Vec<Command>) {
+    use crate::settling::{self, Map};
+    use moo3_core::StarId;
+    let Some(rules) = state.races.as_deref() else {
+        return;
+    };
+    let Some(e) = state.empire(empire) else {
+        return;
+    };
+    let Some(info) = rules.race(e.race) else {
+        return;
+    };
+    let owned = |star: StarId, orbit: u8| {
+        state.galaxy.systems[star.0 as usize]
+            .as_ref()
+            .and_then(|s| s.planets.iter().find(|p| p.orbit == orbit))
+            .map_or(true, |p| p.owner.is_some())
+    };
+    let pods = |tf: &crate::fleet::TaskForce| {
+        tf.rings
+            .core
+            .iter()
+            .chain(&tf.rings.escorts)
+            .chain(&tf.rings.pickets)
+            .filter_map(|id| state.fleets.ships.get(id.0 as usize))
+            .filter(|s| !s.gone)
+            .filter_map(|s| e.designs.get(usize::from(s.design)))
+            .any(|d| d.colony_pods > 0)
+    };
+    let mut taken: Vec<(StarId, u8)> = Vec::new();
+    let mut idle = Vec::new();
+    for tf in &state.fleets.task_forces {
+        if tf.owner != empire || !tf.active() {
+            continue;
+        }
+        match tf.colonize {
+            Some(t) if !owned(t.0, t.1) => taken.push(t),
+            _ => {
+                if tf.travel.is_none() && tf.route.is_empty() && pods(tf) {
+                    idle.push(tf);
+                }
+            }
+        }
+    }
+    if idle.is_empty() {
+        return;
+    }
+    let mods = info.modifiers(&e.effects());
+    let terraform_tag = crate::modifiers::Tag::new("TFormRin");
+    let terraform = mods
+        .level(terraform_tag)
+        .unwrap_or_else(|| mods.add(terraform_tag))
+        .trunc();
+    let links = settling::links(&state.galaxy);
+    let map = Map {
+        systems: &state.galaxy.systems,
+        links: &links,
+        fog: &state.fog,
+        home: e.home,
+    };
+    // Every candidate, by star then orbit, with its worth.
+    let mut reports: Vec<Option<Fixed>> = vec![None; state.galaxy.systems.len()];
+    let mut candidates = Vec::new();
+    for (star, system) in state.galaxy.systems.iter().enumerate() {
+        let Some(system) = system else { continue };
+        for p in &system.planets {
+            if p.owner.is_some()
+                || p.body.regions.is_empty()
+                || crate::fog::scan(p, empire) < crate::fog::Scan::Surface
+            {
+                continue;
+            }
+            let f = *reports[star]
+                .get_or_insert_with(|| settling::situation(&map.report(empire, star)));
+            if f == Fixed::ZERO {
+                continue;
+            }
+            let (regions, gravity) = crate::homeworld::colony_regions(rules, &info, &mods, p);
+            let base = settling::base_value(&regions, gravity, &rules.population.growth_rate);
+            let class = i64::from(crate::population::climate_class(
+                &rules.population,
+                &p.body,
+                info.habitability,
+            ));
+            let value = settling::target_value(base, class, terraform, f);
+            if value > 0 {
+                candidates.push(((StarId(star as u32), p.orbit), value));
+            }
+        }
+    }
+    for tf in idle {
+        let from = tf.star.0 as usize;
+        let open: Vec<_> = candidates
+            .iter()
+            .filter(|(t, _)| !taken.contains(t))
+            .filter(|((s, _), _)| settling::route(&map, empire, from, s.0 as usize).is_some())
+            .copied()
+            .collect();
+        let Some((star, orbit)) = settling::draw(&open, rng) else {
+            continue;
+        };
+        taken.push((star, orbit));
+        let path = settling::route(&map, empire, from, star.0 as usize).unwrap_or_default();
+        out.push(Command::AddWaypoint {
+            task_force: tf.id,
+            star: None,
+        });
+        for s in path {
+            out.push(Command::AddWaypoint {
+                task_force: tf.id,
+                star: Some(s),
+            });
+        }
+        out.push(Command::Colonize {
+            task_force: tf.id,
+            star,
+            orbit,
+        });
+    }
 }
 
 /// Each planet's governor (AI planet slot 18, `0x64f4a0`; see

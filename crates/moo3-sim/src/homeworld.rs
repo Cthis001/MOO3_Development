@@ -417,6 +417,53 @@ pub(crate) fn area_sites(
     }
 }
 
+/// What the colony value (`0x6c1ea0`, region slot `0xfc`) reads about each
+/// region of a planet for a race: its population limit, its fertility
+/// level, and the food and minerals a full farm and mine would give.
+pub(crate) struct ColonyRegion {
+    pub limit: Fixed,
+    pub fertility: usize,
+    pub food: Fixed,
+    pub minerals: Fixed,
+}
+
+/// Each region's [`ColonyRegion`] and the planet's gravity efficiency for
+/// the race (`0x6692e0`), with the race's and its empire's modifiers.
+pub(crate) fn colony_regions(
+    rules: &RaceRules,
+    info: &RaceInfo<'_>,
+    mods: &Modifiers,
+    planet: &Planet,
+) -> (Vec<ColonyRegion>, Fixed) {
+    let tables = &rules.population;
+    let limits = info.region_limits(tables, planet, mods);
+    let cx = Context {
+        dea: &rules.dea,
+        base: &rules.base_values,
+        population: tables,
+        species: species_of(info, tables, planet),
+        mods,
+        state_mods: &rules.state_mods,
+        conditions: Conditions::default(),
+    };
+    let regions = planet
+        .body
+        .regions
+        .iter()
+        .enumerate()
+        .map(|(i, r)| {
+            let (food, minerals) = crate::economy::potentials(&cx, planet, r);
+            ColonyRegion {
+                limit: limits.get(i).copied().unwrap_or(Fixed::ZERO),
+                fertility: crate::economy::fertility(&cx, r),
+                food,
+                minerals,
+            }
+        })
+        .collect();
+    (regions, crate::economy::gravity_efficiency(&cx, planet))
+}
+
 /// Put finished economy areas into `planet`'s regions (`0x651f90`, then
 /// `0x6517e0`): each goes where [`crate::improvements::pick_region`]
 /// says, or is lost when no region takes it.

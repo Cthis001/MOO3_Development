@@ -433,8 +433,16 @@ fn by_species_terrain(t: &[[i64; 3]; 21], species: i64, terrain: u8) -> i64 {
         .unwrap_or(0)
 }
 
+/// `0x6692e0` without modifiers: the `GravityPenalties` efficiency for a
+/// planet's gravity against the race's preferred one.
+pub(crate) fn gravity_efficiency(cx: &Context<'_>, planet: &Planet) -> Fixed {
+    let g = cx.dea.gravity_effects[usize::from(planet.body.gravity.min(4))]
+        [usize::from(cx.species.gravity.min(4))];
+    gravity_penalty(cx.dea, usize::from(g))
+}
+
 /// Region slot 7: the region's fertility level for the race, 1 to 9.
-fn fertility(cx: &Context<'_>, region: &Region) -> usize {
+pub(crate) fn fertility(cx: &Context<'_>, region: &Region) -> usize {
     if region.ecosystem == NO_REGION {
         return 1;
     }
