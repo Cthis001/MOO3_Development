@@ -248,6 +248,8 @@ pub struct Area {
     pub opens: Option<String>,
     /// Whether a click does something (a callback, button or link hook).
     pub clickable: bool,
+    /// The words on it: its own first text, or else its first child's.
+    pub label: String,
 }
 
 impl Area {
@@ -275,6 +277,7 @@ fn collect(layout: &Layout, rect: &Node, origin: [f32; 2], view: &View, out: &mu
         size: rect.size().unwrap_or_default(),
         opens: None,
         clickable: false,
+        label: label(layout, rect),
     };
     for hook in layout.hooks(rect) {
         let class = hook.class.text();
@@ -287,6 +290,26 @@ fn collect(layout: &Layout, rect: &Node, origin: [f32; 2], view: &View, out: &mu
     for child in layout.children(rect) {
         collect(layout, child, at, view, out);
     }
+}
+
+fn first_text(layout: &Layout, rect: &Node) -> Option<String> {
+    layout
+        .hooks(rect)
+        .iter()
+        .filter(|h| TEXT_HOOKS.contains(&h.class.text().as_str()))
+        .find_map(|h| TextStyle::of(h).map(|s| s.words))
+        .filter(|w| !w.is_empty())
+}
+
+fn label(layout: &Layout, rect: &Node) -> String {
+    first_text(layout, rect)
+        .or_else(|| {
+            layout
+                .children(rect)
+                .iter()
+                .find_map(|c| first_text(layout, c))
+        })
+        .unwrap_or_default()
 }
 
 /// Every rect of a layout, in drawing order, with its top-left rect at
@@ -461,6 +484,9 @@ mod tests {
         assert_eq!(areas.len(), 2);
         assert_eq!((areas[1].at, areas[1].size), ([120.0, 80.0], [60.0, 40.0]));
         assert_eq!(areas[1].opens.as_deref(), Some("Other"));
+        // The child's text labels it, and its parent through it.
+        assert_eq!(areas[1].label, "OK");
+        assert_eq!(areas[0].label, "OK");
         assert_eq!(
             hit(&areas, [130.0, 90.0]).map(|a| a.name.as_str()),
             Some("Label")
