@@ -529,8 +529,19 @@ A region's share (`0x6c0620`, with a target class):
   event against the bombarding empire (`0x5becb0`).
 
 The item weights come from `CollateralDamage.txt` through the items'
-modifiers; the port has no buildings yet, so only the people's part is
-ported (`ground::bombard_population`).
+modifiers. Destroyed buildings are only marked (building slot 6,
+`0x6645d0`: destroyed and not working); an area's slot 22 (`0x66a350`)
+marks it and all its buildings destroyed. The planet's next turn takes
+them away (region slot 65, `0x6c12c0`, which also moves the second
+general area into the first slot when the first goes).
+
+Ported (pass 95) as `planet_buildings::collateral` for the buildings and
+areas, which go at once rather than at the next turn, and
+`ground::bombard_population` for the people. A bombardment aims at class
+0 (both callers of planet slot 316 pass 0); a random event aims at its
+own class. The battlefield region's collateral damage after a ground
+battle (twice, with each side's strength from `0x594fa0`/`0x595030`) is
+not ported yet.
 
 Wounds stay on a unit (`+0x2c`) between battles and bombardments; a
 battle counts a unit out once its wounds reach its battle `Hits`.
@@ -739,7 +750,8 @@ turn's bombardment step (`ground::bombard_planets`, after space combat,
 when the task force is still there and not travelling): each region
 takes `strength / regions` (its people, against what the region holds
 for the owner's race, `population::region_limits`), then the troops the
-full strength. Not ported: buildings (collateral damage), the destroy
+full strength. Since pass 95 each region's share also hits its buildings
+and areas (`planet_buildings::collateral`). Not ported: the destroy
 flag, the reports and the AI's choice to bombard.
 
 ## What a port needs first

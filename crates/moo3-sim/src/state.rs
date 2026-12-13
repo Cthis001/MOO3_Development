@@ -2589,9 +2589,17 @@ impl crate::events::Host for EventHost<'_> {
             .map_or(0, |p| p.body.regions.len())
     }
 
-    /// Region slot 64: only the people's part is ported (no buildings),
-    /// as for bombardment.
-    fn collateral(&mut self, at: (moo3_core::StarId, u8), region: usize, strength: i64) {
+    /// Region slot 64: the buildings and areas
+    /// ([`crate::planet_buildings::collateral`]), then the people, as for
+    /// bombardment.
+    fn collateral(
+        &mut self,
+        at: (moo3_core::StarId, u8),
+        region: usize,
+        strength: i64,
+        class: i64,
+        rng: &mut moo3_core::GameRng,
+    ) {
         let owner = self
             .planet_mut(at)
             .and_then(|p| p.owner)
@@ -2601,6 +2609,8 @@ impl crate::events::Host for EventHost<'_> {
         let Some(planet) = self.planet_mut(at) else {
             return;
         };
+        let strength = u32::try_from(strength.max(0)).unwrap_or(0);
+        crate::planet_buildings::collateral(&rules.research, planet, region, class, strength, rng);
         let limits = owner
             .and_then(|(race, fx)| {
                 rules
@@ -2610,7 +2620,6 @@ impl crate::events::Host for EventHost<'_> {
             .unwrap_or_default();
         let max = limits.get(region).copied().unwrap_or(Fixed::ONE);
         if let Some(r) = planet.body.regions.get_mut(region) {
-            let strength = u32::try_from(strength.max(0)).unwrap_or(0);
             r.population = crate::ground::bombard_population(r.population, max, strength);
         }
     }
