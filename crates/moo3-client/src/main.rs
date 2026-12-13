@@ -608,7 +608,7 @@ impl App {
     }
 
     fn refresh(&mut self) {
-        self.scene = Scene::build(&self.session.state);
+        self.scene = Scene::build_for(&self.session.state, self.session.player);
         let routes =
             moo3_client::orders::planned_routes(&self.session.state, self.session.queued());
         self.scene.add_routes(&self.session.state, &routes);
@@ -848,7 +848,7 @@ fn main() -> ExitCode {
         session.end_turn();
     }
     if let Some(path) = &args.screenshot {
-        let mut scene = Scene::build(&session.state);
+        let mut scene = Scene::build_for(&session.state, player);
         let mut camera = Camera::new([1280.0, 800.0]);
         if let Some((lo, hi)) = scene.bounds {
             camera.fit(lo, hi);

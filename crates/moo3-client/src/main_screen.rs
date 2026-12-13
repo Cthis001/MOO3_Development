@@ -36,8 +36,11 @@ pub fn system_content(state: &GameState, star: usize, viewer: Option<EmpireId>) 
     let system = state.galaxy.systems.get(star).and_then(|s| s.as_ref());
     if let (true, Some(system)) = (explored, system) {
         for (i, p) in system.planets.iter().enumerate() {
-            let owner = p
-                .owner
+            let seen = match viewer {
+                Some(v) => moo3_sim::fog::view(p, v).surface.and_then(|s| s.owner),
+                None => p.owner,
+            };
+            let owner = seen
                 .and_then(|e| state.empires.get(e.0 as usize))
                 .map(|e| e.name.chars().take(3).collect::<String>())
                 .unwrap_or_default();
