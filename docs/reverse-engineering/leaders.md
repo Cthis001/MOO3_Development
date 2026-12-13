@@ -189,7 +189,7 @@ with the lists from `Install::leader_names`. The original tries until a
 name passes; the port stops after 10,000 tries and keeps the last. With no
 name lists (synthetic rules) there are no names and no draws, so the
 synthetic golden hash is unchanged; on the real install the headless state
-hash changed (`1899fd96b4e59cd9` for galaxy D, 2 turns). The client shows
+hash changed (`1899fd96b4e59cd9` for galaxy D, 2 turns, then; it has moved since with later hashed fields). The client shows
 the first and last name on the personnel screen.
 
 The port runs the AI's check for every empire at the start of each turn,

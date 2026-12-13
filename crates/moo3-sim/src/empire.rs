@@ -90,6 +90,10 @@ pub struct Empire {
     /// 0 peace and prosperity, 1 peace through strength, 2 limited war,
     /// 3 total war, 4 holy war. It starts at 0.
     pub war_footing: u8,
+    /// How its planets spend (empire `+0x150`, order 22 with setting 1):
+    /// [`SPENDING`], [`BALANCED`] (every empire starts here, `0x671c10`)
+    /// or [`SAVINGS`].
+    pub spending_policy: u8,
     /// Turns since its government changed (`+0x94`), counted at the
     /// start of each of its turns; 5 at the start of the game, so no
     /// `GovChange` unrest.
@@ -138,6 +142,11 @@ pub struct Empire {
     pub labourers: Vec<crate::labour::Labourer>,
 }
 
+/// The spending policies (the finance screen's General Budgetary Policy).
+pub const SPENDING: u8 = 0;
+pub const BALANCED: u8 = 1;
+pub const SAVINGS: u8 = 2;
+
 /// What the finance screen's ledger reads from the empire (`0x420b50`,
 /// `0x420c40`) that the port keeps nowhere else.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -179,6 +188,7 @@ impl StableHash for Empire {
         h.value(&self.taxes);
         h.i64(self.oppression);
         h.u8(self.war_footing);
+        h.u8(self.spending_policy);
         h.u32(self.government_turns);
         match self.capital {
             Some(o) => {

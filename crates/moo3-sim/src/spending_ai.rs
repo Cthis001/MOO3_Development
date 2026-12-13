@@ -55,6 +55,8 @@ pub struct SplitInput {
     pub income: i64,
     /// Its gross product (`+0x34`).
     pub gross_product: i64,
+    /// The owner's spending policy (empire `+0x150`).
+    pub policy: u8,
     /// `MilSpendingFloor` and `MilSpendingCap` for the owner's war footing,
     /// in percent.
     pub military_floor: Fixed,
@@ -132,15 +134,28 @@ pub fn queue_money(
     out
 }
 
-/// The money the planet aims to spend (`0x64c910`, with the empire's
-/// spending setting `+0x150` at its default 1): its income, moved a
-/// quarter of the way toward its balance when the balance is larger, else
-/// a fifth of the way down (but not below half the income), through the
-/// original's ratio in thousandths. 100 without income.
-fn target(income: i64, balance: i64) -> i64 {
+/// The money the planet aims to spend (`0x64c910`), by the empire's
+/// spending policy (`+0x150`). Spending and savings aim at the budget, up
+/// to 120% or 88% of the income. Balanced (the default) takes the income,
+/// moved a quarter of the way toward the balance when the balance is
+/// larger, else a fifth of the way down (but not below half the income),
+/// through the original's ratio in thousandths. 100 without income.
+fn target(income: i64, balance: i64, budget: i64, policy: u8) -> i64 {
     let inc = income as u32;
     if inc == 0 {
         return 100;
+    }
+    if policy == crate::empire::SPENDING || policy == crate::empire::SAVINGS {
+        // The budget in thousandths of the income, capped, times the
+        // income (`0x7bd320`, signed 64-bit division).
+        let r = (i64::from(budget as i32) * 1000 / i64::from(inc)) as u32;
+        let cap = if policy == crate::empire::SPENDING {
+            1200
+        } else {
+            880
+        };
+        let m = i64::from(r.min(cap) as i32);
+        return (i64::from(inc as i32) * m / 1000) as i32 as i64;
     }
     let bal = balance as u32;
     let d = i64::from((bal as i32).wrapping_sub(inc as i32));
@@ -245,7 +260,7 @@ fn total(amounts: &[i64; CATEGORIES]) -> i64 {
 fn plan(i: &SplitInput, amounts: &mut [i64; CATEGORIES], bands: &mut [Option<Band>; CATEGORIES]) {
     let b = i.budget;
     // The target, less fixed amounts and pollution clean-up (none here).
-    let s = b.min(target(i.income, i.balance).max(0));
+    let s = b.min(target(i.income, i.balance, b, i.policy).max(0));
     let band = military_band(s, i.military_floor, i.military_cap);
     bands[MILITARY] = Some(band);
     amounts[MILITARY] = clamp(band.lo, bands[MILITARY]);
@@ -473,6 +488,7 @@ mod tests {
             balance: 400,
             income: 600,
             gross_product: 800,
+            policy: crate::empire::BALANCED,
             military_floor: Fixed::from_int(10),
             military_cap: Fixed::from_int(30),
             research_capacity: 50,
@@ -485,15 +501,31 @@ mod tests {
         // A quarter of the way up, a fifth of the way down, not below
         // half the income.
         // Through a ratio in thousandths, truncated twice.
-        assert_eq!(target(600, 1000), 699);
-        assert_eq!(target(600, 600), 600);
-        assert_eq!(target(600, 100), 499);
-        assert_eq!(target(600, 0), 480);
-        assert_eq!(target(1000, 0), 800);
-        assert_eq!(target(0, 500), 100);
+        assert_eq!(target(600, 1000, 0, 1), 699);
+        assert_eq!(target(600, 600, 0, 1), 600);
+        assert_eq!(target(600, 100, 0, 1), 499);
+        assert_eq!(target(600, 0, 0, 1), 480);
+        assert_eq!(target(1000, 0, 0, 1), 800);
+        assert_eq!(target(0, 500, 0, 1), 100);
         // A negative balance compares as a huge unsigned one, and the
         // quarter step down wraps: the target is huge.
-        assert_eq!(target(600, -5000), 1_717_986_118);
+        assert_eq!(target(600, -5000, 0, 1), 1_717_986_118);
+    }
+
+    #[test]
+    fn spending_and_savings_aim_at_the_budget() {
+        use crate::empire::{SAVINGS, SPENDING};
+        // Within the caps the budget itself, truncated through
+        // thousandths of the income.
+        assert_eq!(target(600, 0, 500, SPENDING), 499);
+        assert_eq!(target(600, 0, 500, SAVINGS), 499);
+        // Capped at 120% and 88% of the income.
+        assert_eq!(target(600, 0, 2000, SPENDING), 720);
+        assert_eq!(target(600, 0, 2000, SAVINGS), 528);
+        assert_eq!(target(0, 0, 2000, SAVINGS), 100);
+        let mut i = input();
+        i.policy = SAVINGS;
+        assert_ne!(split(&i), split(&input()));
     }
 
     #[test]

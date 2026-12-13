@@ -314,6 +314,15 @@ pub enum Command {
     /// Set the issuer's slave oppression, 0 to 10 (order 8, empire
     /// `+0x204`).
     SetSlaveOppression { level: u8 },
+    /// Set the issuer's own tax rate, in thousandths (order 4, empire
+    /// `+0xa0` = `rate / 1000`).
+    SetEmpireTax { rate: u16 },
+    /// Set the rate each system takes, in thousandths (order 5, empire
+    /// `+0xa8`).
+    SetSystemTax { rate: u16 },
+    /// Set how the issuer's planets spend: 0 spending, 1 balanced, 2
+    /// savings (order 22 with setting 1, empire `+0x150`).
+    SetSpendingPolicy { policy: u8 },
 }
 
 impl Command {
@@ -369,6 +378,9 @@ impl Command {
             Self::SetGovernment { .. } => 47,
             Self::SetOppression { .. } => 48,
             Self::SetSlaveOppression { .. } => 49,
+            Self::SetEmpireTax { .. } => 50,
+            Self::SetSystemTax { .. } => 51,
+            Self::SetSpendingPolicy { .. } => 52,
         }
     }
 }
@@ -536,6 +548,10 @@ impl CommandBuffer {
                 Command::SplitResearch { points } => w.extend(points.to_le_bytes()),
                 Command::Redesign { mission } => w.push(*mission),
                 Command::SetWarFooting { level } => w.push(*level),
+                Command::SetSpendingPolicy { policy } => w.push(*policy),
+                Command::SetEmpireTax { rate } | Command::SetSystemTax { rate } => {
+                    w.extend(rate.to_le_bytes())
+                }
                 Command::SetGovernment { government } => w.push(*government),
                 Command::SetOppression { level } | Command::SetSlaveOppression { level } => {
                     w.push(*level)
@@ -825,6 +841,9 @@ impl CommandBuffer {
                 },
                 48 => Command::SetOppression { level: r.u8()? },
                 49 => Command::SetSlaveOppression { level: r.u8()? },
+                50 => Command::SetEmpireTax { rate: r.u16()? },
+                51 => Command::SetSystemTax { rate: r.u16()? },
+                52 => Command::SetSpendingPolicy { policy: r.u8()? },
                 45 => Command::BuildBuilding {
                     star: StarId(r.u32()?),
                     orbit: r.u8()?,
@@ -1275,7 +1294,10 @@ mod tests {
         })
         .push(Command::SetGovernment { government: 6 })
         .push(Command::SetOppression { level: 2 })
-        .push(Command::SetSlaveOppression { level: 9 });
+        .push(Command::SetSlaveOppression { level: 9 })
+        .push(Command::SetEmpireTax { rate: 125 })
+        .push(Command::SetSystemTax { rate: 40 })
+        .push(Command::SetSpendingPolicy { policy: 2 });
         b
     }
 

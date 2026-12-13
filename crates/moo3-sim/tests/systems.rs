@@ -4716,6 +4716,10 @@ fn real_government_change_unrest_lasts_five_turns() {
             Command::SetGovernment { government: new },
             Command::SetOppression { level: 3 },
             Command::SetSlaveOppression { level: 11 },
+            Command::SetEmpireTax { rate: 125 },
+            Command::SetSystemTax { rate: 1001 },
+            Command::SetSpendingPolicy { policy: 2 },
+            Command::SetSpendingPolicy { policy: 3 },
         ],
     };
     let r = s.advance(&[o]);
@@ -4724,9 +4728,12 @@ fn real_government_change_unrest_lasts_five_turns() {
         .iter()
         .filter(|x| x.issuer == Issuer::Empire(me))
         .collect();
-    assert_eq!(mine.len(), 1, "{mine:?}");
+    assert_eq!(mine.len(), 3, "{mine:?}");
     assert_eq!(s.empires[1].government, new, "{mine:?}");
     assert_eq!(s.empires[1].oppression, 3);
+    // The finance screen's orders: the empire's tax and spending policy.
+    assert_eq!(s.empires[1].taxes.empire, Fixed::from_int(1).div_int(8));
+    assert_eq!(s.empires[1].spending_policy, 2);
     assert!(s.empires[1].other_series);
     let mut seen = Vec::new();
     seen.push(unrest(&s));

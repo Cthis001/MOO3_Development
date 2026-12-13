@@ -150,6 +150,42 @@ The port keeps the figures it has nowhere else in `Empire.ledger`
 budget's big items other than intelligence (item 8), tribute, scrapping
 and the economy's robots are not in the sim yet, so their lines show 0.
 
+## Finance budget tab
+
+The budget tab (`BudgetScreen_BigItems`) has four spending sliders and
+three financial policies. When it opens (`0x421de0`) it reads the
+empire's settings into globals: the system and empire tax rates (empire
+slots 88 and 39, `+0xa8` and `+0xa0`, in thousandths), the war footing
+and the spending policy (slot 162, settings 0 and 1: `+0x14c`,
+`+0x150`), and each slider's share (`0x421260`, empire `+0xe0 + 4n`).
+
+* **Sliders** (`budSlidR`, cloned four times, `0x421950`): additional
+  research, military, unrest and grants to planets, which are budget
+  items 2, 1, 3 and 0 (`0x421230`). A slider's share is in thousandths of
+  its own maximum (`0x8f2e68`), less 2 (`0x422ab0`); when the four pass
+  1000 the others give way, first to last (`0x422a30`). Each shows its
+  amount in AU (`0x677bd0`: share times empire slot 365 / 1000) and the
+  total (`BUDGSLTO`). The unrest slider also places three marks at the
+  shares that cost low, medium and high unrest (`0x679950`, `0x677c30`).
+  On close each slider sends order 60 (empire slot 271, `0x674b70`:
+  item, slot 366, share).
+* **Policies** (`Budget_Policy_Item`, cloned three times, `BFPOL`): the
+  military-political economy (`Budg_MilPolEco`, five choices, `BFMPE`),
+  the general budgetary policy (`Budg_GenBudPol`, three, `BFGBP`) and tax
+  levels (`Budg_TaxLevels`). The first two are radio buttons; on close
+  they send order 22 with setting 0 (war footing) and 1 (spending
+  policy) through empire slot 165 (`0x67d5a0`).
+* **Tax levels** (`0x421430`): planet, system and empire spinners that
+  step by 1% (10 thousandths), capped at 45%, 20% and 30% (`0x4222b0`).
+  The planet one starts at 0 every time and sends nothing; on close the
+  empire rate goes out as order 4 (empire `+0xa0`) and the system rate as
+  order 5 (`+0xa8`), each `a0 / 1000`.
+
+The port has the orders: `SetWarFooting`, `SetSpendingPolicy` (the
+planets' spending target in `spending_ai`, see `planet-governor.md`),
+`SetEmpireTax` and `SetSystemTax`. Order 60 and the budget items' effects
+are not ported yet.
+
 ## Not done
 
 * What the rect's other own fields, the transform's three `u16` and most

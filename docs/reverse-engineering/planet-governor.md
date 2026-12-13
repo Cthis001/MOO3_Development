@@ -319,6 +319,11 @@ order 1; every empire starts at 1, `0x671c10`):
 * 1: when `M > I` (unsigned), `I + (M - I) x 25%`; when lower,
   `max(I + (M - I) x 20%, I / 2)`; equal, `I`.
 
+The port follows all three (`spending_ai::target`); the player sets it
+on the finance screen (order 22 with setting 1, `SetSpendingPolicy`).
+For 0 and 2 the original returns `I x min(...) / 1000` straight away,
+without the ratio step.
+
 The result goes through a ratio in thousandths (`r = aim x 1000 / I`,
 then `I x r / 1000`), truncated both times; with no income it is 100. A
 negative balance compares as a huge unsigned number, and the quarter step
