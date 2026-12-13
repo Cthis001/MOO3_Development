@@ -1177,6 +1177,24 @@ struct Forces<'a> {
 /// The same step sets the empire's oppression to at most what its
 /// species expects under its government (`0x684fc0`), which is where the
 /// port keeps it, so that part gives no order.
+/// The oppression a computer empire sets (`0x61e300`, before the war
+/// footing): the planets' unrest (slot `0x2c4`) gives a count `k`, and the
+/// level is `min(expected, clamp(expected + max(k, 2), 0, 10))` with
+/// `expected` what its species expects under its government
+/// (`Oppressometer`). As `max(k, 2)` is never negative this is the
+/// expected level, at most 10, whatever the planets; the count is left
+/// out. Sent as order 7 when it differs.
+pub fn oppression(state: &GameState, me: EmpireId) -> Option<Command> {
+    let e = state.empire(me)?;
+    let races = state.races.as_ref()?;
+    let info = races.race(e.race)?;
+    let expected =
+        crate::government::expected_oppression(&races.government, info.race.species, e.government);
+    let level = expected.min(10);
+    let level = u8::try_from(level.max(0)).unwrap_or(0);
+    (i64::from(level) != e.oppression).then_some(Command::SetOppression { level })
+}
+
 pub fn war_footing(state: &GameState, me: EmpireId) -> Option<Command> {
     let e = state.empire(me)?;
     let mut level: i64 = 1;

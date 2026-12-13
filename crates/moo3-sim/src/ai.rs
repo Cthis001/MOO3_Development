@@ -23,6 +23,7 @@ pub fn orders(state: &GameState, empire: EmpireId) -> Vec<Command> {
     planets(state, empire, &mut rng, &mut out);
     border_policies(state, empire, &mut rng, &mut out);
     redesign(state, empire, &mut out);
+    out.extend(crate::military_ai::oppression(state, empire));
     out.extend(crate::military_ai::war_footing(state, empire));
     settle(state, empire, &mut rng, &mut out);
     scout(state, empire, &mut rng, &mut out);
