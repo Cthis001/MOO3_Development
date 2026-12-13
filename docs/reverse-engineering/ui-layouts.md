@@ -330,12 +330,15 @@ picture, cost (`BldQCstR`) and description, AVAILABLE ITEMS a tree
 picked item. How the original opens it and fills its tree is not traced.
 
 The port opens it with a click on one of your own planets in the system
-panel. The entries are the planet's ship queue (count, design, points so
-far of the cost), then this turn's queued orders marked "(ordered)"; the
-available items are the empire's designs that are neither deleted nor
-obsolete; a click picks one and BUILD ITEM orders one ship of it
-(`BuildShips`, order 61). Buildings and ground units, reordering, the
-counts and the lock are not wired.
+panel. The entries are the planet's ship queue (count, design or ground
+unit, points so far of the cost), then this turn's queued orders marked
+"(ordered)". The available items are the empire's designs that are
+neither deleted nor obsolete, then the ground units it can recruit (it
+knows the unit's technology and the technology has a cost, so not
+militia), priced with the empire's `mBuildAU`. A click picks one, and
+BUILD ITEM orders one ship of it (`BuildShips`) or one unit
+(`RecruitTroops`), both order 61. Security buildings (which also go in
+this queue), reordering, the counts and the lock are not wired.
 
 ## System panel buttons
 
