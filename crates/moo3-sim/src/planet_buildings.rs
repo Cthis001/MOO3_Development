@@ -741,6 +741,7 @@ mod tests {
             unrest_state: 0,
             buildings: Vec::new(),
             area_buildings: Default::default(),
+            labourers: Default::default(),
         }
     }
 
@@ -772,6 +773,7 @@ mod tests {
             scans: Vec::new(),
             troops: Vec::new(),
             event_effects: Vec::new(),
+            labourers: Vec::new(),
             buildings: Vec::new(),
         }
     }

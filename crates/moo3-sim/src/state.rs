@@ -240,6 +240,7 @@ impl GameState {
                 law_effects: Vec::new(),
                 government_effects: Vec::new(),
                 event_effects: Vec::new(),
+                labourers: Vec::new(),
                 ruler: None,
                 deputy: None,
                 troop_pool: Vec::new(),
@@ -533,6 +534,18 @@ impl GameState {
                     p.event_effects = crate::events::planet_effects(&self.events, at);
                 }
             }
+            // Each empire's forced labour (`0x6838d0`) comes before its
+            // planets' turns.
+            let facts = self.labour_facts(rules);
+            let mut labour_rng =
+                GameRng::stream(self.seed, &[u64::from(self.turn) + 1, streams::ECONOMY, 4]);
+            Self::forced_labour(
+                rules,
+                &facts,
+                &mut self.galaxy.systems,
+                &mut self.empires,
+                &mut labour_rng,
+            );
             let effects: Vec<Vec<crate::modifiers::Entry>> =
                 self.empires.iter().map(Empire::effects).collect();
             let owners: Vec<(u8, &[crate::modifiers::Entry])> = self
@@ -562,6 +575,7 @@ impl GameState {
                     government: e.government,
                     taxes: e.taxes,
                     oppression: e.oppression,
+                    slave_oppression: e.slave_oppression,
                     effects: fx,
                 })
                 .collect();
@@ -1095,6 +1109,77 @@ impl GameState {
             .filter(|e| e.alive)
             .map(|e| self.party(rules, e))
             .collect()
+    }
+
+    /// Every empire's forced labour step ([`crate::labour`]), with the
+    /// planets' values and areas' room worked out first. Planets nobody
+    /// owns let their labourers go.
+    fn labour_facts(&self, rules: &RaceRules) -> Vec<Vec<crate::labour::Facts>> {
+        let effects: Vec<Vec<crate::modifiers::Entry>> =
+            self.empires.iter().map(Empire::effects).collect();
+        let mut facts: Vec<Vec<crate::labour::Facts>> = Vec::new();
+        for (star, system) in self.galaxy.systems.iter().enumerate() {
+            let planets = system.iter().flat_map(|s| &s.planets);
+            facts.push(
+                planets
+                    .map(|p| match p.owner.and_then(|o| self.empire(o)) {
+                        Some(e) => crate::labour::Facts {
+                            capacity: crate::homeworld::labour_capacity(
+                                rules,
+                                e.race,
+                                effects.get(e.id.0 as usize).map_or(&[], Vec::as_slice),
+                                p,
+                            ),
+                            value: i64::from(
+                                crate::planet_value::planet_value(self, star, p).total(),
+                            ),
+                        },
+                        None => crate::labour::Facts::default(),
+                    })
+                    .collect(),
+            );
+        }
+        facts
+    }
+
+    fn forced_labour(
+        rules: &RaceRules,
+        facts: &[Vec<crate::labour::Facts>],
+        systems: &mut [Option<crate::system::StarSystem>],
+        empires: &mut [Empire],
+        rng: &mut GameRng,
+    ) {
+        for p in systems
+            .iter_mut()
+            .flatten()
+            .flat_map(|s| s.planets.iter_mut())
+            .filter(|p| p.owner.is_none())
+        {
+            p.labourers.clear();
+            for r in &mut p.body.regions {
+                r.labourers = Default::default();
+            }
+        }
+        for e in empires.iter_mut().filter(|e| e.alive) {
+            let species = rules.race(e.race).map_or(0, |i| i.race.species);
+            let owner = crate::labour::Owner {
+                race: e.race,
+                species: u8::try_from(species).unwrap_or(0),
+                allowed: crate::labour::allowed(&rules.government, species, e.government),
+                slave_oppression: e.slave_oppression,
+            };
+            let mut planets: Vec<(&mut crate::system::Planet, crate::labour::Facts)> = systems
+                .iter_mut()
+                .zip(facts)
+                .flat_map(|(s, f)| {
+                    s.iter_mut()
+                        .flat_map(|s| s.planets.iter_mut())
+                        .zip(f.iter().cloned())
+                })
+                .filter(|(p, _)| p.owner == Some(e.id))
+                .collect();
+            crate::labour::empire_turn(&rules.labour, &owner, &mut e.labourers, &mut planets, rng);
+        }
     }
 
     /// What diplomacy reads about an empire.

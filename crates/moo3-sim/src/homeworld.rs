@@ -57,6 +57,8 @@ pub struct RaceRules {
     pub events: moo3_data::rules::EventRules,
     pub power: moo3_data::rules::PowerRules,
     pub antarans: moo3_data::rules::AntaranRules,
+    /// Forced labour (`ForcedLabor.txt`).
+    pub labour: moo3_data::rules::LabourRules,
     /// Where new economy areas go (`AITables`).
     pub placement: moo3_data::rules::PlacementWeights,
     /// The planet governor's values (`AIPlanet`).
@@ -100,6 +102,7 @@ impl RaceRules {
             events: rules.events.clone(),
             power: rules.power.clone(),
             antarans: rules.antarans,
+            labour: rules.labour,
             placement: rules.placement,
             planet_ai: rules.planet_ai.clone(),
             military_build: rules.military_build.clone(),
@@ -570,8 +573,73 @@ pub(crate) struct EmpireEconomy<'a> {
     pub taxes: TaxRates,
     /// The empire's oppression setting.
     pub oppression: i64,
+    /// Its slave oppression (`+0x204`), for its forced labourers.
+    pub slave_oppression: i64,
     /// What its known technologies give it.
     pub effects: &'a [Entry],
+}
+
+/// The modifiers a planet's economy starts from: the race's and the
+/// empire's, the planet's events, then its buildings.
+fn planet_modifiers(
+    info: &RaceInfo<'_>,
+    rules: &RaceRules,
+    effects: &[Entry],
+    planet: &Planet,
+) -> Modifiers {
+    let mut mods = info.modifiers(effects);
+    mods.0.extend_from_slice(&planet.event_effects);
+    // The planet's buildings are on its own list (planet slot 48).
+    for &id in &planet.buildings {
+        mods.0
+            .extend_from_slice(crate::planet_buildings::values(&rules.research, id));
+    }
+    mods
+}
+
+/// What forced labour (`crate::labour`) fills each region's two general
+/// areas up to: their capacity without the labourers' bonus, with the
+/// staffing the planet has now.
+pub(crate) fn labour_capacity(
+    rules: &RaceRules,
+    race: u8,
+    effects: &[Entry],
+    planet: &Planet,
+) -> Vec<[Fixed; 2]> {
+    let Some(info) = rules.race(race) else {
+        return vec![[Fixed::ZERO; 2]; planet.body.regions.len()];
+    };
+    let tables = &rules.population;
+    let mods = planet_modifiers(&info, rules, effects, planet);
+    let cx = Context {
+        dea: &rules.dea,
+        base: &rules.base_values,
+        population: tables,
+        species: species_of(&info, tables, planet),
+        mods: &mods,
+        state_mods: &rules.state_mods,
+        conditions: Conditions::default(),
+        research: &rules.research,
+    };
+    let (_, _, staffing) = crate::economy::planet_staffing(&rules.dea, &rules.research, planet);
+    planet
+        .body
+        .regions
+        .iter()
+        .map(|region| {
+            let m = crate::planet_buildings::region_modifiers(
+                &rules.research,
+                region,
+                &mods,
+                rules.state_mods.get(usize::from(region.unrest_state)),
+            );
+            let rcx = match &m {
+                Some(m) => Context { mods: m, ..cx },
+                None => cx,
+            };
+            [0, 1].map(|slot| crate::economy::area_capacity(&rcx, region, slot, staffing))
+        })
+        .collect()
 }
 
 /// What an empire's planets brought in this turn.
@@ -619,13 +687,7 @@ pub(crate) fn produce(
         let Some(info) = rules.race(empire.race) else {
             continue;
         };
-        let mut mods = info.modifiers(empire.effects);
-        mods.0.extend_from_slice(&planet.event_effects);
-        // The planet's buildings are on its own list (planet slot 48).
-        for &id in &planet.buildings {
-            mods.0
-                .extend_from_slice(crate::planet_buildings::values(&rules.research, id));
-        }
+        let mods = planet_modifiers(&info, rules, empire.effects, planet);
         // Planet slot 45 runs at the start of the turn (empire slot 76),
         // on last turn's figures. The price level is slot 368: the
         // `OverRsch` research achievements, rounded.
@@ -744,6 +806,7 @@ pub(crate) fn produce(
             conditions: Conditions {
                 // Planet slot 40: the planet's rate plus its parents'.
                 tax_rate: total_rate,
+                slave_oppression: empire.slave_oppression,
                 ..Conditions::default()
             },
             research: &rules.research,
@@ -831,6 +894,7 @@ mod tests {
             unrest_state: 0,
             buildings: Vec::new(),
             area_buildings: Default::default(),
+            labourers: Default::default(),
         };
         let [a, b] = areas;
         Planet {
@@ -860,6 +924,7 @@ mod tests {
             scans: Vec::new(),
             troops: Vec::new(),
             event_effects: Vec::new(),
+            labourers: Vec::new(),
             buildings: Vec::new(),
         }
     }

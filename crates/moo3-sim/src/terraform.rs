@@ -389,6 +389,7 @@ mod tests {
                 unrest_state: 0,
                 buildings: Vec::new(),
                 area_buildings: Default::default(),
+                labourers: Default::default(),
             }],
         }
     }

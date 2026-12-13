@@ -31,6 +31,7 @@ pub mod governor;
 pub mod ground;
 pub mod homeworld;
 pub mod improvements;
+pub mod labour;
 pub mod lanes;
 pub mod leaders;
 pub mod military_ai;

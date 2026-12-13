@@ -67,6 +67,9 @@ pub struct Region {
     pub buildings: Vec<crate::modifiers::Tag>,
     /// Buildings in each economy area, by area slot (area `+0x14`).
     pub area_buildings: [Vec<crate::modifiers::Tag>; 3],
+    /// Forced labourers in each economy area, by area slot (area `+0x20`).
+    /// See [`crate::labour`].
+    pub labourers: [Vec<crate::labour::Labourer>; 3],
 }
 
 /// Physical properties shared by planets and moons.
@@ -141,6 +144,9 @@ pub struct Planet {
     pub event_effects: Vec<crate::modifiers::Entry>,
     /// Buildings on the planet (colony `+0xb8`), by technology id.
     pub buildings: Vec<crate::modifiers::Tag>,
+    /// Forced labourers set to keeping people happy (colony `+0x15c`,
+    /// kind 7). See [`crate::labour`].
+    pub labourers: Vec<crate::labour::Labourer>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -288,6 +294,7 @@ fn roll_regions(sheet: &StarSheet, rng: &mut GameRng, body: &mut Body) {
                 unrest_state: 0,
                 buildings: Vec::new(),
                 area_buildings: Default::default(),
+                labourers: Default::default(),
             }
         })
         .collect();
@@ -479,6 +486,7 @@ impl StarSystem {
                 scans: Vec::new(),
                 troops: Vec::new(),
                 event_effects: Vec::new(),
+                labourers: Vec::new(),
                 buildings: Vec::new(),
             });
         }
@@ -520,6 +528,9 @@ impl StableHash for Region {
         for b in &self.area_buildings {
             crate::planet_buildings::hash(h, b);
         }
+        for l in &self.labourers {
+            crate::labour::hash(h, l);
+        }
     }
 }
 
@@ -553,6 +564,7 @@ impl StableHash for Planet {
         h.value(&self.scans);
         h.value(&self.troops);
         crate::planet_buildings::hash(h, &self.buildings);
+        crate::labour::hash(h, &self.labourers);
     }
 }
 
@@ -657,6 +669,7 @@ impl Planet {
                         unrest_state: 0,
                         buildings: Vec::new(),
                         area_buildings,
+                        labourers: Default::default(),
                     }
                 })
                 .collect(),
@@ -692,6 +705,7 @@ impl Planet {
                         unrest_state: 0,
                         buildings: Vec::new(),
                         area_buildings: Default::default(),
+                        labourers: Default::default(),
                     })
                     .collect(),
             };
@@ -715,6 +729,7 @@ impl Planet {
             scans: Vec::new(),
             troops: Vec::new(),
             event_effects: Vec::new(),
+            labourers: Vec::new(),
             buildings: Vec::new(),
         }
     }

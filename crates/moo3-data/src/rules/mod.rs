@@ -22,6 +22,7 @@ pub mod government;
 pub mod ground;
 pub mod habitability;
 pub mod homeworld;
+pub mod labour;
 pub mod leader;
 pub mod modifier_scale;
 pub mod population;
@@ -55,6 +56,7 @@ pub use government::GovernmentTables;
 pub use ground::GroundRules;
 pub use habitability::SpeciesHabitability;
 pub use homeworld::Homeworlds;
+pub use labour::LabourRules;
 pub use leader::{EntourageLeader, LeaderRules};
 pub use modifier_scale::ModifierScale;
 pub use population::PopulationTables;
@@ -156,6 +158,7 @@ impl RuleSet {
     pub fn game_rules(&self) -> Result<GameRules> {
         let (events, power) = events::load(self)?;
         let antarans = antarans::load(self);
+        let labour = labour::load(self);
         let placement = ai_tables::load(self);
         let planet_ai = ai_tables::load_planet_values(self);
         Ok(GameRules {
@@ -185,6 +188,7 @@ impl RuleSet {
             spies: spies::load(self)?,
             events,
             antarans,
+            labour,
             power,
             placement,
             planet_ai,
@@ -251,6 +255,8 @@ pub struct GameRules {
     pub events: EventRules,
     /// Antaran expeditions' lottery (`Antaran.txt`).
     pub antarans: AntaranRules,
+    /// `ForcedLabor.txt`: organic labourers.
+    pub labour: LabourRules,
     /// What counts toward an empire's power (`PowerGraph.txt`).
     pub power: PowerRules,
     /// Where the AI puts new economy areas (`AITables.txt`).

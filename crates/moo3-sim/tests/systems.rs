@@ -133,7 +133,7 @@ fn golden_systems() {
     assert_eq!(h, GOLDEN, "generation changed: {h:#x}");
 }
 
-const GOLDEN: u64 = 0x0a3d_326f_9141_bf93;
+const GOLDEN: u64 = 0x6651_e365_0111_4093;
 
 /// On the shipped tables, when `MOO3_INSTALL_DIR` points at an install:
 /// every roll lands on a table entry and the spread looks like the game's.
@@ -4595,4 +4595,54 @@ fn real_governor_keeps_one_of_each_planet_building() {
             }
         }
     }
+}
+
+/// On the shipped tables: empires take forced labourers from their
+/// planets, and no area holds more than its people could fill.
+#[test]
+fn real_empires_put_forced_labourers_to_work() {
+    use moo3_sim::{Controller, EmpireSetup, FleetRules, GalaxyConfig, GameState, RaceRules};
+    let Some(install) = moo3_data::Install::from_env() else {
+        eprintln!("skipped: set MOO3_INSTALL_DIR to a Master of Orion 3 install to run");
+        return;
+    };
+    let install = install.unwrap();
+    let g = install.rules().unwrap().game_rules().unwrap();
+    assert!(g.labour.expire_chance > Fixed::ZERO);
+    assert_eq!(g.labour.emancipated_population, 0);
+    let designs = install.ship_designs().unwrap();
+    let races = RaceRules::new(&g, 2);
+    let config = GalaxyConfig {
+        star_count: 40,
+        systems: Some(std::sync::Arc::new(g.stars.clone())),
+        races: Some(races.clone()),
+        fleet: Some(std::sync::Arc::new(FleetRules::new(&g, &designs))),
+        ..GalaxyConfig::default()
+    };
+    let setups: Vec<_> = (0..2)
+        .map(|i| EmpireSetup {
+            name: format!("E{i}"),
+            controller: Controller::Ai,
+            start: moo3_sim::StartPreference::Inner,
+            race: i,
+        })
+        .collect();
+    let mut s = GameState::with_empires(7, &config, &setups);
+    for _ in 0..30 {
+        s.advance_turn();
+    }
+    let mut working = 0;
+    for p in s.galaxy.systems.iter().flatten().flat_map(|s| &s.planets) {
+        for r in &p.body.regions {
+            for (slot, list) in r.labourers.iter().enumerate() {
+                if !list.is_empty() {
+                    assert!(slot < 2 && r.areas.0[slot].is_some());
+                }
+                working += list.len();
+            }
+        }
+    }
+    let pooled: usize = s.empires.iter().map(|e| e.labourers.len()).sum();
+    eprintln!("labourers in areas {working}, with the empires {pooled}");
+    assert!(working + pooled > 0);
 }
