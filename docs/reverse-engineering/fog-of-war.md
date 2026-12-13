@@ -139,10 +139,14 @@ and a strength:
    the planet's range (not divided). With the shipped numbers that never
    happens.
 
-No caller of `0x6ad100` was found through the planet vtable (the one call
-through `+0x4b8`, in empire slot 77, is on an empire). It feeds the galaxy
-screen, so the port leaves sensor range to the client and the AI that
-read it; the simulation itself does not use it.
+Nothing calls it. The one call through `+0x4b8` in the whole program
+(`0x673a30`, in empire slot 77) is on an empire, where the slot is the
+debt figure (`0x67b290`); the planet's slot sits at `0x92ac2c` and no
+code reads that entry. The two table getters (`0x686950`, `0x686830`)
+are called only from the planet's sensor. So the shipped game never uses
+sensor range, on the galaxy screen or anywhere else, and the port leaves
+it out: the client shows other empires' task forces only where the
+viewer has a planet or a task force of its own (`scene::in_sight`).
 
 ## Still open
 
@@ -150,8 +154,8 @@ read it; the simulation itself does not use it.
   `tRegionScanPerfectData`), and planet `+0x34`, `+0x38` and colony
   `+0x0c` (view slots 21 to 23).
 - Using the views: the AI and orders still read the whole state.
-- Who reads the sensor range, and whether it hides task forces in other
-  systems (task force stealth, `tFlotilla` `+0x2c`).
+- What the galaxy screen shows of other empires' task forces, given that
+  sensor range is never read (task force stealth, `tFlotilla` `+0x2c`).
 - What espionage adds (the intelligence offices read planet slot 168 and
   353).
 - Whether outposts claim a planet the same way.

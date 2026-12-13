@@ -227,8 +227,9 @@ pub fn star_at(
 }
 
 /// Whether `viewer` has eyes at a star now: a task force of its own there
-/// or a planet it owns. (The original's sensor ranges are not ported yet,
-/// so this is the narrowest fair reading.)
+/// or a planet it owns. (The original has sensor ranges but never reads
+/// them, see "Sensor range" in `fog-of-war.md`, so this is the narrowest
+/// fair reading.)
 pub fn in_sight(state: &GameState, viewer: EmpireId, star: moo3_core::StarId) -> bool {
     let fleet = state
         .fleets
