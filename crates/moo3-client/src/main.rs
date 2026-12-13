@@ -195,6 +195,9 @@ struct Hud {
     /// until another is chosen, and the budget tab's chosen policy.
     finance_tab: usize,
     budget_item: usize,
+    /// The empire the victory overview analyses, once the player picks
+    /// one.
+    analysed: Option<EmpireId>,
     /// The display strings, for the policies' descriptions.
     strings: Option<moo3_data::Strings>,
 }
@@ -374,6 +377,7 @@ impl Hud {
             government_pick: None,
             finance_tab: 1,
             budget_item: 0,
+            analysed: None,
             strings,
             fit: (1.0, [0.0, 0.0]),
             names,
@@ -436,6 +440,11 @@ impl Hud {
                 .view
                 .texts
                 .insert("PolDescR".into(), words.to_owned());
+        }
+        if let (true, Some(them)) = (screen.name == main_screen::VICTORY_SCREEN, self.analysed) {
+            if let Some(view) = main_screen::victory_view(state, player, them) {
+                content.view = view;
+            }
         }
         if screen.name == "Sitrep_screen" {
             content
@@ -537,6 +546,19 @@ impl Hud {
                     );
                     self.government_pick = pick;
                     return (true, order);
+                }
+            }
+            if screen.name == main_screen::VICTORY_SCREEN {
+                let picked = tables
+                    .iter()
+                    .any(|a| a.name == main_screen::ANALYSED_BOX && a.contains(q));
+                let me = main_screen::shown_empire(state, player);
+                if let (true, Some(me)) = (picked, me) {
+                    let now = self
+                        .analysed
+                        .unwrap_or_else(|| main_screen::analysed_empire(state, me));
+                    self.analysed = Some(main_screen::next_analysed(state, me, now, right));
+                    return (true, None);
                 }
             }
             if screen.name == main_screen::EMPIRE_SCREEN {
