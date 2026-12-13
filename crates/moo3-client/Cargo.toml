@@ -1,0 +1,25 @@
+[package]
+name = "moo3-client"
+description = "The game's window: draws the simulation's state with wgpu and winit and sends the player's orders."
+version.workspace = true
+edition.workspace = true
+# wgpu 31 needs a newer compiler than the simulation crates' 1.80.
+rust-version = "1.87"
+repository.workspace = true
+publish = false
+
+[[bin]]
+name = "moo3-client"
+path = "src/main.rs"
+
+[dependencies]
+moo3-core.workspace = true
+moo3-sim.workspace = true
+moo3-data.workspace = true
+wgpu = "31"
+winit = "0.30"
+pollster = "1"
+bytemuck = { version = "1", features = ["derive"] }
+
+[lints]
+workspace = true

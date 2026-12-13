@@ -23,9 +23,12 @@ crates/
                   Rust data. Contains no game data.
   moo3-headless/  Command-line runner that plays the simulation with no
                   graphics. Used for tests, soak runs and debugging.
+  moo3-net/       Lockstep multiplayer over sockets.
+  moo3-client/    The game's window (wgpu + winit): reads the
+                  simulation's state and sends the player's orders.
 ```
 
-Dependencies only point downward: `headless -> sim -> data, core`.
+Dependencies only point downward: `headless, client -> sim -> data, core`.
 
 ### Original game data
 
@@ -48,11 +51,20 @@ Never commit game files or anything extracted from them.
 
 ### Graphics
 
-No graphics or windowing library has been chosen yet, on purpose. That
-decision is deferred until a frontend is actually needed. When it is, it
-will go in a new crate (for example `crates/moo3-client`) that depends on
-`moo3-sim`. Nothing in `moo3-core` or `moo3-sim` may depend on a rendering
-library.
+The window is `moo3-client`, built on wgpu and winit
+([decision](docs/decisions/graphics-library.md)). Nothing in `moo3-core`
+or `moo3-sim` may depend on a rendering library. So far it shows the galaxy
+map: drag to pan, scroll to zoom, Home for the whole galaxy, Enter to end
+the turn.
+
+```sh
+cargo run -p moo3-client -- --galaxy A            # watch the computer play
+cargo run -p moo3-client -- --galaxy A --play     # hold the first empire
+cargo run -p moo3-client -- --galaxy A --turns 20 --screenshot map.bmp
+```
+
+The client crate needs Rust 1.87 or later (wgpu's minimum); the simulation
+crates keep 1.80.
 
 ## Getting started
 

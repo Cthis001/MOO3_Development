@@ -1,0 +1,18 @@
+//! The game's window (plan phase 6).
+//!
+//! The library half holds everything that does not need a GPU, so it can
+//! be tested: the map camera, the scene built from the simulation's state,
+//! and the session that queues the player's orders and ends turns. The
+//! binary (`main.rs`) opens the window and draws the scene with wgpu.
+//!
+//! The client only reads [`moo3_sim::GameState`] and sends
+//! [`moo3_sim::Command`]s, as a remote machine would: nothing measured
+//! from frames or floats ever goes back into the simulation.
+
+pub mod camera;
+pub mod scene;
+pub mod session;
+
+pub use camera::Camera;
+pub use scene::{Scene, Shape};
+pub use session::Session;
