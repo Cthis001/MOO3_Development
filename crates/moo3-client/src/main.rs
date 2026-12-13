@@ -352,7 +352,8 @@ impl Hud {
         let Some(screen) = screen else {
             return out;
         };
-        out.extend(lay_out(screen, [0.0, 0.0], &View::default(), painter));
+        let view = main_screen::screen_view(&screen.name, state, player);
+        out.extend(lay_out(screen, [0.0, 0.0], &view, painter));
         let areas = moo3_client::screen::areas(screen, [0.0, 0.0], &View::default());
         let list = areas.iter().find(|a| a.name == "plsDSRct");
         let empire = main_screen::shown_empire(state, player);

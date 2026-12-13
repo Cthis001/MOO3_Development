@@ -102,11 +102,29 @@ pub trait Painter {
 }
 
 /// What to change when laying a layout out: rects to leave out (with
-/// everything inside them) and texts to put in rects, by rect name.
+/// everything inside them), texts to put in rects (by rect name), and
+/// numbers for texts with a `%value%` in them (by the whole text).
 #[derive(Debug, Clone, Default)]
 pub struct View {
     pub hide: Vec<String>,
     pub texts: std::collections::BTreeMap<String, String>,
+    pub values: std::collections::BTreeMap<String, String>,
+}
+
+/// Texts the layouts carry where the game puts its own words at run time.
+const PLACEHOLDERS: &[&str] = &["#~ERROR~#", "No text set"];
+
+/// What a text hook shows: `%value%` filled from the view (a dash when
+/// the view has no number for it), placeholders left out.
+pub fn fill(words: &str, view: &View) -> String {
+    if PLACEHOLDERS.contains(&words.trim()) {
+        return String::new();
+    }
+    if words.contains("%value%") {
+        let value = view.values.get(words).map_or("-", String::as_str);
+        return words.replace("%value%", value);
+    }
+    words.to_owned()
 }
 
 fn place_text(
@@ -177,11 +195,14 @@ fn place(
             };
             let words = match view.texts.get(&name) {
                 Some(w) => w.clone(),
-                None => style
-                    .key
-                    .as_deref()
-                    .and_then(|k| paint.words(k))
-                    .unwrap_or_else(|| style.words.clone()),
+                None => fill(
+                    &style
+                        .key
+                        .as_deref()
+                        .and_then(|k| paint.words(k))
+                        .unwrap_or_else(|| style.words.clone()),
+                    view,
+                ),
             };
             if !words.is_empty() {
                 place_text(at, size, &words, &style, paint, out);
@@ -421,6 +442,16 @@ mod tests {
             Some("Label")
         );
         assert!(hit(&areas, [110.0, 60.0]).is_none());
+    }
+
+    #[test]
+    fn values_fill_templates_and_placeholders_go() {
+        let mut view = View::default();
+        assert_eq!(fill("#~ERROR~#", &view), "");
+        assert_eq!(fill("TOTAL: %value% AU", &view), "TOTAL: - AU");
+        view.values.insert("TOTAL: %value% AU".into(), "12".into());
+        assert_eq!(fill("TOTAL: %value% AU", &view), "TOTAL: 12 AU");
+        assert_eq!(fill("CLOSE", &view), "CLOSE");
     }
 
     #[test]
