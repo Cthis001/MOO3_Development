@@ -36,6 +36,7 @@ pub mod population;
 pub mod projects;
 pub mod research;
 pub mod senate;
+pub mod senate_ai;
 pub mod settling;
 pub mod sharing;
 pub mod shipyard;

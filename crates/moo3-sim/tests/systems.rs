@@ -2550,7 +2550,7 @@ fn real_senate() {
             law: false,
             id: u16::from(kind::CONDEMNATION),
             target: Some(b),
-            support: true,
+            vote: moo3_sim::senate::vote::FOR,
         };
         let r = s.advance(&[order(t, a, vote)]);
         assert!(r.rejected.is_empty(), "{:?}", r.rejected);
@@ -2907,6 +2907,51 @@ fn real_new_orions() {
     assert!(s.senate.votes[0] > 0);
     assert!(s.empires[0].alive);
     assert!(!s.victory.over());
+}
+
+/// Computer empires in the senate second the laws it puts forward, vote
+/// on them and pass some, and back a president when one is elected.
+#[test]
+fn real_computer_empires_in_the_senate() {
+    use moo3_sim::{Command, Controller, EmpireSetup, GalaxyConfig, GameState, RaceRules};
+    let Some(install) = moo3_data::Install::from_env() else {
+        eprintln!("skipped: set MOO3_INSTALL_DIR to a Master of Orion 3 install to run");
+        return;
+    };
+    let g = install.unwrap().rules().unwrap().game_rules().unwrap();
+    let config = GalaxyConfig {
+        star_count: 60,
+        systems: Some(std::sync::Arc::new(g.stars.clone())),
+        races: Some(RaceRules::new(&g, 2)),
+        ..GalaxyConfig::default()
+    };
+    let setups: Vec<_> = (0..4)
+        .map(|i| EmpireSetup {
+            name: format!("E{i}"),
+            controller: Controller::Ai,
+            start: moo3_sim::StartPreference::Inner,
+            race: i,
+        })
+        .collect();
+    let mut s = GameState::with_empires(11, &config, &setups);
+    let (mut seconds, mut votes, mut ballots, mut laws) = (0, 0, 0, 0);
+    for _ in 0..45 {
+        let r = s.advance(&[]);
+        assert!(r.rejected.is_empty(), "{:?}", r.rejected);
+        for (_, c) in &r.applied {
+            match c {
+                Command::SenateSecond { .. } => seconds += 1,
+                Command::SenateVote { .. } => votes += 1,
+                Command::SenateBallot { .. } => ballots += 1,
+                _ => {}
+            }
+        }
+        laws = laws.max(s.senate.laws.len());
+    }
+    assert!(seconds > 0, "no bill was seconded");
+    assert!(votes > 0, "nobody voted");
+    assert!(laws > 0, "no law passed");
+    assert!(ballots > 0, "no ballot in the election");
 }
 
 /// How many of the turn's applied orders came from `who` (the AI's own

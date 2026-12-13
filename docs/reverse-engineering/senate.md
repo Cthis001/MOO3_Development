@@ -197,7 +197,70 @@ positions' inner group and make contact at game start.
 
 Not ported: the New Orions (no empire 0 yet, plan 5.6), so their seat,
 votes and starting presidency; ties settled by ranking; ignoring a law;
-the condemnation mark; the diplomatic victory (5.7); the AI's proposals,
-seconds, votes and ballots (5.8, `0x621af0` to `0x622840`, with the
-lottery and `OSMayILB`, `OSMembLB`); races' own senate picks (setups
-still default to the coin toss).
+the condemnation mark; the diplomatic victory (5.7); the AI's proposals
+(below); races' own senate picks (setups still default to the coin
+toss).
+
+## The AI in the senate (pass 68)
+
+A computer empire's AI player, after its ministries, runs the foreign
+office's senate step (`0x6202b0` calls `0x620620`). In order:
+
+1. **Proposals** (when `0x5c0d00`, which reads `OSMayILB`, lets it):
+   for itself, lifting its own punishments (`0x621af0`); for each other
+   empire it has met, by the foreign office's view of the relation
+   (`0x6210b0`, which also decides its diplomacy messages): a
+   commendation, a condemnation, a punishment, or lifting one
+   (`0x621a70` to `0x6220a0`), and membership for an empire without a
+   seat (`0x621de0`, `OSMembLB`); one is drawn (`0x622180`). Not ported:
+   it waits for `0x6210b0`.
+2. **Seconds** (`0x622210`), with a seat above 0. Every bill at stage 1
+   that the empire did not propose and wants goes into a weighted list
+   (`0x4201c0` mode 0, squared, `"0.2"` of the average) at weight 10,
+   then nothing at weight 20; one draw (`0x420760`, the AI stream), and
+   order `0x26` for the bill drawn. It wants:
+   * a bill about itself unless it goes against it (bill slot 1);
+   * a law: a roll of `[0, 100)` of 60 or less;
+   * as the New Orions, any proposal but a commendation or lifting a
+     punishment whose target is placed first or second in the last power
+     snapshot with its power plus a third at least theirs;
+   * with no relation with the target, nothing more. Otherwise, a bill
+     without a punishment (slot 2 is -1) when the relation is 50 or
+     more and its relation with the proposer above 49; a punishment when
+     it holds its own sanctions on the target (a kept message of kind 6
+     from it, `0x5b2fb0`) and the bill is sanctions, its own embargo
+     (kind 8, `0x5b2f20`) and the bill is sanctions or an embargo, or it
+     is at war with the target; failing those, when the relation is -80
+     or less and its relation with the proposer above 49.
+3. **Votes or a ballot** (`0x622840`), with seat 1 or 2.
+   * During an election (`0x5c0ff0`), a ballot (`0x5c1670`) for one of
+     the two leaders that is the empire itself or holds an alliance with
+     it (treaty 22 or 23 in force, `0x5be280`); if both, the one placed
+     higher (the second on a tie). No votes on bills that turn.
+   * Otherwise, every bill at stages 2 to 6 it has not voted on: for its
+     own or one it seconded, against one that goes against it, else a
+     draw (order `0x27` with the result) from a list of 0 (wait) at 20,
+     or 5 in the last voting turn, and:
+
+| Bill | Entries |
+|---|---|
+| A law | against 10, abstain (1) 10, for 40 |
+| An expulsion, voted by the New Orions | against 20, abstain 10 |
+| At war with the target | for 20 if it goes against the target, else against 30 |
+| Allied with the target (`0x5be220`: in contact and an alliance in force) | against 30 if it goes against the target, else for 20 |
+| The New Orions, the target as above a rival | for if it goes against the target, else against, 20 |
+| Relation `a` with the target (200 for itself) above 80 | `a - 70` against a bill against it, else for |
+| Exactly 80 | abstain 20 |
+| Below 80 | `90 - a` for a bill against it, else against |
+
+Bill slot 1 (goes against the target) is true for condemnation and the
+seven punishments; slot 2 is the punishment, -1 for the rest. `+4` is
+the bill's class: 0 a law (and the president and punishment bases), 1
+membership, 2 commendation, 3 condemnation, 4 a punishment, 5 lifting
+one. The vote order stores any value; only for (3) and against (2)
+count, and a member with a vote above 0 is not asked again.
+
+**In the port** (`senate_ai.rs`, `ai.rs` `senate`): seconds, votes and
+ballots as above, from the empire's AI stream. The vote order now
+carries the vote (`vote` 1 abstain, 2 against, 3 for). Proposals are not
+ported.
