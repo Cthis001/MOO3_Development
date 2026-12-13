@@ -219,6 +219,10 @@ struct Hud {
     fo_diplomacy: bool,
     fo_view: main_screen::DiplomacyView,
     fo_them: Option<EmpireId>,
+    /// The foreign office shows its ORION SENATE tab, with this bill
+    /// picked.
+    fo_senate: bool,
+    fo_bill: Option<usize>,
     tech_school: usize,
     /// The display strings, for the policies' descriptions.
     strings: Option<moo3_data::Strings>,
@@ -411,6 +415,8 @@ impl Hud {
             fo_diplomacy: false,
             fo_view: main_screen::DiplomacyView::Empires,
             fo_them: None,
+            fo_senate: false,
+            fo_bill: None,
             tech_school: 0,
             strings,
             fit: (1.0, [0.0, 0.0]),
@@ -500,7 +506,7 @@ impl Hud {
             content = main_screen::planet_info_content(state, player, &self.names, star, orbit)
                 .unwrap_or_default();
         }
-        if screen.name == main_screen::FOREIGN_OFFICE && self.fo_diplomacy {
+        if screen.name == main_screen::FOREIGN_OFFICE && (self.fo_diplomacy || self.fo_senate) {
             content.view.hide.push(main_screen::FOREIGN_MATRIX.into());
             content.tables.clear();
         }
@@ -629,6 +635,34 @@ impl Hud {
             .at;
         let content =
             main_screen::diplomacy_content(state, player, self.fo_view, self.fo_them, queued)?;
+        Some((layout, at, content))
+    }
+
+    /// The foreign office's ORION SENATE panel, where it goes, and what
+    /// it shows, while that tab is chosen.
+    fn senate_panel(
+        &self,
+        screen: &moo3_data::layout::Layout,
+        origin: [f32; 2],
+        state: &GameState,
+        player: Option<EmpireId>,
+        queued: &[Command],
+    ) -> Option<(
+        &moo3_data::layout::Layout,
+        [f32; 2],
+        main_screen::ScreenContent,
+    )> {
+        if screen.name != main_screen::FOREIGN_OFFICE || !self.fo_senate {
+            return None;
+        }
+        let layout = self
+            .all
+            .get(&main_screen::SENATE_TAB.to_ascii_lowercase())?;
+        let at = moo3_client::screen::areas(screen, origin, &View::default())
+            .into_iter()
+            .find(|a| a.name == main_screen::FOREIGN_PANEL_AT)?
+            .at;
+        let content = main_screen::senate_content(state, player, self.fo_bill, queued)?;
         Some((layout, at, content))
     }
 
@@ -784,16 +818,62 @@ impl Hud {
             // The foreign office's tabs, and its DIPLOMACY in-box.
             if screen.name == main_screen::FOREIGN_OFFICE {
                 match opens.as_deref() {
+                    Some(main_screen::SENATE_TAB) => {
+                        self.fo_senate = true;
+                        self.fo_diplomacy = false;
+                        return (true, None);
+                    }
                     Some(main_screen::DIPLOMACY_TAB) => {
+                        self.fo_senate = false;
                         self.fo_diplomacy = true;
                         self.fo_view = main_screen::DiplomacyView::Empires;
                         return (true, None);
                     }
                     Some(main_screen::MATRIX_TAB) => {
+                        self.fo_senate = false;
                         self.fo_diplomacy = false;
                         return (true, None);
                     }
                     _ => {}
+                }
+            }
+            if let Some((panel, at, senate)) =
+                self.senate_panel(screen, origin, state, player, queued)
+            {
+                let parts = moo3_client::screen::areas(panel, at, &senate.view);
+                let inside = |name: &str| parts.iter().find(|a| a.name == name && a.contains(q));
+                if let Some(list) = inside(main_screen::SENATE_BILLS) {
+                    if let Some(t) = senate.tables.get(1) {
+                        if let Some(row) = t.row_at(list.at[1], q[1]) {
+                            self.fo_bill = Some(row);
+                        }
+                    }
+                    return (true, None);
+                }
+                if let Some(pick) = self.fo_bill {
+                    if inside(main_screen::SENATE_CLOSE).is_some() {
+                        self.fo_bill = None;
+                        return (true, None);
+                    }
+                    if inside(main_screen::SENATE_SECOND).is_some() {
+                        return (true, main_screen::senate_second_order(state, pick));
+                    }
+                    if let Some(group) = inside(main_screen::SENATE_VOTE) {
+                        let button = parts
+                            .iter()
+                            .filter(|a| a.name.starts_with("RBtnR") && a.contains(q))
+                            .filter(|a| {
+                                a.at[0] >= group.at[0]
+                                    && a.at[1] >= group.at[1]
+                                    && a.at[0] < group.at[0] + group.size[0]
+                                    && a.at[1] < group.at[1] + group.size[1]
+                            })
+                            .find_map(|a| a.name["RBtnR".len()..].parse::<usize>().ok());
+                        let order = button
+                            .and_then(|b| b.checked_sub(1))
+                            .and_then(|b| main_screen::senate_vote_order(state, pick, b));
+                        return (true, order);
+                    }
                 }
             }
             if let Some((panel, at, inbox)) =
@@ -1144,6 +1224,10 @@ impl Hud {
         }
         if let Some((panel, at, content)) =
             self.diplomacy_panel(screen, origin, state, player, queued)
+        {
+            out.extend(content_pictures(panel, at, &content, painter));
+        }
+        if let Some((panel, at, content)) = self.senate_panel(screen, origin, state, player, queued)
         {
             out.extend(content_pictures(panel, at, &content, painter));
         }

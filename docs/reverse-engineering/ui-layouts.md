@@ -317,8 +317,30 @@ empire's messages: a click accepts one and a right click refuses it
 lists the kinds the sim can send (`can_send`, named from
 `ForeignRelations`), and a click sends one (`SendMessage`, not
 justified). Both use `State` emphasis (3). DIPLOMACY again goes back to
-the empires. The new-message panel, emphasis, counter-offers, stalling
-and the Senate tab are not wired.
+the empires. The new-message panel, emphasis, counter-offers and stalling
+are not wired.
+
+## Foreign office: Orion Senate
+
+`FO_Orion_Senate_panel` (`OriSnRct`, 743x423) has LAWS (`LawsLstR`, a
+list of `LawTempR` rows) on the left, BILLS (`BllsLstR`) on the right,
+and between them two detail panels: a law's (`LawDtlsR`: turns left,
+proposer, approvals, the player's vote, an "Ignore this law?" radio pair)
+and a bill's (`BillDtlR`). The bill panel has its name (`BillNmeR`), CAST
+YOUR VOTE (`CastVteR`, radio buttons `RBtnR001` Postpone Vote, `RBtnR002`
+Abstain, `RBtnR003` Nay, `RBtnR004` Yea, and a status text `VteStusR`),
+its text and clauses, a vote list (`BlVteRct`: empire, votes, vote
+status), CLOSE (`BillClsR`) and SECOND THIS BILL (`CstVoteR`). PROPOSE
+NEW BILL (`NwBilRct`) opens another panel.
+
+The port lays it in `FODstRct` like the diplomacy tab. Both lists have
+one column, since they are narrow. A click on a bill shows its panel:
+the status says whether it waits for a second or how the vote stands,
+the radio shows the player's vote (queued or cast), and the list shows
+every member's votes and vote. A vote button gives `SenateVote`
+(Postpone gives nothing), SECOND THIS BILL gives `SenateSecond`, and
+CLOSE hides the panel. The law panel, ignoring a law, proposing bills
+and the presidential ballot are not wired.
 
 ## Planet information
 
