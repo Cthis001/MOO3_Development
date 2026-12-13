@@ -612,6 +612,7 @@ mod tests {
             route: Vec::new(),
             colonize: None,
             disbanded: false,
+            disbanding: false,
             expedition: false,
             duty: None,
             troops: Vec::new(),

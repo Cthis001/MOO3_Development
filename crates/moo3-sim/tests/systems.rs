@@ -3879,3 +3879,44 @@ fn real_homeworlds_have_a_value() {
     }
     assert!(seen >= 4, "only {seen} homeworlds");
 }
+
+/// Order 79 disbands a task force at the end of the turn: its ships go
+/// back to the empire. Another empire's task force cannot be disbanded.
+#[test]
+fn disbanding_a_task_force_frees_its_ships() {
+    use moo3_sim::{Command, CommandBuffer, Controller, EmpireSetup, GameState, Issuer};
+    let config = fleet_config();
+    let setups = [EmpireSetup {
+        name: "P".into(),
+        controller: Controller::Human,
+        start: Default::default(),
+        race: 0,
+    }];
+    let mut s = GameState::with_empires(5, &config, &setups);
+    let me = s.empires[1].id;
+    let tf = s
+        .fleets
+        .task_forces
+        .iter()
+        .find(|t| t.owner == me && t.active())
+        .unwrap()
+        .id;
+    let other = s
+        .fleets
+        .task_forces
+        .iter()
+        .find(|t| t.owner != me)
+        .map(|t| t.id);
+    let mut commands = vec![Command::DisbandTaskForce { task_force: tf }];
+    commands.extend(other.map(|t| Command::DisbandTaskForce { task_force: t }));
+    let order = CommandBuffer {
+        issuer: Issuer::Empire(me),
+        turn: s.turn,
+        commands,
+    };
+    let r = s.advance(&[order]);
+    assert_eq!(r.rejected.len(), usize::from(other.is_some()));
+    let t = &s.fleets.task_forces[tf.0 as usize];
+    assert!(t.disbanded && !t.disbanding);
+    assert!(s.fleets.ships.iter().all(|x| x.task_force != Some(tf)));
+}

@@ -864,6 +864,7 @@ pub fn deploy(state: &GameState, me: EmpireId, rng: &mut GameRng) -> Vec<Command
             || tf.mission >= WARSHIP_TASK_FORCES
             || tf.colonize.is_some()
             || !tf.troops.is_empty()
+            || settlers(designs, ships, tf)
         {
             continue;
         }
@@ -1027,8 +1028,23 @@ pub fn deploy(state: &GameState, me: EmpireId, rng: &mut GameRng) -> Vec<Command
         };
         plan.defend(&order, &threats, ratio, true, &mut forces, rng);
     }
-    // The New Orions only defend.
+    // The New Orions only defend; then every task force of theirs with
+    // nothing to do is disbanded (order 79), its ships going back to the
+    // reserve.
     if me.0 == 0 {
+        for tf in state.fleets.task_forces.iter().filter(|tf| {
+            tf.owner == me
+                && tf.active()
+                && tf.duty.is_none()
+                && tf.colonize.is_none()
+                && tf.troops.is_empty()
+                && !settlers(designs, ships, tf)
+        }) {
+            if !plan.out.iter().any(|c| sends(c, tf.id)) {
+                plan.out
+                    .push(Command::DisbandTaskForce { task_force: tf.id });
+            }
+        }
         return plan.out;
     }
     let known = plan.known_stars();
@@ -1122,6 +1138,16 @@ pub fn deploy(state: &GameState, me: EmpireId, rng: &mut GameRng) -> Vec<Command
             rng,
         );
     }
+    // Free task forces sent nowhere are disbanded (order 79). The
+    // original gives the order before the last defense, which may still
+    // send them; the port leaves those it sends.
+    let mut gone = BTreeSet::new();
+    for f in free.iter().filter(|f| !f.sent) {
+        if gone.insert(f.id.0) {
+            plan.out
+                .push(Command::DisbandTaskForce { task_force: f.id });
+        }
+    }
     plan.out
 }
 
@@ -1143,6 +1169,28 @@ struct Forces<'a> {
 }
 
 /// Order 73 for a task force, then its new route (order 64), if any.
+/// Whether `tf` carries colony ships: the colony step (military slot 9,
+/// before the deployment) gives those their target, so the deployment
+/// never finds them free.
+fn settlers(designs: &[Design], ships: &[Ship], tf: &crate::fleet::TaskForce) -> bool {
+    tf.rings
+        .core
+        .iter()
+        .chain(&tf.rings.escorts)
+        .chain(&tf.rings.pickets)
+        .filter_map(|s| ships.get(s.0 as usize))
+        .any(|s| {
+            designs
+                .get(usize::from(s.design))
+                .is_some_and(|d| d.colony_pods > 0)
+        })
+}
+
+/// Whether `c` gives `task_force` a duty.
+fn sends(c: &Command, task_force: TaskForceId) -> bool {
+    matches!(c, Command::SetDuty { task_force: t, .. } if *t == task_force)
+}
+
 fn send(
     out: &mut Vec<Command>,
     task_force: TaskForceId,

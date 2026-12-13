@@ -299,7 +299,7 @@ force at its own star's best planet (planet slot `0x264`, mode 1). Slot
 **`0x65a0b0`.** The targets are the stars in empire slot `0x364`
 (`0x67dc60`): the set of unexplored stars at the ends of lanes the empire
 knows (star slot 39 adds them; see [`fog-of-war.md`](fog-of-war.md)). With
-none, every scout gets order 79 with 1 (a fleet mode, `0x49c1a0`). A
+none, every scout gets order 79 with 1 (disband, `0x49c1a0`; see "Disbanding task forces"). A
 sector keeps at most four scouts under way: scouts still heading for an
 unexplored star count against the four and are left alone; scouts whose
 target is explored are free to go again.
@@ -334,8 +334,9 @@ scouts are its reconnaissance task forces (mission 4 in
 `TaskForceRules.txt`; the starting game gives two). Idle ones are routed
 to the drawn stars (`AddWaypoint`); arriving explores the system as any
 task force does. Differences: no new scouts are made from free ships
-(the port's ships start in task forces), order 79 is not ported, so a
-scout that is not sent stays where it is, the targets are rebuilt each
+(the port's ships start in task forces), so the port gives scouts no
+order 79 (they would never come back): a scout that is not sent stays
+where it is, the targets are rebuilt each
 turn from the fog (stars not explored with a link to an explored one),
 another empire's colony counts as hostile, the routes are the fewest
 known links, and the draw uses the empire's AI stream.
@@ -585,7 +586,7 @@ with a ratio of 3:
 * short of that, it sends what is still free and forms new task forces
   from what is left of the reserve.
 
-**In the port** both passes are `Plan::defend`. Order 79 is not ported.
+**In the port** both passes are `Plan::defend`. The New Orions' idle task forces are disbanded (pass 87, "Disbanding task forces").
 
 **Releases before the defense.** After the gather, each threatened
 system that has more defenders there than its threat releases what it
@@ -665,11 +666,11 @@ task force in the group gets kind 5, the target and its empire, and a
 route there if it is going elsewhere. Transports at the same star go
 along (not ported: the port leaves transports out of the military's
 task forces). Those for which no target is found get order 79, and so
-do the transports left. The port does not send order 79.
+do the transports left. The port disbands the free task forces sent nowhere (pass 87).
 
 **Then** come the troops for the attacks (below), and the defense again
-in mode 0 (above). At the end, task forces flagged at `+0x2c` get order
-79 (not ported).
+in mode 0 (above). At the end, blocked task forces (`+0x2c`) get order
+79 (not ported: nothing blocks a task force in the port).
 
 ## Troops for the attacks (the military, pass 74)
 
@@ -1019,4 +1020,41 @@ as it stands rather than kept from the last economy turn:
   owner's base designs at the star.
 * Only the garrisons read the value so far. The capital's move, the
   war losses and the planet exchange still leave it out.
+
+## Disbanding task forces (order 79, pass 87)
+
+Order 79 (`0x49c1a0`, a two-argument AI order with 1) sets `tFlotilla`
+`+0x09`. At the sector's turn (sector slot 45, `0x6c34a0`) every marked
+task force is disbanded before anything else of it runs (`0x49c460`):
+its mission ends (`0x49a340`: the ships go back to the empire), a local
+person gets `TaskForceDisband`, and it is deleted. The flag at `+0x2c`
+is set when a move is blocked (`0x639770`, the `ColonyShipBlocked`
+step of the combat results, which also turns it back to its last star).
+
+The AI gives the order to:
+
+* the New Orions' task forces, after their defense: those not away
+  (`+0x50`) that are blocked, or that have no order 73 (`+0x20` is -1);
+* the free task forces the attack (`0x630560`) sends nowhere, and the
+  transports left at stars with no target;
+* blocked task forces, at the end of the military's turn;
+* scouts with nowhere to go (see "Exploring").
+
+**In the port** (`Command::DisbandTaskForce`, tag 42): the order marks
+the task force (`TaskForce::disbanding`), and the turn disbands it after
+the Antaran expeditions and before the order-78 break-ups
+(`Fleets::disband`). The New Orions disband their task forces with no
+duty, no colony target, no troops and no colony ships, leaving any they
+gave a duty this turn; the free warship task forces sent nowhere are
+disbanded after the last defense, not before it, so the last defense's
+own picks stay. Scouts are left alone, since no new scouts are made from
+free ships, and nothing blocks a task force.
+
+The colony step now makes each colony task force from the one colony
+ship it took (`Command::FormColonyTaskForce`, tag 43), as the original
+does, instead of from every free ship at that star; free colony ships of
+an obsolete design count, as the redesign only stops new ones being
+built. Task forces carrying colony ships are left out of the deployment,
+since the colony step, which comes first in the original, gives them
+their target.
 

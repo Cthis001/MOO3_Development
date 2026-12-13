@@ -291,6 +291,7 @@ mod tests {
             route: route.iter().map(|&s| StarId(s)).collect(),
             colonize: None,
             disbanded: false,
+            disbanding: false,
             expedition: false,
             duty: None,
             troops: Vec::new(),
