@@ -3284,3 +3284,20 @@ fn real_computer_empires_attack() {
     assert!(formed > 0, "no attack");
     assert!(transports > 0, "no troops sent");
 }
+
+#[test]
+fn real_design_totals_add_up() {
+    let Some(install) = moo3_data::Install::from_env() else {
+        return;
+    };
+    let install = install.expect("install");
+    let designs = install.ship_designs().expect("designs");
+    assert_eq!(designs.len(), 19);
+    for (path, d) in designs.iter() {
+        let mut again = d.clone();
+        moo3_sim::designer::recompute(&mut again);
+        assert_eq!(again.totals, d.totals, "{path}: totals");
+        assert_eq!(again.tail_flags, d.tail_flags, "{path}: flags");
+        assert_eq!(again.items, d.items, "{path}: parts");
+    }
+}

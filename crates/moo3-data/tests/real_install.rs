@@ -117,6 +117,23 @@ fn string_tables_parse() {
 }
 
 #[test]
+fn ship_designs_write_back_byte_for_byte() {
+    let Some(install) = install() else { return };
+    let mut archive = MobArchive::open(install.ships_mob()).unwrap();
+    let entries: Vec<_> = archive
+        .files()
+        .filter(|e| e.name.to_ascii_lowercase().ends_with(".shp"))
+        .cloned()
+        .collect();
+    assert_eq!(entries.len(), 19);
+    for entry in entries {
+        let bytes = archive.read_entry(&entry).unwrap();
+        let d = moo3_data::ShipDesign::parse(&entry.name, &bytes).unwrap();
+        assert!(d.to_bytes() == bytes, "{} does not write back", entry.name);
+    }
+}
+
+#[test]
 fn ship_designs_parse() {
     use moo3_data::ships::Item;
     let Some(install) = install() else { return };

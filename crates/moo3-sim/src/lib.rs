@@ -16,6 +16,7 @@ pub mod building;
 pub mod colonize;
 pub mod combat;
 pub mod command;
+pub mod designer;
 pub mod desync;
 pub mod diplomacy;
 pub mod economy;
