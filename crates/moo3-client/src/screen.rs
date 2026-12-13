@@ -39,6 +39,13 @@ pub struct TextStyle {
     /// 1-based index into `fonts.txt`'s font names.
     pub font: u8,
     pub align: Align,
+    /// Up and down in the rect: flag `0x80` top, `0x100` bottom, else the
+    /// middle. Only used where two texts share a rect, to sit one above the
+    /// other; a rect's only text is centred, which matches the screens.
+    pub valign: Align,
+    /// Flag `0x10`: lines longer than the rect break between words, when
+    /// the rect has room for two lines and its text to itself.
+    pub wrap: bool,
     pub inset: f32,
 }
 
@@ -74,12 +81,21 @@ impl TextStyle {
             1 => Align::Right,
             _ => Align::Centre,
         };
+        let valign = if flags & 0x80 != 0 {
+            Align::Left
+        } else if flags & 0x100 != 0 {
+            Align::Right
+        } else {
+            Align::Centre
+        };
         Some(TextStyle {
             words,
             key,
             size,
             font,
             align,
+            valign,
+            wrap: flags & 0x10 != 0,
             inset,
         })
     }
@@ -105,13 +121,22 @@ pub trait Painter {
 /// everything inside them; `name#n` for the n-th of several alike, or
 /// `name@x,y` for the one of that name at that place in its parent), texts
 /// to put in rects (by rect name, or `name@x,y`; a rect's second text hook
-/// goes by `name#2`, and so on), and numbers for texts
-/// with a `%value%` in them (by the whole text).
+/// goes by `name#2`, and so on), numbers for texts
+/// with a `%value%` in them (by the whole text), and rects to move (by
+/// name, with everything inside them), as a slider's thumb moves.
 #[derive(Debug, Clone, Default)]
 pub struct View {
     pub hide: Vec<String>,
     pub texts: std::collections::BTreeMap<String, String>,
     pub values: std::collections::BTreeMap<String, String>,
+    pub shift: std::collections::BTreeMap<String, [f32; 2]>,
+}
+
+/// Where a rect goes: its place in its parent, moved by the view.
+fn place_of(rect: &Node, name: &str, origin: [f32; 2], view: &View) -> [f32; 2] {
+    let pos = rect.position().unwrap_or_default();
+    let d = view.shift.get(name).copied().unwrap_or_default();
+    [origin[0] + pos[0] + d[0], origin[1] + pos[1] + d[1]]
 }
 
 /// Texts the layouts carry where the game puts its own words at run time.
@@ -122,7 +147,9 @@ const PLACEHOLDERS: &[&str] = &["#~ERROR~#", "No text set"];
 /// `[bracketed]` ones) left out.
 pub fn fill(words: &str, view: &View) -> String {
     let w = words.trim();
-    if PLACEHOLDERS.contains(&w) || (w.starts_with('[') && w.ends_with(']')) {
+    let bracketed =
+        (w.starts_with('[') && w.ends_with(']')) || (w.starts_with("<<") && w.ends_with(">>"));
+    if PLACEHOLDERS.contains(&w) || bracketed {
         return String::new();
     }
     let value = view.values.get(words).map_or("-", String::as_str);
@@ -156,12 +183,56 @@ fn place_text(
 ) {
     // "/p" breaks a line.
     let k = paint.scale();
-    let lines: Vec<Image> = words
-        .split("/p")
-        .filter_map(|l| paint.text(l.trim(), style))
-        .collect();
+    let room = (size[0] - style.inset) * k;
+    let mut lines: Vec<Image> = Vec::new();
+    for l in words.split("/p").map(str::trim) {
+        let Some(whole) = paint.text(l, style) else {
+            continue;
+        };
+        let two_lines = size[1] * k >= 2.0 * whole.height as f32;
+        if !style.wrap || !two_lines || whole.width as f32 <= room || !l.contains(' ') {
+            lines.push(whole);
+            continue;
+        }
+        // Break between words: the longest run of words that fits.
+        let mut line = String::new();
+        for word in l.split(' ') {
+            let longer = if line.is_empty() {
+                word.to_owned()
+            } else {
+                format!("{line} {word}")
+            };
+            let fits = paint
+                .text(&longer, style)
+                .is_some_and(|i| i.width as f32 <= room);
+            if fits || line.is_empty() {
+                line = longer;
+            } else {
+                lines.extend(paint.text(&line, style));
+                line = word.to_owned();
+            }
+        }
+        lines.extend(paint.text(&line, style));
+    }
+    if style.wrap {
+        // Wrapped words stop at the rect's bottom.
+        let mut room = size[1];
+        let keep = lines
+            .iter()
+            .take_while(|i| {
+                room -= i.height as f32 / k;
+                room >= 0.0
+            })
+            .count()
+            .max(1);
+        lines.truncate(keep);
+    }
     let total: f32 = lines.iter().map(|i| i.height as f32 / k).sum();
-    let mut y = at[1] + ((size[1] - total) / 2.0).max(0.0);
+    let mut y = match style.valign {
+        Align::Left => at[1],
+        Align::Right => at[1] + (size[1] - total).max(0.0),
+        Align::Centre => at[1] + ((size[1] - total) / 2.0).max(0.0),
+    };
     for image in lines {
         let w = image.width as f32 / k;
         let h = image.height as f32 / k;
@@ -220,9 +291,15 @@ fn place(
         return;
     }
     let pos = rect.position().unwrap_or_default();
-    let at = [origin[0] + pos[0], origin[1] + pos[1]];
+    let at = place_of(rect, &name, origin, view);
     let size = rect.size().unwrap_or_default();
     let mut texts = 0;
+    let shared = layout
+        .hooks(rect)
+        .iter()
+        .filter(|h| TEXT_HOOKS.contains(&h.class.text().as_str()))
+        .count()
+        > 1;
     for hook in layout.hooks(rect) {
         let class = hook.class.text();
         let class = class.as_str();
@@ -238,9 +315,15 @@ fn place(
                 out.push(Placed { image, at, size });
             }
         } else if TEXT_HOOKS.contains(&class) {
-            let Some(style) = TextStyle::of(hook) else {
+            let Some(mut style) = TextStyle::of(hook) else {
                 continue;
             };
+            if shared {
+                // Several texts in one rect stack by their flags, a line each.
+                style.wrap = false;
+            } else {
+                style.valign = Align::Centre;
+            }
             texts += 1;
             let suffix = if texts == 1 {
                 String::new()
@@ -254,7 +337,11 @@ fn place(
                 .get(&placed)
                 .or_else(|| view.texts.get(&format!("{name}{suffix}")));
             let words = match text {
-                Some(w) => w.clone(),
+                Some(w) => {
+                    // The game's own words, given at run time, wrap.
+                    style.wrap |= !shared;
+                    w.clone()
+                }
                 None => fill(
                     &style
                         .key
@@ -305,8 +392,7 @@ fn collect(layout: &Layout, rect: &Node, origin: [f32; 2], view: &View, out: &mu
     if hidden(layout, rect, &name, view) {
         return;
     }
-    let pos = rect.position().unwrap_or_default();
-    let at = [origin[0] + pos[0], origin[1] + pos[1]];
+    let at = place_of(rect, &name, origin, view);
     let mut area = Area {
         name,
         at,
@@ -383,6 +469,38 @@ pub fn lay_out(
     for root in layout.roots() {
         place(layout, root, origin, view, paint, &mut out);
     }
+    out
+}
+
+/// The rect called `name` (the first of that name) and everything inside
+/// it, laid out where it sits in the whole layout at `origin`: for drawing
+/// one part again on top of something else.
+pub fn lay_out_rect(
+    layout: &Layout,
+    name: &str,
+    origin: [f32; 2],
+    view: &View,
+    paint: &mut dyn Painter,
+) -> Vec<Placed> {
+    let mut out = Vec::new();
+    let Some(at) = areas(layout, origin, view)
+        .into_iter()
+        .find(|a| a.name == name)
+        .map(|a| a.at)
+    else {
+        return out;
+    };
+    let Some(rect) = layout
+        .nodes
+        .iter()
+        .find(|n| n.kind == moo3_data::layout::Kind::Rect && n.name.text() == name)
+    else {
+        return out;
+    };
+    let pos = rect.position().unwrap_or_default();
+    let d = view.shift.get(name).copied().unwrap_or_default();
+    let parent = [at[0] - pos[0] - d[0], at[1] - pos[1] - d[1]];
+    place(layout, rect, parent, view, paint, &mut out);
     out
 }
 
@@ -473,6 +591,31 @@ mod tests {
                 text_hook(20, 2, words, flags, 3),
             ],
         }
+    }
+
+    #[test]
+    fn shifted_rects_move_with_their_insides() {
+        let mut view = View::default();
+        view.shift.insert("Label".into(), [5.0, -2.0]);
+        let placed = lay_out(&panel("OK", 0xa2), [0.0, 0.0], &view, &mut Fake);
+        assert_eq!(placed[1].at, [120.0 + 25.0 + 5.0, 80.0 + 12.0 - 2.0]);
+        let a = areas(&panel("OK", 0xa2), [0.0, 0.0], &view);
+        assert_eq!(a[1].at, [125.0, 78.0]);
+        let again = lay_out_rect(&panel("OK", 0xa2), "Label", [0.0, 0.0], &view, &mut Fake);
+        assert_eq!(again.len(), 1);
+        assert_eq!(again[0].at, placed[1].at);
+    }
+
+    #[test]
+    fn two_texts_in_a_rect_stack_by_their_flags() {
+        let mut l = panel("Top", 0x94);
+        l.nodes[3].values[2] = Value::U32(21);
+        l.nodes.push(text_hook(21, 2, "Bottom", 0x114, 0));
+        let placed = lay_out(&l, [0.0, 0.0], &View::default(), &mut Fake);
+        // The child rect runs from y 80 to 120; texts are 16 high.
+        assert_eq!(placed[1].at[1], 80.0);
+        assert_eq!(placed[2].at[1], 120.0 - 16.0);
+        assert!(fill("<<Insert a description.>>", &View::default()).is_empty());
     }
 
     #[test]
