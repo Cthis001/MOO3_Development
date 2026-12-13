@@ -102,7 +102,7 @@ pub trait Painter {
 }
 
 /// What to change when laying a layout out: rects to leave out (with
-/// everything inside them), texts to put in rects (by rect name; a rect's
+/// everything inside them; `name#n` for the n-th of several alike), texts to put in rects (by rect name; a rect's
 /// second text hook goes by `name#2`, and so on), and numbers for texts
 /// with a `%value%` in them (by the whole text).
 #[derive(Debug, Clone, Default)]
@@ -177,6 +177,29 @@ fn place_text(
     }
 }
 
+/// Whether the view leaves a rect out: by its name, or as `name#n` for
+/// the n-th rect of that name in the layout (counting from 1), for
+/// layouts that name several rects alike.
+fn hidden(layout: &Layout, rect: &Node, name: &str, view: &View) -> bool {
+    if name.is_empty() || view.hide.is_empty() {
+        return false;
+    }
+    if view.hide.iter().any(|h| h == name) {
+        return true;
+    }
+    let prefix = format!("{name}#");
+    if !view.hide.iter().any(|h| h.starts_with(&prefix)) {
+        return false;
+    }
+    let n = layout
+        .nodes
+        .iter()
+        .filter(|x| x.kind == moo3_data::layout::Kind::Rect && x.name == rect.name)
+        .position(|x| x.id == rect.id)
+        .map_or(0, |i| i + 1);
+    view.hide.contains(&format!("{prefix}{n}"))
+}
+
 fn place(
     layout: &Layout,
     rect: &Node,
@@ -186,7 +209,7 @@ fn place(
     out: &mut Vec<Placed>,
 ) {
     let name = rect.name.text();
-    if !name.is_empty() && view.hide.contains(&name) {
+    if hidden(layout, rect, &name, view) {
         return;
     }
     let pos = rect.position().unwrap_or_default();
@@ -266,7 +289,7 @@ const CLICKABLE: &[&str] = &["SMRTAPTR", "CALBKATO", "CALBKI32", "SMVALBTN", "TM
 
 fn collect(layout: &Layout, rect: &Node, origin: [f32; 2], view: &View, out: &mut Vec<Area>) {
     let name = rect.name.text();
-    if !name.is_empty() && view.hide.contains(&name) {
+    if hidden(layout, rect, &name, view) {
         return;
     }
     let pos = rect.position().unwrap_or_default();
@@ -529,6 +552,23 @@ mod tests {
         assert_eq!(widths(&view), [25.0]);
         view.texts.insert("Label".into(), "ab".into());
         assert_eq!(widths(&view), [10.0]);
+    }
+
+    #[test]
+    fn a_view_hides_one_of_several_rects_alike() {
+        let mut layout = panel("OK", 0xa2);
+        let mut twin = rect(3, [0, 1, 0, 0, 0], [0.0, 0.0], [10.0, 10.0]);
+        twin.name = tag("Label");
+        // The twin follows the first Label among the panel's children.
+        layout.nodes[2].values[3] = Value::U32(3);
+        layout.nodes.push(twin);
+        let rects = |view: &View| areas(&layout, [0.0, 0.0], view).len();
+        let mut view = View::default();
+        assert_eq!(rects(&view), 3);
+        view.hide.push("Label#2".into());
+        assert_eq!(rects(&view), 2);
+        view.hide.push("Label#1".into());
+        assert_eq!(rects(&view), 1);
     }
 
     #[test]
