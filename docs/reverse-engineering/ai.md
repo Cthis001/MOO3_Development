@@ -743,10 +743,49 @@ units.
 * Each transport is a new order, `FormTransport` (tag 38). It forms the
   task force at the star with `fleet::form_transport`, puts the units
   aboard as one force, and sets the duty and route.
-* **Not ported:**
-  * landing the troops when they arrive (another of the military's
-    steps);
-  * the human player's army builder screen, which shows the same rules.
+* Landing the troops when they arrive is ported in pass 84 (below).
+* **Not ported:** the human player's army builder screen, which shows
+  the same rules.
+
+## Landing troops and bombarding (pass 84)
+
+After a battle at a planet, `0x475bd0` runs `0x637080` for each side
+that is a computer empire, with the planet, the side's task forces and
+its bombardment power (`0x525c70`):
+
+1. It does nothing at a planet with defense bases (planet slot 58,
+   `0x6a9040`: missile, fire and fighter bases) or ships of its own
+   (slot 60, `0x6a9660`: the hull sizes of the ships at the planet), at
+   its own planet, or (for the New Orions) anything but their own
+   branch, which sends a `tClearOrionSmackdownEvent`.
+2. `0x637660` adds up the strength of the empire's troops aboard its
+   task forces there. A force's strength (`0x59e160`) is the sum over
+   its units of `Strength x hits left / Hits` (`0x59f2b0`).
+3. `0x637560` reads the forces on the planet: the owner's strength, the
+   first other empire found (the empire itself once one of its forces is
+   found) and that empire's strength, and whether a force of the empire
+   or of an empire it has a treaty with (`0x5be1d0`) is there.
+4. With no troops aboard and no such force on the planet, it destroys
+   the planet if a task force carries a planet destroyer (`0x6377e0`),
+   otherwise it bombards at level 4 (`0x637720`: power x level / 4,
+   planet slot 316).
+5. If another empire's troops are there, it stops.
+6. If the planet has people (slot 19) and the owner's strength is below
+   the empire's (aboard, plus its own forces on the planet), every task
+   force with troops lands them (`0x637770`, `tLandGroundForceEvent`).
+7. Otherwise it bombards at level 1 and looks again, up to four times,
+   landing as soon as step 6 holds.
+
+**In the port** (`military_ai::land_or_bombard`, run by `ai.rs` after
+the deployment): there are no battles at planets yet, so the step runs
+each turn for every colony of an empire at war with this one at a star
+where it has task forces that are not moving. Planet bases are not
+ported, and the owner's ships of base designs at the star count as the
+planet's ships. Bombardments come later in the port's turn, so the AI
+bombards once a turn (an order for each task force, as the port
+bombards with one task force at a time) and looks again the next turn.
+Ground equipment is not tracked, so it counts for no unit. Planet
+destroyers and the New Orions' branch are not ported.
 
 ## Colony task forces (pass 67)
 
