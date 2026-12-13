@@ -143,60 +143,97 @@ fn defence_score(units: i64, regions: usize, races: i64, ships: i64, max_hull: i
 
 /// The value of the planet at `orbit` of `star` to its owner, worked out
 /// from the game as it stands (the original keeps the figure from its
-/// last economy turn). 0 for a planet with no owner.
+/// last economy turn). 0 for a planet with no owner. For many planets,
+/// use one [`Valuer`].
 pub fn planet_value(state: &GameState, star: usize, planet: &Planet) -> PlanetValue {
-    let Some(owner) = planet.owner else {
-        return PlanetValue::default();
-    };
-    let (Some(races), Some(e)) = (state.races.as_deref(), state.empire(owner)) else {
-        return PlanetValue::default();
-    };
-    let Some(info) = races.race(e.race) else {
-        return PlanetValue::default();
-    };
-    let tables = &races.population;
-    let class = crate::population::climate_class(tables, &planet.body, info.habitability);
-    let pop = planet
-        .body
-        .regions
-        .iter()
-        .fold(Fixed::ZERO, |a, r| a + r.population);
-    let lives = pop > Fixed::ZERO;
-    let people = if lives {
-        let mut mods = info.modifiers(&e.effects());
-        mods.0.extend(planet.event_effects.iter().copied());
-        let cap = info
-            .region_limits(tables, planet, &mods)
-            .into_iter()
-            .fold(Fixed::ZERO, |a, l| a + l);
-        people_score(pop, cap)
-    } else {
-        0
-    };
-    let units = units_of(planet, owner);
-    let ships = state
-        .fleets
-        .ships
-        .iter()
-        .filter(|s| s.owner == owner && !s.gone && s.star.0 as usize == star)
-        .filter(|s| {
-            e.designs
-                .get(usize::from(s.design))
-                .is_some_and(|d| d.kind == HullKind::Orbital)
-        })
-        .count() as i64;
-    let max_hull = e.tech.max_hull(&races.research);
-    PlanetValue {
-        areas: areas_score(planet),
-        people,
-        land: land_score(tables, planet, class),
-        defence: defence_score(
-            units,
-            planet.body.regions.len(),
-            i64::from(lives),
-            ships,
-            max_hull,
-        ),
+    Valuer::new(state).value(star, planet)
+}
+
+/// Works out planets' values in one state, keeping what every planet of
+/// an owner shares: the orbital ships at each star (counted in one pass
+/// over the ships), and each empire's effects and largest hull.
+pub struct Valuer<'a> {
+    state: &'a GameState,
+    /// Orbital ships by owner and star.
+    orbitals: std::collections::BTreeMap<(u32, usize), i64>,
+    /// By the empire's place in `state.empires`: its effects and largest
+    /// hull, once asked for.
+    empires: Vec<std::cell::OnceCell<(Vec<crate::modifiers::Entry>, i64)>>,
+}
+
+impl<'a> Valuer<'a> {
+    pub fn new(state: &'a GameState) -> Valuer<'a> {
+        let mut orbitals = std::collections::BTreeMap::new();
+        for s in state.fleets.ships.iter().filter(|s| !s.gone) {
+            let orbital = state.empire(s.owner).is_some_and(|e| {
+                e.designs
+                    .get(usize::from(s.design))
+                    .is_some_and(|d| d.kind == HullKind::Orbital)
+            });
+            if orbital {
+                *orbitals.entry((s.owner.0, s.star.0 as usize)).or_insert(0) += 1;
+            }
+        }
+        Valuer {
+            state,
+            orbitals,
+            empires: state.empires.iter().map(|_| Default::default()).collect(),
+        }
+    }
+
+    pub fn value(&self, star: usize, planet: &Planet) -> PlanetValue {
+        let state = self.state;
+        let Some(owner) = planet.owner else {
+            return PlanetValue::default();
+        };
+        let Some(races) = state.races.as_deref() else {
+            return PlanetValue::default();
+        };
+        // As `GameState::empire` finds it.
+        let i = owner.0 as usize;
+        let Some(e) = state.empires.get(i).filter(|e| e.id == owner) else {
+            return PlanetValue::default();
+        };
+        let Some(info) = races.race(e.race) else {
+            return PlanetValue::default();
+        };
+        let (effects, max_hull) = match self.empires.get(i) {
+            Some(cell) => cell.get_or_init(|| (e.effects(), e.tech.max_hull(&races.research))),
+            None => return PlanetValue::default(),
+        };
+        let tables = &races.population;
+        let class = crate::population::climate_class(tables, &planet.body, info.habitability);
+        let pop = planet
+            .body
+            .regions
+            .iter()
+            .fold(Fixed::ZERO, |a, r| a + r.population);
+        let lives = pop > Fixed::ZERO;
+        let people = if lives {
+            let mut mods = info.modifiers(effects);
+            mods.0.extend(planet.event_effects.iter().copied());
+            let cap = info
+                .region_limits(tables, planet, &mods)
+                .into_iter()
+                .fold(Fixed::ZERO, |a, l| a + l);
+            people_score(pop, cap)
+        } else {
+            0
+        };
+        let units = units_of(planet, owner);
+        let ships = self.orbitals.get(&(owner.0, star)).copied().unwrap_or(0);
+        PlanetValue {
+            areas: areas_score(planet),
+            people,
+            land: land_score(tables, planet, class),
+            defence: defence_score(
+                units,
+                planet.body.regions.len(),
+                i64::from(lives),
+                ships,
+                *max_hull,
+            ),
+        }
     }
 }
 
