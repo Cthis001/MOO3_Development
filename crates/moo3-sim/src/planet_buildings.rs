@@ -311,6 +311,30 @@ pub(crate) fn hash(h: &mut StateHasher, ids: &[Tag]) {
     }
 }
 
+/// A planet's three build queues.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Queue {
+    /// Colony `+0x18`: ships, ground units and security buildings.
+    Military,
+    /// Colony `+0x34`: planet-wide buildings.
+    Planetary,
+    /// Colony `+0x50`: economy areas and their buildings.
+    Improvements,
+}
+
+/// The queue a building is ordered in, by its `ApplicationsClasses` type
+/// (`0x666720`): `PlanSecu` and `SystSecu` the military queue (the
+/// governor's queue 0), `PlanPlan` the planetary queue (1), `PlanEcon`,
+/// `SystEcon` and `SystSoci` the improvement queue (2); any other none.
+pub fn queue_of(app: &AppRule) -> Option<Queue> {
+    match app.class.as_str() {
+        "PlanSecu" | "SystSecu" => Some(Queue::Military),
+        "PlanPlan" => Some(Queue::Planetary),
+        "PlanEcon" | "SystEcon" | "SystSoci" => Some(Queue::Improvements),
+        _ => None,
+    }
+}
+
 /// A region's modifier list (region slot 87, `0x6bff60`, rebuilt each
 /// turn at region `+0x70`, which every region lookup reads): `base` (the
 /// planet's and the empire's), then every value of the region's own
@@ -673,7 +697,7 @@ mod tests {
             outpost: None,
             improvement_queue: Vec::new(),
             ship_queue: Vec::new(),
-            troop_queue: Vec::new(),
+            planet_queue: Vec::new(),
             scans: Vec::new(),
             troops: Vec::new(),
             event_effects: Vec::new(),

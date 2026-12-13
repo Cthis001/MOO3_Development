@@ -2108,6 +2108,7 @@ pub fn recruit_order(
         turns: 0,
         progress: 0,
         building: None,
+        troop: true,
     })
 }
 
@@ -2253,7 +2254,7 @@ mod tests {
             outpost: None,
             improvement_queue: Vec::new(),
             ship_queue: Vec::new(),
-            troop_queue: Vec::new(),
+            planet_queue: Vec::new(),
             scans: Vec::new(),
             troops: Vec::new(),
             event_effects: Vec::new(),

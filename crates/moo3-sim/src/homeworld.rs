@@ -642,29 +642,40 @@ pub(crate) fn produce(
                 industry: planet.economy.industry.trunc(),
                 build_prices: &rules.dea.overdrive_production,
                 build_level: level("OverProd"),
+                military_queued: !planet.ship_queue.is_empty(),
+                planetary_queued: !planet.planet_queue.is_empty(),
                 improvements_queued: !planet.improvement_queue.is_empty(),
-                ships_queued: !planet.ship_queue.is_empty(),
-                troops_queued: !planet.troop_queue.is_empty(),
             },
         );
         income[slot].research += bought.research;
         // The improvement queue takes its points; a finished area goes to
         // the region that suits it best (AI planet slot 3, `0x651f90`).
-        let areas =
-            crate::shipyard::progress(&mut planet.improvement_queue, bought.improvement_points);
-        place_areas(rules, &info, &mods, planet, &areas);
-        // The ship queue takes its points (`0x665470`).
-        for item in crate::shipyard::progress(&mut planet.ship_queue, bought.ship_points) {
-            income[slot]
-                .built
-                .push((moo3_core::StarId(star as u32), item));
+        // The three queues take their points (`0x665470`) in the
+        // original's order: military, planetary, improvements.
+        let mut done = Vec::new();
+        for item in crate::shipyard::progress(&mut planet.ship_queue, bought.military_points) {
+            if item.troop {
+                let species = usize::try_from(info.race.species).unwrap_or(0);
+                income[slot]
+                    .recruits
+                    .extend(crate::ground::recruits(&item, species));
+            } else if item.building.is_some() {
+                done.push(item);
+            } else {
+                income[slot]
+                    .built
+                    .push((moo3_core::StarId(star as u32), item));
+            }
         }
-        for item in crate::shipyard::progress(&mut planet.troop_queue, bought.troop_points) {
-            let species = usize::try_from(info.race.species).unwrap_or(0);
-            income[slot]
-                .recruits
-                .extend(crate::ground::recruits(&item, species));
-        }
+        done.extend(crate::shipyard::progress(
+            &mut planet.planet_queue,
+            bought.planetary_points,
+        ));
+        done.extend(crate::shipyard::progress(
+            &mut planet.improvement_queue,
+            bought.improvement_points,
+        ));
+        place_areas(rules, &info, &mods, planet, &done);
         let gov = &rules.government;
         let rate = viceroy_rate(
             gov,
@@ -833,7 +844,7 @@ mod tests {
             outpost: None,
             improvement_queue: Vec::new(),
             ship_queue: Vec::new(),
-            troop_queue: Vec::new(),
+            planet_queue: Vec::new(),
             scans: Vec::new(),
             troops: Vec::new(),
             event_effects: Vec::new(),

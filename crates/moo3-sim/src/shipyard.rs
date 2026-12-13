@@ -25,10 +25,12 @@ pub struct BuildItem {
     pub turns: i64,
     /// Build points put in (entry `+0x1c` low).
     pub progress: i64,
-    /// A building in the improvement queue: its technology and placement
-    /// code (see `crate::planet_buildings::place_code`); `design` is then
-    /// unused.
+    /// A building: its technology and placement code (see
+    /// `crate::planet_buildings::place_code`); `design` is then unused.
     pub building: Option<(crate::modifiers::Tag, u32)>,
+    /// Ground units (in the military queue with the ships): `design` is
+    /// the unit type.
+    pub troop: bool,
 }
 
 impl StableHash for BuildItem {
@@ -42,6 +44,9 @@ impl StableHash for BuildItem {
         if let Some((t, code)) = self.building {
             h.bytes(&t.0);
             h.u32(code);
+        }
+        if self.troop {
+            h.u8(b'T');
         }
     }
 }
@@ -70,6 +75,7 @@ impl BuildItem {
             turns: 0,
             progress: 0,
             building: None,
+            troop: false,
         }
     }
 }
@@ -161,6 +167,7 @@ mod tests {
             turns: 0,
             progress: 0,
             building: None,
+            troop: false,
         };
         let mut q = vec![item(50), item(30), item(40)];
         let done = progress(&mut q, 70);
@@ -184,6 +191,7 @@ mod tests {
             turns: 0,
             progress: 0,
             building: None,
+            troop: false,
         }];
         // Turn 1: keeps back a point for each of the 2 turns still to go.
         assert!(progress(&mut q, 100).is_empty());

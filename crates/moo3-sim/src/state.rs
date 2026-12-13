@@ -1787,9 +1787,23 @@ impl GameState {
                     turns: 0,
                     progress: 0,
                     building: Some((*tech, code)),
+                    troop: false,
                 };
-                let at = usize::from(*at).min(planet.improvement_queue.len());
-                planet.improvement_queue.insert(at, item);
+                let queue = match crate::planet_buildings::queue_of(app) {
+                    Some(crate::planet_buildings::Queue::Military) => &mut planet.ship_queue,
+                    Some(crate::planet_buildings::Queue::Planetary) => &mut planet.planet_queue,
+                    Some(crate::planet_buildings::Queue::Improvements) => {
+                        &mut planet.improvement_queue
+                    }
+                    None => {
+                        return Err(Rejection::Invalid(format!(
+                            "{} is not built in a planet's queues",
+                            app.id
+                        )))
+                    }
+                };
+                let at = usize::from(*at).min(queue.len());
+                queue.insert(at, item);
                 Ok(())
             }
             (
@@ -1841,7 +1855,7 @@ impl GameState {
                             star.0
                         ))
                     })?;
-                planet.troop_queue.push(item);
+                planet.ship_queue.push(item);
                 Ok(())
             }
             (Issuer::Empire(id), Command::AddDesign { data }) => {

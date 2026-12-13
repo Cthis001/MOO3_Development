@@ -691,7 +691,8 @@ planet case `0x3d`, `0x666d00`), as entries whose id is the unit's
 technology id (`0x58d7d0` turns `Infantry`, `SpcMarin`, `Mobile`,
 `Armor`, `Battloid`, `Psyops`, `Commando`, `Hackers`, `ComCntr` and
 `Magazine` into types 0 to 10, ` Militia` into 5, anything else into 11).
-The port puts them in queue 2, which category 3 pays for.
+Since pass 98 the port puts them in the military queue with the ships
+(colony `+0x18`), which category 1 pays for, as the original does.
 
 **Cost** (`0x664a70`, any type but 1 and 2). The technology (looked up in
 the empire's map, `0x55d690`) gives `Cost` and `MinTurn` from its own

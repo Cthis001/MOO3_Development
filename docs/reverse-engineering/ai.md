@@ -427,8 +427,8 @@ design picks and the placing are ported. Planetary buildings are not, so
 every colony counts the empire's largest hull. Differences: every free ship counts as ready; the deployed
 ships are those in task forces; the troop room is the task forces' only;
 the relation test reads stance neutral or war; a colony's build points
-are its industry; troops go to the ground unit queue (the original's
-item goes to the same queue as ships); the turn-1 colony ships and local
+are its industry; troops go to the military queue with the ships (since
+pass 98, as in the original); the turn-1 colony ships and local
 defence are left out; the draws use the AI stream. Missions without a
 hull range (colony ships, 8) take the last design of the mission, as the
 original's size −1 does.
