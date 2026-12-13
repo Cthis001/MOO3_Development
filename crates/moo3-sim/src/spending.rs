@@ -14,13 +14,15 @@ use moo3_core::{Fixed, StableHash, StateHasher};
 pub const CATEGORIES: usize = 7;
 /// The research category.
 pub const RESEARCH: usize = 5;
-/// The category that pays for the improvement queue (queue 0).
-pub const IMPROVEMENTS: usize = 1;
-/// The category that pays for the ship queue (queue 1, colony `+0x34`).
-pub const SHIPS: usize = 2;
-/// The category that pays for the ground unit queue (queue 2, colony
-/// `+0x50`).
-pub const TROOPS: usize = 3;
+/// The category that pays for the military queue (colony `+0x18`, planet
+/// slot 283: ships, ground units and `PlanSecu` buildings).
+pub const MILITARY: usize = 1;
+/// The category that pays for the planetary queue (colony `+0x34`, slot
+/// 285: `PlanPlan` buildings).
+pub const PLANETARY: usize = 2;
+/// The category that pays for the improvement queue (colony `+0x50`, slot
+/// 284: economy areas and their buildings).
+pub const IMPROVEMENTS: usize = 3;
 /// The shares a new colony starts with, in thousandths (`0x6923c0`).
 pub const DEFAULT_SHARES: [u16; CATEGORIES] = [80, 180, 180, 180, 80, 180, 0];
 /// Price tiers (`OverDriveRsch` columns); the last takes whatever is left.
@@ -154,44 +156,43 @@ pub struct Capacity<'a> {
     /// `OverDriveProd` and its price level (slot 369, `OverProd` adds).
     pub build_prices: &'a [Vec<Fixed>],
     pub build_level: usize,
-    /// Whether the improvement queue has anything in it (slot 283); an
-    /// empty queue's money is set aside.
+    /// Whether the military queue has anything in it (`0x6653f0` on
+    /// colony `+0x18`); an empty queue's money is set aside.
+    pub military_queued: bool,
+    /// The same for the planetary queue (`+0x34`).
+    pub planetary_queued: bool,
+    /// The same for the improvement queue (`+0x50`).
     pub improvements_queued: bool,
-    /// Whether the ship queue has anything in it (slot 284); an empty
-    /// queue's money is set aside.
-    pub ships_queued: bool,
-    /// The same for the ground unit queue (slot 285).
-    pub troops_queued: bool,
 }
 
 /// What a turn of spending bought.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct Bought {
     pub research: i64,
+    /// Build points for the military queue.
+    pub military_points: i64,
+    /// Build points for the planetary queue.
+    pub planetary_points: i64,
     /// Build points for the improvement queue.
     pub improvement_points: i64,
-    /// Build points for the ship queue.
-    pub ship_points: i64,
-    /// Build points for the ground unit queue.
-    pub troop_points: i64,
 }
 
 /// One turn of a planet's spending (slot 45): split the budget, buy
 /// research, and buy build points for the three build queues
-/// (improvements, ships and ground units) from industry with their money
+/// (military, planetary and improvements) from industry with their money
 /// together (`0x69b930`), shared out by [`share_points`]. What was spent
 /// comes off the balance.
 pub fn spend(b: &mut Budget, gross_product: i64, c: &Capacity<'_>) -> Bought {
     let budget = available(b, gross_product);
     let mut parts = split(budget, &b.shares, c.research);
+    if !c.military_queued {
+        parts[MILITARY] = 0;
+    }
+    if !c.planetary_queued {
+        parts[PLANETARY] = 0;
+    }
     if !c.improvements_queued {
         parts[IMPROVEMENTS] = 0;
-    }
-    if !c.ships_queued {
-        parts[SHIPS] = 0;
-    }
-    if !c.troops_queued {
-        parts[TROOPS] = 0;
     }
     let research = buy_research(
         c.research_prices,
@@ -199,26 +200,26 @@ pub fn spend(b: &mut Budget, gross_product: i64, c: &Capacity<'_>) -> Bought {
         c.research,
         parts[RESEARCH],
     );
-    let money = [parts[IMPROVEMENTS], parts[SHIPS], parts[TROOPS]];
+    let money = [parts[MILITARY], parts[PLANETARY], parts[IMPROVEMENTS]];
     let points = buy_research(
         c.build_prices,
         c.build_level,
         c.industry,
         money.iter().sum(),
     );
-    let [improvement_points, ship_points, troop_points] = share_points(points, money);
+    let [military_points, planetary_points, improvement_points] = share_points(points, money);
     b.research_points = research;
     b.balance = b
         .balance
         .saturating_sub(parts[RESEARCH])
-        .saturating_sub(parts[IMPROVEMENTS])
-        .saturating_sub(parts[SHIPS])
-        .saturating_sub(parts[TROOPS]);
+        .saturating_sub(parts[MILITARY])
+        .saturating_sub(parts[PLANETARY])
+        .saturating_sub(parts[IMPROVEMENTS]);
     Bought {
         research,
+        military_points,
+        planetary_points,
         improvement_points,
-        ship_points,
-        troop_points,
     }
 }
 
@@ -372,15 +373,15 @@ mod tests {
             industry: 50,
             build_prices: &t,
             build_level: 0,
+            military_queued: false,
+            planetary_queued: false,
             improvements_queued: false,
-            ships_queued: false,
-            troops_queued: false,
         };
         let p = spend(&mut b, 1000, &c).research;
         assert_eq!(p, 100 + 40);
         assert_eq!(b.research_points, p);
         assert_eq!(b.balance, -180);
-        // With ships queued, category 2 buys build points too: 50 at 1,
+        // With ships queued, category 1 buys build points too: 50 at 1,
         // then 130 at 2 buys 50 more (capped by the industry), 15 left
         // at 4 buy 3... until the money runs out.
         let mut b = Budget {
@@ -392,12 +393,12 @@ mod tests {
             &mut b,
             1000,
             &Capacity {
-                ships_queued: true,
+                military_queued: true,
                 ..c
             },
         );
         assert_eq!(got.research, 140);
-        assert_eq!(got.ship_points, 50 + 50 + 7);
+        assert_eq!(got.military_points, 50 + 50 + 7);
         assert_eq!(b.balance, -360);
     }
 

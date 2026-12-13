@@ -786,7 +786,7 @@ fn real_computer_empires_order_ships() {
         .flatten()
         .flat_map(|x| &x.planets)
         .filter(|p| p.owner == Some(me))
-        .map(|p| p.ship_queue.len() + p.troop_queue.len())
+        .map(|p| p.ship_queue.len())
         .sum();
     assert!(queued > 0, "nothing ordered");
     for _ in 0..45 {
@@ -1544,8 +1544,11 @@ fn real_recruits_join_the_pool() {
             .iter()
             .find(|p| p.orbit == orbit)
             .unwrap()
-            .troop_queue
-            .clone()
+            .ship_queue
+            .iter()
+            .filter(|i| i.troop)
+            .cloned()
+            .collect::<Vec<_>>()
     };
     for _ in 0..30 {
         if queue(&s).is_empty() {
@@ -4128,19 +4131,29 @@ fn real_buildings_are_ordered_and_built() {
             .unwrap()
             .clone()
     };
-    let before = planet(&s).buildings.iter().filter(|&&t| t == tech).count();
-    for _ in 0..60 {
-        if planet(&s)
-            .improvement_queue
+    // It waits in the queue its class names (here the planetary or the
+    // military queue).
+    let waiting = |p: &moo3_sim::system::Planet| {
+        p.improvement_queue
             .iter()
-            .all(|i| i.building.is_none())
-        {
+            .chain(&p.planet_queue)
+            .chain(&p.ship_queue)
+            .any(|i| i.building.is_some())
+    };
+    let before = planet(&s).buildings.iter().filter(|&&t| t == tech).count();
+    assert!(waiting(&planet(&s)));
+    assert!(planet(&s)
+        .improvement_queue
+        .iter()
+        .all(|i| i.building.is_none()));
+    for _ in 0..60 {
+        if !waiting(&planet(&s)) {
             break;
         }
         s.advance(&[]);
     }
     let p = planet(&s);
-    assert!(p.improvement_queue.iter().all(|i| i.building.is_none()));
+    assert!(!waiting(&p));
     assert_eq!(
         p.buildings.iter().filter(|&&t| t == tech).count(),
         before + 1

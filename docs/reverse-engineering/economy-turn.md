@@ -339,9 +339,16 @@ levels (`Base`, then 1 to 4), read by `0x667d80` and `0x667e00`.
 
 ## Building economy areas (pass 60)
 
-A planet's build queues are colony queues 0 (improvements), 1 (ships)
-and 2 (ground units), paid by spending categories 1, 2 and 3. Queue 0
-holds new economy areas (item type 2) and buildings.
+A planet's build queues are, in the order planet spending pays them
+(pass 98: `0x69a410` measures colony `+0x18`, `+0x34` and `+0x50` for
+categories 1, 2 and 3, and `0x69be90` hands the points out to slots
+283, 285 and 284 in that order): the military queue (`+0x18`: ships,
+ground units and `PlanSecu`/`SystSecu` buildings), the planetary queue
+(`+0x34`: `PlanPlan` buildings) and the improvement queue (`+0x50`: new
+economy areas, item type 2, and `PlanEcon`, `SystEcon` and `SystSoci`
+buildings). Which queue a building goes in is its class's (`0x666720`;
+any other class has none). Before pass 98 the port paid category 1 to
+the improvement queue, 2 to ships and 3 to a separate ground unit queue.
 
 **Ordering an area.** Queue item type 2 is keyed by the area code, 1
 farm (BioHarvest) to 8 spaceport; `0x667940` maps the `DEA...` tags to
@@ -592,6 +599,6 @@ AI's choices since pass 93).
   empire turn: slot 25 and how the treasury is spent. Tax rates are
   answered in
   [`government-unrest-research.md`](government-unrest-research.md).
-- The rest of planet spending: buildings in queue 0, the military, pollution clean-up, debt interest. The three build queues are paid (areas, ships and ground units).
+- The rest of planet spending: buildings in queue 0, the military, pollution clean-up, debt interest. The three build queues are paid (military, planetary, improvements).
 - The tag scopes passed to the modifier lookup (`0x667cb0`): planet,
   empire and race sources, and which areas pass "include inactive".

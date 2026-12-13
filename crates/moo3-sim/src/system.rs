@@ -113,14 +113,18 @@ pub struct Planet {
     /// The region an outpost ship settled (planet `+0x1a8`); a planet
     /// takes one outpost.
     pub outpost: Option<u8>,
-    /// Economy areas ordered here, first first (colony queue 0); an item's
-    /// `design` is the area code. See [`crate::improvements`].
+    /// The improvement queue (colony `+0x50`, planet slot 284, paid by
+    /// spending category 3): economy areas, whose `design` is the area
+    /// code (see [`crate::improvements`]), and `PlanEcon`, `SystEcon` and
+    /// `SystSoci` buildings.
     pub improvement_queue: Vec<crate::shipyard::BuildItem>,
-    /// Ships ordered here, first first (colony queue 1).
+    /// The military queue (colony `+0x18`, slot 283, category 1): ships,
+    /// ground units ([`crate::shipyard::BuildItem::troop`]) and
+    /// `PlanSecu` and `SystSecu` buildings, first first.
     pub ship_queue: Vec<crate::shipyard::BuildItem>,
-    /// Ground units ordered here (colony queue 2); an item's `design` is
-    /// the unit type.
-    pub troop_queue: Vec<crate::shipyard::BuildItem>,
+    /// The planetary queue (colony `+0x34`, slot 285, category 2):
+    /// `PlanPlan` buildings.
+    pub planet_queue: Vec<crate::shipyard::BuildItem>,
     /// Each empire's scan of the planet, by empire id (`+0x154`); empires
     /// past the end have none.
     pub scans: Vec<crate::fog::Scan>,
@@ -465,7 +469,7 @@ impl StarSystem {
                 outpost: None,
                 improvement_queue: Vec::new(),
                 ship_queue: Vec::new(),
-                troop_queue: Vec::new(),
+                planet_queue: Vec::new(),
                 scans: Vec::new(),
                 troops: Vec::new(),
                 event_effects: Vec::new(),
@@ -531,7 +535,7 @@ impl StableHash for Planet {
             None => h.bool(false),
         }
         h.value(&self.ship_queue);
-        h.value(&self.troop_queue);
+        h.value(&self.planet_queue);
         h.value(&self.improvement_queue);
         h.value(&self.scans);
         h.value(&self.troops);
@@ -692,7 +696,7 @@ impl Planet {
             outpost: None,
             improvement_queue: Vec::new(),
             ship_queue: Vec::new(),
-            troop_queue: Vec::new(),
+            planet_queue: Vec::new(),
             scans: Vec::new(),
             troops: Vec::new(),
             event_effects: Vec::new(),

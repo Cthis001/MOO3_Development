@@ -225,8 +225,11 @@ Ported in `crates/moo3-sim/src/shipyard.rs` and `spending.rs`.
 bytes, at colony `+0x18`, `+0x34` and `+0x50`, numbered 0, 1 and 2 by
 their `+0x04` field. Planet slots 283, 285 and 284 return them. Queue 1
 is the ship queue: only it (and ground units) takes batches
-(`0x665200`). Planet spending (slot 45, `0x69be90`) pays queue 0 from
-category 1, queue 1 from category 2 and queue 2 from category 3.
+(`0x665200`). Planet spending (slot 45, `0x69be90`) pays colony `+0x18`
+(the military queue, which the AI's ship orders use) from category 1,
+`+0x34` (the planetary queue) from category 2 and `+0x50` (the
+improvement queue) from category 3 (pass 98; see
+[`economy-turn.md`](economy-turn.md), "Building economy areas").
 
 **Ordering ships.** Order 61 edits a queue (planet case `0x3d`, through a
 jump table to `0x666d00`). Adding builds an entry (`0x665140`): an id
@@ -259,9 +262,8 @@ the planet: by hull kind, orbital ships at the planet, system ships in the
 system, others among the empire's free ships there, waiting for a task
 force.
 
-The port keeps the ship queue and the ground unit queue (queue 2, see
-pass 42 in [`ground-combat.md`](ground-combat.md)); queue 0 (planet
-improvements) and the repeat and reissue paths are not ported.
+The port keeps all three queues: ships and ground units share the
+military queue (pass 98). The repeat and reissue paths are not ported.
 
 ## Design orders
 
