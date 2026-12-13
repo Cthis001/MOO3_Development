@@ -446,7 +446,7 @@ impl Area {
 
 /// Hooks that make a rect react to clicks.
 const CLICKABLE: &[&str] = &[
-    "SMRTAPTR", "CALBKATO", "CALBKI32", "SMVALBTN", "TMADJBTN", "SPCBKI32",
+    "SMRTAPTR", "CALBKATO", "CALBKI32", "SMVALBTN", "TMADJBTN", "SPCBKI32", "DDMENUTX",
 ];
 
 fn collect(layout: &Layout, rect: &Node, origin: [f32; 2], view: &View, out: &mut Vec<Area>) {

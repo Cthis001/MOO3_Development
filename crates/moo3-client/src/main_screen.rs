@@ -255,6 +255,9 @@ pub struct Names {
     pub income_lines: Vec<String>,
     pub expense_lines: Vec<String>,
     pub totals: [String; 2],
+    /// Technology applications by their `TA…` code, upper case: the
+    /// names of ship parts.
+    pub parts: std::collections::BTreeMap<String, String>,
 }
 
 impl Names {
@@ -270,6 +273,11 @@ impl Names {
                 .iter()
                 .map(|f| (f.type_id.clone(), f.name.clone()))
                 .collect(),
+            parts: tree
+                .applications
+                .iter()
+                .map(|a| (a.string_key.trim().to_ascii_uppercase(), a.name.clone()))
+                .collect(),
             ..Names::default()
         }
     }
@@ -280,6 +288,13 @@ impl Names {
         self.income_lines = list("BFINC").unwrap_or_default();
         self.expense_lines = list("BFEXP").unwrap_or_default();
         self.totals = ["BUDGINCT", "BUDGEXPT"].map(|k| strings.get(k).unwrap_or(k).to_owned());
+        // The game shows a part by its `TA…` code's string (upper case),
+        // where it has one (`Hull00` is `Lancer`).
+        for (key, name) in self.parts.iter_mut() {
+            if let Some(s) = strings.get(key) {
+                *name = s.to_owned();
+            }
+        }
         self
     }
 
@@ -490,6 +505,202 @@ pub fn planet_name(state: &GameState, star: usize, index: usize) -> String {
 
 /// The shipyards' list of the empire's current designs (not deleted):
 /// name, hull size and cost, obsolete ones marked.
+/// The shipyards' NEW DESIGN tab (`Tab00006`): the ship size, class and
+/// mission picked in its three boxes, and the design AUTO-BUILD made
+/// from them.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct NewDesign {
+    pub hull: usize,
+    pub style: usize,
+    pub mission: u32,
+    pub draft: Option<moo3_sim::designer::Draft>,
+    /// AUTO-BUILD found no design for the choices.
+    pub failed: bool,
+}
+
+/// The tab's boxes (drop-down menus in the original; here a click steps
+/// to the next choice and a right click back), its AUTO-BUILD button,
+/// and the label of its CONFIRM DESIGN button.
+pub const DESIGN_BOXES: [&str; 3] = ["_ddtop", "_ddmid", "_ddbot"];
+pub const AUTO_BUILD: &str = "_cbauto";
+pub const CONFIRM_DESIGN: &str = "CONFIRM DESIGN";
+pub const SHIPYARDS: &str = "ShipDesignScreen";
+
+/// What the player's empire can design with: its catalog of parts
+/// (`0x4fb980`) and the missions.
+fn design_catalog(
+    state: &GameState,
+    e: &moo3_sim::Empire,
+) -> Option<(
+    moo3_sim::designer::Catalog,
+    Vec<moo3_sim::designer::ShipMission>,
+)> {
+    let fleet = state.fleet_rules.as_ref()?;
+    let design = fleet.design.as_deref()?;
+    let research = &state.races.as_ref()?.research;
+    let catalog =
+        moo3_sim::designer::Catalog::of_empire(&design.tech, &design.combat, research, &e.tech);
+    Some((catalog, fleet.task_forces.ships.clone()))
+}
+
+/// A part's name: its technology's, else its code.
+fn part_name(names: &Names, c: &moo3_data::ships::Component) -> String {
+    let Some(b) = moo3_sim::designer::base_of(&c.item) else {
+        return String::new();
+    };
+    let key = String::from_utf8_lossy(&b.application.0)
+        .trim_end_matches('\0')
+        .trim()
+        .to_ascii_uppercase();
+    names.parts.get(&key).cloned().unwrap_or_else(|| {
+        String::from_utf8_lossy(&b.code.0)
+            .trim_end_matches('\0')
+            .to_owned()
+    })
+}
+
+/// A click on the NEW DESIGN tab: `target` is a box's index in
+/// [`DESIGN_BOXES`], 3 for AUTO-BUILD or 4 for CONFIRM DESIGN. A box
+/// steps its choice and drops the made design; AUTO-BUILD makes one the
+/// way the computer empires do (`moo3_sim::designer::auto_design`), and
+/// CONFIRM DESIGN gives the order that adds it (order 54) when it may be
+/// built.
+pub fn new_design_click(
+    target: usize,
+    back: bool,
+    state: &GameState,
+    player: Option<EmpireId>,
+    nd: &mut NewDesign,
+) -> Option<Command> {
+    let e = shown_empire(state, player).and_then(|id| state.empire(id))?;
+    let (catalog, missions) = design_catalog(state, e)?;
+    let step = |now: usize, n: usize| -> usize {
+        match (n, back) {
+            (0, _) => 0,
+            (_, true) => (now % n + n - 1) % n,
+            (_, false) => (now + 1) % n,
+        }
+    };
+    match target {
+        0 => nd.hull = step(nd.hull, catalog.hulls.len()),
+        1 => nd.style = step(nd.style, catalog.styles.len()),
+        2 => nd.mission = step(nd.mission as usize, missions.len()) as u32,
+        3 => {
+            let row = missions.get(nd.mission as usize)?;
+            let owner = u8::try_from(e.id.0).unwrap_or(u8::MAX);
+            // Colony and outpost ships go on the smallest hull that holds
+            // their part (`0x506130`), as the computer's redesign does.
+            let n = e.designs.len();
+            nd.draft = moo3_sim::designer::auto_design(
+                &catalog,
+                row,
+                nd.mission,
+                Some(nd.hull),
+                Some(nd.style),
+                owner,
+                n,
+            )
+            .or_else(|| {
+                moo3_sim::designer::smallest_design(&catalog, row, nd.mission, nd.style, owner, n)
+            })
+            .map(|mut d| {
+                moo3_sim::designer::recompute(&mut d.design);
+                d
+            });
+            nd.failed = nd.draft.is_none();
+            return None;
+        }
+        4 => {
+            let d = nd.draft.as_ref()?;
+            if !moo3_sim::designer::check(&d.design, &catalog) {
+                return None;
+            }
+            let data = d.design.to_bytes();
+            nd.draft = None;
+            return Some(Command::AddDesign { data });
+        }
+        _ => return None,
+    }
+    nd.draft = None;
+    nd.failed = false;
+    None
+}
+
+/// The NEW DESIGN tab's boxes and the made design's details and parts
+/// (in `SDBucket`, in place of the current designs).
+pub fn new_design_view(
+    state: &GameState,
+    player: Option<EmpireId>,
+    names: &Names,
+    nd: &NewDesign,
+) -> Option<(View, Table)> {
+    let e = shown_empire(state, player).and_then(|id| state.empire(id))?;
+    let (catalog, missions) = design_catalog(state, e)?;
+    let mut v = View::default();
+    let pick = |list: &[moo3_data::ships::Component], i: usize| {
+        list.get(i).map(|c| part_name(names, c)).unwrap_or_default()
+    };
+    v.texts
+        .insert(DESIGN_BOXES[0].into(), pick(&catalog.hulls, nd.hull));
+    v.texts
+        .insert(DESIGN_BOXES[1].into(), pick(&catalog.styles, nd.style));
+    v.texts.insert(
+        DESIGN_BOXES[2].into(),
+        missions
+            .get(nd.mission as usize)
+            .map(|m| m.name.clone())
+            .unwrap_or_default(),
+    );
+    let mut parts = Table::new("SDBucket", &[0, 820], &["PART", "COUNT"]);
+    let lines: [String; 5] = match &nd.draft {
+        Some(d) => {
+            use moo3_sim::designer::{total, total_of};
+            for c in d.design.frame.iter().chain(&d.design.items) {
+                parts.rows.push(vec![
+                    part_name(names, c),
+                    moo3_sim::designer::count_of(c).to_string(),
+                ]);
+            }
+            let t = |i| total_of(&d.design, i);
+            let buildable = moo3_sim::designer::check(&d.design, &catalog);
+            [
+                d.design.name.clone(),
+                format!("Cost: {}", t(total::COST).trunc()),
+                format!(
+                    "Space: {} of {}",
+                    t(total::USED).trunc(),
+                    t(total::CAPACITY).trunc()
+                ),
+                format!(
+                    "Speed: {}  Armor: {}",
+                    t(total::SPEED).trunc(),
+                    t(total::ARMOR).trunc()
+                ),
+                if buildable {
+                    String::new()
+                } else {
+                    "Cannot be built".into()
+                },
+            ]
+        }
+        None => {
+            parts = design_list(e);
+            let mut lines: [String; 5] = Default::default();
+            if nd.failed {
+                lines[0] = "No design fits these choices".into();
+            }
+            lines
+        }
+    };
+    for (k, line) in ["@9,58", "@9,74", "@9,90", "@9,106", "@9,122"]
+        .iter()
+        .zip(lines)
+    {
+        v.texts.insert(format!("DetlRect/{k}"), line);
+    }
+    Some((v, parts))
+}
+
 pub fn design_list(e: &moo3_sim::Empire) -> Table {
     let mut t = Table::new("SDBucket", &[0, 640, 820], &["DESIGN", "SIZE", "COST"]);
     for d in e.designs.iter().filter(|d| !d.deleted) {
@@ -1229,6 +1440,48 @@ mod tests {
         let view = victory_view(&state, Some(me), EmpireId(3)).unwrap();
         assert_eq!(view.texts["SelEmpDR"], state.empires[3].name);
         assert!(victory_view(&state, Some(me), EmpireId(2)).is_none());
+    }
+
+    #[test]
+    fn the_new_design_tab_builds_and_adds_a_design() {
+        // Without the ship rules there is nothing to design with.
+        let bare = GameState::new(3, &moo3_sim::GalaxyConfig::default());
+        let mut nd = NewDesign::default();
+        assert_eq!(new_design_click(3, false, &bare, None, &mut nd), None);
+        assert!(new_design_view(&bare, None, &Names::default(), &nd).is_none());
+        let Some(mut state) = crate::orders::tests::real_game() else {
+            eprintln!("skipped: set MOO3_INSTALL_DIR to a Master of Orion 3 install to run");
+            return;
+        };
+        let me = Some(EmpireId(1));
+        let names = Names::default();
+        // The boxes step and wrap; a step drops what was made.
+        let (v, list) = new_design_view(&state, me, &names, &nd).unwrap();
+        assert!(!v.texts["_ddtop"].is_empty());
+        assert_eq!(list.headings[0], "DESIGN");
+        new_design_click(2, true, &state, me, &mut nd);
+        assert!(nd.mission > 0);
+        new_design_click(2, false, &state, me, &mut nd);
+        assert_eq!(nd.mission, 0);
+        // AUTO-BUILD makes a buildable design for the first mission; its
+        // parts take the place of the design list.
+        assert_eq!(new_design_click(3, false, &state, me, &mut nd), None);
+        assert!(nd.draft.is_some() && !nd.failed);
+        let (v, parts) = new_design_view(&state, me, &names, &nd).unwrap();
+        assert_eq!(parts.headings[0], "PART");
+        assert!(!parts.rows.is_empty());
+        assert!(v.texts["DetlRect/@9,74"].starts_with("Cost: "));
+        // CONFIRM DESIGN gives order 54, which the game takes.
+        let order = new_design_click(4, false, &state, me, &mut nd).unwrap();
+        assert!(nd.draft.is_none());
+        let before = state.empires[1].designs.len();
+        let r = state.advance(&[moo3_sim::CommandBuffer {
+            issuer: moo3_sim::Issuer::Empire(EmpireId(1)),
+            turn: state.turn,
+            commands: vec![order],
+        }]);
+        assert!(r.rejected.is_empty(), "{:?}", r.rejected);
+        assert!(state.empires[1].designs.len() > before);
     }
 
     #[test]

@@ -69,7 +69,7 @@ pub fn planned_routes(state: &GameState, queued: &[Command]) -> Vec<(TaskForceId
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use moo3_sim::{Controller, EmpireSetup, GalaxyConfig};
 
@@ -90,7 +90,7 @@ mod tests {
     }
 
     /// A game with the install's starting fleets, when there is one.
-    fn real_game() -> Option<GameState> {
+    pub(crate) fn real_game() -> Option<GameState> {
         let install = moo3_data::Install::from_env()?.ok()?;
         let g = install.rules().ok()?.game_rules().ok()?;
         let designs = install.ship_designs().ok()?;
