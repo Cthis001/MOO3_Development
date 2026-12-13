@@ -1558,6 +1558,27 @@ fn top_speed(engine: &Component) -> Fixed {
 }
 
 /// A part with `count` copies.
+/// How many copies of a part a design carries (1 for parts without a
+/// count).
+pub fn count_of(p: &Component) -> u32 {
+    match &p.item {
+        Item::Empty(s) | Item::Standard(s) => s.count,
+        Item::Engine { standard, .. }
+        | Item::Shield { standard, .. }
+        | Item::ShieldSize { standard, .. }
+        | Item::Warp { standard, .. }
+        | Item::MissileRack { standard, .. } => standard.count,
+        Item::Weapon(w) => w.standard.count,
+        Item::FighterChassis(f) => f.standard.count,
+        _ => 1,
+    }
+}
+
+/// A design's total `i` (see [`total`]).
+pub fn total_of(d: &ShipDesign, i: usize) -> Fixed {
+    d.totals.get(i).map_or(Fixed::ZERO, |&v| fx(v))
+}
+
 fn with_count(mut p: Component, count: u32) -> Component {
     match &mut p.item {
         Item::Empty(s) | Item::Standard(s) => s.count = count,

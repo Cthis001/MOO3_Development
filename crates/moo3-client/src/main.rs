@@ -198,6 +198,8 @@ struct Hud {
     /// The empire the victory overview analyses, once the player picks
     /// one.
     analysed: Option<EmpireId>,
+    /// The shipyards' NEW DESIGN tab.
+    new_design: main_screen::NewDesign,
     /// The display strings, for the policies' descriptions.
     strings: Option<moo3_data::Strings>,
 }
@@ -378,6 +380,7 @@ impl Hud {
             finance_tab: 1,
             budget_item: 0,
             analysed: None,
+            new_design: Default::default(),
             strings,
             fit: (1.0, [0.0, 0.0]),
             names,
@@ -444,6 +447,14 @@ impl Hud {
         if let (true, Some(them)) = (screen.name == main_screen::VICTORY_SCREEN, self.analysed) {
             if let Some(view) = main_screen::victory_view(state, player, them) {
                 content.view = view;
+            }
+        }
+        if screen.name == main_screen::SHIPYARDS {
+            if let Some((view, parts)) =
+                main_screen::new_design_view(state, player, &self.names, &self.new_design)
+            {
+                content.view = view;
+                content.tables = vec![parts];
             }
         }
         if screen.name == "Sitrep_screen" {
@@ -545,6 +556,30 @@ impl Hud {
                         self.government_pick,
                     );
                     self.government_pick = pick;
+                    return (true, order);
+                }
+            }
+            if screen.name == main_screen::SHIPYARDS {
+                let hit = moo3_client::screen::hit(&tables, q);
+                let target = hit.and_then(|a| {
+                    main_screen::DESIGN_BOXES
+                        .iter()
+                        .position(|b| *b == a.name)
+                        .or_else(|| (a.name == main_screen::AUTO_BUILD).then_some(3))
+                        .or_else(|| {
+                            a.label
+                                .eq_ignore_ascii_case(main_screen::CONFIRM_DESIGN)
+                                .then_some(4)
+                        })
+                });
+                if let Some(t) = target {
+                    let order = main_screen::new_design_click(
+                        t,
+                        right,
+                        state,
+                        player,
+                        &mut self.new_design,
+                    );
                     return (true, order);
                 }
             }

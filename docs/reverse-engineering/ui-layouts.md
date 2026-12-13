@@ -255,6 +255,31 @@ extended, condensed. The layouts agree: number 4 (1649 texts) is mixed
 case body text, 2 (704) and 3 (149) are capital headings, 1 (2242) bold
 labels. The names under the list are not in that order.
 
+## Shipyards: new design
+
+`ShipDesignScreen` opens on its NEW DESIGN tab (`Tab00006`). Three
+drop-down menus (`DDMENUTX`) pick the ship size (`_ddtop`, the empire's
+known hulls), class (`_ddmid`, hull styles) and mission (`_ddbot`, the
+rows of `MissionShipRules`); their texts are `#~ERROR~#` in the layout and
+set at run time. AUTO-BUILD (`_cbauto`) makes a design from them; the
+parts list (`SDBucket`) and the details box (`DetlRect`: a name edit box,
+then five lines left as `No text set` and `#~ERROR~#`) show it, and
+CONFIRM DESIGN adds it (order 54). The original's own drop-down lists and
+the handler that builds from the boxes are not traced.
+
+The port steps a box to its next choice on a click (back on a right
+click), so `DDMENUTX` rects now take clicks. AUTO-BUILD runs the computer
+empires' designer (`moo3_sim::designer::auto_design`, falling back to
+`smallest_design` for colony and outpost ships, see
+[`ship-designer.md`](ship-designer.md)); the details lines show its name,
+cost, space, speed and armor, or that nothing fits. Parts are named by
+their `TA…` code's game string (`TAHULL00` is Lancer), else the
+technology's name. Until a design is made the parts list shows the
+current designs. CONFIRM DESIGN sends the design as `AddDesign` when it
+passes the designer's checks. Adding parts by hand (the WEAPONS, ENGINES,
+DEFENSE and SPECIALS panels), the counts, the name box, the Stealth
+option and the CURRENT DESIGNS tab are not wired.
+
 ## Not done
 
 * What the rect's other own fields, the transform's three `u16` and most
