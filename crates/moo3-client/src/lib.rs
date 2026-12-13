@@ -13,6 +13,7 @@ pub mod assets;
 pub mod camera;
 pub mod image;
 pub mod main_screen;
+pub mod orders;
 pub mod scene;
 pub mod screen;
 pub mod session;

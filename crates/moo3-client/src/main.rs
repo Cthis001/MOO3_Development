@@ -17,7 +17,9 @@
 //! show their frame), Escape closes it; `--open` opens one at the start,
 //! by its frame's layout name (`MainUI_PlanetsPanel_Frame`). On the
 //! technology screen a click on a school raises its funding a step, a
-//! right click lowers it; the change goes in with the turn. `--click`
+//! right click lowers it; the change goes in with the turn. On the map a
+//! click selects a star, and a right click on another sends your task
+//! forces at the selected star there. `--click`
 //! clicks at a window point before `--screenshot`;
 //! `--screenshot` draws the whole galaxy to a BMP file and exits
 //! without opening a window.
@@ -563,6 +565,9 @@ impl App {
 
     fn refresh(&mut self) {
         self.scene = Scene::build(&self.session.state);
+        let routes =
+            moo3_client::orders::planned_routes(&self.session.state, self.session.queued());
+        self.scene.add_routes(&self.session.state, &routes);
         let pictures = self.hud.pictures(
             &self.session.state,
             self.session.player,
@@ -685,15 +690,28 @@ impl ApplicationHandler for App {
                         .pressed_at
                         .take()
                         .filter(|p| (p[0] - self.cursor[0]).hypot(p[1] - self.cursor[1]) < 4.0);
-                    if left && pressed {
+                    let at = moo3_client::scene::star_at(
+                        &self.session.state,
+                        &self.camera,
+                        self.cursor,
+                        12.0,
+                    );
+                    if pressed {
                         self.pressed_at = Some(self.cursor);
-                    } else if left && click.is_some() && self.dragging {
-                        self.hud.selected = moo3_client::scene::star_at(
-                            &self.session.state,
-                            &self.camera,
-                            self.cursor,
-                            12.0,
-                        );
+                    } else if click.is_some() && self.dragging {
+                        if left {
+                            self.hud.selected = at;
+                        } else if let (Some(from), Some(to), Some(me)) =
+                            (self.hud.selected, at, self.session.player)
+                        {
+                            // A right click sends the selected star's task
+                            // forces there.
+                            for order in
+                                moo3_client::orders::send(&self.session.state, me, from, to)
+                            {
+                                self.session.queue(order);
+                            }
+                        }
                         self.refresh();
                     }
                     self.dragging = pressed;
@@ -786,7 +804,7 @@ fn main() -> ExitCode {
         session.end_turn();
     }
     if let Some(path) = &args.screenshot {
-        let scene = Scene::build(&session.state);
+        let mut scene = Scene::build(&session.state);
         let mut camera = Camera::new([1280.0, 800.0]);
         if let Some((lo, hi)) = scene.bounds {
             camera.fit(lo, hi);
@@ -798,10 +816,19 @@ fn main() -> ExitCode {
             if let Some(order) = order {
                 session.queue(order);
             }
+            let star = moo3_client::scene::star_at(&session.state, &camera, at, 12.0);
             if !used && !right {
-                hud.selected = moo3_client::scene::star_at(&session.state, &camera, at, 12.0);
+                hud.selected = star;
+            } else if let (false, Some(from), Some(to), Some(me)) =
+                (used, hud.selected, star, player)
+            {
+                for order in moo3_client::orders::send(&session.state, me, from, to) {
+                    session.queue(order);
+                }
             }
         }
+        let routes = moo3_client::orders::planned_routes(&session.state, session.queued());
+        scene.add_routes(&session.state, &routes);
         let pictures = hud.pictures(&session.state, player, session.queued(), &camera);
         return match render::screenshot(&scene, &camera, &pictures)
             .and_then(|b| std::fs::write(path, b).map_err(|e| format!("{path}: {e}")))
