@@ -329,6 +329,89 @@ turn from the fog (stars not explored with a link to an explored one),
 another empire's colony counts as hostile, the routes are the fewest
 known links, and the draw uses the empire's AI stream.
 
+## Ordering ships and troops (the military ministry, pass 66)
+
+The military's slot 10 ends with `0x6297a0`, which orders what the
+empire's colonies build in their ship queues (planet slot `0x46c`). The
+planet governor never touches that queue.
+
+**The counts.** Empire slot 112 (`0x679470`, after slot 111 clears them)
+counts the reserve: the empire's free ships (its `+0x29c` list), by the
+design's ship mission (`+0x48`), ready (`0x1f8`: `+0x498`, `+0x4c8`) or
+not yet (`0x1fc`: `+0x4a8`, `+0x4f0`); and its pool of ground units by
+type (`0x1c8`, `0x1cc`). Each sector then counts its deployed ships
+(slot `0x204`: `+0x484`, `+0x540`). Each pick adds to a third set
+(`0x200`: `+0x4b8`, `+0x518`; troops `0x1d0`: `+0x3d0`, `+0x458`).
+
+**How many.** Every colony with fewer than three items in that queue
+(in multiplayer type 2 only those with slot `0x3c4` and not `0x478`)
+asks for the difference, after a local-defence step (`0x629fd0`, below).
+On turn 1 of a single-player game the capital also gets colony ships
+(design `0x62b400(8, 2)`) until its queue holds two.
+
+**The draw** (`0x62a360`). A squared weighted list (floor 0.2 × the
+average, `"0.2"`, `"0"` at `0x92254d`) gets four categories; the drawn
+one is removed (`0x420760(1)`) and the draw repeats when it yields
+nothing. `u(r)` is `MilitaryAI.txt` `UrgencyToFillReserves` for the
+first of 10%, 20%, ..., 100%, 120%, 150% that `100r` is under, else the
+last (`0x686660`); `B` is `BuildItemBalance`.
+
+| Key | What | Weight |
+|---|---|---|
+| 5 | Ground units (`0x62ce00`) | `u(troops / 40n) × 100 × B` (grunts), `n` one more than the empires whose relation (`0x5be080`) is 2 or 3 |
+| 0 | Colony ships (`0x62ca00`, not the New Orions) | `(11 − colony ships ready, not ready, picked, deployed) × 100 × B`, at least 0 |
+| 1 | Transports (`0x62cc60`, not the New Orions) | `r` = troop room (empire slot `0x78`: the systems' and the task forces') over `max(4 × troops / 5, 1)`; `u(r)` when `r < 1`, else 0; less 1 when above 1; `× 100 × B` |
+| 2 | Warships (`0x62cad0`) | `w = ceil(deployed × ReserveSize(level) / 100)`; `u(reserve and picks / w)` (9999 when `w` is 0), at least `level + 2`; `× 100 × B × 2` |
+
+`level` is the empire's war footing (`+0x14c`, set by setting order 0;
+0 is peace and prosperity), and `ReserveSize` the `unrest.txt`
+`EconUnrest` row (`0x686630`, "the desired ratio of reserves : deployed
+forces").
+
+* **Colony ships** take a starship design of mission 8 (`0x62b400(8,
+  2)`), **transports** mission 7.
+* **Warships** (`0x62bb80`): each mission 0 to 6 gets `ceil((want − has)
+  × 10 + 2)` when above 0, `has` being its share of the reserve and the
+  picks, `want` its `ShipRatios` share among the missions the empire has
+  a starship design for (empire slot `0x55c`; a seventh each when none
+  has a ratio). One is drawn (removed if no design comes of it); mission
+  0 tries a planet destroyer (2) first.
+* **Ground units**: the next troop type ([`ground-combat.md`](ground-combat.md),
+  `0x62c3b0`).
+
+A design for a mission (`0x62b400`): from the largest hull the empire can
+build (empire slot `0x384`: 4 plus its `_BldHull` technologies) a size is
+drawn evenly from a range (`0x62b550`): missions 0, 3, 4 from
+`ceil(2m/3) + 1` to `m`; 1, 5, 6 from `ceil(m/2)` to `m`; 2 just `m`; 7
+from `ceil(m/4)` to `ceil(m/2)`. The design (`0x67d1c0`) is, looking from
+the last, the first of that mission, hull kind and size; else the largest
+smaller one; else the smallest larger one.
+
+**Placing them.** The colonies are put in order of industry (planet slot
+`0x2d4`, most first). Each, while it has a free place (at most three
+tries), takes the first item it can build (`0x629e90`: in its buildable
+list, so a design whose hull fits the planet's `_BldHull` plus 4). The
+first half of the colonies take any item; the others only an item whose
+cost over the planet's build points (`0x310`) is under 11. Items nobody
+takes are dropped.
+
+**Local defence** (`0x629fd0`, not ported): before the count, each colony
+may queue an orbital or system ship, a planetary defence, a deployment
+centre or a system colony ship (`LocalDefensePriority`,
+`PlanetaryDefensePriority`, `DeploymentCenterPriority`,
+`SystemColonyShipPriority`).
+
+**In the port** (`building.rs`, `ai.rs` `ships`). The four weights, the
+design picks and the placing are ported. Differences: the war footing is
+taken as peace (level 0); every free ship counts as ready; the deployed
+ships are those in task forces; the troop room is the task forces' only;
+the relation test reads stance neutral or war; a colony's build points
+are its industry; troops go to the ground unit queue (the original's
+item goes to the same queue as ships); the turn-1 colony ships and local
+defence are left out; the draws use the AI stream. Ships built this way
+wait among the empire's free ships: forming them into task forces
+(`0x6274c0` for colony ships) is the next step.
+
 ## In the port
 
 `crates/moo3-sim/src/ai.rs`. The AI's orders are made from the state at

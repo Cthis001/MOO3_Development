@@ -696,6 +696,62 @@ fn real_computer_empires_scout_then_settle() {
     assert!(owned(&s) > had, "no planet was settled");
 }
 
+/// A computer empire orders ships and troops at its colonies, and the
+/// ships get built.
+#[test]
+fn real_computer_empires_order_ships() {
+    use moo3_sim::{Controller, EmpireSetup, FleetRules, GalaxyConfig, GameState, RaceRules};
+    let Some(install) = moo3_data::Install::from_env() else {
+        eprintln!("skipped: set MOO3_INSTALL_DIR to a Master of Orion 3 install to run");
+        return;
+    };
+    let install = install.unwrap();
+    let g = install.rules().unwrap().game_rules().unwrap();
+    assert!(g.military_build.urgency[0] > 0);
+    assert!(g.military_build.reserve_size[0] > moo3_core::Fixed::ZERO);
+    let designs = install.ship_designs().unwrap();
+    let config = GalaxyConfig {
+        star_count: 30,
+        systems: Some(std::sync::Arc::new(g.stars.clone())),
+        races: Some(RaceRules::new(&g, 2)),
+        fleet: Some(std::sync::Arc::new(FleetRules::new(&g, &designs))),
+        ..GalaxyConfig::default()
+    };
+    let setups = [EmpireSetup {
+        name: "AI".into(),
+        controller: Controller::Ai,
+        start: Default::default(),
+        race: 0,
+    }];
+    let mut s = GameState::with_empires(7, &config, &setups);
+    let me = s.empires[1].id;
+    let ships = |s: &GameState| {
+        s.fleets
+            .ships
+            .iter()
+            .filter(|x| x.owner == me && !x.gone)
+            .count()
+    };
+    let had = ships(&s);
+    let r = s.advance(&[]);
+    assert!(r.rejected.is_empty(), "{:?}", r.rejected);
+    let queued: usize = s
+        .galaxy
+        .systems
+        .iter()
+        .flatten()
+        .flat_map(|x| &x.planets)
+        .filter(|p| p.owner == Some(me))
+        .map(|p| p.ship_queue.len() + p.troop_queue.len())
+        .sum();
+    assert!(queued > 0, "nothing ordered");
+    for _ in 0..20 {
+        let r = s.advance(&[]);
+        assert!(r.rejected.is_empty(), "{:?}", r.rejected);
+    }
+    assert!(ships(&s) > had, "no ship was built");
+}
+
 /// A person sends a task force along a lane with waypoint orders; it moves
 /// at its speed after orders each turn and the ships go with it.
 #[test]
