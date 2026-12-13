@@ -105,7 +105,7 @@ impl View<'_> {
 
 /// The weighted list the foreign office draws from (`0x4201c0` mode 0,
 /// thresholds `"0.2"` of the average and `"0"` of the largest).
-fn draw<T: Copy>(entries: &[(T, i64)], rng: &mut GameRng) -> Option<T> {
+pub(crate) fn draw<T: Copy>(entries: &[(T, i64)], rng: &mut GameRng) -> Option<T> {
     crate::ground::weighted_pick(entries, Fixed::from_ratio(1, 5).unwrap_or(Fixed::ZERO), rng)
 }
 

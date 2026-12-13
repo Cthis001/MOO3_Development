@@ -37,7 +37,8 @@ pub enum Stance {
 }
 
 impl Stance {
-    fn code(self) -> u8 {
+    /// The original's stance number (`+8`).
+    pub fn code(self) -> u8 {
         match self {
             Stance::EnforcedPeace => 0,
             Stance::Treaty => 1,
@@ -48,7 +49,7 @@ impl Stance {
 }
 
 /// One empire's view of the other (`+0x40` or `+0xd0`, `0x90` bytes).
-#[derive(Debug, Clone, PartialEq, Eq, Default)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Side {
     /// Casus belli (`+0`): how justified this empire would feel going to
     /// war (low) or making peace (high), -200 to 200.
@@ -95,7 +96,49 @@ pub struct Side {
     /// The kind of message this empire last sent the other (`+0x64`), 0
     /// before any. The AI does not send the same kind twice running.
     pub last_sent: u8,
+    /// This empire's border policy towards the other (`+0x30`, order 32):
+    /// [`QUIET_FRONT`], [`DEFENSIVE_FRONT`], [`TOTAL_WAR_FRONT`], 3, or
+    /// [`NO_POLICY`]. A new record starts at a defensive front. The
+    /// military AI sets it (`0x6378f0`) and fights by it.
+    pub border_policy: u8,
+    /// The stance this empire's military last saw with the other (the
+    /// military's `+0x1f0` table, order 31), -1 before any. When the
+    /// stance changes the border policy starts again from the default.
+    pub seen_stance: i8,
 }
+
+impl Default for Side {
+    fn default() -> Self {
+        Self {
+            casus_belli: 0,
+            casus_belli_change: 0,
+            base_core: 0,
+            government: 0,
+            reactions: [0; 6],
+            means_war: 0,
+            war_limit: 0,
+            gave_up: false,
+            flags: 0,
+            inbox: Vec::new(),
+            read: Vec::new(),
+            losses: Losses::default(),
+            war_score: Fixed::ZERO,
+            proposal_turns: [0; 4],
+            last_sent: 0,
+            border_policy: DEFENSIVE_FRONT,
+            seen_stance: -1,
+        }
+    }
+}
+
+/// [`Side::border_policy`]: a quiet front.
+pub const QUIET_FRONT: u8 = 0;
+/// [`Side::border_policy`]: a defensive front.
+pub const DEFENSIVE_FRONT: u8 = 1;
+/// [`Side::border_policy`]: total war.
+pub const TOTAL_WAR_FRONT: u8 = 2;
+/// [`Side::border_policy`]: none (`0x5be080` without a record).
+pub const NO_POLICY: u8 = 4;
 
 /// War losses one empire suffered from another in a turn (`+0x74` to
 /// `+0x8c`), counted from the start of the turn (step 4, `0x5b4b00`) and
@@ -510,6 +553,12 @@ impl StableHash for Side {
         h.i64(i64::from(l.planet_value));
         h.i64(i64::from(l.planets));
         h.i64(self.war_score.raw());
+        for v in self.proposal_turns {
+            h.i64(i64::from(v));
+        }
+        h.u8(self.last_sent);
+        h.u8(self.border_policy);
+        h.i64(i64::from(self.seen_stance));
     }
 }
 

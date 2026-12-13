@@ -56,7 +56,7 @@ fn sides(r: &Relation, empire: EmpireId) -> (&Side, &Side) {
 
 /// `0x5c07a0`, `0x5c07d0`: the band a value falls in, the first whose
 /// lowest value is at least it (at most the last).
-fn band(bars: &[i64], v: i32) -> usize {
+pub(crate) fn band(bars: &[i64], v: i32) -> usize {
     let v = i64::from(v);
     let mut i = 0;
     while i + 1 < bars.len() && bars[i] < v {

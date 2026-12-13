@@ -432,6 +432,52 @@ defence are left out; the draws use the AI stream. Missions without a
 hull range (colony ships, 8) take the last design of the mission, as the
 original's size −1 does.
 
+## Border policy (the military, pass 71)
+
+Every empire keeps a border policy towards each empire it has a record
+with: the side's `+0x30` (`0x5be080` reads it, 4 without a record;
+order 32 sets it, `0x5be0b0`). `MilitaryAI.txt` names the values: 0
+quiet front, 1 defensive front, 2 total war (3 is reachable too). A new
+record starts both sides at 1 (`0x5b5500`).
+
+`0x6378a0`, in the AI's slot 9 after the territory's think, runs
+`0x6378f0` for every other empire that exists, lowest id first:
+
+1. No record: the policy is set to 4 if it is not already.
+2. The stance (`0x5bdfb0`) is compared with the one the military noted
+   (its `+0x1f0` table, -1 at the start, `0x623980`). If it differs, the
+   stance is noted (order 31) and the policy starts from the stance's
+   `DefaultBorderPolicy` (`0x686850`: 1, 0, 1, 2 for enforced peace,
+   treaty, no treaty, war).
+3. A person's empire just takes that policy. A computer empire draws
+   from a squared list (`"0.2"` of the average, the AI stream) of keep,
+   raise and lower (`BorderPolicyModificationPref`, 8, 7, 3, `0x6868a0`):
+   raising only up to the default and lowering only from it (-5000
+   otherwise); under enforced peace a defensive front cannot rise and
+   total war can only fall. Then by the policy, with `b` this empire's
+   casus belli band against the other (`0x5bdfe0`):
+
+| Policy | Raise | Lower |
+|---|---|---|
+| 0 | `+ 8 − b` | never |
+| 1 | `+ 6 − b` | `+ b − 12` |
+| 2 | `+ 2 − b` | `+ b − 10` |
+| 3 | never | `+ b − 8` |
+
+   Entries above 0 go in; the draw raises or lowers by one.
+4. If the policy changed, order 32.
+
+Every 16th turn a computer empire also refreshes its ship designs
+(`0x637da0`, by which technologies it has, then empire slot `0x110`); not
+ported.
+
+**In the port** (`military_ai.rs`, `ai.rs` `border_policies`, after the
+planets' governors): exact for computer empires. The orders are
+`NoteStance` (31) and `SetBorderPolicy` (32); the noted stance is kept on
+the diplomacy side (`Side::seen_stance`) next to the policy
+(`Side::border_policy`), so it is lost if the record is. A person's
+empire does not reset its policy on a change of stance.
+
 ## Colony task forces (pass 67)
 
 `0x6274c0` (military slot 9, for computer empires) turns free colony

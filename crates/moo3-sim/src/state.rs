@@ -1238,8 +1238,34 @@ impl GameState {
                 | Command::BuildShips { .. }
                 | Command::AddDesign { .. }
                 | Command::DeleteDesign { .. }
-                | Command::FormTaskForce { .. },
+                | Command::FormTaskForce { .. }
+                | Command::SetBorderPolicy { .. }
+                | Command::NoteStance { .. },
             ) => Err(Rejection::NotAllowed),
+            (Issuer::Empire(id), Command::SetBorderPolicy { empire, policy }) => {
+                if *policy > crate::diplomacy::NO_POLICY {
+                    return Err(Rejection::Invalid(format!("no border policy {policy}")));
+                }
+                let side = self
+                    .diplomacy
+                    .relation_mut(id, *empire)
+                    .and_then(|r| r.side_mut(id))
+                    .ok_or(Rejection::NoSuchEmpire(*empire))?;
+                side.border_policy = *policy;
+                Ok(())
+            }
+            (Issuer::Empire(id), Command::NoteStance { empire, stance }) => {
+                if *stance > 3 {
+                    return Err(Rejection::Invalid(format!("no stance {stance}")));
+                }
+                let side = self
+                    .diplomacy
+                    .relation_mut(id, *empire)
+                    .and_then(|r| r.side_mut(id))
+                    .ok_or(Rejection::NoSuchEmpire(*empire))?;
+                side.seen_stance = *stance as i8;
+                Ok(())
+            }
             (
                 Issuer::Empire(id),
                 Command::SendMessage {

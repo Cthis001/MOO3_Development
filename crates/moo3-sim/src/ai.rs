@@ -19,12 +19,49 @@ pub fn orders(state: &GameState, empire: EmpireId) -> Vec<Command> {
     answer_messages(state, empire, &mut rng, &mut out);
     research(state, empire, &mut rng, &mut out);
     planets(state, empire, &mut rng, &mut out);
+    border_policies(state, empire, &mut rng, &mut out);
     settle(state, empire, &mut rng, &mut out);
     scout(state, empire, &mut rng, &mut out);
     ships(state, empire, &mut rng, &mut out);
     foreign_office(state, empire, &mut rng, &mut out);
     senate(state, empire, &mut rng, &mut out);
     out
+}
+
+/// The military's border policies (`0x6378a0` → `0x6378f0`, after the
+/// planets' governors): for every other empire alive, lowest id first,
+/// the stance it sees and a draw to keep, raise or lower its policy
+/// ([`crate::military_ai::border_policy`]).
+fn border_policies(state: &GameState, empire: EmpireId, rng: &mut GameRng, out: &mut Vec<Command>) {
+    let Some(rules) = state.races.as_ref() else {
+        return;
+    };
+    for id in 0..32u32 {
+        let other = EmpireId(id);
+        if other == empire || !state.empire(other).is_some_and(|e| e.alive) {
+            continue;
+        }
+        let c = crate::military_ai::border_policy(
+            &rules.military_build,
+            &rules.diplomacy.casus_belli,
+            &state.diplomacy,
+            empire,
+            other,
+            rng,
+        );
+        if let Some(stance) = c.note_stance {
+            out.push(Command::NoteStance {
+                empire: other,
+                stance,
+            });
+        }
+        if let Some(policy) = c.policy {
+            out.push(Command::SetBorderPolicy {
+                empire: other,
+                policy,
+            });
+        }
+    }
 }
 
 /// The foreign office's turn (`0x620620`; see `diplomacy.md`, "Pass 69",

@@ -41,6 +41,7 @@ A side block:
 | `+0xc` to `+0x12` | Four counters, probably turns since the last proposal of each kind (peace, treaty, trade, exchange) |
 | `+0x14` to `+0x1e` | Core reactions `CRTreaty`, `CRPeaceT`, `CRTradeM`, `CRExchng`, `CRDipGon`, `CRLarges` |
 | `+0x20` | Diplomacy has broken down (below) |
+| `+0x30` | Border policy: 0 quiet front, 1 defensive front, 2 total war (starts at 1; 4 when there is no record; see `ai.md`, "Border policy") |
 | `+0x2c` | "This means war" count (`MeansWar` modifiers from messages, never below 0) |
 | `+0x2e` | The count at which the empire is ready to declare war |
 | `+0x3a` on | War losses: troops, hulls, population, planet value, planets (`WarLossValues`) |
