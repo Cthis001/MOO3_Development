@@ -1,0 +1,575 @@
+//! How a computer planet splits its budget (`0x64c910`, at the end of the
+//! planet governor's turn): a band for the military from the war footing,
+//! what the first three items of each build queue, research and
+//! terraforming would cost, and, when the money is short, three weighted
+//! rounds. The result is the planet's spending shares (order 6). See
+//! `docs/reverse-engineering/planet-governor.md`, "The spending split".
+//!
+//! Left out, since the port has none of them: the ministries' requests for
+//! a planet (`0x61b720`, type 6), fixed amounts and pollution clean-up
+//! (all 0 here), the money a planet asks its empire for (`0x64c780`), and
+//! the requests for research buildings when research money outruns the
+//! capacity.
+
+use moo3_core::Fixed;
+
+use crate::spending::{CATEGORIES, IMPROVEMENTS, MILITARY, PLANETARY, RESEARCH, TERRAFORMING};
+
+/// Categories the split sets (0 to 5; category 6 is left alone).
+pub const SET: usize = CATEGORIES - 1;
+/// Items of each queue the split prices (`0x923398`).
+pub const ITEMS: usize = 3;
+/// The order money left over after a round's weighted shares goes in
+/// (`0x9233d0`).
+const LEFTOVER_ORDER: [usize; 5] = [IMPROVEMENTS, PLANETARY, MILITARY, TERRAFORMING, RESEARCH];
+/// The order amounts are cut in when the budget cannot pay the fixed ones
+/// (`0x9233e8`).
+const CUT_ORDER: [usize; 5] = [TERRAFORMING, RESEARCH, PLANETARY, MILITARY, IMPROVEMENTS];
+/// Terraforming's least weight (`TFormVal`'s goal is never scored, so it
+/// is this).
+const TERRAFORM_WEIGHT: i64 = 50;
+
+/// A band a category's amount is held in (`0x61bb00`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct Band {
+    lo: i64,
+    hi: i64,
+}
+
+fn clamp(x: i64, band: Option<Band>) -> i64 {
+    match band {
+        Some(b) => x.min(b.hi).max(b.lo),
+        None => x,
+    }
+}
+
+/// What the split reads.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct SplitInput {
+    /// The budget to split (planet slot 245), at least 1.
+    pub budget: i64,
+    /// The planet's balance (colony `+0x88`).
+    pub balance: i64,
+    /// Its income (planet slot 34: `+0x30`, plus `+0x3c`, which the port
+    /// does not keep).
+    pub income: i64,
+    /// Its gross product (`+0x34`).
+    pub gross_product: i64,
+    /// `MilSpendingFloor` and `MilSpendingCap` for the owner's war footing,
+    /// in percent.
+    pub military_floor: Fixed,
+    pub military_cap: Fixed,
+    /// What the first three items of each queue cost, by round (from
+    /// [`queue_money`]): military, planetary, improvements.
+    pub queue_costs: [[i64; ITEMS]; 3],
+    /// The governor's priorities of those items (`tAIPlanet +0x30`).
+    pub weights: [[i64; ITEMS]; 3],
+    /// Research capacity (slot 182) and the money it takes to buy it all
+    /// (slot 366 of the capacity).
+    pub research_capacity: i64,
+    pub research_want: i64,
+    /// What terraforming would take this turn: the cost of one step,
+    /// at most what finishing costs; 0 when it is not possible.
+    pub terraform_want: i64,
+    /// Whether industry capacity is under 15 and the improvement queue
+    /// starts with an industry area.
+    pub factory_first: bool,
+}
+
+/// What a queue's item still needs, as the split sees it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct QueueItem {
+    /// Build points left (item `+0x10` less `+0x1c`).
+    pub left: i64,
+}
+
+/// The money the first three items of each queue need, by round
+/// (`0x64c140`). Round `i` prices each queue's item `i` on top of the
+/// points of the earlier rounds, through `money` (slot 364); when the
+/// round as a whole costs more than its items one by one, the difference
+/// is shared by `max(items, weight)` of each queue.
+pub fn queue_money(
+    queues: [&[QueueItem]; 3],
+    weights: &[[i64; ITEMS]; 3],
+    money: impl Fn(i64) -> i64,
+) -> [[i64; ITEMS]; 3] {
+    let mut out = [[0i64; ITEMS]; 3];
+    let counts = queues.map(|q| q.len().min(ITEMS) as i64);
+    let rounds = counts.iter().copied().max().unwrap_or(0) as usize;
+    let mut spent = 0i64;
+    let mut points = 0i64;
+    for i in 0..rounds {
+        let mut sum = 0i64;
+        for (q, queue) in queues.iter().enumerate() {
+            let Some(item) = queue.get(i) else {
+                continue;
+            };
+            if item.left < 1 {
+                continue;
+            }
+            sum += item.left;
+            let m = money(item.left + points);
+            if spent < m {
+                out[q][i] = m - spent;
+            }
+        }
+        let whole = money(sum + points);
+        let round = if spent < whole { whole - spent } else { 0 };
+        let each: i64 = (0..3).map(|q| out[q][i]).sum();
+        if each < round {
+            let shares: [i64; 3] = std::array::from_fn(|q| weights[q][i].max(counts[q]));
+            let total = shares.iter().sum::<i64>().max(1);
+            let ratio = Fixed::from_int(round - each)
+                .checked_div(Fixed::from_int(total))
+                .unwrap_or(Fixed::ZERO);
+            for q in 0..3 {
+                out[q][i] += (Fixed::from_int(shares[q]) * ratio).trunc();
+            }
+        }
+        spent += round;
+        points += sum;
+    }
+    out
+}
+
+/// The money the planet aims to spend (`0x64c910`, with the empire's
+/// spending setting `+0x150` at its default 1): its income, moved a
+/// quarter of the way toward its balance when the balance is larger, else
+/// a fifth of the way down (but not below half the income), through the
+/// original's ratio in thousandths. 100 without income.
+fn target(income: i64, balance: i64) -> i64 {
+    let inc = income as u32;
+    if inc == 0 {
+        return 100;
+    }
+    let bal = balance as u32;
+    let d = i64::from((bal as i32).wrapping_sub(inc as i32));
+    let aim = if inc < bal {
+        inc.wrapping_add(((d * 25) / 100) as i32 as u32)
+    } else if inc == bal {
+        inc
+    } else {
+        let down = inc.wrapping_add(((d * 20) / 100) as i32 as u32);
+        down.max(inc >> 1)
+    };
+    let ratio = (u64::from(aim) * 1000 / u64::from(inc)) as u32;
+    (u64::from(inc) * u64::from(ratio) / 1000) as u32 as i32 as i64
+}
+
+/// The military band in money: the floor and cap moved a quarter of the
+/// way toward each other (the low end at least 5%), of the target.
+fn military_band(s: i64, floor: Fixed, cap: Fixed) -> Band {
+    let (mut lo, mut hi) = (floor.trunc(), cap.trunc());
+    if hi < lo {
+        lo = 0;
+        hi = 0;
+    }
+    let lo = Fixed::from_int(lo.max(0)).div_int(100);
+    let hi = Fixed::from_int(hi.min(100)).div_int(100);
+    let low = (lo + (hi - lo).div_int(4)).max(Fixed::from_int(5).div_int(100));
+    let high = lo + ((hi - lo) * Fixed::from_int(3)).div_int(4);
+    let s = Fixed::from_int(s);
+    Band {
+        lo: (s * low).trunc().max(0),
+        hi: (s * high).trunc().max(0),
+    }
+}
+
+/// The smallest share, in thousandths, that gives at least `amount` of
+/// `budget` (planet slot 252, `0x69b2c0`; it gives up after ten steps).
+pub fn share_for(amount: i64, budget: i64) -> i64 {
+    if amount <= 0 || budget <= 0 {
+        return 0;
+    }
+    let mut s = (Fixed::from_int(amount) * Fixed::from_int(1000))
+        .div_int(budget)
+        .trunc();
+    let mut i = 0;
+    while s * budget / 1000 < amount && i < 10 {
+        s += 1;
+        i += 1;
+    }
+    s
+}
+
+/// Cut the amounts until they fit the budget (`0x64f140`): first down to
+/// each band's floor, in [`CUT_ORDER`], then to nothing.
+fn cut(amounts: &mut [i64; CATEGORIES], bands: &[Option<Band>; CATEGORIES], budget: i64) {
+    let mut total: i64 = amounts[1..].iter().sum();
+    for &k in &CUT_ORDER {
+        let over = total - budget;
+        let floor = bands[k].map_or(0, |b| b.lo);
+        let keep = amounts[k] - over;
+        if keep > 0 && floor <= keep {
+            amounts[k] = keep;
+            return;
+        }
+        let was = amounts[k];
+        amounts[k] = floor.max(0);
+        total -= was - amounts[k];
+        if total <= budget {
+            return;
+        }
+    }
+    for &k in &CUT_ORDER {
+        let over = total - budget;
+        let keep = amounts[k] - over;
+        if keep > 0 {
+            amounts[k] = keep;
+            return;
+        }
+        total -= amounts[k];
+        amounts[k] = 0;
+        if total <= budget {
+            return;
+        }
+    }
+}
+
+/// The spending shares, in thousandths, for categories 0 to 5.
+pub fn split(i: &SplitInput) -> [i64; SET] {
+    let mut amounts = [0i64; CATEGORIES];
+    let mut bands: [Option<Band>; CATEGORIES] = [None; CATEGORIES];
+    let b = i.budget;
+    let deep_debt = i.balance < 0 && -i.balance > 2 * i.gross_product;
+    if !deep_debt && b >= 1 {
+        plan(i, &mut amounts, &mut bands);
+    }
+    shares(&amounts, &bands, b.max(1))
+}
+
+fn total(amounts: &[i64; CATEGORIES]) -> i64 {
+    amounts.iter().sum()
+}
+
+fn plan(i: &SplitInput, amounts: &mut [i64; CATEGORIES], bands: &mut [Option<Band>; CATEGORIES]) {
+    let b = i.budget;
+    // The target, less fixed amounts and pollution clean-up (none here).
+    let s = b.min(target(i.income, i.balance).max(0));
+    let band = military_band(s, i.military_floor, i.military_cap);
+    bands[MILITARY] = Some(band);
+    amounts[MILITARY] = clamp(band.lo, bands[MILITARY]);
+    let mut sum = total(amounts);
+    if sum == b {
+        return;
+    }
+    if b < sum {
+        cut(amounts, bands, b);
+        return;
+    }
+    if i.factory_first && b > sum {
+        amounts[IMPROVEMENTS] = clamp(amounts[IMPROVEMENTS] + (b - sum), bands[IMPROVEMENTS]);
+        sum = total(amounts);
+    }
+    if amounts[MILITARY] < band.lo {
+        let others = sum - amounts[MILITARY];
+        amounts[MILITARY] = if s < others + band.lo && b < others + band.lo {
+            (b - others).max(0)
+        } else {
+            band.lo
+        };
+        sum = total(amounts);
+    }
+    if s <= sum {
+        return;
+    }
+    // What each category would like.
+    let wanted = |q: usize| i.queue_costs[q].iter().sum::<i64>();
+    let military_raw = wanted(0);
+    let military = clamp(military_raw, bands[MILITARY]);
+    let (planetary, improvements) = (wanted(1), wanted(2));
+    let research = clamp(i.research_want, bands[RESEARCH]);
+    let terraform = i.terraform_want.max(0);
+    let want = military + planetary + improvements + research + terraform;
+    if s < want {
+        rounds(i, amounts, bands, s, research, terraform);
+    } else {
+        amounts[MILITARY] = clamp(military, bands[MILITARY]).max(0);
+        amounts[PLANETARY] = clamp(planetary, bands[PLANETARY]).max(0);
+        amounts[IMPROVEMENTS] = clamp(improvements, bands[IMPROVEMENTS]).max(0);
+        amounts[RESEARCH] = clamp(research, bands[RESEARCH]).max(0);
+        amounts[TERRAFORMING] = clamp(terraform, bands[TERRAFORMING]).max(0);
+        let mut rest = s - total(amounts);
+        // The rest goes to terraforming while the climate can still
+        // improve (its class is not 0, which "possible" already says).
+        if rest > 0 && terraform > 0 {
+            amounts[TERRAFORMING] = clamp(terraform + rest, bands[TERRAFORMING]).max(0);
+            rest = s - total(amounts);
+        }
+        if rest > 0 {
+            amounts[RESEARCH] = clamp(research + rest, bands[RESEARCH]).max(0);
+        }
+    }
+    rebalance(i, amounts, bands, military_raw);
+}
+
+/// Three rounds of the first, second and third items' wants, shared by
+/// weight when the money left is short.
+fn rounds(
+    i: &SplitInput,
+    amounts: &mut [i64; CATEGORIES],
+    bands: &[Option<Band>; CATEGORIES],
+    s: i64,
+    research: i64,
+    terraform: i64,
+) {
+    let cap = |k: usize| bands[k].map_or(i64::from(i32::MAX), |b| b.hi);
+    let mut want = [[0i64; ITEMS]; CATEGORIES];
+    for (q, k) in [MILITARY, PLANETARY, IMPROVEMENTS].into_iter().enumerate() {
+        for r in 0..ITEMS {
+            want[k][r] = cap(k).min(i.queue_costs[q][r]);
+        }
+    }
+    want[TERRAFORMING] = [cap(TERRAFORMING).min(terraform); ITEMS];
+    want[RESEARCH] = [research / 2, research / 4, research / 4].map(|v| cap(RESEARCH).min(v));
+    let w = Fixed::from_int(TERRAFORM_WEIGHT);
+    let mut weight = [[Fixed::ZERO; ITEMS]; CATEGORIES];
+    for (q, k) in [MILITARY, PLANETARY, IMPROVEMENTS].into_iter().enumerate() {
+        weight[k] = i.weights[q].map(Fixed::from_int);
+    }
+    weight[TERRAFORMING] = [w, w.div_int(2), w.div_int(2)];
+    weight[RESEARCH] = [75, 75, 50].map(Fixed::from_int);
+    for r in 0..ITEMS {
+        let left = (s - total(amounts)).max(0);
+        if left == 0 {
+            break;
+        }
+        let round_want: i64 = (1..=RESEARCH).map(|k| want[k][r]).sum();
+        if left < round_want {
+            let total_weight = (1..=RESEARCH)
+                .filter(|&k| want[k][r] != 0)
+                .fold(Fixed::ZERO, |a, k| a + weight[k][r]);
+            let mut unit = Fixed::from_int(left);
+            if total_weight != Fixed::ZERO {
+                unit = unit.checked_div(total_weight).unwrap_or(Fixed::ZERO);
+            }
+            let mut leftover = 0i64;
+            let mut more = [0i64; CATEGORIES];
+            for k in 1..=RESEARCH {
+                if want[k][r] == 0 {
+                    continue;
+                }
+                let share = (Fixed::from_int(amounts[k]) + unit * weight[k][r]).trunc();
+                let full = amounts[k] + want[k][r];
+                amounts[k] = clamp(full.min(share), bands[k]).max(0);
+                leftover += share - amounts[k];
+                more[k] = if amounts[k] < full {
+                    full - amounts[k]
+                } else if k == RESEARCH {
+                    research / 2
+                } else {
+                    0
+                };
+            }
+            if leftover > 0 {
+                for &k in &LEFTOVER_ORDER {
+                    if more[k] == 0 {
+                        continue;
+                    }
+                    let old = amounts[k];
+                    let add = if leftover < 4 { leftover } else { leftover / 2 };
+                    amounts[k] = clamp((old + more[k]).min(old + add), bands[k])
+                        .max(0)
+                        .max(old);
+                    leftover -= amounts[k] - old;
+                    if leftover < 1 {
+                        break;
+                    }
+                }
+            }
+        } else {
+            for k in 1..=RESEARCH {
+                amounts[k] = clamp(amounts[k] + want[k][r], bands[k]).max(0);
+            }
+        }
+    }
+}
+
+/// Money moves from research to the military when the military gets less
+/// than its queue wants and research more than three times its capacity.
+fn rebalance(
+    i: &SplitInput,
+    amounts: &mut [i64; CATEGORIES],
+    bands: &mut [Option<Band>; CATEGORIES],
+    military_want: i64,
+) {
+    let (m, r) = (amounts[MILITARY], amounts[RESEARCH]);
+    let capacity = i.research_capacity;
+    if !(m < military_want && m < r && r > 3 * capacity) {
+        return;
+    }
+    let x = (r - 2 * capacity)
+        .min(r / 2)
+        .min((r - m) / 2)
+        .min(military_want - m);
+    if x == 0 {
+        return;
+    }
+    amounts[RESEARCH] = clamp(r - x, bands[RESEARCH]);
+    let moved = r - amounts[RESEARCH];
+    if moved == 0 {
+        return;
+    }
+    // The band the split set for the military is dropped.
+    bands[MILITARY] = None;
+    amounts[MILITARY] = m + moved;
+}
+
+/// Each category's share of the budget (slot 252), cut to 1000 in all:
+/// evenly, first above each band's floor, then into it.
+fn shares(amounts: &[i64; CATEGORIES], bands: &[Option<Band>; CATEGORIES], b: i64) -> [i64; SET] {
+    let mut s: [i64; SET] = std::array::from_fn(|k| share_for(amounts[k], b));
+    let sum: i64 = s.iter().sum();
+    if sum <= 1000 {
+        return s;
+    }
+    let mut floor = [0i64; SET];
+    let mut room = [0i64; SET];
+    for k in 0..SET {
+        if let Some(band) = bands[k] {
+            if s[k] > 0 {
+                floor[k] = band.lo * 1000 / b;
+            }
+        }
+        room[k] = if s[k] < 1 { 0 } else { s[k] - floor[k] };
+    }
+    let mut over = sum - 1000;
+    for pass in 0..2 {
+        for _ in 0..SET {
+            if over < 1 {
+                break;
+            }
+            let n = room.iter().filter(|&&v| v != 0).count() as i64;
+            if n == 0 {
+                break;
+            }
+            let each = (over + n - 1) / n;
+            for k in 0..SET {
+                if s[k] > 0 {
+                    let c = room[k].min(each);
+                    over -= c;
+                    s[k] -= c;
+                    room[k] -= c;
+                }
+            }
+        }
+        if pass == 0 && over > 0 {
+            for k in 0..SET {
+                room[k] += floor[k];
+                floor[k] = 0;
+            }
+        }
+    }
+    s
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn input() -> SplitInput {
+        SplitInput {
+            budget: 1000,
+            balance: 400,
+            income: 600,
+            gross_product: 800,
+            military_floor: Fixed::from_int(10),
+            military_cap: Fixed::from_int(30),
+            research_capacity: 50,
+            ..SplitInput::default()
+        }
+    }
+
+    #[test]
+    fn the_target_leans_toward_the_balance() {
+        // A quarter of the way up, a fifth of the way down, not below
+        // half the income.
+        // Through a ratio in thousandths, truncated twice.
+        assert_eq!(target(600, 1000), 699);
+        assert_eq!(target(600, 600), 600);
+        assert_eq!(target(600, 100), 499);
+        assert_eq!(target(600, 0), 480);
+        assert_eq!(target(1000, 0), 800);
+        assert_eq!(target(0, 500), 100);
+        // A negative balance compares as a huge unsigned one, and the
+        // quarter step down wraps: the target is huge.
+        assert_eq!(target(600, -5000), 1_717_986_118);
+    }
+
+    #[test]
+    fn shares_are_the_least_that_pay_the_amount() {
+        assert_eq!(share_for(333, 1000), 333);
+        assert_eq!(share_for(100, 3), 33_334);
+        assert_eq!(share_for(10, 3000), 4);
+        assert_eq!(share_for(0, 3000), 0);
+    }
+
+    #[test]
+    fn queue_money_prices_each_round_on_the_last() {
+        let a = [QueueItem { left: 10 }, QueueItem { left: 10 }];
+        let b = [QueueItem { left: 5 }];
+        // Two money a point for the first 12, then three.
+        let money = |p: i64| if p <= 12 { 2 * p } else { 24 + 3 * (p - 12) };
+        let w = [[0; ITEMS]; 3];
+        let out = queue_money([&a, &b, &[]], &w, money);
+        // Round 0: 20 and 10 alone; together 15 points cost 33, and the
+        // 3 more go by item counts (2 and 1).
+        assert_eq!(out[0][0], 22);
+        assert_eq!(out[1][0], 11);
+        // Round 1: 10 points on top of 15 cost 30.
+        assert_eq!(out[0][1], 30);
+    }
+
+    #[test]
+    fn plenty_of_money_buys_every_want_and_the_rest_goes_to_research() {
+        let mut i = input();
+        i.queue_costs = [[50, 0, 0], [30, 0, 0], [100, 0, 0]];
+        i.research_want = 200;
+        let s = split(&i);
+        // The balance is below the income, so the target is a fifth of
+        // the way down: 559. The military's band is 15% to 25% of it, 83
+        // to 139, and its queue wants 50, so 83; planetary 30,
+        // improvements 100, research 200 and the 146 left.
+        assert_eq!(s[MILITARY], 83);
+        assert_eq!(s[PLANETARY], 30);
+        assert_eq!(s[IMPROVEMENTS], 100);
+        assert_eq!(s[RESEARCH], 346);
+        assert_eq!(s[0], 0);
+    }
+
+    #[test]
+    fn a_short_budget_is_shared_by_weight() {
+        let mut i = input();
+        i.queue_costs = [[0, 0, 0], [400, 0, 0], [400, 0, 0]];
+        i.weights = [[0; ITEMS], [10, 0, 0], [30, 0, 0]];
+        i.research_want = 200;
+        let s = split(&i);
+        // 559 to spend; the military floor takes 83, leaving 476 for
+        // planetary (weight 10), improvements (30) and research (75, for
+        // half its want, 100): 41, 124 and 100, with 210 over. The 210
+        // goes by halves in the order improvements (+105), planetary
+        // (+52), research (+26). The second round gives research the 28
+        // left of its next 50, less a truncation.
+        assert_eq!(s, [0, 83, 93, 229, 0, 153]);
+        let spent: i64 = s.iter().sum();
+        assert!(spent <= 559);
+    }
+
+    #[test]
+    fn deep_debt_spends_nothing() {
+        let mut i = input();
+        i.balance = -2000;
+        assert_eq!(split(&i), [0; SET]);
+    }
+
+    #[test]
+    fn a_first_factory_takes_the_whole_budget() {
+        let mut i = input();
+        i.factory_first = true;
+        i.research_want = 200;
+        let s = split(&i);
+        assert_eq!(s[MILITARY], 83);
+        assert_eq!(s[IMPROVEMENTS], 917);
+        assert_eq!(s[RESEARCH], 0);
+    }
+}

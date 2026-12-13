@@ -1249,7 +1249,8 @@ impl GameState {
                 | Command::SetFieldSlider { .. }
                 | Command::SplitResearch { .. }
                 | Command::BuildArea { .. }
-                | Command::BuildBuilding { .. },
+                | Command::BuildBuilding { .. }
+                | Command::SetSpendingShare { .. },
             ) => Err(Rejection::NotAllowed),
             (
                 Issuer::System,
@@ -1425,6 +1426,36 @@ impl GameState {
                     against: *against,
                 });
                 tf.route = route.clone();
+                Ok(())
+            }
+            (
+                Issuer::Empire(id),
+                Command::SetSpendingShare {
+                    star,
+                    orbit,
+                    category,
+                    share,
+                },
+            ) => {
+                if usize::from(*category) >= crate::spending::CATEGORIES || *share > 1000 {
+                    return Err(Rejection::Invalid(format!(
+                        "no share {share} of category {category}"
+                    )));
+                }
+                let planet = self
+                    .galaxy
+                    .systems
+                    .get_mut(star.0 as usize)
+                    .and_then(|s| s.as_mut())
+                    .and_then(|s| s.planets.iter_mut().find(|p| p.orbit == *orbit))
+                    .filter(|p| p.owner == Some(id))
+                    .ok_or_else(|| {
+                        Rejection::Invalid(format!(
+                            "no planet of yours at orbit {orbit} of star {}",
+                            star.0
+                        ))
+                    })?;
+                planet.budget.shares[usize::from(*category)] = *share;
                 Ok(())
             }
             (Issuer::Empire(id), Command::SetWarFooting { level }) => {

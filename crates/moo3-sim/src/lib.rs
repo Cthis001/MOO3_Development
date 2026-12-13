@@ -47,6 +47,7 @@ pub mod settling;
 pub mod sharing;
 pub mod shipyard;
 pub mod spending;
+pub mod spending_ai;
 pub mod spies;
 pub mod start;
 pub mod state;
