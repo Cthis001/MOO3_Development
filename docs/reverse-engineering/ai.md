@@ -482,8 +482,8 @@ empire does not reset its policy on a change of stance.
 
 The military's warship deployment (military slot 10, `0x62d5d0`) runs
 once a turn for each computer empire. Pass 72 ports the defense of the
-empire's own systems, and pass 73 the attacks (see "Attacks" below).
-Garrisons (`0x6319c0`, `0x631b20`) come later.
+empire's own systems, pass 73 the attacks and pass 74 the troops sent
+after them (see "Attacks" and "Troops for the attacks" below).
 
 **Strength.** A task force's strength is the hull points of its ships
 (design `+0x80`, `0x49e2d0`). A foreign task force's strength is scaled
@@ -647,9 +647,87 @@ along (not ported: the port leaves transports out of the military's
 task forces). Those for which no target is found get order 79, and so
 do the transports left. The port does not send order 79.
 
-**Then** (not ported) the garrisons (`0x6319c0`), and the defense again
-in mode 0 with a ratio of 3 when there are threats. At the end, task
-forces flagged at `+0x2c` get order 79.
+**Then** come the troops for the attacks (below). The rest is not
+ported: the defense runs again in mode 0 with a ratio of 3 when there
+are threats, and at the end task forces flagged at `+0x2c` get order
+79.
+
+## Troops for the attacks (the military, pass 74)
+
+After the warships, a computer empire sends troops to the systems it
+attacks (`0x6319c0`). Those systems are the targets of its attacking
+task forces, including those it sent this turn.
+
+**The share.** It counts the troops its ships can carry: the `TrpCap`
+of its task forces (empire slot `0x248`) and of its free ships (slot
+`0x24c`). That total is split evenly over its targets, and always over
+at least four. A target gets what its share is short of the troops
+already bound for it: the gather's `E` map, the units aboard its
+attacking task forces by where they are going.
+
+**Each target** (`0x631b20`). It forms transports at the nearest of the
+systems it gathers its fleets at (as for an attack), with the route to
+the target. It aims for an army of what is still needed:
+
+1. **Picking a formation.** It takes the smallest formation of
+   experience row 1 (`GCArmySize`) that holds that many units: a
+   division, corps or army. If none does, it asks for a level that cannot
+   be built, which halves the aim (step 4).
+2. **Building the army.** It builds that army from its troop pool (the
+   army builder, below).
+3. **Building the transport.** It sets a task force builder with the
+   army aboard (`0x5a11c0`) and builds a transport task force for it
+   (`0x5a2100` with size 5, mission 5, stealth 0, which goes to
+   `0x5a3190`; see `ships-and-task-forces.md`).
+4. **Halving.** If the army or the transport cannot be made, it aims for
+   half as many units (`0.5` at `0x92256f`, truncated) and tries again.
+5. **Sending it.** Once both are made, the new task force gets order 73:
+   kind 5 for the target star with no empire (`0xff`), and order 64 with
+   the route. The need drops by the army's units, and the aim is kept no
+   higher than the need.
+
+It stops when the need is met, the aim reaches 0, or an army has no
+units.
+
+**The army builder** (`0x590ab0`, `0x592dc0` in mode 2, `0x592840`,
+`0x5911b0`) uses the units in the empire's pool that are not regrouping
+(`0x592420`).
+
+* **Can a formation be built.** For each of the first five unit types
+  (infantry to battleoids) and each experience row, count the units of
+  that type at that row or above (`0x5924b0`). A formation of a level can
+  be built when that count reaches half its size, rounded up.
+* **Which formation.** Mode 2 tries rows 1 then 0, and at each row the
+  types battleoids, armor, mobile infantry, marines, then infantry. The
+  first that can be built is used.
+* **Filling it** (`0x592840`):
+  1. half its size, rounded up, of that type's least experienced units
+     at the row or above;
+  2. the rest of that type up to its size, units above row 0 first, the
+     least experienced first;
+  3. other combat units at the row or above, least experienced first,
+     then by type, at most a third of its size, while there is room;
+  4. support units (class 10 and up in `UnitTypes`) up to the square of
+     the level plus one, a unit of each support type in turn, in the
+     order the types first appear in the pool.
+* **Checking it** (`0x5911b0`, the `ARMMINQT`, `ARMMAXSZ`, `ARMMAXOT` and
+  `ARMMAXSP` rules). The army needs:
+  * at least half its size (rounded down) at the row or above;
+  * at most its size in combat units;
+  * at most a third of its size in combat units of other types;
+  * at most the square of the level plus one in support units.
+
+**In the port:**
+
+* The step is `military_ai::deploy` (its `invasions` and `invade`). The
+  army builder is `ground::build_army`.
+* Each transport is a new order, `FormTransport` (tag 38). It forms the
+  task force at the star with `fleet::form_transport`, puts the units
+  aboard as one force, and sets the duty and route.
+* **Not ported:**
+  * landing the troops when they arrive (another of the military's
+    steps);
+  * the human player's army builder screen, which shows the same rules.
 
 ## Colony task forces (pass 67)
 

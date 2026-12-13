@@ -80,8 +80,25 @@ Adding a ship (`0x5a1a90`) fails for a ship in the delay box, a ship that
 is not a star ship ("Only star ships can be in taskforces"), a ring its
 mission does not allow, or a ring with no room: a ring has 12 slots, and
 ships of one design share a slot. A failed add in steps 1 to 4 fails the
-whole task force. Transport task forces (mission 5) take another path
-(`0x5a3190`, which also counts `TrpCap`); not ported yet.
+whole task force.
+
+Transport task forces (mission 5) take another path (`0x5a3190`, pass
+74), for the army the builder carries (`0x5a11c0`):
+
+1. **Room for the army.** It fails when all the builder's ships together
+   have less `TrpCap` than the army has units.
+2. **Transports.** Ships of ship mission 7 with some `TrpCap` go in the
+   core, from the last in the list back, until they carry the army. Too
+   little room fails.
+3. **The size.** It is the first `ShipNumbers` row whose `MaxShip` holds
+   the transports plus its `Escorts` and `Pickets`. If no row does, it
+   fails.
+4. **Escorts and pickets.** Escort-capable ships fill the escorts, first
+   in the list first, then picket-capable ones fill the pickets. Too few
+   of either fails.
+
+Ported as `fleet::build_transport`; `fleet::build` still gives `None`
+for mission 5.
 
 ## Starting task forces (`0x6383b0`)
 
@@ -269,8 +286,7 @@ it.
 - Whether the planet's own owner byte (`+0x14`) is set by the first pod
   that lands or later; the port sets the owner at once, so a second
   colony ship in the same task force fails.
-- The empire size settings (`+0x210`), the transport path (`0x5a3190`)
-  and the run-time flag at `0x97a10c` (0 in a new game).
+- The empire size settings (`+0x210`) and the run-time flag at `0x97a10c` (0 in a new game).
 - What `0x5be1d0` tests, and what the order 64 flag at `tFlotilla`
   `+0x2c` blocks.
 - Colonizing, combat on arrival, and the shipyards that build new ships.

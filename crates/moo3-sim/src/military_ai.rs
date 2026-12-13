@@ -245,10 +245,150 @@ struct Plan<'a> {
     yards: Vec<usize>,
     /// Ships new task forces took this turn.
     taken: BTreeSet<ShipId>,
+    /// Troop pool units new transports took this turn.
+    units_taken: Vec<u32>,
     out: Vec<Command>,
 }
 
 impl Plan<'_> {
+    /// Troop transports for the systems it attacks (`0x6319c0`). What its
+    /// ships can carry (empire slots `0x248`, its task forces, and
+    /// `0x24c`, its free ships) is shared out evenly, over at least four
+    /// systems; each system gets what its share is short of the troops
+    /// already bound there (the gather's `E`).
+    fn invasions(&mut self, targets: &BTreeSet<usize>) {
+        if targets.is_empty() {
+            return;
+        }
+        let state = self.state;
+        let me = self.me;
+        let designs = self.designs;
+        let ships = &state.fleets.ships;
+        let carry = |s: &Ship| {
+            designs
+                .get(usize::from(s.design))
+                .map_or(0, |d| d.troop_capacity)
+        };
+        let mut total: i64 = state
+            .fleets
+            .task_forces
+            .iter()
+            .enumerate()
+            .filter(|(_, t)| t.owner == me && t.active())
+            .map(|(i, _)| state.fleets.troop_capacity(i, designs))
+            .sum();
+        total += ships
+            .iter()
+            .filter(|s| {
+                s.owner == me
+                    && !s.gone
+                    && s.task_force.is_none()
+                    && designs
+                        .get(usize::from(s.design))
+                        .is_some_and(|d| d.kind == HullKind::Star)
+            })
+            .map(carry)
+            .sum::<i64>();
+        let n = (targets.len() as i64).max(4);
+        let share = (Fixed::ONE.div_int(n) * Fixed::from_int(total)).trunc();
+        let costs = &self.fleet_rules.travel;
+        let mut bound: BTreeMap<usize, i64> = BTreeMap::new();
+        for tf in &state.fleets.task_forces {
+            if tf.owner != me || !tf.active() || tf.troops.is_empty() {
+                continue;
+            }
+            if !tf.duty.is_some_and(|d| d.kind == duty::ATTACK) {
+                continue;
+            }
+            let speed = crate::travel::speed(designs, ships, tf);
+            let (dest, _) = destination(costs, &state.galaxy, tf, speed);
+            let units: usize = tf.troops.iter().map(|f| f.units.len()).sum();
+            *bound.entry(dest.0 as usize).or_insert(0) += units as i64;
+        }
+        for &star in targets {
+            let short = share - bound.get(&star).copied().unwrap_or(0);
+            if short > 0 {
+                self.invade(star, short);
+            }
+        }
+    }
+
+    /// Transports carrying `need` units to `star`, formed at the nearest
+    /// of its yards (`0x631b20`). It aims for an army of `need`: the
+    /// smallest formation of experience row 1 that holds it, an army if
+    /// none does. When the troop pool cannot fill it or its ships cannot
+    /// carry it, it aims for half as many. Each army found goes aboard a
+    /// new transport task force with a duty to attack the star (the
+    /// empire left open), until `need` is met.
+    fn invade(&mut self, star: usize, mut need: i64) {
+        let Some((source, path)) = self.yard_for(star) else {
+            return;
+        };
+        let Some(e) = self.state.empire(self.me) else {
+            return;
+        };
+        let ground = &self.races.ground;
+        let mut want = need;
+        while need > 0 && want > 0 {
+            let level = (0..3)
+                .find(|&l| {
+                    let size = crate::ground::formation_size(ground, 1, l);
+                    want <= size || size == 0
+                })
+                .unwrap_or(3);
+            let skip: Vec<u32> = self.units_taken.clone();
+            let Some(units) = crate::ground::build_army(ground, &e.troop_pool, &skip, level) else {
+                want /= 2;
+                continue;
+            };
+            if units.is_empty() {
+                break;
+            }
+            let ships = &self.state.fleets.ships;
+            let mut pool: Vec<ShipId> = ships
+                .iter()
+                .filter(|s| {
+                    s.owner == self.me
+                        && s.star == source
+                        && !s.gone
+                        && s.task_force.is_none()
+                        && !self.taken.contains(&s.id)
+                        && self
+                            .designs
+                            .get(usize::from(s.design))
+                            .is_some_and(|d| d.kind == HullKind::Star)
+                })
+                .map(|s| s.id)
+                .collect();
+            let all = pool.clone();
+            let built = crate::fleet::build_transport(
+                &self.fleet_rules.task_forces,
+                self.designs,
+                ships,
+                &mut pool,
+                units.len() as i64,
+            );
+            if built.is_none() {
+                want /= 2;
+                continue;
+            }
+            for id in all.iter().filter(|id| !pool.contains(id)) {
+                self.taken.insert(*id);
+            }
+            need -= units.len() as i64;
+            want = want.min(need);
+            self.units_taken.extend(&units);
+            self.out.push(Command::FormTransport {
+                star: source,
+                units,
+                kind: duty::ATTACK,
+                target: StarId(star as u32),
+                against: None,
+                route: path.clone(),
+            });
+        }
+    }
+
     fn hull(&self, s: &Ship) -> Fixed {
         self.designs
             .get(usize::from(s.design))
@@ -758,6 +898,7 @@ pub fn deploy(state: &GameState, me: EmpireId, rng: &mut GameRng) -> Vec<Command
         keep,
         yards,
         taken: BTreeSet::new(),
+        units_taken: Vec::new(),
         out: Vec::new(),
     };
     // Defense (`0x62f990` mode 1).
@@ -829,7 +970,7 @@ pub fn deploy(state: &GameState, me: EmpireId, rng: &mut GameRng) -> Vec<Command
         return plan.out;
     }
     let known = plan.known_stars();
-    let targeted: BTreeSet<usize> = attackers.keys().copied().collect();
+    let mut targeted: BTreeSet<usize> = attackers.keys().copied().collect();
     // A new attack (`0x630b10`): the reserve above what it keeps, at
     // most four systems under attack already.
     if plan.reserve > plan.keep && attackers.len() <= 3 {
@@ -874,6 +1015,7 @@ pub fn deploy(state: &GameState, me: EmpireId, rng: &mut GameRng) -> Vec<Command
         else {
             continue;
         };
+        let mut sent = false;
         for i in list {
             let f = &free[i];
             let path = if star == target {
@@ -892,8 +1034,14 @@ pub fn deploy(state: &GameState, me: EmpireId, rng: &mut GameRng) -> Vec<Command
                 Some(against),
                 path,
             );
+            sent = true;
+        }
+        if sent {
+            targeted.insert(target);
         }
     }
+    // Troops for the systems under attack (`0x6319c0`).
+    plan.invasions(&targeted);
     plan.out
 }
 
