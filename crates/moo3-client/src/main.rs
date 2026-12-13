@@ -800,6 +800,12 @@ impl Hud {
                     let order = main_screen::deploy_order(state, star.0 as usize, me, queued);
                     return (true, order);
                 }
+                let transport = moo3_client::screen::hit(&parts, q)
+                    .is_some_and(|a| a.name == main_screen::GROUND_TRANSPORT);
+                if transport {
+                    let order = main_screen::transport_order(state, star.0 as usize, me, queued);
+                    return (true, order);
+                }
                 let list = parts
                     .iter()
                     .find(|a| a.name == main_screen::SYSTEM_LIST && a.contains(q));

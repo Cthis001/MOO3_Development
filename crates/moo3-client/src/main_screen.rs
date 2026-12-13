@@ -194,6 +194,8 @@ pub fn matrix_content(
 /// TASK FORCE button.
 pub const SYSTEM_LIST: &str = "SInfoRct";
 pub const DEPLOY: &str = "DspTFBtn";
+/// The panel's CREATE GROUND TRANSPORT button.
+pub const GROUND_TRANSPORT: &str = "DspGFBtn";
 
 /// The viewer's free star ships at `star` (in no task force), less those
 /// a queued order already takes.
@@ -207,9 +209,10 @@ fn free_ships(
         return Vec::new();
     };
     let star_id = moo3_core::StarId(star as u32);
-    let formed = queued
-        .iter()
-        .any(|c| matches!(c, Command::FormTaskForce { star: s, .. } if *s == star_id));
+    let formed = queued.iter().any(|c| {
+        matches!(c, Command::FormTaskForce { star: s, .. }
+            | Command::FormTransport { star: s, .. } if *s == star_id)
+    });
     if formed {
         return Vec::new();
     }
@@ -221,6 +224,78 @@ fn free_ships(
                 .any(|c| matches!(c, Command::FormColonyTaskForce { ship } if ship == id))
         })
         .collect()
+}
+
+/// The ground units in the viewer's pool that can board now (done
+/// regrouping), less those a queued order already takes.
+fn boardable_units(state: &GameState, viewer: EmpireId, queued: &[Command]) -> Vec<u32> {
+    let Some(e) = state.empire(viewer) else {
+        return Vec::new();
+    };
+    let taken: Vec<u32> = queued
+        .iter()
+        .flat_map(|c| match c {
+            Command::FormTransport { units, .. }
+            | Command::LoadTroops { units, .. }
+            | Command::GarrisonTroops { units, .. } => units.clone(),
+            _ => Vec::new(),
+        })
+        .collect();
+    e.troop_pool
+        .iter()
+        .enumerate()
+        .filter(|(_, t)| t.as_ref().is_some_and(|t| t.regroup == 0))
+        .filter_map(|(i, _)| u32::try_from(i).ok())
+        .filter(|i| !taken.contains(i))
+        .collect()
+}
+
+/// The order CREATE GROUND TRANSPORT gives at `star`: the viewer's free
+/// ships there form a transport (mission 5) with as many of its waiting
+/// ground units as they can carry aboard, to defend the star (order 55's
+/// transport form). The original asks for the units and the duty in a
+/// dialog, which is not traced. `None` with no units or no ships that can
+/// carry one.
+pub fn transport_order(
+    state: &GameState,
+    star: usize,
+    viewer: EmpireId,
+    queued: &[Command],
+) -> Option<Command> {
+    let e = state.empire(viewer)?;
+    let free = free_ships(state, star, viewer, queued);
+    if free.is_empty() {
+        return None;
+    }
+    let units = boardable_units(state, viewer, queued);
+    let rules = &state.fleet_rules.as_ref()?.task_forces;
+    let star_id = moo3_core::StarId(star as u32);
+    // Ships a queued colony order takes are not free for the transport.
+    let mut fleets = state.fleets.clone();
+    for ship in fleets.ships.iter_mut() {
+        if ship.owner == viewer && !free.contains(&ship.id) && ship.task_force.is_none() {
+            ship.task_force = Some(moo3_core::TaskForceId(u32::MAX));
+        }
+    }
+    let carry = (1..=units.len()).rev().find(|&n| {
+        moo3_sim::fleet::form_transport(
+            rules,
+            &mut fleets.clone(),
+            viewer,
+            &e.designs,
+            star_id,
+            n as i64,
+        )
+        .is_some()
+    })?;
+    Some(Command::FormTransport {
+        star: star_id,
+        units: units[..carry].to_vec(),
+        kind: moo3_sim::fleet::duty::DEFEND,
+        target: star_id,
+        against: None,
+        route: Vec::new(),
+    })
 }
 
 /// The order DEPLOY TASK FORCE gives for the viewer's free ships at
@@ -2147,6 +2222,61 @@ mod tests {
         assert_eq!(deploy_order(&state, home, me, &orders), None);
         let before = state.fleets.task_forces.len();
         send(&mut state, orders);
+        assert!(state.fleets.task_forces.len() > before);
+    }
+
+    #[test]
+    fn create_ground_transport_boards_waiting_units() {
+        use moo3_sim::{CommandBuffer, Issuer};
+        let Some(mut state) = crate::orders::tests::real_game() else {
+            eprintln!("skipped: set MOO3_INSTALL_DIR to a Master of Orion 3 install to run");
+            return;
+        };
+        let me = EmpireId(1);
+        let home = state.empires[1].home.unwrap().0 as usize;
+        // No free ships yet.
+        assert_eq!(transport_order(&state, home, me, &[]), None);
+        let mine: Vec<_> = state
+            .fleets
+            .task_forces
+            .iter()
+            .filter(|t| t.owner == me && t.active() && t.star.0 as usize == home)
+            .map(|t| Command::DisbandTaskForce { task_force: t.id })
+            .collect();
+        let r = state.advance(&[CommandBuffer {
+            issuer: Issuer::Empire(me),
+            turn: state.turn,
+            commands: mine,
+        }]);
+        assert!(r.rejected.is_empty(), "{:?}", r.rejected);
+        // Nothing waits in the pool at the start.
+        assert!(boardable_units(&state, me, &[]).is_empty());
+        assert_eq!(transport_order(&state, home, me, &[]), None);
+        // Put a unit in the pool, and make the free ships transports
+        // that carry troops (the starting ones carry none).
+        let unit = moo3_sim::ground::Trooper::default();
+        let e = &mut state.empires[1];
+        e.troop_pool.push(Some(unit));
+        for d in e.designs.iter_mut() {
+            d.troop_capacity = 2;
+            d.mission = moo3_sim::fleet::TRANSPORT_SHIP;
+        }
+        assert_eq!(boardable_units(&state, me, &[]).len(), 1);
+        let order = transport_order(&state, home, me, &[]).unwrap();
+        let Command::FormTransport { units: aboard, .. } = &order else {
+            panic!("{order:?}");
+        };
+        assert!(!aboard.is_empty());
+        // Units a queued order takes are not offered again.
+        let rest = boardable_units(&state, me, std::slice::from_ref(&order));
+        assert!(aboard.iter().all(|u| !rest.contains(u)));
+        let before = state.fleets.task_forces.len();
+        let r = state.advance(&[CommandBuffer {
+            issuer: Issuer::Empire(me),
+            turn: state.turn,
+            commands: vec![order],
+        }]);
+        assert!(r.rejected.is_empty(), "{:?}", r.rejected);
         assert!(state.fleets.task_forces.len() > before);
     }
 
