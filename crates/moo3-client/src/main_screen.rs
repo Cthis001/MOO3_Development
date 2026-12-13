@@ -308,7 +308,10 @@ pub fn screen_content(
         "ForeignOffice_screen_Matrix" => foreign_office(state, e.id, &mut c.view),
         "ShipDesignScreen" => c.tables.push(design_list(e)),
         "Personnel_Screen" => personnel(state, e, &mut c.view),
-        "Victory_screen" => victory_overview(state, e.id, &mut c.view),
+        "Victory_screen" => {
+            let them = analysed_empire(state, e.id);
+            victory_overview(state, e.id, them, &mut c.view);
+        }
         "Planets_Screen" => {
             let mut t = Table::new(
                 "plsDSRct",
@@ -557,20 +560,65 @@ fn personnel(state: &GameState, e: &moo3_sim::Empire, view: &mut View) {
     view.hide.push("EUINRect@415,275".into());
 }
 
-/// The empire `viewer` analyses on the victory overview: the first it is
-/// in contact with, or itself when it knows no one.
-pub fn analysed_empire(state: &GameState, viewer: EmpireId) -> EmpireId {
-    state
+/// The victory overview's empire box (`SelEmpDR`, a drop-down menu in the
+/// original): a click picks the next empire to analyse.
+pub const ANALYSED_BOX: &str = "SelEmpDR";
+pub const VICTORY_SCREEN: &str = "Victory_screen";
+
+/// The empires `viewer` can analyse on the victory overview: those it is
+/// in contact with, in empire order, or itself when it knows no one.
+pub fn analysable_empires(state: &GameState, viewer: EmpireId) -> Vec<EmpireId> {
+    let known: Vec<EmpireId> = state
         .empires
         .iter()
         .filter(|o| o.id != viewer)
-        .find(|o| {
+        .filter(|o| {
             state
                 .diplomacy
                 .relation(viewer, o.id)
                 .is_some_and(|r| r.contact > 0)
         })
-        .map_or(viewer, |o| o.id)
+        .map(|o| o.id)
+        .collect();
+    if known.is_empty() {
+        vec![viewer]
+    } else {
+        known
+    }
+}
+
+/// The empire `viewer` analyses at first: the first it is in contact with,
+/// or itself when it knows no one.
+pub fn analysed_empire(state: &GameState, viewer: EmpireId) -> EmpireId {
+    analysable_empires(state, viewer)
+        .first()
+        .copied()
+        .unwrap_or(viewer)
+}
+
+/// The empire after `now` (or before it, `back`) in the box's list; the
+/// first when `now` is not in it.
+pub fn next_analysed(state: &GameState, viewer: EmpireId, now: EmpireId, back: bool) -> EmpireId {
+    let all = analysable_empires(state, viewer);
+    let n = all.len();
+    let next = match all.iter().position(|&e| e == now) {
+        Some(i) if back => all.get((i + n - 1) % n),
+        Some(i) => all.get((i + 1) % n),
+        None => all.first(),
+    };
+    next.copied().unwrap_or(viewer)
+}
+
+/// The victory overview's view with `them` analysed, when the viewer can
+/// analyse it.
+pub fn victory_view(state: &GameState, player: Option<EmpireId>, them: EmpireId) -> Option<View> {
+    let me = shown_empire(state, player)?;
+    if !analysable_empires(state, me).contains(&them) {
+        return None;
+    }
+    let mut view = View::default();
+    victory_overview(state, me, them, &mut view);
+    Some(view)
 }
 
 /// Ships an empire has in service.
@@ -589,8 +637,7 @@ fn ship_count(state: &GameState, e: EmpireId) -> usize {
 /// with it and its own unrest; above, the ships each has. What the sim
 /// does not track yet (power rank, labour policy, the heavy foot of
 /// government, rules of engagement) shows as "-".
-fn victory_overview(state: &GameState, me: EmpireId, view: &mut View) {
-    let them = analysed_empire(state, me);
+fn victory_overview(state: &GameState, me: EmpireId, them: EmpireId, view: &mut View) {
     let empire = |id: EmpireId| state.empires.get(id.0 as usize);
     let mut set = |k: &str, v: String| {
         view.texts.insert(k.into(), v);
@@ -975,6 +1022,15 @@ mod tests {
         // Knowing no one, an empire analyses itself.
         let me = shown_empire(&state, None).unwrap_or(EmpireId(0));
         assert_eq!(analysed_empire(&state, me), me);
+        assert_eq!(next_analysed(&state, me, me, false), me);
+        assert!(victory_view(&state, None, me).is_some());
+        let stranger = state
+            .empires
+            .iter()
+            .map(|e| e.id)
+            .find(|&e| e != me)
+            .unwrap();
+        assert!(victory_view(&state, None, stranger).is_none());
         let victory = screen_content("Victory_screen", &state, None, &Names::default(), &[]);
         assert_eq!(victory.view.values["Theirs: %numShips%"], "-");
         assert_eq!(victory.view.texts["StgAllsR"], "Strongest Allies:/p-");
@@ -1132,6 +1188,47 @@ mod tests {
         let mut view = View::default();
         foreign_office(&state, EmpireId(1), &mut view);
         assert_eq!(view.hide.len(), 32);
+    }
+
+    #[test]
+    fn the_analysed_empire_steps_through_contacts() {
+        use moo3_sim::diplomacy::{self as d, Party};
+        use moo3_sim::{Controller, EmpireSetup, GalaxyConfig};
+        let setups: Vec<_> = (0..4)
+            .map(|i| EmpireSetup {
+                name: format!("E{i}"),
+                controller: Controller::Ai,
+                start: Default::default(),
+                race: 0,
+            })
+            .collect();
+        let mut state = GameState::with_empires(5, &GalaxyConfig::default(), &setups);
+        let party = |id| Party {
+            id: EmpireId(id),
+            species: 0,
+            government: 0,
+            no_slaves: false,
+            mods: Default::default(),
+            gross_product: 0,
+            research: 0,
+            series: 0,
+            member: false,
+        };
+        let me = EmpireId(1);
+        // In contact with 3 and 0 (empire order), not with 2.
+        state.diplomacy.relations = vec![
+            d::new_relation(&Default::default(), &party(0), &party(1), 1),
+            d::new_relation(&Default::default(), &party(1), &party(3), 1),
+        ];
+        assert_eq!(analysable_empires(&state, me), [EmpireId(0), EmpireId(3)]);
+        assert_eq!(analysed_empire(&state, me), EmpireId(0));
+        assert_eq!(next_analysed(&state, me, EmpireId(0), false), EmpireId(3));
+        assert_eq!(next_analysed(&state, me, EmpireId(3), false), EmpireId(0));
+        assert_eq!(next_analysed(&state, me, EmpireId(0), true), EmpireId(3));
+        assert_eq!(next_analysed(&state, me, EmpireId(2), false), EmpireId(0));
+        let view = victory_view(&state, Some(me), EmpireId(3)).unwrap();
+        assert_eq!(view.texts["SelEmpDR"], state.empires[3].name);
+        assert!(victory_view(&state, Some(me), EmpireId(2)).is_none());
     }
 
     #[test]
