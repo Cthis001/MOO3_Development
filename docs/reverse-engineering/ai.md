@@ -948,9 +948,8 @@ sector's turn (slot 45), its units going back to the pool to regroup.
   orbit order. The original never empties them (only when the military
   object goes), so old entries, with their old numbers, stay in its
   draws.
-* The planet's value is not ported (`military_ai::planet_value` is 0),
-  so the threat is always 0 and the threat share goes unused; every
-  weight is 1.
+* The planet's value is worked out from the game as it stands
+  (`planet_value::planet_value`, pass 86, below).
 * Planet modifiers are the race's, the empire's technologies' and the
   planet's events'. The ships at the planet are the owner's base
   designs at the star. A star's links are its lanes, off-road links and
@@ -962,3 +961,62 @@ sector's turn (slot 45), its units going back to the pool to regroup.
   galaxy's aging step, before the pools count down. A force marked twice
   in one turn is ordered once.
 * The army builder's modes are `ground::build_army_in`.
+
+## The planet's value (pass 86)
+
+Each turn the economy (`0x6a79e0`, step 5 of a planet's economy turn in
+`economy-turn.md`) stores at planet `+0x168` the sum of four scores, and
+passes it and slot `0x464` (the value times the region count) to the
+planet's system. Planet `+0x78` below 0 (no owner) gives 0.
+
+* **Economy areas** (`0x6a6cf0`, at most 350). The cost of every
+  technology the empire knows (`0x55be80` state 3) for each kind of
+  economy area (the `DEA...` tags, `0x667940`): the sum of their `Cost`
+  values. When the planet's general areas are all built (slot `0x48c`,
+  `0x6a4170`: each region's areas at `+0x64` and `+0x68` without the
+  flag at `+0xc`, over twice the regions, truncated: 1 only when all
+  are there), each general area adds its own cost (area slot 40,
+  `0x66a6f0`: its technologies' `Cost`) over its kind's total,
+  truncated: 1 for an area built with every technology of its kind the
+  empire knows.
+* **People** (`0x6a72c0`, at most 200), from planet slot `0x2b8`
+  (`0x695b60`): the race with the most people on the planet, the sum
+  over the regions of that race's population limit (region slot 15,
+  `0x6bc420`) as the cap, 85% and 75% of it, and the people. With `pop`
+  the people (at most the cap): at 85% of the cap or more, `400 x (pop -
+  85%) / 85%`; below that, `150 x pop / 75%` while under 75%, else `150 +
+  50 x (pop - 75%) / (85% - 75%)`. All truncated. It also hands the race
+  to the land score (0xff with no people).
+* **Land** (`0x6a7030`, at most 300): each region's fertility level for
+  that race (region slot 7, `0x6bc3c0`: `FertilityLevel` at the region's
+  ecosystem density and the planet's climate class for the race, 1 for
+  density -4) picks a share (levels 0 to 9: 0, 0, 0.1, 0.2, 0.3, 0.4,
+  0.6, 0.8, 1, 1; `0x92a2a3`) of `300 / regions`. The sum loses up to 50
+  for pollution: slot `0x1f8` (`0x6a0540`, the clean-up cost of the
+  pollution left after the planet's spending, `0x6a0570`) less slot
+  `0x1f4` (`0x69f2f0`: money available less three of the colony's fixed
+  costs) when above 0. Truncated, 0 to 300.
+* **Defence** (`0x6a76f0`, at most 150), the sum of:
+  * `30 x` the owner's units on the planet over three per region;
+  * `50 x` its missile, fire and fighter bases (`0x6a3790`) over
+    `ceil(2.5 x regions)`, at most 1;
+  * `70 x` the ships at the planet (slot `0x274`) over three per race
+    living there plus three (slot `0x278`: `3 x +0x108 + 3`), at most 1;
+  * `trunc(0.75 x` the largest hull the empire can build (empire slot
+    `0x384`)`) x` that same three per race plus three, at most 70.
+
+**In the port** (`planet_value::planet_value`), worked out from the game
+as it stands rather than kept from the last economy turn:
+
+* The port's areas always use the empire's best technologies, so every
+  built general area is up to date.
+* A planet has one race, its owner's; the people are its regions'
+  population, the cap the race's region limits with the race's, the
+  empire's and the planet's events' modifiers.
+* The pollution clean-up cost is not ported, so the land score loses
+  nothing for pollution.
+* Planetary bases are not ported (0). The ships at the planet are the
+  owner's base designs at the star.
+* Only the garrisons read the value so far. The capital's move, the
+  war losses and the planet exchange still leave it out.
+

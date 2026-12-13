@@ -35,6 +35,7 @@ pub mod lanes;
 pub mod leaders;
 pub mod military_ai;
 pub mod modifiers;
+pub mod planet_value;
 pub mod population;
 pub mod projects;
 pub mod research;

@@ -3835,3 +3835,47 @@ fn real_computer_empires_redesign_their_ships() {
         .filter(|d| d.mission <= 9 && d.mission != 2 && d.mission != 7)
         .all(|d| d.obsolete));
 }
+
+/// Every homeworld has a value: its people, its land and its defences.
+#[test]
+fn real_homeworlds_have_a_value() {
+    use moo3_sim::{Controller, EmpireSetup, FleetRules, GalaxyConfig, GameState, RaceRules};
+    let Some(install) = moo3_data::Install::from_env() else {
+        return;
+    };
+    let install = install.unwrap();
+    let g = install.rules().unwrap().game_rules().unwrap();
+    let designs = install.ship_designs().unwrap();
+    let config = GalaxyConfig {
+        star_count: 40,
+        systems: Some(std::sync::Arc::new(g.stars.clone())),
+        races: Some(RaceRules::new(&g, 2)),
+        fleet: Some(std::sync::Arc::new(FleetRules::new(&g, &designs))),
+        ..GalaxyConfig::default()
+    };
+    let setups: Vec<_> = (0..4)
+        .map(|i| EmpireSetup {
+            name: format!("E{i}"),
+            controller: Controller::Ai,
+            start: moo3_sim::StartPreference::Inner,
+            race: i,
+        })
+        .collect();
+    let s = GameState::with_empires(13, &config, &setups);
+    let mut seen = 0;
+    for (star, system) in s.galaxy.systems.iter().enumerate() {
+        let Some(system) = system else { continue };
+        for p in system.planets.iter().filter(|p| p.owner.is_some()) {
+            let people: i64 = p.body.regions.iter().map(|r| r.population.trunc()).sum();
+            if people == 0 {
+                continue;
+            }
+            let v = moo3_sim::planet_value::planet_value(&s, star, p);
+            eprintln!("star {star} orbit {}: {v:?} = {}", p.orbit, v.total());
+            assert!(v.people > 0 && v.land > 0 && v.defence > 0, "{v:?}");
+            assert!(v.total() <= 1000);
+            seen += 1;
+        }
+    }
+    assert!(seen >= 4, "only {seen} homeworlds");
+}

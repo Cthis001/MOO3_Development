@@ -1360,14 +1360,6 @@ pub fn land_or_bombard(state: &GameState, me: EmpireId) -> Vec<Command> {
     out
 }
 
-/// A planet's value to its owner (planet `+0x168`, `0x6a79e0`): the sum
-/// of four scores for its economy areas, its resources, its environment
-/// and its defences, up to 1000. Not ported yet, so every planet is worth
-/// 0.
-pub fn planet_value(_planet: &crate::system::Planet) -> u64 {
-    0
-}
-
 /// How exposed the star is to other empires (`0x697aa0`, before the
 /// planet's value): 2 when another empire has a system there, else 1
 /// when a linked star has two empires' systems or another empire's, else
@@ -1436,8 +1428,9 @@ fn garrison_margin() -> Fixed {
 ///   the smaller of that and its shields (its `PltScAbi` modifiers,
 ///   truncated, plus a quarter of the hull sizes of the owner's bases
 ///   at the star) (planet slot 28, `0x697df0`);
-/// * the threat `a` is [`exposure`] times its value times its regions,
-///   over 100 (`0x697aa0`, planet slot 0x464);
+/// * the threat `a` is [`exposure`] times its value
+///   ([`crate::planet_value`]) times its regions, over 100 (`0x697aa0`,
+///   planet slot 0x464);
 /// * the unrest want `b` is its population times its `PolitSec`
 ///   modifiers plus 15% of the empire's oppression plus a quarter of its
 ///   slave oppression (`0x697c00`); `c` is `b x 1.3`.
@@ -1545,7 +1538,7 @@ pub fn garrison(state: &GameState, me: EmpireId, taken: &[u32], rng: &mut GameRn
         let troops = 3 * units;
         let shield = mods.add(tag("PltScAbi")).trunc() + ships_here(star) / 4;
         let defence = Fixed::from_int(troops + troops.min(shield));
-        let value = planet_value(p);
+        let value = u64::from(crate::planet_value::planet_value(state, star, p).total());
         let threat =
             exposure(galaxy, &links, star, me) * (value * p.body.regions.len() as u64 / 100);
         let threat = Fixed::from_int(i64::try_from(threat).unwrap_or(i64::MAX));
@@ -1581,7 +1574,9 @@ pub fn garrison(state: &GameState, me: EmpireId, taken: &[u32], rng: &mut GameRn
             .get(post.star.0 as usize)
             .and_then(|s| s.as_ref())
             .and_then(|s| s.planets.iter().find(|p| p.orbit == post.orbit))
-            .map_or(0, planet_value)
+            .map_or(0, |p| {
+                u64::from(crate::planet_value::planet_value(state, post.star.0 as usize, p).total())
+            })
     };
     // The shares.
     let ready = e
