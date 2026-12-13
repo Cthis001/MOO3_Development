@@ -921,10 +921,10 @@ impl Hud {
             content
                 .tables
                 .push(moo3_client::sitrep::table(&self.sitrep));
-            content
-                .view
-                .texts
-                .insert("GameTrnR".into(), format!("TURN {}", state.turn));
+            content.view.texts.insert(
+                "GameTrnR".into(),
+                format!("TURN {}", main_screen::shown_turn(state)),
+            );
         }
         Some((screen, main_screen::screen_origin(screen), content))
     }
@@ -1195,7 +1195,14 @@ impl Hud {
             match item {
                 Some(main_screen::QUIT_GAME) => self.confirm_exit = true,
                 Some(main_screen::SAVE_GAME) => {
-                    let name = format!("Turn {}", state.turn);
+                    // The player's race, as the original names a new
+                    // empire after it.
+                    let race = player
+                        .and_then(|p| state.empire(p))
+                        .and_then(|e| self.races.get(usize::from(e.race)))
+                        .cloned()
+                        .unwrap_or_else(|| "Empire".into());
+                    let name = main_screen::save_name(&race, main_screen::shown_turn(state));
                     self.saves = Some(Panel::open(Mode::Save, moo3_client::saves::dir(), &name));
                 }
                 Some(main_screen::LOAD_GAME) => {
@@ -2084,7 +2091,10 @@ impl Hud {
             x += flag.width as f32 + 10.0;
         }
         let who = player.map_or("Watching".to_owned(), |e| format!("Empire {}", e.0));
-        let line = format!("Turn {}   {who}   Enter: end turn", state.turn);
+        let line = format!(
+            "Turn {}   {who}   Enter: end turn",
+            main_screen::shown_turn(state)
+        );
         let font = self
             .assets
             .as_mut()

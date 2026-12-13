@@ -607,6 +607,19 @@ pub fn view_hidden() -> Vec<String> {
     HIDDEN.iter().map(|s| (*s).to_owned()).collect()
 }
 
+/// The turn as the original numbers it: the game opens on TURN 1, and
+/// its saves and SITREP count from 1 too (seen in the running game), where
+/// the state counts turns played from 0.
+pub fn shown_turn(state: &GameState) -> u32 {
+    state.turn.saturating_add(1)
+}
+
+/// The name the original offers when saving: the empire's name in capitals,
+/// two spaces, and the turn in four digits (`HUMAN  Turn 0001`).
+pub fn save_name(empire: &str, turn: u32) -> String {
+    format!("{}  Turn {turn:04}", empire.to_uppercase())
+}
+
 /// The main screen's texts for `player`'s empire (or, watching, the first
 /// living one).
 pub fn view(state: &GameState, player: Option<EmpireId>) -> View {
@@ -618,7 +631,7 @@ pub fn view(state: &GameState, player: Option<EmpireId>) -> View {
     let mut text = |rect: &str, words: String| {
         v.texts.insert(rect.to_owned(), words);
     };
-    text("TimeDspR", format!("TURN {}", state.turn));
+    text("TimeDspR", format!("TURN {}", shown_turn(state)));
     let Some(empire) = shown.and_then(|id| state.empires.iter().find(|e| e.id == id)) else {
         return v;
     };
@@ -3563,10 +3576,14 @@ mod tests {
 
     #[test]
     fn view_names_the_turn_and_hides_menus() {
-        let state = GameState::new(7, &moo3_sim::GalaxyConfig::default());
+        // The original opens on TURN 1, before any turn is played.
+        let mut state = GameState::new(7, &moo3_sim::GalaxyConfig::default());
         let v = view(&state, None);
-        assert_eq!(v.texts.get("TimeDspR").map(String::as_str), Some("TURN 0"));
+        assert_eq!(v.texts.get("TimeDspR").map(String::as_str), Some("TURN 1"));
         assert!(v.hide.iter().any(|h| h == "ChatDspR"));
+        state.turn = 9;
+        assert_eq!(shown_turn(&state), 10);
+        assert_eq!(save_name("Human", 1), "HUMAN  Turn 0001");
     }
 }
 

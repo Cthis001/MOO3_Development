@@ -318,7 +318,8 @@ impl Panel {
                 let mark = if Some(i) == self.picked { "> " } else { "" };
                 vec![
                     format!("{mark}{}", s.name),
-                    s.turns.to_string(),
+                    // Counted from 1, as the original's list does.
+                    (s.turns + 1).to_string(),
                     s.race.map(race).unwrap_or_default(),
                 ]
             })
@@ -447,8 +448,9 @@ mod tests {
         assert_eq!(p.click(DELETE), None);
         assert_eq!(p.question(), Some(DELETE_PANEL));
         assert_eq!(p.click(CONFIRM), Some(Act::Delete(path_for(&d, "only"))));
+        // Two turns played: the list shows the turn it is on, 3.
         let c = p.content(&|r| format!("race {r}"));
-        assert_eq!(c.tables[0].rows, vec![vec!["> only", "2", "race 5"]]);
+        assert_eq!(c.tables[0].rows, vec![vec!["> only", "3", "race 5"]]);
         let empty = Panel::open(Mode::Load, scratch("none"), "");
         assert_eq!(empty.picked, None);
         let _ = std::fs::remove_dir_all(&d);
