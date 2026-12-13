@@ -104,6 +104,23 @@ impl Image {
     }
 }
 
+/// A picture placed on the screen: its top-left pixel and the size it is
+/// drawn at (stretched if that differs from its own).
+#[derive(Debug, Clone, PartialEq)]
+pub struct Placed {
+    pub image: Image,
+    pub at: [f32; 2],
+    pub size: [f32; 2],
+}
+
+impl Placed {
+    /// At its own size.
+    pub fn at(image: Image, at: [f32; 2]) -> Placed {
+        let size = [image.width as f32, image.height as f32];
+        Placed { image, at, size }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
