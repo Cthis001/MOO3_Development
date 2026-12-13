@@ -212,7 +212,8 @@ struct Hud {
     info_at: Option<(usize, u8)>,
     /// Its PLANETARY INFRASTRUCTURE panel is open, offering this area kind.
     info_structures: bool,
-    info_area: u8,
+    /// The panel's pick, by place in `main_screen::structure_offers`.
+    info_area: usize,
     tech_school: usize,
     /// The display strings, for the policies' descriptions.
     strings: Option<moo3_data::Strings>,
@@ -401,7 +402,7 @@ impl Hud {
             tech_matrix: false,
             info_at: None,
             info_structures: false,
-            info_area: 1,
+            info_area: 0,
             tech_school: 0,
             strings,
             fit: (1.0, [0.0, 0.0]),
@@ -585,9 +586,24 @@ impl Hud {
             &self.names,
             star,
             orbit,
-            self.info_area,
+            self.structure_pick(state, player)?,
         )?;
         Some((layout, at, content))
+    }
+
+    /// The infrastructure panel's picked offer.
+    fn structure_pick(
+        &self,
+        state: &GameState,
+        player: Option<EmpireId>,
+    ) -> Option<main_screen::StructurePick> {
+        let (star, orbit) = self.info_at?;
+        let me = main_screen::shown_empire(state, player)?;
+        let offers = main_screen::structure_offers(state, me, star, orbit);
+        offers
+            .get(self.info_area)
+            .or_else(|| offers.first())
+            .copied()
     }
 
     fn policy_panel(
@@ -702,12 +718,19 @@ impl Hud {
                         return (true, None);
                     }
                     Some(main_screen::AREA_BOX) => {
-                        self.info_area = main_screen::next_area(self.info_area, right);
+                        let n = match (self.info_at, main_screen::shown_empire(state, player)) {
+                            (Some((star, orbit)), Some(me)) => {
+                                main_screen::structure_offers(state, me, star, orbit).len()
+                            }
+                            _ => 8,
+                        };
+                        self.info_area = main_screen::next_offer(self.info_area, n, right);
                         return (true, None);
                     }
                     Some(main_screen::ADD_TO_REGION) => {
-                        let order = self.info_at.and_then(|(star, orbit)| {
-                            main_screen::area_build_order(star, orbit, self.info_area)
+                        let pick = self.structure_pick(state, player);
+                        let order = self.info_at.zip(pick).and_then(|((star, orbit), pick)| {
+                            main_screen::structure_order(star, orbit, pick)
                         });
                         return (true, order);
                     }
@@ -806,6 +829,7 @@ impl Hud {
                         } else {
                             self.info_at = Some((star, orbit));
                             self.info_structures = false;
+                            self.info_area = 0;
                             self.open = Some(main_screen::PLANET_INFO.to_owned());
                         }
                         return (true, None);

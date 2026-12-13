@@ -1065,6 +1065,90 @@ impl GameState {
     }
 
     /// Each empire's update after the orders: the intelligence budget.
+    /// The build item and queue a `BuildBuilding` of `tech` on `id`'s
+    /// planet at `orbit` of `star` would add, or why it is refused: the
+    /// empire must know it and the planet have a place for it (order 61,
+    /// adding a building). The screens ask this to offer what can be built.
+    pub fn building_item(
+        &self,
+        id: EmpireId,
+        star: moo3_core::StarId,
+        orbit: u8,
+        tech: crate::modifiers::Tag,
+    ) -> Result<(crate::shipyard::BuildItem, crate::planet_buildings::Queue), Rejection> {
+        let races = self.races.clone();
+        let rules = races
+            .as_deref()
+            .ok_or_else(|| Rejection::Invalid("no rules loaded".into()))?;
+        let empire = self.empire(id).ok_or(Rejection::NoSuchIssuer)?;
+        let app = crate::planet_buildings::rule(&rules.research, tech)
+            .filter(|a| {
+                matches!(
+                    a.building.place,
+                    Some(
+                        crate::planet_buildings::Place::Area(_)
+                            | crate::planet_buildings::Place::Region
+                            | crate::planet_buildings::Place::Planet
+                    )
+                )
+            })
+            .ok_or_else(|| Rejection::Invalid("no such building".into()))?;
+        if !empire.tech.knows(&rules.research, &app.id) {
+            return Err(Rejection::Invalid(format!("you do not know {}", app.id)));
+        }
+        let info = rules
+            .race(empire.race)
+            .ok_or_else(|| Rejection::Invalid("no race".into()))?;
+        let mut mods = info.modifiers(&empire.effects());
+        let planet = self
+            .galaxy
+            .systems
+            .get(star.0 as usize)
+            .and_then(|s| s.as_ref())
+            .and_then(|s| s.planets.iter().find(|p| p.orbit == orbit))
+            .filter(|p| p.owner == Some(id))
+            .ok_or_else(|| {
+                Rejection::Invalid(format!(
+                    "no planet of yours at orbit {orbit} of star {}",
+                    star.0
+                ))
+            })?;
+        for &b in &planet.buildings {
+            mods.0
+                .extend_from_slice(crate::planet_buildings::values(&rules.research, b));
+        }
+        let sites = crate::homeworld::area_sites(rules, &info, &mods, planet);
+        let code =
+            crate::planet_buildings::place_code(app, planet, &rules.placement, &sites.regions);
+        if code == 0 {
+            return Err(Rejection::Invalid(format!(
+                "no place for {} on that planet",
+                app.id
+            )));
+        }
+        let tag = crate::modifiers::Tag::new("mBuildAU");
+        let (cost, min_turns) = crate::planet_buildings::cost(
+            app,
+            planet.body.regions.len(),
+            mods.add(tag),
+            mods.mul(tag),
+        );
+        let item = crate::shipyard::BuildItem {
+            design: 0,
+            count: 1,
+            cost,
+            min_turns,
+            turns: 0,
+            progress: 0,
+            building: Some((tech, code)),
+            troop: false,
+        };
+        let queue = crate::planet_buildings::queue_of(app).ok_or_else(|| {
+            Rejection::Invalid(format!("{} is not built in a planet's queues", app.id))
+        })?;
+        Ok((item, queue))
+    }
+
     /// What an empire can put into the budget tab's items (slot 349):
     /// last turn's taxes and its planets' gross product, the treasury,
     /// and the intelligence budget.
@@ -2046,89 +2130,18 @@ impl GameState {
                     at,
                 },
             ) => {
-                let races = self.races.clone();
-                let rules = races
-                    .as_deref()
-                    .ok_or_else(|| Rejection::Invalid("no rules loaded".into()))?;
-                let empire = self.empire(id).ok_or(Rejection::NoSuchIssuer)?;
-                let app = crate::planet_buildings::rule(&rules.research, *tech)
-                    .filter(|a| {
-                        matches!(
-                            a.building.place,
-                            Some(
-                                crate::planet_buildings::Place::Area(_)
-                                    | crate::planet_buildings::Place::Region
-                                    | crate::planet_buildings::Place::Planet
-                            )
-                        )
-                    })
-                    .ok_or_else(|| Rejection::Invalid("no such building".into()))?;
-                if !empire.tech.knows(&rules.research, &app.id) {
-                    return Err(Rejection::Invalid(format!("you do not know {}", app.id)));
-                }
-                let info = rules
-                    .race(empire.race)
-                    .ok_or_else(|| Rejection::Invalid("no race".into()))?;
-                let mut mods = info.modifiers(&empire.effects());
+                let (item, queue) = self.building_item(id, *star, *orbit, *tech)?;
                 let planet = self
                     .galaxy
                     .systems
                     .get_mut(star.0 as usize)
                     .and_then(|s| s.as_mut())
                     .and_then(|s| s.planets.iter_mut().find(|p| p.orbit == *orbit))
-                    .filter(|p| p.owner == Some(id))
-                    .ok_or_else(|| {
-                        Rejection::Invalid(format!(
-                            "no planet of yours at orbit {orbit} of star {}",
-                            star.0
-                        ))
-                    })?;
-                for &b in &planet.buildings {
-                    mods.0
-                        .extend_from_slice(crate::planet_buildings::values(&rules.research, b));
-                }
-                let sites = crate::homeworld::area_sites(rules, &info, &mods, planet);
-                let code = crate::planet_buildings::place_code(
-                    app,
-                    planet,
-                    &rules.placement,
-                    &sites.regions,
-                );
-                if code == 0 {
-                    return Err(Rejection::Invalid(format!(
-                        "no place for {} on that planet",
-                        app.id
-                    )));
-                }
-                let tag = crate::modifiers::Tag::new("mBuildAU");
-                let (cost, min_turns) = crate::planet_buildings::cost(
-                    app,
-                    planet.body.regions.len(),
-                    mods.add(tag),
-                    mods.mul(tag),
-                );
-                let item = crate::shipyard::BuildItem {
-                    design: 0,
-                    count: 1,
-                    cost,
-                    min_turns,
-                    turns: 0,
-                    progress: 0,
-                    building: Some((*tech, code)),
-                    troop: false,
-                };
-                let queue = match crate::planet_buildings::queue_of(app) {
-                    Some(crate::planet_buildings::Queue::Military) => &mut planet.ship_queue,
-                    Some(crate::planet_buildings::Queue::Planetary) => &mut planet.planet_queue,
-                    Some(crate::planet_buildings::Queue::Improvements) => {
-                        &mut planet.improvement_queue
-                    }
-                    None => {
-                        return Err(Rejection::Invalid(format!(
-                            "{} is not built in a planet's queues",
-                            app.id
-                        )))
-                    }
+                    .ok_or_else(|| Rejection::Invalid("no such planet".into()))?;
+                let queue = match queue {
+                    crate::planet_buildings::Queue::Military => &mut planet.ship_queue,
+                    crate::planet_buildings::Queue::Planetary => &mut planet.planet_queue,
+                    crate::planet_buildings::Queue::Improvements => &mut planet.improvement_queue,
                 };
                 let at = usize::from(*at).min(queue.len());
                 queue.insert(at, item);
