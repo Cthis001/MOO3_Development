@@ -114,17 +114,33 @@ pub struct View {
 /// Texts the layouts carry where the game puts its own words at run time.
 const PLACEHOLDERS: &[&str] = &["#~ERROR~#", "No text set"];
 
-/// What a text hook shows: `%value%` filled from the view (a dash when
-/// the view has no number for it), placeholders left out.
+/// What a text hook shows: every `%name%` filled from the view (a dash
+/// when the view has no number for that text), placeholders (and
+/// `[bracketed]` ones) left out.
 pub fn fill(words: &str, view: &View) -> String {
-    if PLACEHOLDERS.contains(&words.trim()) {
+    let w = words.trim();
+    if PLACEHOLDERS.contains(&w) || (w.starts_with('[') && w.ends_with(']')) {
         return String::new();
     }
-    if words.contains("%value%") {
-        let value = view.values.get(words).map_or("-", String::as_str);
-        return words.replace("%value%", value);
+    let value = view.values.get(words).map_or("-", String::as_str);
+    let mut out = String::new();
+    let mut rest = words;
+    while let Some(start) = rest.find('%') {
+        let after = &rest[start + 1..];
+        match after.find('%') {
+            Some(end) if end > 0 && after[..end].chars().all(|c| c.is_ascii_alphanumeric()) => {
+                out.push_str(&rest[..start]);
+                out.push_str(value);
+                rest = &after[end + 1..];
+            }
+            _ => {
+                out.push_str(&rest[..=start]);
+                rest = after;
+            }
+        }
     }
-    words.to_owned()
+    out.push_str(rest);
+    out
 }
 
 fn place_text(
@@ -452,6 +468,9 @@ mod tests {
         view.values.insert("TOTAL: %value% AU".into(), "12".into());
         assert_eq!(fill("TOTAL: %value% AU", &view), "TOTAL: 12 AU");
         assert_eq!(fill("CLOSE", &view), "CLOSE");
+        assert_eq!(fill(" [number] ", &view), "");
+        assert_eq!(fill("Ours: %numShips% of 5%", &view), "Ours: - of 5%");
+        assert_eq!(fill("100% sure", &view), "100% sure");
     }
 
     #[test]
