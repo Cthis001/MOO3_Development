@@ -82,6 +82,10 @@ pub struct Empire {
     pub oppression: i64,
     /// Slave oppression (empire `+0x204`), which feeds research overruns.
     pub slave_oppression: i64,
+    /// The war footing (empire `+0x14c`, set by order 22 with setting 0):
+    /// 0 peace and prosperity, 1 peace through strength, 2 limited war,
+    /// 3 total war, 4 holy war. It starts at 0.
+    pub war_footing: u8,
     /// Money in hand, in AU.
     pub treasury: i64,
     /// What trade agreements paid this turn (`+0x334`), into the treasury
@@ -141,6 +145,7 @@ impl StableHash for Empire {
         h.u8(self.government);
         h.value(&self.taxes);
         h.i64(self.oppression);
+        h.u8(self.war_footing);
         h.i64(self.slave_oppression);
         h.i64(self.treasury);
         h.i64(self.trade_income);

@@ -975,8 +975,7 @@ pub fn deploy(state: &GameState, me: EmpireId, rng: &mut GameRng) -> Vec<Command
         }
     }
     let total = reserve + deployed;
-    // The war footing is not ported: peace.
-    let share = races.military_build.reserve_size[0].div_int(100);
+    let share = races.military_build.reserve_size[usize::from(e.war_footing.min(4))].div_int(100);
     let keep = total
         - Fixed::from_int(
             total
@@ -1169,6 +1168,34 @@ struct Forces<'a> {
 }
 
 /// Order 73 for a task force, then its new route (order 64), if any.
+/// A computer empire's war footing (`0x61e300`, in the AI's slot 9 after
+/// the border policies): 1 (`0x684fb0`), plus one for every other
+/// empire it keeps total war with (border policy 2 or 3, `0x5be080`),
+/// less one for every one it keeps a quiet front with, between 0 and 4
+/// (`0x92187c`, `0x921880`). Order 22 sets it when it changes.
+///
+/// The same step sets the empire's oppression to at most what its
+/// species expects under its government (`0x684fc0`), which is where the
+/// port keeps it, so that part gives no order.
+pub fn war_footing(state: &GameState, me: EmpireId) -> Option<Command> {
+    let e = state.empire(me)?;
+    let mut level: i64 = 1;
+    for other in state.empires.iter().filter(|o| o.id != me) {
+        let policy = state
+            .diplomacy
+            .relation(me, other.id)
+            .and_then(|r| r.side(me))
+            .map_or(crate::diplomacy::NO_POLICY, |s| s.border_policy);
+        match policy {
+            0 => level -= 1,
+            2 | 3 => level += 1,
+            _ => {}
+        }
+    }
+    let level = u8::try_from(level.clamp(0, 4)).unwrap_or(0);
+    (level != e.war_footing).then_some(Command::SetWarFooting { level })
+}
+
 /// Whether `tf` carries colony ships: the colony step (military slot 9,
 /// before the deployment) gives those their target, so the deployment
 /// never finds them free.
@@ -1634,7 +1661,7 @@ pub fn garrison(state: &GameState, me: EmpireId, taken: &[u32], rng: &mut GameRn
         .filter(|u| u.regroup == 0)
         .count() as i64
         - taken.len() as i64;
-    let ratio = races.military_build.reserve_size[0].div_int(100);
+    let ratio = races.military_build.reserve_size[usize::from(e.war_footing.min(4))].div_int(100);
     let total = Fixed::from_int(ready + deployed)
         .checked_div(Fixed::ONE + ratio)
         .unwrap_or(Fixed::ZERO)

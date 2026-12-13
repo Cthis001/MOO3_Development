@@ -112,7 +112,8 @@ fn commands_are_checked() {
     assert!(reasons
         .iter()
         .any(|(i, c, r)| *i == human(1) && *c == Some(1) && matches!(r, Rejection::Invalid(_))));
-    assert_eq!(r.applied.len(), 1);
+    // The computer empires' own orders (their war footing) apply too.
+    assert_eq!(r.applied.iter().filter(|(i, _)| *i == human(1)).count(), 1);
     assert_eq!(g.empires[2].name, "Psilon Research Collective");
     assert!(g.empires.iter().all(|e| e.alive));
     assert_eq!(g.empires[1].controller, Controller::Human);
@@ -195,7 +196,7 @@ fn golden_hash_is_the_same_on_every_platform() {
     assert_eq!(h.full, GOLDEN);
 }
 
-const GOLDEN: u64 = 0x13f6_6722_fc7b_2081;
+const GOLDEN: u64 = 0x5e3d_52ee_5d2e_9397;
 
 /// Two machines running the same game agree every turn; a change on one
 /// shows up as a divergence naming the part, the empire and the draws.

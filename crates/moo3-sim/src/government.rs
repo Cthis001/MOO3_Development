@@ -195,8 +195,7 @@ pub fn slave_oppression(tables: &GovernmentTables, species: i64, government: u8)
 /// its modifiers each turn (`tEmpire` slot 47, `0x685450`):
 ///
 /// * `SpeciesGType` for its species family and government;
-/// * `EconSettingMods` for its war footing (empire `+0x14c`; the port
-///   has no war footing, so always Peace and Prosperity, row 0);
+/// * `EconSettingMods` for its war footing (empire `+0x14c`);
 /// * `AgentOppress` for its oppression (`+0x200`);
 /// * `GovChange` for five turns after a change of government (`+0x94`
 ///   counts them; it starts at 5, and the port never changes
@@ -208,6 +207,7 @@ pub fn empire_modifiers(
     tables: &GovernmentTables,
     species: i64,
     government: u8,
+    footing: u8,
     oppression: i64,
     computer: bool,
     difficulty: usize,
@@ -217,7 +217,7 @@ pub fn empire_modifiers(
         .ok()
         .and_then(|s| tables.species_government.get(s))
         .and_then(|r| r.get(usize::from(government)));
-    let footing = tables.economy_settings.first();
+    let footing = tables.economy_settings.get(usize::from(footing));
     let oppressed = usize::try_from(oppression)
         .ok()
         .and_then(|o| tables.agent_oppression.get(o));

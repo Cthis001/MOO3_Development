@@ -229,6 +229,7 @@ impl GameState {
                 taxes: TaxRates::default(),
                 oppression: 0,
                 slave_oppression: 0,
+                war_footing: 0,
                 treasury: 0,
                 trade_income: 0,
                 research: 0,
@@ -1267,6 +1268,7 @@ impl GameState {
                 | Command::DeleteDesign { .. }
                 | Command::FormTaskForce { .. }
                 | Command::SetBorderPolicy { .. }
+                | Command::SetWarFooting { .. }
                 | Command::NoteStance { .. }
                 | Command::SetDuty { .. }
                 | Command::FormTaskForceFor { .. }
@@ -1412,6 +1414,15 @@ impl GameState {
                     against: *against,
                 });
                 tf.route = route.clone();
+                Ok(())
+            }
+            (Issuer::Empire(id), Command::SetWarFooting { level }) => {
+                if *level > MAX_WAR_FOOTING {
+                    return Err(Rejection::Invalid(format!("no war footing {level}")));
+                }
+                self.empire_mut(id)
+                    .ok_or(Rejection::NoSuchIssuer)?
+                    .war_footing = *level;
                 Ok(())
             }
             (Issuer::Empire(id), Command::SetBorderPolicy { empire, policy }) => {
@@ -2511,6 +2522,9 @@ impl crate::events::Host for EventHost<'_> {
     }
 }
 
+/// The highest war footing, holy war (`EconSettingMods` has five rows).
+const MAX_WAR_FOOTING: u8 = 4;
+
 /// An empire's slot-47 modifiers ([`crate::government::empire_modifiers`]).
 fn government_effects(
     rules: &crate::homeworld::RaceRules,
@@ -2523,6 +2537,7 @@ fn government_effects(
         &rules.government,
         info.race.species,
         e.government,
+        e.war_footing,
         e.oppression,
         e.controller == Controller::Ai,
         rules.difficulty,

@@ -21,6 +21,7 @@ pub fn orders(state: &GameState, empire: EmpireId) -> Vec<Command> {
     planets(state, empire, &mut rng, &mut out);
     border_policies(state, empire, &mut rng, &mut out);
     redesign(state, empire, &mut out);
+    out.extend(crate::military_ai::war_footing(state, empire));
     settle(state, empire, &mut rng, &mut out);
     scout(state, empire, &mut rng, &mut out);
     ships(state, empire, &mut rng, &mut out);
@@ -331,8 +332,9 @@ fn ships(state: &GameState, empire: EmpireId, rng: &mut GameRng, out: &mut Vec<C
     let picks: usize = colonies.iter().map(|(_, p)| 3 - p.ship_queue.len()).sum();
     let mut items = Vec::new();
     for _ in 0..picks {
-        // The war footing (empire `+0x14c`) is not ported: peace.
-        match building::next_item(b, &mut c, 0, designs, max_hull, &mix, &knows, rng) {
+        // The level is the war footing (empire `+0x14c`).
+        let level = usize::from(e.war_footing);
+        match building::next_item(b, &mut c, level, designs, max_hull, &mix, &knows, rng) {
             Some(i) => items.push(i),
             None => break,
         }

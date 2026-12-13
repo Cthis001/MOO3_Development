@@ -3252,6 +3252,7 @@ fn real_computer_empires_attack() {
     let (mut formed, mut sent, mut transports) = (0, 0, 0);
     let (mut landed, mut bombarded) = (0, 0);
     let (mut garrisons, mut breakups) = (0, 0);
+    let mut footings = Vec::new();
     for turn in 0..60 {
         // They are all at war from turn 20 (pass 69 sends no
         // declarations of war yet).
@@ -3288,6 +3289,7 @@ fn real_computer_empires_attack() {
                 Command::LandTroops { .. } => landed += 1,
                 Command::GarrisonTroops { .. } => garrisons += 1,
                 Command::BreakUpForce { .. } => breakups += 1,
+                Command::SetWarFooting { level } => footings.push(*level),
                 Command::Bombard { .. } => bombarded += 1,
                 _ => {}
             }
@@ -3308,6 +3310,11 @@ fn real_computer_empires_attack() {
         "no troops landed or planets bombarded"
     );
     assert!(garrisons > 0, "no planets garrisoned");
+    // Every computer empire starts at peace through strength (1); at war
+    // with total war fronts, some go further.
+    eprintln!("war footings set: {footings:?}");
+    assert!(footings.contains(&1));
+    assert!(footings.iter().any(|&l| l > 1), "no empire went on a war footing");
 }
 
 #[test]
