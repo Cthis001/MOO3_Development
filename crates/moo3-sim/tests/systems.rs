@@ -133,7 +133,7 @@ fn golden_systems() {
     assert_eq!(h, GOLDEN, "generation changed: {h:#x}");
 }
 
-const GOLDEN: u64 = 0x4512_f37e_18d5_54d3;
+const GOLDEN: u64 = 0x0a3d_326f_9141_bf93;
 
 /// On the shipped tables, when `MOO3_INSTALL_DIR` points at an install:
 /// every roll lands on a table entry and the spread looks like the game's.
@@ -3976,5 +3976,64 @@ fn real_empires_get_government_and_difficulty_modifiers() {
         );
     } else {
         assert!(computer.government_effects.len() >= hard);
+    }
+}
+
+#[test]
+fn real_homeworlds_start_with_buildings() {
+    use moo3_sim::modifiers::Tag;
+    use moo3_sim::{Controller, EmpireSetup, GalaxyConfig, GameState, RaceRules};
+    let Some(install) = moo3_data::Install::from_env() else {
+        eprintln!("skipped: set MOO3_INSTALL_DIR to a Master of Orion 3 install to run");
+        return;
+    };
+    let g = install.unwrap().rules().unwrap().game_rules().unwrap();
+    let config = GalaxyConfig {
+        star_count: 30,
+        systems: Some(std::sync::Arc::new(g.stars.clone())),
+        races: Some(RaceRules::new(&g, 2)),
+        ..GalaxyConfig::default()
+    };
+    let setups: Vec<_> = (0..2)
+        .map(|i| EmpireSetup {
+            name: format!("E{i}"),
+            controller: Controller::Ai,
+            start: moo3_sim::StartPreference::Inner,
+            race: i,
+        })
+        .collect();
+    let s = GameState::with_empires(7, &config, &setups);
+    let homes: Vec<_> = s
+        .galaxy
+        .systems
+        .iter()
+        .flatten()
+        .flat_map(|sys| &sys.planets)
+        .filter(|p| p.owner.is_some())
+        .collect();
+    assert_eq!(homes.len(), 3, "the New Orions' and two players'");
+    let seats = [Tag::new("ImpeSeat"), Tag::new("SystSeat")];
+    for p in homes {
+        let gov = p
+            .body
+            .regions
+            .iter()
+            .flat_map(|r| r.areas.0.iter().zip(&r.area_buildings))
+            .filter(|(k, _)| **k == Some(moo3_sim::economy::AreaKind::Government))
+            .collect::<Vec<_>>();
+        assert!(!gov.is_empty());
+        assert!(gov.iter().any(|(_, b)| b.starts_with(&seats)), "{gov:?}");
+        if p.owner == Some(moo3_core::EmpireId(0)) {
+            // The Elder homeworld: its table's buildings the New Orions'
+            // field levels allow.
+            assert!(p.buildings.len() >= 2, "{:?}", p.buildings);
+        } else {
+            // In the original's map order (the last four letters first).
+            assert_eq!(
+                p.buildings,
+                vec![Tag::new("SWLEMMod"), Tag::new("BscSysMd")]
+            );
+            assert!(p.body.regions.iter().all(|r| r.buildings.is_empty()));
+        }
     }
 }

@@ -69,7 +69,7 @@ fn own_value(a: &moo3_data::rules::tech::TechApplication, tag: &str) -> Option<F
 }
 
 /// The original's map order for an id.
-fn map_key(id: &str) -> [u8; 8] {
+pub(crate) fn map_key(id: &str) -> [u8; 8] {
     let b = id.as_bytes();
     let b = &b[..b.len().min(8)];
     let mut padded = [b' '; 8];
@@ -149,6 +149,11 @@ impl ResearchRules {
                         .filter_map(crate::modifiers::Entry::from_data)
                         .collect()
                 },
+                values: a
+                    .values
+                    .iter()
+                    .filter_map(crate::modifiers::Entry::from_data)
+                    .collect(),
                 cost: own_value(a, "Cost"),
                 min_turns: own_value(a, "MinTurn"),
                 hull_bld: a

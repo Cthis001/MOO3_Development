@@ -36,6 +36,16 @@ impl HomeworldKind {
         }
     }
 
+    /// Its `…HomeWorldBuildings` table.
+    pub fn buildings_table(self) -> &'static str {
+        match self {
+            HomeworldKind::Standard => "StandardHomeWorldBuildings",
+            HomeworldKind::Geodic => "GeodicHomeWorldBuildings",
+            HomeworldKind::Cybernetik => "CybernetikHomeWorldBuildings",
+            HomeworldKind::Elder => "ElderHomeWorldBuildings",
+        }
+    }
+
     pub fn table(self) -> &'static str {
         match self {
             HomeworldKind::Standard => "StandardHomeWorlds",
@@ -88,10 +98,38 @@ pub struct HomeMoon {
     pub regions: Vec<(i64, i64)>,
 }
 
+/// The buildings a homeworld starts with (`…HomeWorldBuildings`), as
+/// technology ids in table order. Empty cells are left out.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct HomeBuildings {
+    /// `Planetary Buildings`: on the planet.
+    pub planet: Vec<String>,
+    /// `Region`: in every region.
+    pub region: Vec<String>,
+    /// In every economy area of a kind, by area code 1 to 8 (farm, mine,
+    /// industry, research, government, military, recreation, spaceport) at
+    /// index `code - 1`.
+    pub areas: [Vec<String>; 8],
+}
+
+/// The area columns of `…HomeWorldBuildings`, by area code - 1.
+const AREA_COLUMNS: [&str; 8] = [
+    "FarmDEA",
+    "MineDEA",
+    "FactoryDEA",
+    "ResearchDEA",
+    "GovernmentDEA",
+    "MilitaryDEA",
+    "RecreationDEA",
+    "Spaceport",
+];
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Homeworlds {
     /// Templates per kind, in table order.
     pub templates: Vec<(HomeworldKind, Vec<HomeworldTemplate>)>,
+    /// Starting buildings per kind.
+    pub buildings: Vec<(HomeworldKind, HomeBuildings)>,
     /// `StandardHomeWorldMoons`, by row position = species family.
     pub moons: Vec<HomeMoon>,
 }
@@ -111,6 +149,14 @@ impl Homeworlds {
         let per = all.len() / 5;
         let start = (difficulty.min(4) * per).min(all.len());
         &all[start..(start + per).min(all.len())]
+    }
+
+    /// The buildings a homeworld of `kind` starts with.
+    pub fn buildings(&self, kind: HomeworldKind) -> Option<&HomeBuildings> {
+        self.buildings
+            .iter()
+            .find(|(k, _)| *k == kind)
+            .map(|(_, b)| b)
     }
 
     pub fn moon(&self, species: i64) -> Option<&HomeMoon> {
@@ -202,5 +248,30 @@ pub fn load(set: &RuleSet) -> Result<Homeworlds> {
             })
         })
         .collect::<Result<_>>()?;
-    Ok(Homeworlds { templates, moons })
+    let buildings = HomeworldKind::ALL
+        .iter()
+        .map(|&kind| {
+            let cx = Ctx::new(set, FILE, kind.buildings_table())?;
+            let mut b = HomeBuildings::default();
+            let push = |list: &mut Vec<String>, row: &Row, column: &str| {
+                let id = cx.str_or_empty(row, column).trim();
+                if !id.is_empty() {
+                    list.push(id.to_owned());
+                }
+            };
+            for row in &cx.table.rows {
+                push(&mut b.planet, row, "Planetary Buildings");
+                push(&mut b.region, row, "Region");
+                for (list, column) in b.areas.iter_mut().zip(AREA_COLUMNS) {
+                    push(list, row, column);
+                }
+            }
+            Ok((kind, b))
+        })
+        .collect::<Result<_>>()?;
+    Ok(Homeworlds {
+        templates,
+        buildings,
+        moons,
+    })
 }

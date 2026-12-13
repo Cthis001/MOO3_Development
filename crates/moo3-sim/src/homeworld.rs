@@ -247,6 +247,7 @@ pub(crate) fn place_homeworlds(
     sheet: &StarSheet,
     systems: &mut [Option<StarSystem>],
     empires: &[(EmpireId, u8, Option<StarId>)],
+    first: Option<&crate::research::Research>,
     seed: u64,
 ) {
     for &(id, choice, home) in empires {
@@ -280,7 +281,58 @@ pub(crate) fn place_homeworlds(
             &mut rng,
         );
         planet.owner = Some(id);
+        if let (Some(b), Some(research)) = (
+            rules
+                .homeworlds
+                .buildings(HomeworldKind::for_species(species)),
+            first,
+        ) {
+            add_home_buildings(&rules.research, research, b, &mut planet);
+        }
         system.place_homeworld(sheet, planet);
+    }
+}
+
+/// The homeworld's starting buildings (`0x40a540`): the table's planet
+/// buildings (kept in the original's map order, each once), its region
+/// buildings in every region, and each area kind's buildings in every area
+/// of that kind. Only buildings whose field levels `research` has are
+/// built; the original checks the first empire's research (record 0, the
+/// New Orions) for every homeworld.
+fn add_home_buildings(
+    rules: &crate::research::ResearchRules,
+    research: &crate::research::Research,
+    table: &moo3_data::rules::homeworld::HomeBuildings,
+    planet: &mut Planet,
+) {
+    use crate::planet_buildings::qualifies;
+    let ok = |id: &String| {
+        let t = Tag::new(id);
+        qualifies(rules, research, t).then_some(t)
+    };
+    let mut on_planet: Vec<(Tag, [u8; 8])> = table
+        .planet
+        .iter()
+        .filter_map(|id| ok(id).map(|t| (t, crate::research::map_key(id))))
+        .collect();
+    on_planet.sort_by_key(|&(_, k)| k);
+    on_planet.dedup_by_key(|&mut (_, k)| k);
+    planet
+        .buildings
+        .extend(on_planet.into_iter().map(|(t, _)| t));
+    for region in &mut planet.body.regions {
+        region.buildings.extend(table.region.iter().filter_map(ok));
+        for slot in 0..3 {
+            let Some(kind) = region.areas.0[slot] else {
+                continue;
+            };
+            let list = usize::from(kind.code())
+                .checked_sub(1)
+                .and_then(|i| table.areas.get(i));
+            if let Some(list) = list {
+                region.area_buildings[slot].extend(list.iter().filter_map(ok));
+            }
+        }
     }
 }
 
@@ -304,6 +356,10 @@ pub(crate) fn grow(
         };
         let mut mods = info.modifiers(effects);
         mods.0.extend_from_slice(&planet.event_effects);
+        for &id in &planet.buildings {
+            mods.0
+                .extend_from_slice(crate::planet_buildings::values(&rules.research, id));
+        }
         let limit = info.limit_with(tables, planet, &mods);
         let class = climate_class(tables, &planet.body, info.habitability);
         let food = crate::economy::food_share(
@@ -388,6 +444,7 @@ pub(crate) fn area_sites(
         mods,
         state_mods: &rules.state_mods,
         conditions: Conditions::default(),
+        research: &rules.research,
     };
     let regions = planet
         .body
@@ -448,6 +505,7 @@ pub(crate) fn colony_regions(
         mods,
         state_mods: &rules.state_mods,
         conditions: Conditions::default(),
+        research: &rules.research,
     };
     let regions = planet
         .body
@@ -553,6 +611,11 @@ pub(crate) fn produce(
         };
         let mut mods = info.modifiers(empire.effects);
         mods.0.extend_from_slice(&planet.event_effects);
+        // The planet's buildings are on its own list (planet slot 48).
+        for &id in &planet.buildings {
+            mods.0
+                .extend_from_slice(crate::planet_buildings::values(&rules.research, id));
+        }
         // Planet slot 45 runs at the start of the turn (empire slot 76),
         // on last turn's figures. The price level is slot 368: the
         // `OverRsch` research achievements, rounded.
@@ -648,6 +711,7 @@ pub(crate) fn produce(
                 tax_rate: total_rate,
                 ..Conditions::default()
             },
+            research: &rules.research,
         };
         planet.economy = crate::economy::planet_ledger(&cx, planet);
         let own = planet_taxes(planet.economy.gross_product, planet.tax_rate, &mods);
@@ -665,4 +729,138 @@ pub(crate) fn produce(
         i.taxes = empire_taxes(g, e.taxes.empire);
     }
     income
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::economy::{AreaKind, Areas};
+    use crate::modifiers::{Combine, Entry};
+    use crate::projects::{AppRule, Requirement};
+    use crate::research::{FieldRule, Research, ResearchRules};
+    use crate::system::{Body, Region};
+    use moo3_data::rules::homeworld::HomeBuildings;
+
+    fn app(id: &str, level: u8, jobs: i64) -> AppRule {
+        AppRule {
+            id: id.into(),
+            keep: false,
+            antaran_x: false,
+            requires: vec![Requirement {
+                field: Some(0),
+                antaran: false,
+                level,
+            }],
+            effects: Vec::new(),
+            cost: None,
+            min_turns: None,
+            hull_bld: 0,
+            class: String::new(),
+            values: vec![Entry {
+                tag: crate::planet_buildings::EMPLOYEE,
+                op: Combine::Set,
+                value: Fixed::from_int(jobs),
+            }],
+        }
+    }
+
+    fn research_rules() -> ResearchRules {
+        let mut applications = vec![
+            app("PlanB", 1, 1),
+            app("PlanA", 1, 2),
+            app("RegA", 1, 0),
+            app("FarmA", 1, 4),
+            app("Later", 5, 8),
+        ];
+        applications.sort_by_key(|a| crate::research::map_key(&a.id));
+        ResearchRules {
+            fields: vec![FieldRule {
+                id: "Const".into(),
+                school: None,
+                multiplier: Fixed::ONE,
+                base: Fixed::ONE,
+            }],
+            applications,
+            ..ResearchRules::default()
+        }
+    }
+
+    fn planet(areas: [Areas; 2]) -> Planet {
+        let region = |areas| Region {
+            terrain: 0,
+            ecosystem: 0,
+            population: Fixed::ZERO,
+            areas,
+            unrest: Fixed::ZERO,
+            unrest_state: 0,
+            buildings: Vec::new(),
+            area_buildings: Default::default(),
+        };
+        let [a, b] = areas;
+        Planet {
+            orbit: 3,
+            variant: 0,
+            body: Body {
+                size: 2,
+                minerals: 0,
+                biodiversity: 0,
+                gravity: 0,
+                atmosphere: 50,
+                temperature: Fixed::ZERO,
+                temperature_index: 0,
+                regions: vec![region(a), region(b)],
+            },
+            year: Fixed::ONE,
+            moons: Vec::new(),
+            owner: None,
+            economy: Default::default(),
+            tax_rate: Fixed::ZERO,
+            budget: Default::default(),
+            outpost: None,
+            improvement_queue: Vec::new(),
+            ship_queue: Vec::new(),
+            troop_queue: Vec::new(),
+            scans: Vec::new(),
+            troops: Vec::new(),
+            event_effects: Vec::new(),
+            buildings: Vec::new(),
+        }
+    }
+
+    #[test]
+    fn homeworlds_get_their_tables_buildings() {
+        let rules = research_rules();
+        let research = Research::new(&rules);
+        let mut table = HomeBuildings {
+            planet: vec![
+                "PlanB".into(),
+                "PlanA".into(),
+                "PlanB".into(),
+                "Later".into(),
+            ],
+            region: vec!["RegA".into(), "Nothing".into()],
+            ..HomeBuildings::default()
+        };
+        table.areas[0] = vec!["FarmA".into(), "Later".into()];
+        let mut p = planet([
+            Areas([Some(AreaKind::Farm), None, Some(AreaKind::Spaceport)]),
+            Areas([Some(AreaKind::Mine), Some(AreaKind::Farm), None]),
+        ]);
+        add_home_buildings(&rules, &research, &table, &mut p);
+        // Map order, each once, and only what the field levels allow.
+        assert_eq!(p.buildings, vec![Tag::new("PlanA"), Tag::new("PlanB")]);
+        for r in &p.body.regions {
+            assert_eq!(r.buildings, vec![Tag::new("RegA")]);
+        }
+        let farm = vec![Tag::new("FarmA")];
+        assert_eq!(p.body.regions[0].area_buildings[0], farm);
+        assert!(p.body.regions[0].area_buildings[2].is_empty());
+        assert!(p.body.regions[1].area_buildings[0].is_empty());
+        assert_eq!(p.body.regions[1].area_buildings[1], farm);
+
+        // Jobs the planet's buildings bring (2 + 1), and a farm's (4).
+        use crate::planet_buildings::jobs;
+        assert_eq!(jobs(&rules, &p.buildings), Fixed::from_int(3));
+        assert_eq!(jobs(&rules, &farm), Fixed::from_int(4));
+    }
 }

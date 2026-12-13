@@ -155,9 +155,10 @@ All are `capacity × efficiency`, added to the ledger:
   spaceport (`0x669720`). A spaceport takes the third slot; anything else
   the first free of the other two. Code 0 does nothing; code 9 makes no
   area. A government area (code 5) also gets the `ImpeSeat` and `SystSeat`
-  buildings (buildings are not ported).
+  buildings (ported in pass 91).
 - **Jobs** per area (area slot 32, `0x669880`): `PopulationReq` row 0 for
-  its type plus `Employee` modifiers from its buildings, worked out once.
+  its type plus `Employee` values from its buildings, worked out once
+  (ported in pass 91).
 - **Farm reach**: the farm check compares the race's climate class for
   the planet (planet sub-object slot 23) with `4 + BioHRing` add.
 - **Fertility level** (region slot 7) is the growth step's
@@ -458,6 +459,72 @@ needed`, so food that arrives in the first pass feeds people.
 economy step, for every empire. Not ported: blockades (the port has none)
 and the territory's second list (`+0x58`). Growth's food share now reads
 the shortage.
+
+## Buildings (pass 91)
+
+A building is a technology placed on a planet, in a region or in one
+economy area. `tBuildingBase` (constructor `0x6641d0`, vtable `0x92504c`,
+0x28 bytes) keeps the technology's id at `+0x08`/`+0x0c`, a copy of the
+technology's `Tag_Values` at `+0x14`/`+0x18`, flags at `+0x1c` (destroyed),
+`+0x1d` (working, 1 when made) and `+0x1e`, and a value at `+0x20` (2 when
+made; slot 12 sets it, slot 13 reads it). Slot 1 adds the values of one
+tag to a list, slot 2 adds all of them, slot 3 returns the id, slot 4 the
+seat kind (`SystSeat` 1, `ImpeSeat` 2).
+
+**Where they live.**
+
+| Kind | List | Added by |
+|---|---|---|
+| Planet | colony `+0xb8`/`+0xbc` | planet slot `0x394` (`0x40a740`) |
+| Region | region `+0x5c`/`+0x60` | region slot `0x94` (slot `0xd0` checks for one already there) |
+| Area | area `+0x14`/`+0x18` | area slot 2 (`0x4067e0`; the government area's `0x66b6d0` also tells the empire) |
+
+Which list a new building goes to comes from the technology's sort tags
+(`0x6515f0`): a `DEA…` tag names an area kind (`0x667940`: `DEABioHa` 1,
+` DEAMine` 2, `DEAManuf` 3, `DEAResea` 4, `DEAGover` 5, `DEAMilit` 6,
+`DEARecre` 7, `DEASpace` 8; `0x64f7d0` picks the area), `Region` a region
+(`0x64f6c0`, which also checks `MinRgPop`), `Planet` the planet. Region
+slot 65 (`0x6c12c0`) removes destroyed region buildings and areas.
+
+**What they do.**
+
+- Planet slot 49 (`0x699c70`) clears the planet's own modifier list
+  (`+0x50`) each turn; slot 48 (`0x699bb0`) adds the tax unrest, then
+  every planet building that is not destroyed (all of its values), then
+  runs each region's slot `0x158` (`0x6c0000`, the area hooks: the
+  government area's infrastructure). Every planet and region lookup reads
+  this list (planet slot 46, `0x6a1f20`), so a planet building's values
+  reach the whole planet.
+- An area lookup (`0x667cb0`) asks the area's own buildings for the tag
+  first (only working ones unless told otherwise), then the region's
+  list. So an area building changes only its own area.
+- **Jobs.** Planet jobs (`0x698770`) are the `Employee` values on the
+  planet's own list plus each region's (`0x6bf8a0`: its own list, then
+  its areas). An area's jobs (`0x669880`) are `PopulationReq` for its type
+  plus its buildings' `Employee` values. `0x4181f0` adds the `=` (and
+  `?`) entries of a tag, so `Employee=0.125` is 0.125 jobs.
+- Region buildings add their `Cost` to the region's value in the AI's
+  region score (region slot 88, `0x6bd690`). Where else their values go is
+  not found yet.
+
+**Homeworlds.** `0x4062d0` puts each region's starting areas in place; a
+government area (code 5) also gets an `ImpeSeat` (on a capital) and a
+`SystSeat`, when the last area the region has is that government area.
+Then `0x40a540` builds the `…HomeWorldBuildings` table of the species'
+kind (Standard, Geodic, Cybernetik, Elder): the `Planetary Buildings`
+column on the planet (a map, so in map order and each once), the `Region`
+column in every region, and each area column in every area of that kind.
+Each is checked with `0x6645e0`, which looks up the technology and needs
+every field it names at its level; it reads research record 0, the New
+Orions', for every homeworld. Standard homeworlds get `BscSysMd` and
+`SWLEMMod` (`Employee=0.125` each).
+
+**Ported** in `crates/moo3-sim/src/planet_buildings.rs`: the building
+lists on planets, regions and areas, homeworld buildings with the seats,
+planet buildings' values on the planet's modifier list, area buildings'
+values in their area's output, and building jobs. Not ported: ordering
+and finishing buildings (queue 0, the cost in `0x664a70`), destroying
+them, region buildings' effects, the working flag.
 
 ## Still open
 

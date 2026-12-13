@@ -307,7 +307,14 @@ impl GameState {
         galaxy.antaran_x = starts.antaran_x;
         if let (Some(races), Some(sheet)) = (&config.races, &config.systems) {
             let homes: Vec<_> = empires.iter().map(|e| (e.id, e.race, e.home)).collect();
-            crate::homeworld::place_homeworlds(races, sheet, &mut galaxy.systems, &homes, seed);
+            crate::homeworld::place_homeworlds(
+                races,
+                sheet,
+                &mut galaxy.systems,
+                &homes,
+                empires.first().map(|e| &e.tech),
+                seed,
+            );
         }
         let mut fleets = crate::fleet::Fleets {
             combat_timer: config.combat_timer,

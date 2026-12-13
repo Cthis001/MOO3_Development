@@ -60,6 +60,9 @@ pub struct AppRule {
     /// Its row's class in `ApplicationsClasses` (`Type`, such as
     /// `ShWepSys`).
     pub class: String,
+    /// All of its own `Tag_Values`: what a building of it puts on the list
+    /// it is placed on (`tBuildingBase` slot 2).
+    pub values: Vec<crate::modifiers::Entry>,
 }
 
 /// Add a known technology's effects to the empire's (`0x55ec90`). An `=`
@@ -781,6 +784,7 @@ mod tests {
                     min_turns: None,
                     hull_bld: 0,
                     class: String::new(),
+                    values: Vec::new(),
                 },
                 AppRule {
                     id: "Next".into(),
@@ -792,6 +796,7 @@ mod tests {
                     min_turns: None,
                     hull_bld: 0,
                     class: String::new(),
+                    values: Vec::new(),
                 },
                 AppRule {
                     id: "Far".into(),
@@ -803,6 +808,7 @@ mod tests {
                     min_turns: None,
                     hull_bld: 0,
                     class: String::new(),
+                    values: Vec::new(),
                 },
             ],
             tables: ResearchTables {

@@ -84,6 +84,15 @@ fn typed_rules() {
         hw.for_difficulty(HomeworldKind::Elder, 4)[0].tech,
         Some((10, 20))
     );
+    let b = hw.buildings(HomeworldKind::Standard).unwrap();
+    assert_eq!(b.planet, vec!["PlanBldA", "PlanBldB"]);
+    assert!(b.region.is_empty());
+    let b = hw.buildings(HomeworldKind::Elder).unwrap();
+    assert_eq!(b.planet, vec!["PlanBldA"], "empty cells are left out");
+    assert_eq!(b.region, vec!["RegBldA", "RegBldB"]);
+    assert_eq!(b.areas[0], vec!["FarmBldA"]);
+    assert_eq!(b.areas[3], vec!["LabBldA"]);
+    assert_eq!(b.areas[4], vec!["GovBldA"]);
     assert_eq!(hw.moon(3).unwrap().temperature, 33);
     assert_eq!(hw.moon(3).unwrap().regions, vec![(1, 1), (2, 0)]);
 

@@ -59,3 +59,27 @@ Species17	1	2	1	2	2	25	47	1	1	2	0
 Species18	1	2	1	2	2	25	48	1	1	2	0
 Species19	1	2	1	2	2	25	49	1	1	2	0
 TableEnd
+TableStart	ElderHomeWorldBuildings
+ColumnHeadingsStart	Planetary Buildings	Application_Class	Region	FarmDEA	MineDEA	FactoryDEA	ResearchDEA	GovernmentDEA	MilitaryDEA	RecreationDEA	Spaceport
+RowHeadingsStart
+Building 1	PlanBldA	PlanEcon	RegBldA	FarmBldA			LabBldA	GovBldA			
+Building 2			RegBldB								
+TableEnd
+TableStart	GeodicHomeWorldBuildings
+ColumnHeadingsStart	Planetary Buildings	Application_Class	Region	FarmDEA	MineDEA	FactoryDEA	ResearchDEA	GovernmentDEA	MilitaryDEA	RecreationDEA	Spaceport
+RowHeadingsStart
+Building 1	PlanBldA	PlanSecu									
+Building 2	PlanBldB	PlanSecu									
+TableEnd
+TableStart	CybernetikHomeWorldBuildings
+ColumnHeadingsStart	Planetary Buildings	Application_Class	Region	FarmDEA	MineDEA	FactoryDEA	ResearchDEA	GovernmentDEA	MilitaryDEA	RecreationDEA	Spaceport
+RowHeadingsStart
+Building 1	PlanBldA	PlanSecu									
+Building 2	PlanBldB	PlanSecu									
+TableEnd
+TableStart	StandardHomeWorldBuildings
+ColumnHeadingsStart	Planetary Buildings	Application_Class	Region	FarmDEA	MineDEA	FactoryDEA	ResearchDEA	GovernmentDEA	MilitaryDEA	RecreationDEA	Spaceport
+RowHeadingsStart
+Building 1	PlanBldA	PlanSecu									
+Building 2	PlanBldB	PlanSecu									
+TableEnd

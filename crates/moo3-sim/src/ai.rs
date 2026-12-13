@@ -744,7 +744,8 @@ fn governor_pick(
     use crate::governor::{self, Candidate, PlanetFacts, Supply};
     use crate::modifiers::Tag;
     let sites = crate::homeworld::area_sites(rules, info, mods, planet);
-    let (population, jobs, _) = crate::economy::planet_staffing(&rules.dea, planet);
+    let (population, jobs, _) =
+        crate::economy::planet_staffing(&rules.dea, &rules.research, planet);
     let l = &planet.economy;
     let mut f = PlanetFacts {
         population,

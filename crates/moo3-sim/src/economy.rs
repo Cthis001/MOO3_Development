@@ -347,10 +347,30 @@ pub struct Context<'a> {
     /// (`UnrestEffects`, added by `0x686580`); empty for none.
     pub state_mods: &'a [Modifiers],
     pub conditions: Conditions,
+    /// The technologies, for what buildings do.
+    pub research: &'a crate::research::ResearchRules,
 }
 
-/// Jobs an area offers: `PopulationReq` row 0 for its type (area slot 32,
-/// `0x669880`); building `Employee` modifiers are not ported.
+impl Context<'_> {
+    /// The context for one economy area: its buildings' values come first
+    /// on the list (`0x667cb0` asks them before the region).
+    fn for_area(&self, region: &Region, slot: usize) -> Option<Modifiers> {
+        let b = region.area_buildings.get(slot)?;
+        if b.is_empty() {
+            return None;
+        }
+        let mut m = Modifiers(Vec::new());
+        for &id in b {
+            m.0.extend_from_slice(crate::planet_buildings::values(self.research, id));
+        }
+        m.0.extend_from_slice(&self.mods.0);
+        Some(m)
+    }
+}
+
+/// Jobs an area offers before its buildings: `PopulationReq` row 0 for
+/// its type (area slot 32, `0x669880`, which adds its buildings'
+/// `Employee` values; see [`planet_staffing`]).
 pub fn jobs(dea: &DeaTables, kind: AreaKind) -> Fixed {
     kind.column()
         .map_or(Fixed::ZERO, |c| dea.population_req[c][0])
@@ -644,9 +664,13 @@ fn region_industry(
     let m = cx.mods;
     let saved = l.industry;
     l.industry = Fixed::ZERO;
-    for kind in region.areas.iter() {
-        if kind == AreaKind::Industry {
-            industry_apply(&industry_area(cx, staffing, planet), l);
+    for (slot, kind) in region.areas.0.iter().enumerate() {
+        if *kind == Some(AreaKind::Industry) {
+            let a = match cx.for_area(region, slot) {
+                Some(m) => industry_area(&Context { mods: &m, ..*cx }, staffing, planet),
+                None => industry_area(cx, staffing, planet),
+            };
+            industry_apply(&a, l);
         }
     }
     l.industry += (cx.base.cement_per_pop + m.add(tags::CEMENT_PER_POP))
@@ -717,8 +741,19 @@ pub fn region_ledger(
         mineral_food_needed: p * cx.species.mineral_food,
         ..Ledger::default()
     };
-    for kind in region.areas.iter() {
-        area_output(cx, kind, staffing, planet, region, &mut l);
+    for (slot, kind) in region.areas.0.iter().enumerate() {
+        let Some(kind) = *kind else { continue };
+        match cx.for_area(region, slot) {
+            Some(m) => area_output(
+                &Context { mods: &m, ..*cx },
+                kind,
+                staffing,
+                planet,
+                region,
+                &mut l,
+            ),
+            None => area_output(cx, kind, staffing, planet, region, &mut l),
+        }
     }
     l.minerals += (cx.base.mineral_per_pop + m.add(tags::MINERALS_PER_POP))
         * p
@@ -791,22 +826,33 @@ pub fn food_share(ledger: &Ledger, bio_weight: Fixed, mineral_weight: Fixed) -> 
         .unwrap_or(Fixed::ONE)
 }
 
-/// The planet's population, jobs and staffing.
-pub fn planet_staffing(dea: &DeaTables, planet: &Planet) -> (Fixed, Fixed, Fixed) {
+/// The planet's population, jobs and staffing. Jobs (planet slot 135,
+/// `0x698770`) are the planet's buildings' `Employee` values plus each
+/// area's jobs with its buildings' (`0x669880`).
+pub fn planet_staffing(
+    dea: &DeaTables,
+    research: &crate::research::ResearchRules,
+    planet: &Planet,
+) -> (Fixed, Fixed, Fixed) {
+    use crate::planet_buildings::jobs as building_jobs;
     let regions = &planet.body.regions;
     let people = regions.iter().fold(Fixed::ZERO, |a, r| a + r.population);
-    let jobs = regions
-        .iter()
-        .flat_map(|r| r.areas.iter())
-        .fold(Fixed::ZERO, |a, k| a + jobs(dea, k));
-    (people, jobs, staffing(people, jobs))
+    let mut total = building_jobs(research, &planet.buildings);
+    for r in regions {
+        for (slot, kind) in r.areas.0.iter().enumerate() {
+            if let Some(kind) = *kind {
+                total += jobs(dea, kind) + building_jobs(research, &r.area_buildings[slot]);
+            }
+        }
+    }
+    (people, total, staffing(people, total))
 }
 
 /// One turn of a planet's economy, in the original's order: every
 /// region's output (planet slot 21), the food balance, industry (planet
 /// slot 42), then the gross product (planet slot 22).
 pub fn planet_ledger(cx: &Context<'_>, planet: &Planet) -> Ledger {
-    let (people, jobs, s) = planet_staffing(cx.dea, planet);
+    let (people, jobs, s) = planet_staffing(cx.dea, cx.research, planet);
     let mut l = Ledger::default();
     let mut region_mods = Vec::with_capacity(planet.body.regions.len());
     for region in &planet.body.regions {
