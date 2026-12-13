@@ -4747,6 +4747,106 @@ fn real_government_change_unrest_lasts_five_turns() {
     assert_eq!(extra, vec![f(30), f(25), f(20), f(15), f(8), f(0)]);
 }
 
+/// The budget tab's sliders (order 60): a share fixes the item's cost
+/// from what the empire can spend, the cost comes off the treasury each
+/// turn, and additional research buys research points.
+#[test]
+fn real_budget_items() {
+    use moo3_sim::{
+        Command, CommandBuffer, Controller, EmpireSetup, GalaxyConfig, GameState, Issuer, RaceRules,
+    };
+    let Some(install) = moo3_data::Install::from_env() else {
+        return;
+    };
+    let install = install.unwrap();
+    let g = install.rules().unwrap().game_rules().unwrap();
+    // `MoneyTransferInefficiency`: four items, each a share below 1.
+    assert_eq!(g.government.transfer_loss.len(), 4);
+    assert!(g
+        .government
+        .transfer_loss
+        .iter()
+        .all(|&l| l > Fixed::ZERO && l < Fixed::ONE));
+    let config = GalaxyConfig {
+        star_count: 30,
+        systems: Some(std::sync::Arc::new(g.stars.clone())),
+        races: Some(RaceRules::new(&g, 2)),
+        ..GalaxyConfig::default()
+    };
+    let setups: Vec<_> = [Controller::Human, Controller::Ai]
+        .into_iter()
+        .enumerate()
+        .map(|(i, controller)| EmpireSetup {
+            name: format!("E{i}"),
+            controller,
+            start: Default::default(),
+            race: 0,
+        })
+        .collect();
+    let mut s = GameState::with_empires(3, &config, &setups);
+    for _ in 0..3 {
+        s.advance(&[]);
+    }
+    let human = s
+        .empires
+        .iter()
+        .position(|e| e.controller == Controller::Human)
+        .unwrap();
+    let me = s.empires[human].id;
+    assert_eq!(
+        s.empires[human].budget_shares,
+        moo3_sim::empire::START_SHARES
+    );
+    assert_eq!(s.empires[human].budget_items, [0; 4]);
+    let e = &s.empires[human];
+    let gross: i64 = s
+        .galaxy
+        .systems
+        .iter()
+        .flatten()
+        .flat_map(|x| &x.planets)
+        .filter(|p| p.owner == Some(me))
+        .map(|p| p.economy.gross_product)
+        .sum();
+    let intelligence = s.spies.office(me).map_or(0, |o| o.budget);
+    let available =
+        moo3_sim::empire::budget_available(e.ledger.taxes, gross, e.treasury, intelligence);
+    assert!(available > 0, "{available}");
+    let order = |commands| CommandBuffer {
+        issuer: Issuer::Empire(me),
+        turn: s.turn,
+        commands,
+    };
+    let o = order(vec![
+        Command::SetBudgetShare {
+            item: 2,
+            share: 400,
+        },
+        Command::SetBudgetShare { item: 4, share: 1 },
+        Command::SetBudgetShare {
+            item: 1,
+            share: 1001,
+        },
+    ]);
+    let mut without = s.clone();
+    without.advance(&[]);
+    let r = s.advance(&[o]);
+    let mine = r
+        .rejected
+        .iter()
+        .filter(|x| x.issuer == Issuer::Empire(me))
+        .count();
+    assert_eq!(mine, 2, "{:?}", r.rejected);
+    let e = &s.empires[human];
+    let cost = moo3_sim::empire::budget_amount(400, available);
+    assert!(cost > 0);
+    assert_eq!(e.budget_shares[2], 400);
+    assert_eq!(e.budget_items, [0, 0, cost, 0]);
+    // The cost is paid; everything else that turn is the same.
+    assert_eq!(e.treasury, without.empires[human].treasury - cost);
+    assert!(e.research > without.empires[human].research);
+}
+
 /// When an empire loses its capital, the capital check at the end of the
 /// turn makes another of its planets the capital.
 #[test]

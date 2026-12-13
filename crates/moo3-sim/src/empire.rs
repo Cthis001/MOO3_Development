@@ -94,6 +94,14 @@ pub struct Empire {
     /// [`SPENDING`], [`BALANCED`] (every empire starts here, `0x671c10`)
     /// or [`SAVINGS`].
     pub spending_policy: u8,
+    /// The budget tab's four spending sliders (empire `+0xe0 + 4n`, order
+    /// 60), in thousandths of what the empire can spend: [`GRANTS`],
+    /// [`MILITARY_GRANTS`], [`ADDITIONAL_RESEARCH`] and [`UNREST`]. They
+    /// start at [`START_SHARES`].
+    pub budget_shares: [u16; BUDGET_ITEMS],
+    /// What each costs a turn (budget items 0 to 3, `+0xb8 + 4n`), fixed
+    /// when its share is set ([`budget_amount`]).
+    pub budget_items: [i64; BUDGET_ITEMS],
     /// Turns since its government changed (`+0x94`), counted at the
     /// start of each of its turns; 5 at the start of the game, so no
     /// `GovChange` unrest.
@@ -147,6 +155,40 @@ pub const SPENDING: u8 = 0;
 pub const BALANCED: u8 = 1;
 pub const SAVINGS: u8 = 2;
 
+/// The budget's big items that have sliders (the original keeps ten:
+/// 4 to 9 are other costs, intelligence is 8).
+pub const BUDGET_ITEMS: usize = 4;
+/// Grants to planets: shown, but paid only by computer empires
+/// (`0x65d830`, not ported).
+pub const GRANTS: usize = 0;
+/// Military grants: paid each turn; computer empires spend them
+/// (`0x633990`, not ported).
+pub const MILITARY_GRANTS: usize = 1;
+/// Additional research: paid each turn, and buys research points.
+pub const ADDITIONAL_RESEARCH: usize = 2;
+/// Unrest: buys the planets' unrest down ([`crate::budget::unrest`]).
+pub const UNREST: usize = 3;
+/// The shares a new empire starts with (`0x6714a0`); what they cost is
+/// worked out then, when there is nothing to spend, so 0.
+pub const START_SHARES: [u16; BUDGET_ITEMS] = [100, 50, 50, 0];
+
+/// What a share (thousandths) of `available` comes to (`0x677bd0`):
+/// truncated, 0 when either is not above 0.
+pub fn budget_amount(share: u16, available: i64) -> i64 {
+    if share == 0 || available < 1 {
+        return 0;
+    }
+    i64::from(share) * available / 1000
+}
+
+/// What the empire can put into the four items (slot 349, `0x677d10`):
+/// its taxes, at most twice its gross product plus the treasury, plus
+/// the treasury, less budget items 4 to 9 (only intelligence, item 8, is
+/// in the port).
+pub fn budget_available(taxes: i64, gross_product: i64, treasury: i64, other_items: i64) -> i64 {
+    taxes.min(2 * gross_product + treasury) + treasury - other_items
+}
+
 /// What the finance screen's ledger reads from the empire (`0x420b50`,
 /// `0x420c40`) that the port keeps nowhere else.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -189,6 +231,12 @@ impl StableHash for Empire {
         h.i64(self.oppression);
         h.u8(self.war_footing);
         h.u8(self.spending_policy);
+        for s in self.budget_shares {
+            h.u32(u32::from(s));
+        }
+        for a in self.budget_items {
+            h.i64(a);
+        }
         h.u32(self.government_turns);
         match self.capital {
             Some(o) => {

@@ -183,8 +183,55 @@ and the spending policy (slot 162, settings 0 and 1: `+0x14c`,
 
 The port has the orders: `SetWarFooting`, `SetSpendingPolicy` (the
 planets' spending target in `spending_ai`, see `planet-governor.md`),
-`SetEmpireTax` and `SetSystemTax`. Order 60 and the budget items' effects
-are not ported yet.
+`SetEmpireTax`, `SetSystemTax` and `SetBudgetShare` (order 60).
+
+### The four budget items (order 60)
+
+Order 60 calls empire slot 280 (`0x677af0`) with the item, the share and
+1: it keeps the share at `+0xe0 + 4n` and sets the item's cost (budget
+item `n`, `+0xb8 + 4n`, slot 279) to `0x677bd0`: `share x available /
+1000`, truncated, 0 when either is not above 0. What is available is slot
+349 (`0x677d10`): `min(taxes (+0x30), 2 x gross product (+0x34) +
+treasury) + treasury`, less budget items 4 to 9. The cost stays as it was
+set until the share is set again. A new empire's shares are 100, 50, 50
+and 0 (`0x6714a0`), set when there is nothing to spend, so they cost 0.
+Computer empires set theirs through `0x61e5a0` (not ported, so theirs stay
+at 0).
+
+The empire's update after the orders (slot 78) pays item 2 (additional
+research) and item 1 (military grants) out of the treasury with the
+others. Item 0 (grants to planets) is paid only by computer empires, which
+hand it out (`0x65d830`); a person's is shown on the ledger and never
+paid. Computer empires also spend item 1 (`0x633990`).
+
+* **Additional research** (`0x6775c0`, from slot 77): the money buys
+  research points in the planets' price tiers (`OverDriveRsch` at the
+  empire's `OverRsch` level, `0x677440`), on top of what the planets
+  bought: tier `t` has room for the planets' research capacity (empire
+  `+0x118`, the sum of colony `+0x100`) less what they bought in it
+  (`+0x11c + 4t`, the sum of colony `+0x1b0 + 4t`, which `0x6a1490`
+  fills); the last tier has no limit. The points are added to the
+  empire's research (`+0x110`) before the empire's research share is
+  taken off.
+* **Unrest** (`0x679ae0`, at the end of slot 78): first
+  `MoneyTransferInefficiency` (5%, rounded up) is lost. Each planet with
+  unrest (the highest of its regions', at most 100) costs `unrest x
+  gross product / 100`, rounded up. Planets at 50 or more come first,
+  then 20 or more, then the rest; a group that fits is paid in full,
+  otherwise the money is shared by cost. Each planet gets an
+  `MdUnrest-` entry of what it got times 100 over its gross product on
+  its own modifier list (planet `+0x50`). But that list is cleared at the
+  start of aging (empire slot 49, planet slot 49) before any region
+  reads it, so **the unrest item buys nothing**: it only costs the money
+  spent and the loss. The port takes the money (`moo3_sim::budget`) and
+  leaves unrest alone.
+
+On screen the four sliders show each item's share (the thumb) and cost,
+and the total. A click on a bar sets the share to the nearest 1%, and
+the arrows step 1%. The original gives the other sliders' shares up,
+first to last, when the four pass 1000 (`0x422a30`); the port caps the
+slider being moved instead. The unrest slider's cost marks are not
+drawn.
 
 The finance screen's BUDGET and LEDGER buttons are `SMRTAPTR` hooks whose
 seventh field names the layout they open (`BudgetBigItems`,
@@ -200,7 +247,7 @@ draws its picture's frames at each `SMVALBTN` button, in name order: the
 picture is four frames high, off then on. A spinner button (`SPCBKI32`:
 picture, then the step, -1 or 1) is four frames too (normal, lit,
 pressed, greyed). The port sends each choice as it is made instead of on
-close; the sliders show 0 until order 60 is in the sim.
+close.
 
 Text font numbers (field 8 of a text hook) index the font file list at
 the top of `fonts.txt`, from 0: condensed, bold condensed, bold extended,

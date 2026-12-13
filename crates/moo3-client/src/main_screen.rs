@@ -711,7 +711,21 @@ pub fn ledger(state: &GameState, empire: EmpireId) -> ([i64; 7], [i64; 9]) {
     };
     let tribute = (-e.trade_income).max(0);
     let interest = (-l.debt_interest).max(0);
-    (income, [0, 0, spies, 0, 0, 0, tribute, 0, interest])
+    // The budget tab's items: military grants (1), additional research
+    // (2), grants to planets (0) and unrest (3).
+    let item = |i: usize| e.budget_items[i];
+    let expenses = [
+        0,
+        item(moo3_sim::empire::MILITARY_GRANTS),
+        spies,
+        item(moo3_sim::empire::ADDITIONAL_RESEARCH),
+        item(moo3_sim::empire::GRANTS),
+        item(moo3_sim::empire::UNREST),
+        tribute,
+        0,
+        interest,
+    ];
+    (income, expenses)
 }
 
 /// One side of the ledger: a row a line, then the total. A line below 0
@@ -1335,6 +1349,69 @@ pub const SLIDER_ROW: f32 = 36.0;
 /// panel has no row for it.
 pub const TAX_ROWS: [(f32, i64, bool); 2] = [(25.0, 200, false), (60.0, 300, true)];
 
+/// The budget item each slider row sets, top to bottom (`0x421230`):
+/// additional research, military grants, unrest, grants to planets.
+pub const SLIDER_ITEMS: [usize; 4] = [2, 1, 3, 0];
+/// A slider bar's place in its row (`budSlidR`), its width, and the
+/// arrows either side of it (10 wide).
+pub const SLIDER_BAR: [f32; 2] = [17.0, 16.0];
+pub const SLIDER_WIDTH: f32 = 243.0;
+
+/// The budget items' shares and costs as the player last queued them:
+/// a queued share's cost is worked out from what the empire can spend
+/// now, as the order will be.
+pub fn budget_items(
+    state: &GameState,
+    e: &moo3_sim::Empire,
+    queued: &[Command],
+) -> ([u16; 4], [i64; 4]) {
+    let mut shares = e.budget_shares;
+    let mut items = e.budget_items;
+    let available = state.budget_available(e.id).unwrap_or(0);
+    for c in queued {
+        if let Command::SetBudgetShare { item, share } = c {
+            if let Some(i) = Some(usize::from(*item)).filter(|i| *i < 4) {
+                shares[i] = *share;
+                items[i] = moo3_sim::empire::budget_amount(*share, available);
+            }
+        }
+    }
+    (shares, items)
+}
+
+/// The order for a click on slider row `row` at `x` along its bar (0 to
+/// [`SLIDER_WIDTH`]), or on an arrow (`step` of -1 or 1, a 1% step). The
+/// share goes to the nearest 1%. The original gives the other sliders'
+/// shares up, first to last, when the four pass 1000 (`0x422a30`); the
+/// port caps the one being moved instead.
+pub fn slider_click(
+    row: usize,
+    at: Result<f32, i8>,
+    state: &GameState,
+    player: Option<EmpireId>,
+    queued: &[Command],
+) -> Option<Command> {
+    let e = shown_empire(state, player).and_then(|id| state.empire(id))?;
+    let item = *SLIDER_ITEMS.get(row)?;
+    let (shares, _) = budget_items(state, e, queued);
+    let now = i64::from(shares[item]);
+    let wanted = match at {
+        Ok(x) => ((f64::from(x) / f64::from(SLIDER_WIDTH) * 100.0).round() as i64) * 10,
+        Err(step) => now + i64::from(step) * 10,
+    };
+    let others: i64 = shares
+        .iter()
+        .enumerate()
+        .filter(|(i, _)| *i != item)
+        .map(|(_, s)| i64::from(*s))
+        .sum();
+    let share = wanted.clamp(0, (1000 - others).max(0));
+    Some(Command::SetBudgetShare {
+        item: u8::try_from(item).ok()?,
+        share: u16::try_from(share).ok()?,
+    })
+}
+
 /// The war footing, spending policy and the system and empire tax rates
 /// (thousandths) the player last queued, or the empire's.
 pub fn budget_settings(e: &moo3_sim::Empire, queued: &[Command]) -> (u8, u8, [i64; 2]) {
@@ -1460,8 +1537,11 @@ pub fn budget_tab(
     };
     v.texts
         .insert("budOptIR/@6,5".into(), words.unwrap_or_default());
-    v.values
-        .insert("TOTAL SPENT:  %value% AU".into(), "0".into());
+    let (shares, items) = budget_items(state, e, queued);
+    v.values.insert(
+        "TOTAL SPENT:  %value% AU".into(),
+        items.iter().sum::<i64>().to_string(),
+    );
     // The first slider row is the layout's own; three copies go under it.
     let names = strings.and_then(|s| s.list("BFSLI"));
     let row = |i: usize| {
@@ -1469,10 +1549,13 @@ pub fn budget_tab(
         if let Some(n) = names.and_then(|l| l.get(i)) {
             r.texts.insert("budSlidR/@7,0".into(), n.clone());
         }
-        r.values.insert("%value% AU".into(), "0".into());
-        // The thumb at a share of 0, the left end; the unrest slider's
-        // cost marks need the unrest costs, not in the sim.
-        r.shift.insert("@104,0".into(), [-104.0 - 7.5, 0.0]);
+        let item = SLIDER_ITEMS[i];
+        r.values
+            .insert("%value% AU".into(), items[item].to_string());
+        // The thumb centred on the share; the unrest slider's cost marks
+        // (`0x679950`) are not drawn.
+        let x = f32::from(shares[item]) / 1000.0 * SLIDER_WIDTH;
+        r.shift.insert("@104,0".into(), [x - 104.0 - 7.5, 0.0]);
         for m in ["LowUnrsR", "MedUnrsR", "HghUnrsR"] {
             r.hide.push(m.into());
         }
@@ -1582,5 +1665,43 @@ mod policy_tests {
         let (v, rows) = budget_tab(1, &s, None, &queued, None);
         assert_eq!(v.pictures["BudgIcnR"], "pic_budgetpolicy");
         assert_eq!(rows.len(), 3);
+    }
+
+    #[test]
+    fn the_spending_sliders_order_shares_within_the_whole() {
+        let s = state();
+        let e = s.empire(shown_empire(&s, None).unwrap()).unwrap().clone();
+        assert_eq!(e.budget_shares, moo3_sim::empire::START_SHARES);
+        // Row 0 is additional research (item 2): 40% along the bar.
+        let x = SLIDER_WIDTH * 0.4;
+        let set = slider_click(0, Ok(x), &s, None, &[]);
+        let want = Command::SetBudgetShare {
+            item: 2,
+            share: 400,
+        };
+        assert_eq!(set, Some(want.clone()));
+        // An arrow steps 1% from the queued share.
+        let up = slider_click(0, Err(1), &s, None, std::slice::from_ref(&want));
+        assert_eq!(
+            up,
+            Some(Command::SetBudgetShare {
+                item: 2,
+                share: 410
+            })
+        );
+        // Unrest (row 2) can take only what the others leave: 1000 less
+        // 400, 50 and 100.
+        let all = slider_click(2, Ok(SLIDER_WIDTH), &s, None, std::slice::from_ref(&want));
+        assert_eq!(
+            all,
+            Some(Command::SetBudgetShare {
+                item: 3,
+                share: 450
+            })
+        );
+        let (shares, items) = budget_items(&s, &e, &[want]);
+        assert_eq!(shares[2], 400);
+        let available = s.budget_available(e.id).unwrap();
+        assert_eq!(items[2], moo3_sim::empire::budget_amount(400, available));
     }
 }

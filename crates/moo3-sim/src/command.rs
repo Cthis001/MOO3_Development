@@ -323,6 +323,11 @@ pub enum Command {
     /// Set how the issuer's planets spend: 0 spending, 1 balanced, 2
     /// savings (order 22 with setting 1, empire `+0x150`).
     SetSpendingPolicy { policy: u8 },
+    /// Set one of the budget tab's four sliders: `item` 0 grants to
+    /// planets, 1 military grants, 2 additional research, 3 unrest, at
+    /// `share` thousandths of what the empire can spend (order 60,
+    /// empire slot 280: `+0xe0 + 4n`, and the item's cost).
+    SetBudgetShare { item: u8, share: u16 },
 }
 
 impl Command {
@@ -381,6 +386,7 @@ impl Command {
             Self::SetEmpireTax { .. } => 50,
             Self::SetSystemTax { .. } => 51,
             Self::SetSpendingPolicy { .. } => 52,
+            Self::SetBudgetShare { .. } => 53,
         }
     }
 }
@@ -549,6 +555,10 @@ impl CommandBuffer {
                 Command::Redesign { mission } => w.push(*mission),
                 Command::SetWarFooting { level } => w.push(*level),
                 Command::SetSpendingPolicy { policy } => w.push(*policy),
+                Command::SetBudgetShare { item, share } => {
+                    w.push(*item);
+                    w.extend(share.to_le_bytes());
+                }
                 Command::SetEmpireTax { rate } | Command::SetSystemTax { rate } => {
                     w.extend(rate.to_le_bytes())
                 }
@@ -844,6 +854,10 @@ impl CommandBuffer {
                 50 => Command::SetEmpireTax { rate: r.u16()? },
                 51 => Command::SetSystemTax { rate: r.u16()? },
                 52 => Command::SetSpendingPolicy { policy: r.u8()? },
+                53 => Command::SetBudgetShare {
+                    item: r.u8()?,
+                    share: r.u16()?,
+                },
                 45 => Command::BuildBuilding {
                     star: StarId(r.u32()?),
                     orbit: r.u8()?,
@@ -1297,7 +1311,11 @@ mod tests {
         .push(Command::SetSlaveOppression { level: 9 })
         .push(Command::SetEmpireTax { rate: 125 })
         .push(Command::SetSystemTax { rate: 40 })
-        .push(Command::SetSpendingPolicy { policy: 2 });
+        .push(Command::SetSpendingPolicy { policy: 2 })
+        .push(Command::SetBudgetShare {
+            item: 3,
+            share: 250,
+        });
         b
     }
 
