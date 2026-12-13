@@ -138,5 +138,5 @@ limits shift the class by the `TFormRin` level.
 
 Left out: the race with the most people (the port uses the owner's race),
 the fixed amounts for category 4, clearing buildings when the class
-changes, and the computer's spending split (`0x64c910`), so computer
-planets spend the default 8%.
+changes. Computer planets set category 4's share in their spending split
+(pass 101, [`planet-governor.md`](planet-governor.md)).

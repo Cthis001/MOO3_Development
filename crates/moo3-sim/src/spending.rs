@@ -146,6 +146,35 @@ pub fn buy_research(table: &[Vec<Fixed>], level: usize, capacity: i64, money: i6
     total
 }
 
+/// The money `points` cost at a planet with `capacity` (slot 364,
+/// `0x6a0fe0`, build points at `OverDriveProd` prices; slot 366,
+/// `0x6a1140`, research at `OverDriveRsch`): each tier sells up to the
+/// capacity at its price, the last tier the rest, and the sum is
+/// truncated. With no capacity, every point is at the last tier's price
+/// for level 0.
+pub fn money_for(table: &[Vec<Fixed>], level: usize, capacity: i64, points: i64) -> i64 {
+    if points == 0 {
+        return 0;
+    }
+    if capacity < 1 {
+        return (Fixed::from_int(points) * tier_price(table, TIERS - 1, 0)).trunc();
+    }
+    let mut total = Fixed::ZERO;
+    let mut left = points;
+    let mut tier = 0;
+    while left > 0 {
+        let chunk = if tier < TIERS - 1 && capacity <= left {
+            capacity
+        } else {
+            left
+        };
+        total += tier_price(table, tier, level) * Fixed::from_int(chunk);
+        left -= chunk;
+        tier = (tier + 1).min(TIERS - 1);
+    }
+    total.trunc()
+}
+
 /// What a planet's spending reads besides its budget.
 #[derive(Debug, Clone, Copy)]
 pub struct Capacity<'a> {

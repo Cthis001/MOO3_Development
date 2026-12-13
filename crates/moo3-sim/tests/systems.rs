@@ -242,9 +242,12 @@ fn homeworlds_placed_growing_producing_and_taxed() {
     // An empty senate, so research is the planets' alone (the senate's
     // dues are tested with the senate).
     s.senate = moo3_sim::senate::Senate::default();
-    for _ in 0..300 {
+    for _ in 0..299 {
         s.advance_turn();
     }
+    // The research ministry splits last turn's points.
+    let last: Vec<i64> = s.empires.iter().map(|e| e.research).collect();
+    s.advance_turn();
     let races = s.races.clone().unwrap();
     let race = races.race(0).unwrap();
     for e in &s.empires[1..] {
@@ -283,7 +286,7 @@ fn homeworlds_placed_growing_producing_and_taxed() {
         // this turn's points there, and the field has climbed levels.
         assert_eq!(e.tech.schools.len(), 1);
         let field = e.tech.fields[0];
-        assert_eq!(field.allocation, e.research);
+        assert_eq!(field.allocation, last[e.id.0 as usize]);
         assert!(field.points > 0);
         assert!(field.level > 1, "level {}", field.level);
         // TstPlate needs Fixtr level 0 and is kept in every tree: known
@@ -4488,4 +4491,60 @@ fn real_terraforming_moves_a_planets_climate() {
         temps.windows(2).all(|w| w[1] <= w[0]),
         "and keeps moving toward the ideal"
     );
+}
+
+/// Computer planets set their own spending shares (`0x64c910`): the
+/// military gets its war footing's floor (at least 5% of what the planet
+/// aims to spend), category 0 nothing, and the shares fit in the budget.
+#[test]
+fn real_computer_planets_split_their_spending() {
+    use moo3_sim::spending::{CATEGORIES, DEFAULT_SHARES, MILITARY};
+    use moo3_sim::{Controller, EmpireSetup, FleetRules, GalaxyConfig, GameState, RaceRules};
+    let Some(install) = moo3_data::Install::from_env() else {
+        eprintln!("skipped: set MOO3_INSTALL_DIR to a Master of Orion 3 install to run");
+        return;
+    };
+    let install = install.unwrap();
+    let g = install.rules().unwrap().game_rules().unwrap();
+    let designs = install.ship_designs().unwrap();
+    let races = RaceRules::new(&g, 2);
+    // The shipped bands: 0 to 10% of the budget in peace and prosperity.
+    let mb = &races.military_build;
+    assert_eq!(mb.mil_spending_floor[0], Fixed::ZERO);
+    assert_eq!(mb.mil_spending_cap[0], Fixed::from_int(10));
+    assert_eq!(mb.mil_spending_cap[4], Fixed::from_int(67));
+    let config = GalaxyConfig {
+        star_count: 40,
+        systems: Some(std::sync::Arc::new(g.stars.clone())),
+        races: Some(races.clone()),
+        fleet: Some(std::sync::Arc::new(FleetRules::new(&g, &designs))),
+        ..GalaxyConfig::default()
+    };
+    let setups: Vec<_> = (0..2)
+        .map(|i| EmpireSetup {
+            name: format!("E{i}"),
+            controller: Controller::Ai,
+            start: moo3_sim::StartPreference::Inner,
+            race: i,
+        })
+        .collect();
+    let mut s = GameState::with_empires(5, &config, &setups);
+    for _ in 0..5 {
+        s.advance_turn();
+    }
+    let mut seen = 0;
+    for e in &s.empires {
+        let home = e.home.unwrap();
+        let sys = s.galaxy.systems[home.0 as usize].as_ref().unwrap();
+        let hw = sys.planets.iter().find(|p| p.owner == Some(e.id)).unwrap();
+        let shares = hw.budget.shares;
+        assert_ne!(shares, DEFAULT_SHARES, "{}", e.name);
+        assert_eq!(shares[0], 0);
+        assert!(shares[MILITARY] > 0, "{shares:?}");
+        let set: u32 = shares[..CATEGORIES - 1].iter().map(|&v| u32::from(v)).sum();
+        assert!(set <= 1000, "{shares:?}");
+        seen += 1;
+    }
+    // Both empires and the New Orions.
+    assert_eq!(seen, 3);
 }
