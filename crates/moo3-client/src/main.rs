@@ -206,6 +206,9 @@ struct Hud {
     /// picked in it.
     build_at: Option<(usize, u8)>,
     build_pick: Option<u16>,
+    /// The technology screen shows its MATRIX tab, for this school.
+    tech_matrix: bool,
+    tech_school: usize,
     /// The display strings, for the policies' descriptions.
     strings: Option<moo3_data::Strings>,
 }
@@ -390,6 +393,8 @@ impl Hud {
             planet_sort: [0, 0],
             build_at: None,
             build_pick: None,
+            tech_matrix: false,
+            tech_school: 0,
             strings,
             fit: (1.0, [0.0, 0.0]),
             names,
@@ -472,6 +477,13 @@ impl Hud {
             )
             .unwrap_or_default();
         }
+        if screen.name == main_screen::TECH_SCREEN && self.tech_matrix {
+            content
+                .view
+                .hide
+                .push(main_screen::TECH_RESEARCH_PANEL.into());
+            content.tables.clear();
+        }
         if screen.name == main_screen::PLANETS_SCREEN {
             if let Some(id) = main_screen::shown_empire(state, player) {
                 let (view, table, _) = main_screen::planets_list(state, id, self.planet_sort);
@@ -500,6 +512,35 @@ impl Hud {
     }
 
     /// The open policy panel: its layout, where it goes and its view.
+    /// The technology screen's MATRIX panel, where it goes, and what it
+    /// shows, while that tab is chosen.
+    fn tech_panel(
+        &self,
+        screen: &moo3_data::layout::Layout,
+        origin: [f32; 2],
+        state: &GameState,
+        player: Option<EmpireId>,
+        queued: &[Command],
+    ) -> Option<(
+        &moo3_data::layout::Layout,
+        [f32; 2],
+        main_screen::ScreenContent,
+    )> {
+        if screen.name != main_screen::TECH_SCREEN || !self.tech_matrix {
+            return None;
+        }
+        let layout = self
+            .all
+            .get(&main_screen::TECH_MATRIX.to_ascii_lowercase())?;
+        let at = moo3_client::screen::areas(screen, origin, &View::default())
+            .into_iter()
+            .find(|a| a.name == main_screen::TECH_PANEL)?
+            .at;
+        let content =
+            main_screen::matrix_content(state, player, &self.names, queued, self.tech_school);
+        Some((layout, at, content))
+    }
+
     fn policy_panel(
         &self,
         screen: &moo3_data::layout::Layout,
@@ -556,6 +597,47 @@ impl Hud {
             if let Some(t) = tab {
                 self.finance_tab = t;
                 return (true, None);
+            }
+            // The technology screen's tabs, and its MATRIX panel.
+            let opens = moo3_client::screen::hit(&tables, q).and_then(|a| a.opens.clone());
+            if screen.name == main_screen::TECH_SCREEN {
+                match opens.as_deref() {
+                    Some(main_screen::TECH_MATRIX) => {
+                        self.tech_matrix = true;
+                        return (true, None);
+                    }
+                    Some(main_screen::TECH_RESEARCH) => {
+                        self.tech_matrix = false;
+                        return (true, None);
+                    }
+                    _ => {}
+                }
+            }
+            if let Some((panel, at, matrix)) =
+                self.tech_panel(screen, origin, state, player, queued)
+            {
+                let parts = moo3_client::screen::areas(panel, at, &matrix.view);
+                if let Some(a) = moo3_client::screen::hit(&parts, q) {
+                    if a.label.eq_ignore_ascii_case("close") {
+                        self.open = None;
+                        return (true, None);
+                    }
+                    if a.name.starts_with("School") {
+                        if let Some(s) = main_screen::matrix_school(&self.names, state, &a.label) {
+                            self.tech_school = s;
+                        }
+                        return (true, None);
+                    }
+                }
+                for t in &matrix.tables {
+                    let Some(area) = parts.iter().find(|a| a.name == t.rect && a.contains(q))
+                    else {
+                        continue;
+                    };
+                    let row = t.row_at(area.at[1], q[1]).and_then(|r| t.clicks.get(r));
+                    let order = row.map(|(l, r)| if right { r.clone() } else { l.clone() });
+                    return (true, order);
+                }
             }
             if screen.name == main_screen::FINANCE_TABS[0].1 {
                 if let Some((item, order)) =
@@ -814,6 +896,9 @@ impl Hud {
         }
         if screen.name == main_screen::FINANCE_TABS[0].1 {
             out.extend(self.budget_pieces(screen, origin, state, player, queued, painter));
+        }
+        if let Some((panel, at, content)) = self.tech_panel(screen, origin, state, player, queued) {
+            out.extend(content_pictures(panel, at, &content, painter));
         }
         out
     }

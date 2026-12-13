@@ -23,6 +23,173 @@ pub const SYSTEM_PANEL_AT: [f32; 2] = [430.0, 90.0];
 /// What the system panel shows for `star`: its name, then its planets
 /// (orbit, owner) once the viewer has explored it, then the viewer's task
 /// forces there with their ship counts.
+/// The technology screen's MATRIX and RESEARCH tabs (their `SMRTAPTR`
+/// targets), and the matrix panel's list.
+pub const TECH_MATRIX: &str = "Technology_Matrix_Panel";
+pub const TECH_RESEARCH: &str = "Technology_Research_Panel";
+pub const TECH_SCREEN: &str = "Technology_screen";
+/// Where the matrix panel goes in the technology screen: in place of the
+/// research panel (`RsrchRct`, inside `TechnRct`).
+pub const TECH_PANEL: &str = "TechnRct";
+pub const TECH_RESEARCH_PANEL: &str = "RsrchRct";
+
+/// Funding levels as the screen names them (`FUNDING_PERCENT`): none,
+/// cancel, a quarter to full, crash.
+const FUNDING_NAMES: [&str; 7] = ["None", "Cancel", "25%", "50%", "75%", "100%", "Crash"];
+
+/// A project's funding as the player last queued it.
+fn queued_funding(queued: &[Command], technology: &str, now: u8) -> u8 {
+    queued
+        .iter()
+        .rev()
+        .find_map(|c| match c {
+            Command::SetResearchFunding {
+                technology: t,
+                level,
+            } if t == technology => Some(*level),
+            _ => None,
+        })
+        .unwrap_or(now)
+}
+
+/// The next funding level up or down, skipping "cancel", which nothing in
+/// the port does yet.
+fn step_funding(level: u8, up: bool) -> u8 {
+    match (level, up) {
+        (0 | 1, true) => 2,
+        (l, true) => (l + 1).min(6),
+        (0..=2, false) => 0,
+        (l, false) => l - 1,
+    }
+}
+
+/// The technology screen's RESEARCH ITEMS (`RItmsRct`): the projects
+/// being researched, with their funding and the turns left at its rate
+/// (order 18 up on a click, down on a right click).
+fn research_items(
+    state: &GameState,
+    e: &moo3_sim::Empire,
+    names: &Names,
+    queued: &[Command],
+) -> Table {
+    let mut t = Table::new("RItmsRct", &[0, 600, 840], &["ITEM", "FUND", "TURNS"]);
+    let Some(rules) = state.races.as_ref().map(|r| &r.research) else {
+        return t;
+    };
+    for (rule, app) in rules.applications.iter().zip(&e.tech.apps) {
+        let Some(p) = app
+            .project
+            .filter(|p| p.state == moo3_sim::projects::state::AVAILABLE)
+        else {
+            continue;
+        };
+        let level = queued_funding(queued, &rule.id, p.funding);
+        let turns = if p.rate > 0 {
+            ((p.cost - p.points).max(0) + p.rate - 1) / p.rate
+        } else {
+            -1
+        };
+        let mark = if level == p.funding { "" } else { "*" };
+        t.rows.push(vec![
+            Names::get(&names.techs, &rule.id),
+            format!("{}{mark}", FUNDING_NAMES[usize::from(level.min(6))]),
+            if turns < 0 {
+                "-".into()
+            } else {
+                turns.to_string()
+            },
+        ]);
+        let set = |level: u8| Command::SetResearchFunding {
+            technology: rule.id.clone(),
+            level,
+        };
+        t.clicks.push((
+            set(step_funding(level, true)),
+            set(step_funding(level, false)),
+        ));
+    }
+    t
+}
+
+/// The matrix panel's school buttons (`School0R` to `School5R`) name
+/// their schools in short; this finds the sim's school a label starts.
+pub fn matrix_school(names: &Names, state: &GameState, label: &str) -> Option<usize> {
+    let rules = &state.races.as_ref()?.research;
+    let key: String = label
+        .chars()
+        .take(3)
+        .collect::<String>()
+        .to_ascii_lowercase();
+    rules.schools.iter().position(|s| {
+        Names::get(&names.schools, &s.id)
+            .to_ascii_lowercase()
+            .starts_with(&key)
+    })
+}
+
+/// The technology MATRIX panel: the fields of `school`, each with its
+/// slider within the school (order 58 up on a click, down on a right
+/// click), level and progress to the next.
+pub fn matrix_content(
+    state: &GameState,
+    player: Option<EmpireId>,
+    names: &Names,
+    queued: &[Command],
+    school: usize,
+) -> ScreenContent {
+    let mut c = ScreenContent::default();
+    // The list's own rect is named `MatrxRct` like the panel; its
+    // background is not.
+    let mut fields = Table::new(
+        "MatrxBkg",
+        &[0, 450, 650, 820],
+        &["FIELD", "FUNDING", "LEVEL", "PROGRESS"],
+    );
+    let e = shown_empire(state, player).and_then(|id| state.empire(id));
+    let rules = state.races.as_ref().map(|r| &r.research);
+    if let (Some(e), Some(rules)) = (e, rules) {
+        if let Some(s) = rules.schools.get(school) {
+            c.view
+                .texts
+                .insert("Header#2".into(), Names::get(&names.schools, &s.id));
+        }
+        for (rule, f) in rules.fields.iter().zip(&e.tech.fields) {
+            if rule.school != Some(school) {
+                continue;
+            }
+            let done = if f.cost > 0 {
+                (f.points.saturating_mul(100) / f.cost).clamp(0, 100)
+            } else {
+                0
+            };
+            let to = field_slider(queued, &rule.id, f.slider);
+            let funding = if to == f.slider {
+                format!("{to}%")
+            } else {
+                format!("{}% > {to}%", f.slider)
+            };
+            fields.rows.push(vec![
+                Names::get(&names.fields, &rule.id),
+                funding,
+                f.level.to_string(),
+                format!("{done}%"),
+            ]);
+            let set = |slider: u8| Command::SetFieldSlider {
+                field: rule.id.clone(),
+                slider,
+                raw: false,
+            };
+            fields.clicks.push((
+                set(to.saturating_add(SLIDER_STEP).min(100)),
+                set(to.saturating_sub(SLIDER_STEP)),
+            ));
+        }
+    }
+    c.view.texts.insert("TechDLst".into(), String::new());
+    c.tables.push(fields);
+    c
+}
+
 /// The system panel's list of planets and task forces, and its DEPLOY
 /// TASK FORCE button.
 pub const SYSTEM_LIST: &str = "SInfoRct";
@@ -546,6 +713,10 @@ pub struct Names {
     /// Technology applications by their `TA…` code, upper case: the
     /// names of ship parts.
     pub parts: std::collections::BTreeMap<String, String>,
+    /// Technologies by `Type_ID`, and their `TA…` codes (upper case) for
+    /// the game's strings.
+    pub techs: std::collections::BTreeMap<String, String>,
+    pub tech_keys: std::collections::BTreeMap<String, String>,
 }
 
 impl Names {
@@ -566,6 +737,16 @@ impl Names {
                 .iter()
                 .map(|a| (a.string_key.trim().to_ascii_uppercase(), a.name.clone()))
                 .collect(),
+            techs: tree
+                .applications
+                .iter()
+                .map(|a| (a.type_id.clone(), a.name.clone()))
+                .collect(),
+            tech_keys: tree
+                .applications
+                .iter()
+                .map(|a| (a.type_id.clone(), a.string_key.trim().to_ascii_uppercase()))
+                .collect(),
             ..Names::default()
         }
     }
@@ -580,6 +761,11 @@ impl Names {
         // where it has one (`Hull00` is `Lancer`).
         for (key, name) in self.parts.iter_mut() {
             if let Some(s) = strings.get(key) {
+                *name = s.to_owned();
+            }
+        }
+        for (id, name) in self.techs.iter_mut() {
+            if let Some(s) = self.tech_keys.get(id).and_then(|k| strings.get(k)) {
                 *name = s.to_owned();
             }
         }
@@ -632,11 +818,6 @@ pub fn screen_content(
             let rules = state.races.as_ref().map(|r| &r.research);
             let mut schools =
                 Table::new("SchoolsR", &[0, 330, 540], &["SCHOOL", "FUNDING", "POINTS"]);
-            let mut fields = Table::new(
-                "RItmsRct",
-                &[0, 590, 800, 910],
-                &["FIELD", "FUND", "LV", "%"],
-            );
             if let Some(rules) = rules {
                 for (rule, s) in rules.schools.iter().zip(&e.tech.schools) {
                     let to = school_slider(queued, &rule.id, s.slider);
@@ -660,40 +841,9 @@ pub fn screen_content(
                         set(to.saturating_sub(SLIDER_STEP)),
                     ));
                 }
-                for (rule, f) in rules.fields.iter().zip(&e.tech.fields) {
-                    let done = if f.cost > 0 {
-                        (f.points.saturating_mul(100) / f.cost).clamp(0, 100)
-                    } else {
-                        0
-                    };
-                    // The list is narrow: a queued change shows as the new
-                    // share, marked.
-                    let to = field_slider(queued, &rule.id, f.slider);
-                    let funding = if to == f.slider {
-                        format!("{to}%")
-                    } else {
-                        format!("{to}%*")
-                    };
-                    fields.rows.push(vec![
-                        Names::get(&names.fields, &rule.id),
-                        funding,
-                        f.level.to_string(),
-                        done.to_string(),
-                    ]);
-                    // Order 58: the field's share within its school.
-                    let set = |slider: u8| Command::SetFieldSlider {
-                        field: rule.id.clone(),
-                        slider,
-                        raw: false,
-                    };
-                    fields.clicks.push((
-                        set(to.saturating_add(SLIDER_STEP).min(100)),
-                        set(to.saturating_sub(SLIDER_STEP)),
-                    ));
-                }
             }
             c.tables.push(schools);
-            c.tables.push(fields);
+            c.tables.push(research_items(state, e, names, queued));
         }
         _ => {}
     }
@@ -1998,6 +2148,49 @@ mod tests {
         let before = state.fleets.task_forces.len();
         send(&mut state, orders);
         assert!(state.fleets.task_forces.len() > before);
+    }
+
+    #[test]
+    fn research_items_and_the_matrix_give_research_orders() {
+        assert_eq!(step_funding(5, true), 6);
+        assert_eq!(step_funding(6, true), 6);
+        assert_eq!(step_funding(0, true), 2);
+        assert_eq!(step_funding(2, false), 0);
+        assert_eq!(step_funding(4, false), 3);
+        let Some(state) = crate::orders::tests::real_game() else {
+            eprintln!("skipped: set MOO3_INSTALL_DIR to a Master of Orion 3 install to run");
+            return;
+        };
+        let me = Some(EmpireId(1));
+        let e = state.empire(EmpireId(1)).unwrap();
+        let names = Names::default();
+        let items = research_items(&state, e, &names, &[]);
+        assert!(!items.rows.is_empty());
+        assert_eq!(items.rows.len(), items.clicks.len());
+        let Command::SetResearchFunding { technology, level } = items.clicks[0].0.clone() else {
+            panic!("not a funding order");
+        };
+        let queued = [Command::SetResearchFunding { technology, level }];
+        let marked = research_items(&state, e, &names, &queued);
+        assert!(marked.rows[0][1].ends_with('*'));
+        // The matrix lists one school's fields, and its buttons find the
+        // school by the start of their label.
+        let mut names = Names::default();
+        let rules = &state.races.as_ref().unwrap().research;
+        for s in &rules.schools {
+            names
+                .schools
+                .insert(s.id.clone(), format!("{} school", s.id));
+        }
+        let school = matrix_school(&names, &state, &rules.schools[2].id).unwrap();
+        assert_eq!(school, 2);
+        let c = matrix_content(&state, me, &names, &[], school);
+        let n = rules.fields.iter().filter(|f| f.school == Some(2)).count();
+        assert_eq!(c.tables[0].rows.len(), n);
+        assert!(matches!(
+            c.tables[0].clicks[0].0,
+            Command::SetFieldSlider { .. }
+        ));
     }
 
     #[test]

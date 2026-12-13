@@ -296,6 +296,30 @@ largest first), and a click on a planet's line closes the screen with its
 star picked on the map, so the system panel shows it. VIEW BY, DETAILS,
 the filters and the orders are not wired.
 
+## Technology screen
+
+`Technology_screen` has two tabs: RESEARCH (`Technology_Research_Panel`,
+the screen's own `RsrchRct`) and MATRIX (`Technology_Matrix_Panel`, laid
+in its place inside `TechnRct`). The research panel has a template line
+per school (`SchlFndR`: name, slider, lock, percent), UPCOMING
+POSSIBILITIES (`UpPossb0` to `UpPossb2`), an information box, RESEARCH
+ITEMS with TURNS REMAINING (`RItmsRct`, a `RschItmR` template line each)
+and the selected item's overview. The matrix panel has six school buttons
+(`School0R` to `School5R`, labelled in short: Economics, Mathematics,
+Energy, Biology Sciences, Physical Sciences, Social Sciences), a list
+(`MatrxRct`, named like the panel itself), VIEW BY (by race) and the
+selected item's information. In the shipped data each school has one
+field named after it, and Energy also has Antaran.
+
+The port draws the schools as a table in `SchoolsR` and the research items
+(projects in the available state) in `RItmsRct` with their funding and
+turns left at their rate (`(cost - points) / rate`, rounded up). A click
+steps a project's funding up (none, 25%, 50%, 75%, 100%, crash; a right
+click down), as order 18; "cancel" is skipped. The MATRIX tab lists the
+chosen school's fields in `MatrxBkg` (funding, level, progress) with
+order 58 on a click. Upcoming possibilities, the overview, the lock and
+VIEW BY are not wired.
+
 ## Build list
 
 `PlanetBuildQueue` is a planet's build list: CURRENT BUILD ORDER shows
