@@ -1133,3 +1133,99 @@ their builders (`0x67d9e0`, `0x67d7c0`, empire slots `0x180` and
 `0x19c`) are the player's screens and other objects' slots, not the AI.
 So a computer empire keeps its starting government.
 
+
+## The finance adviser (pass 110)
+
+`0x61e6d0`, from `tAIEmpire` slot 9 after the war footing, sets the
+empire's ten budget items. It runs for computer empires with the rest
+of their AI, and for the local person when their turn opens (`0x4ac4b0`;
+in a game with one person its orders are carried out at once), so the
+sliders a player finds on the budget tab are the adviser's. Player type
+2 is the local person, 3 a computer.
+
+**What it can spend.** `A` = empire slot `0x440`: `min(taxes (+0x30), 2
+x gross product (+0x34) + treasury) + treasury` (slots `0x444`,
+`0x448`), at least 0. The target `T` comes from the general budgetary
+policy (`+0x150`, slot `0x29c`), with income `U` = taxes + `+0x328`
+(debt interest, below 0) + `+0x334` (trade) and the treasury `M`
+(`+0x9c`): 100 when `U` is 0; policy 0 `|U x 120 / 100|`; policy 2 `|U x
+88 / 100|`; policy 1 `max(U + (M - U) x 25 / 100, 100)` when `M > U`,
+`max(U + (M - U) x 20 / 100, 100)` when `M < U`, else `U`. `T` is at
+most `A`.
+
+**Fixed items.** Items 0 to 3 start at 0. Items 4 to 9 are what the
+empire owes: 4 debt interest (`-+0x328` when below 0), 5 robotic labour
+(`+0x2c4`), 6 negative trade (`-+0x334`), 7 tribute (`+0x340`), 8 the
+spies' upkeep (intelligence office slot 30), 9 maintenance (`+0x2bc +
++0x2c0`).
+
+**Requests.** For the local person, the ministries' requests of kinds
+59 and 60 (orders 59 and 60, through `0x61b720`) pin items in bands
+(`0x61bb00` holds a value in one); when all ten are pinned, those are
+the budget. The port's ministries make no requests, so every band is
+open.
+
+**The military's band.** `tAIEmpire` slot 12 (`0x620010`) adds up what
+is spent: over every `tAIPlanet` (slot 12, `0x6523b0`) each category's
+amount (budget x share / 1000, planet slot 253), the player's fixed
+amounts (colony `+0x9e`) and pollution clean-up, plus empire `+0x10c`
+and items 1 to 7 and 9 as they stand, into `+0x140`; the military part
+(category 1's amount and fixed amount, items 9 and 1) into `+0x144`.
+With the war footing's `MilSpendingFloor` `lo` and `MilSpendingCap`
+`hi` (`0x6865f0`, whole percent) and `S = +0x140 + T`: the floor is
+`S - trunc((1 - lo) S) - +0x144`, the cap `S - ceil((1 - hi) S) -
++0x144`, each at least 0, less maintenance, at least 0. When the cap
+before maintenance is below maintenance, the adviser plans to spend all
+of `A` (`T = A`) and works the band out again.
+
+**Computer only.** When `T` is at most items 4 to 9 together, and they
+fit in `A`, those are the budget. When the treasury plus the turn's
+net (slot `0x468`) is below `-0.9 x 2 x gross product`, it cuts items
+8, 9 and 5, in that order, by the largest of that shortfall and the
+smaller of twice the net and the shortfall against three quarters, and
+stops there. After the military's floor it may add spy money to item
+8 from its intelligence office's targets and a roll of 1 to 11. None of
+these three is ported (the port has no maintenance or robots, and its
+spies' targets are not weighed this way).
+
+**The rounds.** Military grants start at the floor (at most what `A`
+has left after the other items). What is left of `T` is shared in up to
+three rounds. Each round takes what is left at its start, `L`, and
+gives in turn military grants 30%, grants to planets 30%, additional
+research 30% and unrest 10% of `L` on top of what each has, until `T`
+is spent:
+
+* military grants up to the cap;
+* additional research, in rounds 0 and 1, up to the research room
+  (empire slot 51, `0x6b52d0`: the planets' research capacity less what
+  their research money buys at the first price tier, `0x6a0ea0`);
+* unrest up to what buying out the planets at 50 unrest or more costs,
+  in round 1 also those at 20 or more, always at most all of them
+  (`0x679950`: `ceil(unrest x gross / 100)` a planet, unrest at most
+  100); round 0 and 1 caps are less what the item already has.
+
+A step is unsigned: when a cap is below what the item has, the step
+"below 0" takes all of `T` that is left (see
+[`original-bugs.md`](../original-bugs.md)). Unrest under 10 is
+dropped. `0x61e5a0` then sends order 59 for items 4 to 9 and order 60
+for items 0 to 3, each share the smallest that buys the amount of what
+is then available (`0x677c30`: `amount x 1000 / available`, raised at
+most six times; at most 1000).
+
+In a game with more than one person, the local person's adviser keeps
+the pinned bands and sends them, so items 0 to 3 go to 0 when nothing is
+pinned. The port leaves a multiplayer person's budget alone.
+
+The port: `moo3_sim::finance_ai`. Computer empires order it after the
+war footing; a person's runs when each turn opens, and once when the
+game is made. The port sends item 8 as the intelligence budget, its only
+one of items 4 to 9.
+
+## Making a game (pass 110)
+
+`tGameStateMakeGame` slot 4 (`0x4c68e0`) creates the game (`0x4c62d0`),
+then ages the galaxy once (`0x4ac190`, the turn's last step), saves the
+first autosave and opens the first turn. So turn 1 opens with every
+planet's output, the empires' taxes, research and the senate's trade
+already worked out. The port does the same in `GameState::with_empires`;
+that pass draws its random numbers with turn key 0, which no turn uses.

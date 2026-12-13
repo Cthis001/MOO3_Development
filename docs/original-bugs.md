@@ -22,6 +22,7 @@ finds another one.
 | 9 | **A terraforming step moves the same amount each time.** Once one step is paid, every further whole step moves the first step's remainder `r` again, while the price goes up. | Terraforming spend loop | Ported as is | [terraforming.md](reverse-engineering/terraforming.md) |
 | 10 | **Two lane-placement checks are off.** Lanes to skip are matched by slot number instead of target star. Two segments that share an end count as crossing when their bounding boxes overlap. | Lane check `0x40ab60`, crossing test `0x745170` | Ported as is | [galaxy-generation.md](reverse-engineering/galaxy-generation.md) |
 | 11 | **Some rule cells are never read.** Cells missing from a table leave their value at 0, and rows or columns past a loop's bounds are skipped. Both happen in the shipped spreadsheets. `FLUModifiers` is never read at all. | Table loaders | Ported as is | [economy-tables.md](reverse-engineering/economy-tables.md), [forced-labour.md](reverse-engineering/forced-labour.md) |
+| 12 | **The finance adviser can pour the rest of the budget into unrest.** In its second round it caps the unrest item at what the worse planets cost less what the item already has. When that is below what it has, the step is negative, and as an unsigned number it is "more than what is left", so the item takes all that is left. | Finance adviser `0x61e6d0`, the round loop | Ported as is in `moo3_sim::finance_ai` | [ai.md](reverse-engineering/ai.md), the finance adviser |
 
 ## Fixed rather than kept
 

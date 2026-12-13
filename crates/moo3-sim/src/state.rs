@@ -178,6 +178,10 @@ pub struct GameState {
     /// Two machines that draw a different count have diverged even if
     /// the state still matches.
     pub draws: u64,
+    /// True only while the new game ages the galaxy once (see
+    /// [`GameState::with_empires`]): its random streams take turn key 0,
+    /// which no turn uses, so they differ from the first turn's.
+    opening: bool,
 }
 
 impl GameState {
@@ -393,6 +397,7 @@ impl GameState {
                 ..Default::default()
             },
             draws: 0,
+            opening: false,
         };
         // The senate opens (`0x5c1000`): its members make contact.
         if let Some(rules) = state.races.clone() {
@@ -405,6 +410,16 @@ impl GameState {
         }
         // The first power snapshot (`0x4c62d0` calls `0x6b9750`).
         state.snapshot_power();
+        // Making a game (`tGameStateMakeGame` slot 4, `0x4c68e0`) ages the
+        // galaxy once (`0x4ac190`) right after creating it, so the first
+        // turn opens with the planets' output, taxes, research and the
+        // senate's trade already worked out.
+        if !state.empires.is_empty() {
+            state.opening = true;
+            state.age_galaxy();
+            state.opening = false;
+        }
+        state.open_turn();
         state.draws = moo3_core::rng::draws().wrapping_sub(first_draw);
         state
     }
@@ -417,9 +432,43 @@ impl GameState {
         self.empires.get_mut(id.0 as usize).filter(|e| e.id == id)
     }
 
+    /// A person's turn opens (`0x4ac4b0`): their own AI player runs, and
+    /// in a game with one person its finance adviser sets the budget
+    /// (see [`crate::finance_ai`]). With more people the original keeps
+    /// what the ministries asked for, and they ask for nothing in the port,
+    /// so it is left alone.
+    fn open_turn(&mut self) {
+        let people: Vec<EmpireId> = self
+            .empires
+            .iter()
+            .filter(|e| e.alive && e.controller == Controller::Human)
+            .map(|e| e.id)
+            .collect();
+        if people.len() != 1 {
+            return;
+        }
+        for id in people {
+            for c in crate::finance_ai::orders(self, id, false) {
+                // The adviser's orders are checked like a person's; one
+                // that does not fit is dropped.
+                let _ = self.apply(Issuer::Empire(id), &c);
+            }
+        }
+    }
+
+    /// The turn part of every random stream's key: the turn plus 1, or 0
+    /// while a new game is made.
+    fn turn_key(&self) -> u64 {
+        if self.opening {
+            0
+        } else {
+            u64::from(self.turn) + 1
+        }
+    }
+
     /// A random stream for this turn, subsystem and object.
     pub fn rng(&self, stream: u64, object: u64) -> GameRng {
-        GameRng::stream(self.seed, &[u64::from(self.turn) + 1, stream, object])
+        GameRng::stream(self.seed, &[self.turn_key(), stream, object])
     }
 
     /// Run one turn with no orders from anyone but the AI.
@@ -470,6 +519,7 @@ impl GameState {
         }
         self.deaths();
         self.turn += 1;
+        self.open_turn();
         self.draws = moo3_core::rng::draws().wrapping_sub(first_draw);
         report.turn = self.turn;
         report.hash = self.state_hash();
@@ -512,8 +562,7 @@ impl GameState {
             // Every empire's AI (`tAIEmpire`, run for people too) orders a
             // ruler for an empty ruler's place (order 82, three seeds) and a
             // plain leader for its second place (order 83).
-            let mut ai_rng =
-                GameRng::stream(self.seed, &[u64::from(self.turn) + 1, streams::ECONOMY, 3]);
+            let mut ai_rng = GameRng::stream(self.seed, &[self.turn_key(), streams::ECONOMY, 3]);
             for e in self.empires.iter_mut().filter(|e| e.alive) {
                 let Some(info) = rules.race(e.race) else {
                     continue;
@@ -582,7 +631,7 @@ impl GameState {
             // planets' turns.
             let facts = self.labour_facts(rules);
             let mut labour_rng =
-                GameRng::stream(self.seed, &[u64::from(self.turn) + 1, streams::ECONOMY, 4]);
+                GameRng::stream(self.seed, &[self.turn_key(), streams::ECONOMY, 4]);
             Self::forced_labour(
                 rules,
                 &facts,
@@ -623,12 +672,11 @@ impl GameState {
                     effects: fx,
                 })
                 .collect();
-            let mut rng =
-                GameRng::stream(self.seed, &[u64::from(self.turn) + 1, streams::ECONOMY, 0]);
+            let mut rng = GameRng::stream(self.seed, &[self.turn_key(), streams::ECONOMY, 0]);
             let income =
                 crate::homeworld::produce(rules, &mut self.galaxy.systems, &economies, &mut rng);
             let mut research_rng =
-                GameRng::stream(self.seed, &[u64::from(self.turn) + 1, streams::ECONOMY, 1]);
+                GameRng::stream(self.seed, &[self.turn_key(), streams::ECONOMY, 1]);
             let mut built = Vec::new();
             for (e, i) in self.empires.iter_mut().zip(income) {
                 built.extend(i.built.into_iter().map(|(star, item)| (e.id, star, item)));
@@ -700,8 +748,7 @@ impl GameState {
             self.fog.claim_owned(&mut self.galaxy);
             // The empire's turn ends with a chance to hire an entourage
             // leader (slot 335).
-            let mut rng =
-                GameRng::stream(self.seed, &[u64::from(self.turn) + 1, streams::ECONOMY, 2]);
+            let mut rng = GameRng::stream(self.seed, &[self.turn_key(), streams::ECONOMY, 2]);
             for e in self.empires.iter_mut().filter(|e| e.alive) {
                 crate::leaders::maybe_hire(
                     &rules.leaders,
@@ -779,7 +826,7 @@ impl GameState {
         let Some(rules) = self.races.clone() else {
             return;
         };
-        let mut rng = GameRng::stream(self.seed, &[u64::from(self.turn) + 1, streams::EVENTS, 0]);
+        let mut rng = GameRng::stream(self.seed, &[self.turn_key(), streams::EVENTS, 0]);
         let planets = self.planet_lists();
         let mut events = std::mem::take(&mut self.events);
         let mut host = EventHost {
@@ -901,7 +948,7 @@ impl GameState {
         if self.antarans.expeditions.is_empty() {
             return;
         }
-        let mut rng = GameRng::stream(self.seed, &[u64::from(self.turn) + 1, streams::ANTARANS, 0]);
+        let mut rng = GameRng::stream(self.seed, &[self.turn_key(), streams::ANTARANS, 0]);
         let mut all = std::mem::take(&mut self.antarans);
         let mut host = ExpeditionHost {
             state: self,
@@ -1000,10 +1047,7 @@ impl GameState {
         // The senate's turn comes first (`0x5be770`).
         let holdings: Vec<crate::senate::Holdings> =
             parties.iter().map(|p| self.holdings(p.id)).collect();
-        let mut senate_rng = GameRng::stream(
-            self.seed,
-            &[u64::from(self.turn) + 1, streams::DIPLOMACY, 1],
-        );
+        let mut senate_rng = GameRng::stream(self.seed, &[self.turn_key(), streams::DIPLOMACY, 1]);
         let world = crate::senate::World {
             rules: &rules.senate,
             diplomacy_rules: &rules.diplomacy,
@@ -1035,7 +1079,7 @@ impl GameState {
         // Seats may have changed.
         let parties = self.parties(&rules);
         let planets = crate::diplomacy::PlanetCounts::of(&self.galaxy);
-        let mut rng = GameRng::stream(self.seed, &[u64::from(self.turn) + 1, streams::DIPLOMACY]);
+        let mut rng = GameRng::stream(self.seed, &[self.turn_key(), streams::DIPLOMACY]);
         let gains = crate::diplomacy::diplomacy_turn(
             &mut self.diplomacy,
             &rules.diplomacy,
@@ -1054,6 +1098,29 @@ impl GameState {
     }
 
     /// An empire's modifiers: race, technologies, leaders and laws.
+    /// The empire's modifiers: its race's, with its technologies,
+    /// leaders, laws, government and events.
+    pub fn empire_modifiers(&self, id: EmpireId) -> crate::modifiers::Modifiers {
+        match &self.races {
+            Some(rules) => self.empire_mods(rules, id),
+            None => Default::default(),
+        }
+    }
+
+    /// What the empire's spies cost a turn (intelligence office slot 30,
+    /// `0x689bf0`).
+    pub fn spy_upkeep(&self, id: EmpireId) -> i64 {
+        let (Some(rules), Some(office)) = (&self.races, self.spies.office(id)) else {
+            return 0;
+        };
+        office
+            .spies
+            .iter()
+            .flatten()
+            .map(|s| crate::spies::upkeep(&rules.spies, office, s))
+            .sum()
+    }
+
     fn empire_mods(&self, rules: &RaceRules, id: EmpireId) -> crate::modifiers::Modifiers {
         self.empire(id)
             .map(|e| empire_mods(rules, e))
@@ -1225,7 +1292,7 @@ impl GameState {
         let Some(rules) = self.races.clone() else {
             return;
         };
-        let mut rng = GameRng::stream(self.seed, &[u64::from(self.turn) + 1, streams::SPIES, 0]);
+        let mut rng = GameRng::stream(self.seed, &[self.turn_key(), streams::SPIES, 0]);
         for i in 0..self.empires.len() {
             if !self.empires[i].alive {
                 continue;
@@ -1252,7 +1319,7 @@ impl GameState {
             rules: &rules.spies,
             empires: &empires,
         };
-        let mut rng = GameRng::stream(self.seed, &[u64::from(self.turn) + 1, streams::SPIES, 1]);
+        let mut rng = GameRng::stream(self.seed, &[self.turn_key(), streams::SPIES, 1]);
         for phase in 1..=5 {
             crate::spies::phase(&world, &mut self.spies, phase, &mut rng);
         }
