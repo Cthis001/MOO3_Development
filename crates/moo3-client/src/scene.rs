@@ -70,11 +70,31 @@ fn point(state: &GameState, star: moo3_core::StarId) -> Option<[f32; 2]> {
 }
 
 impl Scene {
+    /// Everything, as no one empire sees it.
     pub fn build(state: &GameState) -> Scene {
+        Scene::build_for(state, None)
+    }
+
+    /// The map as `viewer` knows it: every star, but only the lanes it
+    /// knows (an end explored), owners only of planets it has scanned,
+    /// and other empires' task forces only where it can see them.
+    pub fn build_for(state: &GameState, viewer: Option<EmpireId>) -> Scene {
         let mut shapes = Vec::new();
         let galaxy = &state.galaxy;
-        for (lanes, color, width) in [(&galaxy.offroad, OFFROAD, 1.0), (&galaxy.lanes, LANE, 1.5)] {
-            for l in lanes {
+        let explored = |s: moo3_core::StarId| viewer.is_none_or(|v| state.fog.is_explored(v, s));
+        for (offroad, lanes, color, width) in [
+            (true, &galaxy.offroad, OFFROAD, 1.0),
+            (false, &galaxy.lanes, LANE, 1.5),
+        ] {
+            for (i, l) in lanes.iter().enumerate() {
+                let known = match viewer {
+                    None => true,
+                    Some(v) if !offroad => state.fog.knows_lane(v, i),
+                    Some(_) => explored(l.from) || explored(l.to),
+                };
+                if !known {
+                    continue;
+                }
                 if let (Some(a), Some(b)) = (point(state, l.from), point(state, l.to)) {
                     shapes.push(Shape::Line {
                         from: a,
@@ -109,7 +129,7 @@ impl Scene {
             });
             // A ring in the colour of the empire holding most of the
             // star's planets.
-            if let Some(owner) = owner_of(state, star.id) {
+            if let Some(owner) = owner_seen(state, star.id, viewer) {
                 shapes.push(Shape::Ring {
                     at,
                     radius: 8.0,
@@ -117,7 +137,15 @@ impl Scene {
                 });
             }
         }
-        for tf in state.fleets.task_forces.iter().filter(|t| !t.disbanded) {
+        let sees = |t: &moo3_sim::fleet::TaskForce| {
+            viewer.is_none_or(|v| t.owner == v || in_sight(state, v, t.star))
+        };
+        for tf in state
+            .fleets
+            .task_forces
+            .iter()
+            .filter(|t| !t.disbanded && sees(t))
+        {
             let Some(at) = point(state, tf.star) else {
                 continue;
             };
@@ -198,11 +226,52 @@ pub fn star_at(
     best.map(|(_, id)| id)
 }
 
+/// Whether `viewer` has eyes at a star now: a task force of its own there
+/// or a planet it owns. (The original's sensor ranges are not ported yet,
+/// so this is the narrowest fair reading.)
+pub fn in_sight(state: &GameState, viewer: EmpireId, star: moo3_core::StarId) -> bool {
+    let fleet = state
+        .fleets
+        .task_forces
+        .iter()
+        .any(|t| t.owner == viewer && t.active() && t.star == star && t.travel.is_none());
+    let colony = state
+        .galaxy
+        .systems
+        .get(star.0 as usize)
+        .and_then(|s| s.as_ref())
+        .is_some_and(|s| s.planets.iter().any(|p| p.owner == Some(viewer)));
+    fleet || colony
+}
+
+/// The owner `viewer` sees at a star: as [`owner_of`], counting only
+/// planets it has scanned to the surface.
+pub fn owner_seen(
+    state: &GameState,
+    star: moo3_core::StarId,
+    viewer: Option<EmpireId>,
+) -> Option<EmpireId> {
+    let Some(v) = viewer else {
+        return owner_of(state, star);
+    };
+    let system = state.galaxy.systems.get(star.0 as usize)?.as_ref()?;
+    let owners = system
+        .planets
+        .iter()
+        .filter_map(|p| moo3_sim::fog::view(p, v).surface.and_then(|s| s.owner));
+    most(owners)
+}
+
 /// The empire owning the most planets at a star (lowest id on a tie).
 pub fn owner_of(state: &GameState, star: moo3_core::StarId) -> Option<EmpireId> {
     let system = state.galaxy.systems.get(star.0 as usize)?.as_ref()?;
+    most(system.planets.iter().filter_map(|p| p.owner))
+}
+
+/// The empire named most often (lowest id on a tie).
+fn most(owners: impl Iterator<Item = EmpireId>) -> Option<EmpireId> {
     let mut counts: Vec<(EmpireId, usize)> = Vec::new();
-    for owner in system.planets.iter().filter_map(|p| p.owner) {
+    for owner in owners {
         match counts.iter_mut().find(|(e, _)| *e == owner) {
             Some((_, n)) => *n += 1,
             None => counts.push((owner, 1)),
@@ -250,6 +319,32 @@ mod tests {
             assert!(d.is_some_and(|d| d <= 0.5 + 1e-3), "{:?}", star.id);
         }
         assert_eq!(star_at(&s, &cam, [-1000.0, -1000.0], 10.0), None);
+    }
+
+    #[test]
+    fn an_empire_sees_only_what_it_knows() {
+        let s = game();
+        let all = Scene::build(&s);
+        let lines = |sc: &Scene| {
+            sc.shapes
+                .iter()
+                .filter(|x| matches!(x, Shape::Line { .. }))
+                .count()
+        };
+        let discs = |sc: &Scene| {
+            sc.shapes
+                .iter()
+                .filter(|x| matches!(x, Shape::Disc { radius, .. } if *radius == 4.0))
+                .count()
+        };
+        // An empire slot past the game's has explored nothing.
+        let blind = Scene::build_for(&s, Some(EmpireId(30)));
+        assert_eq!(discs(&blind), s.galaxy.stars.len());
+        assert_eq!(lines(&blind), 0);
+        assert!(!blind.shapes.iter().any(|x| matches!(x, Shape::Ring { .. })));
+        // A playing empire knows some lanes, never more than there are.
+        let me = Scene::build_for(&s, Some(EmpireId(1)));
+        assert!(lines(&me) <= lines(&all));
     }
 
     #[test]
