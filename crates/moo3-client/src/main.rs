@@ -182,6 +182,8 @@ struct Hud {
     selected: Option<moo3_core::StarId>,
     /// Set when the TURN button was clicked; the app ends the turn.
     end_turn: bool,
+    /// What changed in the last turn.
+    sitrep: Vec<moo3_client::sitrep::Item>,
 }
 
 /// The font file for a text style's font number: an index into the names
@@ -349,6 +351,7 @@ impl Hud {
             open: None,
             selected: None,
             end_turn: false,
+            sitrep: Vec::new(),
             fit: (1.0, [0.0, 0.0]),
             names: install
                 .and_then(|i| i.rules().ok())
@@ -356,6 +359,18 @@ impl Hud {
                 .map(|t| main_screen::Names::from_tech(&t))
                 .unwrap_or_default(),
         }
+    }
+
+    /// Ends the session's turn and keeps what changed for the sitrep.
+    fn end_turn(&mut self, session: &mut Session) {
+        let before = session.state.clone();
+        let report = session.end_turn();
+        self.sitrep = match session.player {
+            Some(me) => {
+                moo3_client::sitrep::changes(&before, &session.state, &report, me, &self.names)
+            }
+            None => Vec::new(),
+        };
     }
 
     /// The open screen's layout, where it goes, and what it shows.
@@ -374,7 +389,17 @@ impl Hud {
             .iter()
             .find(|(f, _)| f.eq_ignore_ascii_case(frame))
             .and_then(|(_, s)| self.all.get(&s.to_ascii_lowercase()))?;
-        let content = main_screen::screen_content(&screen.name, state, player, &self.names, queued);
+        let mut content =
+            main_screen::screen_content(&screen.name, state, player, &self.names, queued);
+        if screen.name == "Sitrep_screen" {
+            content
+                .tables
+                .push(moo3_client::sitrep::table(&self.sitrep));
+            content
+                .view
+                .texts
+                .insert("GameTrnR".into(), format!("TURN {}", state.turn));
+        }
         Some((screen, main_screen::screen_origin(screen), content))
     }
 
@@ -424,6 +449,10 @@ impl Hud {
                 }
                 if area.name == main_screen::END_TURN && !right {
                     self.end_turn = true;
+                }
+                if area.name == main_screen::SITREP {
+                    let same = self.open.as_deref() == Some(main_screen::SITREP);
+                    self.open = (!same).then(|| main_screen::SITREP.to_owned());
                 }
                 true
             }
@@ -734,7 +763,7 @@ impl ApplicationHandler for App {
                 }
                 let left = button == MouseButton::Left;
                 if std::mem::take(&mut self.hud.end_turn) {
-                    self.session.end_turn();
+                    self.hud.end_turn(&mut self.session);
                 }
                 if used {
                     self.refresh();
@@ -782,7 +811,7 @@ impl ApplicationHandler for App {
             WindowEvent::KeyboardInput { event, .. } if event.state == ElementState::Pressed => {
                 match event.logical_key {
                     Key::Named(NamedKey::Enter | NamedKey::Space) => {
-                        self.session.end_turn();
+                        self.hud.end_turn(&mut self.session);
                         self.refresh();
                     }
                     Key::Named(NamedKey::Home) => {
@@ -855,7 +884,7 @@ fn main() -> ExitCode {
     hud.open = args.open.clone();
     let mut session = Session::new(state, player);
     for _ in 0..args.turns {
-        session.end_turn();
+        hud.end_turn(&mut session);
     }
     if let Some(path) = &args.screenshot {
         let mut scene = Scene::build_for(&session.state, player);
@@ -871,7 +900,7 @@ fn main() -> ExitCode {
                 session.queue(order);
             }
             if std::mem::take(&mut hud.end_turn) {
-                session.end_turn();
+                hud.end_turn(&mut session);
             }
             let star = moo3_client::scene::star_at(&session.state, &camera, at, 12.0);
             if !used && !right {
