@@ -703,10 +703,31 @@ fn planets(state: &GameState, empire: EmpireId, rng: &mut GameRng, out: &mut Vec
         return;
     };
     let effects = e.effects();
+    // The main planet of a system the empire holds (its system `+0x1c`):
+    // the one with a seat, else the first.
+    let main_of = |system: &crate::system::StarSystem| {
+        let owned = || system.planets.iter().filter(|p| p.owner == Some(empire));
+        owned()
+            .find(|p| {
+                crate::planet_buildings::has(p, crate::planet_buildings::IMPERIAL_SEAT)
+                    || crate::planet_buildings::has(p, crate::planet_buildings::SYSTEM_SEAT)
+            })
+            .or_else(|| owned().next())
+            .map(|p| p.orbit)
+    };
+    let capital = e.home.and_then(|home| {
+        let system = state.galaxy.systems.get(home.0 as usize)?.as_ref()?;
+        let owned = || system.planets.iter().filter(|p| p.owner == Some(empire));
+        owned()
+            .find(|p| crate::planet_buildings::has(p, crate::planet_buildings::IMPERIAL_SEAT))
+            .or_else(|| owned().next())
+            .map(|p| (home, p.orbit))
+    });
     for (star, system) in state.galaxy.systems.iter().enumerate() {
         let Some(system) = system else {
             continue;
         };
+        let main = main_of(system).and_then(|o| system.planets.iter().find(|p| p.orbit == o));
         for planet in system.planets.iter().filter(|p| p.owner == Some(empire)) {
             let mut mods = info.modifiers(&effects);
             mods.0.extend_from_slice(&planet.event_effects);
@@ -722,6 +743,7 @@ fn planets(state: &GameState, empire: EmpireId, rng: &mut GameRng, out: &mut Vec
                 .filter(|&k| k == AreaKind::Military)
                 .count();
             let star = moo3_core::StarId(star as u32);
+            let seats = seat_facts(planet, main, capital, star);
             // The improvement queue, then the planetary queue (planet
             // `+0x178` is set from the start, so the governor always
             // fills it).
@@ -737,6 +759,7 @@ fn planets(state: &GameState, empire: EmpireId, rng: &mut GameRng, out: &mut Vec
                     &mods,
                     planet,
                     military,
+                    &seats,
                     &e.tech,
                     queue,
                     rng,
@@ -860,6 +883,40 @@ fn spending_split(
     })
 }
 
+/// What the seat values read (see `governor::SeatFacts`).
+fn seat_facts(
+    planet: &crate::system::Planet,
+    main: Option<&crate::system::Planet>,
+    capital: Option<(moo3_core::StarId, u8)>,
+    star: moo3_core::StarId,
+) -> governor::SeatFacts {
+    use crate::planet_buildings::{has, IMPERIAL_SEAT, SYSTEM_SEAT};
+    let people = |p: &crate::system::Planet| {
+        p.body
+            .regions
+            .iter()
+            .fold(Fixed::ZERO, |a, r| a + r.population)
+    };
+    let is_capital = |p: &crate::system::Planet| capital == Some((star, p.orbit));
+    let main = main.unwrap_or(planet);
+    governor::SeatFacts {
+        is_main: main.orbit == planet.orbit,
+        is_capital: is_capital(planet),
+        in_capital_system: capital.is_some_and(|(s, _)| s == star),
+        main_system_seat: has(main, SYSTEM_SEAT),
+        main_imperial_seat: has(main, IMPERIAL_SEAT),
+        main_is_capital: is_capital(main),
+        imperial_seat: has(planet, IMPERIAL_SEAT),
+        population: people(planet),
+        main_population: people(main),
+        room: planet
+            .body
+            .regions
+            .iter()
+            .any(|r| general(&r.areas).count() < 2),
+    }
+}
+
 /// A region's areas in its two general slots (region slot `0x80`).
 fn general(a: &crate::economy::Areas) -> impl Iterator<Item = AreaKind> + '_ {
     a.0[..2].iter().flatten().copied()
@@ -875,6 +932,7 @@ fn governor_pick(
     mods: &crate::modifiers::Modifiers,
     planet: &crate::system::Planet,
     system_military: usize,
+    seats: &governor::SeatFacts,
     tech: &crate::research::Research,
     queue: Queue,
     rng: &mut GameRng,
@@ -913,6 +971,9 @@ fn governor_pick(
         rec_mul: mods.mul(Tag::new("RecEff")) * mods.mul(Tag::new("RecCap")),
         mil_mul: mods.mul(Tag::new("MilEff")) * mods.mul(Tag::new("MilCap")),
         system_military: u8::try_from(system_military).unwrap_or(u8::MAX),
+        system_seat: governor::system_seat(seats),
+        imperial_seat: governor::imperial_seat(seats),
+        has_system_seat: crate::planet_buildings::has(planet, crate::planet_buildings::SYSTEM_SEAT),
         ..PlanetFacts::default()
     };
     for r in &planet.body.regions {
@@ -985,14 +1046,32 @@ fn governor_pick(
     };
     // The buildings come first (`0x666020`), in map order: those the
     // empire knows for this queue (by class, `0x666720`), not already
-    // queued, with a place. The seats are left out: their goals are not
-    // scored, and the original prices a seat whose goal is 0 at -10.
+    // queued (nor, for the planetary queue, built), with a place. A
+    // `System` building is only for the system's main planet, an
+    // `Imperial` one only for the capital, and a planet building needs
+    // its allowance. With a government area on the planet, a system seat
+    // is not for the capital's system (but the capital), and the imperial
+    // seat needs the main planet's system seat.
+    let gov_regions = crate::planet_buildings::regions_with(planet, AreaKind::Government);
+    let has = |id: &str| crate::planet_buildings::has(planet, Tag::new(id));
     let mut candidates: Vec<Candidate> = rules
         .research
         .applications
         .iter()
         .filter(|a| crate::planet_buildings::queue_of(a) == Some(queue))
-        .filter(|a| !matches!(a.id.as_str(), "ImpeSeat" | "SystSeat"))
+        .filter(|a| {
+            (!a.building.system || seats.is_main) && (!a.building.imperial || seats.is_capital)
+        })
+        .filter(|a| queue != Queue::Planetary || !has(&a.id))
+        .filter(|a| match a.id.as_str() {
+            "SystSeat" => gov_regions == 0 || !seats.in_capital_system || seats.is_capital,
+            "ImpeSeat" => gov_regions == 0 || (seats.is_main && has("SystSeat")),
+            _ => true,
+        })
+        .filter(|a| {
+            (a.building.place != Some(Place::Planet) && a.building.special.is_none())
+                || crate::planet_buildings::allowance(&rules.research, planet, a) >= 1
+        })
         .filter(|a| {
             matches!(
                 a.building.place,

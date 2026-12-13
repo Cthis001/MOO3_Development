@@ -20,12 +20,15 @@ use crate::economy::AreaKind;
 use crate::modifiers::{Combine, Entry, Tag};
 
 /// The goals' keys, in [`Goal::ALL`] order.
-const KEYS: [&str; 29] = [
+const KEYS: [&str; GOALS] = [
     "DEAGov", "DEAMil", "DEARec", "GovCap", "GovEff", "MilCap", "MilEff", "RecCap", "RecEff",
     "CorrCap", "DEAFarm", "DEAManu", "DEAMine", "MineCap", "MineEff", "PlanDef", "BioHaCap",
-    "BioHaEff", "DEAResea", "DEASPort", "Employee", "ManufCap", "ManufEff", "ReseaCap", "ReseaEff",
-    "SPortCap", "SPortEff", "mAddGold", "mTaxColl",
+    "BioHaEff", "DEAResea", "DEASPort", "Employee", "ImpeSeat", "ManufCap", "ManufEff", "ReseaCap",
+    "ReseaEff", "SPortCap", "SPortEff", "SystSeat", "mAddGold", "mTaxColl",
 ];
+
+/// How many goals the port scores.
+pub const GOALS: usize = 31;
 
 /// The goals the areas serve, in the order of their 8-character keys
 /// (the original's map is sorted by key; padding spaces come first).
@@ -52,12 +55,15 @@ pub enum Goal {
     DeaResea,
     DeaSPort,
     Employee,
+    /// The seats' own goals (`0x64a7a0`, `0x64a330`).
+    ImpeSeat,
     ManufCap,
     ManufEff,
     ReseaCap,
     ReseaEff,
     SPortCap,
     SPortEff,
+    SystSeat,
     MAddGold,
     MTaxColl,
 }
@@ -70,7 +76,7 @@ impl Goal {
             .and_then(|i| Goal::ALL.get(i).copied())
     }
 
-    pub const ALL: [Goal; 29] = [
+    pub const ALL: [Goal; GOALS] = [
         Goal::DeaGov,
         Goal::DeaMil,
         Goal::DeaRec,
@@ -92,12 +98,14 @@ impl Goal {
         Goal::DeaResea,
         Goal::DeaSPort,
         Goal::Employee,
+        Goal::ImpeSeat,
         Goal::ManufCap,
         Goal::ManufEff,
         Goal::ReseaCap,
         Goal::ReseaEff,
         Goal::SPortCap,
         Goal::SPortEff,
+        Goal::SystSeat,
         Goal::MAddGold,
         Goal::MTaxColl,
     ];
@@ -134,11 +142,11 @@ pub fn serves(kind: AreaKind) -> &'static [Goal] {
 
 /// Each goal's priority.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct Goals(pub [Fixed; 29]);
+pub struct Goals(pub [Fixed; GOALS]);
 
 impl Default for Goals {
     fn default() -> Self {
-        Goals([Fixed::ZERO; 29])
+        Goals([Fixed::ZERO; GOALS])
     }
 }
 
@@ -224,6 +232,92 @@ pub struct PlanetFacts {
     /// Military areas in the rest of the planet's system (system slot
     /// `0x17c`).
     pub system_military: u8,
+    /// The system and imperial seat values ([`system_seat`],
+    /// [`imperial_seat`]), and whether the planet has a system seat.
+    pub system_seat: Fixed,
+    pub imperial_seat: Fixed,
+    pub has_system_seat: bool,
+}
+
+/// What the seat values read about a planet and its system's main planet
+/// (the empire's system `+0x1c`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct SeatFacts {
+    /// The planet is its system's main planet.
+    pub is_main: bool,
+    /// The planet is the empire's capital (empire slot 85).
+    pub is_capital: bool,
+    /// The planet is in the capital's system (planet slot 301,
+    /// `0x6a62c0`).
+    pub in_capital_system: bool,
+    /// The main planet has the system seat, the imperial seat; it is the
+    /// capital (what "has `MoblCent`" asks).
+    pub main_system_seat: bool,
+    pub main_imperial_seat: bool,
+    pub main_is_capital: bool,
+    /// The planet has the imperial seat.
+    pub imperial_seat: bool,
+    /// People on the planet and on the main planet (slot 19).
+    pub population: Fixed,
+    pub main_population: Fixed,
+    /// Some region has room for an area (slot 270 with `(0, 0, 1)`; the
+    /// count of kind-5 buildings, slot 226, is not ported).
+    pub room: bool,
+}
+
+/// The system seat's value (`0x64a330`); -100 when there is nothing to
+/// gain. A planet over 5 people that is its system's main planet, or has
+/// more than twice the main planet's people (while the main planet is not
+/// the capital), and whose system has no seat, is worth 50 a person, 50
+/// more with room for an area, 500 more with the imperial seat. With a
+/// seat already on the main planet, a planet over twice its people (when
+/// the main planet is neither the capital nor has the imperial seat) is
+/// worth 300 a person above twice. Nothing in the capital's system but
+/// the main planet.
+pub fn system_seat(f: &SeatFacts) -> Fixed {
+    let none = Fixed::from_int(-100);
+    let pop = f.population;
+    let twice = f.main_population * Fixed::from_int(2);
+    let has_imperial = if f.is_main {
+        f.main_imperial_seat
+    } else {
+        f.imperial_seat
+    };
+    let blocked = f.in_capital_system && f.main_imperial_seat && !f.is_main;
+    if blocked || (f.main_system_seat && f.is_main) {
+        return none;
+    }
+    let five = Fixed::from_int(5);
+    if f.main_system_seat {
+        if !f.main_imperial_seat && !f.main_is_capital && pop > five && pop > twice {
+            return (pop - twice) * Fixed::from_int(300);
+        }
+        return none;
+    }
+    if f.main_is_capital && !f.is_main {
+        return none;
+    }
+    if pop > five && (f.is_main || pop > twice) {
+        let mut v = pop * Fixed::from_int(50);
+        if f.room {
+            v += Fixed::from_int(50);
+        }
+        if has_imperial {
+            v += Fixed::from_int(500);
+        }
+        return v;
+    }
+    none
+}
+
+/// The imperial seat's value (`0x64a7a0`): 1000 for the capital without
+/// it, else -1000.
+pub fn imperial_seat(f: &SeatFacts) -> Fixed {
+    if f.is_capital && !f.imperial_seat {
+        Fixed::from_int(1000)
+    } else {
+        Fixed::from_int(-1000)
+    }
 }
 
 fn count(f: &PlanetFacts, k: AreaKind) -> i64 {
@@ -410,6 +504,25 @@ pub fn score(v: &PlanetAiValues, f: &PlanetFacts) -> Goals {
         1 => g.add(Goal::DeaMil, val("SysMilD2")),
         _ => {}
     }
+    // Seats: a seat worth building is a goal of its own and, with no
+    // government area, a reason for one. The imperial seat's worth also
+    // counts for a system seat the planet lacks.
+    let mut system = f.system_seat;
+    if f.imperial_seat > Fixed::ZERO {
+        g.0[Goal::ImpeSeat as usize] = f.imperial_seat;
+        if gov == 0 {
+            g.add(Goal::DeaGov, f.imperial_seat);
+        }
+        if !f.has_system_seat {
+            system += f.imperial_seat;
+        }
+    }
+    if system > Fixed::ZERO {
+        g.0[Goal::SystSeat as usize] = system;
+        if gov == 0 {
+            g.add(Goal::DeaGov, system);
+        }
+    }
     g
 }
 
@@ -502,8 +615,8 @@ pub fn bots_class(id: &str) -> Option<u8> {
 /// by 3, for the rest one between 0 and 1 becomes 5. Returns it and the
 /// goals served (a bit per goal, by [`Goal::ALL`] index).
 ///
-/// Not ported: the seats (their values are not scored, so the original
-/// gives them -10) and goals the port does not score.
+/// A seat adds its own goal (and serves it) when that is above 0, and is
+/// -10 otherwise. Not ported: goals the port does not score.
 pub fn building_priority(
     g: &Goals,
     planet_ai: &PlanetAiValues,
@@ -516,6 +629,21 @@ pub fn building_priority(
     let mut p = Fixed::ONE;
     let mut goals = 0u32;
     let class = bots_class(id);
+    // A seat serves its own goal, and is -10 when that is not above 0.
+    let seat = match id {
+        "SystSeat" => Some(Goal::SystSeat),
+        "ImpeSeat" => Some(Goal::ImpeSeat),
+        _ => None,
+    };
+    if let Some(goal) = seat {
+        let v = g.get(goal);
+        if v <= Fixed::ZERO {
+            let c = if cost == 0 { 1 } else { cost };
+            return (Fixed::from_int(-100).div_int(c), 0);
+        }
+        p += v;
+        goals |= 1 << goal as u32;
+    }
     match class {
         Some(5) => p += planet_ai.get("SPort"),
         Some(7) => {
@@ -671,13 +799,111 @@ mod tests {
     }
 
     #[test]
+    fn seats_are_worth_building_where_the_original_would() {
+        let main = SeatFacts {
+            is_main: true,
+            population: Fixed::from_int(10),
+            main_population: Fixed::from_int(10),
+            room: true,
+            ..SeatFacts::default()
+        };
+        // A main planet without a seat: 50 a person, 50 for room.
+        assert_eq!(system_seat(&main), Fixed::from_int(550));
+        // Five people are not enough.
+        let small = SeatFacts {
+            population: Fixed::from_int(5),
+            main_population: Fixed::from_int(5),
+            ..main
+        };
+        assert_eq!(system_seat(&small), Fixed::from_int(-100));
+        // With the seat already there, nothing.
+        let seated = SeatFacts {
+            main_system_seat: true,
+            ..main
+        };
+        assert_eq!(system_seat(&seated), Fixed::from_int(-100));
+        // Another planet over twice the seat's people may take it over.
+        let big = SeatFacts {
+            is_main: false,
+            main_system_seat: true,
+            population: Fixed::from_int(25),
+            main_population: Fixed::from_int(10),
+            ..main
+        };
+        assert_eq!(system_seat(&big), Fixed::from_int(1500));
+        // Not in the capital's system, where the capital holds the seat.
+        let near = SeatFacts {
+            in_capital_system: true,
+            main_imperial_seat: true,
+            ..big
+        };
+        assert_eq!(system_seat(&near), Fixed::from_int(-100));
+        // The imperial seat: only the capital without one.
+        let capital = SeatFacts {
+            is_capital: true,
+            ..main
+        };
+        assert_eq!(imperial_seat(&capital), Fixed::from_int(1000));
+        assert_eq!(imperial_seat(&main), Fixed::from_int(-1000));
+    }
+
+    #[test]
+    fn a_seat_worth_building_is_a_goal_and_wants_a_government_area() {
+        let v = PlanetAiValues::default();
+        let f = PlanetFacts {
+            population: Fixed::from_int(10),
+            system_seat: Fixed::from_int(550),
+            imperial_seat: Fixed::from_int(-1000),
+            ..PlanetFacts::default()
+        };
+        let base = score(
+            &v,
+            &PlanetFacts {
+                system_seat: Fixed::from_int(-100),
+                ..f.clone()
+            },
+        );
+        let g = score(&v, &f);
+        assert_eq!(g.get(Goal::SystSeat), Fixed::from_int(550));
+        assert_eq!(g.get(Goal::ImpeSeat), Fixed::ZERO);
+        assert_eq!(
+            g.get(Goal::DeaGov) - base.get(Goal::DeaGov),
+            Fixed::from_int(550)
+        );
+        // A seat is priced by its goal: (1 + 550) x 10 / 200.
+        let (p, served) = building_priority(
+            &g,
+            &v,
+            &std::collections::BTreeMap::new(),
+            "SystSeat",
+            &[],
+            200,
+            1,
+        );
+        assert_eq!(p, Fixed::from_int(5510).div_int(200));
+        assert_eq!(served, 1 << Goal::SystSeat as u32);
+        // One worth nothing is -10 before the division.
+        let (p, served) = building_priority(
+            &base,
+            &v,
+            &std::collections::BTreeMap::new(),
+            "SystSeat",
+            &[],
+            200,
+            1,
+        );
+        assert_eq!(p, Fixed::from_int(-100).div_int(200));
+        assert_eq!(served, 0);
+    }
+
+    #[test]
     fn goals_follow_the_key_order() {
         let keys = [
             "  DEAGov", "  DEAMil", "  DEARec", "  GovCap", "  GovEff", "  MilCap", "  MilEff",
             "  RecCap", "  RecEff", " CorrCap", " DEAFarm", " DEAManu", " DEAMine", " MineCap",
             " MineEff", " PlanDef", "BioHaCap", "BioHaEff", "DEAResea", "DEASPort", "Employee",
-            "ManufCap", "ManufEff", "ReseaCap", "ReseaEff", "SPortCap", "SPortEff", "mAddGold",
-            "mTaxColl",
+            "ImpeSeat", "ManufCap", "ManufEff", "ReseaCap", "ReseaEff", "SPortCap", "SPortEff",
+            "SystSeat", "mAddGold", "mTaxColl",
         ];
         let mut sorted = keys;
         sorted.sort_unstable();

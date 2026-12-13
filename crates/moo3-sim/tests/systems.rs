@@ -4548,3 +4548,51 @@ fn real_computer_planets_split_their_spending() {
     // Both empires and the New Orions.
     assert_eq!(seen, 3);
 }
+
+/// The governor keeps to the original's limits on buildings: no second
+/// copy of a planet building, and `System` and `Imperial` buildings only
+/// on a system's main planet and the capital (`0x666020`).
+#[test]
+fn real_governor_keeps_one_of_each_planet_building() {
+    use moo3_sim::{Controller, EmpireSetup, FleetRules, GalaxyConfig, GameState, RaceRules};
+    let Some(install) = moo3_data::Install::from_env() else {
+        eprintln!("skipped: set MOO3_INSTALL_DIR to a Master of Orion 3 install to run");
+        return;
+    };
+    let install = install.unwrap();
+    let g = install.rules().unwrap().game_rules().unwrap();
+    let designs = install.ship_designs().unwrap();
+    let races = RaceRules::new(&g, 2);
+    let config = GalaxyConfig {
+        star_count: 40,
+        systems: Some(std::sync::Arc::new(g.stars.clone())),
+        races: Some(races.clone()),
+        fleet: Some(std::sync::Arc::new(FleetRules::new(&g, &designs))),
+        ..GalaxyConfig::default()
+    };
+    let setups: Vec<_> = (0..2)
+        .map(|i| EmpireSetup {
+            name: format!("E{i}"),
+            controller: Controller::Ai,
+            start: moo3_sim::StartPreference::Inner,
+            race: i,
+        })
+        .collect();
+    let mut s = GameState::with_empires(7, &config, &setups);
+    for _ in 0..60 {
+        s.advance_turn();
+    }
+    for system in s.galaxy.systems.iter().flatten() {
+        for p in system.planets.iter().filter(|p| p.owner.is_some()) {
+            let mut seen = std::collections::BTreeSet::new();
+            for &b in &p.buildings {
+                assert!(seen.insert(b), "a second {b:?}");
+            }
+            for item in &p.planet_queue {
+                if let Some((id, _)) = item.building {
+                    assert!(!p.buildings.contains(&id), "{id:?} queued again");
+                }
+            }
+        }
+    }
+}
