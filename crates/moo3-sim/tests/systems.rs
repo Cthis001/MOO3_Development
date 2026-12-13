@@ -3424,7 +3424,7 @@ fn real_new_designs_from_the_catalog() {
     let races = s.races.clone().unwrap();
     let me = s.empires[1].id;
     let e = &s.empires[1];
-    let catalog = Catalog::of_empire(&g.tech, &races.research, &e.tech);
+    let catalog = Catalog::of_empire(&g.tech, &g.combat.weapons, &races.research, &e.tech);
     assert!(!catalog.hulls.is_empty() && !catalog.engines.is_empty());
     assert!(!catalog.required.is_empty());
     let mut d = Draft::new(&catalog, me.0 as u8, e.designs.len());
@@ -3510,10 +3510,10 @@ fn real_new_designs_from_the_catalog() {
 }
 
 /// A starting empire designs colony and outpost ships on the smallest hull
-/// that holds the pod, and transports and scouts the way the AI does; each
-/// passes the designer's checks.
+/// that holds the pod, and beam ships, transports and scouts the way the AI
+/// does; each passes the designer's checks.
 #[test]
-fn real_auto_designs_for_unarmed_missions() {
+fn real_auto_designs_for_beam_and_unarmed_missions() {
     use moo3_sim::designer::{self, Catalog};
     use moo3_sim::{Controller, EmpireSetup, FleetRules, GalaxyConfig, GameState, RaceRules};
     let Some(install) = moo3_data::Install::from_env() else {
@@ -3540,7 +3540,7 @@ fn real_auto_designs_for_unarmed_missions() {
     let s = GameState::with_empires(5, &config, &setups);
     let races = s.races.clone().unwrap();
     let e = &s.empires[1];
-    let catalog = Catalog::of_empire(&g.tech, &races.research, &e.tech);
+    let catalog = Catalog::of_empire(&g.tech, &g.combat.weapons, &races.research, &e.tech);
     let rules = &g.task_forces.ships;
     let n = e.designs.len();
     for (mission, style) in [(8, 2), (8, 1), (9, 2), (9, 1)] {
@@ -3549,7 +3549,7 @@ fn real_auto_designs_for_unarmed_missions() {
         assert!(designer::check(&d.design, &catalog));
         eprintln!("{} hull {:?} {:?}", d.design.name, d.hull, d.design.totals);
     }
-    for mission in [6usize, 7] {
+    for mission in [0usize, 1, 2, 5, 6, 7] {
         for hull in 0..catalog.hulls.len() {
             let d = designer::auto_design(
                 &catalog,
@@ -3563,10 +3563,66 @@ fn real_auto_designs_for_unarmed_missions() {
             match d {
                 Some(d) => {
                     assert!(designer::check(&d.design, &catalog), "{}", d.design.name);
-                    eprintln!("{} {:?}", d.design.name, d.design.totals);
+                    let armed = d
+                        .design
+                        .items
+                        .iter()
+                        .any(|c| matches!(c.item, moo3_data::ships::Item::Weapon(_)));
+                    assert_eq!(armed, mission <= 5, "{}", d.design.name);
                 }
-                None => eprintln!("mission {mission} hull {hull}: none"),
+                // Long and short range warships fit on every hull; a
+                // starting empire knows no planet-destroying weapon.
+                None => assert!(
+                    mission == 2 || mission == 7,
+                    "mission {mission} hull {hull}"
+                ),
             }
         }
     }
+}
+
+/// Every weapon in the premade designs is its technology's weapon on its
+/// mount with its modifications, exactly (but for an older point defense
+/// mount).
+#[test]
+fn real_design_weapons_come_from_their_parts() {
+    use moo3_data::ships::Item;
+    use moo3_sim::designer;
+    let Some(install) = moo3_data::Install::from_env() else {
+        return;
+    };
+    let install = install.expect("install");
+    let designs = install.ship_designs().expect("designs");
+    let g = install.rules().unwrap().game_rules().unwrap();
+    let tree = &g.tech;
+    let by_code = |code: &moo3_data::ships::Tag| {
+        let i = tree
+            .applications
+            .iter()
+            .position(|a| a.string_key.eq_ignore_ascii_case(code.as_str().trim()))
+            .unwrap_or_else(|| panic!("no technology {:?}", code.as_str()));
+        designer::part(tree, i).expect("part")
+    };
+    let mut checked = 0;
+    for (path, d) in designs.iter() {
+        for c in &d.items {
+            let Item::Weapon(w) = &c.item else { continue };
+            let weapon =
+                designer::weapon_part(tree, &g.combat.weapons, w.standard.base.number as usize)
+                    .unwrap_or_else(|| panic!("{path}: no weapon"));
+            let mount = by_code(&w.mount);
+            let mods: Vec<_> = w.modifications.iter().map(by_code).collect();
+            let mods: Vec<_> = mods.iter().collect();
+            let made = designer::arm(&weapon, &mount, &mods, w.standard.count).expect("arm");
+            // The New Orions' designs were saved with an older point
+            // defense mount (near damage x 0.33, damage falloff end x 0.75,
+            // no accuracy bonus); the shipped tech tables give the rest.
+            if w.mount.as_str() == "TAPNTDEF" {
+                continue;
+            }
+            assert_eq!(made, *c, "{path}");
+            checked += 1;
+        }
+    }
+    assert!(checked > 10, "{checked}");
 }

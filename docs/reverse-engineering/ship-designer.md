@@ -224,7 +224,8 @@ three) are still a first reading. With the mission, hull and style set
 2. Mission, hull style and hull size are set (the last style and hull
    of the catalog when none was given), and the design is named.
 3. The mission's row of `MissionShipRules` gives the mandatory tag, the
-   defense and the speed (`0x5a0990`, columns 0, 3 and 4).
+   defense and the speed (`0x5a0990`, columns 0, 3 and 4; column 1 is
+   the maximize column, `NearDamg`, `AccDisEn` or `FireDlay`).
 4. A style that needs a warp drive gets the newest one (`0x507060`).
 5. The newest sub-light engine goes in at the mission's speed: its top
    speed (a tenth of it on the first style in the list) times the speed
@@ -245,15 +246,65 @@ three) are still a first reading. With the mission, hull and style set
      as many as fit;
    * `InfoFWpn`: the best fighter chassis and weapon that fit, bays to
      fill the space;
-   * `InfoWeap`: the weapon with the best value of the maximize column,
-     its best mount, the modifications that help, as many as fit in
-     eight tenths of the space; then point defense in the rest;
+   * `InfoWeap` (ported in pass 80, `designer::auto_design`): see
+     "Beam weapons" below;
    * otherwise (recon, transport, colony, outpost): the special parts
      from the newest, with a modifier of the mandatory tag (`Colony`,
      `Outpost`, `TrpCap`, `OffTgtRg`). The first one found goes in: if it
      is larger than the free space it goes in anyway and the design
      fails; if its class has `Pick_Limit` 2 it goes in as many times as
      whole copies fit.
+
+### Beam weapons
+
+Ported in pass 80. A weapon part (`0x49fa20`, `designer::weapon_part`)
+reads its `InfoWeap` row of `WeaponsTable`: columns 0 to 13 are fire
+delay (`+0xb0`), shots (`+0xa8`), near and far damage (`+0x70`, `+0x78`),
+damage falloff start and end (`+0x80`, `+0x88`), damage delta (`+0x90`),
+accuracy (`+0x58`), accuracy falloff start and end (`+0x60`, `+0x68`),
+cost, space, shield penetration (`+0xa0`) and armor piercing (`+0x98`).
+The technology's other values (such as `PntDstWp`) stay as modifiers.
+Mount options (`0x4a0d90`) and modifications (`0x4a1060`) keep factors,
+1 unless the technology sets them; a modification also keeps the weapon
+row it fits (`InfoWeap`, -1 for none). `0x509f10` (`designer::arm`) multiplies
+the weapon's space, stats, fire delay and cost by the mount's factors and
+then by each chosen modification's (in the order of the catalog's list;
+shots are truncated to whole numbers), and the weapon keeps the mount's
+and the modifications' `TA…` codes. Every weapon of the premade designs
+comes out exactly so, except those on the point defense mount: the New
+Orions' files were saved with an older row for it (near damage × 0.33,
+damage falloff end × 0.75, no accuracy bonus).
+
+The AI's choice (the `InfoWeap` branch of `0x504480`):
+
+1. The budget is eight tenths of the free space. The value is the
+   maximize column: largest near damage or accuracy falloff end, or
+   smallest fire delay (`FireDlay`, which starts the best at 9999); any
+   other column is read from the weapon technology's own modifiers
+   (-1 without one, so only weapons with `PntDstWp` arm a planet
+   destroyer).
+2. For each weapon from the newest, on the first mount: each modification
+   that fits it, from the newest, is applied when it improves the value
+   (a factor over 1, or under 1 for fire delay) or keeps it and makes the
+   weapon smaller, unless it makes the weapon larger than the budget and
+   grows it.
+3. The mount: the last one in the list that leaves the weapon smaller than
+   the budget (the first mount when none does, and always the first when
+   minimizing fire delay).
+4. A weapon smaller than the budget with a better value is kept (the value
+   of near damage, falloff end and fire delay is read again with the mount
+   and modifications).
+5. The best one goes in as many times as fit in the budget (at least 1),
+   at place 1 among the parts.
+6. With room left: the part with the smallest `OffTgtRg` that fits in half
+   the free space (`0x50b900`); for `FireDlay` missions, more copies of
+   the weapon to fill the space (`0x506ad0`); then point defense: the
+   weapon with the shortest fire delay on the first mount (modifications
+   that shorten fire delay or keep it and shrink the weapon, never one
+   that grows it), as many as fit, also at place 1.
+
+The first mount in the catalog's list is the point defense mount when the
+empire knows it (it comes first in `TechApplications`).
 
 ### Colony and outpost ships (`0x506130`)
 

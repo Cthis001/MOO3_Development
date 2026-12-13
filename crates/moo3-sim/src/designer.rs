@@ -360,6 +360,28 @@ pub fn part(tree: &TechTree, index: usize) -> Option<Component> {
         },
         "ShReqSys" | "ShipItem" => Item::Standard(standard_part(base(zero), app)),
         "ShpMItem" => Item::Empty(standard_part(base(zero), app)),
+        // 0x4a0d90: every factor 1 unless the technology sets it.
+        "WpnMntOp" => Item::MountOption {
+            base: base(one),
+            values: MOUNT_TAGS.map(|t| value_of(app, t, one)),
+        },
+        // 0x4a1060; the `InfoWeap` value is the weapon it fits (-1 for
+        // none), and the eleventh factor is never set.
+        "ShWepMod" => Item::Modification {
+            base: base(one),
+            value: value_of(app, "UniSpace", one),
+            number: values(app)
+                .filter(|(t, ..)| *t == "InfoWeap")
+                .last()
+                .map_or(u32::MAX, |(_, v, _)| fx(v).trunc() as u32),
+            values: MOD_TAGS.map(|t| {
+                if t.is_empty() {
+                    zero
+                } else {
+                    value_of(app, t, one)
+                }
+            }),
+        },
         _ => return None,
     };
     let class_tag = match class {
@@ -369,6 +391,136 @@ pub fn part(tree: &TechTree, index: usize) -> Option<Component> {
     Some(Component {
         class: tag(class_tag),
         item,
+    })
+}
+
+/// A mount option's factors in order (`+0x38` to `+0x80`).
+const MOUNT_TAGS: [&str; 10] = [
+    "UniSpace", "MaxAccry", "AccDisSt", "AccDisEn", "NearDamg", "FarDamag", "DmgDisSt", "DmgDisEn",
+    "DmgDelta", "FireDlay",
+];
+
+/// A weapon modification's factors in order (`+0x48` to `+0xa8`); the
+/// eleventh (`+0x98`) is never set.
+const MOD_TAGS: [&str; 13] = [
+    "MaxAccry", "AccDisSt", "AccDisEn", "NearDamg", "FarDamag", "DmgDisSt", "DmgDisEn", "DmgDelta",
+    "ArmrPier", "ShldPen", "", "MultFire", "FireDlay",
+];
+
+/// The part a weapon technology gives (`0x49fa20`): its `InfoWeap` row of
+/// `WeaponsTable` gives its stats, cost and space; its other values stay
+/// as modifiers (such as `PntDstWp`). `None` when the technology is not a weapon or its row is
+/// missing.
+pub fn weapon_part(
+    tree: &TechTree,
+    weapons: &[moo3_data::rules::combat::ShipWeapon],
+    index: usize,
+) -> Option<Component> {
+    let app = tree.applications.get(index)?;
+    if app.class.trim() != "ShWepSys" {
+        return None;
+    }
+    let mut kind = None;
+    let mut modifiers = Vec::new();
+    for (t, v, op) in values(app) {
+        if t == "InfoWeap" {
+            kind = Some(fx(v).trunc());
+        } else {
+            modifiers.push(modifier(t, v, op));
+        }
+    }
+    let kind = kind?;
+    let w = &weapons.get(usize::try_from(kind).ok()?)?.stats;
+    Some(Component {
+        class: tag("ShWepSys"),
+        item: Item::Weapon(ships::Weapon {
+            standard: Standard {
+                base: ItemBase {
+                    category: tag("ShWepSys"),
+                    code: tag(&app.type_id),
+                    value: number(w.cost),
+                    application: code(&app.string_key),
+                    tech: code(&app.description_key),
+                    number: u32::try_from(index).unwrap_or(u32::MAX),
+                },
+                amount: number(w.space),
+                count: 1,
+                modifiers,
+            },
+            kind: kind as u32,
+            values: [
+                number(w.max_accuracy),
+                number(w.accuracy_falloff_start),
+                number(w.accuracy_falloff_end),
+                number(w.near_damage),
+                number(w.far_damage),
+                number(w.damage_falloff_start),
+                number(w.damage_falloff_end),
+                number(w.damage_delta),
+                number(w.armor_piercing),
+                number(w.shield_penetration),
+            ],
+            mode: w.multifire as u8,
+            value2: number(w.fire_delay),
+            mount: Tag::default(),
+            tag2: Tag::default(),
+            modifications: Vec::new(),
+        }),
+    })
+}
+
+/// A weapon on a mount with modifications, `count` of them (`0x509f10`):
+/// the mount's and each modification's factors multiply the weapon's
+/// space, stats, fire delay and cost; the weapon keeps the mount's and the
+/// modifications' codes.
+pub fn arm(
+    weapon: &Component,
+    mount: &Component,
+    mods: &[&Component],
+    count: u32,
+) -> Option<Component> {
+    let Item::Weapon(w) = &weapon.item else {
+        return None;
+    };
+    let Item::MountOption {
+        base: mb,
+        values: m,
+    } = &mount.item
+    else {
+        return None;
+    };
+    let mut w = w.clone();
+    let mul = |a: &mut ships::Fixed, b: ships::Fixed| *a = raw(fx(*a) * fx(b));
+    w.standard.count = count;
+    mul(&mut w.standard.amount, m[0]);
+    for i in 0..8 {
+        mul(&mut w.values[i], m[i + 1]);
+    }
+    mul(&mut w.value2, m[9]);
+    mul(&mut w.standard.base.value, mb.value);
+    w.mount = mb.application;
+    for p in mods {
+        let Item::Modification {
+            base,
+            value,
+            values,
+            ..
+        } = &p.item
+        else {
+            return None;
+        };
+        mul(&mut w.standard.amount, *value);
+        for i in 0..10 {
+            mul(&mut w.values[i], values[i]);
+        }
+        w.mode = (Fixed::from_int(i64::from(w.mode)) * fx(values[11])).trunc() as u8;
+        mul(&mut w.value2, values[12]);
+        mul(&mut w.standard.base.value, base.value);
+        w.modifications.push(base.application);
+    }
+    Some(Component {
+        class: weapon.class,
+        item: Item::Weapon(w),
     })
 }
 
@@ -462,14 +614,24 @@ pub struct Catalog {
     pub specials: Vec<Component>,
     /// `ShReqSys`: every design carries all of them (`+0x74`).
     pub required: Vec<Component>,
+    /// `ShWepSys` (`+0x80`).
+    pub weapons: Vec<Component>,
+    /// `WpnMntOp` (`+0x8c`); the first is the point defense mount.
+    pub mounts: Vec<Component>,
+    /// `ShWepMod` (`+0x98`).
+    pub weapon_mods: Vec<Component>,
     /// Each class's `Pick_Limit` (`ApplicationsClasses`).
     pub limits: Vec<(Tag, i64)>,
 }
 
 impl Catalog {
     /// The parts of the technologies `known` accepts (by `Type_ID`), from
-    /// `tree`.
-    pub fn new(tree: &TechTree, known: impl Fn(&str) -> bool) -> Self {
+    /// `tree`; weapons read their rows of `weapons` (`WeaponsTable`).
+    pub fn new(
+        tree: &TechTree,
+        weapons: &[moo3_data::rules::combat::ShipWeapon],
+        known: impl Fn(&str) -> bool,
+    ) -> Self {
         let mut c = Self {
             limits: tree
                 .classes
@@ -482,8 +644,13 @@ impl Catalog {
             if !known(&app.type_id) {
                 continue;
             }
-            let Some(p) = part(tree, i) else { continue };
+            let Some(p) = part(tree, i).or_else(|| weapon_part(tree, weapons, i)) else {
+                continue;
+            };
             let list = match app.class.trim() {
+                "ShWepSys" => &mut c.weapons,
+                "WpnMntOp" => &mut c.mounts,
+                "ShWepMod" => &mut c.weapon_mods,
                 "ShipHull" => &mut c.hulls,
                 "ShHulOpt" => &mut c.styles,
                 "ArmorThk" => &mut c.thicknesses,
@@ -504,6 +671,7 @@ impl Catalog {
     /// The parts of the technologies an empire has finished researching.
     pub fn of_empire(
         tree: &TechTree,
+        weapons: &[moo3_data::rules::combat::ShipWeapon],
         rules: &crate::research::ResearchRules,
         research: &crate::research::Research,
     ) -> Self {
@@ -517,7 +685,7 @@ impl Catalog {
             })
             .map(|(r, _)| r.id.as_str())
             .collect();
-        Self::new(tree, |id| known.contains(id))
+        Self::new(tree, weapons, |id| known.contains(id))
     }
 }
 
@@ -708,6 +876,44 @@ impl Draft {
             }
         }
         items.push(p);
+        recompute(&mut self.design);
+        true
+    }
+
+    /// Add a part at place `at` among the parts (`0x506910` with a place:
+    /// weapons go in at 1, right after the empty space). The same class
+    /// rules as [`Draft::add`].
+    pub fn add_at(&mut self, catalog: &Catalog, p: Component, at: usize) -> bool {
+        let before = self.design.items.len();
+        if !self.add(catalog, p) {
+            return false;
+        }
+        // Parts the new one replaced before `at` move it down by one each.
+        let removed = before + 1 - self.design.items.len();
+        let at = at.saturating_sub(removed);
+        let items = &mut self.design.items;
+        if at < items.len() - 1 {
+            if let Some(p) = items.pop() {
+                items.insert(at, p);
+                recompute(&mut self.design);
+            }
+        }
+        true
+    }
+
+    /// Set the number of copies of the part at place `at` when it is a
+    /// weapon, missile rack, fighter bay or special part (`0x506ad0`).
+    pub fn set_count(&mut self, at: usize, count: u32) -> bool {
+        let Some(c) = self.design.items.get_mut(at) else {
+            return false;
+        };
+        if !matches!(
+            c.class.as_str().trim(),
+            "ShWepSys" | "TAMISRAK" | "FtrChass" | "ShpMItem"
+        ) {
+            return false;
+        }
+        *c = with_count(c.clone(), count);
         recompute(&mut self.design);
         true
     }
@@ -927,7 +1133,12 @@ pub fn auto_design(
     // The maximizing pass (`0x50b900`, `DefTgtRg`) runs only for a person's
     // designs: the AI passes 0.
     match rules.mandatory.as_str() {
-        "InfoWeap" | "InfoMisl" | "InfoFWpn" => return None,
+        "InfoWeap" => {
+            if !beam_weapons(&mut d, catalog, &rules.maximize) {
+                return None;
+            }
+        }
+        "InfoMisl" | "InfoFWpn" => return None,
         want => {
             let want = tag(want);
             let limit_of = |p: &Component| {
@@ -960,6 +1171,224 @@ pub fn auto_design(
         }
     }
     engine_in.then_some(d)
+}
+
+/// A weapon's stats (`+0x58` on), fire delay and space, for the choice.
+fn weapon_of(p: &Component) -> Option<&ships::Weapon> {
+    match &p.item {
+        Item::Weapon(w) => Some(w),
+        _ => None,
+    }
+}
+
+/// A modification's factors: space (`+0x38`) and the thirteen from
+/// `+0x48`.
+fn mod_of(p: &Component) -> (Fixed, [Fixed; 13]) {
+    match &p.item {
+        Item::Modification { value, values, .. } => (fx(*value), values.map(fx)),
+        _ => (Fixed::ONE, [Fixed::ONE; 13]),
+    }
+}
+
+/// The value the designer compares weapons by: near damage, accuracy
+/// falloff end and fire delay from the armed weapon, anything else from the
+/// weapon technology's own modifiers (-1 without it).
+fn weapon_value(maximize: &str, armed: &Component, plain: &Component) -> Fixed {
+    let Some(w) = weapon_of(armed) else {
+        return Fixed::from_int(-1);
+    };
+    match maximize {
+        "NearDamg" => fx(w.values[3]),
+        "AccDisEn" => fx(w.values[2]),
+        "FireDlay" => fx(w.value2),
+        other => {
+            let want = tag(other);
+            weapon_of(plain)
+                .and_then(|p| p.standard.modifiers.iter().rev().find(|m| m.target == want))
+                .map_or(Fixed::from_int(-1), |m| fx(m.value))
+        }
+    }
+}
+
+/// The modifications that fit a weapon (`0x5070d0`: those whose
+/// `InfoWeap` is the weapon's row), as places in the catalog's list.
+fn mods_for(catalog: &Catalog, weapon: &Component) -> Vec<usize> {
+    let kind = weapon_of(weapon).map_or(u32::MAX, |w| w.kind);
+    catalog
+        .weapon_mods
+        .iter()
+        .enumerate()
+        .filter(|(_, m)| matches!(m.item, Item::Modification { number, .. } if number == kind))
+        .map(|(i, _)| i)
+        .collect()
+}
+
+/// The weapon armed with the mount and the modifications chosen (in the
+/// order of the catalog's list, as `0x509f10` applies them).
+fn armed(
+    catalog: &Catalog,
+    weapon: usize,
+    mount: usize,
+    mods: &[usize],
+    count: u32,
+) -> Option<Component> {
+    let mut mods = mods.to_vec();
+    mods.sort_unstable();
+    let parts: Vec<&Component> = mods.iter().map(|&m| &catalog.weapon_mods[m]).collect();
+    arm(
+        &catalog.weapons[weapon],
+        catalog.mounts.get(mount)?,
+        &parts,
+        count,
+    )
+}
+
+/// The best part with a modifier of tag `want` that fits in `budget`
+/// (`0x50b900`): the smallest value of it, or the largest when
+/// `largest`. `false` when the design has no room or nothing fits.
+fn best_special(
+    d: &mut Draft,
+    catalog: &Catalog,
+    budget: Fixed,
+    want: &str,
+    largest: bool,
+) -> bool {
+    if free(&d.design) < Fixed::ZERO {
+        return false;
+    }
+    let want = tag(want);
+    let mut best = Fixed::from_int(if largest { 0 } else { 9999 });
+    let mut pick = None;
+    for (i, p) in catalog.specials.iter().enumerate().rev() {
+        let (Item::Empty(s) | Item::Standard(s)) = &p.item else {
+            continue;
+        };
+        for m in s.modifiers.iter().rev().filter(|m| m.target == want) {
+            let v = fx(m.value);
+            let better = if largest { v > best } else { v < best };
+            if better && space(p) <= budget {
+                pick = Some(i);
+                best = v;
+            }
+        }
+    }
+    pick.is_some_and(|i| d.add(catalog, catalog.specials[i].clone()))
+}
+
+/// Beam weapons for a design (the `InfoWeap` branch of `0x504480`): the
+/// weapon, mount and modifications with the best `maximize` value that fit
+/// in eight tenths of the free space, as many as fit there; scanners in
+/// half of what is left; then the point defense weapon with the shortest
+/// fire delay, as many as fit in the rest. `false` when no weapon fits.
+fn beam_weapons(d: &mut Draft, catalog: &Catalog, maximize: &str) -> bool {
+    beam_weapons_in(d, catalog, maximize).is_some()
+}
+
+fn beam_weapons_in(d: &mut Draft, catalog: &Catalog, maximize: &str) -> Option<()> {
+    let budget = Fixed::from_raw(free(&d.design).raw().wrapping_mul(8)).div_int(10);
+    let minimize = maximize == "FireDlay";
+    let mut best = Fixed::from_int(if minimize { 9999 } else { 0 });
+    let mut chosen: Option<(usize, usize, Vec<usize>)> = None;
+    for w in (0..catalog.weapons.len()).rev() {
+        let Some(mut cur) = armed(catalog, w, 0, &[], 1) else {
+            continue;
+        };
+        let mut value = weapon_value(maximize, &cur, &catalog.weapons[w]);
+        let mut mods = Vec::new();
+        for m in mods_for(catalog, &catalog.weapons[w]).into_iter().rev() {
+            let (size, f) = mod_of(&catalog.weapon_mods[m]);
+            let (factor, smaller_better) = match maximize {
+                "NearDamg" => (f[3], false),
+                "AccDisEn" => (f[2], false),
+                "FireDlay" => (f[12], true),
+                _ => (Fixed::ONE, false),
+            };
+            let want = match maximize {
+                "NearDamg" | "AccDisEn" | "FireDlay" => {
+                    (if smaller_better {
+                        factor < Fixed::ONE
+                    } else {
+                        factor > Fixed::ONE
+                    }) || (factor == Fixed::ONE && size < Fixed::ONE)
+                }
+                _ => false,
+            };
+            let grows = space(&cur) * size > budget && size > Fixed::ONE;
+            if want && !grows {
+                mods.push(m);
+                cur = armed(catalog, w, 0, &mods, 1)?;
+            }
+        }
+        let mut mount = 0;
+        if !minimize {
+            for mt in (0..catalog.mounts.len()).rev() {
+                cur = armed(catalog, w, mt, &mods, 1)?;
+                if space(&cur) < budget {
+                    mount = mt;
+                    break;
+                }
+            }
+        } else {
+            cur = armed(catalog, w, 0, &mods, 1)?;
+        }
+        if space(&cur) < budget {
+            if matches!(maximize, "NearDamg" | "AccDisEn" | "FireDlay") {
+                value = weapon_value(maximize, &cur, &catalog.weapons[w]);
+            }
+            if (!minimize && value > best) || (minimize && value < best) {
+                best = value;
+                chosen = Some((w, mount, mods));
+            }
+        }
+    }
+    let (w, mount, mods) = chosen?;
+    let one = armed(catalog, w, mount, &mods, 1)?;
+    let size = space(&one);
+    let count = budget.checked_div(size).map_or(1, Fixed::trunc).max(1);
+    let main = armed(catalog, w, mount, &mods, count as u32)?;
+    d.add_at(catalog, main, 1);
+    if free(&d.design) < Fixed::ZERO {
+        return Some(());
+    }
+    best_special(d, catalog, free(&d.design).div_int(2), "OffTgtRg", false);
+    if minimize {
+        let more = free(&d.design).checked_div(size).map_or(0, Fixed::trunc);
+        d.set_count(1, (count + more) as u32);
+    }
+    // Point defense in the rest: the shortest fire delay on the first
+    // mount.
+    let room = free(&d.design);
+    let mut best = Fixed::from_int(9999);
+    let mut chosen = None;
+    for w in (0..catalog.weapons.len()).rev() {
+        let Some(mut cur) = armed(catalog, w, 0, &[], 1) else {
+            continue;
+        };
+        let mut mods = Vec::new();
+        for m in mods_for(catalog, &catalog.weapons[w]).into_iter().rev() {
+            let (size, f) = mod_of(&catalog.weapon_mods[m]);
+            let want = (f[12] < Fixed::ONE || (f[12] == Fixed::ONE && size < Fixed::ONE))
+                && size <= Fixed::ONE;
+            if want {
+                mods.push(m);
+                cur = armed(catalog, w, 0, &mods, 1)?;
+            }
+        }
+        if space(&cur) < room {
+            let v = fx(weapon_of(&cur)?.value2);
+            if v < best {
+                best = v;
+                chosen = Some((w, mods));
+            }
+        }
+    }
+    if let Some((w, mods)) = chosen {
+        let one = armed(catalog, w, 0, &mods, 1)?;
+        let n = room.checked_div(space(&one)).map_or(0, Fixed::trunc);
+        let pd = armed(catalog, w, 0, &mods, n as u32)?;
+        d.add_at(catalog, pd, 1);
+    }
+    Some(())
 }
 
 /// A colony or outpost ship on the smallest hull that holds the mission's
@@ -1255,6 +1684,101 @@ mod tests {
             smallest_design(&c, &rules, 8, 0, 1, 2).unwrap().hull,
             Some(1)
         );
+    }
+
+    fn factors<const N: usize>(pairs: &[(usize, f64)]) -> [ships::Fixed; N] {
+        let mut v = [n(1); N];
+        for &(i, x) in pairs {
+            v[i] = number(x);
+        }
+        v
+    }
+
+    #[test]
+    fn beam_ships_take_the_best_weapon_that_fits() {
+        let mut c = catalog();
+        c.weapons = vec![Component {
+            class: tag("ShWepSys"),
+            item: Item::Weapon(ships::Weapon {
+                standard: Standard {
+                    base: base("ShWepSys", "Laser", 5),
+                    amount: n(10),
+                    count: 1,
+                    modifiers: Vec::new(),
+                },
+                kind: 0,
+                values: [
+                    n(1),
+                    n(10),
+                    n(20),
+                    n(5),
+                    n(1),
+                    n(10),
+                    n(20),
+                    n(0),
+                    n(1),
+                    n(1),
+                ],
+                mode: 1,
+                value2: number(2.5),
+                mount: Tag::default(),
+                tag2: Tag::default(),
+                modifications: Vec::new(),
+            }),
+        }];
+        let mount = |code: &str, pairs: &[(usize, f64)]| Component {
+            class: tag("WpnMntOp"),
+            item: Item::MountOption {
+                base: base("WpnMntOp", code, 1),
+                values: factors(pairs),
+            },
+        };
+        // Point defense: half the space, damage and fire delay. Heavy:
+        // twice the space and damage.
+        c.mounts = vec![
+            mount("PtDef", &[(0, 0.5), (4, 0.5), (9, 0.5)]),
+            mount("Heavy", &[(0, 2.0), (4, 2.0)]),
+        ];
+        c.weapon_mods = vec![Component {
+            class: tag("ShWepMod"),
+            item: Item::Modification {
+                base: base("ShWepMod", "Mini", 1),
+                value: number(0.8),
+                number: 0,
+                values: factors(&[(10, 0.0)]),
+            },
+        }];
+        let rules = mission("InfoWeap", 0, 100);
+        let mut r = rules.clone();
+        r.maximize = "NearDamg".into();
+        let d = auto_design(&c, &r, 1, None, None, 1, 0).unwrap();
+        let weapons: Vec<_> = d
+            .design
+            .items
+            .iter()
+            .filter_map(|p| match &p.item {
+                Item::Weapon(w) => Some((
+                    w.mount.as_str().to_owned(),
+                    w.standard.count,
+                    w.modifications.len(),
+                )),
+                _ => None,
+            })
+            .collect();
+        // 72.5 is free after the bridge and the engine; eight tenths is 58.
+        // Heavy and miniaturized lasers take 16 each: three. The rest,
+        // 24.5, takes six point defense lasers of 4, put in first.
+        assert_eq!(
+            weapons,
+            [("TAPtDef".into(), 6, 1), ("TAHeavy".into(), 3, 1)]
+        );
+        assert!(check(&d.design, &c));
+        // Nothing that fits: no design.
+        let mut tiny = c.clone();
+        if let Item::Weapon(w) = &mut tiny.weapons[0].item {
+            w.standard.amount = n(500);
+        }
+        assert!(auto_design(&tiny, &r, 1, None, None, 1, 0).is_none());
     }
 
     #[test]
