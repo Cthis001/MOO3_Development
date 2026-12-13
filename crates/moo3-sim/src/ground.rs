@@ -1972,6 +1972,7 @@ mod tests {
             tax_rate: Fixed::ZERO,
             budget: Default::default(),
             outpost: None,
+            improvement_queue: Vec::new(),
             ship_queue: Vec::new(),
             troop_queue: Vec::new(),
             scans: Vec::new(),

@@ -57,6 +57,8 @@ pub struct RaceRules {
     pub events: moo3_data::rules::EventRules,
     pub power: moo3_data::rules::PowerRules,
     pub antarans: moo3_data::rules::AntaranRules,
+    /// Where new economy areas go (`AITables`).
+    pub placement: moo3_data::rules::PlacementWeights,
 }
 
 // The race table's food columns are `f64`, but nothing compares them in a
@@ -94,6 +96,7 @@ impl RaceRules {
             events: rules.events.clone(),
             power: rules.power.clone(),
             antarans: rules.antarans,
+            placement: rules.placement,
         })
     }
 

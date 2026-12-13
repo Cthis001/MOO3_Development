@@ -26,6 +26,7 @@ pub mod galaxy;
 pub mod government;
 pub mod ground;
 pub mod homeworld;
+pub mod improvements;
 pub mod lanes;
 pub mod leaders;
 pub mod modifiers;
