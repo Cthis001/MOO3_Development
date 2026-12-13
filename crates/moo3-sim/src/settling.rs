@@ -419,6 +419,53 @@ pub(crate) fn route(
     None
 }
 
+/// Steps from the nearest of `sources` to every star along links the
+/// empire knows (one end explored), or `None` where there is no way.
+pub(crate) fn hops(map: &Map<'_>, empire: EmpireId, sources: &[usize]) -> Vec<Option<u32>> {
+    let n = map.links.len();
+    let mut out = vec![None; n];
+    let mut queue = VecDeque::new();
+    for &s in sources {
+        if s < n && out[s].is_none() {
+            out[s] = Some(0);
+            queue.push_back(s);
+        }
+    }
+    while let Some(s) = queue.pop_front() {
+        let d = out[s].unwrap_or(0);
+        for &m in &map.links[s] {
+            if out[m].is_some() || !(map.explored(empire, s) || map.explored(empire, m)) {
+                continue;
+            }
+            out[m] = Some(d + 1);
+            queue.push_back(m);
+        }
+    }
+    out
+}
+
+/// The scouting weight of an unexplored star (`0x65a0b0`): `30 - 5 ×` the
+/// stars on the way from the nearest colony (both ends counted; at least
+/// 10, else 5), plus a bonus for how many steps the nearest scout is
+/// away: 45, 30 and 20 for 1 to 3, `18 - 2(h - 3)` for 4 to 8, `6 - (h -
+/// 8)` for 9 to 13, none beyond.
+pub(crate) fn scout_weight(from_colonies: u32, from_scout: u32) -> i64 {
+    let len = i64::from(from_colonies) + 1;
+    let mut w = 30 - 5 * len;
+    if w < 10 {
+        w = 5;
+    }
+    let h = i64::from(from_scout);
+    w + match h {
+        1 => 45,
+        2 => 30,
+        3 => 20,
+        4..=8 => 18 - 2 * (h - 3),
+        9..=13 => 6 - (h - 8),
+        _ => 0,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -487,6 +534,17 @@ mod tests {
             situation(&crowded),
             dec("0.6") * dec("0.5") * dec("0.3") * dec("0.3")
         );
+    }
+
+    #[test]
+    fn scout_weights() {
+        // A neighbour of a colony, one step from a scout.
+        assert_eq!(scout_weight(1, 1), 20 + 45);
+        // Far from colonies: the base drops to 5.
+        assert_eq!(scout_weight(4, 2), 5 + 30);
+        assert_eq!(scout_weight(0, 4), 25 + 16);
+        assert_eq!(scout_weight(2, 9), 15 + 5);
+        assert_eq!(scout_weight(2, 14), 15);
     }
 
     #[test]
