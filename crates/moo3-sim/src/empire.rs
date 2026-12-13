@@ -101,6 +101,9 @@ pub struct Empire {
     /// What trade agreements paid this turn (`+0x334`), into the treasury
     /// at the start of the next.
     pub trade_income: i64,
+    /// The turn's figures the finance ledger shows (not hashed: nothing in
+    /// the game reads them back).
+    pub ledger: Ledger,
     /// Research points this turn (empire `+0x110`): what its planets
     /// bought.
     pub research: i64,
@@ -133,6 +136,23 @@ pub struct Empire {
     /// Forced labourers working for the economy as a whole (`+0x27c`,
     /// kind 5). See [`crate::labour`].
     pub labourers: Vec<crate::labour::Labourer>,
+}
+
+/// What the finance screen's ledger reads from the empire (`0x420b50`,
+/// `0x420c40`) that the port keeps nowhere else.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Ledger {
+    /// The treasury at the start of the empire's turn (`+0x148`, copied
+    /// from `+0x9c` by slot 44).
+    pub start_treasury: i64,
+    /// Taxes the planets paid this turn (`+0x30`).
+    pub taxes: i64,
+    /// The Orion Senate's dues paid to it (`+0x338`), cleared by the
+    /// update after the orders (slot 78).
+    pub senate_trade: i64,
+    /// Interest on a treasury in debt at the start of the turn (`+0x328`,
+    /// slot 302): shown, never paid.
+    pub debt_interest: i64,
 }
 
 impl Empire {
