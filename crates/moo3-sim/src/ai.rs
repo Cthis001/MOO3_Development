@@ -20,7 +20,128 @@ pub fn orders(state: &GameState, empire: EmpireId) -> Vec<Command> {
     research(state, empire, &mut rng, &mut out);
     planets(state, empire, &mut rng, &mut out);
     settle(state, empire, &mut rng, &mut out);
+    scout(state, empire, &mut rng, &mut out);
     out
+}
+
+/// The sector admiral's scouts (`0x65a0b0`; see `ai.md`, "Scouting"). Up
+/// to four reconnaissance task forces at a time head for unexplored
+/// stars at the ends of known lanes. While there is room, each pass
+/// weighs every such star with a way to it from the empire's colonies
+/// ([`crate::settling::scout_weight`], from the nearest idle scout) and
+/// draws one from the squared list with a floor of 0.2 × the average;
+/// that scout is routed there. A scout much nearer home than the target
+/// (more than one step further from it than the colonies are) is left
+/// where it is. The empire is one sector; the original's admiral per
+/// sector, its new scouts from free ships and its order 79 are not ported.
+fn scout(state: &GameState, empire: EmpireId, rng: &mut GameRng, out: &mut Vec<Command>) {
+    use crate::settling::{self, Map};
+    use moo3_core::StarId;
+    let Some(e) = state.empire(empire) else {
+        return;
+    };
+    const SCOUTS: usize = 4;
+    let scouts: Vec<_> = state
+        .fleets
+        .task_forces
+        .iter()
+        .filter(|t| t.owner == empire && t.active() && t.mission == 4 && t.colonize.is_none())
+        .collect();
+    let busy = scouts
+        .iter()
+        .filter(|t| t.travel.is_some() || !t.route.is_empty())
+        .count();
+    let mut free = SCOUTS.saturating_sub(busy);
+    let idle: Vec<_> = scouts
+        .iter()
+        .filter(|t| t.travel.is_none() && t.route.is_empty())
+        .copied()
+        .collect();
+    if free == 0 || idle.is_empty() {
+        return;
+    }
+    let links = settling::links(&state.galaxy);
+    let map = Map {
+        systems: &state.galaxy.systems,
+        links: &links,
+        fog: &state.fog,
+        home: e.home,
+    };
+    let explored = |s: usize| state.fog.is_explored(empire, StarId(s as u32));
+    // The stars at the ends of known links that it has not explored, in
+    // star order (empire slot `0x364`).
+    let mut targets: Vec<usize> = (0..links.len())
+        .filter(|&s| !explored(s) && links[s].iter().any(|&n| explored(n)))
+        .collect();
+    let colonies: Vec<usize> = state
+        .galaxy
+        .systems
+        .iter()
+        .enumerate()
+        .filter(|(_, s)| {
+            s.as_ref().is_some_and(|s| {
+                s.planets
+                    .iter()
+                    .any(|p| p.owner == Some(empire) && p.outpost.is_none())
+            })
+        })
+        .map(|(i, _)| i)
+        .collect();
+    let from_colonies = settling::hops(&map, empire, &colonies);
+    let from_scout: Vec<Vec<Option<u32>>> = idle
+        .iter()
+        .map(|t| settling::hops(&map, empire, &[t.star.0 as usize]))
+        .collect();
+    let mut left: Vec<usize> = (0..idle.len()).collect();
+    let floor = Fixed::from_ratio(1, 5).unwrap_or(Fixed::ZERO);
+    while free > 0 && !left.is_empty() {
+        let mut entries = Vec::new();
+        for &star in &targets {
+            let Some(c) = from_colonies[star] else {
+                continue;
+            };
+            let guarded = state.galaxy.systems[star].as_ref().is_some_and(|s| {
+                s.planets
+                    .iter()
+                    .any(|p| p.owner.is_some_and(|o| o != empire) && p.outpost.is_none())
+            });
+            if guarded {
+                continue;
+            }
+            // The nearest idle scout, the last one first on a tie.
+            let mut best: Option<(u32, usize)> = None;
+            for &i in left.iter().rev() {
+                if let Some(h) = from_scout[i][star] {
+                    if h >= 1 && best.map_or(true, |(b, _)| h < b) {
+                        best = Some((h, i));
+                    }
+                }
+            }
+            let Some((h, i)) = best else { continue };
+            entries.push(((star, i), settling::scout_weight(c, h)));
+        }
+        let Some((star, i)) = crate::ground::weighted_pick(&entries, floor, rng) else {
+            break;
+        };
+        left.retain(|&x| x != i);
+        free -= 1;
+        let tf = idle[i];
+        let home = from_colonies[star].unwrap_or(0) + 1;
+        let away = from_scout[i][star].unwrap_or(u32::MAX).saturating_add(1);
+        if home + 1 < away {
+            continue;
+        }
+        let Some(path) = settling::route(&map, empire, tf.star.0 as usize, star) else {
+            continue;
+        };
+        targets.retain(|&s| s != star);
+        for s in path {
+            out.push(Command::AddWaypoint {
+                task_force: tf.id,
+                star: Some(s),
+            });
+        }
+    }
 }
 
 /// The military ministry's colony ships (`0x6274c0`; see

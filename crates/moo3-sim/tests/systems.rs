@@ -627,6 +627,75 @@ fn computer_empires_send_colony_ships() {
     assert!(owned(&s) > before, "no planet was settled");
 }
 
+/// A computer empire's scouts head out to unexplored stars, and with what
+/// they find its settlers get somewhere to go: no help needed.
+#[test]
+fn real_computer_empires_scout_then_settle() {
+    use moo3_sim::{Controller, EmpireSetup, FleetRules, GalaxyConfig, GameState, RaceRules};
+    let Some(install) = moo3_data::Install::from_env() else {
+        eprintln!("skipped: set MOO3_INSTALL_DIR to a Master of Orion 3 install to run");
+        return;
+    };
+    let install = install.unwrap();
+    let g = install.rules().unwrap().game_rules().unwrap();
+    let designs = install.ship_designs().unwrap();
+    let config = GalaxyConfig {
+        star_count: 60,
+        systems: Some(std::sync::Arc::new(g.stars.clone())),
+        races: Some(RaceRules::new(&g, 2)),
+        fleet: Some(std::sync::Arc::new(FleetRules::new(&g, &designs))),
+        ..GalaxyConfig::default()
+    };
+    let setups = [EmpireSetup {
+        name: "AI".into(),
+        controller: Controller::Ai,
+        start: Default::default(),
+        race: 0,
+    }];
+    let mut s = GameState::with_empires(5, &config, &setups);
+    let me = s.empires[1].id;
+    let explored = |s: &GameState| {
+        (0..s.galaxy.stars.len())
+            .filter(|&x| s.fog.is_explored(me, moo3_core::StarId(x as u32)))
+            .count()
+    };
+    let owned = |s: &GameState| {
+        s.galaxy
+            .systems
+            .iter()
+            .flatten()
+            .flat_map(|x| &x.planets)
+            .filter(|p| p.owner == Some(me))
+            .count()
+    };
+    let (seen, had) = (explored(&s), owned(&s));
+    let r = s.advance(&[]);
+    assert!(r.rejected.is_empty(), "{:?}", r.rejected);
+    let scouts: Vec<_> = s
+        .fleets
+        .task_forces
+        .iter()
+        .filter(|t| t.owner == me && t.mission == 4)
+        .collect();
+    assert!(!scouts.is_empty());
+    assert!(
+        scouts.iter().any(|t| t.travel.is_some()
+            || !t.route.is_empty()
+            || t.star != s.empires[1].home.unwrap()),
+        "no scout set off"
+    );
+    for _ in 0..30 {
+        let r = s.advance(&[]);
+        assert!(r.rejected.is_empty(), "{:?}", r.rejected);
+    }
+    assert!(
+        explored(&s) > seen + 2,
+        "the scouts explored {} stars",
+        explored(&s) - seen
+    );
+    assert!(owned(&s) > had, "no planet was settled");
+}
+
 /// A person sends a task force along a lane with waypoint orders; it moves
 /// at its speed after orders each turn and the ships go with it.
 #[test]

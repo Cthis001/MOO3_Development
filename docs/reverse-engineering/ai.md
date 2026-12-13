@@ -273,8 +273,61 @@ Differences:
   flags the walks skip. A star's links are its lanes, off-road links and
   wormholes.
 * The draw uses the empire's AI stream.
-* A computer empire does not scout yet, so it only knows its home system
-  until something explores for it.
+* A computer empire learns of planets through its scouts (below).
+
+## Scouting (the sector admirals, pass 65)
+
+Each sector has a `tAISectorAdmiral` (vtable `0x924000`; the military's
+`+0x34` list). Its slot 9 (`0x659e40`, the gathering step; the New Orions
+take `0x65b7d0`) runs `0x659eb0`: the sector's task forces are split by
+the kind of their order 73 (task force `+0x20`): kind 0 (explore) go to
+`0x65a0b0`, kind 1 (settle) to `0x65b200`, which re-aims a colony task
+force at its own star's best planet (planet slot `0x264`, mode 1). Slot
+10 does nothing.
+
+**`0x65a0b0`.** The targets are the stars in empire slot `0x364`
+(`0x67dc60`): the set of unexplored stars at the ends of lanes the empire
+knows (star slot 39 adds them; see [`fog-of-war.md`](fog-of-war.md)). With
+none, every scout gets order 79 with 1 (a fleet mode, `0x49c1a0`). A
+sector keeps at most four scouts under way: scouts still heading for an
+unexplored star count against the four and are left alone; scouts whose
+target is explored are free to go again.
+
+Two route trees start from the stars of the empire's colonies
+(`0x2d8`, `0x6d3c50` with flags `0x1b` and `0x19`), one from the
+systems in empire slot `0x334` (for new scouts), and one from each free
+scout (`0x6d3b40`). Then, while there is room and a scout (or a new one
+can be made):
+
+1. Every target star still unexplored, with a way from the colonies, and
+   with no colony of another empire there (a guardian's, or a known
+   empire's not at peace, `0x5bdf80`, `0x5be1d0`), is weighed: `30 − 5 ×`
+   the stars on the way from the colonies (both ends counted), or 5 when
+   that is below 10; plus a bonus for the steps `h` from the nearest free
+   scout (or from the new-scout tree): 45, 30, 20 for 1 to 3, `18 − 2(h −
+   3)` for 4 to 8, `6 − (h − 8)` for 9 to 13. A star a scout is already
+   at is left out. Stars explored meanwhile leave the set (`0x36c`).
+2. The list is the squared kind with a floor of 0.2 × the average
+   (`"0.2"`, `"0"` at `0x923f80`); one (star, scout) pair is drawn from
+   the game stream.
+3. A new scout is made from a free ship where the way starts
+   (`0x659fd0`); if none, no more are tried. A drawn scout that is more
+   than one step further from the star than the colonies are gets order
+   79 instead; otherwise it gets order 73 (kind 0, explore that star) and
+   the route (`0x49dea0`), and the star leaves the set.
+
+Free scouts not drawn get order 79.
+
+**In the port** (`ai.rs`, `scout`). The empire is one sector, and its
+scouts are its reconnaissance task forces (mission 4 in
+`TaskForceRules.txt`; the starting game gives two). Idle ones are routed
+to the drawn stars (`AddWaypoint`); arriving explores the system as any
+task force does. Differences: no new scouts are made from free ships
+(the port's ships start in task forces), order 79 is not ported, so a
+scout that is not sent stays where it is, the targets are rebuilt each
+turn from the fog (stars not explored with a link to an explored one),
+another empire's colony counts as hostile, the routes are the fewest
+known links, and the draw uses the empire's AI stream.
 
 ## In the port
 
@@ -314,4 +367,4 @@ them (`0x651800`, `0x64fa40`), for people and computer empires alike; see
    are ported.
 4. The territory (planets' builds and settlers), military, foreign office
    and the rest, each in its own pass. The military's colony ships are
-   ported (pass 64); scouting is next.
+   ported (pass 64), and its scouts (pass 65).
