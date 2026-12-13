@@ -1029,7 +1029,11 @@ fn invasion_setup(
         t.star = target;
         t.travel = None;
     }
-    s.fleets.task_forces[mine[0].0 as usize].troops = vec![GroundForce { empire: me, units }];
+    s.fleets.task_forces[mine[0].0 as usize].troops = vec![GroundForce {
+        empire: me,
+        units,
+        breaking: false,
+    }];
     (s, mine[0], mine[1], target, orbit)
 }
 
@@ -3247,6 +3251,7 @@ fn real_computer_empires_attack() {
     let mut s = GameState::with_empires(13, &config, &setups);
     let (mut formed, mut sent, mut transports) = (0, 0, 0);
     let (mut landed, mut bombarded) = (0, 0);
+    let (mut garrisons, mut breakups) = (0, 0);
     for turn in 0..60 {
         // They are all at war from turn 20 (pass 69 sends no
         // declarations of war yet).
@@ -3281,6 +3286,8 @@ fn real_computer_empires_attack() {
                     transports += 1;
                 }
                 Command::LandTroops { .. } => landed += 1,
+                Command::GarrisonTroops { .. } => garrisons += 1,
+                Command::BreakUpForce { .. } => breakups += 1,
                 Command::Bombard { .. } => bombarded += 1,
                 _ => {}
             }
@@ -3288,7 +3295,8 @@ fn real_computer_empires_attack() {
     }
     eprintln!(
         "attack task forces formed {formed}, sent {sent}; transports {transports}; \
-         landings {landed}, bombardments {bombarded}"
+         landings {landed}, bombardments {bombarded}; garrisons {garrisons}, \
+         break-ups {breakups}"
     );
     // Since computer empires redesign their ships (pass 83) their warships
     // cost more and they build fewer: attacks may go out with task forces
@@ -3299,6 +3307,7 @@ fn real_computer_empires_attack() {
         landed > 0 && bombarded > 0,
         "no troops landed or planets bombarded"
     );
+    assert!(garrisons > 0, "no planets garrisoned");
 }
 
 #[test]

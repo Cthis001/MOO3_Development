@@ -25,6 +25,16 @@ pub fn orders(state: &GameState, empire: EmpireId) -> Vec<Command> {
     scout(state, empire, &mut rng, &mut out);
     ships(state, empire, &mut rng, &mut out);
     out.extend(crate::military_ai::deploy(state, empire, &mut rng));
+    let taken: Vec<u32> = out
+        .iter()
+        .flat_map(|c| match c {
+            Command::FormTransport { units, .. } => units.clone(),
+            _ => Vec::new(),
+        })
+        .collect();
+    out.extend(crate::military_ai::garrison(
+        state, empire, &taken, &mut rng,
+    ));
     out.extend(crate::military_ai::land_or_bombard(state, empire));
     foreign_office(state, empire, &mut rng, &mut out);
     senate(state, empire, &mut rng, &mut out);

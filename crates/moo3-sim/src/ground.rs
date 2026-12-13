@@ -1016,12 +1016,15 @@ pub struct GroundForce {
     pub empire: moo3_core::EmpireId,
     /// Its units (`+0x14`/`+0x18`).
     pub units: Vec<Trooper>,
+    /// Marked by order 78 to break up at the end of the turn (`+0x45`).
+    pub breaking: bool,
 }
 
 impl moo3_core::StableHash for GroundForce {
     fn stable_hash(&self, h: &mut moo3_core::StateHasher) {
         h.value(&self.empire);
         h.value(&self.units);
+        h.bool(self.breaking);
     }
 }
 
@@ -1252,10 +1255,24 @@ const FORMATION_TYPES: usize = 5;
 /// formation `level` (the army builder `0x590ab0`, `0x592dc0` in mode 2,
 /// `0x592840` and `0x5911b0`): the indexes of its units in `pool`. Units
 /// still regrouping and those in `skip` are left out. `None` when no
-/// formation of that level can be made.
+/// formation of that level can be made. See [`build_army_in`].
+pub fn build_army(
+    rules: &moo3_data::rules::GroundRules,
+    pool: &[Option<Trooper>],
+    skip: &[u32],
+    level: usize,
+) -> Option<Vec<u32>> {
+    build_army_in(rules, pool, skip, level, 2)
+}
+
+/// The army builder in one of its modes (`0x592dc0`), which set the
+/// order the unit types are tried in and the first experience row:
+/// mode 0 infantry up to battleoids from row 1, mode 2 battleoids down to
+/// infantry from row 1, any other mode mobile infantry, marines, armor,
+/// battleoids, infantry from row 2.
 ///
-/// For each unit type from battleoids down to infantry, first at
-/// experience row 1 and then row 0, a formation can be built when the
+/// For each unit type in that order, at each experience row from the
+/// first down to row 0, a formation can be built when the
 /// units of the type at that row or above are at least half its size
 /// (rounded up). The first that can is filled: half its size from the
 /// type's least experienced units at the row or above, then the rest of
@@ -1266,11 +1283,12 @@ const FORMATION_TYPES: usize = 5;
 /// half its size at the row or above, at most its size in combat units,
 /// at most a third of it in combat units of other types, and at most the
 /// square of the level plus one in support units.
-pub fn build_army(
+pub fn build_army_in(
     rules: &moo3_data::rules::GroundRules,
     pool: &[Option<Trooper>],
     skip: &[u32],
     level: usize,
+    mode: u8,
 ) -> Option<Vec<u32>> {
     #[derive(Clone, Copy)]
     struct Unit {
@@ -1314,9 +1332,14 @@ pub fn build_army(
                 l >= level && size - size / 2 <= at_or_above[t][q]
             })
     };
-    let (kind, quality) = [1usize, 0]
-        .into_iter()
-        .flat_map(|q| [4usize, 3, 2, 1, 0].map(|t| (t, q)))
+    let (order, first): ([usize; FORMATION_TYPES], usize) = match mode {
+        0 => ([0, 1, 2, 3, 4], 1),
+        2 => ([4, 3, 2, 1, 0], 1),
+        _ => ([2, 3, 1, 4, 0], 2),
+    };
+    let (kind, quality) = (0..=first)
+        .rev()
+        .flat_map(|q| order.map(|t| (t, q)))
         .find(|&(t, q)| can(t, q))?;
     // Fill it (`0x592840`).
     let size = formation_size(rules, quality, level);
@@ -1444,6 +1467,32 @@ pub fn take_from_pool(pool: &mut [Option<Trooper>], units: &[u32]) -> Result<Vec
         .iter()
         .filter_map(|&u| pool[u as usize].take())
         .collect())
+}
+
+/// Break up the forces on a planet (`troops`) marked by order 78 (the
+/// sector's turn, slot 45 `0x6c34a0`, then `0x59d920`): their units go
+/// back to their empires' pools (`pools`, by empire id) to regroup. The
+/// other forces keep their order.
+pub fn break_up_marked(
+    troops: &mut Vec<GroundForce>,
+    pools: &mut [(moo3_core::EmpireId, &mut Vec<Option<Trooper>>)],
+) {
+    if !troops.iter().any(|f| f.breaking) {
+        return;
+    }
+    for force in std::mem::take(troops) {
+        if !force.breaking {
+            troops.push(force);
+            continue;
+        }
+        match pools.iter_mut().find(|(id, _)| *id == force.empire) {
+            Some((_, pool)) => disband_force(pool, force),
+            None => troops.push(GroundForce {
+                breaking: false,
+                ..force
+            }),
+        }
+    }
 }
 
 /// One empire turn for its pool (empire slot 44, `0x6736f0`): every unit
@@ -2759,6 +2808,7 @@ mod tests {
         let force = GroundForce {
             empire: moo3_core::EmpireId(0),
             units: vec![Trooper::default(); 4],
+            breaking: false,
         };
         disband_force(&mut pool, force);
         assert_eq!(pool.len(), 5);
@@ -2829,6 +2879,36 @@ mod tests {
         );
         // Not enough for a corps of 8.
         assert_eq!(build_army(&rules, &pool, &[0, 1, 2, 3], 1), None);
+        // Two seasoned battleoids can make a division too: mode 2 builds
+        // around them, mode 0 around the infantry.
+        let mut more = pool.clone();
+        more.extend([unit(4, 1), unit(4, 1)]);
+        let kind = |i: u32| more[i as usize].as_ref().map_or(99, |u| u.rows.kind);
+        let first = |mode| build_army_in(&rules, &more, &[], 0, mode).map(|a| kind(a[0]));
+        assert_eq!(first(2), Some(4));
+        assert_eq!(first(0), Some(0));
+    }
+
+    #[test]
+    fn marked_forces_break_up_into_the_pool() {
+        let force = |empire, n, breaking| GroundForce {
+            empire: moo3_core::EmpireId(empire),
+            units: vec![Trooper::default(); n],
+            breaking,
+        };
+        let mut troops = vec![force(1, 2, false), force(1, 3, true), force(2, 1, true)];
+        let mut mine = vec![None, Some(Trooper::default())];
+        let mut theirs = Vec::new();
+        let mut pools = [
+            (moo3_core::EmpireId(1), &mut mine),
+            (moo3_core::EmpireId(2), &mut theirs),
+        ];
+        break_up_marked(&mut troops, &mut pools);
+        assert_eq!(troops, vec![force(1, 2, false)]);
+        assert_eq!(mine.iter().flatten().count(), 4);
+        let waiting = mine.iter().flatten().filter(|u| u.regroup == REGROUP_TURNS);
+        assert_eq!(waiting.count(), 3);
+        assert_eq!(theirs.len(), 1);
     }
 
     #[test]

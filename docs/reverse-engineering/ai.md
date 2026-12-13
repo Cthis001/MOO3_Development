@@ -868,3 +868,97 @@ them (`0x651800`, `0x64fa40`), for people and computer empires alike; see
 4. The territory (planets' builds and settlers), military, foreign office
    and the rest, each in its own pass. The military's colony ships are
    ported (pass 64), and its scouts (pass 65).
+
+## Garrisons (pass 85)
+
+The military's slot 10 runs `0x628ad0` after the deployment and the
+blocked colony ships, for computer empires only.
+
+**The lists.** Every planet governor's run ends with `0x64f240`, which
+puts the planet on up to two of the military's lists (`+0x2b0`,
+`+0x2bc`, `+0x2c8`; entries of `0x20` bytes made by `0x628440` and
+`0x6284f0`: the planet, a level, the wanted defence, `0.3`, the troops
+and the shields). For a person's planet it does nothing.
+
+* The planet's defence (slot 28, `0x697df0`) is `3t + min(3t, s)`: `t`
+  the owner's units on the planet (`0x6a18c0`), `s` its `PltScAbi`
+  modifiers (truncated) plus a quarter of slot 60 (the hull sizes of
+  the ships at the planet).
+* The threat (slot `0x4c0`, `0x697aa0`) is an exposure times the
+  planet's value times its regions over 100 (slot `0x464`, `0x6a6ce0`:
+  `+0x168` times `+0xfc`, the region count). The exposure is 2 when the
+  planet's star holds two empires' systems (star `+0x130`), else 1 when
+  a linked star (star `+0x48`) holds two, or one of another empire, else
+  0.
+* The unrest want (slot `0x4bc`, `0x697c00`) is the population times the
+  planet's `PolitSec` modifiers plus 15% of the empire's oppression
+  (`+0x200`) plus a quarter of its slave oppression (`+0x204`).
+
+A planet whose threat is above its defence goes on the threat list
+(`+0x2c8`, level 1). One whose unrest want is above it goes on the
+second list (`+0x2bc`), else one whose unrest want times 1.3 is above it
+on the third (`+0x2b0`), both level 0.
+
+**The shares.** Empire slot 112 recounts the reserve: `+0x3c8` the pool
+units not regrouping, `+0x3cc` those regrouping (slots `0x1c8`,
+`0x1cc`), and through each sector's slot 78 (`0x6c2aa0`) `+0x3c4` the
+units in the empire's forces (slot `0x1c4`). With `r` the `ReserveSize`
+row for the war footing over 100, the forces should hold `(ready +
+deployed) / (1 + r)` units, truncated; the shortfall `u` gives the threat
+list `75u/100` less the others, the second list `45u/100` less the
+third's, the third `20u/100`. The last quarter stays in the pool.
+
+**The draw.** One squared weighted list (floor 0.2 x the average, as
+the ship orders'). The threat list's entries go in with weight `3v/50 +
+1` (`v` the planet's value, unsigned) and are drawn while the list has
+entries and the threat share is above 0:
+
+1. `x = ceil((want - troops - shields) / 3)`, `y` the same with `want x
+   1.3`; the planet asks for `min(y, share)` units.
+2. `0x628560` builds a force: the smallest formation of experience row 1
+   (`0x58f820`: division, corps) that holds that many, else an army, by
+   the army builder (`0x592dc0`) in mode 2 for a level-1 entry and mode
+   0 for a level-0 one, and places it on the planet (`0x591970`). When
+   it cannot, the drawing stops.
+3. The share loses the force's units; a share below 0 is taken from the
+   next list's. When `x` is still above the force's units, the entry's
+   troops grow by three for each and it goes back in with weight `2v/50
+   + 1`. Otherwise, when the force has more units than `y`, `0x628680`
+   gives order 78 to the owner's forces on the planet that have no more
+   units than that excess, in order, the excess shrinking by each.
+
+Then the second list's entries go in (weight `2v/50 + 1`, back in with
+`v/50 + 1`) and are drawn while the second share is above 0, then the
+third's (`v/50 + 1`). Entries left from an earlier list stay in the draw.
+A last loop reads a fourth list (`+0x2a4`) for level-4 entries, but
+nothing fills that list.
+
+**The army builder's modes** (`0x592dc0`): mode 0 tries infantry,
+marines, mobile infantry, armor, battleoids from experience row 1; mode
+2 the reverse, also from row 1 (the transports' mode); any other mode
+mobile infantry, marines, armor, battleoids, infantry from row 2.
+
+**Order 78** marks a force (`+0x45`) to break up at the end of its
+sector's turn (slot 45), its units going back to the pool to regroup.
+
+**In the port** (`military_ai::garrison`, after the deployment in
+`ai.rs`):
+
+* The lists are built each turn from the empire's planets in star and
+  orbit order. The original never empties them (only when the military
+  object goes), so old entries, with their old numbers, stay in its
+  draws.
+* The planet's value is not ported (`military_ai::planet_value` is 0),
+  so the threat is always 0 and the threat share goes unused; every
+  weight is 1.
+* Planet modifiers are the race's, the empire's technologies' and the
+  planet's events'. The ships at the planet are the owner's base
+  designs at the star. A star's links are its lanes, off-road links and
+  wormholes. The war footing is not ported (peace).
+* The units given to this turn's transports count as deployed, not
+  ready.
+* Order 78 is `Command::BreakUpForce` (tag 41), which marks a force on a
+  planet (`GroundForce::breaking`). Marked forces break up in the
+  galaxy's aging step, before the pools count down. A force marked twice
+  in one turn is ordered once.
+* The army builder's modes are `ground::build_army_in`.

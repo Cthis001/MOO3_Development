@@ -642,8 +642,9 @@ Ported: `Empire::troop_pool`, `Trooper::regroup`,
 each make a force and fill it from the pool: `LoadTroops` (aboard one of
 the issuer's task forces) and `GarrisonTroops` (on one of its
 colonies). A side beaten outright in a ground battle now breaks its
-forces up into the pool instead of losing them. Not ported yet: order
-78 and the espionage effects on the pool (`0x67bba0` to `0x67be80`).
+forces up into the pool instead of losing them. Order 78 is ported in
+pass 85 (`BreakUpForce`, see `ai.md`, "Garrisons"). Not ported yet: the
+espionage effects on the pool (`0x67bba0` to `0x67be80`).
 
 **What a task force carries** (`0x49ba50`). Its room is the sum, over
 the ships in its three rings, of each ship's design `  TrpCap` total

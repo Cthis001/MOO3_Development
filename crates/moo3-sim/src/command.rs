@@ -272,6 +272,10 @@ pub enum Command {
     /// Forget the kinds of ship part learned since the last redesign
     /// (order 33, `0x6383a0`).
     ForgetRefits,
+    /// Mark one of the issuer's forces on the planet at `orbit` of `star`
+    /// (by its place in the planet's list of forces) to break up at the
+    /// end of the turn, its units going back to the pool (order 78).
+    BreakUpForce { star: StarId, orbit: u8, force: u16 },
 }
 
 impl Command {
@@ -318,6 +322,7 @@ impl Command {
             Self::FormTransport { .. } => 38,
             Self::Redesign { .. } => 39,
             Self::ForgetRefits => 40,
+            Self::BreakUpForce { .. } => 41,
         }
     }
 }
@@ -485,6 +490,11 @@ impl CommandBuffer {
                 Command::SplitResearch { points } => w.extend(points.to_le_bytes()),
                 Command::Redesign { mission } => w.push(*mission),
                 Command::ForgetRefits => {}
+                Command::BreakUpForce { star, orbit, force } => {
+                    w.extend(star.0.to_le_bytes());
+                    w.push(*orbit);
+                    w.extend(force.to_le_bytes());
+                }
                 Command::BuildArea {
                     star,
                     orbit,
@@ -734,6 +744,11 @@ impl CommandBuffer {
                 31 => Command::SplitResearch { points: r.u32()? },
                 39 => Command::Redesign { mission: r.u8()? },
                 40 => Command::ForgetRefits,
+                41 => Command::BreakUpForce {
+                    star: StarId(r.u32()?),
+                    orbit: r.u8()?,
+                    force: r.u16()?,
+                },
                 33 => Command::FormTaskForce {
                     star: StarId(r.u32()?),
                     mission: r.u8()?,
@@ -1132,7 +1147,12 @@ mod tests {
             route: vec![StarId(8)],
         })
         .push(Command::Redesign { mission: 4 })
-        .push(Command::ForgetRefits);
+        .push(Command::ForgetRefits)
+        .push(Command::BreakUpForce {
+            star: StarId(3),
+            orbit: 2,
+            force: 1,
+        });
         b
     }
 
