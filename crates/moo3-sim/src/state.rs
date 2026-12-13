@@ -93,7 +93,7 @@ pub struct Rejected {
 
 /// The subsystem parts of [`StateHash`], in hash order. The network layer
 /// decodes part names against this list.
-pub const HASH_PARTS: [&str; 12] = [
+pub const HASH_PARTS: [&str; 13] = [
     "header",
     "galaxy",
     "empires",
@@ -106,6 +106,7 @@ pub const HASH_PARTS: [&str; 12] = [
     "spies",
     "events",
     "antarans",
+    "victory",
 ];
 
 /// Hash of the whole game state plus one per subsystem and one per empire,
@@ -169,6 +170,8 @@ pub struct GameState {
     pub events: crate::events::Events,
     /// Antaran expeditions and artifacts.
     pub antarans: crate::antarans::Antarans,
+    /// Who has died and whether the game is won.
+    pub victory: crate::victory::Victory,
     /// Random numbers drawn by the last turn, or by setting up the game.
     /// Two machines that draw a different count have diverged even if
     /// the state still matches.
@@ -307,6 +310,10 @@ impl GameState {
                 ..Default::default()
             },
             antarans: Default::default(),
+            victory: crate::victory::Victory {
+                enabled: config.victories,
+                ..Default::default()
+            },
             draws: 0,
         };
         // The senate opens (`0x5c1000`): its members make contact.
@@ -372,6 +379,7 @@ impl GameState {
             }
             report.phases.push(phase);
         }
+        self.deaths();
         self.turn += 1;
         self.draws = moo3_core::rng::draws().wrapping_sub(first_draw);
         report.turn = self.turn;
@@ -545,6 +553,8 @@ impl GameState {
         // explore the systems they are in.
         self.fog
             .explore_with_task_forces(&mut self.galaxy, &self.fleets);
+        // Research checked each empire for the Antaran win (`0x464dd0`).
+        self.antaran_victory();
         self.diplomacy_turn();
         // The statistics after the relations (`0x6b9750`).
         self.snapshot_power();
@@ -622,6 +632,99 @@ impl GameState {
         };
         crate::events::strike(&mut events, &world, &mut rng);
         self.events = events;
+    }
+
+    /// `0x464dd0`, for every empire in order: knowing `AntarX01` to
+    /// `AntarX05` wins.
+    fn antaran_victory(&mut self) {
+        let Some(rules) = self.races.clone() else {
+            return;
+        };
+        let apps: Vec<Option<usize>> = (0..crate::antarans::ARTIFACTS)
+            .map(|k| {
+                let id = crate::antarans::tech_id(k);
+                rules.research.applications.iter().position(|a| a.id == id)
+            })
+            .collect();
+        let winners: Vec<EmpireId> = self
+            .empires
+            .iter()
+            .filter(|e| e.alive)
+            .filter(|e| {
+                apps.iter().all(|a| {
+                    a.and_then(|i| e.tech.apps.get(i))
+                        .and_then(|a| a.project)
+                        .is_some_and(|p| p.state == crate::projects::state::COMPLETE)
+                })
+            })
+            .map(|e| e.id)
+            .collect();
+        for w in winners {
+            self.victory
+                .win(Some(w), crate::victory::kind::ANTARAN, self.turn);
+        }
+    }
+
+    /// The end of the turn (`0x4ac190`'s last loop): an empire with no
+    /// planets left dies (`0x4ae1b0`), as does one that resigned. A death
+    /// takes the empire out of the artifacts' lists (`0x464c70`; an
+    /// artifact nobody holds is free again) and, when one empire is left,
+    /// it wins by conquest. Its senate seat goes at the senate's next turn.
+    /// Not ported: the bankruptcy death (empire `+0x8c`, slot 281).
+    fn deaths(&mut self) {
+        let mut owners = vec![false; self.empires.len()];
+        for p in self
+            .galaxy
+            .systems
+            .iter()
+            .flatten()
+            .flat_map(|s| &s.planets)
+        {
+            if let Some(o) = p.owner.and_then(|o| owners.get_mut(o.0 as usize)) {
+                *o = true;
+            }
+        }
+        // Without race rules no homeworlds are made, so nobody can lose
+        // them.
+        let has_homeworlds = self.races.is_some();
+        let recorded: Vec<EmpireId> = self.victory.deaths.iter().map(|d| d.empire).collect();
+        for i in 0..self.empires.len() {
+            let e = &self.empires[i];
+            let reason = if !e.alive {
+                if recorded.contains(&e.id) {
+                    continue;
+                }
+                crate::victory::reason::RESIGNED
+            } else if !owners[i] && has_homeworlds {
+                crate::victory::reason::NO_PLANETS
+            } else {
+                continue;
+            };
+            let id = e.id;
+            self.empires[i].alive = false;
+            self.victory.deaths.push(crate::victory::Death {
+                empire: id,
+                reason,
+                turn: self.turn,
+            });
+            for k in 0..crate::antarans::ARTIFACTS {
+                let list = &mut self.antarans.holders[k];
+                list.retain(|&h| h != id);
+                if list.is_empty() {
+                    self.antarans.claimed[k] = false;
+                }
+            }
+            let alive: Vec<(EmpireId, bool)> =
+                self.empires.iter().map(|e| (e.id, e.alive)).collect();
+            let left = alive.iter().filter(|(_, a)| *a).count();
+            if left == 1 {
+                self.victory.win(
+                    crate::victory::last_standing(&alive),
+                    crate::victory::kind::CONQUEST,
+                    self.turn,
+                );
+            }
+        }
     }
 
     /// Every empire's expeditions take their turn (`tEmpire` slot 354).
@@ -742,12 +845,20 @@ impl GameState {
             holdings: &holdings,
             stars: self.galaxy.stars.len() as i64,
         };
+        let electing = self.senate.election;
         let dues = crate::senate::senate_turn(
             &mut self.senate,
             &mut self.diplomacy,
             &world,
             &mut senate_rng,
         );
+        // `0x5c34c0`: a president other than the New Orions wins.
+        if electing && !self.senate.election {
+            if let Some(p) = self.senate.president {
+                self.victory
+                    .win(Some(p), crate::victory::kind::DIPLOMATIC, self.turn);
+            }
+        }
         for d in dues {
             if let Some(e) = self.empire_mut(d.empire) {
                 e.treasury = e.treasury.saturating_add(d.au);
@@ -1664,6 +1775,7 @@ impl GameState {
             (HASH_PARTS[9], stable_hash(&self.spies)),
             (HASH_PARTS[10], stable_hash(&self.events)),
             (HASH_PARTS[11], stable_hash(&self.antarans)),
+            (HASH_PARTS[12], stable_hash(&self.victory)),
         ];
         let mut h = StateHasher::new();
         for (name, v) in &parts {

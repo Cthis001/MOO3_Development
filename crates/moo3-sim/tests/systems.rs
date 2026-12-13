@@ -2329,3 +2329,48 @@ fn real_antarans() {
         assert!(app.antaran_x, "{id}");
     }
 }
+
+#[test]
+fn an_empire_without_planets_dies_and_the_last_one_wins() {
+    use moo3_sim::victory::{kind, reason};
+    use moo3_sim::{Controller, EmpireSetup, GameState};
+    let setups: Vec<_> = (0..2)
+        .map(|i| EmpireSetup {
+            name: format!("E{i}"),
+            controller: Controller::Ai,
+            start: moo3_sim::StartPreference::Inner,
+            race: 0,
+        })
+        .collect();
+    let mut s = GameState::with_empires(6, &fleet_config(), &setups);
+    s.advance_turn();
+    assert!(s.empires.iter().all(|e| e.alive), "both have planets");
+    assert!(!s.victory.over());
+    let loser = s.empires[1].id;
+    s.antarans.claimed[2] = true;
+    s.antarans.holders[2] = vec![loser];
+    for p in s
+        .galaxy
+        .systems
+        .iter_mut()
+        .flatten()
+        .flat_map(|sys| sys.planets.iter_mut())
+        .filter(|p| p.owner == Some(loser))
+    {
+        p.owner = None;
+    }
+    let turn = s.turn;
+    s.advance_turn();
+    assert!(!s.empires[1].alive);
+    assert_eq!(s.victory.deaths.len(), 1);
+    assert_eq!(s.victory.deaths[0].reason, reason::NO_PLANETS);
+    assert!(!s.antarans.claimed[2] && s.antarans.holders[2].is_empty());
+    let won = s.victory.outcome.unwrap();
+    assert_eq!(
+        (won.winner, won.kind, won.turn),
+        (Some(s.empires[0].id), kind::CONQUEST, turn)
+    );
+    // Later turns record nothing new.
+    s.advance_turn();
+    assert_eq!(s.victory.deaths.len(), 1);
+}

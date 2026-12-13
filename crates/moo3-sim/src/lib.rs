@@ -40,6 +40,7 @@ pub mod start;
 pub mod state;
 pub mod system;
 pub mod travel;
+pub mod victory;
 
 pub use command::{Command, CommandBuffer, Issuer};
 pub use empire::{Controller, Empire, EmpireSetup};

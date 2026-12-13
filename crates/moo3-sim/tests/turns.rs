@@ -168,7 +168,7 @@ fn hash_tracks_every_change() {
         .filter(|(a, b)| a.1 != b.1)
         .map(|(a, _)| a.0)
         .collect();
-    assert_eq!(changed, ["header", "empires"]);
+    assert_eq!(changed, ["header", "empires", "victory"]);
 }
 
 /// Pinned hash after a fixed game. CI runs this on Windows, macOS and
@@ -195,7 +195,7 @@ fn golden_hash_is_the_same_on_every_platform() {
     assert_eq!(h.full, GOLDEN);
 }
 
-const GOLDEN: u64 = 0x3cde_b2a8_129c_6d7e;
+const GOLDEN: u64 = 0xc1a3_859d_f35c_fcb3;
 
 /// Two machines running the same game agree every turn; a change on one
 /// shows up as a divergence naming the part, the empire and the draws.
