@@ -403,8 +403,8 @@ The turn now runs it: `fight_battles` fights each conflict with the
 provisional auto-resolve, between the two empires' ships at the star,
 at an engagement distance of 4500 (where most weapons are at full
 accuracy and damage) for at most the battle's time limit (pass 90). A
-conflict needs ships on both sides and a weapon on at least one;
-planets do not fight yet. Destroyed ships are gone and leave their task
+conflict needs ships on at least one side, ships or a planet on the
+other, and a weapon on either; planets fight from pass 94 (below). Destroyed ships are gone and leave their task
 forces. Each design's weapons and defenses are worked out once, when
 the design is added (`fleet::CombatProfile`).
 
@@ -454,7 +454,7 @@ The provisional battle launches one fighter per bay at once and every
 missiles), joins with its hull and weapon, fires as a ship does, and
 can be shot down. It never returns to its carrier.
 
-## Planets in combat (pass 18, not ported)
+## Planets in combat (pass 18, ported in pass 94)
 
 `0x520e80` builds a planet's combat object. It first picks the owner's
 best known item of each kind (by the item's number at `+0x30`): shield
@@ -467,8 +467,47 @@ component by the building's code: `PlnShd01` adds a shield from the best
 generator, its strength, block share and recharge multiplied by the
 building's `  ShdStr`, `  StpPow` and `Recharge` values; `MisBase1`
 adds a missile rack from the best warhead and chassis; the other codes
-add fighter bays, armor and beam weapons the same way. Porting this
-needs planetary buildings, which the simulation does not have yet.
+add fighter bays, armor and beam weapons the same way.
+
+**Pass 94.** The parts in detail (the building's value for a tag is its
+`tBuildingBase` slot 0 with a default of 1):
+
+* The best part of each kind is the one with the highest technology
+  number (`+0x30`); a later one replaces it only when its number is
+  higher. Every known chassis option (`MslChOpt`, `FtrChOpt`), in the
+  empire's technology map order, sets `ArmorVal`, `Deflects`,
+  `  StpPow`, `  ShdStr` and `Recharge` for missiles or fighters; they
+  start at 0.
+* `PlnShd01`: a shield component (2 bytes `1`) with strength and maximum
+  = generator `+0x58` x `  ShdStr`, block = `+0x50` x `  StpPow`,
+  recharge = `+0x60` x `Recharge`.
+* `MisBase1`: a `tSC_MissileRack` with 100 launches (`+8`), the missile's
+  size `+0x10` = chassis `+0x38` x `UniSpace`, the five option values,
+  the warhead's stats with near damage = chassis `+0x40` x `NearDamg` x
+  warhead `+0x60` and far damage = chassis `+0x48` x `FarDamag` x
+  `+0x68`, shots `+0x98` = the warhead's `Multfire` x ` NumLnch`, reload
+  `+0xa0` = chassis `+0x50` x the warhead's `FireDlay`.
+* `BeamBase`: a `tSC_Weapon` from the best ship weapon, each of its
+  stats (`+0x58` to `+0xb0`) times the building's value of the same name
+  (`MaxAccry`, `AccDisSt`, `AccDisEn`, `NearDamg`, `FarDamag`,
+  `DmgDisSt`, `DmgDisEn`, `DmgDelta`, ` ShldPen`, `ArmrPier`,
+  `FireDlay`), shots `+0x58` = `MultFire` (the building's, not the
+  weapon's), and `+0x6c` = round(`0x5a6f90(14, weapon number)`).
+* `SpaceBas`: a `tSC_FighterBay` the same way from the best fighter
+  weapon and chassis (chassis `+0x38`, `+0x50`, `+0x58`, `+0x60`),
+  `+0x9c` = ` NumLnch`; the planet is flagged as having fighters
+  (`+0xd8`, `+0xd9`).
+* Last, a hull (component 3) of 15 x the best armor class's `ArmorVal`
+  (`+0x38`), or 1000 with none; the planet's `+0xb8` keeps it, and
+  `+0xc0` too when a weapon building was found.
+
+`crates/moo3-sim/src/planet_combat.rs` ports this (`Arsenal`,
+`combatant`); `battle::fight_battles` adds each side's planets at the
+star after its ships. A planet is only a combatant: nothing of the
+battle stays with it. Not ported: buildings out of action, `DmgDelta`,
+the stat-14 value, a fighter base's launch count (one fighter a bay, as
+for ships), and the planet's flags. Missiles and fighters take their
+speed from the `ArmorVal` option slot, the same guess ships use.
 
 ## The real-time battle (pass 90)
 

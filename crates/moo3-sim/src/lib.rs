@@ -36,6 +36,7 @@ pub mod leaders;
 pub mod military_ai;
 pub mod modifiers;
 pub mod planet_buildings;
+pub mod planet_combat;
 pub mod planet_value;
 pub mod population;
 pub mod projects;
