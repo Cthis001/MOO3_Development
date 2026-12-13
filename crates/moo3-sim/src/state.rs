@@ -231,6 +231,7 @@ impl GameState {
                 slave_oppression: 0,
                 war_footing: 0,
                 government_turns: crate::government::CHANGE_TURNS,
+                capital: None,
                 other_series: false,
                 treasury: 0,
                 trade_income: 0,
@@ -318,6 +319,16 @@ impl GameState {
                 empires.first().map(|e| &e.tech),
                 seed,
             );
+            // The capital (empire `+0x84`) is the homeworld.
+            for e in &mut empires {
+                let Some(home) = e.home else { continue };
+                e.capital = galaxy
+                    .systems
+                    .get(home.0 as usize)
+                    .and_then(Option::as_ref)
+                    .and_then(|s| s.planets.iter().find(|p| p.owner == Some(e.id)))
+                    .map(|p| p.orbit);
+            }
         }
         let mut fleets = crate::fleet::Fleets {
             combat_timer: config.combat_timer,
@@ -434,7 +445,15 @@ impl GameState {
                 Phase::AgeGalaxy => self.age_galaxy(),
                 Phase::FindBattles => conflicts = crate::battle::find_battles(self),
                 Phase::SpaceCombat => crate::battle::fight_battles(self, &conflicts),
-                Phase::GroundCombat => crate::ground::fight_ground_battles(self),
+                Phase::GroundCombat => {
+                    crate::ground::fight_ground_battles(self);
+                    // The turn's last state step (slot 18): every empire's
+                    // capital check.
+                    for (i, star, orbit) in crate::capital::moves(self) {
+                        self.empires[i].home = Some(star);
+                        self.empires[i].capital = Some(orbit);
+                    }
+                }
                 Phase::Bombardment => crate::ground::bombard_planets(self),
                 Phase::EmpirePhases => self.spy_phases(),
             }
