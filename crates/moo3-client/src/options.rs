@@ -3,9 +3,9 @@
 //!
 //! The settings live in `Settings.ini` next to the saves folder, as
 //! `key=value` lines. The keys are the names the original gives these
-//! settings in its own `Moo3Prefs.ini`; the values are the port's
-//! (volumes as the screen's 0 to 11 steps, switches as 0 or 1), and lines
-//! it does not know are left out.
+//! settings in its own `Moo3Prefs.ini`, and the values are written as the
+//! original writes them (volumes as 0 to 100, switches as 0 or 1), so its
+//! file reads too. Lines the port does not know are left out.
 
 use crate::main_screen::ScreenContent;
 use crate::screen::View;
@@ -15,6 +15,10 @@ pub const LAYOUT: &str = "Options_Screen";
 /// The most a volume goes to: the screen's bars run `pic_vol00` to
 /// `pic_vol11`.
 pub const VOLUME_STEPS: u8 = 11;
+/// How the original stores a volume step: it writes the step times 9 and
+/// reads the value divided by 9 (seen in the running game: 75 shows 8 bars,
+/// 50 shows 5, 100 shows 11; one step up from 50 is written as 54).
+pub const VOLUME_UNIT: u32 = 9;
 
 /// The settings the port keeps.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -38,10 +42,13 @@ pub struct Options {
 impl Default for Options {
     fn default() -> Options {
         Options {
-            ui_volume: 9,
-            music_volume: 6,
-            combat_volume: 9,
-            sitrep_every_turn: false,
+            // The original's own defaults (a fresh `Moo3Prefs.ini`:
+            // `UISoundEffects=75`, `MusicVolume=50`,
+            // `SpaceCombatSoundEffectsVolume=100`, `checkSitrepEveryTurn=1`).
+            ui_volume: 8,
+            music_volume: 5,
+            combat_volume: 11,
+            sitrep_every_turn: true,
             cinematics: true,
             diplomacy_animations: true,
             masters_notes: true,
@@ -84,11 +91,13 @@ impl Options {
             let Some((key, value)) = line.split_once('=') else {
                 continue;
             };
-            let Ok(n) = value.trim().parse::<u8>() else {
+            let Ok(n) = value.trim().parse::<u32>() else {
                 continue;
             };
             let on = n != 0;
-            let step = n.min(VOLUME_STEPS);
+            let step = u8::try_from(n / VOLUME_UNIT)
+                .unwrap_or(VOLUME_STEPS)
+                .min(VOLUME_STEPS);
             match key.trim() {
                 UI => o.ui_volume = step,
                 MUSIC => o.music_volume = step,
@@ -106,11 +115,12 @@ impl Options {
     }
 
     pub fn text(&self) -> String {
-        let b = |v: bool| u8::from(v);
+        let b = |v: bool| u32::from(v);
+        let vol = |step: u8| u32::from(step.min(VOLUME_STEPS)) * VOLUME_UNIT;
         [
-            (UI, self.ui_volume),
-            (MUSIC, self.music_volume),
-            (COMBAT, self.combat_volume),
+            (UI, vol(self.ui_volume)),
+            (MUSIC, vol(self.music_volume)),
+            (COMBAT, vol(self.combat_volume)),
             (SITREP, b(self.sitrep_every_turn)),
             (CINEMATICS, b(self.cinematics)),
             (DIPLOMACY, b(self.diplomacy_animations)),
@@ -296,11 +306,18 @@ mod tests {
             ..Options::default()
         };
         assert_eq!(Options::parse(&o.text()), o);
-        let odd = "MusicVolume=40\nshowCinematics=x\n# note\nnoSound=1\nUISoundEffects = 3\n";
+        let odd = "MusicVolume=400\nshowCinematics=x\n# note\nnoSound=1\nUISoundEffects = 63\n";
         let read = Options::parse(odd);
         assert_eq!(read.music_volume, VOLUME_STEPS);
         assert!(read.cinematics);
-        assert_eq!(read.ui_volume, 3);
+        assert_eq!(read.ui_volume, 7);
+        // A fresh file from the original reads as its defaults, and what
+        // the port writes reads back in the original as the same bars.
+        let original = "MusicVolume=50\nSpaceCombatSoundEffectsVolume=100\nUISoundEffects=75\ncheckSitrepEveryTurn=1\n";
+        assert_eq!(Options::parse(original), Options::default());
+        let written = Options::default().text();
+        assert!(written.contains("MusicVolume=45\n") && written.contains("UISoundEffects=72\n"));
+        assert!(written.contains("SpaceCombatSoundEffectsVolume=99\n"));
         assert_eq!(gain(0), 0.0);
         assert_eq!(gain(VOLUME_STEPS), 1.0);
         assert_eq!(gain(200), 1.0);
@@ -312,7 +329,7 @@ mod tests {
         let p = d.join("sub").join("Settings.ini");
         assert_eq!(Options::load(&p), Options::default());
         let o = Options {
-            sitrep_every_turn: true,
+            sitrep_every_turn: false,
             ..Options::default()
         };
         o.save(&p).unwrap();

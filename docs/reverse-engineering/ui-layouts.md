@@ -531,8 +531,10 @@ a `View`'s radio groups now take `name@x,y`). The original keeps these
 settings in `Moo3Prefs.ini`; the key names are at `0x4f0e00` in
 `moo3.exe` (`UISoundEffects`, `MusicVolume`, `checkSitrepEveryTurn`,
 `showCinematics` and the rest), and the port's `Settings.ini` uses the
-same names. How the original scales its values is not traced, so the
-files are not meant to be swapped. The screen is `moo3_client::options`.
+same names and, since plan 7.4, the same values: a volume is written as
+its bars times 9 and read as the value divided by 9, as seen in the
+running game (`docs/parity/observed-original.md`, "Options"). The
+screen is `moo3_client::options`.
 
 ## Not done
 
