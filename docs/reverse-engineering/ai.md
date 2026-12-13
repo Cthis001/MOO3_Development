@@ -764,6 +764,22 @@ task force, then order 55 puts each ship in its ring). It gets order 73
 the `ColonyTFChristened` message. A drawn candidate is marked taken
 (order 34).
 
+**Outposts** (`0x627e30`, `0x626fa0`, read in pass 76). New outpost
+task forces are made the same way, with these differences:
+
+* the builder is set up for size 0, mission 7;
+* the ship must have outpost pods (`0x462320`);
+* the targets come only from the player's outpost list (military
+  `+0x1e4` count, `+0x1e8` items; `0x626210` picks one);
+* the message is `OutpostTFChristened`.
+
+`0x626fa0` re-aims outpost task forces at that list. Only orders 66 and
+68 add to the list (`0x625e10`, from the empire's order handler), and
+only the galaxy map issues them (`0x4cc0f0`); the military only drops
+entries with order 68 (`0x626980`). So a computer empire's list is always
+empty: it never sends outposts. Nothing to port until a person's targets
+exist.
+
 **In the port.** The new `FormTaskForce` order makes a task force of a
 mission and size from the issuer's free starships at a star (`fleet::form_task_force`,
 which the starting task forces use too). `ai.rs` `settle` orders one
