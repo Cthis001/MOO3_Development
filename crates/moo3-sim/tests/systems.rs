@@ -554,6 +554,79 @@ fn starting_ships_and_task_forces() {
     assert_eq!(in_forces, 3, "the guards stay in the system");
 }
 
+/// A computer empire sends its colony ship to settle a planet it has
+/// scanned in a nearby system: its settlers get a route and a target, and
+/// within a few turns it owns one more planet.
+#[test]
+fn computer_empires_send_colony_ships() {
+    use moo3_sim::{Controller, EmpireSetup, GameState};
+    let config = fleet_config();
+    let setups = [EmpireSetup {
+        name: "AI".into(),
+        controller: Controller::Ai,
+        start: Default::default(),
+        race: 0,
+    }];
+    let mut s = GameState::with_empires(5, &config, &setups);
+    let me = s.empires[1].id;
+    let home = s.empires[1].home.unwrap();
+    // Its scouts are not ported yet: explore the systems near home for it.
+    let mut near = vec![home];
+    for _ in 0..2 {
+        let more: Vec<_> = s
+            .galaxy
+            .lanes
+            .iter()
+            .filter_map(|l| {
+                if near.contains(&l.from) {
+                    Some(l.to)
+                } else if near.contains(&l.to) {
+                    Some(l.from)
+                } else {
+                    None
+                }
+            })
+            .collect();
+        for x in more {
+            if !near.contains(&x) {
+                near.push(x);
+            }
+        }
+    }
+    for &x in &near {
+        s.fog.explore(&mut s.galaxy, me, x);
+    }
+    let owned = |s: &GameState| {
+        s.galaxy
+            .systems
+            .iter()
+            .flatten()
+            .flat_map(|x| &x.planets)
+            .filter(|p| p.owner == Some(me))
+            .count()
+    };
+    let before = owned(&s);
+    let r = s.advance(&[]);
+    assert!(r.rejected.is_empty(), "{:?}", r.rejected);
+    let settlers = s
+        .fleets
+        .task_forces
+        .iter()
+        .find(|t| t.owner == me && t.name == "Fix Settlers")
+        .unwrap();
+    let target = settlers.colonize.or_else(|| {
+        // It may have landed already, at home.
+        settlers.disbanded.then_some((home, 0))
+    });
+    let (star, _) = target.expect("the settlers got no target");
+    assert!(near.contains(&star), "the target is not in explored space");
+    for _ in 0..20 {
+        let r = s.advance(&[]);
+        assert!(r.rejected.is_empty(), "{:?}", r.rejected);
+    }
+    assert!(owned(&s) > before, "no planet was settled");
+}
+
 /// A person sends a task force along a lane with waypoint orders; it moves
 /// at its speed after orders each turn and the ships go with it.
 #[test]
