@@ -220,3 +220,64 @@ Differences:
   finish.
 * The improvement queue's special case (an item of the same kind already
   queued) and the queued items' `+500` terms are left out.
+
+## Buildings (pass 93)
+
+**Which items** (`0x666650`). The list starts with the technologies the
+empire knows whose research type is a building (`0x55be80(empire, 0,
+3)`), in map order; `0x666020` keeps those for this queue and drops the
+rest; `0x665b60` then adds the areas (case 2) and `0x6653d0` does
+nothing. A technology's queue comes from its `ApplicationsClasses` type
+(`0x666720`): `PlanEcon`, `SystEcon` and `SystSoci` are queue 2 (the
+improvement queue, with the areas), `PlanPlan` queue 1 (filled only when
+planet slot `0x3c4` is set), `PlanSecu` and `SystSecu` queue 0. Dropped
+from queue 2: one already queued (`0x6676a0`); a `System` building when
+the planet is not its system's first (system `+0x1c`), an `Imperial` one
+when it is not the empire's capital; then by place:
+
+* a `DEA…` sort tag (list `0x9e3630`, kind by `0x667940`): no region with
+  an area that takes it (planet slot `0x43c`, `0x6a3100`, each region's
+  slot `0xc8`); `SystSeat` and `ImpeSeat` also need a government area and
+  the seat rules (`0x490`, `0x44c`, `0x448`);
+* `Region`: every region has it already (`0x444`, `0x6a3650`, region slot
+  `0xd0`);
+* `Planet`: the planet's allowance (`0x440`, `0x6a3170`: 1 less what it
+  has, with `GFightBa`, `GDirFBas`, `GMissBas`, `ShipYard` special) is
+  used up by those built and queued;
+* `FLUBot`: by its bots class.
+
+**Its priority** (`0x649020`, any item but an area or a ship). `p` starts
+at 1. A seat adds its own goal (`0x9232a8`, `0x9232c0`) and is -10 when
+that is 0 or less. Class 5 bots (`0x682a30`: `MineBots` 0, `BioBots` 1,
+`ComBots` 2, `ManuBots` 3, `MickBots` 4, `EconBots` 5, `GovBots` 6,
+`HapyBots` 7, `SciBots` 8) add the `SPort` planet value; class 7 the
+least of 1, `RecCap`, `RecEff` and `  DEARec` when above 0. Then `p -=
+5 x (turns - 1)`, and each of the technology's values (not `Cost` or
+`MinTurn`) whose tag is in the goal map adds the goal's priority times
+the value's worth `w` (`0x418ab0`, on the `Modifiers.txt` table
+`Modifier Scale` at `[0x9d8d94] + 0x68`):
+
+| Op | `w` |
+|---|---|
+| `+`, `=` | `Scale Factor x v` |
+| `-` | `-(Scale Factor x v)` |
+| `*` | 0: -10000; 1: 0; above 1 or at most -1: `10v`; between -1 and 0: `100 / v`; between 0 and 1: `-10 / v` |
+| `/` | `*` of `1 / v`; 0 stays 0 |
+
+A tag whose `UpOrDown` is `-` turns `w` around; a tag the table lacks is
+worth 1. The item serves the goal when `w > 0`. An `mTaxColl` value then
+multiplies `p` by `cost / 5`. The result is `10p / cost` (`cost` 0 counts
+1): for bots one above 3 is divided by 3, for anything else one between 0
+and 1 becomes 5.
+
+**In the port.** `governor::building_priority` and `value_worth`; the
+`Scale Factor` column is now loaded (`ModifierScale::scales`, carried as
+`ResearchRules::scales`). `crate::ai` puts the known `PlanEcon`,
+`SystEcon` and `SystSoci` buildings with a place
+(`planet_buildings::place_code`) and not yet queued before the areas,
+draws as before, and orders a drawn building with `BuildBuilding`. The
+planet's own buildings' values now count in the governor's modifiers, as
+in the order. Not ported: the `PlanPlan` queue (queue 1), the seats'
+goals, the special planet allowances, and goals the port does not score
+(a building serving only those is never drawn, as in the original when
+their priority is 0).

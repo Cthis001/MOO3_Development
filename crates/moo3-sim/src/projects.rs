@@ -827,6 +827,7 @@ mod tests {
                 ..Default::default()
             },
             lower_better: Default::default(),
+            scales: Default::default(),
         }
     }
 

@@ -9,6 +9,7 @@ use moo3_core::{EmpireId, Fixed, GameRng};
 
 use crate::command::Command;
 use crate::economy::AreaKind;
+use crate::governor;
 use crate::state::GameState;
 
 /// This turn's orders for an AI empire. Grows with the systems it can act
@@ -708,6 +709,10 @@ fn planets(state: &GameState, empire: EmpireId, rng: &mut GameRng, out: &mut Vec
         for planet in system.planets.iter().filter(|p| p.owner == Some(empire)) {
             let mut mods = info.modifiers(&effects);
             mods.0.extend_from_slice(&planet.event_effects);
+            for &b in &planet.buildings {
+                mods.0
+                    .extend_from_slice(crate::planet_buildings::values(&rules.research, b));
+            }
             let military = system
                 .planets
                 .iter()
@@ -715,13 +720,24 @@ fn planets(state: &GameState, empire: EmpireId, rng: &mut GameRng, out: &mut Vec
                 .flat_map(|p| p.body.regions.iter().flat_map(|r| general(&r.areas)))
                 .filter(|&k| k == AreaKind::Military)
                 .count();
-            if let Some((kind, at)) = governor_pick(rules, &info, &mods, planet, military, rng) {
-                out.push(Command::BuildArea {
-                    star: moo3_core::StarId(star as u32),
+            let pick = governor_pick(rules, &info, &mods, planet, military, &e.tech, rng);
+            let star = moo3_core::StarId(star as u32);
+            match pick {
+                Some((governor::Item::Area(kind), at)) => out.push(Command::BuildArea {
+                    star,
                     orbit: planet.orbit,
                     kind: kind.code(),
                     at,
-                });
+                }),
+                Some((governor::Item::Building(tech, _), at)) => {
+                    out.push(Command::BuildBuilding {
+                        star,
+                        orbit: planet.orbit,
+                        tech,
+                        at,
+                    });
+                }
+                None => {}
             }
         }
     }
@@ -739,10 +755,12 @@ fn governor_pick(
     mods: &crate::modifiers::Modifiers,
     planet: &crate::system::Planet,
     system_military: usize,
+    tech: &crate::research::Research,
     rng: &mut GameRng,
-) -> Option<(AreaKind, u8)> {
-    use crate::governor::{self, Candidate, PlanetFacts, Supply};
+) -> Option<(governor::Item, u8)> {
+    use crate::governor::{Candidate, PlanetFacts, Supply};
     use crate::modifiers::Tag;
+    use crate::planet_buildings::Place;
     let sites = crate::homeworld::area_sites(rules, info, mods, planet);
     let (population, jobs, _) =
         crate::economy::planet_staffing(&rules.dea, &rules.research, planet);
@@ -818,35 +836,88 @@ fn governor_pick(
     let queued_ports = queued.iter().filter(|&&k| k == AreaKind::Spaceport).count();
     let queued_general = queued.len() - queued_ports;
     let tag = Tag::new("mBuildAU");
+    let building_priority =
+        |goals: &governor::Goals, planet: &crate::system::Planet, a: &crate::projects::AppRule| {
+            let (cost, turns) = crate::planet_buildings::cost(
+                a,
+                planet.body.regions.len(),
+                mods.add(tag),
+                mods.mul(tag),
+            );
+            governor::building_priority(
+                goals,
+                &rules.planet_ai,
+                &rules.research.scales,
+                &a.id,
+                &a.values,
+                cost,
+                turns,
+            )
+        };
     let cost = |k: AreaKind| {
         crate::improvements::area_order(&rules.dea.base_cost, k, mods.add(tag), mods.mul(tag)).cost
     };
-    let candidates: Vec<Candidate> = (1..=8)
-        .filter_map(AreaKind::from_code)
-        .filter(|&k| {
-            let room = if k == AreaKind::Spaceport {
-                port_room > queued_ports
-            } else {
-                general_room > queued_general
-            };
-            room && crate::improvements::pick_region(
-                &rules.placement,
-                k,
-                &sites.regions,
-                sites.spaceports,
-                sites.farms_reach,
+    // The buildings come first (`0x666020`), in map order: those the
+    // empire knows for this queue (class `PlanEcon`, `SystEcon` or
+    // `SystSoci`, `0x666720`), not already queued, with a place.
+    let mut candidates: Vec<Candidate> = rules
+        .research
+        .applications
+        .iter()
+        .filter(|a| matches!(a.class.trim(), "PlanEcon" | "SystEcon" | "SystSoci"))
+        .filter(|a| {
+            matches!(
+                a.building.place,
+                Some(Place::Area(_) | Place::Region | Place::Planet)
             )
-            .is_some()
         })
-        .map(|k| {
-            let jobs = crate::economy::jobs(&rules.dea, k);
+        .filter(|a| {
+            let id = Tag::new(&a.id);
+            !planet
+                .improvement_queue
+                .iter()
+                .any(|i| i.building.map(|b| b.0) == Some(id))
+        })
+        .filter(|a| tech.knows(&rules.research, &a.id))
+        .filter(|a| {
+            crate::planet_buildings::place_code(a, planet, &rules.placement, &sites.regions) != 0
+        })
+        .map(|a| {
+            let (priority, goals) = building_priority(&goals, planet, a);
             Candidate {
-                kind: k,
-                jobs,
-                priority: governor::area_priority(&goals, k, jobs, cost(k)),
+                item: governor::Item::Building(Tag::new(&a.id), goals),
+                jobs: Fixed::ZERO,
+                priority,
             }
         })
         .collect();
+    candidates.extend(
+        (1..=8)
+            .filter_map(AreaKind::from_code)
+            .filter(|&k| {
+                let room = if k == AreaKind::Spaceport {
+                    port_room > queued_ports
+                } else {
+                    general_room > queued_general
+                };
+                room && crate::improvements::pick_region(
+                    &rules.placement,
+                    k,
+                    &sites.regions,
+                    sites.spaceports,
+                    sites.farms_reach,
+                )
+                .is_some()
+            })
+            .map(|k| {
+                let jobs = crate::economy::jobs(&rules.dea, k);
+                Candidate {
+                    item: governor::Item::Area(k),
+                    jobs,
+                    priority: governor::area_priority(&goals, k, jobs, cost(k)),
+                }
+            }),
+    );
     let pick = governor::draw(&goals, &candidates, rng)?;
     let standings: Vec<Fixed> = planet
         .improvement_queue
@@ -854,9 +925,18 @@ fn governor_pick(
         .take(3)
         .enumerate()
         .map(|(i, item)| {
-            let p = AreaKind::from_code(i64::from(item.design)).map_or(Fixed::ZERO, |k| {
-                governor::area_priority(&goals, k, crate::economy::jobs(&rules.dea, k), item.cost)
-            });
+            let p = match item.building {
+                Some((id, _)) => crate::planet_buildings::rule(&rules.research, id)
+                    .map_or(Fixed::ZERO, |a| building_priority(&goals, planet, a).0),
+                None => AreaKind::from_code(i64::from(item.design)).map_or(Fixed::ZERO, |k| {
+                    governor::area_priority(
+                        &goals,
+                        k,
+                        crate::economy::jobs(&rules.dea, k),
+                        item.cost,
+                    )
+                }),
+            };
             let share = Fixed::from_int(item.progress)
                 .checked_div(Fixed::from_int(item.cost))
                 .unwrap_or(Fixed::ZERO);
@@ -864,7 +944,7 @@ fn governor_pick(
         })
         .collect();
     let at = governor::place(pick.priority, &standings, planet.improvement_queue.len())?;
-    Some((pick.kind, u8::try_from(at).unwrap_or(u8::MAX)))
+    Some((pick.item, u8::try_from(at).unwrap_or(u8::MAX)))
 }
 
 /// Most rounds spent bringing the sliders back to 100 (`0x2711`).
