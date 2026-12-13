@@ -136,7 +136,12 @@ pub const SCREENS: &[(&str, &str)] = &[
     ("MainUI_PlanetsPanel_Frame", "Planets_Screen"),
     ("MainUI_ShipDesignPanel_Frame", "ShipDesignScreen"),
     ("MainUI_VictoryPanel_Frame", "Victory_screen"),
+    (SITREP, "Sitrep_screen"),
 ];
+
+/// The main screen's SITREP button: it has no frame of its own, so its
+/// name stands in for one in [`SCREENS`].
+pub const SITREP: &str = "sitr_rct";
 
 /// Lines of text drawn in columns over a rect of a screen, for the lists
 /// the original builds at run time.
@@ -185,7 +190,7 @@ fn school_slider(queued: &[Command], school: &str, now: u8) -> u8 {
 }
 
 impl Table {
-    fn new(rect: &'static str, columns: &[u16], headings: &[&str]) -> Table {
+    pub fn new(rect: &'static str, columns: &[u16], headings: &[&str]) -> Table {
         Table {
             rect,
             columns: columns.to_vec(),
@@ -211,7 +216,10 @@ pub fn screen_origin(screen: &moo3_data::layout::Layout) -> [f32; 2] {
         .next()
         .and_then(|r| r.position())
         .is_some_and(|p| p == [0.0, 0.0]);
-    if at_corner {
+    if screen.name == "Sitrep_screen" {
+        // Its root sits at the frame's left edge, under the top bar.
+        [0.0, FRAME_ORIGIN[1]]
+    } else if at_corner {
         SCREEN_ORIGIN
     } else {
         [0.0, 0.0]
@@ -246,7 +254,7 @@ impl Names {
         }
     }
 
-    fn get(map: &std::collections::BTreeMap<String, String>, id: &str) -> String {
+    pub fn get(map: &std::collections::BTreeMap<String, String>, id: &str) -> String {
         map.get(id).cloned().unwrap_or_else(|| id.to_owned())
     }
 }
