@@ -1,0 +1,675 @@
+//! The foreign office's view of a relation (`0x6210b0`): which message a
+//! computer empire sends another this turn. See `diplomacy.md`, "The AI's
+//! messages (pass 69)".
+//!
+//! The message builder (`0x5b6070`, with its AI flag set) fills five
+//! lists: pronouncements, peace offers, treaties, trade agreements, and
+//! gifts, demands and exchanges (not ported). A kind goes into its list
+//! when its own check passes and its interest roll (message slot 6) gives
+//! a weight above 0. The first list that is not empty is drawn from, by
+//! weight.
+
+use moo3_core::rng::GameRng;
+use moo3_core::{EmpireId, Fixed};
+use moo3_data::rules::DiplomacyRules;
+
+use crate::diplomacy::{self as d, Diplomacy, Party, Relation, Side, Stance};
+use crate::senate::{punish, Senate};
+
+/// What the foreign office reads besides the two empires.
+pub struct View<'a> {
+    pub rules: &'a DiplomacyRules,
+    pub diplomacy: &'a Diplomacy,
+    pub senate: &'a Senate,
+    /// Each slot's place in the last power snapshot, 1 for the strongest.
+    pub ranks: &'a [u8],
+}
+
+/// A message to send.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Choice {
+    pub kind: u8,
+    /// `rng(0, 4) + rng(0, 4)`, 0 to 6.
+    pub emphasis: u8,
+    /// A declaration of war's cause (`+0x4c`).
+    pub justified: bool,
+}
+
+/// One entry of a list: the kind, its weight (the interest, `+0xc`) and
+/// its cause.
+type Entry = (u8, i64, bool);
+
+/// Flags a reply's emphasis leaves on a side (see `read_messages`).
+const BEGGED: u32 = 0x100;
+const PLEADED: u32 = 0x200;
+const DEMANDED: u32 = 0x400;
+
+/// `SenateSanctions` columns.
+const VOTING: usize = 0;
+const LOTTERY: usize = 1;
+
+/// The view of `empire` and the other's view, in that order.
+fn sides(r: &Relation, empire: EmpireId) -> (&Side, &Side) {
+    let i = usize::from(empire != r.empires.0);
+    (&r.sides[i], &r.sides[1 - i])
+}
+
+/// `0x5c07a0`, `0x5c07d0`: the band a value falls in, the first whose
+/// lowest value is at least it (at most the last).
+fn band(bars: &[i64], v: i32) -> usize {
+    let v = i64::from(v);
+    let mut i = 0;
+    while i + 1 < bars.len() && bars[i] < v {
+        i += 1;
+    }
+    i
+}
+
+fn roll100(rng: &mut GameRng) -> i64 {
+    rng.range_i64(1, 101)
+}
+
+/// Two dice of ten (`rng_range(1, 11)` twice).
+fn two_d10(rng: &mut GameRng) -> i64 {
+    rng.range_i64(1, 11) + rng.range_i64(1, 11)
+}
+
+impl View<'_> {
+    fn member(&self, e: EmpireId) -> bool {
+        self.senate.sits(e)
+    }
+
+    /// `0x5c2e30`: any punishment at all.
+    fn punished_at_all(&self, e: EmpireId) -> bool {
+        (0..=punish::TOTAL_WAR).any(|p| self.senate.is_punished(e, p))
+    }
+
+    fn place(&self, e: EmpireId) -> u8 {
+        self.ranks.get(e.0 as usize).copied().unwrap_or(0)
+    }
+
+    /// The stance between two empires (`0x5bdfb0`), none without a record.
+    fn stance(&self, a: EmpireId, b: EmpireId) -> Option<Stance> {
+        self.diplomacy.relation(a, b).map(|r| r.stance)
+    }
+
+    /// Empire slot 309 (`+0x5c8`), read here as how many empires this one
+    /// is at war with.
+    fn wars(&self, e: EmpireId) -> i64 {
+        self.diplomacy
+            .relations
+            .iter()
+            .filter(|r| r.stance == Stance::War && r.side(e).is_some())
+            .count() as i64
+    }
+
+    /// `0x5bde20`: empires in contact with both.
+    fn known_to_both(&self, a: EmpireId, b: EmpireId) -> Vec<EmpireId> {
+        let mut count = [0u8; 32];
+        for r in &self.diplomacy.relations {
+            if r.contact == 0 {
+                continue;
+            }
+            let (lo, hi) = r.empires;
+            if lo == a || lo == b {
+                if let Some(c) = count.get_mut(hi.0 as usize) {
+                    *c += 1;
+                }
+            } else if hi == a || hi == b {
+                if let Some(c) = count.get_mut(lo.0 as usize) {
+                    *c += 1;
+                }
+            }
+        }
+        (0..32u32)
+            .filter(|&i| count[i as usize] == 2)
+            .map(EmpireId)
+            .collect()
+    }
+
+    /// `0x5b7850`: the relation within the kind's `CRMinAsk` to
+    /// `CRMaxAsk`, this empire's casus belli within `CBMinAsk` to
+    /// `CBMaxAsk`, and the other has not given up on diplomacy.
+    fn asks(&self, kind: u8, r: &Relation, me: EmpireId) -> bool {
+        let Some(m) = self.rules.messages.get(usize::from(kind)) else {
+            return false;
+        };
+        let (mine, theirs) = sides(r, me);
+        let rel = i64::from(r.relation);
+        let cb = i64::from(mine.casus_belli);
+        (m.cr_min_ask..=m.cr_max_ask).contains(&rel)
+            && !theirs.gave_up
+            && (m.cb_min_ask..=m.cb_max_ask).contains(&cb)
+    }
+
+    fn lottery(&self, kind: u8) -> i64 {
+        self.rules
+            .messages
+            .get(usize::from(kind))
+            .map_or(0, |m| m.lottery)
+    }
+
+    /// Message slot 5: how warmly the other empire would take the kind,
+    /// read from its view of this one.
+    fn welcome(&self, kind: u8, r: &Relation, other: EmpireId) -> i64 {
+        let (theirs, _) = sides(r, other);
+        let core = theirs.base_core.min(60) + theirs.government;
+        let v = match kind {
+            // `0x5c9420`.
+            16..=20 => (theirs.casus_belli + 1) / 2 + core + theirs.reactions[1],
+            // `0x5c98a0`.
+            21..=24 => r.attitude(other) + theirs.reactions[0],
+            // `0x5c9d30`.
+            25..=30 => (r.relation + 1) / 2 + core + theirs.reactions[2],
+            // `0x5c7d70`.
+            _ => r.attitude(other),
+        };
+        i64::from(v)
+    }
+
+    /// Message slot 6 (`0x5b74e0`, and `0x5c8310`, `0x5c8420`,
+    /// `0x5c8f50` for their kinds): the weight this empire gives sending
+    /// `kind` now, 0 or less for not at all.
+    fn interest(
+        &self,
+        kind: u8,
+        r: &Relation,
+        me: &Party,
+        other: EmpireId,
+        rng: &mut GameRng,
+    ) -> i64 {
+        let (mine, _) = sides(r, me.id);
+        match kind {
+            d::ATTABOY => {
+                // `0x5c8310`: a chance in 100 of this turn's change in the
+                // relation, doubled after a begging answer.
+                let mut chance = i64::from(r.change);
+                if mine.flags & BEGGED != 0 {
+                    chance *= 2;
+                }
+                let mut v = 0;
+                if roll100(rng) <= chance.max(1) {
+                    v = self.lottery(kind);
+                }
+                if self.member(me.id) && self.senate.is_punished(other, punish::ISOLATION) {
+                    v = -1;
+                }
+                v
+            }
+            d::WARNING => {
+                // `0x5c8420`: of this turn's fall in the casus belli.
+                let mut chance = -i64::from(mine.casus_belli_change);
+                if mine.flags & PLEADED != 0 {
+                    chance *= 2;
+                }
+                if roll100(rng) <= chance.max(1) {
+                    self.lottery(kind)
+                } else {
+                    0
+                }
+            }
+            d::DECLARE_WAR => self.war_interest(r, me.id, rng),
+            _ => self.proposal_interest(kind, r, me, other, rng),
+        }
+    }
+
+    /// `0x5c8f50`. Holding sanctions on the other is reason enough.
+    /// Otherwise a roll of 1 to 100 plus the attitude without `BaseCore`
+    /// (but with `BaseCore` up to 60) is checked against
+    /// `DeclareWarChecks`: `Fair Reaction` after losing population or
+    /// planets this turn (more than 10 or any planet value without a
+    /// treaty, more than 12 or a planet value above 150 with one),
+    /// `NoWarHateGuts` (no roll) or `TreatiedHate` once the casus belli
+    /// sinks low enough and no war is under way, and `MeansWarCount` when
+    /// the "this means war" count reaches its limit. A failed roll's
+    /// `FailMods` are not applied here: they would change the relation
+    /// from inside the orders.
+    fn war_interest(&self, r: &Relation, me: EmpireId, rng: &mut GameRng) -> i64 {
+        let (mine, _) = sides(r, me);
+        let lottery = self.lottery(d::DECLARE_WAR);
+        if mine.flags & d::SANCTIONS != 0 {
+            return lottery;
+        }
+        let checks = &self.rules.war_checks;
+        let check = |row: usize| checks.get(row).cloned().unwrap_or_default();
+        let cb = i64::from(mine.casus_belli);
+        let attitude = i64::from(
+            (r.relation + mine.casus_belli) / 4 + mine.base_core.min(60) + mine.government,
+        );
+        let lost = mine.losses.population;
+        let value = mine.losses.planet_value;
+        let fair = match r.stance {
+            Stance::Neutral => lost > Fixed::from_int(10) || value != 0,
+            Stance::Treaty => lost > Fixed::from_int(12) || value > 150,
+            _ => false,
+        };
+        let mut v = 0;
+        if fair {
+            let c = check(1);
+            if cb < c.cb_max && roll100(rng) + attitude < c.asking_check {
+                v = lottery;
+            }
+        }
+        if r.war_turns <= 0 {
+            if r.stance == Stance::Neutral {
+                if cb < check(2).cb_max {
+                    v = lottery;
+                }
+            } else if r.stance == Stance::Treaty {
+                let c = check(3);
+                if cb < c.cb_max && roll100(rng) + attitude < c.asking_check {
+                    v = lottery;
+                }
+            }
+        }
+        if v == 0 && mine.means_war >= mine.war_limit {
+            let c = check(5);
+            if roll100(rng) + attitude < c.asking_check {
+                v = lottery;
+            }
+        }
+        v
+    }
+
+    /// `0x5b74e0`: a roll of 1 to 100, plus the empire's own modifiers
+    /// for the kind (`OffPeace`, `TretyAsk`, `EconomTA`, `ResrchTA`), plus
+    /// how warmly the other would take it, against the kind's
+    /// `AskingCheck`: at least it for the offers, at most it for the
+    /// pronouncements. A peace offer adds 5, 10, 20 or 40 for being at war
+    /// with two to five or more empires, and must also beat a roll of 1 to
+    /// 8 by its number (3, 2, 1, 4, 2). Against an empire the senate
+    /// punishes, a senate member sends no offer and no attaboy while it is
+    /// isolated, no end to sanctions or tribute while it is punished at
+    /// all, and its sanctions use `SenateSanctions`.
+    fn proposal_interest(
+        &self,
+        kind: u8,
+        r: &Relation,
+        me: &Party,
+        other: EmpireId,
+        rng: &mut GameRng,
+    ) -> i64 {
+        let Some(row) = self.rules.messages.get(usize::from(kind)) else {
+            return 0;
+        };
+        let mut asking = row.asking_check;
+        let mut lottery = row.lottery;
+        let roll = roll100(rng);
+        let member = self.member(me.id);
+        let isolated = member && self.senate.is_punished(other, punish::ISOLATION);
+        let mut odds = 9;
+        let mut high = false;
+        let mut tag = None;
+        let mut extra = self.welcome(kind, r, other);
+        match kind {
+            0 | 21..=23 | 25..=30 | 33 => {
+                if isolated {
+                    lottery = -1;
+                }
+                high = true;
+                tag = match kind {
+                    21..=23 => Some("TretyAsk"),
+                    25 | 26 => Some("EconomTA"),
+                    29 | 30 => Some("ResrchTA"),
+                    _ => None,
+                };
+            }
+            4 | 11..=13 => {
+                if member && self.punished_at_all(other) {
+                    lottery = -1;
+                }
+            }
+            5 => high = true,
+            6..=10 => {
+                let i = usize::from(kind - 6);
+                let p = [0, 1, 1, 3, 3][i];
+                if member && self.senate.is_punished(other, p) {
+                    asking = self.rules.senate_sanctions[VOTING][i];
+                    lottery = self.rules.senate_sanctions[LOTTERY][i];
+                }
+            }
+            16..=20 => {
+                odds = [3, 2, 1, 4, 2][usize::from(kind - 16)];
+                high = true;
+                tag = Some("OffPeace");
+                extra += [0, 0, 5, 10, 20, 40][self.wars(me.id).clamp(0, 5) as usize];
+            }
+            1..=3 | 14 | 24 | 31 | 32 => {}
+            _ => return 0,
+        }
+        let mods = tag.map_or(0, |t| me.mods.add(crate::modifiers::Tag::new(t)).trunc());
+        let total = roll + mods + extra;
+        let pass = if high {
+            asking <= total
+        } else {
+            total <= asking
+        };
+        if !pass || (odds < 9 && odds < rng.range_i64(1, 9)) {
+            return 0;
+        }
+        lottery
+    }
+
+    /// The pronouncements (`0x5b6070`'s first list), each kind's check in
+    /// the builder's order. `Threat` is left out: the port cannot send it.
+    fn pronouncements(
+        &self,
+        r: &Relation,
+        me: &Party,
+        other: EmpireId,
+        rng: &mut GameRng,
+        out: &mut Vec<Entry>,
+    ) {
+        let (mine, theirs) = sides(r, me.id);
+        let flags = mine.flags;
+        let contact = r.contact != 0;
+        let stance = r.stance;
+        let member = self.member(me.id);
+        // `0x5c8610` and the rest: a punishment the senate has handed out
+        // is reason enough.
+        let senate = |p: u8| member && self.senate.is_punished(other, p);
+        let bars = &self.rules.casus_belli;
+        let cb_fell =
+            band(bars, mine.casus_belli) < band(bars, mine.casus_belli - mine.casus_belli_change);
+        let has_treaty = r.treaty.is_some();
+        let checks: [(u8, bool); 13] = [
+            (
+                d::ATTABOY,
+                contact
+                    && r.change >= 1
+                    && stance <= Stance::Neutral
+                    && self.asks(d::ATTABOY, r, me.id),
+            ),
+            (
+                d::WARNING,
+                contact && cb_fell && stance < Stance::War && self.asks(d::WARNING, r, me.id),
+            ),
+            (
+                d::IMPOSE_SANCTIONS,
+                contact
+                    && flags & (d::SANCTIONS | d::EMBARGO) == 0
+                    && (senate(punish::SANCTIONS)
+                        || (stance > Stance::Treaty && self.asks(d::IMPOSE_SANCTIONS, r, me.id))),
+            ),
+            (
+                d::SANCTIONS_TO_EMBARGO,
+                contact
+                    && flags & d::EMBARGO == 0
+                    && flags & d::SANCTIONS != 0
+                    && (senate(punish::EMBARGO)
+                        || (stance > Stance::Treaty
+                            && self.asks(d::SANCTIONS_TO_EMBARGO, r, me.id))),
+            ),
+            (
+                d::IMPOSE_EMBARGO,
+                contact
+                    && flags & d::EMBARGO == 0
+                    && (senate(punish::EMBARGO)
+                        || (stance > Stance::Treaty && self.asks(d::IMPOSE_EMBARGO, r, me.id))),
+            ),
+            (
+                d::END_SANCTIONS,
+                contact
+                    && stance > Stance::Treaty
+                    && flags & d::EMBARGO == 0
+                    && flags & d::SANCTIONS != 0
+                    && self.asks(d::END_SANCTIONS, r, me.id),
+            ),
+            // `0x5c89e0` asks within `Increase Sanctions to Embargo`'s
+            // bounds.
+            (
+                d::EASE_EMBARGO,
+                contact
+                    && stance > Stance::Treaty
+                    && flags & d::EMBARGO != 0
+                    && self.asks(d::SANCTIONS_TO_EMBARGO, r, me.id),
+            ),
+            (
+                d::END_EMBARGO,
+                contact
+                    && stance > Stance::Treaty
+                    && flags & d::EMBARGO != 0
+                    && self.asks(d::END_EMBARGO, r, me.id),
+            ),
+            (
+                d::END_TRIBUTE,
+                flags & d::PAYS_TRIBUTE != 0 && self.asks(d::END_TRIBUTE, r, me.id),
+            ),
+            (
+                d::END_THEIR_TRIBUTE,
+                flags & d::GETS_TRIBUTE != 0 && self.asks(d::END_THEIR_TRIBUTE, r, me.id),
+            ),
+            (
+                d::END_TRADE_AGREEMENTS,
+                !r.trade.is_empty()
+                    && (senate(punish::ISOLATION) || self.asks(d::END_TRADE_AGREEMENTS, r, me.id)),
+            ),
+            (
+                d::END_TREATIES,
+                has_treaty && (senate(punish::ISOLATION) || self.asks(d::END_TREATIES, r, me.id)),
+            ),
+            (
+                d::DECLARE_WAR,
+                theirs.flags & DEMANDED != 0 || matches!(stance, Stance::Treaty | Stance::Neutral),
+            ),
+        ];
+        for (kind, ok) in checks {
+            if !ok {
+                continue;
+            }
+            let v = self.interest(kind, r, me, other, rng);
+            if v >= 1 {
+                let justified = match kind {
+                    d::DECLARE_WAR => theirs.flags & DEMANDED != 0,
+                    d::END_TRADE_AGREEMENTS | d::END_TREATIES => false,
+                    _ => true,
+                };
+                out.push((kind, v, justified));
+            }
+        }
+    }
+
+    /// The trade agreements (`0x5b6070`'s fourth list): economic, then
+    /// intelligence, research and open border. When an economic or
+    /// research agreement is held, the offer is to improve it, and only
+    /// when the new size is more than `ImprovementReq` times the old.
+    fn trade(
+        &self,
+        r: &Relation,
+        me: &Party,
+        other: &Party,
+        rng: &mut GameRng,
+        out: &mut Vec<Entry>,
+    ) {
+        let open = r.contact == 1 && r.stance < Stance::War;
+        let held = |k: u8| r.trade.iter().find(|m| m.kind == k);
+        for kind in [
+            d::ECONOMIC_TRADE,
+            d::INTELLIGENCE_TRADE,
+            d::RESEARCH_TRADE,
+            d::OPEN_BORDER_TRADE,
+        ] {
+            let ok = match kind {
+                d::INTELLIGENCE_TRADE => {
+                    r.contact == 1 && r.treaty.is_some() && held(kind).is_none()
+                }
+                d::OPEN_BORDER_TRADE => {
+                    open && held(d::ECONOMIC_TRADE).is_some() && held(kind).is_none()
+                }
+                _ => open,
+            };
+            if !ok || !self.asks(kind, r, me.id) {
+                continue;
+            }
+            let mut send = kind;
+            if let Some(old) = held(kind) {
+                let col = usize::from(kind == d::RESEARCH_TRADE);
+                let terms = &self.rules.trade[col];
+                let (size, _) = d::trade_size(terms, col == 1, me, other);
+                let req = crate::modifiers::fixed_from_f64(terms.improvement_req);
+                let bar = (Fixed::from_int(i64::from(old.size)) * req).trunc();
+                if i64::from(size) <= bar {
+                    continue;
+                }
+                send = kind + 1;
+            }
+            let v = self.interest(send, r, me, other.id, rng);
+            if v >= 1 {
+                out.push((send, v, true));
+            }
+        }
+    }
+}
+
+/// The original's plain weighted list (`0x620ff0`: `0x4201c0` mode 0, no
+/// thresholds, `0x420760`): one roll in `[0, total)`, the entries walked
+/// last to first.
+fn draw(list: &[Entry], rng: &mut GameRng) -> Option<Entry> {
+    let total: i64 = list.iter().map(|e| e.1.max(0)).sum();
+    if total <= 0 {
+        return None;
+    }
+    let roll = rng.range_i64(0, total);
+    let mut acc = 0;
+    for &e in list.iter().rev() {
+        if e.1 <= 0 {
+            continue;
+        }
+        acc += e.1;
+        if roll < acc {
+            return Some(e);
+        }
+    }
+    None
+}
+
+/// `0x6210b0`: the message `me` sends `other` this turn, if any. The New
+/// Orions send none.
+pub fn choose(view: &View, me: &Party, other: &Party, rng: &mut GameRng) -> Option<Choice> {
+    if me.id == crate::empire::NEW_ORIONS {
+        return None;
+    }
+    let r = view.diplomacy.relation(me.id, other.id)?;
+    let (mine, theirs) = sides(r, me.id);
+    let mut lists: [Vec<Entry>; 4] = Default::default();
+    // `0x5b6070`: nothing while the other has given up on diplomacy.
+    // Its counters space the offers.
+    if !theirs.gave_up {
+        view.pronouncements(r, me, other.id, rng, &mut lists[0]);
+        if lists[0].is_empty() && theirs.proposal_turns[0] > 2 && r.stance == Stance::War {
+            for kind in d::CEASE_FIRE..=d::UNCONDITIONAL_SURRENDER {
+                if view.asks(kind, r, me.id) {
+                    let v = view.interest(kind, r, me, other.id, rng);
+                    if v >= 1 {
+                        lists[1].push((kind, v, true));
+                    }
+                }
+            }
+        }
+        let mut found = lists.iter().any(|l| !l.is_empty());
+        if !found {
+            // Not while the other holds a treaty with an empire this one
+            // is at war with.
+            let mut torn = false;
+            if view.wars(me.id) != 0 {
+                torn = view.known_to_both(me.id, other.id).into_iter().any(|x| {
+                    view.stance(me.id, x) == Some(Stance::War)
+                        && view.stance(other.id, x) == Some(Stance::Treaty)
+                });
+            }
+            if two_d10(rng) < i64::from(theirs.proposal_turns[1]) {
+                if !torn {
+                    let held = r.treaty.as_ref().map(|m| m.kind);
+                    let treaties = [
+                        (
+                            d::NON_AGGRESSION_PACT,
+                            r.contact == 1 && r.stance < Stance::War && held.is_none(),
+                        ),
+                        (22, held == Some(d::NON_AGGRESSION_PACT)),
+                        (
+                            d::FULL_ALLIANCE,
+                            matches!(held, Some(d::NON_AGGRESSION_PACT) | Some(22)),
+                        ),
+                    ];
+                    for (kind, ok) in treaties {
+                        if ok && view.asks(kind, r, me.id) {
+                            let v = view.interest(kind, r, me, other.id, rng);
+                            if v >= 1 {
+                                lists[2].push((kind, v, true));
+                            }
+                        }
+                    }
+                }
+                found = torn || !lists[2].is_empty();
+            }
+        }
+        let embargo = |e: EmpireId| {
+            r.pronouncements
+                .iter()
+                .any(|m| m.kind == d::IMPOSE_EMBARGO && m.from == e)
+        };
+        if !found
+            && !embargo(me.id)
+            && !embargo(other.id)
+            && i64::from(theirs.proposal_turns[2]) > two_d10(rng)
+        {
+            view.trade(r, me, other, rng, &mut lists[3]);
+        }
+    }
+    // After a demanding answer, perhaps war (`0x6210b0` itself): a roll
+    // of 1 to 100, plus 100 when this empire is placed more than twice as
+    // high, under 25.
+    if mine.flags & DEMANDED != 0 {
+        let mut roll = roll100(rng);
+        if i64::from(view.place(me.id)) * 2 < i64::from(view.place(other.id)) {
+            roll += 100;
+        }
+        if roll < 25 {
+            lists[0].push((d::DECLARE_WAR, 50, true));
+        }
+    }
+    let list = lists.iter().find(|l| !l.is_empty())?;
+    let (kind, _, justified) = draw(list, rng)?;
+    // War on the New Orions needs empire slot 329, read here as never.
+    if kind == d::DECLARE_WAR && other.id == crate::empire::NEW_ORIONS {
+        return None;
+    }
+    if kind == mine.last_sent {
+        return None;
+    }
+    let emphasis = rng.range_i64(0, 4) + rng.range_i64(0, 4);
+    Some(Choice {
+        kind,
+        emphasis: emphasis as u8,
+        justified,
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn bands_are_found_from_the_bottom() {
+        let bars: Vec<i64> = (0..17).map(|i| -200 + i * 25).collect();
+        assert_eq!(band(&bars, -300), 0);
+        assert_eq!(band(&bars, -200), 0);
+        assert_eq!(band(&bars, -199), 1);
+        assert_eq!(band(&bars, 0), 8);
+        assert_eq!(band(&bars, 500), 16);
+    }
+
+    #[test]
+    fn draws_walk_the_list_from_the_end() {
+        let list = [(1, 1, true), (2, 0, true), (3, 3, true)];
+        let mut seen = [0; 4];
+        let mut rng = GameRng::new(7);
+        for _ in 0..400 {
+            let (k, _, _) = draw(&list, &mut rng).unwrap();
+            seen[usize::from(k)] += 1;
+        }
+        assert_eq!(seen[2], 0);
+        assert!(seen[3] > seen[1] * 2);
+        assert_eq!(draw(&[(1, 0, true)], &mut rng), None);
+    }
+}

@@ -86,6 +86,15 @@ pub struct Side {
     pub losses: Losses,
     /// This turn's war losses, weighed (`+0x38`).
     pub war_score: Fixed,
+    /// Four counters (`+0xc` to `+0x12`), for peace offers, treaties,
+    /// trade agreements and exchanges: each goes up every turn, and the
+    /// one for the kind this empire last sent goes back to 0 (see
+    /// `count_proposals`). The AI reads the other empire's to space its
+    /// proposals.
+    pub proposal_turns: [i32; 4],
+    /// The kind of message this empire last sent the other (`+0x64`), 0
+    /// before any. The AI does not send the same kind twice running.
+    pub last_sent: u8,
 }
 
 /// War losses one empire suffered from another in a turn (`+0x74` to
@@ -416,6 +425,7 @@ impl Diplomacy {
             )
         })?;
         let i = usize::from(message.to != r.empires.0);
+        r.sides[1 - i].last_sent = message.kind;
         r.sides[i].inbox.push(message);
         Ok(())
     }
@@ -901,6 +911,7 @@ pub fn relation_turn(
     }
     let _ = expired;
     for (i, (party, other)) in [(lo, hi), (hi, lo)].into_iter().enumerate() {
+        count_proposals(&mut r.sides[i]);
         read_messages(r, i, rules, party, other, rng);
         let flags = r.sides[i].flags;
         let list = if flags & DECLARED_WAR != 0 {
@@ -1553,6 +1564,25 @@ pub fn settle_replies(diplomacy: &mut Diplomacy, rules: &DiplomacyRules, parties
             }
         }
     }
+}
+
+/// The start of a side's turn (`0x5b3a20`): the four proposal counters
+/// go up, and the one for the kind the empire last sent (peace offers 16
+/// to 20, treaties 21 to 24, trade agreements 25 to 30, exchanges 31 to
+/// 33) goes back to 0. As the last kind is kept, that counter stays at 0
+/// until the empire sends another kind.
+fn count_proposals(s: &mut Side) {
+    for v in &mut s.proposal_turns {
+        *v = v.saturating_add(1);
+    }
+    let group = match s.last_sent {
+        16..=20 => 0,
+        21..=24 => 1,
+        25..=30 => 2,
+        31..=33 => 3,
+        _ => return,
+    };
+    s.proposal_turns[group] = 0;
 }
 
 /// One side's turn (`0x5b3a20`), the parts that are ported: in contact,
@@ -2429,5 +2459,19 @@ mod tests {
         // accept.
         assert_eq!(counts[..3], [0, 0, 0]);
         assert!(counts[3] > 0 && counts[4] > counts[3], "{counts:?}");
+    }
+
+    #[test]
+    fn proposal_counters_rest_on_the_last_kind_sent() {
+        let mut s = Side::default();
+        count_proposals(&mut s);
+        assert_eq!(s.proposal_turns, [1, 1, 1, 1]);
+        s.last_sent = NON_AGGRESSION_PACT;
+        count_proposals(&mut s);
+        count_proposals(&mut s);
+        assert_eq!(s.proposal_turns, [3, 0, 3, 3]);
+        s.last_sent = ATTABOY;
+        count_proposals(&mut s);
+        assert_eq!(s.proposal_turns, [4, 1, 4, 4]);
     }
 }

@@ -634,5 +634,143 @@ Porting them needs the planets' value to an empire (planet slots 279 and
 ### Not ported yet
 
 Exchanges, gifts, demands and counter-offers (notes above); tribute; sanctions and embargoes; `Threat`; the AI's
-own messages; the Senate's contact; the local player's notices; the
+gifts, demands, exchanges and alliance obligations; the Senate's contact; the local player's notices; the
 empires' war counters.
+
+## Pass 69: the AI's messages (`0x6210b0`)
+
+A computer empire's foreign office, in its senate step (`0x620620`),
+asks `0x6210b0` about every empire it is in contact with, lowest id
+first. That function first answers the messages it read (`0x620a70`,
+above), then, unless the empire is the New Orions, picks at most one
+message to send. The kind it returns drives the senate proposals
+(`senate.md`).
+
+### Two counters
+
+* `+0xc` to `+0x12` (side): at the start of each side's turn
+  (`0x5b3a20`) the four go up by one, and the one for the group of the
+  kind at `+0x64` goes back to 0 (peace offers 16 to 20, treaties 21 to
+  24, trade agreements 25 to 30, exchanges 31 to 33).
+* `+0x64` (side): the kind of message the empire last sent the other.
+  The relation's slot 1 (`tCivRelationship_v1`, receiving an order 90)
+  puts the message in the receiver's list and the kind on the sender's
+  side. Nothing clears it, so the group's counter stays at 0 until the
+  empire sends another kind.
+
+### The builder (`0x5b6070`, AI flag set)
+
+It reads the *other* empire's view of this one (`0x5b3700(other,
+self)`) for its gates, and gives up at once when that view has given
+up on diplomacy (`+0x20`). Five lists:
+
+1. **Pronouncements**, in order: `Attaboy` (contact, this turn's
+   relation change at least 1, no war), `Warning` (contact, the casus
+   belli fell a `CasusBelli` band this turn, no war), `Threat`,
+   `Impose Sanctions` (no sanctions or embargo held yet), `Increase
+   Sanctions to Embargo` (sanctions held, no embargo), `Declare Embargo`
+   (no embargo), the first three needing contact and, unless the senate
+   settles it, a stance of neutral or war; `End Sanctions`, `Ease
+   Embargo`, `End Embargo` (each with the matching flags, contact, and a
+   stance of neutral or war), `End Tribute` (flag
+   4), `End Their Tribute` (flag 8), `End All Trade Agreements` (any
+   held), `End All Treaties` (one in force) and `Declare War` (the
+   other's view has flag `0x400`, or the stance is treaty or neutral).
+   The three sanctions and the two endings pass with no further check
+   when this empire has a senate seat and the senate punishes the other
+   with sanctions (`Impose Sanctions`), an embargo (the next two) or
+   isolation (the endings). Otherwise each asks `0x5b7850`: the
+   relation within the kind's `CRMinAsk` to `CRMaxAsk`, this empire's
+   casus belli within `CBMinAsk` to `CBMaxAsk`, and the other has not
+   given up. `Ease Embargo` uses `Increase Sanctions to Embargo`'s
+   bounds. The ends of trade and treaties are also barred by flags
+   `0x8000` and `0x4000`, which nothing sets.
+2. **Peace offers** 16 to 20, at war only, when list 1 is empty and the
+   other's peace counter is above 2.
+3. **Treaties** (when lists 1 and 2 are empty, and two dice of ten fall
+   below the other's treaty counter): `Non-Aggression Pact` (contact
+   level 1, no war, no treaty), `Def Alliance` (after a pact), `Full
+   Alliance` (after a pact or a defensive alliance), and `Fulfill
+   Alliance Obligation` for each ally at war with this one's enemies.
+   None when this empire is at war (empire slot 309, `+0x5c8`) with an
+   empire that holds a treaty with the other (`0x5bde20` lists the
+   empires in contact with both); that also counts as a find.
+4. **Trade agreements** (nothing found so far, no embargo from either
+   empire in force, `0x5b2f20`, and the other's trade counter above two
+   dice of ten): economic, intelligence (a treaty in force), research,
+   open border (an economic agreement held). Economic and research need
+   contact level 1 and no war; when one is held, the offer is to improve
+   it, built only when its size is more than `ImprovementReq` times the
+   held size.
+5. **Gifts, demands and exchanges** (the exchange counter): not ported.
+
+Each kind that passes is built and asked for its interest (message slot
+6, through `0x5b5ff0`); one of 1 or more goes in the list at that
+weight. A declaration of war's cause (`+0x4c`) is the other's flag
+`0x400`; the ends of trade and treaties have none.
+
+### Interest (message slot 6)
+
+* `Attaboy` (`0x5c8310`): a roll of 1 to 100 at most the relation's
+  change this turn (doubled with this side's flag `0x100`, at least 1)
+  gives its `LottryWt`; -1 for a senate member when the other is
+  isolated.
+* `Warning` (`0x5c8420`): the same with the fall in this side's casus
+  belli (doubled with `0x200`). `Threat` (`0x5c8520`) with the fall in
+  the relation (`0x400`).
+* `Declare War` (`0x5c8f50`): its `LottryWt` when this empire holds
+  sanctions on the other. Otherwise checks against `DeclareWarChecks`
+  with a roll of 1 to 100 plus (relation + casus belli) / 4 plus
+  `BaseCore` up to 60 plus the governments' view: `Fair Reaction`
+  (casus belli below its `CBMax`, roll below 50) after losing this turn
+  more than 10 population or any planet value without a treaty, more
+  than 12 or a planet value above 150 with one; `NoWarHateGuts` (no
+  roll) or `TreatiedHate` (roll below 40) when no war is under way and
+  the casus belli is below their `CBMax`; and, when none passed,
+  `MeansWarCount` (roll below 30) once the "this means war" count
+  reaches its limit. Each failed roll applies the row's `FailMods`
+  (`DiploPts`) to the relation.
+* The rest (`0x5b74e0`): a roll of 1 to 100, plus the empire's own
+  modifiers with the kind's tag (`OffPeace` for peace, `TretyAsk` for
+  treaties, `EconomTA` and `ResrchTA` for those agreements), plus
+  message slot 5, how warmly the other would take it, read from the
+  other's view: its attitude for pronouncements (`0x5c7d70`), (casus
+  belli + 1) / 2 + `BaseCore` up to 60 + governments + `CRPeaceT` for
+  peace (`0x5c9420`), its attitude + `CRTreaty` for treaties
+  (`0x5c98a0`), (relation + 1) / 2 + `BaseCore` up to 60 + governments +
+  `CRTradeM` for trade (`0x5c9d30`). Offers (treaties, trade, peace,
+  `End Tribute`) need at least their `AskingCheck`; pronouncements at
+  most. Peace offers add 0, 0, 5, 10, 20 or 40 by the number of wars
+  (slot 309, at most 5) and must also pass a roll of 1 to 8 at most 3,
+  2, 1, 4 and 2 for kinds 16 to 20. A senate member gives -1 to
+  treaties, trade and attaboys while the other is isolated, and to
+  ending sanctions, embargoes and tribute while it is punished at all;
+  its sanctions, embargoes and endings use `SenateSanctions` (`Voting`,
+  `Lottery`) instead when the senate punishes the other with the
+  matching punishment.
+
+### The pick (`0x6210b0`)
+
+With its own flag `0x400` (an answer with emphasis 6, a demand), a roll
+of 1 to 100, plus 100 when its place in the power ranking (`0x6ba1b0`)
+is more than twice as high as the other's, below 25 adds a justified
+declaration of war at weight 50 to list 1; 100 or more builds an
+exchange instead (not ported). Then the first list that is not empty is
+drawn from (`0x620ff0`: a plain weighted list, mode 0, no thresholds).
+A `Threat` with an item to back it becomes that item's message
+(`0x5c7e10`). A declaration of war on the New Orions is dropped unless
+empire slot 329 allows it, and so is a message of the kind sent last
+(`+0x64`). Otherwise the emphasis is `rng(0, 4) + rng(0, 4)` and order
+90 sends it.
+
+### What the port does
+
+`foreign_ai::choose`, run by the AI's `messages` step before its senate
+play, sends lists 1 to 4 with `SendMessage`. Left out: `Threat`, the
+alliance obligations, list 5 and the exchanges, and the `FailMods` of
+a failed war check (applying them would change the relation from inside
+the orders). The number of wars is read as the relations at war (slot
+309's counter is not ported), place as the last power snapshot's, and
+slot 329 as never allowing war on the New Orions. Each side keeps the
+four counters and the last kind (`Side::proposal_turns`,
+`Side::last_sent`).

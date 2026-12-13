@@ -2364,6 +2364,8 @@ fn real_empires_meet() {
     assert_eq!(d.messages[16].accept.len(), 2, "Cease Fire");
     assert_eq!(d.oath_breaker[0].len(), 3);
     assert_eq!(d.war_checks[1].asking_check, 50);
+    assert_eq!(d.senate_sanctions[0], [67, 50, 33, 60, 50]);
+    assert_eq!(d.senate_sanctions[1], [15, 24, 35, 15, 15]);
     assert_eq!(d.emphasis, [60, 30, 10, 5, 10, 30, 60]);
     assert_eq!(d.war_loss, [2.0, 1.0, 4.0, 0.01, 4.0, 1.5, 1.0]);
     assert_eq!(d.war_loss_means_war, [0.0, 0.0, 0.0, 0.0, 1.0]);
@@ -2952,6 +2954,48 @@ fn real_computer_empires_in_the_senate() {
     assert!(votes > 0, "nobody voted");
     assert!(laws > 0, "no law passed");
     assert!(ballots > 0, "no ballot in the election");
+}
+
+/// On real data computer empires that have met send each other
+/// messages: pronouncements and proposals, each answered or read, and
+/// never one the port refuses.
+#[test]
+fn real_computer_empires_send_messages() {
+    use moo3_sim::{Command, Controller, EmpireSetup, GalaxyConfig, GameState, RaceRules};
+    let Some(install) = moo3_data::Install::from_env() else {
+        eprintln!("skipped: set MOO3_INSTALL_DIR to a Master of Orion 3 install to run");
+        return;
+    };
+    let g = install.unwrap().rules().unwrap().game_rules().unwrap();
+    let config = GalaxyConfig {
+        star_count: 60,
+        systems: Some(std::sync::Arc::new(g.stars.clone())),
+        races: Some(RaceRules::new(&g, 2)),
+        ..GalaxyConfig::default()
+    };
+    let setups: Vec<_> = (0..4)
+        .map(|i| EmpireSetup {
+            name: format!("E{i}"),
+            controller: Controller::Ai,
+            start: moo3_sim::StartPreference::Inner,
+            race: i,
+        })
+        .collect();
+    let mut s = GameState::with_empires(11, &config, &setups);
+    let mut kinds = std::collections::BTreeMap::new();
+    for _ in 0..45 {
+        let r = s.advance(&[]);
+        assert!(r.rejected.is_empty(), "{:?}", r.rejected);
+        for (_, c) in &r.applied {
+            if let Command::SendMessage { kind, emphasis, .. } = c {
+                assert!(*emphasis <= 6);
+                *kinds.entry(*kind).or_insert(0) += 1;
+            }
+        }
+    }
+    eprintln!("messages by kind: {kinds:?}");
+    assert!(kinds.keys().any(|&k| k < 16), "no pronouncement: {kinds:?}");
+    assert!(kinds.keys().any(|&k| k >= 16), "no proposal: {kinds:?}");
 }
 
 /// How many of the turn's applied orders came from `who` (the AI's own

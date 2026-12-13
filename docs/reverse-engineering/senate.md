@@ -212,8 +212,10 @@ office's senate step (`0x6202b0` calls `0x620620`). In order:
    (`0x6210b0`, which also decides its diplomacy messages): a
    commendation, a condemnation, a punishment, or lifting one
    (`0x621a70` to `0x6220a0`), and membership for an empire without a
-   seat (`0x621de0`, `OSMembLB`); one is drawn (`0x622180`). Not ported:
-   it waits for `0x6210b0`.
+   seat (`0x621de0`, `OSMembLB`); one is drawn (`0x622180`). The view
+   and its messages are ported (pass 69, `diplomacy.md`); the proposals
+   are not yet. The loop runs `0x6210b0` whether or not proposals are
+   allowed.
 2. **Seconds** (`0x622210`), with a seat above 0. Every bill at stage 1
    that the empire did not propose and wants goes into a weighted list
    (`0x4201c0` mode 0, squared, `"0.2"` of the average) at weight 10,

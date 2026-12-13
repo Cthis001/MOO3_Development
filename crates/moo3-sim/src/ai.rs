@@ -22,8 +22,50 @@ pub fn orders(state: &GameState, empire: EmpireId) -> Vec<Command> {
     settle(state, empire, &mut rng, &mut out);
     scout(state, empire, &mut rng, &mut out);
     ships(state, empire, &mut rng, &mut out);
+    messages(state, empire, &mut rng, &mut out);
     senate(state, empire, &mut rng, &mut out);
     out
+}
+
+/// The foreign office's messages (`0x620620` asks `0x6210b0` about every
+/// empire it is in contact with, lowest id first; see `diplomacy.md`,
+/// "The AI's messages"): at most one message to each.
+fn messages(state: &GameState, empire: EmpireId, rng: &mut GameRng, out: &mut Vec<Command>) {
+    let Some(rules) = state.races.as_ref() else {
+        return;
+    };
+    let Some(me) = state.empire(empire) else {
+        return;
+    };
+    let me = state.party(rules, me);
+    let view = crate::foreign_ai::View {
+        rules: &rules.diplomacy,
+        diplomacy: &state.diplomacy,
+        senate: &state.senate,
+        ranks: &state.events.ranks,
+    };
+    let mut others: Vec<EmpireId> = state
+        .diplomacy
+        .relations
+        .iter()
+        .filter(|r| r.contact > 0)
+        .filter_map(|r| r.other(empire))
+        .collect();
+    others.sort_by_key(|e| e.0);
+    for to in others {
+        let Some(other) = state.empire(to).filter(|e| e.alive) else {
+            continue;
+        };
+        let other = state.party(rules, other);
+        if let Some(c) = crate::foreign_ai::choose(&view, &me, &other, rng) {
+            out.push(Command::SendMessage {
+                to,
+                kind: c.kind,
+                emphasis: c.emphasis,
+                justified: c.justified,
+            });
+        }
+    }
 }
 
 /// The foreign office's senate play (`0x620620`, run after the
