@@ -1,0 +1,238 @@
+//! Sound and music mixed for the speakers (plan 6.3): the original's AIFF
+//! sounds played once, and one music track looped, resampled to the
+//! output's rate and spread over its channels.
+//!
+//! This half has no device, so it can be tested; the window's audio
+//! thread (cpal) asks it to fill each buffer.
+
+use moo3_data::assets::Aiff;
+use std::sync::Arc;
+
+/// A decoded sound, shared by every voice playing it.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Sound {
+    pub channels: u16,
+    pub rate: u32,
+    /// Interleaved samples.
+    pub samples: Arc<[i16]>,
+}
+
+impl Sound {
+    pub fn from_aiff(a: &Aiff) -> Sound {
+        Sound {
+            channels: a.channels.max(1),
+            rate: a.sample_rate.max(1),
+            samples: a.samples.clone().into(),
+        }
+    }
+
+    fn frames(&self) -> usize {
+        self.samples.len() / usize::from(self.channels)
+    }
+
+    /// The sample at frame `f` for output channel `ch`: a mono sound
+    /// goes to every channel; a stereo one to the first two (and its
+    /// first channel to any more).
+    fn at(&self, f: usize, ch: usize) -> f32 {
+        let n = usize::from(self.channels);
+        let c = if ch < n { ch } else { 0 };
+        self.samples
+            .get(f * n + c)
+            .map_or(0.0, |&s| f32::from(s) / 32768.0)
+    }
+}
+
+/// A sound playing: where it is, in its own frames.
+#[derive(Debug, Clone)]
+struct Voice {
+    sound: Sound,
+    at: f64,
+    volume: f32,
+    looped: bool,
+}
+
+/// Everything playing.
+#[derive(Debug, Default)]
+pub struct Mixer {
+    effects: Vec<Voice>,
+    music: Option<Voice>,
+    /// Volumes, 0 to 1.
+    pub effects_volume: f32,
+    pub music_volume: f32,
+}
+
+/// At most this many sounds play at once; the oldest goes first.
+pub const MAX_VOICES: usize = 16;
+
+impl Mixer {
+    pub fn new() -> Mixer {
+        Mixer {
+            effects_volume: 0.8,
+            music_volume: 0.5,
+            ..Mixer::default()
+        }
+    }
+
+    /// Play a sound once.
+    pub fn play(&mut self, sound: &Sound) {
+        if self.effects.len() >= MAX_VOICES {
+            self.effects.remove(0);
+        }
+        self.effects.push(Voice {
+            sound: sound.clone(),
+            at: 0.0,
+            volume: 1.0,
+            looped: false,
+        });
+    }
+
+    /// Loop `track` as the music, from its start; `None` stops it. The
+    /// same track again carries on where it is.
+    pub fn set_music(&mut self, track: Option<&Sound>) {
+        match (track, &self.music) {
+            (Some(t), Some(m)) if Arc::ptr_eq(&t.samples, &m.sound.samples) => {}
+            (Some(t), _) => {
+                self.music = Some(Voice {
+                    sound: t.clone(),
+                    at: 0.0,
+                    volume: 1.0,
+                    looped: true,
+                })
+            }
+            (None, _) => self.music = None,
+        }
+    }
+
+    /// How many sounds are playing, music aside.
+    pub fn playing(&self) -> usize {
+        self.effects.len()
+    }
+
+    /// Fill `out` (interleaved, `channels` a frame, `rate` frames a
+    /// second) with everything playing, and move each voice on.
+    pub fn fill(&mut self, out: &mut [f32], rate: u32, channels: u16) {
+        out.fill(0.0);
+        let channels = usize::from(channels.max(1));
+        let rate = f64::from(rate.max(1));
+        let (fx, mv) = (self.effects_volume, self.music_volume);
+        let voices = self
+            .effects
+            .iter_mut()
+            .map(|v| (v, fx))
+            .chain(self.music.iter_mut().map(|v| (v, mv)));
+        for (v, volume) in voices {
+            let step = f64::from(v.sound.rate) / rate;
+            let frames = v.sound.frames();
+            if frames == 0 {
+                continue;
+            }
+            let gain = v.volume * volume;
+            for frame in out.chunks_mut(channels) {
+                let mut f = v.at as usize;
+                if f >= frames {
+                    if !v.looped {
+                        break;
+                    }
+                    v.at -= frames as f64;
+                    f = v.at as usize;
+                }
+                for (ch, s) in frame.iter_mut().enumerate() {
+                    *s += v.sound.at(f, ch) * gain;
+                }
+                v.at += step;
+            }
+        }
+        for s in out.iter_mut() {
+            *s = s.clamp(-1.0, 1.0);
+        }
+        self.effects.retain(|v| (v.at as usize) < v.sound.frames());
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn sound(channels: u16, rate: u32, samples: &[i16]) -> Sound {
+        Sound {
+            channels,
+            rate,
+            samples: samples.into(),
+        }
+    }
+
+    #[test]
+    fn a_mono_sound_plays_once_on_both_channels() {
+        let mut m = Mixer::new();
+        m.effects_volume = 1.0;
+        m.play(&sound(1, 100, &[16384, -16384]));
+        let mut out = [9.0; 8];
+        m.fill(&mut out, 100, 2);
+        assert_eq!(out, [0.5, 0.5, -0.5, -0.5, 0.0, 0.0, 0.0, 0.0]);
+        assert_eq!(m.playing(), 0);
+    }
+
+    #[test]
+    fn sounds_are_resampled_to_the_output_rate() {
+        let mut m = Mixer::new();
+        m.effects_volume = 1.0;
+        // 50 frames a second played at 100: each frame twice.
+        m.play(&sound(1, 50, &[8192, 16384]));
+        let mut out = [0.0; 5];
+        m.fill(&mut out, 100, 1);
+        assert_eq!(out, [0.25, 0.25, 0.5, 0.5, 0.0]);
+    }
+
+    #[test]
+    fn music_loops_and_mixes_under_the_sounds() {
+        let mut m = Mixer::new();
+        m.effects_volume = 1.0;
+        m.music_volume = 0.5;
+        let track = sound(2, 10, &[16384, 0, 0, 16384]);
+        m.set_music(Some(&track));
+        let mut out = [0.0; 10];
+        m.fill(&mut out, 10, 2);
+        assert_eq!(out, [0.25, 0.0, 0.0, 0.25, 0.25, 0.0, 0.0, 0.25, 0.25, 0.0]);
+        // The same track carries on; a click plays on top, clipped at 1.
+        m.set_music(Some(&track));
+        m.play(&sound(1, 10, &[32767]));
+        let mut out = [0.0; 2];
+        m.fill(&mut out, 10, 2);
+        assert_eq!(out[1], 1.0);
+        assert!((out[0] - 1.0).abs() < 1e-4);
+        m.set_music(None);
+        m.fill(&mut out, 10, 2);
+        assert_eq!(out, [0.0, 0.0]);
+    }
+
+    /// Real install: the click and the map music the window uses are
+    /// there, parse, and sound.
+    #[test]
+    fn real_click_and_music_play() {
+        let Some(install) = moo3_data::Install::from_env() else {
+            eprintln!("skipped: set MOO3_INSTALL_DIR to a Master of Orion 3 install to run");
+            return;
+        };
+        let install = install.unwrap();
+        let mut mob = moo3_data::mob::MobArchive::open(install.sound_mob()).unwrap();
+        let click = mob.read("Sound/UI sounds/butmsedwn.aif").unwrap();
+        let click = Sound::from_aiff(&Aiff::parse("click", &click).unwrap());
+        let music = std::fs::read(install.music_dir().join("UI/UINavigation.aif")).unwrap();
+        let music = Sound::from_aiff(&Aiff::parse("music", &music).unwrap());
+        let mut m = Mixer::new();
+        m.set_music(Some(&music));
+        m.play(&click);
+        let mut out = vec![0.0; 48_000 * 2];
+        m.fill(&mut out, 48_000, 2);
+        assert!(out.iter().any(|s| s.abs() > 0.01));
+    }
+
+    #[test]
+    fn the_oldest_sound_gives_way() {
+        let mut m = Mixer::new();
+        for _ in 0..MAX_VOICES + 3 {
+            m.play(&sound(1, 10, &[1; 100]));
+        }
+        assert_eq!(m.playing(), MAX_VOICES);
+    }
+}

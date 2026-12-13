@@ -25,6 +25,7 @@
 //! `--screenshot` draws the whole galaxy to a BMP file and exits
 //! without opening a window.
 
+mod audio;
 mod render;
 
 use std::collections::HashMap;
@@ -44,7 +45,7 @@ use winit::keyboard::{Key, NamedKey};
 use winit::window::{Window, WindowId};
 
 const USAGE: &str =
-    "usage: moo3-client [--seed N] [--stars N] [--galaxy KEY] [--install DIR] [--play] [--turns N] [--layout NAME] [--open SCREEN] [--click X,Y[,right]] [--screenshot FILE] [--host [ADDRESS:]PORT [--players N] | --join ADDRESS] [--name NAME]";
+    "usage: moo3-client [--seed N] [--stars N] [--galaxy KEY] [--install DIR] [--play] [--turns N] [--layout NAME] [--open SCREEN] [--click X,Y[,right]] [--screenshot FILE] [--host [ADDRESS:]PORT [--players N] | --join ADDRESS] [--name NAME] [--mute]";
 
 struct Args {
     seed: u64,
@@ -65,6 +66,8 @@ struct Args {
     /// Join the network game at this address.
     join: Option<String>,
     name: String,
+    /// No sound or music.
+    mute: bool,
 }
 
 fn parse_args() -> Result<Args, String> {
@@ -83,6 +86,7 @@ fn parse_args() -> Result<Args, String> {
         players: 2,
         join: None,
         name: "Player".into(),
+        mute: false,
     };
     let mut it = std::env::args().skip(1);
     while let Some(flag) = it.next() {
@@ -120,6 +124,7 @@ fn parse_args() -> Result<Args, String> {
             }
             "--join" => args.join = Some(value("--join")?),
             "--name" => args.name = value("--name")?,
+            "--mute" => args.mute = true,
             "--layout" => args.layout = Some(value("--layout")?),
             "--open" => args.open = Some(value("--open")?),
             "--click" => {
@@ -1746,6 +1751,11 @@ impl Hud {
 
 struct App {
     session: Session,
+    /// The speakers, once the window is open (`None` when muted or with
+    /// no install or no output).
+    audio: Option<audio::Audio>,
+    /// The install to read the sounds from, until the window opens.
+    sound_from: Option<moo3_data::Install>,
     /// The turns of a network game, played on their own thread.
     net: Option<moo3_client::net::NetTurns>,
     hud: Hud,
@@ -1890,6 +1900,12 @@ impl ApplicationHandler for App {
             }
         }
         self.window = Some(window);
+        if let Some(install) = self.sound_from.take() {
+            match audio::Audio::start(&install) {
+                Ok(a) => self.audio = Some(a),
+                Err(e) => eprintln!("no sound: {e}"),
+            }
+        }
         self.refresh();
         self.fit();
     }
@@ -1937,6 +1953,11 @@ impl ApplicationHandler for App {
                 };
                 if let Some(order) = order {
                     self.session.queue(order);
+                }
+                if used {
+                    if let Some(a) = &self.audio {
+                        a.play(audio::CLICK);
+                    }
                 }
                 let left = button == MouseButton::Left;
                 if std::mem::take(&mut self.hud.end_turn) {
@@ -2143,8 +2164,18 @@ fn main() -> ExitCode {
             }
         };
     }
+    let sound_from = if args.mute {
+        None
+    } else {
+        match &args.install {
+            Some(dir) => moo3_data::Install::open(dir).ok(),
+            None => moo3_data::Install::from_env().and_then(Result::ok),
+        }
+    };
     let mut app = App {
         session,
+        audio: None,
+        sound_from,
         net,
         hud,
         camera: Camera::new([1280.0, 800.0]),
