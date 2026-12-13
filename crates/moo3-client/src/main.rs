@@ -175,6 +175,8 @@ struct Hud {
     /// Where the layouts sit in the window: scale and top-left corner.
     fit: (f32, [f32; 2]),
     names: main_screen::Names,
+    /// The star picked on the map.
+    selected: Option<moo3_core::StarId>,
 }
 
 /// The font file for a text style's font number: an index into the names
@@ -311,6 +313,7 @@ impl Hud {
             layout,
             all,
             open: None,
+            selected: None,
             fit: (1.0, [0.0, 0.0]),
             names: install
                 .and_then(|i| i.rules().ok())
@@ -434,13 +437,53 @@ impl Hud {
     }
 
     /// The pictures for a window `window` pixels big.
+    /// The original's target marker and name on the selected star, unless
+    /// a screen covers the map.
+    fn selection(
+        &self,
+        state: &GameState,
+        camera: &Camera,
+        painter: &mut InstallPainter<'_>,
+    ) -> Vec<Placed> {
+        let (Some(star), None) = (self.selected, &self.open) else {
+            return Vec::new();
+        };
+        let Some(layout) = self.all.get(&main_screen::SELECTION.to_ascii_lowercase()) else {
+            return Vec::new();
+        };
+        let Some(at) = moo3_client::scene::star_point(state, star) else {
+            return Vec::new();
+        };
+        let px = camera.to_screen(at);
+        let mut view = View::default();
+        view.texts.insert(
+            "SystNmeR".into(),
+            state
+                .galaxy
+                .names
+                .get(star.0 as usize)
+                .cloned()
+                .unwrap_or_default(),
+        );
+        let scale = painter.scale;
+        let mut out = lay_out(layout, [0.0, 0.0], &view, painter);
+        let c = main_screen::SELECTION_CENTRE;
+        transform(
+            &mut out,
+            scale,
+            [px[0] - c[0] * scale, px[1] - c[1] * scale],
+        );
+        out
+    }
+
     fn pictures(
         &mut self,
         state: &GameState,
         player: Option<EmpireId>,
         queued: &[Command],
-        window: [f32; 2],
+        camera: &Camera,
     ) -> Vec<Placed> {
+        let window = camera.viewport;
         if let (Some(layout), Some(mut assets)) = (self.layout.clone(), self.assets.take()) {
             let view = if self.main {
                 main_screen::view(state, player)
@@ -459,9 +502,14 @@ impl Hud {
             if self.main {
                 out.extend(self.open_screen(state, player, queued, &mut painter));
             }
+            transform(&mut out, scale, at);
+            if self.main {
+                let mut marker = self.selection(state, camera, &mut painter);
+                marker.append(&mut out);
+                out = marker;
+            }
             self.assets = Some(assets);
             self.fonts = fonts;
-            transform(&mut out, scale, at);
             return out;
         }
         // No install: a plain turn bar.
@@ -496,6 +544,8 @@ struct App {
     renderer: Option<render::Renderer>,
     cursor: [f32; 2],
     dragging: bool,
+    /// Where the left button went down, to tell a click from a drag.
+    pressed_at: Option<[f32; 2]>,
     error: Option<String>,
 }
 
@@ -517,7 +567,7 @@ impl App {
             &self.session.state,
             self.session.player,
             self.session.queued(),
-            self.camera.viewport,
+            &self.camera,
         );
         if let Some(r) = &mut self.renderer {
             r.set_scene(&self.scene);
@@ -532,6 +582,15 @@ impl App {
     fn fit(&mut self) {
         if let Some((lo, hi)) = self.scene.bounds {
             self.camera.fit(lo, hi);
+        }
+    }
+
+    /// After a pan or zoom: the selection marker follows its star.
+    fn moved_map(&mut self) {
+        if self.hud.selected.is_some() {
+            self.refresh();
+        } else {
+            self.redraw();
         }
     }
 
@@ -593,7 +652,7 @@ impl ApplicationHandler for App {
                 if self.dragging {
                     self.camera
                         .pan(now[0] - self.cursor[0], now[1] - self.cursor[1]);
-                    self.redraw();
+                    self.moved_map();
                 }
                 self.cursor = now;
             }
@@ -617,9 +676,26 @@ impl ApplicationHandler for App {
                 if let Some(order) = order {
                     self.session.queue(order);
                 }
+                let left = button == MouseButton::Left;
                 if used {
                     self.refresh();
                 } else {
+                    // A left click that did not drag picks a star.
+                    let click = self
+                        .pressed_at
+                        .take()
+                        .filter(|p| (p[0] - self.cursor[0]).hypot(p[1] - self.cursor[1]) < 4.0);
+                    if left && pressed {
+                        self.pressed_at = Some(self.cursor);
+                    } else if left && click.is_some() && self.dragging {
+                        self.hud.selected = moo3_client::scene::star_at(
+                            &self.session.state,
+                            &self.camera,
+                            self.cursor,
+                            12.0,
+                        );
+                        self.refresh();
+                    }
                     self.dragging = pressed;
                 }
             }
@@ -629,7 +705,7 @@ impl ApplicationHandler for App {
                     MouseScrollDelta::PixelDelta(p) => p.y as f32 / 50.0,
                 };
                 self.camera.zoom_at(self.cursor, 1.15_f32.powf(steps));
-                self.redraw();
+                self.moved_map();
             }
             WindowEvent::KeyboardInput { event, .. } if event.state == ElementState::Pressed => {
                 match event.logical_key {
@@ -642,7 +718,7 @@ impl ApplicationHandler for App {
                         self.redraw();
                     }
                     Key::Named(NamedKey::Escape) => {
-                        if self.hud.open.take().is_some() {
+                        if self.hud.open.take().is_some() || self.hud.selected.take().is_some() {
                             self.refresh();
                         } else {
                             event_loop.exit();
@@ -717,13 +793,16 @@ fn main() -> ExitCode {
         }
         for &(at, right) in &args.clicks {
             // Laying out first places the screens for the click.
-            hud.pictures(&session.state, player, session.queued(), camera.viewport);
-            let (_, order) = hud.click(at, right, &session.state, player, session.queued());
+            hud.pictures(&session.state, player, session.queued(), &camera);
+            let (used, order) = hud.click(at, right, &session.state, player, session.queued());
             if let Some(order) = order {
                 session.queue(order);
             }
+            if !used && !right {
+                hud.selected = moo3_client::scene::star_at(&session.state, &camera, at, 12.0);
+            }
         }
-        let pictures = hud.pictures(&session.state, player, session.queued(), camera.viewport);
+        let pictures = hud.pictures(&session.state, player, session.queued(), &camera);
         return match render::screenshot(&scene, &camera, &pictures)
             .and_then(|b| std::fs::write(path, b).map_err(|e| format!("{path}: {e}")))
         {
@@ -743,6 +822,7 @@ fn main() -> ExitCode {
         renderer: None,
         cursor: [0.0; 2],
         dragging: false,
+        pressed_at: None,
         error: None,
     };
     let event_loop = match EventLoop::new() {

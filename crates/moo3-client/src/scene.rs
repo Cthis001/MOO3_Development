@@ -142,6 +142,32 @@ impl Scene {
     }
 }
 
+/// Where a star is on the map, in parsecs.
+pub fn star_point(state: &GameState, star: moo3_core::StarId) -> Option<[f32; 2]> {
+    point(state, star)
+}
+
+/// The star drawn nearest the pixel `px`, if one is within `reach` pixels.
+pub fn star_at(
+    state: &GameState,
+    camera: &crate::Camera,
+    px: [f32; 2],
+    reach: f32,
+) -> Option<moo3_core::StarId> {
+    let mut best: Option<(f32, moo3_core::StarId)> = None;
+    for star in &state.galaxy.stars {
+        let Some(at) = point(state, star.id) else {
+            continue;
+        };
+        let s = camera.to_screen(at);
+        let d = (s[0] - px[0]).hypot(s[1] - px[1]);
+        if d <= reach && best.is_none_or(|(b, _)| d < b) {
+            best = Some((d, star.id));
+        }
+    }
+    best.map(|(_, id)| id)
+}
+
 /// The empire owning the most planets at a star (lowest id on a tie).
 pub fn owner_of(state: &GameState, star: moo3_core::StarId) -> Option<EmpireId> {
     let system = state.galaxy.systems.get(star.0 as usize)?.as_ref()?;
@@ -171,6 +197,29 @@ mod tests {
             })
             .collect();
         GameState::with_empires(3, &GalaxyConfig::default(), &setups)
+    }
+
+    #[test]
+    fn a_click_picks_the_nearest_star() {
+        let s = game();
+        let mut cam = crate::Camera::new([800.0, 600.0]);
+        if let Some((lo, hi)) = Scene::build(&s).bounds {
+            cam.fit(lo, hi);
+        }
+        for star in s.galaxy.stars.iter().take(20) {
+            let Some(at) = star_point(&s, star.id) else {
+                continue;
+            };
+            let px = cam.to_screen(at);
+            let got = star_at(&s, &cam, [px[0] + 0.5, px[1]], 10.0);
+            // Another star may sit closer to the click, never farther.
+            let got_px = got
+                .and_then(|g| star_point(&s, g))
+                .map(|p| cam.to_screen(p));
+            let d = got_px.map(|g| (g[0] - px[0] - 0.5).hypot(g[1] - px[1]));
+            assert!(d.is_some_and(|d| d <= 0.5 + 1e-3), "{:?}", star.id);
+        }
+        assert_eq!(star_at(&s, &cam, [-1000.0, -1000.0], 10.0), None);
     }
 
     #[test]

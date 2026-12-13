@@ -13,6 +13,12 @@ pub const HEIGHT: f32 = 600.0;
 /// The layout's name in `PlayingGame.dat`.
 pub const LAYOUT: &str = "MainUI_Screen";
 
+/// The marker on the selected star: a target animation (`AnimTarg`, 46
+/// pixels square at 159, 77) with the system's name to its left.
+pub const SELECTION: &str = "GalaxyLevel_SystemInfo";
+/// The middle of `AnimTarg`, which goes on the star.
+pub const SELECTION_CENTRE: [f32; 2] = [182.0, 100.0];
+
 /// Parts of the layout the original only shows on demand: the game menu's
 /// list, the multiplayer chat and a fleet's arrival time.
 const HIDDEN: &[&str] = &["GMenuDsp", "ChatDspR", "TFrcsETA"];
