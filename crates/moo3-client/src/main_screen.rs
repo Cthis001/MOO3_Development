@@ -67,7 +67,32 @@ pub fn view(state: &GameState, player: Option<EmpireId>) -> View {
 /// The screen each bottom button opens, by the frame layout the button
 /// names: the screens are not tied to the buttons in the data, so this is
 /// the client's own table. Screens not drawn yet open their frame alone.
-pub const SCREENS: &[(&str, &str)] = &[("MainUI_PlanetsPanel_Frame", "Planets_Screen")];
+pub const SCREENS: &[(&str, &str)] = &[
+    ("MainUI_TechPanel_Frame", "TechView"),
+    ("MainUI_FinancePanel_Frame", "BudgetScreen"),
+    ("MainUI_EmpirePanel_Frame", "Empire_screen"),
+    ("MainUI_LeadersPanel_Frame", "Personnel_Screen"),
+    (
+        "MainUI_ForeignOfficePanel_Frame",
+        "ForeignOffice_screen_Matrix",
+    ),
+    ("MainUI_PlanetsPanel_Frame", "Planets_Screen"),
+    ("MainUI_ShipDesignPanel_Frame", "ShipDesignScreen"),
+];
+
+/// What the screen layout `screen` shows of this game.
+pub fn screen_view(screen: &str, state: &GameState, player: Option<EmpireId>) -> View {
+    let mut v = View::default();
+    let empire =
+        shown_empire(state, player).and_then(|id| state.empires.iter().find(|e| e.id == id));
+    if let (Some(e), "BudgetScreen") = (empire, screen) {
+        v.values.insert(
+            "TREASURY BALANCE AT BEGINNING OF CYCLE:  %value% AU".into(),
+            e.treasury.to_string(),
+        );
+    }
+    v
+}
 
 /// Where an open screen's frame goes: the map's rect (`StarDspR`).
 pub const FRAME_ORIGIN: [f32; 2] = [2.0, 22.0];
