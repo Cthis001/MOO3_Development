@@ -56,6 +56,9 @@ struct Voice {
 pub struct Mixer {
     effects: Vec<Voice>,
     music: Option<Voice>,
+    /// A movie's sound track: played once, with the music held while it
+    /// plays.
+    movie: Option<Voice>,
     /// Volumes, 0 to 1.
     pub effects_volume: f32,
     pub music_volume: f32,
@@ -103,6 +106,22 @@ impl Mixer {
         }
     }
 
+    /// Play a movie's sound track once (`None` stops it). The music
+    /// holds its place until it ends.
+    pub fn set_movie(&mut self, track: Option<&Sound>) {
+        self.movie = track.map(|t| Voice {
+            sound: t.clone(),
+            at: 0.0,
+            volume: 1.0,
+            looped: false,
+        });
+    }
+
+    /// Whether a movie's sound is playing.
+    pub fn movie_playing(&self) -> bool {
+        self.movie.is_some()
+    }
+
     /// How many sounds are playing, music aside.
     pub fn playing(&self) -> usize {
         self.effects.len()
@@ -115,11 +134,17 @@ impl Mixer {
         let channels = usize::from(channels.max(1));
         let rate = f64::from(rate.max(1));
         let (fx, mv) = (self.effects_volume, self.music_volume);
+        let music = if self.movie.is_some() {
+            None
+        } else {
+            self.music.as_mut()
+        };
         let voices = self
             .effects
             .iter_mut()
             .map(|v| (v, fx))
-            .chain(self.music.iter_mut().map(|v| (v, mv)));
+            .chain(self.movie.iter_mut().map(|v| (v, 1.0)))
+            .chain(music.into_iter().map(|v| (v, mv)));
         for (v, volume) in voices {
             let step = f64::from(v.sound.rate) / rate;
             let frames = v.sound.frames();
@@ -146,6 +171,13 @@ impl Mixer {
             *s = s.clamp(-1.0, 1.0);
         }
         self.effects.retain(|v| (v.at as usize) < v.sound.frames());
+        if self
+            .movie
+            .as_ref()
+            .is_some_and(|v| v.at as usize >= v.sound.frames())
+        {
+            self.movie = None;
+        }
     }
 }
 
@@ -225,6 +257,22 @@ mod tests {
         let mut out = vec![0.0; 48_000 * 2];
         m.fill(&mut out, 48_000, 2);
         assert!(out.iter().any(|s| s.abs() > 0.01));
+    }
+
+    #[test]
+    fn a_movie_holds_the_music_until_it_ends() {
+        let mut m = Mixer::new();
+        m.music_volume = 1.0;
+        m.set_music(Some(&sound(1, 10, &[8192, 16384])));
+        m.set_movie(Some(&sound(1, 10, &[-16384])));
+        let mut out = [0.0; 3];
+        m.fill(&mut out, 10, 1);
+        // The movie's one frame, and the music held for the buffer.
+        assert_eq!(out, [-0.5, 0.0, 0.0]);
+        assert!(!m.movie_playing());
+        // Then the music from where it was.
+        m.fill(&mut out, 10, 1);
+        assert_eq!(out, [0.25, 0.5, 0.25]);
     }
 
     #[test]

@@ -26,6 +26,7 @@
 //! matters for multiplayer lockstep.
 
 pub mod assets;
+pub mod bink;
 pub mod error;
 pub mod install;
 pub mod layout;

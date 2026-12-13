@@ -71,7 +71,7 @@ language-neutral, `English` is localised.
 
 ### Loose files
 
-* `GameAssets/Common/FSMovies/*.bik`: 14 full-screen Bink movies (intro, victory/defeat, senate, logos).
+* `GameAssets/Common/FSMovies/*.bik`: 13 full-screen Bink movies (intro, victory/defeat, senate, logos); see [`movies.md`](movies.md).
 * `GameAssets/Common/Cursors/*.cur, *.ani`: 19 Windows cursors.
 * `GameData/Common/Music/<RaceGroup>/*.aif`: 49 AIFF tracks in all, a folder per race family plus `UI` and `Credits`
   (Buildup / Conflict / Defeat / Diplomatic / Victory); `musicInfo.txt` maps

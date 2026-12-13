@@ -62,6 +62,18 @@ impl Audio {
         })
     }
 
+    /// Play a movie's sound track (FFmpeg's 16-bit stereo), or stop it.
+    pub fn movie(&self, samples: Option<Vec<i16>>) {
+        let sound = samples.map(|v| Sound {
+            channels: moo3_client::movie::SOUND_CHANNELS,
+            rate: moo3_client::movie::SOUND_RATE,
+            samples: v.into(),
+        });
+        if let Ok(mut m) = self.mixer.lock() {
+            m.set_movie(sound.as_ref());
+        }
+    }
+
     /// Play an interface sound by its file stem.
     pub fn play(&self, name: &str) {
         if let (Some(s), Ok(mut m)) = (self.sounds.get(name), self.mixer.lock()) {

@@ -45,7 +45,7 @@ use winit::keyboard::{Key, NamedKey};
 use winit::window::{Window, WindowId};
 
 const USAGE: &str =
-    "usage: moo3-client [--seed N] [--stars N] [--galaxy KEY] [--install DIR] [--play] [--turns N] [--layout NAME] [--open SCREEN] [--click X,Y[,right]] [--screenshot FILE] [--host [ADDRESS:]PORT [--players N] | --join ADDRESS] [--name NAME] [--mute]";
+    "usage: moo3-client [--seed N] [--stars N] [--galaxy KEY] [--install DIR] [--play] [--turns N] [--layout NAME] [--open SCREEN] [--click X,Y[,right]] [--screenshot FILE] [--host [ADDRESS:]PORT [--players N] | --join ADDRESS] [--name NAME] [--mute] [--no-movies]";
 
 struct Args {
     seed: u64,
@@ -68,6 +68,8 @@ struct Args {
     name: String,
     /// No sound or music.
     mute: bool,
+    /// Skip the original's movies.
+    no_movies: bool,
 }
 
 fn parse_args() -> Result<Args, String> {
@@ -87,6 +89,7 @@ fn parse_args() -> Result<Args, String> {
         join: None,
         name: "Player".into(),
         mute: false,
+        no_movies: false,
     };
     let mut it = std::env::args().skip(1);
     while let Some(flag) = it.next() {
@@ -125,6 +128,7 @@ fn parse_args() -> Result<Args, String> {
             "--join" => args.join = Some(value("--join")?),
             "--name" => args.name = value("--name")?,
             "--mute" => args.mute = true,
+            "--no-movies" => args.no_movies = true,
             "--layout" => args.layout = Some(value("--layout")?),
             "--open" => args.open = Some(value("--open")?),
             "--click" => {
@@ -1756,6 +1760,18 @@ struct App {
     audio: Option<audio::Audio>,
     /// The install to read the sounds from, until the window opens.
     sound_from: Option<moo3_data::Install>,
+    /// Movies still to play, and where they are.
+    movies: std::collections::VecDeque<&'static str>,
+    /// The movie folder and FFmpeg, when movies can play.
+    movie_from: Option<(std::path::PathBuf, std::path::PathBuf)>,
+    /// The movie playing, when it opened, when its clock started, and its
+    /// last picture.
+    movie: Option<(
+        moo3_client::movie::Movie,
+        std::time::Instant,
+        Option<std::time::Instant>,
+    )>,
+    movie_picture: Option<Image>,
     /// The turns of a network game, played on their own thread.
     net: Option<moo3_client::net::NetTurns>,
     hud: Hud,
@@ -1783,6 +1799,14 @@ impl App {
     }
 
     fn refresh(&mut self) {
+        if self.movie.is_some() {
+            let pictures = self.movie_pictures();
+            if let Some(r) = &mut self.renderer {
+                r.set_overlay(&pictures);
+            }
+            self.redraw();
+            return;
+        }
         self.scene = Scene::build_for(&self.session.state, self.session.player);
         let routes =
             moo3_client::orders::planned_routes(&self.session.state, self.session.queued());
@@ -1803,6 +1827,126 @@ impl App {
         }
     }
 
+    /// The movie's last picture over black, filling the window.
+    fn movie_pictures(&self) -> Vec<Placed> {
+        let screen = self.camera.viewport;
+        let mut black = Image::new(1, 1);
+        black.rgba[3] = 255;
+        let mut out = vec![Placed {
+            image: black,
+            at: [0.0, 0.0],
+            size: screen,
+        }];
+        if let Some(p) = &self.movie_picture {
+            let (at, size) = moo3_client::movie::fit(p.width, p.height, screen);
+            out.push(Placed {
+                image: p.clone(),
+                at,
+                size,
+            });
+        }
+        out
+    }
+
+    /// Start the next movie that opens, or go back to the game.
+    fn next_movie(&mut self) {
+        self.stop_movie();
+        if let Some((dir, ffmpeg)) = &self.movie_from {
+            while let Some(name) = self.movies.pop_front() {
+                match moo3_client::movie::Movie::open(ffmpeg, &dir.join(name)) {
+                    Ok(m) => {
+                        self.movie = Some((m, std::time::Instant::now(), None));
+                        break;
+                    }
+                    Err(e) => eprintln!("movie {name}: {e}"),
+                }
+            }
+        }
+        self.movies.clear();
+        self.refresh();
+    }
+
+    fn stop_movie(&mut self) {
+        if self.movie.take().is_some() {
+            if let Some(a) = &self.audio {
+                a.movie(None);
+            }
+        }
+        self.movie_picture = None;
+    }
+
+    /// Queue `names` and play them, when movies can play.
+    fn play_movies(&mut self, names: &[&'static str]) {
+        if self.movie_from.is_none() {
+            return;
+        }
+        self.movies.extend(names);
+        if self.movie.is_none() {
+            self.next_movie();
+        }
+    }
+
+    /// After a turn: the ending's movie once the game is decided for this
+    /// player (won, lost, or their empire gone).
+    fn ending_movie(&mut self, before: &GameState) {
+        let Some(me) = self.session.player else {
+            return;
+        };
+        let now = &self.session.state.victory;
+        let died = |v: &moo3_sim::victory::Victory| v.deaths.iter().any(|d| d.empire == me);
+        let name = match (before.victory.outcome, now.outcome) {
+            (None, Some(o)) => Some(moo3_client::movie::ending(o.kind, o.winner == Some(me))),
+            _ if !died(&before.victory) && died(now) => Some(moo3_client::movie::DEFEAT),
+            _ => None,
+        };
+        if let Some(name) = name {
+            self.play_movies(&[name]);
+        }
+    }
+
+    /// Move the movie on: its sound starts with its clock (waiting up to
+    /// two seconds for the sound to decode), and pictures follow the clock.
+    fn poll_movie(&mut self, event_loop: &ActiveEventLoop) {
+        let Some((movie, opened, started)) = &mut self.movie else {
+            return;
+        };
+        let now = std::time::Instant::now();
+        let start = match *started {
+            Some(t) => t,
+            None => {
+                let sound = movie.sound();
+                let late = now.duration_since(*opened).as_secs() >= 2;
+                if sound.is_none() && movie.sound_pending() && !late {
+                    event_loop.set_control_flow(winit::event_loop::ControlFlow::WaitUntil(
+                        now + std::time::Duration::from_millis(10),
+                    ));
+                    return;
+                }
+                if let Some(a) = &self.audio {
+                    a.movie(sound);
+                }
+                *started = Some(now);
+                now
+            }
+        };
+        let t = now.duration_since(start).as_secs_f64();
+        if let Some(p) = movie.picture(t) {
+            self.movie_picture = Some(p);
+            let pictures = self.movie_pictures();
+            if let Some(r) = &mut self.renderer {
+                r.set_overlay(&pictures);
+            }
+            self.redraw();
+        }
+        if self.movie.as_ref().is_some_and(|(m, _, _)| m.finished()) {
+            self.next_movie();
+            return;
+        }
+        event_loop.set_control_flow(winit::event_loop::ControlFlow::WaitUntil(
+            now + std::time::Duration::from_millis(8),
+        ));
+    }
+
     /// End the turn: here, or over the network, where the waiting screen
     /// shows until everyone has played it.
     fn end_turn(&mut self) {
@@ -1817,7 +1961,11 @@ impl App {
                     self.hud.waiting = true;
                 }
             }
-            None => self.hud.end_turn(&mut self.session),
+            None => {
+                let before = self.session.state.clone();
+                self.hud.end_turn(&mut self.session);
+                self.ending_movie(&before);
+            }
         }
         self.refresh();
     }
@@ -1833,6 +1981,7 @@ impl App {
                 self.hud.waiting = false;
                 self.hud.turn_done(&before, &self.session, &report);
                 self.refresh();
+                self.ending_movie(&before);
             }
             Some(Err(e)) => {
                 self.error = Some(format!("network game: {e}"));
@@ -1872,6 +2021,7 @@ impl App {
 impl ApplicationHandler for App {
     fn about_to_wait(&mut self, event_loop: &ActiveEventLoop) {
         self.poll_net(event_loop);
+        self.poll_movie(event_loop);
     }
 
     fn resumed(&mut self, event_loop: &ActiveEventLoop) {
@@ -1906,8 +2056,9 @@ impl ApplicationHandler for App {
                 Err(e) => eprintln!("no sound: {e}"),
             }
         }
-        self.refresh();
         self.fit();
+        self.play_movies(&moo3_client::movie::OPENING);
+        self.refresh();
     }
 
     fn window_event(&mut self, event_loop: &ActiveEventLoop, _: WindowId, event: WindowEvent) {
@@ -1934,6 +2085,20 @@ impl ApplicationHandler for App {
                 }
                 self.cursor = now;
             }
+            // A click or a key skips the movie; Escape skips them all.
+            WindowEvent::MouseInput {
+                state: ElementState::Pressed,
+                ..
+            } if self.movie.is_some() => self.next_movie(),
+            WindowEvent::KeyboardInput { event, .. }
+                if self.movie.is_some() && event.state == ElementState::Pressed =>
+            {
+                if event.logical_key == Key::Named(NamedKey::Escape) {
+                    self.movies.clear();
+                }
+                self.next_movie();
+            }
+            WindowEvent::MouseInput { .. } if self.movie.is_some() => {}
             WindowEvent::MouseInput {
                 state,
                 button: button @ (MouseButton::Left | MouseButton::Right),
@@ -2172,10 +2337,26 @@ fn main() -> ExitCode {
             None => moo3_data::Install::from_env().and_then(Result::ok),
         }
     };
+    let movie_from = match (&install, args.no_movies) {
+        (Some(i), false) => match moo3_client::movie::find_ffmpeg() {
+            Some(f) => Some((i.movies_dir(), f)),
+            None => {
+                eprintln!(
+                    "movies skipped: FFmpeg not found (set MOO3_FFMPEG or put ffmpeg on PATH)"
+                );
+                None
+            }
+        },
+        _ => None,
+    };
     let mut app = App {
         session,
         audio: None,
         sound_from,
+        movies: Default::default(),
+        movie_from,
+        movie: None,
+        movie_picture: None,
         net,
         hud,
         camera: Camera::new([1280.0, 800.0]),
