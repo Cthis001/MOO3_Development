@@ -677,6 +677,7 @@ fn fleet_config() -> moo3_sim::GalaxyConfig {
         weapons: Vec::new(),
         design: None,
         maintenance: g.maintenance,
+        unit_prices: moo3_sim::ground::unit_prices(&g.tech),
         guardian: None,
     };
     GalaxyConfig {
@@ -1271,6 +1272,129 @@ fn real_research_ministries_send_a_goal() {
     assert!(untagged > 0);
 }
 
+/// Ground units cost upkeep (pass 157): every unit type has a price, the
+/// pool and each kind of formation pay their own rate, and the
+/// maintenance budget covers them with the ships.
+#[test]
+fn real_ground_units_cost_upkeep() {
+    use moo3_sim::ground::{unit, GroundForce, Trooper};
+    use moo3_sim::{Controller, EmpireSetup, FleetRules, GalaxyConfig, GameState, RaceRules};
+    let Some(install) = moo3_data::Install::from_env() else {
+        eprintln!("skipped: set MOO3_INSTALL_DIR to a Master of Orion 3 install to run");
+        return;
+    };
+    let install = install.unwrap();
+    let g = install.rules().unwrap().game_rules().unwrap();
+    let designs = install.ship_designs().unwrap();
+    let fleet = FleetRules::new(&g, &designs);
+    // Every type has a technology of its own, and the five line units
+    // cost more as they get heavier.
+    let prices = fleet.unit_prices;
+    assert!(prices.iter().all(|p| *p > moo3_core::Fixed::ZERO));
+    let found = prices
+        .iter()
+        .filter(|p| **p != moo3_core::Fixed::from_int(moo3_sim::ground::UNIT_PRICE))
+        .count();
+    assert!(found >= unit::COUNT - 1, "{found} types with a price");
+    assert!(prices[..=unit::BATTLEOID].windows(2).all(|w| w[0] < w[1]));
+    let config = GalaxyConfig {
+        star_count: 30,
+        systems: Some(std::sync::Arc::new(g.stars.clone())),
+        races: Some(RaceRules::new(&g, 2)),
+        fleet: Some(std::sync::Arc::new(fleet)),
+        ..GalaxyConfig::default()
+    };
+    let setups = [EmpireSetup {
+        name: "AI".into(),
+        controller: Controller::Ai,
+        start: Default::default(),
+        race: 0,
+        banner: Default::default(),
+        picks: None,
+    }];
+    let mut s = GameState::with_empires(3, &config, &setups);
+    let me = s.empires[1].id;
+    let ships = s.unit_upkeep(me) - s.ground_upkeep(me);
+    let before = s.ground_upkeep(me);
+    // A thousand recruits in the pool.
+    let recruit = Trooper::default();
+    assert_eq!(recruit.rows.kind, unit::INFANTRY);
+    s.empires[1].troop_pool.extend(vec![Some(recruit); 1000]);
+    let reserve = s.ground_upkeep(me) - before;
+    assert!(reserve > 0);
+    assert_eq!(s.unit_upkeep(me), ships + before + reserve);
+    // The same thousand as a formation of each kind on the capital.
+    let (star, orbit) = (s.empires[1].home.unwrap(), s.empires[1].capital.unwrap());
+    let mut as_kind = |kind: u8| {
+        let planet = s.galaxy.systems[star.0 as usize]
+            .as_mut()
+            .unwrap()
+            .planets
+            .iter_mut()
+            .find(|p| p.orbit == orbit)
+            .unwrap();
+        planet.troops.push(GroundForce {
+            empire: me,
+            units: vec![recruit; 1000],
+            breaking: false,
+            kind,
+        });
+        let cost = s.ground_upkeep(me) - before - reserve;
+        let planet = s.galaxy.systems[star.0 as usize]
+            .as_mut()
+            .unwrap()
+            .planets
+            .iter_mut()
+            .find(|p| p.orbit == orbit)
+            .unwrap();
+        planet.troops.pop();
+        cost
+    };
+    let (division, corps, army, other) = (as_kind(0), as_kind(1), as_kind(2), as_kind(7));
+    eprintln!("reserve {reserve}, division {division}, corps {corps}, army {army}");
+    assert!(division > 0 && corps > 0 && army > 0);
+    // The sums are truncated, so the two can differ by one.
+    assert!(
+        (other - reserve).abs() <= 1,
+        "an unknown kind pays the reserve rate"
+    );
+    assert!(
+        army > reserve,
+        "an army in service costs more than in reserve"
+    );
+    // Someone else's force costs this empire nothing.
+    let planet = s.galaxy.systems[star.0 as usize]
+        .as_mut()
+        .unwrap()
+        .planets
+        .iter_mut()
+        .find(|p| p.orbit == orbit)
+        .unwrap();
+    planet.troops.push(GroundForce {
+        empire: moo3_core::EmpireId(200),
+        units: vec![recruit; 1000],
+        breaking: false,
+        kind: 2,
+    });
+    assert_eq!(s.ground_upkeep(me), before + reserve);
+    let planet = s.galaxy.systems[star.0 as usize]
+        .as_mut()
+        .unwrap()
+        .planets
+        .iter_mut()
+        .find(|p| p.orbit == orbit)
+        .unwrap();
+    planet.troops.pop();
+    // The finance adviser's next maintenance budget covers them.
+    s.advance_turn();
+    let e = s.empire(me).unwrap();
+    assert!(
+        e.maintenance >= reserve,
+        "maintenance {} for ground units costing {reserve}",
+        e.maintenance
+    );
+}
+
 /// A computer empire's colonies order orbital and system ships for their
 /// own defence (pass 152), and the empire's own stars are sorted into
 /// border and threatened ones.
@@ -1583,6 +1707,7 @@ fn invasion_setup(
         empire: me,
         units,
         breaking: false,
+        kind: 0,
     }];
     (s, mine[0], mine[1], target, orbit)
 }
@@ -1792,24 +1917,29 @@ fn troops_board_and_garrison() {
     b.push(Command::LoadTroops {
         task_force: tf,
         units: vec![0, 1],
+        level: 0,
     })
     .push(Command::LoadTroops {
         task_force: tf,
         units: vec![1],
+        level: 0,
     })
     .push(Command::LoadTroops {
         task_force: tf,
         units: vec![4],
+        level: 0,
     })
     .push(Command::GarrisonTroops {
         star: target,
         orbit,
         units: vec![2],
+        level: 0,
     })
     .push(Command::GarrisonTroops {
         star: home,
         orbit: home_orbit,
         units: vec![2, 3],
+        level: 1,
     });
     let report = s.advance(&[b]);
     let bad: Vec<_> = report.rejected.iter().map(|r| r.command).collect();
@@ -1828,6 +1958,7 @@ fn troops_board_and_garrison() {
         .unwrap();
     assert_eq!(planet.troops.len(), 1);
     assert_eq!(planet.troops[0].units.len(), 2);
+    assert_eq!(planet.troops[0].kind, 1, "formed as a corps");
     assert!(s.ground.sieges.is_empty(), "our own colony");
     let pool = &s.empires[1].troop_pool;
     assert!(pool[..4].iter().all(Option::is_none));
@@ -1842,10 +1973,12 @@ fn troops_board_and_garrison() {
     b.push(Command::LoadTroops {
         task_force: tf,
         units: (base..=base + free).collect(),
+        level: 0,
     })
     .push(Command::LoadTroops {
         task_force: tf,
         units: (base..base + free).collect(),
+        level: 0,
     });
     let report = s.advance(&[b]);
     let bad: Vec<_> = report.rejected.iter().map(|r| r.command).collect();

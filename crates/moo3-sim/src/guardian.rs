@@ -440,6 +440,7 @@ mod tests {
                 empire: GUARDIAN,
                 units: vec![Default::default()],
                 breaking: false,
+                kind: 0,
             });
         let out = freed(&mut systems, &fleets);
         assert!(out.iter().all(|f| f.star != StarId(2)));

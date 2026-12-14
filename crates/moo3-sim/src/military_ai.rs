@@ -495,6 +495,7 @@ impl Plan<'_> {
             self.out.push(Command::FormTransport {
                 star: source,
                 units,
+                level: u8::try_from(level).unwrap_or(u8::MAX),
                 kind: duty::ATTACK,
                 target: StarId(star as u32),
                 against: None,
@@ -1843,6 +1844,7 @@ pub fn garrison(state: &GameState, me: EmpireId, taken: &[u32], rng: &mut GameRn
                 star: post.star,
                 orbit: post.orbit,
                 units,
+                level: u8::try_from(level).unwrap_or(u8::MAX),
             });
             match list {
                 2 => high -= m,

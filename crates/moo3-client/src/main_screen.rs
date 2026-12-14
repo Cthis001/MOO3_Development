@@ -288,9 +288,16 @@ pub fn transport_order(
         )
         .is_some()
     })?;
+    // The original's army builder asks which formation to make; here
+    // it is the smallest that holds the units.
+    let level = state
+        .races
+        .as_ref()
+        .map_or(0, |r| moo3_sim::ground::formation_level(&r.ground, carry));
     Some(Command::FormTransport {
         star: star_id,
         units: units[..carry].to_vec(),
+        level,
         kind: moo3_sim::fleet::duty::DEFEND,
         target: star_id,
         against: None,
