@@ -54,7 +54,8 @@ pub fn orders(state: &GameState, empire: EmpireId) -> Vec<Command> {
 /// * the territory's planet governors (`tAISystem` slot 18 runs every
 ///   planet's, for any player type), as for a computer empire;
 /// * the finance adviser ([`crate::finance_ai`]): the budget on turn 1
-///   only (after that it sends the person's own sliders back);
+///   only (after that it sends the person's own sliders back, which
+///   works their amounts out again from this turn's income);
 /// * the research ministry: its sliders on turn 1 only (`0x6585a0`
 ///   orders them for a computer empire or on turn 1), the split every
 ///   turn;
