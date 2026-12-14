@@ -116,8 +116,9 @@ kind of object in a new save gets that object added.
    original's. Pass 124 gave premade races their default ability picks
    and moved growth after the economy: two computer capitals' farms,
    factories and research now come within 1% of the original's. Mines
-   are 8% low: the original's mine efficiency has a `MineEff` add of
-   0.5 whose source is not found yet.
+   were 8% low until pass 125 ported the moons' bonus (a richer moon adds
+   `MineEff` to its planet); one computer capital's mines now come
+   within 0.2%.
 
    Saves in the port are replays: the start and each turn's orders. A
    game loaded from the original has no such start. Building the state

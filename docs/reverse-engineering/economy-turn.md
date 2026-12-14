@@ -606,11 +606,24 @@ AI's choices since pass 93).
 
 - What changes the colony's pollution count (colony `+0xc4`), which
   region slot 47 reads.
-- Mines (pass 124): every sample's mine output fits `(MineEfficiency ×
-  infrastructure + 0.5) × the rest`, a `MineEff` add of 0.5 on all
-  three capitals checked (two computer empires and the person's). Its
-  source is not found: no rule row gives `MineEff += 0.5`, and the
-  capitals have no specials.
+- **Moons** (pass 125). After the regions' slot 85, planet slot 47
+  (`0x699cf0`) works out the planet's mine and farm figures and hands them
+  to each moon's slot 33 (`0x6b1a20`). The planet's figure is the average
+  over its regions of `(MineEfficiency[level] + MineEff add) Ã— MineEff mul
+  Ã— gravity` (`0x66df10`; farms `0x66af20`, from the fertility efficiency
+  with the terrain bonus and `BioHaEff`), read from the region's own list
+  and not the owner's (`0x6b4230` gets no empire for 255). The gravity
+  factor is `0x6692e0`, without `GravPen`. A moon's figure is the average
+  of its regions' bare `MineEfficiency` (from the moon's minerals and the
+  region's terrain; farms: `FertilityLevel[density][class]` with the
+  terrain bonus, the class less the owner's `TFormRin` and at least 1),
+  times the moon's gravity factor. When the moon's is higher, it pushes
+  `MineEff` (or `BioHaEff`) `+= (moon - planet) Ã— moon regions / planet
+  regions / 2` onto the planet. Every homeworld template has a three-region
+  moon richer in minerals than the planet, so capitals get about `+0.5`.
+  Ported as `economy::moon_bonus` and `homeworld::moon_effects`. One
+  computer capital in the saves fits `MineEff` add `-1 + 1/6` exactly: its
+  race's poor-mining pick and a moon whose gravity costs it a quarter.
 - Planet `+0x38` (the sum of the children's slot 23), and the rest of the
   empire turn: slot 25 and how the treasury is spent. Tax rates are
   answered in

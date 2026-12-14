@@ -5396,3 +5396,56 @@ fn government_areas_raise_their_planets_infrastructure() {
     assert!(after.iter().all(|x| *x > Fixed::ONE), "{after:?}");
     assert!(after.windows(2).all(|w| w[0] == w[1]));
 }
+
+#[test]
+fn real_homeworld_moons_help_their_mines() {
+    use moo3_sim::{Controller, EmpireSetup, FleetRules, GalaxyConfig, GameState, RaceRules};
+    let Some(install) = moo3_data::Install::from_env() else {
+        return;
+    };
+    let install = install.unwrap();
+    let g = install.rules().unwrap().game_rules().unwrap();
+    let designs = install.ship_designs().unwrap();
+    let races = RaceRules::new(&g, 2);
+    let config = GalaxyConfig {
+        star_count: 40,
+        systems: Some(std::sync::Arc::new(g.stars.clone())),
+        races: Some(races.clone()),
+        fleet: Some(std::sync::Arc::new(FleetRules::new(&g, &designs))),
+        ..GalaxyConfig::default()
+    };
+    let setups: Vec<_> = (0..4)
+        .map(|i| EmpireSetup {
+            name: format!("E{i}"),
+            controller: Controller::Ai,
+            start: moo3_sim::StartPreference::Inner,
+            race: i,
+            banner: Default::default(),
+        })
+        .collect();
+    let s = GameState::with_empires(13, &config, &setups);
+    let mine = moo3_sim::modifiers::Tag::new("MineEff");
+    let mut helped = 0;
+    for e in &s.empires {
+        let info = races.race(e.race).unwrap();
+        let home = s
+            .galaxy
+            .systems
+            .iter()
+            .flatten()
+            .flat_map(|y| &y.planets)
+            .find(|p| p.owner == Some(e.id))
+            .unwrap();
+        let fx = moo3_sim::homeworld::moon_effects(&races, &info, home, &[]);
+        // Only ever additions, and only when a moon is better.
+        assert!(
+            fx.iter()
+                .all(|x| x.op == moo3_sim::modifiers::Combine::Add
+                    && x.value > moo3_core::Fixed::ZERO)
+        );
+        assert!(!home.moons.is_empty() || fx.is_empty());
+        helped += usize::from(fx.iter().any(|x| x.tag == mine));
+    }
+    // The homeworld templates give each a moon richer in minerals.
+    assert!(helped > 0, "no homeworld moon helped its mines");
+}
