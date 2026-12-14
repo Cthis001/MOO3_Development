@@ -81,6 +81,16 @@ impl GameState {
         let _ = why;
         let owner = self.planet_mut(star, orbit)?.owner?;
         let heir = heir(self, star, owner);
+        // `0x6a2c40` with the heir: an owner losing its capital, its last
+        // planet but this, is destroyed by the heir (empire slot 86).
+        if let Some(h) = heir {
+            let last_capital = self.empire(owner).is_some_and(|e| {
+                e.home == Some(star) && e.capital == Some(orbit) && self.planets_of(owner).len() < 2
+            });
+            if last_capital {
+                self.capital_taken(owner, h);
+            }
+        }
         if let Some(p) = self.planet_mut(star, orbit) {
             p.owner = None;
             p.ship_queue.clear();
