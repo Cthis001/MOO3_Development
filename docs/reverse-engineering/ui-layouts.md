@@ -634,8 +634,8 @@ race as a race choice: a choice below 8 is the
 first race of species group `choice` (as before), and each further 8 the
 group's next race (`moo3_sim::empire::race_choice`), so earlier games
 and saves keep their races. The screen is `moo3_client::choose_race`.
-The flags, colours and CUSTOMIZE are not in the port yet: an empire's
-flag is its slot's.
+CUSTOMIZE opens RACE PICKS (below) in single player; a network game
+does not carry race picks yet, so there it only says so.
 
 ## Race picks (CUSTOMIZE)
 
@@ -685,7 +685,24 @@ start from `_Senate`. A new game keeps such races in its race rules, one
 per empire (`RaceRules::race_for`); picks the race may not have are
 ignored. `_PMine` and `_PBioD` are not used (the port does not read the
 races' own either). The game start message and saves (version 5) carry
-the picks. The screen is plan 6.8 part 10.
+the picks.
+
+The screen is `moo3_client::race_picks`: `Book` holds the picks with
+their display strings (on `choose_race::Races`), `Screen` the race, the
+picks, the selected pick, both lists' scroll and the name. Both lists
+draw their row template (`RPickTmp`, found by its parent with
+`screen::child_named`) once per row (`Screen::rows`,
+`screen::lay_out_node_at`), the pick list lighting the selected pick's
+row with the template's `c4white_semi`. The option panel is the radio or
+check box layout laid at `PckOptsR` (`Screen::panel`): an option's name
+and cost in its two texts, no cost for one the race cannot take, which
+does nothing when clicked; hidden radio buttons draw no frame. The
+lists scroll with the arrows at their right edge. CONFIRM (or Enter)
+goes on to START NEW GAME only with no points overspent and a name; the
+picks are kept for that race choice (`Hud.race_picks`) and go into the
+player's empire setup. CHOOSE RACE without CUSTOMIZE drops them. The
+original greys CONFIRM and the options a race cannot take; the port
+draws them as they are.
 
 ## Start new game
 

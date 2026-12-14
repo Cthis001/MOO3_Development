@@ -398,6 +398,10 @@ fn place(
                 .or_else(|| view.radio.get(&name))
                 .copied();
             for (i, b) in radio_buttons(layout, rect).into_iter().enumerate() {
+                // A hidden button shows no frame either.
+                if hidden(layout, b, &b.name.text(), view) {
+                    continue;
+                }
                 let frame = u32::from(chosen == Some(i));
                 let p = b.position().unwrap_or_default();
                 out.push(Placed::at(
@@ -681,6 +685,43 @@ pub fn lay_out_rect(
     let d = view.shift.get(name).copied().unwrap_or_default();
     let parent = [at[0] - pos[0] - d[0], at[1] - pos[1] - d[1]];
     place(layout, (rect, ""), parent, view, paint, &mut out);
+    out
+}
+
+/// The rect called `name` directly inside a rect called `parent`: for
+/// layouts that name several rects alike, such as list rows' templates.
+pub fn child_named<'a>(layout: &'a Layout, parent: &str, name: &str) -> Option<&'a Node> {
+    layout
+        .nodes
+        .iter()
+        .filter(|n| n.kind == moo3_data::layout::Kind::Rect && n.name.text() == parent)
+        .find_map(|p| {
+            layout
+                .children(p)
+                .into_iter()
+                .find(|c| c.name.text() == name)
+        })
+}
+
+/// `rect` and everything inside it with its corner at `at`: a list row's
+/// template drawn once per row.
+pub fn lay_out_node_at(
+    layout: &Layout,
+    rect: &Node,
+    at: [f32; 2],
+    view: &View,
+    paint: &mut dyn Painter,
+) -> Vec<Placed> {
+    let mut out = Vec::new();
+    let pos = rect.position().unwrap_or_default();
+    place(
+        layout,
+        (rect, ""),
+        [at[0] - pos[0], at[1] - pos[1]],
+        view,
+        paint,
+        &mut out,
+    );
     out
 }
 
