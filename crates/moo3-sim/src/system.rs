@@ -585,7 +585,7 @@ impl StableHash for StarSystem {
 
 /// Kelvin for a temperature index: the inverse of step 23,
 /// `50 + 25 * ((index - 6) / 10)²`.
-fn kelvin_for_index(index: i64) -> Fixed {
+pub(crate) fn kelvin_for_index(index: i64) -> Fixed {
     let x = Fixed::from_int(index - 6);
     let x = Fixed::from_raw((x * x).raw() / 100);
     clamp_temp(Fixed::from_int(50) + Fixed::from_raw(x.raw().saturating_mul(25)))

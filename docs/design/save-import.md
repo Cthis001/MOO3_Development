@@ -48,13 +48,27 @@ kind of object in a new save gets that object added.
    ships, designs, task forces, groups, leaders, spies and the AI's
    memory. `Save::players` reads it.
 5. **Building the game.** A `GameState` is made from what the stages
-   read. The original's ids and objects map to the port's. The port's
-   own fields that the original has no counterpart for get the values
-   a new game would give them.
+   read (`moo3_sim::original`). The original's ids and objects map to
+   the port's. The port's own fields that the original has no
+   counterpart for get the values a new game would give them. It goes
+   in parts:
+   * **5a, the map** (done). Stars in the save's order (their ids),
+     positions and heights, kinds, names and classes; lanes, off-road
+     links and wormholes; each star's planets and moons with their
+     bodies and regions (terrain, ecosystem, unrest, buildings and
+     economic areas). `original::galaxy` builds it.
+   * **5b, the empires.** Each empire's race, treasury, taxes and
+     budget, and which planets it holds with their populations.
+   * **5c, ships.** Designs, task forces and where they are.
+   * **5d, the rest.** Research, relations, the senate, leaders and
+     spies, as far as the port has them; then a `GameState` that plays
+     a turn.
 
    Saves in the port are replays: the start and each turn's orders. A
-   game loaded from the original has no such start. So its save starts
-   from the loaded state, not from a seed.
+   game loaded from the original has no such start. Building the state
+   from a `.gam` is deterministic, so its save's start can be the
+   `.gam` itself: its bytes kept in the save, then the turns' orders.
+   That needs no encoder for the whole state.
 6. **In the client.** LOAD GAME lists the original's saves beside the
    port's. A loaded game plays on.
 

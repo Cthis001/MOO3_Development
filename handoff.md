@@ -34,3 +34,4 @@
 - 7.5 stage 2 done: `Save::technology` reads TECHNOSV exactly. Next: GALAXYSV (reader 0x403be0), then PLAYERSV (0x6b4150).
 - 7.5 stage 3 done: `Save::galaxy` reads GALAXYSV exactly. Next: PLAYERSV (reader 0x6b4150), the last and largest.
 - 7.5 stage 4 done: `Save::players` reads PLAYERSV exactly. Every section of a save now reads. Next: stage 5, building a `GameState` from them.
+- 7.5 stage 5a done: `moo3_sim::original::galaxy` builds the map (test `crates/moo3-sim/tests/original.rs` on the install's saves). Next: 5b, the empires (race, treasury, budget, colonies and populations; region `+0x08` is the owner's slot, `+0x10` the population).

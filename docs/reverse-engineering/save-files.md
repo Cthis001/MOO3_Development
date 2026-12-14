@@ -238,11 +238,38 @@ other races in slots 24 to 31 and a guardian in slot 32. Its parts:
   of slots (`0x610c10`, as on planets).
 * **Systems** (`tSystemImp` slot 73, `0x6da1a0`, then `0x6163b0`). Its
   political unit, references, units (`0x5cfe30`), slots and figures,
-  then each planet: its number at the star (from 1) and its political
-  unit (`tPlanet` slot 73 is `0x60d370` itself). For the players' home
-  systems the number is the planet's place in the galaxy's list. The
-  guardian's planet 8, at a star with three planets of two moons each,
-  suggests moons are counted too. That is not yet traced.
+  then each planet: its orbit and its political unit (`tPlanet` slot
+  73 is `0x60d370` itself).
+
+## What the galaxy's fields mean (pass 117)
+
+The port builds its map from the galaxy section (`moo3_sim::original`).
+These are the fields it reads, by where the original keeps them:
+
+* **Stars.** The position is x, y, height and the distance from the
+  centre in the plane, in parsecs. `+0x54` is the number of planets and
+  `+0x55` the first orbit. Then the temperature (`+0x80`), luminosity
+  (`+0x88`), mass (`+0x90`), radius (`+0x98`) and age (`+0xa0`). The
+  spectral class is kept without its subclass (`F`, not `F2`).
+* **Lanes.** Each lane is listed under one of its two stars. The 8-byte
+  number at `+0x18` is its length in parsecs (the distance between its
+  stars, height included). A wormhole's byte is the
+  wormhole's length roll (4 to 8 in the samples).
+* **Bodies** (`0x609340`, at planet `+0x60`). `+0x0c` is 0 for a planet
+  and the planet's orbit for a moon; `+0x0d` is a planet's orbit and a
+  moon's slot. Then the year (`+0x10`), the temperature index and
+  atmosphere (`+0x19`, `+0x1a`), the terraformed climate (`+0x20`,
+  `+0x28`, equal to the planet's own when it is not terraformed),
+  minerals, gravity and biodiversity (`+0x30`, `+0x34`, `+0x38`) and the
+  picture (`+0x3c`). The size is the number of regions.
+* **Regions** (`0x6104b0`). `+0x08` is the slot of the empire whose
+  people live there (255 for none) and `+0x10` their number. `+0x1c`
+  and `+0x20` are the unrest state and score, `+0x28` the terrain (0 to
+  2) and `+0x2c` the ecosystem (-2 to 2, as a 4-byte number; `+0x30`
+  holds the same). The units at `+0x5c` are its buildings, by tag.
+* **Moons** keep each region's terrain and ecosystem only
+  (`0x607760`).
+* **A system's planets** in the players section are named by orbit.
 
 ## An empire's main figures
 
