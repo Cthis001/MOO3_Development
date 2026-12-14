@@ -310,6 +310,17 @@ impl GameState {
             crate::diplomacy::establish(&mut state.diplomacy, &races.diplomacy, pb, pa, 1);
         }
         crate::original::relations(&small.relations, &|s| e.of_slot(s), &mut state.diplomacy);
+        // The intelligence budget (budget item 8), which the office spends.
+        // No sample save has spies yet, so they are not read.
+        for (i, &slot) in e.slots.iter().enumerate() {
+            let item = players
+                .iter()
+                .find(|p| p.slot == slot)
+                .map_or(0, |p| i64::from(p.empire.budget_items[8]));
+            if item != 0 {
+                state.spies.office_mut(EmpireId(i as u32)).budget = item;
+            }
+        }
         state.snapshot_power();
         state.open_turn();
         state.draws = moo3_core::rng::draws().wrapping_sub(first_draw);
