@@ -60,6 +60,8 @@ fn region(r: &gam::Region) -> Region {
         buildings: r.units.iter().map(|u| tag(u.tag)).collect(),
         area_buildings,
         labourers: Default::default(),
+        // Region `+0x40`.
+        infrastructure: fixed(r.field_38[1]),
     }
 }
 
@@ -110,6 +112,7 @@ fn moon(m: &gam::Moon) -> Body {
             buildings: Vec::new(),
             area_buildings: Default::default(),
             labourers: Default::default(),
+            infrastructure: Fixed::ONE,
         })
         .collect();
     body(&m.body, regions)

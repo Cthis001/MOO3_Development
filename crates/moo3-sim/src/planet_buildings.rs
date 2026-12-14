@@ -742,6 +742,7 @@ mod tests {
             buildings: Vec::new(),
             area_buildings: Default::default(),
             labourers: Default::default(),
+            infrastructure: Fixed::ONE,
         }
     }
 

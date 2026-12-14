@@ -104,8 +104,13 @@ kind of object in a new save gets that object added.
    by itself (`AntarX05` gives +2 farm and mine capacity), which only an
    artifact does in the original. Fixed. The capitals' output is now
    steady but below the original's (one computer's farms, mines and
-   factories make 16, 15 and 51 against the original's 21, 24 and 73),
-   which is next.
+   factories make 16, 15 and 51 against the original's 21, 24 and 73).
+   Pass 122 ported what government areas do, which the port had left
+   out: each region's infrastructure (region `+0x40`, read from the
+   save) multiplies every area's efficiency, 1.13 on the person's
+   capital. The person's capital now makes 23, 32 and 83 of farm, mine
+   and factory output against the original's 20, 29 and 96, and 21
+   research against 26; that gap is next.
 
    Saves in the port are replays: the start and each turn's orders. A
    game loaded from the original has no such start. Building the state

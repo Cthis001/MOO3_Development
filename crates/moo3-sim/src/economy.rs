@@ -281,7 +281,8 @@ pub struct Species {
 /// ported yet.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Conditions {
-    /// Region `+0x40` (region slot 10), reset to 1 each turn (`0x6c0000`).
+    /// Region slot 10: the region's infrastructure (region `+0x40`,
+    /// [`crate::system::Region::infrastructure`]).
     pub region_factor: Fixed,
     /// Region slot 47 (`0x6be9c0`): 1 minus a share from the colony's
     /// pollution; 1 with none.
@@ -365,7 +366,7 @@ pub struct Context<'a> {
 impl Context<'_> {
     /// The context for one economy area: its buildings' values come first
     /// on the list (`0x667cb0` asks them before the region).
-    fn for_area(&self, region: &Region, slot: usize) -> Option<Modifiers> {
+    pub(crate) fn for_area(&self, region: &Region, slot: usize) -> Option<Modifiers> {
         let b = region.area_buildings.get(slot)?;
         if b.is_empty() {
             return None;
@@ -457,7 +458,7 @@ pub fn area_capacity(cx: &Context<'_>, region: &Region, slot: usize, staffing: F
 
 /// `GravityPenalties` read as the original lays it out: the three
 /// `Efficiency` values, then the three `Maintenance` values; past that, 0.
-fn gravity_penalty(dea: &DeaTables, level: usize) -> Fixed {
+pub(crate) fn gravity_penalty(dea: &DeaTables, level: usize) -> Fixed {
     let p = &dea.gravity_penalties;
     match level {
         0..=2 => p[level][0],
@@ -584,7 +585,7 @@ pub fn potentials(cx: &Context<'_>, planet: &Planet, region: &Region) -> (Fixed,
 }
 
 /// The forced labourers working in a region's area.
-fn labourers(region: &Region, slot: usize) -> i64 {
+pub(crate) fn labourers(region: &Region, slot: usize) -> i64 {
     region
         .labourers
         .get(slot)
@@ -931,9 +932,14 @@ pub fn planet_ledger(cx: &Context<'_>, planet: &Planet) -> Ledger {
             cx.state_mods.get(usize::from(region.unrest_state)),
         ));
     }
-    let region_cx = |i: usize| match &region_mods[i] {
-        Some(m) => Context { mods: m, ..*cx },
-        None => *cx,
+    // Region slot 10 is the region's infrastructure (region `+0x40`).
+    let region_cx = |i: usize| Context {
+        mods: region_mods[i].as_ref().unwrap_or(cx.mods),
+        conditions: Conditions {
+            region_factor: planet.body.regions[i].infrastructure,
+            ..cx.conditions
+        },
+        ..*cx
     };
     for (i, region) in planet.body.regions.iter().enumerate() {
         l.add(&region_ledger(&region_cx(i), planet, region, s));

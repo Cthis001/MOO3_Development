@@ -86,6 +86,10 @@ pub struct GovernmentTables {
     /// share of an item's money lost on the way. Empty when the table is
     /// missing.
     pub transfer_loss: Vec<Fixed>,
+    /// `Governmod`, by row (`Centralizatoin`, `GovDEAUnrestReduction`,
+    /// `MilDEAUnrestReduction`), then government (`0x686b30`, which reads
+    /// row `column` for a government). Empty when the table is missing.
+    pub governmod: Vec<[Fixed; GOVERNMENTS]>,
 }
 
 impl GovernmentTables {
@@ -318,6 +322,20 @@ pub fn load(set: &RuleSet) -> Result<GovernmentTables> {
                     .map(|r| Fixed::parse_decimal(cell(r, 0)).unwrap_or(Fixed::ZERO))
                     .collect()
             }),
+        // Columns: Unicode, then the governments.
+        governmod: set
+            .sheet(FILE)
+            .and_then(|s| s.table("Governmod"))
+            .map_or_else(Vec::new, |t| {
+                t.rows
+                    .iter()
+                    .map(|r| {
+                        std::array::from_fn(|g| {
+                            Fixed::parse_decimal(cell(r, g + 1)).unwrap_or(Fixed::ZERO)
+                        })
+                    })
+                    .collect()
+            }),
         government_change: set
             .sheet(FILE)
             .and_then(|s| s.table("GovChange"))
@@ -398,6 +416,7 @@ mod tests {
             difficulty: Vec::new(),
             government_change: Vec::new(),
             transfer_loss: Vec::new(),
+            governmod: Vec::new(),
         };
         assert_eq!(t.tax_adjustment(0), 3);
         assert_eq!(t.tax_adjustment(5), 1);

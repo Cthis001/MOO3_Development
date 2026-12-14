@@ -70,6 +70,10 @@ pub struct Region {
     /// Forced labourers in each economy area, by area slot (area `+0x20`).
     /// See [`crate::labour`].
     pub labourers: [Vec<crate::labour::Labourer>; 3],
+    /// Infrastructure (region `+0x40`, region slot 10), which multiplies
+    /// the efficiency of every area here. Set each turn before the
+    /// economy (see [`crate::gov_areas`]); 1 in a new region.
+    pub infrastructure: Fixed,
 }
 
 /// Physical properties shared by planets and moons.
@@ -295,6 +299,7 @@ fn roll_regions(sheet: &StarSheet, rng: &mut GameRng, body: &mut Body) {
                 buildings: Vec::new(),
                 area_buildings: Default::default(),
                 labourers: Default::default(),
+                infrastructure: Fixed::ONE,
             }
         })
         .collect();
@@ -531,6 +536,7 @@ impl StableHash for Region {
         for l in &self.labourers {
             crate::labour::hash(h, l);
         }
+        h.value(&self.infrastructure);
     }
 }
 
@@ -670,6 +676,7 @@ impl Planet {
                         buildings: Vec::new(),
                         area_buildings,
                         labourers: Default::default(),
+                        infrastructure: Fixed::ONE,
                     }
                 })
                 .collect(),
@@ -706,6 +713,7 @@ impl Planet {
                         buildings: Vec::new(),
                         area_buildings: Default::default(),
                         labourers: Default::default(),
+                        infrastructure: Fixed::ONE,
                     })
                     .collect(),
             };

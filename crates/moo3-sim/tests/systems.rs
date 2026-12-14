@@ -133,7 +133,8 @@ fn golden_systems() {
     assert_eq!(h, GOLDEN, "generation changed: {h:#x}");
 }
 
-const GOLDEN: u64 = 0x6651_e365_0111_4093;
+// The hash takes in each region's infrastructure (pass 122).
+const GOLDEN: u64 = 0x0882_d492_4b7d_f7cf;
 
 /// On the shipped tables, when `MOO3_INSTALL_DIR` points at an install:
 /// every roll lands on a table entry and the spread looks like the game's.
@@ -5345,4 +5346,47 @@ fn a_person_pays_the_grants_to_planets() {
     paying.advance_turn();
     // Pass 121: the autosaves show item 0 paid in full by a person too.
     assert_eq!(s.empires[1].treasury - paying.empires[1].treasury, 500);
+}
+
+#[test]
+fn government_areas_raise_their_planets_infrastructure() {
+    use moo3_sim::economy::AreaKind;
+    let mut s = two_races();
+    // Put a government area with the imperial seat on the first owned
+    // planet.
+    let (star, index) = s
+        .galaxy
+        .systems
+        .iter()
+        .enumerate()
+        .find_map(|(i, y)| {
+            let y = y.as_ref()?;
+            let j = y.planets.iter().position(|p| p.owner.is_some())?;
+            Some((i, j))
+        })
+        .unwrap();
+    let planet =
+        |s: &moo3_sim::GameState| s.galaxy.systems[star].as_ref().unwrap().planets[index].clone();
+    {
+        let p = &mut s.galaxy.systems[star].as_mut().unwrap().planets[index];
+        let r = &mut p.body.regions[0];
+        r.areas.0[1] = Some(AreaKind::Government);
+        r.area_buildings[1].push(moo3_sim::planet_buildings::IMPERIAL_SEAT);
+    }
+    assert!(planet(&s)
+        .body
+        .regions
+        .iter()
+        .all(|r| r.infrastructure == Fixed::ONE));
+    s.advance_turn();
+    // Pass 122: the government area's slot 5 pushes `Infrastr` onto its
+    // planet and its system, which every region of the planet reads.
+    let after: Vec<Fixed> = planet(&s)
+        .body
+        .regions
+        .iter()
+        .map(|r| r.infrastructure)
+        .collect();
+    assert!(after.iter().all(|x| *x > Fixed::ONE), "{after:?}");
+    assert!(after.windows(2).all(|w| w[0] == w[1]));
 }
