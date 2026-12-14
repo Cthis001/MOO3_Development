@@ -432,11 +432,9 @@ impl GameState {
         self.empires.get_mut(id.0 as usize).filter(|e| e.id == id)
     }
 
-    /// A person's turn opens (`0x4ac4b0`): their own AI player runs, and
-    /// in a game with one person its finance adviser sets the budget
-    /// (see [`crate::finance_ai`]). With more people the original keeps
-    /// what the ministries asked for, and they ask for nothing in the port,
-    /// so it is left alone.
+    /// A person's turn opens (`0x4ac4b0`): their own AI player runs
+    /// ([`ai::advisers`]) and its orders are carried out at once, before
+    /// the person gives any.
     fn open_turn(&mut self) {
         let people: Vec<EmpireId> = self
             .empires
@@ -444,12 +442,9 @@ impl GameState {
             .filter(|e| e.alive && e.controller == Controller::Human)
             .map(|e| e.id)
             .collect();
-        if people.len() != 1 {
-            return;
-        }
         for id in people {
-            for c in crate::finance_ai::orders(self, id, false) {
-                // The adviser's orders are checked like a person's; one
+            for c in ai::advisers(self, id) {
+                // The advisers' orders are checked like a person's; one
                 // that does not fit is dropped.
                 let _ = self.apply(Issuer::Empire(id), &c);
             }

@@ -392,7 +392,9 @@ type (`0x1c8`, `0x1cc`). Each sector then counts its deployed ships
 (`0x200`: `+0x4b8`, `+0x518`; troops `0x1d0`: `+0x3d0`, `+0x458`).
 
 **How many.** Every colony with fewer than three items in that queue
-(in multiplayer type 2 only those with slot `0x3c4` and not `0x478`)
+(for a person only those with slot `0x3c4` set and `0x478`, the ship
+queue's `+0x18` byte, clear; nothing found sets that byte, so every
+colony)
 asks for the difference, after a local-defence step (`0x629fd0`, below).
 On turn 1 of a single-player game the capital also gets colony ships
 (design `0x62b400(8, 2)`) until its queue holds two.
@@ -879,7 +881,8 @@ orders 58 and 57 with their last argument 1 are) and then the split
 (`SplitResearch`, order 93). The empire's research turn spends along that
 split. Not ported: the goal (it needs the other ministries' requests, so
 a computer empire has none), order 19, the slider curves (`0x6552c0`, not
-read by the sliders), and the advisers' orders for a person.
+read by the sliders). A person's advisers: "A person's own AI player",
+below.
 
 After the research ministry each owned planet's governor runs, by star
 then orbit, for economy areas only (`crates/moo3-sim/src/governor.rs`,
@@ -1139,9 +1142,13 @@ So a computer empire keeps its starting government.
 `0x61e6d0`, from `tAIEmpire` slot 9 after the war footing, sets the
 empire's ten budget items. It runs for computer empires with the rest
 of their AI, and for the local person when their turn opens (`0x4ac4b0`;
-in a game with one person its orders are carried out at once), so the
-sliders a player finds on the budget tab are the adviser's. Player type
-2 is the local person, 3 a computer.
+in a game with one person its orders are carried out at once). For a
+person it plans only on turn 1 (the game's turn counter, `[0x9d8d94] +
+0xa`, is 1; making a game sets it): from turn 2 on it stops before
+planning and `0x61e5a0` sends items 4 to 9 as they stand and the
+person's own shares of items 0 to 3 (empire `+0xe0`), which changes
+nothing. So the sliders a player finds on turn 1 are the adviser's, and
+after that their own. Player type 2 is the local person, 3 a computer.
 
 **What it can spend.** `A` = empire slot `0x440`: `min(taxes (+0x30), 2
 x gross product (+0x34) + treasury) + treasury` (slots `0x444`,
@@ -1217,9 +1224,44 @@ the pinned bands and sends them, so items 0 to 3 go to 0 when nothing is
 pinned. The port leaves a multiplayer person's budget alone.
 
 The port: `moo3_sim::finance_ai`. Computer empires order it after the
-war footing; a person's runs when each turn opens, and once when the
-game is made. The port sends item 8 as the intelligence budget, its only
+war footing; a person's runs when turn 1 opens (with their other
+advisers, below). The port sends item 8 as the intelligence budget, its only
 one of items 4 to 9.
+
+## A person's own AI player (pass 111)
+
+When a person's turn opens, `0x4ac4b0` runs their AI player
+(`0x654780`) as a computer empire's is run, and the game's player-type
+checks decide what of it does anything. Every check on the type in the
+AI code (`0x61b000` to `0x660000`), with 2 a person and 3 a computer:
+
+| Where | What it gates |
+|---|---|
+| `0x654780` | type 3 only: more ships (`0x653f90`), the ship orders (`0x654120`), the foreign office's senate step (`0x6202b0`) and, for slot 0, `0x638630` |
+| `tAIEmpire` slot 9 (`0x61e230`) | type 3 only: `0x61e300`; the finance adviser runs for both (above) |
+| `0x6378a0`, `0x6378f0` | new designs: type 2 skips them |
+| `tAIMilitary` slots 9 and 10 (`0x6242e0`, `0x624380`), `0x628ad0` | a person's military makes no ship, deployment or ground troop requests; its build step (`0x6297a0`) runs for both; on turn 1 `0x6383b0` runs for a person |
+| `0x626900`, `0x6274c0` | colonisation and new colony task forces: for a person only when the option at `[0x9d9148] + 0x48` is set |
+| `0x6297a0` | the military's build step: for a person only colonies with planet slot `0x3c4` set and `0x478` (the ship queue's `+0x18` byte, colony `+0x30`) clear |
+| `0x630d20` | a person's sector values count like the local player's |
+| `tAISectorAdmiral` slot 9, `0x659eb0`, `0x65b200` | a person's sector admirals give no orders unless the option at `+0x48` is set |
+| `0x644c70` | the planet governor's scoring: an extra step for type 3 only |
+| `0x64f240` | the planet-defence value: type 3 only |
+| `0x6585a0` | research sliders (orders 58, 57): a person's only on turn 1; the split (order 93) every turn |
+| `tAISystem` slot 18 (`0x65ca10`) | type 3: the system's planets are first marked (`0x240`, `0x234`); every planet's governor (`tAIPlanet` slot 18) then runs for either type |
+
+So for a person, each turn, the planet governors fill every planet's
+improvement and planetary queues (planet `+0x178`, which gates scrapping
+and the second queue, is set when a planet is made and only reloaded
+after that), the military's build step fills every ship queue to three
+items, and the research ministry orders the split; on turn 1 the finance
+adviser and the research ministry also set the sliders. The player then
+changes what they like; their orders come after.
+
+The port: `moo3_sim::ai::advisers`, run for each person when a turn
+opens (and once when the game is made), in the order research,
+governors, finance, ships. Not ported: the military's turn-1 step for a
+person (`0x6383b0`) and the option at `+0x48`.
 
 ## Making a game (pass 110)
 

@@ -1,7 +1,8 @@
 //! The finance adviser (`0x61e6d0`, from `tAIEmpire` slot 9): it sets the
-//! empire's ten budget items each turn. Computer empires run it with their
-//! AI; a person's runs when their turn opens (`0x4ac4b0`), so the budget
-//! sliders a player finds at the start of a turn are the adviser's. See
+//! empire's ten budget items. Computer empires run it each turn with their
+//! AI. A person's runs when their turn opens (`0x4ac4b0`): on turn 1 it
+//! sets the sliders; after that it sends the person's own sliders back
+//! unchanged. See
 //! `docs/reverse-engineering/ai.md`, "The finance adviser".
 //!
 //! Not ported: the ministries' requests that pin an item in a band (the
@@ -279,6 +280,13 @@ pub fn orders(state: &GameState, empire: EmpireId, computer: bool) -> Vec<Comman
     let Some(i) = input(state, empire, computer) else {
         return Vec::new();
     };
+    // A person after turn 1: `0x61e6d0` stops before planning, and
+    // `0x61e5a0` sends items 4 to 9 as they stand (item 8 is the
+    // intelligence office's own budget) and the person's own shares of
+    // items 0 to 3 (empire `+0xe0`). Nothing changes, so nothing is sent.
+    if !computer && state.turn > 0 {
+        return Vec::new();
+    }
     let items = plan(&i);
     let mut out = vec![Command::IntelligenceBudget {
         amount: u32::try_from(items[INTELLIGENCE].max(0)).unwrap_or(u32::MAX),

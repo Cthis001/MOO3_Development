@@ -1501,7 +1501,8 @@ fn a_planet_builds_ordered_ships() {
 }
 
 /// Real tables: a homeworld recruits infantry through its ground unit
-/// queue; the units join the empire's pool, ready to form forces.
+/// queue; the units join the empire's pool, ready to form forces. (The
+/// person's governor queues ships and troops of its own as well.)
 #[test]
 fn real_recruits_join_the_pool() {
     use moo3_sim::ground::unit;
@@ -1550,38 +1551,29 @@ fn real_recruits_join_the_pool() {
     let report = s.advance(&[b]);
     let bad: Vec<_> = report.rejected.iter().map(|r| r.command).collect();
     assert_eq!(bad, [Some(1), Some(2), Some(3)], "{:?}", report.rejected);
-    let queue = |s: &GameState| {
-        s.galaxy.systems[home.0 as usize]
-            .as_ref()
-            .unwrap()
-            .planets
+    let infantry = |s: &GameState| {
+        s.empires[1]
+            .troop_pool
             .iter()
-            .find(|p| p.orbit == orbit)
-            .unwrap()
-            .ship_queue
-            .iter()
-            .filter(|i| i.troop)
-            .cloned()
-            .collect::<Vec<_>>()
+            .flatten()
+            .filter(|u| u.rows.kind == unit::INFANTRY && u.rows.level == 0)
+            .count()
     };
+    let start = infantry(&s);
     for _ in 0..30 {
-        if queue(&s).is_empty() {
+        if infantry(&s) >= start + 3 {
             break;
         }
         s.advance_turn();
     }
-    assert!(queue(&s).is_empty(), "the queue never finished");
-    let pool: Vec<_> = s.empires[1].troop_pool.iter().flatten().collect();
-    assert_eq!(pool.len(), 3);
-    assert!(pool
-        .iter()
-        .all(|u| u.rows.kind == unit::INFANTRY && u.rows.level == 0 && u.regroup == 0));
+    assert!(infantry(&s) >= start + 3, "the order never finished");
 }
 
 /// Real tables: a homeworld builds economy areas through its
 /// improvement queue; each lands in a region with room, and areas of a
 /// kind that cannot go anywhere (spaceports, before the technology) are
-/// lost.
+/// lost. (The person's planet governor adds its own areas to the queue
+/// too.)
 #[test]
 fn real_areas_are_built_into_regions() {
     use moo3_sim::economy::AreaKind;
@@ -1651,20 +1643,18 @@ fn real_areas_are_built_into_regions() {
     let bad: Vec<_> = report.rejected.iter().map(|r| r.command).collect();
     assert_eq!(bad, [Some(2), Some(3)], "{:?}", report.rejected);
     let queue = planet(&s).improvement_queue;
-    assert_eq!(queue.len(), 2);
-    assert_eq!(queue[0].min_turns, 2);
-    assert_eq!(queue[1].cost, 0);
+    let code = |k: AreaKind| u16::from(k.code());
+    let mine = queue
+        .iter()
+        .position(|i| i.building.is_none() && i.design == code(AreaKind::Spaceport))
+        .expect("the spaceport is queued");
+    assert_eq!(queue[mine].cost, 0);
+    assert!(mine > 0 && queue[mine - 1].design == code(AreaKind::Research));
+    assert_eq!(queue[mine - 1].min_turns, 2);
     for _ in 0..40 {
-        if planet(&s).improvement_queue.is_empty() {
-            break;
-        }
         s.advance_turn();
     }
-    assert!(
-        planet(&s).improvement_queue.is_empty(),
-        "the queue never finished"
-    );
-    assert_eq!(count(&s, AreaKind::Research), research + 1);
+    assert!(count(&s, AreaKind::Research) > research);
     assert_eq!(count(&s, AreaKind::Spaceport), 0);
 }
 

@@ -3019,6 +3019,11 @@ mod tests {
         assert!(build_queue_content(&state, Some(EmpireId(2)), home, orbit, None, &[]).is_none());
         assert_eq!(build_order(home, orbit, None), None);
         let order = build_order(home, orbit, Some(pick)).unwrap();
+        // The list shows three lines; the player's governor has already
+        // queued some.
+        state.galaxy.systems[home].as_mut().unwrap().planets[row]
+            .ship_queue
+            .clear();
         let c = build_queue_content(
             &state,
             Some(me),
@@ -3037,19 +3042,21 @@ mod tests {
             .unwrap();
         let recruit = build_order(home, orbit, Some(troop)).unwrap();
         assert!(matches!(recruit, Command::RecruitTroops { count: 1, .. }));
-        let before = state.galaxy.systems[home].as_ref().unwrap().planets[row]
-            .ship_queue
-            .len();
+        let troops = |state: &moo3_sim::GameState| {
+            state.galaxy.systems[home].as_ref().unwrap().planets[row]
+                .ship_queue
+                .iter()
+                .filter(|i| i.troop)
+                .count()
+        };
+        let before = troops(&state);
         let r = state.advance(&[moo3_sim::CommandBuffer {
             issuer: moo3_sim::Issuer::Empire(me),
             turn: state.turn,
             commands: vec![order, recruit],
         }]);
         assert!(r.rejected.is_empty(), "{:?}", r.rejected);
-        let after = state.galaxy.systems[home].as_ref().unwrap().planets[row]
-            .ship_queue
-            .len();
-        assert_eq!(after, before + 2);
+        assert!(troops(&state) > before);
         let c = build_queue_content(&state, Some(me), home, orbit, None, &[]).unwrap();
         assert!(!c.view.texts["BldItem0"].is_empty());
     }
