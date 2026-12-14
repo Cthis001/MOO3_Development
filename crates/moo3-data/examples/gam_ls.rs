@@ -47,4 +47,23 @@ fn main() {
             Err(e) => println!("{e}"),
         }
     }
+    match save.small_sections(&path) {
+        Ok(s) => {
+            println!(
+                "turn {}, {} species, {} power ratings, {} relations, {} laws, {} events, {} report lines",
+                s.game.turn,
+                s.species.len(),
+                s.power.entries.len(),
+                s.relations.len(),
+                s.senate.laws.iter().flatten().count(),
+                s.events.events.len(),
+                s.sit_rep.items.len()
+            );
+            for e in &s.events.events {
+                let names: Vec<&str> = e.effects.iter().map(|f| f.name.as_str()).collect();
+                println!("  event: {}", names.join(", "));
+            }
+        }
+        Err(e) => println!("the small sections: {e}"),
+    }
 }

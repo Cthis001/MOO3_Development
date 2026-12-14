@@ -70,6 +70,50 @@ turn: 1 in a turn 1 save), six integers `+0xc` to `+0x20` (the last
 three are the game's random seeds), a fixed-point number and three
 bytes.
 
+## The small sections (pass 113)
+
+Each reads to its section's last byte in all eight samples.
+`moo3_data::gam::small` has the readers, each named after the
+original's. In outline:
+
+* **Leaders** (`0x68e5b0`). A letter, then the class's reader (slot
+  34): `F` `tLeaderFB`, `L` `tLeaderMain` (five names), `E`
+  `tLeaderEntourage`. Any other byte is no leader. Each starts with
+  `0x606dc0`: a version byte, a byte, 2 bytes, 4 bytes and a byte.
+* **Modifiers** (`0x4181b0`). An 8-byte tag, a fixed-point value, an
+  operator byte, then 8 more bytes. Lists of them have a byte count.
+* **Species** (`0x6cbbf0`). A 2-byte id before each species, and -1
+  after the last one.
+* **Power ratings** (`tPowerGraph`). One `tPowerGraphEntry` a turn,
+  each holding six arrays by empire slot. Then a list of the empires:
+  name, slot, race and four numbers.
+* **Foreign relations** (`0x5beae0`). One relation for each pair of
+  empires, keyed by the two slots in 2 bytes.
+  * Each relation holds the messages under way and two stances
+    (`0x5d0ca0`), one for each side.
+  * A stance has 16 attitudes, a leader and two lists of messages.
+  * The writer always writes the leader, and a new relation's reader
+    reads it: the reader skips it only when the object has no such
+    part, and a new one has one.
+  * A message (`0x5b5a10`) is a kind (1 to 33), then the class's
+    reader (slot 25), around the base `0x5d6d00`. The base can hold a
+    counter-offer of three exchange items (`0x5b92a0`: `ff` for none,
+    else a kind, 0 to 5).
+* **The senate** (`0x608cc0`). The members, then laws and bills. Each
+  is a letter for its class (`0x5c4770`), then `0x6086c0` with each
+  empire's vote. `M` and `p` have four bytes more.
+* **Random events** (`0x6bb230`). Each event lists its effects
+  (`0x67ea40`).
+  * An effect is an 8-byte class tag, looked up in the table at
+    `0x9274d8` (`EvEmpMod`, `EvPltMod`, `EvLdrMod` and so on), then
+    the class's reader (slot 2).
+  * Each class's reader starts with `tEventSpyEffect` (`0x5f4830`),
+    which holds the event's name.
+* **No-sync** (`0x4aca00`). Each of the 32 empire slots' notes
+  (`0x617e40`), then a byte for each player (`0x4aed60`).
+* **The situation report** (`0x588430`). Each line's kind, its four
+  texts and a byte.
+
 ## An empire's main figures
 
 `0x60d370` reads, after its version byte and the modifier part: a

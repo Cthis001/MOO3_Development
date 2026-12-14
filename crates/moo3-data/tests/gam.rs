@@ -29,3 +29,52 @@ fn a_real_save_reads() {
         );
     }
 }
+
+/// Every `.gam` under the install's `SaveGameFiles` (none ship with the
+/// game, so this runs only where someone has saved).
+fn install_saves() -> Vec<std::path::PathBuf> {
+    let Some(dir) = std::env::var_os("MOO3_INSTALL_DIR") else {
+        return Vec::new();
+    };
+    let mut out = Vec::new();
+    let mut dirs = vec![std::path::Path::new(&dir).join("SaveGameFiles")];
+    while let Some(d) = dirs.pop() {
+        let Ok(entries) = std::fs::read_dir(&d) else {
+            continue;
+        };
+        for e in entries.flatten() {
+            let p = e.path();
+            if p.is_dir() {
+                dirs.push(p);
+            } else if p.extension().is_some_and(|x| x.eq_ignore_ascii_case("gam")) {
+                out.push(p);
+            }
+        }
+    }
+    out.sort();
+    out
+}
+
+#[test]
+fn every_small_section_of_the_installs_saves_reads_exactly() {
+    let saves = install_saves();
+    if saves.is_empty() {
+        eprintln!("skipped: no .gam files in the install's SaveGameFiles");
+        return;
+    }
+    for path in &saves {
+        let data = std::fs::read(path).unwrap();
+        let file = path.to_string_lossy();
+        let save = Save::parse(&file, &data).unwrap();
+        let header = save.header(&file).unwrap();
+        let s = save.small_sections(&file).unwrap_or_else(|e| panic!("{e}"));
+        assert!(s.game.turn >= 1, "{file}");
+        assert!(!s.species.is_empty());
+        // The power graph lists the New Orions and every player.
+        assert_eq!(s.power.empires.len(), header.players.len() + 1, "{file}");
+        // A relation for every pair of empires that have met is at least
+        // the New Orions' with each player.
+        assert!(s.relations.len() >= header.players.len(), "{file}");
+        assert_eq!(s.no_sync.notes.len(), 32);
+    }
+}
