@@ -359,9 +359,54 @@ pub fn empires(
                     region.population = fixed(gr.field_10);
                 }
             }
+            if let Some(c) = &gp.colony {
+                colony(planet, c);
+            }
         }
     }
     out
+}
+
+/// A colony's own figures (`0x60a0c0`): its tax rate (`+0x80`), money
+/// (`+0x88`), spending shares (`+0x90`), research points bought
+/// (`+0x1d0`), buildings (`+0xb8`) and its three queues (`+0x18`
+/// military, `+0x34` planetary, `+0x50` improvements).
+///
+/// A queue entry (`0x5d01b0`, read 8 bytes into the entry) is an id (the
+/// high half its type, 1 for a ship design, the low half the design's
+/// index), the cost (`+0x10`), least turns (`+0x14`), turns so far
+/// (`+0x18`), and the count (high half) and points put in (low half) at
+/// `+0x1c`. Only ship entries are read yet; others are left out.
+fn colony(planet: &mut Planet, c: &gam::Colony) {
+    planet.tax_rate = fixed(c.field_80);
+    planet.budget.balance = i64::from(c.field_88[0] as i32);
+    for (share, &v) in planet.budget.shares.iter_mut().zip(&c.field_90) {
+        *share = v;
+    }
+    planet.budget.research_points = i64::from(c.field_1b0[8]);
+    planet.buildings = c.units.iter().map(|u| tag(u.tag)).collect();
+    let queue = |m: &gam::Market| -> Vec<crate::shipyard::BuildItem> {
+        m.entries
+            .iter()
+            .filter(|e| e.tag >> 32 == 1)
+            .map(|e| {
+                let n = e.numbers;
+                crate::shipyard::BuildItem {
+                    design: (e.tag & 0xffff) as u16,
+                    count: ((n[3] >> 16) as u8).clamp(1, 10),
+                    cost: i64::from(n[0]),
+                    min_turns: i64::from(n[1]),
+                    turns: i64::from(n[2]),
+                    progress: i64::from(n[3] & 0xffff),
+                    building: None,
+                    troop: false,
+                }
+            })
+            .collect()
+    };
+    planet.ship_queue = queue(&c.markets[0]);
+    planet.planet_queue = queue(&c.markets[1]);
+    planet.improvement_queue = queue(&c.markets[2]);
 }
 
 /// Every empire's designs, ships and task forces.

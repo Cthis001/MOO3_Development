@@ -129,6 +129,36 @@ fn the_map_comes_from_the_save() {
             assert!(x.budget_shares.iter().all(|&s| s <= 1000));
             assert!(usize::from(x.government) < moo3_sim::government::NAMES.len());
         }
+        // Colonies' own figures: tax rates are shares, the queues name
+        // their owner's designs.
+        let mut colonies = 0;
+        for p in map.systems.iter().flatten().flat_map(|y| &y.planets) {
+            let Some(owner) = p.owner else { continue };
+            assert!(p.tax_rate >= moo3_core::Fixed::ZERO && p.tax_rate <= moo3_core::Fixed::ONE);
+            assert!(p.budget.shares.iter().all(|&v| v <= 1000));
+            colonies += usize::from(!p.buildings.is_empty());
+            let designs = players
+                .iter()
+                .find(|x| e.of_slot(x.slot) == Some(owner))
+                .unwrap()
+                .empire
+                .designs
+                .items
+                .len();
+            for q in p
+                .ship_queue
+                .iter()
+                .chain(&p.planet_queue)
+                .chain(&p.improvement_queue)
+            {
+                assert!(
+                    usize::from(q.design) < designs && (1..=10).contains(&q.count),
+                    "{file}"
+                );
+                assert!(q.progress >= 0 && q.cost >= 0, "{file}");
+            }
+        }
+        assert!(colonies > 0, "{file}");
         // Designs, ships and task forces.
         let fleets = moo3_sim::original::fleets(&players, &mut e, &weapons).unwrap();
         let slots: usize = players
