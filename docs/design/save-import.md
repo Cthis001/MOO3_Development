@@ -57,8 +57,13 @@ kind of object in a new save gets that object added.
      links and wormholes; each star's planets and moons with their
      bodies and regions (terrain, ecosystem, unrest, buildings and
      economic areas). `original::galaxy` builds it.
-   * **5b, the empires.** Each empire's race, treasury, taxes and
-     budget, and which planets it holds with their populations.
+   * **5b, the empires** (done). The New Orions and every player, in
+     slot order: name, flag, colour, race, whether a person plays it,
+     capital, government, treasury, taxes, budget, research points, war
+     footing, spending policy and oppression; which planets each holds,
+     with its people in each region. `original::empires` builds them.
+     The guardian (slot 32) is left out: the port has no such empire.
+     Colonies' own figures (tax rate, queues) come with 5d.
    * **5c, ships.** Designs, task forces and where they are.
    * **5d, the rest.** Research, relations, the senate, leaders and
      spies, as far as the port has them; then a `GameState` that plays

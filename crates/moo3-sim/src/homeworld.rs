@@ -128,6 +128,27 @@ impl RaceRules {
         }
     }
 
+    /// The race choice for a species family and its race number (as the
+    /// original's race tags give them, `RACE7002` being species 7, race
+    /// 2), or [`crate::empire::ELDER_RACE`] for the New Orions'.
+    pub fn choice_for(&self, species: i64, race: i64) -> Option<u8> {
+        if species == crate::empire::ELDER_SPECIES && race == 0 {
+            return Some(crate::empire::ELDER_RACE);
+        }
+        let r = self
+            .races
+            .iter()
+            .find(|r| r.species == species && r.race == race)?;
+        let group = r.ui_species?;
+        let nth = self
+            .races
+            .iter()
+            .filter(|x| x.ui_species == Some(group))
+            .position(|x| std::ptr::eq(x, r))?;
+        let choice = i64::from(crate::empire::SPECIES_GROUPS) * nth as i64 + group;
+        u8::try_from(choice).ok()
+    }
+
     /// The race of a race choice ([`crate::empire::race_choice`]), or the
     /// New Orions' for [`crate::empire::ELDER_RACE`].
     pub fn race(&self, choice: u8) -> Option<RaceInfo<'_>> {

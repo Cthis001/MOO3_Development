@@ -36,6 +36,9 @@ fn the_map_comes_from_the_save() {
         eprintln!("skipped: no .gam files in the install's SaveGameFiles");
         return;
     }
+    let install = moo3_data::install::Install::from_env().unwrap().unwrap();
+    let rules = install.rules().unwrap().game_rules().unwrap();
+    let races = moo3_sim::RaceRules::new(&rules, 2);
     for path in &saves {
         let data = std::fs::read(path).unwrap();
         let file = path.to_string_lossy();
@@ -84,6 +87,45 @@ fn the_map_comes_from_the_save() {
                 assert!(p.body.minerals <= 4 && p.body.gravity <= 4 && p.body.biodiversity <= 4);
                 assert!((10..=120).contains(&p.body.atmosphere), "{file}");
             }
+        }
+        let small = save.small_sections(&file).unwrap();
+        let header = save.header(&file).unwrap();
+        let mut map = m.clone();
+        let e = moo3_sim::original::empires(&header, &small.master, &players, &g, &races, &mut map);
+        // The New Orions, then every player.
+        assert_eq!(e.empires.len(), header.players.len() + 1, "{file}");
+        assert_eq!(e.slots[0], 0);
+        assert_eq!(e.empires[0].race, moo3_sim::empire::ELDER_RACE);
+        let humans = e
+            .empires
+            .iter()
+            .filter(|x| x.controller == moo3_sim::Controller::Human)
+            .count();
+        assert_eq!(humans, 1, "{file}");
+        for x in &e.empires[1..] {
+            // Every player's race is one of the playable races.
+            assert!(races.race(x.race).is_some(), "{file}: {}", x.name);
+            let home = x.home.unwrap();
+            let held: Vec<_> = map.systems[home.0 as usize]
+                .as_ref()
+                .unwrap()
+                .planets
+                .iter()
+                .filter(|p| p.owner == Some(x.id))
+                .collect();
+            // The capital is a planet it holds, with people on it.
+            let capital = held.iter().find(|p| Some(p.orbit) == x.capital).unwrap();
+            assert!(
+                capital
+                    .body
+                    .regions
+                    .iter()
+                    .any(|r| r.population > moo3_core::Fixed::ZERO),
+                "{file}: {}",
+                x.name
+            );
+            assert!(x.budget_shares.iter().all(|&s| s <= 1000));
+            assert!(usize::from(x.government) < moo3_sim::government::NAMES.len());
         }
         // Each planet an empire's system names by orbit is on the map.
         for player in &players {

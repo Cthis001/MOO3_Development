@@ -271,6 +271,29 @@ These are the fields it reads, by where the original keeps them:
   (`0x607760`).
 * **A system's planets** in the players section are named by orbit.
 
+## What an empire's fields mean (pass 118)
+
+The port reads these from the empire record (`0x5f2250`), by where the
+original keeps them; the offsets match what the port already knew:
+
+* `+0x84` the capital, as a reference (`0x692190`): the star in the
+  second byte, the orbit in the third;
+* `+0x8c` bankrupt, `+0x90` the government, `+0x94` the turns since it
+  changed, `+0x98` whether that moved to another series;
+* `+0x9c` the treasury, `+0xa0`, `+0xa8` and `+0xb0` the empire's,
+  systems' and planets' tax rates;
+* `+0xb8` the ten budget items' costs and `+0xe0` their shares in
+  thousandths (the port has the first four);
+* `+0x110` research points, `+0x14c` the war footing, `+0x150` the
+  spending policy, `+0x200` and `+0x204` oppression and slave
+  oppression.
+
+The player record before it (`0x60c970`) holds the colour (`+0x1a`) and
+flag (`+0x1c`). The header's race tag `RACE7002` is species 7, race 2.
+The host's data (`MASTERSV`) lists slots 1 to 50 with a flag set for
+each slot a person plays. In the samples the person is slot 1 and the
+computer players are slots 24 to 31.
+
 ## An empire's main figures
 
 `0x60d370` reads, after its version byte and the modifier part: a
