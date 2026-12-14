@@ -167,10 +167,11 @@ All are `capacity × efficiency`, added to the ledger:
 - **Mineral level** (region slot 6, `0x6694d0`): planet minerals plus
   `MineralTerrainMod[species][terrain]`, 0 to 5; for a species past 20,
   the planet's minerals alone.
-- **Region slot 10** is region `+0x40`, set to 1 each turn (`0x6c0000`).
-  **Region slot 47** is 1 minus a share of the colony's pollution value;
-  **planet slot 136** is a value on the colony, 1 by default. The port
-  takes all three as 1 for now.
+- **Region slot 10** is region `+0x40`, the region's infrastructure
+  (pass 122, [`government-unrest-research.md`](government-unrest-research.md),
+  government areas). **Region slot 47** is 1 minus a share of the
+  colony's pollution value; **planet slot 136** is a value on the colony,
+  1 by default. The port takes those two as 1 for now.
 - **Unrest level** (region slot 2) is region `+0x1c`.
 - **Race food record** (`0x6cadb0`): `BioFood` and `MinFood` as shares.
 
@@ -594,8 +595,8 @@ AI's choices since pass 93).
 
 ## Still open
 
-- What changes region slot 10, region slot 47's pollution share and the
-  colony value of planet slot 136.
+- What changes region slot 47's pollution share and the colony value of
+  planet slot 136.
 - Planet `+0x38` (the sum of the children's slot 23), and the rest of the
   empire turn: slot 25 and how the treasury is spent. Tax rates are
   answered in

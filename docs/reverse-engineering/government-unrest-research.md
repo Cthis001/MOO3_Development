@@ -335,8 +335,78 @@ Imperial seat (if present):
 ```
 
 `tGovDEA` slot 5 does the same with `GovInfrastructure` and the
-`Infrastr` multiplier. The exact place where `GovDimRet[n]` and `eff` enter
-the first line is the least certain part of this section.
+`Infrastr` multiplier. Pass 122 reads both slots exactly; see below.
+
+### Government areas each turn (pass 122)
+
+Empire slot 47 (`0x678210`, step 4 of aging, before the empire's turn
+makes anything) runs every planet's slot 48 (`0x699bb0`), then every
+planet's slot 47 (`0x699cf0`). Planet slot 48 runs each region's slot 86
+(`0x6c0000`), which sets region `+0x40` to 1 and runs each area's slot 5.
+Planet slot 47, for an owned planet, runs each region's slot 85
+(`0x6c0040`): `0x6bd590`, then each area's slot 4. Each push goes onto a
+list (slot 200 of the planet, the system or the empire): a planet's
+lookups (planet slot 46, `0x6a1f20`) read its own list, then its
+system's, which read their parents'.
+
+**Infrastructure** (`0x6bd590`, region `+0x40`, which region slot 10
+returns and every area's efficiency multiplies by): region `+0x38` (1)
+plus the region's `Infrastr` adds, times its `Infrastr` multipliers. It is
+compared with `3 × +0x38` and the answer dropped, so nothing caps it.
+Saves keep it (the region's three fixed values after `+0x30` are `+0x38`,
+`+0x40` and `+0x48`); the person's capital in the samples holds 1.13 from
+turn to turn, a computer's 1.120 then 1.123.
+
+**Levels.** Slot 18 (`0x66b2a0`): `(BaseCapacity[Gov] + GovCap adds) x
+GovCap multipliers x staffing (+0x28)`, plus the forced labourers' bonus.
+Slot 44 (`0x66b3a0`): the same with `CorrCap` and without the staffing.
+Each is truncated, less one, capped at 4.
+
+**Slot 5** (`0x66b730`), with `eff` the area's efficiency (`0x669a70`:
+`BaseCapacity` row `Extra` with `GovEff`, times region slot 10 and the
+rest), `l` the slot 44 level (compared unsigned, so under 0 is 4) and
+`n` the planet's government areas (colony `+0x208`, counted by each
+area's slot 3 when the region rebuilds its list, cleared by planet slot
+49), at most 10:
+
+```
+planet:  Infrastr *= 1 + GovInfrastructure[l].Base x eff x GovDimRet[n]
+SystSeat: system Infrastr *= 1 + GovInfrastructure[l].System x eff
+ImpeSeat: system Infrastr *= 1 + (Sector + Empire) x eff,
+          and each planet of the system held by the owner
+          Infrastr *= 1 + GovInfrastructure[l].Empire x eff
+```
+
+The efficiency here reads region `+0x40` as it stands: the saves fit
+`x = (1 + 0.04x)(1 + 0.03x)(1 + 0.03x)(1 + 0.01x)` (1.13 for the person's
+capital), last turn's value, not the 1 that `0x6c0000` has just set; the
+port reads last turn's value.
+
+**Slot 4** (`0x66bc60`), with `eff = (BaseCapacity Extra + GovEff adds) x
+GovEff multipliers x region slot 10 x the gravity's efficiency
+(0x6692e0)`, `govmod = Governmod` row `GovDEAUnrestReduction` for the
+owner's government (`0x686b30(government, 1)`), `lv` the slot 18 level
+and `tl` the slot 44 level (each part skipped when under 0):
+
+```
+planet:   MdUnrest -= GovUnrestReduce[lv].Base x govmod x GovDimRet[n] x eff
+          mTaxColl *= 1 + GovTaxMoney[tl].Base x GovDimRet[n] x eff
+SystSeat: system MdUnrest -= GovUnrestReduce[lv].System x eff x govmod
+          system gTaxColl *= 1 + GovTaxMoney[tl].System x eff
+ImpeSeat: system MdUnrest -= (Sector + Empire)[lv] x eff x govmod,
+          and each planet of the system held by the owner
+          MdUnrest -= GovUnrestReduce[lv].Empire x eff x govmod
+          empire gTaxColl *= 1 + GovTaxMoney[tl].Empire x eff
+```
+
+The area keeps the unrest it took off at `+0x40` and the infrastructure it
+added at `+0x48`.
+
+**In the port** (`moo3_sim::gov_areas`, run from the economy turn before
+any planet's turn): `Region::infrastructure` holds region `+0x40`,
+imported from saves, and the ledger multiplies by it. Pushes go to the
+planet, every planet of the system, the owner's planets there, or every
+planet of the owner, which is what each list reaches.
 
 ## Tax income (`tPlanet` slot 41, `0x6b4ab0`)
 

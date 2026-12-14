@@ -643,6 +643,178 @@ fn planet_modifiers(
     mods
 }
 
+/// The economy context for a race's planet with `mods`.
+fn planet_context<'a>(
+    rules: &'a RaceRules,
+    info: &RaceInfo<'_>,
+    planet: &Planet,
+    mods: &'a Modifiers,
+) -> Context<'a> {
+    Context {
+        dea: &rules.dea,
+        base: &rules.base_values,
+        population: &rules.population,
+        species: species_of(info, &rules.population, planet),
+        mods,
+        state_mods: &rules.state_mods,
+        conditions: Conditions::default(),
+        research: &rules.research,
+    }
+}
+
+/// The modifier lists government areas push onto, by star (and planet).
+struct GovernmentLists {
+    own: Vec<Vec<Vec<Entry>>>,
+    system: Vec<Vec<Entry>>,
+    by_owner: Vec<Vec<(u32, Entry)>>,
+    empire: Vec<Vec<Entry>>,
+}
+
+impl GovernmentLists {
+    fn keep(&mut self, star: usize, i: usize, owner: u32, p: crate::gov_areas::Pushes) {
+        self.own[star][i].extend(p.planet);
+        self.system[star].extend(p.system);
+        self.by_owner[star].extend(p.system_planets.into_iter().map(|e| (owner, e)));
+        if let Some(l) = self.empire.get_mut(owner as usize) {
+            l.extend(p.empire);
+        }
+    }
+
+    /// What a planet's lookups read from these: its own list, its
+    /// system's, what seats there pushed for its owner, its owner's.
+    fn read(&self, star: usize, i: usize, owner: u32) -> Vec<Entry> {
+        let mut l = self.own[star][i].clone();
+        l.extend_from_slice(&self.system[star]);
+        l.extend(
+            self.by_owner[star]
+                .iter()
+                .filter(|(o, _)| *o == owner)
+                .map(|(_, e)| *e),
+        );
+        if let Some(e) = self.empire.get(owner as usize) {
+            l.extend_from_slice(e);
+        }
+        l
+    }
+}
+
+/// The owned planets of a star with their owner and race.
+fn owned_planets<'a, 'r>(
+    rules: &'r RaceRules,
+    system: Option<&'a StarSystem>,
+    empires: &'a [EmpireEconomy<'a>],
+) -> impl Iterator<Item = (usize, &'a Planet, u32, &'a EmpireEconomy<'a>, RaceInfo<'r>)> + 'a
+where
+    'r: 'a,
+{
+    system.into_iter().flat_map(move |s| {
+        s.planets.iter().enumerate().filter_map(move |(i, p)| {
+            let o = p.owner?.0;
+            let e = empires.get(o as usize)?;
+            let info = rules.race(e.race)?;
+            Some((i, p, o, e, info))
+        })
+    })
+}
+
+/// What every owned planet's government areas push this turn
+/// (`crate::gov_areas`): for each star, then each of its planets, the
+/// entries its lookups read on top of [`planet_modifiers`] (its own list,
+/// its system's, and its owner's). As empire slot 47 does: every planet's
+/// slot 48 (the areas' slot 5), then every planet's slot 47 (each
+/// region's infrastructure, stored on the region, then the areas' slot
+/// 4).
+fn government_areas(
+    rules: &RaceRules,
+    systems: &mut [Option<StarSystem>],
+    empires: &[EmpireEconomy<'_>],
+) -> Vec<Vec<Vec<Entry>>> {
+    use crate::gov_areas::{count, infrastructure, infrastructure_pushes, unrest_and_tax_pushes};
+    let mut lists = GovernmentLists {
+        own: systems
+            .iter()
+            .map(|s| {
+                s.as_ref()
+                    .map_or(Vec::new(), |s| vec![Vec::new(); s.planets.len()])
+            })
+            .collect(),
+        system: vec![Vec::new(); systems.len()],
+        by_owner: vec![Vec::new(); systems.len()],
+        empire: vec![Vec::new(); empires.len()],
+    };
+    let mut pushes = Vec::new();
+    for (star, s) in systems.iter().enumerate() {
+        for (i, p, o, e, info) in owned_planets(rules, s.as_ref(), empires) {
+            if count(p) > 0 {
+                let mods = planet_modifiers(&info, rules, e.effects, p);
+                let cx = planet_context(rules, &info, p, &mods);
+                pushes.push((star, i, o, infrastructure_pushes(&cx, p)));
+            }
+        }
+    }
+    for (star, i, o, p) in pushes.drain(..) {
+        lists.keep(star, i, o, p);
+    }
+    let mut regions = Vec::new();
+    for (star, s) in systems.iter().enumerate() {
+        for (i, p, o, e, info) in owned_planets(rules, s.as_ref(), empires) {
+            let mut mods = planet_modifiers(&info, rules, e.effects, p);
+            mods.0.extend(lists.read(star, i, o));
+            for (r, region) in p.body.regions.iter().enumerate() {
+                let m = crate::planet_buildings::region_modifiers(
+                    &rules.research,
+                    region,
+                    &mods,
+                    rules.state_mods.get(usize::from(region.unrest_state)),
+                );
+                regions.push((star, i, r, infrastructure(m.as_ref().unwrap_or(&mods))));
+            }
+        }
+    }
+    for (star, i, r, x) in regions {
+        if let Some(region) = systems[star]
+            .as_mut()
+            .and_then(|s| s.planets.get_mut(i))
+            .and_then(|p| p.body.regions.get_mut(r))
+        {
+            region.infrastructure = x;
+        }
+    }
+    for (star, s) in systems.iter().enumerate() {
+        for (i, p, o, e, info) in owned_planets(rules, s.as_ref(), empires) {
+            if count(p) == 0 {
+                continue;
+            }
+            let mut mods = planet_modifiers(&info, rules, e.effects, p);
+            mods.0.extend(lists.read(star, i, o));
+            let (_, _, staffing) = crate::economy::planet_staffing(&rules.dea, &rules.research, p);
+            let govmod = rules
+                .government
+                .governmod
+                .get(1)
+                .and_then(|r| r.get(usize::from(e.government)))
+                .copied()
+                .unwrap_or(Fixed::ONE);
+            let cx = planet_context(rules, &info, p, &mods);
+            pushes.push((star, i, o, unrest_and_tax_pushes(&cx, p, staffing, govmod)));
+        }
+    }
+    for (star, i, o, p) in pushes {
+        lists.keep(star, i, o, p);
+    }
+    let mut out: Vec<Vec<Vec<Entry>>> = lists
+        .own
+        .iter()
+        .map(|s| vec![Vec::new(); s.len()])
+        .collect();
+    for (star, s) in systems.iter().enumerate() {
+        for (i, _, o, _, _) in owned_planets(rules, s.as_ref(), empires) {
+            out[star][i] = lists.read(star, i, o);
+        }
+    }
+    out
+}
+
 /// What forced labour (`crate::labour`) fills each region's two general
 /// areas up to: their capacity without the labourers' bonus, with the
 /// staffing the planet has now.
@@ -723,11 +895,16 @@ pub(crate) fn produce(
     let tables = &rules.population;
     let mut income = vec![EmpireIncome::default(); empires.len()];
     let mut gross = vec![0i64; empires.len()];
+    let government = government_areas(rules, systems, empires);
     let planets = systems.iter_mut().enumerate().flat_map(|(i, s)| {
-        s.iter_mut()
-            .flat_map(move |s| s.planets.iter_mut().map(move |p| (i, p)))
+        s.iter_mut().flat_map(move |s| {
+            s.planets
+                .iter_mut()
+                .enumerate()
+                .map(move |(j, p)| (i, j, p))
+        })
     });
-    for (star, planet) in planets {
+    for (star, index, planet) in planets {
         let Some((slot, empire)) = planet
             .owner
             .map(|o| o.0 as usize)
@@ -738,7 +915,10 @@ pub(crate) fn produce(
         let Some(info) = rules.race(empire.race) else {
             continue;
         };
-        let mods = planet_modifiers(&info, rules, empire.effects, planet);
+        let mut mods = planet_modifiers(&info, rules, empire.effects, planet);
+        if let Some(extra) = government.get(star).and_then(|s| s.get(index)) {
+            mods.0.extend_from_slice(extra);
+        }
         // Planet slot 45 runs at the start of the turn (empire slot 76),
         // on last turn's figures. The price level is slot 368: the
         // `OverRsch` research achievements, rounded.
@@ -954,6 +1134,7 @@ mod tests {
             buildings: Vec::new(),
             area_buildings: Default::default(),
             labourers: Default::default(),
+            infrastructure: Fixed::ONE,
         };
         let [a, b] = areas;
         Planet {

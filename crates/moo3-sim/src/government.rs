@@ -419,6 +419,7 @@ mod tests {
             difficulty: Vec::new(),
             government_change: Vec::new(),
             transfer_loss: Vec::new(),
+            governmod: Vec::new(),
         }
     }
 
@@ -518,6 +519,7 @@ mod tests {
             buildings: Vec::new(),
             area_buildings: Default::default(),
             labourers: Default::default(),
+            infrastructure: Fixed::ONE,
         };
         let mut m = Modifiers::default();
         m.push(tags::UNREST, Combine::Add, Fixed::from_int(30));
