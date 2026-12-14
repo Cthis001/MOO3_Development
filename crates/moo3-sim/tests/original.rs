@@ -341,6 +341,53 @@ fn a_save_plays_on() {
                 assert!(side.border_policy <= 3, "{file}");
             }
         }
+        // Every queue entry loads: ships, areas, buildings and troops (the
+        // governors may add more as the first turn opens).
+        let g = save.galaxy(&file).unwrap();
+        let entries: usize = g
+            .stars
+            .iter()
+            .flat_map(|s| &s.planets)
+            .filter_map(|p| p.colony.as_ref())
+            .flat_map(|c| &c.markets)
+            .map(|m| m.entries.len())
+            .sum();
+        let queued: usize = a
+            .galaxy
+            .systems
+            .iter()
+            .flatten()
+            .flat_map(|s| &s.planets)
+            .map(|p| p.ship_queue.len() + p.planet_queue.len() + p.improvement_queue.len())
+            .sum();
+        assert!(queued >= entries, "{file}: {queued} of {entries}");
+        let saved_tech = g
+            .stars
+            .iter()
+            .flat_map(|s| &s.planets)
+            .filter_map(|p| p.colony.as_ref())
+            .flat_map(|c| &c.markets)
+            .flat_map(|m| &m.entries)
+            .filter(|e| e.tag >> 32 > 2)
+            .count();
+        let loaded_tech = a
+            .galaxy
+            .systems
+            .iter()
+            .flatten()
+            .flat_map(|s| &s.planets)
+            .flat_map(|p| {
+                p.ship_queue
+                    .iter()
+                    .chain(&p.planet_queue)
+                    .chain(&p.improvement_queue)
+            })
+            .filter(|i| i.troop || i.building.is_some())
+            .count();
+        assert!(
+            loaded_tech >= saved_tech,
+            "{file}: {loaded_tech} of {saved_tech}"
+        );
         // The intelligence budgets are the save's budget item 8.
         let saved: i64 = save
             .players(&file)
