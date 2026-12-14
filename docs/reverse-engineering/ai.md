@@ -1251,6 +1251,16 @@ is spent:
   (`0x679950`: `ceil(unrest x gross / 100)` a planet, unrest at most
   100); round 0 and 1 caps are less what the item already has.
 
+Not yet explained (pass 134): in autosaves 6 to 10 the computer
+empires' unrest item is far larger than these rules give from the saved
+state. Urkhag's planet, at 17 unrest in every region with a gross
+product of 3,100, is in the lowest group (a cap of 527 that only round 2
+reaches), so the port plans 18 AU; the original's next save has 171,
+about a fifth of everything, as if no cap held in rounds 0 and 1. The
+grouping (`0x6f49e0` is "at least" against a whole number), the round
+caps and the band clamp (`0x61bb00`, only for the local person) all
+read as the port has them.
+
 A step is unsigned: when a cap is below what the item has, the step
 "below 0" takes all of `T` that is left (see
 [`original-bugs.md`](../original-bugs.md)). Unrest under 10 is

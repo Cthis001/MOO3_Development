@@ -870,7 +870,7 @@ impl Hud {
             banner: Default::default(),
             credit_pages,
             quick_race: 0,
-            game_choices: Default::default(),
+            game_choices: moo3_client::new_game::Choices::load(&moo3_client::new_game::path()),
             setup: None,
             setup_actions: Vec::new(),
             saves: None,
@@ -2884,7 +2884,14 @@ impl App {
                         });
                         self.hud.front = None;
                     }
-                    None => self.start_game(s.race.choice, &s.name, &s.choices),
+                    None => {
+                        // A single-player game remembers its choices
+                        // for the next (`0x454c40`).
+                        if let Err(e) = s.choices.save(&moo3_client::new_game::path()) {
+                            eprintln!("moo3-client: {e}");
+                        }
+                        self.start_game(s.race.choice, &s.name, &s.choices)
+                    }
                 }
             }
         }
