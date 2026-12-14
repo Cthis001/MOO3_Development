@@ -622,18 +622,19 @@ fn entries<'a>(specials: impl Iterator<Item = &'a Special>) -> Vec<Entry> {
 /// `0x5cc`, `0x699f10`, run by the system's slot 67): its own specials'
 /// effects (slot 9: all but those that reach the empire), then each
 /// region's specials that reach the planet (slot 8 from region slot 87).
-/// Whether they have been found does not matter.
+/// Whether they have been found does not matter. Ruins put nothing here
+/// (their slots 8 and 9 are their own: see [`ruin_effects`]).
 pub fn planet_effects(planet: &Planet) -> Vec<Entry> {
     let own = planet
         .specials
         .iter()
-        .filter(|s| s.outreach != outreach::EMPIRE);
+        .filter(|s| s.class != Class::Ruins && s.outreach != outreach::EMPIRE);
     let regions = planet
         .body
         .regions
         .iter()
         .flat_map(|r| &r.specials)
-        .filter(|s| s.outreach == outreach::PLANET);
+        .filter(|s| s.class != Class::Ruins && s.outreach == outreach::PLANET);
     let mut out = entries(own);
     out.extend(entries(regions));
     out
@@ -643,12 +644,84 @@ pub fn planet_effects(planet: &Planet) -> Vec<Entry> {
 /// 87, `0x6bff60`, first; slot 8 with `Outreach` Region or System, or
 /// anything but Planet and Empire).
 pub fn region_effects(region: &Region) -> Vec<Entry> {
-    entries(
-        region
-            .specials
-            .iter()
-            .filter(|s| s.outreach != outreach::PLANET && s.outreach != outreach::EMPIRE),
-    )
+    entries(region.specials.iter().filter(|s| {
+        s.class != Class::Ruins && s.outreach != outreach::PLANET && s.outreach != outreach::EMPIRE
+    }))
+}
+
+/// What ruins give each turn (`tSpecRuin` slot 8, `0x6c5620`, from region
+/// slot 87 as the galaxy's modifier lists are rebuilt, `0x4ac140`): a
+/// found ruin's effects go on the own list of the empire that found it
+/// (`+0x40`), in galaxy order. Ruins on a planet itself give nothing
+/// (slot 9 is empty).
+pub fn ruin_effects(systems: &[Option<StarSystem>]) -> Vec<(moo3_core::EmpireId, Entry)> {
+    let mut out = Vec::new();
+    let specials = systems
+        .iter()
+        .flatten()
+        .flat_map(|s| &s.planets)
+        .flat_map(|p| &p.body.regions)
+        .flat_map(|r| &r.specials);
+    for s in specials {
+        let Extra::Ruins { field_40, .. } = s.extra else {
+            continue;
+        };
+        // `0x6b4230` takes the finder as a byte: none past 32 empires.
+        let Ok(finder) = u8::try_from(field_40) else {
+            continue;
+        };
+        if s.flags[0] != 0 && finder <= 0x20 {
+            let id = moo3_core::EmpireId(u32::from(finder));
+            out.extend(s.effect.iter().filter_map(entry).map(|e| (id, e)));
+        }
+    }
+    out
+}
+
+/// Count down a special that runs out (slot 17, from region slot 79,
+/// `0x6bd490`, in each star's end-of-turn step): a found mine or cache
+/// (`tSpecDeplete`, `0x6c5060`) or a ruin (`0x6c55e0`, its `+0x44`), or a
+/// spaceport special (`tSpecPortDeplete`, `0x6c5170`) while the region's
+/// spaceport slot holds a spaceport, found or not. At 0 it is marked
+/// removed; mines and spaceports also lose their names (and the planet
+/// its two name fields, which the port does not keep).
+fn count_down(s: &mut Special, region_has_spaceport: bool) {
+    let found = s.flags[0] != 0;
+    let (counter, unname) = match &mut s.extra {
+        Extra::Deplete(n) if s.class == Class::PortDeplete && region_has_spaceport => (n, true),
+        Extra::Deplete(n) if s.class == Class::Deplete && found => (n, true),
+        Extra::Ruins { deplete, .. } if found => (deplete, false),
+        _ => return,
+    };
+    if *counter <= 0 {
+        return;
+    }
+    *counter -= 1;
+    if *counter == 0 {
+        s.flags[1] = 1;
+        if unname {
+            s.name = Tag([0; 8]);
+            s.description = Tag([0; 8]);
+        }
+    }
+}
+
+/// The specials' end-of-turn step (planet slot 358, `0x699150`, from each
+/// star's slot 62 before its planets' ownership checks): every region's
+/// specials count down ([`count_down`]). (Each planet special's slot 16
+/// comes first; only the Guardian has one.)
+pub fn end_of_turn(systems: &mut [Option<StarSystem>]) {
+    let regions = systems
+        .iter_mut()
+        .flatten()
+        .flat_map(|s| s.planets.iter_mut())
+        .flat_map(|p| p.body.regions.iter_mut());
+    for r in regions {
+        let spaceport = r.areas.0[2] == Some(crate::economy::AreaKind::Spaceport);
+        for s in &mut r.specials {
+            count_down(s, spaceport);
+        }
+    }
 }
 
 /// Find a planet's specials (planet slot 352, `0x697fd0`): its own
@@ -657,17 +730,30 @@ pub fn region_effects(region: &Region) -> Vec<Entry> {
 /// (`+0x18`); what each newly found one gives (`DiscoverEffect`) is
 /// returned in that order. The person who finds one is told
 /// (`SpecialDiscovered`; reports are not ported).
-pub fn discover(planet: &mut Planet) -> Vec<Effect> {
+///
+/// Ruins differ (`tSpecRuin`): on a planet itself they are never found
+/// (slot 3 is empty), and in a region they remember who found them
+/// (`+0x40`, slot 2 `0x6c55b0`).
+pub fn discover(planet: &mut Planet, empire: moo3_core::EmpireId) -> Vec<Effect> {
     let mut out = Vec::new();
+    for s in planet.specials.iter_mut() {
+        if s.class != Class::Ruins && s.flags[0] == 0 {
+            s.flags[0] = 1;
+            out.extend(s.discover.iter().copied());
+        }
+    }
     let regions = planet
         .body
         .regions
         .iter_mut()
         .flat_map(|r| r.specials.iter_mut());
-    for s in planet.specials.iter_mut().chain(regions) {
+    for s in regions {
         if s.flags[0] == 0 {
             s.flags[0] = 1;
             out.extend(s.discover.iter().copied());
+            if let Extra::Ruins { field_40, .. } = &mut s.extra {
+                *field_40 = i64::from(empire.0 as u8);
+            }
         }
     }
     out
@@ -684,7 +770,7 @@ pub fn reward(empire: &mut crate::empire::Empire, effect: Effect) {
         }
         return;
     }
-    empire.discover_effects.extend(entry(&effect));
+    empire.own_effects.extend(entry(&effect));
 }
 
 /// What removing a special costs (slot 18: `ElimCost`, `+0x40`, for a
@@ -1239,8 +1325,8 @@ mod tests {
         // Gold goes into the treasury, truncated, only with `+=`; the
         // rest waits on the empire's list.
         assert_eq!(empires[0].treasury, 40);
-        assert_eq!(empires[0].discover_effects.len(), 1);
-        assert_eq!(empires[0].discover_effects[0].tag, Tag::new("AddReseE"));
+        assert_eq!(empires[0].own_effects.len(), 1);
+        assert_eq!(empires[0].own_effects[0].tag, Tag::new("AddReseE"));
         assert_eq!(empires[1].treasury, 0);
     }
 
@@ -1297,6 +1383,109 @@ mod tests {
         // Durable 100 always stays; 0 never does.
         assert_eq!(p.body.regions[0].specials.len(), 1);
         assert!(p.specials.is_empty());
+    }
+
+    fn with_extra(class: Class, extra: Extra, effect: &str) -> Special {
+        Special {
+            class,
+            extra,
+            name: Tag::new("spX"),
+            effect: rollables(effect)
+                .iter()
+                .filter_map(|r| match r.value {
+                    RollValue::Number(value) => Some(Effect {
+                        tag: Tag::new(&r.tag),
+                        op: r.op,
+                        value,
+                    }),
+                    RollValue::Range { .. } => None,
+                })
+                .collect(),
+            ..construct(Class::Generic, &[], &mut GameRng::new(1))
+        }
+    }
+
+    fn system(planet: Planet) -> Option<StarSystem> {
+        Some(StarSystem {
+            star: crate::system::StarInfo {
+                luminosity_class: "V".into(),
+                spectral: "G2".into(),
+                temperature: 5800,
+                luminosity: Fixed::ONE,
+                mass: Fixed::ONE,
+                radius: Fixed::ONE,
+                first_orbit: 1,
+                age: 1000,
+            },
+            planets: vec![planet],
+        })
+    }
+
+    #[test]
+    fn ruins_feed_whoever_found_them_until_they_run_out() {
+        let ruin = |deplete| {
+            with_extra(
+                Class::Ruins,
+                Extra::Ruins {
+                    field_40: -1,
+                    deplete,
+                },
+                "AddReseE+=5",
+            )
+        };
+        let mut p = planet(1);
+        p.body.regions[0].specials.push(ruin(2));
+        // On the planet itself a ruin is never found and gives nothing.
+        p.specials.push(ruin(2));
+        let mut systems = vec![system(p)];
+        // Unfound, they give nothing and do not wear down.
+        assert!(ruin_effects(&systems).is_empty());
+        end_of_turn(&mut systems);
+        let p = &mut systems[0].as_mut().unwrap().planets[0];
+        assert!(planet_effects(p).is_empty() && region_effects(&p.body.regions[0]).is_empty());
+        discover(p, moo3_core::EmpireId(3));
+        assert_eq!(p.specials[0].flags[0], 0);
+        let found = ruin_effects(&systems);
+        assert_eq!(found.len(), 1);
+        assert_eq!(found[0].0, moo3_core::EmpireId(3));
+        assert_eq!(found[0].1.tag, Tag::new("AddReseE"));
+        // Two turns, then they are gone (removed, still named).
+        end_of_turn(&mut systems);
+        end_of_turn(&mut systems);
+        let r = &systems[0].as_ref().unwrap().planets[0].body.regions[0].specials[0];
+        assert_eq!(r.flags, [1, 1]);
+        assert_eq!(r.name, Tag::new("spX"));
+    }
+
+    #[test]
+    fn mines_run_out_once_found_and_spaceports_while_one_is_there() {
+        let mut p = planet(2);
+        p.body.regions[0].specials.push(with_extra(
+            Class::Deplete,
+            Extra::Deplete(1),
+            "MineEff*=2",
+        ));
+        p.body.regions[1].specials.push(with_extra(
+            Class::PortDeplete,
+            Extra::Deplete(1),
+            "SPortEff*=2",
+        ));
+        let mut systems = vec![system(p)];
+        end_of_turn(&mut systems);
+        let regions =
+            |s: &Vec<Option<StarSystem>>| s[0].as_ref().unwrap().planets[0].body.regions.clone();
+        assert_eq!(regions(&systems)[0].specials[0].flags, [0, 0]);
+        assert_eq!(regions(&systems)[1].specials[0].flags, [0, 0]);
+        {
+            let p = &mut systems[0].as_mut().unwrap().planets[0];
+            p.body.regions[0].specials[0].flags[0] = 1;
+            p.body.regions[1].areas.0[2] = Some(crate::economy::AreaKind::Spaceport);
+        }
+        end_of_turn(&mut systems);
+        for r in regions(&systems) {
+            assert_eq!(r.specials[0].flags[1], 1);
+            assert_eq!(r.specials[0].name, Tag([0; 8]));
+        }
     }
 
     #[test]

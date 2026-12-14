@@ -338,7 +338,8 @@ queues and category 4 (terraforming, capped at what finishing costs; see
 [`terraforming.md`](terraforming.md)) spend too; the military and
 pollution clean-up spend nothing yet. The empire's research points are what its planets bought, at least
 0; the empire's research share (`+0x678`, set by an order, 0 at the
-start), `0x6775a0` and `AddReseE` are not ported. The total goes to colony `+0x1d0` (ledger `+0x100`); production
+start) is not ported; `0x6775a0` (the additional research) and the
+`AddReseE` adds (found ruins) are. The total goes to colony `+0x1d0` (ledger `+0x100`); production
 carries it into the ledger the empire sums, and the empire's research
 points (`+0x110`, empire slot 77, `0x673a20`) are that sum, less a share
 (empire `+0x678`), plus `0x6775a0` and the `AddReseE` modifiers, at least

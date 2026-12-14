@@ -75,7 +75,7 @@ pub fn raise(planet: &mut Planet, empire: EmpireId, to: Scan) -> Vec<crate::spec
         planet.scans.resize(i + 1, Scan::None);
     }
     let found = if to == Scan::Full || planet.scans[i] == Scan::None {
-        crate::specials::discover(planet)
+        crate::specials::discover(planet, empire)
     } else {
         Vec::new()
     };
