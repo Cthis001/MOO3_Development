@@ -898,21 +898,37 @@ pub struct Empire {
     pub unit: PoliticalUnit,
     pub name: String,
     pub field_80: [u8; 2],
-    pub reference: u32,
+    /// The capital (`+0x84`), as a reference (`0x692190`): the star in
+    /// the second byte, the orbit in the third.
+    pub capital: u32,
     pub field_88: u32,
-    pub field_8c: u8,
-    pub field_90: [u32; 2],
-    pub field_98: u8,
-    pub treasury: u32,
-    pub field_a0: [i64; 3],
-    pub budget: [u32; 10],
-    pub shares: [u32; 10],
+    /// Set when its AI finds the treasury has run dry (`+0x8c`).
+    pub bankrupt: u8,
+    /// The government (`+0x90`) and the turns since it changed (`+0x94`).
+    pub government: u32,
+    pub government_turns: u32,
+    /// Whether that change moved to another series (`+0x98`).
+    pub other_series: u8,
+    /// Money in hand, in AU (`+0x9c`).
+    pub treasury: i32,
+    /// The empire's, system's and planets' tax rates (`+0xa0`, `+0xa8`,
+    /// `+0xb0`).
+    pub taxes: [i64; 3],
+    /// What each budget item costs a turn (`+0xb8`) and its share in
+    /// thousandths (`+0xe0`).
+    pub budget_items: [i32; 10],
+    pub budget_shares: [u32; 10],
+    /// `+0x108`; the third is the research points (`+0x110`).
     pub field_108: [u32; 5],
     pub field_11c: [u32; 8],
+    /// `+0x13c`; the fifth is the war footing (`+0x14c`) and the sixth
+    /// the spending policy (`+0x150`).
     pub field_13c: [u32; 6],
     pub field_154: [u8; 21],
     pub field_1a8: [u8; 21],
-    pub field_1c0: [u32; 5],
+    /// `+0x1fc`; the second is the oppression (`+0x200`) and the third
+    /// the slave oppression (`+0x204`).
+    pub field_1fc: [i32; 5],
     /// `0x5d7510`.
     pub field_1d4: [u8; 2],
     /// `0x5d69f0`: numbered entries of three tagged numbers each.
@@ -974,21 +990,22 @@ fn empire(r: &mut Reader) -> Result<Empire> {
     let unit = political_unit(r, true)?;
     let name = r.string()?;
     let field_80 = r.array(|r| r.u8())?;
-    let reference = r.u32()?;
+    let capital = r.u32()?;
     let field_88 = r.u32()?;
-    let field_8c = r.u8()?;
-    let field_90 = r.array(|r| r.u32())?;
-    let field_98 = r.u8()?;
-    let treasury = r.u32()?;
-    let field_a0 = r.array(|r| r.fixed())?;
-    let budget = r.array(|r| r.u32())?;
-    let shares = r.array(|r| r.u32())?;
+    let bankrupt = r.u8()?;
+    let government = r.u32()?;
+    let government_turns = r.u32()?;
+    let other_series = r.u8()?;
+    let treasury = r.i32()?;
+    let taxes = r.array(|r| r.fixed())?;
+    let budget_items = r.array(|r| r.i32())?;
+    let budget_shares = r.array(|r| r.u32())?;
     let field_108 = r.array(|r| r.u32())?;
     let field_11c = r.array(|r| r.u32())?;
     let field_13c = r.array(|r| r.u32())?;
     let field_154 = r.array(|r| r.u8())?;
     let field_1a8 = r.array(|r| r.u8())?;
-    let field_1c0 = r.array(|r| r.u32())?;
+    let field_1fc = r.array(|r| r.i32())?;
     r.version()?;
     let field_1d4 = r.array(|r| r.u8())?;
     r.version()?;
@@ -1075,21 +1092,22 @@ fn empire(r: &mut Reader) -> Result<Empire> {
         unit,
         name,
         field_80,
-        reference,
+        capital,
         field_88,
-        field_8c,
-        field_90,
-        field_98,
+        bankrupt,
+        government,
+        government_turns,
+        other_series,
         treasury,
-        field_a0,
-        budget,
-        shares,
+        taxes,
+        budget_items,
+        budget_shares,
         field_108,
         field_11c,
         field_13c,
         field_154,
         field_1a8,
-        field_1c0,
+        field_1fc,
         field_1d4,
         field_1d8,
         field_1e4,
@@ -1144,8 +1162,9 @@ pub struct Player {
     /// others (the Antarans' guardian last in the samples).
     pub slot: u8,
     pub field_04: u8,
-    pub field_06: u16,
-    pub field_08: u8,
+    /// The colour (player `+0x1a`) and flag (`+0x1c`).
+    pub colour: u16,
+    pub flag: u8,
     pub empire: Empire,
 }
 
@@ -1160,8 +1179,8 @@ fn players(r: &mut Reader) -> Result<Vec<Player>> {
         v.push(Player {
             slot,
             field_04: r.u8()?,
-            field_06: r.u16()?,
-            field_08: r.u8()?,
+            colour: r.u16()?,
+            flag: r.u8()?,
             empire: empire(r)?,
         });
     }

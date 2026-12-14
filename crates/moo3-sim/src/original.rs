@@ -2,16 +2,21 @@
 //! `docs/design/save-import.md`): what `moo3_data::gam` reads, turned
 //! into the port's state.
 //!
-//! This part builds the map: the stars with their positions, kinds,
+//! [`galaxy`] builds the map: the stars with their positions, kinds,
 //! names and classes, the lanes, off-road links and wormholes, and each
-//! star's planets and moons with their regions. Who holds what comes
-//! later.
+//! star's planets and moons with their regions. [`empires`] adds the
+//! empires and what they hold.
 
-use moo3_core::{Fixed, StarId, Vec2};
+use moo3_core::{EmpireId, Fixed, StarId, Vec2};
 use moo3_data::gam::galaxy as gam;
+use moo3_data::gam::players::Player;
+use moo3_data::gam::Header;
 
 use crate::economy::{AreaKind, Areas, Ledger};
+use crate::empire::{Controller, Empire, BUDGET_ITEMS, COLOURS, FLAGS};
 use crate::galaxy::{Galaxy, Star, StarKind, Wormhole};
+use crate::government::TaxRates;
+use crate::homeworld::RaceRules;
 use crate::lanes::Lane;
 use crate::modifiers::Tag;
 use crate::system::{Body, Planet, Region, StarInfo, StarSystem};
@@ -196,6 +201,159 @@ pub fn galaxy(g: &gam::Galaxy, orion: Option<StarId>) -> Galaxy {
                 }),
                 'O' => out.offroad.push(Lane { from, to, level: 0 }),
                 _ => out.lanes.push(Lane { from, to, level: 0 }),
+            }
+        }
+    }
+    out
+}
+
+/// The species family and race number of a race tag (`RACE7002`).
+fn race_tag(tag: &str) -> Option<(i64, i64)> {
+    let digits = tag.strip_prefix("RACE")?;
+    let species = digits.get(..1)?.parse().ok()?;
+    let race = digits.get(1..)?.parse().ok()?;
+    Some((species, race))
+}
+
+/// A reference's star and orbit (`0x692190`: the star in the second
+/// byte, the orbit in the third).
+fn star_and_orbit(reference: u32) -> (StarId, u8) {
+    let b = reference.to_be_bytes();
+    (StarId(u32::from(b[1])), b[2])
+}
+
+/// The empires, and the save's slot of each.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Empires {
+    pub empires: Vec<Empire>,
+    /// The original's slot of each empire, by id.
+    pub slots: Vec<u8>,
+}
+
+impl Empires {
+    /// The empire in the original's slot `slot`.
+    pub fn of_slot(&self, slot: u8) -> Option<EmpireId> {
+        let i = self.slots.iter().position(|&s| s == slot)?;
+        Some(EmpireId(i as u32))
+    }
+}
+
+/// The empires from the players section: the New Orions (slot 0) as
+/// empire 0, then the header's players in slot order. Others (the
+/// guardian in slot 32) are left out: the port has no such empire. A
+/// player is human when the host's data (`MASTERSV`) marks its slot.
+///
+/// From each empire record: the name, flag and colour, race (from the
+/// header's race tag), capital, government and the turns since it
+/// changed, treasury, tax rates, the four budget items the port has
+/// and their shares, research points, war footing, spending policy and
+/// oppression. Each planet its systems hold becomes its, with the
+/// population of its race in each region (region `+0x08` the slot,
+/// `+0x10` the number).
+pub fn empires(
+    header: &Header,
+    master: &[(u32, bool)],
+    players: &[Player],
+    g: &gam::Galaxy,
+    races: &RaceRules,
+    galaxy: &mut Galaxy,
+) -> Empires {
+    let mut out = Empires {
+        empires: Vec::new(),
+        slots: Vec::new(),
+    };
+    let mut chosen: Vec<&Player> = players.iter().filter(|p| p.slot == 0).collect();
+    chosen.extend(
+        players
+            .iter()
+            .filter(|p| p.slot != 0 && header.players.iter().any(|h| h.empire == p.empire.name)),
+    );
+    for p in chosen {
+        let e = &p.empire;
+        let id = EmpireId(out.empires.len() as u32);
+        let race = if p.slot == 0 {
+            Some(crate::empire::ELDER_RACE)
+        } else {
+            header
+                .players
+                .iter()
+                .find(|h| h.empire == e.name)
+                .and_then(|h| race_tag(&h.race))
+                .and_then(|(s, r)| races.choice_for(s, r))
+        };
+        let human = master.iter().any(|&(s, on)| on && s == u32::from(p.slot));
+        let controller = if human {
+            Controller::Human
+        } else {
+            Controller::Ai
+        };
+        let (home, orbit) = star_and_orbit(e.capital);
+        let home = (home.0 < galaxy.stars.len() as u32).then_some(home);
+        let mut m = Empire::new(
+            id,
+            e.name.trim_end().to_owned(),
+            controller,
+            race.unwrap_or(0),
+            home,
+        );
+        if (1..=FLAGS).contains(&p.flag) {
+            m.flag = p.flag;
+        }
+        if p.colour < u16::from(COLOURS) {
+            m.colour = p.colour as u8;
+        }
+        m.capital = home.map(|_| orbit);
+        m.government = u8::try_from(e.government).unwrap_or(0);
+        m.government_turns = e.government_turns;
+        m.other_series = e.other_series != 0;
+        m.bankrupt = e.bankrupt != 0;
+        m.treasury = i64::from(e.treasury);
+        m.taxes = TaxRates {
+            empire: fixed(e.taxes[0]),
+            system: fixed(e.taxes[1]),
+            planet: fixed(e.taxes[2]),
+        };
+        for i in 0..BUDGET_ITEMS {
+            m.budget_items[i] = i64::from(e.budget_items[i]);
+            m.budget_shares[i] = u16::try_from(e.budget_shares[i]).unwrap_or(u16::MAX);
+        }
+        m.research = i64::from(e.field_108[2]);
+        m.war_footing = u8::try_from(e.field_13c[4]).unwrap_or(0);
+        m.spending_policy = u8::try_from(e.field_13c[5]).unwrap_or(crate::empire::BALANCED);
+        m.oppression = i64::from(e.field_1fc[1]);
+        m.slave_oppression = i64::from(e.field_1fc[2]);
+        out.empires.push(m);
+        out.slots.push(p.slot);
+    }
+    // The planets each empire's systems hold.
+    for (p, id) in players
+        .iter()
+        .filter_map(|p| Some((p, out.of_slot(p.slot)?)))
+    {
+        for (_, sector) in &p.empire.sectors {
+            for (_, star, system) in &sector.systems {
+                let Some(Some(s)) = galaxy.systems.get_mut(usize::from(*star)) else {
+                    continue;
+                };
+                for (orbit, _) in &system.planets {
+                    if let Some(planet) = s.planets.iter_mut().find(|x| x.orbit == *orbit) {
+                        planet.owner = Some(id);
+                    }
+                }
+            }
+        }
+    }
+    // Each region's people, where they are the owner's race.
+    for (star, s) in g.stars.iter().enumerate() {
+        let Some(Some(system)) = galaxy.systems.get_mut(star) else {
+            continue;
+        };
+        for (planet, gp) in system.planets.iter_mut().zip(&s.planets) {
+            let Some(owner) = planet.owner else { continue };
+            for (region, gr) in planet.body.regions.iter_mut().zip(&gp.regions) {
+                if out.of_slot(gr.field_08) == Some(owner) {
+                    region.population = fixed(gr.field_10);
+                }
             }
         }
     }
