@@ -24,6 +24,8 @@ pub mod reason {
     /// It has no planets left (the original passes the empire's `+0x88`,
     /// which nothing traced so far sets).
     pub const NO_PLANETS: u8 = 1;
+    /// It went bankrupt (its planets broke away first).
+    pub const BANKRUPT: u8 = 3;
 }
 
 /// The game's end.

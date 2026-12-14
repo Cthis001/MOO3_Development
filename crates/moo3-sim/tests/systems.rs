@@ -2694,6 +2694,8 @@ fn real_spies() {
         let races = std::sync::Arc::make_mut(s.races.as_mut().unwrap());
         races.spies = g.spies.clone();
     }
+    // Enough money that the intelligence budget cannot bankrupt it.
+    s.empires[1].treasury = 100_000;
     let (a, b) = (s.empires[1].id, s.empires[2].id);
     let order_of = |turn, who, c| CommandBuffer {
         issuer: Issuer::Empire(who),
@@ -5121,4 +5123,118 @@ fn real_leader_names_for_every_race() {
         );
         assert!(!n.title.is_empty() && n.nickname.starts_with('"'));
     }
+}
+
+#[test]
+fn turns_until_a_treasury_runs_dry() {
+    use moo3_sim::empire::{turns_until_broke, Dry};
+    assert_eq!(turns_until_broke(10, 10, 100, 0), Dry::Never);
+    // 2 x 100 + 50 to draw on, 30 short a turn: 250 / 30 rounded up.
+    assert_eq!(turns_until_broke(40, 10, 100, 50), Dry::In(9));
+    assert_eq!(turns_until_broke(40, 10, 0, 0), Dry::In(0));
+    // A debt the gross product cannot cover: 0 at once.
+    assert_eq!(turns_until_broke(40, 10, 100, -101), Dry::Already);
+    assert_eq!(turns_until_broke(40, 10, 100, -100), Dry::In(4));
+}
+
+fn two_races() -> moo3_sim::GameState {
+    use moo3_sim::{Controller, EmpireSetup, GameState};
+    let setups: Vec<_> = (0..2u8)
+        .map(|i| EmpireSetup {
+            name: format!("E{i}"),
+            controller: Controller::Ai,
+            start: moo3_sim::StartPreference::Inner,
+            race: i,
+        })
+        .collect();
+    GameState::with_empires(6, &fleet_config(), &setups)
+}
+
+fn home_planet(s: &moo3_sim::GameState, i: usize) -> (moo3_core::StarId, u8) {
+    let e = &s.empires[i];
+    (e.home.unwrap(), e.capital.unwrap())
+}
+
+#[test]
+fn a_planet_that_breaks_away_founds_an_empire_with_what_its_old_one_knew() {
+    let mut s = two_races();
+    let (star, orbit) = home_planet(&s, 1);
+    let parent = s.empires[1].id;
+    let count = s.empires.len();
+    let to = s
+        .break_away(star, orbit, moo3_sim::breakaway::reason::REVOLT)
+        .expect("a slot is free");
+    assert_eq!(to.0 as usize, count, "the next slot");
+    let e = s.empires.last().unwrap();
+    let p = &s.empires[1];
+    assert_eq!(e.controller, moo3_sim::Controller::Ai);
+    assert_eq!(e.race, p.race);
+    assert_eq!(e.tech, p.tech);
+    assert_eq!(e.designs, p.designs);
+    assert_eq!((e.home, e.capital), (Some(star), Some(orbit)));
+    assert_eq!(p.capital, None, "the old capital is gone");
+    for st in 0..s.galaxy.stars.len() {
+        let st = moo3_core::StarId(st as u32);
+        if s.fog.is_explored(parent, st) {
+            assert!(s.fog.is_explored(to, st));
+        }
+    }
+    let planet = s.galaxy.systems[star.0 as usize]
+        .as_ref()
+        .unwrap()
+        .planets
+        .iter()
+        .find(|pl| pl.orbit == orbit)
+        .unwrap();
+    assert_eq!(planet.owner, Some(to));
+    // A second planet of the old empire nearby joins the new one, which
+    // is of its race, rather than founding another.
+    assert_eq!(moo3_sim::breakaway::heir(&s, star, parent), Some(to));
+    // The game goes on with the new empire in it.
+    s.advance_turn();
+    assert!(s.empires[to.0 as usize].alive);
+}
+
+#[test]
+fn a_bankrupt_empire_loses_its_planets_and_dies() {
+    use moo3_sim::victory::reason;
+    let mut s = two_races();
+    s.advance_turn();
+    let id = s.empires[1].id;
+    let owned = |s: &moo3_sim::GameState| {
+        s.galaxy
+            .systems
+            .iter()
+            .flatten()
+            .flat_map(|sys| &sys.planets)
+            .filter(|p| p.owner == Some(id))
+            .count()
+    };
+    assert!(owned(&s) > 0);
+    // Far deeper in debt than its planets can make up, and paying more
+    // than it takes.
+    s.empires[1].treasury = -1_000_000_000;
+    s.empires[1].budget_items[2] = 1_000_000;
+    s.empires[1].bankrupt = true;
+    let before = s.empires.len();
+    s.advance_turn();
+    assert!(!s.empires[1].alive);
+    let d = s.victory.deaths.iter().find(|d| d.empire == id).unwrap();
+    assert_eq!(d.reason, reason::BANKRUPT);
+    assert_eq!(owned(&s), 0);
+    assert!(s.empires.len() > before, "its planets founded an empire");
+    assert!(s.empires[before..]
+        .iter()
+        .all(|e| e.alive && e.race == s.empires[1].race));
+}
+
+#[test]
+fn the_flag_alone_does_not_bankrupt_an_empire_that_can_pay() {
+    let mut s = two_races();
+    s.advance_turn();
+    s.empires[1].treasury = 1_000_000;
+    s.empires[1].bankrupt = true;
+    s.advance_turn();
+    assert!(s.empires[1].alive);
+    assert!(!s.empires[1].bankrupt, "working the count out clears it");
 }

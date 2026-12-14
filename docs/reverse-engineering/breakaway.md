@@ -1,0 +1,137 @@
+# Planets breaking away, and bankruptcy
+
+Plan item 5.7 (the bankruptcy death) and the revolts it shares its code
+with. Ported in `crates/moo3-sim/src/breakaway.rs`, the end of the turn in
+`state.rs` (`deaths`, `money_left`, `cash_flow`) and
+`moo3_sim::empire::turns_until_broke`. Addresses are in the GOG v1.25
+`moo3.exe`. The planet's vtable is at `0x92a774` (the label file's
+`0x92a76c` is 8 bytes early); the empire's at `0x926958`.
+
+## A planet breaks away (planet slot 140, `0x69d5b0`)
+
+Called with a reason (the empire's `+0x88` keeps it when the planet was
+the capital):
+
+| Reason | When | Caller |
+|---|---|---|
+| 1 | every region with people is in revolt | the planet's ownership check (slot 360, `0x69c8b0`) |
+| 3 | its empire went bankrupt | empire slot 284 (`0x675e50`), for each of its planets |
+
+(Reason 0 is a conquest and 2 a planet whose people died out; those go
+through `0x6a2c40` directly, not through slot 140.)
+
+1. The planet's race pair (planet slot 170, `0x6958a0`: the first entry of
+   its population list, race and number) is matched against every other
+   empire present in its system (system slot 27 count, slot 28 each, in
+   the order they arrived), by the empire's race pair (`+0x80`, `+0x81`,
+   slots 93 and 94). The first match is the heir.
+2. Failing that, the same search runs over each system one lane away
+   (system slot 17: its lanes; a lane whose slot 23 gives 0 is a star
+   lane, 2 an off-road link, which is skipped; lane slot 16 gives the far
+   end).
+3. `0x6a2c40(reason, heir or 0xff)` takes the planet from its owner: the
+   system's presence count for the owner drops, its build queues are
+   emptied, the owner's items in its queues are cancelled, and if it was
+   the owner's capital, empire slot 86 (`0x675ec0`) clears the capital
+   and keeps the reason at `+0x88` (with fewer than two planets left, the
+   heir is credited with the kill and takes the owner's artifacts). A
+   reason 0 records a war loss (`0x5bed00`). The planet's owner becomes
+   `0xff`.
+4. With no heir, `0x4adbf0` founds an empire (below). With one, empire
+   slot 90 (`0x6761d0`) takes the planet.
+5. The new owner's presence in the system rises, and planet slot 169
+   (`0x698280`) gives it the planet (the AI's planet records, and the
+   scan that explores the system).
+
+In the port the population is always the owner's race, so the heir is an
+empire of the owner's race. Within a system the port goes by the planets'
+orbits, and lanes in the galaxy's order.
+
+## A new empire (`0x4adbf0`)
+
+* **Slot.** The game's count of empires made (`+8`) if that slot is free,
+  else the lowest free slot from 1. Its player type is set to a computer
+  (3, or 4 in some game modes). With no free slot nothing is made and the
+  planet keeps no owner. The port takes the next slot after the last
+  (the dead stay in the port) and makes nothing past 32.
+* **Race.** The planet's race pair, unless its race is above 7 and not 19,
+  when the old empire's is used.
+* **Constructor** (`0x6b3b10` → `0x6714a0`): a player record with a flag
+  (`0x6b3980`: a random one of the flags not taken) and the empire with
+  its defaults, then empire slot 74 (`0x672c30`): the starting government
+  (`0x685140`, as at the start of a game), its leaders, the treasury and
+  the policies.
+* **Knowledge.** For every research record, the old empire's entries are
+  copied to the new one and its "known by" bit (`+0x1e8`) set as the old
+  one's (`0x4af090`, `0x559a50`); the old empire's research tables are
+  copied whole (`0x4af3a0`, `0x559b70`). An empire founded from the New
+  Orions also gets the five Antaran technologies (`0x55d3c0`).
+* **The capital.** Empire slot 341 (`0x675c00`) makes the planet its
+  capital (`+0x84`, reason `+0x88` = 4).
+* **A name** (`0x63f020`, with the race's key): grown letter by letter
+  from the race's last names (`0x63e700` with list 1); the Psilons' (`02`)
+  from their first names; the Meklar's and Cynoids' (`30`, `31`) the
+  pattern (`0x63fc40`); the races with fixed names (`90` to `96`) none.
+* **Exploration** (`0x403f80(old, new, 1)`): every star the old empire has
+  explored (star slot 51 above 1) is explored by the new one (slot 52).
+* **Artifacts** (`0x464fc0`): it joins every artifact list the old empire
+  is in, unless the old empire is the New Orions.
+* **Ship designs** (empire slot 340, `0x676e40`): the old empire's are
+  copied over.
+
+## The ownership check (planet slot 360, `0x69c8b0`)
+
+Run for every planet by its star's end-of-turn step (star slot 62,
+`0x6d4bf0`, from `0x403a10` after the treasury). For an owned planet:
+
+* with few people, it is lost (`LostPlanetPopDown`, reason 2; not
+  ported);
+* otherwise, if every region is in revolt (region slot 2 gives 4) or has
+  no people, it breaks away with reason 1. The port requires at least one
+  region with people.
+
+An unowned planet with people goes to the race with the most of them
+(`NewColony`; not ported, as the port's planets hold only their owner's
+race).
+
+## Bankruptcy
+
+**Turns until the treasury runs dry** (empire slot 281, `0x677e40`):
+
+* Expenses: budget items 9, 1, 0, 2, 3, 8, 7 and 5 (slot 277), tribute
+  paid (slot 297, `+0x334`, when below 0) and interest on debt (slot 301,
+  when below 0).
+* Income: taxes (slot 33, `+0x30`), the senate's dues (`+0x338`), tribute
+  received (`+0x33c`), the economy's forced labour (`+0x5d8`'s `+0x7c`),
+  scrapping (`+0x3bc`, `+0x3c0`) and trade (`+0x334`) when above 0. The
+  ledger's gifts from planets are not counted.
+* With expenses at most the income: -1, and the bankrupt flag (`+0x8c`)
+  is cleared.
+* Otherwise, with `reserve` = twice the gross product (slot 274, from slot
+  37) plus the treasury (`+0x9c`): when the treasury is below `-reserve`,
+  0, leaving the flag as it is. Else `reserve` over the deficit, rounded
+  up, and the flag is cleared.
+
+**The flag.** Step 8 of every empire's AI turn (`0x654780`, for computer
+empires and the local person alike) queues order 96 when the count is 0;
+order 96 (`tEmpire` slot 1) sets `+0x8c`. A local person with fewer than
+11 turns left gets an `EmpireBankrupt` report (not ported). The count is
+also read by the AI's ship budget (`0x636880`), which clears the flag the
+same way; the port does not.
+
+**The death.** At the end of the turn (`0x4ac190`), an empire that still
+holds its capital, has the flag (slot 283) and whose count is 0 loses
+every planet (slot 284: slot 140 with reason 3 for each) and dies with
+reason 3 (`0x4ae1b0`).
+
+## Not ported
+
+* The reports (`LostPlanetPopDown`, `NewColony`, `EmpireBankrupt`,
+  `EmpireKilled` and `EmpireDied` from a lost capital).
+* A lost capital's kill credit and artifacts (slot 86 with fewer than two
+  planets left).
+* Planets lost for want of people, and unowned planets taken by the race
+  with the most people there.
+* Reusing a dead empire's slot.
+* The new empire's flag, and its leaders before the next turn (the port's
+  turn gives it a ruler as for any empire without one).

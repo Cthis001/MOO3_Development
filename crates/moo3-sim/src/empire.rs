@@ -119,6 +119,11 @@ pub struct Empire {
     pub government_turns: u32,
     /// Whether that change moved to another series (`+0x98`).
     pub other_series: bool,
+    /// Set when its AI finds the treasury has run dry (order 96, empire
+    /// `+0x8c`); cleared whenever the count of turns until it runs dry
+    /// ([`turns_until_broke`]) comes out above 0. Still set with the count
+    /// at 0 at the end of a turn, the empire goes bankrupt.
+    pub bankrupt: bool,
     /// Money in hand, in AU.
     pub treasury: i64,
     /// What trade agreements paid this turn (`+0x334`), into the treasury
@@ -200,6 +205,44 @@ pub fn budget_available(taxes: i64, gross_product: i64, treasury: i64, other_ite
     taxes.min(2 * gross_product + treasury) + treasury - other_items
 }
 
+/// How soon a treasury runs dry (empire slot 281, `0x677e40`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Dry {
+    /// Income covers expenses (-1 in the original).
+    Never,
+    /// In this many turns, rounded up (0 with nothing left to spend).
+    In(i64),
+    /// The treasury is already below the gross product's worth of debt:
+    /// 0, and the only answer that leaves the bankrupt flag set.
+    Already,
+}
+
+impl Dry {
+    /// The original's figure: `None` for -1.
+    pub fn turns(self) -> Option<i64> {
+        match self {
+            Dry::Never => None,
+            Dry::In(n) => Some(n),
+            Dry::Already => Some(0),
+        }
+    }
+}
+
+/// The turns until a treasury runs dry (`0x677e40`): with `expenses`
+/// above `income`, what the empire can draw on (twice its gross product
+/// plus the treasury, slot 274) over the deficit, rounded up.
+pub fn turns_until_broke(expenses: i64, income: i64, gross: i64, treasury: i64) -> Dry {
+    if expenses <= income {
+        return Dry::Never;
+    }
+    let reserve = 2 * gross + treasury;
+    if treasury < -reserve {
+        return Dry::Already;
+    }
+    let deficit = expenses - income;
+    Dry::In((reserve + deficit - 1) / deficit)
+}
+
 /// What the finance screen's ledger reads from the empire (`0x420b50`,
 /// `0x420c40`) that the port keeps nowhere else.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -218,6 +261,53 @@ pub struct Ledger {
 }
 
 impl Empire {
+    /// A new empire as the original's constructor leaves it (`0x6714a0`):
+    /// a balanced spending policy, the starting budget shares, five turns
+    /// since its government changed, and nothing else.
+    pub fn new(
+        id: EmpireId,
+        name: String,
+        controller: Controller,
+        race: u8,
+        home: Option<StarId>,
+    ) -> Self {
+        Self {
+            id,
+            name,
+            controller,
+            alive: true,
+            home,
+            race,
+            government: 0,
+            taxes: TaxRates::default(),
+            oppression: 0,
+            slave_oppression: 0,
+            war_footing: 0,
+            spending_policy: BALANCED,
+            budget_shares: START_SHARES,
+            budget_items: [0; BUDGET_ITEMS],
+            government_turns: crate::government::CHANGE_TURNS,
+            capital: None,
+            other_series: false,
+            bankrupt: false,
+            treasury: 0,
+            trade_income: 0,
+            ledger: Default::default(),
+            research: 0,
+            tech: Default::default(),
+            designs: Vec::new(),
+            entourage: [None; crate::leaders::PLACES],
+            leader_effects: Vec::new(),
+            law_effects: Vec::new(),
+            government_effects: Vec::new(),
+            event_effects: Vec::new(),
+            labourers: Vec::new(),
+            ruler: None,
+            deputy: None,
+            troop_pool: Vec::new(),
+        }
+    }
+
     /// The modifiers the empire's technologies, leaders, the senate's
     /// laws and random events add to its race's.
     pub fn effects(&self) -> Vec<crate::modifiers::Entry> {
@@ -257,6 +347,7 @@ impl StableHash for Empire {
             None => h.bool(false),
         }
         h.bool(self.other_series);
+        h.bool(self.bankrupt);
         h.i64(self.slave_oppression);
         h.i64(self.treasury);
         h.i64(self.trade_income);

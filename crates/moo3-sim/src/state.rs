@@ -28,6 +28,7 @@ pub mod streams {
     pub const SPIES: u64 = 8;
     pub const EVENTS: u64 = 9;
     pub const ANTARANS: u64 = 10;
+    pub const BREAKAWAY: u64 = 11;
 }
 
 /// The steps of a turn, in the order they run. Mirrors the original's
@@ -224,39 +225,14 @@ impl GameState {
         let empires: Vec<Empire> = all
             .iter()
             .enumerate()
-            .map(|(i, &(e, home))| Empire {
-                id: EmpireId(i as u32),
-                name: e.name.clone(),
-                controller: e.controller,
-                alive: true,
-                home,
-                race: e.race,
-                government: 0,
-                taxes: TaxRates::default(),
-                oppression: 0,
-                slave_oppression: 0,
-                war_footing: 0,
-                spending_policy: crate::empire::BALANCED,
-                budget_shares: crate::empire::START_SHARES,
-                budget_items: [0; crate::empire::BUDGET_ITEMS],
-                government_turns: crate::government::CHANGE_TURNS,
-                capital: None,
-                other_series: false,
-                treasury: 0,
-                trade_income: 0,
-                ledger: Default::default(),
-                research: 0,
-                tech: Default::default(),
-                designs: Vec::new(),
-                entourage: [None; crate::leaders::PLACES],
-                leader_effects: Vec::new(),
-                law_effects: Vec::new(),
-                government_effects: Vec::new(),
-                event_effects: Vec::new(),
-                labourers: Vec::new(),
-                ruler: None,
-                deputy: None,
-                troop_pool: Vec::new(),
+            .map(|(i, &(e, home))| {
+                Empire::new(
+                    EmpireId(i as u32),
+                    e.name.clone(),
+                    e.controller,
+                    e.race,
+                    home,
+                )
             })
             .collect();
         let mut empires = empires;
@@ -449,6 +425,7 @@ impl GameState {
                 // that does not fit is dropped.
                 let _ = self.apply(Issuer::Empire(id), &c);
             }
+            self.check_treasury(id);
         }
     }
 
@@ -756,8 +733,10 @@ impl GameState {
                 e.leader_effects = crate::leaders::modifiers(&rules.leaders, &e.entourage);
             }
         }
-        // After the treasury, every star's turn (`0x403a10`): task forces
-        // explore the systems they are in.
+        // After the treasury, every star's turn (`0x403a10`): its planets'
+        // ownership check (a planet in revolt breaks away), then task
+        // forces explore the systems they are in.
+        self.revolts();
         self.fog
             .explore_with_task_forces(&mut self.galaxy, &self.fleets);
         // Research checked each empire for the Antaran win (`0x464dd0`).
@@ -874,64 +853,164 @@ impl GameState {
         }
     }
 
-    /// The end of the turn (`0x4ac190`'s last loop): an empire with no
-    /// planets left dies (`0x4ae1b0`), as does one that resigned. A death
-    /// takes the empire out of the artifacts' lists (`0x464c70`; an
-    /// artifact nobody holds is free again) and, when one empire is left,
-    /// it wins by conquest. Its senate seat goes at the senate's next turn.
-    /// Not ported: the bankruptcy death (empire `+0x8c`, slot 281).
+    /// The end of the turn (`0x4ac190`'s last loop), empire by empire,
+    /// those founded on the way included: one that still holds its
+    /// capital dies only of bankruptcy, when its [`Empire::bankrupt`] flag
+    /// is set and the turns until its treasury runs dry
+    /// ([`GameState::money_left`]) come to 0: every planet breaks away
+    /// (slot 284, [`crate::breakaway`]) and it dies with reason 3. One that
+    /// lost its capital dies when it has no planets left; one that
+    /// resigned dies too. A death (`0x4ae1b0`) takes the empire out of the
+    /// artifacts' lists (`0x464c70`; an artifact nobody holds is free
+    /// again) and, when one empire is left, it wins by conquest. Its
+    /// senate seat goes at the senate's next turn.
     fn deaths(&mut self) {
-        let mut owners = vec![false; self.empires.len()];
-        for p in self
+        let recorded: Vec<EmpireId> = self.victory.deaths.iter().map(|d| d.empire).collect();
+        let mut i = 0;
+        while i < self.empires.len() {
+            let e = &self.empires[i];
+            let id = e.id;
+            i += 1;
+            // Without race rules no homeworlds are made, so nobody can
+            // lose them; nor can an empire whose race the rules lack.
+            let has_homeworld = self
+                .races
+                .as_ref()
+                .is_some_and(|r| r.race(e.race).is_some());
+            let reason = if !e.alive {
+                if recorded.contains(&id) {
+                    continue;
+                }
+                crate::victory::reason::RESIGNED
+            } else if self.holds_capital(id) {
+                if !(e.bankrupt && self.money_left(id) == Some(0)) {
+                    continue;
+                }
+                for (star, orbit) in self.planets_of(id) {
+                    self.break_away(star, orbit, crate::breakaway::reason::BANKRUPT);
+                }
+                crate::victory::reason::BANKRUPT
+            } else if has_homeworld && self.planets_of(id).is_empty() {
+                crate::victory::reason::NO_PLANETS
+            } else {
+                continue;
+            };
+            self.kill(id, reason);
+        }
+    }
+
+    /// `0x4ae1b0`: `id` dies for `reason`.
+    fn kill(&mut self, id: EmpireId, reason: u8) {
+        if let Some(e) = self.empire_mut(id) {
+            e.alive = false;
+        }
+        self.victory.deaths.push(crate::victory::Death {
+            empire: id,
+            reason,
+            turn: self.turn,
+        });
+        for k in 0..crate::antarans::ARTIFACTS {
+            let list = &mut self.antarans.holders[k];
+            list.retain(|&h| h != id);
+            if list.is_empty() {
+                self.antarans.claimed[k] = false;
+            }
+        }
+        let alive: Vec<(EmpireId, bool)> = self.empires.iter().map(|e| (e.id, e.alive)).collect();
+        let left = alive.iter().filter(|(_, a)| *a).count();
+        if left == 1 {
+            self.victory.win(
+                crate::victory::last_standing(&alive),
+                crate::victory::kind::CONQUEST,
+                self.turn,
+            );
+        }
+    }
+
+    /// Whether `id` still owns its capital (empire slot 85 is its own).
+    fn holds_capital(&self, id: EmpireId) -> bool {
+        let Some(e) = self.empire(id) else {
+            return false;
+        };
+        let (Some(star), Some(orbit)) = (e.home, e.capital) else {
+            return false;
+        };
+        self.galaxy
+            .systems
+            .get(star.0 as usize)
+            .and_then(Option::as_ref)
+            .and_then(|s| s.planets.iter().find(|p| p.orbit == orbit))
+            .is_some_and(|p| p.owner == Some(id))
+    }
+
+    /// `id`'s planets, by star and orbit.
+    fn planets_of(&self, id: EmpireId) -> Vec<(moo3_core::StarId, u8)> {
+        let mut out = Vec::new();
+        for (star, system) in self.galaxy.systems.iter().enumerate() {
+            for p in system.iter().flat_map(|s| &s.planets) {
+                if p.owner == Some(id) {
+                    out.push((moo3_core::StarId(star as u32), p.orbit));
+                }
+            }
+        }
+        out
+    }
+
+    /// What `id` pays and takes in a turn, as the count of turns until its
+    /// treasury runs dry adds them up (empire slot 281, `0x677e40`).
+    /// Expenses: budget items 9, 1, 0, 2, 3, 8, 7 and 5 (the port has 0 to
+    /// 3 and intelligence, 8), tribute paid (trade below 0) and interest
+    /// on debt. Income: taxes, the senate's dues, tribute received, the
+    /// economy's forced labour, scrapping (none of those three in the port
+    /// yet) and trade above 0. The ledger's gifts from planets are left
+    /// out.
+    pub fn cash_flow(&self, id: EmpireId) -> (i64, i64) {
+        let Some(e) = self.empire(id) else {
+            return (0, 0);
+        };
+        let intelligence = self.spies.office(id).map_or(0, |o| o.budget);
+        let mut expenses = e.budget_items.iter().sum::<i64>() + intelligence;
+        let mut income = e.ledger.taxes + e.ledger.senate_trade;
+        for v in [e.trade_income, e.ledger.debt_interest] {
+            if v < 0 {
+                expenses -= v;
+            } else {
+                income += v;
+            }
+        }
+        (expenses, income)
+    }
+
+    /// The turns until `id`'s treasury runs dry (empire slot 281,
+    /// `0x677e40`; see [`crate::empire::turns_until_broke`]), `None` while
+    /// its income covers its expenses. Like the original, working it out
+    /// clears [`Empire::bankrupt`] unless the treasury is already below
+    /// its gross product's worth of debt.
+    pub fn money_left(&mut self, id: EmpireId) -> Option<i64> {
+        let (expenses, income) = self.cash_flow(id);
+        let gross: i64 = self
             .galaxy
             .systems
             .iter()
             .flatten()
             .flat_map(|s| &s.planets)
-        {
-            if let Some(o) = p.owner.and_then(|o| owners.get_mut(o.0 as usize)) {
-                *o = true;
-            }
+            .filter(|p| p.owner == Some(id))
+            .map(|p| p.economy.gross_product)
+            .sum();
+        let e = self.empire_mut(id)?;
+        let dry = crate::empire::turns_until_broke(expenses, income, gross, e.treasury);
+        if dry != crate::empire::Dry::Already {
+            e.bankrupt = false;
         }
-        // Without race rules no homeworlds are made, so nobody can lose
-        // them; nor can an empire whose race the rules lack.
-        let has_homeworld = |race: u8| self.races.as_ref().is_some_and(|r| r.race(race).is_some());
-        let recorded: Vec<EmpireId> = self.victory.deaths.iter().map(|d| d.empire).collect();
-        for (i, &owned) in owners.iter().enumerate() {
-            let e = &self.empires[i];
-            let reason = if !e.alive {
-                if recorded.contains(&e.id) {
-                    continue;
-                }
-                crate::victory::reason::RESIGNED
-            } else if !owned && has_homeworld(e.race) {
-                crate::victory::reason::NO_PLANETS
-            } else {
-                continue;
-            };
-            let id = e.id;
-            self.empires[i].alive = false;
-            self.victory.deaths.push(crate::victory::Death {
-                empire: id,
-                reason,
-                turn: self.turn,
-            });
-            for k in 0..crate::antarans::ARTIFACTS {
-                let list = &mut self.antarans.holders[k];
-                list.retain(|&h| h != id);
-                if list.is_empty() {
-                    self.antarans.claimed[k] = false;
-                }
-            }
-            let alive: Vec<(EmpireId, bool)> =
-                self.empires.iter().map(|e| (e.id, e.alive)).collect();
-            let left = alive.iter().filter(|(_, a)| *a).count();
-            if left == 1 {
-                self.victory.win(
-                    crate::victory::last_standing(&alive),
-                    crate::victory::kind::CONQUEST,
-                    self.turn,
-                );
+        dry.turns()
+    }
+
+    /// Step 8 of an empire's AI turn (`0x654780`): when its treasury has
+    /// run dry it orders 96, which marks it bankrupt.
+    fn check_treasury(&mut self, id: EmpireId) {
+        if self.money_left(id) == Some(0) {
+            if let Some(e) = self.empire_mut(id) {
+                e.bankrupt = true;
             }
         }
     }
@@ -1505,6 +1584,17 @@ impl GameState {
                 commands: ai::orders(self, e.id),
             })
             .collect();
+        // The AI's last step checks the treasury (order 96).
+        let computers: Vec<EmpireId> = buffers
+            .iter()
+            .filter_map(|b| match b.issuer {
+                Issuer::Empire(id) => Some(id),
+                _ => None,
+            })
+            .collect();
+        for id in computers {
+            self.check_treasury(id);
+        }
 
         let mut submitted: Vec<&CommandBuffer> = orders.iter().collect();
         // Stable sort: a duplicate keeps its submission position, so the
