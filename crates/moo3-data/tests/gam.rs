@@ -56,7 +56,7 @@ fn install_saves() -> Vec<std::path::PathBuf> {
 }
 
 #[test]
-fn every_section_but_galaxy_and_players_reads_exactly() {
+fn every_section_but_the_players_reads_exactly() {
     let saves = install_saves();
     if saves.is_empty() {
         eprintln!("skipped: no .gam files in the install's SaveGameFiles");
@@ -90,5 +90,22 @@ fn every_section_but_galaxy_and_players_reads_exactly() {
         // Each player has six fields of study.
         let studying = t.research.iter().filter(|r| r.fields.len() == 6).count();
         assert_eq!(studying, header.players.len() + 1, "{file}");
+        let g = save.galaxy(&file).unwrap_or_else(|e| panic!("{e}"));
+        assert_eq!(g.stars.len(), g.settings[0] as usize, "{file}");
+        let planets: Vec<_> = g.stars.iter().flat_map(|s| &s.planets).collect();
+        assert!(!planets.is_empty());
+        // Every player has a colony at least.
+        let colonies = planets.iter().filter(|p| p.colony.is_some()).count();
+        assert!(colonies >= header.players.len(), "{file}");
+        // A lane joins the star it leaves.
+        for (i, s) in g.stars.iter().enumerate() {
+            for l in s.lanes.iter().flatten() {
+                assert!(
+                    usize::from(l.ends.0) == i || usize::from(l.ends.1) == i,
+                    "{file}: {}",
+                    s.name
+                );
+            }
+        }
     }
 }

@@ -87,4 +87,25 @@ fn main() {
         }
         Err(e) => println!("technology: {e}"),
     }
+    match save.galaxy(&path) {
+        Ok(g) => {
+            let planets: Vec<_> = g.stars.iter().flat_map(|s| &s.planets).collect();
+            let moons: usize = planets.iter().map(|p| p.moons.len()).sum();
+            let colonies = planets.iter().filter(|p| p.colony.is_some()).count();
+            let lanes = g
+                .stars
+                .iter()
+                .flat_map(|s| s.lanes.iter().flatten())
+                .count();
+            println!(
+                "{} stars, {} lane ends, {} planets, {} moons, {} colonies",
+                g.stars.len(),
+                lanes,
+                planets.len(),
+                moons,
+                colonies
+            );
+        }
+        Err(e) => println!("galaxy: {e}"),
+    }
 }

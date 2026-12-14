@@ -32,3 +32,4 @@
 - 6.8 part 6: race screen flag row and colour menu (`choose_race::Screen::{click_at, extras, with_banner}`, `Hud.banner`, `race_extras` in main.rs); lobby `Slot.banner`/`LobbyChoice.banner`, protocol 4.
 - 7.5 (cthis chose the full import; plan in docs/design/save-import.md). Stage 1 done: `Save::small_sections` reads the 12 small sections exactly; the Python prototype that found the layouts is outside the repo (MOO3_RE/gam/decode.py). Next: TECHNOSV, then GALAXYSV, PLAYERSV. New Ghidra script tools/re/ghidra/DecompTree.java decompiles a function and its callees.
 - 7.5 stage 2 done: `Save::technology` reads TECHNOSV exactly. Next: GALAXYSV (reader 0x403be0), then PLAYERSV (0x6b4150).
+- 7.5 stage 3 done: `Save::galaxy` reads GALAXYSV exactly. Next: PLAYERSV (reader 0x6b4150), the last and largest.

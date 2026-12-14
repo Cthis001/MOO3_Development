@@ -39,9 +39,10 @@ kind of object in a new save gets that object added.
    technology applications, then each empire slot's research: six
    areas, six fields of study with their levels and points, and the
    applications researched or under way. `Save::technology` reads it.
-3. **The galaxy** (`GALAXYSV`, about 500 KB). Stars, planets, lanes,
-   nebulae and specials, and each planet's regions, economy and
-   population.
+3. **The galaxy** (`GALAXYSV`, about 500 KB, done). The map's
+   settings, then every star with its lanes and planets. Each planet
+   has its regions, economic activities, specials, what each empire
+   knows of it, its colony and its moons. `Save::galaxy` reads it.
 4. **The players** (`PLAYERSV`, about 670 KB). Each empire and its
    units: the empire record, sectors and systems as political units,
    ships, designs, task forces, troops, leaders and the AI's memory.
