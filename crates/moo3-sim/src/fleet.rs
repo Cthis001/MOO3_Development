@@ -386,6 +386,35 @@ pub struct Ship {
     /// Gone for good: landed as a colony or outpost, or destroyed in
     /// battle. Its id is not reused.
     pub gone: bool,
+    /// Turns it still waits in the reserve before it may join a task
+    /// force (`+8`, the "delay box"): set when its task force disbands
+    /// ([`regroup_turns`]), counted down at the start of its empire's
+    /// turn.
+    pub regroup: u8,
+}
+
+/// The turns a ship waits after its task force disbands (`0x462490`):
+/// `5 x 70 / speed x sqrt(systems)`, rounded up, held to 2 to 10.
+/// `speed` is the design's warp speed and `systems` the systems of the
+/// empire's first sector (empire slot 206), in the port the systems it
+/// holds. The original checks the speed against 70 and 700 and the
+/// systems against 0 but keeps neither result; a speed of 0 would divide
+/// by zero, which only star ships, all with a warp drive, can reach. The
+/// port gives such a ship the longest wait.
+pub fn regroup_turns(speed: Fixed, systems: i64) -> u8 {
+    if speed.raw() <= 0 {
+        return 10;
+    }
+    let ratio = Fixed::from_raw((70i64 << 32) / speed.raw());
+    let root = Fixed::from_int(i64::from(systems as i16)).sqrt();
+    let turns = Fixed::from_int(5) * (ratio * root);
+    if turns <= Fixed::from_int(2) {
+        2
+    } else if turns >= Fixed::from_int(10) {
+        10
+    } else {
+        crate::projects::ceil(turns) as u8
+    }
 }
 
 impl StableHash for Ship {
@@ -401,6 +430,10 @@ impl StableHash for Ship {
                 h.value(&t);
             }
             None => h.bool(false),
+        }
+        if self.regroup != 0 {
+            h.u8(0x52);
+            h.u8(self.regroup);
         }
     }
 }
@@ -595,7 +628,10 @@ impl Fleets {
 
     /// End a task force's mission (`0x49a340`): its ships go back to the
     /// empire.
-    pub(crate) fn disband(&mut self, task_force: usize) {
+    /// Disband a task force (`0x49a340`): its ships go back to the
+    /// reserve, each to wait as `regroup` gives (`0x499b90`, ring by ring,
+    /// last ship first).
+    pub(crate) fn disband(&mut self, task_force: usize, regroup: impl Fn(&Ship) -> u8) {
         let Some(tf) = self.task_forces.get_mut(task_force) else {
             return;
         };
@@ -610,6 +646,7 @@ impl Fleets {
         for id in ships {
             if let Some(s) = self.ships.get_mut(id.0 as usize) {
                 s.task_force = None;
+                s.regroup = regroup(s);
             }
         }
     }
@@ -922,6 +959,7 @@ pub fn give_starting_ships(
                 star: home,
                 task_force: None,
                 gone: false,
+                regroup: 0,
             });
         }
     }
@@ -945,6 +983,7 @@ pub fn launch(
             star,
             task_force: None,
             gone: false,
+            regroup: 0,
         });
     }
 }
@@ -986,6 +1025,7 @@ pub fn free_ships(
                 && s.star == star
                 && !s.gone
                 && s.task_force.is_none()
+                && s.regroup == 0
                 && designs
                     .get(usize::from(s.design))
                     .is_some_and(|d| d.kind == HullKind::Star)
@@ -1134,6 +1174,24 @@ mod tests {
     use super::*;
 
     #[test]
+    fn a_disbanded_ship_waits_by_speed_and_systems() {
+        let f = Fixed::from_int;
+        // Warp 85 and one system: 5 x 70 / 85 = 4.12, up to 5.
+        assert_eq!(regroup_turns(f(85), 1), 5);
+        // Four systems double it (8.24, up to 9); six pass the cap.
+        assert_eq!(regroup_turns(f(85), 4), 9);
+        assert_eq!(regroup_turns(f(85), 6), 10);
+        // Fast ships wait at least two turns, even with no systems.
+        assert_eq!(regroup_turns(f(350), 1), 2);
+        assert_eq!(regroup_turns(f(85), 0), 2);
+        // 5 x 70 / 175 x 1 is exactly 2.
+        assert_eq!(regroup_turns(f(175), 1), 2);
+        // 5 x 70 / 100 x sqrt(2) = 4.95, up to 5.
+        assert_eq!(regroup_turns(f(100), 2), 5);
+        assert_eq!(regroup_turns(Fixed::ZERO, 1), 10);
+    }
+
+    #[test]
     fn hull_number_reads_the_last_two_digits() {
         assert_eq!(hull_number(b"TAHULL13"), 14);
         assert_eq!(hull_number(b"TAHULL01"), 2);
@@ -1221,6 +1279,7 @@ mod tests {
                 star: StarId(0),
                 task_force: None,
                 gone: false,
+                regroup: 0,
             })
             .collect()
     }

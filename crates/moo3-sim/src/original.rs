@@ -793,6 +793,8 @@ pub fn fleets(
                 star,
                 task_force: tf,
                 gone: false,
+                // The turns it still waits in the reserve (`+8`).
+                regroup: slot.field_08[0],
             });
             Some(ship)
         };

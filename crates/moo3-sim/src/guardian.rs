@@ -164,6 +164,7 @@ pub fn place(
             star: *star,
             task_force: None,
             gone: false,
+            regroup: 0,
         });
     }
 }

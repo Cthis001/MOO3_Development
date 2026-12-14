@@ -385,6 +385,7 @@ mod tests {
             star: StarId(0),
             task_force: Some(TaskForceId(0)),
             gone: false,
+            regroup: 0,
         };
         let ships = [ship(0, 0), ship(1, 1), ship(2, 2)];
         let mut tf = task_force(&[]);

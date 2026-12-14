@@ -2395,6 +2395,7 @@ fn ships_that_meet_fight() {
             star,
             task_force: None,
             gone: false,
+            regroup: 0,
         });
     }
     // The two have met, so the losses count against the winner.
@@ -3471,6 +3472,7 @@ fn real_computer_empires_defend_their_systems() {
             star: home,
             task_force: None,
             gone: false,
+            regroup: 0,
         });
     }
     // Some of them already form a task force there, with no duty.
@@ -4199,7 +4201,8 @@ fn real_homeworlds_have_a_value() {
 }
 
 /// Order 79 disbands a task force at the end of the turn: its ships go
-/// back to the empire. Another empire's task force cannot be disbanded.
+/// back to the empire, where they wait 2 to 10 turns, a turn less each
+/// turn. Another empire's task force cannot be disbanded.
 #[test]
 fn disbanding_a_task_force_frees_its_ships() {
     use moo3_sim::{Command, CommandBuffer, Controller, EmpireSetup, GameState, Issuer};
@@ -4239,6 +4242,30 @@ fn disbanding_a_task_force_frees_its_ships() {
     let t = &s.fleets.task_forces[tf.0 as usize];
     assert!(t.disbanded && !t.disbanding);
     assert!(s.fleets.ships.iter().all(|x| x.task_force != Some(tf)));
+    let freed: Vec<usize> = t
+        .rings
+        .core
+        .iter()
+        .chain(&t.rings.escorts)
+        .chain(&t.rings.pickets)
+        .map(|id| id.0 as usize)
+        .collect();
+    let waits: Vec<u8> = s
+        .fleets
+        .ships
+        .iter()
+        .filter(|x| x.owner == me && x.task_force.is_none() && x.regroup > 0)
+        .map(|x| x.regroup)
+        .collect();
+    assert!(freed.is_empty(), "the rings are emptied");
+    assert!(!waits.is_empty(), "the freed ships wait");
+    // Set at 2 to 10, then counted down once in the same turn.
+    assert!(waits.iter().all(|&w| (1..=9).contains(&w)), "{waits:?}");
+    let longest = *waits.iter().max().unwrap();
+    for _ in 0..longest {
+        s.advance(&[]);
+    }
+    assert!(s.fleets.ships.iter().all(|x| x.regroup == 0));
 }
 
 /// Each turn an empire gets its government's modifiers for its species,

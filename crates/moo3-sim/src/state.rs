@@ -830,9 +830,10 @@ impl GameState {
         // Task forces marked by order 79 are disbanded (the sectors'
         // turns, `0x6c34a0`, `0x49c460`): their ships go back to the
         // empire.
+        let regroup = self.regroup_table();
         for i in 0..self.fleets.task_forces.len() {
             if std::mem::take(&mut self.fleets.task_forces[i].disbanding) {
-                self.fleets.disband(i);
+                self.fleets.disband(i, |s| regroup.turns(s));
             }
         }
         // Forces marked by order 78 break up (the sectors' turns) before
@@ -850,6 +851,22 @@ impl GameState {
             .flat_map(|s| s.planets.iter_mut())
         {
             crate::ground::break_up_marked(&mut planet.troops, &mut pools);
+        }
+        // Each empire's turn (slot 44) counts its reserve ships' wait down,
+        // then its troop pool's.
+        let alive: Vec<EmpireId> = self
+            .empires
+            .iter()
+            .filter(|e| e.alive)
+            .map(|e| e.id)
+            .collect();
+        for s in self
+            .fleets
+            .ships
+            .iter_mut()
+            .filter(|s| !s.gone && s.task_force.is_none() && alive.contains(&s.owner))
+        {
+            s.regroup = s.regroup.saturating_sub(1);
         }
         for e in self.empires.iter_mut().filter(|e| e.alive) {
             crate::ground::regroup_pool(&mut e.troop_pool);
@@ -1310,6 +1327,33 @@ impl GameState {
                 continue;
             };
             self.kill(id, reason);
+        }
+    }
+
+    /// What [`crate::fleet::regroup_turns`] reads for each empire.
+    fn regroup_table(&self) -> RegroupTable {
+        let mut systems = vec![0i64; self.empires.len().max(1)];
+        let mut by_id = std::collections::BTreeMap::new();
+        for (i, e) in self.empires.iter().enumerate() {
+            by_id.insert(e.id, i);
+        }
+        for s in self.galaxy.systems.iter().flatten() {
+            let mut owners: Vec<EmpireId> = s.planets.iter().filter_map(|p| p.owner).collect();
+            owners.sort();
+            owners.dedup();
+            for o in owners {
+                if let Some(&i) = by_id.get(&o) {
+                    systems[i] += 1;
+                }
+            }
+        }
+        RegroupTable {
+            empires: self
+                .empires
+                .iter()
+                .zip(systems)
+                .map(|(e, n)| (e.id, (e.designs.iter().map(|d| d.warp_speed).collect(), n)))
+                .collect(),
         }
     }
 
@@ -3178,7 +3222,8 @@ impl GameState {
                 for force in forces {
                     crate::ground::place_force(planet, *star, force, &mut self.ground);
                 }
-                self.fleets.disband(index);
+                let regroup = self.regroup_table();
+                self.fleets.disband(index, |s| regroup.turns(s));
                 Ok(())
             }
             (Issuer::Empire(id), Command::LoadTroops { task_force, units }) => {
@@ -3634,7 +3679,8 @@ impl crate::antarans::Host for ExpeditionHost<'_> {
         if let Some(tf) = self.state.fleets.task_forces.get_mut(i) {
             tf.expedition = false;
         }
-        self.state.fleets.disband(i);
+        let regroup = self.state.regroup_table();
+        self.state.fleets.disband(i, |s| regroup.turns(s));
     }
 
     fn open_tech(&mut self, empire: EmpireId, k: usize, rng: &mut GameRng) {
@@ -3653,7 +3699,23 @@ impl crate::antarans::Host for ExpeditionHost<'_> {
         if let Some(tf) = self.state.fleets.task_forces.get_mut(i) {
             tf.expedition = false;
         }
-        self.state.fleets.disband(i);
+        let regroup = self.state.regroup_table();
+        self.state.fleets.disband(i, |s| regroup.turns(s));
+    }
+}
+
+/// Each empire's design speeds and systems, for a disbanding ship's wait.
+struct RegroupTable {
+    empires: std::collections::BTreeMap<EmpireId, (Vec<Fixed>, i64)>,
+}
+
+impl RegroupTable {
+    fn turns(&self, s: &crate::fleet::Ship) -> u8 {
+        let (speeds, systems) = self
+            .empires
+            .get(&s.owner)
+            .map_or((None, 0), |(d, n)| (d.get(usize::from(s.design)), *n));
+        crate::fleet::regroup_turns(speeds.copied().unwrap_or(Fixed::ZERO), systems)
     }
 }
 
@@ -3693,6 +3755,62 @@ impl EventHost<'_> {
 
 /// Spy missions act on the galaxy through the same host as events.
 impl crate::spies::Host for EventHost<'_> {
+    /// The port has no reserve list with empty places: its reserve is the
+    /// empire's star ships outside task forces, in ship order.
+    fn send_to_wait(&mut self, empire: EmpireId, troops: bool, n: i64, rng: &mut GameRng) -> i64 {
+        let mut sent = 0;
+        if troops {
+            let Some(e) = self.state.empires.iter_mut().find(|e| e.id == empire) else {
+                return 0;
+            };
+            for _ in 0..n.max(0) {
+                let len = e.troop_pool.len() as i64;
+                let i = rng.range_i64(0, len) as usize;
+                if let Some(Some(u)) = e.troop_pool.get_mut(i) {
+                    if u.regroup == 0 {
+                        u.regroup = crate::ground::REGROUP_TURNS;
+                        sent += 1;
+                    }
+                }
+            }
+            return sent;
+        }
+        let Some(designs) = self.state.empire(empire).map(|e| e.designs.clone()) else {
+            return 0;
+        };
+        let reserve: Vec<usize> = self
+            .state
+            .fleets
+            .ships
+            .iter()
+            .enumerate()
+            .filter(|(_, s)| {
+                s.owner == empire
+                    && !s.gone
+                    && s.task_force.is_none()
+                    && designs
+                        .get(usize::from(s.design))
+                        .is_some_and(|d| d.kind == crate::fleet::HullKind::Star)
+            })
+            .map(|(i, _)| i)
+            .collect();
+        let regroup = self.state.regroup_table();
+        for _ in 0..n.max(0) {
+            let i = rng.range_i64(0, reserve.len() as i64) as usize;
+            let Some(s) = reserve
+                .get(i)
+                .and_then(|&k| self.state.fleets.ships.get_mut(k))
+            else {
+                continue;
+            };
+            if s.regroup == 0 {
+                s.regroup = regroup.turns(s);
+                sent += 1;
+            }
+        }
+        sent
+    }
+
     fn met(&self, a: EmpireId, b: EmpireId) -> bool {
         self.state.diplomacy.relation(a, b).is_some()
     }

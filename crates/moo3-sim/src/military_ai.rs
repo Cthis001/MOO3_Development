@@ -465,6 +465,7 @@ impl Plan<'_> {
                         && s.star == source
                         && !s.gone
                         && s.task_force.is_none()
+                        && s.regroup == 0
                         && !self.taken.contains(&s.id)
                         && self
                             .designs
@@ -557,6 +558,7 @@ impl Plan<'_> {
                     && s.star == source
                     && !s.gone
                     && s.task_force.is_none()
+                    && s.regroup == 0
                     && !self.taken.contains(&s.id)
                     && self
                         .designs

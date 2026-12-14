@@ -3226,6 +3226,11 @@ mod tests {
             .map(|&t| Command::DisbandTaskForce { task_force: t })
             .collect();
         send(&mut state, disband);
+        // The freed ships wait in the reserve before they may serve again.
+        assert_eq!(free_ships(&state, home, me, &[]).len(), 0);
+        for _ in 0..10 {
+            state.advance(&[]);
+        }
         let free = free_ships(&state, home, me, &[]).len();
         assert!(free > 0);
         let rows = system_content(&state, home, Some(me), &[]).tables[0]
@@ -3280,6 +3285,10 @@ mod tests {
             commands: mine,
         }]);
         assert!(r.rejected.is_empty(), "{:?}", r.rejected);
+        // The freed ships wait in the reserve first; skip the wait.
+        for s in &mut state.fleets.ships {
+            s.regroup = 0;
+        }
         // Nothing waits in the pool at the start.
         assert!(boardable_units(&state, me, &[]).is_empty());
         assert_eq!(transport_order(&state, home, me, &[]), None);
