@@ -1046,7 +1046,7 @@ fn seat_facts(
         in_capital_system: capital.is_some_and(|(s, _)| s == star),
         main_system_seat: has(main, SYSTEM_SEAT),
         main_imperial_seat: has(main, IMPERIAL_SEAT),
-        main_is_capital: is_capital(main),
+        main_is_capital: is_capital(main) || has(main, crate::modifiers::Tag::new("MoblCent")),
         imperial_seat: has(planet, IMPERIAL_SEAT),
         population: people(planet),
         main_population: people(main),

@@ -486,8 +486,10 @@ queue (planet slot 283, `0x697f10`) holds fewer than three items runs
 bases, shields and orbital ships that the New Orions' strike also counts,
 "The New Orions' punishment" below), cached for the turn. Each colony is
 given its place in that order over the number of colonies (`r`, 0 for the
-first) and a table of shortest paths from the capital's star (empire slot
-205, `0x67c810`, built by `0x6d3c50` up to 11 steps).
+first) and a table of shortest paths from the systems the empire gathers
+its fleets at (empire slot 205, `0x67c810`: its capital's and those with
+a deployment centre, see "Defending colonies"; built by `0x6d3c50` up to
+11 steps).
 
 **The two star lists.** An empire keeps two sets of stars where it has a
 system with planets (empire `+0x37c`, read by slot 191 `0x62a350`, and
@@ -528,8 +530,11 @@ count, counted up once per try, passes 2):
    capital's system (system slot 27, `0x6db980`):
    `DeploymentCenterPriority` (`base` -7, `per jump` 5, `border` 2.0,
    `cap` 40, `0x686a00`) gives `D = base + per jump × jumps`, the jumps
-   being the length of the capital's path to the star (0 without one,
-   `0x6d3d30`); on a border star `D = round(D × border)`; at most `cap`.
+   being the length of the path to the star from the nearest system it
+   gathers its fleets at (0 without one, `0x6d3d30`; pass 159: the port
+   measured from the capital alone until then, so a centre nearby did not
+   lower the chance of another); on a border star `D = round(D ×
+   border)`; at most `cap`.
    A roll under `D` tries a **deployment centre** (`0x62b000`, below).
    That ends the try when it queues one.
 4. When the star is threatened and `r` is above 0.8 (the least defended
@@ -736,16 +741,29 @@ turn.
   or a defender of a system no longer threatened. The port treats
   warship task forces (missions 0 to 3) with no colony target and no
   troops as the military's.
-* **Planet defenses.** Planets add their own defense (`0x632260`), which
-  needs planetary buildings and is not ported.
+* **What a system defends itself with** (pass 159). After the gather,
+  each threatened star where the empire has a system gets `0x632260(system,
+  0)` added to its guards (`C`) at turn 0, with no task force behind it,
+  and to a sum of its own (`[EBP-0x124]`). It is the hull points of the
+  system's ships (`+0x94`/`+0x98`) whose design's mission is under 7,
+  plus the least of its planets' defences (`0x632470`: planet slots 59
+  with every base, 56 and 61, the bases, shields and orbital ships of
+  "The New Orions' punishment"). The least starts from the largest
+  number the fixed point holds (`-1` shifted without its sign), which a
+  system with no planet would add. Mode 1 of the same function takes
+  the most defended planet instead; nothing calls it. For another
+  empire's system every ship counts and the sums are scaled by
+  `0x631f30`, but the one call passes the empire's own.
 
 **How much to send.** The ratio is what the empire has (reserve,
-defenders and free task forces) over all the threats, kept between 1.5
+defenders, free task forces and what its threatened systems defend
+themselves with) over all the threats, kept between 1.5
 and 3 (`"1.5"` at `0x92256b`). For each threatened system, the empire
 wants that ratio times the threat. The systems are taken capital first
 (`0x62d4a0` then puts shipyard systems and planet class first; the port
 goes by star after the capital). At each arrival turn `t` of the
-threats (`0x62f990`), the defense is the defenders there by turn `t`.
+threats (`0x62f990`), the defense is the defenders and guards there by
+turn `t`, so with what the system defends itself with.
 While it is less than the want, the military acts in two steps.
 
 1. **It sends free task forces** (`0x62fde0` → `0x62ef00`), in map order
@@ -756,9 +774,11 @@ While it is less than the want, the military acts in two steps.
    one sent gets order 73 (kind 3, the system) and its route (order 64).
 2. **It forms new task forces** at the nearest of the systems it gathers
    its fleets at (empire slot `0x330` over a tree from empire slot
-   `0x334`'s systems). Those are its capital system and systems with a
-   Mobilization Center (`MobCent`, planet slot `0x6c`). Planetary
-   buildings are not ported, so in the port it is the capital. The port
+   `0x334`'s systems, slot 205 `0x67c810`). Those are the stars of its
+   planets with a Mobilization Center (`MoblCent`, planet slot 27
+   `0x6a3770`), which planet slot 274 (`0x6a33a0`) says of the empire's
+   capital too, and otherwise of a planet with the building on its list
+   (pass 159; the port used the capital alone until then). The port
    takes the fewest steps along known links, then the lowest id. Sizes go from Armada down,
    but never below one size larger than the biggest task force already
    defending the system (`+0x48` `+0x64`). It stops two sizes below the
@@ -802,13 +822,19 @@ with a ratio of 3:
 **In the port** both passes are `Plan::defend`. The New Orions' idle task forces are disbanded (pass 87, "Disbanding task forces").
 
 **Releases before the defense.** After the gather, each threatened
-system that has more defenders there than its threat releases what it
-can spare (`0x62eae0`): defenders, earliest first, each one no stronger
-than what is left over, go free. Attackers whose target star no longer
+system that has more defenders and guards there than its threat
+releases what it can spare (`0x62eae0`): defenders, earliest first,
+each one no stronger than what is left over, go free. What the system
+defends itself with counts, so a well-armed system lets its task forces
+go. Attackers whose target star no longer
 holds a system of their target empire go free (`0x6302b0`). So do those
 whose target empire it no longer fights, or keeps a quiet front with.
 
 **In the port:** `military_ai::deploy`, called after the ship orders.
+`military_ai::system_guard` is what a system defends itself with (the
+port keeps no ships at a planet, so orbitals count for nothing in it),
+and `military_ai::gathering_systems` the systems fleets gather at; the
+planet governor's "has `MoblCent`" reads the building too.
 `TaskForce::duty` holds order 73's kind, target star and, for an attack,
 target empire. Two new orders carry it. `SetDuty` (tag 36) gives an existing task force its duty; waypoints
 send it. `FormTaskForceFor` (tag 37) forms a task force like
