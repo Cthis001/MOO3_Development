@@ -848,6 +848,16 @@ impl GameState {
         for i in 0..self.fleets.task_forces.len() {
             if std::mem::take(&mut self.fleets.task_forces[i].disbanding) {
                 self.fleets.disband(i, |s| regroup.turns(s));
+                // The forces aboard break up, the last first (`0x49a340`,
+                // `0x59d920`): their units go back to the pool to
+                // regroup.
+                let tf = &mut self.fleets.task_forces[i];
+                let owner = tf.owner;
+                if let Some(e) = self.empires.iter_mut().find(|e| e.id == owner) {
+                    for force in std::mem::take(&mut tf.troops).into_iter().rev() {
+                        crate::ground::disband_force(&mut e.troop_pool, force);
+                    }
+                }
             }
         }
         // Forces marked by order 78 break up (the sectors' turns) before
