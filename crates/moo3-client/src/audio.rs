@@ -18,6 +18,15 @@ pub struct Audio {
     /// The interface sounds, by file stem.
     sounds: HashMap<String, Sound>,
     music_dir: std::path::PathBuf,
+    /// `Music.txt`, and every track under `Music`.
+    table: moo3_data::music::MusicTable,
+    tracks: Vec<moo3_data::music::Track>,
+    /// The file playing now: the same one asked for again plays on
+    /// (`0x4ad970` compares the names).
+    playing: std::cell::RefCell<String>,
+    /// The mood and race last asked for, so asking again keeps the track
+    /// that was drawn.
+    asked: std::cell::Cell<Option<(moo3_data::music::Mood, i64, i64)>>,
     /// Kept so the stream keeps playing.
     _stream: cpal::Stream,
 }
@@ -49,10 +58,20 @@ impl Audio {
                 sounds.insert(stem, Sound::from_aiff(&aiff));
             }
         }
+        let music_dir = install.music_dir();
+        let table = install
+            .rules()
+            .map(|r| moo3_data::music::table(&r))
+            .unwrap_or_default();
+        let tracks = moo3_data::music::tracks(&music_dir).unwrap_or_default();
         let audio = Audio {
             mixer,
             sounds,
-            music_dir: install.music_dir(),
+            music_dir,
+            table,
+            tracks,
+            playing: std::cell::RefCell::new(String::new()),
+            asked: std::cell::Cell::new(None),
             _stream: stream,
         };
         audio.music(MAP_MUSIC);
@@ -62,12 +81,53 @@ impl Audio {
     /// Play the music file `name` (under `Music`) over and over in place
     /// of what plays now.
     pub fn music(&self, name: &str) {
-        let music = std::fs::read(self.music_dir.join(name))
-            .ok()
-            .and_then(|b| moo3_data::assets::Aiff::parse(name, &b).ok())
+        // Known by its file name, as the original's tracks are, so the
+        // map music from the menu plays on into the game.
+        let path = self.music_dir.join(name);
+        let key = name.rsplit('/').next().unwrap_or(name);
+        self.asked.set(None);
+        self.play_music(key, Some(&path));
+    }
+
+    /// Play the original's music for `mood` and a race (its species
+    /// family and race number), as `0x4ada50` does: the track
+    /// `Music.txt` names, found in whichever folder holds it; silence
+    /// when the race has none or the file is missing (the original's
+    /// playback finds nothing to open).
+    pub fn mood(&self, mood: moo3_data::music::Mood, species: i64, race: i64) {
+        if self.asked.get() == Some((mood, species, race)) {
+            return;
+        }
+        self.asked.set(Some((mood, species, race)));
+        // The original draws the track number from the game's random
+        // numbers; here the clock does, outside the game.
+        let pick = |n: i64| {
+            let t = std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map_or(0, |d| i64::from(d.subsec_nanos()));
+            1 + t % n.max(1)
+        };
+        let name = self.table.track(mood, species, race, pick);
+        let path = name
+            .as_deref()
+            .and_then(|n| moo3_data::music::find(&self.tracks, n));
+        let key = name.unwrap_or_default();
+        self.play_music(&key, path.as_deref());
+    }
+
+    /// Play the file at `path` (under the name `key`), unless it plays
+    /// already; nothing stops the music.
+    fn play_music(&self, key: &str, path: Option<&std::path::Path>) {
+        if *self.playing.borrow() == key {
+            return;
+        }
+        *self.playing.borrow_mut() = key.to_owned();
+        let music = path
+            .and_then(|p| std::fs::read(p).ok())
+            .and_then(|b| moo3_data::assets::Aiff::parse(key, &b).ok())
             .map(|a| Sound::from_aiff(&a));
-        if let (Some(m), Ok(mut mixer)) = (&music, self.mixer.lock()) {
-            mixer.set_music(Some(m));
+        if let Ok(mut mixer) = self.mixer.lock() {
+            mixer.set_music(music.as_ref());
         }
     }
 

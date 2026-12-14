@@ -535,6 +535,34 @@ pub fn own_battles(
         .collect()
 }
 
+/// The music the battle results open to (`0x488530`, space battles):
+/// battles won and drawn against battles lost, the victory theme when
+/// more were won or drawn, defeat when more were lost, the build-up
+/// theme when as many. `None` without battles.
+pub fn battle_mood(
+    battles: &[moo3_sim::battle::BattleRecord],
+    viewer: EmpireId,
+) -> Option<moo3_data::music::Mood> {
+    use moo3_data::music::Mood;
+    if battles.is_empty() {
+        return None;
+    }
+    let (mut won, mut lost) = (0usize, 0usize);
+    for b in battles {
+        match b.winner {
+            Some(w) if w == viewer => won += 1,
+            Some(_) => lost += 1,
+            // A draw counts with the wins.
+            None => won += 1,
+        }
+    }
+    Some(match won.cmp(&lost) {
+        std::cmp::Ordering::Less => Mood::Defeat,
+        std::cmp::Ordering::Greater => Mood::Victory,
+        std::cmp::Ordering::Equal => Mood::Buildup,
+    })
+}
+
 /// One battle's results entry, seen by the side listed first: the
 /// system, each side's empire, ships, hull points (the port's measure of
 /// strength), losses and planets, and victory, defeat or a draw.
@@ -3461,6 +3489,28 @@ mod tests {
         let draw = combat_result_content(&state, &own_battles(&battles, c)[0]);
         assert_eq!(draw.view.texts["BitmapsR/@0,27"], "DRAW");
         assert!(own_battles(&battles, EmpireId(4)).is_empty());
+        // The results' music: a won and a drawn battle, victory; one
+        // lost, defeat; one drawn, a draw counts as won.
+        use moo3_data::music::Mood;
+        assert_eq!(
+            battle_mood(&own_battles(&battles, a), a),
+            Some(Mood::Victory)
+        );
+        assert_eq!(battle_mood(&mine, b), Some(Mood::Defeat));
+        assert_eq!(
+            battle_mood(&own_battles(&battles, c), c),
+            Some(Mood::Victory)
+        );
+        assert_eq!(battle_mood(&battles[..0], a), None);
+        let one_each = [battles[0].clone(), battles[0].clone()];
+        let even = [
+            one_each[0].clone(),
+            BattleRecord {
+                winner: Some(b),
+                ..battles[0].clone()
+            },
+        ];
+        assert_eq!(battle_mood(&even, a), Some(Mood::Buildup));
     }
 
     #[test]
