@@ -285,9 +285,30 @@ pub fn orders(state: &GameState, empire: EmpireId, computer: bool) -> Vec<Comman
     // A person after turn 1: `0x61e6d0` stops before planning, and
     // `0x61e5a0` sends items 4 to 9 as they stand (item 8 is the
     // intelligence office's own budget) and the person's own shares of
-    // items 0 to 3 (empire `+0xe0`). Nothing changes, so nothing is sent.
+    // items 0 to 3 (empire `+0xe0`). The shares stay, but each order
+    // works its amount out again from what is available now (`0x677af0`
+    // with its flag set), so a person's spending follows their income:
+    // the original's autosaves show each turn's amounts as the shares of
+    // the turn before's available sum.
     if !computer && state.turn > 0 {
-        return Vec::new();
+        let Some(e) = state.empire(empire) else {
+            return Vec::new();
+        };
+        let mut out = vec![
+            Command::IntelligenceBudget {
+                amount: u32::try_from(i.items[INTELLIGENCE].max(0)).unwrap_or(u32::MAX),
+            },
+            Command::MaintenanceBudget {
+                amount: u32::try_from(i.items[MAINTENANCE].max(0)).unwrap_or(u32::MAX),
+            },
+        ];
+        for (k, &share) in e.budget_shares.iter().enumerate() {
+            out.push(Command::SetBudgetShare {
+                item: k as u8,
+                share,
+            });
+        }
+        return out;
     }
     let items = plan(&i);
     let amount = |k: usize| u32::try_from(items[k].max(0)).unwrap_or(u32::MAX);

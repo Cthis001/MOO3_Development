@@ -1148,9 +1148,13 @@ with the turn, before the person's own (see `save-files.md`). For a
 person it plans only on turn 1 (the game's turn counter, `[0x9d8d94] +
 0xa`, is 1; making a game sets it): from turn 2 on it stops before
 planning and `0x61e5a0` sends items 4 to 9 as they stand and the
-person's own shares of items 0 to 3 (empire `+0xe0`), which changes
-nothing. So the sliders a player finds on turn 1 are the adviser's, and
-after that their own. Player type 2 is the local person, 3 a computer.
+person's own shares of items 0 to 3 (empire `+0xe0`). The shares stay
+as they are, but each share order (`0x3c`, slot 280 `0x677af0` with its
+flag set) works the item's amount out again from what is available now,
+so a person's spending follows their income every turn (pass 131: in
+autosaves 6 to 10 the person's amounts are each turn the saved shares
+of the turn before's available sum, to the AU). So the sliders a player
+finds on turn 1 are the adviser's, and after that their own. Player type 2 is the local person, 3 a computer.
 
 **What it can spend.** `A` = empire slot `0x440`: `min(taxes (+0x30), 2
 x gross product (+0x34) + treasury) + treasury` (slots `0x444`,
