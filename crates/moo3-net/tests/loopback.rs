@@ -192,6 +192,7 @@ fn a_lobby_starts_the_same_game_everywhere() {
                 ready: true,
                 name: String::new(),
                 banner: Default::default(),
+                picks: None,
             }))
             .unwrap();
             loop {
@@ -227,6 +228,7 @@ fn a_lobby_starts_the_same_game_everywhere() {
                 ready: true,
                 name: String::new(),
                 banner: Default::default(),
+                picks: None,
             },
         )
         .unwrap();

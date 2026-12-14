@@ -207,7 +207,7 @@ pub enum Done {
     },
     /// MAIN MENU.
     Back,
-    /// CUSTOMIZE: change the race's picks (single player only).
+    /// CUSTOMIZE: change the race's picks.
     Customize {
         choice: u8,
         name: String,
@@ -429,11 +429,6 @@ impl Screen {
         match name {
             CONFIRM => self.done(),
             BACK => Some(Done::Back),
-            // A network game does not carry the picks yet.
-            CUSTOMIZE if self.multiplayer => {
-                self.note = Some("Custom races are not in network games yet.".into());
-                None
-            }
             CUSTOMIZE => match self.done()? {
                 Done::Choose {
                     choice,
@@ -654,10 +649,9 @@ mod tests {
             s.key(Some(&Key::Backspace));
         }
         assert_eq!(s.key(Some(&Key::Enter)), None);
-        s.click(CUSTOMIZE);
-        assert!(s.content().texts["SelSpecR"].contains("not in network games"));
-        // In single player CUSTOMIZE opens RACE PICKS.
-        let mut s = Screen::new(races(), 0, "Zed", false);
+        assert_eq!(s.click(CUSTOMIZE), None, "no name");
+        // CUSTOMIZE opens RACE PICKS.
+        let mut s = Screen::new(races(), 0, "Zed", true);
         assert!(matches!(
             s.click(CUSTOMIZE),
             Some(Done::Customize { choice: 0, .. })

@@ -75,6 +75,8 @@ pub struct Slot {
     pub ready: bool,
     /// The flag and colour its person picked on the race screen.
     pub banner: Banner,
+    /// The race picks its person confirmed on RACE PICKS, if any.
+    pub picks: Option<Vec<u32>>,
 }
 
 /// The host's view of the lobby, sent to everyone after each change.
@@ -97,6 +99,8 @@ pub struct LobbyChoice {
     pub name: String,
     /// The flag and colour picked on the race screen.
     pub banner: Banner,
+    /// The race picks confirmed on RACE PICKS (CUSTOMIZE), if any.
+    pub picks: Option<Vec<u32>>,
 }
 
 /// Everything a machine needs to build the game: the settings, the seed,
@@ -126,6 +130,7 @@ impl Lobby {
             start: StartPreference::Either,
             ready: false,
             banner: Default::default(),
+            picks: None,
         };
         Self {
             state: LobbyState {
@@ -170,21 +175,27 @@ impl Lobby {
                 start: c.start,
                 ready: c.ready,
                 banner: Default::default(),
+                picks: None,
             };
         }
         Ok(())
     }
 
-    /// A seated person chose their race (and empire name, if not empty)
-    /// and their flag and colour on the race screen. False if they have no
-    /// seat.
-    pub fn choose_race(&mut self, client: u8, race: u8, name: &str, banner: Banner) -> bool {
+    /// A seated person chose their race (and empire name, if not empty),
+    /// their flag and colour on the race screen and any race picks.
+    /// False if they have no seat.
+    pub fn choose_race(&mut self, client: u8, c: &LobbyChoice) -> bool {
+        let LobbyChoice {
+            race, name, banner, ..
+        } = c;
+        let (race, banner) = (*race, *banner);
         let Some(i) = self.seat_of(client) else {
             return false;
         };
         let slot = &mut self.state.slots[i];
         slot.race = race;
         slot.banner = banner;
+        slot.picks.clone_from(&c.picks);
         if let Seat::Person { name: n, .. } = &mut slot.seat {
             if !name.is_empty() {
                 name.clone_into(n);
@@ -234,6 +245,7 @@ impl Lobby {
             start: StartPreference::Either,
             ready: false,
             banner: Default::default(),
+            picks: None,
         };
         Ok(())
     }
@@ -282,7 +294,7 @@ impl Lobby {
                 start: s.start,
                 race: s.race,
                 banner: s.banner,
-                picks: None,
+                picks: s.picks.clone(),
             });
         }
         Ok(StartGame {
@@ -420,6 +432,7 @@ pub(crate) fn put_state(w: &mut Writer, s: &LobbyState) {
         put_start(w, slot.start);
         w.u8(u8::from(slot.ready));
         put_banner(w, slot.banner);
+        put_picks(w, slot.picks.as_deref());
     }
 }
 
@@ -444,6 +457,7 @@ pub(crate) fn get_state(r: &mut Reader) -> Result<LobbyState, WireError> {
             start: get_start(r)?,
             ready: get_flag(r)?,
             banner: get_banner(r)?,
+            picks: get_picks(r)?,
         });
     }
     Ok(LobbyState { settings, slots })
@@ -462,6 +476,7 @@ pub(crate) fn put_choice(w: &mut Writer, c: &LobbyChoice) {
     w.u8(u8::from(c.ready));
     w.string(&c.name);
     put_banner(w, c.banner);
+    put_picks(w, c.picks.as_deref());
 }
 
 /// A flag and colour: 0 and 255 leave them to the game.
@@ -485,6 +500,7 @@ pub(crate) fn get_choice(r: &mut Reader) -> Result<LobbyChoice, WireError> {
         ready: get_flag(r)?,
         name: r.string()?,
         banner: get_banner(r)?,
+        picks: get_picks(r)?,
     })
 }
 
@@ -613,6 +629,7 @@ mod tests {
             ready,
             name: String::new(),
             banner: Default::default(),
+            picks: None,
         }
     }
 
@@ -621,9 +638,15 @@ mod tests {
         let mut l = Lobby::new(settings(), 5);
         l.choose(0, "Host", &choice(Some(0), true)).unwrap();
         l.choose(7, "Ann", &choice(Some(2), true)).unwrap();
-        assert!(l.choose_race(7, 12, "Ann's Empire", Banner::default()));
-        assert!(l.choose_race(0, 1, "", Banner::default()));
-        assert!(!l.choose_race(9, 1, "", Banner::default()), "no seat");
+        let race = |race: u8, name: &str, picks: Option<Vec<u32>>| LobbyChoice {
+            race,
+            name: name.into(),
+            picks,
+            ..choice(None, true)
+        };
+        assert!(l.choose_race(7, &race(12, "Ann's Empire", Some(vec![1, 0, 2]))));
+        assert!(l.choose_race(0, &race(1, "", None)));
+        assert!(!l.choose_race(9, &race(1, "", None)), "no seat");
         assert_eq!(l.seat_computers(5, |k| 20 + k as u8), 3);
         let s = l.start(1, |_| String::new()).unwrap();
         let empires: Vec<_> = s
@@ -641,6 +664,10 @@ mod tests {
                 ("AI 5", 22)
             ]
         );
+        // Ann's picks go into her empire; the others take their race's.
+        let picks: Vec<_> = s.empires.iter().map(|e| e.picks.clone()).collect();
+        assert_eq!(picks[2], Some(vec![1, 0, 2]));
+        assert!(picks.iter().enumerate().all(|(i, p)| i == 2 || p.is_none()));
     }
 
     #[test]

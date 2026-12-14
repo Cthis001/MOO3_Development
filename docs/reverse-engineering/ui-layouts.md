@@ -634,8 +634,9 @@ race as a race choice: a choice below 8 is the
 first race of species group `choice` (as before), and each further 8 the
 group's next race (`moo3_sim::empire::race_choice`), so earlier games
 and saves keep their races. The screen is `moo3_client::choose_race`.
-CUSTOMIZE opens RACE PICKS (below) in single player; a network game
-does not carry race picks yet, so there it only says so.
+CUSTOMIZE opens RACE PICKS (below), on the network screen too: there
+CONFIRM sends the race and its picks to the host (`LobbyChoice.picks`,
+kept in the seat's `Slot.picks` and passed into the game start).
 
 ## Race picks (CUSTOMIZE)
 
