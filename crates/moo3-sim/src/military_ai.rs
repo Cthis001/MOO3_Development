@@ -1798,6 +1798,200 @@ pub fn garrison(state: &GameState, me: EmpireId, taken: &[u32], rng: &mut GameRn
     out
 }
 
+/// Bounds on the size an expedition is formed at (`DAT_00923864` and
+/// `DAT_00923860`).
+const EXPEDITION_SIZES: (u8, u8) = (1, 5);
+
+/// How many Antaran expeditions a computer empire wants out (`0x653f90`):
+/// 1, or with the Antaran win on the artifacts it holds less those nobody
+/// has yet, plus 7, doubled when conquest is off; doubled again when it
+/// holds four and one is left. `None` when no artifact is left.
+pub fn expeditions_wanted(held: i64, left: i64, victories: [bool; 3]) -> Option<i64> {
+    if left == 0 {
+        return None;
+    }
+    let mut want = 1;
+    if victories[crate::victory::kind::ANTARAN as usize] {
+        want = held - left + 7;
+        if !victories[crate::victory::kind::CONQUEST as usize] {
+            want *= 2;
+        }
+    }
+    if held == 4 && left == 1 {
+        want *= 2;
+    }
+    Some(want)
+}
+
+/// The size of the expedition (`0x653f90`): half of `want`, held to 1 to
+/// 5, then smaller while three task forces of that size's most ships
+/// (`ShipNumbers` `MaxShip`, 0 past the table) would take all `free`
+/// ships; `None` when even the smallest would.
+pub fn expedition_size(
+    rules: &moo3_data::rules::fleet::TaskForceRules,
+    want: i64,
+    free: i64,
+) -> Option<u8> {
+    let (low, high) = EXPEDITION_SIZES;
+    let half = want / 2;
+    let mut n = half.clamp(i64::from(low), i64::from(high)) as u8;
+    let max = |n: u8| {
+        rules
+            .sizes
+            .get(usize::from(n))
+            .map_or(0, |s| i64::from(s.max))
+    };
+    while max(n) * 3 >= free && n > 1 {
+        n -= 1;
+    }
+    (max(n) * 3 < free).then_some(n)
+}
+
+/// A computer empire's Antaran expedition (`0x653f90`, run after its
+/// ministries, then `0x62d0a0`). When it has fewer expeditions out than
+/// it wants ([`expeditions_wanted`]) and enough ready warships
+/// ([`expedition_size`]), it forms one task force and sends it: from
+/// the size down to 0, task force missions by how many ready ships of
+/// theirs it has (most first, a later mission first on a tie; long range
+/// counts long range and planet destroyer ships), the first the free
+/// ships can form.
+///
+/// The original's builder takes the empire's whole reserve; the port's
+/// task forces form at a star, so it uses the star where the empire has
+/// the most ready free starships (the lowest on a tie). Ready warships
+/// are its free starships of ship missions below 7 out of the delay box
+/// (empire `+0x498` and `+0x4c8`, slot 112). The original counts them
+/// again just before (slot 112), after the military's new task forces
+/// have taken theirs; the port forms the task forces of `earlier`, the
+/// empire's orders so far this turn, on a copy of the fleets first.
+pub fn expedition(state: &GameState, me: EmpireId, earlier: &[Command]) -> Option<Command> {
+    let rules = state.fleet_rules.as_deref()?;
+    let e = state.empire(me)?;
+    let designs = e.designs.as_slice();
+    let mut fleets = state.fleets.clone();
+    for c in earlier {
+        let tf = &rules.task_forces;
+        match c {
+            Command::FormTaskForce {
+                star,
+                mission,
+                size,
+            }
+            | Command::FormTaskForceFor {
+                star,
+                mission,
+                size,
+                ..
+            } => {
+                crate::fleet::form_task_force(
+                    tf,
+                    &mut fleets,
+                    me,
+                    designs,
+                    *star,
+                    *mission,
+                    *size,
+                    0,
+                    None,
+                );
+            }
+            Command::FormTransport { star, units, .. } => {
+                crate::fleet::form_transport(
+                    tf,
+                    &mut fleets,
+                    me,
+                    designs,
+                    *star,
+                    units.len() as i64,
+                );
+            }
+            Command::FormColonyTaskForce { ship } => {
+                crate::fleet::form_colony_task_force(tf, &mut fleets, me, designs, *ship);
+            }
+            _ => {}
+        }
+    }
+    let left = state.antarans.claimed.iter().filter(|c| !**c).count() as i64;
+    let held = state
+        .antarans
+        .holders
+        .iter()
+        .filter(|l| l.contains(&me))
+        .count() as i64;
+    let want = expeditions_wanted(held, left, state.victory.enabled)?;
+    let out = state
+        .antarans
+        .expeditions
+        .iter()
+        .filter(|x| x.empire == me)
+        .count() as i64;
+    if want - out <= 0 {
+        return None;
+    }
+    let ready: Vec<&Ship> = fleets
+        .ships
+        .iter()
+        .filter(|s| {
+            s.owner == me
+                && !s.gone
+                && s.task_force.is_none()
+                && s.regroup == 0
+                && designs
+                    .get(usize::from(s.design))
+                    .is_some_and(|d| d.kind == HullKind::Star && d.mission < WARSHIP_MISSIONS)
+        })
+        .collect();
+    if ready.is_empty() {
+        return None;
+    }
+    let size = expedition_size(&rules.task_forces, want, ready.len() as i64)?;
+    let mut by_mission = [0i64; WARSHIP_MISSIONS as usize];
+    let mut at: BTreeMap<StarId, i64> = BTreeMap::new();
+    for s in &ready {
+        if let Some(d) = designs.get(usize::from(s.design)) {
+            by_mission[d.mission as usize] += 1;
+        }
+        *at.entry(s.star).or_default() += 1;
+    }
+    let counts = [
+        (0u8, by_mission[0] + by_mission[2]),
+        (1, by_mission[1]),
+        (2, by_mission[3]),
+        (3, by_mission[4]),
+        (4, by_mission[6]),
+    ];
+    let mut missions: Vec<(u8, i64)> = counts.into_iter().filter(|&(_, n)| n > 0).collect();
+    missions.sort_by(|a, b| b.1.cmp(&a.1).then(b.0.cmp(&a.0)));
+    let star = at
+        .iter()
+        .max_by(|a, b| a.1.cmp(b.1).then(b.0.cmp(a.0)))
+        .map(|(s, _)| *s)?;
+    let pool = crate::fleet::free_ships(&fleets, me, designs, star);
+    for n in (0..=size).rev() {
+        for &(m, _) in &missions {
+            let mut left = pool.clone();
+            if crate::fleet::build(
+                &rules.task_forces,
+                designs,
+                &fleets.ships,
+                &mut left,
+                m,
+                n,
+                (0, 0),
+            )
+            .is_some()
+            {
+                return Some(Command::FormExpedition {
+                    star,
+                    mission: m,
+                    size: n,
+                });
+            }
+        }
+    }
+    None
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1811,6 +2005,47 @@ mod tests {
         assert_eq!(tech_factor(f(5), f(10)), Fixed::from_ratio(3, 2).unwrap());
         // The New Orions count 200: (200 / 4 + 1) / 2.
         assert_eq!(tech_factor(f(4), f(200)), Fixed::from_ratio(51, 2).unwrap());
+    }
+
+    #[test]
+    fn expeditions_wanted_follow_the_artifacts_and_wins() {
+        // Nothing left: none.
+        assert_eq!(expeditions_wanted(2, 0, [true; 3]), None);
+        // The Antaran win off: one, or two when holding four of five.
+        assert_eq!(expeditions_wanted(0, 3, [true, false, true]), Some(1));
+        assert_eq!(expeditions_wanted(4, 1, [true, false, true]), Some(2));
+        // On: held - left + 7, doubled without conquest.
+        assert_eq!(expeditions_wanted(1, 3, [true; 3]), Some(5));
+        assert_eq!(expeditions_wanted(1, 3, [false, true, true]), Some(10));
+        assert_eq!(expeditions_wanted(4, 1, [true; 3]), Some(20));
+    }
+
+    #[test]
+    fn an_expedition_leaves_three_times_its_ships_behind() {
+        use moo3_data::rules::fleet::{TaskForceRules, TaskForceSize};
+        let size = |max| TaskForceSize {
+            name: String::new(),
+            min: 1,
+            max,
+            pickets: 0,
+            escorts: 0,
+            mission: 1,
+        };
+        let rules = TaskForceRules {
+            sizes: vec![size(1), size(3), size(6), size(9)],
+            missions: Vec::new(),
+            ships: Vec::new(),
+        };
+        // Half of 8 is 4, past the table's last size (3): MaxShip 0 there.
+        assert_eq!(expedition_size(&rules, 8, 1), Some(4));
+        // Half of 6 is 3: 9 x 3 = 27 needs more than 27 ships.
+        assert_eq!(expedition_size(&rules, 6, 28), Some(3));
+        assert_eq!(expedition_size(&rules, 6, 27), Some(2));
+        assert_eq!(expedition_size(&rules, 6, 10), Some(1));
+        // Never below size 1, so 9 ships or fewer send none.
+        assert_eq!(expedition_size(&rules, 6, 9), None);
+        // Half of 1 is 0, held up to 1.
+        assert_eq!(expedition_size(&rules, 1, 10), Some(1));
     }
 
     #[test]

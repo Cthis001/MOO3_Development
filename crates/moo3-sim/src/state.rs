@@ -2443,6 +2443,7 @@ impl GameState {
                 | Command::AddDesign { .. }
                 | Command::DeleteDesign { .. }
                 | Command::FormTaskForce { .. }
+                | Command::FormExpedition { .. }
                 | Command::SetBorderPolicy { .. }
                 | Command::SetWarFooting { .. }
                 | Command::SetGovernment { .. }
@@ -2898,6 +2899,39 @@ impl GameState {
             }
             (Issuer::Empire(id), Command::SendExpedition { task_force }) => {
                 self.send_expedition(id, *task_force)
+            }
+            (
+                Issuer::Empire(id),
+                Command::FormExpedition {
+                    star,
+                    mission,
+                    size,
+                },
+            ) => {
+                let rules = self
+                    .fleet_rules
+                    .clone()
+                    .ok_or_else(|| Rejection::Invalid("no fleet rules loaded".into()))?;
+                let empire = self.empire(id).ok_or(Rejection::NoSuchIssuer)?;
+                let designs = empire.designs.clone();
+                let new = crate::fleet::form_task_force(
+                    &rules.task_forces,
+                    &mut self.fleets,
+                    id,
+                    &designs,
+                    *star,
+                    *mission,
+                    *size,
+                    0,
+                    None,
+                )
+                .ok_or_else(|| {
+                    Rejection::Invalid(format!(
+                        "the ships at star {} cannot form that task force",
+                        star.0
+                    ))
+                })?;
+                self.send_expedition(id, new)
             }
             // Orders 9 to `0xd` (office slot 1, `0x689c40`). The original
             // checks no index; the port refuses one out of range.

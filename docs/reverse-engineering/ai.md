@@ -99,8 +99,8 @@ The AI player (`0x654780`):
    whichever ministry owns each).
 6. Slot 10 (`0x620100`): each ministry sends what it gathered (foreign
    office, military, territory, administration, in that order).
-7. A computer empire only: `0x653f90` (more ships, from the Antaran and
-   victory settings), `0x654120` (from turn 11, when the game allows it:
+7. A computer empire only: `0x653f90` (an Antaran expedition, "Antaran
+   expeditions" below), `0x654120` (from turn 11, when the game allows it:
    choose an empire to fight), and `0x6202b0`. For the New Orions' slot,
    also `0x638630`.
 8. If the empire's turns until its money runs out (slot 281, `0x464`) is
@@ -1341,6 +1341,60 @@ The port: `moo3_sim::ai::advisers`, run for each person when a turn
 opens (and once when the game is made), in the order research,
 governors, finance, ships. Not ported: the military's turn-1 step for a
 person (`0x6383b0`) and the option at `+0x48`.
+
+## Antaran expeditions (pass 147)
+
+`0x653f90` runs for every computer empire, the New Orions included,
+after its ministries (step 7 above). It needs the AI empire object and
+at least one artifact nobody has taken (`0x464970`: entries whose `+0`
+is clear).
+
+**How many it wants.** `want` is 1. With the Antaran win on (game
+`+0x31`) it is the artifacts the empire holds (`0x464a50`: the entries
+listing it) less those left, plus 7, doubled when conquest (`+0x30`) is
+off. Holding four with one left doubles it again, whatever the
+settings. Nothing happens unless `want` is more than the expeditions
+the empire has (its list, empire slot 287 `+0x270`, count at `+4`:
+every phase).
+
+**The size.** The empire's reserve is counted again (slot 112,
+`0x679470`): ready free ships, out of the delay box, of ship missions
+below 7 (slot 126: the total at `+0x498`, by mission at `+0x4c8`;
+slot 130 reads the total). With any, the size is `want / 2` held to 1
+to 5 (`0x923864`, `0x923860`), then made smaller while three times the
+size's `MaxShip` (`ShipNumbers`, `0x5a0420(n, 1)` on the table at
+`0x97a398`; 0 past its rows) is at least the ready ships, but not below
+1. If three times that is still not below them, it stops.
+
+**Forming it** (`0x62d0a0`, the military, when it exists: the AI
+empire's `+0x30`). The task force missions are put in a tree keyed by
+how many ready ships of theirs the empire has, those with none left
+out: long range (ship missions 0 and 2), short range (1), indirect
+fire (3), carrier (4) and recon (6), as task force missions 0 to 4. From
+the size down to 0, and for each size the missions from the most ships
+to the fewest (a tie goes to the later mission, inserted to the
+right and walked backwards), it sets up the task force builder with
+the empire's first job of its `+0x25c` list (empire slot 176 with 0;
+`0x5a11c0`, which takes the whole reserve, and failing stops it all),
+and the first mission the builder can form (`0x5a2100(size, mission,
+stealth 0)`) is made in the empire's first sector (empire slot 83,
+sector slot 81, `0x5a27d0`) and sent with order 86 (`0x49e480`). One
+expedition a turn at most.
+
+**In the port** (`military_ai::expedition`, after the foreign office
+and before the senate): `expeditions_wanted` and `expedition_size` as
+above, then a new order, `FormExpedition` (tag 62), forms the task force
+like `FormTaskForce` and sends it like `SendExpedition`. Ready ships are
+the empire's free starships of ship missions below 7 with no wait. The
+port's task forces form at a star, so it takes the star where the empire
+has the most of them (the lowest star on a tie). The original's new
+task forces of the military already hold their ships when the count is
+made, so the port first forms the empire's earlier orders this turn
+(`FormTaskForce`, `FormTaskForceFor`, `FormTransport`,
+`FormColonyTaskForce`) on a copy of the fleets. Not checked against the
+saves, which the port does not read for expeditions: in a test game the
+New Orions send their first on turn 1 and the others from about turn
+60.
 
 ## Making a game (pass 110)
 
