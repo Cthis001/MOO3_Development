@@ -66,4 +66,25 @@ fn main() {
         }
         Err(e) => println!("the small sections: {e}"),
     }
+    match save.technology(&path) {
+        Ok(t) => {
+            println!("{} technology applications", t.applications.len());
+            for (slot, r) in t.research.iter().enumerate() {
+                if r.fields.is_empty() {
+                    continue;
+                }
+                let levels: Vec<String> = r
+                    .fields
+                    .iter()
+                    .map(|f| format!("{} {}", f.tag.trim(), f.level))
+                    .collect();
+                println!(
+                    "  slot {slot}: {}; {} applications researched or under way",
+                    levels.join(", "),
+                    r.progress.len()
+                );
+            }
+        }
+        Err(e) => println!("technology: {e}"),
+    }
 }

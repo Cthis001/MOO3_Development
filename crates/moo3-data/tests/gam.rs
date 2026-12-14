@@ -56,7 +56,7 @@ fn install_saves() -> Vec<std::path::PathBuf> {
 }
 
 #[test]
-fn every_small_section_of_the_installs_saves_reads_exactly() {
+fn every_section_but_galaxy_and_players_reads_exactly() {
     let saves = install_saves();
     if saves.is_empty() {
         eprintln!("skipped: no .gam files in the install's SaveGameFiles");
@@ -76,5 +76,19 @@ fn every_small_section_of_the_installs_saves_reads_exactly() {
         // the New Orions' with each player.
         assert!(s.relations.len() >= header.players.len(), "{file}");
         assert_eq!(s.no_sync.notes.len(), 32);
+        let t = save.technology(&file).unwrap_or_else(|e| panic!("{e}"));
+        assert!(t.applications.len() > 100, "{file}");
+        assert_eq!(t.research.len(), 32);
+        // Every application has its own id, from 0 up.
+        let mut ids: Vec<u32> = t.applications.iter().map(|a| a.id).collect();
+        ids.sort_unstable();
+        assert!(
+            ids.iter().enumerate().all(|(i, &id)| id as usize == i),
+            "{file}"
+        );
+        assert!(t.applications.iter().all(|a| a.by_empire.len() == 32));
+        // Each player has six fields of study.
+        let studying = t.research.iter().filter(|r| r.fields.len() == 6).count();
+        assert_eq!(studying, header.players.len() + 1, "{file}");
     }
 }

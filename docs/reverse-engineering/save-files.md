@@ -114,6 +114,32 @@ original's. In outline:
 * **The situation report** (`0x588430`). Each line's kind, its four
   texts and a byte.
 
+## Technology (pass 114)
+
+`0x618380` reads `TECHNOSV`. It reads exactly in all eight samples, and
+`moo3_data::gam::technology` holds the reader.
+
+* **Opening:** a version byte.
+* **The applications:** a 4-byte count, then that many records
+  (`0x617770`, 516 in the samples). Each holds:
+  * a name;
+  * five tags: its own, its kind, two text tags and a last tag;
+  * a list of tags;
+  * for each of the 32 empire slots, a list of a tag and a byte;
+  * its field's name as a one-byte string;
+  * two lists of tag-values;
+  * two numbers, the last its id (0 to 515, not in list order).
+* **The research:** 32 records, one for each empire slot (`0x618180`).
+  Only the slots in play have any entries. Each holds:
+  * the six research areas (`0x617c80`);
+  * the six fields of study (`0x617d30`): `SocSc`, `BioSc`, `Energ`,
+    `MthCm`, `Const` and `Ecnmy`, each with its level and points;
+  * the applications researched or under way
+    (`tApplicationResearchProgress`, `0x617f90`), each naming its
+    application's tag;
+  * a list of tags.
+* **Closing:** two numbers.
+
 ## An empire's main figures
 
 `0x60d370` reads, after its version byte and the modifier part: a
