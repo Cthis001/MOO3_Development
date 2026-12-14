@@ -248,12 +248,15 @@ impl RaceInfo<'_> {
         )
     }
 
-    /// The race's own modifiers and `effects` (its empire's technologies).
+    /// The race's own modifiers, those of its default picks (mining,
+    /// manufacturing, research and the rest, which `0x6c9410` applies to
+    /// a premade race) and `effects` (its empire's technologies).
     pub fn modifiers(&self, effects: &[Entry]) -> Modifiers {
         Modifiers(
             self.race
                 .modifiers
                 .iter()
+                .chain(&self.race.picks)
                 .filter_map(Entry::from_data)
                 .chain(effects.iter().copied())
                 .collect(),
@@ -386,15 +389,22 @@ fn add_home_buildings(
 
 /// One turn of population growth on every owned planet (`0x6bccc0` per
 /// region), fed by the share of food needs last turn's economy met.
-/// One turn of growth on every owned planet. `empires` is each empire's
-/// race and its technologies' effects, by slot.
+/// `empires` is each empire's race and its technologies' effects, by slot.
+///
+/// Returns each region's change, planet by planet in the systems' order,
+/// for [`apply_growth`]: the economy that follows still works with the
+/// population from before (the saves' cement is exactly `CementPerPop`
+/// times the previous turn's regions).
 pub(crate) fn grow(
     rules: &RaceRules,
-    systems: &mut [Option<StarSystem>],
+    systems: &[Option<StarSystem>],
     empires: &[(u8, &[Entry])],
-) {
+) -> Vec<Vec<Fixed>> {
     let tables = &rules.population;
-    for planet in systems.iter_mut().flatten().flat_map(|s| &mut s.planets) {
+    let mut out = Vec::new();
+    for planet in systems.iter().flatten().flat_map(|s| &s.planets) {
+        let mut deltas = Vec::new();
+        out.push(Vec::new());
         let Some((info, effects)) = planet
             .owner
             .and_then(|o| empires.get(o.0 as usize))
@@ -425,7 +435,7 @@ pub(crate) fn grow(
             mult: mods.mul(tag),
             add: mods.add(tag),
         };
-        for region in &mut planet.body.regions {
+        for region in &planet.body.regions {
             let g = growth(
                 tables,
                 region.population,
@@ -435,7 +445,21 @@ pub(crate) fn grow(
                 food,
                 gm,
             );
-            region.population = (region.population + g.delta).max(Fixed::ZERO);
+            deltas.push(g.delta);
+        }
+        if let Some(last) = out.last_mut() {
+            *last = deltas;
+        }
+    }
+    out
+}
+
+/// Adds [`grow`]'s changes to the regions, after the turn's economy.
+pub(crate) fn apply_growth(systems: &mut [Option<StarSystem>], deltas: &[Vec<Fixed>]) {
+    let planets = systems.iter_mut().flatten().flat_map(|s| &mut s.planets);
+    for (planet, deltas) in planets.zip(deltas) {
+        for (region, &d) in planet.body.regions.iter_mut().zip(deltas) {
+            region.population = (region.population + d).max(Fixed::ZERO);
         }
     }
 }

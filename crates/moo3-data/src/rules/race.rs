@@ -29,12 +29,18 @@ pub struct Race {
     /// Modifiers of the race's default pick in `RaceCreativity` (the
     /// columns marked `0` or `R`, all applied), e.g. `TechKnow += 8`.
     pub creativity: Vec<Modifier>,
+    /// Modifiers of the race's default picks in every table `RacePicks`
+    /// names (mining, manufacturing, research and so on, creativity
+    /// included): `0x6c9410` applies them all to a premade race.
+    pub picks: Vec<Modifier>,
 }
 
 pub fn load(set: &RuleSet) -> Result<Vec<Race>> {
     let cx = Ctx::new(set, FILE, "Racemod")?;
     let num = |row, col| cx.str_or_empty(row, col);
-    let creativity = set.require(FILE)?.table("RaceCreativity");
+    let sheet = set.require(FILE)?;
+    let creativity = sheet.table("RaceCreativity");
+    let pick_tables = pick_tables(sheet);
     cx.table
         .rows
         .iter()
@@ -56,8 +62,31 @@ pub fn load(set: &RuleSet) -> Result<Vec<Race>> {
                     Some(t) => default_picks(t, i)?,
                     None => Vec::new(),
                 },
+                picks: {
+                    let mut all = Vec::new();
+                    for t in &pick_tables {
+                        all.extend(default_picks(t, i)?);
+                    }
+                    all
+                },
             })
         })
+        .collect()
+}
+
+/// The race-attribute tables `RacePicks` names (its `TableSelect` column),
+/// in order.
+fn pick_tables(sheet: &crate::sheet::Spreadsheet) -> Vec<&crate::sheet::Table> {
+    let Some(picks) = sheet.table("RacePicks") else {
+        return Vec::new();
+    };
+    let Some(select) = picks.column("TableSelect") else {
+        return Vec::new();
+    };
+    picks
+        .rows
+        .iter()
+        .filter_map(|r| r.cell(select).and_then(|c| sheet.table(c.as_str().trim())))
         .collect()
 }
 

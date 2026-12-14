@@ -606,6 +606,11 @@ AI's choices since pass 93).
 
 - What changes the colony's pollution count (colony `+0xc4`), which
   region slot 47 reads.
+- Mines (pass 124): every sample's mine output fits `(MineEfficiency ×
+  infrastructure + 0.5) × the rest`, a `MineEff` add of 0.5 on all
+  three capitals checked (two computer empires and the person's). Its
+  source is not found: no rule row gives `MineEff += 0.5`, and the
+  capitals have no specials.
 - Planet `+0x38` (the sum of the children's slot 23), and the rest of the
   empire turn: slot 25 and how the treasury is spent. Tax rates are
   answered in

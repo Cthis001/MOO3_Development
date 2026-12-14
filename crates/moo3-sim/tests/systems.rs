@@ -422,6 +422,12 @@ fn real_research_rules() {
     assert_eq!(human.techs, Some(66));
     assert_eq!(human.creativity.len(), 1);
     assert_eq!(human.creativity[0].tag, "TechKnow");
+    // Every premade race gets its default picks from all the pick tables,
+    // creativity among them; some races manufacture better (`CemprPop`).
+    let premade = || g.races.iter().filter(|r| r.ui_species.is_some());
+    assert!(premade().all(|r| r.creativity.iter().all(|m| r.picks.contains(m))));
+    assert!(premade().all(|r| r.picks.len() > r.creativity.len()));
+    assert!(premade().any(|r| r.picks.iter().any(|m| m.tag == "CemprPop")));
     let res = moo3_sim::research::Research::new(&r);
     assert_eq!(
         res.schools.iter().map(|s| s.slider).collect::<Vec<_>>(),

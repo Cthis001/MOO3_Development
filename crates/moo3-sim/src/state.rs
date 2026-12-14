@@ -757,7 +757,7 @@ impl GameState {
                 .zip(&effects)
                 .map(|(e, fx)| (e.race, fx.as_slice()))
                 .collect();
-            crate::homeworld::grow(rules, &mut self.galaxy.systems, &owners);
+            let growth = crate::homeworld::grow(rules, &self.galaxy.systems, &owners);
             // The planet turn ends with the debt step (`0x6ad060`).
             for planet in self
                 .galaxy
@@ -785,6 +785,8 @@ impl GameState {
             let mut rng = GameRng::stream(self.seed, &[self.turn_key(), streams::ECONOMY, 0]);
             let income =
                 crate::homeworld::produce(rules, &mut self.galaxy.systems, &economies, &mut rng);
+            // The regions take the turn's growth only after the economy.
+            crate::homeworld::apply_growth(&mut self.galaxy.systems, &growth);
             let mut research_rng =
                 GameRng::stream(self.seed, &[self.turn_key(), streams::ECONOMY, 1]);
             let mut built = Vec::new();

@@ -188,6 +188,10 @@ fn typed_rules() {
     assert_eq!(g.races[0].creativity.len(), 2);
     assert_eq!(g.races[0].creativity[0].tag, "TechKnow");
     assert_eq!(g.races[1].creativity.len(), 1);
+    // Every table RacePicks names adds its default picks, in its order:
+    // the fixture names RaceGovernmentSeries, then RaceCreativity.
+    assert_eq!(g.races[0].picks[0].tag, "_GSeries");
+    assert_eq!(g.races[0].picks[1..], g.races[0].creativity[..]);
     // RacePicks: OTHERS (species 1, race 0) marks Plain in RaceCreativity.
     let traits = moo3_data::rules::race::traits(&fixture_rules()).unwrap();
     assert_eq!(traits.len(), 1);
