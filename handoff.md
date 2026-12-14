@@ -41,3 +41,4 @@
 - 7.5 stage 5e done: `GameState::from_original(data, file, config)`; test `a_save_plays_on`.
 - 7.5 stage 5f done: colonies (`original::colony`: tax, balance, shares, research points, buildings, ship queue entries). Found: treasuries grow ~130/turn in the port vs ~35 in the original, in new port games too: an economy fidelity gap. AutoSave_00006..10 are consecutive turns of one game, good for a turn-by-turn comparison.
 - 7.5 done (stage 6): `saves::list_originals`, `Panel::with_originals`, client `import_game`; `SaveGame.original` (version 4). Gaps: treaties/attitudes, leaders, spies, non-ship queue entries, network hosting of imported games.
+- 7.4 pass 121: grants to planets (item 0) now paid by every empire (`pay_budget_items`); how `0x65d830` hands them out is in ui-layouts.md, but no reader of planet `+0x40` was found, so planets get nothing yet. Next gap: computer empires' taxes climb ~2.5x in 4 turns from autosave 6 (original stays flat).

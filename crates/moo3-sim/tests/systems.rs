@@ -5332,3 +5332,17 @@ fn players_get_their_picked_banner_and_the_rest_are_drawn_apart() {
     let flags_all: Vec<u8> = (1..=FLAGS).collect();
     assert!((1..=FLAGS).contains(&draw_flag(&flags_all, &mut rng)));
 }
+
+#[test]
+fn a_person_pays_the_grants_to_planets() {
+    let mut s = two_races();
+    s.empires[1].controller = moo3_sim::Controller::Human;
+    s.advance_turn();
+    let mut paying = s.clone();
+    s.empires[1].budget_items[moo3_sim::empire::GRANTS] = 0;
+    paying.empires[1].budget_items[moo3_sim::empire::GRANTS] = 500;
+    s.advance_turn();
+    paying.advance_turn();
+    // Pass 121: the autosaves show item 0 paid in full by a person too.
+    assert_eq!(s.empires[1].treasury - paying.empires[1].treasury, 500);
+}

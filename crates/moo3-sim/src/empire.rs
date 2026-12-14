@@ -228,8 +228,8 @@ pub const SAVINGS: u8 = 2;
 /// The budget's big items that have sliders (the original keeps ten:
 /// 4 to 9 are other costs, intelligence is 8).
 pub const BUDGET_ITEMS: usize = 4;
-/// Grants to planets: shown, but paid only by computer empires
-/// (`0x65d830`, not ported).
+/// Grants to planets: every empire pays it at the end of its update
+/// (`0x65d830`, pass 121).
 pub const GRANTS: usize = 0;
 /// Military grants: paid each turn; computer empires spend them
 /// (`0x633990`, not ported).

@@ -1443,10 +1443,12 @@ impl GameState {
     }
 
     /// The rest of slot 78's payments: additional research and military
-    /// grants (items 2 and 1; grants to planets, item 0, are paid only by
-    /// computer empires, which the port does not do yet), then the unrest
-    /// item ([`crate::budget::unrest`]), which reaches the planets in the
-    /// empire's planet order.
+    /// grants (items 2 and 1), then the unrest item
+    /// ([`crate::budget::unrest`]), which reaches the planets in the
+    /// empire's planet order, then the grants to planets (item 0,
+    /// `0x65d830`), which every empire pays, a person's too (pass 121).
+    /// Where a grant lands is not found yet (planet `+0x40`, which nothing
+    /// was found to read), so the port only takes it off the treasury.
     fn pay_budget_items(&mut self) {
         let loss = self
             .races
@@ -1482,7 +1484,8 @@ impl GameState {
             e.treasury = e.treasury
                 - items[crate::empire::ADDITIONAL_RESEARCH]
                 - items[crate::empire::MILITARY_GRANTS]
-                - unrest.cost();
+                - unrest.cost()
+                - items[crate::empire::GRANTS].max(0);
         }
     }
 

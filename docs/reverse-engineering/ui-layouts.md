@@ -211,9 +211,44 @@ at 0).
 
 The empire's update after the orders (slot 78) pays item 2 (additional
 research) and item 1 (military grants) out of the treasury with the
-others. Item 0 (grants to planets) is paid only by computer empires, which
-hand it out (`0x65d830`); a person's is shown on the ledger and never
-paid. Computer empires also spend item 1 (`0x633990`).
+others. Computer empires also spend item 1 (`0x633990`). Item 0 (grants
+to planets) is handed out last (`0x65d830`, pass 121, below), by every
+empire with a territorial administration, a person's too.
+
+**Grants to planets (pass 121).** The autosaves of turns 6 to 10 settle
+the treasury to the AU, for the person and for the computers alike:
+next treasury = treasury + taxes + the senate's dues - every budget item
+as the next save shows it, item 0 included. So item 0 is paid in full.
+`0x65d830(item 0)` runs only when the item is above 0 and the empire's
+`tAIEmpire` has its territorial administration (`+0x34`):
+
+* The recipients are a list at empire `+0x8c8` (`std::list` of planet
+  references, by their governor's id, each with a weight). Slot 259
+  (`0x67cb00`) first drops those that no longer exist; slot 260
+  (`0x67cba0`) adds up the weights. With a total of 0 the list is filled:
+  every planet the empire's sectors hold (slot 52, `0x6b5080`), sorted by
+  `0x65d690` below, the first 10 that have a governor (planet slot 13,
+  `+0x20`), each with weight 100.
+* Each grant goes to the best planet left on the list by `0x65d690`:
+  first the larger shortfall (fixed costs, slot 187, less money
+  available, slot 246), when either has one; then, when fixed costs are
+  above the planet's income (`+0x30`) and its balance is below its
+  income, the larger such gap; then the lower planet value (slot 281,
+  `+0x168`). The kind of need and its size are those of the last
+  comparison made, not of the planet chosen (a quirk).
+* A grant is `weight x item / total x (1 + loss)`, truncated, where loss
+  is `MoneyTransferInefficiency` row 0 (`0x686ba0(0)`); for a need of
+  kind 0 or 1 at least `need x (1 + loss)` rounded up; at least 1; at
+  most what is left of the item. Of it `v x loss` (rounded up) is lost,
+  counted at empire `+0x10c`, and the rest goes to the planet's `+0x40`
+  (slot 24, `0x65dc60`). The planet leaves the list. Grants go on while
+  the list has planets and the item is not all given.
+* The treasury pays what was given.
+
+Not found: anything that reads a planet's `+0x40`. It is saved (the
+fifth figure of the political unit) and reads 0 in every sample, though
+the treasury paid the grants. The port takes the item off the treasury
+and gives the planets nothing until the reader is found.
 
 * **Additional research** (`0x6775c0`, from slot 77): the money buys
   research points in the planets' price tiers (`OverDriveRsch` at the
