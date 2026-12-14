@@ -9,6 +9,8 @@
 use crate::building::{design_near, hull_range};
 use crate::command::Command;
 use crate::fleet::{Design, HullKind};
+use crate::modifiers::Tag;
+use crate::projects::AppRule;
 use crate::state::GameState;
 use crate::system::Planet;
 use moo3_core::{EmpireId, Fixed, GameRng, StarId};
@@ -205,9 +207,103 @@ fn draw(entries: &mut Vec<(u32, i64)>, rng: &mut GameRng) -> Option<u32> {
     Some(k)
 }
 
+/// The base codes a planetary defence looks for (`0x929eb8`; the last two
+/// of its eight are empty).
+const BASE_CODES: [&str; 6] = [
+    "ShipYard", "FireBase", " MisBase", "SpcSupFB", " ReconFB", "AnFlotFB",
+];
+
+/// The deployment centre (`MoblCent`, planet slot 208).
+const DEPLOYMENT_CENTRE: &str = "MoblCent";
+
+/// A planetary defence (planet slot 209, `0x696de0`) from `offers`, the
+/// military-queue buildings the planet can build, in map order. `have`
+/// gives the planet's count of a base code (planet slot 373).
+pub fn planetary_defence(
+    offers: &[&AppRule],
+    have: impl Fn(Tag) -> Fixed,
+    rng: &mut GameRng,
+) -> Option<Tag> {
+    let plan_def = Tag::new(" PlanDef");
+    let shield = Tag::new("PlanShld");
+    let candidates: Vec<&AppRule> = offers
+        .iter()
+        .copied()
+        .filter(|a| a.values.iter().any(|e| e.tag == plan_def))
+        .collect();
+    let shields: Vec<&AppRule> = candidates
+        .iter()
+        .copied()
+        .filter(|a| a.values.iter().any(|e| e.tag == shield))
+        .collect();
+    let drawn = if shields.is_empty() {
+        None
+    } else {
+        let i = rng.range_i64(0, shields.len() as i64);
+        usize::try_from(i)
+            .ok()
+            .and_then(|i| shields.get(i))
+            .map(|a| Tag::new(&a.id))
+    };
+    if candidates.is_empty() {
+        return drawn;
+    }
+    let codes: Vec<Tag> = BASE_CODES.iter().map(|c| Tag::new(c)).collect();
+    // Per code the building with the largest ` PlanDef` (the later on a
+    // tie), and the same for buildings with no code.
+    let mut slots: Vec<(Option<Tag>, Fixed)> = vec![(None, Fixed::ZERO); codes.len()];
+    let mut no_code: (Option<Tag>, Fixed) = (None, Fixed::ZERO);
+    for a in &candidates {
+        let (mut coded, mut valued) = (false, false);
+        let mut value = Fixed::ZERO;
+        for e in &a.values {
+            for (u, code) in codes.iter().enumerate() {
+                if e.tag == *code {
+                    coded = true;
+                }
+                if e.tag == plan_def {
+                    valued = true;
+                    value = e.value;
+                }
+                if coded && valued {
+                    if slots[u].1 <= value {
+                        slots[u] = (Some(Tag::new(&a.id)), value);
+                    }
+                    break;
+                }
+            }
+            if coded && valued {
+                break;
+            }
+        }
+        if !coded && no_code.1 <= value {
+            no_code = (Some(Tag::new(&a.id)), value);
+        }
+    }
+    // A code the planet has none of, with a building: the highest value
+    // (the first on a tie).
+    let mut best: Option<(Tag, Fixed)> = None;
+    for (u, code) in codes.iter().enumerate() {
+        if have(*code) != Fixed::ZERO {
+            continue;
+        }
+        if let (Some(id), v) = slots[u] {
+            if best.map_or(true, |(_, b)| b < v) {
+                best = Some((id, v));
+            }
+        }
+    }
+    // Else the drawn shield, else the building with no code. (The last
+    // fallback, a code the planet has none of, has no building then.)
+    best.map(|(id, _)| id).or(drawn).or(no_code.0)
+}
+
 /// What the colonies' local defence reads of the empire, worked out once.
 struct Ctx<'a> {
     me: EmpireId,
+    rules: &'a crate::homeworld::RaceRules,
+    known: std::collections::BTreeSet<&'a str>,
+    capital: Option<(usize, u8)>,
     designs: &'a [Design],
     max_hull: i64,
     frontier: Frontier,
@@ -226,19 +322,97 @@ impl Ctx<'_> {
         self.system_ships.get(star).map_or(0, |m| m.iter().sum())
     }
 
-    /// Queue items of class 6 (`0x62b2d0`): orbital ships and system ships
-    /// without colony or outpost pods.
+    /// Queue items of class 6 (`0x62b2d0`): orbital ships, system ships
+    /// without colony or outpost pods, and buildings (`0x58d7d0` gives 11
+    /// for anything but a ground unit).
     fn class6(&self, p: &Planet) -> usize {
         p.ship_queue
             .iter()
-            .filter(|i| i.building.is_none() && !i.troop)
-            .filter_map(|i| self.designs.get(usize::from(i.design)))
-            .filter(|d| match d.kind {
-                HullKind::Orbital => true,
-                HullKind::System => d.colony_pods == 0 && d.outpost_pods == 0,
-                HullKind::Star => false,
+            .filter(|i| {
+                if i.building.is_some() {
+                    return true;
+                }
+                if i.troop {
+                    return false;
+                }
+                self.designs
+                    .get(usize::from(i.design))
+                    .is_some_and(|d| match d.kind {
+                        HullKind::Orbital => true,
+                        HullKind::System => d.colony_pods == 0 && d.outpost_pods == 0,
+                        HullKind::Star => false,
+                    })
             })
             .count()
+    }
+
+    /// The buildings `p` can add to its military queue (`0x666020` on
+    /// colony `+0x18`), in map order: security buildings the empire knows,
+    /// a system one only on the system's main planet and an imperial one
+    /// only on the capital, a planet building with its allowance, none
+    /// already queued, with a place on the planet.
+    fn offers(&self, state: &GameState, star: usize, p: &Planet) -> Vec<&AppRule> {
+        use crate::planet_buildings::{Place, Queue};
+        let is_main = state
+            .galaxy
+            .systems
+            .get(star)
+            .and_then(|s| s.as_ref())
+            .and_then(|s| crate::ai::main_planet(s, self.me))
+            == Some(p.orbit);
+        let is_capital = self.capital == Some((star, p.orbit));
+        self.rules
+            .research
+            .applications
+            .iter()
+            .filter(|a| crate::planet_buildings::queue_of(a) == Some(Queue::Military))
+            .filter(|a| self.known.contains(a.id.as_str()))
+            .filter(|a| (!a.building.system || is_main) && (!a.building.imperial || is_capital))
+            .filter(|a| {
+                matches!(
+                    a.building.place,
+                    Some(Place::Area(_) | Place::Region | Place::Planet)
+                )
+            })
+            .filter(|a| {
+                (a.building.place != Some(Place::Planet) && a.building.special.is_none())
+                    || crate::planet_buildings::allowance(&self.rules.research, p, a) >= 1
+            })
+            .filter(|a| {
+                let id = Tag::new(&a.id);
+                !p.ship_queue
+                    .iter()
+                    .any(|i| i.building.map(|b| b.0) == Some(id))
+            })
+            .filter(|a| {
+                state
+                    .building_item(self.me, StarId(star as u32), p.orbit, Tag::new(&a.id))
+                    .is_ok()
+            })
+            .collect()
+    }
+
+    /// Order a building in the military queue, at the place the queue's
+    /// length gives (the original passes it as the position).
+    fn build(star: usize, p: &Planet, tech: Tag) -> Command {
+        Command::BuildBuilding {
+            star: StarId(star as u32),
+            orbit: p.orbit,
+            tech,
+            at: u8::try_from(p.ship_queue.len()).unwrap_or(u8::MAX),
+        }
+    }
+
+    /// A deployment centre (`0x62b000`, planet slot 208).
+    fn deployment_centre(&self, state: &GameState, star: usize, p: &Planet) -> Option<Command> {
+        if p.ship_queue.len() > 2 || self.class6(p) > 1 {
+            return None;
+        }
+        let id = Tag::new(DEPLOYMENT_CENTRE);
+        self.offers(state, star, p)
+            .iter()
+            .any(|a| Tag::new(&a.id) == id)
+            .then(|| Self::build(star, p, id))
     }
 
     /// Order `design` at the planet when its hull fits (the shipyard
@@ -295,8 +469,17 @@ impl Ctx<'_> {
         let r = b.planetary_defense[row];
         let chance = ((r.multiplier * Fixed::from_int(ships)).round() + r.base).min(r.cap);
         if rng.range_i64(0, 100) < chance {
-            // The planetary defence building (planet slot 209) is not
-            // ported: it queues nothing.
+            let offers = self.offers(state, star, p);
+            let have = |code: Tag| -> Fixed {
+                p.buildings
+                    .iter()
+                    .flat_map(|&b| crate::planet_buildings::values(&self.rules.research, b))
+                    .filter(|v| v.tag == code)
+                    .fold(Fixed::ZERO, |a, v| a + v.value)
+            };
+            if let Some(tech) = planetary_defence(&offers, have, rng) {
+                return Some(Self::build(star, p, tech));
+            }
             let room = 3 * p.moons.len() as i64 + 3;
             if self.orbitals.get(star).copied().unwrap_or(0) < room {
                 let mut missions = vec![(0, 1), (1, 1), (3, 1), (4, 1)];
@@ -404,6 +587,9 @@ pub fn local_defence(
     let jumps = crate::settling::hops(&map, me, &home.into_iter().collect::<Vec<_>>());
     let ctx = Ctx {
         me,
+        rules,
+        known: e.tech.known_ids(&rules.research),
+        capital: e.home.zip(e.capital).map(|(h, o)| (h.0 as usize, o)),
         designs: &e.designs,
         max_hull,
         frontier: frontier(state, me),
@@ -437,8 +623,8 @@ pub fn local_defence(
             .systems
             .get(star)
             .and_then(|s| s.as_ref())
-            .and_then(|s| s.planets.iter().find(|q| q.owner == Some(me)))
-            .is_some_and(|q| q.orbit == p.orbit);
+            .and_then(|s| crate::ai::main_planet(s, me))
+            == Some(p.orbit);
         let mut count = p.ship_queue.len();
         while count <= 2 {
             count += 1;
@@ -461,6 +647,7 @@ pub fn local_defence(
                     continue;
                 }
             }
+            let mut centre = false;
             if first && !at_home {
                 let dc = b.deployment_center;
                 let hops = ctx
@@ -475,14 +662,24 @@ pub fn local_defence(
                     d = (Fixed::from_int(d) * dc.border).round();
                 }
                 d = d.min(dc.cap);
-                // The deployment centre (planet slot 208) is not ported:
-                // the roll is made and nothing is queued.
-                let _ = rng.range_i64(0, 100) < d;
+                centre = d > 0;
+                if rng.range_i64(0, 100) < d {
+                    if let Some(c) = ctx.deployment_centre(state, star, p) {
+                        out.push(c);
+                        continue;
+                    }
+                }
             }
             if threatened && r > least_defended() {
                 if let Some(c) = ctx.system_defence(state, b, star, p, rng) {
                     out.push(c);
                     continue;
+                }
+                if centre {
+                    if let Some(c) = ctx.deployment_centre(state, star, p) {
+                        out.push(c);
+                        continue;
+                    }
                 }
             }
             // The system colony ship (`SystemColonyShipPriority`) is left
@@ -495,6 +692,66 @@ pub fn local_defence(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::modifiers::{Combine, Entry};
+
+    fn app(id: &str, values: &[(&str, i64)]) -> AppRule {
+        AppRule {
+            id: id.into(),
+            keep: false,
+            antaran_x: false,
+            requires: Vec::new(),
+            effects: Vec::new(),
+            cost: None,
+            min_turns: None,
+            hull_bld: 0,
+            class: "PlanSecu".into(),
+            values: values
+                .iter()
+                .map(|&(t, v)| Entry {
+                    tag: Tag::new(t),
+                    op: Combine::Add,
+                    value: Fixed::from_int(v),
+                })
+                .collect(),
+            building: Default::default(),
+        }
+    }
+
+    #[test]
+    fn a_planetary_defence_fills_a_missing_base_first() {
+        let beams = app("BeamA", &[(" PlanDef", 5), ("FireBase", 1)]);
+        let missiles = app("MissA", &[(" PlanDef", 3), (" MisBase", 1)]);
+        let shield = app("ShldA", &[(" PlanDef", 3)]);
+        let offers = vec![&beams, &missiles, &shield];
+        let mut rng = GameRng::new(1);
+        let none = |_: Tag| Fixed::ZERO;
+        // Both bases missing: the higher value.
+        assert_eq!(
+            planetary_defence(&offers, none, &mut rng),
+            Some(Tag::new("BeamA"))
+        );
+        // Beams built: the missiles.
+        let beams_built = |t: Tag| {
+            if t == Tag::new("FireBase") {
+                Fixed::ONE
+            } else {
+                Fixed::ZERO
+            }
+        };
+        assert_eq!(
+            planetary_defence(&offers, beams_built, &mut rng),
+            Some(Tag::new("MissA"))
+        );
+        // Every base built: the building with no code.
+        let all = |_: Tag| Fixed::ONE;
+        assert_eq!(
+            planetary_defence(&offers, all, &mut rng),
+            Some(Tag::new("ShldA"))
+        );
+        // Without a ` PlanDef` value, nothing.
+        let other = app("Other", &[("FireBase", 1)]);
+        assert_eq!(planetary_defence(&[&other], none, &mut rng), None);
+    }
 
     /// Links for a list of (a, b) lanes over `n` stars, all known.
     fn graph(n: usize, lanes: &[(usize, usize)]) -> Vec<Vec<(usize, usize, bool)>> {
