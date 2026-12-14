@@ -110,7 +110,11 @@ kind of object in a new save gets that object added.
    save) multiplies every area's efficiency, 1.13 on the person's
    capital. The person's capital now makes 23, 32 and 83 of farm, mine
    and factory output against the original's 20, 29 and 96, and 21
-   research against 26; that gap is next.
+   research against 26. Pass 123 added the original's colony factor
+   (planet slot 136: fewer jobs than people works the areas harder);
+   one computer capital's farms and research now come within 4% of the
+   original's. Factories are still lower on most capitals; that is
+   next.
 
    Saves in the port are replays: the start and each turn's orders. A
    game loaded from the original has no such start. Building the state

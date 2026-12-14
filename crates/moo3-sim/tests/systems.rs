@@ -3364,7 +3364,7 @@ fn real_computer_empires_attack() {
             banner: Default::default(),
         })
         .collect();
-    let mut s = GameState::with_empires(13, &config, &setups);
+    let mut s = GameState::with_empires(17, &config, &setups);
     let (mut formed, mut sent, mut transports) = (0, 0, 0);
     let (mut landed, mut bombarded) = (0, 0);
     let (mut garrisons, mut breakups) = (0, 0);
