@@ -214,9 +214,17 @@ The original runs real-time tactical combat inside the turn, between
   * `successors` lists the connected people other than the host, lowest
     empire first, with their addresses. The first one reachable hosts
     next, and `host_changed` applies `HostChange`.
+  * The host's turn (`host_turn_heard`, 6.6) drops a player whose
+    connection closes or breaks, during a turn or between turns
+    (`host_listen`): the seat goes, and each person's empire with no seat
+    is handed to the AI by a system `SetController` order at the head of
+    that turn's `TurnOrders`, so every machine makes the change in the
+    same turn. The client says in its chat panel who left; a guest whose
+    host is gone keeps the game open to save or play on alone.
   * Not yet: the AI writing a dropped empire's orders for the turn it
-    dropped in (needs the AI, 5.x), and the client loop that runs all of
-    this (6.6).
+    dropped in (needs the AI, 5.x), drops by silence (`Liveness`, with
+    heartbeats while a player thinks), rejoining, and host migration in
+    the client.
 
 ## Running a turn and the soak (4.10)
 

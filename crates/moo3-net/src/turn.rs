@@ -26,7 +26,7 @@ use crate::message::{Digest, Message, Recipients};
 use moo3_core::EmpireId;
 use moo3_sim::desync::{compare, Divergence};
 use moo3_sim::diplomacy::Stance;
-use moo3_sim::{CommandBuffer, GameState, TurnReport};
+use moo3_sim::{CommandBuffer, Controller, GameState, TurnReport};
 use std::collections::BTreeMap;
 use std::time::Duration;
 
@@ -136,10 +136,11 @@ fn relay(
 ) -> Result<(), TurnError> {
     for s in seats.iter_mut() {
         if hears(state, from, to, s.empire) {
-            s.conn.send(&Message::Chat {
+            // A player who is gone is found and dropped when next read.
+            let _ = s.conn.send(&Message::Chat {
                 to: Recipients::One(from),
                 text: text.to_owned(),
-            })?;
+            });
         }
     }
     if let Some(m) = me {
@@ -192,25 +193,46 @@ fn seat_recv(
 /// waits at most `wait` for something to come) and passes it on. Returns
 /// the lines for the host's own player (`me`).
 pub fn host_listen(
-    seats: &mut [Seat],
+    seats: &mut Vec<Seat>,
     state: &GameState,
     me: Option<u8>,
     wait: Duration,
 ) -> Result<Vec<Heard>, TurnError> {
     let mut heard = Vec::new();
-    for i in 0..seats.len() {
-        while seats[i].held.is_empty() && seats[i].conn.ready(wait)? {
-            match seats[i].conn.recv()? {
-                Message::Chat { to, text } => {
-                    let from = seats[i].empire;
-                    relay(seats, state, me, (from, to, &text), &mut heard)?;
-                }
-                Message::Heartbeat { .. } => {}
-                m => seats[i].held.push(m),
+    let mut i = 0;
+    while i < seats.len() {
+        match listen_seat(seats, i, state, me, wait, &mut heard) {
+            Ok(()) => i += 1,
+            // A player who is gone is dropped; the next turn hands their
+            // empire to the AI.
+            Err(e) if dropped(&e) => {
+                seats.remove(i);
             }
+            Err(e) => return Err(e),
         }
     }
     Ok(heard)
+}
+
+fn listen_seat(
+    seats: &mut [Seat],
+    i: usize,
+    state: &GameState,
+    me: Option<u8>,
+    wait: Duration,
+    heard: &mut Vec<Heard>,
+) -> Result<(), TurnError> {
+    while seats[i].held.is_empty() && seats[i].conn.ready(wait)? {
+        match seats[i].conn.recv()? {
+            Message::Chat { to, text } => {
+                let from = seats[i].empire;
+                relay(seats, state, me, (from, to, &text), heard)?;
+            }
+            Message::Heartbeat { .. } => {}
+            m => seats[i].held.push(m),
+        }
+    }
+    Ok(())
 }
 
 /// A client's player says `text` to `to`; the host passes it on.
@@ -270,7 +292,7 @@ pub fn host_turn(
     state: &mut GameState,
     my_empire: Option<u8>,
     mine: Option<CommandBuffer>,
-    seats: &mut [Seat],
+    seats: &mut Vec<Seat>,
 ) -> Result<TurnReport, TurnError> {
     host_turn_played(state, my_empire, mine, seats).map(|p| p.report)
 }
@@ -280,18 +302,24 @@ pub fn host_turn_played(
     state: &mut GameState,
     my_empire: Option<u8>,
     mine: Option<CommandBuffer>,
-    seats: &mut [Seat],
+    seats: &mut Vec<Seat>,
 ) -> Result<Played, TurnError> {
     host_turn_heard(state, my_empire, mine, seats, &mut Vec::new())
 }
 
 /// [`host_turn_played`], passing on chat that comes during the turn and
 /// adding the lines for the host's own player to `heard`.
+///
+/// A player whose connection fails is dropped (plan 4.7): their seat is
+/// taken out of `seats` and the turn goes on without them. Every person's
+/// empire with no seat (other than the host's own) is handed to the AI by
+/// a system order at the head of the turn's orders, which every machine
+/// runs, so all of them make the same change.
 pub fn host_turn_heard(
     state: &mut GameState,
     my_empire: Option<u8>,
     mine: Option<CommandBuffer>,
-    seats: &mut [Seat],
+    seats: &mut Vec<Seat>,
     heard: &mut Vec<Heard>,
 ) -> Result<Played, TurnError> {
     let turn = state.turn;
@@ -302,65 +330,101 @@ pub fn host_turn_heard(
         commits.insert(e, commit_hash(&b, &salt));
         revealed.insert(e, (b, salt));
     }
-    for i in 0..seats.len() {
-        match seat_recv(seats, i, state, my_empire, heard)? {
-            Message::Commit { turn: t, hash, .. } if t == turn => {
+    let mut i = 0;
+    while i < seats.len() {
+        match seat_recv(seats, i, state, my_empire, heard) {
+            Ok(Message::Commit { turn: t, hash, .. }) if t == turn => {
                 commits.insert(seats[i].empire, hash);
             }
-            other => return Err(unexpected(other)),
-        }
-    }
-    for s in seats.iter_mut() {
-        for (&empire, &hash) in &commits {
-            if empire != s.empire {
-                s.conn.send(&Message::Commit { turn, empire, hash })?;
+            Ok(other) => return Err(unexpected(other)),
+            Err(e) if dropped(&e) => {
+                seats.remove(i);
+                continue;
             }
+            Err(e) => return Err(e),
         }
-        s.conn.send(&Message::RevealRequest { turn })?;
+        i += 1;
     }
-    for i in 0..seats.len() {
+    let mut i = 0;
+    while i < seats.len() {
+        let s = &mut seats[i];
+        let sent = commits
+            .iter()
+            .filter(|(&empire, _)| empire != s.empire)
+            .try_for_each(|(&empire, &hash)| s.conn.send(&Message::Commit { turn, empire, hash }))
+            .and_then(|()| s.conn.send(&Message::RevealRequest { turn }));
+        match sent {
+            Ok(()) => i += 1,
+            Err(NetError::Io(_)) => {
+                seats.remove(i);
+            }
+            Err(e) => return Err(e.into()),
+        }
+    }
+    let mut i = 0;
+    while i < seats.len() {
         let empire = seats[i].empire;
-        match seat_recv(seats, i, state, my_empire, heard)? {
-            Message::Reveal {
+        match seat_recv(seats, i, state, my_empire, heard) {
+            Ok(Message::Reveal {
                 turn: t,
                 buffer,
                 salt,
                 ..
-            } if t == turn => {
+            }) if t == turn => {
                 if !reveal_matches(&commits[&empire], &buffer, &salt) {
                     return Err(TurnError::Cheat { empire });
                 }
                 revealed.insert(empire, (buffer, salt));
             }
-            other => return Err(unexpected(other)),
+            Ok(other) => return Err(unexpected(other)),
+            Err(e) if dropped(&e) => {
+                seats.remove(i);
+                continue;
+            }
+            Err(e) => return Err(e),
         }
+        i += 1;
     }
-    let orders: Vec<(CommandBuffer, Digest)> = revealed.into_values().collect();
-    for s in seats.iter_mut() {
-        s.conn.send(&Message::TurnOrders {
-            turn,
-            orders: orders.clone(),
-        })?;
+    let mut orders: Vec<(CommandBuffer, Digest)> = Vec::new();
+    for empire in unseated(state, my_empire, seats) {
+        orders.push((
+            crate::session::controller(empire, Controller::Ai, turn),
+            [0; 32],
+        ));
     }
+    orders.extend(revealed.into_values());
+    seats.retain_mut(|s| {
+        s.conn
+            .send(&Message::TurnOrders {
+                turn,
+                orders: orders.clone(),
+            })
+            .is_ok()
+    });
     let buffers: Vec<CommandBuffer> = orders.into_iter().map(|(b, _)| b).collect();
     let report = state.advance(&buffers);
     let mut bad = None;
-    for i in 0..seats.len() {
+    let mut i = 0;
+    while i < seats.len() {
         let empire = seats[i].empire;
-        match seat_recv(seats, i, state, my_empire, heard)? {
-            Message::StateHash { turn: t, hash } if t == report.turn => {
+        match seat_recv(seats, i, state, my_empire, heard) {
+            Ok(Message::StateHash { turn: t, hash }) if t == report.turn => {
                 if let Some(d) = compare(t, &report.hash, &hash) {
                     bad.get_or_insert((empire, d));
                 }
             }
-            other => return Err(unexpected(other)),
+            Ok(other) => return Err(unexpected(other)),
+            Err(e) if dropped(&e) => {
+                seats.remove(i);
+                continue;
+            }
+            Err(e) => return Err(e),
         }
+        i += 1;
     }
     match bad {
         None => {
-            for s in seats.iter_mut() {
-                s.conn.send(&Message::TurnOk { turn: report.turn })?;
-            }
+            seats.retain_mut(|s| s.conn.send(&Message::TurnOk { turn: report.turn }).is_ok());
             Ok(Played {
                 report,
                 orders: buffers,
@@ -376,6 +440,24 @@ pub fn host_turn_heard(
             Err(TurnError::Desync { empire, divergence })
         }
     }
+}
+
+/// Whether a failure means the player's machine is gone (the connection
+/// closed or broke), so the game goes on without them.
+fn dropped(e: &TurnError) -> bool {
+    matches!(e, TurnError::Net(NetError::Io(_)))
+}
+
+/// The empires people play that nobody plays any more: still a person's
+/// in the state, but neither the host's own nor at a seat.
+pub fn unseated(state: &GameState, me: Option<u8>, seats: &[Seat]) -> Vec<u8> {
+    state
+        .empires
+        .iter()
+        .filter(|e| e.controller == Controller::Human)
+        .map(|e| e.id.0 as u8)
+        .filter(|&e| Some(e) != me && !seats.iter().any(|s| s.empire == e))
+        .collect()
 }
 
 /// A client's side of a turn: send `mine` for `empire`, run the turn with

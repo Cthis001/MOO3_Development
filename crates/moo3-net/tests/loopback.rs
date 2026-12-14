@@ -575,3 +575,58 @@ fn chat_runs_beside_the_turns() {
         (state.state_hash().full, state.state_hash().full)
     );
 }
+
+/// A player who leaves in the middle of a game (plan 4.7): the host
+/// drops their seat, hands their empire to the AI with a system order in
+/// the turn's orders, and the game goes on with the same state on every
+/// machine still in it.
+#[test]
+fn a_player_who_leaves_is_handed_to_the_ai() {
+    use moo3_net::host_turn_played;
+    use moo3_net::turn::{client_turn_played, Seat};
+    let three = || {
+        let setups = [0, 1, 2].map(|_| EmpireSetup {
+            name: "E".into(),
+            controller: Controller::Human,
+            start: Default::default(),
+            race: 0,
+        });
+        GameState::with_empires(11, &GalaxyConfig::default(), &setups)
+    };
+    let orders =
+        |e: u8, s: &GameState| CommandBuffer::new(Issuer::Empire(EmpireId(e.into())), s.turn);
+    let mut host = Host::bind("127.0.0.1:0", versions()).unwrap();
+    let addr = host.local_addr().unwrap();
+    // Empire 2 plays one turn and leaves.
+    let player = move |empire: u8, turns: usize| {
+        thread::spawn(move || {
+            let mut c = Connection::connect(addr).unwrap();
+            c.hello(&versions(), "p").unwrap();
+            let mut state = three();
+            for _ in 0..turns {
+                let mine = orders(empire, &state);
+                client_turn_played(&mut state, &mut c, empire, mine).unwrap();
+            }
+            state
+        })
+    };
+    let a = player(1, 2);
+    let (conn, _, _) = host.accept().unwrap();
+    let b = player(2, 1);
+    let (conn_b, _, _) = host.accept().unwrap();
+    let mut seats = vec![Seat::new(conn, 1), Seat::new(conn_b, 2)];
+    let mut state = three();
+    for _ in 0..2 {
+        let own = orders(0, &state);
+        // In the second turn the host waits on the second player, whose
+        // connection closes.
+        host_turn_played(&mut state, Some(0), Some(own), &mut seats).unwrap();
+    }
+    let gone = b.join().unwrap();
+    let a = a.join().unwrap();
+    assert_eq!(seats.len(), 1, "the second seat is dropped");
+    assert_eq!(state.empires[2].controller, Controller::Ai);
+    assert_eq!(a.empires[2].controller, Controller::Ai);
+    assert_eq!(gone.empires[2].controller, Controller::Human);
+    assert_eq!(a.state_hash().full, state.state_hash().full);
+}
