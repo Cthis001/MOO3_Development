@@ -22,6 +22,7 @@ pub mod government;
 pub mod ground;
 pub mod habitability;
 pub mod homeworld;
+pub mod interest;
 pub mod labour;
 pub mod leader;
 pub mod modifier_scale;
@@ -56,6 +57,7 @@ pub use government::GovernmentTables;
 pub use ground::GroundRules;
 pub use habitability::SpeciesHabitability;
 pub use homeworld::Homeworlds;
+pub use interest::RateAdjustments;
 pub use labour::LabourRules;
 pub use leader::{EntourageLeader, LeaderRules};
 pub use modifier_scale::ModifierScale;
@@ -159,6 +161,7 @@ impl RuleSet {
         let (events, power) = events::load(self)?;
         let antarans = antarans::load(self);
         let labour = labour::load(self);
+        let interest = interest::load(self);
         let placement = ai_tables::load(self);
         let planet_ai = ai_tables::load_planet_values(self);
         Ok(GameRules {
@@ -191,6 +194,7 @@ impl RuleSet {
             events,
             antarans,
             labour,
+            interest,
             power,
             placement,
             planet_ai,
@@ -263,6 +267,8 @@ pub struct GameRules {
     pub antarans: AntaranRules,
     /// `ForcedLabor.txt`: organic labourers.
     pub labour: LabourRules,
+    /// `InterestRateAdjust.txt`: the timed game's interest rate moves.
+    pub interest: RateAdjustments,
     /// What counts toward an empire's power (`PowerGraph.txt`).
     pub power: PowerRules,
     /// Where the AI puts new economy areas (`AITables.txt`).

@@ -71,6 +71,8 @@ pub struct RaceRules {
     pub military_build: moo3_data::rules::fleet::MilitaryBuild,
     /// Leader names, learned from `wsLeaderNames.txt`; empty without it.
     pub names: crate::names::NameRules,
+    /// The timed game's interest rate moves (`InterestRateAdjust`).
+    pub interest: moo3_data::rules::RateAdjustments,
 }
 
 // The race table's food columns are `f64`, but nothing compares them in a
@@ -131,6 +133,7 @@ impl RaceRules {
             planet_ai: rules.planet_ai.clone(),
             military_build: rules.military_build.clone(),
             names: crate::names::NameRules::default(),
+            interest: rules.interest,
         }
     }
 

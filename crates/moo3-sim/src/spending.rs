@@ -75,23 +75,60 @@ pub fn debt_rate() -> Fixed {
     Fixed::parse_decimal("0.08").unwrap_or(Fixed::ZERO)
 }
 
+/// An empire's debt rate this turn (slot 293): [`debt_rate`], plus, for
+/// a person's empire (the player table's 2), the timed game's move
+/// (slot 291 adds `+0x320` to `+0x310`).
+pub fn empire_debt_rate(e: &crate::empire::Empire) -> Fixed {
+    match e.controller {
+        crate::empire::Controller::Human => debt_rate() + e.rate_adjust[1],
+        crate::empire::Controller::Ai => debt_rate(),
+    }
+}
+
+/// The segment of a timed turn's bar a player ended it in (`0x6b4260`):
+/// the seconds used over a tenth of the turn (`minutes x 60 / 10`, whole
+/// seconds), rounded up (`0x6f3bb0`), 1 to 10. A turn of 0 minutes is
+/// all in the last segment.
+pub fn time_segment(used_seconds: u32, minutes: u32) -> u8 {
+    let tenth = minutes.saturating_mul(60) / 10;
+    if tenth == 0 {
+        return 10;
+    }
+    used_seconds.div_ceil(tenth).clamp(1, 10) as u8
+}
+
+/// The surplus and debt rate moves for `segment` (order 94): the table's
+/// percentages over 100, the division truncating as the original's
+/// (`0x6b4260`). Segment 0 moves nothing; `None` past 10.
+pub fn rate_adjustments(
+    table: &moo3_data::rules::RateAdjustments,
+    segment: u8,
+) -> Option<[Fixed; 2]> {
+    let s = usize::from(segment);
+    if s == 0 {
+        return Some([Fixed::ZERO; 2]);
+    }
+    let hundredth = |v: Fixed| Fixed::from_raw(v.raw() / 100);
+    Some([
+        hundredth(*table.surplus.get(s - 1)?),
+        hundredth(*table.debt.get(s - 1)?),
+    ])
+}
+
 /// The debt step at the end of the planet turn (`0x6ad060`): a planet in
 /// debt adds `balance x` its owner's debt rate (empire slot 293), rounded
 /// by `0x6f3b50`, to its balance (slot 288) and keeps it as this turn's
 /// interest (colony `+0x8c`, read only by reports). Returns the interest,
 /// 0 without debt.
-///
-/// Not ported: the timed-game adjustments (order 94 from `0x6b4260`, the
-/// `InterestRateAdjust` table by turn-time segment), added in slot 291
-/// for the players they apply to. Untimed games, the only kind the port
-/// plays, have none. The empire's own figure (slot 302, `0x67b290`: its
-/// treasury at the start of the turn times the same rate) only feeds the
-/// expense reports: `Empire.ledger.debt_interest`.
-pub fn pay_interest(b: &mut Budget) -> i64 {
+/// The rate is the owner's ([`empire_debt_rate`]). The empire's own
+/// figure (slot 302, `0x67b290`: its treasury at the start of the turn
+/// times the same rate) only feeds the expense reports:
+/// `Empire.ledger.debt_interest`.
+pub fn pay_interest(b: &mut Budget, rate: Fixed) -> i64 {
     if b.balance >= 0 {
         return 0;
     }
-    let interest = (Fixed::from_int(b.balance) * debt_rate()).round();
+    let interest = (Fixed::from_int(b.balance) * rate).round();
     b.balance = b.balance.saturating_add(interest);
     interest
 }
@@ -443,19 +480,62 @@ mod tests {
             ..Budget::default()
         };
         // 0.08 is 5242/65536: 1000 of debt costs 79.98, rounded to 80.
-        assert_eq!(pay_interest(&mut b), -80);
+        assert_eq!(pay_interest(&mut b, debt_rate()), -80);
         assert_eq!(b.balance, -1080);
         // 100 of debt: -7.998 rounds to -8; 25 of debt: -1.9995 to -2.
         b.balance = -100;
-        assert_eq!(pay_interest(&mut b), -8);
+        assert_eq!(pay_interest(&mut b, debt_rate()), -8);
         b.balance = -25;
-        assert_eq!(pay_interest(&mut b), -2);
+        assert_eq!(pay_interest(&mut b, debt_rate()), -2);
         // A debt of 1 costs nothing (-0.08 rounds to 0).
         b.balance = -1;
-        assert_eq!(pay_interest(&mut b), 0);
+        assert_eq!(pay_interest(&mut b, debt_rate()), 0);
         b.balance = 500;
-        assert_eq!(pay_interest(&mut b), 0);
+        assert_eq!(pay_interest(&mut b, debt_rate()), 0);
         assert_eq!(b.balance, 500);
+    }
+
+    #[test]
+    #[allow(clippy::unwrap_used)]
+    fn timed_turns_move_the_debt_rate() {
+        // A ten-minute turn has one-minute segments, rounded up.
+        assert_eq!(time_segment(0, 10), 1);
+        assert_eq!(time_segment(60, 10), 1);
+        assert_eq!(time_segment(61, 10), 2);
+        assert_eq!(time_segment(599, 10), 10);
+        assert_eq!(time_segment(5000, 10), 10);
+        // Three minutes: 18-second segments.
+        assert_eq!(time_segment(37, 3), 3);
+        assert_eq!(time_segment(5, 0), 10);
+        let f = |n| Fixed::from_int(n);
+        let mut table = moo3_data::rules::RateAdjustments::default();
+        table.surplus[0] = f(2);
+        table.debt[0] = f(-4);
+        table.debt[9] = f(4);
+        let [surplus, debt] = rate_adjustments(&table, 1).unwrap();
+        // Percent over 100, the raw value divided and truncated.
+        assert_eq!(surplus, Fixed::from_raw(2 * 65536 / 100));
+        assert_eq!(debt, Fixed::from_raw(-4 * 65536 / 100));
+        assert_eq!(rate_adjustments(&table, 0), Some([Fixed::ZERO; 2]));
+        assert_eq!(rate_adjustments(&table, 11), None);
+        // A person's empire pays its moved rate, the computer the base.
+        let mut e = crate::empire::Empire::new(
+            moo3_core::EmpireId(0),
+            "Made-up".into(),
+            crate::empire::Controller::Human,
+            0,
+            None,
+        );
+        e.rate_adjust = [surplus, debt];
+        assert_eq!(empire_debt_rate(&e), debt_rate() + debt);
+        let mut b = Budget {
+            balance: -1000,
+            ..Budget::default()
+        };
+        // 0.04: 1000 of debt costs 40 rather than 80.
+        assert_eq!(pay_interest(&mut b, empire_debt_rate(&e)), -40);
+        e.controller = crate::empire::Controller::Ai;
+        assert_eq!(empire_debt_rate(&e), debt_rate());
     }
 
     fn prices() -> Vec<Vec<Fixed>> {
