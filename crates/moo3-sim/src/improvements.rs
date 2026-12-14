@@ -56,6 +56,20 @@ pub struct RegionFacts {
     /// and kept, since a region is scored for every kind of area and
     /// building. Leave it empty (`Default`) when making the facts.
     pub sums: std::cell::OnceCell<GroupSums>,
+    /// The region's score for each kind of area (by code), worked out
+    /// once with the game's placement weights ([`placement_score`]). Leave
+    /// it empty too.
+    pub scores: [std::cell::OnceCell<Fixed>; 9],
+}
+
+/// [`score`] with the game's placement weights, kept in the facts: a
+/// region is scored for the same kind again for every building of that
+/// kind. Only for the one set of weights the facts are scored with.
+pub fn placement_score(w: &PlacementWeights, kind: AreaKind, f: &RegionFacts) -> Fixed {
+    match f.scores.get(usize::from(kind.code())) {
+        Some(cell) => *cell.get_or_init(|| score(w, kind, f)),
+        None => score(w, kind, f),
+    }
 }
 
 /// What [`score`] reads from a region's modifiers: each group's add and
@@ -233,7 +247,7 @@ pub fn pick_region(
         if !has_room(&r.areas, kind) {
             continue;
         }
-        let s = score(w, kind, r);
+        let s = placement_score(w, kind, r);
         if s > best {
             best = s;
             pick = Some(i);
@@ -257,6 +271,7 @@ mod tests {
             areas: Areas::default(),
             mods: Modifiers::default(),
             sums: Default::default(),
+            scores: Default::default(),
         }
     }
 

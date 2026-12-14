@@ -708,6 +708,7 @@ pub(crate) fn area_sites(
                 areas: r.areas,
                 mods: m,
                 sums: Default::default(),
+                scores: Default::default(),
             }
         })
         .collect();
