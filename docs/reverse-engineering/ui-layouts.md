@@ -785,9 +785,20 @@ two settings default to 7 and 2 (set at `0x41be4d` and `0x41be5a`, read
 from the preferences at `0x41dad1`). After the last page the screen
 stays empty.
 
-The port is `moo3_client::credits`: the pages by the clock, title and
-first name on a line and further names under it, without the fades and
-the dotted line.
+The fades: step 1 adds the frame clock's step (`0x9c5d28`, seconds:
+the microsecond counter `0x61a820` times 1e-6, each step at most 0.1
+second, `0x76c170`) to every text's opacity (`+0x94`) and the picture's
+(`+0x40`), up to 1 (`0x8f4104`, `0x8f4108`); when all reach 1
+(`0x8f4118`) the wait starts, `creditsShowForXSeconds` times 1e6
+(`0x8f4120`) on the microsecond counter. Step 3 takes the step off down
+to 0, then the gap starts the same way. So a page fades in over a
+second, shows 7, fades out over a second and the screen is empty 2: a
+page every 11 seconds.
+
+The port is `moo3_client::credits`: the pages by the clock
+(`shown_at` gives the page and its opacity), title and first name on a
+line and further names under it, the picture and lines faded together
+(`Placed::fade`), without the dotted line.
 
 ## Chat in a network game
 

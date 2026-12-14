@@ -983,7 +983,12 @@ impl Hud {
             Front::Race(s) => (s.layout(), s.content()),
             Front::NewGame(s) => (moo3_client::new_game::LAYOUT, s.content()),
             Front::RacePicks(s) => (moo3_client::race_picks::LAYOUT, s.content()),
-            Front::Credits(_) => (moo3_client::credits::LAYOUT, self.credits_content().view),
+            // The page's picture is drawn with its lines, faded.
+            Front::Credits(_) => (moo3_client::credits::LAYOUT, {
+                let mut view = self.credits_content().0.view;
+                view.pictures.remove(moo3_client::credits::PICTURE);
+                view
+            }),
         };
         Some((self.all.get(&name.to_ascii_lowercase())?.clone(), view))
     }
@@ -1042,14 +1047,15 @@ impl Hud {
         out
     }
 
-    /// What CREDITS shows now.
-    fn credits_content(&self) -> main_screen::ScreenContent {
+    /// What CREDITS shows now, and how opaque the page is.
+    fn credits_content(&self) -> (main_screen::ScreenContent, f32) {
         let seconds = match &self.front {
             Some(Front::Credits(opened)) => opened.elapsed().as_secs_f32(),
             _ => 0.0,
         };
-        let page = moo3_client::credits::page_at(&self.credit_pages, seconds);
-        moo3_client::credits::content(page)
+        let shown = moo3_client::credits::shown_at(&self.credit_pages, seconds);
+        let alpha = shown.map_or(0.0, |(_, a)| a);
+        (moo3_client::credits::content(shown.map(|(p, _)| p)), alpha)
     }
 
     fn front_pictures(&mut self, window: [f32; 2]) -> Vec<Placed> {
@@ -1083,11 +1089,23 @@ impl Hud {
         }
         if matches!(self.front, Some(Front::Credits(_))) {
             let areas = moo3_client::screen::areas(&layout, [0.0, 0.0], &view);
-            for t in &self.credits_content().tables {
+            let (content, alpha) = self.credits_content();
+            let mut page = moo3_client::screen::lay_out_rect(
+                &layout,
+                moo3_client::credits::PICTURE,
+                [0.0, 0.0],
+                &content.view,
+                &mut painter,
+            );
+            for t in &content.tables {
                 if let Some(area) = areas.iter().find(|a| a.name == t.rect) {
-                    screen.extend(table(&mut painter, area, t));
+                    page.extend(table(&mut painter, area, t));
                 }
             }
+            for p in &mut page {
+                p.fade(alpha);
+            }
+            screen.extend(page);
         }
         // What runs past the screen's edge (the main menu's logo) is cut.
         clip(&mut screen, [main_screen::WIDTH, main_screen::HEIGHT]);
@@ -4021,7 +4039,17 @@ fn main() -> ExitCode {
                     hud.open_race_screen(0, "");
                 }
                 Some(FrontAct::Menu(moo3_client::menu::Choice::Credits)) => {
-                    hud.front = Some(Front::Credits(std::time::Instant::now()));
+                    // A screenshot shows the first page faded in and half
+                    // a second (`MOO3_CREDITS_AT` seconds) after.
+                    let at = std::env::var("MOO3_CREDITS_AT")
+                        .ok()
+                        .and_then(|v| v.parse::<f32>().ok())
+                        .unwrap_or(1.5);
+                    let now = std::time::Instant::now();
+                    let opened = now
+                        .checked_sub(std::time::Duration::from_secs_f32(at.max(0.0)))
+                        .unwrap_or(now);
+                    hud.front = Some(Front::Credits(opened));
                 }
                 Some(FrontAct::Race(moo3_client::choose_race::Done::Choose {
                     choice,
