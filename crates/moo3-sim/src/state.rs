@@ -1526,6 +1526,8 @@ impl GameState {
             &world,
             &mut senate_rng,
         );
+        let told = std::mem::take(&mut self.senate.reports);
+        self.reports.extend(told);
         // `0x5c34c0`: a president other than the New Orions wins.
         if electing && !self.senate.election {
             if let Some(p) = self.senate.president.filter(|&p| p != NEW_ORIONS) {
@@ -1551,6 +1553,8 @@ impl GameState {
             &planets,
             &mut rng,
         );
+        let told = std::mem::take(&mut self.diplomacy.reports);
+        self.reports.extend(told);
         // Trade agreements' income waits for the next turn's start (empire
         // `+0x334`); their research points add to this turn's (`+0x110`).
         for g in gains {

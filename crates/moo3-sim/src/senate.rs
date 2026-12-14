@@ -186,6 +186,9 @@ pub struct Senate {
     pub leaders: [Option<EmpireId>; 2],
     /// `+0x3c`: turns until the senate puts a law forward.
     pub next_law: i64,
+    /// Situation reports raised by the bills, for the state to take; not
+    /// hashed.
+    pub reports: Vec<crate::reports::Report>,
 }
 
 impl Default for Senate {
@@ -203,6 +206,7 @@ impl Default for Senate {
             election: false,
             leaders: [None; 2],
             next_law: 1,
+            reports: Vec::new(),
         }
     }
 }
@@ -565,6 +569,11 @@ fn count_votes(senate: &mut Senate, world: &World<'_>) {
 
 /// `0x5c37c0`: move every bill on; a passed proposal takes effect, a
 /// passed law comes into force.
+///
+/// Every empire with a seat (`0x5c0c40`) hears of a bill proposed, but
+/// its proposer (`BillProposed`), and of one seconded (`BillSeconded`),
+/// with the bill. A bill no one seconded posts `BillNotSeconded` to its
+/// proposer, which has no `ReportType` row and is never shown.
 fn resolve_bills(
     senate: &mut Senate,
     diplomacy: &mut Diplomacy,
@@ -573,8 +582,30 @@ fn resolve_bills(
 ) {
     let bills = std::mem::take(&mut senate.bills);
     let mut kept = Vec::new();
+    let mut told = Vec::new();
     for mut b in bills {
-        match advance(&mut b, senate, diplomacy, world, rng) {
+        let stage = b.stage;
+        let outcome = advance(&mut b, senate, diplomacy, world, rng);
+        let kind = match (stage, &outcome) {
+            (0, _) => Some(crate::reports::kind::BILL_PROPOSED),
+            (1, Outcome::Pending) => Some(crate::reports::kind::BILL_SECONDED),
+            _ => None,
+        };
+        if let Some(kind) = kind {
+            for i in 0..SLOTS {
+                let e = EmpireId(i as u32);
+                if !senate.sits(e) || (stage == 0 && b.proposer == Some(e)) {
+                    continue;
+                }
+                told.push(crate::reports::Report::new(e, kind).value1(
+                    crate::reports::Value::Bill {
+                        id: b.id,
+                        target: b.target,
+                    },
+                ));
+            }
+        }
+        match outcome {
             Outcome::Pending => kept.push(b),
             Outcome::Failed => {}
             Outcome::Passed => {
@@ -589,6 +620,7 @@ fn resolve_bills(
     // Proposals made while the bills moved (none in the port) go after.
     kept.append(&mut senate.bills);
     senate.bills = kept;
+    senate.reports.append(&mut told);
 }
 
 enum Outcome {
@@ -982,6 +1014,15 @@ mod tests {
         g.turn();
         assert_eq!(g.senate.bills[0].stage, 1);
         assert_eq!(g.senate.bills[0].votes[1], vote::NONE);
+        // Every member but the proposer hears of it.
+        let heard = |g: &mut Game, k: &str| -> Vec<u32> {
+            std::mem::take(&mut g.senate.reports)
+                .into_iter()
+                .filter(|r| r.kind == k)
+                .map(|r| r.empire.0)
+                .collect()
+        };
+        assert_eq!(heard(&mut g, crate::reports::kind::BILL_PROPOSED), [1, 2]);
         g.senate.second(EmpireId(1), id, target).unwrap();
         g.senate.cast(EmpireId(0), id, target, vote::FOR).unwrap();
         g.senate
@@ -989,6 +1030,10 @@ mod tests {
             .unwrap();
         g.turn();
         assert_eq!(g.senate.bills[0].stage, 2);
+        assert_eq!(
+            heard(&mut g, crate::reports::kind::BILL_SECONDED),
+            [0, 1, 2]
+        );
         g.turn();
         g.turn();
         assert!(g.senate.bills.len() == 1, "voted on for three turns");
