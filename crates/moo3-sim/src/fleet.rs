@@ -317,6 +317,9 @@ pub struct FleetRules {
     /// What a ground unit of each type is priced at
     /// ([`crate::ground::unit_prices`]).
     pub unit_prices: [Fixed; crate::ground::unit::COUNT],
+    /// What a scrapped unit pays back, as a share of its price
+    /// ([`moo3_data::rules::fleet::load_scrap_values`]).
+    pub scrap_values: [Fixed; 10],
     /// The premade design named `Guardian` (`0x49f070`), the Guardian's
     /// one design ([`crate::guardian`]); without it there is no Guardian.
     pub guardian: Option<Design>,
@@ -354,6 +357,7 @@ impl FleetRules {
             })),
             maintenance: rules.maintenance,
             unit_prices: crate::ground::unit_prices(&rules.tech),
+            scrap_values: rules.scrap_values,
             guardian,
         }
     }

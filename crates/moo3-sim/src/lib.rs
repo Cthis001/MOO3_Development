@@ -28,6 +28,7 @@ pub mod events;
 pub mod finance_ai;
 pub mod fleet;
 pub mod fog;
+pub mod force_cuts;
 pub mod foreign_ai;
 pub mod galaxy;
 pub mod gov_areas;

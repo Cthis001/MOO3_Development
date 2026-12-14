@@ -179,6 +179,7 @@ impl RuleSet {
             colonists: fleet::load_colonists(self)?,
             military_build: fleet::load_military_build(self),
             maintenance: fleet::load_maintenance(self),
+            scrap_values: fleet::load_scrap_values(self),
             leaders: leader::load(self)?,
             stars: starsheet::load(self)?,
             homeworlds: homeworld::load(self)?,
@@ -237,6 +238,8 @@ pub struct GameRules {
     pub military_build: fleet::MilitaryBuild,
     /// What units cost a turn ([`fleet::load_maintenance`]).
     pub maintenance: [moo3_core::Fixed; 10],
+    /// What scrapped units pay back ([`fleet::load_scrap_values`]).
+    pub scrap_values: [moo3_core::Fixed; 10],
     /// Entourage leaders (`LeaderPersonality.txt`).
     pub leaders: LeaderRules,
     /// Star and planet generation tables.

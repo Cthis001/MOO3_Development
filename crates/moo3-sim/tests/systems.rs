@@ -678,6 +678,7 @@ fn fleet_config() -> moo3_sim::GalaxyConfig {
         design: None,
         maintenance: g.maintenance,
         unit_prices: moo3_sim::ground::unit_prices(&g.tech),
+        scrap_values: g.scrap_values,
         guardian: None,
     };
     GalaxyConfig {
@@ -6880,4 +6881,97 @@ fn a_computer_empire_chooses_an_enemy() {
     );
     // Chosen already, and the artifacts still fit: it keeps the choice.
     assert!(moo3_sim::military_ai::fight_target(&s, me, &mut rng).is_empty());
+}
+
+/// With the real install, a computer empire deep in debt cuts its
+/// maintenance budget and its military scraps what that no longer pays
+/// for, reserves first; one that pays its way scraps nothing, and
+/// neither does a person, whose maintenance budget follows their upkeep.
+#[test]
+fn real_empires_scrap_what_they_cannot_maintain() {
+    use moo3_sim::ground::Trooper;
+    use moo3_sim::reports::kind::MILITARY_MAINT_RESERVE_SCRAP as SCRAP;
+    use moo3_sim::{Controller, EmpireSetup, FleetRules, GalaxyConfig, GameState, RaceRules};
+    let Some(install) = moo3_data::Install::from_env() else {
+        eprintln!("skipped: set MOO3_INSTALL_DIR to a Master of Orion 3 install to run");
+        return;
+    };
+    let install = install.unwrap();
+    let g = install.rules().unwrap().game_rules().unwrap();
+    let designs = install.ship_designs().unwrap();
+    let config = GalaxyConfig {
+        star_count: 30,
+        systems: Some(std::sync::Arc::new(g.stars.clone())),
+        races: Some(RaceRules::new(&g, 2)),
+        fleet: Some(std::sync::Arc::new(FleetRules::new(&g, &designs))),
+        ..GalaxyConfig::default()
+    };
+    let setup = |controller| EmpireSetup {
+        name: "One".into(),
+        controller,
+        start: Default::default(),
+        race: 0,
+        banner: Default::default(),
+        picks: None,
+    };
+    let told = |r: &moo3_sim::TurnReport, e| {
+        r.reports
+            .iter()
+            .filter(|r| r.empire == e && r.kind == SCRAP)
+            .count()
+    };
+    let ships = |s: &GameState, e| {
+        s.fleets
+            .ships
+            .iter()
+            .filter(|x| x.owner == e && !x.gone)
+            .count()
+    };
+    for controller in [Controller::Ai, Controller::Human] {
+        let mut s = GameState::with_empires(3, &config, &[setup(controller)]);
+        let me = s.empires[1].id;
+        // Twenty turns of paying its way: nothing is scrapped, and the
+        // budget is what the units cost.
+        for _ in 0..20 {
+            let owed = s.unit_upkeep(me);
+            let r = s.advance(&[]);
+            assert_eq!(told(&r, me), 0, "{controller:?} turn {}", s.turn);
+            if controller == Controller::Human {
+                assert_eq!(s.empires[1].maintenance, s.unit_upkeep(me));
+            } else {
+                assert_eq!(s.empires[1].maintenance, owed);
+            }
+        }
+        assert!(ships(&s, me) > 0);
+        // A debt far past what it can draw on.
+        s.empires[1].treasury = -100_000_000;
+        let had = ships(&s, me);
+        if controller == Controller::Human {
+            // A person's budget is not cut for them.
+            let r = s.advance(&[]);
+            assert_eq!(told(&r, me), 0);
+            assert!(ships(&s, me) >= had);
+            continue;
+        }
+        // And a thousand recruits in the pool.
+        s.empires[1]
+            .troop_pool
+            .extend(vec![Some(Trooper::default()); 1000]);
+        let owed = s.unit_upkeep(me);
+        let r = s.advance(&[]);
+        let pool = s.empires[1].troop_pool.iter().flatten().count();
+        assert_eq!(told(&r, me), 1);
+        assert!(owed > 1);
+        // Ships in service count for a fifth of what they cost, so a
+        // budget of nothing scraps everything.
+        assert!(pool < 10, "{pool} left in the pool");
+        assert!(ships(&s, me) < had, "{} ships of {had} left", ships(&s, me));
+        assert!(s.fleets.task_forces.iter().all(|t| t.owner != me
+            || !t.active()
+            || t.rings.core.len() + t.rings.escorts.len() + t.rings.pickets.len() > 0));
+        eprintln!(
+            "owed {owed}: {} of {had} ships left, {pool} in the pool",
+            ships(&s, me)
+        );
+    }
 }
