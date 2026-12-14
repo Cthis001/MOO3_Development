@@ -554,9 +554,12 @@ pub fn empires(
                 let Some(Some(s)) = galaxy.systems.get_mut(usize::from(*star)) else {
                     continue;
                 };
-                for (orbit, _) in &system.planets {
+                for (orbit, unit) in &system.planets {
                     if let Some(planet) = s.planets.iter_mut().find(|x| x.orbit == *orbit) {
                         planet.owner = Some(id);
+                        // The planet's gross product (`+0x34`), which the
+                        // advisers read before the turn works it out again.
+                        planet.economy.gross_product = i64::from(unit.field_30[1] as i32);
                     }
                 }
             }
@@ -605,6 +608,19 @@ fn colony(planet: &mut Planet, c: &gam::Colony) {
     }
     planet.budget.research_points = i64::from(c.field_1b0[8]);
     planet.buildings = c.units.iter().map(|u| tag(u.tag)).collect();
+    // Last turn's ledger (colony `+0x08` on, the planet's `+0x00` on):
+    // seven figures, eight words the port keeps elsewhere, industry
+    // (`+0x60`), the AU value (`+0x68`) and fourteen more figures.
+    let f = &c.figures;
+    let values: Vec<Fixed> = f
+        .field_08
+        .iter()
+        .chain(std::iter::once(&f.field_60))
+        .chain(&f.field_70)
+        .map(|&v| fixed(v))
+        .collect();
+    planet.economy.set_fixed(&values);
+    planet.economy.au = i64::from(f.field_68 as i32);
     let queue = |m: &gam::Market| -> Vec<crate::shipyard::BuildItem> {
         m.entries
             .iter()

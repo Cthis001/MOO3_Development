@@ -239,6 +239,16 @@ macro_rules! ledger_fixed {
 }
 
 impl Ledger {
+    /// Sets every fixed-point field from `values`, in offset order (as a
+    /// saved colony keeps them); missing values leave a field as it is.
+    pub fn set_fixed(&mut self, values: &[Fixed]) {
+        let mut it = values.iter().copied();
+        macro_rules! set {
+            ($($f:ident),*) => { $( if let Some(v) = it.next() { self.$f = v; } )* };
+        }
+        ledger_fixed!(set);
+    }
+
     /// `0x6b5ba0`: add another ledger in.
     fn add(&mut self, o: &Ledger) {
         macro_rules! add {

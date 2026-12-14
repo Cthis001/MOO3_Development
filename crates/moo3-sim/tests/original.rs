@@ -388,6 +388,29 @@ fn a_save_plays_on() {
             loaded_tech >= saved_tech,
             "{file}: {loaded_tech} of {saved_tech}"
         );
+        // Each colony keeps last turn's figures, so the first turn's
+        // advisers plan from them: the planets' gross products add up to
+        // their empire's.
+        for p in save.players(&file).unwrap().iter().filter(|p| p.slot < 32) {
+            let Some(e) = a.empires.iter().find(|e| e.name == p.empire.name) else {
+                continue;
+            };
+            let gross: i64 = a
+                .galaxy
+                .systems
+                .iter()
+                .flatten()
+                .flat_map(|s| &s.planets)
+                .filter(|q| q.owner == Some(e.id))
+                .map(|q| q.economy.gross_product)
+                .sum();
+            assert_eq!(
+                gross,
+                i64::from(p.empire.unit.field_30[1] as i32),
+                "{file}: {}",
+                e.name
+            );
+        }
         // The intelligence budgets are the save's budget item 8.
         let saved: i64 = save
             .players(&file)

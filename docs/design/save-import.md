@@ -82,7 +82,13 @@ kind of object in a new save gets that object added.
      A queue entry's id is a ship design (type 1), an economy area
      (type 2, its kind's code) or a technology's tag: a ground unit
      type's (`Infantry`) or a building's, placed by the entry's sixth
-     number (pass 130; before, only ships were read). The intelligence budget (budget item 8) is read too
+     number (pass 130; before, only ships were read). Each colony's last
+     ledger loads too (pass 133): the colony's figures from `+0x08` are
+     the planet ledger's in offset order (seven figures, eight words the
+     port keeps elsewhere, industry at `+0x60`, the AU value at `+0x68`,
+     then fourteen figures), and the gross product is the planet's
+     political unit's `+0x34`. The advisers read them when the first
+     turn opens; before, they saw zeros. The intelligence budget (budget item 8) is read too
      (pass 129). Spies and their operations are not: no sample save has
      any, so how their records map is not checked.
    * **5g, relations** (pass 127). `original::relations` fills each
