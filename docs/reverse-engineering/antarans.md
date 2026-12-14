@@ -125,7 +125,8 @@ score = round(tech x AntarMod x 2 / (active + 1) + ships + leader)
 ## Not ported
 
 * The path finder's countdown (see above).
-* Artifacts on planets: Antaran X specials, the Guardian and what taking
-  their planets gives (they need planet specials).
+* The Guardian and what taking its planets gives. (Antaran X specials
+  hold and give artifacts since plan 5.6's planet specials, though no
+  shipped row makes one.)
 * The win by knowing all five technologies (5.7).
 * The reports and the local player's artifact screen flag.

@@ -516,9 +516,10 @@ impl GameState {
         }
         // Then each planet's specials (`0x6c8240`, after the homeworlds
         // in `0x404780`).
+        let mut artifacts = crate::antarans::Antarans::default();
         if let Some(rules) = &config.planet_specials {
             let mut rng = GameRng::stream(seed, &[0, streams::GALAXY, 7]);
-            crate::specials::place(rules, &mut galaxy.systems, &mut rng);
+            crate::specials::place(rules, &mut galaxy.systems, &mut artifacts, &mut rng);
         }
         let mut fleets = crate::fleet::Fleets {
             combat_timer: config.combat_timer,
@@ -571,7 +572,7 @@ impl GameState {
                 setting: config.event_frequency,
                 ..Default::default()
             },
-            antarans: Default::default(),
+            antarans: artifacts,
             victory: crate::victory::Victory {
                 enabled: config.victories,
                 ..Default::default()
@@ -715,6 +716,7 @@ impl GameState {
             &mut self.fog.found,
             &mut self.empires,
             &mut self.events,
+            &mut self.antarans,
             races.as_deref().map_or(&[][..], |r| &r.special_events[..]),
             &mut self.galaxy.systems,
             races.as_deref(),
@@ -975,6 +977,7 @@ impl GameState {
                 &mut self.fog.found,
                 &mut self.empires,
                 &mut self.events,
+                &mut self.antarans,
                 &rules.special_events,
                 &mut self.galaxy.systems,
                 Some(rules),

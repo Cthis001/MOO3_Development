@@ -262,6 +262,9 @@ pub struct Maker<'a> {
     /// Whether the galaxy has its Antaran X already (`0x95fff4`): only
     /// one is made.
     pub antaran_x: bool,
+    /// The artifacts taken (`0x9e3788`): an Antaran X takes one nobody
+    /// has as it is made.
+    pub artifacts: crate::antarans::Antarans,
 }
 
 impl Maker<'_> {
@@ -292,6 +295,15 @@ impl Maker<'_> {
             self.antaran_x = true;
         }
         let mut s = construct(class, &r.params, rng);
+        if class == Class::AntaranX {
+            // `0x6c5e80`: an artifact nobody has (`0x4648c0`), taken by
+            // no one (`0x464d10` with `0xff`); `0xff` when none is left.
+            let k = self.artifacts.pick(rng);
+            if let Some(k) = k {
+                self.artifacts.claimed[k] = true;
+            }
+            s.extra = Extra::AntaranX(k.map_or(0xff, |k| k as u8));
+        }
         s.name = name_tag(&r.unicode);
         s.description = name_tag(&r.unicode_d);
         if let Some(g) = r.guard {
@@ -582,17 +594,25 @@ fn regional(maker: &mut Maker<'_>, rng: &mut GameRng) -> Option<Special> {
     maker.make(&rules.tables.regional, row, rng)
 }
 
-/// Every planet's specials, system by system (`0x404780`).
-pub fn place(rules: &SpecialRules, systems: &mut [Option<StarSystem>], rng: &mut GameRng) {
+/// Every planet's specials, system by system (`0x404780`). An Antaran X
+/// takes its artifact from `artifacts`.
+pub fn place(
+    rules: &SpecialRules,
+    systems: &mut [Option<StarSystem>],
+    artifacts: &mut crate::antarans::Antarans,
+    rng: &mut GameRng,
+) {
     let mut maker = Maker {
         rules,
         antaran_x: false,
+        artifacts: std::mem::take(artifacts),
     };
     for s in systems.iter_mut().flatten() {
         for p in &mut s.planets {
             place_on(&mut maker, p, rng);
         }
     }
+    *artifacts = maker.artifacts;
 }
 
 /// An effect as a modifier entry; a comparison (`<`, `>`) is none.
@@ -758,6 +778,7 @@ pub fn discover(
         out.extend(s.discover.iter().copied().map(Found::Reward));
         match &mut s.extra {
             Extra::Ruins { field_40, .. } => *field_40 = i64::from(empire.0 as u8),
+            Extra::AntaranX(k) => out.push(Found::Artifact(*k)),
             Extra::Event { effect, duration } => {
                 out.push(Found::Event {
                     effect: *effect,
@@ -795,6 +816,8 @@ pub enum Found {
     /// An event special's event: its `EffectTable` row (`effIdx`, none
     /// when the row gives none) and how long it lasts.
     Event { effect: Option<i64>, duration: i64 },
+    /// An Antaran X's artifact (`0xff` for none).
+    Artifact(u8),
     /// A splinter colony: the planet and its place in the planet's list.
     Splinter {
         at: (moo3_core::StarId, u8),
@@ -987,11 +1010,16 @@ pub fn terraform_survival(planet: &mut Planet, rng: &mut GameRng) {
 /// [`reward`] each empire for what it found, emptying `found`.
 /// Events start as their specials are found
 /// ([`crate::events::from_special`], with the `EffectTable` rows), and
-/// splinter colonies settle ([`splinter`]).
+/// splinter colonies settle ([`splinter`]). An Antaran X's artifact goes
+/// to its finder (`0x6c5f30`: `0x464d10`, which opens the artifact's
+/// technology, then the Antaran win check, which the port makes each
+/// turn).
+#[allow(clippy::too_many_arguments)]
 pub fn pay(
     found: &mut Vec<(moo3_core::EmpireId, Found)>,
     empires: &mut [crate::empire::Empire],
     events: &mut crate::events::Events,
+    artifacts: &mut crate::antarans::Antarans,
     table: &[moo3_data::rules::specials::planet::EffectRow],
     systems: &mut [Option<StarSystem>],
     races: Option<&crate::homeworld::RaceRules>,
@@ -1010,6 +1038,18 @@ pub fn pay(
                     .and_then(|i| table.get(i));
                 if let Some(row) = row {
                     crate::events::from_special(events, row, duration, id, rng);
+                }
+            }
+            Found::Artifact(k) => {
+                let k = usize::from(k);
+                if k < crate::antarans::ARTIFACTS && artifacts.claim(id, k) {
+                    let Some(races) = races else { continue };
+                    let research = &races.research;
+                    let app = crate::antarans::tech_id(k);
+                    let app = research.applications.iter().position(|a| a.id == app);
+                    if let (Some(app), Some(e)) = (app, empires.iter_mut().find(|e| e.id == id)) {
+                        crate::projects::make_available(research, &mut e.tech, app, rng);
+                    }
                 }
             }
             Found::Splinter { at, index } => {
@@ -1256,6 +1296,7 @@ mod tests {
             &mut Maker {
                 rules: &r,
                 antaran_x: false,
+                artifacts: Default::default(),
             },
             &mut p,
             &mut GameRng::new(4),
@@ -1273,6 +1314,7 @@ mod tests {
             &mut Maker {
                 rules: &r,
                 antaran_x: false,
+                artifacts: Default::default(),
             },
             &mut p,
             &mut GameRng::new(4),
@@ -1290,6 +1332,7 @@ mod tests {
             &mut Maker {
                 rules: &r,
                 antaran_x: false,
+                artifacts: Default::default(),
             },
             &mut p,
             &mut GameRng::new(4),
@@ -1301,6 +1344,7 @@ mod tests {
             &mut Maker {
                 rules: &r,
                 antaran_x: false,
+                artifacts: Default::default(),
             },
             &mut p,
             &mut GameRng::new(4),
@@ -1315,11 +1359,39 @@ mod tests {
         let mut m = Maker {
             rules: &r,
             antaran_x: false,
+            artifacts: Default::default(),
         };
         let mut rng = GameRng::new(1);
         assert!(m.make(&t, 0, &mut rng).is_none());
-        assert_eq!(m.make(&t, 1, &mut rng).unwrap().class, Class::AntaranX);
+        let x = m.make(&t, 1, &mut rng).unwrap();
+        assert_eq!(x.class, Class::AntaranX);
         assert!(m.make(&t, 1, &mut rng).is_none());
+        // It holds an artifact nobody else has.
+        let Extra::AntaranX(k) = x.extra else {
+            panic!("{x:?}")
+        };
+        assert!(m.artifacts.claimed[usize::from(k)]);
+        assert_eq!(m.artifacts.claimed.iter().filter(|c| **c).count(), 1);
+        // Its finder takes it.
+        let mut p = planet(1);
+        p.specials.push(x);
+        let finder = moo3_core::EmpireId(2);
+        let mut found: Vec<_> = discover(&mut p, finder, moo3_core::StarId(0))
+            .into_iter()
+            .map(|f| (finder, f))
+            .collect();
+        assert_eq!(found, vec![(finder, Found::Artifact(k))]);
+        pay(
+            &mut found,
+            &mut [],
+            &mut crate::events::Events::default(),
+            &mut m.artifacts,
+            &[],
+            &mut [],
+            None,
+            &mut rng,
+        );
+        assert_eq!(m.artifacts.holders[usize::from(k)], vec![finder]);
     }
 
     #[test]
@@ -1336,6 +1408,7 @@ mod tests {
         let mut m = Maker {
             rules: &r,
             antaran_x: false,
+            artifacts: Default::default(),
         };
         let s = m.make(&t, 0, &mut GameRng::new(1)).unwrap();
         // 1d1 + 2 is 3; the row keeps its own name but the jumping row's
@@ -1373,6 +1446,7 @@ mod tests {
         let mut m = Maker {
             rules: &r,
             antaran_x: false,
+            artifacts: Default::default(),
         };
         let mut rng = GameRng::new(1);
         let mut make = |i| m.make(&t, i, &mut rng).unwrap();
@@ -1426,6 +1500,7 @@ mod tests {
         let mut m = Maker {
             rules: &r,
             antaran_x: false,
+            artifacts: Default::default(),
         };
         let mut rng = GameRng::new(1);
         let mut p = planet(2);
@@ -1495,6 +1570,7 @@ mod tests {
             &mut fog.found,
             &mut empires,
             &mut events,
+            &mut Default::default(),
             &[],
             &mut [],
             None,
@@ -1709,6 +1785,7 @@ mod tests {
             &mut found,
             &mut [],
             &mut events,
+            &mut Default::default(),
             &table,
             &mut [],
             None,
