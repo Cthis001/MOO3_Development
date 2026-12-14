@@ -294,6 +294,35 @@ The host's data (`MASTERSV`) lists slots 1 to 50 with a flag set for
 each slot a person plays. In the samples the person is slot 1 and the
 computer players are slots 24 to 31.
 
+## Where the ships are (pass 119)
+
+A ship is a slot (`0x5fd510`): its owner's slot, its design's index and
+four bytes (the third and fourth look like a race and a species number;
+not used). Ships are held in three lists: a system's ships (system and
+orbital ships) in the system record, the empire's free star ships at
+empire `+0x2a0`, and task forces. The save does not say where a free
+ship is; the port puts them at the capital.
+
+The sector's first list is its task forces (`tFlotilla`, `0x5fd730`):
+
+* `+0x09` disband at the end of the turn; `+0x0c` the position; `+0x14`
+  the rest of the route;
+* `+0x1c` the owner as a bit, `+0x20` the order kind (0 none, 1 settle,
+  2 to 5 the AI's duties, -1 for a person's), `+0x24` its star, orbit,
+  moon flag and empire;
+* `+0x2a` the star it is heading for (65535 for none);
+* `+0x48` its job (`0x5fd5d0`): three rings of slots (core, escorts,
+  pickets), the name, the mission (`+0x60`, a row of `MissionShips`),
+  size (`+0x64`) and finished flag (`+0x75`).
+
+On a lane the position holds the star it left and how far it has gone
+of the lane's cost (10 per parsec): a scout at warp 85 is 85 along a
+196 lane after its first turn. The sector's second list (`0x605c40`) is
+empty in every sample.
+
+A design record is a `.shp` file's layout exactly, so the install's
+design reader reads it.
+
 ## An empire's main figures
 
 `0x60d370` reads, after its version byte and the modifier part: a

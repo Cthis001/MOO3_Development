@@ -117,6 +117,12 @@ fn every_section_reads_exactly() {
         }
         for e in p.iter().map(|p| &p.empire) {
             assert!(!e.name.is_empty() && !e.designs.items.is_empty(), "{file}");
+            // Each design reads as a `.shp` file does.
+            for (_, d) in &e.designs.items {
+                let shp = d.ship_design().unwrap();
+                assert_eq!(shp.name, d.name);
+                assert_eq!(shp.items.len(), d.components.len());
+            }
             for (_, sector) in &e.sectors {
                 for (_, star, system) in &sector.systems {
                     assert!(usize::from(*star) < g.stars.len(), "{file}");

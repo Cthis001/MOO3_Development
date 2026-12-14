@@ -64,7 +64,11 @@ kind of object in a new save gets that object added.
      with its people in each region. `original::empires` builds them.
      The guardian (slot 32) is left out: the port has no such empire.
      Colonies' own figures (tax rate, queues) come with 5d.
-   * **5c, ships.** Designs, task forces and where they are.
+   * **5c, ships** (done). `original::fleets` reads each design as a
+     `.shp` file, then the ships: system ships at their star, free star
+     ships at the capital (the save does not say where), and task forces
+     with their rings, name, mission, size, place on the map, route and
+     settling target. The guardian's ships are left out with it.
    * **5d, the rest.** Research, relations, the senate, leaders and
      spies, as far as the port has them; then a `GameState` that plays
      a turn.

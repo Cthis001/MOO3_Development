@@ -454,6 +454,8 @@ pub struct Planet {
     pub moons: Vec<Moon>,
 }
 
+/// A slot in a list of ships: in the players section, one ship, its
+/// owner's slot (`+0x04`) and the index of its design (`+0x06`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Slot {
     pub field_04: u8,

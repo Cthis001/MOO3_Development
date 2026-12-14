@@ -116,6 +116,16 @@ impl<'a> Reader<'a> {
     }
 
     /// A class's version byte (`0xc1` in most), skipped.
+    /// Where the reader is.
+    pub(crate) fn at(&self) -> usize {
+        self.at
+    }
+
+    /// The bytes read since `start`.
+    pub(crate) fn since(&self, start: usize) -> &'a [u8] {
+        self.d.get(start..self.at).unwrap_or(&[])
+    }
+
     pub(crate) fn version(&mut self) -> Result<()> {
         self.u8().map(|_| ())
     }

@@ -629,11 +629,23 @@ pub struct Design {
     pub field_e: u32,
     pub figures: [i64; 9],
     pub field_f: [u8; 3],
+    /// The record as stored: the same layout as a `.shp` file, so
+    /// [`Design::ship_design`] reads it with the designs' own reader.
+    pub raw: Vec<u8>,
+}
+
+impl Design {
+    /// The design as the install's designs are read
+    /// ([`crate::ShipDesign`]).
+    pub fn ship_design(&self) -> Result<crate::ShipDesign> {
+        crate::ShipDesign::parse(&self.name, &self.raw)
+    }
 }
 
 fn design(r: &mut Reader) -> Result<Design> {
+    let start = r.at();
     r.version()?;
-    Ok(Design {
+    let mut d = Design {
         name: r.string()?,
         tags: r.array(|r| r.u64())?,
         field_a: r.u32()?,
@@ -645,7 +657,10 @@ fn design(r: &mut Reader) -> Result<Design> {
         field_e: r.u32()?,
         figures: r.array(|r| r.fixed())?,
         field_f: r.array(|r| r.u8())?,
-    })
+        raw: Vec::new(),
+    };
+    d.raw = r.since(start).to_vec();
+    Ok(d)
 }
 
 /// A spy (`0x614ad0`).
@@ -737,14 +752,22 @@ fn intelligence(r: &mut Reader) -> Result<Intelligence> {
     })
 }
 
-/// A ship or fleet in a sector (`0x5fd730`).
+/// A task force on the map (`tFlotilla`, `0x5fd730`); its ships are in
+/// its group's three rings, its name, mission (`+0x60`) and size
+/// (`+0x64`) in the group too.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Ship {
+    /// `+0x09` set to disband it at the end of the turn, then `+0x0a`.
     pub field_a: [u8; 2],
     pub position: Position,
+    /// The rest of its route (`+0x14`).
     pub field_b: Vec<u8>,
+    /// Its owner as a bit (`1 << slot`), then the order kind (`+0x20`):
+    /// 0 none, 1 settle, 2 to 5 the AI's duties, `u32::MAX` for a person's.
     pub field_c: [u32; 2],
+    /// The order's star, orbit, moon flag and empire (`+0x24`).
     pub field_d: [u8; 4],
+    /// `+0x28`, then the star it is heading for (`+0x2a`, 65535 for none).
     pub field_e: [u16; 2],
     pub field_f: u8,
     pub name: String,
