@@ -89,6 +89,13 @@ kind of object in a new save gets that object added.
    one game's turns in a row, so a loaded autosave's next turn can be
    compared with the next autosave to find it.
 
+   Found so far (pass 121): the port never paid the grants to planets
+   (budget item 0), which every empire pays. With them paid, the
+   person's treasury from autosave 6 runs 341, 355, 373, 398 against the
+   original's 356, 371, 386, 400. The computers' taxes still climb far
+   faster than the original's (one goes from 225 to 647 in four turns
+   where the original's stays near 240); that is next.
+
    Saves in the port are replays: the start and each turn's orders. A
    game loaded from the original has no such start. Building the state
    from a `.gam` is deterministic, so its save's start can be the
