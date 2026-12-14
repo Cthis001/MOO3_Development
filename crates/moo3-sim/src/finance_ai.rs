@@ -251,9 +251,11 @@ pub fn input(state: &GameState, empire: EmpireId, computer: bool) -> Option<Inpu
         fixed[6] = -e.trade_income;
     }
     fixed[INTELLIGENCE] = state.spy_upkeep(empire);
+    fixed[MAINTENANCE] = state.unit_upkeep(empire);
     let mut items = [0; ITEMS];
     items[..crate::empire::BUDGET_ITEMS].copy_from_slice(&e.budget_items);
     items[INTELLIGENCE] = state.spies.office(empire).map_or(0, |o| o.budget);
+    items[MAINTENANCE] = e.maintenance;
     let f = usize::from(e.war_footing.min(4));
     let mb = &rules.military_build;
     Some(Input {
@@ -288,10 +290,16 @@ pub fn orders(state: &GameState, empire: EmpireId, computer: bool) -> Vec<Comman
         return Vec::new();
     }
     let items = plan(&i);
-    let mut out = vec![Command::IntelligenceBudget {
-        amount: u32::try_from(items[INTELLIGENCE].max(0)).unwrap_or(u32::MAX),
-    }];
-    let other: i64 = items[INTELLIGENCE];
+    let amount = |k: usize| u32::try_from(items[k].max(0)).unwrap_or(u32::MAX);
+    let mut out = vec![
+        Command::IntelligenceBudget {
+            amount: amount(INTELLIGENCE),
+        },
+        Command::MaintenanceBudget {
+            amount: amount(MAINTENANCE),
+        },
+    ];
+    let other: i64 = items[INTELLIGENCE] + items[MAINTENANCE];
     let available = i.available - other;
     for (k, &amount) in items.iter().enumerate().take(crate::empire::BUDGET_ITEMS) {
         out.push(Command::SetBudgetShare {

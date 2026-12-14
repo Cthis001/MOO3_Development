@@ -293,6 +293,37 @@ pub struct MilitaryBuild {
 
 pub const UNREST_FILE: &str = "unrest";
 
+/// `UnitValues.txt`, the file `0x563bc0` reads.
+pub const UNIT_VALUES_FILE: &str = "UnitValues";
+
+/// Rows of [`load_maintenance`]'s rates.
+pub mod upkeep {
+    pub const SHIPS_IN_RESERVE: usize = 2;
+    pub const SHIPS_IN_SERVICE: usize = 3;
+}
+
+/// `UnitValues.txt` table `CostandValue`, column `Maint` (`0x9c6010`,
+/// read by `0x563bc0`): what each kind of unit costs a turn, as a share
+/// of its price. Rows: buildings, FLUs, ships in reserve, ships in
+/// service, armies in reserve, divisions, corps and armies in service,
+/// spies, leaders. Read as the original reads it, truncated to 16
+/// fraction bits; 0 where a cell is missing.
+pub fn load_maintenance(set: &RuleSet) -> [Fixed; 10] {
+    let mut out = [Fixed::ZERO; 10];
+    if let Some(t) = set
+        .sheet(UNIT_VALUES_FILE)
+        .and_then(|s| s.table("CostandValue"))
+    {
+        for (o, row) in out.iter_mut().zip(&t.rows) {
+            *o = row
+                .cell(0)
+                .and_then(|c| Fixed::parse_decimal(c.as_str()))
+                .unwrap_or(Fixed::ZERO);
+        }
+    }
+    out
+}
+
 pub fn load_military_build(set: &RuleSet) -> MilitaryBuild {
     let mut out = MilitaryBuild::default();
     let table = |name: &str| set.sheet(MILITARY_AI_FILE).and_then(|s| s.table(name));

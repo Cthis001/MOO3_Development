@@ -324,6 +324,10 @@ pub fn empires(
             m.budget_items[i] = i64::from(e.budget_items[i]);
             m.budget_shares[i] = u16::try_from(e.budget_shares[i]).unwrap_or(u16::MAX);
         }
+        m.maintenance = i64::from(e.budget_items[9]);
+        // Last turn's taxes (`+0x30`), which the budget's sliders share
+        // out until this turn's come in.
+        m.ledger.taxes = i64::from(e.unit.field_30[0]);
         m.research = i64::from(e.field_108[2]);
         m.war_footing = u8::try_from(e.field_13c[4]).unwrap_or(0);
         m.spending_policy = u8::try_from(e.field_13c[5]).unwrap_or(crate::empire::BALANCED);

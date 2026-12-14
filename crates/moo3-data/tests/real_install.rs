@@ -637,3 +637,14 @@ fn player_colours_load() {
     assert_eq!(c.len(), 32);
     assert!(c.iter().flatten().all(|&v| v <= 31));
 }
+
+#[test]
+fn maintenance_rates_load() {
+    use moo3_data::rules::fleet::upkeep;
+    let Some(install) = install() else { return };
+    let m = install.rules().unwrap().game_rules().unwrap().maintenance;
+    // Every row has a rate, and a ship in service costs more than one in
+    // reserve.
+    assert!(m.iter().all(|r| *r > moo3_core::Fixed::ZERO), "{m:?}");
+    assert!(m[upkeep::SHIPS_IN_SERVICE] > m[upkeep::SHIPS_IN_RESERVE]);
+}

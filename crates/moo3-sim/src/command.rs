@@ -328,6 +328,9 @@ pub enum Command {
     /// `share` thousandths of what the empire can spend (order 60,
     /// empire slot 280: `+0xe0 + 4n`, and the item's cost).
     SetBudgetShare { item: u8, share: u16 },
+    /// AU a turn for military maintenance (budget item 9), as the finance
+    /// adviser sets it (`0x61e5a0`).
+    MaintenanceBudget { amount: u32 },
 }
 
 impl Command {
@@ -387,6 +390,7 @@ impl Command {
             Self::SetSystemTax { .. } => 51,
             Self::SetSpendingPolicy { .. } => 52,
             Self::SetBudgetShare { .. } => 53,
+            Self::MaintenanceBudget { .. } => 54,
         }
     }
 }
@@ -550,7 +554,9 @@ impl CommandBuffer {
                 Command::SenateBallot { candidate } => {
                     w.extend(candidate.0.to_le_bytes());
                 }
-                Command::IntelligenceBudget { amount } => w.extend(amount.to_le_bytes()),
+                Command::IntelligenceBudget { amount } | Command::MaintenanceBudget { amount } => {
+                    w.extend(amount.to_le_bytes())
+                }
                 Command::SplitResearch { points } => w.extend(points.to_le_bytes()),
                 Command::Redesign { mission } => w.push(*mission),
                 Command::SetWarFooting { level } => w.push(*level),
@@ -858,6 +864,7 @@ impl CommandBuffer {
                     item: r.u8()?,
                     share: r.u16()?,
                 },
+                54 => Command::MaintenanceBudget { amount: r.u32()? },
                 45 => Command::BuildBuilding {
                     star: StarId(r.u32()?),
                     orbit: r.u8()?,
@@ -1315,7 +1322,8 @@ mod tests {
         .push(Command::SetBudgetShare {
             item: 3,
             share: 250,
-        });
+        })
+        .push(Command::MaintenanceBudget { amount: 1040 });
         b
     }
 

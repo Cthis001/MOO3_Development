@@ -173,6 +173,7 @@ impl RuleSet {
             task_forces: fleet::load_task_forces(self)?,
             colonists: fleet::load_colonists(self)?,
             military_build: fleet::load_military_build(self),
+            maintenance: fleet::load_maintenance(self),
             leaders: leader::load(self)?,
             stars: starsheet::load(self)?,
             homeworlds: homeworld::load(self)?,
@@ -225,6 +226,8 @@ pub struct GameRules {
     /// What the AI weighs when it orders ships and troops (`MilitaryAI.txt`,
     /// `unrest.txt`).
     pub military_build: fleet::MilitaryBuild,
+    /// What units cost a turn ([`fleet::load_maintenance`]).
+    pub maintenance: [moo3_core::Fixed; 10],
     /// Entourage leaders (`LeaderPersonality.txt`).
     pub leaders: LeaderRules,
     /// Star and planet generation tables.

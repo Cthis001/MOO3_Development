@@ -579,6 +579,7 @@ fn fleet_config() -> moo3_sim::GalaxyConfig {
         colonists: moo3_sim::colonize::Colonists::from_data(&g.colonists),
         weapons: Vec::new(),
         design: None,
+        maintenance: g.maintenance,
     };
     GalaxyConfig {
         star_count: 80,
