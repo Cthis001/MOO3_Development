@@ -84,6 +84,15 @@ fn typed_rules_load() {
     assert!(!g.galaxy_configurations.is_empty());
     assert!(g.races.iter().any(|r| r.name == "HUMAN"));
     assert!(g.tech.applications.len() > 100);
+    // Spy missions: every row has a circle, a class and its reports.
+    let m = &g.spies.missions;
+    assert!(m.len() > 10);
+    assert_eq!(g.spies.activity[0], moo3_core::Fixed::ONE);
+    for r in m {
+        assert!((1..=6).contains(&r.circle), "{}", r.id);
+        assert!(r.class.starts_with("Ev") && r.turns >= 1, "{}", r.id);
+        assert!(r.source.ends_with('S') && !r.target.is_empty(), "{}", r.id);
+    }
     // CUSTOMIZE: seventeen one-of picks and the special attributes, each
     // with a cost for every playable race and a free option for one-of
     // picks (the race's own).

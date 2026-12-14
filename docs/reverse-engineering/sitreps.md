@@ -198,5 +198,8 @@ lost some other way, task forces arrived, research levels, debt).
 
 ## Still to report
 
-The senate's members, spies,
+The senate's members, spies (other than missions: since pass 135 a
+mission posts its row's source report to the owner and, for research
+sabotage and planet missions, its target report; see
+[spies.md](spies.md)),
 leaders, revolts, buildings and ships built, and the rest of the 291.

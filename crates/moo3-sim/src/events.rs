@@ -167,7 +167,7 @@ impl StableHash for Events {
 }
 
 /// `0x6e6210`: a whole number, or nothing.
-fn strict(s: &str) -> Option<i64> {
+pub(crate) fn strict(s: &str) -> Option<i64> {
     s.trim().parse().ok()
 }
 
@@ -202,8 +202,13 @@ fn make(row: &EventRow, rng: &mut GameRng) -> Option<Effect> {
     effect_of(row.class.as_str(), row.modifiers.as_str(), rng)
 }
 
+/// Whether the original can make an effect of `class` (`0x67eac0`).
+pub(crate) fn known_class(class: &str) -> bool {
+    CLASSES.contains(&class)
+}
+
 /// An effect by its class (`0x67eac0`), reading `text` (slot 7).
-fn effect_of(class: &str, text: &str, rng: &mut GameRng) -> Option<Effect> {
+pub(crate) fn effect_of(class: &str, text: &str, rng: &mut GameRng) -> Option<Effect> {
     if !CLASSES.contains(&class) {
         return None;
     }

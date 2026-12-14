@@ -42,6 +42,7 @@ the port's own records and would not change play:
 * Off-road links (`0x410190`): pass 2 builds each link with the loop counter (the star count)
   as its start. The port records the right star
   ([galaxy-generation.md](reverse-engineering/galaxy-generation.md)).
+| 23 | **Spy missions that change modifiers do nothing.** `ProductionSabotage`, `CivilTrade`, `CitizenFear` and `RepairFacilities` put their modifiers on the target's lists during the spy step, but the ageing step empties those lists and rebuilds them from events, laws and specials before anything reads them. The missions only post their reports. | Spy step `0x4d21f0`, mission `0x6cc5e0`, effect slot 5 (political unit slot 50), empire slot 49 | `moo3_sim::spies` runs the missions and posts the reports but applies no modifiers | [spies.md](reverse-engineering/spies.md), missions |
 
 ## Dead code, not a fault
 

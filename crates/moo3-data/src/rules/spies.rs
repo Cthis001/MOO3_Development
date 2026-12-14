@@ -1,9 +1,10 @@
 //! The spy tables: `SpyBuilding.txt` (training time and cost, how many
 //! recruits can train at once, upkeep), `SpySkills.txt` (which skills a
 //! new spy can draw), `SpyMissionDieRolls.txt` and `SpyMissionDieMods.txt`
-//! (the dice of every step of a spy's life) and the names in
-//! `SpyNames.txt`. The original loads them in `0x6d08a0`, `0x6d1ba0`,
-//! `0x6d0d00` and `0x6d1ac0`, by position; see
+//! (the dice of every step of a spy's life), the names in
+//! `SpyNames.txt` and the missions a spy carries out (`SpyMissions.txt`).
+//! The original loads them in `0x6d08a0`, `0x6d1ba0`, `0x6d0d00`,
+//! `0x6d1ac0` and `0x6ced70`, by position; see
 //! `docs/reverse-engineering/spies.md`.
 
 use moo3_core::Fixed;
@@ -18,6 +19,7 @@ pub const SKILLS_FILE: &str = "SpySkills";
 pub const ROLLS: &str = "SpyMissionDieRolls";
 pub const MODS: &str = "SpyMissionDieMods";
 pub const NAMES: &str = "SpyNames";
+pub const MISSIONS: &str = "SpyMissions";
 
 /// Skills a spy can have (`SpySkills` columns), Cipher (0) to Torture (16).
 pub const SKILLS: usize = 17;
@@ -61,6 +63,37 @@ pub mod misc {
     pub const OPERATIONS: usize = 9;
     /// Times the spy's dagger.
     pub const DAGGER: usize = 10;
+}
+
+/// One `BluntInstruments` row of `SpyMissions` (`0x38` bytes,
+/// `0x6ce8f0`).
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct MissionRow {
+    /// `SpyMissionID` (`+0`, an eight-character tag).
+    pub id: String,
+    /// `Circle` (`+8`): Military 1, Political 2, Economic 3, Social 4,
+    /// Diplomatic 5, Science 6; 0 for anything else.
+    pub circle: u8,
+    /// `Type` (`+0xc`): 0 for black operations, 1 for blue.
+    pub ops: u8,
+    /// `LotteryBalls` (`+0x10`).
+    pub balls: i64,
+    /// `CoverUpRating` and `ScandalFactor` (`+0x14`, `+0x18`).
+    pub cover_up: i64,
+    pub scandal: i64,
+    /// `DaggerUsage` (`+0x1c`): 0 reads `modifiers` as it is, 1 times
+    /// the spy's dagger, 2 times a roll of one to the dagger.
+    pub dagger: i64,
+    /// `SourceSitRepID1` and `TargetSitRepID1` (`+0x20`, `+0x24`): the
+    /// reports to the spy's owner and to its target.
+    pub source: String,
+    pub target: String,
+    /// `EventClassID` (`+0x2c`): the effect, as a random event's class.
+    pub class: String,
+    /// `NumTurn` (`+0x30`, a byte): the turns it acts.
+    pub turns: u8,
+    /// `Modifiers` (`+0x34`): what the effect reads.
+    pub modifiers: String,
 }
 
 /// One `SpyDieRolls` row: the die, and the highest roll of each outcome.
@@ -116,6 +149,11 @@ pub struct SpyRules {
     pub panic: [Fixed; 5],
     /// `OperativeNames`: how many names there are.
     pub names: i64,
+    /// `ActivityOpportunityMods`: Normal, Restricted, Very Restricted
+    /// and Nil, which scale a mission's balls.
+    pub activity: [Fixed; 4],
+    /// `BluntInstruments`, in order.
+    pub missions: Vec<MissionRow>,
 }
 
 impl SpyRules {
@@ -256,7 +294,56 @@ pub fn load(set: &RuleSet) -> Result<SpyRules> {
     if let Some(t) = set.sheet(NAMES).and_then(|s| s.table("OperativeNames")) {
         s.names = i64::try_from(t.rows.len()).unwrap_or(0);
     }
+    if let Some(sheet) = set.sheet(MISSIONS) {
+        load_missions(&mut s, sheet);
+    }
     Ok(s)
+}
+
+/// `0x6ced70`: the activity multipliers (exactly four columns, else
+/// nothing loads), then each `BluntInstruments` row.
+fn load_missions(s: &mut SpyRules, sheet: &crate::sheet::Spreadsheet) {
+    s.activity = [Fixed::ONE; 4];
+    let Some(t) = sheet.table("ActivityOpportunityMods") else {
+        return;
+    };
+    if t.rows.first().map_or(0, |r| r.cells.len()) != 4 {
+        return;
+    }
+    for (i, a) in s.activity.iter_mut().enumerate() {
+        *a = decimal(Some(t), i, 0);
+    }
+    let Some(t) = sheet.table("BluntInstruments") else {
+        return;
+    };
+    let circle = |c: &str| match c.trim() {
+        "Military" => 1,
+        "Political" => 2,
+        "Economic" => 3,
+        "Social" => 4,
+        "Diplomatic" => 5,
+        "Science" => 6,
+        _ => 0,
+    };
+    s.missions = (0..t.rows.len())
+        .map(|r| {
+            let c = |col| text(t, col, r).trim().to_string();
+            MissionRow {
+                id: c(0),
+                circle: circle(text(t, 1, r)),
+                ops: u8::from(text(t, 2, r).trim() == "Blue"),
+                balls: atoi(text(t, 3, r)),
+                cover_up: atoi(text(t, 4, r)),
+                scandal: atoi(text(t, 5, r)),
+                dagger: atoi(text(t, 6, r)),
+                source: c(7),
+                target: c(8),
+                class: c(9),
+                turns: atoi(text(t, 10, r)) as u8,
+                modifiers: c(11),
+            }
+        })
+        .collect();
 }
 
 #[cfg(test)]
@@ -306,5 +393,45 @@ mod tests {
         assert_eq!(s.skill_mod(1, row::PAPERS), 7);
         assert_eq!(s.misc(1, row::INSERTION), -1);
         assert_eq!(s.panic[1], Fixed::from_ratio(3, 2).unwrap());
+        assert!(s.missions.is_empty());
+    }
+
+    #[test]
+    fn missions_read_by_position() {
+        let missions = "TableStart\tActivityOpportunityMods\n\
+            ColumnHeadingsStart\tN\tR\tV\tX\nRowHeadingsStart\nM\t1\t0.5\t0.25\t0\nTableEnd\n\
+            TableStart\tBluntInstruments\n\
+            ColumnHeadingsStart\tId\tCircle\tType\tBalls\tCover\tScandal\tDagger\tS\tT\tClass\tTurns\tMods\n\
+            RowHeadingsStart\n\
+            Sneak\tSPYMIS90\tScience\tBlue\t40\t5\t6\t2\tSneakS\tSneakT\tEvResSab\t3\t1\n\
+            Odd\tSPYMIS91\tNowhere\tBlack\t7\t0\t0\t0\tOddS\tOddT\tEvEmpMod\t1\tMdUnrest+=5\n\
+            TableEnd\n";
+        let mut set = RuleSet::default();
+        set.insert(Spreadsheet::parse_str(MISSIONS, missions).unwrap());
+        let s = load(&set).unwrap();
+        assert_eq!(s.activity[1], Fixed::from_ratio(1, 2).unwrap());
+        assert_eq!(s.activity[3], Fixed::ZERO);
+        let m = &s.missions;
+        assert_eq!(m.len(), 2);
+        assert_eq!(
+            (m[0].id.as_str(), m[0].circle, m[0].ops),
+            ("SPYMIS90", 6, 1)
+        );
+        assert_eq!(
+            (m[0].balls, m[0].cover_up, m[0].scandal, m[0].dagger),
+            (40, 5, 6, 2)
+        );
+        assert_eq!(
+            (m[0].source.as_str(), m[0].target.as_str()),
+            ("SneakS", "SneakT")
+        );
+        assert_eq!(
+            (m[0].class.as_str(), m[0].turns, m[0].modifiers.as_str()),
+            ("EvResSab", 3, "1")
+        );
+        assert_eq!(
+            (m[1].circle, m[1].ops, m[1].modifiers.as_str()),
+            (0, 0, "MdUnrest+=5")
+        );
     }
 }
