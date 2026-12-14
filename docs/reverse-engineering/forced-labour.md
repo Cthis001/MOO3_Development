@@ -65,8 +65,8 @@ check (slot 5) and deletes those that fail (counted at `+0x624`).
    random kind `rng(0, 9)`, with the race and species of the planet's
    first population entry. Then each region's special sites of type
    `tSpecFLUGen` give `Domestic Special` labourers (9) of the site's kind,
-   when the site's race is not the empire's. (Regions have no special
-   sites in the port, so this part is left out.)
+   when the site's race is not the empire's. (Regions carry their
+   specials in the port since 5.6, but this part is not ported yet.)
 2. **Wants** (planet slot `0x4c8`, `0x6a3ab0`). Each planet fills a want
    per kind, organic and robotic:
    * kind 7: half its regions, rounded, less the labourers it has, when

@@ -773,6 +773,7 @@ fn planets(state: &GameState, empire: EmpireId, rng: &mut GameRng, out: &mut Vec
         for planet in system.planets.iter().filter(|p| p.owner == Some(empire)) {
             let mut mods = info.modifiers(&effects);
             mods.0.extend_from_slice(&planet.event_effects);
+            mods.0.extend(crate::specials::planet_effects(planet));
             for &b in &planet.buildings {
                 mods.0
                     .extend_from_slice(crate::planet_buildings::values(&rules.research, b));

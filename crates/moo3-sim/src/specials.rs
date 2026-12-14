@@ -16,8 +16,8 @@ use moo3_data::rules::specials::planet::{
 };
 use moo3_data::rules::GameRules;
 
-use crate::modifiers::Tag;
-use crate::system::{Planet, StarSystem};
+use crate::modifiers::{Combine, Entry, Tag};
+use crate::system::{Planet, Region, StarSystem};
 use moo3_core::{StableHash, StateHasher};
 
 /// The class ids in the order of the original's table at `0x92d680`.
@@ -595,6 +595,62 @@ pub fn place(rules: &SpecialRules, systems: &mut [Option<StarSystem>], rng: &mut
     }
 }
 
+/// An effect as a modifier entry; a comparison (`<`, `>`) is none.
+pub fn entry(e: &Effect) -> Option<Entry> {
+    let op = match e.op {
+        b'+' => Combine::Add,
+        b'-' => Combine::Sub,
+        b'*' => Combine::Mul,
+        b'/' => Combine::Div,
+        b'=' => Combine::Set,
+        _ => return None,
+    };
+    Some(Entry {
+        tag: e.tag,
+        op,
+        value: e.value,
+    })
+}
+
+fn entries<'a>(specials: impl Iterator<Item = &'a Special>) -> Vec<Entry> {
+    specials
+        .flat_map(|s| s.effect.iter().filter_map(entry))
+        .collect()
+}
+
+/// What a planet's specials put on its own list each turn (planet slot
+/// `0x5cc`, `0x699f10`, run by the system's slot 67): its own specials'
+/// effects (slot 9: all but those that reach the empire), then each
+/// region's specials that reach the planet (slot 8 from region slot 87).
+/// Whether they have been found does not matter.
+pub fn planet_effects(planet: &Planet) -> Vec<Entry> {
+    let own = planet
+        .specials
+        .iter()
+        .filter(|s| s.outreach != outreach::EMPIRE);
+    let regions = planet
+        .body
+        .regions
+        .iter()
+        .flat_map(|r| &r.specials)
+        .filter(|s| s.outreach == outreach::PLANET);
+    let mut out = entries(own);
+    out.extend(entries(regions));
+    out
+}
+
+/// What a region's specials put on the region's own list (region slot
+/// 87, `0x6bff60`, first; slot 8 with `Outreach` Region or System, or
+/// anything but Planet and Empire).
+pub fn region_effects(region: &Region) -> Vec<Entry> {
+    entries(
+        region
+            .specials
+            .iter()
+            .filter(|s| s.outreach != outreach::PLANET && s.outreach != outreach::EMPIRE),
+    )
+}
+
 impl StableHash for Effect {
     fn stable_hash(&self, h: &mut StateHasher) {
         h.bytes(&self.tag.0);
@@ -960,6 +1016,50 @@ mod tests {
                 value: 8
             }
         );
+    }
+
+    #[test]
+    fn effects_go_where_the_special_reaches() {
+        let r = rules(Vec::new(), Vec::new(), [0, 0, 100]);
+        let with = |name: &str, reach: &str, effect: &str| SpecialRow {
+            effect: rollables(effect),
+            outreach: Some(reach.to_owned()),
+            ..row(name, "SpGenerc", 1)
+        };
+        let t = table(
+            "T",
+            vec![
+                with("A", "Planet", "MineEff*=0.5"),
+                with("B", "Region", "SPortEff*=3, Bad<2"),
+                with("C", "Empire", "GovEff*=0.5"),
+            ],
+        );
+        let mut m = Maker {
+            rules: &r,
+            antaran_x: false,
+        };
+        let mut rng = GameRng::new(1);
+        let mut p = planet(2);
+        for i in 0..3 {
+            let s = m.make(&t, i, &mut rng).unwrap();
+            p.body.regions[1].specials.push(s);
+        }
+        p.specials.push(m.make(&t, 1, &mut rng).unwrap());
+        let tags = |v: Vec<Entry>| v.iter().map(|e| e.tag).collect::<Vec<_>>();
+        // The planet's own special first, whatever it reaches, then the
+        // regions' that reach the planet; the empire's are left out.
+        assert_eq!(
+            tags(planet_effects(&p)),
+            vec![Tag::new("SPortEff"), Tag::new("MineEff")]
+        );
+        // A comparison is not a modifier.
+        assert_eq!(
+            tags(region_effects(&p.body.regions[1])),
+            vec![Tag::new("SPortEff")]
+        );
+        assert!(region_effects(&p.body.regions[0]).is_empty());
+        let e = planet_effects(&p)[1];
+        assert_eq!((e.op, e.value), (Combine::Mul, Fixed::ONE.div_int(2)));
     }
 
     #[test]

@@ -1636,6 +1636,7 @@ pub fn garrison(state: &GameState, me: EmpireId, taken: &[u32], rng: &mut GameRn
     for (star, p) in planets {
         let mut mods = info.modifiers(&effects);
         mods.0.extend(p.event_effects.iter().copied());
+        mods.0.extend(crate::specials::planet_effects(p));
         let units: i64 = p
             .troops
             .iter()

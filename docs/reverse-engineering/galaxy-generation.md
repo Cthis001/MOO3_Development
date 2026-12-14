@@ -103,9 +103,10 @@ START NEW GAME's specials list (`NGSPE`: Fewer, Average, More; kept at
 * `Planetary Specials Modifiers`: the first or second value (0 for
   Average) is kept at `0x95fff0`.
 
-The port applies the first (`GalacticSpecials::for_setting`, from the
-game settings' `specials`); it has no regional or planetary specials for
-the other two yet.
+The port applies all three: the first through
+`GalacticSpecials::for_setting`, from the game settings' `specials`, and
+the regional and planetary ones through `specials::SpecialRules` (see
+[planet-specials.md](planet-specials.md)).
 
 ## Star lanes (`0x40dca0`)
 
@@ -246,8 +247,5 @@ included.
   `0x405ff0`, `0x40ff40`), building the homeworld there (`0x410c90`,
   `0x4106b0`), the Antaran X systems' contents (`0x40a780`) and the
   Guardian.
-* What the specials setting's regional and planetary modifiers scale
-  (see "The specials setting"): the port does not make regional or
-  planetary specials yet.
 * A height clamp at the start of `0x40a9f0` (compares with -125) that
   never matters for the shipped shapes.

@@ -407,9 +407,11 @@ pub fn queue_of(app: &AppRule) -> Option<Queue> {
 
 /// A region's modifier list (region slot 87, `0x6bff60`, rebuilt each
 /// turn at region `+0x70`, which every region lookup reads): `base` (the
-/// planet's and the empire's), then every value of the region's own
-/// buildings (building slot 2, working or not), then its unrest state's
-/// modifiers (`0x686580`). `None` when it adds nothing to `base`.
+/// planet's and the empire's), then its specials' effects that stay in
+/// the region ([`crate::specials::region_effects`]), every value of the
+/// region's own buildings (building slot 2, working or not), then its
+/// unrest state's modifiers (`0x686580`). `None` when it adds nothing to
+/// `base`.
 pub fn region_modifiers(
     research: &ResearchRules,
     region: &Region,
@@ -417,10 +419,12 @@ pub fn region_modifiers(
     state: Option<&Modifiers>,
 ) -> Option<Modifiers> {
     let state = state.filter(|m| !m.0.is_empty());
-    if region.buildings.is_empty() && state.is_none() {
+    let specials = crate::specials::region_effects(region);
+    if region.buildings.is_empty() && state.is_none() && specials.is_empty() {
         return None;
     }
     let mut m = base.clone();
+    m.0.extend(specials);
     for &b in &region.buildings {
         m.0.extend_from_slice(values(research, b));
     }
