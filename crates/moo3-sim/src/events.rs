@@ -39,6 +39,10 @@ pub enum Effect {
     /// `EvCollat`: one of the empire's regions takes collateral damage
     /// of this strength (aimed at `class`).
     Collateral { strength: i64, class: i64 },
+    /// `EvLdrEnt` (`tEntourageLeaderEffect`): each turn the empire hires
+    /// an entourage leader (slot 4, `0x681980`, empire slot 342,
+    /// `0x673340`). Only the rescued-leader special uses it.
+    Hire,
     /// A class the original knows but the shipped table never uses
     /// (sector, system and building effects and the like): not ported.
     Other,
@@ -52,10 +56,14 @@ const CLASSES: [&str; 20] = [
     "EvGrADes", "EvGrRDes", "EvTechXf", "EvLdrEnt",
 ];
 
+/// The row of an event a planet special started (it has none).
+pub const SPECIAL: usize = usize::MAX;
+
 /// One event under way (`tRandomEvent`, `0x20` bytes).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Event {
-    /// Its row in the loaded table (`+8`).
+    /// Its row in the loaded table (`+8`); [`SPECIAL`] for one a planet
+    /// special started.
     pub row: usize,
     /// Turns left (`+4`).
     pub turns: i64,
@@ -138,6 +146,7 @@ impl StableHash for Event {
                 h.i64(*class);
             }
             Effect::Other => h.u8(6),
+            Effect::Hire => h.u8(7),
         }
     }
 }
@@ -186,11 +195,14 @@ fn modifiers(text: &str, rng: &mut GameRng) -> Vec<Entry> {
 /// The class's effect, read from the row's `Modifiers` (each class's slot
 /// 7). `None` for a class the original cannot make.
 fn make(row: &EventRow, rng: &mut GameRng) -> Option<Effect> {
-    let class = row.class.as_str();
+    effect_of(row.class.as_str(), row.modifiers.as_str(), rng)
+}
+
+/// An effect by its class (`0x67eac0`), reading `text` (slot 7).
+fn effect_of(class: &str, text: &str, rng: &mut GameRng) -> Option<Effect> {
     if !CLASSES.contains(&class) {
         return None;
     }
-    let text = row.modifiers.as_str();
     Some(match class {
         "EvEmpMod" => Effect::Empire(modifiers(text, rng)),
         "EvPltMod" => Effect::Planet {
@@ -211,8 +223,31 @@ fn make(row: &EventRow, rng: &mut GameRng) -> Option<Effect> {
                 class: strict(b).unwrap_or(1),
             }
         }
+        "EvLdrEnt" => Effect::Hire,
         _ => Effect::Other,
     })
+}
+
+/// Start the event a found event special names (`0x6c5dd0`): the
+/// `EffectTable` row's class reads its `Params`, the event lasts the
+/// special's `duration` and strikes the finder, and it joins the events
+/// under way. An unknown class starts nothing.
+pub fn from_special(
+    events: &mut Events,
+    row: &moo3_data::rules::specials::planet::EffectRow,
+    duration: i64,
+    empire: EmpireId,
+    rng: &mut GameRng,
+) {
+    if let Some(effect) = effect_of(row.class.as_str(), row.params.as_str(), rng) {
+        events.active.push(Event {
+            row: SPECIAL,
+            turns: duration,
+            empire,
+            first: true,
+            effect,
+        });
+    }
 }
 
 /// `0x6bb0a0`: whether the event that strikes an empire is good. The
@@ -283,6 +318,10 @@ pub trait Host {
     fn sabotage(&mut self, empire: EmpireId, app: usize);
     /// How many regions a planet has.
     fn regions(&self, at: (StarId, u8)) -> usize;
+    /// Hire an entourage leader at once (empire slot 342, `0x673340`).
+    fn hire(&mut self, empire: EmpireId, rng: &mut GameRng) {
+        let _ = (empire, rng);
+    }
     /// Collateral damage to a region (region slot 64).
     fn collateral(
         &mut self,
@@ -333,6 +372,7 @@ pub fn tick(
                     }
                 }
             }
+            Effect::Hire => host.hire(e, rng),
             _ => {}
         }
         let ev = &mut events.active[i];

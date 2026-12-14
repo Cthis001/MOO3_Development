@@ -132,6 +132,7 @@ pub mod planet {
     pub const REGIONAL: &str = "Regional Specials";
     pub const PLANETARY_MODIFIERS: &str = "Planetary Specials Modifiers";
     pub const PLANETARY: &str = "Planetary Specials";
+    pub const EFFECTS: &str = "EffectTable";
 
     /// A modifier's value as `0x418560` reads it.
     #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -254,6 +255,18 @@ pub mod planet {
         pub planetary: SpecialTable,
         /// The tables rows jump to (`CacheTable`, `RuinsTable` ...).
         pub jumps: Vec<SpecialTable>,
+        /// `EffectTable`: what an event special starts when it is found,
+        /// by `effIdx` (`0x9e3734`, 12 bytes a row).
+        pub effects: Vec<EffectRow>,
+    }
+
+    /// An `EffectTable` row: an event effect class (`EvResApp` ...), the
+    /// report it posts and its parameters, as written.
+    #[derive(Debug, Clone, Default, PartialEq, Eq)]
+    pub struct EffectRow {
+        pub class: String,
+        pub sitrep: String,
+        pub params: String,
     }
 
     impl PlanetSpecials {
@@ -369,6 +382,18 @@ pub mod planet {
         for n in names {
             let t = table(set, &n);
             out.jumps.push(t);
+        }
+        if let Ok(cx) = Ctx::new(set, FILE, EFFECTS) {
+            out.effects = cx
+                .table
+                .rows
+                .iter()
+                .map(|row| EffectRow {
+                    class: cx.str_or_empty(row, "Class").to_owned(),
+                    sitrep: cx.str_or_empty(row, "Sitrep").to_owned(),
+                    params: cx.str_or_empty(row, "Params").to_owned(),
+                })
+                .collect();
         }
         Ok(out)
     }
