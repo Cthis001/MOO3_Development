@@ -1493,6 +1493,53 @@ impl GameState {
             .is_some_and(|p| p.owner == Some(id))
     }
 
+    /// `EvBldDes` (`0x6800a0`): the candidates are every building in an economy area of kind
+    /// `class` (area `+0x8`) in the regions of `empire`'s planets (the
+    /// original asks each region's owner; the port's regions are the
+    /// planet's owner's), by planet, region, area slot and building; one
+    /// is drawn and destroyed. The original marks it and removes it at
+    /// the planet's turn (region slot 65); here it goes at once.
+    pub(crate) fn destroy_area_building(
+        &mut self,
+        empire: EmpireId,
+        class: i64,
+        rng: &mut GameRng,
+    ) -> Option<(moo3_core::StarId, u8, crate::modifiers::Tag)> {
+        let kind = crate::economy::AreaKind::from_code(class)?;
+        let planets = self.planets_of(empire);
+        let mut found: Vec<((moo3_core::StarId, u8), usize, usize, usize)> = Vec::new();
+        for &at in &planets {
+            let Some(p) = self.planet_at_mut(at) else {
+                continue;
+            };
+            for (r, region) in p.body.regions.iter().enumerate() {
+                for (slot, area) in region.areas.0.iter().enumerate() {
+                    if *area != Some(kind) {
+                        continue;
+                    }
+                    for b in 0..region.area_buildings[slot].len() {
+                        found.push((at, r, slot, b));
+                    }
+                }
+            }
+        }
+        if found.is_empty() {
+            return None;
+        }
+        let (at, r, slot, b) = found[rng.range_i64(0, found.len() as i64) as usize];
+        let region = self.planet_at_mut(at)?.body.regions.get_mut(r)?;
+        let id = region.area_buildings[slot].remove(b);
+        Some((at.0, at.1, id))
+    }
+
+    fn planet_at_mut(&mut self, at: (moo3_core::StarId, u8)) -> Option<&mut crate::system::Planet> {
+        self.galaxy
+            .systems
+            .get_mut(at.0 .0 as usize)
+            .and_then(|s| s.as_mut())
+            .and_then(|s| s.planets.iter_mut().find(|p| p.orbit == at.1))
+    }
+
     /// `id`'s planets, by star and orbit.
     pub(crate) fn planets_of(&self, id: EmpireId) -> Vec<(moo3_core::StarId, u8)> {
         let mut out = Vec::new();
@@ -3811,6 +3858,15 @@ impl crate::spies::Host for EventHost<'_> {
         sent
     }
 
+    fn destroy_building(
+        &mut self,
+        empire: EmpireId,
+        class: i64,
+        rng: &mut GameRng,
+    ) -> Option<(moo3_core::StarId, u8, crate::modifiers::Tag)> {
+        self.state.destroy_area_building(empire, class, rng)
+    }
+
     /// A random sector (every empire has one: a draw of 1), then a
     /// random task force of it (the port's: the empire's not disbanded,
     /// in order); see [`crate::fleet::Fleets::destroy_drawn`].
@@ -4069,6 +4125,57 @@ mod spy_tests {
     #![allow(clippy::unwrap_used)]
     use super::*;
     use crate::projects::{state, status_with};
+
+    #[test]
+    fn sabotage_destroys_a_building_in_an_area_of_the_kind() {
+        use crate::economy::AreaKind;
+        use crate::modifiers::Tag;
+        let config = GalaxyConfig {
+            star_count: 30,
+            ..GalaxyConfig::default()
+        };
+        let setups: Vec<_> = (0..2)
+            .map(|i| EmpireSetup {
+                name: format!("E{i}"),
+                controller: Controller::Ai,
+                start: Default::default(),
+                race: i,
+                banner: Default::default(),
+                picks: None,
+            })
+            .collect();
+        let mut s = GameState::with_empires(3, &config, &setups);
+        let target = EmpireId(1);
+        // A made-up colony at orbit 9 of the first system.
+        use crate::planet_buildings::tests::{planet, region};
+        let mut p = planet(vec![region([None; 3], 1), region([None; 3], 1)]);
+        p.orbit = 9;
+        p.owner = Some(target);
+        s.galaxy.systems[0] = crate::specials::tests::system(p);
+        let at = (moo3_core::StarId(0), 9);
+        let count = |s: &mut GameState| {
+            let p = s.planet_at_mut(at).unwrap();
+            p.body
+                .regions
+                .iter()
+                .map(|r| r.area_buildings[0].len())
+                .sum::<usize>()
+        };
+        let r = &mut s.planet_at_mut(at).unwrap().body.regions[1];
+        r.areas.0[0] = Some(AreaKind::Military);
+        r.area_buildings[0] = vec![Tag::new("Fort1"), Tag::new("Fort2")];
+        let before = count(&mut s);
+        let mut rng = GameRng::new(3);
+        // No area of kind 99, nothing in a research area.
+        assert_eq!(s.destroy_area_building(target, 99, &mut rng), None);
+        assert_eq!(s.destroy_area_building(target, 4, &mut rng), None);
+        let (star, orbit, id) = s.destroy_area_building(target, 6, &mut rng).unwrap();
+        assert_eq!((star, orbit), at);
+        assert!(id == Tag::new("Fort1") || id == Tag::new("Fort2"));
+        assert_eq!(count(&mut s), before - 1);
+        // Another empire's areas are not searched.
+        assert_eq!(s.destroy_area_building(EmpireId(2), 6, &mut rng), None);
+    }
 
     #[test]
     fn a_spy_steals_a_technology_the_thief_lacks() {

@@ -588,7 +588,7 @@ pub fn collateral(
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use crate::projects::Requirement;
 
@@ -735,7 +735,7 @@ mod tests {
         assert_eq!(cost(&a, 4, Fixed::ZERO, one).1, 1);
     }
 
-    fn region(areas: [Option<AreaKind>; 3], people: i64) -> Region {
+    pub(crate) fn region(areas: [Option<AreaKind>; 3], people: i64) -> Region {
         Region {
             terrain: 0,
             ecosystem: 0,
@@ -751,7 +751,7 @@ mod tests {
         }
     }
 
-    fn planet(regions: Vec<Region>) -> Planet {
+    pub(crate) fn planet(regions: Vec<Region>) -> Planet {
         Planet {
             orbit: 1,
             variant: 0,
