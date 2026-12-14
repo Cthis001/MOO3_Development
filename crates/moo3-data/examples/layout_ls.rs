@@ -1,6 +1,7 @@
 //! Prints the layouts of a `DataTags.mob` as rect trees.
 //!
 //! Usage: `cargo run -p moo3-data --example layout_ls -- PATH/DataTags.mob [FILE-FILTER]`
+//! (with `LAYOUT_VALUES` set, every hook's values are printed too)
 
 use std::process::ExitCode;
 
@@ -13,6 +14,9 @@ fn show(layout: &Layout, rect: &Node, depth: usize) {
         .hooks(rect)
         .iter()
         .map(|h| match h.first_text() {
+            _ if std::env::var_os("LAYOUT_VALUES").is_some() => {
+                format!("{}{:?}", h.class, h.values)
+            }
             Some(t) if !t.is_empty() => format!("{}({t})", h.class),
             _ => h.class.text(),
         })

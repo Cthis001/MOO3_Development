@@ -323,6 +323,59 @@ fn homeworlds_placed_growing_producing_and_taxed() {
     }
 }
 
+/// Every one of the 16 playable races is a race choice: the first eight
+/// are each species group's first race, and the rest the groups' later
+/// races, in the order the rules list them.
+#[test]
+fn real_race_choices_reach_every_race() {
+    let Some(install) = moo3_data::Install::from_env() else {
+        eprintln!("skipped: set MOO3_INSTALL_DIR to a Master of Orion 3 install to run");
+        return;
+    };
+    let g = install.unwrap().rules().unwrap().game_rules().unwrap();
+    let races = moo3_sim::RaceRules::new(&g, 2);
+    let name = |c: u8| races.race(c).map(|i| i.race.name.clone());
+    let mut names: Vec<String> = (0..=u8::MAX)
+        .filter(|&c| c != moo3_sim::empire::ELDER_RACE)
+        .filter_map(name)
+        .collect();
+    assert_eq!(names.len(), 16, "{names:?}");
+    names.sort();
+    names.dedup();
+    assert_eq!(names.len(), 16);
+    let choice = moo3_sim::empire::race_choice;
+    assert_eq!(name(choice(0, 0)).as_deref(), Some("HUMAN"));
+    assert_eq!(name(choice(0, 1)).as_deref(), Some("EVON"));
+    assert_eq!(name(choice(0, 2)).as_deref(), Some("PSILON"));
+    assert_eq!(name(choice(1, 1)).as_deref(), Some("CYNOID"));
+    assert_eq!(name(choice(7, 0)).as_deref(), Some("ITHKUL"));
+    assert_eq!(name(choice(7, 1)), None);
+    // Empires of the later races get homeworlds and play turns.
+    let config = moo3_sim::GalaxyConfig {
+        star_count: 60,
+        systems: Some(std::sync::Arc::new(g.stars.clone())),
+        races: Some(races.clone()),
+        ..moo3_sim::GalaxyConfig::default()
+    };
+    let setups: Vec<_> = [choice(0, 2), choice(3, 1), choice(6, 1), choice(4, 1)]
+        .iter()
+        .map(|&race| moo3_sim::EmpireSetup {
+            name: format!("R{race}"),
+            controller: moo3_sim::Controller::Ai,
+            start: Default::default(),
+            race,
+        })
+        .collect();
+    let mut s = moo3_sim::GameState::with_empires(4, &config, &setups);
+    for e in &s.empires[1..] {
+        assert!(e.home.is_some(), "{} has a home", e.name);
+    }
+    for _ in 0..5 {
+        s.advance(&[]);
+    }
+    assert_eq!(s.empires.iter().filter(|e| e.alive).count(), 5);
+}
+
 /// The shipped schools and fields, in the original's map order, and the
 /// first level's cost.
 #[test]

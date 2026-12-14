@@ -2120,8 +2120,8 @@ pub fn design_list(e: &moo3_sim::Empire) -> Table {
 fn personnel(state: &GameState, e: &moo3_sim::Empire, view: &mut View) {
     let rules = state.races.as_ref();
     let race = rules
-        .and_then(|r| r.races.get(e.race as usize))
-        .map(|r| r.name.clone())
+        .and_then(|r| r.race(e.race))
+        .map(|r| r.race.name.clone())
         .unwrap_or_default();
     let mut set = |k: &str, v: String| {
         view.texts.insert(k.into(), v);
@@ -2251,8 +2251,8 @@ fn victory_overview(state: &GameState, me: EmpireId, them: EmpireId, view: &mut 
         let species = state
             .races
             .as_ref()
-            .and_then(|r| r.races.get(t.race as usize))
-            .map(|r| r.name.clone());
+            .and_then(|r| r.race(t.race))
+            .map(|r| r.race.name.clone());
         set("SpeciesR#2", species.unwrap_or_else(|| "-".into()));
         let gov = moo3_sim::government::NAMES.get(t.government as usize);
         set("GovTypeR#2", gov.map_or("-", |g| *g).into());

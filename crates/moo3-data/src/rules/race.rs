@@ -88,3 +88,71 @@ fn default_picks(table: &crate::sheet::Table, race_row: usize) -> Result<Vec<Mod
     }
     Ok(out)
 }
+
+/// One of a race's marked traits, as CHOOSE PLAYER RACE lists them under
+/// the race (`0x423420`): the attribute and the level the race has, both
+/// as keys of the display strings (`Diplomac` and `Superior`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Trait {
+    pub attribute: String,
+    pub level: String,
+}
+
+/// A race's species and race numbers, with its marked traits.
+pub type RaceTraits = ((i64, i64), Vec<Trait>);
+
+/// Every race's marked traits, keyed by species and race (the `Species`
+/// and `Race` columns). The `RacePicks` table names the attribute tables
+/// in order, each with its label (`kUnicode`); in each of those tables a
+/// race's row marks its trait with `R`, and the column's `kUnicode` row
+/// names the level. Columns marked `0` are the race's other default picks,
+/// which the screen does not list.
+pub fn traits(set: &RuleSet) -> Result<Vec<RaceTraits>> {
+    let sheet = set.require(FILE)?;
+    let mut out: Vec<RaceTraits> = Vec::new();
+    let Some(picks) = sheet.table("RacePicks") else {
+        return Ok(out);
+    };
+    let (Some(select), Some(label)) = (picks.column("TableSelect"), picks.column("kUnicode"))
+    else {
+        return Ok(out);
+    };
+    fn text(row: &crate::sheet::Row, col: usize) -> &str {
+        row.cell(col).map_or("", |c| c.as_str().trim())
+    }
+    for pick in &picks.rows {
+        let Some(table) = sheet.table(text(pick, select)) else {
+            continue;
+        };
+        let (Some(levels), Some(species), Some(race)) = (
+            table.row("kUnicode"),
+            table.column("Species"),
+            table.column("Race"),
+        ) else {
+            continue;
+        };
+        for row in &table.rows {
+            let key = (
+                crate::sheet::Cell(text(row, species)).as_i64(),
+                crate::sheet::Cell(text(row, race)).as_i64(),
+            );
+            let (Some(s), Some(r)) = key else {
+                continue;
+            };
+            for col in 0..table.columns.len() {
+                if text(row, col) != "R" {
+                    continue;
+                }
+                let t = Trait {
+                    attribute: text(pick, label).to_owned(),
+                    level: text(levels, col).to_owned(),
+                };
+                match out.iter_mut().find(|(k, _)| *k == (s, r)) {
+                    Some((_, list)) => list.push(t),
+                    None => out.push(((s, r), vec![t])),
+                }
+            }
+        }
+    }
+    Ok(out)
+}

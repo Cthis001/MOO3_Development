@@ -81,6 +81,23 @@ impl Image {
         out
     }
 
+    /// The picture mirrored left to right.
+    pub fn mirrored(&self) -> Image {
+        let mut out = self.clone();
+        let w = self.width as usize;
+        for (src, dst) in self
+            .rgba
+            .chunks_exact(w * 4)
+            .zip(out.rgba.chunks_exact_mut(w * 4))
+        {
+            for x in 0..w {
+                let from = (w - 1 - x) * 4;
+                dst[x * 4..x * 4 + 4].copy_from_slice(&src[from..from + 4]);
+            }
+        }
+        out
+    }
+
     /// Text in one colour on a clear background, `px` pixels high, with
     /// the font's own spacing and kerning.
     pub fn from_text(font: &ab_glyph::FontVec, px: f32, text: &str, color: [u8; 3]) -> Image {

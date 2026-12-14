@@ -188,6 +188,17 @@ fn typed_rules() {
     assert_eq!(g.races[0].creativity.len(), 2);
     assert_eq!(g.races[0].creativity[0].tag, "TechKnow");
     assert_eq!(g.races[1].creativity.len(), 1);
+    // RacePicks: OTHERS (species 1, race 0) marks Plain in RaceCreativity.
+    let traits = moo3_data::rules::race::traits(&fixture_rules()).unwrap();
+    assert_eq!(traits.len(), 1);
+    assert_eq!(traits[0].0, (1, 0));
+    assert_eq!(
+        traits[0].1,
+        [moo3_data::rules::race::Trait {
+            attribute: "Creativi".into(),
+            level: "Plain".into()
+        }]
+    );
     use moo3_core::Fixed;
     assert_eq!(Some(g.research.primary_field_cost), Fixed::from_ratio(1, 2));
     assert_eq!(
