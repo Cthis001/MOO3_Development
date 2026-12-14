@@ -56,8 +56,9 @@ a section in order needs every class it holds.
 ## The header (`0x4b1860`)
 
 After the version byte: two integers (1 and 1), a string (empty), six
-settings copied to globals on load (`600, -1, 20`, two bytes `1, 0`,
-`-1` in the samples; not traced), the ship style (`Classic_01`) and the
+settings copied to globals on load by `0x4b19b0` (`600, -1, 20`, two
+bytes `1, 0`, `-1` in the samples; the second byte is the game's
+difficulty, `0x9c7100`, 0 in every sample; the rest are not traced), the ship style (`Classic_01`) and the
 language (`English`), then a byte count of players and for each
 (`0x602ce0`): a version byte, a byte (1), the race's tag (`RACE0000` for
 Humans, `RACE1001` for the Eoladi), the race's name and the empire's

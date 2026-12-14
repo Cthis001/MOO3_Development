@@ -94,7 +94,13 @@ kind of object in a new save gets that object added.
    person's treasury from autosave 6 runs 341, 355, 373, 398 against the
    original's 356, 371, 386, 400. The computers' taxes still climb far
    faster than the original's (one goes from 225 to 647 in four turns
-   where the original's stays near 240); that is next.
+   where the original's stays near 240). Part of that was the
+   difficulty: a loaded save played at the rules' difficulty (the
+   port's default is Hard, whose `DifficultyModifiers` give computers
+   +2 farm and mine and +8 factory efficiency) instead of the save's,
+   the header's fifth setting, which is the lowest in every sample. It
+   is the save's now. One empire's farms and mines still triple on its
+   second turn in the port, which is next.
 
    Saves in the port are replays: the start and each turn's orders. A
    game loaded from the original has no such start. Building the state

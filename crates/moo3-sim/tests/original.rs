@@ -315,6 +315,13 @@ fn a_save_plays_on() {
         let turn = save.small_sections(&file).unwrap().game.turn;
         assert_eq!(a.turn + 1, u32::from(turn), "{file}");
         assert!(a.senate.seats.contains(&moo3_sim::senate::seat::ORION));
+        // The game's difficulty is the save's, whatever the rules asked.
+        let difficulty = save.header(&file).unwrap().settings[4];
+        assert_eq!(
+            a.races.as_ref().map(|r| r.difficulty as i32),
+            Some(difficulty),
+            "{file}"
+        );
         let mut s = a;
         for _ in 0..2 {
             s.advance_turn();
