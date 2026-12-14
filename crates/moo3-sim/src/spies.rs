@@ -200,6 +200,11 @@ pub trait Host {
     /// A scandal's flag on `target`'s view of `accused` (`0x5b3700`,
     /// side `+0x28`); nothing when they have not met.
     fn scandal_flag(&mut self, target: EmpireId, accused: EmpireId, flag: u32);
+    /// `EvShRDly` and `EvGrRDly` (empire slots 150, `0x67b8c0`, and 154,
+    /// `0x67bce0`): `n` draws among `empire`'s reserve ships (`troops`
+    /// false) or its troop pool (true); each pick that is there and not
+    /// already waiting starts to wait. Returns how many did.
+    fn send_to_wait(&mut self, empire: EmpireId, troops: bool, n: i64, rng: &mut GameRng) -> i64;
 }
 
 impl Spies {
@@ -1202,6 +1207,19 @@ fn strike(
         }
         return true;
     }
+    // `tSendReserveShipsToDelayBox` and `tSendReserveGruntsToDelayBox`
+    // (slot 4, `0x680740`, `0x680b00`): the text is the count; the target
+    // report has the number that went.
+    if m.class == "EvShRDly" || m.class == "EvGrRDly" {
+        let n = crate::events::strict(&text).unwrap_or(0);
+        let sent = host.send_to_wait(target, m.class == "EvGrRDly", n, rng);
+        if sent != 0 && !m.target.is_empty() {
+            let mut r = Report::new(target, m.target.as_str());
+            r.value1 = Some(Value::Number(sent));
+            host.report(r);
+        }
+        return true;
+    }
     let Some(effect) = crate::events::effect_of(&m.class, &text, rng) else {
         return false;
     };
@@ -2097,6 +2115,7 @@ mod tests {
         /// Pairs with a relation record.
         met: Vec<(u32, u32)>,
         flags: Vec<(EmpireId, EmpireId, u32)>,
+        waits: Vec<(EmpireId, bool, i64)>,
     }
 
     impl Host for Log {
@@ -2125,6 +2144,10 @@ mod tests {
         }
         fn scandal_flag(&mut self, target: EmpireId, accused: EmpireId, flag: u32) {
             self.flags.push((target, accused, flag));
+        }
+        fn send_to_wait(&mut self, empire: EmpireId, troops: bool, n: i64, _: &mut GameRng) -> i64 {
+            self.waits.push((empire, troops, n));
+            n.min(2)
         }
     }
 
@@ -2337,6 +2360,26 @@ mod tests {
             spies.offices[0].spies[0].as_ref().unwrap().mission,
             Some((0, 0))
         );
+    }
+
+    #[test]
+    fn delaying_missions_report_how_many_went() {
+        let mut m = mission("Cut", 1, 0, "EvShRDly", 1, "3");
+        m.target = "CutT".into();
+        let mut log = Log::default();
+        let mut rng = GameRng::new(1);
+        assert!(strike(&m, (EmpireId(1), 4, None), &[], &mut log, &mut rng));
+        m.class = "EvGrRDly".into();
+        assert!(strike(&m, (EmpireId(2), 4, None), &[], &mut log, &mut rng));
+        assert_eq!(log.waits, [(EmpireId(1), false, 3), (EmpireId(2), true, 3)]);
+        // The mock sends at most two; the report has the number.
+        assert_eq!(log.reports.len(), 2);
+        assert_eq!(log.reports[0].kind, "CutT");
+        assert_eq!(log.reports[0].value1, Some(Value::Number(2)));
+        // Nothing sent, nothing reported.
+        m.modifiers = "0".into();
+        assert!(strike(&m, (EmpireId(1), 4, None), &[], &mut log, &mut rng));
+        assert_eq!(log.reports.len(), 2);
     }
 
     #[test]

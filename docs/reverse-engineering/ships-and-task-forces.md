@@ -76,6 +76,28 @@ escorts     = 0 unless the mission's EscortRulesApply is set
    last any ship whose `Core` is 1, whatever its mission. Running out of
    ships here is not a failure.
 
+**The delay box (pass 140).** A ship in the reserve waits a number of
+turns (ship `+8`) before it may join a task force again. Disbanding a
+task force (`0x49a340`: order 79 at the sectors' turn, `0x49c460`;
+landing, `0x49aef0`; an Antaran expedition's end, `0x463ce0`) sends each
+ship of its three rings, last first (`0x499b90`), to the reserve (empire
+slot 236) with a wait of `0x462490`: `5 x 70 / speed x sqrt(n)`, rounded
+up, at most 10 and at least 2 (2 itself included), where `speed` is the
+design's warp speed (`+0x90`) and `n` empire slot 206 (`0x67c8a0`, kept
+at `+0xcf2`): how many systems of the empire's first sector pass the
+system's slot 27, from slot 205. The original compares the speed with 70
+and 700 and `n` with 0 and keeps neither result. In the samples every
+empire has one sector, holding its systems, so the port counts the
+systems where the empire holds a planet. The empire's turn (slot 44,
+`0x6736f0`) first counts every reserve ship's wait down by one
+(`0x462470` with 1), then its ground pool's (`0x59f8b0`). The samples
+agree: a scout of one system's empire shows 4 the turn it came out
+(5 less the count) and one less each turn after. A ground unit waits 5
+(`0x59f8d0`, the port's `REGROUP_TURNS`). Waiting ships are left out by
+the task force builder (`0x5a11c0`, `0x5a2170`, `0x5a3190`) and the AI's
+count of colony ships (`0x6274c0`). `moo3_sim::fleet::regroup_turns`,
+`Ship::regroup`.
+
 Adding a ship (`0x5a1a90`) fails for a ship in the delay box, a ship that
 is not a star ship ("Only star ships can be in taskforces"), a ring its
 mission does not allow, or a ring with no room: a ring has 12 slots, and

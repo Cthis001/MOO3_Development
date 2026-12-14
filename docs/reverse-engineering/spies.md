@@ -252,15 +252,24 @@ set to it. `0x6cc5e0` posts `StealTechS` to the thief only when the
 local player is the thief and the globals are set, so the thief never
 hears of its theft (see `docs/original-bugs.md`).
 
-**Ships and ground units.** `EvShRDly` (TrainingDepots) and `EvGrRDly`
-(SupportDisrupted) send that many of the target's reserve ships or
-ground units, each a roll among the empire's lists (`+0x29c`, `+0x2b4`;
-empire slots 150 and 154, `0x67b8c0`, `0x67bce0`), into the delay box
-(`0x462490` for ships: 5 times a design figure over 70 times the square
-root of an empire figure, between 2 and 10 turns). `EvShADes`
-(MobilizationCenter) destroys that many ships of a random system of a
-random sector (slot 151, `0x67b950`). Each posts its target report with
-the count. The delay box is not ported, so these do nothing yet.
+**Ships and ground units.** `EvShRDly` (TrainingDepots,
+`tSendReserveShipsToDelayBox`) and `EvGrRDly` (SupportDisrupted,
+`tSendReserveGruntsToDelayBox`) make that many draws among the target's
+reserve ships or ground units (`+0x29c`, `+0x2b4`, empty places
+included; empire slots 150 and 154, `0x67b8c0`, `0x67bce0`); a pick that
+is there and not already waiting starts to wait (ships as their task
+force's disbanding gives, `0x462490`, see
+`ships-and-task-forces.md`; ground units 5 turns, `0x59f8d0`). The
+effect (slot 4, `0x680740`, `0x680b00`) posts its target report with the
+number that went, when any did. Ported (pass 140); the port's reserve has
+no empty places, so its draws are among the empire's star ships outside
+task forces, in ship order. `EvShADes` (MobilizationCenter,
+`tDestroyActiveShips`, slot 151, `0x67b950`) picks a random sector, a
+random system of it and a ring of that system's group (system `+0x48`;
+a random ring and the next, the third never looked at), and destroys
+ships drawn from it; not ported, as the port's systems keep no such
+group. The other unit classes (`EvShADly`, `EvShRDes`, `EvGrADly`,
+`EvGrADes`, `EvGrRDes`, slots 149, 152, 153, 155, 156) no table uses.
 (tEmpire's vtable is `0x926958`.)
 
 **In the port** (`moo3_sim::spies`): `rules::spies` reads the table
@@ -353,10 +362,9 @@ reports `ScandalCorrect`, `ScandalLie` and `ScandalAccuser` are in
 
 ### Not ported yet
 
-The effects that reach ships, ground units and buildings (`EvShRDly`,
-`EvGrRDly`, `EvShADes`, `EvBldDes`; they draw, roll and report to the
-owner but do nothing else yet: the delay box, sectors' ships and
-buildings by class are needed), the office's settings for a person
+The effects that destroy ships and buildings (`EvShADes`, `EvBldDes`;
+they draw, roll and report to the owner but do nothing else yet: the
+systems' groups and buildings by class are needed), the office's settings for a person
 (below), the leaders' spy skills, the empire cost factor, the leaders in
 the office's and the ministries' jobs, and the press freedom order.
 

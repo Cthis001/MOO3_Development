@@ -619,7 +619,7 @@ fn settle(state: &GameState, empire: EmpireId, rng: &mut GameRng, out: &mut Vec<
             .fleets
             .ships
             .iter()
-            .filter(|s| s.owner == empire && !s.gone && s.task_force.is_none())
+            .filter(|s| s.owner == empire && !s.gone && s.task_force.is_none() && s.regroup == 0)
             .filter(|s| {
                 e.designs.get(usize::from(s.design)).is_some_and(|d| {
                     !d.deleted && d.colony_pods > 0 && d.kind == crate::fleet::HullKind::Star
