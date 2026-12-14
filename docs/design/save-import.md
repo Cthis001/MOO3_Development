@@ -35,8 +35,10 @@ kind of object in a new save gets that object added.
      report.
 
    `moo3_data::gam::Save::small_sections` reads them.
-2. **Technology** (`TECHNOSV`, about 420 KB). Each empire's research:
-   fields, applications known and under way, and their progress.
+2. **Technology** (`TECHNOSV`, about 420 KB, done). The game's 516
+   technology applications, then each empire slot's research: six
+   areas, six fields of study with their levels and points, and the
+   applications researched or under way. `Save::technology` reads it.
 3. **The galaxy** (`GALAXYSV`, about 500 KB). Stars, planets, lanes,
    nebulae and specials, and each planet's regions, economy and
    population.

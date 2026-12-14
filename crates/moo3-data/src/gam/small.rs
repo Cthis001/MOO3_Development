@@ -37,7 +37,7 @@ pub struct TagValue {
     pub op: u8,
 }
 
-fn tag_value(r: &mut Reader) -> Result<TagValue> {
+pub(crate) fn tag_value(r: &mut Reader) -> Result<TagValue> {
     Ok(TagValue {
         tag: r.u64()?,
         value: r.fixed()?,
@@ -907,7 +907,7 @@ pub struct SmallSections {
 
 /// Reads section `tag` whole with `f`: an error if it is missing or `f`
 /// leaves bytes unread.
-fn whole<T>(
+pub(crate) fn whole<T>(
     save: &Save,
     file: &str,
     tag: &str,

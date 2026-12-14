@@ -12,6 +12,7 @@
 use crate::error::{DataError, Result};
 
 pub mod small;
+pub mod technology;
 
 /// One section: its tag as the game names it (`HEADR3SV`) and where its
 /// bytes are in the file.
