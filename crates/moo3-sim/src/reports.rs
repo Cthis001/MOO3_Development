@@ -206,6 +206,10 @@ pub mod kind {
     pub const REVOLT_PLANET_LEFT: &str = "RevoltPlanetLeft";
     /// A system explored by a task force (`0x6d7070`): value 1 the star.
     pub const EXP_ENTIRE_SYSTEM: &str = "ExpEntireSystem";
+    /// A bombardment (`0x6a5970`): value 1 the other empire, value 2 the
+    /// planet.
+    pub const THEY_BOMBARDED: &str = "TheyBombarded";
+    pub const WE_BOMBARDED: &str = "WeBombarded";
     /// Battles ([`battle`]).
     pub const SB_SYSTEM_WON: &str = "SBSystemWon";
     pub const SB_SYSTEM_LOST: &str = "SBSystemLost";
