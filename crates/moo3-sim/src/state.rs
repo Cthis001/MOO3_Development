@@ -710,13 +710,14 @@ impl GameState {
     /// finds them.
     pub(crate) fn pay_discoveries(&mut self) {
         let races = self.races.clone();
-        let table = races.as_deref().map_or(&[][..], |r| &r.special_events[..]);
         let mut rng = GameRng::stream(self.seed, &[self.turn_key(), streams::EVENTS, 1]);
         crate::specials::pay(
             &mut self.fog.found,
             &mut self.empires,
             &mut self.events,
-            table,
+            races.as_deref().map_or(&[][..], |r| &r.special_events[..]),
+            &mut self.galaxy.systems,
+            races.as_deref(),
             &mut rng,
         );
     }
@@ -975,6 +976,8 @@ impl GameState {
                 &mut self.empires,
                 &mut self.events,
                 &rules.special_events,
+                &mut self.galaxy.systems,
+                Some(rules),
                 &mut rng,
             );
             // The empire's turn ends with a chance to hire an entourage

@@ -2127,9 +2127,19 @@ fn task_forces_explore_what_they_reach() {
     }
     // Scans only go up, and the vector grows to the empire's slot.
     let mut p = system.planets[0].clone();
-    moo3_sim::fog::raise(&mut p, moo3_core::EmpireId(5), Scan::Full);
+    moo3_sim::fog::raise(
+        &mut p,
+        moo3_core::EmpireId(5),
+        Scan::Full,
+        moo3_core::StarId(0),
+    );
     assert_eq!(p.scans.len(), 6);
-    moo3_sim::fog::raise(&mut p, moo3_core::EmpireId(5), Scan::Surface);
+    moo3_sim::fog::raise(
+        &mut p,
+        moo3_core::EmpireId(5),
+        Scan::Surface,
+        moo3_core::StarId(0),
+    );
     assert_eq!(moo3_sim::fog::scan(&p, moo3_core::EmpireId(5)), Scan::Full);
     assert!(s.fog.knows_lane(me, lane));
     assert!(!s.fog.is_explored(me, next));

@@ -69,13 +69,18 @@ pub fn scan(planet: &Planet, empire: EmpireId) -> Scan {
 /// 352, `0x697fd0`): slot 169 always, and slot 167, which exploring
 /// reaches only through an empty view. What the newly found ones give is
 /// returned, for [`crate::specials::reward`].
-pub fn raise(planet: &mut Planet, empire: EmpireId, to: Scan) -> Vec<crate::specials::Found> {
+pub fn raise(
+    planet: &mut Planet,
+    empire: EmpireId,
+    to: Scan,
+    star: StarId,
+) -> Vec<crate::specials::Found> {
     let i = empire.0 as usize;
     if planet.scans.len() <= i {
         planet.scans.resize(i + 1, Scan::None);
     }
     let found = if to == Scan::Full || planet.scans[i] == Scan::None {
-        crate::specials::discover(planet, empire)
+        crate::specials::discover(planet, empire, star)
     } else {
         Vec::new()
     };
@@ -162,7 +167,7 @@ impl Fog {
         *v |= b;
         if let Some(Some(system)) = galaxy.systems.get_mut(star.0 as usize) {
             for p in &mut system.planets {
-                for e in raise(p, empire, Scan::Surface) {
+                for e in raise(p, empire, Scan::Surface, star) {
                     self.found.push((empire, e));
                 }
             }
@@ -193,7 +198,7 @@ impl Fog {
                 if let Some(owner) = p.owner {
                     if scan(p, owner) < Scan::Full {
                         claims.push((owner, StarId(i as u32)));
-                        for e in raise(p, owner, Scan::Full) {
+                        for e in raise(p, owner, Scan::Full, StarId(i as u32)) {
                             self.found.push((owner, e));
                         }
                     }

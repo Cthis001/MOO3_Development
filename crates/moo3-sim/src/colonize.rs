@@ -34,7 +34,7 @@ impl Colonists {
 }
 
 /// Smallest population a region keeps (`0x6be030`); less is cleared.
-fn min_population() -> Fixed {
+pub(crate) fn min_population() -> Fixed {
     Fixed::parse_decimal("0.0008").unwrap_or(Fixed::ZERO)
 }
 
