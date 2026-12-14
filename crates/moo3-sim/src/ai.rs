@@ -283,10 +283,6 @@ fn ships(state: &GameState, empire: EmpireId, rng: &mut GameRng, out: &mut Vec<C
     use crate::building::{self, Counts, Item};
     use crate::modifiers::Tag;
     use moo3_core::StarId;
-    // The New Orions build nothing here.
-    if empire.0 == 0 {
-        return;
-    }
     let Some(rules) = state.races.as_deref() else {
         return;
     };
@@ -305,7 +301,13 @@ fn ships(state: &GameState, empire: EmpireId, rng: &mut GameRng, out: &mut Vec<C
     // takes the empire's.
     let max_hull = e.tech.max_hull(&rules.research);
     let designs = &e.designs;
-    let mut c = Counts::default();
+    // The New Orions order warships and ground units like anyone else
+    // (their capital's queue fills with warships in the original's saves),
+    // but no colony ships or transports.
+    let mut c = Counts {
+        new_orions: empire == crate::empire::NEW_ORIONS,
+        ..Counts::default()
+    };
     for s in state
         .fleets
         .ships
