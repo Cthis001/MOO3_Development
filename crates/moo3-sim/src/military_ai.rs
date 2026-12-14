@@ -1327,6 +1327,99 @@ fn troops_on(
     (held, other, theirs, alone)
 }
 
+/// The New Orions' branch of `0x637080`: their attack task forces at the
+/// star of the planet they were sent at. The original runs it after a
+/// battle at a planet, for their task forces there; the port, which has
+/// no battles at planets yet, runs it each turn for their attack task
+/// forces that are not moving and are at their target star. At a planet
+/// with defence bases (the owner's base designs at the star, as for
+/// [`land_or_bombard`]) or at their own, nothing. Otherwise, when they
+/// are at war with the empire they were sent against (`0x5bdfb0` gives
+/// 3), or the planet is that empire's, every task force there bombards it
+/// at level 4 (`0x637720`). At the target planet a
+/// `tClearOrionSmackdownEvent` follows: when the planet is still the
+/// marked empire's, that empire's punishments are cleared (its slot 110,
+/// the new order `EndSmackdown`), and the task forces break up (order 79,
+/// after the bombardment). The port's duty keeps no orbit, so any planet
+/// of that empire at the star is the target, and with none left there the
+/// task forces just break up.
+fn smackdown_arrival(state: &GameState, me: EmpireId) -> Vec<Command> {
+    let mut out = Vec::new();
+    let mut stars: BTreeMap<(StarId, Option<EmpireId>), Vec<&TaskForce>> = BTreeMap::new();
+    for tf in &state.fleets.task_forces {
+        let Some(d) = tf.duty.as_ref() else {
+            continue;
+        };
+        if tf.owner == me
+            && tf.active()
+            && tf.travel.is_none()
+            && d.kind == duty::ATTACK
+            && d.target == tf.star
+        {
+            stars.entry((tf.star, d.against)).or_default().push(tf);
+        }
+    }
+    for ((star, against), tfs) in stars {
+        let Some(system) = state
+            .galaxy
+            .systems
+            .get(star.0 as usize)
+            .and_then(|s| s.as_ref())
+        else {
+            continue;
+        };
+        let at_war = against.is_some_and(|a| {
+            state
+                .diplomacy
+                .relation(me, a)
+                .is_some_and(|r| r.stance == Stance::War)
+        });
+        let mut hit = false;
+        for planet in &system.planets {
+            let Some(owner) = planet.owner.filter(|&o| o != me) else {
+                continue;
+            };
+            let bases = state.fleets.ships.iter().any(|s| {
+                s.owner == owner
+                    && !s.gone
+                    && s.star == star
+                    && state
+                        .empire(owner)
+                        .and_then(|e| e.designs.get(usize::from(s.design)))
+                        .is_some_and(|d| d.kind == HullKind::Orbital)
+            });
+            if bases {
+                continue;
+            }
+            let target = Some(owner) == against;
+            if at_war || target {
+                for tf in &tfs {
+                    out.push(Command::Bombard {
+                        task_force: tf.id,
+                        star,
+                        orbit: planet.orbit,
+                        level: crate::ground::FULL_BOMBARDMENT,
+                    });
+                }
+            }
+            if target && !hit {
+                hit = true;
+                out.push(Command::EndSmackdown { target: owner });
+            }
+        }
+        let left = system
+            .planets
+            .iter()
+            .any(|p| p.owner.is_some() && p.owner == against);
+        if hit || !left {
+            for tf in &tfs {
+                out.push(Command::DisbandTaskForce { task_force: tf.id });
+            }
+        }
+    }
+    out
+}
+
 /// Landing troops and bombarding planets (`0x637080`). The original runs
 /// it for a computer empire's side after a battle at a planet
 /// (`0x475bd0`), with the side's task forces there; the port has no
@@ -1359,8 +1452,8 @@ pub fn land_or_bombard(state: &GameState, me: EmpireId) -> Vec<Command> {
     let Some(races) = state.races.as_deref() else {
         return out;
     };
-    if me.0 == 0 {
-        return out;
+    if me == crate::empire::NEW_ORIONS {
+        return smackdown_arrival(state, me);
     }
     let ground = &races.ground;
     let fleets = &state.fleets;
@@ -2143,6 +2236,36 @@ pub fn fight_target(state: &GameState, me: EmpireId, rng: &mut GameRng) -> Vec<C
     out
 }
 
+/// The stars from `from` to `to` (not counting `from`) along the fewest
+/// links, known or not; the lowest star first on a tie. The strike's way
+/// (`0x6d3f40` with the New Orions' slot and flags 4) is not traced: the
+/// port takes the known way ([`crate::settling::route`]) and, as the New
+/// Orions explore little, this one when there is none.
+fn any_route(links: &[Vec<usize>], from: usize, to: usize) -> Option<Vec<StarId>> {
+    let mut prev = vec![usize::MAX; links.len()];
+    *prev.get_mut(from)? = from;
+    let mut queue = std::collections::VecDeque::from([from]);
+    while let Some(s) = queue.pop_front() {
+        if s == to {
+            let mut out = Vec::new();
+            let mut at = s;
+            while at != from {
+                out.push(StarId(at as u32));
+                at = prev[at];
+            }
+            out.reverse();
+            return Some(out);
+        }
+        for &m in links.get(s)? {
+            if prev.get(m) == Some(&usize::MAX) {
+                prev[m] = s;
+                queue.push_back(m);
+            }
+        }
+    }
+    None
+}
+
 /// The New Orions punish no more often than every this many turns
 /// (`0x638630` waits for slot 108 to reach 5).
 const SMACKDOWN_WAIT: i64 = 5;
@@ -2327,8 +2450,9 @@ pub fn smackdown(
         fog: &state.fog,
         home: e.home,
     };
-    let route =
-        crate::settling::route(&map, me, home.0 as usize, star.0 as usize).unwrap_or_default();
+    let route = crate::settling::route(&map, me, home.0 as usize, star.0 as usize)
+        .or_else(|| any_route(&links, home.0 as usize, star.0 as usize))
+        .unwrap_or_default();
     const MISSIONS: [(u8, &[u32]); 5] = [(0, &[0, 2]), (1, &[1]), (2, &[3]), (3, &[4]), (4, &[6])];
     let designs = e.designs.as_slice();
     let ratios = races.military_build.task_force_ratios;

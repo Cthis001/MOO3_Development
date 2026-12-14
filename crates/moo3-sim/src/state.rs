@@ -2481,6 +2481,7 @@ impl GameState {
                 | Command::SetFightTarget { .. }
                 | Command::MarkSmackdown { .. }
                 | Command::PunishEmpire { .. }
+                | Command::EndSmackdown { .. }
                 | Command::SetBorderPolicy { .. }
                 | Command::SetWarFooting { .. }
                 | Command::SetGovernment { .. }
@@ -3017,6 +3018,16 @@ impl GameState {
                     o.smackdown = None;
                     o.smackdowns = 0;
                 }
+                Ok(())
+            }
+            (Issuer::Empire(id), Command::EndSmackdown { target }) => {
+                if id != crate::empire::NEW_ORIONS {
+                    return Err(Rejection::NotAllowed);
+                }
+                let t = self
+                    .empire_mut(*target)
+                    .ok_or(Rejection::NoSuchEmpire(*target))?;
+                t.smackdowns = 0;
                 Ok(())
             }
             // Orders 9 to `0xd` (office slot 1, `0x689c40`). The original
@@ -4489,5 +4500,13 @@ mod smackdown_tests {
         assert_eq!(s.empire(a).unwrap().smackdowns, 4);
         assert_eq!(s.empire(orions).unwrap().smackdown, None);
         assert_eq!(s.empire(orions).unwrap().smackdowns, 0);
+        // The strike force's arrival clears the victim's count.
+        assert_eq!(
+            s.apply(Issuer::Empire(b), &Command::EndSmackdown { target: a }),
+            Err(Rejection::NotAllowed)
+        );
+        s.apply(Issuer::Empire(orions), &Command::EndSmackdown { target: a })
+            .unwrap();
+        assert_eq!(s.empire(a).unwrap().smackdowns, 0);
     }
 }

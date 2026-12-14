@@ -375,6 +375,10 @@ pub enum Command {
     /// their turns since a punishment back to 0 (slot 110). Only the New
     /// Orions' computer player sends it.
     PunishEmpire { target: EmpireId },
+    /// The New Orions' strike force reached `target`'s planet
+    /// (`tClearOrionSmackdownEvent`): its punishments are cleared (slot
+    /// 110). Only the New Orions' computer player sends it.
+    EndSmackdown { target: EmpireId },
 }
 
 impl Command {
@@ -447,6 +451,7 @@ impl Command {
             Self::SetFightTarget { .. } => 64,
             Self::MarkSmackdown { .. } => 65,
             Self::PunishEmpire { .. } => 66,
+            Self::EndSmackdown { .. } => 67,
         }
     }
 }
@@ -632,9 +637,9 @@ impl CommandBuffer {
                 Command::SetFightTarget { empire } => {
                     w.extend(empire.map_or(u32::MAX, |e| e.0).to_le_bytes());
                 }
-                Command::MarkSmackdown { target } | Command::PunishEmpire { target } => {
-                    w.extend(target.0.to_le_bytes())
-                }
+                Command::MarkSmackdown { target }
+                | Command::PunishEmpire { target }
+                | Command::EndSmackdown { target } => w.extend(target.0.to_le_bytes()),
                 Command::SpyItem { item } => w.push(*item),
                 Command::SpyOperations { points } => w.extend(points.to_le_bytes()),
                 Command::SpyRisk { target, risk } => {
@@ -969,6 +974,9 @@ impl CommandBuffer {
                     target: EmpireId(r.u32()?),
                 },
                 66 => Command::PunishEmpire {
+                    target: EmpireId(r.u32()?),
+                },
+                67 => Command::EndSmackdown {
                     target: EmpireId(r.u32()?),
                 },
                 62 => Command::FormExpedition {
@@ -1475,6 +1483,9 @@ mod tests {
         })
         .push(Command::PunishEmpire {
             target: EmpireId(5),
+        })
+        .push(Command::EndSmackdown {
+            target: EmpireId(6),
         });
         b
     }
