@@ -645,9 +645,30 @@ and its debt rate (`+0x310`) to `"0.08"`, both read as fixed point
 `0x9d8d94 +4` marks with 2, the timed-game adjustments (`+0x318`,
 `+0x320`) are added. Those come from order 94, which `0x6b4260` issues
 with the `InterestRateAdjust` row for the player's segment of the turn
-time (10 segments; the debt row runs -3 to +3, divided by 100), and only
-in timed games (`0x9c7128` clear). Slot 293 (`0x67ddb0`) reads the debt
-rate; slot 292 (`0x67dd90`) the surplus rate.
+time (10 segments; the debt row runs -3 to +3, divided by 100); without
+a turn limit (`0x9c7128` set) the order carries zeros. Slot 293
+(`0x67ddb0`) reads the debt rate; slot 292 (`0x67dd90`) the surplus rate.
+
+**The time value of money** (6.8 part 15). The end of a person's turn
+(`0x44f920`, the TURN button or the timer running out) passes the game
+clock's seconds, rounded, to `0x6b4260`, which keeps them at `+0x14`;
+the turn's opening (`0x4d0140`) kept its own at `+0x10`. The segment is
+`(+0x14 - +0x10) / (minutes x 60 / 10)` (the tenth in whole seconds),
+rounded up by `0x6f3bb0` and held to 1..10. The table's two rows
+(`0x9d8f00` surplus, `0x9d93b0` debt, by `0x6b3c80`) give that
+segment's percentages, each divided by 100 (`fx_div_int`, truncating);
+the order (a `tAICommandTwoArg` for the local player's empire) sets
+`+0x318` and `+0x320` (handler at `0x6754f7`), which stay until the next
+order 94. With the shipped table a turn ended in its first two tenths
+pays 5% on debt instead of 8%, one ended in its last tenth 11%. The
+surplus move changes nothing, as savings earn nothing. The port:
+`moo3_data::rules::interest`, `Command::TurnTimeUsed { segment }` (the
+order carries the segment, so a network peer cannot send any rate),
+`Empire.rate_adjust`, `spending::{time_segment, rate_adjustments,
+empire_debt_rate}` and the client's `queue_turn_time` (segment 0 puts a
+moved rate back once a game has no timer). It uses real seconds where
+the original counts its frame clock, which advances at most 0.1 s a
+frame.
 
 **A planet's debt** (`0x6ad060`, the last step of the planet turn). With
 the colony's balance (`+0x88`) below 0: interest = `0x6f3b50(balance x

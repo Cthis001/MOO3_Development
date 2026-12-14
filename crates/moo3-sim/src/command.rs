@@ -331,6 +331,11 @@ pub enum Command {
     /// AU a turn for military maintenance (budget item 9), as the finance
     /// adviser sets it (`0x61e5a0`).
     MaintenanceBudget { amount: u32 },
+    /// In a timed game, the segment (1 to 10) of the turn's time the
+    /// player ended it in (order 94 from `0x6b4260`, with the
+    /// `InterestRateAdjust` values for it); 0, as after loading a game
+    /// without a timer, puts the rates back.
+    TurnTimeUsed { segment: u8 },
 }
 
 impl Command {
@@ -391,6 +396,7 @@ impl Command {
             Self::SetSpendingPolicy { .. } => 52,
             Self::SetBudgetShare { .. } => 53,
             Self::MaintenanceBudget { .. } => 54,
+            Self::TurnTimeUsed { .. } => 55,
         }
     }
 }
@@ -561,6 +567,7 @@ impl CommandBuffer {
                 Command::Redesign { mission } => w.push(*mission),
                 Command::SetWarFooting { level } => w.push(*level),
                 Command::SetSpendingPolicy { policy } => w.push(*policy),
+                Command::TurnTimeUsed { segment } => w.push(*segment),
                 Command::SetBudgetShare { item, share } => {
                     w.push(*item);
                     w.extend(share.to_le_bytes());
@@ -865,6 +872,7 @@ impl CommandBuffer {
                     share: r.u16()?,
                 },
                 54 => Command::MaintenanceBudget { amount: r.u32()? },
+                55 => Command::TurnTimeUsed { segment: r.u8()? },
                 45 => Command::BuildBuilding {
                     star: StarId(r.u32()?),
                     orbit: r.u8()?,
@@ -1323,7 +1331,8 @@ mod tests {
             item: 3,
             share: 250,
         })
-        .push(Command::MaintenanceBudget { amount: 1040 });
+        .push(Command::MaintenanceBudget { amount: 1040 })
+        .push(Command::TurnTimeUsed { segment: 3 });
         b
     }
 

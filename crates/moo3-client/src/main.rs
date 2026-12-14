@@ -3450,6 +3450,7 @@ impl App {
     /// End the turn: here, or over the network, where the waiting screen
     /// shows until everyone has played it.
     fn end_turn(&mut self) {
+        self.queue_turn_time();
         match &mut self.net {
             Some(net) => {
                 if net.busy {
@@ -3468,6 +3469,38 @@ impl App {
             }
         }
         self.refresh();
+    }
+
+    /// Ending a turn reports the time it took (`0x44f920` calls
+    /// `0x6b4260`): in a timed game, the segment of the turn's bar, which
+    /// moves the debt rate (order 94); untimed, a rate a timed turn moved
+    /// goes back (the original's order then carries zeros).
+    fn queue_turn_time(&mut self) {
+        let minutes = self
+            .session
+            .record
+            .as_ref()
+            .and_then(|r| r.start.settings.turn_timer);
+        let segment = match (minutes, self.hud.turn_clock) {
+            (Some(m), Some((turn, ends))) if turn == self.session.state.turn => {
+                let total = std::time::Duration::from_secs(u64::from(m) * 60);
+                let left = ends.saturating_duration_since(std::time::Instant::now());
+                // Whole seconds, rounded as the original's.
+                let used = (total.saturating_sub(left).as_millis() + 500) / 1000;
+                let used = u32::try_from(used).unwrap_or(u32::MAX);
+                Some(moo3_sim::spending::time_segment(used, m))
+            }
+            _ => self
+                .session
+                .player
+                .and_then(|me| self.session.state.empire(me))
+                .is_some_and(|e| e.rate_adjust != [moo3_core::Fixed::ZERO; 2])
+                .then_some(0),
+        };
+        if let Some(segment) = segment {
+            self.session
+                .queue(moo3_sim::Command::TurnTimeUsed { segment });
+        }
     }
 
     /// A timed game (`Settings::turn_timer`): each turn gets its minutes

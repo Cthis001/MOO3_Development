@@ -605,7 +605,7 @@ Arguments are written `a0..a4` (64-bit each), `buf` for a data buffer and
 | 91 | diplomacy | casus belli: `CasusBel` modifier a0 against empire a1 | AddCasusBelli |
 | 92 | empire | byte on a sub-object = a0 | EmpireAction92 |
 | 93 | empire | split research total a0 again with the current sliders | SplitResearch |
-| 94 | empire | two fixed-point values; issued by the interest-rate code (`0x6b4260`). Where the handler stores them was lost in decompilation | SetInterestRates (probably) |
+| 94 | empire | surplus rate move = a0 (`+0x318`), debt rate move = a1 (`+0x320`), seen in the handler's code at `0x6754f7`; issued by `0x6b4260` when a turn ends | TurnTimeUsed (the port sends the segment, 1 to 10, and looks the moves up) |
 | 95 | empire | empire method `+0x370` with a0 | EmpireAction95 |
 | 96 | empire | set a flag | EmpireFlag96 |
 | 97 | empire | empty handler | (no-op) |

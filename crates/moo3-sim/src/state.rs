@@ -772,7 +772,7 @@ impl GameState {
                 // the first thing slot 77 does).
                 e.ledger.start_treasury = e.treasury;
                 e.ledger.debt_interest = if e.treasury < 0 {
-                    (Fixed::from_int(e.treasury) * crate::spending::debt_rate()).round()
+                    (Fixed::from_int(e.treasury) * crate::spending::empire_debt_rate(e)).round()
                 } else {
                     0
                 };
@@ -804,7 +804,13 @@ impl GameState {
                 .map(|(e, fx)| (e.race, fx.as_slice()))
                 .collect();
             let growth = crate::homeworld::grow(rules, &self.galaxy.systems, &owners);
-            // The planet turn ends with the debt step (`0x6ad060`).
+            // The planet turn ends with the debt step (`0x6ad060`), at
+            // the owner's debt rate.
+            let rates: Vec<(EmpireId, Fixed)> = self
+                .empires
+                .iter()
+                .map(|e| (e.id, crate::spending::empire_debt_rate(e)))
+                .collect();
             for planet in self
                 .galaxy
                 .systems
@@ -813,7 +819,11 @@ impl GameState {
                 .flat_map(|s| s.planets.iter_mut())
                 .filter(|p| p.owner.is_some())
             {
-                crate::spending::pay_interest(&mut planet.budget);
+                let rate = rates
+                    .iter()
+                    .find(|(id, _)| Some(*id) == planet.owner)
+                    .map_or_else(crate::spending::debt_rate, |r| r.1);
+                crate::spending::pay_interest(&mut planet.budget, rate);
             }
             let economies: Vec<_> = self
                 .empires
@@ -1911,7 +1921,8 @@ impl GameState {
                 | Command::SplitResearch { .. }
                 | Command::BuildArea { .. }
                 | Command::BuildBuilding { .. }
-                | Command::SetSpendingShare { .. },
+                | Command::SetSpendingShare { .. }
+                | Command::TurnTimeUsed { .. },
             ) => Err(Rejection::NotAllowed),
             (
                 Issuer::System,
@@ -2186,6 +2197,15 @@ impl GameState {
                 let e = self.empire_mut(id).ok_or(Rejection::NoSuchIssuer)?;
                 e.budget_shares[item] = *share;
                 e.budget_items[item] = crate::empire::budget_amount(*share, available);
+                Ok(())
+            }
+            (Issuer::Empire(id), Command::TurnTimeUsed { segment }) => {
+                let interest = self.races.as_ref().map(|r| r.interest).unwrap_or_default();
+                let moves = crate::spending::rate_adjustments(&interest, *segment)
+                    .ok_or_else(|| Rejection::Invalid(format!("no turn segment {segment}")))?;
+                self.empire_mut(id)
+                    .ok_or(Rejection::NoSuchIssuer)?
+                    .rate_adjust = moves;
                 Ok(())
             }
             (Issuer::Empire(id), Command::SetSpendingPolicy { policy }) => {

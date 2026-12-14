@@ -187,6 +187,11 @@ pub struct Empire {
     /// ([`turns_until_broke`]) comes out above 0. Still set with the count
     /// at 0 at the end of a turn, the empire goes bankrupt.
     pub bankrupt: bool,
+    /// The timed game's moves to the surplus and debt interest rates
+    /// (`+0x318`, `+0x320`), set by order 94 when the player ends a turn
+    /// ([`crate::spending::rate_adjustments`]) and added to the rates each
+    /// turn for a person's empire (slot 291, `0x67b340`).
+    pub rate_adjust: [moo3_core::Fixed; 2],
     /// Money in hand, in AU.
     pub treasury: i64,
     /// What trade agreements paid this turn (`+0x334`), into the treasury
@@ -356,6 +361,7 @@ impl Empire {
             capital: None,
             other_series: false,
             bankrupt: false,
+            rate_adjust: [moo3_core::Fixed::ZERO; 2],
             treasury: 0,
             trade_income: 0,
             ledger: Default::default(),
@@ -415,6 +421,12 @@ impl StableHash for Empire {
         }
         h.bool(self.other_series);
         h.bool(self.bankrupt);
+        // Only moved rates are hashed, so untimed games hash as before.
+        if self.rate_adjust != [moo3_core::Fixed::ZERO; 2] {
+            h.u8(1);
+            h.value(&self.rate_adjust[0]);
+            h.value(&self.rate_adjust[1]);
+        }
         h.i64(self.slave_oppression);
         h.i64(self.treasury);
         h.i64(self.trade_income);

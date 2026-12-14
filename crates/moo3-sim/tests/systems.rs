@@ -5598,3 +5598,63 @@ fn real_homeworld_moons_help_their_mines() {
     // The homeworld templates give each a moon richer in minerals.
     assert!(helped > 0, "no homeworld moon helped its mines");
 }
+
+/// Order 94: in a timed game, the segment of the turn's time a person
+/// ended it in moves their debt rate by the `InterestRateAdjust` table;
+/// the computer issues none, and segments past 10 are refused.
+#[test]
+fn real_turn_time_moves_the_debt_rate() {
+    use moo3_sim::{
+        Command, CommandBuffer, Controller, EmpireSetup, GalaxyConfig, GameState, Issuer, RaceRules,
+    };
+    let Some(install) = moo3_data::Install::from_env() else {
+        return;
+    };
+    let install = install.unwrap();
+    let g = install.rules().unwrap().game_rules().unwrap();
+    // The table's shape: a debt row that climbs from paying less early
+    // to paying more late.
+    assert!(g.interest.debt[0] < Fixed::ZERO);
+    assert!(g.interest.debt[9] > Fixed::ZERO);
+    assert!(g.interest.debt.windows(2).all(|w| w[0] <= w[1]));
+    let config = GalaxyConfig {
+        star_count: 30,
+        systems: Some(std::sync::Arc::new(g.stars.clone())),
+        races: Some(RaceRules::new(&g, 2)),
+        ..GalaxyConfig::default()
+    };
+    let setups: Vec<_> = [Controller::Human, Controller::Ai]
+        .into_iter()
+        .enumerate()
+        .map(|(i, controller)| EmpireSetup {
+            name: format!("E{i}"),
+            controller,
+            start: Default::default(),
+            race: 0,
+            banner: Default::default(),
+            picks: None,
+        })
+        .collect();
+    let mut s = GameState::with_empires(3, &config, &setups);
+    let me = s.empires[1].id;
+    let base = moo3_sim::spending::debt_rate();
+    s.advance(&[]);
+    let order = |segment, turn| CommandBuffer {
+        issuer: Issuer::Empire(me),
+        turn,
+        commands: vec![Command::TurnTimeUsed { segment }],
+    };
+    let r = s.advance(&[order(1, s.turn)]);
+    assert!(r.rejected.is_empty(), "{:?}", r.rejected);
+    assert!(moo3_sim::spending::empire_debt_rate(&s.empires[1]) < base);
+    let r = s.advance(&[order(10, s.turn)]);
+    assert!(r.rejected.is_empty(), "{:?}", r.rejected);
+    assert!(moo3_sim::spending::empire_debt_rate(&s.empires[1]) > base);
+    // It stays until the next order; 0 puts it back.
+    s.advance(&[]);
+    assert!(moo3_sim::spending::empire_debt_rate(&s.empires[1]) > base);
+    let r = s.advance(&[order(11, s.turn)]);
+    assert_eq!(r.rejected.len(), 1);
+    s.advance(&[order(0, s.turn)]);
+    assert_eq!(moo3_sim::spending::empire_debt_rate(&s.empires[1]), base);
+}
