@@ -302,6 +302,7 @@ impl GameState {
             crate::diplomacy::establish(&mut state.diplomacy, &races.diplomacy, pa, pb, 1);
             crate::diplomacy::establish(&mut state.diplomacy, &races.diplomacy, pb, pa, 1);
         }
+        crate::original::relations(&small.relations, &|s| e.of_slot(s), &mut state.diplomacy);
         state.snapshot_power();
         state.open_turn();
         state.draws = moo3_core::rng::draws().wrapping_sub(first_draw);

@@ -80,7 +80,19 @@ kind of object in a new save gets that object added.
    * **5f, colonies** (done). Each colony's tax rate, money, spending
      shares, research points bought, buildings and its three queues'
      ship entries (other entries are left out until their ids are
-     mapped). Treaties, attitudes, leaders and spies are still to come.
+     mapped). Leaders and spies are still to come.
+   * **5g, relations** (pass 127). `original::relations` fills each
+     relation `establish` makes with the save's figures: stance,
+     contact, relation and its base, the war and peace counts, the
+     declaration of war, peace, treaty, pronouncements and trade
+     agreements in force, and each side's casus belli, reactions,
+     proposal counters, border policy, war score and messages. Loading
+     a game clears the declared-war flags, as the original's loader
+     does. The military's record of the stance it last saw (its `+0x1f0`
+     table) is taken to be the stance, so border policies carry on.
+     Before this, every computer empire's war footing fell to 1 on the
+     first turn (the New Orions' from 4), since every border policy was
+     the new record's defensive front.
 
    A loaded economy grows faster than the original's: from the turn 1
    sample the treasuries grow about 130 AU a turn where the original's
@@ -139,8 +151,8 @@ kind of object in a new save gets that object added.
    turns again from there. Hosting such a game over the network is not
    done yet: network starts have no room for the original's bytes.
 
-Still to read: treaties and attitudes, leaders, spies, and queue
-entries other than ships.
+Still to read: leaders, spies, the relations' war losses this turn and
+their modifier logs, and queue entries other than ships.
 
 Each stage is its own PR or several. Each is proved on the samples
 before the next starts. Stage 5 is checked by loading a sample, then
