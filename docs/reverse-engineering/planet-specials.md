@@ -8,8 +8,8 @@ wormholes, nebulae) are in [galaxy-generation.md](galaxy-generation.md).
 This note covers how they are read, placed, found, and how their
 effects reach the planet, how they are removed, how mines, caches and
 ruins run out, and what event specials and splinter colonies do when
-found. FLU generators feed forced labour. The Antaran X and Guardian
-specials are still to come.
+found. FLU generators feed forced labour. The Guardian special is still
+to come.
 
 ## Reading the tables (`0x6c7060`)
 
@@ -230,6 +230,16 @@ living on the planet. Found, it looks for whoever suits the planet:
 
 Each way, the special is marked found.
 
+### Antaran X (`tSpecAntaranX`)
+
+No shipped row makes one, but the class works. Made (`0x6c5e80`, with
+the maker's random stream), it takes an artifact nobody has
+(`0x4648c0`: a roll among those left, `0xff` when none is) and marks it
+taken by no one (`0x464d10` with `0xff`). Found (slots 2 and 3,
+`0x6c5ed0`, `0x6c5f00`), after the usual discovery, `0x6c5f30` gives
+the finder that artifact (`0x464d10`: taken, its technology opened, the
+finder added to its holders) and checks the Antaran win (`0x464dd0`).
+
 ## Removing them
 
 Only terraform specials (`tSpecTerraformRemove`, `SpTerfrm`) cost
@@ -336,6 +346,10 @@ turn until the ruin runs out. That is the one way `AddReseE` counts.
   keeps one race a planet). Natives are not ported: when they would
   settle, the special is renamed and its `MaxPop` changed as in the
   original, but no one settles.
+* An Antaran X takes its artifact as it is made (`Maker::artifacts`,
+  kept as the game's `antarans`), and its finder claims it when the
+  finders are paid (`Found::Artifact`), opening its technology; the
+  port checks the Antaran win each turn.
 * `homeworld::produce` works out the cost (`specials::elimination_cost`)
   and pays it (`specials::pay_elimination`) from what the spending left
   (`Bought::left`: the money available less the build queues'; the
