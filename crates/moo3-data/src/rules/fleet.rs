@@ -359,6 +359,28 @@ pub fn load_maintenance(set: &RuleSet) -> [Fixed; 10] {
     out
 }
 
+/// The same table's `ScrapVal` column (`0x9c5cd0`, read by `0x563cf0`):
+/// the share of its price a scrapped unit pays back, by the same rows.
+/// 0 where the column or a cell is missing.
+pub fn load_scrap_values(set: &RuleSet) -> [Fixed; 10] {
+    let mut out = [Fixed::ZERO; 10];
+    if let Some(t) = set
+        .sheet(UNIT_VALUES_FILE)
+        .and_then(|s| s.table("CostandValue"))
+    {
+        let Some(col) = t.columns.iter().position(|c| c.trim() == "ScrapVal") else {
+            return out;
+        };
+        for (o, row) in out.iter_mut().zip(&t.rows) {
+            *o = row
+                .cell(col)
+                .and_then(|c| Fixed::parse_decimal(c.as_str()))
+                .unwrap_or(Fixed::ZERO);
+        }
+    }
+    out
+}
+
 pub fn load_military_build(set: &RuleSet) -> MilitaryBuild {
     let mut out = MilitaryBuild::default();
     let table = |name: &str| set.sheet(MILITARY_AI_FILE).and_then(|s| s.table(name));

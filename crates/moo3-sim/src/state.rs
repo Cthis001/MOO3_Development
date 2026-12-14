@@ -2123,6 +2123,51 @@ impl GameState {
         }
     }
 
+    /// Each empire's military scraps the forces its maintenance budget
+    /// cannot pay for (`0x632850`, from `tEmpire` slot 78 once the items
+    /// are paid): when the item is more than 1 below what its units cost
+    /// (`owed`, as the turn found them), by the difference. The scrap
+    /// value goes into the treasury and the empire is told
+    /// (`MilitaryMaintReserveScrap`). See [`crate::force_cuts::cut`].
+    fn cut_forces(&mut self, owed: &[(EmpireId, i64)]) {
+        let Some(rules) = self.fleet_rules.clone() else {
+            return;
+        };
+        let mut rng = GameRng::stream(self.seed, &[self.turn_key(), streams::ECONOMY, 5]);
+        for &(id, owed) in owed {
+            let Some(e) = self.empires.iter_mut().find(|e| e.id == id && e.alive) else {
+                continue;
+            };
+            if e.maintenance + 1 >= owed {
+                continue;
+            }
+            let cut = crate::force_cuts::cut(
+                &rules,
+                id,
+                owed - e.maintenance,
+                crate::force_cuts::Forces {
+                    designs: &e.designs,
+                    fleets: &mut self.fleets,
+                    pool: &mut e.troop_pool,
+                    landed: self
+                        .galaxy
+                        .systems
+                        .iter_mut()
+                        .flatten()
+                        .flat_map(|s| s.planets.iter_mut())
+                        .map(|p| &mut p.troops)
+                        .collect(),
+                },
+                &mut rng,
+            );
+            e.treasury = e.treasury.saturating_add(cut.refund);
+            self.reports.push(crate::reports::Report::new(
+                id,
+                crate::reports::kind::MILITARY_MAINT_RESERVE_SCRAP,
+            ));
+        }
+    }
+
     fn spy_budgets(&mut self) {
         let Some(rules) = self.races.clone() else {
             return;
@@ -2375,6 +2420,16 @@ impl GameState {
     }
 
     fn apply_orders(&mut self, orders: &[CommandBuffer], report: &mut TurnReport) {
+        // What each empire's units cost as the turn finds them (`+0x2bc`
+        // and `+0x2c0`, kept by the economy turn): what the finance
+        // adviser reads, and what the maintenance budget is held against
+        // once it is paid.
+        let upkeep: Vec<(EmpireId, i64)> = self
+            .empires
+            .iter()
+            .filter(|e| e.alive)
+            .map(|e| (e.id, self.unit_upkeep(e.id)))
+            .collect();
         // AI orders come from the start-of-turn state, before anyone's
         // orders change it. Each computer player's are worked out on a
         // thread of its own (they only read the state and draw from their
@@ -2472,6 +2527,7 @@ impl GameState {
         // then the office pays upkeep and trains recruits (office slot 12).
         self.spy_budgets();
         self.pay_budget_items();
+        self.cut_forces(&upkeep);
         // Task forces move right after orders, in each empire's update
         // (`tEmpire` slot 78 reaches every sector's slot 45, `0x6c34a0`).
         let costs = self

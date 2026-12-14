@@ -209,6 +209,9 @@ pub mod kind {
     pub const TECH_LEVEL: &str = "TechTheoreticalComplete";
     /// Fewer than 11 turns of money left (`0x654780`): value 1 the turns.
     pub const EMPIRE_BANKRUPT: &str = "EmpireBankrupt";
+    /// The military scraps forces its maintenance budget cannot pay for
+    /// (`0x632850`): no values.
+    pub const MILITARY_MAINT_RESERVE_SCRAP: &str = "MilitaryMaintReserveScrap";
     /// A planet lost to revolt (`0x6aeca0`): value 1 the planet.
     pub const REVOLT_PLANET_LEFT: &str = "RevoltPlanetLeft";
     /// A system explored by a task force (`0x6d7070`): value 1 the star.

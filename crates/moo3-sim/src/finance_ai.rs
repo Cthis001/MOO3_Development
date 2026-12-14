@@ -48,6 +48,13 @@ pub struct Input {
     pub income: i64,
     /// The general budgetary policy (`+0x150`).
     pub policy: u8,
+    /// What the turn is expected to leave (empire slot 282, `0x678030`):
+    /// the gross product at the empire's own tax rate, the senate's
+    /// dues, and trade and interest above 0, less the ten items as they
+    /// stand and trade and interest below 0.
+    pub net: i64,
+    /// The planets' gross product (`+0x34`).
+    pub gross: i64,
     /// Items 4 to 9 as the turn finds them: debt interest, robots,
     /// negative trade, tribute, the spies' upkeep (intelligence office
     /// slot 30) and maintenance. 0 to 3 are 0.
@@ -110,6 +117,25 @@ fn spies_wanted(s: &Spies) -> i64 {
     let total = want * s.contacts;
     let extra = if total > 0 { total.max(5) } else { 0 };
     (total + extra - s.places).max(0)
+}
+
+/// What a computer empire deep in debt takes off its budget
+/// (`0x61e6d0`). It can draw on twice its gross product (empire slot
+/// 274). When the treasury and the turn's net together are below nine
+/// tenths of that in debt, the cut is the larger of what they are below
+/// it and the smaller of twice the net's size and what they are below
+/// three quarters of it.
+fn debt_cut(treasury: i64, net: i64, gross: i64) -> i64 {
+    let draw = 2 * gross;
+    let have = treasury + net;
+    let most = (draw * 9 / 10).max(0);
+    if have >= -most {
+        return 0;
+    }
+    let short = (-(most + have)).max(0);
+    let twice = (net.abs() * 2).max(0);
+    let lower = (-(draw * 3 / 4 + have)).max(0);
+    short.max(twice.min(lower))
 }
 
 /// How much the empire means to spend (`0x61e6d0`, the start): by policy,
@@ -175,6 +201,19 @@ pub fn plan(i: &Input, rng: &mut GameRng) -> [i64; ITEMS] {
     let fixed: i64 = items[4..].iter().sum();
     if i.computer && t <= fixed && fixed <= avail {
         return items;
+    }
+    if i.computer {
+        // Deep in debt: the spies' upkeep, maintenance and the robots
+        // give way, in that order, and nothing else is spent.
+        let mut cut = debt_cut(i.treasury, i.net, i.gross);
+        if cut > 0 {
+            for k in [INTELLIGENCE, MAINTENANCE, 5] {
+                let x = cut.min(items[k]);
+                items[k] -= x;
+                cut -= x;
+            }
+            return items;
+        }
     }
     let mut sum: i64 = items.iter().sum();
     items[1] = floor.min((avail - sum).max(0));
@@ -359,8 +398,14 @@ pub fn input(state: &GameState, empire: EmpireId, computer: bool) -> Option<Inpu
     items[MAINTENANCE] = e.maintenance;
     let f = usize::from(e.war_footing.min(4));
     let mb = &rules.military_build;
+    let (expenses, _) = state.cash_flow(empire);
+    let taxed = (Fixed::from_int(gross) * e.taxes.empire).round();
+    let earned =
+        taxed + e.ledger.senate_trade + e.trade_income.max(0) + e.ledger.debt_interest.max(0);
     Some(Input {
         computer,
+        net: earned.max(0) - expenses.max(0),
+        gross,
         available: crate::empire::budget_available(e.ledger.taxes, gross, e.treasury, 0),
         treasury: e.treasury,
         income: e.ledger.taxes + e.ledger.debt_interest + e.trade_income,
@@ -394,8 +439,8 @@ pub fn orders(
         return Vec::new();
     };
     // A person after turn 1: `0x61e6d0` stops before planning, and
-    // `0x61e5a0` sends items 4 to 9 as they stand (item 8 is the
-    // intelligence office's own budget) and the person's own shares of
+    // `0x61e5a0` sends items 4 to 9 as the turn finds them (item 8 the
+    // spies' upkeep, item 9 the units') and the person's own shares of
     // items 0 to 3 (empire `+0xe0`). The shares stay, but each order
     // works its amount out again from what is available now (`0x677af0`
     // with its flag set), so a person's spending follows their income:
@@ -407,10 +452,10 @@ pub fn orders(
         };
         let mut out = vec![
             Command::IntelligenceBudget {
-                amount: u32::try_from(i.items[INTELLIGENCE].max(0)).unwrap_or(u32::MAX),
+                amount: u32::try_from(i.fixed[INTELLIGENCE].max(0)).unwrap_or(u32::MAX),
             },
             Command::MaintenanceBudget {
-                amount: u32::try_from(i.items[MAINTENANCE].max(0)).unwrap_or(u32::MAX),
+                amount: u32::try_from(i.fixed[MAINTENANCE].max(0)).unwrap_or(u32::MAX),
             },
         ];
         for (k, &share) in e.budget_shares.iter().enumerate() {
@@ -582,6 +627,49 @@ mod tests {
             rng.range_i64(0, 1 << 30),
             GameRng::new(3).range_i64(0, 1 << 30)
         );
+    }
+
+    #[test]
+    fn computers_in_debt_cut_spies_then_maintenance() {
+        // It can draw on 2,000; nine tenths is 1,800 and three quarters
+        // 1,500. At -1,800 nothing is cut.
+        assert_eq!(debt_cut(-1700, -100, 1000), 0);
+        // At -1,900: 100 below nine tenths, 400 below three quarters,
+        // and twice the net is 200. The larger of 100 and 200.
+        assert_eq!(debt_cut(-1800, -100, 1000), 200);
+        // A small net leaves what it is below nine tenths.
+        assert_eq!(debt_cut(-1895, -5, 1000), 100);
+        // A net above 0 counts by its size too.
+        assert_eq!(debt_cut(-2400, 300, 1000), 600);
+        let mut fixed = [0; ITEMS];
+        fixed[INTELLIGENCE] = 30;
+        fixed[MAINTENANCE] = 250;
+        let i = Input {
+            computer: true,
+            available: 100,
+            treasury: -1800,
+            income: 50,
+            policy: 1,
+            net: -100,
+            gross: 1000,
+            fixed,
+            planet_spending: 100,
+            military_floor: 10,
+            military_cap: 30,
+            ..Input::default()
+        };
+        // 200 to cut: all 30 of the spies' upkeep, then 170 of
+        // maintenance. Nothing goes to the sliders.
+        let items = plan(&i, &mut GameRng::new(1));
+        assert_eq!(items[INTELLIGENCE], 0);
+        assert_eq!(items[MAINTENANCE], 80);
+        assert_eq!(items[..4], [0; 4]);
+        // A person in the same debt cuts nothing.
+        let person = Input {
+            computer: false,
+            ..i
+        };
+        assert_eq!(plan(&person, &mut GameRng::new(1))[MAINTENANCE], 250);
     }
 
     #[test]

@@ -750,6 +750,22 @@ fn maintenance_rates_load() {
 }
 
 #[test]
+fn scrap_values_load() {
+    use moo3_data::rules::fleet::upkeep;
+    let Some(install) = install() else { return };
+    let s = install.rules().unwrap().game_rules().unwrap().scrap_values;
+    // Each is a share of the price, and scrapped ships pay some of
+    // theirs back.
+    let one = moo3_core::Fixed::ONE;
+    assert!(
+        s.iter().all(|v| *v >= moo3_core::Fixed::ZERO && *v <= one),
+        "{s:?}"
+    );
+    assert!(s[upkeep::SHIPS_IN_RESERVE] > moo3_core::Fixed::ZERO);
+    assert!(s[upkeep::SHIPS_IN_SERVICE] > moo3_core::Fixed::ZERO);
+}
+
+#[test]
 fn report_types_load() {
     use moo3_data::rules::sitrep;
     let Some(install) = install() else { return };

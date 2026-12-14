@@ -1323,7 +1323,9 @@ during turn 1 still has the starting shares, so they are carried out
 with the turn, before the person's own (see `save-files.md`). For a
 person it plans only on turn 1 (the game's turn counter, `[0x9d8d94] +
 0xa`, is 1; making a game sets it): from turn 2 on it stops before
-planning and `0x61e5a0` sends items 4 to 9 as they stand and the
+planning and `0x61e5a0` sends items 4 to 9 as the turn finds them
+(below, "Fixed items"; pass 158 re-read this: the array it sends is the
+one just filled, not the empire's own) and the
 person's own shares of items 0 to 3 (empire `+0xe0`). The shares stay
 as they are, but each share order (`0x3c`, slot 280 `0x677af0` with its
 flag set) works the item's amount out again from what is available now,
@@ -1372,7 +1374,8 @@ fit in `A`, those are the budget. When the treasury plus the turn's
 net (slot `0x468`) is below `-0.9 x 2 x gross product`, it cuts items
 8, 9 and 5, in that order, by the largest of that shortfall and the
 smaller of twice the net and the shortfall against three quarters, and
-stops there. Neither is ported (the port has no robots). After the
+stops there (ported in pass 158; see "Scrapping forces", below, for
+the sums; the port has no robots, so item 5 is 0). After the
 military's floor it may add spy money to item 8 (below; pass 138).
 
 **Spy money (pass 138).** A computer empire then works out how many
@@ -1432,8 +1435,8 @@ Ported as `moo3_sim::fleet::maintenance`, `moo3_sim::ground::upkeep` and
 `Command::MaintenanceBudget`, which the adviser sends with the
 intelligence budget. The empire's update (slot 78) pays item 9 with the
 others. After its orders it also asks the military AI (`0x632850`) to
-cut its forces when item 9 plus one is below what they cost; that is
-not ported.
+cut its forces when item 9 plus one is below what they cost: see
+"Scrapping forces (pass 158)", below.
 
 **The rounds.** Military grants start at the floor (at most what `A`
 has left after the other items). What is left of `T` is shared in up to
@@ -1757,6 +1760,113 @@ forces a ground battle makes for militia are divisions.
   ships', so the finance adviser's maintenance budget covers both.
 * In a sample game of four computer empires, ground units are under a
   tenth of what the ships cost at turn 150.
+
+## Scrapping forces (pass 158)
+
+The empire's update after the orders (slot 78, `0x6777c0`) pays the
+budget items, item 9 last. Then, when item 9 plus 1 is below what the
+empire's units cost (`+0x2bc + +0x2c0`, the ships' and the ground
+units' figures the economy turn kept, which the finance adviser read
+too), it has the military AI scrap forces: `0x632850(item 9, ships,
+ground)`. Every empire's AI has a military, a person's too.
+
+**When the item falls short.** The finance adviser sets item 9 to those
+same figures every turn, for a person as for a computer, so the item
+covers them unless something cuts it:
+
+* a computer empire deep in debt: with `D` twice its gross product
+  (empire slot 274, what it can draw on) and `H` its treasury plus the
+  turn's net (slot 282, `0x678030`), when `H < -(D x 9 / 10)` the
+  adviser takes `max(-(D x 9 / 10 + H), min(2 x |net|, max(0, -(D x 3 /
+  4 + H))))` off items 8, 9 and 5 in that order, each as far as it
+  goes, sends no slider any money and stops;
+* a person's own order for the item (order 59), which the adviser keeps
+  to within a tolerance. The port has no screen that sends one.
+
+The net is income less expenses, each at least 0. Income (`0x678050`):
+the gross product (`+0x34`) and `+0x38`, each times the empire's own
+tax rate (`+0xa0`) and rounded, the senate's dues (`+0x338`), `+0x33c`,
+forced labour, and trade (`+0x334`) and debt interest (`+0x328`) when
+above 0. Expenses (`0x678120`): items 9, 1, 0, 2, 3, 8, 7 and 5 as they
+stand, and trade and debt interest when below 0. So the taxes it counts
+on are an estimate at the empire's rate alone, not what the planets
+paid.
+
+**The cut** (`0x632850`). The deficit is the units' cost less item 9,
+in fixed point; nothing happens unless it is above 0. The local player
+is told `MilitaryMaintReserveScrap` (no values). Every draw is from the
+game's main stream.
+
+*Reserves first.* Two lists, each filled from the last index to the
+first: the units in the empire's pool (those whose `+0x32` is clear:
+all of them outside a battle) and the ships on its reserve list
+(`+0x29c`) that are not dead (`+9`). While the deficit is above 0 and
+either list has something, `r = rng(0, 2)`; a ship is taken when `r` is
+0 or no unit is left, and a ship is left; otherwise a unit. One is
+drawn evenly from its list and taken off it:
+
+* a ship takes its price times the upkeep rate for ships in reserve off
+  the deficit (`0x4626b0`, halved for system ships and orbitals; 10 for
+  a ship without a design) and is scrapped by the player's own scrap
+  order (slot 242, `0x676c40`), which pays its price times `ScrapVal`
+  for ships in reserve (`0x4625f0`), truncated, into the treasury;
+* a unit takes its price times the rate for armies in reserve off the
+  deficit and is scrapped by `0x675770`, which pays its price times
+  `ScrapVal` for armies in reserve (`0x59f6d0`).
+
+*Then the forces in service*, when the deficit is still above 0. Two
+more lists from the empire's sector, again from the last to the first:
+its task forces that are not on an expedition and not finished, and its
+formations that are not aboard a task force (place kind `+0x3c` not 1).
+The same draw picks between them (a task force on 0 or with no
+formation left). The one drawn leaves its list, so each is cut once.
+
+* A task force: its non-empty rings are listed (core, escorts,
+  pickets). While the deficit is above 0 and a ring is listed, a ring
+  is drawn evenly, then a ship of it; the ship pays its price times
+  `ScrapVal` for ships in service into the treasury and takes its
+  upkeep off the deficit, and a ring left empty leaves the list. Then,
+  whatever the deficit, the troops aboard are cut to the room the ships
+  left have (`0x49ab90`): units drawn evenly from the last formation
+  aboard, each paid for and counted as a unit in reserve is, and a
+  formation left empty disbanded. A task force with no ring left is
+  deleted.
+* A formation: while the deficit is above 0 and it has units, one is
+  drawn evenly and scrapped as a unit in reserve is. Left empty, it is
+  disbanded (`0x59d920`).
+
+The upkeep a scrapped ship in service takes off the deficit is worked
+out at the reserve rate, and so is a formation's unit's
+([`original-bugs.md`](../original-bugs.md), 30).
+
+`ScrapVal` is the `CostandValue` table's second figure, by the same
+rows as `Maint` (`0x9c5cd0`, read by `0x563cf0`). With the real data
+ships pay back half their price and ground units nothing.
+
+**In the port:**
+
+* `moo3_data::rules::fleet::load_scrap_values` reads the column
+  (`GameRules::scrap_values`, `FleetRules::scrap_values`).
+* `finance_ai::debt_cut` is the adviser's cut, in `finance_ai::plan`.
+  `+0x38`, `+0x33c` and forced labour count as 0 in the net. A person's
+  adviser now sends items 8 and 9 as the turn finds them (the spies'
+  upkeep and the units'), where it used to send the items back as they
+  stood.
+* `force_cuts::cut` is the cut, called by `GameState::cut_forces` after
+  `pay_budget_items`. `apply_orders` records each empire's upkeep
+  before any order is applied, which is the figure the adviser read.
+  It draws from its own stream (`ECONOMY`, 5), the empires in order.
+* The port keeps no sector list of formations: they are listed by star,
+  planet and place, so the same draws can fall on other formations than
+  the original's would.
+* The reserve list is the empire's star ships in no task force (see
+  "Ground unit upkeep"). A scrapped ship is marked gone; a task force
+  with no ship left is marked disbanded.
+* Slot 78 first scraps the reserve ships the player marked on the
+  fleet screen (the empire's mark array, `+0x2ac`). The port has no
+  such marks yet.
+* The 400-turn and 200-turn sample games run exactly as before: no
+  computer empire in them falls that far into debt.
 
 ## Antaran expeditions (pass 147)
 
