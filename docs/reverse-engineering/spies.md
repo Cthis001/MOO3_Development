@@ -411,10 +411,27 @@ So a scandal only rolls dice; see `docs/original-bugs.md`, row 25. The
 reports `ScandalCorrect`, `ScandalLie` and `ScandalAccuser` are in
 `Sitrep.txt` but nothing in the program names them.
 
-### Not ported yet
+### Not ported yet (pass 145): inputs from other parts of the game
 
-The leaders' spy skills, the empire cost factor, and the leaders in
-the office's and the ministries' jobs.
+* **The leaders' spy skills** (the edge, `0x689600`): the owner's
+  `SpOff` plus two table values for the leader in its job from empire
+  slot 174 with 1 (`0x6d2390` and `0x6d23c0` with 0, by the leader's
+  slots 13 and 14, its type and nature; a value past 8 counts 0), less
+  each other empire's `SpDef` plus the same for its slot-174 job with 0
+  (tables with 1). The port makes no leaders for those jobs (plan 3.11),
+  so they count as none.
+* **The leaders in the office's and the ministries' jobs** (the
+  cover-up): the same gap.
+* **The empire's cost factor** (`+0x28`): empire slot 352 (`0x6745a0`),
+  run by the empire's turn (slot 44) and by planets. It starts from the
+  empire's wealth (slot 19) over its planets (slot 53) against the first
+  threshold (`0x95c148`, two square roots), times the planets against the
+  second (`0x95c150`, one square root), adds the `HFofGovt` modifiers
+  (`0x418260`, `0x418440`) and `0x674a80`, and is held between 1 and 50.
+  Planets (`tPlanet` slot 43), systems (slot 74), building costs
+  (`0x664a70`), empire slot 336, spy upkeep (`0x6ccc50`) and the office's
+  item 1 read it. That is the economy's (plan 3.6); the port reads it as
+  1.
 
 ### Pass 139: what is left is mostly dead or the screen's
 
