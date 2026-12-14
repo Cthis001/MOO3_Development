@@ -21,8 +21,14 @@ pub const CHANGE_RACE: &str = "ngoRBChR";
 /// The race panel: its picture, description and name line.
 const RACE_PICTURE: &str = "ngoRRaPi";
 const RACE_TEXT: &str = "ngoRRPDe";
-/// What the port does not do yet: run turns by themselves.
+/// "Auto-run to turn:" and its box (single player only): the computer
+/// plays the player's empire until that turn (`0x454450` reads the box,
+/// `tGameStatePlayingGame` slot 5 ends the turns and hands it back).
 const AUTO_RUN: &str = "AutoRunR";
+/// The box's text, an unnamed rect inside it.
+const AUTO_RUN_TEXT: &str = "AutoRunR//@4,5";
+/// The most digits the box takes.
+const AUTO_RUN_DIGITS: usize = 4;
 
 /// The counters, in the original's order (`0x9584b4`): the spinner
 /// rect, the least and the most (`0x453c40`, `0x453c70`).
@@ -65,6 +71,9 @@ pub struct Choices {
     /// timer, no limit on combats, the senate win, (unused: the sole
     /// superpower win is always on), the Antaran X's win.
     pub flags: [bool; 6],
+    /// Auto-run to this turn; 0 for none (`0x9d942c`, kept in
+    /// `quickgame.dat` too).
+    pub auto_run: u32,
 }
 
 impl Default for Choices {
@@ -76,6 +85,7 @@ impl Default for Choices {
             counters: [8, 10, 5, 5],
             lists: [1, 0, 0, 0, 0],
             flags: [false, false, false, true, false, true],
+            auto_run: 0,
         }
     }
 }
@@ -108,10 +118,14 @@ impl Choices {
             let Some((key, value)) = line.split_once('=') else {
                 continue;
             };
+            let key = key.trim();
+            if key == AUTO_RUN_KEY {
+                c.auto_run = value.trim().parse().unwrap_or(0);
+                continue;
+            }
             let Ok(n) = value.trim().parse::<u8>() else {
                 continue;
             };
-            let key = key.trim();
             if let Some(i) = COUNTERS.iter().position(|(k, _, _)| *k == key) {
                 let (_, least, most) = COUNTERS[i];
                 if (least..=most).contains(&n) {
@@ -139,6 +153,7 @@ impl Choices {
         for (k, v) in FLAG_KEYS.iter().zip(self.flags) {
             out.push_str(&format!("{k}={}\n", u8::from(v)));
         }
+        out.push_str(&format!("{AUTO_RUN_KEY}={}\n", self.auto_run));
         out
     }
 
@@ -156,6 +171,9 @@ impl Choices {
         std::fs::write(path, self.text()).map_err(|e| format!("{}: {e}", path.display()))
     }
 }
+
+/// The auto-run turn's key in the remembered choices.
+const AUTO_RUN_KEY: &str = "NumTrnsT";
 
 /// Keys for the six flags in the remembered choices.
 const FLAG_KEYS: [&str; 6] = [
@@ -196,6 +214,8 @@ pub struct Screen {
     pub name: String,
     /// Each list's items, from the display strings.
     pub items: [Vec<String>; 5],
+    /// The auto-run box, or `None` where it is hidden (network games).
+    pub auto_run: Option<crate::setup::TextField>,
 }
 
 impl Screen {
@@ -208,11 +228,42 @@ impl Screen {
         lists: &dyn Fn(&str) -> Option<Vec<String>>,
     ) -> Screen {
         let items = LISTS.map(|(_, key)| lists(key).unwrap_or_default());
+        let mut field = crate::setup::TextField::new(AUTO_RUN_DIGITS);
+        field.digits = true;
+        if choices.auto_run > 0 {
+            field.insert(&choices.auto_run.to_string());
+        }
         Screen {
             choices,
             race,
             name: name.to_owned(),
             items,
+            auto_run: Some(field),
+        }
+    }
+
+    /// The screen for a network game, where the original hides the
+    /// auto-run box.
+    pub fn networked(mut self) -> Screen {
+        self.auto_run = None;
+        self.choices.auto_run = 0;
+        self
+    }
+
+    /// A key: typing goes into the auto-run box; Enter starts and
+    /// Escape (`None`) goes back.
+    pub fn key(&mut self, key: Option<&crate::setup::Key>) -> Option<Done> {
+        use crate::setup::Key;
+        match key {
+            None => Some(Done::Back),
+            Some(Key::Enter) => Some(Done::Start),
+            Some(k) => {
+                if let Some(f) = &mut self.auto_run {
+                    f.key(k);
+                    self.choices.auto_run = f.text.parse().unwrap_or(0);
+                }
+                None
+            }
         }
     }
 
@@ -283,7 +334,12 @@ impl Screen {
             .insert(RACE_TEXT.into(), self.race.description.clone());
         view.values
             .insert("Chosen Race: %value%".into(), self.race.name.clone());
-        view.hide.push(AUTO_RUN.into());
+        match &self.auto_run {
+            Some(f) => {
+                view.texts.insert(AUTO_RUN_TEXT.into(), f.shown(true));
+            }
+            None => view.hide.push(AUTO_RUN.into()),
+        }
         view
     }
 }
@@ -346,6 +402,7 @@ mod tests {
             counters: [3, 7, 0, 9],
             lists: [2, 3, 4, 5, 1],
             flags: [true, false, true, false, false, true],
+            auto_run: 25,
         };
         assert_eq!(Choices::parse(&c.text()), c);
         // Lines out of range or unread keep the defaults.
@@ -395,5 +452,31 @@ mod tests {
         assert_eq!(view.texts["ngoRSpCP//ngoRTxSp@4,0"], "16");
         assert!(!view.checks["ngoRChVO"]);
         assert_eq!(view.pictures["ngoRRaPi"], "pic_testers");
+    }
+
+    #[test]
+    fn the_auto_run_box_takes_a_turn() {
+        use crate::setup::Key;
+        let mut screen = Screen::new(Choices::default(), card(), "Testers", &words);
+        assert_eq!(screen.content().texts[AUTO_RUN_TEXT], "_");
+        // Only digits go in, at most four.
+        for t in ["1", "x", "2", "0", "0", "9"] {
+            assert_eq!(screen.key(Some(&Key::Text(t.into()))), None);
+        }
+        assert_eq!(screen.choices.auto_run, 1200);
+        screen.key(Some(&Key::Backspace));
+        assert_eq!(screen.choices.auto_run, 120);
+        assert_eq!(screen.content().texts[AUTO_RUN_TEXT], "120_");
+        assert_eq!(screen.key(Some(&Key::Enter)), Some(Done::Start));
+        assert_eq!(screen.key(None), Some(Done::Back));
+        // A remembered turn fills the box; a network game hides it.
+        let again = Screen::new(screen.choices.clone(), card(), "Testers", &words);
+        assert_eq!(
+            again.auto_run.as_ref().map(|f| f.text.as_str()),
+            Some("120")
+        );
+        let net = again.networked();
+        assert_eq!(net.choices.auto_run, 0);
+        assert!(net.content().hide.contains(&AUTO_RUN.to_owned()));
     }
 }
