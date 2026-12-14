@@ -12,6 +12,12 @@ pub const MAX_EMPIRES: usize = 32;
 /// game with players has them; the players follow from id 1.
 pub const NEW_ORIONS: EmpireId = EmpireId(0);
 
+/// The New Orions' turns since a punishment when the game starts (the
+/// constructor `0x6714a0` sets `+0x294` to 11 for slot 0).
+pub const START_SMACKDOWNS: i64 = 11;
+/// Most times an empire's punishments are counted (slot 109).
+pub const MAX_SMACKDOWNS: i64 = 4;
+
 /// Most players a game can hold: every slot but the New Orions'.
 pub const MAX_PLAYERS: usize = MAX_EMPIRES - 1;
 
@@ -176,6 +182,13 @@ pub struct Empire {
     /// The empire a computer player has chosen to fight (the player
     /// record's `+0x18`, order 92), `None` for no one (`0xff`).
     pub fight: Option<EmpireId>,
+    /// The New Orions' military only: the empire they mean to punish (the
+    /// military's `+0x27c`, set by `0x638610`), `None` for none (0).
+    pub smackdown: Option<EmpireId>,
+    /// Empire `+0x294` (slots 108 to 110): for the New Orions the turns
+    /// since their last punishment (11 at the start, one more every turn);
+    /// for others how often they were punished, at most 4.
+    pub smackdowns: i64,
     /// The budget tab's four spending sliders (empire `+0xe0 + 4n`, order
     /// 60), in thousandths of what the empire can spend: [`GRANTS`],
     /// [`MILITARY_GRANTS`], [`ADDITIONAL_RESEARCH`] and [`UNREST`]. They
@@ -373,6 +386,8 @@ impl Empire {
             spending_policy: BALANCED,
             press: 0,
             fight: None,
+            smackdown: None,
+            smackdowns: 0,
             budget_shares: START_SHARES,
             budget_items: [0; BUDGET_ITEMS],
             maintenance: 0,
@@ -435,6 +450,14 @@ impl StableHash for Empire {
         if let Some(f) = self.fight {
             h.u8(0x46);
             h.value(&f);
+        }
+        if let Some(t) = self.smackdown {
+            h.u8(0x53);
+            h.value(&t);
+        }
+        if self.smackdowns != 0 {
+            h.u8(0x73);
+            h.i64(self.smackdowns);
         }
         for s in self.budget_shares {
             h.u32(u32::from(s));

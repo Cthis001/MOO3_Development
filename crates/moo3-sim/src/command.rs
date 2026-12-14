@@ -366,6 +366,10 @@ pub enum Command {
     /// Note the empire the issuer's computer player means to fight, or
     /// none (order 92, the player record's `+0x18`).
     SetFightTarget { empire: Option<EmpireId> },
+    /// The New Orions mean to punish `target` (`0x638610`, called by their
+    /// AI's answer to a declaration of war). Only the New Orions' computer
+    /// player sends it.
+    MarkSmackdown { target: EmpireId },
 }
 
 impl Command {
@@ -436,6 +440,7 @@ impl Command {
             Self::FormExpedition { .. } => 62,
             Self::AddCasusBelli { .. } => 63,
             Self::SetFightTarget { .. } => 64,
+            Self::MarkSmackdown { .. } => 65,
         }
     }
 }
@@ -621,6 +626,7 @@ impl CommandBuffer {
                 Command::SetFightTarget { empire } => {
                     w.extend(empire.map_or(u32::MAX, |e| e.0).to_le_bytes());
                 }
+                Command::MarkSmackdown { target } => w.extend(target.0.to_le_bytes()),
                 Command::SpyItem { item } => w.push(*item),
                 Command::SpyOperations { points } => w.extend(points.to_le_bytes()),
                 Command::SpyRisk { target, risk } => {
@@ -950,6 +956,9 @@ impl CommandBuffer {
                 },
                 64 => Command::SetFightTarget {
                     empire: Some(r.u32()?).filter(|&e| e != u32::MAX).map(EmpireId),
+                },
+                65 => Command::MarkSmackdown {
+                    target: EmpireId(r.u32()?),
                 },
                 62 => Command::FormExpedition {
                     star: StarId(r.u32()?),
@@ -1449,7 +1458,10 @@ mod tests {
         .push(Command::SetFightTarget {
             empire: Some(EmpireId(3)),
         })
-        .push(Command::SetFightTarget { empire: None });
+        .push(Command::SetFightTarget { empire: None })
+        .push(Command::MarkSmackdown {
+            target: EmpireId(4),
+        });
         b
     }
 
