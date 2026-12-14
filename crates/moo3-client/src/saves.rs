@@ -6,6 +6,9 @@
 //! turns again, which rebuilds the exact state and stops at the first turn
 //! that comes out different (another build or other rules). The files go
 //! in one folder, named after the save, with [`EXTENSION`].
+//!
+//! LOAD GAME also lists the original game's own saves (`.gam`, plan 7.5)
+//! from its install, after the port's: loading one goes on from it.
 
 use crate::main_screen::{ScreenContent, Table};
 use crate::screen::View;
@@ -97,6 +100,8 @@ pub struct Saved {
     pub turns: u32,
     /// The player's race (its place in the race list), if a person plays.
     pub race: Option<u8>,
+    /// One of the original game's saves, which the panel never deletes.
+    pub original: bool,
 }
 
 /// The player's empire slot in a game's start, if a person plays.
@@ -129,6 +134,61 @@ pub fn list(dir: &Path) -> Vec<Saved> {
                     path,
                     turns: save.turns.len() as u32,
                     race,
+                    original: false,
+                },
+            ))
+        })
+        .collect();
+    found.sort_by(|a, b| b.0.cmp(&a.0).then_with(|| a.1.name.cmp(&b.1.name)));
+    found.into_iter().map(|(_, s)| s).collect()
+}
+
+/// The original game's saves under `dir` (its `SaveGameFiles`, with the
+/// autosaves' folder), newest first, named after their files with the
+/// folder they are in. Files that do not read are left out.
+pub fn list_originals(dir: &Path) -> Vec<Saved> {
+    let mut paths = Vec::new();
+    let mut dirs = vec![dir.to_path_buf()];
+    while let Some(d) = dirs.pop() {
+        let Ok(entries) = std::fs::read_dir(&d) else {
+            continue;
+        };
+        for p in entries.flatten().map(|e| e.path()) {
+            if p.is_dir() && d == dir {
+                dirs.push(p);
+            } else if p.extension().is_some_and(|x| x.eq_ignore_ascii_case("gam")) {
+                paths.push(p);
+            }
+        }
+    }
+    let mut found: Vec<(std::time::SystemTime, Saved)> = paths
+        .into_iter()
+        .filter_map(|path| {
+            let data = std::fs::read(&path).ok()?;
+            let file = path.display().to_string();
+            let save = moo3_data::gam::Save::parse(&file, &data).ok()?;
+            let turn = save.small_sections(&file).ok()?.game.turn;
+            let stem = path.file_stem()?.to_string_lossy().into_owned();
+            let name = match path
+                .parent()
+                .filter(|p| *p != dir)
+                .and_then(|p| p.file_name())
+            {
+                Some(folder) => format!("{}/{stem}", folder.to_string_lossy()),
+                None => stem,
+            };
+            let when = std::fs::metadata(&path)
+                .and_then(|m| m.modified())
+                .unwrap_or(std::time::UNIX_EPOCH);
+            Some((
+                when,
+                Saved {
+                    name,
+                    path,
+                    // The original counts turns from 1.
+                    turns: u32::from(turn.max(1)) - 1,
+                    race: None,
+                    original: true,
                 },
             ))
         })
@@ -172,6 +232,9 @@ pub struct Panel {
     pub ask: Option<Ask>,
     /// A line in place of the heading, after something went wrong.
     pub problem: Option<String>,
+    /// Where the original game's saves are, listed after the port's when
+    /// loading.
+    pub originals: Option<PathBuf>,
 }
 
 impl Panel {
@@ -185,11 +248,22 @@ impl Panel {
             name: TextField::with(suggested, NAME_MAX),
             ask: None,
             problem: None,
+            originals: None,
         };
         if mode == Mode::Load && !p.saves.is_empty() {
             p.pick(0);
         }
         p
+    }
+
+    /// Lists the original game's saves in `dir` too, when loading.
+    pub fn with_originals(mut self, dir: Option<PathBuf>) -> Panel {
+        self.originals = dir.filter(|_| self.mode == Mode::Load);
+        self.refresh();
+        if self.picked.is_none() && !self.saves.is_empty() {
+            self.pick(0);
+        }
+        self
     }
 
     /// The panel's layout name.
@@ -218,6 +292,9 @@ impl Panel {
     /// Reads the folder again, after a save or delete.
     pub fn refresh(&mut self) {
         self.saves = list(&self.dir);
+        if let Some(d) = &self.originals {
+            self.saves.extend(list_originals(d));
+        }
         self.picked = self.saves.iter().position(|s| s.name == self.name.text);
     }
 
@@ -249,7 +326,12 @@ impl Panel {
         match name {
             CANCEL => Some(Act::Close),
             CONFIRM => self.confirm(),
-            DELETE if self.picked.is_some() => {
+            DELETE
+                if self
+                    .picked
+                    .and_then(|i| self.saves.get(i))
+                    .is_some_and(|s| !s.original) =>
+            {
                 self.ask = Some(Ask::Delete);
                 None
             }
@@ -378,6 +460,26 @@ mod tests {
             s.record(&[], t as u64);
         }
         s
+    }
+
+    #[test]
+    fn the_originals_saves_are_never_deleted() {
+        let d = scratch("originals");
+        let mut p = Panel::open(Mode::Load, d.clone(), "");
+        p.saves.push(Saved {
+            name: "Turn 0010".into(),
+            path: d.join("Turn 0010.gam"),
+            turns: 9,
+            race: None,
+            original: true,
+        });
+        p.pick(0);
+        assert_eq!(p.click(DELETE), None);
+        assert_eq!(p.ask, None);
+        assert_eq!(p.click(CONFIRM), Some(Act::Load(d.join("Turn 0010.gam"))));
+        // A folder with no saves of the original's lists none.
+        let p = Panel::open(Mode::Load, d.clone(), "").with_originals(Some(d.clone()));
+        assert!(p.saves.is_empty());
     }
 
     #[test]

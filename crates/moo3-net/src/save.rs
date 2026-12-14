@@ -18,8 +18,9 @@ const MAGIC: &[u8; 8] = b"MOO3SAVE";
 /// Version 2 added the events, victories and combat timer to the
 /// settings; version 1 saves still load, with those at their defaults.
 /// Version 3 added each empire's flag and colour; older saves leave them
-/// to the game.
-const VERSION: u16 = 3;
+/// to the game. Version 4 added the original's save a game was loaded
+/// from (plan 7.5).
+const VERSION: u16 = 4;
 
 /// A game as its start and its orders.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -29,6 +30,10 @@ pub struct SaveGame {
     pub build: Digest,
     pub data: Digest,
     pub start: StartGame,
+    /// For a game loaded from one of the original's saves, that save's
+    /// bytes: the game starts from it ([`GameState::from_original`])
+    /// rather than from a new galaxy.
+    pub original: Option<Vec<u8>>,
     /// Each turn played: its orders and the full state hash after it.
     pub turns: Vec<SavedTurn>,
 }
@@ -78,6 +83,7 @@ impl SaveGame {
             build,
             data,
             start,
+            original: None,
             turns: Vec::new(),
         }
     }
@@ -118,6 +124,13 @@ impl SaveGame {
         w.raw(&self.build);
         w.raw(&self.data);
         put_start_game(&mut w, &self.start);
+        match &self.original {
+            Some(b) => {
+                w.u8(1);
+                w.bytes(b);
+            }
+            None => w.u8(0),
+        }
         w.u32(self.turns.len() as u32);
         for t in &self.turns {
             w.u64(t.hash);
@@ -141,6 +154,10 @@ impl SaveGame {
         let build = r.array32()?;
         let data = r.array32()?;
         let start = get_start_game_of(&mut r, version >= 2, version >= 3)?;
+        let original = match version >= 4 {
+            true if r.u8()? != 0 => Some(r.bytes()?.to_vec()),
+            _ => None,
+        };
         let n = r.count(8 + 4)?;
         let mut turns = Vec::with_capacity(n);
         for _ in 0..n {
@@ -158,6 +175,7 @@ impl SaveGame {
             build,
             data,
             start,
+            original,
             turns,
         })
     }
@@ -203,6 +221,15 @@ mod tests {
         let mut c = GalaxyConfig::default();
         c.star_count = s.settings.stars.unwrap_or(c.star_count);
         GameState::with_empires(s.seed, &c, &s.empires)
+    }
+
+    #[test]
+    fn the_original_save_goes_with_the_game() {
+        let mut save = SaveGame::new([1; 32], [2; 32], start());
+        save.original = Some(vec![9, 8, 7]);
+        save.record(&[], 42);
+        let back = SaveGame::decode(&save.encode()).unwrap();
+        assert_eq!(back, save);
     }
 
     #[test]
@@ -266,7 +293,8 @@ mod tests {
         old.extend_from_slice(&bytes[10..at]);
         old.extend_from_slice(old_settings);
         old.extend_from_slice(&plain.0[settings.0.len()..]);
-        old.extend_from_slice(&bytes[at + full.0.len()..]);
+        // Nor the original's save (version 4): skip its flag byte.
+        old.extend_from_slice(&bytes[at + full.0.len() + 1..]);
         let back = SaveGame::decode(&old).unwrap();
         assert_eq!(back.start.settings.events, Settings::EVENTS);
         assert_eq!(back.start.settings.victories, Settings::VICTORIES);

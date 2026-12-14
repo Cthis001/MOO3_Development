@@ -94,8 +94,16 @@ kind of object in a new save gets that object added.
    from a `.gam` is deterministic, so its save's start can be the
    `.gam` itself: its bytes kept in the save, then the turns' orders.
    That needs no encoder for the whole state.
-6. **In the client.** LOAD GAME lists the original's saves beside the
-   port's. A loaded game plays on.
+6. **In the client** (done). LOAD GAME lists the original's saves from
+   the install's `SaveGameFiles` (and its autosaves) after the port's,
+   with their turns; it never deletes them. Loading one goes on from it
+   (`--load` takes a `.gam` path too). Its record (save version 4) holds
+   the `.gam`'s bytes as its start, so saving and loading it plays the
+   turns again from there. Hosting such a game over the network is not
+   done yet: network starts have no room for the original's bytes.
+
+Still to read: treaties and attitudes, leaders, spies, and queue
+entries other than ships.
 
 Each stage is its own PR or several. Each is proved on the samples
 before the next starts. Stage 5 is checked by loading a sample, then

@@ -221,10 +221,75 @@ fn network_state(
     Ok((state, EmpireId(u32::from(joined.empire)), record))
 }
 
-/// The first state of the game a start describes.
+/// The first state of the game a start describes: a new galaxy, or the
+/// original's save it was loaded from.
 fn start_state(start: &moo3_net::StartGame, install: Option<&str>) -> Result<GameState, String> {
+    start_state_from(start, None, install)
+}
+
+fn start_state_from(
+    start: &moo3_net::StartGame,
+    original: Option<&[u8]>,
+    install: Option<&str>,
+) -> Result<GameState, String> {
     let config = game_config(&start.settings, install)?;
-    Ok(GameState::with_empires(start.seed, &config, &start.empires))
+    match original {
+        Some(data) => GameState::from_original(data, "the original's save", &config),
+        None => Ok(GameState::with_empires(start.seed, &config, &start.empires)),
+    }
+}
+
+/// A game from one of the original's saves (`.gam`, plan 7.5), with its
+/// record: the save's bytes are the start, so a save of it plays the
+/// turns again from there. The rules are a galaxy shape's (any: the
+/// map comes from the save) at the usual difficulty. The player plays
+/// the empire a person played.
+fn import_game(
+    path: &std::path::Path,
+    install: Option<&str>,
+) -> Result<(GameState, Option<EmpireId>, moo3_net::SaveGame), String> {
+    let data = std::fs::read(path).map_err(|e| format!("{}: {e}", path.display()))?;
+    let settings = moo3_net::Settings::new("A", None, DIFFICULTY);
+    let mut start = moo3_net::StartGame {
+        settings,
+        seed: 0,
+        empires: Vec::new(),
+        people: Vec::new(),
+    };
+    let state = start_state_from(&start, Some(&data), install)
+        .map_err(|e| format!("{}: {e}", path.display()))?;
+    start.seed = state.seed;
+    start.empires = state
+        .empires
+        .iter()
+        .skip(1)
+        .map(|e| EmpireSetup {
+            name: e.name.clone(),
+            controller: e.controller,
+            start: Default::default(),
+            race: e.race,
+            banner: moo3_sim::empire::Banner {
+                flag: Some(e.flag),
+                colour: Some(e.colour),
+            },
+        })
+        .collect();
+    let player = state
+        .empires
+        .iter()
+        .find(|e| e.controller == Controller::Human)
+        .map(|e| e.id);
+    if let Some(p) = player {
+        start.people.push((0, p.0 as u8, String::new()));
+    }
+    let opened = match install {
+        Some(dir) => moo3_data::Install::open(dir).ok(),
+        None => moo3_data::Install::from_env().and_then(Result::ok),
+    };
+    let v = versions(opened.as_ref());
+    let mut record = moo3_net::SaveGame::new(v.build, v.data, start);
+    record.original = Some(data);
+    Ok((state, player, record))
 }
 
 /// A saved game, by its name in the saves folder or its path, played
@@ -241,8 +306,14 @@ fn load_game(
     } else {
         saves::path_for(&saves::dir(), wanted)
     };
+    if path
+        .extension()
+        .is_some_and(|x| x.eq_ignore_ascii_case("gam"))
+    {
+        return import_game(&path, install);
+    }
     let save = saves::read(&path)?;
-    let first = start_state(&save.start, install)?;
+    let first = start_state_from(&save.start, save.original.as_deref(), install)?;
     let state = save
         .replay(|_| first)
         .map_err(|e| format!("{}: {e}", path.display()))?;
@@ -483,6 +554,8 @@ enum FrontAct {
 /// What is drawn over the map: the original's main screen (or another
 /// layout) when the install is there, else a turn bar.
 struct Hud {
+    /// The original game's saves folder, which LOAD GAME lists too.
+    originals: Option<std::path::PathBuf>,
     assets: Option<Assets>,
     /// Fonts by file name, loaded when first used.
     fonts: HashMap<String, Option<ab_glyph::FontVec>>,
@@ -778,6 +851,7 @@ impl Hud {
             .map(|c| race_list.title(c).unwrap_or_default())
             .collect();
         Hud {
+            originals: install.map(|i| i.root().join("SaveGameFiles")),
             assets,
             fonts: HashMap::new(),
             flag,
@@ -1548,7 +1622,10 @@ impl Hud {
                     self.saves = Some(Panel::open(Mode::Save, moo3_client::saves::dir(), &name));
                 }
                 Some(main_screen::LOAD_GAME) => {
-                    self.saves = Some(Panel::open(Mode::Load, moo3_client::saves::dir(), ""));
+                    self.saves = Some(
+                        Panel::open(Mode::Load, moo3_client::saves::dir(), "")
+                            .with_originals(self.originals.clone()),
+                    );
                 }
                 Some(main_screen::OPTIONS) => {
                     self.options = Some(moo3_client::options::Screen::new(&self.settings));
@@ -2715,7 +2792,10 @@ impl App {
             }
             FrontAct::Menu(Choice::LoadGame) => {
                 use moo3_client::saves::{self, Mode, Panel};
-                self.hud.saves = Some(Panel::open(Mode::Load, saves::dir(), ""));
+                self.hud.saves = Some(
+                    Panel::open(Mode::Load, saves::dir(), "")
+                        .with_originals(self.hud.originals.clone()),
+                );
             }
             FrontAct::Menu(Choice::Options) => {
                 self.hud.options = Some(moo3_client::options::Screen::new(&self.hud.settings));
@@ -4035,6 +4115,40 @@ fn dark_backing(at: [f32; 2], size: [f32; 2]) -> Placed {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// One of the original's saves loads, plays a turn, saves and loads
+    /// again to the same game.
+    #[test]
+    fn an_original_save_loads_plays_and_saves() {
+        let Some(install) = moo3_data::Install::from_env().and_then(Result::ok) else {
+            eprintln!("skipped: set MOO3_INSTALL_DIR to a Master of Orion 3 install to run");
+            return;
+        };
+        let originals = moo3_client::saves::list_originals(&install.root().join("SaveGameFiles"));
+        let Some(first) = originals.first() else {
+            eprintln!("skipped: no .gam files in the install");
+            return;
+        };
+        let wanted = first.path.to_string_lossy().into_owned();
+        let (mut state, player, mut record) = load_game(&wanted, None).unwrap();
+        assert_eq!(state.turn, first.turns);
+        let me = player.unwrap();
+        assert_eq!(state.empires[me.0 as usize].controller, Controller::Human);
+        // The listing names the player's race.
+        assert_eq!(
+            moo3_client::saves::player_slot(&record).map(u32::from),
+            Some(me.0)
+        );
+        let r = state.advance(&[]);
+        record.record(&[], r.hash.full);
+        let dir = std::env::temp_dir().join(format!("moo3-import-{}", std::process::id()));
+        let path = moo3_client::saves::path_for(&dir, "imported");
+        moo3_client::saves::write(&path, &record).unwrap();
+        let (again, _, back) = load_game(&path.to_string_lossy(), None).unwrap();
+        assert_eq!(again.state_hash(), state.state_hash());
+        assert_eq!(back.original, record.original);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 
     #[test]
     fn real_games_from_the_menu_take_their_settings() {
