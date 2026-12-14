@@ -1308,15 +1308,16 @@ impl Hud {
                 let area = parts
                     .iter()
                     .find(|a| a.name == moo3_client::setup::GAMES && a.contains(q));
+                let mut picked = None;
                 if let (Some(t), Some(a)) = (games, area) {
                     if let Some(row) = t.row_at(a.at[1], q[1]) {
-                        setup.pick_game(row);
+                        picked = setup.pick_game(row);
                     }
                 }
                 if setup.focus.is_none() {
                     setup.focus_on(Field::Chat);
                 }
-                None
+                picked
             }
         };
         self.setup_actions.extend(action);
@@ -3262,6 +3263,11 @@ impl App {
                         setup.games.len()
                     ));
                 }
+                Action::NextEmpire(n) => {
+                    if let Some(l) = &self.lobby {
+                        l.order(LobbyOrder::NextEmpire(n));
+                    }
+                }
                 Action::Say(text) => match &self.lobby {
                     Some(l) => l.order(LobbyOrder::Say(text)),
                     None => setup.say("Create or join a game to chat."),
@@ -3302,6 +3308,11 @@ impl App {
                 LobbyEvent::Line(l) => {
                     if let Some(s) = &mut self.hud.setup {
                         s.say(l);
+                    }
+                }
+                LobbyEvent::Seats(seats) => {
+                    if let Some(s) = &mut self.hud.setup {
+                        s.players = seats;
                     }
                 }
                 LobbyEvent::ChooseRace => {

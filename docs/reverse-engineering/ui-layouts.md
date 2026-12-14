@@ -554,6 +554,22 @@ own thread (`moo3_client::net::host_lobby`, `join_lobby`): players are
 seated as they come, chat lines are passed to everyone, and LAUNCH starts
 the game for all.
 
+**The player list** (`0x4f0d30`, rows `txtSrvEn` in `availGam`). While a
+game is hosted, the games box lists its players, the host first. Each
+guest's line has the original's empire menu (`PlyrEmpR`, a drop-down
+built as `PlyrEmpB`; on a change `0x4f0b10` stores the pick and turns
+START on or off) and ACCEPT and DENY buttons (`accept`, `deny`). A line
+whose last character is `v` says "Version Mismatch" and ACCEPT is off;
+`C` says "Copy Save Game" (the host sends the save, `tGameStateFileCopy`).
+ACCEPT (`0x4f1520`) gives the player, when their empire is already taken,
+the first of the saved game's empires that nobody has; DENY (`0x4f15c0`)
+turns them away. START is off while two players have the same empire
+(`0x4a85b0`, only in a saved game). The port lists the players in the
+same box with the empire each will take in a saved game; a click on a
+line gives that player the next one, and LAUNCH says so and waits while
+two have the same. Players are admitted at once (no ACCEPT), and the
+save is part of the start message, so no copy is needed.
+
 ## Game options
 
 `Options_Screen` (`Options.dat`, 800 x 600) has two panels, `GenOptsR`
