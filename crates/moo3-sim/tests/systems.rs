@@ -1153,15 +1153,26 @@ fn real_colonies_order_their_own_defence() {
     let me = s.empires[1].id;
     let mut rng = moo3_core::GameRng::new(5);
     let mut kinds = Vec::new();
+    let mut buildings = 0;
     for _ in 0..40 {
         let e = s.empire(me).unwrap();
         let rules = s.races.as_deref().unwrap();
         let max_hull = e.tech.max_hull(&rules.research);
         for c in moo3_sim::local_defence::local_defence(&s, me, max_hull, &mut rng) {
-            let Command::BuildShips { design, .. } = c else {
-                panic!("local defence ordered {c:?}");
-            };
-            kinds.push(e.designs[usize::from(design)].kind);
+            match c {
+                Command::BuildShips { design, .. } => {
+                    kinds.push(e.designs[usize::from(design)].kind);
+                }
+                Command::BuildBuilding { tech, .. } => {
+                    let app = moo3_sim::planet_buildings::rule(&rules.research, tech).unwrap();
+                    assert_eq!(
+                        moo3_sim::planet_buildings::queue_of(app),
+                        Some(moo3_sim::planet_buildings::Queue::Military)
+                    );
+                    buildings += 1;
+                }
+                _ => panic!("local defence ordered {c:?}"),
+            }
         }
         let f = moo3_sim::local_defence::frontier(&s, me);
         let home = e.home.unwrap().0 as usize;
@@ -1171,6 +1182,7 @@ fn real_colonies_order_their_own_defence() {
         assert!(r.rejected.is_empty(), "{:?}", r.rejected);
     }
     assert!(!kinds.is_empty(), "no colony ordered its own defence");
+    eprintln!("{} ships, {buildings} buildings", kinds.len());
     assert!(kinds.iter().all(|k| *k != HullKind::Star));
 }
 
@@ -3426,7 +3438,7 @@ fn real_computer_empires_in_the_senate() {
             picks: None,
         })
         .collect();
-    let mut s = GameState::with_empires(13, &config, &setups);
+    let mut s = GameState::with_empires(14, &config, &setups);
     let (mut seconds, mut votes, mut ballots, mut laws) = (0, 0, 0, 0);
     let mut proposals = std::collections::BTreeMap::new();
     for _ in 0..120 {

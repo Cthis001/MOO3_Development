@@ -520,7 +520,7 @@ count, counted up once per try, passes 2):
 2. A roll `[0, 100)` of the main stream (`0x9d8ec8`, not the AI stream)
    under `L` tries a **system defence** (`0x62a880`, below). That ends the
    try when it queues something.
-3. Otherwise, for the system's first planet (system `+0x1c`) outside the
+3. Otherwise, for the system's main planet (system `+0x1c`) outside the
    capital's system (system slot 27, `0x6db980`):
    `DeploymentCenterPriority` (`base` -7, `per jump` 5, `border` 2.0,
    `cap` 40, `0x686a00`) gives `D = base + per jump × jumps`, the jumps
@@ -581,43 +581,67 @@ else `other` (70, 1.0, 95). `P = min(round(multiplier × s) + base, cap)`.
 
 **A deployment centre** (`0x62b000`) needs a queue of 2 or fewer holding
 at most one item of class 6; planet slot 208 (`0x696c30`) then queues the
-`MoblCent` building when the planet can build it (`0x666020`, the
-improvement list), through `0x6668e0`/`0x6667e0` (order 61 to the
-improvement queue).
+`MoblCent` building when it is in the planet's list for the military
+queue (`0x666020` on colony `+0x18`).
 
-**A planetary defence** (planet slot 209, `0x696de0`) looks at the
-buildings the planet can build that have a ` PlanDef` value
-(`0x559f20`), and those of them that also have `PlanShld`. One of the
-shield buildings is drawn evenly (the stream it is given, the main one
-here). Each candidate without an ` Achieve` tag is checked against six
-base codes (`ShipYard`, `FireBase`, ` MisBase`, `SpcSupFB`, ` ReconFB`,
-`AnFlotFB`, from `0x929eb8`; two more slots are empty), keeping per code
-the last building with that code and a ` PlanDef` value above 0, and the
-last such building with no code. The planet's count of each code (slot
-373, `0x5d4`) picks: a code it has none of with a building (the highest
-value wins); else the drawn shield; else the building with no code; else
-the code with the fewest. With no candidates at all the drawn shield is
-taken. The choice goes to the improvement queue (order 61).
+**Where they go.** Every local-defence item, ships and buildings alike,
+goes to the military queue (colony `+0x18`, the one security buildings
+use) through order 61 (`0x6669f0` for ships, `0x6667e0` for buildings).
+The order's byte (`+0x38`, command slot 17) is the place to insert at
+(`0x667300` walks that many items and refuses more than 2); the AI passes
+the queue's length, so items go at the end.
+
+**A planetary defence** (planet slot 209, `0x696de0`) takes the planet's
+list for the military queue and keeps the buildings with a ` PlanDef`
+value (the empire's known technologies with that value, `0x559f20`), and
+of those the ones that also have `PlanShld`. One of the shield buildings
+is drawn evenly (the stream it is given, the main one here). Each
+candidate without an ` Achieve` tag is checked against six base codes
+(`ShipYard`, `FireBase`, ` MisBase`, `SpcSupFB`, ` ReconFB`, `AnFlotFB`,
+from `0x929eb8`; two more slots are empty). Per code it keeps the
+building whose ` PlanDef` value is largest (`0x6f4170`, at least the
+kept one's, so the later on a tie), and likewise for buildings with no
+code. The planet's count of each code (slot 373, `0x5d4`) then picks:
+
+1. a code it has none of, with a building: the highest value (`fx_lt`,
+   the first on a tie);
+2. else the drawn shield;
+3. else the building with no code;
+4. else the code it has none of with the highest value, which has no
+   building by then.
+
+With no candidates at all, the drawn shield is taken. In the game's data
+the candidates are `BeamBase` (`FireBase`, 5), `MisBase1` (` MisBase`,
+3), `SpaceBas` (`SpcSupFB`, 7) and `PlnShd01` (no code, 3). No building
+has `PlanShld`.
 
 **A shipyard module** (planet slot 206, `0x695f30`): when the empire's
 largest hull (slot 225) is above the planet's limit, the cheapest
 (`Cost` value) building with a `+` `Hull_Bld` value above 0 that the
 planet can build and does not have is queued. With none buildable it
-still reports success.
+still reports success. These are security buildings too (`BscSysMd`,
+`AutoAssm`, `SpaceDck` and the other modules).
 
-**In the port** (`military_ai.rs` `local_defence`, `ai.rs` `ships`). The
-border and threatened sets, the chance, the system defence's orbital and
-system ships are ported (pass 152). The planetary defence, the shipyard
-module and the deployment centre need planetary building orders for the
-AI and follow in a later pass; until then they queue nothing, so the
-draws fall through to the next step as when nothing can be built. The
-system colony ship is left out until the port's settling can use system
-ships. Differences: the sets are worked out from the lanes each time
-rather than kept as systems change hands; the colonies' defence order
-leaves out their orbital ships (the port keeps ships by star, not
-planet), and orbital and system ships are counted at the star; the
-system's first planet is its lowest orbit the empire holds; the rolls use
-the AI stream.
+**In the port** (`local_defence.rs`, called first in `ai.rs` `ships`).
+Pass 152 ported the border and threatened sets, the chance, and the
+system defence's orbital and system ships. Pass 153 added the planetary
+defence building and the deployment centre, both ordered with
+`BuildBuilding` into the military queue.
+
+The shipyard module is never needed in the port, because every colony
+takes the empire's largest hull as its limit. The system colony ship is
+left out until the port's settling can use system ships.
+
+Differences from the original:
+
+* The sets are worked out from the lanes each time, not kept as systems
+  change hands.
+* The colonies' defence order leaves out their orbital ships, because the
+  port keeps ships by star, not by planet. For the same reason, orbital
+  and system ships are counted at the star.
+* The military queue's list is the governor's filter with the order's own
+  place check (`GameState::building_item`).
+* The rolls use the AI stream.
 
 ## Border policy (the military, pass 71)
 
