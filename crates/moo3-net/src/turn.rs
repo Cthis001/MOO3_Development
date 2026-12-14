@@ -10,13 +10,25 @@
 //! * Every machine checks the reveals against the commits it saw, runs
 //!   the turn, and the clients send `StateHash`. The host compares each
 //!   with its own and answers `TurnOk`, or names the machine that differs.
+//!
+//! Chat (plan 6.6) runs beside the turns. A client sends `Chat` with who
+//! it is for; the host passes it on to each player it is for (everyone,
+//! one empire, or those with a treaty or at war with the sender) as
+//! `Chat` with `Recipients::One(sender)`, so the receiver knows who wrote
+//! it. Lines may come in the middle of a turn's messages and are set
+//! aside as [`Heard`]; between turns [`host_listen`] and
+//! [`client_listen`] read them, and a turn message that comes early is
+//! kept for the turn.
 
 use crate::commit::{commit_hash, new_salt, reveal_matches};
 use crate::conn::{Connection, NetError};
-use crate::message::{Digest, Message};
+use crate::message::{Digest, Message, Recipients};
+use moo3_core::EmpireId;
 use moo3_sim::desync::{compare, Divergence};
+use moo3_sim::diplomacy::Stance;
 use moo3_sim::{CommandBuffer, GameState, TurnReport};
 use std::collections::BTreeMap;
+use std::time::Duration;
 
 /// Why a turn did not finish.
 #[derive(Debug)]
@@ -69,6 +81,179 @@ fn unexpected(m: Message) -> TurnError {
 pub struct Seat {
     pub conn: Connection,
     pub empire: u8,
+    /// Turn messages read early (between turns, while listening for
+    /// chat), oldest first.
+    pub held: Vec<Message>,
+}
+
+impl Seat {
+    pub fn new(conn: Connection, empire: u8) -> Seat {
+        Seat {
+            conn,
+            empire,
+            held: Vec::new(),
+        }
+    }
+}
+
+/// A chat line this machine's player is to see: the sender's empire and
+/// what they wrote.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Heard {
+    pub from: u8,
+    pub text: String,
+}
+
+/// Whether empire `e` is one of `to` for a line from `from`. Allies are
+/// those with a treaty in force, enemies those at war.
+pub fn hears(state: &GameState, from: u8, to: Recipients, e: u8) -> bool {
+    if e == from {
+        return false;
+    }
+    let stance = || {
+        state
+            .diplomacy
+            .relation(EmpireId(from.into()), EmpireId(e.into()))
+            .map(|r| r.stance)
+    };
+    match to {
+        Recipients::All => true,
+        Recipients::One(x) => x == e,
+        Recipients::Allies => stance() == Some(Stance::Treaty),
+        Recipients::Enemies => stance() == Some(Stance::War),
+    }
+}
+
+/// The host passes on a line from empire `from` to everyone it is for:
+/// the seats over the network, and the host's own player (`me`) through
+/// `heard`.
+fn relay(
+    seats: &mut [Seat],
+    state: &GameState,
+    me: Option<u8>,
+    (from, to, text): (u8, Recipients, &str),
+    heard: &mut Vec<Heard>,
+) -> Result<(), TurnError> {
+    for s in seats.iter_mut() {
+        if hears(state, from, to, s.empire) {
+            s.conn.send(&Message::Chat {
+                to: Recipients::One(from),
+                text: text.to_owned(),
+            })?;
+        }
+    }
+    if let Some(m) = me {
+        if hears(state, from, to, m) {
+            heard.push(Heard {
+                from,
+                text: text.to_owned(),
+            });
+        }
+    }
+    Ok(())
+}
+
+/// The host's own player (empire `me`) says `text` to `to`.
+pub fn host_say(
+    seats: &mut [Seat],
+    state: &GameState,
+    me: u8,
+    to: Recipients,
+    text: &str,
+) -> Result<(), TurnError> {
+    relay(seats, state, None, (me, to, text), &mut Vec::new())
+}
+
+/// The next turn message from seat `i`, passing on any chat that comes
+/// first.
+fn seat_recv(
+    seats: &mut [Seat],
+    i: usize,
+    state: &GameState,
+    me: Option<u8>,
+    heard: &mut Vec<Heard>,
+) -> Result<Message, TurnError> {
+    if !seats[i].held.is_empty() {
+        return Ok(seats[i].held.remove(0));
+    }
+    loop {
+        match seats[i].conn.recv()? {
+            Message::Chat { to, text } => {
+                let from = seats[i].empire;
+                relay(seats, state, me, (from, to, &text), heard)?;
+            }
+            Message::Heartbeat { .. } => {}
+            m => return Ok(m),
+        }
+    }
+}
+
+/// Between turns, the host reads the chat waiting on every seat (each
+/// waits at most `wait` for something to come) and passes it on. Returns
+/// the lines for the host's own player (`me`).
+pub fn host_listen(
+    seats: &mut [Seat],
+    state: &GameState,
+    me: Option<u8>,
+    wait: Duration,
+) -> Result<Vec<Heard>, TurnError> {
+    let mut heard = Vec::new();
+    for i in 0..seats.len() {
+        while seats[i].held.is_empty() && seats[i].conn.ready(wait)? {
+            match seats[i].conn.recv()? {
+                Message::Chat { to, text } => {
+                    let from = seats[i].empire;
+                    relay(seats, state, me, (from, to, &text), &mut heard)?;
+                }
+                Message::Heartbeat { .. } => {}
+                m => seats[i].held.push(m),
+            }
+        }
+    }
+    Ok(heard)
+}
+
+/// A client's player says `text` to `to`; the host passes it on.
+pub fn client_say(conn: &mut Connection, to: Recipients, text: &str) -> Result<(), TurnError> {
+    conn.send(&Message::Chat {
+        to,
+        text: text.to_owned(),
+    })?;
+    Ok(())
+}
+
+/// The host's line as a client hears it.
+fn heard_of(to: Recipients, text: String) -> Option<Heard> {
+    match to {
+        Recipients::One(from) => Some(Heard { from, text }),
+        _ => None,
+    }
+}
+
+/// The next turn message on a client's connection, setting chat aside.
+fn client_recv(conn: &mut Connection, heard: &mut Vec<Heard>) -> Result<Message, TurnError> {
+    loop {
+        match conn.recv()? {
+            Message::Chat { to, text } => heard.extend(heard_of(to, text)),
+            Message::Heartbeat { .. } => {}
+            m => return Ok(m),
+        }
+    }
+}
+
+/// Between turns, a client reads the chat waiting for it (waiting at most
+/// `wait` for some). Nothing else comes between turns: the host speaks
+/// first in a turn only after this client's commit.
+pub fn client_listen(conn: &mut Connection, wait: Duration) -> Result<Vec<Heard>, TurnError> {
+    let mut heard = Vec::new();
+    while conn.ready(wait)? {
+        match conn.recv()? {
+            Message::Chat { to, text } => heard.extend(heard_of(to, text)),
+            Message::Heartbeat { .. } => {}
+            other => return Err(unexpected(other)),
+        }
+    }
+    Ok(heard)
 }
 
 /// A turn played over the network: its report and everyone's orders, as
@@ -97,6 +282,18 @@ pub fn host_turn_played(
     mine: Option<CommandBuffer>,
     seats: &mut [Seat],
 ) -> Result<Played, TurnError> {
+    host_turn_heard(state, my_empire, mine, seats, &mut Vec::new())
+}
+
+/// [`host_turn_played`], passing on chat that comes during the turn and
+/// adding the lines for the host's own player to `heard`.
+pub fn host_turn_heard(
+    state: &mut GameState,
+    my_empire: Option<u8>,
+    mine: Option<CommandBuffer>,
+    seats: &mut [Seat],
+    heard: &mut Vec<Heard>,
+) -> Result<Played, TurnError> {
     let turn = state.turn;
     let mut commits: BTreeMap<u8, Digest> = BTreeMap::new();
     let mut revealed: BTreeMap<u8, (CommandBuffer, Digest)> = BTreeMap::new();
@@ -105,10 +302,10 @@ pub fn host_turn_played(
         commits.insert(e, commit_hash(&b, &salt));
         revealed.insert(e, (b, salt));
     }
-    for s in seats.iter_mut() {
-        match s.conn.recv()? {
+    for i in 0..seats.len() {
+        match seat_recv(seats, i, state, my_empire, heard)? {
             Message::Commit { turn: t, hash, .. } if t == turn => {
-                commits.insert(s.empire, hash);
+                commits.insert(seats[i].empire, hash);
             }
             other => return Err(unexpected(other)),
         }
@@ -121,18 +318,19 @@ pub fn host_turn_played(
         }
         s.conn.send(&Message::RevealRequest { turn })?;
     }
-    for s in seats.iter_mut() {
-        match s.conn.recv()? {
+    for i in 0..seats.len() {
+        let empire = seats[i].empire;
+        match seat_recv(seats, i, state, my_empire, heard)? {
             Message::Reveal {
                 turn: t,
                 buffer,
                 salt,
                 ..
             } if t == turn => {
-                if !reveal_matches(&commits[&s.empire], &buffer, &salt) {
-                    return Err(TurnError::Cheat { empire: s.empire });
+                if !reveal_matches(&commits[&empire], &buffer, &salt) {
+                    return Err(TurnError::Cheat { empire });
                 }
-                revealed.insert(s.empire, (buffer, salt));
+                revealed.insert(empire, (buffer, salt));
             }
             other => return Err(unexpected(other)),
         }
@@ -147,11 +345,12 @@ pub fn host_turn_played(
     let buffers: Vec<CommandBuffer> = orders.into_iter().map(|(b, _)| b).collect();
     let report = state.advance(&buffers);
     let mut bad = None;
-    for s in seats.iter_mut() {
-        match s.conn.recv()? {
+    for i in 0..seats.len() {
+        let empire = seats[i].empire;
+        match seat_recv(seats, i, state, my_empire, heard)? {
             Message::StateHash { turn: t, hash } if t == report.turn => {
                 if let Some(d) = compare(t, &report.hash, &hash) {
-                    bad.get_or_insert((s.empire, d));
+                    bad.get_or_insert((empire, d));
                 }
             }
             other => return Err(unexpected(other)),
@@ -197,6 +396,18 @@ pub fn client_turn_played(
     empire: u8,
     mine: CommandBuffer,
 ) -> Result<Played, TurnError> {
+    client_turn_heard(state, conn, empire, mine, &mut Vec::new())
+}
+
+/// [`client_turn_played`], adding the chat that comes during the turn
+/// to `heard`.
+pub fn client_turn_heard(
+    state: &mut GameState,
+    conn: &mut Connection,
+    empire: u8,
+    mine: CommandBuffer,
+    heard: &mut Vec<Heard>,
+) -> Result<Played, TurnError> {
     let turn = state.turn;
     let salt = new_salt();
     conn.send(&Message::Commit {
@@ -206,7 +417,7 @@ pub fn client_turn_played(
     })?;
     let mut commits: BTreeMap<u8, Digest> = BTreeMap::new();
     loop {
-        match conn.recv()? {
+        match client_recv(conn, heard)? {
             Message::Commit {
                 turn: t,
                 empire: e,
@@ -215,7 +426,6 @@ pub fn client_turn_played(
                 commits.insert(e, hash);
             }
             Message::RevealRequest { turn: t } if t == turn => break,
-            Message::Chat { .. } | Message::Heartbeat { .. } => {}
             other => return Err(unexpected(other)),
         }
     }
@@ -225,7 +435,7 @@ pub fn client_turn_played(
         buffer: mine,
         salt,
     })?;
-    let orders = match conn.recv()? {
+    let orders = match client_recv(conn, heard)? {
         Message::TurnOrders { turn: t, orders } if t == turn => orders,
         other => return Err(unexpected(other)),
     };
@@ -243,7 +453,7 @@ pub fn client_turn_played(
         turn: report.turn,
         hash: report.hash.clone(),
     })?;
-    match conn.recv()? {
+    match client_recv(conn, heard)? {
         Message::TurnOk { turn: t } if t == report.turn => Ok(Played {
             report,
             orders: buffers,

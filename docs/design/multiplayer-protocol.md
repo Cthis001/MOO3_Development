@@ -309,7 +309,14 @@ The first message on a new connection is
 | `BattleInput` / `BattleTick` | C→H→participants | played-battle lockstep (4.8) |
 | `HostChange` | new H→all | new host's empire slot |
 
-Chat is routed by the host to the listed recipients only.
+Chat is routed by the host to the listed recipients only. During a game
+(`moo3_net::turn`) the host passes a line on as `Chat` with
+`Recipients::One(sender)`, so the receiver knows who wrote it; allies are
+those with a treaty in force with the sender and enemies those at war.
+A line can come in the middle of a turn's messages: both sides set it
+aside and go on with the turn. Between turns `host_listen` and
+`client_listen` read the waiting lines, and a turn message that comes
+early (a quick player's commit) is kept for the turn.
 
 **Built (4.3).** The `moo3-net` crate has the frames, the message bodies
 above with fixed type numbers (1 to 20 in table order), the handshake,

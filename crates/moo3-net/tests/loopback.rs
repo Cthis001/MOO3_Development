@@ -484,3 +484,94 @@ fn ready_says_whether_a_message_waits_without_reading_it() {
     assert!(conn.ready(std::time::Duration::from_secs(5)).unwrap());
     assert!(conn.recv().is_err());
 }
+
+/// Chat beside the turns (plan 6.6): lines sent before and during a turn
+/// reach the players they are for, the host passes them on and hears its
+/// own, and between turns a commit that comes with the chat is kept for
+/// the next turn.
+#[test]
+fn chat_runs_beside_the_turns() {
+    use moo3_net::turn::Seat;
+    use moo3_net::{client_listen, client_say, client_turn_heard, host_listen, host_turn_heard};
+    use moo3_net::{Heard, TurnError};
+    use std::time::Duration;
+    let three = || {
+        let setups = [0, 1, 2].map(|_| EmpireSetup {
+            name: "E".into(),
+            controller: Controller::Human,
+            start: Default::default(),
+            race: 0,
+        });
+        GameState::with_empires(11, &GalaxyConfig::default(), &setups)
+    };
+    let orders =
+        |e: u8, s: &GameState| CommandBuffer::new(Issuer::Empire(EmpireId(e.into())), s.turn);
+    let heard = |from: u8, text: &str| Heard {
+        from,
+        text: text.into(),
+    };
+    let mut host = Host::bind("127.0.0.1:0", versions()).unwrap();
+    let addr = host.local_addr().unwrap();
+    let player = move |empire: u8| {
+        thread::spawn(
+            move || -> Result<(Vec<Heard>, Vec<Heard>, u64), TurnError> {
+                let mut c = Connection::connect(addr).unwrap();
+                c.hello(&versions(), "p").unwrap();
+                let mut state = three();
+                let mut first = Vec::new();
+                if empire == 1 {
+                    client_say(&mut c, Recipients::All, "hello")?;
+                    client_say(&mut c, Recipients::One(2), "psst")?;
+                }
+                let mine = orders(empire, &state);
+                client_turn_heard(&mut state, &mut c, empire, mine, &mut first)?;
+                let mut then = Vec::new();
+                if empire == 1 {
+                    client_say(&mut c, Recipients::All, "after")?;
+                } else {
+                    while then.is_empty() {
+                        then = client_listen(&mut c, Duration::from_millis(5))?;
+                    }
+                }
+                let mine = orders(empire, &state);
+                client_turn_heard(&mut state, &mut c, empire, mine, &mut then)?;
+                Ok((first, then, state.state_hash().full))
+            },
+        )
+    };
+    let a = player(1);
+    let (conn, _, _) = host.accept().unwrap();
+    let b = player(2);
+    let (conn_b, _, _) = host.accept().unwrap();
+    let mut seats = vec![Seat::new(conn, 1), Seat::new(conn_b, 2)];
+    let mut state = three();
+    let mut mine = Vec::new();
+    let own = orders(0, &state);
+    host_turn_heard(&mut state, Some(0), Some(own), &mut seats, &mut mine).unwrap();
+    assert_eq!(mine, [heard(1, "hello")], "the host hears what is for it");
+    let mut later = Vec::new();
+    while later.is_empty() || seats[0].held.is_empty() {
+        later.extend(host_listen(&mut seats, &state, Some(0), Duration::from_millis(5)).unwrap());
+    }
+    assert_eq!(later, [heard(1, "after")]);
+    let next = state.turn;
+    assert!(
+        matches!(seats[0].held[0], Message::Commit { turn, .. } if turn == next),
+        "{:?}",
+        seats[0].held
+    );
+    let own = orders(0, &state);
+    host_turn_heard(&mut state, Some(0), Some(own), &mut seats, &mut mine).unwrap();
+    let (a_first, a_then, a_hash) = a.join().unwrap().unwrap();
+    let (b_first, b_then, b_hash) = b.join().unwrap().unwrap();
+    assert!(
+        a_first.is_empty() && a_then.is_empty(),
+        "nobody echoes a line back"
+    );
+    assert_eq!(b_first, [heard(1, "hello"), heard(1, "psst")]);
+    assert_eq!(b_then, [heard(1, "after")]);
+    assert_eq!(
+        (a_hash, b_hash),
+        (state.state_hash().full, state.state_hash().full)
+    );
+}
