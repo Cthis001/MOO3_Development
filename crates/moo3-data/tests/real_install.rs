@@ -246,6 +246,29 @@ fn homeworlds_load() {
 }
 
 #[test]
+fn planet_specials_load() {
+    let Some(install) = install() else { return };
+    let g = install.rules().unwrap().game_rules().unwrap();
+    let p = &g.planet_specials;
+    // A row of chances for each climate past Paradise.
+    assert_eq!(p.region_chance.len(), 7);
+    assert!(!p.regional.rows.is_empty() && !p.planetary.rows.is_empty());
+    assert!(p.regional_fewer < moo3_core::Fixed::ONE && p.regional_more > moo3_core::Fixed::ONE);
+    assert!(p.planetary_fewer < 0 && p.planetary_more > 0);
+    // Every row a table jumps to is there, and every class is named.
+    for r in p.regional.rows.iter().chain(&p.planetary.rows) {
+        assert!(r.class.starts_with("Sp"), "{r:?}");
+        assert!(r.guard.is_some() && r.durable.is_some(), "{r:?}");
+        if !r.jump_table.is_empty() {
+            let t = p.jump(&r.jump_table).unwrap();
+            assert!(!t.rows.is_empty(), "{}", t.name);
+        }
+    }
+    let chance = p.region_chance_for(moo3_data::rules::specials::MORE);
+    assert!(chance[0][1] >= p.region_chance[0][1].round());
+}
+
+#[test]
 fn galactic_specials_load() {
     let Some(install) = install() else { return };
     let g = install.rules().unwrap().game_rules().unwrap();

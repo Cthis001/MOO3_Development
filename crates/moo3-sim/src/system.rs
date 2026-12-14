@@ -74,6 +74,8 @@ pub struct Region {
     /// the efficiency of every area here. Set each turn before the
     /// economy (see [`crate::gov_areas`]); 1 in a new region.
     pub infrastructure: Fixed,
+    /// The region's specials (region `+0x48`): at most two.
+    pub specials: Vec<crate::specials::Special>,
 }
 
 /// Physical properties shared by planets and moons.
@@ -151,6 +153,8 @@ pub struct Planet {
     /// Forced labourers set to keeping people happy (colony `+0x15c`,
     /// kind 7). See [`crate::labour`].
     pub labourers: Vec<crate::labour::Labourer>,
+    /// The planet's own specials (planet `+0x12c`), besides its regions'.
+    pub specials: Vec<crate::specials::Special>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -300,6 +304,7 @@ fn roll_regions(sheet: &StarSheet, rng: &mut GameRng, body: &mut Body) {
                 area_buildings: Default::default(),
                 labourers: Default::default(),
                 infrastructure: Fixed::ONE,
+                specials: Vec::new(),
             }
         })
         .collect();
@@ -493,6 +498,7 @@ impl StarSystem {
                 event_effects: Vec::new(),
                 labourers: Vec::new(),
                 buildings: Vec::new(),
+                specials: Vec::new(),
             });
         }
         Some(system)
@@ -537,6 +543,7 @@ impl StableHash for Region {
             crate::labour::hash(h, l);
         }
         h.value(&self.infrastructure);
+        h.value(&self.specials);
     }
 }
 
@@ -571,6 +578,7 @@ impl StableHash for Planet {
         h.value(&self.troops);
         crate::planet_buildings::hash(h, &self.buildings);
         crate::labour::hash(h, &self.labourers);
+        h.value(&self.specials);
     }
 }
 
@@ -677,6 +685,7 @@ impl Planet {
                         area_buildings,
                         labourers: Default::default(),
                         infrastructure: Fixed::ONE,
+                        specials: Vec::new(),
                     }
                 })
                 .collect(),
@@ -714,6 +723,7 @@ impl Planet {
                         area_buildings: Default::default(),
                         labourers: Default::default(),
                         infrastructure: Fixed::ONE,
+                        specials: Vec::new(),
                     })
                     .collect(),
             };
@@ -739,6 +749,7 @@ impl Planet {
             event_effects: Vec::new(),
             labourers: Vec::new(),
             buildings: Vec::new(),
+            specials: Vec::new(),
         }
     }
 }

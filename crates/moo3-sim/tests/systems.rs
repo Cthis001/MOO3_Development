@@ -133,8 +133,8 @@ fn golden_systems() {
     assert_eq!(h, GOLDEN, "generation changed: {h:#x}");
 }
 
-// The hash takes in each region's infrastructure (pass 122).
-const GOLDEN: u64 = 0x0882_d492_4b7d_f7cf;
+// The hash takes in each region's and planet's specials (5.6).
+const GOLDEN: u64 = 0x12e9_bcc1_b096_01af;
 
 /// On the shipped tables, when `MOO3_INSTALL_DIR` points at an install:
 /// every roll lands on a table entry and the spread looks like the game's.
@@ -5720,4 +5720,80 @@ fn real_turn_time_moves_the_debt_rate() {
     assert_eq!(r.rejected.len(), 1);
     s.advance(&[order(0, s.turn)]);
     assert_eq!(moo3_sim::spending::empire_debt_rate(&s.empires[1]), base);
+}
+
+/// A new galaxy's planets get regional and planetary specials from
+/// `Specials.txt`, at most two each, of the kinds the tables make.
+#[test]
+fn real_planets_get_specials() {
+    use moo3_sim::specials::{Class, SpecialRules, MOST};
+    use moo3_sim::{Controller, EmpireSetup, GalaxyConfig, GameState, RaceRules};
+    let Some(install) = moo3_data::Install::from_env() else {
+        eprintln!("skipped: set MOO3_INSTALL_DIR to a Master of Orion 3 install to run");
+        return;
+    };
+    let g = install.unwrap().rules().unwrap().game_rules().unwrap();
+    let make = |setting: u8| {
+        let config = GalaxyConfig {
+            star_count: 120,
+            systems: Some(std::sync::Arc::new(g.stars.clone())),
+            races: Some(RaceRules::new(&g, 2)),
+            planet_specials: Some(SpecialRules::new(&g, setting)),
+            ..GalaxyConfig::default()
+        };
+        let setups: Vec<_> = (0..3)
+            .map(|i| EmpireSetup {
+                name: format!("E{i}"),
+                controller: Controller::Ai,
+                start: Default::default(),
+                race: i,
+                banner: Default::default(),
+                picks: None,
+            })
+            .collect();
+        GameState::with_empires(21, &config, &setups)
+    };
+    let count = |s: &GameState| {
+        let (mut planets, mut regional, mut planetary) = (0, 0, 0);
+        for sys in s.galaxy.systems.iter().flatten() {
+            for p in &sys.planets {
+                planets += 1;
+                let r: usize = p.body.regions.iter().map(|r| r.specials.len()).sum();
+                assert!(r + p.specials.len() <= MOST);
+                for sp in p.body.regions.iter().flat_map(|r| &r.specials) {
+                    assert!(!matches!(sp.class, Class::AntaranX | Class::Guardian));
+                    assert!(sp.name.0[0] == b's', "{sp:?}");
+                }
+                for sp in &p.specials {
+                    assert!(matches!(
+                        sp.class,
+                        Class::Generic | Class::Terraform | Class::SplinterColony
+                    ));
+                }
+                regional += r;
+                planetary += p.specials.len();
+            }
+        }
+        (planets, regional, planetary)
+    };
+    let average = make(moo3_data::rules::specials::AVERAGE);
+    let (planets, regional, planetary) = count(&average);
+    assert!(planets > 100);
+    // Some of each, but far fewer than one a planet.
+    assert!(
+        regional > 0 && regional < planets / 2,
+        "{regional} of {planets}"
+    );
+    assert!(
+        planetary > 0 && planetary < planets / 2,
+        "{planetary} of {planets}"
+    );
+    let more = make(moo3_data::rules::specials::MORE);
+    let (_, r_more, p_more) = count(&more);
+    assert!(r_more + p_more > regional + planetary);
+    // The same seed makes the same specials.
+    assert_eq!(
+        average.state_hash(),
+        make(moo3_data::rules::specials::AVERAGE).state_hash()
+    );
 }

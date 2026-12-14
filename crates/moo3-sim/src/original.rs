@@ -63,7 +63,75 @@ fn region(r: &gam::Region) -> Region {
         labourers: Default::default(),
         // Region `+0x40`.
         infrastructure: fixed(r.field_38[1]),
+        specials: r.specials.iter().filter_map(special).collect(),
     }
+}
+
+/// A special (`0x6c8b70`): its class, `tSpecialImp`'s fields (the
+/// name and description ids, `+0x18`, then `Guard`, `Durable` and
+/// `Outreach` at `+0x1c` to `+0x24`, the effects at `+0x28` and the
+/// discovery effects at `+0x34`) and what its class adds. `None` for a
+/// class the port does not know.
+fn special(s: &gam::Special) -> Option<crate::specials::Special> {
+    use crate::specials::{Class, Effect, Extra};
+    let class = Class::from_id(&s.class)?;
+    let effects = |v: &[small::TagValue]| -> Vec<Effect> {
+        v.iter()
+            .map(|t| Effect {
+                tag: tag(t.tag),
+                op: t.op,
+                value: fixed(t.value),
+            })
+            .collect()
+    };
+    let n = |i: usize| match &s.more {
+        gam::SpecialMore::Numbers(v) => v.get(i).map_or(0, |&x| i64::from(x as i32)),
+        _ => 0,
+    };
+    let extra = match (class, &s.more) {
+        (Class::Terraform, _) => Extra::Terraform {
+            elim_cost: n(0),
+            military: n(1) != 0,
+        },
+        (Class::Deplete | Class::PortDeplete, _) => Extra::Deplete(n(0)),
+        (Class::Ruins, _) => Extra::Ruins {
+            field_40: n(0),
+            deplete: n(1),
+        },
+        (Class::FluGenerator, _) => Extra::Flu {
+            species: n(0),
+            race: n(1),
+            value: n(2),
+        },
+        (Class::Event, gam::SpecialMore::Event { field_48, .. }) => Extra::Event {
+            effect: Some(i64::from(field_48[0] as i32)),
+            duration: i64::from(field_48[1] as i32),
+        },
+        (Class::SplinterColony, gam::SpecialMore::Splinter { field_40, field_48 }) => {
+            Extra::Splinter {
+                max_pop: fixed(*field_40),
+                field_48: i64::from(*field_48 as i32),
+            }
+        }
+        (Class::AntaranX, gam::SpecialMore::AntaranX(k)) => Extra::AntaranX(*k),
+        (Class::Guardian, gam::SpecialMore::Guardian { field_40, name }) => Extra::Guardian {
+            field_40: *field_40,
+            name: name.clone(),
+        },
+        _ => Extra::None,
+    };
+    Some(crate::specials::Special {
+        class,
+        name: tag(s.tags[0]),
+        description: tag(s.tags[1]),
+        guard: i64::from(s.field_1c[0] as i32),
+        durable: i64::from(s.field_1c[1] as i32),
+        outreach: s.field_1c[2].min(255) as u8,
+        effect: effects(&s.field_2c),
+        discover: effects(&s.field_38),
+        flags: s.field_18,
+        extra,
+    })
 }
 
 /// Whether a terraformed climate differs from the planet's own.
@@ -114,6 +182,7 @@ fn moon(m: &gam::Moon) -> Body {
             area_buildings: Default::default(),
             labourers: Default::default(),
             infrastructure: Fixed::ONE,
+            specials: Vec::new(),
         })
         .collect();
     body(&m.body, regions)
@@ -141,6 +210,7 @@ fn planet(p: &gam::Planet) -> Planet {
         event_effects: Vec::new(),
         labourers: Vec::new(),
         buildings: Vec::new(),
+        specials: p.specials.iter().filter_map(special).collect(),
     }
 }
 

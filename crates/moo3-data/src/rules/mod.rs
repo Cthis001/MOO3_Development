@@ -182,6 +182,7 @@ impl RuleSet {
             stars: starsheet::load(self)?,
             homeworlds: homeworld::load(self)?,
             specials: specials::load(self)?,
+            planet_specials: specials::planet::load(self)?,
             start: start::load(self)?,
             population: population::load(self)?,
             dea: dea::load(self)?,
@@ -243,6 +244,8 @@ pub struct GameRules {
     pub homeworlds: Homeworlds,
     /// Galaxy-wide specials (black holes, neutron stars ...).
     pub specials: GalacticSpecials,
+    /// Regional and planetary specials.
+    pub planet_specials: specials::planet::PlanetSpecials,
     /// How starting stars are chosen.
     pub start: HomeworldSelection,
     /// Population limits and growth.

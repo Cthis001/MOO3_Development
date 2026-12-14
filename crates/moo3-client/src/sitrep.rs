@@ -161,6 +161,7 @@ mod tests {
             event_effects: Vec::new(),
             labourers: Vec::new(),
             buildings: Vec::new(),
+            specials: Vec::new(),
         }
     }
 
