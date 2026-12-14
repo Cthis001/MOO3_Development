@@ -357,6 +357,9 @@ mod tests {
                 lanes: None,
                 stars: Some(12),
                 difficulty: 2,
+                events: moo3_net::Settings::EVENTS,
+                victories: moo3_net::Settings::VICTORIES,
+                combat_timer: moo3_net::Settings::COMBAT_TIMER,
             },
             seed: 3,
             empires: (0..2)

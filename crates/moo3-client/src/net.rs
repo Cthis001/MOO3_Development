@@ -586,6 +586,9 @@ mod tests {
             lanes: None,
             stars: Some(20),
             difficulty: 2,
+            events: moo3_net::Settings::EVENTS,
+            victories: moo3_net::Settings::VICTORIES,
+            combat_timer: moo3_net::Settings::COMBAT_TIMER,
         };
         let host = host_lobby(listener, versions(), settings, 5, "Ann".into(), None, None);
         host.order(LobbyOrder::Launch);
@@ -641,6 +644,9 @@ mod tests {
             lanes: None,
             stars: Some(20),
             difficulty: 2,
+            events: moo3_net::Settings::EVENTS,
+            victories: moo3_net::Settings::VICTORIES,
+            combat_timer: moo3_net::Settings::COMBAT_TIMER,
         };
         let mut heard = Vec::new();
         let me = host_game(&mut host, settings, 1, 77, &mut |m| {
@@ -695,6 +701,9 @@ mod tests {
                 lanes: None,
                 stars: Some(20),
                 difficulty: 2,
+                events: moo3_net::Settings::EVENTS,
+                victories: moo3_net::Settings::VICTORIES,
+                combat_timer: moo3_net::Settings::COMBAT_TIMER,
             },
             seed: 9,
             empires: (0..2)

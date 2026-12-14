@@ -132,6 +132,9 @@ fn main() -> ExitCode {
             lanes: args.lanes.clone(),
             stars: args.stars,
             difficulty: 2,
+            events: moo3_net::Settings::EVENTS,
+            victories: moo3_net::Settings::VICTORIES,
+            combat_timer: moo3_net::Settings::COMBAT_TIMER,
         },
     };
     let mut config = if settings.galaxy.is_empty() {

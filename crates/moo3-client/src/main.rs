@@ -223,8 +223,7 @@ fn network_state(
 
 /// The first state of the game a start describes.
 fn start_state(start: &moo3_net::StartGame, install: Option<&str>) -> Result<GameState, String> {
-    let s = &start.settings;
-    let config = game_config(Some(&s.galaxy), s.stars, install)?;
+    let config = game_config(&start.settings, install)?;
     Ok(GameState::with_empires(start.seed, &config, &start.empires))
 }
 
@@ -253,12 +252,21 @@ fn load_game(
 
 /// The galaxy a game from the main menu is made on, until the START NEW
 /// GAME screen chooses one: the original's medium cluster.
-const MENU_GALAXY: &str = "E";
+/// The difficulty of a game started from the command line (Hard, as the
+/// port has always played).
+const DIFFICULTY: u8 = 2;
 
 /// A single-player game's empires: eight, the first the player's (with
 /// their race and empire name) when there is a player.
-fn new_game_empires(player: Option<(u8, &str)>) -> Vec<EmpireSetup> {
-    (0..8)
+/// A new game's empires: the player's (if any) first, then `computers`
+/// computer empires. The n-th empire plays the n-th race of `races` (the
+/// race choices on offer), or race n when none are given.
+fn new_game_empires(player: Option<(u8, &str)>, computers: u8, races: &[u8]) -> Vec<EmpireSetup> {
+    let race = |i: usize| match races.len() {
+        0 => i as u8,
+        n => races[i % n],
+    };
+    (0..=usize::from(computers))
         .map(|i| match player.filter(|_| i == 0) {
             Some((race, name)) => EmpireSetup {
                 name: name.to_owned(),
@@ -270,24 +278,24 @@ fn new_game_empires(player: Option<(u8, &str)>) -> Vec<EmpireSetup> {
                 name: format!("Empire {}", i + 1),
                 controller: Controller::Ai,
                 start: Default::default(),
-                race: i as u8,
+                race: race(i),
             },
         })
         .collect()
 }
 
-fn game_config(
-    galaxy: Option<&str>,
-    stars: Option<u32>,
-    install: Option<&str>,
-) -> Result<GalaxyConfig, String> {
-    let mut config = match galaxy.filter(|g| !g.is_empty()) {
+/// The galaxy and rules a game's settings ask for.
+fn game_config(s: &moo3_net::Settings, install: Option<&str>) -> Result<GalaxyConfig, String> {
+    let mut config = match Some(s.galaxy.as_str()).filter(|g| !g.is_empty()) {
         None => GalaxyConfig::default(),
-        Some(g) => original_galaxy(g, install)?,
+        Some(g) => original_galaxy(g, s.lanes.as_deref(), s.difficulty, install)?,
     };
-    if let Some(stars) = stars {
+    if let Some(stars) = s.stars {
         config.star_count = stars;
     }
+    config.event_frequency = s.events;
+    config.victories = s.victories;
+    config.combat_timer = s.combat_timer;
     Ok(config)
 }
 
@@ -321,12 +329,11 @@ fn network_game(
                 "hosting on {at}: waiting for {} more player(s)",
                 args.players - 1
             );
-            let settings = moo3_net::Settings {
-                galaxy: args.galaxy.clone().unwrap_or_default(),
-                lanes: None,
-                stars: args.stars,
-                difficulty: 2,
-            };
+            let settings = moo3_net::Settings::new(
+                args.galaxy.as_deref().unwrap_or_default(),
+                args.stars,
+                DIFFICULTY,
+            );
             net::host_game(&mut host, settings, args.players - 1, args.seed, &mut |m| {
                 println!("{m}")
             })?
@@ -354,7 +361,12 @@ fn network_game(
 }
 
 /// A galaxy of one of the original's shapes, with its races and ships.
-fn original_galaxy(wanted: &str, install: Option<&str>) -> Result<GalaxyConfig, String> {
+fn original_galaxy(
+    wanted: &str,
+    lanes: Option<&str>,
+    difficulty: u8,
+    install: Option<&str>,
+) -> Result<GalaxyConfig, String> {
     let install = match install {
         Some(dir) => moo3_data::Install::open(dir),
         None => moo3_data::Install::from_env().ok_or_else(|| {
@@ -372,18 +384,31 @@ fn original_galaxy(wanted: &str, install: Option<&str>) -> Result<GalaxyConfig, 
         .filter(|g| g.menu == GalaxyMenu::Shape)
         .find(|g| g.key.eq_ignore_ascii_case(wanted) || g.name.eq_ignore_ascii_case(wanted))
         .ok_or_else(|| format!("no galaxy shape {wanted:?}"))?;
+    let lane_row = match lanes {
+        None => None,
+        Some(w) => Some(
+            rows.iter()
+                .filter(|g| g.menu == GalaxyMenu::StarLanes)
+                .find(|g| g.key.eq_ignore_ascii_case(w) || g.name.eq_ignore_ascii_case(w))
+                .ok_or_else(|| format!("no star-lane preset {w:?}"))?,
+        ),
+    };
     let specials = moo3_data::rules::specials::load(&rules).ok();
     let sheet = moo3_data::rules::starsheet::load(&rules).ok().map(Arc::new);
     let game = rules.game_rules().ok();
     let designs = install.ship_designs().ok();
-    let c = GalaxyConfig::from_original(shape, specials.as_ref())
+    let mut c = GalaxyConfig::from_original(shape, specials.as_ref())
         .ok_or_else(|| format!("galaxy shape {:?} has no star count", shape.name))?;
+    if let Some(row) = lane_row {
+        c = c.with_lanes(row);
+    }
+    let difficulty = usize::from(difficulty);
     Ok(GalaxyConfig {
         systems: sheet,
         start: moo3_data::rules::start::load(&rules).unwrap_or_default(),
         races: game.as_ref().map(|g| match install.leader_names() {
-            Ok(n) => moo3_sim::RaceRules::with_names(g, 2, &n),
-            Err(_) => moo3_sim::RaceRules::new(g, 2),
+            Ok(n) => moo3_sim::RaceRules::with_names(g, difficulty, &n),
+            Err(_) => moo3_sim::RaceRules::new(g, difficulty),
         }),
         fleet: game
             .as_ref()
@@ -393,17 +418,61 @@ fn original_galaxy(wanted: &str, install: Option<&str>) -> Result<GalaxyConfig, 
     })
 }
 
+/// A new game from the front screens: the player's race and empire name,
+/// and what START NEW GAME set. Returns the game, the player's empire and
+/// its record.
+fn menu_game(
+    install_dir: Option<&str>,
+    seed: u64,
+    races: &moo3_client::choose_race::Races,
+    (choice, name): (u8, &str),
+    choices: &moo3_client::new_game::Choices,
+) -> Result<(GameState, Option<moo3_core::EmpireId>, moo3_net::SaveGame), String> {
+    let install = install_dir
+        .map(moo3_data::Install::open)
+        .and_then(Result::ok)
+        .or_else(|| moo3_data::Install::from_env().and_then(Result::ok));
+    // Without the original's rules, the built-in galaxy.
+    let mut settings = choices.settings();
+    if install.is_none() {
+        settings.galaxy.clear();
+        settings.lanes = None;
+    }
+    let config = game_config(&settings, install_dir)?;
+    // Computer empires take each species' first race, then the next.
+    let mut others: Vec<u8> = races.cards.iter().map(|c| c.choice).collect();
+    others.sort_unstable();
+    let empires = new_game_empires(Some((choice, name)), choices.computers(), &others);
+    let state = GameState::with_empires(seed, &config, &empires);
+    // Slot 0 is the New Orions; the player's empire is slot 1.
+    let player = state.empires.get(1).map(|e| e.id);
+    let v = versions(install.as_ref());
+    let start = moo3_net::StartGame {
+        settings,
+        seed,
+        empires,
+        people: vec![(0, 1, name.to_owned())],
+    };
+    Ok((
+        state,
+        player,
+        moo3_net::SaveGame::new(v.build, v.data, start),
+    ))
+}
+
 /// The screens before a game (plan 6.8), which cover everything.
 #[derive(Clone)]
 enum Front {
     Menu,
     Race(moo3_client::choose_race::Screen),
+    NewGame(moo3_client::new_game::Screen),
 }
 
 /// What a click or key on the front screens asked the app for.
 enum FrontAct {
     Menu(moo3_client::menu::Choice),
     Race(moo3_client::choose_race::Done),
+    NewGame(moo3_client::new_game::Done),
 }
 
 /// What is drawn over the map: the original's main screen (or another
@@ -437,6 +506,8 @@ struct Hud {
     /// Every playable race, and the one QUICK GAME plays.
     race_list: moo3_client::choose_race::Races,
     quick_race: u8,
+    /// What START NEW GAME was last set to.
+    game_choices: moo3_client::new_game::Choices,
     /// The MULTI-PLAYER SETUP screen, while it is up, and what its clicks
     /// asked for.
     setup: Option<moo3_client::setup::Setup>,
@@ -698,6 +769,7 @@ impl Hud {
             front_act: None,
             race_list,
             quick_race: 0,
+            game_choices: Default::default(),
             setup: None,
             setup_actions: Vec::new(),
             saves: None,
@@ -736,6 +808,25 @@ impl Hud {
         }
     }
 
+    /// Opens CHOOSE PLAYER RACE on race `choice`, the empire named `name`.
+    fn open_race_screen(&mut self, choice: u8, name: &str) {
+        let races = self.race_list.clone();
+        let screen = moo3_client::choose_race::Screen::new(races, choice, name, false);
+        self.front = Some(Front::Race(screen));
+    }
+
+    /// Opens START NEW GAME for race `choice` and the empire `name`.
+    fn open_new_game(&mut self, choice: u8, name: &str) {
+        let Some(card) = self.race_list.card(choice).cloned() else {
+            return;
+        };
+        let strings = self.strings.as_ref();
+        let lists = |k: &str| strings?.list(k).map(<[String]>::to_vec);
+        let screen =
+            moo3_client::new_game::Screen::new(self.game_choices.clone(), card, name, &lists);
+        self.front = Some(Front::NewGame(screen));
+    }
+
     /// The front screen's layout and view.
     fn front_view(&self) -> Option<(moo3_data::layout::Layout, View)> {
         let (name, view) = match self.front.as_ref()? {
@@ -747,6 +838,7 @@ impl Hud {
                 (moo3_client::menu::LAYOUT, moo3_client::menu::content(race))
             }
             Front::Race(s) => (s.layout(), s.content()),
+            Front::NewGame(s) => (moo3_client::new_game::LAYOUT, s.content()),
         };
         Some((self.all.get(&name.to_ascii_lowercase())?.clone(), view))
     }
@@ -784,7 +876,7 @@ impl Hud {
 
     /// A click on the front screens: what it asks for waits in
     /// `front_act` for the app.
-    fn front_click(&mut self, p: [f32; 2]) {
+    fn front_click(&mut self, p: [f32; 2], right: bool) {
         use moo3_client::screen::{areas, hit};
         let (scale, at) = self.fit;
         let q = [(p[0] - at[0]) / scale, (p[1] - at[1]) / scale];
@@ -795,13 +887,18 @@ impl Hud {
             return;
         };
         let parts = areas(&layout, [0.0, 0.0], &view);
+        if let Some(Front::NewGame(s)) = &mut self.front {
+            self.front_act = s.click(&parts, q, right).map(FrontAct::NewGame);
+            self.game_choices = s.choices.clone();
+            return;
+        }
         let Some(name) = hit(&parts, q).map(|a| a.name.clone()) else {
             return;
         };
         self.front_act = match &mut self.front {
             Some(Front::Menu) => moo3_client::menu::click(&name).map(FrontAct::Menu),
             Some(Front::Race(s)) => s.click(&name).map(FrontAct::Race),
-            None => None,
+            _ => None,
         };
     }
 
@@ -1302,7 +1399,7 @@ impl Hud {
         queued: &[Command],
     ) -> (bool, Option<Command>) {
         if self.front.is_some() {
-            self.front_click(p);
+            self.front_click(p, right);
             return (true, None);
         }
         if self.setup.is_some() {
@@ -2502,17 +2599,16 @@ impl App {
 
     /// Carry out what the main menu or CHOOSE PLAYER RACE asked for.
     fn front_act(&mut self, act: FrontAct, event_loop: &ActiveEventLoop) {
-        use moo3_client::choose_race::{Done, Screen};
+        use moo3_client::choose_race::Done;
         use moo3_client::menu::Choice;
+        use moo3_client::new_game;
         match act {
-            FrontAct::Menu(Choice::NewGame) => {
-                let races = self.hud.race_list.clone();
-                self.hud.front = Some(Front::Race(Screen::new(races, 0, "", false)));
-            }
+            FrontAct::Menu(Choice::NewGame) => self.hud.open_race_screen(0, ""),
             FrontAct::Menu(Choice::QuickGame) => {
                 let choice = self.hud.quick_race;
                 let name = self.hud.race_list.title(choice).unwrap_or_default();
-                self.start_game(choice, &name);
+                let choices = self.hud.game_choices.clone();
+                self.start_game(choice, &name, &choices);
             }
             FrontAct::Menu(Choice::LoadGame) => {
                 use moo3_client::saves::{self, Mode, Panel};
@@ -2532,54 +2628,41 @@ impl App {
                 return;
             }
             FrontAct::Race(Done::Back) => self.hud.front = Some(Front::Menu),
-            FrontAct::Race(Done::Choose { choice, name }) => self.start_game(choice, &name),
+            FrontAct::Race(Done::Choose { choice, name }) => self.hud.open_new_game(choice, &name),
+            FrontAct::NewGame(new_game::Done::Back) => self.hud.front = Some(Front::Menu),
+            FrontAct::NewGame(new_game::Done::ChangeRace) => {
+                if let Some(Front::NewGame(s)) = self.hud.front.clone() {
+                    self.hud.open_race_screen(s.race.choice, &s.name);
+                }
+            }
+            FrontAct::NewGame(new_game::Done::Start) => {
+                if let Some(Front::NewGame(s)) = self.hud.front.clone() {
+                    self.start_game(s.race.choice, &s.name, &s.choices);
+                }
+            }
         }
         self.refresh();
     }
 
     /// A new single-player game: the player's empire is the first, of
     /// race `choice`, named `name`.
-    fn start_game(&mut self, choice: u8, name: &str) {
-        let install = self
-            .host
-            .install
-            .as_deref()
-            .map(moo3_data::Install::open)
-            .and_then(Result::ok)
-            .or_else(|| moo3_data::Install::from_env().and_then(Result::ok));
-        let galaxy = match (&self.host.settings.galaxy, &install) {
-            (g, Some(_)) if g.is_empty() => MENU_GALAXY.to_owned(),
-            (g, _) => g.clone(),
-        };
-        let config = match game_config(
-            Some(&galaxy),
-            self.host.settings.stars,
+    fn start_game(&mut self, choice: u8, name: &str, choices: &moo3_client::new_game::Choices) {
+        let made = menu_game(
             self.host.install.as_deref(),
-        ) {
-            Ok(c) => c,
+            self.host.seed,
+            &self.hud.race_list,
+            (choice, name),
+            choices,
+        );
+        let (state, player, record) = match made {
+            Ok(g) => g,
             Err(e) => {
                 eprintln!("error: the new game: {e}");
                 return;
             }
         };
-        let empires = new_game_empires(Some((choice, name)));
-        let state = GameState::with_empires(self.host.seed, &config, &empires);
-        // Slot 0 is the New Orions; the player's empire is slot 1.
-        let player = state.empires.get(1).map(|e| e.id);
-        let v = versions(install.as_ref());
-        let start = moo3_net::StartGame {
-            settings: moo3_net::Settings {
-                galaxy,
-                lanes: None,
-                stars: self.host.settings.stars,
-                difficulty: self.host.settings.difficulty,
-            },
-            seed: self.host.seed,
-            empires,
-            people: vec![(0, 1, name.to_owned())],
-        };
         self.session = Session::new(state, player);
-        self.session.record = Some(moo3_net::SaveGame::new(v.build, v.data, start));
+        self.session.record = Some(record);
         self.net = None;
         let hud = &mut self.hud;
         hud.front = None;
@@ -3283,15 +3366,20 @@ fn main() -> ExitCode {
             }
         }
     } else {
-        let config = match game_config(args.galaxy.as_deref(), args.stars, args.install.as_deref())
-        {
+        let settings = moo3_net::Settings::new(
+            args.galaxy.as_deref().unwrap_or_default(),
+            args.stars,
+            DIFFICULTY,
+        );
+        let config = match game_config(&settings, args.install.as_deref()) {
             Ok(c) => c,
             Err(e) => {
                 eprintln!("error: {e}");
                 return ExitCode::FAILURE;
             }
         };
-        let mut empires = new_game_empires(None);
+        // Eight empires on the races of the first eight choices.
+        let mut empires = new_game_empires(None, 7, &[]);
         if args.play {
             empires[0].controller = Controller::Human;
         }
@@ -3303,12 +3391,7 @@ fn main() -> ExitCode {
             .flatten();
         let v = versions(install.as_ref());
         let start = moo3_net::StartGame {
-            settings: moo3_net::Settings {
-                galaxy: args.galaxy.clone().unwrap_or_default(),
-                lanes: None,
-                stars: args.stars,
-                difficulty: 2,
-            },
+            settings,
             seed: args.seed,
             empires,
             people: player
@@ -3365,6 +3448,8 @@ fn main() -> ExitCode {
         }
     }
     if let Some(path) = &args.screenshot {
+        // START GAME can make another game here.
+        let mut player = player;
         let mut scene = Scene::build_for(&session.state, player);
         let mut camera = Camera::new([1280.0, 800.0]);
         if let Some((lo, hi)) = scene.bounds {
@@ -3377,12 +3462,38 @@ fn main() -> ExitCode {
             if let Some(order) = order {
                 session.queue(order);
             }
-            // NEW GAME on the main menu opens CHOOSE PLAYER RACE here too.
-            if let Some(FrontAct::Menu(moo3_client::menu::Choice::NewGame)) = hud.front_act.take() {
-                let races = hud.race_list.clone();
-                hud.front = Some(Front::Race(moo3_client::choose_race::Screen::new(
-                    races, 0, "", false,
-                )));
+            // The front screens lead on to each other here too.
+            match hud.front_act.take() {
+                Some(FrontAct::Menu(moo3_client::menu::Choice::NewGame)) => {
+                    hud.open_race_screen(0, "");
+                }
+                Some(FrontAct::Race(moo3_client::choose_race::Done::Choose { choice, name })) => {
+                    hud.open_new_game(choice, &name);
+                }
+                Some(FrontAct::NewGame(moo3_client::new_game::Done::Start)) => {
+                    if let Some(Front::NewGame(s)) = hud.front.take() {
+                        let made = menu_game(
+                            args.install.as_deref(),
+                            args.seed,
+                            &hud.race_list,
+                            (s.race.choice, &s.name),
+                            &s.choices,
+                        );
+                        match made {
+                            Ok((state, me, record)) => {
+                                session = Session::new(state, me);
+                                session.record = Some(record);
+                                player = me;
+                                scene = Scene::build_for(&session.state, player);
+                                if let Some((lo, hi)) = scene.bounds {
+                                    camera.fit(lo, hi);
+                                }
+                            }
+                            Err(e) => eprintln!("error: the new game: {e}"),
+                        }
+                    }
+                }
+                _ => {}
             }
             // Saving works here too (loading needs the window).
             for act in std::mem::take(&mut hud.save_acts) {
@@ -3463,6 +3574,9 @@ fn main() -> ExitCode {
                 lanes: None,
                 stars: args.stars,
                 difficulty: 2,
+                events: moo3_net::Settings::EVENTS,
+                victories: moo3_net::Settings::VICTORIES,
+                combat_timer: moo3_net::Settings::COMBAT_TIMER,
             },
             seed: args.seed,
             at: args.host.clone().map_or_else(
@@ -3527,4 +3641,51 @@ fn dark_backing(at: [f32; 2], size: [f32; 2]) -> Placed {
     let mut image = moo3_client::image::Image::new(1, 1);
     image.rgba = vec![8, 12, 28, 255];
     Placed { image, at, size }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn real_games_from_the_menu_take_their_settings() {
+        let Some(install) = moo3_data::Install::from_env().and_then(Result::ok) else {
+            eprintln!("skipped: set MOO3_INSTALL_DIR to a Master of Orion 3 install to run");
+            return;
+        };
+        let races = moo3_client::choose_race::Races::load(&install).unwrap();
+        // Sixteen computer players on the smallest galaxy, a later race
+        // for the player.
+        let mut choices = moo3_client::new_game::Choices::default();
+        choices.counters[0] = 16;
+        choices.lists = [2, 3, 3, 6, 0];
+        choices.flags[3] = false;
+        let choice = moo3_sim::empire::race_choice(3, 1);
+        let (mut state, me, record) =
+            menu_game(None, 9, &races, (choice, "Testers"), &choices).unwrap();
+        assert_eq!(
+            state.empires.len(),
+            18,
+            "the New Orions, the player, 16 others"
+        );
+        let homeless: Vec<_> = state.empires[1..]
+            .iter()
+            .filter(|e| e.home.is_none())
+            .map(|e| e.name.clone())
+            .collect();
+        assert!(homeless.is_empty(), "{homeless:?} have no homeworld");
+        let me = me.unwrap();
+        let mine = &state.empires[me.0 as usize];
+        assert_eq!((mine.name.as_str(), mine.race), ("Testers", choice));
+        let s = &record.start.settings;
+        assert_eq!((s.galaxy.as_str(), s.lanes.as_deref()), ("D", Some("N")));
+        assert_eq!((s.difficulty, s.events), (3, 2));
+        assert_eq!(s.victories, [true, true, false]);
+        // The game is the one its record rebuilds.
+        let again = start_state(&record.start, None).unwrap();
+        assert_eq!(again.state_hash(), state.state_hash());
+        for _ in 0..2 {
+            state.advance(&[]);
+        }
+    }
 }

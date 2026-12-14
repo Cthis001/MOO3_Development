@@ -9,13 +9,15 @@
 //! desynced to repair it (`Resync`). Snapshot saves, which load without
 //! replaying, come with save and load in 7.1.
 
-use crate::lobby::{get_start_game, put_start_game, StartGame};
+use crate::lobby::{get_start_game_of, put_start_game, StartGame};
 use crate::message::Digest;
 use crate::wire::{Reader, WireError, Writer};
 use moo3_sim::{CommandBuffer, GameState};
 
 const MAGIC: &[u8; 8] = b"MOO3SAVE";
-const VERSION: u16 = 1;
+/// Version 2 added the events, victories and combat timer to the
+/// settings; version 1 saves still load, with those at their defaults.
+const VERSION: u16 = 2;
 
 /// A game as its start and its orders.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -131,12 +133,12 @@ impl SaveGame {
             return Err(r.err("not a saved game"));
         }
         let version = r.u16()?;
-        if version != VERSION {
+        if !(1..=VERSION).contains(&version) {
             return Err(r.err(format!("save version {version} is not supported")));
         }
         let build = r.array32()?;
         let data = r.array32()?;
-        let start = get_start_game(&mut r)?;
+        let start = get_start_game_of(&mut r, version >= 2)?;
         let n = r.count(8 + 4)?;
         let mut turns = Vec::with_capacity(n);
         for _ in 0..n {
@@ -173,6 +175,9 @@ mod tests {
                 lanes: None,
                 stars: Some(20),
                 difficulty: 2,
+                events: Settings::EVENTS,
+                victories: Settings::VICTORIES,
+                combat_timer: Settings::COMBAT_TIMER,
             },
             seed: 5,
             empires: (0..2)
@@ -222,5 +227,36 @@ mod tests {
         for cut in [0, 8, 10, bytes.len() - 1] {
             assert!(SaveGame::decode(&bytes[..cut]).is_err());
         }
+    }
+
+    #[test]
+    fn first_version_saves_still_load() {
+        let mut start = start();
+        start.settings.events = 2;
+        start.settings.victories = [true, false, true];
+        start.settings.combat_timer = None;
+        let save = SaveGame::new([1; 32], [2; 32], start.clone());
+        let back = SaveGame::decode(&save.encode()).unwrap();
+        assert_eq!(back.start.settings, start.settings);
+        // The same save as version 1 wrote it: no events, victories or
+        // combat timer, which load as the defaults.
+        let mut settings = Writer::default();
+        crate::lobby::put_settings(&mut settings, &start.settings);
+        let rest = 1 + 3 + 1;
+        let old_settings = &settings.0[..settings.0.len() - rest];
+        let bytes = save.encode();
+        let at = 8 + 2 + 32 + 32;
+        let mut version = Writer::default();
+        version.u16(1);
+        let mut old = bytes[..8].to_vec();
+        old.extend_from_slice(&version.0);
+        old.extend_from_slice(&bytes[10..at]);
+        old.extend_from_slice(old_settings);
+        old.extend_from_slice(&bytes[at + settings.0.len()..]);
+        let back = SaveGame::decode(&old).unwrap();
+        assert_eq!(back.start.settings.events, Settings::EVENTS);
+        assert_eq!(back.start.settings.victories, Settings::VICTORIES);
+        assert_eq!(back.start.settings.combat_timer, Settings::COMBAT_TIMER);
+        assert_eq!(back.start.empires, start.empires);
     }
 }

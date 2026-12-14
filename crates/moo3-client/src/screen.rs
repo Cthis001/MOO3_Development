@@ -158,6 +158,9 @@ pub struct View {
     /// stacked frames (up, lit, down, greyed). A picture named with `-m`
     /// is the picture without it, mirrored.
     pub buttons: std::collections::BTreeMap<String, u8>,
+    /// Check boxes (`SMVALBTN` rects outside a radio group, by name):
+    /// whether each is ticked.
+    pub checks: std::collections::BTreeMap<String, bool>,
 }
 
 /// A radio group's buttons (`SMVALBTN` rects) in name order.
@@ -353,12 +356,14 @@ fn hidden(layout: &Layout, rect: &Node, name: &str, view: &View) -> bool {
 
 fn place(
     layout: &Layout,
-    (rect, parent): (&Node, &str),
+    (rect, path): (&Node, &str),
     origin: [f32; 2],
     view: &View,
     paint: &mut dyn Painter,
     out: &mut Vec<Placed>,
 ) {
+    // `path` is every rect above this one, `name@x,y` joined by `/`.
+    let parent = path.rsplit('/').next().unwrap_or(path);
     let name = rect.name.text();
     if hidden(layout, rect, &name, view) {
         return;
@@ -418,6 +423,15 @@ fn place(
                 image = image.mirrored();
             }
             out.push(Placed { image, at, size });
+        } else if class == "SMVALBTN" && view.checks.contains_key(&name) {
+            // A check box: its picture stacks off, on and their greyed
+            // frames.
+            let Some(strip) = picture_name(hook).and_then(|n| paint.picture(n)) else {
+                continue;
+            };
+            let h = strip.height / 4;
+            let frame = u32::from(view.checks.get(&name).copied().unwrap_or(false));
+            out.push(Placed::at(strip.crop(0, frame * h, strip.width, h), at));
         } else if class == "SPCBKI32" {
             // A spinner's step button: four frames (normal, lit, pressed,
             // greyed) stacked; it shows the first.
@@ -475,10 +489,18 @@ fn place(
             // Unnamed rects can also go by their parent: `parent/@x,y`,
             // or `parent@x,y/@x,y` where parents share a name.
             let bare = parent.split('@').next().unwrap_or(parent);
+            // Or by any rect above them: `ancestor//name@x,y`.
+            let above = || {
+                path.split('/').find_map(|a| {
+                    let a = a.split('@').next().unwrap_or(a);
+                    view.texts.get(&format!("{a}//{placed}"))
+                })
+            };
             let text = view
                 .texts
                 .get(&format!("{parent}/{placed}"))
                 .or_else(|| view.texts.get(&format!("{bare}/{placed}")))
+                .or_else(above)
                 .or_else(|| view.texts.get(&placed))
                 .or_else(|| view.texts.get(&format!("{name}{suffix}")));
             let words = match text {
@@ -501,7 +523,12 @@ fn place(
             }
         }
     }
-    let full = format!("{name}@{},{}", pos[0], pos[1]);
+    let here = format!("{name}@{},{}", pos[0], pos[1]);
+    let full = if path.is_empty() {
+        here
+    } else {
+        format!("{path}/{here}")
+    };
     for child in layout.children(rect) {
         place(layout, (child, &full), at, view, paint, out);
     }

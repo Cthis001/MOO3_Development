@@ -351,7 +351,8 @@ commit hashes and TCP connections:
   port 25711 when none is given.
 * **The lobby (4.5)** is `moo3_net::lobby`. The host is client 0 and
   keeps a `Lobby`: the settings (galaxy shape and lane preset by key,
-  star count, difficulty) and one slot per seat (open, closed, AI or a
+  star count, difficulty; since protocol 2 also the random events, the
+  victories and the combat timer) and one slot per seat (open, closed, AI or a
   person, with race, starting area and ready flag).
   * A person sends `LobbyChoice` (a seat, or none to stand up, and race,
     start and ready). A taken seat is refused, and moving frees the old
