@@ -8,7 +8,8 @@ them: you need the original game installed (the GOG version works).
 Running it
 ----------
 
-Start moo3-client.exe. It finds the original game where GOG's installer
+Start moo3-client.exe: it opens on the main menu, as the original does.
+NEW GAME lets you choose your race and name your empire. It finds the original game where GOG's installer
 recorded it, in this folder or the one above it, or in
 C:\GOG Games\Master of Orion 3. If your copy is somewhere else, start it
 with --install "D:\path\to\Master of Orion 3", or set the environment

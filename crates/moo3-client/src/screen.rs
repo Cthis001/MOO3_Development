@@ -151,6 +151,13 @@ pub struct View {
     pub top: Vec<String>,
     /// Rects (by name) whose words are dark: titles on white bars.
     pub dark: Vec<String>,
+    /// Rects (by name) drawn at another size: lists the game lengthens
+    /// at run time.
+    pub sizes: std::collections::BTreeMap<String, [f32; 2]>,
+    /// Buttons (by name) drawn with their picture: which of its four
+    /// stacked frames (up, lit, down, greyed). A picture named with `-m`
+    /// is the picture without it, mirrored.
+    pub buttons: std::collections::BTreeMap<String, u8>,
 }
 
 /// A radio group's buttons (`SMVALBTN` rects) in name order.
@@ -358,7 +365,11 @@ fn place(
     }
     let pos = rect.position().unwrap_or_default();
     let at = place_of(rect, &name, origin, view);
-    let size = rect.size().unwrap_or_default();
+    let size = view
+        .sizes
+        .get(&name)
+        .copied()
+        .unwrap_or_else(|| rect.size().unwrap_or_default());
     let mut texts = 0;
     let shared = layout
         .hooks(rect)
@@ -389,6 +400,24 @@ fn place(
                     [at[0] + p[0], at[1] + p[1]],
                 ));
             }
+        } else if matches!(class, "CALBKI32" | "CALBKATO") && view.buttons.contains_key(&name) {
+            let frame = u32::from(view.buttons.get(&name).copied().unwrap_or(0).min(3));
+            let Some(wanted) = picture_name(hook) else {
+                continue;
+            };
+            let (file, mirror) = match wanted.strip_suffix("-m") {
+                Some(f) => (f, true),
+                None => (wanted, false),
+            };
+            let Some(strip) = paint.picture(file) else {
+                continue;
+            };
+            let h = strip.height / 4;
+            let mut image = strip.crop(0, frame * h, strip.width, h);
+            if mirror {
+                image = image.mirrored();
+            }
+            out.push(Placed { image, at, size });
         } else if class == "SPCBKI32" {
             // A spinner's step button: four frames (normal, lit, pressed,
             // greyed) stacked; it shows the first.
@@ -423,7 +452,8 @@ fn place(
             let Some(mut style) = TextStyle::of(hook) else {
                 continue;
             };
-            if class == "SRTXTEDT" || view.dark.contains(&name) {
+            let in_parent = format!("{parent}/{name}@{},{}", pos[0], pos[1]);
+            if class == "SRTXTEDT" || view.dark.contains(&name) || view.dark.contains(&in_parent) {
                 style.colour = Some(TYPED_TEXT);
             }
             if shared {

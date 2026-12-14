@@ -538,6 +538,63 @@ its bars times 9 and read as the value divided by 9, as seen in the
 running game (`docs/parity/observed-original.md`, "Options"). The
 screen is `moo3_client::options`.
 
+## Main menu
+
+`MainMenu_Screen` (`FirstMenus.dat`, 800 x 600) is what the game opens on
+after its movies: NEW GAME (`NewGameR`), LOAD GAME (`LoadGmeR`), OPTIONS
+(`OptionsR`), QUICK GAME (`QckGameR`), CREDITS (`CreditsR`),
+MULTI-PLAYER (`MulPlyrR`) and QUIT (`QuitGmeR`). The picture on the left
+(`QckRaceR`) starts as `mmenu_antaran_off`; while the pointer is on QUICK
+GAME the original lights a race's picture (`0x42eff5`, `QckRaceG`), one
+`mmenu_<race>_on` per race. The logo (`pic_moo3logo_lg`, 972 wide) runs
+past the screen's right edge and is cut there. NEW GAME goes to CHOOSE
+PLAYER RACE, and choosing a race goes on to START NEW GAME (the name
+`NewGame` is stored scrambled at `0x933e1c`, alternately `+0x5a` and
+`+0x5b`). The screen is `moo3_client::menu`; the client opens on it when
+no argument says what to play, or with `--menu`.
+
+## Choose player race
+
+`ChooseRace_Screen` (and `ChooseRaceMP_Screen` in a network game, chosen
+by the flag at `[0x9d8d94]+0x58` `+0x12d0`) is built by `0x4276d0`:
+
+* Eight species buttons, `Specie0R` to `Specie7R`, in the order of the
+  rules' `UISpecies` (HUMANOID, CYBERNETIK, SAURIAN, ICHTHYTOSIAN,
+  ETHEREAN, GEODIC, INSECTA, HARVESTER). Each button's `CALBKI32` value
+  is its species number in the rules (0, 3, 7, 4, 1, 2, 6, 5), and the
+  one matching the race picked is drawn pressed. The pictures,
+  `but_species` and `but_species_end`, stack four frames (up, lit, down,
+  greyed); a name ending `-m` is the picture mirrored.
+* Three race cards, `RaceCh0R` to `RaceCh2R` (`CALBKI32` values 0 to 2,
+  pictures `but_racebox01` and `02`), one for each race of the species;
+  a card whose `RACE{species}_{race}` string is missing is hidden
+  (`0x424948`). Each card's name goes in its `RaceNmeR`, on a white bar,
+  and its traits in `RceStatR`.
+* The traits (`0x423420`): `RacePicks` in `racemodifiers.txt` lists the
+  attribute tables (`TableSelect`) with their labels (`kUnicode`, a
+  display string key such as `Diplomac`). In each table, a race's row
+  marks its own trait with `R`; the column's `kUnicode` row names the
+  level (`Superior`). Each makes a line `CHRSTATF`, "%raceMod%:
+  %modLevel%", in the tables' order. Columns marked `0` (the race's other
+  default picks) are not listed. `moo3_data::rules::race::traits` reads
+  them.
+* The race picked (`0x424c60`): its portrait in `RacePicR` (the table at
+  `0x8f3570` names them in alphabetical order, `pic_cynoid` to
+  `pic_trilarian`, indexed by `0x6cb270`'s species and race number), its
+  name (`RACE{s}_{r}`) and how to say it (`RACE{s}P{r}`) in the two texts
+  of the `RaceNmeR` on it, and its description (`RACE{s}D{r}` in
+  `wsRaceDesc.txt`) in the scrolling list `RDescLst`.
+* The empire name box (`PlyrNmeT` in code), the player flag list
+  (`PFlagLst`, `pflag_%02d_cr`, as many as `[0x9d8d94]+0xdc`), and MAIN
+  MENU, CUSTOMIZE (the race picks screen, `0x426da0`) and CHOOSE RACE.
+
+The port offers every race as a race choice: a choice below 8 is the
+first race of species group `choice` (as before), and each further 8 the
+group's next race (`moo3_sim::empire::race_choice`), so earlier games
+and saves keep their races. The screen is `moo3_client::choose_race`.
+The flags, colours and CUSTOMIZE are not in the port yet: an empire's
+flag is its slot's.
+
 ## Not done
 
 * What the rect's other own fields, the transform's three `u16` and most

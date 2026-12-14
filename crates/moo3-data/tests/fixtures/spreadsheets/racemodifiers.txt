@@ -24,5 +24,11 @@ kUnicodD	None	None	RBOLD	RPLAIN
 Modifiers	None	None	"TechKnow += 30, TechOver += 2"	TechKnow += 10
 Custom	None	None	10	0
 TESTRACE	0	0	0	-10
-OTHERS	1	0	10	0
+OTHERS	1	0	10	R
+TableEnd
+TableStart	RacePicks
+ColumnHeadingsStart	TableSelect	kUnicode	Type
+RowHeadingsStart
+RaceGovernmentSeries	RaceGovernmentSeries	Governe	Radio
+RaceCreativity	RaceCreativity	Creativi	Radio
 TableEnd

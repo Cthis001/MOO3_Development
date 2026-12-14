@@ -11,9 +11,11 @@
 
 pub mod assets;
 pub mod camera;
+pub mod choose_race;
 pub mod image;
 pub mod locate;
 pub mod main_screen;
+pub mod menu;
 pub mod mixer;
 pub mod movie;
 pub mod net;

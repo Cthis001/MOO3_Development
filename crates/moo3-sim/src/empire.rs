@@ -23,6 +23,18 @@ pub const ELDER_RACE: u8 = 0xff;
 /// The Elder Civilizations' species (`0x4c62d0` makes empire 0 with `0x13`).
 pub const ELDER_SPECIES: i64 = 19;
 
+/// How many species the race-selection list has: a race choice below
+/// this is the first race of species group `choice` (`UISpecies` in
+/// `racemodifiers.txt`), and each further [`SPECIES_GROUPS`] picks the
+/// group's next race (8 is the Evon, 16 the Psilon). See [`race_choice`].
+pub const SPECIES_GROUPS: u8 = 8;
+
+/// The race choice for the `nth` race (from 0) of species group `group`,
+/// in the order `racemodifiers.txt` lists them.
+pub const fn race_choice(group: u8, nth: u8) -> u8 {
+    group + nth * SPECIES_GROUPS
+}
+
 /// Longest empire name accepted, in characters.
 pub const MAX_NAME_CHARS: usize = 40;
 
@@ -58,8 +70,7 @@ pub struct EmpireSetup {
     pub name: String,
     pub controller: Controller,
     pub start: StartPreference,
-    /// Position in the race-selection list (`ui_species` in
-    /// `racemodifiers.txt`).
+    /// The race, as a race choice ([`race_choice`]).
     pub race: u8,
 }
 
@@ -76,7 +87,7 @@ pub struct Empire {
     /// The capital's orbit at `home` (empire `+0x84`): the homeworld, until
     /// the capital check moves it (see [`crate::capital`]).
     pub capital: Option<u8>,
-    /// Position in the race-selection list.
+    /// The race, as a race choice ([`race_choice`]).
     pub race: u8,
     /// Government, by index into [`crate::government::NAMES`].
     pub government: u8,
