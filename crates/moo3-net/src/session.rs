@@ -167,6 +167,7 @@ mod tests {
                 events: Settings::EVENTS,
                 victories: Settings::VICTORIES,
                 combat_timer: Settings::COMBAT_TIMER,
+                specials: Settings::SPECIALS,
             },
             seed: 1,
             empires: Vec::new(),

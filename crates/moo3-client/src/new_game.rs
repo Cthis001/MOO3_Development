@@ -94,11 +94,12 @@ impl Choices {
     /// The game settings these make: the galaxy and lanes as the rules'
     /// keys (`A` to `G`, `H` to `N`).
     pub fn settings(&self) -> moo3_net::Settings {
-        let [events, difficulty, galaxy, lanes, _specials] = self.lists;
+        let [events, difficulty, galaxy, lanes, specials] = self.lists;
         let mut s =
             moo3_net::Settings::new(&char::from(b'A' + galaxy).to_string(), None, difficulty);
         s.lanes = Some(char::from(b'H' + lanes).to_string());
         s.events = events;
+        s.specials = specials;
         // Conquest always wins; then the X's and the senate.
         s.victories = [true, self.flags[5], self.flags[3]];
         s.combat_timer = (!self.flags[0]).then_some(u32::from(self.counters[3]));
@@ -433,6 +434,8 @@ mod tests {
         // The senate box clears the senate win.
         screen.click(&[at("ngoRChVO")], [1.0, 1.0], false);
         assert_eq!(screen.choices.settings().victories, [true, true, false]);
+        // The original's default is Fewer specials.
+        assert_eq!(screen.choices.settings().specials, 0);
         // A spinner's right arrow, inside the computer players' spinner,
         // stops at 16.
         let parts = [

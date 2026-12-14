@@ -98,6 +98,17 @@ fn typed_rules() {
 
     assert_eq!(g.specials.black_holes.min_number, 30);
     assert_eq!(g.specials.neutron_stars.d12[11], 1);
+    // The specials setting scales the stars per special, truncated.
+    use moo3_data::rules::specials::{AVERAGE, FEWER, MORE};
+    let fewer = g.specials.for_setting(FEWER);
+    assert_eq!(
+        (fewer.nebulae.min_number, fewer.nebulae.max_number),
+        (112, 52)
+    );
+    let more = g.specials.for_setting(MORE);
+    assert_eq!((more.nebulae.min_number, more.nebulae.max_number), (56, 26));
+    assert_eq!(more.nebulae.d12, g.specials.nebulae.d12);
+    assert_eq!(g.specials.for_setting(AVERAGE), g.specials);
     assert_eq!((g.start.min_separation, g.start.cluster_mod), (2, 3));
     let p = &g.population;
     // Read like the original: 0.2 is just under 0.2, so 0.2² × 25 truncates

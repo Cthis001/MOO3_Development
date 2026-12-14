@@ -253,6 +253,11 @@ fn galactic_specials_load() {
     assert_eq!((b.min_number, b.max_number), (80, 50));
     assert_eq!(b.d12, [-2, -2, -1, -1, 0, 0, 0, 0, 1, 1, 2, 2]);
     assert_eq!((b.chance, g.specials.wormholes.chance), (None, Some(75)));
+    // Fewer specials means more stars per special, and More fewer.
+    let one = moo3_core::Fixed::ONE;
+    assert!(g.specials.fewer > one && g.specials.more < one);
+    let fewer = g.specials.for_setting(moo3_data::rules::specials::FEWER);
+    assert!(fewer.black_holes.min_number > b.min_number);
     let st = g.start;
     assert_eq!(
         (

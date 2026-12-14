@@ -368,7 +368,7 @@ fn new_game_empires(
 fn game_config(s: &moo3_net::Settings, install: Option<&str>) -> Result<GalaxyConfig, String> {
     let mut config = match Some(s.galaxy.as_str()).filter(|g| !g.is_empty()) {
         None => GalaxyConfig::default(),
-        Some(g) => original_galaxy(g, s.lanes.as_deref(), s.difficulty, install)?,
+        Some(g) => original_galaxy(g, s.lanes.as_deref(), (s.difficulty, s.specials), install)?,
     };
     if let Some(stars) = s.stars {
         config.star_count = stars;
@@ -440,7 +440,7 @@ fn network_game(
 fn original_galaxy(
     wanted: &str,
     lanes: Option<&str>,
-    difficulty: u8,
+    (difficulty, specials_setting): (u8, u8),
     install: Option<&str>,
 ) -> Result<GalaxyConfig, String> {
     let install = match install {
@@ -469,7 +469,10 @@ fn original_galaxy(
                 .ok_or_else(|| format!("no star-lane preset {w:?}"))?,
         ),
     };
-    let specials = moo3_data::rules::specials::load(&rules).ok();
+    // The game's specials setting scales the counts.
+    let specials = moo3_data::rules::specials::load(&rules)
+        .ok()
+        .map(|s| s.for_setting(specials_setting));
     let sheet = moo3_data::rules::starsheet::load(&rules).ok().map(Arc::new);
     let game = rules.game_rules().ok();
     let designs = install.ship_designs().ok();
@@ -4182,6 +4185,7 @@ fn main() -> ExitCode {
                 events: moo3_net::Settings::EVENTS,
                 victories: moo3_net::Settings::VICTORIES,
                 combat_timer: moo3_net::Settings::COMBAT_TIMER,
+                specials: moo3_net::Settings::SPECIALS,
             },
             seed: args.seed,
             at: args.host.clone().map_or_else(

@@ -215,6 +215,7 @@ fn a_lobby_starts_the_same_game_everywhere() {
         events: Settings::EVENTS,
         victories: Settings::VICTORIES,
         combat_timer: Settings::COMBAT_TIMER,
+        specials: Settings::SPECIALS,
     };
     let mut lobby = Lobby::new(settings, 4);
     lobby
@@ -283,6 +284,7 @@ fn a_resync_rebuilds_the_hosts_game() {
             events: Settings::EVENTS,
             victories: Settings::VICTORIES,
             combat_timer: Settings::COMBAT_TIMER,
+            specials: Settings::SPECIALS,
         },
         seed: 99,
         empires: ["Host", "Ann"]
@@ -348,6 +350,7 @@ fn drops_and_host_migration() {
             events: Settings::EVENTS,
             victories: Settings::VICTORIES,
             combat_timer: Settings::COMBAT_TIMER,
+            specials: Settings::SPECIALS,
         },
         seed: 3,
         empires: ["Host", "Bo", "Cy"]

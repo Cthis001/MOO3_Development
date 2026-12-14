@@ -34,12 +34,18 @@ pub struct Settings {
     pub victories: [bool; 3],
     /// The space combat timer in minutes; `None` for no limit.
     pub combat_timer: Option<u32>,
+    /// How many galactic specials: 0 fewer, 1 average, 2 more (the
+    /// original's `0x9c7119`; `moo3_data::rules::specials::FEWER` ...).
+    pub specials: u8,
 }
 
 impl Settings {
     /// The rest of the settings as the port has always played them:
-    /// normal events, every victory, five-minute combats.
+    /// normal events, every victory, five-minute combats, the rules' own
+    /// number of specials (Average; the original's START NEW GAME starts
+    /// on Fewer).
     pub const EVENTS: u8 = 1;
+    pub const SPECIALS: u8 = 1;
     pub const VICTORIES: [bool; 3] = [true; 3];
     pub const COMBAT_TIMER: Option<u32> = Some(5);
 
@@ -53,6 +59,7 @@ impl Settings {
             events: Self::EVENTS,
             victories: Self::VICTORIES,
             combat_timer: Self::COMBAT_TIMER,
+            specials: Self::SPECIALS,
         }
     }
 }
@@ -386,15 +393,17 @@ pub(crate) fn put_settings(w: &mut Writer, s: &Settings) {
         }
         None => w.u8(0),
     }
+    w.u8(s.specials);
 }
 
 pub(crate) fn get_settings(r: &mut Reader) -> Result<Settings, WireError> {
-    get_settings_of(r, true)
+    get_settings_of(r, true, true)
 }
 
 /// Settings as written with the events, victories and combat timer
-/// (`rest`), or as the first saves wrote them, without.
-fn get_settings_of(r: &mut Reader, rest: bool) -> Result<Settings, WireError> {
+/// (`rest`), or as the first saves wrote them, without; with the specials
+/// setting or, before save version 6, without (Average).
+fn get_settings_of(r: &mut Reader, rest: bool, specials: bool) -> Result<Settings, WireError> {
     let galaxy = r.string()?;
     let lanes = if get_flag(r)? {
         Some(r.string()?)
@@ -410,6 +419,9 @@ fn get_settings_of(r: &mut Reader, rest: bool) -> Result<Settings, WireError> {
             *v = get_flag(r)?;
         }
         s.combat_timer = if get_flag(r)? { Some(r.u32()?) } else { None };
+    }
+    if specials {
+        s.specials = r.u8()?;
     }
     Ok(s)
 }
@@ -536,7 +548,7 @@ pub(crate) fn put_start_game_of(w: &mut Writer, s: &StartGame, banners: bool, pi
 }
 
 pub(crate) fn get_start_game(r: &mut Reader) -> Result<StartGame, WireError> {
-    get_start_game_of(r, true, true, true)
+    get_start_game_of(r, true, true, true, true)
 }
 
 /// Race picks (CUSTOMIZE): a flag, then a count and each pick.
@@ -569,8 +581,9 @@ pub(crate) fn get_start_game_of(
     rest: bool,
     banners: bool,
     picks: bool,
+    specials: bool,
 ) -> Result<StartGame, WireError> {
-    let settings = get_settings_of(r, rest)?;
+    let settings = get_settings_of(r, rest, specials)?;
     let seed = r.u64()?;
     let n = r.count(4 + 3)?;
     let mut empires = Vec::with_capacity(n);
@@ -618,6 +631,7 @@ mod tests {
             events: Settings::EVENTS,
             victories: Settings::VICTORIES,
             combat_timer: Settings::COMBAT_TIMER,
+            specials: Settings::SPECIALS,
         }
     }
 
