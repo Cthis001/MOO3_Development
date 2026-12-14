@@ -271,8 +271,7 @@ pub struct StartRow {
 /// System ships and orbitals outside task forces cost nothing: the New
 /// Orions' 64 system ships are not in the sum their saves show, so the
 /// original keeps them off the empire's reserve list (`+0x29c`). What its
-/// ground units cost (slot 335, `+0x2c0`: units in the pool and in
-/// formations, from their type's `GrndInfo` cost) is not ported.
+/// ground units cost (slot 335, `+0x2c0`) is [`crate::ground::upkeep`].
 pub fn maintenance(
     rates: &[Fixed; 10],
     designs: &[Design],
@@ -315,6 +314,9 @@ pub struct FleetRules {
     /// What units cost a turn, as a share of their price
     /// ([`moo3_data::rules::fleet::load_maintenance`]).
     pub maintenance: [Fixed; 10],
+    /// What a ground unit of each type is priced at
+    /// ([`crate::ground::unit_prices`]).
+    pub unit_prices: [Fixed; crate::ground::unit::COUNT],
     /// The premade design named `Guardian` (`0x49f070`), the Guardian's
     /// one design ([`crate::guardian`]); without it there is no Guardian.
     pub guardian: Option<Design>,
@@ -351,6 +353,7 @@ impl FleetRules {
                 combat: rules.combat.clone(),
             })),
             maintenance: rules.maintenance,
+            unit_prices: crate::ground::unit_prices(&rules.tech),
             guardian,
         }
     }
@@ -1548,11 +1551,13 @@ mod tests {
                         empire: EmpireId(0),
                         units: vec![Trooper::default(); 3],
                         breaking: false,
+                        kind: 0,
                     },
                     GroundForce {
                         empire: EmpireId(0),
                         units: vec![Trooper::default(); 4],
                         breaking: false,
+                        kind: 0,
                     },
                 ],
             }],

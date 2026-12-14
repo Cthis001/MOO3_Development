@@ -644,7 +644,11 @@ the empire's sector (`tSector`, dispatcher `0x6c41b0`):
   `tGroundForce` of 0x60 bytes) in the first free place of the sector's
   force list (`+0x7c`/`+0x80`), on a planet or aboard a task force, and
   places it there (`0x59dcd0`, so a force on another empire's planet
-  starts a ground battle); the AI issues it through `0x6c3ec0`;
+  starts a ground battle); the AI issues it through `0x6c3ec0`. Its
+  three bytes are the unit type the army was built around (`+0x1d`),
+  its experience row (`+0x1f`) and its level (`+0x1e`: division 0,
+  corps 1, army 2), which sets what its units cost a turn (`ai.md`,
+  "Ground unit upkeep");
 * order 50 to the force (`tGroundForce` dispatcher `0x59d6a0`) takes
   pool unit a0 (empire slot 233, `0x676820`: only when the unit's
   regroup count `+0x2a` is 0; the slot is emptied) and adds it to the

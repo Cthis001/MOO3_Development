@@ -331,6 +331,10 @@ pub const UNIT_VALUES_FILE: &str = "UnitValues";
 pub mod upkeep {
     pub const SHIPS_IN_RESERVE: usize = 2;
     pub const SHIPS_IN_SERVICE: usize = 3;
+    pub const ARMIES_IN_RESERVE: usize = 4;
+    pub const DIVISIONS_IN_SERVICE: usize = 5;
+    pub const CORPS_IN_SERVICE: usize = 6;
+    pub const ARMIES_IN_SERVICE: usize = 7;
 }
 
 /// `UnitValues.txt` table `CostandValue`, column `Maint` (`0x9c6010`,

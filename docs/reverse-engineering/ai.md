@@ -684,8 +684,8 @@ record starts both sides at 1 (`0x5b5500`).
 
 Every 16th turn a computer empire also refreshes its ship designs
 (`0x637da0`, by the technologies it learned since, then empire slot
-`0x110`); traced in [`ship-designer.md`](ship-designer.md), not ported
-yet.
+`0x110`); traced in [`ship-designer.md`](ship-designer.md) and ported
+as the `Redesign` order (pass 83).
 
 **In the port** (`military_ai.rs`, `ai.rs` `border_policies`, after the
 planets' governors): exact for computer empires. The orders are
@@ -1056,10 +1056,9 @@ ministry splits last turn's points on a copy, nudges and rebalances the
 sliders as above, and orders every field's and school's slider (raw, as
 orders 58 and 57 with their last argument 1 are) and then the split
 (`SplitResearch`, order 93). The empire's research turn spends along that
-split. Not ported: the goal (it needs the other ministries' requests, so
-a computer empire has none), order 19, the slider curves (`0x6552c0`, not
-read by the sliders). A person's advisers: "A person's own AI player",
-below.
+split. The goal and order 19 are "The research goal (pass 156)", below.
+Not ported: the slider curves (`0x6552c0`, not read by the sliders). A
+person's advisers: "A person's own AI player", below.
 
 After the research ministry each owned planet's governor runs, by star
 then orbit, for economy areas only (`crates/moo3-sim/src/governor.rs`,
@@ -1424,17 +1423,17 @@ reserve, divisions, corps and armies in service, spies and leaders.
   ten kinds of warship in reserve at that rate; their 64 system ships are
   not in it, so system ships outside task forces are not on the reserve
   list.
-* Ground units (`0x59f7c0`): the unit type's `GrndInfo` ` Cost` (10
-  without one) times the rate for units in the empire's pool (`+0x2b4`,
-  armies in reserve) and, for each formation (slot `0x3e0`), its kind's
-  rate (`+0x1e`: 0 divisions, 1 corps, 2 armies). Not ported: the
-  port's formations have no kind yet.
+* Ground units (`0x59f7c0`): the unit's price times the rate for units
+  in the empire's pool (`+0x2b4`, armies in reserve) and, for each
+  formation (slot `0x3e0`), its kind's rate (`+0x1e`: 0 divisions, 1
+  corps, 2 armies). See "Ground unit upkeep (pass 157)", below.
 
-Ported as `moo3_sim::fleet::maintenance` and `Command::MaintenanceBudget`,
-which the adviser sends with the intelligence budget. The empire's
-update (slot 78) pays item 9 with the others. After its orders it also
-asks the military AI (`0x632850`) to cut its forces when item 9 plus one
-is below what they cost; that is not ported.
+Ported as `moo3_sim::fleet::maintenance`, `moo3_sim::ground::upkeep` and
+`Command::MaintenanceBudget`, which the adviser sends with the
+intelligence budget. The empire's update (slot 78) pays item 9 with the
+others. After its orders it also asks the military AI (`0x632850`) to
+cut its forces when item 9 plus one is below what they cost; that is
+not ported.
 
 **The rounds.** Military grants start at the floor (at most what `A`
 has left after the other items). What is left of `T` is shared in up to
@@ -1701,6 +1700,63 @@ Every field is open in the shipped data, so only the open fields'
 shortfall is counted. With real data, eight games of one computer empire
 given a request of weight 1000 for each stat in turn ended with a tag 6
 times in 32, and the weight was always 1003 or 2006.
+
+## Ground unit upkeep (pass 157)
+
+Empire slot 335 (`0x678980`) adds up what the empire's ground units cost
+a turn, and slot 44 keeps it at `+0x2c0` beside the ships' `+0x2bc`. It
+returns 0 when the byte at `0x97a10d` is set; nothing in the program
+writes that byte, so it is taken as clear.
+
+**A unit's price** (`0x59f7c0`, and `0x59f6d0` for its scrap value). At
+start-up `0x58f560` walks the technologies and, for each of class
+`PlanSecu` with an `InfoGrnd` value, files its id under that value as a
+whole number (the table at `0x9c2488`, read by `0x58f770`). A unit's
+price is the first `Cost` of the technology filed under its type
+(`+0x24`), when that technology's `InfoGrnd` value is exactly the type's
+number (`0x6f4a50` is "not equal"). Without one it is 10. The shipped
+tables have a technology for each of the eleven types, militia included:
+
+| Type | Price |
+|---|---|
+| Infantry | 20 |
+| Marines | 50 |
+| Mobile infantry | 80 |
+| Armor | 110 |
+| Battleoids | 150 |
+| Militia | 10 |
+| Psy ops, commandos, hackers, magazine | 35 |
+| Command center | 70 |
+
+**The sum.** Each unit in the pool pays its price times the rate for
+armies in reserve (row 4 of the `Maint` column, 0.004). Each unit of a
+formation (`0x59dc10`) pays its price times the rate for the
+formation's kind (`0x563ca0`): a division row 5 (0.003), a corps row 6
+(0.002), an army row 7 (0.008), and any other kind row 4. The whole sum
+is kept in fixed point and truncated once.
+
+**A formation's kind** is the byte at `+0x1e`, which `0x59e020` names
+"Division", "Corps" or an army. It is set when the force is made (order
+49, `0x6c3d30`): the order carries three bytes, which the constructor
+`0x59d4d0` keeps at `+0x1d`, `+0x1f` and `+0x1e`. The army builder
+(`0x591970`) sends its unit type (`+0xb0`), its experience row (`+0xb2`)
+and its level (`+0xb1`), so a force is of the kind it was built as. The
+forces a ground battle makes for militia are divisions.
+
+**In the port:**
+
+* `ground::GroundForce::kind` is the formation's kind. The three orders
+  that make a force (`LoadTroops`, `GarrisonTroops` and `FormTransport`)
+  carry it as `level`; the military AI sends the level it built the
+  army at.
+* A person's forces are formed as the smallest formation of recruits
+  that holds the units (`ground::formation_level`), an army when none
+  does. The original's army builder screen has the player pick.
+* `ground::unit_prices` is the price table (`FleetRules::unit_prices`),
+  `ground::upkeep` the sum, and `GameState::unit_upkeep` adds it to the
+  ships', so the finance adviser's maintenance budget covers both.
+* In a sample game of four computer empires, ground units are under a
+  tenth of what the ships cost at turn 150.
 
 ## Antaran expeditions (pass 147)
 

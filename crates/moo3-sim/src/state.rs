@@ -1898,13 +1898,43 @@ impl GameState {
         }
     }
 
-    /// What `id`'s units cost a turn (empire slots 334 and 335,
-    /// [`crate::fleet::maintenance`]).
+    /// What `id`'s units cost a turn (empire slots 334 and 335):
+    /// its ships ([`crate::fleet::maintenance`]) and its ground units
+    /// ([`Self::ground_upkeep`]).
     pub fn unit_upkeep(&self, id: EmpireId) -> i64 {
         let (Some(rules), Some(e)) = (&self.fleet_rules, self.empire(id)) else {
             return 0;
         };
         crate::fleet::maintenance(&rules.maintenance, &e.designs, &self.fleets, id)
+            + self.ground_upkeep(id)
+    }
+
+    /// What `id`'s ground units cost a turn (empire slot 335,
+    /// [`crate::ground::upkeep`]): those in its pool, and its forces on
+    /// planets and aboard task forces.
+    pub fn ground_upkeep(&self, id: EmpireId) -> i64 {
+        let (Some(rules), Some(e)) = (&self.fleet_rules, self.empire(id)) else {
+            return 0;
+        };
+        let landed = self
+            .galaxy
+            .systems
+            .iter()
+            .flatten()
+            .flat_map(|s| s.planets.iter())
+            .flat_map(|p| p.troops.iter());
+        let aboard = self
+            .fleets
+            .task_forces
+            .iter()
+            .filter(|t| t.active())
+            .flat_map(|t| t.troops.iter());
+        crate::ground::upkeep(
+            &rules.maintenance,
+            &rules.unit_prices,
+            &e.troop_pool,
+            landed.chain(aboard).filter(|f| f.empire == id),
+        )
     }
 
     /// What the empire's spies cost a turn (intelligence office slot 30,
@@ -2638,6 +2668,7 @@ impl GameState {
                 Command::FormTransport {
                     star,
                     units,
+                    level,
                     kind,
                     target,
                     against,
@@ -2683,6 +2714,7 @@ impl GameState {
                     empire: id,
                     units,
                     breaking: false,
+                    kind: *level,
                 });
                 tf.duty = Some(crate::fleet::Duty {
                     kind: *kind,
@@ -3526,7 +3558,14 @@ impl GameState {
                 self.fleets.disband(index, |s| regroup.turns(s));
                 Ok(())
             }
-            (Issuer::Empire(id), Command::LoadTroops { task_force, units }) => {
+            (
+                Issuer::Empire(id),
+                Command::LoadTroops {
+                    task_force,
+                    units,
+                    level,
+                },
+            ) => {
                 // Order 49 for a force aboard the task force, then order
                 // 50 for each unit.
                 let index = task_force.0 as usize;
@@ -3560,6 +3599,7 @@ impl GameState {
                         empire: id,
                         units,
                         breaking: false,
+                        kind: *level,
                     });
                 Ok(())
             }
@@ -3612,7 +3652,15 @@ impl GameState {
                 f.breaking = true;
                 Ok(())
             }
-            (Issuer::Empire(id), Command::GarrisonTroops { star, orbit, units }) => {
+            (
+                Issuer::Empire(id),
+                Command::GarrisonTroops {
+                    star,
+                    orbit,
+                    units,
+                    level,
+                },
+            ) => {
                 // Order 49 for a force on one of the issuer's planets, then
                 // order 50 for each unit.
                 let owned = self
@@ -3642,6 +3690,7 @@ impl GameState {
                     empire: id,
                     units,
                     breaking: false,
+                    kind: *level,
                 };
                 crate::ground::place_force(planet, *star, force, &mut self.ground);
                 Ok(())

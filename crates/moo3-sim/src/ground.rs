@@ -1018,6 +1018,10 @@ pub struct GroundForce {
     pub units: Vec<Trooper>,
     /// Marked by order 78 to break up at the end of the turn (`+0x45`).
     pub breaking: bool,
+    /// What it was formed as (`+0x1e`, the army builder's level): a
+    /// division 0, a corps 1 or an army 2. It sets what its units cost a
+    /// turn ([`upkeep`]).
+    pub kind: u8,
 }
 
 impl moo3_core::StableHash for GroundForce {
@@ -1025,6 +1029,10 @@ impl moo3_core::StableHash for GroundForce {
         h.value(&self.empire);
         h.value(&self.units);
         h.bool(self.breaking);
+        if self.kind != 0 {
+            h.u8(0x4b);
+            h.u8(self.kind);
+        }
     }
 }
 
@@ -1270,6 +1278,111 @@ pub fn formation_size(rules: &moo3_data::rules::GroundRules, quality: usize, lev
         2 => f.army,
         _ => 0,
     })
+}
+
+/// The smallest formation of recruits that holds `units` units, an army
+/// when none does: what the port forms a person's forces as. The
+/// original's army builder screen has the player pick the level.
+pub fn formation_level(rules: &moo3_data::rules::GroundRules, units: usize) -> u8 {
+    let units = i64::try_from(units).unwrap_or(i64::MAX);
+    (0..2u8)
+        .find(|&l| formation_size(rules, 0, usize::from(l)) >= units)
+        .unwrap_or(2)
+}
+
+/// What a unit is priced at when its type has no technology
+/// (`0x59f7c0`).
+pub const UNIT_PRICE: i64 = 10;
+
+/// What a unit of each type is priced at, for its upkeep and its scrap
+/// value (`0x59f7c0`, `0x59f6d0`): the first `Cost` of the `PlanSecu`
+/// technology whose `InfoGrnd` value is the type's number (the table
+/// `0x58f560` keeps at `0x9c2488`), [`UNIT_PRICE`] without one. Militia
+/// have such a technology too, though nothing builds them.
+pub fn unit_prices(tree: &moo3_data::rules::tech::TechTree) -> [Fixed; unit::COUNT] {
+    use moo3_data::modifier::Value;
+    let number = |a: &moo3_data::rules::tech::TechApplication, tag: &str| {
+        a.values
+            .iter()
+            .find(|m| m.tag.trim() == tag)
+            .and_then(|m| match m.value {
+                Value::Number(v) => Some(fixed_from_f64(v)),
+                _ => None,
+            })
+    };
+    let mut out = [Fixed::from_int(UNIT_PRICE); unit::COUNT];
+    let mut seen = [false; unit::COUNT];
+    for a in &tree.applications {
+        if a.class.trim() != "PlanSecu" {
+            continue;
+        }
+        let Some(v) = number(a, "InfoGrnd") else {
+            continue;
+        };
+        let Ok(k) = usize::try_from(v.trunc()) else {
+            continue;
+        };
+        if k >= unit::COUNT || seen[k] {
+            continue;
+        }
+        seen[k] = true;
+        // `0x6f4a50`: the value must be the type's number exactly.
+        if v != Fixed::from_int(k as i64) {
+            continue;
+        }
+        if let Some(cost) = number(a, "Cost") {
+            out[k] = cost;
+        }
+    }
+    out
+}
+
+/// The row of the maintenance rates a formation's units pay
+/// (`0x563ca0`): divisions, corps and armies in service, and armies in
+/// reserve for any other kind.
+fn upkeep_row(kind: u8) -> usize {
+    use moo3_data::rules::fleet::upkeep;
+    match kind {
+        0 => upkeep::DIVISIONS_IN_SERVICE,
+        1 => upkeep::CORPS_IN_SERVICE,
+        2 => upkeep::ARMIES_IN_SERVICE,
+        _ => upkeep::ARMIES_IN_RESERVE,
+    }
+}
+
+/// What one unit costs a turn at a rate (`0x59f7c0`): its type's price
+/// times the rate.
+pub fn unit_upkeep(prices: &[Fixed; unit::COUNT], unit: &Trooper, rate: Fixed) -> Fixed {
+    let price = prices
+        .get(unit.rows.kind)
+        .copied()
+        .unwrap_or(Fixed::from_int(UNIT_PRICE));
+    price * rate
+}
+
+/// What an empire's ground units cost a turn (empire slot 335,
+/// `0x678980`, kept at `+0x2c0` by slot 44): each unit in its pool at the
+/// rate for armies in reserve, and each unit of its formations
+/// (`0x59dc10`) at the rate for the formation's kind, summed in fixed
+/// point and truncated.
+pub fn upkeep<'a>(
+    rates: &[Fixed; 10],
+    prices: &[Fixed; unit::COUNT],
+    pool: &[Option<Trooper>],
+    forces: impl Iterator<Item = &'a GroundForce>,
+) -> i64 {
+    use moo3_data::rules::fleet::upkeep;
+    let mut sum = Fixed::ZERO;
+    for u in pool.iter().flatten() {
+        sum += unit_upkeep(prices, u, rates[upkeep::ARMIES_IN_RESERVE]);
+    }
+    for f in forces {
+        let rate = rates[upkeep_row(f.kind)];
+        for u in &f.units {
+            sum += unit_upkeep(prices, u, rate);
+        }
+    }
+    sum.trunc()
 }
 
 /// Unit types a formation can be built around: infantry to battleoids.
@@ -2943,6 +3056,7 @@ mod tests {
             empire: moo3_core::EmpireId(0),
             units: vec![Trooper::default(); 4],
             breaking: false,
+            kind: 0,
         };
         disband_force(&mut pool, force);
         assert_eq!(pool.len(), 5);
@@ -3029,6 +3143,7 @@ mod tests {
             empire: moo3_core::EmpireId(empire),
             units: vec![Trooper::default(); n],
             breaking,
+            kind: 0,
         };
         let mut troops = vec![force(1, 2, false), force(1, 3, true), force(2, 1, true)];
         let mut mine = vec![None, Some(Trooper::default())];
@@ -3129,5 +3244,176 @@ mod tests {
         assert_eq!(battle_collateral(10, 1, [true, false, true]), 22);
         assert_eq!(battle_collateral(12, 0, [true; 3]), 27);
         assert_eq!(battle_collateral(0, 2, [true; 3]), 0);
+    }
+}
+
+#[cfg(test)]
+mod upkeep_tests {
+    #![allow(clippy::unwrap_used)]
+    use super::*;
+    use moo3_data::modifier::{Modifier, Op, Value};
+    use moo3_data::rules::tech::{TechApplication, TechTree};
+
+    fn tech(id: &str, class: &str, values: &[(&str, Op, f64)]) -> TechApplication {
+        TechApplication {
+            name: id.into(),
+            string_key: String::new(),
+            description_key: String::new(),
+            type_id: id.into(),
+            class: class.into(),
+            sort_tags: Vec::new(),
+            requires: Vec::new(),
+            global_modifiers: Vec::new(),
+            values: values
+                .iter()
+                .map(|&(tag, op, v)| Modifier {
+                    tag: tag.into(),
+                    op,
+                    value: Value::Number(v),
+                })
+                .collect(),
+        }
+    }
+
+    fn tree(applications: Vec<TechApplication>) -> TechTree {
+        TechTree {
+            schools: Vec::new(),
+            fields: Vec::new(),
+            applications,
+            classes: Vec::new(),
+        }
+    }
+
+    #[test]
+    fn a_unit_is_priced_by_its_types_technology() {
+        let prices = unit_prices(&tree(vec![
+            tech(
+                "Walkers",
+                "PlanSecu",
+                &[
+                    ("InfoGrnd", Op::AtMost, 3.0),
+                    ("Cost", Op::Set, 45.0),
+                    ("Cost", Op::Set, 99.0),
+                ],
+            ),
+            // Not a ground technology.
+            tech(
+                "Dome",
+                "Building",
+                &[("InfoGrnd", Op::AtMost, 1.0), ("Cost", Op::Set, 70.0)],
+            ),
+            // No cost of its own.
+            tech("Scouts", "PlanSecu", &[("InfoGrnd", Op::AtMost, 2.0)]),
+            // A second technology for a type is not used.
+            tech(
+                "Striders",
+                "PlanSecu",
+                &[("InfoGrnd", Op::AtMost, 3.0), ("Cost", Op::Set, 5.0)],
+            ),
+            // Its value is not a type's number.
+            tech(
+                "Odd",
+                "PlanSecu",
+                &[("InfoGrnd", Op::AtMost, 4.5), ("Cost", Op::Set, 60.0)],
+            ),
+            // No such type.
+            tech(
+                "Far",
+                "PlanSecu",
+                &[("InfoGrnd", Op::AtMost, 40.0), ("Cost", Op::Set, 60.0)],
+            ),
+        ]));
+        for (k, p) in prices.iter().enumerate() {
+            let want = if k == unit::ARMOR { 45 } else { UNIT_PRICE };
+            assert_eq!(*p, Fixed::from_int(want), "type {k}");
+        }
+    }
+
+    fn rates() -> [Fixed; 10] {
+        let mut r = [Fixed::ZERO; 10];
+        // Reserve, divisions, corps, armies.
+        r[4] = Fixed::from_ratio(1, 4).unwrap();
+        r[5] = Fixed::from_ratio(1, 2).unwrap();
+        r[6] = Fixed::from_ratio(1, 8).unwrap();
+        r[7] = Fixed::ONE;
+        r
+    }
+
+    fn force(kind: u8, types: &[usize]) -> GroundForce {
+        GroundForce {
+            empire: moo3_core::EmpireId(1),
+            units: types
+                .iter()
+                .map(|&k| Trooper {
+                    rows: UnitRows {
+                        kind: k,
+                        ..Default::default()
+                    },
+                    ..Default::default()
+                })
+                .collect(),
+            breaking: false,
+            kind,
+        }
+    }
+
+    #[test]
+    fn units_pay_their_formations_rate() {
+        let mut prices = [Fixed::from_int(UNIT_PRICE); unit::COUNT];
+        prices[unit::ARMOR] = Fixed::from_int(40);
+        let pool = force(0, &[unit::INFANTRY, unit::ARMOR]).units;
+        let pool: Vec<Option<Trooper>> = vec![Some(pool[0]), None, Some(pool[1])];
+        // The pool: (10 + 40) / 4 = 12.5, truncated once at the end.
+        assert_eq!(upkeep(&rates(), &prices, &pool, std::iter::empty()), 12);
+        let forces = [
+            // A division: (10 + 40) / 2 = 25.
+            force(0, &[unit::INFANTRY, unit::ARMOR]),
+            // A corps: 40 / 8 = 5.
+            force(1, &[unit::ARMOR]),
+            // An army: 10 + 10 = 20.
+            force(2, &[unit::INFANTRY, unit::MARINE]),
+            // Any other kind pays the reserve rate: 10 / 4 = 2.5.
+            force(9, &[unit::INFANTRY]),
+        ];
+        assert_eq!(upkeep(&rates(), &prices, &[], forces.iter()), 52);
+        // The halves add up before the sum is truncated.
+        assert_eq!(upkeep(&rates(), &prices, &pool, forces.iter()), 65);
+        // A type past the table is priced as one without a technology.
+        let odd = [force(2, &[99])];
+        assert_eq!(upkeep(&rates(), &prices, &[], odd.iter()), UNIT_PRICE);
+    }
+
+    #[test]
+    fn a_persons_force_is_the_smallest_formation_that_holds_it() {
+        let rules = moo3_data::rules::GroundRules {
+            formations: vec![moo3_data::rules::ground::FormationSize {
+                level: "Green".into(),
+                division: 4,
+                corps: 9,
+                army: 20,
+            }],
+            ..Default::default()
+        };
+        assert_eq!(formation_level(&rules, 0), 0);
+        assert_eq!(formation_level(&rules, 4), 0);
+        assert_eq!(formation_level(&rules, 5), 1);
+        assert_eq!(formation_level(&rules, 9), 1);
+        assert_eq!(formation_level(&rules, 10), 2);
+        assert_eq!(formation_level(&rules, 500), 2);
+    }
+
+    #[test]
+    fn a_forces_kind_is_hashed_only_when_set() {
+        let hash = |f: &GroundForce| {
+            let mut h = moo3_core::StateHasher::new();
+            h.value(f);
+            h.finish()
+        };
+        let plain = force(0, &[unit::INFANTRY]);
+        assert_ne!(hash(&plain), hash(&force(2, &[unit::INFANTRY])));
+        assert_ne!(
+            hash(&force(1, &[unit::INFANTRY])),
+            hash(&force(2, &[unit::INFANTRY]))
+        );
     }
 }

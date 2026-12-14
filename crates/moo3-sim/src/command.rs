@@ -102,17 +102,21 @@ pub enum Command {
     /// default.
     GroundPlan { star: StarId, orbit: u8, plan: u8 },
     /// Put units from the issuer's pool aboard a task force as a new
-    /// ground force (orders 49 and 50). `units` are pool indexes.
+    /// ground force (orders 49 and 50). `units` are pool indexes, and
+    /// `level` is what the force is formed as: a division 0, a corps 1
+    /// or an army 2 (order 49's third byte).
     LoadTroops {
         task_force: TaskForceId,
         units: Vec<u32>,
+        level: u8,
     },
     /// Put units from the issuer's pool on one of its colonies as a new
-    /// ground force (orders 49 and 50).
+    /// ground force (orders 49 and 50), formed as `level`.
     GarrisonTroops {
         star: StarId,
         orbit: u8,
         units: Vec<u32>,
+        level: u8,
     },
     /// Add `count` ships (1 to 10) of one of the issuer's designs to the
     /// end of the ship queue of its planet at `orbit` of `star` (order 61,
@@ -254,12 +258,13 @@ pub enum Command {
     },
     /// Form a transport task force at `star` (the military AI's
     /// `0x5a11c0` with an army, `0x5a3190`, `0x5a27d0`), put `units` from
-    /// the issuer's troop pool aboard as one force, give it a duty
-    /// towards `target` and send it along `route`, as
-    /// [`Command::FormTaskForceFor`] does.
+    /// the issuer's troop pool aboard as one force formed as `level`
+    /// (see [`Command::LoadTroops`]), give it a duty towards `target` and
+    /// send it along `route`, as [`Command::FormTaskForceFor`] does.
     FormTransport {
         star: StarId,
         units: Vec<u32>,
+        level: u8,
         kind: u8,
         target: StarId,
         against: Option<EmpireId>,
@@ -765,6 +770,7 @@ impl CommandBuffer {
                 Command::FormTransport {
                     star,
                     units,
+                    level,
                     kind,
                     target,
                     against,
@@ -772,6 +778,7 @@ impl CommandBuffer {
                 } => {
                     w.extend(star.0.to_le_bytes());
                     put_units(&mut w, units);
+                    w.push(*level);
                     w.push(*kind);
                     w.extend(target.0.to_le_bytes());
                     put_empire(&mut w, *against);
@@ -835,14 +842,25 @@ impl CommandBuffer {
                     w.extend(data);
                 }
                 Command::DeleteDesign { design } => w.extend(design.to_le_bytes()),
-                Command::LoadTroops { task_force, units } => {
+                Command::LoadTroops {
+                    task_force,
+                    units,
+                    level,
+                } => {
                     w.extend(task_force.0.to_le_bytes());
                     put_units(&mut w, units);
+                    w.push(*level);
                 }
-                Command::GarrisonTroops { star, orbit, units } => {
+                Command::GarrisonTroops {
+                    star,
+                    orbit,
+                    units,
+                    level,
+                } => {
                     w.extend(star.0.to_le_bytes());
                     w.push(*orbit);
                     put_units(&mut w, units);
+                    w.push(*level);
                 }
             }
         }
@@ -1084,6 +1102,7 @@ impl CommandBuffer {
                 38 => {
                     let star = StarId(r.u32()?);
                     let units = r.units()?;
+                    let level = r.u8()?;
                     let kind = r.u8()?;
                     let target = StarId(r.u32()?);
                     let against = r.empire()?;
@@ -1095,6 +1114,7 @@ impl CommandBuffer {
                     Command::FormTransport {
                         star,
                         units,
+                        level,
                         kind,
                         target,
                         against,
@@ -1135,11 +1155,13 @@ impl CommandBuffer {
                 13 => Command::LoadTroops {
                     task_force: TaskForceId(r.u32()?),
                     units: r.units()?,
+                    level: r.u8()?,
                 },
                 14 => Command::GarrisonTroops {
                     star: StarId(r.u32()?),
                     orbit: r.u8()?,
                     units: r.units()?,
+                    level: r.u8()?,
                 },
                 12 => Command::LandTroops {
                     task_force: TaskForceId(r.u32()?),
@@ -1329,6 +1351,7 @@ mod tests {
         .push(Command::LoadTroops {
             task_force: TaskForceId(4),
             units: vec![0, 7],
+            level: 1,
         })
         .push(Command::GroundPlan {
             star: StarId(9),
@@ -1351,6 +1374,7 @@ mod tests {
             star: StarId(9),
             orbit: 2,
             units: vec![],
+            level: 2,
         })
         .push(Command::SendMessage {
             to: EmpireId(2),
@@ -1432,6 +1456,7 @@ mod tests {
         .push(Command::FormTransport {
             star: StarId(6),
             units: vec![4, 1, 9],
+            level: 2,
             kind: 5,
             target: StarId(8),
             against: None,
