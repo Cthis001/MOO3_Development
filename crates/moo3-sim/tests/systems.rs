@@ -974,6 +974,26 @@ fn real_new_orions_strike_an_empire_they_marked() {
                 .as_ref()
                 .is_some_and(|d| d.kind == 5 && d.against == Some(target))
     }));
+    // It reaches the planet, bombards it and breaks up; the punishment
+    // is cleared.
+    let mut arrived = false;
+    for _ in 0..20 {
+        let r = s.advance(&[]);
+        assert!(r.rejected.is_empty(), "{:?}", r.rejected);
+        if r.applied
+            .iter()
+            .any(|(_, c)| *c == Command::EndSmackdown { target })
+        {
+            assert!(r
+                .applied
+                .iter()
+                .any(|(_, c)| matches!(c, Command::Bombard { level: 4, .. })));
+            arrived = true;
+            break;
+        }
+    }
+    assert!(arrived);
+    assert_eq!(s.empires[1].smackdowns, 0);
 }
 
 #[test]

@@ -1513,10 +1513,17 @@ marked:
    more punishment, at most 4), the mark cleared and the New Orions' slot
    110 (their count back to 0). Otherwise the task forces are broken up
    again (`0x49c1a0`).
-5. When the strike force arrives (`0x637080`), a
-   `tClearOrionSmackdownEvent` clears the punished empire's count (slot
-   110) and
-   breaks the task forces up when they are done.
+5. When the strike force arrives: after a battle at a planet,
+   `0x637080` runs for the New Orions' side too. It stops at a planet
+   with defence bases (slots 58 and 60) or their own. Otherwise it takes
+   the first of their task forces there that is alive and reads its
+   order 73 (`+0x24` the planet, `+0x27` the empire). When they are at
+   war with that empire (`0x5bdfb0` gives 3), or this is the planet and
+   its owner is that empire, it bombards at level 4 (`0x637720`). At that
+   planet it then posts a `tClearOrionSmackdownEvent` with the task forces
+   and, when the owner is still that empire, the owner. The event
+   (`0x5a6e10`) clears that empire's count (slot 110) and breaks up every
+   task force of the list that is still alive (`0x49c460`).
 
 The port has the mark (`Empire::smackdown`, the order `MarkSmackdown`
 that the New Orions' AI sends in its answer to a declaration of war) and
@@ -1531,5 +1538,19 @@ expedition), and go out with `FormTaskForceFor` (attack duty against the
 marked empire, its route along known links, none when there is no way).
 The planet's own ships (slot 61) count nothing: the port keeps no ships
 at a planet. A strike that reaches its aim ends with the new order
-`PunishEmpire`; one that does not orders nothing. Next: the arrival
-(`0x637080`, `tClearOrionSmackdownEvent`).
+`PunishEmpire`; one that does not orders nothing. With no known way to
+the planet's star, the strike takes the shortest way over every link
+(`military_ai::any_route`): the original's way (`0x6d3f40` with flags 4)
+is not traced, and the New Orions explore little.
+
+**The arrival in the port (pass 151):** `military_ai::land_or_bombard`
+runs `smackdown_arrival` for the New Orions. There are no battles at
+planets yet, so it runs each turn for their attack task forces that are
+not moving and are at their target star. Base designs of the owner at
+the star stand for defence bases, as for other empires. The port's duty
+keeps no planet, so any planet of the marked empire at that star is the
+target. The bombardment is a `Bombard` order for each task force. The
+event becomes the new `EndSmackdown` order (the victim's count back to
+0) and `DisbandTaskForce` for each task force, which the port carries
+out after the bombardment. When no planet of the marked empire is left
+at that star, the task forces just break up.
