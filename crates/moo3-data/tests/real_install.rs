@@ -84,6 +84,22 @@ fn typed_rules_load() {
     assert!(!g.galaxy_configurations.is_empty());
     assert!(g.races.iter().any(|r| r.name == "HUMAN"));
     assert!(g.tech.applications.len() > 100);
+    // CUSTOMIZE: seventeen one-of picks and the special attributes, each
+    // with a cost for every playable race and a free option for one-of
+    // picks (the race's own).
+    let picks = moo3_data::rules::race::picks(&install.rules().unwrap()).unwrap();
+    assert_eq!(picks.tables.len(), 18);
+    assert_eq!(picks.tables.iter().filter(|t| t.checkbox).count(), 1);
+    for t in &picks.tables {
+        assert!(t.options.len() >= 3, "{}", t.table);
+        for r in g.races.iter().filter(|r| r.ui_species.is_some()) {
+            let costs = t.costs((r.species, r.race)).unwrap();
+            assert_eq!(costs.len(), t.options.len(), "{} {}", t.table, r.name);
+            if !t.checkbox {
+                assert!(costs.contains(&Some(0)), "{} {}", t.table, r.name);
+            }
+        }
+    }
 }
 
 #[test]

@@ -185,3 +185,164 @@ pub fn traits(set: &RuleSet) -> Result<Vec<RaceTraits>> {
     }
     Ok(out)
 }
+
+/// A race's species and race numbers (the `Species` and `Race` columns).
+pub type RaceKey = (i64, i64);
+
+/// What CUSTOMIZE (RACE PICKS, `0x426da0`) offers: each race's points to
+/// spend and every pick table with what each option costs that race.
+/// `0x423940` reads them for the race being changed.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct RacePicks {
+    /// `RacePickPoints`: each race's `RemainingPoints` (0 in every shipped
+    /// row).
+    pub points: Vec<(RaceKey, i64)>,
+    /// The tables `RacePicks` names, in order.
+    pub tables: Vec<PickTable>,
+}
+
+/// One pick: a set of options, of which a race takes one (`Radio`) or
+/// any number (`Checkbox`).
+#[derive(Debug, Clone, PartialEq)]
+pub struct PickTable {
+    /// The table's name, e.g. `RaceBioharvesting`.
+    pub table: String,
+    /// The pick's display string key, e.g. `Bioharve`.
+    pub label: String,
+    /// Any number of options at once (`Checkbox`); otherwise exactly one.
+    pub checkbox: bool,
+    pub options: Vec<PickOption>,
+    /// Each race's cost of every option, in option order. `None` is an
+    /// option the race cannot take (`X`); `R` (the race's marked trait)
+    /// and an empty cell cost 0.
+    pub costs: Vec<(RaceKey, Vec<Option<i64>>)>,
+}
+
+/// One option of a pick.
+#[derive(Debug, Clone, PartialEq)]
+pub struct PickOption {
+    /// Display string keys of its name (`kUnicode`) and description
+    /// (`kUnicodD`).
+    pub name: String,
+    pub description: String,
+    pub modifiers: Vec<Modifier>,
+}
+
+impl RacePicks {
+    /// The race's points to spend; 0 for a race with no row.
+    pub fn points(&self, race: RaceKey) -> i64 {
+        self.points
+            .iter()
+            .find(|(k, _)| *k == race)
+            .map_or(0, |(_, p)| *p)
+    }
+}
+
+impl PickTable {
+    /// What each option costs the race; `None` when the table has no row
+    /// for it.
+    pub fn costs(&self, race: RaceKey) -> Option<&[Option<i64>]> {
+        self.costs
+            .iter()
+            .find(|(k, _)| *k == race)
+            .map(|(_, c)| c.as_slice())
+    }
+}
+
+/// The race pick tables (see [`RacePicks`]).
+pub fn picks(set: &RuleSet) -> Result<RacePicks> {
+    let sheet = set.require(FILE)?;
+    fn text(row: &crate::sheet::Row, col: usize) -> &str {
+        row.cell(col).map_or("", |c| c.as_str().trim())
+    }
+    let key = |table: &crate::sheet::Table, row: &crate::sheet::Row| -> Option<RaceKey> {
+        let s = crate::sheet::Cell(text(row, table.column("Species")?)).as_i64()?;
+        let r = crate::sheet::Cell(text(row, table.column("Race")?)).as_i64()?;
+        Some((s, r))
+    };
+    let mut out = RacePicks::default();
+    if let Some(t) = sheet.table("RacePickPoints") {
+        if let Some(col) = t.column("RemainingPoints") {
+            for row in &t.rows {
+                if let Some(k) = key(t, row) {
+                    let p = crate::sheet::Cell(text(row, col)).as_i64().unwrap_or(0);
+                    out.points.push((k, p));
+                }
+            }
+        }
+    }
+    let Some(list) = sheet.table("RacePicks") else {
+        return Ok(out);
+    };
+    let (Some(select), Some(label), Some(kind)) = (
+        list.column("TableSelect"),
+        list.column("kUnicode"),
+        list.column("Type"),
+    ) else {
+        return Ok(out);
+    };
+    for pick in &list.rows {
+        let checkbox = match text(pick, kind) {
+            "Radio" => false,
+            "Checkbox" => true,
+            _ => continue,
+        };
+        let Some(table) = sheet.table(text(pick, select)) else {
+            continue;
+        };
+        let (Some(names), Some(descriptions), Some(mods), Some(first)) = (
+            table.row("kUnicode"),
+            table.row("kUnicodD"),
+            table.row("Modifiers"),
+            table.column("Race").map(|c| c + 1),
+        ) else {
+            continue;
+        };
+        // Trailing columns with no name are padding.
+        let columns: Vec<usize> = (first..table.columns.len())
+            .filter(|&c| !text(names, c).is_empty())
+            .collect();
+        let mut options = Vec::new();
+        for &col in &columns {
+            let m = text(mods, col);
+            let modifiers = if m.is_empty() || m == "None" {
+                Vec::new()
+            } else {
+                crate::modifier::parse_list(m).map_err(|e| {
+                    crate::error::DataError::rules(
+                        FILE,
+                        format!("table {}: bad modifier {:?}", table.name, e.item),
+                    )
+                })?
+            };
+            options.push(PickOption {
+                name: text(names, col).to_owned(),
+                description: text(descriptions, col).to_owned(),
+                modifiers,
+            });
+        }
+        let costs = table
+            .rows
+            .iter()
+            .filter_map(|row| {
+                let k = key(table, row)?;
+                let c = columns
+                    .iter()
+                    .map(|&col| match text(row, col) {
+                        "X" => None,
+                        t => Some(crate::sheet::Cell(t).as_i64().unwrap_or(0)),
+                    })
+                    .collect();
+                Some((k, c))
+            })
+            .collect();
+        out.tables.push(PickTable {
+            table: table.name.clone(),
+            label: text(pick, label).to_owned(),
+            checkbox,
+            options,
+            costs,
+        });
+    }
+    Ok(out)
+}

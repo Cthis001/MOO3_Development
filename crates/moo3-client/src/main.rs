@@ -272,6 +272,7 @@ fn import_game(
                 flag: Some(e.flag),
                 colour: Some(e.colour),
             },
+            picks: None,
         })
         .collect();
     let player = state
@@ -349,6 +350,7 @@ fn new_game_empires(
                 start: Default::default(),
                 race,
                 banner,
+                picks: None,
             },
             None => EmpireSetup {
                 name: format!("Empire {}", i + 1),
@@ -356,6 +358,7 @@ fn new_game_empires(
                 start: Default::default(),
                 race: race(i),
                 banner: Default::default(),
+                picks: None,
             },
         })
         .collect()

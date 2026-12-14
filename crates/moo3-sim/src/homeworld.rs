@@ -29,6 +29,10 @@ use crate::system::{Body, HomeworldSpecies, Planet, StarSystem};
 #[derive(Debug, Clone, PartialEq)]
 pub struct RaceRules {
     pub races: Vec<Race>,
+    /// What CUSTOMIZE offers each race.
+    pub picks: moo3_data::rules::race::RacePicks,
+    /// The races players changed with CUSTOMIZE, one per empire.
+    pub custom: Vec<CustomRace>,
     pub habitability: Vec<SpeciesHabitability>,
     pub homeworlds: Homeworlds,
     pub population: PopulationTables,
@@ -93,6 +97,8 @@ impl RaceRules {
     fn build(rules: &GameRules, difficulty: usize) -> Self {
         Self {
             races: rules.races.clone(),
+            picks: rules.race_picks.clone(),
+            custom: Vec::new(),
             habitability: rules.habitability.clone(),
             homeworlds: rules.homeworlds.clone(),
             population: rules.population.clone(),
@@ -149,24 +155,148 @@ impl RaceRules {
         u8::try_from(choice).ok()
     }
 
-    /// The race of a race choice ([`crate::empire::race_choice`]), or the
-    /// New Orions' for [`crate::empire::ELDER_RACE`].
-    pub fn race(&self, choice: u8) -> Option<RaceInfo<'_>> {
-        let index = if choice == crate::empire::ELDER_RACE {
-            self.races
+    /// The row in [`Self::races`] of a race choice.
+    fn index(&self, choice: u8) -> Option<usize> {
+        if choice == crate::empire::ELDER_RACE {
+            return self
+                .races
                 .iter()
-                .position(|r| r.species == crate::empire::ELDER_SPECIES && r.race == 0)?
-        } else {
-            let group = i64::from(choice % crate::empire::SPECIES_GROUPS);
-            let nth = usize::from(choice / crate::empire::SPECIES_GROUPS);
+                .position(|r| r.species == crate::empire::ELDER_SPECIES && r.race == 0);
+        }
+        let group = i64::from(choice % crate::empire::SPECIES_GROUPS);
+        let nth = usize::from(choice / crate::empire::SPECIES_GROUPS);
+        Some(
             self.races
                 .iter()
                 .enumerate()
                 .filter(|(_, r)| r.ui_species == Some(group))
                 .nth(nth)?
-                .0
-        };
-        let race = &self.races[index];
+                .0,
+        )
+    }
+
+    /// The race of a race choice ([`crate::empire::race_choice`]), or the
+    /// New Orions' for [`crate::empire::ELDER_RACE`].
+    pub fn race(&self, choice: u8) -> Option<RaceInfo<'_>> {
+        let index = self.index(choice)?;
+        let series = self.government.race_series.get(index).copied().flatten();
+        self.info(&self.races[index], series)
+    }
+
+    /// An empire's race: its own picks if a player changed them with
+    /// CUSTOMIZE, otherwise its race choice's.
+    pub fn race_for(&self, empire: EmpireId, choice: u8) -> Option<RaceInfo<'_>> {
+        match self.custom.iter().find(|c| c.empire == empire) {
+            Some(c) => self.info(&c.race, c.series),
+            None => self.race(choice),
+        }
+    }
+
+    /// A race choice's own picks, as RESET ALL PICKS sets them
+    /// (`0x426a90`): in each one-of pick the first option that costs the
+    /// race nothing, and in the special attributes every one that does.
+    pub fn default_picks(&self, choice: u8) -> Option<Vec<u32>> {
+        let race = &self.races[self.index(choice)?];
+        let key = (race.species, race.race);
+        self.picks
+            .tables
+            .iter()
+            .map(|t| {
+                let costs = t.costs(key)?;
+                let free = costs.iter().enumerate().filter(|(_, c)| **c == Some(0));
+                Some(if t.checkbox {
+                    free.fold(0, |bits, (i, _)| bits | 1 << i)
+                } else {
+                    free.map(|(i, _)| i as u32).next().unwrap_or(0)
+                })
+            })
+            .collect()
+    }
+
+    /// What the race's picks spend of its points; `Err` if any pick is
+    /// not one the race may take.
+    pub fn spent(&self, choice: u8, picks: &[u32]) -> Result<i64, PickError> {
+        let race = &self.races[self.index(choice).ok_or(PickError::NoRace)?];
+        let key = (race.species, race.race);
+        if picks.len() != self.picks.tables.len() {
+            return Err(PickError::Count);
+        }
+        let mut spent = 0;
+        for (table, (t, &pick)) in self.picks.tables.iter().zip(picks).enumerate() {
+            let costs = t.costs(key).ok_or(PickError::NoRace)?;
+            let chosen: Vec<usize> = if t.checkbox {
+                (0..32).filter(|i| pick & (1 << i) != 0).collect()
+            } else {
+                vec![pick as usize]
+            };
+            for i in chosen {
+                spent += costs
+                    .get(i)
+                    .copied()
+                    .flatten()
+                    .ok_or(PickError::Option { table })?;
+            }
+        }
+        Ok(spent)
+    }
+
+    /// A race choice changed by `picks` (one per pick table: the option
+    /// taken, or the special attributes' options as bits). CONFIRM takes
+    /// them only when they spend no more than the race's points
+    /// (`0x4258c0`). The race's picks become the options' modifiers, and
+    /// its government series is the one picked (`_GSeries`).
+    pub fn customised(&self, choice: u8, picks: &[u32]) -> Result<CustomPicks, PickError> {
+        let race = &self.races[self.index(choice).ok_or(PickError::NoRace)?];
+        let spent = self.spent(choice, picks)?;
+        let points = self.picks.points((race.species, race.race));
+        if spent > points {
+            return Err(PickError::Points { spent, points });
+        }
+        let mut out = race.clone();
+        out.picks.clear();
+        out.creativity.clear();
+        let mut series = None;
+        let mut senate = 0;
+        for (t, &pick) in self.picks.tables.iter().zip(picks) {
+            for (i, option) in t.options.iter().enumerate() {
+                let taken = if t.checkbox {
+                    i < 32 && pick & (1 << i) != 0
+                } else {
+                    i == pick as usize
+                };
+                if !taken {
+                    continue;
+                }
+                for m in &option.modifiers {
+                    let v = match m.value {
+                        moo3_data::modifier::Value::Number(v) => v as i64,
+                        moo3_data::modifier::Value::Range(a, _) => a as i64,
+                    };
+                    match m.tag.as_str() {
+                        "_GSeries" => series = u8::try_from(v).ok(),
+                        "_Senate" => senate = v,
+                        _ => {}
+                    }
+                }
+                out.picks.extend(option.modifiers.iter().cloned());
+                if t.table == "RaceCreativity" {
+                    out.creativity.extend(option.modifiers.iter().cloned());
+                }
+            }
+        }
+        Ok(CustomPicks {
+            race: out,
+            series,
+            start: match senate {
+                1 => crate::start::StartPreference::Outer,
+                2 => crate::start::StartPreference::Inner,
+                _ => crate::start::StartPreference::Either,
+            },
+        })
+    }
+
+    /// What the simulation knows of a race and its government series.
+    fn info<'a>(&'a self, race: &'a Race, series: Option<u8>) -> Option<RaceInfo<'a>> {
         let habitability = self
             .habitability
             .iter()
@@ -181,9 +311,42 @@ impl RaceRules {
             habitability,
             lifestyle: Lifestyle::from_environ(race.environment),
             gravity,
-            series: self.government.race_series.get(index).copied().flatten(),
+            series,
         })
     }
+}
+
+/// A race a player changed with CUSTOMIZE, for one empire.
+#[derive(Debug, Clone, PartialEq)]
+pub struct CustomRace {
+    pub empire: EmpireId,
+    pub race: Race,
+    /// The government series picked (`_GSeries`).
+    pub series: Option<u8>,
+}
+
+/// What a race's picks make of it ([`RaceRules::customised`]).
+#[derive(Debug, Clone, PartialEq)]
+pub struct CustomPicks {
+    pub race: Race,
+    pub series: Option<u8>,
+    /// Where the empire starts, by its Orion Senate pick (`_Senate`: 0
+    /// either, 1 not a member, 2 a member).
+    pub start: crate::start::StartPreference,
+}
+
+/// Why a race's picks were refused.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PickError {
+    /// No such race choice, or a pick table has no row for it.
+    NoRace,
+    /// Not one pick for each pick table.
+    Count,
+    /// A pick names an option the table does not have or the race may not
+    /// take (`X`).
+    Option { table: usize },
+    /// The picks spend more than the race's points.
+    Points { spent: i64, points: i64 },
 }
 
 /// What the simulation needs to know about one race.
@@ -638,6 +801,7 @@ fn place_areas(
 /// What the economy turn needs to know about each empire, by slot.
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct EmpireEconomy<'a> {
+    pub id: EmpireId,
     pub race: u8,
     pub government: u8,
     pub taxes: TaxRates,
@@ -735,7 +899,7 @@ where
         s.planets.iter().enumerate().filter_map(move |(i, p)| {
             let o = p.owner?.0;
             let e = empires.get(o as usize)?;
-            let info = rules.race(e.race)?;
+            let info = rules.race_for(e.id, e.race)?;
             Some((i, p, o, e, info))
         })
     })
@@ -968,7 +1132,7 @@ pub(crate) fn produce(
         else {
             continue;
         };
-        let Some(info) = rules.race(empire.race) else {
+        let Some(info) = rules.race_for(empire.id, empire.race) else {
             continue;
         };
         let mut mods = planet_modifiers(&info, rules, empire.effects, planet);

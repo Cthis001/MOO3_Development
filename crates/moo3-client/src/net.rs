@@ -1127,6 +1127,7 @@ mod tests {
                     start: Default::default(),
                     race: i,
                     banner: Default::default(),
+                    picks: None,
                 })
                 .collect(),
             people: vec![(0, 1, "Ann".into()), (3, 2, "Bo".into())],

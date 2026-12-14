@@ -282,6 +282,7 @@ impl Lobby {
                 start: s.start,
                 race: s.race,
                 banner: s.banner,
+                picks: None,
             });
         }
         Ok(StartGame {
@@ -488,12 +489,13 @@ pub(crate) fn get_choice(r: &mut Reader) -> Result<LobbyChoice, WireError> {
 }
 
 pub(crate) fn put_start_game(w: &mut Writer, s: &StartGame) {
-    put_start_game_of(w, s, true);
+    put_start_game_of(w, s, true, true);
 }
 
 /// A game start, its empires with or without their flag and colour (saves
-/// before version 3 had none).
-pub(crate) fn put_start_game_of(w: &mut Writer, s: &StartGame, banners: bool) {
+/// before version 3 had none) and their race picks (saves before version
+/// 5 had none).
+pub(crate) fn put_start_game_of(w: &mut Writer, s: &StartGame, banners: bool, picks: bool) {
     put_settings(w, &s.settings);
     w.u64(s.seed);
     w.u32(s.empires.len() as u32);
@@ -505,6 +507,9 @@ pub(crate) fn put_start_game_of(w: &mut Writer, s: &StartGame, banners: bool) {
         if banners {
             put_banner(w, e.banner);
         }
+        if picks {
+            put_picks(w, e.picks.as_deref());
+        }
     }
     w.u32(s.people.len() as u32);
     for (client, empire, address) in &s.people {
@@ -515,7 +520,29 @@ pub(crate) fn put_start_game_of(w: &mut Writer, s: &StartGame, banners: bool) {
 }
 
 pub(crate) fn get_start_game(r: &mut Reader) -> Result<StartGame, WireError> {
-    get_start_game_of(r, true, true)
+    get_start_game_of(r, true, true, true)
+}
+
+/// Race picks (CUSTOMIZE): a flag, then a count and each pick.
+fn put_picks(w: &mut Writer, picks: Option<&[u32]>) {
+    match picks {
+        Some(p) => {
+            w.u8(1);
+            w.u8(p.len().min(usize::from(u8::MAX)) as u8);
+            for &v in p.iter().take(usize::from(u8::MAX)) {
+                w.u32(v);
+            }
+        }
+        None => w.u8(0),
+    }
+}
+
+fn get_picks(r: &mut Reader) -> Result<Option<Vec<u32>>, WireError> {
+    if !get_flag(r)? {
+        return Ok(None);
+    }
+    let n = r.u8()?;
+    (0..n).map(|_| r.u32()).collect::<Result<_, _>>().map(Some)
 }
 
 /// A game start, its settings with or without their rest (see
@@ -525,6 +552,7 @@ pub(crate) fn get_start_game_of(
     r: &mut Reader,
     rest: bool,
     banners: bool,
+    picks: bool,
 ) -> Result<StartGame, WireError> {
     let settings = get_settings_of(r, rest)?;
     let seed = r.u64()?;
@@ -545,6 +573,7 @@ pub(crate) fn get_start_game_of(
             } else {
                 Default::default()
             },
+            picks: if picks { get_picks(r)? } else { None },
         });
     }
     let n = r.count(2 + 4)?;

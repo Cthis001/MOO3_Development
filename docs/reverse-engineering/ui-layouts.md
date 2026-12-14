@@ -637,6 +637,56 @@ and saves keep their races. The screen is `moo3_client::choose_race`.
 The flags, colours and CUSTOMIZE are not in the port yet: an empire's
 flag is its slot's.
 
+## Race picks (CUSTOMIZE)
+
+`RacePicks_Screen` (in `ChooseRace.dat`) is built by `0x426da0` over
+`pic_introbkgd`; `0x423940` first reads, for the race being changed,
+everything in `racemodifiers.txt` it needs:
+
+* `RacePickPoints`: the race's `RemainingPoints`, the points to spend (0
+  for every shipped race). Its rows give the UI species number where the
+  pick tables give the species (`MEKLAR 1 0` here, `MEKLAR 3 0` in the
+  tables), so through `0x6cb270` each row names another race; with every
+  row 0 it makes no difference.
+* `RacePicks`: the picks in order, each a table (`TableSelect`), its
+  label (`kUnicode`, e.g. `Bioharve`) and `Radio` (take one) or
+  `Checkbox` (take any; only the special attributes). `RaceAptitude` and
+  `RaceEconomics` follow the table's end and are not read.
+* In each pick table, after `Species` and `Race`, one column per option:
+  its name and description keys (`kUnicode`, `kUnicodD`), its modifiers,
+  and what it costs the race on the race's row. `X` is an option the race
+  cannot take (-9999), `R` (the race's marked trait) and anything else
+  not a number cost 0. The `Custom` row is no race's.
+
+A one-of pick starts on its option costing 0 (the last such, though
+RESET ALL PICKS, `0x426a90`, takes the first; every shipped race has one
+each); the special attributes start with every option costing 0 taken.
+`0x4258c0` lists the picks in `PicksLst` (`racePick: pickOption`, cost
+in `PckPntsT`) and puts the points left, the race's points less the
+costs, in `PcksTotT`; CONFIRM is enabled only while that is not below 0
+and the empire has a name. Clicking a pick in `RPcksLst` (`0x426650`)
+fills `PckOptsR` from `RacePicks_RadioGroup_Rect` (`RBtnR001`-`004`) or
+`RacePicks_Checkboxes_Rect` (`CboxR000`-`004`) and the descriptions in
+`PDescLst` (`OptDtlR%d`: `OptNameT`, `OptDescT`). CONFIRM (`0x426bc0`)
+keeps the picks for the player (`0x424280`) and goes on as CHOOSE RACE's
+does. BACK TO CHOOSE RACE is `0x426a20`.
+
+The picks' modifiers replace the race's default ones. Some are not
+plain modifiers: `_GSeries` sets the government series, `_Senate` the
+Orion Senate start (0 either, 1 not a member, 2 a member), `_PMine` and
+`_PBioD` the homeworld's minerals and biodiversity.
+
+The port reads these as `moo3_data::rules::race::picks`. An empire setup
+may carry picks (one number per pick table: the option, or the special
+attributes as bits); `RaceRules::customised` checks them against the
+race's points and makes the race over with the options' modifiers, its
+creativity from `RaceCreativity`, the series from `_GSeries` and the
+start from `_Senate`. A new game keeps such races in its race rules, one
+per empire (`RaceRules::race_for`); picks the race may not have are
+ignored. `_PMine` and `_PBioD` are not used (the port does not read the
+races' own either). The game start message and saves (version 5) carry
+the picks. The screen is plan 6.8 part 10.
+
 ## Start new game
 
 `NewGame` (`NewGameOptions.dat`) is built by `0x454710` over

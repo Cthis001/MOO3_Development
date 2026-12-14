@@ -708,7 +708,7 @@ fn unit_cost(state: &GameState, e: &moo3_sim::Empire, kind: usize) -> Option<i64
         return None;
     }
     let mods = rules
-        .race(e.race)
+        .race_for(e.id, e.race)
         .map(|i| i.modifiers(&e.effects()))
         .unwrap_or_default();
     let tag = moo3_sim::modifiers::Tag::new("mBuildAU");
@@ -1697,7 +1697,7 @@ fn area_cost(state: &GameState, e: &moo3_sim::Empire, kind: u8) -> Option<i64> {
     let rules = state.races.as_deref()?;
     let area = moo3_sim::economy::AreaKind::from_code(i64::from(kind))?;
     let mods = rules
-        .race(e.race)
+        .race_for(e.id, e.race)
         .map(|i| i.modifiers(&e.effects()))
         .unwrap_or_default();
     let tag = moo3_sim::modifiers::Tag::new("mBuildAU");
@@ -2120,7 +2120,7 @@ pub fn design_list(e: &moo3_sim::Empire) -> Table {
 fn personnel(state: &GameState, e: &moo3_sim::Empire, view: &mut View) {
     let rules = state.races.as_ref();
     let race = rules
-        .and_then(|r| r.race(e.race))
+        .and_then(|r| r.race_for(e.id, e.race))
         .map(|r| r.race.name.clone())
         .unwrap_or_default();
     let mut set = |k: &str, v: String| {
@@ -2697,6 +2697,7 @@ mod tests {
                 start: Default::default(),
                 race: i,
                 banner: Default::default(),
+                picks: None,
             })
             .collect();
         let state = GameState::with_empires(9, &GalaxyConfig::default(), &setups);
@@ -2752,6 +2753,7 @@ mod tests {
                 start: Default::default(),
                 race: i,
                 banner: Default::default(),
+                picks: None,
             })
             .collect();
         let mut state = GameState::with_empires(9, &GalaxyConfig::default(), &setups);
@@ -2888,6 +2890,7 @@ mod tests {
                 start: Default::default(),
                 race: 0,
                 banner: Default::default(),
+                picks: None,
             })
             .collect();
         let mut state = GameState::with_empires(5, &GalaxyConfig::default(), &setups);
@@ -3344,6 +3347,7 @@ mod tests {
                 start: Default::default(),
                 race: 0,
                 banner: Default::default(),
+                picks: None,
             })
             .collect();
         let state = GameState::with_empires(5, &GalaxyConfig::default(), &setups);
@@ -3661,7 +3665,7 @@ fn species(state: &GameState, e: &moo3_sim::Empire) -> i64 {
     state
         .races
         .as_ref()
-        .and_then(|r| r.race(e.race))
+        .and_then(|r| r.race_for(e.id, e.race))
         .map_or(0, |i| i.race.species)
 }
 
@@ -4058,6 +4062,7 @@ mod policy_tests {
                 start: Default::default(),
                 race: i,
                 banner: Default::default(),
+                picks: None,
             })
             .collect();
         GameState::with_empires(9, &GalaxyConfig::default(), &setups)

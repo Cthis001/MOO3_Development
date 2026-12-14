@@ -121,6 +121,11 @@ pub struct EmpireSetup {
     pub race: u8,
     /// The flag and colour picked, if any.
     pub banner: Banner,
+    /// The race's picks, if the player changed them with CUSTOMIZE: one
+    /// per pick table, the option taken or the special attributes as bits
+    /// ([`crate::homeworld::RaceRules::customised`]). Picks the race may
+    /// not have are ignored.
+    pub picks: Option<Vec<u32>>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]

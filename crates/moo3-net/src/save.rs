@@ -19,8 +19,9 @@ const MAGIC: &[u8; 8] = b"MOO3SAVE";
 /// settings; version 1 saves still load, with those at their defaults.
 /// Version 3 added each empire's flag and colour; older saves leave them
 /// to the game. Version 4 added the original's save a game was loaded
-/// from (plan 7.5).
-const VERSION: u16 = 4;
+/// from (plan 7.5). Version 5 added each empire's race picks
+/// (CUSTOMIZE); older saves have none.
+const VERSION: u16 = 5;
 
 /// A game as its start and its orders.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -153,7 +154,7 @@ impl SaveGame {
         }
         let build = r.array32()?;
         let data = r.array32()?;
-        let start = get_start_game_of(&mut r, version >= 2, version >= 3)?;
+        let start = get_start_game_of(&mut r, version >= 2, version >= 3, version >= 5)?;
         let original = match version >= 4 {
             true if r.u8()? != 0 => Some(r.bytes()?.to_vec()),
             _ => None,
@@ -211,6 +212,7 @@ mod tests {
                         flag: (i == 0).then_some(7),
                         colour: (i == 0).then_some(31),
                     },
+                    picks: None,
                 })
                 .collect(),
             people: vec![(0, 0, "host".into()), (1, 1, "guest".into())],
@@ -285,7 +287,7 @@ mod tests {
         version.u16(1);
         // Nor flags and colours (version 3).
         let mut plain = Writer::default();
-        crate::lobby::put_start_game_of(&mut plain, &start, false);
+        crate::lobby::put_start_game_of(&mut plain, &start, false, false);
         let mut full = Writer::default();
         crate::lobby::put_start_game(&mut full, &start);
         let mut old = bytes[..8].to_vec();

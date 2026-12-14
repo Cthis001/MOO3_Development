@@ -436,6 +436,7 @@ mod tests {
                     start: moo3_sim::StartPreference::Inner,
                     race: 4,
                     banner: Default::default(),
+                    picks: Some(vec![2, 0, 5]),
                 }],
                 people: vec![(2, 0, "10.0.0.2:5000".into())],
             }),

@@ -166,6 +166,7 @@ impl RuleSet {
             star_lanes: star_lane::load(self)?,
             habitability: habitability::load(self)?,
             races: race::load(self)?,
+            race_picks: race::picks(self)?,
             tech: tech::load(self)?,
             research: research::load(self)?,
             modifier_scale: modifier_scale::load(self)?,
@@ -212,6 +213,8 @@ pub struct GameRules {
     pub star_lanes: StarLaneRules,
     pub habitability: Vec<SpeciesHabitability>,
     pub races: Vec<Race>,
+    /// What CUSTOMIZE offers each race ([`race::picks`]).
+    pub race_picks: race::RacePicks,
     pub tech: TechTree,
     /// Application project settings (`Research.txt`).
     pub research: ResearchTables,

@@ -18,6 +18,7 @@ fn game() -> GameState {
         start: Default::default(),
         race: 0,
         banner: Default::default(),
+        picks: None,
     });
     GameState::with_empires(42, &GalaxyConfig::default(), &empires)
 }

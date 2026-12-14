@@ -163,6 +163,7 @@ fn main() -> ExitCode {
             start: Default::default(),
             race: (i - 1) as u8,
             banner: Default::default(),
+            picks: None,
         })
         .collect();
     if let Some(people) = args.players {

@@ -194,7 +194,7 @@ impl<'a> Valuer<'a> {
         let Some(e) = state.empires.get(i).filter(|e| e.id == owner) else {
             return PlanetValue::default();
         };
-        let Some(info) = races.race(e.race) else {
+        let Some(info) = races.race_for(e.id, e.race) else {
             return PlanetValue::default();
         };
         let (effects, max_hull) = match self.empires.get(i) {

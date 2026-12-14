@@ -155,7 +155,7 @@ pub fn land_colonies(
             continue;
         }
         let class = races
-            .race(empire.race)
+            .race_for(owner, empire.race)
             .map_or(7, |r| {
                 climate_class(&races.population, &planet.body, r.habitability)
             })

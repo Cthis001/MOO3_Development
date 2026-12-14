@@ -31,4 +31,23 @@ ColumnHeadingsStart	TableSelect	kUnicode	Type
 RowHeadingsStart
 RaceGovernmentSeries	RaceGovernmentSeries	Governe	Radio
 RaceCreativity	RaceCreativity	Creativi	Radio
+RaceSpecialAttributes	RaceSpecialAttributes	Special1	Checkbox
+TableEnd
+
+TableStart	RacePickPoints
+ColumnHeadingsStart	Species	Race	RemainingPoints
+RowHeadingsStart
+Custom	None	None	0
+TESTRACE	0	0	5
+TableEnd
+
+TableStart	RaceSpecialAttributes
+ColumnHeadingsStart	Species	Race	Keen	Lucky	
+RowHeadingsStart
+kUnicode	None	None	RPKeen	RPLucky	
+kUnicodD	None	None	RKEEN	RLUCKY	
+Modifiers	None	None	SpLuck += 5	"SpCloak+=1,SpLuck+=2"	
+Custom	None	None	10	10	
+TESTRACE	0	0	5	X	
+OTHERS	1	0	X	10	
 TableEnd
