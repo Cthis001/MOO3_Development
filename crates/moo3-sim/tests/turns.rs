@@ -17,6 +17,7 @@ fn game() -> GameState {
         controller,
         start: Default::default(),
         race: 0,
+        banner: Default::default(),
     });
     GameState::with_empires(42, &GalaxyConfig::default(), &empires)
 }

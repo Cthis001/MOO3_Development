@@ -628,3 +628,12 @@ fn music_and_animations_read_cleanly() {
         }
     }
 }
+
+#[test]
+fn player_colours_load() {
+    let Some(install) = install() else { return };
+    let rules = install.rules().unwrap();
+    let c = moo3_data::rules::player_colours(&rules);
+    assert_eq!(c.len(), 32);
+    assert!(c.iter().flatten().all(|&v| v <= 31));
+}

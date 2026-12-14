@@ -82,6 +82,7 @@ mod tests {
                 },
                 start: Default::default(),
                 race: i,
+                banner: Default::default(),
             })
             .collect();
         let state = GameState::with_empires(9, &GalaxyConfig::default(), &setups);

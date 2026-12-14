@@ -1106,6 +1106,7 @@ mod tests {
                     controller: moo3_sim::Controller::Human,
                     start: Default::default(),
                     race: i,
+                    banner: Default::default(),
                 })
                 .collect(),
             people: vec![(0, 1, "Ann".into()), (3, 2, "Bo".into())],

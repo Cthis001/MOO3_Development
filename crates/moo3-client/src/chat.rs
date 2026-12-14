@@ -224,6 +224,7 @@ mod tests {
             controller: Controller::Human,
             start: Default::default(),
             race: 0,
+            banner: Default::default(),
         });
         let before = GameState::with_empires(1, &GalaxyConfig::default(), &setups);
         let mut after = before.clone();

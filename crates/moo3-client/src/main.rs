@@ -273,12 +273,14 @@ fn new_game_empires(player: Option<(u8, &str)>, computers: u8, races: &[u8]) -> 
                 controller: Controller::Human,
                 start: Default::default(),
                 race,
+                banner: Default::default(),
             },
             None => EmpireSetup {
                 name: format!("Empire {}", i + 1),
                 controller: Controller::Ai,
                 start: Default::default(),
                 race: race(i),
+                banner: Default::default(),
             },
         })
         .collect()
@@ -718,12 +720,20 @@ fn table(
 
 impl Hud {
     /// `layout` names a layout to draw; with none, the main screen is.
-    fn load(install: Option<&moo3_data::Install>, slot: u32, layout: Option<&str>) -> Hud {
+    /// The screens, with the player's `flag` (1 to 38) for the turn bar.
+    fn load(install: Option<&moo3_data::Install>, flag: u8, layout: Option<&str>) -> Hud {
         let mut assets = install.and_then(|i| Assets::open(i).ok());
         let flag = assets.as_mut().and_then(|a| {
-            a.picture(&format!("Graphics/Player Flags/pflag{slot:02}_cr.png"))
+            a.picture(&format!("Graphics/Player Flags/pflag{flag:02}_cr.png"))
                 .ok()
         });
+        if let Some(rows) = install
+            .and_then(|i| i.rules().ok())
+            .map(|r| moo3_data::rules::player_colours(&r))
+            .filter(|rows| !rows.is_empty())
+        {
+            moo3_client::scene::set_palette(&rows);
+        }
         let name = layout.unwrap_or(main_screen::LAYOUT);
         let mut all = HashMap::new();
         if let Some(files) = install.and_then(|i| Assets::layouts(i).ok()) {
@@ -3006,7 +3016,8 @@ impl App {
                     let v = versions(install.as_ref());
                     match network_state(&joined, &v, self.host.install.as_deref()) {
                         Ok((state, me, record)) => {
-                            self.hud = Hud::load(install.as_ref(), me.0, None);
+                            let flag = state.empire(me).map_or(1, |e| e.flag);
+                            self.hud = Hud::load(install.as_ref(), flag, None);
                             self.net = Some(moo3_client::net::NetTurns::spawn(
                                 joined.role,
                                 joined.empire,
@@ -3669,7 +3680,7 @@ fn main() -> ExitCode {
     };
     let mut hud = Hud::load(
         install.as_ref(),
-        player.map_or(1, |e| e.0),
+        player.and_then(|e| state.empire(e)).map_or(1, |e| e.flag),
         args.layout.as_deref(),
     );
     hud.open = args.open.clone();

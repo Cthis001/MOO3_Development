@@ -35,10 +35,10 @@ pub use turn::{
     host_turn_heard, host_turn_played, Heard, Played, TurnError,
 };
 
-/// Wire format version; both ends must match.
 /// Wire format version; both ends must match. 2 added the events,
-/// victories and combat timer to the game settings.
-pub const PROTOCOL: u16 = 2;
+/// victories and combat timer to the game settings; 3 each empire's flag
+/// and colour to the game start.
+pub const PROTOCOL: u16 = 3;
 
 /// The original game's port, so existing firewall rules keep working.
 pub const DEFAULT_PORT: u16 = 25711;

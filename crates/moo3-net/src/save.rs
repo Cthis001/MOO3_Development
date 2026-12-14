@@ -17,7 +17,9 @@ use moo3_sim::{CommandBuffer, GameState};
 const MAGIC: &[u8; 8] = b"MOO3SAVE";
 /// Version 2 added the events, victories and combat timer to the
 /// settings; version 1 saves still load, with those at their defaults.
-const VERSION: u16 = 2;
+/// Version 3 added each empire's flag and colour; older saves leave them
+/// to the game.
+const VERSION: u16 = 3;
 
 /// A game as its start and its orders.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -138,7 +140,7 @@ impl SaveGame {
         }
         let build = r.array32()?;
         let data = r.array32()?;
-        let start = get_start_game_of(&mut r, version >= 2)?;
+        let start = get_start_game_of(&mut r, version >= 2, version >= 3)?;
         let n = r.count(8 + 4)?;
         let mut turns = Vec::with_capacity(n);
         for _ in 0..n {
@@ -186,6 +188,11 @@ mod tests {
                     controller: Controller::Human,
                     start: StartPreference::Either,
                     race: 0,
+                    // One picked flag and colour, one left to the game.
+                    banner: moo3_sim::empire::Banner {
+                        flag: (i == 0).then_some(7),
+                        colour: (i == 0).then_some(31),
+                    },
                 })
                 .collect(),
             people: vec![(0, 0, "host".into()), (1, 1, "guest".into())],
@@ -216,6 +223,7 @@ mod tests {
         assert_eq!(back, save);
         let loaded = back.replay(build).unwrap();
         assert_eq!(loaded.state_hash(), state.state_hash());
+        assert_eq!((loaded.empires[1].flag, loaded.empires[1].colour), (7, 31));
         assert_eq!(loaded.turn, 4);
         // A save from other rules stops at the first turn that differs.
         let mut other = save.clone();
@@ -248,15 +256,29 @@ mod tests {
         let at = 8 + 2 + 32 + 32;
         let mut version = Writer::default();
         version.u16(1);
+        // Nor flags and colours (version 3).
+        let mut plain = Writer::default();
+        crate::lobby::put_start_game_of(&mut plain, &start, false);
+        let mut full = Writer::default();
+        crate::lobby::put_start_game(&mut full, &start);
         let mut old = bytes[..8].to_vec();
         old.extend_from_slice(&version.0);
         old.extend_from_slice(&bytes[10..at]);
         old.extend_from_slice(old_settings);
-        old.extend_from_slice(&bytes[at + settings.0.len()..]);
+        old.extend_from_slice(&plain.0[settings.0.len()..]);
+        old.extend_from_slice(&bytes[at + full.0.len()..]);
         let back = SaveGame::decode(&old).unwrap();
         assert_eq!(back.start.settings.events, Settings::EVENTS);
         assert_eq!(back.start.settings.victories, Settings::VICTORIES);
         assert_eq!(back.start.settings.combat_timer, Settings::COMBAT_TIMER);
-        assert_eq!(back.start.empires, start.empires);
+        let unpicked: Vec<_> = start
+            .empires
+            .iter()
+            .map(|e| EmpireSetup {
+                banner: Default::default(),
+                ..e.clone()
+            })
+            .collect();
+        assert_eq!(back.start.empires, unpicked);
     }
 }

@@ -432,6 +432,7 @@ mod tests {
                     controller: moo3_sim::Controller::Human,
                     start: moo3_sim::StartPreference::Inner,
                     race: 4,
+                    banner: Default::default(),
                 }],
                 people: vec![(2, 0, "10.0.0.2:5000".into())],
             }),

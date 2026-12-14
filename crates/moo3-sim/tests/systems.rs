@@ -199,6 +199,7 @@ fn homeworlds_placed_growing_producing_and_taxed() {
             controller: Controller::Ai,
             start: Default::default(),
             race: 0,
+            banner: Default::default(),
         })
         .collect();
     let mut s = GameState::with_empires(5, &config, &setups);
@@ -364,6 +365,7 @@ fn real_race_choices_reach_every_race() {
             controller: moo3_sim::Controller::Ai,
             start: Default::default(),
             race,
+            banner: Default::default(),
         })
         .collect();
     let mut s = moo3_sim::GameState::with_empires(4, &config, &setups);
@@ -451,6 +453,7 @@ fn research_orders_move_sliders_and_funding() {
             },
             start: Default::default(),
             race: 0,
+            banner: Default::default(),
         })
         .collect();
     let mut s = GameState::with_empires(5, &config, &setups);
@@ -592,6 +595,7 @@ fn starting_ships_and_task_forces() {
             controller: Controller::Ai,
             start: Default::default(),
             race: 0,
+            banner: Default::default(),
         })
         .collect();
     let s = GameState::with_empires(5, &config, &setups);
@@ -634,6 +638,7 @@ fn forming_a_task_force_needs_free_starships() {
         controller: Controller::Human,
         start: Default::default(),
         race: 0,
+        banner: Default::default(),
     }];
     let mut s = GameState::with_empires(5, &config, &setups);
     let me = s.empires[1].id;
@@ -665,6 +670,7 @@ fn computer_empires_send_colony_ships() {
         controller: Controller::Ai,
         start: Default::default(),
         race: 0,
+        banner: Default::default(),
     }];
     let mut s = GameState::with_empires(5, &config, &setups);
     let me = s.empires[1].id;
@@ -750,6 +756,7 @@ fn real_computer_empires_scout_then_settle() {
         controller: Controller::Ai,
         start: Default::default(),
         race: 0,
+        banner: Default::default(),
     }];
     let mut s = GameState::with_empires(5, &config, &setups);
     let me = s.empires[1].id;
@@ -824,6 +831,7 @@ fn real_computer_empires_order_ships() {
         controller: Controller::Ai,
         start: Default::default(),
         race: 0,
+        banner: Default::default(),
     }];
     let mut s = GameState::with_empires(7, &config, &setups);
     let me = s.empires[1].id;
@@ -884,6 +892,7 @@ fn waypoint_orders_move_a_task_force() {
             },
             start: Default::default(),
             race: 0,
+            banner: Default::default(),
         })
         .collect();
     let mut s = GameState::with_empires(5, &config, &setups);
@@ -976,6 +985,7 @@ fn a_colony_ship_settles_a_free_planet() {
             },
             start: Default::default(),
             race: 0,
+            banner: Default::default(),
         })
         .collect();
     let mut s = GameState::with_empires(5, &config, &setups);
@@ -1071,6 +1081,7 @@ fn invasion_setup(
             },
             start: Default::default(),
             race: 0,
+            banner: Default::default(),
         })
         .collect();
     let mut s = GameState::with_empires(5, &fleet_config(), &setups);
@@ -1489,6 +1500,7 @@ fn a_planet_builds_ordered_ships() {
             },
             start: Default::default(),
             race: 0,
+            banner: Default::default(),
         })
         .collect();
     let mut s = GameState::with_empires(5, &config, &setups);
@@ -1578,6 +1590,7 @@ fn real_recruits_join_the_pool() {
         controller: Controller::Human,
         start: Default::default(),
         race: 0,
+        banner: Default::default(),
     }];
     let mut s = GameState::with_empires(7, &config, &setups);
     let me = s.empires[1].id;
@@ -1649,6 +1662,7 @@ fn real_areas_are_built_into_regions() {
         controller: Controller::Human,
         start: Default::default(),
         race: 0,
+        banner: Default::default(),
     }];
     let mut s = GameState::with_empires(7, &config, &setups);
     let me = s.empires[1].id;
@@ -1733,6 +1747,7 @@ fn real_computer_empires_build_areas() {
         controller: Controller::Ai,
         start: Default::default(),
         race: 0,
+        banner: Default::default(),
     }];
     let mut s = GameState::with_empires(7, &config, &setups);
     let me = s.empires[1].id;
@@ -1790,6 +1805,7 @@ fn real_colonies_are_fed_from_spare_food() {
         controller: Controller::Human,
         start: Default::default(),
         race: 0,
+        banner: Default::default(),
     }];
     let mut s = GameState::with_empires(7, &config, &setups);
     let me = s.empires[1].id;
@@ -1853,6 +1869,7 @@ fn design_orders() {
         controller: Controller::Human,
         start: Default::default(),
         race: 0,
+        banner: Default::default(),
     }];
     let mut s = GameState::with_empires(5, &config, &setups);
     let me = s.empires[1].id;
@@ -1909,6 +1926,7 @@ fn real_design_order() {
         controller: Controller::Human,
         start: Default::default(),
         race: 0,
+        banner: Default::default(),
     }];
     let mut s = GameState::with_empires(5, &fleet_config(), &setups);
     let me = s.empires[1].id;
@@ -1936,6 +1954,7 @@ fn task_forces_explore_what_they_reach() {
             controller: Controller::Human,
             start: Default::default(),
             race: 0,
+            banner: Default::default(),
         })
         .collect();
     let mut s = GameState::with_empires(5, &config, &setups);
@@ -2030,6 +2049,7 @@ fn empires_hire_entourage_leaders() {
             controller: Controller::Human,
             start: Default::default(),
             race: 0,
+            banner: Default::default(),
         })
         .collect();
     let mut s = GameState::with_empires(5, &config, &setups);
@@ -2153,6 +2173,7 @@ fn ships_that_meet_fight() {
             controller: Controller::Human,
             start: Default::default(),
             race: 0,
+            banner: Default::default(),
         })
         .collect();
     let mut s = GameState::with_empires(5, &moo3_sim::GalaxyConfig::default(), &setups);
@@ -2397,6 +2418,7 @@ fn real_empires_meet() {
             controller: Controller::Human,
             start: Default::default(),
             race: 0,
+            banner: Default::default(),
         })
         .collect();
     let mut s = GameState::with_empires(5, &fleet_config(), &setups);
@@ -2596,6 +2618,7 @@ fn real_senate() {
             controller: Controller::Human,
             start: moo3_sim::StartPreference::Inner,
             race: 0,
+            banner: Default::default(),
         })
         .collect();
     let mut s = GameState::with_empires(5, &fleet_config(), &setups);
@@ -2687,6 +2710,7 @@ fn real_spies() {
             controller: Controller::Human,
             start: moo3_sim::StartPreference::Inner,
             race: 0,
+            banner: Default::default(),
         })
         .collect();
     let mut s = GameState::with_empires(5, &fleet_config(), &setups);
@@ -2761,6 +2785,7 @@ fn real_events() {
             controller: Controller::Ai,
             start: moo3_sim::StartPreference::Inner,
             race: 0,
+            banner: Default::default(),
         })
         .collect();
     let mut config = fleet_config();
@@ -2802,6 +2827,7 @@ fn expeditions() {
             controller: Controller::Human,
             start: moo3_sim::StartPreference::Inner,
             race: 0,
+            banner: Default::default(),
         })
         .collect();
     let mut s = GameState::with_empires(4, &fleet_config(), &setups);
@@ -2901,6 +2927,7 @@ fn an_empire_without_planets_dies_and_the_last_one_wins() {
             controller: Controller::Ai,
             start: moo3_sim::StartPreference::Inner,
             race: 0,
+            banner: Default::default(),
         })
         .collect();
     let mut s = GameState::with_empires(6, &fleet_config(), &setups);
@@ -2963,6 +2990,7 @@ fn real_new_orions() {
             controller: Controller::Ai,
             start: Default::default(),
             race: i,
+            banner: Default::default(),
         })
         .collect();
     let mut s = GameState::with_empires(8, &config, &setups);
@@ -3025,6 +3053,7 @@ fn real_computer_empires_in_the_senate() {
             controller: Controller::Ai,
             start: moo3_sim::StartPreference::Inner,
             race: i,
+            banner: Default::default(),
         })
         .collect();
     let mut s = GameState::with_empires(11, &config, &setups);
@@ -3075,6 +3104,7 @@ fn real_computer_empires_send_messages() {
             controller: Controller::Ai,
             start: moo3_sim::StartPreference::Inner,
             race: i,
+            banner: Default::default(),
         })
         .collect();
     let mut s = GameState::with_empires(11, &config, &setups);
@@ -3133,6 +3163,7 @@ fn real_ai_research_sliders() {
             controller: Controller::Ai,
             start: Default::default(),
             race: i,
+            banner: Default::default(),
         })
         .collect();
     let mut s = GameState::with_empires(5, &config, &setups);
@@ -3193,6 +3224,7 @@ fn real_computer_empires_defend_their_systems() {
             controller: Controller::Ai,
             start: Default::default(),
             race: i,
+            banner: Default::default(),
         })
         .collect();
     let mut s = GameState::with_empires(5, &config, &setups);
@@ -3328,6 +3360,7 @@ fn real_computer_empires_attack() {
             controller: Controller::Ai,
             start: moo3_sim::StartPreference::Inner,
             race: i,
+            banner: Default::default(),
         })
         .collect();
     let mut s = GameState::with_empires(13, &config, &setups);
@@ -3535,6 +3568,7 @@ fn real_new_designs_from_the_catalog() {
             controller: Controller::Human,
             start: moo3_sim::StartPreference::Inner,
             race: i,
+            banner: Default::default(),
         })
         .collect();
     let mut s = GameState::with_empires(5, &config, &setups);
@@ -3652,6 +3686,7 @@ fn real_auto_designs_for_every_mission() {
             controller: Controller::Ai,
             start: moo3_sim::StartPreference::Inner,
             race: i,
+            banner: Default::default(),
         })
         .collect();
     let s = GameState::with_empires(5, &config, &setups);
@@ -3905,6 +3940,7 @@ fn real_computer_empires_redesign_their_ships() {
             controller: Controller::Ai,
             start: moo3_sim::StartPreference::Inner,
             race: i,
+            banner: Default::default(),
         })
         .collect();
     let mut s = GameState::with_empires(5, &config, &setups);
@@ -3951,6 +3987,7 @@ fn real_homeworlds_have_a_value() {
             controller: Controller::Ai,
             start: moo3_sim::StartPreference::Inner,
             race: i,
+            banner: Default::default(),
         })
         .collect();
     let s = GameState::with_empires(13, &config, &setups);
@@ -3983,6 +4020,7 @@ fn disbanding_a_task_force_frees_its_ships() {
         controller: Controller::Human,
         start: Default::default(),
         race: 0,
+        banner: Default::default(),
     }];
     let mut s = GameState::with_empires(5, &config, &setups);
     let me = s.empires[1].id;
@@ -4043,6 +4081,7 @@ fn real_empires_get_government_and_difficulty_modifiers() {
             controller,
             start: Default::default(),
             race: 0,
+            banner: Default::default(),
         })
         .collect();
     let mut s = GameState::with_empires(3, &config, &setups);
@@ -4082,6 +4121,7 @@ fn real_homeworlds_start_with_buildings() {
             controller: Controller::Ai,
             start: moo3_sim::StartPreference::Inner,
             race: i,
+            banner: Default::default(),
         })
         .collect();
     let s = GameState::with_empires(7, &config, &setups);
@@ -4143,6 +4183,7 @@ fn real_buildings_are_ordered_and_built() {
         controller: Controller::Human,
         start: moo3_sim::StartPreference::Inner,
         race: 0,
+        banner: Default::default(),
     }];
     let mut s = GameState::with_empires(3, &config, &setups);
     let rules = s.races.clone().unwrap();
@@ -4267,6 +4308,7 @@ fn real_computer_empires_order_buildings() {
             controller: Controller::Ai,
             start: moo3_sim::StartPreference::Inner,
             race: i,
+            banner: Default::default(),
         })
         .collect();
     let mut s = GameState::with_empires(17, &config, &setups);
@@ -4451,6 +4493,7 @@ fn real_bombardment_knocks_down_buildings() {
         controller: Controller::Ai,
         start: moo3_sim::StartPreference::Inner,
         race: 0,
+        banner: Default::default(),
     }];
     let mut s = GameState::with_empires(7, &config, &setups);
     let home = s
@@ -4514,6 +4557,7 @@ fn real_terraforming_moves_a_planets_climate() {
             controller: Controller::Ai,
             start: moo3_sim::StartPreference::Inner,
             race: i,
+            banner: Default::default(),
         })
         .collect();
     let mut s = GameState::with_empires(5, &config, &setups);
@@ -4602,6 +4646,7 @@ fn real_computer_planets_split_their_spending() {
             controller: Controller::Ai,
             start: moo3_sim::StartPreference::Inner,
             race: i,
+            banner: Default::default(),
         })
         .collect();
     let mut s = GameState::with_empires(5, &config, &setups);
@@ -4652,6 +4697,7 @@ fn real_governor_keeps_one_of_each_planet_building() {
             controller: Controller::Ai,
             start: moo3_sim::StartPreference::Inner,
             race: i,
+            banner: Default::default(),
         })
         .collect();
     let mut s = GameState::with_empires(7, &config, &setups);
@@ -4701,6 +4747,7 @@ fn real_empires_put_forced_labourers_to_work() {
             controller: Controller::Ai,
             start: moo3_sim::StartPreference::Inner,
             race: i,
+            banner: Default::default(),
         })
         .collect();
     let mut s = GameState::with_empires(7, &config, &setups);
@@ -4754,6 +4801,7 @@ fn real_government_change_unrest_lasts_five_turns() {
             controller,
             start: Default::default(),
             race: 0,
+            banner: Default::default(),
         })
         .collect();
     let mut s = GameState::with_empires(3, &config, &setups);
@@ -4842,6 +4890,7 @@ fn real_budget_items() {
             controller,
             start: Default::default(),
             race: 0,
+            banner: Default::default(),
         })
         .collect();
     let mut s = GameState::with_empires(3, &config, &setups);
@@ -4938,6 +4987,7 @@ fn real_capital_moves_when_lost() {
             controller,
             start: Default::default(),
             race: 0,
+            banner: Default::default(),
         })
         .collect();
     let mut s = GameState::with_empires(3, &config, &setups);
@@ -5009,6 +5059,7 @@ fn real_computer_empires_set_expected_oppression() {
             controller,
             start: Default::default(),
             race: 0,
+            banner: Default::default(),
         })
         .collect();
     let mut s = GameState::with_empires(5, &config, &setups);
@@ -5145,6 +5196,7 @@ fn two_races() -> moo3_sim::GameState {
             controller: Controller::Ai,
             start: moo3_sim::StartPreference::Inner,
             race: i,
+            banner: Default::default(),
         })
         .collect();
     GameState::with_empires(6, &fleet_config(), &setups)
@@ -5237,4 +5289,46 @@ fn the_flag_alone_does_not_bankrupt_an_empire_that_can_pay() {
     s.advance_turn();
     assert!(s.empires[1].alive);
     assert!(!s.empires[1].bankrupt, "working the count out clears it");
+}
+
+#[test]
+fn players_get_their_picked_banner_and_the_rest_are_drawn_apart() {
+    use moo3_sim::empire::{draw_colour, draw_flag, Banner, COLOURS, FLAGS};
+    use moo3_sim::{Controller, EmpireSetup, GameState};
+    let setups: Vec<_> = (0..6u8)
+        .map(|i| EmpireSetup {
+            name: format!("E{i}"),
+            controller: Controller::Ai,
+            start: moo3_sim::StartPreference::Inner,
+            race: 0,
+            banner: if i == 0 {
+                Banner {
+                    flag: Some(12),
+                    colour: Some(5),
+                }
+            } else {
+                Banner::default()
+            },
+        })
+        .collect();
+    let s = GameState::with_empires(3, &fleet_config(), &setups);
+    assert_eq!((s.empires[1].flag, s.empires[1].colour), (12, 5));
+    let mut colours: Vec<u8> = s.empires.iter().map(|e| e.colour).collect();
+    let mut flags: Vec<u8> = s.empires.iter().map(|e| e.flag).collect();
+    assert!(colours.iter().all(|&c| c < COLOURS));
+    assert!(flags.iter().all(|&f| (1..=FLAGS).contains(&f)));
+    colours.sort_unstable();
+    colours.dedup();
+    flags.sort_unstable();
+    flags.dedup();
+    assert_eq!((colours.len(), flags.len()), (7, 7), "no two alike");
+    // Every colour taken but the last: the draw lands on it; all taken:
+    // the last.
+    let mut rng = moo3_core::GameRng::new(1);
+    let most: Vec<u8> = (0..COLOURS - 1).collect();
+    assert_eq!(draw_colour(&most, &mut rng), COLOURS - 1);
+    let all: Vec<u8> = (0..COLOURS).collect();
+    assert_eq!(draw_colour(&all, &mut rng), COLOURS - 1);
+    let flags_all: Vec<u8> = (1..=FLAGS).collect();
+    assert!((1..=FLAGS).contains(&draw_flag(&flags_all, &mut rng)));
 }

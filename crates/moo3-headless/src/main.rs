@@ -162,6 +162,7 @@ fn main() -> ExitCode {
             controller: Controller::Ai,
             start: Default::default(),
             race: (i - 1) as u8,
+            banner: Default::default(),
         })
         .collect();
     if let Some(people) = args.players {

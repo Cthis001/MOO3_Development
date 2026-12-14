@@ -360,3 +360,26 @@ impl Ctx<'_> {
             .ok_or_else(|| self.bad(row, "(row heading)", "an integer", &row.key))
     }
 }
+
+/// The player colours (`PlayerColors.txt`, table `PlayerColors`): red,
+/// green and blue, 0 to 31 each, by row. Empty when the sheet is missing.
+pub fn player_colours(rules: &RuleSet) -> Vec<[u8; 3]> {
+    let Some(t) = rules
+        .sheet("PlayerColors")
+        .and_then(|s| s.table("PlayerColors"))
+    else {
+        return Vec::new();
+    };
+    t.rows
+        .iter()
+        .map(|r| {
+            let c = |i: usize| {
+                r.cells
+                    .get(i)
+                    .and_then(|v| v.trim().parse::<u8>().ok())
+                    .unwrap_or(0)
+            };
+            [c(0), c(1), c(2)]
+        })
+        .collect()
+}
