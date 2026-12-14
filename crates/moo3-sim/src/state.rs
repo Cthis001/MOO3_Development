@@ -213,10 +213,24 @@ impl GameState {
         let g = save.galaxy(file).map_err(err)?;
         let players = save.players(file).map_err(err)?;
         let tech = save.technology(file).map_err(err)?;
-        let races = config
+        let mut races = config
             .races
             .clone()
             .ok_or("loading a save needs the race rules")?;
+        // The game's difficulty (`0x9c7100`) is the save's, the fifth of
+        // the header's settings (`0x4b19b0`), not the one asked for.
+        if let Some(d) = header
+            .settings
+            .get(4)
+            .and_then(|&d| usize::try_from(d).ok())
+            .filter(|&d| d <= 4)
+        {
+            if races.difficulty != d {
+                let mut own = (*races).clone();
+                own.difficulty = d;
+                races = std::sync::Arc::new(own);
+            }
+        }
         let rules = config
             .fleet
             .clone()
@@ -253,7 +267,7 @@ impl GameState {
             turn: u32::from(small.game.turn.max(1)) - 1,
             galaxy,
             empires: e.empires.clone(),
-            races: config.races.clone(),
+            races: Some(races.clone()),
             fleets,
             fleet_rules: config.fleet.clone(),
             fog,

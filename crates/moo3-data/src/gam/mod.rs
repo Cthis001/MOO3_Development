@@ -54,7 +54,10 @@ pub struct Header {
     /// A string, empty in the samples.
     pub note: String,
     /// The six settings that follow (`0x602d50` fields `+0x20` to
-    /// `+0x30`), copied to globals on load; their meaning is not traced.
+    /// `+0x30`), copied to globals on load (`0x4b19b0`): `+0x20` to
+    /// `0x97a030`, `+0x24` to `0x97a034`, `+0x28` to `0x9c7124`, the byte
+    /// `+0x2c` to `0x9c7128`, the byte `+0x2d` to the game's difficulty
+    /// (`0x9c7100`, so `settings[4]`) and `+0x30` to `0x97a038`.
     pub settings: [i32; 6],
     /// The ship set or map style, such as `Classic_01`.
     pub style: String,
