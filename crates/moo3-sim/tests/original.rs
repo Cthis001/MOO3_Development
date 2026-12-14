@@ -322,6 +322,25 @@ fn a_save_plays_on() {
             Some(difficulty),
             "{file}"
         );
+        // Relations carry the save's figures: every side has seen its
+        // stance, and each border policy is one the AI sets.
+        let small = save.small_sections(&file).unwrap();
+        let kept = small
+            .relations
+            .iter()
+            .filter(|r| r.between.0 != 32 && r.between.1 != 32)
+            .count();
+        assert!(a.diplomacy.relations.len() >= kept, "{file}");
+        for r in &a.diplomacy.relations {
+            for side in &r.sides {
+                assert_eq!(
+                    i64::from(side.seen_stance),
+                    i64::from(r.stance.code()),
+                    "{file}"
+                );
+                assert!(side.border_policy <= 3, "{file}");
+            }
+        }
         let mut s = a;
         for _ in 0..2 {
             s.advance_turn();

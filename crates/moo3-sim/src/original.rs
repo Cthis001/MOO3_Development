@@ -12,6 +12,7 @@ use moo3_core::{EmpireId, Fixed, ShipId, StarId, TaskForceId, Vec2};
 use moo3_data::gam::galaxy as gam;
 use moo3_data::gam::galaxy::Slot;
 use moo3_data::gam::players::{Player, Position, Ship as Flotilla};
+use moo3_data::gam::small;
 use moo3_data::gam::Header;
 
 use crate::combat::WeaponRow;
@@ -242,6 +243,133 @@ impl Empires {
     pub fn of_slot(&self, slot: u8) -> Option<EmpireId> {
         let i = self.slots.iter().position(|&s| s == slot)?;
         Some(EmpireId(i as u32))
+    }
+}
+
+/// A saved diplomatic message (`0x5b5a10`) as the port keeps one: `+4`
+/// emphasis, `+8` and `+9` the sender's and receiver's slots, `+0x10`
+/// status, `+0x14` the reply's emphasis, the four rolled lists, and a
+/// trade agreement's size and value or a declaration's cause (`+0x4c`).
+/// `None` when either empire is not one the port keeps.
+fn message(
+    m: &small::Message,
+    of_slot: &dyn Fn(u8) -> Option<EmpireId>,
+) -> Option<crate::diplomacy::Message> {
+    use crate::diplomacy::Rolled;
+    use moo3_data::modifier::Op;
+    let b = &m.base;
+    let mut out = crate::diplomacy::Message::new(
+        u8::try_from(m.kind).ok()?,
+        of_slot(b.field_08)?,
+        of_slot(b.field_09)?,
+        u8::try_from(b.field_04).unwrap_or(3),
+        false,
+    );
+    out.status = u8::try_from(b.field_0c[1]).unwrap_or(crate::diplomacy::status::PENDING);
+    out.reply_emphasis = u8::try_from(b.field_0c[2]).unwrap_or(7);
+    if b.modifiers.iter().any(|l| !l.is_empty()) {
+        out.mods = b
+            .modifiers
+            .iter()
+            .map(|l| {
+                l.iter()
+                    .filter_map(|x| {
+                        let op = match x.op {
+                            b'+' => Op::Add,
+                            b'-' => Op::Sub,
+                            b'*' => Op::Mul,
+                            b'/' => Op::Div,
+                            b'=' => Op::Set,
+                            _ => return None,
+                        };
+                        Some(Rolled {
+                            tag: tag(x.tag),
+                            op,
+                            value: fixed(x.value),
+                        })
+                    })
+                    .collect()
+            })
+            .collect();
+    }
+    match &m.body {
+        small::MessageBody::Agreement { field_4c, field_50 } => {
+            out.size = *field_4c;
+            out.value = fixed(*field_50);
+        }
+        small::MessageBody::Note { field_4c, .. } if m.kind == 14 => out.justified = *field_4c != 0,
+        _ => {}
+    }
+    Some(out)
+}
+
+/// Each relation's figures from the save (`0x5d1150`), over the records
+/// `establish` made: stance, contact, relation, the war and peace
+/// counts, the messages in force, and each side's view (`0x5d0ca0`).
+/// The declared-war flags (`0x30` of `+0x28`) are dropped, as loading a
+/// game does in the original. Each side's military is taken to have seen
+/// the stance already, so its border policy carries on.
+pub fn relations(
+    saved: &[small::Relation],
+    of_slot: &dyn Fn(u8) -> Option<EmpireId>,
+    diplomacy: &mut crate::diplomacy::Diplomacy,
+) {
+    use crate::diplomacy::Stance;
+    let i16_of = |v: u16| i32::from(v as i16);
+    for r in saved {
+        let (Some(a), Some(b)) = (of_slot(r.between.0), of_slot(r.between.1)) else {
+            continue;
+        };
+        let Some(rel) = diplomacy.relation_mut(a, b) else {
+            continue;
+        };
+        rel.stance = match r.field_08[0] {
+            0 => Stance::EnforcedPeace,
+            1 => Stance::Treaty,
+            3 => Stance::War,
+            _ => Stance::Neutral,
+        };
+        rel.contact = u8::try_from(r.field_08[1]).unwrap_or(1);
+        rel.relation = i16_of(r.field_10[0]);
+        rel.base = i16_of(r.field_10[1]);
+        rel.change = i16_of(r.field_10[2]);
+        rel.war_turns = i16_of(r.field_10[3]);
+        rel.peace_turns = i16_of(r.field_10[4]);
+        let one = |m: &Option<small::Message>| m.as_ref().and_then(|m| message(m, of_slot));
+        let all = |l: &[small::Message]| l.iter().filter_map(|m| message(m, of_slot)).collect();
+        rel.war_declaration = one(&r.field_1c);
+        rel.pronouncements = all(&r.field_24);
+        rel.peace = one(&r.field_2c);
+        rel.treaty = one(&r.field_30);
+        rel.trade = all(&r.field_38);
+        let code = i8::try_from(rel.stance.code()).unwrap_or(-1);
+        // The save's first side is the lower slot's; the port's is the
+        // lower id's.
+        let order = if a.0 < b.0 { [0, 1] } else { [1, 0] };
+        for (k, st) in order.into_iter().zip(&r.stances) {
+            let side = &mut rel.sides[k];
+            let v = &st.field_00;
+            side.casus_belli = i16_of(v[0]);
+            side.casus_belli_change = i16_of(v[1]);
+            side.base_core = i16_of(v[2]);
+            side.government = i16_of(v[3]);
+            for (t, &x) in side.proposal_turns.iter_mut().zip(&v[6..10]) {
+                *t = i16_of(x);
+            }
+            for (t, &x) in side.reactions.iter_mut().zip(&v[10..16]) {
+                *t = i16_of(x);
+            }
+            side.gave_up = st.field_20 != 0;
+            side.flags = st.field_24[1] & !0x30;
+            side.means_war = i16_of(st.field_2c[0]);
+            side.war_limit = i16_of(st.field_2c[1]);
+            side.border_policy = (st.field_30 & 0xff) as u8;
+            side.war_score = fixed(st.field_38[0]);
+            side.read = all(&st.field_50);
+            side.inbox = all(&st.field_5c);
+            side.last_sent = u8::try_from(st.field_64).unwrap_or(0);
+            side.seen_stance = code;
+        }
     }
 }
 
