@@ -1189,6 +1189,88 @@ fn real_capitals_order_colony_ships_on_the_first_turn() {
     assert!(moo3_sim::ai::first_colony_ships(&s, me, 99).is_empty());
 }
 
+/// A computer empire's research ministry sends its goal every turn (pass
+/// 156): with no request the only ticket stands for nothing and weighs
+/// 30; with one, the request, the ticket for nothing or the last ticket
+/// wins, and the goal's weight is the winner's.
+#[test]
+fn real_research_ministries_send_a_goal() {
+    use moo3_sim::research_requests::{Goal, ResearchRequest, STAT_TAGS};
+    use moo3_sim::{
+        Command, Controller, EmpireSetup, FleetRules, GalaxyConfig, GameState, RaceRules,
+    };
+    let Some(install) = moo3_data::Install::from_env() else {
+        eprintln!("skipped: set MOO3_INSTALL_DIR to a Master of Orion 3 install to run");
+        return;
+    };
+    let install = install.unwrap();
+    let g = install.rules().unwrap().game_rules().unwrap();
+    let designs = install.ship_designs().unwrap();
+    let config = GalaxyConfig {
+        star_count: 30,
+        systems: Some(std::sync::Arc::new(g.stars.clone())),
+        races: Some(RaceRules::new(&g, 2)),
+        fleet: Some(std::sync::Arc::new(FleetRules::new(&g, &designs))),
+        ..GalaxyConfig::default()
+    };
+    let setups = [EmpireSetup {
+        name: "AI".into(),
+        controller: Controller::Ai,
+        start: Default::default(),
+        race: 0,
+        banner: Default::default(),
+        picks: None,
+    }];
+    let goal = |s: &GameState, me| {
+        let goals: Vec<Goal> = moo3_sim::ai::orders(s, me)
+            .into_iter()
+            .filter_map(|c| match c {
+                Command::SetResearchGoal { tag, weight } => Some(Goal { tag, weight }),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(goals.len(), 1, "one goal order a turn");
+        goals[0]
+    };
+    let (mut tagged, mut untagged) = (0, 0);
+    for seed in 1..=8 {
+        let mut s = GameState::with_empires(seed, &config, &setups);
+        let me = s.empires[1].id;
+        let nothing = Goal {
+            tag: None,
+            weight: 30,
+        };
+        assert_eq!(goal(&s, me), nothing);
+        s.advance_turn();
+        assert_eq!(s.empire(me).unwrap().research_goal, nothing);
+        for (k, t) in STAT_TAGS.iter().enumerate() {
+            let tag = moo3_sim::modifiers::Tag::new(t);
+            s.empires[1].research_requests = vec![ResearchRequest { tag, weight: 1000 }];
+            let got = goal(&s, me);
+            // The request and the ticket for nothing weigh 1003 (its
+            // weight and the requester's leader), the last ticket twice
+            // that.
+            assert!(got.weight == 1003 || got.weight == 2006, "{got:?}");
+            assert!(got.tag.is_none() || got.tag == Some(tag));
+            if got.tag.is_some() {
+                tagged += 1;
+            } else {
+                untagged += 1;
+            }
+            if k == 0 {
+                // The turn applies the order and the next battles' step
+                // clears what the ministry has read.
+                s.advance_turn();
+                let e = s.empire(me).unwrap();
+                assert_eq!(e.research_goal, got);
+                assert!(e.research_requests.is_empty());
+            }
+        }
+    }
+    eprintln!("goals with a tag {tagged}, without {untagged}");
+    assert!(untagged > 0);
+}
+
 /// A computer empire's colonies order orbital and system ships for their
 /// own defence (pass 152), and the empire's own stars are sorted into
 /// border and threatened ones.

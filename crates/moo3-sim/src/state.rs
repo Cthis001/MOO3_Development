@@ -2106,7 +2106,8 @@ impl GameState {
             let mods = self.empire_mods(&rules, id);
             let office = self.spies.office_mut(id);
             let budget = office.budget;
-            let spent = crate::spies::budget(&rules.spies, &mods, office, id, &mut rng);
+            let goal = self.empires[i].research_goal.tag.is_some();
+            let spent = crate::spies::budget(&rules.spies, &mods, office, id, goal, &mut rng);
             let e = &mut self.empires[i];
             e.treasury = e.treasury - budget - spent;
             // Slot 78 then clears the senate's trade (`+0x338`).
@@ -2489,6 +2490,7 @@ impl GameState {
                 | Command::SetSchoolSlider { .. }
                 | Command::SetFieldSlider { .. }
                 | Command::SplitResearch { .. }
+                | Command::SetResearchGoal { .. }
                 | Command::BuildArea { .. }
                 | Command::BuildBuilding { .. }
                 | Command::SetSpendingShare { .. }
@@ -3726,6 +3728,14 @@ impl GameState {
                 let rules = self.research_rules()?;
                 let e = self.empire_mut(id).ok_or(Rejection::NoSuchIssuer)?;
                 e.tech.allocate(&rules.research, i64::from(*points), false);
+                Ok(())
+            }
+            (Issuer::Empire(id), Command::SetResearchGoal { tag, weight }) => {
+                let e = self.empire_mut(id).ok_or(Rejection::NoSuchIssuer)?;
+                e.research_goal = crate::research_requests::Goal {
+                    tag: *tag,
+                    weight: *weight,
+                };
                 Ok(())
             }
         }

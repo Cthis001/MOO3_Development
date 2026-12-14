@@ -1518,6 +1518,7 @@ pub fn budget(
     mods: &Modifiers,
     office: &mut Office,
     owner: EmpireId,
+    goal: bool,
     rng: &mut GameRng,
 ) -> i64 {
     let upkeep: i64 = office
@@ -1529,9 +1530,9 @@ pub fn budget(
     let mut spent = upkeep;
     let mut left = office.budget - upkeep;
     while left > 0 {
-        // 1 to 8 (1 to 10 for an empire with something at slot 211, not
-        // identified), capped at 6.
-        let circle = rng.range_i64(1, 9).min(6) as usize;
+        // 1 to 8, or 1 to 10 for an empire whose research has a goal
+        // (slot 211's tag, `0x68c962`), capped at 6.
+        let circle = rng.range_i64(1, if goal { 11 } else { 9 }).min(6) as usize;
         let cost = recruit_cost(rules, mods, circle);
         if cost <= 0 || left < cost {
             break;
@@ -1991,11 +1992,11 @@ mod tests {
             ..Office::default()
         };
         // Two recruits of 50 AU fit; the line is then full.
-        assert_eq!(budget(&r, &mods, &mut o, EmpireId(0), &mut rng), 100);
+        assert_eq!(budget(&r, &mods, &mut o, EmpireId(0), false, &mut rng), 100);
         assert_eq!(o.queue.len(), 2);
         assert_eq!(o.queue[0].unwrap().left, 1);
         // Nothing more fits; the first recruit finishes.
-        assert_eq!(budget(&r, &mods, &mut o, EmpireId(0), &mut rng), 0);
+        assert_eq!(budget(&r, &mods, &mut o, EmpireId(0), false, &mut rng), 0);
         assert_eq!(o.queue.len(), 1);
         let s = o.spies[0].as_ref().unwrap();
         assert_eq!((s.cost, s.loyalty, s.status), (50, 90, status::BENCH));
@@ -2004,7 +2005,7 @@ mod tests {
         assert!(s.skills.len() <= 2);
         // Upkeep: a tenth of 50, rounded up; a 50 AU recruit still fits.
         assert_eq!(upkeep(&r, &o, s), 5);
-        assert_eq!(budget(&r, &mods, &mut o, EmpireId(0), &mut rng), 55);
+        assert_eq!(budget(&r, &mods, &mut o, EmpireId(0), false, &mut rng), 55);
         // A recruit leaves with half its cost back.
         o.queue[1].as_mut().unwrap().left = 1;
         assert_eq!(cancel(&mut o, 1), Some(25));

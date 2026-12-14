@@ -379,6 +379,13 @@ pub enum Command {
     /// (`tClearOrionSmackdownEvent`): its punishments are cleared (slot
     /// 110). Only the New Orions' computer player sends it.
     EndSmackdown { target: EmpireId },
+    /// The research ministry's goal for the turn (order 19): the stat
+    /// nothing of the empire's raises yet, if a request for one won its
+    /// lottery, and the winning ticket's weight. Sent every turn.
+    SetResearchGoal {
+        tag: Option<crate::modifiers::Tag>,
+        weight: i32,
+    },
 }
 
 impl Command {
@@ -452,6 +459,7 @@ impl Command {
             Self::MarkSmackdown { .. } => 65,
             Self::PunishEmpire { .. } => 66,
             Self::EndSmackdown { .. } => 67,
+            Self::SetResearchGoal { .. } => 68,
         }
     }
 }
@@ -640,6 +648,11 @@ impl CommandBuffer {
                 Command::MarkSmackdown { target }
                 | Command::PunishEmpire { target }
                 | Command::EndSmackdown { target } => w.extend(target.0.to_le_bytes()),
+                Command::SetResearchGoal { tag, weight } => {
+                    // No tag is eight zero bytes, as in the original.
+                    w.extend(tag.map_or([0u8; 8], |t| t.0));
+                    w.extend(weight.to_le_bytes());
+                }
                 Command::SpyItem { item } => w.push(*item),
                 Command::SpyOperations { points } => w.extend(points.to_le_bytes()),
                 Command::SpyRisk { target, risk } => {
@@ -978,6 +991,14 @@ impl CommandBuffer {
                 },
                 67 => Command::EndSmackdown {
                     target: EmpireId(r.u32()?),
+                },
+                68 => Command::SetResearchGoal {
+                    tag: {
+                        let mut t = [0u8; 8];
+                        t.copy_from_slice(r.take(8)?);
+                        (t != [0u8; 8]).then_some(crate::modifiers::Tag(t))
+                    },
+                    weight: r.u32()? as i32,
                 },
                 62 => Command::FormExpedition {
                     star: StarId(r.u32()?),
@@ -1486,6 +1507,14 @@ mod tests {
         })
         .push(Command::EndSmackdown {
             target: EmpireId(6),
+        })
+        .push(Command::SetResearchGoal {
+            tag: Some(crate::modifiers::Tag::new("NearDamg")),
+            weight: -53,
+        })
+        .push(Command::SetResearchGoal {
+            tag: None,
+            weight: 30,
         });
         b
     }

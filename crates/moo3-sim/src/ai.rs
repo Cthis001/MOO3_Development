@@ -1301,11 +1301,14 @@ const MAX_ROUNDS: u32 = 10_001;
 /// schools back to 100, and orders every new slider (raw, order 58 then
 /// 57) and a fresh split of the points (order 93).
 ///
-/// Not ported: the research goal (a lottery over the requests the other
-/// ministries make, which pushes the goal's fields up by 10 and can start
-/// a project; with no requests there is no goal), the goal's order 19, and
-/// the bands that keep a slider within 10 of a person's own slider order
-/// this turn (a computer empire gives none).
+/// Before the sliders it settles its goal
+/// ([`crate::research_requests::plan`]): a lottery over what last turn's
+/// battles asked for. A project the goal picks has the fields it is short
+/// of pushed up by 10, and their schools with them, before the nudges.
+/// The goal's tag and weight go out last, every turn (order 19).
+///
+/// Not ported: the bands that keep a slider within 10 of a person's own
+/// slider order this turn (a computer empire gives none).
 fn research(
     state: &GameState,
     empire: EmpireId,
@@ -1323,6 +1326,13 @@ fn research(
     if r.schools.is_empty() || e.tech.schools.len() != r.schools.len() {
         return;
     }
+    let plan = crate::research_requests::plan(
+        r,
+        &e.tech,
+        &e.research_requests,
+        e.home.is_some() && e.capital.is_some(),
+        rng,
+    );
     let points = e.research.clamp(0, i64::from(u32::MAX));
     let mut tech = e.tech.clone();
     tech.allocate(r, points, false);
@@ -1338,6 +1348,14 @@ fn research(
             .collect(),
         school_target: Fixed::from_int(100).div_int(r.schools.len() as i64),
     };
+    if let Some(app) = plan.project {
+        for (f, _) in crate::research_requests::short_fields(r, &e.tech, app) {
+            if let Some(k) = s.field_school.get(f).copied().flatten() {
+                s.move_field(f, 10, false);
+                s.move_school(k, 10, false);
+            }
+        }
+    }
     s.nudge(rng);
     s.balance();
     // A person's sliders are their own after turn 1 (`0x6585a0`).
@@ -1359,6 +1377,10 @@ fn research(
     }
     out.push(Command::SplitResearch {
         points: points as u32,
+    });
+    out.push(Command::SetResearchGoal {
+        tag: plan.goal.tag,
+        weight: plan.goal.weight,
     });
 }
 
