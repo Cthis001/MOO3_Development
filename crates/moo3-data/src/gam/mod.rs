@@ -11,6 +11,8 @@
 
 use crate::error::{DataError, Result};
 
+pub mod small;
+
 /// One section: its tag as the game names it (`HEADR3SV`) and where its
 /// bytes are in the file.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -77,14 +79,115 @@ pub struct EmpireFigures {
     pub budget_policy: i32,
 }
 
-struct Reader<'a> {
+/// Reads one section's objects in order (the original's readers keep
+/// the place in an `int *`).
+pub(crate) struct Reader<'a> {
     file: &'a str,
     d: &'a [u8],
     at: usize,
 }
 
 impl<'a> Reader<'a> {
-    fn bad(&self, message: &str) -> DataError {
+    pub(crate) fn new(file: &'a str, d: &'a [u8]) -> Reader<'a> {
+        Reader { file, d, at: 0 }
+    }
+
+    /// An error unless every byte was read.
+    pub(crate) fn end(&self, what: &str) -> Result<()> {
+        if self.at == self.d.len() {
+            Ok(())
+        } else {
+            Err(self.bad(&format!(
+                "{what}: {} bytes left unread",
+                self.d.len() - self.at
+            )))
+        }
+    }
+
+    /// The next byte, not read.
+    pub(crate) fn peek(&self) -> Result<u8> {
+        self.d
+            .get(self.at)
+            .copied()
+            .ok_or_else(|| self.bad("ends early"))
+    }
+
+    /// A class's version byte (`0xc1` in most), skipped.
+    pub(crate) fn version(&mut self) -> Result<()> {
+        self.u8().map(|_| ())
+    }
+
+    pub(crate) fn u16(&mut self) -> Result<u16> {
+        let b = self.bytes(2)?;
+        Ok(u16::from_be_bytes([b[0], b[1]]))
+    }
+
+    pub(crate) fn i16(&mut self) -> Result<i16> {
+        let b = self.bytes(2)?;
+        Ok(i16::from_be_bytes([b[0], b[1]]))
+    }
+
+    pub(crate) fn u64(&mut self) -> Result<u64> {
+        let b = self.bytes(8)?;
+        let mut a = [0; 8];
+        a.copy_from_slice(b);
+        Ok(u64::from_be_bytes(a))
+    }
+
+    /// A fixed-point number (`0x6f4e00`): 8 bytes, `0x10000` is 1. Kept
+    /// as the raw number.
+    pub(crate) fn fixed(&mut self) -> Result<i64> {
+        self.u64().map(|v| v as i64)
+    }
+
+    /// A one-byte string (`0x6e6150`): a 4-byte count, then the bytes.
+    pub(crate) fn ascii(&mut self) -> Result<String> {
+        let n = self.u32()? as usize;
+        Ok(self.bytes(n)?.iter().map(|&c| char::from(c)).collect())
+    }
+
+    /// `n` things read by `f`.
+    pub(crate) fn list<T>(
+        &mut self,
+        n: usize,
+        mut f: impl FnMut(&mut Self) -> Result<T>,
+    ) -> Result<Vec<T>> {
+        // A count can be no more than the bytes left: each thing takes one.
+        if n > self.d.len() - self.at {
+            return Err(self.bad("count runs past the end"));
+        }
+        let mut v = Vec::with_capacity(n);
+        for _ in 0..n {
+            v.push(f(self)?);
+        }
+        Ok(v)
+    }
+
+    /// A byte count, then that many things.
+    pub(crate) fn list8<T>(&mut self, f: impl FnMut(&mut Self) -> Result<T>) -> Result<Vec<T>> {
+        let n = usize::from(self.u8()?);
+        self.list(n, f)
+    }
+
+    /// A 4-byte count, then that many things.
+    pub(crate) fn list32<T>(&mut self, f: impl FnMut(&mut Self) -> Result<T>) -> Result<Vec<T>> {
+        let n = self.u32()? as usize;
+        self.list(n, f)
+    }
+
+    /// `N` things read by `f`.
+    pub(crate) fn array<T: Default + Copy, const N: usize>(
+        &mut self,
+        mut f: impl FnMut(&mut Self) -> Result<T>,
+    ) -> Result<[T; N]> {
+        let mut a = [T::default(); N];
+        for x in &mut a {
+            *x = f(self)?;
+        }
+        Ok(a)
+    }
+
+    pub(crate) fn bad(&self, message: &str) -> DataError {
         DataError::Binary {
             file: self.file.to_owned(),
             offset: self.at,
@@ -92,7 +195,7 @@ impl<'a> Reader<'a> {
         }
     }
 
-    fn bytes(&mut self, n: usize) -> Result<&'a [u8]> {
+    pub(crate) fn bytes(&mut self, n: usize) -> Result<&'a [u8]> {
         let end = self.at.checked_add(n).filter(|&e| e <= self.d.len());
         let Some(end) = end else {
             return Err(self.bad("ends early"));
@@ -102,29 +205,29 @@ impl<'a> Reader<'a> {
         Ok(s)
     }
 
-    fn u8(&mut self) -> Result<u8> {
+    pub(crate) fn u8(&mut self) -> Result<u8> {
         Ok(self.bytes(1)?[0])
     }
 
-    fn i32(&mut self) -> Result<i32> {
+    pub(crate) fn i32(&mut self) -> Result<i32> {
         let b = self.bytes(4)?;
         Ok(i32::from_be_bytes([b[0], b[1], b[2], b[3]]))
     }
 
-    fn u32(&mut self) -> Result<u32> {
+    pub(crate) fn u32(&mut self) -> Result<u32> {
         let b = self.bytes(4)?;
         Ok(u32::from_be_bytes([b[0], b[1], b[2], b[3]]))
     }
 
     /// An 8-byte tag, stored back to front.
-    fn tag(&mut self) -> Result<String> {
+    pub(crate) fn tag(&mut self) -> Result<String> {
         let b = self.bytes(8)?;
         Ok(b.iter().rev().map(|&c| char::from(c)).collect())
     }
 
     /// A string (`0x6e9510`): a 4-byte count of UTF-16 characters, then
     /// the characters, big-endian.
-    fn string(&mut self) -> Result<String> {
+    pub(crate) fn string(&mut self) -> Result<String> {
         let n = self.u32()? as usize;
         let b = self.bytes(
             n.checked_mul(2)
