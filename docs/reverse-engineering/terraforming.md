@@ -107,20 +107,20 @@ slot `0x5d8`.
 ## In a turn
 
 In planet slot 45 (`0x69be90`), after the build queues, the military and
-the repairs (slot `0x5d8`, `0x6acb50`: the region and planet buildings'
-`+0x48` values, at most a twentieth of slot `0x88`, paid by slot `0x520`;
-the port has no damaged buildings), at `0x69c4f6`:
+clearing terraform specials (slot `0x5d8`, `0x6acb50`: what the planet's
+specials cost to remove, at most a twentieth of slot `0x88`, paid by slot
+`0x520`; see [`planet-specials.md`](planet-specials.md)), at `0x69c4f6`:
 
 1. Upkeep: `u = trunc(upkeep)`; when not 0, spend `u` toward the planet's
    own climate, applied. Nothing pays for it: the climate drifts back.
    (When the fixed amount the player assigned to category 4, slot 251, is
-   above what the repairs took, `u` scaled by the money left is added to
+   above what clearing specials took, `u` scaled by the money left is added to
    category 4's money. The port assigns no fixed amounts.)
 2. With category 4's money above 0, when the class now less the own class
    is below the level (as written; it nearly always is), spend it toward
    the race's ideal, applied; what was used counts as spent. When the class
-   changed, `0x6acf40` clears the buildings that no longer fit (slot `0x58`
-   or destroyed).
+   changed, `0x6acf40` rolls for each of the planet's specials against
+   its `Durable` (special slot `0x58`) and drops those that fail.
 
 Category 4's money comes from the split (slot 363, `0x69a410`): its share
 of the budget, capped at `trunc(to finish)`, and nothing at all when that
@@ -137,6 +137,5 @@ research purchase, taking what was spent off the balance. Population
 limits shift the class by the `TFormRin` level.
 
 Left out: the race with the most people (the port uses the owner's race),
-the fixed amounts for category 4, clearing buildings when the class
-changes. Computer planets set category 4's share in their spending split
+the fixed amounts for category 4. Computer planets set category 4's share in their spending split
 (pass 101, [`planet-governor.md`](planet-governor.md)).

@@ -1175,8 +1175,20 @@ pub(crate) fn produce(
                 terraform_cap: terraform.to_finish(&planet.body).trunc(),
             },
         );
-        // Then terraforming (`0x69c4f6` on): upkeep, and category 4.
-        let spent = terraform.turn(&mut planet.body, bought.terraform);
+        // What is left pays toward clearing the planet's terraform
+        // specials (slots 374 and 328).
+        let clearing = crate::specials::elimination_cost(planet);
+        if clearing > 0 && bought.left > 0 {
+            let pay = bought.left.min(clearing);
+            crate::specials::pay_elimination(planet, pay);
+            planet.budget.balance = planet.budget.balance.saturating_sub(pay);
+        }
+        // Then terraforming (`0x69c4f6` on): upkeep, and category 4. A
+        // new climate class may wipe out specials (slot 329).
+        let (spent, changed) = terraform.turn(&mut planet.body, bought.terraform);
+        if changed {
+            crate::specials::terraform_survival(planet, rng);
+        }
         planet.budget.balance = planet.budget.balance.saturating_sub(spent);
         income[slot].research += bought.research;
         for (sum, t) in income[slot]

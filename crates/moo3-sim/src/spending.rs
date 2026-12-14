@@ -336,6 +336,10 @@ pub struct Bought {
     /// Money for terraforming, not yet taken from the balance: the caller
     /// takes off what is spent.
     pub terraform: i64,
+    /// What is left of the money available (slot 246) once the build
+    /// queues have theirs: clearing planet specials is paid from it
+    /// (slot 45, before terraforming).
+    pub left: i64,
 }
 
 /// One turn of a planet's spending (slot 45): split the budget, buy
@@ -345,6 +349,7 @@ pub struct Bought {
 /// comes off the balance.
 pub fn spend(b: &mut Budget, gross_product: i64, c: &Capacity<'_>) -> Bought {
     let budget = available(b, gross_product);
+    let money_available = budget;
     let mut parts = split(budget, &b.shares, c.research);
     if !c.military_queued {
         parts[MILITARY] = 0;
@@ -384,6 +389,7 @@ pub fn spend(b: &mut Budget, gross_product: i64, c: &Capacity<'_>) -> Bought {
         planetary_points,
         improvement_points,
         terraform: parts[TERRAFORMING],
+        left: money_available - parts[MILITARY] - parts[PLANETARY] - parts[IMPROVEMENTS],
     }
 }
 

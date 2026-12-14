@@ -262,19 +262,23 @@ impl<'a> Terraform<'a> {
     /// `money` (category 4) moves it toward the race's ideal, when the
     /// class is less than the level above where it started (as the
     /// original compares it). Returns what was spent.
-    pub fn turn(&self, body: &mut Body, money: i64) -> i64 {
+    /// Also says whether category 4's step changed the climate class
+    /// (slot `0x5c` before and after it), when the planet's specials face
+    /// [`crate::specials::terraform_survival`].
+    pub fn turn(&self, body: &mut Body, money: i64) -> (i64, bool) {
         let upkeep = self.upkeep(body).trunc();
         if upkeep != 0 {
             self.spend(body, upkeep, own(body));
         }
         if money == 0 {
-            return 0;
+            return (0, false);
         }
-        let now = i64::from(self.class_now(body));
-        if now - i64::from(self.class_before(body)) >= i64::from(self.level) {
-            return 0;
+        let now = self.class_now(body);
+        if i64::from(now) - i64::from(self.class_before(body)) >= i64::from(self.level) {
+            return (0, false);
         }
-        money - self.spend(body, money, self.ideal())
+        let spent = money - self.spend(body, money, self.ideal());
+        (spent, self.class_now(body) != now)
     }
 }
 
@@ -439,7 +443,7 @@ mod tests {
         let tf = Terraform::new(&c, &t, &s, &mods(2, false), 1);
         let mut b = body(35);
         // 50 AU buys half the first step: 4 points of distance.
-        assert_eq!(tf.turn(&mut b, 50), 50);
+        assert_eq!(tf.turn(&mut b, 50).0, 50);
         assert_eq!(
             b.terraformed,
             Some([Fixed::from_int(81), Fixed::from_int(50)])
@@ -449,7 +453,7 @@ mod tests {
         // 0.16, to 81.16. The distance moved is read truncated (3.84² =
         // 14.7 reads as 14, so 3.74), so 53.2 AU finish the step (4.26
         // points) and the other 96.8 buy 3.87 at 200 a step: about 73.03.
-        let spent = tf.turn(&mut b, 150);
+        let (spent, _) = tf.turn(&mut b, 150);
         assert_eq!(spent, 150);
         let [temp, _] = b.terraformed.unwrap();
         let near = |v: Fixed, x: &str| {
@@ -459,7 +463,7 @@ mod tests {
         // Nothing moves a planet that is not being terraformed.
         let mut still = body(35);
         let none = Terraform::new(&c, &t, &s, &mods(0, false), 1);
-        assert_eq!(none.turn(&mut still, 500), 0);
+        assert_eq!(none.turn(&mut still, 500), (0, false));
         assert_eq!(still.terraformed, None);
     }
 
