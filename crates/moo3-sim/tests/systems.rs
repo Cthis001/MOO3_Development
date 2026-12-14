@@ -1342,6 +1342,25 @@ fn task_forces_bombard_planets() {
     eprintln!("people {} -> {}", before.to_f64(), after.to_f64());
     assert!(after < before);
     assert!(s.ground.bombardments.is_empty());
+    // Both empires hear of it, each with the other and the planet.
+    let owner = s.galaxy.systems[target.0 as usize]
+        .as_ref()
+        .unwrap()
+        .planets
+        .iter()
+        .find(|p| p.orbit == orbit)
+        .unwrap()
+        .owner
+        .unwrap();
+    let told = |e, k: &str| {
+        report
+            .reports
+            .iter()
+            .filter(|r| r.empire == e && r.kind == k)
+            .count()
+    };
+    assert_eq!(told(me, moo3_sim::reports::kind::WE_BOMBARDED), 1);
+    assert_eq!(told(owner, moo3_sim::reports::kind::THEY_BOMBARDED), 1);
 }
 
 /// Troops aboard a task force land on a colony where it is, and the task

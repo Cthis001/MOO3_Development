@@ -166,6 +166,18 @@ planet's specials) are dropped. They are not part of the state hash.
   (`0x6d4bf0`), where a task force explores the system for its owner;
   a planet that changes hands explores without it.
 
+* **Bombardment** (planet slot 317, `0x6a5970`): before any damage,
+  whatever the strength, the planet's owner hears `TheyBombarded` and the
+  bombarding empire `WeBombarded`, each with the other empire and the
+  planet. The call carries a report flag from its caller (planet slot
+  316, `0x6a5880`, from `0x637720` and `0x43e2e0`); the port reports
+  every ordered bombardment. With the destroy flag the reports are
+  `TheyDestroyed` and `WeDestroyed`; destroying planets is not ported.
+* Not yet: `TaskForceDisband` and `GroundForceDisband` give the turns
+  the units wait in the delay box (`0x49a340`, `0x499b90`), which the
+  port does not have. `TaskForceFormed` comes from an AI command
+  (`0x61d170`, type `0x2f`) not matched to the port's orders yet.
+
 Not known: what `[0x9d8d94] +0x8c` is. The specials' reports also need
 it set; it may be off while the galaxy is made, in which case the
 home systems' finds are not reported.

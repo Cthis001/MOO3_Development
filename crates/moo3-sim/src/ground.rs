@@ -1156,9 +1156,6 @@ pub fn bombard_planets(state: &mut crate::GameState) {
             .filter_map(|s| empire.designs.get(usize::from(s.design)))
             .fold(Fixed::ZERO, |a, d| a + d.bombard);
         let strength = bombard_strength(power, order.level);
-        if strength == 0 {
-            continue;
-        }
         let owners: Vec<(moo3_core::EmpireId, u8, Vec<crate::modifiers::Entry>)> = state
             .empires
             .iter()
@@ -1175,6 +1172,29 @@ pub fn bombard_planets(state: &mut crate::GameState) {
             continue;
         };
         if planet.owner == Some(order.empire) {
+            continue;
+        }
+        // Both empires are told, whatever the strength: the planet's
+        // owner `TheyBombarded`, the bombarding empire `WeBombarded`, each
+        // with the other empire and the planet.
+        if let Some(owner) = planet.owner {
+            use crate::reports::{kind, Report, Value};
+            let at = Value::Planet {
+                star: order.star,
+                orbit: order.orbit,
+            };
+            for (to, other, k) in [
+                (owner, order.empire, kind::THEY_BOMBARDED),
+                (order.empire, owner, kind::WE_BOMBARDED),
+            ] {
+                state.reports.push(
+                    Report::new(to, k)
+                        .value1(Value::Empire(other))
+                        .value2(at.clone()),
+                );
+            }
+        }
+        if strength == 0 {
             continue;
         }
         let regions = planet.body.regions.len();
