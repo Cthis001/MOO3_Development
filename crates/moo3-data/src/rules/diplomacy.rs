@@ -107,6 +107,9 @@ pub struct DiplomacyRules {
     /// `OathBreaker`: `Standard`, then `Justified`. Applied every turn to
     /// an empire that declared war, by how it did.
     pub oath_breaker: [Vec<Modifier>; 2],
+    /// `ForeignRelations` `MoralOutrage`, by row (`EndEnforcedPeace`,
+    /// `CulturalGenocide`, ...): `NonSenate`, `Senate`, `SenateBanned`.
+    pub moral_outrage: Vec<[Vec<Modifier>; 3]>,
     /// `DeclareWarChecks`: `Goaded` to `MeansWarCount`.
     pub war_checks: Vec<WarCheck>,
     /// `EmphasisModifiers` `BaseValue`: `Beg` to `Demand`.
@@ -141,6 +144,7 @@ impl Default for DiplomacyRules {
             post_lapse: 0,
             messages: vec![MessageRules::default(); MESSAGE_KINDS],
             oath_breaker: [Vec::new(), Vec::new()],
+            moral_outrage: Vec::new(),
             war_checks: vec![WarCheck::default(); 6],
             emphasis: [0; 7],
             missed_by: [0.0; 7],
@@ -235,6 +239,17 @@ fn load_foreign(set: &RuleSet, d: &mut DiplomacyRules) {
     }
     if let Some(t) = sheet.table("OathBreaker") {
         d.oath_breaker = [modifiers(text(t, 0, 0)), modifiers(text(t, 1, 0))];
+    }
+    if let Some(t) = sheet.table("MoralOutrage") {
+        d.moral_outrage = (0..t.rows.len())
+            .map(|row| {
+                [
+                    modifiers(text(t, 0, row)),
+                    modifiers(text(t, 1, row)),
+                    modifiers(text(t, 2, row)),
+                ]
+            })
+            .collect();
     }
     if let Some(t) = sheet.table("DeclareWarChecks") {
         for (row, w) in d.war_checks.iter_mut().enumerate() {
@@ -381,6 +396,12 @@ mod tests {
                     ColumnHeadingsStart\tStandard\tJustified\n\
                     RowHeadingsStart\n\
                     Penalty\tBaseCore+=-5\tBaseCore+=-3\n\
+                    TableEnd\n\
+                    TableStart\tMoralOutrage\n\
+                    ColumnHeadingsStart\tNonSenate\tSenate\tSenateBanned\n\
+                    RowHeadingsStart\n\
+                    EndPeace\tCRDipGon+=-4\tCRDipGon+=-6\tCRDipGon+=-6\n\
+                    Genocide\tCRDipGon+=-1\t\"CRTreaty+=-2,CRDipGon+=-2\"\tCRDipGon+=-3\n\
                     TableEnd\n";
         let mut set = RuleSet::default();
         set.insert(Spreadsheet::parse_str(FOREIGN_FILE, text).unwrap());
@@ -392,5 +413,7 @@ mod tests {
         assert_eq!(m.receive[0].tag, "CRDipGone");
         assert_eq!(d.messages[1], MessageRules::default());
         assert_eq!(d.oath_breaker[1].len(), 1);
+        assert_eq!(d.moral_outrage.len(), 2);
+        assert_eq!(d.moral_outrage[1][1].len(), 2);
     }
 }

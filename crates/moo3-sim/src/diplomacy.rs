@@ -1228,6 +1228,47 @@ pub fn side_modifier(s: &mut Side, owner: &Modifiers, m: &Rolled) {
     }
 }
 
+/// `0x5befa0`: a row of `MoralOutrage` turns every empire in contact
+/// with `by` against it: each relation of `by`'s with contact takes the
+/// row's `Senate` column when both sit in the senate (`sits`), else its
+/// `NonSenate` one, rolled, each value times `scale`, as the other
+/// empire's view of `by`. (The original rolls a game setting's chance
+/// first; its callers so far pass 200, which always passes.)
+pub fn moral_outrage(
+    diplomacy: &mut Diplomacy,
+    row: &[Vec<Modifier>; 3],
+    parties: &[Party],
+    by: EmpireId,
+    sits: impl Fn(EmpireId) -> bool,
+    scale: Fixed,
+    rng: &mut GameRng,
+) {
+    let find = |id: EmpireId| parties.iter().find(|p| p.id == id);
+    for r in &mut diplomacy.relations {
+        if r.contact == 0 {
+            continue;
+        }
+        let Some(other) = r.other(by) else {
+            continue;
+        };
+        let column = usize::from(sits(by) && sits(other));
+        let rolled: Vec<_> = row[column]
+            .iter()
+            .map(|m| {
+                let mut x = roll(m, rng);
+                x.value = x.value * scale;
+                x
+            })
+            .collect();
+        let (Some(o), Some(b)) = (find(other), find(by)) else {
+            continue;
+        };
+        for x in &rolled {
+            relation_modifier(r, o, b, x);
+        }
+    }
+}
+
 /// `0x5b34a0`: war. The stance becomes war, the war and peace counters
 /// go to 0, and trade agreements, the treaty and the peace end. (Ending a
 /// peace also costs the declarer `MoralOutrage` with other empires in the
@@ -2217,6 +2258,47 @@ mod tests {
             let v = roll(&half, &mut rng).value;
             assert!(v >= Fixed::from_ratio(1, 2).unwrap() && v < Fixed::ONE);
         }
+    }
+
+    #[test]
+    fn moral_outrage_turns_those_in_contact_against_the_culprit() {
+        let r = rules();
+        let (a, b, c) = (party(1, 0, 0), party(2, 0, 0), party(3, 0, 0));
+        let mut d = Diplomacy {
+            relations: vec![
+                new_relation(&r, &a, &b, 1),
+                new_relation(&r, &a, &c, 0),
+                new_relation(&r, &b, &c, 1),
+            ],
+            ..Default::default()
+        };
+        let p = |t: &str| moo3_data::modifier::parse_one(t).unwrap();
+        let row = [
+            vec![p("CRDipGon+=-40")],
+            vec![p("CRDipGon+=-60")],
+            vec![p("CRDipGon+=-90")],
+        ];
+        let parties = [a.clone(), b.clone(), c.clone()];
+        let mut rng = GameRng::new(1);
+        let half = Fixed::ONE.div_int(2);
+        moral_outrage(&mut d, &row, &parties, a.id, |e| e != c.id, half, &mut rng);
+        // b sits with a in the senate: the `Senate` column, halved, as
+        // b's view of a.
+        assert_eq!(d.relations[0].sides[1].reactions[4], -30);
+        assert_eq!(d.relations[0].sides[0].reactions[4], 0);
+        assert_eq!(d.relations[1].sides[1].reactions[4], 0, "no contact");
+        assert_eq!(d.relations[2].sides[0].reactions[4], 0, "not a's");
+        // Outside the senate, the `NonSenate` column.
+        moral_outrage(
+            &mut d,
+            &row,
+            &parties,
+            a.id,
+            |_| false,
+            Fixed::ONE,
+            &mut rng,
+        );
+        assert_eq!(d.relations[0].sides[1].reactions[4], -70);
     }
 
     #[test]

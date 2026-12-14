@@ -190,6 +190,11 @@ pub mod kind {
     /// 1 the other empire.
     pub const WAR_LAPSE: &str = "WarLapse";
     pub const LOSE_CONTACT: &str = "LoseContact";
+    /// An empire destroyed (`0x675ec0`, to its conqueror) or eliminated
+    /// (`0x675ec0` and `0x4ae1b0`, to the empires in contact with it):
+    /// value 1 the empire.
+    pub const EMPIRE_KILLED: &str = "EmpireKilled";
+    pub const EMPIRE_DIED: &str = "EmpireDied";
     /// Battles ([`battle`]).
     pub const SB_SYSTEM_WON: &str = "SBSystemWon";
     pub const SB_SYSTEM_LOST: &str = "SBSystemLost";

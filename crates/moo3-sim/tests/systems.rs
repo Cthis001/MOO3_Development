@@ -6002,3 +6002,48 @@ fn real_games_raise_reports_the_report_table_knows() {
         assert!(s.empires.iter().any(|e| e.id == r.empire), "{r:?}");
     }
 }
+
+#[test]
+#[allow(clippy::unwrap_used)]
+fn a_conqueror_of_an_empires_last_planet_takes_its_artifacts() {
+    use moo3_core::EmpireId;
+    use moo3_sim::{Controller, EmpireSetup, GalaxyConfig, GameState, RaceRules};
+    let Some(install) = moo3_data::Install::from_env() else {
+        eprintln!("skipped: set MOO3_INSTALL_DIR to a Master of Orion 3 install to run");
+        return;
+    };
+    let rules = install.unwrap().rules().unwrap();
+    let g = rules.game_rules().unwrap();
+    assert!(
+        g.diplomacy.moral_outrage.len() > 1,
+        "MoralOutrage has CulturalGenocide"
+    );
+    let config = GalaxyConfig {
+        star_count: 40,
+        systems: Some(std::sync::Arc::new(g.stars.clone())),
+        races: Some(RaceRules::new(&g, 2)),
+        ..GalaxyConfig::default()
+    };
+    let setups: Vec<_> = (0..2)
+        .map(|i| EmpireSetup {
+            name: format!("E{i}"),
+            controller: Controller::Ai,
+            start: Default::default(),
+            race: i,
+            banner: Default::default(),
+            picks: None,
+        })
+        .collect();
+    let mut s = GameState::with_empires(2, &config, &setups);
+    let (victim, by) = (EmpireId(1), EmpireId(2));
+    s.antarans.holders[0].push(victim);
+    s.capital_taken(victim, by);
+    assert!(s.antarans.holders[0].contains(&by));
+    let told: Vec<_> = s
+        .reports
+        .iter()
+        .map(|r| (r.empire, r.kind.as_str()))
+        .collect();
+    assert!(told.contains(&(by, moo3_sim::reports::kind::EMPIRE_KILLED)));
+    assert!(!told.iter().any(|t| t.0 == victim));
+}
