@@ -9,6 +9,7 @@
 
 use crate::message::Recipients;
 use crate::wire::{Reader, WireError, Writer};
+use moo3_sim::empire::Banner;
 use moo3_sim::{Controller, EmpireSetup, StartPreference};
 
 /// The host's client id.
@@ -72,6 +73,8 @@ pub struct Slot {
     pub race: u8,
     pub start: StartPreference,
     pub ready: bool,
+    /// The flag and colour its person picked on the race screen.
+    pub banner: Banner,
 }
 
 /// The host's view of the lobby, sent to everyone after each change.
@@ -92,6 +95,8 @@ pub struct LobbyChoice {
     /// The empire's name, typed on the race screen; empty keeps the
     /// player's own name.
     pub name: String,
+    /// The flag and colour picked on the race screen.
+    pub banner: Banner,
 }
 
 /// Everything a machine needs to build the game: the settings, the seed,
@@ -120,6 +125,7 @@ impl Lobby {
             race: 0,
             start: StartPreference::Either,
             ready: false,
+            banner: Default::default(),
         };
         Self {
             state: LobbyState {
@@ -163,19 +169,22 @@ impl Lobby {
                 race: c.race,
                 start: c.start,
                 ready: c.ready,
+                banner: Default::default(),
             };
         }
         Ok(())
     }
 
     /// A seated person chose their race (and empire name, if not empty)
-    /// on the race screen. False if they have no seat.
-    pub fn choose_race(&mut self, client: u8, race: u8, name: &str) -> bool {
+    /// and their flag and colour on the race screen. False if they have no
+    /// seat.
+    pub fn choose_race(&mut self, client: u8, race: u8, name: &str, banner: Banner) -> bool {
         let Some(i) = self.seat_of(client) else {
             return false;
         };
         let slot = &mut self.state.slots[i];
         slot.race = race;
+        slot.banner = banner;
         if let Seat::Person { name: n, .. } = &mut slot.seat {
             if !name.is_empty() {
                 name.clone_into(n);
@@ -224,6 +233,7 @@ impl Lobby {
             race,
             start: StartPreference::Either,
             ready: false,
+            banner: Default::default(),
         };
         Ok(())
     }
@@ -271,7 +281,7 @@ impl Lobby {
                 controller,
                 start: s.start,
                 race: s.race,
-                banner: Default::default(),
+                banner: s.banner,
             });
         }
         Ok(StartGame {
@@ -408,6 +418,7 @@ pub(crate) fn put_state(w: &mut Writer, s: &LobbyState) {
         w.u8(slot.race);
         put_start(w, slot.start);
         w.u8(u8::from(slot.ready));
+        put_banner(w, slot.banner);
     }
 }
 
@@ -431,6 +442,7 @@ pub(crate) fn get_state(r: &mut Reader) -> Result<LobbyState, WireError> {
             race: r.u8()?,
             start: get_start(r)?,
             ready: get_flag(r)?,
+            banner: get_banner(r)?,
         });
     }
     Ok(LobbyState { settings, slots })
@@ -448,6 +460,20 @@ pub(crate) fn put_choice(w: &mut Writer, c: &LobbyChoice) {
     put_start(w, c.start);
     w.u8(u8::from(c.ready));
     w.string(&c.name);
+    put_banner(w, c.banner);
+}
+
+/// A flag and colour: 0 and 255 leave them to the game.
+fn put_banner(w: &mut Writer, b: Banner) {
+    w.u8(b.flag.unwrap_or(0));
+    w.u8(b.colour.unwrap_or(u8::MAX));
+}
+
+fn get_banner(r: &mut Reader) -> Result<Banner, WireError> {
+    Ok(Banner {
+        flag: Some(r.u8()?).filter(|&f| f != 0),
+        colour: Some(r.u8()?).filter(|&c| c != u8::MAX),
+    })
 }
 
 pub(crate) fn get_choice(r: &mut Reader) -> Result<LobbyChoice, WireError> {
@@ -457,6 +483,7 @@ pub(crate) fn get_choice(r: &mut Reader) -> Result<LobbyChoice, WireError> {
         start: get_start(r)?,
         ready: get_flag(r)?,
         name: r.string()?,
+        banner: get_banner(r)?,
     })
 }
 
@@ -476,9 +503,7 @@ pub(crate) fn put_start_game_of(w: &mut Writer, s: &StartGame, banners: bool) {
         put_start(w, e.start);
         w.u8(e.race);
         if banners {
-            // 0 and 255: left to the game.
-            w.u8(e.banner.flag.unwrap_or(0));
-            w.u8(e.banner.colour.unwrap_or(u8::MAX));
+            put_banner(w, e.banner);
         }
     }
     w.u32(s.people.len() as u32);
@@ -516,10 +541,7 @@ pub(crate) fn get_start_game_of(
             start: get_start(r)?,
             race: r.u8()?,
             banner: if banners {
-                moo3_sim::empire::Banner {
-                    flag: Some(r.u8()?).filter(|&f| f != 0),
-                    colour: Some(r.u8()?).filter(|&c| c != u8::MAX),
-                }
+                get_banner(r)?
             } else {
                 Default::default()
             },
@@ -561,6 +583,7 @@ mod tests {
             start: StartPreference::Outer,
             ready,
             name: String::new(),
+            banner: Default::default(),
         }
     }
 
@@ -569,9 +592,9 @@ mod tests {
         let mut l = Lobby::new(settings(), 5);
         l.choose(0, "Host", &choice(Some(0), true)).unwrap();
         l.choose(7, "Ann", &choice(Some(2), true)).unwrap();
-        assert!(l.choose_race(7, 12, "Ann's Empire"));
-        assert!(l.choose_race(0, 1, ""));
-        assert!(!l.choose_race(9, 1, ""), "no seat");
+        assert!(l.choose_race(7, 12, "Ann's Empire", Banner::default()));
+        assert!(l.choose_race(0, 1, "", Banner::default()));
+        assert!(!l.choose_race(9, 1, "", Banner::default()), "no seat");
         assert_eq!(l.seat_computers(5, |k| 20 + k as u8), 3);
         let s = l.start(1, |_| String::new()).unwrap();
         let empires: Vec<_> = s

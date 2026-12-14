@@ -8,10 +8,54 @@
 //! empire. How the original fills it (`0x4276d0` builds the screen,
 //! `0x424c60` the race shown, `0x423420` the cards' traits) is in
 //! `docs/reverse-engineering/ui-layouts.md`.
+//!
+//! Beside the name, the player picks a flag from a row of them
+//! (`PFlagLst`, filled by `0x4276d0`, a click on one `0x425360`) and, in a
+//! game against the computer, a colour from a menu of swatches
+//! (`PlyrColR` opens `PlayerColor_Menu`, built by `0x4256c0`).
 
-use crate::screen::View;
+use crate::screen::{Area, View};
 use crate::setup::{Key, TextField};
-use moo3_sim::empire::{race_choice, SPECIES_GROUPS};
+use moo3_sim::empire::{race_choice, Banner, COLOURS, FLAGS, SPECIES_GROUPS};
+
+/// The row of flags: the box it scrolls in and one flag's place in it.
+pub const FLAG_BOX: &str = "PFlagRct";
+pub const FLAG_CELL: [f32; 2] = [46.0, 48.0];
+/// The scroll arrows' size, at the box's bottom corners.
+const ARROW: f32 = 15.0;
+/// The colour button and the swatch on it.
+pub const COLOUR_BUTTON: &str = "PlyrColR";
+pub const COLOUR_SWATCH: &str = "ColMenuR";
+/// The colour menu (`PlayerColor_Menu`): its size, where its swatches
+/// start in it, and their size and number to a row.
+pub const COLOUR_MENU: &str = "PlayerColor_Menu";
+pub const COLOUR_MENU_SIZE: [f32; 2] = [218.0, 118.0];
+pub const COLOUR_INSET: f32 = 9.5;
+pub const COLOUR_CELL: f32 = 24.0;
+pub const COLOUR_COLUMNS: u8 = 8;
+/// The screens' size.
+const SCREEN: [f32; 2] = [800.0, 600.0];
+
+/// Something the screen draws over its layout.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Extra {
+    /// Flag `flag` (1 to 38) in a cell of the row, lit if picked.
+    Flag {
+        flag: u8,
+        at: [f32; 2],
+        size: [f32; 2],
+        picked: bool,
+    },
+    /// The colour menu's back, at its corner.
+    Menu { at: [f32; 2] },
+    /// A swatch of colour `colour`, outlined if picked.
+    Swatch {
+        colour: u8,
+        at: [f32; 2],
+        size: [f32; 2],
+        picked: bool,
+    },
+}
 
 pub const LAYOUT: &str = "ChooseRace_Screen";
 /// The multi-player version: the same screen, waiting for the host after.
@@ -144,8 +188,14 @@ impl Races {
 /// What the screen asks for when it closes.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Done {
-    /// CHOOSE RACE: play this race under this name.
-    Choose { choice: u8, name: String },
+    /// CHOOSE RACE: play this race under this name, with this flag and
+    /// colour (no colour on the network screen, which has no colour
+    /// button).
+    Choose {
+        choice: u8,
+        name: String,
+        banner: Banner,
+    },
     /// MAIN MENU.
     Back,
 }
@@ -162,6 +212,12 @@ pub struct Screen {
     pub multiplayer: bool,
     /// A line for the player, such as why a button does nothing yet.
     pub note: Option<String>,
+    /// The flag picked (1 to 38) and the first flag the row shows.
+    pub flag: u8,
+    pub first_flag: u8,
+    /// The colour picked (0 to 31), and where the colour menu is open.
+    pub colour: u8,
+    pub menu: Option<[f32; 2]>,
 }
 
 impl Screen {
@@ -180,9 +236,137 @@ impl Screen {
             named: !name.is_empty(),
             multiplayer,
             note: None,
+            flag: 1,
+            first_flag: 1,
+            colour: 0,
+            menu: None,
         };
         s.follow_race();
         s
+    }
+
+    /// The screen with this flag and colour picked (out of range: the
+    /// first), the row scrolled to show the flag.
+    pub fn with_banner(mut self, banner: Banner) -> Screen {
+        self.flag = banner.flag.filter(|f| (1..=FLAGS).contains(f)).unwrap_or(1);
+        self.colour = banner.colour.filter(|&c| c < COLOURS).unwrap_or(0);
+        self.first_flag = self.flag;
+        self
+    }
+
+    /// How many flags the row shows, in a box `width` wide.
+    fn shown(width: f32) -> u8 {
+        ((width / FLAG_CELL[0]).floor() as u8).clamp(1, FLAGS)
+    }
+
+    /// The first flag a row of `shown` shows: never so far on that the
+    /// row is not full.
+    fn first(&self, shown: u8) -> u8 {
+        self.first_flag.min(FLAGS + 1 - shown).max(1)
+    }
+
+    /// A click at `p` (the screen's own coordinates) with the screen laid
+    /// out as `areas`: the flags, the colour button and menu, then the
+    /// named rects ([`click`](Self::click)).
+    pub fn click_at(&mut self, areas: &[Area], p: [f32; 2]) -> Option<Done> {
+        if let Some(at) = self.menu.take() {
+            // Any click closes the menu; one on a swatch picks it.
+            let x = p[0] - at[0] - COLOUR_INSET;
+            let y = p[1] - at[1] - COLOUR_INSET;
+            if x >= 0.0 && y >= 0.0 {
+                let (col, row) = ((x / COLOUR_CELL) as u8, (y / COLOUR_CELL) as u8);
+                let c = row.saturating_mul(COLOUR_COLUMNS).saturating_add(col);
+                if col < COLOUR_COLUMNS && c < COLOURS {
+                    self.colour = c;
+                }
+            }
+            return None;
+        }
+        if let Some(b) = areas.iter().find(|a| a.name == FLAG_BOX && a.contains(p)) {
+            let shown = Self::shown(b.size[0]);
+            let x = p[0] - b.at[0];
+            let y = p[1] - b.at[1];
+            let last = FLAGS + 1 - shown;
+            self.first_flag = self.first(shown);
+            if y < FLAG_CELL[1] {
+                let f = self.first_flag + (x / FLAG_CELL[0]) as u8;
+                if (1..=FLAGS).contains(&f) && x < f32::from(shown) * FLAG_CELL[0] {
+                    self.flag = f;
+                }
+            } else if y >= b.size[1] - ARROW && x < ARROW {
+                self.first_flag = self.first_flag.saturating_sub(1).max(1);
+            } else if y >= b.size[1] - ARROW && x >= b.size[0] - ARROW {
+                self.first_flag = (self.first_flag + 1).min(last);
+            } else if y >= b.size[1] - ARROW {
+                // The track: a page towards the click.
+                let mid = b.size[0] / 2.0;
+                self.first_flag = if x < mid {
+                    self.first_flag.saturating_sub(shown).max(1)
+                } else {
+                    (self.first_flag + shown).min(last)
+                };
+            }
+            return None;
+        }
+        if let Some(b) = areas
+            .iter()
+            .find(|a| a.name == COLOUR_BUTTON && a.contains(p))
+        {
+            let x = b.at[0].min(SCREEN[0] - COLOUR_MENU_SIZE[0]);
+            let mut y = b.at[1] + b.size[1];
+            if y + COLOUR_MENU_SIZE[1] > SCREEN[1] {
+                y = b.at[1] - COLOUR_MENU_SIZE[1];
+            }
+            self.menu = Some([x, y]);
+            return None;
+        }
+        let name = crate::screen::hit(areas, p)?.name.clone();
+        self.click(&name)
+    }
+
+    /// The flags, swatches and colour menu to draw over the layout laid
+    /// out as `areas`.
+    pub fn extras(&self, areas: &[Area]) -> Vec<Extra> {
+        let mut out = Vec::new();
+        if let Some(b) = areas.iter().find(|a| a.name == FLAG_BOX) {
+            let shown = Self::shown(b.size[0]);
+            for i in 0..shown {
+                let flag = self.first(shown) + i;
+                if flag > FLAGS {
+                    break;
+                }
+                out.push(Extra::Flag {
+                    flag,
+                    at: [b.at[0] + f32::from(i) * FLAG_CELL[0], b.at[1]],
+                    size: FLAG_CELL,
+                    picked: flag == self.flag,
+                });
+            }
+        }
+        if let Some(s) = areas.iter().find(|a| a.name == COLOUR_SWATCH) {
+            out.push(Extra::Swatch {
+                colour: self.colour,
+                at: s.at,
+                size: s.size,
+                picked: false,
+            });
+        }
+        if let Some(at) = self.menu {
+            out.push(Extra::Menu { at });
+            for c in 0..COLOURS {
+                let (col, row) = (c % COLOUR_COLUMNS, c / COLOUR_COLUMNS);
+                out.push(Extra::Swatch {
+                    colour: c,
+                    at: [
+                        at[0] + COLOUR_INSET + f32::from(col) * COLOUR_CELL,
+                        at[1] + COLOUR_INSET + f32::from(row) * COLOUR_CELL,
+                    ],
+                    size: [COLOUR_CELL - 2.0, COLOUR_CELL - 2.0],
+                    picked: c == self.colour,
+                });
+            }
+        }
+        out
     }
 
     pub fn layout(&self) -> &'static str {
@@ -246,6 +430,10 @@ impl Screen {
         Some(Done::Choose {
             choice: self.choice,
             name: name.to_owned(),
+            banner: Banner {
+                flag: Some(self.flag),
+                colour: (!self.multiplayer).then_some(self.colour),
+            },
         })
     }
 
@@ -302,8 +490,8 @@ impl Screen {
             view.sizes.insert(DESCRIPTION.into(), DESCRIPTION_SIZE);
         }
         view.texts.insert(NAME_BOX.into(), self.name.shown(true));
-        // The flags and colours are the slot's in the port.
-        view.hide.push("PlyFlgsR".into());
+        // The row's template is drawn by `extras`, flag by flag.
+        view.hide.push("PFlagTmp".into());
         if let Some(note) = &self.note {
             view.texts.insert("SelSpecR".into(), note.clone());
         }
@@ -417,7 +605,11 @@ mod tests {
             s.click(CONFIRM),
             Some(Done::Choose {
                 choice: 0,
-                name: "Gamma Union".into()
+                name: "Gamma Union".into(),
+                banner: Banner {
+                    flag: Some(1),
+                    colour: Some(0),
+                },
             })
         );
         assert_eq!(s.click(BACK), Some(Done::Back));
@@ -435,5 +627,86 @@ mod tests {
         assert_eq!(s.key(Some(&Key::Enter)), None);
         s.click(CUSTOMIZE);
         assert!(s.content().texts["SelSpecR"].contains("not in the port"));
+    }
+
+    fn area(name: &str, at: [f32; 2], size: [f32; 2]) -> Area {
+        Area {
+            name: name.into(),
+            at,
+            size,
+            opens: None,
+            clickable: true,
+            label: String::new(),
+        }
+    }
+
+    #[test]
+    fn flags_scroll_and_pick_and_the_colour_menu_picks_a_colour() {
+        // The single-player row: 184 wide, four flags, arrows below.
+        let parts = [
+            area(FLAG_BOX, [500.0, 400.0], [184.0, 65.0]),
+            area(COLOUR_BUTTON, [700.0, 450.0], [65.0, 17.0]),
+            area(COLOUR_SWATCH, [701.0, 451.0], [47.0, 15.0]),
+        ];
+        let mut s = Screen::new(races(), 0, "Zed", false);
+        let flags = |s: &Screen| -> Vec<u8> {
+            s.extras(&parts)
+                .iter()
+                .filter_map(|e| match e {
+                    Extra::Flag { flag, .. } => Some(*flag),
+                    _ => None,
+                })
+                .collect()
+        };
+        assert_eq!(flags(&s), [1, 2, 3, 4]);
+        // The right arrow, then the third cell.
+        s.click_at(&parts, [680.0, 460.0]);
+        assert_eq!(flags(&s), [2, 3, 4, 5]);
+        s.click_at(&parts, [500.0 + 2.5 * 46.0, 420.0]);
+        assert_eq!(s.flag, 4);
+        // The track pages; the row never runs past the last flag.
+        for _ in 0..20 {
+            s.click_at(&parts, [650.0, 460.0]);
+        }
+        assert_eq!(flags(&s), [35, 36, 37, 38]);
+        s.click_at(&parts, [505.0, 460.0]);
+        assert_eq!(flags(&s)[0], 34);
+        // The colour button opens the menu, kept on the screen; a swatch
+        // (the second row's third) picks and closes it.
+        s.click_at(&parts, [710.0, 455.0]);
+        let at = s.menu.unwrap();
+        assert_eq!(at, [800.0 - COLOUR_MENU_SIZE[0], 467.0]);
+        let swatches = s
+            .extras(&parts)
+            .iter()
+            .filter(|e| matches!(e, Extra::Swatch { .. }))
+            .count();
+        assert_eq!(swatches, 1 + usize::from(COLOURS));
+        let p = [
+            at[0] + COLOUR_INSET + 2.5 * COLOUR_CELL,
+            at[1] + COLOUR_INSET + 1.5 * COLOUR_CELL,
+        ];
+        s.click_at(&parts, p);
+        assert_eq!((s.colour, s.menu), (10, None));
+        // A click off the menu only closes it.
+        s.click_at(&parts, [710.0, 455.0]);
+        s.click_at(&parts, [10.0, 10.0]);
+        assert_eq!((s.colour, s.menu), (10, None));
+        match s.key(Some(&Key::Enter)) {
+            Some(Done::Choose { banner, .. }) => {
+                assert_eq!((banner.flag, banner.colour), (Some(4), Some(10)));
+            }
+            other => panic!("{other:?}"),
+        }
+        // Reopened with the picks; the network screen has no colour.
+        let s = Screen::new(races(), 0, "Zed", true).with_banner(Banner {
+            flag: Some(38),
+            colour: Some(10),
+        });
+        assert_eq!(flags(&s), [35, 36, 37, 38]);
+        match s.done() {
+            Some(Done::Choose { banner, .. }) => assert_eq!(banner.colour, None),
+            other => panic!("{other:?}"),
+        }
     }
 }

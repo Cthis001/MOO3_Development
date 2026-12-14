@@ -37,8 +37,8 @@ pub use turn::{
 
 /// Wire format version; both ends must match. 2 added the events,
 /// victories and combat timer to the game settings; 3 each empire's flag
-/// and colour to the game start.
-pub const PROTOCOL: u16 = 3;
+/// and colour to the game start; 4 to the lobby's seats and choices.
+pub const PROTOCOL: u16 = 4;
 
 /// The original game's port, so existing firewall rules keep working.
 pub const DEFAULT_PORT: u16 = 25711;

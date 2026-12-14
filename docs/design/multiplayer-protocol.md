@@ -317,7 +317,7 @@ The first message on a new connection is
 |---|---|---|
 | `Hello` / `Welcome` / `Refused` | C→H / H→C | versions and hashes; assigned client id; reason |
 | `LobbyState` | H→all | settings, slots, who is ready |
-| `LobbyChoice` | C→H | empire, race, ready flag, empire name |
+| `LobbyChoice` | C→H | empire, race, ready flag, empire name, flag and colour (0 and 255 for none) |
 | `ChooseRace` | H→all | none: the host launched, choose a race (protocol 2) |
 | `StartGame` | H→all | game settings, seed, each empire's name, controller, start, race, flag and colour (0 and 255 leave them to the game), player address list |
 | `Commit` | C→H→all | turn, empire, SHA-256 hash |

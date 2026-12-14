@@ -62,6 +62,11 @@ pub fn set_palette(rows: &[[u8; 3]]) {
     let _ = PALETTE.set(v);
 }
 
+/// Player colour `i` from the install's palette, if it is loaded.
+pub fn player_colour(i: u8) -> Option<[f32; 4]> {
+    PALETTE.get()?.get(usize::from(i)).copied()
+}
+
 /// An empire's colour: its player colour from the palette, or without
 /// the install's palette one of a few stand-ins by slot.
 pub fn empire_color(state: &GameState, e: EmpireId) -> [f32; 4] {

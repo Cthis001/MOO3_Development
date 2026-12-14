@@ -36,8 +36,8 @@ use std::collections::HashMap;
 use std::process::ExitCode;
 use std::sync::Arc;
 
-use moo3_client::main_screen;
 use moo3_client::screen::{lay_out, transform, TextStyle, View};
+use moo3_client::{choose_race, main_screen};
 use moo3_client::{Assets, Camera, Image, Placed, Scene, Session};
 use moo3_core::EmpireId;
 use moo3_data::rules::galaxy::GalaxyMenu;
@@ -261,19 +261,23 @@ const DIFFICULTY: u8 = 2;
 /// A new game's empires: the player's (if any) first, then `computers`
 /// computer empires. The n-th empire plays the n-th race of `races` (the
 /// race choices on offer), or race n when none are given.
-fn new_game_empires(player: Option<(u8, &str)>, computers: u8, races: &[u8]) -> Vec<EmpireSetup> {
+fn new_game_empires(
+    player: Option<(u8, &str, moo3_sim::empire::Banner)>,
+    computers: u8,
+    races: &[u8],
+) -> Vec<EmpireSetup> {
     let race = |i: usize| match races.len() {
         0 => i as u8,
         n => races[i % n],
     };
     (0..=usize::from(computers))
         .map(|i| match player.filter(|_| i == 0) {
-            Some((race, name)) => EmpireSetup {
+            Some((race, name, banner)) => EmpireSetup {
                 name: name.to_owned(),
                 controller: Controller::Human,
                 start: Default::default(),
                 race,
-                banner: Default::default(),
+                banner,
             },
             None => EmpireSetup {
                 name: format!("Empire {}", i + 1),
@@ -423,7 +427,7 @@ fn menu_game(
     install_dir: Option<&str>,
     seed: u64,
     races: &moo3_client::choose_race::Races,
-    (choice, name): (u8, &str),
+    (choice, name, banner): (u8, &str, moo3_sim::empire::Banner),
     choices: &moo3_client::new_game::Choices,
 ) -> Result<(GameState, Option<moo3_core::EmpireId>, moo3_net::SaveGame), String> {
     let install = install_dir
@@ -440,7 +444,7 @@ fn menu_game(
     // Computer empires take each species' first race, then the next.
     let mut others: Vec<u8> = races.cards.iter().map(|c| c.choice).collect();
     others.sort_unstable();
-    let empires = new_game_empires(Some((choice, name)), choices.computers(), &others);
+    let empires = new_game_empires(Some((choice, name, banner)), choices.computers(), &others);
     let state = GameState::with_empires(seed, &config, &empires);
     // Slot 0 is the New Orions; the player's empire is slot 1.
     let player = state.empires.get(1).map(|e| e.id);
@@ -483,6 +487,8 @@ struct Hud {
     /// Fonts by file name, loaded when first used.
     fonts: HashMap<String, Option<ab_glyph::FontVec>>,
     flag: Option<Image>,
+    /// The flag and colour picked on CHOOSE PLAYER RACE.
+    banner: moo3_sim::empire::Banner,
     layout: Option<moo3_data::layout::Layout>,
     /// Whether `layout` is the main screen, filled with the game's numbers.
     main: bool,
@@ -787,6 +793,7 @@ impl Hud {
             front: None,
             front_act: None,
             race_list,
+            banner: Default::default(),
             credit_pages,
             quick_race: 0,
             game_choices: Default::default(),
@@ -838,7 +845,8 @@ impl Hud {
     /// The same, for a network game when `multiplayer`.
     fn open_race_screen_for(&mut self, choice: u8, name: &str, multiplayer: bool) {
         let races = self.race_list.clone();
-        let screen = moo3_client::choose_race::Screen::new(races, choice, name, multiplayer);
+        let screen = moo3_client::choose_race::Screen::new(races, choice, name, multiplayer)
+            .with_banner(self.banner);
         self.front = Some(Front::Race(screen));
     }
 
@@ -902,6 +910,11 @@ impl Hud {
             [window[0] / scale, window[1] / scale],
         )];
         let mut screen = lay_out(&layout, [0.0, 0.0], &view, &mut painter);
+        if let Some(Front::Race(s)) = &self.front {
+            let areas = moo3_client::screen::areas(&layout, [0.0, 0.0], &view);
+            let menu = self.all.get(&choose_race::COLOUR_MENU.to_ascii_lowercase());
+            screen.extend(race_extras(&mut painter, &s.extras(&areas), menu));
+        }
         if matches!(self.front, Some(Front::Credits(_))) {
             let areas = moo3_client::screen::areas(&layout, [0.0, 0.0], &view);
             for t in &self.credits_content().tables {
@@ -933,6 +946,10 @@ impl Hud {
             return;
         };
         let parts = areas(&layout, [0.0, 0.0], &view);
+        if let Some(Front::Race(s)) = &mut self.front {
+            self.front_act = s.click_at(&parts, q).map(FrontAct::Race);
+            return;
+        }
         if let Some(Front::NewGame(s)) = &mut self.front {
             self.front_act = s.click(&parts, q, right).map(FrontAct::NewGame);
             self.game_choices = s.choices.clone();
@@ -943,7 +960,7 @@ impl Hud {
         };
         self.front_act = match &mut self.front {
             Some(Front::Menu) => moo3_client::menu::click(&name).map(FrontAct::Menu),
-            Some(Front::Race(s)) => s.click(&name).map(FrontAct::Race),
+            Some(Front::Race(_)) => None,
             Some(Front::Credits(_)) => moo3_client::credits::click(&name).map(FrontAct::Credits),
             _ => None,
         };
@@ -2734,7 +2751,12 @@ impl App {
                 self.leave_lobby("Left the game.");
             }
             FrontAct::Race(Done::Back) => self.hud.front = Some(Front::Menu),
-            FrontAct::Race(Done::Choose { choice, name }) => {
+            FrontAct::Race(Done::Choose {
+                choice,
+                name,
+                banner,
+            }) => {
+                self.hud.banner = banner;
                 let hosting = self.hud.setup.as_ref().is_some_and(|s| s.hosting);
                 match &self.lobby {
                     // A network game's guest tells the host and waits; the
@@ -2744,6 +2766,7 @@ impl App {
                         l.order(LobbyOrder::Race {
                             choice,
                             name: name.clone(),
+                            banner,
                         });
                         if hosting {
                             self.hud.open_new_game(choice, &name);
@@ -2795,7 +2818,7 @@ impl App {
             self.host.install.as_deref(),
             self.host.seed,
             &self.hud.race_list,
-            (choice, name),
+            (choice, name, self.hud.banner),
             choices,
         );
         let (state, player, record) = match made {
@@ -3751,7 +3774,12 @@ fn main() -> ExitCode {
                 Some(FrontAct::Menu(moo3_client::menu::Choice::Credits)) => {
                     hud.front = Some(Front::Credits(std::time::Instant::now()));
                 }
-                Some(FrontAct::Race(moo3_client::choose_race::Done::Choose { choice, name })) => {
+                Some(FrontAct::Race(moo3_client::choose_race::Done::Choose {
+                    choice,
+                    name,
+                    banner,
+                })) => {
+                    hud.banner = banner;
                     hud.open_new_game(choice, &name);
                 }
                 Some(FrontAct::NewGame(moo3_client::new_game::Done::Start)) => {
@@ -3760,7 +3788,7 @@ fn main() -> ExitCode {
                             args.install.as_deref(),
                             args.seed,
                             &hud.race_list,
-                            (s.race.choice, &s.name),
+                            (s.race.choice, &s.name, hud.banner),
                             &s.choices,
                         );
                         match made {
@@ -3921,6 +3949,83 @@ fn clip(out: &mut [Placed], frame: [f32; 2]) {
 }
 
 /// A dark, opaque rect, behind parts the layouts leave see-through.
+/// One colour over `at`/`size`.
+fn solid(rgba: [u8; 4], at: [f32; 2], size: [f32; 2]) -> Placed {
+    let mut image = moo3_client::image::Image::new(1, 1);
+    image.rgba = rgba.to_vec();
+    Placed { image, at, size }
+}
+
+/// The flags, swatches and colour menu CHOOSE PLAYER RACE draws over its
+/// layout; `menu` is the colour menu's layout.
+fn race_extras(
+    painter: &mut InstallPainter,
+    extras: &[choose_race::Extra],
+    menu: Option<&moo3_data::layout::Layout>,
+) -> Vec<Placed> {
+    use choose_race::Extra;
+    let to_u8 = |c: [f32; 4]| c.map(|v| (v.clamp(0.0, 1.0) * 255.0).round() as u8);
+    let mut out = Vec::new();
+    for e in extras {
+        match e {
+            Extra::Flag {
+                flag,
+                at,
+                size,
+                picked,
+            } => {
+                if *picked {
+                    // The template's `c4white_semi` lights the one picked.
+                    out.push(solid([255, 255, 255, 80], *at, *size));
+                }
+                let name = format!("Graphics/Player Flags/pflag{flag:02}_cr.png");
+                if let Ok(image) = painter.assets.picture(&name) {
+                    let (w, h) = (image.width as f32, image.height as f32);
+                    let corner = [at[0] + (size[0] - w) / 2.0, at[1] + (size[1] - h) / 2.0];
+                    out.push(Placed::at(image, corner));
+                }
+            }
+            Extra::Menu { at } => {
+                if let Some(l) = menu {
+                    // Laid out with its back (`PColrMnu`) at `at`; the
+                    // swatches follow as extras.
+                    let parts = moo3_client::screen::areas(l, [0.0, 0.0], &View::default());
+                    let home = parts.first().map_or([0.0, 0.0], |a| a.at);
+                    let view = View {
+                        hide: vec!["Colors".into()],
+                        ..View::default()
+                    };
+                    out.extend(lay_out(
+                        l,
+                        [at[0] - home[0], at[1] - home[1]],
+                        &view,
+                        painter,
+                    ));
+                } else {
+                    out.push(dark_backing(*at, choose_race::COLOUR_MENU_SIZE));
+                }
+            }
+            Extra::Swatch {
+                colour,
+                at,
+                size,
+                picked,
+            } => {
+                let c = moo3_client::scene::player_colour(*colour).unwrap_or([0.5, 0.5, 0.5, 1.0]);
+                if *picked {
+                    out.push(solid(
+                        [255, 255, 255, 255],
+                        [at[0] - 2.0, at[1] - 2.0],
+                        [size[0] + 4.0, size[1] + 4.0],
+                    ));
+                }
+                out.push(solid(to_u8(c), *at, *size));
+            }
+        }
+    }
+    out
+}
+
 fn dark_backing(at: [f32; 2], size: [f32; 2]) -> Placed {
     let mut image = moo3_client::image::Image::new(1, 1);
     image.rgba = vec![8, 12, 28, 255];
@@ -3945,8 +4050,14 @@ mod tests {
         choices.lists = [2, 3, 3, 6, 0];
         choices.flags[3] = false;
         let choice = moo3_sim::empire::race_choice(3, 1);
-        let (mut state, me, record) =
-            menu_game(None, 9, &races, (choice, "Testers"), &choices).unwrap();
+        let (mut state, me, record) = menu_game(
+            None,
+            9,
+            &races,
+            (choice, "Testers", Default::default()),
+            &choices,
+        )
+        .unwrap();
         assert_eq!(
             state.empires.len(),
             18,
