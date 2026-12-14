@@ -109,6 +109,7 @@ pub fn host_game(
         ready: true,
         name: String::new(),
         banner: Default::default(),
+        picks: None,
     };
     let mut lobby = Lobby::new(settings, guests + 1);
     lobby.choose(moo3_net::lobby::HOST, "Host", &seat(0))?;
@@ -175,11 +176,13 @@ pub enum LobbyOrder {
     /// The host launches: everyone who has joined chooses a race. A
     /// saved game starts at once instead.
     Launch,
-    /// This machine's player chose race `choice` and named the empire.
+    /// This machine's player chose race `choice`, named the empire, and
+    /// confirmed these race picks (RACE PICKS), if any.
     Race {
         choice: u8,
         name: String,
         banner: moo3_sim::empire::Banner,
+        picks: Option<Vec<u32>>,
     },
     /// The host set up the game (START NEW GAME): it starts once every
     /// player has chosen a race. `computers` computer players take the
@@ -233,6 +236,7 @@ fn seat(i: usize) -> LobbyChoice {
         ready: true,
         name: String::new(),
         banner: Default::default(),
+        picks: None,
     }
 }
 
@@ -348,8 +352,16 @@ pub fn host_lobby(
                     choice,
                     name: empire,
                     banner,
+                    picks,
                 }) => {
-                    lobby.choose_race(moo3_net::lobby::HOST, choice, &empire, banner);
+                    let c = LobbyChoice {
+                        race: choice,
+                        name: empire,
+                        banner,
+                        picks,
+                        ..seat(0)
+                    };
+                    lobby.choose_race(moo3_net::lobby::HOST, &c);
                     chosen.insert(moo3_net::lobby::HOST);
                 }
                 Ok(LobbyOrder::Start {
@@ -439,7 +451,7 @@ pub fn host_lobby(
                 match conn.recv() {
                     Ok(Message::Chat { text, .. }) => lines.push(format!("{who}: {text}")),
                     Ok(Message::LobbyChoice(c)) if choosing => {
-                        if lobby.choose_race(*client, c.race, &c.name, c.banner) {
+                        if lobby.choose_race(*client, &c) {
                             chosen.insert(*client);
                             lines.push(format!("{who} chose a race."));
                         }
@@ -513,6 +525,7 @@ pub fn join_lobby(to: String, versions: Versions, name: String) -> LobbyTask {
                     choice,
                     name,
                     banner,
+                    picks,
                 }) => {
                     let sent = conn.send(&Message::LobbyChoice(LobbyChoice {
                         seat: None,
@@ -521,6 +534,7 @@ pub fn join_lobby(to: String, versions: Versions, name: String) -> LobbyTask {
                         ready: true,
                         name,
                         banner,
+                        picks,
                     }));
                     if let Err(e) = sent {
                         let _ = out.send(LobbyEvent::Failed(net(e)));
@@ -882,6 +896,7 @@ mod tests {
                 flag: Some(30),
                 colour: None,
             },
+            picks: None,
         });
         let mut later = settings_of(20);
         later.difficulty = 3;
@@ -893,10 +908,12 @@ mod tests {
         wait_for(&host, |e| {
             line(e) == Some("Waiting for the other players to choose their races.")
         });
+        // The guest customised its race.
         guest.order(LobbyOrder::Race {
             choice: 2,
             name: String::new(),
             banner: Default::default(),
+            picks: Some(vec![1, 2, 3]),
         });
         let LobbyEvent::Started(me) = wait_for(&host, |e| matches!(e, LobbyEvent::Started(_)))
         else {
@@ -919,6 +936,8 @@ mod tests {
             empires,
             [("Ann's Empire", 9), ("Bo", 2), ("AI 3", 4), ("AI 4", 5)]
         );
+        let picks: Vec<_> = me.start.empires.iter().map(|e| e.picks.clone()).collect();
+        assert_eq!(picks, [None, Some(vec![1, 2, 3]), None, None]);
         // The game plays on the connections the lobby made.
         let mut states = [build(&me.start), build(&them.start)];
         let mut turns = [
@@ -986,11 +1005,13 @@ mod tests {
             choice: 2,
             name: String::new(),
             banner: Default::default(),
+            picks: None,
         });
         host.order(LobbyOrder::Race {
             choice: 1,
             name: String::new(),
             banner: Default::default(),
+            picks: None,
         });
         host.order(LobbyOrder::Start {
             settings: settings_of(20),

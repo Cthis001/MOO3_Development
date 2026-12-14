@@ -2881,6 +2881,44 @@ impl App {
         ));
     }
 
+    /// The player chose race `choice` with these race picks (RACE
+    /// PICKS) or none: on to START NEW GAME, or in a network game, told to
+    /// the host.
+    fn race_chosen(
+        &mut self,
+        choice: u8,
+        name: String,
+        banner: moo3_sim::empire::Banner,
+        picks: Option<Vec<u32>>,
+    ) {
+        self.hud.race_picks = picks.clone().map(|p| (choice, p));
+        let hosting = self.hud.setup.as_ref().is_some_and(|s| s.hosting);
+        match &self.lobby {
+            // A network game's guest tells the host and waits; the host
+            // goes on to set the game up, as in the original (`0x4244c0`).
+            Some(l) => {
+                l.order(moo3_client::net::LobbyOrder::Race {
+                    choice,
+                    name: name.clone(),
+                    banner,
+                    picks,
+                });
+                if hosting {
+                    self.hud.open_new_game(choice, &name);
+                    if let Some(Front::NewGame(s)) = self.hud.front.take() {
+                        self.hud.front = Some(Front::NewGame(Box::new(s.networked())));
+                    }
+                } else {
+                    self.hud.front = None;
+                    if let Some(s) = &mut self.hud.setup {
+                        s.say("Waiting for the host to start the game.");
+                    }
+                }
+            }
+            None => self.hud.open_new_game(choice, &name),
+        }
+    }
+
     /// Carry out what the main menu or CHOOSE PLAYER RACE asked for.
     fn front_act(&mut self, act: FrontAct, event_loop: &ActiveEventLoop) {
         use moo3_client::choose_race::Done;
@@ -2946,14 +2984,16 @@ impl App {
             }
             FrontAct::RacePicks(moo3_client::race_picks::Done::Back) => {
                 if let Some(Front::RacePicks(s)) = self.hud.front.clone() {
-                    self.hud.open_race_screen(s.card.choice, &s.name.text);
+                    let networked = self.lobby.is_some();
+                    self.hud
+                        .open_race_screen_for(s.card.choice, &s.name.text, networked);
                 }
             }
             FrontAct::RacePicks(moo3_client::race_picks::Done::Confirm) => {
                 if let Some(Front::RacePicks(s)) = self.hud.front.clone() {
-                    let choice = s.card.choice;
-                    self.hud.race_picks = Some((choice, s.picks.clone()));
-                    self.hud.open_new_game(choice, s.name.text.trim());
+                    let name = s.name.text.trim().to_owned();
+                    let picks = Some(s.picks.clone());
+                    self.race_chosen(s.card.choice, name, self.hud.banner, picks);
                 }
             }
             FrontAct::Race(Done::Choose {
@@ -2963,32 +3003,7 @@ impl App {
             }) => {
                 self.hud.banner = banner;
                 // CHOOSE RACE takes the race as it is.
-                self.hud.race_picks = None;
-                let hosting = self.hud.setup.as_ref().is_some_and(|s| s.hosting);
-                match &self.lobby {
-                    // A network game's guest tells the host and waits; the
-                    // host goes on to set the game up, as in the original
-                    // (`0x4244c0`).
-                    Some(l) => {
-                        l.order(LobbyOrder::Race {
-                            choice,
-                            name: name.clone(),
-                            banner,
-                        });
-                        if hosting {
-                            self.hud.open_new_game(choice, &name);
-                            if let Some(Front::NewGame(s)) = self.hud.front.take() {
-                                self.hud.front = Some(Front::NewGame(Box::new(s.networked())));
-                            }
-                        } else {
-                            self.hud.front = None;
-                            if let Some(s) = &mut self.hud.setup {
-                                s.say("Waiting for the host to start the game.");
-                            }
-                        }
-                    }
-                    None => self.hud.open_new_game(choice, &name),
-                }
+                self.race_chosen(choice, name, banner, None);
             }
             FrontAct::NewGame(new_game::Done::Back) => self.hud.front = Some(Front::Menu),
             FrontAct::NewGame(new_game::Done::ChangeRace) => {

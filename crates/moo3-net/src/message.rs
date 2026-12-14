@@ -400,6 +400,7 @@ mod tests {
                         start: moo3_sim::StartPreference::Inner,
                         ready: true,
                         banner: Default::default(),
+                        picks: Some(vec![3, 1]),
                     },
                     crate::lobby::Slot {
                         seat: crate::lobby::Seat::Ai,
@@ -407,6 +408,7 @@ mod tests {
                         start: moo3_sim::StartPreference::Either,
                         ready: false,
                         banner: Default::default(),
+                        picks: None,
                     },
                 ],
             }),
@@ -417,6 +419,7 @@ mod tests {
                 ready: true,
                 name: "Testers".into(),
                 banner: Default::default(),
+                picks: Some(vec![0, 4]),
             }),
             Message::ChooseRace,
             Message::StartGame(crate::lobby::StartGame {
