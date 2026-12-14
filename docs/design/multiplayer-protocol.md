@@ -221,10 +221,20 @@ The original runs real-time tactical combat inside the turn, between
     that turn's `TurnOrders`, so every machine makes the change in the
     same turn. The client says in its chat panel who left; a guest whose
     host is gone keeps the game open to save or play on alone.
+  * Rejoining (client `net::Door`): the host keeps listening after the
+    start and keeps the game so far (start and turns). Between turns a
+    player who connects takes the first person's empire, by the start's
+    list, that has no seat, and gets the game as a `Resync` (as a resumed
+    game is sent), with their new client id in the list of people. They
+    rebuild it by playing the turns again. The next turn's orders start
+    with a system `SetController(Human)` for every seated empire the AI
+    plays (`turn::reseated`), so their empire is theirs again on every
+    machine. Anyone connecting when no empire is free is refused ("the
+    game is full"). Who rejoins is not checked: the first to connect gets
+    the empire.
   * Not yet: the AI writing a dropped empire's orders for the turn it
     dropped in (needs the AI, 5.x), drops by silence (`Liveness`, with
-    heartbeats while a player thinks), rejoining, and host migration in
-    the client.
+    heartbeats while a player thinks), and host migration in the client.
 
 ## Running a turn and the soak (4.10)
 

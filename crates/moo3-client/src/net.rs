@@ -34,6 +34,57 @@ pub struct Joined {
     pub turns: Vec<SavedTurn>,
     pub empire: u8,
     pub role: Role,
+    /// The host's way back in for players who drop.
+    pub door: Option<Box<Door>>,
+}
+
+/// How a player who dropped gets back into a game (plan 4.7): the host
+/// keeps listening, and the game so far, to send a returning player.
+pub struct Door {
+    listener: std::net::TcpListener,
+    host: Host,
+    record: SaveGame,
+}
+
+impl Door {
+    /// Let a returning player in, if one is at the door: they take the
+    /// first person's empire (by the start's list) that nobody plays and
+    /// get the game so far as a `Resync`, as a resumed game is sent. The
+    /// next turn gives them their empire back. Anyone else is told the
+    /// game is full.
+    fn admit(&mut self, seats: &mut Vec<moo3_net::turn::Seat>, me: u8) {
+        let Ok((stream, _)) = self.listener.accept() else {
+            return;
+        };
+        let conn = stream
+            .set_nonblocking(false)
+            .map_err(NetError::Io)
+            .and_then(|()| Connection::from_stream(stream))
+            .and_then(|conn| self.host.admit(conn));
+        let Ok((mut conn, client, _)) = conn else {
+            return;
+        };
+        let free = self
+            .record
+            .start
+            .people
+            .iter_mut()
+            .find(|p| p.1 != me && !seats.iter().any(|s| s.empire == p.1));
+        let Some(person) = free else {
+            let _ = conn.send(&Message::Refused {
+                reason: "the game is full".into(),
+            });
+            return;
+        };
+        person.0 = client;
+        let empire = person.1;
+        if conn
+            .send(&Message::Resync(Box::new(self.record.clone())))
+            .is_ok()
+        {
+            seats.push(moo3_net::turn::Seat::new(conn, empire));
+        }
+    }
 }
 
 fn net(e: NetError) -> String {
@@ -79,6 +130,7 @@ pub fn host_game(
         start,
         turns: Vec::new(),
         role: Role::Host(seats),
+        door: None,
     })
 }
 
@@ -94,6 +146,7 @@ pub fn join_game(mut conn: Connection, versions: &Versions, name: &str) -> Resul
                     start,
                     turns: Vec::new(),
                     role: Role::Guest(conn),
+                    door: None,
                 })
             }
             Message::LobbyState(_) | Message::Chat { .. } | Message::Heartbeat { .. } => {}
@@ -203,6 +256,7 @@ pub fn host_lobby(
         if let Err(e) = listener.set_nonblocking(true) {
             return fail(e.to_string());
         }
+        let (build, data) = (versions.build, versions.data);
         let mut host = Host::unlistening(versions);
         let seats = resume
             .as_ref()
@@ -263,10 +317,11 @@ pub fn host_lobby(
                             start: save.start,
                             turns: save.turns,
                             role: Role::Host(seats),
+                            door: None,
                         })
                     });
                     let _ = out.send(match started {
-                        Ok(j) => LobbyEvent::Started(j),
+                        Ok(j) => LobbyEvent::Started(with_door(j, listener, host, (build, data))),
                         Err(e) => LobbyEvent::Failed(e),
                     });
                     return;
@@ -326,10 +381,11 @@ pub fn host_lobby(
                             start,
                             turns: Vec::new(),
                             role: Role::Host(seats),
+                            door: None,
                         })
                     });
                 let _ = out.send(match started {
-                    Ok(j) => LobbyEvent::Started(j),
+                    Ok(j) => LobbyEvent::Started(with_door(j, listener, host, (build, data))),
                     Err(e) => LobbyEvent::Failed(e),
                 });
                 return;
@@ -472,6 +528,7 @@ pub fn join_lobby(to: String, versions: Versions, name: String) -> LobbyTask {
                         start,
                         turns: Vec::new(),
                         role: Role::Guest(conn),
+                        door: None,
                     }),
                     Err(e) => LobbyEvent::Failed(e),
                 },
@@ -481,6 +538,7 @@ pub fn join_lobby(to: String, versions: Versions, name: String) -> LobbyTask {
                         start: save.start,
                         turns: save.turns,
                         role: Role::Guest(conn),
+                        door: None,
                     }),
                     Err(e) => LobbyEvent::Failed(e),
                 },
@@ -505,6 +563,26 @@ pub fn join_lobby(to: String, versions: Versions, name: String) -> LobbyTask {
         }
     });
     LobbyTask { orders, events }
+}
+
+/// The host's game, with the door for players who drop to come back by.
+fn with_door(
+    mut joined: Joined,
+    listener: std::net::TcpListener,
+    host: Host,
+    (build, data): (moo3_net::Digest, moo3_net::Digest),
+) -> Joined {
+    joined.door = Some(Box::new(Door {
+        listener,
+        host,
+        record: SaveGame {
+            build,
+            data,
+            start: joined.start.clone(),
+            turns: joined.turns.clone(),
+        },
+    }));
+    joined
 }
 
 /// A saved game's start with its people's empires given to `clients`, in
@@ -558,7 +636,10 @@ pub struct NetTurns {
 impl NetTurns {
     /// Start the turn thread for `empire`'s seat, in the game `state`
     /// (whose treaties say who is an ally until the first turn is played).
-    pub fn spawn(role: Role, empire: u8, state: &GameState) -> NetTurns {
+    /// With a `door`, the host lets players who dropped back in between
+    /// turns.
+    pub fn spawn(role: Role, empire: u8, state: &GameState, door: Option<Box<Door>>) -> NetTurns {
+        let mut door = door;
         let (jobs, inbox) = channel::<Work>();
         let (outbox, done) = channel::<Turned>();
         let (ears, heard) = channel::<Heard>();
@@ -588,8 +669,11 @@ impl NetTurns {
                             let _ = ears.send(l);
                         }
                         let failed = result.is_err();
-                        if result.is_ok() {
+                        if let Ok(p) = &result {
                             last = state.clone();
+                            if let Some(d) = &mut door {
+                                d.record.record(&p.orders, p.report.hash.full);
+                            }
                         }
                         if outbox
                             .send(
@@ -619,6 +703,9 @@ impl NetTurns {
                         match read {
                             Ok(read) => lines = read,
                             Err(_) => listening = false,
+                        }
+                        if let (Role::Host(seats), Some(d)) = (&mut role, &mut door) {
+                            d.admit(seats, empire);
                         }
                         for l in lines {
                             let _ = ears.send(l);
@@ -690,7 +777,7 @@ impl NetTurns {
 mod tests {
     use super::*;
     use moo3_core::EmpireId;
-    use moo3_sim::{Command, GalaxyConfig, Issuer};
+    use moo3_sim::{Command, Controller, GalaxyConfig, Issuer};
 
     fn versions() -> Versions {
         Versions {
@@ -803,8 +890,8 @@ mod tests {
         // The game plays on the connections the lobby made.
         let mut states = [build(&me.start), build(&them.start)];
         let mut turns = [
-            NetTurns::spawn(me.role, me.empire, &states[0]),
-            NetTurns::spawn(them.role, them.empire, &states[1]),
+            NetTurns::spawn(me.role, me.empire, &states[0], me.door),
+            NetTurns::spawn(them.role, them.empire, &states[1], them.door),
         ];
         // Chat between turns, both ways.
         turns[1].say(Recipients::All, "hi".into());
@@ -843,6 +930,87 @@ mod tests {
         assert_eq!(states[0].state_hash(), states[1].state_hash());
     }
 
+    /// A player who drops comes back (plan 4.7): the host plays on with
+    /// their empire handed to the computer, lets them in again with the
+    /// game so far, and gives them their empire back the next turn.
+    #[test]
+    fn a_player_who_drops_can_rejoin() {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = listener.local_addr().unwrap().to_string();
+        let host = host_lobby(
+            listener,
+            versions(),
+            settings_of(20),
+            5,
+            "Ann".into(),
+            None,
+            None,
+        );
+        let guest = join_lobby(addr.clone(), versions(), "Bo".into());
+        wait_for(&host, |e| line(e) == Some("Bo joined."));
+        host.order(LobbyOrder::Launch);
+        wait_for(&guest, |e| matches!(e, LobbyEvent::ChooseRace));
+        guest.order(LobbyOrder::Race {
+            choice: 2,
+            name: String::new(),
+        });
+        host.order(LobbyOrder::Race {
+            choice: 1,
+            name: String::new(),
+        });
+        host.order(LobbyOrder::Start {
+            settings: settings_of(20),
+            computers: 0,
+            races: Vec::new(),
+        });
+        let started = |t: &LobbyTask| match wait_for(t, |e| matches!(e, LobbyEvent::Started(_))) {
+            LobbyEvent::Started(j) => j,
+            _ => unreachable!(),
+        };
+        let me = started(&host);
+        let them = started(&guest);
+        let (mine, theirs) = (me.empire, them.empire);
+        let empire =
+            |e: u8, s: &GameState| CommandBuffer::new(Issuer::Empire(EmpireId(e.into())), s.turn);
+        let mut state = build(&me.start);
+        let mut host_turns = NetTurns::spawn(me.role, mine, &state, me.door);
+        let mut guest_state = build(&them.start);
+        let mut guest_turns = NetTurns::spawn(them.role, theirs, &guest_state, them.door);
+        // One turn together.
+        host_turns.end_turn(state.clone(), empire(mine, &state));
+        guest_turns.end_turn(guest_state.clone(), empire(theirs, &guest_state));
+        state = host_turns.wait().unwrap().unwrap().0;
+        guest_state = guest_turns.wait().unwrap().unwrap().0;
+        assert_eq!(state.state_hash(), guest_state.state_hash());
+        // The guest's machine goes; the host plays a turn alone.
+        drop(guest_turns);
+        thread::sleep(std::time::Duration::from_millis(200));
+        host_turns.end_turn(state.clone(), empire(mine, &state));
+        state = host_turns.wait().unwrap().unwrap().0;
+        let control = |s: &GameState| s.empire(EmpireId(theirs.into())).unwrap().controller;
+        assert_eq!(control(&state), Controller::Ai);
+        // They come back and get the game so far.
+        let back = join_lobby(addr, versions(), "Bo".into());
+        let again = started(&back);
+        assert_eq!((again.empire, again.turns.len()), (theirs, 2));
+        let mut guest_state = build(&again.start);
+        for t in &again.turns {
+            guest_state.advance(&t.orders);
+        }
+        assert_eq!(guest_state.state_hash(), state.state_hash());
+        let mut guest_turns = NetTurns::spawn(again.role, theirs, &guest_state, again.door);
+        host_turns.end_turn(state.clone(), empire(mine, &state));
+        guest_turns.end_turn(guest_state.clone(), empire(theirs, &guest_state));
+        state = host_turns.wait().unwrap().unwrap().0;
+        guest_state = guest_turns.wait().unwrap().unwrap().0;
+        assert_eq!(state.state_hash(), guest_state.state_hash());
+        assert_eq!(
+            control(&state),
+            Controller::Human,
+            "their empire is theirs again"
+        );
+    }
+
     #[test]
     fn two_players_play_turns_over_the_wire() {
         let mut host = Host::bind("127.0.0.1:0", versions()).unwrap();
@@ -873,8 +1041,8 @@ mod tests {
         let mut states = [build(&me.start), build(&them.start)];
         let mut record = SaveGame::new([0; 32], [0; 32], me.start.clone());
         let mut turns = [
-            NetTurns::spawn(me.role, me.empire, &states[0]),
-            NetTurns::spawn(them.role, them.empire, &states[1]),
+            NetTurns::spawn(me.role, me.empire, &states[0], me.door),
+            NetTurns::spawn(them.role, them.empire, &states[1], them.door),
         ];
         for t in 0..2 {
             for (i, (turns, state)) in turns.iter_mut().zip(&states).enumerate() {

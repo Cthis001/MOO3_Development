@@ -352,7 +352,7 @@ fn network_game(
         "the game starts: you play {}",
         state.empire(me).map_or("?", |e| e.name.as_str())
     );
-    let turns = net::NetTurns::spawn(joined.role, joined.empire, &state);
+    let turns = net::NetTurns::spawn(joined.role, joined.empire, &state, joined.door);
     Ok((state, me, turns, record))
 }
 
@@ -3011,6 +3011,7 @@ impl App {
                                 joined.role,
                                 joined.empire,
                                 &state,
+                                joined.door,
                             ));
                             self.session = Session::new(state, Some(me));
                             self.session.record = Some(record);
@@ -3180,12 +3181,18 @@ impl App {
                 self.session.recorded(&orders, &report);
                 // A player who left: the computer plays their empire now.
                 let left = moo3_client::chat::left(&before, &self.session.state);
-                if !left.is_empty() {
-                    for name in left {
-                        self.hud.chat.note(&format!(
-                            "{name} has left the game; the computer plays that empire now."
-                        ));
-                    }
+                let back = moo3_client::chat::rejoined(&before, &self.session.state);
+                for name in &left {
+                    self.hud.chat.note(&format!(
+                        "{name} has left the game; the computer plays that empire now."
+                    ));
+                }
+                for name in &back {
+                    self.hud
+                        .chat
+                        .note(&format!("{name} has rejoined the game."));
+                }
+                if !left.is_empty() || !back.is_empty() {
                     self.hud.chat.open = true;
                 }
                 self.hud.waiting = false;
