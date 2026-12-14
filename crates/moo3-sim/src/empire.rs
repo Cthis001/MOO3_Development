@@ -193,6 +193,9 @@ pub struct Empire {
     /// (`tAIEmpire` `+0x40`, handed to research by `0x620180`), read and
     /// cleared on the ministry's next turn.
     pub research_requests: Vec<crate::research_requests::ResearchRequest>,
+    /// What its research ministry settled on this turn (order 19; empire
+    /// `+0x350`, `+0x358`; slot 211). The spies' recruiting reads the tag.
+    pub research_goal: crate::research_requests::Goal,
     /// The budget tab's four spending sliders (empire `+0xe0 + 4n`, order
     /// 60), in thousandths of what the empire can spend: [`GRANTS`],
     /// [`MILITARY_GRANTS`], [`ADDITIONAL_RESEARCH`] and [`UNREST`]. They
@@ -393,6 +396,7 @@ impl Empire {
             smackdown: None,
             smackdowns: 0,
             research_requests: Vec::new(),
+            research_goal: Default::default(),
             budget_shares: START_SHARES,
             budget_items: [0; BUDGET_ITEMS],
             maintenance: 0,
@@ -469,6 +473,11 @@ impl StableHash for Empire {
             h.u8(0x52);
             h.bytes(&r.tag.0);
             h.i64(r.weight);
+        }
+        if self.research_goal != Default::default() {
+            h.u8(0x47);
+            h.bytes(&self.research_goal.tag.map_or([0u8; 8], |t| t.0));
+            h.i64(i64::from(self.research_goal.weight));
         }
         for s in self.budget_shares {
             h.u32(u32::from(s));

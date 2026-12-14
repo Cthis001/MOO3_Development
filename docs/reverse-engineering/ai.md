@@ -174,19 +174,13 @@ research index) and the research object (`[0x9d9148 + 0x40]`).
 1. The first time, `0x6552c0` builds the shared slider curves (seven
    tables of 100 entries, two of them random on the AI stream).
 2. Lists of technologies by state (`0x55bfe0`, `0x55be80`, `0x55bc50`).
-3. **A goal.** `0x656070` puts each of the ministry's plan entries (`+0x14`
-   entries of `0x18` bytes at `+0x18`) in a lottery (`0x4201c0`, weight
-   squared) with weight `entry +0x10` plus the job's leader's bonus minus
-   its political unit's value, and three more tickets (`0x655650`): the
-   deepest and the shallowest of the projects shown, by how far their
-   fields lag, and one to keep the last goal. A draw (`0x420760` on the
-   AI stream) picks the goal; with no requests only the three extra
-   tickets exist, none of them is a goal, and the draw only uses up a
-   number from the AI stream. A new goal (`0x6588c0`) that no shown
-   project serves leads to `0x656390`: the projects that would lead to it
-   (`0x656620` scores them by `AchievetPoliticalUnit` and their weapon,
-   missile and ground unit stats), and the one whose fields lag least is
-   started (`0x6574c0`, "TechStartProject").
+3. **A goal.** `0x656070` puts each request (`+0x14` entries of `0x18`
+   bytes at `+0x18`) in a lottery (`0x4201c0`, weight squared) with up to
+   four tickets that stand for nothing (`0x655650`), and draws one
+   (`0x420760` on the AI stream). A request that wins and that no
+   project under way serves either becomes the goal's tag or picks a
+   shown project to lean the sliders toward (`0x6588c0`, `0x656390`). See
+   "The research goal" below.
 4. **Sliders** (`0x6577a0`, pass 59): split this turn's points with the
    current sliders (`0x55c930(empire, 0, 0, 0, points, 0)`, ported) and
    copy every open field's and school's slider. Each school's even share
@@ -1517,15 +1511,17 @@ changes what they like; their orders come after.
 
 The port: `moo3_sim::ai::advisers`, run for each person when a turn
 opens (and once when the game is made), in the order research,
-governors, finance, ships. Not ported: the military's turn-1 step for a
-person (`0x6383b0`) and the option at `+0x48`.
+governors, finance, ships. The military's turn-1 step (`0x6383b0`, the
+starting task forces) is done for every empire when the game is made
+([`ships-and-task-forces.md`](ships-and-task-forces.md)). Not ported: the
+option at `+0x48`.
 
 ## Research requests from space battles (pass 155)
 
 The research goal lottery (step 3 of the research ministry, above) draws
 from the requests other parts of the game file with research. The only
-source found is the space combat results (`tCombatResultsForPlayer`). A
-computer empire with no battles never has a goal.
+source found is the space combat results (`tCombatResultsForPlayer`). An
+empire with no battles never has a goal.
 
 **The stats** (`0x46d990`, for one empire). Over the technologies the
 empire knows (its record's state 3), take the best value of each of four
@@ -1581,8 +1577,130 @@ nothing calling it was found.
 after the space battles). Each empire's `research_requests` are cleared,
 then filled from the turn's battles. A port battle has one empire a side,
 and each empire's stats come from the parts catalog of the technologies it
-has finished. Next turn's AI reads them. The goal lottery that uses them is
-not ported yet.
+has finished. Next turn's AI reads them in its goal lottery (the next
+section).
+
+## The research goal (pass 156)
+
+Step 3 of the research ministry, in full.
+
+**The lists.** Three lists are made first:
+
+* the projects **under way**: technologies at state 2 whose project is
+  not complete and is funded at level 2 or more (`0x55bfe0(empire, 5, 2,
+  1)`);
+* the **slow** projects: the same, funded below level 2 (`0x55bfe0(…,
+  0)`). A computer empire funds every project in full, so it has none;
+* the technologies the empire knows (its record's `+0x30`).
+
+`0x654ca0` also notes the funding level of each project under way in a
+shared map. Only the project start reads it, and that never runs (below).
+
+**The tickets** (`0x656070`, `0x655650`). Every request is a ticket. Its
+weight is the request's own (`+0x10`), plus a bonus from the leader of
+the job that filed it, minus a distance:
+
+* The bonus (`0x68f310`, the leader's slot 21) goes by the job's kind,
+  which `0x6901b0` reads back out of the job's id: the first band of
+  `0x929748` (`45 44 36 24 8 1`) at or under the kind picks from
+  `0x9291a0` (`5 5 3 2 1 0`). The requests come from the military's own
+  job (kind `0x25`, slot `0x2c0(0)`), so the bonus is 3. The military
+  gives that job a leader on its first turn (`tAIMilitary` slot 1, order
+  83), before any battle. A job with no leader gives 0.
+* The distance is from the empire's seat (`+0x1c`, a planet) to the seat
+  of the job's owner. The owner is the empire, so it is 0. With no seat
+  the ministry's `+0x34` stands instead, which is 1.
+
+With `n` requests, `avg` is their average weight and `range` the heaviest
+less the lightest; with none, `avg` is 10 and `range` 100. Four more
+tickets follow. None of them stands for anything: a draw of one only sets
+the weight.
+
+| Ticket | Weight |
+|---|---|
+| `n` | `2 x range / 10 + avg` (the 2 is 7 less `0x658b10`, which always returns 5) |
+| `n + 1` | `avg / 2`, plus `range` or `avg` (below) |
+| `n + 2` | `avg / 2`, plus `avg` or `range` (below) |
+| `n + 3` | twice the heaviest request; `avg / 2` for an empire that knows nothing |
+
+Tickets `n + 1` and `n + 2` come from the slow projects. For each, over
+the fields the empire has, the levels it holds less the levels needed are
+added up and divided by the number of requirements: its lead. Four
+projects are kept: the one with the greatest lead (above 0) and the one
+with the least, and the ones that need the lowest and the highest level
+of any field.
+
+* Ticket `n + 1` exists when the greatest lead or the lowest need was
+  found. An even draw between the two (a list of its own, on the AI
+  stream) picks one: the greatest lead gives `range`, the lowest need
+  `avg`.
+* Ticket `n + 2` likewise, between the least lead (`avg`) and the highest
+  need (`range`).
+
+The picked projects are stored at `+0x88` and `+0x90`, and nothing reads
+them. The arithmetic is unsigned 32-bit. A ticket weighing 0 is not added
+(`0x4201c0` returns at once), which is what happens to ticket `n + 3` with
+no requests: the heaviest of none is the lowest number there is, and twice
+that wraps to 0.
+
+**The draw** (`0x420760`, on the AI stream): by weight squared, leaving
+out tickets under a fifth of the average square (the list's `"0.2"`). The
+drawn ticket's weight goes to `+0x80` (`0x4204f0`).
+
+**A winning request.** When the ticket is a request:
+
+1. If a project under way has a value for the request's tag that is worth
+   more than 0 (`0x6588c0`; the worth is `0x418ab0`, the governor's, see
+   [`planet-governor.md`](planet-governor.md)), the stat is being served.
+   Nothing more happens.
+2. Otherwise the projects only shown (state 1, `0x55be80(empire, 5, 1)`)
+   are scored (`0x656620`): the worth of the technology's value for the
+   tag, plus 10 when the technology has one and is an ` Achieve` one.
+   Those above 0 are candidates.
+3. With no candidate, the tag becomes the goal (`+0x78`).
+4. With candidates, each is rated by how many levels its fields are
+   short: five times the shortfall in fields only seen, plus the
+   shortfall in open fields. The lowest rating wins (the first on a tie),
+   among those with any shortfall in open fields, and becomes the goal
+   project (`+0x98`). There is no tag then.
+
+`0x656620` also adds a second term: when the technology has a `WeapInfo`,
+`MislInfo`, `GrndInfo`, `GdALInfo`, `GdAMInfo`, `GdShInfo` or `GdWpInfo`
+value, the row it names in the weapon, missile or ground tables is read
+at the column the tag names (`0x5a73c0`, `0x58d400`). No technology in the
+shipped data has any of those values, so the term is always 0.
+
+**Not a start.** `0x656390` picks the goal project and then returns 0
+whatever it found, so the caller never reaches the project start
+(`0x6574c0`, "TechStartProject"). The goal project only leans the sliders
+([bug 29](../original-bugs.md)).
+
+**The sliders.** Before the nudges, each field the goal project is short
+of (its level under the level the empire's copy of the requirement asks)
+is moved up by 10, and its school by 10, both within their usual bounds
+(`0x658040` finds the school of an open field; `0x658130`, `0x6582c0`).
+
+**The order.** Order 19 goes out every turn with the tag (zero for none)
+and the weight (`0x6562e0`), to the empire. It stores them at `+0x350`
+and `+0x358` (`0x674c30`), and empire slot 211 (`0x67dc30`) returns them.
+Two things read them:
+
+* the spies' recruiting (`0x68c962`): the circle roll is 1 to 10 for an
+  empire with a tag, 1 to 8 without ([`spies.md`](spies.md));
+* what a technology is worth to an empire in diplomacy (`0x5b9cb0`): one
+  with a value for the taker's tag gains `value x weight / 10`. Not
+  ported: it waits for technology exchanges and gifts.
+
+**In the port.** `research_requests::draw` is the lottery and
+`research_requests::plan` what follows it; `ai::research` runs them
+before its sliders, pushes the goal project's fields
+(`research_requests::short_fields`) and sends the new
+`SetResearchGoal` order last. The empire keeps it as `research_goal`,
+hashed once it is set. `spies::budget` takes whether there is a tag.
+Every field is open in the shipped data, so only the open fields'
+shortfall is counted. With real data, eight games of one computer empire
+given a request of weight 1000 for each stat in turn ended with a tag 6
+times in 32, and the weight was always 1003 or 2006.
 
 ## Antaran expeditions (pass 147)
 

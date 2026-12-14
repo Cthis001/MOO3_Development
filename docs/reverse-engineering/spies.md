@@ -75,8 +75,9 @@ each budget item out of the treasury (`0x6200c0` reads item `n` at empire
    (computed by empire slot 352, `0x6745a0`, from the economy; not ported,
    read as 1), rounded up (`0x6ccc50`).
 2. What is left of the budget (budget less upkeep) trains recruits: a
-   circle of 1 to 8 (1 to 10 when empire slot 211 finds something; not
-   identified), capped at 6; its cost is the training cost times
+   circle of 1 to 8 (1 to 10 when empire slot 211 gives a tag: the
+   research ministry's goal, see [`ai.md`](ai.md), "The research goal"),
+   capped at 6; its cost is the training cost times
    `SpyCost` (`0x6cda80`). While it fits, the recruit joins the line if
    there is room (`MaxSpiesPerBurner` plus `SpyTotal`, `0x6ce6c0`) and
    the treasury pays for it; either way what is left goes down by the

@@ -3,11 +3,15 @@
 //! space battles"). After a battle each side's best known combat stats
 //! are set against each empire on the other side; where that empire lags,
 //! its research ministry is asked to raise the stat, harder the further
-//! behind it is. The ministry reads the requests on its next turn.
+//! behind it is. The ministry reads the requests on its next turn: a
+//! lottery ([`draw`]) between them and a few tickets that stand for
+//! nothing settles its goal for the turn ([`plan`]).
 
 use crate::designer::Catalog;
 use crate::modifiers::Tag;
-use moo3_core::Fixed;
+use crate::projects::{self, state};
+use crate::research::{Research, ResearchRules};
+use moo3_core::{Fixed, GameRng};
 use moo3_data::ships::Item;
 
 /// One request to an empire's research ministry (`0x18` bytes: the stat's
@@ -96,6 +100,334 @@ pub fn requests(best: [Fixed; 4], theirs: [Fixed; 4]) -> Vec<ResearchRequest> {
     out
 }
 
+/// What the research ministry settled on this turn (order 19; empire
+/// `+0x350` the tag, `+0x358` the weight; empire slot 211 reads them).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct Goal {
+    /// The stat no project of the empire's serves yet, when a request won
+    /// the lottery and nothing shown or under way raises it.
+    pub tag: Option<Tag>,
+    /// The winning ticket's weight, whichever ticket won.
+    pub weight: i32,
+}
+
+/// What a request gains from the leader of the job that files it
+/// (`0x68f310`): the military's own job (kind `0x25`) is in the third
+/// band of `0x929748` (`45 44 36 24 8 1`), which `0x9291a0` (`5 5 3 2 1
+/// 0`) turns into 3. The military fills the job on its first turn, before
+/// any battle.
+pub const REQUESTER_BONUS: i64 = 3;
+
+/// An available project funded below level 2, as the lottery sees it
+/// (`0x655650`).
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct SlowProject {
+    /// How many field levels it needs, the fields the empire lacks too.
+    pub requirements: u32,
+    /// For each field the empire has: its level and the level needed.
+    pub fields: Vec<(u8, u8)>,
+}
+
+/// The ticket the lottery drew: below the number of requests it is that
+/// request, anything else stands for nothing.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Drawn {
+    pub ticket: usize,
+    pub weight: i32,
+}
+
+/// Half of `v`, toward 0 (`0x655eb0`'s shift).
+fn half(v: u32) -> u32 {
+    ((v as i32) / 2) as u32
+}
+
+/// The research goal lottery (`0x656070`, `0x655650`). Every request is a
+/// ticket weighing its own weight plus `bonus` (the requester's leader,
+/// less 1 for an empire with no capital). With `n` requests, their
+/// average weight `avg` and the spread `range` between the heaviest and
+/// the lightest (10 and 100 with none), four more tickets follow:
+///
+/// * `n`: `range / 5 + avg`;
+/// * `n + 1`, when any `slow` project has a field to compare: one even
+///   draw between the project whose fields are furthest ahead of what it
+///   needs and the one that needs the lowest level; `range` for the first
+///   (when there is such a lead), else `avg`, plus half of `avg`;
+/// * `n + 2`, likewise between the project with the least lead and the
+///   one that needs the highest level: `avg` for the first, `range` for
+///   the second, plus half of `avg`;
+/// * `n + 3`: twice the heaviest request, or half of `avg` for an empire
+///   that knows no technology.
+///
+/// A ticket weighing 0 is left out; the rest are drawn by their weights
+/// squared ([`crate::ground::weighted_pick`], floor 0.2). All of the
+/// arithmetic is the original's unsigned 32-bit.
+pub fn draw(
+    requests: &[ResearchRequest],
+    bonus: i64,
+    slow: &[SlowProject],
+    knows_any: bool,
+    rng: &mut GameRng,
+) -> Drawn {
+    let floor = Fixed::from_ratio(1, 5).unwrap_or(Fixed::ZERO);
+    let n = requests.len();
+    let mut tickets: Vec<(usize, i64)> = Vec::new();
+    let add = |tickets: &mut Vec<(usize, i64)>, id: usize, w: u32| {
+        if w != 0 {
+            tickets.push((id, i64::from(w as i32)));
+        }
+    };
+    let (mut sum, mut least, mut most) = (0u32, i32::MAX, i32::MIN);
+    for (i, r) in requests.iter().enumerate() {
+        let w = (r.weight + bonus) as i32;
+        add(&mut tickets, i, w as u32);
+        sum = sum.wrapping_add(w as u32);
+        least = least.min(w);
+        most = most.max(w);
+    }
+    let (avg, range) = if n == 0 {
+        (10u32, 100u32)
+    } else {
+        (sum / n as u32, most.wrapping_sub(least) as u32)
+    };
+    add(
+        &mut tickets,
+        n,
+        (range.wrapping_mul(2) / 10).wrapping_add(avg),
+    );
+
+    // The slow projects: whose fields lead what they need by most and by
+    // least on average, and which need the lowest and the highest level.
+    let (mut lead_most, mut lead_least) = (0u32, u32::MAX);
+    let (mut need_low, mut need_high) = (u32::MAX, 0u32);
+    let (mut deep, mut shallow, mut low, mut high) = (false, false, false, false);
+    for p in slow.iter().filter(|p| p.requirements != 0) {
+        let mut lead = 0u32;
+        for &(level, need) in &p.fields {
+            let need = u32::from(need);
+            lead = lead.wrapping_add((i32::from(level as i8) as u32).wrapping_sub(need));
+            if need < need_low {
+                need_low = need;
+                low = true;
+            }
+            if need_high < need {
+                need_high = need;
+                high = true;
+            }
+        }
+        let lead = lead / p.requirements;
+        if lead < lead_least {
+            lead_least = lead;
+            shallow = true;
+        }
+        if lead_most < lead {
+            lead_most = lead;
+            deep = true;
+        }
+    }
+    let pair = |a: bool, b: bool, rng: &mut GameRng| -> Option<u8> {
+        let mut two: Vec<(u8, i64)> = Vec::new();
+        if a {
+            two.push((0, 1));
+        }
+        if b {
+            two.push((1, 1));
+        }
+        if two.is_empty() {
+            return None;
+        }
+        Some(crate::ground::weighted_pick(&two, floor, rng).unwrap_or(0))
+    };
+    if let Some(side) = pair(deep, low, rng) {
+        let w = if side == 0 && lead_most != 0 {
+            lead_most.wrapping_mul(range) / lead_most
+        } else {
+            avg
+        };
+        add(&mut tickets, n + 1, w.wrapping_add(half(avg)));
+    }
+    if let Some(side) = pair(shallow, high, rng) {
+        let w = if side != 0 && need_high != 0 {
+            range.wrapping_mul(need_high) / need_high
+        } else {
+            avg
+        };
+        add(&mut tickets, n + 2, w.wrapping_add(half(avg)));
+    }
+    let last = if knows_any {
+        // With no request the heaviest is still the lowest number there
+        // is, and twice that wraps to 0.
+        (most as u32).wrapping_shl(1)
+    } else {
+        half(avg)
+    };
+    add(&mut tickets, n + 3, last);
+
+    let ticket = crate::ground::weighted_pick(&tickets, floor, rng).unwrap_or(0);
+    let weight = tickets
+        .iter()
+        .filter(|t| t.0 == ticket)
+        .fold(0i32, |a, t| a.wrapping_add(t.1 as i32));
+    Drawn { ticket, weight }
+}
+
+/// What a technology's own value for `tag` is worth (the first one;
+/// `0x418ab0`), 0 when it has none.
+fn worth(rules: &ResearchRules, app: usize, tag: Tag) -> Fixed {
+    rules.applications[app]
+        .values
+        .iter()
+        .find(|v| v.tag == tag)
+        .map_or(Fixed::ZERO, |v| {
+            crate::governor::value_worth(rules.scales.get(&tag).copied(), v)
+        })
+}
+
+/// The fields `app` still needs levels of, in the order it lists them
+/// (the empire's own copy, so its own first level), each with how many.
+pub fn short_fields(rules: &ResearchRules, research: &Research, app: usize) -> Vec<(usize, u8)> {
+    let Some(a) = research.apps.get(app) else {
+        return Vec::new();
+    };
+    rules.applications[app]
+        .requires
+        .iter()
+        .enumerate()
+        .filter_map(|(k, r)| {
+            let f = r
+                .field
+                .filter(|&f| !r.antaran && f < research.fields.len())?;
+            let need = if k == 0 { a.first_level } else { r.level };
+            let level = research.fields[f].level;
+            (level < need).then(|| (f, need - level))
+        })
+        .collect()
+}
+
+/// The ministry's goal for the turn and the project it leans its sliders
+/// toward (`tAIResearch` slot 10, `0x654ee0`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct Plan {
+    pub goal: Goal,
+    /// Index into [`ResearchRules::applications`].
+    pub project: Option<usize>,
+}
+
+/// Settle the research goal: draw the lottery, and when a request wins,
+/// see what serves its stat.
+///
+/// * A project under way (available, funded at level 2 or more) whose
+///   technology has a value for the stat worth more than 0 serves it
+///   already (`0x6588c0`): nothing more.
+/// * Else the projects only shown are scored (`0x656620`): the worth of
+///   the technology's value for the stat, plus 10 for an `Achieve`
+///   technology that has one. With none above 0 the stat becomes the
+///   goal's tag. Otherwise the one whose fields are short by the fewest
+///   levels (the first of them) is the project the sliders lean toward,
+///   and there is no tag (`0x656390`).
+///
+/// The weight is the drawn ticket's either way.
+pub fn plan(
+    rules: &ResearchRules,
+    research: &Research,
+    requests: &[ResearchRequest],
+    has_capital: bool,
+    rng: &mut GameRng,
+) -> Plan {
+    let apps = research.apps.len().min(rules.applications.len());
+    let project_of = |app: usize| {
+        research.apps[app]
+            .project
+            .filter(|p| p.state != state::COMPLETE)
+    };
+    let need = |app: usize, k: usize| -> u8 {
+        if k == 0 {
+            research.apps[app].first_level
+        } else {
+            rules.applications[app].requires[k].level
+        }
+    };
+    let field_of = |app: usize, k: usize| -> Option<usize> {
+        let r = &rules.applications[app].requires[k];
+        r.field.filter(|&f| !r.antaran && f < research.fields.len())
+    };
+    let mut slow = Vec::new();
+    let mut under_way = Vec::new();
+    let mut shown = Vec::new();
+    for app in 0..apps {
+        let Some(p) = project_of(app) else {
+            continue;
+        };
+        match projects::status(rules, research, app) {
+            state::AVAILABLE if p.funding >= 2 => under_way.push(app),
+            state::AVAILABLE => {
+                let reqs = &rules.applications[app].requires;
+                slow.push(SlowProject {
+                    requirements: reqs.len() as u32,
+                    fields: (0..reqs.len())
+                        .filter_map(|k| {
+                            field_of(app, k).map(|f| (research.fields[f].level, need(app, k)))
+                        })
+                        .collect(),
+                });
+            }
+            state::VISIBLE => shown.push(app),
+            _ => {}
+        }
+    }
+    let knows_any = research
+        .apps
+        .iter()
+        .any(|a| a.project.is_some_and(|p| p.state == state::COMPLETE));
+    let bonus = REQUESTER_BONUS - i64::from(!has_capital);
+    let drawn = draw(requests, bonus, &slow, knows_any, rng);
+    let mut plan = Plan {
+        goal: Goal {
+            tag: None,
+            weight: drawn.weight,
+        },
+        project: None,
+    };
+    let Some(request) = requests.get(drawn.ticket) else {
+        return plan;
+    };
+    let tag = request.tag;
+    if under_way
+        .iter()
+        .any(|&app| worth(rules, app, tag) > Fixed::ZERO)
+    {
+        return plan;
+    }
+    let has = |app: usize| rules.applications[app].values.iter().any(|v| v.tag == tag);
+    let candidates: Vec<usize> = shown
+        .into_iter()
+        .filter(|&app| {
+            let mut score = worth(rules, app, tag);
+            if has(app) && rules.applications[app].class.trim() == "Achieve" {
+                score += Fixed::from_int(10);
+            }
+            score > Fixed::ZERO
+        })
+        .collect();
+    if candidates.is_empty() {
+        plan.goal.tag = Some(tag);
+        return plan;
+    }
+    // Every field is open in the shipped data, so only the open fields'
+    // shortfall counts (a field merely seen would count five times).
+    let mut best = u32::MAX;
+    for app in candidates {
+        let short: u32 = short_fields(rules, research, app)
+            .iter()
+            .map(|&(_, d)| u32::from(d))
+            .sum();
+        if short != 0 && short < best {
+            best = short;
+            plan.project = Some(app);
+        }
+    }
+    plan
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -142,5 +474,232 @@ mod tests {
                 weight: 1000
             }]
         );
+    }
+
+    #[test]
+    fn with_no_request_the_lottery_draws_nothing() {
+        // One ticket of 100 / 5 + 10; twice the heaviest of none wraps
+        // to 0 and is left out.
+        for seed in 0..20 {
+            let mut rng = GameRng::new(seed);
+            let d = draw(&[], REQUESTER_BONUS, &[], true, &mut rng);
+            assert_eq!(
+                d,
+                Drawn {
+                    ticket: 0,
+                    weight: 30
+                }
+            );
+        }
+    }
+
+    #[test]
+    fn requests_share_the_lottery_with_tickets_for_nothing() {
+        let requests = [
+            ResearchRequest {
+                tag: Tag::new("ArmorVal"),
+                weight: 1000,
+            },
+            ResearchRequest {
+                tag: Tag::new("NearDamg"),
+                weight: 300,
+            },
+        ];
+        // 1003 and 303: average 653, spread 700.
+        let mut seen = std::collections::BTreeSet::new();
+        for seed in 0..300 {
+            let mut rng = GameRng::new(seed);
+            let d = draw(&requests, REQUESTER_BONUS, &[], true, &mut rng);
+            let want = match d.ticket {
+                0 => 1003,
+                1 => 303,
+                2 => 140 + 653,
+                5 => 2006,
+                t => panic!("ticket {t}"),
+            };
+            assert_eq!(d.weight, want);
+            seen.insert(d.ticket);
+        }
+        // The light request is under a fifth of the average square, so it
+        // never wins.
+        assert_eq!(seen.into_iter().collect::<Vec<_>>(), vec![0, 2, 5]);
+        // An empire that knows nothing has half the average at the end.
+        let mut rng = GameRng::new(1);
+        let d = (0..300)
+            .map(|_| draw(&requests, REQUESTER_BONUS, &[], false, &mut rng))
+            .find(|d| d.ticket == 5);
+        assert_eq!(d.map(|d| d.weight), Some(326));
+    }
+
+    #[test]
+    fn slow_projects_add_two_tickets() {
+        // One project two levels ahead of the 3 it needs: with no
+        // requests the tickets weigh 30, then 100 or 10 plus 5, twice.
+        let slow = [SlowProject {
+            requirements: 1,
+            fields: vec![(5, 3)],
+        }];
+        let mut seen = std::collections::BTreeSet::new();
+        for seed in 0..300 {
+            let mut rng = GameRng::new(seed);
+            let d = draw(&[], REQUESTER_BONUS, &slow, true, &mut rng);
+            match d.ticket {
+                0 => assert_eq!(d.weight, 30),
+                1 | 2 => assert!(d.weight == 105 || d.weight == 15, "{d:?}"),
+                t => panic!("ticket {t}"),
+            }
+            seen.insert((d.ticket, d.weight));
+        }
+        assert!(seen.contains(&(1, 105)) && seen.contains(&(2, 105)));
+    }
+
+    mod plans {
+        use super::super::*;
+        use crate::modifiers::{Combine, Entry};
+        use crate::projects::{App, AppRule, Project, Requirement};
+        use crate::research::{FieldRule, SchoolRule};
+
+        fn app(id: &str, level: u8, values: &[&str]) -> AppRule {
+            AppRule {
+                id: id.into(),
+                keep: true,
+                antaran_x: false,
+                requires: vec![Requirement {
+                    field: Some(0),
+                    antaran: false,
+                    level,
+                }],
+                effects: Vec::new(),
+                cost: None,
+                min_turns: None,
+                hull_bld: 0,
+                class: String::new(),
+                values: values
+                    .iter()
+                    .map(|t| Entry {
+                        tag: Tag::new(t),
+                        op: Combine::Add,
+                        value: Fixed::from_int(5),
+                    })
+                    .collect(),
+                building: Default::default(),
+            }
+        }
+
+        /// One field at level 2; a project under way and two only shown,
+        /// short by 4 and by 2 levels.
+        fn setup(under_way: &[&str], shown: &[&str]) -> (ResearchRules, Research) {
+            let rules = ResearchRules {
+                schools: vec![SchoolRule { id: "AA".into() }],
+                fields: vec![FieldRule {
+                    id: "Fa".into(),
+                    school: Some(0),
+                    multiplier: Fixed::from_int(10),
+                    base: Fixed::from_int(2),
+                }],
+                applications: vec![
+                    app("Have", 1, under_way),
+                    app("Far", 6, shown),
+                    app("Near", 4, shown),
+                ],
+                tables: Default::default(),
+                lower_better: Default::default(),
+                scales: Default::default(),
+            };
+            let mut research = Research::new(&rules);
+            research.fields[0].level = 2;
+            let project = |st: u8, funding: u8| {
+                Some(Project {
+                    state: st,
+                    funding,
+                    ..Project::default()
+                })
+            };
+            research.apps = vec![
+                App {
+                    in_tree: true,
+                    first_level: 1,
+                    project: project(state::AVAILABLE, 5),
+                },
+                App {
+                    in_tree: true,
+                    first_level: 6,
+                    project: project(state::VISIBLE, 0),
+                },
+                App {
+                    in_tree: true,
+                    first_level: 4,
+                    project: project(state::VISIBLE, 0),
+                },
+            ];
+            (rules, research)
+        }
+
+        fn requests() -> [ResearchRequest; 2] {
+            [
+                ResearchRequest {
+                    tag: Tag::new("ArmorVal"),
+                    weight: 1000,
+                },
+                ResearchRequest {
+                    tag: Tag::new("NearDamg"),
+                    weight: 1000,
+                },
+            ]
+        }
+
+        /// The plans of 300 seeds, each with the request that won, if one
+        /// did. The projects known to nobody make the last ticket half
+        /// the average, so both requests win often.
+        fn plans(rules: &ResearchRules, research: &Research) -> Vec<Plan> {
+            (0..300)
+                .map(|seed| {
+                    let mut rng = GameRng::new(seed);
+                    plan(rules, research, &requests(), true, &mut rng)
+                })
+                .collect()
+        }
+
+        #[test]
+        fn a_request_nothing_serves_becomes_the_goal() {
+            let (rules, research) = setup(&[], &[]);
+            let all = plans(&rules, &research);
+            // Both requests weigh 1003, like the ticket for nothing; the
+            // last ticket weighs 501.
+            assert!(all.iter().all(|p| p.project.is_none()));
+            assert!(all
+                .iter()
+                .all(|p| p.goal.weight == 1003 || p.goal.weight == 501));
+            for t in ["ArmorVal", "NearDamg"] {
+                assert!(all.iter().any(|p| p.goal.tag == Some(Tag::new(t))));
+            }
+            assert!(all.iter().any(|p| p.goal.tag.is_none()));
+        }
+
+        #[test]
+        fn a_shown_project_takes_the_place_of_the_tag() {
+            let (rules, research) = setup(&[], &["ArmorVal"]);
+            let all = plans(&rules, &research);
+            // Armour has two shown projects; the one short by fewer
+            // levels is picked and the goal has no tag. Damage has none.
+            assert!(all.iter().all(|p| p.goal.tag != Some(Tag::new("ArmorVal"))));
+            assert!(all.iter().any(|p| p.project == Some(2)));
+            assert!(all
+                .iter()
+                .all(|p| p.project.is_none() || p.project == Some(2)));
+            assert!(all
+                .iter()
+                .any(|p| p.goal.tag == Some(Tag::new("NearDamg")) && p.project.is_none()));
+            assert_eq!(short_fields(&rules, &research, 2), vec![(0, 2)]);
+        }
+
+        #[test]
+        fn a_project_under_way_already_serves_the_request() {
+            let (rules, research) = setup(&["ArmorVal"], &["ArmorVal"]);
+            let all = plans(&rules, &research);
+            assert!(all.iter().all(|p| p.project.is_none()));
+            assert!(all.iter().all(|p| p.goal.tag != Some(Tag::new("ArmorVal"))));
+            assert!(all.iter().any(|p| p.goal.tag == Some(Tag::new("NearDamg"))));
+        }
     }
 }
