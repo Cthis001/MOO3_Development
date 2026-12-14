@@ -15,6 +15,53 @@ pub const NEW_ORIONS: EmpireId = EmpireId(0);
 /// Most players a game can hold: every slot but the New Orions'.
 pub const MAX_PLAYERS: usize = MAX_EMPIRES - 1;
 
+/// Player flags: `pflag01_cr` to `pflag38_cr` among the install's
+/// pictures (the original keeps the count at `[0x9d8d94] + 0xdc`).
+pub const FLAGS: u8 = 38;
+/// Player colours: the rows of `PlayerColors.txt` (`0x6b3760` loads them).
+pub const COLOURS: u8 = 32;
+
+/// How a player shows: a flag (1 to [`FLAGS`]) and a colour (0 to
+/// [`COLOURS`] - 1), picked on the race screen. `None` leaves it to the
+/// game, as for computer players.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct Banner {
+    pub flag: Option<u8>,
+    pub colour: Option<u8>,
+}
+
+/// A flag for a player who did not pick one (`0x6b3980`): a draw from 1
+/// to [`FLAGS`], drawn again while another player has it (the original
+/// checks only with more than 32 flags, which it has).
+pub fn draw_flag(taken: &[u8], rng: &mut moo3_core::GameRng) -> u8 {
+    loop {
+        let f = rng.range_i64(1, i64::from(FLAGS) + 1) as u8;
+        if !taken.contains(&f) || taken.len() >= usize::from(FLAGS) {
+            return f;
+        }
+    }
+}
+
+/// A colour for a player who did not pick one (`0x6b39e0`): from a draw
+/// in 0 to [`COLOURS`] - 1, the next colour on (wrapping round) that no
+/// other player has; the last colour when all are taken.
+pub fn draw_colour(taken: &[u8], rng: &mut moo3_core::GameRng) -> u8 {
+    let n = i64::from(COLOURS);
+    let start = rng.range_i64(0, n);
+    let mut c = start;
+    loop {
+        c = (c + 1) % n;
+        if c == start || !taken.contains(&(c as u8)) {
+            break;
+        }
+    }
+    if taken.contains(&(c as u8)) {
+        COLOURS - 1
+    } else {
+        c as u8
+    }
+}
+
 /// The New Orions' race "choice": they are not in the race-selection list,
 /// so they are found by species and race (`Elder Civilizations`, species
 /// 19, race 0, in `racemodifiers.txt`).
@@ -72,6 +119,8 @@ pub struct EmpireSetup {
     pub start: StartPreference,
     /// The race, as a race choice ([`race_choice`]).
     pub race: u8,
+    /// The flag and colour picked, if any.
+    pub banner: Banner,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -89,6 +138,11 @@ pub struct Empire {
     pub capital: Option<u8>,
     /// The race, as a race choice ([`race_choice`]).
     pub race: u8,
+    /// Its flag (player `+0x1c`, 1 to [`FLAGS`]) and colour (player
+    /// `+0x1a`, an index into the player colours): only shown, so not
+    /// hashed.
+    pub flag: u8,
+    pub colour: u8,
     /// Government, by index into [`crate::government::NAMES`].
     pub government: u8,
     pub taxes: TaxRates,
@@ -278,6 +332,8 @@ impl Empire {
             alive: true,
             home,
             race,
+            flag: 1,
+            colour: 0,
             government: 0,
             taxes: TaxRates::default(),
             oppression: 0,

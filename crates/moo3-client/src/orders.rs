@@ -84,6 +84,7 @@ pub(crate) mod tests {
                 },
                 start: Default::default(),
                 race: i,
+                banner: Default::default(),
             })
             .collect();
         GameState::with_empires(5, &GalaxyConfig::default(), &setups)
@@ -111,6 +112,7 @@ pub(crate) mod tests {
                 },
                 start: Default::default(),
                 race: i,
+                banner: Default::default(),
             })
             .collect();
         Some(GameState::with_empires(5, &config, &setups))

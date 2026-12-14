@@ -319,7 +319,7 @@ The first message on a new connection is
 | `LobbyState` | H→all | settings, slots, who is ready |
 | `LobbyChoice` | C→H | empire, race, ready flag, empire name |
 | `ChooseRace` | H→all | none: the host launched, choose a race (protocol 2) |
-| `StartGame` | H→all | game settings, seed, player address list |
+| `StartGame` | H→all | game settings, seed, each empire's name, controller, start, race, flag and colour (0 and 255 leave them to the game), player address list |
 | `Commit` | C→H→all | turn, empire, SHA-256 hash |
 | `RevealRequest` | H→all | turn |
 | `Reveal` | C→H | turn, empire, command buffer, salt |

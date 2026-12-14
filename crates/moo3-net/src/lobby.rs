@@ -271,6 +271,7 @@ impl Lobby {
                 controller,
                 start: s.start,
                 race: s.race,
+                banner: Default::default(),
             });
         }
         Ok(StartGame {
@@ -460,6 +461,12 @@ pub(crate) fn get_choice(r: &mut Reader) -> Result<LobbyChoice, WireError> {
 }
 
 pub(crate) fn put_start_game(w: &mut Writer, s: &StartGame) {
+    put_start_game_of(w, s, true);
+}
+
+/// A game start, its empires with or without their flag and colour (saves
+/// before version 3 had none).
+pub(crate) fn put_start_game_of(w: &mut Writer, s: &StartGame, banners: bool) {
     put_settings(w, &s.settings);
     w.u64(s.seed);
     w.u32(s.empires.len() as u32);
@@ -468,6 +475,11 @@ pub(crate) fn put_start_game(w: &mut Writer, s: &StartGame) {
         w.u8(e.controller.code());
         put_start(w, e.start);
         w.u8(e.race);
+        if banners {
+            // 0 and 255: left to the game.
+            w.u8(e.banner.flag.unwrap_or(0));
+            w.u8(e.banner.colour.unwrap_or(u8::MAX));
+        }
     }
     w.u32(s.people.len() as u32);
     for (client, empire, address) in &s.people {
@@ -478,12 +490,17 @@ pub(crate) fn put_start_game(w: &mut Writer, s: &StartGame) {
 }
 
 pub(crate) fn get_start_game(r: &mut Reader) -> Result<StartGame, WireError> {
-    get_start_game_of(r, true)
+    get_start_game_of(r, true, true)
 }
 
 /// A game start, its settings with or without their rest (see
-/// [`get_settings_of`]).
-pub(crate) fn get_start_game_of(r: &mut Reader, rest: bool) -> Result<StartGame, WireError> {
+/// [`get_settings_of`]), its empires with or without their flag and
+/// colour.
+pub(crate) fn get_start_game_of(
+    r: &mut Reader,
+    rest: bool,
+    banners: bool,
+) -> Result<StartGame, WireError> {
     let settings = get_settings_of(r, rest)?;
     let seed = r.u64()?;
     let n = r.count(4 + 3)?;
@@ -498,6 +515,14 @@ pub(crate) fn get_start_game_of(r: &mut Reader, rest: bool) -> Result<StartGame,
             controller,
             start: get_start(r)?,
             race: r.u8()?,
+            banner: if banners {
+                moo3_sim::empire::Banner {
+                    flag: Some(r.u8()?).filter(|&f| f != 0),
+                    colour: Some(r.u8()?).filter(|&c| c != u8::MAX),
+                }
+            } else {
+                Default::default()
+            },
         });
     }
     let n = r.count(2 + 4)?;

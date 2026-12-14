@@ -2695,6 +2695,7 @@ mod tests {
                 controller: Controller::Ai,
                 start: Default::default(),
                 race: i,
+                banner: Default::default(),
             })
             .collect();
         let state = GameState::with_empires(9, &GalaxyConfig::default(), &setups);
@@ -2749,6 +2750,7 @@ mod tests {
                 controller: Controller::Ai,
                 start: Default::default(),
                 race: i,
+                banner: Default::default(),
             })
             .collect();
         let mut state = GameState::with_empires(9, &GalaxyConfig::default(), &setups);
@@ -2884,6 +2886,7 @@ mod tests {
                 controller: Controller::Ai,
                 start: Default::default(),
                 race: 0,
+                banner: Default::default(),
             })
             .collect();
         let mut state = GameState::with_empires(5, &GalaxyConfig::default(), &setups);
@@ -3339,6 +3342,7 @@ mod tests {
                 controller: Controller::Ai,
                 start: Default::default(),
                 race: 0,
+                banner: Default::default(),
             })
             .collect();
         let state = GameState::with_empires(5, &GalaxyConfig::default(), &setups);
@@ -4052,6 +4056,7 @@ mod policy_tests {
                 controller: Controller::Ai,
                 start: Default::default(),
                 race: i,
+                banner: Default::default(),
             })
             .collect();
         GameState::with_empires(9, &GalaxyConfig::default(), &setups)

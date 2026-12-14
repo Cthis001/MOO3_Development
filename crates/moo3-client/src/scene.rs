@@ -45,8 +45,26 @@ const STAR: [f32; 4] = [0.95, 0.92, 0.8, 1.0];
 const BLACK_HOLE: [f32; 4] = [0.45, 0.2, 0.55, 1.0];
 const NEUTRON_STAR: [f32; 4] = [0.6, 0.85, 1.0, 1.0];
 
-/// A colour for each empire slot (the New Orions are slot 0).
-pub fn empire_color(e: EmpireId) -> [f32; 4] {
+/// The player colours (`PlayerColors.txt`), set once from the install.
+static PALETTE: std::sync::OnceLock<Vec<[f32; 4]>> = std::sync::OnceLock::new();
+
+/// Sets the player colours from the rows of `PlayerColors.txt`, five bits
+/// a channel as the original's 16-bit colours (`0x769330`). Only the
+/// first call counts.
+pub fn set_palette(rows: &[[u8; 3]]) {
+    let v = rows
+        .iter()
+        .map(|c| {
+            let f = |x: u8| f32::from(x.min(31)) / 31.0;
+            [f(c[0]), f(c[1]), f(c[2]), 1.0]
+        })
+        .collect();
+    let _ = PALETTE.set(v);
+}
+
+/// An empire's colour: its player colour from the palette, or without
+/// the install's palette one of a few stand-ins by slot.
+pub fn empire_color(state: &GameState, e: EmpireId) -> [f32; 4] {
     const COLORS: [[f32; 4]; 9] = [
         [0.85, 0.85, 0.85, 1.0],
         [0.9, 0.25, 0.2, 1.0],
@@ -58,7 +76,10 @@ pub fn empire_color(e: EmpireId) -> [f32; 4] {
         [0.95, 0.55, 0.15, 1.0],
         [0.95, 0.45, 0.7, 1.0],
     ];
-    COLORS[e.0 as usize % COLORS.len()]
+    let pick = PALETTE
+        .get()
+        .and_then(|p| state.empire(e).and_then(|em| p.get(usize::from(em.colour))));
+    pick.copied().unwrap_or(COLORS[e.0 as usize % COLORS.len()])
 }
 
 fn point(state: &GameState, star: moo3_core::StarId) -> Option<[f32; 2]> {
@@ -133,7 +154,7 @@ impl Scene {
                 shapes.push(Shape::Ring {
                     at,
                     radius: 8.0,
-                    color: empire_color(owner),
+                    color: empire_color(state, owner),
                 });
             }
         }
@@ -163,7 +184,7 @@ impl Scene {
             shapes.push(Shape::Disc {
                 at: [at[0], at[1]],
                 radius: 2.5,
-                color: empire_color(tf.owner),
+                color: empire_color(state, tf.owner),
             });
         }
         Scene { shapes, bounds }
@@ -182,7 +203,7 @@ impl Scene {
             let Some(tf) = state.fleets.task_forces.get(id.0 as usize) else {
                 continue;
             };
-            let color = empire_color(tf.owner);
+            let color = empire_color(state, tf.owner);
             let mut from = point(state, tf.star);
             for s in stars {
                 let to = point(state, *s);
@@ -294,6 +315,7 @@ mod tests {
                 controller: Controller::Ai,
                 start: Default::default(),
                 race: i,
+                banner: Default::default(),
             })
             .collect();
         GameState::with_empires(3, &GalaxyConfig::default(), &setups)

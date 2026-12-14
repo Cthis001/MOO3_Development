@@ -19,6 +19,7 @@ fn soak(tamper: Option<(u8, u32)>) -> Soak {
                 controller: Controller::Ai,
                 start: Default::default(),
                 race: i,
+                banner: Default::default(),
             })
             .collect(),
         people: 4,

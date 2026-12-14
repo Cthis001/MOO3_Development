@@ -23,6 +23,7 @@ fn game() -> GameState {
         controller,
         start: Default::default(),
         race: 0,
+        banner: Default::default(),
     });
     GameState::with_empires(11, &GalaxyConfig::default(), &setups)
 }
@@ -286,6 +287,7 @@ fn a_resync_rebuilds_the_hosts_game() {
                 controller: Controller::Human,
                 start: StartPreference::Either,
                 race: 0,
+                banner: Default::default(),
             })
             .collect(),
         people: vec![(0, 0, "host".into()), (1, 1, "ann".into())],
@@ -349,6 +351,7 @@ fn drops_and_host_migration() {
                 controller: Controller::Human,
                 start: StartPreference::Either,
                 race: 0,
+                banner: Default::default(),
             })
             .collect(),
         people: vec![
@@ -501,6 +504,7 @@ fn chat_runs_beside_the_turns() {
             controller: Controller::Human,
             start: Default::default(),
             race: 0,
+            banner: Default::default(),
         });
         GameState::with_empires(11, &GalaxyConfig::default(), &setups)
     };
@@ -590,6 +594,7 @@ fn a_player_who_leaves_is_handed_to_the_ai() {
             controller: Controller::Human,
             start: Default::default(),
             race: 0,
+            banner: Default::default(),
         });
         GameState::with_empires(11, &GalaxyConfig::default(), &setups)
     };
@@ -644,6 +649,7 @@ fn a_silent_player_is_dropped_and_a_thinking_one_kept() {
             controller: Controller::Human,
             start: Default::default(),
             race: 0,
+            banner: Default::default(),
         });
         GameState::with_empires(11, &GalaxyConfig::default(), &setups)
     };

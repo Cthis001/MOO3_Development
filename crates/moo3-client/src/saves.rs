@@ -368,6 +368,7 @@ mod tests {
                     controller: Controller::Ai,
                     start: StartPreference::Either,
                     race: 4 + i,
+                    banner: Default::default(),
                 })
                 .collect(),
             people: vec![(0, 2, "me".into())],

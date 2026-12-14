@@ -247,6 +247,7 @@ fn starting_positions() {
                 StartPreference::Either,
             ][i % 3],
             race: 0,
+            banner: Default::default(),
         })
         .collect();
     let s = GameState::with_empires(9, &config, &setups);

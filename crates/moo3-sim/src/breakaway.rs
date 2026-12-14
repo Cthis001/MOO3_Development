@@ -130,6 +130,12 @@ impl GameState {
         let mut rng = self.rng(crate::state::streams::BREAKAWAY, u64::from(id.0));
         let mut e = Empire::new(id, String::new(), Controller::Ai, p.race, Some(star));
         e.capital = Some(orbit);
+        // Its player record draws a flag and a colour (`0x6b3980`,
+        // `0x6b39e0`), as a computer player's at the start of a game.
+        let flags: Vec<u8> = self.empires.iter().map(|o| o.flag).collect();
+        let colours: Vec<u8> = self.empires.iter().map(|o| o.colour).collect();
+        e.flag = crate::empire::draw_flag(&flags, &mut rng.clone());
+        e.colour = crate::empire::draw_colour(&colours, &mut rng.clone());
         if let Some(rules) = self.races.clone() {
             if let Some(info) = rules.race(e.race) {
                 e.name = rules

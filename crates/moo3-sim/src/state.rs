@@ -209,6 +209,7 @@ impl GameState {
             controller: Controller::Ai,
             start: Default::default(),
             race: crate::empire::ELDER_RACE,
+            banner: Default::default(),
         };
         let all: Vec<(&EmpireSetup, Option<moo3_core::StarId>)> = if setups.is_empty() {
             Vec::new()
@@ -236,6 +237,25 @@ impl GameState {
             })
             .collect();
         let mut empires = empires;
+        // Flags and colours: what the players picked, then draws for the
+        // rest in slot order, each from the slot's own seed as the
+        // original's player records do (`0x6b3980`, `0x6b39e0`).
+        let banners: Vec<crate::empire::Banner> = all.iter().map(|(e, _)| e.banner).collect();
+        let mut flags: Vec<u8> = banners.iter().filter_map(|b| b.flag).collect();
+        let mut colours: Vec<u8> = banners.iter().filter_map(|b| b.colour).collect();
+        for (e, b) in empires.iter_mut().zip(&banners) {
+            let key = [0, streams::GALAXY, 6, u64::from(e.id.0)];
+            e.flag = b.flag.unwrap_or_else(|| {
+                let f = crate::empire::draw_flag(&flags, &mut GameRng::stream(seed, &key));
+                flags.push(f);
+                f
+            });
+            e.colour = b.colour.unwrap_or_else(|| {
+                let c = crate::empire::draw_colour(&colours, &mut GameRng::stream(seed, &key));
+                colours.push(c);
+                c
+            });
+        }
         if let Some(races) = &config.races {
             for e in &mut empires {
                 if let Some(info) = races.race(e.race) {
