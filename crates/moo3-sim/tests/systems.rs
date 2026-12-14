@@ -2712,6 +2712,151 @@ fn ships_that_meet_fight() {
     assert_eq!(r.side(ids[2]).unwrap().losses.troops, 0);
 }
 
+/// On real rules a space battle asks each side's research to catch up:
+/// two empires that know the same technologies get one request of the
+/// lowest weight for each stat they have, and the next battle-free turn
+/// clears them.
+#[test]
+fn real_battles_file_research_requests() {
+    use moo3_core::{Fixed, ShipId, StarId};
+    use moo3_sim::combat::{Armor, Defenses, Weapon};
+    use moo3_sim::fleet::{CombatProfile, Design, HullKind, Ship};
+    use moo3_sim::{Controller, EmpireSetup, GameState};
+    let setups: Vec<EmpireSetup> = (0..2)
+        .map(|i| EmpireSetup {
+            name: format!("E{i}"),
+            controller: Controller::Human,
+            start: Default::default(),
+            race: 0,
+            banner: Default::default(),
+            picks: None,
+        })
+        .collect();
+    let Some(install) = moo3_data::Install::from_env() else {
+        eprintln!("skipped: set MOO3_INSTALL_DIR to a Master of Orion 3 install to run");
+        return;
+    };
+    let install = install.unwrap();
+    let g = install.rules().unwrap().game_rules().unwrap();
+    let premade = install.ship_designs().unwrap();
+    let config = moo3_sim::GalaxyConfig {
+        star_count: 30,
+        systems: Some(std::sync::Arc::new(g.stars.clone())),
+        races: Some(moo3_sim::RaceRules::new(&g, 2)),
+        fleet: Some(std::sync::Arc::new(moo3_sim::FleetRules::new(&g, &premade))),
+        ..moo3_sim::GalaxyConfig::default()
+    };
+    let mut s = GameState::with_empires(5, &config, &setups);
+    // Made-up warships: guns always hit for 10, one shot a second.
+    let gun = Weapon {
+        max_accuracy: Fixed::ONE,
+        accuracy_start: Fixed::from_int(10_000),
+        accuracy_end: Fixed::from_int(20_000),
+        near_damage: Fixed::from_int(10),
+        far_damage: Fixed::from_int(10),
+        damage_start: Fixed::from_int(10_000),
+        damage_end: Fixed::from_int(20_000),
+        shots: 1,
+        fire_delay: Fixed::ONE,
+        shield_penetration: Fixed::ONE,
+        armor_piercing: Fixed::ONE,
+    };
+    let design = |guns: usize, hull: i64| Design {
+        name: "W".into(),
+        kind: HullKind::Star,
+        mission: 0,
+        warp_speed: Fixed::ZERO,
+        colony_pods: 0,
+        outpost_pods: 0,
+        troop_capacity: 0,
+        hull_size: 0,
+        bombard: moo3_core::Fixed::ZERO,
+        cost: Fixed::ZERO,
+        deleted: false,
+        obsolete: false,
+        combat: CombatProfile {
+            mounts: vec![gun; guns],
+            racks: Vec::new(),
+            bays: Vec::new(),
+            defenses: Defenses {
+                shield: None,
+                armor: Armor {
+                    points: Fixed::ZERO,
+                    max: Fixed::ZERO,
+                    threshold: Fixed::ZERO,
+                },
+                hull: Fixed::from_int(hull),
+                destroyed: false,
+            },
+        },
+    };
+    let ids: Vec<_> = s.empires.iter().map(|e| e.id).collect();
+    s.empires[1].designs.push(design(1, 30));
+    s.empires[2].designs.push(design(4, 100));
+    let star = StarId(s.galaxy.stars.len() as u32 - 1);
+    for &owner in &[ids[1], ids[1], ids[2]] {
+        let e = s.empire(owner).unwrap();
+        let d = (e.designs.len() - 1) as u16;
+        let id = ShipId(s.fleets.ships.len() as u32);
+        s.fleets.ships.push(Ship {
+            id,
+            owner,
+            design: d,
+            star,
+            task_force: None,
+            gone: false,
+            regroup: 0,
+        });
+    }
+    // The two have met, so the losses count against the winner.
+    let party = |id| moo3_sim::diplomacy::Party {
+        id,
+        species: 0,
+        government: 0,
+        no_slaves: false,
+        mods: Default::default(),
+        gross_product: 0,
+        research: 0,
+        series: 0,
+        member: false,
+    };
+    moo3_sim::diplomacy::establish(
+        &mut s.diplomacy,
+        &Default::default(),
+        &party(ids[1]),
+        &party(ids[2]),
+        1,
+    );
+    // The same race: the same starting technologies.
+    let report = s.advance_turn();
+    assert_eq!(report.battles.len(), 1);
+    let rules = s.races.as_deref().unwrap();
+    let design = s.fleet_rules.as_ref().unwrap().design.as_ref().unwrap();
+    for &id in &ids[1..] {
+        let e = s.empire(id).unwrap();
+        let catalog = moo3_sim::designer::Catalog::of_empire(
+            &design.tech,
+            &design.combat,
+            &rules.research,
+            &e.tech,
+        );
+        let stats = moo3_sim::research_requests::combat_stats(&catalog);
+        let want: Vec<_> = (0..4)
+            .filter(|&k| stats[k] > Fixed::ZERO)
+            .map(|k| moo3_sim::research_requests::ResearchRequest {
+                tag: moo3_sim::modifiers::Tag::new(moo3_sim::research_requests::STAT_TAGS[k]),
+                weight: 50,
+            })
+            .collect();
+        eprintln!("{id:?}: stats {stats:?}");
+        assert!(!want.is_empty());
+        assert_eq!(e.research_requests, want);
+    }
+    // The losers' ships are gone, so no battle and no requests next turn.
+    s.advance_turn();
+    assert!(s.empires.iter().all(|e| e.research_requests.is_empty()));
+}
+
 /// Every unit type's technology is in the shipped tech tree, and the AI's
 /// troop mix favours the best line unit.
 #[test]

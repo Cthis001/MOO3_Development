@@ -749,6 +749,7 @@ impl GameState {
                 Phase::FindBattles => conflicts = crate::battle::find_battles(self),
                 Phase::SpaceCombat => {
                     report.battles = crate::battle::fight_battles(self, &conflicts);
+                    self.file_research_requests(&report.battles);
                     for b in &report.battles {
                         self.reports.extend(crate::reports::battle(b));
                     }
@@ -1721,6 +1722,57 @@ impl GameState {
     /// `0x638610`: the New Orions mean to punish `target`, when they are
     /// a computer empire still in the game (`0x62d040(0)`, their AI
     /// military) and `target` is alive.
+    /// The research requests this turn's space battles file (combat
+    /// results slot 11, `0x468970`): last turn's are cleared (their
+    /// ministry read them when it gave this turn's orders), then for each
+    /// battle each side's best combat stats are set against the empire on
+    /// the other side, which gets a request for each stat it lags in
+    /// ([`crate::research_requests::requests`]).
+    fn file_research_requests(&mut self, battles: &[crate::battle::BattleRecord]) {
+        for e in &mut self.empires {
+            e.research_requests.clear();
+        }
+        let (Some(design), Some(races)) = (
+            self.fleet_rules.as_ref().and_then(|f| f.design.as_ref()),
+            self.races.as_deref(),
+        ) else {
+            return;
+        };
+        let mut stats = std::collections::BTreeMap::new();
+        let mut filed = Vec::new();
+        for b in battles {
+            let mut of = |id: EmpireId| -> Option<[Fixed; 4]> {
+                if let Some(s) = stats.get(&id) {
+                    return Some(*s);
+                }
+                let e = self.empires.iter().find(|e| e.id == id)?;
+                let catalog = crate::designer::Catalog::of_empire(
+                    &design.tech,
+                    &design.combat,
+                    &races.research,
+                    &e.tech,
+                );
+                let s = crate::research_requests::combat_stats(&catalog);
+                stats.insert(id, s);
+                Some(s)
+            };
+            for (side, other) in [(0, 1), (1, 0)] {
+                let (Some(best), Some(theirs)) = (of(b.empires[side]), of(b.empires[other])) else {
+                    continue;
+                };
+                filed.push((
+                    b.empires[other],
+                    crate::research_requests::requests(best, theirs),
+                ));
+            }
+        }
+        for (id, requests) in filed {
+            if let Some(e) = self.empires.iter_mut().find(|e| e.id == id) {
+                e.research_requests.extend(requests);
+            }
+        }
+    }
+
     pub(crate) fn mark_for_smackdown(&mut self, target: EmpireId) {
         if !self.empire(target).is_some_and(|e| e.alive) {
             return;

@@ -1520,6 +1520,70 @@ opens (and once when the game is made), in the order research,
 governors, finance, ships. Not ported: the military's turn-1 step for a
 person (`0x6383b0`) and the option at `+0x48`.
 
+## Research requests from space battles (pass 155)
+
+The research goal lottery (step 3 of the research ministry, above) draws
+from the requests other parts of the game file with research. The only
+source found is the space combat results (`tCombatResultsForPlayer`). A
+computer empire with no battles never has a goal.
+
+**The stats** (`0x46d990`, for one empire). Over the technologies the
+empire knows (its record's state 3), take the best value of each of four
+stats, each at least 0:
+
+| # | Stat | Read from |
+|---|---|---|
+| 0 | weapon reach | a `ShWepSys` part's accuracy falloff end (`tShipWeapon` `+0x68`) |
+| 1 | weapon damage | its near damage (`+0x70`) |
+| 2 | armour | an `ArmorCls` part's `ArmorVal` (`tShipArmorClass` `+0x38`) |
+| 3 | shields | a `ShldTech` part's strength (`tShipShieldGenerator` `+0x58`), before any generator size |
+
+**The results** (`0x46e320`, from `0x46ea70` when a battle ends). For
+each side, the best of each stat over that side's empires is set against
+each empire on the other side, and that empire gets an entry for every
+stat where the ratio `best / its own` qualifies:
+
+* above 1.7: level 3;
+* above 1.4: level 2;
+* above 1.1: level 1;
+* above 0.9: level 0 (so even stats still ask);
+* otherwise no entry;
+* an empire with 0 of a stat gets level 3 when the other side has any of
+  it.
+
+The bands are the strings "1.7", "1.4", "1.1" and "0.9" at `0x8fd3e7`.
+
+A side's results are built on the machine whose local player controls
+that side (`0x46b180` sets the side's `+0x2c` flag; a side no person
+controls is built on the host). So every battle files both sides' entries
+once.
+
+**The requests** (slot 11, `0x468970`). Each entry becomes a `0x18`-byte
+request to its empire's AI (`0x654a30`, then `0x6202c0` into `tAIEmpire`
+`+0x40`):
+
+* `+0` holds the tag by the stat: `AccDisEn`, `NearDamg`, `  ShdStr`,
+  `ArmorVal`. Armour and shields are swapped against their stats
+  ([bug 28](../original-bugs.md)).
+* `+8` is the job of the empire's slot `0x2c0(0)`.
+* `+0xc` is the research job (slot `0x2b4(1)`).
+* `+0x10` is the weight by level: 50, 300, 700, 1000 (500 for any other
+  level, which does not occur).
+
+On the empire's next AI turn, slot 9 ends with `0x620180`, which hands
+each request whose `+0xc` is the research job to research (`+0x14`
+list). The research ministry runs in slot 10, uses the requests in its
+lottery, and clears them at the end (`0x61c260` on `+0x10`). A request
+lasts one turn. The base's slot 12 (`0x61b680`) also adds to `+0x40`;
+nothing calling it was found.
+
+**In the port** (`research_requests.rs`; `GameState::file_research_requests`
+after the space battles). Each empire's `research_requests` are cleared,
+then filled from the turn's battles. A port battle has one empire a side,
+and each empire's stats come from the parts catalog of the technologies it
+has finished. Next turn's AI reads them. The goal lottery that uses them is
+not ported yet.
+
 ## Antaran expeditions (pass 147)
 
 `0x653f90` runs for every computer empire, the New Orions included,
