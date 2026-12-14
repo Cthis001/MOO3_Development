@@ -74,7 +74,9 @@ impl TextField {
         self.text.chars().count()
     }
 
-    /// Type `s` at the cursor, as much of it as fits and is allowed.
+    /// Type `s` at the cursor, as much of it as fits and is allowed. A
+    /// character that goes in is heard ([`take_typed`]), as the
+    /// original's text field plays `TEXTENTR` (`0x7309c9`).
     pub fn insert(&mut self, s: &str) {
         for c in s.chars() {
             if self.len() >= self.max || c.is_control() || (self.digits && !c.is_ascii_digit()) {
@@ -83,6 +85,7 @@ impl TextField {
             let at = self.byte(self.cursor);
             self.text.insert(at, c);
             self.cursor += 1;
+            TYPED_NOW.with(|t| t.set(true));
         }
     }
 
@@ -118,6 +121,18 @@ impl TextField {
         let at = self.byte(self.cursor);
         format!("{}{CARET}{}", &self.text[..at], &self.text[at..])
     }
+}
+
+/// The sound a character typed into a text box makes (`TEXTENTR`).
+pub const TYPED: &str = "textentryfield";
+
+thread_local! {
+    static TYPED_NOW: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// Whether a character went into a text box since the last call.
+pub fn take_typed() -> bool {
+    TYPED_NOW.with(|t| t.replace(false))
 }
 
 /// How to find the other machines (`CnTypesR`'s buttons; GameSpy's
@@ -835,5 +850,20 @@ mod tests {
         // A new game has no saved empires to give.
         s.players[1].empire = None;
         assert_eq!(s.pick_game(1), None);
+    }
+
+    #[test]
+    fn a_character_typed_in_is_heard() {
+        let mut f = TextField::new(2);
+        take_typed();
+        f.insert("\u{8}");
+        assert!(!take_typed(), "a control character does not go in");
+        f.insert("a");
+        assert!(take_typed());
+        assert!(!take_typed());
+        f.insert("bc");
+        assert!(take_typed());
+        f.insert("d");
+        assert!(!take_typed(), "the box is full");
     }
 }

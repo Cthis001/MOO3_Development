@@ -571,12 +571,14 @@ impl Area {
 /// rollover, 2 press, 6 open, 7 close), as codes `Moo3Sounds.txt` turns
 /// into files. Buttons (`0x734ad0`) press with `BTTNDOWN`, the panel
 /// tabs (`tSmartApertureButtonAuto`, `0x736c80`) with `APRTDOWN`, the
-/// lesser accordion's buttons (`0x729340`) with `ACRDDOWN` and the
-/// drop-down menus (`0x6fed60`, `0x725820`) open with `DDWNOPEN`. See
+/// lesser accordion's buttons (`0x729340`) with `ACRDDOWN`, the radio
+/// buttons (`0x700d50`) with `RBTNDOWN` and the drop-down menus
+/// (`0x6fed60`, `0x725820`) open with `DDWNOPEN`. See
 /// `docs/reverse-engineering/ui-layouts.md`, interface sounds.
 pub fn press_sound(class: &str) -> &'static str {
     match class {
         "SMRTAPTR" => "aperbutmsedwnA",
+        "SMVALBTN" => "radbutselectC",
         "LSACRBTN" => "accordmsedwn",
         "DDMENUTX" => "pulldwnact",
         _ => "butmsedwn",
@@ -627,6 +629,16 @@ thread_local! {
     /// The press sound of the last control [`hit`] found, for the window
     /// to play once the click is handled.
     static PRESSED: std::cell::Cell<Option<&'static str>> = const { std::cell::Cell::new(None) };
+}
+
+/// The sound a pick in a list makes (`QLSTSLCT`, which the original's
+/// screens play when an item of one of their lists is picked).
+pub const LIST_PICK: &str = "quelistselect";
+
+/// A click picked something other than a control (a list's row): it
+/// sounds `sound` instead.
+pub fn set_pressed(sound: &'static str) {
+    PRESSED.with(|p| p.set(Some(sound)));
 }
 
 /// The press sound of the control the last [`hit`] found, emptied.
@@ -836,6 +848,7 @@ mod tests {
         assert_eq!(press_sound("SMRTAPTR"), "aperbutmsedwnA");
         assert_eq!(press_sound("LSACRBTN"), "accordmsedwn");
         assert_eq!(press_sound("DDMENUTX"), "pulldwnact");
+        assert_eq!(press_sound("SMVALBTN"), "radbutselectC");
         let tab = Area {
             name: "Tab".into(),
             at: [0.0, 0.0],

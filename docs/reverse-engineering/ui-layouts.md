@@ -906,5 +906,14 @@ with the frame (moved onto the window as its pictures are), and the
 pointer moving onto another of them plays its sound
 (`screen::rollover_sound`, `shown_under`): buttons `butroll`, panel tabs
 `aperbutroll`; drop-down menus, accordions and radio buttons none.
-Left: the drop-down choice's rollover; the queue, radio and text-field
-sounds.
+
+The radio buttons' sound function (`0x700d50`) gives `RBTNDOWN`
+(`radbutselectC`) for event 2 only, so a radio button presses with it
+(`SMVALBTN`). The text field plays `TEXTENTR` (`textentryfield`) after
+each character it takes (`0x7309c9`, unless the flag at `0x933a90` is
+set; the screens that set it are the test screens, the planets screen and
+the loading screen). The port plays it whenever a character goes into a
+text box (`setup::take_typed`). `QLSTSLCT` (`quelistselect`) is played
+by about twenty screens' list callbacks when an item is picked; the
+port plays it for a click on any list's row (`Table::row_at`). Left:
+the drop-down choice's rollover.
