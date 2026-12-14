@@ -169,9 +169,18 @@ All are `capacity × efficiency`, added to the ledger:
   the planet's minerals alone.
 - **Region slot 10** is region `+0x40`, the region's infrastructure
   (pass 122, [`government-unrest-research.md`](government-unrest-research.md),
-  government areas). **Region slot 47** is 1 minus a share of the
-  colony's pollution value; **planet slot 136** is a value on the colony,
-  1 by default. The port takes those two as 1 for now.
+  government areas). **Region slot 47** (`0x6be9c0`) is `1 - v / 250`,
+  with `v` the colony's pollution count (planet slot 124, colony `+0xc4`;
+  0 in every sample, so the port takes it as 1 for now).
+- **Planet slot 136** (`0x698ba0`, pass 123) is colony `+0x1f8`, which
+  `0x693010` sets to -1 each turn; the first read fills it. With `u` the
+  employed share (planet `+0x170`, the smaller of people and jobs, set by
+  slot 31, over the people, slot 19) and `idle` planet `+0x48`: 1, unless
+  `0 < u < 1`, when it is `2 - 1 / ((1 - idle - u) / u + 1)`, that is
+  `2 - u / (1 - idle)`. A planet with fewer jobs than people works its
+  areas harder. Saves keep it (the colony's fifth fixed value from
+  `+0x1d8`): 1.04 to 1.21 on the sample capitals. Ported as
+  `economy::colony_factor`.
 - **Unrest level** (region slot 2) is region `+0x1c`.
 - **Race food record** (`0x6cadb0`): `BioFood` and `MinFood` as shares.
 
@@ -595,8 +604,8 @@ AI's choices since pass 93).
 
 ## Still open
 
-- What changes region slot 47's pollution share and the colony value of
-  planet slot 136.
+- What changes the colony's pollution count (colony `+0xc4`), which
+  region slot 47 reads.
 - Planet `+0x38` (the sum of the children's slot 23), and the rest of the
   empire turn: slot 25 and how the treasury is spent. Tax rates are
   answered in

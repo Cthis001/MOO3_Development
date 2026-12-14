@@ -287,7 +287,7 @@ pub struct Conditions {
     /// Region slot 47 (`0x6be9c0`): 1 minus a share from the colony's
     /// pollution; 1 with none.
     pub pollution_factor: Fixed,
-    /// Planet slot 136 (`0x698ba0`), kept on the colony; 1 by default.
+    /// Planet slot 136 (`0x698ba0`, [`colony_factor`]); 1 by default.
     pub colony_factor: Fixed,
     /// Region unrest level (region `+0x1c`), 0 content to 5 subjugated.
     pub unrest: usize,
@@ -917,6 +917,28 @@ pub fn planet_staffing(
     (people, total, staffing(people, total))
 }
 
+/// Planet slot 136 (`0x698ba0`, colony `+0x1f8`, worked out again each
+/// turn: `0x693010` sets it to -1 and the first read fills it): with `u`
+/// the employed share of the people (planet `+0x170`, the smaller of
+/// people and jobs, over the people), `2 - u / (1 - idle)` when `u` is
+/// between 0 and 1, else 1. So a planet with fewer jobs than people works
+/// its areas harder.
+pub fn colony_factor(people: Fixed, jobs: Fixed, idle: Fixed) -> Fixed {
+    if people <= Fixed::ZERO {
+        return Fixed::ONE;
+    }
+    let employed = if jobs < people { jobs } else { people };
+    let u = employed.checked_div(people).unwrap_or(Fixed::ONE);
+    if u >= Fixed::ONE || u <= Fixed::ZERO {
+        return Fixed::ONE;
+    }
+    // In the original's steps: `1 / ((1 - idle - u) / u + 1)`.
+    let step = (Fixed::ONE - idle - u)
+        .checked_div(u)
+        .and_then(|v| Fixed::ONE.checked_div(v + Fixed::ONE));
+    step.map_or(Fixed::ONE, |v| Fixed::from_int(2) - v)
+}
+
 /// One turn of a planet's economy, in the original's order: every
 /// region's output (planet slot 21), the food balance, industry (planet
 /// slot 42), then the gross product (planet slot 22).
@@ -932,11 +954,20 @@ pub fn planet_ledger(cx: &Context<'_>, planet: &Planet) -> Ledger {
             cx.state_mods.get(usize::from(region.unrest_state)),
         ));
     }
+    // Planet `+0x48` (planet slot 31): the idle share of people, times the
+    // tax rate.
+    let idle = if people > Fixed::ZERO && jobs <= people {
+        (people - jobs).checked_div(people).unwrap_or(Fixed::ZERO) * cx.conditions.tax_rate
+    } else {
+        Fixed::ZERO
+    };
+    let colony = colony_factor(people, jobs, idle);
     // Region slot 10 is the region's infrastructure (region `+0x40`).
     let region_cx = |i: usize| Context {
         mods: region_mods[i].as_ref().unwrap_or(cx.mods),
         conditions: Conditions {
             region_factor: planet.body.regions[i].infrastructure,
+            colony_factor: colony,
             ..cx.conditions
         },
         ..*cx
@@ -961,13 +992,6 @@ pub fn planet_ledger(cx: &Context<'_>, planet: &Planet) -> Ledger {
     for (i, region) in planet.body.regions.iter().enumerate() {
         region_industry(&region_cx(i), planet, region, s, &mut l);
     }
-    // Planet `+0x48` (planet slot 31): the idle share of people, times the
-    // tax rate.
-    let idle = if people > Fixed::ZERO && jobs <= people {
-        (people - jobs).checked_div(people).unwrap_or(Fixed::ZERO) * cx.conditions.tax_rate
-    } else {
-        Fixed::ZERO
-    };
     l.gross_product = gross_product(cx, &l, idle);
     l.idle = idle;
     l
@@ -976,6 +1000,28 @@ pub fn planet_ledger(cx: &Context<'_>, planet: &Planet) -> Ledger {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn fewer_jobs_than_people_work_areas_harder() {
+        let f = Fixed::from_int;
+        // Enough jobs, or no people: 1.
+        assert_eq!(colony_factor(f(10), f(12), Fixed::ZERO), Fixed::ONE);
+        assert_eq!(colony_factor(Fixed::ZERO, f(1), Fixed::ZERO), Fixed::ONE);
+        // 8 jobs for 10 people, nobody idle: 2 - 0.8.
+        let v = colony_factor(f(10), f(8), Fixed::ZERO);
+        assert!(
+            (v - Fixed::from_ratio(6, 5).unwrap()).raw().abs() < 4,
+            "{v}"
+        );
+        // Idle people (times the tax rate) bring it down: 2 - 0.8 / 0.9.
+        let v = colony_factor(f(10), f(8), Fixed::from_ratio(1, 10).unwrap());
+        assert!(
+            (v - Fixed::from_ratio(10, 9).unwrap()).raw().abs() < 4,
+            "{v}"
+        );
+        // No jobs at all: 1.
+        assert_eq!(colony_factor(f(10), Fixed::ZERO, Fixed::ZERO), Fixed::ONE);
+    }
 
     #[test]
     fn areas_fill_like_the_original() {
