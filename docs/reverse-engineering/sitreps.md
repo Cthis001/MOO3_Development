@@ -32,6 +32,7 @@ filters use.
 1, event 2, red 3, else 4), with the type, the class and its category.
 The report is filed (`0x5879a0`) as a `0x80`-byte entry on the list at
 `+0x44`/`+0x48`: the name, two numbers, four strings and a flag (`+0x78`).
+The report is also kept on a second list whether or not it has a row.
 The text is one of the row's three, picked with C `rand()` (`0x7bc1f0`)
 by the statement generator.
 
@@ -79,6 +80,36 @@ planet's specials) are dropped. They are not part of the state hash.
   people settle tells its new owner (`NewColony`). Outposts leave their
   planet unowned in the original, so they say nothing.
 
+* **Colony ships** (`0x49aef0`, `0x4627c0`, `0x462bc0`): a planet another
+  empire holds gives `ColonyFailedColonyExists` (a colony ship in the
+  task force) or `OutpostFailedColonyExists` (an outpost ship), with the
+  planet and its owner, each turn the task force tries; each colony ship
+  that lands `ColonyShipLanded`; the first ship that finds no region
+  `ColonyFailedNoRegion` or `OutpostFailedNoRegion` (one flag for both).
+  `OutpostShipLanded` and `ColonyFailedGuardianPlanet` have no row
+  ([original-bugs.md](../original-bugs.md), 22), so the port raises
+  neither. The port's outposts own their planet, so a colony or outpost
+  sent to one fails without a report.
+* **Space battles** (`tCombatResultsForPlayer` slot 11, `0x468970`): each
+  side is told whether it attacked or defended a planet or fought over
+  a system, and whether it won, lost or neither (`SBAttackWon`,
+  `SBDefendLost`, `TheirPlanetDefenseless` and the rest), with the
+  planet or star and its casualties: the value of its ships lost
+  (ship `+0x80`) over its total, in percent, rounded and kept to 0 to
+  100. The port fights over whole systems, so it gives `SBSystemWon`,
+  `SBSystemLost`, `SBDraw` (no winner, a ship lost) or `SBNoFight`, and
+  counts ships for the casualties (`reports::battle`).
+* **Antaran expeditions** (`0x464160`): each turn's outcome but nothing
+  (`AntaranExp1` to `AntaranExp9`).
+* **Contact** (`0x5bd720`): a new record gives `FirstContact`, contact
+  made again after it was lost `ReestablishContact`, with the other
+  empire. The original tells whichever of the two is the local player;
+  the port tells both.
+* **Unrest** (planet slot 358, `0x699150`, ends with `0x6aeb60`): every
+  turn each planet whose worst region's unrest state is 1, 2 or 3 tells
+  its owner (`Unrest1` to `Unrest3`); calm, revolt and subjugation say
+  nothing.
+
 Not known: what `[0x9d8d94] +0x8c` is. The specials' reports also need
 it set; it may be off while the galaxy is made, in which case the
 home systems' finds are not reported.
@@ -98,6 +129,6 @@ lost some other way, task forces arrived, research levels, debt).
 
 ## Still to report
 
-Everything else: battles, colony and outpost ships, research, diplomacy,
-the senate, spies, Antarans, leaders, revolts, buildings and ships
-built, and the rest of the 291.
+Diplomatic offers and treaties (`0x5b3a20`), the senate's bills
+(`0x5c3c50`), empires destroyed (`tEmpire` slot 86), research, spies,
+leaders, revolts, buildings and ships built, and the rest of the 291.

@@ -781,16 +781,43 @@ pub fn mark_seen(diplomacy: &mut Diplomacy, galaxy: &crate::galaxy::Galaxy) {
 /// (`0x5bd720`, creating the record the first time); one that has not
 /// loses it (`0x5bdb90`). Two empires with seats in the Orion Senate
 /// always have contact.
-pub fn make_contact(diplomacy: &mut Diplomacy, rules: &DiplomacyRules, parties: &[Party]) {
+///
+/// A new record tells both empires (`FirstContact`, with the other
+/// empire), and contact made again after it was lost `ReestablishContact`.
+/// The original tells whichever of the two is the local player.
+pub fn make_contact(
+    diplomacy: &mut Diplomacy,
+    rules: &DiplomacyRules,
+    parties: &[Party],
+) -> Vec<crate::reports::Report> {
+    use crate::reports::{kind, Report, Value};
+    let mut reports = Vec::new();
     for me in parties {
         for other in parties.iter().filter(|o| o.id != me.id) {
             if (me.member && other.member) || diplomacy.has_seen(me.id, other.id) {
-                establish(diplomacy, rules, me, other, 1);
+                let kind = match establish(diplomacy, rules, me, other, 1) {
+                    Some(Contact::First) => kind::FIRST_CONTACT,
+                    Some(Contact::Again) => kind::REESTABLISH_CONTACT,
+                    None => continue,
+                };
+                for (a, b) in [(me.id, other.id), (other.id, me.id)] {
+                    reports.push(Report::new(a, kind).value1(Value::Empire(b)));
+                }
             } else {
                 lose_contact(diplomacy, me.id, other.id);
             }
         }
     }
+    reports
+}
+
+/// What [`establish`] did.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Contact {
+    /// Made the pair's record.
+    First,
+    /// Raised its contact level.
+    Again,
 }
 
 /// When the Orion Senate opens at game start (`0x5c1000`), every member
@@ -804,20 +831,23 @@ pub fn make_contact_members(diplomacy: &mut Diplomacy, rules: &DiplomacyRules, p
 }
 
 /// `0x5bd720`: raise the pair's contact to `level`, creating the record
-/// when they have none.
+/// when they have none. Returns what changed, if anything.
 pub fn establish(
     diplomacy: &mut Diplomacy,
     rules: &DiplomacyRules,
     a: &Party,
     b: &Party,
     level: u8,
-) {
+) -> Option<Contact> {
     if a.id == b.id || a.id.0 >= 32 || b.id.0 >= 32 {
-        return;
+        return None;
     }
     if let Some(r) = diplomacy.relation_mut(a.id, b.id) {
-        r.contact = r.contact.max(level);
-        return;
+        if r.contact < level {
+            r.contact = level;
+            return Some(Contact::Again);
+        }
+        return None;
     }
     let (lo, hi) = if a.id.0 < b.id.0 { (a, b) } else { (b, a) };
     let r = new_relation(rules, lo, hi, level);
@@ -825,6 +855,7 @@ pub fn establish(
         .relations
         .partition_point(|x| x.empires < r.empires);
     diplomacy.relations.insert(at, r);
+    Some(Contact::First)
 }
 
 /// `0x5bdb90` and `0x5b1c20(0)`: the pair loses contact. Their stance
@@ -1896,6 +1927,25 @@ mod tests {
             series: 0,
             member: false,
         }
+    }
+
+    #[test]
+    fn contact_tells_both_empires_first_and_again() {
+        use crate::reports::{kind, Value};
+        let mut d = Diplomacy::default();
+        let (a, b) = (party(1, 0, 0), party(2, 1, 0));
+        d.mark_seen(a.id, b.id);
+        d.mark_seen(b.id, a.id);
+        let out = make_contact(&mut d, &rules(), &[a.clone(), b.clone()]);
+        assert_eq!(out.len(), 2);
+        assert!(out.iter().all(|r| r.kind == kind::FIRST_CONTACT));
+        assert_eq!(out[0].empire, a.id);
+        assert_eq!(out[0].value1, Some(Value::Empire(b.id)));
+        assert_eq!(out[1].value1, Some(Value::Empire(a.id)));
+        // Nothing new while it lasts.
+        assert!(make_contact(&mut d, &rules(), &[a.clone(), b.clone()]).is_empty());
+        lose_contact(&mut d, a.id, b.id);
+        assert!(establish(&mut d, &rules(), &a, &b, 1) == Some(Contact::Again));
     }
 
     fn rules() -> DiplomacyRules {

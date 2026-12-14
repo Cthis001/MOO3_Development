@@ -203,6 +203,10 @@ pub trait Host {
     fn open_tech(&mut self, empire: EmpireId, k: usize, rng: &mut GameRng);
     /// The expedition is over (`0x4630a0` deletes its task force).
     fn end(&mut self, ex: &Expedition);
+    /// Tell its empire how the turn went.
+    fn report(&mut self, report: crate::reports::Report) {
+        let _ = report;
+    }
 }
 
 /// What `0x463ce0` reports (`AntaranExp1` to `AntaranExp9`; 10 is nothing).
@@ -319,7 +323,15 @@ fn after(
         }
         return After::Keep;
     }
-    match step(rules, ex, all, host, rng) {
+    let o = step(rules, ex, all, host, rng);
+    // Its empire hears of each outcome but nothing (`AntaranExp1` to 9).
+    if o <= outcome::LOST {
+        host.report(crate::reports::Report::new(
+            ex.empire,
+            format!("AntaranExp{}", o + 1),
+        ));
+    }
+    match o {
         outcome::BROUGHT => After::Award { end: false },
         outcome::LOST => After::End,
         outcome::HOME if ex.brought => After::End,

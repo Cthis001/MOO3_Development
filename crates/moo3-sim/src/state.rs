@@ -736,6 +736,9 @@ impl GameState {
                 Phase::FindBattles => conflicts = crate::battle::find_battles(self),
                 Phase::SpaceCombat => {
                     report.battles = crate::battle::fight_battles(self, &conflicts);
+                    for b in &report.battles {
+                        self.reports.extend(crate::reports::battle(b));
+                    }
                 }
                 Phase::GroundCombat => {
                     crate::ground::fight_ground_battles(self);
@@ -1057,13 +1060,14 @@ impl GameState {
                         designs: &e.designs,
                     })
                     .collect();
-                crate::colonize::land_colonies(
+                let landed = crate::colonize::land_colonies(
                     &mut self.fleets,
                     &mut self.galaxy.systems,
                     &empires,
                     rules,
                     &fleet.colonists,
                 );
+                self.reports.extend(landed);
                 // A planet its people settle becomes the empire's colony at
                 // the ownership check, which tells it (`NewColony`); an
                 // outpost leaves the planet unowned in the original.
@@ -1117,6 +1121,8 @@ impl GameState {
         // specials count down, their ownership check (a planet in revolt
         // breaks away), then task forces explore the systems they are in.
         crate::specials::end_of_turn(&mut self.galaxy.systems);
+        let unrest = crate::reports::unrest(&self.galaxy.systems);
+        self.reports.extend(unrest);
         self.revolts();
         self.fog
             .explore_with_task_forces(&mut self.galaxy, &self.fleets);
@@ -1500,7 +1506,8 @@ impl GameState {
         };
         crate::diplomacy::mark_seen(&mut self.diplomacy, &self.galaxy);
         let parties = self.parties(&rules);
-        crate::diplomacy::make_contact(&mut self.diplomacy, &rules.diplomacy, &parties);
+        let met = crate::diplomacy::make_contact(&mut self.diplomacy, &rules.diplomacy, &parties);
+        self.reports.extend(met);
         // The senate's turn comes first (`0x5be770`).
         let holdings: Vec<crate::senate::Holdings> =
             parties.iter().map(|p| self.holdings(p.id)).collect();
@@ -3370,6 +3377,10 @@ impl ExpeditionHost<'_> {
 }
 
 impl crate::antarans::Host for ExpeditionHost<'_> {
+    fn report(&mut self, report: crate::reports::Report) {
+        self.state.reports.push(report);
+    }
+
     fn score_parts(
         &self,
         ex: &crate::antarans::Expedition,
