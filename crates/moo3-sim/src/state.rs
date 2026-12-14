@@ -191,6 +191,109 @@ impl GameState {
         Self::with_empires(seed, config, &[])
     }
 
+    /// A game from one of the original's saves (`.gam`), going on from
+    /// where it was saved; `file` names it in errors. `config` gives the
+    /// rules (its race and fleet rules are needed) and the game options;
+    /// its map settings are not used.
+    ///
+    /// The map, empires, designs, ships, task forces and research come
+    /// from the save ([`crate::original`]). So do the turn (the save's
+    /// turn less one: the original counts from 1), the senate's seats
+    /// (`ORNSENSV`, each slot's seat) and which empires have met (a
+    /// pair in `FRGNRLSV`; the treaties and attitudes are not read yet).
+    /// The seed is made from the save's three random seeds. What the
+    /// port keeps and the save does not (leaders, spies, events, ground
+    /// forces, colonies' own figures) starts as in a new game.
+    pub fn from_original(data: &[u8], file: &str, config: &GalaxyConfig) -> Result<Self, String> {
+        let first_draw = moo3_core::rng::draws();
+        let err = |e: moo3_data::DataError| e.to_string();
+        let save = moo3_data::gam::Save::parse(file, data).map_err(err)?;
+        let header = save.header(file).map_err(err)?;
+        let small = save.small_sections(file).map_err(err)?;
+        let g = save.galaxy(file).map_err(err)?;
+        let players = save.players(file).map_err(err)?;
+        let tech = save.technology(file).map_err(err)?;
+        let races = config
+            .races
+            .clone()
+            .ok_or("loading a save needs the race rules")?;
+        let rules = config
+            .fleet
+            .clone()
+            .ok_or("loading a save needs the fleet rules")?;
+        let orion = crate::original::new_orions_star(&players);
+        let mut galaxy = crate::original::galaxy(&g, orion);
+        let mut e =
+            crate::original::empires(&header, &small.master, &players, &g, &races, &mut galaxy);
+        let mut fleets = crate::original::fleets(&players, &mut e, &rules.weapons).map_err(err)?;
+        fleets.combat_timer = config.combat_timer;
+        for (empire, &slot) in e.empires.iter_mut().zip(&e.slots) {
+            empire.tech = crate::original::research(&tech, slot, &races.research);
+        }
+        let n = small.game.numbers;
+        let seed = u64::from(n[3] as u32)
+            ^ u64::from(n[4] as u32).rotate_left(21)
+            ^ u64::from(n[5] as u32).rotate_left(42);
+        let mut fog = crate::fog::Fog::new(&galaxy);
+        fog.claim_owned(&mut galaxy);
+        let mut senate = crate::senate::Senate::new(std::iter::empty());
+        for (i, &slot) in e.slots.iter().enumerate() {
+            if let (Some(&(seat, _)), Some(place)) = (
+                small.senate.members.get(usize::from(slot)),
+                senate.seats.get_mut(i),
+            ) {
+                *place = seat as i32 as i8;
+            }
+        }
+        if senate.seats.first() == Some(&crate::senate::seat::ORION) {
+            senate.seat_new_orions();
+        }
+        let mut state = Self {
+            seed,
+            turn: u32::from(small.game.turn.max(1)) - 1,
+            galaxy,
+            empires: e.empires.clone(),
+            races: config.races.clone(),
+            fleets,
+            fleet_rules: config.fleet.clone(),
+            fog,
+            hired: Default::default(),
+            ground: Default::default(),
+            diplomacy: Default::default(),
+            senate,
+            spies: Default::default(),
+            events: crate::events::Events {
+                setting: config.event_frequency,
+                ..Default::default()
+            },
+            antarans: Default::default(),
+            victory: crate::victory::Victory {
+                enabled: config.victories,
+                ..Default::default()
+            },
+            draws: 0,
+            opening: false,
+        };
+        let parties = state.parties(&races);
+        for r in &small.relations {
+            let (Some(a), Some(b)) = (e.of_slot(r.between.0), e.of_slot(r.between.1)) else {
+                continue;
+            };
+            let (Some(pa), Some(pb)) = (
+                parties.iter().find(|p| p.id == a),
+                parties.iter().find(|p| p.id == b),
+            ) else {
+                continue;
+            };
+            crate::diplomacy::establish(&mut state.diplomacy, &races.diplomacy, pa, pb, 1);
+            crate::diplomacy::establish(&mut state.diplomacy, &races.diplomacy, pb, pa, 1);
+        }
+        state.snapshot_power();
+        state.open_turn();
+        state.draws = moo3_core::rng::draws().wrapping_sub(first_draw);
+        Ok(state)
+    }
+
     /// A new game. With any players, the New Orions are empire 0 (the
     /// original's slot 0, made by `0x4c62d0` and housed at Orion by
     /// `0x405260`) and the players follow from id 1 in order; more than

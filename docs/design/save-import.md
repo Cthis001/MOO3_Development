@@ -72,8 +72,16 @@ kind of object in a new save gets that object added.
    * **5d, research** (done). `original::research` gives each empire
      its schools, fields, tech tree and projects, and works out again
      what its known technologies give it.
-   * **5e, the rest.** Relations, the senate, leaders and spies, as far
-     as the port has them; then a `GameState` that plays a turn.
+   * **5e, a game that plays on** (done). `GameState::from_original`
+     puts the parts together, with the turn (the original counts from
+     1), the senate's seats, which empires have met, and a seed made
+     from the save's three random seeds. Two builds of a save hash the
+     same, and turns run.
+   * **5f, colonies.** Each colony's own figures (its tax rate, spending
+     and build queues) are not read yet, so a loaded economy runs
+     richer than the original's: in the samples a treasury grows about
+     125 AU a turn where the original's grows about 30. Treaties,
+     attitudes, leaders and spies follow.
 
    Saves in the port are replays: the start and each turn's orders. A
    game loaded from the original has no such start. Building the state
