@@ -427,6 +427,11 @@ impl GameState {
                 c
             });
         }
+        // `0x685140` (empire slot 74, the starting government) sets press
+        // freedom to 1 for every empire; the samples agree.
+        for e in &mut empires {
+            e.press = crate::empire::START_PRESS;
+        }
         if let Some(races) = &config.races {
             for e in &mut empires {
                 if let Some(info) = races.race_for(e.id, e.race) {
@@ -2432,6 +2437,7 @@ impl GameState {
                 | Command::SpyItem { .. }
                 | Command::SpyOperations { .. }
                 | Command::SpyRisk { .. }
+                | Command::SetPressFreedom { .. }
                 | Command::SendExpedition { .. }
                 | Command::BuildShips { .. }
                 | Command::AddDesign { .. }
@@ -2700,6 +2706,15 @@ impl GameState {
                 self.empire_mut(id)
                     .ok_or(Rejection::NoSuchIssuer)?
                     .spending_policy = *policy;
+                Ok(())
+            }
+            (Issuer::Empire(id), Command::SetPressFreedom { level }) => {
+                // The original takes any number; the scandals' press table
+                // has six rows.
+                if *level > crate::empire::MAX_PRESS {
+                    return Err(Rejection::Invalid(format!("no press freedom {level}")));
+                }
+                self.empire_mut(id).ok_or(Rejection::NoSuchIssuer)?.press = *level;
                 Ok(())
             }
             (Issuer::Empire(id), Command::SetWarFooting { level }) => {

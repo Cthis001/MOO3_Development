@@ -354,9 +354,15 @@ adds to the attribution roll by the owner's press freedom. `Misc Cover
 Up and Scandal` is not read here.
 
 **Press freedom** is the empire's `+0x20c`, order 22 with setting 2
-(`0x678d40`); the constructor (`0x6714a0`) leaves it alone (0, Free). The
-port keeps it as `Empire::press`, read from saves (`+0x1fc` block, fifth
-word); the order is not accepted yet.
+(`0x678d40`, which takes any number; slot 164 reads the settings back,
+slot 107 returns press freedom alone). The constructor (`0x6714a0`)
+leaves it at 0 (Free). Then the starting government (`0x685140`, empire
+slot 74, also run for a breakaway empire) sets it to 1, and `+0x210` and
+`+0x211` to 4. Every empire in the samples has 1, the New Orions too.
+The port keeps it as `Empire::press`, read from saves (`+0x1fc` block,
+fifth word). Every empire starts at 1 (`empire::START_PRESS`, pass 144),
+and the order is `Command::SetPressFreedom`, which refuses more than 5,
+the last row of the press table.
 
 1. **Cover-up** (slot 57). With no target the mission stays hidden. The
    sum is: the ability of the leader in the target office's first job
@@ -407,8 +413,8 @@ reports `ScandalCorrect`, `ScandalLie` and `ScandalAccuser` are in
 
 ### Not ported yet
 
-The leaders' spy skills, the empire cost factor, the leaders in
-the office's and the ministries' jobs, and the press freedom order.
+The leaders' spy skills, the empire cost factor, and the leaders in
+the office's and the ministries' jobs.
 
 ### Pass 139: what is left is mostly dead or the screen's
 

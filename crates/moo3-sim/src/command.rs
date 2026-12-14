@@ -351,6 +351,9 @@ pub enum Command {
     /// Set how risky `target` is to spy on (order `0xd`, office `+0x6c`);
     /// the next turn works it out again.
     SpyRisk { target: EmpireId, risk: i32 },
+    /// Set the issuer's press freedom, Free (0) to Banned (5) (order 22
+    /// with setting 2, empire `+0x20c`).
+    SetPressFreedom { level: u8 },
 }
 
 impl Command {
@@ -417,6 +420,7 @@ impl Command {
             Self::SpyItem { .. } => 58,
             Self::SpyOperations { .. } => 59,
             Self::SpyRisk { .. } => 60,
+            Self::SetPressFreedom { .. } => 61,
         }
     }
 }
@@ -594,6 +598,7 @@ impl CommandBuffer {
                     w.extend(high.to_le_bytes());
                 }
                 Command::SpyFocus { focus } => w.push(*focus),
+                Command::SetPressFreedom { level } => w.push(*level),
                 Command::SpyItem { item } => w.push(*item),
                 Command::SpyOperations { points } => w.extend(points.to_le_bytes()),
                 Command::SpyRisk { target, risk } => {
@@ -911,6 +916,7 @@ impl CommandBuffer {
                     high: r.u32()? as i32,
                 },
                 57 => Command::SpyFocus { focus: r.u8()? },
+                61 => Command::SetPressFreedom { level: r.u8()? },
                 58 => Command::SpyItem { item: r.u8()? },
                 59 => Command::SpyOperations {
                     points: r.u32()? as i32,
@@ -1390,7 +1396,8 @@ mod tests {
         .push(Command::SpyRisk {
             target: EmpireId(3),
             risk: 2,
-        });
+        })
+        .push(Command::SetPressFreedom { level: 4 });
         b
     }
 

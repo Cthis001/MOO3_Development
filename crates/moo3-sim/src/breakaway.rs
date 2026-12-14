@@ -149,6 +149,7 @@ impl GameState {
         let colours: Vec<u8> = self.empires.iter().map(|o| o.colour).collect();
         e.flag = crate::empire::draw_flag(&flags, &mut rng.clone());
         e.colour = crate::empire::draw_colour(&colours, &mut rng.clone());
+        e.press = crate::empire::START_PRESS;
         if let Some(rules) = self.races.clone() {
             if let Some(info) = rules.race_for(e.id, e.race) {
                 e.name = rules
