@@ -877,6 +877,11 @@ impl Hud {
             .unwrap_or_default();
         if let Some(s) = &strings {
             names = names.with_strings(s);
+            let types = install
+                .and_then(|i| i.rules().ok())
+                .and_then(|r| moo3_data::rules::sitrep::load(&r).ok())
+                .unwrap_or_default();
+            moo3_client::sitrep::load_names(&mut names, &types, s);
         }
         let race_list = install
             .and_then(moo3_client::choose_race::Races::load)

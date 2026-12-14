@@ -79,9 +79,10 @@ The other classes (sector, system, building, ship, ground unit,
 technology and leader effects) are never used by the shipped table and
 are not ported.
 
-### Not ported
+### Ported later
 
-The reports (sitreps). Collateral damage reaches buildings and areas
+The reports are raised since the situation reports' first part
+([sitreps.md](sitreps.md)). Collateral damage reaches buildings and areas
 since pass 95 (`planet_buildings::collateral`, aimed at the event's
 class).
 

@@ -30,6 +30,7 @@ pub mod population;
 pub mod race;
 pub mod research;
 pub mod senate;
+pub mod sitrep;
 pub mod specials;
 pub mod spies;
 pub mod star_lane;

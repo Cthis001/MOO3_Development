@@ -748,8 +748,9 @@ pub fn end_of_turn(systems: &mut [Option<StarSystem>]) {
 /// (special slot 3), then each region's two (region slot 77, `0x6bca50`,
 /// special slot 2). A special is found once, by whoever comes first
 /// (`+0x18`); what each newly found one gives (`DiscoverEffect`) is
-/// returned in that order. The person who finds one is told
-/// (`SpecialDiscovered`; reports are not ported).
+/// returned in that order. The finder is told first
+/// ([`Found::Discovered`]: `SpecialDiscovered` with the planet and the
+/// special's name, before an event special loses it).
 ///
 /// Ruins differ (`tSpecRuin`): on a planet itself they are never found
 /// (slot 3 is empty), and in a region they remember who found them
@@ -775,6 +776,12 @@ pub fn discover(
     }
     let find = |s: &mut Special, out: &mut Vec<Found>| {
         s.flags[0] = 1;
+        if !matches!(s.extra, Extra::Splinter { .. }) {
+            out.push(Found::Discovered {
+                at: (star, orbit),
+                name: s.name,
+            });
+        }
         out.extend(s.discover.iter().copied().map(Found::Reward));
         match &mut s.extra {
             Extra::Ruins { field_40, .. } => *field_40 = i64::from(empire.0 as u8),
@@ -811,6 +818,12 @@ pub fn discover(
 /// What finding a special gives its finder.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Found {
+    /// A special found: its planet and name, for the finder's report
+    /// (`SpecialDiscovered`; a splinter colony reports when it settles).
+    Discovered {
+        at: (moo3_core::StarId, u8),
+        name: Tag,
+    },
     /// A `DiscoverEffect` item ([`reward`]).
     Reward(Effect),
     /// An event special's event: its `EffectTable` row (`effIdx`, none
@@ -847,23 +860,27 @@ const NATIVES: std::ops::Range<i64> = 8..19;
 ///   at once, unless another empire holds it (the original would mix the
 ///   two races; the port keeps one per planet);
 /// * else the special loses its name.
+///
+/// The finder is told of the natives (`SPLINCOL`, the species and the
+/// planet) or of its own settlers (`SpecialDiscovered`), and of nothing
+/// when the special lost its name.
 pub fn splinter(
     planet: &mut Planet,
     index: usize,
     finder: moo3_core::EmpireId,
     finder_class: u8,
     class_of: &dyn Fn(i64) -> u8,
-) {
+) -> Settled {
     let n = planet.body.regions.len();
     if n == 0 {
-        return;
+        return Settled::Nothing;
     }
     let Some(Special {
         extra: Extra::Splinter { max_pop, field_48 },
         ..
     }) = planet.specials.get(index)
     else {
-        return;
+        return Settled::Nothing;
     };
     let (mut max_pop, field_48) = (*max_pop, *field_48);
     let start = (field_48 as u32 % n as u32) as usize;
@@ -874,9 +891,11 @@ pub fn splinter(
             best = (c, species);
         }
     }
+    let settled;
     let (name, description) = if best.0 < 4 && best.0 < finder_class {
         let count = (n as i64 + 1) / 2;
         max_pop = (max_pop * Fixed::from_int(2)).div_int(count);
+        settled = Settled::Natives(best.1);
         (Tag::new("spMagnt"), Tag::new("spMagntD"))
     } else if finder_class < 4 {
         if planet.owner.is_none() || planet.owner == Some(finder) {
@@ -890,14 +909,28 @@ pub fn splinter(
         }
         max_pop = Fixed::ZERO;
         let s = &planet.specials[index];
+        settled = Settled::Finder(s.name);
         (s.name, s.description)
     } else {
+        settled = Settled::Nothing;
         (Tag([0; 8]), Tag([0; 8]))
     };
     let s = &mut planet.specials[index];
     s.name = name;
     s.description = description;
     s.extra = Extra::Splinter { max_pop, field_48 };
+    settled
+}
+
+/// Who a splinter colony turned out to be ([`splinter`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Settled {
+    /// Natives of this species.
+    Natives(i64),
+    /// The finder's own people; the special keeps this name.
+    Finder(Tag),
+    /// No one.
+    Nothing,
 }
 
 /// Give `empire` what a found special gives (special slot 24,
@@ -1013,7 +1046,7 @@ pub fn terraform_survival(planet: &mut Planet, rng: &mut GameRng) {
 /// splinter colonies settle ([`splinter`]). An Antaran X's artifact goes
 /// to its finder (`0x6c5f30`: `0x464d10`, which opens the artifact's
 /// technology, then the Antaran win check, which the port makes each
-/// turn).
+/// turn). Returns the finders' reports.
 #[allow(clippy::too_many_arguments)]
 pub fn pay(
     found: &mut Vec<(moo3_core::EmpireId, Found)>,
@@ -1024,9 +1057,20 @@ pub fn pay(
     systems: &mut [Option<StarSystem>],
     races: Option<&crate::homeworld::RaceRules>,
     rng: &mut GameRng,
-) {
+) -> Vec<crate::reports::Report> {
+    use crate::reports::{kind, Report, Value};
+    let planet = |at: (moo3_core::StarId, u8)| Value::Planet {
+        star: at.0,
+        orbit: at.1,
+    };
+    let mut reports = Vec::new();
     for (id, f) in found.drain(..) {
         match f {
+            Found::Discovered { at, name } => reports.push(
+                Report::new(id, kind::SPECIAL_DISCOVERED)
+                    .value1(planet(at))
+                    .value2(Value::String(name)),
+            ),
             Found::Reward(effect) => {
                 if let Some(e) = empires.iter_mut().find(|e| e.id == id) {
                     reward(e, effect);
@@ -1074,10 +1118,29 @@ pub fn pay(
                         .find(|h| h.species == species)
                         .map_or(7, |h| crate::population::climate_class(tables, &body, h))
                 };
-                splinter(planet, index, id, finder_class, &class_of);
+                match splinter(planet, index, id, finder_class, &class_of) {
+                    Settled::Natives(species) => reports.push(
+                        Report::new(id, kind::SPLINTER_COLONY)
+                            .value1(Value::Species(species))
+                            .value2(Value::Planet {
+                                star: at.0,
+                                orbit: at.1,
+                            }),
+                    ),
+                    Settled::Finder(name) => reports.push(
+                        Report::new(id, kind::SPECIAL_DISCOVERED)
+                            .value1(Value::Planet {
+                                star: at.0,
+                                orbit: at.1,
+                            })
+                            .value2(Value::String(name)),
+                    ),
+                    Settled::Nothing => {}
+                }
             }
         }
     }
+    reports
 }
 
 impl StableHash for Effect {
@@ -1380,7 +1443,7 @@ pub(crate) mod tests {
             .into_iter()
             .map(|f| (finder, f))
             .collect();
-        assert_eq!(found, vec![(finder, Found::Artifact(k))]);
+        assert_eq!(found[1..], [(finder, Found::Artifact(k))]);
         pay(
             &mut found,
             &mut [],
@@ -1549,9 +1612,12 @@ pub(crate) mod tests {
             .push(found("AddReseE+=30, mAddGold*=2"));
         let mut fog = crate::fog::Fog::default();
         let (a, b) = (moo3_core::EmpireId(0), moo3_core::EmpireId(1));
-        // Exploring finds them: the planet's first, then the regions'.
+        // Exploring finds them: the planet's first, then the regions',
+        // each told before it pays.
         let first = crate::fog::raise(&mut p, a, crate::fog::Scan::Surface, moo3_core::StarId(0));
-        assert_eq!(first.len(), 3);
+        assert_eq!(first.len(), 5);
+        assert!(matches!(first[0], Found::Discovered { .. }));
+        assert!(matches!(first[2], Found::Discovered { .. }));
         fog.found.extend(first.into_iter().map(|e| (a, e)));
         // Nobody finds them twice, not even a new owner.
         assert!(
@@ -1566,7 +1632,7 @@ pub(crate) mod tests {
             crate::empire::Empire::new(b, String::new(), crate::empire::Controller::Ai, 0, None),
         ];
         let mut events = crate::events::Events::default();
-        pay(
+        let reports = pay(
             &mut fog.found,
             &mut empires,
             &mut events,
@@ -1577,6 +1643,17 @@ pub(crate) mod tests {
             &mut GameRng::new(1),
         );
         assert!(fog.found.is_empty() && events.active.is_empty());
+        assert_eq!(reports.len(), 2);
+        assert!(reports
+            .iter()
+            .all(|r| r.empire == a && r.kind == crate::reports::kind::SPECIAL_DISCOVERED));
+        assert_eq!(
+            reports[1].value1,
+            Some(crate::reports::Value::Planet {
+                star: moo3_core::StarId(0),
+                orbit: p.orbit
+            })
+        );
         // Gold goes into the treasury, truncated, only with `+=`; the
         // rest waits on the empire's list.
         assert_eq!(empires[0].treasury, 40);
@@ -1777,8 +1854,9 @@ pub(crate) mod tests {
             .into_iter()
             .map(|f| (finder, f))
             .collect();
-        assert_eq!(found.len(), 3);
-        // Found, an event special loses its name.
+        // Each is told with its name, which it then loses.
+        assert_eq!(found.len(), 6);
+        assert!(matches!(found[0].1, Found::Discovered { name, .. } if name != Tag([0; 8])));
         assert_eq!(p.body.regions[0].specials[0].name, Tag([0; 8]));
         let mut events = crate::events::Events::default();
         pay(

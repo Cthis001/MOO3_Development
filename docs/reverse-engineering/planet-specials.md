@@ -403,7 +403,8 @@ turn until the ruin runs out. That is the one way `AddReseE` counts.
 * `fog::raise` finds a planet's specials (`specials::discover`) when the
   view goes up from nothing or to full, and `specials::pay` hands the
   finders their rewards (`Empire::own_effects`, emptied when aging
-  starts). The `SpecialDiscovered` report is not ported. An event
+  starts), and the finders their `SpecialDiscovered` reports
+  ([sitreps.md](sitreps.md)). An event
   special's discovery starts its event (`events::from_special`, with the
   `EffectTable` rows in `RaceRules::special_events`); `EvLdrEnt` is the
   port's `events::Effect::Hire` (`leaders::hire`).
@@ -427,9 +428,14 @@ turn until the ruin runs out. That is the one way `AddReseE` counts.
   (`guardian::freed`, `guardian::present`) runs whenever finds are
   paid, which follows both of the original's calls, and hands the
   artifact over as `Found::Artifact`. A Guardian planet is never
-  settled, as an owned planet; its troops and the Guardian's combat
-  side (`OriGuardianCombat`, `0x588ed0`; system defense, `0x525970`)
-  are not ported.
+  settled, as an owned planet; its troops are not ported. Its ship
+  fights as a ship with no task force does. In the original a star's
+  system ships (up to 18) are formed into a pseudo task force, "Guardian"
+  or "System Defense Ships" (`0x46bd90`, `0x525970`).
+  `OriGuardianCombat` (`0x588ed0`) is not combat rules: it is the model
+  name the system ships take for empire 0 or 32, from the table at
+  `0x912514` (`HumSysShip`, `EthSysShip` ... `SauSysShip` by species
+  family, then `OriGuardianCombat`).
 * `homeworld::produce` works out the cost (`specials::elimination_cost`)
   and pays it (`specials::pay_elimination`) from what the spending left
   (`Bought::left`: the money available less the build queues'; the

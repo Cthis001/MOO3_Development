@@ -66,9 +66,10 @@ The details, and what the port does, are in
 
 Settling a planet a Guardian guards fails (`ColonyFailedGuardianPlanet`,
 `0x49aef0`). Taking it hands over its artifact (`tSpecGuardian` slot 16,
-`0x6c62b0`, then the Antaran win check `0x464dd0`). `OriGuardianCombat`
-(`0x588ed0`) and the Guardian system defense ships (`0x525970`) are the
-combat side.
+`0x6c62b0`, then the Antaran win check `0x464dd0`). The Guardian's ship
+is a system ship: a star's system ships form a "Guardian" or "System
+Defense Ships" pseudo task force (`0x46bd90`, `0x525970`), and
+`OriGuardianCombat` (`0x588ed0`) is their model name for empire 0 or 32.
 
 ## Game creation order (`0x4c62d0`)
 

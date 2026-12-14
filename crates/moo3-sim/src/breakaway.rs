@@ -184,7 +184,11 @@ impl GameState {
         Some(id)
     }
 
-    fn planet_mut(&mut self, star: StarId, orbit: u8) -> Option<&mut crate::system::Planet> {
+    pub(crate) fn planet_mut(
+        &mut self,
+        star: StarId,
+        orbit: u8,
+    ) -> Option<&mut crate::system::Planet> {
         self.galaxy
             .systems
             .get_mut(star.0 as usize)?
@@ -254,6 +258,13 @@ impl GameState {
             }
         }
         for (star, orbit) in emptied {
+            // Its owner is told (`LostPlanetPopDown`) first.
+            if let Some(owner) = self.planet_mut(star, orbit).and_then(|p| p.owner) {
+                self.reports.push(
+                    crate::reports::Report::new(owner, crate::reports::kind::LOST_PLANET_POP_DOWN)
+                        .value1(crate::reports::Value::Planet { star, orbit }),
+                );
+            }
             self.abandon(star, orbit, reason::DEPOPULATED);
         }
         for (star, orbit) in leaving {
