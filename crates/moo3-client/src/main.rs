@@ -3134,14 +3134,31 @@ impl App {
             Some(Ok((after, report, orders))) => {
                 let before = std::mem::replace(&mut self.session.state, after);
                 self.session.recorded(&orders, &report);
+                // A player who left: the computer plays their empire now.
+                let left = moo3_client::chat::left(&before, &self.session.state);
+                if !left.is_empty() {
+                    for name in left {
+                        self.hud.chat.note(&format!(
+                            "{name} has left the game; the computer plays that empire now."
+                        ));
+                    }
+                    self.hud.chat.open = true;
+                }
                 self.hud.waiting = false;
                 self.hud.turn_done(&before, &self.session, &report);
                 self.refresh();
                 self.ending_movie(&before);
             }
+            // The game stays open, to be saved or played on here.
             Some(Err(e)) => {
-                self.error = Some(format!("network game: {e}"));
-                event_loop.exit();
+                eprintln!("error: network game: {e}");
+                self.net = None;
+                self.hud.waiting = false;
+                self.hud.chat.note(&format!(
+                    "The network game stopped ({e}). The game goes on here alone; save it to keep it."
+                ));
+                self.hud.chat.open = true;
+                self.refresh();
             }
             None if net.busy => {
                 event_loop.set_control_flow(winit::event_loop::ControlFlow::WaitUntil(

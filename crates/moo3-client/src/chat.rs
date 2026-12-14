@@ -58,6 +58,11 @@ impl Chat {
         self.lines.push(format!("{name}: {text}"));
     }
 
+    /// A line from the game itself.
+    pub fn note(&mut self, text: &str) {
+        self.lines.push(text.to_owned());
+    }
+
     /// Who the line goes to, given the other empires (id and name).
     pub fn recipients(&self, others: &[(u8, String)]) -> Option<Recipients> {
         match self.to {
@@ -148,6 +153,23 @@ impl Chat {
     }
 }
 
+/// The empires a person played before a turn and the computer plays
+/// after it: players who left (the host hands their empires to the AI).
+pub fn left(before: &moo3_sim::GameState, after: &moo3_sim::GameState) -> Vec<String> {
+    use moo3_sim::Controller;
+    after
+        .empires
+        .iter()
+        .filter(|e| e.controller == Controller::Ai)
+        .filter(|e| {
+            before
+                .empire(e.id)
+                .is_some_and(|b| b.controller == Controller::Human)
+        })
+        .map(|e| e.name.clone())
+        .collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -183,6 +205,23 @@ mod tests {
         assert_eq!(c.recipients(&others()), Some(Recipients::One(3)));
         c.hear("Testers", "hi");
         assert_eq!(c.lines, ["Me: hello", "Me: war", "Testers: hi"]);
+    }
+
+    #[test]
+    fn players_who_left_are_named() {
+        use moo3_sim::{Controller, EmpireSetup, GalaxyConfig, GameState};
+        let setups = ["Ann", "Bo"].map(|name| EmpireSetup {
+            name: name.into(),
+            controller: Controller::Human,
+            start: Default::default(),
+            race: 0,
+        });
+        let before = GameState::with_empires(1, &GalaxyConfig::default(), &setups);
+        let mut after = before.clone();
+        assert!(left(&before, &after).is_empty());
+        let bo = after.empires.iter_mut().find(|e| e.name == "Bo").unwrap();
+        bo.controller = Controller::Ai;
+        assert_eq!(left(&before, &after), ["Bo"]);
     }
 
     #[test]
