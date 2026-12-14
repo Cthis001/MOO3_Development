@@ -175,7 +175,12 @@ turns, `+50` technology id, `+58` state.
 * A project already available (2) or known (3) keeps its state.
 * Not in the empire's tree: 0.
 * Otherwise, over the empire's requirement list: a field the empire does
-  not have gives 0. Levels of 0 are skipped. Any level above 0 means it is
+  not have gives 0. Only the New Orions have the Antaran fields
+  (`new-orions.md`), so for everyone else `AntarX01` to `AntarX05` never
+  open here, whatever level their tree copy rolled (it can roll to 0,
+  which would otherwise mean known from the start); an artifact is the
+  only way in (`antarans.md`). The port missed this until the autosaves
+  showed six empires learning Antaran technologies on their first turn. Levels of 0 are skipped. Any level above 0 means it is
   not known from the start. `short = level - field level`; any `short > 0`
   means it is not available; a first requirement short by more than the
   allowance means it is not even shown.
