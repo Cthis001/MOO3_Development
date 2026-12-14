@@ -295,6 +295,7 @@ impl GameState {
             draws: 0,
             opening: false,
         };
+        state.pay_discoveries();
         let parties = state.parties(&races);
         for r in &small.relations {
             let (Some(a), Some(b)) = (e.of_slot(r.between.0), e.of_slot(r.between.1)) else {
@@ -578,6 +579,8 @@ impl GameState {
             draws: 0,
             opening: false,
         };
+        // The homeworlds' specials, found as their owners took them.
+        state.pay_discoveries();
         // The senate opens (`0x5c1000`): its members make contact.
         if let Some(rules) = state.races.clone() {
             let parties = state.parties(&rules);
@@ -702,8 +705,20 @@ impl GameState {
         report
     }
 
+    /// Give each empire what the planet specials it found give
+    /// ([`crate::specials::reward`]), as the original does the moment it
+    /// finds them.
+    pub(crate) fn pay_discoveries(&mut self) {
+        crate::specials::pay(&mut self.fog.found, &mut self.empires);
+    }
+
     /// Production, growth and research; only growth so far.
     fn age_galaxy(&mut self) {
+        // Each empire's own modifier list empties first (slot 49,
+        // `0x6781f0`), taking what specials found last turn gave.
+        for e in &mut self.empires {
+            e.discover_effects.clear();
+        }
         // Random events come before the empires' turns (`0x6baba0`).
         self.random_events();
         self.expeditions();
@@ -935,6 +950,7 @@ impl GameState {
             }
             // A new owner sees its planet in full and explores the system.
             self.fog.claim_owned(&mut self.galaxy);
+            crate::specials::pay(&mut self.fog.found, &mut self.empires);
             // The empire's turn ends with a chance to hire an entourage
             // leader (slot 335).
             let mut rng = GameRng::stream(self.seed, &[self.turn_key(), streams::ECONOMY, 2]);
@@ -955,6 +971,7 @@ impl GameState {
         self.revolts();
         self.fog
             .explore_with_task_forces(&mut self.galaxy, &self.fleets);
+        self.pay_discoveries();
         // Research checked each empire for the Antaran win (`0x464dd0`).
         self.antaran_victory();
         self.diplomacy_turn();

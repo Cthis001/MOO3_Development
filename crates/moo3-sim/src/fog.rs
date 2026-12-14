@@ -64,14 +64,25 @@ pub fn scan(planet: &Planet, empire: EmpireId) -> Scan {
 /// 169: the view is replaced by a better one, never a worse one). Missing
 /// entries before it are filled with `None`, as the original pads its
 /// vector.
-pub fn raise(planet: &mut Planet, empire: EmpireId, to: Scan) {
+///
+/// Both slots first find the planet's specials for `empire` (planet slot
+/// 352, `0x697fd0`): slot 169 always, and slot 167, which exploring
+/// reaches only through an empty view. What the newly found ones give is
+/// returned, for [`crate::specials::reward`].
+pub fn raise(planet: &mut Planet, empire: EmpireId, to: Scan) -> Vec<crate::specials::Effect> {
     let i = empire.0 as usize;
     if planet.scans.len() <= i {
         planet.scans.resize(i + 1, Scan::None);
     }
+    let found = if to == Scan::Full || planet.scans[i] == Scan::None {
+        crate::specials::discover(planet)
+    } else {
+        Vec::new()
+    };
     if planet.scans[i] < to {
         planet.scans[i] = to;
     }
+    found
 }
 
 /// Which empires have explored each star, and how many ends of each lane
@@ -85,6 +96,10 @@ pub struct Fog {
     pub lanes: Vec<[u32; 2]>,
     /// The same for off-road links (`Galaxy::offroad` order).
     pub offroad: Vec<[u32; 2]>,
+    /// What specials found since the game last paid them out give, and to
+    /// whom ([`crate::specials::reward`]); empty between steps, so not
+    /// hashed.
+    pub found: Vec<(EmpireId, crate::specials::Effect)>,
 }
 
 impl StableHash for Fog {
@@ -114,6 +129,7 @@ impl Fog {
             explored: vec![0; galaxy.stars.len()],
             lanes: vec![[0; 2]; galaxy.lanes.len()],
             offroad: vec![[0; 2]; galaxy.offroad.len()],
+            found: Vec::new(),
         }
     }
 
@@ -146,7 +162,9 @@ impl Fog {
         *v |= b;
         if let Some(Some(system)) = galaxy.systems.get_mut(star.0 as usize) {
             for p in &mut system.planets {
-                raise(p, empire, Scan::Surface);
+                for e in raise(p, empire, Scan::Surface) {
+                    self.found.push((empire, e));
+                }
             }
         }
         for (lanes, known) in [
@@ -175,7 +193,9 @@ impl Fog {
                 if let Some(owner) = p.owner {
                     if scan(p, owner) < Scan::Full {
                         claims.push((owner, StarId(i as u32)));
-                        raise(p, owner, Scan::Full);
+                        for e in raise(p, owner, Scan::Full) {
+                            self.found.push((owner, e));
+                        }
                     }
                 }
             }

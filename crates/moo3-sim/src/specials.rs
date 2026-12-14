@@ -651,6 +651,51 @@ pub fn region_effects(region: &Region) -> Vec<Entry> {
     )
 }
 
+/// Find a planet's specials (planet slot 352, `0x697fd0`): its own
+/// (special slot 3), then each region's two (region slot 77, `0x6bca50`,
+/// special slot 2). A special is found once, by whoever comes first
+/// (`+0x18`); what each newly found one gives (`DiscoverEffect`) is
+/// returned in that order. The person who finds one is told
+/// (`SpecialDiscovered`; reports are not ported).
+pub fn discover(planet: &mut Planet) -> Vec<Effect> {
+    let mut out = Vec::new();
+    let regions = planet
+        .body
+        .regions
+        .iter_mut()
+        .flat_map(|r| r.specials.iter_mut());
+    for s in planet.specials.iter_mut().chain(regions) {
+        if s.flags[0] == 0 {
+            s.flags[0] = 1;
+            out.extend(s.discover.iter().copied());
+        }
+    }
+    out
+}
+
+/// Give `empire` what a found special gives (special slot 24,
+/// `0x6c4530`): `mAddGold+=` goes straight into the treasury, truncated
+/// (empire slot 276, `0x6338a0`; another operator does nothing), and
+/// anything else onto the empire's own list until aging starts.
+pub fn reward(empire: &mut crate::empire::Empire, effect: Effect) {
+    if effect.tag == Tag::new("mAddGold") {
+        if effect.op == b'+' {
+            empire.treasury += effect.value.trunc();
+        }
+        return;
+    }
+    empire.discover_effects.extend(entry(&effect));
+}
+
+/// [`reward`] each empire for what it found, emptying `found`.
+pub fn pay(found: &mut Vec<(moo3_core::EmpireId, Effect)>, empires: &mut [crate::empire::Empire]) {
+    for (id, effect) in found.drain(..) {
+        if let Some(e) = empires.iter_mut().find(|e| e.id == id) {
+            reward(e, effect);
+        }
+    }
+}
+
 impl StableHash for Effect {
     fn stable_hash(&self, h: &mut StateHasher) {
         h.bytes(&self.tag.0);
@@ -1060,6 +1105,50 @@ mod tests {
         assert!(region_effects(&p.body.regions[0]).is_empty());
         let e = planet_effects(&p)[1];
         assert_eq!((e.op, e.value), (Combine::Mul, Fixed::ONE.div_int(2)));
+    }
+
+    #[test]
+    fn a_special_is_found_once_and_pays_its_finder() {
+        let found = |discover: &str| Special {
+            discover: rollables(discover)
+                .iter()
+                .filter_map(|r| match r.value {
+                    RollValue::Number(value) => Some(Effect {
+                        tag: Tag::new(&r.tag),
+                        op: r.op,
+                        value,
+                    }),
+                    RollValue::Range { .. } => None,
+                })
+                .collect(),
+            ..construct(Class::Generic, &[], &mut GameRng::new(1))
+        };
+        let mut p = planet(2);
+        p.specials.push(found("mAddGold+=40.75"));
+        p.body.regions[1]
+            .specials
+            .push(found("AddReseE+=30, mAddGold*=2"));
+        let mut fog = crate::fog::Fog::default();
+        let (a, b) = (moo3_core::EmpireId(0), moo3_core::EmpireId(1));
+        // Exploring finds them: the planet's first, then the regions'.
+        let first = crate::fog::raise(&mut p, a, crate::fog::Scan::Surface);
+        assert_eq!(first.len(), 3);
+        fog.found.extend(first.into_iter().map(|e| (a, e)));
+        // Nobody finds them twice, not even a new owner.
+        assert!(crate::fog::raise(&mut p, b, crate::fog::Scan::Surface).is_empty());
+        assert!(crate::fog::raise(&mut p, a, crate::fog::Scan::Full).is_empty());
+        let mut empires = vec![
+            crate::empire::Empire::new(a, String::new(), crate::empire::Controller::Ai, 0, None),
+            crate::empire::Empire::new(b, String::new(), crate::empire::Controller::Ai, 0, None),
+        ];
+        pay(&mut fog.found, &mut empires);
+        assert!(fog.found.is_empty());
+        // Gold goes into the treasury, truncated, only with `+=`; the
+        // rest waits on the empire's list.
+        assert_eq!(empires[0].treasury, 40);
+        assert_eq!(empires[0].discover_effects.len(), 1);
+        assert_eq!(empires[0].discover_effects[0].tag, Tag::new("AddReseE"));
+        assert_eq!(empires[1].treasury, 0);
     }
 
     #[test]

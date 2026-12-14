@@ -101,9 +101,12 @@ impl GameState {
                 p.owner = Some(to);
                 // A new owner sees its planet in full and explores the
                 // system.
-                crate::fog::raise(p, to, crate::fog::Scan::Full);
+                for e in crate::fog::raise(p, to, crate::fog::Scan::Full) {
+                    self.fog.found.push((to, e));
+                }
             }
             self.fog.explore(&mut self.galaxy, to, star);
+            self.pay_discoveries();
         }
         to
     }
@@ -170,6 +173,7 @@ impl GameState {
         for s in explored {
             self.fog.explore(&mut self.galaxy, id, s);
         }
+        self.pay_discoveries();
         if parent != NEW_ORIONS {
             for list in &mut self.antarans.holders {
                 if list.contains(&parent) && !list.contains(&id) {
