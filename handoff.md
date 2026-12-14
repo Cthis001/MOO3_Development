@@ -37,4 +37,5 @@
 - 7.5 stage 5a done: `moo3_sim::original::galaxy` builds the map (test `crates/moo3-sim/tests/original.rs` on the install's saves). Next: 5b, the empires (race, treasury, budget, colonies and populations; region `+0x08` is the owner's slot, `+0x10` the population).
 - 7.5 stage 5b done: `moo3_sim::original::empires` (header race tags via `RaceRules::choice_for`, MASTERSV for humans). Next: 5c, ships (designs from the players section, ships and task forces in sectors, positions).
 - 7.5 stage 5c done: `original::fleets` (save designs parse as `.shp`; ships are slots in system lists, empire `+0x2a0` and flotilla rings). 
-- 7.5 stage 5d done: `original::research` (tags match on their first 8 characters, `original::names`). Next: 5e, `GameState::from_original` that plays a turn (turn number, fog, senate, relations, leaders as far as possible).
+- 7.5 stage 5d done: `original::research` (tags match on their first 8 characters, `original::names`).
+- 7.5 stage 5e done: `GameState::from_original(data, file, config)`; test `a_save_plays_on`. Known gap: colonies' own figures (GALAXYSV planet colony record) are not read, so treasuries grow ~125/turn vs ~30 in the original. Next: 5f colonies, then stage 6 (LOAD GAME in the client).

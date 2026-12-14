@@ -257,3 +257,39 @@ fn the_map_comes_from_the_save() {
         }
     }
 }
+
+/// A game loaded from each save plays on: two builds agree, and turns run.
+#[test]
+fn a_save_plays_on() {
+    use std::sync::Arc;
+    let saves = saves();
+    if saves.is_empty() {
+        eprintln!("skipped: no .gam files in the install's SaveGameFiles");
+        return;
+    }
+    let install = moo3_data::install::Install::from_env().unwrap().unwrap();
+    let rules = install.rules().unwrap().game_rules().unwrap();
+    let designs = install.ship_designs().unwrap();
+    let config = moo3_sim::GalaxyConfig {
+        races: Some(moo3_sim::RaceRules::new(&rules, 2)),
+        fleet: Some(Arc::new(moo3_sim::FleetRules::new(&rules, &designs))),
+        ..Default::default()
+    };
+    for path in &saves {
+        let data = std::fs::read(path).unwrap();
+        let file = path.display().to_string();
+        let a = moo3_sim::GameState::from_original(&data, &file, &config).unwrap();
+        let b = moo3_sim::GameState::from_original(&data, &file, &config).unwrap();
+        assert_eq!(a.state_hash().full, b.state_hash().full, "{file}");
+        let save = Save::parse(&file, &data).unwrap();
+        let turn = save.small_sections(&file).unwrap().game.turn;
+        assert_eq!(a.turn + 1, u32::from(turn), "{file}");
+        assert!(a.senate.seats.contains(&moo3_sim::senate::seat::ORION));
+        let mut s = a;
+        for _ in 0..2 {
+            s.advance_turn();
+        }
+        assert_eq!(s.turn + 1, u32::from(turn) + 2);
+        assert!(s.empires.iter().skip(1).any(|e| e.alive), "{file}");
+    }
+}
