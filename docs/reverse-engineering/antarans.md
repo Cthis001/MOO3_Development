@@ -29,8 +29,9 @@ Five entries of `0x20` bytes: `+0` taken, `+8` the technology id
 * Galaxy creation already takes some: each Antaran X special
   (`tSpecAntaranX`, made through `0x6c701c`) takes one with `0xff`, and
   the Guardian placement (`0x6c8710`, from `0x404780`) takes one for one
-  of the five Guardian planets. Planet specials are not ported, so in the
-  port all five start free.
+  of the Guardian planets, and each Guardian marks another as held by
+  `0xff` without taking it
+  ([planet-specials.md](planet-specials.md), the Guardian).
 * Taking such a planet (`tSpecAntaranX` slots 2 and 3, `tSpecGuardian`
   slot 16, all through `0x6c5f30`/`0x6c62b0`) gives its artifact to the
   new owner and checks the win (`0x464dd0`): an empire knowing all five
@@ -125,8 +126,8 @@ score = round(tech x AntarMod x 2 / (active + 1) + ships + leader)
 ## Not ported
 
 * The path finder's countdown (see above).
-* The Guardian and what taking its planets gives. (Antaran X specials
-  hold and give artifacts since plan 5.6's planet specials, though no
-  shipped row makes one.)
+* The Guardian's combat side (`OriGuardianCombat`). Its planets hold
+  and give artifacts since plan 5.6's planet specials, as Antaran X
+  specials do (though no shipped row makes one of those).
 * The win by knowing all five technologies (5.7).
 * The reports and the local player's artifact screen flag.

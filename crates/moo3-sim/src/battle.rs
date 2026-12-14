@@ -443,10 +443,7 @@ pub fn fight_battles(state: &mut crate::GameState, conflicts: &[Conflict]) -> Ve
         for (side, list) in sides.iter().enumerate() {
             for &i in list {
                 let ship = &state.fleets.ships[i];
-                let Some(design) = state
-                    .empire(ship.owner)
-                    .and_then(|e| e.designs.get(usize::from(ship.design)))
-                else {
+                let Some(design) = state.design(ship.owner, ship.design) else {
                     continue;
                 };
                 ids.push(i);

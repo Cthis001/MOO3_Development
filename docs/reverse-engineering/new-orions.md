@@ -49,18 +49,20 @@ empire is made in slot 32 (`0x4adaf0(0x20, 3, 0x13, 0)`: kind 3, species
 19), configured (slots `0x170`, `0x128`, `0x3d4`, `0x24`), and
 `0x6c8710` runs on the five Antaran X systems:
 
-1. In each system, the planets whose size (planet slot `0x55c`) is above
-   5 are listed.
+1. In each system, the planets with more than 5 regions (planet slot
+   `0x55c`) are listed.
 2. Among the systems that have any, `rng[0, n)` picks the one whose
    Guardian holds an artifact; that artifact is taken (`0x4648c0`, then
    `0x464d10(0xff, k)`).
-3. In each such system a random big planet (`rng[0, count)`) gets a
-   Guardian ship of the slot-32 empire (slot `0x168`), its position from
-   the tables at `0x960070`, and a `tSpecGuardian` special (`0x6c5f80`,
-   holding the artifact or `0xff`, with values from `0x95fff8` and
-   `0x960020`, 1, 100 and 1). The ship's equipment is cleared and replaced
-   by the special's one item.
+3. In each such system a random big planet (`rng[0, count)`) is taken by
+   the slot-32 empire (slot `0x168`), gets the climate of the species in
+   the never-filled table at `0x960070` (species 0), loses its specials to
+   a `tSpecGuardian` (`0x6c5f80`, holding the artifact or `0xff`), and a
+   Guardian ship is put at its star; the system is renamed.
 4. The empire's byte `+0x68` is set to `0x20`.
+
+The details, and what the port does, are in
+[planet-specials.md](planet-specials.md) (the Guardian).
 
 Settling a planet a Guardian guards fails (`ColonyFailedGuardianPlanet`,
 `0x49aef0`). Taking it hands over its artifact (`tSpecGuardian` slot 16,

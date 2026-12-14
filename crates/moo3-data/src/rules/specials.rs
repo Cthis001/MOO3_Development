@@ -133,6 +133,7 @@ pub mod planet {
     pub const PLANETARY_MODIFIERS: &str = "Planetary Specials Modifiers";
     pub const PLANETARY: &str = "Planetary Specials";
     pub const EFFECTS: &str = "EffectTable";
+    pub const GUARDIANS: &str = "GuardianSpecials";
 
     /// A modifier's value as `0x418560` reads it.
     #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -258,6 +259,22 @@ pub mod planet {
         /// `EffectTable`: what an event special starts when it is found,
         /// by `effIdx` (`0x9e3734`, 12 bytes a row).
         pub effects: Vec<EffectRow>,
+        /// `GuardianSpecials`: one row for each Antaran X system, in
+        /// order (`0x6c7060` reads the first five).
+        pub guardians: Vec<GuardianRow>,
+    }
+
+    /// A `GuardianSpecials` row, as written: the special's name and
+    /// description string ids (`Unicode`, `UnicodeD`), the name the system
+    /// takes (`StarName`), the report (`Sitrep`) and a species number
+    /// (`Species`).
+    #[derive(Debug, Clone, Default, PartialEq, Eq)]
+    pub struct GuardianRow {
+        pub name: String,
+        pub description: String,
+        pub star_name: String,
+        pub sitrep: String,
+        pub species: i64,
     }
 
     /// An `EffectTable` row: an event effect class (`EvResApp` ...), the
@@ -392,6 +409,21 @@ pub mod planet {
                     class: cx.str_or_empty(row, "Class").to_owned(),
                     sitrep: cx.str_or_empty(row, "Sitrep").to_owned(),
                     params: cx.str_or_empty(row, "Params").to_owned(),
+                })
+                .collect();
+        }
+        if let Ok(cx) = Ctx::new(set, FILE, GUARDIANS) {
+            out.guardians = cx
+                .table
+                .rows
+                .iter()
+                .take(5)
+                .map(|row| GuardianRow {
+                    name: cx.str_or_empty(row, "Unicode").to_owned(),
+                    description: cx.str_or_empty(row, "UnicodeD").to_owned(),
+                    star_name: cx.str_or_empty(row, "StarName").to_owned(),
+                    sitrep: cx.str_or_empty(row, "Sitrep").to_owned(),
+                    species: cx.i64(row, "Species").unwrap_or(0),
                 })
                 .collect();
         }

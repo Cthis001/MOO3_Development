@@ -266,6 +266,12 @@ fn planet_specials_load() {
     }
     let chance = p.region_chance_for(moo3_data::rules::specials::MORE);
     assert!(chance[0][1] >= p.region_chance[0][1].round());
+    // A Guardian row for each of the five Antaran X systems.
+    assert_eq!(p.guardians.len(), 5);
+    for r in &p.guardians {
+        assert!(!r.name.is_empty() && !r.star_name.is_empty() && !r.sitrep.is_empty());
+        assert!((0..21).contains(&r.species), "{r:?}");
+    }
 }
 
 #[test]

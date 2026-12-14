@@ -315,11 +315,18 @@ pub struct FleetRules {
     /// What units cost a turn, as a share of their price
     /// ([`moo3_data::rules::fleet::load_maintenance`]).
     pub maintenance: [Fixed; 10],
+    /// The premade design named `Guardian` (`0x49f070`), the Guardian's
+    /// one design ([`crate::guardian`]); without it there is no Guardian.
+    pub guardian: Option<Design>,
 }
 
 impl FleetRules {
     pub fn new(rules: &GameRules, designs: &ShipDesigns) -> Self {
         let weapons = WeaponRow::from_table(&rules.combat.weapons);
+        let guardian = designs
+            .iter()
+            .find(|(_, d)| d.name == "Guardian")
+            .map(|(_, d)| Design::from_data(d, &weapons));
         Self {
             start: rules
                 .starting_ships
@@ -344,6 +351,7 @@ impl FleetRules {
                 combat: rules.combat.clone(),
             })),
             maintenance: rules.maintenance,
+            guardian,
         }
     }
 

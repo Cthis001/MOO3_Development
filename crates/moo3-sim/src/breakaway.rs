@@ -224,13 +224,16 @@ impl GameState {
     /// orbit). An owned planet whose people number less than a third
     /// ([`few_people`]) is lost to no one ([`reason::DEPOPULATED`]);
     /// otherwise one with people whose every region with people is in
-    /// revolt breaks away ([`reason::REVOLT`]).
+    /// revolt breaks away ([`reason::REVOLT`]). The Guardian's planets,
+    /// which have no people, are kept: saved games show them held through
+    /// the turns (the check's first condition, planet `+4`, is presumably
+    /// unset for them).
     pub(crate) fn revolts(&mut self) {
         let mut leaving = Vec::new();
         let mut emptied = Vec::new();
         for (s, system) in self.galaxy.systems.iter().enumerate() {
             for p in system.iter().flat_map(|s| &s.planets) {
-                if p.owner.is_none() {
+                if p.owner.is_none() || p.owner == Some(crate::guardian::GUARDIAN) {
                     continue;
                 }
                 if few_people(p) {

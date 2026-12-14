@@ -1154,7 +1154,7 @@ impl StableHash for Special {
 
 #[cfg(test)]
 #[allow(clippy::unwrap_used)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use crate::economy::Areas;
     use crate::system::{Body, Region};
@@ -1222,7 +1222,7 @@ mod tests {
         }
     }
 
-    fn planet(regions: usize) -> Planet {
+    pub(crate) fn planet(regions: usize) -> Planet {
         let region = Region {
             terrain: 0,
             ecosystem: 0,
@@ -1660,7 +1660,7 @@ mod tests {
         }
     }
 
-    fn system(planet: Planet) -> Option<StarSystem> {
+    pub(crate) fn system(planet: Planet) -> Option<StarSystem> {
         Some(StarSystem {
             star: crate::system::StarInfo {
                 luminosity_class: "V".into(),

@@ -677,6 +677,7 @@ fn fleet_config() -> moo3_sim::GalaxyConfig {
         weapons: Vec::new(),
         design: None,
         maintenance: g.maintenance,
+        guardian: None,
     };
     GalaxyConfig {
         star_count: 80,
@@ -5811,4 +5812,141 @@ fn real_planets_get_specials() {
         average.state_hash(),
         make(moo3_data::rules::specials::AVERAGE).state_hash()
     );
+}
+
+/// With the premade designs the Guardian holds a big planet in each
+/// Antaran X system that has one, keeps it with no people, and lets it go
+/// once its ship is gone, its artifact to the empires there.
+#[test]
+fn real_guardians_hold_antaran_x_planets_until_their_ships_fall() {
+    use moo3_sim::guardian::{GUARDIAN, MIN_REGIONS};
+    use moo3_sim::specials::{Class, Extra, Found, SpecialRules};
+    use moo3_sim::{Controller, EmpireSetup, FleetRules, GalaxyConfig, GameState, RaceRules};
+    let Some(install) = moo3_data::Install::from_env() else {
+        eprintln!("skipped: set MOO3_INSTALL_DIR to a Master of Orion 3 install to run");
+        return;
+    };
+    let install = install.unwrap();
+    let g = install.rules().unwrap().game_rules().unwrap();
+    let designs = install.ship_designs().unwrap();
+    let config = GalaxyConfig {
+        star_count: 120,
+        systems: Some(std::sync::Arc::new(g.stars.clone())),
+        races: Some(RaceRules::new(&g, 2)),
+        fleet: Some(std::sync::Arc::new(FleetRules::new(&g, &designs))),
+        planet_specials: Some(SpecialRules::new(&g, moo3_data::rules::specials::AVERAGE)),
+        ..GalaxyConfig::default()
+    };
+    let setups: Vec<_> = (0..2)
+        .map(|i| EmpireSetup {
+            name: format!("E{i}"),
+            controller: Controller::Ai,
+            start: Default::default(),
+            race: i,
+            banner: Default::default(),
+            picks: None,
+        })
+        .collect();
+    let mut s = GameState::with_empires(4, &config, &setups);
+    let guarded = |s: &GameState| -> Vec<(moo3_core::StarId, u8, u8)> {
+        let mut out = Vec::new();
+        for (i, sys) in s.galaxy.systems.iter().enumerate() {
+            for p in sys.iter().flat_map(|x| &x.planets) {
+                for sp in &p.specials {
+                    if let Extra::Guardian { field_40, .. } = sp.extra {
+                        out.push((moo3_core::StarId(i as u32), p.orbit, field_40));
+                    }
+                }
+            }
+        }
+        out
+    };
+    let list = guarded(&s);
+    assert!(!list.is_empty() && list.len() <= 5);
+    assert!(list.iter().filter(|g| g.2 != 0xff).count() <= 1);
+    for &(star, orbit, k) in &list {
+        assert!(s.galaxy.antaran_x.contains(&star));
+        let p = s.galaxy.systems[star.0 as usize]
+            .as_ref()
+            .unwrap()
+            .planets
+            .iter()
+            .find(|p| p.orbit == orbit)
+            .unwrap();
+        assert_eq!(p.owner, Some(GUARDIAN));
+        assert!(p.body.regions.len() > MIN_REGIONS);
+        assert_eq!(p.specials.len(), 1);
+        assert_eq!(p.specials[0].class, Class::Guardian);
+        if k != 0xff {
+            assert!(s.antarans.claimed[usize::from(k)]);
+        }
+        let ships = s
+            .fleets
+            .ships
+            .iter()
+            .filter(|x| x.owner == GUARDIAN && x.star == star)
+            .count();
+        assert_eq!(ships, 1);
+        assert!(s.design(GUARDIAN, 0).is_some());
+    }
+    // A few turns on, still held: no people, but no loss.
+    for _ in 0..3 {
+        s.advance_turn();
+    }
+    let still = guarded(&s);
+    for &(star, orbit, _) in &list {
+        let p = s.galaxy.systems[star.0 as usize]
+            .as_ref()
+            .unwrap()
+            .planets
+            .iter()
+            .find(|p| p.orbit == orbit)
+            .unwrap();
+        assert_eq!(p.owner, Some(GUARDIAN));
+    }
+    // The ship falls and an empire's task force is there when it is found.
+    let (star, orbit, k) = *still.iter().find(|g| g.2 != 0xff).unwrap_or(&still[0]);
+    for x in &mut s.fleets.ships {
+        if x.owner == GUARDIAN && x.star == star {
+            x.gone = true;
+        }
+    }
+    let me = s.empires[1].id;
+    let tf = s
+        .fleets
+        .task_forces
+        .iter_mut()
+        .find(|t| t.owner == me && !t.disbanded)
+        .unwrap();
+    tf.star = star;
+    tf.travel = None;
+    let mark_found = |s: &mut GameState| {
+        s.galaxy.systems[star.0 as usize]
+            .as_mut()
+            .unwrap()
+            .planets
+            .iter_mut()
+            .find(|p| p.orbit == orbit)
+            .unwrap()
+            .specials[0]
+            .flags[0] = 1;
+    };
+    mark_found(&mut s);
+    s.fog.found.clear();
+    s.free_guardians();
+    let p = s.galaxy.systems[star.0 as usize]
+        .as_ref()
+        .unwrap()
+        .planets
+        .iter()
+        .find(|p| p.orbit == orbit)
+        .unwrap();
+    assert_eq!(p.owner, None);
+    assert!(matches!(
+        p.specials[0].extra,
+        Extra::Guardian { field_40: 0xff, .. }
+    ));
+    if k != 0xff {
+        assert!(s.fog.found.contains(&(me, Found::Artifact(k))));
+    }
 }

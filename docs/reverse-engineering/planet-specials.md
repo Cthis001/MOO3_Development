@@ -8,8 +8,8 @@ wormholes, nebulae) are in [galaxy-generation.md](galaxy-generation.md).
 This note covers how they are read, placed, found, and how their
 effects reach the planet, how they are removed, how mines, caches and
 ruins run out, and what event specials and splinter colonies do when
-found. FLU generators feed forced labour. The Guardian special is still
-to come.
+found. FLU generators feed forced labour. The Guardian's special marks
+the planets it holds in the Antaran X systems.
 
 ## Reading the tables (`0x6c7060`)
 
@@ -240,6 +240,73 @@ taken by no one (`0x464d10` with `0xff`). Found (slots 2 and 3,
 the finder that artifact (`0x464d10`: taken, its technology opened, the
 finder added to its holders) and checks the Antaran win (`0x464dd0`).
 
+## The Guardian (`0x404780`, `0x6c8710`, `tSpecGuardian`)
+
+`GuardianSpecials` has five rows, one for each Antaran X system in
+order: `Unicode` and `UnicodeD` (the special's name and description),
+`StarName`, `Sitrep` and `Species`. The loader (`0x6c7060`) keeps the
+name ids at `0x95fff8`, the description ids at `0x960020`, the star
+names at `0x96005c` and the reports at `0x960048`, but it writes the
+`Species` number over the description id (`0x6c7a59`), and the table
+the species were meant for (`0x960070`, in `.bss`) is never written
+([original-bugs.md](../original-bugs.md) 20).
+
+After the senate seats, if a premade design named `Guardian` exists
+(`0x49f070`), an empire is made in slot 32 and `0x6c8710` runs on the
+five Antaran X systems with the galaxy's random stream:
+
+1. Each system's planets with more than five regions (planet slot
+   `0x55c`) are listed.
+2. If some list has any, `rng[0, n)` over the `n` systems with a list
+   picks the one whose Guardian keeps an artifact (counting from the
+   first list, an empty list moving the pick on by one), and
+   `0x4648c0` picks the artifact, taken by no one (`0x464d10(0xff, k)`:
+   marked taken, no holder added).
+3. For each system with a list, `rng[0, len)` picks its planet:
+   * empire slot 90 (`0x6761d0`) gives it to the Guardian; every region
+     becomes the Guardian's;
+   * its climate, as it is (`+0x79`, `+0x7a`) and as terraformed
+     (`+0x80`, `+0x88`), becomes the ideal (`0x6ca8f0`) of the species
+     in `0x960070`: always species 0;
+   * a `tSpecGuardian` is made (`0x6c5f80`); with a random stream given
+     it picks an artifact of its own and adds holder `0xff` to it
+     (`0x464ac0`), without taking it; then its `+0x40` is set to the
+     step-2 artifact in the chosen system and `0xff` elsewhere. Name
+     and description from the row (so the description is the species
+     number), Guard 1, Durable 100, Outreach 1, and its name string the
+     row's `Sitrep`;
+   * the system takes the row's `StarName` (`0x6ea130`);
+   * the planet's first Antaran X special in a region (planet slot
+     `0x560`, region slot `0x130` checking its two places for `SpAntarX`)
+     is taken out and deleted (`0x6c5f60`: its artifact is free again if
+     nobody holds it, `0x464da0`);
+   * every special of the planet itself is deleted and the Guardian's
+     put in their place (`+0x138` its slot 10);
+   * a ship of design 0 of the Guardian's (`0x462270`) is put at the
+     star (star slot `0x148`), in no task force.
+4. The Guardian empire's `+0x68` is set to `0x20`.
+
+Saved games (turns 1 to 10 of one game) show four Guardian planets (one
+Antaran X system had no planet big enough), each with the species
+number as its description, every region the Guardian's, no people and
+no ships in its slots, held through the turns: the ownership check
+does not take them away for having no people.
+
+Found (slot 3, `0x6c6000`, after the usual discovery and reward), and
+each turn from the planet's end-of-turn step, slot 16 (`0x6c6150`)
+frees a found Guardian planet whose owner is 32 or 33, with no troops
+(planet slot `0x274`: the live units on it) and no ship in its star's
+list (star slots `0x15c` and `0x14c`): it is lost to no one
+(`0x6a2c40(2, 0xff)`), every region's owner is cleared, and when its
+`+0x40` is below 6 each empire below 32 with a task force at the star
+(the star's list `0xe4`, the task force's owner `0x49e410`) gets the
+artifact (`0x6c62b0`: `0x464d10`, which opens its technology, then the
+Antaran win check `0x464dd0`), and `+0x40` becomes `0xff`.
+
+Settling a planet the Guardian owns while it has troops fails
+(`ColonyFailedGuardianPlanet`, `0x49aef0`), and the AI's settling draw
+counts such a planet as free only when it has none ([ai.md](ai.md)).
+
 ## Removing them
 
 Only terraform specials (`tSpecTerraformRemove`, `SpTerfrm`) cost
@@ -350,6 +417,19 @@ turn until the ruin runs out. That is the one way `AddReseE` counts.
   kept as the game's `antarans`), and its finder claims it when the
   finders are paid (`Found::Artifact`), opening its technology; the
   port checks the Antaran win each turn.
+* `moo3_sim::guardian::place` makes the Guardian's planets after the
+  starting ships, on the specials' random stream, when
+  `FleetRules::guardian` (the premade design named `Guardian`) exists.
+  The port has no empire 32: `guardian::GUARDIAN` (`EmpireId(32)`)
+  owns the planets and ships, `GameState::design` gives its one design
+  to battles, and with no diplomatic record it is hostile to everyone.
+  The ownership check skips its planets. `GameState::free_guardians`
+  (`guardian::freed`, `guardian::present`) runs whenever finds are
+  paid, which follows both of the original's calls, and hands the
+  artifact over as `Found::Artifact`. A Guardian planet is never
+  settled, as an owned planet; its troops and the Guardian's combat
+  side (`OriGuardianCombat`, `0x588ed0`; system defense, `0x525970`)
+  are not ported.
 * `homeworld::produce` works out the cost (`specials::elimination_cost`)
   and pays it (`specials::pay_elimination`) from what the spending left
   (`Bought::left`: the money available less the build queues'; the
