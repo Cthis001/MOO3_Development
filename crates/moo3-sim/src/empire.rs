@@ -173,6 +173,9 @@ pub struct Empire {
     /// to Banned (5), which scandals read. The constructor leaves it at 0;
     /// the starting government sets [`START_PRESS`].
     pub press: u8,
+    /// The empire a computer player has chosen to fight (the player
+    /// record's `+0x18`, order 92), `None` for no one (`0xff`).
+    pub fight: Option<EmpireId>,
     /// The budget tab's four spending sliders (empire `+0xe0 + 4n`, order
     /// 60), in thousandths of what the empire can spend: [`GRANTS`],
     /// [`MILITARY_GRANTS`], [`ADDITIONAL_RESEARCH`] and [`UNREST`]. They
@@ -369,6 +372,7 @@ impl Empire {
             war_footing: 0,
             spending_policy: BALANCED,
             press: 0,
+            fight: None,
             budget_shares: START_SHARES,
             budget_items: [0; BUDGET_ITEMS],
             maintenance: 0,
@@ -426,6 +430,11 @@ impl StableHash for Empire {
         if self.press != 0 {
             h.u8(0x50);
             h.u8(self.press);
+        }
+        // Only a chosen enemy is hashed, so games hash as before.
+        if let Some(f) = self.fight {
+            h.u8(0x46);
+            h.value(&f);
         }
         for s in self.budget_shares {
             h.u32(u32::from(s));

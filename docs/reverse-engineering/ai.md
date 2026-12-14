@@ -100,8 +100,8 @@ The AI player (`0x654780`):
 6. Slot 10 (`0x620100`): each ministry sends what it gathered (foreign
    office, military, territory, administration, in that order).
 7. A computer empire only: `0x653f90` (an Antaran expedition, "Antaran
-   expeditions" below), `0x654120` (from turn 11, when the game allows it:
-   choose an empire to fight), and `0x6202b0`. For the New Orions' slot,
+   expeditions" below), `0x654120` (from turn 11, with the conquest win
+   on: choose an empire to fight, "Choosing an enemy" below), and `0x6202b0`. For the New Orions' slot,
    also `0x638630`.
 8. If the empire's turns until its money runs out (slot 281, `0x464`) is
    0, order 96 is queued; a local person with fewer than 11 turns left is
@@ -1395,6 +1395,52 @@ made, so the port first forms the empire's earlier orders this turn
 saves, which the port does not read for expeditions: in a test game the
 New Orions send their first on turn 1 and the others from about turn
 60.
+
+## Choosing an enemy (pass 148)
+
+`0x654120` runs right after the expedition step, from turn 11 (game
+`+10`; the port's turn plus one) and only with the conquest win on
+(game `+0x30`). The AI player record's `+0x18` (its player record, the
+AI player's `+4`) is the empire it means to fight, `0xff` for none.
+
+1. `wars` is the empires at war with it that it is in contact with
+   (`0x5bdd60`). No one weighs `wars² x 10 + rng[1, 21)` (the AI stream
+   `0x9d8ec8`), plus `100 - turn` before turn 100.
+2. With no target it chooses again. With a target whose player slot is
+   empty it orders none (`0x6546f0(0xff)`) and stops. Otherwise a roll
+   of 1 in `rng[1, 51)` makes it choose again.
+3. A squared weighted list (`0x4158f0`; the average share `"0.2"` at
+   `0x92393c`, the largest share `"0"`) is filled when it has fewer than
+   two wars or no artifact is left (`0x464970`). For each slot but its
+   own with a player and a relation record (`0x5b3700`: its side):
+   * the weight is a third of minus its casus belli (fixed point);
+   * plus 20 x the slot's place in the newest power snapshot (`[0x9d9148]
+     +0x44`, `0x6b9cf0`, `0x6ba1b0`: `+0x108`), when there is one;
+   * plus 20 when the slot is a person (player type 2);
+   * for an empire that exists (`0x6b4230`), `c` being the artifacts it
+     holds that this one does not (`0x4649b0` lists): with the Antaran
+     win off (`+0x31`) `5c`; on, when this one's plus `c` make five:
+     if it is the target already, the target is kept and the loop ends
+     (no one else is weighed), else 200 and a new choice; on otherwise,
+     `10c`;
+   * it is added (`0x4201c0` mode 2, truncated) only when above 0 **and**
+     a flag is set that only the "make five" case sets (bug 26 in
+     `original-bugs.md`): the other weights are dropped.
+4. No one (`0xff`) is added last, whatever happened.
+5. When choosing, one draw (`0x420760`, which also gives the drawn raw
+   weight). An empire drawn gets order 91 from this one (`0x5b30b0`):
+   `CasusBel +=` minus its weight, halved (towards zero) when they are at
+   war, on this one's side (`0x5b4b50`, so damped). Then order 92 notes
+   the choice (`0x6546f0`), an empire or `0xff`.
+
+Nothing else reads the target that we found.
+
+**In the port** (`military_ai::fight_target`, after the expedition and
+before the senate): as above, with `Empire::fight` for the target and
+two new orders, `AddCasusBelli` (tag 63, order 91) and `SetFightTarget`
+(tag 64, order 92). "A player in the slot" is an empire the game has,
+alive or not; "exists" is alive. The ranking is
+`events::rank(&events.power)`.
 
 ## Making a game (pass 110)
 

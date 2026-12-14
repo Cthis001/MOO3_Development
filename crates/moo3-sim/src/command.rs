@@ -358,6 +358,14 @@ pub enum Command {
     /// starships at `star` and send it on an Antaran expedition at once
     /// (the AI's `0x62d0a0`: the task force builder, then order 86).
     FormExpedition { star: StarId, mission: u8, size: u8 },
+    /// Add `value` to the issuer's casus belli towards `toward` (order 91:
+    /// a `CasusBel +=` modifier on the issuer's side of the relation,
+    /// `0x5b4b50`, so damped as any). The AI's choice of an enemy sends
+    /// it.
+    AddCasusBelli { toward: EmpireId, value: i32 },
+    /// Note the empire the issuer's computer player means to fight, or
+    /// none (order 92, the player record's `+0x18`).
+    SetFightTarget { empire: Option<EmpireId> },
 }
 
 impl Command {
@@ -426,6 +434,8 @@ impl Command {
             Self::SpyRisk { .. } => 60,
             Self::SetPressFreedom { .. } => 61,
             Self::FormExpedition { .. } => 62,
+            Self::AddCasusBelli { .. } => 63,
+            Self::SetFightTarget { .. } => 64,
         }
     }
 }
@@ -604,6 +614,13 @@ impl CommandBuffer {
                 }
                 Command::SpyFocus { focus } => w.push(*focus),
                 Command::SetPressFreedom { level } => w.push(*level),
+                Command::AddCasusBelli { toward, value } => {
+                    w.extend(toward.0.to_le_bytes());
+                    w.extend(value.to_le_bytes());
+                }
+                Command::SetFightTarget { empire } => {
+                    w.extend(empire.map_or(u32::MAX, |e| e.0).to_le_bytes());
+                }
                 Command::SpyItem { item } => w.push(*item),
                 Command::SpyOperations { points } => w.extend(points.to_le_bytes()),
                 Command::SpyRisk { target, risk } => {
@@ -927,6 +944,13 @@ impl CommandBuffer {
                 },
                 57 => Command::SpyFocus { focus: r.u8()? },
                 61 => Command::SetPressFreedom { level: r.u8()? },
+                63 => Command::AddCasusBelli {
+                    toward: EmpireId(r.u32()?),
+                    value: r.u32()? as i32,
+                },
+                64 => Command::SetFightTarget {
+                    empire: Some(r.u32()?).filter(|&e| e != u32::MAX).map(EmpireId),
+                },
                 62 => Command::FormExpedition {
                     star: StarId(r.u32()?),
                     mission: r.u8()?,
@@ -1417,7 +1441,15 @@ mod tests {
             star: StarId(5),
             mission: 1,
             size: 2,
-        });
+        })
+        .push(Command::AddCasusBelli {
+            toward: EmpireId(2),
+            value: -17,
+        })
+        .push(Command::SetFightTarget {
+            empire: Some(EmpireId(3)),
+        })
+        .push(Command::SetFightTarget { empire: None });
         b
     }
 

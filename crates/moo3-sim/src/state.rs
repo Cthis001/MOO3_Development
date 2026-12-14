@@ -2444,6 +2444,8 @@ impl GameState {
                 | Command::DeleteDesign { .. }
                 | Command::FormTaskForce { .. }
                 | Command::FormExpedition { .. }
+                | Command::AddCasusBelli { .. }
+                | Command::SetFightTarget { .. }
                 | Command::SetBorderPolicy { .. }
                 | Command::SetWarFooting { .. }
                 | Command::SetGovernment { .. }
@@ -2932,6 +2934,34 @@ impl GameState {
                     ))
                 })?;
                 self.send_expedition(id, new)
+            }
+            (Issuer::Empire(id), Command::AddCasusBelli { toward, value }) => {
+                let me = self.empire(id).ok_or(Rejection::NoSuchIssuer)?;
+                // The issuer's `PositvCB` damps a gain; without race rules
+                // it has no modifiers.
+                let mods = match self.races.as_deref() {
+                    Some(rules) => self.party(rules, me).mods,
+                    None => Default::default(),
+                };
+                let r = self.diplomacy.relation_mut(id, *toward).ok_or_else(|| {
+                    Rejection::Invalid(format!("no relation with empire {}", toward.0))
+                })?;
+                let side = r.side_mut(id).ok_or(Rejection::NoSuchIssuer)?;
+                crate::diplomacy::side_modifier(
+                    side,
+                    &mods,
+                    &crate::diplomacy::Rolled {
+                        tag: crate::modifiers::Tag::new("CasusBel"),
+                        op: moo3_data::modifier::Op::Add,
+                        value: Fixed::from_int(i64::from(*value)),
+                    },
+                );
+                Ok(())
+            }
+            (Issuer::Empire(id), Command::SetFightTarget { empire }) => {
+                let e = self.empire_mut(id).ok_or(Rejection::NoSuchIssuer)?;
+                e.fight = *empire;
+                Ok(())
             }
             // Orders 9 to `0xd` (office slot 1, `0x689c40`). The original
             // checks no index; the port refuses one out of range.
