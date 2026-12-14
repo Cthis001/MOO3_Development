@@ -806,8 +806,10 @@ pub fn make_contact(
                 for (a, b) in [(me.id, other.id), (other.id, me.id)] {
                     reports.push(Report::new(a, kind).value1(Value::Empire(b)));
                 }
-            } else {
-                lose_contact(diplomacy, me.id, other.id);
+            } else if lose_contact(diplomacy, me.id, other.id) {
+                for (a, b) in [(me.id, other.id), (other.id, me.id)] {
+                    reports.push(Report::new(a, kind::LOSE_CONTACT).value1(Value::Empire(b)));
+                }
             }
         }
     }
@@ -863,13 +865,15 @@ pub fn establish(
 
 /// `0x5bdb90` and `0x5b1c20(0)`: the pair loses contact. Their stance
 /// goes back to no treaty and each side's casus belli to 0 (the
-/// original also drops their agreements and pending messages).
-pub fn lose_contact(diplomacy: &mut Diplomacy, a: EmpireId, b: EmpireId) {
+/// original also drops their agreements and pending messages). Returns
+/// whether they had contact to lose; both are then told (`LoseContact`,
+/// with the other empire).
+pub fn lose_contact(diplomacy: &mut Diplomacy, a: EmpireId, b: EmpireId) -> bool {
     let Some(r) = diplomacy.relation_mut(a, b) else {
-        return;
+        return false;
     };
     if r.contact == 0 {
-        return;
+        return false;
     }
     r.stance = Stance::Neutral;
     for s in &mut r.sides {
@@ -884,6 +888,7 @@ pub fn lose_contact(diplomacy: &mut Diplomacy, a: EmpireId, b: EmpireId) {
     r.pronouncements.clear();
     r.trade.clear();
     r.contact = 0;
+    true
 }
 
 /// One step of `RelationsGravitation`: roll 1 to 10 and move `value`
@@ -949,6 +954,10 @@ pub fn relation_turn(
                 if chance > 0 && rng.range_i64(1, 101) <= i64::from(chance) {
                     r.stance = Stance::Neutral;
                     r.war_turns = rules.post_lapse as i32;
+                    use crate::reports::{kind, Report, Value};
+                    for (a, b) in [(lo.id, hi.id), (hi.id, lo.id)] {
+                        reports.push(Report::new(a, kind::WAR_LAPSE).value1(Value::Empire(b)));
+                    }
                 }
             }
         } else if r.war_turns > 0 {
@@ -1982,7 +1991,8 @@ mod tests {
         assert_eq!(out[1].value1, Some(Value::Empire(a.id)));
         // Nothing new while it lasts.
         assert!(make_contact(&mut d, &rules(), &[a.clone(), b.clone()]).is_empty());
-        lose_contact(&mut d, a.id, b.id);
+        assert!(lose_contact(&mut d, a.id, b.id), "had contact to lose");
+        assert!(!lose_contact(&mut d, a.id, b.id));
         assert!(establish(&mut d, &rules(), &a, &b, 1) == Some(Contact::Again));
     }
 

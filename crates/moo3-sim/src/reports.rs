@@ -181,6 +181,15 @@ pub mod kind {
     /// The senate's bills: value 1 the bill.
     pub const BILL_PROPOSED: &str = "BillProposed";
     pub const BILL_SECONDED: &str = "BillSeconded";
+    pub const BILL_FAIL: &str = "BillFail";
+    /// The senate's elections: value 1 the title, or the president.
+    pub const SENATE_ELECTION_STARTS: &str = "SenateElectionStarts";
+    pub const NEW_PRESIDENT: &str = "NewPresident";
+    pub const PRES_REELECTED: &str = "PresReelected";
+    /// A war that lapses (`0x5b2420`) and contact lost (`0x5bdb90`): value
+    /// 1 the other empire.
+    pub const WAR_LAPSE: &str = "WarLapse";
+    pub const LOSE_CONTACT: &str = "LoseContact";
     /// Battles ([`battle`]).
     pub const SB_SYSTEM_WON: &str = "SBSystemWon";
     pub const SB_SYSTEM_LOST: &str = "SBSystemLost";
