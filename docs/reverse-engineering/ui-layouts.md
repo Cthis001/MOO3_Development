@@ -901,6 +901,10 @@ lock codes, so those files never play.
 
 The port (`screen::press_sound`, `Area.press`) plays a press with its
 control's sound, and a main-screen tab also plays its panel's open or
-close. Left: the rollovers, which need to know what is under the
-pointer on every screen; the drop-down choice's rollover; the queue,
-radio and text-field sounds.
+close. For the rollovers, every layout drawn keeps its clickable rects
+with the frame (moved onto the window as its pictures are), and the
+pointer moving onto another of them plays its sound
+(`screen::rollover_sound`, `shown_under`): buttons `butroll`, panel tabs
+`aperbutroll`; drop-down menus, accordions and radio buttons none.
+Left: the drop-down choice's rollover; the queue, radio and text-field
+sounds.

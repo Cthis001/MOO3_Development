@@ -552,6 +552,9 @@ pub struct Area {
     pub label: String,
     /// The interface sound a press on it makes (see [`press_sound`]).
     pub press: &'static str,
+    /// The sound the pointer makes moving onto it, if any (see
+    /// [`rollover_sound`]).
+    pub rollover: Option<&'static str>,
 }
 
 impl Area {
@@ -578,6 +581,41 @@ pub fn press_sound(class: &str) -> &'static str {
         "DDMENUTX" => "pulldwnact",
         _ => "butmsedwn",
     }
+}
+
+/// The sound the pointer makes moving onto a control with the hook
+/// `class` (event 0): `BTTNROVR` for the callback and thumb buttons,
+/// `APRTROVR` for the panel tabs. The drop-down menus, the lesser
+/// accordion and the radio buttons make none.
+pub fn rollover_sound(class: &str) -> Option<&'static str> {
+    match class {
+        "SMRTAPTR" => Some("aperbutroll"),
+        "CALBKATO" | "CALBKI32" | "SPCBKI32" | "TMADJBTN" => Some("butroll"),
+        _ => None,
+    }
+}
+
+thread_local! {
+    /// The clickable rects of the layouts drawn since the last
+    /// [`begin_shown`]: those laid out but not yet moved onto the window,
+    /// and those that have been (by [`transform`]).
+    static SHOWN: std::cell::RefCell<(Vec<Area>, Vec<Area>)> = const {
+        std::cell::RefCell::new((Vec::new(), Vec::new()))
+    };
+}
+
+/// Forget the rects drawn before: the screen is being drawn again.
+pub fn begin_shown() {
+    SHOWN.with(|s| {
+        let mut s = s.borrow_mut();
+        s.0.clear();
+        s.1.clear();
+    });
+}
+
+/// The clickable rect on top at `p` (in the window) of those last drawn.
+pub fn shown_under(p: [f32; 2]) -> Option<Area> {
+    SHOWN.with(|s| s.borrow().1.iter().rev().find(|a| a.contains(p)).cloned())
 }
 
 /// The sounds a panel tab makes as its panel opens and closes (events 6
@@ -615,6 +653,7 @@ fn collect(layout: &Layout, rect: &Node, origin: [f32; 2], view: &View, out: &mu
         clickable: false,
         label: label(layout, rect),
         press: "butmsedwn",
+        rollover: None,
     };
     for hook in layout.hooks(rect) {
         let class = hook.class.text();
@@ -629,6 +668,7 @@ fn collect(layout: &Layout, rect: &Node, origin: [f32; 2], view: &View, out: &mu
         if CLICKABLE.contains(&class.as_str()) {
             area.clickable = true;
             area.press = press_sound(&class);
+            area.rollover = rollover_sound(&class);
         }
     }
     out.push(area);
@@ -677,11 +717,24 @@ pub fn hit(areas: &[Area], p: [f32; 2]) -> Option<&Area> {
 }
 
 /// Moves and scales laid-out pictures: `scale` times bigger, from `origin`.
+/// The clickable rects laid out since the last call go the same way.
 pub fn transform(placed: &mut [Placed], scale: f32, origin: [f32; 2]) {
     for p in placed {
         p.at = [origin[0] + p.at[0] * scale, origin[1] + p.at[1] * scale];
         p.size = [p.size[0] * scale, p.size[1] * scale];
     }
+    SHOWN.with(|s| {
+        let mut s = s.borrow_mut();
+        let moved: Vec<Area> =
+            s.0.drain(..)
+                .map(|mut a| {
+                    a.at = [origin[0] + a.at[0] * scale, origin[1] + a.at[1] * scale];
+                    a.size = [a.size[0] * scale, a.size[1] * scale];
+                    a
+                })
+                .collect();
+        s.1.extend(moved);
+    });
 }
 
 /// Every picture and text of a layout, in drawing order, with its top-left
@@ -696,6 +749,10 @@ pub fn lay_out(
     for root in layout.roots() {
         place(layout, (root, ""), origin, view, paint, &mut out);
     }
+    let clickable = areas(layout, origin, view)
+        .into_iter()
+        .filter(|a| a.clickable);
+    SHOWN.with(|s| s.borrow_mut().0.extend(clickable));
     out
 }
 
@@ -787,6 +844,7 @@ mod tests {
             clickable: true,
             label: String::new(),
             press: press_sound("SMRTAPTR"),
+            rollover: rollover_sound("SMRTAPTR"),
         };
         take_pressed();
         assert!(hit(std::slice::from_ref(&tab), [20.0, 20.0]).is_none());
@@ -1014,6 +1072,21 @@ mod tests {
             Some("Label")
         );
         assert!(hit(&areas, [110.0, 60.0]).is_none());
+        // Drawn and scaled onto the window, the tab is found under the
+        // pointer, with its rollover sound.
+        begin_shown();
+        let mut placed = lay_out(&layout, [0.0, 0.0], &View::default(), &mut Fake);
+        transform(&mut placed, 2.0, [10.0, 10.0]);
+        let under = shown_under([10.0 + 130.0 * 2.0, 10.0 + 90.0 * 2.0]);
+        assert_eq!(
+            under.map(|a| (a.name, a.rollover)),
+            Some(("Label".to_owned(), Some("aperbutroll")))
+        );
+        assert!(shown_under([130.0, 90.0]).is_none());
+        begin_shown();
+        assert!(shown_under([270.0, 190.0]).is_none());
+        assert_eq!(rollover_sound("CALBKATO"), Some("butroll"));
+        assert_eq!(rollover_sound("DDMENUTX"), None);
     }
 
     #[test]

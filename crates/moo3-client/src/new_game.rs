@@ -386,6 +386,7 @@ mod tests {
             clickable: true,
             label: String::new(),
             press: "butmsedwn",
+            rollover: None,
         }
     }
 
