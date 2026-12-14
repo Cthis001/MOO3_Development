@@ -599,6 +599,8 @@ struct Hud {
     selected: Option<moo3_core::StarId>,
     /// Set when the TURN button was clicked; the app ends the turn.
     end_turn: bool,
+    /// Interface sounds a click made besides its press (a panel opening).
+    sounds: Vec<&'static str>,
     /// How the time display shows the time (`main_screen::TimeShown`).
     time_way: u8,
     /// In a timed game, the turn being timed and when it ends by itself.
@@ -889,6 +891,7 @@ impl Hud {
             open: None,
             selected: None,
             end_turn: false,
+            sounds: Vec::new(),
             time_way: 0,
             turn_clock: None,
             waiting: false,
@@ -2216,6 +2219,12 @@ impl Hud {
                 if let Some(target) = &area.opens {
                     let same = self.open.as_deref() == Some(target.as_str());
                     self.open = (!same).then(|| target.clone());
+                    // The tab's panel opens or closes with its sound.
+                    self.sounds.push(if same {
+                        moo3_client::screen::PANEL_CLOSES
+                    } else {
+                        moo3_client::screen::PANEL_OPENS
+                    });
                     self.policy = None;
                     self.government_pick = None;
                 }
@@ -3790,6 +3799,7 @@ impl ApplicationHandler for App {
                 ..
             } => {
                 let pressed = state == ElementState::Pressed;
+                moo3_client::screen::take_pressed();
                 let (used, order) = if pressed {
                     self.hud.click(
                         self.cursor,
@@ -3805,9 +3815,14 @@ impl ApplicationHandler for App {
                     self.session.queue(order);
                 }
                 self.send_chat();
-                if used {
-                    if let Some(a) = &self.audio {
-                        a.play(audio::CLICK);
+                // The press sound of the control that took the click (a
+                // button's, a panel tab's, ...), and what else it set off.
+                let press = moo3_client::screen::take_pressed();
+                let more = std::mem::take(&mut self.hud.sounds);
+                if let (true, Some(a)) = (used, &self.audio) {
+                    a.play(press.unwrap_or(audio::CLICK));
+                    for s in more {
+                        a.play(s);
                     }
                 }
                 if !self.hud.save_acts.is_empty() {

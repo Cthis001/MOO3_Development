@@ -385,6 +385,7 @@ mod tests {
             opens: None,
             clickable: true,
             label: String::new(),
+            press: "butmsedwn",
         }
     }
 
