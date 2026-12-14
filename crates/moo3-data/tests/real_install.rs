@@ -93,6 +93,12 @@ fn typed_rules_load() {
         assert!(r.class.starts_with("Ev") && r.turns >= 1, "{}", r.id);
         assert!(r.source.ends_with('S') && !r.target.is_empty(), "{}", r.id);
     }
+    // Scandals: every table loads, and the levels' highest rolls climb.
+    let c = &g.spies.scandals;
+    assert!(c.die > 0 && c.cover_up[4] > moo3_core::Fixed::ZERO);
+    assert!(c.fallout.windows(2).all(|w| w[0].max < w[1].max));
+    assert!(c.attribution.iter().all(|r| r.iter().all(|&b| b > 0)));
+    assert!(c.diplomatic.iter().all(|d| d.casus_belli_die > 0));
     // CUSTOMIZE: seventeen one-of picks and the special attributes, each
     // with a cost for every playable race and a free option for one-of
     // picks (the race's own).
