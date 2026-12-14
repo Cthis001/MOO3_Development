@@ -354,6 +354,10 @@ pub enum Command {
     /// Set the issuer's press freedom, Free (0) to Banned (5) (order 22
     /// with setting 2, empire `+0x20c`).
     SetPressFreedom { level: u8 },
+    /// Form a task force of `mission` and `size` from the issuer's free
+    /// starships at `star` and send it on an Antaran expedition at once
+    /// (the AI's `0x62d0a0`: the task force builder, then order 86).
+    FormExpedition { star: StarId, mission: u8, size: u8 },
 }
 
 impl Command {
@@ -421,6 +425,7 @@ impl Command {
             Self::SpyOperations { .. } => 59,
             Self::SpyRisk { .. } => 60,
             Self::SetPressFreedom { .. } => 61,
+            Self::FormExpedition { .. } => 62,
         }
     }
 }
@@ -656,6 +661,11 @@ impl CommandBuffer {
                     w.push(*at);
                 }
                 Command::FormTaskForce {
+                    star,
+                    mission,
+                    size,
+                }
+                | Command::FormExpedition {
                     star,
                     mission,
                     size,
@@ -917,6 +927,11 @@ impl CommandBuffer {
                 },
                 57 => Command::SpyFocus { focus: r.u8()? },
                 61 => Command::SetPressFreedom { level: r.u8()? },
+                62 => Command::FormExpedition {
+                    star: StarId(r.u32()?),
+                    mission: r.u8()?,
+                    size: r.u8()?,
+                },
                 58 => Command::SpyItem { item: r.u8()? },
                 59 => Command::SpyOperations {
                     points: r.u32()? as i32,
@@ -1397,7 +1412,12 @@ mod tests {
             target: EmpireId(3),
             risk: 2,
         })
-        .push(Command::SetPressFreedom { level: 4 });
+        .push(Command::SetPressFreedom { level: 4 })
+        .push(Command::FormExpedition {
+            star: StarId(5),
+            mission: 1,
+            size: 2,
+        });
         b
     }
 

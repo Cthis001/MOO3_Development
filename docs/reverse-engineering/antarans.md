@@ -39,6 +39,9 @@ Five entries of `0x20` bytes: `+0` taken, `+8` the technology id
 
 ## Sending one (order 86)
 
+Computer empires send theirs from their AI turn ([ai.md](ai.md),
+"Antaran expeditions", pass 147).
+
 Order 47 (`tFlotilla` case `0x2f`) gives a flotilla its task force job
 (`+0x48`). Order 86 (case `0x56`), when there is one, makes an expedition
 (`0x463040`, `0x1c` bytes) and hands it to the empire (slot `0x480`, the

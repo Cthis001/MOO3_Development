@@ -912,6 +912,49 @@ fn real_computer_empires_scout_then_settle() {
     assert!(owned(&s) > had, "no planet was settled");
 }
 
+/// With artifacts still out, a computer empire with enough ready
+/// warships forms a task force and sends it on an Antaran expedition.
+#[test]
+fn real_computer_empires_send_expeditions() {
+    use moo3_sim::{Controller, EmpireSetup, FleetRules, GalaxyConfig, GameState, RaceRules};
+    let Some(install) = moo3_data::Install::from_env() else {
+        eprintln!("skipped: set MOO3_INSTALL_DIR to a Master of Orion 3 install to run");
+        return;
+    };
+    let install = install.unwrap();
+    let g = install.rules().unwrap().game_rules().unwrap();
+    let designs = install.ship_designs().unwrap();
+    let config = GalaxyConfig {
+        star_count: 60,
+        systems: Some(std::sync::Arc::new(g.stars.clone())),
+        races: Some(RaceRules::new(&g, 2)),
+        fleet: Some(std::sync::Arc::new(FleetRules::new(&g, &designs))),
+        ..GalaxyConfig::default()
+    };
+    let setups = [EmpireSetup {
+        name: "AI".into(),
+        controller: Controller::Ai,
+        start: Default::default(),
+        race: 0,
+        banner: Default::default(),
+        picks: None,
+    }];
+    let mut s = GameState::with_empires(7, &config, &setups);
+    assert!(s.antarans.expeditions.is_empty());
+    for _ in 0..3 {
+        let r = s.advance(&[]);
+        assert!(r.rejected.is_empty(), "{:?}", r.rejected);
+    }
+    let x = s
+        .antarans
+        .expeditions
+        .first()
+        .expect("an expedition was sent");
+    let tf = &s.fleets.task_forces[x.task_force.0 as usize];
+    assert!(tf.expedition && tf.owner == x.empire);
+    assert!(tf.mission <= 4, "a warship task force: {}", tf.mission);
+}
+
 /// A computer empire orders ships and troops at its colonies; the colony
 /// ships it builds form task forces and go on to settle planets.
 #[test]
