@@ -153,6 +153,15 @@ pub struct Listed {
     pub players: String,
 }
 
+/// A player in the hosted game, as the original's player list shows
+/// them (`0x4f0d30`, in the AVAILABLE GAMES box): the name, and in a
+/// saved game the empire they will play.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SeatShown {
+    pub name: String,
+    pub empire: Option<String>,
+}
+
 /// What the screen asks the window to do.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Action {
@@ -174,6 +183,9 @@ pub enum Action {
     Refresh,
     /// Send a chat line.
     Say(String),
+    /// Give the `n`-th player (the host first) the saved game's next
+    /// empire.
+    NextEmpire(usize),
     /// Leave the screen (or the game being set up).
     Back,
 }
@@ -202,6 +214,8 @@ pub struct Setup {
     /// off, and LAUNCH is on for the host.
     pub hosting: bool,
     pub joining: bool,
+    /// The hosted game's players, listed in the games box while hosting.
+    pub players: Vec<SeatShown>,
 }
 
 /// The lines shown at once.
@@ -230,6 +244,7 @@ impl Setup {
             resume: None,
             hosting: false,
             joining: false,
+            players: Vec::new(),
         }
     }
 
@@ -451,8 +466,17 @@ impl Setup {
         self.resume = None;
     }
 
-    /// A click on row `i` of the games found (or of the saved games).
-    pub fn pick_game(&mut self, i: usize) {
+    /// A click on row `i` of the games found (or of the saved games, or,
+    /// while hosting, of the players: in a saved game it gives that
+    /// player the next empire).
+    pub fn pick_game(&mut self, i: usize) -> Option<Action> {
+        if self.hosting {
+            return self
+                .players
+                .get(i)
+                .and_then(|p| p.empire.as_ref())
+                .map(|_| Action::NextEmpire(i));
+        }
         if let Some(saves) = &self.saves {
             if let Some((name, _)) = saves.get(i) {
                 let name = name.clone();
@@ -463,13 +487,14 @@ impl Setup {
                 self.panel = Panel::Create;
                 self.focus = Some(Field::PlayerName);
             }
-            return;
+            return None;
         }
         if i < self.games.len() {
             self.picked = Some(i);
             self.connect = Connect::Lan;
             self.panel = Panel::Join;
         }
+        None
     }
 
     /// What the screen shows.
@@ -504,7 +529,20 @@ impl Setup {
                 .collect(),
             clicks: Vec::new(),
         }];
-        if let Some(saves) = &self.saves {
+        if self.hosting {
+            let saved = self.players.iter().any(|p| p.empire.is_some());
+            tables.push(Table {
+                rect: GAMES,
+                columns: vec![0, 380],
+                headings: vec!["PLAYER".into(), if saved { "EMPIRE" } else { "" }.into()],
+                rows: self
+                    .players
+                    .iter()
+                    .map(|p| vec![p.name.clone(), p.empire.clone().unwrap_or_default()])
+                    .collect(),
+                clicks: Vec::new(),
+            });
+        } else if let Some(saves) = &self.saves {
             tables.push(Table {
                 rect: GAMES,
                 columns: vec![0, 700],
@@ -773,5 +811,29 @@ mod tests {
                 Field::Octet(0)
             ]
         );
+    }
+
+    #[test]
+    fn the_host_lists_its_players_and_changes_their_saved_empires() {
+        let mut s = Setup::new("Cy");
+        s.hosting = true;
+        s.players = vec![
+            SeatShown {
+                name: "Cy".into(),
+                empire: Some("Velor".into()),
+            },
+            SeatShown {
+                name: "Di".into(),
+                empire: Some("Quan".into()),
+            },
+        ];
+        let games = s.content().tables.remove(1);
+        assert_eq!(games.headings, ["PLAYER", "EMPIRE"]);
+        assert_eq!(games.rows[1], ["Di", "Quan"]);
+        assert_eq!(s.pick_game(1), Some(Action::NextEmpire(1)));
+        assert_eq!(s.pick_game(2), None);
+        // A new game has no saved empires to give.
+        s.players[1].empire = None;
+        assert_eq!(s.pick_game(1), None);
     }
 }

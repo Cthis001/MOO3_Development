@@ -168,6 +168,9 @@ pub enum LobbyEvent {
     Started(Joined),
     /// The lobby ended, saying why.
     Failed(String),
+    /// The hosted game's players, the host first, each with the saved
+    /// empire picked for them when a saved game goes on.
+    Seats(Vec<crate::setup::SeatShown>),
 }
 
 /// What the window tells a lobby thread.
@@ -194,6 +197,10 @@ pub enum LobbyOrder {
     },
     /// A chat line from this machine's player.
     Say(String),
+    /// The host gives the `n`-th player (the host first) the saved game's
+    /// next empire (the original's empire menu on each player's line,
+    /// `PlyrEmpB`).
+    NextEmpire(usize),
 }
 
 /// A lobby running on its own thread: hosting, or joined and waiting for
@@ -244,9 +251,12 @@ fn seat(i: usize) -> LobbyChoice {
 /// game's eight empires), chat lines are passed on to everyone, and
 /// [`LobbyOrder::Launch`] starts the game. `info`, when given, is kept
 /// up to date for a LAN beacon to answer with. With `resume`, the saved
-/// game goes on instead: it needs as many players as it had, who take
-/// its people's empires in the order they came (the host first), and
-/// every machine is sent the save to play again.
+/// game goes on instead: it needs as many players as it had. Each player
+/// who comes takes the first of its people's empires nobody has (the
+/// host the first), as the original's ACCEPT does (`0x4f1520`); the host
+/// can give a player another ([`LobbyOrder::NextEmpire`]), and LAUNCH
+/// waits while two players have the same one (`0x4a85b0`). Every machine
+/// is sent the save to play again.
 pub fn host_lobby(
     listener: std::net::TcpListener,
     versions: Versions,
@@ -276,6 +286,24 @@ pub fn host_lobby(
             return fail(e);
         }
         let mut guests: Vec<(Connection, u8, String)> = Vec::new();
+        // In a saved game, the person (of its people) each player plays:
+        // the host's first, then the guests' in order.
+        let people = resume.as_ref().map_or(0, |r| r.start.people.len());
+        let mut assigned: Vec<usize> = if people > 0 { vec![0] } else { Vec::new() };
+        let shown = |guests: &[(Connection, u8, String)], assigned: &[usize]| {
+            let names = std::iter::once(name.clone()).chain(guests.iter().map(|g| g.2.clone()));
+            names
+                .enumerate()
+                .map(|(i, n)| crate::setup::SeatShown {
+                    name: n,
+                    empire: resume
+                        .as_ref()
+                        .zip(assigned.get(i))
+                        .map(|(r, &k)| saved_empire(&r.start, k)),
+                })
+                .collect::<Vec<_>>()
+        };
+        let mut seats_changed = true;
         // After LAUNCH: who has chosen a race, and the host's game once
         // set up.
         let mut choosing = false;
@@ -307,11 +335,16 @@ pub fn host_lobby(
                         wanted - guests.len() - 1
                     ));
                 }
+                Ok(LobbyOrder::Launch) if resume.is_some() && !all_differ(&assigned) => {
+                    lines.push(
+                        "Two players have the same empire: give one of them another.".to_owned(),
+                    );
+                }
                 Ok(LobbyOrder::Launch) if resume.is_some() => {
                     let clients: Vec<u8> = std::iter::once(moo3_net::lobby::HOST)
                         .chain(guests.iter().map(|g| g.1))
                         .collect();
-                    let save = resume.as_ref().map(|r| reseat(r, &clients));
+                    let save = resume.as_ref().map(|r| reseat(r, &clients, &assigned));
                     let started = save.ok_or_else(String::new).and_then(|save| {
                         let mut seats = Vec::new();
                         for (mut conn, client, _) in guests.drain(..) {
@@ -370,6 +403,12 @@ pub fn host_lobby(
                     races,
                 }) => plan = Some((settings, computers, races)),
                 Ok(LobbyOrder::Say(text)) => lines.push(format!("{name}: {text}")),
+                Ok(LobbyOrder::NextEmpire(i)) => {
+                    if let Some(k) = assigned.get_mut(i) {
+                        *k = (*k + 1) % people.max(1);
+                        seats_changed = true;
+                    }
+                }
                 Err(TryRecvError::Disconnected) => return,
                 Err(TryRecvError::Empty) => {}
             }
@@ -428,6 +467,10 @@ pub fn host_lobby(
                                     lines.push(format!("{who} joined."));
                                     guests.push((conn, client, who));
                                     set_players(guests.len() + 1);
+                                    if people > 0 {
+                                        assigned.push(first_free(&assigned, people));
+                                    }
+                                    seats_changed = true;
                                 }
                                 _ => {
                                     let mut conn = conn;
@@ -462,9 +505,20 @@ pub fn host_lobby(
             }
             for i in left.into_iter().rev() {
                 let (_, client, who) = guests.remove(i);
+                if i + 1 < assigned.len() {
+                    assigned.remove(i + 1);
+                }
+                seats_changed = true;
                 lobby.leave(client);
                 set_players(guests.len() + 1);
                 lines.push(format!("{who} left."));
+            }
+            if std::mem::take(&mut seats_changed)
+                && out
+                    .send(LobbyEvent::Seats(shown(&guests, &assigned)))
+                    .is_err()
+            {
+                return;
             }
             for line in lines {
                 for (conn, _, _) in &mut guests {
@@ -541,7 +595,8 @@ pub fn join_lobby(to: String, versions: Versions, name: String) -> LobbyTask {
                         return;
                     }
                 }
-                Ok(LobbyOrder::Launch | LobbyOrder::Start { .. }) | Err(TryRecvError::Empty) => {}
+                Ok(LobbyOrder::Launch | LobbyOrder::Start { .. } | LobbyOrder::NextEmpire(_))
+                | Err(TryRecvError::Empty) => {}
                 Err(TryRecvError::Disconnected) => return,
             }
             if !conn.ready(LOBBY_TICK).unwrap_or(true) {
@@ -615,12 +670,39 @@ fn with_door(
 /// A saved game's start with its people's empires given to `clients`, in
 /// order: the save's first person's empire to the first client, and so
 /// on.
-fn reseat(save: &SaveGame, clients: &[u8]) -> SaveGame {
+fn reseat(save: &SaveGame, clients: &[u8], assigned: &[usize]) -> SaveGame {
     let mut save = save.clone();
-    for (p, &c) in save.start.people.iter_mut().zip(clients) {
-        p.0 = c;
+    for (&c, &k) in clients.iter().zip(assigned) {
+        if let Some(p) = save.start.people.get_mut(k) {
+            p.0 = c;
+        }
     }
     save
+}
+
+/// The first of a saved game's `people` that no player has yet (the
+/// first when all are taken).
+fn first_free(assigned: &[usize], people: usize) -> usize {
+    (0..people).find(|k| !assigned.contains(k)).unwrap_or(0)
+}
+
+/// Whether no two players have the same empire.
+fn all_differ(assigned: &[usize]) -> bool {
+    assigned
+        .iter()
+        .enumerate()
+        .all(|(i, k)| !assigned[..i].contains(k))
+}
+
+/// The name of the `k`-th person's empire in a saved game.
+fn saved_empire(start: &StartGame, k: usize) -> String {
+    start
+        .people
+        .get(k)
+        // Empire slots count from 1 (0 is the New Orions).
+        .and_then(|p| usize::from(p.1).checked_sub(1))
+        .and_then(|i| start.empires.get(i))
+        .map_or_else(|| format!("Empire {}", k + 1), |e| e.name.clone())
 }
 
 /// The empire a client plays in the start message.
@@ -1186,13 +1268,39 @@ mod tests {
         );
         // The save had two people: one more must come.
         let guest = join_lobby(addr.clone(), versions(), "Di".into());
-        wait_for(&host, |e| line(e) == Some("Di joined."));
+        // The players are listed with the saved empires they take: the
+        // host the first, the guest the next nobody has.
+        let seats = |e: &LobbyEvent| match e {
+            LobbyEvent::Seats(s) => Some(
+                s.iter()
+                    .map(|p| format!("{} {}", p.name, p.empire.clone().unwrap_or_default()))
+                    .collect::<Vec<_>>(),
+            ),
+            _ => None,
+        };
+        wait_for(&host, |e| {
+            seats(e) == Some(vec!["Cy P0".into(), "Di P1".into()])
+        });
         // A third is turned away: the saved game had two seats.
         let third = join_lobby(addr, versions(), "Ed".into());
         assert!(matches!(
             wait_for(&third, |e| matches!(e, LobbyEvent::Failed(_))),
             LobbyEvent::Failed(_)
         ));
+        // The host gives itself the next empire: two players have the
+        // same one, and LAUNCH waits.
+        host.order(LobbyOrder::NextEmpire(0));
+        wait_for(&host, |e| {
+            seats(e) == Some(vec!["Cy P1".into(), "Di P1".into()])
+        });
+        host.order(LobbyOrder::Launch);
+        wait_for(&host, |e| {
+            line(e) == Some("Two players have the same empire: give one of them another.")
+        });
+        host.order(LobbyOrder::NextEmpire(1));
+        wait_for(&host, |e| {
+            seats(e) == Some(vec!["Cy P1".into(), "Di P0".into()])
+        });
         host.order(LobbyOrder::Launch);
         let LobbyEvent::Started(me) = wait_for(&host, |e| matches!(e, LobbyEvent::Started(_)))
         else {
@@ -1202,9 +1310,9 @@ mod tests {
         else {
             unreachable!()
         };
-        // The host takes the save's first person's empire, the guest the
-        // second's; both have the turns played.
-        assert_eq!((me.empire, them.empire), (1, 2));
+        // The host plays the save's second person's empire, the guest the
+        // first's; both have the turns played.
+        assert_eq!((me.empire, them.empire), (2, 1));
         assert_eq!(me.turns.len(), 2);
         assert_eq!(me.start, them.start);
         assert_eq!(me.turns, them.turns);
