@@ -587,11 +587,16 @@ pub fn empires(
 /// (`+0x1d0`), buildings (`+0xb8`) and its three queues (`+0x18`
 /// military, `+0x34` planetary, `+0x50` improvements).
 ///
-/// A queue entry (`0x5d01b0`, read 8 bytes into the entry) is an id (the
-/// high half its type, 1 for a ship design, the low half the design's
-/// index), the cost (`+0x10`), least turns (`+0x14`), turns so far
-/// (`+0x18`), and the count (high half) and points put in (low half) at
-/// `+0x1c`. Only ship entries are read yet; others are left out.
+/// A queue entry (`0x5d01b0`, read 8 bytes into the entry) is an id, the
+/// cost (`+0x10`), least turns (`+0x14`), turns so far (`+0x18`), and the
+/// count (high half) and points put in (low half) at `+0x1c`. The id is
+/// one of:
+///
+/// * type 1 in the high half: a ship design, its index in the low half;
+/// * type 2: an economy area, its kind's code in the low half;
+/// * otherwise a technology's tag: a ground unit type's (`Infantry`, see
+///   [`crate::ground::UNIT_TECH`]) or a building's, whose placement code
+///   (`crate::planet_buildings::place_code`) is the entry's sixth number.
 fn colony(planet: &mut Planet, c: &gam::Colony) {
     planet.tax_rate = fixed(c.field_80);
     planet.budget.balance = i64::from(c.field_88[0] as i32);
@@ -603,10 +608,9 @@ fn colony(planet: &mut Planet, c: &gam::Colony) {
     let queue = |m: &gam::Market| -> Vec<crate::shipyard::BuildItem> {
         m.entries
             .iter()
-            .filter(|e| e.tag >> 32 == 1)
-            .map(|e| {
+            .filter_map(|e| {
                 let n = e.numbers;
-                crate::shipyard::BuildItem {
+                let mut item = crate::shipyard::BuildItem {
                     design: (e.tag & 0xffff) as u16,
                     count: ((n[3] >> 16) as u8).clamp(1, 10),
                     cost: i64::from(n[0]),
@@ -615,7 +619,27 @@ fn colony(planet: &mut Planet, c: &gam::Colony) {
                     progress: i64::from(n[3] & 0xffff),
                     building: None,
                     troop: false,
+                };
+                match e.tag >> 32 {
+                    1 => {}
+                    2 => {
+                        AreaKind::from_code(i64::from(item.design))?;
+                    }
+                    _ => {
+                        let t = tag(e.tag);
+                        if let Some(kind) = crate::ground::UNIT_TECH
+                            .iter()
+                            .position(|u| u.is_some_and(|u| Tag::new(u) == t))
+                        {
+                            item.design = u16::try_from(kind).ok()?;
+                            item.troop = true;
+                        } else {
+                            item.design = 0;
+                            item.building = Some((t, n[5]));
+                        }
+                    }
                 }
+                Some(item)
             })
             .collect()
     };

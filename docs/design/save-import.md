@@ -78,9 +78,11 @@ kind of object in a new save gets that object added.
      from the save's three random seeds. Two builds of a save hash the
      same, and turns run.
    * **5f, colonies** (done). Each colony's tax rate, money, spending
-     shares, research points bought, buildings and its three queues'
-     ship entries (other entries are left out until their ids are
-     mapped). The intelligence budget (budget item 8) is read too
+     shares, research points bought, buildings and its three queues.
+     A queue entry's id is a ship design (type 1), an economy area
+     (type 2, its kind's code) or a technology's tag: a ground unit
+     type's (`Infantry`) or a building's, placed by the entry's sixth
+     number (pass 130; before, only ships were read). The intelligence budget (budget item 8) is read too
      (pass 129). Spies and their operations are not: no sample save has
      any, so how their records map is not checked.
    * **5g, relations** (pass 127). `original::relations` fills each
@@ -165,7 +167,7 @@ kind of object in a new save gets that object added.
    done yet: network starts have no room for the original's bytes.
 
 Still to read: spies (no sample has one), the relations' war losses this
-turn and their modifier logs, and queue entries other than ships.
+turn and their modifier logs.
 
 Each stage is its own PR or several. Each is proved on the samples
 before the next starts. Stage 5 is checked by loading a sample, then
