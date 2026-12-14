@@ -2480,6 +2480,7 @@ impl GameState {
                 | Command::AddCasusBelli { .. }
                 | Command::SetFightTarget { .. }
                 | Command::MarkSmackdown { .. }
+                | Command::PunishEmpire { .. }
                 | Command::SetBorderPolicy { .. }
                 | Command::SetWarFooting { .. }
                 | Command::SetGovernment { .. }
@@ -3002,6 +3003,20 @@ impl GameState {
                     return Err(Rejection::NotAllowed);
                 }
                 self.mark_for_smackdown(*target);
+                Ok(())
+            }
+            (Issuer::Empire(id), Command::PunishEmpire { target }) => {
+                if id != crate::empire::NEW_ORIONS {
+                    return Err(Rejection::NotAllowed);
+                }
+                let t = self
+                    .empire_mut(*target)
+                    .ok_or(Rejection::NoSuchEmpire(*target))?;
+                t.smackdowns = (t.smackdowns + 1).min(crate::empire::MAX_SMACKDOWNS);
+                if let Some(o) = self.empire_mut(id) {
+                    o.smackdown = None;
+                    o.smackdowns = 0;
+                }
                 Ok(())
             }
             // Orders 9 to `0xd` (office slot 1, `0x689c40`). The original
@@ -4461,5 +4476,18 @@ mod smackdown_tests {
         s.advance(&[]);
         assert_eq!(s.empire(orions).unwrap().smackdowns, 13);
         assert_eq!(s.empire(a).unwrap().smackdowns, 0);
+        // The punishment: counted for the victim, up to 4; the mark and
+        // the New Orions' count cleared.
+        assert_eq!(
+            s.apply(Issuer::Empire(b), &Command::PunishEmpire { target: a }),
+            Err(Rejection::NotAllowed)
+        );
+        for _ in 0..5 {
+            s.apply(Issuer::Empire(orions), &Command::PunishEmpire { target: a })
+                .unwrap();
+        }
+        assert_eq!(s.empire(a).unwrap().smackdowns, 4);
+        assert_eq!(s.empire(orions).unwrap().smackdown, None);
+        assert_eq!(s.empire(orions).unwrap().smackdowns, 0);
     }
 }

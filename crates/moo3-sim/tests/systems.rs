@@ -915,6 +915,68 @@ fn real_computer_empires_scout_then_settle() {
 /// With artifacts still out, a computer empire with enough ready
 /// warships forms a task force and sends it on an Antaran expedition.
 #[test]
+fn real_new_orions_strike_an_empire_they_marked() {
+    use moo3_sim::{
+        Command, Controller, EmpireSetup, FleetRules, GalaxyConfig, GameState, RaceRules,
+    };
+    let Some(install) = moo3_data::Install::from_env() else {
+        eprintln!("skipped: set MOO3_INSTALL_DIR to a Master of Orion 3 install to run");
+        return;
+    };
+    let install = install.unwrap();
+    let g = install.rules().unwrap().game_rules().unwrap();
+    let designs = install.ship_designs().unwrap();
+    let config = GalaxyConfig {
+        star_count: 60,
+        systems: Some(std::sync::Arc::new(g.stars.clone())),
+        races: Some(RaceRules::new(&g, 2)),
+        fleet: Some(std::sync::Arc::new(FleetRules::new(&g, &designs))),
+        ..GalaxyConfig::default()
+    };
+    let setups = [EmpireSetup {
+        name: "AI".into(),
+        controller: Controller::Ai,
+        start: Default::default(),
+        race: 0,
+        banner: Default::default(),
+        picks: None,
+    }];
+    let mut s = GameState::with_empires(7, &config, &setups);
+    let target = s.empires[1].id;
+    for _ in 0..3 {
+        s.advance(&[]);
+    }
+    // Nobody is marked: no strike.
+    assert!(s.empires[0].smackdowns > 5);
+    s.empires[0].smackdown = Some(target);
+    let mut punished = false;
+    for _ in 0..5 {
+        let r = s.advance(&[]);
+        assert!(r.rejected.is_empty(), "{:?}", r.rejected);
+        punished |= r
+            .applied
+            .iter()
+            .any(|(_, c)| *c == Command::PunishEmpire { target });
+        if punished {
+            break;
+        }
+    }
+    assert!(punished);
+    assert_eq!(s.empires[0].smackdown, None);
+    assert!(s.empires[0].smackdowns <= 1);
+    assert_eq!(s.empires[1].smackdowns, 1);
+    // The strike force is on its way, with the attack duty against it.
+    assert!(s.fleets.task_forces.iter().any(|tf| {
+        tf.owner == s.empires[0].id
+            && tf.active()
+            && tf
+                .duty
+                .as_ref()
+                .is_some_and(|d| d.kind == 5 && d.against == Some(target))
+    }));
+}
+
+#[test]
 fn real_computer_empires_send_expeditions() {
     use moo3_sim::{Controller, EmpireSetup, FleetRules, GalaxyConfig, GameState, RaceRules};
     let Some(install) = moo3_data::Install::from_env() else {

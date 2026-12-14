@@ -1484,18 +1484,35 @@ marked:
 
 1. A lottery of the marked empire's planets (its list slot `0x2d4`),
    each weighted by `round(slot 0x4c × 10)`, draws one (`0x420760`).
-2. The strike's strength is the planet's defences (slots `0xec(0xff)`,
-   `0xe0`, `0xf4`), the ships of every task force at its star that are
-   not the New Orions' (`+0x80` each) and the marked empire's troops on
-   ships heading there, at most 100, times `1.5 × (n + 1)`, where n is
-   probably the marked empire's slot 108 (how often it was punished).
-3. Task forces are built from the New Orions' reserve for missions 0
-   to 4 (`0x5a11c0`), from size 5 down, each sent (mission 5) at the
-   planet; their strength is added until the strike reaches its goal or
-   one would be more than twice what is left.
-4. When the goal is reached: the marked empire's slot 109 (one more
-   punishment), the New Orions' slot 110 (counter back to 0) and the mark
-   is cleared; otherwise the task forces are broken up again.
+2. The strike aims for the planet's defences (slots `0xec(0xff)`,
+   `0xe0`, `0xf4`), the ships at its star outside task forces (star slots
+   `0x15c`, `0x14c`, design `+0x80` each) and the marked empire's task
+   forces there (`0x49e340`: their rings' design `+0x80`), at least 100
+   (`0x6f4500` is "less than"), times `1.5 × (n + 1)`, where n is the
+   marked empire's slot 108 (how often it was punished). Planet slot 59
+   (`0x6a91d0`, with every bit) is its ` MisBase`, `FireBase` and
+   `FightBas` values (slot 373 over its buildings) and slot 56
+   (`0x6a8ef0`) its `PlanShld`, each, when above 0, times `5 ×` the
+   `ShpCpcty` of its owner's largest hull (empire slot 225 names `  Hull00`
+   to `  Hull13` through `0x49f540`; `0x55d6d0` finds the value, 0 when
+   none). Slot 61 (`0x6a96b0`) adds the planet's own ships (`+0x194`).
+3. A route goes from the New Orions' capital star to the planet's
+   (`0x6d3f40`, mode 4). From size 5 down to 0 (`local_238`), while the
+   strike is short of its aim and fewer than 10 task forces are formed
+   (`DAT_009055d0`): the missions the New Orions have designs for (slot
+   `0x3f0` with style 2; mission 0 also for ship mission 2) are drawn by
+   `TaskForceRatios` (`0x686880`) from the squared list with a 0.2
+   floor. The builder takes the reserve (`0x5a11c0`; when it cannot, the
+   size ends) and forms the mission at the size (`0x5a2100`); a mission
+   it cannot form is dropped. A task force whose ships' design `+0x80`
+   add up to more than twice what is still wanted ends the size, unless
+   the size is 0. Otherwise it is made at the capital star (`0x5a27c0`,
+   `0x5a27d0`), given order 73 (kind 5, the planet, the marked empire)
+   and order 64 (the route), and its strength counts.
+4. When the strike reaches its aim: the marked empire's slot 109 (one
+   more punishment, at most 4), the mark cleared and the New Orions' slot
+   110 (their count back to 0). Otherwise the task forces are broken up
+   again (`0x49c1a0`).
 5. When the strike force arrives (`0x637080`), a
    `tClearOrionSmackdownEvent` clears the punished empire's count (slot
    110) and
@@ -1503,4 +1520,16 @@ marked:
 
 The port has the mark (`Empire::smackdown`, the order `MarkSmackdown`
 that the New Orions' AI sends in its answer to a declaration of war) and
-the counter (`Empire::smackdowns`). The strike force is next.
+the counter (`Empire::smackdowns`).
+
+**The strike in the port (pass 150):** `military_ai::smackdown`, after
+the senate step, for the New Orions only. A mark among their orders this
+turn counts at once, as in the original. Their task forces form at their
+capital's star from the free starships there, once the orders so far
+this turn have formed theirs on a copy of the fleets (as for an
+expedition), and go out with `FormTaskForceFor` (attack duty against the
+marked empire, its route along known links, none when there is no way).
+The planet's own ships (slot 61) count nothing: the port keeps no ships
+at a planet. A strike that reaches its aim ends with the new order
+`PunishEmpire`; one that does not orders nothing. Next: the arrival
+(`0x637080`, `tClearOrionSmackdownEvent`).

@@ -1868,49 +1868,7 @@ pub fn expedition(state: &GameState, me: EmpireId, earlier: &[Command]) -> Optio
     let rules = state.fleet_rules.as_deref()?;
     let e = state.empire(me)?;
     let designs = e.designs.as_slice();
-    let mut fleets = state.fleets.clone();
-    for c in earlier {
-        let tf = &rules.task_forces;
-        match c {
-            Command::FormTaskForce {
-                star,
-                mission,
-                size,
-            }
-            | Command::FormTaskForceFor {
-                star,
-                mission,
-                size,
-                ..
-            } => {
-                crate::fleet::form_task_force(
-                    tf,
-                    &mut fleets,
-                    me,
-                    designs,
-                    *star,
-                    *mission,
-                    *size,
-                    0,
-                    None,
-                );
-            }
-            Command::FormTransport { star, units, .. } => {
-                crate::fleet::form_transport(
-                    tf,
-                    &mut fleets,
-                    me,
-                    designs,
-                    *star,
-                    units.len() as i64,
-                );
-            }
-            Command::FormColonyTaskForce { ship } => {
-                crate::fleet::form_colony_task_force(tf, &mut fleets, me, designs, *ship);
-            }
-            _ => {}
-        }
-    }
+    let fleets = fleets_after(state, me, rules, designs, earlier);
     let left = state.antarans.claimed.iter().filter(|c| !**c).count() as i64;
     let held = state
         .antarans
@@ -1990,6 +1948,62 @@ pub fn expedition(state: &GameState, me: EmpireId, earlier: &[Command]) -> Optio
         }
     }
     None
+}
+
+/// The fleets once `me`'s orders so far this turn (`earlier`) have formed
+/// their task forces: the original's builders work on the reserve as the
+/// military left it.
+fn fleets_after(
+    state: &GameState,
+    me: EmpireId,
+    rules: &crate::fleet::FleetRules,
+    designs: &[Design],
+    earlier: &[Command],
+) -> crate::fleet::Fleets {
+    let mut fleets = state.fleets.clone();
+    for c in earlier {
+        let tf = &rules.task_forces;
+        match c {
+            Command::FormTaskForce {
+                star,
+                mission,
+                size,
+            }
+            | Command::FormTaskForceFor {
+                star,
+                mission,
+                size,
+                ..
+            } => {
+                crate::fleet::form_task_force(
+                    tf,
+                    &mut fleets,
+                    me,
+                    designs,
+                    *star,
+                    *mission,
+                    *size,
+                    0,
+                    None,
+                );
+            }
+            Command::FormTransport { star, units, .. } => {
+                crate::fleet::form_transport(
+                    tf,
+                    &mut fleets,
+                    me,
+                    designs,
+                    *star,
+                    units.len() as i64,
+                );
+            }
+            Command::FormColonyTaskForce { ship } => {
+                crate::fleet::form_colony_task_force(tf, &mut fleets, me, designs, *ship);
+            }
+            _ => {}
+        }
+    }
+    fleets
 }
 
 /// The original's turn number (game `+10`) is the port's plus one: a
@@ -2126,6 +2140,262 @@ pub fn fight_target(state: &GameState, me: EmpireId, rng: &mut GameRng) -> Vec<C
         });
     }
     out.push(Command::SetFightTarget { empire: pick });
+    out
+}
+
+/// The New Orions punish no more often than every this many turns
+/// (`0x638630` waits for slot 108 to reach 5).
+const SMACKDOWN_WAIT: i64 = 5;
+/// The least a strike force aims for (`0x6f4500` with 100).
+const SMACKDOWN_FLOOR: i64 = 100;
+
+/// The capacity of the largest hull `owner` can build (`0x49f540` names
+/// `  Hull00` to `  Hull13` for slot 225's 1 to 14; `0x55d6d0` reads its
+/// `ShpCpcty`), 0 when there is none.
+fn largest_hull_capacity(state: &GameState, owner: EmpireId) -> Fixed {
+    let (Some(races), Some(e)) = (state.races.as_deref(), state.empire(owner)) else {
+        return Fixed::ZERO;
+    };
+    let n = e.tech.max_hull(&races.research);
+    if !(1..=14).contains(&n) {
+        return Fixed::ZERO;
+    }
+    let id = crate::modifiers::Tag::new(&format!("Hull{:02}", n - 1));
+    let capacity = crate::modifiers::Tag::new("ShpCpcty");
+    crate::planet_buildings::values(&races.research, id)
+        .iter()
+        .find(|v| v.tag == capacity)
+        .map_or(Fixed::ZERO, |v| v.value)
+}
+
+/// What a planet's own defences count for in a strike (planet slots 59
+/// with every base and 56): its missile, direct fire and fighter bases
+/// (planet slot 373 over its buildings' ` MisBase`, `FireBase` and
+/// `FightBas`) and its planetary shields (`PlanShld`), each `5 x` the
+/// capacity of its owner's largest hull. Slot 61, the planet's own ships
+/// (`+0x194`), has nothing in the port, which keeps no ships at a planet.
+fn planet_defences(state: &GameState, planet: &crate::system::Planet) -> Fixed {
+    let Some(races) = state.races.as_deref() else {
+        return Fixed::ZERO;
+    };
+    let sum = |tag: &str| {
+        let t = crate::modifiers::Tag::new(tag);
+        planet
+            .buildings
+            .iter()
+            .flat_map(|&b| crate::planet_buildings::values(&races.research, b))
+            .filter(|v| v.tag == t)
+            .fold(Fixed::ZERO, |a, v| a + v.value)
+            .trunc()
+    };
+    let bases = sum("MisBase") + sum("FireBase") + sum("FightBas");
+    let shields = sum("PlanShld");
+    let per = planet.owner.map_or(Fixed::ZERO, |o| {
+        largest_hull_capacity(state, o) * Fixed::from_int(5)
+    });
+    [bases, shields]
+        .iter()
+        .filter(|&&n| n > 0)
+        .fold(Fixed::ZERO, |a, &n| a + Fixed::from_int(n) * per)
+}
+
+/// The New Orions punish the empire they marked (`0x638630`, the last of
+/// their AI's steps, slot 0 only), once their turns since the last
+/// punishment reach [`SMACKDOWN_WAIT`]. `earlier` are their orders so far
+/// this turn: a mark among them counts (the original marks at once), and
+/// the task forces they formed are no longer free.
+///
+/// 1. A planet of the marked empire is drawn from the squared list
+///    ([`crate::ground::weighted_pick`], floor 0.2), each weighing its
+///    people times 10, rounded (planet slot `0x4c`), entered from the
+///    last of its planets to the first.
+/// 2. The strike aims for the planet's defences ([`planet_defences`]),
+///    the hulls of the ships at its star outside task forces (star slots
+///    `0x15c`, `0x14c`) and of the marked empire's task forces there
+///    (`0x49e340`), at least [`SMACKDOWN_FLOOR`], times `1.5 x (n + 1)`,
+///    `n` being how often that empire was punished (its slot 108).
+/// 3. From size 5 down to 0, missions drawn by `TaskForceRatios` (as for
+///    a defense) form task forces from the free starships at their
+///    capital's star; a mission is dropped when they cannot form it. Each
+///    gets the attack duty against the marked empire at the planet's
+///    star, with the way there (orders 73 and 64), until the strike has
+///    what it aims for or [`MAX_FORMED`] are formed. One stronger than
+///    twice what is still wanted ends that size, unless it is a
+///    detachment (size 0).
+/// 4. When it has what it aims for, it orders the punishment
+///    (`PunishEmpire`); otherwise the task forces are broken up again
+///    (`0x49c1a0`): in the port none is ordered.
+pub fn smackdown(
+    state: &GameState,
+    me: EmpireId,
+    earlier: &[Command],
+    rng: &mut GameRng,
+) -> Vec<Command> {
+    let mut out = Vec::new();
+    if me != crate::empire::NEW_ORIONS {
+        return out;
+    }
+    let (Some(rules), Some(races), Some(e)) = (
+        state.fleet_rules.as_deref(),
+        state.races.as_deref(),
+        state.empire(me),
+    ) else {
+        return out;
+    };
+    let marked = earlier
+        .iter()
+        .rev()
+        .find_map(|c| match c {
+            Command::MarkSmackdown { target } => Some(*target),
+            _ => None,
+        })
+        .or(e.smackdown);
+    let Some(target) = marked.filter(|t| t.0 != 0 && t.0 < 32) else {
+        return out;
+    };
+    let Some(victim) = state.empire(target).filter(|v| v.alive) else {
+        return out;
+    };
+    if e.smackdowns < SMACKDOWN_WAIT {
+        return out;
+    }
+    let galaxy = &state.galaxy;
+    let planet_at = |(star, orbit): (StarId, u8)| {
+        galaxy
+            .systems
+            .get(star.0 as usize)
+            .and_then(|s| s.as_ref())
+            .and_then(|s| s.planets.iter().find(|p| p.orbit == orbit))
+    };
+    let entries: Vec<((StarId, u8), i64)> = state
+        .planets_of(target)
+        .into_iter()
+        .rev()
+        .filter_map(|at| {
+            let p = planet_at(at)?;
+            let people = p
+                .body
+                .regions
+                .iter()
+                .fold(Fixed::ZERO, |a, r| a + r.population);
+            Some((at, (people * Fixed::from_int(10)).round()))
+        })
+        .collect();
+    let floor = Fixed::from_ratio(1, 5).unwrap_or(Fixed::ZERO);
+    let Some(at) = crate::ground::weighted_pick(&entries, floor, rng) else {
+        return out;
+    };
+    let Some(planet) = planet_at(at) else {
+        return out;
+    };
+    let star = at.0;
+    let fleets = fleets_after(state, me, rules, &e.designs, earlier);
+    let hull_of = |s: &Ship| {
+        state
+            .empire(s.owner)
+            .and_then(|o| o.designs.get(usize::from(s.design)))
+            .map_or(Fixed::ZERO, |d| d.combat.defenses.hull)
+    };
+    let mut goal = planet_defences(state, planet);
+    for s in fleets
+        .ships
+        .iter()
+        .filter(|s| s.star == star && !s.gone && s.task_force.is_none())
+    {
+        goal += hull_of(s);
+    }
+    for tf in fleets
+        .task_forces
+        .iter()
+        .filter(|tf| tf.owner == target && tf.active() && tf.star == star)
+    {
+        goal += strength(&victim.designs, &fleets.ships, tf);
+    }
+    if goal < Fixed::from_int(SMACKDOWN_FLOOR) {
+        goal = Fixed::from_int(SMACKDOWN_FLOOR);
+    }
+    let times =
+        Fixed::from_ratio(3, 2).unwrap_or(Fixed::ONE) * Fixed::from_int(victim.smackdowns + 1);
+    goal = goal * times;
+    let Some(home) = e.home else {
+        return out;
+    };
+    let links = crate::settling::links(galaxy);
+    let map = crate::settling::Map {
+        systems: &galaxy.systems,
+        links: &links,
+        fog: &state.fog,
+        home: e.home,
+    };
+    let route =
+        crate::settling::route(&map, me, home.0 as usize, star.0 as usize).unwrap_or_default();
+    const MISSIONS: [(u8, &[u32]); 5] = [(0, &[0, 2]), (1, &[1]), (2, &[3]), (3, &[4]), (4, &[6])];
+    let designs = e.designs.as_slice();
+    let ratios = races.military_build.task_force_ratios;
+    let mut pool = crate::fleet::free_ships(&fleets, me, designs, home);
+    let mut have = Fixed::ZERO;
+    let mut formed = 0usize;
+    for size in (0..=5u8).rev() {
+        if have >= goal || formed >= MAX_FORMED {
+            break;
+        }
+        let mut entries: Vec<(u8, i64)> = MISSIONS
+            .iter()
+            .filter(|(_, ms)| {
+                designs.iter().any(|d| {
+                    !d.deleted && !d.obsolete && d.kind == HullKind::Star && ms.contains(&d.mission)
+                })
+            })
+            .map(|&(m, _)| (m, ratios[usize::from(m)]))
+            .collect();
+        while have < goal && !entries.is_empty() && formed < MAX_FORMED {
+            let Some(m) = crate::ground::weighted_pick(&entries, floor, rng) else {
+                break;
+            };
+            if pool.is_empty() {
+                break;
+            }
+            let mut left = pool.clone();
+            let Some(rings) = crate::fleet::build(
+                &rules.task_forces,
+                designs,
+                &fleets.ships,
+                &mut left,
+                m,
+                size,
+                (0, 0),
+            ) else {
+                entries.retain(|&(x, _)| x != m);
+                continue;
+            };
+            let s = rings
+                .core
+                .iter()
+                .chain(&rings.escorts)
+                .chain(&rings.pickets)
+                .filter_map(|id| fleets.ships.get(id.0 as usize))
+                .fold(Fixed::ZERO, |a, s| a + hull_of(s));
+            if size > 0 && s > (goal - have) * Fixed::from_int(2) {
+                break;
+            }
+            out.push(Command::FormTaskForceFor {
+                star: home,
+                mission: m,
+                size,
+                kind: duty::ATTACK,
+                target: star,
+                against: Some(target),
+                route: route.clone(),
+            });
+            pool = left;
+            have += s;
+            formed += 1;
+        }
+    }
+    if have < goal {
+        return Vec::new();
+    }
+    out.push(Command::PunishEmpire { target });
     out
 }
 
