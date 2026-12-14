@@ -1,0 +1,103 @@
+# Situation reports (sitreps)
+
+What the turn tells each empire: the SITREP screen's list. Traced from
+`moo3.exe` (`tSitrepReporter`, the poster `0x587b30`) and the shipped
+tables.
+
+## The tables
+
+`Sitrep.txt` defines the report kinds. Its `Definitions` name the keys a
+text fills in: `%race1%`, `%race2%`, `%REPORT` (the `ReportType` table),
+`%subject%`, `%value1%` and `%value2%`. `Sitrep Formats` has the one row
+`%REPORT`. `ReportType` has 291 rows, keyed by the name the code posts
+them by (`SpecialDiscovered`, `LostPlanetPopDown` ...), with:
+
+* `Type`: `New`, `Continuing` or `Ending`;
+* `Priority`: `Green`, `Yellow`, `Red` or `Event`;
+* `Class`: the filter group (`Reg`, `TF_BUILT`, `TECH_BRKTHRU`, `SPIES`,
+  `MILT_CONST`, `CONST`, `MIGRATE`);
+* `Icon`;
+* `TextTag`, `TextTag2`, `TextTag3`: three `wStrings` ids, three ways of
+  saying the same thing (`SPDSC01`: "%Value2% special has been
+  discovered on planet %Value1%.").
+
+`SitrepFilters.txt` has the urgency and centralisation values the
+filters use.
+
+## Posting a report (`0x587b30`)
+
+`0x587b30(name, 0, args, 0, -1)` does nothing unless the reporter is on
+(`+4`). It looks the row up (`0x587d50`, through the query engine's
+`Sitrep` table): the priority string becomes an index (green 0, yellow
+1, event 2, red 3, else 4), with the type, the class and its category.
+The report is filed (`0x5879a0`) as a `0x80`-byte entry on the list at
+`+0x44`/`+0x48`: the name, two numbers, four strings and a flag (`+0x78`).
+The text is one of the row's three, picked with C `rand()` (`0x7bc1f0`)
+by the statement generator.
+
+The four strings of the args block are at `+0x10`, `+0x28`, `+0x40` and
+`+0x58`. A planet's link (`0x587170`: `<H>` with its `planetID` and
+`itemID`, the planet's name shown) goes in `+0x28`, which is `%Value1%`
+for `SpecialDiscovered` (`0x6c47d0`: the special's name in `+0x40`) and
+`%Value2%` for `SPLINCOL` (`0x6c57e0`: the planet in `+0x40`, the race in
+`+0x28`). So `+0x28` is `%Value1%` and `+0x40` `%Value2%`. A technology's
+link is `0x587410` (`<H>` `<Research>` with `TechAppID`, `TechName`).
+
+Every caller posts only when the empire is the local player
+(`[0x9d8d94] +2`), so each machine keeps its own player's reports. There
+are 120 calls. The most are in the combat results (14 in
+`tCombatResultsForPlayer`), the senate, the colony and outpost ships
+(`0x462bc0`), the random events' effects (`0x67xxxx`), the specials, the
+ownership check (`0x69c8b0`) and the Guardian.
+
+## What the port reports so far
+
+`moo3_sim::reports::Report` names its kind and its values
+(`reports::Value`: a planet, star, empire, string id, technology,
+species or number). The sim raises a report for every empire, since it
+has no local player; they wait on `GameState::reports` and go out with
+the turn in `TurnReport::reports` (those raised while the game is made
+come with the first turn). Reports for the Guardian (it finds its own
+planet's specials) are dropped. They are not part of the state hash.
+
+* **Random events** (each effect's slot 4 on its first turn, with the
+  row's `Sitrep`): planet modifiers name the planet (`0x67ebc0`),
+  research and sabotage name each project's technology (`0x67f1e0`,
+  `0x67f9f0`), collateral damage names the empire's capital, not the
+  planet hit (`0x67fe00` passes the empire to `0x587170`, which takes
+  its capital, slot `0x154`). Empire and leader modifiers and the
+  entourage post nothing here.
+* **A special found** (`tSpecialImp` slots 2 and 3, `0x6c4680`,
+  `0x6c47d0`): `SpecialDiscovered` with the planet and the special's
+  name, before an event special loses its name
+  (`specials::Found::Discovered`).
+* **A splinter colony** (`0x6c57e0`): natives give `SPLINCOL` (their
+  species, the planet); the finder's own people `SpecialDiscovered`; a
+  splinter that only loses its name says nothing.
+* **The ownership check** (`0x69c8b0`): a planet lost for want of people
+  tells its owner (`LostPlanetPopDown`); a planet that a colony ship's
+  people settle tells its new owner (`NewColony`). Outposts leave their
+  planet unowned in the original, so they say nothing.
+
+Not known: what `[0x9d8d94] +0x8c` is. The specials' reports also need
+it set; it may be off while the galaxy is made, in which case the
+home systems' finds are not reported.
+
+## In the client
+
+`moo3_client::sitrep` writes each report from its row's texts
+(`moo3_data::rules::sitrep`), putting the values in for the keys in any
+case. A planet shows as its star and number (`Alpha II`), a string id as
+its string, a technology by its name, a species by its race name and an
+empire by its name. The client picks the text by the turn and the
+report's place instead of `rand()`, so a report reads the same each time
+the screen is drawn. Green, yellow and red show as such; events show
+yellow. What the sim does not report yet is still found by comparing
+the state before and after the turn (refused orders, planets won and
+lost some other way, task forces arrived, research levels, debt).
+
+## Still to report
+
+Everything else: battles, colony and outpost ships, research, diplomacy,
+the senate, spies, Antarans, leaders, revolts, buildings and ships
+built, and the rest of the 291.

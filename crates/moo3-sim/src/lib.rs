@@ -49,6 +49,7 @@ pub mod planet_combat;
 pub mod planet_value;
 pub mod population;
 pub mod projects;
+pub mod reports;
 pub mod research;
 pub mod senate;
 pub mod senate_ai;

@@ -1097,6 +1097,11 @@ pub struct Names {
     pub gravity: Vec<String>,
     /// Economy area kinds by code, 0 for none (string list `DEATP`).
     pub area_kinds: Vec<String>,
+    /// The situation reports by kind (`Sitrep.txt`, `ReportType`): the
+    /// priority and the texts, resolved from the strings.
+    pub reports: std::collections::BTreeMap<String, crate::sitrep::Kind>,
+    /// The game's strings, for the names reports give by string id.
+    pub strings: moo3_data::Strings,
 }
 
 impl Names {

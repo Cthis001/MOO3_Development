@@ -135,6 +135,9 @@ pub struct TurnReport {
     pub rejected: Vec<Rejected>,
     /// The space battles fought, in the order fought.
     pub battles: Vec<crate::battle::BattleRecord>,
+    /// The situation reports raised since the last turn's report (those
+    /// of the game's setup come with the first turn), in the order raised.
+    pub reports: Vec<crate::reports::Report>,
     pub hash: StateHash,
 }
 
@@ -183,6 +186,9 @@ pub struct GameState {
     /// [`GameState::with_empires`]): its random streams take turn key 0,
     /// which no turn uses, so they differ from the first turn's.
     opening: bool,
+    /// Situation reports raised and not yet handed out in a
+    /// [`TurnReport`]; not part of the state hash.
+    pub reports: Vec<crate::reports::Report>,
 }
 
 impl GameState {
@@ -294,6 +300,7 @@ impl GameState {
             },
             draws: 0,
             opening: false,
+            reports: Vec::new(),
         };
         state.pay_discoveries();
         let parties = state.parties(&races);
@@ -611,6 +618,7 @@ impl GameState {
             },
             draws: 0,
             opening: false,
+            reports: Vec::new(),
         };
         // The homeworlds' specials, found as their owners took them.
         state.pay_discoveries();
@@ -711,6 +719,7 @@ impl GameState {
             applied: Vec::new(),
             rejected: Vec::new(),
             battles: Vec::new(),
+            reports: Vec::new(),
             hash: StateHash {
                 full: 0,
                 parts: Vec::new(),
@@ -748,6 +757,11 @@ impl GameState {
         self.draws = moo3_core::rng::draws().wrapping_sub(first_draw);
         report.turn = self.turn;
         report.hash = self.state_hash();
+        // Only the empires hear them: the Guardian finds its planet's
+        // specials too, but no one plays it.
+        let mut reports = std::mem::take(&mut self.reports);
+        reports.retain(|r| self.empires.iter().any(|e| e.id == r.empire));
+        report.reports = reports;
         report
     }
 
@@ -758,7 +772,7 @@ impl GameState {
         self.free_guardians();
         let races = self.races.clone();
         let mut rng = GameRng::stream(self.seed, &[self.turn_key(), streams::EVENTS, 1]);
-        crate::specials::pay(
+        let reports = crate::specials::pay(
             &mut self.fog.found,
             &mut self.empires,
             &mut self.events,
@@ -768,6 +782,7 @@ impl GameState {
             races.as_deref(),
             &mut rng,
         );
+        self.reports.extend(reports);
     }
 
     /// Found Guardian planets left with no Guardian ship and no troops
@@ -1022,6 +1037,18 @@ impl GameState {
             // Colony and outpost ships land once the planets have had
             // their turn (`tSector` slot 44 runs the planets first).
             if let Some(fleet) = &self.fleet_rules {
+                let unowned: Vec<(moo3_core::StarId, u8)> = self
+                    .galaxy
+                    .systems
+                    .iter()
+                    .enumerate()
+                    .flat_map(|(i, s)| {
+                        s.iter()
+                            .flat_map(|s| &s.planets)
+                            .filter(|p| p.owner.is_none())
+                            .map(move |p| (moo3_core::StarId(i as u32), p.orbit))
+                    })
+                    .collect();
                 let empires: Vec<_> = self
                     .empires
                     .iter()
@@ -1037,11 +1064,31 @@ impl GameState {
                     rules,
                     &fleet.colonists,
                 );
+                // A planet its people settle becomes the empire's colony at
+                // the ownership check, which tells it (`NewColony`); an
+                // outpost leaves the planet unowned in the original.
+                for (star, orbit) in unowned {
+                    let Some(p) = self
+                        .galaxy
+                        .systems
+                        .get(star.0 as usize)
+                        .and_then(|s| s.as_ref())
+                        .and_then(|s| s.planets.iter().find(|p| p.orbit == orbit))
+                    else {
+                        continue;
+                    };
+                    if let (Some(owner), None) = (p.owner, &p.outpost) {
+                        self.reports.push(
+                            crate::reports::Report::new(owner, crate::reports::kind::NEW_COLONY)
+                                .value1(crate::reports::Value::Planet { star, orbit }),
+                        );
+                    }
+                }
             }
             // A new owner sees its planet in full and explores the system.
             self.fog.claim_owned(&mut self.galaxy);
             let mut rng = GameRng::stream(self.seed, &[self.turn_key(), streams::EVENTS, 1]);
-            crate::specials::pay(
+            let reports = crate::specials::pay(
                 &mut self.fog.found,
                 &mut self.empires,
                 &mut self.events,
@@ -1051,6 +1098,7 @@ impl GameState {
                 Some(rules),
                 &mut rng,
             );
+            self.reports.extend(reports);
             // The empire's turn ends with a chance to hire an entourage
             // leader (slot 335).
             let mut rng = GameRng::stream(self.seed, &[self.turn_key(), streams::ECONOMY, 2]);
@@ -3474,6 +3522,24 @@ impl EventHost<'_> {
 }
 
 impl crate::events::Host for EventHost<'_> {
+    fn report(&mut self, report: crate::reports::Report) {
+        self.state.reports.push(report);
+    }
+
+    fn tech_id(&self, app: usize) -> Option<String> {
+        self.rules
+            .research
+            .applications
+            .get(app)
+            .map(|a| a.id.clone())
+    }
+
+    fn capital(&self, empire: EmpireId) -> Option<(moo3_core::StarId, u8)> {
+        self.state
+            .empire(empire)
+            .and_then(|e| Some((e.home?, e.capital?)))
+    }
+
     fn reach(&self, empire: EmpireId, allowance: i64) -> Vec<usize> {
         self.state.empire(empire).map_or_else(Vec::new, |e| {
             crate::projects::within_reach(&self.rules.research, &e.tech, allowance)

@@ -5950,3 +5950,55 @@ fn real_guardians_hold_antaran_x_planets_until_their_ships_fall() {
         assert!(s.fog.found.contains(&(me, Found::Artifact(k))));
     }
 }
+
+#[test]
+#[allow(clippy::unwrap_used)]
+fn real_games_raise_reports_the_report_table_knows() {
+    use moo3_sim::specials::SpecialRules;
+    use moo3_sim::{Controller, EmpireSetup, FleetRules, GalaxyConfig, GameState, RaceRules};
+    let Some(install) = moo3_data::Install::from_env() else {
+        eprintln!("skipped: set MOO3_INSTALL_DIR to a Master of Orion 3 install to run");
+        return;
+    };
+    let install = install.unwrap();
+    let rules = install.rules().unwrap();
+    let g = rules.game_rules().unwrap();
+    let types = moo3_data::rules::sitrep::load(&rules).unwrap();
+    let designs = install.ship_designs().unwrap();
+    let config = GalaxyConfig {
+        star_count: 120,
+        systems: Some(std::sync::Arc::new(g.stars.clone())),
+        races: Some(RaceRules::new(&g, 3)),
+        fleet: Some(std::sync::Arc::new(FleetRules::new(&g, &designs))),
+        planet_specials: Some(SpecialRules::new(&g, moo3_data::rules::specials::AVERAGE)),
+        ..GalaxyConfig::default()
+    };
+    let setups: Vec<_> = (0..3)
+        .map(|i| EmpireSetup {
+            name: format!("E{i}"),
+            controller: Controller::Ai,
+            start: Default::default(),
+            race: i,
+            banner: Default::default(),
+            picks: None,
+        })
+        .collect();
+    let mut s = GameState::with_empires(6, &config, &setups);
+    let mut all = Vec::new();
+    for _ in 0..40 {
+        all.extend(s.advance_turn().reports);
+    }
+    assert!(s.reports.is_empty());
+    // Finding the home systems' specials alone reports something.
+    assert!(all
+        .iter()
+        .any(|r| r.kind == moo3_sim::reports::kind::SPECIAL_DISCOVERED));
+    for r in &all {
+        assert!(
+            moo3_data::rules::sitrep::find(&types, &r.kind).is_some(),
+            "{}",
+            r.kind
+        );
+        assert!(s.empires.iter().any(|e| e.id == r.empire), "{r:?}");
+    }
+}

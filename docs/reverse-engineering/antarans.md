@@ -126,8 +126,10 @@ score = round(tech x AntarMod x 2 / (active + 1) + ships + leader)
 ## Not ported
 
 * The path finder's countdown (see above).
-* The Guardian's combat side (`OriGuardianCombat`). Its planets hold
-  and give artifacts since plan 5.6's planet specials, as Antaran X
-  specials do (though no shipped row makes one of those).
+* The Guardian's troops. Its planets hold and give artifacts since
+  plan 5.6's planet specials, as Antaran X specials do (though no
+  shipped row makes one of those), and its ship fights as any ship
+  does. (`OriGuardianCombat` is only the system ships' model name; see
+  [planet-specials.md](planet-specials.md).)
 * The win by knowing all five technologies (5.7).
 * The reports and the local player's artifact screen flag.

@@ -733,3 +733,19 @@ fn maintenance_rates_load() {
     assert!(m.iter().all(|r| *r > moo3_core::Fixed::ZERO), "{m:?}");
     assert!(m[upkeep::SHIPS_IN_SERVICE] > m[upkeep::SHIPS_IN_RESERVE]);
 }
+
+#[test]
+fn report_types_load() {
+    use moo3_data::rules::sitrep;
+    let Some(install) = install() else { return };
+    let types = sitrep::load(&install.rules().unwrap()).unwrap();
+    assert!(types.len() > 200, "{}", types.len());
+    let strings = install.strings("English").unwrap();
+    for key in ["SpecialDiscovered", "LostPlanetPopDown", "SpaceCombat"] {
+        let t = sitrep::find(&types, key).unwrap();
+        assert!(t.priority.is_some(), "{key}");
+        for tag in &t.texts {
+            assert!(strings.get(tag).is_some(), "{key}: {tag}");
+        }
+    }
+}

@@ -72,6 +72,10 @@ pub struct Event {
     /// Not yet past its first turn (`+0x1c`; the reports read it).
     pub first: bool,
     pub effect: Effect,
+    /// The report its effect posts on its first turn (the row's `Sitrep`,
+    /// the effect's `+4`; none when empty). Read from the row, so not
+    /// hashed.
+    pub sitrep: String,
 }
 
 /// The events under way, and last turn's power ranking.
@@ -246,6 +250,7 @@ pub fn from_special(
             empire,
             first: true,
             effect,
+            sitrep: row.sitrep.clone(),
         });
     }
 }
@@ -322,6 +327,20 @@ pub trait Host {
     fn hire(&mut self, empire: EmpireId, rng: &mut GameRng) {
         let _ = (empire, rng);
     }
+    /// Post a situation report.
+    fn report(&mut self, report: crate::reports::Report) {
+        let _ = report;
+    }
+    /// The application id of project `app`, for a report.
+    fn tech_id(&self, app: usize) -> Option<String> {
+        let _ = app;
+        None
+    }
+    /// The empire's capital planet (empire slot 85), for a report.
+    fn capital(&self, empire: EmpireId) -> Option<(StarId, u8)> {
+        let _ = empire;
+        None
+    }
     /// Collateral damage to a region (region slot 64).
     fn collateral(
         &mut self,
@@ -337,6 +356,14 @@ pub trait Host {
 /// turn (slot 4 of its effects), loses one turn left and ends at none.
 /// Research and collateral effects act here, so they come the turn after
 /// the event strikes.
+///
+/// On its first turn an event with a report posts it to its empire
+/// (each effect's slot 4 with the first-turn flag): planet modifiers with
+/// the planet (`0x67ebc0`), research and sabotage once for each project
+/// with its technology (`0x67f1e0`, `0x67f9f0`), collateral damage with
+/// the empire's capital, not the planet hit (`0x67fe00` hands the empire
+/// to `0x587170`, which takes its slot 85). Empire modifiers, leader
+/// modifiers (which find no leader) and the entourage post none here.
 pub fn tick(
     events: &mut Events,
     planets: &[Vec<(StarId, u8)>],
@@ -345,8 +372,25 @@ pub fn tick(
 ) {
     for i in (0..events.active.len()).rev() {
         let e = events.active[i].empire;
-        match events.active[i].effect {
+        let sitrep = (events.active[i].first && !events.active[i].sitrep.is_empty())
+            .then(|| events.active[i].sitrep.clone());
+        let post = |host: &mut dyn Host, v: Option<crate::reports::Value>| {
+            if let Some(kind) = &sitrep {
+                let mut r = crate::reports::Report::new(e, kind.as_str());
+                r.value1 = v;
+                host.report(r);
+            }
+        };
+        match &events.active[i].effect {
+            Effect::Planet { at: Some(at), .. } => post(
+                host,
+                Some(crate::reports::Value::Planet {
+                    star: at.0,
+                    orbit: at.1,
+                }),
+            ),
             Effect::Research(n) | Effect::Sabotage(n) => {
+                let n = *n;
                 let research = matches!(events.active[i].effect, Effect::Research(_));
                 let list = host.reach(e, if research { 5 } else { 1 });
                 for _ in 0..n.max(0) {
@@ -359,9 +403,12 @@ pub fn tick(
                     } else {
                         host.sabotage(e, k);
                     }
+                    let tech = host.tech_id(k).map(crate::reports::Value::Tech);
+                    post(host, tech);
                 }
             }
             Effect::Collateral { strength, class } => {
+                let (strength, class) = (*strength, *class);
                 let own = planets.get(e.0 as usize).map_or(&[][..], Vec::as_slice);
                 if !own.is_empty() {
                     let at = own[rng.range_i64(0, own.len() as i64) as usize];
@@ -371,6 +418,10 @@ pub fn tick(
                         host.collateral(at, region, strength, class, rng);
                     }
                 }
+                let capital = host
+                    .capital(e)
+                    .map(|(star, orbit)| crate::reports::Value::Planet { star, orbit });
+                post(host, capital);
             }
             Effect::Hire => host.hire(e, rng),
             _ => {}
@@ -423,6 +474,7 @@ pub fn strike(events: &mut Events, world: &World<'_>, rng: &mut GameRng) {
             empire,
             first: true,
             effect,
+            sitrep: def.sitrep.clone(),
         });
     }
 }
@@ -546,6 +598,16 @@ mod tests {
             self.0
                 .push(format!("collateral {} {} {region}", at.0 .0, at.1));
         }
+        fn report(&mut self, r: crate::reports::Report) {
+            self.0
+                .push(format!("report {} {} {:?}", r.empire.0, r.kind, r.value1));
+        }
+        fn tech_id(&self, app: usize) -> Option<String> {
+            Some(format!("T{app}"))
+        }
+        fn capital(&self, e: EmpireId) -> Option<(StarId, u8)> {
+            Some((StarId(e.0 + 20), 1))
+        }
     }
 
     fn row(name: &str, good: bool, balls: i64, class: &str, mods: &str) -> EventRow {
@@ -667,6 +729,7 @@ mod tests {
                 empire: EmpireId(n),
                 first: true,
                 effect,
+                sitrep: String::new(),
             });
         }
         let planets = vec![vec![(StarId(3), 2)], vec![]];
@@ -678,6 +741,66 @@ mod tests {
         assert!(host.0[0].starts_with("collateral 3 2 "), "{:?}", host.0);
         assert!(host.0[1] == "sabotage 1 4" || host.0[1] == "sabotage 1 9");
         assert_eq!(host.0[3], "complete 0 7");
+    }
+
+    #[test]
+    fn events_report_on_their_first_turn() {
+        use crate::reports::Value;
+        let mut ev = Events::default();
+        for (n, effect) in [
+            (0, Effect::Research(1)),
+            (
+                1,
+                Effect::Planet {
+                    at: Some((StarId(3), 2)),
+                    mods: Vec::new(),
+                },
+            ),
+            (
+                0,
+                Effect::Collateral {
+                    strength: 5,
+                    class: 1,
+                },
+            ),
+            (1, Effect::Empire(Vec::new())),
+        ] {
+            ev.active.push(Event {
+                row: 1,
+                turns: 2,
+                empire: EmpireId(n),
+                first: true,
+                effect,
+                sitrep: format!("Ev{n}"),
+            });
+        }
+        let planets = vec![vec![(StarId(3), 2)], vec![]];
+        let mut host = Log::default();
+        let mut rng = GameRng::new(9);
+        tick(&mut ev, &planets, &mut host, &mut rng);
+        let reports: Vec<&String> = host.0.iter().filter(|l| l.starts_with("report")).collect();
+        // Last first; the collateral names the capital, not the planet hit.
+        let capital = Value::Planet {
+            star: StarId(20),
+            orbit: 1,
+        };
+        let planet = Value::Planet {
+            star: StarId(3),
+            orbit: 2,
+        };
+        let tech = Value::Tech("T7".into());
+        assert_eq!(
+            reports,
+            [
+                &format!("report 0 Ev0 {:?}", Some(capital)),
+                &format!("report 1 Ev1 {:?}", Some(planet)),
+                &format!("report 0 Ev0 {:?}", Some(tech)),
+            ]
+        );
+        // Not again on the second turn.
+        host.0.clear();
+        tick(&mut ev, &planets, &mut host, &mut rng);
+        assert!(host.0.iter().all(|l| !l.starts_with("report")));
     }
 
     #[test]
