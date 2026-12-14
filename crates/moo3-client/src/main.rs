@@ -502,6 +502,7 @@ fn menu_game(
     seed: u64,
     races: &moo3_client::choose_race::Races,
     (choice, name, banner): (u8, &str, moo3_sim::empire::Banner),
+    picks: Option<Vec<u32>>,
     choices: &moo3_client::new_game::Choices,
 ) -> Result<(GameState, Option<moo3_core::EmpireId>, moo3_net::SaveGame), String> {
     let install = install_dir
@@ -518,7 +519,11 @@ fn menu_game(
     // Computer empires take each species' first race, then the next.
     let mut others: Vec<u8> = races.cards.iter().map(|c| c.choice).collect();
     others.sort_unstable();
-    let empires = new_game_empires(Some((choice, name, banner)), choices.computers(), &others);
+    let mut empires = new_game_empires(Some((choice, name, banner)), choices.computers(), &others);
+    // The player's own race picks (RACE PICKS), if any.
+    if let Some(e) = empires.first_mut() {
+        e.picks = picks;
+    }
     let state = GameState::with_empires(seed, &config, &empires);
     // Slot 0 is the New Orions; the player's empire is slot 1.
     let player = state.empires.get(1).map(|e| e.id);
@@ -542,6 +547,8 @@ enum Front {
     Menu,
     Race(moo3_client::choose_race::Screen),
     NewGame(Box<moo3_client::new_game::Screen>),
+    /// RACE PICKS, behind CUSTOMIZE.
+    RacePicks(Box<moo3_client::race_picks::Screen>),
     /// CREDITS, opened at this moment.
     Credits(std::time::Instant),
 }
@@ -551,6 +558,7 @@ enum FrontAct {
     Menu(moo3_client::menu::Choice),
     Race(moo3_client::choose_race::Done),
     NewGame(moo3_client::new_game::Done),
+    RacePicks(moo3_client::race_picks::Done),
     Credits(moo3_client::credits::Done),
 }
 
@@ -565,6 +573,8 @@ struct Hud {
     flag: Option<Image>,
     /// The flag and colour picked on CHOOSE PLAYER RACE.
     banner: moo3_sim::empire::Banner,
+    /// The race picks confirmed on RACE PICKS, for that race choice.
+    race_picks: Option<(u8, Vec<u32>)>,
     layout: Option<moo3_data::layout::Layout>,
     /// Whether `layout` is the main screen, filled with the game's numbers.
     main: bool,
@@ -871,6 +881,7 @@ impl Hud {
             front_act: None,
             race_list,
             banner: Default::default(),
+            race_picks: None,
             credit_pages,
             quick_race: 0,
             game_choices: moo3_client::new_game::Choices::load(&moo3_client::new_game::path()),
@@ -927,6 +938,26 @@ impl Hud {
         self.front = Some(Front::Race(screen));
     }
 
+    /// Opens RACE PICKS for race `choice` and the empire `name`, on the
+    /// picks confirmed before for that race if any.
+    fn open_race_picks(&mut self, choice: u8, name: &str) {
+        let Some(card) = self.race_list.card(choice).cloned() else {
+            return;
+        };
+        let picks = self.picks_for(choice);
+        let book = self.race_list.book.clone();
+        let screen = moo3_client::race_picks::Screen::new(card, book, picks, name);
+        self.front = Some(Front::RacePicks(Box::new(screen)));
+    }
+
+    /// The picks confirmed for race `choice`, if any.
+    fn picks_for(&self, choice: u8) -> Option<Vec<u32>> {
+        self.race_picks
+            .as_ref()
+            .filter(|(c, _)| *c == choice)
+            .map(|(_, p)| p.clone())
+    }
+
     /// Opens START NEW GAME for race `choice` and the empire `name`.
     fn open_new_game(&mut self, choice: u8, name: &str) {
         let Some(card) = self.race_list.card(choice).cloned() else {
@@ -951,9 +982,64 @@ impl Hud {
             }
             Front::Race(s) => (s.layout(), s.content()),
             Front::NewGame(s) => (moo3_client::new_game::LAYOUT, s.content()),
+            Front::RacePicks(s) => (moo3_client::race_picks::LAYOUT, s.content()),
             Front::Credits(_) => (moo3_client::credits::LAYOUT, self.credits_content().view),
         };
         Some((self.all.get(&name.to_ascii_lowercase())?.clone(), view))
+    }
+
+    /// RACE PICKS' option panel for the selected pick: its layout, view
+    /// and corner, over `PckOptsR`.
+    fn race_picks_panel(
+        &self,
+        s: &moo3_client::race_picks::Screen,
+        areas: &[moo3_client::screen::Area],
+    ) -> Option<(moo3_data::layout::Layout, View, [f32; 2])> {
+        let (name, view) = s.panel();
+        let layout = self.all.get(&name.to_ascii_lowercase())?.clone();
+        let at = areas
+            .iter()
+            .find(|a| a.name == moo3_client::race_picks::OPTIONS)?
+            .at;
+        Some((layout, view, at))
+    }
+
+    /// What RACE PICKS draws over its layout: both lists' rows, from
+    /// their templates, and the option panel.
+    fn race_picks_pieces(
+        &self,
+        s: &moo3_client::race_picks::Screen,
+        layout: &moo3_data::layout::Layout,
+        view: &View,
+        painter: &mut InstallPainter<'_>,
+    ) -> Vec<Placed> {
+        use moo3_client::race_picks::ROW_TEMPLATE;
+        use moo3_client::screen::{areas, child_named, lay_out_node_at};
+        let parts = areas(layout, [0.0, 0.0], view);
+        let mut out = Vec::new();
+        let templates = [
+            child_named(layout, "RPcksLst", ROW_TEMPLATE),
+            child_named(layout, "PicksLst", ROW_TEMPLATE),
+        ];
+        for row in s.rows(&parts) {
+            let Some(template) = templates[usize::from(row.current)] else {
+                continue;
+            };
+            let mut v = View::default();
+            v.texts.insert(ROW_TEMPLATE.into(), row.words.clone());
+            v.texts
+                .insert(format!("{ROW_TEMPLATE}#2"), row.cost.clone());
+            // The pick list's template lights the pick shown across the
+            // row; the other rows go without its picture (no such picture
+            // draws none).
+            let lit = if row.lit { "c4white_semi" } else { "" };
+            v.pictures.insert(ROW_TEMPLATE.into(), lit.into());
+            out.extend(lay_out_node_at(layout, template, row.at, &v, painter));
+        }
+        if let Some((panel, v, at)) = self.race_picks_panel(s, &parts) {
+            out.extend(lay_out(&panel, at, &v, painter));
+        }
+        out
     }
 
     /// What CREDITS shows now.
@@ -991,6 +1077,9 @@ impl Hud {
             let areas = moo3_client::screen::areas(&layout, [0.0, 0.0], &view);
             let menu = self.all.get(&choose_race::COLOUR_MENU.to_ascii_lowercase());
             screen.extend(race_extras(&mut painter, &s.extras(&areas), menu));
+        }
+        if let Some(Front::RacePicks(s)) = &self.front {
+            screen.extend(self.race_picks_pieces(s, &layout, &view, &mut painter));
         }
         if matches!(self.front, Some(Front::Credits(_))) {
             let areas = moo3_client::screen::areas(&layout, [0.0, 0.0], &view);
@@ -1030,6 +1119,19 @@ impl Hud {
         if let Some(Front::NewGame(s)) = &mut self.front {
             self.front_act = s.click(&parts, q, right).map(FrontAct::NewGame);
             self.game_choices = s.choices.clone();
+            return;
+        }
+        if let Some(Front::RacePicks(s)) = &self.front {
+            // The option panel's buttons are clicked where it is drawn.
+            let mut parts = parts;
+            parts.extend(
+                self.race_picks_panel(s, &parts)
+                    .map(|(l, v, o)| areas(&l, o, &v))
+                    .unwrap_or_default(),
+            );
+            if let Some(Front::RacePicks(s)) = &mut self.front {
+                self.front_act = s.click_at(&parts, q).map(FrontAct::RacePicks);
+            }
             return;
         }
         let Some(name) = hit(&parts, q).map(|a| a.name.clone()) else {
@@ -2834,12 +2936,34 @@ impl App {
                 self.leave_lobby("Left the game.");
             }
             FrontAct::Race(Done::Back) => self.hud.front = Some(Front::Menu),
+            FrontAct::Race(Done::Customize {
+                choice,
+                name,
+                banner,
+            }) => {
+                self.hud.banner = banner;
+                self.hud.open_race_picks(choice, &name);
+            }
+            FrontAct::RacePicks(moo3_client::race_picks::Done::Back) => {
+                if let Some(Front::RacePicks(s)) = self.hud.front.clone() {
+                    self.hud.open_race_screen(s.card.choice, &s.name.text);
+                }
+            }
+            FrontAct::RacePicks(moo3_client::race_picks::Done::Confirm) => {
+                if let Some(Front::RacePicks(s)) = self.hud.front.clone() {
+                    let choice = s.card.choice;
+                    self.hud.race_picks = Some((choice, s.picks.clone()));
+                    self.hud.open_new_game(choice, s.name.text.trim());
+                }
+            }
             FrontAct::Race(Done::Choose {
                 choice,
                 name,
                 banner,
             }) => {
                 self.hud.banner = banner;
+                // CHOOSE RACE takes the race as it is.
+                self.hud.race_picks = None;
                 let hosting = self.hud.setup.as_ref().is_some_and(|s| s.hosting);
                 match &self.lobby {
                     // A network game's guest tells the host and waits; the
@@ -2912,6 +3036,7 @@ impl App {
             self.host.seed,
             &self.hud.race_list,
             (choice, name, self.hud.banner),
+            self.hud.picks_for(choice),
             choices,
         );
         let (state, player, record) = match made {
@@ -3602,6 +3727,7 @@ impl ApplicationHandler for App {
                 let key = typed(&event);
                 let act = match (&mut self.hud.front, key.as_ref()) {
                     (Some(Front::Race(s)), k) => s.key(k).map(FrontAct::Race),
+                    (Some(Front::RacePicks(s)), k) => s.key(k).map(FrontAct::RacePicks),
                     (Some(Front::NewGame(s)), k) => {
                         let act = s.key(k).map(FrontAct::NewGame);
                         self.hud.game_choices = s.choices.clone();
@@ -3888,7 +4014,22 @@ fn main() -> ExitCode {
                     banner,
                 })) => {
                     hud.banner = banner;
+                    hud.race_picks = None;
                     hud.open_new_game(choice, &name);
+                }
+                Some(FrontAct::Race(moo3_client::choose_race::Done::Customize {
+                    choice,
+                    name,
+                    banner,
+                })) => {
+                    hud.banner = banner;
+                    hud.open_race_picks(choice, &name);
+                }
+                Some(FrontAct::RacePicks(moo3_client::race_picks::Done::Confirm)) => {
+                    if let Some(Front::RacePicks(s)) = hud.front.clone() {
+                        hud.race_picks = Some((s.card.choice, s.picks.clone()));
+                        hud.open_new_game(s.card.choice, s.name.text.trim());
+                    }
                 }
                 Some(FrontAct::NewGame(moo3_client::new_game::Done::Start)) => {
                     if let Some(Front::NewGame(s)) = hud.front.take() {
@@ -3897,6 +4038,7 @@ fn main() -> ExitCode {
                             args.seed,
                             &hud.race_list,
                             (s.race.choice, &s.name, hud.banner),
+                            hud.picks_for(s.race.choice),
                             &s.choices,
                         );
                         match made {
@@ -4192,14 +4334,23 @@ mod tests {
         choices.lists = [2, 3, 3, 6, 0];
         choices.flags[3] = false;
         let choice = moo3_sim::empire::race_choice(3, 1);
+        // The race's own picks, as confirmed on RACE PICKS.
+        let card = races.card(choice).unwrap();
+        let picks = races.book.defaults((card.species, card.race));
+        assert_eq!(picks.len(), 18);
         let (mut state, me, record) = menu_game(
             None,
             9,
             &races,
             (choice, "Testers", Default::default()),
+            Some(picks.clone()),
             &choices,
         )
         .unwrap();
+        assert_eq!(record.start.empires[0].picks.as_ref(), Some(&picks));
+        let custom = &state.races.as_ref().unwrap().custom;
+        assert_eq!(custom.len(), 1);
+        assert_eq!(custom[0].empire, moo3_core::EmpireId(1));
         assert_eq!(
             state.empires.len(),
             18,

@@ -105,6 +105,8 @@ pub struct Card {
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Races {
     pub cards: Vec<Card>,
+    /// What CUSTOMIZE offers each race.
+    pub book: crate::race_picks::Book,
 }
 
 impl Races {
@@ -149,7 +151,10 @@ impl Races {
                 });
             }
         }
-        Races { cards }
+        Races {
+            cards,
+            book: Default::default(),
+        }
     }
 
     /// The races of an install, if its rules and strings read.
@@ -159,7 +164,11 @@ impl Races {
         let traits = moo3_data::rules::race::traits(&rules).unwrap_or_default();
         let strings = install.strings("English").ok();
         let words = |k: &str| strings.as_ref()?.get(k).map(str::to_owned);
-        Some(Races::build(&rows, &traits, &words))
+        let mut races = Races::build(&rows, &traits, &words);
+        if let Ok(picks) = moo3_data::rules::race::picks(&rules) {
+            races.book = crate::race_picks::Book::build(&picks, &words);
+        }
+        Some(races)
     }
 
     pub fn card(&self, choice: u8) -> Option<&Card> {
@@ -198,6 +207,12 @@ pub enum Done {
     },
     /// MAIN MENU.
     Back,
+    /// CUSTOMIZE: change the race's picks (single player only).
+    Customize {
+        choice: u8,
+        name: String,
+        banner: Banner,
+    },
 }
 
 /// The screen while it is up.
@@ -414,10 +429,23 @@ impl Screen {
         match name {
             CONFIRM => self.done(),
             BACK => Some(Done::Back),
-            CUSTOMIZE => {
-                self.note = Some("Custom races are not in the port yet.".into());
+            // A network game does not carry the picks yet.
+            CUSTOMIZE if self.multiplayer => {
+                self.note = Some("Custom races are not in network games yet.".into());
                 None
             }
+            CUSTOMIZE => match self.done()? {
+                Done::Choose {
+                    choice,
+                    name,
+                    banner,
+                } => Some(Done::Customize {
+                    choice,
+                    name,
+                    banner,
+                }),
+                other => Some(other),
+            },
             _ => None,
         }
     }
@@ -627,7 +655,13 @@ mod tests {
         }
         assert_eq!(s.key(Some(&Key::Enter)), None);
         s.click(CUSTOMIZE);
-        assert!(s.content().texts["SelSpecR"].contains("not in the port"));
+        assert!(s.content().texts["SelSpecR"].contains("not in network games"));
+        // In single player CUSTOMIZE opens RACE PICKS.
+        let mut s = Screen::new(races(), 0, "Zed", false);
+        assert!(matches!(
+            s.click(CUSTOMIZE),
+            Some(Done::Customize { choice: 0, .. })
+        ));
     }
 
     fn area(name: &str, at: [f32; 2], size: [f32; 2]) -> Area {
