@@ -15,8 +15,8 @@
 //! (`0x6cc5e0`); one that lasts acts again at the start of the next
 //! turns' spy step.
 //!
-//! Not ported yet: the effects that reach ships, ground units,
-//! buildings and technologies, scandals, disinformation, moles,
+//! Not ported yet: the effects that reach ships, ground units and
+//! buildings, scandals, disinformation, moles,
 //! operation points, the leaders' spy skills, the AI's use of spies.
 
 use moo3_core::hash::{StableHash, StateHasher};
@@ -174,18 +174,22 @@ pub struct Lasting {
     pub dagger: i64,
 }
 
-/// What a mission does to the rest of the galaxy, carried out by the
-/// state in this order after the phase.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum Outcome {
-    /// One of `empire`'s projects costs half as much again (`0x55fd80`);
-    /// `sitrep`, when not empty, goes to `empire` with its technology.
-    Sabotage {
-        empire: EmpireId,
-        app: usize,
-        sitrep: String,
-    },
-    Report(Report),
+/// What a mission does to the rest of the galaxy, carried out as it
+/// happens.
+pub trait Host {
+    /// The projects within reach of `empire` with an allowance of one
+    /// (`0x55bd10`), for research sabotage.
+    fn reach(&self, empire: EmpireId) -> Vec<usize>;
+    /// One of `empire`'s projects costs half as much again (`0x55fd80`).
+    fn sabotage(&mut self, empire: EmpireId, app: usize);
+    /// `thief` steals one of `victim`'s technologies
+    /// (`tStealTechnologyEffect` slot 4, `0x680e00`); the technology, if
+    /// any.
+    fn steal(&mut self, victim: EmpireId, thief: EmpireId, rng: &mut GameRng) -> Option<usize>;
+    /// The id of technology `app`, for a report.
+    fn tech_id(&self, app: usize) -> Option<String>;
+    /// Post a situation report.
+    fn report(&mut self, report: Report);
 }
 
 impl Spies {
@@ -321,9 +325,7 @@ struct Dice<'a> {
     /// (empire, spy's owner) for each spy an empire caught.
     caught: Vec<(usize, usize)>,
     planets: &'a [Vec<(StarId, u8)>],
-    reach: Option<&'a dyn Fn(EmpireId) -> Vec<usize>>,
-    /// What the missions did, in order.
-    out: Vec<Outcome>,
+    host: &'a mut dyn Host,
     /// Missions that go on acting.
     lasting: Vec<Lasting>,
 }
@@ -881,19 +883,22 @@ impl Dice<'_> {
         let dagger = self.dagger(s);
         // StealTech reads the thief instead of its dagger (`0x6cea80`).
         let thief = (m.id == "SPYMIS26").then_some(s.owner);
-        let ctx = Strike {
-            planets: self.planets,
-            reach: self.reach,
-        };
-        if !ctx.strike(m, target, dagger, thief, self.rng, &mut self.out) {
+        if !strike(
+            m,
+            (target, dagger, thief),
+            self.planets,
+            &mut *self.host,
+            self.rng,
+        ) {
             return;
         }
-        // The thief hears of a theft only with the technology (not
-        // ported); every other mission names its target.
+        // The thief would hear of a theft with the technology, which only
+        // the victim's side ever sets; every other mission names its
+        // target.
         if m.source != "StealTechS" && !m.source.is_empty() {
             let mut r = Report::new(s.owner, m.source.as_str());
             r.value1 = Some(Value::Empire(target));
-            self.out.push(Outcome::Report(r));
+            self.host.report(r);
         }
         if m.turns > 1 {
             self.lasting.push(Lasting {
@@ -968,89 +973,91 @@ fn with_dagger(m: &MissionRow, dagger: i64, rng: &mut GameRng) -> String {
     }
 }
 
-/// What a mission's effect reads of the galaxy.
-struct Strike<'a> {
-    planets: &'a [Vec<(StarId, u8)>],
-    reach: Option<&'a dyn Fn(EmpireId) -> Vec<usize>>,
-}
-
-impl Strike<'_> {
-    /// A mission's effect on `target` for one turn (`0x6cc5e0` and
-    /// `0x6cdf00`): the effect of its class takes the target (a planet
-    /// of it for planet modifiers, a roll), reads the row's text with the
-    /// dagger, takes a turn with the first-turn flag (which posts the
-    /// row's target report) and applies its modifiers. `false` for a
-    /// class the original cannot make.
-    ///
-    /// The modifiers go on the target's lists, which the ageing step
-    /// empties (empire slot 49) before anything reads them, so they never
-    /// count; see `docs/original-bugs.md`.
-    fn strike(
-        &self,
-        m: &MissionRow,
-        target: EmpireId,
-        dagger: i64,
-        thief: Option<EmpireId>,
-        rng: &mut GameRng,
-        out: &mut Vec<Outcome>,
-    ) -> bool {
-        if !crate::events::known_class(&m.class) {
-            return false;
-        }
-        let mut at = None;
-        if m.class == "EvPltMod" {
-            let own = self
-                .planets
-                .get(target.0 as usize)
-                .map_or(&[][..], Vec::as_slice);
-            if !own.is_empty() {
-                at = Some(own[rng.range_i64(0, own.len() as i64) as usize]);
-            }
-        }
-        let text = match thief {
-            Some(t) => t.0.to_string(),
-            None => with_dagger(m, dagger, rng),
-        };
-        let Some(effect) = crate::events::effect_of(&m.class, &text, rng) else {
-            return false;
-        };
-        match effect {
-            Effect::Planet { .. } => {
-                if let (Some((star, orbit)), false) = (at, m.target.is_empty()) {
-                    let mut r = Report::new(target, m.target.as_str());
-                    r.value1 = Some(Value::Planet { star, orbit });
-                    out.push(Outcome::Report(r));
-                }
-            }
-            Effect::Sabotage(n) => {
-                let list = self.reach.map_or_else(Vec::new, |f| f(target));
-                for _ in 0..n.max(0) {
-                    if list.is_empty() {
-                        break;
-                    }
-                    let app = list[rng.range_i64(0, list.len() as i64) as usize];
-                    out.push(Outcome::Sabotage {
-                        empire: target,
-                        app,
-                        sitrep: m.target.clone(),
-                    });
-                }
-            }
-            _ => {}
-        }
-        true
+/// A mission's effect on `target` for one turn (`0x6cc5e0` and
+/// `0x6cdf00`): the effect of its class takes the target (a planet of it
+/// for planet modifiers, a roll), reads the row's text with the dagger
+/// (or the thief's number for StealTech), takes a turn with the
+/// first-turn flag (which posts the row's target report) and applies its
+/// modifiers. `false` for a class the original cannot make.
+///
+/// The modifiers go on the target's lists, which the ageing step empties
+/// (empire slot 49) before anything reads them, so they never count; see
+/// `docs/original-bugs.md`.
+fn strike(
+    m: &MissionRow,
+    (target, dagger, thief): (EmpireId, i64, Option<EmpireId>),
+    planets: &[Vec<(StarId, u8)>],
+    host: &mut dyn Host,
+    rng: &mut GameRng,
+) -> bool {
+    if !crate::events::known_class(&m.class) {
+        return false;
     }
+    let mut at = None;
+    if m.class == "EvPltMod" {
+        let own = planets
+            .get(target.0 as usize)
+            .map_or(&[][..], Vec::as_slice);
+        if !own.is_empty() {
+            at = Some(own[rng.range_i64(0, own.len() as i64) as usize]);
+        }
+    }
+    let text = match thief {
+        Some(t) => t.0.to_string(),
+        None => with_dagger(m, dagger, rng),
+    };
+    let tech_report = |host: &mut dyn Host, app: usize| {
+        if !m.target.is_empty() {
+            let mut r = Report::new(target, m.target.as_str());
+            r.value1 = host.tech_id(app).map(Value::Tech);
+            r.value2 = Some(Value::Empire(target));
+            host.report(r);
+        }
+    };
+    // `tStealTechnologyEffect`: the text is the thief's number (slot 7,
+    // a byte; 0 when it is not a number).
+    if m.class == "EvTechXf" {
+        let thief = crate::events::strict(&text).map_or(0, |n| u32::from(n as u8));
+        if let Some(app) = host.steal(target, EmpireId(thief), rng) {
+            tech_report(host, app);
+        }
+        return true;
+    }
+    let Some(effect) = crate::events::effect_of(&m.class, &text, rng) else {
+        return false;
+    };
+    match effect {
+        Effect::Planet { .. } => {
+            if let (Some((star, orbit)), false) = (at, m.target.is_empty()) {
+                let mut r = Report::new(target, m.target.as_str());
+                r.value1 = Some(Value::Planet { star, orbit });
+                host.report(r);
+            }
+        }
+        Effect::Sabotage(n) => {
+            let list = host.reach(target);
+            for _ in 0..n.max(0) {
+                if list.is_empty() {
+                    break;
+                }
+                let app = list[rng.range_i64(0, list.len() as i64) as usize];
+                host.sabotage(target, app);
+                let mut r = Report::new(target, m.target.as_str());
+                r.value1 = host.tech_id(app).map(Value::Tech);
+                if !m.target.is_empty() {
+                    host.report(r);
+                }
+            }
+        }
+        _ => {}
+    }
+    true
 }
 
 /// The start of the spy step (`0x6cecf0`): each lasting mission, in
 /// place order, loses a turn and strikes again; one with no turns left
 /// ends.
-pub fn lasting_turn(world: &World<'_>, spies: &mut Spies, rng: &mut GameRng) -> Vec<Outcome> {
-    let mut out = Vec::new();
-    let ctx = Strike {
-        planets: world.planets,
-        reach: world.reach,
-    };
+pub fn lasting_turn(world: &World<'_>, spies: &mut Spies, host: &mut dyn Host, rng: &mut GameRng) {
     for slot in &mut spies.lasting {
         let Some(l) = slot.as_mut() else { continue };
         if l.turns < 1 {
@@ -1062,14 +1069,13 @@ pub fn lasting_turn(world: &World<'_>, spies: &mut Spies, rng: &mut GameRng) -> 
             *slot = None;
             continue;
         };
-        if !ctx.strike(m, l.target, l.dagger, None, rng, &mut out) || l.turns == 0 {
+        if !strike(m, (l.target, l.dagger, None), world.planets, host, rng) || l.turns == 0 {
             *slot = None;
         }
     }
     while spies.lasting.last().is_some_and(Option::is_none) {
         spies.lasting.pop();
     }
-    out
 }
 
 /// The inputs of a spy phase or the budget for one office.
@@ -1078,9 +1084,6 @@ pub struct World<'a> {
     pub empires: &'a [Empire],
     /// Each empire's planets, by slot, for missions aimed at a planet.
     pub planets: &'a [Vec<(StarId, u8)>],
-    /// The projects within reach of an empire with an allowance of one
-    /// (`0x55bd10`), for research sabotage.
-    pub reach: Option<&'a dyn Fn(EmpireId) -> Vec<usize>>,
 }
 
 impl World<'_> {
@@ -1361,9 +1364,14 @@ pub fn start_turn(
 }
 
 /// One of the turn's five spy phases (step 6, office slots 51 to 55),
-/// for every empire in turn; what the missions did, in order.
-pub fn phase(world: &World<'_>, spies: &mut Spies, phase: u8, rng: &mut GameRng) -> Vec<Outcome> {
-    let mut out = Vec::new();
+/// for every empire in turn.
+pub fn phase(
+    world: &World<'_>,
+    spies: &mut Spies,
+    phase: u8,
+    host: &mut dyn Host,
+    rng: &mut GameRng,
+) {
     for e in world.empires.iter().filter(|e| e.alive) {
         let bench = bench_counts(spies);
         let office = spies.office_mut(e.id);
@@ -1377,12 +1385,10 @@ pub fn phase(world: &World<'_>, spies: &mut Spies, phase: u8, rng: &mut GameRng)
             rng,
             caught: Vec::new(),
             planets: world.planets,
-            reach: world.reach,
-            out: Vec::new(),
+            host: &mut *host,
             lasting: Vec::new(),
         };
         run_phase(&mut dice, office, phase);
-        out.append(&mut dice.out);
         // `0x6cfe60`: each goes in the first empty place.
         for l in std::mem::take(&mut dice.lasting) {
             match spies.lasting.iter_mut().find(|x| x.is_none()) {
@@ -1397,7 +1403,6 @@ pub fn phase(world: &World<'_>, spies: &mut Spies, phase: u8, rng: &mut GameRng)
             }
         }
     }
-    out
 }
 
 fn drop_gone(slot: &mut Option<Spy>) {
@@ -1714,9 +1719,8 @@ mod tests {
             rules: r,
             empires: &e,
             planets: &[],
-            reach: None,
         };
-        phase(&world, spies, p, &mut GameRng::new(3));
+        phase(&world, spies, p, &mut Log::default(), &mut GameRng::new(3));
     }
 
     #[test]
@@ -1782,7 +1786,6 @@ mod tests {
             rules: &r,
             empires: &e,
             planets: &[],
-            reach: None,
         };
         let mut o = Office::default();
         let mut s = spy(Some(1), status::INSERTED);
@@ -1823,6 +1826,37 @@ mod tests {
         }
     }
 
+    /// A galaxy that writes down what the missions do.
+    #[derive(Default)]
+    struct Log {
+        sabotaged: Vec<(EmpireId, usize)>,
+        stolen: Vec<(EmpireId, EmpireId)>,
+        reports: Vec<Report>,
+    }
+
+    impl Host for Log {
+        fn reach(&self, empire: EmpireId) -> Vec<usize> {
+            if empire.0 == 1 {
+                vec![7, 9]
+            } else {
+                Vec::new()
+            }
+        }
+        fn sabotage(&mut self, empire: EmpireId, app: usize) {
+            self.sabotaged.push((empire, app));
+        }
+        fn steal(&mut self, victim: EmpireId, thief: EmpireId, _: &mut GameRng) -> Option<usize> {
+            self.stolen.push((victim, thief));
+            Some(4)
+        }
+        fn tech_id(&self, app: usize) -> Option<String> {
+            Some(format!("Tech{app}"))
+        }
+        fn report(&mut self, report: Report) {
+            self.reports.push(report);
+        }
+    }
+
     #[test]
     fn missions_strike_the_target_and_may_go_on() {
         let mut r = rules();
@@ -1837,12 +1871,10 @@ mod tests {
         r.missions[2].balls = 0;
         let e = empires();
         let planets = vec![Vec::new(), vec![(StarId(3), 2)]];
-        let reach = |id: EmpireId| if id.0 == 1 { vec![7, 9] } else { Vec::new() };
         let world = World {
             rules: &r,
             empires: &e,
             planets: &planets,
-            reach: Some(&reach),
         };
         let mut spies = Spies::default();
         let mut a = spy(Some(1), status::FIELD);
@@ -1851,45 +1883,66 @@ mod tests {
         b.circle = 1;
         spies.office_mut(EmpireId(0)).spies = vec![Some(a), Some(b)];
         let mut rng = GameRng::new(3);
-        let out = phase(&world, &mut spies, 5, &mut rng);
-        assert_eq!(out.len(), 4, "{out:?}");
-        match &out[0] {
-            Outcome::Sabotage {
-                empire,
-                app,
-                sitrep,
-            } => {
-                assert_eq!((*empire, sitrep.as_str()), (EmpireId(1), "SneakT"));
-                assert!([7, 9].contains(app));
-            }
-            o => panic!("{o:?}"),
-        }
-        let Outcome::Report(src) = &out[1] else {
-            panic!()
-        };
-        assert_eq!((src.empire, src.kind.as_str()), (EmpireId(0), "SneakS"));
-        assert_eq!(src.value1, Some(Value::Empire(EmpireId(1))));
-        let Outcome::Report(hit) = &out[2] else {
-            panic!()
-        };
-        assert_eq!((hit.empire, hit.kind.as_str()), (EmpireId(1), "GrabT"));
+        let mut log = Log::default();
+        phase(&world, &mut spies, 5, &mut log, &mut rng);
+        assert_eq!(log.sabotaged.len(), 1);
+        assert_eq!(log.sabotaged[0].0, EmpireId(1));
+        assert!([7, 9].contains(&log.sabotaged[0].1));
+        let kinds: Vec<(u32, &str)> = log
+            .reports
+            .iter()
+            .map(|r| (r.empire.0, r.kind.as_str()))
+            .collect();
         assert_eq!(
-            hit.value1,
+            kinds,
+            [(1, "SneakT"), (0, "SneakS"), (1, "GrabT"), (0, "GrabS")]
+        );
+        let tech = format!("Tech{}", log.sabotaged[0].1);
+        assert_eq!(log.reports[0].value1, Some(Value::Tech(tech)));
+        assert_eq!(log.reports[1].value1, Some(Value::Empire(EmpireId(1))));
+        assert_eq!(
+            log.reports[2].value1,
             Some(Value::Planet {
                 star: StarId(3),
                 orbit: 2
             })
         );
-        let Outcome::Report(src) = &out[3] else {
-            panic!()
-        };
-        assert_eq!(src.kind, "GrabS");
         // The two-turn sabotage acts once more, then ends.
         assert_eq!(spies.lasting.len(), 1);
         assert_eq!(spies.lasting[0].map(|l| (l.turns, l.row)), Some((1, 0)));
-        let again = lasting_turn(&world, &mut spies, &mut rng);
-        assert!(matches!(again.as_slice(), [Outcome::Sabotage { .. }]));
+        let mut log = Log::default();
+        lasting_turn(&world, &mut spies, &mut log, &mut rng);
+        assert_eq!(log.sabotaged.len(), 1);
         assert!(spies.lasting.is_empty());
+    }
+
+    #[test]
+    fn a_thief_steals_but_only_the_victim_hears() {
+        let mut r = rules();
+        fix(&mut r, row::MISSION, 6);
+        r.activity = [Fixed::ONE; 4];
+        let mut m = mission("SPYMIS26", 6, 0, "EvTechXf", 1, "1");
+        m.source = "StealTechS".to_string();
+        m.target = "StealTechT".to_string();
+        r.missions = vec![m];
+        let e = empires();
+        let world = World {
+            rules: &r,
+            empires: &e,
+            planets: &[],
+        };
+        let mut spies = Spies::default();
+        let mut a = spy(Some(0), status::FIELD);
+        a.owner = EmpireId(1);
+        a.circle = 6;
+        spies.office_mut(EmpireId(1)).spies = vec![Some(a)];
+        let mut log = Log::default();
+        phase(&world, &mut spies, 5, &mut log, &mut GameRng::new(3));
+        assert_eq!(log.stolen, [(EmpireId(0), EmpireId(1))]);
+        assert_eq!(log.reports.len(), 1);
+        let r = &log.reports[0];
+        assert_eq!((r.empire, r.kind.as_str()), (EmpireId(0), "StealTechT"));
+        assert_eq!(r.value1, Some(Value::Tech("Tech4".to_string())));
     }
 
     #[test]
@@ -1908,10 +1961,11 @@ mod tests {
             rules: &r,
             empires: &e,
             planets: &[],
-            reach: None,
         };
-        let out = phase(&world, &mut spies, 5, &mut GameRng::new(3));
-        assert!(out.is_empty() && spies.lasting.is_empty());
+        let mut log = Log::default();
+        phase(&world, &mut spies, 5, &mut log, &mut GameRng::new(3));
+        assert!(log.reports.is_empty() && log.sabotaged.is_empty());
+        assert!(spies.lasting.is_empty());
         assert_eq!(
             spies.offices[0].spies[0].as_ref().unwrap().mission,
             Some((0, 0))
@@ -1950,7 +2004,6 @@ mod tests {
             rules: &r,
             empires: &e,
             planets: &[],
-            reach: None,
         };
         let mut o = Office::default();
         let met = |id: EmpireId| (id.0 == 1).then_some(0);

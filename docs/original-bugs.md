@@ -43,6 +43,7 @@ the port's own records and would not change play:
   as its start. The port records the right star
   ([galaxy-generation.md](reverse-engineering/galaxy-generation.md)).
 | 23 | **Spy missions that change modifiers do nothing.** `ProductionSabotage`, `CivilTrade`, `CitizenFear` and `RepairFacilities` put their modifiers on the target's lists during the spy step, but the ageing step empties those lists and rebuilds them from events, laws and specials before anything reads them. The missions only post their reports. | Spy step `0x4d21f0`, mission `0x6cc5e0`, effect slot 5 (political unit slot 50), empire slot 49 | `moo3_sim::spies` runs the missions and posts the reports but applies no modifiers | [spies.md](reverse-engineering/spies.md), missions |
+| 24 | **A thief never hears of its theft.** The StealTech mission's report to the thief (`StealTechS`) waits for the stolen technology, but the theft records it only when the local player is the victim. The spy's owner is never the victim, so the report never comes; only the victim learns of it. | Mission `0x6cc5e0`, theft `0x680e00`, globals `0x9c6060`/`0x9c6064` | `moo3_sim::spies` posts `StealTechT` to the victim and nothing to the thief | [spies.md](reverse-engineering/spies.md), technology theft |
 
 ## Dead code, not a fault
 
