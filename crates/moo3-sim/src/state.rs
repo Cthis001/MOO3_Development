@@ -1108,7 +1108,7 @@ impl GameState {
             return (0, 0);
         };
         let intelligence = self.spies.office(id).map_or(0, |o| o.budget);
-        let mut expenses = e.budget_items.iter().sum::<i64>() + intelligence;
+        let mut expenses = e.budget_items.iter().sum::<i64>() + intelligence + e.maintenance;
         let mut income = e.ledger.taxes + e.ledger.senate_trade;
         for v in [e.trade_income, e.ledger.debt_interest] {
             if v < 0 {
@@ -1321,6 +1321,15 @@ impl GameState {
         }
     }
 
+    /// What `id`'s units cost a turn (empire slots 334 and 335,
+    /// [`crate::fleet::maintenance`]).
+    pub fn unit_upkeep(&self, id: EmpireId) -> i64 {
+        let (Some(rules), Some(e)) = (&self.fleet_rules, self.empire(id)) else {
+            return 0;
+        };
+        crate::fleet::maintenance(&rules.maintenance, &e.designs, &self.fleets, id)
+    }
+
     /// What the empire's spies cost a turn (intelligence office slot 30,
     /// `0x689bf0`).
     pub fn spy_upkeep(&self, id: EmpireId) -> i64 {
@@ -1454,12 +1463,13 @@ impl GameState {
             e.ledger.taxes,
             gross,
             e.treasury,
-            intelligence,
+            intelligence + e.maintenance,
         ))
     }
 
-    /// The rest of slot 78's payments: additional research and military
-    /// grants (items 2 and 1), then the unrest item
+    /// The rest of slot 78's payments: military maintenance (item 9),
+    /// additional research and military grants (items 2 and 1), then the
+    /// unrest item
     /// ([`crate::budget::unrest`]), which reaches the planets in the
     /// empire's planet order, then the grants to planets (item 0,
     /// `0x65d830`), which every empire pays, a person's too (pass 121).
@@ -1498,6 +1508,7 @@ impl GameState {
             let unrest = crate::budget::unrest(items[crate::empire::UNREST], loss, &planets);
             let e = &mut self.empires[i];
             e.treasury = e.treasury
+                - e.maintenance
                 - items[crate::empire::ADDITIONAL_RESEARCH]
                 - items[crate::empire::MILITARY_GRANTS]
                 - unrest.cost()
@@ -1872,6 +1883,7 @@ impl GameState {
                 | Command::SenateVote { .. }
                 | Command::SenateBallot { .. }
                 | Command::IntelligenceBudget { .. }
+                | Command::MaintenanceBudget { .. }
                 | Command::RecruitSpy { .. }
                 | Command::CancelRecruit { .. }
                 | Command::InsertSpy { .. }
@@ -2270,6 +2282,12 @@ impl GameState {
             }
             (Issuer::Empire(id), Command::IntelligenceBudget { amount }) => {
                 self.spies.office_mut(id).budget = i64::from(*amount);
+                Ok(())
+            }
+            (Issuer::Empire(id), Command::MaintenanceBudget { amount }) => {
+                self.empire_mut(id)
+                    .ok_or(Rejection::NoSuchIssuer)?
+                    .maintenance = i64::from(*amount);
                 Ok(())
             }
             (Issuer::Empire(id), Command::RecruitSpy { circle }) => {

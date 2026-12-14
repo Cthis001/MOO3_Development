@@ -1194,8 +1194,37 @@ net (slot `0x468`) is below `-0.9 x 2 x gross product`, it cuts items
 smaller of twice the net and the shortfall against three quarters, and
 stops there. After the military's floor it may add spy money to item
 8 from its intelligence office's targets and a roll of 1 to 11. None of
-these three is ported (the port has no maintenance or robots, and its
-spies' targets are not weighed this way).
+these three is ported (the port has no robots, and its spies' targets
+are not weighed this way).
+
+**Maintenance (pass 126).** Empire slot 44 keeps what the empire's units
+cost a turn at `+0x2bc` (slot 334, `0x678770`, its ships) and `+0x2c0`
+(slot 335, `0x678980`, its ground units), and the adviser's item 9 is
+their sum. The rates are `UnitValues.txt` table `CostandValue`, column
+`Maint` (`0x9c6010`, read by `0x563bc0`), one row each for buildings,
+FLUs, ships in reserve (0.001), ships in service (0.005), armies in
+reserve, divisions, corps and armies in service, spies and leaders.
+
+* Ships (`0x4626b0`): the design's price (`+0xb0`, 10 without a design)
+  times the reserve rate for each ship on the empire's own list
+  (`+0x29c`), and the service rate for each ship in a task force's three
+  rings (empire slot `0x3dc`), halved for `Systship` and ` Orbital`
+  hulls. The sum is kept in 16.16 fixed point, so 0.001 is 65/65536, and
+  truncated. The New Orions' autosaves show 1,040, which is exactly their
+  ten kinds of warship in reserve at that rate; their 64 system ships are
+  not in it, so system ships outside task forces are not on the reserve
+  list.
+* Ground units (`0x59f7c0`): the unit type's `GrndInfo` ` Cost` (10
+  without one) times the rate for units in the empire's pool (`+0x2b4`,
+  armies in reserve) and, for each formation (slot `0x3e0`), its kind's
+  rate (`+0x1e`: 0 divisions, 1 corps, 2 armies). Not ported: the
+  port's formations have no kind yet.
+
+Ported as `moo3_sim::fleet::maintenance` and `Command::MaintenanceBudget`,
+which the adviser sends with the intelligence budget. The empire's
+update (slot 78) pays item 9 with the others. After its orders it also
+asks the military AI (`0x632850`) to cut its forces when item 9 plus one
+is below what they cost; that is not ported.
 
 **The rounds.** Military grants start at the floor (at most what `A`
 has left after the other items). What is left of `T` is shared in up to

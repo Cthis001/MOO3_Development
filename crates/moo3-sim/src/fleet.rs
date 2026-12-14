@@ -262,6 +262,43 @@ pub struct StartRow {
     pub race: i64,
 }
 
+/// What `empire`'s ships cost a turn (empire slot 334, `0x678770`, kept
+/// at `+0x2bc` by slot 44): each ship's price (design `+0xb0`) times the
+/// rate for ships in reserve (`rates[2]`) when it is in no task force, or
+/// in service (`rates[3]`) when it is in one, halved for `Orbital` and
+/// `Systship` hulls (`0x4626b0`), summed in fixed point and truncated.
+///
+/// System ships and orbitals outside task forces cost nothing: the New
+/// Orions' 64 system ships are not in the sum their saves show, so the
+/// original keeps them off the empire's reserve list (`+0x29c`). What its
+/// ground units cost (slot 335, `+0x2c0`: units in the pool and in
+/// formations, from their type's `GrndInfo` cost) is not ported.
+pub fn maintenance(
+    rates: &[Fixed; 10],
+    designs: &[Design],
+    fleets: &Fleets,
+    empire: EmpireId,
+) -> i64 {
+    use moo3_data::rules::fleet::upkeep;
+    let mut sum = Fixed::ZERO;
+    for s in fleets.ships.iter().filter(|s| s.owner == empire && !s.gone) {
+        let Some(d) = designs.get(usize::from(s.design)) else {
+            continue;
+        };
+        let rate = match (s.task_force.is_some(), d.kind) {
+            (true, _) => rates[upkeep::SHIPS_IN_SERVICE],
+            (false, HullKind::Star) => rates[upkeep::SHIPS_IN_RESERVE],
+            (false, _) => continue,
+        };
+        let mut c = d.cost * rate;
+        if d.kind != HullKind::Star {
+            c = c.div_int(2);
+        }
+        sum += c;
+    }
+    sum.trunc()
+}
+
 /// The rules for ships and task forces.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct FleetRules {
@@ -275,6 +312,9 @@ pub struct FleetRules {
     /// What the ship designer builds designs from (none in small test
     /// setups).
     pub design: Option<Arc<crate::designer::DesignRules>>,
+    /// What units cost a turn, as a share of their price
+    /// ([`moo3_data::rules::fleet::load_maintenance`]).
+    pub maintenance: [Fixed; 10],
 }
 
 impl FleetRules {
@@ -303,6 +343,7 @@ impl FleetRules {
                 tech: rules.tech.clone(),
                 combat: rules.combat.clone(),
             })),
+            maintenance: rules.maintenance,
         }
     }
 
@@ -1174,6 +1215,36 @@ mod tests {
                 gone: false,
             })
             .collect()
+    }
+
+    #[test]
+    fn ships_cost_a_share_of_their_price_each_turn() {
+        let mut designs = designs();
+        for d in &mut designs {
+            d.cost = Fixed::from_int(1000);
+        }
+        // Fighter (star) idle and in a task force; Guard (system) idle and
+        // in a task force; another empire's fighter; a lost fighter.
+        let mut ships = ships(&[0, 0, 3, 3, 0, 0]);
+        ships[1].task_force = Some(TaskForceId(0));
+        ships[3].task_force = Some(TaskForceId(0));
+        ships[4].owner = EmpireId(1);
+        ships[5].gone = true;
+        let fleets = Fleets {
+            ships,
+            ..Fleets::default()
+        };
+        let mut rates = [Fixed::ZERO; 10];
+        rates[2] = Fixed::parse_decimal("0.001").unwrap();
+        rates[3] = Fixed::parse_decimal("0.005").unwrap();
+        // 0.99 + 4.99 + nothing for the idle guard + 2.49, in 16.16.
+        assert_eq!(maintenance(&rates, &designs, &fleets, EmpireId(0)), 8);
+        // Ten idle fighters: 9.9, the rate as 65/65536.
+        let fleets = Fleets {
+            ships: super::tests::ships(&[0; 10]),
+            ..Fleets::default()
+        };
+        assert_eq!(maintenance(&rates, &designs, &fleets, EmpireId(0)), 9);
     }
 
     fn ids(n: u32) -> Vec<ShipId> {

@@ -118,7 +118,13 @@ kind of object in a new save gets that object added.
    factories and research now come within 1% of the original's. Mines
    were 8% low until pass 125 ported the moons' bonus (a richer moon adds
    `MineEff` to its planet); one computer capital's mines now come
-   within 0.2%.
+   within 0.2%. Pass 126 turned to the treasuries. The New Orions gained
+   2,036 AU more than the original's in a turn: the port charged no
+   military maintenance (budget item 9, read from the save now), and a
+   loaded game began with last turn's taxes at 0 (`+0x30`, read now), so
+   the sliders shared out too little. With both, the gap is 130 AU. What
+   is left there comes from the computer AI's war footing and planet
+   budgets, which already differ on the next turn.
 
    Saves in the port are replays: the start and each turn's orders. A
    game loaded from the original has no such start. Building the state

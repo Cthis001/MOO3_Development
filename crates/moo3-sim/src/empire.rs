@@ -167,6 +167,10 @@ pub struct Empire {
     /// What each costs a turn (budget items 0 to 3, `+0xb8 + 4n`), fixed
     /// when its share is set ([`budget_amount`]).
     pub budget_items: [i64; BUDGET_ITEMS],
+    /// Budget item 9, military maintenance (`+0xb8 + 36`): what the
+    /// finance adviser last set from what the empire's units cost a turn
+    /// ([`crate::fleet::maintenance`]), paid with the other items.
+    pub maintenance: i64,
     /// Turns since its government changed (`+0x94`), counted at the
     /// start of each of its turns; 5 at the start of the game, so no
     /// `GovChange` unrest.
@@ -342,6 +346,7 @@ impl Empire {
             spending_policy: BALANCED,
             budget_shares: START_SHARES,
             budget_items: [0; BUDGET_ITEMS],
+            maintenance: 0,
             government_turns: crate::government::CHANGE_TURNS,
             capital: None,
             other_series: false,
@@ -386,6 +391,7 @@ impl StableHash for Empire {
         h.u8(self.government);
         h.value(&self.taxes);
         h.i64(self.oppression);
+        h.i64(self.maintenance);
         h.u8(self.war_footing);
         h.u8(self.spending_policy);
         for s in self.budget_shares {

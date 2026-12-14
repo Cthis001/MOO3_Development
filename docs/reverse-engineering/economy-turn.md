@@ -624,6 +624,10 @@ AI's choices since pass 93).
   Ported as `economy::moon_bonus` and `homeworld::moon_effects`. One
   computer capital in the saves fits `MineEff` add `-1 + 1/6` exactly: its
   race's poor-mining pick and a moon whose gravity costs it a quarter.
+- **Maintenance** (pass 126): the treasuries' other gap. The port had
+  no military maintenance (budget item 9), which costs the New Orions
+  1,040 AU a turn. Ported from empire slots 334 and 335; see
+  [`ai.md`](ai.md), the finance adviser.
 - Planet `+0x38` (the sum of the children's slot 23), and the rest of the
   empire turn: slot 25 and how the treasury is spent. Tax rates are
   answered in
