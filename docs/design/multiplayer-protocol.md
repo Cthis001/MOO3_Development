@@ -232,9 +232,16 @@ The original runs real-time tactical combat inside the turn, between
     machine. Anyone connecting when no empire is free is refused ("the
     game is full"). Who rejoins is not checked: the first to connect gets
     the empire.
+  * Silence: every machine's turn thread sends `Heartbeat` every 2 s
+    between turns (while its player thinks). The host reads each player
+    with a 15 s limit (`Seat::silence`), during a turn and between turns,
+    and drops one it hears nothing from for that long, as if the
+    connection had closed. A player who has already committed and waits
+    for the others is not counted as silent: their commit is in hand.
+    Guests do not time the host out, since a host waiting on another
+    player sends nothing.
   * Not yet: the AI writing a dropped empire's orders for the turn it
-    dropped in (needs the AI, 5.x), drops by silence (`Liveness`, with
-    heartbeats while a player thinks), and host migration in the client.
+    dropped in (needs the AI, 5.x), and host migration in the client.
 
 ## Running a turn and the soak (4.10)
 

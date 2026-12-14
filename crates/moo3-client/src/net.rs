@@ -648,6 +648,10 @@ impl NetTurns {
             let mut role = role;
             // Reading chat stops after a failure; the next turn reports it.
             let mut listening = true;
+            // Heartbeats while the player thinks, so the host knows this
+            // machine is still here (and the guests know the host is).
+            let mut beat = std::time::Instant::now();
+            let mut seq = 0u32;
             loop {
                 let mut lines = Vec::new();
                 match inbox.recv_timeout(LISTEN) {
@@ -695,6 +699,16 @@ impl NetTurns {
                         listening &= said.is_ok();
                     }
                     Err(std::sync::mpsc::RecvTimeoutError::Timeout) if listening => {
+                        if moo3_net::heartbeat_due(beat) {
+                            beat = std::time::Instant::now();
+                            seq = seq.wrapping_add(1);
+                            match &mut role {
+                                Role::Host(seats) => moo3_net::host_heartbeat(seats, seq),
+                                Role::Guest(conn) => {
+                                    listening &= moo3_net::client_heartbeat(conn, seq).is_ok();
+                                }
+                            }
+                        }
                         let wait = Duration::from_millis(1);
                         let read = match &mut role {
                             Role::Host(seats) => host_listen(seats, &last, Some(empire), wait),

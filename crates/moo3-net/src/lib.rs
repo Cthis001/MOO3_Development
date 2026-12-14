@@ -30,8 +30,9 @@ pub use relay::{Relay, RelayRoom, RELAY_PORT};
 pub use save::{LoadError, SaveGame, SavedTurn};
 pub use session::{Liveness, Person, Roster, DROP_AFTER, HEARTBEAT_EVERY};
 pub use turn::{
-    client_listen, client_say, client_turn, client_turn_heard, client_turn_played, host_listen,
-    host_say, host_turn, host_turn_heard, host_turn_played, Heard, Played, TurnError,
+    client_heartbeat, client_listen, client_say, client_turn, client_turn_heard,
+    client_turn_played, heartbeat_due, host_heartbeat, host_listen, host_say, host_turn,
+    host_turn_heard, host_turn_played, Heard, Played, TurnError,
 };
 
 /// Wire format version; both ends must match.

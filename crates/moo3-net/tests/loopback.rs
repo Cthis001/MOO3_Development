@@ -630,3 +630,61 @@ fn a_player_who_leaves_is_handed_to_the_ai() {
     assert_eq!(gone.empires[2].controller, Controller::Human);
     assert_eq!(a.state_hash().full, state.state_hash().full);
 }
+
+/// A player whose machine goes quiet is dropped (plan 4.7), and one that
+/// keeps sending heartbeats while its player thinks is not.
+#[test]
+fn a_silent_player_is_dropped_and_a_thinking_one_kept() {
+    use moo3_net::turn::{client_turn_played, Seat};
+    use moo3_net::{client_heartbeat, host_turn_played};
+    use std::time::Duration;
+    let three = || {
+        let setups = [0, 1, 2].map(|_| EmpireSetup {
+            name: "E".into(),
+            controller: Controller::Human,
+            start: Default::default(),
+            race: 0,
+        });
+        GameState::with_empires(11, &GalaxyConfig::default(), &setups)
+    };
+    let orders =
+        |e: u8, s: &GameState| CommandBuffer::new(Issuer::Empire(EmpireId(e.into())), s.turn);
+    let mut host = Host::bind("127.0.0.1:0", versions()).unwrap();
+    let addr = host.local_addr().unwrap();
+    // Empire 1 thinks for 400 ms, saying it is there every 50 ms.
+    let thinker = thread::spawn(move || {
+        let mut c = Connection::connect(addr).unwrap();
+        c.hello(&versions(), "thinker").unwrap();
+        for seq in 0..8 {
+            client_heartbeat(&mut c, seq).unwrap();
+            thread::sleep(Duration::from_millis(50));
+        }
+        let mut state = three();
+        let mine = orders(1, &state);
+        client_turn_played(&mut state, &mut c, 1, mine).unwrap();
+        state
+    });
+    let (conn, _, _) = host.accept().unwrap();
+    // Empire 2 connects and says nothing, its connection still open.
+    let (quiet_tx, quiet_rx) = std::sync::mpsc::channel::<()>();
+    let quiet = thread::spawn(move || {
+        let mut c = Connection::connect(addr).unwrap();
+        c.hello(&versions(), "quiet").unwrap();
+        let _ = quiet_rx.recv();
+        drop(c);
+    });
+    let (conn_q, _, _) = host.accept().unwrap();
+    let mut seats = vec![Seat::new(conn, 1), Seat::new(conn_q, 2)];
+    for s in &mut seats {
+        s.silence = Duration::from_millis(200);
+    }
+    let mut state = three();
+    let own = orders(0, &state);
+    host_turn_played(&mut state, Some(0), Some(own), &mut seats).unwrap();
+    quiet_tx.send(()).unwrap();
+    quiet.join().unwrap();
+    let thought = thinker.join().unwrap();
+    assert_eq!(seats.iter().map(|s| s.empire).collect::<Vec<_>>(), [1]);
+    assert_eq!(state.empires[2].controller, Controller::Ai);
+    assert_eq!(thought.state_hash().full, state.state_hash().full);
+}

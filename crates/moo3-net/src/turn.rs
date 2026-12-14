@@ -19,16 +19,21 @@
 //! aside as [`Heard`]; between turns [`host_listen`] and
 //! [`client_listen`] read them, and a turn message that comes early is
 //! kept for the turn.
+//!
+//! Every machine sends `Heartbeat` every two seconds between turns. The
+//! host drops a player it hears nothing from for fifteen seconds
+//! ([`Seat::silence`]), during a turn or between turns.
 
 use crate::commit::{commit_hash, new_salt, reveal_matches};
 use crate::conn::{Connection, NetError};
 use crate::message::{Digest, Message, Recipients};
+use crate::session::{DROP_AFTER, HEARTBEAT_EVERY};
 use moo3_core::EmpireId;
 use moo3_sim::desync::{compare, Divergence};
 use moo3_sim::diplomacy::Stance;
 use moo3_sim::{CommandBuffer, Controller, GameState, TurnReport};
 use std::collections::BTreeMap;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 /// Why a turn did not finish.
 #[derive(Debug)]
@@ -84,6 +89,11 @@ pub struct Seat {
     /// Turn messages read early (between turns, while listening for
     /// chat), oldest first.
     pub held: Vec<Message>,
+    /// When anything last came from this player.
+    pub heard_at: Instant,
+    /// How long they may say nothing before they count as gone
+    /// ([`DROP_AFTER`]; heartbeats come every [`HEARTBEAT_EVERY`]).
+    pub silence: Duration,
 }
 
 impl Seat {
@@ -92,7 +102,28 @@ impl Seat {
             conn,
             empire,
             held: Vec::new(),
+            heard_at: Instant::now(),
+            silence: DROP_AFTER,
         }
+    }
+
+    /// Read the next message, waiting at most `silence`: a player who
+    /// says nothing for that long is gone (a timed-out read, which
+    /// [`host_turn_heard`] drops). Only a player already gone has a
+    /// message cut by it.
+    fn recv(&mut self) -> Result<Message, NetError> {
+        self.conn.set_timeout(Some(self.silence))?;
+        let m = self.conn.recv();
+        self.conn.set_timeout(None)?;
+        if m.is_ok() {
+            self.heard_at = Instant::now();
+        }
+        m
+    }
+
+    /// Whether they have said nothing for longer than `silence`.
+    fn silent(&self) -> bool {
+        self.heard_at.elapsed() > self.silence
     }
 }
 
@@ -178,7 +209,7 @@ fn seat_recv(
         return Ok(seats[i].held.remove(0));
     }
     loop {
-        match seats[i].conn.recv()? {
+        match seats[i].recv()? {
             Message::Chat { to, text } => {
                 let from = seats[i].empire;
                 relay(seats, state, me, (from, to, &text), heard)?;
@@ -223,7 +254,7 @@ fn listen_seat(
     heard: &mut Vec<Heard>,
 ) -> Result<(), TurnError> {
     while seats[i].held.is_empty() && seats[i].conn.ready(wait)? {
-        match seats[i].conn.recv()? {
+        match seats[i].recv()? {
             Message::Chat { to, text } => {
                 let from = seats[i].empire;
                 relay(seats, state, me, (from, to, &text), heard)?;
@@ -232,7 +263,35 @@ fn listen_seat(
             m => seats[i].held.push(m),
         }
     }
+    // A player whose machine has gone quiet (no heartbeat) is gone.
+    if seats[i].held.is_empty() && seats[i].silent() {
+        return Err(TurnError::Net(NetError::Io(std::io::Error::new(
+            std::io::ErrorKind::TimedOut,
+            "no word for too long",
+        ))));
+    }
     Ok(())
+}
+
+/// The host tells every player it is still there (every
+/// [`HEARTBEAT_EVERY`] between turns); a player that cannot be reached
+/// is found and dropped when next read.
+pub fn host_heartbeat(seats: &mut [Seat], seq: u32) {
+    for s in seats.iter_mut() {
+        let _ = s.conn.send(&Message::Heartbeat { seq });
+    }
+}
+
+/// A client tells the host it is still there, every [`HEARTBEAT_EVERY`]
+/// while its player thinks.
+pub fn client_heartbeat(conn: &mut Connection, seq: u32) -> Result<(), TurnError> {
+    conn.send(&Message::Heartbeat { seq })?;
+    Ok(())
+}
+
+/// Whether a heartbeat is due, the last having gone at `last`.
+pub fn heartbeat_due(last: Instant) -> bool {
+    last.elapsed() >= HEARTBEAT_EVERY
 }
 
 /// A client's player says `text` to `to`; the host passes it on.
