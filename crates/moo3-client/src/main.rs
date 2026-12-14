@@ -2670,6 +2670,7 @@ impl Hud {
         camera: &Camera,
     ) -> Vec<Placed> {
         let window = camera.viewport;
+        moo3_client::screen::begin_shown();
         if self.front.is_some() {
             return self.front_pictures(window);
         }
@@ -2784,6 +2785,9 @@ struct App {
     window: Option<Arc<Window>>,
     renderer: Option<render::Renderer>,
     cursor: [f32; 2],
+    /// The control under the pointer (its name and place), for the sound
+    /// moving onto another makes.
+    hovered: Option<(String, [i32; 2])>,
     dragging: bool,
     /// Where the left button went down, to tell a click from a drag.
     pressed_at: Option<[f32; 2]>,
@@ -3618,6 +3622,22 @@ impl App {
         }
     }
 
+    /// The pointer moved to `p`: moving onto another control plays its
+    /// rollover sound (`BTTNROVR`, `APRTROVR`), as the original's do.
+    fn roll_over(&mut self, p: [f32; 2]) {
+        let under = moo3_client::screen::shown_under(p);
+        let key = under
+            .as_ref()
+            .map(|a| (a.name.clone(), [a.at[0] as i32, a.at[1] as i32]));
+        if key == self.hovered {
+            return;
+        }
+        self.hovered = key;
+        if let (Some(sound), Some(audio)) = (under.and_then(|a| a.rollover), &self.audio) {
+            audio.play(sound);
+        }
+    }
+
     fn poll_net(&mut self, event_loop: &ActiveEventLoop) {
         let Some(net) = &mut self.net else {
             return;
@@ -3797,6 +3817,8 @@ impl ApplicationHandler for App {
                     self.camera
                         .pan(now[0] - self.cursor[0], now[1] - self.cursor[1]);
                     self.moved_map();
+                } else {
+                    self.roll_over(now);
                 }
                 self.cursor = now;
             }
@@ -4384,6 +4406,7 @@ fn main() -> ExitCode {
         window: None,
         renderer: None,
         cursor: [0.0; 2],
+        hovered: None,
         dragging: false,
         pressed_at: None,
         error: None,
