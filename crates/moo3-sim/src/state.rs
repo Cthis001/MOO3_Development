@@ -1322,6 +1322,18 @@ impl GameState {
         if reason != crate::victory::reason::RESIGNED {
             self.tell_in_contact(id, &[id], crate::reports::kind::EMPIRE_DIED);
         }
+        // `0x5c0670`: every other empire and the dead one free their spies
+        // in each other (office slots 64 and 68).
+        let others: Vec<EmpireId> = self
+            .empires
+            .iter()
+            .filter(|e| e.alive && e.id != id)
+            .map(|e| e.id)
+            .collect();
+        for u in others {
+            let freed = crate::spies::cut_off(&mut self.spies, u, id);
+            self.reports.extend(freed);
+        }
         self.victory.deaths.push(crate::victory::Death {
             empire: id,
             reason,
@@ -1622,7 +1634,22 @@ impl GameState {
         crate::diplomacy::mark_seen(&mut self.diplomacy, &self.galaxy);
         let parties = self.parties(&rules);
         let met = crate::diplomacy::make_contact(&mut self.diplomacy, &rules.diplomacy, &parties);
+        // Losing contact (`0x5b1c20` with 0) also frees both sides' spies
+        // in each other (office slots 64 and 68). Each pair's first
+        // `LoseContact` report names it.
+        let lost: Vec<(EmpireId, EmpireId)> = met
+            .iter()
+            .filter(|r| r.kind == crate::reports::kind::LOSE_CONTACT)
+            .filter_map(|r| match r.value1 {
+                Some(crate::reports::Value::Empire(b)) if r.empire < b => Some((r.empire, b)),
+                _ => None,
+            })
+            .collect();
         self.reports.extend(met);
+        for (a, b) in lost {
+            let freed = crate::spies::cut_off(&mut self.spies, a, b);
+            self.reports.extend(freed);
+        }
         // The senate's turn comes first (`0x5be770`).
         let holdings: Vec<crate::senate::Holdings> =
             parties.iter().map(|p| self.holdings(p.id)).collect();

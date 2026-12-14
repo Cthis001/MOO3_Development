@@ -1207,8 +1207,9 @@ military's floor it may add spy money to item 8 (below; pass 138).
 **Spy money (pass 138).** A computer empire then works out how many
 spies it wants: `w = 2 x (r + 1)`, `r` the riskiest other empire to spy
 on (office slot 26, `0x689bc0`: the largest of `+0x6c + 4i`, its own
-left out; 0 to 3, set only by order `0xd`, which only the person's
-screens send, so a computer's is always 0). The New Orions want at most
+left out; 0 to 3, worked out at the start of each turn by `0x689810`,
+see `spies.md`, and also set by order `0xd`, which only the person's
+screens send; with the original's band bug it is nearly always 0). The New Orions want at most
 the game's turn counter over 47, and at most 5 (`0x9218e0`, `0x9218e8`).
 That times the empires in contact (`0x5b3660`: relations whose `+0xc`
 is above 0), less the places in the spy list (office slot 15, `+0xf0`,

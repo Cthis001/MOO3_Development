@@ -103,6 +103,8 @@ fn value_text(state: &GameState, names: &Names, v: &Value) -> String {
             .map_or_else(|| format!("Species {n}"), |h| h.name.clone()),
         Value::Bill { id, target } => crate::main_screen::bill_title(state, *id, *target),
         Value::Number(n) => n.to_string(),
+        // The port loads how many operative names there are, not the names.
+        Value::Spy(n) => format!("Operative {}", n + 1),
     }
 }
 
