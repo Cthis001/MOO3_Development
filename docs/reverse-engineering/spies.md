@@ -356,10 +356,41 @@ reports `ScandalCorrect`, `ScandalLie` and `ScandalAccuser` are in
 The effects that reach ships, ground units and buildings (`EvShRDly`,
 `EvGrRDly`, `EvShADes`, `EvBldDes`; they draw, roll and report to the
 owner but do nothing else yet: the delay box, sectors' ships and
-buildings by class are needed), disinformation, moles and spy rings, operation points and
-the office's spending rows, the leaders' spy skills, the empire cost
-factor, war and peace releasing prisoners (slots 64, 65, 68), the leaders
-in the office's and the ministries' jobs, and the press freedom order.
+buildings by class are needed), the office's settings for a person
+(below), the leaders' spy skills, the empire cost factor, the leaders in
+the office's and the ministries' jobs, and the press freedom order.
+
+### Pass 139: what is left is mostly dead or the screen's
+
+* **Spy rings.** `SpyRingRolls` and `SpyRingMods` are read into the spy
+  rules (`0x6d0d00`, `+0x124` and `+0x128` on) and nothing reads them
+  back: no code in the spies', the office's or the empire's range uses
+  those fields. There are no moles anywhere in the program.
+* **Disinformation and covert operations points.** `IntelligenceSpending.txt`
+  is read by `tFunnelTables` (`0x688d00`, the game's `+0x6c`): cost per
+  point by press freedom or political economy and the funnel level, and
+  the centralization penalties. The office turns AU into points with
+  them (slots 17 to 19, `0x68d3f0`, and 27 to 29, `0x68e0a0`), but only
+  the screens call those slots. The spending rows that order 9 sets
+  (`+0x8` to `+0x1c`) are read inside the office only by slot 20
+  (`0x677200`), which the scandal uses for its setting (kept at its
+  default, 1, in the port).
+* **The office's three items** (`+0x20`, 16 bytes each, order `0xb`;
+  slots 21 to 24 and 67, with a cost of 15, a cost by sectors, and a
+  third) and the per-turn roll that counts them against each empire
+  (slot 23, `0x68d910`, through slot 22's d100 under a chance from
+  `0x689200`): no caller of slot 23 or 67 was found, here or after the
+  empire's office getter (slot 175).
+* **Spies freed** (office slots 64, `0x689fa0`, and 68, `0x68e4f0`):
+  ported. They run for both sides when two empires lose contact
+  (`0x5b1c20` with 0, after the AIs are told) and between a dying empire
+  and every other (`0x5c0670`, with the senate seat). Each side's spies
+  in the other's prison die, the owner told `SpyDeadImprisonedKilled`
+  (the spy, the jailer) and the jailer `SpyDeadImprisonedKilledE` (the
+  owner) through `0x68dc60` with reason 2; then each side's spies whose
+  target is the other go to the bench, keeping their target and orders.
+  Slot 65 (`0x68a240`, recall from the field) has no caller.
+  `moo3_sim::spies::cut_off`.
 
 ### The AI's spies (pass 138)
 

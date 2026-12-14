@@ -39,6 +39,8 @@ pub enum Value {
     Species(i64),
     /// A number.
     Number(i64),
+    /// A spy, by its row in `OperativeNames` (`0x5876b0`: its name).
+    Spy(i64),
 }
 
 /// One report for one empire.
@@ -160,6 +162,11 @@ pub mod kind {
     /// Natives found in a splinter colony (`0x6c57e0`): value 1 their
     /// species, value 2 the planet.
     pub const SPLINTER_COLONY: &str = "SPLINCOL";
+    /// A spy in prison dies when its owner and its jailer lose contact
+    /// (`0x68dc60` reason 2): the owner's report, value 1 the spy and
+    /// value 2 the jailer; the jailer's, value 1 the owner.
+    pub const SPY_DEAD_IMPRISONED_KILLED: &str = "SpyDeadImprisonedKilled";
+    pub const SPY_DEAD_IMPRISONED_KILLED_E: &str = "SpyDeadImprisonedKilledE";
     /// A planet lost for want of people (`0x69c8b0`): value 1 the planet.
     pub const LOST_PLANET_POP_DOWN: &str = "LostPlanetPopDown";
     /// A planet the empire's people settled became its colony

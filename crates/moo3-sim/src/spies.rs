@@ -1465,6 +1465,48 @@ fn train(rules: &SpyRules, office: &mut Office, owner: EmpireId, rng: &mut GameR
     }
 }
 
+/// Office slots 64 and 68 (`0x689fa0`, `0x68e4f0`), for each side when
+/// two empires lose contact (`0x5b1c20` with 0) or one dies (`0x5c0670`,
+/// against every other): each side's spies in the other's prison die
+/// (`SpyDeadImprisonedKilled`, and the `E` report to the jailer), then
+/// each side's spies working in the other are back on the bench. Their
+/// target and orders stay.
+pub fn cut_off(spies: &mut Spies, a: EmpireId, b: EmpireId) -> Vec<Report> {
+    use crate::reports::kind;
+    let mut reports = Vec::new();
+    for (owner, other) in [(a, b), (b, a)] {
+        let Some(office) = spies.offices.get_mut(owner.0 as usize) else {
+            continue;
+        };
+        for slot in &mut office.spies {
+            let Some(s) = slot else { continue };
+            if s.target == Some(other) && s.status == status::PRISON {
+                reports.push(
+                    Report::new(owner, kind::SPY_DEAD_IMPRISONED_KILLED)
+                        .value1(Value::Spy(s.name))
+                        .value2(Value::Empire(other)),
+                );
+                reports.push(
+                    Report::new(other, kind::SPY_DEAD_IMPRISONED_KILLED_E)
+                        .value1(Value::Empire(owner)),
+                );
+                *slot = None;
+            }
+        }
+    }
+    for (owner, other) in [(a, b), (b, a)] {
+        let Some(office) = spies.offices.get_mut(owner.0 as usize) else {
+            continue;
+        };
+        for s in office.spies.iter_mut().flatten() {
+            if s.target == Some(other) {
+                s.status = status::BENCH;
+            }
+        }
+    }
+    reports
+}
+
 /// Order `0x2b`: a recruit leaves training; the treasury gets back its
 /// cost for the turns it had left. Returns the refund.
 pub fn cancel(office: &mut Office, index: usize) -> Option<i64> {
@@ -1902,6 +1944,45 @@ mod tests {
             planets: &[],
         };
         phase(&world, spies, p, &mut Log::default(), &mut GameRng::new(3));
+    }
+
+    #[test]
+    fn losing_contact_kills_prisoners_and_calls_spies_home() {
+        let mut spies = Spies::default();
+        let (a, b) = (EmpireId(1), EmpireId(2));
+        let jailed = Spy {
+            name: 7,
+            ..spy(Some(2), status::PRISON)
+        };
+        spies.office_mut(a).spies = vec![
+            Some(jailed),
+            Some(spy(Some(2), status::FIELD)),
+            Some(spy(Some(3), status::FIELD)),
+        ];
+        spies.office_mut(b).spies = vec![Some(spy(Some(1), status::INSERTED))];
+        let reports = cut_off(&mut spies, a, b);
+        let o = spies.office(a).unwrap();
+        // The prisoner's place stays, empty.
+        assert!(o.spies[0].is_none());
+        assert_eq!(o.spies[1].as_ref().unwrap().status, status::BENCH);
+        assert_eq!(o.spies[1].as_ref().unwrap().target, Some(b));
+        // A spy in a third empire is left alone.
+        assert_eq!(o.spies[2].as_ref().unwrap().status, status::FIELD);
+        let theirs = spies.office(b).unwrap().spies[0].as_ref().unwrap();
+        assert_eq!(theirs.status, status::BENCH);
+        let kinds: Vec<(u32, &str)> = reports
+            .iter()
+            .map(|r| (r.empire.0, r.kind.as_str()))
+            .collect();
+        assert_eq!(
+            kinds,
+            [
+                (1, "SpyDeadImprisonedKilled"),
+                (2, "SpyDeadImprisonedKilledE")
+            ]
+        );
+        assert_eq!(reports[0].value1, Some(Value::Spy(7)));
+        assert_eq!(reports[1].value1, Some(Value::Empire(a)));
     }
 
     #[test]
