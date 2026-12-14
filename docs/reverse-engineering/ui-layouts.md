@@ -650,6 +650,26 @@ texts by the spinner above them (`ngoRSpCP//ngoRTxSp@4,0`: a text key can
 now name any rect above it with `//`). A list's box steps to its next item
 on a click and back on a right click, where the original opens a menu.
 
+## Credits
+
+`0x42a3c0` builds `Credits_Screen` (`credits.dat`): it plays
+`Unified Field Modulation.aif` (`Music/Credits`), wires MAIN MENU and
+QUIT, and reads `MiscText.mob`'s `credits.txt` (UTF-16; `mcredits.txt`
+is the Mac version's). Each page is a picture's name (in
+`Graphics/UI/Credits`, `x` for none), then lines up to a `*`; a line is
+split at `~` into a title and names (`/p` between names). The timer
+`0x429b30` runs each page through five steps: lay the page out (the
+picture, and one `Credits_TitleAndNames` entry a line: `TitleT`, `NamesT`
+and a dotted line between them), fade in, wait
+`creditsShowForXSeconds`, fade out, wait `creditsSecondsInBetween`. The
+two settings default to 7 and 2 (set at `0x41be4d` and `0x41be5a`, read
+from the preferences at `0x41dad1`). After the last page the screen
+stays empty.
+
+The port is `moo3_client::credits`: the pages by the clock, title and
+first name on a line and further names under it, without the fades and
+the dotted line.
+
 ## Chat in a network game
 
 `MainUI_Screen` holds the chat panel, `ChatDspR` (546 by 128 at 127,22,

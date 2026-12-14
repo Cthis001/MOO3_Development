@@ -17,6 +17,7 @@ pub struct Audio {
     mixer: Arc<Mutex<Mixer>>,
     /// The interface sounds, by file stem.
     sounds: HashMap<String, Sound>,
+    music_dir: std::path::PathBuf,
     /// Kept so the stream keeps playing.
     _stream: cpal::Stream,
 }
@@ -48,18 +49,26 @@ impl Audio {
                 sounds.insert(stem, Sound::from_aiff(&aiff));
             }
         }
-        let music = std::fs::read(install.music_dir().join(MAP_MUSIC))
-            .ok()
-            .and_then(|b| moo3_data::assets::Aiff::parse(MAP_MUSIC, &b).ok())
-            .map(|a| Sound::from_aiff(&a));
-        if let (Some(m), Ok(mut mixer)) = (&music, mixer.lock()) {
-            mixer.set_music(Some(m));
-        }
-        Ok(Audio {
+        let audio = Audio {
             mixer,
             sounds,
+            music_dir: install.music_dir(),
             _stream: stream,
-        })
+        };
+        audio.music(MAP_MUSIC);
+        Ok(audio)
+    }
+
+    /// Play the music file `name` (under `Music`) over and over in place
+    /// of what plays now.
+    pub fn music(&self, name: &str) {
+        let music = std::fs::read(self.music_dir.join(name))
+            .ok()
+            .and_then(|b| moo3_data::assets::Aiff::parse(name, &b).ok())
+            .map(|a| Sound::from_aiff(&a));
+        if let (Some(m), Ok(mut mixer)) = (&music, self.mixer.lock()) {
+            mixer.set_music(Some(m));
+        }
     }
 
     /// Play a movie's sound track (FFmpeg's 16-bit stereo), or stop it.
