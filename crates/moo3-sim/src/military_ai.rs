@@ -1992,6 +1992,143 @@ pub fn expedition(state: &GameState, me: EmpireId, earlier: &[Command]) -> Optio
     None
 }
 
+/// The original's turn number (game `+10`) is the port's plus one: a
+/// computer empire chooses an enemy from turn 11 (`0x654120`).
+const FIGHT_FROM_TURN: u32 = 11;
+/// Before turn 100 the choice of no one weighs `100 - turn` more.
+const FIGHT_EARLY_TURNS: u32 = 100;
+
+/// A computer empire chooses an empire to fight (`0x654120`, after its
+/// Antaran expedition), from the original's turn 11 and only with the
+/// conquest win on:
+///
+/// 1. No one weighs `wars² x 10 + rng[1, 21)` on the AI stream, `wars`
+///    being the empires at war with it that it is in contact with
+///    (`0x5bdd60`), plus `100 - turn` before turn 100.
+/// 2. With no target it chooses again. With one whose slot is empty it
+///    orders none and stops. Otherwise it chooses again on a roll of 1 in
+///    `rng[1, 51)`.
+/// 3. With fewer than two wars, or no artifact left, each other empire it
+///    has a relation with weighs a third of minus its casus belli towards
+///    it, plus 20 x its place in the power ranking, plus 20 for a person,
+///    plus, for an empire still alive, by the artifacts it holds that
+///    this one does not (`c`): with the Antaran win off `5c`; on, when
+///    they would make this one's five, 200 and a new choice (unless it is
+///    the target already: then the target stays and no one else is
+///    weighed), else `10c`. Only an empire whose artifacts would complete
+///    the five is entered, with its weight truncated, when above 0: the
+///    original computes the rest and drops it (a bug kept, see
+///    `docs/original-bugs.md`).
+/// 4. No one is entered last, and a new choice draws from the squared
+///    list ([`crate::ground::weighted_pick`], floor 0.2). An empire drawn
+///    takes its weight off this one's casus belli towards it, halved
+///    (towards zero) when they are at war already (order 91); the choice,
+///    an empire or no one, is noted with order 92.
+pub fn fight_target(state: &GameState, me: EmpireId, rng: &mut GameRng) -> Vec<Command> {
+    let mut out = Vec::new();
+    let turn = state.turn + 1;
+    let Some(e) = state.empire(me) else {
+        return out;
+    };
+    if turn < FIGHT_FROM_TURN || !state.victory.enabled[crate::victory::kind::CONQUEST as usize] {
+        return out;
+    }
+    let d = &state.diplomacy;
+    let wars: Vec<EmpireId> = state
+        .empires
+        .iter()
+        .filter(|o| o.id != me)
+        .filter(|o| {
+            d.relation(me, o.id)
+                .is_some_and(|r| r.contact != 0 && r.stance == Stance::War)
+        })
+        .map(|o| o.id)
+        .collect();
+    let n = wars.len() as i64;
+    let mut none = n * n * 10 + rng.range_i64(1, 21);
+    if turn < FIGHT_EARLY_TURNS {
+        none += i64::from(FIGHT_EARLY_TURNS - turn);
+    }
+    let target = e.fight;
+    let mut choose = target.is_none();
+    if let Some(t) = target {
+        if state.empire(t).is_none() {
+            out.push(Command::SetFightTarget { empire: None });
+            return out;
+        }
+        if rng.range_i64(1, 51) == 1 {
+            choose = true;
+        }
+    }
+    let artifacts = &state.antarans;
+    let left = artifacts.claimed.iter().filter(|c| !**c).count();
+    let holds = |x: EmpireId| -> Vec<usize> {
+        (0..artifacts.holders.len())
+            .filter(|&k| artifacts.holders[k].contains(&x))
+            .collect()
+    };
+    let mine = holds(me);
+    let antaran = state.victory.enabled[crate::victory::kind::ANTARAN as usize];
+    let ranks = crate::events::rank(&state.events.power);
+    let mut entries: Vec<(Option<EmpireId>, i64)> = Vec::new();
+    if wars.len() < 2 || left == 0 {
+        for o in state.empires.iter().filter(|o| o.id != me) {
+            let Some(side) = d.relation(me, o.id).and_then(|r| r.side(me)) else {
+                continue;
+            };
+            let mut w = Fixed::from_int(-i64::from(side.casus_belli)).div_int(3);
+            if let Some(&place) = ranks.get(o.id.0 as usize) {
+                w += Fixed::from_int(i64::from(place) * 20);
+            }
+            if o.controller == crate::empire::Controller::Human {
+                w += Fixed::from_int(20);
+            }
+            let mut completes = false;
+            if o.alive {
+                let c = holds(o.id).iter().filter(|k| !mine.contains(k)).count() as i64;
+                if !antaran {
+                    w += Fixed::from_int(c * 5);
+                } else if mine.len() as i64 + c == crate::antarans::ARTIFACTS as i64 {
+                    if target == Some(o.id) {
+                        choose = false;
+                        break;
+                    }
+                    w += Fixed::from_int(200);
+                    choose = true;
+                    completes = true;
+                } else if c != 0 {
+                    w += Fixed::from_int(c * 10);
+                }
+            }
+            if w > Fixed::ZERO && completes {
+                entries.push((Some(o.id), w.trunc()));
+            }
+        }
+    }
+    entries.push((None, none));
+    if !choose {
+        return out;
+    }
+    let floor = Fixed::from_ratio(1, 5).unwrap_or(Fixed::ZERO);
+    let pick = crate::ground::weighted_pick(&entries, floor, rng).flatten();
+    if let Some(p) = pick {
+        let w = entries
+            .iter()
+            .find(|(x, _)| *x == Some(p))
+            .map_or(0, |&(_, w)| w);
+        let mut value = -w;
+        if wars.contains(&p) {
+            value /= 2;
+        }
+        out.push(Command::AddCasusBelli {
+            toward: p,
+            value: i32::try_from(value).unwrap_or(i32::MIN),
+        });
+    }
+    out.push(Command::SetFightTarget { empire: pick });
+    out
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

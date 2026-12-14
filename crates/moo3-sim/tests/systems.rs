@@ -6201,3 +6201,95 @@ fn a_conqueror_of_an_empires_last_planet_takes_its_artifacts() {
     assert!(told.contains(&(by, moo3_sim::reports::kind::EMPIRE_KILLED)));
     assert!(!told.iter().any(|t| t.0 == victim));
 }
+
+/// From turn 11 a computer empire chooses an enemy: an empire whose
+/// artifacts would complete its five, weighed far above no one late in
+/// the game; the choice lowers its casus belli towards it and is noted,
+/// and kept while the artifacts still fit.
+#[test]
+fn a_computer_empire_chooses_an_enemy() {
+    use moo3_sim::{Command, Controller, EmpireSetup, GalaxyConfig, GameState, Issuer};
+    let setups: Vec<_> = (0..2)
+        .map(|i| EmpireSetup {
+            name: format!("Synth {i}"),
+            controller: Controller::Ai,
+            start: Default::default(),
+            race: 0,
+            banner: Default::default(),
+            picks: None,
+        })
+        .collect();
+    let mut s = GameState::with_empires(3, &GalaxyConfig::default(), &setups);
+    let (me, other) = (s.empires[1].id, s.empires[2].id);
+    let mut rng = s.rng(1, 9);
+    // Before the original's turn 11, nothing.
+    s.turn = 9;
+    assert!(moo3_sim::military_ai::fight_target(&s, me, &mut rng).is_empty());
+    // No one to weigh: it notes no one.
+    s.turn = 150;
+    assert_eq!(
+        moo3_sim::military_ai::fight_target(&s, me, &mut rng),
+        vec![Command::SetFightTarget { empire: None }]
+    );
+    let party = |id| moo3_sim::diplomacy::Party {
+        id,
+        species: 0,
+        government: 0,
+        no_slaves: false,
+        mods: Default::default(),
+        gross_product: 0,
+        research: 0,
+        series: 0,
+        member: false,
+    };
+    moo3_sim::diplomacy::establish(
+        &mut s.diplomacy,
+        &Default::default(),
+        &party(me),
+        &party(other),
+        1,
+    );
+    for (k, list) in s.antarans.holders.iter_mut().enumerate() {
+        list.push(if k < 3 { me } else { other });
+    }
+    s.antarans.claimed[0] = false;
+    let cb = |s: &GameState| {
+        s.diplomacy
+            .relation(me, other)
+            .and_then(|r| r.side(me))
+            .unwrap()
+            .casus_belli
+    };
+    let before = cb(&s);
+    // Weight: -cb / 3, place 1 x 20, and 200 for completing the five; no
+    // one's (at most 20) falls under the list's floor.
+    let w = (-before / 3) + 20 + 200;
+    let orders = moo3_sim::military_ai::fight_target(&s, me, &mut rng);
+    assert_eq!(
+        orders,
+        vec![
+            Command::AddCasusBelli {
+                toward: other,
+                value: -w,
+            },
+            Command::SetFightTarget {
+                empire: Some(other)
+            },
+        ]
+    );
+    // The turn runs the same choice among its own orders.
+    let report = s.advance(&[]);
+    assert!(report.rejected.is_empty(), "{:?}", report.rejected);
+    for o in &orders {
+        assert!(report.applied.contains(&(Issuer::Empire(me), o.clone())));
+    }
+    assert_eq!(s.empire(me).unwrap().fight, Some(other));
+    assert!(
+        cb(&s) < before,
+        "the casus belli fell: {} to {}",
+        before,
+        cb(&s)
+    );
+    // Chosen already, and the artifacts still fit: it keeps the choice.
+    assert!(moo3_sim::military_ai::fight_target(&s, me, &mut rng).is_empty());
+}
