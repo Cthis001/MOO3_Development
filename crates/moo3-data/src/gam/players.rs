@@ -809,12 +809,8 @@ pub struct System {
     pub figures: [i64; 4],
     pub field_c8: [u32; 9],
     pub field_ec: u8,
-    /// Each planet by its number at the star, from 1, with its political
-    /// unit. For the players' home systems the number is the planet's
-    /// place in the galaxy's list; the guardian's planet 8 at a star of
-    /// three planets with two moons each suggests moons are counted too,
-    /// which is not yet traced
-    /// (`tPlanet` slot 73 is `0x60d370` itself).
+    /// Each planet by its orbit (the galaxy's body `+0x0d`), with its
+    /// political unit (`tPlanet` slot 73 is `0x60d370` itself).
     pub planets: Vec<(u8, PoliticalUnit)>,
 }
 
