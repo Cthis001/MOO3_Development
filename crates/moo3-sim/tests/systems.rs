@@ -1085,7 +1085,12 @@ fn waypoint_orders_move_a_task_force() {
 #[test]
 fn a_colony_ship_settles_a_free_planet() {
     use moo3_sim::{Command, CommandBuffer, Controller, EmpireSetup, GameState, Issuer};
-    let config = fleet_config();
+    let mut config = fleet_config();
+    // Enough settlers on any climate that the colony is not lost for want
+    // of people at the end of the turn (a third of a unit).
+    std::sync::Arc::make_mut(config.fleet.as_mut().unwrap())
+        .colonists
+        .colony = [moo3_core::Fixed::from_int(2); 8];
     let setups: Vec<_> = (0..2)
         .map(|i| EmpireSetup {
             name: format!("E{i}"),
@@ -2566,17 +2571,22 @@ fn real_empires_meet() {
             }
         })
         .find(|st| {
-            s.galaxy.systems[st.0 as usize]
-                .as_ref()
-                .is_some_and(|sys| sys.planets.iter().any(|p| p.owner.is_none()))
+            s.galaxy.systems[st.0 as usize].as_ref().is_some_and(|sys| {
+                sys.planets
+                    .iter()
+                    .any(|p| p.owner.is_none() && !p.body.regions.is_empty())
+            })
         })
         .unwrap();
     let sys = s.galaxy.systems[next.0 as usize].as_mut().unwrap();
-    sys.planets
+    let planet = sys
+        .planets
         .iter_mut()
-        .find(|p| p.owner.is_none())
-        .unwrap()
-        .owner = Some(them);
+        .find(|p| p.owner.is_none() && !p.body.regions.is_empty())
+        .unwrap();
+    planet.owner = Some(them);
+    // With people, or it is lost at the end of the turn.
+    planet.body.regions[0].population = moo3_core::Fixed::from_int(5);
     s.advance_turn();
     let r = s.diplomacy.relation(me, them).unwrap();
     assert_eq!(r.contact, 1);
@@ -5399,6 +5409,49 @@ fn a_planet_that_breaks_away_founds_an_empire_with_what_its_old_one_knew() {
     // The game goes on with the new empire in it.
     s.advance_turn();
     assert!(s.empires[to.0 as usize].alive);
+}
+
+#[test]
+fn a_planet_whose_people_die_out_is_lost_to_no_one() {
+    use moo3_core::Fixed;
+    let mut s = two_races();
+    let (star, orbit) = home_planet(&s, 1);
+    let id = s.empires[1].id;
+    let planet = |s: &mut moo3_sim::GameState| {
+        s.galaxy.systems[star.0 as usize]
+            .as_mut()
+            .unwrap()
+            .planets
+            .iter_mut()
+            .find(|pl| pl.orbit == orbit)
+            .unwrap()
+            .clone()
+    };
+    let mut p = planet(&mut s);
+    for r in &mut p.body.regions {
+        r.population = Fixed::ZERO;
+    }
+    // A third of a unit is enough to keep it; a little less is not.
+    p.body.regions[0].population = Fixed::from_raw(Fixed::ONE.raw() / 3 + 1);
+    assert!(!moo3_sim::breakaway::few_people(&p));
+    p.body.regions[0].population = Fixed::from_raw(Fixed::ONE.raw() / 3);
+    assert!(moo3_sim::breakaway::few_people(&p));
+    // An outpost's planet is kept, as the original's has no owner.
+    p.outpost = Some(0);
+    assert!(!moo3_sim::breakaway::few_people(&p));
+    s.abandon(star, orbit, moo3_sim::breakaway::reason::DEPOPULATED);
+    let after = planet(&mut s);
+    assert_eq!(after.owner, None);
+    assert_eq!(s.empires[1].capital, None);
+    assert!(after
+        .body
+        .regions
+        .iter()
+        .any(|r| r.population > Fixed::ZERO));
+    assert!(s
+        .empires
+        .iter()
+        .all(|e| e.id == id || e.race != s.empires[1].race || e.id.0 < 2));
 }
 
 #[test]

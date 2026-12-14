@@ -84,8 +84,19 @@ orbits, and lanes in the galaxy's order.
 Run for every planet by its star's end-of-turn step (star slot 62,
 `0x6d4bf0`, from `0x403a10` after the treasury). For an owned planet:
 
-* with few people, it is lost (`LostPlanetPopDown`, reason 2; not
-  ported);
+* with few people, it is lost to no one (`0x6a2c40(2, 0xff)`,
+  `LostPlanetPopDown`): when three times its people (slot 19, the
+  regions' populations) is below 1, and either it has no people or its
+  counter at `+0x78` is below 2. The counter counts down each planet
+  turn (`0x699100`), but nothing sets it above 0: the constructor sets 0
+  and a conquest (`0x6a27a0`) -1, so in practice a third of a unit is the
+  line. (A counter of 5 would make the reason 0, a conquest.) Its regions
+  with people go to the political unit of their race; those without are
+  left with no race (`0xff`). The port's `few_people` and
+  `GameState::abandon`. The original's outpost ship lands only on an
+  unowned planet (`0x462bc0`: `OutpostFailedColonyExists` otherwise) and
+  leaves it unowned, keeping the outpost apart; the port gives the planet
+  to the outpost's empire, so it spares planets with an outpost;
 * otherwise, if every region is in revolt (region slot 2 gives 4) or has
   no people, it breaks away with reason 1. The port requires at least one
   region with people.
@@ -130,8 +141,9 @@ reason 3 (`0x4ae1b0`).
   `EmpireKilled` and `EmpireDied` from a lost capital).
 * A lost capital's kill credit and artifacts (slot 86 with fewer than two
   planets left).
-* Planets lost for want of people, and unowned planets taken by the race
-  with the most people there.
+* Unowned planets taken by the race with the most people there (more
+  than 1, `NewColony`).
+* Outposts leaving their planet unowned (see above).
 * Reusing a dead empire's slot.
 * The new empire's flag, and its leaders before the next turn (the port's
   turn gives it a ruler as for any empire without one).
