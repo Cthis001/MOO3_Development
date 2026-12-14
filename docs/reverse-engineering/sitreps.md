@@ -152,6 +152,20 @@ planet's specials) are dropped. They are not part of the state hash.
   the original. The slot also keeps the planet's loss reason at
   `+0x88`, which is the death reason `0x4ae1b0` gets.
 
+* **Research** (`0x55cf00`): a field that completes a level tells its
+  empire `TechTheoreticalComplete`, with the field and the level it
+  completed (before the count goes up).
+* **Money** (`0x654780`, step 8 of an empire's AI turn): with fewer than
+  11 turns until the treasury runs dry (empire slot 281) the empire hears
+  `EmpireBankrupt`, with the turns.
+* **Revolts**: a planet that breaks away because every region with
+  people revolts (`0x69c8b0`) tells its owner first (`RevoltPlanetLeft`,
+  `0x6aeca0`, with the planet).
+* **Exploring** (star slot 52, `0x6d7070`): the flag that posts
+  `ExpEntireSystem`, with the star, is set by the end-of-turn star pass
+  (`0x6d4bf0`), where a task force explores the system for its owner;
+  a planet that changes hands explores without it.
+
 Not known: what `[0x9d8d94] +0x8c` is. The specials' reports also need
 it set; it may be off while the galaxy is made, in which case the
 home systems' finds are not reported.
@@ -171,5 +185,5 @@ lost some other way, task forces arrived, research levels, debt).
 
 ## Still to report
 
-The senate's members, research, spies,
+The senate's members, spies,
 leaders, revolts, buildings and ships built, and the rest of the 291.

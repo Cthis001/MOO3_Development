@@ -95,6 +95,7 @@ fn value_text(state: &GameState, names: &Names, v: &Value) -> String {
             names.strings.get(id).unwrap_or(id).to_owned()
         }
         Value::Tech(id) => Names::get(&names.techs, id),
+        Value::Field(id) => Names::get(&names.fields, id),
         Value::Species(n) => state
             .races
             .as_ref()
