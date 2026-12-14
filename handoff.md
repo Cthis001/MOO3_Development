@@ -39,4 +39,5 @@
 - 7.5 stage 5c done: `original::fleets` (save designs parse as `.shp`; ships are slots in system lists, empire `+0x2a0` and flotilla rings). 
 - 7.5 stage 5d done: `original::research` (tags match on their first 8 characters, `original::names`).
 - 7.5 stage 5e done: `GameState::from_original(data, file, config)`; test `a_save_plays_on`.
-- 7.5 stage 5f done: colonies (`original::colony`: tax, balance, shares, research points, buildings, ship queue entries). Found: treasuries grow ~130/turn in the port vs ~35 in the original, in new port games too: an economy fidelity gap. AutoSave_00006..10 are consecutive turns of one game, good for a turn-by-turn comparison. Next: stage 6 (LOAD GAME in the client opens a .gam).
+- 7.5 stage 5f done: colonies (`original::colony`: tax, balance, shares, research points, buildings, ship queue entries). Found: treasuries grow ~130/turn in the port vs ~35 in the original, in new port games too: an economy fidelity gap. AutoSave_00006..10 are consecutive turns of one game, good for a turn-by-turn comparison.
+- 7.5 done (stage 6): `saves::list_originals`, `Panel::with_originals`, client `import_game`; `SaveGame.original` (version 4). Gaps: treaties/attitudes, leaders, spies, non-ship queue entries, network hosting of imported games.

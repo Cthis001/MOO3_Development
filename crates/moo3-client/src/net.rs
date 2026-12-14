@@ -591,6 +591,7 @@ fn with_door(
             build,
             data,
             start: joined.start.clone(),
+            original: None,
             turns: joined.turns.clone(),
         },
     }));
