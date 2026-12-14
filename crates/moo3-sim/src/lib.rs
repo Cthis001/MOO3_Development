@@ -34,6 +34,7 @@ pub mod gov_areas;
 pub mod government;
 pub mod governor;
 pub mod ground;
+pub mod guardian;
 pub mod homeworld;
 pub mod improvements;
 pub mod labour;

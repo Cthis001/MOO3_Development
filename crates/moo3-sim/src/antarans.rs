@@ -99,7 +99,15 @@ impl Antarans {
             return false;
         };
         *c = true;
-        let list = &mut self.holders[artifact];
+        self.hold(empire, artifact)
+    }
+
+    /// `0x464ac0`: `empire` is added to the artifact's holders, once,
+    /// without taking it. Returns whether it is new to the list.
+    pub fn hold(&mut self, empire: EmpireId, artifact: usize) -> bool {
+        let Some(list) = self.holders.get_mut(artifact) else {
+            return false;
+        };
         if list.contains(&empire) {
             return false;
         }

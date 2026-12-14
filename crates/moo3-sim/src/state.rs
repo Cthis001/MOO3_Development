@@ -517,9 +517,14 @@ impl GameState {
         // Then each planet's specials (`0x6c8240`, after the homeworlds
         // in `0x404780`).
         let mut artifacts = crate::antarans::Antarans::default();
+        let mut specials_rng = GameRng::stream(seed, &[0, streams::GALAXY, 7]);
         if let Some(rules) = &config.planet_specials {
-            let mut rng = GameRng::stream(seed, &[0, streams::GALAXY, 7]);
-            crate::specials::place(rules, &mut galaxy.systems, &mut artifacts, &mut rng);
+            crate::specials::place(
+                rules,
+                &mut galaxy.systems,
+                &mut artifacts,
+                &mut specials_rng,
+            );
         }
         let mut fleets = crate::fleet::Fleets {
             combat_timer: config.combat_timer,
@@ -535,6 +540,33 @@ impl GameState {
             for e in &empires {
                 crate::fleet::form_starting_task_forces(rules, &mut fleets, e);
             }
+        }
+        // Then the Guardian (`0x6c8710`), if its design exists.
+        if let (Some(specials), Some(_)) = (
+            &config.planet_specials,
+            config.fleet.as_ref().and_then(|f| f.guardian.as_ref()),
+        ) {
+            // The species the original reads is always 0.
+            let ideal = config
+                .races
+                .as_ref()
+                .and_then(|r| r.habitability.iter().find(|h| h.species == 0))
+                .map_or([0, 0], |h| {
+                    [
+                        u8::try_from(h.temperature_factor).unwrap_or(0),
+                        u8::try_from(h.atmosphere_factor).unwrap_or(0),
+                    ]
+                });
+            crate::guardian::place(
+                &specials.tables.guardians,
+                &galaxy.antaran_x,
+                &mut galaxy.systems,
+                &mut galaxy.names,
+                &mut artifacts,
+                &mut fleets,
+                ideal,
+                &mut specials_rng,
+            );
         }
         // Each empire sees its homeworld in full and has explored its
         // home system.
@@ -609,6 +641,19 @@ impl GameState {
 
     pub fn empire(&self, id: EmpireId) -> Option<&Empire> {
         self.empires.get(id.0 as usize).filter(|e| e.id == id)
+    }
+
+    /// A ship's design: its owner's, or for the Guardian its one design.
+    pub fn design(&self, owner: EmpireId, index: u16) -> Option<&crate::fleet::Design> {
+        if owner == crate::guardian::GUARDIAN {
+            return self
+                .fleet_rules
+                .as_ref()
+                .and_then(|f| f.guardian.as_ref())
+                .filter(|_| index == 0);
+        }
+        self.empire(owner)
+            .and_then(|e| e.designs.get(usize::from(index)))
     }
 
     fn empire_mut(&mut self, id: EmpireId) -> Option<&mut Empire> {
@@ -710,6 +755,7 @@ impl GameState {
     /// ([`crate::specials::reward`]), as the original does the moment it
     /// finds them.
     pub(crate) fn pay_discoveries(&mut self) {
+        self.free_guardians();
         let races = self.races.clone();
         let mut rng = GameRng::stream(self.seed, &[self.turn_key(), streams::EVENTS, 1]);
         crate::specials::pay(
@@ -722,6 +768,28 @@ impl GameState {
             races.as_deref(),
             &mut rng,
         );
+    }
+
+    /// Found Guardian planets left with no Guardian ship and no troops
+    /// are freed (`tSpecGuardian` slot 16, run when one is found and from
+    /// each planet's end-of-turn step; the port runs it whenever finds are
+    /// paid, which follows both): lost to no one (`0x6a2c40(2, 0xff)`,
+    /// each region's owner cleared), and the artifact it keeps goes to
+    /// every empire with a task force at the star (`0x6c62b0`: taken,
+    /// [`crate::specials::Found::Artifact`]). The Antaran win it checks
+    /// for (`0x464dd0`) comes with research, as for every other artifact.
+    pub fn free_guardians(&mut self) {
+        let freed = crate::guardian::freed(&mut self.galaxy.systems, &self.fleets);
+        for f in freed {
+            self.abandon(f.star, f.orbit, crate::breakaway::reason::DEPOPULATED);
+            if usize::from(f.artifact) < crate::antarans::ARTIFACTS {
+                for e in crate::guardian::present(&self.fleets, f.star) {
+                    self.fog
+                        .found
+                        .push((e, crate::specials::Found::Artifact(f.artifact)));
+                }
+            }
+        }
     }
 
     /// Production, growth and research; only growth so far.
