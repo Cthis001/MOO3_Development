@@ -80,6 +80,9 @@ pub struct GalaxyConfig {
     /// The space combat timer in minutes (`0x97a030`, kept in seconds):
     /// 5 by default, `None` for no limit.
     pub combat_timer: Option<u32>,
+    /// Regional and planetary specials for the specials setting; none
+    /// are placed when `None`.
+    pub planet_specials: Option<Arc<crate::specials::SpecialRules>>,
 }
 
 impl Default for GalaxyConfig {
@@ -114,6 +117,7 @@ impl Default for GalaxyConfig {
             event_frequency: 1,
             victories: [true; 3],
             combat_timer: Some(5),
+            planet_specials: None,
         }
     }
 }
@@ -174,6 +178,7 @@ impl GalaxyConfig {
             event_frequency: 1,
             victories: [true; 3],
             combat_timer: Some(5),
+            planet_specials: None,
         })
     }
 }

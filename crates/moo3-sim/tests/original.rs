@@ -67,6 +67,39 @@ fn the_map_comes_from_the_save() {
         ends.dedup();
         assert_eq!(ends.len(), before, "{file}");
         assert!(!m.lanes.is_empty());
+        // Every special the save holds comes in, region by region and
+        // planet by planet, with its name.
+        let saved: usize = g
+            .stars
+            .iter()
+            .flat_map(|s| &s.planets)
+            .map(|p| p.specials.len() + p.regions.iter().map(|r| r.specials.len()).sum::<usize>())
+            .sum();
+        let planets = || m.systems.iter().flatten().flat_map(|s| &s.planets);
+        let specials: Vec<_> = planets()
+            .flat_map(|p| {
+                p.specials
+                    .iter()
+                    .chain(p.body.regions.iter().flat_map(|r| &r.specials))
+            })
+            .collect();
+        assert_eq!(specials.len(), saved, "{file}");
+        assert!(!specials.is_empty(), "{file}");
+        // Names such as `spVolc`; the guardians' are padded in front,
+        // and a splinter colony the game makes later has none.
+        let named = |s: &&moo3_sim::specials::Special| {
+            let n = s.name.to_string();
+            let n = n.trim_matches([' ', '\0']);
+            n.is_empty() || n.starts_with("sp")
+        };
+        assert!(specials.iter().all(&named), "{file}",);
+        assert!(planets().all(|p| p
+            .body
+            .regions
+            .iter()
+            .map(|r| r.specials.len())
+            .sum::<usize>()
+            <= 2));
         for (star, system) in m.stars.iter().zip(&m.systems) {
             assert_eq!(system.is_some(), star.kind == StarKind::Normal, "{file}");
             let Some(system) = system else { continue };

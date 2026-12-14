@@ -2250,6 +2250,7 @@ mod tests {
             area_buildings: Default::default(),
             labourers: Default::default(),
             infrastructure: Fixed::ONE,
+            specials: Vec::new(),
         };
         let mut p = Planet {
             orbit: 1,
@@ -2280,6 +2281,7 @@ mod tests {
             event_effects: Vec::new(),
             labourers: Vec::new(),
             buildings: Vec::new(),
+            specials: Vec::new(),
         };
         assert_eq!(militia(&p), 0);
         p.owner = Some(moo3_core::EmpireId(1));

@@ -513,6 +513,12 @@ impl GameState {
                     .map(|p| p.orbit);
             }
         }
+        // Then each planet's specials (`0x6c8240`, after the homeworlds
+        // in `0x404780`).
+        if let Some(rules) = &config.planet_specials {
+            let mut rng = GameRng::stream(seed, &[0, streams::GALAXY, 7]);
+            crate::specials::place(rules, &mut galaxy.systems, &mut rng);
+        }
         let mut fleets = crate::fleet::Fleets {
             combat_timer: config.combat_timer,
             ..Default::default()

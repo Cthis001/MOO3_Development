@@ -117,3 +117,295 @@ pub fn load(set: &RuleSet) -> Result<GalacticSpecials> {
         more: modifier("MoreMod"),
     })
 }
+
+/// `Specials.txt`'s regional and planetary specials (`0x6c7060` reads
+/// them; `0x6c8240` places them as the galaxy is made). See
+/// `docs/reverse-engineering/planet-specials.md`.
+pub mod planet {
+    use super::{FEWER, FILE, MORE};
+    use crate::error::Result;
+    use crate::rules::{Ctx, RuleSet};
+    use moo3_core::Fixed;
+
+    pub const REGION_CHANCE: &str = "Region Specials Chance";
+    pub const REGIONAL_MODIFIERS: &str = "Regional Specials Modifiers";
+    pub const REGIONAL: &str = "Regional Specials";
+    pub const PLANETARY_MODIFIERS: &str = "Planetary Specials Modifiers";
+    pub const PLANETARY: &str = "Planetary Specials";
+
+    /// A modifier's value as `0x418560` reads it.
+    #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+    pub enum RollValue {
+        Number(Fixed),
+        /// `(low:high)`: both ends times `scale` (10 to the most decimals
+        /// either end is written with), truncated; the roll is
+        /// `[low, high)` divided by `scale`.
+        Range {
+            low: i64,
+            high: i64,
+            scale: i64,
+        },
+    }
+
+    /// One `TAG op= value` item of a cell, as `0x418880` splits it: quotes
+    /// and spaces taken out, items split at commas, the operator the
+    /// character before `=` if it is one of `* + - / < >`, else `=`.
+    #[derive(Debug, Clone, PartialEq, Eq)]
+    pub struct Rollable {
+        pub tag: String,
+        /// The operator's character (`b'='`, `b'*'`, ...), as the original
+        /// keeps it.
+        pub op: u8,
+        pub value: RollValue,
+    }
+
+    /// The items of a modifier cell; an item without `=` or a value is
+    /// left out, as the original does.
+    pub fn rollables(cell: &str) -> Vec<Rollable> {
+        let text: String = cell.chars().filter(|&c| c != '"' && c != ' ').collect();
+        let mut out = Vec::new();
+        for item in text.split(',') {
+            let Some((left, value)) = item.split_once('=') else {
+                continue;
+            };
+            if left.is_empty() || value.is_empty() {
+                continue;
+            }
+            let (tag, op) = match left.as_bytes()[left.len() - 1] {
+                c @ (b'*' | b'+' | b'-' | b'/' | b'<' | b'>') => (&left[..left.len() - 1], c),
+                _ => (left, b'='),
+            };
+            let value = if let Some(v) = Fixed::parse_decimal(value) {
+                RollValue::Number(v)
+            } else {
+                let inner: String = value.chars().filter(|&c| c != '(' && c != ')').collect();
+                let Some((lo, hi)) = inner.split_once(':') else {
+                    continue;
+                };
+                let decimals = |t: &str| t.split_once('.').map_or(0, |(_, f)| f.len());
+                let digits = decimals(lo).max(decimals(hi)).min(9) as u32;
+                let scale = 10i64.pow(digits);
+                let (Some(l), Some(h)) = (Fixed::parse_decimal(lo), Fixed::parse_decimal(hi))
+                else {
+                    continue;
+                };
+                let k = Fixed::from_int(scale);
+                RollValue::Range {
+                    low: (l * k).trunc(),
+                    high: (h * k).trunc(),
+                    scale,
+                }
+            };
+            out.push(Rollable {
+                tag: tag.to_owned(),
+                op,
+                value,
+            });
+        }
+        out
+    }
+
+    /// One row of a specials table, or of a table a row jumps to.
+    #[derive(Debug, Clone, PartialEq, Eq)]
+    pub struct SpecialRow {
+        /// The row heading (a number in the jump tables).
+        pub name: String,
+        /// `Unicode` and `UnicodeD`: its name and description in the
+        /// string tables.
+        pub unicode: String,
+        pub unicode_d: String,
+        /// `ID`: its class (`SpGenerc`, `SpTerfrm`, `SpJumpTb` ...).
+        pub class: String,
+        /// `SpecChnc`: balls in the draw (0 or less: never drawn).
+        pub chance: i64,
+        /// `Guard` and `Durable`, where the table has them.
+        pub guard: Option<i64>,
+        pub durable: Option<i64>,
+        /// `JmpTable` and `JmpTblMods` (`NumDice`, `DieSize`, `JumpMod`).
+        pub jump_table: String,
+        pub jump_mods: Vec<Rollable>,
+        pub discover: Vec<Rollable>,
+        pub effect: Vec<Rollable>,
+        pub params: Vec<Rollable>,
+        /// `Outreach`, where the table has it: `Planet`, `Region`,
+        /// `System`, `Empire`, or anything else.
+        pub outreach: Option<String>,
+    }
+
+    /// A table of [`SpecialRow`]s by name.
+    #[derive(Debug, Clone, PartialEq, Eq, Default)]
+    pub struct SpecialTable {
+        pub name: String,
+        pub rows: Vec<SpecialRow>,
+    }
+
+    #[derive(Debug, Clone, PartialEq, Eq, Default)]
+    pub struct PlanetSpecials {
+        /// `Region Specials Chance` by climate row (`Green0` to `Black`):
+        /// the chances of two specials, of one, and of none, as read.
+        pub region_chance: Vec<[Fixed; 3]>,
+        /// `Regional Specials Modifiers`' first values (1 when missing).
+        pub regional_fewer: Fixed,
+        pub regional_more: Fixed,
+        /// `Planetary Specials Modifiers`' first values (0 when missing).
+        pub planetary_fewer: i64,
+        pub planetary_more: i64,
+        pub regional: SpecialTable,
+        pub planetary: SpecialTable,
+        /// The tables rows jump to (`CacheTable`, `RuinsTable` ...).
+        pub jumps: Vec<SpecialTable>,
+    }
+
+    impl PlanetSpecials {
+        /// The region chances for the specials setting, each multiplied
+        /// by the setting's modifier and rounded (`0x6c7060`).
+        pub fn region_chance_for(&self, setting: u8) -> Vec<[i64; 3]> {
+            let k = match setting {
+                FEWER => self.regional_fewer,
+                MORE => self.regional_more,
+                _ => Fixed::ONE,
+            };
+            self.region_chance
+                .iter()
+                .map(|r| r.map(|c| (c * k).round()))
+                .collect()
+        }
+
+        /// The planetary modifier for the setting (0 for Average).
+        pub fn planetary_for(&self, setting: u8) -> i64 {
+            match setting {
+                FEWER => self.planetary_fewer,
+                MORE => self.planetary_more,
+                _ => 0,
+            }
+        }
+
+        pub fn jump(&self, name: &str) -> Option<&SpecialTable> {
+            self.jumps.iter().find(|t| t.name == name)
+        }
+    }
+
+    fn table(set: &RuleSet, name: &str) -> SpecialTable {
+        let Ok(cx) = Ctx::new(set, FILE, name) else {
+            return SpecialTable::default();
+        };
+        let has = |c: &str| cx.table.column(c).is_some();
+        let int = |row, c: &str| crate::sheet::Cell(cx.str_or_empty(row, c)).as_i64();
+        let text = |row, c: &str| cx.str_or_empty(row, c).to_owned();
+        let rows = cx
+            .table
+            .rows
+            .iter()
+            .map(|row| SpecialRow {
+                name: row.key.clone(),
+                unicode: text(row, "Unicode"),
+                unicode_d: text(row, "UnicodeD"),
+                class: text(row, "ID"),
+                chance: int(row, "SpecChnc").unwrap_or(0),
+                // An empty cell reads as 0 (`0x6e6230`).
+                guard: has("Guard").then(|| int(row, "Guard").unwrap_or(0)),
+                durable: has("Durable").then(|| int(row, "Durable").unwrap_or(0)),
+                jump_table: text(row, "JmpTable"),
+                jump_mods: rollables(cx.str_or_empty(row, "JmpTblMods")),
+                discover: rollables(cx.str_or_empty(row, "DiscoverEffect")),
+                effect: rollables(cx.str_or_empty(row, "Effect")),
+                params: rollables(cx.str_or_empty(row, "Params")),
+                outreach: has("Outreach").then(|| text(row, "Outreach")),
+            })
+            .collect();
+        SpecialTable {
+            name: name.to_owned(),
+            rows,
+        }
+    }
+
+    /// The tables; any that is missing is empty.
+    pub fn load(set: &RuleSet) -> Result<PlanetSpecials> {
+        let mut out = PlanetSpecials {
+            regional_fewer: Fixed::ONE,
+            regional_more: Fixed::ONE,
+            ..PlanetSpecials::default()
+        };
+        if let Ok(cx) = Ctx::new(set, FILE, REGION_CHANCE) {
+            for row in &cx.table.rows {
+                let mut r = [Fixed::ZERO; 3];
+                for (i, v) in r.iter_mut().enumerate() {
+                    *v = row
+                        .cell(i)
+                        .and_then(|c| Fixed::parse_decimal(c.as_str()))
+                        .unwrap_or(Fixed::ZERO);
+                }
+                out.region_chance.push(r);
+            }
+        }
+        if let Ok(cx) = Ctx::new(set, FILE, REGIONAL_MODIFIERS) {
+            let first = |key: &str| {
+                cx.table
+                    .row(key)
+                    .and_then(|r| r.cell(0))
+                    .and_then(|c| Fixed::parse_decimal(c.as_str()))
+            };
+            out.regional_fewer = first("FewerMod").unwrap_or(Fixed::ONE);
+            out.regional_more = first("MoreMod").unwrap_or(Fixed::ONE);
+        }
+        if let Ok(cx) = Ctx::new(set, FILE, PLANETARY_MODIFIERS) {
+            let first = |key: &str| {
+                cx.table
+                    .row(key)
+                    .and_then(|r| r.cell(0))
+                    .and_then(|c| c.as_i64())
+            };
+            out.planetary_fewer = first("FewerMod").unwrap_or(0);
+            out.planetary_more = first("MoreMod").unwrap_or(0);
+        }
+        out.regional = table(set, REGIONAL);
+        out.planetary = table(set, PLANETARY);
+        let mut names: Vec<String> = Vec::new();
+        for r in out.regional.rows.iter().chain(&out.planetary.rows) {
+            if !r.jump_table.is_empty() && !names.contains(&r.jump_table) {
+                names.push(r.jump_table.clone());
+            }
+        }
+        for n in names {
+            let t = table(set, &n);
+            out.jumps.push(t);
+        }
+        Ok(out)
+    }
+
+    #[cfg(test)]
+    mod tests {
+        use super::*;
+
+        #[test]
+        fn cells_split_as_the_original_does() {
+            let r = rollables("\"TFormCst *= (0.10:0.85), Fortify += 2, Bad, mPop=\"");
+            assert_eq!(r.len(), 2);
+            assert_eq!((r[0].tag.as_str(), r[0].op), ("TFormCst", b'*'));
+            // Two decimals: hundredths, each end truncated after scaling.
+            assert_eq!(
+                r[0].value,
+                RollValue::Range {
+                    low: 9,
+                    high: 84,
+                    scale: 100
+                }
+            );
+            assert_eq!(r[1].value, RollValue::Number(Fixed::from_int(2)));
+            let d = rollables("Deplete=-1");
+            assert_eq!(
+                (d[0].op, d[0].value),
+                (b'=', RollValue::Number(-Fixed::ONE))
+            );
+            let w = rollables("Deplete=(10:75)");
+            assert_eq!(
+                w[0].value,
+                RollValue::Range {
+                    low: 10,
+                    high: 75,
+                    scale: 1
+                }
+            );
+        }
+    }
+}

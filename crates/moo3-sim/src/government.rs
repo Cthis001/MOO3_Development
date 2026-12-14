@@ -520,6 +520,7 @@ mod tests {
             area_buildings: Default::default(),
             labourers: Default::default(),
             infrastructure: Fixed::ONE,
+            specials: Vec::new(),
         };
         let mut m = Modifiers::default();
         m.push(tags::UNREST, Combine::Add, Fixed::from_int(30));

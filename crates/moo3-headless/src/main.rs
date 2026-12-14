@@ -535,6 +535,9 @@ fn original_galaxy(
                 .as_ref()
                 .zip(designs.as_ref())
                 .map(|(g, d)| std::sync::Arc::new(moo3_sim::FleetRules::new(g, d))),
+            planet_specials: game.as_ref().map(|g| {
+                moo3_sim::specials::SpecialRules::new(g, moo3_data::rules::specials::AVERAGE)
+            }),
             ..c
         })
         .map(|c| match lane_row {
