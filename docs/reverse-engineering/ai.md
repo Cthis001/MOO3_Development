@@ -1201,10 +1201,38 @@ fit in `A`, those are the budget. When the treasury plus the turn's
 net (slot `0x468`) is below `-0.9 x 2 x gross product`, it cuts items
 8, 9 and 5, in that order, by the largest of that shortfall and the
 smaller of twice the net and the shortfall against three quarters, and
-stops there. After the military's floor it may add spy money to item
-8 from its intelligence office's targets and a roll of 1 to 11. None of
-these three is ported (the port has no robots, and its spies' targets
-are not weighed this way).
+stops there. Neither is ported (the port has no robots). After the
+military's floor it may add spy money to item 8 (below; pass 138).
+
+**Spy money (pass 138).** A computer empire then works out how many
+spies it wants: `w = 2 x (r + 1)`, `r` the riskiest other empire to spy
+on (office slot 26, `0x689bc0`: the largest of `+0x6c + 4i`, its own
+left out; 0 to 3, set only by order `0xd`, which only the person's
+screens send, so a computer's is always 0). The New Orions want at most
+the game's turn counter over 47, and at most 5 (`0x9218e0`, `0x9218e8`).
+That times the empires in contact (`0x5b3660`: relations whose `+0xc`
+is above 0), less the places in the spy list (office slot 15, `+0xf0`,
+empty places too), plus as many again, at least 5, when the product is
+above 0 (`0x9218e4`; one more when empire `+0x350` or `+0x354` is set, which
+nothing in the port sets), is what it wants, `n`. If `n` is above 0 it
+rolls 1 to 10 (`range(1, 11)` on the AI stream): money is `(r + 1)
+twentieths of `L`, plus `L / 2` on a 1, where `L` is what is left of `T`
+after the military's floor; at most `max(n, f) x` the dearest spy, `f`
+the free places in training (`0x6cdd10`: empty ones plus the room left
+under `MaxSpiesPerBurner` and `SpyTotal`). The dearest and cheapest spy
+are `SpyTimeCost`'s cost plus the dearest or cheapest
+`SpyTimeCostbySpecialty1` cost (`0x6d08a0`, `+0x44`, `+0x48`), times the
+empire's `SpyCost`, at least 1 (`0x6cd8e0`, `0x6cd9b0`). With money at
+least the cheapest spy, it goes on item 8 (through the band clamp
+`0x61bb00`, open for computers), and if that spends `T` the adviser
+sends its orders at once. The intelligence budget then trains recruits
+(`spies.md`).
+
+The spies' places count empty ones, as the port's list keeps them too,
+so an empire whose spies die keeps counting them and buys no more once
+the places reach what it wants. In galaxy B's first 200 turns every
+computer empire but one trains 6 to 10 spies; the one whose 8 spies all
+died has 8 places for one contact and wants 7.
 
 **Maintenance (pass 126).** Empire slot 44 keeps what the empire's units
 cost a turn at `+0x2bc` (slot 334, `0x678770`, its ships) and `+0x2c0`
@@ -1275,8 +1303,8 @@ pinned. The port leaves a multiplayer person's budget alone.
 
 The port: `moo3_sim::finance_ai`. Computer empires order it after the
 war footing; a person's runs when turn 1 opens (with their other
-advisers, below). The port sends item 8 as the intelligence budget, its only
-one of items 4 to 9.
+advisers, below). The port sends items 8 and 9 of items 4 to 9, as the
+intelligence and maintenance budgets.
 
 ## A person's own AI player (pass 111)
 

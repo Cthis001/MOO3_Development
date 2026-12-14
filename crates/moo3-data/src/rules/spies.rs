@@ -121,6 +121,11 @@ pub struct SpyRules {
     /// `SpyTimeCostbySpecialty1`: what each circle adds, by circle.
     pub circle_time: [i64; CIRCLES],
     pub circle_cost: [i64; CIRCLES],
+    /// The dearest and the cheapest spy to train (`+0x44`, `+0x48`): the
+    /// cost plus the dearest or cheapest circle's (`0x6d08a0`, from 0 and
+    /// from the largest 32-bit number).
+    pub most_cost: i64,
+    pub least_cost: i64,
     /// `MaxSpiesPerBurner`: recruits training at once, before `SpyTotal`.
     pub max_training: i64,
     /// `SpyDefaults`: a new spy's loyalty.
@@ -281,8 +286,13 @@ pub fn load(set: &RuleSet) -> Result<SpyRules> {
     let mut s = SpyRules::default();
     if let Some(sheet) = set.sheet(BUILDING) {
         let t = sheet.table("SpyTimeCost");
-        s.time = int(t, 0, 0);
-        s.cost = int(t, 1, 0);
+        let (mut most, mut least) = (0i32, i32::MAX);
+        if t.is_some() {
+            s.time = int(t, 0, 0);
+            s.cost = int(t, 1, 0);
+            most = most.max(s.cost as i32);
+            least = least.min(s.cost as i32);
+        }
         let t = sheet.table("SpyDefaults");
         s.loyalty = int(t, 0, 0);
         s.reserve_per_oppression = int(t, 1, 0);
@@ -291,6 +301,13 @@ pub fn load(set: &RuleSet) -> Result<SpyRules> {
             s.circle_time[c] = int(t, 0, c);
             s.circle_cost[c] = int(t, 1, c);
         }
+        if t.is_some() {
+            let costs = s.circle_cost.map(|c| c as i32);
+            most = most.wrapping_add(costs.iter().copied().fold(0, i32::max));
+            least = least.wrapping_add(costs.iter().copied().fold(i32::MAX, i32::min));
+        }
+        s.most_cost = i64::from(most);
+        s.least_cost = i64::from(least);
         s.max_training = int(sheet.table("MaxSpiesPerBurner"), 0, 0);
         let t = sheet.table("SpyCostByStatus");
         for (i, u) in s.upkeep.iter_mut().enumerate() {
@@ -534,6 +551,7 @@ mod tests {
         assert_eq!((s.time, s.cost, s.loyalty), (2, 50, 90));
         assert_eq!(s.reserve_per_oppression, 1);
         assert_eq!(s.training(2), (4, 70));
+        assert_eq!((s.most_cost, s.least_cost), (70, 50));
         assert_eq!(s.training(9), (2, 50));
         assert_eq!(s.max_training, 3);
         assert_eq!(s.upkeep[1], Fixed::from_ratio(1, 4).unwrap());
