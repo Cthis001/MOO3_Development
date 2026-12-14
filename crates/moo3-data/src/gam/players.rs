@@ -46,7 +46,8 @@ fn until_ff<T>(
     }
 }
 
-/// A list by byte index: a capacity, then [`until_ff`].
+/// A list by byte index: a capacity, then each entry's index byte and
+/// the entry, until the byte `0xff`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ByteIndexed<T> {
     pub capacity: u8,
