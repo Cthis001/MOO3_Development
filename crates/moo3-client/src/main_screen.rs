@@ -984,12 +984,18 @@ pub const TOP: f32 = 4.0;
 
 impl Table {
     /// The data row (not the headings) at height `y`.
+    /// A click's row picks it, with the list's sound
+    /// ([`crate::screen::LIST_PICK`]).
     pub fn row_at(&self, rect_top: f32, y: f32) -> Option<usize> {
         let i = ((y - rect_top - TOP) / LINE).floor();
         let first = if self.headings.is_empty() { 0.0 } else { 1.0 };
-        (i >= first)
+        let row = (i >= first)
             .then_some((i - first) as usize)
-            .filter(|r| *r < self.rows.len())
+            .filter(|r| *r < self.rows.len());
+        if row.is_some() {
+            crate::screen::set_pressed(crate::screen::LIST_PICK);
+        }
+        row
     }
 }
 
@@ -2884,8 +2890,15 @@ mod tests {
     fn rows_under_the_mouse_and_queued_sliders() {
         let mut t = Table::new("R", &[0], &["A"]);
         t.rows = vec![vec!["x".into()], vec!["y".into()]];
+        crate::screen::take_pressed();
         assert_eq!(t.row_at(100.0, 100.0 + TOP + 5.0), None);
+        assert_eq!(crate::screen::take_pressed(), None);
         assert_eq!(t.row_at(100.0, 100.0 + TOP + LINE + 1.0), Some(0));
+        // A row picked sounds as the original's lists do.
+        assert_eq!(
+            crate::screen::take_pressed(),
+            Some(crate::screen::LIST_PICK)
+        );
         assert_eq!(t.row_at(100.0, 100.0 + TOP + 2.0 * LINE + 1.0), Some(1));
         assert_eq!(t.row_at(100.0, 100.0 + TOP + 3.0 * LINE + 1.0), None);
         let set = |school: &str, slider| Command::SetSchoolSlider {

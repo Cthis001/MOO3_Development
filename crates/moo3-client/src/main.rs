@@ -4051,6 +4051,12 @@ impl ApplicationHandler for App {
             }
             _ => {}
         }
+        // A character typed into a text box (`TEXTENTR`).
+        if moo3_client::setup::take_typed() {
+            if let Some(a) = &self.audio {
+                a.play(moo3_client::setup::TYPED);
+            }
+        }
     }
 }
 
