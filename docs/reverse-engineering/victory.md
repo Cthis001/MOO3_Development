@@ -30,8 +30,9 @@ and the local player's slot `0x37c`), for each empire in order:
 * If its home planet (slot 85, `+0x84`) is still its own: when its
   bankruptcy flag (slot 283, `+0x8c`) is set and slot 281 (turns until the
   treasury runs dry: expenses over income, rounded up; -1 when income
-  covers them) gives 0, all its planets go over (slot 284: each planet's
-  slot `0x230(3)`) and it dies with reason 3. Not ported.
+  covers them) gives 0, all its planets break away (slot 284: each
+  planet's slot 140 with reason 3) and it dies with reason 3. See
+  [`breakaway.md`](breakaway.md).
 * Otherwise, if it has nothing left in its list (slot 181), it dies with
   the reason in its `+0x88` (slot 87).
 
@@ -51,9 +52,11 @@ both are recorded in `Victory::deaths` with the turn. Without race rules
 no homeworlds are made, so then only resigning kills. The senate seat
 goes at the senate's next turn, as before.
 
+The port now follows the two branches: an empire holding its capital
+dies only of bankruptcy, one that lost it when it has no planets left.
+
 ## Not ported
 
-* The bankruptcy death.
 * What `+0x88` holds, and the AI's own kill (`0x6549d0`).
 * Clearing the dead empire's research and deleting it: the port keeps it,
   marked not alive.

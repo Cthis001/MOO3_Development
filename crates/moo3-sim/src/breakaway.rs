@@ -1,0 +1,219 @@
+//! Planets breaking away from their empire (planet slot 140, `0x69d5b0`),
+//! and the empires they found (`0x4adbf0`). See
+//! `docs/reverse-engineering/breakaway.md`.
+//!
+//! A planet breaks away when every region with people is in revolt (the
+//! planet's ownership check, slot 360, from the star's end-of-turn step)
+//! and when its empire goes bankrupt (empire slot 284, from the end of
+//! the turn). It joins an empire of its owner's race that has a planet in
+//! the same system, or else in a system one star lane away; failing that
+//! it founds an empire of its own, a computer empire that starts with
+//! what its old empire knew.
+
+use moo3_core::{EmpireId, StarId};
+
+use crate::empire::{Controller, Empire, MAX_EMPIRES, NEW_ORIONS};
+use crate::state::GameState;
+
+/// Why a planet left its owner (`0x6a2c40`'s first argument, also kept as
+/// the empire's `+0x88` when it was the capital).
+pub mod reason {
+    /// Taken in ground combat (the old owner records a war loss).
+    pub const CONQUERED: u8 = 0;
+    /// Every region with people revolted.
+    pub const REVOLT: u8 = 1;
+    /// Its people died out.
+    pub const DEPOPULATED: u8 = 2;
+    /// Its empire went bankrupt.
+    pub const BANKRUPT: u8 = 3;
+}
+
+/// The empire a planet at `star` leaving `owner` joins (`0x69d5b0`): the
+/// first other empire alive of the owner's race with a planet in the same
+/// system; failing that, the first in a system one star lane away, lanes
+/// in the galaxy's order. Within a system, planets go by orbit (the
+/// original goes by its list of who is present, in the order they came).
+pub fn heir(state: &GameState, star: StarId, owner: EmpireId) -> Option<EmpireId> {
+    let race = state.empire(owner)?.race;
+    let fits =
+        |id: EmpireId| id != owner && state.empire(id).is_some_and(|e| e.alive && e.race == race);
+    let present = |s: StarId| -> Option<EmpireId> {
+        state
+            .galaxy
+            .systems
+            .get(s.0 as usize)?
+            .as_ref()?
+            .planets
+            .iter()
+            .filter_map(|p| p.owner)
+            .find(|&o| fits(o))
+    };
+    if let Some(e) = present(star) {
+        return Some(e);
+    }
+    state
+        .galaxy
+        .lanes
+        .iter()
+        .filter_map(|l| {
+            if l.from == star {
+                Some(l.to)
+            } else if l.to == star {
+                Some(l.from)
+            } else {
+                None
+            }
+        })
+        .find_map(present)
+}
+
+impl GameState {
+    /// The planet at `star`, `orbit` leaves its owner for `why` (one of
+    /// [`reason`]): it goes to the [`heir`], or founds an empire
+    /// ([`GameState::found_empire`]); with all 32 slots taken it is left
+    /// with no owner. Returns its new owner.
+    ///
+    /// Leaving (`0x6a2c40`) empties its build queues; a capital that
+    /// leaves is no longer its empire's capital. `why` is kept for the
+    /// reports the port does not make yet (only a conquest, which goes
+    /// through ground combat, records a war loss).
+    pub fn break_away(&mut self, star: StarId, orbit: u8, why: u8) -> Option<EmpireId> {
+        let _ = why;
+        let owner = self.planet_mut(star, orbit)?.owner?;
+        let heir = heir(self, star, owner);
+        if let Some(p) = self.planet_mut(star, orbit) {
+            p.owner = None;
+            p.ship_queue.clear();
+            p.improvement_queue.clear();
+            p.planet_queue.clear();
+        }
+        if let Some(e) = self.empire_mut_by_id(owner) {
+            if e.home == Some(star) && e.capital == Some(orbit) {
+                e.capital = None;
+            }
+        }
+        let to = match heir {
+            Some(h) => Some(h),
+            None => self.found_empire(owner, star, orbit),
+        };
+        if let Some(to) = to {
+            if let Some(p) = self.planet_mut(star, orbit) {
+                p.owner = Some(to);
+                // A new owner sees its planet in full and explores the
+                // system.
+                crate::fog::raise(p, to, crate::fog::Scan::Full);
+            }
+            self.fog.explore(&mut self.galaxy, to, star);
+        }
+        to
+    }
+
+    /// A computer empire founded by the planet at `star`, `orbit` leaving
+    /// `parent` (`0x4adbf0`), in the next slot; `None` when all 32 are
+    /// taken (the original reuses a dead empire's slot, which the port,
+    /// keeping the dead, does not).
+    ///
+    /// It is of the parent's race (the planet's people are), with a
+    /// government drawn as at the start of a game and a name grown from
+    /// the race's names ([`crate::names::NameRules::empire`]). It starts
+    /// knowing what the parent knows (`0x559b70`), with the parent's ship
+    /// designs (slot 340), having explored every system the parent has
+    /// (`0x403f80`) and holding every artifact the parent holds (`0x464fc0`;
+    /// not when the parent is the New Orions). The planet is its capital
+    /// (slot 341).
+    pub fn found_empire(&mut self, parent: EmpireId, star: StarId, orbit: u8) -> Option<EmpireId> {
+        if self.empires.len() >= MAX_EMPIRES {
+            return None;
+        }
+        let p = self.empire(parent)?.clone();
+        let id = EmpireId(self.empires.len() as u32);
+        let mut rng = self.rng(crate::state::streams::BREAKAWAY, u64::from(id.0));
+        let mut e = Empire::new(id, String::new(), Controller::Ai, p.race, Some(star));
+        e.capital = Some(orbit);
+        if let Some(rules) = self.races.clone() {
+            if let Some(info) = rules.race(e.race) {
+                e.name = rules
+                    .names
+                    .empire(info.race.species, info.race.race, &mut rng);
+                e.government = crate::government::starting_government(
+                    &rules.government,
+                    info.race.species,
+                    info.series,
+                    &mut rng,
+                );
+                e.taxes = crate::government::TaxRates::new(&rules.government, e.government);
+                e.oppression = crate::government::expected_oppression(
+                    &rules.government,
+                    info.race.species,
+                    e.government,
+                );
+                e.slave_oppression = crate::government::slave_oppression(
+                    &rules.government,
+                    info.race.species,
+                    e.government,
+                );
+            }
+        }
+        e.tech = p.tech.clone();
+        e.designs = p.designs.clone();
+        self.empires.push(e);
+        let explored: Vec<StarId> = (0..self.galaxy.stars.len())
+            .map(|s| StarId(s as u32))
+            .filter(|&s| self.fog.is_explored(parent, s))
+            .collect();
+        for s in explored {
+            self.fog.explore(&mut self.galaxy, id, s);
+        }
+        if parent != NEW_ORIONS {
+            for list in &mut self.antarans.holders {
+                if list.contains(&parent) && !list.contains(&id) {
+                    list.push(id);
+                }
+            }
+        }
+        Some(id)
+    }
+
+    fn planet_mut(&mut self, star: StarId, orbit: u8) -> Option<&mut crate::system::Planet> {
+        self.galaxy
+            .systems
+            .get_mut(star.0 as usize)?
+            .as_mut()?
+            .planets
+            .iter_mut()
+            .find(|p| p.orbit == orbit)
+    }
+
+    fn empire_mut_by_id(&mut self, id: EmpireId) -> Option<&mut Empire> {
+        self.empires.get_mut(id.0 as usize).filter(|e| e.id == id)
+    }
+
+    /// The planets' ownership check (planet slot 360, `0x69c8b0`, from
+    /// each star's end-of-turn step, stars in order and their planets by
+    /// orbit): an owned planet with people whose every region with people
+    /// is in revolt breaks away ([`reason::REVOLT`]).
+    pub(crate) fn revolts(&mut self) {
+        let mut leaving = Vec::new();
+        for (s, system) in self.galaxy.systems.iter().enumerate() {
+            for p in system.iter().flat_map(|s| &s.planets) {
+                if p.owner.is_none() {
+                    continue;
+                }
+                let mut people = p
+                    .body
+                    .regions
+                    .iter()
+                    .filter(|r| r.population > moo3_core::Fixed::ZERO)
+                    .peekable();
+                if people.peek().is_some()
+                    && people.all(|r| r.unrest_state == crate::government::REVOLT)
+                {
+                    leaving.push((StarId(s as u32), p.orbit));
+                }
+            }
+        }
+        for (star, orbit) in leaving {
+            self.break_away(star, orbit, reason::REVOLT);
+        }
+    }
+}

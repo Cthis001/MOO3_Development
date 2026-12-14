@@ -226,6 +226,24 @@ impl NameRules {
         }
     }
 
+    /// The name of an empire a planet founds (`0x63f020`): one grown from
+    /// the race's last names (`0x63e700` with list 1), from the first
+    /// names for the Psilons (`02`), the pattern for the Meklar and the
+    /// Cynoids (`30`, `31`), and none for the races with fixed names (`90`
+    /// to `96`).
+    pub fn empire(&self, species: i64, race: i64, rng: &mut GameRng) -> String {
+        if self.is_empty() {
+            return String::new();
+        }
+        let key = key(species, race);
+        match key.as_str() {
+            "02" => self.grow(&key, 0, rng),
+            "30" | "31" => self.pattern(0, rng),
+            k if k.starts_with('9') => String::new(),
+            _ => self.grow(&key, 1, rng),
+        }
+    }
+
     /// A ruler's names (`0x6908f0`): first, last, nickname, title.
     /// `species` and `race` are the race's family and number in it.
     pub fn leader(&self, species: i64, race: i64, rng: &mut GameRng) -> LeaderName {
@@ -534,6 +552,25 @@ mod tests {
 
     fn rules() -> NameRules {
         NameRules::learn(&StringTable::parse_str("ws.txt", SAMPLE))
+    }
+
+    #[test]
+    fn an_empire_is_named_by_its_race() {
+        let r = rules();
+        let mut rng = GameRng::new(5);
+        // Humans (00) grow one from their last names.
+        let n = r.empire(0, 0, &mut rng);
+        assert!(
+            !n.is_empty() && n.chars().all(|c| c.is_ascii_alphabetic()),
+            "{n}"
+        );
+        // Meklar (30): the pattern.
+        let m = r.empire(3, 0, &mut rng);
+        assert_eq!(m.len(), 11, "{m}");
+        assert_eq!(&m[2..3], "-");
+        // A race with fixed names gets none.
+        assert_eq!(r.empire(9, 0, &mut rng), "");
+        assert_eq!(NameRules::default().empire(0, 0, &mut rng), "");
     }
 
     #[test]
