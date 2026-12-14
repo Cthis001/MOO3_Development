@@ -194,15 +194,43 @@ impl GameState {
         self.empires.get_mut(id.0 as usize).filter(|e| e.id == id)
     }
 
+    /// The planet at `star`, `orbit` is left with no owner for `why`
+    /// (`0x6a2c40` with no new owner): its build queues empty, and a
+    /// capital is no longer its empire's capital. Its people stay.
+    pub fn abandon(&mut self, star: StarId, orbit: u8, why: u8) {
+        let _ = why;
+        let Some(owner) = self.planet_mut(star, orbit).and_then(|p| p.owner) else {
+            return;
+        };
+        if let Some(p) = self.planet_mut(star, orbit) {
+            p.owner = None;
+            p.ship_queue.clear();
+            p.improvement_queue.clear();
+            p.planet_queue.clear();
+        }
+        if let Some(e) = self.empire_mut_by_id(owner) {
+            if e.home == Some(star) && e.capital == Some(orbit) {
+                e.capital = None;
+            }
+        }
+    }
+
     /// The planets' ownership check (planet slot 360, `0x69c8b0`, from
     /// each star's end-of-turn step, stars in order and their planets by
-    /// orbit): an owned planet with people whose every region with people
-    /// is in revolt breaks away ([`reason::REVOLT`]).
+    /// orbit). An owned planet whose people number less than a third
+    /// ([`few_people`]) is lost to no one ([`reason::DEPOPULATED`]);
+    /// otherwise one with people whose every region with people is in
+    /// revolt breaks away ([`reason::REVOLT`]).
     pub(crate) fn revolts(&mut self) {
         let mut leaving = Vec::new();
+        let mut emptied = Vec::new();
         for (s, system) in self.galaxy.systems.iter().enumerate() {
             for p in system.iter().flat_map(|s| &s.planets) {
                 if p.owner.is_none() {
+                    continue;
+                }
+                if few_people(p) {
+                    emptied.push((StarId(s as u32), p.orbit));
                     continue;
                 }
                 let mut people = p
@@ -218,8 +246,33 @@ impl GameState {
                 }
             }
         }
+        for (star, orbit) in emptied {
+            self.abandon(star, orbit, reason::DEPOPULATED);
+        }
         for (star, orbit) in leaving {
             self.break_away(star, orbit, reason::REVOLT);
         }
     }
+}
+
+/// Whether an owned planet has too few people to keep (`0x69c8b0`): three
+/// times its people (planet slot 19, the regions' populations) below 1.
+///
+/// The original also spares a planet with people whose counter at
+/// `+0x78` is 2 or more, but nothing sets that counter above 0 (it is 0
+/// from the start and -1 after a conquest), so the port leaves it out.
+/// An outpost's planet is spared: the original's outpost ship leaves the
+/// planet with no owner (`0x462bc0` lands only on an unowned planet and
+/// marks the outpost apart), where the port gives it the outpost's
+/// empire.
+pub fn few_people(p: &crate::system::Planet) -> bool {
+    if p.outpost.is_some() {
+        return false;
+    }
+    let people = p
+        .body
+        .regions
+        .iter()
+        .fold(moo3_core::Fixed::ZERO, |a, r| a + r.population);
+    people * moo3_core::Fixed::from_int(3) < moo3_core::Fixed::ONE
 }
