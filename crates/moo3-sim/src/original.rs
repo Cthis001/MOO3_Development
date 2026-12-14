@@ -373,6 +373,86 @@ pub fn relations(
     }
 }
 
+/// Each empire's leaders from the save: the ruler (the empire's own
+/// leader, `+0x20`, a `tLeaderMain`), the plain leader in its second job
+/// (`+0x238`) and the entourage (`+0x23c`), each entourage leader found by
+/// its description id (`+0x38`, column 1 of `EntourageLeaderListb`). The
+/// leader history (`LDRHSTSV`) gives who has ever hired each entourage
+/// leader, a bit for each slot, made a bit for each empire.
+pub fn leaders(
+    players: &[Player],
+    slots: &[u8],
+    rules: &crate::leaders::LeaderRules,
+    history: &[u32],
+    empires: &mut [Empire],
+) -> crate::leaders::Hired {
+    use crate::leaders::{Entourage, PlainLeader, Ruler};
+    use small::Leader;
+    for (e, &slot) in empires.iter_mut().zip(slots) {
+        let Some(p) = players.iter().find(|p| p.slot == slot) else {
+            continue;
+        };
+        if let Some(Leader::Main {
+            base,
+            names,
+            numbers,
+            bytes,
+            ..
+        }) = &p.empire.unit.leader
+        {
+            e.ruler = Some(Ruler {
+                name: crate::names::LeaderName {
+                    first: names[0].clone(),
+                    last: names[1].clone(),
+                    nickname: names[2].clone(),
+                    title: names[3].clone(),
+                },
+                kind: u8::try_from(numbers[0]).unwrap_or(0),
+                nature: u8::try_from(numbers[1]).unwrap_or(0),
+                priority: u8::try_from(numbers[2]).unwrap_or(0),
+                style: u8::try_from(base.field_08).unwrap_or(0),
+                ability: base.field_04,
+                persuasion: i64::from(bytes[0]),
+                ambition: i64::from(bytes[1]),
+                loyalty: i64::from(bytes[2]),
+                luck: i64::from(base.field_06 as i16),
+            });
+        }
+        if let Some(Leader::Fb(base) | Leader::Main { base, .. }) = &p.empire.leader_238 {
+            e.deputy = Some(PlainLeader {
+                ability: base.field_04,
+                luck: i64::from(base.field_06 as i16),
+            });
+        }
+        for (place, l) in e.entourage.iter_mut().zip(&p.empire.leaders) {
+            *place = match l {
+                Some(Leader::Entourage { base, field_38, .. }) => {
+                    let id = tag(*field_38).to_string();
+                    rules
+                        .entourage
+                        .iter()
+                        .position(|r| r.description == id.trim())
+                        .and_then(|i| u16::try_from(i).ok())
+                        .map(|leader| Entourage {
+                            leader,
+                            luck: i64::from(base.field_06 as i16),
+                        })
+                }
+                _ => None,
+            };
+        }
+    }
+    let mut hired = crate::leaders::Hired(vec![0; rules.entourage.len()]);
+    for (bits, &saved) in hired.0.iter_mut().zip(history) {
+        for (id, &slot) in slots.iter().enumerate() {
+            if slot < 32 && saved & (1 << slot) != 0 && id < 32 {
+                *bits |= 1 << id;
+            }
+        }
+    }
+    hired
+}
+
 /// The empires from the players section: the New Orions (slot 0) as
 /// empire 0, then the header's players in slot order. Others (the
 /// guardian in slot 32) are left out: the port has no such empire. A

@@ -80,7 +80,7 @@ kind of object in a new save gets that object added.
    * **5f, colonies** (done). Each colony's tax rate, money, spending
      shares, research points bought, buildings and its three queues'
      ship entries (other entries are left out until their ids are
-     mapped). Leaders and spies are still to come.
+     mapped). Spies are still to come.
    * **5g, relations** (pass 127). `original::relations` fills each
      relation `establish` makes with the save's figures: stance,
      contact, relation and its base, the war and peace counts, the
@@ -93,6 +93,17 @@ kind of object in a new save gets that object added.
      Before this, every computer empire's war footing fell to 1 on the
      first turn (the New Orions' from 4), since every border policy was
      the new record's defensive front.
+   * **5h, leaders** (pass 128). `original::leaders` gives each empire
+     its ruler (the empire's own leader, `+0x20`, a `tLeaderMain`: its
+     five names, `PersType`, `PersNature` and `PersPriority` rows, style,
+     ability, luck, persuasion, ambition and loyalty), its plain leader
+     (`+0x238`) and its entourage (`+0x23c`). A saved entourage leader
+     names its row by the description's string id (`+0x38`, such as
+     `LEADDE60`, column 1 of `EntourageLeaderListb`). The leader history
+     (`LDRHSTSV`) keeps who has ever hired each entourage leader, a bit
+     for each slot, which become the port's bits for each empire. Before
+     this a loaded game rolled a new ruler and deputy on its first turn
+     and had no entourage.
 
    A loaded economy grows faster than the original's: from the turn 1
    sample the treasuries grow about 130 AU a turn where the original's
@@ -151,8 +162,8 @@ kind of object in a new save gets that object added.
    turns again from there. Hosting such a game over the network is not
    done yet: network starts have no room for the original's bytes.
 
-Still to read: leaders, spies, the relations' war losses this turn and
-their modifier logs, and queue entries other than ships.
+Still to read: spies, the relations' war losses this turn and their
+modifier logs, and queue entries other than ships.
 
 Each stage is its own PR or several. Each is proved on the samples
 before the next starts. Stage 5 is checked by loading a sample, then

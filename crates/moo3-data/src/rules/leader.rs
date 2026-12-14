@@ -16,6 +16,9 @@ pub const FILE: &str = "LeaderPersonality";
 pub struct EntourageLeader {
     /// The row heading, such as `Human 1`.
     pub name: String,
+    /// Its description's string id (column 1, such as `LEADDE52`), which
+    /// a saved leader keeps (`+0x38`).
+    pub description: String,
     /// What the leader does while in the entourage (column 3).
     pub modifiers: Vec<Modifier>,
     /// Columns 10 and 11; `-1` when empty (the original stores `0xff`).
@@ -161,6 +164,7 @@ pub fn load(set: &RuleSet) -> Result<LeaderRules> {
             let min_luck = int(12).unwrap_or(50);
             out.entourage.push(EntourageLeader {
                 name: row.key.clone(),
+                description: text(1).to_owned(),
                 modifiers,
                 species: int(10).unwrap_or(-1),
                 race: int(11).unwrap_or(-1),

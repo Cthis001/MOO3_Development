@@ -341,6 +341,22 @@ fn a_save_plays_on() {
                 assert!(side.border_policy <= 3, "{file}");
             }
         }
+        // Leaders come from the save: every empire has its ruler and
+        // deputy before any turn runs, and its entourage leaders are rows
+        // of the rules' list that the history says it hired.
+        let n = a.races.as_ref().map_or(0, |r| r.leaders.entourage.len());
+        for e in &a.empires {
+            assert!(
+                e.ruler.is_some() && e.deputy.is_some(),
+                "{file}: {}",
+                e.name
+            );
+            for l in e.entourage.iter().flatten() {
+                let i = usize::from(l.leader);
+                assert!(i < n, "{file}");
+                assert_ne!(a.hired.0[i] & (1 << e.id.0), 0, "{file}: {}", e.name);
+            }
+        }
         let mut s = a;
         for _ in 0..2 {
             s.advance_turn();

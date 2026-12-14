@@ -14,6 +14,8 @@ pub const PLACES: usize = 4;
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct EntourageRule {
     pub name: String,
+    /// Its description's string id (`LEADDE52`), as saves name it.
+    pub description: String,
     pub modifiers: Vec<Entry>,
     pub min_luck: i64,
     pub max_luck: i64,
@@ -49,6 +51,7 @@ impl LeaderRules {
                 .iter()
                 .map(|l| EntourageRule {
                     name: l.name.clone(),
+                    description: l.description.clone(),
                     modifiers: l.modifiers.iter().filter_map(Entry::from_data).collect(),
                     min_luck: l.min_luck,
                     max_luck: l.max_luck,
@@ -376,6 +379,7 @@ mod tests {
             entourage: (0..5)
                 .map(|i| EntourageRule {
                     name: format!("L{i}"),
+                    description: String::new(),
                     modifiers: Vec::new(),
                     min_luck: 2,
                     max_luck: 3,

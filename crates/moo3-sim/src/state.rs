@@ -244,6 +244,13 @@ impl GameState {
         for (empire, &slot) in e.empires.iter_mut().zip(&e.slots) {
             empire.tech = crate::original::research(&tech, slot, &races.research);
         }
+        let hired = crate::original::leaders(
+            &players,
+            &e.slots,
+            &races.leaders,
+            &small.leader_history.leaders,
+            &mut e.empires,
+        );
         let n = small.game.numbers;
         let seed = u64::from(n[3] as u32)
             ^ u64::from(n[4] as u32).rotate_left(21)
@@ -271,7 +278,7 @@ impl GameState {
             fleets,
             fleet_rules: config.fleet.clone(),
             fog,
-            hired: Default::default(),
+            hired,
             ground: Default::default(),
             diplomacy: Default::default(),
             senate,
