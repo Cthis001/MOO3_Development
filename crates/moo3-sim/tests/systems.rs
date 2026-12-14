@@ -1118,6 +1118,77 @@ fn real_computer_empires_order_ships() {
     );
 }
 
+/// On the first turn a computer empire's capital fills its ship queue to
+/// two items with colony ships, and only on the first turn.
+#[test]
+fn real_capitals_order_colony_ships_on_the_first_turn() {
+    use moo3_sim::{
+        Command, Controller, EmpireSetup, FleetRules, GalaxyConfig, GameState, RaceRules,
+    };
+    let Some(install) = moo3_data::Install::from_env() else {
+        eprintln!("skipped: set MOO3_INSTALL_DIR to a Master of Orion 3 install to run");
+        return;
+    };
+    let install = install.unwrap();
+    let g = install.rules().unwrap().game_rules().unwrap();
+    let designs = install.ship_designs().unwrap();
+    let config = GalaxyConfig {
+        star_count: 30,
+        systems: Some(std::sync::Arc::new(g.stars.clone())),
+        races: Some(RaceRules::new(&g, 2)),
+        fleet: Some(std::sync::Arc::new(FleetRules::new(&g, &designs))),
+        ..GalaxyConfig::default()
+    };
+    let setups = [EmpireSetup {
+        name: "AI".into(),
+        controller: Controller::Ai,
+        start: Default::default(),
+        race: 0,
+        banner: Default::default(),
+        picks: None,
+    }];
+    let mut s = GameState::with_empires(7, &config, &setups);
+    let me = s.empires[1].id;
+    let e = s.empire(me).unwrap();
+    let (home, orbit) = (e.home.unwrap(), e.capital.unwrap());
+    let queued = s.galaxy.systems[home.0 as usize]
+        .as_ref()
+        .unwrap()
+        .planets
+        .iter()
+        .find(|p| p.orbit == orbit)
+        .unwrap()
+        .ship_queue
+        .len();
+    let colony = |s: &GameState| {
+        let e = s.empire(me).unwrap();
+        moo3_sim::ai::orders(s, me)
+            .into_iter()
+            .filter(|c| match c {
+                Command::BuildShips {
+                    star,
+                    orbit: o,
+                    design,
+                    ..
+                } => {
+                    *star == home
+                        && *o == orbit
+                        && e.designs[usize::from(*design)].mission
+                            == moo3_sim::building::mission::COLONY
+                }
+                _ => false,
+            })
+            .count()
+    };
+    eprintln!("queued {queued}, colony ships ordered {}", colony(&s));
+    assert!(colony(&s) >= 2usize.saturating_sub(queued));
+    // No New Orions' orders of the kind.
+    let orions = s.empires[0].id;
+    assert!(moo3_sim::ai::first_colony_ships(&s, orions, 99).is_empty());
+    s.advance_turn();
+    assert!(moo3_sim::ai::first_colony_ships(&s, me, 99).is_empty());
+}
+
 /// A computer empire's colonies order orbital and system ships for their
 /// own defence (pass 152), and the empire's own stars are sorted into
 /// border and threatened ones.

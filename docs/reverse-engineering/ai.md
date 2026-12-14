@@ -396,8 +396,18 @@ type (`0x1c8`, `0x1cc`). Each sector then counts its deployed ships
 queue's `+0x18` byte, clear; nothing found sets that byte, so every
 colony)
 asks for the difference, after a local-defence step (`0x629fd0`, below).
-On turn 1 of a single-player game the capital also gets colony ships
-(design `0x62b400(8, 2)`) until its queue holds two.
+Before that, on turn 1 (the game's turn counter, `[0x9d8d94] + 0xa`, is
+1) every empire but the New Orions (slot 1 to 31) fills its capital's
+queue (empire slot `0x154`) to two items with colony ships: the design
+`0x62b400(8, 2)` (no size range for mission 8, so the last one), one
+order 61 for each free place, given as the place. When the design is not
+in the capital's list for that queue (`0x666650`), the capital orders a
+shipyard module instead (planet slot 206, `0x695f30`). There is no check
+of the player type, so a person's capital gets them too. (Pass 153 read
+this as single-player only; it is not.) The port does this in
+`ai.rs` `first_colony_ships` (pass 154) and leaves out the shipyard
+module, which it never needs, since every colony takes the empire's
+largest hull.
 
 The New Orions run this step too (pass 132): only the colony ship and
 transport weights leave them out. In autosaves 6 to 10 their capital's

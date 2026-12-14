@@ -309,6 +309,7 @@ fn ships(state: &GameState, empire: EmpireId, rng: &mut GameRng, out: &mut Vec<C
     // `Hull_Bld`) needs planetary buildings, not ported: every colony
     // takes the empire's.
     let max_hull = e.tech.max_hull(&rules.research);
+    out.extend(first_colony_ships(state, empire, max_hull));
     // Each colony's local defence comes first (`0x629fd0`).
     out.extend(crate::local_defence::local_defence(
         state, empire, max_hull, rng,
@@ -449,6 +450,59 @@ fn ships(state: &GameState, empire: EmpireId, rng: &mut GameRng, out: &mut Vec<C
             });
         }
     }
+}
+
+/// On the first turn (the game's turn counter is 1) every empire but the
+/// New Orions fills its capital's ship queue to two items with colony
+/// ships (`0x6297a0`, before the colonies' local defence): the starship
+/// design of mission 8 (`0x62b400(8, 2)`, the last one, as colony ships
+/// have no size range), one order for each free place. A design the
+/// capital cannot build would have it queue a shipyard module instead
+/// (planet slot 206), which the port never needs, as every colony takes
+/// the empire's largest hull.
+pub fn first_colony_ships(state: &GameState, empire: EmpireId, max_hull: i64) -> Vec<Command> {
+    use crate::fleet::HullKind;
+    if state.turn != 0 || empire == crate::empire::NEW_ORIONS {
+        return Vec::new();
+    }
+    let Some(e) = state.empire(empire) else {
+        return Vec::new();
+    };
+    let (Some(home), Some(orbit)) = (e.home, e.capital) else {
+        return Vec::new();
+    };
+    let Some(p) = state
+        .galaxy
+        .systems
+        .get(home.0 as usize)
+        .and_then(|s| s.as_ref())
+        .and_then(|s| s.planets.iter().find(|p| p.orbit == orbit))
+        .filter(|p| p.owner == Some(empire))
+    else {
+        return Vec::new();
+    };
+    let Some(design) = crate::building::design_near(
+        &e.designs,
+        crate::building::mission::COLONY,
+        HullKind::Star,
+        -1,
+    ) else {
+        return Vec::new();
+    };
+    if e.designs
+        .get(usize::from(design))
+        .map_or(true, |d| d.hull_size > max_hull)
+    {
+        return Vec::new();
+    }
+    (p.ship_queue.len()..2)
+        .map(|_| Command::BuildShips {
+            star: home,
+            orbit,
+            design,
+            count: 1,
+        })
+        .collect()
 }
 
 /// The sector admiral's scouts (`0x65a0b0`; see `ai.md`, "Scouting"). Up
