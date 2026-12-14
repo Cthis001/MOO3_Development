@@ -63,10 +63,11 @@ fn settle(planet: &mut Planet, region: usize, owner: EmpireId, population: Fixed
 
 /// How one ship's landing went.
 enum Landing {
-    /// It settled and is gone.
-    Landed,
-    /// It has pods but could not land (`bVar3` / `bVar4`).
-    Failed,
+    /// It settled and is gone; whether it was a colony ship.
+    Landed { colony: bool },
+    /// It has pods but could not land (`bVar3` / `bVar4`); whether for
+    /// want of a region, and whether it was a colony ship.
+    Failed { no_region: bool, colony: bool },
     /// It has no pods.
     NoPods,
 }
@@ -79,28 +80,41 @@ fn land(
     class: usize,
     colonists: &Colonists,
 ) -> Landing {
-    if design.colony_pods > 0 {
+    let colony = design.colony_pods > 0;
+    if colony {
         // A planet that already has an owner cannot take a colony.
         if planet.owner.is_some() {
-            return Landing::Failed;
+            return Landing::Failed {
+                no_region: false,
+                colony,
+            };
         }
         let Some(region) = pick_region(planet) else {
-            return Landing::Failed;
+            return Landing::Failed {
+                no_region: true,
+                colony,
+            };
         };
         let pop = colonists.colony[class] * Fixed::from_int(design.colony_pods);
         settle(planet, region, owner, pop);
-        Landing::Landed
+        Landing::Landed { colony }
     } else if design.outpost_pods > 0 {
         if planet.owner.is_some() || planet.outpost.is_some() {
-            return Landing::Failed;
+            return Landing::Failed {
+                no_region: false,
+                colony,
+            };
         }
         let Some(region) = pick_region(planet) else {
-            return Landing::Failed;
+            return Landing::Failed {
+                no_region: true,
+                colony,
+            };
         };
         // An outpost lands the same amount whatever its pod count.
         planet.outpost = Some(region as u8);
         settle(planet, region, owner, colonists.outpost[class]);
-        Landing::Landed
+        Landing::Landed { colony }
     } else {
         Landing::NoPods
     }
@@ -113,14 +127,29 @@ pub struct EmpireView<'a> {
 }
 
 /// Land every task force that has reached the planet it was sent to
-/// settle (`0x49c6c0` and `0x49aef0`), in task-force id order.
+/// settle (`0x49c6c0` and `0x49aef0`), in task-force id order, and
+/// return the owners' reports:
+///
+/// * a planet another empire holds: `ColonyFailedColonyExists` when the
+///   task force has a colony ship, else `OutpostFailedColonyExists` when
+///   it has an outpost ship, each turn it tries (`0x49aa90`, `0x49ab10`),
+///   with the planet and its owner. For the Guardian's planets the
+///   original posts `ColonyFailedGuardianPlanet`, which has no
+///   `ReportType` row, so it is never shown and the port raises nothing;
+/// * each colony ship that lands, `ColonyShipLanded` (`0x4627c0`; an
+///   outpost's `OutpostShipLanded`, `0x462bc0`, has no row either);
+/// * the first ship of the task force that finds no region,
+///   `ColonyFailedNoRegion` or `OutpostFailedNoRegion` (one flag for
+///   both).
 pub fn land_colonies(
     fleets: &mut Fleets,
     systems: &mut [Option<StarSystem>],
     empires: &[EmpireView<'_>],
     races: &RaceRules,
     colonists: &Colonists,
-) {
+) -> Vec<crate::reports::Report> {
+    use crate::reports::{kind, Report, Value};
+    let mut reports = Vec::new();
     for i in 0..fleets.task_forces.len() {
         let tf = &fleets.task_forces[i];
         let Some((star, orbit)) = tf.colonize else {
@@ -150,8 +179,37 @@ pub fn land_colonies(
         else {
             continue;
         };
+        let here = Value::Planet { star, orbit };
         // Someone has settled it: the task force keeps trying each turn.
-        if planet.owner.is_some() {
+        if let Some(holder) = planet.owner {
+            if holder != crate::guardian::GUARDIAN && planet.outpost.is_none() {
+                let has = |pods: fn(&Design) -> bool| {
+                    let tf = &fleets.task_forces[i];
+                    tf.rings
+                        .core
+                        .iter()
+                        .chain(&tf.rings.escorts)
+                        .chain(&tf.rings.pickets)
+                        .filter_map(|id| fleets.ships.get(id.0 as usize))
+                        .filter(|s| !s.gone)
+                        .filter_map(|s| empire.designs.get(usize::from(s.design)))
+                        .any(pods)
+                };
+                let kind = if has(|d| d.colony_pods > 0) {
+                    Some(kind::COLONY_FAILED_COLONY_EXISTS)
+                } else if has(|d| d.outpost_pods > 0) {
+                    Some(kind::OUTPOST_FAILED_COLONY_EXISTS)
+                } else {
+                    None
+                };
+                if let Some(kind) = kind {
+                    reports.push(
+                        Report::new(owner, kind)
+                            .value1(here.clone())
+                            .value2(Value::Empire(holder)),
+                    );
+                }
+            }
             continue;
         }
         let class = races
@@ -172,6 +230,7 @@ pub fn land_colonies(
             .copied()
             .collect();
         let (mut failed, mut no_pods) = (false, false);
+        let mut tell_no_region = true;
         let mut kinds = [0u32; 8];
         for id in ships {
             let Some(ship) = fleets.ships.get_mut(id.0 as usize) else {
@@ -184,11 +243,27 @@ pub fn land_colonies(
                 continue;
             };
             match land(planet, design, owner, class, colonists) {
-                Landing::Landed => {
+                Landing::Landed { colony } => {
                     ship.gone = true;
                     ship.task_force = None;
+                    if colony {
+                        reports.push(
+                            Report::new(owner, kind::COLONY_SHIP_LANDED).value1(here.clone()),
+                        );
+                    }
                 }
-                Landing::Failed => failed = true,
+                Landing::Failed { no_region, colony } => {
+                    failed = true;
+                    if no_region && tell_no_region {
+                        tell_no_region = false;
+                        let kind = if colony {
+                            kind::COLONY_FAILED_NO_REGION
+                        } else {
+                            kind::OUTPOST_FAILED_NO_REGION
+                        };
+                        reports.push(Report::new(owner, kind).value1(here.clone()));
+                    }
+                }
                 Landing::NoPods => {
                     no_pods = true;
                     if core.contains(&id) && design.mission < 8 {
@@ -242,6 +317,7 @@ pub fn land_colonies(
             }
         }
     }
+    reports
 }
 
 /// Is `star` a star with a planet at `orbit`?
