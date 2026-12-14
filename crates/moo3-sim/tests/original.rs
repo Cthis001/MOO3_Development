@@ -208,6 +208,42 @@ fn the_map_comes_from_the_save() {
             }
             assert!(t.route.iter().all(|s| (s.0 as usize) < map.stars.len()));
         }
+        // Research: every school, field and technology is found by id.
+        let tech = save.technology(&file).unwrap();
+        let rr = &races.research;
+        for a in &rr.applications {
+            let n = tech
+                .applications
+                .iter()
+                .filter(|t| moo3_sim::original::names(&t.tags[0], &a.id))
+                .count();
+            assert_eq!(n, 1, "{}", a.id);
+        }
+        for (x, &slot) in e.empires.iter().zip(&e.slots) {
+            let own = &tech.research[usize::from(slot)];
+            assert!(rr.schools.iter().all(|s| own
+                .areas
+                .iter()
+                .any(|a| moo3_sim::original::names(&a.tag, &s.id))));
+            // Every saved field is one of the rules' (the Antaran field is
+            // not saved until an empire has it).
+            assert!(own.fields.iter().all(|g| rr
+                .fields
+                .iter()
+                .any(|f| moo3_sim::original::names(&g.tag, &f.id))));
+            let r = moo3_sim::original::research(&tech, slot, rr);
+            let projects = r.apps.iter().filter(|a| a.project.is_some()).count();
+            let saved = own.progress.iter().filter(|p| p.field_04 == slot).count();
+            assert_eq!(projects, saved, "{file}: {}", x.name);
+            assert!(r.fields.iter().all(|f| f.level >= 1 && f.points <= f.cost));
+            // Every empire knows something; what it knows gives it something.
+            let known = r
+                .apps
+                .iter()
+                .filter(|a| a.project.is_some_and(|p| p.state == 3))
+                .count();
+            assert!(known > 0 && !r.effects.0.is_empty(), "{file}: {}", x.name);
+        }
         // Each planet an empire's system names by orbit is on the map.
         for player in &players {
             for (_, sector) in &player.empire.sectors {

@@ -140,6 +140,27 @@ original's. In outline:
   * a list of tags.
 * **Closing:** two numbers.
 
+What the research fields mean (pass 120), by where the original keeps
+them; they match the port's offsets:
+
+* an application's `+0x1e8` has a bit for each empire slot whose tree
+  holds it, and its list for a slot is that slot's own copy of the
+  requirements (field tag and level), so the first gives the empire's
+  first level;
+* an area is a school: lock (`+0x08`), slider (`+0x09`) and points a
+  turn (`+0x0c`);
+* a field: lock (`+0x08`), level (`+0x10`), highest level a known
+  technology needed (`+0x11`), points needed (`+0x14`) and so far
+  (`+0x18`), slider (`+0x1c`) and points a turn (`+0x20`);
+* a project: its empire's slot (`+0x04`), cost, share, full rate,
+  funding, rate, points, overrun points, overruns and overrun roll
+  (`+0x08` to `+0x28`), turns (`+0x3c`), discovery flag (`+0x40`), the
+  application's tag (`+0x50`) and its state (`+0x58`: 1 shown, 2
+  available, 3 known).
+
+Tags keep the first eight characters of an id: `PolyBldMt` is saved as
+`PolyBldM`. The Antaran field is not saved until an empire has it.
+
 ## The galaxy (pass 115)
 
 `0x403be0` reads `GALAXYSV`. It reads exactly in all eight samples, and

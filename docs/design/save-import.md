@@ -69,9 +69,11 @@ kind of object in a new save gets that object added.
      ships at the capital (the save does not say where), and task forces
      with their rings, name, mission, size, place on the map, route and
      settling target. The guardian's ships are left out with it.
-   * **5d, the rest.** Research, relations, the senate, leaders and
-     spies, as far as the port has them; then a `GameState` that plays
-     a turn.
+   * **5d, research** (done). `original::research` gives each empire
+     its schools, fields, tech tree and projects, and works out again
+     what its known technologies give it.
+   * **5e, the rest.** Relations, the senate, leaders and spies, as far
+     as the port has them; then a `GameState` that plays a turn.
 
    Saves in the port are replays: the start and each turn's orders. A
    game loaded from the original has no such start. Building the state

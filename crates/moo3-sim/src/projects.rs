@@ -71,7 +71,7 @@ pub struct AppRule {
 /// effect meeting an `=` of the same tag keeps the better of the two (the
 /// higher, unless `Modifiers.txt` says lower is better) instead of being
 /// added.
-fn learn(rules: &ResearchRules, research: &mut crate::research::Research, app: usize) {
+pub(crate) fn learn(rules: &ResearchRules, research: &mut crate::research::Research, app: usize) {
     // `0x55f3fa`: a ship part class goes on the list the AI's designers
     // read (`+0x274`), here kept as the groups of missions it marks.
     if let Some(g) = crate::designer::refit_group(&rules.applications[app].class) {
