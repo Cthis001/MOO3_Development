@@ -2297,7 +2297,7 @@ fn largest_hull_capacity(state: &GameState, owner: EmpireId) -> Fixed {
 /// `FightBas`) and its planetary shields (`PlanShld`), each `5 x` the
 /// capacity of its owner's largest hull. Slot 61, the planet's own ships
 /// (`+0x194`), has nothing in the port, which keeps no ships at a planet.
-fn planet_defences(state: &GameState, planet: &crate::system::Planet) -> Fixed {
+pub(crate) fn planet_defences(state: &GameState, planet: &crate::system::Planet) -> Fixed {
     let Some(races) = state.races.as_deref() else {
         return Fixed::ZERO;
     };

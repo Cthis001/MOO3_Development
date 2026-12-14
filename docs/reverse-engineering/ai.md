@@ -450,11 +450,9 @@ first half of the colonies take any item; the others only an item whose
 cost over the planet's build points (`0x310`) is under 11. Items nobody
 takes are dropped.
 
-**Local defence** (`0x629fd0`, not ported): before the count, each colony
+**Local defence** (`0x629fd0`, pass 152): before the count, each colony
 may queue an orbital or system ship, a planetary defence, a deployment
-centre or a system colony ship (`LocalDefensePriority`,
-`PlanetaryDefensePriority`, `DeploymentCenterPriority`,
-`SystemColonyShipPriority`).
+centre or a system colony ship; see "Local defence" below.
 
 The largest hull (`0x6765f0`, cached at `+0xcf4`) is 4 plus every `+`
 `Hull_Bld` value above 0 (rounded) of the technologies the empire knows
@@ -474,6 +472,152 @@ pass 98, as in the original); the turn-1 colony ships and local
 defence are left out; the draws use the AI stream. Missions without a
 hull range (colony ships, 8) take the last design of the mission, as the
 original's size −1 does.
+
+## Local defence (the military, pass 152)
+
+Before the ship-ordering draw (`0x6297a0`, above), each colony whose ship
+queue (planet slot 283, `0x697f10`) holds fewer than three items runs
+`0x629fd0` once. The colonies go in order of their defence (planet slot
+305, `0x6a90c0`, most first): the sum of planet slots 59, 56 and 61 (the
+bases, shields and orbital ships that the New Orions' strike also counts,
+"The New Orions' punishment" below), cached for the turn. Each colony is
+given its place in that order over the number of colonies (`r`, 0 for the
+first) and a table of shortest paths from the capital's star (empire slot
+205, `0x67c810`, built by `0x6d3c50` up to 11 steps).
+
+**The two star lists.** An empire keeps two sets of stars where it has a
+system with planets (empire `+0x37c`, read by slot 191 `0x62a350`, and
+`+0x36c`, slot 188 `0x62a340`). They follow its lanes' flags, kept as
+systems are gained and lost (star slots 38 to 50, `0x6d5860` to
+`0x6d6e50`, a walk of up to 10 lanes from the system's star; the same
+walk as `0xb4` in the colony-ship worth above):
+
+* A lane is *enclosed* for the empire when every way on from it, without
+  going back along a lane or through a star already on the way, reaches
+  one of the empire's systems, a dead end or a star on the way within 9
+  more lanes (star slot 44, `0x6d6370`). The lane's `+0x10` bit (lane
+  slot 8) marks an enclosed lane, and `+0x14` (slot 11) one where no other
+  empire's system was met on the way (slot 44's second result). Lanes
+  already marked are not walked again. Off-road links never count (lane
+  slot 15).
+* A star is in the **border** set (`+0x37c`, star slot 35 `0x6d5620`) when
+  one of its lanes is unknown to the empire (lane slot 4: neither end
+  explored) or not enclosed.
+* A star is in the **threatened** set (`+0x36c`, star slot 36
+  `0x6d56b0`) when one of its lanes is unknown or not enclosed without
+  meeting another empire. Every border star is threatened.
+
+**The chance.** `MilitaryAI.txt` `LocalDefensePriority` gives `base`
+(5), `border` (10), `threatened` (10), `home system` (5) and `min systems`
+(10) (`0x686970`). For each free place (the loop runs until the queue
+count, counted up once per try, passes 2):
+
+1. `L` = base, + border if the colony's star is a border star, +
+   threatened if it is threatened, + home system if the colony is in the
+   capital's system (planet slot 301, `0x6a62c0`). With fewer systems
+   (systems with planets, empire slot 83's list) than `min systems`, `L`
+   becomes `L × systems / min systems` (integer division).
+2. A roll `[0, 100)` of the main stream (`0x9d8ec8`, not the AI stream)
+   under `L` tries a **system defence** (`0x62a880`, below). That ends the
+   try when it queues something.
+3. Otherwise, for the system's first planet (system `+0x1c`) outside the
+   capital's system (system slot 27, `0x6db980`):
+   `DeploymentCenterPriority` (`base` -7, `per jump` 5, `border` 2.0,
+   `cap` 40, `0x686a00`) gives `D = base + per jump × jumps`, the jumps
+   being the length of the capital's path to the star (0 without one,
+   `0x6d3d30`); on a border star `D = round(D × border)`; at most `cap`.
+   A roll under `D` tries a **deployment centre** (`0x62b000`, below).
+   That ends the try when it queues one.
+4. When the star is threatened and `r` is above 0.8 (the least defended
+   fifth), a system defence is tried, then, when `D` was above 0, a
+   deployment centre again.
+5. If neither of those queued anything (or step 4 did not apply), and the
+   planets at the star that a system colony ship could take (system slot
+   132, `0x6dbfe0`: planet slot 153 `0x6a81e0` worth at least 1 for kind
+   1, or targeted by the military, `0x625240`) outnumber the empire's
+   system colony ships there and in its planets' queues (system slot 131,
+   `0x6dbea0(1)`), a roll under `SystemColonyShipPriority` (5,
+   `0x686a40`) queues a **system colony ship** (`0x62b090`): design
+   `0x62b400(8, 1)`, mission 8 and the system hull kind.
+
+**A system defence** (`0x62a880`) needs a queue of 2 or fewer holding at
+most one item of class 6 (`0x62b2d0`: an orbital ship, or a system
+ship that carries no colony or outpost pod; also an item that is no ship
+when `0x58d7d0` gives 11 for it). Starships are class 0 (colony or
+outpost ships), 1 (transports) or 2, system colony ships 0, and a ship
+with no design 9. With `n` the colony's planets in the system (system slot 75) and
+`s` the system's ships (system slot 62, `0x6dadb0`), the
+`PlanetaryDefensePriority` row (`0x6869b0`) is `only planet` (base 50,
+multiplier 1.5, cap 95) when `n` is 1, `best planet` (30, 2.0, 95) when no
+other planet of the empire in the system has a greater defence
+(`0x632470`: the planet slots above, × `0x631f30` for another owner),
+else `other` (70, 1.0, 95). `P = min(round(multiplier × s) + base, cap)`.
+
+1. A roll under `P` tries, in order:
+   * a **planetary defence** building (planet slot 209, `0x696de0`, below);
+   * when the planet's orbital ships (slot 157, `0x6ac5e0`, its `+0x194`
+     ships) are fewer than its room for them (slot 158, `0x6ac620`: 3 ×
+     its moons + 3), an **orbital ship**: a mission is drawn evenly from
+     0, 1, 3 and 4 (`0x62b670`, the 0.2-floor lottery; 0 means the
+     planet destroyer mission, 2) and the design is the orbital of that
+     mission nearest the planet's hull limit (empire slot 253, `0x3f4`,
+     kind 0, size = planet slot 205). A design larger than the planet's
+     limit queues a shipyard module instead (planet slot 206, `0x695f30`,
+     below); one the planet can build is queued (order 61, `0x6669f0`).
+     No design ("c" = 99 as its size) queues nothing.
+2. When `s` is above 10 (`0x9055d0`), a roll under `min((s - 10) × 5,
+   95)` stops here with nothing queued.
+3. A **system ship**: `0x62b850` counts the system's ships by mission
+   (`+0x48` of each design, missions 0 to 9). With `c` = missions 0, 1, 3
+   and 4 and `t = c +` missions 5 and 6 `+ 1`, the lottery holds missions
+   0, 1, 3 and 4 at `1000 - 1000 × count / t`, 5 the same when `c` is above
+   5, and 6 at `1000 - 1000 × count / 2t` when `c` is above 10. **The
+   weights are passed as bytes** (`MOV DL,0xe8; SUB DL,AL; MOVZX`), so each
+   is that value modulo 256 (1000 becomes 232; a weight of 0 is left out):
+   see [original bugs](../original-bugs.md). Drawn missions are removed
+   and the draw repeats until a design comes: `0x62b400(m, 1)` (mission 0
+   tries 2 first). The design goes through the same hull check and order
+   as an orbital.
+
+**A deployment centre** (`0x62b000`) needs a queue of 2 or fewer holding
+at most one item of class 6; planet slot 208 (`0x696c30`) then queues the
+`MoblCent` building when the planet can build it (`0x666020`, the
+improvement list), through `0x6668e0`/`0x6667e0` (order 61 to the
+improvement queue).
+
+**A planetary defence** (planet slot 209, `0x696de0`) looks at the
+buildings the planet can build that have a ` PlanDef` value
+(`0x559f20`), and those of them that also have `PlanShld`. One of the
+shield buildings is drawn evenly (the stream it is given, the main one
+here). Each candidate without an ` Achieve` tag is checked against six
+base codes (`ShipYard`, `FireBase`, ` MisBase`, `SpcSupFB`, ` ReconFB`,
+`AnFlotFB`, from `0x929eb8`; two more slots are empty), keeping per code
+the last building with that code and a ` PlanDef` value above 0, and the
+last such building with no code. The planet's count of each code (slot
+373, `0x5d4`) picks: a code it has none of with a building (the highest
+value wins); else the drawn shield; else the building with no code; else
+the code with the fewest. With no candidates at all the drawn shield is
+taken. The choice goes to the improvement queue (order 61).
+
+**A shipyard module** (planet slot 206, `0x695f30`): when the empire's
+largest hull (slot 225) is above the planet's limit, the cheapest
+(`Cost` value) building with a `+` `Hull_Bld` value above 0 that the
+planet can build and does not have is queued. With none buildable it
+still reports success.
+
+**In the port** (`military_ai.rs` `local_defence`, `ai.rs` `ships`). The
+border and threatened sets, the chance, the system defence's orbital and
+system ships are ported (pass 152). The planetary defence, the shipyard
+module and the deployment centre need planetary building orders for the
+AI and follow in a later pass; until then they queue nothing, so the
+draws fall through to the next step as when nothing can be built. The
+system colony ship is left out until the port's settling can use system
+ships. Differences: the sets are worked out from the lanes each time
+rather than kept as systems change hands; the colonies' defence order
+leaves out their orbital ships (the port keeps ships by star, not
+planet), and orbital and system ships are counted at the star; the
+system's first planet is its lowest orbit the empire holds; the rolls use
+the AI stream.
 
 ## Border policy (the military, pass 71)
 
