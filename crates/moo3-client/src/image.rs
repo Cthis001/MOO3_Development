@@ -150,6 +150,14 @@ pub struct Placed {
 }
 
 impl Placed {
+    /// The picture `alpha` (0 to 1) as opaque as it was: for fades.
+    pub fn fade(&mut self, alpha: f32) {
+        let k = alpha.clamp(0.0, 1.0);
+        for a in self.image.rgba.iter_mut().skip(3).step_by(4) {
+            *a = (f32::from(*a) * k).round() as u8;
+        }
+    }
+
     /// The picture stretched over `at`/`size` the way the original's
     /// "smart stretch" tiles are: corners kept, edges stretched one way,
     /// the middle both ways. The stretched row and column are the

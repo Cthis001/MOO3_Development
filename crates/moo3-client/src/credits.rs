@@ -9,8 +9,9 @@
 //! timer (`0x429b30`) fades a page in, shows it for
 //! `creditsShowForXSeconds` (7 by default), fades it out and waits
 //! `creditsSecondsInBetween` (2) before the next; after the last page the
-//! screen stays empty. The port shows and hides the pages without the
-//! fades.
+//! screen stays empty. Each fade takes a second: every text's and the
+//! picture's opacity goes up (or down) by the frame clock's seconds,
+//! between 0 and 1, and the wait starts when the fade ends.
 
 use crate::main_screen::{ScreenContent, Table};
 use crate::screen::View;
@@ -28,6 +29,8 @@ pub const MUSIC: &str = "Credits/Unified Field Modulation.aif";
 /// A page shows this long, then the screen is empty this long.
 pub const SHOW_SECONDS: f32 = 7.0;
 pub const BETWEEN_SECONDS: f32 = 2.0;
+/// A page fades in, and later out, over this long.
+pub const FADE_SECONDS: f32 = 1.0;
 
 /// One page: its picture and its lines, each a title and its names.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -78,10 +81,27 @@ pub fn pages(text: &str) -> Vec<Page> {
 /// The page on screen `seconds` after the screen opened: `None` between
 /// pages and after the last.
 pub fn page_at(pages: &[Page], seconds: f32) -> Option<&Page> {
-    let each = SHOW_SECONDS + BETWEEN_SECONDS;
-    let n = (seconds.max(0.0) / each) as usize;
-    let into = seconds.max(0.0) - n as f32 * each;
-    (into < SHOW_SECONDS).then(|| pages.get(n)).flatten()
+    shown_at(pages, seconds).map(|(p, _)| p)
+}
+
+/// The page on screen `seconds` after the screen opened and how opaque
+/// it is, 0 to 1: fading in, shown, fading out, then a gap.
+pub fn shown_at(pages: &[Page], seconds: f32) -> Option<(&Page, f32)> {
+    let each = 2.0 * FADE_SECONDS + SHOW_SECONDS + BETWEEN_SECONDS;
+    let seconds = seconds.max(0.0);
+    let n = (seconds / each) as usize;
+    let into = seconds - n as f32 * each;
+    let out = into - FADE_SECONDS - SHOW_SECONDS;
+    let alpha = if into < FADE_SECONDS {
+        into / FADE_SECONDS
+    } else if out < 0.0 {
+        1.0
+    } else if out < FADE_SECONDS {
+        1.0 - out / FADE_SECONDS
+    } else {
+        return None;
+    };
+    pages.get(n).map(|p| (p, alpha))
 }
 
 /// The screen: the page's picture, and its lines as rows (a title, then
@@ -176,10 +196,14 @@ mod tests {
     #[test]
     fn pages_follow_each_other() {
         let p = pages(SAMPLE);
-        assert_eq!(page_at(&p, 0.0), Some(&p[0]));
-        assert_eq!(page_at(&p, 7.5), None, "between pages");
-        assert_eq!(page_at(&p, 9.5), Some(&p[1]));
-        assert_eq!(page_at(&p, 18.0), Some(&p[2]));
+        // A second's fade in, 7 shown, a second's fade out, 2 empty.
+        assert_eq!(shown_at(&p, 0.0), Some((&p[0], 0.0)));
+        assert_eq!(shown_at(&p, 0.25), Some((&p[0], 0.25)));
+        assert_eq!(shown_at(&p, 5.0), Some((&p[0], 1.0)));
+        assert_eq!(shown_at(&p, 8.75), Some((&p[0], 0.25)));
+        assert_eq!(page_at(&p, 9.5), None, "between pages");
+        assert_eq!(page_at(&p, 11.5), Some(&p[1]));
+        assert_eq!(page_at(&p, 23.0), Some(&p[2]));
         assert_eq!(page_at(&p, 40.0), None, "after the last");
         assert_eq!(click(QUIT), Some(Done::Quit));
     }
