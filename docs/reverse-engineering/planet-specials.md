@@ -6,9 +6,10 @@ rest: the specials galaxy creation scatters over the planets, from
 wormholes, nebulae) are in [galaxy-generation.md](galaxy-generation.md).
 
 This note covers how they are read, placed, found, and how their
-effects reach the planet, how they are removed, and how mines, caches
-and ruins run out. Event specials, splinter colonies, FLU generators, and the Antaran X and Guardian specials are still to
-come.
+effects reach the planet, how they are removed, how mines, caches and
+ruins run out, and what event specials and splinter colonies do when
+found. FLU generators, and the Antaran X and Guardian specials, are
+still to come.
 
 ## Reading the tables (`0x6c7060`)
 
@@ -196,6 +197,37 @@ event uses: its turn (slot 4, `0x681980`) has its empire hire an
 entourage leader at once (empire slot 342, `0x673340`, the same hiring
 as the end of the turn's, without its chance), if a place is free.
 
+### Splinter colonies (`tSpecSplinterColony`, slot 3 `0x6c57e0`)
+
+A splinter colony (`SpSplCol`, a planetary special) is people already
+living on the planet. Found, it looks for whoever suits the planet:
+
+1. The start region is `+0x48` (rolled in `0..12` when it was made)
+   modulo the planet's regions (planet slot `0x55c` with 0, `+0xfc`; the
+   `DIV` would fault on a planet with none).
+2. The climate class (planet `+0x60` slot `0x5c`, `0x6b1430`: cached per
+   species, from `0x6ca800`) of the finder's species (empire `+0x80`),
+   and of each species from 8 to 18 (`Metashifters` to `Gnolam`), the
+   first lowest below 7 winning.
+3. If that native species' class is below 4 and below the finder's, its
+   people settle half the regions rounded up (`(n + 1) / 2`), from the
+   start one on and wrapping: each region gets the species and race 0
+   (region slot `0x58`) and `MaxPop × 2 / that count` people (slot
+   `0x30` sets the people). The finder gets its rewards (slot 24),
+   `SPLINCOL` is posted when the finder is the person at this computer,
+   and the special and the planet are renamed `spMagnt` (`spMagntD`).
+4. Otherwise, if the finder's class is below 4, region slot `0x38` gives
+   the start region to the finder (slot `0x68`, `0x6bca90`: an unowned
+   planet's region joins the finder's system there, made if needed),
+   with the finder's species and race (empire `+0x80`, `+0x81`) and
+   `MaxPop` more people (slot `0x34`). `MaxPop` becomes 0 and the
+   special is found as any special is (`0x6c47d0`). The ownership check
+   at the end of the turn then gives the unowned planet to the race with
+   the most people (`NewColony`), so the finder has a new colony.
+5. Otherwise the special and the planet lose their names.
+
+Each way, the special is marked found.
+
 ## Removing them
 
 Only terraform specials (`tSpecTerraformRemove`, `SpTerfrm`) cost
@@ -296,6 +328,12 @@ turn until the ruin runs out. That is the one way `AddReseE` counts.
   special's discovery starts its event (`events::from_special`, with the
   `EffectTable` rows in `RaceRules::special_events`); `EvLdrEnt` is the
   port's `events::Effect::Hire` (`leaders::hire`).
+* A splinter colony's discovery (`specials::splinter`, when the finders
+  are paid) gives the planet and the start region's people to a finder
+  who can live there at once, unless another empire holds it (the port
+  keeps one race a planet). Natives are not ported: when they would
+  settle, the special is renamed and its `MaxPop` changed as in the
+  original, but no one settles.
 * `homeworld::produce` works out the cost (`specials::elimination_cost`)
   and pays it (`specials::pay_elimination`) from what the spending left
   (`Bought::left`: the money available less the build queues'; the

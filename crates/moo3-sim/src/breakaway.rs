@@ -101,7 +101,7 @@ impl GameState {
                 p.owner = Some(to);
                 // A new owner sees its planet in full and explores the
                 // system.
-                for e in crate::fog::raise(p, to, crate::fog::Scan::Full) {
+                for e in crate::fog::raise(p, to, crate::fog::Scan::Full, star) {
                     self.fog.found.push((to, e));
                 }
             }

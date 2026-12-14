@@ -736,8 +736,23 @@ pub fn end_of_turn(systems: &mut [Option<StarSystem>]) {
 /// (`+0x40`, slot 2 `0x6c55b0`). An event special (`tSpecEvent`, slots 2
 /// and 3, `0x6c5cf0`, `0x6c5d60`) also starts its event for the finder
 /// (`0x6c5dd0`) and loses its name (and the planet its two name fields).
-pub fn discover(planet: &mut Planet, empire: moo3_core::EmpireId) -> Vec<Found> {
+/// A splinter colony (`tSpecSplinterColony`, slot 3 `0x6c57e0`) settles
+/// when it is paid out ([`splinter`]).
+pub fn discover(
+    planet: &mut Planet,
+    empire: moo3_core::EmpireId,
+    star: moo3_core::StarId,
+) -> Vec<Found> {
     let mut out = Vec::new();
+    let orbit = planet.orbit;
+    for (i, s) in planet.specials.iter().enumerate() {
+        if s.flags[0] == 0 && matches!(s.extra, Extra::Splinter { .. }) {
+            out.push(Found::Splinter {
+                at: (star, orbit),
+                index: i,
+            });
+        }
+    }
     let find = |s: &mut Special, out: &mut Vec<Found>| {
         s.flags[0] = 1;
         out.extend(s.discover.iter().copied().map(Found::Reward));
@@ -780,6 +795,86 @@ pub enum Found {
     /// An event special's event: its `EffectTable` row (`effIdx`, none
     /// when the row gives none) and how long it lasts.
     Event { effect: Option<i64>, duration: i64 },
+    /// A splinter colony: the planet and its place in the planet's list.
+    Splinter {
+        at: (moo3_core::StarId, u8),
+        index: usize,
+    },
+}
+
+/// The species the natives of a splinter colony may be (`0x6c57e0` tries
+/// 8 to 18: Metashifters to Gnolam in the shipped tables).
+const NATIVES: std::ops::Range<i64> = 8..19;
+
+/// What finding a splinter colony does (`0x6c57e0`), with `finder`'s
+/// climate class here (7 when it has no race). From region `field_48`
+/// modulo the regions (the original divides by 0 on a planet with none;
+/// the port does nothing):
+///
+/// * when some native species (8 to 18, the first best) has a class
+///   below 4 and below the finder's, its people settle half the regions,
+///   rounded up, from that one on, with `MaxPop × 2 / regions` each, and
+///   the special becomes `spMagnt`. Natives are not ported: the port
+///   makes the same choice and the same change to the special, but
+///   settles no one;
+/// * else, when the finder's class is below 4, its people settle that
+///   region with `MaxPop` (region slot `0x38`: its owner, race and people
+///   added), which makes the planet its colony at the turn's ownership
+///   check; `MaxPop` becomes 0. The port gives the planet to the finder
+///   at once, unless another empire holds it (the original would mix the
+///   two races; the port keeps one per planet);
+/// * else the special loses its name.
+pub fn splinter(
+    planet: &mut Planet,
+    index: usize,
+    finder: moo3_core::EmpireId,
+    finder_class: u8,
+    class_of: &dyn Fn(i64) -> u8,
+) {
+    let n = planet.body.regions.len();
+    if n == 0 {
+        return;
+    }
+    let Some(Special {
+        extra: Extra::Splinter { max_pop, field_48 },
+        ..
+    }) = planet.specials.get(index)
+    else {
+        return;
+    };
+    let (mut max_pop, field_48) = (*max_pop, *field_48);
+    let start = (field_48 as u32 % n as u32) as usize;
+    let mut best = (7u8, 0x15);
+    for species in NATIVES {
+        let c = class_of(species);
+        if c < best.0 {
+            best = (c, species);
+        }
+    }
+    let (name, description) = if best.0 < 4 && best.0 < finder_class {
+        let count = (n as i64 + 1) / 2;
+        max_pop = (max_pop * Fixed::from_int(2)).div_int(count);
+        (Tag::new("spMagnt"), Tag::new("spMagntD"))
+    } else if finder_class < 4 {
+        if planet.owner.is_none() || planet.owner == Some(finder) {
+            planet.owner = Some(finder);
+            if let Some(r) = planet.body.regions.get_mut(start) {
+                r.population += max_pop;
+                if r.population < crate::colonize::min_population() {
+                    r.population = Fixed::ZERO;
+                }
+            }
+        }
+        max_pop = Fixed::ZERO;
+        let s = &planet.specials[index];
+        (s.name, s.description)
+    } else {
+        (Tag([0; 8]), Tag([0; 8]))
+    };
+    let s = &mut planet.specials[index];
+    s.name = name;
+    s.description = description;
+    s.extra = Extra::Splinter { max_pop, field_48 };
 }
 
 /// Give `empire` what a found special gives (special slot 24,
@@ -891,12 +986,15 @@ pub fn terraform_survival(planet: &mut Planet, rng: &mut GameRng) {
 
 /// [`reward`] each empire for what it found, emptying `found`.
 /// Events start as their specials are found
-/// ([`crate::events::from_special`], with the `EffectTable` rows).
+/// ([`crate::events::from_special`], with the `EffectTable` rows), and
+/// splinter colonies settle ([`splinter`]).
 pub fn pay(
     found: &mut Vec<(moo3_core::EmpireId, Found)>,
     empires: &mut [crate::empire::Empire],
     events: &mut crate::events::Events,
     table: &[moo3_data::rules::specials::planet::EffectRow],
+    systems: &mut [Option<StarSystem>],
+    races: Option<&crate::homeworld::RaceRules>,
     rng: &mut GameRng,
 ) {
     for (id, f) in found.drain(..) {
@@ -913,6 +1011,30 @@ pub fn pay(
                 if let Some(row) = row {
                     crate::events::from_special(events, row, duration, id, rng);
                 }
+            }
+            Found::Splinter { at, index } => {
+                let Some(races) = races else { continue };
+                let race = empires.iter().find(|e| e.id == id).map(|e| e.race);
+                let Some(planet) = systems
+                    .get_mut(at.0 .0 as usize)
+                    .and_then(|s| s.as_mut())
+                    .and_then(|s| s.planets.iter_mut().find(|p| p.orbit == at.1))
+                else {
+                    continue;
+                };
+                let tables = &races.population;
+                let finder_class = race.and_then(|r| races.race_for(id, r)).map_or(7, |r| {
+                    crate::population::climate_class(tables, &planet.body, r.habitability)
+                });
+                let body = planet.body.clone();
+                let class_of = |species: i64| {
+                    races
+                        .habitability
+                        .iter()
+                        .find(|h| h.species == species)
+                        .map_or(7, |h| crate::population::climate_class(tables, &body, h))
+                };
+                splinter(planet, index, id, finder_class, &class_of);
             }
         }
     }
@@ -1353,12 +1475,17 @@ mod tests {
         let mut fog = crate::fog::Fog::default();
         let (a, b) = (moo3_core::EmpireId(0), moo3_core::EmpireId(1));
         // Exploring finds them: the planet's first, then the regions'.
-        let first = crate::fog::raise(&mut p, a, crate::fog::Scan::Surface);
+        let first = crate::fog::raise(&mut p, a, crate::fog::Scan::Surface, moo3_core::StarId(0));
         assert_eq!(first.len(), 3);
         fog.found.extend(first.into_iter().map(|e| (a, e)));
         // Nobody finds them twice, not even a new owner.
-        assert!(crate::fog::raise(&mut p, b, crate::fog::Scan::Surface).is_empty());
-        assert!(crate::fog::raise(&mut p, a, crate::fog::Scan::Full).is_empty());
+        assert!(
+            crate::fog::raise(&mut p, b, crate::fog::Scan::Surface, moo3_core::StarId(0))
+                .is_empty()
+        );
+        assert!(
+            crate::fog::raise(&mut p, a, crate::fog::Scan::Full, moo3_core::StarId(0)).is_empty()
+        );
         let mut empires = vec![
             crate::empire::Empire::new(a, String::new(), crate::empire::Controller::Ai, 0, None),
             crate::empire::Empire::new(b, String::new(), crate::empire::Controller::Ai, 0, None),
@@ -1369,6 +1496,8 @@ mod tests {
             &mut empires,
             &mut events,
             &[],
+            &mut [],
+            None,
             &mut GameRng::new(1),
         );
         assert!(fog.found.is_empty() && events.active.is_empty());
@@ -1493,7 +1622,7 @@ mod tests {
         end_of_turn(&mut systems);
         let p = &mut systems[0].as_mut().unwrap().planets[0];
         assert!(planet_effects(p).is_empty() && region_effects(&p.body.regions[0]).is_empty());
-        discover(p, moo3_core::EmpireId(3));
+        discover(p, moo3_core::EmpireId(3), moo3_core::StarId(0));
         assert_eq!(p.specials[0].flags[0], 0);
         let found = ruin_effects(&systems);
         assert_eq!(found.len(), 1);
@@ -1568,7 +1697,7 @@ mod tests {
         p.body.regions[1].specials.push(event(Some(0)));
         p.body.regions[2].specials.push(event(None));
         let finder = moo3_core::EmpireId(2);
-        let mut found: Vec<_> = discover(&mut p, finder)
+        let mut found: Vec<_> = discover(&mut p, finder, moo3_core::StarId(0))
             .into_iter()
             .map(|f| (finder, f))
             .collect();
@@ -1581,6 +1710,8 @@ mod tests {
             &mut [],
             &mut events,
             &table,
+            &mut [],
+            None,
             &mut GameRng::new(1),
         );
         let effects: Vec<_> = events.active.iter().map(|e| &e.effect).collect();
@@ -1595,6 +1726,56 @@ mod tests {
             .active
             .iter()
             .all(|e| e.empire == finder && e.turns == 1 && e.row == crate::events::SPECIAL));
+    }
+
+    #[test]
+    fn a_splinter_colony_settles_its_finder_or_natives() {
+        let finder = moo3_core::EmpireId(3);
+        let colony = |regions: usize, max_pop: i64, field_48: i64| {
+            let mut p = planet(regions);
+            let mut s = with_extra(
+                Class::SplinterColony,
+                Extra::Splinter {
+                    max_pop: Fixed::from_int(max_pop),
+                    field_48,
+                },
+                "",
+            );
+            s.name = Tag::new("spSplnt");
+            p.specials.push(s);
+            p
+        };
+        let max_pop = |p: &Planet| match p.specials[0].extra {
+            Extra::Splinter { max_pop, .. } => max_pop,
+            _ => Fixed::ZERO,
+        };
+        let none = |_: i64| 7u8;
+        // A finder who can live here takes the planet: region 5 % 3.
+        let mut p = colony(3, 2, 5);
+        splinter(&mut p, 0, finder, 3, &none);
+        assert_eq!(p.owner, Some(finder));
+        assert_eq!(p.body.regions[2].population, Fixed::from_int(2));
+        assert_eq!(max_pop(&p), Fixed::ZERO);
+        assert_eq!(p.specials[0].name, Tag::new("spSplnt"));
+        // Another empire's planet keeps its people.
+        let mut p = colony(3, 2, 5);
+        p.owner = Some(moo3_core::EmpireId(1));
+        splinter(&mut p, 0, finder, 3, &none);
+        assert_eq!(p.owner, Some(moo3_core::EmpireId(1)));
+        assert_eq!(p.body.regions[2].population, Fixed::ZERO);
+        // Natives who like it better: 3 x 2 / 3 regions each.
+        let natives = |s: i64| if s == 12 || s == 13 { 1 } else { 5 };
+        let mut p = colony(5, 3, 0);
+        splinter(&mut p, 0, finder, 3, &natives);
+        assert_eq!(p.owner, None);
+        assert_eq!(max_pop(&p), Fixed::from_int(2));
+        assert_eq!(p.specials[0].name, Tag::new("spMagnt"));
+        assert_eq!(p.specials[0].description, Tag::new("spMagntD"));
+        // Nobody: it loses its name.
+        let mut p = colony(3, 2, 0);
+        splinter(&mut p, 0, finder, 4, &|_| 4);
+        assert_eq!((p.owner, p.specials[0].name), (None, Tag([0; 8])));
+        assert_eq!(max_pop(&p), Fixed::from_int(2));
     }
 
     #[test]
