@@ -38,4 +38,5 @@
 - 7.5 stage 5b done: `moo3_sim::original::empires` (header race tags via `RaceRules::choice_for`, MASTERSV for humans). Next: 5c, ships (designs from the players section, ships and task forces in sectors, positions).
 - 7.5 stage 5c done: `original::fleets` (save designs parse as `.shp`; ships are slots in system lists, empire `+0x2a0` and flotilla rings). 
 - 7.5 stage 5d done: `original::research` (tags match on their first 8 characters, `original::names`).
-- 7.5 stage 5e done: `GameState::from_original(data, file, config)`; test `a_save_plays_on`. Known gap: colonies' own figures (GALAXYSV planet colony record) are not read, so treasuries grow ~125/turn vs ~30 in the original. Next: 5f colonies, then stage 6 (LOAD GAME in the client).
+- 7.5 stage 5e done: `GameState::from_original(data, file, config)`; test `a_save_plays_on`.
+- 7.5 stage 5f done: colonies (`original::colony`: tax, balance, shares, research points, buildings, ship queue entries). Found: treasuries grow ~130/turn in the port vs ~35 in the original, in new port games too: an economy fidelity gap. AutoSave_00006..10 are consecutive turns of one game, good for a turn-by-turn comparison. Next: stage 6 (LOAD GAME in the client opens a .gam).

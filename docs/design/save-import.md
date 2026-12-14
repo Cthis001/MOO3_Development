@@ -77,11 +77,17 @@ kind of object in a new save gets that object added.
      1), the senate's seats, which empires have met, and a seed made
      from the save's three random seeds. Two builds of a save hash the
      same, and turns run.
-   * **5f, colonies.** Each colony's own figures (its tax rate, spending
-     and build queues) are not read yet, so a loaded economy runs
-     richer than the original's: in the samples a treasury grows about
-     125 AU a turn where the original's grows about 30. Treaties,
-     attitudes, leaders and spies follow.
+   * **5f, colonies** (done). Each colony's tax rate, money, spending
+     shares, research points bought, buildings and its three queues'
+     ship entries (other entries are left out until their ids are
+     mapped). Treaties, attitudes, leaders and spies are still to come.
+
+   A loaded economy grows faster than the original's: from the turn 1
+   sample the treasuries grow about 130 AU a turn where the original's
+   grow about 35. A new game of the port grows as fast, so the gap is
+   in the port's economy, not the import. The autosaves 6 to 10 are
+   one game's turns in a row, so a loaded autosave's next turn can be
+   compared with the next autosave to find it.
 
    Saves in the port are replays: the start and each turn's orders. A
    game loaded from the original has no such start. Building the state
