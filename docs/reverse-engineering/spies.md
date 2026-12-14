@@ -175,9 +175,77 @@ mission (37) start their own chains. A spy lost partway through a chain
 still has its later steps rolled (the original writes to the freed
 record); the port rolls them too, so the dice stay in step.
 
+## Pass 135: missions (`0x6cc5e0`)
+
+A spy whose mission roll succeeds (phase 5, `0x6cd5f0`) hands the dice's
+two outcomes to `0x6cc5e0`: how open the target is to black and to blue
+operations, as columns of `ActivityOpportunityMods` (Normal 1,
+Restricted 0.4, Very Restricted 0.7, Nil 0).
+
+**The table** (`SpyMissions.txt`, loaded by `0x6ced70` into the mission
+table at `[0x9d8d94]+0x74`): `ActivityOpportunityMods` must have exactly
+four columns, then each `BluntInstruments` row (`0x38` bytes): the
+mission's tag (`+0`), circle (`+8`; Military 1, Political 2, Economic 3,
+Social 4, Diplomatic 5, Science 6), type (`+0xc`; Black 0, Blue 1),
+lottery balls (`+0x10`), cover-up rating and scandal factor (`+0x14`,
+`+0x18`), dagger usage (`+0x1c`), the reports to the spy's owner and to
+the target (`+0x20`, `+0x24`), the event class (`+0x2c`), the turns
+(`+0x30`, a byte) and the text the effect reads (`+0x34`).
+
+**The draw** (`0x6cfc70`): every row of the spy's circle goes in a
+lottery (the generic weighted list with the `"0.2"` threshold, as for
+skills) with its balls times the black or blue openness, rounded down. A
+drawn row of class `NA` (none in the shipped table) is no mission.
+
+**The effect** is a random event's, made by the row's class
+(`0x67eac0`; an unknown class does nothing more): it takes the target
+(slot 6; for planet modifiers one of the target's planets, a roll), then
+reads the row's text (slot 7) as changed by `0x6cea80`: for `SPYMIS26`
+(StealTech) the thief's empire number, otherwise by dagger usage
+(`0x6ce9d0`) the text as it is (0), the number times the spy's dagger
+(1), or times a roll of one to the dagger (2). The row's target report
+becomes the effect's report; the effect takes a turn with the first-turn
+flag (slot 4, which posts that report as a random event does), applies
+its modifiers (slot 5) and is deleted.
+
+**Reports**: the owner gets the row's source report naming the target
+empire (`0x6ccf70`), except StealTech, whose report waits for the
+stolen technology (globals `0x9c6060`/`0x9c6064`, set by the
+technology-transfer effect) and names it and the empire. The original
+posts only to the local player; the port posts to the owner.
+
+**Lasting missions**: a row of more than one turn adds an entry
+(`0x6cfe60`, `0x20` bytes by `0x6cdeb0`: turns less one, the row, the
+spy's dagger, owner and target) in the first empty place of the table's
+list (`+0x3c`). At the start of the spy step (`0x4d21f0` calls
+`0x6cecf0` before the five phases) each entry with turns left loses one
+and strikes again (`0x6cdf00`, the same effect with the stored dagger
+and a new target roll, reporting to the target again); one with none
+left is deleted and empty places at the end are dropped.
+
+**Modifiers never count.** Empire and planet modifiers go on the target's
+lists (political unit slot 50), which the ageing step empties (empire
+slot 49) and refills from events, laws and specials before the economy
+reads them; nothing between the spy step and ageing reads them. So
+`ProductionSabotage`, `CivilTrade`, `CitizenFear` and `RepairFacilities`
+only post their reports (see `docs/original-bugs.md`).
+
+**In the port** (`moo3_sim::spies`): `rules::spies` reads the table
+(`SpyRules::activity`, `missions`); `draw`, `with_dagger`, `Strike` and
+`lasting_turn`; the phases return `Outcome`s (sabotage, reports) that the
+state carries out in order. Research sabotage (`EvResSab`) picks among
+the target's projects within reach with an allowance of one and raises
+the pick's cost by half, as the random event does.
+
+Then, after the reports, the owner's scandal office takes the
+mission's cover-up rating and scandal factor (`[empire slot 175]` slots
+57 to 63), not ported yet.
+
 ### Not ported yet
 
-What missions do (`SpyMissions`, `0x6cc5e0`), scandals and their
+The effects that reach ships, ground units, buildings and technologies
+(`EvShRDly`, `EvGrRDly`, `EvShADes`, `EvBldDes`, `EvTechXf`; they draw,
+roll and report to the owner but do nothing else yet), scandals and their
 attribution, disinformation, moles and spy rings, operation points and
 the office's spending rows, the leaders' spy skills, the empire cost
 factor, war and peace releasing prisoners (slots 64, 65, 68), and the AI's

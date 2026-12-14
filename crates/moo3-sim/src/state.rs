@@ -1912,13 +1912,57 @@ impl GameState {
             return;
         };
         let empires = spy_empires(&rules, &self.empires);
+        let planets = self.planet_lists();
+        let all = &self.empires;
+        let reach = |id: EmpireId| {
+            all.iter().find(|e| e.id == id).map_or_else(Vec::new, |e| {
+                crate::projects::within_reach(&rules.research, &e.tech, 1)
+            })
+        };
         let world = crate::spies::World {
             rules: &rules.spies,
             empires: &empires,
+            planets: &planets,
+            reach: Some(&reach),
         };
         let mut rng = GameRng::stream(self.seed, &[self.turn_key(), streams::SPIES, 1]);
+        // The missions still acting strike first (`0x6cecf0`).
+        let mut out = crate::spies::lasting_turn(&world, &mut self.spies, &mut rng);
         for phase in 1..=5 {
-            crate::spies::phase(&world, &mut self.spies, phase, &mut rng);
+            out.extend(crate::spies::phase(
+                &world,
+                &mut self.spies,
+                phase,
+                &mut rng,
+            ));
+        }
+        self.spy_outcomes(&rules, out);
+    }
+
+    /// What the spies' missions did, in order.
+    fn spy_outcomes(&mut self, rules: &RaceRules, out: Vec<crate::spies::Outcome>) {
+        for o in out {
+            match o {
+                crate::spies::Outcome::Sabotage {
+                    empire,
+                    app,
+                    sitrep,
+                } => {
+                    if let Some(e) = self.empire_mut(empire) {
+                        crate::projects::sabotage(&mut e.tech, app);
+                    }
+                    if !sitrep.is_empty() {
+                        let mut r = crate::reports::Report::new(empire, sitrep.as_str());
+                        r.value1 = rules
+                            .research
+                            .applications
+                            .get(app)
+                            .map(|a| crate::reports::Value::Tech(a.id.clone()));
+                        self.reports.push(r);
+                    }
+                }
+                crate::spies::Outcome::Report(r) => self.reports.push(r),
+            }
         }
     }
 
@@ -1939,6 +1983,8 @@ impl GameState {
         let world = crate::spies::World {
             rules: &rules.spies,
             empires: &empires,
+            planets: &[],
+            reach: None,
         };
         let mut rng = GameRng::stream(seed, &[u64::from(turn) + 1, streams::SPIES, 2]);
         for e in empires.iter().filter(|e| e.alive) {
