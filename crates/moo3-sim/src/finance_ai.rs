@@ -9,10 +9,9 @@
 //! port's ministries make none, and with none every band is open), the
 //! computer's debt step (it cuts items 8, 9 and 5 when the treasury is
 //! heading for ruin; the port has no maintenance or robots, items 9 and
-//! 5) and the computer's extra spy money (item 8, from its intelligence
-//! office's targets).
+//! 5).
 
-use moo3_core::{EmpireId, Fixed};
+use moo3_core::{EmpireId, Fixed, GameRng};
 
 use crate::command::Command;
 use crate::state::GameState;
@@ -71,6 +70,46 @@ pub struct Input {
     /// What buying out the planets' unrest costs, for those at 50 or more,
     /// at 20 or more, and the rest (`0x679950`).
     pub unrest: [i64; 3],
+    /// What a computer empire's spy money reads.
+    pub spies: Spies,
+}
+
+/// What the computer's spy money (`0x61e6d0`, after the military's floor)
+/// reads of its intelligence office.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Spies {
+    /// The riskiest other empire, 0 to 3 (office slot 26, `+0x6c`).
+    pub risk: i64,
+    /// Places in the spy list, empty ones too (office slot 15, `+0xf0`).
+    pub places: i64,
+    /// Empires in contact (`0x5b3660`).
+    pub contacts: i64,
+    /// The New Orions, whose want grows with the game's turn.
+    pub new_orions: bool,
+    /// The game's turn counter (1 on the first turn).
+    pub turn: i64,
+    /// Places free in the training line (`0x6cdd10`): empty ones plus
+    /// the room it has left.
+    pub free: i64,
+    /// The dearest and cheapest spy to train, with `SpyCost`, at least 1
+    /// (`0x6cd8e0`, `0x6cd9b0`).
+    pub most_cost: i64,
+    pub least_cost: i64,
+}
+
+/// How many more spies a computer empire wants: two for each level of
+/// risk above none, for each empire in contact (the New Orions want no
+/// more than their turn over 47, at most 5), as many again (at least 5)
+/// when it wants any, less the places it has. (The original adds one more when
+/// empire `+0x350` or `+0x354` is set, which nothing in the port sets.)
+fn spies_wanted(s: &Spies) -> i64 {
+    let mut want = (s.risk + 1) * 2;
+    if s.new_orions {
+        want = want.min((s.turn / 47).min(5));
+    }
+    let total = want * s.contacts;
+    let extra = if total > 0 { total.max(5) } else { 0 };
+    (total + extra - s.places).max(0)
 }
 
 /// How much the empire means to spend (`0x61e6d0`, the start): by policy,
@@ -115,8 +154,9 @@ fn military(i: &Input, t: i64) -> (i64, i64, i64) {
     ((floor - m).max(0), (cap - m).max(0), cap)
 }
 
-/// The ten items the adviser sets.
-pub fn plan(i: &Input) -> [i64; ITEMS] {
+/// The ten items the adviser sets. A computer empire that wants spies
+/// draws its spy money from `rng` (the AI stream).
+pub fn plan(i: &Input, rng: &mut GameRng) -> [i64; ITEMS] {
     let avail = i.available.clamp(0, i64::from(i32::MAX));
     let mut t = target(i.policy, i.income, i.treasury);
     if t > avail {
@@ -142,6 +182,26 @@ pub fn plan(i: &Input) -> [i64; ITEMS] {
     let mut left = t - sum;
     if left <= 0 {
         return items;
+    }
+    if i.computer {
+        let n = spies_wanted(&i.spies);
+        if n > 0 {
+            // A twentieth of what is left for each level of risk above
+            // none, and one time in ten half of it too, up to what the
+            // spies wanted (or the free places in training) cost.
+            let lucky = rng.range_i64(1, 11) == 1;
+            let s = &i.spies;
+            let mut money = (s.risk + 1) * left / 20 + if lucky { left / 2 } else { 0 };
+            money = money.min(n.max(s.free) * s.most_cost);
+            if money >= s.least_cost {
+                items[INTELLIGENCE] += money;
+                sum += money;
+                left = t - sum;
+                if left <= 0 {
+                    return items;
+                }
+            }
+        }
     }
     let [high, medium, low] = i.unrest;
     let unrest_caps = [high, high + medium, high + medium + low];
@@ -198,6 +258,47 @@ pub fn share_for(amount: i64, available: i64) -> u16 {
         i += 1;
     }
     s.clamp(0, 1000) as u16
+}
+
+/// What the spy money reads of `empire`'s office.
+fn spies(state: &GameState, empire: EmpireId) -> Spies {
+    let Some(rules) = state.races.as_ref() else {
+        return Spies::default();
+    };
+    let r = &rules.spies;
+    let mods = state.empire_modifiers(empire);
+    let mul = mods.mul(crate::modifiers::Tag::new("SpyCost"));
+    let cost = |c: i64| (Fixed::from_int(c) * mul).trunc().max(1);
+    let office = state.spies.office(empire);
+    let risk = office.map_or(0, |o| {
+        o.risk
+            .iter()
+            .enumerate()
+            .filter(|&(k, _)| k != empire.0 as usize)
+            .map(|(_, &v)| v)
+            .fold(0, i64::max)
+    });
+    let free = office.map_or(0, |o| {
+        let room =
+            (r.max_training + mods.add(crate::modifiers::Tag::new("SpyTotal")).trunc()) as u8;
+        let empty = o.queue.iter().filter(|q| q.is_none()).count() as i64;
+        (empty + i64::from(room) - o.queue.len() as i64).max(0)
+    });
+    Spies {
+        risk,
+        places: office.map_or(0, |o| o.spies.len() as i64),
+        contacts: state
+            .diplomacy
+            .relations
+            .iter()
+            .filter(|rel| rel.other(empire).is_some() && rel.contact > 0)
+            .count() as i64,
+        new_orions: empire == crate::empire::NEW_ORIONS,
+        turn: i64::from(state.turn) + 1,
+        free,
+        most_cost: cost(r.most_cost),
+        least_cost: cost(r.least_cost),
+    }
 }
 
 /// What the adviser reads for `empire`, or `None` without rules.
@@ -272,13 +373,23 @@ pub fn input(state: &GameState, empire: EmpireId, computer: bool) -> Option<Inpu
         military_cap: mb.mil_spending_cap[f].trunc(),
         research_room: capacity - bought,
         unrest: crate::budget::unrest_costs(&unrest),
+        spies: if computer {
+            spies(state, empire)
+        } else {
+            Spies::default()
+        },
     })
 }
 
 /// The adviser's orders for `empire` (`0x61e5a0`): the intelligence
 /// budget (item 8; the port keeps no other of items 4 to 9), then each
 /// slider's share of what is then available.
-pub fn orders(state: &GameState, empire: EmpireId, computer: bool) -> Vec<Command> {
+pub fn orders(
+    state: &GameState,
+    empire: EmpireId,
+    computer: bool,
+    rng: &mut GameRng,
+) -> Vec<Command> {
     let Some(i) = input(state, empire, computer) else {
         return Vec::new();
     };
@@ -310,7 +421,7 @@ pub fn orders(state: &GameState, empire: EmpireId, computer: bool) -> Vec<Comman
         }
         return out;
     }
-    let items = plan(&i);
+    let items = plan(&i, rng);
     let amount = |k: usize| u32::try_from(items[k].max(0)).unwrap_or(u32::MAX);
     let mut out = vec![
         Command::IntelligenceBudget {
@@ -378,7 +489,7 @@ mod tests {
         // Target 180. The military starts at its floor (18) and stops at
         // its cap (73); research stops at its room (20) for two rounds;
         // grants take 30% of what is left each round. 12 is left over.
-        let items = plan(&i);
+        let items = plan(&i, &mut GameRng::new(1));
         assert_eq!(items[..4], [68, 73, 27, 0]);
         assert_eq!(items[4..], [0; 6]);
     }
@@ -396,20 +507,81 @@ mod tests {
         };
         // Target 1000; 10% of it a round, capped by round: the worst
         // planets (40), then the next (140).
-        let items = plan(&i);
+        let items = plan(&i, &mut GameRng::new(1));
         assert_eq!(items[3], 140);
         // The original's quirk: round 1 caps the item at what the worse
         // planets cost less what it already has. With 5 bought and 5 to
         // buy, that is 0, below what it has, so the unsigned step takes
         // all that is left (492).
         i.unrest = [5, 0, 0];
-        assert_eq!(plan(&i)[3], 492);
+        assert_eq!(plan(&i, &mut GameRng::new(1))[3], 492);
         // Under 10 is dropped.
         i.income = 30;
         i.treasury = 30;
         i.available = 30;
         i.unrest = [0, 0, 9];
-        assert_eq!(plan(&i)[3], 0);
+        assert_eq!(plan(&i, &mut GameRng::new(1))[3], 0);
+    }
+
+    #[test]
+    fn computers_buy_spies_for_their_contacts() {
+        let s = Spies {
+            risk: 1,
+            places: 3,
+            contacts: 2,
+            turn: 9,
+            free: 2,
+            most_cost: 150,
+            least_cost: 100,
+            ..Spies::default()
+        };
+        // Four for each of two contacts, at least 5 more (8 more), less
+        // the 3 places: 13.
+        assert_eq!(spies_wanted(&s), 13);
+        // The New Orions want at most their turn over 47.
+        let n = Spies {
+            new_orions: true,
+            ..s.clone()
+        };
+        assert_eq!(spies_wanted(&n), 0);
+        // Turn 100: two each, 4, then 5 more, less 3.
+        assert_eq!(spies_wanted(&Spies { turn: 100, ..n }), 6);
+        let i = Input {
+            computer: true,
+            available: 3000,
+            treasury: 1000,
+            income: 1000,
+            policy: 1,
+            spies: s,
+            ..Input::default()
+        };
+        // Target 1000, nothing spent: two twentieths of it (100), plus
+        // half of it one time in ten.
+        let mut seen = std::collections::BTreeSet::new();
+        for seed in 0..40 {
+            seen.insert(plan(&i, &mut GameRng::new(seed))[INTELLIGENCE]);
+        }
+        assert_eq!(seen, [100, 600].into_iter().collect());
+        // Under the cheapest spy, nothing.
+        let poor = Input {
+            spies: Spies {
+                least_cost: 101,
+                ..i.spies.clone()
+            },
+            ..i.clone()
+        };
+        assert_eq!(plan(&poor, &mut GameRng::new(2))[INTELLIGENCE] % 600, 0);
+        // A person draws nothing and buys no spies.
+        let person = Input {
+            computer: false,
+            ..i
+        };
+        let mut rng = GameRng::new(3);
+        assert_eq!(plan(&person, &mut rng)[INTELLIGENCE], 0);
+        assert_eq!(
+            rng.range_i64(0, 1 << 30),
+            GameRng::new(3).range_i64(0, 1 << 30)
+        );
     }
 
     #[test]

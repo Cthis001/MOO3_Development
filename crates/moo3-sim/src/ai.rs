@@ -26,7 +26,7 @@ pub fn orders(state: &GameState, empire: EmpireId) -> Vec<Command> {
     out.extend(crate::military_ai::oppression(state, empire));
     out.extend(crate::military_ai::war_footing(state, empire));
     // The finance adviser follows (`0x61e6d0`).
-    out.extend(crate::finance_ai::orders(state, empire, true));
+    out.extend(crate::finance_ai::orders(state, empire, true, &mut rng));
     settle(state, empire, &mut rng, &mut out);
     scout(state, empire, &mut rng, &mut out);
     ships(state, empire, &mut rng, &mut out);
@@ -74,7 +74,7 @@ pub fn advisers(state: &GameState, empire: EmpireId) -> Vec<Command> {
     let mut rng = state.rng(crate::state::streams::AI, u64::from(empire.0));
     research(state, empire, state.turn == 0, &mut rng, &mut out);
     planets(state, empire, &mut rng, &mut out);
-    out.extend(crate::finance_ai::orders(state, empire, false));
+    out.extend(crate::finance_ai::orders(state, empire, false, &mut rng));
     ships(state, empire, &mut rng, &mut out);
     out
 }

@@ -359,5 +359,19 @@ owner but do nothing else yet: the delay box, sectors' ships and
 buildings by class are needed), disinformation, moles and spy rings, operation points and
 the office's spending rows, the leaders' spy skills, the empire cost
 factor, war and peace releasing prisoners (slots 64, 65, 68), the leaders
-in the office's and the ministries' jobs, the press freedom order, and
-the AI's use of spies.
+in the office's and the ministries' jobs, and the press freedom order.
+
+### The AI's spies (pass 138)
+
+Computer empires never send spies out. The orders to insert, extract
+and retire (`0x1d`, `0x1c`, `0x1e`) are made only by office slot 32
+(`0x68a100`, the screen's insert) and slot 36 (`0x68d5d0`, which sends
+the screen's pending commands at spy `+0x68`), and no AI function calls
+either; spy `+0x78` is set to 1 only by the order handler
+(`0x689d60`). The office's own settings (orders 9 to 13: the spending
+rows, `+0x50`, the items at `+0x20`, `+0x58` and the per-empire risks
+at `+0x6c`) are sent only from the screens (tEmpire slots 158, 161 to
+163) and `0x5ad010`. So a computer empire's spies only train and wait
+at home, where they defend. What it does is set the intelligence
+budget: the finance adviser's spy money (`ai.md`, "Spy money"), now
+ported.
