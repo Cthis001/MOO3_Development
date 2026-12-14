@@ -6,7 +6,7 @@
 //! names and classes, the lanes, off-road links and wormholes, and each
 //! star's planets and moons with their regions. [`empires`] adds the
 //! empires and what they hold, [`fleets`] their designs, ships and
-//! task forces.
+//! task forces, and [`research`] each empire's research.
 
 use moo3_core::{EmpireId, Fixed, ShipId, StarId, TaskForceId, Vec2};
 use moo3_data::gam::galaxy as gam;
@@ -523,6 +523,114 @@ fn task_force(
             against: of_slot(against),
         }),
     }
+}
+
+/// Whether a tag in a save names the rule with id `id`: tags keep the
+/// first eight characters (`PolyBldMt` is saved as `PolyBldM`),
+/// right-aligned.
+pub fn names(saved: &str, id: &str) -> bool {
+    let short: String = id.chars().take(8).collect();
+    saved.trim_start() == short
+}
+
+/// The research of the empire in `slot` (`TECHNOSV`), by the port's
+/// rules:
+///
+/// * each school's lock, slider and points a turn (`+0x08`, `+0x09`,
+///   `+0x0c`) and each field's level, highest level, points needed and
+///   so far, slider and points a turn (`+0x10` to `+0x20`), with its
+///   lock at `+0x08`, matched by id (a field the save lacks, as the
+///   Antaran one is until an empire has it, keeps its start);
+/// * each technology's place in the tree (the slot's bit of application
+///   `+0x1e8`) and first field level (the slot's own requirement list),
+///   matched by its tag ([`names`]);
+/// * each project (`tApplicationResearchProgress`, `0x617f90`): its
+///   state (`+0x58`), cost, share, full rate, funding, rate, points,
+///   overrun points, overruns and overrun roll (`+0x08` to `+0x28`),
+///   turns (`+0x3c`) and discovery flag (`+0x40`).
+///
+/// What the known technologies give is worked out again in the save's
+/// project order. The list of ship part kinds learned since the AI last
+/// redesigned starts empty.
+pub fn research(
+    tech: &moo3_data::gam::technology::Technology,
+    slot: u8,
+    rules: &crate::research::ResearchRules,
+) -> crate::research::Research {
+    use crate::projects::{App, Project};
+    let mut r = crate::research::Research::new(rules);
+    let Some(own) = tech.research.get(usize::from(slot)) else {
+        return r;
+    };
+    for (school, rule) in r.schools.iter_mut().zip(&rules.schools) {
+        if let Some(a) = own.areas.iter().find(|a| names(&a.tag, &rule.id)) {
+            school.locked = a.field_08 != 0;
+            school.slider = a.field_09;
+            school.allocation = i64::from(a.field_0c);
+        }
+    }
+    for (field, rule) in r.fields.iter_mut().zip(&rules.fields) {
+        if let Some(f) = own.fields.iter().find(|f| names(&f.tag, &rule.id)) {
+            field.locked = f.field_08 != 0;
+            field.level = f.level;
+            field.highest = f.field_11;
+            field.cost = i64::from(f.points);
+            field.points = i64::from(f.field_18);
+            field.slider = f.field_1c;
+            field.allocation = i64::from(f.field_20);
+        }
+    }
+    let bit = 1u32.checked_shl(u32::from(slot)).unwrap_or(0);
+    r.apps = rules
+        .applications
+        .iter()
+        .map(|rule| {
+            let saved = tech
+                .applications
+                .iter()
+                .find(|a| a.tags[0].trim() == rule.id);
+            App {
+                in_tree: saved.map_or(rule.keep, |a| a.field_1e8 & bit != 0),
+                first_level: saved
+                    .and_then(|a| a.by_empire.get(usize::from(slot)))
+                    .and_then(|l| l.first())
+                    .map_or(rule.requires.first().map_or(0, |q| q.level), |q| q.1),
+                project: None,
+            }
+        })
+        .collect();
+    for p in own.progress.iter().filter(|p| p.field_04 == slot) {
+        let Some(i) = rules
+            .applications
+            .iter()
+            .position(|a| names(&p.application, &a.id))
+        else {
+            continue;
+        };
+        let n = p.numbers.map(i64::from);
+        let project = Project {
+            state: u8::try_from(p.field_58).unwrap_or(0),
+            cost: n[0],
+            percent: n[1],
+            full_rate: n[2],
+            funding: u8::try_from(n[3]).unwrap_or(0),
+            rate: n[4],
+            points: n[5],
+            overrun_total: n[6],
+            overruns: p.numbers[7],
+            overrun_roll: n[8],
+            turns: p.field_3c,
+            discovered: p.field_40 != 0,
+        };
+        if let Some(app) = r.apps.get_mut(i) {
+            app.project = Some(project);
+        }
+        if project.state == crate::projects::state::COMPLETE {
+            crate::projects::learn(rules, &mut r, i);
+        }
+    }
+    r.refits.clear();
+    r
 }
 
 /// The New Orions' star: the first system of the empire in slot 0.
