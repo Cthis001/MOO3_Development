@@ -717,10 +717,17 @@ impl GameState {
         // Each empire's own modifier list empties first (slot 49,
         // `0x6781f0`), taking what specials found last turn gave.
         for e in &mut self.empires {
-            e.discover_effects.clear();
+            e.own_effects.clear();
         }
         // Random events come before the empires' turns (`0x6baba0`).
         self.random_events();
+        // Then the galaxy's modifier lists are rebuilt (`0x4ac140`): found
+        // ruins feed their finders.
+        for (id, entry) in crate::specials::ruin_effects(&self.galaxy.systems) {
+            if let Some(e) = self.empires.iter_mut().find(|e| e.id == id) {
+                e.own_effects.push(entry);
+            }
+        }
         self.expeditions();
         // Task forces marked by order 79 are disbanded (the sectors'
         // turns, `0x6c34a0`, `0x49c460`): their ships go back to the
@@ -908,7 +915,10 @@ impl GameState {
                     &i.research_tiers,
                     e.budget_items[crate::empire::ADDITIONAL_RESEARCH],
                 );
-                e.research = (i.research + extra).max(0);
+                // Plus the `AddReseE` adds on the empire's lists, truncated
+                // (found ruins), at least 0.
+                let ruins = mods.add(crate::modifiers::Tag::new("AddReseE")).trunc();
+                e.research = (i.research + extra + ruins).max(0);
                 // The turn's points flow into the fields along the split
                 // made when orders were applied (`0x55cf00`): the AI's
                 // research ministry splits last turn's points with its new
@@ -966,8 +976,9 @@ impl GameState {
             }
         }
         // After the treasury, every star's turn (`0x403a10`): its planets'
-        // ownership check (a planet in revolt breaks away), then task
-        // forces explore the systems they are in.
+        // specials count down, their ownership check (a planet in revolt
+        // breaks away), then task forces explore the systems they are in.
+        crate::specials::end_of_turn(&mut self.galaxy.systems);
         self.revolts();
         self.fog
             .explore_with_task_forces(&mut self.galaxy, &self.fleets);

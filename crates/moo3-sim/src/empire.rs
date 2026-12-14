@@ -222,10 +222,11 @@ pub struct Empire {
     /// What random events do to it this turn (not hashed, the events
     /// are).
     pub event_effects: Vec<crate::modifiers::Entry>,
-    /// What finding planet specials gave it (`DiscoverEffect`, special
-    /// slot 24, `0x6c4530`): its own modifier list (`+0x50`), emptied
-    /// when aging starts (slot 49, `0x6781f0`).
-    pub discover_effects: Vec<crate::modifiers::Entry>,
+    /// Its own modifier list (`+0x50`), emptied when aging starts (slot
+    /// 49, `0x6781f0`): what finding planet specials gave it
+    /// (`DiscoverEffect`, special slot 24, `0x6c4530`) and what the ruins
+    /// it found give each turn ([`crate::specials::ruin_effects`]).
+    pub own_effects: Vec<crate::modifiers::Entry>,
     /// The ruler (empire job of kind `0x2c`, empire `+0x20`).
     pub ruler: Option<crate::leaders::Ruler>,
     /// The plain leader in the empire's job of kind `0x2b` (`+0x238`).
@@ -377,7 +378,7 @@ impl Empire {
             law_effects: Vec::new(),
             government_effects: Vec::new(),
             event_effects: Vec::new(),
-            discover_effects: Vec::new(),
+            own_effects: Vec::new(),
             labourers: Vec::new(),
             ruler: None,
             deputy: None,
@@ -393,7 +394,7 @@ impl Empire {
         v.extend_from_slice(&self.law_effects);
         v.extend_from_slice(&self.government_effects);
         v.extend_from_slice(&self.event_effects);
-        v.extend_from_slice(&self.discover_effects);
+        v.extend_from_slice(&self.own_effects);
         v
     }
 }
@@ -480,8 +481,8 @@ impl StableHash for Empire {
             }
         }
         crate::labour::hash(h, &self.labourers);
-        h.u64(self.discover_effects.len() as u64);
-        for e in &self.discover_effects {
+        h.u64(self.own_effects.len() as u64);
+        for e in &self.own_effects {
             h.value(e);
         }
     }

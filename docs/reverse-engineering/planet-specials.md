@@ -6,7 +6,8 @@ rest: the specials galaxy creation scatters over the planets, from
 wormholes, nebulae) are in [galaxy-generation.md](galaxy-generation.md).
 
 This note covers how they are read, placed, found, and how their
-effects reach the planet, and how they are removed. Ruins, caches, and the Antaran X and Guardian specials are still to
+effects reach the planet, how they are removed, and how mines, caches
+and ruins run out. Event specials, splinter colonies, FLU generators, and the Antaran X and Guardian specials are still to
 come.
 
 ## Reading the tables (`0x6c7060`)
@@ -136,9 +137,9 @@ empire.
 
 Some tags have no reader on those lists:
 
-* `AddReseE` (random research, ruins) is read only from the empire's
-  own list (empire slot 77, `0x673a20`, and slot 208), so a special's
-  research never arrives. Its `DiscoverEffect` is another matter (part 3).
+* `AddReseE` (random research) is read only from the empire's lists
+  (empire slot 77, `0x673a20`, and slot 208), so the region's copy never
+  arrives. Ruins send theirs to the empire (below).
 * `TFormVal` (ancient battle damage) is read by nothing.
 * `Fortify` (caverns) is a ground combat value, and `mMaintAU` a
   maintenance cost the port does not compute yet; `AddReseP` (a cache)
@@ -207,6 +208,52 @@ the special that moves up is skipped and the last one is seen twice.
 With at most two planetary specials, as the galaxy maker places, this
 comes out the same as visiting each once, which the port does.
 
+## Running out and ruins
+
+Each class overrides a few slots (12 to 15 copy and save it):
+
+| Class | Slots |
+|---|---|
+| `tSpecDeplete` | 17 (`0x6c5060`) |
+| `tSpecPortDeplete` | 17 (`0x6c5170`) |
+| `tSpecRuin` | 2 (`0x6c55b0`), 3 (empty), 8 (`0x6c5620`), 9 (empty), 17 (`0x6c55e0`) |
+| `tSpecTerraformRemove` | 18 to 20 (above) |
+| `tSpecEvent` | 2, 3 (`0x6c5cf0`, `0x6c5d60`) |
+| `tSpecSplinterColony` | 2 (empty), 3 (`0x6c57e0`) |
+| `tSpecAntaranX` | 2, 3 (`0x6c5ed0`, `0x6c5f00`) |
+| `tSpecGuardian` | 2, 3 (`0x6c5fe0`, `0x6c6000`), 16 (`0x6c6150`) |
+| `tSpecAbandonedColony`, `tSpecCache` | none |
+
+**At the end of the turn**, each star's slot 62 (`0x6d4bf0`, after the
+treasury) runs planet slot 358 (`0x699150`) on its planets: slot 16 of
+each planet special (only the Guardian's does anything), then region
+slot 78 (`0x6bcc40`), whose slot 79 (`0x6bd490`) runs slot 17 of the
+region's two specials. Slot 358 ends with slot 359, which reaches the
+ownership check (slot 360).
+
+* A **mine or cache** (`tSpecDeplete`, the cache table's rows are this
+  class), once found, counts `Deplete` (`+0x40`) down by 1. At 0 it is
+  marked removed, the planet forgets its name (`0x693ee0`) and its name
+  and description ids become 0.
+* A **spaceport special** (`tSpecPortDeplete`) counts down the same way,
+  found or not, while the region's spaceport slot (region slot 32,
+  `0x6bc950`, slot 2) holds a spaceport (kind 8).
+* A **ruin**, once found, counts `Deplete` (`+0x44`) down; at 0 it is
+  marked removed and keeps its name.
+
+Removed specials go when the planet next works out its clearing costs
+(above), which only an owned planet does.
+
+**Ruins** remember who found them: region slot 2 does the usual and then
+sets `+0x40` to the finder; on a planet itself (slot 3) a ruin is never
+found. Their effects skip the planet and region: slot 8, run when region
+slot 87 rebuilds the region's list, puts a found ruin's `Effect` on the
+finder's own list (empire `+0x50`), and slot 9 does nothing. The lists
+are rebuilt in aging by `0x4ac140` (every system's slot 67), right after
+the random events and after slot 49 empties the empire's list, so the
+ruins' `AddReseE+=5` reaches the research points (empire slot 77) every
+turn until the ruin runs out. That is the one way `AddReseE` counts.
+
 ## In the port
 
 * `moo3_data::rules::specials::planet` reads the tables (`GameRules`
@@ -219,7 +266,7 @@ comes out the same as visiting each once, which the port does.
   import brings in every special a save holds.
 * `fog::raise` finds a planet's specials (`specials::discover`) when the
   view goes up from nothing or to full, and `specials::pay` hands the
-  finders their rewards (`Empire::discover_effects`, emptied when aging
+  finders their rewards (`Empire::own_effects`, emptied when aging
   starts). The `SpecialDiscovered` report is not ported.
 * `homeworld::produce` works out the cost (`specials::elimination_cost`)
   and pays it (`specials::pay_elimination`) from what the spending left
@@ -227,6 +274,10 @@ comes out the same as visiting each once, which the port does.
   military spends nothing in the port), and after terraforming changes
   the climate class rolls `specials::terraform_survival`. The planet's
   name fields are not kept.
+* `specials::end_of_turn` counts mines, spaceports and ruins down before
+  the ownership checks; `specials::ruin_effects` puts found ruins'
+  effects on their finders' own lists (`Empire::own_effects`) after the
+  random events; the research points add the `AddReseE` adds, truncated.
 * `specials::planet_effects` (slot `0x5cc`) joins the planet's
   modifiers wherever the planet's events do, and
   `specials::region_effects` starts each region's list
