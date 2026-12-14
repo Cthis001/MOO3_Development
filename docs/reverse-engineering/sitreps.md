@@ -145,8 +145,9 @@ planet's specials) are dropped. They are not part of the state hash.
   (`0x5befa0`, by senate membership; halved when the two are of one
   species family and race, three quarters when of one family) and hands
   it the victim's artifacts (`0x464fc0`, not the New Orions'). The port
-  runs this for ground conquest only; breaking away (`0x6a2c40` with the
-  new owner) is not wired yet. When an empire dies of anything but
+  runs this for ground conquest and for a planet breaking away to an
+  heir (`0x6a2c40` with the heir; a planet that founds a new empire, or
+  is lost to no one, goes through it with `0xff` and kills no one). When an empire dies of anything but
   resigning (`0x4ae1b0`), every empire in contact with it hears
   `EmpireDied` too, so the conqueror and the others hear it twice, as in
   the original. The slot also keeps the planet's loss reason at
