@@ -56,6 +56,10 @@ pub struct Counts {
     pub fronts: i64,
     /// Ground units its task forces can carry (empire slot `0x78`).
     pub transport_capacity: i64,
+    /// The New Orions: they order no colony ships or transports
+    /// (`0x62ca00` and `0x62cc60` return 0 for them), only warships and
+    /// ground units.
+    pub new_orions: bool,
 }
 
 impl Counts {
@@ -108,7 +112,7 @@ pub fn weights(b: &MilitaryBuild, c: &Counts, level: usize) -> Vec<(Category, i6
     let colony = mission::COLONY as usize;
     let have = c.reserve[colony] + c.queued[colony] + c.deployed[colony];
     let w = hundred(11 - have, b.balance[1]).max(0);
-    if w > 0 {
+    if w > 0 && !c.new_orions {
         out.push((Category::Colony, w));
     }
     // Transports: room for four fifths of the troops.
@@ -121,7 +125,7 @@ pub fn weights(b: &MilitaryBuild, c: &Counts, level: usize) -> Vec<(Category, i6
         u -= 1;
     }
     let w = hundred(u, b.balance[2]);
-    if w > 0 {
+    if w > 0 && !c.new_orions {
         out.push((Category::Transport, w));
     }
     // Warships: the reserve against the deployed ships.

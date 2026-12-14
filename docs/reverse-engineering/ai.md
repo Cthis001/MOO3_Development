@@ -399,6 +399,11 @@ asks for the difference, after a local-defence step (`0x629fd0`, below).
 On turn 1 of a single-player game the capital also gets colony ships
 (design `0x62b400(8, 2)`) until its queue holds two.
 
+The New Orions run this step too (pass 132): only the colony ship and
+transport weights leave them out. In autosaves 6 to 10 their capital's
+ship queue fills with warships (missions 0, 4 and 5, hulls 8 and 9);
+the port had them order nothing.
+
 **The draw** (`0x62a360`). A squared weighted list (floor 0.2 × the
 average, `"0.2"`, `"0"` at `0x92254d`) gets four categories; the drawn
 one is removed (`0x420760(1)`) and the draw repeats when it yields
