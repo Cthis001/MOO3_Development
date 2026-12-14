@@ -611,6 +611,41 @@ fn screen_layouts_read_cleanly() {
     assert!(nodes > 30_000, "{nodes}");
 }
 
+/// `Music.txt` names a track for every playable race and every mood, and
+/// all but one exist (the original's names leave the folder out).
+#[test]
+fn music_table_names_tracks_that_exist() {
+    use moo3_data::music::Mood;
+    let Some(install) = install() else { return };
+    let rules = install.rules().expect("rules");
+    let table = moo3_data::music::table(&rules);
+    let tracks = moo3_data::music::tracks(&install.music_dir()).expect("music");
+    let races = rules.game_rules().expect("game rules").races;
+    let playable: Vec<_> = races.iter().filter(|r| r.ui_species.is_some()).collect();
+    assert!(playable.len() >= 16);
+    let mut missing = std::collections::BTreeSet::new();
+    for r in playable {
+        for mood in [
+            Mood::Buildup,
+            Mood::Conflict,
+            Mood::Defeat,
+            Mood::Victory,
+            Mood::Diplomatic,
+            Mood::Navigation,
+        ] {
+            let name = table
+                .track(mood, r.species, r.race, |_| 1)
+                .unwrap_or_else(|| panic!("{mood:?} for {}", r.name));
+            if moo3_data::music::find(&tracks, &name).is_none() {
+                missing.insert(name);
+            }
+        }
+    }
+    // The one the shipped install lacks: the Humanoid family's victory
+    // (`docs/original-bugs.md`).
+    assert_eq!(missing.into_iter().collect::<Vec<_>>(), ["Victory0_1.aif"]);
+}
+
 /// Every music track parses as AIFF, each race-specific one names a race
 /// `musicInfo.txt` lists, and every `.ifl` animation's frames exist.
 #[test]

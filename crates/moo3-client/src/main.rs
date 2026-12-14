@@ -3471,6 +3471,36 @@ impl App {
         self.refresh();
     }
 
+    /// The music on the map: the player's race's theme for how the
+    /// turn's battles went while their results show (the combat
+    /// scheduler, `0x488530`), then the map music (`0x4ada50` with 5,
+    /// as the game opens and when the results close).
+    fn game_music(&self) {
+        use moo3_data::music::Mood;
+        let Some(a) = &self.audio else {
+            return;
+        };
+        if self.hud.front.is_some() || self.hud.setup.is_some() || !self.hud.main {
+            return;
+        }
+        let Some(me) = self.session.player else {
+            return;
+        };
+        let state = &self.session.state;
+        let Some(e) = state.empire(me) else {
+            return;
+        };
+        let (species, race) = state
+            .races
+            .as_ref()
+            .and_then(|r| r.race_for(me, e.race))
+            .map_or((moo3_sim::empire::ELDER_SPECIES, 0), |i| {
+                (i.race.species, i.race.race)
+            });
+        let mood = main_screen::battle_mood(&self.hud.combat, me).unwrap_or(Mood::Navigation);
+        a.mood(mood, species, race);
+    }
+
     /// Ending a turn reports the time it took (`0x44f920` calls
     /// `0x6b4260`): in a timed game, the segment of the turn's bar, which
     /// moves the debt rate (order 94); untimed, a rate a timed turn moved
@@ -3661,6 +3691,7 @@ impl ApplicationHandler for App {
         }
         self.poll_movie(event_loop);
         self.tick_turn_clock(event_loop);
+        self.game_music();
         // Auto-run ends the computer's turns one after another, a frame
         // between them so the map keeps up.
         if self.net.is_none() && self.hud.front.is_none() && self.session.auto_running() {
