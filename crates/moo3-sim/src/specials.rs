@@ -393,7 +393,7 @@ fn number(items: &[Effect], tag: &str) -> Option<Fixed> {
 
 /// The class's constructor (the factories at `0x92d684`), with what it
 /// reads from `Params`.
-fn construct(class: Class, params: &[Rollable], rng: &mut GameRng) -> Special {
+pub(crate) fn construct(class: Class, params: &[Rollable], rng: &mut GameRng) -> Special {
     let mut s = Special {
         class,
         name: Tag([0; 8]),

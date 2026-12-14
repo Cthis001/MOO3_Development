@@ -8,8 +8,8 @@ wormholes, nebulae) are in [galaxy-generation.md](galaxy-generation.md).
 This note covers how they are read, placed, found, and how their
 effects reach the planet, how they are removed, how mines, caches and
 ruins run out, and what event specials and splinter colonies do when
-found. FLU generators, and the Antaran X and Guardian specials, are
-still to come.
+found. FLU generators feed forced labour. The Antaran X and Guardian
+specials are still to come.
 
 ## Reading the tables (`0x6c7060`)
 
@@ -144,7 +144,9 @@ Some tags have no reader on those lists:
 * `TFormVal` (ancient battle damage) is read by nothing.
 * `Fortify` (caverns) is a ground combat value, and `mMaintAU` a
   maintenance cost the port does not compute yet; `AddReseP` (a cache)
-  is read at `0x64ff56` and `0x66ebc5`, not traced or ported yet.
+  is read by nothing (the code builds `AddReseE` only).
+* FLU generators give their empires' forced labour pools labourers each
+  turn (`0x683560`; see [forced-labour.md](forced-labour.md)).
 
 ## Finding them
 

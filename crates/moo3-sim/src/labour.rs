@@ -89,6 +89,7 @@ pub fn allowed(gov: &moo3_data::rules::GovernmentTables, species: i64, governmen
 /// What the empire's step reads about its owner.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Owner {
+    /// The race within its species (empire `+0x81`).
     pub race: u8,
     pub species: u8,
     /// Setting 3 is 0: see [`allowed`].
@@ -152,8 +153,11 @@ fn expire(
 
 /// `0x683560`: each planet with more than 4 people, with a chance of its
 /// people in percent, gives up to `round(Domestic Aliens) - 1` labourers
-/// of random kinds. (Special sites that make more, `tSpecFLUGen`, are not
-/// ported: regions have no specials yet.)
+/// of random kinds. Then each FLU generator among its regions' specials
+/// (`SpFLUGen`, found or not) gives `Domestic Special` labourers
+/// (truncated) of its race and kind, after a roll below that number that
+/// is not used, unless its race number is the owner's: only the number
+/// within the species is compared (see `docs/original-bugs.md`).
 fn recruit(
     rules: &LabourRules,
     owner: &Owner,
@@ -177,6 +181,32 @@ fn recruit(
                     race: owner.race,
                     species: owner.species,
                 });
+            }
+        }
+        for region in &planet.body.regions {
+            for s in region.specials.iter().take(2) {
+                let crate::specials::Extra::Flu {
+                    species,
+                    race,
+                    value,
+                } = s.extra
+                else {
+                    continue;
+                };
+                if s.class != crate::specials::Class::FluGenerator {
+                    continue;
+                }
+                let n = rules.domestic_special.trunc();
+                let _ = rng.range_i64(0, n);
+                if race as u8 != owner.race {
+                    for _ in 0..n.max(0) {
+                        out.push(Labourer {
+                            kind: value as u8,
+                            race: race as u8,
+                            species: species as u8,
+                        });
+                    }
+                }
             }
         }
     }
@@ -459,6 +489,39 @@ mod tests {
             race: 1,
             species: 2,
         }
+    }
+
+    #[test]
+    fn flu_generators_give_labourers_of_other_races() {
+        use crate::specials::{construct, Class, Extra};
+        let flu = |race: i64| {
+            let mut s = construct(Class::FluGenerator, &[], &mut GameRng::new(1));
+            s.extra = Extra::Flu {
+                species: 9,
+                race,
+                value: 4,
+            };
+            s
+        };
+        let mut r = region([None, None, None], 0);
+        // The owner's race number, whatever the species, gives none.
+        r.specials = vec![flu(1), flu(0)];
+        let mut p = planet(vec![r]);
+        let owner = Owner {
+            race: 1,
+            species: 2,
+            allowed: true,
+            slave_oppression: 0,
+        };
+        let list = vec![(&mut p, Facts::default())];
+        let new = recruit(&rules(), &owner, &list, &mut GameRng::new(5));
+        assert_eq!(new.len(), 9);
+        assert!(new.iter().all(|l| *l
+            == Labourer {
+                kind: 4,
+                race: 0,
+                species: 9
+            }));
     }
 
     #[test]

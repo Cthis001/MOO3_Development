@@ -63,10 +63,17 @@ check (slot 5) and deletes those that fail (counted at `+0x624`).
    than 4, and a roll in `[0, 100)` below the people, it gives
    `rng(0, round(Domestic Aliens))` labourers, so 0 to 2, each of a
    random kind `rng(0, 9)`, with the race and species of the planet's
-   first population entry. Then each region's special sites of type
-   `tSpecFLUGen` give `Domestic Special` labourers (9) of the site's kind,
-   when the site's race is not the empire's. (Regions carry their
-   specials in the port since 5.6, but this part is not ported yet.)
+   first population entry. Then each region's two specials, when their
+   class is `SpFLUGen` (special slot `0x30`), found or not: a roll in
+   `[0, trunc(Domestic Special))` whose answer is dropped, then that many
+   labourers (9) of the special's kind (`+0x48`, slot `0x6c`), species
+   (`+0x40`) and race (`+0x44`), unless the special's race number is the
+   empire's (empire `+0x81`). Only the number within the species is
+   compared, so a Human empire (race 0) gets none from any race-0
+   generator, Bulrathi or Klackon alike (bug 19 in
+   [original-bugs.md](../original-bugs.md)). The port's
+   `labour::recruit` does both; the port's labourers take the owner's
+   race and species, as its planets hold one race.
 2. **Wants** (planet slot `0x4c8`, `0x6a3ab0`). Each planet fills a want
    per kind, organic and robotic:
    * kind 7: half its regions, rounded, less the labourers it has, when

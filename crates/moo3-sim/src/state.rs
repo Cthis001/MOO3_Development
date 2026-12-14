@@ -1791,9 +1791,12 @@ impl GameState {
             }
         }
         for e in empires.iter_mut().filter(|e| e.alive) {
-            let species = rules.race_for(e.id, e.race).map_or(0, |i| i.race.species);
+            let info = rules.race_for(e.id, e.race);
+            let species = info.as_ref().map_or(0, |i| i.race.species);
             let owner = crate::labour::Owner {
-                race: e.race,
+                race: info
+                    .as_ref()
+                    .map_or(0, |i| u8::try_from(i.race.race).unwrap_or(0)),
                 species: u8::try_from(species).unwrap_or(0),
                 allowed: crate::labour::allowed(&rules.government, species, e.government),
                 slave_oppression: e.slave_oppression,
