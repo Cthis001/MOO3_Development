@@ -321,6 +321,7 @@ mod tests {
                 start: Default::default(),
                 race: i,
                 banner: Default::default(),
+                picks: None,
             })
             .collect();
         GameState::with_empires(3, &GalaxyConfig::default(), &setups)

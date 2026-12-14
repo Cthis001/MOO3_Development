@@ -333,10 +333,36 @@ impl GameState {
     /// [`MAX_PLAYERS`] are ignored.
     pub fn with_empires(seed: u64, config: &GalaxyConfig, empires: &[EmpireSetup]) -> Self {
         let first_draw = moo3_core::rng::draws();
+        let setups = &empires[..empires.len().min(MAX_PLAYERS)];
+        // Races changed with CUSTOMIZE go into this game's race rules, for
+        // the players' empires (id 1 on); their Orion Senate pick says
+        // where they start.
+        let mut prefs: Vec<_> = setups.iter().map(|e| e.start).collect();
+        let mut custom_config;
+        let config = match &config.races {
+            Some(races) if setups.iter().any(|s| s.picks.is_some()) => {
+                let mut rules = (**races).clone();
+                for (i, s) in setups.iter().enumerate() {
+                    let Some(picks) = &s.picks else {
+                        continue;
+                    };
+                    if let Ok(c) = rules.customised(s.race, picks) {
+                        prefs[i] = c.start;
+                        rules.custom.push(crate::homeworld::CustomRace {
+                            empire: EmpireId(i as u32 + 1),
+                            race: c.race,
+                            series: c.series,
+                        });
+                    }
+                }
+                custom_config = config.clone();
+                custom_config.races = Some(Arc::new(rules));
+                &custom_config
+            }
+            _ => config,
+        };
         let mut rng = GameRng::stream(seed, &[0, streams::GALAXY]);
         let mut galaxy = Galaxy::generate(config, &mut rng);
-        let setups = &empires[..empires.len().min(MAX_PLAYERS)];
-        let prefs: Vec<_> = setups.iter().map(|e| e.start).collect();
         let mut start_rng = GameRng::stream(seed, &[0, streams::GALAXY, 2]);
         let starts = crate::start::place(&galaxy, &prefs, &config.start, &mut start_rng);
         // Slot 0 first: the New Orions, at Orion.
@@ -346,6 +372,7 @@ impl GameState {
             start: Default::default(),
             race: crate::empire::ELDER_RACE,
             banner: Default::default(),
+            picks: None,
         };
         let all: Vec<(&EmpireSetup, Option<moo3_core::StarId>)> = if setups.is_empty() {
             Vec::new()
@@ -394,7 +421,7 @@ impl GameState {
         }
         if let Some(races) = &config.races {
             for e in &mut empires {
-                if let Some(info) = races.race(e.race) {
+                if let Some(info) = races.race_for(e.id, e.race) {
                     let mut rng =
                         GameRng::stream(seed, &[0, streams::GALAXY, 4, u64::from(e.id.0)]);
                     e.government = crate::government::starting_government(
@@ -422,7 +449,7 @@ impl GameState {
                 .iter()
                 .map(|e| {
                     races
-                        .race(e.race)
+                        .race_for(e.id, e.race)
                         .map_or(Fixed::ZERO, |i| tech_chance(i.race))
                 })
                 .collect();
@@ -478,7 +505,7 @@ impl GameState {
         };
         if let Some(rules) = &config.fleet {
             for e in &mut empires {
-                let info = config.races.as_ref().and_then(|r| r.race(e.race));
+                let info = config.races.as_ref().and_then(|r| r.race_for(e.id, e.race));
                 let species = info.map(|i| i.race.species);
                 let race = info.map(|i| i.race.race);
                 crate::fleet::give_starting_ships(rules, &mut fleets, e, species, race);
@@ -693,7 +720,7 @@ impl GameState {
             // plain leader for its second place (order 83).
             let mut ai_rng = GameRng::stream(self.seed, &[self.turn_key(), streams::ECONOMY, 3]);
             for e in self.empires.iter_mut().filter(|e| e.alive) {
-                let Some(info) = rules.race(e.race) else {
+                let Some(info) = rules.race_for(e.id, e.race) else {
                     continue;
                 };
                 let cx = |job| crate::leaders::Context {
@@ -793,6 +820,7 @@ impl GameState {
                 .iter()
                 .zip(&effects)
                 .map(|(e, fx)| crate::homeworld::EmpireEconomy {
+                    id: e.id,
                     race: e.race,
                     government: e.government,
                     taxes: e.taxes,
@@ -818,7 +846,7 @@ impl GameState {
                 e.treasury = e.treasury.saturating_add(i.taxes);
                 e.ledger.taxes = i.taxes;
                 let mut mods = rules
-                    .race(e.race)
+                    .race_for(e.id, e.race)
                     .map(|i| tech_modifiers(i.race))
                     .unwrap_or_default();
                 mods.0.extend(e.effects());
@@ -1034,7 +1062,7 @@ impl GameState {
             let has_homeworld = self
                 .races
                 .as_ref()
-                .is_some_and(|r| r.race(e.race).is_some());
+                .is_some_and(|r| r.race_for(e.id, e.race).is_some());
             let reason = if !e.alive {
                 if recorded.contains(&id) {
                     continue;
@@ -1259,7 +1287,7 @@ impl GameState {
         let mut mods = self
             .races
             .as_ref()
-            .and_then(|r| r.race(e.race))
+            .and_then(|r| r.race_for(e.id, e.race))
             .map(|i| tech_modifiers(i.race))
             .unwrap_or_default();
         mods.0.extend(e.effects());
@@ -1411,7 +1439,7 @@ impl GameState {
             return Err(Rejection::Invalid(format!("you do not know {}", app.id)));
         }
         let info = rules
-            .race(empire.race)
+            .race_for(empire.id, empire.race)
             .ok_or_else(|| Rejection::Invalid("no race".into()))?;
         let mut mods = info.modifiers(&empire.effects());
         let planet = self
@@ -1686,7 +1714,7 @@ impl GameState {
             }
         }
         for e in empires.iter_mut().filter(|e| e.alive) {
-            let species = rules.race(e.race).map_or(0, |i| i.race.species);
+            let species = rules.race_for(e.id, e.race).map_or(0, |i| i.race.species);
             let owner = crate::labour::Owner {
                 race: e.race,
                 species: u8::try_from(species).unwrap_or(0),
@@ -1709,7 +1737,7 @@ impl GameState {
 
     /// What diplomacy reads about an empire.
     pub(crate) fn party(&self, rules: &RaceRules, e: &Empire) -> crate::diplomacy::Party {
-        let info = rules.race(e.race);
+        let info = rules.race_for(e.id, e.race);
         let species = info.as_ref().map_or(0, |i| i.race.species);
         let mods = info
             .as_ref()
@@ -2430,7 +2458,7 @@ impl GameState {
                     .ok_or_else(|| Rejection::Invalid("no rules loaded".into()))?;
                 let empire = self.empire(id).ok_or(Rejection::NoSuchIssuer)?;
                 let mods = rules
-                    .race(empire.race)
+                    .race_for(empire.id, empire.race)
                     .map(|i| i.modifiers(&empire.effects()))
                     .unwrap_or_default();
                 let tag = crate::modifiers::Tag::new("mBuildAU");
@@ -2507,7 +2535,7 @@ impl GameState {
                     return Err(Rejection::Invalid(format!("unit type {kind} is not known")));
                 }
                 let mods = rules
-                    .race(empire.race)
+                    .race_for(empire.id, empire.race)
                     .map(|i| i.modifiers(&empire.effects()))
                     .unwrap_or_default();
                 let tag = crate::modifiers::Tag::new("mBuildAU");
@@ -2642,7 +2670,7 @@ impl GameState {
                 let mods = self
                     .races
                     .as_ref()
-                    .and_then(|r| r.race(empire.race))
+                    .and_then(|r| r.race_for(empire.id, empire.race))
                     .map(|i| i.modifiers(&empire.effects()))
                     .unwrap_or_default();
                 let tag = crate::modifiers::Tag::new("mBuildAU");
@@ -3010,7 +3038,7 @@ impl StableHash for GameState {
 /// An empire's modifiers: race, technologies, leaders and laws.
 fn empire_mods(rules: &RaceRules, e: &Empire) -> crate::modifiers::Modifiers {
     rules
-        .race(e.race)
+        .race_for(e.id, e.race)
         .map(|i| i.modifiers(&e.effects()))
         .unwrap_or_default()
 }
@@ -3223,7 +3251,7 @@ impl EventHost<'_> {
     fn scores(&self, e: &Empire) -> crate::projects::Scores {
         let mut mods = self
             .rules
-            .race(e.race)
+            .race_for(e.id, e.race)
             .map(|i| tech_modifiers(i.race))
             .unwrap_or_default();
         mods.0.extend(e.effects());
@@ -3338,7 +3366,7 @@ fn government_effects(
     rules: &crate::homeworld::RaceRules,
     e: &crate::empire::Empire,
 ) -> Vec<crate::modifiers::Entry> {
-    let Some(info) = rules.race(e.race) else {
+    let Some(info) = rules.race_for(e.id, e.race) else {
         return Vec::new();
     };
     crate::government::empire_modifiers(

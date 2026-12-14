@@ -248,6 +248,7 @@ fn starting_positions() {
             ][i % 3],
             race: 0,
             banner: Default::default(),
+            picks: None,
         })
         .collect();
     let s = GameState::with_empires(9, &config, &setups);

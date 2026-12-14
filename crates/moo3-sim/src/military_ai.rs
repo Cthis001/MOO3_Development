@@ -688,7 +688,7 @@ impl Plan<'_> {
         };
         let trait_diplo = |id: EmpireId| -> i64 {
             let Some(e) = state.empire(id) else { return 0 };
-            let Some(info) = self.races.race(e.race) else {
+            let Some(info) = self.races.race_for(e.id, e.race) else {
                 return 0;
             };
             info.modifiers(&e.effects())
@@ -1187,7 +1187,7 @@ struct Forces<'a> {
 pub fn oppression(state: &GameState, me: EmpireId) -> Option<Command> {
     let e = state.empire(me)?;
     let races = state.races.as_ref()?;
-    let info = races.race(e.race)?;
+    let info = races.race_for(e.id, e.race)?;
     let expected =
         crate::government::expected_oppression(&races.government, info.race.species, e.government);
     let level = expected.min(10);
@@ -1579,7 +1579,7 @@ pub fn garrison(state: &GameState, me: EmpireId, taken: &[u32], rng: &mut GameRn
         return out;
     };
     let ground = &races.ground;
-    let Some(info) = races.race(e.race) else {
+    let Some(info) = races.race_for(e.id, e.race) else {
         return out;
     };
     let effects = e.effects();

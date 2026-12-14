@@ -289,7 +289,7 @@ fn ships(state: &GameState, empire: EmpireId, rng: &mut GameRng, out: &mut Vec<C
     let Some(e) = state.empire(empire) else {
         return;
     };
-    let Some(info) = rules.race(e.race) else {
+    let Some(info) = rules.race_for(e.id, e.race) else {
         return;
     };
     let b = &rules.military_build;
@@ -574,7 +574,7 @@ fn settle(state: &GameState, empire: EmpireId, rng: &mut GameRng, out: &mut Vec<
     let Some(e) = state.empire(empire) else {
         return;
     };
-    let Some(info) = rules.race(e.race) else {
+    let Some(info) = rules.race_for(e.id, e.race) else {
         return;
     };
     let owned = |star: StarId, orbit: u8| {
@@ -736,7 +736,7 @@ fn planets(state: &GameState, empire: EmpireId, rng: &mut GameRng, out: &mut Vec
     let Some(e) = state.empire(empire) else {
         return;
     };
-    let Some(info) = rules.race(e.race) else {
+    let Some(info) = rules.race_for(e.id, e.race) else {
         return;
     };
     let effects = e.effects();

@@ -203,6 +203,29 @@ fn typed_rules() {
             level: "Plain".into()
         }]
     );
+    // CUSTOMIZE's picks: points, each option's cost to each race.
+    let picks = moo3_data::rules::race::picks(&fixture_rules()).unwrap();
+    assert_eq!(picks.points((0, 0)), 5);
+    assert_eq!(picks.points((1, 0)), 0);
+    let names: Vec<_> = picks.tables.iter().map(|t| t.label.as_str()).collect();
+    assert_eq!(names, ["Governe", "Creativi", "Special1"]);
+    let gov = &picks.tables[0];
+    assert!(!gov.checkbox);
+    assert_eq!(gov.options[1].name, "Represen");
+    assert_eq!(gov.options[1].description, "RGOVERNR");
+    assert_eq!(gov.options[1].modifiers[0].tag, "_GSeries");
+    assert_eq!(gov.costs((0, 0)), Some(&[Some(10), Some(0), Some(20)][..]));
+    // `R` costs nothing; the Custom row is no race's.
+    assert_eq!(
+        picks.tables[1].costs((1, 0)),
+        Some(&[Some(10), Some(0)][..])
+    );
+    let special = &picks.tables[2];
+    assert!(special.checkbox);
+    assert_eq!(special.options.len(), 2, "the padding column is no option");
+    assert_eq!(special.options[1].modifiers.len(), 2);
+    assert_eq!(special.costs((0, 0)), Some(&[Some(5), None][..]));
+    assert_eq!(special.costs((2, 0)), None);
     use moo3_core::Fixed;
     assert_eq!(Some(g.research.primary_field_cost), Fixed::from_ratio(1, 2));
     assert_eq!(

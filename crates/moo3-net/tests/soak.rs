@@ -20,6 +20,7 @@ fn soak(tamper: Option<(u8, u32)>) -> Soak {
                 start: Default::default(),
                 race: i,
                 banner: Default::default(),
+                picks: None,
             })
             .collect(),
         people: 4,

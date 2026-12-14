@@ -137,7 +137,7 @@ impl GameState {
         e.flag = crate::empire::draw_flag(&flags, &mut rng.clone());
         e.colour = crate::empire::draw_colour(&colours, &mut rng.clone());
         if let Some(rules) = self.races.clone() {
-            if let Some(info) = rules.race(e.race) {
+            if let Some(info) = rules.race_for(e.id, e.race) {
                 e.name = rules
                     .names
                     .empire(info.race.species, info.race.race, &mut rng);

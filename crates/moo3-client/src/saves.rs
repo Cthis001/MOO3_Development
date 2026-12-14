@@ -451,6 +451,7 @@ mod tests {
                     start: StartPreference::Either,
                     race: 4 + i,
                     banner: Default::default(),
+                    picks: None,
                 })
                 .collect(),
             people: vec![(0, 2, "me".into())],
