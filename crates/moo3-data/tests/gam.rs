@@ -2,6 +2,7 @@
 //! not shipped): its sections, header and each player's empire read.
 //! Structure only, since the sample's figures are the player's own.
 
+use moo3_data::gam::players::Position;
 use moo3_data::gam::Save;
 
 #[test]
@@ -56,7 +57,7 @@ fn install_saves() -> Vec<std::path::PathBuf> {
 }
 
 #[test]
-fn every_section_but_the_players_reads_exactly() {
+fn every_section_reads_exactly() {
     let saves = install_saves();
     if saves.is_empty() {
         eprintln!("skipped: no .gam files in the install's SaveGameFiles");
@@ -105,6 +106,31 @@ fn every_section_but_the_players_reads_exactly() {
                     "{file}: {}",
                     s.name
                 );
+            }
+        }
+        let p = save.players(&file).unwrap_or_else(|e| panic!("{e}"));
+        // The New Orions first, then every player and the others.
+        assert_eq!(p.first().map(|p| p.slot), Some(0), "{file}");
+        assert!(p.len() > header.players.len(), "{file}");
+        for h in &header.players {
+            assert!(p.iter().any(|p| p.empire.name == h.empire), "{file}");
+        }
+        for e in p.iter().map(|p| &p.empire) {
+            assert!(!e.name.is_empty() && !e.designs.items.is_empty(), "{file}");
+            for (_, sector) in &e.sectors {
+                for (_, star, system) in &sector.systems {
+                    assert!(usize::from(*star) < g.stars.len(), "{file}");
+                    // The system's planets are counted from 1.
+                    assert!(system.planets.iter().all(|(i, _)| *i >= 1), "{file}");
+                }
+                for (_, ship) in &sector.ships.items {
+                    let star = match ship.position {
+                        Position::System { star } => star,
+                        Position::Lane { ends, .. } => ends.0.max(ends.1),
+                        _ => 0,
+                    };
+                    assert!(usize::from(star) < g.stars.len(), "{file}");
+                }
             }
         }
     }

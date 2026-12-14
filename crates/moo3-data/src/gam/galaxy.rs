@@ -93,7 +93,7 @@ pub enum Flu {
     Robotic { field_04: u32 },
 }
 
-fn flu(r: &mut Reader) -> Result<Option<Flu>> {
+pub(crate) fn flu(r: &mut Reader) -> Result<Option<Flu>> {
     Ok(match r.u8()? {
         b'O' => {
             r.version()?;
@@ -119,7 +119,7 @@ pub struct Unit {
     pub field_20: u32,
 }
 
-fn unit(r: &mut Reader) -> Result<Unit> {
+pub(crate) fn unit(r: &mut Reader) -> Result<Unit> {
     r.version()?;
     Ok(Unit {
         tag: r.u64()?,

@@ -108,4 +108,23 @@ fn main() {
         }
         Err(e) => println!("galaxy: {e}"),
     }
+    match save.players(&path) {
+        Ok(players) => {
+            for p in &players {
+                let e = &p.empire;
+                let systems: usize = e.sectors.iter().map(|(_, s)| s.systems.len()).sum();
+                let ships: usize = e.sectors.iter().map(|(_, s)| s.ships.items.len()).sum();
+                println!(
+                    "slot {:2} {:<16} {} designs, {} sectors, {} systems, {} ships",
+                    p.slot,
+                    e.name.trim(),
+                    e.designs.items.len(),
+                    e.sectors.len(),
+                    systems,
+                    ships
+                );
+            }
+        }
+        Err(e) => println!("players: {e}"),
+    }
 }

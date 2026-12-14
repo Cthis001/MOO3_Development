@@ -43,9 +43,10 @@ kind of object in a new save gets that object added.
    settings, then every star with its lanes and planets. Each planet
    has its regions, economic activities, specials, what each empire
    knows of it, its colony and its moons. `Save::galaxy` reads it.
-4. **The players** (`PLAYERSV`, about 670 KB). Each empire and its
-   units: the empire record, sectors and systems as political units,
-   ships, designs, task forces, troops, leaders and the AI's memory.
+4. **The players** (`PLAYERSV`, about 670 KB, done). Each empire and
+   its units: the empire record, sectors and systems as political units,
+   ships, designs, task forces, groups, leaders, spies and the AI's
+   memory. `Save::players` reads it.
 5. **Building the game.** A `GameState` is made from what the stages
    read. The original's ids and objects map to the port's. The port's
    own fields that the original has no counterpart for get the values

@@ -187,6 +187,63 @@ are 150 stars, 538 planets, 864 moons and 26 colonies. Its parts:
   `tRoboticFLU`.
 * **A last list** (`0x6078b0`). Three entries in the samples.
 
+## The players (pass 116)
+
+`0x6b4150` reads `PLAYERSV`. It reads exactly in all eight samples, and
+`moo3_data::gam::players` holds the reader. Each sample has eleven
+empires: the New Orions in slot 0, the human player in slot 1, the eight
+other races in slots 24 to 31 and a guardian in slot 32. Its parts:
+
+* **The loop.** A slot byte, 255 to end. Then `0x60c970` (a version
+  byte, a byte, two bytes, a byte), then the empire (`tEmpire` slot 73,
+  `0x677140`).
+* **Political units** (`0x60d370`). Empires, sectors, systems and
+  planets all start with it: a flag and, if set, the AI part (the
+  unit's slot 8 makes it when there is none). Then a reference
+  (`0x692190`, three bytes: star and planet for systems), a leader or a
+  byte for none, and numbers. An empire's AI is `tAIEmpire` (slot 17,
+  `0x5ce280`): `tAICommerce`, a flag, then `tAIMilitary` (`0x5ceb20`).
+  The others' AI (`tAISectorAdmiral`, `tAISystem`, `tAIPlanet`) all
+  read through `tAICommerce` (`0x5cd8e0`) only.
+* **The empire** (`0x5f2250`). In this order:
+  * its name, treasury, budget and shares;
+  * the leaders (`+0x238`, a list, `+0x24c`, six, three);
+  * the foreign offices (`0x5fe210`);
+  * the intelligence offices (`0x606390`): seven leaders, the spies
+    (`0x614ad0`) and the operations (`0x614f60`);
+  * the groups it holds (`0x5cf790`);
+  * two population lists;
+  * named records (`0x606020`);
+  * the ship designs (`0x5f7130`);
+  * many figures (`0x618b20`, `0x60d060`, `0x5fdc10`);
+  * a list of byte pairs for each of the 32 empire slots;
+  * then its sectors, each a byte and the sector, with 255 at the end.
+* **Lists by index.** Many lists are written as a capacity, then the
+  index and entry of each one used, until an index of -1 (4 bytes) or
+  255 (1 byte).
+* **Ship designs.** Each has two lists of components (`0x49f790`). A
+  component is a kind tag, which picks the class (`0x5fc120`; the table
+  at `0x91de30` is filled by `0x401d30`), then the class's reader (slot
+  7). The classes are built on `0x5f7080` and, for most,
+  `tShipDesignItemStandard` (`0x5fae60`). A missile rack holds a
+  chassis, and a chassis holds a warhead or fighter weapon.
+* **Sectors** (`tSector` slot 73, `0x6c2e60`, with no version byte of
+  its own; then `0x6108c0`). Its political unit, two leaders, its ships
+  (`0x5fd730`) and task forces (`0x605c40`). Then its systems: an index
+  byte, the star's index in the galaxy, then the system, with 255 at
+  the end.
+* **Ships** (`0x5fd730`). Each has a position (`0x401fe0`): `S` at a
+  star, `W` on a lane, `D` in deep space or `U` on a lane not yet
+  found. Then a name and a group (`0x5fd5d0`), which holds three lists
+  of slots (`0x610c10`, as on planets).
+* **Systems** (`tSystemImp` slot 73, `0x6da1a0`, then `0x6163b0`). Its
+  political unit, references, units (`0x5cfe30`), slots and figures,
+  then each planet: its number at the star (from 1) and its political
+  unit (`tPlanet` slot 73 is `0x60d370` itself). For the players' home
+  systems the number is the planet's place in the galaxy's list. The
+  guardian's planet 8, at a star with three planets of two moons each,
+  suggests moons are counted too. That is not yet traced.
+
 ## An empire's main figures
 
 `0x60d370` reads, after its version byte and the modifier part: a
