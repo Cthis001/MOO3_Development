@@ -488,15 +488,17 @@ impl Research {
 
     /// A turn of research (`0x55cf00`): points into the fields, then every
     /// funded project, then new projects. Returns the points no field took
-    /// (lost: projects do not use them).
+    /// (lost: projects do not use them). Each field that completes a level
+    /// is added to `levels`, with the level completed.
     pub fn turn(
         &mut self,
         rules: &ResearchRules,
         points: i64,
         scores: &crate::projects::Scores,
         rng: &mut GameRng,
+        levels: &mut Vec<(usize, u8)>,
     ) -> i64 {
-        let left = self.spend(rules, points);
+        let left = self.spend_noting(rules, points, levels);
         crate::projects::turn(rules, self, scores, rng);
         left
     }
@@ -629,8 +631,19 @@ impl Research {
     /// its allocation and gains a level once its points reach the cost.
     /// Returns the points left over.
     pub fn spend(&mut self, rules: &ResearchRules, points: i64) -> i64 {
+        self.spend_noting(rules, points, &mut Vec::new())
+    }
+
+    /// [`spend`](Self::spend), adding each field that completes a level
+    /// to `levels` with the level it completed.
+    fn spend_noting(
+        &mut self,
+        rules: &ResearchRules,
+        points: i64,
+        levels: &mut Vec<(usize, u8)>,
+    ) -> i64 {
         let mut left = points.max(0);
-        for (f, rule) in self.fields.iter_mut().zip(&rules.fields) {
+        for (i, (f, rule)) in self.fields.iter_mut().zip(&rules.fields).enumerate() {
             if left == 0 {
                 break;
             }
@@ -638,6 +651,7 @@ impl Research {
             f.points += give;
             left -= give;
             if f.cost <= f.points {
+                levels.push((i, f.level));
                 f.level = f.level.saturating_add(1);
                 f.cost += level_cost(rule, f.level.saturating_add(1));
             }
@@ -742,7 +756,10 @@ mod tests {
         assert_eq!(res.spend(&r, 50), 10);
         let fc = res.fields[2];
         assert_eq!((fc.level, fc.points), (1, 20));
-        assert_eq!(res.spend(&r, 40), 0);
+        let mut levels = Vec::new();
+        assert_eq!(res.spend_noting(&r, 40, &mut levels), 0);
+        // Each level done is noted with the level it completed.
+        assert_eq!(levels, [(0, 1), (1, 1), (2, 1)]);
         let fc = res.fields[2];
         // 40 >= 23: level 2, and the next level costs 10 x 1.5^3 = 33.75.
         assert_eq!((fc.level, fc.cost), (2, 23 + 34));

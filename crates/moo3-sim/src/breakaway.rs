@@ -268,6 +268,13 @@ impl GameState {
             self.abandon(star, orbit, reason::DEPOPULATED);
         }
         for (star, orbit) in leaving {
+            // Its owner is told (`RevoltPlanetLeft`, `0x6aeca0`) first.
+            if let Some(owner) = self.planet_mut(star, orbit).and_then(|p| p.owner) {
+                self.reports.push(
+                    crate::reports::Report::new(owner, crate::reports::kind::REVOLT_PLANET_LEFT)
+                        .value1(crate::reports::Value::Planet { star, orbit }),
+                );
+            }
             self.break_away(star, orbit, reason::REVOLT);
         }
     }

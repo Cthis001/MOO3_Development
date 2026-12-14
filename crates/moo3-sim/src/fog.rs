@@ -155,14 +155,15 @@ impl Fog {
     /// Explore a system for `empire` (star slot 52, `0x6d7070`): the star
     /// is explored once; each planet there gets at least a surface scan
     /// (planet slot 168, `0x698200`), and each lane from the star counts
-    /// one more explored end (lane slots 5 and 7).
-    pub fn explore(&mut self, galaxy: &mut Galaxy, empire: EmpireId, star: StarId) {
-        let Some(b) = bit(empire) else { return };
+    /// one more explored end (lane slots 5 and 7). Returns whether it was
+    /// new to the empire.
+    pub fn explore(&mut self, galaxy: &mut Galaxy, empire: EmpireId, star: StarId) -> bool {
+        let Some(b) = bit(empire) else { return false };
         let Some(v) = self.explored.get_mut(star.0 as usize) else {
-            return;
+            return false;
         };
         if *v & b != 0 {
-            return;
+            return false;
         }
         *v |= b;
         if let Some(Some(system)) = galaxy.systems.get_mut(star.0 as usize) {
@@ -186,6 +187,7 @@ impl Fog {
                 }
             }
         }
+        true
     }
 
     /// Owners see their planets in full and have explored their systems
@@ -212,17 +214,26 @@ impl Fog {
 
     /// The end-of-turn star pass (star slot 62, `0x6d4bf0`, run for every
     /// star by `0x403a10`): a task force in a system explores it for its
-    /// owner.
-    pub fn explore_with_task_forces(&mut self, galaxy: &mut Galaxy, fleets: &crate::fleet::Fleets) {
+    /// owner, with the flag that tells it (returned: the owners and the
+    /// systems new to them).
+    pub fn explore_with_task_forces(
+        &mut self,
+        galaxy: &mut Galaxy,
+        fleets: &crate::fleet::Fleets,
+    ) -> Vec<(EmpireId, StarId)> {
         let present: Vec<(EmpireId, StarId)> = fleets
             .task_forces
             .iter()
             .filter(|t| t.active() && t.travel.is_none())
             .map(|t| (t.owner, t.star))
             .collect();
+        let mut new = Vec::new();
         for (owner, star) in present {
-            self.explore(galaxy, owner, star);
+            if self.explore(galaxy, owner, star) {
+                new.push((owner, star));
+            }
         }
+        new
     }
 }
 

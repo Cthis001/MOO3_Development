@@ -33,6 +33,8 @@ pub enum Value {
         id: crate::senate::BillId,
         target: Option<EmpireId>,
     },
+    /// A research field, by its id (`Constr`).
+    Field(String),
     /// A species, by its family number (its race name).
     Species(i64),
     /// A number.
@@ -195,6 +197,15 @@ pub mod kind {
     /// value 1 the empire.
     pub const EMPIRE_KILLED: &str = "EmpireKilled";
     pub const EMPIRE_DIED: &str = "EmpireDied";
+    /// A research field's level done (`0x55cf00`): value 1 the field,
+    /// value 2 the level.
+    pub const TECH_LEVEL: &str = "TechTheoreticalComplete";
+    /// Fewer than 11 turns of money left (`0x654780`): value 1 the turns.
+    pub const EMPIRE_BANKRUPT: &str = "EmpireBankrupt";
+    /// A planet lost to revolt (`0x6aeca0`): value 1 the planet.
+    pub const REVOLT_PLANET_LEFT: &str = "RevoltPlanetLeft";
+    /// A system explored by a task force (`0x6d7070`): value 1 the star.
+    pub const EXP_ENTIRE_SYSTEM: &str = "ExpEntireSystem";
     /// Battles ([`battle`]).
     pub const SB_SYSTEM_WON: &str = "SBSystemWon";
     pub const SB_SYSTEM_LOST: &str = "SBSystemLost";

@@ -1030,8 +1030,25 @@ impl GameState {
                     disc: tag("TechDisc"),
                     pos: tag("TechPosO"),
                 };
-                e.tech
-                    .turn(&rules.research, e.research, &scores, &mut research_rng);
+                // Each field that completes a level is told
+                // (`TechTheoreticalComplete`), with the level.
+                let mut levels = Vec::new();
+                e.tech.turn(
+                    &rules.research,
+                    e.research,
+                    &scores,
+                    &mut research_rng,
+                    &mut levels,
+                );
+                for (f, level) in levels {
+                    if let Some(rule) = rules.research.fields.get(f) {
+                        self.reports.push(
+                            crate::reports::Report::new(e.id, crate::reports::kind::TECH_LEVEL)
+                                .value1(crate::reports::Value::Field(rule.id.clone()))
+                                .value2(crate::reports::Value::Number(i64::from(level))),
+                        );
+                    }
+                }
             }
             // Finished ship queue items become ships at their star.
             for (owner, star, item) in built {
@@ -1124,8 +1141,17 @@ impl GameState {
         let unrest = crate::reports::unrest(&self.galaxy.systems);
         self.reports.extend(unrest);
         self.revolts();
-        self.fog
+        let explored = self
+            .fog
             .explore_with_task_forces(&mut self.galaxy, &self.fleets);
+        // A system a task force explores tells its owner
+        // (`ExpEntireSystem`).
+        for (owner, star) in explored {
+            self.reports.push(
+                crate::reports::Report::new(owner, crate::reports::kind::EXP_ENTIRE_SYSTEM)
+                    .value1(crate::reports::Value::Star(star)),
+            );
+        }
         self.pay_discoveries();
         // Research checked each empire for the Antaran win (`0x464dd0`).
         self.antaran_victory();
@@ -1475,11 +1501,20 @@ impl GameState {
 
     /// Step 8 of an empire's AI turn (`0x654780`): when its treasury has
     /// run dry it orders 96, which marks it bankrupt.
+    /// With fewer than 11 turns left it is told (`EmpireBankrupt`, with
+    /// the turns).
     fn check_treasury(&mut self, id: EmpireId) {
-        if self.money_left(id) == Some(0) {
+        let left = self.money_left(id);
+        if left == Some(0) {
             if let Some(e) = self.empire_mut(id) {
                 e.bankrupt = true;
             }
+        }
+        if let Some(n) = left.filter(|&n| (0..11).contains(&n)) {
+            self.reports.push(
+                crate::reports::Report::new(id, crate::reports::kind::EMPIRE_BANKRUPT)
+                    .value1(crate::reports::Value::Number(n)),
+            );
         }
     }
 
