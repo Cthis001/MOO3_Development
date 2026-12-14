@@ -168,6 +168,7 @@ mod tests {
                 victories: Settings::VICTORIES,
                 combat_timer: Settings::COMBAT_TIMER,
                 specials: Settings::SPECIALS,
+                turn_timer: Settings::TURN_TIMER,
             },
             seed: 1,
             empires: Vec::new(),

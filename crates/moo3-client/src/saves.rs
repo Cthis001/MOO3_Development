@@ -443,6 +443,7 @@ mod tests {
                 victories: moo3_net::Settings::VICTORIES,
                 combat_timer: moo3_net::Settings::COMBAT_TIMER,
                 specials: moo3_net::Settings::SPECIALS,
+                turn_timer: moo3_net::Settings::TURN_TIMER,
             },
             seed: 3,
             empires: (0..2)

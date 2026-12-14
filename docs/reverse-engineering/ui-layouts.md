@@ -758,6 +758,31 @@ written back by `0x4538b0`:
   person plays from the auto-run turn; it remembers the turn as
   `NumTrnsT` in `NewGame.ini`.
 
+**The turn timer.** Minutes per game turn (`0x9c7124`, 10 by
+`0x4c2a70`) apply unless "no game turn limit" (`0x9c7128`) is ticked, in
+single player as well as network games. Each turn's opening
+(`tGameStatePlayingGame` slot 3, `0x4d0140`) sets the deadline
+`0x9d8358` to the microsecond counter (`0x61a820`) plus the minutes
+times 60e6 (`0x905348`), or 0 without a limit; slot 5 (`0x4d0440`) ends
+the turn through `0x44f920`, as TURN does, once the counter passes it.
+Loading a game sets the limit off unless it is a network game
+(`0x4bdbd1`, game `+0x12d0`; listed in `original-bugs.md`). Ending a
+timed turn also reports how much of the time was used (`0x6b4260`, the
+"time value of money"; see `economy-turn.md`, debt interest).
+
+The time display (`TimeDspR`, text `TimeValu`) shows one of four ways,
+a click stepping to the next (`0x44f7d0`; three ways without a timer):
+`TIMEDSP0` "TURN: %turnNumber%", `TIMEDSP1` "GC: %galCycle:0.1%" (the
+game's `+0x28` times the turn; 1.5 a turn as seen), `TIMEDSP2` "TIME:
+%currentTime%" (the local time, `%2d:%02d %s` with AM or PM; twelve is
+taken off only above 12) and `TIMEDSP3` "TIMER: %timeLeft%" (minutes and
+seconds left, `0x4516b0`). The port: `Settings::turn_timer` (START NEW
+GAME's counter and box; `None` from `Settings::new`), the client's
+`tick_turn_clock` (ends the turn when the time is up, not during
+auto-run or while a network turn is out), `main_screen::time_text`,
+`next_time_way` and `Hud.time_way`; the local time comes from the `jiff`
+crate.
+
 The settings are reset by `0x4c2a70` (difficulty 0, 8 computer players,
 events 1, both victory flags on). The port remembers the last
 single-player game's choices in its own `NewGame.ini` (`new_game::path`,

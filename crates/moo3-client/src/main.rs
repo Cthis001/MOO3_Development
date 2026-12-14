@@ -313,7 +313,13 @@ fn load_game(
     {
         return import_game(&path, install);
     }
-    let save = saves::read(&path)?;
+    let mut save = saves::read(&path)?;
+    // A single-player game loads without its turn timer, as the
+    // original's does (`0x4bdbd1`: no limit unless the game is a network
+    // one); see `docs/original-bugs.md`.
+    if save.start.people.len() <= 1 {
+        save.start.settings.turn_timer = None;
+    }
     let first = start_state_from(&save.start, save.original.as_deref(), install)?;
     let state = save
         .replay(|_| first)
@@ -593,6 +599,10 @@ struct Hud {
     selected: Option<moo3_core::StarId>,
     /// Set when the TURN button was clicked; the app ends the turn.
     end_turn: bool,
+    /// How the time display shows the time (`main_screen::TimeShown`).
+    time_way: u8,
+    /// In a timed game, the turn being timed and when it ends by itself.
+    turn_clock: Option<(u32, std::time::Instant)>,
     /// A network turn is out: the waiting screen covers everything.
     waiting: bool,
     /// The main menu or CHOOSE PLAYER RACE, while up, and what a click on
@@ -879,6 +889,8 @@ impl Hud {
             open: None,
             selected: None,
             end_turn: false,
+            time_way: 0,
+            turn_clock: None,
             waiting: false,
             front: None,
             front_act: None,
@@ -1305,6 +1317,21 @@ impl Hud {
             }
         };
         self.setup_actions.extend(action);
+    }
+
+    /// What the time display shows now: its way, the time of day in the
+    /// system's time zone, and the time left in a timed turn.
+    fn time_shown(&self) -> main_screen::TimeShown {
+        let now = jiff::Zoned::now();
+        let left = self.turn_clock.map(|(_, ends)| {
+            ends.saturating_duration_since(std::time::Instant::now())
+                .as_secs()
+        });
+        main_screen::TimeShown {
+            way: self.time_way,
+            clock: (now.hour() as u32, now.minute() as u32),
+            left,
+        }
     }
 
     /// Ends the session's turn and keeps what changed for the sitrep.
@@ -2195,6 +2222,10 @@ impl Hud {
                 if area.name == main_screen::END_TURN && !right {
                     self.end_turn = true;
                 }
+                if area.name == main_screen::TIME_DISPLAY && !right {
+                    let timed = self.turn_clock.is_some();
+                    self.time_way = main_screen::next_time_way(self.time_way, timed);
+                }
                 if area.name == main_screen::GAME_MENU {
                     self.menu = true;
                 }
@@ -2630,7 +2661,12 @@ impl Hud {
         }
         if let (Some(layout), Some(mut assets)) = (self.layout.clone(), self.assets.take()) {
             let view = if self.main {
-                main_screen::view(state, player)
+                let mut v = main_screen::view(state, player);
+                v.texts.insert(
+                    main_screen::TIME_DISPLAY.into(),
+                    main_screen::time_text(state, self.time_shown(), self.strings.as_ref()),
+                );
+                v
             } else {
                 View::default()
             };
@@ -3434,6 +3470,50 @@ impl App {
         self.refresh();
     }
 
+    /// A timed game (`Settings::turn_timer`): each turn gets its minutes
+    /// from when it opens (`tGameStatePlayingGame` slot 3, `0x4d0140`)
+    /// and ends by itself when they run out (slot 5, `0x4d0440`, ends
+    /// the turn through `0x44f920` as the TURN button does). Auto-run and
+    /// a turn already sent are left alone.
+    fn tick_turn_clock(&mut self, event_loop: &ActiveEventLoop) {
+        use std::time::{Duration, Instant};
+        let minutes = self
+            .session
+            .record
+            .as_ref()
+            .and_then(|r| r.start.settings.turn_timer);
+        let playing = self.hud.front.is_none() && self.hud.setup.is_none();
+        let (Some(minutes), true) = (minutes, playing) else {
+            self.hud.turn_clock = None;
+            return;
+        };
+        if self.session.auto_running() {
+            return;
+        }
+        let turn = self.session.state.turn;
+        let now = Instant::now();
+        let ends = match self.hud.turn_clock {
+            Some((t, ends)) if t == turn => ends,
+            _ => {
+                let ends = now + Duration::from_secs(u64::from(minutes) * 60);
+                self.hud.turn_clock = Some((turn, ends));
+                ends
+            }
+        };
+        if now >= ends {
+            if !self.hud.waiting {
+                self.end_turn();
+            }
+            return;
+        }
+        // The time left shows by the second.
+        if self.hud.time_way == 3 {
+            self.refresh();
+        }
+        let next = (now + Duration::from_secs(1)).min(ends);
+        event_loop.set_control_flow(winit::event_loop::ControlFlow::WaitUntil(next));
+    }
+
     /// A network turn's result, when it has come.
     /// Pass the lines the player sent to the network.
     fn send_chat(&mut self) {
@@ -3547,6 +3627,7 @@ impl ApplicationHandler for App {
             ));
         }
         self.poll_movie(event_loop);
+        self.tick_turn_clock(event_loop);
         // Auto-run ends the computer's turns one after another, a frame
         // between them so the map keeps up.
         if self.net.is_none() && self.hud.front.is_none() && self.session.auto_running() {
@@ -4186,6 +4267,7 @@ fn main() -> ExitCode {
                 victories: moo3_net::Settings::VICTORIES,
                 combat_timer: moo3_net::Settings::COMBAT_TIMER,
                 specials: moo3_net::Settings::SPECIALS,
+                turn_timer: moo3_net::Settings::TURN_TIMER,
             },
             seed: args.seed,
             at: args.host.clone().map_or_else(

@@ -103,6 +103,8 @@ impl Choices {
         // Conquest always wins; then the X's and the senate.
         s.victories = [true, self.flags[5], self.flags[3]];
         s.combat_timer = (!self.flags[0]).then_some(u32::from(self.counters[3]));
+        // Minutes per game turn, unless "no game turn limit".
+        s.turn_timer = (!self.flags[1]).then_some(u32::from(self.counters[1]));
         s
     }
 
@@ -436,6 +438,8 @@ mod tests {
         assert_eq!(screen.choices.settings().victories, [true, true, false]);
         // The original's default is Fewer specials.
         assert_eq!(screen.choices.settings().specials, 0);
+        // And a ten-minute turn timer, off with its box.
+        assert_eq!(screen.choices.settings().turn_timer, Some(10));
         // A spinner's right arrow, inside the computer players' spinner,
         // stops at 16.
         let parts = [

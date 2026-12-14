@@ -39,8 +39,8 @@ pub use turn::{
 /// victories and combat timer to the game settings; 3 each empire's flag
 /// and colour to the game start; 4 to the lobby's seats and choices; 5
 /// each empire's race picks to the game start; 6 to the lobby's seats
-/// and choices; 7 the specials setting to the settings.
-pub const PROTOCOL: u16 = 7;
+/// and choices; 7 the specials setting to the settings; 8 the turn timer.
+pub const PROTOCOL: u16 = 8;
 
 /// The original game's port, so existing firewall rules keep working.
 pub const DEFAULT_PORT: u16 = 25711;
