@@ -352,12 +352,8 @@ fn network_game(
         "the game starts: you play {}",
         state.empire(me).map_or("?", |e| e.name.as_str())
     );
-    Ok((
-        state,
-        me,
-        net::NetTurns::spawn(joined.role, joined.empire),
-        record,
-    ))
+    let turns = net::NetTurns::spawn(joined.role, joined.empire, &state);
+    Ok((state, me, turns, record))
 }
 
 /// A galaxy of one of the original's shapes, with its races and ships.
@@ -531,6 +527,10 @@ struct Hud {
     /// The panel asking whether to leave the game is up; `quit` is set
     /// when the player confirms it, for the window to close.
     confirm_exit: bool,
+    /// The chat panel of a network game.
+    chat: moo3_client::chat::Chat,
+    /// Lines the player sent, for the network.
+    chat_out: Vec<(moo3_net::Recipients, String)>,
     quit: bool,
     /// What changed in the last turn.
     sitrep: Vec<moo3_client::sitrep::Item>,
@@ -781,6 +781,8 @@ impl Hud {
             combat: Vec::new(),
             menu: false,
             confirm_exit: false,
+            chat: Default::default(),
+            chat_out: Vec::new(),
             quit: false,
             sitrep: Vec::new(),
             policy: None,
@@ -1417,6 +1419,25 @@ impl Hud {
         let layout = layout.clone();
         let (scale, at) = self.fit;
         let q = [(p[0] - at[0]) / scale, (p[1] - at[1]) / scale];
+        // The chat panel works while waiting for the other players too.
+        if self.chat.open {
+            use moo3_client::chat;
+            let parts = moo3_client::screen::areas(&layout, [0.0, 0.0], &View::default());
+            if parts.iter().any(|a| a.name == chat::PANEL && a.contains(q)) {
+                let mut names = vec![chat::SEND, chat::TO_EMPIRE, chat::ENTRY];
+                names.extend(chat::SEND_TO_BUTTONS);
+                let hit = parts
+                    .iter()
+                    .filter(|a| a.contains(q) && names.contains(&a.name.as_str()))
+                    .min_by(|a, b| (a.size[0] * a.size[1]).total_cmp(&(b.size[0] * b.size[1])));
+                if let Some(a) = hit {
+                    let (me, others) = chat_people(state, player);
+                    let sent = self.chat.click(&a.name, right, &me, &others);
+                    self.chat_out.extend(sent);
+                }
+                return (true, None);
+            }
+        }
         if self.waiting {
             return (true, None);
         }
@@ -1937,6 +1958,7 @@ impl Hud {
         &self,
         layout: &moo3_data::layout::Layout,
         state: &GameState,
+        player: Option<EmpireId>,
         painter: &mut InstallPainter,
     ) -> Vec<Placed> {
         let mut out = Vec::new();
@@ -1985,6 +2007,24 @@ impl Hud {
                     "Waiting for the other players/pto end their turn".into(),
                 );
                 out.extend(lay_out(screen, [0.0, 0.0], &view, painter));
+            }
+        }
+        if self.chat.open {
+            use moo3_client::chat;
+            let (_, others) = chat_people(state, player);
+            let content = self.chat.content(&others);
+            out.extend(moo3_client::screen::lay_out_rect(
+                layout,
+                chat::PANEL,
+                [0.0, 0.0],
+                &content.view,
+                painter,
+            ));
+            let areas = moo3_client::screen::areas(layout, [0.0, 0.0], &View::default());
+            for t in &content.tables {
+                if let Some(area) = areas.iter().find(|a| a.name == t.rect) {
+                    out.extend(table(painter, area, t));
+                }
             }
         }
         out.extend(self.panels(painter));
@@ -2346,7 +2386,7 @@ impl Hud {
             if self.main {
                 out.extend(self.system_panel(state, player, queued, &mut painter));
                 out.extend(self.open_screen(state, player, queued, &mut painter));
-                out.extend(self.menus(&layout, state, &mut painter));
+                out.extend(self.menus(&layout, state, player, &mut painter));
             }
             transform(&mut out, scale, at);
             if self.main {
@@ -2923,12 +2963,13 @@ impl App {
                     match network_state(&joined, &v, self.host.install.as_deref()) {
                         Ok((state, me, record)) => {
                             self.hud = Hud::load(install.as_ref(), me.0, None);
-                            self.session = Session::new(state, Some(me));
-                            self.session.record = Some(record);
                             self.net = Some(moo3_client::net::NetTurns::spawn(
                                 joined.role,
                                 joined.empire,
+                                &state,
                             ));
+                            self.session = Session::new(state, Some(me));
+                            self.session.record = Some(record);
                             self.scene = Scene::build_for(&self.session.state, Some(me));
                             self.fit();
                         }
@@ -3059,7 +3100,33 @@ impl App {
     }
 
     /// A network turn's result, when it has come.
+    /// Pass the lines the player sent to the network.
+    fn send_chat(&mut self) {
+        let out = std::mem::take(&mut self.hud.chat_out);
+        if let Some(net) = &self.net {
+            for (to, text) in out {
+                net.say(to, text);
+            }
+        }
+    }
+
     fn poll_net(&mut self, event_loop: &ActiveEventLoop) {
+        let Some(net) = &mut self.net else {
+            return;
+        };
+        let heard = net.heard();
+        if !heard.is_empty() {
+            for h in heard {
+                let state = &self.session.state;
+                let name = state
+                    .empire(EmpireId(h.from.into()))
+                    .map_or_else(|| format!("Empire {}", h.from), |e| e.name.clone());
+                self.hud.chat.hear(&name, &h.text);
+            }
+            // A line comes in: the panel opens to show it.
+            self.hud.chat.open = true;
+            self.refresh();
+        }
         let Some(net) = &mut self.net else {
             return;
         };
@@ -3081,7 +3148,10 @@ impl App {
                     std::time::Instant::now() + std::time::Duration::from_millis(50),
                 ));
             }
-            None => event_loop.set_control_flow(winit::event_loop::ControlFlow::Wait),
+            // Between turns, look for chat now and then.
+            None => event_loop.set_control_flow(winit::event_loop::ControlFlow::WaitUntil(
+                std::time::Instant::now() + std::time::Duration::from_millis(100),
+            )),
         }
     }
 
@@ -3216,6 +3286,7 @@ impl ApplicationHandler for App {
                 if let Some(order) = order {
                     self.session.queue(order);
                 }
+                self.send_chat();
                 if used {
                     if let Some(a) = &self.audio {
                         a.play(audio::CLICK);
@@ -3342,6 +3413,29 @@ impl ApplicationHandler for App {
                 self.hud.setup_actions.extend(action);
                 self.setup_actions(event_loop);
             }
+            // The chat panel of a network game: ` opens and closes it, and
+            // while it is open it takes the keys.
+            WindowEvent::KeyboardInput { event, .. }
+                if self.net.is_some()
+                    && self.hud.main
+                    && event.state == ElementState::Pressed
+                    && (self.hud.chat.open || event.text.as_deref() == Some("`")) =>
+            {
+                let key = typed(&event);
+                match key {
+                    Some(moo3_client::setup::Key::Text(t)) if t == "`" => {
+                        self.hud.chat.open = !self.hud.chat.open;
+                    }
+                    None => self.hud.chat.open = false,
+                    Some(k) => {
+                        let (me, others) = chat_people(&self.session.state, self.session.player);
+                        let sent = self.hud.chat.key(&k, &me, &others);
+                        self.hud.chat_out.extend(sent);
+                    }
+                }
+                self.send_chat();
+                self.refresh();
+            }
             WindowEvent::KeyboardInput { event, .. } if event.state == ElementState::Pressed => {
                 match event.logical_key {
                     Key::Named(NamedKey::Enter | NamedKey::Space) => self.end_turn(),
@@ -3373,6 +3467,23 @@ impl ApplicationHandler for App {
             _ => {}
         }
     }
+}
+
+/// The player's empire name and the other players' empires (id and
+/// name), for the chat panel.
+fn chat_people(state: &GameState, player: Option<EmpireId>) -> (String, Vec<(u8, String)>) {
+    let me = player
+        .and_then(|p| state.empire(p))
+        .map(|e| e.name.clone())
+        .unwrap_or_default();
+    let others = state
+        .empires
+        .iter()
+        .filter(|e| Some(e.id) != player && e.alive)
+        .filter(|e| e.controller == moo3_sim::Controller::Human)
+        .map(|e| (e.id.0 as u8, e.name.clone()))
+        .collect();
+    (me, others)
 }
 
 /// A key as the text boxes take it; `None` for Escape.
@@ -3484,6 +3595,12 @@ fn main() -> ExitCode {
         args.layout.as_deref(),
     );
     hud.open = args.open.clone();
+    // `--open chat` shows the network game's chat panel, with a line in it.
+    if args.open.as_deref() == Some(moo3_client::chat::PANEL) {
+        hud.open = None;
+        hud.chat.open = true;
+        hud.chat.hear("Another empire", "hello");
+    }
     hud.settings = moo3_client::options::Options::load(&moo3_client::options::path());
     if args.menu {
         hud.front = Some(Front::Menu);

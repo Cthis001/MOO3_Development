@@ -1,0 +1,202 @@
+//! Chat during a network game (plan 6.6): the main screen's chat panel
+//! (`MainUI_Screen`'s `ChatDspR`), which the original opens and closes
+//! with the `` ` `` key (`HOTCHAT1`). It lists the lines heard, takes a
+//! line in its box, and sends it with SEND or Enter to the players picked
+//! under "Send To:": all, allies, enemies, or one empire.
+
+use crate::main_screen::{ScreenContent, Table};
+use crate::screen::View;
+use crate::setup::{Key, TextField};
+use moo3_net::Recipients;
+
+/// The panel, the list of lines, the box, SEND, the "Send To:" buttons
+/// and the empire for the fourth of them.
+pub const PANEL: &str = "ChatDspR";
+pub const MESSAGES: &str = "MsgsRct";
+pub const ENTRY: &str = "ChatMsgR";
+/// The box's words: the text rect inside `ChatMsgR`.
+pub const ENTRY_TEXT: &str = "ChatMsgR/@3,5";
+pub const SEND: &str = "SendMsgR";
+pub const SEND_TO: &str = "ChatOptR";
+pub const TO_EMPIRE: &str = "ChtEmprR";
+/// The "Send To:" buttons in order: All, Allies, Enemies, one empire.
+pub const SEND_TO_BUTTONS: [&str; 4] = ["RBtnR001", "RBtnR002", "RBtnR003", "RBtnR004"];
+
+/// The lines the list shows at once (57 pixels of 18-pixel rows).
+pub const SHOWN: usize = 3;
+/// The most characters a line holds.
+pub const LONGEST: usize = 80;
+
+/// The chat panel's state.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Chat {
+    pub open: bool,
+    pub entry: TextField,
+    /// Which "Send To:" button is picked.
+    pub to: usize,
+    /// Which of the other empires the fourth button names.
+    pub empire: usize,
+    /// The lines heard and said, oldest first.
+    pub lines: Vec<String>,
+}
+
+impl Default for Chat {
+    fn default() -> Chat {
+        Chat {
+            open: false,
+            entry: TextField::new(LONGEST),
+            to: 0,
+            empire: 0,
+            lines: Vec::new(),
+        }
+    }
+}
+
+impl Chat {
+    /// A line from `name`.
+    pub fn hear(&mut self, name: &str, text: &str) {
+        self.lines.push(format!("{name}: {text}"));
+    }
+
+    /// Who the line goes to, given the other empires (id and name).
+    pub fn recipients(&self, others: &[(u8, String)]) -> Option<Recipients> {
+        match self.to {
+            0 => Some(Recipients::All),
+            1 => Some(Recipients::Allies),
+            2 => Some(Recipients::Enemies),
+            _ => others.get(self.empire).map(|e| Recipients::One(e.0)),
+        }
+    }
+
+    /// Send what is in the box, as `me`: the line to pass to the other
+    /// players. An empty box sends nothing.
+    fn send(&mut self, me: &str, others: &[(u8, String)]) -> Option<(Recipients, String)> {
+        let text = self.entry.text.trim().to_owned();
+        let to = self.recipients(others)?;
+        if text.is_empty() {
+            return None;
+        }
+        self.entry = TextField::new(LONGEST);
+        self.hear(me, &text);
+        Some((to, text))
+    }
+
+    /// A key while the panel is open: Enter sends.
+    pub fn key(
+        &mut self,
+        key: &Key,
+        me: &str,
+        others: &[(u8, String)],
+    ) -> Option<(Recipients, String)> {
+        match key {
+            Key::Enter => self.send(me, others),
+            k => {
+                self.entry.key(k);
+                None
+            }
+        }
+    }
+
+    /// A click on the panel's rect `name`; `right` steps the empire back.
+    pub fn click(
+        &mut self,
+        name: &str,
+        right: bool,
+        me: &str,
+        others: &[(u8, String)],
+    ) -> Option<(Recipients, String)> {
+        if name == SEND {
+            return self.send(me, others);
+        }
+        if let Some(i) = SEND_TO_BUTTONS.iter().position(|b| *b == name) {
+            self.to = i;
+        }
+        if name == TO_EMPIRE && !others.is_empty() {
+            let n = others.len();
+            self.to = 3;
+            self.empire = if right {
+                (self.empire + n - 1) % n
+            } else {
+                (self.empire + 1) % n
+            };
+        }
+        None
+    }
+
+    /// What the panel shows.
+    pub fn content(&self, others: &[(u8, String)]) -> ScreenContent {
+        let mut view = View::default();
+        view.texts.insert(ENTRY_TEXT.into(), self.entry.shown(true));
+        view.radio.insert(SEND_TO.into(), self.to);
+        let empire = others.get(self.empire).map(|e| e.1.clone());
+        view.texts
+            .insert(TO_EMPIRE.into(), empire.unwrap_or_default());
+        let start = self.lines.len().saturating_sub(SHOWN);
+        ScreenContent {
+            view,
+            tables: vec![Table {
+                rect: MESSAGES,
+                columns: vec![0],
+                headings: vec![String::new()],
+                rows: self.lines[start..]
+                    .iter()
+                    .map(|l| vec![l.clone()])
+                    .collect(),
+                clicks: Vec::new(),
+            }],
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn others() -> Vec<(u8, String)> {
+        vec![(1, "Testers".into()), (3, "Others".into())]
+    }
+
+    fn type_in(c: &mut Chat, s: &str) {
+        c.key(&Key::Text(s.into()), "Me", &others());
+    }
+
+    #[test]
+    fn lines_go_to_who_is_picked() {
+        let mut c = Chat::default();
+        type_in(&mut c, " hello ");
+        let sent = c.key(&Key::Enter, "Me", &others());
+        assert_eq!(sent, Some((Recipients::All, "hello".into())));
+        assert_eq!(c.entry.text, "");
+        assert_eq!(c.key(&Key::Enter, "Me", &others()), None, "nothing typed");
+        c.click("RBtnR003", false, "Me", &others());
+        type_in(&mut c, "war");
+        assert_eq!(
+            c.click(SEND, false, "Me", &others()),
+            Some((Recipients::Enemies, "war".into()))
+        );
+        // The empire box picks the fourth button and steps round.
+        c.click(TO_EMPIRE, false, "Me", &others());
+        assert_eq!((c.to, c.empire), (3, 1));
+        c.click(TO_EMPIRE, false, "Me", &others());
+        assert_eq!(c.recipients(&others()), Some(Recipients::One(1)));
+        c.click(TO_EMPIRE, true, "Me", &others());
+        assert_eq!(c.recipients(&others()), Some(Recipients::One(3)));
+        c.hear("Testers", "hi");
+        assert_eq!(c.lines, ["Me: hello", "Me: war", "Testers: hi"]);
+    }
+
+    #[test]
+    fn the_panel_shows_the_last_lines() {
+        let mut c = Chat::default();
+        for i in 0..5 {
+            c.hear("A", &i.to_string());
+        }
+        type_in(&mut c, "hi");
+        c.to = 3;
+        let content = c.content(&others());
+        assert_eq!(content.tables[0].rows, [["A: 2"], ["A: 3"], ["A: 4"]]);
+        assert_eq!(content.view.texts[ENTRY_TEXT], "hi_");
+        assert_eq!(content.view.texts[TO_EMPIRE], "Testers");
+        assert_eq!(content.view.radio[SEND_TO], 3);
+    }
+}

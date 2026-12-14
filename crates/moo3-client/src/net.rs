@@ -7,12 +7,14 @@
 //! screens come later.
 
 use moo3_net::{
-    client_turn_played, host_turn_played, Connection, Host, Lobby, LobbyChoice, Message, NetError,
-    SaveGame, SavedTurn, Settings, StartGame, Versions,
+    client_listen, client_say, client_turn_heard, host_listen, host_say, host_turn_heard,
+    Connection, Heard, Host, Lobby, LobbyChoice, Message, NetError, Recipients, SaveGame,
+    SavedTurn, Settings, StartGame, Versions,
 };
 use moo3_sim::{CommandBuffer, GameState, StartPreference, TurnReport};
 use std::sync::mpsc::{channel, Receiver, Sender, TryRecvError};
 use std::thread;
+use std::time::Duration;
 
 /// One machine's place in a networked game.
 pub enum Role {
@@ -70,7 +72,7 @@ pub fn host_game(
     for (mut conn, client) in conns {
         conn.send(&Message::StartGame(start.clone())).map_err(net)?;
         let empire = empire_of(&start, client)?;
-        seats.push(moo3_net::turn::Seat { conn, empire });
+        seats.push(moo3_net::turn::Seat::new(conn, empire));
     }
     Ok(Joined {
         empire: empire_of(&start, moo3_net::lobby::HOST)?,
@@ -251,10 +253,10 @@ pub fn host_lobby(
                         for (mut conn, client, _) in guests.drain(..) {
                             conn.send(&Message::Resync(Box::new(save.clone())))
                                 .map_err(net)?;
-                            seats.push(moo3_net::turn::Seat {
+                            seats.push(moo3_net::turn::Seat::new(
                                 conn,
-                                empire: empire_of(&save.start, client)?,
-                            });
+                                empire_of(&save.start, client)?,
+                            ));
                         }
                         Ok(Joined {
                             empire: empire_of(&save.start, moo3_net::lobby::HOST)?,
@@ -317,10 +319,7 @@ pub fn host_lobby(
                         let mut seats = Vec::new();
                         for (mut conn, client, _) in guests.drain(..) {
                             conn.send(&Message::StartGame(start.clone())).map_err(net)?;
-                            seats.push(moo3_net::turn::Seat {
-                                conn,
-                                empire: empire_of(&start, client)?,
-                            });
+                            seats.push(moo3_net::turn::Seat::new(conn, empire_of(&start, client)?));
                         }
                         Ok(Joined {
                             empire: empire_of(&start, moo3_net::lobby::HOST)?,
@@ -536,52 +535,121 @@ type Job = (GameState, CommandBuffer);
 /// the turn failed.
 pub type Turned = Result<(GameState, TurnReport, Vec<CommandBuffer>), String>;
 
-/// The turns of a networked game, run on their own thread.
+/// What the turn thread is asked to do.
+enum Work {
+    Turn(Box<Job>),
+    /// This machine's player says something.
+    Say(Recipients, String),
+}
+
+/// How long the turn thread waits for work before it reads the chat.
+const LISTEN: Duration = Duration::from_millis(30);
+
+/// The turns of a networked game, run on their own thread, and the chat
+/// beside them.
 pub struct NetTurns {
-    jobs: Sender<Job>,
+    jobs: Sender<Work>,
     done: Receiver<Turned>,
+    heard: Receiver<Heard>,
     /// A turn is out and its result not yet taken.
     pub busy: bool,
 }
 
 impl NetTurns {
-    /// Start the turn thread for `empire`'s seat.
-    pub fn spawn(role: Role, empire: u8) -> NetTurns {
-        let (jobs, inbox) = channel::<Job>();
+    /// Start the turn thread for `empire`'s seat, in the game `state`
+    /// (whose treaties say who is an ally until the first turn is played).
+    pub fn spawn(role: Role, empire: u8, state: &GameState) -> NetTurns {
+        let (jobs, inbox) = channel::<Work>();
         let (outbox, done) = channel::<Turned>();
+        let (ears, heard) = channel::<Heard>();
+        let mut last = state.clone();
         thread::spawn(move || {
             let mut role = role;
-            for (mut state, mine) in inbox {
-                let result = match &mut role {
-                    Role::Host(seats) => {
-                        host_turn_played(&mut state, Some(empire), Some(mine), seats)
+            // Reading chat stops after a failure; the next turn reports it.
+            let mut listening = true;
+            loop {
+                let mut lines = Vec::new();
+                match inbox.recv_timeout(LISTEN) {
+                    Ok(Work::Turn(job)) => {
+                        let (mut state, mine) = *job;
+                        let result = match &mut role {
+                            Role::Host(seats) => host_turn_heard(
+                                &mut state,
+                                Some(empire),
+                                Some(mine),
+                                seats,
+                                &mut lines,
+                            ),
+                            Role::Guest(conn) => {
+                                client_turn_heard(&mut state, conn, empire, mine, &mut lines)
+                            }
+                        };
+                        for l in lines {
+                            let _ = ears.send(l);
+                        }
+                        let failed = result.is_err();
+                        if result.is_ok() {
+                            last = state.clone();
+                        }
+                        if outbox
+                            .send(
+                                result
+                                    .map(|p| (state, p.report, p.orders))
+                                    .map_err(|e| e.to_string()),
+                            )
+                            .is_err()
+                            || failed
+                        {
+                            break;
+                        }
                     }
-                    Role::Guest(conn) => client_turn_played(&mut state, conn, empire, mine),
-                };
-                let failed = result.is_err();
-                if outbox
-                    .send(
-                        result
-                            .map(|p| (state, p.report, p.orders))
-                            .map_err(|e| e.to_string()),
-                    )
-                    .is_err()
-                    || failed
-                {
-                    break;
+                    Ok(Work::Say(to, text)) => {
+                        let said = match &mut role {
+                            Role::Host(seats) => host_say(seats, &last, empire, to, &text),
+                            Role::Guest(conn) => client_say(conn, to, &text),
+                        };
+                        listening &= said.is_ok();
+                    }
+                    Err(std::sync::mpsc::RecvTimeoutError::Timeout) if listening => {
+                        let wait = Duration::from_millis(1);
+                        let read = match &mut role {
+                            Role::Host(seats) => host_listen(seats, &last, Some(empire), wait),
+                            Role::Guest(conn) => client_listen(conn, wait),
+                        };
+                        match read {
+                            Ok(read) => lines = read,
+                            Err(_) => listening = false,
+                        }
+                        for l in lines {
+                            let _ = ears.send(l);
+                        }
+                    }
+                    Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {}
+                    Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => break,
                 }
             }
         });
         NetTurns {
             jobs,
             done,
+            heard,
             busy: false,
         }
     }
 
+    /// Say `text` to `to`.
+    pub fn say(&self, to: Recipients, text: String) {
+        let _ = self.jobs.send(Work::Say(to, text));
+    }
+
+    /// The chat lines heard since the last call.
+    pub fn heard(&self) -> Vec<Heard> {
+        self.heard.try_iter().collect()
+    }
+
     /// Hand a turn to the thread. Ignored while one is out.
     pub fn end_turn(&mut self, state: GameState, mine: CommandBuffer) {
-        if !self.busy && self.jobs.send((state, mine)).is_ok() {
+        if !self.busy && self.jobs.send(Work::Turn(Box::new((state, mine)))).is_ok() {
             self.busy = true;
         }
     }
@@ -735,9 +803,33 @@ mod tests {
         // The game plays on the connections the lobby made.
         let mut states = [build(&me.start), build(&them.start)];
         let mut turns = [
-            NetTurns::spawn(me.role, me.empire),
-            NetTurns::spawn(them.role, them.empire),
+            NetTurns::spawn(me.role, me.empire, &states[0]),
+            NetTurns::spawn(them.role, them.empire, &states[1]),
         ];
+        // Chat between turns, both ways.
+        turns[1].say(Recipients::All, "hi".into());
+        turns[0].say(Recipients::One(them.empire), "hello".into());
+        let hear = |t: &NetTurns| {
+            let start = std::time::Instant::now();
+            loop {
+                let h = t.heard();
+                if !h.is_empty() {
+                    return h;
+                }
+                assert!(start.elapsed().as_secs() < 20, "timed out");
+                thread::sleep(std::time::Duration::from_millis(5));
+            }
+        };
+        let to_host = hear(&turns[0]);
+        assert_eq!(
+            (to_host[0].from, to_host[0].text.as_str()),
+            (them.empire, "hi")
+        );
+        let to_guest = hear(&turns[1]);
+        assert_eq!(
+            (to_guest[0].from, to_guest[0].text.as_str()),
+            (me.empire, "hello")
+        );
         for (i, (t, state)) in turns.iter_mut().zip(&states).enumerate() {
             let empire = [me.empire, them.empire][i];
             t.end_turn(
@@ -781,8 +873,8 @@ mod tests {
         let mut states = [build(&me.start), build(&them.start)];
         let mut record = SaveGame::new([0; 32], [0; 32], me.start.clone());
         let mut turns = [
-            NetTurns::spawn(me.role, me.empire),
-            NetTurns::spawn(them.role, them.empire),
+            NetTurns::spawn(me.role, me.empire, &states[0]),
+            NetTurns::spawn(them.role, them.empire, &states[1]),
         ];
         for t in 0..2 {
             for (i, (turns, state)) in turns.iter_mut().zip(&states).enumerate() {

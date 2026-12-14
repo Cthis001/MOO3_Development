@@ -11,6 +11,7 @@
 
 pub mod assets;
 pub mod camera;
+pub mod chat;
 pub mod choose_race;
 pub mod image;
 pub mod locate;

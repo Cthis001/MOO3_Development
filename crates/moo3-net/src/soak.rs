@@ -72,10 +72,7 @@ impl Soak {
         let mut seats = Vec::new();
         for _ in 1..self.people.max(1) {
             let (conn, client, _) = host.accept()?;
-            seats.push(Seat {
-                conn,
-                empire: client + 1,
-            });
+            seats.push(Seat::new(conn, client + 1));
         }
         seats.sort_by_key(|s| s.empire);
         let mut state = self.start();

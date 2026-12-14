@@ -29,7 +29,10 @@ pub use message::{Digest, Message, Recipients};
 pub use relay::{Relay, RelayRoom, RELAY_PORT};
 pub use save::{LoadError, SaveGame, SavedTurn};
 pub use session::{Liveness, Person, Roster, DROP_AFTER, HEARTBEAT_EVERY};
-pub use turn::{client_turn, client_turn_played, host_turn, host_turn_played, Played, TurnError};
+pub use turn::{
+    client_listen, client_say, client_turn, client_turn_heard, client_turn_played, host_listen,
+    host_say, host_turn, host_turn_heard, host_turn_played, Heard, Played, TurnError,
+};
 
 /// Wire format version; both ends must match.
 /// Wire format version; both ends must match. 2 added the events,

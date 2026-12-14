@@ -650,6 +650,30 @@ texts by the spinner above them (`ngoRSpCP//ngoRTxSp@4,0`: a text key can
 now name any rect above it with `//`). A list's box steps to its next item
 on a click and back on a right click, where the original opens a menu.
 
+## Chat in a network game
+
+`MainUI_Screen` holds the chat panel, `ChatDspR` (546 by 128 at 127,22,
+hidden until asked for). The `` ` `` key opens and closes it (`HOTCHAT1`,
+"Open / close chat display" in `wsHotKeys.txt`). Its parts:
+
+* `MsgsRct`, the list of lines (`MsgsLst` rows of `MsgDataR`, 21 high,
+  in a 57-pixel box with a scroll bar): the port shows the last three.
+* `ChatMsgR`, the box to type in (its text rect at 3,5), and `SendMsgR`
+  (SEND).
+* `ChatOptR`, "Send To:", a radio group (`but_radio_sm`): `RBtnR001` All,
+  `RBtnR002` Allies, `RBtnR003` Enemies, `RBtnR004` one empire, named by
+  the drop-down `ChtEmprR` beside it. The help texts (`HTCHSTAL` and so
+  on) say allies are those "allied" with the sender and enemies those
+  "at war": in the port, a treaty in force and war.
+* `ChatTogR`, a tab under the panel.
+
+The waiting screen of a network turn (`Waiting.dat`'s `WaitPlyr`) has
+the same chat (`MpyChatR` at 127,408) under the list of players; the
+port keeps its plainer `waiting` screen and draws `ChatDspR` over it,
+so chat works while waiting too. The panel is `moo3_client::chat`; a
+line coming in opens it. The empire button offers only the other
+players' empires.
+
 ## Not done
 
 * What the rect's other own fields, the transform's three `u16` and most
