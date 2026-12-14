@@ -25,6 +25,8 @@ png = "0.18"
 ab_glyph = "0.2"
 # Sound output (the audio library cthis chose).
 cpal = "0.18"
+# The time of day in the system's time zone, for the time display.
+jiff = "0.2"
 
 [lints]
 workspace = true

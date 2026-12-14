@@ -614,6 +614,74 @@ pub fn shown_turn(state: &GameState) -> u32 {
     state.turn.saturating_add(1)
 }
 
+/// The time display (`TimeDspR`): a click steps it through the turn,
+/// the galactic cycle, the time of day and, in a timed game, the time
+/// left in the turn (`0x44f7d0`, four ways with a timer, else three).
+pub const TIME_DISPLAY: &str = "TimeDspR";
+
+/// What the time display shows in each of its ways, from the display
+/// strings `TIMEDSP0` to `TIMEDSP3` (English kept as the fallback).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct TimeShown {
+    /// 0 turn, 1 galactic cycle, 2 time of day, 3 time left.
+    pub way: u8,
+    /// The time of day, hours 0 to 23 and minutes.
+    pub clock: (u32, u32),
+    /// Seconds left in the turn, in a timed game.
+    pub left: Option<u64>,
+}
+
+/// The next way the display shows after a click: three ways, or four
+/// with a turn timer.
+pub fn next_time_way(way: u8, timed: bool) -> u8 {
+    (way + 1) % if timed { 4 } else { 3 }
+}
+
+/// The galactic cycle of the turn the state is on: 1.5 a turn (the
+/// SITREP read `GALACTIC CYCLE 3.0` on turn 2 and `7.5` on turn 5,
+/// `docs/parity/observed-original.md`), with one decimal.
+pub fn galactic_cycle(state: &GameState) -> String {
+    let tenths = u64::from(shown_turn(state)) * 15;
+    format!("{}.{}", tenths / 10, tenths % 10)
+}
+
+/// The display's text: the template for the way, with its value put in
+/// (`%turnNumber%`, `%galCycle:0.1%`, `%currentTime%` as `%2d:%02d AM`,
+/// `%timeLeft%` as `%2d:%02d` minutes and seconds).
+pub fn time_text(state: &GameState, t: TimeShown, strings: Option<&moo3_data::Strings>) -> String {
+    let way = if t.way == 3 && t.left.is_none() {
+        0
+    } else {
+        t.way
+    };
+    let (key, fallback) = match way {
+        1 => ("TIMEDSP1", "GC: %galCycle:0.1%"),
+        2 => ("TIMEDSP2", "TIME: %currentTime%"),
+        3 => ("TIMEDSP3", "TIMER: %timeLeft%"),
+        _ => ("TIMEDSP0", "TURN: %turnNumber%"),
+    };
+    let template = strings.and_then(|s| s.get(key)).unwrap_or(fallback);
+    let (h, m) = t.clock;
+    let (h12, half) = match h {
+        0..=11 => (h, "AM"),
+        _ => (h, "PM"),
+    };
+    // The original takes twelve off only above 12, so midnight reads 0.
+    let h12 = if h12 > 12 { h12 - 12 } else { h12 };
+    let left = t.left.unwrap_or(0);
+    let mut out = template.to_owned();
+    for (k, v) in [
+        ("%turnNumber%", shown_turn(state).to_string()),
+        ("%galCycle:0.1%", galactic_cycle(state)),
+        ("%galCycle%", galactic_cycle(state)),
+        ("%currentTime%", format!("{h12:2}:{m:02} {half}")),
+        ("%timeLeft%", format!("{:2}:{:02}", left / 60, left % 60)),
+    ] {
+        out = out.replace(k, &v);
+    }
+    out
+}
+
 /// The name the original offers when saving: the empire's name in capitals,
 /// two spaces, and the turn in four digits (`HUMAN  Turn 0001`).
 pub fn save_name(empire: &str, turn: u32) -> String {
@@ -3596,6 +3664,20 @@ mod tests {
         let mut state = GameState::new(7, &moo3_sim::GalaxyConfig::default());
         let v = view(&state, None);
         assert_eq!(v.texts.get("TimeDspR").map(String::as_str), Some("TURN 1"));
+        // The time display's four ways, a click stepping through them.
+        let t = |way, left| TimeShown {
+            way,
+            clock: (14, 5),
+            left,
+        };
+        assert_eq!(time_text(&state, t(0, None), None), "TURN: 1");
+        assert_eq!(time_text(&state, t(1, None), None), "GC: 1.5");
+        assert_eq!(time_text(&state, t(2, None), None), "TIME:  2:05 PM");
+        assert_eq!(time_text(&state, t(3, Some(125)), None), "TIMER:  2:05");
+        assert_eq!(time_text(&state, t(3, None), None), "TURN: 1", "untimed");
+        assert_eq!(next_time_way(2, false), 0);
+        assert_eq!(next_time_way(2, true), 3);
+        assert_eq!(next_time_way(3, true), 0);
         assert!(v.hide.iter().any(|h| h == "ChatDspR"));
         state.turn = 9;
         assert_eq!(shown_turn(&state), 10);

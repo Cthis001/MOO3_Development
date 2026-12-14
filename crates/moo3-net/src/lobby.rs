@@ -37,6 +37,9 @@ pub struct Settings {
     /// How many galactic specials: 0 fewer, 1 average, 2 more (the
     /// original's `0x9c7119`; `moo3_data::rules::specials::FEWER` ...).
     pub specials: u8,
+    /// Minutes each turn may take before it ends by itself (the
+    /// original's `0x9c7124`); `None` for no limit (`0x9c7128`).
+    pub turn_timer: Option<u32>,
 }
 
 impl Settings {
@@ -46,6 +49,9 @@ impl Settings {
     /// on Fewer).
     pub const EVENTS: u8 = 1;
     pub const SPECIALS: u8 = 1;
+    /// No turn timer, as the port has always played (the original's
+    /// START NEW GAME starts on ten minutes).
+    pub const TURN_TIMER: Option<u32> = None;
     pub const VICTORIES: [bool; 3] = [true; 3];
     pub const COMBAT_TIMER: Option<u32> = Some(5);
 
@@ -60,6 +66,7 @@ impl Settings {
             victories: Self::VICTORIES,
             combat_timer: Self::COMBAT_TIMER,
             specials: Self::SPECIALS,
+            turn_timer: Self::TURN_TIMER,
         }
     }
 }
@@ -394,16 +401,28 @@ pub(crate) fn put_settings(w: &mut Writer, s: &Settings) {
         None => w.u8(0),
     }
     w.u8(s.specials);
+    put_minutes(w, s.turn_timer);
+}
+
+fn put_minutes(w: &mut Writer, m: Option<u32>) {
+    match m {
+        Some(n) => {
+            w.u8(1);
+            w.u32(n);
+        }
+        None => w.u8(0),
+    }
 }
 
 pub(crate) fn get_settings(r: &mut Reader) -> Result<Settings, WireError> {
-    get_settings_of(r, true, true)
+    get_settings_of(r, crate::save::VERSION)
 }
 
-/// Settings as written with the events, victories and combat timer
-/// (`rest`), or as the first saves wrote them, without; with the specials
-/// setting or, before save version 6, without (Average).
-fn get_settings_of(r: &mut Reader, rest: bool, specials: bool) -> Result<Settings, WireError> {
+/// Settings as a save of `version` wrote them: from version 2 with the
+/// events, victories and combat timer, from 6 the specials setting
+/// (Average before), from 7 the turn timer (none before).
+fn get_settings_of(r: &mut Reader, version: u16) -> Result<Settings, WireError> {
+    let rest = version >= 2;
     let galaxy = r.string()?;
     let lanes = if get_flag(r)? {
         Some(r.string()?)
@@ -420,8 +439,11 @@ fn get_settings_of(r: &mut Reader, rest: bool, specials: bool) -> Result<Setting
         }
         s.combat_timer = if get_flag(r)? { Some(r.u32()?) } else { None };
     }
-    if specials {
+    if version >= 6 {
         s.specials = r.u8()?;
+    }
+    if version >= 7 {
+        s.turn_timer = if get_flag(r)? { Some(r.u32()?) } else { None };
     }
     Ok(s)
 }
@@ -548,7 +570,7 @@ pub(crate) fn put_start_game_of(w: &mut Writer, s: &StartGame, banners: bool, pi
 }
 
 pub(crate) fn get_start_game(r: &mut Reader) -> Result<StartGame, WireError> {
-    get_start_game_of(r, true, true, true, true)
+    get_start_game_of(r, crate::save::VERSION)
 }
 
 /// Race picks (CUSTOMIZE): a flag, then a count and each pick.
@@ -573,17 +595,12 @@ fn get_picks(r: &mut Reader) -> Result<Option<Vec<u32>>, WireError> {
     (0..n).map(|_| r.u32()).collect::<Result<_, _>>().map(Some)
 }
 
-/// A game start, its settings with or without their rest (see
-/// [`get_settings_of`]), its empires with or without their flag and
-/// colour.
-pub(crate) fn get_start_game_of(
-    r: &mut Reader,
-    rest: bool,
-    banners: bool,
-    picks: bool,
-    specials: bool,
-) -> Result<StartGame, WireError> {
-    let settings = get_settings_of(r, rest, specials)?;
+/// A game start as a save of `version` wrote it: its settings (see
+/// [`get_settings_of`]), its empires with their flag and colour from
+/// version 3 and their race picks from version 5.
+pub(crate) fn get_start_game_of(r: &mut Reader, version: u16) -> Result<StartGame, WireError> {
+    let (banners, picks) = (version >= 3, version >= 5);
+    let settings = get_settings_of(r, version)?;
     let seed = r.u64()?;
     let n = r.count(4 + 3)?;
     let mut empires = Vec::with_capacity(n);
@@ -632,6 +649,7 @@ mod tests {
             victories: Settings::VICTORIES,
             combat_timer: Settings::COMBAT_TIMER,
             specials: Settings::SPECIALS,
+            turn_timer: Settings::TURN_TIMER,
         }
     }
 

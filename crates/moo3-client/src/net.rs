@@ -874,6 +874,7 @@ mod tests {
             victories: moo3_net::Settings::VICTORIES,
             combat_timer: moo3_net::Settings::COMBAT_TIMER,
             specials: moo3_net::Settings::SPECIALS,
+            turn_timer: moo3_net::Settings::TURN_TIMER,
         };
         let host = host_lobby(listener, versions(), settings, 5, "Ann".into(), None, None);
         host.order(LobbyOrder::Launch);
@@ -1084,6 +1085,7 @@ mod tests {
             victories: moo3_net::Settings::VICTORIES,
             combat_timer: moo3_net::Settings::COMBAT_TIMER,
             specials: moo3_net::Settings::SPECIALS,
+            turn_timer: moo3_net::Settings::TURN_TIMER,
         };
         let mut heard = Vec::new();
         let me = host_game(&mut host, settings, 1, 77, &mut |m| {
@@ -1142,6 +1144,7 @@ mod tests {
                 victories: moo3_net::Settings::VICTORIES,
                 combat_timer: moo3_net::Settings::COMBAT_TIMER,
                 specials: moo3_net::Settings::SPECIALS,
+                turn_timer: moo3_net::Settings::TURN_TIMER,
             },
             seed: 9,
             empires: (0..2)

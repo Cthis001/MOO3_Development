@@ -21,8 +21,9 @@ const MAGIC: &[u8; 8] = b"MOO3SAVE";
 /// to the game. Version 4 added the original's save a game was loaded
 /// from (plan 7.5). Version 5 added each empire's race picks
 /// (CUSTOMIZE); older saves have none. Version 6 added the specials
-/// setting; older saves play Average, as they were made.
-const VERSION: u16 = 6;
+/// setting; older saves play Average, as they were made. Version 7 added
+/// the turn timer; older saves have none.
+pub(crate) const VERSION: u16 = 7;
 
 /// A game as its start and its orders.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -155,13 +156,7 @@ impl SaveGame {
         }
         let build = r.array32()?;
         let data = r.array32()?;
-        let start = get_start_game_of(
-            &mut r,
-            version >= 2,
-            version >= 3,
-            version >= 5,
-            version >= 6,
-        )?;
+        let start = get_start_game_of(&mut r, version)?;
         let original = match version >= 4 {
             true if r.u8()? != 0 => Some(r.bytes()?.to_vec()),
             _ => None,
@@ -207,6 +202,7 @@ mod tests {
                 victories: Settings::VICTORIES,
                 combat_timer: Settings::COMBAT_TIMER,
                 specials: Settings::SPECIALS,
+                turn_timer: Settings::TURN_TIMER,
             },
             seed: 5,
             empires: (0..2)
@@ -287,8 +283,9 @@ mod tests {
         // combat timer, which load as the defaults.
         let mut settings = Writer::default();
         crate::lobby::put_settings(&mut settings, &start.settings);
-        // The events, victories, no combat timer, and the specials.
-        let rest = 1 + 3 + 1 + 1;
+        // The events, victories, no combat timer, the specials and no turn
+        // timer.
+        let rest = 1 + 3 + 1 + 1 + 1;
         let old_settings = &settings.0[..settings.0.len() - rest];
         let bytes = save.encode();
         let at = 8 + 2 + 32 + 32;
