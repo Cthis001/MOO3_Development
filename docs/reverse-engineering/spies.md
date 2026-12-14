@@ -252,6 +252,21 @@ set to it. `0x6cc5e0` posts `StealTechS` to the thief only when the
 local player is the thief and the globals are set, so the thief never
 hears of its theft (see `docs/original-bugs.md`).
 
+**Buildings (pass 142).** `EvBldDes` (`tDestroyBuildingEffect`, slot 4
+`0x6800a0`) has an area kind as its number (`+0xc`, the mission's text:
+MilBuildDestroyed 6, GovBuildDestroyed 5, EconBuildDestroyed 3,
+RecBuildDestroyed 7, ScienceBuildDestroyed and MajorGovResearch 4). It
+goes through the target's planets (empire slot `0x2d4`); for each with
+an area of that kind (planet slot `0x490`), each region the target owns
+(region slot 25) and its three area slots (region slot 33), every
+building not already destroyed (building slot 5) of an area of that kind
+(area `+0x8`) is a candidate. One is drawn and destroyed (building slot
+6; removed at the planet's turn). The target report gets the planet
+(`0x587170`) and the building's technology. The original posts it only
+on the target's own machine; the port posts it to the target. Ported as
+`GameState::destroy_area_building`, which removes the building at once
+and takes a region of the planet's owner as the target's.
+
 **Ships and ground units.** `EvShRDly` (TrainingDepots,
 `tSendReserveShipsToDelayBox`) and `EvGrRDly` (SupportDisrupted,
 `tSendReserveGruntsToDelayBox`) make that many draws among the target's
@@ -370,8 +385,7 @@ reports `ScandalCorrect`, `ScandalLie` and `ScandalAccuser` are in
 
 ### Not ported yet
 
-The effect that destroys buildings (`EvBldDes`; it draws, rolls and
-reports to the owner but does nothing else yet), the office's settings for a person
+The office's settings for a person
 (below), the leaders' spy skills, the empire cost factor, the leaders in
 the office's and the ministries' jobs, and the press freedom order.
 

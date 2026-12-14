@@ -208,6 +208,15 @@ pub trait Host {
     /// `EvShADes` (empire slot 151, `0x67b950`): `n` ships drawn from one
     /// of `empire`'s task forces are destroyed. Returns how many.
     fn destroy_active(&mut self, empire: EmpireId, n: i64, rng: &mut GameRng) -> i64;
+    /// `EvBldDes` (`tDestroyBuildingEffect` slot 4, `0x6800a0`): one
+    /// building drawn among those in `empire`'s economy areas of kind
+    /// `class` is destroyed. Returns its planet and technology.
+    fn destroy_building(
+        &mut self,
+        empire: EmpireId,
+        class: i64,
+        rng: &mut GameRng,
+    ) -> Option<(moo3_core::StarId, u8, crate::modifiers::Tag)>;
 }
 
 impl Spies {
@@ -1228,6 +1237,20 @@ fn strike(
         }
         return true;
     }
+    // The text is the area kind; the target report has the planet and
+    // the building.
+    if m.class == "EvBldDes" {
+        let class = crate::events::strict(&text).unwrap_or(0);
+        if let Some((star, orbit, id)) = host.destroy_building(target, class, rng) {
+            if !m.target.is_empty() {
+                let mut r = Report::new(target, m.target.as_str());
+                r.value1 = Some(Value::Planet { star, orbit });
+                r.value2 = Some(Value::Tech(id.to_string()));
+                host.report(r);
+            }
+        }
+        return true;
+    }
     let Some(effect) = crate::events::effect_of(&m.class, &text, rng) else {
         return false;
     };
@@ -2161,6 +2184,21 @@ mod tests {
             self.waits.push((empire, true, -n));
             n.min(1)
         }
+        fn destroy_building(
+            &mut self,
+            empire: EmpireId,
+            class: i64,
+            _: &mut GameRng,
+        ) -> Option<(moo3_core::StarId, u8, crate::modifiers::Tag)> {
+            self.waits.push((empire, false, 100 + class));
+            (class == 6).then(|| {
+                (
+                    moo3_core::StarId(2),
+                    3,
+                    crate::modifiers::Tag::new("Barracks"),
+                )
+            })
+        }
     }
 
     /// A Significant scandal every time: the cover-up roll is 1, against
@@ -2403,6 +2441,17 @@ mod tests {
         m.modifiers = "0".into();
         assert!(strike(&m, (EmpireId(1), 4, None), &[], &mut log, &mut rng));
         assert_eq!(log.reports.len(), 3);
+        // A building: the text is the area kind; none found, no report.
+        let mut m = mission("Raze", 1, 0, "EvBldDes", 1, "6");
+        m.target = "RazeT".into();
+        assert!(strike(&m, (EmpireId(4), 4, None), &[], &mut log, &mut rng));
+        assert_eq!(log.waits.last(), Some(&(EmpireId(4), false, 106)));
+        let r = log.reports.last().unwrap();
+        assert_eq!(r.kind, "RazeT");
+        assert_eq!(r.value2, Some(Value::Tech("Barracks".into())));
+        m.modifiers = "5".into();
+        assert!(strike(&m, (EmpireId(4), 4, None), &[], &mut log, &mut rng));
+        assert_eq!(log.reports.len(), 4);
     }
 
     #[test]
