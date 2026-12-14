@@ -679,7 +679,11 @@ written back by `0x4538b0`:
   hidden.
 
 The settings are reset by `0x4c2a70` (difficulty 0, 8 computer players,
-events 1, both victory flags on). The screen is `moo3_client::new_game`;
+events 1, both victory flags on). The port remembers the last
+single-player game's choices in its own `NewGame.ini` (`new_game::path`,
+`Choices::load` and `save`), one `key=value` line each keyed by the
+screen's rect names; it neither reads nor writes the original's
+`quickgame.dat`, which also holds the race and its picks. The screen is `moo3_client::new_game`;
 the port draws the check boxes (`View.checks`) and names the counters'
 texts by the spinner above them (`ngoRSpCP//ngoRTxSp@4,0`: a text key can
 now name any rect above it with `//`). A list's box steps to its next item

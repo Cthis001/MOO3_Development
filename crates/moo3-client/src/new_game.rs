@@ -8,6 +8,8 @@
 //! original builds and keeps them (`0x454710`, `0x453a20`, `0x4538b0`) is
 //! in "Start new game" in `docs/reverse-engineering/ui-layouts.md`.
 
+use std::path::{Path, PathBuf};
+
 use crate::choose_race::Card;
 use crate::screen::{Area, View};
 
@@ -96,6 +98,84 @@ impl Choices {
     /// How many computer empires the game has.
     pub fn computers(&self) -> u8 {
         self.counters[0]
+    }
+
+    /// Reads remembered choices; a line that is missing, does not read or
+    /// is out of range keeps the default.
+    pub fn parse(text: &str) -> Choices {
+        let mut c = Choices::default();
+        for line in text.lines() {
+            let Some((key, value)) = line.split_once('=') else {
+                continue;
+            };
+            let Ok(n) = value.trim().parse::<u8>() else {
+                continue;
+            };
+            let key = key.trim();
+            if let Some(i) = COUNTERS.iter().position(|(k, _, _)| *k == key) {
+                let (_, least, most) = COUNTERS[i];
+                if (least..=most).contains(&n) {
+                    c.counters[i] = n;
+                }
+            } else if let Some(i) = LISTS.iter().position(|(k, _)| *k == key) {
+                c.lists[i] = n;
+            } else if let Some(i) = FLAG_KEYS.iter().position(|k| *k == key) {
+                c.flags[i] = n != 0;
+            }
+        }
+        c
+    }
+
+    /// The choices as text, one `key=value` line each, keyed by the
+    /// screen's rect names.
+    pub fn text(&self) -> String {
+        let mut out = String::new();
+        for ((k, _, _), v) in COUNTERS.iter().zip(self.counters) {
+            out.push_str(&format!("{k}={v}\n"));
+        }
+        for ((k, _), v) in LISTS.iter().zip(self.lists) {
+            out.push_str(&format!("{k}={v}\n"));
+        }
+        for (k, v) in FLAG_KEYS.iter().zip(self.flags) {
+            out.push_str(&format!("{k}={}\n", u8::from(v)));
+        }
+        out
+    }
+
+    /// The choices remembered in `path`, or the defaults.
+    pub fn load(path: &Path) -> Choices {
+        std::fs::read_to_string(path)
+            .map(|t| Choices::parse(&t))
+            .unwrap_or_default()
+    }
+
+    pub fn save(&self, path: &Path) -> Result<(), String> {
+        if let Some(d) = path.parent() {
+            std::fs::create_dir_all(d).map_err(|e| format!("{}: {e}", d.display()))?;
+        }
+        std::fs::write(path, self.text()).map_err(|e| format!("{}: {e}", path.display()))
+    }
+}
+
+/// Keys for the six flags in the remembered choices.
+const FLAG_KEYS: [&str; 6] = [
+    "NoCombatTimer",
+    "ngoRChUG",
+    "ngoRChUC",
+    "ngoRChVO",
+    "SoleSuperpower",
+    "ngoRChVX",
+];
+
+/// Where the last single-player game's choices are kept, as the
+/// original keeps them in `quickgame.dat` (`0x454c40` writes it on START
+/// GAME, `0x453a20` reads it when the screen opens): `MOO3_NEW_GAME` if
+/// set, else `NewGame.ini` in the port's folder of the user's
+/// application data. The original's own file stays as it is.
+pub fn path() -> PathBuf {
+    match std::env::var_os("MOO3_NEW_GAME") {
+        Some(p) => PathBuf::from(p),
+        None => crate::saves::app_dir().join("NewGame.ini"),
     }
 }
 
@@ -209,6 +289,7 @@ impl Screen {
 }
 
 #[cfg(test)]
+#[allow(clippy::unwrap_used)]
 mod tests {
     use super::*;
 
@@ -257,6 +338,25 @@ mod tests {
         assert_eq!(s.victories, [true; 3]);
         assert_eq!(s.combat_timer, Some(5));
         assert_eq!(Choices::default().computers(), 8);
+    }
+
+    #[test]
+    fn choices_are_remembered() {
+        let c = Choices {
+            counters: [3, 7, 0, 9],
+            lists: [2, 3, 4, 5, 1],
+            flags: [true, false, true, false, false, true],
+        };
+        assert_eq!(Choices::parse(&c.text()), c);
+        // Lines out of range or unread keep the defaults.
+        let d = Choices::parse("ngoRSpCP=40\nngoRDDDi=x\nnonsense\n");
+        assert_eq!(d, Choices::default());
+        let dir = std::env::temp_dir().join(format!("moo3-new-game-{}", std::process::id()));
+        let path = dir.join("NewGame.ini");
+        c.save(&path).unwrap();
+        assert_eq!(Choices::load(&path), c);
+        std::fs::remove_dir_all(&dir).unwrap();
+        assert_eq!(Choices::load(&path), Choices::default());
     }
 
     #[test]
