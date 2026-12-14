@@ -272,17 +272,92 @@ allowance of one and raises the pick's cost by half, as the random event
 does. Theft follows `0x680e00`, and the victim's report is posted to the
 victim.
 
-Then, after the reports, the owner's scandal office takes the
-mission's cover-up rating and scandal factor (`[empire slot 175]` slots
-57 to 63), not ported yet.
+Then, after the reports and the lasting entry, the scandal (below).
+
+## Pass 137: scandals
+
+After a mission (`0x6cc5e0`) the owner's office (empire slot 175) runs
+its scandal slots with the mission's `CoverUpRating` and `ScandalFactor`.
+The office's vtable as Ghidra counts it starts at `0x92907c` (slot `n` at
+`+4n`): slots 56 `0x68a5b0`, 57 `0x68a790`, 58 `0x68c250`, 59 `0x689ed0`,
+60 `0x68cad0`, 61 `0x68d020`, 62 `0x68cbc0`, 63 `0x68ce90`. The rolls use
+the spies' stream (`0x9d8d94 + 0xb0`). The port is `Dice::scandal`.
+
+**Tables** (`SpyScandals.txt`, `0x6d14d0`, by position; a table with the
+wrong row count or too few columns stays empty):
+
+| Table | Where | What |
+|---|---|---|
+| `Cover Up Formula` (5 rows) | `+0x4a0`, fixed | internal security multiplier, government offices divider, big leader divider, double agent adder, total multiplier |
+| `Cover Up By Press Freedom` (6) | `+0x4c8` | Free to Banned |
+| `Political Fallout` (6 rows, 7 columns) | `+0x4e0` on | the `DieSize` row (a byte), then for Slight to Major: highest roll, faction die (byte), faction mod, unrest die (byte), unrest mod |
+| `Attribution Lottery` (6, 3) | `+0x594` | balls for rightly accused, a known enemy accused, none accused, by certainty; an empty cell is 5 |
+| `Diplomatic Fallout` (5, 5) | `+0x530` on | casus belli die and dice, relation die and dice, offended core reaction |
+| `Additional Political Fallout` (5, 2) | `+0x5f4`, `+0x608` | social state hit, government legitimacy die |
+
+`Scandal Attribution Press Mods` (`SpyMissionDieMods.txt`, `+0x5dc`)
+adds to the attribution roll by the owner's press freedom. `Misc Cover
+Up and Scandal` is not read here.
+
+**Press freedom** is the empire's `+0x20c`, order 22 with setting 2
+(`0x678d40`); the constructor (`0x6714a0`) leaves it alone (0, Free). The
+port keeps it as `Empire::press`, read from saves (`+0x1fc` block, fifth
+word); the order is not accepted yet.
+
+1. **Cover-up** (slot 57). With no target the mission stays hidden. The
+   sum is: the ability of the leader in the target office's first job
+   (kind `0x20`, office `+0x68`); the ability of the leader in the
+   owner's first ministry job (kind `0x26`, empire slot 173) over the
+   first multiplier; the owner's ruler's ability (empire slot 12, leader
+   slot 19) over the big leader divider; the target office's setting 1
+   (`+0x18`, 1 from the constructor `0x689270`, changed by orders the
+   port does not take); and the owner's press value. Each quotient
+   truncates; the sum times the total multiplier, truncated, is the die.
+   The roll is 1 to the die; at most the cover-up rating means a scandal.
+   The port has no leaders in those two jobs (they count as none).
+2. **Level** (slot 58): a roll of 1 to `DieSize`, plus the cover-up roll
+   over 5 rounded up, plus the scandal factor, less the target's ruler's
+   ability and its office's setting 1. The first level whose highest roll
+   it does not pass, Slight (0) to Major (4).
+3. **Political fallout** (slot 63): a faction roll (dropped), then an
+   unrest roll plus the unrest mod; for Significant, Big and Major that
+   becomes `EvEmpMod` `MdUnrest-=` on the target with the report
+   `CitizenFearT` (slot 59). An empire effect posts no report, and its
+   modifier goes on the list the ageing step empties.
+4. **Attribution** (slot 56): the `SpyDieRolls` scandal row, with the
+   spy's modifier (slot 4) and the owner's press mod when there is a
+   target. Outcomes 0 to 4 are certainties 0 to 4, 6 is 5 (blame shifted),
+   5 and anything past the table mean no attribution. Then slot 61: a
+   lottery (weights squared, the `"0.2"` threshold) over the certainty's
+   three columns. Rightly accused stores the owner but falls through to
+   the exit that blames nobody; a known enemy is a second lottery over
+   every other empire (living or not) the target has no record with, at
+   2 balls each (the weight is minus the relation and casus belli bands,
+   which only a missing record makes positive); none accused blames
+   nobody.
+5. **Nobody blamed** (slot 60): `SocState +=` the social state hit and,
+   with a die above 0, `GovLegit -=` a roll, both on the target's list
+   (empire slot 50), which ageing empties.
+6. **Someone blamed** (slot 62): `CasusBel -=` and `DiploPts -=` the sums
+   of the level's dice, then `BaseCore +=` the core reaction when above
+   0, applied twice as the target's view of the accused (`0x5bec40` after
+   each addition, the list kept). The relation counts only `+=`
+   (`0x5b1fa0`, `0x5b4b50`), and the shipped reactions are 0 or less, so
+   nothing changes. A Significant, Big or Major scandal sets `0x8000`,
+   `0x4000` or `0x2000` on the target's side flags (`+0x28`) when the two
+   have a record, which a blamed stranger never has.
+
+So a scandal only rolls dice; see `docs/original-bugs.md`, row 25. The
+reports `ScandalCorrect`, `ScandalLie` and `ScandalAccuser` are in
+`Sitrep.txt` but nothing in the program names them.
 
 ### Not ported yet
 
 The effects that reach ships, ground units and buildings (`EvShRDly`,
 `EvGrRDly`, `EvShADes`, `EvBldDes`; they draw, roll and report to the
 owner but do nothing else yet: the delay box, sectors' ships and
-buildings by class are needed), scandals and their
-attribution, disinformation, moles and spy rings, operation points and
+buildings by class are needed), disinformation, moles and spy rings, operation points and
 the office's spending rows, the leaders' spy skills, the empire cost
-factor, war and peace releasing prisoners (slots 64, 65, 68), and the AI's
-use of spies.
+factor, war and peace releasing prisoners (slots 64, 65, 68), the leaders
+in the office's and the ministries' jobs, the press freedom order, and
+the AI's use of spies.

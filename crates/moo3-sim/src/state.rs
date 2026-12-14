@@ -3435,6 +3435,8 @@ fn spy_empires(rules: &RaceRules, empires: &[Empire]) -> Vec<crate::spies::Empir
             government: e.government,
             oppression: e.oppression,
             mods: empire_mods(rules, e),
+            ruler: e.ruler.as_ref().map_or(0, |r| i64::from(r.ability)),
+            press: e.press,
         })
         .collect()
 }
@@ -3664,6 +3666,21 @@ impl EventHost<'_> {
 
 /// Spy missions act on the galaxy through the same host as events.
 impl crate::spies::Host for EventHost<'_> {
+    fn met(&self, a: EmpireId, b: EmpireId) -> bool {
+        self.state.diplomacy.relation(a, b).is_some()
+    }
+
+    fn scandal_flag(&mut self, target: EmpireId, accused: EmpireId, flag: u32) {
+        if let Some(s) = self
+            .state
+            .diplomacy
+            .relation_mut(target, accused)
+            .and_then(|r| r.side_mut(target))
+        {
+            s.flags |= flag;
+        }
+    }
+
     fn reach(&self, empire: EmpireId) -> Vec<usize> {
         crate::events::Host::reach(self, empire, 1)
     }

@@ -2,9 +2,10 @@
 //! recruits can train at once, upkeep), `SpySkills.txt` (which skills a
 //! new spy can draw), `SpyMissionDieRolls.txt` and `SpyMissionDieMods.txt`
 //! (the dice of every step of a spy's life), the names in
-//! `SpyNames.txt` and the missions a spy carries out (`SpyMissions.txt`).
-//! The original loads them in `0x6d08a0`, `0x6d1ba0`, `0x6d0d00`,
-//! `0x6d1ac0` and `0x6ced70`, by position; see
+//! `SpyNames.txt`, the missions a spy carries out (`SpyMissions.txt`) and
+//! the scandals that follow them (`SpyScandals.txt`). The original loads
+//! them in `0x6d08a0`, `0x6d1ba0`, `0x6d0d00`, `0x6d1ac0`, `0x6ced70` and
+//! `0x6d14d0`, by position; see
 //! `docs/reverse-engineering/spies.md`.
 
 use moo3_core::Fixed;
@@ -20,6 +21,7 @@ pub const ROLLS: &str = "SpyMissionDieRolls";
 pub const MODS: &str = "SpyMissionDieMods";
 pub const NAMES: &str = "SpyNames";
 pub const MISSIONS: &str = "SpyMissions";
+pub const SCANDALS: &str = "SpyScandals";
 
 /// Skills a spy can have (`SpySkills` columns), Cipher (0) to Torture (16).
 pub const SKILLS: usize = 17;
@@ -154,6 +156,67 @@ pub struct SpyRules {
     pub activity: [Fixed; 4],
     /// `BluntInstruments`, in order.
     pub missions: Vec<MissionRow>,
+    /// `Scandal Attribution Press Mods` (`+0x5dc`): what the owner's press
+    /// freedom adds to the attribution roll, Free to Banned.
+    pub attribution_press: [i64; PRESS],
+    /// `SpyScandals.txt`.
+    pub scandals: Scandals,
+}
+
+/// Press freedom levels (empire `+0x20c`): Free (0) to Banned (5).
+pub const PRESS: usize = 6;
+/// Fallout levels: Slight (0) to Major (4).
+pub const LEVELS: usize = 5;
+/// `Attribution Lottery` rows: Dead to Rights (0) to Blame Shifted (5).
+pub const CERTAINTIES: usize = 6;
+
+/// One `Political Fallout` row (`+0x4e0` on).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct Fallout {
+    /// `Max Die Roll`: the highest total of this level.
+    pub max: i64,
+    /// `Faction Die Size` and `Faction Mod` (a byte and a word).
+    pub faction_die: i64,
+    pub faction_mod: i64,
+    /// `Unrest Die Size` and `Unrest Mod` (a byte and a word).
+    pub unrest_die: i64,
+    pub unrest_mod: i64,
+}
+
+/// One `Diplomatic Fallout` row (`+0x530` on, by column).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct DiplomaticFallout {
+    pub casus_belli_die: i64,
+    pub casus_belli_dice: i64,
+    pub relation_die: i64,
+    pub relation_dice: i64,
+    /// `Offended Core Reaction`.
+    pub core: i64,
+}
+
+/// `SpyScandals.txt` (`0x6d14d0`). A table with the wrong number of rows
+/// or too few columns is left empty.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct Scandals {
+    /// `Cover Up Formula` (`+0x4a0`): the internal security ability
+    /// multiplier, the government offices ability divider, the big leader
+    /// ability divider, the double agent adder and the total multiplier.
+    pub cover_up: [Fixed; 5],
+    /// `Cover Up By Press Freedom` (`+0x4c8`), Free to Banned.
+    pub press: [i64; PRESS],
+    /// `Political Fallout`'s `DieSize` row (a byte, `+0x4e0`).
+    pub die: i64,
+    /// The levels' rows of `Political Fallout`.
+    pub fallout: [Fallout; LEVELS],
+    /// `Attribution Lottery` (`+0x594`): balls for rightly accused, a known
+    /// enemy accused and none accused, by certainty; an empty cell is 5.
+    pub attribution: [[i64; 3]; CERTAINTIES],
+    /// `Diplomatic Fallout`, by level.
+    pub diplomatic: [DiplomaticFallout; LEVELS],
+    /// `Additional Political Fallout` (`+0x5f4`, `+0x608`): the social
+    /// state hit and the government legitimacy die, by level.
+    pub social: [i64; LEVELS],
+    pub legitimacy_die: [i64; LEVELS],
 }
 
 impl SpyRules {
@@ -297,7 +360,96 @@ pub fn load(set: &RuleSet) -> Result<SpyRules> {
     if let Some(sheet) = set.sheet(MISSIONS) {
         load_missions(&mut s, sheet);
     }
+    if let Some(t) = set
+        .sheet(MODS)
+        .and_then(|s| s.table("Scandal Attribution Press Mods"))
+    {
+        for (i, p) in s.attribution_press.iter_mut().enumerate() {
+            *p = atoi(text(t, i, 0));
+        }
+    }
+    if let Some(sheet) = set.sheet(SCANDALS) {
+        s.scandals = load_scandals(sheet);
+    }
     Ok(s)
+}
+
+fn columns(t: &Table) -> usize {
+    t.rows.iter().map(|r| r.cells.len()).max().unwrap_or(0)
+}
+
+/// `0x6d14d0`. The dice sizes are kept in bytes.
+fn load_scandals(sheet: &crate::sheet::Spreadsheet) -> Scandals {
+    let mut s = Scandals::default();
+    let byte = |v: i64| i64::from(v as i8);
+    if let Some(t) = sheet
+        .table("Cover Up Formula")
+        .filter(|t| t.rows.len() == 5)
+    {
+        for (i, c) in s.cover_up.iter_mut().enumerate() {
+            *c = decimal(Some(t), 0, i);
+        }
+    }
+    if let Some(t) = sheet
+        .table("Cover Up By Press Freedom")
+        .filter(|t| t.rows.len() == PRESS)
+    {
+        for (i, p) in s.press.iter_mut().enumerate() {
+            *p = atoi(text(t, 0, i));
+        }
+    }
+    if let Some(t) = sheet
+        .table("Political Fallout")
+        .filter(|t| t.rows.len() == LEVELS + 1 && columns(t) >= 7)
+    {
+        s.die = byte(atoi(text(t, 0, 0)));
+        for (i, f) in s.fallout.iter_mut().enumerate() {
+            let c = |col| atoi(text(t, col, i + 1));
+            *f = Fallout {
+                max: c(0),
+                faction_die: byte(c(1)),
+                faction_mod: c(2),
+                unrest_die: byte(c(3)),
+                unrest_mod: c(4),
+            };
+        }
+    }
+    if let Some(t) = sheet
+        .table("Attribution Lottery")
+        .filter(|t| t.rows.len() == CERTAINTIES && columns(t) >= 3)
+    {
+        for (row, balls) in s.attribution.iter_mut().enumerate() {
+            for (col, b) in balls.iter_mut().enumerate() {
+                let cell = text(t, col, row);
+                *b = if cell.is_empty() { 5 } else { atoi(cell) };
+            }
+        }
+    }
+    if let Some(t) = sheet
+        .table("Diplomatic Fallout")
+        .filter(|t| t.rows.len() == LEVELS && columns(t) >= 5)
+    {
+        for (i, d) in s.diplomatic.iter_mut().enumerate() {
+            let c = |col| atoi(text(t, col, i));
+            *d = DiplomaticFallout {
+                casus_belli_die: c(0),
+                casus_belli_dice: c(1),
+                relation_die: c(2),
+                relation_dice: c(3),
+                core: c(4),
+            };
+        }
+    }
+    if let Some(t) = sheet
+        .table("Additional Political Fallout")
+        .filter(|t| t.rows.len() == LEVELS && columns(t) >= 2)
+    {
+        for i in 0..LEVELS {
+            s.social[i] = atoi(text(t, 0, i));
+            s.legitimacy_die[i] = atoi(text(t, 1, i));
+        }
+    }
+    s
 }
 
 /// `0x6ced70`: the activity multipliers (exactly four columns, else
@@ -433,5 +585,61 @@ mod tests {
             (m[1].circle, m[1].ops, m[1].modifiers.as_str()),
             (0, 0, "MdUnrest+=5")
         );
+    }
+
+    #[test]
+    fn scandals_read_by_position() {
+        let scandals = "TableStart\tCover Up Formula\n\
+            ColumnHeadingsStart\tMods\nRowHeadingsStart\n\
+            A\t1\nB\t2\nC\t3\nD\t10\nE\t2.5\nTableEnd\n\
+            TableStart\tCover Up By Press Freedom\n\
+            ColumnHeadingsStart\tMods\nRowHeadingsStart\n\
+            A\t0\nB\t1\nC\t2\nD\t3\nE\t4\nF\t9\nTableEnd\n\
+            TableStart\tPolitical Fallout\n\
+            ColumnHeadingsStart\tMax\tFD\tFM\tUD\tUM\tCD\tCC\nRowHeadingsStart\n\
+            DieSize\t30\t0\t0\t0\t0\t0\t0\n\
+            L1\t5\t2\t-1\t0\t0\t0\t0\nL2\t10\t2\t-1\t0\t0\t0\t0\n\
+            L3\t15\t3\t1\t4\t1\t0\t0\nL4\t20\t3\t2\t4\t2\t0\t0\n\
+            L5\t999\t300\t3\t8\t3\t0\t0\nTableEnd\n\
+            TableStart\tAttribution Lottery\n\
+            ColumnHeadingsStart\tR\tK\tN\nRowHeadingsStart\n\
+            A\t100\t1\t1\nB\t90\t2\t2\nC\t80\t3\t3\n\
+            D\t70\t4\t4\nE\t60\t5\nF\t1\t50\t1\nTableEnd\n\
+            TableStart\tDiplomatic Fallout\n\
+            ColumnHeadingsStart\tA\tB\tC\tD\tE\nRowHeadingsStart\n\
+            L1\t10\t1\t0\t0\t0\nL2\t10\t2\t6\t1\t0\nL3\t10\t3\t6\t2\t-1\n\
+            L4\t10\t4\t6\t3\t-2\nL5\t10\t5\t6\t4\t3\nTableEnd\n\
+            TableStart\tAdditional Political Fallout\n\
+            ColumnHeadingsStart\tS\tG\nRowHeadingsStart\n\
+            L1\t-1\t0\nL2\t-2\t0\nL3\t-3\t5\nL4\t-4\t6\nL5\t-5\t7\nTableEnd\n";
+        let mods = "TableStart\tScandal Attribution Press Mods\n\
+            ColumnHeadingsStart\tA\tB\tC\tD\tE\tF\nRowHeadingsStart\n\
+            Mods\t-4\t-2\t0\t1\t2\t4\nTableEnd\n";
+        let mut set = RuleSet::default();
+        set.insert(Spreadsheet::parse_str(SCANDALS, scandals).unwrap());
+        set.insert(Spreadsheet::parse_str(MODS, mods).unwrap());
+        let s = load(&set).unwrap();
+        assert_eq!(s.attribution_press, [-4, -2, 0, 1, 2, 4]);
+        let c = &s.scandals;
+        assert_eq!(c.cover_up[4], Fixed::from_ratio(5, 2).unwrap());
+        assert_eq!(c.press[5], 9);
+        assert_eq!(c.die, 30);
+        assert_eq!(
+            c.fallout[2],
+            Fallout {
+                max: 15,
+                faction_die: 3,
+                faction_mod: 1,
+                unrest_die: 4,
+                unrest_mod: 1
+            }
+        );
+        // Dice sizes are bytes.
+        assert_eq!(c.fallout[4].faction_die, 44);
+        assert_eq!(c.attribution[0], [100, 1, 1]);
+        assert_eq!(c.attribution[4], [60, 5, 5], "an empty cell is 5");
+        assert_eq!(c.diplomatic[4].core, 3);
+        assert_eq!(c.diplomatic[1].relation_die, 6);
+        assert_eq!((c.social[2], c.legitimacy_die[2]), (-3, 5));
     }
 }

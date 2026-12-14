@@ -164,6 +164,9 @@ pub struct Empire {
     /// [`SPENDING`], [`BALANCED`] (every empire starts here, `0x671c10`)
     /// or [`SAVINGS`].
     pub spending_policy: u8,
+    /// Press freedom (empire `+0x20c`, order 22 with setting 2): Free (0)
+    /// to Banned (5), which scandals read. The constructor leaves it at 0.
+    pub press: u8,
     /// The budget tab's four spending sliders (empire `+0xe0 + 4n`, order
     /// 60), in thousandths of what the empire can spend: [`GRANTS`],
     /// [`MILITARY_GRANTS`], [`ADDITIONAL_RESEARCH`] and [`UNREST`]. They
@@ -359,6 +362,7 @@ impl Empire {
             slave_oppression: 0,
             war_footing: 0,
             spending_policy: BALANCED,
+            press: 0,
             budget_shares: START_SHARES,
             budget_items: [0; BUDGET_ITEMS],
             maintenance: 0,
@@ -412,6 +416,11 @@ impl StableHash for Empire {
         h.i64(self.maintenance);
         h.u8(self.war_footing);
         h.u8(self.spending_policy);
+        // Only a press that is not free is hashed, so games hash as before.
+        if self.press != 0 {
+            h.u8(0x50);
+            h.u8(self.press);
+        }
         for s in self.budget_shares {
             h.u32(u32::from(s));
         }

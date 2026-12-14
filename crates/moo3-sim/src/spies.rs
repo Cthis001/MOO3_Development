@@ -30,6 +30,11 @@ use crate::reports::{Report, Value};
 /// Empire slots the office keeps a value for.
 pub const EMPIRES: usize = 32;
 
+/// An office's setting 1 (office `+0x18`), which the cover-up and the
+/// fallout read: 1 from the constructor (`0x689270`); orders 9 to 13
+/// would change it, and are not ported.
+const OFFICE_SETTING: i64 = 1;
+
 /// A spy's status (`+0x58`).
 pub mod status {
     /// On the bench at home.
@@ -190,6 +195,11 @@ pub trait Host {
     fn tech_id(&self, app: usize) -> Option<String>;
     /// Post a situation report.
     fn report(&mut self, report: Report);
+    /// Whether `a` and `b` have a relation record (`0x5b36a0`).
+    fn met(&self, a: EmpireId, b: EmpireId) -> bool;
+    /// A scandal's flag on `target`'s view of `accused` (`0x5b3700`,
+    /// side `+0x28`); nothing when they have not met.
+    fn scandal_flag(&mut self, target: EmpireId, accused: EmpireId, flag: u32);
 }
 
 impl Spies {
@@ -215,6 +225,12 @@ pub struct Empire {
     pub oppression: i64,
     /// The empire's modifiers (race, technologies, leaders, laws).
     pub mods: Modifiers,
+    /// Its ruler's ability (empire slot 12 and leader slot 19), 0 with
+    /// none.
+    pub ruler: i64,
+    /// Its press freedom (empire `+0x20c`, order 22 with setting 2): Free
+    /// (0) to Banned (5).
+    pub press: u8,
 }
 
 fn add(mods: &Modifiers, tag: &str) -> i64 {
@@ -345,6 +361,11 @@ impl Dice<'_> {
     }
     fn fingered(&self, s: &Spy) -> i64 {
         s.fingered + self.owner.fingered
+    }
+
+    /// Any empire, living or not (`0x6b4230`).
+    fn empire(&self, id: EmpireId) -> Option<&Empire> {
+        self.empires.iter().find(|e| e.id == id)
     }
 
     fn target(&self, s: &Spy) -> Option<&Empire> {
@@ -908,6 +929,164 @@ impl Dice<'_> {
                 target,
                 dagger,
             });
+        }
+        self.scandal(s, target, (m.cover_up, m.scandal));
+    }
+
+    /// What follows a mission (`0x6cc5e0`, the owner's office slots 56 to
+    /// 63): unless it is covered up, a scandal of some level breaks in
+    /// the target; the target may blame someone. Its modifiers go on lists
+    /// the ageing step empties, and its diplomatic modifiers are ones the
+    /// relation ignores, so only its dice and flags remain.
+    fn scandal(&mut self, s: &Spy, target: EmpireId, (cover_up, factor): (i64, i64)) {
+        let Some(roll) = self.exposed(s, cover_up) else {
+            return;
+        };
+        let level = self.fallout_level(s, roll, factor);
+        let row = level.and_then(|l| self.rules.scandals.fallout.get(l).copied());
+        let row = row.unwrap_or_default();
+        // Slot 63 (`0x68ce90`): the faction roll is dropped.
+        self.rng.range_i64(1, row.faction_die + 1);
+        let unrest = self.rng.range_i64(1, row.unrest_die + 1) + row.unrest_mod;
+        if matches!(level, Some(2..=4)) {
+            // Slot 59 (`0x689ed0`): `EvEmpMod` `MdUnrest-=` on the target,
+            // which posts no report and whose modifier the ageing step
+            // drops.
+            let _ = crate::events::effect_of("EvEmpMod", &format!("MdUnrest-={unrest}"), self.rng);
+        }
+        match self.accused(s, target) {
+            Some(accused) => self.diplomatic_fallout(target, accused, level),
+            None => {
+                // Slot 60 (`0x68cad0`): `SocState` and a roll of
+                // `GovLegit` on the target's own list.
+                let die = level
+                    .and_then(|l| self.rules.scandals.legitimacy_die.get(l))
+                    .copied()
+                    .unwrap_or(0);
+                if die > 0 {
+                    self.rng.range_i64(1, die + 1);
+                }
+            }
+        }
+    }
+
+    /// Slot 57 (`0x68a790`): the cover-up. `None` when the mission stays
+    /// hidden (or has no target), else the roll, at most `cover_up`. The
+    /// roll is one to the sum of the target's internal security leader's
+    /// ability (none in the port), the owner's government offices
+    /// leader's (none in the port) and ruler's abilities over their
+    /// divisors, the target office's setting 1 (1: the orders that change
+    /// it are not ported) and the owner's press freedom, times the total
+    /// multiplier.
+    fn exposed(&mut self, s: &Spy, cover_up: i64) -> Option<i64> {
+        self.empire(s.target?)?;
+        let c = &self.rules.scandals;
+        let owner = self.empires.iter().find(|e| e.id == s.owner);
+        let mut x: i64 = 0;
+        if let Some(o) = owner.filter(|o| o.ruler > 0) {
+            let div = c.cover_up[2];
+            if div > Fixed::ZERO {
+                x += Fixed::from_int(o.ruler)
+                    .checked_div(div)
+                    .unwrap_or(Fixed::ZERO)
+                    .trunc();
+            }
+        }
+        x += OFFICE_SETTING;
+        let press = owner.map_or(0, |o| usize::from(o.press));
+        x += c.press.get(press).copied().unwrap_or(0);
+        let total = (Fixed::from_int(x) * c.cover_up[4]).trunc();
+        let roll = self.rng.range_i64(1, total + 1);
+        (cover_up >= roll).then_some(roll)
+    }
+
+    /// Slot 58 (`0x68c250`): the level, Slight (0) to Major (4): a roll of
+    /// the `DieSize`, plus the cover-up roll over 5 rounded up and the
+    /// mission's scandal factor, less the target's ruler's ability and
+    /// its office's setting 1. `None` past every level.
+    fn fallout_level(&mut self, s: &Spy, roll: i64, factor: i64) -> Option<usize> {
+        let c = &self.rules.scandals;
+        let d = self.rng.range_i64(1, c.die + 1);
+        let mut v = crate::projects::ceil(Fixed::from_int(roll).div_int(5)) + factor;
+        if let Some(t) = s.target.and_then(|t| self.empire(t)) {
+            v -= t.ruler + OFFICE_SETTING;
+        }
+        let total = d + v;
+        c.fallout.iter().position(|f| total <= f.max)
+    }
+
+    /// Slots 56 and 61 (`0x68a5b0`, `0x68d020`): whom the target blames.
+    /// The scandal roll (with the owner's press) gives a certainty; a
+    /// lottery over its row picks rightly accused, a known enemy or none
+    /// (weights squared, the 0.2 threshold). A known enemy is drawn the
+    /// same way from the empires the target has no record with (2 balls
+    /// each: the original counts minus the two relation bands, -1 each
+    /// without a record). Rightly accused falls through to the "none"
+    /// exit (a missing `break`), so the spy's owner is never blamed; see
+    /// `docs/original-bugs.md`.
+    fn accused(&mut self, s: &Spy, target: EmpireId) -> Option<EmpireId> {
+        let press = self
+            .empires
+            .iter()
+            .find(|e| e.id == s.owner)
+            .map_or(0, |o| usize::from(o.press));
+        let extra = self.empire(target).map_or(0, |_| {
+            self.rules
+                .attribution_press
+                .get(press)
+                .copied()
+                .unwrap_or(0)
+        });
+        let certainty = match self.roll(s, row::SCANDAL, extra)? {
+            c @ 0..=4 => c,
+            6 => 5,
+            _ => return None,
+        };
+        let c = &self.rules.scandals;
+        let balls: Vec<(usize, i64)> = (0..3)
+            .map(|col| (col, c.attribution[certainty][col]))
+            .filter(|&(_, w)| w != 0)
+            .collect();
+        if lottery(self.rng, &balls)? != 1 {
+            return None;
+        }
+        let strangers: Vec<(EmpireId, i64)> = self
+            .empires
+            .iter()
+            .filter(|e| e.id != target && !self.host.met(target, e.id))
+            .map(|e| (e.id, 2))
+            .collect();
+        crate::ground::weighted_pick(
+            &strangers,
+            Fixed::from_ratio(1, 5).unwrap_or(Fixed::ZERO),
+            self.rng,
+        )
+    }
+
+    /// Slot 62 (`0x68cbc0`): `CasusBel -=` and `DiploPts -=` (sums of the
+    /// level's dice) and `BaseCore +=` the offended core reaction when
+    /// above 0, applied as the target's view of the accused. The relation
+    /// takes only `+=`, so they do nothing; a Significant, Big or Major
+    /// scandal sets a flag on that view (`0x8000`, `0x4000`, `0x2000`).
+    fn diplomatic_fallout(&mut self, target: EmpireId, accused: EmpireId, level: Option<usize>) {
+        let d = level
+            .and_then(|l| self.rules.scandals.diplomatic.get(l))
+            .copied()
+            .unwrap_or_default();
+        for _ in 0..d.casus_belli_dice {
+            self.rng.range_i64(1, d.casus_belli_die + 1);
+        }
+        for _ in 0..d.relation_dice {
+            self.rng.range_i64(1, d.relation_die + 1);
+        }
+        let flag = match level {
+            Some(2) => 0x8000,
+            Some(3) => 0x4000,
+            Some(4) => 0x2000,
+            _ => 0,
+        };
+        if flag != 0 {
+            self.host.scandal_flag(target, accused, flag);
         }
     }
 
@@ -1641,6 +1820,8 @@ mod tests {
                 government: 6,
                 oppression: 0,
                 mods: Modifiers::default(),
+                ruler: 0,
+                press: 0,
             })
             .collect()
     }
@@ -1832,6 +2013,9 @@ mod tests {
         sabotaged: Vec<(EmpireId, usize)>,
         stolen: Vec<(EmpireId, EmpireId)>,
         reports: Vec<Report>,
+        /// Pairs with a relation record.
+        met: Vec<(u32, u32)>,
+        flags: Vec<(EmpireId, EmpireId, u32)>,
     }
 
     impl Host for Log {
@@ -1855,6 +2039,108 @@ mod tests {
         fn report(&mut self, report: Report) {
             self.reports.push(report);
         }
+        fn met(&self, a: EmpireId, b: EmpireId) -> bool {
+            self.met.contains(&(a.0, b.0)) || self.met.contains(&(b.0, a.0))
+        }
+        fn scandal_flag(&mut self, target: EmpireId, accused: EmpireId, flag: u32) {
+            self.flags.push((target, accused, flag));
+        }
+    }
+
+    /// A Significant scandal every time: the cover-up roll is 1, against
+    /// a cover-up rating of 5, and the level's total comes to 11.
+    fn scandalous(attribution: [i64; 3]) -> SpyRules {
+        let mut r = rules();
+        fix(&mut r, row::MISSION, 6);
+        fix(&mut r, row::SCANDAL, 1);
+        r.activity = [Fixed::ONE; 4];
+        let mut m = mission("Loud", 6, 0, "EvEmpMod", 1, "MdUnrest+=1");
+        m.cover_up = 5;
+        m.scandal = 10;
+        r.missions = vec![m];
+        let c = &mut r.scandals;
+        c.cover_up[4] = Fixed::ONE;
+        c.die = 1;
+        for (f, max) in c.fallout.iter_mut().zip([0, 5, 100, 200, 999]) {
+            f.max = max;
+            f.unrest_die = 4;
+        }
+        c.attribution[1] = attribution;
+        c.diplomatic[2].casus_belli_die = 20;
+        c.diplomatic[2].casus_belli_dice = 2;
+        r
+    }
+
+    fn scandal_world(r: &SpyRules) -> (Vec<Empire>, Vec<Vec<(StarId, u8)>>) {
+        let mut e = empires();
+        e.push(Empire {
+            id: EmpireId(2),
+            ..e[1].clone()
+        });
+        let _ = r;
+        (e, vec![Vec::new(); 3])
+    }
+
+    #[test]
+    fn a_scandal_blames_an_empire_the_target_never_met() {
+        let r = scandalous([0, 50, 0]);
+        let (e, planets) = scandal_world(&r);
+        let world = World {
+            rules: &r,
+            empires: &e,
+            planets: &planets,
+        };
+        let mut spies = Spies::default();
+        let mut a = spy(Some(1), status::FIELD);
+        a.circle = 6;
+        spies.office_mut(EmpireId(0)).spies = vec![Some(a)];
+        let mut log = Log {
+            met: vec![(0, 1)],
+            ..Log::default()
+        };
+        phase(&world, &mut spies, 5, &mut log, &mut GameRng::new(5));
+        // Only empire 2 is a stranger to the target, so it is blamed; a
+        // Significant scandal flags the target's view of it.
+        assert_eq!(log.flags, [(EmpireId(1), EmpireId(2), 0x8000)]);
+    }
+
+    #[test]
+    fn rightly_accusing_the_owner_blames_nobody() {
+        let r = scandalous([50, 0, 0]);
+        let (e, planets) = scandal_world(&r);
+        let world = World {
+            rules: &r,
+            empires: &e,
+            planets: &planets,
+        };
+        let mut spies = Spies::default();
+        let mut a = spy(Some(1), status::FIELD);
+        a.circle = 6;
+        spies.office_mut(EmpireId(0)).spies = vec![Some(a)];
+        let mut log = Log::default();
+        phase(&world, &mut spies, 5, &mut log, &mut GameRng::new(5));
+        assert!(log.flags.is_empty());
+        // Empire modifiers post no target report: only the owner hears.
+        assert_eq!(log.reports.len(), 1);
+    }
+
+    #[test]
+    fn a_covered_up_mission_makes_no_scandal() {
+        let mut r = scandalous([0, 50, 0]);
+        r.missions[0].cover_up = 0;
+        let (e, planets) = scandal_world(&r);
+        let world = World {
+            rules: &r,
+            empires: &e,
+            planets: &planets,
+        };
+        let mut spies = Spies::default();
+        let mut a = spy(Some(1), status::FIELD);
+        a.circle = 6;
+        spies.office_mut(EmpireId(0)).spies = vec![Some(a)];
+        let mut log = Log::default();
+        phase(&world, &mut spies, 5, &mut log, &mut GameRng::new(5));
+        assert!(log.flags.is_empty());
     }
 
     #[test]

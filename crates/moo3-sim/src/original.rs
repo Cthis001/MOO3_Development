@@ -610,6 +610,7 @@ pub fn empires(
         m.war_footing = u8::try_from(e.field_13c[4]).unwrap_or(0);
         m.spending_policy = u8::try_from(e.field_13c[5]).unwrap_or(crate::empire::BALANCED);
         m.oppression = i64::from(e.field_1fc[1]);
+        m.press = u8::try_from(e.field_1fc[4]).unwrap_or(0);
         m.slave_oppression = i64::from(e.field_1fc[2]);
         out.empires.push(m);
         out.slots.push(p.slot);
