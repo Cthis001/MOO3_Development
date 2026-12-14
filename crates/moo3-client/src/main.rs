@@ -462,6 +462,8 @@ enum Front {
     Menu,
     Race(moo3_client::choose_race::Screen),
     NewGame(moo3_client::new_game::Screen),
+    /// CREDITS, opened at this moment.
+    Credits(std::time::Instant),
 }
 
 /// What a click or key on the front screens asked the app for.
@@ -469,6 +471,7 @@ enum FrontAct {
     Menu(moo3_client::menu::Choice),
     Race(moo3_client::choose_race::Done),
     NewGame(moo3_client::new_game::Done),
+    Credits(moo3_client::credits::Done),
 }
 
 /// What is drawn over the map: the original's main screen (or another
@@ -501,6 +504,8 @@ struct Hud {
     front_act: Option<FrontAct>,
     /// Every playable race, and the one QUICK GAME plays.
     race_list: moo3_client::choose_race::Races,
+    /// The pages of CREDITS.
+    credit_pages: Vec<moo3_client::credits::Page>,
     quick_race: u8,
     /// What START NEW GAME was last set to.
     game_choices: moo3_client::new_game::Choices,
@@ -749,6 +754,10 @@ impl Hud {
         let race_list = install
             .and_then(moo3_client::choose_race::Races::load)
             .unwrap_or_default();
+        let credit_pages = install
+            .and_then(|i| i.credits().ok())
+            .map(|t| moo3_client::credits::pages(&t))
+            .unwrap_or_default();
         let races = (0..=u8::MAX)
             .map(|c| race_list.title(c).unwrap_or_default())
             .collect();
@@ -768,6 +777,7 @@ impl Hud {
             front: None,
             front_act: None,
             race_list,
+            credit_pages,
             quick_race: 0,
             game_choices: Default::default(),
             setup: None,
@@ -846,8 +856,19 @@ impl Hud {
             }
             Front::Race(s) => (s.layout(), s.content()),
             Front::NewGame(s) => (moo3_client::new_game::LAYOUT, s.content()),
+            Front::Credits(_) => (moo3_client::credits::LAYOUT, self.credits_content().view),
         };
         Some((self.all.get(&name.to_ascii_lowercase())?.clone(), view))
+    }
+
+    /// What CREDITS shows now.
+    fn credits_content(&self) -> main_screen::ScreenContent {
+        let seconds = match &self.front {
+            Some(Front::Credits(opened)) => opened.elapsed().as_secs_f32(),
+            _ => 0.0,
+        };
+        let page = moo3_client::credits::page_at(&self.credit_pages, seconds);
+        moo3_client::credits::content(page)
     }
 
     fn front_pictures(&mut self, window: [f32; 2]) -> Vec<Placed> {
@@ -871,6 +892,14 @@ impl Hud {
             [window[0] / scale, window[1] / scale],
         )];
         let mut screen = lay_out(&layout, [0.0, 0.0], &view, &mut painter);
+        if matches!(self.front, Some(Front::Credits(_))) {
+            let areas = moo3_client::screen::areas(&layout, [0.0, 0.0], &view);
+            for t in &self.credits_content().tables {
+                if let Some(area) = areas.iter().find(|a| a.name == t.rect) {
+                    screen.extend(table(&mut painter, area, t));
+                }
+            }
+        }
         // What runs past the screen's edge (the main menu's logo) is cut.
         clip(&mut screen, [main_screen::WIDTH, main_screen::HEIGHT]);
         out.extend(screen);
@@ -905,6 +934,7 @@ impl Hud {
         self.front_act = match &mut self.front {
             Some(Front::Menu) => moo3_client::menu::click(&name).map(FrontAct::Menu),
             Some(Front::Race(s)) => s.click(&name).map(FrontAct::Race),
+            Some(Front::Credits(_)) => moo3_client::credits::click(&name).map(FrontAct::Credits),
             _ => None,
         };
     }
@@ -2667,8 +2697,22 @@ impl App {
                 self.hud.front = None;
                 self.hud.setup = Some(moo3_client::setup::Setup::new(&self.host.name));
             }
-            // The credits are not in the port yet.
-            FrontAct::Menu(Choice::Credits) => {}
+            FrontAct::Menu(Choice::Credits) => {
+                self.hud.front = Some(Front::Credits(std::time::Instant::now()));
+                if let Some(a) = &self.audio {
+                    a.music(moo3_client::credits::MUSIC);
+                }
+            }
+            FrontAct::Credits(moo3_client::credits::Done::MainMenu) => {
+                self.hud.front = Some(Front::Menu);
+                if let Some(a) = &self.audio {
+                    a.music(audio::MAP_MUSIC);
+                }
+            }
+            FrontAct::Credits(moo3_client::credits::Done::Quit) => {
+                event_loop.exit();
+                return;
+            }
             FrontAct::Menu(Choice::Quit) => {
                 event_loop.exit();
                 return;
@@ -3198,6 +3242,13 @@ impl ApplicationHandler for App {
     fn about_to_wait(&mut self, event_loop: &ActiveEventLoop) {
         self.poll_net(event_loop);
         self.poll_lobby(event_loop);
+        // CREDITS turns its pages by the clock.
+        if matches!(self.hud.front, Some(Front::Credits(_))) {
+            self.refresh();
+            event_loop.set_control_flow(winit::event_loop::ControlFlow::WaitUntil(
+                std::time::Instant::now() + std::time::Duration::from_millis(250),
+            ));
+        }
         self.poll_movie(event_loop);
     }
 
@@ -3407,6 +3458,9 @@ impl ApplicationHandler for App {
                 let key = typed(&event);
                 let act = match (&mut self.hud.front, key.as_ref()) {
                     (Some(Front::Race(s)), k) => s.key(k).map(FrontAct::Race),
+                    (Some(Front::Credits(_)), None) => {
+                        Some(FrontAct::Credits(moo3_client::credits::Done::MainMenu))
+                    }
                     (Some(Front::Menu), None) => {
                         Some(FrontAct::Menu(moo3_client::menu::Choice::Quit))
                     }
@@ -3675,6 +3729,9 @@ fn main() -> ExitCode {
             match hud.front_act.take() {
                 Some(FrontAct::Menu(moo3_client::menu::Choice::NewGame)) => {
                     hud.open_race_screen(0, "");
+                }
+                Some(FrontAct::Menu(moo3_client::menu::Choice::Credits)) => {
+                    hud.front = Some(Front::Credits(std::time::Instant::now()));
                 }
                 Some(FrontAct::Race(moo3_client::choose_race::Done::Choose { choice, name })) => {
                     hud.open_new_game(choice, &name);

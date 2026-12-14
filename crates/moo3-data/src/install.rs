@@ -153,6 +153,14 @@ impl Install {
         crate::strings::StringTable::parse("wsLeaderNames.txt", &bytes)
     }
 
+    /// `credits.txt`, the pages of the CREDITS screen (the Windows
+    /// version's; `mcredits.txt` is the Mac version's).
+    pub fn credits(&self) -> Result<String> {
+        let mut mob = crate::MobArchive::open(self.misc_text_mob())?;
+        let bytes = mob.read("MiscText/credits.txt")?;
+        crate::strings::decode_utf16("credits.txt", &bytes)
+    }
+
     /// Load every display string of a language.
     pub fn strings(&self, language: &str) -> Result<Strings> {
         Strings::from_mob_file(self.strings_mob(language))
