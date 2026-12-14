@@ -4,14 +4,15 @@
 //! A save is a run of sections, each an 8-byte tag, a 4-byte size and
 //! that many bytes. Inside, every object is written field by field by its
 //! own code, numbers big-endian, strings as a 4-byte length and that many
-//! UTF-16 (big-endian) characters. Only the header is read whole here;
-//! each empire's main figures are found by its name (see [`empires`]),
-//! since reading the players' section in order needs every kind of object
-//! it holds.
+//! UTF-16 (big-endian) characters. Each section has its reader: the
+//! header here, the small ones in [`small`], then [`technology`],
+//! [`galaxy`] and [`players`]. Each empire's main figures can also be
+//! found by its name (see [`Save::empire`]) without reading the rest.
 
 use crate::error::{DataError, Result};
 
 pub mod galaxy;
+pub mod players;
 pub mod small;
 pub mod technology;
 

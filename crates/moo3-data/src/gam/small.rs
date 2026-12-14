@@ -19,7 +19,7 @@ pub struct Modifier {
     pub field_20: u64,
 }
 
-fn modifier(r: &mut Reader) -> Result<Modifier> {
+pub(crate) fn modifier(r: &mut Reader) -> Result<Modifier> {
     Ok(Modifier {
         tag: r.u64()?,
         value: r.fixed()?,
