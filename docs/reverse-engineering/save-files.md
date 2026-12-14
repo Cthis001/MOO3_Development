@@ -1,0 +1,102 @@
+# The original's saved games (pass 112)
+
+Saves are `SaveGameFiles\*.gam`; autosaves are
+`SaveGameFiles\AutoSaveHistory\AutoSave_%05d.gam` (`0x4b1390`, every
+turn by default). The port reads them in `moo3_data::gam`; the
+`gam_ls` example prints what it reads.
+
+## Sections
+
+`0x4b0630` builds the file in memory twice (once to measure it) through
+`0x4afe90`, then writes it (`0x65fb50`). The file is a run of sections:
+an 8-byte tag, a 4-byte big-endian size, then the section's bytes. The
+tag is two four-letter codes (`'HEAD'`, `'R3SV'`) written as one 8-byte
+number, so the file holds it back to front: `VS3RDAEH` is `HEADR3SV`.
+
+`0x4afb30` registers each tag with a writer and a reader (`0x4afae0`).
+In file order:
+
+| Tag | Writer, reader | Holds |
+|---|---|---|
+| `HEADR3SV` | `0x4b15c0`, `0x4b19b0` | the header (below) |
+| `SPECIESV` | `0x6c9b70`, `0x6c9ba0` | species |
+| `POWERGSV` | `0x4ac940`, `0x4ac970` | power ratings |
+| `GAMMGRSV` | `0x4aef00`, `0x4aef30` | the game state (`0x602950`, below) |
+| `GALAXYSV` | `0x403b10`, `0x403be0` | stars, planets and the rest of the map |
+| `PLAYERSV` | `0x6b40f0`, `0x6b4150` | each player and their empire |
+| `TECHNOSV` | `0x4ac8e0`, `0x4ac910` | technology |
+| `FRGNRLSV` | `0x5bea50`, `0x5beae0` | foreign relations |
+| `ORNSENSV` | `0x5c1a20`, `0x5c1a50` | the Orion Senate |
+| `LDRHSTSV` | `0x691e80`, `0x691fc0` | leader history |
+| `ANTARXSV` | `0x5cf960`, `0x5cfad0` | the Antarans |
+| `EVENTSSV` | `0x6bb1b0`, `0x6bb230` | events |
+| `NOSYNCSV` | `0x4ac9a0`, `0x4aca00` | data kept outside the turn hash |
+| `MASTERSV` | `0x4ed720`, `0x4ed750` | the host's own data |
+| `SITREPSV` | `0x588270`, `0x588430` | the situation report |
+
+A Human game with eight computer players on a 150-star map is about
+1.6 MB: the galaxy about 500 KB, the players 670 KB and technology
+420 KB.
+
+## Inside a section
+
+Every object is written by its own code, field by field, with no
+lengths or field names: numbers are big-endian (`0x6eb550` swaps),
+fixed-point numbers 8 bytes (`0x6f4e00`; `0x10000` is 1), strings a
+4-byte count of characters and that many UTF-16 big-endian characters
+(`0x6e9510`). Each class's reader starts by skipping one byte, a version
+byte (`0xc1` in most). A class's reader calls its parent's first, so an
+empire's record is its player's (`0x60c970`), then `tEmpire` slot 73
+(`0x677140`): `tPoliticalUnit` (`0x60d370`), the empire's own fields
+(`0x5f2250`), then its child units, each a type byte and that unit's own
+reader, until a byte `0xff`. Some fields are read only when the object
+already has a part (a modifier list, a referenced object), so reading
+a section in order needs every class it holds.
+
+## The header (`0x4b1860`)
+
+After the version byte: two integers (1 and 1), a string (empty), six
+settings copied to globals on load (`600, -1, 20`, two bytes `1, 0`,
+`-1` in the samples; not traced), the ship style (`Classic_01`) and the
+language (`English`), then a byte count of players and for each
+(`0x602ce0`): a version byte, a byte (1), the race's tag (`RACE0000` for
+Humans, `RACE1001` for the Eoladi), the race's name and the empire's
+name. The New Orions are not listed.
+
+## The game state (`0x602950`)
+
+After the version byte: two 2-byte numbers (`+0x8`, then `+0xa`, the
+turn: 1 in a turn 1 save), six integers `+0xc` to `+0x20` (the last
+three are the game's random seeds), a fixed-point number and three
+bytes.
+
+## An empire's main figures
+
+`0x60d370` reads, after its version byte and the modifier part: a
+colour, an object reference, a fixed-point number, five integers at
+`+0x30` to `+0x40` (taxes, gross product, ...) and another fixed-point
+number. `0x5f2250` then reads the empire's name and, among much else:
+two bytes, the colour, `+0x88`, a byte, `+0x90`, `+0x94`, a byte, the
+treasury (`+0x9c`), three fixed-point numbers, the ten budget items'
+costs (`+0xb8`), the ten budget shares in thousandths (`+0xe0`),
+`+0x108` to `+0x14c`, and the general budgetary policy (`+0x150`).
+
+The port finds each empire by its name from the header and reads these
+figures around it; the rest of the players' section is not read yet.
+
+## What the samples show
+
+The three samples (turns 1, 5 and 10 of the Human game in
+[`../parity/observed-original.md`](../parity/observed-original.md)):
+
+* At turn 1 every empire's budget shares are the starting ones (100, 50,
+  50, 0) and every item costs 0, though the game's budget tab showed the
+  adviser's 77, 33 and 14 AU. So a save holds the state before the
+  turn's orders: the person's adviser's orders (and a computer's, made in
+  turn step 2) are carried out with the turn.
+* The Human empire's shares are 254, 109 and 47 at turns 5 and 10, the
+  ones that give 77, 33 and 14 AU of turn 1's 305 AU. So after turn 1 the
+  adviser leaves a person's shares alone, as found in pass 111. Each
+  computer empire's shares change from turn to turn.
+* The Human empire at turn 1: taxes 140, gross product 1337, treasury
+  165, the figures the game showed.

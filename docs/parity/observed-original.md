@@ -123,3 +123,12 @@ the original's saves (7.5) will allow a like-for-like check.
 `... Turn 0010.gam` (1.69 MB), and an autosave every turn in
 `SaveGameFiles\AutoSaveHistory`. These are the samples for 7.5. They are
 kept outside the repository.
+
+What the port reads from them (`moo3_data::gam`, see
+[`save-files.md`](../reverse-engineering/save-files.md)): the Human
+empire has 140 AU of taxes, a gross product of 1337 and 165 AU in the
+treasury at turn 1, as the screens showed; at turns 5 and 10 its budget
+shares are still the adviser's turn 1 ones (254, 109 and 47
+thousandths), while every computer empire's change each turn. A turn 1
+save still has the starting shares, so the adviser's orders are carried
+out with the turn.

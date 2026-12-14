@@ -433,8 +433,9 @@ impl GameState {
     }
 
     /// A person's turn opens (`0x4ac4b0`): their own AI player runs
-    /// ([`ai::advisers`]) and its orders are carried out at once, before
-    /// the person gives any.
+    /// ([`ai::advisers`]). The original carries its orders out with the
+    /// turn, ahead of the person's own; doing it now gives the same turn
+    /// and shows the result at once, as the original's screens do.
     fn open_turn(&mut self) {
         let people: Vec<EmpireId> = self
             .empires

@@ -1141,8 +1141,10 @@ So a computer empire keeps its starting government.
 
 `0x61e6d0`, from `tAIEmpire` slot 9 after the war footing, sets the
 empire's ten budget items. It runs for computer empires with the rest
-of their AI, and for the local person when their turn opens (`0x4ac4b0`;
-in a game with one person its orders are carried out at once). For a
+of their AI, and for the local person when their turn opens
+(`0x4ac4b0`). The budget tab shows its orders at once, but a save made
+during turn 1 still has the starting shares, so they are carried out
+with the turn, before the person's own (see `save-files.md`). For a
 person it plans only on turn 1 (the game's turn counter, `[0x9d8d94] +
 0xa`, is 1; making a game sets it): from turn 2 on it stops before
 planning and `0x61e5a0` sends items 4 to 9 as they stand and the
