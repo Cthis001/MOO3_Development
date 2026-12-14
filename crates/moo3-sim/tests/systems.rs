@@ -4202,7 +4202,8 @@ fn real_homeworlds_have_a_value() {
 
 /// A person sets the spy office's rows, focus, operation points and
 /// risks (orders 9, 10, `0xc`, `0xd`) and buys its items (`0xb`), paying
-/// for them now. The risks are worked out again in the turn.
+/// for them now. The risks are worked out again in the turn. Press
+/// freedom is order 22 with setting 2.
 #[test]
 fn a_person_sets_the_spy_office() {
     use moo3_sim::{Command, CommandBuffer, Controller, EmpireSetup, GameState, Issuer};
@@ -4247,8 +4248,13 @@ fn a_person_sets_the_spy_office() {
             high: 0,
         },
         Command::SpyItem { item: 7 },
+        Command::SetPressFreedom { level: 3 },
+        Command::SetPressFreedom { level: 6 },
     ]);
-    assert_eq!(rejected, 2, "row 3 and item 7 do not exist");
+    assert_eq!(rejected, 3, "row 3, item 7 and press 6 do not exist");
+    // Every empire starts with press freedom 1; the order changed it.
+    assert!(plain.empires.iter().all(|e| e.press == 1));
+    assert_eq!(s.empire(me).unwrap().press, 3);
     let o = s.spies.office(me).unwrap();
     assert_eq!(o.rows[1], [2, 5]);
     assert_eq!(o.scandal_setting(), 5);

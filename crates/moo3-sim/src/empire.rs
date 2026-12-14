@@ -85,6 +85,11 @@ pub const fn race_choice(group: u8, nth: u8) -> u8 {
 /// Longest empire name accepted, in characters.
 pub const MAX_NAME_CHARS: usize = 40;
 
+/// Press freedom at the start (`0x685140`).
+pub const START_PRESS: u8 = 1;
+/// The most restricted press, Banned.
+pub const MAX_PRESS: u8 = 5;
+
 /// Who decides an empire's orders.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum Controller {
@@ -165,7 +170,8 @@ pub struct Empire {
     /// or [`SAVINGS`].
     pub spending_policy: u8,
     /// Press freedom (empire `+0x20c`, order 22 with setting 2): Free (0)
-    /// to Banned (5), which scandals read. The constructor leaves it at 0.
+    /// to Banned (5), which scandals read. The constructor leaves it at 0;
+    /// the starting government sets [`START_PRESS`].
     pub press: u8,
     /// The budget tab's four spending sliders (empire `+0xe0 + 4n`, order
     /// 60), in thousandths of what the empire can spend: [`GRANTS`],
