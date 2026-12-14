@@ -276,7 +276,8 @@ impl Plan<'_> {
     /// Each wants `ratio` times its threat. Short of it, it sends free
     /// task forces, then forms new ones (`0x62fde0`). In mode 1, short of
     /// 1.5 times the threat, it also takes attackers, then the defenders
-    /// of the systems after it (`0x630040`). Mode 1 would first take
+    /// of the systems after it (`0x630040`). What the system defends
+    /// itself with counts as defenders already there. Mode 1 would first take
     /// guards (kind 2) from systems under no threat when short of twice
     /// it (`0x62ff90`); nothing gives that duty in the port.
     fn defend(
@@ -294,7 +295,8 @@ impl Plan<'_> {
             let mut have = forces
                 .defenders
                 .get(&star)
-                .map_or(Fixed::ZERO, |l| arrived(l));
+                .map_or(Fixed::ZERO, |l| arrived(l))
+                + forces.guards.get(&star).copied().unwrap_or(Fixed::ZERO);
             if have < want {
                 let mut sent = Vec::new();
                 for f in forces.free.iter_mut() {
@@ -902,6 +904,13 @@ pub fn deploy(state: &GameState, me: EmpireId, rng: &mut GameRng) -> Vec<Command
             }
         }
     }
+    // What each threatened system defends itself with (`0x632260`). It
+    // counts as guards there from the start (the gather's `C` map).
+    let guards: BTreeMap<usize, Fixed> = threats
+        .keys()
+        .map(|&star| (star, system_guard(state, me, star)))
+        .collect();
+    let guarding: Fixed = guards.values().fold(Fixed::ZERO, |a, &v| a + v);
     // The threatened systems, its capital first.
     let mut order: Vec<usize> = threats.keys().copied().collect();
     if let Some(home) = e.home.map(|h| h.0 as usize) {
@@ -915,7 +924,8 @@ pub fn deploy(state: &GameState, me: EmpireId, rng: &mut GameRng) -> Vec<Command
         let Some(list) = defenders.get_mut(&star) else {
             continue;
         };
-        let mut spare = arrived(list) - threats[&star];
+        let guard = guards.get(&star).copied().unwrap_or(Fixed::ZERO);
+        let mut spare = arrived(list) + guard - threats[&star];
         if spare <= Fixed::ZERO {
             continue;
         }
@@ -987,15 +997,7 @@ pub fn deploy(state: &GameState, me: EmpireId, rng: &mut GameRng) -> Vec<Command
                 .trunc(),
         );
     let links = crate::settling::links(galaxy);
-    // Its capital system, and those with a Mobilization Center
-    // (`MobCent`, planet slot `0x6c`), which needs planetary buildings,
-    // not ported.
-    let yards: Vec<usize> = e
-        .home
-        .filter(|h| planet_of(h.0 as usize, me))
-        .map(|h| h.0 as usize)
-        .into_iter()
-        .collect();
+    let yards = gathering_systems(state, me);
     let mut plan = Plan {
         state,
         me,
@@ -1019,13 +1021,14 @@ pub fn deploy(state: &GameState, me: EmpireId, rng: &mut GameRng) -> Vec<Command
     if threat > Fixed::ZERO {
         let low = Fixed::from_ratio(3, 2).unwrap_or(Fixed::ONE);
         let high = Fixed::from_int(3);
-        let ratio = (reserve + deployed_defending + deployed_free)
+        let ratio = (reserve + guarding + deployed_defending + deployed_free)
             .checked_div(threat)
             .unwrap_or(high)
             .clamp(low, high);
         let mut forces = Forces {
             free: &mut free,
             defenders: &mut defenders,
+            guards: &guards,
             attackers: &mut attackers,
         };
         plan.defend(&order, &threats, ratio, true, &mut forces, rng);
@@ -1129,6 +1132,7 @@ pub fn deploy(state: &GameState, me: EmpireId, rng: &mut GameRng) -> Vec<Command
         let mut forces = Forces {
             free: &mut free,
             defenders: &mut defenders,
+            guards: &guards,
             attackers: &mut attackers,
         };
         plan.defend(
@@ -1167,6 +1171,9 @@ fn arrived(list: &[Force]) -> Fixed {
 struct Forces<'a> {
     free: &'a mut Vec<Force>,
     defenders: &'a mut BTreeMap<usize, Vec<Force>>,
+    /// What each threatened system defends itself with
+    /// ([`system_guard`]).
+    guards: &'a BTreeMap<usize, Fixed>,
     attackers: &'a mut BTreeMap<usize, Vec<(Force, Option<EmpireId>)>>,
 }
 
@@ -2291,6 +2298,66 @@ fn largest_hull_capacity(state: &GameState, owner: EmpireId) -> Fixed {
         .iter()
         .find(|v| v.tag == capacity)
         .map_or(Fixed::ZERO, |v| v.value)
+}
+
+/// The Mobilization Center (planet slot 27, `0x6a3770`).
+const MOBILIZATION_CENTER: &str = "MoblCent";
+
+/// The systems an empire gathers its fleets at (empire slot 205,
+/// `0x67c810`): the stars of its planets with a Mobilization Center,
+/// which its capital counts as having (planet slot 274, `0x6a33a0`), in
+/// star order, each once.
+pub fn gathering_systems(state: &GameState, me: EmpireId) -> Vec<usize> {
+    let Some(e) = state.empire(me) else {
+        return Vec::new();
+    };
+    let capital = e.home.zip(e.capital).map(|(h, o)| (h.0 as usize, o));
+    let centre = crate::modifiers::Tag::new(MOBILIZATION_CENTER);
+    state
+        .galaxy
+        .systems
+        .iter()
+        .enumerate()
+        .filter(|(star, s)| {
+            s.iter().flat_map(|s| &s.planets).any(|p| {
+                p.owner == Some(me)
+                    && (capital == Some((*star, p.orbit)) || p.buildings.contains(&centre))
+            })
+        })
+        .map(|(star, _)| star)
+        .collect()
+}
+
+/// What `me`'s system at `star` defends itself with (`0x632260` in its
+/// mode 0): the hull points of its system ships there of the warship
+/// missions, and the defences of the least defended of its planets
+/// there ([`planet_defences`]). The original starts that least from the
+/// largest number it can hold, which a system without planets would
+/// add; an empire's system always has one.
+pub fn system_guard(state: &GameState, me: EmpireId, star: usize) -> Fixed {
+    let Some(e) = state.empire(me) else {
+        return Fixed::ZERO;
+    };
+    let ships = state
+        .fleets
+        .ships
+        .iter()
+        .filter(|s| s.owner == me && !s.gone && s.star.0 as usize == star)
+        .filter_map(|s| e.designs.get(usize::from(s.design)))
+        .filter(|d| d.kind == HullKind::System && d.mission < WARSHIP_MISSIONS)
+        .fold(Fixed::ZERO, |a, d| a + d.combat.defenses.hull);
+    let weakest = state
+        .galaxy
+        .systems
+        .get(star)
+        .and_then(|s| s.as_ref())
+        .into_iter()
+        .flat_map(|s| &s.planets)
+        .filter(|p| p.owner == Some(me))
+        .map(|p| planet_defences(state, p))
+        .min()
+        .unwrap_or(Fixed::ZERO);
+    ships + weakest
 }
 
 /// What a planet's own defences count for in a strike (planet slots 59

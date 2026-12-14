@@ -263,7 +263,8 @@ pub struct SeatFacts {
     /// `0x6a62c0`).
     pub in_capital_system: bool,
     /// The main planet has the system seat, the imperial seat; it is the
-    /// capital (what "has `MoblCent`" asks).
+    /// capital or has a Mobilization Center (what "has `MoblCent`" asks,
+    /// planet slot 274).
     pub main_system_seat: bool,
     pub main_imperial_seat: bool,
     pub main_is_capital: bool,

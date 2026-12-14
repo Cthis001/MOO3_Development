@@ -584,7 +584,9 @@ pub fn local_defence(
         home: e.home,
     };
     let home = e.home.map(|h| h.0 as usize);
-    let jumps = crate::settling::hops(&map, me, &home.into_iter().collect::<Vec<_>>());
+    // From the systems it gathers its fleets at (empire slot 205): its
+    // capital's and those with a deployment centre already.
+    let jumps = crate::settling::hops(&map, me, &crate::military_ai::gathering_systems(state, me));
     let ctx = Ctx {
         me,
         rules,

@@ -414,7 +414,8 @@ empire's capital (empire slot 85) when it lacks one, else -1000.
 `0x64a330` gives the system seat -100 unless (names below: the system's
 main planet is the empire's system `+0x1c`; "has" is planet slot 274,
 `0x6a33a0`, which finds a seat in a government area and says a planet has
-`MoblCent` when it is the capital):
+`MoblCent` when it is the capital, and otherwise looks on the colony's
+building list):
 
 * the planet is not in the capital's system (slot 301, `0x6a62c0`: the
   system byte of `0x694000` against the capital's), or the main planet

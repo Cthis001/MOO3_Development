@@ -6975,3 +6975,296 @@ fn real_empires_scrap_what_they_cannot_maintain() {
         );
     }
 }
+
+/// With the real install, a system's own defences count as defenders
+/// when the military weighs a threat to it (`0x632260`), and an empire
+/// gathers its fleets at its capital and at its Mobilization Centers
+/// (empire slot 205).
+#[test]
+fn real_systems_count_their_own_defences() {
+    use moo3_sim::military_ai::{deploy, gathering_systems, system_guard};
+    use moo3_sim::modifiers::Tag;
+    use moo3_sim::{
+        Command, Controller, EmpireSetup, FleetRules, GalaxyConfig, GameState, RaceRules,
+    };
+    let Some(install) = moo3_data::Install::from_env() else {
+        eprintln!("skipped: set MOO3_INSTALL_DIR to a Master of Orion 3 install to run");
+        return;
+    };
+    let install = install.unwrap();
+    let g = install.rules().unwrap().game_rules().unwrap();
+    let designs = install.ship_designs().unwrap();
+    let config = GalaxyConfig {
+        star_count: 40,
+        systems: Some(std::sync::Arc::new(g.stars.clone())),
+        races: Some(RaceRules::new(&g, 2)),
+        fleet: Some(std::sync::Arc::new(FleetRules::new(&g, &designs))),
+        ..GalaxyConfig::default()
+    };
+    let setups: Vec<_> = (0..2)
+        .map(|i| EmpireSetup {
+            name: format!("E{i}"),
+            controller: Controller::Ai,
+            start: Default::default(),
+            race: i,
+            banner: Default::default(),
+            picks: None,
+        })
+        .collect();
+    let mut s = GameState::with_empires(5, &config, &setups);
+    let me = s.empires[1].id;
+    let them = s.empires[2].id;
+    let home = s.empires[1].home.unwrap();
+    let h = home.0 as usize;
+    let theirs = s.empires[2].home.unwrap().0 as usize;
+    // Each gathers at its own capital's system.
+    assert_eq!(gathering_systems(&s, me), vec![h]);
+    assert_eq!(gathering_systems(&s, them), vec![theirs]);
+    // A colony elsewhere is not a gathering system until it has a
+    // Mobilization Center.
+    let other = (0..s.galaxy.systems.len())
+        .find(|&i| {
+            i != h
+                && i != theirs
+                && s.galaxy.systems[i]
+                    .as_ref()
+                    .is_some_and(|x| x.planets.iter().any(|p| p.owner.is_none()))
+        })
+        .unwrap();
+    let colony = |s: &mut GameState| {
+        s.galaxy.systems[other]
+            .as_mut()
+            .unwrap()
+            .planets
+            .iter_mut()
+            .find(|p| p.owner.is_none() || p.owner == Some(me))
+            .unwrap()
+            .buildings
+            .push(Tag::new("MoblCent"))
+    };
+    s.galaxy.systems[other]
+        .as_mut()
+        .unwrap()
+        .planets
+        .iter_mut()
+        .find(|p| p.owner.is_none())
+        .unwrap()
+        .owner = Some(me);
+    assert_eq!(gathering_systems(&s, me), vec![h]);
+    colony(&mut s);
+    let mut both = vec![h, other];
+    both.sort_unstable();
+    assert_eq!(gathering_systems(&s, me), both);
+    assert_eq!(gathering_systems(&s, them), vec![theirs]);
+
+    // The system's guard: its system warships' hull points.
+    let bare = system_guard(&s, me, h);
+    let system = s.empires[1]
+        .designs
+        .iter()
+        .position(|d| !d.deleted && d.kind == moo3_sim::fleet::HullKind::System && d.mission < 7);
+    let mut guard = bare;
+    if let Some(d) = system {
+        let hull = s.empires[1].designs[d].combat.defenses.hull;
+        assert!(hull > moo3_core::Fixed::ZERO);
+        let id = moo3_core::ShipId(s.fleets.ships.len() as u32);
+        s.fleets.ships.push(moo3_sim::fleet::Ship {
+            id,
+            owner: me,
+            design: d as u16,
+            star: home,
+            task_force: None,
+            gone: false,
+            regroup: 0,
+        });
+        guard += hull;
+        assert_eq!(system_guard(&s, me, h), guard);
+    }
+    // Another empire's ships and its own elsewhere add nothing.
+    assert_eq!(system_guard(&s, them, h), moo3_core::Fixed::ZERO);
+    // And the defences of its least defended planet there: bases on
+    // every one of its planets raise it, bases on all but one do not.
+    let arm = |s: &mut GameState, skip: usize| {
+        let mut n = 0;
+        for p in s.galaxy.systems[h]
+            .as_mut()
+            .unwrap()
+            .planets
+            .iter_mut()
+            .filter(|p| p.owner == Some(me))
+        {
+            n += 1;
+            if n > skip {
+                p.buildings.extend(vec![Tag::new("MisBase1"); 40]);
+            }
+        }
+        n
+    };
+    let planets = arm(&mut s, 1);
+    if planets > 1 {
+        assert_eq!(system_guard(&s, me, h), guard);
+    }
+    let mut before = s.clone();
+    arm(&mut s, 0);
+    let armed = system_guard(&s, me, h);
+    assert!(armed > guard, "{armed:?} against {guard:?}");
+
+    // Their task forces at its home threaten it. Unarmed, it sends or
+    // forms defenders; armed past three times the threat, it does not.
+    let defends = |c: &Command| {
+        matches!(
+            c,
+            Command::SetDuty { kind: 3, .. } | Command::FormTaskForceFor { kind: 3, .. }
+        )
+    };
+    let design = s.empires[1]
+        .designs
+        .iter()
+        .position(|d| !d.deleted && d.kind == moo3_sim::fleet::HullKind::Star && d.mission < 2)
+        .expect("a starship warship design") as u16;
+    for state in [&mut before, &mut s] {
+        for tf in state
+            .fleets
+            .task_forces
+            .iter_mut()
+            .filter(|t| t.owner == them)
+        {
+            tf.star = home;
+            tf.travel = None;
+            tf.route.clear();
+        }
+        for _ in 0..6 {
+            let id = moo3_core::ShipId(state.fleets.ships.len() as u32);
+            state.fleets.ships.push(moo3_sim::fleet::Ship {
+                id,
+                owner: me,
+                design,
+                star: home,
+                task_force: None,
+                gone: false,
+                regroup: 0,
+            });
+        }
+    }
+    // Strip the first state's bases so only the second is armed.
+    for p in before.galaxy.systems[h]
+        .as_mut()
+        .unwrap()
+        .planets
+        .iter_mut()
+    {
+        p.buildings.retain(|b| *b != Tag::new("MisBase1"));
+    }
+    assert!(deploy(&before, me, &mut moo3_core::GameRng::new(3))
+        .iter()
+        .any(defends));
+    assert!(!deploy(&s, me, &mut moo3_core::GameRng::new(3))
+        .iter()
+        .any(defends));
+}
+
+/// The gathering systems and a system's guard, without an install: the
+/// capital's system, then a colony once it has a Mobilization Center;
+/// system warships there add their hull points.
+#[test]
+fn fleets_gather_at_mobilization_centers() {
+    use moo3_sim::fleet::{Design, HullKind, Ship};
+    use moo3_sim::military_ai::{gathering_systems, system_guard};
+    use moo3_sim::modifiers::Tag;
+    let (mut s, _, _, target, orbit) = invasion_setup(Vec::new());
+    let me = s.empires[1].id;
+    let home = s.empires[1].home.unwrap();
+    let h = home.0 as usize;
+    let other = target.0 as usize;
+    assert_ne!(h, other);
+    let mine = s.galaxy.systems[h]
+        .as_ref()
+        .unwrap()
+        .planets
+        .iter()
+        .find(|p| p.owner == Some(me))
+        .unwrap()
+        .orbit;
+    // Without a capital it has nowhere to gather.
+    s.empires[1].capital = None;
+    assert!(gathering_systems(&s, me).is_empty());
+    s.empires[1].capital = Some(mine);
+    assert_eq!(gathering_systems(&s, me), vec![h]);
+    // Someone else's Mobilization Center is not its; its own is.
+    fn planet(
+        s: &mut moo3_sim::GameState,
+        star: usize,
+        orbit: u8,
+    ) -> &mut moo3_sim::system::Planet {
+        s.galaxy.systems[star]
+            .as_mut()
+            .unwrap()
+            .planets
+            .iter_mut()
+            .find(|p| p.orbit == orbit)
+            .unwrap()
+    }
+    planet(&mut s, other, orbit)
+        .buildings
+        .push(Tag::new("MoblCent"));
+    assert_ne!(planet(&mut s, other, orbit).owner, Some(me));
+    assert_eq!(gathering_systems(&s, me), vec![h]);
+    planet(&mut s, other, orbit).owner = Some(me);
+    let mut both = vec![h, other];
+    both.sort_unstable();
+    assert_eq!(gathering_systems(&s, me), both);
+
+    // Designs: a system warship, a system colony ship (mission 8) and a
+    // starship, each with 30 hull points.
+    let design = |kind, mission| {
+        let mut d = Design {
+            name: String::new(),
+            kind,
+            mission,
+            warp_speed: moo3_core::Fixed::ZERO,
+            colony_pods: 0,
+            outpost_pods: 0,
+            troop_capacity: 0,
+            hull_size: 0,
+            bombard: moo3_core::Fixed::ZERO,
+            cost: moo3_core::Fixed::ZERO,
+            deleted: false,
+            obsolete: false,
+            combat: Default::default(),
+        };
+        d.combat.defenses.hull = moo3_core::Fixed::from_int(30);
+        d
+    };
+    s.empires[1].designs = vec![
+        design(HullKind::System, 0),
+        design(HullKind::System, 8),
+        design(HullKind::Star, 0),
+    ];
+    s.fleets.ships.clear();
+    s.fleets.task_forces.clear();
+    let before = system_guard(&s, me, h);
+    let mut add = |design: u16, star, gone| {
+        let id = moo3_core::ShipId(s.fleets.ships.len() as u32);
+        s.fleets.ships.push(Ship {
+            id,
+            owner: me,
+            design,
+            star,
+            task_force: None,
+            gone,
+            regroup: 0,
+        });
+    };
+    // Two system warships at home count; a lost one, a colony ship, a
+    // starship and one in another system do not.
+    add(0, home, false);
+    add(0, home, false);
+    add(0, home, true);
+    add(1, home, false);
+    add(2, home, false);
+    add(0, target, false);
+    assert_eq!(
+        system_guard(&s, me, h),
+        before + moo3_core::Fixed::from_int(60)
+    );
+}
