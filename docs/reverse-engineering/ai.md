@@ -1487,8 +1487,8 @@ marked:
 2. The strike's strength is the planet's defences (slots `0xec(0xff)`,
    `0xe0`, `0xf4`), the ships of every task force at its star that are
    not the New Orions' (`+0x80` each) and the marked empire's troops on
-   ships heading there, at most 100, times `1.5 × (marked empire's slot
-   108 + 1)`.
+   ships heading there, at most 100, times `1.5 × (n + 1)`, where n is
+   probably the marked empire's slot 108 (how often it was punished).
 3. Task forces are built from the New Orions' reserve for missions 0
    to 4 (`0x5a11c0`), from size 5 down, each sent (mission 5) at the
    planet; their strength is added until the strike reaches its goal or
@@ -1497,7 +1497,8 @@ marked:
    punishment), the New Orions' slot 110 (counter back to 0) and the mark
    is cleared; otherwise the task forces are broken up again.
 5. When the strike force arrives (`0x637080`), a
-   `tClearOrionSmackdownEvent` clears the punished empire's slot 108 and
+   `tClearOrionSmackdownEvent` clears the punished empire's count (slot
+   110) and
    breaks the task forces up when they are done.
 
 The port has the mark (`Empire::smackdown`, the order `MarkSmackdown`
