@@ -1933,13 +1933,15 @@ fn real_colonies_are_fed_from_spare_food() {
     let mut s = GameState::with_empires(7, &config, &setups);
     let me = s.empires[1].id;
     let home = s.empires[1].home.unwrap().0 as usize;
-    // Settle a planet of another system: a few people, no areas.
+    // Settle a planet of another system no one holds: a few people, no
+    // areas.
     let star = (0..s.galaxy.systems.len())
         .find(|&i| {
             i != home
-                && s.galaxy.systems[i]
-                    .as_ref()
-                    .is_some_and(|sys| sys.planets.iter().any(|p| !p.body.regions.is_empty()))
+                && s.galaxy.systems[i].as_ref().is_some_and(|sys| {
+                    sys.planets.iter().all(|p| p.owner.is_none())
+                        && sys.planets.iter().any(|p| !p.body.regions.is_empty())
+                })
         })
         .unwrap();
     let colony = {
@@ -3107,7 +3109,7 @@ fn an_empire_without_planets_dies_and_the_last_one_wins() {
 
 /// The New Orions are empire 0 in a real game: at Orion on an Elder
 /// homeworld, in seat 2 with the presidency, knowing the Antaran
-/// technologies; the players follow from 1.
+/// technologies, with their fields well along; the players follow from 1.
 #[test]
 fn real_new_orions() {
     use moo3_sim::senate::seat;
@@ -3163,6 +3165,14 @@ fn real_new_orions() {
         let theirs = s.empires[1].tech.apps[i].project;
         assert!(theirs.map_or(true, |p| p.state != moo3_sim::projects::state::COMPLETE));
     }
+    // Their fields start at levels from 5 to 15, with those levels' costs;
+    // a player's start at 1.
+    for (f, rule) in orions.tech.fields.iter().zip(&r.fields) {
+        assert!((5..=15).contains(&f.level), "{f:?}");
+        assert_eq!(f.points, moo3_sim::research::level_cost(rule, f.level));
+        assert_eq!(f.cost, moo3_sim::research::level_cost(rule, f.level + 1));
+    }
+    assert!(s.empires[1].tech.fields.iter().all(|f| f.level == 1));
     // The New Orions' seat votes from the first turn; the presidency is
     // no win for them.
     s.advance_turn();
