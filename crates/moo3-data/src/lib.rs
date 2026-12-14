@@ -19,6 +19,8 @@
 //!   for their simple formats.
 //! * [`layout`]: the screen layouts in `DataTags.mob`.
 //! * [`music`]: the music tracks and `.ifl` animation lists.
+//! * [`gam`]: the original's saved games (sections, header, empires'
+//!   main figures).
 //! * [`install`]: finds the files inside an install folder.
 //!
 //! Nothing here touches a clock, the OS RNG or hash-map iteration order, so
@@ -28,6 +30,7 @@
 pub mod assets;
 pub mod bink;
 pub mod error;
+pub mod gam;
 pub mod install;
 pub mod layout;
 pub mod mob;

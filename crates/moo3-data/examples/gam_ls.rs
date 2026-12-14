@@ -1,0 +1,50 @@
+//! Print what the port reads from one of the original's saved games:
+//! `cargo run -p moo3-data --example gam_ls -- "path/to/save.gam"`.
+
+use moo3_data::gam::Save;
+
+fn main() {
+    let Some(path) = std::env::args().nth(1) else {
+        eprintln!("usage: gam_ls SAVE.gam");
+        std::process::exit(2);
+    };
+    let data = match std::fs::read(&path) {
+        Ok(d) => d,
+        Err(e) => {
+            eprintln!("{path}: {e}");
+            std::process::exit(1);
+        }
+    };
+    let save = match Save::parse(&path, &data) {
+        Ok(s) => s,
+        Err(e) => {
+            eprintln!("{e}");
+            std::process::exit(1);
+        }
+    };
+    for s in &save.sections {
+        println!("{} {:>8} bytes", s.tag, s.len);
+    }
+    let header = match save.header(&path) {
+        Ok(h) => h,
+        Err(e) => {
+            eprintln!("{e}");
+            std::process::exit(1);
+        }
+    };
+    println!(
+        "style {}, language {}, settings {:?}",
+        header.style, header.language, header.settings
+    );
+    for p in &header.players {
+        print!("{} ({}, {}): ", p.empire, p.race_name, p.race);
+        match save.empire(&path, &p.empire) {
+            Ok(Some(e)) => println!(
+                "taxes {}, gross {}, treasury {}, items {:?}, shares {:?}, policy {}",
+                e.taxes, e.gross, e.treasury, e.budget_items, e.budget_shares, e.budget_policy
+            ),
+            Ok(None) => println!("not found"),
+            Err(e) => println!("{e}"),
+        }
+    }
+}
