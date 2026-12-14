@@ -855,3 +855,36 @@ players' empires.
   hooks' fields mean. Names will come as the screens of plan 6.4 need them.
 * `SMSTTILE` is drawn as one stretched picture; the original probably
   stretches only its middle.
+
+## Interface sounds
+
+`Moo3Sounds.txt` (in the spreadsheets) is a list of `CODE:file` lines. The
+code has eight characters, and the file is under `Sound/UI sounds`.
+`tGameStateMain_v3` loads the list (`0x72a5f0`), and each code becomes a
+64-bit key, its first character in the low byte (`0x6f0960`). A
+control's sound comes from its class's vtable slot 44, which turns an
+event into a code:
+
+| Event | Buttons (`0x734ad0`) | Panel tabs (`0x736c80`) | Lesser accordion (`0x729340`) | Drop-down menus (`0x6fed60`, `0x725820`) | Drop-down choice (`0x6fdc30`) |
+|---|---|---|---|---|---|
+| 0, rollover | `BTTNROVR` (`butroll`) | `APRTROVR` (`aperbutroll`) | - | - | `DDWNROVR` (`pulldwnroll`) |
+| 2, press | `BTTNDOWN` (`butmsedwn`) | `APRTDOWN` (`aperbutmsedwnA`) | `ACRDDOWN` (`accordmsedwn`) | `DDWNOPEN` (`pulldwnact`) | - |
+| 6, open | - | `APRTOPEN` (`aperopen`) | `ACRDOPEN` (`accordrollA`) | `DDWNCLSE` (`pulldwnclose`) | - |
+| 7, close | - | `APRTCLSE` (`aperclose`) | `ACRDCLSE` (`accordrollB`) | - | - |
+
+The buttons are `tCallBackButtonInt32`, `tCallBackButtonAuto`,
+`tGraphicButtonBase`, `tValueSpinnerButton` (and the spinner,
+`0x700ad0`, through it), `tThumbAdjustButton`, `tDropDownMenuBase`,
+`tApertureEffectCallBackButtonAuto` and the accordion list and panel
+buttons. The panel tabs are `tSmartApertureButtonAuto`. `QLSTSLCT`
+(`quelistselect`) is played directly by about 20 screens when a queue
+list item is picked. `TEXTENTR` (`0x7309ca`) belongs to the text edit
+field, and `RBTNDOWN` (`0x700d81`) to the radio buttons. No code in the
+exe uses the slider, arrow, `TEXTDRAW`, department, `DROPTRGT` or
+lock codes, so those files never play.
+
+The port (`screen::press_sound`, `Area.press`) plays a press with its
+control's sound, and a main-screen tab also plays its panel's open or
+close. Left: the rollovers, which need to know what is under the
+pointer on every screen; the drop-down choice's rollover; the queue,
+radio and text-field sounds.

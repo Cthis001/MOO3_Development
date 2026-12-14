@@ -550,6 +550,8 @@ pub struct Area {
     pub clickable: bool,
     /// The words on it: its own first text, or else its first child's.
     pub label: String,
+    /// The interface sound a press on it makes (see [`press_sound`]).
+    pub press: &'static str,
 }
 
 impl Area {
@@ -559,6 +561,39 @@ impl Area {
             && p[0] < self.at[0] + self.size[0]
             && p[1] < self.at[1] + self.size[1]
     }
+}
+
+/// The sound a press makes on a control with the hook `class`: each
+/// control class names its sounds by event (vtable slot 44: event 0
+/// rollover, 2 press, 6 open, 7 close), as codes `Moo3Sounds.txt` turns
+/// into files. Buttons (`0x734ad0`) press with `BTTNDOWN`, the panel
+/// tabs (`tSmartApertureButtonAuto`, `0x736c80`) with `APRTDOWN`, the
+/// lesser accordion's buttons (`0x729340`) with `ACRDDOWN` and the
+/// drop-down menus (`0x6fed60`, `0x725820`) open with `DDWNOPEN`. See
+/// `docs/reverse-engineering/ui-layouts.md`, interface sounds.
+pub fn press_sound(class: &str) -> &'static str {
+    match class {
+        "SMRTAPTR" => "aperbutmsedwnA",
+        "LSACRBTN" => "accordmsedwn",
+        "DDMENUTX" => "pulldwnact",
+        _ => "butmsedwn",
+    }
+}
+
+/// The sounds a panel tab makes as its panel opens and closes (events 6
+/// and 7: `APRTOPEN`, `APRTCLSE`).
+pub const PANEL_OPENS: &str = "aperopen";
+pub const PANEL_CLOSES: &str = "aperclose";
+
+thread_local! {
+    /// The press sound of the last control [`hit`] found, for the window
+    /// to play once the click is handled.
+    static PRESSED: std::cell::Cell<Option<&'static str>> = const { std::cell::Cell::new(None) };
+}
+
+/// The press sound of the control the last [`hit`] found, emptied.
+pub fn take_pressed() -> Option<&'static str> {
+    PRESSED.with(|p| p.take())
 }
 
 /// Hooks that make a rect react to clicks.
@@ -579,6 +614,7 @@ fn collect(layout: &Layout, rect: &Node, origin: [f32; 2], view: &View, out: &mu
         opens: None,
         clickable: false,
         label: label(layout, rect),
+        press: "butmsedwn",
     };
     for hook in layout.hooks(rect) {
         let class = hook.class.text();
@@ -590,7 +626,10 @@ fn collect(layout: &Layout, rect: &Node, origin: [f32; 2], view: &View, out: &mu
                 _ => None,
             };
         }
-        area.clickable |= CLICKABLE.contains(&class.as_str());
+        if CLICKABLE.contains(&class.as_str()) {
+            area.clickable = true;
+            area.press = press_sound(&class);
+        }
     }
     out.push(area);
     for child in layout.children(rect) {
@@ -630,7 +669,11 @@ pub fn areas(layout: &Layout, origin: [f32; 2], view: &View) -> Vec<Area> {
 
 /// The clickable rect on top at `p`.
 pub fn hit(areas: &[Area], p: [f32; 2]) -> Option<&Area> {
-    areas.iter().rev().find(|a| a.clickable && a.contains(p))
+    let found = areas.iter().rev().find(|a| a.clickable && a.contains(p));
+    if let Some(a) = found {
+        PRESSED.with(|s| s.set(Some(a.press)));
+    }
+    found
 }
 
 /// Moves and scales laid-out pictures: `scale` times bigger, from `origin`.
@@ -729,6 +772,29 @@ pub fn lay_out_node_at(
 mod tests {
     use super::*;
     use moo3_data::layout::{Kind, Tag};
+
+    #[test]
+    fn controls_press_with_their_own_sounds() {
+        assert_eq!(press_sound("CALBKI32"), "butmsedwn");
+        assert_eq!(press_sound("SMRTAPTR"), "aperbutmsedwnA");
+        assert_eq!(press_sound("LSACRBTN"), "accordmsedwn");
+        assert_eq!(press_sound("DDMENUTX"), "pulldwnact");
+        let tab = Area {
+            name: "Tab".into(),
+            at: [0.0, 0.0],
+            size: [10.0, 10.0],
+            opens: Some("Panel".into()),
+            clickable: true,
+            label: String::new(),
+            press: press_sound("SMRTAPTR"),
+        };
+        take_pressed();
+        assert!(hit(std::slice::from_ref(&tab), [20.0, 20.0]).is_none());
+        assert_eq!(take_pressed(), None);
+        assert!(hit(std::slice::from_ref(&tab), [5.0, 5.0]).is_some());
+        assert_eq!(take_pressed(), Some("aperbutmsedwnA"));
+        assert_eq!(take_pressed(), None);
+    }
 
     fn tag(s: &str) -> Tag {
         let mut b = [b' '; 8];
