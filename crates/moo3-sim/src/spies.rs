@@ -30,10 +30,9 @@ use crate::reports::{Report, Value};
 /// Empire slots the office keeps a value for.
 pub const EMPIRES: usize = 32;
 
-/// An office's setting 1 (office `+0x18`), which the cover-up and the
-/// fallout read: 1 from the constructor (`0x689270`); orders 9 to 13
-/// would change it, and are not ported.
-const OFFICE_SETTING: i64 = 1;
+/// The office's spending rows' defaults (`0x689270`): `+0x8` to `+0x10`
+/// are 0, `+0x14` to `+0x1c` are 1.
+pub const ROWS: [[i64; 2]; 3] = [[0, 1]; 3];
 
 /// A spy's status (`+0x58`).
 pub mod status {
@@ -142,6 +141,17 @@ pub struct Office {
     pub risk: [i64; EMPIRES],
     /// Spies caught from each empire.
     pub caught: [i64; EMPIRES],
+    /// The spending rows a person sets (order 9): each row's low value
+    /// (`+0x8 + 4i`) and high value (`+0x14 + 4i`). Only the high value of
+    /// row 1 reaches the game: the scandals read it (office slot 20,
+    /// `0x677200`); the rest is the screen's.
+    pub rows: [[i64; 2]; 3],
+    /// Order 10 (`+0x50`, 1 to start). Read only by office slot 25, a
+    /// getter, and the dead slot 67.
+    pub focus: i64,
+    /// Operation points (order `0xc`, `+0x58`): each mission roll adds
+    /// them times `MiscMissionRollMods` column 9 (`0x68e2a0`).
+    pub operations: i64,
 }
 
 impl Default for Office {
@@ -153,7 +163,32 @@ impl Default for Office {
             advantage: [0; EMPIRES],
             risk: [0; EMPIRES],
             caught: [0; EMPIRES],
+            rows: ROWS,
+            focus: 1,
+            operations: 0,
         }
+    }
+}
+
+impl Office {
+    /// The setting the scandals read (office slot 20 with 1: `+0x18`).
+    pub fn scandal_setting(&self) -> i64 {
+        self.rows[1][1]
+    }
+
+    /// Order `0xb`'s price for item `item` (office slot 24, `0x68d880`):
+    /// 15 for item 0 (`0x6891b0`); for item 1 (`0x6890f0`) 3, plus 2 and
+    /// each of its task forces (1 and its ships) for each sector, times the
+    /// empire's cost factor (`+0x28`; 1 in the port, which has one sector
+    /// an empire); for item 2 (`0x6891d0`) the office's spy places
+    /// (`+0xf0`) plus 2.
+    pub fn item_cost(&self, item: u8, task_force_ships: &[usize]) -> Option<i64> {
+        Some(match item {
+            0 => 15,
+            1 => 3 + 2 + task_force_ships.iter().map(|&n| 1 + n as i64).sum::<i64>(),
+            2 => self.spies.len() as i64 + 2,
+            _ => return None,
+        })
     }
 }
 
@@ -351,6 +386,10 @@ struct Dice<'a> {
     owner: Owner,
     advantage: [i64; EMPIRES],
     risk: [i64; EMPIRES],
+    /// The office's operation points (`+0x58`).
+    operations: i64,
+    /// Every office's scandal setting, by empire slot.
+    settings: &'a [i64],
     empires: &'a [Empire],
     /// Spies on the bench in each empire's office.
     bench: &'a [i64],
@@ -378,6 +417,13 @@ impl Dice<'_> {
     }
     fn fingered(&self, s: &Spy) -> i64 {
         s.fingered + self.owner.fingered
+    }
+
+    /// An office's scandal setting; 1 for an empire with none.
+    fn setting(&self, e: Option<EmpireId>) -> i64 {
+        e.and_then(|e| self.settings.get(e.0 as usize))
+            .copied()
+            .unwrap_or(ROWS[1][1])
     }
 
     /// Any empire, living or not (`0x6b4230`).
@@ -408,7 +454,7 @@ impl Dice<'_> {
             .sum();
         m += self.advantage[s.slot()];
         m += self.cloak(s) * r.misc(misc::CLOAK, row) + self.dagger(s) * r.misc(misc::DAGGER, row);
-        // Operation points times `misc::OPERATIONS`: not ported (0).
+        m += self.operations * r.misc(misc::OPERATIONS, row);
         let (pressure, government) = match self.target(s) {
             Some(t) => (self.pressure(t), Some(t.government)),
             None => (Fixed::from_int(2), None),
@@ -1009,7 +1055,7 @@ impl Dice<'_> {
                     .trunc();
             }
         }
-        x += OFFICE_SETTING;
+        x += self.setting(s.target);
         let press = owner.map_or(0, |o| usize::from(o.press));
         x += c.press.get(press).copied().unwrap_or(0);
         let total = (Fixed::from_int(x) * c.cover_up[4]).trunc();
@@ -1026,7 +1072,7 @@ impl Dice<'_> {
         let d = self.rng.range_i64(1, c.die + 1);
         let mut v = crate::projects::ceil(Fixed::from_int(roll).div_int(5)) + factor;
         if let Some(t) = s.target.and_then(|t| self.empire(t)) {
-            v -= t.ruler + OFFICE_SETTING;
+            v -= t.ruler + self.setting(Some(t.id));
         }
         let total = d + v;
         c.fallout.iter().position(|f| total <= f.max)
@@ -1644,12 +1690,21 @@ pub fn phase(
 ) {
     for e in world.empires.iter().filter(|e| e.alive) {
         let bench = bench_counts(spies);
+        let settings: Vec<i64> = (0..EMPIRES)
+            .map(|i| {
+                spies
+                    .office(EmpireId(i as u32))
+                    .map_or(ROWS[1][1], Office::scandal_setting)
+            })
+            .collect();
         let office = spies.office_mut(e.id);
         let mut dice = Dice {
             rules: world.rules,
             owner: Owner::new(&e.mods),
             advantage: office.advantage,
             risk: office.risk,
+            operations: office.operations,
+            settings: &settings,
             empires: world.empires,
             bench: &bench,
             rng,
@@ -1837,6 +1892,15 @@ impl StableHash for Office {
         }
         for v in self.advantage.iter().chain(&self.risk).chain(&self.caught) {
             h.i64(*v);
+        }
+        // Hashed only once a person changes them.
+        if self.rows != ROWS || self.focus != 1 || self.operations != 0 {
+            h.u8(0x5e);
+            for v in self.rows.iter().flatten() {
+                h.i64(*v);
+            }
+            h.i64(self.focus);
+            h.i64(self.operations);
         }
     }
 }
@@ -2452,6 +2516,34 @@ mod tests {
         m.modifiers = "5".into();
         assert!(strike(&m, (EmpireId(4), 4, None), &[], &mut log, &mut rng));
         assert_eq!(log.reports.len(), 4);
+    }
+
+    #[test]
+    fn a_persons_office_settings_and_item_prices() {
+        let mut o = Office::default();
+        assert_eq!(o.scandal_setting(), 1);
+        o.rows[1] = [0, 4];
+        assert_eq!(o.scandal_setting(), 4);
+        assert_eq!(o.item_cost(0, &[]), Some(15));
+        // Two task forces of 2 and 0 ships: 3 + 2 + 3 + 1.
+        assert_eq!(o.item_cost(1, &[2, 0]), Some(9));
+        o.spies = vec![None, None, None];
+        assert_eq!(o.item_cost(2, &[]), Some(5));
+        assert_eq!(o.item_cost(3, &[]), None);
+        // The defaults leave the hash as it was.
+        let hash = |o: &Office| {
+            let mut h = StateHasher::new();
+            h.value(o);
+            h.finish()
+        };
+        let base = hash(&Office::default());
+        let mut changed = Office {
+            operations: 0,
+            ..Office::default()
+        };
+        assert_eq!(hash(&changed), base);
+        changed.operations = 2;
+        assert_ne!(hash(&changed), base);
     }
 
     #[test]

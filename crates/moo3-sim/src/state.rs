@@ -2427,6 +2427,11 @@ impl GameState {
                 | Command::InsertSpy { .. }
                 | Command::ExtractSpy { .. }
                 | Command::RetireSpy { .. }
+                | Command::SpySpending { .. }
+                | Command::SpyFocus { .. }
+                | Command::SpyItem { .. }
+                | Command::SpyOperations { .. }
+                | Command::SpyRisk { .. }
                 | Command::SendExpedition { .. }
                 | Command::BuildShips { .. }
                 | Command::AddDesign { .. }
@@ -2878,6 +2883,54 @@ impl GameState {
             }
             (Issuer::Empire(id), Command::SendExpedition { task_force }) => {
                 self.send_expedition(id, *task_force)
+            }
+            // Orders 9 to `0xd` (office slot 1, `0x689c40`). The original
+            // checks no index; the port refuses one out of range.
+            (Issuer::Empire(id), Command::SpySpending { row, low, high }) => {
+                let o = self.spies.office_mut(id);
+                let r = o
+                    .rows
+                    .get_mut(usize::from(*row))
+                    .ok_or_else(|| Rejection::Invalid(format!("no spending row {row}")))?;
+                *r = [i64::from(*low), i64::from(*high)];
+                Ok(())
+            }
+            (Issuer::Empire(id), Command::SpyFocus { focus }) => {
+                self.spies.office_mut(id).focus = i64::from(*focus);
+                Ok(())
+            }
+            (Issuer::Empire(id), Command::SpyItem { item }) => {
+                // The item's 16 bytes are cleared and its price paid; what
+                // an item does is never read (office slots 23 and 67 have
+                // no caller).
+                let ships: Vec<usize> = self
+                    .fleets
+                    .task_forces
+                    .iter()
+                    .filter(|t| t.owner == id && !t.disbanded)
+                    .map(|t| t.rings.len())
+                    .collect();
+                let cost = self
+                    .spies
+                    .office_mut(id)
+                    .item_cost(*item, &ships)
+                    .ok_or_else(|| Rejection::Invalid(format!("no office item {item}")))?;
+                self.empire_mut(id).ok_or(Rejection::NoSuchIssuer)?.treasury -= cost;
+                Ok(())
+            }
+            (Issuer::Empire(id), Command::SpyOperations { points }) => {
+                self.spies.office_mut(id).operations = i64::from(*points);
+                Ok(())
+            }
+            (Issuer::Empire(id), Command::SpyRisk { target, risk }) => {
+                let r = self
+                    .spies
+                    .office_mut(id)
+                    .risk
+                    .get_mut(target.0 as usize)
+                    .ok_or(Rejection::NoSuchEmpire(*target))?;
+                *r = i64::from(*risk);
+                Ok(())
             }
             (Issuer::Empire(id), Command::RetireSpy { spy }) => {
                 let s = self.spy_mut(id, *spy)?;
