@@ -6,8 +6,7 @@ rest: the specials galaxy creation scatters over the planets, from
 wormholes, nebulae) are in [galaxy-generation.md](galaxy-generation.md).
 
 This note covers how they are read, placed, found, and how their
-effects reach the planet. How terraforming and military action remove
-them, and the Antaran X and Guardian specials are still to
+effects reach the planet, and how they are removed. Ruins, caches, and the Antaran X and Guardian specials are still to
 come.
 
 ## Reading the tables (`0x6c7060`)
@@ -171,6 +170,43 @@ Slot 24 hands each `DiscoverEffect` item to the finder (`0x6b4230`):
   of a turn is gone before the next turn's research reads it. The only
   such row is `RandomResearch` (`AddReseE+=(25:200)`): see bug 18.
 
+## Removing them
+
+Only terraform specials (`tSpecTerraformRemove`, `SpTerfrm`) cost
+anything to remove: slot 18 (`0x6c6da0`) returns `ElimCost` (`+0x40`) and
+slot 20 (`0x6c6db0`) whether the military (1) or terraforming (0) pays;
+every other class returns -1 to both.
+
+In planet slot 45 (`0x69be90`), once the build queues and the military
+have their money:
+
+1. **The cost** (slot 374, `0x6acb50`). Slot 327 (`0x6acbd0`) walks each
+   region's two specials and then the planet's own: one already removed
+   (`+0x19`) is deleted, the rest add their `ElimCost` to the military
+   sum (slot 20 is 1) or the terraforming one (0). With both sums 0 the
+   cost is 0; otherwise it is their total, capped by a twentieth of the
+   planet's income (slot 34), compared unsigned.
+2. **Paying** (slot 328, `0x6acd70`), with what is left of the money
+   available (slot 246, less the build queues' and the military's
+   amounts), up to the cost. The specials that cost more than 0 are
+   sorted by `Guard` (`+0x1c`, slot 5), lowest first, and paid in turn:
+   slot 19 (`0x6c4f80`) takes the payment off `ElimCost`, and at under 1
+   marks the special removed (`+0x19` set, `+0x18` cleared). The planet
+   then forgets its name in two fields (`+0x138`, `+0x140`, `0x693ee0`).
+   The last is paid what is left. A removed special keeps working until
+   step 1 deletes it the next turn.
+3. **Terraforming.** When category 4's step changes the climate class,
+   slot 329 (`0x6acf40`) walks the specials in the same order: each rolls
+   `rng[1, 101)` and goes if the roll is above its `Durable` (slot 22,
+   `0x6c4e50`, which also marks it removed), or if it was removed already.
+   This is every class, Antaran X and the Guardian included.
+
+Deleting from the planet's own list (`0x43c9a0`) closes the gap while
+the loop goes on to the next index with the count it started with, so
+the special that moves up is skipped and the last one is seen twice.
+With at most two planetary specials, as the galaxy maker places, this
+comes out the same as visiting each once, which the port does.
+
 ## In the port
 
 * `moo3_data::rules::specials::planet` reads the tables (`GameRules`
@@ -185,6 +221,12 @@ Slot 24 hands each `DiscoverEffect` item to the finder (`0x6b4230`):
   view goes up from nothing or to full, and `specials::pay` hands the
   finders their rewards (`Empire::discover_effects`, emptied when aging
   starts). The `SpecialDiscovered` report is not ported.
+* `homeworld::produce` works out the cost (`specials::elimination_cost`)
+  and pays it (`specials::pay_elimination`) from what the spending left
+  (`Bought::left`: the money available less the build queues'; the
+  military spends nothing in the port), and after terraforming changes
+  the climate class rolls `specials::terraform_survival`. The planet's
+  name fields are not kept.
 * `specials::planet_effects` (slot `0x5cc`) joins the planet's
   modifiers wherever the planet's events do, and
   `specials::region_effects` starts each region's list

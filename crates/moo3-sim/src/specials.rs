@@ -687,6 +687,99 @@ pub fn reward(empire: &mut crate::empire::Empire, effect: Effect) {
     empire.discover_effects.extend(entry(&effect));
 }
 
+/// What removing a special costs (slot 18: `ElimCost`, `+0x40`, for a
+/// terraform special; -1, nothing to pay, for the rest).
+fn elim_cost(s: &Special) -> i64 {
+    match s.extra {
+        Extra::Terraform { elim_cost, .. } => elim_cost,
+        _ => -1,
+    }
+}
+
+/// Mark a special removed (`+0x19`; `+0x18` is cleared too). It stays on
+/// its planet, still working, until the next [`elimination_cost`].
+fn remove(s: &mut Special) {
+    s.flags = [0, 1];
+}
+
+/// A planet's specials in the original's order: each region's two, then
+/// the planet's own.
+fn all_mut(planet: &mut Planet) -> impl Iterator<Item = &mut Special> {
+    let Planet { body, specials, .. } = planet;
+    body.regions
+        .iter_mut()
+        .flat_map(|r| r.specials.iter_mut())
+        .chain(specials.iter_mut())
+}
+
+/// What clearing a planet's terraform specials costs this turn (planet
+/// slot 374, `0x6acb50`): their `ElimCost`s, military and terraforming
+/// alike (slot 327, `0x6acbd0`, which first drops the removed ones), at
+/// most a twentieth of the planet's income (slot 34; compared unsigned,
+/// so a negative income caps nothing).
+pub fn elimination_cost(planet: &mut Planet) -> i64 {
+    for r in &mut planet.body.regions {
+        r.specials.retain(|s| s.flags[1] == 0);
+    }
+    planet.specials.retain(|s| s.flags[1] == 0);
+    let mut sum = 0i64;
+    for s in all_mut(planet) {
+        if let Extra::Terraform { elim_cost, .. } = s.extra {
+            sum = sum.wrapping_add(elim_cost);
+        }
+    }
+    if sum == 0 {
+        return 0;
+    }
+    let cap = planet.budget.income / 20;
+    if (cap as u32) <= (sum as u32) {
+        cap
+    } else {
+        sum
+    }
+}
+
+/// Pay `money` toward clearing a planet's specials (planet slot 328,
+/// `0x6acd70`): those that cost something, lowest `Guard` first (a stable
+/// sort; ties keep the regions-then-planet order). Each is paid in full
+/// and removed (slot 19, `0x6c4f80`) while the money lasts; the last is
+/// paid what is left. (The original also clears the special's name from
+/// two planet fields, `0x693ee0`, which the port does not keep.)
+pub fn pay_elimination(planet: &mut Planet, mut money: i64) {
+    if money == 0 {
+        return;
+    }
+    let mut costly: Vec<&mut Special> = all_mut(planet).filter(|s| elim_cost(s) > 0).collect();
+    costly.sort_by_key(|s| s.guard);
+    for s in costly {
+        if money == 0 {
+            break;
+        }
+        let Extra::Terraform { elim_cost, .. } = &mut s.extra else {
+            continue;
+        };
+        let pay = (*elim_cost).min(money);
+        *elim_cost -= pay;
+        money -= pay;
+        if *elim_cost < 1 {
+            remove(s);
+        }
+    }
+}
+
+/// Terraforming changed the planet's climate class (planet slot 329,
+/// `0x6acf40`): each special stays only if `rng[1, 101)` is at most its
+/// `Durable` (slot 22, `0x6c4e50`); those that do not, and those already
+/// removed, are dropped.
+pub fn terraform_survival(planet: &mut Planet, rng: &mut GameRng) {
+    let keep =
+        |s: &Special, rng: &mut GameRng| rng.range_i64(1, 101) <= s.durable && s.flags[1] == 0;
+    for r in &mut planet.body.regions {
+        r.specials.retain(|s| keep(s, rng));
+    }
+    planet.specials.retain(|s| keep(s, rng));
+}
+
 /// [`reward`] each empire for what it found, emptying `found`.
 pub fn pay(found: &mut Vec<(moo3_core::EmpireId, Effect)>, empires: &mut [crate::empire::Empire]) {
     for (id, effect) in found.drain(..) {
@@ -1149,6 +1242,61 @@ mod tests {
         assert_eq!(empires[0].discover_effects.len(), 1);
         assert_eq!(empires[0].discover_effects[0].tag, Tag::new("AddReseE"));
         assert_eq!(empires[1].treasury, 0);
+    }
+
+    fn terraform(guard: i64, cost: i64, durable: i64) -> Special {
+        Special {
+            guard,
+            durable,
+            extra: Extra::Terraform {
+                elim_cost: cost,
+                military: false,
+            },
+            ..construct(Class::Terraform, &[], &mut GameRng::new(1))
+        }
+    }
+
+    #[test]
+    fn planets_pay_to_clear_terraform_specials() {
+        let mut p = planet(2);
+        p.budget.income = 1000;
+        p.body.regions[0].specials.push(terraform(3, 40, 50));
+        p.body.regions[1].specials.push(terraform(1, 30, 50));
+        p.specials.push(terraform(2, 20, 50));
+        p.specials
+            .push(construct(Class::Generic, &[], &mut GameRng::new(1)));
+        // 90 in all, but at most a twentieth of the income.
+        assert_eq!(elimination_cost(&mut p), 50);
+        // Lowest guard first: region 1's (30) and the planet's (20) are
+        // cleared; region 0's is paid what is left.
+        pay_elimination(&mut p, 55);
+        assert_eq!(p.body.regions[1].specials[0].flags, [0, 1]);
+        assert_eq!(p.specials[0].flags, [0, 1]);
+        assert_eq!(
+            p.body.regions[0].specials[0].extra,
+            Extra::Terraform {
+                elim_cost: 35,
+                military: false
+            }
+        );
+        // The cleared ones go the next time the cost is worked out.
+        assert_eq!(elimination_cost(&mut p), 35);
+        assert!(p.body.regions[1].specials.is_empty());
+        assert_eq!(p.specials.len(), 1);
+        // A negative income caps nothing (an unsigned comparison).
+        p.budget.income = -100;
+        assert_eq!(elimination_cost(&mut p), 35);
+    }
+
+    #[test]
+    fn a_new_climate_class_can_wipe_out_specials() {
+        let mut p = planet(1);
+        p.body.regions[0].specials.push(terraform(0, 0, 100));
+        p.specials.push(terraform(0, 0, 0));
+        terraform_survival(&mut p, &mut GameRng::new(5));
+        // Durable 100 always stays; 0 never does.
+        assert_eq!(p.body.regions[0].specials.len(), 1);
+        assert!(p.specials.is_empty());
     }
 
     #[test]
