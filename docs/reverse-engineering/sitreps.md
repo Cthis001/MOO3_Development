@@ -110,6 +110,21 @@ planet's specials) are dropped. They are not part of the state hash.
   its owner (`Unrest1` to `Unrest3`); calm, revolt and subjugation say
   nothing.
 
+* **Diplomacy** (a side's turn, `0x5b3a20`, with the other empire as
+  `%Value2%`): enforced peace with 3 turns left (`EnforcedPeaceExpiring`,
+  3 as `%Value3%`, which `Definitions` does not name) or just ended
+  (`EnforcedPeaceExpired`); then each message read: a pronouncement that
+  ends trade agreements, ends treaties or declares war
+  (`BrokenTradeAgreement`, `BrokenTreaty`, `DeclaredWar`), or an answer
+  to the side's proposal, refused, countered or accepted
+  (`DeclinedOffer`, `CounterOffer`, `AcceptedOffer`).
+* **The senate's bills** (`0x5c3c50`): every member but the proposer
+  hears of a bill proposed (`BillProposed`), every member of one
+  seconded (`BillSeconded`), with the bill (`0x587560`: its name and
+  the empire it is about). A bill no one seconded posts
+  `BillNotSeconded` to its proposer, which has no row
+  ([original-bugs.md](../original-bugs.md), 22).
+
 Not known: what `[0x9d8d94] +0x8c` is. The specials' reports also need
 it set; it may be off while the galaxy is made, in which case the
 home systems' finds are not reported.
@@ -129,6 +144,8 @@ lost some other way, task forces arrived, research levels, debt).
 
 ## Still to report
 
-Diplomatic offers and treaties (`0x5b3a20`), the senate's bills
-(`0x5c3c50`), empires destroyed (`tEmpire` slot 86), research, spies,
+Empires destroyed (`tEmpire` slot 86, `0x675ec0`: when an empire with
+fewer than two planets loses its capital, the conqueror hears
+`EmpireKilled` and every empire in contact `EmpireDied`), the senate's
+elections and members, research, spies,
 leaders, revolts, buildings and ships built, and the rest of the 291.

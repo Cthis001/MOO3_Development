@@ -410,6 +410,9 @@ pub struct Diplomacy {
     /// Empires each empire has seen (empire `+0x6b4`, one bit per id),
     /// indexed by empire id. Never cleared during a game.
     pub seen: Vec<u32>,
+    /// Situation reports raised by the relations' turns, for the state
+    /// to take; not hashed.
+    pub reports: Vec<crate::reports::Report>,
 }
 
 fn key(a: EmpireId, b: EmpireId) -> (EmpireId, EmpireId) {
@@ -914,6 +917,7 @@ pub fn relation_turn(
     hi: &Party,
     rng: &mut GameRng,
     gains: &mut Vec<Gain>,
+    reports: &mut Vec<crate::reports::Report>,
 ) -> Vec<Thanks> {
     let mut thanks = Vec::new();
     r.trade_mult = Fixed::ONE;
@@ -989,10 +993,22 @@ pub fn relation_turn(
         }
         drift(rules, rng, &mut r.relation, &mut r.change, base);
     }
-    let _ = expired;
     for (i, (party, other)) in [(lo, hi), (hi, lo)].into_iter().enumerate() {
         count_proposals(&mut r.sides[i]);
-        read_messages(r, i, rules, party, other, rng);
+        // The side hears that its enforced peace ends in 3 turns, or has
+        // ended (`0x5b3a20`, the side's turn).
+        {
+            use crate::reports::{kind, Report, Value};
+            let them = Value::Empire(other.id);
+            if r.peace_turns == 3 {
+                let mut x = Report::new(party.id, kind::ENFORCED_PEACE_EXPIRING).value2(them);
+                x.value3 = Some(Value::Number(3));
+                reports.push(x);
+            } else if expired {
+                reports.push(Report::new(party.id, kind::ENFORCED_PEACE_EXPIRED).value2(them));
+            }
+        }
+        read_messages(r, i, rules, party, other, rng, reports);
         let flags = r.sides[i].flags;
         let list = if flags & DECLARED_WAR != 0 {
             Some(&rules.oath_breaker[0])
@@ -1367,7 +1383,9 @@ fn read_messages(
     me: &Party,
     sender: &Party,
     rng: &mut GameRng,
+    reports: &mut Vec<crate::reports::Report>,
 ) {
+    use crate::reports::{kind, Report, Value};
     let inbox = std::mem::take(&mut r.sides[i].inbox);
     for mut m in inbox {
         if m.mods.is_empty() {
@@ -1379,6 +1397,26 @@ fn read_messages(
             }
         }
         let pronounced = m.status == status::PRONOUNCED;
+        // The receiver is told of the breaks and wars pronounced, and of
+        // the answers to its proposals.
+        let told = if pronounced {
+            match m.kind {
+                END_TRADE_AGREEMENTS => Some(kind::BROKEN_TRADE_AGREEMENT),
+                END_TREATIES => Some(kind::BROKEN_TREATY),
+                DECLARE_WAR => Some(kind::DECLARED_WAR),
+                _ => None,
+            }
+        } else {
+            match m.status {
+                status::REFUSED => Some(kind::DECLINED_OFFER),
+                status::COUNTER => Some(kind::COUNTER_OFFER),
+                status::ACCEPTED => Some(kind::ACCEPTED_OFFER),
+                _ => None,
+            }
+        };
+        if let Some(k) = told {
+            reports.push(Report::new(me.id, k).value2(Value::Empire(sender.id)));
+        }
         if pronounced {
             for x in m.list(0) {
                 if x.tag == Tag::new("DiploPts") {
@@ -1761,7 +1799,7 @@ pub fn diplomacy_turn(
         };
         // The empire that caused a side's war losses earns `DiploPts`
         // with that side's enemies (`0x5bdd60`).
-        for t in relation_turn(r, rules, lo, hi, rng, &mut gains) {
+        for t in relation_turn(r, rules, lo, hi, rng, &mut gains, &mut diplomacy.reports) {
             let Thanks { victim, by, points } = t;
             let enemies: Vec<EmpireId> = diplomacy
                 .relations
@@ -2016,7 +2054,15 @@ mod tests {
         let mut rng = GameRng::new(1);
         let mut turns = 0;
         while rel.stance == Stance::War && turns < 30 {
-            relation_turn(&mut rel, &r, &a, &b, &mut rng, &mut Vec::new());
+            relation_turn(
+                &mut rel,
+                &r,
+                &a,
+                &b,
+                &mut rng,
+                &mut Vec::new(),
+                &mut Vec::new(),
+            );
             turns += 1;
         }
         // 4 turns can never lapse; by 15 the chance is over 100 percent.
@@ -2032,10 +2078,58 @@ mod tests {
         let mut rel = new_relation(&r, &a, &b, 1);
         rel.peace_turns = 2;
         let mut rng = GameRng::new(1);
-        relation_turn(&mut rel, &r, &a, &b, &mut rng, &mut Vec::new());
+        relation_turn(
+            &mut rel,
+            &r,
+            &a,
+            &b,
+            &mut rng,
+            &mut Vec::new(),
+            &mut Vec::new(),
+        );
         assert_eq!((rel.stance, rel.peace_turns), (Stance::EnforcedPeace, 1));
-        relation_turn(&mut rel, &r, &a, &b, &mut rng, &mut Vec::new());
+        relation_turn(
+            &mut rel,
+            &r,
+            &a,
+            &b,
+            &mut rng,
+            &mut Vec::new(),
+            &mut Vec::new(),
+        );
         assert_eq!((rel.stance, rel.peace_turns), (Stance::Neutral, 0));
+    }
+
+    #[test]
+    fn sides_hear_of_answers_wars_and_peace_ending() {
+        use crate::reports::{kind, Value};
+        let r = rules();
+        let (a, b) = (party(0, 0, 0), party(1, 0, 0));
+        let mut rel = new_relation(&r, &a, &b, 1);
+        rel.peace_turns = 4;
+        // b's answer to a's proposal, and b's declaration of war, both wait
+        // in a's side.
+        let mut answer = Message::new(ECONOMIC_TRADE, b.id, a.id, 3, false);
+        answer.status = status::ACCEPTED;
+        rel.sides[0].inbox.push(answer);
+        rel.sides[0]
+            .inbox
+            .push(Message::new(DECLARE_WAR, b.id, a.id, 3, false));
+        let mut rng = GameRng::new(1);
+        let mut told = Vec::new();
+        relation_turn(&mut rel, &r, &a, &b, &mut rng, &mut Vec::new(), &mut told);
+        let kinds: Vec<_> = told.iter().map(|t| (t.empire, t.kind.as_str())).collect();
+        assert_eq!(
+            kinds,
+            [
+                (a.id, kind::ENFORCED_PEACE_EXPIRING),
+                (a.id, kind::ACCEPTED_OFFER),
+                (a.id, kind::DECLARED_WAR),
+            ]
+        );
+        // The war ended the peace before b's side took its turn.
+        assert_eq!(told[1].value2, Some(Value::Empire(b.id)));
+        assert_eq!(told[0].value3, Some(Value::Number(3)));
     }
 
     #[test]
@@ -2173,7 +2267,7 @@ mod tests {
         assert_eq!(d.relations[0].sides[0].inbox.len(), 1);
         let mut rng = GameRng::new(1);
         let rel = &mut d.relations[0];
-        relation_turn(rel, &r, &a, &b, &mut rng, &mut Vec::new());
+        relation_turn(rel, &r, &a, &b, &mut rng, &mut Vec::new(), &mut Vec::new());
         assert_eq!(rel.stance, Stance::War);
         assert!(rel.sides[0].inbox.is_empty());
         // The receiver's reactions: -10 for the message, -75 received,
@@ -2186,7 +2280,7 @@ mod tests {
         assert_eq!(rel.sides[1].base_core, -5);
         // -30 damped to -10 at 0, then the drift.
         assert!(rel.relation < -3, "{}", rel.relation);
-        relation_turn(rel, &r, &a, &b, &mut rng, &mut Vec::new());
+        relation_turn(rel, &r, &a, &b, &mut rng, &mut Vec::new(), &mut Vec::new());
         assert_eq!(rel.sides[1].base_core, -10);
         assert_eq!(rel.war_turns, 0);
         assert_eq!(rel.sides[1].means_war, 0);
@@ -2216,7 +2310,15 @@ mod tests {
         d.send(Message::new(NON_AGGRESSION_PACT, a.id, b.id, 3, false))
             .unwrap();
         let mut rng = GameRng::new(2);
-        relation_turn(&mut d.relations[0], &r, &a, &b, &mut rng, &mut Vec::new());
+        relation_turn(
+            &mut d.relations[0],
+            &r,
+            &a,
+            &b,
+            &mut rng,
+            &mut Vec::new(),
+            &mut Vec::new(),
+        );
         // Read, not pronounced: no reactions lost, waiting for an answer.
         assert_eq!(d.relations[0].sides[1].reactions[0], 0);
         assert_eq!(d.relations[0].sides[1].read.len(), 1);
@@ -2228,12 +2330,28 @@ mod tests {
         // Accepted: the full 40 from 0 to 66.
         assert_eq!(d.relations[0].relation, 50);
         assert_eq!(d.relations[0].sides[0].inbox.len(), 1, "back to the sender");
-        relation_turn(&mut d.relations[0], &r, &a, &b, &mut rng, &mut Vec::new());
+        relation_turn(
+            &mut d.relations[0],
+            &r,
+            &a,
+            &b,
+            &mut rng,
+            &mut Vec::new(),
+            &mut Vec::new(),
+        );
         assert_eq!(d.relations[0].sides[0].read.len(), 1);
         settle_replies(&mut d, &r, &parties);
         assert!(d.relations[0].treaty.is_some());
         assert!(d.hostile(a.id, b.id), "the stance changes in the next turn");
-        relation_turn(&mut d.relations[0], &r, &a, &b, &mut rng, &mut Vec::new());
+        relation_turn(
+            &mut d.relations[0],
+            &r,
+            &a,
+            &b,
+            &mut rng,
+            &mut Vec::new(),
+            &mut Vec::new(),
+        );
         assert_eq!(d.relations[0].stance, Stance::Treaty);
         assert!(!d.hostile(a.id, b.id));
         // War ends it.
@@ -2252,16 +2370,40 @@ mod tests {
         d.send(Message::new(CEASE_FIRE, a.id, b.id, 3, false))
             .unwrap();
         let mut rng = GameRng::new(4);
-        relation_turn(&mut d.relations[0], &r, &a, &b, &mut rng, &mut Vec::new());
+        relation_turn(
+            &mut d.relations[0],
+            &r,
+            &a,
+            &b,
+            &mut rng,
+            &mut Vec::new(),
+            &mut Vec::new(),
+        );
         d.reply(b.id, a.id, 0, status::STALL, 5).unwrap();
         settle_replies(&mut d, &r, &parties);
         assert_eq!(d.relations[0].sides[1].inbox.len(), 1);
-        relation_turn(&mut d.relations[0], &r, &a, &b, &mut rng, &mut Vec::new());
+        relation_turn(
+            &mut d.relations[0],
+            &r,
+            &a,
+            &b,
+            &mut rng,
+            &mut Vec::new(),
+            &mut Vec::new(),
+        );
         assert_eq!(d.relations[0].sides[1].flags & 0x200, 0x200);
         // A stalled message keeps its answer until it gets another.
         settle_replies(&mut d, &r, &parties);
         assert_eq!(d.relations[0].sides[1].inbox.len(), 1);
-        relation_turn(&mut d.relations[0], &r, &a, &b, &mut rng, &mut Vec::new());
+        relation_turn(
+            &mut d.relations[0],
+            &r,
+            &a,
+            &b,
+            &mut rng,
+            &mut Vec::new(),
+            &mut Vec::new(),
+        );
         d.reply(b.id, a.id, 0, status::NO_ANSWER, 3).unwrap();
         settle_replies(&mut d, &r, &parties);
         let rel = &d.relations[0];
@@ -2460,7 +2602,15 @@ mod tests {
         let mut rng = GameRng::new(8);
         let mut turn = |d: &mut Diplomacy| {
             let mut gains = Vec::new();
-            relation_turn(&mut d.relations[0], &r, &a, &b, &mut rng, &mut gains);
+            relation_turn(
+                &mut d.relations[0],
+                &r,
+                &a,
+                &b,
+                &mut rng,
+                &mut gains,
+                &mut Vec::new(),
+            );
             settle_replies(d, &r, &parties);
             gains.first().map_or(0, |g| g.income)
         };
@@ -2509,7 +2659,15 @@ mod tests {
         d.send(Message::new(PAY_TRIBUTE, a.id, b.id, 3, false))
             .unwrap();
         let mut rng = GameRng::new(1);
-        relation_turn(&mut d.relations[0], &r, &a, &b, &mut rng, &mut Vec::new());
+        relation_turn(
+            &mut d.relations[0],
+            &r,
+            &a,
+            &b,
+            &mut rng,
+            &mut Vec::new(),
+            &mut Vec::new(),
+        );
         let rel = &d.relations[0];
         // (200 - 0) / 2 = 100 points, damped to a third past 66.
         assert!(rel.relation > 66, "{}", rel.relation);
@@ -2522,7 +2680,15 @@ mod tests {
         // The receiver lets the payer off.
         d.send(Message::new(END_THEIR_TRIBUTE, b.id, a.id, 3, false))
             .unwrap();
-        relation_turn(&mut d.relations[0], &r, &a, &b, &mut rng, &mut Vec::new());
+        relation_turn(
+            &mut d.relations[0],
+            &r,
+            &a,
+            &b,
+            &mut rng,
+            &mut Vec::new(),
+            &mut Vec::new(),
+        );
         let rel = &d.relations[0];
         assert_eq!((rel.sides[0].flags, rel.sides[1].flags), (0, 0));
         assert!(rel.pronouncements.is_empty());

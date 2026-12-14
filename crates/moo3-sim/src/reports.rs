@@ -27,6 +27,12 @@ pub enum Value {
     String(Tag),
     /// A technology, by its application id (`0x587410`: a link to it).
     Tech(String),
+    /// A senate bill or law (`0x587560`: a link to it), with the empire it
+    /// is about.
+    Bill {
+        id: crate::senate::BillId,
+        target: Option<EmpireId>,
+    },
     /// A species, by its family number (its race name).
     Species(i64),
     /// A number.
@@ -42,6 +48,8 @@ pub struct Report {
     pub kind: String,
     pub value1: Option<Value>,
     pub value2: Option<Value>,
+    /// `%Value3%`, which one text uses and `Definitions` does not name.
+    pub value3: Option<Value>,
     pub subject: Option<Value>,
     pub race1: Option<EmpireId>,
     pub race2: Option<EmpireId>,
@@ -54,6 +62,7 @@ impl Report {
             kind: kind.into(),
             value1: None,
             value2: None,
+            value3: None,
             subject: None,
             race1: None,
             race2: None,
@@ -160,6 +169,18 @@ pub mod kind {
     pub const REESTABLISH_CONTACT: &str = "ReestablishContact";
     /// A planet's unrest ([`unrest`]).
     pub const UNREST: [&str; 3] = ["Unrest1", "Unrest2", "Unrest3"];
+    /// Diplomacy (`0x5b3a20`, a side's turn): value 2 the other empire.
+    pub const ENFORCED_PEACE_EXPIRING: &str = "EnforcedPeaceExpiring";
+    pub const ENFORCED_PEACE_EXPIRED: &str = "EnforcedPeaceExpired";
+    pub const BROKEN_TRADE_AGREEMENT: &str = "BrokenTradeAgreement";
+    pub const BROKEN_TREATY: &str = "BrokenTreaty";
+    pub const DECLARED_WAR: &str = "DeclaredWar";
+    pub const DECLINED_OFFER: &str = "DeclinedOffer";
+    pub const COUNTER_OFFER: &str = "CounterOffer";
+    pub const ACCEPTED_OFFER: &str = "AcceptedOffer";
+    /// The senate's bills: value 1 the bill.
+    pub const BILL_PROPOSED: &str = "BillProposed";
+    pub const BILL_SECONDED: &str = "BillSeconded";
     /// Battles ([`battle`]).
     pub const SB_SYSTEM_WON: &str = "SBSystemWon";
     pub const SB_SYSTEM_LOST: &str = "SBSystemLost";

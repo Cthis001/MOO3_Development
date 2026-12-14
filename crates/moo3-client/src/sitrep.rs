@@ -100,6 +100,7 @@ fn value_text(state: &GameState, names: &Names, v: &Value) -> String {
             .as_ref()
             .and_then(|r| r.habitability.iter().find(|h| h.species == *n))
             .map_or_else(|| format!("Species {n}"), |h| h.name.clone()),
+        Value::Bill { id, target } => crate::main_screen::bill_title(state, *id, *target),
         Value::Number(n) => n.to_string(),
     }
 }
@@ -150,6 +151,7 @@ pub fn write(state: &GameState, names: &Names, report: &Report, pick: usize) -> 
     let race = |e: Option<EmpireId>| e.map_or_else(String::new, |e| empire_name(state, e));
     let mut text = fill(text, "%value1%", &value(&report.value1));
     text = fill(&text, "%value2%", &value(&report.value2));
+    text = fill(&text, "%value3%", &value(&report.value3));
     text = fill(&text, "%subject%", &value(&report.subject));
     text = fill(&text, "%race1%", &race(report.race1));
     text = fill(&text, "%race2%", &race(report.race2));

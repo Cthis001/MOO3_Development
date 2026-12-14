@@ -1608,8 +1608,17 @@ pub const SENATE_CLOSE: &str = "BillClsR";
 /// A bill's or law's name: a proposal's `OrionProposals` row, with the
 /// empire it is about, or an `Orion Senate Laws` row.
 fn bill_name(state: &GameState, bill: &moo3_sim::senate::Bill) -> String {
+    bill_title(state, bill.id, bill.target)
+}
+
+/// [`bill_name`] from the bill's id and the empire it is about.
+pub fn bill_title(
+    state: &GameState,
+    id: moo3_sim::senate::BillId,
+    target: Option<EmpireId>,
+) -> String {
     let rules = state.races.as_ref().map(|r| &r.senate);
-    let base = match bill.id {
+    let base = match id {
         moo3_sim::senate::BillId::Proposal(k) => rules
             .and_then(|r| r.proposals.get(usize::from(k)))
             .map(|p| p.name.clone())
@@ -1619,7 +1628,7 @@ fn bill_name(state: &GameState, bill: &moo3_sim::senate::Bill) -> String {
             .map(|l| l.name.clone())
             .unwrap_or_else(|| format!("Law {row}")),
     };
-    match bill.target.and_then(|t| state.empire(t)) {
+    match target.and_then(|t| state.empire(t)) {
         Some(e) => format!("{base}: {}", e.name),
         None => base,
     }
