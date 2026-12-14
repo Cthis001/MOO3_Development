@@ -124,7 +124,7 @@ pub fn age(entourage: &mut [Option<Entourage>; PLACES]) {
 }
 
 /// End of an empire's turn (slot 335, `0x673250`): with a free place, a
-/// chance by places taken to hire a leader (slot 342, `0x673340`).
+/// chance by places taken to hire a leader ([`hire`]).
 pub fn maybe_hire(
     rules: &LeaderRules,
     hired: &mut Hired,
@@ -139,6 +139,18 @@ pub fn maybe_hire(
     if rng.range_i64(0, 1000) >= chance {
         return;
     }
+    hire(rules, hired, empire, entourage, rng);
+}
+
+/// Hire an entourage leader (slot 342, `0x673340`): one the empire has
+/// not had, into the first free place.
+pub fn hire(
+    rules: &LeaderRules,
+    hired: &mut Hired,
+    empire: EmpireId,
+    entourage: &mut [Option<Entourage>; PLACES],
+    rng: &mut GameRng,
+) {
     let Some(index) = pick_unhired(rules, hired, empire, rng) else {
         return;
     };

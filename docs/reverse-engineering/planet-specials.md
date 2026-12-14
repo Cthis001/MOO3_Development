@@ -171,6 +171,31 @@ Slot 24 hands each `DiscoverEffect` item to the finder (`0x6b4230`):
   of a turn is gone before the next turn's research reads it. The only
   such row is `RandomResearch` (`AddReseE+=(25:200)`): see bug 18.
 
+### Event specials (`tSpecEvent`)
+
+An event special (`SpEvent`: `Random Tech` and `RescueLeader`) starts a
+random event for its finder. Its `Params` (`0x6c5c00`) give `duration`
+(`+0x4c`, 1 unless given) and `effIdx` (`+0x48`), a row of the
+`EffectTable` in `Specials.txt` (read by `0x6c7060` into `0x9e3734`, 12
+bytes a row: `Class`, `Sitrep`, `Params`). The shipped table has two
+rows: 0 is `EvLdrEnt` (report `SpecialLeader`), 1 is `EvResApp` with
+`1` (report `SpecialResearch`).
+
+Slots 2 and 3 (`0x6c5cf0`, `0x6c5d60`) find it as any special is found,
+then `0x6c5dd0` makes a `tRandomEvent` (`0x6bab00`) whose effect is the
+row's class (`0x67eac0`, the table at `0x9274d8`) reading the row's
+`Params` (effect slot 7), sets its text, makes it last `duration` turns
+and strike the finder (event slot 3), and queues it with the events
+under way (`0x6bb2e0`). Last, the planet's name fields are cleared
+(planet slot `0x564`) and the special loses its name and description.
+
+So `Random Tech` completes one technology within reach on the next
+turn's event step, as a random `EvResApp` event does. `RescueLeader`'s
+`EvLdrEnt` (`tEntourageLeaderEffect`, `0x681960`) is a class no random
+event uses: its turn (slot 4, `0x681980`) has its empire hire an
+entourage leader at once (empire slot 342, `0x673340`, the same hiring
+as the end of the turn's, without its chance), if a place is free.
+
 ## Removing them
 
 Only terraform specials (`tSpecTerraformRemove`, `SpTerfrm`) cost
@@ -267,7 +292,10 @@ turn until the ruin runs out. That is the one way `AddReseE` counts.
 * `fog::raise` finds a planet's specials (`specials::discover`) when the
   view goes up from nothing or to full, and `specials::pay` hands the
   finders their rewards (`Empire::own_effects`, emptied when aging
-  starts). The `SpecialDiscovered` report is not ported.
+  starts). The `SpecialDiscovered` report is not ported. An event
+  special's discovery starts its event (`events::from_special`, with the
+  `EffectTable` rows in `RaceRules::special_events`); `EvLdrEnt` is the
+  port's `events::Effect::Hire` (`leaders::hire`).
 * `homeworld::produce` works out the cost (`specials::elimination_cost`)
   and pays it (`specials::pay_elimination`) from what the spending left
   (`Bought::left`: the money available less the build queues'; the

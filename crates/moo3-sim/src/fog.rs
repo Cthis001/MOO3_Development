@@ -69,7 +69,7 @@ pub fn scan(planet: &Planet, empire: EmpireId) -> Scan {
 /// 352, `0x697fd0`): slot 169 always, and slot 167, which exploring
 /// reaches only through an empty view. What the newly found ones give is
 /// returned, for [`crate::specials::reward`].
-pub fn raise(planet: &mut Planet, empire: EmpireId, to: Scan) -> Vec<crate::specials::Effect> {
+pub fn raise(planet: &mut Planet, empire: EmpireId, to: Scan) -> Vec<crate::specials::Found> {
     let i = empire.0 as usize;
     if planet.scans.len() <= i {
         planet.scans.resize(i + 1, Scan::None);
@@ -99,7 +99,7 @@ pub struct Fog {
     /// What specials found since the game last paid them out give, and to
     /// whom ([`crate::specials::reward`]); empty between steps, so not
     /// hashed.
-    pub found: Vec<(EmpireId, crate::specials::Effect)>,
+    pub found: Vec<(EmpireId, crate::specials::Found)>,
 }
 
 impl StableHash for Fog {

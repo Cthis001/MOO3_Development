@@ -5762,7 +5762,12 @@ fn real_planets_get_specials() {
                 assert!(r + p.specials.len() <= MOST);
                 for sp in p.body.regions.iter().flat_map(|r| &r.specials) {
                     assert!(!matches!(sp.class, Class::AntaranX | Class::Guardian));
-                    assert!(sp.name.0[0] == b's', "{sp:?}");
+                    // A found event special loses its name.
+                    let named = sp.name.0[0] == b's';
+                    assert!(
+                        named || (sp.class == Class::Event && sp.flags[0] == 1),
+                        "{sp:?}"
+                    );
                 }
                 for sp in &p.specials {
                     assert!(matches!(

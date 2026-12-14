@@ -733,13 +733,30 @@ pub fn end_of_turn(systems: &mut [Option<StarSystem>]) {
 ///
 /// Ruins differ (`tSpecRuin`): on a planet itself they are never found
 /// (slot 3 is empty), and in a region they remember who found them
-/// (`+0x40`, slot 2 `0x6c55b0`).
-pub fn discover(planet: &mut Planet, empire: moo3_core::EmpireId) -> Vec<Effect> {
+/// (`+0x40`, slot 2 `0x6c55b0`). An event special (`tSpecEvent`, slots 2
+/// and 3, `0x6c5cf0`, `0x6c5d60`) also starts its event for the finder
+/// (`0x6c5dd0`) and loses its name (and the planet its two name fields).
+pub fn discover(planet: &mut Planet, empire: moo3_core::EmpireId) -> Vec<Found> {
     let mut out = Vec::new();
+    let find = |s: &mut Special, out: &mut Vec<Found>| {
+        s.flags[0] = 1;
+        out.extend(s.discover.iter().copied().map(Found::Reward));
+        match &mut s.extra {
+            Extra::Ruins { field_40, .. } => *field_40 = i64::from(empire.0 as u8),
+            Extra::Event { effect, duration } => {
+                out.push(Found::Event {
+                    effect: *effect,
+                    duration: *duration,
+                });
+                s.name = Tag([0; 8]);
+                s.description = Tag([0; 8]);
+            }
+            _ => {}
+        }
+    };
     for s in planet.specials.iter_mut() {
         if s.class != Class::Ruins && s.flags[0] == 0 {
-            s.flags[0] = 1;
-            out.extend(s.discover.iter().copied());
+            find(s, &mut out);
         }
     }
     let regions = planet
@@ -749,14 +766,20 @@ pub fn discover(planet: &mut Planet, empire: moo3_core::EmpireId) -> Vec<Effect>
         .flat_map(|r| r.specials.iter_mut());
     for s in regions {
         if s.flags[0] == 0 {
-            s.flags[0] = 1;
-            out.extend(s.discover.iter().copied());
-            if let Extra::Ruins { field_40, .. } = &mut s.extra {
-                *field_40 = i64::from(empire.0 as u8);
-            }
+            find(s, &mut out);
         }
     }
     out
+}
+
+/// What finding a special gives its finder.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Found {
+    /// A `DiscoverEffect` item ([`reward`]).
+    Reward(Effect),
+    /// An event special's event: its `EffectTable` row (`effIdx`, none
+    /// when the row gives none) and how long it lasts.
+    Event { effect: Option<i64>, duration: i64 },
 }
 
 /// Give `empire` what a found special gives (special slot 24,
@@ -867,10 +890,30 @@ pub fn terraform_survival(planet: &mut Planet, rng: &mut GameRng) {
 }
 
 /// [`reward`] each empire for what it found, emptying `found`.
-pub fn pay(found: &mut Vec<(moo3_core::EmpireId, Effect)>, empires: &mut [crate::empire::Empire]) {
-    for (id, effect) in found.drain(..) {
-        if let Some(e) = empires.iter_mut().find(|e| e.id == id) {
-            reward(e, effect);
+/// Events start as their specials are found
+/// ([`crate::events::from_special`], with the `EffectTable` rows).
+pub fn pay(
+    found: &mut Vec<(moo3_core::EmpireId, Found)>,
+    empires: &mut [crate::empire::Empire],
+    events: &mut crate::events::Events,
+    table: &[moo3_data::rules::specials::planet::EffectRow],
+    rng: &mut GameRng,
+) {
+    for (id, f) in found.drain(..) {
+        match f {
+            Found::Reward(effect) => {
+                if let Some(e) = empires.iter_mut().find(|e| e.id == id) {
+                    reward(e, effect);
+                }
+            }
+            Found::Event { effect, duration } => {
+                let row = effect
+                    .and_then(|i| usize::try_from(i).ok())
+                    .and_then(|i| table.get(i));
+                if let Some(row) = row {
+                    crate::events::from_special(events, row, duration, id, rng);
+                }
+            }
         }
     }
 }
@@ -1320,8 +1363,15 @@ mod tests {
             crate::empire::Empire::new(a, String::new(), crate::empire::Controller::Ai, 0, None),
             crate::empire::Empire::new(b, String::new(), crate::empire::Controller::Ai, 0, None),
         ];
-        pay(&mut fog.found, &mut empires);
-        assert!(fog.found.is_empty());
+        let mut events = crate::events::Events::default();
+        pay(
+            &mut fog.found,
+            &mut empires,
+            &mut events,
+            &[],
+            &mut GameRng::new(1),
+        );
+        assert!(fog.found.is_empty() && events.active.is_empty());
         // Gold goes into the treasury, truncated, only with `+=`; the
         // rest waits on the empire's list.
         assert_eq!(empires[0].treasury, 40);
@@ -1486,6 +1536,65 @@ mod tests {
             assert_eq!(r.specials[0].flags[1], 1);
             assert_eq!(r.specials[0].name, Tag([0; 8]));
         }
+    }
+
+    #[test]
+    fn an_event_special_starts_its_event_for_the_finder() {
+        use moo3_data::rules::specials::planet::EffectRow;
+        let table = [
+            EffectRow {
+                class: "EvLdrEnt".into(),
+                sitrep: "SpecialLeader".into(),
+                params: String::new(),
+            },
+            EffectRow {
+                class: "EvResApp".into(),
+                sitrep: "SpecialResearch".into(),
+                params: "1".into(),
+            },
+        ];
+        let event = |effect| {
+            with_extra(
+                Class::Event,
+                Extra::Event {
+                    effect,
+                    duration: 1,
+                },
+                "",
+            )
+        };
+        let mut p = planet(3);
+        p.body.regions[0].specials.push(event(Some(1)));
+        p.body.regions[1].specials.push(event(Some(0)));
+        p.body.regions[2].specials.push(event(None));
+        let finder = moo3_core::EmpireId(2);
+        let mut found: Vec<_> = discover(&mut p, finder)
+            .into_iter()
+            .map(|f| (finder, f))
+            .collect();
+        assert_eq!(found.len(), 3);
+        // Found, an event special loses its name.
+        assert_eq!(p.body.regions[0].specials[0].name, Tag([0; 8]));
+        let mut events = crate::events::Events::default();
+        pay(
+            &mut found,
+            &mut [],
+            &mut events,
+            &table,
+            &mut GameRng::new(1),
+        );
+        let effects: Vec<_> = events.active.iter().map(|e| &e.effect).collect();
+        assert_eq!(
+            effects,
+            vec![
+                &crate::events::Effect::Research(1),
+                &crate::events::Effect::Hire
+            ]
+        );
+        assert!(events
+            .active
+            .iter()
+            .all(|e| e.empire == finder && e.turns == 1 && e.row == crate::events::SPECIAL));
     }
 
     #[test]

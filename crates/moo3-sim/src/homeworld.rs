@@ -73,6 +73,8 @@ pub struct RaceRules {
     pub names: crate::names::NameRules,
     /// The timed game's interest rate moves (`InterestRateAdjust`).
     pub interest: moo3_data::rules::RateAdjustments,
+    /// What found event specials start (`Specials.txt`'s `EffectTable`).
+    pub special_events: Vec<moo3_data::rules::specials::planet::EffectRow>,
 }
 
 // The race table's food columns are `f64`, but nothing compares them in a
@@ -134,6 +136,7 @@ impl RaceRules {
             military_build: rules.military_build.clone(),
             names: crate::names::NameRules::default(),
             interest: rules.interest,
+            special_events: rules.planet_specials.effects.clone(),
         }
     }
 

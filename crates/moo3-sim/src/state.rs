@@ -709,7 +709,16 @@ impl GameState {
     /// ([`crate::specials::reward`]), as the original does the moment it
     /// finds them.
     pub(crate) fn pay_discoveries(&mut self) {
-        crate::specials::pay(&mut self.fog.found, &mut self.empires);
+        let races = self.races.clone();
+        let table = races.as_deref().map_or(&[][..], |r| &r.special_events[..]);
+        let mut rng = GameRng::stream(self.seed, &[self.turn_key(), streams::EVENTS, 1]);
+        crate::specials::pay(
+            &mut self.fog.found,
+            &mut self.empires,
+            &mut self.events,
+            table,
+            &mut rng,
+        );
     }
 
     /// Production, growth and research; only growth so far.
@@ -960,7 +969,14 @@ impl GameState {
             }
             // A new owner sees its planet in full and explores the system.
             self.fog.claim_owned(&mut self.galaxy);
-            crate::specials::pay(&mut self.fog.found, &mut self.empires);
+            let mut rng = GameRng::stream(self.seed, &[self.turn_key(), streams::EVENTS, 1]);
+            crate::specials::pay(
+                &mut self.fog.found,
+                &mut self.empires,
+                &mut self.events,
+                &rules.special_events,
+                &mut rng,
+            );
             // The empire's turn ends with a chance to hire an entourage
             // leader (slot 335).
             let mut rng = GameRng::stream(self.seed, &[self.turn_key(), streams::ECONOMY, 2]);
@@ -3410,6 +3426,20 @@ impl crate::events::Host for EventHost<'_> {
             .and_then(|s| s.as_ref())
             .and_then(|s| s.planets.iter().find(|p| p.orbit == at.1))
             .map_or(0, |p| p.body.regions.len())
+    }
+
+    fn hire(&mut self, empire: EmpireId, rng: &mut GameRng) {
+        let state = &mut *self.state;
+        if let Some(e) = state.empires.iter_mut().find(|e| e.id == empire) {
+            crate::leaders::hire(
+                &self.rules.leaders,
+                &mut state.hired,
+                empire,
+                &mut e.entourage,
+                rng,
+            );
+            e.leader_effects = crate::leaders::modifiers(&self.rules.leaders, &e.entourage);
+        }
     }
 
     /// Region slot 64: the buildings and areas
