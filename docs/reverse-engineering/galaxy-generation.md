@@ -86,6 +86,27 @@ star nearest the centre and any star already special, until each count is
 met. With the shipped numbers a 150-star galaxy gets 1 to 4 black holes
 and 2 to 9 neutron stars.
 
+## The specials setting (`0x6c7060`)
+
+START NEW GAME's specials list (`NGSPE`: Fewer, Average, More; kept at
+`0x9c7119`, Fewer by default) is applied when `Specials.txt` is read:
+
+* `Galactic Specials Modifier`: the `FewerMod` (1.5) or `MoreMod` (0.75)
+  row's first value, 1 for Average, multiplies every `Galactic Specials`
+  row's `MinNumber` and `MaxNumber` (whole number times fixed point,
+  `0x6f47f0`, then truncated, `0x6f3b30`). The counts above divide the
+  star count by these, so Fewer gives fewer black holes, neutron stars,
+  wormholes and nebulae.
+* `Regional Specials Modifiers` (`FewerMod` 0.5, `MoreMod` 1.33, 1 for
+  Average) multiplies each `Region Specials Chance` cell, rounded
+  (`0x6f3b50`).
+* `Planetary Specials Modifiers`: the first or second value (0 for
+  Average) is kept at `0x95fff0`.
+
+The port applies the first (`GalacticSpecials::for_setting`, from the
+game settings' `specials`); it has no regional or planetary specials for
+the other two yet.
+
 ## Star lanes (`0x40dca0`)
 
 Settings come from the star-lane row (`H` to `N`), filled by `0x409400`
@@ -225,7 +246,8 @@ included.
   `0x405ff0`, `0x40ff40`), building the homeworld there (`0x410c90`,
   `0x4106b0`), the Antaran X systems' contents (`0x40a780`) and the
   Guardian.
-* `Galactic Specials Modifier` (fewer/more): where the game options apply
-  it.
+* What the specials setting's regional and planetary modifiers scale
+  (see "The specials setting"): the port does not make regional or
+  planetary specials yet.
 * A height clamp at the start of `0x40a9f0` (compares with -125) that
   never matters for the shipped shapes.

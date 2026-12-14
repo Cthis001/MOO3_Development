@@ -442,6 +442,7 @@ mod tests {
                 events: moo3_net::Settings::EVENTS,
                 victories: moo3_net::Settings::VICTORIES,
                 combat_timer: moo3_net::Settings::COMBAT_TIMER,
+                specials: moo3_net::Settings::SPECIALS,
             },
             seed: 3,
             empires: (0..2)
