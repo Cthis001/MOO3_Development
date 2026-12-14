@@ -89,6 +89,9 @@ pub struct LobbyChoice {
     pub race: u8,
     pub start: StartPreference,
     pub ready: bool,
+    /// The empire's name, typed on the race screen; empty keeps the
+    /// player's own name.
+    pub name: String,
 }
 
 /// Everything a machine needs to build the game: the settings, the seed,
@@ -151,6 +154,7 @@ impl Lobby {
         self.leave(client);
         if let Some(i) = c.seat {
             let slot = &mut self.state.slots[usize::from(i)];
+            let name = if c.name.is_empty() { name } else { &c.name };
             *slot = Slot {
                 seat: Seat::Person {
                     client,
@@ -162,6 +166,37 @@ impl Lobby {
             };
         }
         Ok(())
+    }
+
+    /// A seated person chose their race (and empire name, if not empty)
+    /// on the race screen. False if they have no seat.
+    pub fn choose_race(&mut self, client: u8, race: u8, name: &str) -> bool {
+        let Some(i) = self.seat_of(client) else {
+            return false;
+        };
+        let slot = &mut self.state.slots[i];
+        slot.race = race;
+        if let Seat::Person { name: n, .. } = &mut slot.seat {
+            if !name.is_empty() {
+                name.clone_into(n);
+            }
+        }
+        true
+    }
+
+    /// Gives the first `n` open seats to computer players, the k-th of
+    /// them on race `races(k)`. Returns how many it seated.
+    pub fn seat_computers(&mut self, n: usize, races: impl Fn(usize) -> u8) -> usize {
+        let open: Vec<usize> = (0..self.state.slots.len())
+            .filter(|&i| self.state.slots[i].seat == Seat::Open)
+            .take(n)
+            .collect();
+        for (k, &i) in open.iter().enumerate() {
+            let slot = &mut self.state.slots[i];
+            slot.seat = Seat::Ai;
+            slot.race = races(k);
+        }
+        open.len()
     }
 
     /// A person left: their seat opens.
@@ -411,6 +446,7 @@ pub(crate) fn put_choice(w: &mut Writer, c: &LobbyChoice) {
     w.u8(c.race);
     put_start(w, c.start);
     w.u8(u8::from(c.ready));
+    w.string(&c.name);
 }
 
 pub(crate) fn get_choice(r: &mut Reader) -> Result<LobbyChoice, WireError> {
@@ -419,6 +455,7 @@ pub(crate) fn get_choice(r: &mut Reader) -> Result<LobbyChoice, WireError> {
         race: r.u8()?,
         start: get_start(r)?,
         ready: get_flag(r)?,
+        name: r.string()?,
     })
 }
 
@@ -498,7 +535,35 @@ mod tests {
             race: 3,
             start: StartPreference::Outer,
             ready,
+            name: String::new(),
         }
+    }
+
+    #[test]
+    fn races_are_chosen_and_computers_seated() {
+        let mut l = Lobby::new(settings(), 5);
+        l.choose(0, "Host", &choice(Some(0), true)).unwrap();
+        l.choose(7, "Ann", &choice(Some(2), true)).unwrap();
+        assert!(l.choose_race(7, 12, "Ann's Empire"));
+        assert!(l.choose_race(0, 1, ""));
+        assert!(!l.choose_race(9, 1, ""), "no seat");
+        assert_eq!(l.seat_computers(5, |k| 20 + k as u8), 3);
+        let s = l.start(1, |_| String::new()).unwrap();
+        let empires: Vec<_> = s
+            .empires
+            .iter()
+            .map(|e| (e.name.as_str(), e.race))
+            .collect();
+        assert_eq!(
+            empires,
+            [
+                ("Host", 1),
+                ("AI 2", 20),
+                ("Ann's Empire", 12),
+                ("AI 4", 21),
+                ("AI 5", 22)
+            ]
+        );
     }
 
     #[test]

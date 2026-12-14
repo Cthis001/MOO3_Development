@@ -810,8 +810,13 @@ impl Hud {
 
     /// Opens CHOOSE PLAYER RACE on race `choice`, the empire named `name`.
     fn open_race_screen(&mut self, choice: u8, name: &str) {
+        self.open_race_screen_for(choice, name, false);
+    }
+
+    /// The same, for a network game when `multiplayer`.
+    fn open_race_screen_for(&mut self, choice: u8, name: &str, multiplayer: bool) {
         let races = self.race_list.clone();
-        let screen = moo3_client::choose_race::Screen::new(races, choice, name, false);
+        let screen = moo3_client::choose_race::Screen::new(races, choice, name, multiplayer);
         self.front = Some(Front::Race(screen));
     }
 
@@ -2601,6 +2606,7 @@ impl App {
     fn front_act(&mut self, act: FrontAct, event_loop: &ActiveEventLoop) {
         use moo3_client::choose_race::Done;
         use moo3_client::menu::Choice;
+        use moo3_client::net::LobbyOrder;
         use moo3_client::new_game;
         match act {
             FrontAct::Menu(Choice::NewGame) => self.hud.open_race_screen(0, ""),
@@ -2627,17 +2633,61 @@ impl App {
                 event_loop.exit();
                 return;
             }
+            // In a network game, leaving these screens leaves the game.
+            FrontAct::Race(Done::Back) | FrontAct::NewGame(new_game::Done::Back)
+                if self.lobby.is_some() =>
+            {
+                self.leave_lobby("Left the game.");
+            }
             FrontAct::Race(Done::Back) => self.hud.front = Some(Front::Menu),
-            FrontAct::Race(Done::Choose { choice, name }) => self.hud.open_new_game(choice, &name),
+            FrontAct::Race(Done::Choose { choice, name }) => {
+                let hosting = self.hud.setup.as_ref().is_some_and(|s| s.hosting);
+                match &self.lobby {
+                    // A network game's guest tells the host and waits; the
+                    // host goes on to set the game up, as in the original
+                    // (`0x4244c0`).
+                    Some(l) => {
+                        l.order(LobbyOrder::Race {
+                            choice,
+                            name: name.clone(),
+                        });
+                        if hosting {
+                            self.hud.open_new_game(choice, &name);
+                        } else {
+                            self.hud.front = None;
+                            if let Some(s) = &mut self.hud.setup {
+                                s.say("Waiting for the host to start the game.");
+                            }
+                        }
+                    }
+                    None => self.hud.open_new_game(choice, &name),
+                }
+            }
             FrontAct::NewGame(new_game::Done::Back) => self.hud.front = Some(Front::Menu),
             FrontAct::NewGame(new_game::Done::ChangeRace) => {
                 if let Some(Front::NewGame(s)) = self.hud.front.clone() {
-                    self.hud.open_race_screen(s.race.choice, &s.name);
+                    let multiplayer = self.lobby.is_some();
+                    self.hud
+                        .open_race_screen_for(s.race.choice, &s.name, multiplayer);
                 }
             }
             FrontAct::NewGame(new_game::Done::Start) => {
-                if let Some(Front::NewGame(s)) = self.hud.front.clone() {
-                    self.start_game(s.race.choice, &s.name, &s.choices);
+                let Some(Front::NewGame(s)) = self.hud.front.clone() else {
+                    return;
+                };
+                match &self.lobby {
+                    Some(l) => {
+                        let mut races: Vec<u8> =
+                            self.hud.race_list.cards.iter().map(|c| c.choice).collect();
+                        races.sort_unstable();
+                        l.order(LobbyOrder::Start {
+                            settings: s.choices.settings(),
+                            computers: s.choices.computers(),
+                            races,
+                        });
+                        self.hud.front = None;
+                    }
+                    None => self.start_game(s.race.choice, &s.name, &s.choices),
                 }
             }
         }
@@ -2672,6 +2722,18 @@ impl App {
         hud.sitrep.clear();
         self.scene = Scene::build_for(&self.session.state, self.session.player);
         self.fit();
+    }
+
+    /// Leave the network game being set up, back on the setup screen.
+    fn leave_lobby(&mut self, why: &str) {
+        self.lobby = None;
+        self.beacon = None;
+        self.hud.front = None;
+        if let Some(s) = &mut self.hud.setup {
+            s.hosting = false;
+            s.joining = false;
+            s.say(why);
+        }
     }
 
     /// Carry out what the setup screen's clicks and keys asked for.
@@ -2823,6 +2885,19 @@ impl App {
                     if let Some(s) = &mut self.hud.setup {
                         s.say(l);
                     }
+                }
+                LobbyEvent::ChooseRace => {
+                    // The player's name, typed on the setup screen.
+                    let name = self.hud.setup.as_ref().map(|s| {
+                        let field = if s.hosting {
+                            &s.player_name
+                        } else {
+                            &s.your_name
+                        };
+                        field.text.clone()
+                    });
+                    self.hud
+                        .open_race_screen_for(0, &name.unwrap_or_default(), true);
                 }
                 LobbyEvent::Failed(why) => {
                     self.lobby = None;

@@ -40,6 +40,9 @@ pub enum Message {
     },
     LobbyState(LobbyState),
     LobbyChoice(LobbyChoice),
+    /// The host launched: each player chooses a race (the original's
+    /// `ChooseRaceMP_Screen`) and sends it as a [`LobbyChoice`].
+    ChooseRace,
     StartGame(StartGame),
     /// The whole game so far, as a replay: for resuming a saved game and
     /// for repairing a machine that desynced.
@@ -119,6 +122,7 @@ pub mod kind {
     pub const BATTLE_TICK: u16 = 19;
     pub const HOST_CHANGE: u16 = 20;
     pub const DESYNC: u16 = 21;
+    pub const CHOOSE_RACE: u16 = 22;
 }
 
 /// Largest body: saves in `Resync` may be large, anything else is small.
@@ -147,6 +151,7 @@ impl Message {
             Message::Refused { .. } => kind::REFUSED,
             Message::LobbyState(_) => kind::LOBBY_STATE,
             Message::LobbyChoice(_) => kind::LOBBY_CHOICE,
+            Message::ChooseRace => kind::CHOOSE_RACE,
             Message::StartGame(_) => kind::START_GAME,
             Message::Resync(_) => kind::RESYNC,
             Message::Commit { .. } => kind::COMMIT,
@@ -183,6 +188,7 @@ impl Message {
             Message::Refused { reason } => w.string(reason),
             Message::LobbyState(l) => lobby::put_state(&mut w, l),
             Message::LobbyChoice(c) => lobby::put_choice(&mut w, c),
+            Message::ChooseRace => {}
             Message::StartGame(g) => lobby::put_start_game(&mut w, g),
             Message::Resync(save) => w.bytes(&save.encode()),
             Message::Commit { turn, empire, hash } => {
@@ -264,6 +270,7 @@ impl Message {
             },
             kind::LOBBY_STATE => Message::LobbyState(lobby::get_state(&mut r)?),
             kind::LOBBY_CHOICE => Message::LobbyChoice(lobby::get_choice(&mut r)?),
+            kind::CHOOSE_RACE => Message::ChooseRace,
             kind::START_GAME => Message::StartGame(lobby::get_start_game(&mut r)?),
             kind::RESYNC => Message::Resync(Box::new(SaveGame::decode(r.bytes()?)?)),
             kind::COMMIT => Message::Commit {
@@ -406,7 +413,9 @@ mod tests {
                 race: 2,
                 start: moo3_sim::StartPreference::Outer,
                 ready: true,
+                name: "Testers".into(),
             }),
+            Message::ChooseRace,
             Message::StartGame(crate::lobby::StartGame {
                 settings: crate::lobby::Settings {
                     galaxy: String::new(),

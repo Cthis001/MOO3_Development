@@ -588,7 +588,13 @@ by the flag at `[0x9d8d94]+0x58` `+0x12d0`) is built by `0x4276d0`:
   (`PFlagLst`, `pflag_%02d_cr`, as many as `[0x9d8d94]+0xdc`), and MAIN
   MENU, CUSTOMIZE (the race picks screen, `0x426da0`) and CHOOSE RACE.
 
-CHOOSE RACE goes on to START NEW GAME (below). The port offers every
+CHOOSE RACE goes on to START NEW GAME (below) in a single-player game
+or for a network game's host (`0x4244c0`: the flag at `+0x12d0` clear,
+or the player number at `+0x28` is 1); a guest's choice is sent to the
+host (`0x4eaf70`, with the empire name) and the screen shows `waitBuld`
+until the game is built. In the port the host's LAUNCH sends everyone
+there (`ChooseRace` message), and a guest waits on the setup screen.
+The port offers every
 race as a race choice: a choice below 8 is the
 first race of species group `choice` (as before), and each further 8 the
 group's next race (`moo3_sim::empire::race_choice`), so earlier games

@@ -292,7 +292,8 @@ The first message on a new connection is
 |---|---|---|
 | `Hello` / `Welcome` / `Refused` | C→H / H→C | versions and hashes; assigned client id; reason |
 | `LobbyState` | H→all | settings, slots, who is ready |
-| `LobbyChoice` | C→H | empire, race, ready flag |
+| `LobbyChoice` | C→H | empire, race, ready flag, empire name |
+| `ChooseRace` | H→all | none: the host launched, choose a race (protocol 2) |
 | `StartGame` | H→all | game settings, seed, player address list |
 | `Commit` | C→H→all | turn, empire, SHA-256 hash |
 | `RevealRequest` | H→all | turn |
@@ -360,6 +361,12 @@ commit hashes and TCP connections:
   * The host opens or closes seats or gives them to the AI. New settings
     clear everyone's ready flag. After each change the host sends
     `LobbyState` to everyone.
+  * LAUNCH on the setup screen sends `ChooseRace`: as in the original,
+    every player then picks a race and names the empire
+    (`ChooseRaceMP_Screen`) and sends it as a `LobbyChoice`
+    (`Lobby::choose_race`). The host goes on to START NEW GAME; its
+    settings and computer players (`Lobby::seat_computers`, on the open
+    seats) are used once everyone has chosen.
   * Once every seated person is ready, `StartGame` carries the settings,
     the seed, one empire setup per filled seat in seat order, and each
     person's empire and address. Each machine builds the game from it and
