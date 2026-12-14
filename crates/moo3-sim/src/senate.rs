@@ -477,11 +477,36 @@ pub fn senate_turn(
     resolve_bills(senate, diplomacy, world, rng);
     find_leaders(senate, rng);
     if senate.election {
+        let before = senate.president;
         elect(senate);
+        // Every member hears who is president now (`NewPresident`, or
+        // `PresReelected` when it is the same empire).
+        if let Some(p) = senate.president {
+            let kind = if before == Some(p) {
+                crate::reports::kind::PRES_REELECTED
+            } else {
+                crate::reports::kind::NEW_PRESIDENT
+            };
+            for e in sitting(senate) {
+                senate.reports.push(
+                    crate::reports::Report::new(e, kind).value1(crate::reports::Value::Empire(p)),
+                );
+            }
+        }
     } else if senate.term < 1 {
         // `0x5c24a0`: the election runs next turn; ballots start empty.
+        // Every member hears that the senate convenes to elect a new
+        // president (`FOENWSEN`).
         senate.election = true;
         senate.ballots = [None; SLOTS];
+        for e in sitting(senate) {
+            senate.reports.push(
+                crate::reports::Report::new(e, crate::reports::kind::SENATE_ELECTION_STARTS)
+                    .value1(crate::reports::Value::String(crate::specials::name_tag(
+                        "FOENWSEN",
+                    ))),
+            );
+        }
     } else {
         senate.term -= 1;
     }
@@ -592,9 +617,8 @@ fn resolve_bills(
             _ => None,
         };
         if let Some(kind) = kind {
-            for i in 0..SLOTS {
-                let e = EmpireId(i as u32);
-                if !senate.sits(e) || (stage == 0 && b.proposer == Some(e)) {
+            for e in sitting(senate) {
+                if stage == 0 && b.proposer == Some(e) {
                     continue;
                 }
                 told.push(crate::reports::Report::new(e, kind).value1(
@@ -607,7 +631,20 @@ fn resolve_bills(
         }
         match outcome {
             Outcome::Pending => kept.push(b),
-            Outcome::Failed => {}
+            Outcome::Gone => {}
+            Outcome::Failed => {
+                // `BillFail` to every member.
+                for e in sitting(senate) {
+                    told.push(
+                        crate::reports::Report::new(e, crate::reports::kind::BILL_FAIL).value1(
+                            crate::reports::Value::Bill {
+                                id: b.id,
+                                target: b.target,
+                            },
+                        ),
+                    );
+                }
+            }
             Outcome::Passed => {
                 take_effect(&b, senate, diplomacy, world);
                 if let BillId::Law(row) = b.id {
@@ -623,9 +660,21 @@ fn resolve_bills(
     senate.reports.append(&mut told);
 }
 
+/// The empires with a seat (`0x5c0c40` not -1), whom the senate's reports
+/// go to.
+fn sitting(senate: &Senate) -> Vec<EmpireId> {
+    (0..SLOTS)
+        .map(|i| EmpireId(i as u32))
+        .filter(|&e| senate.sits(e))
+        .collect()
+}
+
 enum Outcome {
     Pending,
+    /// Not seconded, or voted down (`-1`).
     Failed,
+    /// The empire it is about is gone (`-2`).
+    Gone,
     Passed,
 }
 
@@ -664,7 +713,7 @@ fn advance(
 ) -> Outcome {
     if let Some(t) = b.target {
         if world.party(t).is_none() {
-            return Outcome::Failed;
+            return Outcome::Gone;
         }
     }
     let row = match b.id {
@@ -1073,6 +1122,14 @@ mod tests {
         g.turn();
         g.turn();
         assert!(g.senate.bills.is_empty());
+        let failed: Vec<u32> = g
+            .senate
+            .reports
+            .iter()
+            .filter(|r| r.kind == crate::reports::kind::BILL_FAIL)
+            .map(|r| r.empire.0)
+            .collect();
+        assert_eq!(failed, [0, 1], "every member hears it failed");
         assert!(g.senate.sits(EmpireId(1)));
         assert!(g
             .senate
@@ -1118,6 +1175,17 @@ mod tests {
         g.senate.term = 0;
         g.turn();
         assert!(g.senate.election);
+        let kinds = |g: &mut Game| -> Vec<(u32, String, Option<crate::reports::Value>)> {
+            std::mem::take(&mut g.senate.reports)
+                .into_iter()
+                .map(|r| (r.empire.0, r.kind, r.value1))
+                .collect()
+        };
+        let told = kinds(&mut g);
+        assert_eq!(told.len(), 3);
+        assert!(told
+            .iter()
+            .all(|t| t.1 == crate::reports::kind::SENATE_ELECTION_STARTS));
         assert_eq!(g.senate.leaders, [Some(EmpireId(0)), Some(EmpireId(2))]);
         // 51 + 21 of 83 votes for empire 2.
         g.senate.ballot(EmpireId(0), EmpireId(2)).unwrap();
@@ -1126,6 +1194,12 @@ mod tests {
         g.turn();
         assert!(!g.senate.election);
         assert_eq!(g.senate.president, Some(EmpireId(2)));
+        let told = kinds(&mut g);
+        assert_eq!(told.len(), 3);
+        assert!(told
+            .iter()
+            .all(|t| t.1 == crate::reports::kind::NEW_PRESIDENT
+                && t.2 == Some(crate::reports::Value::Empire(EmpireId(2)))));
         assert_eq!(g.senate.term, TERM);
     }
 

@@ -123,7 +123,17 @@ planet's specials) are dropped. They are not part of the state hash.
   seconded (`BillSeconded`), with the bill (`0x587560`: its name and
   the empire it is about). A bill no one seconded posts
   `BillNotSeconded` to its proposer, which has no row
-  ([original-bugs.md](../original-bugs.md), 22).
+  ([original-bugs.md](../original-bugs.md), 22). A bill that fails
+  (`0x5c37c0`: not seconded or voted down, not one whose empire is gone)
+  tells every member `BillFail`.
+* **Elections**: when the term runs out (`0x5c24a0`) every member hears
+  `SenateElectionStarts`, with the title `FOENWSEN` ("Senate
+  President"); when the ballots are counted (`0x5c34c0`) `NewPresident`,
+  or `PresReelected` when the president stays, with the president.
+* **Wars and contact**: a war that lapses (`0x5b2420`) tells both sides
+  `WarLapse`, and contact lost (`0x5bdb90`) `LoseContact`, with the
+  other empire. (In the port contact is only lost by leaving the
+  senate, as empires seen stay seen.)
 
 Not known: what `[0x9d8d94] +0x8c` is. The specials' reports also need
 it set; it may be off while the galaxy is made, in which case the
@@ -146,6 +156,7 @@ lost some other way, task forces arrived, research levels, debt).
 
 Empires destroyed (`tEmpire` slot 86, `0x675ec0`: when an empire with
 fewer than two planets loses its capital, the conqueror hears
-`EmpireKilled` and every empire in contact `EmpireDied`), the senate's
-elections and members, research, spies,
+`EmpireKilled` and every empire in contact `EmpireDied`; this needs the
+capital's loss to conquest, which the port does not clear yet), the
+senate's members, research, spies,
 leaders, revolts, buildings and ships built, and the rest of the 291.
