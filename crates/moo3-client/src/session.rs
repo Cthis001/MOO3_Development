@@ -3,7 +3,7 @@
 
 use moo3_core::EmpireId;
 use moo3_net::SaveGame;
-use moo3_sim::{Command, CommandBuffer, GameState, Issuer, TurnReport};
+use moo3_sim::{Command, CommandBuffer, Controller, GameState, Issuer, TurnReport};
 
 pub struct Session {
     pub state: GameState,
@@ -13,6 +13,9 @@ pub struct Session {
     /// The game so far, to save: its start and every turn's orders. `None`
     /// where it is not kept (network games).
     pub record: Option<SaveGame>,
+    /// Auto-run: the computer plays the player's empire until this turn
+    /// (as the original numbers turns, from 1), then hands it back.
+    pub auto_run: Option<u32>,
 }
 
 impl Session {
@@ -22,7 +25,52 @@ impl Session {
             player,
             queued: Vec::new(),
             record: None,
+            auto_run: None,
         }
+    }
+
+    /// Whether the computer is still to play turns for the player: the
+    /// turn now (counted from 1) is before the auto-run turn.
+    pub fn auto_running(&self) -> bool {
+        self.auto_run
+            .is_some_and(|t| self.state.turn.saturating_add(1) < t)
+    }
+
+    /// Auto-run's system order for this turn, if any. A change of hands
+    /// takes effect from the next turn (the computers' orders are made
+    /// before the turn's orders apply), so the empire goes to the
+    /// computer with turn 1's orders and comes back with those of the
+    /// turn before the auto-run turn. The original sets the local
+    /// player's type to 3 before turn 1 (`0x4ac6c0`) and back when the
+    /// turn counter reaches the auto-run turn (`tGameStatePlayingGame`
+    /// slot 5); here turn 1 is the player's own advisers'.
+    fn auto_run_order(&mut self) -> Option<CommandBuffer> {
+        let me = self.player?;
+        let target = self.auto_run?;
+        let next = self.state.turn.saturating_add(2);
+        let human = self
+            .state
+            .empire(me)
+            .is_some_and(|e| e.controller == Controller::Human);
+        let to = match (human, next < target) {
+            (true, true) => Controller::Ai,
+            (false, false) => Controller::Human,
+            (true, false) => {
+                self.auto_run = None;
+                return None;
+            }
+            (false, true) => return None,
+        };
+        let mut b = CommandBuffer::new(Issuer::System, self.state.turn);
+        b.push(Command::SetController {
+            empire: me,
+            controller: to,
+        });
+        if to == Controller::Human {
+            // This is the computer's last turn.
+            self.auto_run = None;
+        }
+        Some(b)
     }
 
     /// Queues an order for the end of this turn. Ignored when watching.
@@ -39,7 +87,16 @@ impl Session {
     /// Ends the turn: the player's orders go in with the turn, as they
     /// would over the network, and the computer empires play theirs.
     pub fn end_turn(&mut self) -> TurnReport {
-        let buffers: Vec<CommandBuffer> = self.take_orders().into_iter().collect();
+        let mut buffers: Vec<CommandBuffer> = self.auto_run_order().into_iter().collect();
+        // While the computer plays the empire, it gives the orders.
+        let computer = self
+            .player
+            .and_then(|me| self.state.empire(me))
+            .is_some_and(|e| e.controller == Controller::Ai);
+        let mine = self.take_orders();
+        if !computer {
+            buffers.extend(mine);
+        }
         let report = self.state.advance(&buffers);
         if let Some(r) = &mut self.record {
             r.record(&buffers, report.hash.full);
@@ -131,6 +188,39 @@ mod tests {
         assert_eq!(saved.turns.len(), 2);
         let back = saved.replay(|_| first.clone()).unwrap();
         assert_eq!(back.state_hash(), s.state.state_hash());
+    }
+
+    #[test]
+    fn auto_run_hands_the_empire_to_the_computer_and_back() {
+        let mut s = session(true);
+        let me = s
+            .state
+            .empires
+            .iter()
+            .find(|e| e.controller == Controller::Human)
+            .map(|e| e.id)
+            .unwrap();
+        s.player = Some(me);
+        // Auto-run to turn 4: turns 1 to 3 end by themselves, the
+        // computer playing 2 and 3.
+        s.auto_run = Some(4);
+        let controller = |s: &Session| s.state.empire(me).map(|e| e.controller);
+        for _ in 0..2 {
+            assert!(s.auto_running());
+            s.end_turn();
+            assert_eq!(controller(&s), Some(Controller::Ai));
+        }
+        assert!(s.auto_running());
+        s.end_turn();
+        // Turn 4 is the player's again.
+        assert_eq!(s.state.turn, 3);
+        assert_eq!(controller(&s), Some(Controller::Human));
+        assert!(!s.auto_running());
+        s.queue(Command::SetOppression { level: 4 });
+        let report = s.end_turn();
+        assert!(report.rejected.is_empty(), "{:?}", report.rejected);
+        assert_eq!(s.state.empire(me).map(|e| e.oppression), Some(4));
+        assert_eq!(s.auto_run, None);
     }
 
     #[test]

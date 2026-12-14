@@ -674,9 +674,21 @@ written back by `0x4538b0`:
   RACE (`ngoRBChR`, `0x4544f0`, back to CHOOSE PLAYER RACE).
 * BACK TO MAIN MENU (`ngoRBMMu`, `0x454290`) and START GAME (`ngoRBStG`,
   `0x454450`: in a single-player game `0x454c40` writes `quickgame.dat`,
-  then `0x4542f0` starts). In single player `AutoRunR` (with the text box
-  `NumTrnsT`) runs that many turns by themselves; in a network game it is
-  hidden.
+  then `0x4542f0` starts). In single player `AutoRunR` ("Auto-run to
+  turn:", with an unnamed four-digit box at `AutoRunR//@4,5`) runs the game
+  by itself to that turn; in a network game it is hidden. `0x454450`
+  reads the box into `0x9d942c` (0 when the box is empty or in a network
+  game, `0x731180`), and `0x4542f0` sets `0x97a0fc` when it is not 0.
+  Starting the game with `0x97a0fc` set makes the local player's type 3
+  (`0x4ac6c0`), the computer's. `tGameStatePlayingGame` slot 5
+  (`0x4d0440`) ends turns while the turn counter (`+0xa`) is below
+  `0x9d942c`; at that turn it clears both, posts an AI command (`0x8f3514`, with
+  100 at `+0x18`) and calls `0x624460` for the local empire. The turn is also
+  kept in `quickgame.dat`. The port hands the empire to the computer with
+  a system `SetController` order on turn 1 and back on the turn before the
+  auto-run turn (a change of hands takes effect from the next turn), so the
+  person plays from the auto-run turn; it remembers the turn as
+  `NumTrnsT` in `NewGame.ini`.
 
 The settings are reset by `0x4c2a70` (difficulty 0, 8 computer players,
 events 1, both victory flags on). The port remembers the last

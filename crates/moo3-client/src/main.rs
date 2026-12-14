@@ -538,7 +538,7 @@ fn menu_game(
 enum Front {
     Menu,
     Race(moo3_client::choose_race::Screen),
-    NewGame(moo3_client::new_game::Screen),
+    NewGame(Box<moo3_client::new_game::Screen>),
     /// CREDITS, opened at this moment.
     Credits(std::time::Instant),
 }
@@ -933,7 +933,7 @@ impl Hud {
         let lists = |k: &str| strings?.list(k).map(<[String]>::to_vec);
         let screen =
             moo3_client::new_game::Screen::new(self.game_choices.clone(), card, name, &lists);
-        self.front = Some(Front::NewGame(screen));
+        self.front = Some(Front::NewGame(Box::new(screen)));
     }
 
     /// The front screen's layout and view.
@@ -2850,6 +2850,9 @@ impl App {
                         });
                         if hosting {
                             self.hud.open_new_game(choice, &name);
+                            if let Some(Front::NewGame(s)) = self.hud.front.take() {
+                                self.hud.front = Some(Front::NewGame(Box::new(s.networked())));
+                            }
                         } else {
                             self.hud.front = None;
                             if let Some(s) = &mut self.hud.setup {
@@ -2917,6 +2920,8 @@ impl App {
         };
         self.session = Session::new(state, player);
         self.session.record = Some(record);
+        // Auto-run: the computer plays the player's empire up to that turn.
+        self.session.auto_run = (choices.auto_run > 1).then_some(choices.auto_run);
         self.net = None;
         let hud = &mut self.hud;
         hud.front = None;
@@ -3378,6 +3383,14 @@ impl ApplicationHandler for App {
             ));
         }
         self.poll_movie(event_loop);
+        // Auto-run ends the computer's turns one after another, a frame
+        // between them so the map keeps up.
+        if self.net.is_none() && self.hud.front.is_none() && self.session.auto_running() {
+            self.end_turn();
+            event_loop.set_control_flow(winit::event_loop::ControlFlow::WaitUntil(
+                std::time::Instant::now() + std::time::Duration::from_millis(30),
+            ));
+        }
     }
 
     fn resumed(&mut self, event_loop: &ActiveEventLoop) {
@@ -3586,6 +3599,11 @@ impl ApplicationHandler for App {
                 let key = typed(&event);
                 let act = match (&mut self.hud.front, key.as_ref()) {
                     (Some(Front::Race(s)), k) => s.key(k).map(FrontAct::Race),
+                    (Some(Front::NewGame(s)), k) => {
+                        let act = s.key(k).map(FrontAct::NewGame);
+                        self.hud.game_choices = s.choices.clone();
+                        act
+                    }
                     (Some(Front::Credits(_)), None) => {
                         Some(FrontAct::Credits(moo3_client::credits::Done::MainMenu))
                     }
