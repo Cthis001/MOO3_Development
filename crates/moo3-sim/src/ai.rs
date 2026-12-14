@@ -1492,6 +1492,14 @@ fn answer_messages(state: &GameState, empire: EmpireId, rng: &mut GameRng, out: 
             r.empires.0
         };
         for (index, m) in side.read.iter().enumerate() {
+            // `0x620a70`: the New Orions mark an empire that declared war
+            // on them (`0x638610`).
+            if empire == crate::empire::NEW_ORIONS
+                && m.from == other
+                && m.kind == crate::diplomacy::DECLARE_WAR
+            {
+                out.push(Command::MarkSmackdown { target: other });
+            }
             if m.from != other || is_pronouncement(m.kind) {
                 continue;
             }

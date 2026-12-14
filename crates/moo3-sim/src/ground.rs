@@ -1567,6 +1567,7 @@ pub fn fight_ground_battles(state: &mut crate::GameState) {
     let mut kept = Vec::with_capacity(sieges.len());
     let mut lost_planets = Vec::new();
     let mut capitals = Vec::new();
+    let mut smackdowns = Vec::new();
     let mut pools: Vec<(moo3_core::EmpireId, Vec<Option<Trooper>>)> = state
         .empires
         .iter_mut()
@@ -1800,6 +1801,11 @@ pub fn fight_ground_battles(state: &mut crate::GameState) {
                 capitals.push((owner, attacker));
             }
             planet.owner = Some(attacker);
+            // The New Orions mean to punish whoever takes one of their
+            // planets (the ownership check, `0x69c8b0` → `0x638610`).
+            if owner == crate::empire::NEW_ORIONS {
+                smackdowns.push(attacker);
+            }
             // A war loss for the old owner (`0x6a2c40` → `0x5bed00`): the
             // planet's value and one planet.
             lost_planets.push((owner, attacker, value));
@@ -1819,6 +1825,9 @@ pub fn fight_ground_battles(state: &mut crate::GameState) {
     }
     for (victim, by) in capitals {
         state.capital_taken(victim, by);
+    }
+    for t in smackdowns {
+        state.mark_for_smackdown(t);
     }
     for (victim, by, value) in lost_planets {
         state.diplomacy.record_loss(victim, by, |l| {

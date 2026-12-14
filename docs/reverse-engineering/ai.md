@@ -1450,3 +1450,57 @@ first autosave and opens the first turn. So turn 1 opens with every
 planet's output, the empires' taxes, research and the senate's trade
 already worked out. The port does the same in `GameState::with_empires`;
 that pass draws its random numbers with turn key 0, which no turn uses.
+
+## The New Orions' punishment (pass 149)
+
+The New Orions' AI military keeps one empire to punish at `+0x27c` (a
+byte, 0 for none: the New Orions are slot 0, so they can never mark
+themselves). `0x638610` sets it, but only in the New Orions' own
+military (its empire's `+0x14`, the slot, is 0). Four callers:
+
+* their answer to the messages they read (`0x620a70`): a declaration of
+  war (kind 14) from an empire marks it;
+* a bill's turn (`0x5c3c50`), when the New Orions are a computer player
+  (`0x62d040(0)`): a total war bill (class slot 2 gives 6,
+  `tDeclareTotalWar`) against them marks its proposer when it is
+  proposed, and their own total war bill marks its target when it is
+  seconded;
+* a planet's ownership check (`0x69c8b0`): a New Orions planet all of
+  whose regions now belong to one other empire marks that empire, when
+  the planet's `+0x148` byte is set (not identified) and the New Orions
+  are a computer player. The port marks the attacker that conquers a New
+  Orions planet in a ground battle (`fight_ground_battles`).
+
+Empire `+0x294` (slots 108 read, 109 add one up to 4, 110 clear): the
+constructor (`0x6714a0`) sets 11 for slot 0 and 0 for the others, and
+the empire's turn (slot 44, `0x6736f0`) adds one for slot 0 only. Making
+a game ages the galaxy once, so the New Orions open turn 1 at 12. For
+the New Orions it is the turns since their last punishment; for others,
+slot 109 counts how often they were punished.
+
+The punishment itself (`0x638630`, run last in step 7 of `0x654780`, for
+slot 0 only) waits until the counter is at least 5 and an empire is
+marked:
+
+1. A lottery of the marked empire's planets (its list slot `0x2d4`),
+   each weighted by `round(slot 0x4c × 10)`, draws one (`0x420760`).
+2. The strike's strength is the planet's defences (slots `0xec(0xff)`,
+   `0xe0`, `0xf4`), the ships of every task force at its star that are
+   not the New Orions' (`+0x80` each) and the marked empire's troops on
+   ships heading there, at most 100, times `1.5 × (n + 1)`, where n is
+   probably the marked empire's slot 108 (how often it was punished).
+3. Task forces are built from the New Orions' reserve for missions 0
+   to 4 (`0x5a11c0`), from size 5 down, each sent (mission 5) at the
+   planet; their strength is added until the strike reaches its goal or
+   one would be more than twice what is left.
+4. When the goal is reached: the marked empire's slot 109 (one more
+   punishment), the New Orions' slot 110 (counter back to 0) and the mark
+   is cleared; otherwise the task forces are broken up again.
+5. When the strike force arrives (`0x637080`), a
+   `tClearOrionSmackdownEvent` clears the punished empire's count (slot
+   110) and
+   breaks the task forces up when they are done.
+
+The port has the mark (`Empire::smackdown`, the order `MarkSmackdown`
+that the New Orions' AI sends in its answer to a declaration of war) and
+the counter (`Empire::smackdowns`). The strike force is next.

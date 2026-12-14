@@ -189,6 +189,10 @@ pub struct Senate {
     /// Situation reports raised by the bills, for the state to take; not
     /// hashed.
     pub reports: Vec<crate::reports::Report>,
+    /// Empires the New Orions mean to punish for a total war bill (see
+    /// [`resolve_bills`]), last one last, for the state to take; not
+    /// hashed.
+    pub smackdowns: Vec<EmpireId>,
 }
 
 impl Default for Senate {
@@ -207,6 +211,7 @@ impl Default for Senate {
             leaders: [None; 2],
             next_law: 1,
             reports: Vec::new(),
+            smackdowns: Vec::new(),
         }
     }
 }
@@ -611,6 +616,18 @@ fn resolve_bills(
     for mut b in bills {
         let stage = b.stage;
         let outcome = advance(&mut b, senate, diplomacy, world, rng);
+        // `0x5c3c50` with `0x638610`: a total war bill against the New
+        // Orions marks its proposer when proposed; theirs marks its target
+        // when seconded.
+        if b.id == BillId::Proposal(kind::TOTAL_WAR) && matches!(outcome, Outcome::Pending) {
+            let orions = Some(crate::empire::NEW_ORIONS);
+            let marked = match stage {
+                0 if b.target == orions => b.proposer,
+                1 if b.proposer == orions => b.target,
+                _ => None,
+            };
+            senate.smackdowns.extend(marked);
+        }
         let kind = match (stage, &outcome) {
             (0, _) => Some(crate::reports::kind::BILL_PROPOSED),
             (1, Outcome::Pending) => Some(crate::reports::kind::BILL_SECONDED),

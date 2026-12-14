@@ -432,6 +432,14 @@ impl GameState {
         for e in &mut empires {
             e.press = crate::empire::START_PRESS;
         }
+        // The constructor (`0x6714a0`) starts the New Orions' turns since a
+        // punishment at 11.
+        for e in empires
+            .iter_mut()
+            .filter(|e| e.id == crate::empire::NEW_ORIONS)
+        {
+            e.smackdowns = crate::empire::START_SMACKDOWNS;
+        }
         if let Some(races) = &config.races {
             for e in &mut empires {
                 if let Some(info) = races.race_for(e.id, e.race) {
@@ -875,6 +883,13 @@ impl GameState {
         }
         for e in self.empires.iter_mut().filter(|e| e.alive) {
             crate::ground::regroup_pool(&mut e.troop_pool);
+        }
+        // Slot 44 also counts the New Orions' turns since a punishment.
+        if let Some(e) = self
+            .empire_mut(crate::empire::NEW_ORIONS)
+            .filter(|e| e.alive)
+        {
+            e.smackdowns += 1;
         }
         if let Some(rules) = &self.races {
             // Every empire's AI (`tAIEmpire`, run for people too) orders a
@@ -1703,6 +1718,21 @@ impl GameState {
         Ok(())
     }
 
+    /// `0x638610`: the New Orions mean to punish `target`, when they are
+    /// a computer empire still in the game (`0x62d040(0)`, their AI
+    /// military) and `target` is alive.
+    pub(crate) fn mark_for_smackdown(&mut self, target: EmpireId) {
+        if !self.empire(target).is_some_and(|e| e.alive) {
+            return;
+        }
+        if let Some(e) = self
+            .empire_mut(crate::empire::NEW_ORIONS)
+            .filter(|e| e.alive && e.controller == crate::empire::Controller::Ai)
+        {
+            e.smackdown = Some(target);
+        }
+    }
+
     /// An empire's total for one modifier tag: its race's and its
     /// technologies' and effects', added (`0x418260`).
     fn empire_value(&self, id: EmpireId, tag: &str) -> Fixed {
@@ -1766,6 +1796,9 @@ impl GameState {
         );
         let told = std::mem::take(&mut self.senate.reports);
         self.reports.extend(told);
+        for t in std::mem::take(&mut self.senate.smackdowns) {
+            self.mark_for_smackdown(t);
+        }
         // `0x5c34c0`: a president other than the New Orions wins.
         if electing && !self.senate.election {
             if let Some(p) = self.senate.president.filter(|&p| p != NEW_ORIONS) {
@@ -2446,6 +2479,7 @@ impl GameState {
                 | Command::FormExpedition { .. }
                 | Command::AddCasusBelli { .. }
                 | Command::SetFightTarget { .. }
+                | Command::MarkSmackdown { .. }
                 | Command::SetBorderPolicy { .. }
                 | Command::SetWarFooting { .. }
                 | Command::SetGovernment { .. }
@@ -2961,6 +2995,13 @@ impl GameState {
             (Issuer::Empire(id), Command::SetFightTarget { empire }) => {
                 let e = self.empire_mut(id).ok_or(Rejection::NoSuchIssuer)?;
                 e.fight = *empire;
+                Ok(())
+            }
+            (Issuer::Empire(id), Command::MarkSmackdown { target }) => {
+                if id != crate::empire::NEW_ORIONS {
+                    return Err(Rejection::NotAllowed);
+                }
+                self.mark_for_smackdown(*target);
                 Ok(())
             }
             // Orders 9 to `0xd` (office slot 1, `0x689c40`). The original
@@ -4375,5 +4416,50 @@ mod spy_tests {
             crate::spies::Host::steal(&mut host, thief, thief, &mut rng),
             None
         );
+    }
+}
+
+#[cfg(test)]
+mod smackdown_tests {
+    #![allow(clippy::unwrap_used)]
+    use super::*;
+
+    #[test]
+    fn the_new_orions_mark_an_empire_and_count_their_turns() {
+        let setups: Vec<_> = (0..2)
+            .map(|i| EmpireSetup {
+                name: format!("E{i}"),
+                controller: Controller::Ai,
+                start: Default::default(),
+                race: 0,
+                banner: Default::default(),
+                picks: None,
+            })
+            .collect();
+        let mut s = GameState::with_empires(3, &GalaxyConfig::default(), &setups);
+        let orions = crate::empire::NEW_ORIONS;
+        let (a, b) = (s.empires[1].id, s.empires[2].id);
+        // 11, and one more as making the game ages the galaxy once.
+        assert_eq!(s.empire(orions).unwrap().smackdowns, 12);
+        assert_eq!(s.empire(a).unwrap().smackdowns, 0);
+        // Only the New Orions send the order.
+        assert_eq!(
+            s.apply(Issuer::Empire(a), &Command::MarkSmackdown { target: b }),
+            Err(Rejection::NotAllowed)
+        );
+        s.apply(
+            Issuer::Empire(orions),
+            &Command::MarkSmackdown { target: a },
+        )
+        .unwrap();
+        assert_eq!(s.empire(orions).unwrap().smackdown, Some(a));
+        // A dead empire is not marked.
+        s.empire_mut(b).unwrap().alive = false;
+        s.mark_for_smackdown(b);
+        assert_eq!(s.empire(orions).unwrap().smackdown, Some(a));
+        // Their turn counts one more.
+        s.advance(&[]);
+        assert_eq!(s.empire(orions).unwrap().smackdowns, 13);
+        assert_eq!(s.empire(a).unwrap().smackdowns, 0);
     }
 }
