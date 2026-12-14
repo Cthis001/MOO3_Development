@@ -219,8 +219,7 @@ The original runs real-time tactical combat inside the turn, between
     (`host_listen`): the seat goes, and each person's empire with no seat
     is handed to the AI by a system `SetController` order at the head of
     that turn's `TurnOrders`, so every machine makes the change in the
-    same turn. The client says in its chat panel who left; a guest whose
-    host is gone keeps the game open to save or play on alone.
+    same turn. The client says in its chat panel who left.
   * Rejoining (client `net::Door`): the host keeps listening after the
     start and keeps the game so far (start and turns). Between turns a
     player who connects takes the first person's empire, by the start's
@@ -240,8 +239,32 @@ The original runs real-time tactical combat inside the turn, between
     for the others is not counted as silent: their commit is in hand.
     Guests do not time the host out, since a host waiting on another
     player sends nothing.
+  * Host migration (client `net::Successor`, 6.6). The start message's
+    people carry the address the host saw each player at (the IP alone;
+    the host's own is empty). When a guest's connection to the host
+    closes, between turns or in a turn before its orders have come, the
+    guest marks the lost host gone and works out the successors from the
+    last turn's state (the people whose empires a person still plays,
+    lowest empire first), which every guest shares. The first of them
+    listens on the game's port (the port the old host had) and waits up
+    to 15 s for the others; the others connect to it, trying for up to
+    15 s each before moving to the next, greet it (`Hello`) and say which
+    empire they play (`PlayerJoined`). A turn the host left in is played
+    again from its start with the new host, whose first turn hands the
+    old host's empire to the computer (it has no seat). The chat panel
+    shows "The host left; this empire hosts the game now." from the new
+    host. Once a turn's orders have come, the turn stands even if the
+    host goes before the hash check (`client_turn_heard`), so a turn is
+    never played twice. A player left alone hosts with no seats and
+    plays on.
+  * Limits: a host lost while sending one turn's orders, after some
+    players had them and before others did, leaves them a turn apart,
+    and their next turn fails; players behind NAT cannot host one
+    another; a new host does not keep a door for players who drop to
+    rejoin; and guests do not time out a host that goes quiet without
+    closing its connection.
   * Not yet: the AI writing a dropped empire's orders for the turn it
-    dropped in (needs the AI, 5.x), and host migration in the client.
+    dropped in (needs the AI, 5.x).
 
 ## Running a turn and the soak (4.10)
 

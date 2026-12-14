@@ -510,9 +510,10 @@ pub fn host_turn_heard(
     }
 }
 
-/// Whether a failure means the player's machine is gone (the connection
-/// closed or broke), so the game goes on without them.
-fn dropped(e: &TurnError) -> bool {
+/// Whether a failure means the other machine is gone (the connection
+/// closed or broke), so the game goes on without it: a player without
+/// their seat, a host's players with a new host.
+pub fn dropped(e: &TurnError) -> bool {
     matches!(e, TurnError::Net(NetError::Io(_)))
 }
 
@@ -565,6 +566,11 @@ pub fn client_turn_played(
 
 /// [`client_turn_played`], adding the chat that comes during the turn
 /// to `heard`.
+///
+/// Once the turn's orders have come and been run, the turn stands even if
+/// the host is lost before it checks the result: every machine the host
+/// sent the orders to has played the same turn, and the next contact
+/// finds the host gone (when a new host takes over, plan 4.7).
 pub fn client_turn_heard(
     state: &mut GameState,
     conn: &mut Connection,
@@ -613,16 +619,24 @@ pub fn client_turn_heard(
     }
     let buffers: Vec<CommandBuffer> = orders.into_iter().map(|(b, _)| b).collect();
     let report = state.advance(&buffers);
-    conn.send(&Message::StateHash {
-        turn: report.turn,
-        hash: report.hash.clone(),
-    })?;
-    match client_recv(conn, heard)? {
-        Message::TurnOk { turn: t } if t == report.turn => Ok(Played {
+    let checked = conn
+        .send(&Message::StateHash {
+            turn: report.turn,
+            hash: report.hash.clone(),
+        })
+        .map_err(TurnError::from)
+        .and_then(|()| client_recv(conn, heard));
+    match checked {
+        Ok(Message::TurnOk { turn: t }) if t == report.turn => Ok(Played {
             report,
             orders: buffers,
         }),
-        Message::Desync { .. } => Err(TurnError::HostSaysDesync),
-        other => Err(unexpected(other)),
+        Err(e) if dropped(&e) => Ok(Played {
+            report,
+            orders: buffers,
+        }),
+        Ok(Message::Desync { .. }) => Err(TurnError::HostSaysDesync),
+        Ok(other) => Err(unexpected(other)),
+        Err(e) => Err(e),
     }
 }

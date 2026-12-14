@@ -438,7 +438,14 @@ fn network_game(
         "the game starts: you play {}",
         state.empire(me).map_or("?", |e| e.name.as_str())
     );
-    let turns = net::NetTurns::spawn(joined.role, joined.empire, &state, joined.door);
+    let successor = net::Successor::new(&joined.start, &joined.role, versions);
+    let turns = net::NetTurns::spawn_with(
+        joined.role,
+        joined.empire,
+        &state,
+        joined.door,
+        Some(successor),
+    );
     Ok((state, me, turns, record))
 }
 
@@ -3353,11 +3360,14 @@ impl App {
                         Ok((state, me, record)) => {
                             let flag = state.empire(me).map_or(1, |e| e.flag);
                             self.hud = Hud::load(install.as_ref(), flag, None);
-                            self.net = Some(moo3_client::net::NetTurns::spawn(
+                            let successor =
+                                moo3_client::net::Successor::new(&joined.start, &joined.role, v);
+                            self.net = Some(moo3_client::net::NetTurns::spawn_with(
                                 joined.role,
                                 joined.empire,
                                 &state,
                                 joined.door,
+                                Some(successor),
                             ));
                             self.session = Session::new(state, Some(me));
                             self.session.record = Some(record);
