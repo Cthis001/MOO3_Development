@@ -5,9 +5,9 @@ rest: the specials galaxy creation scatters over the planets, from
 `Specials.txt`. Galaxy-wide specials (black holes, neutron stars,
 wormholes, nebulae) are in [galaxy-generation.md](galaxy-generation.md).
 
-This note covers how they are read, placed, and how their effects reach
-the planet. How they are discovered, how terraforming and military
-action remove them, and the Antaran X and Guardian specials are still to
+This note covers how they are read, placed, found, and how their
+effects reach the planet. How terraforming and military action remove
+them, and the Antaran X and Guardian specials are still to
 come.
 
 ## Reading the tables (`0x6c7060`)
@@ -145,6 +145,32 @@ Some tags have no reader on those lists:
   maintenance cost the port does not compute yet; `AddReseP` (a cache)
   is read at `0x64ff56` and `0x66ebc5`, not traced or ported yet.
 
+## Finding them
+
+A special is found once, by the first empire to get there (`+0x18`).
+Planet slot 352 (`0x697fd0`, an empire) runs slot 3 of each of the
+planet's specials and then region slot 77 (`0x6bca50`), slot 2 of each of
+the region's two. Both slots do nothing if the special is found;
+otherwise they mark it, post `SpecialDiscovered` when the finder is the
+person at this computer, and run slot 24 (`0x6c4530`) for the finder.
+
+Slot 352 runs from planet slot 167 (`0x698050`, raise a view one step)
+and slot 169 (`0x698280`, a new owner's full view). Exploring a system
+reaches slot 167 only for planets the explorer had no view of (slot 168,
+`0x698200`), so the first task force into a system finds its specials,
+and so does an empire that takes a planet.
+
+Slot 24 hands each `DiscoverEffect` item to the finder (`0x6b4230`):
+
+* `mAddGold` with `+=` goes into the treasury, truncated (empire slot
+  276, `0x6338a0`, adds to `+0x9c`); with any other operator it does
+  nothing. Abandoned colonies are the only rows with it.
+* Anything else goes on the empire's own modifier list (`+0x50`, empire
+  slot 50, `0x66bc30`). Aging empties that list first (empire slot 49,
+  `0x6781f0`, through `0x6b51d0`), so what a task force finds at the end
+  of a turn is gone before the next turn's research reads it. The only
+  such row is `RandomResearch` (`AddReseE+=(25:200)`): see bug 18.
+
 ## In the port
 
 * `moo3_data::rules::specials::planet` reads the tables (`GameRules`
@@ -155,6 +181,10 @@ Some tags have no reader on those lists:
   them right after the homeworlds on their own random stream.
 * `Region::specials` and `Planet::specials` keep them, and the save
   import brings in every special a save holds.
+* `fog::raise` finds a planet's specials (`specials::discover`) when the
+  view goes up from nothing or to full, and `specials::pay` hands the
+  finders their rewards (`Empire::discover_effects`, emptied when aging
+  starts). The `SpecialDiscovered` report is not ported.
 * `specials::planet_effects` (slot `0x5cc`) joins the planet's
   modifiers wherever the planet's events do, and
   `specials::region_effects` starts each region's list
