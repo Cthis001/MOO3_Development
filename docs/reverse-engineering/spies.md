@@ -264,11 +264,19 @@ effect (slot 4, `0x680740`, `0x680b00`) posts its target report with the
 number that went, when any did. Ported (pass 140); the port's reserve has
 no empty places, so its draws are among the empire's star ships outside
 task forces, in ship order. `EvShADes` (MobilizationCenter,
-`tDestroyActiveShips`, slot 151, `0x67b950`) picks a random sector, a
-random system of it and a ring of that system's group (system `+0x48`;
-a random ring and the next, the third never looked at), and destroys
-ships drawn from it; not ported, as the port's systems keep no such
-group. The other unit classes (`EvShADly`, `EvShRDes`, `EvGrADly`,
+`tDestroyActiveShips`, slot 151, `0x67b950`, effect `0x680830`) picks a
+random sector of the target (empire `+0xc`) and a random task force of
+it (sector `+0x70`, `+0x74`; the task force's rings are at `+0x48`, as
+the save's), then for each of the count a random ring or, when it is
+empty, the next (the third is never looked at, so the draws stop) and a
+random ship of it, taken out (`0x4998c0`) and destroyed; the sector's
+slot 70 runs after when any went. Taking a ship out ends the task force
+when it has an order (`+0x20` not -1; a person's have -1): the last
+colony or outpost ship, or a transport when the rest carry no troops.
+It disbands (`0x49a340`) and that ship is lost without being counted. A
+transport taken out of one that still carries troops drops any it has
+no room for (`0x49ba50`). Ported (pass 141) as
+`Fleets::destroy_drawn`, over the target's task forces in order. The other unit classes (`EvShADly`, `EvShRDes`, `EvGrADly`,
 `EvGrADes`, `EvGrRDes`, slots 149, 152, 153, 155, 156) no table uses.
 (tEmpire's vtable is `0x926958`.)
 
@@ -362,9 +370,8 @@ reports `ScandalCorrect`, `ScandalLie` and `ScandalAccuser` are in
 
 ### Not ported yet
 
-The effects that destroy ships and buildings (`EvShADes`, `EvBldDes`;
-they draw, roll and report to the owner but do nothing else yet: the
-systems' groups and buildings by class are needed), the office's settings for a person
+The effect that destroys buildings (`EvBldDes`; it draws, rolls and
+reports to the owner but does nothing else yet), the office's settings for a person
 (below), the leaders' spy skills, the empire cost factor, the leaders in
 the office's and the ministries' jobs, and the press freedom order.
 

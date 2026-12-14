@@ -205,6 +205,9 @@ pub trait Host {
     /// false) or its troop pool (true); each pick that is there and not
     /// already waiting starts to wait. Returns how many did.
     fn send_to_wait(&mut self, empire: EmpireId, troops: bool, n: i64, rng: &mut GameRng) -> i64;
+    /// `EvShADes` (empire slot 151, `0x67b950`): `n` ships drawn from one
+    /// of `empire`'s task forces are destroyed. Returns how many.
+    fn destroy_active(&mut self, empire: EmpireId, n: i64, rng: &mut GameRng) -> i64;
 }
 
 impl Spies {
@@ -1210,9 +1213,14 @@ fn strike(
     // `tSendReserveShipsToDelayBox` and `tSendReserveGruntsToDelayBox`
     // (slot 4, `0x680740`, `0x680b00`): the text is the count; the target
     // report has the number that went.
-    if m.class == "EvShRDly" || m.class == "EvGrRDly" {
+    if matches!(m.class.as_str(), "EvShRDly" | "EvGrRDly" | "EvShADes") {
         let n = crate::events::strict(&text).unwrap_or(0);
-        let sent = host.send_to_wait(target, m.class == "EvGrRDly", n, rng);
+        let sent = if m.class == "EvShADes" {
+            // `tDestroyActiveShips` (`0x680830`).
+            host.destroy_active(target, n, rng)
+        } else {
+            host.send_to_wait(target, m.class == "EvGrRDly", n, rng)
+        };
         if sent != 0 && !m.target.is_empty() {
             let mut r = Report::new(target, m.target.as_str());
             r.value1 = Some(Value::Number(sent));
@@ -2149,6 +2157,10 @@ mod tests {
             self.waits.push((empire, troops, n));
             n.min(2)
         }
+        fn destroy_active(&mut self, empire: EmpireId, n: i64, _: &mut GameRng) -> i64 {
+            self.waits.push((empire, true, -n));
+            n.min(1)
+        }
     }
 
     /// A Significant scandal every time: the cover-up roll is 1, against
@@ -2371,15 +2383,26 @@ mod tests {
         assert!(strike(&m, (EmpireId(1), 4, None), &[], &mut log, &mut rng));
         m.class = "EvGrRDly".into();
         assert!(strike(&m, (EmpireId(2), 4, None), &[], &mut log, &mut rng));
-        assert_eq!(log.waits, [(EmpireId(1), false, 3), (EmpireId(2), true, 3)]);
-        // The mock sends at most two; the report has the number.
-        assert_eq!(log.reports.len(), 2);
+        m.class = "EvShADes".into();
+        assert!(strike(&m, (EmpireId(3), 4, None), &[], &mut log, &mut rng));
+        assert_eq!(
+            log.waits,
+            [
+                (EmpireId(1), false, 3),
+                (EmpireId(2), true, 3),
+                (EmpireId(3), true, -3)
+            ]
+        );
+        // The mock sends at most two and destroys one; the report has the
+        // number.
+        assert_eq!(log.reports.len(), 3);
+        assert_eq!(log.reports[2].value1, Some(Value::Number(1)));
         assert_eq!(log.reports[0].kind, "CutT");
         assert_eq!(log.reports[0].value1, Some(Value::Number(2)));
         // Nothing sent, nothing reported.
         m.modifiers = "0".into();
         assert!(strike(&m, (EmpireId(1), 4, None), &[], &mut log, &mut rng));
-        assert_eq!(log.reports.len(), 2);
+        assert_eq!(log.reports.len(), 3);
     }
 
     #[test]

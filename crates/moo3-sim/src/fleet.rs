@@ -4,7 +4,7 @@
 //! See `docs/reverse-engineering/ships-and-task-forces.md`.
 
 use crate::combat::WeaponRow;
-use moo3_core::{EmpireId, Fixed, ShipId, StableHash, StarId, StateHasher, TaskForceId};
+use moo3_core::{EmpireId, Fixed, GameRng, ShipId, StableHash, StarId, StateHasher, TaskForceId};
 use moo3_data::rules::fleet::{StartTaskForce, TaskForceRules};
 use moo3_data::rules::GameRules;
 use moo3_data::ShipDesigns;
@@ -447,6 +447,15 @@ pub struct Rings {
 }
 
 impl Rings {
+    /// Ring 0 the core, 1 the escorts, 2 the pickets.
+    fn nth(&mut self, k: usize) -> &mut Vec<ShipId> {
+        self.ring(match k {
+            0 => Role::Core,
+            1 => Role::Escort,
+            _ => Role::Picket,
+        })
+    }
+
     pub fn len(&self) -> usize {
         self.core.len() + self.escorts.len() + self.pickets.len()
     }
@@ -607,6 +616,84 @@ impl Fleets {
             .filter_map(|s| designs.get(usize::from(s.design)))
             .map(|d| d.troop_capacity)
             .sum()
+    }
+
+    /// `EvShADes` on one task force (empire slot 151, `0x67b950`): for
+    /// each of `n`, a random ring or, when it is empty, the next (the
+    /// third is never looked at: none is found and the draws stop), and a
+    /// random ship of it, taken out (`0x4998c0`) and destroyed. Returns
+    /// how many were destroyed.
+    ///
+    /// Taking a ship out can end the task force, when it has an order
+    /// (`+0x20` not -1, which a person's task forces have: `ordered` is
+    /// false for them): a colony or outpost ship when none of either is
+    /// left, or a transport when the rest carry no troops. It disbands
+    /// (`0x49a340`), its other ships going to wait, and the ship taken
+    /// out is lost without being counted. A transport taken out of one
+    /// that still carries troops makes it drop any it has no room for
+    /// (`0x49ba50`).
+    pub(crate) fn destroy_drawn(
+        &mut self,
+        task_force: usize,
+        n: i64,
+        designs: &[Design],
+        ordered: bool,
+        regroup: impl Fn(&Ship) -> u8,
+        rng: &mut GameRng,
+    ) -> i64 {
+        let mut destroyed = 0;
+        for _ in 0..n.max(0) {
+            let Some(t) = self.task_forces.get_mut(task_force) else {
+                break;
+            };
+            let mut ring = rng.range_i64(0, 3) as usize;
+            if t.rings.nth(ring).is_empty() {
+                ring = (ring + 1) % 3;
+            }
+            let count = t.rings.nth(ring).len();
+            if count == 0 {
+                break;
+            }
+            let k = rng.range_i64(0, count as i64) as usize;
+            let id = t.rings.nth(ring).remove(k);
+            let figures = |ships: &[Ship], id: ShipId| {
+                ships
+                    .get(id.0 as usize)
+                    .and_then(|s| designs.get(usize::from(s.design)))
+                    .map_or((0, 0, 0), |d| {
+                        (d.colony_pods, d.outpost_pods, d.troop_capacity)
+                    })
+            };
+            let (colony, outpost, carry) = figures(&self.ships, id);
+            let left = |f: fn((i64, i64, i64)) -> i64| -> i64 {
+                let r = &self.task_forces[task_force].rings;
+                r.core
+                    .iter()
+                    .chain(&r.escorts)
+                    .chain(&r.pickets)
+                    .map(|&s| f(figures(&self.ships, s)))
+                    .sum()
+            };
+            let ends = if carry == 0 {
+                ordered && (colony != 0 || outpost != 0) && left(|x| x.0) == 0 && left(|x| x.1) == 0
+            } else {
+                left(|x| x.2) == 0 && ordered
+            };
+            let reroom = carry != 0 && !ends && left(|x| x.2) != 0;
+            if let Some(s) = self.ships.get_mut(id.0 as usize) {
+                s.gone = true;
+                s.task_force = None;
+            }
+            if ends {
+                self.disband(task_force, &regroup);
+                continue;
+            }
+            if reroom {
+                self.cap_troops(task_force, designs);
+            }
+            destroyed += 1;
+        }
+        destroyed
     }
 
     /// Drop the ground units a task force has no room for (`0x49ba50`),
@@ -1345,6 +1432,87 @@ mod tests {
         assert!(build_transport(&r, &d, &s, &mut ids(5), 9).is_none());
         // No transports, no task force.
         assert!(build_transport(&r, &d, &ships(&[0, 1]), &mut ids(2), 1).is_none());
+    }
+
+    fn task_force(core: Vec<ShipId>, escorts: Vec<ShipId>) -> TaskForce {
+        TaskForce {
+            id: TaskForceId(0),
+            owner: EmpireId(0),
+            name: String::new(),
+            mission: 0,
+            size: 0,
+            stealth: 0,
+            star: StarId(0),
+            rings: Rings {
+                core,
+                escorts,
+                pickets: Vec::new(),
+            },
+            travel: None,
+            route: Vec::new(),
+            colonize: None,
+            disbanded: false,
+            disbanding: false,
+            expedition: false,
+            duty: None,
+            troops: Vec::new(),
+        }
+    }
+
+    #[test]
+    fn sabotage_destroys_ships_drawn_from_a_task_force() {
+        let mut d = designs();
+        d[2].colony_pods = 1;
+        let mut ships = ships(&[0, 0, 0, 1]);
+        for s in &mut ships {
+            s.task_force = Some(TaskForceId(0));
+        }
+        let mut fleets = Fleets {
+            ships,
+            task_forces: vec![task_force(ids(3), vec![ShipId(3)])],
+            combat_timer: None,
+        };
+        let mut rng = GameRng::new(5);
+        // Six draws over four ships: four go, then the rings are empty.
+        let n = fleets.destroy_drawn(0, 6, &d, true, |_| 3, &mut rng);
+        assert_eq!(n, 4);
+        assert!(fleets
+            .ships
+            .iter()
+            .all(|s| s.gone && s.task_force.is_none()));
+        assert!(fleets.task_forces[0].rings.is_empty());
+        assert!(!fleets.task_forces[0].disbanded);
+
+        // A settler with an order: losing the only colony ship ends the
+        // task force, and the fighter left goes to wait.
+        let mut ships = super::tests::ships(&[2, 0]);
+        for s in &mut ships {
+            s.task_force = Some(TaskForceId(0));
+        }
+        let mut fleets = Fleets {
+            ships: ships.clone(),
+            task_forces: vec![task_force(vec![ShipId(0)], vec![ShipId(1)])],
+            combat_timer: None,
+        };
+        let mut drawn = None;
+        for seed in 0..50 {
+            let mut f = fleets.clone();
+            let n = f.destroy_drawn(0, 1, &d, true, |_| 3, &mut GameRng::new(seed));
+            if f.ships[0].gone {
+                assert_eq!(n, 0, "the settler is lost uncounted");
+                assert!(f.task_forces[0].disbanded);
+                assert_eq!((f.ships[1].task_force, f.ships[1].regroup), (None, 3));
+                drawn = Some(seed);
+                break;
+            }
+            assert_eq!(n, 1);
+        }
+        let seed = drawn.unwrap();
+        // A person's task force has no order: it keeps going.
+        let n = fleets.destroy_drawn(0, 1, &d, false, |_| 3, &mut GameRng::new(seed));
+        assert_eq!(n, 1);
+        assert!(!fleets.task_forces[0].disbanded);
+        assert_eq!(fleets.task_forces[0].rings.escorts, vec![ShipId(1)]);
     }
 
     #[test]

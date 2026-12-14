@@ -3811,6 +3811,35 @@ impl crate::spies::Host for EventHost<'_> {
         sent
     }
 
+    /// A random sector (every empire has one: a draw of 1), then a
+    /// random task force of it (the port's: the empire's not disbanded,
+    /// in order); see [`crate::fleet::Fleets::destroy_drawn`].
+    fn destroy_active(&mut self, empire: EmpireId, n: i64, rng: &mut GameRng) -> i64 {
+        rng.range_i64(0, 1);
+        let list: Vec<usize> = self
+            .state
+            .fleets
+            .task_forces
+            .iter()
+            .enumerate()
+            .filter(|(_, t)| t.owner == empire && !t.disbanded)
+            .map(|(i, _)| i)
+            .collect();
+        if list.is_empty() {
+            return 0;
+        }
+        let tf = list[rng.range_i64(0, list.len() as i64) as usize];
+        let Some(e) = self.state.empire(empire) else {
+            return 0;
+        };
+        let designs = e.designs.clone();
+        let person = e.controller != Controller::Ai;
+        let regroup = self.state.regroup_table();
+        self.state
+            .fleets
+            .destroy_drawn(tf, n, &designs, person, |s| regroup.turns(s), rng)
+    }
+
     fn met(&self, a: EmpireId, b: EmpireId) -> bool {
         self.state.diplomacy.relation(a, b).is_some()
     }
