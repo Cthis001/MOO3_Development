@@ -36,3 +36,4 @@
 - 7.5 stage 4 done: `Save::players` reads PLAYERSV exactly. Every section of a save now reads. Next: stage 5, building a `GameState` from them.
 - 7.5 stage 5a done: `moo3_sim::original::galaxy` builds the map (test `crates/moo3-sim/tests/original.rs` on the install's saves). Next: 5b, the empires (race, treasury, budget, colonies and populations; region `+0x08` is the owner's slot, `+0x10` the population).
 - 7.5 stage 5b done: `moo3_sim::original::empires` (header race tags via `RaceRules::choice_for`, MASTERSV for humans). Next: 5c, ships (designs from the players section, ships and task forces in sectors, positions).
+- 7.5 stage 5c done: `original::fleets` (save designs parse as `.shp`; ships are slots in system lists, empire `+0x2a0` and flotilla rings). Next: 5d, the rest of a `GameState` (research from TECHNOSV, relations, senate, leaders, turn number), then a GameState that plays a turn.

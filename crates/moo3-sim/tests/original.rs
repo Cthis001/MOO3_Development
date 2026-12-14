@@ -39,6 +39,7 @@ fn the_map_comes_from_the_save() {
     let install = moo3_data::install::Install::from_env().unwrap().unwrap();
     let rules = install.rules().unwrap().game_rules().unwrap();
     let races = moo3_sim::RaceRules::new(&rules, 2);
+    let weapons = moo3_sim::combat::WeaponRow::from_table(&rules.combat.weapons);
     for path in &saves {
         let data = std::fs::read(path).unwrap();
         let file = path.to_string_lossy();
@@ -91,7 +92,8 @@ fn the_map_comes_from_the_save() {
         let small = save.small_sections(&file).unwrap();
         let header = save.header(&file).unwrap();
         let mut map = m.clone();
-        let e = moo3_sim::original::empires(&header, &small.master, &players, &g, &races, &mut map);
+        let mut e =
+            moo3_sim::original::empires(&header, &small.master, &players, &g, &races, &mut map);
         // The New Orions, then every player.
         assert_eq!(e.empires.len(), header.players.len() + 1, "{file}");
         assert_eq!(e.slots[0], 0);
@@ -126,6 +128,85 @@ fn the_map_comes_from_the_save() {
             );
             assert!(x.budget_shares.iter().all(|&s| s <= 1000));
             assert!(usize::from(x.government) < moo3_sim::government::NAMES.len());
+        }
+        // Designs, ships and task forces.
+        let fleets = moo3_sim::original::fleets(&players, &mut e, &weapons).unwrap();
+        let slots: usize = players
+            .iter()
+            .filter(|p| e.of_slot(p.slot).is_some())
+            .map(|p| {
+                let x = &p.empire;
+                let held = x.places.items.len();
+                let sectors: usize = x
+                    .sectors
+                    .iter()
+                    .map(|(_, s)| {
+                        s.systems
+                            .iter()
+                            .map(|(_, _, y)| y.places.items.len())
+                            .sum::<usize>()
+                            + s.ships
+                                .items
+                                .iter()
+                                .map(|(_, f)| {
+                                    f.group.places.iter().map(|r| r.items.len()).sum::<usize>()
+                                })
+                                .sum::<usize>()
+                    })
+                    .sum();
+                held + sectors
+            })
+            .sum();
+        assert_eq!(fleets.ships.len(), slots, "{file}");
+        for x in &e.empires {
+            assert!(!x.designs.is_empty(), "{file}: {}", x.name);
+        }
+        for s in &fleets.ships {
+            let owner = &e.empires[s.owner.0 as usize];
+            assert!(usize::from(s.design) < owner.designs.len());
+            assert!((s.star.0 as usize) < map.stars.len());
+        }
+        for t in &fleets.task_forces {
+            assert!(!t.rings.is_empty(), "{file}: {}", t.name);
+            assert!(!t.name.is_empty());
+            for id in t
+                .rings
+                .core
+                .iter()
+                .chain(&t.rings.escorts)
+                .chain(&t.rings.pickets)
+            {
+                let s = &fleets.ships[id.0 as usize];
+                assert_eq!(
+                    (s.task_force, s.owner, s.star),
+                    (Some(t.id), t.owner, t.star)
+                );
+            }
+            if let Some(leg) = &t.travel {
+                assert!(
+                    leg.progress <= leg.total && leg.to != t.star,
+                    "{file}: {}",
+                    t.name
+                );
+                // The lane joins the star it left and the one it is heading for.
+                let (a, b) = (t.star.min(leg.to), t.star.max(leg.to));
+                assert!(
+                    map.lanes
+                        .iter()
+                        .any(|l| (l.from.min(l.to), l.from.max(l.to)) == (a, b)),
+                    "{file}: {}",
+                    t.name
+                );
+            }
+            if let Some((star, orbit)) = t.colonize {
+                let system = map.systems[star.0 as usize].as_ref().unwrap();
+                assert!(
+                    system.planets.iter().any(|p| p.orbit == orbit),
+                    "{file}: {}",
+                    t.name
+                );
+            }
+            assert!(t.route.iter().all(|s| (s.0 as usize) < map.stars.len()));
         }
         // Each planet an empire's system names by orbit is on the map.
         for player in &players {

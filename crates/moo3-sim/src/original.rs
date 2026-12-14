@@ -5,15 +5,19 @@
 //! [`galaxy`] builds the map: the stars with their positions, kinds,
 //! names and classes, the lanes, off-road links and wormholes, and each
 //! star's planets and moons with their regions. [`empires`] adds the
-//! empires and what they hold.
+//! empires and what they hold, [`fleets`] their designs, ships and
+//! task forces.
 
-use moo3_core::{EmpireId, Fixed, StarId, Vec2};
+use moo3_core::{EmpireId, Fixed, ShipId, StarId, TaskForceId, Vec2};
 use moo3_data::gam::galaxy as gam;
-use moo3_data::gam::players::Player;
+use moo3_data::gam::galaxy::Slot;
+use moo3_data::gam::players::{Player, Position, Ship as Flotilla};
 use moo3_data::gam::Header;
 
+use crate::combat::WeaponRow;
 use crate::economy::{AreaKind, Areas, Ledger};
 use crate::empire::{Controller, Empire, BUDGET_ITEMS, COLOURS, FLAGS};
+use crate::fleet::{Design, Fleets, Rings, Ship, TaskForce};
 use crate::galaxy::{Galaxy, Star, StarKind, Wormhole};
 use crate::government::TaxRates;
 use crate::homeworld::RaceRules;
@@ -358,6 +362,167 @@ pub fn empires(
         }
     }
     out
+}
+
+/// Every empire's designs, ships and task forces.
+///
+/// Each design is read as a `.shp` file is ([`moo3_data::ShipDesign`])
+/// and joins its empire's designs in the save's order. A ship in the
+/// save is a slot: its owner's slot, its design's index and four bytes
+/// not yet placed. They are held in three places:
+///
+/// * a system's ships (system and orbital ships), at the system's star;
+/// * the empire's free star ships (empire `+0x2a0`), waiting for a task
+///   force: the save does not say where, so they are put at the capital;
+/// * task forces (`tFlotilla`, `0x5fd730`, in each sector), whose job
+///   (`0x5fd5d0`) holds the three rings, the name, the mission
+///   (`+0x60`) and size (`+0x64`).
+///
+/// A task force's place is its position: at a star, or on a lane with
+/// the star it left (`+0x08` of the position), how far it has gone and
+/// the lane's cost. `+0x2a` is the star it is heading for (65535 for
+/// none) and `+0x14` the rest of its route. `+0x20` is the order kind:
+/// 1 settles the planet at `+0x24` (star, orbit, moon flag); kinds 2 to
+/// 5 are the AI's duties with the star at `+0x24` and the empire it
+/// attacks at `+0x27` (no sample has one). Deep-space positions (none
+/// in the samples) are taken as at the star of their `+0x18`.
+///
+/// Ships of slots with no empire (the guardian's) are left out. A design
+/// that does not read is an error.
+pub fn fleets(
+    players: &[Player],
+    empires: &mut Empires,
+    weapons: &[WeaponRow],
+) -> moo3_data::Result<Fleets> {
+    let mut fleets = Fleets::default();
+    for p in players {
+        let Some(id) = empires.of_slot(p.slot) else {
+            continue;
+        };
+        let Some(empire) = empires.empires.get_mut(id.0 as usize) else {
+            continue;
+        };
+        // Designs, by the save's index.
+        let mut index = std::collections::BTreeMap::new();
+        for (i, d) in &p.empire.designs.items {
+            let shp = d.ship_design()?;
+            if let Ok(at) = u16::try_from(empire.designs.len()) {
+                index.insert(*i, at);
+                empire.designs.push(Design::from_data(&shp, weapons));
+            }
+        }
+        let home = empire.home.unwrap_or(StarId(0));
+        let add = |fleets: &mut Fleets, slot: &Slot, star: StarId, tf: Option<TaskForceId>| {
+            let design = index.get(&i32::from(slot.field_06))?;
+            let ship = ShipId(fleets.ships.len() as u32);
+            fleets.ships.push(Ship {
+                id: ship,
+                owner: id,
+                design: *design,
+                star,
+                task_force: tf,
+                gone: false,
+            });
+            Some(ship)
+        };
+        for (_, sector) in &p.empire.sectors {
+            for (_, star, system) in &sector.systems {
+                for (_, slot) in &system.places.items {
+                    add(&mut fleets, slot, StarId(u32::from(*star)), None);
+                }
+            }
+        }
+        for (_, slot) in &p.empire.places.items {
+            add(&mut fleets, slot, home, None);
+        }
+        for (_, sector) in &p.empire.sectors {
+            for (_, f) in &sector.ships.items {
+                let tf = TaskForceId(fleets.task_forces.len() as u32);
+                let mut t = task_force(f, tf, id, empires_slots(&empires.slots));
+                let mut rings: [Vec<ShipId>; 3] = Default::default();
+                for (ring, places) in rings.iter_mut().zip(&f.group.places) {
+                    for (_, slot) in &places.items {
+                        ring.extend(add(&mut fleets, slot, t.star, Some(tf)));
+                    }
+                }
+                let [core, escorts, pickets] = rings;
+                t.rings = Rings {
+                    core,
+                    escorts,
+                    pickets,
+                };
+                fleets.task_forces.push(t);
+            }
+        }
+    }
+    Ok(fleets)
+}
+
+fn empires_slots(slots: &[u8]) -> impl Fn(u8) -> Option<EmpireId> + '_ {
+    move |slot| {
+        let i = slots.iter().position(|&s| s == slot)?;
+        Some(EmpireId(i as u32))
+    }
+}
+
+/// A task force from a `tFlotilla`, with no ships yet.
+fn task_force(
+    f: &Flotilla,
+    id: TaskForceId,
+    owner: EmpireId,
+    of_slot: impl Fn(u8) -> Option<EmpireId>,
+) -> TaskForce {
+    let star16 = |s: u16| StarId(u32::from(s));
+    let heading = (f.field_e[1] != u16::MAX).then(|| star16(f.field_e[1]));
+    let rest: Vec<StarId> = f.field_b.iter().map(|&s| StarId(u32::from(s))).collect();
+    let (star, travel) = match &f.position {
+        Position::System { star } => (star16(*star), None),
+        Position::Lane {
+            field_08, field_0c, ..
+        } => (star16(*field_08), Some(field_0c)),
+        Position::Deep { at, field_18, .. } | Position::Undiscovered { at, field_18, .. } => {
+            (star16(*field_18), Some(at))
+        }
+    };
+    let leg = match (travel, heading) {
+        (Some(at), Some(to)) => Some(crate::travel::Leg {
+            to,
+            progress: fixed(at[0]),
+            total: fixed(at[1]),
+        }),
+        _ => None,
+    };
+    let mut route = Vec::new();
+    if leg.is_none() {
+        route.extend(heading.filter(|&h| h != star));
+    }
+    route.extend(rest);
+    let g = &f.group;
+    let [target, orbit, _moon, against] = f.field_d;
+    let kind = f.field_c[1];
+    let target = StarId(u32::from(target));
+    TaskForce {
+        id,
+        owner,
+        name: g.name.clone(),
+        mission: u8::try_from(g.field_a[0]).unwrap_or(0),
+        size: u8::try_from(g.field_a[1]).unwrap_or(0),
+        stealth: g.field_b,
+        star,
+        rings: Rings::default(),
+        travel: leg,
+        route,
+        colonize: (kind == 1).then_some((target, orbit)),
+        disbanded: g.field_d[1] != 0,
+        disbanding: f.field_a[0] != 0,
+        troops: Vec::new(),
+        expedition: false,
+        duty: (2..=5).contains(&kind).then(|| crate::fleet::Duty {
+            kind: kind as u8,
+            target,
+            against: of_slot(against),
+        }),
+    }
 }
 
 /// The New Orions' star: the first system of the empire in slot 0.
