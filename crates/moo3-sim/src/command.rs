@@ -336,6 +336,21 @@ pub enum Command {
     /// `InterestRateAdjust` values for it); 0, as after loading a game
     /// without a timer, puts the rates back.
     TurnTimeUsed { segment: u8 },
+    /// Set the spy office's spending row `row` (0 to 2) to `low` and
+    /// `high` (order 9, office `+0x8` and `+0x14`); `high` of row 1 is the
+    /// setting the scandals read.
+    SpySpending { row: u8, low: i32, high: i32 },
+    /// Set the spy office's focus (order 10, office `+0x50`).
+    SpyFocus { focus: u8 },
+    /// Buy the spy office's item 0 to 2, paying its cost now (order
+    /// `0xb`).
+    SpyItem { item: u8 },
+    /// Set the spy office's operation points (order `0xc`, office
+    /// `+0x58`), which every mission roll counts.
+    SpyOperations { points: i32 },
+    /// Set how risky `target` is to spy on (order `0xd`, office `+0x6c`);
+    /// the next turn works it out again.
+    SpyRisk { target: EmpireId, risk: i32 },
 }
 
 impl Command {
@@ -397,6 +412,11 @@ impl Command {
             Self::SetBudgetShare { .. } => 53,
             Self::MaintenanceBudget { .. } => 54,
             Self::TurnTimeUsed { .. } => 55,
+            Self::SpySpending { .. } => 56,
+            Self::SpyFocus { .. } => 57,
+            Self::SpyItem { .. } => 58,
+            Self::SpyOperations { .. } => 59,
+            Self::SpyRisk { .. } => 60,
         }
     }
 }
@@ -568,6 +588,18 @@ impl CommandBuffer {
                 Command::SetWarFooting { level } => w.push(*level),
                 Command::SetSpendingPolicy { policy } => w.push(*policy),
                 Command::TurnTimeUsed { segment } => w.push(*segment),
+                Command::SpySpending { row, low, high } => {
+                    w.push(*row);
+                    w.extend(low.to_le_bytes());
+                    w.extend(high.to_le_bytes());
+                }
+                Command::SpyFocus { focus } => w.push(*focus),
+                Command::SpyItem { item } => w.push(*item),
+                Command::SpyOperations { points } => w.extend(points.to_le_bytes()),
+                Command::SpyRisk { target, risk } => {
+                    w.extend(target.0.to_le_bytes());
+                    w.extend(risk.to_le_bytes());
+                }
                 Command::SetBudgetShare { item, share } => {
                     w.push(*item);
                     w.extend(share.to_le_bytes());
@@ -873,6 +905,20 @@ impl CommandBuffer {
                 },
                 54 => Command::MaintenanceBudget { amount: r.u32()? },
                 55 => Command::TurnTimeUsed { segment: r.u8()? },
+                56 => Command::SpySpending {
+                    row: r.u8()?,
+                    low: r.u32()? as i32,
+                    high: r.u32()? as i32,
+                },
+                57 => Command::SpyFocus { focus: r.u8()? },
+                58 => Command::SpyItem { item: r.u8()? },
+                59 => Command::SpyOperations {
+                    points: r.u32()? as i32,
+                },
+                60 => Command::SpyRisk {
+                    target: EmpireId(r.u32()?),
+                    risk: r.u32()? as i32,
+                },
                 45 => Command::BuildBuilding {
                     star: StarId(r.u32()?),
                     orbit: r.u8()?,
@@ -1332,7 +1378,19 @@ mod tests {
             share: 250,
         })
         .push(Command::MaintenanceBudget { amount: 1040 })
-        .push(Command::TurnTimeUsed { segment: 3 });
+        .push(Command::TurnTimeUsed { segment: 3 })
+        .push(Command::SpySpending {
+            row: 1,
+            low: -4,
+            high: 6,
+        })
+        .push(Command::SpyFocus { focus: 2 })
+        .push(Command::SpyItem { item: 1 })
+        .push(Command::SpyOperations { points: 9 })
+        .push(Command::SpyRisk {
+            target: EmpireId(3),
+            risk: 2,
+        });
         b
     }
 

@@ -4200,6 +4200,65 @@ fn real_homeworlds_have_a_value() {
     assert!(seen >= 4, "only {seen} homeworlds");
 }
 
+/// A person sets the spy office's rows, focus, operation points and
+/// risks (orders 9, 10, `0xc`, `0xd`) and buys its items (`0xb`), paying
+/// for them now. The risks are worked out again in the turn.
+#[test]
+fn a_person_sets_the_spy_office() {
+    use moo3_sim::{Command, CommandBuffer, Controller, EmpireSetup, GameState, Issuer};
+    let config = fleet_config();
+    let setups = [EmpireSetup {
+        name: "P".into(),
+        controller: Controller::Human,
+        start: Default::default(),
+        race: 0,
+        banner: Default::default(),
+        picks: None,
+    }];
+    let start = GameState::with_empires(5, &config, &setups);
+    let me = start.empires[1].id;
+    let other = start.empires.iter().find(|e| e.id != me).unwrap().id;
+    let run = |commands: Vec<Command>| {
+        let mut s = start.clone();
+        let r = s.advance(&[CommandBuffer {
+            issuer: Issuer::Empire(me),
+            turn: s.turn,
+            commands,
+        }]);
+        (s, r.rejected.len())
+    };
+    let (plain, _) = run(Vec::new());
+    let (s, rejected) = run(vec![
+        Command::SpySpending {
+            row: 1,
+            low: 2,
+            high: 5,
+        },
+        Command::SpyFocus { focus: 3 },
+        Command::SpyOperations { points: 4 },
+        Command::SpyRisk {
+            target: other,
+            risk: 3,
+        },
+        Command::SpyItem { item: 0 },
+        Command::SpySpending {
+            row: 3,
+            low: 0,
+            high: 0,
+        },
+        Command::SpyItem { item: 7 },
+    ]);
+    assert_eq!(rejected, 2, "row 3 and item 7 do not exist");
+    let o = s.spies.office(me).unwrap();
+    assert_eq!(o.rows[1], [2, 5]);
+    assert_eq!(o.scandal_setting(), 5);
+    assert_eq!((o.focus, o.operations), (3, 4));
+    let p = plain.spies.office(me).unwrap();
+    assert_eq!(o.risk, p.risk);
+    let treasury = |s: &GameState| s.empire(me).unwrap().treasury;
+    assert_eq!(treasury(&s), treasury(&plain) - 15);
+}
+
 /// Order 79 disbands a task force at the end of the turn: its ships go
 /// back to the empire, where they wait 2 to 10 turns, a turn less each
 /// turn. Another empire's task force cannot be disbanded.

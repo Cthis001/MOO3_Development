@@ -99,8 +99,30 @@ Orders (office slot 1, `0x689c40`): `0x2a` recruits a circle, paying its
 cost first (a full line keeps the money); `0x2b` cancels a recruit,
 refunding its cost times the turns it had left over its time
 (`0x6cd8c0`); `0x1d` insert into a target, `0x1c` extract, `0x1e` retire.
-`9` to `0xd` set the office's spending rows, operation points and targets
-(not ported).
+`9` to `0xd` are the office's settings (pass 143, below).
+
+**The office's settings (pass 143).** Only the screens send them
+(tEmpire slots 158, 161 to 163, and `0x5ad010`). The constructor
+(`0x689270`) sets the rows' low values (`+0x8` to `+0x10`) to 0 and their
+high values (`+0x14` to `+0x1c`) to 1, `+0x50` to 1 and `+0x58`, `+0x5c`
+to 0.
+
+| Order | Sets | Read by |
+|---|---|---|
+| 9 | row `i`'s low (`+0x8 + 4i`) and high (`+0x14 + 4i`) values | office slot 20 (`0x677200`, the high value); the scandals ask it for row 1 (`+0x18`) |
+| 10 | `+0x50` (the order's second byte) | slot 25 (a getter) and the dead slot 67 |
+| `0xb` | clears item `i` (`+0x20 + 16i`) and takes its price from the treasury (empire slot 276, `+0x9c`) | the items themselves: nothing (see below) |
+| `0xc` | operation points `+0x58`, and `+0x5c` their cost (slot 27, AU from the funnel tables) | `0x68e2a0`: each roll adds the owner's points times `MiscMissionRollMods` column 9; `+0x5c` is never read |
+| `0xd` | risk `+0x6c + 4i` | worked out again at the start of the next turn (`0x689810`) |
+
+An item's price (office slot 24, `0x68d880`): item 0 is 15 (`0x6891b0`);
+item 1 (`0x6890f0`) is 3 plus, for each sector, 2 and each task force's
+1 and its ships (`0x49ca90`), times the empire's cost factor (`+0x28`);
+item 2 (`0x6891d0`) is the office's spy places (`+0xf0`) plus 2. The
+original checks no row, item or empire index. The port refuses one out
+of range, counts the empire's task forces for item 1 (one sector each)
+and takes the cost factor as 1 (as for the upkeep). `Command::SpySpending`,
+`SpyFocus`, `SpyItem`, `SpyOperations`, `SpyRisk`.
 
 ### The start of an empire's turn (office slot 11, `0x68c8b0`)
 
@@ -152,7 +174,7 @@ A roll is `[1, die]` plus the spy's modifier (`0x68e2a0`), matched to the
 row's outcomes. The modifier: each skill's `SpyMissionRollMods`, the edge
 over the target (slot 0 without one), cloak and dagger times their
 `MiscMissionRollMods` columns (0 and 10), the owner's operation points
-(`+0x58`) times column 9 (not ported), the target's oppression plus its
+(`+0x58`) times column 9, the target's oppression plus its
 bench spies over the reserve, rounded, times column 1, 2 or 3 by
 government (Unique and Hive; Despotism, Corporate and Unification; the
 rest; with no target 2 times column 3), and fingered times column 8.
@@ -342,8 +364,8 @@ word); the order is not accepted yet.
    owner's first ministry job (kind `0x26`, empire slot 173) over the
    first multiplier; the owner's ruler's ability (empire slot 12, leader
    slot 19) over the big leader divider; the target office's setting 1
-   (`+0x18`, 1 from the constructor `0x689270`, changed by orders the
-   port does not take); and the owner's press value. Each quotient
+   (`+0x18`, 1 from the constructor `0x689270`, order 9 for row 1); and
+   the owner's press value. Each quotient
    truncates; the sum times the total multiplier, truncated, is the die.
    The roll is 1 to the die; at most the cover-up rating means a scandal.
    The port has no leaders in those two jobs (they count as none).
@@ -385,8 +407,7 @@ reports `ScandalCorrect`, `ScandalLie` and `ScandalAccuser` are in
 
 ### Not ported yet
 
-The office's settings for a person
-(below), the leaders' spy skills, the empire cost factor, the leaders in
+The leaders' spy skills, the empire cost factor, the leaders in
 the office's and the ministries' jobs, and the press freedom order.
 
 ### Pass 139: what is left is mostly dead or the screen's
@@ -402,8 +423,8 @@ the office's and the ministries' jobs, and the press freedom order.
   them (slots 17 to 19, `0x68d3f0`, and 27 to 29, `0x68e0a0`), but only
   the screens call those slots. The spending rows that order 9 sets
   (`+0x8` to `+0x1c`) are read inside the office only by slot 20
-  (`0x677200`), which the scandal uses for its setting (kept at its
-  default, 1, in the port).
+  (`0x677200`), which the scandal uses for its setting (ported, pass
+  143).
 * **The office's three items** (`+0x20`, 16 bytes each, order `0xb`;
   slots 21 to 24 and 67, with a cost of 15, a cost by sectors, and a
   third) and the per-turn roll that counts them against each empire
