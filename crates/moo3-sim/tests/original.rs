@@ -341,6 +341,22 @@ fn a_save_plays_on() {
                 assert!(side.border_policy <= 3, "{file}");
             }
         }
+        // The intelligence budgets are the save's budget item 8.
+        let saved: i64 = save
+            .players(&file)
+            .unwrap()
+            .iter()
+            .filter(|p| p.slot < 32)
+            .map(|p| i64::from(p.empire.budget_items[8]))
+            .sum();
+        let loaded: i64 = (0..a.empires.len())
+            .map(|i| {
+                a.spies
+                    .office(moo3_core::EmpireId(i as u32))
+                    .map_or(0, |o| o.budget)
+            })
+            .sum();
+        assert_eq!(loaded, saved, "{file}");
         // Leaders come from the save: every empire has its ruler and
         // deputy before any turn runs, and its entourage leaders are rows
         // of the rules' list that the history says it hired.
