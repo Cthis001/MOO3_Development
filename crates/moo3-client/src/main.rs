@@ -185,13 +185,21 @@ fn versions(install: Option<&moo3_data::Install>) -> moo3_net::Versions {
     }
 }
 
-/// The game a network start describes, as every machine builds it.
+/// The game a network start describes, as every machine builds it (with
+/// the turns of a resumed game played again and checked), this machine's
+/// empire, and the record to save it from.
 fn network_state(
     joined: &moo3_client::net::Joined,
+    versions: &moo3_net::Versions,
     install: Option<&str>,
-) -> Result<(GameState, EmpireId), String> {
-    let state = start_state(&joined.start, install)?;
-    Ok((state, EmpireId(u32::from(joined.empire))))
+) -> Result<(GameState, EmpireId, moo3_net::SaveGame), String> {
+    let mut record = moo3_net::SaveGame::new(versions.build, versions.data, joined.start.clone());
+    record.turns = joined.turns.clone();
+    let first = start_state(&joined.start, install)?;
+    let state = record
+        .replay(|_| first)
+        .map_err(|e| format!("the saved game: {e}"))?;
+    Ok((state, EmpireId(u32::from(joined.empire)), record))
 }
 
 /// The first state of the game a start describes.
@@ -245,7 +253,15 @@ fn game_config(
 fn network_game(
     args: &Args,
     install: Option<&moo3_data::Install>,
-) -> Result<(GameState, moo3_core::EmpireId, moo3_client::net::NetTurns), String> {
+) -> Result<
+    (
+        GameState,
+        moo3_core::EmpireId,
+        moo3_client::net::NetTurns,
+        moo3_net::SaveGame,
+    ),
+    String,
+> {
     use moo3_client::net;
     let versions = versions(install);
     let joined = match (&args.host, &args.join) {
@@ -280,12 +296,17 @@ fn network_game(
         }
         (None, None) => return Err("neither --host nor --join".into()),
     };
-    let (state, me) = network_state(&joined, args.install.as_deref())?;
+    let (state, me, record) = network_state(&joined, &versions, args.install.as_deref())?;
     println!(
         "the game starts: you play {}",
         state.empire(me).map_or("?", |e| e.name.as_str())
     );
-    Ok((state, me, net::NetTurns::spawn(joined.role, joined.empire)))
+    Ok((
+        state,
+        me,
+        net::NetTurns::spawn(joined.role, joined.empire),
+        record,
+    ))
 }
 
 /// A galaxy of one of the original's shapes, with its races and ships.
@@ -2335,7 +2356,27 @@ impl App {
                 return;
             };
             match action {
-                Action::Create { name, game } => {
+                Action::ListSaves => {
+                    let saves = moo3_client::saves::list(&moo3_client::saves::dir())
+                        .into_iter()
+                        .map(|s| (s.name, s.turns))
+                        .collect();
+                    setup.show_saves(saves);
+                }
+                Action::Create { name, game, resume } => {
+                    let resume = match resume {
+                        None => None,
+                        Some(n) => {
+                            let path = moo3_client::saves::path_for(&moo3_client::saves::dir(), &n);
+                            match moo3_client::saves::read(&path) {
+                                Ok(save) => Some(save),
+                                Err(e) => {
+                                    setup.say(e);
+                                    continue;
+                                }
+                            }
+                        }
+                    };
                     match std::net::TcpListener::bind(self.host.at.as_str()) {
                         Ok(listener) => {
                             let lan = setup.connect == Connect::Lan;
@@ -2369,6 +2410,7 @@ impl App {
                                 self.host.seed,
                                 name,
                                 info,
+                                resume,
                             ));
                         }
                         Err(e) => setup.say(format!("Cannot host on {}: {e}", self.host.at)),
@@ -2455,17 +2497,19 @@ impl App {
                 LobbyEvent::Started(joined) => {
                     self.lobby = None;
                     self.beacon = None;
-                    match network_state(&joined, self.host.install.as_deref()) {
-                        Ok((state, me)) => {
-                            let install = self
-                                .host
-                                .install
-                                .as_deref()
-                                .map(moo3_data::Install::open)
-                                .and_then(Result::ok)
-                                .or_else(|| moo3_data::Install::from_env().and_then(Result::ok));
+                    let install = self
+                        .host
+                        .install
+                        .as_deref()
+                        .map(moo3_data::Install::open)
+                        .and_then(Result::ok)
+                        .or_else(|| moo3_data::Install::from_env().and_then(Result::ok));
+                    let v = versions(install.as_ref());
+                    match network_state(&joined, &v, self.host.install.as_deref()) {
+                        Ok((state, me, record)) => {
                             self.hud = Hud::load(install.as_ref(), me.0, None);
                             self.session = Session::new(state, Some(me));
+                            self.session.record = Some(record);
                             self.net = Some(moo3_client::net::NetTurns::spawn(
                                 joined.role,
                                 joined.empire,
@@ -2604,8 +2648,9 @@ impl App {
             return;
         };
         match net.poll() {
-            Some(Ok((after, report))) => {
+            Some(Ok((after, report, orders))) => {
                 let before = std::mem::replace(&mut self.session.state, after);
+                self.session.recorded(&orders, &report);
                 self.hud.waiting = false;
                 self.hud.turn_done(&before, &self.session, &report);
                 self.refresh();
@@ -2922,7 +2967,7 @@ fn main() -> ExitCode {
         None => moo3_data::Install::from_env().and_then(Result::ok),
     };
     let networked = !args.multiplayer && (args.host.is_some() || args.join.is_some());
-    let mut record = None;
+    let record;
     let (state, player, net) = if let Some(wanted) = &args.load {
         match load_game(wanted, args.install.as_deref()) {
             Ok((state, player, save)) => {
@@ -2936,7 +2981,10 @@ fn main() -> ExitCode {
         }
     } else if networked {
         match network_game(&args, install.as_ref()) {
-            Ok((state, me, turns)) => (state, Some(me), Some(turns)),
+            Ok((state, me, turns, save)) => {
+                record = Some(save);
+                (state, Some(me), Some(turns))
+            }
             Err(e) => {
                 eprintln!("error: {e}");
                 return ExitCode::FAILURE;
@@ -3010,8 +3058,9 @@ fn main() -> ExitCode {
                 };
                 turns.end_turn(before.clone(), mine);
                 match turns.wait() {
-                    Some(Ok((after, report))) => {
+                    Some(Ok((after, report, orders))) => {
                         session.state = after;
+                        session.recorded(&orders, &report);
                         hud.turn_done(&before, &session, &report);
                     }
                     Some(Err(e)) => {

@@ -39,5 +39,10 @@ and plays the turns again.
   opens a save by its name or path.
 * `moo3-headless --save FILE` and `--load FILE`: a run can be saved and
   carried on, and it ends with the same hash as one straight run.
-* Network games are not saved yet; the host would need every player's
-  orders, which only it has.
+* Network games are saved the same way: every machine gets each turn's
+  orders from the host (`TurnOrders`), so any player can save
+  (`moo3_net::host_turn_played`, `client_turn_played`). RESUME GAME on
+  the MULTI-PLAYER SETUP screen hosts a save again: it needs as many
+  players as the save had, who take its people's empires in the order
+  they join (the host first), and each is sent the save (`Resync`) to
+  play again and check.
