@@ -19,7 +19,7 @@ pub fn orders(state: &GameState, empire: EmpireId) -> Vec<Command> {
     let mut out = Vec::new();
     let mut rng = state.rng(crate::state::streams::AI, u64::from(empire.0));
     answer_messages(state, empire, &mut rng, &mut out);
-    research(state, empire, &mut rng, &mut out);
+    research(state, empire, true, &mut rng, &mut out);
     planets(state, empire, &mut rng, &mut out);
     border_policies(state, empire, &mut rng, &mut out);
     redesign(state, empire, &mut out);
@@ -44,6 +44,37 @@ pub fn orders(state: &GameState, empire: EmpireId) -> Vec<Command> {
     out.extend(crate::military_ai::land_or_bombard(state, empire));
     foreign_office(state, empire, &mut rng, &mut out);
     senate(state, empire, &mut rng, &mut out);
+    out
+}
+
+/// What a person's own AI player orders when their turn opens
+/// (`0x4ac4b0` runs `0x654780` for the local person). Most of it is
+/// for computer empires only; for a person it is:
+///
+/// * the territory's planet governors (`tAISystem` slot 18 runs every
+///   planet's, for any player type), as for a computer empire;
+/// * the finance adviser ([`crate::finance_ai`]): the budget on turn 1
+///   only (after that it sends the person's own sliders back);
+/// * the research ministry: its sliders on turn 1 only (`0x6585a0`
+///   orders them for a computer empire or on turn 1), the split every
+///   turn;
+/// * the military's build step (`0x6297a0`): ships for every colony
+///   whose ship queue holds fewer than three items, as for a computer
+///   empire (a person's colonies are skipped only when planet `+0x178`
+///   is clear or the queue's `+0x18` is set, neither of which the game
+///   does).
+///
+/// The foreign office, the senate, the military's requests and
+/// deployment, ship orders and scouts, colonisation (off for a person unless the
+/// option at `[0x9d9148] + 0x48` is set) and new designs are for
+/// computer empires only.
+pub fn advisers(state: &GameState, empire: EmpireId) -> Vec<Command> {
+    let mut out = Vec::new();
+    let mut rng = state.rng(crate::state::streams::AI, u64::from(empire.0));
+    research(state, empire, state.turn == 0, &mut rng, &mut out);
+    planets(state, empire, &mut rng, &mut out);
+    out.extend(crate::finance_ai::orders(state, empire, false));
+    ships(state, empire, &mut rng, &mut out);
     out
 }
 
@@ -1202,7 +1233,13 @@ const MAX_ROUNDS: u32 = 10_001;
 /// a project; with no requests there is no goal), the goal's order 19, and
 /// the bands that keep a slider within 10 of a person's own slider order
 /// this turn (a computer empire gives none).
-fn research(state: &GameState, empire: EmpireId, rng: &mut GameRng, out: &mut Vec<Command>) {
+fn research(
+    state: &GameState,
+    empire: EmpireId,
+    sliders: bool,
+    rng: &mut GameRng,
+    out: &mut Vec<Command>,
+) {
     let Some(rules) = state.races.as_ref() else {
         return;
     };
@@ -1230,14 +1267,17 @@ fn research(state: &GameState, empire: EmpireId, rng: &mut GameRng, out: &mut Ve
     };
     s.nudge(rng);
     s.balance();
-    for (f, &v) in r.fields.iter().zip(&s.fields) {
+    // A person's sliders are their own after turn 1 (`0x6585a0`).
+    let fields = if sliders { &s.fields[..] } else { &[] };
+    let schools = if sliders { &s.schools[..] } else { &[] };
+    for (f, &v) in r.fields.iter().zip(fields) {
         out.push(Command::SetFieldSlider {
             field: f.id.clone(),
             slider: v,
             raw: true,
         });
     }
-    for (k, &v) in r.schools.iter().zip(&s.schools) {
+    for (k, &v) in r.schools.iter().zip(schools) {
         out.push(Command::SetSchoolSlider {
             school: k.id.clone(),
             slider: v,
