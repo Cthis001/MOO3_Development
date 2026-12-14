@@ -108,6 +108,7 @@ pub fn host_game(
         start: StartPreference::Either,
         ready: true,
         name: String::new(),
+        banner: Default::default(),
     };
     let mut lobby = Lobby::new(settings, guests + 1);
     lobby.choose(moo3_net::lobby::HOST, "Host", &seat(0))?;
@@ -175,7 +176,11 @@ pub enum LobbyOrder {
     /// saved game starts at once instead.
     Launch,
     /// This machine's player chose race `choice` and named the empire.
-    Race { choice: u8, name: String },
+    Race {
+        choice: u8,
+        name: String,
+        banner: moo3_sim::empire::Banner,
+    },
     /// The host set up the game (START NEW GAME): it starts once every
     /// player has chosen a race. `computers` computer players take the
     /// open seats, the k-th of them on `races[k]` (cycling).
@@ -227,6 +232,7 @@ fn seat(i: usize) -> LobbyChoice {
         start: StartPreference::Either,
         ready: true,
         name: String::new(),
+        banner: Default::default(),
     }
 }
 
@@ -341,8 +347,9 @@ pub fn host_lobby(
                 Ok(LobbyOrder::Race {
                     choice,
                     name: empire,
+                    banner,
                 }) => {
-                    lobby.choose_race(moo3_net::lobby::HOST, choice, &empire);
+                    lobby.choose_race(moo3_net::lobby::HOST, choice, &empire, banner);
                     chosen.insert(moo3_net::lobby::HOST);
                 }
                 Ok(LobbyOrder::Start {
@@ -432,7 +439,7 @@ pub fn host_lobby(
                 match conn.recv() {
                     Ok(Message::Chat { text, .. }) => lines.push(format!("{who}: {text}")),
                     Ok(Message::LobbyChoice(c)) if choosing => {
-                        if lobby.choose_race(*client, c.race, &c.name) {
+                        if lobby.choose_race(*client, c.race, &c.name, c.banner) {
                             chosen.insert(*client);
                             lines.push(format!("{who} chose a race."));
                         }
@@ -502,13 +509,18 @@ pub fn join_lobby(to: String, versions: Versions, name: String) -> LobbyTask {
                         return;
                     }
                 }
-                Ok(LobbyOrder::Race { choice, name }) => {
+                Ok(LobbyOrder::Race {
+                    choice,
+                    name,
+                    banner,
+                }) => {
                     let sent = conn.send(&Message::LobbyChoice(LobbyChoice {
                         seat: None,
                         race: choice,
                         start: StartPreference::Either,
                         ready: true,
                         name,
+                        banner,
                     }));
                     if let Err(e) = sent {
                         let _ = out.send(LobbyEvent::Failed(net(e)));
@@ -865,6 +877,10 @@ mod tests {
         host.order(LobbyOrder::Race {
             choice: 9,
             name: "Ann's Empire".into(),
+            banner: moo3_sim::empire::Banner {
+                flag: Some(30),
+                colour: None,
+            },
         });
         let mut later = settings_of(20);
         later.difficulty = 3;
@@ -879,6 +895,7 @@ mod tests {
         guest.order(LobbyOrder::Race {
             choice: 2,
             name: String::new(),
+            banner: Default::default(),
         });
         let LobbyEvent::Started(me) = wait_for(&host, |e| matches!(e, LobbyEvent::Started(_)))
         else {
@@ -967,10 +984,12 @@ mod tests {
         guest.order(LobbyOrder::Race {
             choice: 2,
             name: String::new(),
+            banner: Default::default(),
         });
         host.order(LobbyOrder::Race {
             choice: 1,
             name: String::new(),
+            banner: Default::default(),
         });
         host.order(LobbyOrder::Start {
             settings: settings_of(20),

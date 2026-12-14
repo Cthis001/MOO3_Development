@@ -190,6 +190,7 @@ fn a_lobby_starts_the_same_game_everywhere() {
                 start: StartPreference::Inner,
                 ready: true,
                 name: String::new(),
+                banner: Default::default(),
             }))
             .unwrap();
             loop {
@@ -224,6 +225,7 @@ fn a_lobby_starts_the_same_game_everywhere() {
                 start: StartPreference::Either,
                 ready: true,
                 name: String::new(),
+                banner: Default::default(),
             },
         )
         .unwrap();

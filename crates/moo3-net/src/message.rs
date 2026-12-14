@@ -399,12 +399,14 @@ mod tests {
                         race: 4,
                         start: moo3_sim::StartPreference::Inner,
                         ready: true,
+                        banner: Default::default(),
                     },
                     crate::lobby::Slot {
                         seat: crate::lobby::Seat::Ai,
                         race: 1,
                         start: moo3_sim::StartPreference::Either,
                         ready: false,
+                        banner: Default::default(),
                     },
                 ],
             }),
@@ -414,6 +416,7 @@ mod tests {
                 start: moo3_sim::StartPreference::Outer,
                 ready: true,
                 name: "Testers".into(),
+                banner: Default::default(),
             }),
             Message::ChooseRace,
             Message::StartGame(crate::lobby::StartGame {
