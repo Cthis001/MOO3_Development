@@ -212,6 +212,7 @@ impl<'a> Valuer<'a> {
         let people = if lives {
             let mut mods = info.modifiers(effects);
             mods.0.extend(planet.event_effects.iter().copied());
+            mods.0.extend(crate::specials::planet_effects(planet));
             let cap = info
                 .region_limits(tables, planet, &mods)
                 .into_iter()

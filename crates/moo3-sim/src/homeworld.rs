@@ -580,6 +580,7 @@ pub(crate) fn grow(
         };
         let mut mods = info.modifiers(effects);
         mods.0.extend_from_slice(&planet.event_effects);
+        mods.0.extend(crate::specials::planet_effects(planet));
         for &id in &planet.buildings {
             mods.0
                 .extend_from_slice(crate::planet_buildings::values(&rules.research, id));
@@ -827,6 +828,7 @@ fn planet_modifiers(
 ) -> Modifiers {
     let mut mods = info.modifiers(effects);
     mods.0.extend_from_slice(&planet.event_effects);
+    mods.0.extend(crate::specials::planet_effects(planet));
     // The planet's buildings are on its own list (planet slot 48).
     for &id in &planet.buildings {
         mods.0
@@ -1022,6 +1024,7 @@ pub fn moon_effects(
     pushed: &[Entry],
 ) -> Vec<Entry> {
     let mut own = Modifiers(planet.event_effects.clone());
+    own.0.extend(crate::specials::planet_effects(planet));
     for &id in &planet.buildings {
         own.0
             .extend_from_slice(crate::planet_buildings::values(&rules.research, id));

@@ -5,9 +5,10 @@ rest: the specials galaxy creation scatters over the planets, from
 `Specials.txt`. Galaxy-wide specials (black holes, neutron stars,
 wormholes, nebulae) are in [galaxy-generation.md](galaxy-generation.md).
 
-This note covers how they are read and placed. What each one does to its
-planet, how they are discovered, and the Antaran X and Guardian specials
-are still to come.
+This note covers how they are read, placed, and how their effects reach
+the planet. How they are discovered, how terraforming and military
+action remove them, and the Antaran X and Guardian specials are still to
+come.
 
 ## Reading the tables (`0x6c7060`)
 
@@ -111,6 +112,39 @@ with (so `0.10` counts two), each end is multiplied by that in fixed point
 and truncated, and the roll is `[low, high)` divided by the scale. With
 no random generator a range is dropped.
 
+## What they do each turn
+
+Each system's slot 67 (`0x6d7b20`, after its nebula's modifiers and its
+task forces) runs planet slot `0x5cc` (`0x699f10`) on every planet:
+
+1. Each of the planet's own specials, slot 9 (`0x6c4d30`): its `Effect`
+   list goes on the planet's own list (`+0x50`), unless it reaches the
+   empire (`Outreach` 3), when it goes on the owner's.
+2. Each region's slot 87 (`0x6bff60`) rebuilds the region's list
+   (`+0x70`), starting with its two specials' slot 8 (`0x6c4b10`): one
+   that reaches the planet (`Outreach` 1) puts its effects on the
+   planet's list, one that reaches the empire on the owner's (when the
+   region's slot 33 says so), and any other (Region, System) on the
+   region's own list.
+
+Being found does not matter: a special works from the start. Every
+planet lookup reads the planet's list and every region lookup the
+region's and then the planet's, so the effects reach whatever reads those
+tags there: mining, farming, manufacturing, research, recreation,
+spaceport and military efficiency, farming capacity, population growth
+and size, terraforming costs and the rest. No shipped row reaches the
+empire.
+
+Some tags have no reader on those lists:
+
+* `AddReseE` (random research, ruins) is read only from the empire's
+  own list (empire slot 77, `0x673a20`, and slot 208), so a special's
+  research never arrives. Its `DiscoverEffect` is another matter (part 3).
+* `TFormVal` (ancient battle damage) is read by nothing.
+* `Fortify` (caverns) is a ground combat value, and `mMaintAU` a
+  maintenance cost the port does not compute yet; `AddReseP` (a cache)
+  is read at `0x64ff56` and `0x66ebc5`, not traced or ported yet.
+
 ## In the port
 
 * `moo3_data::rules::specials::planet` reads the tables (`GameRules`
@@ -121,3 +155,7 @@ no random generator a range is dropped.
   them right after the homeworlds on their own random stream.
 * `Region::specials` and `Planet::specials` keep them, and the save
   import brings in every special a save holds.
+* `specials::planet_effects` (slot `0x5cc`) joins the planet's
+  modifiers wherever the planet's events do, and
+  `specials::region_effects` starts each region's list
+  (`planet_buildings::region_modifiers`).
