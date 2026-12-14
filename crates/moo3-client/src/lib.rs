@@ -19,6 +19,7 @@ pub mod menu;
 pub mod mixer;
 pub mod movie;
 pub mod net;
+pub mod new_game;
 pub mod options;
 pub mod orders;
 pub mod saves;

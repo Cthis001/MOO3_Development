@@ -32,7 +32,9 @@ pub use session::{Liveness, Person, Roster, DROP_AFTER, HEARTBEAT_EVERY};
 pub use turn::{client_turn, client_turn_played, host_turn, host_turn_played, Played, TurnError};
 
 /// Wire format version; both ends must match.
-pub const PROTOCOL: u16 = 1;
+/// Wire format version; both ends must match. 2 added the events,
+/// victories and combat timer to the game settings.
+pub const PROTOCOL: u16 = 2;
 
 /// The original game's port, so existing firewall rules keep working.
 pub const DEFAULT_PORT: u16 = 25711;

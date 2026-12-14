@@ -29,6 +29,11 @@ and plays the turns again.
   state every so many turns can be added, with the replay kept to check it.
 * A save from before a change to the simulation's rules does not load. The
   game is not released yet, so no save has to last across versions.
+* The file has a version number. Version 2 (plan 6.8) added the random
+  events, the victories and the combat timer to the game's settings;
+  version 1 files still load, with those at the settings every earlier
+  game was played with (normal events, every victory, five-minute
+  combats). The network protocol went to 2 with it.
 
 ## Where
 

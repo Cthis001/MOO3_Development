@@ -25,8 +25,35 @@ pub struct Settings {
     pub lanes: Option<String>,
     /// Star count, if not the shape's own.
     pub stars: Option<u32>,
-    /// 0 (easiest) to 4.
+    /// 0 (easy) to 3 (impossible), the original's `0x9c7100`.
     pub difficulty: u8,
+    /// How often random events come: 0 (rare) to 2 (frequent).
+    pub events: u8,
+    /// Which wins end the game: conquest, the Antaran X's, the senate.
+    pub victories: [bool; 3],
+    /// The space combat timer in minutes; `None` for no limit.
+    pub combat_timer: Option<u32>,
+}
+
+impl Settings {
+    /// The rest of the settings as the port has always played them:
+    /// normal events, every victory, five-minute combats.
+    pub const EVENTS: u8 = 1;
+    pub const VICTORIES: [bool; 3] = [true; 3];
+    pub const COMBAT_TIMER: Option<u32> = Some(5);
+
+    /// A galaxy with every other setting at its default.
+    pub fn new(galaxy: &str, stars: Option<u32>, difficulty: u8) -> Settings {
+        Settings {
+            galaxy: galaxy.to_owned(),
+            lanes: None,
+            stars,
+            difficulty,
+            events: Self::EVENTS,
+            victories: Self::VICTORIES,
+            combat_timer: Self::COMBAT_TIMER,
+        }
+    }
 }
 
 /// Who sits in a seat.
@@ -289,19 +316,43 @@ pub(crate) fn put_settings(w: &mut Writer, s: &Settings) {
         None => w.u8(0),
     }
     w.u8(s.difficulty);
+    w.u8(s.events);
+    for v in s.victories {
+        w.u8(u8::from(v));
+    }
+    match s.combat_timer {
+        Some(n) => {
+            w.u8(1);
+            w.u32(n);
+        }
+        None => w.u8(0),
+    }
 }
 
 pub(crate) fn get_settings(r: &mut Reader) -> Result<Settings, WireError> {
-    Ok(Settings {
-        galaxy: r.string()?,
-        lanes: if get_flag(r)? {
-            Some(r.string()?)
-        } else {
-            None
-        },
-        stars: if get_flag(r)? { Some(r.u32()?) } else { None },
-        difficulty: r.u8()?,
-    })
+    get_settings_of(r, true)
+}
+
+/// Settings as written with the events, victories and combat timer
+/// (`rest`), or as the first saves wrote them, without.
+fn get_settings_of(r: &mut Reader, rest: bool) -> Result<Settings, WireError> {
+    let galaxy = r.string()?;
+    let lanes = if get_flag(r)? {
+        Some(r.string()?)
+    } else {
+        None
+    };
+    let stars = if get_flag(r)? { Some(r.u32()?) } else { None };
+    let mut s = Settings::new(&galaxy, stars, r.u8()?);
+    s.lanes = lanes;
+    if rest {
+        s.events = r.u8()?;
+        for v in &mut s.victories {
+            *v = get_flag(r)?;
+        }
+        s.combat_timer = if get_flag(r)? { Some(r.u32()?) } else { None };
+    }
+    Ok(s)
 }
 
 pub(crate) fn put_state(w: &mut Writer, s: &LobbyState) {
@@ -390,7 +441,13 @@ pub(crate) fn put_start_game(w: &mut Writer, s: &StartGame) {
 }
 
 pub(crate) fn get_start_game(r: &mut Reader) -> Result<StartGame, WireError> {
-    let settings = get_settings(r)?;
+    get_start_game_of(r, true)
+}
+
+/// A game start, its settings with or without their rest (see
+/// [`get_settings_of`]).
+pub(crate) fn get_start_game_of(r: &mut Reader, rest: bool) -> Result<StartGame, WireError> {
+    let settings = get_settings_of(r, rest)?;
     let seed = r.u64()?;
     let n = r.count(4 + 3)?;
     let mut empires = Vec::with_capacity(n);
@@ -429,6 +486,9 @@ mod tests {
             lanes: None,
             stars: Some(40),
             difficulty: 2,
+            events: Settings::EVENTS,
+            victories: Settings::VICTORIES,
+            combat_timer: Settings::COMBAT_TIMER,
         }
     }
 

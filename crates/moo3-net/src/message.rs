@@ -379,6 +379,9 @@ mod tests {
                     lanes: Some("L".into()),
                     stars: None,
                     difficulty: 1,
+                    events: crate::Settings::EVENTS,
+                    victories: crate::Settings::VICTORIES,
+                    combat_timer: crate::Settings::COMBAT_TIMER,
                 },
                 slots: vec![
                     crate::lobby::Slot {
@@ -410,6 +413,9 @@ mod tests {
                     lanes: None,
                     stars: Some(30),
                     difficulty: 4,
+                    events: crate::Settings::EVENTS,
+                    victories: crate::Settings::VICTORIES,
+                    combat_timer: crate::Settings::COMBAT_TIMER,
                 },
                 seed: 77,
                 empires: vec![moo3_sim::EmpireSetup {

@@ -588,12 +588,61 @@ by the flag at `[0x9d8d94]+0x58` `+0x12d0`) is built by `0x4276d0`:
   (`PFlagLst`, `pflag_%02d_cr`, as many as `[0x9d8d94]+0xdc`), and MAIN
   MENU, CUSTOMIZE (the race picks screen, `0x426da0`) and CHOOSE RACE.
 
-The port offers every race as a race choice: a choice below 8 is the
+CHOOSE RACE goes on to START NEW GAME (below). The port offers every
+race as a race choice: a choice below 8 is the
 first race of species group `choice` (as before), and each further 8 the
 group's next race (`moo3_sim::empire::race_choice`), so earlier games
 and saves keep their races. The screen is `moo3_client::choose_race`.
 The flags, colours and CUSTOMIZE are not in the port yet: an empire's
 flag is its slot's.
+
+## Start new game
+
+`NewGame` (`NewGameOptions.dat`) is built by `0x454710` over
+`pic_newgamebkgd`. Rects are found by two four-character halves
+(`'ngoR'` and `'DDGa'` make `ngoRDDGa`), so the names are not strings in
+`moo3.exe`. What it sets lives in three arrays, filled by `0x453a20` from
+the game's settings and then from `quickgame.dat` (the last game's), and
+written back by `0x4538b0`:
+
+* Four counters at `0x9584b4` (spinner `ngoRSpin`, arrows `_btleft` and
+  `_btright`, value `ngoRTxSp`; `0x453e60` steps and clamps them between
+  `0x453c40` and `0x453c70`): computer players (`ngoRSpCP`, 1 to 16,
+  `0x9c712c`, 8 when nothing was saved), minutes per game turn
+  (`ngoRSpGT`, 1 to 20, `0x9c7124`), combats allowed per turn
+  (`ngoRSpCA`, 0 to 10, `0x97a038`, 5) and minutes per space combat
+  (`ngoRSpCT`, 1 to 10, `0x97a030` in seconds, 5).
+* Five lists at `0x9584c4` (`DDMENUTX`, items from the string lists named
+  at `0x8f9abc`, counts at `0x8f9ab4`; `0x453cb0` fills them,
+  `0x454050` keeps the pick): random events (`ngoRDDEG`, `NGREF`, 3,
+  `0x9c711b`, Normal), difficulty (`ngoRDDDi`, `NGDIF`, 4, `0x9c7100`,
+  Easy), galaxy (`ngoRDDGa`, `NGSIZ`, 7), star lanes (`ngoRDDSL`,
+  `NGSTL`, 7) and specials (`ngoRDDSp`, `NGSPE`, 3, `0x9c7119`, Fewer).
+  The galaxy and lanes are kept as the rules' keys: `0x9c7108` and
+  `0x9c710c` spell `NGDD01b` and the letter `A` plus the pick (the
+  galaxy shape), `0x9c7110` and `0x9c7114` `NGDD03b` and a letter (the
+  lanes, which the rules list as `H` to `N`).
+* Six flags at `0x9584d8` (check boxes `SMVALBTN` with `but_checkbox`:
+  off, on, then greyed; `0x454140`): no space combat limit (`0x97a030` of
+  -1), no game turn limit (`ngoRChUG`, `0x9c7128`), unlimited combats
+  (`ngoRChUC`, `0x97a038` of -1), the senate win (`ngoRChVO`,
+  `0x9c7120`), unused (the sole superpower line, `ngoRChVS`, has no box:
+  conquest always wins) and the five X's win (`ngoRChVX`, `0x9c7122`).
+* The race panel (`ngoRRace`): the portrait (`ngoRRaPi`), the
+  description (`ngoRRPDe`), "Chosen Race: %value%" (`ngoRChoR`) and CHANGE
+  RACE (`ngoRBChR`, `0x4544f0`, back to CHOOSE PLAYER RACE).
+* BACK TO MAIN MENU (`ngoRBMMu`, `0x454290`) and START GAME (`ngoRBStG`,
+  `0x454450`: in a single-player game `0x454c40` writes `quickgame.dat`,
+  then `0x4542f0` starts). In single player `AutoRunR` (with the text box
+  `NumTrnsT`) runs that many turns by themselves; in a network game it is
+  hidden.
+
+The settings are reset by `0x4c2a70` (difficulty 0, 8 computer players,
+events 1, both victory flags on). The screen is `moo3_client::new_game`;
+the port draws the check boxes (`View.checks`) and names the counters'
+texts by the spinner above them (`ngoRSpCP//ngoRTxSp@4,0`: a text key can
+now name any rect above it with `//`). A list's box steps to its next item
+on a click and back on a right click, where the original opens a menu.
 
 ## Not done
 
