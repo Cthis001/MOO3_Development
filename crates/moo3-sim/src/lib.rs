@@ -52,6 +52,7 @@ pub mod population;
 pub mod projects;
 pub mod reports;
 pub mod research;
+pub mod research_requests;
 pub mod senate;
 pub mod senate_ai;
 pub mod settling;

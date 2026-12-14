@@ -189,6 +189,10 @@ pub struct Empire {
     /// since their last punishment (11 at the start, one more every turn);
     /// for others how often they were punished, at most 4.
     pub smackdowns: i64,
+    /// What the last turn's space battles asked of its research ministry
+    /// (`tAIEmpire` `+0x40`, handed to research by `0x620180`), read and
+    /// cleared on the ministry's next turn.
+    pub research_requests: Vec<crate::research_requests::ResearchRequest>,
     /// The budget tab's four spending sliders (empire `+0xe0 + 4n`, order
     /// 60), in thousandths of what the empire can spend: [`GRANTS`],
     /// [`MILITARY_GRANTS`], [`ADDITIONAL_RESEARCH`] and [`UNREST`]. They
@@ -388,6 +392,7 @@ impl Empire {
             fight: None,
             smackdown: None,
             smackdowns: 0,
+            research_requests: Vec::new(),
             budget_shares: START_SHARES,
             budget_items: [0; BUDGET_ITEMS],
             maintenance: 0,
@@ -458,6 +463,12 @@ impl StableHash for Empire {
         if self.smackdowns != 0 {
             h.u8(0x73);
             h.i64(self.smackdowns);
+        }
+        // Only requests are hashed, so games without battles hash as before.
+        for r in &self.research_requests {
+            h.u8(0x52);
+            h.bytes(&r.tag.0);
+            h.i64(r.weight);
         }
         for s in self.budget_shares {
             h.u32(u32::from(s));
