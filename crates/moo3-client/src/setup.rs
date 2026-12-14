@@ -156,8 +156,16 @@ pub struct Listed {
 /// What the screen asks the window to do.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Action {
-    /// Host a game named `game` as `name`.
-    Create { name: String, game: String },
+    /// Host a game named `game` as `name`; with `resume`, the saved game
+    /// of that name goes on.
+    Create {
+        name: String,
+        game: String,
+        resume: Option<String>,
+    },
+    /// List the saved games (RESUME GAME): the window fills
+    /// [`Setup::saves`].
+    ListSaves,
     /// Start the hosted game with whoever has joined.
     Launch,
     /// Join the game at `address` as `name`.
@@ -186,6 +194,10 @@ pub struct Setup {
     /// Games found on the network, and the one picked.
     pub games: Vec<Listed>,
     pub picked: Option<usize>,
+    /// Saved games (name and turns played), listed in place of the games
+    /// found while `Some`, and the one picked to resume.
+    pub saves: Option<Vec<(String, u32)>>,
+    pub resume: Option<String>,
     /// A game is being hosted or joined: the buttons that start one are
     /// off, and LAUNCH is on for the host.
     pub hosting: bool,
@@ -214,6 +226,8 @@ impl Setup {
             lines: Vec::new(),
             games: Vec::new(),
             picked: None,
+            saves: None,
+            resume: None,
             hosting: false,
             joining: false,
         }
@@ -343,7 +357,11 @@ impl Setup {
             self.say("Type a player name and a game name first.");
             return None;
         }
-        Some(Action::Create { name, game })
+        Some(Action::Create {
+            name,
+            game,
+            resume: self.resume.clone(),
+        })
     }
 
     /// A click on the rect `name` of the screen (`panel` set when it is in
@@ -375,10 +393,14 @@ impl Setup {
                 self.focus = Some(Field::PlayerName);
                 None
             }
-            (None, "resumeR") => {
-                self.say("Resuming a saved game comes with saving and loading.");
+            (None, "resumeR") if self.hosting || self.joining => None,
+            (None, "resumeR") if self.saves.is_some() => {
+                self.saves = None;
+                self.resume = None;
+                self.say("A new game, then.");
                 None
             }
+            (None, "resumeR") => Some(Action::ListSaves),
             (None, "ChatMsgR") => {
                 self.focus = Some(Field::Chat);
                 None
@@ -418,8 +440,31 @@ impl Setup {
         self.focus = Some(field);
     }
 
-    /// A click on row `i` of the games found.
+    /// The saved games to choose from (RESUME GAME).
+    pub fn show_saves(&mut self, saves: Vec<(String, u32)>) {
+        if saves.is_empty() {
+            self.say("There are no saved games.");
+            return;
+        }
+        self.say("Pick a saved game, then CREATE GAME to host it.");
+        self.saves = Some(saves);
+        self.resume = None;
+    }
+
+    /// A click on row `i` of the games found (or of the saved games).
     pub fn pick_game(&mut self, i: usize) {
+        if let Some(saves) = &self.saves {
+            if let Some((name, _)) = saves.get(i) {
+                let name = name.clone();
+                self.say(format!(
+                    "{name} goes on with as many players as it had. CREATE GAME to host it."
+                ));
+                self.resume = Some(name);
+                self.panel = Panel::Create;
+                self.focus = Some(Field::PlayerName);
+            }
+            return;
+        }
         if i < self.games.len() {
             self.picked = Some(i);
             self.connect = Connect::Lan;
@@ -459,7 +504,26 @@ impl Setup {
                 .collect(),
             clicks: Vec::new(),
         }];
-        if self.connect == Connect::Lan {
+        if let Some(saves) = &self.saves {
+            tables.push(Table {
+                rect: GAMES,
+                columns: vec![0, 700],
+                headings: vec!["SAVED GAME".into(), "TURN".into()],
+                rows: saves
+                    .iter()
+                    .map(|(name, turns)| {
+                        let mark = if self.resume.as_ref() == Some(name) {
+                            "> "
+                        } else {
+                            ""
+                        };
+                        // Turns are shown from 1, as the game counts them.
+                        vec![format!("{mark}{name}"), (turns + 1).to_string()]
+                    })
+                    .collect(),
+                clicks: Vec::new(),
+            });
+        } else if self.connect == Connect::Lan {
             tables.push(Table {
                 rect: GAMES,
                 columns: vec![0, 700],
@@ -604,7 +668,8 @@ mod tests {
             s.click("createR", "CREATE", Some(Panel::Create)),
             Some(Action::Create {
                 name: "Ann".into(),
-                game: "Ann's game".into()
+                game: "Ann's game".into(),
+                resume: None,
             })
         );
         s.hosting = true;
@@ -618,6 +683,39 @@ mod tests {
             s.click("closeR", "CANCEL", Some(Panel::Create)),
             Some(Action::Back)
         );
+    }
+
+    #[test]
+    fn resume_game_lists_the_saves_and_hosts_one() {
+        let mut s = Setup::new("Ann");
+        assert_eq!(
+            s.click("resumeR", "RESUME GAME", None),
+            Some(Action::ListSaves)
+        );
+        s.show_saves(Vec::new());
+        assert!(s.saves.is_none());
+        assert_eq!(s.lines.last().unwrap(), "There are no saved games.");
+        s.show_saves(vec![("Ours".into(), 4), ("Old".into(), 0)]);
+        let c = s.content();
+        let games = c.tables.iter().find(|t| t.rect == GAMES).unwrap();
+        assert_eq!(games.rows[0], ["Ours", "5"]);
+        s.pick_game(0);
+        assert_eq!(s.resume.as_deref(), Some("Ours"));
+        assert_eq!(s.panel, Panel::Create);
+        let c = s.content();
+        let games = c.tables.iter().find(|t| t.rect == GAMES).unwrap();
+        assert_eq!(games.rows[0][0], "> Ours");
+        assert_eq!(
+            s.click("createR", "CREATE", Some(Panel::Create)),
+            Some(Action::Create {
+                name: "Ann".into(),
+                game: "Ann's game".into(),
+                resume: Some("Ours".into()),
+            })
+        );
+        // A second click goes back to a new game.
+        assert_eq!(s.click("resumeR", "RESUME GAME", None), None);
+        assert!(s.saves.is_none() && s.resume.is_none());
     }
 
     #[test]

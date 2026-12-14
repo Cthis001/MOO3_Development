@@ -511,7 +511,9 @@ The panel's title is drawn above it, level with CONNECTION. The chat box
 (`ChatRect`, a typed line in `ChatMsgR` and `SEND MESSAGE`) shows the
 lobby's status and chat lines. AVAILABLE GAMES (`GamesRct`) lists LAN
 games found by REFRESH SERVERS or by picking LAN; a click picks one to
-join. RESUME GAME waits for save and load (phase 7). The screen's state
+join. RESUME GAME lists the saved games in the same box instead (a
+second click goes back); one picked, CREATE GAME hosts it, and LAUNCH
+waits until as many players as the save had have joined. The screen's state
 and its clicks and keys are `moo3_client::setup`. The lobby runs on its
 own thread (`moo3_client::net::host_lobby`, `join_lobby`): players are
 seated as they come, chat lines are passed to everyone, and LAUNCH starts

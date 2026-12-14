@@ -47,6 +47,13 @@ impl Session {
         report
     }
 
+    /// A turn played over the network: keep its orders in the record.
+    pub fn recorded(&mut self, orders: &[CommandBuffer], report: &TurnReport) {
+        if let Some(r) = &mut self.record {
+            r.record(orders, report.hash.full);
+        }
+    }
+
     /// The player's orders for this turn as they go over the network,
     /// emptying the queue; `None` when watching.
     pub fn take_orders(&mut self) -> Option<CommandBuffer> {

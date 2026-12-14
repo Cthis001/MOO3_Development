@@ -71,6 +71,14 @@ pub struct Seat {
     pub empire: u8,
 }
 
+/// A turn played over the network: its report and everyone's orders, as
+/// a save records them.
+#[derive(Debug, Clone)]
+pub struct Played {
+    pub report: TurnReport,
+    pub orders: Vec<CommandBuffer>,
+}
+
 /// The host's side of a turn. `mine` is the host's own orders (empire
 /// `my_empire`), if it plays one. Returns the turn's report.
 pub fn host_turn(
@@ -79,6 +87,16 @@ pub fn host_turn(
     mine: Option<CommandBuffer>,
     seats: &mut [Seat],
 ) -> Result<TurnReport, TurnError> {
+    host_turn_played(state, my_empire, mine, seats).map(|p| p.report)
+}
+
+/// [`host_turn`], keeping the turn's orders too.
+pub fn host_turn_played(
+    state: &mut GameState,
+    my_empire: Option<u8>,
+    mine: Option<CommandBuffer>,
+    seats: &mut [Seat],
+) -> Result<Played, TurnError> {
     let turn = state.turn;
     let mut commits: BTreeMap<u8, Digest> = BTreeMap::new();
     let mut revealed: BTreeMap<u8, (CommandBuffer, Digest)> = BTreeMap::new();
@@ -144,7 +162,10 @@ pub fn host_turn(
             for s in seats.iter_mut() {
                 s.conn.send(&Message::TurnOk { turn: report.turn })?;
             }
-            Ok(report)
+            Ok(Played {
+                report,
+                orders: buffers,
+            })
         }
         Some((empire, divergence)) => {
             for s in seats.iter_mut() {
@@ -166,6 +187,16 @@ pub fn client_turn(
     empire: u8,
     mine: CommandBuffer,
 ) -> Result<TurnReport, TurnError> {
+    client_turn_played(state, conn, empire, mine).map(|p| p.report)
+}
+
+/// [`client_turn`], keeping the turn's orders too.
+pub fn client_turn_played(
+    state: &mut GameState,
+    conn: &mut Connection,
+    empire: u8,
+    mine: CommandBuffer,
+) -> Result<Played, TurnError> {
     let turn = state.turn;
     let salt = new_salt();
     conn.send(&Message::Commit {
@@ -213,7 +244,10 @@ pub fn client_turn(
         hash: report.hash.clone(),
     })?;
     match conn.recv()? {
-        Message::TurnOk { turn: t } if t == report.turn => Ok(report),
+        Message::TurnOk { turn: t } if t == report.turn => Ok(Played {
+            report,
+            orders: buffers,
+        }),
         Message::Desync { .. } => Err(TurnError::HostSaysDesync),
         other => Err(unexpected(other)),
     }

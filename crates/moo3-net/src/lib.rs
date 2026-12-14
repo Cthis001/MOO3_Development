@@ -29,7 +29,7 @@ pub use message::{Digest, Message, Recipients};
 pub use relay::{Relay, RelayRoom, RELAY_PORT};
 pub use save::{LoadError, SaveGame, SavedTurn};
 pub use session::{Liveness, Person, Roster, DROP_AFTER, HEARTBEAT_EVERY};
-pub use turn::{client_turn, host_turn, TurnError};
+pub use turn::{client_turn, client_turn_played, host_turn, host_turn_played, Played, TurnError};
 
 /// Wire format version; both ends must match.
 pub const PROTOCOL: u16 = 1;

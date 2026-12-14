@@ -7,8 +7,8 @@
 //! screens come later.
 
 use moo3_net::{
-    client_turn, host_turn, Connection, Host, Lobby, LobbyChoice, Message, NetError, Settings,
-    StartGame, Versions,
+    client_turn_played, host_turn_played, Connection, Host, Lobby, LobbyChoice, Message, NetError,
+    SaveGame, SavedTurn, Settings, StartGame, Versions,
 };
 use moo3_sim::{CommandBuffer, GameState, StartPreference, TurnReport};
 use std::sync::mpsc::{channel, Receiver, Sender, TryRecvError};
@@ -27,6 +27,9 @@ pub enum Role {
 /// connections.
 pub struct Joined {
     pub start: StartGame,
+    /// The turns already played, when a saved game is resumed: every
+    /// machine plays them again from the start.
+    pub turns: Vec<SavedTurn>,
     pub empire: u8,
     pub role: Role,
 }
@@ -71,6 +74,7 @@ pub fn host_game(
     Ok(Joined {
         empire: empire_of(&start, moo3_net::lobby::HOST)?,
         start,
+        turns: Vec::new(),
         role: Role::Host(seats),
     })
 }
@@ -85,6 +89,7 @@ pub fn join_game(mut conn: Connection, versions: &Versions, name: &str) -> Resul
                 return Ok(Joined {
                     empire: empire_of(&start, client)?,
                     start,
+                    turns: Vec::new(),
                     role: Role::Guest(conn),
                 })
             }
@@ -157,7 +162,10 @@ fn seat(i: usize) -> LobbyChoice {
 /// Host a game on `listener`: players are seated as they come (up to the
 /// game's eight empires), chat lines are passed on to everyone, and
 /// [`LobbyOrder::Launch`] starts the game. `info`, when given, is kept
-/// up to date for a LAN beacon to answer with.
+/// up to date for a LAN beacon to answer with. With `resume`, the saved
+/// game goes on instead: it needs as many players as it had, who take
+/// its people's empires in the order they came (the host first), and
+/// every machine is sent the save to play again.
 pub fn host_lobby(
     listener: std::net::TcpListener,
     versions: Versions,
@@ -165,6 +173,7 @@ pub fn host_lobby(
     seed: u64,
     name: String,
     info: Option<std::sync::Arc<std::sync::Mutex<moo3_net::GameInfo>>>,
+    resume: Option<SaveGame>,
 ) -> LobbyTask {
     let (orders, inbox) = channel();
     let (outbox, events) = channel();
@@ -177,7 +186,9 @@ pub fn host_lobby(
             return fail(e.to_string());
         }
         let mut host = Host::unlistening(versions);
-        let seats = moo3_sim::empire::MAX_EMPIRES - 1;
+        let seats = resume
+            .as_ref()
+            .map_or(moo3_sim::empire::MAX_EMPIRES - 1, |r| r.start.people.len());
         let mut lobby = Lobby::new(settings, seats);
         if let Err(e) = lobby.choose(moo3_net::lobby::HOST, &name, &seat(0)) {
             return fail(e);
@@ -197,6 +208,45 @@ pub fn host_lobby(
                 Ok(LobbyOrder::Launch) if guests.is_empty() => {
                     lines.push("Nobody has joined yet.".to_owned());
                 }
+                Ok(LobbyOrder::Launch)
+                    if resume
+                        .as_ref()
+                        .is_some_and(|r| r.start.people.len() != guests.len() + 1) =>
+                {
+                    let wanted = resume.as_ref().map_or(0, |r| r.start.people.len());
+                    lines.push(format!(
+                        "The saved game had {wanted} players: waiting for {} more.",
+                        wanted - guests.len() - 1
+                    ));
+                }
+                Ok(LobbyOrder::Launch) if resume.is_some() => {
+                    let clients: Vec<u8> = std::iter::once(moo3_net::lobby::HOST)
+                        .chain(guests.iter().map(|g| g.1))
+                        .collect();
+                    let save = resume.as_ref().map(|r| reseat(r, &clients));
+                    let started = save.ok_or_else(String::new).and_then(|save| {
+                        let mut seats = Vec::new();
+                        for (mut conn, client, _) in guests.drain(..) {
+                            conn.send(&Message::Resync(Box::new(save.clone())))
+                                .map_err(net)?;
+                            seats.push(moo3_net::turn::Seat {
+                                conn,
+                                empire: empire_of(&save.start, client)?,
+                            });
+                        }
+                        Ok(Joined {
+                            empire: empire_of(&save.start, moo3_net::lobby::HOST)?,
+                            start: save.start,
+                            turns: save.turns,
+                            role: Role::Host(seats),
+                        })
+                    });
+                    let _ = out.send(match started {
+                        Ok(j) => LobbyEvent::Started(j),
+                        Err(e) => LobbyEvent::Failed(e),
+                    });
+                    return;
+                }
                 Ok(LobbyOrder::Launch) => {
                     let started = lobby
                         .start(seed, |c| format!("client {c}"))
@@ -212,6 +262,7 @@ pub fn host_lobby(
                             Ok(Joined {
                                 empire: empire_of(&start, moo3_net::lobby::HOST)?,
                                 start,
+                                turns: Vec::new(),
                                 role: Role::Host(seats),
                             })
                         });
@@ -342,6 +393,16 @@ pub fn join_lobby(to: String, versions: Versions, name: String) -> LobbyTask {
                     Ok(empire) => LobbyEvent::Started(Joined {
                         empire,
                         start,
+                        turns: Vec::new(),
+                        role: Role::Guest(conn),
+                    }),
+                    Err(e) => LobbyEvent::Failed(e),
+                },
+                Ok(Message::Resync(save)) => match empire_of(&save.start, client) {
+                    Ok(empire) => LobbyEvent::Started(Joined {
+                        empire,
+                        start: save.start,
+                        turns: save.turns,
                         role: Role::Guest(conn),
                     }),
                     Err(e) => LobbyEvent::Failed(e),
@@ -363,6 +424,17 @@ pub fn join_lobby(to: String, versions: Versions, name: String) -> LobbyTask {
     LobbyTask { orders, events }
 }
 
+/// A saved game's start with its people's empires given to `clients`, in
+/// order: the save's first person's empire to the first client, and so
+/// on.
+fn reseat(save: &SaveGame, clients: &[u8]) -> SaveGame {
+    let mut save = save.clone();
+    for (p, &c) in save.start.people.iter_mut().zip(clients) {
+        p.0 = c;
+    }
+    save
+}
+
 /// The empire a client plays in the start message.
 fn empire_of(start: &StartGame, client: u8) -> Result<u8, String> {
     start
@@ -378,7 +450,7 @@ fn empire_of(start: &StartGame, client: u8) -> Result<u8, String> {
 type Job = (GameState, CommandBuffer);
 /// What it gives back: the state after the turn and its report, or why
 /// the turn failed.
-pub type Turned = Result<(GameState, TurnReport), String>;
+pub type Turned = Result<(GameState, TurnReport, Vec<CommandBuffer>), String>;
 
 /// The turns of a networked game, run on their own thread.
 pub struct NetTurns {
@@ -397,12 +469,18 @@ impl NetTurns {
             let mut role = role;
             for (mut state, mine) in inbox {
                 let result = match &mut role {
-                    Role::Host(seats) => host_turn(&mut state, Some(empire), Some(mine), seats),
-                    Role::Guest(conn) => client_turn(&mut state, conn, empire, mine),
+                    Role::Host(seats) => {
+                        host_turn_played(&mut state, Some(empire), Some(mine), seats)
+                    }
+                    Role::Guest(conn) => client_turn_played(&mut state, conn, empire, mine),
                 };
                 let failed = result.is_err();
                 if outbox
-                    .send(result.map(|r| (state, r)).map_err(|e| e.to_string()))
+                    .send(
+                        result
+                            .map(|p| (state, p.report, p.orders))
+                            .map_err(|e| e.to_string()),
+                    )
                     .is_err()
                     || failed
                 {
@@ -509,7 +587,7 @@ mod tests {
             stars: Some(20),
             difficulty: 2,
         };
-        let host = host_lobby(listener, versions(), settings, 5, "Ann".into(), None);
+        let host = host_lobby(listener, versions(), settings, 5, "Ann".into(), None, None);
         host.order(LobbyOrder::Launch);
         wait_for(&host, |e| line(e) == Some("Nobody has joined yet."));
         let guest = join_lobby(addr, versions(), "Bo".into());
@@ -575,6 +653,7 @@ mod tests {
         // The New Orions are empire 0: the host plays 1, the guest 2.
         assert_eq!((me.empire, them.empire), (1, 2));
         let mut states = [build(&me.start), build(&them.start)];
+        let mut record = SaveGame::new([0; 32], [0; 32], me.start.clone());
         let mut turns = [
             NetTurns::spawn(me.role, me.empire),
             NetTurns::spawn(them.role, them.empire),
@@ -589,14 +668,98 @@ mod tests {
                 turns.end_turn(state.clone(), b);
                 assert!(turns.busy);
             }
-            for (turns, state) in turns.iter_mut().zip(&mut states) {
-                let (after, report) = turns.wait().unwrap().unwrap();
+            for (i, (turns, state)) in turns.iter_mut().zip(&mut states).enumerate() {
+                let (after, report, orders) = turns.wait().unwrap().unwrap();
                 assert_eq!(report.turn, t + 1);
+                assert_eq!(orders.len(), 2);
+                if i == 0 {
+                    record.record(&orders, report.hash.full);
+                }
                 *state = after;
             }
         }
         assert_eq!(states[0].state_hash(), states[1].state_hash());
         assert_eq!(states[0].empires[2].name, "Turn 1 empire 2");
         assert!(turns[0].poll().is_none());
+        // The turns' orders make a save that plays back to the same game.
+        let again = record.replay(build).unwrap();
+        assert_eq!(again.state_hash(), states[0].state_hash());
+    }
+
+    #[test]
+    fn a_saved_game_resumes_over_the_network() {
+        // A two-person game of two turns, saved.
+        let start = StartGame {
+            settings: Settings {
+                galaxy: String::new(),
+                lanes: None,
+                stars: Some(20),
+                difficulty: 2,
+            },
+            seed: 9,
+            empires: (0..2)
+                .map(|i| moo3_sim::EmpireSetup {
+                    name: format!("P{i}"),
+                    controller: moo3_sim::Controller::Human,
+                    start: Default::default(),
+                    race: i,
+                })
+                .collect(),
+            people: vec![(0, 1, "Ann".into()), (3, 2, "Bo".into())],
+        };
+        let mut save = SaveGame::new([0; 32], [0; 32], start.clone());
+        let mut state = build(&start);
+        for t in 0..2 {
+            let mut orders = Vec::new();
+            for e in [1u32, 2] {
+                let mut b = CommandBuffer::new(Issuer::Empire(EmpireId(e)), state.turn);
+                b.push(Command::SetName {
+                    name: format!("Turn {t} empire {e}"),
+                });
+                orders.push(b);
+            }
+            let report = state.advance(&orders);
+            save.record(&orders, report.hash.full);
+        }
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = listener.local_addr().unwrap().to_string();
+        let host = host_lobby(
+            listener,
+            versions(),
+            start.settings.clone(),
+            1,
+            "Cy".into(),
+            None,
+            Some(save.clone()),
+        );
+        // The save had two people: one more must come.
+        let guest = join_lobby(addr.clone(), versions(), "Di".into());
+        wait_for(&host, |e| line(e) == Some("Di joined."));
+        // A third is turned away: the saved game had two seats.
+        let third = join_lobby(addr, versions(), "Ed".into());
+        assert!(matches!(
+            wait_for(&third, |e| matches!(e, LobbyEvent::Failed(_))),
+            LobbyEvent::Failed(_)
+        ));
+        host.order(LobbyOrder::Launch);
+        let LobbyEvent::Started(me) = wait_for(&host, |e| matches!(e, LobbyEvent::Started(_)))
+        else {
+            unreachable!()
+        };
+        let LobbyEvent::Started(them) = wait_for(&guest, |e| matches!(e, LobbyEvent::Started(_)))
+        else {
+            unreachable!()
+        };
+        // The host takes the save's first person's empire, the guest the
+        // second's; both have the turns played.
+        assert_eq!((me.empire, them.empire), (1, 2));
+        assert_eq!(me.turns.len(), 2);
+        assert_eq!(me.start, them.start);
+        assert_eq!(me.turns, them.turns);
+        let mut resumed = SaveGame::new([0; 32], [0; 32], them.start.clone());
+        resumed.turns = them.turns.clone();
+        let again = resumed.replay(build).unwrap();
+        assert_eq!(again.state_hash(), state.state_hash());
+        assert_eq!(again.empires[2].name, "Turn 1 empire 2");
     }
 }
