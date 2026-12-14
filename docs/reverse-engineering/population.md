@@ -138,7 +138,11 @@ tweak.
 
 The port runs growth for every owned planet in the turn's "aging the
 galaxy" phase. Each region's population grows against the planet's
-per-region limit. Food comes from the planet's last economy ledger (see
+per-region limit. The change is worked out before the economy but added
+to the regions only after it (pass 124): in the saves, a turn's cement
+(`CementPerPop` times each region's population) is exactly the
+previous turn's regions times the rate, so the economy still sees the
+population from before the turn's growth. Food comes from the planet's last economy ledger (see
 [`economy-turn.md`](economy-turn.md)): `x` and `y` are the shares of bio
 and mineral food needs that were met.
 

@@ -294,7 +294,12 @@ eleven.
   `RaceGovernmentSeries`. `0x6c9410` builds a default race by applying,
   for every pick table, each column whose cell in the race's row is `0`
   or `R`; the race's row is its `Racemod` row plus 4 (after the
-  `kUnicode`, `kUnicodD`, `Modifiers` and `Custom` rows). In the shipped
+  `kUnicode`, `kUnicodD`, `Modifiers` and `Custom` rows). The port
+  keeps these as `Race::picks` and adds them to the race's own
+  modifiers (pass 124): mining, manufacturing (`CemprPop += 1` for a
+  good one), research and the rest. A computer capital's cement in the
+  saves is 4 per person where its race manufactures well, 3 for the
+  person's average Humans. In the shipped
   data Humans start Representative, Klackons Collectivist, and Psilons,
   Meklar and Ithkul Absolutist.
 

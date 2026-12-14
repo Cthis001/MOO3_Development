@@ -113,8 +113,11 @@ kind of object in a new save gets that object added.
    research against 26. Pass 123 added the original's colony factor
    (planet slot 136: fewer jobs than people works the areas harder);
    one computer capital's farms and research now come within 4% of the
-   original's. Factories are still lower on most capitals; that is
-   next.
+   original's. Pass 124 gave premade races their default ability picks
+   and moved growth after the economy: two computer capitals' farms,
+   factories and research now come within 1% of the original's. Mines
+   are 8% low: the original's mine efficiency has a `MineEff` add of
+   0.5 whose source is not found yet.
 
    Saves in the port are replays: the start and each turn's orders. A
    game loaded from the original has no such start. Building the state

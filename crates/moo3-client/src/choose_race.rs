@@ -518,6 +518,7 @@ mod tests {
             environment: None,
             techs: None,
             creativity: Vec::new(),
+            picks: Vec::new(),
         }
     }
 
