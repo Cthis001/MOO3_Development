@@ -99,8 +99,13 @@ kind of object in a new save gets that object added.
    port's default is Hard, whose `DifficultyModifiers` give computers
    +2 farm and mine and +8 factory efficiency) instead of the save's,
    the header's fifth setting, which is the lowest in every sample. It
-   is the save's now. One empire's farms and mines still triple on its
-   second turn in the port, which is next.
+   is the save's now. One empire's farms and mines then tripled on its
+   second turn: the port let every empire open the Antaran technologies
+   by itself (`AntarX05` gives +2 farm and mine capacity), which only an
+   artifact does in the original. Fixed. The capitals' output is now
+   steady but below the original's (one computer's farms, mines and
+   factories make 16, 15 and 51 against the original's 21, 24 and 73),
+   which is next.
 
    Saves in the port are replays: the start and each turn's orders. A
    game loaded from the original has no such start. Building the state

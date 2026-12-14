@@ -382,7 +382,12 @@ pub fn status_with(
     }
     let (mut known, mut met, mut near) = (true, true, true);
     for (k, r) in rules.applications[app].requires.iter().enumerate() {
-        let Some(f) = r.field else {
+        // A field the empire does not have gives 0. Only the New Orions
+        // have the Antaran fields (`0x40a780` opens them for slot 0
+        // alone), and they know the five Antaran technologies from the
+        // start; everyone else gets one only from an artifact
+        // (`0x464d10`), which makes its project directly.
+        let Some(f) = r.field.filter(|_| !r.antaran) else {
             return 0;
         };
         let level = if k == 0 { a.first_level } else { r.level };
@@ -829,6 +834,25 @@ mod tests {
             lower_better: Default::default(),
             scales: Default::default(),
         }
+    }
+
+    #[test]
+    fn an_antaran_technology_never_opens_by_itself() {
+        let mut r = rules();
+        // "Start" at level 0 is known from the start; needing the Antaran
+        // field, which no player has, it never opens.
+        let mut research = Research::new(&r);
+        research.apps = vec![
+            App {
+                in_tree: true,
+                ..App::default()
+            };
+            3
+        ];
+        assert_eq!(status(&r, &research, 0), state::COMPLETE);
+        r.applications[0].antaran_x = true;
+        r.applications[0].requires[0].antaran = true;
+        assert_eq!(status(&r, &research, 0), 0);
     }
 
     #[test]
