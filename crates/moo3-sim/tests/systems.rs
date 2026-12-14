@@ -1052,6 +1052,13 @@ fn real_computer_empires_order_ships() {
     assert_eq!(g.military_build.border_policy, [1, 0, 1, 2]);
     assert_eq!(g.military_build.border_shift, [8, 7, 3]);
     assert_eq!(g.military_build.task_force_ratios, [4, 4, 4, 4, 0, 0]);
+    let b = &g.military_build;
+    assert!(b.local_defense.iter().all(|&v| v > 0));
+    assert!(b
+        .planetary_defense
+        .iter()
+        .all(|r| r.cap > 0 && r.multiplier > moo3_core::Fixed::ZERO));
+    assert!(b.deployment_center.cap > 0 && b.system_colony_ship > 0);
     assert!(g.military_build.reserve_size[0] > moo3_core::Fixed::ZERO);
     let designs = install.ship_designs().unwrap();
     let config = GalaxyConfig {
@@ -1109,6 +1116,62 @@ fn real_computer_empires_order_ships() {
         owned(&s) > planets + 1,
         "the new colony ships settled nothing"
     );
+}
+
+/// A computer empire's colonies order orbital and system ships for their
+/// own defence (pass 152), and the empire's own stars are sorted into
+/// border and threatened ones.
+#[test]
+fn real_colonies_order_their_own_defence() {
+    use moo3_sim::fleet::HullKind;
+    use moo3_sim::{
+        Command, Controller, EmpireSetup, FleetRules, GalaxyConfig, GameState, RaceRules,
+    };
+    let Some(install) = moo3_data::Install::from_env() else {
+        eprintln!("skipped: set MOO3_INSTALL_DIR to a Master of Orion 3 install to run");
+        return;
+    };
+    let install = install.unwrap();
+    let g = install.rules().unwrap().game_rules().unwrap();
+    let designs = install.ship_designs().unwrap();
+    let config = GalaxyConfig {
+        star_count: 30,
+        systems: Some(std::sync::Arc::new(g.stars.clone())),
+        races: Some(RaceRules::new(&g, 2)),
+        fleet: Some(std::sync::Arc::new(FleetRules::new(&g, &designs))),
+        ..GalaxyConfig::default()
+    };
+    let setups = [EmpireSetup {
+        name: "AI".into(),
+        controller: Controller::Ai,
+        start: Default::default(),
+        race: 0,
+        banner: Default::default(),
+        picks: None,
+    }];
+    let mut s = GameState::with_empires(7, &config, &setups);
+    let me = s.empires[1].id;
+    let mut rng = moo3_core::GameRng::new(5);
+    let mut kinds = Vec::new();
+    for _ in 0..40 {
+        let e = s.empire(me).unwrap();
+        let rules = s.races.as_deref().unwrap();
+        let max_hull = e.tech.max_hull(&rules.research);
+        for c in moo3_sim::local_defence::local_defence(&s, me, max_hull, &mut rng) {
+            let Command::BuildShips { design, .. } = c else {
+                panic!("local defence ordered {c:?}");
+            };
+            kinds.push(e.designs[usize::from(design)].kind);
+        }
+        let f = moo3_sim::local_defence::frontier(&s, me);
+        let home = e.home.unwrap().0 as usize;
+        assert!(f.border.iter().zip(&f.threatened).all(|(b, t)| !b || *t));
+        assert!(f.threatened[home] || !f.border[home]);
+        let r = s.advance(&[]);
+        assert!(r.rejected.is_empty(), "{:?}", r.rejected);
+    }
+    assert!(!kinds.is_empty(), "no colony ordered its own defence");
+    assert!(kinds.iter().all(|k| *k != HullKind::Star));
 }
 
 /// A person sends a task force along a lane with waypoint orders; it moves

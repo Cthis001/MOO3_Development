@@ -309,6 +309,10 @@ fn ships(state: &GameState, empire: EmpireId, rng: &mut GameRng, out: &mut Vec<C
     // `Hull_Bld`) needs planetary buildings, not ported: every colony
     // takes the empire's.
     let max_hull = e.tech.max_hull(&rules.research);
+    // Each colony's local defence comes first (`0x629fd0`).
+    out.extend(crate::local_defence::local_defence(
+        state, empire, max_hull, rng,
+    ));
     let designs = &e.designs;
     // The New Orions order warships and ground units like anyone else
     // (their capital's queue fills with warships in the original's saves),

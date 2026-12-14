@@ -289,6 +289,37 @@ pub struct MilitaryBuild {
     /// range, short range, indirect fire, carrier, recon and transport
     /// task forces (`0x95c240`, read by `0x686880`).
     pub task_force_ratios: [i64; 6],
+    /// `LocalDefensePriority` `percent`: base, border, threatened, home
+    /// system and min systems (`0x95c328`, read by `0x686970`).
+    pub local_defense: [i64; 5],
+    /// `PlanetaryDefensePriority` rows only planet, best planet and other
+    /// (`0x95c33c`, `0x95c348`, `0x95c360`, read by `0x6869b0`).
+    pub planetary_defense: [DefenseRow; 3],
+    /// `DeploymentCenterPriority` `percent` (`0x95c36c` to `0x95c380`,
+    /// read by `0x686a00`).
+    pub deployment_center: DeploymentRow,
+    /// `SystemColonyShipPriority` `percent` (`0x95c384`, read by
+    /// `0x686a40`).
+    pub system_colony_ship: i64,
+}
+
+/// A `PlanetaryDefensePriority` row: the chance in percent is `base +
+/// round(multiplier × ships)`, at most `cap`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct DefenseRow {
+    pub base: i64,
+    pub multiplier: Fixed,
+    pub cap: i64,
+}
+
+/// The `DeploymentCenterPriority` row: `base + per_jump × jumps`, times
+/// `border` on a border star, at most `cap`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct DeploymentRow {
+    pub base: i64,
+    pub per_jump: i64,
+    pub border: Fixed,
+    pub cap: i64,
 }
 
 pub const UNREST_FILE: &str = "unrest";
@@ -352,6 +383,39 @@ pub fn load_military_build(set: &RuleSet) -> MilitaryBuild {
         for (i, v) in out.task_force_ratios.iter_mut().enumerate() {
             *v = text(row, i).map_or(0, |s| super::diplomacy::atoi(&s));
         }
+    }
+    let int = |row: &crate::sheet::Row, col: usize| {
+        text(row, col).map_or(0, |s| super::diplomacy::atoi(&s))
+    };
+    let dec = |row: &crate::sheet::Row, col: usize| {
+        text(row, col)
+            .and_then(|s| Fixed::parse_decimal(&s))
+            .unwrap_or(Fixed::ZERO)
+    };
+    if let Some(row) = table("LocalDefensePriority").and_then(|t| t.rows.first()) {
+        for (i, v) in out.local_defense.iter_mut().enumerate() {
+            *v = int(row, i);
+        }
+    }
+    if let Some(t) = table("PlanetaryDefensePriority") {
+        for (o, row) in out.planetary_defense.iter_mut().zip(&t.rows) {
+            *o = DefenseRow {
+                base: int(row, 0),
+                multiplier: dec(row, 1),
+                cap: int(row, 2),
+            };
+        }
+    }
+    if let Some(row) = table("DeploymentCenterPriority").and_then(|t| t.rows.first()) {
+        out.deployment_center = DeploymentRow {
+            base: int(row, 0),
+            per_jump: int(row, 1),
+            border: dec(row, 2),
+            cap: int(row, 3),
+        };
+    }
+    if let Some(row) = table("SystemColonyShipPriority").and_then(|t| t.rows.first()) {
+        out.system_colony_ship = int(row, 0);
     }
     if let Some(row) = table("BuildItemBalance").and_then(|t| t.rows.first()) {
         for (i, v) in out.balance.iter_mut().enumerate() {

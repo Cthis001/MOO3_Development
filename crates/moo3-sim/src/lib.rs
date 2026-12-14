@@ -40,6 +40,7 @@ pub mod improvements;
 pub mod labour;
 pub mod lanes;
 pub mod leaders;
+pub mod local_defence;
 pub mod military_ai;
 pub mod modifiers;
 pub mod names;
