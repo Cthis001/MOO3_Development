@@ -156,16 +156,25 @@ impl Chat {
 /// The empires a person played before a turn and the computer plays
 /// after it: players who left (the host hands their empires to the AI).
 pub fn left(before: &moo3_sim::GameState, after: &moo3_sim::GameState) -> Vec<String> {
-    use moo3_sim::Controller;
+    changed(before, after, moo3_sim::Controller::Ai)
+}
+
+/// The empires the computer played before a turn and a person plays
+/// after it: players who came back.
+pub fn rejoined(before: &moo3_sim::GameState, after: &moo3_sim::GameState) -> Vec<String> {
+    changed(before, after, moo3_sim::Controller::Human)
+}
+
+fn changed(
+    before: &moo3_sim::GameState,
+    after: &moo3_sim::GameState,
+    to: moo3_sim::Controller,
+) -> Vec<String> {
     after
         .empires
         .iter()
-        .filter(|e| e.controller == Controller::Ai)
-        .filter(|e| {
-            before
-                .empire(e.id)
-                .is_some_and(|b| b.controller == Controller::Human)
-        })
+        .filter(|e| e.controller == to)
+        .filter(|e| before.empire(e.id).is_some_and(|b| b.controller != to))
         .map(|e| e.name.clone())
         .collect()
 }
@@ -222,6 +231,8 @@ mod tests {
         let bo = after.empires.iter_mut().find(|e| e.name == "Bo").unwrap();
         bo.controller = Controller::Ai;
         assert_eq!(left(&before, &after), ["Bo"]);
+        assert_eq!(rejoined(&after, &before), ["Bo"]);
+        assert!(rejoined(&before, &after).is_empty());
     }
 
     #[test]

@@ -314,7 +314,9 @@ pub fn host_turn_played(
 /// taken out of `seats` and the turn goes on without them. Every person's
 /// empire with no seat (other than the host's own) is handed to the AI by
 /// a system order at the head of the turn's orders, which every machine
-/// runs, so all of them make the same change.
+/// runs, so all of them make the same change. An empire the AI plays that
+/// has a seat again (a player rejoined) goes back to its person the same
+/// way.
 pub fn host_turn_heard(
     state: &mut GameState,
     my_empire: Option<u8>,
@@ -392,6 +394,13 @@ pub fn host_turn_heard(
             [0; 32],
         ));
     }
+    // A player who rejoined plays their empire again from this turn.
+    for empire in reseated(state, seats) {
+        orders.push((
+            crate::session::controller(empire, Controller::Human, turn),
+            [0; 32],
+        ));
+    }
     orders.extend(revealed.into_values());
     seats.retain_mut(|s| {
         s.conn
@@ -446,6 +455,20 @@ pub fn host_turn_heard(
 /// closed or broke), so the game goes on without them.
 fn dropped(e: &TurnError) -> bool {
     matches!(e, TurnError::Net(NetError::Io(_)))
+}
+
+/// The empires the AI plays that a person has a seat for again: players
+/// who rejoined.
+pub fn reseated(state: &GameState, seats: &[Seat]) -> Vec<u8> {
+    seats
+        .iter()
+        .map(|s| s.empire)
+        .filter(|&e| {
+            state
+                .empire(EmpireId(e.into()))
+                .is_some_and(|x| x.controller == Controller::Ai)
+        })
+        .collect()
 }
 
 /// The empires people play that nobody plays any more: still a person's
