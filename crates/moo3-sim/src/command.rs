@@ -370,6 +370,11 @@ pub enum Command {
     /// AI's answer to a declaration of war). Only the New Orions' computer
     /// player sends it.
     MarkSmackdown { target: EmpireId },
+    /// The New Orions have sent a strike force at `target`: one more
+    /// punishment for it (slot 109, at most 4), their mark cleared and
+    /// their turns since a punishment back to 0 (slot 110). Only the New
+    /// Orions' computer player sends it.
+    PunishEmpire { target: EmpireId },
 }
 
 impl Command {
@@ -441,6 +446,7 @@ impl Command {
             Self::AddCasusBelli { .. } => 63,
             Self::SetFightTarget { .. } => 64,
             Self::MarkSmackdown { .. } => 65,
+            Self::PunishEmpire { .. } => 66,
         }
     }
 }
@@ -626,7 +632,9 @@ impl CommandBuffer {
                 Command::SetFightTarget { empire } => {
                     w.extend(empire.map_or(u32::MAX, |e| e.0).to_le_bytes());
                 }
-                Command::MarkSmackdown { target } => w.extend(target.0.to_le_bytes()),
+                Command::MarkSmackdown { target } | Command::PunishEmpire { target } => {
+                    w.extend(target.0.to_le_bytes())
+                }
                 Command::SpyItem { item } => w.push(*item),
                 Command::SpyOperations { points } => w.extend(points.to_le_bytes()),
                 Command::SpyRisk { target, risk } => {
@@ -958,6 +966,9 @@ impl CommandBuffer {
                     empire: Some(r.u32()?).filter(|&e| e != u32::MAX).map(EmpireId),
                 },
                 65 => Command::MarkSmackdown {
+                    target: EmpireId(r.u32()?),
+                },
+                66 => Command::PunishEmpire {
                     target: EmpireId(r.u32()?),
                 },
                 62 => Command::FormExpedition {
@@ -1461,6 +1472,9 @@ mod tests {
         .push(Command::SetFightTarget { empire: None })
         .push(Command::MarkSmackdown {
             target: EmpireId(4),
+        })
+        .push(Command::PunishEmpire {
+            target: EmpireId(5),
         });
         b
     }
