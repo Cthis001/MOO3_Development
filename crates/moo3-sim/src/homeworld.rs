@@ -22,7 +22,7 @@ use crate::modifiers::{Combine, Entry, Modifiers, Tag};
 use crate::population::{
     climate_class, growth, population_limit, CapModifiers, GrowthModifiers, Lifestyle,
 };
-use crate::system::{HomeworldSpecies, Planet, StarSystem};
+use crate::system::{Body, HomeworldSpecies, Planet, StarSystem};
 
 /// The rules for races and their planets that the simulation reads during
 /// a game.
@@ -832,11 +832,43 @@ fn government_areas(
         .map(|s| vec![Vec::new(); s.len()])
         .collect();
     for (star, s) in systems.iter().enumerate() {
-        for (i, _, o, _, _) in owned_planets(rules, s.as_ref(), empires) {
+        for (i, p, o, _, info) in owned_planets(rules, s.as_ref(), empires) {
             out[star][i] = lists.read(star, i, o);
+            // Then the planet's moons (planet slot 47, after the regions'
+            // slot 85).
+            let bonus = moon_effects(rules, &info, p, &out[star][i]);
+            out[star][i].extend(bonus);
         }
     }
     out
+}
+
+/// What `planet`'s moons give it for a race `info` (planet slot 47; see
+/// [`crate::economy::moon_bonus`]), judged against the planet's own
+/// modifiers: its events, its buildings and `pushed` (what government
+/// areas pushed onto it), not its owner's.
+pub fn moon_effects(
+    rules: &RaceRules,
+    info: &RaceInfo<'_>,
+    planet: &Planet,
+    pushed: &[Entry],
+) -> Vec<Entry> {
+    let mut own = Modifiers(planet.event_effects.clone());
+    for &id in &planet.buildings {
+        own.0
+            .extend_from_slice(crate::planet_buildings::values(&rules.research, id));
+    }
+    own.0.extend_from_slice(pushed);
+    let moons: Vec<(&Body, u8)> = planet
+        .moons
+        .iter()
+        .map(|m| {
+            let class = crate::population::climate_class(&rules.population, m, info.habitability);
+            (m, class.max(1))
+        })
+        .collect();
+    let cx = planet_context(rules, info, planet, &own);
+    crate::economy::moon_bonus(&cx, planet, &moons)
 }
 
 /// What forced labour (`crate::labour`) fills each region's two general

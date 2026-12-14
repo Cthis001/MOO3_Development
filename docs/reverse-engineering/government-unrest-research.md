@@ -357,7 +357,7 @@ system's, which read their parents'.
 **Infrastructure** (`0x6bd590`, region `+0x40`, which region slot 10
 returns and every area's efficiency multiplies by): region `+0x38` (1)
 plus the region's `Infrastr` adds, times its `Infrastr` multipliers. It is
-compared with `3 × +0x38` and the answer dropped, so nothing caps it.
+compared with `3 Ã— +0x38` and the answer dropped, so nothing caps it.
 Saves keep it (the region's three fixed values after `+0x30` are `+0x38`,
 `+0x40` and `+0x48`); the person's capital in the samples holds 1.13 from
 turn to turn, a computer's 1.120 then 1.123.

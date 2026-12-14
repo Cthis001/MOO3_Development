@@ -13,9 +13,9 @@ use moo3_core::{Fixed, StableHash, StateHasher};
 use moo3_data::rules::dea::{DeaTables, READ_AREAS};
 use moo3_data::rules::population::PopulationTables;
 
-use crate::modifiers::{Modifiers, Tag};
+use crate::modifiers::{Entry, Modifiers, Tag};
 use crate::population::NO_REGION;
-use crate::system::{Planet, Region};
+use crate::system::{Body, Planet, Region};
 
 /// An economy area's type, numbered as the original numbers them
 /// (`0x669720`).
@@ -521,12 +521,115 @@ pub(crate) fn fertility(cx: &Context<'_>, region: &Region) -> usize {
 /// Region slot 6 (`0x6694d0`): the mineral level, 0 to 5, from the planet's
 /// minerals and the race's skill with the region's terrain.
 fn mineral_level(cx: &Context<'_>, planet: &Planet, region: &Region) -> usize {
-    let m = i64::from(planet.body.minerals);
+    level_of(cx, planet.body.minerals, region.terrain)
+}
+
+/// `0x6694d0` for a body's `minerals` and a region's `terrain`.
+fn level_of(cx: &Context<'_>, minerals: u8, terrain: u8) -> usize {
+    let m = i64::from(minerals);
     if !(0..=20).contains(&cx.species.family) {
         return m.clamp(0, 5) as usize;
     }
-    let adj = by_species_terrain(&cx.dea.mineral_terrain, cx.species.family, region.terrain);
+    let adj = by_species_terrain(&cx.dea.mineral_terrain, cx.species.family, terrain);
     (m + adj).clamp(0, 5) as usize
+}
+
+/// `0x6695e0`: a fertility level's farm efficiency, with the race's
+/// terrain bonus from fertility 3 up (half at 3, double from 8).
+fn farm_base(cx: &Context<'_>, f: usize, terrain: u8) -> Fixed {
+    let e0 = cx
+        .dea
+        .fertility_efficiency
+        .get(f.wrapping_sub(1))
+        .copied()
+        .unwrap_or(Fixed::ZERO);
+    if e0 > Fixed::ZERO && f > 2 {
+        let mut bonus = Fixed::from_int(by_species_terrain(
+            &cx.dea.fertility_terrain,
+            cx.species.family,
+            terrain,
+        ));
+        if f == 3 {
+            bonus = bonus.div_int(2);
+        } else if f >= 8 {
+            bonus = bonus * Fixed::from_int(2);
+        }
+        return e0 + bonus;
+    }
+    e0
+}
+
+/// `0x6692e0`: a body's gravity factor for the race, without `GravPen`.
+fn body_gravity(cx: &Context<'_>, gravity: u8) -> Fixed {
+    let g =
+        cx.dea.gravity_effects[usize::from(gravity.min(4))][usize::from(cx.species.gravity.min(4))];
+    gravity_penalty(cx.dea, usize::from(g))
+}
+
+/// What a planet's moons add to its mines and farms (planet slot 47,
+/// `0x699cf0`, then each moon's slot 33, `0x6b1a20`).
+///
+/// The planet's figure is the average over its regions of
+/// `(MineEfficiency[level] + MineEff add) × MineEff mul × gravity` (and the
+/// same for farms, with `BioHaEff`), read from the planet's own modifiers,
+/// not the owner's. A moon's is the average of its regions' bare
+/// `MineEfficiency` (farms: fertility efficiency) times its gravity factor,
+/// with `class` the race's climate class there. When the moon's is higher,
+/// the planet gets `MineEff` (or `BioHaEff`) `+= (moon - planet) × moon
+/// regions / planet regions / 2`.
+pub fn moon_bonus(cx: &Context<'_>, planet: &Planet, moons: &[(&Body, u8)]) -> Vec<Entry> {
+    use crate::modifiers::Combine;
+    let n = i64::try_from(planet.body.regions.len()).unwrap_or(0);
+    let mut out = Vec::new();
+    if n == 0 {
+        return out;
+    }
+    let m = cx.mods;
+    let g = body_gravity(cx, planet.body.gravity);
+    let (mut mine, mut farm) = (Fixed::ZERO, Fixed::ZERO);
+    for r in &planet.body.regions {
+        let base =
+            Fixed::from_int(cx.dea.mine_efficiency[level_of(cx, planet.body.minerals, r.terrain)]);
+        mine += ((base + m.add(tags::MINE_EFF)).max(Fixed::ZERO) * m.mul(tags::MINE_EFF) * g)
+            .max(Fixed::ZERO);
+        let base = farm_base(cx, fertility(cx, r), r.terrain);
+        farm += ((base + m.add(tags::FARM_EFF)).max(Fixed::ZERO) * m.mul(tags::FARM_EFF) * g)
+            .max(Fixed::ZERO);
+    }
+    let (mine, farm) = (mine.div_int(n), farm.div_int(n));
+    for &(moon, class) in moons {
+        let v = i64::try_from(moon.regions.len()).unwrap_or(0);
+        if v == 0 {
+            continue;
+        }
+        let mcx = Context {
+            species: Species {
+                class,
+                ..cx.species
+            },
+            ..*cx
+        };
+        let (mut mm, mut mf) = (Fixed::ZERO, Fixed::ZERO);
+        for r in &moon.regions {
+            mm += Fixed::from_int(cx.dea.mine_efficiency[level_of(cx, moon.minerals, r.terrain)]);
+            mf += farm_base(&mcx, fertility(&mcx, r), r.terrain);
+        }
+        let mg = body_gravity(cx, moon.gravity);
+        for (sum, planet_figure, tag) in [(mm, mine, tags::MINE_EFF), (mf, farm, tags::FARM_EFF)] {
+            let avg = (sum * mg).div_int(v);
+            if avg > planet_figure {
+                let value = ((avg - planet_figure) * Fixed::from_int(v))
+                    .div_int(n)
+                    .div_int(2);
+                out.push(Entry {
+                    tag,
+                    op: Combine::Add,
+                    value,
+                });
+            }
+        }
+    }
+    out
 }
 
 /// `0x66ac50`: farms work only within `4 + BioHRing` climate classes of
@@ -540,29 +643,8 @@ pub fn farms_reach(cx: &Context<'_>) -> bool {
 /// with the race's terrain bonus from fertility 3 up (half at 3, double
 /// from 8).
 fn farm_efficiency(cx: &Context<'_>, planet: &Planet, region: &Region) -> Fixed {
-    let f = fertility(cx, region);
-    let e0 = cx
-        .dea
-        .fertility_efficiency
-        .get(f.wrapping_sub(1))
-        .copied()
-        .unwrap_or(Fixed::ZERO);
-    let mut mods = cx.mods.clone();
-    if e0 > Fixed::ZERO && f > 2 {
-        let mut bonus = Fixed::from_int(by_species_terrain(
-            &cx.dea.fertility_terrain,
-            cx.species.family,
-            region.terrain,
-        ));
-        if f == 3 {
-            bonus = bonus.div_int(2);
-        } else if f >= 8 {
-            bonus = bonus * Fixed::from_int(2);
-        }
-        mods.push(tags::FARM_EFF, crate::modifiers::Combine::Add, bonus);
-    }
-    let cx2 = Context { mods: &mods, ..*cx };
-    efficiency(&cx2, tags::FARM_EFF, e0, planet)
+    let e0 = farm_base(cx, fertility(cx, region), region.terrain);
+    efficiency(cx, tags::FARM_EFF, e0, planet)
 }
 
 /// A mine's efficiency in `region` (`0x66ddc0`): the region factor
