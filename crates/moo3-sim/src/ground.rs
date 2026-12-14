@@ -1546,6 +1546,7 @@ pub fn fight_ground_battles(state: &mut crate::GameState) {
     let plans = std::mem::take(&mut state.ground.plans);
     let mut kept = Vec::with_capacity(sieges.len());
     let mut lost_planets = Vec::new();
+    let mut capitals = Vec::new();
     let mut pools: Vec<(moo3_core::EmpireId, Vec<Option<Trooper>>)> = state
         .empires
         .iter_mut()
@@ -1567,6 +1568,21 @@ pub fn fight_ground_battles(state: &mut crate::GameState) {
             .and_then(|s| s.planets.iter().find(|p| p.orbit == siege.orbit))
             .map_or(0, |p| {
                 crate::planet_value::planet_value(state, siege.star.0 as usize, p).total()
+            });
+        // Whether the planet is its owner's capital and, with it, all but
+        // one of its planets (`0x675ec0` counts them before the loss).
+        let last_capital = state
+            .galaxy
+            .systems
+            .get(siege.star.0 as usize)
+            .and_then(Option::as_ref)
+            .and_then(|s| s.planets.iter().find(|p| p.orbit == siege.orbit))
+            .and_then(|p| p.owner)
+            .and_then(|o| state.empire(o))
+            .is_some_and(|e| {
+                e.home == Some(siege.star)
+                    && e.capital == Some(siege.orbit)
+                    && state.planets_of(e.id).len() < 2
             });
         let Some(planet) = state
             .galaxy
@@ -1760,6 +1776,9 @@ pub fn fight_ground_battles(state: &mut crate::GameState) {
             }
         }
         if outcome.result == CONQUERED {
+            if last_capital {
+                capitals.push((owner, attacker));
+            }
             planet.owner = Some(attacker);
             // A war loss for the old owner (`0x6a2c40` → `0x5bed00`): the
             // planet's value and one planet.
@@ -1777,6 +1796,9 @@ pub fn fight_ground_battles(state: &mut crate::GameState) {
     state.ground.sieges = kept;
     for (e, (_, pool)) in state.empires.iter_mut().zip(pools) {
         e.troop_pool = pool;
+    }
+    for (victim, by) in capitals {
+        state.capital_taken(victim, by);
     }
     for (victim, by, value) in lost_planets {
         state.diplomacy.record_loss(victim, by, |l| {

@@ -1287,10 +1287,14 @@ impl GameState {
         }
     }
 
-    /// `0x4ae1b0`: `id` dies for `reason`.
+    /// `0x4ae1b0`: `id` dies for `reason`. Unless it resigned, every empire
+    /// in contact with it is told (`EmpireDied`).
     fn kill(&mut self, id: EmpireId, reason: u8) {
         if let Some(e) = self.empire_mut(id) {
             e.alive = false;
+        }
+        if reason != crate::victory::reason::RESIGNED {
+            self.tell_in_contact(id, &[id], crate::reports::kind::EMPIRE_DIED);
         }
         self.victory.deaths.push(crate::victory::Death {
             empire: id,
@@ -1315,6 +1319,82 @@ impl GameState {
         }
     }
 
+    /// Report `kind` about `about` to every empire in contact with it
+    /// (`0x5bdf80`), but those in `except`.
+    fn tell_in_contact(&mut self, about: EmpireId, except: &[EmpireId], kind: &str) {
+        use crate::reports::{Report, Value};
+        let told: Vec<EmpireId> = self
+            .empires
+            .iter()
+            .map(|e| e.id)
+            .filter(|e| !except.contains(e))
+            .filter(|&e| {
+                self.diplomacy
+                    .relation(about, e)
+                    .is_some_and(|r| r.contact != 0)
+            })
+            .collect();
+        for e in told {
+            self.reports
+                .push(Report::new(e, kind).value1(Value::Empire(about)));
+        }
+    }
+
+    /// `tEmpire` slot 86 (`0x675ec0`, from `0x6a2c40` when a planet is
+    /// lost): `victim` loses its capital to `by` while it holds fewer than
+    /// two planets, that one included. Every empire in contact with the
+    /// conqueror feels `MoralOutrage` `CulturalGenocide` towards it
+    /// (`0x5befa0`: the `Senate` column when both sit in the senate, else
+    /// `NonSenate`; halved when the two empires are of one species family
+    /// and race, three quarters when of one family only); the conqueror
+    /// holds every artifact the victim held (`0x464fc0`, not from the New
+    /// Orions); and it is told `EmpireKilled`, and the others in contact
+    /// with the victim `EmpireDied`.
+    pub fn capital_taken(&mut self, victim: EmpireId, by: EmpireId) {
+        use crate::reports::kind;
+        let Some(rules) = self.races.clone() else {
+            return;
+        };
+        let (Some(v), Some(b)) = (self.empire(victim), self.empire(by)) else {
+            return;
+        };
+        let (vp, bp) = (self.party(&rules, v), self.party(&rules, b));
+        let mut scale = Fixed::ONE;
+        if vp.species == bp.species {
+            scale = if v.race == b.race {
+                scale.div_int(2)
+            } else {
+                Fixed::from_int(3).div_int(4)
+            };
+        }
+        let parties = self.parties(&rules);
+        let mut rng = self.rng(streams::DIPLOMACY, u64::from(by.0) | 1 << 32);
+        if let Some(row) = rules.diplomacy.moral_outrage.get(1) {
+            let senate = &self.senate;
+            crate::diplomacy::moral_outrage(
+                &mut self.diplomacy,
+                row,
+                &parties,
+                by,
+                |e| senate.sits(e),
+                scale,
+                &mut rng,
+            );
+        }
+        if victim != NEW_ORIONS {
+            for k in 0..crate::antarans::ARTIFACTS {
+                if self.antarans.holders[k].contains(&victim) {
+                    self.antarans.hold(by, k);
+                }
+            }
+        }
+        self.reports.push(
+            crate::reports::Report::new(by, kind::EMPIRE_KILLED)
+                .value1(crate::reports::Value::Empire(victim)),
+        );
+        self.tell_in_contact(victim, &[victim, by], kind::EMPIRE_DIED);
+    }
+
     /// Whether `id` still owns its capital (empire slot 85 is its own).
     fn holds_capital(&self, id: EmpireId) -> bool {
         let Some(e) = self.empire(id) else {
@@ -1332,7 +1412,7 @@ impl GameState {
     }
 
     /// `id`'s planets, by star and orbit.
-    fn planets_of(&self, id: EmpireId) -> Vec<(moo3_core::StarId, u8)> {
+    pub(crate) fn planets_of(&self, id: EmpireId) -> Vec<(moo3_core::StarId, u8)> {
         let mut out = Vec::new();
         for (star, system) in self.galaxy.systems.iter().enumerate() {
             for p in system.iter().flat_map(|s| &s.planets) {

@@ -290,7 +290,13 @@ the treaty (`+0x30`) dropped, flags 4 and 8 of both sides cleared, and
 turns of enforced peace 0. If there was a message at `+0x2c`, it is
 dropped and `0x5befa0` applies `MoralOutrage` `EndEnforcedPeace` (halved
 with cause) to the declarer's relations with every empire, by Senate
-membership, when a game setting's percent roll passes.
+membership, when a game setting's percent roll passes. `0x5befa0` itself
+(`diplomacy::moral_outrage`): for each relation of the culprit's with
+contact, the row's `Senate` column when both empires sit in the senate
+(`0x5c0c40` not -1), else `NonSenate` (`SenateBanned` is never picked
+here), rolled, times the caller's scale, applied as the other empire's
+view of the culprit (`0x5b1f60`). Taking an empire's last planet, its
+capital, applies `CulturalGenocide` this way ([sitreps.md](sitreps.md)).
 
 ### Modifiers on a side
 

@@ -135,6 +135,23 @@ planet's specials) are dropped. They are not part of the state hash.
   other empire. (In the port contact is only lost by leaving the
   senate, as empires seen stay seen.)
 
+* **Empires destroyed**: when an empire loses its capital (`0x6a2c40`,
+  a planet's loss, calls `tEmpire` slot 86, `0x675ec0`, when the planet
+  is the empire's capital) while it holds fewer than two planets, that
+  one included, and the planet goes to another empire, the conqueror
+  hears `EmpireKilled` and every other empire in contact with the victim
+  `EmpireDied`, with the victim. It also costs the conqueror
+  `MoralOutrage` `CulturalGenocide` with every empire in contact with it
+  (`0x5befa0`, by senate membership; halved when the two are of one
+  species family and race, three quarters when of one family) and hands
+  it the victim's artifacts (`0x464fc0`, not the New Orions'). The port
+  runs this for ground conquest only; breaking away (`0x6a2c40` with the
+  new owner) is not wired yet. When an empire dies of anything but
+  resigning (`0x4ae1b0`), every empire in contact with it hears
+  `EmpireDied` too, so the conqueror and the others hear it twice, as in
+  the original. The slot also keeps the planet's loss reason at
+  `+0x88`, which is the death reason `0x4ae1b0` gets.
+
 Not known: what `[0x9d8d94] +0x8c` is. The specials' reports also need
 it set; it may be off while the galaxy is made, in which case the
 home systems' finds are not reported.
@@ -154,9 +171,5 @@ lost some other way, task forces arrived, research levels, debt).
 
 ## Still to report
 
-Empires destroyed (`tEmpire` slot 86, `0x675ec0`: when an empire with
-fewer than two planets loses its capital, the conqueror hears
-`EmpireKilled` and every empire in contact `EmpireDied`; this needs the
-capital's loss to conquest, which the port does not clear yet), the
-senate's members, research, spies,
+The senate's members, research, spies,
 leaders, revolts, buildings and ships built, and the rest of the 291.
