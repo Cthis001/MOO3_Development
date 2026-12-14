@@ -1913,57 +1913,23 @@ impl GameState {
         };
         let empires = spy_empires(&rules, &self.empires);
         let planets = self.planet_lists();
-        let all = &self.empires;
-        let reach = |id: EmpireId| {
-            all.iter().find(|e| e.id == id).map_or_else(Vec::new, |e| {
-                crate::projects::within_reach(&rules.research, &e.tech, 1)
-            })
-        };
         let world = crate::spies::World {
             rules: &rules.spies,
             empires: &empires,
             planets: &planets,
-            reach: Some(&reach),
         };
         let mut rng = GameRng::stream(self.seed, &[self.turn_key(), streams::SPIES, 1]);
+        let mut spies = std::mem::take(&mut self.spies);
+        let mut host = EventHost {
+            state: self,
+            rules: &rules,
+        };
         // The missions still acting strike first (`0x6cecf0`).
-        let mut out = crate::spies::lasting_turn(&world, &mut self.spies, &mut rng);
+        crate::spies::lasting_turn(&world, &mut spies, &mut host, &mut rng);
         for phase in 1..=5 {
-            out.extend(crate::spies::phase(
-                &world,
-                &mut self.spies,
-                phase,
-                &mut rng,
-            ));
+            crate::spies::phase(&world, &mut spies, phase, &mut host, &mut rng);
         }
-        self.spy_outcomes(&rules, out);
-    }
-
-    /// What the spies' missions did, in order.
-    fn spy_outcomes(&mut self, rules: &RaceRules, out: Vec<crate::spies::Outcome>) {
-        for o in out {
-            match o {
-                crate::spies::Outcome::Sabotage {
-                    empire,
-                    app,
-                    sitrep,
-                } => {
-                    if let Some(e) = self.empire_mut(empire) {
-                        crate::projects::sabotage(&mut e.tech, app);
-                    }
-                    if !sitrep.is_empty() {
-                        let mut r = crate::reports::Report::new(empire, sitrep.as_str());
-                        r.value1 = rules
-                            .research
-                            .applications
-                            .get(app)
-                            .map(|a| crate::reports::Value::Tech(a.id.clone()));
-                        self.reports.push(r);
-                    }
-                }
-                crate::spies::Outcome::Report(r) => self.reports.push(r),
-            }
-        }
+        self.spies = spies;
     }
 
     /// The start of each empire's turn: its office's edges, risks and
@@ -1984,7 +1950,6 @@ impl GameState {
             rules: &rules.spies,
             empires: &empires,
             planets: &[],
-            reach: None,
         };
         let mut rng = GameRng::stream(seed, &[u64::from(turn) + 1, streams::SPIES, 2]);
         for e in empires.iter().filter(|e| e.alive) {
@@ -3697,6 +3662,73 @@ impl EventHost<'_> {
     }
 }
 
+/// Spy missions act on the galaxy through the same host as events.
+impl crate::spies::Host for EventHost<'_> {
+    fn reach(&self, empire: EmpireId) -> Vec<usize> {
+        crate::events::Host::reach(self, empire, 1)
+    }
+
+    fn sabotage(&mut self, empire: EmpireId, app: usize) {
+        crate::events::Host::sabotage(self, empire, app);
+    }
+
+    /// `tStealTechnologyEffect` slot 4 (`0x680e00`): a lottery (weights
+    /// squared, the `"0.2"` threshold) over the technologies the victim
+    /// knows and the thief does not (`0x55be80` state 3 with an
+    /// allowance of 5), 2 balls each and 3 when the thief is shown it
+    /// (state 1). The New Orions' Antaran technologies cannot be stolen.
+    /// The thief's project is opened if it has none (`0x55d3c0` state 2)
+    /// and finished at once (`0x55fdf0`); an Antaran technology also
+    /// makes the thief one of its artifact's holders (`0x464ba0`).
+    fn steal(&mut self, victim: EmpireId, thief: EmpireId, rng: &mut GameRng) -> Option<usize> {
+        use crate::projects::{state, status_with};
+        let research = &self.rules.research;
+        let v = self.state.empire(victim)?;
+        let t = self.state.empire(thief)?;
+        let n = research
+            .applications
+            .len()
+            .min(v.tech.apps.len())
+            .min(t.tech.apps.len());
+        let known = |r: &crate::research::Research, i: usize| {
+            status_with(research, r, i, 5) == state::COMPLETE && r.apps[i].project.is_some()
+        };
+        let shown = |r: &crate::research::Research, i: usize| {
+            status_with(research, r, i, 5) == state::VISIBLE && r.apps[i].project.is_some()
+        };
+        let entries: Vec<(usize, i64)> = (0..n)
+            .filter(|&i| known(&v.tech, i) && !known(&t.tech, i))
+            .map(|i| (i, 2 + i64::from(shown(&t.tech, i))))
+            .collect();
+        let floor = Fixed::from_ratio(1, 5).unwrap_or(Fixed::ZERO);
+        let app = crate::ground::weighted_pick(&entries, floor, rng)?;
+        let id = research.applications[app].id.as_str();
+        let artifact = (0..crate::antarans::ARTIFACTS).find(|&k| crate::antarans::tech_id(k) == id);
+        if victim == NEW_ORIONS && artifact.is_some() {
+            return None;
+        }
+        let scores = self.scores(t);
+        let e = self.state.empire_mut(thief)?;
+        if e.tech.apps.get(app)?.project.is_none() {
+            crate::projects::make_available(research, &mut e.tech, app, rng);
+        }
+        e.tech.apps.get(app)?.project?;
+        crate::projects::complete_now(research, &mut e.tech, app, &scores);
+        if let Some(k) = artifact {
+            self.state.antarans.hold(thief, k);
+        }
+        Some(app)
+    }
+
+    fn tech_id(&self, app: usize) -> Option<String> {
+        crate::events::Host::tech_id(self, app)
+    }
+
+    fn report(&mut self, report: crate::reports::Report) {
+        self.state.reports.push(report);
+    }
+}
+
 impl crate::events::Host for EventHost<'_> {
     fn report(&mut self, report: crate::reports::Report) {
         self.state.reports.push(report);
@@ -3840,3 +3872,78 @@ fn government_effects(
 /// The levels the New Orions' fields start between (`0x40a780`:
 /// `rng_range(DAT_8f1414, DAT_8f1410 + 1)`, 5 and 15).
 const NEW_ORION_FIELDS: (u8, u8) = (5, 15);
+
+#[cfg(test)]
+mod spy_tests {
+    #![allow(clippy::unwrap_used)]
+    use super::*;
+    use crate::projects::{state, status_with};
+
+    #[test]
+    fn a_spy_steals_a_technology_the_thief_lacks() {
+        let Some(install) = moo3_data::Install::from_env() else {
+            eprintln!("skipped: set MOO3_INSTALL_DIR to a Master of Orion 3 install to run");
+            return;
+        };
+        let g = install.unwrap().rules().unwrap().game_rules().unwrap();
+        let config = GalaxyConfig {
+            star_count: 40,
+            systems: Some(Arc::new(g.stars.clone())),
+            races: Some(RaceRules::new(&g, 2)),
+            ..GalaxyConfig::default()
+        };
+        let setups: Vec<_> = (0..2)
+            .map(|i| EmpireSetup {
+                name: format!("E{i}"),
+                controller: Controller::Ai,
+                start: Default::default(),
+                race: i,
+                banner: Default::default(),
+                picks: None,
+            })
+            .collect();
+        let mut s = GameState::with_empires(2, &config, &setups);
+        let rules = s.races.clone().unwrap();
+        let research = &rules.research;
+        let (victim, thief) = (EmpireId(1), EmpireId(2));
+        let known = |s: &GameState, e: EmpireId, i: usize| {
+            let r = &s.empire(e).unwrap().tech;
+            status_with(research, r, i, 5) == state::COMPLETE && r.apps[i].project.is_some()
+        };
+        // Teach the victim something the thief does not know.
+        let n = research.applications.len();
+        let gap = (0..n)
+            .find(|&i| {
+                !known(&s, thief, i)
+                    && !research.applications[i].id.starts_with("Antar")
+                    && s.empire(victim).unwrap().tech.apps[i].in_tree
+            })
+            .unwrap();
+        let mut rng = GameRng::new(9);
+        crate::projects::know(
+            research,
+            &mut s.empire_mut(victim).unwrap().tech,
+            gap,
+            &mut rng,
+        );
+        assert!(known(&s, victim, gap));
+        let before = (0..n).filter(|&i| known(&s, thief, i)).count();
+        let mut host = EventHost {
+            state: &mut s,
+            rules: &rules,
+        };
+        let app = crate::spies::Host::steal(&mut host, victim, thief, &mut rng).unwrap();
+        assert!(known(&s, thief, app), "the thief knows what it stole");
+        assert_eq!((0..n).filter(|&i| known(&s, thief, i)).count(), before + 1);
+        // Nothing is left to steal from an empire whose every
+        // technology the thief knows.
+        let mut host = EventHost {
+            state: &mut s,
+            rules: &rules,
+        };
+        assert_eq!(
+            crate::spies::Host::steal(&mut host, thief, thief, &mut rng),
+            None
+        );
+    }
+}

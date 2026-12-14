@@ -230,12 +230,47 @@ reads them; nothing between the spy step and ageing reads them. So
 `ProductionSabotage`, `CivilTrade`, `CitizenFear` and `RepairFacilities`
 only post their reports (see `docs/original-bugs.md`).
 
+**Technology theft** (pass 136; `EvTechXf`, `tStealTechnologyEffect` slot 4,
+`0x680e00`; StealTech is its one row). The effect's `+8` is the victim
+(slot 6) and `+9` the thief, read from the text (slot 7, a byte; 0 when
+not a number). Both need research records. Three lists come from
+`0x55be80` with an allowance of 5: what the victim knows (state 3: a
+project complete, or a technology needing no level with a project), what
+the thief knows, and what the thief is shown (state 1 with a project
+not complete). The victim's known technologies the thief also knows are
+erased (`0x59b820`); each one left goes in a lottery (`0x4201c0` mode 2,
+weights squared, threshold `"0.2"`) with 2 balls, 3 when the thief is
+shown it. With none left nothing happens. The draw (`0x420760`) is
+dropped when the victim is the New Orions and it is one of `AntarX01` to
+`AntarX05`. The thief's project for it is made if missing (`0x55d3c0`
+state 2) and finished at once (`0x55fdf0`); an Antaran technology also
+adds the thief to its artifact's holders (`0x464ba0`) and checks the
+Antaran win (`0x464dd0`). With the first-turn flag and the local player
+as the victim, `StealTechT` goes to the victim with the technology and
+the victim's name, and only then are the globals `0x9c6060`/`0x9c6064`
+set to it. `0x6cc5e0` posts `StealTechS` to the thief only when the
+local player is the thief and the globals are set, so the thief never
+hears of its theft (see `docs/original-bugs.md`).
+
+**Ships and ground units.** `EvShRDly` (TrainingDepots) and `EvGrRDly`
+(SupportDisrupted) send that many of the target's reserve ships or
+ground units, each a roll among the empire's lists (`+0x29c`, `+0x2b4`;
+empire slots 150 and 154, `0x67b8c0`, `0x67bce0`), into the delay box
+(`0x462490` for ships: 5 times a design figure over 70 times the square
+root of an empire figure, between 2 and 10 turns). `EvShADes`
+(MobilizationCenter) destroys that many ships of a random system of a
+random sector (slot 151, `0x67b950`). Each posts its target report with
+the count. The delay box is not ported, so these do nothing yet.
+(tEmpire's vtable is `0x926958`.)
+
 **In the port** (`moo3_sim::spies`): `rules::spies` reads the table
-(`SpyRules::activity`, `missions`); `draw`, `with_dagger`, `Strike` and
-`lasting_turn`; the phases return `Outcome`s (sabotage, reports) that the
-state carries out in order. Research sabotage (`EvResSab`) picks among
-the target's projects within reach with an allowance of one and raises
-the pick's cost by half, as the random event does.
+(`SpyRules::activity`, `missions`); `draw`, `with_dagger`, `strike` and
+`lasting_turn` act on the galaxy through `spies::Host`, which the state's
+event host implements (`GameState`'s `EventHost`). Research sabotage
+(`EvResSab`) picks among the target's projects within reach with an
+allowance of one and raises the pick's cost by half, as the random event
+does. Theft follows `0x680e00`, and the victim's report is posted to the
+victim.
 
 Then, after the reports, the owner's scandal office takes the
 mission's cover-up rating and scandal factor (`[empire slot 175]` slots
@@ -243,9 +278,10 @@ mission's cover-up rating and scandal factor (`[empire slot 175]` slots
 
 ### Not ported yet
 
-The effects that reach ships, ground units, buildings and technologies
-(`EvShRDly`, `EvGrRDly`, `EvShADes`, `EvBldDes`, `EvTechXf`; they draw,
-roll and report to the owner but do nothing else yet), scandals and their
+The effects that reach ships, ground units and buildings (`EvShRDly`,
+`EvGrRDly`, `EvShADes`, `EvBldDes`; they draw, roll and report to the
+owner but do nothing else yet: the delay box, sectors' ships and
+buildings by class are needed), scandals and their
 attribution, disinformation, moles and spy rings, operation points and
 the office's spending rows, the leaders' spy skills, the empire cost
 factor, war and peace releasing prisoners (slots 64, 65, 68), and the AI's
