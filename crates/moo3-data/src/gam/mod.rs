@@ -11,6 +11,7 @@
 
 use crate::error::{DataError, Result};
 
+pub mod galaxy;
 pub mod small;
 pub mod technology;
 

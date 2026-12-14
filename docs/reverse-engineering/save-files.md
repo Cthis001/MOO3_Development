@@ -140,6 +140,53 @@ original's. In outline:
   * a list of tags.
 * **Closing:** two numbers.
 
+## The galaxy (pass 115)
+
+`0x403be0` reads `GALAXYSV`. It reads exactly in all eight samples, and
+`moo3_data::gam::galaxy` holds the reader. In the turn 10 sample there
+are 150 stars, 538 planets, 864 moons and 26 colonies. Its parts:
+
+* **Settings** (`0x5feaa0`). A version byte and 15 numbers. The first
+  is the number of stars.
+* **Stars.** A count byte. Each star starts with a letter: `S` a star,
+  `B` a black hole, `N` a neutron star. Then `0x615460`:
+  * its name and position (four fixed-point numbers);
+  * its lanes;
+  * its colour as red, green and blue;
+  * its luminosity and spectral class (`IV`, `F`);
+  * then, for `S`, its planets (`tPlanet` slot 356).
+* **Lanes** (`0x6dcb80`). A letter: `H` wormhole, `L` warp lane, `O`
+  off-road. Then `tStarLane` (`0x615e10`), whose first two numbers are
+  the stars at the two ends. A wormhole has a byte more. Any other
+  letter is an empty place.
+* **Planets.** Each planet is read in this order:
+  * its regions (`0x6bc330`);
+  * the part it shares with moons (`0x609340`, two picture names
+    first);
+  * `0x60a730`, which holds:
+    * its name and specials;
+    * what each empire knows of it (`0x6b2390`): 0 nothing, 3 or 4 a
+      scan level, 5 perfect, each with a list for the regions;
+    * a flag, then its colony (`0x60a0c0`);
+    * the slots in use, each as its number and then the slot, with 255
+      at the end;
+  * the moons (`tMoon` slot 32).
+* **Regions.** Each region holds:
+  * its specials and units (`0x5cfe30`);
+  * up to three economic activities (`0x669820`). Each is written as
+    its slot's number, then a kind: 1 farm, 2 mine, 3 industry, 4
+    research, 5 government, 6 military, 7 recreation, or 8. The
+    class's reader comes next (slot 39, base `0x5d5eb0`).
+  * a byte, 255, to close.
+* **Specials** (`0x6c8b70`). A class tag from the table at
+  `0x92d680`, then the class's reader (slot 15) around `tSpecialImp`
+  (`0x613e60`). The classes are `SpGenerc`, `SpTerfrm`, `SpPrtDep`,
+  `SpDeplet`, `SpRuins`, `SpCache`, `SpEvent`, `SpAbnCol`, `SpSplCol`,
+  `SpFLUGen`, `SpAntarX` and `SpGuardn`.
+* **Population** (`0x6834e0`). `O` is `tOrganicFLU` and `R` is
+  `tRoboticFLU`.
+* **A last list** (`0x6078b0`). Three entries in the samples.
+
 ## An empire's main figures
 
 `0x60d370` reads, after its version byte and the modifier part: a
