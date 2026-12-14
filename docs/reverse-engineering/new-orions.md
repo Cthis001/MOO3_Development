@@ -15,9 +15,17 @@ empires start at slot 1. What slot 0 gets:
   (`0x40a780`, called from `0x405260`: fields open with `0x55b6a0(0, 5)`,
   `AntarX01` to `AntarX05` made at state 3 with `0x55d3c0(0, tech, 3, 0)`,
   then every project of empire 0 not yet known completed, the fields
-  opened again and `0x55d1d0(0)`). The same pass rolls each Antaran
-  field's starting level for empire 0 (`rng[DAT_8f1414, DAT_8f1410 + 1]`
-  on the game generator, through `0x55b4b0`).
+  opened again and `0x55d1d0(0)`).
+* Before that, the same pass rolls a starting level for each of empire
+  0's fields, in the fields' map order (`rng_range(5, 16)`, from
+  `DAT_8f1414` = 5 and `DAT_8f1410` = 15, on the game generator): the
+  field's level (`+0x10`) is set to it, its points so far (`+0x18`) to
+  the level's cost (`0x55b4b0`) and its points needed (`+0x14`) to the
+  next level's cost. These are the bare costs, not the running totals a
+  field keeps as it climbs, so the first level it climbs costs only the
+  difference. (A field with no rule takes another path, which never
+  happens with the shipped data.) The higher levels open more projects,
+  and all of them are completed.
 * The eleven designs under `Ships/New Orions/` (species 19).
 * `MaxOrionReserves` in `MilitaryAI.txt` (200, 500, no limit, no limit by
   difficulty, `0x686ad0`; 0 past difficulty 3): the most ships they may
@@ -91,6 +99,8 @@ combat side.
   no Antaran win: the original checks when a technology is learned.
 * Multiplayer: lobby and soak seats map client `c` to empire `c + 1`.
 
-Not yet: their Antaran field levels (`rng[DAT_8f1414, DAT_8f1410 + 1]`),
-their eleven designs, reserves and smackdown, their AI (5.8), and the
+* Their fields' starting levels, rolled as above on the galaxy's
+  stream, before the projects open.
+
+Not yet: their eleven designs, reserves and smackdown, their AI (5.8), and the
 Guardian with the planet specials (`tSpecAntaranX`, `tSpecGuardian`).

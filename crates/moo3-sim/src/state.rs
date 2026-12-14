@@ -462,6 +462,20 @@ impl GameState {
             // project they have (`0x40a780`).
             if let Some(e) = empires.first_mut().filter(|e| e.id == NEW_ORIONS) {
                 let r = &races.research;
+                // Each field starts at a level rolled from 5 to 15, its
+                // points at that level's cost and the next level's cost
+                // what it needs (not the running totals a field climbing
+                // its levels keeps).
+                for (f, rule) in e.tech.fields.iter_mut().zip(&r.fields) {
+                    let level = rng.range_i64(
+                        i64::from(NEW_ORION_FIELDS.0),
+                        i64::from(NEW_ORION_FIELDS.1) + 1,
+                    ) as u8;
+                    f.level = level;
+                    f.points = crate::research::level_cost(rule, level);
+                    f.cost = crate::research::level_cost(rule, level + 1);
+                }
+                crate::projects::open(r, &mut e.tech, &mut rng);
                 for k in 0..crate::antarans::ARTIFACTS {
                     let id = crate::antarans::tech_id(k);
                     if let Some(i) = r.applications.iter().position(|a| a.id == id) {
@@ -3439,3 +3453,7 @@ fn government_effects(
         },
     )
 }
+
+/// The levels the New Orions' fields start between (`0x40a780`:
+/// `rng_range(DAT_8f1414, DAT_8f1410 + 1)`, 5 and 15).
+const NEW_ORION_FIELDS: (u8, u8) = (5, 15);
