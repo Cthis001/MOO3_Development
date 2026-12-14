@@ -793,11 +793,16 @@ fn planets(state: &GameState, empire: EmpireId, rng: &mut GameRng, out: &mut Vec
             // military, planetary, improvements. The military queue is not
             // the governor's, so its stay 0.
             let mut weights = [[0i64; 3]; 3];
+            // Where areas would go and who works, the same for both
+            // queues.
+            let sites = crate::homeworld::area_sites(rules, &info, &mods, planet);
+            let (population, jobs, _) =
+                crate::economy::planet_staffing(&rules.dea, &rules.research, planet);
             for queue in [Queue::Improvements, Queue::Planetary] {
                 let row = if queue == Queue::Planetary { 1 } else { 2 };
                 let pick = governor_pick(
                     rules,
-                    &info,
+                    (&sites, population, jobs),
                     &mods,
                     planet,
                     military,
@@ -996,7 +1001,7 @@ fn general(a: &crate::economy::Areas) -> impl Iterator<Item = AreaKind> + '_ {
 #[allow(clippy::too_many_arguments)]
 fn governor_pick(
     rules: &crate::homeworld::RaceRules,
-    info: &crate::homeworld::RaceInfo<'_>,
+    (sites, population, jobs): (&crate::homeworld::AreaSites, Fixed, Fixed),
     mods: &crate::modifiers::Modifiers,
     planet: &crate::system::Planet,
     system_military: usize,
@@ -1009,9 +1014,6 @@ fn governor_pick(
     use crate::governor::{Candidate, PlanetFacts, Supply};
     use crate::modifiers::Tag;
     use crate::planet_buildings::Place;
-    let sites = crate::homeworld::area_sites(rules, info, mods, planet);
-    let (population, jobs, _) =
-        crate::economy::planet_staffing(&rules.dea, &rules.research, planet);
     let l = &planet.economy;
     let mut f = PlanetFacts {
         population,

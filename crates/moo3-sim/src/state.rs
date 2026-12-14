@@ -1781,17 +1781,53 @@ impl GameState {
         }
     }
 
+    /// The computer players' orders ([`ai::orders`]), each empire's on a
+    /// thread of its own when there are several. The draws they make count
+    /// as this thread's, so the turn's draw count is the same either way.
+    fn ai_orders(&self, ids: &[EmpireId]) -> Vec<Vec<Command>> {
+        let work = |id: EmpireId| {
+            let before = moo3_core::rng::draws();
+            let commands = ai::orders(self, id);
+            (commands, moo3_core::rng::draws().wrapping_sub(before))
+        };
+        let threads = std::thread::available_parallelism().map_or(1, usize::from);
+        if ids.len() < 2 || threads < 2 {
+            return ids.iter().map(|&id| ai::orders(self, id)).collect();
+        }
+        let done: Vec<(Vec<Command>, u64)> = std::thread::scope(|s| {
+            let running: Vec<_> = ids.iter().map(|&id| s.spawn(move || work(id))).collect();
+            running
+                .into_iter()
+                .map(|h| h.join().unwrap_or_else(|e| std::panic::resume_unwind(e)))
+                .collect()
+        });
+        done.into_iter()
+            .map(|(commands, n)| {
+                moo3_core::rng::add_draws(n);
+                commands
+            })
+            .collect()
+    }
+
     fn apply_orders(&mut self, orders: &[CommandBuffer], report: &mut TurnReport) {
         // AI orders come from the start-of-turn state, before anyone's
-        // orders change it.
-        let mut buffers: Vec<CommandBuffer> = self
+        // orders change it. Each computer player's are worked out on a
+        // thread of its own (they only read the state and draw from their
+        // own streams), and taken in empire order.
+        let ids: Vec<EmpireId> = self
             .empires
             .iter()
             .filter(|e| e.alive && e.controller == Controller::Ai)
-            .map(|e| CommandBuffer {
-                issuer: Issuer::Empire(e.id),
+            .map(|e| e.id)
+            .collect();
+        let mut buffers: Vec<CommandBuffer> = self
+            .ai_orders(&ids)
+            .into_iter()
+            .zip(&ids)
+            .map(|(commands, &id)| CommandBuffer {
+                issuer: Issuer::Empire(id),
                 turn: self.turn,
-                commands: ai::orders(self, e.id),
+                commands,
             })
             .collect();
         // The AI's last step checks the treasury (order 96).

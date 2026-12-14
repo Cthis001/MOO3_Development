@@ -25,6 +25,13 @@ pub fn draws() -> u64 {
     DRAWS.with(Cell::get)
 }
 
+/// Count `n` draws made on another thread as this thread's: a part of the
+/// turn worked out on threads of its own (the computer players' orders)
+/// counts as the turn's.
+pub fn add_draws(n: u64) {
+    DRAWS.with(|d| d.set(d.get().wrapping_add(n)));
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct GameRng {
     state: u64,

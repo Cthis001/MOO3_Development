@@ -68,11 +68,23 @@ pub enum Goal {
     MTaxColl,
 }
 
+/// [`KEYS`] as tags, made once.
+const KEY_TAGS: [Tag; GOALS] = {
+    let mut out = [Tag([0; 8]); GOALS];
+    let mut i = 0;
+    while i < GOALS {
+        out[i] = Tag::new(KEYS[i]);
+        i += 1;
+    }
+    out
+};
+
 impl Goal {
     /// The goal whose key is `tag`.
     pub fn from_tag(tag: Tag) -> Option<Goal> {
-        KEYS.iter()
-            .position(|k| Tag::new(k) == tag)
+        KEY_TAGS
+            .iter()
+            .position(|&k| k == tag)
             .and_then(|i| Goal::ALL.get(i).copied())
     }
 
@@ -661,8 +673,11 @@ pub fn building_priority(
     }
     p -= Fixed::from_int(5 * (turns - 1));
     let c = if cost == 0 { 1 } else { cost };
+    const COST: Tag = Tag::new("Cost");
+    const MIN_TURN: Tag = Tag::new("MinTurn");
+    const TAX: Tag = Tag::new("mTaxColl");
     for e in values {
-        if e.tag == Tag::new("Cost") || e.tag == Tag::new("MinTurn") {
+        if e.tag == COST || e.tag == MIN_TURN {
             continue;
         }
         let Some(goal) = Goal::from_tag(e.tag) else {
@@ -673,7 +688,7 @@ pub fn building_priority(
             goals |= 1 << goal as u32;
         }
         p += g.get(goal) * worth;
-        if e.tag == Tag::new("mTaxColl") {
+        if e.tag == TAX {
             p = p * Fixed::from_int(cost).div_int(5);
         }
     }

@@ -293,7 +293,7 @@ pub fn place_code(
                         continue;
                     }
                     let Some(f) = facts.get(r) else { continue };
-                    let s = crate::improvements::score(weights, kind, f);
+                    let s = crate::improvements::placement_score(weights, kind, f);
                     if s > best {
                         best = s;
                         code = 0x0100_0000
@@ -790,6 +790,7 @@ mod tests {
                 areas: Default::default(),
                 mods: Modifiers::default(),
                 sums: Default::default(),
+                scores: Default::default(),
             })
             .collect()
     }
