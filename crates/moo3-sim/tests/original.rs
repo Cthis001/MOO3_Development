@@ -979,7 +979,7 @@ fn saved_events_rates_and_labourers_carry_on() {
         let regions = p.body.regions.iter();
         regions.fold(Fixed::ZERO, |a, r| a + r.population)
     };
-    let (mut first, mut events, mut rates, mut factors) = (0, 0, 0, 0);
+    let (mut first, mut events, mut rates, mut factors, mut units) = (0, 0, 0, 0, 0);
     let mut before: Option<(&std::path::PathBuf, moo3_sim::GameState)> = None;
     for path in &saves {
         let data = std::fs::read(path).unwrap();
@@ -994,6 +994,17 @@ fn saved_events_rates_and_labourers_carry_on() {
             "{file}"
         );
         assert_eq!(state.events.active.len(), small.events.events.len());
+        // A waiting unit's row is the rating of its empire's race.
+        for e in &state.empires {
+            let races = state.races.as_ref().unwrap();
+            let own = races.race_for(e.id, e.race).map(|i| {
+                let rows = moo3_sim::ground::people_rows(&i, 0);
+                (rows.species, rows.race_trait)
+            });
+            for u in e.troop_pool.iter().flatten() {
+                assert_eq!(Some((u.rows.species, u.rows.race_trait)), own, "{file}");
+            }
+        }
         for (star, system) in galaxy.stars.iter().zip(&state.galaxy.systems) {
             let Some(system) = system else { continue };
             for (saved, p) in star.planets.iter().zip(&system.planets) {
@@ -1024,6 +1035,15 @@ fn saved_events_rates_and_labourers_carry_on() {
             for e in state.events.active.iter().filter(|e| !e.first) {
                 assert!(played.events.active.contains(e), "{file}: {e:?}");
                 events += 1;
+            }
+            // Units waiting in both saves learned what ours did.
+            for (o, t) in played.empires.iter().zip(&state.empires) {
+                for (o, t) in o.troop_pool.iter().zip(&t.troop_pool) {
+                    if let (Some(o), Some(t)) = (o, t) {
+                        assert_eq!(o, t, "{file}");
+                        units += 1;
+                    }
+                }
             }
             let systems = played.galaxy.systems.iter().zip(&state.galaxy.systems);
             for (si, (ours, theirs)) in systems.enumerate() {
@@ -1064,5 +1084,8 @@ fn saved_events_rates_and_labourers_carry_on() {
         }
         before = Some((path, state));
     }
-    eprintln!("{first} first rates, {events} events, {rates} rates, {factors} factors compared");
+    eprintln!(
+        "{first} first rates, {events} events, {rates} rates, {factors} factors, \
+         {units} ground units compared"
+    );
 }

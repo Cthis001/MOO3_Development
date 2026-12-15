@@ -21,6 +21,7 @@ use crate::empire::{Controller, Empire, BUDGET_ITEMS, COLOURS, FLAGS};
 use crate::fleet::{Design, Fleets, Rings, Ship, TaskForce};
 use crate::galaxy::{Galaxy, Star, StarKind, Wormhole};
 use crate::government::TaxRates;
+use crate::ground::{Trooper, UnitRows};
 use crate::homeworld::RaceRules;
 use crate::lanes::Lane;
 use crate::modifiers::Tag;
@@ -31,6 +32,33 @@ pub fn tag(v: u64) -> Tag {
     let mut b = v.to_be_bytes();
     b.reverse();
     Tag(b)
+}
+
+/// An empire's waiting ground units (`+0x2b4`), each in the slot the save
+/// gives it: type, level and experience (`+0x24` to `+0x28`), turns to
+/// wait (`+0x2a`), wounds (`+0x2c`), species (`+0x34`) and its race's
+/// ground combat row (`+0x40`).
+fn troop_pool(units: &[(i32, moo3_data::gam::players::Roster)]) -> Vec<Option<Trooper>> {
+    let mut pool = Vec::new();
+    for (i, u) in units {
+        let Ok(i) = usize::try_from(*i) else { continue };
+        if pool.len() <= i {
+            pool.resize(i + 1, None);
+        }
+        let [kind, level, experience] = u.field_a;
+        pool[i] = Some(Trooper {
+            rows: UnitRows {
+                level: usize::from(level),
+                kind: usize::from(kind),
+                race_trait: u.field_g as usize,
+                species: u.field_e[0] as usize,
+            },
+            experience: i64::from(experience),
+            wounds: i64::from(u.field_c),
+            regroup: u.field_b,
+        });
+    }
+    pool
 }
 
 fn fixed(raw: i64) -> Fixed {
@@ -695,6 +723,7 @@ pub fn empires(
         m.bankrupt = e.bankrupt != 0;
         m.treasury = i64::from(e.treasury);
         m.heavy_foot = fixed(e.unit.field_24);
+        m.troop_pool = troop_pool(&e.rosters.items);
         // Its own forced labourers (`+0x27c`); the second list is robots.
         m.labourers = labourers(&e.populations[0]);
         m.taxes = TaxRates {

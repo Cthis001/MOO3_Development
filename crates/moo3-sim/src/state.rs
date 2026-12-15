@@ -958,8 +958,12 @@ impl GameState {
                 }
             }
         }
-        // Forces marked by order 78 break up (the sectors' turns) before
-        // the empires' turns count their pools down.
+        // Every force's units train, on planets and aboard task forces,
+        // and those marked by order 78 break up (the sectors' turns),
+        // before the empires' turns see to their pools.
+        for tf in &mut self.fleets.task_forces {
+            tf.troops.iter_mut().for_each(crate::ground::train_force);
+        }
         let mut pools: Vec<(EmpireId, &mut Vec<Option<crate::ground::Trooper>>)> = self
             .empires
             .iter_mut()
@@ -972,6 +976,10 @@ impl GameState {
             .flatten()
             .flat_map(|s| s.planets.iter_mut())
         {
+            planet
+                .troops
+                .iter_mut()
+                .for_each(crate::ground::train_force);
             crate::ground::break_up_marked(&mut planet.troops, &mut pools);
         }
         // Each empire's turn (slot 44) counts its reserve ships' wait down,
@@ -3220,6 +3228,7 @@ impl GameState {
                     units,
                     breaking: false,
                     kind: *level,
+                    fought: false,
                 });
                 tf.duty = Some(crate::fleet::Duty {
                     kind: *kind,
@@ -4195,6 +4204,7 @@ impl GameState {
                         units,
                         breaking: false,
                         kind: *level,
+                        fought: false,
                     });
                 Ok(())
             }
@@ -4286,6 +4296,7 @@ impl GameState {
                     units,
                     breaking: false,
                     kind: *level,
+                    fought: false,
                 };
                 crate::ground::place_force(planet, *star, force, &mut self.ground);
                 Ok(())

@@ -140,9 +140,10 @@ the unrest state at `+0x1c`: regions in revolt raise none. Ported as
 `ground::militia`.
 
 A ground unit (`0x4c` bytes, `0x59e3b0`) has its experience level
-(`0x59f100`), its type at `+0x24`, its region at `+0x34`/`+0x38`, a flag
-at `+0x3c`, and at `+0x40` the race's `GndCombt` value for that place
-(`0x6cacb0`); it is named after its type and number ("Militia 1").
+(`0x59f100`), its type at `+0x24`, its people at `+0x34` (species) and
+`+0x38` (race), a flag at `+0x3c`, and at `+0x40` that race's `GndCombt`
+value (`0x6cacb0`); it is named after its type and number ("Militia 1").
+See "Whose units they are" (pass 177).
 A ground force (`tGroundForce`, vtable `0x914bc8`, `0x59d4d0`) is an
 army: its empire at `+0x1c`, its units listed at `+0x14`/`+0x18`. Each side's
 battle values come from its empire (`+0x3e4`, four words, at `+0x60`
@@ -722,14 +723,65 @@ entry whose type is a unit makes `count` units (1 when 0 or over 10):
 `0x59e3b0` with experience 0, the type, the place the planet's slot
 `0x2a8` names (`+0x34`/`+0x38`) and that place's `GndCombt`; each gets
 the next number from the empire's counter (slot 256, `+0x2e4`) and goes
-into the empire's pool (slot 231). An id that is not a unit goes to the
+into the empire's pool (slot 231). (Pass 177: what slot `0x2a8` names
+is the planet's main people, not a place.) An id that is not a unit goes to the
 AI planet's handlers instead (a build that failed is retried there).
 
 Ported: `RecruitTroops` (the issuer's planet; the empire must know the
 type; 1 to 10 units), `ground::recruit_order`, `ground::recruits` and the
-pool. Recruits take the planet owner's species and race row 0, as
-militia do here; the place's `GndCombt` is not ported. The AI does not
-recruit yet.
+pool. Recruits are of the planet's main people since pass 177. The AI
+does not recruit yet.
+
+## Whose units they are, and how they learn (pass 177)
+
+**A unit's people.** The two bytes `0x59e3b0` is given are a species and a
+race. The species (`+0x34`) is the unit's `SpeciesModifier` row. For the
+`RaceTrait` row (`+0x40`), `0x6cacb0` finds the people's race record
+(`0x6cbe30`) and returns its first `GndCombt` modifier: negated for `-`,
+inverted for `/`, as it is for any other operator, 0 without one.
+
+* Militia (`0x596a40`) are of the people of the region that raises them
+  (region slot 21). A region with no people raises none.
+* Recruits (`0x667110`) are of the planet's main people (planet slot 170,
+  `0x6958a0`: the most numerous), or of nobody (`0xff`, `0xff`) when the
+  planet is empty.
+
+An empire's picks are added after its race's own modifiers (`0x6c9410`),
+and every race has a `GndCombt` of its own. So the picks that add to
+`GndCombt` are never found, and nothing else reads the tag (original bug
+56).
+
+Every race's `GndCombt` is 3 or more, so units had been fighting with the
+table's lowest row in the port.
+
+**Learning** (`0x59e4b0`, called by `0x59e560`). A unit gains experience
+points at the end of each turn, and its level follows from them (0, 10,
+30, 60, 100 and 150):
+
+| Where it spent the turn | Recruit (0) | Regular (1) | Higher |
+|---|---|---|---|
+| In the empire's pool (empire slot 44, `0x6736f0`) | 5 | 1 | 0 |
+| In a force (sector slot 44, `0x6c2fc0`, over `0x59db60`) | 3 | 3 | 0 |
+| In a force that fought (`+0x44`, set after a battle by `0x59ddd0`) | 9 | 9 | 9 |
+
+**Healing.** `0x59e560` also takes a turn off the wait and clears the
+unit's wounds. It would heal one wound only for a force on a planet whose
+colony has a mark at `+0x200` (planet slot 313, `0x6a56d0`). The mark's
+setter (slot 312, `0x6a56a0`) has no callers, so every wound heals at the
+turn's end. Wounds matter only between a turn's bombardment and its ground
+battle.
+
+**Checked** against the autosaves: one empire has a unit waiting in its
+pool. Its species, its `GndCombt` and its points (one more each turn) all
+fit.
+
+**Ported:** `ground::people_rows` and `race_trait`, `militia` (each
+region's people), `recruits`, `Trooper::train` and `train_force`
+(`GroundForce::fought`), and `original::troop_pool`, which brings waiting
+units in from saves. Not ported: forces in saves. The record is
+`0x605c40`, but no save here holds one to check against. The unit a
+building project can make (`0x651f90`, `GrndInfo`) and the labour robot
+(`0x651c10`) are left out too.
 
 ## Ordering a bombardment (pass 43)
 

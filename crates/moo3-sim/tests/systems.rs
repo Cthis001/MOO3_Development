@@ -1359,6 +1359,7 @@ fn real_ground_units_cost_upkeep() {
             units: vec![recruit; 1000],
             breaking: false,
             kind,
+            fought: false,
         });
         let cost = s.ground_upkeep(me) - before - reserve;
         let planet = s.galaxy.systems[star.0 as usize]
@@ -1396,6 +1397,7 @@ fn real_ground_units_cost_upkeep() {
         units: vec![recruit; 1000],
         breaking: false,
         kind: 2,
+        fought: false,
     });
     assert_eq!(s.ground_upkeep(me), before + reserve);
     let planet = s.galaxy.systems[star.0 as usize]
@@ -1919,6 +1921,7 @@ fn invasion_setup(
         units,
         breaking: false,
         kind: 0,
+        fought: false,
     }];
     (s, mine[0], mine[1], target, orbit)
 }
@@ -2459,7 +2462,7 @@ fn real_recruits_join_the_pool() {
             .troop_pool
             .iter()
             .flatten()
-            .filter(|u| u.rows.kind == unit::INFANTRY && u.rows.level == 0)
+            .filter(|u| u.rows.kind == unit::INFANTRY)
             .count()
     };
     let start = infantry(&s);
@@ -2470,6 +2473,22 @@ fn real_recruits_join_the_pool() {
         s.advance_turn();
     }
     assert!(infantry(&s) >= start + 3, "the order never finished");
+    // They fight as the homeworld's people, and waiting makes them
+    // regulars.
+    let rules = s.races.clone().unwrap();
+    let me = &s.empires[1];
+    let rows =
+        moo3_sim::ground::people_rows(&rules.race_for(me.id, me.race).unwrap(), unit::INFANTRY);
+    assert!(rows.race_trait > 0, "a race has a ground combat rating");
+    let fits = |u: &moo3_sim::ground::Trooper| {
+        (u.rows.species, u.rows.race_trait) == (rows.species, rows.race_trait)
+    };
+    assert!(me.troop_pool.iter().flatten().all(fits));
+    let slots = me.troop_pool.len();
+    s.advance_turn();
+    s.advance_turn();
+    let waited = s.empires[1].troop_pool[..slots].iter().flatten();
+    assert!(waited.filter(|u| u.rows.level > 0).count() > 0);
 }
 
 /// Real tables: a homeworld builds economy areas through its
@@ -7986,6 +8005,7 @@ fn real_transports_follow_the_attack() {
             units: vec![Trooper::default(); 3],
             breaking: false,
             kind: 0,
+            fought: false,
         }]
     };
     s.fleets.task_forces[carrier.0 as usize].troops = aboard();

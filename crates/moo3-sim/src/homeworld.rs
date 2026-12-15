@@ -1847,10 +1847,16 @@ fn spend_budgets(
         let mut done = Vec::new();
         for item in crate::shipyard::progress(&mut planet.ship_queue, bought.military_points) {
             if item.troop {
-                let species = usize::try_from(info.race.species).unwrap_or(0);
+                let me = crate::migration::people_of(&info);
+                let who = crate::migration::main_people(&planet.body.regions, Some(me));
+                let people = match who {
+                    Some(p) if p != me => rules.people(p),
+                    Some(_) => Some(info),
+                    None => None,
+                };
                 income[slot]
                     .recruits
-                    .extend(crate::ground::recruits(&item, species));
+                    .extend(crate::ground::recruits(&item, people.as_ref()));
             } else if item.building.is_some() {
                 done.push(item);
             } else {
