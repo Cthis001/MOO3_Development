@@ -2565,7 +2565,7 @@ pub fn ledger(state: &GameState, empire: EmpireId) -> ([i64; 7], [i64; 9]) {
             .spies
             .iter()
             .flatten()
-            .map(|s| moo3_sim::spies::upkeep(&rules.spies, office, s))
+            .map(|s| moo3_sim::spies::upkeep(&rules.spies, office, s, e.heavy_foot))
             .sum(),
         _ => 0,
     };

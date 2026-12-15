@@ -25,3 +25,10 @@ ColumnHeadingsStart	Unique	Despotism	Monarchy	Oligarchy	Constitutional Monarchy	
 RowHeadingsStart
 FirstSpecies	2	4	3	3	-1	3	1	1	2	3	3
 TableEnd
+
+TableStart	HFOGDivisors
+ColumnHeadingsStart	Divisors
+RowHeadingsStart
+Pop	12
+Stars	3
+TableEnd

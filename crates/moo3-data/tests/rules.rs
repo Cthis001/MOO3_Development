@@ -62,6 +62,7 @@ fn typed_rules() {
     assert_eq!(gov.tax_adjustment(0), 3);
     assert_eq!(gov.oppression[1][1], 7);
     assert_eq!(gov.oppression_amount, moo3_core::Fixed::from_int(-8));
+    assert_eq!(gov.heavy_foot, [12, 3].map(moo3_core::Fixed::from_int));
     assert_eq!(gov.tax_unrest(3), 12);
     assert_eq!(gov.unrest_check.len(), 4);
     assert_eq!(gov.unrest_check[3][0], 32767);

@@ -222,8 +222,8 @@ pub fn allowance(rules: &ResearchRules, planet: &Planet, a: &AppRule) -> i64 {
 /// type): its `Cost`, times the square root of the planet's regions when
 /// it has the `Planet` tag, plus the `mBuildAU` additions, times the
 /// multipliers, each step at least 0, truncated; 0 falls back to the
-/// `Cost` rounded. `MinTurn`, else 1. (The third factor is taken as 1, as
-/// for ships.)
+/// `Cost` rounded. `MinTurn`, else 1. The multipliers hold the Heavy Foot
+/// of Government too, as for ships.
 pub fn cost(a: &AppRule, regions: usize, add: Fixed, mul: Fixed) -> (i64, i64) {
     let base = a.cost.unwrap_or(Fixed::ZERO);
     let mut v = base.max(Fixed::ZERO);

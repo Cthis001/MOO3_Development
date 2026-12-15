@@ -413,6 +413,7 @@ mod tests {
             slave_oppression: Vec::new(),
             oppression_step: Fixed::ONE,
             oppression_amount: Fixed::from_int(-10),
+            heavy_foot: [Fixed::ZERO; 2],
             unrest_tax_mod: vec![(0, 0), (5, 6), (10, 10)],
             unrest_check: vec![
                 vec![0; 30],
