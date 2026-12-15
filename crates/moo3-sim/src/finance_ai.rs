@@ -364,6 +364,8 @@ pub fn input(
     let mods = state.empire_modifiers(empire);
     let level =
         usize::try_from(mods.add(crate::modifiers::Tag::new("OverRsch")).round()).unwrap_or(0);
+    let build_level =
+        usize::try_from(mods.add(crate::modifiers::Tag::new("OverProd")).round()).unwrap_or(0);
     let mut gross = 0;
     let (mut spending, mut military, mut capacity, mut bought) = (0, 0, 0, 0);
     let mut unrest = Vec::new();
@@ -393,8 +395,8 @@ pub fn input(
         let l = &p.economy;
         gross += l.gross_product;
         // `tAIPlanet` slot 12: each category's amount (budget x share /
-        // 1000, slot 253) plus fixed costs and clean-up (none in the
-        // port).
+        // 1000, slot 253) plus fixed costs and clean-up of the
+        // pollution its building makes.
         let b = crate::spending::to_split(&p.budget, l.gross_product);
         let amount = |k: usize| {
             let share = shares.get(&(star.0, p.orbit, k));
@@ -403,6 +405,21 @@ pub fn input(
         };
         spending += (0..=crate::spending::RESEARCH).map(amount).sum::<i64>();
         spending += p.budget.upkeep.iter().sum::<i64>();
+        let building = crate::spending::build_money(
+            &rules.dea.overdrive_production,
+            build_level,
+            l.industry.trunc(),
+            [
+                crate::spending::MILITARY,
+                crate::spending::PLANETARY,
+                crate::spending::IMPROVEMENTS,
+            ]
+            .map(amount),
+            [&p.ship_queue, &p.planet_queue, &p.improvement_queue]
+                .map(|q| crate::shipyard::points_left(q)),
+            &p.budget.pollution,
+        );
+        spending += p.budget.pollution.cost(building.iter().sum());
         military += amount(crate::spending::MILITARY);
         // Empire slot 51: research capacity, and what the planet's
         // research money buys in the first tier.

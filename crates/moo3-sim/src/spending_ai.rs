@@ -50,6 +50,9 @@ pub struct SplitInput {
     /// The planet's fixed costs (slot 187), already off the budget: they
     /// come off the target too.
     pub fixed: i64,
+    /// The planet's pollution: what it builds adds clean-up to what it
+    /// wants.
+    pub pollution: crate::pollution::Pollution,
     /// The planet's balance (colony `+0x88`).
     pub balance: i64,
     /// Its own tax income (planet `+0x30`).
@@ -286,7 +289,7 @@ fn plan(
     bands: &mut [Option<Band>; CATEGORIES],
 ) -> Option<i64> {
     let b = i.budget;
-    // The target, less fixed costs and pollution clean-up (none here).
+    // The target, less fixed costs and pollution clean-up.
     let aim = target(i.income + i.granted, i.balance, b, i.policy) - i.fixed;
     let s = b.min(aim.max(0));
     let band = military_band(s, i.military_floor, i.military_cap);
@@ -323,21 +326,25 @@ fn plan(
     let (planetary, improvements) = (wanted(1), wanted(2));
     let research = clamp(i.research_want, bands[RESEARCH]);
     let terraform = i.terraform_want.max(0);
-    let want = military + planetary + improvements + research + terraform;
+    // Cleaning up after the building (slot 131, `0x6a0980`). The rounds
+    // below leave it out; with money for everything, each queue gets a
+    // third of it on top.
+    let clean = i.pollution.extra(military + planetary + improvements);
+    let want = military + planetary + improvements + research + terraform + clean;
     if s < want {
         rounds(i, amounts, bands, s, research, terraform);
     } else {
-        amounts[MILITARY] = clamp(military, bands[MILITARY]).max(0);
-        amounts[PLANETARY] = clamp(planetary, bands[PLANETARY]).max(0);
-        amounts[IMPROVEMENTS] = clamp(improvements, bands[IMPROVEMENTS]).max(0);
+        amounts[MILITARY] = clamp(military + clean / 3, bands[MILITARY]).max(0);
+        amounts[PLANETARY] = clamp(planetary + clean / 3, bands[PLANETARY]).max(0);
+        amounts[IMPROVEMENTS] = clamp(improvements + clean / 3, bands[IMPROVEMENTS]).max(0);
         amounts[RESEARCH] = clamp(research, bands[RESEARCH]).max(0);
         amounts[TERRAFORMING] = clamp(terraform, bands[TERRAFORMING]).max(0);
-        let mut rest = s - total(amounts);
+        let mut rest = s - total(amounts) - clean;
         // The rest goes to terraforming while the climate can still
         // improve (its class is not 0, which "possible" already says).
         if rest > 0 && terraform > 0 {
             amounts[TERRAFORMING] = clamp(terraform + rest, bands[TERRAFORMING]).max(0);
-            rest = s - total(amounts);
+            rest = s - total(amounts) - clean;
         }
         if rest > 0 {
             amounts[RESEARCH] = clamp(research + rest, bands[RESEARCH]).max(0);
@@ -521,6 +528,10 @@ mod tests {
             military_floor: Fixed::from_int(10),
             military_cap: Fixed::from_int(30),
             research_capacity: 50,
+            pollution: crate::pollution::Pollution {
+                per_unit: Fixed::ZERO,
+                ..Default::default()
+            },
             ..SplitInput::default()
         }
     }
@@ -596,6 +607,25 @@ mod tests {
         assert_eq!(s[IMPROVEMENTS], 100);
         assert_eq!(s[RESEARCH], 346);
         assert_eq!(s[0], 0);
+    }
+
+    #[test]
+    fn building_also_wants_its_clean_up() {
+        let mut i = input();
+        i.queue_costs = [[50, 0, 0], [30, 0, 0], [100, 0, 0]];
+        i.research_want = 200;
+        // An AU of building makes 1 of pollution, and the planet absorbs
+        // 113: of the 213 wanted (83 for the military), 100 are to clean.
+        i.pollution = crate::pollution::Pollution {
+            base: Fixed::from_int(-113),
+            ..Default::default()
+        };
+        let s = split(&i);
+        // A third of that for each queue; with the 100 taken off what is
+        // left too, research gets only what it wants.
+        assert_eq!(s, [0, 116, 63, 133, 0, 200]);
+        // The whole want is 513.
+        assert_eq!(split_and_ask(&i).1, 2 * 513 - 400);
     }
 
     #[test]

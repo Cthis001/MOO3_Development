@@ -2419,7 +2419,7 @@ impl GameState {
             available: crate::spending::available(&p.budget, p.economy.gross_product),
             income: p.budget.income,
             balance: p.budget.balance,
-            fixed: p.budget.upkeep.iter().sum(),
+            fixed: p.budget.fixed_costs(),
             value: values.value(star, p).total(),
         };
         let mut at: Vec<(moo3_core::StarId, u8)> = Vec::new();

@@ -115,6 +115,11 @@ pub fn batch_cost(cost: i64, count: u8) -> i64 {
     total - total * n / 100
 }
 
+/// The build points a queue still needs (`0x6653f0`).
+pub fn points_left(queue: &[BuildItem]) -> i64 {
+    queue.iter().map(|i| i.cost - i.progress).sum()
+}
+
 /// Put `points` into a queue, front first (`0x665470`), and return the
 /// items that finished. Each item reached gets a turn; it takes what it
 /// still needs, less a point for each turn it must still wait, and
