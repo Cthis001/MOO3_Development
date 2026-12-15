@@ -184,9 +184,57 @@ All are `capacity × efficiency`, added to the ledger:
 - **Unrest level** (region slot 2) is region `+0x1c`.
 - **Race food record** (`0x6cadb0`): `BioFood` and `MinFood` as shares.
 
-The port (`crates/moo3-sim/src/economy.rs`) runs this each turn after
-growth, with the race's `racemodifiers` modifiers as the only source; the
-scope argument of the modifier lookup is not checked yet.
+The port (`crates/moo3-sim/src/economy.rs`) runs this each turn.
+
+### Whose race counts (pass 166)
+
+A region keeps its people's species and race at `+0x18`/`+0x19` (0xff when
+it is empty). The modifier lookup takes a flag that says whose
+`racemodifiers` row to read. The lists, in order:
+
+1. the area's buildings (`0x667cb0`), for an economy area;
+2. the region's own list (region slot 41, `0x6c0160`); with the flag
+   **clear**, also the row of the region's own people (`0x6cab60`), which
+   an empty region does not have;
+3. the planet's lists (planet slot 46, `0x6a1f20`);
+4. the empire's lists (empire slot 46, `0x6763f0`); with the flag **set**,
+   also the empire's own row.
+
+| Asks with the flag | What |
+|---|---|
+| clear | Economy areas, growth, the unrest score (`0x6be820`) |
+| set | A region's output per person (slots 19 and 71, `0x6bec50`, `0x6bfc30`) |
+
+So people work an area as their own race does, and an area in an empty
+region gets no race modifiers at all.
+
+**An empire's picks are part of its race.** When a player joins
+(`0x4adaf0`), `0x6c9410` makes a race record for the empire alone: a copy
+of the race's row with the picks' modifiers added to it (`0x6cb5c0`). The
+picks therefore go wherever the row goes. A colony's mines in an empty
+region do not get a `MineEff` pick. In the autosaves such a colony mined
+7.31, and the port gave 18.07 before this pass and 7.45 after it. The rest
+of the gap is the region's infrastructure, which is 1.080 in the port and
+1.070 in the save.
+
+**Which species an area reads** (region slot 23, `0x6bf9f0`, over slot 24,
+`0x6bf9c0`): the region's own. An empty region uses the planet's main
+people (planet slot 170, `0x6958a0`, over `0x695b60`: the most numerous).
+This sets the farm reach, the fertility, the farm terrain bonus and the
+gravity. The mineral level is the exception: region slot 6 reads `+0x18`
+itself, so an empty region has no terrain skill.
+
+Food needs go by each region's own people, and so do the unrest from hunger
+and the oppression they expect.
+
+**Ported** as `economy::Local`, built by `homeworld::locals` for each
+region that is not the owner's own people's. Left out:
+
+- People as food (`PopFood`, species 5, region slot 70, `0x6bea20`).
+- Another empire's picks. Migrants from it keep their species and race in
+  the port, but only their race's plain row.
+- The AI's region score (`0x6bd690`) takes the region's species, or the
+  asking empire's for an empty region. The port uses the owner's for all.
 
 ## Planet production and food (planet slot 21, `0x69daf0`)
 

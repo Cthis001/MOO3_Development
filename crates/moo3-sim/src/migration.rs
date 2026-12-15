@@ -39,7 +39,7 @@ impl<'a> Cx<'a> {
 }
 
 /// An empire's own people.
-fn people_of(info: &RaceInfo<'_>) -> People {
+pub(crate) fn people_of(info: &RaceInfo<'_>) -> People {
     People {
         species: u8::try_from(info.race.species).unwrap_or(u8::MAX),
         race: u8::try_from(info.race.race).unwrap_or(u8::MAX),
@@ -53,6 +53,32 @@ fn living(region: &Region, own: Option<People>) -> Option<People> {
     } else {
         None
     }
+}
+
+/// The people a planet counts as having (planet slot 170, `0x6958a0`,
+/// over `0x695b60`): the most numerous; of two as many, those in more
+/// regions, then those met first.
+pub(crate) fn main_people(regions: &[Region], own: Option<People>) -> Option<People> {
+    let mut counts: Vec<(People, Fixed, usize)> = Vec::new();
+    for region in regions {
+        let Some(who) = living(region, own) else {
+            continue;
+        };
+        match counts.iter_mut().find(|(p, ..)| *p == who) {
+            Some((_, n, regions)) => {
+                *n += region.population;
+                *regions += 1;
+            }
+            None => counts.push((who, region.population, 1)),
+        }
+    }
+    let mut best: Option<(People, Fixed, usize)> = None;
+    for c in counts {
+        if best.map_or(true, |b| (b.1, b.2) < (c.1, c.2)) {
+            best = Some(c);
+        }
+    }
+    best.map(|(who, ..)| who)
 }
 
 /// Region slot 13 (`0x6be030`): change a region's people. Fewer than the
@@ -830,19 +856,20 @@ pub(crate) fn crowding(
         l
     };
     let mut fill = Fixed::ZERO;
-    let mut first = None;
+    let mut limit = Fixed::ZERO;
+    let main = main_people(&planet.body.regions, Some(own));
     for (i, region) in planet.body.regions.iter().enumerate() {
-        let Some(who) = living(region, Some(own)) else {
+        let here = living(region, Some(own));
+        let Some(who) = here.or(main) else {
             continue;
         };
-        first.get_or_insert(who);
-        let limit = limits_of(who).get(i).copied().unwrap_or(Fixed::ZERO);
-        fill += region.population.checked_div(limit).unwrap_or(Fixed::ZERO);
+        let most = limits_of(who).get(i).copied().unwrap_or(Fixed::ZERO);
+        limit += most;
+        if here.is_some() {
+            fill += region.population.checked_div(most).unwrap_or(Fixed::ZERO);
+        }
     }
     let regions = i64::try_from(planet.body.regions.len()).unwrap_or(0);
-    let limit = first.map_or(Fixed::ZERO, |who| {
-        limits_of(who).iter().fold(Fixed::ZERO, |a, &l| a + l)
-    });
     Crowding {
         fill: if regions > 0 {
             fill.div_int(regions)
@@ -1336,5 +1363,24 @@ mod tests {
         assert!(may_target(&at("0.5")) && !outgrown(&at("0.5")));
         assert!(!may_target(&at("0.75")) && !outgrown(&at("0.75")));
         assert!(!may_target(&at("1")) && outgrown(&at("1")));
+    }
+
+    #[test]
+    fn the_most_numerous_people_speak_for_a_planet() {
+        let who = |species| Some(People { species, race: 0 });
+        let empty = crate::planet_buildings::tests::region([None; 3], 0);
+        let mut regions = vec![empty; 4];
+        assert_eq!(main_people(&regions, who(1)), None);
+        let set = [(None, "2"), (who(9), "1.5"), (who(9), "1"), (who(7), "0")];
+        for (r, (people, n)) in regions.iter_mut().zip(set) {
+            r.people = people;
+            r.population = f(n);
+        }
+        assert_eq!(main_people(&regions, who(1)), who(9));
+        // As many people: those in more regions.
+        regions[0].population = f("2.5");
+        assert_eq!(main_people(&regions, who(1)), who(9));
+        regions[0].population = f("3");
+        assert_eq!(main_people(&regions, who(1)), who(1));
     }
 }

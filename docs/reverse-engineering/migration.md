@@ -254,6 +254,10 @@ Left out, each said in the code:
   planet nobody owns. The port gives such a planet to the migrants'
   empire at once, and reports `NewColony`.
 
+The planet's limit (slot 171) adds up what each region holds of its own
+people, or of the planet's main people where it is empty (corrected in
+pass 166; pass 165 took the first region's people for all).
+
 `Command::SetMigrationTarget` is order `0x24`, `migration::crowding`
 the two fill figures, `governor_target` the computer's choice (issued
 from `ai::orders` with the planet governors) and

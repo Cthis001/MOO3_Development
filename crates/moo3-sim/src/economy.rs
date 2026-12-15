@@ -279,11 +279,44 @@ pub struct Species {
     pub family: i64,
     /// Climate class of the planet for this race, 0 to 7.
     pub class: u8,
+    /// The family the region's minerals are judged by (region slot 6):
+    /// `family`, or -1 in an empty region, which has no skill with its
+    /// terrain.
+    pub mine_family: i64,
     /// Preferred gravity, 0 to 4.
     pub gravity: u8,
     /// `BioFood` and `MinFood` as shares (the table's percentages / 100).
     pub bio_food: Fixed,
     pub mineral_food: Fixed,
+}
+
+/// What a region's economy reads instead of the owner's race, where its
+/// people are another people or it is empty.
+///
+/// The original's lookups (region slot 41, `0x6c0160`) take a flag. With
+/// it clear, as economy areas, unrest and growth ask, the region's own
+/// people's `racemodifiers` row counts, and an empty region has none.
+/// With it set, as a region's output per person asks, the owner's row
+/// counts whoever lives there (empire slot 46, `0x6763f0`).
+#[derive(Debug, Clone)]
+pub struct Local {
+    /// The people here; in an empty region the planet's most numerous
+    /// (region slot 24, `0x6bf9c0`).
+    pub species: Species,
+    /// Their own row of race modifiers; none in an empty region.
+    pub row: Vec<Entry>,
+    /// How many entries the owner's row has, at the head of the planet's
+    /// modifiers, which `row` replaces.
+    pub owner_row: usize,
+}
+
+impl Local {
+    /// `mods`, a list that starts with the owner's row, with the people's
+    /// row in its place.
+    pub fn swap(&self, mods: &Modifiers) -> Modifiers {
+        let rest = mods.0.get(self.owner_row..).unwrap_or_default();
+        Modifiers(self.row.iter().chain(rest).copied().collect())
+    }
 }
 
 /// Values the original keeps on regions and colonies that multiply
@@ -371,22 +404,46 @@ pub struct Context<'a> {
     pub conditions: Conditions,
     /// The technologies, for what buildings do.
     pub research: &'a crate::research::ResearchRules,
+    /// For each region of the planet, who lives there when it is not the
+    /// owner's own people; empty when every region is theirs.
+    pub locals: &'a [Option<Local>],
 }
 
 impl Context<'_> {
-    /// The context for one economy area: its buildings' values come first
-    /// on the list (`0x667cb0` asks them before the region).
-    pub(crate) fn for_area(&self, region: &Region, slot: usize) -> Option<Modifiers> {
-        let b = region.area_buildings.get(slot)?;
-        if b.is_empty() {
-            return None;
+    /// Who lives in region `index`, when not the owner's own people.
+    fn local(&self, index: usize) -> Option<&Local> {
+        self.locals.get(index)?.as_ref()
+    }
+
+    /// Runs `f` in the context of one economy area of region `index`: its
+    /// buildings' values come first on the list (`0x667cb0` asks them
+    /// before the region), and the region's own people's race counts
+    /// ([`Local`]).
+    pub(crate) fn in_area<R>(
+        &self,
+        region: &Region,
+        index: usize,
+        slot: usize,
+        f: impl FnOnce(&Context<'_>) -> R,
+    ) -> R {
+        let buildings = region.area_buildings.get(slot).map_or(&[][..], |b| &b[..]);
+        let local = self.local(index);
+        if buildings.is_empty() && local.is_none() {
+            return f(self);
         }
         let mut m = Modifiers(Vec::new());
-        for &id in b {
+        for &id in buildings {
             m.0.extend_from_slice(crate::planet_buildings::values(self.research, id));
         }
-        m.0.extend_from_slice(&self.mods.0);
-        Some(m)
+        match local {
+            Some(l) => m.0.extend(l.swap(self.mods).0),
+            None => m.0.extend_from_slice(&self.mods.0),
+        }
+        f(&Context {
+            mods: &m,
+            species: local.map_or(self.species, |l| l.species),
+            ..*self
+        })
     }
 }
 
@@ -456,14 +513,17 @@ pub fn capacity_with(cx: &Context<'_>, kind: AreaKind, staffing: Fixed, labourer
 
 /// An area's capacity without its bonus, with its buildings' values: what
 /// forced labour fills it up to.
-pub fn area_capacity(cx: &Context<'_>, region: &Region, slot: usize, staffing: Fixed) -> Fixed {
+pub fn area_capacity(
+    cx: &Context<'_>,
+    region: &Region,
+    index: usize,
+    slot: usize,
+    staffing: Fixed,
+) -> Fixed {
     let Some(kind) = region.areas.0.get(slot).copied().flatten() else {
         return Fixed::ZERO;
     };
-    match cx.for_area(region, slot) {
-        Some(m) => capacity(&Context { mods: &m, ..*cx }, kind, staffing),
-        None => capacity(cx, kind, staffing),
-    }
+    cx.in_area(region, index, slot, |cx| capacity(cx, kind, staffing))
 }
 
 /// `GravityPenalties` read as the original lays it out: the three
@@ -560,10 +620,10 @@ fn mineral_level(cx: &Context<'_>, planet: &Planet, region: &Region) -> usize {
 /// `0x6694d0` for a body's `minerals` and a region's `terrain`.
 fn level_of(cx: &Context<'_>, minerals: u8, terrain: u8) -> usize {
     let m = i64::from(minerals);
-    if !(0..=20).contains(&cx.species.family) {
+    if !(0..=20).contains(&cx.species.mine_family) {
         return m.clamp(0, 5) as usize;
     }
-    let adj = by_species_terrain(&cx.dea.mineral_terrain, cx.species.family, terrain);
+    let adj = by_species_terrain(&cx.dea.mineral_terrain, cx.species.mine_family, terrain);
     (m + adj).clamp(0, 5) as usize
 }
 
@@ -836,7 +896,7 @@ fn industry_apply(a: &IndustryArea, l: &mut Ledger) {
 fn region_industry(
     cx: &Context<'_>,
     planet: &Planet,
-    region: &Region,
+    (index, region): (usize, &Region),
     staffing: Fixed,
     l: &mut Ledger,
 ) {
@@ -846,10 +906,9 @@ fn region_industry(
     for (slot, kind) in region.areas.0.iter().enumerate() {
         if *kind == Some(AreaKind::Industry) {
             let n = labourers(region, slot);
-            let a = match cx.for_area(region, slot) {
-                Some(m) => industry_area(&Context { mods: &m, ..*cx }, staffing, n, planet),
-                None => industry_area(cx, staffing, n, planet),
-            };
+            let a = cx.in_area(region, index, slot, |cx| {
+                industry_area(cx, staffing, n, planet)
+            });
             industry_apply(&a, l);
         }
     }
@@ -911,31 +970,23 @@ pub fn gross_product(cx: &Context<'_>, l: &Ledger, idle: Fixed) -> i64 {
 pub fn region_ledger(
     cx: &Context<'_>,
     planet: &Planet,
-    region: &Region,
+    (index, region): (usize, &Region),
     staffing: Fixed,
 ) -> Ledger {
     let m = cx.mods;
     let p = region.population;
+    let people = cx.local(index).map_or(cx.species, |l| l.species);
     let mut l = Ledger {
-        bio_food_needed: p * cx.species.bio_food,
-        mineral_food_needed: p * cx.species.mineral_food,
+        bio_food_needed: p * people.bio_food,
+        mineral_food_needed: p * people.mineral_food,
         ..Ledger::default()
     };
     for (slot, kind) in region.areas.0.iter().enumerate() {
         let Some(kind) = *kind else { continue };
         let n = labourers(region, slot);
-        match cx.for_area(region, slot) {
-            Some(m) => area_output(
-                &Context { mods: &m, ..*cx },
-                kind,
-                staffing,
-                n,
-                planet,
-                region,
-                &mut l,
-            ),
-            None => area_output(cx, kind, staffing, n, planet, region, &mut l),
-        }
+        cx.in_area(region, index, slot, |cx| {
+            area_output(cx, kind, staffing, n, planet, region, &mut l);
+        });
     }
     l.minerals += (cx.base.mineral_per_pop + m.add(tags::MINERALS_PER_POP))
         * p
@@ -1084,7 +1135,7 @@ pub fn planet_ledger(cx: &Context<'_>, planet: &Planet) -> Ledger {
         ..*cx
     };
     for (i, region) in planet.body.regions.iter().enumerate() {
-        l.add(&region_ledger(&region_cx(i), planet, region, s));
+        l.add(&region_ledger(&region_cx(i), planet, (i, region), s));
     }
     let (eaten, shortage, balance) = food_balance(l.bio, l.bio_food_needed, l.industry_bio_wanted);
     l.bio_stock = l.bio;
@@ -1101,7 +1152,7 @@ pub fn planet_ledger(cx: &Context<'_>, planet: &Planet) -> Ledger {
     l.mineral_shortage = shortage;
     l.mineral_balance = balance;
     for (i, region) in planet.body.regions.iter().enumerate() {
-        region_industry(&region_cx(i), planet, region, s, &mut l);
+        region_industry(&region_cx(i), planet, (i, region), s, &mut l);
     }
     l.gross_product = gross_product(cx, &l, idle);
     l.idle = idle;

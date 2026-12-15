@@ -206,6 +206,10 @@ d > 0 (oppressing less than the race likes):  MdUnrest + d x Amount   (Amount = 
 d < 0 (oppressing more):                      MdUnrest - d x 10,                    tag OppBad
 ```
 
+The race here is the region's own people's, and so are the `MdUnrest`
+entries of its race row and the food whose lack makes it restless (pass
+166, [`economy-turn.md`](economy-turn.md), "Whose race counts").
+
 So each step of oppression below the race's preference removes 10 unrest
 and each step above adds 10. The race kind is region slot 20 (`+0x18`),
 capped at 20 (`0x92841c`); the empire's setting is empire slot 100
