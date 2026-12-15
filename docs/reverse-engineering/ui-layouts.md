@@ -260,17 +260,23 @@ as the next save shows it, item 0 included. So item 0 is paid in full.
   the list has planets and the item is not all given.
 * The treasury pays what was given.
 
-The port adds up the losses (`budget::grants_lost`, `Empire::transfers_lost`),
-since the finance adviser counts them. It shares the item equally among
-the first ten planets; no need of kind 0 or 1 can come up in it. In the
-saves, of the five turns that tell the two apart, an empire of two
-planets loses what one grant of the whole item would in four, so something
-still sends most grants to one planet. The difference is at most 1 AU a turn.
+**What becomes of them (pass 170).** Slot 25 (`0x6b49f0`), which the
+empire's turn runs just before the taxes, moves a planet's `+0x40` to
+`+0x3c`, clears `+0x40` and adds the amount to the planet's balance (slot
+288). Both are saved with the political unit (its fourth and fifth
+figures): `+0x40` is always 0 between turns, and `+0x3c` is last turn's
+grant. A person's item 0 of 133 in one autosave shows up as 126 on their
+planet in the next. An empire of two planets gave both grants to one in
+the saves, most likely because only that one had asked: planets ask for
+money when they split their budget ([`planet-governor.md`](planet-governor.md),
+"Asking for money"). Nothing clears the list, so a request that gets no
+grant waits for a later turn.
 
-Not found: anything that reads a planet's `+0x40`. It is saved (the
-fifth figure of the political unit) and reads 0 in every sample, though
-the treasury paid the grants. The port takes the item off the treasury
-and gives the planets nothing until the reader is found.
+The port does the same (`budget::grants`, `GameState::grant_planets`,
+`Empire::asks`, `Budget::granting` and `granted`), and adds up the losses
+in `Empire::transfers_lost`. Against the autosaves its grants match to the
+AU on 32 of 47 planet turns. The fixed costs (slot 187) are 0 until
+pollution clean-up is ported. A save's waiting requests are not imported.
 
 * **Additional research** (`0x6775c0`, from slot 77): the money buys
   research points in the planets' price tiers (`OverDriveRsch` at the

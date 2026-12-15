@@ -8,6 +8,8 @@
 //! amount), and empire slot 47 puts them on the planets again as the turn
 //! ages, so each counts once, in the same turn. [`unrest`] works out the
 //! reductions; the economy step takes them off (`homeworld::produce`).
+//!
+//! And its grants to planets (item 0): [`grants`].
 
 use moo3_core::Fixed;
 
@@ -162,27 +164,121 @@ pub fn unrest(amount: i64, loss: Fixed, planets: &[Planet]) -> Bought {
     out
 }
 
-/// How many planets share the grants a turn (`0x67cb00`'s list).
-const GRANTED: usize = 10;
+/// How many planets share the grants when none asked for money.
+pub const GRANTED: usize = 10;
+/// The weight each of them then has.
+pub const UNASKED: i64 = 100;
 
-/// What of the grants to planets (item 0, `0x65d830`) is lost on the
-/// way, for an empire of `planets` planets: each of up to ten in turn
-/// gets an equal share of `amount` and `loss` on top, at least 1, while
-/// any is left, and `loss` of that, rounded up, never arrives.
-pub fn grants_lost(amount: i64, loss: Fixed, planets: usize) -> i64 {
-    let n = planets.min(GRANTED);
-    let mut left = amount.max(0);
-    let mut lost = 0;
-    for _ in 0..n {
-        if left == 0 {
-            break;
+/// A planet that may get a grant.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct Asker {
+    /// What its governor asked for ([`UNASKED`] when nobody asked).
+    pub weight: i64,
+    /// Money it can spend ([`crate::spending::available`]).
+    pub available: i64,
+    /// Its own tax income and its balance.
+    pub income: i64,
+    pub balance: i64,
+    /// What it must pay (planet slot 187).
+    pub fixed: i64,
+    /// Its value (`+0x168`, [`crate::planet_value`]).
+    pub value: u32,
+}
+
+/// What one planet got.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Grant {
+    /// Its place in the list given to [`grants`].
+    pub to: usize,
+    /// What reaches it, and what is lost on the way.
+    pub amount: i64,
+    pub lost: i64,
+}
+
+/// What a planet chosen before another is short of.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Need {
+    /// Money for what it must pay, or for that out of its income alone.
+    Short(i64),
+    /// Nothing: the planets went by their value.
+    None,
+}
+
+/// Whether `a` gets a grant before `b` (`0x65d690`): the one shorter of
+/// money for its fixed costs, else of income for them while it holds less
+/// than its income, else the less valuable; `a` when they are equal. The
+/// need that comes with it is the winner's.
+fn before(a: &Asker, b: &Asker) -> (bool, Need) {
+    let by = |x: i64, y: i64| (x >= y, Need::Short(x.max(y)));
+    let (x, y) = (a.fixed - a.available, b.fixed - b.available);
+    if x > 0 || y > 0 {
+        return by(x, y);
+    }
+    let (x, y) = (a.fixed - a.income, b.fixed - b.income);
+    if (x > 0 && a.balance < a.income) || (y > 0 && b.balance < b.income) {
+        return by(x, y);
+    }
+    (a.value <= b.value, Need::None)
+}
+
+/// Share the grants to planets (item 0, `0x65d830`) among `askers`. Each
+/// in turn, the neediest first ([`before`]), gets its weight's share of
+/// `amount` and `loss` on top, at least 1 and at least what it is short
+/// of, while any is left; `loss` of that, rounded up, never arrives. A
+/// planet short of money gets what the *last* comparison made found, not
+/// always its own need (the original's quirk).
+pub fn grants(amount: i64, loss: Fixed, askers: &[Asker]) -> Vec<Grant> {
+    let mut out = Vec::new();
+    let total: i64 = askers.iter().map(|a| a.weight).sum();
+    if amount <= 0 || total <= 0 {
+        return out;
+    }
+    let each = Fixed::from_int(amount).div_int(total);
+    let more = Fixed::ONE + loss;
+    let mut left = amount;
+    let mut waiting: Vec<usize> = (0..askers.len()).collect();
+    while left > 0 && !waiting.is_empty() {
+        let mut best = 0;
+        let mut need = Need::None;
+        for i in 1..waiting.len() {
+            let (wins, n) = before(&askers[waiting[i]], &askers[waiting[best]]);
+            need = n;
+            if wins {
+                best = i;
+            }
         }
-        let share = Fixed::from_int(amount).div_int(n as i64) * (Fixed::ONE + loss);
-        let v = share.trunc().max(1).min(left);
-        lost += crate::projects::ceil(Fixed::from_int(v) * loss);
+        let to = waiting.remove(best);
+        let mut v = (each * Fixed::from_int(askers[to].weight) * more).trunc();
+        if let Need::Short(n) = need {
+            v = v.max(crate::projects::ceil(Fixed::from_int(n) * more));
+        }
+        let v = v.max(1).min(left);
+        let lost = crate::projects::ceil(Fixed::from_int(v) * loss).min(v);
+        out.push(Grant {
+            to,
+            amount: v - lost,
+            lost,
+        });
         left -= v;
     }
-    lost
+    out
+}
+
+/// The planets that share the grants when none asked: the first
+/// [`GRANTED`] by [`before`], each with the same weight.
+pub fn unasked(planets: &[Asker]) -> Vec<usize> {
+    let mut waiting: Vec<usize> = (0..planets.len()).collect();
+    let mut out = Vec::new();
+    while out.len() < GRANTED && !waiting.is_empty() {
+        let mut best = 0;
+        for i in 1..waiting.len() {
+            if before(&planets[waiting[i]], &planets[waiting[best]]).0 {
+                best = i;
+            }
+        }
+        out.push(waiting.remove(best));
+    }
+    out
 }
 
 /// `got x 100 / gross`, at most 100.
@@ -243,18 +339,60 @@ mod tests {
         assert_eq!(unrest(0, five_percent(), &[planet(80, 1)]).cost(), 0);
     }
 
+    fn asker(weight: i64, value: u32) -> Asker {
+        Asker {
+            weight,
+            value,
+            available: 500,
+            income: 100,
+            balance: 400,
+            fixed: 0,
+        }
+    }
+
     #[test]
-    fn grants_lose_a_little_on_the_way() {
-        let loss = Fixed::from_ratio(1, 20).unwrap();
-        // One planet gets it all: a twentieth, rounded up.
-        assert_eq!(grants_lost(330, loss, 1), 17);
-        // Two: 105 and the 95 left, each rounded up on its own.
-        assert_eq!(grants_lost(200, loss, 2), 6 + 5);
-        // Nothing to give, or nobody to give it to.
-        assert_eq!(grants_lost(0, loss, 3), 0);
-        assert_eq!(grants_lost(-5, loss, 3), 0);
-        assert_eq!(grants_lost(200, loss, 0), 0);
-        // At most ten planets get any: 1 AU each, then nothing is left.
-        assert_eq!(grants_lost(5, loss, 40), 5);
+    fn grants_go_by_what_was_asked_the_least_valuable_first() {
+        let got = |amount, askers: &[Asker]| -> Vec<(usize, i64, i64)> {
+            grants(amount, five_percent(), askers)
+                .iter()
+                .map(|g| (g.to, g.amount, g.lost))
+                .collect()
+        };
+        // One planet gets it all; a twentieth, rounded up, is lost.
+        assert_eq!(got(330, &[asker(978, 5)]), [(0, 313, 17)]);
+        // Three to one: the poorer planet first, with the loss on top of
+        // its share (just under 315 in 16.16); the other gets the rest.
+        assert_eq!(
+            got(400, &[asker(100, 90), asker(300, 20)]),
+            [(1, 298, 16), (0, 81, 5)]
+        );
+        // Equal ones: the later first.
+        assert_eq!(got(200, &[asker(1, 7), asker(1, 7)])[0].0, 1);
+        // Nothing to give, or nobody asking.
+        assert!(got(0, &[asker(1, 1)]).is_empty());
+        assert!(got(-5, &[asker(1, 1)]).is_empty());
+        assert!(got(200, &[]).is_empty());
+        // At least 1 each, then nothing is left.
+        assert_eq!(got(3, &[asker(1, 1); 40]).len(), 3);
+    }
+
+    #[test]
+    fn a_planet_short_of_money_is_helped_first_and_in_full() {
+        let poor = Asker {
+            available: -200,
+            balance: -300,
+            ..asker(1, 900)
+        };
+        let g = grants(400, five_percent(), &[asker(99, 1), poor]);
+        // 200 and a twentieth (just under, in 16.16) on top.
+        assert_eq!((g[0].to, g[0].amount + g[0].lost), (1, 210));
+        assert_eq!(g[1].to, 0);
+    }
+
+    #[test]
+    fn ten_planets_share_what_nobody_asked_for() {
+        let planets: Vec<Asker> = (0..14).map(|v| asker(UNASKED, 20 - v)).collect();
+        let chosen = unasked(&planets);
+        assert_eq!(chosen, [13, 12, 11, 10, 9, 8, 7, 6, 5, 4]);
     }
 }

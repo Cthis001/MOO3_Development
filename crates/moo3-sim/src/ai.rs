@@ -915,6 +915,9 @@ fn planets(
             // military, planetary, improvements. The military queue is not
             // the governor's, so its stay 0.
             let mut weights = [[0i64; 3]; 3];
+            // The planet with this turn's new items in its queues: the
+            // original queues them at once, before the split.
+            let mut filled = planet.clone();
             // Where areas would go and who works, the same for both
             // queues.
             let sites = crate::homeworld::area_sites(rules, &info, &mods, planet);
@@ -949,30 +952,72 @@ fn planets(
                     rng,
                     &mut weights[row],
                 );
-                match pick {
-                    Some((governor::Item::Area(kind), at)) => out.push(Command::BuildArea {
-                        star,
-                        orbit: planet.orbit,
-                        kind: kind.code(),
-                        at,
-                    }),
-                    Some((governor::Item::Building(tech, _), at)) => {
-                        out.push(Command::BuildBuilding {
+                let Some(Pick {
+                    item,
+                    at,
+                    replaces,
+                    priority,
+                }) = pick
+                else {
+                    continue;
+                };
+                let (new, command) = match item {
+                    governor::Item::Area(kind) => {
+                        let race = info.modifiers(&effects);
+                        let tag = crate::modifiers::Tag::new("mBuildAU");
+                        let new = crate::improvements::area_order(
+                            &rules.dea.base_cost,
+                            kind,
+                            race.add(tag),
+                            race.mul(tag),
+                        );
+                        let command = Command::BuildArea {
+                            star,
+                            orbit: planet.orbit,
+                            kind: kind.code(),
+                            at,
+                        };
+                        (new, command)
+                    }
+                    governor::Item::Building(tech, _) => {
+                        let Ok((new, _)) = state.building_item(empire, star, planet.orbit, tech)
+                        else {
+                            continue;
+                        };
+                        let command = Command::BuildBuilding {
                             star,
                             orbit: planet.orbit,
                             tech,
                             at,
-                        });
+                        };
+                        (new, command)
                     }
-                    None => {}
+                };
+                let items = if queue == Queue::Planetary {
+                    &mut filled.planet_queue
+                } else {
+                    &mut filled.improvement_queue
+                };
+                let place = usize::from(at).min(items.len());
+                if replaces && place < items.len() {
+                    items.remove(place);
+                    out.push(Command::RemoveBuild {
+                        star,
+                        orbit: planet.orbit,
+                        queue: row as u8,
+                        at,
+                    });
                 }
+                items.insert(place, new);
+                governor::push_weight(&mut weights[row], place, priority);
+                out.push(command);
             }
             // Then the spending split (`0x64c910`).
-            let shares = spending_split(
+            let (shares, ask) = spending_split(
                 rules,
                 &info,
                 &mods,
-                planet,
+                &filled,
                 (e.war_footing, e.spending_policy),
                 &weights,
             );
@@ -987,13 +1032,21 @@ fn planets(
                     });
                 }
             }
+            if ask > 0 {
+                out.push(Command::AskMoney {
+                    star,
+                    orbit: planet.orbit,
+                    amount: u32::try_from(ask).unwrap_or(u32::MAX),
+                });
+            }
         }
     }
 }
 
 /// A computer planet's spending shares for categories 0 to 5 (see
-/// `crate::spending_ai`), from last turn's figures and the queues as they
-/// stand (this turn's new items are orders not yet carried out).
+/// `crate::spending_ai`), from last turn's figures and the queues with
+/// this turn's new items in them (but for the military's, which are
+/// ordered later).
 fn spending_split(
     rules: &crate::homeworld::RaceRules,
     info: &crate::homeworld::RaceInfo<'_>,
@@ -1001,7 +1054,7 @@ fn spending_split(
     planet: &crate::system::Planet,
     (footing, policy): (u8, u8),
     weights: &[[i64; 3]; 3],
-) -> [i64; crate::spending_ai::SET] {
+) -> ([i64; crate::spending_ai::SET], i64) {
     use crate::spending_ai::{QueueItem, SplitInput};
     let level =
         |tag: &str| usize::try_from(mods.add(crate::modifiers::Tag::new(tag)).round()).unwrap_or(0);
@@ -1053,10 +1106,11 @@ fn spending_split(
         });
     let f = usize::from(footing.min(4));
     let mb = &rules.military_build;
-    crate::spending_ai::split(&SplitInput {
+    crate::spending_ai::split_and_ask(&SplitInput {
         budget: crate::spending::available(&planet.budget, l.gross_product),
         balance: planet.budget.balance,
         income: planet.budget.income,
+        granted: planet.budget.granted,
         gross_product: l.gross_product,
         policy,
         military_floor: mb.mil_spending_floor[f],
@@ -1148,6 +1202,15 @@ fn general(a: &crate::economy::Areas) -> impl Iterator<Item = AreaKind> + '_ {
     a.0[..2].iter().flatten().copied()
 }
 
+/// What a governor adds to a queue.
+struct Pick {
+    item: governor::Item,
+    at: u8,
+    /// The item now at `at` makes way for it.
+    replaces: bool,
+    priority: Fixed,
+}
+
 /// What the governor adds to one of `planet`'s queues (`0x643280`), and
 /// where: the improvement queue draws from its buildings and the areas,
 /// the planetary queue from its buildings alone.
@@ -1163,7 +1226,7 @@ fn governor_pick(
     queue: Queue,
     rng: &mut GameRng,
     weights: &mut [i64; 3],
-) -> Option<(governor::Item, u8)> {
+) -> Option<Pick> {
     use crate::governor::{Candidate, PlanetFacts, Supply};
     use crate::modifiers::Tag;
     use crate::planet_buildings::Place;
@@ -1369,11 +1432,22 @@ fn governor_pick(
             let share = Fixed::from_int(item.progress)
                 .checked_div(Fixed::from_int(item.cost))
                 .unwrap_or(Fixed::ZERO);
-            governor::queued_priority(p, i, share, item.turns)
+            governor::queued_priority(p, item.governor, i, share, item.turns)
         })
         .collect();
-    let at = governor::place(pick.priority, &standings, items.len())?;
-    Some((pick.item, u8::try_from(at).unwrap_or(u8::MAX)))
+    let own = items.iter().filter(|i| i.governor).count();
+    let replaces = queue == Queue::Improvements && own >= governor::OWN_IMPROVEMENTS;
+    let at = if replaces {
+        governor::replace(pick.priority, &standings)?
+    } else {
+        governor::place(pick.priority, &standings, items.len())?
+    };
+    Some(Pick {
+        item: pick.item,
+        at: u8::try_from(at).unwrap_or(u8::MAX),
+        replaces,
+        priority: pick.priority,
+    })
 }
 
 /// Most rounds spent bringing the sliders back to 100 (`0x2711`).

@@ -380,6 +380,24 @@ pub enum Command {
     /// player's governors). The original asks nothing about the planet,
     /// so neither does the port. See [`crate::migration`].
     SetMigrationTarget { star: StarId, orbit: u8, on: bool },
+    /// Take item `at` (from 0) out of one of a planet's build queues
+    /// (order 61 with the place and nothing to add, `0x666c00`): queue 0
+    /// is the military one, 1 the planetary one and 2 the improvements.
+    /// What was put into the item is lost.
+    RemoveBuild {
+        star: StarId,
+        orbit: u8,
+        queue: u8,
+        at: u8,
+    },
+    /// A planet's governor asks its empire for `amount` AU (order 20,
+    /// `0x64c780`). The grants to planets are shared out by what was asked
+    /// ([`crate::budget::grants`]).
+    AskMoney {
+        star: StarId,
+        orbit: u8,
+        amount: u32,
+    },
     /// The New Orions mean to punish `target` (`0x638610`, called by their
     /// AI's answer to a declaration of war). Only the New Orions' computer
     /// player sends it.
@@ -476,6 +494,8 @@ impl Command {
             Self::SetResearchGoal { .. } => 68,
             Self::SetAutoColonize { .. } => 69,
             Self::SetMigrationTarget { .. } => 70,
+            Self::RemoveBuild { .. } => 71,
+            Self::AskMoney { .. } => 72,
         }
     }
 }
@@ -666,6 +686,24 @@ impl CommandBuffer {
                     w.extend(star.0.to_le_bytes());
                     w.push(*orbit);
                     w.push(u8::from(*on));
+                }
+                Command::RemoveBuild {
+                    star,
+                    orbit,
+                    queue,
+                    at,
+                } => {
+                    w.extend(star.0.to_le_bytes());
+                    w.extend([*orbit, *queue, *at]);
+                }
+                Command::AskMoney {
+                    star,
+                    orbit,
+                    amount,
+                } => {
+                    w.extend(star.0.to_le_bytes());
+                    w.push(*orbit);
+                    w.extend(amount.to_le_bytes());
                 }
                 Command::MarkSmackdown { target }
                 | Command::PunishEmpire { target }
@@ -1032,6 +1070,17 @@ impl CommandBuffer {
                     star: StarId(r.u32()?),
                     orbit: r.u8()?,
                     on: r.u8()? != 0,
+                },
+                71 => Command::RemoveBuild {
+                    star: StarId(r.u32()?),
+                    orbit: r.u8()?,
+                    queue: r.u8()?,
+                    at: r.u8()?,
+                },
+                72 => Command::AskMoney {
+                    star: StarId(r.u32()?),
+                    orbit: r.u8()?,
+                    amount: r.u32()?,
                 },
                 68 => Command::SetResearchGoal {
                     tag: {
@@ -1570,6 +1619,17 @@ mod tests {
             star: StarId(77),
             orbit: 3,
             on: true,
+        })
+        .push(Command::RemoveBuild {
+            star: StarId(78),
+            orbit: 4,
+            queue: 2,
+            at: 1,
+        })
+        .push(Command::AskMoney {
+            star: StarId(79),
+            orbit: 5,
+            amount: 978,
         });
         b
     }

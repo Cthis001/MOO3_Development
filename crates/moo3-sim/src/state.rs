@@ -186,6 +186,10 @@ pub struct GameState {
     /// [`GameState::with_empires`]): its random streams take turn key 0,
     /// which no turn uses, so they differ from the first turn's.
     opening: bool,
+    /// True only while a person's advisers' orders are carried out: what
+    /// they build is their planets' governors' order
+    /// ([`crate::shipyard::BuildItem::governor`]).
+    advising: bool,
     /// What each person's units cost when their turn opened, before their
     /// advisers' orders were applied (`+0x2bc` and `+0x2c0`, kept by the
     /// economy turn): the figure their maintenance budget is held against
@@ -321,6 +325,7 @@ impl GameState {
             },
             draws: 0,
             opening: false,
+            advising: false,
             kept_upkeep: Vec::new(),
             calmed: Vec::new(),
             reports: Vec::new(),
@@ -654,6 +659,7 @@ impl GameState {
             },
             draws: 0,
             opening: false,
+            advising: false,
             kept_upkeep: Vec::new(),
             calmed: Vec::new(),
             reports: Vec::new(),
@@ -727,13 +733,26 @@ impl GameState {
             .map(|&id| (id, self.unit_upkeep(id)))
             .collect();
         for id in people {
-            for c in ai::advisers(self, id) {
+            let orders = ai::advisers(self, id);
+            self.advising = true;
+            for c in orders {
                 // The advisers' orders are checked like a person's; one
                 // that does not fit is dropped.
                 let _ = self.apply(Issuer::Empire(id), &c);
             }
+            self.advising = false;
             self.check_treasury(id);
         }
+    }
+
+    /// Whether a build order of `id` comes from its planets' governors: a
+    /// computer's always do, a person's while their advisers' orders are
+    /// carried out.
+    fn governs(&self, id: EmpireId) -> bool {
+        self.advising
+            || self
+                .empire(id)
+                .is_some_and(|e| e.controller == crate::empire::Controller::Ai)
     }
 
     /// The turn part of every random stream's key: the turn plus 1, or 0
@@ -2244,6 +2263,7 @@ impl GameState {
             progress: 0,
             building: Some((tech, code)),
             troop: false,
+            governor: false,
         };
         let queue = crate::planet_buildings::queue_of(app).ok_or_else(|| {
             Rejection::Invalid(format!("{} is not built in a planet's queues", app.id))
@@ -2318,6 +2338,7 @@ impl GameState {
             }
             let id = e.id;
             let items = e.budget_items;
+            let lost = self.grant_planets(id, items[crate::empire::GRANTS], grant_loss);
             let mut at = Vec::new();
             let mut planets = Vec::new();
             for (star, s) in self.galaxy.systems.iter().enumerate() {
@@ -2338,8 +2359,7 @@ impl GameState {
                     .map(|((star, orbit), v)| (star, orbit, *v)),
             );
             let e = &mut self.empires[i];
-            e.transfers_lost +=
-                crate::budget::grants_lost(items[crate::empire::GRANTS], grant_loss, planets.len());
+            e.transfers_lost += lost;
             // Item 4: the interest on last turn's debt.
             let interest = -e.ledger.debt_interest.min(0);
             e.owed += interest;
@@ -2351,6 +2371,76 @@ impl GameState {
                 - unrest.cost()
                 - items[crate::empire::GRANTS].max(0);
         }
+    }
+
+    /// Hand an empire's grants to its planets (item 0, `0x65d830`): those
+    /// that asked ([`crate::empire::Empire::asks`]), or the neediest when
+    /// none did. Returns what is lost on the way. Planets it no longer
+    /// owns drop off the list (the original only drops those whose
+    /// governor is gone).
+    fn grant_planets(&mut self, id: EmpireId, amount: i64, loss: Fixed) -> i64 {
+        if amount <= 0 {
+            return 0;
+        }
+        let values = crate::planet_value::Valuer::new(self);
+        let asker = |star: usize, p: &crate::system::Planet, weight: i64| crate::budget::Asker {
+            weight,
+            available: crate::spending::available(&p.budget, p.economy.gross_product),
+            income: p.budget.income,
+            balance: p.budget.balance,
+            fixed: 0,
+            value: values.value(star, p).total(),
+        };
+        let mut at: Vec<(moo3_core::StarId, u8)> = Vec::new();
+        let mut askers = Vec::new();
+        let asks = self.empire(id).map(|e| e.asks.clone()).unwrap_or_default();
+        for (star, orbit, weight) in asks {
+            let system = self.galaxy.systems.get(star.0 as usize);
+            let planet = system
+                .and_then(Option::as_ref)
+                .and_then(|s| s.planets.iter().find(|p| p.orbit == orbit))
+                .filter(|p| p.owner == Some(id));
+            if let Some(p) = planet {
+                at.push((star, orbit));
+                askers.push(asker(star.0 as usize, p, weight));
+            }
+        }
+        if askers.iter().all(|a| a.weight == 0) {
+            let mut places = Vec::new();
+            let mut all = Vec::new();
+            for star in self.system_order(id) {
+                let system = self.galaxy.systems.get(star.0 as usize);
+                let planets = system.and_then(Option::as_ref).map(|s| &s.planets);
+                for p in planets.into_iter().flatten() {
+                    if p.owner == Some(id) {
+                        places.push((star, p.orbit));
+                        all.push(asker(star.0 as usize, p, crate::budget::UNASKED));
+                    }
+                }
+            }
+            for k in crate::budget::unasked(&all) {
+                at.push(places[k]);
+                askers.push(all[k]);
+            }
+        }
+        let grants = crate::budget::grants(amount, loss, &askers);
+        for g in &grants {
+            let (star, orbit) = at[g.to];
+            let system = self.galaxy.systems.get_mut(star.0 as usize);
+            let planets = system.and_then(Option::as_mut).map(|s| &mut s.planets);
+            if let Some(p) = planets.into_iter().flatten().find(|p| p.orbit == orbit) {
+                p.budget.granting += g.amount;
+            }
+        }
+        // The ones served are off the list; any others wait.
+        let waiting = (0..at.len())
+            .filter(|k| !grants.iter().any(|g| g.to == *k))
+            .map(|k| (at[k].0, at[k].1, askers[k].weight))
+            .collect();
+        if let Some(e) = self.empire_mut(id) {
+            e.asks = waiting;
+        }
+        grants.iter().map(|g| g.lost).sum()
     }
 
     /// Each empire's military scraps the forces its maintenance budget
@@ -2859,6 +2949,8 @@ impl GameState {
                 | Command::SetFightTarget { .. }
                 | Command::SetAutoColonize { .. }
                 | Command::SetMigrationTarget { .. }
+                | Command::RemoveBuild { .. }
+                | Command::AskMoney { .. }
                 | Command::MarkSmackdown { .. }
                 | Command::PunishEmpire { .. }
                 | Command::EndSmackdown { .. }
@@ -3569,12 +3661,13 @@ impl GameState {
                     .map(|i| i.modifiers(&empire.effects()))
                     .unwrap_or_default();
                 let tag = crate::modifiers::Tag::new("mBuildAU");
-                let item = crate::improvements::area_order(
+                let mut item = crate::improvements::area_order(
                     &rules.dea.base_cost,
                     area,
                     mods.add(tag),
                     mods.mul(tag),
                 );
+                item.governor = self.governs(id);
                 let planet = self
                     .galaxy
                     .systems
@@ -3601,7 +3694,8 @@ impl GameState {
                     at,
                 },
             ) => {
-                let (item, queue) = self.building_item(id, *star, *orbit, *tech)?;
+                let (mut item, queue) = self.building_item(id, *star, *orbit, *tech)?;
+                item.governor = self.governs(id);
                 let planet = self
                     .galaxy
                     .systems
@@ -3616,6 +3710,69 @@ impl GameState {
                 };
                 let at = usize::from(*at).min(queue.len());
                 queue.insert(at, item);
+                Ok(())
+            }
+            (
+                Issuer::Empire(id),
+                Command::AskMoney {
+                    star,
+                    orbit,
+                    amount,
+                },
+            ) => {
+                let owned = self
+                    .galaxy
+                    .systems
+                    .get(star.0 as usize)
+                    .and_then(|s| s.as_ref())
+                    .is_some_and(|s| {
+                        s.planets
+                            .iter()
+                            .any(|p| p.orbit == *orbit && p.owner == Some(id))
+                    });
+                if !owned {
+                    return Err(Rejection::Invalid(format!(
+                        "no planet of yours at orbit {orbit} of star {}",
+                        star.0
+                    )));
+                }
+                let empire = self.empire_mut(id).ok_or(Rejection::NoSuchIssuer)?;
+                empire.asks.push((*star, *orbit, i64::from(*amount)));
+                Ok(())
+            }
+            (
+                Issuer::Empire(id),
+                Command::RemoveBuild {
+                    star,
+                    orbit,
+                    queue,
+                    at,
+                },
+            ) => {
+                let planet = self
+                    .galaxy
+                    .systems
+                    .get_mut(star.0 as usize)
+                    .and_then(|s| s.as_mut())
+                    .and_then(|s| s.planets.iter_mut().find(|p| p.orbit == *orbit))
+                    .filter(|p| p.owner == Some(id))
+                    .ok_or_else(|| {
+                        Rejection::Invalid(format!(
+                            "no planet of yours at orbit {orbit} of star {}",
+                            star.0
+                        ))
+                    })?;
+                let items = match queue {
+                    0 => &mut planet.ship_queue,
+                    1 => &mut planet.planet_queue,
+                    2 => &mut planet.improvement_queue,
+                    _ => return Err(Rejection::Invalid(format!("no build queue {queue}"))),
+                };
+                let at = usize::from(*at);
+                if at >= items.len() {
+                    return Err(Rejection::Invalid(format!("no item {at} in that queue")));
+                }
+                items.remove(at);
                 Ok(())
             }
             (

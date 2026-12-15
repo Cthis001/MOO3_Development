@@ -5,9 +5,8 @@
 //!
 //! Ported so far: the budget from the planet's income and balance, the
 //! split, research, the three build queues' points, and terraforming's
-//! money (category 4, spent by `crate::terraform`). The military,
-//! pollution clean-up and the planet's transfers are not built yet, so
-//! they spend nothing.
+//! money (category 4, spent by `crate::terraform`), and the grants an
+//! empire gives. Pollution clean-up is not built yet, so it costs nothing.
 
 use moo3_core::{Fixed, StableHash, StateHasher};
 
@@ -37,9 +36,20 @@ pub const TIERS: usize = 8;
 pub struct Budget {
     /// Money the planet holds (colony `+0x88`); negative is debt.
     pub balance: i64,
-    /// The tax the planet raised at its own rate last turn (planet
-    /// `+0x30`, through slot 41 to itself).
+    /// The tax that came to the planet last turn (planet `+0x30`, through
+    /// slot 41): what it raised at its own rate and, where it collects
+    /// for its system, the system's.
     pub income: i64,
+    /// The empire whose system tax this planet collects (the system's
+    /// `+0x1c`): the first planet an empire has in a system, until it
+    /// loses it.
+    pub collects_for: Option<moo3_core::EmpireId>,
+    /// Grants from its empire on their way (planet `+0x40`), given with
+    /// the orders ([`crate::budget::grants`]).
+    pub granting: i64,
+    /// The grants that reached it last turn (planet `+0x3c`), already in
+    /// its balance. The governor's split counts them as income.
+    pub granted: i64,
     /// Spending shares by category, in thousandths (order 6).
     pub shares: [u16; CATEGORIES],
     /// Research points bought this turn (colony `+0x1d0`).
@@ -51,9 +61,21 @@ impl Default for Budget {
         Self {
             balance: 0,
             income: 0,
+            collects_for: None,
+            granting: 0,
+            granted: 0,
             shares: DEFAULT_SHARES,
             research_points: 0,
         }
+    }
+}
+
+impl Budget {
+    /// What its empire granted it arrives (slot 25, `0x6b49f0`, just
+    /// before the taxes of its turn).
+    pub fn receive_grants(&mut self) {
+        self.granted = std::mem::take(&mut self.granting);
+        self.balance = self.balance.saturating_add(self.granted);
     }
 }
 
@@ -61,6 +83,9 @@ impl StableHash for Budget {
     fn stable_hash(&self, h: &mut StateHasher) {
         h.i64(self.balance);
         h.i64(self.income);
+        h.u32(self.collects_for.map_or(u32::MAX, |e| e.0));
+        h.i64(self.granting);
+        h.i64(self.granted);
         for s in self.shares {
             h.u32(u32::from(s));
         }

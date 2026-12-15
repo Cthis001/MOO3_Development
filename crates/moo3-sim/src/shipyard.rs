@@ -31,6 +31,11 @@ pub struct BuildItem {
     /// Ground units (in the military queue with the ships): `design` is
     /// the unit type.
     pub troop: bool,
+    /// The planet's own governor ordered it (entry `+0x20`, who placed
+    /// the order: a planet's governor gives its planet, a person 0). The
+    /// governor keeps at most two of its own in the improvement queue,
+    /// and ranks the others 500 higher.
+    pub governor: bool,
 }
 
 impl StableHash for BuildItem {
@@ -47,6 +52,9 @@ impl StableHash for BuildItem {
         }
         if self.troop {
             h.u8(b'T');
+        }
+        if self.governor {
+            h.u8(b'G');
         }
     }
 }
@@ -76,6 +84,7 @@ impl BuildItem {
             progress: 0,
             building: None,
             troop: false,
+            governor: false,
         }
     }
 }
@@ -168,6 +177,7 @@ mod tests {
             progress: 0,
             building: None,
             troop: false,
+            governor: false,
         };
         let mut q = vec![item(50), item(30), item(40)];
         let done = progress(&mut q, 70);
@@ -192,6 +202,7 @@ mod tests {
             progress: 0,
             building: None,
             troop: false,
+            governor: false,
         }];
         // Turn 1: keeps back a point for each of the 2 turns still to go.
         assert!(progress(&mut q, 100).is_empty());

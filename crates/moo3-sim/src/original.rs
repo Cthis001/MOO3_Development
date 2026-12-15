@@ -642,15 +642,22 @@ pub fn empires(
                 let Some(Some(s)) = galaxy.systems.get_mut(usize::from(*star)) else {
                     continue;
                 };
-                for (orbit, unit) in &system.planets {
+                for (k, (orbit, unit)) in system.planets.iter().enumerate() {
                     if let Some(planet) = s.planets.iter_mut().find(|x| x.orbit == *orbit) {
                         planet.owner = Some(id);
+                        // The save does not name the planet that collects
+                        // the system's tax: the first listed does.
+                        planet.budget.collects_for = (k == 0).then_some(id);
                         // The planet's gross product (`+0x34`), which the
                         // advisers read before the turn works it out again.
                         planet.economy.gross_product = i64::from(unit.field_30[1] as i32);
                         // What it raised at its own rate (`+0x30`), part of
                         // what it can spend.
                         planet.budget.income = i64::from(unit.field_30[0] as i32);
+                        // The grants it had last turn (`+0x3c`) and any on
+                        // their way (`+0x40`, 0 between turns).
+                        planet.budget.granted = i64::from(unit.field_30[3] as i32);
+                        planet.budget.granting = i64::from(unit.field_30[4] as i32);
                     }
                 }
             }
@@ -768,6 +775,7 @@ fn colony(planet: &mut Planet, p: &gam::Planet, c: &gam::Colony) {
                     progress: i64::from(n[3] & 0xffff),
                     building: None,
                     troop: false,
+                    governor: n[4] != 0,
                 };
                 match e.tag >> 32 {
                     1 => {}

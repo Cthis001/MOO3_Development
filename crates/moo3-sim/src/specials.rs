@@ -1032,7 +1032,7 @@ pub fn elimination_cost(planet: &mut Planet) -> i64 {
     if sum == 0 {
         return 0;
     }
-    let cap = planet.budget.income / 20;
+    let cap = (planet.budget.income + planet.budget.granted) / 20;
     if (cap as u32) <= (sum as u32) {
         cap
     } else {

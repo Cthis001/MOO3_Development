@@ -715,8 +715,9 @@ AI's choices since pass 93).
   no military maintenance (budget item 9), which costs the New Orions
   1,040 AU a turn. Ported from empire slots 334 and 335; see
   [`ai.md`](ai.md), the finance adviser.
-- Planet `+0x38` (the sum of the children's slot 23), and the rest of the
-  empire turn: slot 25 and how the treasury is spent. Tax rates are
+- Planet `+0x38` (the sum of the children's slot 23), and the rest of how
+  the treasury is spent. Slot 25 brings in the empire's grants
+  ([`ui-layouts.md`](ui-layouts.md), "Grants to planets"). Tax rates are
   answered in
   [`government-unrest-research.md`](government-unrest-research.md).
 - The rest of planet spending: buildings in queue 0, the military, pollution clean-up, debt interest. The three build queues are paid (military, planetary, improvements), and category 4 pays for terraforming ([`terraforming.md`](terraforming.md), pass 100).

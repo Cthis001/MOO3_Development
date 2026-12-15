@@ -593,6 +593,28 @@ impl StableHash for Region {
     }
 }
 
+/// The planet that collects `empire`'s system tax in `system` (its place
+/// among the planets), marked on the way ([`Planet::budget`]'s
+/// `collects_for`). An empire's first planet in a system collects (system
+/// slot 74, `0x6d9d60`) and goes on until the empire loses it (slot 15);
+/// then its next planet does. Of planets that came in the same turn the
+/// port takes the innermost.
+pub fn collector(system: &mut StarSystem, empire: EmpireId) -> Option<usize> {
+    let owned = |p: &Planet| p.owner == Some(empire);
+    let planets = &mut system.planets;
+    for p in planets.iter_mut() {
+        if p.budget.collects_for.is_some() && p.budget.collects_for != p.owner {
+            p.budget.collects_for = None;
+        }
+    }
+    let at = planets
+        .iter()
+        .position(|p| owned(p) && p.budget.collects_for.is_some())
+        .or_else(|| planets.iter().position(owned))?;
+    planets[at].budget.collects_for = Some(empire);
+    Some(at)
+}
+
 impl StableHash for Planet {
     fn stable_hash(&self, h: &mut StateHasher) {
         h.u8(self.orbit);
