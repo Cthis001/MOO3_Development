@@ -438,6 +438,7 @@ mod tests {
             terrain: 0,
             ecosystem: 0,
             population: Fixed::from_int(people),
+            people: None,
             areas: Areas(areas),
             unrest: Fixed::ZERO,
             unrest_state: 0,

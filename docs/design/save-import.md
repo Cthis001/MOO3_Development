@@ -62,6 +62,9 @@ kind of object in a new save gets that object added.
      capital, government, treasury, taxes, budget, research points, war
      footing, spending policy and oppression; which planets each holds,
      with its people in each region. `original::empires` builds them.
+     Natives come in too, on owned planets and on planets nobody owns:
+     a region whose people are a native species (8 to 18, race 0) keeps
+     them as its `people`.
      The guardian (slot 32) is left out: the port has no such empire.
      Colonies' own figures (tax rate, queues) come with 5d.
    * **5c, ships** (done). `original::fleets` reads each design as a

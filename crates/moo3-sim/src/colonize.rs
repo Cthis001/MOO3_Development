@@ -38,22 +38,29 @@ pub(crate) fn min_population() -> Fixed {
     Fixed::parse_decimal("0.0008").unwrap_or(Fixed::ZERO)
 }
 
-/// The region a pod settles (`0x6ad900`): the first region whose
-/// population is below the race's limit there. The original prefers the
-/// region the empire's scan of the planet rates highest; scans are not
-/// ported, and with none the first such region wins. A region's limit is
-/// never below 1, so on an unsettled planet that is region 0.
+/// The region a pod settles (`0x6ad900`): the first region that holds
+/// no other people (natives, say) and whose population is below the
+/// race's limit there. The original prefers the region the empire's scan
+/// of the planet rates highest; scans are not ported, and with none the
+/// first such region wins. A region's limit is never below 1, so on an
+/// unsettled planet that is the first region without natives.
 fn pick_region(planet: &Planet) -> Option<usize> {
-    if planet.body.regions.is_empty() {
-        None
-    } else {
-        Some(0)
-    }
+    planet
+        .body
+        .regions
+        .iter()
+        .position(|r| r.others().is_none())
 }
 
+/// Land `population` of `owner`'s people in a region and give it the
+/// planet. The original gives the planet at the turn's ownership check
+/// (`0x69c8b0`), and with it every region (planet slot `0x228`,
+/// `0x693c90`): natives living in the others stay who they are and
+/// answer to the new owner.
 fn settle(planet: &mut Planet, region: usize, owner: EmpireId, population: Fixed) {
     planet.owner = Some(owner);
     if let Some(r) = planet.body.regions.get_mut(region) {
+        r.people = None;
         r.population += population;
         if r.population < min_population() {
             r.population = Fixed::ZERO;

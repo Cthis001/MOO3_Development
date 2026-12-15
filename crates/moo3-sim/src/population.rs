@@ -6,7 +6,7 @@ use moo3_core::Fixed;
 use moo3_data::rules::population::PopulationTables;
 use moo3_data::rules::SpeciesHabitability;
 
-use crate::system::{Body, Region};
+use crate::system::Body;
 
 /// Climate classes, best first.
 pub const CLASS_NAMES: [&str; 8] = ["Paradise", "Sweet Spot", "G1", "G2", "Y1", "Y2", "R1", "R2"];
@@ -82,7 +82,7 @@ pub fn climate_class(tables: &PopulationTables, body: &Body, species: &SpeciesHa
 
 /// The `EcosystemMods` multiplier for a region's density: below -2 means
 /// no ecosystem.
-fn ecosystem_mult(tables: &PopulationTables, density: i8) -> Fixed {
+pub fn ecosystem_mult(tables: &PopulationTables, density: i8) -> Fixed {
     let i = if density < -2 {
         0
     } else {
@@ -93,30 +93,67 @@ fn ecosystem_mult(tables: &PopulationTables, density: i8) -> Fixed {
 
 /// `round(v / 10) - 1`, kept inside the table (the original reads outside
 /// it for values under 5).
-fn tenths_index(v: u8, len: usize) -> usize {
-    let i = Fixed::from_int(i64::from(v)).div_int(10).round() - 1;
+fn tenths_index(v: Fixed, len: usize) -> usize {
+    let i = v.div_int(10).round() - 1;
     i.clamp(0, len as i64 - 1) as usize
 }
 
-/// Inputs to a population limit that come from the owner's modifiers.
-/// Zero until the modifier stack is ported.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+/// Inputs to a population limit that come from modifiers.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct CapModifiers {
-    /// Added to each region's base (`MaxPop` modifiers).
+    /// Added to each region's base (`MaxPop` add sums).
     pub max_pop: Fixed,
-    /// Climate classes the empire can ignore: its `TFormRin` level
-    /// (empire slot `0x358`).
+    /// `MaxPop` multipliers: they scale the planet's own figure, not its
+    /// moons' (theirs is scaled by each region's ecosystem instead).
+    pub max_pop_mult: Fixed,
+    /// Climate classes the empire can ignore on moons: its `TFormRin`
+    /// level (empire slot `0x358`).
     pub class_shift: u8,
-    /// Raises the floor of 1 per region (`MinMaxPop` modifiers).
+    /// Raises the floor of 1 per region (`MnMaxPop` add sums).
     pub min_max_pop: Fixed,
 }
 
-/// `0x6b1e30`: the population limit per region of `body` for a species.
-/// Each region's limit is the base for the planet's size plus the
-/// lifestyle bonus and `MaxPop`, times the class and ecosystem
-/// multipliers, and at least 1. The limits are summed and divided by the
-/// planet's size.
-pub fn population_limit(
+impl Default for CapModifiers {
+    fn default() -> Self {
+        Self {
+            max_pop: Fixed::ZERO,
+            max_pop_mult: Fixed::ONE,
+            class_shift: 0,
+            min_max_pop: Fixed::ZERO,
+        }
+    }
+}
+
+/// `0x6ca950`: what one region of `body` holds for a species: the base
+/// for the body's region count plus `MaxPop` and the lifestyle bonus,
+/// times the class multiplier and `mult`, and at least `floor`.
+fn cap(
+    tables: &PopulationTables,
+    body: &Body,
+    class: usize,
+    lifestyle: Lifestyle,
+    add: Fixed,
+    mult: Fixed,
+    floor: Fixed,
+) -> Fixed {
+    let regions = body.regions.len().min(12);
+    let [temperature, atmosphere] = climate(body);
+    let mut v = add + tables.cap_by_size[regions];
+    v += match lifestyle {
+        Lifestyle::Surface => Fixed::ZERO,
+        Lifestyle::Subterranean => tables.subterranean[regions],
+        Lifestyle::Flying => tables.fly[tenths_index(atmosphere, tables.fly.len())],
+        Lifestyle::Aquatic => tables.aquatic[tenths_index(temperature, tables.aquatic.len())],
+    };
+    v = v * tables.cap_by_class[class.min(7)];
+    v = v * mult;
+    v.max(floor)
+}
+
+/// Planet slot `0x2b0` (`0x698f60`): what each region of the planet
+/// itself holds for a species. The climate class is the species' own
+/// here, Paradise included, and no region's ecosystem counts.
+pub fn planet_share(
     tables: &PopulationTables,
     body: &Body,
     species: &SpeciesHabitability,
@@ -126,67 +163,61 @@ pub fn population_limit(
     if body.size == 0 {
         return Fixed::ZERO;
     }
-    let class = climate_class(tables, body, species);
-    // A class can never come out better than Sweet Spot here.
-    let class = class.saturating_sub(mods.class_shift).max(1) as usize;
-    let regions = body.regions.len().min(12);
+    let class = usize::from(climate_class(tables, body, species));
     let floor = Fixed::ONE + mods.min_max_pop;
-    let total = body
-        .regions
-        .iter()
-        .map(|r| region_limit(tables, body, regions, class, lifestyle, mods, floor, r))
-        .fold(Fixed::ZERO, |a, b| a + b);
-    total.div_int(i64::from(body.size))
+    cap(
+        tables,
+        body,
+        class,
+        lifestyle,
+        mods.max_pop,
+        mods.max_pop_mult,
+        floor,
+    )
 }
 
-/// [`population_limit`]'s limit for each region of `body`, not
-/// averaged: what each region can hold for the species (region slots
-/// `0x3c`/`0x50`).
-pub fn region_limits(
+/// `tMoon` slot 34 (`0x6b1e30`): what a moon adds to the limit of each
+/// region of its planet. Each of the moon's regions counts for its
+/// [`cap`] with the region's ecosystem multiplier, the class lowered by
+/// the empire's `TFormRin` level but never below Sweet Spot; the sum is
+/// divided by the planet's size.
+pub fn moon_share(
     tables: &PopulationTables,
-    body: &Body,
+    moon: &Body,
+    planet_size: u8,
     species: &SpeciesHabitability,
     lifestyle: Lifestyle,
     mods: CapModifiers,
-) -> Vec<Fixed> {
-    let class = climate_class(tables, body, species);
-    let class = class.saturating_sub(mods.class_shift).max(1) as usize;
-    let regions = body.regions.len().min(12);
+) -> Fixed {
+    if moon.size == 0 || planet_size == 0 {
+        return Fixed::ZERO;
+    }
+    let class = climate_class(tables, moon, species);
+    let class = usize::from(class.saturating_sub(mods.class_shift).max(1));
     let floor = Fixed::ONE + mods.min_max_pop;
-    body.regions
-        .iter()
-        .map(|r| region_limit(tables, body, regions, class, lifestyle, mods, floor, r))
-        .collect()
+    let total = moon.regions.iter().fold(Fixed::ZERO, |a, r| {
+        let eco = ecosystem_mult(tables, r.ecosystem);
+        a + cap(tables, moon, class, lifestyle, mods.max_pop, eco, floor)
+    });
+    total.div_int(i64::from(planet_size))
 }
 
-/// `0x6ca950`, for one region.
-#[allow(clippy::too_many_arguments)]
-fn region_limit(
+/// Region slot 15 (`0x6bc420`): what a region of a planet holds for a
+/// species: the planet's own figure ([`planet_share`]) plus each of its
+/// moons' ([`moon_share`], planet slot `0x2b4`, `0x699e80`). Every
+/// region of a planet has the same limit.
+pub fn region_limit(
     tables: &PopulationTables,
     body: &Body,
-    regions: usize,
-    class: usize,
+    moons: &[Body],
+    species: &SpeciesHabitability,
     lifestyle: Lifestyle,
     mods: CapModifiers,
-    floor: Fixed,
-    region: &Region,
 ) -> Fixed {
-    let mut v = mods.max_pop + tables.cap_by_size[regions];
-    v += match lifestyle {
-        Lifestyle::Surface => Fixed::ZERO,
-        Lifestyle::Subterranean => tables.subterranean[regions],
-        Lifestyle::Flying => tables.fly[tenths_index(body.atmosphere, tables.fly.len())],
-        Lifestyle::Aquatic => {
-            tables.aquatic[tenths_index(body.temperature_index, tables.aquatic.len())]
-        }
-    };
-    v = v * tables.cap_by_class[class];
-    v = v * ecosystem_mult(tables, region.ecosystem);
-    if v < floor {
-        floor
-    } else {
-        v
-    }
+    moons.iter().fold(
+        planet_share(tables, body, species, lifestyle, mods),
+        |a, m| a + moon_share(tables, m, body.size, species, lifestyle, mods),
+    )
 }
 
 /// The density value the original uses for a population with no region
@@ -237,11 +268,11 @@ const STARVATION_FACTOR: i64 = 5;
 /// 1 or more is fully fed.
 ///
 /// Fed: `rate = MaxGrowthRate[fertility]`, scaled by `(food - 0.5) × 2`
-/// when under 1, then the modifiers; `delta = rate × (L' - pop) / L' ×
-/// (pop + L' - limit)` where `L' = limit + limit / 10`. Starving (food
+/// when under 1, then the modifiers; `delta = rate × (limit - pop) / L'
+/// × (pop + L' - limit)` where `L' = limit + limit / 10`. Starving (food
 /// under 0.5): `rate = (max + min - rate) × (food - 0.5) × 2 × 5`, then
-/// the modifiers; `delta = rate × (1 - (L' - pop) / L') × (pop + L' -
-/// limit)`.
+/// the modifiers; `delta = rate × (1 - (limit - pop) / L') × (pop + L' -
+/// limit)`. So a fed population stops growing at the limit itself.
 pub fn growth(
     tables: &PopulationTables,
     pop: Fixed,
@@ -270,12 +301,12 @@ pub fn growth(
             rate = rate * ((food - half) * Fixed::from_int(2));
         }
         rate = rate * mods.mult + mods.add;
-        share(rate * (roomy - pop))
+        share(rate * (limit - pop))
     } else {
         let span = tables.growth_rate[9] + tables.growth_rate[1] - rate;
         rate = span * (food - half) * Fixed::from_int(2) * Fixed::from_int(STARVATION_FACTOR);
         rate = (rate + mods.add) * mods.mult;
-        rate * (Fixed::ONE - share(roomy - pop))
+        rate * (Fixed::ONE - share(limit - pop))
     };
     Growth {
         rate: r,
@@ -287,6 +318,7 @@ pub fn growth(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::system::Region;
 
     fn tables() -> PopulationTables {
         let f = |v: &str| Fixed::parse_decimal(v).unwrap_or(Fixed::ZERO);
@@ -353,6 +385,7 @@ mod tests {
                     terrain: 0,
                     ecosystem: density,
                     population: Fixed::ZERO,
+                    people: None,
                     areas: Default::default(),
                     unrest: Fixed::ZERO,
                     unrest_state: 0,
@@ -386,17 +419,62 @@ mod tests {
         // Decimals are read truncated, as the original does, so these land
         // a few 1/65536 under the round number.
         let near = |l: Fixed, v: i64| (l - Fixed::from_int(v)).abs() < Fixed::from_raw(16);
-        // Paradise counts as Sweet Spot: 4 × 1.25 × 0.8 = 4 per region.
+        let none = CapModifiers::default();
+        // Paradise keeps its own multiplier on the planet itself, and the
+        // regions' ecosystems do not count: 4 × 1.5 = 6 per region.
         let b = body(50, 50, 4, 0);
-        let l = population_limit(&t, &b, &s, Lifestyle::Surface, CapModifiers::default());
-        assert!(near(l, 4), "{l}");
-        // Subterranean adds 1 before the multipliers: 5 × 1.25 × 0.8 = 5.
-        let l = population_limit(&t, &b, &s, Lifestyle::Subterranean, CapModifiers::default());
-        assert!(near(l, 5), "{l}");
-        // Every region is at least 1.
+        let l = planet_share(&t, &b, &s, Lifestyle::Surface, none);
+        assert!(near(l, 6), "{l}");
+        // Subterranean adds 1 before the multiplier: 5 × 1.5.
+        let l = planet_share(&t, &b, &s, Lifestyle::Subterranean, none);
+        assert!((l - Fixed::from_ratio(15, 2).unwrap()).abs() < Fixed::from_raw(16));
+        // `MaxPop` adds before and multiplies after.
+        let more = CapModifiers {
+            max_pop: Fixed::from_int(2),
+            max_pop_mult: Fixed::from_int(2),
+            ..none
+        };
+        let l = planet_share(&t, &b, &s, Lifestyle::Surface, more);
+        assert!(near(l, 18), "{l}");
+        // A region holds at least 1.
         let poor = body(100, 100, 4, -3);
-        let l = population_limit(&t, &poor, &s, Lifestyle::Surface, CapModifiers::default());
+        let l = planet_share(&t, &poor, &s, Lifestyle::Surface, none);
         assert_eq!(l, Fixed::ONE);
+    }
+
+    #[test]
+    fn moons_add_their_share() {
+        let t = tables();
+        let s = species(50, 50);
+        let near = |l: Fixed, v: i64| (l - Fixed::from_int(v)).abs() < Fixed::from_raw(16);
+        let none = CapModifiers::default();
+        let planet = body(50, 50, 4, 0);
+        // A moon counts as Sweet Spot at best and by its regions'
+        // ecosystems: 2 regions × (4 × 1.25 × 0.8) = 8, shared between
+        // the planet's 4 regions.
+        let moon = body(50, 50, 2, 0);
+        let l = moon_share(&t, &moon, planet.size, &s, Lifestyle::Surface, none);
+        assert!(near(l, 2), "{l}");
+        // A barren moon still gives 1 for each of its regions.
+        let rock = body(100, 100, 2, -3);
+        let share = moon_share(&t, &rock, planet.size, &s, Lifestyle::Surface, none);
+        assert_eq!(share, Fixed::from_ratio(1, 2).unwrap());
+        let moons = [moon, rock];
+        let l = region_limit(&t, &planet, &moons, &s, Lifestyle::Surface, none);
+        assert!(
+            (l - Fixed::from_ratio(17, 2).unwrap()).abs() < Fixed::from_raw(32),
+            "{l}"
+        );
+        // The empire's terraforming level lifts a moon's class.
+        let far = body(56, 55, 2, 0);
+        let shifted = CapModifiers {
+            class_shift: 1,
+            ..none
+        };
+        assert!(
+            moon_share(&t, &far, 4, &s, Lifestyle::Surface, shifted)
+                > moon_share(&t, &far, 4, &s, Lifestyle::Surface, none)
+        );
     }
 
     #[test]
@@ -422,8 +500,10 @@ mod tests {
         let starving = g(5, Fixed::from_ratio(1, 4).unwrap());
         assert!(starving.starving);
         assert!(starving.delta < Fixed::ZERO);
-        // Growth slows near the limit and turns negative past L'.
+        // Growth slows near the limit, stops at it and turns negative
+        // past it.
         assert!(g(9, Fixed::ONE).delta < fed.delta);
+        assert_eq!(g(10, Fixed::ONE).delta, Fixed::ZERO);
         assert!(g(12, Fixed::ONE).delta < Fixed::ZERO);
         assert_eq!(g(0, Fixed::ONE), Growth::default());
     }

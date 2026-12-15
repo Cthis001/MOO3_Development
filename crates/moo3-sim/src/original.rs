@@ -55,6 +55,7 @@ fn region(r: &gam::Region) -> Region {
         // A 4-byte number, -2 to 2.
         ecosystem: (r.field_2c[0] as i32).clamp(-2, 2) as i8,
         population: Fixed::ZERO,
+        people: None,
         areas,
         unrest: fixed(r.field_20),
         unrest_state: r.field_18[2],
@@ -175,6 +176,7 @@ fn moon(m: &gam::Moon) -> Body {
             terrain,
             ecosystem: (eco as i32).clamp(-2, 2) as i8,
             population: Fixed::ZERO,
+            people: None,
             areas: Areas::default(),
             unrest: Fixed::ZERO,
             unrest_state: 0,
@@ -533,8 +535,9 @@ pub fn leaders(
 /// changed, treasury, tax rates, the four budget items the port has
 /// and their shares, research points, war footing, spending policy and
 /// oppression. Each planet its systems hold becomes its, with the
-/// population of its race in each region (region `+0x08` the slot,
-/// `+0x10` the number).
+/// population of each region that is its (region `+0x08` the slot,
+/// `+0x10` the number). Natives keep their own regions, on its planets
+/// and on those nobody owns.
 pub fn empires(
     header: &Header,
     master: &[(u32, bool)],
@@ -636,17 +639,29 @@ pub fn empires(
             }
         }
     }
-    // Each region's people, where they are the owner's race.
+    // Each region's people (`+0x18` the species, `+0x19` the race,
+    // `+0x10` the number): natives wherever they live, on a planet with
+    // an owner or without, and on an owned planet the people of regions
+    // that are its owner's.
     for (star, s) in g.stars.iter().enumerate() {
         let Some(Some(system)) = galaxy.systems.get_mut(star) else {
             continue;
         };
         for (planet, gp) in system.planets.iter_mut().zip(&s.planets) {
-            let Some(owner) = planet.owner else { continue };
             for (region, gr) in planet.body.regions.iter_mut().zip(&gp.regions) {
-                if out.of_slot(gr.field_08) == Some(owner) {
+                let people = crate::system::People {
+                    species: gr.field_18[0],
+                    race: gr.field_18[1],
+                };
+                if gr.field_10 > 0 && crate::specials::native(people) {
+                    region.population = fixed(gr.field_10);
+                    region.people = Some(people);
+                } else if planet.owner.is_some() && out.of_slot(gr.field_08) == planet.owner {
                     region.population = fixed(gr.field_10);
                 }
+            }
+            if planet.owner.is_none() {
+                continue;
             }
             if let Some(c) = &gp.colony {
                 colony(planet, c);

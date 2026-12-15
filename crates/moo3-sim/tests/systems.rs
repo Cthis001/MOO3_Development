@@ -270,10 +270,25 @@ fn homeworlds_placed_growing_producing_and_taxed() {
             .as_ref()
             .unwrap();
         let hw = sys.planets.iter().find(|p| p.owner == Some(e.id)).unwrap();
-        // Growth stops at 10% over the limit.
+        // The people stay within the planet's room: the limit and the
+        // tenth over it that growth works with.
         let limit = race.limit(&races.population, hw);
         let cap = (limit + limit.div_int(10)) * Fixed::from_int(hw.body.regions.len() as i64);
         assert!(after <= cap + Fixed::ONE, "{after} over {cap}");
+        // On an owned planet a region with a poorer ecosystem holds
+        // fewer; on one nobody owns every region holds the same.
+        let none = moo3_sim::modifiers::Modifiers::default();
+        let limits = race.region_limits(&races.population, hw, &none);
+        assert!(limits.iter().all(|l| *l <= limit));
+        let poorest = hw.body.regions.iter().map(|r| r.ecosystem).min().unwrap();
+        for (r, l) in hw.body.regions.iter().zip(&limits) {
+            assert_eq!(*l == limit, r.ecosystem >= 2, "ecosystem {}", r.ecosystem);
+            assert!(r.ecosystem > poorest || limits.iter().all(|o| l <= o));
+        }
+        let mut free = hw.clone();
+        free.owner = None;
+        let limits = race.region_limits(&races.population, &free, &none);
+        assert!(limits.iter().all(|l| *l == limit));
         // `MaxPop` adds to every region's base, `MnMaxPop` raises the floor.
         let mut more = moo3_sim::modifiers::Modifiers::default();
         more.push(
@@ -1650,6 +1665,195 @@ fn a_colony_ship_settles_a_free_planet() {
         orbit,
     });
     assert_eq!(s.advance(&[b]).rejected.len(), 1);
+}
+
+/// A two-empire game with the second empire's settlers at home: the
+/// state, that empire, its home star, a free planet's orbit there and
+/// the settlers' task force.
+fn settlers_at_home() -> (
+    moo3_sim::GameState,
+    moo3_core::EmpireId,
+    moo3_core::StarId,
+    u8,
+    moo3_core::TaskForceId,
+) {
+    use moo3_sim::{Controller, EmpireSetup, GameState};
+    let mut config = fleet_config();
+    std::sync::Arc::make_mut(config.fleet.as_mut().unwrap())
+        .colonists
+        .colony = [moo3_core::Fixed::from_int(2); 8];
+    let setups: Vec<_> = (0..2)
+        .map(|i| EmpireSetup {
+            name: format!("E{i}"),
+            controller: if i == 0 {
+                Controller::Human
+            } else {
+                Controller::Ai
+            },
+            start: Default::default(),
+            race: 0,
+            banner: Default::default(),
+            picks: None,
+        })
+        .collect();
+    let s = GameState::with_empires(5, &config, &setups);
+    let me = s.empires[1].id;
+    let home = s.empires[1].home.unwrap();
+    let orbit = s.galaxy.systems[home.0 as usize]
+        .as_ref()
+        .unwrap()
+        .planets
+        .iter()
+        // A free planet with at least two regions at home.
+        .find(|p| p.owner.is_none() && p.body.regions.len() > 1)
+        .unwrap()
+        .orbit;
+    let tf = s
+        .fleets
+        .task_forces
+        .iter()
+        .find(|t| t.owner == me && t.name == "Fix Settlers")
+        .unwrap()
+        .id;
+    (s, me, home, orbit, tf)
+}
+
+/// The fixture's species-only row: a people no empire plays.
+const NATIVES: moo3_sim::system::People = moo3_sim::system::People {
+    species: 1,
+    race: 0,
+};
+
+fn planet_at(
+    s: &mut moo3_sim::GameState,
+    star: moo3_core::StarId,
+    orbit: u8,
+) -> &mut moo3_sim::system::Planet {
+    s.galaxy.systems[star.0 as usize]
+        .as_mut()
+        .unwrap()
+        .planets
+        .iter_mut()
+        .find(|p| p.orbit == orbit)
+        .unwrap()
+}
+
+/// Natives on a planet nobody owns grow each turn and the planet stays
+/// nobody's. A colony ship lands in a region they do not hold, and they
+/// stay who they are under the new owner.
+#[test]
+fn natives_grow_and_settlers_land_beside_them() {
+    use moo3_core::Fixed;
+    use moo3_sim::{Command, CommandBuffer, Issuer};
+    let (mut s, me, home, orbit, tf) = settlers_at_home();
+    let half = Fixed::from_ratio(1, 2).unwrap();
+    let p = planet_at(&mut s, home, orbit);
+    p.body.regions[0].population = half;
+    p.body.regions[0].people = Some(NATIVES);
+    s.advance(&[]);
+    let p = planet_at(&mut s, home, orbit);
+    assert_eq!(p.owner, None);
+    let grown = p.body.regions[0].population;
+    assert!(grown > half, "{grown}");
+    assert_eq!(p.body.regions[0].others(), Some(NATIVES));
+    assert!(p.body.regions[1..]
+        .iter()
+        .all(|r| r.population == Fixed::ZERO));
+    let mut b = CommandBuffer::new(Issuer::Empire(me), 1);
+    b.push(Command::Colonize {
+        task_force: tf,
+        star: home,
+        orbit,
+    });
+    s.advance(&[b]);
+    let p = planet_at(&mut s, home, orbit);
+    assert_eq!(p.owner, Some(me));
+    // The settlers took the first region without natives.
+    assert!(p.body.regions[1].population > Fixed::ZERO);
+    assert_eq!(p.body.regions[1].others(), None);
+    assert_eq!(p.body.regions[0].others(), Some(NATIVES));
+    assert!(p.body.regions[0].population >= grown);
+}
+
+/// Where natives hold every region a colony ship finds none to land in:
+/// the planet stays theirs and the ship stays whole.
+#[test]
+fn settlers_find_no_region_among_natives() {
+    use moo3_core::Fixed;
+    use moo3_sim::{Command, CommandBuffer, Issuer};
+    let (mut s, me, home, orbit, tf) = settlers_at_home();
+    let ship = {
+        let t = &s.fleets.task_forces[tf.0 as usize];
+        let rings = &t.rings;
+        *rings
+            .core
+            .iter()
+            .chain(&rings.escorts)
+            .chain(&rings.pickets)
+            .next()
+            .unwrap()
+    };
+    for r in &mut planet_at(&mut s, home, orbit).body.regions {
+        r.population = Fixed::ONE;
+        r.people = Some(NATIVES);
+    }
+    let mut b = CommandBuffer::new(Issuer::Empire(me), 0);
+    b.push(Command::Colonize {
+        task_force: tf,
+        star: home,
+        orbit,
+    });
+    s.advance(&[b]);
+    let p = planet_at(&mut s, home, orbit);
+    assert_eq!(p.owner, None);
+    assert!(p.body.regions.iter().all(|r| r.others() == Some(NATIVES)));
+    assert!(!s.fleets.ships[ship.0 as usize].gone);
+}
+
+/// On a planet nobody owns a special counts twice: natives under one
+/// that halves growth grow by a quarter of what their neighbours do.
+#[test]
+fn a_special_counts_twice_for_natives() {
+    use moo3_core::Fixed;
+    use moo3_sim::modifiers::Tag;
+    use moo3_sim::specials::{outreach, Class, Effect, Extra, Special};
+    let (mut s, _, home, orbit, _) = settlers_at_home();
+    let half = Fixed::from_ratio(1, 2).unwrap();
+    let p = planet_at(&mut s, home, orbit);
+    for r in &mut p.body.regions[..2] {
+        r.population = half;
+        r.people = Some(NATIVES);
+        r.ecosystem = 0;
+        r.specials.clear();
+    }
+    p.specials.clear();
+    p.body.regions[0].specials.push(Special {
+        class: Class::Generic,
+        name: Tag::new("spSlow"),
+        description: Tag::new("spSlowD"),
+        guard: 0,
+        durable: 50,
+        outreach: outreach::REGION,
+        effect: vec![Effect {
+            tag: Tag::new("mPopGrow"),
+            op: b'*',
+            value: half,
+        }],
+        discover: Vec::new(),
+        flags: [0; 2],
+        extra: Extra::None,
+    });
+    s.advance(&[]);
+    let p = planet_at(&mut s, home, orbit);
+    let slow = p.body.regions[0].population - half;
+    let plain = p.body.regions[1].population - half;
+    assert!(plain > Fixed::ZERO);
+    // A quarter, give or take the fixed-point rounding.
+    let quarter = plain.div_int(4);
+    assert!(
+        (slow - quarter).abs() <= Fixed::from_raw(4),
+        "{slow} {plain}"
+    );
 }
 
 /// A game with two empires and one of the first empire's task forces

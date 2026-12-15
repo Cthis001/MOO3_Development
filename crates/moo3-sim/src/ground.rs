@@ -2407,6 +2407,7 @@ mod tests {
             terrain: 0,
             ecosystem: 0,
             population: Fixed::ZERO,
+            people: None,
             areas: Default::default(),
             unrest: Fixed::ZERO,
             unrest_state: 0,

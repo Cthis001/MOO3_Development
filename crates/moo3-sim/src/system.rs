@@ -46,6 +46,15 @@ pub struct StarInfo {
     pub age: i64,
 }
 
+/// A people: a species and one of its races (region `+0x18` and `+0x19`,
+/// the rows of `racemodifiers.txt`). Natives are race 0 of species 8 to
+/// 18.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct People {
+    pub species: u8,
+    pub race: u8,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Region {
     /// Terrain type: 0 to 2 when generated; homeworld tables also use 3.
@@ -53,8 +62,16 @@ pub struct Region {
     pub terrain: u8,
     /// Ecosystem density, -2 (very sparse) to 2 (very dense).
     pub ecosystem: i8,
-    /// Population of the owner's race (see `Planet::owner`).
+    /// How many people live here: the planet owner's own, unless
+    /// [`Region::people`] names another.
     pub population: Fixed,
+    /// Whose people live here when they are not the planet owner's own:
+    /// natives, on a planet with or without an owner. The original keeps
+    /// a species and a race for every region with people (`+0x18`,
+    /// `+0x19`, both `0xff` with none); the port names them only where
+    /// they differ. Read it through [`Region::others`], which leaves out
+    /// a region whose people are gone.
+    pub people: Option<People>,
     /// Economy areas.
     pub areas: Areas,
     /// Unrest score (region `+0x20`), recomputed each turn.
@@ -297,6 +314,7 @@ fn roll_regions(sheet: &StarSheet, rng: &mut GameRng, body: &mut Body) {
                 terrain,
                 ecosystem,
                 population: Fixed::ZERO,
+                people: None,
                 areas: Areas::default(),
                 unrest: Fixed::ZERO,
                 unrest_state: 0,
@@ -527,6 +545,14 @@ impl StableHash for Body {
     }
 }
 
+impl Region {
+    /// The other people living here ([`Region::people`]), if any are
+    /// left.
+    pub fn others(&self) -> Option<People> {
+        self.people.filter(|_| self.population > Fixed::ZERO)
+    }
+}
+
 impl StableHash for Region {
     fn stable_hash(&self, h: &mut StateHasher) {
         h.u8(self.terrain);
@@ -544,6 +570,12 @@ impl StableHash for Region {
         }
         h.value(&self.infrastructure);
         h.value(&self.specials);
+        // Hashed only when set, so games without natives hash as before.
+        if let Some(p) = self.people {
+            h.u8(0x70);
+            h.u8(p.species);
+            h.u8(p.race);
+        }
     }
 }
 
@@ -678,6 +710,7 @@ impl Planet {
                         terrain: small(r.terrain, 255),
                         ecosystem: r.ecosystem.clamp(-2, 2) as i8,
                         population: Fixed::from_int(r.population),
+                        people: None,
                         areas,
                         unrest: Fixed::ZERO,
                         unrest_state: 0,
@@ -716,6 +749,7 @@ impl Planet {
                         terrain: small(terrain, 255),
                         ecosystem: eco.clamp(-2, 2) as i8,
                         population: Fixed::ZERO,
+                        people: None,
                         areas: Areas::default(),
                         unrest: Fixed::ZERO,
                         unrest_state: 0,

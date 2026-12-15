@@ -564,3 +564,99 @@ fn saved_task_forces_keep_their_heading() {
     }
     assert!(moving > 0);
 }
+
+/// Natives come in with the map: a region whose people are one of the
+/// native species keeps them, on a planet nobody owns too. Where the
+/// install has two saves of one game a turn apart, a turn played on the
+/// first gives every native region exactly the people the second has.
+#[test]
+fn saved_natives_come_in_and_grow_as_saved() {
+    use moo3_sim::system::People;
+    use std::sync::Arc;
+    let saves = saves();
+    if saves.is_empty() {
+        eprintln!("skipped: no .gam files in the install's SaveGameFiles");
+        return;
+    }
+    let install = moo3_data::install::Install::from_env().unwrap().unwrap();
+    let rules = install.rules().unwrap().game_rules().unwrap();
+    let designs = install.ship_designs().unwrap();
+    let config = moo3_sim::GalaxyConfig {
+        races: Some(moo3_sim::RaceRules::new(&rules, 2)),
+        fleet: Some(Arc::new(moo3_sim::FleetRules::new(&rules, &designs))),
+        ..Default::default()
+    };
+    let mut states = Vec::new();
+    for path in &saves {
+        let data = std::fs::read(path).unwrap();
+        let file = path.display().to_string();
+        let state = moo3_sim::GameState::from_original(&data, &file, &config).unwrap();
+        let g = Save::parse(&file, &data).unwrap().galaxy(&file).unwrap();
+        for (star, system) in g.stars.iter().zip(&state.galaxy.systems) {
+            let Some(system) = system else { continue };
+            for (saved, planet) in star.planets.iter().zip(&system.planets) {
+                for (r, region) in saved.regions.iter().zip(&planet.body.regions) {
+                    let kind = People {
+                        species: r.field_18[0],
+                        race: r.field_18[1],
+                    };
+                    if r.field_10 > 0 && moo3_sim::specials::native(kind) {
+                        assert_eq!(region.others(), Some(kind), "{file}");
+                        assert_eq!(region.population.raw(), r.field_10, "{file}");
+                    } else {
+                        assert_eq!(region.others(), None, "{file}");
+                    }
+                }
+            }
+        }
+        states.push((path.parent().map(std::path::Path::to_path_buf), file, state));
+    }
+    let natives = |s: &moo3_sim::GameState| -> Vec<(usize, usize, usize, i64)> {
+        let mut out = Vec::new();
+        for (si, system) in s.galaxy.systems.iter().enumerate() {
+            let Some(system) = system else { continue };
+            for (pi, p) in system.planets.iter().enumerate() {
+                if p.owner.is_some() || !p.event_effects.is_empty() {
+                    continue;
+                }
+                for (ri, r) in p.body.regions.iter().enumerate() {
+                    if r.others().is_some() {
+                        out.push((si, pi, ri, r.population.raw()));
+                    }
+                }
+            }
+        }
+        out
+    };
+    let mut compared = 0;
+    for pair in states.windows(2) {
+        let (dir, file, a) = &pair[0];
+        let (next_dir, _, b) = &pair[1];
+        // One game, one turn on: the same map, and every empire one
+        // more turn into its government.
+        let later = a.empires.len() == b.empires.len()
+            && a.empires
+                .iter()
+                .zip(&b.empires)
+                .all(|(x, y)| y.government_turns == x.government_turns + 1);
+        if dir != next_dir || a.galaxy.stars != b.galaxy.stars || !later {
+            continue;
+        }
+        let mut played = a.clone();
+        played.advance(&[]);
+        let (ours, theirs) = (natives(&played), natives(b));
+        for n in &theirs {
+            if let Some(o) = ours.iter().find(|o| (o.0, o.1, o.2) == (n.0, n.1, n.2)) {
+                assert_eq!(
+                    o.3, n.3,
+                    "{file}: star {} planet {} region {}",
+                    n.0, n.1, n.2
+                );
+                compared += 1;
+            }
+        }
+    }
+    if compared == 0 {
+        eprintln!("skipped the growth check: no two saves a turn apart with natives");
+    }
+}
