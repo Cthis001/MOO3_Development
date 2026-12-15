@@ -92,7 +92,8 @@ impl BuildItem {
 /// One ship's cost (`0x664a70`, type 1): the design's cost plus the
 /// `mBuildAU` additions, times its multipliers, each step at least 0, then
 /// truncated. A result of 0 falls back to the design's cost, rounded.
-/// (A third factor, the modifier result's `+0x28` value, is taken as 1.)
+/// The planet's `+0x28`, the Heavy Foot of Government, comes after the
+/// multipliers; [`crate::Empire::effects`] makes it one of them.
 pub fn ship_cost(design_cost: Fixed, add: Fixed, mul: Fixed) -> i64 {
     let v = (design_cost.max(Fixed::ZERO) + add).max(Fixed::ZERO) * mul;
     let v = v.max(Fixed::ZERO);

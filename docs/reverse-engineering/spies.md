@@ -72,8 +72,8 @@ each budget item out of the treasury (`0x6200c0` reads item `n` at empire
 1. The spies' upkeep is taken from the treasury. Each spy's is its cost
    times its status share (bench, or the target's risk level for a spy
    abroad, `0x6d25e0`), times an empire-wide factor at empire `+0x28`
-   (computed by empire slot 352, `0x6745a0`, from the economy; not ported,
-   read as 1), rounded up (`0x6ccc50`).
+   (the Heavy Foot of Government, [`economy-turn.md`](economy-turn.md)),
+   rounded up (`0x6ccc50`).
 2. What is left of the budget (budget less upkeep) trains recruits: a
    circle of 1 to 8 (1 to 10 when empire slot 211 gives a tag: the
    research ministry's goal, see [`ai.md`](ai.md), "The research goal"),
@@ -121,8 +121,8 @@ item 1 (`0x6890f0`) is 3 plus, for each sector, 2 and each task force's
 1 and its ships (`0x49ca90`), times the empire's cost factor (`+0x28`);
 item 2 (`0x6891d0`) is the office's spy places (`+0xf0`) plus 2. The
 original checks no row, item or empire index. The port refuses one out
-of range, counts the empire's task forces for item 1 (one sector each)
-and takes the cost factor as 1 (as for the upkeep). `Command::SpySpending`,
+of range and counts the empire's task forces for item 1 (one sector
+each). `Command::SpySpending`,
 `SpyFocus`, `SpyItem`, `SpyOperations`, `SpyRisk`.
 
 ### The start of an empire's turn (office slot 11, `0x68c8b0`)
@@ -424,15 +424,15 @@ reports `ScandalCorrect`, `ScandalLie` and `ScandalAccuser` are in
 * **The leaders in the office's and the ministries' jobs** (the
   cover-up): the same gap.
 * **The empire's cost factor** (`+0x28`): empire slot 352 (`0x6745a0`),
-  run by the empire's turn (slot 44) and by planets. It starts from the
-  empire's wealth (slot 19) over its planets (slot 53) against the first
+  run by the empire's turn (slot 44). It starts from the
+  empire's people (slot 19) over its planets (slot 53) against the first
   threshold (`0x95c148`, two square roots), times the planets against the
   second (`0x95c150`, one square root), adds the `HFofGovt` modifiers
-  (`0x418260`, `0x418440`) and `0x674a80`, and is held between 1 and 50.
+  (`0x418260`, `0x418440`), and is held between 0.01 and 50.
   Planets (`tPlanet` slot 43), systems (slot 74), building costs
   (`0x664a70`), empire slot 336, spy upkeep (`0x6ccc50`) and the office's
-  item 1 read it. That is the economy's (plan 3.6); the port reads it as
-  1.
+  item 1 read it. Ported in pass 172 ([`economy-turn.md`](economy-turn.md),
+  "The Heavy Foot of Government").
 
 ### Pass 139: what is left is mostly dead or the screen's
 

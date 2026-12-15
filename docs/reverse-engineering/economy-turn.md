@@ -444,9 +444,8 @@ finished that turn. The rates are `CostandValue`'s `Maint` column
 | 4 | terraforming's money estimate (slot `0x1e4`, [`terraforming.md`](terraforming.md)) | cut |
 
 Each count is then multiplied by the planet's `+0x28` and its `mMaintAU`
-multipliers, and cut. `+0x28` is the owner's Heavy Foot of Government
-(empire slot 352, `0x6745a0`; saved, 1 for most sample empires, 0.97 to
-1.01 for the rest). The port takes it as 1.
+multipliers, and cut. `+0x28` is the owner's Heavy Foot of Government,
+below.
 
 Slot 45 splits the money available less slot 187, the sum of categories 1
 to 4 and pollution clean-up. It then pays categories 1 to 3 as far as the
@@ -458,11 +457,43 @@ make up for it (read only in part).
 **Ported** as `upkeep::planet_upkeep` and `fleet::garrison_upkeep`, with
 the import of the saved counts and of planets' orbitals. The port does not
 keep which planet an orbital is at, so the main planet pays for them.
-Not ported: the Heavy Foot, scrapping, robots, and system buildings apart
+Not ported: scrapping, robots, and system buildings apart
 from the planet's. Against the autosaves the port's counts match exactly on
 27 of the 44 planet turns that have any. The rest differ where the port
-finished another building that turn than the original did, by the Heavy
-Foot, and in category 4 of the one terraformed colony (not looked into).
+finished another building that turn than the original did, and in category 4 of the one terraformed colony (not looked into).
+
+## The Heavy Foot of Government (pass 172)
+
+Empire slot 352 (`0x6745a0`) works it out in the empire's turn (slot 44)
+and keeps it at `+0x28`; slot 43 copies it to the empire's planets and
+slot 74 to its systems. Saves hold it. With `P` the people on the empire's
+planets (slot 19 with 0) and `n` its planets (slot 53 lists them):
+
+```
+crowd = P / n > 16 ? fourth root(P / n / 16) - 1 : 0
+wide  = n > 4 ? sqrt(n / 4) : 1
+foot  = (crowd * wide + 0.01 * HFofGovt additions) * HFofGovt multipliers + 1
+```
+
+held between 0.01 and 50. 16 and 4 are `HFOGDivisors` in
+`GovernModifiers.txt` (`0x95c148`, `0x95c150`); the sheet calls the second
+row `Stars`, but the list it is compared with holds planets. So an empire
+pays more only once its planets are crowded, and size alone costs nothing.
+A last term, -0.01 times empire `+0x80`, is always 0: only the constructor
+writes that field.
+
+It multiplies building prices (`0x664a70`, after `mBuildAU`), a planet's
+upkeep (after `mMaintAU`), a spy's upkeep (`0x6ccc50`), the spy office's
+item 1 (`0x6890f0`), robots' upkeep (slot 336, none made) and pollution
+clean-up (not ported).
+
+**Ported** as `upkeep::heavy_foot` and `Empire::heavy_foot`.
+`Empire::effects` hands it out as a multiplier on `mBuildAU` and
+`mMaintAU`. Multiplying the multipliers together first can differ from the
+original's one at a time in the last 1/65536. Against the autosaves it is
+exact on 35 of 40 empire turns. The others fit a random event the port
+does not bring in from saves (`HFogCleaning` -1, `HfogWashing` -3), except
+one where the port drew such an event of its own.
 
 ## Building economy areas (pass 60)
 
@@ -709,7 +740,7 @@ placement code worked out when it is ordered (`0x6515f0`):
 with the `Planet` sort tag, times the square root of the planet's
 region count (planet `+0x1c` sub-object `+0x60`, slot 1); plus the
 `mBuildAU` additions, times the multipliers, times the third factor
-(`0x45df00`, taken as 1 as for ships), each step at least 0; then
+(`0x45df00`: planet `+0x28`, the Heavy Foot below), each step at least 0; then
 truncated, or the `Cost` rounded when nothing is left. It takes
 `MinTurn` turns, 1 when there is none.
 

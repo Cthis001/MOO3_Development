@@ -178,14 +178,22 @@ impl Office {
 
     /// Order `0xb`'s price for item `item` (office slot 24, `0x68d880`):
     /// 15 for item 0 (`0x6891b0`); for item 1 (`0x6890f0`) 3, plus 2 and
-    /// each of its task forces (1 and its ships) for each sector, times the
-    /// empire's cost factor (`+0x28`; 1 in the port, which has one sector
-    /// an empire); for item 2 (`0x6891d0`) the office's spy places
+    /// each of its task forces (1 and its ships) for each sector (the port
+    /// has one an empire), times the empire's Heavy Foot of Government,
+    /// truncated; for item 2 (`0x6891d0`) the office's spy places
     /// (`+0xf0`) plus 2.
-    pub fn item_cost(&self, item: u8, task_force_ships: &[usize]) -> Option<i64> {
+    pub fn item_cost(
+        &self,
+        item: u8,
+        task_force_ships: &[usize],
+        heavy_foot: Fixed,
+    ) -> Option<i64> {
         Some(match item {
             0 => 15,
-            1 => 3 + 2 + task_force_ships.iter().map(|&n| 1 + n as i64).sum::<i64>(),
+            1 => {
+                let ships: i64 = task_force_ships.iter().map(|&n| 1 + n as i64).sum();
+                (Fixed::from_int(3 + 2 + ships) * heavy_foot).trunc()
+            }
             2 => self.spies.len() as i64 + 2,
             _ => return None,
         })
@@ -1387,16 +1395,16 @@ fn place(office: &mut Office, spy: Spy) {
     }
 }
 
-/// `0x6ccc50`: a spy's upkeep this turn, rounded up. The original also
-/// multiplies by an empire-wide cost factor (empire `+0x28`), not ported.
-pub fn upkeep(rules: &SpyRules, office: &Office, spy: &Spy) -> i64 {
+/// `0x6ccc50`: a spy's upkeep this turn, times the empire's Heavy Foot of
+/// Government (empire `+0x28`), rounded up.
+pub fn upkeep(rules: &SpyRules, office: &Office, spy: &Spy, heavy_foot: Fixed) -> i64 {
     let share = if spy.status == status::BENCH {
         rules.upkeep[0]
     } else {
         let risk = office.risk[spy.slot()].clamp(0, 3) as usize;
         rules.upkeep[1 + risk]
     };
-    crate::projects::ceil(Fixed::from_int(spy.cost) * share)
+    crate::projects::ceil(Fixed::from_int(spy.cost) * share * heavy_foot)
 }
 
 /// `0x6cda80`: what a recruit of `circle` costs, with `SpyCost`.
@@ -1518,14 +1526,14 @@ pub fn budget(
     mods: &Modifiers,
     office: &mut Office,
     owner: EmpireId,
-    goal: bool,
+    (goal, heavy_foot): (bool, Fixed),
     rng: &mut GameRng,
 ) -> i64 {
     let upkeep: i64 = office
         .spies
         .iter()
         .flatten()
-        .map(|s| upkeep(rules, office, s))
+        .map(|s| upkeep(rules, office, s, heavy_foot))
         .sum();
     let mut spent = upkeep;
     let mut left = office.budget - upkeep;
@@ -1992,11 +2000,12 @@ mod tests {
             ..Office::default()
         };
         // Two recruits of 50 AU fit; the line is then full.
-        assert_eq!(budget(&r, &mods, &mut o, EmpireId(0), false, &mut rng), 100);
+        let plain = (false, Fixed::ONE);
+        assert_eq!(budget(&r, &mods, &mut o, EmpireId(0), plain, &mut rng), 100);
         assert_eq!(o.queue.len(), 2);
         assert_eq!(o.queue[0].unwrap().left, 1);
         // Nothing more fits; the first recruit finishes.
-        assert_eq!(budget(&r, &mods, &mut o, EmpireId(0), false, &mut rng), 0);
+        assert_eq!(budget(&r, &mods, &mut o, EmpireId(0), plain, &mut rng), 0);
         assert_eq!(o.queue.len(), 1);
         let s = o.spies[0].as_ref().unwrap();
         assert_eq!((s.cost, s.loyalty, s.status), (50, 90, status::BENCH));
@@ -2004,8 +2013,9 @@ mod tests {
         assert!((23..33).contains(&s.luck), "21 to 30 plus 2 turns");
         assert!(s.skills.len() <= 2);
         // Upkeep: a tenth of 50, rounded up; a 50 AU recruit still fits.
-        assert_eq!(upkeep(&r, &o, s), 5);
-        assert_eq!(budget(&r, &mods, &mut o, EmpireId(0), false, &mut rng), 55);
+        assert_eq!(upkeep(&r, &o, s, Fixed::ONE), 5);
+        assert_eq!(upkeep(&r, &o, s, Fixed::from_int(2)), 10);
+        assert_eq!(budget(&r, &mods, &mut o, EmpireId(0), plain, &mut rng), 55);
         // A recruit leaves with half its cost back.
         o.queue[1].as_mut().unwrap().left = 1;
         assert_eq!(cancel(&mut o, 1), Some(25));
@@ -2525,12 +2535,14 @@ mod tests {
         assert_eq!(o.scandal_setting(), 1);
         o.rows[1] = [0, 4];
         assert_eq!(o.scandal_setting(), 4);
-        assert_eq!(o.item_cost(0, &[]), Some(15));
+        assert_eq!(o.item_cost(0, &[], Fixed::ONE), Some(15));
         // Two task forces of 2 and 0 ships: 3 + 2 + 3 + 1.
-        assert_eq!(o.item_cost(1, &[2, 0]), Some(9));
+        assert_eq!(o.item_cost(1, &[2, 0], Fixed::ONE), Some(9));
+        let half = Fixed::ONE.div_int(2);
+        assert_eq!(o.item_cost(1, &[2, 0], half), Some(4));
         o.spies = vec![None, None, None];
-        assert_eq!(o.item_cost(2, &[]), Some(5));
-        assert_eq!(o.item_cost(3, &[]), None);
+        assert_eq!(o.item_cost(2, &[], half), Some(5));
+        assert_eq!(o.item_cost(3, &[], half), None);
         // The defaults leave the hash as it was.
         let hash = |o: &Office| {
             let mut h = StateHasher::new();

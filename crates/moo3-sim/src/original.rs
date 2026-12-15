@@ -598,6 +598,7 @@ pub fn empires(
         m.other_series = e.other_series != 0;
         m.bankrupt = e.bankrupt != 0;
         m.treasury = i64::from(e.treasury);
+        m.heavy_foot = fixed(e.unit.field_24);
         m.taxes = TaxRates {
             empire: fixed(e.taxes[0]),
             system: fixed(e.taxes[1]),

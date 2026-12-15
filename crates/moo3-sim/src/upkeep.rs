@@ -18,6 +18,32 @@ pub const CATEGORIES: usize = TERRAFORMING + 1;
 /// The planet's upkeep multiplier (`mMaintAU`).
 const MAINTENANCE: Tag = Tag::new("mMaintAU");
 
+/// The Heavy Foot of Government's modifiers.
+const HEAVY_FOOT: Tag = Tag::new("HFofGovt");
+
+/// The Heavy Foot of Government (`0x6745a0`, empire slot 352): what an
+/// empire of `planets` planets and `people` people multiplies its costs
+/// by. `divisors` is `HFOGDivisors`: people to a planet, then planets
+/// (the sheet calls that row `Stars`).
+///
+/// With more people to a planet than the first divisor, it is the fourth
+/// root of how many times more, less 1; more planets than the second
+/// multiply that by the square root of how many times more. Each point of
+/// `HFofGovt` adds 0.01, its multipliers apply to the sum, and 1 is added,
+/// between 0.01 and 50. An empire without planets has 1.
+pub fn heavy_foot(people: Fixed, planets: usize, mods: &Modifiers, divisors: [Fixed; 2]) -> Fixed {
+    let count = Fixed::from_int(planets as i64);
+    let Some(crowd) = people.checked_div(count) else {
+        return Fixed::ONE;
+    };
+    let over = |v: Fixed, d: Fixed| if v > d { v.checked_div(d) } else { None };
+    let crowded = over(crowd, divisors[0]).map_or(Fixed::ZERO, |v| v.sqrt().sqrt() - Fixed::ONE);
+    let wide = over(count, divisors[1]).map_or(Fixed::ONE, Fixed::sqrt);
+    let percent = Fixed::from_ratio(1, 100).unwrap_or(Fixed::ZERO);
+    let v = (crowded * wide + mods.add(HEAVY_FOOT) * percent) * mods.mul(HEAVY_FOOT) + Fixed::ONE;
+    v.max(percent).min(Fixed::from_int(50))
+}
+
 /// A planet's upkeep by spending category.
 ///
 /// * Each economy area costs its `BaseCost` times the rate for buildings
@@ -89,6 +115,36 @@ mod tests {
         a.class = class.into();
         a.cost = Some(Fixed::from_int(cost));
         a
+    }
+
+    #[test]
+    fn crowded_and_wide_empires_pay_more() {
+        let f = Fixed::from_int;
+        let mut mods = Modifiers::default();
+        let foot =
+            |people, planets, mods: &Modifiers| heavy_foot(f(people), planets, mods, [f(16), f(4)]);
+        // Up to 16 people to a planet, the number of planets is free.
+        assert_eq!(foot(16, 1, &mods), Fixed::ONE);
+        assert_eq!(foot(1600, 100, &mods), Fixed::ONE);
+        // 256 to a planet: the fourth root of 16 is 2, so one more.
+        assert_eq!(foot(256, 1, &mods), f(2));
+        // On 16 planets the one more doubles.
+        assert_eq!(foot(256 * 16, 16, &mods), f(3));
+        // Points add a hundredth each before the multipliers.
+        mods.push(HEAVY_FOOT, Combine::Add, f(-50));
+        mods.push(HEAVY_FOOT, Combine::Mul, Fixed::ONE.div_int(2));
+        let percent = Fixed::from_ratio(1, 100).unwrap();
+        let half = (Fixed::ONE + f(-50) * percent) * Fixed::ONE.div_int(2);
+        assert_eq!(foot(256, 1, &mods), half + Fixed::ONE);
+        // Never below a hundredth or above 50; nothing held is 1.
+        mods.push(HEAVY_FOOT, Combine::Add, f(-900));
+        assert_eq!(foot(16, 1, &mods), percent);
+        mods.push(HEAVY_FOOT, Combine::Add, f(20_000));
+        assert_eq!(foot(16, 1, &mods), f(50));
+        assert_eq!(foot(0, 0, &mods), Fixed::ONE);
+        // A missing divisor never applies.
+        let none = heavy_foot(f(900), 9, &Modifiers::default(), [Fixed::ZERO; 2]);
+        assert_eq!(none, Fixed::ONE);
     }
 
     #[test]

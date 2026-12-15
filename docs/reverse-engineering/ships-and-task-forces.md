@@ -259,7 +259,8 @@ jump table to `0x666d00`). Adding builds an entry (`0x665140`): an id
 turns (`0x664a70`), and a count (1 to 10) in the high half of `+0x1c`.
 A ship costs design `+0xb0` (the last cached design total) plus the
 owner's `mBuildAU` additions, times its `mBuildAU` multipliers, times a
-third factor from the modifier result (`+0x28`, not ported, taken as 1),
+third factor (planet `+0x28`, the Heavy Foot of Government,
+[`economy-turn.md`](economy-turn.md)),
 each step at least 0, truncated; a result of 0 falls back to the design's
 cost, rounded. Ships take at least 1 turn. A batch of `n` costs `n` times
 that, less `n` percent. The port's order is `BuildShips` (to the end of

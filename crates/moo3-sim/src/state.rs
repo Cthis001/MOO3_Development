@@ -1056,6 +1056,7 @@ impl GameState {
                 &mut self.empires,
                 &mut labour_rng,
             );
+            Self::heavy_feet(rules, &self.galaxy, &mut self.empires);
             let effects: Vec<Vec<crate::modifiers::Entry>> =
                 self.empires.iter().map(Empire::effects).collect();
             // The planet turn ends with the debt step (`0x6ad060`), at
@@ -2170,12 +2171,34 @@ impl GameState {
         let (Some(rules), Some(office)) = (&self.races, self.spies.office(id)) else {
             return 0;
         };
+        let heavy_foot = self.empire(id).map_or(Fixed::ONE, |e| e.heavy_foot);
         office
             .spies
             .iter()
             .flatten()
-            .map(|s| crate::spies::upkeep(&rules.spies, office, s))
+            .map(|s| crate::spies::upkeep(&rules.spies, office, s, heavy_foot))
             .sum()
+    }
+
+    /// Work out each empire's Heavy Foot of Government for the turn
+    /// (empire slot 44).
+    fn heavy_feet(rules: &RaceRules, galaxy: &Galaxy, empires: &mut [Empire]) {
+        let mut size = vec![(Fixed::ZERO, 0usize); empires.len()];
+        for p in galaxy.systems.iter().flatten().flat_map(|s| &s.planets) {
+            if let Some((people, planets)) = p.owner.and_then(|o| size.get_mut(o.0 as usize)) {
+                *people += p
+                    .body
+                    .regions
+                    .iter()
+                    .fold(Fixed::ZERO, |a, r| a + r.population);
+                *planets += 1;
+            }
+        }
+        for (e, (people, planets)) in empires.iter_mut().zip(size) {
+            let mods = empire_mods(rules, e);
+            let divisors = rules.government.heavy_foot;
+            e.heavy_foot = crate::upkeep::heavy_foot(people, planets, &mods, divisors);
+        }
     }
 
     fn empire_mods(&self, rules: &RaceRules, id: EmpireId) -> crate::modifiers::Modifiers {
@@ -2510,7 +2533,9 @@ impl GameState {
             let office = self.spies.office_mut(id);
             let budget = office.budget;
             let goal = self.empires[i].research_goal.tag.is_some();
-            let spent = crate::spies::budget(&rules.spies, &mods, office, id, goal, &mut rng);
+            let foot = self.empires[i].heavy_foot;
+            let spent =
+                crate::spies::budget(&rules.spies, &mods, office, id, (goal, foot), &mut rng);
             let e = &mut self.empires[i];
             e.treasury = e.treasury - budget - spent;
             // Slot 78 then clears the senate's trade (`+0x338`).
@@ -3564,10 +3589,11 @@ impl GameState {
                     .filter(|t| t.owner == id && !t.disbanded)
                     .map(|t| t.rings.len())
                     .collect();
+                let foot = self.empire(id).map_or(Fixed::ONE, |e| e.heavy_foot);
                 let cost = self
                     .spies
                     .office_mut(id)
-                    .item_cost(*item, &ships)
+                    .item_cost(*item, &ships, foot)
                     .ok_or_else(|| Rejection::Invalid(format!("no office item {item}")))?;
                 self.empire_mut(id).ok_or(Rejection::NoSuchIssuer)?.treasury -= cost;
                 Ok(())
