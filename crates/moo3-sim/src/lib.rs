@@ -70,6 +70,7 @@ pub mod state;
 pub mod system;
 pub mod terraform;
 pub mod travel;
+pub mod upkeep;
 pub mod victory;
 
 pub use command::{Command, CommandBuffer, Issuer};

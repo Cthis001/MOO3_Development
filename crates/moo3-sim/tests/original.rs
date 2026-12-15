@@ -193,7 +193,7 @@ fn the_map_comes_from_the_save() {
         }
         assert!(colonies > 0, "{file}");
         // Designs, ships and task forces.
-        let fleets = moo3_sim::original::fleets(&players, &mut e, &weapons).unwrap();
+        let fleets = moo3_sim::original::fleets(&players, &g, &mut e, &weapons).unwrap();
         let slots: usize = players
             .iter()
             .filter(|p| e.of_slot(p.slot).is_some())
@@ -220,7 +220,15 @@ fn the_map_comes_from_the_save() {
                 held + sectors
             })
             .sum();
-        assert_eq!(fleets.ships.len(), slots, "{file}");
+        // And the orbitals, kept with their planets.
+        let orbitals = g
+            .stars
+            .iter()
+            .flat_map(|s| &s.planets)
+            .flat_map(|p| &p.used_slots)
+            .filter(|(_, slot)| e.of_slot(slot.field_04).is_some())
+            .count();
+        assert_eq!(fleets.ships.len(), slots + orbitals, "{file}");
         for x in &e.empires {
             assert!(!x.designs.is_empty(), "{file}: {}", x.name);
         }

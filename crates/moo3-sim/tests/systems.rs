@@ -135,8 +135,8 @@ fn golden_systems() {
 
 // The hash takes in each region's and planet's specials (5.6) and the
 // employed and staffing a planet's last turn left, and each planet's
-// grants and the empire it collects system tax for (5.9).
-const GOLDEN: u64 = 0x0a6d_f1a2_78f1_0e2f;
+// grants, upkeep and the empire it collects system tax for (5.9).
+const GOLDEN: u64 = 0x3d28_cc66_7425_7b6f;
 
 /// On the shipped tables, when `MOO3_INSTALL_DIR` points at an install:
 /// every roll lands on a table entry and the spread looks like the game's.
@@ -2549,7 +2549,7 @@ fn real_areas_are_built_into_regions() {
         .iter()
         .position(|i| i.building.is_none() && i.design == code(AreaKind::Spaceport))
         .expect("the spaceport is queued");
-    assert_eq!(queue[mine].cost, 0);
+    assert_eq!(queue[mine].cost, g.dea.base_cost[7]);
     assert!(mine > 0 && queue[mine - 1].design == code(AreaKind::Research));
     assert_eq!(queue[mine - 1].min_turns, 2);
     for _ in 0..40 {

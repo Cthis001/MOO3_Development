@@ -1107,7 +1107,8 @@ fn spending_split(
     let f = usize::from(footing.min(4));
     let mb = &rules.military_build;
     crate::spending_ai::split_and_ask(&SplitInput {
-        budget: crate::spending::available(&planet.budget, l.gross_product),
+        budget: crate::spending::to_split(&planet.budget, l.gross_product),
+        fixed: planet.budget.upkeep.iter().sum(),
         balance: planet.budget.balance,
         income: planet.budget.income,
         granted: planet.budget.granted,
