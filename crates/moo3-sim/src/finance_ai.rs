@@ -11,6 +11,8 @@
 //! heading for ruin; the port has no maintenance or robots, items 9 and
 //! 5).
 
+use std::collections::BTreeMap;
+
 use moo3_core::{EmpireId, Fixed, GameRng};
 
 use crate::command::Command;
@@ -70,9 +72,14 @@ pub struct Input {
     /// percent.
     pub military_floor: i64,
     pub military_cap: i64,
+    /// Money lost on the way to the planets over the whole game (empire
+    /// `+0x10c`), which counts as spending every turn.
+    pub lost: i64,
     /// Research points the planets' capacity still has room for at the
-    /// first price tier (empire slot 51): the capacity less what the
-    /// planets' research money buys there.
+    /// first price tier (empire slot 51): the capacity of them all less
+    /// what the last planet's research money buys there. The original
+    /// means to take off what every planet buys, but each planet's count
+    /// (`0x6a1490`) clears the one before.
     pub research_room: i64,
     /// What buying out the planets' unrest costs, for those at 50 or more,
     /// at 20 or more, and the rest (`0x679950`).
@@ -166,7 +173,8 @@ fn target(policy: u8, u: i64, m: i64) -> i64 {
 /// maintenance comes off.
 fn military(i: &Input, t: i64) -> (i64, i64, i64) {
     let items = &i.items;
-    let spending = i.planet_spending + items[1..=7].iter().sum::<i64>() + items[MAINTENANCE];
+    let spending =
+        i.planet_spending + i.lost + items[1..=7].iter().sum::<i64>() + items[MAINTENANCE];
     let military = i.planet_military + items[MAINTENANCE] + items[1];
     let u = Fixed::from_int(i64::from((spending + t) as u32));
     let lo = Fixed::from_int(i.military_floor).div_int(100);
@@ -256,10 +264,12 @@ pub fn plan(i: &Input, rng: &mut GameRng) -> [i64; ITEMS] {
                 1 => want = want.min(cap),
                 2 if round < 2 => want = want.min(i.research_room),
                 3 => {
-                    // Round 0 buys out the worst planets, round 1 those
-                    // at 20 or more too; never more than all of them.
+                    // Round 0 raises it to what the worst planets cost,
+                    // round 1 to those at 20 or more too, each less what
+                    // it already has, when that is more than the round's
+                    // share; never more than all of them.
                     if round < 2 {
-                        want = want.min(unrest_caps[round] - old);
+                        want = want.max(unrest_caps[round] - old);
                     }
                     want = want.min(unrest_caps[2]);
                 }
@@ -340,8 +350,15 @@ fn spies(state: &GameState, empire: EmpireId) -> Spies {
     }
 }
 
-/// What the adviser reads for `empire`, or `None` without rules.
-pub fn input(state: &GameState, empire: EmpireId, computer: bool) -> Option<Input> {
+/// What the adviser reads for `empire`, or `None` without rules. The
+/// original's planets and war footing already stand as this turn's
+/// earlier AI orders (`planned`) leave them.
+pub fn input(
+    state: &GameState,
+    empire: EmpireId,
+    computer: bool,
+    planned: &[Command],
+) -> Option<Input> {
     let rules = state.races.as_ref()?;
     let e = state.empire(empire)?;
     let mods = state.empire_modifiers(empire);
@@ -350,21 +367,40 @@ pub fn input(state: &GameState, empire: EmpireId, computer: bool) -> Option<Inpu
     let mut gross = 0;
     let (mut spending, mut military, mut capacity, mut bought) = (0, 0, 0, 0);
     let mut unrest = Vec::new();
-    for p in state
-        .galaxy
-        .systems
-        .iter()
-        .flatten()
-        .flat_map(|s| &s.planets)
-        .filter(|p| p.owner == Some(empire))
-    {
+    let mut shares = BTreeMap::new();
+    let mut footing = e.war_footing;
+    for c in planned {
+        match c {
+            Command::SetSpendingShare {
+                star,
+                orbit,
+                category,
+                share,
+            } => {
+                shares.insert((star.0, *orbit, usize::from(*category)), *share);
+            }
+            Command::SetWarFooting { level } => footing = *level,
+            _ => {}
+        }
+    }
+    let systems = state.system_order(empire);
+    let planets = systems.iter().flat_map(|&star| {
+        let s = state.galaxy.systems.get(star.0 as usize);
+        let planets = s.and_then(Option::as_ref).into_iter();
+        planets.flat_map(|s| &s.planets).map(move |p| (star, p))
+    });
+    for (star, p) in planets.filter(|(_, p)| p.owner == Some(empire)) {
         let l = &p.economy;
         gross += l.gross_product;
         // `tAIPlanet` slot 12: each category's amount (budget x share /
         // 1000, slot 253) plus fixed amounts and clean-up (none in the
         // port).
         let b = crate::spending::available(&p.budget, l.gross_product);
-        let amount = |k: usize| (b * i64::from(p.budget.shares[k]) / 1000).max(0);
+        let amount = |k: usize| {
+            let share = shares.get(&(star.0, p.orbit, k));
+            let share = share.copied().unwrap_or(p.budget.shares[k]);
+            (b * i64::from(share) / 1000).max(0)
+        };
         spending += (0..=crate::spending::RESEARCH).map(amount).sum::<i64>();
         military += amount(crate::spending::MILITARY);
         // Empire slot 51: research capacity, and what the planet's
@@ -377,7 +413,7 @@ pub fn input(state: &GameState, empire: EmpireId, computer: bool) -> Option<Inpu
             cap,
             amount(crate::spending::RESEARCH),
         );
-        bought += tiers[0];
+        bought = tiers[0];
         unrest.push(crate::budget::Planet {
             unrest: crate::government::planet_unrest(&p.body.regions),
             gross_product: l.gross_product,
@@ -396,7 +432,9 @@ pub fn input(state: &GameState, empire: EmpireId, computer: bool) -> Option<Inpu
     items[..crate::empire::BUDGET_ITEMS].copy_from_slice(&e.budget_items);
     items[INTELLIGENCE] = state.spies.office(empire).map_or(0, |o| o.budget);
     items[MAINTENANCE] = e.maintenance;
-    let f = usize::from(e.war_footing.min(4));
+    // Items 4 and 6 together.
+    items[4] = e.owed;
+    let f = usize::from(footing.min(4));
     let mb = &rules.military_build;
     let (expenses, _) = state.cash_flow(empire);
     let taxed = (Fixed::from_int(gross) * e.taxes.empire).round();
@@ -413,6 +451,7 @@ pub fn input(state: &GameState, empire: EmpireId, computer: bool) -> Option<Inpu
         fixed,
         planet_spending: spending,
         planet_military: military,
+        lost: e.transfers_lost,
         items,
         military_floor: mb.mil_spending_floor[f].trunc(),
         military_cap: mb.mil_spending_cap[f].trunc(),
@@ -427,15 +466,16 @@ pub fn input(state: &GameState, empire: EmpireId, computer: bool) -> Option<Inpu
 }
 
 /// The adviser's orders for `empire` (`0x61e5a0`): the intelligence
-/// budget (item 8; the port keeps no other of items 4 to 9), then each
-/// slider's share of what is then available.
+/// budget (item 8) and maintenance (item 9; the next turn pays items 4
+/// and 6 without an order, as they are never cut), then each slider's share of what is then available.
 pub fn orders(
     state: &GameState,
     empire: EmpireId,
     computer: bool,
+    planned: &[Command],
     rng: &mut GameRng,
 ) -> Vec<Command> {
-    let Some(i) = input(state, empire, computer) else {
+    let Some(i) = input(state, empire, computer, planned) else {
         return Vec::new();
     };
     // A person after turn 1: `0x61e6d0` stops before planning, and
@@ -476,7 +516,7 @@ pub fn orders(
             amount: amount(MAINTENANCE),
         },
     ];
-    let other: i64 = items[INTELLIGENCE] + items[MAINTENANCE];
+    let other: i64 = items[4..].iter().sum();
     let available = i.available - other;
     for (k, &amount) in items.iter().enumerate().take(crate::empire::BUDGET_ITEMS) {
         out.push(Command::SetBudgetShare {
@@ -540,7 +580,7 @@ mod tests {
     }
 
     #[test]
-    fn unrest_is_bought_worst_first() {
+    fn unrest_is_bought_worst_first_then_by_its_share() {
         let mut i = Input {
             available: 1000,
             treasury: 1000,
@@ -550,16 +590,16 @@ mod tests {
             unrest: [40, 100, 1000],
             ..Input::default()
         };
-        // Target 1000; 10% of it a round, capped by round: the worst
-        // planets (40), then the next (140).
+        // Target 1000. A tenth of what is left each round, as the worst
+        // planets cost less than that: 100, 60 and 36.
         let items = plan(&i, &mut GameRng::new(1));
-        assert_eq!(items[3], 140);
-        // The original's quirk: round 1 caps the item at what the worse
-        // planets cost less what it already has. With 5 bought and 5 to
-        // buy, that is 0, below what it has, so the unsigned step takes
-        // all that is left (492).
-        i.unrest = [5, 0, 0];
-        assert_eq!(plan(&i, &mut GameRng::new(1))[3], 492);
+        assert_eq!(items[3], 196);
+        // The worst planets are bought out at once when they cost more.
+        i.unrest = [300, 0, 0];
+        assert_eq!(plan(&i, &mut GameRng::new(1))[3], 300);
+        // Never more than all the planets cost.
+        i.unrest = [0, 0, 57];
+        assert_eq!(plan(&i, &mut GameRng::new(1))[3], 57);
         // Under 10 is dropped.
         i.income = 30;
         i.treasury = 30;
@@ -670,6 +710,20 @@ mod tests {
             ..i
         };
         assert_eq!(plan(&person, &mut GameRng::new(1))[MAINTENANCE], 250);
+    }
+
+    #[test]
+    fn money_lost_on_the_way_counts_as_spending() {
+        let mut i = Input {
+            military_floor: 50,
+            military_cap: 75,
+            ..Input::default()
+        };
+        // Half and three quarters of the 1000 it means to spend, then of
+        // 1200.
+        assert_eq!(military(&i, 1000), (500, 750, 750));
+        i.lost = 200;
+        assert_eq!(military(&i, 1000), (600, 900, 900));
     }
 
     #[test]

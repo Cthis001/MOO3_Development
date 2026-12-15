@@ -611,6 +611,18 @@ pub fn empires(
         // Last turn's taxes (`+0x30`), which the budget's sliders share
         // out until this turn's come in.
         m.ledger.taxes = i64::from(e.unit.field_30[0]);
+        // Its interest on debt (`+0x328`) and what trade made or lost
+        // (`+0x334`), which the finance adviser counts too.
+        m.ledger.debt_interest = i64::from(e.field_328[0] as i32);
+        m.trade_income = i64::from(e.field_328[3] as i32);
+        m.owed = i64::from(e.budget_items[4]) + i64::from(e.budget_items[6]);
+        m.transfers_lost = i64::from(e.field_108[1] as i32);
+        let sectors = p.empire.sectors.iter().map(|(_, s)| s);
+        let held = sectors.flat_map(|s| &s.systems);
+        m.systems = held
+            .filter(|(_, _, s)| !s.planets.is_empty())
+            .map(|&(_, star, _)| moo3_core::StarId(u32::from(star)))
+            .collect();
         m.research = i64::from(e.field_108[2]);
         m.war_footing = u8::try_from(e.field_13c[4]).unwrap_or(0);
         m.spending_policy = u8::try_from(e.field_13c[5]).unwrap_or(crate::empire::BALANCED);
@@ -636,6 +648,9 @@ pub fn empires(
                         // The planet's gross product (`+0x34`), which the
                         // advisers read before the turn works it out again.
                         planet.economy.gross_product = i64::from(unit.field_30[1] as i32);
+                        // What it raised at its own rate (`+0x30`), part of
+                        // what it can spend.
+                        planet.budget.income = i64::from(unit.field_30[0] as i32);
                     }
                 }
             }

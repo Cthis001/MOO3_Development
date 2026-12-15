@@ -1550,15 +1550,44 @@ is spent:
   (`0x679950`: `ceil(unrest x gross / 100)` a planet, unrest at most
   100); round 0 and 1 caps are less what the item already has.
 
-Not yet explained (pass 134): in autosaves 6 to 10 the computer
-empires' unrest item is far larger than these rules give from the saved
-state. Urkhag's planet, at 17 unrest in every region with a gross
-product of 3,100, is in the lowest group (a cap of 527 that only round 2
-reaches), so the port plans 18 AU; the original's next save has 171,
-about a fifth of everything, as if no cap held in rounds 0 and 1. The
-grouping (`0x6f49e0` is "at least" against a whole number), the round
-caps and the band clamp (`0x61bb00`, only for the local person) all
-read as the port has them.
+**Against the autosaves (pass 169).** Pass 134 found the computer
+empires' unrest item far larger in the saves than the port's. Reading
+`0x61e6d0` again beside the ten saved items of autosaves 6 to 10 found
+what was wrong:
+
+* The round caps on unrest work the other way round. In round 0 the item
+  is raised to the *larger* of its tenth of `L` and what the planets at
+  50 or more cost (less what it has), in round 1 the same with those at
+  20 or more. Only the cost of all the planets holds it down.
+* The spending total also has empire `+0x10c`: the money lost on the way
+  to the planets with every grant (item 0, `ui-layouts.md`). Nothing
+  found ever clears it. In the saves it grows each turn by 5% of the
+  item, rounded up, so it counts as spending for the rest of the game.
+  It is saved as the second number at `+0x108`.
+* The room for additional research (slot 51) adds up every planet's
+  capacity, but takes off only what the *last* planet bought. Planet slot
+  51 hands one list of eight tier counts to `0x6a1490`, which clears it
+  first. The last planet is the last of the newest system: the empire's
+  sectors list systems in the order they were gained.
+* The planets and the war footing already stand as this turn's AI orders
+  leave them: the adviser's caller runs the territory's think and
+  `0x61e300` first.
+* Items 4 and 6 are real costs. A treasury that dips below 0 between the
+  spending and the taxes earns interest at the debt rate, and the next
+  turn pays it as item 4 (`economy-turn.md`, "Debt interest").
+
+Five more figures now come in from a save: planets' own tax income (their
+`+0x30`), debt interest (`+0x328`), trade (`+0x334`), `+0x10c` and the
+order of the systems. Without the first, a loaded game's planets split far
+too little money on their first turn.
+
+Given the planet shares of the next save, the adviser's four items come
+out to the AU for 22 of the 36 computer budgets (none before). Over a
+whole turn of the port's own, the person's included, they do for 22 of
+40 (4 before). What is left follows the planets' spending shares: the
+original splits a planet's money after this turn's new items are in its
+queues, where the port splits it before, and which items a governor picks
+is drawn at random.
 
 A step is unsigned: when a cap is below what the item has, the step
 "below 0" takes all of `T` that is left (see

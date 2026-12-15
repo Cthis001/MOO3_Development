@@ -768,9 +768,15 @@ for a planet: savings earn nothing, as the Readme says.
 slot 77, `0x673a20`): with the treasury at the start of the turn
 (`+0x148`, copied from `+0x9c` by slot 44) below 0, `+0x328 =
 0x6f3b50(treasury x debt rate)`, else 0. Slot 301 (`0x678010`) returns it.
-It is read only by the reports: the expense totals (slots 281, 347,
-`0x678120`, `0x678050`) and the expense category 8 (`0x420c40`). It is
-never taken from the treasury.
+It is read by the reports (the expense totals, slots 281, 347,
+`0x678120`, `0x678050`, and the expense category 8, `0x420c40`) and by the
+finance adviser, which makes it budget item 4. The next update after the
+orders (slot 78) pays that item. (Until pass 169 these notes said it was
+never paid. In autosaves 6 to 10 the next treasury comes out to the AU
+only with it taken off, in all 8 cases with no unrest item to blur the
+sum.) The treasury is the one left after the turn's items are paid and
+before its taxes come in, so an empire that ends every turn in credit can
+still owe interest.
 
 **Rounding** (`0x6f3b50`). The value is divided by 65536 toward zero, then
 one is added for a positive value whose raw bit `0x8000` is set, or taken
@@ -780,6 +786,7 @@ negative number such as `-3` to `-4`. `Fixed::round` now does exactly
 this.
 
 **In the port**: `spending::pay_interest` after every planet's turn
-(`homeworld::grow`), and `spending::debt_rate`. The empire's report
-figure is `Empire.ledger.debt_interest`, for the finance ledger. Not
+(`homeworld::grow`), and `spending::debt_rate`. The empire's figure is
+`Empire.ledger.debt_interest`, which `GameState::pay_budget_items` pays
+the turn after. Not
 ported: the timed adjustments (the port plays untimed games).

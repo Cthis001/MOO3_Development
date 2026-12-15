@@ -1020,6 +1020,10 @@ impl GameState {
                     p.event_effects = crate::events::planet_effects(&self.events, at);
                 }
             }
+            // Systems gained or lost since the last turn.
+            for i in 0..self.empires.len() {
+                self.empires[i].systems = self.system_order(self.empires[i].id);
+            }
             // Each empire's forced labour (`0x6838d0`) comes before its
             // planets' turns.
             let facts = self.labour_facts(rules);
@@ -2266,8 +2270,28 @@ impl GameState {
             e.ledger.taxes,
             gross,
             e.treasury,
-            intelligence + e.maintenance,
+            intelligence + e.maintenance - e.ledger.debt_interest.min(0) - e.trade_income.min(0),
         ))
+    }
+
+    /// The systems an empire has planets in, in the order it came to
+    /// have them, which is the order the original goes through them:
+    /// [`crate::Empire::systems`] without those it lost, then any newer
+    /// ones by star.
+    pub fn system_order(&self, id: EmpireId) -> Vec<moo3_core::StarId> {
+        let held = |star: &moo3_core::StarId| {
+            let s = self.galaxy.systems.get(star.0 as usize);
+            s.and_then(Option::as_ref)
+                .is_some_and(|s| s.planets.iter().any(|p| p.owner == Some(id)))
+        };
+        let mut out: Vec<_> = self
+            .empire(id)
+            .map(|e| e.systems.iter().copied().filter(held).collect())
+            .unwrap_or_default();
+        let all = (0..self.galaxy.systems.len() as u32).map(moo3_core::StarId);
+        let newer: Vec<_> = all.filter(held).filter(|s| !out.contains(s)).collect();
+        out.extend(newer);
+        out
     }
 
     /// The rest of slot 78's payments: military maintenance (item 9),
@@ -2279,16 +2303,14 @@ impl GameState {
     /// Where a grant lands is not found yet (planet `+0x40`, which nothing
     /// was found to read), so the port only takes it off the treasury.
     fn pay_budget_items(&mut self) {
-        let loss = self
-            .races
-            .as_ref()
-            .and_then(|r| {
-                r.government
-                    .transfer_loss
-                    .get(crate::empire::UNREST)
-                    .copied()
-            })
-            .unwrap_or(Fixed::ZERO);
+        let loss_of = |item: usize| {
+            let rules = self.races.as_ref();
+            rules
+                .and_then(|r| r.government.transfer_loss.get(item).copied())
+                .unwrap_or(Fixed::ZERO)
+        };
+        let loss = loss_of(crate::empire::UNREST);
+        let grant_loss = loss_of(crate::empire::GRANTS);
         for i in 0..self.empires.len() {
             let e = &self.empires[i];
             if !e.alive {
@@ -2316,7 +2338,13 @@ impl GameState {
                     .map(|((star, orbit), v)| (star, orbit, *v)),
             );
             let e = &mut self.empires[i];
+            e.transfers_lost +=
+                crate::budget::grants_lost(items[crate::empire::GRANTS], grant_loss, planets.len());
+            // Item 4: the interest on last turn's debt.
+            let interest = -e.ledger.debt_interest.min(0);
+            e.owed += interest;
             e.treasury = e.treasury
+                - interest
                 - e.maintenance
                 - items[crate::empire::ADDITIONAL_RESEARCH]
                 - items[crate::empire::MILITARY_GRANTS]
@@ -2729,6 +2757,8 @@ impl GameState {
         // income goes into the treasury.
         for e in &mut self.empires {
             e.treasury = e.treasury.saturating_add(e.trade_income);
+            // A loss is budget item 6.
+            e.owed = -e.trade_income.min(0);
             e.trade_income = 0;
         }
         // The same update pays the intelligence budget (budget item 8),
