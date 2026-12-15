@@ -582,7 +582,7 @@ planets have no money yet, and would lose most of what they start with.
 worked out from the empire as it is now, where the original keeps the
 leader it made first; the main planet's orbitals are all of the system's.
 No planet turn compared with the autosaves is short enough to scrap, and 200
-turns with five computer empires scrap nothing either, so this is checked
+turns with five computer empires reported none either, so this is checked
 by tests and the decompiled code only.
 
 ## The Heavy Foot of Government (pass 172)
