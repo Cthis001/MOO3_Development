@@ -146,7 +146,7 @@ the same 2002 print as far as checked; differences, if any, were not reviewed.
 | Government types | 10 types, not all at start | 10 named types plus a "Unique" column in `GovernModifiers.txt`; grouped into Absolutist, Representative, Collectivist series (Readme) | Agrees; "Unique" is game only |
 | Changing government | Causes unrest | Same series: unrest +10, +8, +6, +4, +2 over 5 turns; different series: +30, +25, +20, +15, +8 (`GovChange`) | Agrees; numbers game only |
 | Oppressometer | Higher = fewer spies, more unrest, more overruns | Readme: range 1-10, chance of HFOG rise = setting %. Data gives a preferred value 2-8 per government and species; unrest is now from distance to that preference | Agrees; the 1-10 range is Readme only |
-| Heavy Foot of Government | Shown on Empire screen | Based on population /16 and systems /4 (`HFOGDivisors`), v1.2 rewrite | Game only |
+| Heavy Foot of Government | Shown on Empire screen | Grows past 16 people to a planet, faster past 4 planets (`HFOGDivisors`), v1.2 rewrite | Game only |
 | Unrest levels | Happy / high unrest / revolt | Content, Unrest 1-3, Revolt, Subjugated; DEA efficiency 1, 0.75, 0.5, 0.25, 0, 0 | Agrees; detail game only |
 | Government DEAs | Reduce unrest, ground combat ends when last one falls | Unrest reduction per government type (`Governmod`) | Agrees |
 | Forced labour | Harsher = more output, shorter life, unrest | `ForcedLabor.txt` | Agrees; numbers game only |
