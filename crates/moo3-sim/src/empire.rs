@@ -182,6 +182,13 @@ pub struct Empire {
     /// The empire a computer player has chosen to fight (the player
     /// record's `+0x18`, order 92), `None` for no one (`0xff`).
     pub fight: Option<EmpireId>,
+    /// The Colonization policy (order 80, the empire screen's On and
+    /// Off): a person's advisers send their colony ships for them. The
+    /// original keeps one byte for the local player, outside the turn
+    /// hash (the game's `+0x48`); the port's advisers run in the turn, so
+    /// each empire has its own. Off at the start. Computer empires do
+    /// not read it.
+    pub auto_colonize: bool,
     /// The New Orions' military only: the empire they mean to punish (the
     /// military's `+0x27c`, set by `0x638610`), `None` for none (0).
     pub smackdown: Option<EmpireId>,
@@ -393,6 +400,7 @@ impl Empire {
             spending_policy: BALANCED,
             press: 0,
             fight: None,
+            auto_colonize: false,
             smackdown: None,
             smackdowns: 0,
             research_requests: Vec::new(),
@@ -459,6 +467,10 @@ impl StableHash for Empire {
         if let Some(f) = self.fight {
             h.u8(0x46);
             h.value(&f);
+        }
+        // Only the policy turned on is hashed, so games hash as before.
+        if self.auto_colonize {
+            h.u8(0x43);
         }
         if let Some(t) = self.smackdown {
             h.u8(0x53);

@@ -4086,8 +4086,26 @@ fn real_computer_empires_defend_their_systems() {
         })
         .copied()
         .collect();
-    for id in ids {
+    for id in &ids {
         s.fleets.ships[id.0 as usize].star = home;
+    }
+    // Enough of them to outweigh what the system defends itself with
+    // (its bases and system ships): one task force's core grows.
+    let lead = s.fleets.ships[ids[0].0 as usize].clone();
+    let flagship = lead.task_force.unwrap();
+    for _ in 0..30 {
+        let id = moo3_core::ShipId(s.fleets.ships.len() as u32);
+        s.fleets
+            .ships
+            .push(moo3_sim::fleet::Ship { id, ..lead.clone() });
+        s.fleets
+            .task_forces
+            .iter_mut()
+            .find(|t| t.id == flagship)
+            .unwrap()
+            .rings
+            .core
+            .push(id);
     }
     // And it has six free warships at home.
     let design = s.empires[1]
@@ -7465,4 +7483,245 @@ fn real_transports_follow_the_attack() {
         .iter()
         .flatten()
         .any(|u| u.regroup > 0));
+}
+
+/// Before the original's turn 9 an empire's military sends no colony
+/// ships until every star a star lane from its capital's is explored
+/// (empire `+0x2f8`); from turn 9 it always may.
+#[test]
+fn settling_waits_for_the_neighbours_to_be_explored() {
+    use moo3_sim::ai::may_settle;
+    use moo3_sim::{Controller, EmpireSetup, GalaxyConfig, GameState};
+    let setups: Vec<_> = (0..2)
+        .map(|i| EmpireSetup {
+            name: format!("E{i}"),
+            controller: Controller::Ai,
+            start: Default::default(),
+            race: 0,
+            banner: Default::default(),
+            picks: None,
+        })
+        .collect();
+    let mut s = GameState::with_empires(9, &GalaxyConfig::default(), &setups);
+    let me = s.empires[1].id;
+    let home = s.empires[1].home.unwrap();
+    if s.empires[1].capital.is_none() {
+        s.empires[1].capital = Some(0);
+    }
+    let near: Vec<moo3_core::StarId> = s
+        .galaxy
+        .lanes
+        .iter()
+        .filter_map(|l| {
+            if l.from == home {
+                Some(l.to)
+            } else if l.to == home {
+                Some(l.from)
+            } else {
+                None
+            }
+        })
+        .collect();
+    assert!(!near.is_empty(), "the home star has no lanes");
+    assert!(near.iter().any(|&n| !s.fog.is_explored(me, n)));
+    assert!(!may_settle(&s, me), "its neighbours are not explored yet");
+    // All but one explored is not enough.
+    for &n in &near[1..] {
+        s.fog.explore(&mut s.galaxy, me, n);
+    }
+    assert!(!may_settle(&s, me));
+    // From the original's turn 9 it may anyway.
+    s.turn = 7;
+    assert!(!may_settle(&s, me));
+    s.turn = 8;
+    assert!(may_settle(&s, me));
+    s.turn = 3;
+    s.fog.explore(&mut s.galaxy, me, near[0]);
+    assert!(may_settle(&s, me));
+    // The other empire's map does not help it, and without a capital
+    // it waits for turn 9.
+    assert!(!may_settle(&s, s.empires[2].id));
+    s.empires[1].capital = None;
+    assert!(!may_settle(&s, me));
+    s.turn = 8;
+    assert!(may_settle(&s, me));
+}
+
+/// The Colonization policy (order 80) is each empire's own, off at the
+/// start, and part of the state.
+#[test]
+fn the_colonization_policy_is_ordered() {
+    use moo3_sim::{
+        Command, CommandBuffer, Controller, EmpireSetup, GalaxyConfig, GameState, Issuer,
+    };
+    let setups: Vec<_> = (0..2)
+        .map(|i| EmpireSetup {
+            name: format!("E{i}"),
+            controller: Controller::Human,
+            start: Default::default(),
+            race: 0,
+            banner: Default::default(),
+            picks: None,
+        })
+        .collect();
+    let mut s = GameState::with_empires(9, &GalaxyConfig::default(), &setups);
+    let mut other = s.clone();
+    let me = s.empires[1].id;
+    assert!(s.empires.iter().all(|e| !e.auto_colonize));
+    let order = |on| {
+        let mut b = CommandBuffer::new(Issuer::Empire(me), 0);
+        b.push(Command::SetAutoColonize { on });
+        b
+    };
+    let r = s.advance(&[order(true)]);
+    assert!(r.rejected.is_empty(), "{:?}", r.rejected);
+    assert!(s.empires[1].auto_colonize && !s.empires[2].auto_colonize);
+    let plain = other.advance(&[]);
+    assert_ne!(r.hash, plain.hash);
+    let mut b = order(false);
+    b.turn = s.turn;
+    s.advance(&[b]);
+    assert!(!s.empires[1].auto_colonize);
+}
+
+/// With the Colonization policy on, a person's advisers send their
+/// colony ships out as a computer empire's military does; with it off
+/// the ships wait for the person.
+#[test]
+fn real_colonization_policy_settles_for_a_person() {
+    use moo3_sim::{
+        Command, CommandBuffer, Controller, EmpireSetup, FleetRules, GalaxyConfig, GameState,
+        Issuer, RaceRules,
+    };
+    let Some(install) = moo3_data::Install::from_env() else {
+        eprintln!("skipped: set MOO3_INSTALL_DIR to a Master of Orion 3 install to run");
+        return;
+    };
+    let install = install.unwrap();
+    let g = install.rules().unwrap().game_rules().unwrap();
+    let designs = install.ship_designs().unwrap();
+    let config = GalaxyConfig {
+        star_count: 60,
+        systems: Some(std::sync::Arc::new(g.stars.clone())),
+        races: Some(RaceRules::new(&g, 2)),
+        fleet: Some(std::sync::Arc::new(FleetRules::new(&g, &designs))),
+        ..GalaxyConfig::default()
+    };
+    let setups = [EmpireSetup {
+        name: "P".into(),
+        controller: Controller::Human,
+        start: Default::default(),
+        race: 0,
+        banner: Default::default(),
+        picks: None,
+    }];
+    let run = |on: bool| {
+        let mut s = GameState::with_empires(5, &config, &setups);
+        let me = s.empires[1].id;
+        let owned = |s: &GameState| {
+            s.galaxy
+                .systems
+                .iter()
+                .flatten()
+                .flat_map(|x| &x.planets)
+                .filter(|p| p.owner == Some(me))
+                .count()
+        };
+        let had = owned(&s);
+        // The person has looked next door: the advisers send no scouts,
+        // wait for the home's neighbours to be explored, and only weigh
+        // planets near systems the empire has explored.
+        let home = s.empires[1].home.unwrap();
+        let near: Vec<moo3_core::StarId> = s
+            .galaxy
+            .lanes
+            .iter()
+            .filter(|l| l.from == home || l.to == home)
+            .map(|l| if l.from == home { l.to } else { l.from })
+            .collect();
+        for n in near {
+            s.fog.explore(&mut s.galaxy, me, n);
+        }
+        let mut sent = 0;
+        for turn in 0..40 {
+            let mut b = CommandBuffer::new(Issuer::Empire(me), s.turn);
+            if turn == 0 && on {
+                b.push(Command::SetAutoColonize { on: true });
+            }
+            let r = s.advance(&[b]);
+            assert!(r.rejected.is_empty(), "{:?}", r.rejected);
+            sent += s
+                .fleets
+                .task_forces
+                .iter()
+                .filter(|t| t.owner == me && t.active() && t.colonize.is_some())
+                .count();
+        }
+        (sent, owned(&s) - had)
+    };
+    let (sent, settled) = run(true);
+    eprintln!("policy on: colony task forces under way {sent} turn-counts, {settled} settled");
+    assert!(sent > 0, "the advisers sent no colony ship");
+    assert!(settled > 0, "no planet was settled");
+    assert_eq!(run(false), (0, 0), "the ships wait for the person");
+}
+
+/// Computer empires hold their colony ships back while the stars next
+/// to their home are unexplored, in the first 8 turns.
+#[test]
+fn real_computers_explore_next_door_before_settling() {
+    use moo3_sim::{
+        Command, Controller, EmpireSetup, FleetRules, GalaxyConfig, GameState, RaceRules,
+    };
+    let Some(install) = moo3_data::Install::from_env() else {
+        eprintln!("skipped: set MOO3_INSTALL_DIR to a Master of Orion 3 install to run");
+        return;
+    };
+    let install = install.unwrap();
+    let g = install.rules().unwrap().game_rules().unwrap();
+    let designs = install.ship_designs().unwrap();
+    let config = GalaxyConfig {
+        star_count: 60,
+        systems: Some(std::sync::Arc::new(g.stars.clone())),
+        races: Some(RaceRules::new(&g, 2)),
+        fleet: Some(std::sync::Arc::new(FleetRules::new(&g, &designs))),
+        ..GalaxyConfig::default()
+    };
+    let setups: Vec<_> = (0..4)
+        .map(|i| EmpireSetup {
+            name: format!("E{i}"),
+            controller: Controller::Ai,
+            start: Default::default(),
+            race: i,
+            banner: Default::default(),
+            picks: None,
+        })
+        .collect();
+    let mut s = GameState::with_empires(5, &config, &setups);
+    let (mut held, mut sent) = (0, 0);
+    for _ in 0..12 {
+        let may: Vec<bool> = s
+            .empires
+            .iter()
+            .map(|e| moo3_sim::ai::may_settle(&s, e.id))
+            .collect();
+        held += may.iter().skip(1).filter(|m| !**m).count();
+        let r = s.advance(&[]);
+        assert!(r.rejected.is_empty(), "{:?}", r.rejected);
+        for (issuer, c) in &r.applied {
+            if matches!(
+                c,
+                Command::Colonize { .. } | Command::FormColonyTaskForce { .. }
+            ) {
+                let moo3_sim::Issuer::Empire(id) = issuer else {
+                    panic!("{issuer:?}");
+                };
+                assert!(may[id.0 as usize], "{id:?} settled too early");
+                sent += 1;
+            }
+        }
+    }
+    eprintln!("empire-turns held back {held}; settling orders {sent}");
+    assert!(held > 0, "no empire ever waited");
+    assert!(sent > 0, "no empire ever settled");
 }

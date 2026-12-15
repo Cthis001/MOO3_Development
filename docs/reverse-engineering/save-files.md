@@ -111,7 +111,12 @@ original's. In outline:
   * Each class's reader starts with `tEventSpyEffect` (`0x5f4830`),
     which holds the event's name.
 * **No-sync** (`0x4aca00`). Each of the 32 empire slots' notes
-  (`0x617e40`), then a byte for each player (`0x4aed60`).
+  (`0x617e40`), then a byte for each player (`0x4aed60`), then one more
+  byte, taken only when it is 0 or 1: the Colonization policy (the
+  game's `+0x48`; the writer `0x4ac9a0` puts 1 or 0). It is
+  `NoSync::colonization`, and the import turns the policy on for the
+  save's people when it is 1 ([`ai.md`](ai.md), "Settling new
+  planets").
 * **The situation report** (`0x588430`). Each line's kind, its four
   texts and a byte.
 

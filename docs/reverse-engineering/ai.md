@@ -233,9 +233,46 @@ unowned planet is raised (planet slot 167, `0x698050`, and from planet
 slot 45); planet slot 169 (`0x698280`, a new owner's full view) drops the
 planet from every empire's list (`0x624e90`).
 
+**When it may settle (pass 161).** `0x626900` and the sector admirals
+ask the empire first (slot 345, `0x626970`: the byte at `+0x2f8`). The
+byte is clear in a new empire. Each empire's turn (slot 44, `0x6736f0`,
+at `0x673926`) sets it: while the turn number is below 9 and the byte
+is clear, an empire with a capital sets it and then clears it again if
+any star at the other end of a star lane from the capital's star (lane
+slot 23 giving 0; an off-road link gives 2 and is skipped) is not
+explored by the empire (star slot 51 below 2). From turn 9 it is set
+whatever the map says. Once set it stays set.
+
+So for its first eight turns an empire's military sends no colony ship,
+its own or a person's with the Colonization policy on (below), until
+every star next door has been explored. The capital still queues its
+colony ships on turn 1; they wait at home.
+
+**The Colonization policy (pass 161).** The game object (`[0x9d9148]`,
+`0x50` bytes, made by `0x4abef0`) keeps a byte at `+0x48`, 0 in a new
+game. Two things write it: the no-sync save data's last byte
+([`save-files.md`](save-files.md)) and empire order 80 (`0x50` in the
+order handler `0x674c30`), which stores its value only when the empire
+is the local player. The empire screen's Colonization panel sends the
+order ([`ui-layouts.md`](ui-layouts.md)). It is one byte for each
+machine, outside the turn's state. What it gates, for a person (player
+type 2):
+
+| Where | With the policy off | With it on |
+|---|---|---|
+| `0x626900` | `0x6272e0` (colony ships in a system) is skipped | runs, when the empire may settle |
+| `0x6274c0` | only the player's own target list is used | the AI's list is drawn from too, when the empire may settle |
+| sector admiral slot 9 (`0x659e40`) | `0x659eb0` is skipped | runs; of it, scouts (`0x65a0b0`) are still for computers only, and `0x65b200` re-aims colony task forces |
+| `0x639770` | the local person is told `ColonyShipBlocked` | not told |
+
+`0x49aef0` reads it too, only to decide whether a count (`+0x6c`) is
+kept. So the policy hands a person's colony ships to the AI and nothing else:
+it never scouts for them.
+
 **New colony task forces** (`0x6274c0`). For a computer empire (or a
-person with targets of their own), while the empire has free colony
-ships (empire slot `0x3ac`: ships with colony pods, `0x462300`):
+person with targets of their own, or with the Colonization policy on),
+while the empire has free colony ships (empire slot `0x3ac`: ships with
+colony pods, `0x462300`):
 
 1. A ship is taken, by star.
 2. Its target is the player's list first (`0x625a70`), else a draw from
@@ -799,7 +836,9 @@ free ones and the new ones (pass 75):
 
 * **Guards.** When the defense is under twice the threat, it takes
   guards (duty kind 2) from systems under no threat (`0x62ff90`). Nothing
-  gives that duty in the port, so it finds none.
+  gives that duty: of every caller of order 73 (`0x49be50`), none passes
+  kind 2 or 4 (checked in pass 161), so the original finds none either
+  and the port has nothing to add.
 * **Attackers and later defenders.** When the defense is under 1.5 times
   the threat, it takes attackers (`0x630040`), by target star, each by
   the same rules as a free task force (`0x62ef00`). Then it takes the
@@ -1548,10 +1587,10 @@ AI code (`0x61b000` to `0x660000`), with 2 a person and 3 a computer:
 | `tAIEmpire` slot 9 (`0x61e230`) | type 3 only: `0x61e300`; the finance adviser runs for both (above) |
 | `0x6378a0`, `0x6378f0` | new designs: type 2 skips them |
 | `tAIMilitary` slots 9 and 10 (`0x6242e0`, `0x624380`), `0x628ad0` | a person's military makes no ship, deployment or ground troop requests; its build step (`0x6297a0`) runs for both; on turn 1 `0x6383b0` runs for a person |
-| `0x626900`, `0x6274c0` | colonisation and new colony task forces: for a person only when the option at `[0x9d9148] + 0x48` is set |
+| `0x626900`, `0x6274c0` | colonisation and new colony task forces: for a person only with the Colonization policy on (`[0x9d9148] + 0x48`, see "Settling new planets") |
 | `0x6297a0` | the military's build step: for a person only colonies with planet slot `0x3c4` set and `0x478` (the ship queue's `+0x18` byte, colony `+0x30`) clear |
 | `0x630d20` | a person's sector values count like the local player's |
-| `tAISectorAdmiral` slot 9, `0x659eb0`, `0x65b200` | a person's sector admirals give no orders unless the option at `+0x48` is set |
+| `tAISectorAdmiral` slot 9, `0x659eb0`, `0x65b200` | a person's sector admirals give no orders unless the Colonization policy is on, and then only re-aim colony task forces |
 | `0x644c70` | the planet governor's scoring: an extra step for type 3 only |
 | `0x64f240` | the planet-defence value: type 3 only |
 | `0x6585a0` | research sliders (orders 58, 57): a person's only on turn 1; the split (order 93) every turn |
@@ -1567,10 +1606,39 @@ changes what they like; their orders come after.
 
 The port: `moo3_sim::ai::advisers`, run for each person when a turn
 opens (and once when the game is made), in the order research,
-governors, finance, ships. The military's turn-1 step (`0x6383b0`, the
-starting task forces) is done for every empire when the game is made
-([`ships-and-task-forces.md`](ships-and-task-forces.md)). Not ported: the
-option at `+0x48`.
+governors, finance, colony ships (with the policy on), ships. The
+military's turn-1 step (`0x6383b0`, the starting task forces) is done
+for every empire when the game is made
+([`ships-and-task-forces.md`](ships-and-task-forces.md)).
+
+**The Colonization policy in the port (pass 161).**
+
+* `Empire::auto_colonize` is the policy and `Command::SetAutoColonize`
+  is order 80. The original keeps one byte for the machine's own
+  player, outside the turn's state. The port's advisers run inside the
+  turn on every machine, so each empire has its own setting and it is
+  part of the state hash (only when on, so games without it hash as
+  before).
+* `ai::may_settle` is the byte at `+0x2f8`. The port works it out from
+  the map each time instead of keeping it, which differs only if the
+  capital moves in the first eight turns. `ai::orders` asks it before
+  `ai::settle` for computer empires, and `ai::advisers` runs
+  `ai::settle` for a person with the policy on. `settle` stands for
+  both `0x6274c0` and `0x65b200`. `0x6272e0` (system colony ships) is
+  not ported.
+* A person's advisers' orders are applied when the turn opens, before
+  the person's own. The original runs them with the person's orders,
+  after the economy turn kept what the units cost. A colony ship put
+  into a task force costs more than it did in reserve, so the port
+  keeps each person's upkeep from before the advisers' orders
+  (`GameState::kept_upkeep`) and holds the maintenance budget against
+  that; otherwise the new task force looked like a shortfall and was
+  scrapped.
+* A save's byte sets the policy for the people in it
+  (`gam::small::NoSync::colonization`). The saves looked at all hold 0.
+* Computer empires now hold their colony ships at home until the stars
+  next door are explored, so every sample game runs differently from
+  turn 1.
 
 ## Research requests from space battles (pass 155)
 

@@ -186,6 +186,12 @@ pub struct GameState {
     /// [`GameState::with_empires`]): its random streams take turn key 0,
     /// which no turn uses, so they differ from the first turn's.
     opening: bool,
+    /// What each person's units cost when their turn opened, before their
+    /// advisers' orders were applied (`+0x2bc` and `+0x2c0`, kept by the
+    /// economy turn): the figure their maintenance budget is held against
+    /// ([`GameState::cut_forces`]). Not part of the state hash: it is
+    /// worked out again every turn.
+    kept_upkeep: Vec<(EmpireId, i64)>,
     /// Situation reports raised and not yet handed out in a
     /// [`TurnReport`]; not part of the state hash.
     pub reports: Vec<crate::reports::Report>,
@@ -245,6 +251,17 @@ impl GameState {
         let mut galaxy = crate::original::galaxy(&g, orion);
         let mut e =
             crate::original::empires(&header, &small.master, &players, &g, &races, &mut galaxy);
+        // The save keeps the Colonization policy of the player who made
+        // it (the no-sync data's last byte).
+        if small.no_sync.colonization == Some(1) {
+            for x in e
+                .empires
+                .iter_mut()
+                .filter(|x| x.controller == Controller::Human)
+            {
+                x.auto_colonize = true;
+            }
+        }
         let mut fleets = crate::original::fleets(&players, &mut e, &rules.weapons).map_err(err)?;
         fleets.combat_timer = config.combat_timer;
         for (empire, &slot) in e.empires.iter_mut().zip(&e.slots) {
@@ -300,6 +317,7 @@ impl GameState {
             },
             draws: 0,
             opening: false,
+            kept_upkeep: Vec::new(),
             reports: Vec::new(),
         };
         state.pay_discoveries();
@@ -631,6 +649,7 @@ impl GameState {
             },
             draws: 0,
             opening: false,
+            kept_upkeep: Vec::new(),
             reports: Vec::new(),
         };
         // The homeworlds' specials, found as their owners took them.
@@ -691,6 +710,15 @@ impl GameState {
             .iter()
             .filter(|e| e.alive && e.controller == Controller::Human)
             .map(|e| e.id)
+            .collect();
+        // The original runs a person's advisers' orders with the
+        // person's own, after the economy turn kept what their units
+        // cost. The port applies them now, so it keeps the figure first:
+        // a colony task force the advisers form costs more than the
+        // ship did in reserve, and must not look like a shortfall.
+        self.kept_upkeep = people
+            .iter()
+            .map(|&id| (id, self.unit_upkeep(id)))
             .collect();
         for id in people {
             for c in ai::advisers(self, id) {
@@ -2438,7 +2466,13 @@ impl GameState {
             .empires
             .iter()
             .filter(|e| e.alive)
-            .map(|e| (e.id, self.unit_upkeep(e.id)))
+            .map(|e| {
+                let kept = self
+                    .kept_upkeep
+                    .iter()
+                    .find(|k| k.0 == e.id && e.controller == Controller::Human);
+                (e.id, kept.map_or_else(|| self.unit_upkeep(e.id), |k| k.1))
+            })
             .collect();
         // AI orders come from the start-of-turn state, before anyone's
         // orders change it. Each computer player's are worked out on a
@@ -2629,6 +2663,7 @@ impl GameState {
                 | Command::FormExpedition { .. }
                 | Command::AddCasusBelli { .. }
                 | Command::SetFightTarget { .. }
+                | Command::SetAutoColonize { .. }
                 | Command::MarkSmackdown { .. }
                 | Command::PunishEmpire { .. }
                 | Command::EndSmackdown { .. }
@@ -3149,6 +3184,11 @@ impl GameState {
             (Issuer::Empire(id), Command::SetFightTarget { empire }) => {
                 let e = self.empire_mut(id).ok_or(Rejection::NoSuchIssuer)?;
                 e.fight = *empire;
+                Ok(())
+            }
+            (Issuer::Empire(id), Command::SetAutoColonize { on }) => {
+                let e = self.empire_mut(id).ok_or(Rejection::NoSuchIssuer)?;
+                e.auto_colonize = *on;
                 Ok(())
             }
             (Issuer::Empire(id), Command::MarkSmackdown { target }) => {
