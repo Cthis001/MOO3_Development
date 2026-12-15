@@ -740,7 +740,16 @@ fn settle(state: &GameState, empire: EmpireId, rng: &mut GameRng, out: &mut Vec<
             })
             .collect()
     };
-    if idle.is_empty() && free.is_empty() {
+    // Its system colony ships not sent anywhere yet, by star (`0x6272e0`).
+    let local: Vec<_> = (0..state.galaxy.systems.len())
+        .map(|s| StarId(s as u32))
+        .map(|s| {
+            let ships = crate::fleet::free_system_settlers(&state.fleets, empire, &e.designs, s);
+            (s, ships)
+        })
+        .filter(|(_, ships)| !ships.is_empty())
+        .collect();
+    if idle.is_empty() && free.is_empty() && local.is_empty() {
         return;
     }
     let mods = info.modifiers(&e.effects());
@@ -789,6 +798,37 @@ fn settle(state: &GameState, empire: EmpireId, rng: &mut GameRng, out: &mut Vec<
             if value > 0 {
                 candidates.push(((StarId(star as u32), p.orbit), value));
             }
+        }
+    }
+    // They go first: each, from the last, draws one of the open planets of
+    // its own system (`0x6248f0` for one star), unless another empire's
+    // ships are there.
+    let views: Vec<_> = state
+        .empires
+        .iter()
+        .map(|e| crate::colonize::EmpireView {
+            race: e.race,
+            designs: &e.designs,
+        })
+        .collect();
+    for (star, ships) in local {
+        if crate::colonize::contested(&state.fleets, &views, empire, star) {
+            continue;
+        }
+        for &ship in ships.iter().rev() {
+            let here: Vec<_> = candidates
+                .iter()
+                .filter(|(t, _)| t.0 == star && !taken.contains(t))
+                .copied()
+                .collect();
+            let Some(target) = settling::draw(&here, rng) else {
+                break;
+            };
+            taken.push(target);
+            out.push(Command::SettleInSystem {
+                ship,
+                orbit: Some(target.1),
+            });
         }
     }
     for tf in idle {

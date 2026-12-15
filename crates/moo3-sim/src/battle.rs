@@ -1260,6 +1260,7 @@ mod tests {
                 task_force: task_force.map(TaskForceId),
                 gone: false,
                 regroup: 0,
+                settle: None,
             });
         };
         add(2, 5, None);

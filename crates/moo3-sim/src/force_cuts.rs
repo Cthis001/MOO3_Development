@@ -328,6 +328,7 @@ mod tests {
             task_force: None,
             gone: false,
             regroup: 0,
+            settle: None,
         }
     }
 

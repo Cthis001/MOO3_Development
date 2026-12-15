@@ -287,6 +287,10 @@ pub enum Command {
     /// Make a colony task force of one of the issuer's free colony ships,
     /// where it is (the military AI's colony step, `0x6274c0`).
     FormColonyTaskForce { ship: ShipId },
+    /// Send one of the issuer's system ships with colony or outpost pods
+    /// to settle the planet at `orbit` of its own system, or call it back
+    /// (order 65, `0x41`).
+    SettleInSystem { ship: ShipId, orbit: Option<u8> },
     /// Set the issuer's war footing, 0 (peace and prosperity) to 4 (holy
     /// war) (order 22 with setting 0, `0x678d40`).
     SetWarFooting { level: u8 },
@@ -496,6 +500,7 @@ impl Command {
             Self::SetMigrationTarget { .. } => 70,
             Self::RemoveBuild { .. } => 71,
             Self::AskMoney { .. } => 72,
+            Self::SettleInSystem { .. } => 73,
         }
     }
 }
@@ -854,6 +859,11 @@ impl CommandBuffer {
                 Command::SendExpedition { task_force }
                 | Command::DisbandTaskForce { task_force } => w.extend(task_force.0.to_le_bytes()),
                 Command::FormColonyTaskForce { ship } => w.extend(ship.0.to_le_bytes()),
+                Command::SettleInSystem { ship, orbit } => {
+                    w.extend(ship.0.to_le_bytes());
+                    w.push(u8::from(orbit.is_some()));
+                    w.push(orbit.unwrap_or(0));
+                }
                 Command::GroundPlan { star, orbit, plan } => {
                     w.extend(star.0.to_le_bytes());
                     w.push(*orbit);
@@ -1076,6 +1086,14 @@ impl CommandBuffer {
                     orbit: r.u8()?,
                     queue: r.u8()?,
                     at: r.u8()?,
+                },
+                73 => Command::SettleInSystem {
+                    ship: ShipId(r.u32()?),
+                    orbit: {
+                        let some = r.u8()? != 0;
+                        let orbit = r.u8()?;
+                        some.then_some(orbit)
+                    },
                 },
                 72 => Command::AskMoney {
                     star: StarId(r.u32()?),
@@ -1545,6 +1563,14 @@ mod tests {
             task_force: TaskForceId(7),
         })
         .push(Command::FormColonyTaskForce { ship: ShipId(12) })
+        .push(Command::SettleInSystem {
+            ship: ShipId(13),
+            orbit: Some(2),
+        })
+        .push(Command::SettleInSystem {
+            ship: ShipId(14),
+            orbit: None,
+        })
         .push(Command::SetWarFooting { level: 3 })
         .push(Command::BuildBuilding {
             star: StarId(4),

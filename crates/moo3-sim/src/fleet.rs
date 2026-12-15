@@ -441,6 +441,10 @@ pub struct Ship {
     /// ([`regroup_turns`]), counted down at the start of its empire's
     /// turn.
     pub regroup: u8,
+    /// For a system ship with colony or outpost pods, the orbit in its
+    /// own system of the planet it is to settle at the end of the turn
+    /// (system `+0x12c`, a map by ship; order `0x41`).
+    pub settle: Option<u8>,
 }
 
 /// The turns a ship waits after its task force disbands (`0x462490`):
@@ -484,6 +488,10 @@ impl StableHash for Ship {
         if self.regroup != 0 {
             h.u8(0x52);
             h.u8(self.regroup);
+        }
+        if let Some(orbit) = self.settle {
+            h.u8(0x53);
+            h.u8(orbit);
         }
     }
 }
@@ -1112,6 +1120,7 @@ pub fn give_starting_ships(
                 task_force: None,
                 gone: false,
                 regroup: 0,
+                settle: None,
             });
         }
     }
@@ -1136,6 +1145,7 @@ pub fn launch(
             task_force: None,
             gone: false,
             regroup: 0,
+            settle: None,
         });
     }
 }
@@ -1181,6 +1191,27 @@ pub fn free_ships(
                 && designs
                     .get(usize::from(s.design))
                     .is_some_and(|d| d.kind == HullKind::Star)
+        })
+        .map(|s| s.id)
+        .collect()
+}
+
+/// The system ships of `owner` at `star` that can settle a planet there
+/// and are not sent to one yet, by id.
+pub fn free_system_settlers(
+    fleets: &Fleets,
+    owner: EmpireId,
+    designs: &[Design],
+    star: StarId,
+) -> Vec<ShipId> {
+    fleets
+        .ships
+        .iter()
+        .filter(|s| s.owner == owner && s.star == star && !s.gone && s.settle.is_none())
+        .filter(|s| {
+            designs
+                .get(usize::from(s.design))
+                .is_some_and(|d| d.kind == HullKind::System && d.colony_pods > 0)
         })
         .map(|s| s.id)
         .collect()
@@ -1434,6 +1465,7 @@ mod tests {
                 task_force: None,
                 gone: false,
                 regroup: 0,
+                settle: None,
             })
             .collect()
     }

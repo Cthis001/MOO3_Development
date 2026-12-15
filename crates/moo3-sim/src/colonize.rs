@@ -351,6 +351,113 @@ pub fn planet_exists(systems: &[Option<StarSystem>], star: StarId, orbit: u8) ->
         .is_some_and(|s| s.planets.iter().any(|p| p.orbit == orbit))
 }
 
+/// Whether another empire keeps `empire` from settling planets at `star`
+/// with its system ships: it has a task force there, or system ships of
+/// its own. The original asks diplomacy first (`0x5be280`); as for
+/// [`land_colonies`], every other empire counts here.
+pub(crate) fn contested(
+    fleets: &Fleets,
+    empires: &[EmpireView<'_>],
+    empire: EmpireId,
+    star: moo3_core::StarId,
+) -> bool {
+    let system = |s: &crate::fleet::Ship| {
+        empires
+            .get(s.owner.0 as usize)
+            .and_then(|e| e.designs.get(usize::from(s.design)))
+            .is_some_and(|d| d.kind == crate::fleet::HullKind::System)
+    };
+    fleets
+        .task_forces
+        .iter()
+        .any(|o| o.owner != empire && o.active() && o.travel.is_none() && o.star == star)
+        || fleets
+            .ships
+            .iter()
+            .any(|s| s.owner != empire && !s.gone && s.star == star && system(s))
+}
+
+/// Land every system ship sent to settle a planet of its own system
+/// (`0x6dc090`, in each system's economy step), by star and then id. While
+/// the system is [`contested`] they wait. Otherwise each tries once: one
+/// that cannot land stays, and has to be sent again. The reports are
+/// [`land_colonies`]', for each ship.
+pub fn land_system_ships(
+    fleets: &mut Fleets,
+    systems: &mut [Option<StarSystem>],
+    empires: &[EmpireView<'_>],
+    races: &RaceRules,
+    colonists: &Colonists,
+) -> Vec<crate::reports::Report> {
+    use crate::reports::{kind, Report, Value};
+    let mut reports = Vec::new();
+    let mut sent: Vec<(u32, usize, u8)> = fleets
+        .ships
+        .iter()
+        .enumerate()
+        .filter(|(_, s)| !s.gone)
+        .filter_map(|(i, s)| s.settle.map(|orbit| (s.star.0, i, orbit)))
+        .collect();
+    sent.sort_unstable();
+    for (_, i, orbit) in sent {
+        let (owner, star, design) = {
+            let s = &fleets.ships[i];
+            (s.owner, s.star, s.design)
+        };
+        if contested(fleets, empires, owner, star) {
+            continue;
+        }
+        fleets.ships[i].settle = None;
+        let Some(empire) = empires.get(owner.0 as usize) else {
+            continue;
+        };
+        let Some(design) = empire.designs.get(usize::from(design)) else {
+            continue;
+        };
+        let Some(planet) = systems
+            .get_mut(star.0 as usize)
+            .and_then(Option::as_mut)
+            .and_then(|s| s.planets.iter_mut().find(|p| p.orbit == orbit))
+        else {
+            continue;
+        };
+        let here = Value::Planet { star, orbit };
+        let holder = planet.owner;
+        let race = races.race_for(owner, empire.race);
+        let own = race.as_ref().map(crate::migration::people_of);
+        let class = race
+            .map_or(7, |r| {
+                climate_class(&races.population, &planet.body, r.habitability)
+            })
+            .min(7) as usize;
+        match land(planet, design, (owner, own), class, colonists) {
+            Landing::Landed { colony } => {
+                fleets.ships[i].gone = true;
+                if colony {
+                    reports.push(Report::new(owner, kind::COLONY_SHIP_LANDED).value1(here));
+                }
+            }
+            Landing::Failed { no_region, colony } => {
+                let report = match (no_region, holder, colony) {
+                    (true, _, true) => Report::new(owner, kind::COLONY_FAILED_NO_REGION),
+                    (true, _, false) => Report::new(owner, kind::OUTPOST_FAILED_NO_REGION),
+                    (false, Some(h), _) if h == crate::guardian::GUARDIAN => continue,
+                    (false, Some(h), true) => Report::new(owner, kind::COLONY_FAILED_COLONY_EXISTS)
+                        .value2(Value::Empire(h)),
+                    (false, Some(h), false) => {
+                        Report::new(owner, kind::OUTPOST_FAILED_COLONY_EXISTS)
+                            .value2(Value::Empire(h))
+                    }
+                    (false, None, _) => continue,
+                };
+                reports.push(report.value1(here));
+            }
+            Landing::NoPods => {}
+        }
+    }
+    reports
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
