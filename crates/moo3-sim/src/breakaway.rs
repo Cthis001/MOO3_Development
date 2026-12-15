@@ -28,6 +28,14 @@ pub mod reason {
     pub const BANKRUPT: u8 = 3;
 }
 
+/// A planet that leaves its owner stops being anyone's migration target
+/// (`0x6a2c40`), unless its people died out.
+pub(crate) fn leave_targets(planet: &mut crate::system::Planet, why: u8) {
+    if why != reason::DEPOPULATED {
+        planet.migration_targets = 0;
+    }
+}
+
 /// The empire a planet at `star` leaving `owner` joins (`0x69d5b0`): the
 /// first other empire alive of the owner's race with a planet in the same
 /// system; failing that, the first in a system one star lane away, lanes
@@ -78,7 +86,6 @@ impl GameState {
     /// reports the port does not make yet (only a conquest, which goes
     /// through ground combat, records a war loss).
     pub fn break_away(&mut self, star: StarId, orbit: u8, why: u8) -> Option<EmpireId> {
-        let _ = why;
         let owner = self.planet_mut(star, orbit)?.owner?;
         let heir = heir(self, star, owner);
         // `0x6a2c40` with the heir: an owner losing its capital, its last
@@ -96,6 +103,7 @@ impl GameState {
             p.ship_queue.clear();
             p.improvement_queue.clear();
             p.planet_queue.clear();
+            leave_targets(p, why);
         }
         if let Some(e) = self.empire_mut_by_id(owner) {
             if e.home == Some(star) && e.capital == Some(orbit) {
@@ -217,7 +225,6 @@ impl GameState {
     /// (`0x6a2c40` with no new owner): its build queues empty, and a
     /// capital is no longer its empire's capital. Its people stay.
     pub fn abandon(&mut self, star: StarId, orbit: u8, why: u8) {
-        let _ = why;
         let Some(owner) = self.planet_mut(star, orbit).and_then(|p| p.owner) else {
             return;
         };
@@ -226,6 +233,7 @@ impl GameState {
             p.ship_queue.clear();
             p.improvement_queue.clear();
             p.planet_queue.clear();
+            leave_targets(p, why);
         }
         if let Some(e) = self.empire_mut_by_id(owner) {
             if e.home == Some(star) && e.capital == Some(orbit) {

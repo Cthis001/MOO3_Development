@@ -1914,6 +1914,7 @@ pub fn fight_ground_battles(state: &mut crate::GameState) {
                 capitals.push((owner, attacker));
             }
             planet.owner = Some(attacker);
+            crate::breakaway::leave_targets(planet, crate::breakaway::reason::CONQUERED);
             // The New Orions mean to punish whoever takes one of their
             // planets (the ownership check, `0x69c8b0` → `0x638610`).
             if owner == crate::empire::NEW_ORIONS {

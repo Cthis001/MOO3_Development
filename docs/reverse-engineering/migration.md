@@ -254,16 +254,64 @@ Left out, each said in the code:
   planet nobody owns. The port gives such a planet to the migrants'
   empire at once, and reports `NewColony`.
 
-Not ported yet: the player's command for order `0x24`, and the
-computer's choice of targets (`0x4cc0f0`, `0x58ada0`, `0x62d5d0`,
-`0x644c70`, `0x65ca10`, not read). Until then only a game brought in
-from an original save has targets. In a game the port starts, people
-move from crowding and unrest alone.
+`Command::SetMigrationTarget` is order `0x24`, `migration::crowding`
+the two fill figures, `governor_target` the computer's choice (issued
+from `ai::orders` with the planet governors) and
+`GameState::drop_full_targets` the ownership check's part. In the client
+a right click on a planet of yours in the system panel sets or cancels
+the mark, where the original has its Set Migration button; a marked
+planet's line ends in `<`.
+
+## Migration targets
+
+An empire's marks are bits in the planet's mask (planet `+0x160`, read
+by slot 143, `0x693a10`, and written by slot 142, `0x6939e0`), with a
+list of planets on the empire beside it (`+0x2fc`).
+
+**The order** (`0x24`, 36, in `0x674c30`) carries a planet and a flag.
+When the flag differs from the empire's bit, the bit and the list change.
+Nothing checks who owns the planet. The case then runs on into order
+`0x43`'s code, which looks the planet up in the player's list of colony
+targets and, if it is there, rewrites its weight from this order's
+value. The port has no such list.
+
+**Who may be asked for one** (planet slot 144, `0x693a30`): the empire's
+own planet whose average fill is under 0.75, or a planet nobody owns
+where the empire holds a region. The average is over all the planet's
+regions, each with its people over its own limit (`0x698d70` and
+`0x6be100`, figure 9). The button (`SetMigrB`, `0x58ad41`, with the texts
+`SYSMIGRT` and `SYSCNMIG`) does nothing on any other planet, so a mark
+can only be taken back while the planet is still under the line.
+
+**Computer players** (player type 3):
+
+- A system's AI (`tAISystem` slot 18, `0x65ca10`) marks the planets that
+  pass that check in the system's list `+0x70`, beside its list of owned
+  planets at `+0xc`. It was first read as every planet of the system.
+  The saves rule that out for owned planets: two homeworlds under the
+  line stay unmarked. The port takes the list to be the regions the
+  empire holds on planets nobody owns, and so leaves the step out.
+- The planet's governor (`0x644c70`), on a planet with people: without a
+  mark, it sets one when the planet has more jobs than people, or people
+  under a quarter of its limit. With a mark, it takes it off when there
+  are fewer jobs than people and people are over a quarter of the limit.
+
+**Marks are dropped**
+
+- at the ownership check (`0x69c8b0`), after growth: an owned planet
+  whose average fill is over 0.75 loses every empire's mark; an unowned
+  planet that gains an owner keeps only the new owner's;
+- when a planet leaves its owner (`0x6a2c40`) for any reason but its
+  people dying out.
 
 ## Checked against the saves
 
 Five autosaves of one game, a turn apart:
 
+- After one turn played from each save, every computer-owned planet has
+  the target marks of the next save (48 planets over four turns, with
+  marks set and dropped among them). The test
+  `saved_migration_targets_follow_the_governors` repeats this.
 - Two colonies land in the same region in the port as in the save. Each
   has exactly the save's people after the turn, which fixes the landing
   turn's growth and its lists. The test

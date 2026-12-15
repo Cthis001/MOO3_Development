@@ -8394,3 +8394,59 @@ fn migrants_reach_explored_stars_along_known_lanes() {
     assert_eq!(first.iter().flatten().count(), 1);
     assert_eq!(first[start.0 as usize], Some(0));
 }
+
+/// A person's order marks and unmarks any planet there is; a planet that
+/// has filled up loses its marks, and so does one that leaves its owner,
+/// unless its people died out.
+#[test]
+fn migration_target_marks_come_and_go() {
+    use moo3_core::Fixed;
+    use moo3_sim::{breakaway::reason, Command, CommandBuffer, Issuer};
+    let (mut s, human, home, orbit, _) = settlers_at_home();
+    let mine = 1u32 << human.0;
+    let mark = |s: &mut moo3_sim::GameState, orbit: u8, on: bool| {
+        let mut b = CommandBuffer::new(Issuer::Empire(human), s.turn);
+        b.push(Command::SetMigrationTarget {
+            star: home,
+            orbit,
+            on,
+        });
+        let turn = s.advance(&[b]);
+        let mine = turn.rejected.iter();
+        mine.filter(|r| r.issuer == Issuer::Empire(human)).count()
+    };
+    assert_eq!(mark(&mut s, orbit, true), 0);
+    assert_eq!(planet_at(&mut s, home, orbit).migration_targets, mine);
+    assert_eq!(mark(&mut s, orbit, false), 0);
+    assert_eq!(planet_at(&mut s, home, orbit).migration_targets, 0);
+    assert_eq!(mark(&mut s, 250, true), 1);
+
+    // The person's own home, not full: its mark stays a turn.
+    let e = s.empires.iter().find(|e| e.id == human).unwrap();
+    let (at, cap) = (e.home.unwrap(), e.capital.unwrap());
+    let mut full = s.clone();
+    planet_at(&mut s, at, cap).migration_targets = mine;
+    for r in &mut planet_at(&mut s, at, cap).body.regions {
+        r.population = Fixed::ONE;
+    }
+    s.advance(&[]);
+    assert_eq!(planet_at(&mut s, at, cap).migration_targets, mine);
+    assert!(s.may_target(at, cap, human));
+    assert!(!s.may_target(at, cap, s.empires[0].id));
+    assert!(!s.may_target(home, orbit, human));
+    // Nearly full (about five people fit a region here): every empire's
+    // mark goes.
+    planet_at(&mut full, at, cap).migration_targets = mine | 1;
+    for r in &mut planet_at(&mut full, at, cap).body.regions {
+        r.population = Fixed::from_int(5);
+    }
+    assert!(!full.may_target(at, cap, human));
+    full.advance(&[]);
+    assert_eq!(planet_at(&mut full, at, cap).migration_targets, 0);
+
+    let mut dead = s.clone();
+    s.abandon(at, cap, reason::REVOLT);
+    assert_eq!(planet_at(&mut s, at, cap).migration_targets, 0);
+    dead.abandon(at, cap, reason::DEPOPULATED);
+    assert_eq!(planet_at(&mut dead, at, cap).migration_targets, mine);
+}

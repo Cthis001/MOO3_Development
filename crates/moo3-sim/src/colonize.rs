@@ -59,6 +59,7 @@ fn pick_region(planet: &Planet) -> Option<usize> {
 /// answer to the new owner.
 fn settle(planet: &mut Planet, region: usize, owner: EmpireId, population: Fixed) {
     planet.owner = Some(owner);
+    planet.keep_target_of(owner);
     if let Some(r) = planet.body.regions.get_mut(region) {
         r.people = None;
         r.population += population;

@@ -844,8 +844,8 @@ pub(crate) fn grow(
         out.push(Vec::new());
         let owner = planet
             .owner
-            .and_then(|o| empires.get(o.0 as usize))
-            .and_then(|&(c, fx)| rules.race(c).map(|i| (i, fx)));
+            .and_then(|o| Some((o, empires.get(o.0 as usize)?)))
+            .and_then(|(o, &(c, fx))| rules.race_for(o, c).map(|i| (i, fx)));
         if owner.is_none() && planet.body.regions.iter().all(|r| r.others().is_none()) {
             continue;
         }

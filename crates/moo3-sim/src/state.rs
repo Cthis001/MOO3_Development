@@ -1190,6 +1190,7 @@ impl GameState {
         let growth = self.grow_planets(&unowned);
         let unrest = crate::reports::unrest(&self.galaxy.systems);
         self.reports.extend(unrest);
+        self.drop_full_targets(&unowned);
         self.revolts();
         // Then people migrate (`0x6b6260`), once every star has had its
         // turn.
@@ -1254,6 +1255,71 @@ impl GameState {
         let growth = crate::homeworld::grow(&rules, &self.galaxy.systems, &owners, fresh);
         crate::homeworld::apply_growth(&mut self.galaxy.systems, &growth);
         growth
+    }
+
+    /// Whether `empire` may make the planet at `orbit` of `star` a
+    /// migration target (planet slot 144, `0x693a30`), as the original's
+    /// Set Migration button asks before it orders anything: its own
+    /// planet, under three quarters full ([`crate::migration::may_target`]).
+    pub fn may_target(&self, star: moo3_core::StarId, orbit: u8, empire: EmpireId) -> bool {
+        let system = self.galaxy.systems.get(star.0 as usize);
+        let planet = system
+            .and_then(Option::as_ref)
+            .and_then(|s| s.planets.iter().find(|p| p.orbit == orbit))
+            .filter(|p| p.owner == Some(empire));
+        let (Some(rules), Some(p), Some(e)) = (&self.races, planet, self.empire(empire)) else {
+            return false;
+        };
+        rules.race_for(e.id, e.race).is_some_and(|info| {
+            let owner = (&info, &e.effects()[..]);
+            crate::migration::may_target(&crate::migration::crowding(rules, p, owner, false))
+        })
+    }
+
+    /// The ownership check's word on migration targets (`0x69c8b0`): an
+    /// owned planet that has filled up stops being one, for every empire
+    /// ([`crate::migration::outgrown`]). A planet settled this turn
+    /// (`fresh`) takes the check's other branch, which only drops the
+    /// other empires' marks ([`crate::system::Planet::keep_target_of`]).
+    fn drop_full_targets(&mut self, fresh: &[(moo3_core::StarId, u8)]) {
+        let Some(rules) = self.races.clone() else {
+            return;
+        };
+        let mut effects: Vec<(EmpireId, Vec<crate::modifiers::Entry>)> = Vec::new();
+        let mut full = Vec::new();
+        for (s, system) in self.galaxy.systems.iter().enumerate() {
+            let star = moo3_core::StarId(s as u32);
+            for p in system.iter().flat_map(|s| &s.planets) {
+                let Some(owner) = p.owner else {
+                    continue;
+                };
+                if p.migration_targets == 0 || fresh.contains(&(star, p.orbit)) {
+                    continue;
+                }
+                let Some(e) = self.empire(owner) else {
+                    continue;
+                };
+                let Some(info) = rules.race_for(e.id, e.race) else {
+                    continue;
+                };
+                let at = match effects.iter().position(|(id, _)| *id == owner) {
+                    Some(at) => at,
+                    None => {
+                        effects.push((owner, e.effects()));
+                        effects.len() - 1
+                    }
+                };
+                let c = crate::migration::crowding(&rules, p, (&info, &effects[at].1), false);
+                if crate::migration::outgrown(&c) {
+                    full.push((star, p.orbit));
+                }
+            }
+        }
+        for (star, orbit) in full {
+            if let Some(p) = self.planet_mut(star, orbit) {
+                p.migration_targets = 0;
+            }
+        }
     }
 
     /// The growth spill on every planet (`0x6b6180`, in each star's
@@ -2744,6 +2810,7 @@ impl GameState {
                 | Command::AddCasusBelli { .. }
                 | Command::SetFightTarget { .. }
                 | Command::SetAutoColonize { .. }
+                | Command::SetMigrationTarget { .. }
                 | Command::MarkSmackdown { .. }
                 | Command::PunishEmpire { .. }
                 | Command::EndSmackdown { .. }
@@ -3274,6 +3341,22 @@ impl GameState {
             (Issuer::Empire(id), Command::SetAutoColonize { on }) => {
                 let e = self.empire_mut(id).ok_or(Rejection::NoSuchIssuer)?;
                 e.auto_colonize = *on;
+                Ok(())
+            }
+            (Issuer::Empire(id), Command::SetMigrationTarget { star, orbit, on }) => {
+                // Order 36 (`tEmpire` slot 1, `0x674c30`): the empire's
+                // bit on the planet, whoever owns it.
+                if id.0 >= 32 {
+                    return Err(Rejection::NoSuchIssuer);
+                }
+                let planet = self.planet_mut(*star, *orbit).ok_or_else(|| {
+                    Rejection::Invalid(format!("no planet at orbit {orbit} of star {}", star.0))
+                })?;
+                if *on {
+                    planet.migration_targets |= 1 << id.0;
+                } else {
+                    planet.migration_targets &= !(1 << id.0);
+                }
                 Ok(())
             }
             (Issuer::Empire(id), Command::MarkSmackdown { target }) => {

@@ -32,8 +32,9 @@ type Owner<'a> = (RaceInfo<'a>, &'a [Entry]);
 
 impl<'a> Cx<'a> {
     fn empire(&self, id: Option<EmpireId>) -> Option<Owner<'a>> {
-        let &(choice, effects) = self.empires.get(id?.0 as usize)?;
-        Some((self.rules.race(choice)?, effects))
+        let id = id?;
+        let &(choice, effects) = self.empires.get(id.0 as usize)?;
+        Some((self.rules.race_for(id, choice)?, effects))
     }
 }
 
@@ -784,6 +785,111 @@ pub fn jumps(
     out
 }
 
+/// How full a planet is, as the choice of migration targets reads it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct Crowding {
+    /// The average over all the planet's regions of people over limit
+    /// (planet slot 19 asked for figure 9, `0x698d70` and `0x6be100`):
+    /// each region by its own people's limit, an empty one counting 0.
+    pub fill: Fixed,
+    /// The planet's limit for its first people (planet slots 170 and
+    /// 171, `0x6958a0` and `0x698ed0`).
+    pub limit: Fixed,
+}
+
+/// The line between a planet that draws settlers and one that is full
+/// enough: three quarters, a constant in the exe (`0x92a21d`).
+fn target_line() -> Fixed {
+    Fixed::from_raw(Fixed::ONE.raw() / 4 * 3)
+}
+
+/// [`Crowding`] for `owner`'s planet. `fresh` is
+/// [`PlanetLists::new`]'s.
+pub(crate) fn crowding(
+    rules: &RaceRules,
+    planet: &Planet,
+    owner: (&RaceInfo<'_>, &[Entry]),
+    fresh: bool,
+) -> Crowding {
+    let lists = PlanetLists::new(rules, planet, Some(owner), fresh);
+    let own = people_of(owner.0);
+    let mut known: Vec<(People, Vec<Fixed>)> = Vec::new();
+    let mut limits_of = |who: People| -> Vec<Fixed> {
+        if let Some((_, l)) = known.iter().find(|(p, _)| *p == who) {
+            return l.clone();
+        }
+        let info = if who == own {
+            Some(*owner.0)
+        } else {
+            rules.people(who)
+        };
+        let l = info.map_or_else(Vec::new, |i| {
+            lists.terms(&rules.population, planet, &i).limits
+        });
+        known.push((who, l.clone()));
+        l
+    };
+    let mut fill = Fixed::ZERO;
+    let mut first = None;
+    for (i, region) in planet.body.regions.iter().enumerate() {
+        let Some(who) = living(region, Some(own)) else {
+            continue;
+        };
+        first.get_or_insert(who);
+        let limit = limits_of(who).get(i).copied().unwrap_or(Fixed::ZERO);
+        fill += region.population.checked_div(limit).unwrap_or(Fixed::ZERO);
+    }
+    let regions = i64::try_from(planet.body.regions.len()).unwrap_or(0);
+    let limit = first.map_or(Fixed::ZERO, |who| {
+        limits_of(who).iter().fold(Fixed::ZERO, |a, &l| a + l)
+    });
+    Crowding {
+        fill: if regions > 0 {
+            fill.div_int(regions)
+        } else {
+            Fixed::ZERO
+        },
+        limit,
+    }
+}
+
+/// Planet slot 144 (`0x693a30`) for a planet the asker owns: it may be
+/// made a migration target while it is under three quarters full on
+/// average. The planets screen's Set Migration asks this before it
+/// turns a mark on or off. A computer player's systems ask it too,
+/// it seems only about planets nobody owns where the empire has a region
+/// (`tAISystem` slot 18, `0x65ca10`, over the system's list `+0x70`).
+///
+/// (For a planet nobody owns the original passes an empire that holds a
+/// region there; the port has no such regions.)
+pub fn may_target(c: &Crowding) -> bool {
+    c.fill < target_line()
+}
+
+/// The turn's ownership check (`0x69c8b0`): an owned planet over three
+/// quarters full on average stops being a migration target, for every
+/// empire at once.
+pub fn outgrown(c: &Crowding) -> bool {
+    c.fill > target_line()
+}
+
+/// What a computer player's planet governor does about its planet's own
+/// mark (`0x644c70`, for a planet with people): `Some(true)` to set it,
+/// `Some(false)` to clear it.
+///
+/// A planet that is not a target becomes one while it has more jobs
+/// than people or holds under a quarter of its limit. One that is a
+/// target stops once it has fewer jobs than people and holds over a
+/// quarter of its limit.
+pub fn governor_target(on: bool, population: Fixed, jobs: Fixed, limit: Fixed) -> Option<bool> {
+    let people = times(population, 4);
+    if !on {
+        (jobs > population || people < limit).then_some(true)
+    } else {
+        (jobs < population && people > limit).then_some(false)
+    }
+}
+
 /// Where one lot of migrants goes.
 struct Lot {
     star: usize,
@@ -912,6 +1018,7 @@ fn place(
                     arrive(region, lot.who, own, moved);
                     if planet.owner.is_none() && region.population > Fixed::ZERO {
                         planet.owner = Some(lot.owner);
+                        planet.keep_target_of(lot.owner);
                         flows.base[at].clear();
                     }
                 }
@@ -1202,5 +1309,32 @@ mod tests {
         assert_eq!(cap("0.5", "1.5"), f("0.5"));
         assert_eq!(cap("0.01", "0.125"), f("0.125"));
         assert_eq!(cap("0.5", "3"), Fixed::ZERO);
+    }
+
+    #[test]
+    fn a_governor_turns_its_planets_mark_on_and_off() {
+        let say =
+            |on, pop: &str, jobs: &str| governor_target(on, f(pop), f(jobs), Fixed::from_int(8));
+        // Off: spare jobs, or under a quarter of the limit of 8.
+        assert_eq!(say(false, "3", "4"), Some(true));
+        assert_eq!(say(false, "1.5", "0"), Some(true));
+        assert_eq!(say(false, "2", "2"), None);
+        assert_eq!(say(false, "3", "2"), None);
+        // On: only a planet with neither stops.
+        assert_eq!(say(true, "3", "2"), Some(false));
+        assert_eq!(say(true, "3", "3"), None);
+        assert_eq!(say(true, "3", "4"), None);
+        assert_eq!(say(true, "2", "1"), None);
+    }
+
+    #[test]
+    fn three_quarters_full_is_the_line() {
+        let at = |fill: &str| Crowding {
+            fill: f(fill),
+            limit: Fixed::ONE,
+        };
+        assert!(may_target(&at("0.5")) && !outgrown(&at("0.5")));
+        assert!(!may_target(&at("0.75")) && !outgrown(&at("0.75")));
+        assert!(!may_target(&at("1")) && outgrown(&at("1")));
     }
 }

@@ -936,6 +936,9 @@ pub fn splinter(
         (Tag::new("spMagnt"), Tag::new("spMagntD"))
     } else if finder_class < 4 {
         if planet.owner.is_none() || planet.owner == Some(finder) {
+            if planet.owner.is_none() {
+                planet.keep_target_of(finder);
+            }
             planet.owner = Some(finder);
             if let Some(r) = planet.body.regions.get_mut(start) {
                 r.people = None;

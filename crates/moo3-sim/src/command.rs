@@ -375,6 +375,11 @@ pub enum Command {
     /// the empire screen): while it is on, a person's advisers send their
     /// colony ships out for them.
     SetAutoColonize { on: bool },
+    /// Make the planet a migration target of the issuer, or stop (order
+    /// 36, sent by the planets screen's Set Migration and by a computer
+    /// player's governors). The original asks nothing about the planet,
+    /// so neither does the port. See [`crate::migration`].
+    SetMigrationTarget { star: StarId, orbit: u8, on: bool },
     /// The New Orions mean to punish `target` (`0x638610`, called by their
     /// AI's answer to a declaration of war). Only the New Orions' computer
     /// player sends it.
@@ -470,6 +475,7 @@ impl Command {
             Self::EndSmackdown { .. } => 67,
             Self::SetResearchGoal { .. } => 68,
             Self::SetAutoColonize { .. } => 69,
+            Self::SetMigrationTarget { .. } => 70,
         }
     }
 }
@@ -656,6 +662,11 @@ impl CommandBuffer {
                     w.extend(empire.map_or(u32::MAX, |e| e.0).to_le_bytes());
                 }
                 Command::SetAutoColonize { on } => w.push(u8::from(*on)),
+                Command::SetMigrationTarget { star, orbit, on } => {
+                    w.extend(star.0.to_le_bytes());
+                    w.push(*orbit);
+                    w.push(u8::from(*on));
+                }
                 Command::MarkSmackdown { target }
                 | Command::PunishEmpire { target }
                 | Command::EndSmackdown { target } => w.extend(target.0.to_le_bytes()),
@@ -1017,6 +1028,11 @@ impl CommandBuffer {
                     target: EmpireId(r.u32()?),
                 },
                 69 => Command::SetAutoColonize { on: r.u8()? != 0 },
+                70 => Command::SetMigrationTarget {
+                    star: StarId(r.u32()?),
+                    orbit: r.u8()?,
+                    on: r.u8()? != 0,
+                },
                 68 => Command::SetResearchGoal {
                     tag: {
                         let mut t = [0u8; 8];
@@ -1549,7 +1565,12 @@ mod tests {
             weight: 30,
         })
         .push(Command::SetAutoColonize { on: true })
-        .push(Command::SetAutoColonize { on: false });
+        .push(Command::SetAutoColonize { on: false })
+        .push(Command::SetMigrationTarget {
+            star: StarId(77),
+            orbit: 3,
+            on: true,
+        });
         b
     }
 
