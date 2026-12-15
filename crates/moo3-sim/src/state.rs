@@ -1104,11 +1104,17 @@ impl GameState {
                 &self.galaxy.lanes,
                 &economies,
                 &std::mem::take(&mut self.calmed),
-                (
-                    rates[moo3_data::rules::fleet::upkeep::BUILDINGS],
-                    &garrisons,
-                    self.opening,
-                ),
+                &crate::homeworld::TurnFacts {
+                    building_rate: rates[moo3_data::rules::fleet::upkeep::BUILDINGS],
+                    garrisons: &garrisons,
+                    opening: self.opening,
+                    offroad: &self.galaxy.offroad,
+                    // 1 for empires with no record (`0x5be700`).
+                    relation: &|a, b| {
+                        let r = self.diplomacy.relation(a, b);
+                        r.map_or(Fixed::ONE, |r| r.trade_mult)
+                    },
+                },
                 &mut rng,
             );
             let mut research_rng =

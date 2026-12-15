@@ -2002,7 +2002,8 @@ ships pay back half their price and ground units nothing.
 * `moo3_data::rules::fleet::load_scrap_values` reads the column
   (`GameRules::scrap_values`, `FleetRules::scrap_values`).
 * `finance_ai::debt_cut` is the adviser's cut, in `finance_ai::plan`.
-  `+0x38`, `+0x33c` and forced labour count as 0 in the net. A person's
+  `+0x38` is the ports' trade (pass 175); `+0x33c` and forced labour count
+  as 0 in the net. A person's
   adviser now sends items 8 and 9 as the turn finds them (the spies'
   upkeep and the units'), where it used to send the items back as they
   stood.

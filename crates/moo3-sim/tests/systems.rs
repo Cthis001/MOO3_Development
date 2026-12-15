@@ -135,9 +135,9 @@ fn golden_systems() {
 
 // The hash takes in each region's and planet's specials (5.6) and the
 // employed and staffing a planet's last turn left, and each planet's
-// grants, upkeep, pollution and the empire it collects system tax for
-// (5.9).
-const GOLDEN: u64 = 0x4684_86eb_9bc0_fe89;
+// grants, upkeep, pollution, trade and the empire it collects system tax
+// for (5.9).
+const GOLDEN: u64 = 0x05ca_2f54_d2c6_3769;
 
 /// On the shipped tables, when `MOO3_INSTALL_DIR` points at an install:
 /// every roll lands on a table entry and the spread looks like the game's.
@@ -9114,4 +9114,59 @@ fn queued_items_can_be_taken_out() {
     // (The governor may have added one of its own.)
     assert!(left.contains(&1) && left.contains(&3), "{left:?}");
     assert!(!left.contains(&2), "{left:?}");
+}
+
+/// A spaceport pays for local travel into its planet's gross product, and
+/// two planets of one system with ports trade, which is taxed beside it.
+#[test]
+fn spaceports_bring_in_money() {
+    use moo3_sim::economy::AreaKind;
+    let mut s = calm_world(|rules| {
+        let names = std::iter::repeat_n(String::new(), 18);
+        rules.dea.base_values = names.map(|n| (n, Fixed::ZERO)).collect();
+        for v in [2, 1, 1, 1, 1, 1] {
+            let v = Fixed::from_int(v);
+            rules.dea.base_values.push((String::new(), v));
+        }
+        rules.dea.population_req[7] = [Fixed::ZERO; 2];
+    });
+    let (star, orbit) = home_planet(&s, 1);
+    // A second planet like the home planet, in the same system.
+    let mut twin = planet_at(&mut s, star, orbit).clone();
+    twin.orbit = (0..20)
+        .find(|o| {
+            let system = s.galaxy.systems[star.0 as usize].as_ref().unwrap();
+            system.planets.iter().all(|p| p.orbit != *o)
+        })
+        .unwrap();
+    twin.budget = Default::default();
+    let second = twin.orbit;
+    let system = s.galaxy.systems[star.0 as usize].as_mut().unwrap();
+    system.planets.push(twin);
+    let port = |s: &mut moo3_sim::GameState, orbit| {
+        let p = planet_at(s, star, orbit);
+        let region = p.body.regions.iter_mut();
+        let region = region.max_by_key(|r| r.population).unwrap();
+        assert!(region.population > Fixed::ONE);
+        region.areas.0[2] = Some(AreaKind::Spaceport);
+    };
+    let turn = |s: &moo3_sim::GameState| {
+        let mut s = s.clone();
+        s.advance(&[]);
+        let p = planet_at(&mut s, star, orbit);
+        (p.economy.gross_product, p.economy.trade, p.budget.income)
+    };
+    let without = turn(&s);
+    assert_eq!(without.1, 0);
+    // One port: local travel, and nobody to trade with.
+    port(&mut s, orbit);
+    let alone = turn(&s);
+    assert!(alone.0 > without.0, "{alone:?} {without:?}");
+    assert_eq!(alone.1, 0);
+    // Two: the same gross product, and trade on top.
+    port(&mut s, second);
+    let both = turn(&s);
+    assert_eq!(both.0, alone.0);
+    assert!(both.1 > 0, "{both:?}");
+    assert!(both.2 >= alone.2);
 }
