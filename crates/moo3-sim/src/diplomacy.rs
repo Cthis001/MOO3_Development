@@ -198,6 +198,11 @@ pub const INTELLIGENCE_TRADE: u8 = 27;
 pub const OPEN_BORDER_TRADE: u8 = 28;
 pub const RESEARCH_TRADE: u8 = 29;
 pub const IMPROVE_RESEARCH_TRADE: u8 = 30;
+/// `Gift`, `Demand` and `Exhange Items`, which carry items
+/// ([`crate::exchange`]).
+pub const GIFT: u8 = 31;
+pub const DEMAND: u8 = 32;
+pub const EXCHANGE: u8 = 33;
 
 /// Whether a message of this kind can be sent yet: `Attaboy`, `Warning`,
 /// `Declare War`, the peace offers (`Cease Fire` to `Unconditional
@@ -281,6 +286,9 @@ pub struct Message {
     pub size: u32,
     /// How much of its size a trade agreement pays (`+0x50`), -1 to 1.
     pub value: Fixed,
+    /// What the sender gives and what the receiver gives (`+0x4c`,
+    /// `+0x58`), in a gift, a demand or an exchange.
+    pub items: [Vec<crate::exchange::Item>; 2],
 }
 
 impl Message {
@@ -292,7 +300,7 @@ impl Message {
             to,
             emphasis,
             justified,
-            status: if is_pronouncement(kind) {
+            status: if is_pronouncement(kind) || kind == GIFT {
                 status::PRONOUNCED
             } else {
                 status::PENDING
@@ -301,6 +309,7 @@ impl Message {
             mods: Vec::new(),
             size: 0,
             value: Fixed::ZERO,
+            items: Default::default(),
         }
     }
 
@@ -496,6 +505,9 @@ impl Diplomacy {
             .get_mut(index)
             .filter(|m| m.from == other)
             .ok_or_else(|| format!("no message {index} from empire {}", other.0))?;
+        if m.kind == GIFT && status != status::NO_ANSWER {
+            return Err("a gift takes no answer".into());
+        }
         m.status = status;
         m.reply_emphasis = emphasis;
         Ok(())
@@ -588,6 +600,17 @@ impl StableHash for Message {
         }
         h.u32(self.size);
         h.i64(self.value.raw());
+        if self.items.iter().any(|l| !l.is_empty()) {
+            h.u8(0x49);
+            for list in &self.items {
+                h.u64(list.len() as u64);
+                for i in list {
+                    h.u32(u32::from(i.app));
+                    h.i64(i64::from(i.worth[0]));
+                    h.i64(i64::from(i.worth[1]));
+                }
+            }
+        }
     }
 }
 
@@ -1570,6 +1593,24 @@ fn read_messages(
             }
             END_THEIR_TRIBUTE => r.sides[i].flags &= !PAYS_TRIBUTE,
             END_TRIBUTE => r.sides[i].flags &= !GETS_TRIBUTE,
+            // A gift (`0x5bce20`) warms the receiver by 2000 times its
+            // worth to it over its gross product, plus its `CRLarges`;
+            // twice as much comes off the giver's own `CRLarges`.
+            GIFT if me.gross_product > 0 => {
+                let worth = crate::exchange::received(&m).saturating_mul(2000);
+                let points = Fixed::from_int(worth).div_int(me.gross_product).round()
+                    + i64::from(r.sides[i].reactions[5]);
+                if points > 0 {
+                    let change = |tag: &str, value: i64| Rolled {
+                        tag: Tag::new(tag),
+                        op: Op::Add,
+                        value: Fixed::from_int(value),
+                    };
+                    relation_modifier(r, me, sender, &change("DiploPts", points));
+                    let large = change("CRLarges", -2 * points);
+                    side_modifier(&mut r.sides[1 - i], &sender.mods, &large);
+                }
+            }
             _ => {}
         }
         r.sides[i].read.push(m);
@@ -1691,7 +1732,15 @@ pub fn trade_size(terms: &TradeTerms, research: bool, from: &Party, to: &Party) 
 /// waits to be read again, one with no answer is dropped, and a
 /// pronouncement that is done is kept unless it lapses. Counter-offers
 /// are not ported.
-pub fn settle_replies(diplomacy: &mut Diplomacy, rules: &DiplomacyRules, parties: &[Party]) {
+///
+/// Returns the items that change hands (slot 4): a gift's whatever its
+/// status, a demand's and an exchange's once accepted.
+pub fn settle_replies(
+    diplomacy: &mut Diplomacy,
+    rules: &DiplomacyRules,
+    parties: &[Party],
+) -> Vec<crate::exchange::HandOver> {
+    let mut moved = Vec::new();
     let terms = &rules.trade;
     let find = |id: EmpireId| parties.iter().find(|p| p.id == id);
     for r in &mut diplomacy.relations {
@@ -1714,7 +1763,17 @@ pub fn settle_replies(diplomacy: &mut Diplomacy, rules: &DiplomacyRules, parties
                 if m.status > 6 {
                     m.status = status::NO_ANSWER;
                 }
-                if m.status == status::ACCEPTED {
+                let accepted = m.status == status::ACCEPTED;
+                if m.kind == GIFT || (accepted && matches!(m.kind, DEMAND | EXCHANGE)) {
+                    let [given, asked] = &m.items;
+                    for (from, to, items) in [(m.from, m.to, given), (m.to, m.from, asked)] {
+                        if !items.is_empty() {
+                            let items = items.clone();
+                            moved.push(crate::exchange::HandOver { from, to, items });
+                        }
+                    }
+                }
+                if accepted {
                     if let (Some(a), Some(b)) = (find(m.from), find(m.to)) {
                         for x in m.list(2).to_vec() {
                             relation_modifier(r, a, b, &x);
@@ -1732,6 +1791,7 @@ pub fn settle_replies(diplomacy: &mut Diplomacy, rules: &DiplomacyRules, parties
             }
         }
     }
+    moved
 }
 
 /// The start of a side's turn (`0x5b3a20`): the four proposal counters
@@ -1896,7 +1956,9 @@ pub fn diplomacy_turn(
 /// trade agreement (relation + 1) / 2, otherwise the attitude's
 /// (relation + casus belli) / 4; plus `BaseCore` up to 60 and the
 /// governments' view; plus the core reaction for peace (`CRPeaceT`),
-/// treaties (`CRTreaty`) or trade (`CRTradeM`).
+/// treaties (`CRTreaty`) or trade (`CRTradeM`). Gifts, demands and
+/// exchanges (`0x5bccc0`) go by the relation as trade does, with
+/// `CRExchng`, an exchange 100 lower (`0x5bd490`).
 pub fn message_value(r: &Relation, m: &Message) -> i32 {
     let Some(s) = r.side(m.to) else {
         return 0;
@@ -1909,6 +1971,8 @@ pub fn message_value(r: &Relation, m: &Message) -> i32 {
         (r.relation + s.casus_belli) / 4 + common + s.reactions[0]
     } else if (25..=30).contains(&k) {
         (r.relation + 1) / 2 + common + s.reactions[2]
+    } else if (GIFT..=EXCHANGE).contains(&k) {
+        (r.relation + 1) / 2 + common + s.reactions[3] - if k == EXCHANGE { 100 } else { 0 }
     } else {
         (r.relation + s.casus_belli) / 4 + common
     }
@@ -2382,6 +2446,67 @@ mod tests {
         lose_contact(&mut d, a.id, b.id);
         assert_eq!(d.relations[0].sides[1].flags, 0);
         assert!(d.relations[0].war_declaration.is_none());
+    }
+
+    #[test]
+    fn gifts_warm_the_receiver_and_items_move_when_settled() {
+        let r = rules();
+        let item = |app, worth| crate::exchange::Item { app, worth };
+        let (a, mut b) = (party(0, 0, 0), party(1, 0, 0));
+        b.gross_product = 1000;
+        let parties = [a.clone(), b.clone()];
+        let start = || {
+            let mut d = Diplomacy::default();
+            establish(&mut d, &r, &a, &b, 1);
+            d.relations[0].relation = 0;
+            d.relations[0].base = 0;
+            d
+        };
+        let read = |d: &mut Diplomacy| {
+            let rel = &mut d.relations[0];
+            let mut rng = GameRng::new(2);
+            read_messages(rel, 1, &r, &b, &a, &mut rng, &mut Vec::new());
+        };
+
+        let mut d = start();
+        let mut gift = Message::new(GIFT, a.id, b.id, 3, true);
+        gift.items[0] = vec![item(7, [90, 10])];
+        d.send(gift).unwrap();
+        let before = d.relations[0].sides[0].reactions[5];
+        read(&mut d);
+        // 10 to the receiver: 2000 x 10 / 1000 = 20 points, less the 10
+        // that reading it took off every reaction; twice that comes off
+        // how much gifts please the giver.
+        assert_eq!(d.relations[0].relation, 10);
+        assert_eq!(d.relations[0].sides[0].reactions[5], before - 20);
+        assert!(d.reply(b.id, a.id, 0, status::REFUSED, 3).is_err());
+        let moved = settle_replies(&mut d, &r, &parties);
+        assert_eq!(moved.len(), 1);
+        assert_eq!((moved[0].from, moved[0].to), (a.id, b.id));
+        assert!(d.relations[0].sides[1].read.is_empty());
+        assert!(settle_replies(&mut d, &r, &parties).is_empty());
+
+        // A demand and an exchange only when accepted.
+        for kind in [DEMAND, EXCHANGE] {
+            for answer in [status::ACCEPTED, status::REFUSED] {
+                let mut d = start();
+                let mut m = Message::new(kind, a.id, b.id, 3, true);
+                m.items[1] = vec![item(3, [5, 5])];
+                if kind == EXCHANGE {
+                    m.items[0] = vec![item(4, [5, 5])];
+                }
+                d.send(m).unwrap();
+                read(&mut d);
+                d.reply(b.id, a.id, 0, answer, 3).unwrap();
+                let moved = settle_replies(&mut d, &r, &parties);
+                let ways: Vec<_> = moved.iter().map(|m| (m.from, m.to)).collect();
+                match (answer, kind) {
+                    (status::REFUSED, _) => assert!(ways.is_empty()),
+                    (_, DEMAND) => assert_eq!(ways, [(b.id, a.id)]),
+                    _ => assert_eq!(ways, [(a.id, b.id), (b.id, a.id)]),
+                }
+            }
+        }
     }
 
     #[test]

@@ -1574,8 +1574,14 @@ impl Hud {
             .into_iter()
             .find(|a| a.name == main_screen::FOREIGN_PANEL_AT)?
             .at;
-        let content =
-            main_screen::diplomacy_content(state, player, self.fo_view, self.fo_them, queued)?;
+        let content = main_screen::diplomacy_content(
+            state,
+            &self.names,
+            player,
+            self.fo_view,
+            self.fo_them,
+            queued,
+        )?;
         Some((layout, at, content))
     }
 
@@ -1968,7 +1974,13 @@ impl Hud {
                 let name = moo3_client::screen::hit(&parts, q).map(|a| a.name.clone());
                 match name.as_deref() {
                     Some(main_screen::NEW_EXCHANGE) if self.fo_them.is_some() => {
-                        self.fo_view = main_screen::DiplomacyView::Compose;
+                        // A second press lists the technologies.
+                        self.fo_view = match self.fo_view {
+                            main_screen::DiplomacyView::Compose => {
+                                main_screen::DiplomacyView::Offer
+                            }
+                            _ => main_screen::DiplomacyView::Compose,
+                        };
                         return (true, None);
                     }
                     Some(main_screen::VIEW_INCOMING) if self.fo_them.is_some() => {

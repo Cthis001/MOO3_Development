@@ -114,6 +114,9 @@ pub struct DiplomacyRules {
     pub war_checks: Vec<WarCheck>,
     /// `EmphasisModifiers` `BaseValue`: `Beg` to `Demand`.
     pub emphasis: [i64; 7],
+    /// `MinTradeAmt`: what a computer empire gives in an exchange, in
+    /// percent of what it asks for, by the relation's band.
+    pub min_trade: [i64; BANDS],
     /// `MissedByModifier` `CRmult`: how much of the emphasis counts, by
     /// how far the reply roll missed it (0 to 6).
     pub missed_by: [f64; 7],
@@ -147,6 +150,7 @@ impl Default for DiplomacyRules {
             moral_outrage: Vec::new(),
             war_checks: vec![WarCheck::default(); 6],
             emphasis: [0; 7],
+            min_trade: [0; BANDS],
             missed_by: [0.0; 7],
             war_loss: [0.0; 7],
             war_loss_means_war: [0.0; 5],
@@ -270,6 +274,11 @@ fn load_foreign(set: &RuleSet, d: &mut DiplomacyRules) {
     }
     if let Some(t) = sheet.table("EmphasisModifiers") {
         for (row, v) in d.emphasis.iter_mut().enumerate() {
+            *v = cell(t, 0, row);
+        }
+    }
+    if let Some(t) = sheet.table("MinTradeAmt") {
+        for (row, v) in d.min_trade.iter_mut().enumerate() {
             *v = cell(t, 0, row);
         }
     }

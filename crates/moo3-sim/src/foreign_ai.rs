@@ -4,7 +4,7 @@
 //!
 //! The message builder (`0x5b6070`, with its AI flag set) fills five
 //! lists: pronouncements, peace offers, treaties, trade agreements, and
-//! gifts, demands and exchanges (not ported). A kind goes into its list
+//! gifts, demands and exchanges. A kind goes into its list
 //! when its own check passes and its interest roll (message slot 6) gives
 //! a weight above 0. The first list that is not empty is drawn from, by
 //! weight.
@@ -18,6 +18,8 @@ use crate::senate::{punish, Senate};
 
 /// What the foreign office reads besides the two empires.
 pub struct View<'a> {
+    /// What the empires know, for the items they give and ask for.
+    pub state: &'a crate::state::GameState,
     pub rules: &'a DiplomacyRules,
     pub diplomacy: &'a Diplomacy,
     pub senate: &'a Senate,
@@ -26,13 +28,16 @@ pub struct View<'a> {
 }
 
 /// A message to send.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Choice {
     pub kind: u8,
     /// `rng(0, 4) + rng(0, 4)`, 0 to 6.
     pub emphasis: u8,
     /// A declaration of war's cause (`+0x4c`).
     pub justified: bool,
+    /// What it gives and what it asks for, in a gift, a demand or an
+    /// exchange.
+    pub items: [Vec<crate::exchange::Item>; 2],
 }
 
 /// One entry of a list: the kind, its weight (the interest, `+0xc`) and
@@ -161,6 +166,9 @@ impl View<'_> {
             21..=24 => r.attitude(other) + theirs.reactions[0],
             // `0x5c9d30`.
             25..=30 => (r.relation + 1) / 2 + core + theirs.reactions[2],
+            // `0x5bccc0`, and `0x5bd490` for an exchange.
+            d::GIFT | d::DEMAND => (r.relation + 1) / 2 + core + theirs.reactions[3],
+            d::EXCHANGE => (r.relation + 1) / 2 + core + theirs.reactions[3] - 100,
             // `0x5c7d70`.
             _ => r.attitude(other),
         };
@@ -209,6 +217,7 @@ impl View<'_> {
                 }
             }
             d::DECLARE_WAR => self.war_interest(r, me.id, rng),
+            d::DEMAND => self.demand_interest(r, me.id, other, rng),
             _ => self.proposal_interest(kind, r, me, other, rng),
         }
     }
@@ -348,6 +357,38 @@ impl View<'_> {
             return 0;
         }
         lottery
+    }
+
+    /// A demand's interest (`0x5bd2a0`), only of an empire it has a
+    /// treaty with: its `LottryWt` when this empire lost more than
+    /// the other in the wars both are in, and a roll of 1 to 100 is below
+    /// half the gap. (The original asks that of last turn's losses too,
+    /// and takes the gap from those; the port keeps only this turn's.)
+    fn demand_interest(
+        &self,
+        r: &Relation,
+        me: EmpireId,
+        other: EmpireId,
+        rng: &mut GameRng,
+    ) -> i64 {
+        if r.stance != Stance::Treaty {
+            return 0;
+        }
+        let losses = |a: EmpireId, b: EmpireId| {
+            let r = self.diplomacy.relation(a, b)?;
+            let at_war = r.stance == Stance::War;
+            r.side(a).filter(|_| at_war).map(|s| s.war_score.round())
+        };
+        let gap: i64 = self
+            .known_to_both(me, other)
+            .into_iter()
+            .filter_map(|x| Some(losses(me, x)? - losses(other, x)?))
+            .sum();
+        if gap > 0 && roll100(rng) < gap / 2 {
+            self.lottery(d::DEMAND)
+        } else {
+            0
+        }
     }
 
     /// The pronouncements (`0x5b6070`'s first list), each kind's check in
@@ -556,7 +597,7 @@ pub fn choose(view: &View, me: &Party, other: &Party, rng: &mut GameRng) -> Opti
     }
     let r = view.diplomacy.relation(me.id, other.id)?;
     let (mine, theirs) = sides(r, me.id);
-    let mut lists: [Vec<Entry>; 4] = Default::default();
+    let mut lists: [Vec<Entry>; 5] = Default::default();
     // `0x5b6070`: nothing while the other has given up on diplomacy.
     // Its counters space the offers.
     if !theirs.gave_up {
@@ -619,11 +660,26 @@ pub fn choose(view: &View, me: &Party, other: &Party, rng: &mut GameRng) -> Opti
             && i64::from(theirs.proposal_turns[2]) > two_d10(rng)
         {
             view.trade(r, me, other, rng, &mut lists[3]);
+            found = !lists[3].is_empty();
+        }
+        // Demands and exchanges. (A gift's interest is always 0, so none
+        // comes from here.)
+        if !found && i64::from(theirs.proposal_turns[3]) > two_d10(rng) {
+            for kind in [d::DEMAND, d::EXCHANGE] {
+                let calm = kind == d::DEMAND || r.stance < Stance::War;
+                if r.contact != 0 && calm && view.asks(kind, r, me.id) {
+                    let v = view.interest(kind, r, me, other.id, rng);
+                    if v >= 1 {
+                        lists[4].push((kind, v, true));
+                    }
+                }
+            }
         }
     }
     // After a demanding answer, perhaps war (`0x6210b0` itself): a roll
     // of 1 to 100, plus 100 when this empire is placed more than twice as
-    // high, under 25.
+    // high, under 25. At 100 or more it gives a technology instead.
+    let mut gift = None;
     if mine.flags & DEMANDED != 0 {
         let mut roll = roll100(rng);
         if i64::from(view.place(me.id)) * 2 < i64::from(view.place(other.id)) {
@@ -631,6 +687,11 @@ pub fn choose(view: &View, me: &Party, other: &Party, rng: &mut GameRng) -> Opti
         }
         if roll < 25 {
             lists[0].push((d::DECLARE_WAR, 50, true));
+        } else if roll >= 100 {
+            gift = crate::exchange::gift(view.state, me.id, other.id, rng);
+            if gift.is_some() {
+                lists[0].push((d::GIFT, 50, true));
+            }
         }
     }
     let list = lists.iter().find(|l| !l.is_empty())?;
@@ -639,6 +700,24 @@ pub fn choose(view: &View, me: &Party, other: &Party, rng: &mut GameRng) -> Opti
     if kind == d::DECLARE_WAR && other.id == crate::empire::NEW_ORIONS {
         return None;
     }
+    let items = match kind {
+        d::GIFT => [gift.into_iter().collect(), Vec::new()],
+        d::DEMAND => {
+            let product = other.gross_product;
+            let asks = crate::exchange::demand(view.state, me.id, other.id, product, rng);
+            // The original would send a demand for nothing.
+            if asks.is_empty() {
+                return None;
+            }
+            [Vec::new(), asks]
+        }
+        d::EXCHANGE => {
+            let band = band(&view.rules.relation_bar, r.relation);
+            let percent = view.rules.min_trade.get(band).copied().unwrap_or(0);
+            crate::exchange::exchange(view.state, me.id, other.id, percent, rng)?
+        }
+        _ => Default::default(),
+    };
     if kind == mine.last_sent {
         return None;
     }
@@ -647,6 +726,7 @@ pub fn choose(view: &View, me: &Party, other: &Party, rng: &mut GameRng) -> Opti
         kind,
         emphasis: emphasis as u8,
         justified,
+        items,
     })
 }
 

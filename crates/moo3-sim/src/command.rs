@@ -153,6 +153,17 @@ pub enum Command {
         emphasis: u8,
         justified: bool,
     },
+    /// Offer another empire technologies, ask it for some, or both: a
+    /// `Gift` (31), a `Demand` (32) or an `Exhange Items` (33), at most
+    /// three from each (order 90). They are numbered as the rules list
+    /// them.
+    SendOffer {
+        to: EmpireId,
+        kind: u8,
+        emphasis: u8,
+        gives: Vec<u16>,
+        asks: Vec<u16>,
+    },
     /// Answer message `index` of those the issuer read last turn from
     /// empire `to` (order 88): `status` 0 refuse, 1 no answer, 2 stall
     /// (read it again next turn) or 4 accept, with the answer's
@@ -501,6 +512,7 @@ impl Command {
             Self::RemoveBuild { .. } => 71,
             Self::AskMoney { .. } => 72,
             Self::SettleInSystem { .. } => 73,
+            Self::SendOffer { .. } => 74,
         }
     }
 }
@@ -859,6 +871,23 @@ impl CommandBuffer {
                 Command::SendExpedition { task_force }
                 | Command::DisbandTaskForce { task_force } => w.extend(task_force.0.to_le_bytes()),
                 Command::FormColonyTaskForce { ship } => w.extend(ship.0.to_le_bytes()),
+                Command::SendOffer {
+                    to,
+                    kind,
+                    emphasis,
+                    gives,
+                    asks,
+                } => {
+                    w.extend(to.0.to_le_bytes());
+                    w.push(*kind);
+                    w.push(*emphasis);
+                    for list in [gives, asks] {
+                        w.push(list.len().min(255) as u8);
+                        for app in list.iter().take(255) {
+                            w.extend(app.to_le_bytes());
+                        }
+                    }
+                }
                 Command::SettleInSystem { ship, orbit } => {
                     w.extend(ship.0.to_le_bytes());
                     w.push(u8::from(orbit.is_some()));
@@ -1087,6 +1116,24 @@ impl CommandBuffer {
                     queue: r.u8()?,
                     at: r.u8()?,
                 },
+                74 => {
+                    let to = EmpireId(r.u32()?);
+                    let (kind, emphasis) = (r.u8()?, r.u8()?);
+                    let mut lists = [Vec::new(), Vec::new()];
+                    for list in &mut lists {
+                        for _ in 0..r.u8()? {
+                            list.push(r.u16()?);
+                        }
+                    }
+                    let [gives, asks] = lists;
+                    Command::SendOffer {
+                        to,
+                        kind,
+                        emphasis,
+                        gives,
+                        asks,
+                    }
+                }
                 73 => Command::SettleInSystem {
                     ship: ShipId(r.u32()?),
                     orbit: {
@@ -1563,6 +1610,13 @@ mod tests {
             task_force: TaskForceId(7),
         })
         .push(Command::FormColonyTaskForce { ship: ShipId(12) })
+        .push(Command::SendOffer {
+            to: EmpireId(4),
+            kind: 33,
+            emphasis: 2,
+            gives: vec![7, 300],
+            asks: vec![12],
+        })
         .push(Command::SettleInSystem {
             ship: ShipId(13),
             orbit: Some(2),

@@ -2136,6 +2136,7 @@ impl GameState {
         let Some(rules) = self.races.clone() else {
             return;
         };
+        crate::exchange::revalue(&mut self.diplomacy, &self.empires);
         crate::diplomacy::mark_seen(&mut self.diplomacy, &self.galaxy);
         let parties = self.parties(&rules);
         let met = crate::diplomacy::make_contact(&mut self.diplomacy, &rules.diplomacy, &parties);
@@ -2973,7 +2974,18 @@ impl GameState {
         // (`0x4ac530` → `0x5bea10`).
         if let Some(rules) = self.races.clone() {
             let parties = self.parties(&rules);
-            crate::diplomacy::settle_replies(&mut self.diplomacy, &rules.diplomacy, &parties);
+            let moved =
+                crate::diplomacy::settle_replies(&mut self.diplomacy, &rules.diplomacy, &parties);
+            let mut rng = GameRng::stream(self.seed, &[self.turn_key(), streams::DIPLOMACY, 2]);
+            let mut host = EventHost {
+                state: self,
+                rules: &rules,
+            };
+            for m in moved {
+                for item in &m.items {
+                    host.learn_at_once(m.to, usize::from(item.app), &mut rng);
+                }
+            }
         }
         // Each empire's update (`tEmpire` slot 78): last turn's trade
         // income goes into the treasury.
@@ -3104,6 +3116,7 @@ impl GameState {
                 | Command::BreakUpForce { .. }
                 | Command::DisbandTaskForce { .. }
                 | Command::SettleInSystem { .. }
+                | Command::SendOffer { .. }
                 | Command::FormColonyTaskForce { .. },
             ) => Err(Rejection::NotAllowed),
             (
@@ -3439,6 +3452,27 @@ impl GameState {
                     .filter(|e| e.alive)
                     .ok_or(Rejection::NoSuchEmpire(*to))?;
                 self.diplomacy.send(message).map_err(Rejection::Invalid)
+            }
+            (
+                Issuer::Empire(id),
+                Command::SendOffer {
+                    to,
+                    kind,
+                    emphasis,
+                    gives,
+                    asks,
+                },
+            ) => {
+                if *emphasis > 6 {
+                    return Err(Rejection::Invalid(format!("no emphasis {emphasis}")));
+                }
+                self.empire(*to)
+                    .filter(|e| e.alive)
+                    .ok_or(Rejection::NoSuchEmpire(*to))?;
+                let put = (*kind, *emphasis);
+                crate::exchange::message(self, (id, *to), put, gives, asks)
+                    .and_then(|m| self.diplomacy.send(m))
+                    .map_err(Rejection::Invalid)
             }
             (
                 Issuer::Empire(id),
@@ -4733,6 +4767,30 @@ struct EventHost<'a> {
 }
 
 impl EventHost<'_> {
+    /// The artifact a technology comes from, if any.
+    fn artifact(&self, app: usize) -> Option<usize> {
+        let id = self.rules.research.applications.get(app)?.id.as_str();
+        (0..crate::antarans::ARTIFACTS).find(|&k| crate::antarans::tech_id(k) == id)
+    }
+
+    /// Have an empire know a technology at once, as one stolen or given to
+    /// it is (`0x55d3c0` with state 3): its project is made if there is
+    /// none, then completed.
+    fn learn_at_once(&mut self, empire: EmpireId, app: usize, rng: &mut GameRng) -> Option<usize> {
+        let research = &self.rules.research;
+        let scores = self.scores(self.state.empire(empire)?);
+        let e = self.state.empire_mut(empire)?;
+        if e.tech.apps.get(app)?.project.is_none() {
+            crate::projects::make_available(research, &mut e.tech, app, rng);
+        }
+        e.tech.apps.get(app)?.project?;
+        crate::projects::complete_now(research, &mut e.tech, app, &scores);
+        if let Some(k) = self.artifact(app) {
+            self.state.antarans.hold(empire, k);
+        }
+        Some(app)
+    }
+
     fn scores(&self, e: &Empire) -> crate::projects::Scores {
         let mut mods = self
             .rules
@@ -4910,22 +4968,10 @@ impl crate::spies::Host for EventHost<'_> {
             .collect();
         let floor = Fixed::from_ratio(1, 5).unwrap_or(Fixed::ZERO);
         let app = crate::ground::weighted_pick(&entries, floor, rng)?;
-        let id = research.applications[app].id.as_str();
-        let artifact = (0..crate::antarans::ARTIFACTS).find(|&k| crate::antarans::tech_id(k) == id);
-        if victim == NEW_ORIONS && artifact.is_some() {
+        if victim == NEW_ORIONS && self.artifact(app).is_some() {
             return None;
         }
-        let scores = self.scores(t);
-        let e = self.state.empire_mut(thief)?;
-        if e.tech.apps.get(app)?.project.is_none() {
-            crate::projects::make_available(research, &mut e.tech, app, rng);
-        }
-        e.tech.apps.get(app)?.project?;
-        crate::projects::complete_now(research, &mut e.tech, app, &scores);
-        if let Some(k) = artifact {
-            self.state.antarans.hold(thief, k);
-        }
-        Some(app)
+        self.learn_at_once(thief, app, rng)
     }
 
     fn tech_id(&self, app: usize) -> Option<String> {
