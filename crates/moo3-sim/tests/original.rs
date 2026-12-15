@@ -358,6 +358,13 @@ fn a_save_plays_on() {
         // Relations carry the save's figures: every side has seen its
         // stance, and each border policy is one the AI sets.
         let small = save.small_sections(&file).unwrap();
+        // The Colonization policy is the save's, for the person only.
+        let policy = small.no_sync.colonization;
+        assert!(matches!(policy, Some(0 | 1)), "{file}");
+        for e in &a.empires {
+            let person = e.controller == moo3_sim::Controller::Human;
+            assert_eq!(e.auto_colonize, person && policy == Some(1), "{file}");
+        }
         let kept = small
             .relations
             .iter()

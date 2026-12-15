@@ -371,6 +371,10 @@ pub enum Command {
     /// Note the empire the issuer's computer player means to fight, or
     /// none (order 92, the player record's `+0x18`).
     SetFightTarget { empire: Option<EmpireId> },
+    /// Turn the issuer's Colonization policy on or off (order 80, sent by
+    /// the empire screen): while it is on, a person's advisers send their
+    /// colony ships out for them.
+    SetAutoColonize { on: bool },
     /// The New Orions mean to punish `target` (`0x638610`, called by their
     /// AI's answer to a declaration of war). Only the New Orions' computer
     /// player sends it.
@@ -465,6 +469,7 @@ impl Command {
             Self::PunishEmpire { .. } => 66,
             Self::EndSmackdown { .. } => 67,
             Self::SetResearchGoal { .. } => 68,
+            Self::SetAutoColonize { .. } => 69,
         }
     }
 }
@@ -650,6 +655,7 @@ impl CommandBuffer {
                 Command::SetFightTarget { empire } => {
                     w.extend(empire.map_or(u32::MAX, |e| e.0).to_le_bytes());
                 }
+                Command::SetAutoColonize { on } => w.push(u8::from(*on)),
                 Command::MarkSmackdown { target }
                 | Command::PunishEmpire { target }
                 | Command::EndSmackdown { target } => w.extend(target.0.to_le_bytes()),
@@ -1010,6 +1016,7 @@ impl CommandBuffer {
                 67 => Command::EndSmackdown {
                     target: EmpireId(r.u32()?),
                 },
+                69 => Command::SetAutoColonize { on: r.u8()? != 0 },
                 68 => Command::SetResearchGoal {
                     tag: {
                         let mut t = [0u8; 8];
@@ -1540,7 +1547,9 @@ mod tests {
         .push(Command::SetResearchGoal {
             tag: None,
             weight: 30,
-        });
+        })
+        .push(Command::SetAutoColonize { on: true })
+        .push(Command::SetAutoColonize { on: false });
         b
     }
 

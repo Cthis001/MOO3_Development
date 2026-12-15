@@ -3816,6 +3816,23 @@ fn queued_level(queued: &[Command], slave: bool, now: i64) -> i64 {
         .unwrap_or(now)
 }
 
+/// The Colonization policy the player last queued, or the empire's.
+fn queued_colonization(queued: &[Command], now: bool) -> bool {
+    queued
+        .iter()
+        .rev()
+        .find_map(|c| match c {
+            Command::SetAutoColonize { on } => Some(*on),
+            _ => None,
+        })
+        .unwrap_or(now)
+}
+
+/// The colonization panel's radio group (the rect its `ColonRdo` hook is
+/// on) and its buttons, On then Off.
+pub const COLONIZATION_GROUP: &str = "Choices";
+pub const COLONIZATION_BUTTONS: [&str; 2] = ["RBtnR001", "RBtnR002"];
+
 /// The government the player last queued, or the empire's.
 fn queued_government(queued: &[Command], now: u8) -> u8 {
     queued
@@ -3862,8 +3879,9 @@ fn slider(view: &mut View, level: i64, expected: i64) -> [i64; 2] {
 
 /// The open policy panel's view: the oppressometer and forced labour
 /// sliders at the empire's (or the queued) setting with their low and high
-/// marks, and the government picked. Colonization and zoning are not in
-/// the sim; their panels show only their choices.
+/// marks, the government picked, and the colonization policy's On or Off
+/// (`0x42ad60` lights the first button when the game's `+0x48` is set).
+/// Zoning is not in the sim; its panel shows only its choices.
 pub fn policy_panel(
     panel: usize,
     state: &GameState,
@@ -3878,6 +3896,11 @@ pub fn policy_panel(
     let tables = state.races.as_ref().map(|r| &r.government);
     let species = species(state, e);
     match POLICIES.get(panel).map(|p| p.1) {
+        Some("Emp_Policies_Colonization_Panel") => {
+            let on = queued_colonization(queued, e.auto_colonize);
+            view.radio
+                .insert(COLONIZATION_GROUP.into(), usize::from(!on));
+        }
         Some("Emp_Policies_Oppressometer_Panel") => {
             let level = queued_level(queued, false, e.oppression);
             let expected = tables.map_or(5, |t| {
@@ -3927,7 +3950,9 @@ pub fn policy_panel(
 
 /// What a click on a policy panel's rect `rect` does: the arrows step the
 /// slider by one (order 48 or 49), the government box steps to the next
-/// government of the series, and Change orders the one shown (order 47).
+/// government of the series, Change orders the one shown (order 47), and
+/// the colonization panel's On and Off order the policy (order 80; the
+/// original sends it when the screen closes, `0x42d9d0`).
 /// Returns the order and the government now shown.
 pub fn policy_click(
     panel: usize,
@@ -3947,6 +3972,10 @@ pub fn policy_click(
         _ => 0,
     };
     match POLICIES.get(panel).map(|p| p.1) {
+        Some("Emp_Policies_Colonization_Panel") => {
+            let on = COLONIZATION_BUTTONS.iter().position(|b| *b == rect);
+            (on.map(|i| Command::SetAutoColonize { on: i == 0 }), pick)
+        }
         Some("Emp_Policies_Oppressometer_Panel") if step != 0 => {
             let level = (queued_level(queued, false, e.oppression) + step).clamp(0, 10) as u8;
             (Some(Command::SetOppression { level }), pick)
@@ -4260,6 +4289,46 @@ mod policy_tests {
         let v = policy_panel(1, &s, None, &top, None);
         assert_eq!(v.shift["Thumb"], [on_bar(10), 0.0]);
         assert!(v.values.keys().any(|k| k.contains("%oppressLow%")));
+    }
+
+    #[test]
+    fn the_colonization_panel_orders_the_policy() {
+        let mut s = state();
+        // Off at the start: the second button is lit.
+        let v = policy_panel(0, &s, None, &[], None);
+        assert_eq!(v.radio[COLONIZATION_GROUP], 1);
+        let on = policy_click(0, "RBtnR001", false, &s, None, &[], None).0;
+        assert_eq!(on, Some(Command::SetAutoColonize { on: true }));
+        let off = policy_click(0, "RBtnR002", false, &s, None, &[], None).0;
+        assert_eq!(off, Some(Command::SetAutoColonize { on: false }));
+        assert_eq!(
+            policy_click(0, "Header", false, &s, None, &[], None).0,
+            None
+        );
+        // The other panels take no such click.
+        assert_eq!(
+            policy_click(2, "RBtnR001", false, &s, None, &[], None).0,
+            None
+        );
+        // The queued order shows at once, then the empire's own setting.
+        let queued = [on.unwrap()];
+        let v = policy_panel(0, &s, None, &queued, None);
+        assert_eq!(v.radio[COLONIZATION_GROUP], 0);
+        let id = shown_empire(&s, None).unwrap();
+        s.empires
+            .iter_mut()
+            .find(|e| e.id == id)
+            .unwrap()
+            .auto_colonize = true;
+        assert_eq!(
+            policy_panel(0, &s, None, &[], None).radio[COLONIZATION_GROUP],
+            0
+        );
+        let queued = [off.unwrap()];
+        assert_eq!(
+            policy_panel(0, &s, None, &queued, None).radio[COLONIZATION_GROUP],
+            1
+        );
     }
 
     #[test]

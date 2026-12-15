@@ -27,7 +27,9 @@ pub fn orders(state: &GameState, empire: EmpireId) -> Vec<Command> {
     out.extend(crate::military_ai::war_footing(state, empire));
     // The finance adviser follows (`0x61e6d0`).
     out.extend(crate::finance_ai::orders(state, empire, true, &mut rng));
-    settle(state, empire, &mut rng, &mut out);
+    if may_settle(state, empire) {
+        settle(state, empire, &mut rng, &mut out);
+    }
     scout(state, empire, &mut rng, &mut out);
     ships(state, empire, &mut rng, &mut out);
     out.extend(crate::military_ai::deploy(state, empire, &mut rng));
@@ -74,18 +76,59 @@ pub fn orders(state: &GameState, empire: EmpireId) -> Vec<Command> {
 ///   is clear or the queue's `+0x18` is set, neither of which the game
 ///   does).
 ///
+/// With the Colonization policy on ([`crate::Empire::auto_colonize`],
+/// the game's `+0x48`), the military also sends the person's colony
+/// ships out as a computer empire's (`0x6274c0`, and the sector
+/// admirals' `0x65b200`).
+///
 /// The foreign office, the senate, the military's requests and
-/// deployment, ship orders and scouts, colonisation (off for a person unless the
-/// option at `[0x9d9148] + 0x48` is set) and new designs are for
-/// computer empires only.
+/// deployment, ship orders and scouts, and new designs are for computer
+/// empires only.
 pub fn advisers(state: &GameState, empire: EmpireId) -> Vec<Command> {
     let mut out = Vec::new();
     let mut rng = state.rng(crate::state::streams::AI, u64::from(empire.0));
     research(state, empire, state.turn == 0, &mut rng, &mut out);
     planets(state, empire, &mut rng, &mut out);
     out.extend(crate::finance_ai::orders(state, empire, false, &mut rng));
+    let auto = state.empire(empire).is_some_and(|e| e.auto_colonize);
+    if auto && may_settle(state, empire) {
+        settle(state, empire, &mut rng, &mut out);
+    }
     ships(state, empire, &mut rng, &mut out);
     out
+}
+
+/// The original's turn from which every empire may settle
+/// ([`may_settle`]).
+const SETTLE_FREELY_TURN: u32 = 9;
+
+/// Whether the empire's military may send colony ships yet (empire slot
+/// 345, `0x626970`: the byte at `+0x2f8`). Each empire's turn sets it
+/// (`0x6736f0`, first when the new game ages its galaxy): before the
+/// original's turn 9, once every star a star lane away from its
+/// capital's is explored (off-road links do not count); from turn 9,
+/// always. Without a capital it stays clear until turn 9.
+///
+/// The original keeps the byte once it is set. The port works it out
+/// from the map as it stands, which differs only if the capital moves
+/// in those first turns.
+pub fn may_settle(state: &GameState, empire: EmpireId) -> bool {
+    if state.turn + 1 >= SETTLE_FREELY_TURN {
+        return true;
+    }
+    let Some(home) = state.empire(empire).and_then(|e| e.capital.and(e.home)) else {
+        return false;
+    };
+    state.galaxy.lanes.iter().all(|l| {
+        let other = if l.from == home {
+            l.to
+        } else if l.to == home {
+            l.from
+        } else {
+            return true;
+        };
+        state.fog.is_explored(empire, other)
+    })
 }
 
 /// New ship designs (`0x6378a0`, after the border policies): every 16th

@@ -813,8 +813,9 @@ pub struct NoSync {
     /// `0x4aed60`: a number and a byte for each player.
     pub field_02: u16,
     pub players: Vec<u8>,
-    /// A last byte, present when 0 or 1.
-    pub field_48: Option<u8>,
+    /// A last byte, present when 0 or 1: the Colonization policy (the
+    /// game's `+0x48`, order 80), 1 for on.
+    pub colonization: Option<u8>,
 }
 
 fn no_sync(r: &mut Reader) -> Result<NoSync> {
@@ -838,7 +839,7 @@ fn no_sync(r: &mut Reader) -> Result<NoSync> {
     }
     let field_02 = r.u16()?;
     let players = r.list8(|r| r.u8())?;
-    let field_48 = match r.peek() {
+    let colonization = match r.peek() {
         Ok(b @ (0 | 1)) => {
             r.u8()?;
             Some(b)
@@ -849,7 +850,7 @@ fn no_sync(r: &mut Reader) -> Result<NoSync> {
         notes,
         field_02,
         players,
-        field_48,
+        colonization,
     })
 }
 

@@ -112,11 +112,25 @@ and puts its description, `EMPL1DSC` to `EMPL5DSC` in
   by their `GVTYP` names; Change (`0x42b5b0`) orders the one shown through
   empire slot `0x180`.
 
+* The colonization panel (`Emp_Policies_Colonization_Panel`) is a radio
+  pair: the hook `ColonRdo` on the rect `Choices`, with the buttons
+  `RBtnR001` (On) and `RBtnR002` (Off). Opening it (`0x42ad60`) lights
+  the first button when the screen's copy of the policy (`0x957a10`,
+  loaded from the game's `+0x48` by `0x42d7f0`) is set, else the second.
+  A click (`0x42ad20`) sets the copy to 1 for the first button and 0 for
+  the second. Leaving the screen (`0x42d9d0`, from `0x44fd00`) sends
+  order 80 with the copy (`0x6244e0` for 1, `0x624590` for 0), along
+  with the oppression and the other settings. What the policy does is in
+  [`ai.md`](ai.md), "Settling new planets". Both descriptions are editor
+  placeholders in the shipped layout.
+
 The client opens the panels the same way. The arrows step the sliders by
 one (orders 48 and 49), a click on the government box steps through the
-series (a right click steps back), and Change sends order 47. Colonization,
-zoning and the forced labour radio are not in the sim and only show their
-choices.
+series (a right click steps back), and Change sends order 47. The
+colonization panel's On and Off queue `SetAutoColonize` at the click
+(`main_screen::policy_click`), and the panel shows the queued setting
+or the empire's (`policy_panel`). Zoning and the forced labour radio are
+not in the sim and only show their choices.
 
 ## Finance ledger
 
