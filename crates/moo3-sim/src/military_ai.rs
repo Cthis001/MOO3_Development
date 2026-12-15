@@ -228,6 +228,15 @@ struct Force {
     sent: bool,
 }
 
+/// A task force with ground units aboard (an entry of the gather's `E`
+/// map).
+struct Carrier {
+    id: TaskForceId,
+    /// Where it is, or the star it reaches next.
+    next: StarId,
+    units: i64,
+}
+
 /// What [`deploy`] works with for one empire this turn.
 struct Plan<'a> {
     state: &'a GameState,
@@ -370,8 +379,9 @@ impl Plan<'_> {
     /// ships can carry (empire slots `0x248`, its task forces, and
     /// `0x24c`, its free ships) is shared out evenly, over at least four
     /// systems; each system gets what its share is short of the troops
-    /// already bound there (the gather's `E`).
-    fn invasions(&mut self, targets: &BTreeSet<usize>) {
+    /// already bound there (`bound`, the gather's `E`: the units aboard
+    /// its task forces by where they are going).
+    fn invasions(&mut self, targets: &BTreeSet<usize>, bound: &BTreeMap<usize, i64>) {
         if targets.is_empty() {
             return;
         }
@@ -406,20 +416,6 @@ impl Plan<'_> {
             .sum::<i64>();
         let n = (targets.len() as i64).max(4);
         let share = (Fixed::ONE.div_int(n) * Fixed::from_int(total)).trunc();
-        let costs = &self.fleet_rules.travel;
-        let mut bound: BTreeMap<usize, i64> = BTreeMap::new();
-        for tf in &state.fleets.task_forces {
-            if tf.owner != me || !tf.active() || tf.troops.is_empty() {
-                continue;
-            }
-            if !tf.duty.is_some_and(|d| d.kind == duty::ATTACK) {
-                continue;
-            }
-            let speed = crate::travel::speed(designs, ships, tf);
-            let (dest, _) = destination(costs, &state.galaxy, tf, speed);
-            let units: usize = tf.troops.iter().map(|f| f.units.len()).sum();
-            *bound.entry(dest.0 as usize).or_insert(0) += units as i64;
-        }
         for &star in targets {
             let short = share - bound.get(&star).copied().unwrap_or(0);
             if short > 0 {
@@ -904,6 +900,22 @@ pub fn deploy(state: &GameState, me: EmpireId, rng: &mut GameRng) -> Vec<Command
             }
         }
     }
+    // Its task forces with units aboard, whatever their duty, by where
+    // they are going (`E`).
+    let mut carriers: BTreeMap<usize, Vec<Carrier>> = BTreeMap::new();
+    for tf in &state.fleets.task_forces {
+        let units: usize = tf.troops.iter().map(|f| f.units.len()).sum();
+        if tf.owner != me || !tf.active() || units == 0 {
+            continue;
+        }
+        let speed = crate::travel::speed(designs, ships, tf);
+        let (dest, _) = destination(costs, galaxy, tf, speed);
+        carriers.entry(dest.0 as usize).or_default().push(Carrier {
+            id: tf.id,
+            next: tf.travel.map_or(tf.star, |l| l.to),
+            units: units as i64,
+        });
+    }
     // What each threatened system defends itself with (`0x632260`). It
     // counts as guards there from the start (the gather's `C` map).
     let guards: BTreeMap<usize, Fixed> = threats
@@ -1120,12 +1132,63 @@ pub fn deploy(state: &GameState, me: EmpireId, rng: &mut GameRng) -> Vec<Command
             f.sent = true;
             sent = true;
         }
-        if sent {
-            targeted.insert(target);
+        if !sent {
+            continue;
+        }
+        targeted.insert(target);
+        // The transports bound for the same star go along, against the
+        // same empire. Where the target is that star, they only get the
+        // duty; the original then drops them from its count of the
+        // troops bound there, so more are sent after them.
+        let list = carriers.remove(&star).unwrap_or_default();
+        let mut stay = Vec::new();
+        for c in list {
+            let path = if star == target {
+                None
+            } else {
+                match crate::settling::route(&plan.map, me, c.next.0 as usize, target) {
+                    Some(p) => Some(p),
+                    None => {
+                        stay.push(c);
+                        continue;
+                    }
+                }
+            };
+            send(
+                &mut plan.out,
+                c.id,
+                duty::ATTACK,
+                StarId(target as u32),
+                Some(against),
+                path,
+            );
+            if star != target {
+                carriers.entry(target).or_default().push(c);
+            }
+        }
+        if !stay.is_empty() {
+            carriers.entry(star).or_default().extend(stay);
         }
     }
+    // Transports going where nothing of its attacks are disbanded
+    // (order 79): the ships go back to the reserve and the units to the
+    // pool.
+    carriers.retain(|star, list| {
+        let keep = targeted.contains(star);
+        if !keep {
+            for c in list.iter() {
+                plan.out
+                    .push(Command::DisbandTaskForce { task_force: c.id });
+            }
+        }
+        keep
+    });
     // Troops for the systems under attack (`0x6319c0`).
-    plan.invasions(&targeted);
+    let bound: BTreeMap<usize, i64> = carriers
+        .iter()
+        .map(|(&star, list)| (star, list.iter().map(|c| c.units).sum()))
+        .collect();
+    plan.invasions(&targeted, &bound);
     // The defense again, for three times each threat (`0x62f990` mode
     // 0).
     if threat > Fixed::ZERO {

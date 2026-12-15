@@ -7268,3 +7268,201 @@ fn fleets_gather_at_mobilization_centers() {
         before + moo3_core::Fixed::from_int(60)
     );
 }
+
+/// A task force disbanded with ground units aboard sends them back to
+/// its empire's pool, where they regroup (`0x49a340`, `0x59d920`).
+#[test]
+fn disbanding_a_task_force_sends_its_troops_home() {
+    use moo3_sim::ground::Trooper;
+    use moo3_sim::{Command, CommandBuffer, Issuer};
+    let (mut s, tf, _, _, _) = invasion_setup(vec![Trooper::default(); 3]);
+    let me = s.empires[1].id;
+    let home = s.empires[1].home.unwrap();
+    s.fleets.task_forces[tf.0 as usize].star = home;
+    let before = s.empires[1].troop_pool.iter().flatten().count();
+    let mut b = CommandBuffer::new(Issuer::Empire(me), 0);
+    b.push(Command::DisbandTaskForce { task_force: tf });
+    let r = s.advance(&[b]);
+    assert!(r.rejected.is_empty(), "{:?}", r.rejected);
+    let t = &s.fleets.task_forces[tf.0 as usize];
+    assert!(t.disbanded && t.troops.is_empty());
+    let pool = &s.empires[1].troop_pool;
+    assert_eq!(pool.iter().flatten().count(), before + 3);
+    // Five turns to regroup, counted down once in the same turn.
+    assert_eq!(pool.iter().flatten().filter(|u| u.regroup == 4).count(), 3);
+}
+
+/// Transports follow the warships they came for: when free warships
+/// where a transport is going pick a new target, it goes along; one
+/// going where nothing of its empire attacks is disbanded (`0x630560`).
+#[test]
+fn real_transports_follow_the_attack() {
+    use moo3_sim::ground::{GroundForce, Trooper};
+    use moo3_sim::{
+        Command, Controller, EmpireSetup, FleetRules, GalaxyConfig, GameState, RaceRules,
+    };
+    let Some(install) = moo3_data::Install::from_env() else {
+        eprintln!("skipped: set MOO3_INSTALL_DIR to a Master of Orion 3 install to run");
+        return;
+    };
+    let install = install.unwrap();
+    let g = install.rules().unwrap().game_rules().unwrap();
+    let designs = install.ship_designs().unwrap();
+    let config = GalaxyConfig {
+        star_count: 40,
+        systems: Some(std::sync::Arc::new(g.stars.clone())),
+        races: Some(RaceRules::new(&g, 2)),
+        fleet: Some(std::sync::Arc::new(FleetRules::new(&g, &designs))),
+        ..GalaxyConfig::default()
+    };
+    let setups: Vec<_> = (0..2)
+        .map(|i| EmpireSetup {
+            name: format!("E{i}"),
+            controller: Controller::Ai,
+            start: Default::default(),
+            race: i,
+            banner: Default::default(),
+            picks: None,
+        })
+        .collect();
+    let mut s = GameState::with_empires(5, &config, &setups);
+    for _ in 0..20 {
+        let r = s.advance(&[]);
+        assert!(r.rejected.is_empty(), "{:?}", r.rejected);
+    }
+    let me = s.empires[1].id;
+    let them = s.empires[2].id;
+    let home = s.empires[1].home.unwrap();
+    // It knows the whole map and is at war with the other empire.
+    for i in 0..s.galaxy.systems.len() {
+        s.fog
+            .explore(&mut s.galaxy, me, moo3_core::StarId(i as u32));
+    }
+    let party = |id| moo3_sim::diplomacy::Party {
+        id,
+        species: 0,
+        government: 0,
+        no_slaves: false,
+        mods: Default::default(),
+        gross_product: 0,
+        research: 0,
+        series: 0,
+        member: false,
+    };
+    moo3_sim::diplomacy::establish(
+        &mut s.diplomacy,
+        &Default::default(),
+        &party(me),
+        &party(them),
+        1,
+    );
+    s.diplomacy.relation_mut(me, them).unwrap().stance = moo3_sim::diplomacy::Stance::War;
+    // Its task forces so far are out of the way; three new squadrons
+    // form at home with no duty.
+    for tf in s.fleets.task_forces.iter_mut().filter(|t| t.owner == me) {
+        tf.disbanded = true;
+    }
+    let design = s.empires[1]
+        .designs
+        .iter()
+        .position(|d| !d.deleted && d.kind == moo3_sim::fleet::HullKind::Star && d.mission < 2)
+        .expect("a starship warship design") as u16;
+    let fleet = s.fleet_rules.clone().unwrap();
+    let designs = s.empires[1].designs.clone();
+    let squadron = |s: &mut GameState| {
+        for _ in 0..6 {
+            let id = moo3_core::ShipId(s.fleets.ships.len() as u32);
+            s.fleets.ships.push(moo3_sim::fleet::Ship {
+                id,
+                owner: me,
+                design,
+                star: home,
+                task_force: None,
+                gone: false,
+                regroup: 0,
+            });
+        }
+        moo3_sim::fleet::form_task_force(
+            &fleet.task_forces,
+            &mut s.fleets,
+            me,
+            &designs,
+            home,
+            designs[usize::from(design)].mission as u8,
+            1,
+            0,
+            None,
+        )
+        .expect("a squadron forms")
+    };
+    let free = squadron(&mut s);
+    let carrier = squadron(&mut s);
+    let stray = squadron(&mut s);
+    let aboard = || {
+        vec![GroundForce {
+            empire: me,
+            units: vec![Trooper::default(); 3],
+            breaking: false,
+            kind: 0,
+        }]
+    };
+    s.fleets.task_forces[carrier.0 as usize].troops = aboard();
+    s.fleets.task_forces[stray.0 as usize].troops = aboard();
+    // The stray one sits at a star neither empire has a planet at.
+    let elsewhere = (0..s.galaxy.systems.len())
+        .find(|&i| {
+            s.galaxy.systems[i]
+                .as_ref()
+                .is_some_and(|x| x.planets.iter().all(|p| p.owner.is_none()))
+        })
+        .unwrap();
+    s.fleets.task_forces[stray.0 as usize].star = moo3_core::StarId(elsewhere as u32);
+
+    let mut rng = moo3_core::GameRng::new(3);
+    let orders = moo3_sim::military_ai::deploy(&s, me, &mut rng);
+    let attack = |id| {
+        orders.iter().find_map(|c| match c {
+            Command::SetDuty {
+                task_force,
+                kind: 5,
+                target,
+                against,
+            } if *task_force == id => Some((*target, *against)),
+            _ => None,
+        })
+    };
+    let disbands = |id| orders.contains(&Command::DisbandTaskForce { task_force: id });
+    let (target, against) = attack(free).expect("the free squadron attacks");
+    assert_eq!(against, Some(them));
+    assert_ne!(target, home);
+    // The transport at the same star goes with it, against the same
+    // empire; the stray one is disbanded.
+    assert_eq!(attack(carrier), Some((target, Some(them))));
+    assert!(!disbands(carrier) && !disbands(free));
+    assert_eq!(attack(stray), None);
+    assert!(disbands(stray));
+    // With no free warships there, the transport at home is going where
+    // nothing attacks, and is disbanded too.
+    s.fleets.task_forces[free.0 as usize].disbanded = true;
+    let orders = moo3_sim::military_ai::deploy(&s, me, &mut rng);
+    assert!(orders.contains(&Command::DisbandTaskForce {
+        task_force: carrier
+    }));
+    s.fleets.task_forces[free.0 as usize].disbanded = false;
+
+    // A turn on, the stray one's units are back in the pool.
+    let r = s.advance(&[]);
+    assert!(r.rejected.is_empty(), "{:?}", r.rejected);
+    let t = &s.fleets.task_forces[stray.0 as usize];
+    assert!(t.disbanded && t.troops.is_empty());
+    let t = &s.fleets.task_forces[carrier.0 as usize];
+    assert!(t.active() && !t.troops.is_empty());
+    assert!(t
+        .duty
+        .is_some_and(|d| d.kind == 5 && d.against == Some(them)));
+    assert!(s.empires[1]
+        .troop_pool
+        .iter()
+        .flatten()
+        .any(|u| u.regroup > 0));
+}

@@ -902,10 +902,33 @@ forces there as for the defense (`0x62f240`), with these differences:
 to defend is grouped by where it is going. For each group, a target is
 picked from that star; stars already under attack are allowed. Each
 task force in the group gets kind 5, the target and its empire, and a
-route there if it is going elsewhere. Transports at the same star go
-along (not ported: the port leaves transports out of the military's
-task forces). Those for which no target is found get order 79, and so
-do the transports left. The port disbands the free task forces sent nowhere (pass 87).
+route there if it is going elsewhere. Those for which no target is
+found get order 79. The port disbands the free task forces sent nowhere
+(pass 87).
+
+**Transports go along** (pass 160). The gather keeps every task force
+of the empire with ground units aboard (`0x49e3f0`, the units on its
+ships, `0x49ab90`) apart from the warships, whatever its duty: map `E`,
+by where it is going, with its units. In the same step:
+
+* When a group of free task forces gets a target, the transports going
+  to the group's star get the same order (kind 5, the target and its
+  empire). If the target is another star they get the route and move to
+  the target's entry in `E`. The star's entry is then erased. So when
+  the target is the star itself, the transports there get the duty and
+  drop out of `E`: they are not counted as bound for the star when the
+  troops are shared out below, and more are sent after them.
+* After every group, the transports of each star left in `E` that
+  nothing of the empire attacks (no entry in the attackers' map `D`,
+  which by now has the new attack and the groups' targets) get order 79
+  and leave `E`. Disbanding a task force (`0x49a340`) breaks up the
+  forces aboard, the last first (`0x59d920`): the units go back to the
+  pool to regroup for 5 turns.
+
+So transports only keep flying while warships attack where they are
+going. When the attackers there go free (their target fell, or peace
+was made) and pick a new target, the transports follow them; when the
+attackers are gone, the transports go home.
 
 **Then** come the troops for the attacks (below), and the defense again
 in mode 0 (above). At the end, blocked task forces (`+0x2c`) get order
@@ -921,8 +944,8 @@ task forces, including those it sent this turn.
 of its task forces (empire slot `0x248`) and of its free ships (slot
 `0x24c`). That total is split evenly over its targets, and always over
 at least four. A target gets what its share is short of the troops
-already bound for it: the gather's `E` map, the units aboard its
-attacking task forces by where they are going.
+already bound for it: the gather's `E` map as the attack step left it,
+the units aboard its task forces by where they are going.
 
 **Each target** (`0x631b20`). It forms transports at the nearest of the
 systems it gathers its fleets at (as for an attack), with the route to
@@ -984,6 +1007,11 @@ units.
   task force at the star with `fleet::form_transport`, puts the units
   aboard as one force, and sets the duty and route.
 * Landing the troops when they arrive is ported in pass 84 (below).
+* Transports going along with the free task forces, and those
+  disbanded, are in `deploy` (pass 160). A transport the port finds no
+  way for stays where it was going. The turn's disbanding step now
+  sends the units aboard back to the pool (`ground::disband_force`),
+  for a person's task forces too.
 * **Not ported:** the human player's army builder screen, which shows
   the same rules.
 
@@ -1278,7 +1306,7 @@ The AI gives the order to:
 * the New Orions' task forces, after their defense: those not away
   (`+0x50`) that are blocked, or that have no order 73 (`+0x20` is -1);
 * the free task forces the attack (`0x630560`) sends nowhere, and the
-  transports left at stars with no target;
+  transports going where nothing of the empire attacks;
 * blocked task forces, at the end of the military's turn;
 * scouts with nowhere to go (see "Scouting").
 
