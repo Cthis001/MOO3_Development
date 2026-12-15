@@ -1535,6 +1535,8 @@ pub enum DiplomacyView {
     Incoming,
     /// The messages the player can send it.
     Compose,
+    /// The technologies the player can give it or ask it for.
+    Offer,
 }
 
 /// The empires the viewer is in contact with, in empire order.
@@ -1572,9 +1574,11 @@ const STATE: u8 = 3;
 /// The DIPLOMACY tab's in-box: by `view`, the empires in contact (with
 /// their stance and how many of their messages wait), the messages `them`
 /// sent (a click accepts one, a right click refuses it, order 88), or the
-/// messages the player can send `them` (a click sends one, order 90).
+/// messages the player can send `them` (a click sends one, order 90),
+/// or the technologies it could be given or asked for.
 pub fn diplomacy_content(
     state: &GameState,
+    names: &Names,
     player: Option<EmpireId>,
     view: DiplomacyView,
     them: Option<EmpireId>,
@@ -1595,6 +1599,17 @@ pub fn diplomacy_content(
     if let Some(t) = them {
         c.view.texts.insert("Header#2".into(), name(t));
     }
+    let tech_name = |app: u16| {
+        let rules = state.races.as_ref();
+        let rule = rules.and_then(|r| r.research.applications.get(usize::from(app)));
+        rule.map_or_else(String::new, |a| {
+            names.techs.get(&a.id).unwrap_or(&a.id).clone()
+        })
+    };
+    let listed = |items: &[moo3_sim::exchange::Item]| {
+        let all: Vec<String> = items.iter().map(|i| tech_name(i.app)).collect();
+        all.join(", ")
+    };
     let table = match (view, them) {
         (DiplomacyView::Incoming, Some(t)) => {
             let mut table = Table::new(DIPLOMACY_LIST, &[0, 600], &["MESSAGE", "ANSWER"]);
@@ -1608,8 +1623,27 @@ pub fn diplomacy_content(
                     } if *to == t && *i == index => Some(*status),
                     _ => None,
                 });
+                // What the message gives the player, and what it asks for.
+                let mut title = kind_name(m.kind);
+                for (word, items) in [("gives", &m.items[0]), ("asks", &m.items[1])] {
+                    if !items.is_empty() {
+                        title += &format!(", {word} {}", listed(items));
+                    }
+                }
+                // A gift is simply received.
+                if m.kind == moo3_sim::diplomacy::GIFT {
+                    table.rows.push(vec![title, "Received".into()]);
+                    let seen = Command::ReplyMessage {
+                        to: t,
+                        index,
+                        status: 1,
+                        emphasis: STATE,
+                    };
+                    table.clicks.push((seen.clone(), seen));
+                    continue;
+                }
                 table.rows.push(vec![
-                    kind_name(m.kind),
+                    title,
                     match answer {
                         Some(4) => "Accept".into(),
                         Some(0) => "Refuse".into(),
@@ -1645,6 +1679,35 @@ pub fn diplomacy_content(
                     justified: false,
                 };
                 table.clicks.push((send.clone(), send));
+            }
+            table
+        }
+        (DiplomacyView::Offer, Some(t)) => {
+            let mut table = Table::new(DIPLOMACY_LIST, &[0, 600], &["OFFER", ""]);
+            // One technology at a time, given or asked for.
+            use moo3_sim::diplomacy::{DEMAND, GIFT};
+            for (word, kind, giver, taker) in [("Give", GIFT, me, t), ("Demand", DEMAND, t, me)] {
+                for (item, _) in moo3_sim::exchange::technologies(state, giver, taker, me, None) {
+                    let app = vec![item.app];
+                    let (gives, asks) = if kind == GIFT {
+                        (app, Vec::new())
+                    } else {
+                        (Vec::new(), app)
+                    };
+                    let send = Command::SendOffer {
+                        to: t,
+                        kind,
+                        emphasis: STATE,
+                        gives,
+                        asks,
+                    };
+                    let sent = queued.contains(&send);
+                    table.rows.push(vec![
+                        format!("{word} {}", tech_name(item.app)),
+                        if sent { "Sent".into() } else { String::new() },
+                    ]);
+                    table.clicks.push((send.clone(), send));
+                }
             }
             table
         }
@@ -3785,12 +3848,26 @@ mod tests {
             .read
             .push(d::Message::new(d::WARNING, them, me, 3, false));
         assert_eq!(diplomacy_empires(&state, me), [them]);
-        let c =
-            diplomacy_content(&state, Some(me), DiplomacyView::Empires, Some(them), &[]).unwrap();
+        let c = diplomacy_content(
+            &state,
+            &Names::default(),
+            Some(me),
+            DiplomacyView::Empires,
+            Some(them),
+            &[],
+        )
+        .unwrap();
         assert_eq!(c.tables[0].rows[0][2], "1");
         assert_eq!(c.view.texts["Header#2"], state.empires[2].name);
-        let c =
-            diplomacy_content(&state, Some(me), DiplomacyView::Incoming, Some(them), &[]).unwrap();
+        let c = diplomacy_content(
+            &state,
+            &Names::default(),
+            Some(me),
+            DiplomacyView::Incoming,
+            Some(them),
+            &[],
+        )
+        .unwrap();
         assert_eq!(
             c.tables[0].rows[0][0],
             rules.messages[usize::from(d::WARNING)].name
@@ -3799,6 +3876,7 @@ mod tests {
         assert!(matches!(refuse, Command::ReplyMessage { status: 0, .. }));
         let shown = diplomacy_content(
             &state,
+            &Names::default(),
             Some(me),
             DiplomacyView::Incoming,
             Some(them),
@@ -3806,8 +3884,15 @@ mod tests {
         )
         .unwrap();
         assert_eq!(shown.tables[0].rows[0][1], "Accept");
-        let c =
-            diplomacy_content(&state, Some(me), DiplomacyView::Compose, Some(them), &[]).unwrap();
+        let c = diplomacy_content(
+            &state,
+            &Names::default(),
+            Some(me),
+            DiplomacyView::Compose,
+            Some(them),
+            &[],
+        )
+        .unwrap();
         let send = c.tables[0].clicks[0].0.clone();
         assert!(matches!(
             send,
@@ -3822,6 +3907,45 @@ mod tests {
             commands: vec![accept, send],
         }]);
         assert!(r.rejected.is_empty(), "{:?}", r.rejected);
+
+        // A technology only the player knows can be given, and the other
+        // empire knows it once the gift is read and settled.
+        let rules = state.races.clone().unwrap();
+        let offer = |state: &GameState| {
+            let names = Names::default();
+            let view = DiplomacyView::Offer;
+            let c = diplomacy_content(state, &names, Some(me), view, Some(them), &[]).unwrap();
+            c.tables[0]
+                .clicks
+                .iter()
+                .map(|c| c.0.clone())
+                .find_map(|c| match c {
+                    Command::SendOffer { ref gives, .. } if !gives.is_empty() => {
+                        Some((usize::from(gives[0]), c))
+                    }
+                    _ => None,
+                })
+        };
+        let n = rules.research.applications.len();
+        let mut rng = moo3_core::rng::GameRng::new(3);
+        for i in 0..n {
+            if offer(&state).is_some() {
+                break;
+            }
+            let e = state.empires.iter_mut().find(|e| e.id == me).unwrap();
+            moo3_sim::projects::know(&rules.research, &mut e.tech, i, &mut rng);
+        }
+        let (app, give) = offer(&state).unwrap();
+        for commands in [vec![give], Vec::new()] {
+            assert!(!moo3_sim::exchange::knows(&state.empires[2].tech, app));
+            let r = state.advance(&[moo3_sim::CommandBuffer {
+                issuer: moo3_sim::Issuer::Empire(me),
+                turn: state.turn,
+                commands,
+            }]);
+            assert!(r.rejected.is_empty(), "{:?}", r.rejected);
+        }
+        assert!(moo3_sim::exchange::knows(&state.empires[2].tech, app));
     }
 
     #[test]

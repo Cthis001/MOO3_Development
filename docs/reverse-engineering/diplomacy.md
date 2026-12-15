@@ -602,7 +602,10 @@ effects, the multiplier and the lapsing are as above. The tribute
 amount is not carried (it would only feed the two counters). `Threat`
 is not ported.
 
-## Pass 50: gifts, demands and exchanges (notes only)
+## Pass 50: gifts, demands and exchanges (notes)
+
+Pass 182, at the end of this section, ported technologies as items and
+corrected some of these notes.
 
 `Gift` (31, `tGiveGiftMessage`), `Demand` (32, `tDemandGiftMessage`) and
 `Exhange Items` (33, `tQuidProQuoMessage`) carry up to three items from
@@ -621,20 +624,23 @@ So money offered in a trade or gift never moves.
 * Slots 29 and 30 sum what an empire gives and gets, by the items' slots
   5 and 6.
 * A gift, read (slot 2): `DiploPts` of round(2000 × what the receiver
-  gets / the receiver's slot 37) plus the answer's emphasis bonus, if
+  gets / the receiver's slot 37) plus the receiver's `CRLarges`, if
   above 0, to the receiver's view of the sender (through `0x5b1fa0`);
-  `CRLarges` of -2 times that through `0x5b4b50`, a tag that function
-  does not know. Slot 4 hands the items over.
+  `CRLarges` of -2 times that on the giver's side through `0x5b4b50`.
+  Slot 4 hands the items over.
 * A demand: slot 26 sets `+0x64` to how much of the receiver's slot 37
   the demand is (100 when 400 × the value is above 100 × slot 37);
   reading it (slot 1) costs `DiploPts` of `-(+0x64)`; accepted (slot 4,
   status 4), the receiver's items go to the sender.
-* An exchange, accepted (slot 4): both lists change hands. The AI's
-  answer (slot 7) refuses (returns 10) when its roll of 1 to 100 plus
-  the message's base value (slot 5) is above the kind's threshold, or
-  when what it gets is no more than what it gives scaled by
-  `(gravitation_table[stance] + 10) / 100` (`0x5bd6b0`, a 17-entry table
-  at `+0xaf0` of the rules).
+* An exchange, accepted (slot 4): both lists change hands.
+* A counter-offer come back to the empire that made the first offer
+  (`+0x48` set): slot 7 (`0x5bd5c0`, called from `0x620a70`) refuses
+  (returns 10) when a roll of 1 to 100 plus the message's base value
+  (slot 5) is above the kind's `MaxCounter`, or when what the empire gets
+  is no more than what it gives times (`MinTradeAmt` + 10) / 100, by the
+  band of the relation (`0x5bd6b0`, at `+0xaf0` of the rules). It is the
+  only place that weighs the items in an answer; a first offer gets the
+  reply roll.
 
 Porting them needs the planets' value to an empire (planet slots 279 and
 282), the hand-over of a planet with its regions, and items in
@@ -684,9 +690,70 @@ The candidates (`0x5bcd40`) are four lists:
 4. Third-party pronouncements (`0x5bb350`): kinds 6 and 7 against
    empires both are in contact with, gated by `+0x930` to `+0x964`.
 
+### Gifts, demands and exchanges of technologies (pass 182)
+
+**Who sends them.** `ForeignRelations` leaves `LottryWt` blank for all
+three kinds, so their interest is 0 and list 5 never yields one in the
+shipped game. A demand also needs a relation and a casus belli of exactly
+200. A computer empire therefore only ever gives, and only from the
+flag-`0x400` branch of `0x6210b0`: at a roll of 100 or more, one of its
+technologies, each as likely as the next, goes into the pronouncements'
+list at weight 50 (`+0xc`, which an earlier note here took for the
+emphasis). Only technologies whose first field the giver is at least 10
+levels past count (the last argument of `0x5b9cb0`). Otherwise these
+messages are a person's, and computer empires answer them.
+
+**What a technology is worth** (`0x5b9cb0`). To each empire, 0.3 of what
+its project costs (`0x55b230`: the project's own cost, or `0x55b2b0`'s
+when it has none) and 0.05 of what the first field level it needs costs
+(`0x55b4b0`), by that empire's own copy of the requirement. Then:
+
+* the giver's part times (level + 1) / (needed + 1), while its own field
+  is below what the technology needs;
+* the taker's part doubled when the technology is not in its tree (its
+  bit of `+0x1e8`);
+* both times 1 for the same race (slots 93 and 94), 0.90 for the same
+  species only, else 0.75.
+
+A technology whose first requirement is not a field, as the Antaran ones'
+is not, is left out. The item's weight in a draw is the number of
+technologies the giver knows, times 5 when it is the sender's and 10 when
+it is asked for, plus `value x weight / 10` for the sender's research goal
+([`ai.md`](ai.md)) when it is asked for. `+4` holds the worth to the
+message's sender and `+8` to its receiver, whoever gives the item.
+
+**How warmly it is taken** (slot 5, `0x5bccc0`): (relation + 1) / 2 +
+`BaseCore` up to 60 + governments + `CRExchng`, an exchange 100 lower
+(`0x5bd490`). The answer is the usual roll: it does not look at the items.
+A demand is refused below 121 and accepted above 166, an exchange refused
+up to 30 and accepted above 60. A gift asks for no answer (slot 11 gives
+6).
+
+**An exchange a computer empire would propose.** It asks for one item,
+goes on to a second at 1 in 3 and from there to a third at 1 in 3. Then it
+draws its own until they are worth `MinTradeAmt` percent of those to it,
+by the band of the relation (158 for `Feud` down the table), or up to 10
+more. An item past that is thrown away. One that lands inside ends the
+search without being counted, so when it is the first the count is 0 and
+the exchange is dropped (original-bugs.md, 58).
+
+**When they change hands** (slot 4, right after the next orders): a gift's
+items always, a demand's and an exchange's when accepted. The taker knows
+the technology at once. `0x5b5320` (through `0x5b3450`) means to warm `BaseCore` by twice
+the levels the taker was short, but names no empires (original-bugs.md,
+59). A demand means to cost relation by its size, and always finds a size
+of 0 (57).
+
+**In the port**: `exchange.rs`, `Message::items`, the `SendOffer` order
+(code 74) and `settle_replies`, which returns what moves. A demand's
+interest reads only this turn's war losses, where the original also reads
+last turn's; with the shipped rules it makes no difference. A person gives
+or demands one technology at a time on the diplomacy screen: New Exchange
+lists the messages, and pressed again the technologies.
+
 ### Not ported yet
 
-Exchanges, gifts, demands and counter-offers (notes above); tribute; sanctions and embargoes; `Threat`; the AI's
+Planets and promised pronouncements as items, counter-offers; tribute; sanctions and embargoes; `Threat`; the AI's
 gifts, demands, exchanges and alliance obligations; the Senate's contact; the local player's notices; the
 empires' war counters.
 
@@ -755,7 +822,8 @@ up on diplomacy (`+0x20`). Five lists:
    contact level 1 and no war; when one is held, the offer is to improve
    it, built only when its size is more than `ImprovementReq` times the
    held size.
-5. **Gifts, demands and exchanges** (the exchange counter): not ported.
+5. **Gifts, demands and exchanges** (the exchange counter): see "Gifts,
+   demands and exchanges of technologies (pass 182)".
 
 Each kind that passes is built and asked for its interest (message slot
 6, through `0x5b5ff0`); one of 1 or more goes in the list at that
@@ -808,7 +876,7 @@ With its own flag `0x400` (an answer with emphasis 6, a demand), a roll
 of 1 to 100, plus 100 when its place in the power ranking (`0x6ba1b0`)
 is more than twice as high as the other's, below 25 adds a justified
 declaration of war at weight 50 to list 1; 100 or more builds an
-exchange instead (not ported). Then the first list that is not empty is
+gift instead (pass 182). Then the first list that is not empty is
 drawn from (`0x620ff0`: a plain weighted list, mode 0, no thresholds).
 A `Threat` with an item to back it becomes that item's message
 (`0x5c7e10`). A declaration of war on the New Orions is dropped unless
@@ -819,8 +887,9 @@ empire slot 329 allows it, and so is a message of the kind sent last
 ### What the port does
 
 `foreign_ai::choose`, run by the AI's `foreign_office` step before its senate
-play, sends lists 1 to 4 with `SendMessage`. Left out: `Threat`, the
-alliance obligations, list 5 and the exchanges, and the `FailMods` of
+play, sends lists 1 to 4 with `SendMessage` and gifts and list 5 with
+`SendOffer` (pass 182). Left out: `Threat`, the alliance obligations, and
+the `FailMods` of
 a failed war check (applying them would change the relation from inside
 the orders). The number of wars is read as the relations at war (slot
 309's counter is not ported), place as the last power snapshot's, and

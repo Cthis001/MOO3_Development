@@ -1878,8 +1878,8 @@ Two things read them:
 * the spies' recruiting (`0x68c962`): the circle roll is 1 to 10 for an
   empire with a tag, 1 to 8 without ([`spies.md`](spies.md));
 * what a technology is worth to an empire in diplomacy (`0x5b9cb0`): one
-  with a value for the taker's tag gains `value x weight / 10`. Not
-  ported: it waits for technology exchanges and gifts.
+  with a value for the taker's tag gains `value x weight / 10` in the
+  draw ([`diplomacy.md`](diplomacy.md), pass 182).
 
 **In the port.** `research_requests::draw` is the lottery and
 `research_requests::plan` what follows it; `ai::research` runs them

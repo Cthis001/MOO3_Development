@@ -215,6 +215,7 @@ fn foreign_office(state: &GameState, empire: EmpireId, rng: &mut GameRng, out: &
     let new_orions = state.empire(crate::empire::NEW_ORIONS).is_some();
     let may = sa::may_propose(&state.senate, &me, &seated, new_orions, rng);
     let view = crate::foreign_ai::View {
+        state,
         rules: &rules.diplomacy,
         diplomacy: &state.diplomacy,
         senate: &state.senate,
@@ -249,12 +250,25 @@ fn foreign_office(state: &GameState, empire: EmpireId, rng: &mut GameRng, out: &
             continue;
         };
         let sent = crate::foreign_ai::choose(&view, &me, other, rng);
+        let kind = sent.as_ref().map(|c| c.kind);
         if let Some(c) = sent {
-            out.push(Command::SendMessage {
-                to,
-                kind: c.kind,
-                emphasis: c.emphasis,
-                justified: c.justified,
+            let apps = |list: &[crate::exchange::Item]| list.iter().map(|i| i.app).collect();
+            let [gives, asks] = &c.items;
+            out.push(if gives.is_empty() && asks.is_empty() {
+                Command::SendMessage {
+                    to,
+                    kind: c.kind,
+                    emphasis: c.emphasis,
+                    justified: c.justified,
+                }
+            } else {
+                Command::SendOffer {
+                    to,
+                    kind: c.kind,
+                    emphasis: c.emphasis,
+                    gives: apps(gives),
+                    asks: apps(asks),
+                }
             });
         }
         if may {
@@ -264,7 +278,7 @@ fn foreign_office(state: &GameState, empire: EmpireId, rng: &mut GameRng, out: &
                 &rules.senate,
                 &me,
                 other,
-                sent.map(|c| c.kind),
+                kind,
                 rng,
                 &mut candidates,
             );
@@ -1810,7 +1824,9 @@ fn answer_messages(state: &GameState, empire: EmpireId, rng: &mut GameRng, out: 
             {
                 out.push(Command::MarkSmackdown { target: other });
             }
-            if m.from != other || is_pronouncement(m.kind) {
+            // A gift asks for no answer (its slot 11 gives 6).
+            let told = is_pronouncement(m.kind) || m.kind == crate::diplomacy::GIFT;
+            if m.from != other || told {
                 continue;
             }
             let (answer, emphasis) = reply_roll(&rules.diplomacy, r, m, rng);

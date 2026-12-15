@@ -25,6 +25,7 @@ pub mod diplomacy;
 pub mod economy;
 pub mod empire;
 pub mod events;
+pub mod exchange;
 pub mod finance_ai;
 pub mod fleet;
 pub mod fog;
