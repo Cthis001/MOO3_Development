@@ -66,7 +66,8 @@ pub struct Region {
     /// [`Region::people`] names another.
     pub population: Fixed,
     /// Whose people live here when they are not the planet owner's own:
-    /// natives, on a planet with or without an owner. The original keeps
+    /// natives, on a planet with or without an owner, or the people of an
+    /// empire that held the planet before. The original keeps
     /// a species and a race for every region with people (`+0x18`,
     /// `+0x19`, both `0xff` with none); the port names them only where
     /// they differ. Read it through [`Region::others`], which leaves out

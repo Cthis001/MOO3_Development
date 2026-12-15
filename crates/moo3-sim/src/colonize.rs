@@ -11,7 +11,7 @@ use moo3_data::rules::fleet::Colonists as ColonistData;
 use crate::fleet::{Design, Fleets};
 use crate::homeworld::RaceRules;
 use crate::population::climate_class;
-use crate::system::{Planet, StarSystem};
+use crate::system::{People, Planet, StarSystem};
 
 /// `MilitaryAI.txt` `StartingPopulation` as the original reads it, by
 /// climate class.
@@ -44,12 +44,12 @@ pub(crate) fn min_population() -> Fixed {
 /// of the planet rates highest; scans are not ported, and with none the
 /// first such region wins. A region's limit is never below 1, so on an
 /// unsettled planet that is the first region without natives.
-fn pick_region(planet: &Planet) -> Option<usize> {
+fn pick_region(planet: &Planet, own: Option<People>) -> Option<usize> {
     planet
         .body
         .regions
         .iter()
-        .position(|r| r.others().is_none())
+        .position(|r| r.others().filter(|_| r.people != own).is_none())
 }
 
 /// Land `population` of `owner`'s people in a region and give it the
@@ -57,8 +57,14 @@ fn pick_region(planet: &Planet) -> Option<usize> {
 /// (`0x69c8b0`), and with it every region (planet slot `0x228`,
 /// `0x693c90`): natives living in the others stay who they are and
 /// answer to the new owner.
-fn settle(planet: &mut Planet, region: usize, owner: EmpireId, population: Fixed) {
+fn settle(
+    planet: &mut Planet,
+    region: usize,
+    (owner, own): (EmpireId, Option<People>),
+    population: Fixed,
+) {
     planet.owner = Some(owner);
+    crate::migration::rename(&mut planet.body.regions, None, own);
     planet.keep_target_of(owner);
     if let Some(r) = planet.body.regions.get_mut(region) {
         r.people = None;
@@ -84,7 +90,7 @@ enum Landing {
 fn land(
     planet: &mut Planet,
     design: &Design,
-    owner: EmpireId,
+    owner: (EmpireId, Option<People>),
     class: usize,
     colonists: &Colonists,
 ) -> Landing {
@@ -97,7 +103,7 @@ fn land(
                 colony,
             };
         }
-        let Some(region) = pick_region(planet) else {
+        let Some(region) = pick_region(planet, owner.1) else {
             return Landing::Failed {
                 no_region: true,
                 colony,
@@ -113,7 +119,7 @@ fn land(
                 colony,
             };
         }
-        let Some(region) = pick_region(planet) else {
+        let Some(region) = pick_region(planet, owner.1) else {
             return Landing::Failed {
                 no_region: true,
                 colony,
@@ -220,8 +226,9 @@ pub fn land_colonies(
             }
             continue;
         }
-        let class = races
-            .race_for(owner, empire.race)
+        let race = races.race_for(owner, empire.race);
+        let own = race.as_ref().map(crate::migration::people_of);
+        let class = race
             .map_or(7, |r| {
                 climate_class(&races.population, &planet.body, r.habitability)
             })
@@ -250,7 +257,7 @@ pub fn land_colonies(
             let Some(design) = empire.designs.get(usize::from(ship.design)) else {
                 continue;
             };
-            match land(planet, design, owner, class, colonists) {
+            match land(planet, design, (owner, own), class, colonists) {
                 Landing::Landed { colony } => {
                     ship.gone = true;
                     ship.task_force = None;

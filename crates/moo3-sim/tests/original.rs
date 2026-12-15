@@ -594,6 +594,7 @@ fn saved_natives_come_in_and_grow_as_saved() {
         fleet: Some(Arc::new(moo3_sim::FleetRules::new(&rules, &designs))),
         ..Default::default()
     };
+    let mut loose = 0;
     let mut states = Vec::new();
     for path in &saves {
         let data = std::fs::read(path).unwrap();
@@ -611,6 +612,13 @@ fn saved_natives_come_in_and_grow_as_saved() {
                     if r.field_10 > 0 && moo3_sim::specials::native(kind) {
                         assert_eq!(region.others(), Some(kind), "{file}");
                         assert_eq!(region.population.raw(), r.field_10, "{file}");
+                    } else if r.field_10 > 0 && planet.owner.is_none() {
+                        // An empire's people on a planet that is not its
+                        // own yet.
+                        let who = region.others().unwrap();
+                        assert_eq!(who.species, kind.species, "{file}");
+                        assert_eq!(region.population.raw(), r.field_10, "{file}");
+                        loose += 1;
                     } else {
                         assert_eq!(region.others(), None, "{file}");
                     }
@@ -619,6 +627,7 @@ fn saved_natives_come_in_and_grow_as_saved() {
         }
         states.push((path.parent().map(std::path::Path::to_path_buf), file, state));
     }
+    eprintln!("{loose} regions settled on planets nobody owns yet");
     let natives = |s: &moo3_sim::GameState| -> Vec<(usize, usize, usize, i64)> {
         let mut out = Vec::new();
         for (si, system) in s.galaxy.systems.iter().enumerate() {

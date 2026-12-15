@@ -6323,6 +6323,25 @@ fn real_conquest_records_the_planets_value() {
         .losses;
     assert_eq!(losses.planets, 1);
     assert!(losses.planet_value > 0, "{losses:?}");
+    // Its people are still the old owner's, unless both are one people.
+    let races = s.races.clone().unwrap();
+    let people = |i: usize| {
+        let info = races.race_for(s.empires[i].id, s.empires[i].race).unwrap();
+        moo3_sim::system::People {
+            species: info.race.species as u8,
+            race: info.race.race as u8,
+        }
+    };
+    let (mine, theirs) = (people(1), people(2));
+    let system = s.galaxy.systems[target.0 as usize].as_ref().unwrap();
+    let planet = system.planets.iter().find(|p| p.orbit == orbit).unwrap();
+    let mut settled = planet
+        .body
+        .regions
+        .iter()
+        .filter(|r| r.population > Fixed::ZERO);
+    let expect = (mine != theirs).then_some(theirs);
+    assert!(settled.any(|r| r.people == expect), "{mine:?} {theirs:?}");
 }
 
 /// The real name lists give every playable race a first name, and every
@@ -6420,6 +6439,34 @@ fn a_planet_that_breaks_away_founds_an_empire_with_what_its_old_one_knew() {
     // The game goes on with the new empire in it.
     s.advance_turn();
     assert!(s.empires[to.0 as usize].alive);
+}
+
+/// Whoever holds a planet, its people stay who they were.
+#[test]
+fn people_left_behind_keep_their_name() {
+    use moo3_sim::breakaway::reason;
+    let mut s = two_races();
+    let (star, orbit) = home_planet(&s, 1);
+    let race = &s.races.as_ref().unwrap().races[usize::from(s.empires[1].race)];
+    let them = moo3_sim::system::People {
+        species: race.species as u8,
+        race: race.race as u8,
+    };
+    let names = |s: &moo3_sim::GameState| -> Vec<_> {
+        let system = s.galaxy.systems[star.0 as usize].as_ref().unwrap();
+        let planet = system.planets.iter().find(|p| p.orbit == orbit).unwrap();
+        let regions = planet.body.regions.iter();
+        let settled = regions.filter(|r| r.population > moo3_core::Fixed::ZERO);
+        settled.map(|r| r.people).collect()
+    };
+    assert!(!names(&s).is_empty());
+    assert!(names(&s).iter().all(|p| p.is_none()), "its owner's own");
+    let mut rebels = s.clone();
+    rebels.break_away(star, orbit, reason::REVOLT).unwrap();
+    // The new empire is of their race, so they are its own.
+    assert!(names(&rebels).iter().all(|p| p.is_none()));
+    s.abandon(star, orbit, reason::DEPOPULATED);
+    assert!(names(&s).iter().all(|p| *p == Some(them)));
 }
 
 #[test]

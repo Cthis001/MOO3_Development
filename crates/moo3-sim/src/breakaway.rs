@@ -98,8 +98,10 @@ impl GameState {
                 self.capital_taken(owner, h);
             }
         }
+        let own = self.own_people(owner);
         if let Some(p) = self.planet_mut(star, orbit) {
             p.owner = None;
+            crate::migration::rename(&mut p.body.regions, own, None);
             p.ship_queue.clear();
             p.improvement_queue.clear();
             p.planet_queue.clear();
@@ -115,8 +117,10 @@ impl GameState {
             None => self.found_empire(owner, star, orbit),
         };
         if let Some(to) = to {
+            let own = self.own_people(to);
             if let Some(p) = self.planet_mut(star, orbit) {
                 p.owner = Some(to);
+                crate::migration::rename(&mut p.body.regions, None, own);
                 // A new owner sees its planet in full and explores the
                 // system.
                 for e in crate::fog::raise(p, to, crate::fog::Scan::Full, star) {
@@ -203,6 +207,13 @@ impl GameState {
         Some(id)
     }
 
+    /// An empire's own people.
+    fn own_people(&self, id: EmpireId) -> Option<crate::system::People> {
+        let race = self.empire(id)?.race;
+        let info = self.races.as_ref()?.race_for(id, race)?;
+        Some(crate::migration::people_of(&info))
+    }
+
     pub(crate) fn planet_mut(
         &mut self,
         star: StarId,
@@ -228,8 +239,10 @@ impl GameState {
         let Some(owner) = self.planet_mut(star, orbit).and_then(|p| p.owner) else {
             return;
         };
+        let own = self.own_people(owner);
         if let Some(p) = self.planet_mut(star, orbit) {
             p.owner = None;
+            crate::migration::rename(&mut p.body.regions, own, None);
             p.ship_queue.clear();
             p.improvement_queue.clear();
             p.planet_queue.clear();

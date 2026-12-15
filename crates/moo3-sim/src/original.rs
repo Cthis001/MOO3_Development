@@ -796,7 +796,22 @@ pub fn empires(
     // Each region's people (`+0x18` the species, `+0x19` the race,
     // `+0x10` the number): natives wherever they live, on a planet with
     // an owner or without, and on an owned planet the people of regions
-    // that are its owner's.
+    // that are its owner's. Each empire's people have a race number of
+    // their own in a save (empire `+0x80`, species and race), which says
+    // whose people live on a planet that changed hands.
+    let peoples: Vec<([u8; 2], crate::system::People)> = players
+        .iter()
+        .filter_map(|p| {
+            let id = out.of_slot(p.slot)?;
+            let race = out.empires.get(id.0 as usize)?.race;
+            let info = races.race_for(id, race)?;
+            Some((p.empire.field_80, crate::migration::people_of(&info)))
+        })
+        .collect();
+    let people_in = |species: u8, race: u8| {
+        let found = peoples.iter().find(|(k, _)| *k == [species, race]);
+        found.map(|&(_, p)| p)
+    };
     for (star, s) in g.stars.iter().enumerate() {
         let Some(Some(system)) = galaxy.systems.get_mut(star) else {
             continue;
@@ -818,7 +833,20 @@ pub fn empires(
                     region.population = fixed(gr.field_10);
                     region.people = Some(people);
                 } else if planet.owner.is_some() && out.of_slot(gr.field_08) == planet.owner {
+                    let own = planet
+                        .owner
+                        .and_then(|o| out.empires.get(o.0 as usize).map(|e| (o, e.race)))
+                        .and_then(|(o, race)| races.race_for(o, race))
+                        .map(|i| crate::migration::people_of(&i));
                     region.population = fixed(gr.field_10);
+                    region.people =
+                        people_in(people.species, people.race).filter(|&p| Some(p) != own);
+                } else if planet.owner.is_none() && gr.field_10 > 0 {
+                    // Left behind on a planet nobody owns.
+                    region.people = people_in(people.species, people.race);
+                    if region.people.is_some() {
+                        region.population = fixed(gr.field_10);
+                    }
                 }
             }
             if planet.owner.is_none() {
