@@ -677,8 +677,8 @@ pub fn missile(
         };
         mul(&mut h.base.value, base.value);
         mul(&mut h.values[0], *value);
-        for i in 0..13 {
-            mul(&mut h.values[i + 1], values[i]);
+        for (dst, src) in h.values[1..14].iter_mut().zip(&values[..13]) {
+            mul(dst, *src);
         }
         h.tags.push(base.application);
     }
@@ -726,8 +726,8 @@ pub fn fighter(
         };
         mul(&mut w.base.value, base.value);
         mul(&mut w.values[0], *value);
-        for i in 0..13 {
-            mul(&mut w.values[i + 1], values[i]);
+        for (dst, src) in w.values[1..14].iter_mut().zip(&values[..13]) {
+            mul(dst, *src);
         }
         w.tags.push(base.application);
     }
@@ -866,8 +866,8 @@ pub fn arm(
             return None;
         };
         mul(&mut w.standard.amount, *value);
-        for i in 0..10 {
-            mul(&mut w.values[i], values[i]);
+        for (dst, src) in w.values[..10].iter_mut().zip(&values[..10]) {
+            mul(dst, *src);
         }
         w.mode = (Fixed::from_int(i64::from(w.mode)) * fx(values[11])).trunc() as u8;
         mul(&mut w.value2, values[12]);
