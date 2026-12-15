@@ -252,7 +252,7 @@ fn foreign_office(state: &GameState, empire: EmpireId, rng: &mut GameRng, out: &
         let sent = crate::foreign_ai::choose(&view, &me, other, rng);
         let kind = sent.as_ref().map(|c| c.kind);
         if let Some(c) = sent {
-            let apps = |list: &[crate::exchange::Item]| list.iter().map(|i| i.app).collect();
+            let goods = |list: &[crate::exchange::Item]| list.iter().map(|i| i.goods).collect();
             let [gives, asks] = &c.items;
             out.push(if gives.is_empty() && asks.is_empty() {
                 Command::SendMessage {
@@ -266,8 +266,8 @@ fn foreign_office(state: &GameState, empire: EmpireId, rng: &mut GameRng, out: &
                     to,
                     kind: c.kind,
                     emphasis: c.emphasis,
-                    gives: apps(gives),
-                    asks: apps(asks),
+                    gives: goods(gives),
+                    asks: goods(asks),
                 }
             });
         }

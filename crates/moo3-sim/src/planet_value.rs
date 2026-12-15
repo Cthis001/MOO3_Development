@@ -167,6 +167,151 @@ pub fn planet_value(state: &GameState, star: usize, planet: &Planet) -> PlanetVa
     Valuer::new(state).value(star, planet)
 }
 
+/// What a planet is worth to any empire, as goods in a message (planet
+/// slot 282, `0x6a7a70`):
+///
+/// * each region's worth to it ([`region_worth`]);
+/// * the `Cost` of the planet's own buildings, times its owner's Heavy
+///   Foot of Government;
+/// * 3 times its gross product and 10 times the research and industry it
+///   makes, times 1.5 with a planet of the empire's in the same system,
+///   1.25 with one a star lane away, and a tenth less for each lane past
+///   the second, a tenth at least.
+pub fn worth_to(state: &GameState, star: usize, planet: &Planet, empire: EmpireId) -> Fixed {
+    let (Some(rules), Some(e)) = (state.races.as_deref(), state.empire(empire)) else {
+        return Fixed::ZERO;
+    };
+    let owner = planet.owner.and_then(|o| state.empire(o));
+    let living = owner.and_then(|o| rules.race_for(o.id, o.race));
+    let living = living.map(|i| crate::migration::people_of(&i));
+    let mut sum = region_worth(rules, e, planet, living);
+    let cost = crate::planet_buildings::costs(&rules.research, &planet.buildings);
+    sum += cost * owner.map_or(Fixed::ONE, |o| o.heavy_foot);
+    let l = &planet.economy;
+    let makes =
+        Fixed::from_int(3 * l.gross_product) + (l.research + l.industry) * Fixed::from_int(10);
+    sum + makes * nearness(lanes_to(state, star, empire))
+}
+
+/// What the regions are worth to `e` (region slot 88, `0x6bd690`). A
+/// region of another species counts the squares of its population limit,
+/// of 300 times its growth rate less 2, of the food a full farm gives
+/// plus 1 and of the minerals a full mine gives, for its own people under
+/// the empire's technologies, times their gravity efficiency; and its
+/// people. A region of the empire's own species should count more, but
+/// counts only its people times 1.7, or 1.2 of another race: the original
+/// puts that in place of the rest. An empty region goes as the empire's
+/// own, so it counts nothing. `owner` is the planet's owner's own people.
+fn region_worth(
+    rules: &crate::homeworld::RaceRules,
+    e: &crate::empire::Empire,
+    planet: &Planet,
+    owner: Option<crate::system::People>,
+) -> Fixed {
+    use crate::modifiers::{fixed_from_f64, Modifiers, Tag};
+    let Some(info) = rules.race_for(e.id, e.race) else {
+        return Fixed::ZERO;
+    };
+    let me = crate::migration::people_of(&info);
+    let mut effects = e.effects();
+    effects.extend(crate::specials::planet_effects(planet));
+    // Each foreign people's figures for every region, once asked for.
+    let mut seen: Vec<(crate::system::People, Vec<Fixed>)> = Vec::new();
+    let mut sum = Fixed::ZERO;
+    for (i, r) in planet.body.regions.iter().enumerate() {
+        if r.population <= Fixed::ZERO {
+            continue;
+        }
+        let who = r.others().or(owner).unwrap_or(me);
+        if who.species == me.species {
+            let more = if who.race == me.race { 1.7 } else { 1.2 };
+            sum += r.population * fixed_from_f64(more);
+            continue;
+        }
+        sum += r.population;
+        if !seen.iter().any(|s| s.0 == who) {
+            let Some(people) = rules.people(who) else {
+                continue;
+            };
+            let mods: Modifiers = people.modifiers(&effects);
+            let grow = Tag::new("mPopGrow");
+            let (mult, add) = (mods.mul(grow), mods.add(grow));
+            let (regions, gravity) =
+                crate::homeworld::colony_regions(rules, &people, &mods, planet);
+            let figures = regions.iter().map(|c| {
+                let rate = rules.population.growth_rate.get(c.fertility);
+                let rate = rate.copied().unwrap_or(Fixed::ZERO) * mult + add;
+                let growth = rate * Fixed::from_int(300) - Fixed::from_int(2);
+                let food = c.food + Fixed::ONE;
+                let mut food = food * food;
+                let mut minerals = c.minerals * c.minerals;
+                match who.species {
+                    2 => minerals += minerals,
+                    3 => {
+                        food = food.div_int(2);
+                        minerals += minerals.div_int(2);
+                    }
+                    _ => {}
+                }
+                (c.limit * c.limit + growth * growth + food + minerals) * gravity
+            });
+            seen.push((who, figures.collect()));
+        }
+        if let Some((_, figures)) = seen.iter().find(|s| s.0 == who) {
+            sum += figures.get(i).copied().unwrap_or(Fixed::ZERO);
+        }
+    }
+    sum
+}
+
+/// How many star lanes it is from a star to the nearest with a planet of
+/// the empire's (`0x6a7dd0`), 255 when there is no way.
+fn lanes_to(state: &GameState, star: usize, empire: EmpireId) -> i64 {
+    let systems = &state.galaxy.systems;
+    let mut steps: Vec<Option<i64>> = vec![None; systems.len()];
+    let mut queue = std::collections::VecDeque::from([star]);
+    if let Some(s) = steps.get_mut(star) {
+        *s = Some(0);
+    }
+    while let Some(at) = queue.pop_front() {
+        let d = steps.get(at).copied().flatten().unwrap_or(0);
+        let system = systems.get(at).and_then(Option::as_ref);
+        if system.is_some_and(|s| s.planets.iter().any(|p| p.owner == Some(empire))) {
+            return d;
+        }
+        for l in &state.galaxy.lanes {
+            let (a, b) = (l.from.0 as usize, l.to.0 as usize);
+            let to = match at {
+                _ if a == at => b,
+                _ if b == at => a,
+                _ => continue,
+            };
+            if let Some(s @ None) = steps.get_mut(to) {
+                *s = Some(d + 1);
+                queue.push_back(to);
+            }
+        }
+    }
+    255
+}
+
+/// The share of what a planet makes that counts, by the lanes to it.
+fn nearness(lanes: i64) -> Fixed {
+    let tenth = crate::modifiers::fixed_from_f64(0.1);
+    match lanes {
+        0 => crate::modifiers::fixed_from_f64(1.5),
+        1 => crate::modifiers::fixed_from_f64(1.25),
+        n => {
+            let left = Fixed::ONE - tenth * Fixed::from_int(n - 2);
+            if left > Fixed::ZERO {
+                left
+            } else {
+                tenth
+            }
+        }
+    }
+}
+
 /// Works out planets' values in one state, keeping what every planet of
 /// an owner shares: the orbital ships at each star (counted in one pass
 /// over the ships), and each empire's effects and largest hull.
@@ -293,6 +438,17 @@ mod tests {
         assert_eq!(people_score(f(85), f(100)), 0);
         assert_eq!(people_score(f(100), f(100)), 70);
         assert_eq!(people_score(f(150), f(100)), 70);
+    }
+
+    #[test]
+    fn what_a_planet_makes_counts_less_the_farther_it_is() {
+        let tenths = |n| crate::modifiers::fixed_from_f64(f64::from(n) / 10.0);
+        assert_eq!(nearness(0), tenths(15));
+        assert_eq!(nearness(1), crate::modifiers::fixed_from_f64(1.25));
+        assert_eq!(nearness(2), Fixed::ONE);
+        assert!((nearness(7) - tenths(5)).raw().abs() < 10);
+        assert_eq!(nearness(13), tenths(1));
+        assert_eq!(nearness(255), tenths(1));
     }
 
     #[test]

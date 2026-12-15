@@ -16,6 +16,7 @@ use std::fmt;
 use moo3_core::{EmpireId, ShipId, StarId, TaskForceId};
 
 use crate::empire::Controller;
+use crate::exchange::Goods;
 
 /// Who issued a command buffer.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -153,16 +154,15 @@ pub enum Command {
         emphasis: u8,
         justified: bool,
     },
-    /// Offer another empire technologies, ask it for some, or both: a
-    /// `Gift` (31), a `Demand` (32) or an `Exhange Items` (33), at most
-    /// three from each (order 90). They are numbered as the rules list
-    /// them.
+    /// Offer another empire technologies and planets, ask it for some, or
+    /// both: a `Gift` (31), a `Demand` (32) or an `Exhange Items` (33), at
+    /// most three from each (order 90).
     SendOffer {
         to: EmpireId,
         kind: u8,
         emphasis: u8,
-        gives: Vec<u16>,
-        asks: Vec<u16>,
+        gives: Vec<Goods>,
+        asks: Vec<Goods>,
     },
     /// Answer message `index` of those the issuer read last turn from
     /// empire `to` (order 88): `status` 0 refuse, 1 no answer, 2 stall
@@ -883,8 +883,18 @@ impl CommandBuffer {
                     w.push(*emphasis);
                     for list in [gives, asks] {
                         w.push(list.len().min(255) as u8);
-                        for app in list.iter().take(255) {
-                            w.extend(app.to_le_bytes());
+                        for goods in list.iter().take(255) {
+                            match goods {
+                                Goods::Tech(app) => {
+                                    w.push(0);
+                                    w.extend(app.to_le_bytes());
+                                }
+                                Goods::Planet { star, orbit } => {
+                                    w.push(1);
+                                    w.extend(star.0.to_le_bytes());
+                                    w.push(*orbit);
+                                }
+                            }
                         }
                     }
                 }
@@ -1122,7 +1132,14 @@ impl CommandBuffer {
                     let mut lists = [Vec::new(), Vec::new()];
                     for list in &mut lists {
                         for _ in 0..r.u8()? {
-                            list.push(r.u16()?);
+                            list.push(match r.u8()? {
+                                0 => Goods::Tech(r.u16()?),
+                                1 => Goods::Planet {
+                                    star: StarId(r.u32()?),
+                                    orbit: r.u8()?,
+                                },
+                                other => return Err(r.err(format!("no goods {other}"))),
+                            });
                         }
                     }
                     let [gives, asks] = lists;
@@ -1614,8 +1631,11 @@ mod tests {
             to: EmpireId(4),
             kind: 33,
             emphasis: 2,
-            gives: vec![7, 300],
-            asks: vec![12],
+            gives: vec![Goods::Tech(7), Goods::Tech(300)],
+            asks: vec![Goods::Planet {
+                star: StarId(12),
+                orbit: 3,
+            }],
         })
         .push(Command::SettleInSystem {
             ship: ShipId(13),

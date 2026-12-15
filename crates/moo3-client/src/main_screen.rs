@@ -1535,7 +1535,7 @@ pub enum DiplomacyView {
     Incoming,
     /// The messages the player can send it.
     Compose,
-    /// The technologies the player can give it or ask it for.
+    /// The planets and technologies the player can give it or ask it for.
     Offer,
 }
 
@@ -1575,7 +1575,7 @@ const STATE: u8 = 3;
 /// their stance and how many of their messages wait), the messages `them`
 /// sent (a click accepts one, a right click refuses it, order 88), or the
 /// messages the player can send `them` (a click sends one, order 90),
-/// or the technologies it could be given or asked for.
+/// or the planets and technologies it could be given or asked for.
 pub fn diplomacy_content(
     state: &GameState,
     names: &Names,
@@ -1606,8 +1606,18 @@ pub fn diplomacy_content(
             names.techs.get(&a.id).unwrap_or(&a.id).clone()
         })
     };
+    use moo3_sim::exchange::Goods;
+    let goods_name = |goods: Goods| match goods {
+        Goods::Tech(app) => tech_name(app),
+        Goods::Planet { star, orbit } => {
+            let star = star.0 as usize;
+            let system = state.galaxy.systems.get(star).and_then(Option::as_ref);
+            let at = system.and_then(|s| s.planets.iter().position(|p| p.orbit == orbit));
+            at.map_or_else(String::new, |i| planet_name(state, star, i))
+        }
+    };
     let listed = |items: &[moo3_sim::exchange::Item]| {
-        let all: Vec<String> = items.iter().map(|i| tech_name(i.app)).collect();
+        let all: Vec<String> = items.iter().map(|i| goods_name(i.goods)).collect();
         all.join(", ")
     };
     let table = match (view, them) {
@@ -1684,15 +1694,32 @@ pub fn diplomacy_content(
         }
         (DiplomacyView::Offer, Some(t)) => {
             let mut table = Table::new(DIPLOMACY_LIST, &[0, 600], &["OFFER", ""]);
-            // One technology at a time, given or asked for.
+            // One planet or technology at a time, given or asked for.
             use moo3_sim::diplomacy::{DEMAND, GIFT};
             for (word, kind, giver, taker) in [("Give", GIFT, me, t), ("Demand", DEMAND, t, me)] {
-                for (item, _) in moo3_sim::exchange::technologies(state, giver, taker, me, None) {
-                    let app = vec![item.app];
+                let planets = moo3_sim::exchange::planets(state, giver, taker, me);
+                // Of the other empire's planets, those the player has seen.
+                let seen = |goods: Goods| match goods {
+                    Goods::Tech(_) => true,
+                    Goods::Planet { star, orbit } => {
+                        let systems = &state.galaxy.systems;
+                        let system = systems.get(star.0 as usize).and_then(Option::as_ref);
+                        system.is_some_and(|s| {
+                            s.planets.iter().any(|p| {
+                                p.orbit == orbit
+                                    && moo3_sim::fog::scan(p, me) >= moo3_sim::fog::Scan::Surface
+                            })
+                        })
+                    }
+                };
+                let techs = moo3_sim::exchange::technologies(state, giver, taker, me, None);
+                let techs = techs.into_iter().map(|e| e.0);
+                for item in planets.into_iter().filter(|i| seen(i.goods)).chain(techs) {
+                    let goods = vec![item.goods];
                     let (gives, asks) = if kind == GIFT {
-                        (app, Vec::new())
+                        (goods, Vec::new())
                     } else {
-                        (Vec::new(), app)
+                        (Vec::new(), goods)
                     };
                     let send = Command::SendOffer {
                         to: t,
@@ -1703,7 +1730,7 @@ pub fn diplomacy_content(
                     };
                     let sent = queued.contains(&send);
                     table.rows.push(vec![
-                        format!("{word} {}", tech_name(item.app)),
+                        format!("{word} {}", goods_name(item.goods)),
                         if sent { "Sent".into() } else { String::new() },
                     ]);
                     table.clicks.push((send.clone(), send));
@@ -3920,9 +3947,10 @@ mod tests {
                 .iter()
                 .map(|c| c.0.clone())
                 .find_map(|c| match c {
-                    Command::SendOffer { ref gives, .. } if !gives.is_empty() => {
-                        Some((usize::from(gives[0]), c))
-                    }
+                    Command::SendOffer { ref gives, .. } => match gives.first() {
+                        Some(&moo3_sim::exchange::Goods::Tech(app)) => Some((usize::from(app), c)),
+                        _ => None,
+                    },
                     _ => None,
                 })
         };

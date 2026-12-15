@@ -18,7 +18,8 @@ use crate::state::GameState;
 /// Why a planet left its owner (`0x6a2c40`'s first argument, also kept as
 /// the empire's `+0x88` when it was the capital).
 pub mod reason {
-    /// Taken in ground combat (the old owner records a war loss).
+    /// Taken in ground combat (the old owner records a war loss), or
+    /// handed over.
     pub const CONQUERED: u8 = 0;
     /// Every region with people revolted.
     pub const REVOLT: u8 = 1;
@@ -98,6 +99,19 @@ impl GameState {
                 self.capital_taken(owner, h);
             }
         }
+        self.leave(star, orbit, owner, why);
+        let to = match heir {
+            Some(h) => Some(h),
+            None => self.found_empire(owner, star, orbit),
+        };
+        if let Some(to) = to {
+            self.take(star, orbit, to);
+        }
+        to
+    }
+
+    /// The planet leaves `owner` (`0x6a2c40`).
+    fn leave(&mut self, star: StarId, orbit: u8, owner: EmpireId, why: u8) {
         let own = self.own_people(owner);
         if let Some(p) = self.planet_mut(star, orbit) {
             p.owner = None;
@@ -112,25 +126,43 @@ impl GameState {
                 e.capital = None;
             }
         }
-        let to = match heir {
-            Some(h) => Some(h),
-            None => self.found_empire(owner, star, orbit),
-        };
-        if let Some(to) = to {
-            let own = self.own_people(to);
-            if let Some(p) = self.planet_mut(star, orbit) {
-                p.owner = Some(to);
-                crate::migration::rename(&mut p.body.regions, None, own);
-                // A new owner sees its planet in full and explores the
-                // system.
-                for e in crate::fog::raise(p, to, crate::fog::Scan::Full, star) {
-                    self.fog.found.push((to, e));
-                }
+    }
+
+    /// `to` takes a planet nobody owns: it sees it in full and explores
+    /// the system (empire slot 90, planet slot 169).
+    fn take(&mut self, star: StarId, orbit: u8, to: EmpireId) {
+        let own = self.own_people(to);
+        if let Some(p) = self.planet_mut(star, orbit) {
+            p.owner = Some(to);
+            crate::migration::rename(&mut p.body.regions, None, own);
+            for e in crate::fog::raise(p, to, crate::fog::Scan::Full, star) {
+                self.fog.found.push((to, e));
             }
-            self.fog.explore(&mut self.galaxy, to, star);
-            self.pay_discoveries();
         }
-        to
+        self.fog.explore(&mut self.galaxy, to, star);
+        self.pay_discoveries();
+    }
+
+    /// `from` hands a planet to `to` (planet slot 139, `0x69d840`), as a
+    /// gift or in an exchange. Nothing happens when it no longer owns it.
+    /// Forced labourers there are let go. (The original also asks that
+    /// every region be one of the two empires'; in the port an owned
+    /// planet's regions are all its owner's.)
+    pub fn hand_over(&mut self, star: StarId, orbit: u8, from: EmpireId, to: EmpireId) -> bool {
+        let alive = self.empire(to).is_some_and(|e| e.alive);
+        let owner = self.planet_mut(star, orbit).and_then(|p| p.owner);
+        if from == to || !alive || owner != Some(from) {
+            return false;
+        }
+        self.leave(star, orbit, from, reason::CONQUERED);
+        if let Some(p) = self.planet_mut(star, orbit) {
+            p.labourers.clear();
+            for r in &mut p.body.regions {
+                r.labourers = Default::default();
+            }
+        }
+        self.take(star, orbit, to);
+        true
     }
 
     /// A computer empire founded by the planet at `star`, `orbit` leaving

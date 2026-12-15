@@ -605,7 +605,13 @@ impl StableHash for Message {
             for list in &self.items {
                 h.u64(list.len() as u64);
                 for i in list {
-                    h.u32(u32::from(i.app));
+                    match i.goods {
+                        crate::exchange::Goods::Tech(app) => h.u32(u32::from(app)),
+                        crate::exchange::Goods::Planet { star, orbit } => {
+                            h.u32(1 << 31 | u32::from(orbit));
+                            h.u32(star.0);
+                        }
+                    }
                     h.i64(i64::from(i.worth[0]));
                     h.i64(i64::from(i.worth[1]));
                 }
@@ -2451,7 +2457,10 @@ mod tests {
     #[test]
     fn gifts_warm_the_receiver_and_items_move_when_settled() {
         let r = rules();
-        let item = |app, worth| crate::exchange::Item { app, worth };
+        let item = |app, worth| crate::exchange::Item {
+            goods: crate::exchange::Goods::Tech(app),
+            worth,
+        };
         let (a, mut b) = (party(0, 0, 0), party(1, 0, 0));
         b.gross_product = 1000;
         let parties = [a.clone(), b.clone()];

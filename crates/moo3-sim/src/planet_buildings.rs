@@ -62,9 +62,18 @@ pub fn with_buildings(rules: &ResearchRules, modifiers: &Modifiers, ids: &[Tag])
 /// The jobs the buildings in `ids` bring: their `Employee=` values added up
 /// (`0x4181f0` adds the `=` entries of a tag).
 pub fn jobs(rules: &ResearchRules, ids: &[Tag]) -> Fixed {
+    total(rules, ids, EMPLOYEE)
+}
+
+/// What the buildings in `ids` cost: their `Cost=` values added up.
+pub fn costs(rules: &ResearchRules, ids: &[Tag]) -> Fixed {
+    total(rules, ids, Tag::new("Cost"))
+}
+
+fn total(rules: &ResearchRules, ids: &[Tag], tag: Tag) -> Fixed {
     ids.iter()
         .flat_map(|&id| values(rules, id))
-        .filter(|e| e.tag == EMPLOYEE && e.op == Combine::Set)
+        .filter(|e| e.tag == tag && e.op == Combine::Set)
         .fold(Fixed::ZERO, |a, e| a + e.value)
 }
 
