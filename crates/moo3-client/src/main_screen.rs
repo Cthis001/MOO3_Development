@@ -430,6 +430,51 @@ pub fn settle_order(
     })
 }
 
+/// Whether the planet is `viewer`'s migration target, or will be by a
+/// queued order.
+fn migration_target(
+    planet: &moo3_sim::system::Planet,
+    star: usize,
+    viewer: EmpireId,
+    queued: &[Command],
+) -> bool {
+    let ordered = queued.iter().rev().find_map(|c| match c {
+        Command::SetMigrationTarget { star: s, orbit, on }
+            if s.0 as usize == star && *orbit == planet.orbit =>
+        {
+            Some(*on)
+        }
+        _ => None,
+    });
+    ordered.unwrap_or(viewer.0 < 32 && planet.migration_targets & (1 << viewer.0) != 0)
+}
+
+/// The order a right click on line `row` of the system panel's list
+/// gives: make `viewer`'s own planet there a migration target, or stop
+/// (order 36). The original has a Set Migration button for it, made at
+/// run time (`SetMigrB`, `0x58ad41`), which like this does nothing,
+/// either way, on a planet three quarters full.
+pub fn migration_order(
+    state: &GameState,
+    star: usize,
+    row: usize,
+    viewer: EmpireId,
+    queued: &[Command],
+) -> Option<Command> {
+    let p = state.galaxy.systems.get(star)?.as_ref()?.planets.get(row)?;
+    let star_id = moo3_core::StarId(star as u32);
+    state
+        .may_target(star_id, p.orbit, viewer)
+        .then(|| Command::SetMigrationTarget {
+            star: star_id,
+            orbit: p.orbit,
+            on: !migration_target(p, star, viewer, queued),
+        })
+}
+
+/// What marks a planet's line as a migration target.
+const TARGET_MARK: &str = " <";
+
 pub fn system_content(
     state: &GameState,
     star: usize,
@@ -461,7 +506,11 @@ pub fn system_content(
                     owner = "Settling".into();
                 }
             }
-            list.rows.push(vec![roman(i as u32 + 1), owner]);
+            let mut name = roman(i as u32 + 1);
+            if viewer.is_some_and(|v| p.owner == Some(v) && migration_target(p, star, v, queued)) {
+                name.push_str(TARGET_MARK);
+            }
+            list.rows.push(vec![name, owner]);
         }
     }
     if let Some(v) = viewer {
@@ -3096,6 +3145,40 @@ mod tests {
         }]);
         assert!(r.rejected.is_empty(), "{:?}", r.rejected);
         assert!(state.empires[1].designs.len() > before);
+    }
+
+    #[test]
+    fn a_right_click_on_the_system_panel_sets_a_migration_target() {
+        let Some(mut state) = crate::orders::tests::real_game() else {
+            eprintln!("skipped: set MOO3_INSTALL_DIR to a Master of Orion 3 install to run");
+            return;
+        };
+        let me = EmpireId(1);
+        let home = state.empires[1].home.unwrap().0 as usize;
+        let planets = &state.galaxy.systems[home].as_ref().unwrap().planets;
+        let row = planets.iter().position(|p| p.owner == Some(me)).unwrap();
+        let free = planets.iter().position(|p| p.owner.is_none()).unwrap();
+        assert_eq!(migration_order(&state, home, free, me, &[]), None);
+        assert_eq!(migration_order(&state, home, row, EmpireId(2), &[]), None);
+        let on = migration_order(&state, home, row, me, &[]).unwrap();
+        assert!(matches!(on, Command::SetMigrationTarget { on: true, .. }));
+        let shown = |s: &GameState, queued: &[Command]| {
+            let content = system_content(s, home, Some(me), queued);
+            content.tables[0].rows[row][0].ends_with(TARGET_MARK)
+        };
+        assert!(!shown(&state, &[]));
+        assert!(shown(&state, std::slice::from_ref(&on)));
+        // A second click takes it back.
+        let off = migration_order(&state, home, row, me, std::slice::from_ref(&on)).unwrap();
+        assert!(matches!(off, Command::SetMigrationTarget { on: false, .. }));
+        assert!(!shown(&state, &[on.clone(), off]));
+        let r = state.advance(&[moo3_sim::CommandBuffer {
+            issuer: moo3_sim::Issuer::Empire(me),
+            turn: state.turn,
+            commands: vec![on],
+        }]);
+        assert!(r.rejected.is_empty(), "{:?}", r.rejected);
+        assert!(shown(&state, &[]));
     }
 
     #[test]

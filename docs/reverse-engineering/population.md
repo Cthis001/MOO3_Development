@@ -259,6 +259,5 @@ and a new colony's growth turns up in a neighbouring empty region.
   and unrest state's entries on the region's list for `MaxPop`,
   `mPopGrow` and `StrvRate` (whether any shipped row carries those tags
   there was not checked).
-- Migration is ported ([`migration.md`](migration.md)). The command that
-  makes a planet a migration target and the computer's choice of targets
-  are not, so only games brought in from original saves have targets.
+- Migration and its target planets are ported
+  ([`migration.md`](migration.md)).

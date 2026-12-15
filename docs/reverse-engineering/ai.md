@@ -1594,10 +1594,10 @@ AI code (`0x61b000` to `0x660000`), with 2 a person and 3 a computer:
 | `0x6297a0` | the military's build step: for a person only colonies with planet slot `0x3c4` set and `0x478` (the ship queue's `+0x18` byte, colony `+0x30`) clear |
 | `0x630d20` | a person's sector values count like the local player's |
 | `tAISectorAdmiral` slot 9, `0x659eb0`, `0x65b200` | a person's sector admirals give no orders unless the Colonization policy is on, and then only re-aim colony task forces |
-| `0x644c70` | the planet governor's scoring: an extra step for type 3 only |
+| `0x644c70` | the planet governor's scoring: an extra step for type 3 only, which sets and clears the planet's migration target mark ([`migration.md`](migration.md)) |
 | `0x64f240` | the planet-defence value: type 3 only |
 | `0x6585a0` | research sliders (orders 58, 57): a person's only on turn 1; the split (order 93) every turn |
-| `tAISystem` slot 18 (`0x65ca10`) | type 3: the system's planets are first marked (`0x240`, `0x234`); every planet's governor (`tAIPlanet` slot 18) then runs for either type |
+| `tAISystem` slot 18 (`0x65ca10`) | type 3: the planets in the system's list `+0x70` are first made migration targets (`0x240`, `0x234`; see [`migration.md`](migration.md)); every planet's governor (`tAIPlanet` slot 18) then runs for either type |
 
 So for a person, each turn, the planet governors fill every planet's
 improvement and planetary queues (planet `+0x178`, which gates scrapping

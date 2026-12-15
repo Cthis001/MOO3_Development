@@ -779,3 +779,79 @@ fn saved_colonies_grow_on_the_turn_they_land() {
         eprintln!("skipped the check: no two saves a turn apart with a colony landing alike");
     }
 }
+
+/// Computer empires choose their migration targets as the original's do:
+/// where the install has two saves of one game a turn apart, a turn
+/// played on the first leaves every computer-owned planet with the
+/// target marks the second has.
+#[test]
+fn saved_migration_targets_follow_the_governors() {
+    use std::sync::Arc;
+    let saves = saves();
+    if saves.is_empty() {
+        eprintln!("skipped: no .gam files in the install's SaveGameFiles");
+        return;
+    }
+    let install = moo3_data::install::Install::from_env().unwrap().unwrap();
+    let rules = install.rules().unwrap().game_rules().unwrap();
+    let designs = install.ship_designs().unwrap();
+    let config = moo3_sim::GalaxyConfig {
+        races: Some(moo3_sim::RaceRules::new(&rules, 2)),
+        fleet: Some(Arc::new(moo3_sim::FleetRules::new(&rules, &designs))),
+        ..Default::default()
+    };
+    let states: Vec<_> = saves
+        .iter()
+        .map(|path| {
+            let data = std::fs::read(path).unwrap();
+            let file = path.display().to_string();
+            let state = moo3_sim::GameState::from_original(&data, &file, &config).unwrap();
+            (path, file, state)
+        })
+        .collect();
+    let mut compared = 0;
+    for pair in states.windows(2) {
+        let (path, file, a) = &pair[0];
+        let (next, _, b) = &pair[1];
+        let later = a.empires.len() == b.empires.len()
+            && a.empires
+                .iter()
+                .zip(&b.empires)
+                .all(|(x, y)| y.government_turns == x.government_turns + 1);
+        if path.parent() != next.parent() || a.galaxy.stars != b.galaxy.stars || !later {
+            continue;
+        }
+        let mut played = a.clone();
+        played.advance(&[]);
+        for (si, (ours, theirs)) in played
+            .galaxy
+            .systems
+            .iter()
+            .zip(&b.galaxy.systems)
+            .enumerate()
+        {
+            let (Some(ours), Some(theirs)) = (ours, theirs) else {
+                continue;
+            };
+            for (o, t) in ours.planets.iter().zip(&theirs.planets) {
+                let computer = o
+                    .owner
+                    .and_then(|id| b.empire(id))
+                    .is_some_and(|e| e.controller == moo3_sim::Controller::Ai);
+                if computer && o.owner == t.owner {
+                    assert_eq!(
+                        o.migration_targets, t.migration_targets,
+                        "{file}: star {si} orbit {}",
+                        o.orbit
+                    );
+                    compared += 1;
+                }
+            }
+        }
+    }
+    if compared == 0 {
+        eprintln!("skipped the check: no two saves a turn apart");
+    } else {
+        eprintln!("{compared} planets' marks compared");
+    }
+}

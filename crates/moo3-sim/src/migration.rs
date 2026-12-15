@@ -841,9 +841,7 @@ pub(crate) fn crowding(
     }
     let regions = i64::try_from(planet.body.regions.len()).unwrap_or(0);
     let limit = first.map_or(Fixed::ZERO, |who| {
-        limits_of(who)
-            .iter()
-            .fold(Fixed::ZERO, |a, &l| a + l)
+        limits_of(who).iter().fold(Fixed::ZERO, |a, &l| a + l)
     });
     Crowding {
         fill: if regions > 0 {
@@ -858,8 +856,9 @@ pub(crate) fn crowding(
 /// Planet slot 144 (`0x693a30`) for a planet the asker owns: it may be
 /// made a migration target while it is under three quarters full on
 /// average. The planets screen's Set Migration asks this before it
-/// turns a mark on or off, and a computer player marks every planet of
-/// its own that passes (`tAISystem` slot 18, `0x65ca10`).
+/// turns a mark on or off. A computer player's systems ask it too,
+/// it seems only about planets nobody owns where the empire has a region
+/// (`tAISystem` slot 18, `0x65ca10`, over the system's list `+0x70`).
 ///
 /// (For a planet nobody owns the original passes an empire that holds a
 /// region there; the port has no such regions.)
@@ -1310,5 +1309,32 @@ mod tests {
         assert_eq!(cap("0.5", "1.5"), f("0.5"));
         assert_eq!(cap("0.01", "0.125"), f("0.125"));
         assert_eq!(cap("0.5", "3"), Fixed::ZERO);
+    }
+
+    #[test]
+    fn a_governor_turns_its_planets_mark_on_and_off() {
+        let say =
+            |on, pop: &str, jobs: &str| governor_target(on, f(pop), f(jobs), Fixed::from_int(8));
+        // Off: spare jobs, or under a quarter of the limit of 8.
+        assert_eq!(say(false, "3", "4"), Some(true));
+        assert_eq!(say(false, "1.5", "0"), Some(true));
+        assert_eq!(say(false, "2", "2"), None);
+        assert_eq!(say(false, "3", "2"), None);
+        // On: only a planet with neither stops.
+        assert_eq!(say(true, "3", "2"), Some(false));
+        assert_eq!(say(true, "3", "3"), None);
+        assert_eq!(say(true, "3", "4"), None);
+        assert_eq!(say(true, "2", "1"), None);
+    }
+
+    #[test]
+    fn three_quarters_full_is_the_line() {
+        let at = |fill: &str| Crowding {
+            fill: f(fill),
+            limit: Fixed::ONE,
+        };
+        assert!(may_target(&at("0.5")) && !outgrown(&at("0.5")));
+        assert!(!may_target(&at("0.75")) && !outgrown(&at("0.75")));
+        assert!(!may_target(&at("1")) && outgrown(&at("1")));
     }
 }

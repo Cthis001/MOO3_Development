@@ -1257,6 +1257,25 @@ impl GameState {
         growth
     }
 
+    /// Whether `empire` may make the planet at `orbit` of `star` a
+    /// migration target (planet slot 144, `0x693a30`), as the original's
+    /// Set Migration button asks before it orders anything: its own
+    /// planet, under three quarters full ([`crate::migration::may_target`]).
+    pub fn may_target(&self, star: moo3_core::StarId, orbit: u8, empire: EmpireId) -> bool {
+        let system = self.galaxy.systems.get(star.0 as usize);
+        let planet = system
+            .and_then(Option::as_ref)
+            .and_then(|s| s.planets.iter().find(|p| p.orbit == orbit))
+            .filter(|p| p.owner == Some(empire));
+        let (Some(rules), Some(p), Some(e)) = (&self.races, planet, self.empire(empire)) else {
+            return false;
+        };
+        rules.race_for(e.id, e.race).is_some_and(|info| {
+            let owner = (&info, &e.effects()[..]);
+            crate::migration::may_target(&crate::migration::crowding(rules, p, owner, false))
+        })
+    }
+
     /// The ownership check's word on migration targets (`0x69c8b0`): an
     /// owned planet that has filled up stops being one, for every empire
     /// ([`crate::migration::outgrown`]). A planet settled this turn

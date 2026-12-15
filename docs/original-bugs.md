@@ -53,6 +53,8 @@ finds another one.
 | 40 | **The first empire's people never move between stars.** The walk that counts the jumps from a star is skipped when the empire's slot number is 0, so every other star is out of reach for it. In the shipped game slot 0 is the New Orions. | Jump walk `0x6b85b0` | Ported as is (`jumps`) | [migration.md](reverse-engineering/migration.md), how far they travel |
 | 41 | **Migrants never reach star 0.** The same walk takes a lane's far end only when its star number is above 0. | Jump walk `0x6b85b0` | Ported as is | [migration.md](reverse-engineering/migration.md), how far they travel |
 | 42 | **Migration knows only the first 256 stars.** The jump table has 256 one-byte entries and the search for destinations runs over star numbers 0 to 255. A huge galaxy's later stars neither send migrants beyond their own system nor receive any. | Jump walk `0x6b85b0`, placement `0x6b76b0` | Ported as is | [migration.md](reverse-engineering/migration.md), how far they travel |
+| 43 | **Setting a migration target also runs another order's code.** The case for order 36 has no break, so it goes on into order 67's: if the planet is on the player's list of colony targets, its weight there is rewritten from the migration order's value. | Empire orders `0x674c30` | Not ported: the port has no such list | [migration.md](reverse-engineering/migration.md), migration targets |
+| 44 | **Other empires keep a dropped migration target on their lists.** A planet that fills up loses every empire's mark, but only its owner's list of targets is corrected. | Ownership check `0x69c8b0` | Not ported: the port counts the marks and has no second list | [migration.md](reverse-engineering/migration.md), migration targets |
 
 ## Fixed rather than kept
 

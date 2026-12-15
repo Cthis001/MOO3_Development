@@ -1090,23 +1090,21 @@ pub(crate) fn main_planet(system: &crate::system::StarSystem, empire: EmpireId) 
 /// What a computer player orders about one of its planets as a migration
 /// target, when that changes anything.
 ///
-/// Its system marks the planet while it is under three quarters full
-/// (`tAISystem` slot 18, `0x65ca10`); then the planet's governor has its
-/// say (`0x644c70`, for a planet with people), and its order replaces
-/// the system's (planet slot 141, `0x693850`, keeps one order a planet).
+/// The planet's governor decides it (`0x644c70`, for a planet with
+/// people). The original's system step (`tAISystem` slot 18, `0x65ca10`)
+/// also marks planets from a list of its own, taken to be the ones nobody
+/// owns where the empire holds a region (the saves rule out owned
+/// planets); the port has no such regions.
 fn migration_mark(
     crowd: &crate::migration::Crowding,
     on: bool,
     population: Fixed,
     jobs: Fixed,
 ) -> Option<bool> {
-    let mut want = crate::migration::may_target(crowd).then_some(true);
-    if population > Fixed::ZERO {
-        if let Some(w) = crate::migration::governor_target(on, population, jobs, crowd.limit) {
-            want = Some(w);
-        }
+    if population <= Fixed::ZERO {
+        return None;
     }
-    want.filter(|&w| w != on)
+    crate::migration::governor_target(on, population, jobs, crowd.limit)
 }
 
 /// What the seat values read (see `governor::SeatFacts`).
