@@ -487,6 +487,37 @@ pub fn build_money(
     assigned
 }
 
+/// What a planet's queues would spend at its own shares, or at `shares`
+/// where given (slot 189, `0x69a260`), from its figures as they stand.
+pub fn planned_building(
+    prices: &[Vec<Fixed>],
+    level: usize,
+    planet: &crate::system::Planet,
+    shares: Option<&[u16; CATEGORIES]>,
+) -> i64 {
+    let (b, l) = (&planet.budget, &planet.economy);
+    let parts = split(
+        to_split(b, l.gross_product),
+        shares.unwrap_or(&b.shares),
+        l.research.trunc(),
+    );
+    let queues = [
+        &planet.ship_queue,
+        &planet.planet_queue,
+        &planet.improvement_queue,
+    ];
+    build_money(
+        prices,
+        level,
+        l.industry.trunc(),
+        [parts[MILITARY], parts[PLANETARY], parts[IMPROVEMENTS]],
+        queues.map(|q| crate::shipyard::points_left(q)),
+        &b.pollution,
+    )
+    .iter()
+    .sum()
+}
+
 /// One turn of a planet's spending (slot 45): split the budget, buy
 /// research, and buy build points for the three build queues
 /// (military, planetary and improvements) from industry with their money

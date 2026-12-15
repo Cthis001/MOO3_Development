@@ -405,21 +405,17 @@ pub fn input(
         };
         spending += (0..=crate::spending::RESEARCH).map(amount).sum::<i64>();
         spending += p.budget.upkeep.iter().sum::<i64>();
-        let building = crate::spending::build_money(
+        let now = std::array::from_fn(|k| {
+            let share = shares.get(&(star.0, p.orbit, k));
+            share.copied().unwrap_or(p.budget.shares[k])
+        });
+        let building = crate::spending::planned_building(
             &rules.dea.overdrive_production,
             build_level,
-            l.industry.trunc(),
-            [
-                crate::spending::MILITARY,
-                crate::spending::PLANETARY,
-                crate::spending::IMPROVEMENTS,
-            ]
-            .map(amount),
-            [&p.ship_queue, &p.planet_queue, &p.improvement_queue]
-                .map(|q| crate::shipyard::points_left(q)),
-            &p.budget.pollution,
+            p,
+            Some(&now),
         );
-        spending += p.budget.pollution.cost(building.iter().sum());
+        spending += p.budget.pollution.cost(building);
         military += amount(crate::spending::MILITARY);
         // Empire slot 51: research capacity, and what the planet's
         // research money buys in the first tier.

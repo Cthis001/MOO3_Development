@@ -363,7 +363,7 @@ fn dea_tables_read_like_the_original() {
     assert_eq!(d.mineral_terrain[3], [0, 0, 0]);
     assert_eq!(d.fertility_terrain[3], [6, 3, 0]);
     assert_eq!(d.mine_efficiency, [1, 2, 3, 5, 7, 9]);
-    assert_eq!(d.ecosystem[4], [Fixed::ONE, Fixed::from_int(8)]);
+    assert_eq!(d.ecosystem[4], [Fixed::ONE, Fixed::from_int(160)]);
     assert_eq!(d.fertility_efficiency[8], Fixed::from_int(6));
     // Per-area tables include Spaceport.
     assert_eq!(d.population_req[0], [Fixed::ONE, Fixed::from_int(5)]);

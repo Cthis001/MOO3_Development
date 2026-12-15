@@ -87,11 +87,15 @@ pub fn people_score(pop: Fixed, cap: Fixed) -> u32 {
 /// The land score (`0x6a7030`): each region's fertility level for the
 /// planet's people (region slot 7, `0x6bc3c0`: the population tables'
 /// `FertilityLevel` for its ecosystem and the planet's climate class)
-/// gives its share of `300 / regions`, the sum truncated. The original
-/// then takes off up to 50 for pollution the planet cannot pay to clean
-/// up (planet slots `0x1f8` and `0x1f4`); the clean-up cost is not
-/// ported, so nothing is taken off.
-fn land_score(tables: &moo3_data::rules::PopulationTables, planet: &Planet, class: u8) -> u32 {
+/// gives its share of `300 / regions`. The sum loses up to 50 for what
+/// cleaning up the planet's pollution costs (`0x1f8`) beyond its money
+/// after upkeep (`0x1f4`), and is truncated.
+fn land_score(
+    tables: &moo3_data::rules::PopulationTables,
+    planet: &Planet,
+    class: u8,
+    building: i64,
+) -> u32 {
     let n = planet.body.regions.len();
     if n == 0 {
         return 0;
@@ -103,7 +107,21 @@ fn land_score(tables: &moo3_data::rules::PopulationTables, planet: &Planet, clas
         let level = usize::from(tables.fertility[d][class]);
         a + fertility_share(level) * each
     });
+    let over = unpaid_clean_up(&planet.budget, planet.economy.gross_product, building);
+    let total = total - Fixed::from_int(over);
     u32::try_from(total.trunc().clamp(0, 300)).unwrap_or(0)
+}
+
+/// What cleaning up after `building` AU of building costs beyond the
+/// money left after the first three categories' upkeep, 0 to 50.
+fn unpaid_clean_up(b: &crate::spending::Budget, gross_product: i64, building: i64) -> i64 {
+    let cost = b.pollution.cost(building);
+    if cost <= 0 {
+        return 0;
+    }
+    let upkeep: i64 = b.upkeep[1..=3].iter().sum();
+    let money = crate::spending::available(b, gross_product) - upkeep;
+    (cost - money.max(0)).clamp(0, 50)
 }
 
 /// The defence score (`0x6a76f0`), the sum of four parts, at most 150:
@@ -221,12 +239,22 @@ impl<'a> Valuer<'a> {
         } else {
             0
         };
+        // Empire-wide effects set the price level of its industry.
+        let level = info
+            .modifiers(effects)
+            .add(crate::modifiers::Tag::new("OverProd"));
+        let building = crate::spending::planned_building(
+            &races.dea.overdrive_production,
+            usize::try_from(level.round()).unwrap_or(0),
+            planet,
+            None,
+        );
         let units = units_of(planet, owner);
         let ships = self.orbitals.get(&(owner.0, star)).copied().unwrap_or(0);
         PlanetValue {
             areas: areas_score(planet),
             people,
-            land: land_score(tables, planet, class),
+            land: land_score(tables, planet, class, building),
             defence: defence_score(
                 units,
                 planet.body.regions.len(),
@@ -275,5 +303,21 @@ mod tests {
         assert_eq!(defence_score(9, 3, 1, 3, 4), 18 + 30 + 35);
         // Capped at 150.
         assert_eq!(defence_score(90, 3, 1, 30, 20), 150);
+    }
+
+    #[test]
+    fn pollution_it_cannot_pay_for_costs_land() {
+        let mut b = crate::spending::Budget {
+            income: 100,
+            upkeep: [9, 10, 10, 10, 9],
+            ..Default::default()
+        };
+        assert_eq!(unpaid_clean_up(&b, 1000, 0), 0);
+        // Upkeep leaves 70.
+        b.pollution.unpaid = 60;
+        assert_eq!(unpaid_clean_up(&b, 1000, 0), 0);
+        assert_eq!(unpaid_clean_up(&b, 1000, 30), 20);
+        b.pollution.unpaid = 900;
+        assert_eq!(unpaid_clean_up(&b, 1000, 0), 50);
     }
 }

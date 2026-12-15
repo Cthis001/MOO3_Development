@@ -1254,6 +1254,7 @@ fn governor_pick(
             balance: l.mineral_balance,
         },
         industry: l.industry.trunc(),
+        mess: planet.budget.pollution.mess,
         food_regions: sites.regions.iter().any(|r| r.food > Fixed::ZERO),
         mineral_regions: sites.regions.iter().any(|r| r.minerals > Fixed::ZERO),
         unrest: sites
