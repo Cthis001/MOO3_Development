@@ -213,7 +213,8 @@ fn planet(p: &gam::Planet) -> Planet {
         labourers: Vec::new(),
         buildings: Vec::new(),
         specials: p.specials.iter().filter_map(special).collect(),
-        migration_targets: p.field_160,
+        // Set once the empires are known ([`empires`]).
+        migration_targets: 0,
     }
 }
 
@@ -649,6 +650,13 @@ pub fn empires(
             continue;
         };
         for (planet, gp) in system.planets.iter_mut().zip(&s.planets) {
+            // The migration target marks (`+0x160`) are a bit for each of
+            // the save's empire slots; the port's are by its own ids.
+            planet.migration_targets = (0..32u8)
+                .filter(|slot| gp.field_160 & (1 << slot) != 0)
+                .filter_map(|slot| out.of_slot(slot))
+                .filter(|id| id.0 < 32)
+                .fold(0, |mask, id| mask | 1 << id.0);
             for (region, gr) in planet.body.regions.iter_mut().zip(&gp.regions) {
                 let people = crate::system::People {
                     species: gr.field_18[0],

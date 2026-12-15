@@ -20,7 +20,7 @@ pub fn orders(state: &GameState, empire: EmpireId) -> Vec<Command> {
     let mut rng = state.rng(crate::state::streams::AI, u64::from(empire.0));
     answer_messages(state, empire, &mut rng, &mut out);
     research(state, empire, true, &mut rng, &mut out);
-    planets(state, empire, &mut rng, &mut out);
+    planets(state, empire, true, &mut rng, &mut out);
     border_policies(state, empire, &mut rng, &mut out);
     redesign(state, empire, &mut out);
     out.extend(crate::military_ai::oppression(state, empire));
@@ -88,7 +88,7 @@ pub fn advisers(state: &GameState, empire: EmpireId) -> Vec<Command> {
     let mut out = Vec::new();
     let mut rng = state.rng(crate::state::streams::AI, u64::from(empire.0));
     research(state, empire, state.turn == 0, &mut rng, &mut out);
-    planets(state, empire, &mut rng, &mut out);
+    planets(state, empire, false, &mut rng, &mut out);
     out.extend(crate::finance_ai::orders(state, empire, false, &mut rng));
     let auto = state.empire(empire).is_some_and(|e| e.auto_colonize);
     if auto && may_settle(state, empire) {
@@ -839,7 +839,16 @@ fn settle(state: &GameState, empire: EmpireId, rng: &mut GameRng, out: &mut Vec<
 /// and turn, ordered into the improvement queue at the place it earns.
 /// Planets go by star, then orbit. The original draws from the game's
 /// stream; here the empire's AI stream.
-fn planets(state: &GameState, empire: EmpireId, rng: &mut GameRng, out: &mut Vec<Command>) {
+///
+/// A `computer` also chooses its migration targets here
+/// ([`migration_mark`]); a person sets their own.
+fn planets(
+    state: &GameState,
+    empire: EmpireId,
+    computer: bool,
+    rng: &mut GameRng,
+    out: &mut Vec<Command>,
+) {
     let Some(rules) = state.races.as_deref() else {
         return;
     };
@@ -909,6 +918,17 @@ fn planets(state: &GameState, empire: EmpireId, rng: &mut GameRng, out: &mut Vec
             let sites = crate::homeworld::area_sites(rules, &info, &mods, planet);
             let (population, jobs, _) =
                 crate::economy::planet_staffing(&rules.dea, &rules.research, planet);
+            if computer && rules.migration.is_some() {
+                let crowd = crate::migration::crowding(rules, planet, (&info, &effects), false);
+                let on = crate::migration::targeted(planet, empire);
+                if let Some(want) = migration_mark(&crowd, on, population, jobs) {
+                    out.push(Command::SetMigrationTarget {
+                        star,
+                        orbit: planet.orbit,
+                        on: want,
+                    });
+                }
+            }
             for queue in [Queue::Improvements, Queue::Planetary] {
                 let row = if queue == Queue::Planetary { 1 } else { 2 };
                 let pick = governor_pick(
@@ -1065,6 +1085,28 @@ pub(crate) fn main_planet(system: &crate::system::StarSystem, empire: EmpireId) 
         })
         .or_else(|| owned().next())
         .map(|p| p.orbit)
+}
+
+/// What a computer player orders about one of its planets as a migration
+/// target, when that changes anything.
+///
+/// Its system marks the planet while it is under three quarters full
+/// (`tAISystem` slot 18, `0x65ca10`); then the planet's governor has its
+/// say (`0x644c70`, for a planet with people), and its order replaces
+/// the system's (planet slot 141, `0x693850`, keeps one order a planet).
+fn migration_mark(
+    crowd: &crate::migration::Crowding,
+    on: bool,
+    population: Fixed,
+    jobs: Fixed,
+) -> Option<bool> {
+    let mut want = crate::migration::may_target(crowd).then_some(true);
+    if population > Fixed::ZERO {
+        if let Some(w) = crate::migration::governor_target(on, population, jobs, crowd.limit) {
+            want = Some(w);
+        }
+    }
+    want.filter(|&w| w != on)
 }
 
 /// What the seat values read (see `governor::SeatFacts`).

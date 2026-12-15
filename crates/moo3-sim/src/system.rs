@@ -177,6 +177,16 @@ pub struct Planet {
     pub migration_targets: u32,
 }
 
+impl Planet {
+    /// A planet nobody owned has a new owner (the ownership check,
+    /// `0x69c8b0`): every other empire's migration target mark on it is
+    /// dropped, and the owner's own stays.
+    pub fn keep_target_of(&mut self, owner: EmpireId) {
+        let own = if owner.0 < 32 { 1 << owner.0 } else { 0 };
+        self.migration_targets &= own;
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct StarSystem {
     pub star: StarInfo,
