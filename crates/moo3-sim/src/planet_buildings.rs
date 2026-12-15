@@ -576,15 +576,23 @@ pub fn collateral(
     let r = &mut planet.body.regions[region];
     for slot in (0..2).rev() {
         if areas_gone[slot] {
-            r.areas.0[slot] = None;
-            r.area_buildings[slot].clear();
-            if slot == 0 {
-                r.areas.0[0] = r.areas.0[1].take();
-                r.area_buildings[0] = std::mem::take(&mut r.area_buildings[1]);
-            }
+            drop_area(r, slot);
         }
     }
     destroyed
+}
+
+/// Remove an economy area with its buildings and labourers (region slot
+/// 65, `0x6c12c0`). When the first goes, the second takes its slot.
+pub(crate) fn drop_area(r: &mut Region, slot: usize) {
+    r.areas.0[slot] = None;
+    r.area_buildings[slot].clear();
+    r.labourers[slot].clear();
+    if slot == 0 {
+        r.areas.0[0] = r.areas.0[1].take();
+        r.area_buildings[0] = std::mem::take(&mut r.area_buildings[1]);
+        r.labourers[0] = std::mem::take(&mut r.labourers[1]);
+    }
 }
 
 #[cfg(test)]

@@ -1552,6 +1552,29 @@ pub(crate) struct EmpireIncome {
     /// Ground units finished this turn (`0x667110`), for the empire's
     /// pool.
     pub recruits: Vec<crate::ground::Trooper>,
+    /// Ships its planets scrapped ([`crate::scrapping`]), by index.
+    pub scrapped_ships: Vec<usize>,
+    /// Planets that scrapped something, by star and orbit, with the
+    /// spending category it was kept up from.
+    pub scrapped: Vec<(moo3_core::StarId, u8, usize)>,
+}
+
+/// The ability of the leader in a planet's job (kinds `0x7`, `0x15` and
+/// `0x17`, all of class 6): the planet's AI, which a person's planets
+/// have too, fills it with a plain leader on its first turn (`0x6524b0`).
+/// The port works it out from the empire as it is now and keeps none.
+fn planet_leader(
+    rules: &RaceRules,
+    info: &crate::homeworld::RaceInfo<'_>,
+    empire: &EmpireEconomy<'_>,
+) -> u8 {
+    let cx = crate::leaders::Context {
+        job: crate::leaders::JobKind::HallsOfPower,
+        species: usize::try_from(info.race.species).unwrap_or(0),
+        government: usize::from(empire.government),
+        oppression: usize::try_from(empire.oppression.clamp(0, 10)).unwrap_or(0),
+    };
+    crate::leaders::plain_leader(&rules.leaders, &cx).ability
 }
 
 /// A planet between its production and its industry, which waits for the
@@ -1642,11 +1665,11 @@ pub(crate) fn produce(
             planet.body.regions.len(),
         );
         let main = planet.budget.collects_for == Some(empire.id);
-        let ships = garrisons
+        let hulls = garrisons
             .get(&(star as u32, empire.id))
             .filter(|_| main)
-            .copied()
-            .unwrap_or(0);
+            .map_or(&[][..], |h| &h[..]);
+        let ships: i64 = hulls.iter().map(|h| h.upkeep.trunc()).sum();
         let upkeep = |planet: &mut Planet| {
             let clearing = crate::specials::elimination_cost(planet);
             let climate = terraform.estimate(&planet.body) + Fixed::from_int(clearing);
@@ -1667,6 +1690,26 @@ pub(crate) fn produce(
             clearing
         };
         let clearing = upkeep(planet);
+        // What the money cannot keep up may go (slot 322), before any is
+        // spent; this turn's upkeep stays as it was.
+        let gone = crate::scrapping::scrap(
+            &crate::scrapping::Costs {
+                rate: building_rate * mods.mul(crate::upkeep::MAINTENANCE),
+                base_cost: &rules.dea.base_cost,
+                research: &rules.research,
+                leader: i64::from(planet_leader(rules, &info, empire)),
+            },
+            planet,
+            &planet.budget.upkeep.clone(),
+            crate::spending::available(&planet.budget, planet.economy.gross_product),
+            hulls,
+            rng,
+        );
+        income[slot].scrapped_ships.extend(gone.ships);
+        for (category, _) in gone.categories.iter().enumerate().filter(|(_, &any)| any) {
+            let at = (moo3_core::StarId(star as u32), planet.orbit, category);
+            income[slot].scrapped.push(at);
+        }
         let bought = crate::spending::spend(
             &mut planet.budget,
             planet.economy.gross_product,

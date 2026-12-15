@@ -216,6 +216,12 @@ pub mod kind {
     /// The military scraps forces its maintenance budget cannot pay for
     /// (`0x632850`): no values.
     pub const MILITARY_MAINT_RESERVE_SCRAP: &str = "MilitaryMaintReserveScrap";
+    /// A planet scrapped improvements or defences it could not keep up
+    /// (`0x6aa1a0`): value 1 the planet. For planetary buildings the
+    /// original asks for `PlanetMaintScrap`, which the table does not
+    /// have (it has `SocialMaintScrap`), so nothing is told.
+    pub const ECON_MAINT_SCRAP: &str = "EconDevMaintScrap";
+    pub const SECURITY_MAINT_SCRAP: &str = "SecurityMaintScrap";
     /// A colony task force got away from a space battle and turned back
     /// (`0x639770`). The text shows no value.
     pub const COLONY_SHIP_BLOCKED: &str = "ColonyShipBlocked";
