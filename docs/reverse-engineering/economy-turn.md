@@ -406,9 +406,9 @@ orders (the same pass moves task forces; see
 capacity. Production and taxes come later, in aging.
 
 **Ported** in `crates/moo3-sim/src/spending.rs`: the planet's balance and
-income, the budget (slot 246; the fixed costs of slot 187 and the
-transfer of slot 184 are not ported, and are 0 for a new colony apart
-from pollution clean-up), the split, and the research purchase. The build
+income, the budget (slot 246, less the upkeep of slot 187, see "Planet
+upkeep" below; pollution clean-up and the transfer of slot 184 are not
+ported), the split, and the research purchase. The build
 queues and category 4 (terraforming, capped at what finishing costs; see
 [`terraforming.md`](terraforming.md)) spend too; the military and
 pollution clean-up spend nothing yet. The empire's research points are what its planets bought, at least
@@ -423,6 +423,46 @@ the constant at `0x92632c`.
 `OverDriveProd` and `OverDriveRsch` are the last two tables in
 `DEATables`: columns are tiers (`1to1` to `8to1`), rows are achievement
 levels (`Base`, then 1 to 4), read by `0x667d80` and `0x667e00`.
+
+## Planet upkeep (pass 171)
+
+Planet slot 321 (`0x6a9780`) works out what the planet pays to keep up
+what stands on it, as seven 16-bit counts at colony `+0x9e` to `+0xaa`,
+one for each spending category. It runs in the planet's turn, again in
+slot 45 after the split, and the saves hold figures that count what was
+finished that turn. The rates are `CostandValue`'s `Maint` column
+([`ai.md`](ai.md), "Maintenance"); buildings' is 0.05.
+
+| Category | What | Rounding |
+|---|---|---|
+| 1 military, 2 planetary, 3 improvements | the planet's own buildings, by kind (building slot 13: 0 is category 1, 1 is 2, 2 is 3): the sum of their `Cost` × rate | cut |
+| the same | each region's buildings (region slot 46, `0x6bfa10`) | rounded |
+| 3 | each economy area (area slot 19, `0x66a430`): its `BaseCost` × rate, and its buildings' `Cost` × rate | each rounded |
+| 3 | 8 for each robot on the planet or in its areas (`FLUbasevals` `Maintenance`); the shipped game makes none | |
+| 1 | the planet's orbital ships, and on the system's main planet the system ships: half their price × the rate for ships in service (`0x4626b0`) | each cut |
+| 1 to 3 | on the system's main planet, the system's own buildings | cut |
+| 4 | terraforming's money estimate (slot `0x1e4`, [`terraforming.md`](terraforming.md)) | cut |
+
+Each count is then multiplied by the planet's `+0x28` and its `mMaintAU`
+multipliers, and cut. `+0x28` is the owner's Heavy Foot of Government
+(empire slot 352, `0x6745a0`; saved, 1 for most sample empires, 0.97 to
+1.01 for the rest). The port takes it as 1.
+
+Slot 45 splits the money available less slot 187, the sum of categories 1
+to 4 and pollution clean-up. It then pays categories 1 to 3 as far as the
+money goes; what is left pays clean-up, then clearing specials, and
+category 4's part joins terraforming's money. When a category gets more
+than 10 less than its upkeep, slot `0x508` (`0x6aa2a0`) scraps things to
+make up for it (read only in part).
+
+**Ported** as `upkeep::planet_upkeep` and `fleet::garrison_upkeep`, with
+the import of the saved counts and of planets' orbitals. The port does not
+keep which planet an orbital is at, so the main planet pays for them.
+Not ported: the Heavy Foot, scrapping, robots, and system buildings apart
+from the planet's. Against the autosaves the port's counts match exactly on
+27 of the 44 planet turns that have any. The rest differ where the port
+finished another building that turn than the original did, by the Heavy
+Foot, and in category 4 of the one terraformed colony (not looked into).
 
 ## Building economy areas (pass 60)
 
@@ -442,9 +482,9 @@ farm (BioHarvest) to 8 spaceport; `0x667940` maps the `DEA...` tags to
 codes. The cost (`0x664a70`, type 2) is `BaseCost` (`0x667d50`, the
 table at `0x959920`, so `BaseCost[code - 1]`) plus the owner's `mBuildAU`
 additions, times its multipliers, each step at least 0, truncated; 0
-falls back to `BaseCost` rounded. The spaceport's column is never
-loaded (`0x959940` has no writer), so a spaceport costs 0. An area takes
-at least 2 turns. The queue fills the way the ship queue does
+falls back to `BaseCost` rounded. (Until pass 171 the port took the
+spaceport's cost as never loaded, and so 0; it is loaded, at `0x959940`.)
+An area takes at least 2 turns. The queue fills the way the ship queue does
 (`0x665470`).
 
 **Where it goes.** A finished type 2 item goes to AI planet slot 3
@@ -461,7 +501,8 @@ else two general slots less filled ones and, when asked, the region's
 pending requests). A spaceport also needs empire slot `0x360`
 (`0x676580`: the `SpcePort` modifier above 0, which the Space Port
 technology sets) and region people at least the spaceport's
-`PopulationReq` (`0x6696a0(8)`, never loaded, so 0). A farm also needs
+`Required` row of `PopulationReq` (`0x6696a0(8)`; 2 in the shipped
+file). A farm also needs
 region slot `0xd4` (`0x6c04e0`, farms reaching the planet's climate). The
 best score from `0x64fa40` above -10000 wins, the first on a tie.
 
@@ -720,7 +761,10 @@ AI's choices since pass 93).
   ([`ui-layouts.md`](ui-layouts.md), "Grants to planets"). Tax rates are
   answered in
   [`government-unrest-research.md`](government-unrest-research.md).
-- The rest of planet spending: buildings in queue 0, the military, pollution clean-up, debt interest. The three build queues are paid (military, planetary, improvements), and category 4 pays for terraforming ([`terraforming.md`](terraforming.md), pass 100).
+- The rest of planet spending: pollution clean-up, and scrapping what upkeep cannot pay for. The three build queues are paid (military, planetary, improvements), and category 4 pays for terraforming ([`terraforming.md`](terraforming.md), pass 100).
+- What spaceports make: the saves keep five figures for each, the second
+  and third their `BaseEfficiency` and `BaseCapacity` on the sample
+  capital; the port gives them no output.
 - The tag scopes passed to the modifier lookup (`0x667cb0`): planet,
   empire and race sources, and which areas pass "include inactive".
 

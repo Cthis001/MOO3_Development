@@ -270,7 +270,8 @@ impl GameState {
                 x.auto_colonize = true;
             }
         }
-        let mut fleets = crate::original::fleets(&players, &mut e, &rules.weapons).map_err(err)?;
+        let mut fleets =
+            crate::original::fleets(&players, &g, &mut e, &rules.weapons).map_err(err)?;
         fleets.combat_timer = config.combat_timer;
         for (empire, &slot) in e.empires.iter_mut().zip(&e.slots) {
             empire.tech = crate::original::research(&tech, slot, &races.research);
@@ -1092,6 +1093,9 @@ impl GameState {
                     effects: fx,
                 })
                 .collect();
+            let rates = self.fleet_rules.as_ref().map(|r| r.maintenance);
+            let rates = rates.unwrap_or([Fixed::ZERO; 10]);
+            let garrisons = crate::fleet::garrison_upkeep(&rates, &self.empires, &self.fleets);
             let mut rng = GameRng::stream(self.seed, &[self.turn_key(), streams::ECONOMY, 0]);
             let income = crate::homeworld::produce(
                 rules,
@@ -1099,6 +1103,10 @@ impl GameState {
                 &self.galaxy.lanes,
                 &economies,
                 &std::mem::take(&mut self.calmed),
+                (
+                    rates[moo3_data::rules::fleet::upkeep::BUILDINGS],
+                    &garrisons,
+                ),
                 &mut rng,
             );
             let mut research_rng =
@@ -2388,7 +2396,7 @@ impl GameState {
             available: crate::spending::available(&p.budget, p.economy.gross_product),
             income: p.budget.income,
             balance: p.budget.balance,
-            fixed: 0,
+            fixed: p.budget.upkeep.iter().sum(),
             value: values.value(star, p).total(),
         };
         let mut at: Vec<(moo3_core::StarId, u8)> = Vec::new();

@@ -592,7 +592,7 @@ pub(crate) mod tests {
     use super::*;
     use crate::projects::Requirement;
 
-    fn app(id: &str, level: u8, values: Vec<Entry>) -> AppRule {
+    pub(crate) fn app(id: &str, level: u8, values: Vec<Entry>) -> AppRule {
         AppRule {
             id: id.into(),
             keep: false,

@@ -393,15 +393,16 @@ pub fn input(
         let l = &p.economy;
         gross += l.gross_product;
         // `tAIPlanet` slot 12: each category's amount (budget x share /
-        // 1000, slot 253) plus fixed amounts and clean-up (none in the
+        // 1000, slot 253) plus fixed costs and clean-up (none in the
         // port).
-        let b = crate::spending::available(&p.budget, l.gross_product);
+        let b = crate::spending::to_split(&p.budget, l.gross_product);
         let amount = |k: usize| {
             let share = shares.get(&(star.0, p.orbit, k));
             let share = share.copied().unwrap_or(p.budget.shares[k]);
             (b * i64::from(share) / 1000).max(0)
         };
         spending += (0..=crate::spending::RESEARCH).map(amount).sum::<i64>();
+        spending += p.budget.upkeep.iter().sum::<i64>();
         military += amount(crate::spending::MILITARY);
         // Empire slot 51: research capacity, and what the planet's
         // research money buys in the first tier.

@@ -333,7 +333,7 @@ fn dea_tables_load() {
     assert_eq!(d.mine_efficiency, [1, 2, 3, 5, 8, 12]);
     assert_eq!(d.fertility_efficiency[8], f("12"));
     assert_eq!(d.base_capacity[2], [1, 20]);
-    assert_eq!(d.base_cost, [50, 50, 150, 150, 100, 100, 50]);
+    assert_eq!(d.base_cost, [50, 50, 150, 150, 100, 100, 50, 150]);
     assert_eq!(d.factory_conversion[0][0], f("4"));
     assert_eq!(d.base_value("Bio Food Value"), Some(f("20")));
     assert_eq!(d.base_values.len(), 24);

@@ -364,11 +364,11 @@ fn dea_tables_read_like_the_original() {
     assert_eq!(d.mine_efficiency, [1, 2, 3, 5, 7, 9]);
     assert_eq!(d.ecosystem[4], [Fixed::ONE, Fixed::from_int(8)]);
     assert_eq!(d.fertility_efficiency[8], Fixed::from_int(6));
-    // Per-area tables stop before Spaceport.
+    // Per-area tables include Spaceport.
     assert_eq!(d.population_req[0], [Fixed::ONE, Fixed::from_int(5)]);
-    assert_eq!(d.population_req.len(), 7);
+    assert_eq!(d.population_req.len(), 8);
     assert_eq!(d.base_capacity[6], [17, 7]);
-    assert_eq!(d.base_cost, [10, 20, 30, 40, 50, 60, 70]);
+    assert_eq!(d.base_cost, [10, 20, 30, 40, 50, 60, 70, 99]);
     assert_eq!(d.factory_conversion[1], [f("2.5"), Fixed::from_int(5)]);
     assert_eq!(d.base_value("Value3"), Some(f("1.5")));
     assert_eq!(d.base_values.len(), 24);

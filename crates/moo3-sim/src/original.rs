@@ -742,6 +742,10 @@ fn colony(planet: &mut Planet, p: &gam::Planet, c: &gam::Colony) {
         *share = v;
     }
     planet.budget.research_points = i64::from(c.field_1b0[8]);
+    // What it pays to keep up what stands on it (`+0x9e` on).
+    for (u, &v) in planet.budget.upkeep.iter_mut().zip(&c.field_90[7..]) {
+        *u = i64::from(v as i16);
+    }
     planet.buildings = c.units.iter().map(|u| tag(u.tag)).collect();
     // Last turn's ledger (colony `+0x08` on, the planet's `+0x00` on):
     // seven figures, eight words the port keeps elsewhere, industry
@@ -810,9 +814,11 @@ fn colony(planet: &mut Planet, p: &gam::Planet, c: &gam::Colony) {
 /// Each design is read as a `.shp` file is ([`moo3_data::ShipDesign`])
 /// and joins its empire's designs in the save's order. A ship in the
 /// save is a slot: its owner's slot, its design's index and four bytes
-/// not yet placed. They are held in three places:
+/// not yet placed. They are held in four places:
 ///
-/// * a system's ships (system and orbital ships), at the system's star;
+/// * a system's ships (system ships), at the system's star;
+/// * a planet's orbitals, in the galaxy section (the port keeps only
+///   their star);
 /// * the empire's free star ships (empire `+0x2a0`), waiting for a task
 ///   force: the save does not say where, so they are put at the capital;
 /// * task forces (`tFlotilla`, `0x5fd730`, in each sector), whose job
@@ -832,6 +838,7 @@ fn colony(planet: &mut Planet, p: &gam::Planet, c: &gam::Colony) {
 /// that does not read is an error.
 pub fn fleets(
     players: &[Player],
+    galaxy: &gam::Galaxy,
     empires: &mut Empires,
     weapons: &[WeaponRow],
 ) -> moo3_data::Result<Fleets> {
@@ -872,6 +879,13 @@ pub fn fleets(
             for (_, star, system) in &sector.systems {
                 for (_, slot) in &system.places.items {
                     add(&mut fleets, slot, StarId(u32::from(*star)), None);
+                }
+            }
+        }
+        for (star, s) in galaxy.stars.iter().enumerate() {
+            for (_, slot) in s.planets.iter().flat_map(|p| &p.used_slots) {
+                if slot.field_04 == p.slot {
+                    add(&mut fleets, slot, StarId(star as u32), None);
                 }
             }
         }

@@ -298,6 +298,36 @@ pub fn maintenance(
     sum.trunc()
 }
 
+/// What each empire's system ships and orbitals at a star cost a turn.
+pub type Garrisons = std::collections::BTreeMap<(u32, EmpireId), i64>;
+
+/// What every empire's `Orbital` and `Systship` hulls cost a turn, by
+/// star: half their price times the rate for ships in service
+/// (`0x4626b0`), each truncated. The planets pay it, not the empire
+/// (`0x6a9780`): a planet for its orbitals and an empire's main planet in
+/// a system for the system ships. The port does not keep which planet an
+/// orbital is at, so the main planet pays for all of them.
+pub fn garrison_upkeep(
+    rates: &[Fixed; 10],
+    empires: &[crate::empire::Empire],
+    fleets: &Fleets,
+) -> Garrisons {
+    use moo3_data::rules::fleet::upkeep;
+    let mut out = Garrisons::new();
+    for s in fleets.ships.iter().filter(|s| !s.gone) {
+        let design = empires
+            .iter()
+            .find(|e| e.id == s.owner)
+            .and_then(|e| e.designs.get(usize::from(s.design)));
+        let Some(d) = design.filter(|d| d.kind != HullKind::Star) else {
+            continue;
+        };
+        let cost = (d.cost * rates[upkeep::SHIPS_IN_SERVICE]).div_int(2);
+        *out.entry((s.star.0, s.owner)).or_default() += cost.trunc();
+    }
+    out
+}
+
 /// The rules for ships and task forces.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct FleetRules {

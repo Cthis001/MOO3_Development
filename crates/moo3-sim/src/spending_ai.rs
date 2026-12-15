@@ -47,6 +47,9 @@ fn clamp(x: i64, band: Option<Band>) -> i64 {
 pub struct SplitInput {
     /// The budget to split (planet slot 245), at least 1.
     pub budget: i64,
+    /// The planet's fixed costs (slot 187), already off the budget: they
+    /// come off the target too.
+    pub fixed: i64,
     /// The planet's balance (colony `+0x88`).
     pub balance: i64,
     /// Its own tax income (planet `+0x30`).
@@ -283,8 +286,9 @@ fn plan(
     bands: &mut [Option<Band>; CATEGORIES],
 ) -> Option<i64> {
     let b = i.budget;
-    // The target, less fixed amounts and pollution clean-up (none here).
-    let s = b.min(target(i.income + i.granted, i.balance, b, i.policy).max(0));
+    // The target, less fixed costs and pollution clean-up (none here).
+    let aim = target(i.income + i.granted, i.balance, b, i.policy) - i.fixed;
+    let s = b.min(aim.max(0));
     let band = military_band(s, i.military_floor, i.military_cap);
     bands[MILITARY] = Some(band);
     amounts[MILITARY] = clamp(band.lo, bands[MILITARY]);

@@ -54,6 +54,9 @@ pub struct Budget {
     pub shares: [u16; CATEGORIES],
     /// Research points bought this turn (colony `+0x1d0`).
     pub research_points: i64,
+    /// What the planet pays to keep up what stands on it, by category
+    /// (colony `+0x9e` to `+0xa6`, [`crate::upkeep::planet_upkeep`]).
+    pub upkeep: [i64; crate::upkeep::CATEGORIES],
 }
 
 impl Default for Budget {
@@ -66,6 +69,7 @@ impl Default for Budget {
             granted: 0,
             shares: DEFAULT_SHARES,
             research_points: 0,
+            upkeep: [0; crate::upkeep::CATEGORIES],
         }
     }
 }
@@ -90,6 +94,9 @@ impl StableHash for Budget {
             h.u32(u32::from(s));
         }
         h.i64(self.research_points);
+        for v in self.upkeep {
+            h.i64(v);
+        }
     }
 }
 
@@ -160,12 +167,18 @@ pub fn pay_interest(b: &mut Budget, rate: Fixed) -> i64 {
 
 /// Money the planet can spend (slot 246, `0x69f940`): its balance, plus
 /// its income capped at twice its gross product plus the balance (slot
-/// 247). The budget to split (slot 245) is this less fixed costs (slot
-/// 187: assigned amounts and pollution clean-up) and a transfer (slot
-/// 184), which are not ported yet and are 0 here.
+/// 247).
 pub fn available(b: &Budget, gross_product: i64) -> i64 {
     let cap = gross_product.saturating_mul(2).saturating_add(b.balance);
     b.income.min(cap).saturating_add(b.balance)
+}
+
+/// The budget to split (slot 245, `0x69f8f0`): the money [`available`]
+/// less the planet's fixed costs (slot 187, `0x69a0f0`): its upkeep, and
+/// pollution clean-up, which is not ported yet. (The original also takes
+/// off a transfer, slot 184, which nothing in the port sets.)
+pub fn to_split(b: &Budget, gross_product: i64) -> i64 {
+    available(b, gross_product) - b.upkeep.iter().sum::<i64>()
 }
 
 /// What each category gets from a budget (slot 363, `0x69a410`): `budget
@@ -344,6 +357,10 @@ pub struct Capacity<'a> {
     /// 122, `0x695070`): terraforming's money is capped at it, and is 0
     /// when it is 0.
     pub terraform_cap: i64,
+    /// The terraforming upkeep, truncated (slot 349), and what clearing
+    /// the planet's specials takes (slot 374).
+    pub terraform_upkeep: i64,
+    pub clearing: i64,
 }
 
 /// What a turn of spending bought.
@@ -361,10 +378,10 @@ pub struct Bought {
     /// Money for terraforming, not yet taken from the balance: the caller
     /// takes off what is spent.
     pub terraform: i64,
-    /// What is left of the money available (slot 246) once the build
-    /// queues have theirs: clearing planet specials is paid from it
-    /// (slot 45, before terraforming).
-    pub left: i64,
+    /// What was paid toward clearing planet specials (slot 45, before
+    /// terraforming), from the money available (slot 246) less the
+    /// upkeep.
+    pub clearing: i64,
 }
 
 /// One turn of a planet's spending (slot 45): split the budget, buy
@@ -372,9 +389,22 @@ pub struct Bought {
 /// (military, planetary and improvements) from industry with their money
 /// together (`0x69b930`), shared out by [`share_points`]. What was spent
 /// comes off the balance.
+///
+/// The upkeep of the first three categories is paid first, as far as the
+/// money goes (it can also leave nothing for what follows). What was
+/// assigned to terraforming's upkeep joins category 4's money, in
+/// proportion when the money left is short of it.
 pub fn spend(b: &mut Budget, gross_product: i64, c: &Capacity<'_>) -> Bought {
-    let budget = available(b, gross_product);
-    let money_available = budget;
+    let budget = to_split(b, gross_product);
+    let money_available = available(b, gross_product);
+    let owed = b.upkeep[MILITARY] + b.upkeep[PLANETARY] + b.upkeep[IMPROVEMENTS];
+    let paid = owed.min(money_available).max(0);
+    let left = money_available - owed;
+    let clearing = if c.clearing > 0 && left > 0 {
+        c.clearing.min(left)
+    } else {
+        0
+    };
     let mut parts = split(budget, &b.shares, c.research);
     if !c.military_queued {
         parts[MILITARY] = 0;
@@ -386,6 +416,17 @@ pub fn spend(b: &mut Budget, gross_product: i64, c: &Capacity<'_>) -> Bought {
         parts[IMPROVEMENTS] = 0;
     }
     parts[TERRAFORMING] = parts[TERRAFORMING].min(c.terraform_cap.max(0));
+    let assigned = b.upkeep[TERRAFORMING] - c.clearing;
+    if assigned > 0 && c.terraform_upkeep != 0 {
+        let left = left - clearing;
+        parts[TERRAFORMING] += if left < 1 {
+            0
+        } else if left < assigned {
+            (Fixed::from_int(left).div_int(assigned) * Fixed::from_int(c.terraform_upkeep)).trunc()
+        } else {
+            c.terraform_upkeep
+        };
+    }
     let (research, research_tiers) = buy_in_tiers(
         c.research_prices,
         c.research_level,
@@ -403,6 +444,8 @@ pub fn spend(b: &mut Budget, gross_product: i64, c: &Capacity<'_>) -> Bought {
     b.research_points = research;
     b.balance = b
         .balance
+        .saturating_sub(paid)
+        .saturating_sub(clearing)
         .saturating_sub(parts[RESEARCH])
         .saturating_sub(parts[MILITARY])
         .saturating_sub(parts[PLANETARY])
@@ -414,7 +457,7 @@ pub fn spend(b: &mut Budget, gross_product: i64, c: &Capacity<'_>) -> Bought {
         planetary_points,
         improvement_points,
         terraform: parts[TERRAFORMING],
-        left: money_available - parts[MILITARY] - parts[PLANETARY] - parts[IMPROVEMENTS],
+        clearing,
     }
 }
 
@@ -655,6 +698,8 @@ mod tests {
             planetary_queued: false,
             improvements_queued: false,
             terraform_cap: 0,
+            terraform_upkeep: 0,
+            clearing: 0,
         };
         let p = spend(&mut b, 1000, &c).research;
         assert_eq!(p, 100 + 40);
@@ -679,6 +724,50 @@ mod tests {
         assert_eq!(got.research, 140);
         assert_eq!(got.military_points, 50 + 50 + 7);
         assert_eq!(b.balance, -360);
+    }
+
+    #[test]
+    fn upkeep_is_paid_before_the_shares() {
+        let t: Vec<Vec<Fixed>> = vec![vec![Fixed::ONE]; TIERS];
+        let c = Capacity {
+            research: 1000,
+            research_prices: &t,
+            research_level: 0,
+            industry: 0,
+            build_prices: &t,
+            build_level: 0,
+            military_queued: false,
+            planetary_queued: false,
+            improvements_queued: false,
+            terraform_cap: 0,
+            terraform_upkeep: 0,
+            clearing: 0,
+        };
+        let mut b = Budget {
+            income: 1000,
+            shares: [0, 0, 0, 0, 0, 500, 0],
+            upkeep: [0, 60, 10, 30, 0],
+            ..Budget::default()
+        };
+        // 100 of upkeep, then half of the 900 left for research.
+        assert_eq!(to_split(&b, 5000), 900);
+        assert_eq!(spend(&mut b, 5000, &c).research, 450);
+        assert_eq!(b.balance, -550);
+        // Money short of the upkeep all goes to it, and nothing else.
+        let mut poor = Budget {
+            income: 70,
+            balance: 0,
+            ..b.clone()
+        };
+        let got = spend(&mut poor, 5000, &Capacity { clearing: 5, ..c });
+        assert_eq!((got.research, got.clearing), (0, 0));
+        assert_eq!(poor.balance, -70);
+        // Clearing specials takes what it costs of the money left.
+        let mut b = Budget { balance: 0, ..b };
+        b.upkeep[TERRAFORMING] = 5;
+        let got = spend(&mut b, 5000, &Capacity { clearing: 5, ..c });
+        assert_eq!((got.research, got.clearing), (447, 5));
+        assert_eq!(b.balance, -100 - 5 - 447);
     }
 
     #[test]

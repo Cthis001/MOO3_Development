@@ -329,6 +329,7 @@ pub const UNIT_VALUES_FILE: &str = "UnitValues";
 
 /// Rows of [`load_maintenance`]'s rates.
 pub mod upkeep {
+    pub const BUILDINGS: usize = 0;
     pub const SHIPS_IN_RESERVE: usize = 2;
     pub const SHIPS_IN_SERVICE: usize = 3;
     pub const ARMIES_IN_RESERVE: usize = 4;

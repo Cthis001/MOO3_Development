@@ -983,7 +983,9 @@ pub(crate) fn locals(
 pub(crate) struct AreaSites {
     pub regions: Vec<crate::improvements::RegionFacts>,
     /// The owner's `SpcePort` (empire slot `0x360`).
-    pub spaceports: bool,
+    /// People a region needs for a spaceport; `None` when the empire
+    /// cannot build one.
+    pub spaceports: Option<Fixed>,
     /// Farms reach the planet's climate.
     pub farms_reach: bool,
     /// What one fully staffed factory would make here.
@@ -1006,6 +1008,8 @@ pub(crate) fn area_sites(
         .unwrap_or_else(|| mods.add(spaceport))
         .trunc()
         > 0;
+    let needed = rules.dea.population_req[crate::economy::AreaKind::Spaceport as usize - 1][1];
+    let spaceports = spaceports.then_some(needed);
     let cx = Context {
         dea: &rules.dea,
         base: &rules.base_values,
@@ -1593,6 +1597,7 @@ pub(crate) fn produce(
     lanes: &[crate::lanes::Lane],
     empires: &[EmpireEconomy<'_>],
     calmed: &[(moo3_core::StarId, u8, Fixed)],
+    (building_rate, garrisons): (Fixed, &crate::fleet::Garrisons),
     rng: &mut GameRng,
 ) -> Vec<EmpireIncome> {
     let tables = &rules.population;
@@ -1636,6 +1641,27 @@ pub(crate) fn produce(
             &mods,
             planet.body.regions.len(),
         );
+        let main = planet.budget.collects_for == Some(empire.id);
+        let ships = garrisons
+            .get(&(star as u32, empire.id))
+            .filter(|_| main)
+            .copied()
+            .unwrap_or(0);
+        let upkeep = |planet: &mut Planet| {
+            let clearing = crate::specials::elimination_cost(planet);
+            let climate = terraform.estimate(&planet.body) + Fixed::from_int(clearing);
+            planet.budget.upkeep = crate::upkeep::planet_upkeep(
+                building_rate,
+                &rules.dea.base_cost,
+                &rules.research,
+                planet,
+                &mods,
+                ships,
+                climate.trunc(),
+            );
+            clearing
+        };
+        let clearing = upkeep(planet);
         let bought = crate::spending::spend(
             &mut planet.budget,
             planet.economy.gross_product,
@@ -1650,15 +1676,14 @@ pub(crate) fn produce(
                 planetary_queued: !planet.planet_queue.is_empty(),
                 improvements_queued: !planet.improvement_queue.is_empty(),
                 terraform_cap: terraform.to_finish(&planet.body).trunc(),
+                terraform_upkeep: terraform.upkeep(&planet.body).trunc(),
+                clearing,
             },
         );
-        // What is left pays toward clearing the planet's terraform
+        // What was left paid toward clearing the planet's terraform
         // specials (slots 374 and 328).
-        let clearing = crate::specials::elimination_cost(planet);
-        if clearing > 0 && bought.left > 0 {
-            let pay = bought.left.min(clearing);
-            crate::specials::pay_elimination(planet, pay);
-            planet.budget.balance = planet.budget.balance.saturating_sub(pay);
+        if bought.clearing > 0 {
+            crate::specials::pay_elimination(planet, bought.clearing);
         }
         // Then terraforming (`0x69c4f6` on): upkeep, and category 4. A
         // new climate class may wipe out specials (slot 329).
@@ -1703,6 +1728,8 @@ pub(crate) fn produce(
             bought.improvement_points,
         ));
         place_areas(rules, &info, &mods, planet, &done);
+        // The figures the orders read count what was just finished.
+        upkeep(planet);
         let gov = &rules.government;
         let rate = viceroy_rate(
             gov,

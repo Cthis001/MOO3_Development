@@ -50,8 +50,7 @@ impl AreaKind {
         self as u8
     }
 
-    /// The column in the per-area tables (`BaseCapacity`, `PopulationReq`);
-    /// Spaceport has none.
+    /// The column in the per-area tables (`BaseCapacity`, `PopulationReq`).
     pub(crate) fn column(self) -> Option<usize> {
         let i = usize::from(self.code()) - 1;
         (i < READ_AREAS).then_some(i)
