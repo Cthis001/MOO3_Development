@@ -846,30 +846,36 @@ fn task_force(
     of_slot: impl Fn(u8) -> Option<EmpireId>,
 ) -> TaskForce {
     let star16 = |s: u16| StarId(u32::from(s));
-    let heading = (f.field_e[1] != u16::MAX).then(|| star16(f.field_e[1]));
-    let rest: Vec<StarId> = f.field_b.iter().map(|&s| StarId(u32::from(s))).collect();
+    // `+0x2a` is the star it last left. Between stars its position holds
+    // the star it is heading for, so the star it left is this one (or,
+    // should it be missing, the lane's other end).
+    let last = (f.field_e[1] != u16::MAX).then(|| star16(f.field_e[1]));
+    let route: Vec<StarId> = f.field_b.iter().map(|&s| StarId(u32::from(s))).collect();
     let (star, travel) = match &f.position {
         Position::System { star } => (star16(*star), None),
         Position::Lane {
-            field_08, field_0c, ..
-        } => (star16(*field_08), Some(field_0c)),
+            ends,
+            field_08,
+            field_0c,
+            ..
+        } => {
+            let other = if ends.0 == *field_08 { ends.1 } else { ends.0 };
+            (
+                last.unwrap_or_else(|| star16(other)),
+                Some((star16(*field_08), field_0c)),
+            )
+        }
+        // No sample holds one of these: read the same way as a lane.
         Position::Deep { at, field_18, .. } | Position::Undiscovered { at, field_18, .. } => {
-            (star16(*field_18), Some(at))
+            let to = star16(*field_18);
+            (last.unwrap_or(to), Some((to, at)))
         }
     };
-    let leg = match (travel, heading) {
-        (Some(at), Some(to)) => Some(crate::travel::Leg {
-            to,
-            progress: fixed(at[0]),
-            total: fixed(at[1]),
-        }),
-        _ => None,
-    };
-    let mut route = Vec::new();
-    if leg.is_none() {
-        route.extend(heading.filter(|&h| h != star));
-    }
-    route.extend(rest);
+    let leg = travel.map(|(to, at)| crate::travel::Leg {
+        to,
+        progress: fixed(at[0]),
+        total: fixed(at[1]),
+    });
     let g = &f.group;
     let [target, orbit, _moon, against] = f.field_d;
     let kind = f.field_c[1];
@@ -895,6 +901,8 @@ fn task_force(
             target,
             against: of_slot(against),
         }),
+        last_star: last,
+        blocked: f.field_f != 0,
     }
 }
 

@@ -405,6 +405,8 @@ mod tests {
             disbanding: false,
             expedition: false,
             duty: None,
+            last_star: None,
+            blocked: false,
             troops: Vec::new(),
         }
     }

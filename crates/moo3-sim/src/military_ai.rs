@@ -860,8 +860,10 @@ pub fn deploy(state: &GameState, me: EmpireId, rng: &mut GameRng) -> Vec<Command
     let mut deployed_free = Fixed::ZERO;
     let mut deployed_defending = Fixed::ZERO;
     for tf in &state.fleets.task_forces {
+        // One that got away from a battle is left out (`+0x2c`).
         if tf.owner != me
             || !tf.active()
+            || tf.blocked
             || tf.mission >= WARSHIP_TASK_FORCES
             || tf.colonize.is_some()
             || !tf.troops.is_empty()
@@ -905,7 +907,7 @@ pub fn deploy(state: &GameState, me: EmpireId, rng: &mut GameRng) -> Vec<Command
     let mut carriers: BTreeMap<usize, Vec<Carrier>> = BTreeMap::new();
     for tf in &state.fleets.task_forces {
         let units: usize = tf.troops.iter().map(|f| f.units.len()).sum();
-        if tf.owner != me || !tf.active() || units == 0 {
+        if tf.owner != me || !tf.active() || tf.blocked || units == 0 {
             continue;
         }
         let speed = crate::travel::speed(designs, ships, tf);
@@ -1046,16 +1048,17 @@ pub fn deploy(state: &GameState, me: EmpireId, rng: &mut GameRng) -> Vec<Command
         plan.defend(&order, &threats, ratio, true, &mut forces, rng);
     }
     // The New Orions only defend; then every task force of theirs with
-    // nothing to do is disbanded (order 79), its ships going back to the
-    // reserve.
+    // nothing to do, or that got away from a battle, is disbanded (order
+    // 79), its ships going back to the reserve.
     if me.0 == 0 {
         for tf in state.fleets.task_forces.iter().filter(|tf| {
             tf.owner == me
                 && tf.active()
-                && tf.duty.is_none()
-                && tf.colonize.is_none()
-                && tf.troops.is_empty()
-                && !settlers(designs, ships, tf)
+                && (tf.blocked
+                    || (tf.duty.is_none()
+                        && tf.colonize.is_none()
+                        && tf.troops.is_empty()
+                        && !settlers(designs, ships, tf)))
         }) {
             if !plan.out.iter().any(|c| sends(c, tf.id)) {
                 plan.out
@@ -1215,6 +1218,14 @@ pub fn deploy(state: &GameState, me: EmpireId, rng: &mut GameRng) -> Vec<Command
         if gone.insert(f.id.0) {
             plan.out
                 .push(Command::DisbandTaskForce { task_force: f.id });
+        }
+    }
+    // Last, every task force that got away from a battle is disbanded
+    // too, whatever it is: its ships go back to the reserve.
+    for tf in &state.fleets.task_forces {
+        if tf.owner == me && tf.active() && tf.blocked && gone.insert(tf.id.0) {
+            plan.out
+                .push(Command::DisbandTaskForce { task_force: tf.id });
         }
     }
     plan.out

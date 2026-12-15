@@ -23,14 +23,19 @@
 //!   a first shot and the result depends only on the ships and seed;
 //! * the battle ends when at most one side has ships left or the time
 //!   limit passes. A planet ([`crate::planet_combat`]) fights as a ship
-//!   that cannot move.
+//!   that cannot move;
+//! * a side that is losing may break off ([`retreat_chance`]): its task
+//!   forces fight on for fifteen seconds and are then away, out of the
+//!   battle and unharmed from there on.
 //!
 //! The rolls, damage and what a hit does are the original's.
 
 use moo3_core::{EmpireId, Fixed, GameRng, StarId};
 use moo3_data::ships;
 
-use crate::combat::{fire, next_fire, Bay, Defenses, Rack, Shot, Weapon, WeaponRow, BAY_RELAUNCH};
+use crate::combat::{
+    damage_rate, fire, next_fire, Bay, Defenses, Rack, Shot, Weapon, WeaponRow, BAY_RELAUNCH,
+};
 use crate::fleet::CombatProfile;
 
 /// One weapon mount and when it can fire next.
@@ -69,6 +74,12 @@ pub struct CombatShip {
     pub fighter: bool,
     /// A planet ([`crate::planet_combat`]).
     pub planet: bool,
+    /// The task force it fights in, numbered within the battle. `None`
+    /// for a planet and for a ship in no task force, which cannot
+    /// retreat; a fighter has its carrier's.
+    pub group: Option<u32>,
+    /// It got away from the battle: it neither fires nor is fired at.
+    pub retreated: bool,
 }
 
 impl CombatShip {
@@ -106,13 +117,17 @@ impl CombatShip {
             defenses: p.defenses,
             fighter: false,
             planet: false,
+            group: None,
+            retreated: false,
         }
     }
 
     /// A fighter from a bay: its hull and its one weapon.
-    fn launched(side: u8, bay: &Bay) -> Self {
+    fn launched(side: u8, group: Option<u32>, bay: &Bay) -> Self {
         Self {
             side,
+            group,
+            retreated: false,
             mounts: vec![Mount {
                 weapon: bay.weapon,
                 ready_at: 0,
@@ -136,6 +151,11 @@ impl CombatShip {
 
     pub fn alive(&self) -> bool {
         !self.defenses.destroyed
+    }
+
+    /// Still in the fight: not destroyed and not away.
+    pub fn present(&self) -> bool {
+        self.alive() && !self.retreated
     }
 
     fn armed(&self) -> bool {
@@ -173,20 +193,255 @@ pub struct BattleReport {
 
 fn enemies(ships: &[CombatShip], side: u8) -> Vec<usize> {
     (0..ships.len())
-        .filter(|&i| ships[i].alive() && ships[i].side != side)
+        .filter(|&i| ships[i].present() && ships[i].side != side)
         .collect()
 }
 
 fn sides_left(ships: &[CombatShip]) -> Vec<u8> {
-    let mut s: Vec<u8> = ships.iter().filter(|s| s.alive()).map(|s| s.side).collect();
+    let mut s: Vec<u8> = ships
+        .iter()
+        .filter(|s| s.present())
+        .map(|s| s.side)
+        .collect();
     s.sort_unstable();
     s.dedup();
     s
 }
 
-/// Fight it out.
-pub fn resolve(mut ships: Vec<CombatShip>, cfg: BattleConfig, rng: &mut GameRng) -> BattleReport {
+/// How a side's empire stands with its enemy's, which its retreat is
+/// decided with (`tSCAI_ActionGoalBase` slot 7, `0x5423f0`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct RetreatRule {
+    /// Its casus belli against the enemy (`0x5c0640`; 0 with no record).
+    pub casus_belli: i32,
+    /// Its border policy toward the enemy (`0x5be080`): 0 a quiet front,
+    /// 1 a defensive front, 2 total war, 4 with no record.
+    pub border_policy: u8,
+}
+
+/// What a side sees when it decides.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Odds {
+    /// The damage a second its task forces and planets are estimated to
+    /// do, and the enemy's.
+    pub own_damage: Fixed,
+    pub enemy_damage: Fixed,
+    /// Its ships still fighting, and the enemy's.
+    pub own_ships: u32,
+    pub enemy_ships: u32,
+    /// Its ships when the battle began.
+    pub started_with: u32,
+}
+
+/// Distance the damage estimate is taken at (`0x6a4`), whatever the
+/// distance the battle is fought at.
+pub const ESTIMATE_DISTANCE: i64 = 1700;
+/// Hundredths of a second between a side's decisions (the goal's period,
+/// 5.0), before the jitter.
+pub const RETREAT_CHECK: i64 = 500;
+/// Hundredths of a second a task force still fights after the order to
+/// retreat (`tSCAI_GroupRetreat` `+0x5c`, 15.0).
+pub const RETREAT_DELAY: i64 = 1500;
+
+/// The chance a side breaks off at one decision (`0x5423f0`), `None`
+/// when it stays for certain.
+///
+/// `R` is its estimated damage over the enemy's (its own as it is when
+/// the enemy's is nothing). At a half or more it stays. From a quarter
+/// to a half it stays while it still has the numbers: with `T` = casus
+/// belli x 0.0005 + 0.5, when the part of its ships it has left is
+/// above `T` it stays if its ships for each enemy ship are above `T`
+/// too, and otherwise only if it has two ships or more for each enemy
+/// ship. Failing that, and always below a quarter, the chance is
+/// `(1 - R) / 2` plus 0.25 on a quiet front (or with no record), 0.10
+/// on a defensive front, 0.05 in total war.
+pub fn retreat_chance(rule: &RetreatRule, o: &Odds) -> Option<Fixed> {
+    let part = |n: i64, d: i64| Fixed::from_ratio(n, d).unwrap_or(Fixed::ZERO);
+    let half = part(1, 2);
+    let quarter = part(1, 4);
+    let r = o
+        .own_damage
+        .checked_div(o.enemy_damage)
+        .unwrap_or(o.own_damage);
+    if r >= half {
+        return None;
+    }
+    if r >= quarter {
+        let t = part(i64::from(rule.casus_belli), 2000) + half;
+        let left = part(i64::from(o.own_ships), i64::from(o.started_with));
+        let each = Fixed::from_ratio(i64::from(o.own_ships), i64::from(o.enemy_ships))
+            .unwrap_or(Fixed::from_int(i64::from(o.own_ships)));
+        let stays = if left > t {
+            each > t
+        } else {
+            each >= Fixed::from_int(2)
+        };
+        if stays {
+            return None;
+        }
+    }
+    let base = match rule.border_policy {
+        1 => part(10, 100),
+        2 => part(5, 100),
+        3 => Fixed::ZERO,
+        _ => quarter,
+    };
+    Some((Fixed::ONE - r) * half + base)
+}
+
+/// The two sides' retreat decisions through a battle.
+struct Watch {
+    rules: [Option<RetreatRule>; 2],
+    /// Each side's ships at the start (the goal's `+0xb0`).
+    started: [u32; 2],
+    /// When each side next decides.
+    check_at: [Option<i64>; 2],
+    /// When each side's task forces are away, once it has decided to go.
+    away_at: [Option<i64>; 2],
+    /// Which entry each starting ship counts in: its task force's first
+    /// ship, or itself.
+    entry: Vec<usize>,
+    /// Each entry's estimate, kept from the last time it was above
+    /// nothing (`0x552b00` stores `+0xc8` only then).
+    estimate: Vec<Fixed>,
+}
+
+impl Watch {
+    fn new(ships: &[CombatShip], rules: [Option<RetreatRule>; 2]) -> Self {
+        let entry: Vec<usize> = (0..ships.len())
+            .map(|i| match ships[i].group {
+                Some(g) => (0..i)
+                    .find(|&j| ships[j].side == ships[i].side && ships[j].group == Some(g))
+                    .unwrap_or(i),
+                None => i,
+            })
+            .collect();
+        let mut w = Self {
+            rules,
+            started: [0; 2],
+            check_at: [None; 2],
+            away_at: [None; 2],
+            estimate: vec![Fixed::ZERO; ships.len()],
+            entry,
+        };
+        for side in 0..2u8 {
+            let s = usize::from(side);
+            w.started[s] = w.count(ships, side);
+            // A side with no task force has nothing that could go.
+            let can_go = ships.iter().any(|x| x.side == side && x.group.is_some());
+            w.check_at[s] = (rules[s].is_some() && can_go).then_some(RETREAT_CHECK);
+        }
+        w
+    }
+
+    /// A ship whose task force has been told to go is out of the counts
+    /// and the estimates (`+0x1f`).
+    fn going(&self, s: &CombatShip) -> bool {
+        let told = self.away_at.get(usize::from(s.side));
+        s.group.is_some() && told.is_some_and(Option::is_some)
+    }
+
+    /// A side's ships still fighting (`0x5a8490`): not its planets nor
+    /// its fighters.
+    fn count(&self, ships: &[CombatShip], side: u8) -> u32 {
+        ships
+            .iter()
+            .filter(|s| s.side == side && s.present() && !s.planet && !s.fighter && !self.going(s))
+            .count() as u32
+    }
+
+    /// Estimate every entry again (`tQuery_EstimatedDamage`, `0x5a7e30`):
+    /// what its guns do a second at [`ESTIMATE_DISTANCE`]. Missiles and
+    /// fighters are not in it (their components answer no such query).
+    fn estimate(&mut self, ships: &[CombatShip]) {
+        let at = Shot::at(Fixed::from_int(ESTIMATE_DISTANCE));
+        let mut fresh = vec![Fixed::ZERO; self.estimate.len()];
+        for (i, &e) in self.entry.iter().enumerate() {
+            if ships[i].present() {
+                for m in &ships[i].mounts {
+                    fresh[e] += damage_rate(&m.weapon, &at);
+                }
+            }
+        }
+        for (kept, new) in self.estimate.iter_mut().zip(fresh) {
+            if new > Fixed::ZERO {
+                *kept = new;
+            }
+        }
+    }
+
+    /// A side's estimates summed over its entries still fighting.
+    fn damage(&self, ships: &[CombatShip], side: u8) -> Fixed {
+        let mut sum = Fixed::ZERO;
+        for e in 0..self.estimate.len() {
+            let fights = self.entry.iter().enumerate().any(|(i, &x)| {
+                x == e && ships[i].side == side && ships[i].present() && !self.going(&ships[i])
+            });
+            if fights {
+                sum += self.estimate[e];
+            }
+        }
+        sum
+    }
+
+    /// One side's decision at `t`. The goal first draws when it decides
+    /// next: the period, a third of it either way in tenths of a second.
+    fn decide(&mut self, ships: &[CombatShip], side: u8, t: i64, ai: &mut GameRng) {
+        let s = usize::from(side);
+        let Some(rule) = self.rules[s] else {
+            return;
+        };
+        let down = ai.range_i64(0, 2) == 0;
+        let tenths = ai.range_i64(0, 18);
+        let jitter = if down { -tenths } else { tenths } * 10;
+        self.check_at[s] = Some(t + RETREAT_CHECK + jitter);
+        self.estimate(ships);
+        let can_go = ships
+            .iter()
+            .any(|x| x.side == side && x.group.is_some() && x.present());
+        if !can_go {
+            self.check_at[s] = None;
+            return;
+        }
+        let other = 1 - side;
+        let odds = Odds {
+            own_damage: self.damage(ships, side),
+            enemy_damage: self.damage(ships, other),
+            own_ships: self.count(ships, side),
+            enemy_ships: self.count(ships, other),
+            started_with: self.started[s],
+        };
+        let Some(chance) = retreat_chance(&rule, &odds) else {
+            return;
+        };
+        let roll = Fixed::from_ratio(ai.range_i64(0, 10_000), 10_000).unwrap_or(Fixed::ZERO);
+        if roll <= chance {
+            self.away_at[s] = Some(t + RETREAT_DELAY);
+            self.check_at[s] = None;
+        }
+    }
+}
+
+/// Fight it out, neither side breaking off.
+pub fn resolve(ships: Vec<CombatShip>, cfg: BattleConfig, rng: &mut GameRng) -> BattleReport {
+    // With no rule the other generator is never drawn from.
+    let mut unused = GameRng::new(0);
+    resolve_with_retreats(ships, cfg, [None; 2], &mut unused, rng)
+}
+
+/// Fight it out. A side with a rule decides every five seconds or so
+/// whether to break off ([`retreat_chance`]), with rolls from `ai` (the
+/// original's global generator, not the combat's); a side with none
+/// never does (one a player commands, or one at its own capital).
+pub fn resolve_with_retreats(
+    mut ships: Vec<CombatShip>,
+    cfg: BattleConfig,
+    rules: [Option<RetreatRule>; 2],
+    ai: &mut GameRng,
+    rng: &mut GameRng,
+) -> BattleReport {
     let shot = Shot::at(cfg.distance);
+    let mut watch = Watch::new(&ships, rules);
     let mut ended_at = 0;
     let mut volleys = 0;
     let mut flying: Vec<Missile> = Vec::new();
@@ -194,8 +449,8 @@ pub fn resolve(mut ships: Vec<CombatShip>, cfg: BattleConfig, rng: &mut GameRng)
     while sides_left(&ships).len() > 1 {
         // The next instant something happens: a mount or rack on a living
         // ship comes ready, or a missile arrives.
-        let living = ships.iter().filter(|s| s.alive());
-        let Some(t) = living
+        let living = ships.iter().filter(|s| s.present());
+        let Some(fire_at) = living
             .flat_map(|s| {
                 s.mounts
                     .iter()
@@ -209,13 +464,43 @@ pub fn resolve(mut ships: Vec<CombatShip>, cfg: BattleConfig, rng: &mut GameRng)
         else {
             break;
         };
+        // A side's decision, or its getting away, may come first.
+        let t = watch
+            .check_at
+            .iter()
+            .chain(&watch.away_at)
+            .flatten()
+            .fold(fire_at, |t, &e| t.min(e));
         if t > cfg.time_limit {
             break;
+        }
+        // Task forces that have had their fifteen seconds are away
+        // (`tSCD_TaskForceRetreat`), their fighters with them.
+        for side in 0..2u8 {
+            if watch.away_at[usize::from(side)] != Some(t) {
+                continue;
+            }
+            watch.away_at[usize::from(side)] = None;
+            for s in ships.iter_mut().filter(|s| s.side == side) {
+                if s.group.is_some() && s.alive() {
+                    s.retreated = true;
+                }
+            }
+            fighters.retain(|f| f.1.side != side || f.1.group.is_none());
+        }
+        if sides_left(&ships).len() < 2 {
+            ended_at = t;
+            break;
+        }
+        for side in 0..2u8 {
+            if watch.check_at[usize::from(side)] == Some(t) {
+                watch.decide(&ships, side, t, ai);
+            }
         }
         // Everything due at that instant acts, even on a ship destroyed
         // during it: ship fire and launches first, in ship order, then
         // arriving missiles in launch order.
-        let living: Vec<usize> = (0..ships.len()).filter(|&i| ships[i].alive()).collect();
+        let living: Vec<usize> = (0..ships.len()).filter(|&i| ships[i].present()).collect();
         for &i in &living {
             for m in 0..ships[i].mounts.len() {
                 if ships[i].mounts[m].ready_at != t {
@@ -249,7 +534,8 @@ pub fn resolve(mut ships: Vec<CombatShip>, cfg: BattleConfig, rng: &mut GameRng)
                 }
                 ships[i].bays[b].ready_at = t + BAY_RELAUNCH;
                 let arrive = t + bm.bay.flight_time(cfg.distance);
-                fighters.push((arrive, CombatShip::launched(ships[i].side, &bm.bay)));
+                let craft = CombatShip::launched(ships[i].side, ships[i].group, &bm.bay);
+                fighters.push((arrive, craft));
             }
         }
         // Fighters that arrive join the battle and fire at once.
@@ -419,12 +705,18 @@ fn arsenal(state: &crate::GameState, empire: EmpireId) -> crate::planet_combat::
     crate::planet_combat::Arsenal::of_empire(design, &races.research, &e.tech, &fleet.weapons)
 }
 
-/// Space combat: each conflict, in order, fought out with [`resolve`]
-/// between the two empires' ships at the star and their planets there
-/// ([`crate::planet_combat`], after the ships). A conflict needs ships on
-/// at least one side, ships or a planet on the other, and a weapon on
-/// either. Destroyed ships are gone and leave their task forces; a
-/// planet keeps nothing of the battle.
+/// Space combat: each conflict, in order, fought out with
+/// [`resolve_with_retreats`] between the two empires' ships at the star
+/// and their planets there ([`crate::planet_combat`], after the ships).
+/// A conflict needs ships on at least one side, ships or a planet on the
+/// other, and a weapon on either. Destroyed ships are gone and leave
+/// their task forces; a planet keeps nothing of the battle. A task force
+/// that got away is turned back ([`turn_back`]).
+///
+/// No battle is played by hand here, so the computer decides the retreat
+/// of both sides (the original does so for every side no player
+/// commands, `0x46b050`), a person's task forces included. A side at its
+/// own capital never retreats.
 pub fn fight_battles(state: &mut crate::GameState, conflicts: &[Conflict]) -> Vec<BattleRecord> {
     let mut records = Vec::new();
     let mut arsenals: std::collections::BTreeMap<EmpireId, crate::planet_combat::Arsenal> =
@@ -447,7 +739,9 @@ pub fn fight_battles(state: &mut crate::GameState, conflicts: &[Conflict]) -> Ve
                     continue;
                 };
                 ids.push(i);
-                ships.push(CombatShip::from_profile(side as u8, &design.combat));
+                let mut combatant = CombatShip::from_profile(side as u8, &design.combat);
+                combatant.group = ship.task_force.map(|t| t.0);
+                ships.push(combatant);
             }
         }
         for (side, (list, owner)) in planets.iter().zip([a, b]).enumerate() {
@@ -481,6 +775,20 @@ pub fn fight_battles(state: &mut crate::GameState, conflicts: &[Conflict]) -> Ve
             continue;
         }
         let mut rng = state.rng(crate::state::streams::COMBAT, n as u64);
+        // The retreat rolls have a generator of their own, as in the
+        // original.
+        let mut ai = state.rng(crate::state::streams::COMBAT, (1 << 32) | n as u64);
+        let rule = |me: EmpireId, other: EmpireId| {
+            let at_capital = state
+                .empire(me)
+                .is_some_and(|e| e.capital.is_some() && e.home == Some(c.star));
+            let side = state.diplomacy.relation(me, other).and_then(|r| r.side(me));
+            (!at_capital).then(|| RetreatRule {
+                casus_belli: side.map_or(0, |s| s.casus_belli),
+                border_policy: side.map_or(crate::diplomacy::NO_POLICY, |s| s.border_policy),
+            })
+        };
+        let rules = [rule(a, b), rule(b, a)];
         let cfg = BattleConfig {
             distance: Fixed::from_int(ENGAGEMENT_DISTANCE),
             time_limit: time_limit(state.fleets.combat_timer),
@@ -493,6 +801,7 @@ pub fn fight_battles(state: &mut crate::GameState, conflicts: &[Conflict]) -> Ve
             planets: [planets[0].len() as u32, planets[1].len() as u32],
             hull: [0; 2],
             lost: [0; 2],
+            retreated: [0; 2],
             winner: None,
         };
         for (ship, hull) in ships.iter().zip(&hulls) {
@@ -502,16 +811,21 @@ pub fn fight_battles(state: &mut crate::GameState, conflicts: &[Conflict]) -> Ve
         for &i in &ids {
             record.ships[usize::from(state.fleets.ships[i].owner != a)] += 1;
         }
-        let report = resolve(ships, cfg, &mut rng);
+        let report = resolve_with_retreats(ships, cfg, rules, &mut ai, &mut rng);
         record.winner = report.winner.map(|w| record.empires[usize::from(w)]);
         // Fighters were added after the fleet's ships.
         let mut hit = Vec::new();
+        let mut away = Vec::new();
         let mut lost = [Fixed::ZERO; 2];
         for ((ship, &i), hull) in report.ships.iter().zip(&ids).zip(&hulls) {
+            let side = usize::from(state.fleets.ships[i].owner != a);
             if ship.alive() {
+                if ship.retreated {
+                    record.retreated[side] += 1;
+                    away.extend(state.fleets.ships[i].task_force.map(|t| t.0 as usize));
+                }
                 continue;
             }
-            let side = usize::from(state.fleets.ships[i].owner != a);
             lost[side] += *hull;
             record.lost[side] += 1;
             let id = state.fleets.ships[i].id;
@@ -543,15 +857,65 @@ pub fn fight_battles(state: &mut crate::GameState, conflicts: &[Conflict]) -> Ve
                 state.diplomacy.record_loss(victim, by, |l| l.troops += n);
             }
         }
+        away.sort_unstable();
+        away.dedup();
+        for t in away {
+            turn_back(state, t);
+        }
         records.push(record);
     }
     records
 }
 
+/// What becomes of a task force that got away from a battle (the combat
+/// results' case 1, `0x639770`): it drops its duty and what it was to
+/// settle, its route becomes the star it last left, and it is blocked
+/// ([`crate::fleet::TaskForce::blocked`]) until it has moved. One that
+/// never moved goes to a star one lane away instead, each as likely. A
+/// person whose colony task force it was is told `ColonyShipBlocked`,
+/// unless the Colonization policy has the AI settling for them.
+pub fn turn_back(state: &mut crate::GameState, task_force: usize) {
+    let Some(tf) = state.fleets.task_forces.get(task_force) else {
+        return;
+    };
+    let (owner, star) = (tf.owner, tf.star);
+    let told = tf.colonize.is_some()
+        && state
+            .empire(owner)
+            .is_some_and(|e| e.controller == crate::empire::Controller::Human && !e.auto_colonize);
+    let known = |s: &StarId| (s.0 as usize) < state.galaxy.stars.len();
+    let back = tf.last_star.filter(known).or_else(|| {
+        let near: Vec<StarId> = state
+            .galaxy
+            .lanes
+            .iter()
+            .filter_map(|l| match (l.from == star, l.to == star) {
+                (true, _) => Some(l.to),
+                (_, true) => Some(l.from),
+                _ => None,
+            })
+            .collect();
+        let mut rng = state.rng(crate::state::streams::COMBAT, (2 << 32) | task_force as u64);
+        (!near.is_empty()).then(|| near[rng.range_i64(0, near.len() as i64) as usize])
+    });
+    if told {
+        state.reports.push(crate::reports::Report::new(
+            owner,
+            crate::reports::kind::COLONY_SHIP_BLOCKED,
+        ));
+    }
+    let tf = &mut state.fleets.task_forces[task_force];
+    tf.duty = None;
+    tf.colonize = None;
+    tf.route.clear();
+    tf.route.extend(back);
+    tf.blocked = true;
+}
+
 /// What a space battle came to, for the turn report: the two sides
 /// (the lower empire id first) and, for each, its ships (task force ships
-/// only, not fighters), planets, hull points at the start, and ships
-/// lost.
+/// only, not fighters), planets, hull points at the start, ships lost,
+/// and ships that got away.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct BattleRecord {
     pub star: StarId,
@@ -560,6 +924,7 @@ pub struct BattleRecord {
     pub planets: [u32; 2],
     pub hull: [i64; 2],
     pub lost: [u32; 2],
+    pub retreated: [u32; 2],
     /// The only side with ships left, if exactly one has.
     pub winner: Option<EmpireId>,
 }
@@ -609,6 +974,8 @@ mod tests {
             bays: Vec::new(),
             fighter: false,
             planet: false,
+            group: None,
+            retreated: false,
             mounts: vec![
                 Mount {
                     weapon: gun(),
@@ -691,6 +1058,186 @@ mod tests {
         assert!(r.ships.iter().all(|s| !s.alive()));
     }
 
+    fn odds(own: i64, enemy: i64, ships: [u32; 3]) -> Odds {
+        Odds {
+            own_damage: f(own),
+            enemy_damage: f(enemy),
+            own_ships: ships[0],
+            enemy_ships: ships[1],
+            started_with: ships[2],
+        }
+    }
+
+    fn rule(casus_belli: i32, border_policy: u8) -> RetreatRule {
+        RetreatRule {
+            casus_belli,
+            border_policy,
+        }
+    }
+
+    #[test]
+    fn a_side_stays_while_it_does_half_the_enemys_damage() {
+        let r = rule(0, 0);
+        assert_eq!(retreat_chance(&r, &odds(50, 100, [1, 9, 9])), None);
+        assert_eq!(retreat_chance(&r, &odds(300, 100, [1, 9, 9])), None);
+        // Against an enemy that does none, its own figure stands alone.
+        assert_eq!(retreat_chance(&r, &odds(1, 0, [1, 9, 9])), None);
+        // Doing none itself, the chance is a half plus the front's part.
+        let c = |n: i64| Fixed::from_ratio(n, 100);
+        assert_eq!(retreat_chance(&r, &odds(0, 100, [1, 1, 1])), c(75));
+        assert_eq!(retreat_chance(&r, &odds(0, 0, [1, 1, 1])), c(75));
+        assert_eq!(retreat_chance(&rule(0, 1), &odds(0, 100, [1, 1, 1])), c(60));
+        assert_eq!(retreat_chance(&rule(0, 2), &odds(0, 100, [1, 1, 1])), c(55));
+        assert_eq!(retreat_chance(&rule(0, 3), &odds(0, 100, [1, 1, 1])), c(50));
+        assert_eq!(retreat_chance(&rule(0, 4), &odds(0, 100, [1, 1, 1])), c(75));
+        // A fifth of the enemy's damage: (1 - 0.2) / 2 + 0.25.
+        assert_eq!(retreat_chance(&r, &odds(20, 100, [9, 1, 9])), c(65));
+    }
+
+    #[test]
+    fn between_a_quarter_and_a_half_the_numbers_decide() {
+        // R is 0.4, so a roll would be at (1 - 0.4) / 2 + 0.25 = 0.55,
+        // give or take the last bit.
+        let rolls = |c: Option<Fixed>| c.is_some_and(|c| (c - f(55).div_int(100)).raw().abs() < 4);
+        let r = rule(0, 0);
+        // T is 0.5. With more than half its ships left it stays while it
+        // has more than half a ship for each of the enemy's.
+        assert_eq!(retreat_chance(&r, &odds(40, 100, [6, 10, 10])), None);
+        assert!(rolls(retreat_chance(&r, &odds(40, 100, [6, 12, 10]))));
+        // With half or fewer left it needs two for one.
+        assert_eq!(retreat_chance(&r, &odds(40, 100, [5, 2, 10])), None);
+        assert!(rolls(retreat_chance(&r, &odds(40, 100, [5, 3, 10]))));
+        // No enemy ships (a planet): its own count is the figure.
+        assert_eq!(retreat_chance(&r, &odds(40, 100, [2, 0, 10])), None);
+        assert!(rolls(retreat_chance(&r, &odds(40, 100, [1, 0, 10]))));
+        // A casus belli of 400 lifts T to 0.7: six in ten left is no
+        // longer above it.
+        assert!(rolls(retreat_chance(
+            &rule(400, 0),
+            &odds(40, 100, [6, 10, 10])
+        )));
+        assert_eq!(
+            retreat_chance(&rule(400, 0), &odds(40, 100, [6, 3, 10])),
+            None
+        );
+    }
+
+    /// A ship in task force `group`.
+    fn grouped(side: u8, guns: usize, hull: i64, group: u32) -> CombatShip {
+        CombatShip {
+            group: Some(group),
+            ..ship(side, guns, hull)
+        }
+    }
+
+    #[test]
+    fn the_weaker_side_gets_away() {
+        // Unarmed and tough against one gun: its chance is three in four
+        // at each decision, and the gun cannot end it first.
+        let fleet = || vec![grouped(0, 0, 100_000, 0), grouped(1, 1, 50, 1)];
+        let rules = [Some(rule(0, 0)); 2];
+        let r = resolve_with_retreats(
+            fleet(),
+            cfg(),
+            rules,
+            &mut GameRng::new(3),
+            &mut GameRng::new(1),
+        );
+        assert_eq!(r.winner, Some(1));
+        assert!(r.ships[0].alive() && r.ships[0].retreated);
+        assert!(!r.ships[1].retreated);
+        // The first decision is at five seconds, and it takes fifteen
+        // more to be away.
+        assert!(r.ended_at >= RETREAT_CHECK + RETREAT_DELAY);
+        assert!(r.ended_at < cfg().time_limit);
+        // It was fired at until then, and not after.
+        assert!(r.ships[0].defenses.hull < f(100_000));
+        assert_eq!(i64::from(r.volleys), (r.ended_at - 1) / 100 + 1);
+        // With no rule it stays to the end.
+        let stays = resolve_with_retreats(
+            fleet(),
+            cfg(),
+            [None, Some(rule(0, 0))],
+            &mut GameRng::new(3),
+            &mut GameRng::new(1),
+        );
+        assert_eq!(stays.winner, None);
+        assert_eq!(stays.ended_at, cfg().time_limit);
+        assert!(!stays.ships[0].retreated);
+        // A ship in no task force cannot go.
+        let loose = resolve_with_retreats(
+            vec![ship(0, 0, 100_000), grouped(1, 1, 50, 1)],
+            cfg(),
+            rules,
+            &mut GameRng::new(3),
+            &mut GameRng::new(1),
+        );
+        assert_eq!(loose.winner, None);
+        assert!(!loose.ships[0].retreated);
+    }
+
+    #[test]
+    fn evenly_matched_sides_fight_it_out() {
+        let fleet = vec![grouped(0, 1, 400, 0), grouped(1, 1, 400, 1)];
+        let r = resolve_with_retreats(
+            fleet.clone(),
+            cfg(),
+            [Some(rule(0, 0)); 2],
+            &mut GameRng::new(3),
+            &mut GameRng::new(1),
+        );
+        assert!(r.ships.iter().all(|s| !s.retreated));
+        // Nothing was drawn from the combat's generator for it: the
+        // battle is the one fought with no rules.
+        assert_eq!(r, resolve(fleet, cfg(), &mut GameRng::new(1)));
+    }
+
+    #[test]
+    fn only_the_task_forces_go() {
+        // Side 0: an unarmed task force and a ship in none.
+        let ships = vec![
+            grouped(0, 0, 100_000, 0),
+            ship(0, 0, 100_000),
+            grouped(1, 1, 50, 1),
+        ];
+        let r = resolve_with_retreats(
+            ships,
+            cfg(),
+            [Some(rule(0, 0)); 2],
+            &mut GameRng::new(3),
+            &mut GameRng::new(1),
+        );
+        assert!(r.ships[0].retreated && !r.ships[1].retreated);
+        // The battle goes on against what stayed.
+        assert_eq!(r.winner, None);
+        assert_eq!(r.ended_at, cfg().time_limit);
+    }
+
+    #[test]
+    fn an_estimate_is_kept_until_a_new_one_is_above_nothing() {
+        // One task force: a gun ship and an unarmed one. The made-up gun
+        // does about 3 a second at the estimate's distance (accuracy 0.3).
+        let one = damage_rate(&gun(), &Shot::at(f(ESTIMATE_DISTANCE)));
+        assert_eq!(one.round(), 3);
+        let mut ships = vec![
+            grouped(0, 1, 50, 0),
+            grouped(0, 0, 50, 0),
+            grouped(1, 2, 50, 1),
+        ];
+        let mut w = Watch::new(&ships, [Some(rule(0, 0)); 2]);
+        assert_eq!(w.started, [2, 1]);
+        w.estimate(&ships);
+        assert_eq!((w.damage(&ships, 0), w.damage(&ships, 1)), (one, one + one));
+        // The gun ship is lost: the task force keeps its old figure.
+        ships[0].defenses.destroyed = true;
+        w.estimate(&ships);
+        assert_eq!(w.damage(&ships, 0), one);
+        assert_eq!(w.count(&ships, 0), 1);
+        // Told to go, it is out of both sums.
+        w.away_at[0] = Some(1);
+        assert_eq!((w.damage(&ships, 0), w.count(&ships, 0)), (Fixed::ZERO, 0));
+    }
+
     #[test]
     fn battles_where_empires_meet() {
         use crate::fleet::{Rings, Ship, TaskForce};
@@ -743,6 +1290,8 @@ mod tests {
             disbanding: false,
             expedition: false,
             duty: None,
+            last_star: None,
+            blocked: false,
             troops: Vec::new(),
         });
         let c = |star: u32, a: u32, b: u32| Conflict {

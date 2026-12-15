@@ -2706,6 +2706,11 @@ impl GameState {
                     .ok_or_else(|| {
                         Rejection::Invalid(format!("no task force {} of yours", task_force.0))
                     })?;
+                // One that got away from a battle takes no order until
+                // it has moved (`0x49bf50`).
+                if tf.blocked {
+                    return Ok(());
+                }
                 tf.duty = Some(crate::fleet::Duty {
                     kind: *kind,
                     target: *target,
@@ -3610,6 +3615,9 @@ impl GameState {
                     .ok_or_else(|| {
                         Rejection::Invalid(format!("no task force {} of yours", task_force.0))
                     })?;
+                if tf.blocked {
+                    return Ok(());
+                }
                 tf.colonize = Some((*star, *orbit));
                 Ok(())
             }
@@ -3815,6 +3823,11 @@ impl GameState {
                     .ok_or_else(|| {
                         Rejection::Invalid(format!("no task force {} of yours", task_force.0))
                     })?;
+                // `0x49dea0` and `0x49dfd0` send nothing for one that
+                // got away from a battle.
+                if tf.blocked {
+                    return Ok(());
+                }
                 match star {
                     Some(s) => tf.route.push(*s),
                     None => tf.route.clear(),
