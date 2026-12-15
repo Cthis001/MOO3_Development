@@ -178,10 +178,14 @@ All are `capacity × efficiency`, added to the ledger:
   slot 31, over the people, slot 19) and `idle` planet `+0x48`: 1, unless
   `0 < u < 1`, when it is `2 - 1 / ((1 - idle - u) / u + 1)`, that is
   `2 - u / (1 - idle)`. A planet with fewer jobs than people works its
-  areas harder. The first read comes before slot 31, so the employed and
-  idle are last turn's and the people this turn's (pass 168). Saves keep it (the colony's fifth fixed value from
+  areas harder. On a planet with a government area the first read is that
+  area's, before slot 31, so the employed and idle are last turn's and the
+  people this turn's (pass 168). On any other planet the first area at work
+  reads it, after slot 31, so all three are this turn's (pass 176: a young
+  colony in the autosaves fits exactly on three turns, and is 8% off with
+  last turn's). Only the area efficiency (`0x669a70`) reads it in a turn. Saves keep it (the colony's fifth fixed value from
   `+0x1d8`): 1.04 to 1.21 on the sample capitals. Ported as
-  `economy::colony_factor`.
+  `economy::colony_factor` and `working_factor`.
 - **Unrest level** (region slot 2) is region `+0x1c`.
 - **Race food record** (`0x6cadb0`): `BioFood` and `MinFood` as shares.
 
@@ -710,11 +714,25 @@ clean-up.
 
 **Ported** as `upkeep::heavy_foot` and `Empire::heavy_foot`.
 `Empire::effects` hands it out as a multiplier on `mBuildAU` and
-`mMaintAU`. Multiplying the multipliers together first can differ from the
-original's one at a time in the last 1/65536. Against the autosaves it is
-exact on 35 of 40 empire turns. The others fit a random event the port
-does not bring in from saves (`HFogCleaning` -1, `HfogWashing` -3), except
-one where the port drew such an event of its own.
+`mMaintAU`. Against the autosaves it is exact on 38 of 40 empire turns
+(pass 176). In the other two a new random event struck that the port,
+with its own dice, did not draw.
+
+## What a finished building does in its first turn (pass 176)
+
+The step after the orders (`0x4ac530`) fills every empire's modifier
+lists (slot 47), then spends and finishes what was paid for (slot 78,
+planet slot 45). The ageing step (`0x4ac190`) then clears and fills the
+lists again (slot 49) before production. So the spending goes by the old
+lists, and an area or building finished this turn already counts in this
+turn's output, upkeep and government areas. Ported as
+`homeworld::spend_budgets`, then `homeworld::produce` with fresh lists.
+
+With that, and the other corrections of pass 176 (labourers and events
+from saves, the moon's farms, the work factor of colonies, the starting
+tax rate), 35 of 52 planet turns in the autosaves match in every figure
+(21 before), and 23 of 40 treasuries (19 before). What is left is mostly
+dice: new labourers, new events and the governors' picks of what to build.
 
 ## Building economy areas (pass 60)
 
@@ -990,7 +1008,11 @@ AI's choices since pass 93).
   over its regions of `(MineEfficiency[level] + MineEff add) × MineEff mul
   × gravity` (`0x66df10`; farms `0x66af20`, from the fertility efficiency
   with the terrain bonus and `BioHaEff`), read from the region's own list
-  and not the owner's (`0x6b4230` gets no empire for 255). The gravity
+  and not the owner's (`0x6b4230` gets no empire for 255). The farm figure
+  also adds the row of the planet's people (`0x6cab60`), with their
+  empire's picks in it; the mine figure does not (pass 176: a race with a
+  poor farming pick gets more from its moon's farms, exact on three of its
+  four turns in the autosaves; new labourers came on the fourth). The gravity
   factor is `0x6692e0`, without `GravPen`. A moon's figure is the average
   of its regions' bare `MineEfficiency` (from the moon's minerals and the
   region's terrain; farms: `FertilityLevel[density][class]` with the

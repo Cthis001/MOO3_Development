@@ -212,11 +212,13 @@ impl Neg for Fixed {
     }
 }
 
-/// Product rounded toward negative infinity, saturating.
+/// Product truncated toward zero, saturating: the original's `0x6f42a0`
+/// multiplies the two raw values, then divides by 65536 with its signed
+/// 64-bit divide (`0x7bd320`).
 impl Mul for Fixed {
     type Output = Fixed;
     fn mul(self, rhs: Fixed) -> Fixed {
-        Fixed::saturate((i128::from(self.0) * i128::from(rhs.0)) >> FRAC_BITS)
+        Fixed::saturate((i128::from(self.0) * i128::from(rhs.0)) / (1 << FRAC_BITS))
     }
 }
 
@@ -254,6 +256,11 @@ mod tests {
             Fixed::from_ratio(-7, 2).unwrap()
         );
         assert_eq!(Fixed::from_raw(-7).div_int(2), Fixed::from_raw(-3));
+        // A product loses its last part the same way on either side of 0.
+        let (a, b) = (Fixed::from_raw(3), Fixed::from_ratio(1, 2).unwrap());
+        assert_eq!((a * b).raw(), 1);
+        assert_eq!(((-a) * b).raw(), -1);
+        assert_eq!((a * -b).raw(), -1);
     }
 
     #[test]

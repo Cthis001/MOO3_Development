@@ -1447,7 +1447,8 @@ fn real_colonies_order_their_own_defence() {
         banner: Default::default(),
         picks: None,
     }];
-    let mut s = GameState::with_empires(7, &config, &setups);
+    // Colonies order them by rare rolls; in this game some do.
+    let mut s = GameState::with_empires(8, &config, &setups);
     let me = s.empires[1].id;
     let mut rng = moo3_core::GameRng::new(5);
     let mut kinds = Vec::new();
@@ -6891,7 +6892,7 @@ fn real_homeworld_moons_help_their_mines() {
             .flat_map(|y| &y.planets)
             .find(|p| p.owner == Some(e.id))
             .unwrap();
-        let fx = moo3_sim::homeworld::moon_effects(&races, &info, home, &[]);
+        let fx = moo3_sim::homeworld::moon_effects(&races, &info, 0, home, &[]);
         // Only ever additions, and only when a moon is better.
         assert!(
             fx.iter()

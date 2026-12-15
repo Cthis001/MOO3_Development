@@ -389,8 +389,16 @@ stored as 0). The three tax rates start at:
 * planet share (`+0xb0`): `Total Tax Percent / 100 - (empire + system)`
   (corrected: the empire and system parts are subtracted, `0x6f43f0`)
 
-A planet's own rate is not set from these: the colony starts at 0 and the
-viceroy raises it (below).
+A planet's own rate (colony `+0x80`) starts at the planet share (empire
+slot 89, `0x67db10`) whenever it gets an owner: settled, conquered or gone
+over (planet slot 138, `0x693c90`, which makes the colony's record when
+there is none and sets the rate either way), and for a homeworld when its
+empire gets its starting government (empire slot 74, then planet slot 43,
+`0x6937e0`). The viceroy moves it from there (below), from the turn after;
+it gives no order while the game is made, so the first turn's saves hold
+the share itself. (Corrected in pass 176: these notes had the rate start
+at 0, and new games of the port taxed far too little at first.) Ported in
+`GameState::new_rates` and `GameState::with_empires`.
 
 ## Government buildings (`tGovDEA`)
 
