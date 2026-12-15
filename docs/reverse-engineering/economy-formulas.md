@@ -197,11 +197,19 @@ second pass, by the weight `0x6b6aa0` gives each other region.
 ## Open items
 
 - Confirm step 3 of growth (direction of each gap) with a save-game test.
-- `tRecDEA` output is not traced yet. `tMilitaryDEA` is below. Government
+- `tRecDEA` and `tMilitaryDEA` are in
+  [`government-unrest-research.md`](government-unrest-research.md),
+  "Military and recreation areas" (pass 168). Government
   buildings, tax income, unrest, research spending and order names are in
   [`government-unrest-research.md`](government-unrest-research.md).
 
 ## Military areas (`tMilitaryDEA`, pass 26)
+
+> **Update (pass 168):** this first reading named the lists wrongly. The
+> base row goes on the area's own region, levels 2 and 3 on the planet,
+> and 4 and 5 on the owner's side of the system, level 5 also reaching the
+> owner's systems one lane away. See
+> [`government-unrest-research.md`](government-unrest-research.md).
 
 Slot 4 (`0x66d1f0`) works like the government area's:
 

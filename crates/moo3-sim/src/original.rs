@@ -673,11 +673,29 @@ pub fn empires(
                 continue;
             }
             if let Some(c) = &gp.colony {
-                colony(planet, c);
+                colony(planet, gp, c);
+                let owner = planet.owner.and_then(|o| out.empires.get(o.0 as usize));
+                if let Some(e) = owner {
+                    let rate = planet.tax_rate + e.taxes.system + e.taxes.empire;
+                    planet.economy.idle = idle(&planet.economy, rate);
+                }
             }
         }
     }
     out
+}
+
+/// The idle share of last turn's people times the planet's tax `rate`
+/// (planet `+0x48`), which a save does not keep. Last turn's people are
+/// what its food needs add up to, since a race's shares add up to 1; a
+/// race that eats less than that counts as having nobody idle.
+fn idle(l: &crate::economy::Ledger, rate: Fixed) -> Fixed {
+    let people = l.bio_food_needed + l.mineral_food_needed;
+    if l.employed <= Fixed::ZERO || people <= l.employed {
+        return Fixed::ZERO;
+    }
+    let share = (people - l.employed).checked_div(people);
+    share.unwrap_or(Fixed::ZERO) * rate
 }
 
 /// A colony's own figures (`0x60a0c0`): its tax rate (`+0x80`), money
@@ -695,7 +713,7 @@ pub fn empires(
 /// * otherwise a technology's tag: a ground unit type's (`Infantry`, see
 ///   [`crate::ground::UNIT_TECH`]) or a building's, whose placement code
 ///   (`crate::planet_buildings::place_code`) is the entry's sixth number.
-fn colony(planet: &mut Planet, c: &gam::Colony) {
+fn colony(planet: &mut Planet, p: &gam::Planet, c: &gam::Colony) {
     planet.tax_rate = fixed(c.field_80);
     planet.budget.balance = i64::from(c.field_88[0] as i32);
     for (share, &v) in planet.budget.shares.iter_mut().zip(&c.field_90) {
@@ -716,6 +734,11 @@ fn colony(planet: &mut Planet, c: &gam::Colony) {
         .collect();
     planet.economy.set_fixed(&values);
     planet.economy.au = i64::from(f.field_68 as i32);
+    // What the last turn's staffing (planet slot 31) left, but for the
+    // idle share, which is not in the file ([`idle`]).
+    planet.economy.employed = fixed(p.field_170);
+    let mut areas = p.regions.iter().flat_map(|r| r.activities.iter().flatten());
+    planet.economy.staffing = areas.next().map_or(Fixed::ZERO, |a| fixed(a.field_28));
     let queue = |m: &gam::Market| -> Vec<crate::shipyard::BuildItem> {
         m.entries
             .iter()

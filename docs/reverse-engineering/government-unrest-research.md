@@ -100,10 +100,81 @@ Ported in `crates/moo3-sim/src/government.rs`: the score, the check and
 state, tax and oppression unrest, and the states' effects on each
 region's output. Each turn the viceroy runs first, then tax unrest, then
 each region's oppression and unrest update, then production with the
-regions' new states. The original's order between the region modifier
-rebuild and the unrest update is not traced. Starvation unrest is ported
-too (see Starvation below); the other causes need systems that are not
-built yet.
+regions' new states. Starvation unrest is ported too (see Starvation below), and so are the
+two Harvester causes (11 and 12; see
+[`economy-turn.md`](economy-turn.md), "Harvesters feeding").
+
+### When unrest is worked out (pass 168)
+
+The autosaves settle what counts. In one turn:
+
+1. **Orders** (turn step 12, `0x4ac530`): empire slot 47 fills the
+   modifier lists a first time. Then empire slot 78 ends with the budget's
+   unrest item (`0x679ae0`), which buys reductions from last turn's unrest.
+2. **Aging** (`0x4ac190`): empire slot 49 clears the lists (planet slot
+   49, `0x699c70`, clears planet `+0x50`), then slot 47 fills them again.
+3. The spending and sharing steps run.
+4. **The star step**: planet slot 358 (`0x699150`, growth), then slot 359
+   (`0x699630`), which runs each region's slot 3, the unrest score.
+
+Two things follow:
+
+- **Unrest from taxes counts twice.** It goes on a list of the colony's
+  own (`+0x258`), which planet slot 49 does not clear, so both fills stay.
+  Both use the viceroy's new rate. Where the list is emptied between turns
+  was not found (no code was found that adds `+0x258` and clears it), but
+  the saves show it does not build up: two entries fit, three do not.
+  The oppression entries go on the region's list and count once.
+- **The budget's unrest item works.** Its entries on planet `+0x50` are
+  cleared, but it also keeps each on the empire (`+0x8d8`, `+0x8dc`,
+  `+0x8e0`: records of 16 bytes, a planet and an amount), and slot 47 puts
+  those back in aging. So a reduction counts once, in the turn it is paid
+  for. An earlier pass missed the second list and called the item useless.
+
+### Military and recreation areas (pass 168)
+
+Both calm unrest in their slot 4, beside the government areas (planet slot
+47). Their slot 3 counts them first: on the planet (slot 268, colony
+`+0x20c` and `+0x204`) and on the owner's side of a system (`tSystemImp`
+slot 92: `+0xdc`/`+0xe0` military, `+0xd4`/`+0xd8` recreation; the second
+of each pair for the areas that reach one lane away, counted in the
+neighbouring systems too). The counts pick the rows of `MilDimRet` and
+`RecDimRet`. `lv` is the slot 18 capacity, truncated.
+
+Military (`0x66d1f0`), `eff = (Extra + MilEff adds) x MilEff multipliers x
+infrastructure x gravity`, all times `Governmod` row 2 for the owner's
+government:
+
+| From `lv` | Calms | By `MilDEA` `UnrestRed` |
+|---|---|---|
+| any | the area's region only | row 0 |
+| 2 | the planet | row 1 x `MilDimRet` column 0 |
+| 3 | the planet | row 2 x column 1 |
+| 4 | the owner's side of the system | row 3 x column 2 |
+| 5 | the same, and the owner's systems one lane away | row 4 x column 3 |
+
+Recreation (`0x66e3d0`), `eff = (Extra + RecEff adds) x RecEff multipliers
+x infrastructure`, with neither the gravity nor the government:
+
+| From `lv` | Calms | By `RecDEA` **`Tourism`** |
+|---|---|---|
+| any | the planet | row 0 x `RecDimRet` column 0 |
+| 2 | the planet | row 1 x column 1 |
+| 3 | the owner's side of the system | row 2 x column 2 |
+| 4 | the same, and the owner's systems one lane away | row 3 x column 3 |
+
+`RecDEA` has an `UnrestRed` column, which no code reads (`0x95a2c8` and its
+rows have no references); slot 4 reads `Tourism` beside it. The player's
+capital in the autosaves fits that reading exactly.
+
+**In the port**: `gov_areas::military_pushes` and `recreation_pushes`, with
+`sharing` for the counts.
+
+**Against the autosaves** (52 planet turns): the mean gap in unrest fell
+from 3.77 to 0.52, with 28 exact (5 before). Most of what is left is the
+computer empires' own choice of unrest budget: with the save's budgets put
+in, 43 are exact. The other nine are not explained: two are 3 too low, one
+new colony reads 0 in the save, and the rest are off by 0.3 to 1.3.
 
 ### Causes of unrest (`0x685c50`)
 
@@ -382,14 +453,17 @@ area's slot 3 when the region rebuilds its list, cleared by planet slot
 planet:  Infrastr *= 1 + GovInfrastructure[l].Base x eff x GovDimRet[n]
 SystSeat: system Infrastr *= 1 + GovInfrastructure[l].System x eff
 ImpeSeat: system Infrastr *= 1 + (Sector + Empire) x eff,
-          and each planet of the system held by the owner
+          and the owner's systems one star lane away
           Infrastr *= 1 + GovInfrastructure[l].Empire x eff
 ```
 
-The efficiency here reads region `+0x40` as it stands: the saves fit
-`x = (1 + 0.04x)(1 + 0.03x)(1 + 0.03x)(1 + 0.01x)` (1.13 for the person's
-capital), last turn's value, not the 1 that `0x6c0000` has just set; the
-port reads last turn's value.
+The efficiency here reads region `+0x40` as 1, which `0x6c0000` has just
+set, and the planet's work factor (slot 136), which is what moves a
+planet's infrastructure from turn to turn: it compares the people employed
+last turn with the people there now. Pass 122 read last turn's
+infrastructure instead and gave the seat's own planets the one-lane step;
+pass 168 corrected both, and 49 of 52 planet turns in the autosaves match
+exactly (5 before).
 
 **Slot 4** (`0x66bc60`), with `eff = (BaseCapacity Extra + GovEff adds) x
 GovEff multipliers x region slot 10 x the gravity's efficiency
@@ -403,7 +477,7 @@ planet:   MdUnrest -= GovUnrestReduce[lv].Base x govmod x GovDimRet[n] x eff
 SystSeat: system MdUnrest -= GovUnrestReduce[lv].System x eff x govmod
           system gTaxColl *= 1 + GovTaxMoney[tl].System x eff
 ImpeSeat: system MdUnrest -= (Sector + Empire)[lv] x eff x govmod,
-          and each planet of the system held by the owner
+          and the owner's systems one star lane away
           MdUnrest -= GovUnrestReduce[lv].Empire x eff x govmod
           empire gTaxColl *= 1 + GovTaxMoney[tl].Empire x eff
 ```
@@ -414,8 +488,9 @@ added at `+0x48`.
 **In the port** (`moo3_sim::gov_areas`, run from the economy turn before
 any planet's turn): `Region::infrastructure` holds region `+0x40`,
 imported from saves, and the ledger multiplies by it. Pushes go to the
-planet, every planet of the system, the owner's planets there, or every
-planet of the owner, which is what each list reaches.
+planet, the owner's side of the system (`tSystemImp`), the owner's systems
+one lane away, or every planet of the owner, which is what each list
+reaches.
 
 ## Tax income (`tPlanet` slot 41, `0x6b4ab0`)
 

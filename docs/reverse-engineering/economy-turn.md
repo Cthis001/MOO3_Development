@@ -178,7 +178,8 @@ All are `capacity × efficiency`, added to the ledger:
   slot 31, over the people, slot 19) and `idle` planet `+0x48`: 1, unless
   `0 < u < 1`, when it is `2 - 1 / ((1 - idle - u) / u + 1)`, that is
   `2 - u / (1 - idle)`. A planet with fewer jobs than people works its
-  areas harder. Saves keep it (the colony's fifth fixed value from
+  areas harder. The first read comes before slot 31, so the employed and
+  idle are last turn's and the people this turn's (pass 168). Saves keep it (the colony's fifth fixed value from
   `+0x1d8`): 1.04 to 1.21 on the sample capitals. Ported as
   `economy::colony_factor`.
 - **Unrest level** (region slot 2) is region `+0x1c`.
@@ -230,7 +231,7 @@ and the oppression they expect.
 **Ported** as `economy::Local`, built by `homeworld::locals` for each
 region that is not the owner's own people's. Left out:
 
-- People as food (`PopFood`, species 5, region slot 70, `0x6bea20`).
+- People as food: done since, see "Harvesters feeding" below.
 - Another empire's picks. Migrants from it keep their species and race in
   the port, but only their race's plain row.
 - The AI's region score (`0x6bd690`) takes the region's species, or the
@@ -242,7 +243,7 @@ The ledger lives on the colony object (planet `+0x15c`), starting at
 `+0xd0`. Each turn, for a planet with a colony:
 
 1. The ledger is cleared (`0x6b5e70`).
-2. Government areas get their share of seat effects (not ported).
+2. Harvesters feed on the planet's other peoples (below).
 3. Each region's output (region slot 19) is added in.
 4. **Food balance**, for bio (needs `+0xd0`, produced `+0xf0`) and the
    same for minerals (`+0xd8`, `+0xf8`): produced is kept at `+0x180` /
@@ -254,6 +255,31 @@ The ledger lives on the colony object (planet `+0x15c`), starting at
    (`+0x170`, `+0x178`). The stocks industry draws on are `+0x180` and
    `+0x188`: everything produced (ledger `+0xb0`, `+0xb8`).
 6. The ledger is added into the empire's total.
+
+### Harvesters feeding (pass 168)
+
+Species 5 (the Ithkul) eats people. Planet slot 21 counts the planet's
+peoples by species and race (planet slot 175, `0x695b10`) and takes the
+most numerous Harvester race there, `H` people strong (the first of
+equals). Without Harvesters nothing happens.
+
+If anyone else lives on the planet, up to `H / 10` are eaten, region by
+region in order (region slot 70, `0x6bea20`), from every region that is
+not that Harvester race's own:
+
+- A people whose `FoodVal` (`v`, from `Racemod`) is under 0 is left alone.
+- The region loses `e = min(its people, what is still to be eaten)`.
+- The planet's food gains `v x e x 10`, and its minerals
+  `(1 - v) x e x 10` when `v` is under 1.
+- If people are left in the region, they get unrest of `2 x H` (cause 11),
+  whether any of them were eaten this turn or not.
+
+If no region gave anyone with `v` of 1 or more, every Harvester region on
+the planet gets a flat 20 unrest (cause 12, "no Harvester food"). So
+Harvesters living alone are always angry. In the autosaves that was the
+whole 20 missing from the Ithkul empire's planets.
+
+Ported as `moo3_sim::harvesters`, for planets with an owner.
 
 ## The empire's economic turn (empire slot 79, `0x673a20`)
 

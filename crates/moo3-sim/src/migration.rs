@@ -83,7 +83,7 @@ pub(crate) fn main_people(regions: &[Region], own: Option<People>) -> Option<Peo
 
 /// Region slot 13 (`0x6be030`): change a region's people. Fewer than the
 /// least a region keeps are gone, and the region forgets who they were.
-fn add(region: &mut Region, amount: Fixed) {
+pub(crate) fn add(region: &mut Region, amount: Fixed) {
     region.population += amount;
     if region.population < crate::colonize::min_population() {
         region.population = Fixed::ZERO;
