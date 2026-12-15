@@ -157,10 +157,7 @@ fn each_area<F: FnMut(&Context<'_>, usize, &Region, usize)>(
             if *kind != Some(AreaKind::Government) {
                 continue;
             }
-            match rcx.for_area(region, slot) {
-                Some(m) => f(&Context { mods: &m, ..rcx }, i, region, slot),
-                None => f(&rcx, i, region, slot),
-            }
+            rcx.in_area(region, i, slot, |acx| f(acx, i, region, slot));
         }
     }
 }

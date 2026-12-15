@@ -137,7 +137,9 @@ specials that reach no further, its areas, buildings and unrest state),
 **the region's people's own race row** (`0x6cab60` with the region's
 species and race), then the planet's chain (planet slot 46, `0x6a1f20`:
 with a colony, the planet's list `+0x50` and the colony's `+0x258`; then
-the system's).
+the system's). An empire's picks are part of its people's row, not of
+the planet's chain, so another people on its planets does not get them
+(pass 166, [`economy-turn.md`](economy-turn.md), "Whose race counts").
 
 ### The other "growth" function weighs a destination
 

@@ -419,9 +419,10 @@ turn until the ruin runs out. That is the one way `AddReseE` counts.
   the planet stays nobody's. They grow there by their own species'
   rules ([population.md](population.md)), a colony ship lands only in a
   region they do not hold (`ColonyFailedNoRegion` when they hold them
-  all), and under a new owner they stay who they are. What else reads a
-  region's own species (the economy, unrest, the AI's settling factor)
-  is still the owner's in the port.
+  all), and under a new owner they stay who they are. The economy and
+  unrest go by a region's own people too (pass 166,
+  [economy-turn.md](economy-turn.md)); the AI's settling factor and
+  ground combat still read the owner's in the port.
 * On a planet nobody owns a special's entries count twice
   (`specials::copies`; see [population.md](population.md)): the lists
   are filled twice a turn and only an owner empties them in between.

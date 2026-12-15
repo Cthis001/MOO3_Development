@@ -8450,3 +8450,41 @@ fn migration_target_marks_come_and_go() {
     dead.abandon(at, cap, reason::DEPOPULATED);
     assert_eq!(planet_at(&mut dead, at, cap).migration_targets, mine);
 }
+
+/// Each region works and eats as its own people do: another people on an
+/// empire's planet want their own food, and an economy area among them
+/// has their race's modifiers, not the owner's.
+#[test]
+fn a_region_works_and_eats_as_its_own_people() {
+    use moo3_core::Fixed;
+    use moo3_sim::economy::{AreaKind, Areas};
+    let (mut s, me, _, _, _) = settlers_at_home();
+    let e = s.empires.iter().find(|e| e.id == me).unwrap();
+    let (at, cap) = (e.home.unwrap(), e.capital.unwrap());
+    {
+        // One research area, and everyone in its region.
+        let p = planet_at(&mut s, at, cap);
+        for r in &mut p.body.regions {
+            r.areas = Areas::default();
+            r.population = Fixed::ZERO;
+        }
+        p.body.regions[0].areas = Areas([Some(AreaKind::Research), None, None]);
+        p.body.regions[0].population = Fixed::from_int(4);
+    }
+    let mut theirs = s.clone();
+    planet_at(&mut theirs, at, cap).body.regions[0].people = Some(NATIVES);
+    s.advance(&[]);
+    theirs.advance(&[]);
+    let ours = planet_at(&mut s, at, cap).economy;
+    let theirs = planet_at(&mut theirs, at, cap).economy;
+    // The fixture's empires list no food; its natives eat 80% bio and 20%
+    // mineral.
+    assert_eq!(ours.bio_food_needed, Fixed::ZERO);
+    let want = |pct: i64| (Fixed::from_int(4) * Fixed::from_int(pct)).div_int(100);
+    let near = |a: Fixed, b: Fixed| (a.raw() - b.raw()).abs() < 16;
+    assert!(near(theirs.bio_food_needed, want(80)), "{theirs:?}");
+    assert!(near(theirs.mineral_food_needed, want(20)), "{theirs:?}");
+    // The owner's race adds to research areas; the natives' does not.
+    assert!(theirs.research > Fixed::ZERO);
+    assert!(theirs.research < ours.research);
+}
