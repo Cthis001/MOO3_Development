@@ -919,8 +919,8 @@ slot 65 (`0x6c12c0`) removes destroyed region buildings and areas.
   its areas). An area's jobs (`0x669880`) are `PopulationReq` for its type
   plus its buildings' `Employee` values. `0x4181f0` adds the `=` (and
   `?`) entries of a tag, so `Employee=0.125` is 0.125 jobs.
-- Region buildings add their `Cost` to the region's value in the AI's
-  region score (region slot 88, `0x6bd690`).
+- The region's worth to an empire (region slot 88, `0x6bd690`) adds up its
+  buildings' `Cost` and then does not use it (pass 183, `diplomacy.md`).
 - **The region's list** (pass 97). Region slot 87 (`0x6bff60`) rebuilds
   the region's own modifier list at `+0x70` each turn: the two objects at
   `+0x50`/`+0x54` (slot 8 each), each area's slot 3 (the government

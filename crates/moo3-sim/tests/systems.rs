@@ -6575,6 +6575,65 @@ fn a_planet_that_breaks_away_founds_an_empire_with_what_its_old_one_knew() {
     assert!(s.empires[to.0 as usize].alive);
 }
 
+#[test]
+fn a_planet_is_given_away() {
+    use moo3_sim::diplomacy::GIFT;
+    use moo3_sim::exchange::{planets, Goods};
+    use moo3_sim::{Command, CommandBuffer, Controller, Issuer};
+    let mut s = two_races();
+    let (star, orbit) = home_planet(&s, 1);
+    let (to, from) = (s.empires[0].id, s.empires[1].id);
+    for e in &mut s.empires {
+        e.controller = Controller::Human;
+    }
+    // Senators always have contact.
+    s.senate.seats[0] = moo3_sim::senate::seat::MEMBER;
+    s.senate.seats[1] = moo3_sim::senate::seat::MEMBER;
+    s.advance(&[]);
+    let goods = Goods::Planet { star, orbit };
+    let offers = |s: &moo3_sim::GameState, sender| {
+        let list = planets(s, from, to, sender);
+        list.into_iter().find(|i| i.goods == goods)
+    };
+    let gift = |s: &moo3_sim::GameState| CommandBuffer {
+        issuer: Issuer::Empire(from),
+        turn: s.turn,
+        commands: vec![Command::SendOffer {
+            to,
+            kind: GIFT,
+            emphasis: 3,
+            gives: vec![goods],
+            asks: Vec::new(),
+        }],
+    };
+    // Never its capital.
+    assert_eq!(offers(&s, from), None);
+    let order = gift(&s);
+    assert_eq!(s.clone().advance(&[order]).rejected.len(), 1);
+    s.empires[1].capital = None;
+    let given = offers(&s, from).unwrap();
+    let asked = offers(&s, to).unwrap();
+    assert!(given.worth[0] > 0 && given.worth[1] > 0);
+    // Worth as much to each whoever asks, but for what a dear planet adds.
+    assert!(asked.worth[1] <= given.worth[0]);
+    assert!(asked.worth[0] >= given.worth[1]);
+
+    let order = gift(&s);
+    let r = s.advance(&[order]);
+    assert!(r.rejected.is_empty(), "{:?}", r.rejected);
+    let owner = |s: &moo3_sim::GameState| {
+        let system = s.galaxy.systems[star.0 as usize].as_ref().unwrap();
+        let planet = system.planets.iter().find(|p| p.orbit == orbit);
+        planet.unwrap().owner
+    };
+    assert_eq!(owner(&s), Some(from), "read, not settled yet");
+    s.advance(&[]);
+    assert_eq!(owner(&s), Some(to));
+    assert!(s.fog.is_explored(to, star));
+    // It is no longer the giver's to give.
+    assert!(!s.hand_over(star, orbit, from, to));
+}
+
 /// Whoever holds a planet, its people stay who they were.
 #[test]
 fn people_left_behind_keep_their_name() {

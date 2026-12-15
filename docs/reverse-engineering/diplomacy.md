@@ -604,8 +604,8 @@ is not ported.
 
 ## Pass 50: gifts, demands and exchanges (notes)
 
-Pass 182, at the end of this section, ported technologies as items and
-corrected some of these notes.
+Passes 182 and 183, at the end of this section, ported technologies and
+planets as items and corrected some of these notes.
 
 `Gift` (31, `tGiveGiftMessage`), `Demand` (32, `tDemandGiftMessage`) and
 `Exhange Items` (33, `tQuidProQuoMessage`) carry up to three items from
@@ -616,7 +616,7 @@ picks the list for an empire). The item classes:
 |---|---|---|
 | `tMoneyExchangeItem` | nothing: returns 0 (`0x5b9500`) | nothing |
 | `tTechnologyExchangeItem` | `0x5b3450` (a report), then a project at state 3, so the taker knows it at once (`0x55d3c0(taker, tech, 3, 1)`); the five Antaran `rX01` to `rX05` technologies also call `0x464ba0` | 0 when the empire already knows it (`0x55be00`) |
-| `tPlanetExchangeItem` | `0x5b3410` (a report), then the planet's slot 139 gives it to the taker | the planet's value to the empire (planet slot 282), plus 3 times its slot 279 above 200 for the owner, doubled when it is the empire's home system |
+| `tPlanetExchangeItem` | `0x5b3410` (a report), then the planet's slot 139 gives it to the taker | the planet's value to the empire (planet slot 282), plus 3 times its slot 279 when that is above 200 for the owner, doubled when most people there are the owner's own (pass 183) |
 | `tPronouncementExchangeItem`, `tThirdPartyPronouncementExchangeItem` | keep the promised message | |
 
 So money offered in a trade or gift never moves.
@@ -751,9 +751,64 @@ last turn's; with the shipped rules it makes no difference. A person gives
 or demands one technology at a time on the diplomacy screen: New Exchange
 lists the messages, and pressed again the technologies.
 
+### Planets as items (pass 183)
+
+**Which planets** (`0x5b9630`). All of the giver's but its capital. The
+sender never offers one with a region in revolt (`+0x14c` of 4), but can
+ask for one. The weight in a computer empire's draw, for the counter-offers
+still to come: with `n` regions and `s` = 13 - n,
+
+* asked for: `s` (doubled when most people there are of the taker's race,
+  halved when of another species) times the asker's presence in the system
+  over the owner's (star slot 32, `0x6d54a0`: a running figure, up to 50);
+* its own: (value + 5) / 10 times `s`, halved when most people are of its
+  species but another race, and 0 for its own people or a value above 200.
+
+**What one is worth** (planet slot 282, `0x6a7a70`, for any empire):
+
+* each region's worth (region slot 88, `0x6bd690`). A region of another
+  species: (L² + (300 g - 2)² + (F + 1)² + M²) x gravity efficiency + its
+  people, where `L` is the population limit of the people there, `g`
+  `MaxGrowthRate` for their fertility with `mPopGrow`, `F` and `M` the food
+  and minerals of a full farm and mine. For species 2 `M²` counts twice;
+  for species 3 `M²` counts 1.5 times and `(F + 1)²` half. A region of the
+  empire's own species is its people times 1.7, or 1.2 of another race, and
+  nothing else (original-bugs.md, 61). An empty region goes as the
+  empire's own, so it is worth nothing. The region's buildings' `Cost` is
+  added up and then not used;
+* the `Cost` of the planet's own buildings times `+0x28`, the owner's Heavy
+  Foot of Government;
+* (3 x gross product + 10 x (research + industry, colony `+0x100` and
+  `+0x130`)) times a factor by the star lanes to the nearest system with a
+  planet of the empire's (slot 330, `0x6a7dd0`; wormholes and off-road
+  links do not count): 1.5 for the same system, 1.25 for the next, then
+  1 - 0.1 for each lane past the second, 0.1 at least.
+
+The message's slot 26 then gives the owner 3 times the planet's value more
+when that is above 200, and doubles the lot when most people there are the
+owner's own. Asked for a planet, the receiver's side (item slot 8,
+`0x5b9a60`) adds the 3 times to the sender's worth instead
+(original-bugs.md, 62).
+
+**Handing one over** (slot 139, `0x69d840`). Only while the giver still
+owns it and every region is one of the two empires'. The planet leaves its
+owner as a conquered one does (`0x6a2c40` with reason 0 and nobody taking
+it: queues emptied, forced labourers let go, no longer a migration target),
+and the taker gets it as an heir does ([`breakaway.md`](breakaway.md)): a
+full view, and the system explored. The people stay who they are.
+`0x5b5200` means to add lasting goodwill, but names no empires, as for
+technologies (59).
+
+**In the port**: `exchange::Goods`, `exchange::planets`,
+`planet_value::worth_to` and `GameState::hand_over`. The worth to the
+receiver is worked out when the message is sent, not when it is read. The
+computer empires' own draws (which the shipped rules never reach) leave
+planets out. On the diplomacy screen the other empire's planets are listed
+once the player has seen their surface.
+
 ### Not ported yet
 
-Planets and promised pronouncements as items, counter-offers; tribute; sanctions and embargoes; `Threat`; the AI's
+Promised pronouncements as items, counter-offers; tribute; sanctions and embargoes; `Threat`; the AI's
 gifts, demands, exchanges and alliance obligations; the Senate's contact; the local player's notices; the
 empires' war counters.
 

@@ -2136,7 +2136,7 @@ impl GameState {
         let Some(rules) = self.races.clone() else {
             return;
         };
-        crate::exchange::revalue(&mut self.diplomacy, &self.empires);
+        crate::exchange::revalue(&mut self.diplomacy, &self.empires, &self.galaxy);
         crate::diplomacy::mark_seen(&mut self.diplomacy, &self.galaxy);
         let parties = self.parties(&rules);
         let met = crate::diplomacy::make_contact(&mut self.diplomacy, &rules.diplomacy, &parties);
@@ -2983,7 +2983,14 @@ impl GameState {
             };
             for m in moved {
                 for item in &m.items {
-                    host.learn_at_once(m.to, usize::from(item.app), &mut rng);
+                    match item.goods {
+                        crate::exchange::Goods::Tech(app) => {
+                            host.learn_at_once(m.to, usize::from(app), &mut rng);
+                        }
+                        crate::exchange::Goods::Planet { star, orbit } => {
+                            host.state.hand_over(star, orbit, m.from, m.to);
+                        }
+                    }
                 }
             }
         }

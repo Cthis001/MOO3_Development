@@ -3,11 +3,11 @@
 //! side, and how a computer empire fills them. See `diplomacy.md`, "Gifts,
 //! demands and exchanges of technologies (pass 182)".
 //!
-//! Only technologies are ported as items. Planets and promised
-//! pronouncements are not yet.
+//! Technologies and planets are ported as items (pass 183 for planets,
+//! "Planets as items"). Promised pronouncements are not yet.
 
 use moo3_core::rng::GameRng;
-use moo3_core::{EmpireId, Fixed};
+use moo3_core::{EmpireId, Fixed, StarId};
 
 use crate::diplomacy::{self as d, Diplomacy, Message};
 use crate::modifiers::fixed_from_f64;
@@ -21,11 +21,25 @@ pub const MAX_ITEMS: usize = 3;
 /// a computer empire gives it away (`0x6210b0` passes 10).
 const GIFT_LEAD: i64 = 10;
 
-/// A technology in a message (`tTechnologyExchangeItem`).
+/// Above this a planet's value (`+0x168`) raises its price (`0x5b9960`).
+const DEAR_PLANET: i64 = 200;
+/// The unrest state an empire no longer gives a planet away in.
+const REVOLT: u8 = 4;
+
+/// What can change hands.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Goods {
+    /// A technology (`tTechnologyExchangeItem`), by
+    /// [`ResearchRules::applications`].
+    Tech(u16),
+    /// A planet (`tPlanetExchangeItem`).
+    Planet { star: StarId, orbit: u8 },
+}
+
+/// Something in a message (`tExchangeItem`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Item {
-    /// By [`ResearchRules::applications`].
-    pub app: u16,
+    pub goods: Goods,
     /// What it is worth to the message's sender (`+4`) and to its receiver
     /// (`+8`), whichever of them gives it.
     pub worth: [i32; 2],
@@ -157,9 +171,78 @@ pub fn technologies(
         }
         let (give, take) = (whole(give), whole(take));
         let worth = if asked { [take, give] } else { [give, take] };
-        let app = i as u16;
-        out.push((Item { app, worth }, weight));
+        let goods = Goods::Tech(i as u16);
+        out.push((Item { goods, worth }, weight));
     }
+    out
+}
+
+/// The planets `giver` could hand to `taker`, as items of a message from
+/// `sender`, one of the two (`0x5b9630`): all but its capital, and of the
+/// sender's own, none with a region in revolt.
+///
+/// To the taker a planet is worth what [`planet_value::worth_to`] gives
+/// (item slots 7 and 8, `0x5b9960` and `0x5b9a60`). To its owner it is
+/// worth 3 times its value more when that is above 200, and all of that
+/// twice when most people there are the owner's own. Asked for a planet,
+/// the original adds those 3 times to the sender's side instead; kept.
+///
+/// [`planet_value::worth_to`]: crate::planet_value::worth_to
+pub fn planets(state: &GameState, giver: EmpireId, taker: EmpireId, sender: EmpireId) -> Vec<Item> {
+    let (Some(rules), Some(g)) = (state.races.as_ref(), state.empire(giver)) else {
+        return Vec::new();
+    };
+    let own = rules.race_for(g.id, g.race);
+    let own = own.map(|i| crate::migration::people_of(&i));
+    let whole = |v: i64| v.clamp(0, i64::from(i32::MAX)) as i32;
+    let mut out = Vec::new();
+    for (star, system) in state.galaxy.systems.iter().enumerate() {
+        let at = StarId(star as u32);
+        for p in system.iter().flat_map(|s| &s.planets) {
+            let capital = g.home == Some(at) && g.capital == Some(p.orbit);
+            if p.owner != Some(giver) || capital {
+                continue;
+            }
+            let regions = &p.body.regions;
+            if sender == giver && regions.iter().any(|r| r.unrest_state >= REVOLT) {
+                continue;
+            }
+            let worth = |e| crate::planet_value::worth_to(state, star, p, e).round();
+            let (mut give, mut take) = (worth(giver), worth(taker));
+            let value = crate::planet_value::planet_value(state, star, p).total();
+            if i64::from(value) > DEAR_PLANET {
+                let more = 3 * i64::from(value);
+                if sender == giver {
+                    give += more;
+                } else {
+                    take += more;
+                }
+            }
+            if own.is_some() && crate::migration::main_people(regions, own) == own {
+                give *= 2;
+            }
+            let (give, take) = (whole(give), whole(take));
+            let goods = Goods::Planet {
+                star: at,
+                orbit: p.orbit,
+            };
+            let worth = if sender == giver {
+                [give, take]
+            } else {
+                [take, give]
+            };
+            out.push(Item { goods, worth });
+        }
+    }
+    out
+}
+
+/// Everything `giver` could hand to `taker` in a message from `sender`,
+/// planets first (`0x5bcd40`).
+fn all_goods(state: &GameState, giver: EmpireId, taker: EmpireId, sender: EmpireId) -> Vec<Item> {
+    let mut out = planets(state, giver, taker, sender);
+    let techs = technologies(state, giver, taker, sender, None);
+    out.extend(techs.into_iter().map(|e| e.0));
     out
 }
 
@@ -264,14 +347,13 @@ fn balance(
 }
 
 /// Make the message an empire's order describes, its items valued (slot
-/// 26). `gives` and `asks` are technologies by
-/// [`ResearchRules::applications`].
+/// 26).
 pub fn message(
     state: &GameState,
     (from, to): (EmpireId, EmpireId),
     (kind, emphasis): (u8, u8),
-    gives: &[u16],
-    asks: &[u16],
+    gives: &[Goods],
+    asks: &[Goods],
 ) -> Result<Message, String> {
     let fits = match kind {
         d::GIFT => !gives.is_empty() && asks.is_empty(),
@@ -282,14 +364,17 @@ pub fn message(
     if !fits || gives.len() > MAX_ITEMS || asks.len() > MAX_ITEMS {
         return Err(format!("message kind {kind} cannot carry those items"));
     }
-    let pick = |giver, taker, apps: &[u16]| {
-        let list = technologies(state, giver, taker, from, None);
+    let pick = |giver, taker, goods: &[Goods]| {
         let mut out: Vec<Item> = Vec::new();
-        for &app in apps {
-            let item = list.iter().map(|e| e.0).find(|i| i.app == app);
-            match item.filter(|_| out.iter().all(|o| o.app != app)) {
-                Some(item) => out.push(item),
-                None => return Err(format!("technology {app} cannot change hands")),
+        if goods.is_empty() {
+            return Ok(out);
+        }
+        let list = all_goods(state, giver, taker, from);
+        for &g in goods {
+            let item = list.iter().find(|i| i.goods == g);
+            match item.filter(|_| out.iter().all(|o| o.goods != g)) {
+                Some(&item) => out.push(item),
+                None => return Err(format!("{g:?} cannot change hands")),
             }
         }
         Ok(out)
@@ -299,22 +384,36 @@ pub fn message(
     Ok(m)
 }
 
-/// A technology is worth nothing to an empire that knows it by the time
-/// the message is read (item slots 7 and 8).
-pub fn revalue(diplomacy: &mut Diplomacy, empires: &[crate::empire::Empire]) {
-    let known = |id: EmpireId, app: u16| {
-        let e = empires.iter().find(|e| e.id == id);
-        e.is_some_and(|e| knows(&e.tech, usize::from(app)))
+/// Goods are worth nothing to an empire that has them by the time the
+/// message is read (item slots 7 and 8).
+pub fn revalue(
+    diplomacy: &mut Diplomacy,
+    empires: &[crate::empire::Empire],
+    galaxy: &crate::galaxy::Galaxy,
+) {
+    let has = |id: EmpireId, goods: Goods| match goods {
+        Goods::Tech(app) => {
+            let e = empires.iter().find(|e| e.id == id);
+            e.is_some_and(|e| knows(&e.tech, usize::from(app)))
+        }
+        Goods::Planet { star, orbit } => {
+            let system = galaxy.systems.get(star.0 as usize);
+            let mut planets = system
+                .iter()
+                .flat_map(|s| s.iter())
+                .flat_map(|s| &s.planets);
+            planets.any(|p| p.orbit == orbit && p.owner == Some(id))
+        }
     };
     let sides = diplomacy.relations.iter_mut().flat_map(|r| &mut r.sides);
     for m in sides.flat_map(|s| &mut s.inbox) {
         for i in &mut m.items[0] {
-            if known(m.to, i.app) {
+            if has(m.to, i.goods) {
                 i.worth[1] = 0;
             }
         }
         for i in &mut m.items[1] {
-            if known(m.from, i.app) {
+            if has(m.from, i.goods) {
                 i.worth[0] = 0;
             }
         }
@@ -328,7 +427,8 @@ mod tests {
 
     fn item(app: u16, worth: i32) -> (Item, i64) {
         let worth = [worth, worth];
-        (Item { app, worth }, 1)
+        let goods = Goods::Tech(app);
+        (Item { goods, worth }, 1)
     }
 
     #[test]
