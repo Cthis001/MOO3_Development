@@ -134,8 +134,9 @@ fn golden_systems() {
 }
 
 // The hash takes in each region's and planet's specials (5.6) and the
-// employed and staffing a planet's last turn left (5.9).
-const GOLDEN: u64 = 0x6475_8fc8_81e0_47af;
+// employed and staffing a planet's last turn left, and each planet's
+// grants and the empire it collects system tax for (5.9).
+const GOLDEN: u64 = 0x0a6d_f1a2_78f1_0e2f;
 
 /// On the shipped tables, when `MOO3_INSTALL_DIR` points at an install:
 /// every roll lands on a table entry and the spread looks like the game's.
@@ -4410,7 +4411,7 @@ fn real_computer_empires_attack() {
     let (mut landed, mut bombarded) = (0, 0);
     let (mut garrisons, mut breakups) = (0, 0);
     let mut footings = Vec::new();
-    for turn in 0..60 {
+    for turn in 0..80 {
         // They are all at war from turn 20 (pass 69 sends no
         // declarations of war yet).
         if turn >= 20 {
@@ -8875,4 +8876,147 @@ fn the_adviser_reads_this_turns_orders_and_the_last_planets_research() {
     assert_eq!((spent, room), (1800, 150));
     let (spent, _, room) = read(&s, &[set(far, 5, 900)]);
     assert_eq!((spent, room), (900, 100));
+}
+
+/// Planets ask for money (order 20); the grants go to those that asked,
+/// arrive with the taxes, and the request is done with.
+#[test]
+fn grants_reach_the_planets_that_asked() {
+    use moo3_sim::{Command, CommandBuffer, Issuer};
+    let loss = Fixed::from_ratio(1, 20).unwrap();
+    let mut s = calm_world(|r| r.government.transfer_loss = vec![loss; 4]);
+    let [_, near, far] = calm_places(&mut s);
+    let me = s.empires[1].id;
+    for (star, orbit) in [near, far] {
+        let b = &mut planet_at(&mut s, star, orbit).budget;
+        (b.balance, b.income) = (10, 10);
+    }
+    let ask = |(star, orbit): (moo3_core::StarId, u8), amount| Command::AskMoney {
+        star,
+        orbit,
+        amount,
+    };
+    // More than the home planet's own governor asks for.
+    const MUCH: u32 = 1_000_000;
+    // Another empire's planet.
+    let mut b = CommandBuffer::new(Issuer::Empire(s.empires[2].id), s.turn);
+    b.push(ask(near, 50));
+    assert_eq!(s.clone().advance(&[b]).rejected.len(), 1);
+    let turn = |s: &moo3_sim::GameState, money, asked: &[(moo3_core::StarId, u8)]| {
+        let mut s = s.clone();
+        s.empires[1].budget_items[moo3_sim::empire::GRANTS] = money;
+        let mut b = CommandBuffer::new(Issuer::Empire(me), s.turn);
+        for &p in asked {
+            b.push(ask(p, MUCH));
+        }
+        let r = s.advance(&[b]);
+        assert!(r.rejected.is_empty(), "{:?}", r.rejected);
+        s
+    };
+    let mut without = turn(&s, 0, &[far]);
+    let asked = |s: &moo3_sim::GameState| {
+        let mut asks = s.empires[1].asks.iter();
+        asks.any(|&a| a == (far.0, far.1, i64::from(MUCH)))
+    };
+    // With nothing to give, the request waits.
+    assert!(asked(&without));
+    let mut with = turn(&s, 200, &[far]);
+    assert!(!asked(&with));
+    assert_eq!(with.empires[1].transfers_lost, 10);
+    let money = |s: &mut moo3_sim::GameState, (star, orbit): (moo3_core::StarId, u8)| {
+        let b = &planet_at(s, star, orbit).budget;
+        (b.granting, b.granted, b.balance)
+    };
+    let before = money(&mut without, far);
+    assert_eq!(money(&mut with, far), (0, 190, before.2 + 190));
+    assert_eq!(money(&mut with, near), money(&mut without, near));
+    // Next turn it was granted nothing.
+    with.empires[1].budget_items[moo3_sim::empire::GRANTS] = 0;
+    with.advance(&[]);
+    assert_eq!(money(&mut with, far).1, 0);
+}
+
+/// The system's tax goes to one of the empire's planets there: the first
+/// it had, until it loses it.
+#[test]
+fn one_planet_collects_its_systems_tax() {
+    use moo3_sim::system::collector;
+    let mut s = calm_world(|_| {});
+    let (star, orbit) = home_planet(&s, 1);
+    let me = s.empires[1].id;
+    let other = s.empires[2].id;
+    let system = s.galaxy.systems[star.0 as usize].as_mut().unwrap();
+    let home = system
+        .planets
+        .iter()
+        .position(|p| p.orbit == orbit)
+        .unwrap();
+    assert_eq!(collector(system, me), Some(home));
+    assert_eq!(collector(system, other), None);
+    // A planet further in, gained later, does not take over.
+    let mut inner = system.planets[home].clone();
+    inner.budget = Default::default();
+    system.planets.insert(0, inner);
+    assert_eq!(collector(system, me), Some(home + 1));
+    // Losing the first hands it on, and the new owner collects there.
+    system.planets[home + 1].owner = Some(other);
+    assert_eq!(collector(system, me), Some(0));
+    assert_eq!(collector(system, other), Some(home + 1));
+
+    // The home planet's income has both taxes.
+    let mut s = calm_world(|_| {});
+    s.empires[1].taxes.system = Fixed::ZERO;
+    let mut taxed = s.clone();
+    taxed.empires[1].taxes.system = Fixed::from_ratio(1, 10).unwrap();
+    s.advance(&[]);
+    taxed.advance(&[]);
+    let own = planet_at(&mut s, star, orbit).budget.income;
+    let p = planet_at(&mut taxed, star, orbit);
+    let gross = p.economy.gross_product;
+    assert!(gross >= 10, "{gross}");
+    assert!(p.budget.income > own);
+}
+
+/// A queued item can be taken out of any of the three queues, by the
+/// planet's owner only.
+#[test]
+fn queued_items_can_be_taken_out() {
+    use moo3_sim::{Command, CommandBuffer, Issuer};
+    let mut s = calm_world(|_| {});
+    let (star, orbit) = home_planet(&s, 1);
+    let item = |design| moo3_sim::shipyard::BuildItem {
+        design,
+        count: 1,
+        cost: 1_000_000,
+        min_turns: 5,
+        turns: 0,
+        progress: 0,
+        building: None,
+        troop: false,
+        governor: false,
+    };
+    planet_at(&mut s, star, orbit).improvement_queue = vec![item(1), item(2), item(3)];
+    let take = |queue, at| Command::RemoveBuild {
+        star,
+        orbit,
+        queue,
+        at,
+    };
+    let mut mine = CommandBuffer::new(Issuer::Empire(s.empires[1].id), s.turn);
+    mine.push(take(2, 1))
+        .push(take(2, 2))
+        .push(take(3, 0))
+        .push(take(0, 0));
+    let mut theirs = CommandBuffer::new(Issuer::Empire(s.empires[2].id), s.turn);
+    theirs.push(take(2, 0));
+    let r = s.advance(&[mine, theirs]);
+    assert_eq!(r.rejected.len(), 4, "{:?}", r.rejected);
+    let left: Vec<u16> = planet_at(&mut s, star, orbit)
+        .improvement_queue
+        .iter()
+        .map(|i| i.design)
+        .collect();
+    // (The governor may have added one of its own.)
+    assert!(left.contains(&1) && left.contains(&3), "{left:?}");
+    assert!(!left.contains(&2), "{left:?}");
 }

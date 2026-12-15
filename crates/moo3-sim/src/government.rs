@@ -369,10 +369,20 @@ pub fn planet_taxes(gross_product: i64, rate: Fixed, mods: &Modifiers) -> i64 {
     (base * mul).trunc()
 }
 
+/// What a system raises at the system rate (the same slot 41 on
+/// `tSystemImp`): the gross product of the empire's planets there, times
+/// the rate and the collection multipliers of the system and empire,
+/// truncated. It goes to the planet that collects for the system
+/// ([`crate::system::collector`]).
+pub fn system_taxes(gross_product: i64, rate: Fixed, mods: &Modifiers) -> i64 {
+    let base = Fixed::from_raw(gross_product.saturating_mul(rate.raw()));
+    (base * mods.mul(tags::COLLECTION)).trunc()
+}
+
 /// What the empire raises at the empire rate (empire slot 41,
 /// `0x678350`): its children's gross product summed down to the planets
 /// (`0x6b49a0`), times the rate, rounded, into the treasury. The system
-/// rate's tax goes to the systems, which have no budget yet.
+/// rate's tax goes to a planet in each system ([`system_taxes`]).
 pub fn empire_taxes(gross_product: i64, rate: Fixed) -> i64 {
     Fixed::from_raw(gross_product.saturating_mul(rate.raw())).round()
 }
@@ -555,5 +565,7 @@ mod tests {
         let rate = Fixed::from_int(2).div_int(10);
         assert_eq!(planet_taxes(1000, rate, &Modifiers::default()), 199);
         assert_eq!(planet_taxes(0, rate, &Modifiers::default()), 0);
+        // The system's, on the same terms.
+        assert_eq!(system_taxes(1000, rate, &Modifiers::default()), 199);
     }
 }

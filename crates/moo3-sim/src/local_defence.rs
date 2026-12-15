@@ -628,6 +628,18 @@ pub fn local_defence(
             .and_then(|s| crate::ai::main_planet(s, me))
             == Some(p.orbit);
         let mut count = p.ship_queue.len();
+        // The planet with the buildings ordered so far in its queue, so
+        // that none is ordered twice.
+        let mut here = p.clone();
+        let mut order_one = |here: &mut Planet, c: Command| {
+            if let Command::BuildBuilding { tech, .. } = &c {
+                if let Ok((item, _)) = state.building_item(me, StarId(star as u32), p.orbit, *tech)
+                {
+                    here.ship_queue.push(item);
+                }
+            }
+            out.push(c);
+        };
         while count <= 2 {
             count += 1;
             let mut l = ld[0];
@@ -644,8 +656,8 @@ pub fn local_defence(
                 l = l * ctx.systems / ld[4];
             }
             if rng.range_i64(0, 100) < l {
-                if let Some(c) = ctx.system_defence(state, b, star, p, rng) {
-                    out.push(c);
+                if let Some(c) = ctx.system_defence(state, b, star, &here, rng) {
+                    order_one(&mut here, c);
                     continue;
                 }
             }
@@ -666,20 +678,20 @@ pub fn local_defence(
                 d = d.min(dc.cap);
                 centre = d > 0;
                 if rng.range_i64(0, 100) < d {
-                    if let Some(c) = ctx.deployment_centre(state, star, p) {
-                        out.push(c);
+                    if let Some(c) = ctx.deployment_centre(state, star, &here) {
+                        order_one(&mut here, c);
                         continue;
                     }
                 }
             }
             if threatened && r > least_defended() {
-                if let Some(c) = ctx.system_defence(state, b, star, p, rng) {
-                    out.push(c);
+                if let Some(c) = ctx.system_defence(state, b, star, &here, rng) {
+                    order_one(&mut here, c);
                     continue;
                 }
                 if centre {
-                    if let Some(c) = ctx.deployment_centre(state, star, p) {
-                        out.push(c);
+                    if let Some(c) = ctx.deployment_centre(state, star, &here) {
+                        order_one(&mut here, c);
                         continue;
                     }
                 }

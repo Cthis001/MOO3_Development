@@ -759,11 +759,21 @@ pub fn draw(g: &Goals, candidates: &[Candidate], rng: &mut GameRng) -> Option<Ca
 
 /// A queued item's standing (`0x64a910`): its priority, plus
 /// `max(500 x share, 1) + max(sqrt(turns) / 3, 1) x 100` while it is under
-/// way, plus `max(3 - place, 1) x 300`; at least 1. (The `+500` for an
-/// item with no `+0x20`, and for the item the empire asked for, are not
-/// ported.)
-pub fn queued_priority(priority: Fixed, place: usize, share: Fixed, turns: i64) -> Fixed {
+/// way, plus `max(3 - place, 1) x 300`, plus 500 when the governor did not
+/// order it itself (`own`; no `+0x20`); at least 1. (The `+500` for the
+/// item of the military queue that the empire asked for is not ported:
+/// the governor does not fill that queue.)
+pub fn queued_priority(
+    priority: Fixed,
+    own: bool,
+    place: usize,
+    share: Fixed,
+    turns: i64,
+) -> Fixed {
     let mut v = priority;
+    if !own {
+        v += Fixed::from_int(500);
+    }
     if share > Fixed::ZERO && share < Fixed::ONE {
         v += (share * Fixed::from_int(500)).max(Fixed::ONE);
         let root = Fixed::from_int(isqrt(turns.max(0)));
@@ -799,6 +809,33 @@ pub fn place(p: Fixed, standings: &[Fixed], queued: usize) -> Option<usize> {
         }
     }
     (at < 3).then_some(at)
+}
+
+/// Items of its own a governor keeps in the improvement queue
+/// (`0x64ab80`, queue 2): with this many there, a new one only goes in
+/// for one it beats.
+pub const OWN_IMPROVEMENTS: usize = 2;
+
+/// Where a new item of priority `p` takes another's place in the
+/// improvement queue when the governor has [`OWN_IMPROVEMENTS`] there
+/// already: the last of the first three it beats, which is taken out
+/// (whoever ordered it). `None` when it beats none: it is not queued.
+pub fn replace(p: Fixed, standings: &[Fixed]) -> Option<usize> {
+    standings.iter().take(3).rposition(|&s| p > s)
+}
+
+/// Remember a new item's weight at place `at` of its queue
+/// (`tAIPlanet +0x30`): its priority as a whole number, at least 1. The
+/// later places are moved up from the front, so each takes the weight the
+/// one before just got: both become the old weight of `at` (the
+/// original's slip).
+pub fn push_weight(weights: &mut [i64; 3], at: usize, p: Fixed) {
+    for i in at + 1..3 {
+        weights[i] = weights[i - 1];
+    }
+    if let Some(w) = weights.get_mut(at) {
+        *w = p.trunc().max(1);
+    }
 }
 
 #[cfg(test)]
@@ -1134,13 +1171,46 @@ mod tests {
         assert_eq!(place(Fixed::from_int(50), &s, 3), None);
         assert_eq!(place(Fixed::from_int(50), &s, 5), None);
         assert_eq!(
-            queued_priority(Fixed::from_int(7), 0, Fixed::ZERO, 0),
+            queued_priority(Fixed::from_int(7), true, 0, Fixed::ZERO, 0),
             Fixed::from_int(907)
+        );
+        // Someone else's order ranks 500 higher.
+        assert_eq!(
+            queued_priority(Fixed::from_int(7), false, 0, Fixed::ZERO, 0),
+            Fixed::from_int(1407)
         );
         // Half built after 9 turns: + 250 + 100 (sqrt 9 / 3 = 1).
         assert_eq!(
-            queued_priority(Fixed::from_int(7), 4, Fixed::from_ratio(1, 2).unwrap(), 9),
+            queued_priority(
+                Fixed::from_int(7),
+                true,
+                4,
+                Fixed::from_ratio(1, 2).unwrap(),
+                9
+            ),
             Fixed::from_int(7 + 250 + 100 + 300)
         );
+    }
+
+    #[test]
+    fn a_full_improvement_queue_swaps_an_item_it_beats() {
+        let s = [900, 600].map(Fixed::from_int);
+        assert_eq!(replace(Fixed::from_int(600), &s), None);
+        assert_eq!(replace(Fixed::from_int(601), &s), Some(1));
+        // The last one it beats goes, even when it beats the first too.
+        assert_eq!(replace(Fixed::from_int(950), &s), Some(1));
+        assert_eq!(replace(Fixed::from_int(950), &s[..1]), Some(0));
+    }
+
+    #[test]
+    fn a_new_items_weight_pushes_the_others_back() {
+        let mut w = [40, 30, 20];
+        push_weight(&mut w, 0, Fixed::from_ratio(19, 2).unwrap());
+        assert_eq!(w, [9, 40, 40]);
+        let mut w = [40, 30, 20];
+        push_weight(&mut w, 1, Fixed::ZERO);
+        assert_eq!(w, [40, 1, 30]);
+        push_weight(&mut w, 2, Fixed::from_int(7));
+        assert_eq!(w, [40, 1, 7]);
     }
 }

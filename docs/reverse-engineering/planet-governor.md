@@ -186,12 +186,17 @@ out). A goal is drawn from the game stream; a drawn goal with no item
 is removed and the draw repeats. The list is then emptied and gets the
 goal's items, weighted by their priorities, and one is drawn. The item
 goes into the queue before the first queued item whose priority is lower
-(only the first three places count): in the improvement queue an item
-of the same kind already queued is moved up instead when the new one
-beats it; in queue 2 the same when two are queued. An area takes a
+(only the first three places count). The improvement queue (2) has one
+more rule: when two or more of its items were ordered by this governor
+(entry `+0x20`, the orderer), the new item takes the place of the last of
+the first three it beats, which goes, and is dropped when it beats none.
+(An earlier version of this page took `+0x20` for the item's kind.) The
+item is queued at once, so the split below sees it. An area takes a
 region at once (`0x6517e0` for a spaceport, `0x64b5e0` otherwise), and
-no region means no item. The new item's priority is kept in
-`tAIPlanet +0x30`.
+no region means no item. The new item's priority, as a whole number and
+at least 1, is kept in `tAIPlanet +0x30`; the later places are moved back
+from the front, so both end up with the weight the new item's place had
+(original-bugs row 48).
 
 ## In the port (pass 62)
 
@@ -218,8 +223,11 @@ Differences:
 * A queued farm or mine counts the best region's yield; the original's
   queued area already has a region, and the port places areas when they
   finish.
-* The improvement queue's special case (an item of the same kind already
-  queued) and the queued items' `+500` terms are left out.
+* The `+500` for an item of the military queue that the empire asked for
+  is left out; the governor does not fill that queue. The `+500` for
+  another's order and the two-item rule are in since pass 170
+  (`BuildItem::governor`, `governor::replace`, `Command::RemoveBuild`,
+  tag 71).
 
 ## Buildings (pass 93)
 
@@ -399,13 +407,36 @@ the planet asks the empire for research buildings (`ReseaCap`,
 **In the port** (`crate::spending_ai`, `Command::SetSpendingShare`, tag
 46, `EconUnrest`'s two rows in `MilitaryBuild`). `ai::planets` remembers
 the priorities of the first three items of the queues it fills and runs
-the split after them, ordering the shares that change. It works on the
-queues as they stand, before this turn's new items are carried out. Left
-out: the ministries' requests (the port has none for planets, so only the
-military's band exists), the money asked of the empire, fixed amounts
-and pollution clean-up (0 in the port), the spending setting (always 1),
-planet `+0x3c`, and the research building requests. The race for
+the split after them, ordering the shares that change. Since pass 170 it
+works on the queues with this turn's new items in them, counts last
+turn's grants (planet `+0x3c`) in the target's income, and sends the
+money asked of the empire (`Command::AskMoney`, tag 72; see "Asking for
+money"). Left out: the ministries' requests (the port has none for
+planets, so only the military's band exists), fixed amounts and pollution
+clean-up (0 in the port), and the research building requests. The race for
 terraforming's class test is the owner's.
+
+## Asking for money (pass 170)
+
+At the end of the split the governor asks its empire for money, when the
+amount is not 0 (`0x64c780(0, amount)`: order 20, empire slot 258
+`0x675800`, which adds the governor and the amount to the list at empire
+`+0x8c8`). The amount:
+
+* starts at what the planet's own tax income (`+0x30`) lacks of 1000;
+* with debt over twice the gross product (the split is given up), at
+  least the debt plus 1000;
+* with money for every want, is instead `max(2 x wants - balance, 0)`.
+
+So a planet with a good balance asks for nothing, and the planets that
+cannot pay for what they want get the grants. How they are shared out is
+in [`ui-layouts.md`](ui-layouts.md), "Grants to planets".
+
+**Against the autosaves** (47 planet turns): the average gap in a
+planet's shares (the sum over the categories, in thousandths) went from
+169 to 158. Part of what is left is pollution clean-up, which the original
+adds to the wants (slots 131 and 130) and pays for (slots 126, 127 and
+132); the saves show it as a small equal share in empty queues.
 
 ## Seats and the queue's limits (pass 102)
 

@@ -219,13 +219,17 @@ pub struct Empire {
     /// trade lost it ([`Ledger::debt_interest`], `trade_income`).
     pub owed: i64,
     /// Money lost on the way to its planets, over the whole game
-    /// (`+0x10c`, [`crate::budget::grants_lost`]). The finance adviser
+    /// (`+0x10c`, [`crate::budget::grants`]). The finance adviser
     /// counts it as spending.
     pub transfers_lost: i64,
     /// The systems it has planets in, in the order it came to have them
     /// (its sectors' lists); [`crate::GameState::system_order`] adds any
     /// newer ones.
     pub systems: Vec<moo3_core::StarId>,
+    /// What its planets' governors asked for (`+0x8c8`): the planet and
+    /// the amount, in the order asked. The grants to planets go by it
+    /// ([`crate::budget::grants`]), which takes those served off.
+    pub asks: Vec<(moo3_core::StarId, u8, i64)>,
     /// Turns since its government changed (`+0x94`), counted at the
     /// start of each of its turns; 5 at the start of the game, so no
     /// `GovChange` unrest.
@@ -422,6 +426,7 @@ impl Empire {
             owed: 0,
             transfers_lost: 0,
             systems: Vec::new(),
+            asks: Vec::new(),
             government_turns: crate::government::CHANGE_TURNS,
             capital: None,
             other_series: false,
@@ -472,6 +477,12 @@ impl StableHash for Empire {
         h.i64(self.maintenance);
         h.i64(self.owed);
         h.i64(self.transfers_lost);
+        h.u32(self.asks.len() as u32);
+        for (star, orbit, amount) in &self.asks {
+            h.u32(star.0);
+            h.u8(*orbit);
+            h.i64(*amount);
+        }
         h.u32(self.systems.len() as u32);
         for s in &self.systems {
             h.u32(s.0);

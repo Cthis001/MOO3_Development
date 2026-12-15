@@ -15,7 +15,7 @@ use moo3_data::rules::{GameRules, SpeciesHabitability};
 
 use crate::economy::{BaseValues, Conditions, Context, Local, Species};
 use crate::government::{
-    empire_taxes, oppression_unrest, planet_taxes, planet_unrest, starvation_unrest,
+    empire_taxes, oppression_unrest, planet_taxes, planet_unrest, starvation_unrest, system_taxes,
     tags as unrest_tags, tax_unrest, update_unrest, viceroy_rate, TaxRates,
 };
 use crate::modifiers::{Combine, Entry, Modifiers, Tag};
@@ -1807,6 +1807,7 @@ pub(crate) fn produce(
         .map(|i| moo3_core::EmpireId(i as u32))
         .collect();
     crate::sharing::share(systems, &owners);
+    let mut by_system = std::collections::BTreeMap::new();
     // Then industry works with what each planet has now, and the planet's
     // gross product is taxed (empire slots 42, 22 and 41).
     for work in &working {
@@ -1818,9 +1819,31 @@ pub(crate) fn produce(
         crate::economy::planet_industry(&work.context(rules), planet, &mut ledger);
         planet.economy = ledger;
         let own = planet_taxes(ledger.gross_product, planet.tax_rate, &work.mods);
+        planet.budget.receive_grants();
         planet.budget.income = own;
         planet.budget.balance = planet.budget.balance.saturating_add(own);
         gross[work.slot] += ledger.gross_product;
+        *by_system.entry((work.star, work.slot)).or_insert(0i64) += ledger.gross_product;
+    }
+    // Each system's own tax goes to one of its planets.
+    for work in &working {
+        let Some(system) = systems.get_mut(work.star).and_then(Option::as_mut) else {
+            continue;
+        };
+        let Some(empire) = empires.get(work.slot) else {
+            continue;
+        };
+        let Some(total) = by_system.get(&(work.star, work.slot)) else {
+            continue;
+        };
+        if crate::system::collector(system, empire.id) != Some(work.index) {
+            continue;
+        }
+        let tax = system_taxes(*total, empire.taxes.system, &work.mods);
+        if let Some(planet) = system.planets.get_mut(work.index) {
+            planet.budget.income = planet.budget.income.saturating_add(tax);
+            planet.budget.balance = planet.budget.balance.saturating_add(tax);
+        }
     }
     for ((i, g), e) in income.iter_mut().zip(gross).zip(empires) {
         i.taxes = empire_taxes(g, e.taxes.empire);

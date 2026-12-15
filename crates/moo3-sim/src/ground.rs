@@ -2291,6 +2291,7 @@ pub fn recruit_order(
         progress: 0,
         building: None,
         troop: true,
+        governor: false,
     })
 }
 
