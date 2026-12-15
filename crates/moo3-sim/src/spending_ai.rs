@@ -367,8 +367,8 @@ fn rounds(
     let cap = |k: usize| bands[k].map_or(i64::from(i32::MAX), |b| b.hi);
     let mut want = [[0i64; ITEMS]; CATEGORIES];
     for (q, k) in [MILITARY, PLANETARY, IMPROVEMENTS].into_iter().enumerate() {
-        for r in 0..ITEMS {
-            want[k][r] = cap(k).min(i.queue_costs[q][r]);
+        for (slot, &cost) in want[k].iter_mut().zip(&i.queue_costs[q]) {
+            *slot = cap(k).min(cost);
         }
     }
     want[TERRAFORMING] = [cap(TERRAFORMING).min(terraform); ITEMS];
