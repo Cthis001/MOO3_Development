@@ -171,8 +171,13 @@ fn activity(r: &mut Reader) -> Result<Activity> {
 /// A region of a planet (`0x6bc330`, base `0x6104b0`).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Region {
+    /// The slot of the empire the region answers to; 255 for none (as
+    /// for natives on a planet nobody owns).
     pub field_08: u8,
+    /// The number of people, in fixed point.
     pub field_10: i64,
+    /// The people's species (`+0x18`) and race (`+0x19`), both 255 with
+    /// nobody, then a byte at `+0x1c`.
     pub field_18: [u8; 3],
     pub field_20: i64,
     pub field_28: u8,

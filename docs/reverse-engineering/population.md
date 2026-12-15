@@ -43,46 +43,101 @@ anything past the R1 limit. The planet caches the class per species
 (`0x6b1430`). A planet marked uninhabitable (its byte at `+0x18` is -1) is
 always class 7.
 
-## Population limit (`0x6b1e30`, per region `0x6ca950`)
+## Population limit (region slot 15, `0x6bc420`)
 
-For a race on a planet:
+What a region holds for a species is the same for every region of a
+planet, apart from what the region's own modifier list adds:
 
-1. The class drops by the empire's `TFormRin` level (empire slot
-   `0x358`; see [`terraforming.md`](terraforming.md)), but never below 1. So **Paradise is treated
-   as Sweet Spot** for limits.
-2. For each region:
-   `v = MaxPop modifiers + PopCapSize[regions]`, then the lifestyle bonus
-   from `racemodifiers.txt`'s `Environ` column (1: `SubterraneanMods[regions]`,
-   2: `FlyMods[...]`, 3: `AquaticMods[...]`), then `× PopCapRing[class]`,
-   then `× EcosystemMods[density]`. The result is at least `1 + MinMaxPop
-   modifiers`. The lifestyle and class steps run only when the race is
-   found in the race table.
-3. The limit is the sum over regions divided by the planet's size (a 64-bit
-   integer divide on the raw value, truncating). It is a per-region limit.
+```
+limit = the planet's own figure (planet slot 0x2b0, 0x698f60)
+      + each moon's share       (planet slot 0x2b4, 0x699e80)
+```
+
+Both parts come from one helper, `0x6ca950`, for one region of a body:
+`v = MaxPop add sum + PopCapSize[the body's regions]`, then the lifestyle
+bonus from `racemodifiers.txt`'s `Environ` column (1:
+`SubterraneanMods[regions]`, 2: `FlyMods[...]` by the atmosphere, 3:
+`AquaticMods[...]` by the temperature index, both as terraformed), then
+`× PopCapRing[class]`, then `×` a multiplier the caller passes. The
+result is at least `1 + MnMaxPop add sum` of the empire it is given.
+The lifestyle and class steps run only when the species' race-0 row is
+in the race table.
+
+* **The planet's own figure** (`0x698f60`) passes the species' own
+  climate class on the planet, Paradise included and with no
+  terraforming shift, and the `MaxPop` multipliers as the multiplier. It
+  is 0 for a planet marked uninhabitable (the body's byte at `+0x18`,
+  the planet's `+0x78`, below 0). No region's ecosystem is read here.
+* **A moon's share** (`tMoon` slot 34, `0x6b1e30`) sums the helper over
+  the moon's own regions, each with its `EcosystemMods` value as the
+  multiplier, and divides by the **planet's** size (a 64-bit integer
+  divide, truncating). The class is the species' on the moon, lowered by
+  the empire's `TFormRin` level (empire slot `0x358`; see
+  [`terraforming.md`](terraforming.md)) but never below 1, so Paradise
+  counts as Sweet Spot on a moon. The moon reads `MaxPop` add sums from
+  the asking empire's own lists only. So a barren moon with two regions
+  adds `2 / size` to every region of its planet.
+
+The `MaxPop` add sum and multipliers for the planet's figure come from
+the region's chain without its people's own race row (region slot 41
+with its flag set: the region's list, the planet's and its colony's
+lists, and up through the system), plus the asking empire's lists when
+the planet has no owner.
+
+**The ecosystem is a modifier, and only on owned planets.** Region slot
+85 (`0x6c0040`) puts `MaxPop × EcosystemMods[density]` on the region's
+own list when that value is not 1. Only planet slot 47 (`0x699cf0`) runs
+it, from the owning empire's pass over its planets (`0x4ac140`). So on
+an owned planet a region's limit is `own figure × ecosystem + moons`,
+and on a planet nobody owns, natives' included, the ecosystem does not
+count. The saves bear both out to the last digit (below).
+
+**The cache.** The region keeps the last limit worked out for its own
+species and owner at `+0xa0` (-1 when made, and again whenever slot 85
+runs). While it is 0 or more and the region's species is below 22, slot
+15 returns it **whoever asks**: an empire asking what its own species
+could hold in another people's region gets that people's limit. On a
+planet nobody owns nothing resets it, so natives keep the limit first
+worked out for them. The port works the limit out afresh each time
+([`original-bugs.md`](../original-bugs.md), row 36).
 
 ## Growth (`0x6bccc0`)
 
-Per race per region, when the population `P` is above 0:
+Per region, for the region's own species and race (`+0x18`, `+0x19`),
+when the population `P` is above 0:
 
 - `fertility = FertilityLevel[density][class]`, or 1 when the population
-  has no region (density -4). `rate = MaxGrowthRate[fertility]`.
-- `L` is the limit above and `L' = L + L / 10`.
+  has no region (density -4). `rate = MaxGrowthRate[fertility]`. The
+  class is the region's species' on the planet.
+- `L` is the limit above for the region's species and owner, and
+  `L' = L + L / 10`.
 - `food` is the weighted share of food needs met: `(x × BioFood + y ×
-  MinFood) / (BioFood + MinFood)`. The weights are the race's
+  MinFood) / (BioFood + MinFood)`. The weights are the region's race's
   `racemodifiers.txt` columns divided by 100, and `x`, `y` are the met
   shares the caller passes.
 - **Fed** (`food` at least 0.5): if `food < 1`, `rate ×= (food - 0.5) × 2`.
   Then `rate = rate × mPopGrow multipliers + mPopGrow additions`, and
-  `r = rate × (L' - P) / L'`.
+  `r = rate × (L - P) / L'`.
 - **Starving** (`food` under 0.5): `rate = (MaxGrowthRate[9] +
   MaxGrowthRate[1] - rate) × (food - 0.5) × 2 × 5`. The 5 is a constant set
   at start-up. Then `rate = (rate + StrvRate additions) × StrvRate
-  multipliers`, and `r = rate × (1 - (L' - P) / L')`. A starvation flag is
+  multipliers`, and `r = rate × (1 - (L - P) / L')`. A starvation flag is
   set.
-- `delta = r × (P + L' - L)` goes to the population (vtable slot `0x34`).
+- `delta = r × (P + L' - L)` goes to the population (vtable slot `0x34`,
+  which empties a region left with under 0.0008).
 
-So a fed population grows fastest when small, and growth stops at `L'`, 10%
-over the limit. Above `L'` the population shrinks.
+So a fed population grows fastest when small and **stops at the limit
+itself**; above it the population shrinks. The tenth over the limit only
+shapes the curve. (Until pass 163 the port had `L' - P` in `r`, which let
+people grow a tenth past the limit.)
+
+The `mPopGrow` and `StrvRate` entries come from region slot 41
+(`0x6c0160`) with its flag clear: the region's own list (`+0x70`: its
+specials that reach no further, its areas, buildings and unrest state),
+**the region's people's own race row** (`0x6cab60` with the region's
+species and race), then the planet's chain (planet slot 46, `0x6a1f20`:
+with a colony, the planet's list `+0x50` and the colony's `+0x258`; then
+the system's).
 
 ### The other growth function is dead code
 
@@ -136,23 +191,64 @@ tweak.
 
 ## Growth each turn
 
-The port runs growth for every owned planet in the turn's "aging the
-galaxy" phase. Each region's population grows against the planet's
-per-region limit. The change is worked out before the economy but added
-to the regions only after it (pass 124): in the saves, a turn's cement
-(`CementPerPop` times each region's population) is exactly the
-previous turn's regions times the rate, so the economy still sees the
-population from before the turn's growth. Food comes from the planet's last economy ledger (see
+Each star's slot 62 (`0x6d4bf0`) runs planet slot 358 (`0x699150`) for
+**every** planet, owned or not, in the turn's "aging the galaxy" phase.
+It works out the two food shares from the colony's ledger (1 unless
+short; a planet nobody owns has an empty ledger, so its people are fed),
+runs each region's growth, and adds the changes up in the colony
+(`+0x1d8`).
+
+The port does the same for every planet with people. Each region grows
+by its own people's rules: the owner's, or those of another people
+living there (natives; see [`planet-specials.md`](planet-specials.md)).
+The change is worked out before the economy but added to the regions
+only after it (pass 124): in the saves, a turn's cement (`CementPerPop`
+times each region's population) is exactly the previous turn's regions
+times the rate, so the economy still sees the population from before the
+turn's growth. Food comes from the planet's last economy ledger (see
 [`economy-turn.md`](economy-turn.md)): `x` and `y` are the shares of bio
 and mineral food needs that were met.
+
+### Specials count twice on a planet nobody owns
+
+The modifier lists are filled twice a turn: `0x4ac140` runs from the
+step after the orders (`0x4ac530`) and from the ageing step
+(`0x4ac190`). Each time every system's slot 67 puts every planet's
+specials on the planet's and the regions' lists again. An empire empties
+its own planets' lists before the second filling (empire slot 49 at the
+top of `0x4ac190`, passed down to each planet's slot 49, `0x699c70`, and
+each region's slot 84), so on an owned planet each special is there once
+when growth runs. Nothing empties a planet nobody owns then, and in the
+saves natives under a special that slows growth grow by its multiplier
+**squared**, turn after turn (`spPoll`, `mPopGrow × 0.74` on the planet:
+0.5476; `spMicrb`, `× 0.33` on one region: 0.1089). What empties those
+lists once a turn was not found. The port counts a special's entries
+twice wherever a planet has no owner (`specials::copies`;
+[`original-bugs.md`](../original-bugs.md), row 35).
+
+### Checked against the saves
+
+Five autosaves of one game, a turn apart, give four turns of growth for
+15 native regions on five planets nobody owns (three species, with and
+without moons, one under a planet-wide special and one region under its
+own) and for every owned region. The port, started from each save, gives
+all 60 native figures exactly, and every owned region exactly on the
+turns where no people moved between regions. The test
+`saved_natives_come_in_and_grow_as_saved` repeats the native check on
+whatever saves the install has. The owned regions that differ are
+migration: on those turns the third of the colony's five figures at
+`+0x1d8` is not 0 and equals what moved, and a new colony's growth turns
+up in a neighbouring empty region.
 
 ## Still open
 
 - The galaxy-wide home-system choice and swap, once the region evaluation
   (`0x6c1ea0`) can be ported with the DEA formulas.
-- The modifiers are read
-  from the race's own list and its known technologies' effects: `MaxPop`
-  and `MnMaxPop` (the floor's tag; written `MinMaxPop` above) as add sums,
-  `mPopGrow` or `StrvRate` as multipliers and add sums. Government
-  modifiers and planet buildings join the list later.
-- Migration (`0x6b7000`, see [`economy-formulas.md`](economy-formulas.md)).
+- The port reads the modifiers from one list for the planet's figure
+  and its moons' (the original reads the moons' `MaxPop` from the
+  empire's own lists only), and leaves out the areas', region buildings'
+  and unrest state's entries on the region's list for `MaxPop`,
+  `mPopGrow` and `StrvRate` (whether any shipped row carries those tags
+  there was not checked).
+- Migration (`0x6b7000`, see [`economy-formulas.md`](economy-formulas.md)):
+  people moving between regions and planets, part of plan item 5.9.

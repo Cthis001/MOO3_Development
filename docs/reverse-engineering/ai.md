@@ -346,8 +346,8 @@ Differences:
   star; the original's tree starts from the empire's systems and weighs
   travel cost.
 * A colony is an owned planet without an outpost; an outpost one with.
-  Natives and mixed populations are not ported, so the × 2 factors never
-  apply; nor do alliances, a planet's own ships, guardians, or which lane
+  Natives live on planets since pass 163, but this weighing does not
+  read them yet, so the × 2 factors never apply; nor do alliances, a planet's own ships, guardians, or which lane
   flags the walks skip. A star's links are its lanes, off-road links and
   wormholes.
 * The draw uses the empire's AI stream.

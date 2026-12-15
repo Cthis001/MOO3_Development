@@ -289,11 +289,18 @@ These are the fields it reads, by where the original keeps them:
   `+0x28`, equal to the planet's own when it is not terraformed),
   minerals, gravity and biodiversity (`+0x30`, `+0x34`, `+0x38`) and the
   picture (`+0x3c`). The size is the number of regions.
-* **Regions** (`0x6104b0`). `+0x08` is the slot of the empire whose
-  people live there (255 for none) and `+0x10` their number. `+0x1c`
+* **Regions** (`0x6104b0`). `+0x08` is the slot of the empire the
+  region answers to (255 for none: natives on a planet nobody owns have
+  none) and `+0x10` the number of people. `+0x18` and `+0x19` are their
+  species and race (255 with nobody): natives are species 8 to 18, race
+  0, and an empire's own people carry its race's two numbers. `+0x1c`
   and `+0x20` are the unrest state and score, `+0x28` the terrain (0 to
   2) and `+0x2c` the ecosystem (-2 to 2, as a 4-byte number; `+0x30`
   holds the same). The units at `+0x5c` are its buildings, by tag.
+* **A colony** (`0x60a0c0`) is kept for every planet with people,
+  natives' planets included (their ledger is all 0). The first of the
+  five figures at `+0x1d8` is the turn's growth summed over the
+  regions.
 * **Moons** keep each region's terrain and ecosystem only
   (`0x607760`).
 * **A system's planets** in the players section are named by orbit.

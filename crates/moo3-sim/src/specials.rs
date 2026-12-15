@@ -660,6 +660,21 @@ pub fn planet_effects(planet: &Planet) -> Vec<Entry> {
     out
 }
 
+/// How many times a planet's specials count where its lists are read:
+/// twice on a planet nobody owns. The lists are filled twice a turn
+/// (`0x4ac140`, from the step after the orders, `0x4ac530`, and from the
+/// ageing step, `0x4ac190`), and only an empire empties its own planets'
+/// lists in between (empire slot 49). In the saves, natives under a
+/// special that slows growth grow by its multiplier squared, turn after
+/// turn.
+pub fn copies(planet: &Planet) -> usize {
+    if planet.owner.is_some() {
+        1
+    } else {
+        2
+    }
+}
+
 /// What a region's specials put on the region's own list (region slot
 /// 87, `0x6bff60`, first; slot 8 with `Outreach` Region or System, or
 /// anything but Planet and Empire).
@@ -842,6 +857,13 @@ pub enum Found {
 /// 8 to 18: Metashifters to Gnolam in the shipped tables).
 const NATIVES: std::ops::Range<i64> = 8..19;
 
+/// Whether `people` are natives: race 0 of one of the species a splinter
+/// colony may turn out to be. No empire's people are (the saves give
+/// each empire's own a race number of its own, above the table's rows).
+pub fn native(people: crate::system::People) -> bool {
+    people.race == 0 && NATIVES.contains(&i64::from(people.species))
+}
+
 /// What finding a splinter colony does (`0x6c57e0`), with `finder`'s
 /// climate class here (7 when it has no race). From region `field_48`
 /// modulo the regions (the original divides by 0 on a planet with none;
@@ -850,9 +872,9 @@ const NATIVES: std::ops::Range<i64> = 8..19;
 /// * when some native species (8 to 18, the first best) has a class
 ///   below 4 and below the finder's, its people settle half the regions,
 ///   rounded up, from that one on, with `MaxPop × 2 / regions` each, and
-///   the special becomes `spMagnt`. Natives are not ported: the port
-///   makes the same choice and the same change to the special, but
-///   settles no one;
+///   the special becomes `spMagnt`. Each of those regions becomes the
+///   natives' (region slot `0x58`: the species, race 0) with that many
+///   people (slot `0x30`), whoever lived there before;
 /// * else, when the finder's class is below 4, its people settle that
 ///   region with `MaxPop` (region slot `0x38`: its owner, race and people
 ///   added), which makes the planet its colony at the turn's ownership
@@ -895,12 +917,28 @@ pub fn splinter(
     let (name, description) = if best.0 < 4 && best.0 < finder_class {
         let count = (n as i64 + 1) / 2;
         max_pop = (max_pop * Fixed::from_int(2)).div_int(count);
+        let natives = crate::system::People {
+            species: best.1 as u8,
+            race: 0,
+        };
+        for i in 0..count as usize {
+            let r = &mut planet.body.regions[(start + i) % n];
+            // Fewer than the least a region keeps are no one (`0x6be030`).
+            if max_pop < crate::colonize::min_population() {
+                r.population = Fixed::ZERO;
+                r.people = None;
+            } else {
+                r.population = max_pop;
+                r.people = Some(natives);
+            }
+        }
         settled = Settled::Natives(best.1);
         (Tag::new("spMagnt"), Tag::new("spMagntD"))
     } else if finder_class < 4 {
         if planet.owner.is_none() || planet.owner == Some(finder) {
             planet.owner = Some(finder);
             if let Some(r) = planet.body.regions.get_mut(start) {
+                r.people = None;
                 r.population += max_pop;
                 if r.population < crate::colonize::min_population() {
                     r.population = Fixed::ZERO;
@@ -1290,6 +1328,7 @@ pub(crate) mod tests {
             terrain: 0,
             ecosystem: 0,
             population: Fixed::ZERO,
+            people: None,
             areas: Areas::default(),
             unrest: Fixed::ZERO,
             unrest_state: 0,
@@ -1926,11 +1965,51 @@ pub(crate) mod tests {
         assert_eq!(max_pop(&p), Fixed::from_int(2));
         assert_eq!(p.specials[0].name, Tag::new("spMagnt"));
         assert_eq!(p.specials[0].description, Tag::new("spMagntD"));
+        // They are the first species that likes it best, in half the
+        // regions (rounded up), and the planet is nobody's.
+        let them = crate::system::People {
+            species: 12,
+            race: 0,
+        };
+        assert!(native(them));
+        for (i, r) in p.body.regions.iter().enumerate() {
+            let settled = i < 3;
+            assert_eq!(r.others(), settled.then_some(them), "region {i}");
+            assert_eq!(r.population > Fixed::ZERO, settled, "region {i}");
+        }
         // Nobody: it loses its name.
         let mut p = colony(3, 2, 0);
         splinter(&mut p, 0, finder, 4, &|_| 4);
         assert_eq!((p.owner, p.specials[0].name), (None, Tag([0; 8])));
         assert_eq!(max_pop(&p), Fixed::from_int(2));
+    }
+
+    #[test]
+    fn a_region_names_its_people_only_when_they_are_not_the_owners() {
+        use crate::system::People;
+        let mut p = planet(2);
+        let before = moo3_core::stable_hash(&p.body.regions[0]);
+        let them = People {
+            species: 9,
+            race: 0,
+        };
+        p.body.regions[0].people = Some(them);
+        // With nobody living there they are not counted, but the region
+        // hashes differently from one that names no people.
+        assert_eq!(p.body.regions[0].others(), None);
+        assert_ne!(moo3_core::stable_hash(&p.body.regions[0]), before);
+        p.body.regions[0].population = Fixed::ONE;
+        assert_eq!(p.body.regions[0].others(), Some(them));
+        assert_eq!(moo3_core::stable_hash(&p.body.regions[1]), before);
+        // Natives are the eleven species no empire plays, race 0.
+        assert!(native(them));
+        for (species, race) in [(9, 1), (7, 0), (19, 0)] {
+            assert!(!native(People { species, race }));
+        }
+        // On a planet nobody owns its specials count twice.
+        assert_eq!(copies(&p), 2);
+        p.owner = Some(moo3_core::EmpireId(1));
+        assert_eq!(copies(&p), 1);
     }
 
     #[test]

@@ -128,6 +128,9 @@ task forces) runs planet slot `0x5cc` (`0x699f10`) on every planet:
    region's slot 33 says so), and any other (Region, System) on the
    region's own list.
 
+On a planet nobody owns the entries are on the lists twice when the
+turn's growth reads them ([population.md](population.md)).
+
 Being found does not matter: a special works from the start. Every
 planet lookup reads the planet's list and every region lookup the
 region's and then the planet's, so the effects reach whatever reads those
@@ -410,10 +413,18 @@ turn until the ruin runs out. That is the one way `AddReseE` counts.
   port's `events::Effect::Hire` (`leaders::hire`).
 * A splinter colony's discovery (`specials::splinter`, when the finders
   are paid) gives the planet and the start region's people to a finder
-  who can live there at once, unless another empire holds it (the port
-  keeps one race a planet). Natives are not ported: when they would
-  settle, the special is renamed and its `MaxPop` changed as in the
-  original, but no one settles.
+  who can live there at once, unless another empire holds it. Natives
+  settle as in the original (pass 163): each of their regions names
+  them (`Region::people`, a `People` of their species and race 0) and
+  the planet stays nobody's. They grow there by their own species'
+  rules ([population.md](population.md)), a colony ship lands only in a
+  region they do not hold (`ColonyFailedNoRegion` when they hold them
+  all), and under a new owner they stay who they are. What else reads a
+  region's own species (the economy, unrest, the AI's settling factor)
+  is still the owner's in the port.
+* On a planet nobody owns a special's entries count twice
+  (`specials::copies`; see [population.md](population.md)): the lists
+  are filled twice a turn and only an owner empties them in between.
 * An Antaran X takes its artifact as it is made (`Maker::artifacts`,
   kept as the game's `antarans`), and its finder claims it when the
   finders are paid (`Found::Artifact`), opening its technology; the
