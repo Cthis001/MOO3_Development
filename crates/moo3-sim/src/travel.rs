@@ -120,7 +120,8 @@ pub fn speed(designs: &[Design], ships: &[Ship], tf: &TaskForce) -> Fixed {
 /// first star of its route; on a lane it goes `speed` further. Reaching a
 /// star, it stops if `stops_at` says so (another empire is there),
 /// otherwise what is left of its move carries it on along the route the
-/// same turn. A star it sets off for leaves the route.
+/// same turn. A star it sets off for leaves the route, and the star it
+/// sets off from is kept as the last it left (`tFlotilla` `+0x2a`).
 pub fn advance(
     tf: &mut TaskForce,
     speed: Fixed,
@@ -145,6 +146,7 @@ pub fn advance(
                     return;
                 };
                 tf.route.remove(0);
+                tf.last_star = Some(tf.star);
                 Leg {
                     to: next,
                     progress: Fixed::ZERO,
@@ -173,7 +175,9 @@ pub fn advance(
 }
 
 /// Move every task force one turn, in id order, and keep each ship's star
-/// with its task force.
+/// with its task force. A task force that got away from a battle may be
+/// given orders again once it has been through here (`0x49c8b0` clears
+/// `+0x2c` every time).
 pub fn move_fleets(
     fleets: &mut Fleets,
     designs: &[&[Design]],
@@ -211,6 +215,7 @@ pub fn move_fleets(
                     })
         };
         advance(tf, speed, costs, galaxy, stops_at);
+        tf.blocked = false;
         let star = tf.star;
         for s in tf
             .rings
@@ -294,6 +299,8 @@ mod tests {
             disbanding: false,
             expedition: false,
             duty: None,
+            last_star: None,
+            blocked: false,
             troops: Vec::new(),
         }
     }

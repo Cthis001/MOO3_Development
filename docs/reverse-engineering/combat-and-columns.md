@@ -568,7 +568,7 @@ attacker's range (`+0x78`) and nothing lies on the line between them
 (`0x54e3e0`: objects of type 100, through `0x5aef10`). A task force with
 indirect fire (`+0xd8`, or launchers at `+0xdc`) also shoots indirectly
 (missiles and fighters) whatever the distance. Shooting stops when
-either task force is gone or retreating (`+0x1e`, `+0x20`).
+either task force is gone or away (`+0x1e`, `+0x20`; see "Retreats").
 
 **The computer's goal** (`tSCAI_DestroyEverythingActionGoal`, slots 2
 and 3) gives each of its task forces a fire-at-anything-in-range order
@@ -592,6 +592,122 @@ kept in `Fleets::combat_timer` and hashed): auto-resolved battles stop
 at half the timer, at least two minutes. The provisional resolver keeps
 its own firing (every mount when ready, one engagement distance), since
 positions, ranges and movement are not ported yet.
+
+## Retreats (pass 162)
+
+**Who decides.** When a battle is set up (`0x46b050`), each side gets a
+flag (`+0x39`): 1 when none of the players on it commands the battle by
+hand (no player entry with `flags & 3 == 0`). The computer's goal
+(`tSCAI_DestroyEverythingActionGoal`) decides retreats only for a side
+with the flag, so in a battle no one plays it decides for both sides, a
+person's task forces included.
+
+**When.** The goal's slot 11 (`0x5445d0`) runs every frame. Its first
+run counts each side's ships (`0x5a8490`: the ships of task forces of
+kinds 1 and 5, into the goal's `+0xb0` and `+0xb2`). After that it acts
+every 5 seconds (`+0x18`), with the same jitter as the shooting AI: a
+third of the period in tenths and one more, so a coin flip and a roll
+below 18 tenths either way, both from the global generator `0x9d8bf4`.
+Each time it runs slots 4, 5 and 6; slot 6 (`0x544340`) calls slot 8
+and then slot 7.
+
+**Can anyone do harm** (slot 8, `0x542a40`). A side can when one of its
+task forces that is not gone (`+0x1e`), retreating (`+0x1f`) or away
+(`+0x20`) has an estimated damage above nothing, indirect fire (`+0xd8`,
+`+0xd9`, launchers at `+0xdc`), or is of kind 3 or 4 (fighters and
+missiles in flight). When neither side can, the battle ends
+(`+0x1a4`, `+0x1b5`).
+
+**The decision** (slot 7, `0x5423f0`), for the side as a whole:
+
+1. No retreat when the battle's planet (`+0x20`) is the capital planet
+   (empire slot 85) of an empire on the side.
+2. Over the enemy empires: the lowest casus belli (`0x5c0640`) and the
+   highest border policy (`0x5be080`: 0 quiet front, 1 defensive front,
+   2 total war, 4 with no record). The inner loop's cursor is not set
+   back for the side's second empire, so only its first empire is
+   compared (bug 32).
+3. Summed over the side's task forces that are not gone, retreating or
+   away: its ships and its estimated damage (`+0xc8`). The same for the
+   enemy.
+4. `R` is the side's damage over the enemy's, or the side's own figure
+   when the enemy's is nothing.
+
+| `R` | What happens |
+|---|---|
+| 0.5 or more | it stays |
+| 0.25 to 0.5 | with `T` = casus belli x 0.0005 + 0.5, `left` = its ships over those it began with, and `each` = its ships over the enemy's (its own count when the enemy has none): when `left > T` it stays if `each > T`; otherwise it stays if `each >= 2`. Failing that, it rolls |
+| under 0.25 | it rolls |
+
+The roll is a number from 0 to 1 (`0x6f6610` on the global generator)
+against `(1 - R) / 2` plus 0.25 on a quiet front or with no record,
+0.10 on a defensive front, 0.05 in total war and 0 for policy 3. At or
+under it, every task force of the side of kind 1 that is not gone,
+retreating or away (nor flagged at `+0x1d`, not decoded) is marked
+retreating and given a `tSCAI_GroupRetreat` order (`0x546080`).
+
+**The estimate** (`tQuery_EstimatedDamage`, `0x5a7970`, `0x5a7e30`).
+Each task force's detection AI (`0x552b00`) asks it at distance 1700
+with every modifier at 1 and stores the answer at `+0xc8`, only when it
+is above nothing (bug 33). The query goes to every component of every
+stack that has ships. Only the weapon answers (`0x53f890`, case 5):
+its accuracy at that distance (nothing past the fall-off's end, full
+before its start, a straight line between) times its shots, over its
+fire delay, times its damage at that distance (near, far, or a straight
+line between). Missile racks (`0x5404a0`) and fighter bays (`0x540b30`)
+have no such case, so a ship armed only with them counts as doing no
+damage (bug 34).
+
+**Getting away.** `tSCAI_GroupRetreat` (`0x546290`) waits 15 seconds
+(`+0x5c`) and then sends a `tSCD_TaskForceRetreat` event for each task
+force, whose handler (`0x53e660`) marks it away (`+0x20`). Until then
+it fights and is fired at. The player's own retreat order starts the
+same thing (`0x5364e0`). The battle ends (`0x544d10`, checked every 1.5
+seconds) when every task force of one side is gone or away, and the
+other side wins.
+
+**Afterwards** (`tCombatResultsForPlayer` slot 11, `0x468970`, case 1;
+`0x526140` copies the task force's `+0x20` into the results). Each task
+force that got away goes through `0x639770`:
+
+* when its order is to settle (`+0x20` is 1), it is the local player's
+  and the Colonization policy is off, the player is told
+  `ColonyShipBlocked` (the task force's name is passed, but the text
+  shows no value);
+* its order's claim is given up (`0x49bfa0`) and the order cleared, its
+  route emptied, and it is marked blocked (`tFlotilla` `+0x2c`);
+* its route becomes the star it last left (`+0x2a`). One that never
+  moved gets a star one lane away instead, each as likely, drawn with a
+  generator seeded from the star, the owner and the turn.
+
+While it is blocked, nothing can give it a duty (`0x49bf50`), a route
+(`0x49dea0`) or clear its route (`0x49dfd0`); the player's move orders
+go through the same two functions. The sector's move step (`0x49c8b0`)
+clears the flag every turn, so it lasts one round of orders. The
+military AI leaves a blocked task force out of its gather (`0x62e3b0`)
+and gives it order 79 at the end of its turn (`0x62d5d0`), so a
+computer's task force that got away is disbanded into the reserve the
+next turn, while a person's flies back the way it came.
+
+**In the port** (`battle::resolve_with_retreats`, `retreat_chance`,
+`turn_back`; `TaskForce::last_star` and `blocked`, hashed only when
+set). The decision runs on the resolver's clock, with the original's
+period, jitter and fifteen seconds, and its rolls come from a generator
+of their own. What differs:
+
+* no battle is played by hand yet, so both sides always decide;
+* the port fights one empire against one at a star, with every planet
+  of theirs there, so "the battle's planet is its capital" is "its
+  capital is at the star", and bug 32 cannot show;
+* ships are counted and estimated one by one; a ship in no task force
+  counts but cannot go, and neither can a planet. Fighters go with
+  their carrier's task force; the estimate leaves them out, as it does
+  in the original as far as it is traced;
+* the estimate is taken again at each decision, not on the detection
+  AI's own timer;
+* `ColonyShipBlocked` goes to every person with the policy off;
+* a blocked task force ignores `SetDuty`, `Colonize` and `AddWaypoint`
+  without an error.
 
 ## Open items
 

@@ -3502,6 +3502,7 @@ mod tests {
                 planets: [0, 1],
                 hull: [300, 80],
                 lost: [0, 1],
+                retreated: [0, 0],
                 winner: Some(a),
             },
             BattleRecord {
@@ -3511,6 +3512,7 @@ mod tests {
                 planets: [0, 0],
                 hull: [50, 90],
                 lost: [1, 0],
+                retreated: [0, 0],
                 winner: None,
             },
         ];

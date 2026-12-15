@@ -514,6 +514,13 @@ pub struct TaskForce {
     /// What the military AI has it doing (order 73 kinds 2 to 5, the AI's
     /// own bookkeeping: the engine acts only on kind 1, settling).
     pub duty: Option<Duty>,
+    /// The star it last left (`tFlotilla` `+0x2a`), which a retreat from
+    /// a space battle takes it back to. `None` until it has moved.
+    pub last_star: Option<StarId>,
+    /// It got away from a space battle (`+0x2c`, set by `0x639770`): it
+    /// takes no route, duty or settling order until the turn's move step,
+    /// which clears this (`0x49c8b0`).
+    pub blocked: bool,
 }
 
 /// A computer empire's task force duty (order 73, `tFlotilla` `+0x20`
@@ -589,6 +596,14 @@ impl StableHash for TaskForce {
                 }
             }
             None => h.bool(false),
+        }
+        // Hashed only when set, each behind a tag.
+        if let Some(s) = self.last_star {
+            h.u8(0x4c);
+            h.value(&s);
+        }
+        if self.blocked {
+            h.u8(0x42);
         }
     }
 }
@@ -1258,6 +1273,8 @@ fn push_task_force(
         disbanding: false,
         expedition: false,
         duty: None,
+        last_star: None,
+        blocked: false,
         troops: Vec::new(),
     });
     id
@@ -1462,6 +1479,8 @@ mod tests {
             disbanding: false,
             expedition: false,
             duty: None,
+            last_star: None,
+            blocked: false,
             troops: Vec::new(),
         }
     }
@@ -1550,6 +1569,8 @@ mod tests {
                 disbanding: false,
                 expedition: false,
                 duty: None,
+                last_star: None,
+                blocked: false,
                 troops: vec![
                     GroundForce {
                         empire: EmpireId(0),

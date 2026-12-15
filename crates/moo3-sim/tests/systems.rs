@@ -7459,6 +7459,16 @@ fn real_transports_follow_the_attack() {
     assert!(!disbands(carrier) && !disbands(free));
     assert_eq!(attack(stray), None);
     assert!(disbands(stray));
+    // A squadron that got away from a battle is given no duty: it is
+    // disbanded, whatever else it could have done.
+    s.fleets.task_forces[free.0 as usize].blocked = true;
+    let blocked = moo3_sim::military_ai::deploy(&s, me, &mut rng);
+    assert!(!blocked.iter().any(|c| matches!(
+        c,
+        Command::SetDuty { task_force, .. } if *task_force == free
+    )));
+    assert!(blocked.contains(&Command::DisbandTaskForce { task_force: free }));
+    s.fleets.task_forces[free.0 as usize].blocked = false;
     // With no free warships there, the transport at home is going where
     // nothing attacks, and is disbanded too.
     s.fleets.task_forces[free.0 as usize].disbanded = true;
@@ -7724,4 +7734,230 @@ fn real_computers_explore_next_door_before_settling() {
     eprintln!("empire-turns held back {held}; settling orders {sent}");
     assert!(held > 0, "no empire ever waited");
     assert!(sent > 0, "no empire ever settled");
+}
+
+/// A task force that gets away from a space battle drops what it was
+/// doing and flies back to the star it last left; until it has moved it
+/// takes no orders. A person whose colony ship it was is told. Made-up
+/// ships: one that cannot fight but takes a long time to destroy, against
+/// one gun.
+#[test]
+fn a_task_force_that_gets_away_turns_back() {
+    use moo3_core::{Fixed, ShipId, StarId, TaskForceId};
+    use moo3_sim::combat::{Armor, Defenses, Weapon};
+    use moo3_sim::fleet::{CombatProfile, Design, HullKind, Rings, Ship, TaskForce};
+    use moo3_sim::{Command, CommandBuffer, Controller, EmpireSetup, GameState, Issuer};
+    let config = fleet_config();
+    let setups: Vec<EmpireSetup> = (0..2)
+        .map(|i| EmpireSetup {
+            name: format!("E{i}"),
+            controller: Controller::Human,
+            start: Default::default(),
+            race: 0,
+            banner: Default::default(),
+            picks: None,
+        })
+        .collect();
+    let mut s = GameState::with_empires(5, &config, &setups);
+    let gun = Weapon {
+        max_accuracy: Fixed::ONE,
+        accuracy_start: Fixed::from_int(10_000),
+        accuracy_end: Fixed::from_int(20_000),
+        near_damage: Fixed::from_int(10),
+        far_damage: Fixed::from_int(10),
+        damage_start: Fixed::from_int(10_000),
+        damage_end: Fixed::from_int(20_000),
+        shots: 1,
+        fire_delay: Fixed::ONE,
+        shield_penetration: Fixed::ONE,
+        armor_piercing: Fixed::ONE,
+    };
+    let design = |guns: usize, hull: i64| Design {
+        name: "W".into(),
+        kind: HullKind::Star,
+        mission: 0,
+        warp_speed: Fixed::ONE,
+        colony_pods: 0,
+        outpost_pods: 0,
+        troop_capacity: 0,
+        hull_size: 0,
+        bombard: Fixed::ZERO,
+        cost: Fixed::ZERO,
+        deleted: false,
+        obsolete: false,
+        combat: CombatProfile {
+            mounts: vec![gun; guns],
+            racks: Vec::new(),
+            bays: Vec::new(),
+            defenses: Defenses {
+                shield: None,
+                armor: Armor {
+                    points: Fixed::ZERO,
+                    max: Fixed::ZERO,
+                    threshold: Fixed::ZERO,
+                },
+                hull: Fixed::from_int(hull),
+                destroyed: false,
+            },
+        },
+    };
+    let ids: Vec<_> = s.empires.iter().map(|e| e.id).collect();
+    s.empires[1].designs.push(design(0, 1_000_000));
+    s.empires[2].designs.push(design(1, 100));
+    // A lane with no colony at either end: the battle is at one end, and
+    // the task force came from the other.
+    let empty = |star: StarId| {
+        s.galaxy.systems[star.0 as usize]
+            .as_ref()
+            .map_or(true, |x| x.planets.iter().all(|p| p.owner.is_none()))
+    };
+    let lane = s
+        .galaxy
+        .lanes
+        .iter()
+        .find(|l| empty(l.from) && empty(l.to))
+        .unwrap();
+    let (from, star) = (lane.from, lane.to);
+    let add = |s: &mut GameState, n: usize| {
+        let owner = ids[n];
+        let design = (s.empires[n].designs.len() - 1) as u16;
+        let ship = ShipId(s.fleets.ships.len() as u32);
+        let id = TaskForceId(s.fleets.task_forces.len() as u32);
+        s.fleets.ships.push(Ship {
+            id: ship,
+            owner,
+            design,
+            star,
+            task_force: Some(id),
+            gone: false,
+            regroup: 0,
+        });
+        s.fleets.task_forces.push(TaskForce {
+            id,
+            owner,
+            name: "T".into(),
+            mission: 0,
+            size: 0,
+            stealth: 0,
+            star,
+            rings: Rings {
+                core: vec![ship],
+                ..Default::default()
+            },
+            travel: None,
+            route: Vec::new(),
+            colonize: None,
+            disbanded: false,
+            disbanding: false,
+            troops: Vec::new(),
+            expedition: false,
+            duty: None,
+            last_star: None,
+            blocked: false,
+        });
+        id.0 as usize
+    };
+    let weak = add(&mut s, 1);
+    let strong = add(&mut s, 2);
+    s.fleets.task_forces[weak].last_star = Some(from);
+    s.fleets.task_forces[weak].colonize = Some((from, 0));
+    let party = |id| moo3_sim::diplomacy::Party {
+        id,
+        species: 0,
+        government: 0,
+        no_slaves: false,
+        mods: Default::default(),
+        gross_product: 0,
+        research: 0,
+        series: 0,
+        member: false,
+    };
+    moo3_sim::diplomacy::establish(
+        &mut s.diplomacy,
+        &Default::default(),
+        &party(ids[1]),
+        &party(ids[2]),
+        1,
+    );
+
+    let report = s.advance_turn();
+    let b: Vec<_> = report.battles.iter().filter(|b| b.star == star).collect();
+    assert_eq!(b.len(), 1);
+    assert_eq!(
+        (b[0].ships, b[0].lost, b[0].retreated),
+        ([1, 1], [0, 0], [1, 0])
+    );
+    assert_eq!(b[0].winner, Some(ids[2]));
+    let t = &s.fleets.task_forces[weak];
+    assert!(t.blocked && t.active());
+    assert_eq!(
+        (t.route.as_slice(), t.colonize, t.duty),
+        (&[from][..], None, None)
+    );
+    assert!(!s.fleets.task_forces[strong].blocked);
+    let told = |reports: &[moo3_sim::reports::Report], who| {
+        reports
+            .iter()
+            .filter(|r| r.empire == who && r.kind == "ColonyShipBlocked")
+            .count()
+    };
+    assert_eq!(
+        (told(&report.reports, ids[1]), told(&report.reports, ids[2])),
+        (1, 0)
+    );
+
+    // Its owner's orders do nothing this turn: it sets off for the star
+    // it came from, and may be ordered again after that.
+    let id = TaskForceId(weak as u32);
+    let order = CommandBuffer {
+        issuer: Issuer::Empire(ids[1]),
+        turn: s.turn,
+        commands: vec![
+            Command::AddWaypoint {
+                task_force: id,
+                star: None,
+            },
+            Command::AddWaypoint {
+                task_force: id,
+                star: Some(star),
+            },
+            Command::SetDuty {
+                task_force: id,
+                kind: 2,
+                target: star,
+                against: None,
+            },
+        ],
+    };
+    let r = s.advance(&[order]);
+    assert!(r.rejected.is_empty(), "{:?}", r.rejected);
+    assert!(r.battles.iter().all(|b| b.star != star));
+    let t = &s.fleets.task_forces[weak];
+    assert!(!t.blocked && t.duty.is_none());
+    assert!(t.route.is_empty());
+    assert_eq!(t.last_star, Some(star));
+    assert!(t.travel.map_or(t.star == from, |l| l.to == from));
+
+    // One that never moved goes to a star one lane away, and with the
+    // Colonization policy on nobody is told.
+    let t = &mut s.fleets.task_forces[strong];
+    t.last_star = None;
+    t.colonize = Some((from, 0));
+    s.empires[2].auto_colonize = true;
+    moo3_sim::battle::turn_back(&mut s, strong);
+    let t = &s.fleets.task_forces[strong];
+    assert!(t.blocked && t.colonize.is_none());
+    assert_eq!(t.route.len(), 1);
+    let to = t.route[0];
+    assert!(s
+        .galaxy
+        .lanes
+        .iter()
+        .any(|l| (l.from, l.to) == (star, to) || (l.from, l.to) == (to, star)));
+    assert_eq!(told(&s.reports, ids[2]), 0);
+    // With it off the person is told.
+    s.fleets.task_forces[strong].colonize = Some((from, 0));
+    s.empires[2].auto_colonize = false;
+    moo3_sim::battle::turn_back(&mut s, strong);
+    assert_eq!(told(&s.reports, ids[2]), 1);
 }

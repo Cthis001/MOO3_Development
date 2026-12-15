@@ -767,8 +767,11 @@ pub struct Ship {
     pub field_c: [u32; 2],
     /// The order's star, orbit, moon flag and empire (`+0x24`).
     pub field_d: [u8; 4],
-    /// `+0x28`, then the star it is heading for (`+0x2a`, 65535 for none).
+    /// `+0x28`, then the star it last left (`+0x2a`, 65535 before it has
+    /// moved).
     pub field_e: [u16; 2],
+    /// `+0x2c`: it got away from a space battle this turn and takes no
+    /// orders until it has moved.
     pub field_f: u8,
     pub name: String,
     pub group: Group,

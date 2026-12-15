@@ -212,6 +212,9 @@ pub mod kind {
     /// The military scraps forces its maintenance budget cannot pay for
     /// (`0x632850`): no values.
     pub const MILITARY_MAINT_RESERVE_SCRAP: &str = "MilitaryMaintReserveScrap";
+    /// A colony task force got away from a space battle and turned back
+    /// (`0x639770`). The text shows no value.
+    pub const COLONY_SHIP_BLOCKED: &str = "ColonyShipBlocked";
     /// A planet lost to revolt (`0x6aeca0`): value 1 the planet.
     pub const REVOLT_PLANET_LEFT: &str = "RevoltPlanetLeft";
     /// A system explored by a task force (`0x6d7070`): value 1 the star.
@@ -282,6 +285,7 @@ mod tests {
             planets: [0, 0],
             hull: [30, 40],
             lost: [1, 4],
+            retreated: [0, 0],
             winner: Some(a),
         };
         let out = battle(&r);

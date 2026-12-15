@@ -224,6 +224,8 @@ pub fn combatant(
         },
         fighter: false,
         planet: true,
+        group: None,
+        retreated: false,
     };
     for &b in buildings {
         let v = |tag: &str| value(rules, b, tag);

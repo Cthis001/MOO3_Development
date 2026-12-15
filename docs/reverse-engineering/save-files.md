@@ -337,14 +337,21 @@ The sector's first list is its task forces (`tFlotilla`, `0x5fd730`):
 * `+0x1c` the owner as a bit, `+0x20` the order kind (0 none, 1 settle,
   2 to 5 the AI's duties, -1 for a person's), `+0x24` its star, orbit,
   moon flag and empire;
-* `+0x2a` the star it is heading for (65535 for none);
+* `+0x2a` the star it last left (65535 before it has moved), and
+  `+0x2c` set while it is blocked after getting away from a battle (0
+  in every sample);
 * `+0x48` its job (`0x5fd5d0`): three rings of slots (core, escorts,
   pickets), the name, the mission (`+0x60`, a row of `MissionShips`),
   size (`+0x64`) and finished flag (`+0x75`).
 
-On a lane the position holds the star it left and how far it has gone
-of the lane's cost (10 per parsec): a scout at warp 85 is 85 along a
-196 lane after its first turn. The sector's second list (`0x605c40`) is
+On a lane the position holds the lane's two ends, the star it is
+heading for and how far it has gone of the lane's cost (10 per parsec):
+a scout at warp 85 is 85 along a 196 lane after its first turn. The
+samples settle which star is which: a task force on its last leg is
+going to its order's star, which is the position's star, and `+0x2a` is
+the lane's other end; one that has arrived keeps the star it came from
+in `+0x2a`. (Until pass 162 the port read the two the other way round
+and loaded task forces flying backwards.) The sector's second list (`0x605c40`) is
 empty in every sample.
 
 A design record is a `.shp` file's layout exactly, so the install's

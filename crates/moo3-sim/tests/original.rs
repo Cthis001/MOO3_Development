@@ -491,3 +491,76 @@ fn a_save_plays_on() {
         assert!(s.empires.iter().skip(1).any(|e| e.alive), "{file}");
     }
 }
+
+/// A saved task force keeps its heading: one between stars is going to
+/// the star its position names, from the star it last left (`+0x2a`),
+/// and one at a star is not sent back to where it came from.
+#[test]
+fn saved_task_forces_keep_their_heading() {
+    use moo3_core::StarId;
+    use moo3_data::gam::players::Position;
+    use std::sync::Arc;
+    let saves = saves();
+    if saves.is_empty() {
+        eprintln!("skipped: no .gam files in the install's SaveGameFiles");
+        return;
+    }
+    let install = moo3_data::install::Install::from_env().unwrap().unwrap();
+    let rules = install.rules().unwrap().game_rules().unwrap();
+    let designs = install.ship_designs().unwrap();
+    let config = moo3_sim::GalaxyConfig {
+        races: Some(moo3_sim::RaceRules::new(&rules, 2)),
+        fleet: Some(Arc::new(moo3_sim::FleetRules::new(&rules, &designs))),
+        ..Default::default()
+    };
+    let mut moving = 0;
+    for path in &saves {
+        let data = std::fs::read(path).unwrap();
+        let file = path.display().to_string();
+        let state = moo3_sim::GameState::from_original(&data, &file, &config).unwrap();
+        let save = Save::parse(&file, &data).unwrap();
+        let star = |s: u16| StarId(u32::from(s));
+        for p in &save.players(&file).unwrap() {
+            for (_, sector) in &p.empire.sectors {
+                for (_, f) in &sector.ships.items {
+                    let last = (f.field_e[1] != u16::MAX).then(|| star(f.field_e[1]));
+                    match &f.position {
+                        Position::Lane { ends, field_08, .. } => {
+                            moving += 1;
+                            // The star it left is the lane's other end.
+                            let other = if ends.0 == *field_08 { ends.1 } else { ends.0 };
+                            assert_eq!(last, Some(star(other)), "{file}");
+                            // With no more stops, it is going where its
+                            // order sends it.
+                            if f.field_b.is_empty() && f.field_d[0] != u8::MAX {
+                                assert_eq!(u16::from(f.field_d[0]), *field_08, "{file}");
+                            }
+                            assert!(
+                                state.fleets.task_forces.iter().any(|t| {
+                                    t.star == star(other)
+                                        && t.last_star == last
+                                        && t.travel.is_some_and(|l| l.to == star(*field_08))
+                                }),
+                                "{file}: lane {ends:?} to {field_08}"
+                            );
+                        }
+                        Position::System { star: at } => {
+                            assert!(
+                                state.fleets.task_forces.iter().any(|t| {
+                                    t.star == star(*at)
+                                        && t.travel.is_none()
+                                        && t.last_star == last
+                                        && !t.blocked
+                                        && last.map_or(true, |l| t.route.first() != Some(&l))
+                                }),
+                                "{file}: at {at}"
+                            );
+                        }
+                        _ => {}
+                    }
+                }
+            }
+        }
+    }
+    assert!(moving > 0);
+}

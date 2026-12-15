@@ -1357,7 +1357,10 @@ duty, no colony target, no troops and no colony ships, leaving any they
 gave a duty this turn; the free warship task forces sent nowhere are
 disbanded after the last defense, not before it, so the last defense's
 own picks stay. Scouts are left alone, since no new scouts are made from
-free ships, and nothing blocks a task force.
+free ships. A task force is blocked when it gets away from a space
+battle ([`combat-and-columns.md`](combat-and-columns.md), "Retreats",
+pass 162): the deployment leaves it out of its gather and disbands it
+at the end, and the New Orions disband theirs with the rest.
 
 The colony step now makes each colony task force from the one colony
 ship it took (`Command::FormColonyTaskForce`, tag 43), as the original
