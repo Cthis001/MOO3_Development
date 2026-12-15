@@ -8488,3 +8488,47 @@ fn a_region_works_and_eats_as_its_own_people() {
     assert!(theirs.research > Fixed::ZERO);
     assert!(theirs.research < ours.research);
 }
+
+/// An empire's planets share their minerals before industry runs, so a
+/// planet with factories and no mines works in the same turn with what a
+/// mine elsewhere dug up.
+#[test]
+fn industry_works_with_minerals_shared_the_same_turn() {
+    use moo3_core::Fixed;
+    use moo3_sim::economy::{AreaKind, Areas};
+    let (mut s, me, _, orbit, _) = settlers_at_home();
+    let e = s.empires.iter().find(|e| e.id == me).unwrap();
+    let (at, cap) = (e.home.unwrap(), e.capital.unwrap());
+    assert_ne!(orbit, cap);
+    let only = |s: &mut moo3_sim::GameState, orbit: u8, area: Option<AreaKind>| {
+        let p = planet_at(s, at, orbit);
+        p.owner = Some(me);
+        for r in &mut p.body.regions {
+            r.areas = Areas::default();
+            r.population = Fixed::ZERO;
+        }
+        p.body.regions[0].areas = Areas([area, None, None]);
+        p.body.regions[0].population = Fixed::from_int(4);
+    };
+    only(&mut s, cap, Some(AreaKind::Industry));
+    let mut mined = s.clone();
+    only(&mut s, orbit, None);
+    only(&mut mined, orbit, Some(AreaKind::Mine));
+    s.advance(&[]);
+    mined.advance(&[]);
+    let without = planet_at(&mut s, at, cap).economy;
+    let with = planet_at(&mut mined, at, cap).economy;
+    let mine = planet_at(&mut mined, at, orbit).economy;
+    // The same factories, the same minerals of their own.
+    assert_eq!(with.minerals, without.minerals);
+    assert_eq!(
+        with.industry_minerals_wanted,
+        without.industry_minerals_wanted
+    );
+    // What the mine gave (first pass: counted as eaten) fills the want.
+    assert!(mine.minerals_eaten > Fixed::ZERO);
+    assert_eq!(with.minerals_used, with.industry_minerals_wanted);
+    assert!(without.minerals_used < without.industry_minerals_wanted);
+    assert!(with.industry > without.industry);
+    assert!(with.gross_product > without.gross_product);
+}
