@@ -170,8 +170,8 @@ All are `capacity × efficiency`, added to the ledger:
 - **Region slot 10** is region `+0x40`, the region's infrastructure
   (pass 122, [`government-unrest-research.md`](government-unrest-research.md),
   government areas). **Region slot 47** (`0x6be9c0`) is `1 - v / 250`,
-  with `v` the colony's pollution count (planet slot 124, colony `+0xc4`;
-  0 in every sample, so the port takes it as 1 for now).
+  with `v` the pollution left for each region (planet slot 124, colony
+  `+0xc4`; see "Pollution" below). It is 0 in every sample.
 - **Planet slot 136** (`0x698ba0`, pass 123) is colony `+0x1f8`, which
   `0x693010` sets to -1 each turn; the first read fills it. With `u` the
   employed share (planet `+0x170`, the smaller of people and jobs, set by
@@ -371,8 +371,8 @@ budget `B` (slot 245) above 0, category `k` (1 to 5) gets `B x share[k] /
 1000` (unsigned, truncated); 0 and 6 come from two constants. Categories 1
 to 3 are build queues (slots 283 to 285 measure what each still needs):
 they are bought in the eight `OverDriveProd` price tiers (below) from the
-planet's industry, and any category whose queue is empty is set aside as
-unspent. Category 4 is capped by slot 122's value, category 5 is research
+planet's industry, and what a queue cannot use is set aside as unspent
+("Money for the build queues" below). Category 4 is capped by slot 122's value, category 5 is research
 and is set aside when slot 182 (research capacity) is 0. The function
 returns the total; the unspent amounts go back to slot 45.
 
@@ -390,7 +390,7 @@ The research capacity `C` is slot 182: colony `+0x100`, that is ledger
 1. `p = OverDriveRsch[t][level]`, where the level is planet slot 368:
    `round(add sum of OverRsch)`, capped to the table's last row. At level
    0 the prices are 1, 2, 4, ..., 128 AU per point.
-2. Spend `s = min(M, trunc(C x p))` (tier 7 takes all that is left).
+2. Spend `s = min(M, ceil(C x p))` (tier 7 takes all that is left).
 3. Points bought: `min(C, trunc(s / p))`, where the division widens `s`
    from a 32-bit value shifted left by 16, so amounts of 65536 AU or more
    wrap (a quirk of the original).
@@ -407,11 +407,10 @@ capacity. Production and taxes come later, in aging.
 
 **Ported** in `crates/moo3-sim/src/spending.rs`: the planet's balance and
 income, the budget (slot 246, less the upkeep of slot 187, see "Planet
-upkeep" below; pollution clean-up and the transfer of slot 184 are not
-ported), the split, and the research purchase. The build
-queues and category 4 (terraforming, capped at what finishing costs; see
-[`terraforming.md`](terraforming.md)) spend too; the military and
-pollution clean-up spend nothing yet. The empire's research points are what its planets bought, at least
+upkeep" below; the transfer of slot 184 is not ported), the split, and
+the research purchase. The build queues, pollution clean-up and category
+4 (terraforming, capped at what finishing costs, rounded up; see
+[`terraforming.md`](terraforming.md)) spend too. The empire's research points are what its planets bought, at least
 0; the empire's research share (`+0x678`, set by an order, 0 at the
 start) is not ported; `0x6775a0` (the additional research) and the
 `AddReseE` adds (found ruins) are. The total goes to colony `+0x1d0` (ledger `+0x100`); production
@@ -423,6 +422,67 @@ the constant at `0x92632c`.
 `OverDriveProd` and `OverDriveRsch` are the last two tables in
 `DEATables`: columns are tiers (`1to1` to `8to1`), rows are achievement
 levels (`Base`, then 1 to 4), read by `0x667d80` and `0x667e00`.
+
+## Money for the build queues (pass 173)
+
+The end of slot 363 gives each queue only the money it can use. It starts
+from the shares' amounts and the points each queue still needs (`0x6653f0`:
+cost less progress over its items), and walks the eight price tiers:
+
+1. A queue that needs nothing more gives up its money. Stop when no money
+   or no need is left.
+2. The tier sells `n = min(industry, all needs)` points; tier 7 sells all
+   that is needed.
+3. The plain cost is `price x n`. Building pollutes, so each AU past what
+   the planet still absorbs (`0x6a02c0`) costs `f` AU (`0x6a0010`, below).
+4. When the money covers that, the tier is bought. Otherwise the money is
+   turned back into plain cost, and `n` is that over the price.
+5. Slot `0x314` (`0x69b9c0`) shares the points among the queues by the
+   lesser of their money and what their need would cost, never past the
+   need. It shares the cost and the plain cost by the points, never past
+   the money.
+
+A queue is given its plain cost only; the clean-up part is left for slot
+45 to pay. Slot `0x314` is the sharing the port already had, with a cap
+for each queue.
+
+**Ported** as `spending::build_money`.
+
+## Pollution (pass 173)
+
+Pollution is people's plus mining's, plus what was left over, plus what
+building makes, less what the planet absorbs; at least 0 (`0x6a03f0`):
+
+```
+level(spend) = people (+0x190) + mining (+0x198) + left over (+0xc8)
+             + spend x per_unit - absorbed (+0x1a8)
+per_unit     = PollutionPerCementAU x Pollutio multipliers   (0x69fef0; 0 counts as 1)
+cost(spend)  = ceil(level / (1 + PolluCln) x HFoG x mMaintAU)  (slot 127, 0x6a0570)
+f            = 1 + per_unit / (1 + PolluCln) x HFoG x mMaintAU  (0x6a0010)
+```
+
+* **Fixed costs** (slot 187) hold `cost(0)` (slot 132).
+* **Slot 45** pays `cost(what the three queues got)` after the upkeep and
+  before clearing specials. Paid in full, nothing is left over. Otherwise
+  the share not paid for stays at `+0xc8`, rounded up, and `+0xc4` is that
+  over the planet's regions, cut.
+* **What is left over** slows every area of the planet by `1 - +0xc4 / 250`
+  (region slot 47), counts in the next turn's level, and raises the
+  governor's goal for `PolluAbs`, `PolluCln` and `Pollutio`
+  ([`planet-governor.md`](planet-governor.md)).
+* **The land score** loses up to 50 when the money does not cover it
+  ([`ai.md`](ai.md)).
+
+**Ported** in `crates/moo3-sim/src/pollution.rs`, with the import of both
+saved counts. Every planet in the autosaves absorbs more than its people
+and mines make and has nothing left over, so the samples test the price
+of building and not the leftovers.
+
+**Against the autosaves.** With this and the queues' needs, planets spend
+much closer to the original: the New Orions' capital spends 3,770 AU on
+turn 9 against 3,758 in the save (5,544 before), and the average gap in a
+planet's shares went from 138 to 65 thousandths. The shares match exactly
+on 11 of 47 planet turns, as before.
 
 ## Planet upkeep (pass 171)
 
@@ -485,7 +545,7 @@ writes that field.
 It multiplies building prices (`0x664a70`, after `mBuildAU`), a planet's
 upkeep (after `mMaintAU`), a spy's upkeep (`0x6ccc50`), the spy office's
 item 1 (`0x6890f0`), robots' upkeep (slot 336, none made) and pollution
-clean-up (not ported).
+clean-up.
 
 **Ported** as `upkeep::heavy_foot` and `Empire::heavy_foot`.
 `Empire::effects` hands it out as a multiplier on `mBuildAU` and
@@ -763,8 +823,6 @@ AI's choices since pass 93).
 
 ## Still open
 
-- What changes the colony's pollution count (colony `+0xc4`), which
-  region slot 47 reads.
 - **Moons** (pass 125). After the regions' slot 85, planet slot 47
   (`0x699cf0`) works out the planet's mine and farm figures and hands them
   to each moon's slot 33 (`0x6b1a20`). The planet's figure is the average
@@ -792,7 +850,7 @@ AI's choices since pass 93).
   ([`ui-layouts.md`](ui-layouts.md), "Grants to planets"). Tax rates are
   answered in
   [`government-unrest-research.md`](government-unrest-research.md).
-- The rest of planet spending: pollution clean-up, and scrapping what upkeep cannot pay for. The three build queues are paid (military, planetary, improvements), and category 4 pays for terraforming ([`terraforming.md`](terraforming.md), pass 100).
+- The rest of planet spending: scrapping what upkeep cannot pay for. The three build queues are paid (military, planetary, improvements), and category 4 pays for terraforming ([`terraforming.md`](terraforming.md), pass 100).
 - What spaceports make: the saves keep five figures for each, the second
   and third their `BaseEfficiency` and `BaseCapacity` on the sample
   capital; the port gives them no output.

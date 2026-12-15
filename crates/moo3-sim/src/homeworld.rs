@@ -1650,6 +1650,11 @@ pub(crate) fn produce(
         let upkeep = |planet: &mut Planet| {
             let clearing = crate::specials::elimination_cost(planet);
             let climate = terraform.estimate(&planet.body) + Fixed::from_int(clearing);
+            let ledger = &planet.economy;
+            planet
+                .budget
+                .pollution
+                .refresh(ledger, &rules.base_values, &mods);
             planet.budget.upkeep = crate::upkeep::planet_upkeep(
                 building_rate,
                 &rules.dea.base_cost,
@@ -1672,10 +1677,14 @@ pub(crate) fn produce(
                 industry: planet.economy.industry.trunc(),
                 build_prices: &rules.dea.overdrive_production,
                 build_level: level("OverProd"),
-                military_queued: !planet.ship_queue.is_empty(),
-                planetary_queued: !planet.planet_queue.is_empty(),
-                improvements_queued: !planet.improvement_queue.is_empty(),
-                terraform_cap: terraform.to_finish(&planet.body).trunc(),
+                needs: [
+                    &planet.ship_queue,
+                    &planet.planet_queue,
+                    &planet.improvement_queue,
+                ]
+                .map(|q| crate::shipyard::points_left(q)),
+                regions: planet.body.regions.len(),
+                terraform_cap: crate::projects::ceil(terraform.to_finish(&planet.body)),
                 terraform_upkeep: terraform.upkeep(&planet.body).trunc(),
                 clearing,
             },
@@ -1821,10 +1830,13 @@ pub(crate) fn produce(
                 tax_rate: total_rate,
                 slave_oppression: empire.slave_oppression,
                 colony_factor: crate::economy::planet_factor(planet),
+                pollution_factor: planet.budget.pollution.output_factor(),
                 ..Conditions::default()
             },
         };
         planet.economy = crate::economy::planet_ledger(&work.context(rules), planet, &meal);
+        let pollution = &mut planet.budget.pollution;
+        pollution.refresh(&planet.economy, &rules.base_values, &work.mods);
         income[slot].research_capacity += planet.economy.research;
         working.push(work);
     }

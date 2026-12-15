@@ -1106,9 +1106,15 @@ fn spending_split(
         });
     let f = usize::from(footing.min(4));
     let mb = &rules.military_build;
+    let mut pollution = planet.budget.pollution;
+    pollution.refresh(l, &rules.base_values, mods);
     crate::spending_ai::split_and_ask(&SplitInput {
         budget: crate::spending::to_split(&planet.budget, l.gross_product),
-        fixed: planet.budget.upkeep.iter().sum(),
+        // The clean-up the planet starts with comes off twice: in its
+        // fixed costs, and as that of the amounts set so far, none yet
+        // (`0x64c890`).
+        fixed: planet.budget.upkeep.iter().sum::<i64>() + 2 * pollution.cost(0),
+        pollution,
         balance: planet.budget.balance,
         income: planet.budget.income,
         granted: planet.budget.granted,
@@ -1248,6 +1254,7 @@ fn governor_pick(
             balance: l.mineral_balance,
         },
         industry: l.industry.trunc(),
+        mess: planet.budget.pollution.mess,
         food_regions: sites.regions.iter().any(|r| r.food > Fixed::ZERO),
         mineral_regions: sites.regions.iter().any(|r| r.minerals > Fixed::ZERO),
         unrest: sites

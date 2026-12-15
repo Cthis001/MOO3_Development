@@ -747,6 +747,9 @@ fn colony(planet: &mut Planet, p: &gam::Planet, c: &gam::Colony) {
     for (u, &v) in planet.budget.upkeep.iter_mut().zip(&c.field_90[7..]) {
         *u = i64::from(v as i16);
     }
+    // The pollution it could not pay to clean up, by region and in all.
+    planet.budget.pollution.mess = i64::from(c.field_c4[0] as i32);
+    planet.budget.pollution.unpaid = i64::from(c.field_c4[1] as i32);
     planet.buildings = c.units.iter().map(|u| tag(u.tag)).collect();
     // Last turn's ledger (colony `+0x08` on, the planet's `+0x00` on):
     // seven figures, eight words the port keeps elsewhere, industry

@@ -23,12 +23,13 @@ use crate::modifiers::{Combine, Entry, Tag};
 const KEYS: [&str; GOALS] = [
     "DEAGov", "DEAMil", "DEARec", "GovCap", "GovEff", "MilCap", "MilEff", "RecCap", "RecEff",
     "CorrCap", "DEAFarm", "DEAManu", "DEAMine", "MineCap", "MineEff", "PlanDef", "BioHaCap",
-    "BioHaEff", "DEAResea", "DEASPort", "Employee", "ImpeSeat", "ManufCap", "ManufEff", "ReseaCap",
-    "ReseaEff", "SPortCap", "SPortEff", "SystSeat", "mAddGold", "mTaxColl",
+    "BioHaEff", "DEAResea", "DEASPort", "Employee", "ImpeSeat", "ManufCap", "ManufEff", "PolluAbs",
+    "PolluCln", "Pollutio", "ReseaCap", "ReseaEff", "SPortCap", "SPortEff", "SystSeat", "mAddGold",
+    "mTaxColl",
 ];
 
 /// How many goals the port scores.
-pub const GOALS: usize = 31;
+pub const GOALS: usize = 34;
 
 /// The goals the areas serve, in the order of their 8-character keys
 /// (the original's map is sorted by key; padding spaces come first).
@@ -59,6 +60,9 @@ pub enum Goal {
     ImpeSeat,
     ManufCap,
     ManufEff,
+    PolluAbs,
+    PolluCln,
+    Pollutio,
     ReseaCap,
     ReseaEff,
     SPortCap,
@@ -113,6 +117,9 @@ impl Goal {
         Goal::ImpeSeat,
         Goal::ManufCap,
         Goal::ManufEff,
+        Goal::PolluAbs,
+        Goal::PolluCln,
+        Goal::Pollutio,
         Goal::ReseaCap,
         Goal::ReseaEff,
         Goal::SPortCap,
@@ -222,6 +229,8 @@ pub struct PlanetFacts {
     pub minerals: Supply,
     /// Industry output (slot `0x2d4`), a whole number.
     pub industry: i64,
+    /// The pollution not paid for, for each region (slot `0x1f0`).
+    pub mess: i64,
     /// Areas of each kind (by code), built in a general slot or queued.
     pub counts: [u8; 9],
     /// Areas of each kind (by code) in the improvement queue.
@@ -456,6 +465,11 @@ pub fn score(v: &PlanetAiValues, f: &PlanetFacts) -> Goals {
         }
     }
     g.add(Goal::DeaManu, d * val("ManDEA"));
+    // Pollution: at least 70 even on a clean planet.
+    let pollution = (Fixed::from_int(f.mess) * val("PolClean")).max(Fixed::from_int(70));
+    for goal in [Goal::PolluAbs, Goal::PolluCln, Goal::Pollutio] {
+        g.add(goal, pollution);
+    }
     // Every planet wants taxes collected.
     g.add(Goal::MTaxColl, Fixed::from_int(5));
     let eff = g.get(Goal::ReseaEff)
@@ -638,9 +652,9 @@ pub fn building_priority(
     values: &[Entry],
     cost: i64,
     turns: i64,
-) -> (Fixed, u32) {
+) -> (Fixed, u64) {
     let mut p = Fixed::ONE;
-    let mut goals = 0u32;
+    let mut goals = 0u64;
     let class = bots_class(id);
     // A seat serves its own goal, and is -10 when that is not above 0.
     let seat = match id {
@@ -708,7 +722,7 @@ pub enum Item {
     Area(AreaKind),
     /// A building, by technology id, and the goals it serves (a bit per
     /// goal).
-    Building(Tag, u32),
+    Building(Tag, u64),
 }
 
 /// An item the planet could build now.
@@ -955,8 +969,8 @@ mod tests {
             "  DEAGov", "  DEAMil", "  DEARec", "  GovCap", "  GovEff", "  MilCap", "  MilEff",
             "  RecCap", "  RecEff", " CorrCap", " DEAFarm", " DEAManu", " DEAMine", " MineCap",
             " MineEff", " PlanDef", "BioHaCap", "BioHaEff", "DEAResea", "DEASPort", "Employee",
-            "ImpeSeat", "ManufCap", "ManufEff", "ReseaCap", "ReseaEff", "SPortCap", "SPortEff",
-            "SystSeat", "mAddGold", "mTaxColl",
+            "ImpeSeat", "ManufCap", "ManufEff", "PolluAbs", "PolluCln", "Pollutio", "ReseaCap",
+            "ReseaEff", "SPortCap", "SPortEff", "SystSeat", "mAddGold", "mTaxColl",
         ];
         let mut sorted = keys;
         sorted.sort_unstable();
@@ -1014,6 +1028,12 @@ mod tests {
         let g = score(&v, &f);
         // Half the people have no job: Employee 0.5 x UnemPri (1).
         assert_eq!(g.get(Goal::Employee), Fixed::from_ratio(1, 2).unwrap());
+        // A clean planet still wants less pollution, at 70; one left with
+        // 9 for each region wants it at 9 x 10.
+        assert_eq!(g.get(Goal::Pollutio), Fixed::from_int(70));
+        let dirty = PlanetFacts { mess: 9, ..f };
+        let v10 = values(&[("PolClean", 10)]);
+        assert_eq!(score(&v10, &dirty).get(Goal::PolluCln), Fixed::from_int(90));
         // 10 x 2 over no government areas + 1, times the product 2.
         assert_eq!(g.get(Goal::DeaGov), Fixed::from_int(40));
         assert_eq!(g.get(Goal::GovCap), Fixed::ZERO);

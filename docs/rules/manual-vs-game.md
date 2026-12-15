@@ -124,7 +124,7 @@ the same 2002 print as far as checked; differences, if any, were not reviewed.
 | Tax | Each species/gov tolerates a level | `GovtTaxPercents` by government (total 30-40%, empire share 26-40%) and `UnrestTaxAdjustment` | Agrees; numbers game only |
 | Empire grants | Go where needed | 10 lowest-univalue requesting planets get them; 5% lost in transfer (`MoneyTransferInefficiency`) | Game only (detail) |
 | Planet gift to empire | — | Planets can give cash above 10× income to the empire (v1.2) | Game only |
-| Pollution | Funded from the slider | 20 pollution levels, efficiency down to 0.05; Saurian and "tolerant" thresholds (`PollutionMess`) | Game only (numbers) |
+| Pollution | Funded from the slider | The planet pays to clean up on its own, and building costs more once it absorbs no more; what it cannot pay for cuts its areas' output by 1/250 for each unit a region has (pass 173). Also 20 pollution levels, efficiency down to 0.05; Saurian and "tolerant" thresholds (`PollutionMess`) | Game only (numbers) |
 | Piracy | — | 1 per inhabited region; -1 per hull size of combat ships in system; shields -1/10 of strength (Readme) | Game only |
 | Tribute | — | Valued at 1% of payer GDP, paid 1/18 per turn; surrender 3-8% or 1-3.5% of income (Readme) | Game only, numbers in code |
 

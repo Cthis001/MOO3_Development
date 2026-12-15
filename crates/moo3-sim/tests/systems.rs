@@ -135,8 +135,9 @@ fn golden_systems() {
 
 // The hash takes in each region's and planet's specials (5.6) and the
 // employed and staffing a planet's last turn left, and each planet's
-// grants, upkeep and the empire it collects system tax for (5.9).
-const GOLDEN: u64 = 0x3d28_cc66_7425_7b6f;
+// grants, upkeep, pollution and the empire it collects system tax for
+// (5.9).
+const GOLDEN: u64 = 0x4684_86eb_9bc0_fe89;
 
 /// On the shipped tables, when `MOO3_INSTALL_DIR` points at an install:
 /// every roll lands on a table entry and the spread looks like the game's.
@@ -247,7 +248,9 @@ fn homeworlds_placed_growing_producing_and_taxed() {
     // An empty senate, so research is the planets' alone (the senate's
     // dues are tested with the senate).
     s.senate = moo3_sim::senate::Senate::default();
-    for _ in 0..299 {
+    // Few enough turns that the made-up technologies have not yet sent the
+    // economy out of all bounds (shares of such budgets round to nothing).
+    for _ in 0..19 {
         s.advance_turn();
     }
     // The research ministry splits last turn's points.
