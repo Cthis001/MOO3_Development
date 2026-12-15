@@ -52,7 +52,7 @@ impl AreaKind {
 
     /// The column in the per-area tables (`BaseCapacity`, `PopulationReq`);
     /// Spaceport has none.
-    fn column(self) -> Option<usize> {
+    pub(crate) fn column(self) -> Option<usize> {
         let i = usize::from(self.code()) - 1;
         (i < READ_AREAS).then_some(i)
     }
@@ -205,8 +205,14 @@ pub struct Ledger {
     /// Planet `+0x34` (planet slot 22): the planet's gross product.
     pub gross_product: i64,
     /// Planet `+0x48` (planet slot 31): the idle share of people times the
-    /// tax rate. Forced labour reads it a turn later.
+    /// tax rate. Forced labour and the colony factor read it a turn later.
     pub idle: Fixed,
+    /// Planet `+0x170` (slot 31): the smaller of people and jobs. The next
+    /// turn's colony factor reads it.
+    pub employed: Fixed,
+    /// Slot 31's staffing, which each area keeps (`+0x28`); government
+    /// areas read it the next turn.
+    pub staffing: Fixed,
 }
 
 /// Every fixed-point field of [`Ledger`], in offset order.
@@ -270,6 +276,8 @@ impl StableHash for Ledger {
         h.i64(self.au);
         h.i64(self.gross_product);
         h.value(&self.idle);
+        h.value(&self.employed);
+        h.value(&self.staffing);
     }
 }
 
@@ -331,7 +339,7 @@ pub struct Conditions {
     /// Region slot 47 (`0x6be9c0`): 1 minus a share from the colony's
     /// pollution; 1 with none.
     pub pollution_factor: Fixed,
-    /// Planet slot 136 (`0x698ba0`, [`colony_factor`]); 1 by default.
+    /// Planet slot 136 (`0x698ba0`, [`planet_factor`]); 1 by default.
     pub colony_factor: Fixed,
     /// Region unrest level (region `+0x1c`), 0 content to 5 subjugated.
     pub unrest: usize,
@@ -1080,17 +1088,25 @@ pub fn planet_staffing(
     (people, total, staffing(people, total))
 }
 
-/// Planet slot 136 (`0x698ba0`, colony `+0x1f8`, worked out again each
-/// turn: `0x693010` sets it to -1 and the first read fills it): with `u`
-/// the employed share of the people (planet `+0x170`, the smaller of
-/// people and jobs, over the people), `2 - u / (1 - idle)` when `u` is
-/// between 0 and 1, else 1. So a planet with fewer jobs than people works
-/// its areas harder.
-pub fn colony_factor(people: Fixed, jobs: Fixed, idle: Fixed) -> Fixed {
+/// The colony factor of a planet this turn, from what its last turn left
+/// ([`Ledger::employed`], [`Ledger::idle`]) and the people it has now.
+pub(crate) fn planet_factor(planet: &Planet) -> Fixed {
+    let regions = planet.body.regions.iter();
+    let people = regions.fold(Fixed::ZERO, |a, r| a + r.population);
+    colony_factor(people, planet.economy.employed, planet.economy.idle)
+}
+
+/// Planet slot 136 (`0x698ba0`, colony `+0x1f8`, filled by the first read
+/// of a turn): with `u` the employed over the people (slot 133,
+/// `0x698850`), `2 - u / (1 - idle)` when `u` is between 0 and 1, else 1.
+/// The first read is a government area's, before the turn's staffing
+/// (slot 31), so the employed and the idle are last turn's and the people
+/// are this turn's: a planet whose people outnumber its jobs, or grew,
+/// works its areas harder.
+pub fn colony_factor(people: Fixed, employed: Fixed, idle: Fixed) -> Fixed {
     if people <= Fixed::ZERO {
         return Fixed::ONE;
     }
-    let employed = if jobs < people { jobs } else { people };
     let u = employed.checked_div(people).unwrap_or(Fixed::ONE);
     if u >= Fixed::ONE || u <= Fixed::ZERO {
         return Fixed::ONE;
@@ -1108,9 +1124,15 @@ pub fn colony_factor(people: Fixed, jobs: Fixed, idle: Fixed) -> Fixed {
 ///
 /// Industry and the gross product come later ([`planet_industry`]), when
 /// the empire's planets have shared their goods.
-pub fn planet_ledger(cx: &Context<'_>, planet: &Planet) -> Ledger {
+///
+/// `meal` is what Harvesters there ate before anything was made.
+pub fn planet_ledger(cx: &Context<'_>, planet: &Planet, meal: &crate::harvesters::Meal) -> Ledger {
     let (people, jobs, s) = planet_staffing(cx.dea, cx.research, planet);
-    let mut l = Ledger::default();
+    let mut l = Ledger {
+        bio: meal.bio,
+        minerals: meal.minerals,
+        ..Ledger::default()
+    };
     // Planet `+0x48` (planet slot 31): the idle share of people, times the
     // tax rate.
     let idle = if people > Fixed::ZERO && jobs <= people {
@@ -1118,8 +1140,7 @@ pub fn planet_ledger(cx: &Context<'_>, planet: &Planet) -> Ledger {
     } else {
         Fixed::ZERO
     };
-    let colony = colony_factor(people, jobs, idle);
-    each_region(cx, planet, colony, |rcx, at| {
+    each_region(cx, planet, |rcx, at| {
         l.add(&region_ledger(rcx, planet, at, s));
     });
     let (eaten, shortage, balance) = food_balance(l.bio, l.bio_food_needed, l.industry_bio_wanted);
@@ -1137,6 +1158,8 @@ pub fn planet_ledger(cx: &Context<'_>, planet: &Planet) -> Ledger {
     l.mineral_shortage = shortage;
     l.mineral_balance = balance;
     l.idle = idle;
+    l.employed = if jobs < people { jobs } else { people };
+    l.staffing = s;
     l
 }
 
@@ -1145,9 +1168,8 @@ pub fn planet_ledger(cx: &Context<'_>, planet: &Planet) -> Ledger {
 /// `l` is the planet's [`planet_ledger`], and `cx` the context it was made
 /// in.
 pub fn planet_industry(cx: &Context<'_>, planet: &Planet, l: &mut Ledger) {
-    let (people, jobs, s) = planet_staffing(cx.dea, cx.research, planet);
-    let colony = colony_factor(people, jobs, l.idle);
-    each_region(cx, planet, colony, |rcx, at| {
+    let s = l.staffing;
+    each_region(cx, planet, |rcx, at| {
         region_industry(rcx, planet, at, s, l);
     });
     l.gross_product = gross_product(cx, l, l.idle);
@@ -1155,11 +1177,10 @@ pub fn planet_industry(cx: &Context<'_>, planet: &Planet, l: &mut Ledger) {
 
 /// Runs `f` for each region of `planet` in the region's own context: its
 /// buildings' and unrest state's modifiers, its infrastructure (region
-/// slot 10, `+0x40`) and the planet's `colony` factor.
+/// slot 10, `+0x40`), and its unrest.
 fn each_region(
     cx: &Context<'_>,
     planet: &Planet,
-    colony: Fixed,
     mut f: impl FnMut(&Context<'_>, (usize, &Region)),
 ) {
     for (i, region) in planet.body.regions.iter().enumerate() {
@@ -1173,7 +1194,7 @@ fn each_region(
             mods: mods.as_ref().unwrap_or(cx.mods),
             conditions: Conditions {
                 region_factor: region.infrastructure,
-                colony_factor: colony,
+                unrest: usize::from(region.unrest_state),
                 ..cx.conditions
             },
             ..*cx

@@ -192,6 +192,10 @@ pub struct GameState {
     /// ([`GameState::cut_forces`]). Not part of the state hash: it is
     /// worked out again every turn.
     kept_upkeep: Vec<(EmpireId, i64)>,
+    /// What the budget's unrest item took off planets with this turn's
+    /// orders, by star and orbit, until the turn ages (empire `+0x8dc`).
+    /// Empty between turns, so it is neither saved nor hashed.
+    calmed: Vec<(moo3_core::StarId, u8, Fixed)>,
     /// Situation reports raised and not yet handed out in a
     /// [`TurnReport`]; not part of the state hash.
     pub reports: Vec<crate::reports::Report>,
@@ -318,6 +322,7 @@ impl GameState {
             draws: 0,
             opening: false,
             kept_upkeep: Vec::new(),
+            calmed: Vec::new(),
             reports: Vec::new(),
         };
         state.pay_discoveries();
@@ -650,6 +655,7 @@ impl GameState {
             draws: 0,
             opening: false,
             kept_upkeep: Vec::new(),
+            calmed: Vec::new(),
             reports: Vec::new(),
         };
         // The homeworlds' specials, found as their owners took them.
@@ -1064,8 +1070,14 @@ impl GameState {
                 })
                 .collect();
             let mut rng = GameRng::stream(self.seed, &[self.turn_key(), streams::ECONOMY, 0]);
-            let income =
-                crate::homeworld::produce(rules, &mut self.galaxy.systems, &economies, &mut rng);
+            let income = crate::homeworld::produce(
+                rules,
+                &mut self.galaxy.systems,
+                &self.galaxy.lanes,
+                &economies,
+                &std::mem::take(&mut self.calmed),
+                &mut rng,
+            );
             let mut research_rng =
                 GameRng::stream(self.seed, &[self.turn_key(), streams::ECONOMY, 1]);
             let mut built = Vec::new();
@@ -2284,19 +2296,25 @@ impl GameState {
             }
             let id = e.id;
             let items = e.budget_items;
-            let planets: Vec<crate::budget::Planet> = self
-                .galaxy
-                .systems
-                .iter()
-                .flatten()
-                .flat_map(|s| &s.planets)
-                .filter(|p| p.owner == Some(id))
-                .map(|p| crate::budget::Planet {
-                    unrest: crate::government::planet_unrest(&p.body.regions),
-                    gross_product: p.economy.gross_product,
-                })
-                .collect();
+            let mut at = Vec::new();
+            let mut planets = Vec::new();
+            for (star, s) in self.galaxy.systems.iter().enumerate() {
+                let owned = s.iter().flat_map(|s| &s.planets);
+                for p in owned.filter(|p| p.owner == Some(id)) {
+                    at.push((moo3_core::StarId(star as u32), p.orbit));
+                    planets.push(crate::budget::Planet {
+                        unrest: crate::government::planet_unrest(&p.body.regions),
+                        gross_product: p.economy.gross_product,
+                    });
+                }
+            }
             let unrest = crate::budget::unrest(items[crate::empire::UNREST], loss, &planets);
+            let bought = at.into_iter().zip(&unrest.reductions);
+            self.calmed.extend(
+                bought
+                    .filter(|(_, v)| **v > Fixed::ZERO)
+                    .map(|((star, orbit), v)| (star, orbit, *v)),
+            );
             let e = &mut self.empires[i];
             e.treasury = e.treasury
                 - e.maintenance

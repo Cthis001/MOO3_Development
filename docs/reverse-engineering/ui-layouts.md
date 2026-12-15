@@ -280,11 +280,11 @@ and gives the planets nothing until the reader is found.
   then 20 or more, then the rest; a group that fits is paid in full,
   otherwise the money is shared by cost. Each planet gets an
   `MdUnrest-` entry of what it got times 100 over its gross product on
-  its own modifier list (planet `+0x50`). But that list is cleared at the
-  start of aging (empire slot 49, planet slot 49) before any region
-  reads it, so **the unrest item buys nothing**: it only costs the money
-  spent and the loss. The port takes the money (`moo3_sim::budget`) and
-  leaves unrest alone.
+  its own modifier list (planet `+0x50`). That list is cleared at the
+  start of aging, but the empire keeps the reductions too and puts them
+  back (pass 168, [`government-unrest-research.md`](government-unrest-research.md),
+  "When unrest is worked out"), so each lowers its planet's unrest once,
+  the turn it is paid for (`moo3_sim::budget`).
 
 On screen the four sliders show each item's share (the thumb) and cost,
 and the total. A click on a bar sets the share to the nearest 1%, and

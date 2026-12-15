@@ -36,6 +36,7 @@ pub mod government;
 pub mod governor;
 pub mod ground;
 pub mod guardian;
+pub mod harvesters;
 pub mod homeworld;
 pub mod improvements;
 pub mod labour;

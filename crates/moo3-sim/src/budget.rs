@@ -3,10 +3,11 @@
 //! the worst first.
 //!
 //! The original adds each reduction to the planet's own modifier list as
-//! `MdUnrest-`. That list is cleared (planet slot 49, from empire slot 49
-//! at the start of aging) before any region reads it, so the purchase
-//! changes no unrest: it only costs money and lists the planets for a
-//! report. The port works out what is spent and leaves the unrest alone.
+//! `MdUnrest-`, which is cleared at the start of aging before any region
+//! reads it. But it also keeps them on the empire (`+0x8dc`: planet and
+//! amount), and empire slot 47 puts them on the planets again as the turn
+//! ages, so each counts once, in the same turn. [`unrest`] works out the
+//! reductions; the economy step takes them off (`homeworld::produce`).
 
 use moo3_core::Fixed;
 

@@ -9,10 +9,10 @@
 //! 86, `0x6c0000`: region `+0x40` back to 1, then each area's slot 5), then
 //! every planet's slot 47 (region slot 85, `0x6c0040`: the region's
 //! infrastructure, then each area's slot 4), before the empire's turn makes
-//! anything. Each push goes onto a modifier list: the planet's own, its
-//! system's, the system's planets of the same owner, or the owner's; a
-//! planet's lookups read its own list, then its system's, then its
-//! empire's.
+//! anything. Each push goes onto a modifier list: the planet's own, the
+//! owner's side of its system, the owner's side of each system one lane
+//! away, or the owner's; a planet's lookups read its own list, then its
+//! system's, then its empire's.
 
 use moo3_core::Fixed;
 use moo3_data::rules::dea::DeaTables;
@@ -53,11 +53,16 @@ pub fn infrastructure(mods: &Modifiers) -> Fixed {
 pub struct Pushes {
     /// The planet's own list.
     pub planet: Vec<Entry>,
-    /// The planet's system's list, which every planet there reads.
+    /// The list of the owner's side of the system (its `tSystemImp`),
+    /// which the owner's planets there read.
     pub system: Vec<Entry>,
-    /// The own lists of the system's planets that have the same owner
-    /// (the seat's planet among them).
-    pub system_planets: Vec<Entry>,
+    /// The same lists of the owner's systems one star lane away.
+    pub next_systems: Vec<Entry>,
+    /// Calming that military and recreation areas send the same way, each
+    /// still to be diminished by its system's count ([`far_calm`]).
+    pub far: Vec<(AreaKind, Fixed)>,
+    /// Lists of single regions, by the region's index.
+    pub regions: Vec<(usize, Entry)>,
     /// The owner's list, which every planet of the empire reads.
     pub empire: Vec<Entry>,
 }
@@ -67,7 +72,9 @@ impl Pushes {
     pub fn extend(&mut self, other: Pushes) {
         self.planet.extend(other.planet);
         self.system.extend(other.system);
-        self.system_planets.extend(other.system_planets);
+        self.next_systems.extend(other.next_systems);
+        self.far.extend(other.far);
+        self.regions.extend(other.regions);
         self.empire.extend(other.empire);
     }
 }
@@ -135,11 +142,12 @@ fn base_efficiency(dea: &DeaTables) -> Fixed {
     Fixed::from_int(dea.base_capacity[GOVERNMENT][1])
 }
 
-/// The government areas of a planet, each with its region and its own
+/// The areas of one kind on a planet, each with its region and its own
 /// context (its buildings' values first, then the region's list).
 fn each_area<F: FnMut(&Context<'_>, usize, &Region, usize)>(
     cx: &Context<'_>,
     planet: &Planet,
+    wanted: AreaKind,
     mut f: F,
 ) {
     for (i, region) in planet.body.regions.iter().enumerate() {
@@ -154,7 +162,7 @@ fn each_area<F: FnMut(&Context<'_>, usize, &Region, usize)>(
             None => *cx,
         };
         for (slot, kind) in region.areas.0.iter().enumerate() {
-            if *kind != Some(AreaKind::Government) {
+            if *kind != Some(wanted) {
                 continue;
             }
             rcx.in_area(region, i, slot, |acx| f(acx, i, region, slot));
@@ -164,15 +172,17 @@ fn each_area<F: FnMut(&Context<'_>, usize, &Region, usize)>(
 
 /// Every government area's slot 5 on a planet (`0x66b730`). The
 /// efficiency is the area's own (`0x669a70`, with `GovEff`), taken while
-/// region `+0x40` is 1. `cx` holds the planet's lists.
+/// region `+0x40` is 1 (`0x6c0000` has just set it). `cx` holds the
+/// planet's lists and its colony factor.
 pub fn infrastructure_pushes(cx: &Context<'_>, planet: &Planet) -> Pushes {
     let mut out = Pushes::default();
     let dim = diminishing(cx.dea, count(planet));
     let rows = &cx.dea.gov_infrastructure;
-    each_area(cx, planet, |acx, _, region, slot| {
+    each_area(cx, planet, AreaKind::Government, |acx, _, region, slot| {
         let acx = Context {
             conditions: crate::economy::Conditions {
-                region_factor: region.infrastructure,
+                region_factor: Fixed::ONE,
+                unrest: usize::from(region.unrest_state),
                 ..acx.conditions
             },
             ..*acx
@@ -188,7 +198,7 @@ pub fn infrastructure_pushes(cx: &Context<'_>, planet: &Planet) -> Pushes {
         if imperial {
             out.system
                 .push(mul((rows[SECTOR][l] + rows[EMPIRE][l]) * eff));
-            out.system_planets.push(mul(rows[EMPIRE][l] * eff));
+            out.next_systems.push(mul(rows[EMPIRE][l] * eff));
         }
     });
     out
@@ -210,7 +220,7 @@ pub fn unrest_and_tax_pushes(
     let dim = diminishing(cx.dea, count(planet));
     let unrest = &cx.dea.gov_unrest_reduce;
     let tax = &cx.dea.gov_tax_money;
-    each_area(cx, planet, |acx, _, region, slot| {
+    each_area(cx, planet, AreaKind::Government, |acx, _, region, slot| {
         let eff = acx
             .mods
             .apply(GOVERNMENT_EFFICIENCY, base_efficiency(cx.dea))
@@ -242,7 +252,7 @@ pub fn unrest_and_tax_pushes(
             if let Some(l) = lv {
                 out.system
                     .push(calm((unrest[SECTOR][l] + unrest[EMPIRE][l]) * eff * govmod));
-                out.system_planets
+                out.next_systems
                     .push(calm(unrest[EMPIRE][l] * eff * govmod));
             }
             if let Some(t) = tl {
@@ -251,6 +261,141 @@ pub fn unrest_and_tax_pushes(
         }
     });
     out
+}
+
+/// The two kinds of area, besides government, that calm unrest.
+pub const CALMING: [AreaKind; 2] = [AreaKind::Military, AreaKind::Recreation];
+
+const MILITARY_EFFICIENCY: Tag = Tag::new("MilEff");
+const RECREATION_EFFICIENCY: Tag = Tag::new("RecEff");
+
+/// The column of `RecDEA` that recreation areas calm by. The original
+/// reads `Tourism` (`0x95a2d0`) and never `UnrestRed` (`0x95a2c8`), a
+/// slip the port keeps (`docs/original-bugs.md`).
+const RECREATION_CALM: usize = 1;
+
+/// How many areas of a calming kind share their work, for `MilDimRet` and
+/// `RecDimRet`: on the planet, and at the two levels that reach the system.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct Sharing {
+    pub planet: usize,
+    /// The owner's areas in the system at the first level that reaches it
+    /// (`tSystemImp` `+0xdc`, `+0xd4`).
+    pub system: usize,
+    /// Those at the level that reaches one lane further, the neighbouring
+    /// systems' among them (`+0xe0`, `+0xd8`).
+    pub far: usize,
+}
+
+/// The levels (slot 18, truncated) at which an area of a calming kind
+/// counts on its planet, reaches its system and reaches the next ones.
+fn reach(kind: AreaKind) -> [i64; 3] {
+    match kind {
+        AreaKind::Military => [2, 4, 5],
+        _ => [i64::MIN, 3, 4],
+    }
+}
+
+/// What one planet's areas of `kind` count for (slot 3, `0x66da60` and
+/// `0x66e9a0`): `far` holds only the planet's own.
+pub fn sharing(cx: &Context<'_>, planet: &Planet, staffing: Fixed, kind: AreaKind) -> Sharing {
+    let mut out = Sharing::default();
+    let [own, system, far] = reach(kind);
+    each_area(cx, planet, kind, |acx, _, region, slot| {
+        let n = economy::labourers(region, slot);
+        let level = economy::capacity_with(acx, kind, staffing, n).trunc();
+        out.planet += usize::from(level >= own);
+        out.system += usize::from(level >= system);
+        out.far += usize::from(level >= far);
+    });
+    out
+}
+
+/// What calming sent to a neighbouring system comes to there, with `n`
+/// areas reaching it ([`Sharing::far`]).
+pub fn far_calm(dea: &DeaTables, kind: AreaKind, v: Fixed, n: usize) -> Entry {
+    let n = n.min(10);
+    let v = match kind {
+        AreaKind::Military => v * dea.mil_dim_ret[n][3],
+        _ => v * dea.rec_dim_ret[n][3] * dea.rec_dea[RECREATION_CALM][3],
+    };
+    entry(UNREST, Combine::Sub, v)
+}
+
+/// Every military area's slot 4 on a planet (`0x66d1f0`), its unrest part.
+/// Each calms its own region, from level 2 its planet, from level 4 the
+/// owner's side of the system, and at 5 the owner's systems one lane away.
+/// `govmod` is `Governmod`'s third row for the owner's government.
+pub fn military_pushes(
+    cx: &Context<'_>,
+    planet: &Planet,
+    staffing: Fixed,
+    govmod: Fixed,
+    n: Sharing,
+) -> Pushes {
+    let mut out = Pushes::default();
+    let calm = |v: Fixed| entry(UNREST, Combine::Sub, v);
+    let dim = &cx.dea.mil_dim_ret;
+    each_area(cx, planet, AreaKind::Military, |acx, i, region, slot| {
+        let eff = area_efficiency(acx, region, AreaKind::Military, MILITARY_EFFICIENCY)
+            * economy::gravity_efficiency(acx, planet);
+        let labourers = economy::labourers(region, slot);
+        let level = economy::capacity_with(acx, AreaKind::Military, staffing, labourers).trunc();
+        let value = |row: usize| cx.dea.mil_dea[2][row] * govmod * eff;
+        out.regions.push((i, calm(value(0))));
+        if level >= 2 {
+            out.planet.push(calm(value(1) * dim[n.planet.min(10)][0]));
+        }
+        if level >= 3 {
+            out.planet.push(calm(value(2) * dim[n.planet.min(10)][1]));
+        }
+        if level >= 4 {
+            out.system.push(calm(value(3) * dim[n.system.min(10)][2]));
+        }
+        if level >= 5 {
+            out.system
+                .push(far_calm(cx.dea, AreaKind::Military, value(4), n.far));
+            out.far.push((AreaKind::Military, value(4)));
+        }
+    });
+    out
+}
+
+/// Every recreation area's slot 4 on a planet (`0x66e3d0`). Each calms its
+/// planet, from level 3 the owner's side of the system, and from 4 the
+/// owner's systems one lane away. Gravity does not touch it.
+pub fn recreation_pushes(cx: &Context<'_>, planet: &Planet, staffing: Fixed, n: Sharing) -> Pushes {
+    let mut out = Pushes::default();
+    let calm = |v: Fixed| entry(UNREST, Combine::Sub, v);
+    let dim = &cx.dea.rec_dim_ret;
+    let rows = &cx.dea.rec_dea[RECREATION_CALM];
+    each_area(cx, planet, AreaKind::Recreation, |acx, _, region, slot| {
+        let eff = area_efficiency(acx, region, AreaKind::Recreation, RECREATION_EFFICIENCY);
+        let labourers = economy::labourers(region, slot);
+        let level = economy::capacity_with(acx, AreaKind::Recreation, staffing, labourers).trunc();
+        let mut own = eff * dim[n.planet.min(10)][0] * rows[0];
+        if level >= 2 {
+            own += eff * dim[n.planet.min(10)][1] * rows[1];
+        }
+        out.planet.push(calm(own));
+        if level >= 3 {
+            out.system
+                .push(calm(eff * dim[n.system.min(10)][2] * rows[2]));
+        }
+        if level >= 4 {
+            out.system
+                .push(far_calm(cx.dea, AreaKind::Recreation, eff, n.far));
+            out.far.push((AreaKind::Recreation, eff));
+        }
+    });
+    out
+}
+
+/// An area's efficiency in its slot 4: `BaseCapacity` `Extra` plus the
+/// adds, times the multipliers and the region's infrastructure.
+fn area_efficiency(cx: &Context<'_>, region: &Region, kind: AreaKind, tag: Tag) -> Fixed {
+    let base = kind.column().map_or(0, |c| cx.dea.base_capacity[c][1]);
+    cx.mods.apply(tag, Fixed::from_int(base)) * region.infrastructure
 }
 
 #[cfg(test)]

@@ -133,8 +133,9 @@ fn golden_systems() {
     assert_eq!(h, GOLDEN, "generation changed: {h:#x}");
 }
 
-// The hash takes in each region's and planet's specials (5.6).
-const GOLDEN: u64 = 0x12e9_bcc1_b096_01af;
+// The hash takes in each region's and planet's specials (5.6) and the
+// employed and staffing a planet's last turn left (5.9).
+const GOLDEN: u64 = 0x6475_8fc8_81e0_47af;
 
 /// On the shipped tables, when `MOO3_INSTALL_DIR` points at an install:
 /// every roll lands on a table entry and the spread looks like the game's.
@@ -6584,6 +6585,261 @@ fn government_areas_raise_their_planets_infrastructure() {
     assert!(after.windows(2).all(|w| w[0] == w[1]));
 }
 
+/// Two people's empires whose areas do exactly what `edit` gives them:
+/// the tables behind infrastructure and calming are cleared first.
+fn calm_world(edit: impl FnOnce(&mut moo3_sim::RaceRules)) -> moo3_sim::GameState {
+    use moo3_sim::{Controller, EmpireSetup, GameState};
+    let mut config = fleet_config();
+    let rules = std::sync::Arc::make_mut(config.races.as_mut().unwrap());
+    let dea = &mut rules.dea;
+    dea.gov_infrastructure = [[Fixed::ZERO; 5]; 4];
+    dea.gov_unrest_reduce = [[Fixed::ZERO; 5]; 4];
+    dea.gov_dim_ret = [Fixed::ONE; 11];
+    dea.mil_dim_ret = [[Fixed::ONE; 4]; 11];
+    dea.rec_dim_ret = [[Fixed::ONE; 4]; 11];
+    dea.mil_dea = [[Fixed::ZERO; 5]; 3];
+    dea.rec_dea = [[Fixed::ZERO; 4]; 2];
+    // Each area works at 1; its level is its capacity.
+    for row in &mut dea.base_capacity[4..] {
+        *row = [5, 1];
+    }
+    rules.government.governmod = vec![[Fixed::ONE; 11]; 3];
+    rules.government.unrest_tax_mod.clear();
+    edit(rules);
+    let setups: Vec<_> = (0..2)
+        .map(|i| EmpireSetup {
+            name: format!("E{i}"),
+            controller: Controller::Human,
+            start: Default::default(),
+            race: 0,
+            banner: Default::default(),
+            picks: None,
+        })
+        .collect();
+    GameState::with_empires(5, &config, &setups)
+}
+
+/// The first player's home, a planet of its own in a system one lane away
+/// and one in a system further off, each with people in two regions.
+fn calm_places(s: &mut moo3_sim::GameState) -> [(moo3_core::StarId, u8); 3] {
+    let home = home_planet(s, 1);
+    let me = s.empires[1].id;
+    let lanes = s.galaxy.lanes.clone();
+    let next = |star| {
+        lanes
+            .iter()
+            .any(|l| (l.from, l.to) == (home.0, star) || (l.to, l.from) == (home.0, star))
+    };
+    let find = |s: &moo3_sim::GameState, near: bool| {
+        s.galaxy
+            .systems
+            .iter()
+            .enumerate()
+            .filter_map(|(i, y)| Some((moo3_core::StarId(i as u32), y.as_ref()?)))
+            .filter(|(star, _)| *star != home.0 && next(*star) == near)
+            .find_map(|(star, y)| {
+                let free =
+                    |p: &&moo3_sim::system::Planet| p.owner.is_none() && p.body.regions.len() > 1;
+                Some((star, y.planets.iter().find(free)?.orbit))
+            })
+            .unwrap()
+    };
+    let places = [home, find(s, true), find(s, false)];
+    for (star, orbit) in places {
+        let p = planet_at(s, star, orbit);
+        p.owner = Some(me);
+        for r in &mut p.body.regions {
+            r.areas = Default::default();
+            r.area_buildings = Default::default();
+            r.people = None;
+            r.population = Fixed::ONE;
+        }
+    }
+    places
+}
+
+/// How much calmer (or less restless) `with` is than `without` after a
+/// turn, at each place, in its first two regions.
+fn calmer(
+    without: &moo3_sim::GameState,
+    with: &moo3_sim::GameState,
+    places: [(moo3_core::StarId, u8); 3],
+) -> Vec<[Fixed; 2]> {
+    let (mut a, mut b) = (without.clone(), with.clone());
+    a.advance(&[]);
+    b.advance(&[]);
+    places
+        .into_iter()
+        .map(|(star, orbit)| {
+            let x = planet_at(&mut a, star, orbit).body.regions.clone();
+            let y = &planet_at(&mut b, star, orbit).body.regions;
+            [0, 1].map(|r| x[r].unrest - y[r].unrest)
+        })
+        .collect()
+}
+
+#[test]
+fn military_areas_calm_region_planet_system_and_the_next() {
+    use moo3_sim::economy::AreaKind;
+    let mut s = calm_world(|r| r.dea.mil_dea[2] = [1, 2, 4, 8, 16].map(Fixed::from_int));
+    let places = calm_places(&mut s);
+    let mut with = s.clone();
+    let home = planet_at(&mut with, places[0].0, places[0].1);
+    home.body.regions[0].areas.0[0] = Some(AreaKind::Military);
+    let f = Fixed::from_int;
+    // Its own region 1, the planet 2 and 4, the system 8 and 16, and one
+    // lane away 16 again.
+    assert_eq!(
+        calmer(&s, &with, places),
+        [[f(31), f(30)], [f(16), f(16)], [f(0), f(0)]]
+    );
+}
+
+#[test]
+fn recreation_areas_calm_by_their_tourism_column() {
+    use moo3_sim::economy::AreaKind;
+    let mut s = calm_world(|r| {
+        r.dea.rec_dea = [[100; 4], [1, 2, 4, 8]].map(|c| c.map(Fixed::from_int));
+        // Two areas reaching one system do a quarter each.
+        r.dea.rec_dim_ret[2][3] = Fixed::from_ratio(1, 4).unwrap();
+    });
+    let places = calm_places(&mut s);
+    let area = |s: &mut moo3_sim::GameState, at: (moo3_core::StarId, u8)| {
+        let p = planet_at(s, at.0, at.1);
+        p.body.regions[0].areas.0[0] = Some(AreaKind::Recreation);
+    };
+    let f = Fixed::from_int;
+    let mut with = s.clone();
+    area(&mut with, places[0]);
+    assert_eq!(
+        calmer(&s, &with, places),
+        [[f(15); 2], [f(8); 2], [f(0); 2]]
+    );
+    // One in the next system too: each system now has two that reach it,
+    // its own and its neighbour's, which give 8 / 4 each.
+    area(&mut with, places[1]);
+    assert_eq!(
+        calmer(&s, &with, places)[..2],
+        [[f(1 + 2 + 4 + 2 + 2); 2], [f(1 + 2 + 4 + 2 + 2); 2]]
+    );
+}
+
+#[test]
+fn an_imperial_seat_reaches_one_lane_away() {
+    use moo3_sim::economy::AreaKind;
+    let mut s = calm_world(|r| r.dea.gov_infrastructure[3] = [Fixed::ONE; 5]);
+    let places = calm_places(&mut s);
+    // Somebody else's planet in the next system gets nothing.
+    let home = planet_at(&mut s, places[0].0, places[0].1);
+    home.body.regions[0].areas.0[0] = Some(AreaKind::Government);
+    home.body.regions[0].area_buildings[0] = vec![moo3_sim::planet_buildings::IMPERIAL_SEAT];
+    let mut theirs = s.clone();
+    planet_at(&mut theirs, places[1].0, places[1].1).owner = Some(s.empires[2].id);
+    s.advance(&[]);
+    theirs.advance(&[]);
+    let infrastructure = |s: &mut moo3_sim::GameState| {
+        places.map(|(star, orbit)| planet_at(s, star, orbit).body.regions[0].infrastructure)
+    };
+    let [seat, next, far] = infrastructure(&mut s);
+    assert!(seat > Fixed::ONE && next > Fixed::ONE, "{seat:?} {next:?}");
+    assert_eq!(far, Fixed::ONE);
+    assert_eq!(infrastructure(&mut theirs)[1], Fixed::ONE);
+}
+
+#[test]
+fn the_unrest_budget_calms_the_restless_this_turn() {
+    let mut s = calm_world(|r| r.government.transfer_loss = vec![Fixed::ZERO; 4]);
+    let places = calm_places(&mut s);
+    let p = planet_at(&mut s, places[1].0, places[1].1);
+    p.economy.gross_product = 200;
+    p.body.regions[0].unrest = Fixed::from_int(30);
+    let mut with = s.clone();
+    with.empires[1].budget_items[moo3_sim::empire::UNREST] = 20;
+    // 20 AU on a gross product of 200 is 10 points, for every region of
+    // the only planet that was restless.
+    let f = Fixed::from_int;
+    assert_eq!(
+        calmer(&s, &with, places),
+        [[f(0); 2], [f(10); 2], [f(0); 2]]
+    );
+}
+
+#[test]
+fn tax_unrest_counts_twice() {
+    let taxed = |per: i64| {
+        calm_world(|r| {
+            r.government.unrest_tax_mod = vec![(-100, -per), (0, per)];
+            r.government.total_tax = [0; 11];
+        })
+    };
+    let (mut free, mut taxed) = (taxed(0), taxed(1));
+    let places = calm_places(&mut free);
+    calm_places(&mut taxed);
+    let more = calmer(&taxed, &free, places)[0][0];
+    let mut after = taxed.clone();
+    after.advance(&[]);
+    let rate = planet_at(&mut after, places[0].0, places[0].1).tax_rate
+        + after.empires[1].taxes.system
+        + after.empires[1].taxes.empire;
+    let points = (rate * Fixed::from_int(100)).round();
+    assert!(points > 0);
+    assert_eq!(more, Fixed::from_int(points * 2));
+}
+
+#[test]
+fn restless_regions_make_less() {
+    use moo3_sim::economy::AreaKind;
+    let mut s = calm_world(|_| {});
+    let places = calm_places(&mut s);
+    let (star, orbit) = places[0];
+    planet_at(&mut s, star, orbit).body.regions[0].areas.0[0] = Some(AreaKind::Mine);
+    let mut restless = s.clone();
+    planet_at(&mut restless, star, orbit).body.regions[0].unrest_state = 3;
+    s.advance(&[]);
+    restless.advance(&[]);
+    let mined = |s: &mut moo3_sim::GameState| planet_at(s, star, orbit).economy.minerals;
+    assert!(mined(&mut restless) < mined(&mut s));
+}
+
+#[test]
+fn harvesters_need_someone_to_eat() {
+    // The first race as a Harvester one.
+    let world = |hunger: i64| {
+        calm_world(|r| {
+            let bad = &mut r.government.unrest_bad;
+            bad.clear();
+            bad.resize(13, Fixed::ZERO);
+            bad[12] = Fixed::from_int(hunger);
+            let was = r.races[0].species;
+            let mut h = r
+                .habitability
+                .iter()
+                .find(|h| h.species == was)
+                .unwrap()
+                .clone();
+            h.species = 5;
+            r.habitability.retain(|h| h.species != 5);
+            r.habitability.push(h);
+            r.races[0].species = 5;
+            r.races[0].food_value = Some(1.0);
+        })
+    };
+    let (mut fed, mut hungry) = (world(0), world(20));
+    let places = calm_places(&mut fed);
+    calm_places(&mut hungry);
+    let f = Fixed::from_int;
+    assert_eq!(calmer(&hungry, &fed, places), [[f(20); 2]; 3]);
+    // Others in the second region: some are eaten, and nobody is angry.
+    for s in [&mut fed, &mut hungry] {
+        let p = planet_at(s, places[0].0, places[0].1);
+        p.body.regions[1].people = Some(moo3_sim::system::People {
+            species: 5,
+            race: 99,
+        });
+    }
+    assert_eq!(calmer(&hungry, &fed, places)[0], [f(0); 2]);
+}
+
 #[test]
 fn real_homeworld_moons_help_their_mines() {
     use moo3_sim::{Controller, EmpireSetup, FleetRules, GalaxyConfig, GameState, RaceRules};
@@ -8500,7 +8756,7 @@ fn industry_works_with_minerals_shared_the_same_turn() {
     let e = s.empires.iter().find(|e| e.id == me).unwrap();
     let (at, cap) = (e.home.unwrap(), e.capital.unwrap());
     assert_ne!(orbit, cap);
-    let only = |s: &mut moo3_sim::GameState, orbit: u8, area: Option<AreaKind>| {
+    let only = |s: &mut moo3_sim::GameState, orbit: u8, people: i64, area: Option<AreaKind>| {
         let p = planet_at(s, at, orbit);
         p.owner = Some(me);
         for r in &mut p.body.regions {
@@ -8508,12 +8764,12 @@ fn industry_works_with_minerals_shared_the_same_turn() {
             r.population = Fixed::ZERO;
         }
         p.body.regions[0].areas = Areas([area, None, None]);
-        p.body.regions[0].population = Fixed::from_int(4);
+        p.body.regions[0].population = Fixed::from_int(people);
     };
-    only(&mut s, cap, Some(AreaKind::Industry));
+    only(&mut s, cap, 4, Some(AreaKind::Industry));
     let mut mined = s.clone();
-    only(&mut s, orbit, None);
-    only(&mut mined, orbit, Some(AreaKind::Mine));
+    only(&mut s, orbit, 1, None);
+    only(&mut mined, orbit, 1, Some(AreaKind::Mine));
     s.advance(&[]);
     mined.advance(&[]);
     let without = planet_at(&mut s, at, cap).economy;
