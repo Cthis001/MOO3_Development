@@ -47,7 +47,7 @@ Most of the per-table globals sit in one block starting at `0x959848`.
 | `GravityEffects` | 5 × 5 | integer | `0x959c24`, `[planet gravity][preference]` | a column of `GravityPenalties` |
 | `GravityPenalties` | 3 levels × 2 rows | decimal | `0x959c88`, `0x959ca0` | `Efficiency`, `Maintenance` |
 | `UnrestPenalties` | 6 columns | decimal | `0x959cb8` | Content to Subjugated |
-| `PortDistanceDiminish` | 4 jumps × 12 rows | decimal | `0x95a308` | |
+| `PortDistanceDiminish` | 4 jumps × 12 rows | decimal | `0x95a308` | only row 4 is used ([`economy-turn.md`](economy-turn.md), "What spaceports make") |
 | `PollutionMess` | 20 rows × 4 | decimal | `0x95a4d0` | `SaurianAndTolerant` not read |
 | `OverDriveProd`, `OverDriveRsch` | 8 ratios × every row | decimal | lists at `0x95a754`, `0x95a7b4` | |
 

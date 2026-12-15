@@ -652,6 +652,8 @@ pub fn empires(
                         // The planet's gross product (`+0x34`), which the
                         // advisers read before the turn works it out again.
                         planet.economy.gross_product = i64::from(unit.field_30[1] as i32);
+                        // What its ports earned by trade (`+0x38`).
+                        planet.economy.trade = i64::from(unit.field_30[2] as i32);
                         // What it raised at its own rate (`+0x30`), part of
                         // what it can spend.
                         planet.budget.income = i64::from(unit.field_30[0] as i32);

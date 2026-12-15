@@ -363,8 +363,12 @@ pub fn planet_unrest(regions: &[Region]) -> Fixed {
 /// (`+0x1c`) is the planet itself (`0x693500`), so this goes to its own
 /// balance. The original also taxes a second planet value (planet
 /// `+0x38`) the same way; it is 0 for a planet.
-pub fn planet_taxes(gross_product: i64, rate: Fixed, mods: &Modifiers) -> i64 {
-    let base = Fixed::from_raw(gross_product.saturating_mul(rate.raw()));
+pub fn planet_taxes(gross_product: i64, trade: i64, rate: Fixed, mods: &Modifiers) -> i64 {
+    let base = Fixed::from_raw(
+        gross_product
+            .saturating_add(trade)
+            .saturating_mul(rate.raw()),
+    );
     let mul = mods.mul(tags::PLANET_COLLECTION) * mods.mul(tags::COLLECTION);
     (base * mul).trunc()
 }
@@ -374,17 +378,23 @@ pub fn planet_taxes(gross_product: i64, rate: Fixed, mods: &Modifiers) -> i64 {
 /// the rate and the collection multipliers of the system and empire,
 /// truncated. It goes to the planet that collects for the system
 /// ([`crate::system::collector`]).
-pub fn system_taxes(gross_product: i64, rate: Fixed, mods: &Modifiers) -> i64 {
-    let base = Fixed::from_raw(gross_product.saturating_mul(rate.raw()));
+pub fn system_taxes(gross_product: i64, trade: i64, rate: Fixed, mods: &Modifiers) -> i64 {
+    let base = Fixed::from_raw(
+        gross_product
+            .saturating_add(trade)
+            .saturating_mul(rate.raw()),
+    );
     (base * mods.mul(tags::COLLECTION)).trunc()
 }
 
 /// What the empire raises at the empire rate (empire slot 41,
 /// `0x678350`): its children's gross product summed down to the planets
-/// (`0x6b49a0`), times the rate, rounded, into the treasury. The system
+/// (`0x6b49a0`), times the rate, rounded, then their trade (`0x6b4a60`)
+/// the same way, into the treasury. The system
 /// rate's tax goes to a planet in each system ([`system_taxes`]).
-pub fn empire_taxes(gross_product: i64, rate: Fixed) -> i64 {
-    Fixed::from_raw(gross_product.saturating_mul(rate.raw())).round()
+pub fn empire_taxes(gross_product: i64, trade: i64, rate: Fixed) -> i64 {
+    let part = |x: i64| Fixed::from_raw(x.saturating_mul(rate.raw())).round();
+    part(gross_product) + part(trade)
 }
 
 #[cfg(test)]
@@ -394,8 +404,11 @@ mod tests {
     #[test]
     fn empire_tax_rounds() {
         // 1000 x 0.1149 (raw 7530) = 114.9, rounded.
-        assert_eq!(empire_taxes(1000, Fixed::from_raw(7530)), 115);
-        assert_eq!(empire_taxes(0, Fixed::from_raw(7530)), 0);
+        assert_eq!(empire_taxes(1000, 0, Fixed::from_raw(7530)), 115);
+        assert_eq!(empire_taxes(0, 0, Fixed::from_raw(7530)), 0);
+        // Trade is rounded on its own: 1.4 and 1.4 make 2, not 3.
+        let tenth = Fixed::from_ratio(1, 10).unwrap();
+        assert_eq!(empire_taxes(14, 14, tenth), 2);
     }
 
     fn tables() -> GovernmentTables {
@@ -564,9 +577,9 @@ mod tests {
     #[test]
     fn taxes_on_gross_product() {
         let rate = Fixed::from_int(2).div_int(10);
-        assert_eq!(planet_taxes(1000, rate, &Modifiers::default()), 199);
-        assert_eq!(planet_taxes(0, rate, &Modifiers::default()), 0);
+        assert_eq!(planet_taxes(1000, 0, rate, &Modifiers::default()), 199);
+        assert_eq!(planet_taxes(0, 0, rate, &Modifiers::default()), 0);
         // The system's, on the same terms.
-        assert_eq!(system_taxes(1000, rate, &Modifiers::default()), 199);
+        assert_eq!(system_taxes(1000, 0, rate, &Modifiers::default()), 199);
     }
 }

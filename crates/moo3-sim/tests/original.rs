@@ -863,3 +863,89 @@ fn saved_migration_targets_follow_the_governors() {
         eprintln!("{compared} planets' marks compared");
     }
 }
+
+/// The install's saves keep every spaceport's figures: its efficiency is
+/// the table's base whatever the region is like, local travel pays the
+/// table's rate on its worth, and the planet lists its ports together.
+/// Where two saves are a turn apart, its worth is the first save's people
+/// times the second's taxes.
+#[test]
+fn saved_spaceports_follow_the_rules() {
+    use moo3_core::Fixed;
+    let saves = saves();
+    if saves.is_empty() {
+        eprintln!("skipped: no .gam files in the install's SaveGameFiles");
+        return;
+    }
+    let install = moo3_data::install::Install::from_env().unwrap().unwrap();
+    let rules = install.rules().unwrap().game_rules().unwrap();
+    let designs = install.ship_designs().unwrap();
+    let config = moo3_sim::GalaxyConfig {
+        races: Some(moo3_sim::RaceRules::new(&rules, 2)),
+        fleet: Some(std::sync::Arc::new(moo3_sim::FleetRules::new(
+            &rules, &designs,
+        ))),
+        ..Default::default()
+    };
+    let rates = moo3_sim::spaceports::Rates::new(&rules.dea);
+    let mut ports = 0;
+    let mut pairs = 0;
+    let mut before: Option<(&std::path::PathBuf, moo3_sim::GameState)> = None;
+    for path in &saves {
+        let data = std::fs::read(path).unwrap();
+        let file = path.display().to_string();
+        let save = moo3_data::gam::Save::parse(&file, &data).unwrap();
+        let galaxy = save.galaxy(&file).unwrap();
+        let turn = save.small_sections(&file).unwrap().game.turn;
+        let state = moo3_sim::GameState::from_original(&data, &file, &config).unwrap();
+        let last = before.take().filter(|(p, a)| {
+            p.parent() == path.parent()
+                && a.galaxy.stars == state.galaxy.stars
+                && a.empires.len() == state.empires.len()
+                && a.empires
+                    .iter()
+                    .zip(&state.empires)
+                    .all(|(x, y)| y.government_turns == x.government_turns + 1)
+        });
+        let places = galaxy.stars.iter().enumerate().flat_map(|(i, s)| {
+            let planets = s.planets.iter().enumerate();
+            planets.map(move |(j, p)| (i, j, p))
+        });
+        for (star, index, planet) in places {
+            let at = |s: &moo3_sim::GameState| {
+                let system = s.galaxy.systems[star].as_ref();
+                system.and_then(|s| s.planets.get(index).cloned())
+            };
+            let mut total = 0;
+            for (r, region) in planet.regions.iter().enumerate() {
+                for a in region.activities.iter().flatten().filter(|a| a.kind == 8) {
+                    let worth = Fixed::from_raw(a.figures[0]);
+                    let base = Fixed::from_int(rules.dea.base_capacity[7][1]);
+                    assert_eq!(a.figures[1], base.raw(), "{file}");
+                    assert_eq!(a.figures[3], (worth * rates.commuter).raw(), "{file}");
+                    total += a.figures[0];
+                    ports += 1;
+                    let Some((_, earlier)) = &last else { continue };
+                    let (was, now) = (at(earlier).unwrap(), at(&state).unwrap());
+                    let taxes = state.empire(now.owner.unwrap()).unwrap().taxes;
+                    let tax = now.tax_rate + taxes.system + taxes.empire;
+                    let people = was.body.regions[r].population;
+                    let ours = moo3_sim::spaceports::worth(&rules.dea, people, tax);
+                    assert_eq!(ours, worth, "{file}: star {star} region {r}");
+                    pairs += 1;
+                }
+            }
+            if total > 0 {
+                let colony = planet.colony.as_ref().unwrap();
+                let listed: i64 = colony.field_214[0].iter().map(|g| g.0).sum();
+                // Making a game lists them twice.
+                let times = if turn == 1 { 2 } else { 1 };
+                assert_eq!(listed, total * times, "{file}");
+            }
+        }
+        before = Some((path, state));
+    }
+    if ports == 0 || pairs == 0 {
+        eprintln!("skipped a check: {ports} saved spaceports, {pairs} seen a turn apart");
+    }
+}

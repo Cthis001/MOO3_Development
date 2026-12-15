@@ -203,6 +203,9 @@ pub struct Ledger {
     pub pollution_absorbed: Fixed,
     /// Planet `+0x34` (planet slot 22): the planet's gross product.
     pub gross_product: i64,
+    /// Planet `+0x38` (planet slot 23): what its spaceports earned by
+    /// trade with others ([`crate::spaceports`]).
+    pub trade: i64,
     /// Planet `+0x48` (planet slot 31): the idle share of people times the
     /// tax rate. Forced labour and the colony factor read it a turn later.
     pub idle: Fixed,
@@ -274,6 +277,7 @@ impl StableHash for Ledger {
         ledger_fixed!(hash);
         h.i64(self.au);
         h.i64(self.gross_product);
+        h.i64(self.trade);
         h.value(&self.idle);
         h.value(&self.employed);
         h.value(&self.staffing);
@@ -369,6 +373,7 @@ mod tags {
     pub const FARM_CAP: Tag = Tag::new("BioHaCap");
     pub const FARM_EFF: Tag = Tag::new("BioHaEff");
     pub const FARM_RING: Tag = Tag::new("BioHRing");
+    pub const SPACEPORT_CAP: Tag = Tag::new("SPortCap");
     pub const MINE_CAP: Tag = Tag::new("MineCap");
     pub const MINE_EFF: Tag = Tag::new("MineEff");
     pub const INDUSTRY_CAP: Tag = Tag::new("ManufCap");
@@ -496,7 +501,8 @@ pub fn labour_bonus(cx: &Context<'_>, labourers: i64) -> Fixed {
 /// add) × mul × staffing`, plus [`labour_bonus`] for the area's
 /// `labourers`. Farms clamp at 0 before the bonus, mines and industry
 /// after it; research, government and recreation never clamp. Military
-/// areas take no bonus; spaceports have no capacity.
+/// areas and spaceports take no bonus. A spaceport's capacity is how far
+/// it trades ([`crate::spaceports::Port::range`]).
 pub fn capacity_with(cx: &Context<'_>, kind: AreaKind, staffing: Fixed, labourers: i64) -> Fixed {
     let tag = match kind {
         AreaKind::Farm => tags::FARM_CAP,
@@ -506,7 +512,7 @@ pub fn capacity_with(cx: &Context<'_>, kind: AreaKind, staffing: Fixed, labourer
         AreaKind::Government => tags::GOVERNMENT_CAP,
         AreaKind::Military => tags::MILITARY_CAP,
         AreaKind::Recreation => tags::RECREATION_CAP,
-        AreaKind::Spaceport => return Fixed::ZERO,
+        AreaKind::Spaceport => tags::SPACEPORT_CAP,
     };
     let base = kind.column().map_or(0, |c| cx.dea.base_capacity[c][0]);
     let cap = cx.mods.apply(tag, Fixed::from_int(base)) * staffing;
@@ -514,7 +520,7 @@ pub fn capacity_with(cx: &Context<'_>, kind: AreaKind, staffing: Fixed, labourer
     match kind {
         AreaKind::Farm => cap.max(Fixed::ZERO) + bonus(),
         AreaKind::Mine | AreaKind::Industry => (cap + bonus()).max(Fixed::ZERO),
-        AreaKind::Military => cap,
+        AreaKind::Military | AreaKind::Spaceport => cap,
         _ => cap + bonus(),
     }
 }
@@ -1172,6 +1178,25 @@ pub fn planet_industry(cx: &Context<'_>, planet: &Planet, l: &mut Ledger) {
         region_industry(rcx, planet, at, s, l);
     });
     l.gross_product = gross_product(cx, l, l.idle);
+}
+
+/// A planet's spaceports (their slot 33, `0x66ee80`): for each, its
+/// region's place, its worth and its range, with the people and the
+/// staffing the planet has now and the taxes in `cx`.
+pub(crate) fn ports(cx: &Context<'_>, planet: &Planet) -> Vec<(usize, Fixed, i64)> {
+    let (_, _, staffing) = planet_staffing(cx.dea, cx.research, planet);
+    let mut out = Vec::new();
+    each_region(cx, planet, |rcx, (index, region)| {
+        for (slot, kind) in region.areas.0.iter().enumerate() {
+            if *kind == Some(AreaKind::Spaceport) {
+                let range = area_capacity(rcx, region, index, slot, staffing).trunc();
+                let worth =
+                    crate::spaceports::worth(cx.dea, region.population, cx.conditions.tax_rate);
+                out.push((index, worth, range));
+            }
+        }
+    });
+    out
 }
 
 /// Runs `f` for each region of `planet` in the region's own context: its

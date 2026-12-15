@@ -320,7 +320,7 @@ times the planet's tax rate plus its parent's (planet slot 40), when there
 are at least as many people as jobs.
 
 **Taxes** (planet slot 41, `0x6b4ab0`): `(gross product × tax rate +
-planet +0x38 × tax rate) × gTaxColl mul` (with the `mTaxColl` entries),
+planet +0x38 (its ports' trade, below) × tax rate) × gTaxColl mul` (with the `mTaxColl` entries),
 truncated, go to the owner (`+0x30` and its slot 288). The tax rate is
 colony `+0x80` (planet slot 39), set by the viceroy; see
 [`government-unrest-research.md`](government-unrest-research.md), where
@@ -521,6 +521,104 @@ Not ported: robots, and system buildings apart
 from the planet's. Against the autosaves the port's counts match exactly on
 27 of the 44 planet turns that have any. The rest differ where the port
 finished another building that turn than the original did, and in category 4 of the one terraformed colony (not looked into).
+
+## What spaceports make (pass 175)
+
+A spaceport earns in two ways: local travel, which goes into the planet's
+gross product, and trade with other ports, which the planet keeps apart at
+`+0x38` and pays taxes on beside it.
+
+**When.** In the ageing step (`0x4ac190`): the empires' staffing, the
+empires' planets' turns, then every star's slot 64 (`0x403a90`), then the
+empires' economies (slot 77). A port's own step is area slot 33
+(`0x66ee80`), with the staffing, so it reads the people from before they
+grow.
+
+**Worth** (`0x66f0a0`, kept at `+0x40`):
+
+```
+worth = people x (1 - total tax rate) x 3 (BaseEfficiency)
+```
+
+With fewer people than the port's `Employed` (0.33), `BaseEfficiency` is
+also times people / `Required` (2). The total tax rate is the planet's, the
+system's and the empire's (planet slot 40). The function then works out the
+efficiency the way every area does (`0x669a70`: `SPortEff`, infrastructure,
+gravity, unrest, pollution, the colony factor), but into a temporary it
+throws away. So `SPortEff`, which governments and buildings change, does
+nothing (`docs/original-bugs.md`, row 52). The saves agree: the New Orions'
+capital has infrastructure 1.11 and its ports an efficiency of exactly 3.
+
+**Local travel** (slot 29, `0x66f280`): `trunc(worth x Commuter Trade)`
+(2) goes into the region's AU value (`+0x68`).
+
+**Range** (slot 18, `0x66efa0`): `(BaseCapacity 1 + SPortCap add) x
+SPortCap mul x staffing`, truncated. 0 trades with nobody, 1 within the
+system, and each one more a jump further, up to 4. So a planet with too
+few people for its jobs has no trade.
+
+**Lists.** An entry is a worth, an empire (the region's), a species (its
+people's) and whether the system is blockaded (system `+0x8c`); entries
+alike in empire and species are added together.
+
+* A planet (slot 239, `0x69e6d0`, colony `+0x210`) has five lists, for its
+  system and 1 to 4 jumps, and puts a port in every one it reaches.
+* A star (slot 33, `0x6d5250`, `+0xa4`) has five too, and puts a port in
+  the first and in the furthest it reaches.
+
+Making a game runs the staffing twice without emptying the planets' lists,
+so the turn 1 save lists every port's worth twice. It earns nothing by it:
+the planet takes its own worth out again, and it has nobody to sell to.
+
+**From afar** (star slot 64, `0x6d4e40`). The star walks outward over its
+lanes, off-road links included, at most 4 jumps. From each star `d` jumps
+away it takes the ports that reach `d` or further, leaving out blockaded
+ones, into its own list for `d` (`+0xe0`). Two oddities, both kept:
+
+* Each entry is put in, and then added again to the first one like it. So
+  everything from another system counts twice (row 53).
+* How far it walks is one more than its highest list with anything in it,
+  but it looks at the first four lists only. A star whose ports all have a
+  range of 5 or more finds nothing but its own system's list, and walks one
+  jump (row 54).
+
+**Trade** (planet slot 361, `0x69e7f0`). For each distance, from 4 jumps
+to the system, and each of the planet's entries `g`:
+
+```
+demand = sum over the others o of o's worth
+         x 1                                same empire and species
+         x SameCivDiffSpecies (1.5)         same empire
+         x DiffCivSameSpecies (1.5) x rel   same species
+         x DiffCivDiffSpecies (2) x rel     neither
+trade += trunc(sum over g of sqrt(demand) x g's worth x rate)
+```
+
+`rel` is the two empires' trade multiplier (`+0x170`, 1 without a record;
+sanctions and embargoes lower it, see [`diplomacy.md`](diplomacy.md)). The
+rate is `System Trade` (1) within the system, where the planet's own worth
+is taken out of the others first, and `InterstellarTrade` (0.5) x
+`PortDistanceDiminish` further away. It always reads that table's row 4
+(0.5, 0.25, 0.125, 0.0625), though the table has twelve (row 55).
+
+The planet's slot then gives each port its share (`0x66f3a0`), which is
+only shown.
+
+**Taxes.** The planet and the system tax `+0x38` with the gross product
+(slot 41). The empire taxes the two sums (slots 22 and 23) one after the
+other, each rounded.
+
+**Against the saves.** Only the New Orions' capital has ports there, five
+of them. Their worth, efficiency and local travel fit in every save, and
+with no other port in reach the trade is 0, as saved. So the trade between
+planets is read from the code and not yet seen in a save. In the turns from
+the autosaves the New Orions gained the 5 to 6 AU a turn they were short,
+and one more of their treasuries is exact.
+
+**In the port:** `spaceports::{worth, trade}`, `economy::ports` and
+`homeworld::produce`. `Ledger::trade` is planet `+0x38`, read from saves
+too. The finance adviser counts it in its net. Blockades are left out (the
+port has none).
 
 ## Scrapping what cannot be paid for (pass 174)
 
@@ -908,15 +1006,11 @@ AI's choices since pass 93).
   no military maintenance (budget item 9), which costs the New Orions
   1,040 AU a turn. Ported from empire slots 334 and 335; see
   [`ai.md`](ai.md), the finance adviser.
-- Planet `+0x38` (the sum of the children's slot 23), and the rest of how
-  the treasury is spent. Slot 25 brings in the empire's grants
+- How the rest of the treasury is spent. Slot 25 brings in the empire's grants
   ([`ui-layouts.md`](ui-layouts.md), "Grants to planets"). Tax rates are
   answered in
   [`government-unrest-research.md`](government-unrest-research.md).
 - Planet spending is ported: the three build queues are paid (military, planetary, improvements), and category 4 pays for terraforming ([`terraforming.md`](terraforming.md), pass 100).
-- What spaceports make: the saves keep five figures for each, the second
-  and third their `BaseEfficiency` and `BaseCapacity` on the sample
-  capital; the port gives them no output.
 - The tag scopes passed to the modifier lookup (`0x667cb0`): planet,
   empire and race sources, and which areas pass "include inactive".
 
