@@ -375,17 +375,22 @@ fn held_group(r: &mut Reader) -> Result<HeldGroup> {
     })
 }
 
-/// A named record (`0x606020`), kept in the empire's and task forces'
-/// lists.
+/// A ground unit (`0x606020`), in its empire's pool or in a ground force.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Roster {
     pub name: String,
+    /// Its type, level and experience points (`+0x24` to `+0x28`).
     pub field_a: [u16; 3],
+    /// Turns before it may join a force (`+0x2a`).
     pub field_b: u8,
+    /// Its wounds (`+0x2c`).
     pub field_c: u32,
+    /// Battle state: shaken, routed, out (`+0x30` to `+0x32`).
     pub field_d: [u8; 3],
+    /// Its people's species and race (`+0x34`, `+0x38`).
     pub field_e: [u32; 2],
     pub field_f: u8,
+    /// Its race's `GndCombt` (`+0x40`).
     pub field_g: u32,
 }
 
@@ -792,7 +797,7 @@ fn ship(r: &mut Reader) -> Result<Ship> {
     })
 }
 
-/// A task force (`0x605c40`).
+/// A ground force (`tGroundForce`, `0x605c40`) and its units.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct TaskForce {
     pub members: ByteIndexed<Roster>,

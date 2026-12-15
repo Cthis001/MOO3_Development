@@ -443,6 +443,7 @@ mod tests {
                 units: vec![Default::default()],
                 breaking: false,
                 kind: 0,
+                fought: false,
             });
         let out = freed(&mut systems, &fleets);
         assert!(out.iter().all(|f| f.star != StarId(2)));

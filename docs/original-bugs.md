@@ -66,6 +66,7 @@ finds another one.
 | 53 | **Ports in other systems count twice.** When a star gathers the ports other systems offer, it puts each one in its list and then adds it again. Trade with other systems is about 1.4 times what it should be. | `0x6d4e40` inserts the entry, then looks for one like it and finds the one it just put in | `moo3_sim::spaceports::from_afar` | [economy-turn.md](reverse-engineering/economy-turn.md) |
 | 54 | **The longest-range ports reach one jump only.** A system whose ports all have a range of 5 or more trades one jump away, less than ports with a range of 4. | `0x6d4e40` looks at four of the star's five lists to choose how far to go | `moo3_sim::spaceports::from_afar` | [economy-turn.md](reverse-engineering/economy-turn.md) |
 | 55 | **Only one of twelve trade distance rows is used.** The sheet has twelve rows for how much of a trade is left after each jump, better from row to row. The game always reads the fourth. | `0x69e7f0` asks `0x669380` for row 4 | `moo3_sim::spaceports` (`DISTANCE_ROW`) | [economy-turn.md](reverse-engineering/economy-turn.md) |
+| 56 | **Ground combat picks do nothing.** Some race picks add to `GndCombt`, the race's ground combat rating. A unit takes the first `GndCombt` on its race's record, which is always the race's own, because picks are added after it. | `0x6cacb0` returns at the first match; `0x6c9410` adds the picks last | `moo3_sim::ground::race_trait` | [ground-combat.md](reverse-engineering/ground-combat.md) |
 
 ## Fixed rather than kept
 

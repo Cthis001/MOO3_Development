@@ -240,7 +240,10 @@ other races in slots 24 to 31 and a guardian in slot 32. Its parts:
     (`0x614ad0`) and the operations (`0x614f60`);
   * the groups it holds (`0x5cf790`);
   * two population lists;
-  * named records (`0x606020`);
+  * the ground units waiting in its pool (`0x606020`): a name, then
+    type, level and experience (`+0x24` to `+0x28`), turns to wait
+    (`+0x2a`), wounds (`+0x2c`), three bytes of battle state, species and
+    race (`+0x34`, `+0x38`), a flag and the race's `GndCombt` (`+0x40`);
   * the ship designs (`0x5f7130`);
   * many figures (`0x618b20`, `0x60d060`, `0x5fdc10`);
   * a list of byte pairs for each of the 32 empire slots;
