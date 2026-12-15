@@ -1323,8 +1323,8 @@ as it stands rather than kept from the last economy turn:
 * A planet has one race, its owner's; the people are its regions'
   population, the cap the race's region limits with the race's, the
   empire's and the planet's events' modifiers.
-* The pollution clean-up cost is not ported, so the land score loses
-  nothing for pollution.
+* The land score's clean-up cost uses the empire's price level for
+  industry, without the planet's own effects.
 * Planetary bases are not ported (0). The ships at the planet are the
   owner's base designs at the star.
 * The garrisons, the capital's move (pass 106) and the war losses (pass

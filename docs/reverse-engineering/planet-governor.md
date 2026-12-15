@@ -99,7 +99,9 @@ scores nothing.
   `(food ratio − (1 − k)) × FactCap` and `CraftsMa` the food and mineral
   values.
 * **Pollution.** `max(slot 0x1f0 × PolClean, 70)` to `PolluAbs`,
-  `PolluCln` and `Pollutio` (slot `0x1f0` is colony `+0xc4`).
+  `PolluCln` and `Pollutio` (slot `0x1f0` is colony `+0xc4`). So even a
+  clean planet wants buildings that cut pollution; the saves show the New
+  Orions' capital queueing two.
 * **Farm reach.** With the planet `c` climate classes from ideal: above 4
   and the food ratio under `1 − k`, `BioHRing` gains `FarmRing × c`; at 4 or
   less it loses `FarmRing`. `EcoSystm` gains `(2 − the regions' lowest
@@ -412,8 +414,8 @@ works on the queues with this turn's new items in them, counts last
 turn's grants (planet `+0x3c`) in the target's income, and sends the
 money asked of the empire (`Command::AskMoney`, tag 72; see "Asking for
 money"). Left out: the ministries' requests (the port has none for
-planets, so only the military's band exists), fixed amounts and pollution
-clean-up (0 in the port), and the research building requests. The race for
+planets, so only the military's band exists) and the research building
+requests. The race for
 terraforming's class test is the owner's.
 
 ## Asking for money (pass 170)
@@ -434,9 +436,11 @@ in [`ui-layouts.md`](ui-layouts.md), "Grants to planets".
 
 **Against the autosaves** (47 planet turns): the average gap in a
 planet's shares (the sum over the categories, in thousandths) went from
-169 to 158. Part of what is left is pollution clean-up, which the original
-adds to the wants (slots 131 and 130) and pays for (slots 126, 127 and
-132); the saves show it as a small equal share in empty queues.
+169 to 158, to 138 with planets' upkeep (pass 171), and to 65 with
+pollution clean-up and the queues' real spending (pass 173,
+[`economy-turn.md`](economy-turn.md), "Pollution"). The clean-up is added
+to the wants (slots 131 and 130), and the saves show it as a small equal
+share in empty queues.
 
 ## Seats and the queue's limits (pass 102)
 
