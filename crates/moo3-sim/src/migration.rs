@@ -46,6 +46,19 @@ pub(crate) fn people_of(info: &RaceInfo<'_>) -> People {
     }
 }
 
+/// A planet changes hands: `from` are its old owner's own people and `to`
+/// its new owner's. The original keeps each region's people by name, and
+/// neither the loss (`0x6a2c40`) nor the new owner (`0x6bca90`) touches
+/// them. The port names only those who are not the owner's own
+/// ([`Region::people`]), so the names change here for the people to stay
+/// who they were.
+pub(crate) fn rename(regions: &mut [Region], from: Option<People>, to: Option<People>) {
+    for region in regions {
+        let who = living(region, from);
+        region.people = who.filter(|_| who != to);
+    }
+}
+
 /// Who lives in a region of a planet whose owner's people are `own`.
 fn living(region: &Region, own: Option<People>) -> Option<People> {
     if region.population > Fixed::ZERO {
@@ -1045,6 +1058,7 @@ fn place(
                     arrive(region, lot.who, own, moved);
                     if planet.owner.is_none() && region.population > Fixed::ZERO {
                         planet.owner = Some(lot.owner);
+                        rename(&mut planet.body.regions, None, own);
                         planet.keep_target_of(lot.owner);
                         flows.base[at].clear();
                     }
@@ -1198,6 +1212,42 @@ pub(crate) fn migrate(
 #[cfg(test)]
 #[allow(clippy::unwrap_used)]
 mod tests {
+    #[test]
+    fn people_stay_who_they_are_when_a_planet_changes_hands() {
+        use super::{rename, Fixed, People, Region};
+        let who = |species| Some(People { species, race: 1 });
+        let region = |population, people| Region {
+            terrain: 0,
+            ecosystem: 0,
+            population: Fixed::from_int(population),
+            people,
+            areas: Default::default(),
+            unrest: Fixed::ZERO,
+            unrest_state: 0,
+            buildings: Vec::new(),
+            area_buildings: Default::default(),
+            labourers: Default::default(),
+            infrastructure: Fixed::ONE,
+            specials: Vec::new(),
+        };
+        // The old owner's own, the new owner's, natives, and no one.
+        let mut r = [
+            region(3, None),
+            region(2, who(5)),
+            region(1, who(11)),
+            region(0, None),
+        ];
+        let names = |r: &[Region]| r.iter().map(|r| r.people).collect::<Vec<_>>();
+        rename(&mut r, who(4), who(5));
+        assert_eq!(names(&r), [who(4), None, who(11), None]);
+        // Nobody's planet names everyone, and the first owner takes back
+        // its own.
+        rename(&mut r, who(5), None);
+        assert_eq!(names(&r), [who(4), who(5), who(11), None]);
+        rename(&mut r, None, who(4));
+        assert_eq!(names(&r), [None, who(5), who(11), None]);
+    }
+
     use super::*;
 
     fn f(text: &str) -> Fixed {

@@ -326,3 +326,35 @@ Five autosaves of one game, a turn apart:
   `PopulationMoving` share of its people to its empire's target.
 - Which turn a region rolls to send, and which region takes a spill,
   differ: the port does not have the original's random numbers.
+
+## People when a planet changes hands (pass 178)
+
+Every region keeps its people's species and race (`+0x18`, `+0x19`).
+Neither the step that takes a planet from its owner (`0x6a2c40`) nor the
+one that gives a region a new owner (`0x6bca90`) writes them. So the
+people of a planet that is conquered, breaks away or is left behind stay
+who they were: they work, eat, grow, fight as militia and judge their
+government as their own race.
+
+The race number is an empire's own. Empires get one each as the game
+starts (`0x6c9410`), and empire `+0x80` and `+0x81` hold the species and
+that number. In the autosaves every region an empire owns has exactly
+those two bytes.
+
+**Ported.** The port names a region's people only when they are not the
+planet owner's own (`Region::people`), so `migration::rename` changes the
+names whenever a planet changes hands: conquest, a break-away, a planet
+left behind, and the first owner of a planet with people on it. Before,
+a conquered people turned into the conqueror's. Saves bring other
+empires' people in, on planets with an owner or without.
+
+Two things differ. The port names a people by the race table's species and
+race, so two empires of one race are one people to it. And a people living
+under another empire has its race's own modifiers without the picks of the
+empire it came from.
+
+**Seen in the saves.** The last autosave has an empire's people on a planet
+nobody owns yet. The ownership check (`0x69c8b0`) gives such a planet to
+the empire with the most people there, once there are enough. The port
+gives a planet away as soon as people arrive, so people who come in this
+way from a save stay nobody's until that check is ported.

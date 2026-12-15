@@ -1973,6 +1973,12 @@ pub fn fight_ground_battles(state: &mut crate::GameState) {
             if last_capital {
                 capitals.push((owner, attacker));
             }
+            let people = |e: moo3_core::EmpireId| {
+                let race = empires.iter().find(|(id, _)| *id == e)?.1;
+                let info = races.race_for(e, race)?;
+                Some(crate::migration::people_of(&info))
+            };
+            crate::migration::rename(&mut planet.body.regions, people(owner), people(attacker));
             planet.owner = Some(attacker);
             crate::breakaway::leave_targets(planet, crate::breakaway::reason::CONQUERED);
             // The New Orions mean to punish whoever takes one of their

@@ -1148,9 +1148,12 @@ pub fn pay(
                     continue;
                 };
                 let tables = &races.population;
-                let finder_class = race.and_then(|r| races.race_for(id, r)).map_or(7, |r| {
+                let race = race.and_then(|r| races.race_for(id, r));
+                let own = race.as_ref().map(crate::migration::people_of);
+                let finder_class = race.map_or(7, |r| {
                     crate::population::climate_class(tables, &planet.body, r.habitability)
                 });
+                let unowned = planet.owner.is_none();
                 let body = planet.body.clone();
                 let class_of = |species: i64| {
                     races
@@ -1159,7 +1162,11 @@ pub fn pay(
                         .find(|h| h.species == species)
                         .map_or(7, |h| crate::population::climate_class(tables, &body, h))
                 };
-                match splinter(planet, index, id, finder_class, &class_of) {
+                let settled = splinter(planet, index, id, finder_class, &class_of);
+                if unowned && planet.owner == Some(id) {
+                    crate::migration::rename(&mut planet.body.regions, None, own);
+                }
+                match settled {
                     Settled::Natives(species) => reports.push(
                         Report::new(id, kind::SPLINTER_COLONY)
                             .value1(Value::Species(species))
