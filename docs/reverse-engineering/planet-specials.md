@@ -421,8 +421,8 @@ turn until the ruin runs out. That is the one way `AddReseE` counts.
   region they do not hold (`ColonyFailedNoRegion` when they hold them
   all), and under a new owner they stay who they are. The economy and
   unrest go by a region's own people too (pass 166,
-  [economy-turn.md](economy-turn.md)); the AI's settling factor and
-  ground combat still read the owner's in the port.
+  [economy-turn.md](economy-turn.md)), as do ground combat (pass 177)
+  and a computer empire's choice of planets to settle (pass 180).
 * On a planet nobody owns a special's entries count twice
   (`specials::copies`; see [population.md](population.md)): the lists
   are filled twice a turn and only an owner empties them in between.

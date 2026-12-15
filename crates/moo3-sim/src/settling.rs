@@ -14,7 +14,7 @@ use moo3_core::{EmpireId, Fixed, GameRng, StarId};
 use crate::fog::Fog;
 use crate::galaxy::Galaxy;
 use crate::homeworld::ColonyRegion;
-use crate::system::{Planet, StarSystem};
+use crate::system::{People, Planet, Region, StarSystem};
 
 /// How far the system report looks along the lanes (the `9` passed to star
 /// slots `0xb0`, `0xb4` and `0xb8`).
@@ -337,6 +337,40 @@ pub(crate) fn situation(r: &Report) -> Fixed {
     f
 }
 
+/// Whether `empire`, whose own people are `own`, may settle a region of a
+/// planet nobody owns: it is not another empire's, and nobody lives there
+/// but its own people.
+pub(crate) fn free(r: &Region, empire: EmpireId, own: Option<People>) -> bool {
+    r.holder.map_or(true, |h| h == empire) && r.others().filter(|_| r.people != own).is_none()
+}
+
+/// What the people on a planet nobody owns do to its worth (`0x6a81e0`):
+/// twice as much where the empire has more than 0.25 people there, twice
+/// where another empire has, twice again where both have, and twice with
+/// natives of one unit or more. `None` with no region [`free`]: the
+/// planet is worth nothing.
+///
+/// The original asks only for 0.1 of an empire that has its outpost
+/// there; in the port such a planet has an owner.
+pub(crate) fn peopled(planet: &Planet, empire: EmpireId, own: Option<People>) -> Option<i64> {
+    let regions = &planet.body.regions;
+    if !regions.iter().any(|r| free(r, empire, own)) {
+        return None;
+    }
+    let of = |holder: Option<EmpireId>| {
+        let held = regions.iter().filter(|r| r.holder == holder);
+        held.fold(Fixed::ZERO, |a, r| a + r.population)
+    };
+    let many = |e: EmpireId| of(Some(e)) > dec("0.25");
+    let ours = many(empire);
+    let theirs = regions
+        .iter()
+        .filter_map(|r| r.holder)
+        .any(|h| h != empire && many(h));
+    let twice = [ours, theirs, ours && theirs, of(None) >= Fixed::ONE];
+    Some(twice.iter().filter(|&&t| t).fold(1, |f, _| f * 2))
+}
+
 /// A planet's worth as a target (`0x6a81e0` in mode 0): the base value,
 /// divided by 4 when the climate is 4 or 5 classes worse than the empire
 /// can terraform away and by 8 beyond that, times the situation factor
@@ -500,6 +534,54 @@ mod tests {
         assert_eq!(target_value(f(80), 7, 2, Fixed::ONE), 20);
         assert_eq!(target_value(f(80), 0, 0, f(2)), 320);
         assert_eq!(target_value(f(80), 0, 0, Fixed::ZERO), 0);
+    }
+
+    #[test]
+    fn people_on_a_planet_raise_its_worth() {
+        let me = EmpireId(1);
+        let mine = Some(People {
+            species: 2,
+            race: 4,
+        });
+        let natives = People {
+            species: 9,
+            race: 0,
+        };
+        let region = |holder: Option<u32>, people, tenths| Region {
+            holder: holder.map(EmpireId),
+            people,
+            population: Fixed::from_int(tenths).div_int(10),
+            ..crate::planet_buildings::tests::region([None; 3], 0)
+        };
+        let worth = |regions: Vec<Region>| {
+            let mut p = crate::planet_buildings::tests::planet(Vec::new());
+            p.owner = None;
+            p.body.regions = regions;
+            peopled(&p, me, mine)
+        };
+        let empty = || region(None, None, 0);
+        let ours = |n| region(Some(1), mine, n);
+        let theirs = |n| {
+            region(
+                Some(2),
+                Some(People {
+                    species: 3,
+                    race: 5,
+                }),
+                n,
+            )
+        };
+        let wild = |n| region(None, Some(natives), n);
+        assert_eq!(worth(vec![empty()]), Some(1));
+        // Too few to count, then enough.
+        assert_eq!(worth(vec![empty(), ours(2), theirs(2), wild(9)]), Some(1));
+        assert_eq!(worth(vec![ours(3)]), Some(2));
+        assert_eq!(worth(vec![empty(), theirs(3)]), Some(2));
+        assert_eq!(worth(vec![ours(3), theirs(3)]), Some(8));
+        assert_eq!(worth(vec![empty(), wild(10)]), Some(2));
+        assert_eq!(worth(vec![ours(3), theirs(3), wild(10)]), Some(16));
+        // Nowhere to land.
+        assert_eq!(worth(vec![theirs(3), wild(10)]), None);
     }
 
     #[test]

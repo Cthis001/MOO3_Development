@@ -297,7 +297,8 @@ stream.
 
 **A planet's worth** (planet slot `0x264`, `0x6a81e0`, mode 0). 0 unless
 the empire's scan is at least a surface view and the planet has no owner
-and some region is free. The base is planet slot `0x260` (`0x6a80f0`): the
+and some region is free (nobody's or the empire's own, and empty or with
+its own people). The base is planet slot `0x260` (`0x6a80f0`): the
 sum of each region's value (region slot `0xfc`, `0x6c1ea0`)
 
     (2L / 3)² + (300 × MaxGrowthRate[fertility] − 2)² + (F + 1)² + M²
@@ -314,8 +315,8 @@ system (star slot `0xa8`, `0x6d5f20`), a factor `f` starting at 1:
 * × 0.6 when another empire has a colony in a neighbouring system it has
   explored;
 * × 2 for each of: its people on the planet (above 0.25, or 0.1 where it
-  holds the system), another empire's people there likewise, both, and
-  natives above 1;
+  has its outpost there: planet slot `0x254`, `0x6ad7d0`), another
+  empire's people there likewise, both, and natives of at least 1;
 * with a colony of its own in the system: × 1.5 when another empire has a
   colony there too, else × 1.2 with another's outpost, else × 0.8;
 * otherwise × 0.5 with another's outpost there, × 0.3 with another's
@@ -346,8 +347,9 @@ Differences:
   star; the original's tree starts from the empire's systems and weighs
   travel cost.
 * A colony is an owned planet without an outpost; an outpost one with.
-  Natives live on planets since pass 163, but this weighing does not
-  read them yet, so the × 2 factors never apply; nor do alliances, a planet's own ships, guardians, or which lane
+  So a planet with an outpost is never a candidate, and the 0.1 limit
+  never applies. The other × 2 factors do since pass 180
+  (`settling::peopled`). Not read: alliances, a planet's own ships, guardians, or which lane
   flags the walks skip. A star's links are its lanes, off-road links and
   wormholes.
 * The draw uses the empire's AI stream.

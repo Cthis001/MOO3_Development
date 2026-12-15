@@ -294,8 +294,11 @@ can only be taken back while the planet is still under the line.
   pass that check in the system's list `+0x70`, beside its list of owned
   planets at `+0xc`. It was first read as every planet of the system.
   The saves rule that out for owned planets: two homeworlds under the
-  line stay unmarked. The port takes the list to be the regions the
-  empire holds on planets nobody owns, and so leaves the step out.
+  line stay unmarked. The list is the regions the empire holds on planets
+  nobody owns (system slot 81, `0x6da020`, takes a region off it), and
+  such a planet passes the check. So a computer player calls more people
+  to every planet where it has a foothold. Ported in pass 180
+  (`ai::mark_held`).
 - The planet's governor (`0x644c70`), on a planet with people: without a
   mark, it sets one when the planet has more jobs than people, or people
   under a quarter of its limit. With a mark, it takes it off when there

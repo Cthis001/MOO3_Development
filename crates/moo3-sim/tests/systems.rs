@@ -8878,6 +8878,22 @@ fn migration_target_marks_come_and_go() {
     assert!(s.may_target(at, cap, human));
     assert!(!s.may_target(at, cap, s.empires[0].id));
     assert!(!s.may_target(home, orbit, human));
+    // Nobody's planet, where one empire has a region: that empire may
+    // call more people there, and a computer player does.
+    let mut held = s.clone();
+    let computer = held.empires[0].id;
+    planet_at(&mut held, home, orbit).body.regions[0].holder = Some(computer);
+    planet_at(&mut held, home, orbit).body.regions[0].population = Fixed::from_int(1).div_int(2);
+    assert!(held.may_target(home, orbit, computer));
+    assert!(!held.may_target(home, orbit, human));
+    let call = Command::SetMigrationTarget {
+        star: home,
+        orbit,
+        on: true,
+    };
+    assert!(moo3_sim::ai::orders(&held, computer).contains(&call));
+    planet_at(&mut held, home, orbit).migration_targets = 1 << computer.0;
+    assert!(!moo3_sim::ai::orders(&held, computer).contains(&call));
     // Nearly full (about five people fit a region here): every empire's
     // mark goes.
     planet_at(&mut full, at, cap).migration_targets = mine | 1;
