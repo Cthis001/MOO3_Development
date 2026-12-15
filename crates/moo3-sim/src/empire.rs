@@ -215,6 +215,17 @@ pub struct Empire {
     /// finance adviser last set from what the empire's units cost a turn
     /// ([`crate::fleet::maintenance`]), paid with the other items.
     pub maintenance: i64,
+    /// Budget items 4 and 6 as last paid: interest on its debt and what
+    /// trade lost it ([`Ledger::debt_interest`], `trade_income`).
+    pub owed: i64,
+    /// Money lost on the way to its planets, over the whole game
+    /// (`+0x10c`, [`crate::budget::grants_lost`]). The finance adviser
+    /// counts it as spending.
+    pub transfers_lost: i64,
+    /// The systems it has planets in, in the order it came to have them
+    /// (its sectors' lists); [`crate::GameState::system_order`] adds any
+    /// newer ones.
+    pub systems: Vec<moo3_core::StarId>,
     /// Turns since its government changed (`+0x94`), counted at the
     /// start of each of its turns; 5 at the start of the game, so no
     /// `GovChange` unrest.
@@ -311,8 +322,8 @@ pub fn budget_amount(share: u16, available: i64) -> i64 {
 
 /// What the empire can put into the four items (slot 349, `0x677d10`):
 /// its taxes, at most twice its gross product plus the treasury, plus
-/// the treasury, less budget items 4 to 9 (only intelligence, item 8, is
-/// in the port).
+/// the treasury, less budget items 4 to 9 (the port has 4, 6, 8 and 9:
+/// debt interest, trade losses, intelligence and maintenance).
 pub fn budget_available(taxes: i64, gross_product: i64, treasury: i64, other_items: i64) -> i64 {
     taxes.min(2 * gross_product + treasury) + treasury - other_items
 }
@@ -368,7 +379,7 @@ pub struct Ledger {
     /// update after the orders (slot 78).
     pub senate_trade: i64,
     /// Interest on a treasury in debt at the start of the turn (`+0x328`,
-    /// slot 302): shown, never paid.
+    /// slot 302). The next turn pays it as budget item 4.
     pub debt_interest: i64,
 }
 
@@ -408,6 +419,9 @@ impl Empire {
             budget_shares: START_SHARES,
             budget_items: [0; BUDGET_ITEMS],
             maintenance: 0,
+            owed: 0,
+            transfers_lost: 0,
+            systems: Vec::new(),
             government_turns: crate::government::CHANGE_TURNS,
             capital: None,
             other_series: false,
@@ -456,6 +470,14 @@ impl StableHash for Empire {
         h.value(&self.taxes);
         h.i64(self.oppression);
         h.i64(self.maintenance);
+        h.i64(self.owed);
+        h.i64(self.transfers_lost);
+        h.u32(self.systems.len() as u32);
+        for s in &self.systems {
+            h.u32(s.0);
+        }
+        // The next turn pays it.
+        h.i64(self.ledger.debt_interest);
         h.u8(self.war_footing);
         h.u8(self.spending_policy);
         // Only a press that is not free is hashed, so games hash as before.

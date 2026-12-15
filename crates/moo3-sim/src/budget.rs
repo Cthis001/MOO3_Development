@@ -162,6 +162,29 @@ pub fn unrest(amount: i64, loss: Fixed, planets: &[Planet]) -> Bought {
     out
 }
 
+/// How many planets share the grants a turn (`0x67cb00`'s list).
+const GRANTED: usize = 10;
+
+/// What of the grants to planets (item 0, `0x65d830`) is lost on the
+/// way, for an empire of `planets` planets: each of up to ten in turn
+/// gets an equal share of `amount` and `loss` on top, at least 1, while
+/// any is left, and `loss` of that, rounded up, never arrives.
+pub fn grants_lost(amount: i64, loss: Fixed, planets: usize) -> i64 {
+    let n = planets.min(GRANTED);
+    let mut left = amount.max(0);
+    let mut lost = 0;
+    for _ in 0..n {
+        if left == 0 {
+            break;
+        }
+        let share = Fixed::from_int(amount).div_int(n as i64) * (Fixed::ONE + loss);
+        let v = share.trunc().max(1).min(left);
+        lost += crate::projects::ceil(Fixed::from_int(v) * loss);
+        left -= v;
+    }
+    lost
+}
+
 /// `got x 100 / gross`, at most 100.
 fn reduction(got: i64, gross: i64) -> Fixed {
     let r = (Fixed::from_int(got) * Fixed::from_int(100)).div_int(gross);
@@ -218,5 +241,20 @@ mod tests {
         // Nothing to buy: the loss is kept only if anything was spent.
         assert_eq!(unrest(10, five_percent(), &[]).cost(), 0);
         assert_eq!(unrest(0, five_percent(), &[planet(80, 1)]).cost(), 0);
+    }
+
+    #[test]
+    fn grants_lose_a_little_on_the_way() {
+        let loss = Fixed::from_ratio(1, 20).unwrap();
+        // One planet gets it all: a twentieth, rounded up.
+        assert_eq!(grants_lost(330, loss, 1), 17);
+        // Two: 105 and the 95 left, each rounded up on its own.
+        assert_eq!(grants_lost(200, loss, 2), 6 + 5);
+        // Nothing to give, or nobody to give it to.
+        assert_eq!(grants_lost(0, loss, 3), 0);
+        assert_eq!(grants_lost(-5, loss, 3), 0);
+        assert_eq!(grants_lost(200, loss, 0), 0);
+        // At most ten planets get any: 1 AU each, then nothing is left.
+        assert_eq!(grants_lost(5, loss, 40), 5);
     }
 }

@@ -161,7 +161,7 @@ line whose figure is below 0 is left out. The figures (`0x420b50`,
 | Unrest | item 3 |
 | Tribute paid | `-+0x334` when below 0, plus item 7 |
 | Robotic FLU maintenance | `+0x2c4` |
-| Interest on debt | `-+0x328` when below 0 (slot 302, never paid) |
+| Interest on debt | `-+0x328` when below 0 (slot 302; paid the next turn as item 4) |
 
 The balances: beginning of cycle is `+0x148`, the treasury the empire's
 turn started with; end of cycle is that plus the income less the
@@ -171,7 +171,8 @@ items 8, 2, 7, 4, 5, 1 and 9 out of the treasury, adds `+0x334`, then
 clears `+0x334`, `+0x338` and `+0x32c`.
 
 The port keeps the figures it has nowhere else in `Empire.ledger`
-(starting treasury, taxes, senate trade, debt interest; not hashed). The
+(starting treasury, taxes, senate trade, debt interest; only the last is
+hashed, as the next turn pays it). The
 budget's big items other than intelligence (item 8), tribute, scrapping
 and the economy's robots are not in the sim yet, so their lines show 0.
 
@@ -258,6 +259,13 @@ as the next save shows it, item 0 included. So item 0 is paid in full.
   (slot 24, `0x65dc60`). The planet leaves the list. Grants go on while
   the list has planets and the item is not all given.
 * The treasury pays what was given.
+
+The port adds up the losses (`budget::grants_lost`, `Empire::transfers_lost`),
+since the finance adviser counts them. It shares the item equally among
+the first ten planets; no need of kind 0 or 1 can come up in it. In the
+saves, of the five turns that tell the two apart, an empire of two
+planets loses what one grant of the whole item would in four, so something
+still sends most grants to one planet. The difference is at most 1 AU a turn.
 
 Not found: anything that reads a planet's `+0x40`. It is saved (the
 fifth figure of the political unit) and reads 0 in every sample, though

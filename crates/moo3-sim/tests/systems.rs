@@ -6827,6 +6827,13 @@ fn harvesters_need_someone_to_eat() {
     let (mut fed, mut hungry) = (world(0), world(20));
     let places = calm_places(&mut fed);
     calm_places(&mut hungry);
+    // Nothing for the first turn's adviser to spend its unrest item on.
+    for s in [&mut fed, &mut hungry] {
+        let home = planet_at(s, places[0].0, places[0].1);
+        for r in &mut home.body.regions {
+            r.unrest = Fixed::ZERO;
+        }
+    }
     let f = Fixed::from_int;
     assert_eq!(calmer(&hungry, &fed, places), [[f(20); 2]; 3]);
     // Others in the second region: some are eaten, and nobody is angry.
@@ -8787,4 +8794,85 @@ fn industry_works_with_minerals_shared_the_same_turn() {
     assert!(without.minerals_used < without.industry_minerals_wanted);
     assert!(with.industry > without.industry);
     assert!(with.gross_product > without.gross_product);
+}
+
+#[test]
+fn debt_interest_is_paid_the_turn_after() {
+    let mut s = calm_world(|_| {});
+    s.empires[1].ledger.debt_interest = -40;
+    let mut free = s.clone();
+    free.empires[1].ledger.debt_interest = 0;
+    s.advance(&[]);
+    free.advance(&[]);
+    assert_eq!(free.empires[1].treasury - s.empires[1].treasury, 40);
+    assert_eq!((s.empires[1].owed, free.empires[1].owed), (40, 0));
+    // What it can put into its sliders is that much less, too.
+    let id = s.empires[1].id;
+    let before = s.budget_available(id).unwrap();
+    s.empires[1].ledger.debt_interest -= 10;
+    assert_eq!(s.budget_available(id).unwrap(), before - 10);
+}
+
+#[test]
+fn money_lost_on_the_way_adds_up() {
+    let loss = Fixed::from_ratio(1, 20).unwrap();
+    let mut s = calm_world(|r| r.government.transfer_loss = vec![loss; 4]);
+    for _ in 0..2 {
+        s.empires[1].budget_items = [100, 0, 0, 0];
+        s.empires[2].budget_items = [0, 0, 0, 100];
+        s.advance(&[]);
+    }
+    // Nothing ever takes it off again, and only grants count.
+    assert_eq!(s.empires[1].transfers_lost, 2 * 5);
+    assert_eq!(s.empires[2].transfers_lost, 0);
+}
+
+#[test]
+fn systems_stay_in_the_order_they_were_gained() {
+    let mut s = calm_world(|_| {});
+    let [home, near, far] = calm_places(&mut s);
+    let me = s.empires[1].id;
+    s.empires[1].systems = vec![far.0, home.0];
+    // The one not noted yet comes last.
+    assert_eq!(s.system_order(me), [far.0, home.0, near.0]);
+    s.advance(&[]);
+    assert_eq!(s.empires[1].systems, [far.0, home.0, near.0]);
+    planet_at(&mut s, far.0, far.1).owner = None;
+    assert_eq!(s.system_order(me), [home.0, near.0]);
+}
+
+#[test]
+fn the_adviser_reads_this_turns_orders_and_the_last_planets_research() {
+    use moo3_sim::Command;
+    let mut s = calm_world(|r| r.dea.overdrive_research = vec![vec![Fixed::ONE]; 8]);
+    let [home, near, far] = calm_places(&mut s);
+    let me = s.empires[1].id;
+    for (star, orbit) in [home, near, far] {
+        let p = planet_at(&mut s, star, orbit);
+        p.economy.research = Fixed::from_int(50);
+        p.economy.gross_product = 1000;
+        p.budget.balance = 1000;
+        p.budget.income = 0;
+        p.budget.shares = [0; 7];
+    }
+    s.empires[1].systems = vec![home.0, near.0, far.0];
+    let read = |s: &moo3_sim::GameState, c: &[Command]| {
+        let i = moo3_sim::finance_ai::input(s, me, true, c).unwrap();
+        (i.planet_spending, i.planet_military, i.research_room)
+    };
+    let set = |(star, orbit): (moo3_core::StarId, u8), category, share| Command::SetSpendingShare {
+        star,
+        orbit,
+        category,
+        share,
+    };
+    assert_eq!(read(&s, &[]), (0, 0, 150));
+    // Military money ordered this turn counts already.
+    assert_eq!(read(&s, &[set(home, 1, 200)]), (200, 200, 150));
+    // Every planet's research money is spending, but only what the last
+    // planet buys fills the room (the original's slip).
+    let (spent, _, room) = read(&s, &[set(home, 5, 900), set(near, 5, 900)]);
+    assert_eq!((spent, room), (1800, 150));
+    let (spent, _, room) = read(&s, &[set(far, 5, 900)]);
+    assert_eq!((spent, room), (900, 100));
 }
