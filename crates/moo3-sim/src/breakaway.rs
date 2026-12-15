@@ -243,6 +243,10 @@ impl GameState {
         if let Some(p) = self.planet_mut(star, orbit) {
             p.owner = None;
             crate::migration::rename(&mut p.body.regions, own, None);
+            // Its regions with people stay their empire's (`0x69c8b0`).
+            for r in &mut p.body.regions {
+                r.holder = (r.population > moo3_core::Fixed::ZERO).then_some(owner);
+            }
             p.ship_queue.clear();
             p.improvement_queue.clear();
             p.planet_queue.clear();
@@ -260,16 +264,25 @@ impl GameState {
     /// orbit). An owned planet whose people number less than a third
     /// ([`few_people`]) is lost to no one ([`reason::DEPOPULATED`]);
     /// otherwise one with people whose every region with people is in
-    /// revolt breaks away ([`reason::REVOLT`]). The Guardian's planets,
+    /// revolt breaks away ([`reason::REVOLT`]). A planet nobody owns goes
+    /// to the empire with the most people there
+    /// ([`crate::migration::claimant`]). The Guardian's planets,
     /// which have no people, are kept: saved games show them held through
     /// the turns (the check's first condition, planet `+4`, is presumably
     /// unset for them).
     pub(crate) fn revolts(&mut self) {
         let mut leaving = Vec::new();
         let mut emptied = Vec::new();
+        let mut settled = Vec::new();
         for (s, system) in self.galaxy.systems.iter().enumerate() {
             for p in system.iter().flat_map(|s| &s.planets) {
-                if p.owner.is_none() || p.owner == Some(crate::guardian::GUARDIAN) {
+                if p.owner == Some(crate::guardian::GUARDIAN) {
+                    continue;
+                }
+                if p.owner.is_none() {
+                    if let Some(e) = crate::migration::claimant(&p.body.regions) {
+                        settled.push((StarId(s as u32), p.orbit, e));
+                    }
                     continue;
                 }
                 if few_people(p) {
@@ -287,6 +300,14 @@ impl GameState {
                 {
                     leaving.push((StarId(s as u32), p.orbit));
                 }
+            }
+        }
+        for (star, orbit, e) in settled {
+            let own = self.own_people(e);
+            if let Some(p) = self.planet_mut(star, orbit) {
+                p.owner = Some(e);
+                crate::migration::rename(&mut p.body.regions, None, own);
+                p.keep_target_of(e);
             }
         }
         for (star, orbit) in emptied {

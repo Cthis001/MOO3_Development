@@ -412,6 +412,7 @@ mod tests {
             terraformed: None,
             regions: (0..size)
                 .map(|_| Region {
+                    holder: None,
                     terrain: 0,
                     ecosystem: density,
                     population: Fixed::ZERO,

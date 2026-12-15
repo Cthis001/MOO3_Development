@@ -534,6 +534,7 @@ mod tests {
     fn unrest_score_and_state() {
         let t = tables();
         let mut r = Region {
+            holder: None,
             terrain: 0,
             ecosystem: 0,
             population: Fixed::from_int(5),

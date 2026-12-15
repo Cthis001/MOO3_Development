@@ -435,6 +435,7 @@ mod tests {
 
     fn region(areas: [Option<AreaKind>; 3], people: i64) -> Region {
         Region {
+            holder: None,
             terrain: 0,
             ecosystem: 0,
             population: Fixed::from_int(people),

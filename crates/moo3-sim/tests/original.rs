@@ -617,6 +617,7 @@ fn saved_natives_come_in_and_grow_as_saved() {
                         // own yet.
                         let who = region.others().unwrap();
                         assert_eq!(who.species, kind.species, "{file}");
+                        assert!(region.holder.is_some(), "{file}");
                         assert_eq!(region.population.raw(), r.field_10, "{file}");
                         loose += 1;
                     } else {

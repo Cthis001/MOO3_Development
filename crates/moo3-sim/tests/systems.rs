@@ -1449,38 +1449,44 @@ fn real_colonies_order_their_own_defence() {
         banner: Default::default(),
         picks: None,
     }];
-    // Colonies order them by rare rolls; in this game some do.
-    let mut s = GameState::with_empires(8, &config, &setups);
-    let me = s.empires[1].id;
-    let mut rng = moo3_core::GameRng::new(5);
+    // Colonies order them by rare rolls, in about half of all games, so
+    // play games until one does.
     let mut kinds = Vec::new();
     let mut buildings = 0;
-    for _ in 0..40 {
-        let e = s.empire(me).unwrap();
-        let rules = s.races.as_deref().unwrap();
-        let max_hull = e.tech.max_hull(&rules.research);
-        for c in moo3_sim::local_defence::local_defence(&s, me, max_hull, &mut rng) {
-            match c {
-                Command::BuildShips { design, .. } => {
-                    kinds.push(e.designs[usize::from(design)].kind);
-                }
-                Command::BuildBuilding { tech, .. } => {
-                    let app = moo3_sim::planet_buildings::rule(&rules.research, tech).unwrap();
-                    assert_eq!(
-                        moo3_sim::planet_buildings::queue_of(app),
-                        Some(moo3_sim::planet_buildings::Queue::Military)
-                    );
-                    buildings += 1;
-                }
-                _ => panic!("local defence ordered {c:?}"),
-            }
+    for seed in 1..=12 {
+        if !kinds.is_empty() {
+            break;
         }
-        let f = moo3_sim::local_defence::frontier(&s, me);
-        let home = e.home.unwrap().0 as usize;
-        assert!(f.border.iter().zip(&f.threatened).all(|(b, t)| !b || *t));
-        assert!(f.threatened[home] || !f.border[home]);
-        let r = s.advance(&[]);
-        assert!(r.rejected.is_empty(), "{:?}", r.rejected);
+        let mut s = GameState::with_empires(seed, &config, &setups);
+        let me = s.empires[1].id;
+        let mut rng = moo3_core::GameRng::new(5);
+        for _ in 0..40 {
+            let e = s.empire(me).unwrap();
+            let rules = s.races.as_deref().unwrap();
+            let max_hull = e.tech.max_hull(&rules.research);
+            for c in moo3_sim::local_defence::local_defence(&s, me, max_hull, &mut rng) {
+                match c {
+                    Command::BuildShips { design, .. } => {
+                        kinds.push(e.designs[usize::from(design)].kind);
+                    }
+                    Command::BuildBuilding { tech, .. } => {
+                        let app = moo3_sim::planet_buildings::rule(&rules.research, tech).unwrap();
+                        assert_eq!(
+                            moo3_sim::planet_buildings::queue_of(app),
+                            Some(moo3_sim::planet_buildings::Queue::Military)
+                        );
+                        buildings += 1;
+                    }
+                    _ => panic!("local defence ordered {c:?}"),
+                }
+            }
+            let f = moo3_sim::local_defence::frontier(&s, me);
+            let home = e.home.unwrap().0 as usize;
+            assert!(f.border.iter().zip(&f.threatened).all(|(b, t)| !b || *t));
+            assert!(f.threatened[home] || !f.border[home]);
+            let r = s.advance(&[]);
+            assert!(r.rejected.is_empty(), "{:?}", r.rejected);
+        }
     }
     assert!(!kinds.is_empty(), "no colony ordered its own defence");
     eprintln!("{} ships, {buildings} buildings", kinds.len());
@@ -8621,8 +8627,8 @@ fn set_migration(s: &mut moo3_sim::GameState, tables: moo3_data::rules::Migratio
 }
 
 /// A quarter of every crowded region's people move to the planet their
-/// empire made a migration target: it becomes the empire's colony, and
-/// the empire is told how many came.
+/// empire made a migration target, and the empire is told how many came:
+/// a turn later the planet is its colony.
 #[test]
 fn migrants_settle_the_target_planet() {
     use moo3_core::Fixed;
@@ -8643,6 +8649,16 @@ fn migrants_settle_the_target_planet() {
     set_migration(&mut s, t);
     let turn = s.advance(&[]);
     let system = |s: &moo3_sim::GameState| s.galaxy.systems[home.0 as usize].clone().unwrap();
+    // The turn after, the ownership check gives it the planet.
+    let mut later = s.clone();
+    set_migration(&mut later, still_tables());
+    let next = later.advance(&[]);
+    let settled = system(&later);
+    let settled = settled.planets.iter().find(|p| p.orbit == orbit).unwrap();
+    assert_eq!(settled.owner, Some(me));
+    // They are the empire's own people, in its own regions.
+    let mut regions = settled.body.regions.iter();
+    assert!(regions.all(|r| r.others().is_none() && r.holder.is_none()));
     let (mine, theirs) = (system(&s), system(&quiet));
     let quarter = Fixed::from_ratio(1, 4).unwrap();
     let mut moved = Fixed::ZERO;
@@ -8662,28 +8678,29 @@ fn migrants_settle_the_target_planet() {
     }
     assert!(moved > Fixed::ZERO);
     let target = mine.planets.iter().find(|p| p.orbit == orbit).unwrap();
-    assert_eq!(target.owner, Some(me));
+    // The regions are the empire's at once, the planet not yet.
+    assert_eq!(target.owner, None);
+    let held = target.body.regions.iter().filter(|r| r.holder == Some(me));
+    assert!(held.count() > 0);
     let came = target
         .body
         .regions
         .iter()
         .fold(Fixed::ZERO, |a, r| a + r.population);
     assert_eq!(came, moved);
-    // They are the empire's own people.
-    assert!(target.body.regions.iter().all(|r| r.others().is_none()));
-    let told = |k: &str| {
+    let told = |turn: &moo3_sim::TurnReport, k: &str| {
         turn.reports
             .iter()
             .find(|r| r.kind == k && r.empire == me)
             .unwrap_or_else(|| panic!("no {k}"))
             .clone()
     };
-    let report = told(kind::TARGETED_MIGRATION);
+    let report = told(&turn, kind::TARGETED_MIGRATION);
     assert_eq!(report.value1, Some(Value::Planet { star: home, orbit }));
     let thousandths = (came * Fixed::from_int(1000)).round();
     assert_eq!(report.value2, Some(Value::Number(thousandths)));
     assert_eq!(
-        told(kind::NEW_COLONY).value1,
+        told(&next, kind::NEW_COLONY).value1,
         Some(Value::Planet { star: home, orbit })
     );
     // The other empire has no target, so its people stayed.

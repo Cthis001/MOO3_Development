@@ -2763,6 +2763,7 @@ mod tests {
 
     fn region(people: i64, unrest_state: u8) -> moo3_sim::system::Region {
         moo3_sim::system::Region {
+            holder: None,
             terrain: 0,
             ecosystem: 0,
             population: moo3_core::Fixed::from_int(people),

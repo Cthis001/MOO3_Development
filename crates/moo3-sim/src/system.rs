@@ -73,6 +73,11 @@ pub struct Region {
     /// they differ. Read it through [`Region::others`], which leaves out
     /// a region whose people are gone.
     pub people: Option<People>,
+    /// Whose region this is on a planet nobody owns (region `+8`): an
+    /// empire's people settled here, or stayed when it lost the planet.
+    /// On an owned planet every region is its owner's, and this is not
+    /// set. Natives are nobody's.
+    pub holder: Option<EmpireId>,
     /// Economy areas.
     pub areas: Areas,
     /// Unrest score (region `+0x20`), recomputed each turn.
@@ -325,6 +330,7 @@ fn roll_regions(sheet: &StarSheet, rng: &mut GameRng, body: &mut Body) {
             }
             let terrain = rng.range_i64(0, 3) as u8;
             Region {
+                holder: None,
                 terrain,
                 ecosystem,
                 population: Fixed::ZERO,
@@ -591,6 +597,10 @@ impl StableHash for Region {
             h.u8(p.species);
             h.u8(p.race);
         }
+        if let Some(e) = self.holder {
+            h.u8(0x71);
+            h.value(&e);
+        }
     }
 }
 
@@ -749,6 +759,7 @@ impl Planet {
                         }
                     }
                     Region {
+                        holder: None,
                         terrain: small(r.terrain, 255),
                         ecosystem: r.ecosystem.clamp(-2, 2) as i8,
                         population: Fixed::from_int(r.population),
@@ -788,6 +799,7 @@ impl Planet {
                     .regions
                     .iter()
                     .map(|&(terrain, eco)| Region {
+                        holder: None,
                         terrain: small(terrain, 255),
                         ecosystem: eco.clamp(-2, 2) as i8,
                         population: Fixed::ZERO,

@@ -1335,6 +1335,7 @@ pub(crate) mod tests {
 
     pub(crate) fn planet(regions: usize) -> Planet {
         let region = Region {
+            holder: None,
             terrain: 0,
             ecosystem: 0,
             population: Fixed::ZERO,

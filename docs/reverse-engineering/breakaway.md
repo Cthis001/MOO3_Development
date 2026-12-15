@@ -101,9 +101,9 @@ Run for every planet by its star's end-of-turn step (star slot 62,
   no people, it breaks away with reason 1. The port requires at least one
   region with people.
 
-An unowned planet with people goes to the race with the most of them
-(`NewColony`; not ported, as the port's planets hold only their owner's
-race).
+An unowned planet with people goes to the empire with the most of them
+(`NewColony`; pass 179, [`migration.md`](migration.md), "Who gets a new
+colony").
 
 ## Bankruptcy
 
