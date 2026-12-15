@@ -908,6 +908,7 @@ pub(crate) fn apply_growth(systems: &mut [Option<StarSystem>], deltas: &[Vec<Fix
             region.population = (region.population + d).max(Fixed::ZERO);
             if region.population == Fixed::ZERO {
                 region.people = None;
+                region.holder = None;
             }
         }
     }
@@ -2179,6 +2180,7 @@ mod tests {
 
     fn planet(areas: [Areas; 2]) -> Planet {
         let region = |areas| Region {
+            holder: None,
             terrain: 0,
             ecosystem: 0,
             population: Fixed::ZERO,

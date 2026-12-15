@@ -2510,6 +2510,7 @@ mod tests {
     fn militia_from_settled_calm_regions() {
         use crate::system::{Body, Planet, Region};
         let region = Region {
+            holder: None,
             terrain: 0,
             ecosystem: 0,
             population: Fixed::ZERO,

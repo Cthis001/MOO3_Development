@@ -104,6 +104,7 @@ fn region(r: &gam::Region) -> Region {
         }
     }
     Region {
+        holder: None,
         terrain: r.field_28,
         // A 4-byte number, -2 to 2.
         ecosystem: (r.field_2c[0] as i32).clamp(-2, 2) as i8,
@@ -226,6 +227,7 @@ fn moon(m: &gam::Moon) -> Body {
         .field_a4
         .iter()
         .map(|&(terrain, eco)| Region {
+            holder: None,
             terrain,
             ecosystem: (eco as i32).clamp(-2, 2) as i8,
             population: Fixed::ZERO,
@@ -842,10 +844,12 @@ pub fn empires(
                     region.people =
                         people_in(people.species, people.race).filter(|&p| Some(p) != own);
                 } else if planet.owner.is_none() && gr.field_10 > 0 {
-                    // Left behind on a planet nobody owns.
+                    // Settled or left behind on a planet nobody owns, in
+                    // a region that is an empire's.
                     region.people = people_in(people.species, people.race);
                     if region.people.is_some() {
                         region.population = fixed(gr.field_10);
+                        region.holder = out.of_slot(gr.field_08);
                     }
                 }
             }

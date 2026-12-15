@@ -120,6 +120,7 @@ mod tests {
     fn planet(people: &[(Option<u8>, &str)]) -> Vec<Region> {
         let empty = crate::planet_buildings::tests::region([None; 3], 0);
         let live = |(species, n): &(Option<u8>, &str)| Region {
+            holder: None,
             people: species.map(|species| People { species, race: 0 }),
             population: f(n),
             ..empty.clone()

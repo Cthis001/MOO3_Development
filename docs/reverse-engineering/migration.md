@@ -250,9 +250,10 @@ Left out, each said in the code:
 - **Wormholes.** The walk follows the port's star lanes. Whether the
   original's list of a star's lanes also holds its wormhole was not
   checked.
-- **Loose regions.** In the original a migrant can hold a region on a
-  planet nobody owns. The port gives such a planet to the migrants'
-  empire at once, and reports `NewColony`.
+- **What loose regions send.** An empire can hold regions on a planet
+  nobody owns (pass 179, below). The original lets those regions push
+  and spill their people too. They hold under one unit between them, so
+  the port leaves that out.
 
 The planet's limit (slot 171) adds up what each region holds of its own
 people, or of the planet's main people where it is empty (corrected in
@@ -354,7 +355,34 @@ under another empire has its race's own modifiers without the picks of the
 empire it came from.
 
 **Seen in the saves.** The last autosave has an empire's people on a planet
-nobody owns yet. The ownership check (`0x69c8b0`) gives such a planet to
-the empire with the most people there, once there are enough. The port
-gives a planet away as soon as people arrive, so people who come in this
-way from a save stay nobody's until that check is ported.
+nobody owns yet: the next section.
+
+## Who gets a new colony (pass 179)
+
+Each region has an owner of its own (`+8`), also on a planet nobody owns.
+Migrants who settle there hold their region for their empire. The planet
+itself waits for the ownership check (`0x69c8b0`), which each star's turn
+runs after its planets have grown and before anyone migrates. So a planet
+that migrants reach changes hands a turn later at the earliest.
+
+For an unowned planet with one unit of people or more:
+
+1. Each empire's regions there are added up. Natives are nobody's and do
+   not count.
+2. An empire with less than one unit is out.
+3. The one with the most people takes the planet, compared in whole
+   hundredths (the low 16 bits). Of two that are level, the one whose
+   region comes first wins.
+4. It takes every region (`0x693c90`), keeps its own migration target mark
+   on the planet and drops the others', and is told (`NewColony`).
+
+A planet lost for want of people leaves its regions with their old empire,
+which gets it back if they grow to one unit.
+
+**Ported** as `Region::holder`, `migration::claimant` and
+`GameState::revolts`; saves bring the holders in. Before, the port gave
+the planet at once to whoever arrived first, with however few people.
+
+Colony ships and splinter colonies still give the planet as they land,
+which is the same turn as the check. The port does not weigh them against
+another empire's people who are already there.
