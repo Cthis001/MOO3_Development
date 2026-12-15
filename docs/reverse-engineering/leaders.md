@@ -116,7 +116,10 @@ a ruler modifiers yet in the port.
 
 **Plain leaders** (`tLeaderFB`, `0x6907f0`): ability is the level with
 the highest weight (the first on a tie), luck is 50, and nothing is
-rolled. Job `0x2b` reads the Admin table.
+rolled. Job `0x2b` reads the Admin table. A planet's job reads
+`HallsofPower`; its leader's ability helps it keep what it cannot pay for
+([`economy-turn.md`](economy-turn.md), "Scrapping what cannot be paid
+for").
 
 Every other job gets a plain leader the same way: the AI's ministries
 send order 83 for their own jobs (the shared AI slot 2), and a task

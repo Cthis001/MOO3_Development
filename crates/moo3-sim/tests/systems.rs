@@ -7372,6 +7372,98 @@ fn a_computer_empire_chooses_an_enemy() {
     assert!(moo3_sim::military_ai::fight_target(&s, me, &mut rng).is_empty());
 }
 
+/// With the real install, a planet deep in debt scraps its system ships,
+/// defences, improvements and areas, and its owner is told; one that pays
+/// its way keeps them.
+#[test]
+fn real_planets_scrap_what_they_cannot_keep_up() {
+    use moo3_sim::fleet::HullKind;
+    use moo3_sim::reports::kind::{ECON_MAINT_SCRAP, SECURITY_MAINT_SCRAP};
+    use moo3_sim::{Controller, EmpireSetup, FleetRules, GalaxyConfig, GameState, RaceRules};
+    let Some(install) = moo3_data::Install::from_env() else {
+        eprintln!("skipped: set MOO3_INSTALL_DIR to a Master of Orion 3 install to run");
+        return;
+    };
+    let install = install.unwrap();
+    let g = install.rules().unwrap().game_rules().unwrap();
+    let designs = install.ship_designs().unwrap();
+    let config = GalaxyConfig {
+        star_count: 30,
+        systems: Some(std::sync::Arc::new(g.stars.clone())),
+        races: Some(RaceRules::new(&g, 2)),
+        fleet: Some(std::sync::Arc::new(FleetRules::new(&g, &designs))),
+        ..GalaxyConfig::default()
+    };
+    let setup = EmpireSetup {
+        name: "One".into(),
+        controller: Controller::Human,
+        start: Default::default(),
+        race: 0,
+        banner: Default::default(),
+        picks: None,
+    };
+    let mut s = GameState::with_empires(3, &config, &[setup]);
+    let me = s.empires[1].id;
+    let home = s.empires[1].home.unwrap().0 as usize;
+    let orbit = s.empires[1].capital.unwrap();
+    let told = |r: &moo3_sim::TurnReport, kind: &str| {
+        r.reports
+            .iter()
+            .filter(|r| r.empire == me && r.kind == kind)
+            .count()
+    };
+    let areas = |s: &GameState| -> usize {
+        let system = s.galaxy.systems[home].as_ref().unwrap();
+        let p = system.planets.iter().find(|p| p.orbit == orbit).unwrap();
+        p.body.regions.iter().map(|r| r.areas.iter().count()).sum()
+    };
+    // Twenty ships the home planet has to pay for.
+    let design = s.empires[1].designs[0].clone();
+    s.empires[1].designs.push(moo3_sim::fleet::Design {
+        kind: HullKind::System,
+        cost: moo3_core::Fixed::from_int(2000),
+        ..design
+    });
+    let index = u16::try_from(s.empires[1].designs.len() - 1).unwrap();
+    let mut ship = s
+        .fleets
+        .ships
+        .iter()
+        .find(|x| x.owner == me)
+        .unwrap()
+        .clone();
+    ship.design = index;
+    ship.task_force = None;
+    ship.star = moo3_core::StarId(home as u32);
+    s.fleets.ships.extend(vec![ship; 20]);
+    let hulls = |s: &GameState| {
+        let mine = s.fleets.ships.iter().filter(|x| x.owner == me);
+        mine.filter(|x| x.design == index && !x.gone).count()
+    };
+    let budget = |s: &mut GameState, balance| {
+        let system = s.galaxy.systems[home].as_mut().unwrap();
+        let p = system.planets.iter_mut().find(|p| p.orbit == orbit);
+        p.unwrap().budget.balance = balance;
+    };
+    // With plenty to pay from, nothing goes.
+    budget(&mut s, 1_000_000);
+    let r = s.advance(&[]);
+    assert_eq!(
+        told(&r, ECON_MAINT_SCRAP) + told(&r, SECURITY_MAINT_SCRAP),
+        0
+    );
+    assert_eq!(hulls(&s), 20);
+    let had = areas(&s);
+    assert!(had > 0);
+    // With nothing, nearly all of it does.
+    budget(&mut s, -1_000_000);
+    let r = s.advance(&[]);
+    assert_eq!(told(&r, ECON_MAINT_SCRAP), 1);
+    assert_eq!(told(&r, SECURITY_MAINT_SCRAP), 1);
+    assert!(hulls(&s) < 10, "{}", hulls(&s));
+    assert!(areas(&s) < had, "{} of {had}", areas(&s));
+}
+
 /// With the real install, a computer empire deep in debt cuts its
 /// maintenance budget and its military scraps what that no longer pays
 /// for, reserves first; one that pays its way scraps nothing, and

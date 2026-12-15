@@ -1620,7 +1620,7 @@ pub(crate) fn produce(
     lanes: &[crate::lanes::Lane],
     empires: &[EmpireEconomy<'_>],
     calmed: &[(moo3_core::StarId, u8, Fixed)],
-    (building_rate, garrisons): (Fixed, &crate::fleet::Garrisons),
+    (building_rate, garrisons, opening): (Fixed, &crate::fleet::Garrisons, bool),
     rng: &mut GameRng,
 ) -> Vec<EmpireIncome> {
     let tables = &rules.population;
@@ -1691,7 +1691,14 @@ pub(crate) fn produce(
         };
         let clearing = upkeep(planet);
         // What the money cannot keep up may go (slot 322), before any is
-        // spent; this turn's upkeep stays as it was.
+        // spent; this turn's upkeep stays as it was. Not while a game is
+        // made: the original only ages the galaxy then (`0x4ac190`), and
+        // planets spend in the step before that (empire slot 78).
+        let money = if opening {
+            i64::MAX / 2
+        } else {
+            crate::spending::available(&planet.budget, planet.economy.gross_product)
+        };
         let gone = crate::scrapping::scrap(
             &crate::scrapping::Costs {
                 rate: building_rate * mods.mul(crate::upkeep::MAINTENANCE),
@@ -1701,7 +1708,7 @@ pub(crate) fn produce(
             },
             planet,
             &planet.budget.upkeep.clone(),
-            crate::spending::available(&planet.budget, planet.economy.gross_product),
+            money,
             hulls,
             rng,
         );

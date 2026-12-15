@@ -1107,6 +1107,7 @@ impl GameState {
                 (
                     rates[moo3_data::rules::fleet::upkeep::BUILDINGS],
                     &garrisons,
+                    self.opening,
                 ),
                 &mut rng,
             );

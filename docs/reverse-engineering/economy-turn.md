@@ -511,16 +511,79 @@ Slot 45 splits the money available less slot 187, the sum of categories 1
 to 4 and pollution clean-up. It then pays categories 1 to 3 as far as the
 money goes; what is left pays clean-up, then clearing specials, and
 category 4's part joins terraforming's money. When a category gets more
-than 10 less than its upkeep, slot `0x508` (`0x6aa2a0`) scraps things to
-make up for it (read only in part).
+than 10 less than its upkeep, slot `0x508` (`0x6aa1a0`) scraps things to
+make up for it (below).
 
 **Ported** as `upkeep::planet_upkeep` and `fleet::garrison_upkeep`, with
 the import of the saved counts and of planets' orbitals. The port does not
 keep which planet an orbital is at, so the main planet pays for them.
-Not ported: scrapping, robots, and system buildings apart
+Not ported: robots, and system buildings apart
 from the planet's. Against the autosaves the port's counts match exactly on
 27 of the 44 planet turns that have any. The rest differ where the port
 finished another building that turn than the original did, and in category 4 of the one terraformed colony (not looked into).
+
+## Scrapping what cannot be paid for (pass 174)
+
+Slot 45 does this before it spends anything, with the upkeep just worked
+out. The money for categories 1 to 3 is what the planet has (slot 246),
+between 0 and their sum. Category 3 is paid first, then 2, then 1. Where
+a category gets more than 10 too little, planet slot 322 (`0x6aa1a0`;
+Ghidra splits the function at `0x6aa2a0`) is called with the category and
+its money. The shortfall `S` is the category's upkeep less that money.
+
+**One thing.** Each thing that comes up, costing `u` a turn, is kept or
+scrapped on a roll:
+
+```
+paid = S < u ? trunc(100 x (u - S) / u) : 0
+scrap when paid + 2 x ability < rng[0, 100)
+S -= u, whether it was scrapped or not
+```
+
+`ability` (0 to 10) is that of the leader in the planet's job (`+0x20`).
+The planet's AI, which a person's planets have too, fills the job with a
+plain leader on its first turn (`0x6524b0`, order 83). The job's kind is
+7, `0x15` or `0x17` (`0x693690`), all of class 6, so it reads the
+`HallsofPower` table ([`leaders.md`](leaders.md)). In the autosaves all
+92 planets with a leader have the ability the port works out.
+
+**The order**, while `S` is above 0:
+
+1. Robots in areas of the category, then for category 3 the planet's
+   (the shipped game makes none).
+2. Category 1: the planet's orbitals, then on the system's main planet the
+   system ships, each drawn evenly from those left. `u` is half the price
+   x the rate, rounded up. Nothing is paid back. `0x97a10d` turns this
+   step off along with their upkeep.
+3. The category's buildings (slot `0x510`, `0x6abb90`): the system's on
+   its main planet, the planet's own, the regions', and for category 3
+   everything in an area. `u` is `Cost` x rate x `mMaintAU` x `+0x28`,
+   rounded up. The cheapest one above `S` is rolled for, and that is all.
+   If none is above `S`, the dearest goes first, then the next, until `S`
+   is used up. Seats of government are not spared.
+4. Category 3: the areas (slot `0x514`, `0x6ac530`), by kind: recreation,
+   spaceports, research, government, military, mines, industry, farms
+   (`0x6aa060`; `u` from `BaseCost`). All eight kinds are category 3
+   (`0x925410`).
+
+What went is then removed (slot `0x4ec`, `0x6a5760`), and the local
+person is told once for each category: `EconDevMaintScrap` for 3,
+`SecurityMaintScrap` for 1. For 2 it asks for `PlanetMaintScrap`, which
+the sheet does not have (it has `SocialMaintScrap`), so nothing is told
+(`docs/original-bugs.md`, row 51).
+
+**When.** Planet slot 45 runs in the empire's step after the orders (slot
+78, through `0x6b5270`), not in the ageing step. Making a game only ages
+the galaxy, so nothing is spent or scrapped then. The port does both
+steps in `homeworld::produce` and skips scrapping while a game is made:
+planets have no money yet, and would lose most of what they start with.
+
+**Ported** as `scrapping::scrap`. Differences: the leader's ability is
+worked out from the empire as it is now, where the original keeps the
+leader it made first; the main planet's orbitals are all of the system's.
+No planet turn compared with the autosaves is short enough to scrap, and 200
+turns with five computer empires scrap nothing either, so this is checked
+by tests and the decompiled code only.
 
 ## The Heavy Foot of Government (pass 172)
 
@@ -850,7 +913,7 @@ AI's choices since pass 93).
   ([`ui-layouts.md`](ui-layouts.md), "Grants to planets"). Tax rates are
   answered in
   [`government-unrest-research.md`](government-unrest-research.md).
-- The rest of planet spending: scrapping what upkeep cannot pay for. The three build queues are paid (military, planetary, improvements), and category 4 pays for terraforming ([`terraforming.md`](terraforming.md), pass 100).
+- Planet spending is ported: the three build queues are paid (military, planetary, improvements), and category 4 pays for terraforming ([`terraforming.md`](terraforming.md), pass 100).
 - What spaceports make: the saves keep five figures for each, the second
   and third their `BaseEfficiency` and `BaseCapacity` on the sample
   capital; the port gives them no output.
