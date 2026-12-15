@@ -20,6 +20,7 @@ pub fn orders(state: &GameState, empire: EmpireId) -> Vec<Command> {
     let mut rng = state.rng(crate::state::streams::AI, u64::from(empire.0));
     answer_messages(state, empire, &mut rng, &mut out);
     research(state, empire, true, &mut rng, &mut out);
+    mark_held(state, empire, &mut out);
     planets(state, empire, true, &mut rng, &mut out);
     border_policies(state, empire, &mut rng, &mut out);
     redesign(state, empire, &mut out);
@@ -772,6 +773,11 @@ fn settle(state: &GameState, empire: EmpireId, rng: &mut GameRng, out: &mut Vec<
             if f == Fixed::ZERO {
                 continue;
             }
+            let own = Some(crate::migration::people_of(&info));
+            let Some(peopled) = settling::peopled(p, empire, own) else {
+                continue;
+            };
+            let f = f * Fixed::from_int(peopled);
             let (regions, gravity) = crate::homeworld::colony_regions(rules, &info, &mods, p);
             let base = settling::base_value(&regions, gravity, &rules.population.growth_rate);
             let class = i64::from(crate::population::climate_class(
@@ -1150,14 +1156,28 @@ pub(crate) fn main_planet(system: &crate::system::StarSystem, empire: EmpireId) 
         .map(|p| p.orbit)
 }
 
+/// A computer player's systems make each planet nobody owns where it
+/// holds a region a migration target, so that more people follow
+/// (`tAISystem` slot 18, `0x65ca10`, before the planets' governors).
+fn mark_held(state: &GameState, empire: EmpireId, out: &mut Vec<Command>) {
+    for (star, system) in state.galaxy.systems.iter().enumerate() {
+        for p in system.iter().flat_map(|s| &s.planets) {
+            if crate::migration::holds_region(p, empire) && !crate::migration::targeted(p, empire) {
+                out.push(Command::SetMigrationTarget {
+                    star: moo3_core::StarId(star as u32),
+                    orbit: p.orbit,
+                    on: true,
+                });
+            }
+        }
+    }
+}
+
 /// What a computer player orders about one of its planets as a migration
 /// target, when that changes anything.
 ///
 /// The planet's governor decides it (`0x644c70`, for a planet with
-/// people). The original's system step (`tAISystem` slot 18, `0x65ca10`)
-/// also marks planets from a list of its own, taken to be the ones nobody
-/// owns where the empire holds a region (the saves rule out owned
-/// planets); the port has no such regions.
+/// people). Planets nobody owns are [`mark_held`]'s.
 fn migration_mark(
     crowd: &crate::migration::Crowding,
     on: bool,

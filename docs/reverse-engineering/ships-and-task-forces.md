@@ -226,8 +226,10 @@ A region is picked (`0x6ad900`) among those not owned by another empire
 and not holding another race, whose population for the race is below its
 limit (region slot 15, `0x6bc420`). Among them the empire's scan of the
 planet rates each region (planet slot `0x584`, then `vf4c`, `vf4`); the
-best wins, the first on ties or without a rating. Scans are not ported,
-so the port takes the first region (every region's limit is at least 1).
+best wins, the first on ties or without a rating. The rating is the
+region's ecosystem (region slot 9, `0x6c1dc0`, field `+0x30`), so pods
+land in the richest free region. Ported in pass 180; before, the port
+took the first.
 A population under 0.0008 is cleared (`0x6be030`).
 
 Afterwards, if only ships without pods were there to note and no pod ship

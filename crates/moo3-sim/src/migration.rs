@@ -926,14 +926,18 @@ pub(crate) fn crowding(
 /// Planet slot 144 (`0x693a30`) for a planet the asker owns: it may be
 /// made a migration target while it is under three quarters full on
 /// average. The planets screen's Set Migration asks this before it
-/// turns a mark on or off. A computer player's systems ask it too,
-/// it seems only about planets nobody owns where the empire has a region
-/// (`tAISystem` slot 18, `0x65ca10`, over the system's list `+0x70`).
-///
-/// (For a planet nobody owns the original passes an empire that holds a
-/// region there; the port has no such regions.)
+/// turns a mark on or off. For a planet nobody owns see
+/// [`holds_region`].
 pub fn may_target(c: &Crowding) -> bool {
     c.fill < target_line()
+}
+
+/// Planet slot 144 for a planet nobody owns: an empire that holds a
+/// region there may make it a migration target. A computer player's
+/// systems make every such planet one (`tAISystem` slot 18, `0x65ca10`,
+/// over the system's list `+0x70` of those regions).
+pub fn holds_region(planet: &Planet, empire: EmpireId) -> bool {
+    planet.owner.is_none() && planet.body.regions.iter().any(|r| r.holder == Some(empire))
 }
 
 /// The turn's ownership check (`0x69c8b0`): an owned planet over three

@@ -1374,13 +1374,17 @@ impl GameState {
     /// Whether `empire` may make the planet at `orbit` of `star` a
     /// migration target (planet slot 144, `0x693a30`), as the original's
     /// Set Migration button asks before it orders anything: its own
-    /// planet, under three quarters full ([`crate::migration::may_target`]).
+    /// planet, under three quarters full ([`crate::migration::may_target`]),
+    /// or a planet nobody owns where it holds a region.
     pub fn may_target(&self, star: moo3_core::StarId, orbit: u8, empire: EmpireId) -> bool {
         let system = self.galaxy.systems.get(star.0 as usize);
         let planet = system
             .and_then(Option::as_ref)
-            .and_then(|s| s.planets.iter().find(|p| p.orbit == orbit))
-            .filter(|p| p.owner == Some(empire));
+            .and_then(|s| s.planets.iter().find(|p| p.orbit == orbit));
+        if planet.is_some_and(|p| crate::migration::holds_region(p, empire)) {
+            return true;
+        }
+        let planet = planet.filter(|p| p.owner == Some(empire));
         let (Some(rules), Some(p), Some(e)) = (&self.races, planet, self.empire(empire)) else {
             return false;
         };

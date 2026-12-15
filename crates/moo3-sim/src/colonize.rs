@@ -38,18 +38,26 @@ pub(crate) fn min_population() -> Fixed {
     Fixed::parse_decimal("0.0008").unwrap_or(Fixed::ZERO)
 }
 
-/// The region a pod settles (`0x6ad900`): the first region that holds
-/// no other people (natives, say) and whose population is below the
-/// race's limit there. The original prefers the region the empire's scan
-/// of the planet rates highest; scans are not ported, and with none the
-/// first such region wins. A region's limit is never below 1, so on an
-/// unsettled planet that is the first region without natives.
-fn pick_region(planet: &Planet, own: Option<People>) -> Option<usize> {
-    planet
-        .body
-        .regions
-        .iter()
-        .position(|r| r.others().filter(|_| r.people != own).is_none())
+/// The region a pod settles (`0x6ad900`): of the regions that are free
+/// for the empire ([`crate::settling::free`]), the one with the richest
+/// ecosystem (region slot 9, `+0x30`, as its scan of the planet shows
+/// it), or the first of several. An empire that has not scanned the
+/// planet takes the first free region. The original also leaves out a
+/// region that is full; no region of an unowned planet can be, as a limit
+/// is never below 1 and an empire with that many people owns the planet.
+fn pick_region(planet: &Planet, owner: (EmpireId, Option<People>)) -> Option<usize> {
+    let seen = crate::fog::scan(planet, owner.0) >= crate::fog::Scan::Surface;
+    let mut best: Option<(usize, i8)> = None;
+    for (i, r) in planet.body.regions.iter().enumerate() {
+        if !crate::settling::free(r, owner.0, owner.1) {
+            continue;
+        }
+        let worth = if seen { r.ecosystem } else { 0 };
+        if best.map_or(true, |(_, b)| b < worth) {
+            best = Some((i, worth));
+        }
+    }
+    best.map(|(i, _)| i)
 }
 
 /// Land `population` of `owner`'s people in a region and give it the
@@ -103,7 +111,7 @@ fn land(
                 colony,
             };
         }
-        let Some(region) = pick_region(planet, owner.1) else {
+        let Some(region) = pick_region(planet, owner) else {
             return Landing::Failed {
                 no_region: true,
                 colony,
@@ -119,7 +127,7 @@ fn land(
                 colony,
             };
         }
-        let Some(region) = pick_region(planet, owner.1) else {
+        let Some(region) = pick_region(planet, owner) else {
             return Landing::Failed {
                 no_region: true,
                 colony,
@@ -341,4 +349,44 @@ pub fn planet_exists(systems: &[Option<StarSystem>], star: StarId, orbit: u8) ->
         .get(star.0 as usize)
         .and_then(|s| s.as_ref())
         .is_some_and(|s| s.planets.iter().any(|p| p.orbit == orbit))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::planet_buildings::tests::{planet, region};
+
+    #[test]
+    fn pods_land_in_the_richest_free_region() {
+        let me = EmpireId(1);
+        let mine = Some(People {
+            species: 2,
+            race: 4,
+        });
+        let natives = Some(People {
+            species: 9,
+            race: 0,
+        });
+        let at = |ecosystem| crate::system::Region {
+            ecosystem,
+            ..region([None; 3], 0)
+        };
+        let mut p = planet(vec![at(-1), at(1), at(1), at(2)]);
+        p.owner = None;
+        // Natives hold the best; the first of the next two is taken.
+        p.body.regions[3].people = natives;
+        p.body.regions[3].population = Fixed::ONE;
+        // Unseen, the first free region does.
+        p.scans = Vec::new();
+        assert_eq!(pick_region(&p, (me, mine)), Some(0));
+        p.scans = vec![crate::fog::Scan::None, crate::fog::Scan::Surface];
+        assert_eq!(pick_region(&p, (me, mine)), Some(1));
+        // Another empire's region is not free, whoever lives there.
+        p.body.regions[1].holder = Some(EmpireId(2));
+        assert_eq!(pick_region(&p, (me, mine)), Some(2));
+        for r in &mut p.body.regions {
+            r.holder = Some(EmpireId(2));
+        }
+        assert_eq!(pick_region(&p, (me, mine)), None);
+    }
 }
