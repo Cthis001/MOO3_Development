@@ -8165,3 +8165,232 @@ fn a_task_force_that_gets_away_turns_back() {
     moo3_sim::battle::turn_back(&mut s, strong);
     assert_eq!(told(&s.reports, ids[2]), 1);
 }
+
+/// Made-up migration tables that move nobody until a test fills in the
+/// rows it is about.
+fn still_tables() -> moo3_data::rules::MigrationTables {
+    use moo3_core::Fixed;
+    let f = |t: &str| Fixed::parse_decimal(t).unwrap();
+    moo3_data::rules::MigrationTables {
+        stay: [100; moo3_data::rules::migration::SPECIES],
+        room: [[0; 3]; 8],
+        moving: [(Fixed::from_int(100), f("0.25")); 7],
+        pull: [[1, 1]; 11],
+        misc: [
+            [Fixed::ZERO; 2],
+            [Fixed::ZERO; 2],
+            [Fixed::ZERO; 2],
+            [f("0.01"), f("0.75")],
+            [Fixed::from_int(100), Fixed::ONE],
+        ],
+        push: [0; 5],
+        planet_pull: [0; 12],
+        region_pull: [0; 13],
+    }
+}
+
+fn set_migration(s: &mut moo3_sim::GameState, tables: moo3_data::rules::MigrationTables) {
+    std::sync::Arc::make_mut(s.races.as_mut().unwrap()).migration = Some(tables);
+}
+
+/// A quarter of every crowded region's people move to the planet their
+/// empire made a migration target: it becomes the empire's colony, and
+/// the empire is told how many came.
+#[test]
+fn migrants_settle_the_target_planet() {
+    use moo3_core::Fixed;
+    use moo3_sim::reports::{kind, Value};
+    let (mut s, me, home, orbit, _) = settlers_at_home();
+    assert_ne!(me.0, 0);
+    let mut t = still_tables();
+    // Every region with people pushes harder than any roll; only a
+    // target pulls, and on it every region but another people's.
+    t.push[1] = 200;
+    t.planet_pull[8] = 500;
+    t.region_pull = [-999, 0, -999, -999, -999, 0, 0, 100, 100, 0, 0, 0, 0];
+    planet_at(&mut s, home, orbit).migration_targets = 1 << me.0;
+    // The same turn with nobody moving: what growth alone leaves.
+    let mut quiet = s.clone();
+    set_migration(&mut quiet, still_tables());
+    quiet.advance(&[]);
+    set_migration(&mut s, t);
+    let turn = s.advance(&[]);
+    let system = |s: &moo3_sim::GameState| s.galaxy.systems[home.0 as usize].clone().unwrap();
+    let (mine, theirs) = (system(&s), system(&quiet));
+    let quarter = Fixed::from_ratio(1, 4).unwrap();
+    let mut moved = Fixed::ZERO;
+    for (p, q) in mine.planets.iter().zip(&theirs.planets) {
+        if p.orbit == orbit {
+            continue;
+        }
+        for (r, was) in p.body.regions.iter().zip(&q.body.regions) {
+            let lot = if q.owner == Some(me) {
+                was.population * quarter
+            } else {
+                Fixed::ZERO
+            };
+            assert_eq!(r.population, was.population - lot);
+            moved += lot;
+        }
+    }
+    assert!(moved > Fixed::ZERO);
+    let target = mine.planets.iter().find(|p| p.orbit == orbit).unwrap();
+    assert_eq!(target.owner, Some(me));
+    let came = target
+        .body
+        .regions
+        .iter()
+        .fold(Fixed::ZERO, |a, r| a + r.population);
+    assert_eq!(came, moved);
+    // They are the empire's own people.
+    assert!(target.body.regions.iter().all(|r| r.others().is_none()));
+    let told = |k: &str| {
+        turn.reports
+            .iter()
+            .find(|r| r.kind == k && r.empire == me)
+            .unwrap_or_else(|| panic!("no {k}"))
+            .clone()
+    };
+    let report = told(kind::TARGETED_MIGRATION);
+    assert_eq!(report.value1, Some(Value::Planet { star: home, orbit }));
+    let thousandths = (came * Fixed::from_int(1000)).round();
+    assert_eq!(report.value2, Some(Value::Number(thousandths)));
+    assert_eq!(
+        told(kind::NEW_COLONY).value1,
+        Some(Value::Planet { star: home, orbit })
+    );
+    // The other empire has no target, so its people stayed.
+    let other = s.empires[0].home.unwrap();
+    assert_eq!(
+        s.galaxy.systems[other.0 as usize],
+        quiet.galaxy.systems[other.0 as usize]
+    );
+}
+
+/// A new colony's growth settles the planet's empty regions, one lot a
+/// turn, and no people are made or lost on the way.
+#[test]
+fn growth_spills_into_empty_regions() {
+    use moo3_core::Fixed;
+    use moo3_sim::{Command, CommandBuffer, Issuer};
+    let (mut s, me, home, orbit, tf) = settlers_at_home();
+    let mut t = still_tables();
+    // Nobody stays, and every region with room draws them.
+    t.stay = [0; moo3_data::rules::migration::SPECIES];
+    t.room = [[3, 2, 1]; 8];
+    let mut quiet = s.clone();
+    set_migration(&mut quiet, still_tables());
+    set_migration(&mut s, t);
+    let mut b = CommandBuffer::new(Issuer::Empire(me), 0);
+    b.push(Command::Colonize {
+        task_force: tf,
+        star: home,
+        orbit,
+    });
+    quiet.advance(std::slice::from_ref(&b));
+    s.advance(&[b]);
+    let total = |s: &mut moo3_sim::GameState| {
+        let p = planet_at(s, home, orbit);
+        assert_eq!(p.owner, Some(me));
+        let regions = &p.body.regions;
+        (
+            regions.iter().fold(Fixed::ZERO, |a, r| a + r.population),
+            regions
+                .iter()
+                .filter(|r| r.population > Fixed::ZERO)
+                .count(),
+        )
+    };
+    // The colony grows on the turn it lands.
+    let (landed, one) = total(&mut quiet);
+    assert_eq!(one, 1);
+    assert!(landed > Fixed::from_int(2), "{landed}");
+    let (people, _) = total(&mut s);
+    assert_eq!(people, landed);
+    let mut settled = 0;
+    for _ in 0..6 {
+        s.advance(&[]);
+        settled = total(&mut s).1;
+    }
+    assert!(settled > 1, "{settled}");
+    assert!(planet_at(&mut s, home, orbit)
+        .body
+        .regions
+        .iter()
+        .all(|r| r.others().is_none()));
+}
+
+/// How far migrants reach: along lanes their empire knows, to stars it
+/// has explored where no one else is.
+#[test]
+fn migrants_reach_explored_stars_along_known_lanes() {
+    use moo3_core::StarId;
+    use moo3_sim::migration::jumps;
+    let (mut s, me, home, _, _) = settlers_at_home();
+    let reach = |s: &moo3_sim::GameState, from, who| {
+        jumps(
+            &s.galaxy.lanes,
+            &s.fog,
+            &s.fleets,
+            &s.galaxy.systems,
+            from,
+            who,
+        )
+    };
+    let near: Vec<StarId> = s
+        .galaxy
+        .lanes
+        .iter()
+        .filter_map(|l| {
+            if l.from == home {
+                Some(l.to)
+            } else if l.to == home {
+                Some(l.from)
+            } else {
+                None
+            }
+        })
+        .filter(|n| n.0 != 0)
+        .collect();
+    let next = *near
+        .iter()
+        .find(|n| {
+            s.galaxy.systems[n.0 as usize]
+                .iter()
+                .flat_map(|sys| &sys.planets)
+                .all(|p| p.owner.is_none())
+                && !s.fleets.task_forces.iter().any(|t| t.star == **n)
+        })
+        .unwrap();
+    let before = reach(&s, home, me);
+    assert_eq!(before[home.0 as usize], Some(0));
+    // Not explored yet: out of reach.
+    assert!(!s.fog.is_explored(me, next));
+    assert_eq!(before[next.0 as usize], None);
+    s.fog.explore(&mut s.galaxy, me, next);
+    let after = reach(&s, home, me);
+    assert_eq!(after[next.0 as usize], Some(1));
+    // Star 0 is never reached.
+    assert_eq!(after[0], None);
+    // Another empire's task force there closes the way.
+    let mut blocked = s.clone();
+    let other = blocked.empires[0].id;
+    let tf = blocked
+        .fleets
+        .task_forces
+        .iter_mut()
+        .find(|t| t.owner == other)
+        .unwrap();
+    tf.star = next;
+    tf.travel = None;
+    assert_eq!(reach(&blocked, home, me)[next.0 as usize], None);
+    // The empire in slot 0 reaches only the star it starts from.
+    assert_eq!(other.0, 0);
+    let start = s.empires[0].home.unwrap();
+    for n in 0..s.galaxy.systems.len() {
+        s.fog.explore(&mut s.galaxy, other, StarId(n as u32));
+    }
+    let first = reach(&s, start, other);
+    assert_eq!(first.iter().flatten().count(), 1);
+    assert_eq!(first[start.0 as usize], Some(0));
+}

@@ -163,9 +163,11 @@ The order of calls, one level down:
    minus upkeep, plus a named modifier, clamped to a minimum; then research
    and several sub-totals; then another sub-step on the empire's AI
    object.
-8. Two more galaxy-wide passes (`0x403a10`, `0x403a50`) around the
-   **statistics/power-graph** snapshot (`0x6b6260`, three history arrays of
-   22, 14 and 10 entries).
+8. Two more galaxy-wide passes (`0x403a10`, `0x403a50`) around
+   `0x6b6260`. This step was first read as a statistics snapshot. It is
+   not: `0x403a10` is every star's turn (each planet's specials, growth
+   and ownership check, then the growth spill, then exploring), and
+   `0x6b6260` is **migration** (see [`migration.md`](migration.md)).
 9. **Diplomacy upkeep** (`0x5be770`): pending treaty messages delivered;
    every empire above an eighth of the galaxy's total in some measure gets a
    modifier tagged `OrbtLimt`, probably the Orion Senate's check on

@@ -172,6 +172,9 @@ pub struct Planet {
     pub labourers: Vec<crate::labour::Labourer>,
     /// The planet's own specials (planet `+0x12c`), besides its regions'.
     pub specials: Vec<crate::specials::Special>,
+    /// The empires that made the planet a migration target (planet
+    /// `+0x160`), one bit per empire slot. See [`crate::migration`].
+    pub migration_targets: u32,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -498,6 +501,7 @@ impl StarSystem {
             roll_regions(sheet, rng, &mut body);
             let moons = moons(sheet, rng, &body, t_eq, age_row);
             system.planets.push(Planet {
+                migration_targets: 0,
                 orbit,
                 variant,
                 body,
@@ -611,6 +615,11 @@ impl StableHash for Planet {
         crate::planet_buildings::hash(h, &self.buildings);
         crate::labour::hash(h, &self.labourers);
         h.value(&self.specials);
+        // Hashed only when set, so games with no target hash as before.
+        if self.migration_targets != 0 {
+            h.u8(0x71);
+            h.u32(self.migration_targets);
+        }
     }
 }
 
@@ -764,6 +773,7 @@ impl Planet {
             vec![one; m.count.clamp(0, MOON_SLOTS) as usize]
         });
         Planet {
+            migration_targets: 0,
             orbit,
             variant,
             body,

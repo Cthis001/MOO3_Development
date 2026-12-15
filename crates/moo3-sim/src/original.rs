@@ -213,6 +213,7 @@ fn planet(p: &gam::Planet) -> Planet {
         labourers: Vec::new(),
         buildings: Vec::new(),
         specials: p.specials.iter().filter_map(special).collect(),
+        migration_targets: p.field_160,
     }
 }
 

@@ -167,6 +167,12 @@ planet's specials) are dropped. They are not part of the state hash.
   (`0x6d4bf0`), where a task force explores the system for its owner;
   a planet that changes hands explores without it.
 
+* **Migration** (empire slot 223, `0x67cab0`, at the end of the ageing
+  step): for each of its migration targets whose colony took immigrants
+  this turn, the empire hears `TargetedMigration` with the planet and
+  the people who came in thousandths, rounded. The original runs this
+  for the player at the machine only; the port tells every empire with
+  the planet as a target ([migration.md](migration.md)).
 * **Bombardment** (planet slot 317, `0x6a5970`): before any damage,
   whatever the strength, the planet's owner hears `TheyBombarded` and the
   bombarding empire `WeBombarded`, each with the other empire and the

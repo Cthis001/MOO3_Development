@@ -23,7 +23,7 @@ use crate::population::{
     climate_class, ecosystem_mult, growth, moon_share, planet_share, region_limit, CapModifiers,
     GrowthModifiers, Lifestyle,
 };
-use crate::system::{Body, HomeworldSpecies, Planet, StarSystem};
+use crate::system::{Body, HomeworldSpecies, Planet, Region, StarSystem};
 
 /// The rules for races and their planets that the simulation reads during
 /// a game.
@@ -37,6 +37,9 @@ pub struct RaceRules {
     pub habitability: Vec<SpeciesHabitability>,
     pub homeworlds: Homeworlds,
     pub population: PopulationTables,
+    /// People moving between regions and planets (`Population.txt`),
+    /// when the rules have it.
+    pub migration: Option<moo3_data::rules::MigrationTables>,
     /// 0 (easiest) to 4; picks the block of homeworld templates.
     pub difficulty: usize,
     /// Smallest planet a homeworld replaces (`HomeworldSelection`).
@@ -107,6 +110,7 @@ impl RaceRules {
             habitability: rules.habitability.clone(),
             homeworlds: rules.homeworlds.clone(),
             population: rules.population.clone(),
+            migration: rules.migration.clone(),
             difficulty: difficulty.min(4),
             min_homeworld_size: rules.start.min_homeworld_size.clamp(0, 12) as u8,
             dea: rules.dea.clone(),
@@ -426,6 +430,22 @@ impl RaceInfo<'_> {
         planet: &Planet,
         mods: &Modifiers,
     ) -> Vec<Fixed> {
+        self.region_limits_as(tables, planet, mods, planet.owner.is_some())
+    }
+
+    /// [`RaceInfo::region_limits`] with the regions' lists as they were
+    /// built for a planet that was `owned` or not. The lists are built
+    /// before the turn's colony ships land, so on the turn a planet is
+    /// settled its regions still have an unowned planet's lists: no
+    /// ecosystem scaling, and its specials twice
+    /// ([`crate::specials::copies`]).
+    pub fn region_limits_as(
+        &self,
+        tables: &PopulationTables,
+        planet: &Planet,
+        mods: &Modifiers,
+        owned: bool,
+    ) -> Vec<Fixed> {
         let max_pop = Tag::new("MaxPop");
         let base = CapModifiers {
             max_pop: mods.add(max_pop),
@@ -433,7 +453,7 @@ impl RaceInfo<'_> {
             min_max_pop: mods.add(Tag::new("MnMaxPop")),
             class_shift: crate::terraform::level(mods),
         };
-        let copies = crate::specials::copies(planet);
+        let copies = if owned { 1 } else { 2 };
         let moons = planet.moons.iter().fold(Fixed::ZERO, |a, m| {
             a + moon_share(
                 tables,
@@ -455,7 +475,7 @@ impl RaceInfo<'_> {
                     caps.max_pop += own.add(max_pop);
                     caps.max_pop_mult = caps.max_pop_mult * own.mul(max_pop);
                 }
-                if planet.owner.is_some() {
+                if owned {
                     caps.max_pop_mult = caps.max_pop_mult * ecosystem_mult(tables, r.ecosystem);
                 }
                 planet_share(
@@ -611,9 +631,9 @@ fn add_home_buildings(
 /// What one people's growth on a planet reads besides the region
 /// (`0x6bccc0`): each region's limit and the climate class for them, how
 /// well they are fed, and the modifiers.
-struct GrowthTerms {
-    limits: Vec<Fixed>,
-    class: u8,
+pub(crate) struct GrowthTerms {
+    pub(crate) limits: Vec<Fixed>,
+    pub(crate) class: u8,
     food: Fixed,
     /// `mPopGrow` when fed, `StrvRate` when starving.
     tag: Tag,
@@ -626,6 +646,7 @@ impl GrowthTerms {
         planet: &Planet,
         info: &RaceInfo<'_>,
         mods: &Modifiers,
+        owned: bool,
     ) -> Self {
         let food = crate::economy::food_share(
             &planet.economy,
@@ -639,7 +660,7 @@ impl GrowthTerms {
             "mPopGrow"
         });
         Self {
-            limits: info.region_limits(tables, planet, mods),
+            limits: info.region_limits_as(tables, planet, mods, owned),
             class: climate_class(tables, &planet.body, info.habitability),
             food,
             tag,
@@ -648,6 +669,12 @@ impl GrowthTerms {
                 add: mods.add(tag),
             },
         }
+    }
+
+    /// Whether these people are starving here: growth then sets the
+    /// region's flag (`+0x88`).
+    pub(crate) fn starving(&self) -> bool {
+        self.tag == Tag::new("StrvRate")
     }
 
     /// The modifiers for one region: the planet's with the region's own
@@ -660,6 +687,123 @@ impl GrowthTerms {
             m.add += own.add(self.tag);
         }
         m
+    }
+}
+
+/// The modifier lists a planet's regions answer from, as the turn built
+/// them (`0x4ac140`, at the start of ageing).
+pub(crate) struct PlanetLists {
+    /// What every people here reads after its own race's modifiers: the
+    /// asking empire's picks and technologies, then the planet's own
+    /// list.
+    chain: Modifiers,
+    /// How many times the planet's specials are on its lists
+    /// ([`crate::specials::copies`]).
+    pub(crate) copies: usize,
+    /// Whether the lists were built for an owned planet.
+    owned: bool,
+}
+
+impl PlanetLists {
+    /// The lists of `planet` as `asker` reads them: its owner, or the
+    /// empire asking about a planet nobody owns. `fresh` marks a planet
+    /// settled since the lists were built: its lists are still an
+    /// unowned planet's, with the specials twice and no ecosystem
+    /// scaling, though the new owner's own lists already count.
+    pub(crate) fn new(
+        rules: &RaceRules,
+        planet: &Planet,
+        asker: Option<(&RaceInfo<'_>, &[Entry])>,
+        fresh: bool,
+    ) -> Self {
+        let owned = planet.owner.is_some() && !fresh;
+        let copies = if owned { 1 } else { 2 };
+        let mut chain: Vec<Entry> = Vec::new();
+        if let Some((info, effects)) = asker {
+            chain.extend(info.race.picks.iter().filter_map(Entry::from_data));
+            chain.extend_from_slice(effects);
+        }
+        chain.extend_from_slice(&planet.event_effects);
+        for _ in 0..copies {
+            chain.extend(crate::specials::planet_effects(planet));
+        }
+        for &id in &planet.buildings {
+            chain.extend_from_slice(crate::planet_buildings::values(&rules.research, id));
+        }
+        Self {
+            chain: Modifiers(chain),
+            copies,
+            owned,
+        }
+    }
+
+    /// The planet's chain: its own list and its reader's.
+    pub(crate) fn chain(&self) -> &Modifiers {
+        &self.chain
+    }
+
+    /// The product of a tag's multipliers on a region's whole chain
+    /// (region slot 41, `0x6c0160`): its people's own race row, the
+    /// region's own list and the planet's chain.
+    pub(crate) fn region_mul(&self, info: &RaceInfo<'_>, region: &Region, tag: Tag) -> Fixed {
+        let race = Modifiers(
+            info.race
+                .modifiers
+                .iter()
+                .filter_map(Entry::from_data)
+                .collect(),
+        );
+        let own = Modifiers(crate::specials::region_effects(region));
+        (0..self.copies).fold(race.mul(tag) * self.chain.mul(tag), |a, _| a * own.mul(tag))
+    }
+
+    /// What `info`'s people read here.
+    pub(crate) fn terms(
+        &self,
+        tables: &PopulationTables,
+        planet: &Planet,
+        info: &RaceInfo<'_>,
+    ) -> GrowthTerms {
+        let mut mods = Modifiers(
+            info.race
+                .modifiers
+                .iter()
+                .filter_map(Entry::from_data)
+                .collect(),
+        );
+        mods.0.extend_from_slice(&self.chain.0);
+        GrowthTerms::new(tables, planet, info, &mods, self.owned)
+    }
+
+    /// What each region holds when asked for no species, as an empty
+    /// region is ([`crate::population::empty_limit`]), with the same
+    /// lists as [`RaceInfo::region_limits_as`].
+    pub(crate) fn empty_limits(&self, tables: &PopulationTables, planet: &Planet) -> Vec<Fixed> {
+        let mods = &self.chain;
+        let max_pop = Tag::new("MaxPop");
+        let base = CapModifiers {
+            max_pop: mods.add(max_pop),
+            max_pop_mult: mods.mul(max_pop),
+            min_max_pop: mods.add(Tag::new("MnMaxPop")),
+            class_shift: crate::terraform::level(mods),
+        };
+        planet
+            .body
+            .regions
+            .iter()
+            .map(|r| {
+                let own = Modifiers(crate::specials::region_effects(r));
+                let mut caps = base;
+                for _ in 0..self.copies {
+                    caps.max_pop += own.add(max_pop);
+                    caps.max_pop_mult = caps.max_pop_mult * own.mul(max_pop);
+                }
+                if self.owned {
+                    caps.max_pop_mult = caps.max_pop_mult * ecosystem_mult(tables, r.ecosystem);
+                }
+                crate::population::empty_limit(tables, &planet.body, &planet.moons, caps)
+            })
+            .collect()
     }
 }
 
@@ -676,20 +820,27 @@ impl GrowthTerms {
 /// list, the people's own race's (region slot 41, `0x6c0160`) and the
 /// planet's chain: the planet's list and its owner's. On a planet nobody
 /// owns no economy runs, so its people count as fed, and its specials
-/// count twice ([`crate::specials::copies`]).
+/// count twice ([`crate::specials::copies`]). So do those of a planet
+/// settled this turn (`fresh`, by star and orbit): the colony ships land
+/// before growth, after the turn's lists were built
+/// ([`PlanetLists::new`]).
 ///
 /// Returns each region's change, planet by planet in the systems' order,
-/// for [`apply_growth`]: the economy that follows still works with the
-/// population from before (the saves' cement is exactly `CementPerPop`
-/// times the previous turn's regions).
+/// for [`apply_growth`].
 pub(crate) fn grow(
     rules: &RaceRules,
     systems: &[Option<StarSystem>],
     empires: &[(u8, &[Entry])],
+    fresh: &[(moo3_core::StarId, u8)],
 ) -> Vec<Vec<Fixed>> {
     let tables = &rules.population;
     let mut out = Vec::new();
-    for planet in systems.iter().flatten().flat_map(|s| &s.planets) {
+    let planets = systems.iter().enumerate().flat_map(|(i, s)| {
+        s.iter()
+            .flat_map(|s| &s.planets)
+            .map(move |p| (moo3_core::StarId(i as u32), p))
+    });
+    for (star, planet) in planets {
         out.push(Vec::new());
         let owner = planet
             .owner
@@ -698,32 +849,14 @@ pub(crate) fn grow(
         if owner.is_none() && planet.body.regions.iter().all(|r| r.others().is_none()) {
             continue;
         }
-        let copies = crate::specials::copies(planet);
-        // What every people here reads after its own race's modifiers:
-        // the owner's picks and technologies, then the planet's own list.
-        let mut chain: Vec<Entry> = Vec::new();
-        if let Some((info, effects)) = &owner {
-            chain.extend(info.race.picks.iter().filter_map(Entry::from_data));
-            chain.extend_from_slice(effects);
-        }
-        chain.extend_from_slice(&planet.event_effects);
-        for _ in 0..copies {
-            chain.extend(crate::specials::planet_effects(planet));
-        }
-        for &id in &planet.buildings {
-            chain.extend_from_slice(crate::planet_buildings::values(&rules.research, id));
-        }
-        let terms = |info: &RaceInfo<'_>| {
-            let mut mods = Modifiers(
-                info.race
-                    .modifiers
-                    .iter()
-                    .filter_map(Entry::from_data)
-                    .collect(),
-            );
-            mods.0.extend_from_slice(&chain);
-            GrowthTerms::new(tables, planet, info, &mods)
-        };
+        let lists = PlanetLists::new(
+            rules,
+            planet,
+            owner.as_ref().map(|(i, fx)| (i, *fx)),
+            fresh.contains(&(star, planet.orbit)),
+        );
+        let copies = lists.copies;
+        let terms = |info: &RaceInfo<'_>| lists.terms(tables, planet, info);
         let own = owner.as_ref().map(|(info, _)| terms(info));
         let mut others: Vec<(crate::system::People, Option<GrowthTerms>)> = Vec::new();
         let mut deltas = Vec::new();
@@ -761,8 +894,8 @@ pub(crate) fn grow(
     out
 }
 
-/// Adds [`grow`]'s changes to the regions, after the turn's economy. A
-/// region left with no one forgets whose people they were.
+/// Adds [`grow`]'s changes to the regions. A region left with no one
+/// forgets whose people they were.
 pub(crate) fn apply_growth(systems: &mut [Option<StarSystem>], deltas: &[Vec<Fixed>]) {
     let planets = systems.iter_mut().flatten().flat_map(|s| &mut s.planets);
     for (planet, deltas) in planets.zip(deltas) {
@@ -1523,6 +1656,7 @@ mod tests {
         };
         let [a, b] = areas;
         Planet {
+            migration_targets: 0,
             orbit: 3,
             variant: 0,
             body: Body {

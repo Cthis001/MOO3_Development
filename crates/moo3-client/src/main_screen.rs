@@ -2737,6 +2737,7 @@ mod tests {
             ..Default::default()
         };
         moo3_sim::system::Planet {
+            migration_targets: 0,
             orbit,
             variant: 0,
             body: moo3_sim::system::Body {
