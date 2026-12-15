@@ -40,7 +40,9 @@ are virtual addresses in the GOG `moo3.exe` (image base `0x400000`).
 Division truncates toward zero, as C does. The rewrite should match that, or
 results drift from the original over many turns. Rust's `i64` division also
 truncates toward zero, so a thin `Fixed(i64)` newtype with the same rules is
-enough.
+enough. A product is the two raw values multiplied, then divided by 65536
+with the same divide (`0x6f42a0`), so it truncates toward zero too; the
+port rounded negative products down until pass 176.
 
 ## Ship component damage
 

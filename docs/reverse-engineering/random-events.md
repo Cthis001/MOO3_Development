@@ -79,6 +79,18 @@ The other classes (sector, system, building, ship, ground unit,
 technology and leader effects) are never used by the shipped table and
 are not ported.
 
+### From a save (pass 176)
+
+`EVENTSSV` holds the setting as its turns per event, then each event: the
+turns left (`+0x04`), the table row (`+0x08`), the empire's slot (`+0x0c`),
+its effects, and the first-turn flag (`+0x1c`). A planet effect's target
+keeps the star in its lowest byte and the orbit in the top half of the
+next; its high half is left over from memory. An effect that does not have
+its row's name came from a planet special, which names its own and leaves
+the row at 0. Ported as `original::events`; events under way in one
+autosave are there a turn later with a turn less, in the port as in the
+original.
+
 ### Ported later
 
 The reports are raised since the situation reports' first part

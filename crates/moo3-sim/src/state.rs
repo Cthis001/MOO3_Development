@@ -222,8 +222,8 @@ impl GameState {
     /// (`ORNSENSV`, each slot's seat) and which empires have met (a
     /// pair in `FRGNRLSV`; the treaties and attitudes are not read yet).
     /// The seed is made from the save's three random seeds. What the
-    /// port keeps and the save does not (leaders, spies, events, ground
-    /// forces, colonies' own figures) starts as in a new game.
+    /// port keeps and the save does not (leaders, spies, ground forces,
+    /// colonies' own figures) starts as in a new game.
     pub fn from_original(data: &[u8], file: &str, config: &GalaxyConfig) -> Result<Self, String> {
         let first_draw = moo3_core::rng::draws();
         let err = |e: moo3_data::DataError| e.to_string();
@@ -316,7 +316,19 @@ impl GameState {
             senate,
             spies: Default::default(),
             events: crate::events::Events {
-                setting: config.event_frequency,
+                active: crate::original::events(
+                    &small.events.events,
+                    &|s| e.of_slot(s),
+                    &races.events.rows,
+                ),
+                // The save keeps the setting as its turns per event.
+                setting: races
+                    .events
+                    .frequency
+                    .iter()
+                    .position(|&t| t == i64::from(small.events.field_global))
+                    .and_then(|i| u8::try_from(i).ok())
+                    .unwrap_or(config.event_frequency),
                 ..Default::default()
             },
             antarans: Default::default(),
@@ -331,6 +343,7 @@ impl GameState {
             calmed: Vec::new(),
             reports: Vec::new(),
         };
+        Self::apply_events(&state.events, &mut state.empires, &mut state.galaxy.systems);
         state.pay_discoveries();
         let parties = state.parties(&races);
         for r in &small.relations {
@@ -555,12 +568,17 @@ impl GameState {
             // The capital (empire `+0x84`) is the homeworld.
             for e in &mut empires {
                 let Some(home) = e.home else { continue };
-                e.capital = galaxy
+                let planet = galaxy
                     .systems
-                    .get(home.0 as usize)
-                    .and_then(Option::as_ref)
-                    .and_then(|s| s.planets.iter().find(|p| p.owner == Some(e.id)))
-                    .map(|p| p.orbit);
+                    .get_mut(home.0 as usize)
+                    .and_then(Option::as_mut)
+                    .and_then(|s| s.planets.iter_mut().find(|p| p.owner == Some(e.id)));
+                // It starts at the government's planet share of the taxes
+                // (empire slot 74 ends with planet slot 43, `0x6937e0`).
+                e.capital = planet.as_ref().map(|p| p.orbit);
+                if let Some(p) = planet {
+                    p.tax_rate = e.taxes.planet;
+                }
             }
         }
         // Then each planet's specials (`0x6c8240`, after the homeworlds
@@ -795,6 +813,7 @@ impl GameState {
             },
         };
         let mut conflicts = Vec::new();
+        let mut owners = self.owners();
         for phase in Phase::ALL {
             match phase {
                 Phase::ApplyOrders => self.apply_orders(orders, &mut report),
@@ -820,6 +839,8 @@ impl GameState {
                 Phase::Bombardment => crate::ground::bombard_planets(self),
                 Phase::EmpirePhases => self.spy_phases(),
             }
+            self.new_rates(&owners);
+            owners = self.owners();
             report.phases.push(phase);
         }
         self.deaths();
@@ -873,6 +894,29 @@ impl GameState {
                     self.fog
                         .found
                         .push((e, crate::specials::Found::Artifact(f.artifact)));
+                }
+            }
+        }
+    }
+
+    /// Who owns each planet, star by star.
+    fn owners(&self) -> Vec<Vec<Option<EmpireId>>> {
+        let systems = self.galaxy.systems.iter();
+        systems
+            .map(|s| s.iter().flat_map(|s| &s.planets).map(|p| p.owner).collect())
+            .collect()
+    }
+
+    /// A planet with a new owner since `before` starts at its planet share
+    /// of the taxes (empire slot 89, `+0xb0`), however it was taken:
+    /// settled, conquered or gone over (planet slot 138, `0x693c90`).
+    fn new_rates(&mut self, before: &[Vec<Option<EmpireId>>]) {
+        for (system, before) in self.galaxy.systems.iter_mut().zip(before) {
+            let planets = system.iter_mut().flat_map(|s| &mut s.planets);
+            for (p, _) in planets.zip(before).filter(|(p, was)| p.owner != **was) {
+                let owner = p.owner.and_then(|o| self.empires.get(o.0 as usize));
+                if let Some(e) = owner {
+                    p.tax_rate = e.taxes.planet;
                 }
             }
         }
@@ -1011,14 +1055,13 @@ impl GameState {
                 self.seed,
                 self.turn,
             );
-            // Then it ages its entourage.
+            // The events' effects (`0x6baf20`), then it ages its entourage.
             // The senate's laws were applied just before (`0x4ac140`).
+            Self::apply_events(&self.events, &mut self.empires, &mut self.galaxy.systems);
             for e in &mut self.empires {
                 crate::leaders::age(&mut e.entourage);
                 e.leader_effects = crate::leaders::modifiers(&rules.leaders, &e.entourage);
                 e.law_effects = self.senate.law_effects(&rules.senate, e.id);
-                // Then the events' (`0x6baf20`).
-                e.event_effects = crate::events::empire_effects(&self.events, e.id);
                 // Then the empire's own (slot 47).
                 e.government_effects = government_effects(rules, e);
                 // Then its main turn starts by counting the turns since
@@ -1033,12 +1076,6 @@ impl GameState {
                 } else {
                     0
                 };
-            }
-            for (star, system) in self.galaxy.systems.iter_mut().enumerate() {
-                for p in system.iter_mut().flat_map(|s| &mut s.planets) {
-                    let at = (moo3_core::StarId(star as u32), p.orbit);
-                    p.event_effects = crate::events::planet_effects(&self.events, at);
-                }
             }
             // Systems gained or lost since the last turn.
             for i in 0..self.empires.len() {
@@ -1499,6 +1536,23 @@ impl GameState {
             }
         }
         crate::events::snapshot(&mut self.events, &rules.power, &holdings);
+    }
+
+    /// What the events under way do to empires and planets (`0x6baf20`).
+    fn apply_events(
+        events: &crate::events::Events,
+        empires: &mut [Empire],
+        systems: &mut [Option<crate::system::StarSystem>],
+    ) {
+        for e in empires {
+            e.event_effects = crate::events::empire_effects(events, e.id);
+        }
+        for (star, system) in systems.iter_mut().enumerate() {
+            for p in system.iter_mut().flat_map(|s| &mut s.planets) {
+                let at = (moo3_core::StarId(star as u32), p.orbit);
+                p.event_effects = crate::events::planet_effects(events, at);
+            }
+        }
     }
 
     /// `0x6baba0`: the events under way take their turn, then new ones.

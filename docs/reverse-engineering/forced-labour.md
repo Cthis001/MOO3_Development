@@ -155,3 +155,5 @@ use type 1); it is shown only, as jobs use kind 0.
   recreation areas now have a capacity (`GovCap`, `MilCap`, `RecCap`),
   though only forced labour reads it.
 * Planets nobody owns let their labourers go.
+* Saves bring labourers in (pass 176): an area's, a colony's (kind 7) and
+  the empire's own, each with its kind, race and species.
