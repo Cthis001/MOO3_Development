@@ -355,6 +355,38 @@ Differences:
 * The draw uses the empire's AI stream.
 * A computer empire learns of planets through its scouts (below).
 
+## Settling an empire's own systems (pass 181)
+
+A **system colony ship** (a `Systship` design with colony pods, such as
+the shipped `SystemColony`) never leaves the system where it was built. It
+settles another planet there.
+
+- **Built** by a colony's local defence step: "Local defence" below, step 5.
+- **Sent** by `0x6272e0`, in the military's step before the colony task
+  forces (`0x626900`, when the empire may settle). For each star with an
+  open request, each of the empire's system colony ships there, from the
+  last, that is not sent yet draws one of that star's requests (`0x6248f0`
+  with the star). The worths are those of "Settling new planets", and the
+  same star is passed over while another empire has system ships there,
+  unless a treaty covers it (`0x5be280`, test `0x17`). A request that is
+  drawn is taken. With none left the star is done.
+- **The order** is `0x41` (system slots 126 and 128): the ship's slot, its
+  planet, and whether to set or clear it. The system keeps them in a map at
+  `+0x12c`.
+- **Landed** by `0x6dc090`, at the end of the system's own economy step
+  (slot 44). Nothing happens, and the orders stand, while another empire's
+  task force or system ships are there and no treaty covers them. Otherwise
+  each ship in the map lands as a task force's does (`0x4627c0`, or
+  `0x462bc0` with outpost pods), and then the map is emptied, whether they
+  landed or not.
+
+**In the port**: `Ship::settle`, `Command::SettleInSystem`,
+`colonize::land_system_ships` (after the task forces' landings), and the
+start of `ai::settle`. As for task forces, every other empire's ships count
+as in the way, because the treaty test is not ported. A person sends one
+with a click on a planet in the system panel, once no colony task force is
+idle there. Orders still in the map of an original save are not brought in.
+
 ## Scouting (the sector admirals, pass 65)
 
 Each sector has a `tAISectorAdmiral` (vtable `0x924000`; the military's
@@ -677,8 +709,8 @@ defence building and the deployment centre, both ordered with
 `BuildBuilding` into the military queue.
 
 The shipyard module is never needed in the port, because every colony
-takes the empire's largest hull as its limit. The system colony ship is
-left out until the port's settling can use system ships.
+takes the empire's largest hull as its limit. Pass 181 added the system
+colony ship (`Ctx::system_colony_ship`).
 
 Differences from the original:
 
@@ -1658,8 +1690,8 @@ for every empire when the game is made
   capital moves in the first eight turns. `ai::orders` asks it before
   `ai::settle` for computer empires, and `ai::advisers` runs
   `ai::settle` for a person with the policy on. `settle` stands for
-  both `0x6274c0` and `0x65b200`. `0x6272e0` (system colony ships) is
-  not ported.
+  both `0x6274c0` and `0x65b200`. `0x6272e0` (system colony ships)
+  goes with the first (pass 181).
 * A person's advisers' orders are applied when the turn opens, before
   the person's own. The original runs them with the person's orders,
   after the economy turn kept what the units cost. A colony ship put

@@ -379,14 +379,26 @@ fn settling(
         matches!(c, Command::Colonize { star: s, orbit: o, .. }
             if s.0 as usize == star && *o == orbit)
     });
-    sent || ordered
+    // Its system ships too, by their latest order.
+    let ships = state.fleets.ships.iter();
+    let local = ships
+        .filter(|s| s.owner == viewer && !s.gone && s.star.0 as usize == star)
+        .any(|s| {
+            let last = queued.iter().rev().find_map(|c| match c {
+                Command::SettleInSystem { ship, orbit } if *ship == s.id => Some(*orbit),
+                _ => None,
+            });
+            last.unwrap_or(s.settle) == Some(orbit)
+        });
+    sent || ordered || local
 }
 
 /// The order a click on line `row` of the system panel's list gives: for
 /// a planet `viewer` sees no owner on, settle it (order 73) with the first
 /// of its colony task forces idle at the star that is not already sent
-/// or ordered to settle somewhere. The landing itself is the sim's
-/// (`moo3_sim::colonize::land_colonies`).
+/// or ordered to settle somewhere, or else with a colony ship that stays
+/// in its system (order 65). The landing itself is the sim's
+/// (`moo3_sim::colonize`).
 pub fn settle_order(
     state: &GameState,
     star: usize,
@@ -422,12 +434,27 @@ pub fn settle_order(
             && t.travel.is_none()
             && t.colonize.is_none()
             && !busy(t.id)
-    })?;
-    Some(Command::Colonize {
-        task_force: tf.id,
-        star: moo3_core::StarId(star as u32),
-        orbit: p.orbit,
-    })
+    });
+    let star = moo3_core::StarId(star as u32);
+    if let Some(tf) = tf {
+        return Some(Command::Colonize {
+            task_force: tf.id,
+            star,
+            orbit: p.orbit,
+        });
+    }
+    let designs = &state.empire(viewer)?.designs;
+    moo3_sim::fleet::free_system_settlers(&state.fleets, viewer, designs, star)
+        .into_iter()
+        .find(|id| {
+            !queued
+                .iter()
+                .any(|c| matches!(c, Command::SettleInSystem { ship, .. } if ship == id))
+        })
+        .map(|ship| Command::SettleInSystem {
+            ship,
+            orbit: Some(p.orbit),
+        })
 }
 
 /// Whether the planet is `viewer`'s migration target, or will be by a
@@ -3209,6 +3236,30 @@ mod tests {
         }
         let content = system_content(&state, home, Some(me), &queued);
         assert_eq!(content.tables[0].rows[free[0]][1], "Settling");
+        // A colony ship that stays in its system goes when no task force
+        // is left.
+        if let Some(&other) = free.get(1) {
+            let mut s = state.clone();
+            let at = s.empires.iter().position(|e| e.id == me).unwrap();
+            let designs = &s.empires[at].designs;
+            let local = |d: &moo3_sim::fleet::Design| {
+                d.colony_pods > 0 && d.kind == moo3_sim::fleet::HullKind::System
+            };
+            let design = designs.iter().position(local).unwrap() as u16;
+            let id = moo3_core::ShipId(s.fleets.ships.len() as u32);
+            let mut ship = s.fleets.ships[0].clone();
+            ship.id = id;
+            ship.owner = me;
+            ship.design = design;
+            ship.star = moo3_core::StarId(home as u32);
+            ship.task_force = None;
+            s.fleets.ships.push(ship);
+            let local = settle_order(&s, home, other, me, &queued);
+            let orbit = Some(planets[other].orbit);
+            assert_eq!(local, Some(Command::SettleInSystem { ship: id, orbit }));
+            let both = [order.clone(), local.unwrap()];
+            assert_eq!(settle_order(&s, home, other, me, &both), None);
+        }
         // The game lands the colony at the end of the turn.
         let r = state.advance(&[moo3_sim::CommandBuffer {
             issuer: moo3_sim::Issuer::Empire(me),

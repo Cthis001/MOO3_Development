@@ -1269,6 +1269,14 @@ impl GameState {
                     &fleet.colonists,
                 );
                 self.reports.extend(landed);
+                let landed = crate::colonize::land_system_ships(
+                    &mut self.fleets,
+                    &mut self.galaxy.systems,
+                    &empires,
+                    rules,
+                    &fleet.colonists,
+                );
+                self.reports.extend(landed);
             }
             let mut rng = GameRng::stream(self.seed, &[self.turn_key(), streams::EVENTS, 1]);
             let reports = crate::specials::pay(
@@ -3095,6 +3103,7 @@ impl GameState {
                 | Command::ForgetRefits
                 | Command::BreakUpForce { .. }
                 | Command::DisbandTaskForce { .. }
+                | Command::SettleInSystem { .. }
                 | Command::FormColonyTaskForce { .. },
             ) => Err(Rejection::NotAllowed),
             (
@@ -4230,6 +4239,33 @@ impl GameState {
                 .ok_or_else(|| {
                     Rejection::Invalid(format!("ship {} cannot form a colony task force", ship.0))
                 })
+            }
+            (Issuer::Empire(id), Command::SettleInSystem { ship, orbit }) => {
+                let designs = self.empire(id).ok_or(Rejection::NoSuchIssuer)?;
+                let designs = designs.designs.clone();
+                let ships = &mut self.fleets.ships;
+                let s = ships
+                    .get_mut(ship.0 as usize)
+                    .filter(|s| s.owner == id && !s.gone)
+                    .filter(|s| {
+                        designs.get(usize::from(s.design)).is_some_and(|d| {
+                            d.kind == crate::fleet::HullKind::System
+                                && (d.colony_pods > 0 || d.outpost_pods > 0)
+                        })
+                    })
+                    .ok_or_else(|| {
+                        Rejection::Invalid(format!("ship {} cannot settle its system", ship.0))
+                    })?;
+                let system = self.galaxy.systems.get(s.star.0 as usize);
+                let there = |o: &u8| {
+                    let planets = system.iter().copied().flatten().flat_map(|s| &s.planets);
+                    planets.into_iter().any(|p| p.orbit == *o)
+                };
+                if orbit.as_ref().is_some_and(|o| !there(o)) {
+                    return Err(Rejection::Invalid("no such planet in its system".into()));
+                }
+                s.settle = *orbit;
+                Ok(())
             }
             (Issuer::Empire(id), Command::DisbandTaskForce { task_force }) => {
                 let tf = self

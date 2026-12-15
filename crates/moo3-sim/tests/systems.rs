@@ -1418,6 +1418,53 @@ fn real_ground_units_cost_upkeep() {
     );
 }
 
+/// Computer empires build colony ships that stay in their system and
+/// settle its planets with them (pass 181).
+#[test]
+fn real_computers_settle_their_own_systems() {
+    use moo3_sim::fleet::HullKind;
+    use moo3_sim::{Controller, EmpireSetup, FleetRules, GalaxyConfig, GameState, RaceRules};
+    let Some(install) = moo3_data::Install::from_env() else {
+        eprintln!("skipped: set MOO3_INSTALL_DIR to a Master of Orion 3 install to run");
+        return;
+    };
+    let install = install.unwrap();
+    let g = install.rules().unwrap().game_rules().unwrap();
+    let designs = install.ship_designs().unwrap();
+    let config = GalaxyConfig {
+        star_count: 40,
+        systems: Some(std::sync::Arc::new(g.stars.clone())),
+        races: Some(RaceRules::new(&g, 4)),
+        fleet: Some(std::sync::Arc::new(FleetRules::new(&g, &designs))),
+        ..GalaxyConfig::default()
+    };
+    let setups: Vec<_> = (0..4)
+        .map(|i| EmpireSetup {
+            name: format!("E{i}"),
+            controller: Controller::Ai,
+            start: Default::default(),
+            race: i,
+            banner: Default::default(),
+            picks: None,
+        })
+        .collect();
+    // The ships are ordered by rare rolls: play games until one settles.
+    let settled = (1..=6).any(|seed| {
+        let mut s = GameState::with_empires(seed, &config, &setups);
+        (0..60).any(|_| {
+            let r = s.advance(&[]);
+            assert!(r.rejected.is_empty(), "{:?}", r.rejected);
+            s.fleets.ships.iter().any(|x| {
+                let design = s
+                    .empire(x.owner)
+                    .and_then(|e| e.designs.get(usize::from(x.design)));
+                x.gone && design.is_some_and(|d| d.kind == HullKind::System && d.colony_pods > 0)
+            })
+        })
+    });
+    assert!(settled, "no system colony ship settled a planet");
+}
+
 /// A computer empire's colonies order orbital and system ships for their
 /// own defence (pass 152), and the empire's own stars are sorted into
 /// border and threatened ones.
@@ -1679,6 +1726,84 @@ fn a_colony_ship_settles_a_free_planet() {
         orbit,
     });
     assert_eq!(s.advance(&[b]).rejected.len(), 1);
+}
+
+/// A system colony ship settles a free planet of its own system at the
+/// end of the turn. It waits while another empire's ships are there.
+#[test]
+fn a_system_colony_ship_settles_its_own_system() {
+    use moo3_core::ShipId;
+    use moo3_sim::fleet::{HullKind, Ship};
+    use moo3_sim::{reports::kind, Command, CommandBuffer, Issuer};
+    let (mut s, me, home, orbit, _) = settlers_at_home();
+    let at = s.empires.iter().position(|e| e.id == me).unwrap();
+    let designs = &mut s.empires[at].designs;
+    let mut local = designs.iter().find(|d| d.colony_pods > 0).unwrap().clone();
+    local.kind = HullKind::System;
+    let design = designs.len() as u16;
+    designs.push(local);
+    let ship = ShipId(s.fleets.ships.len() as u32);
+    s.fleets.ships.push(Ship {
+        id: ship,
+        owner: me,
+        design,
+        star: home,
+        task_force: None,
+        gone: false,
+        regroup: 0,
+        settle: None,
+    });
+    let order = |s: &mut moo3_sim::GameState, ship, orbit| {
+        let mut b = CommandBuffer::new(Issuer::Empire(me), s.turn);
+        b.push(Command::SettleInSystem { ship, orbit });
+        s.advance(&[b])
+    };
+    // Not another kind of ship, nor a planet that is not there.
+    let mut guard = s.fleets.ships.iter();
+    let guard = guard.rfind(|g| g.owner == me && g.id != ship).unwrap();
+    let guard = guard.id;
+    for (ship, orbit) in [(guard, orbit), (ship, 250)] {
+        let r = order(&mut s.clone(), ship, Some(orbit));
+        assert_eq!(by(&r, Issuer::Empire(me)), 0);
+    }
+
+    let mut open = s.clone();
+    let r = order(&mut open, ship, Some(orbit));
+    assert_eq!(by(&r, Issuer::Empire(me)), 1);
+    assert_eq!(planet_at(&mut open, home, orbit).owner, Some(me));
+    assert!(open.fleets.ships[ship.0 as usize].gone);
+    let told = |k: &str| r.reports.iter().any(|r| r.kind == k && r.empire == me);
+    assert!(told(kind::COLONY_SHIP_LANDED) && told(kind::NEW_COLONY));
+
+    // The other empire's system ship is in the way: the order stands
+    // until it has gone, or is taken back.
+    let mut held = s.clone();
+    let other = held.empires.iter().find(|e| e.id != me).unwrap();
+    let theirs = other
+        .designs
+        .iter()
+        .position(|d| d.kind == HullKind::System);
+    let theirs = theirs.unwrap() as u16;
+    let other = other.id;
+    held.fleets.ships.push(Ship {
+        id: ShipId(ship.0 + 1),
+        owner: other,
+        design: theirs,
+        star: home,
+        task_force: None,
+        gone: false,
+        regroup: 0,
+        settle: None,
+    });
+    order(&mut held, ship, Some(orbit));
+    assert_eq!(planet_at(&mut held, home, orbit).owner, None);
+    assert_eq!(held.fleets.ships[ship.0 as usize].settle, Some(orbit));
+    let mut back = held.clone();
+    order(&mut back, ship, None);
+    assert_eq!(back.fleets.ships[ship.0 as usize].settle, None);
+    held.fleets.ships[ship.0 as usize + 1].gone = true;
+    held.advance(&[]);
+    assert_eq!(planet_at(&mut held, home, orbit).owner, Some(me));
 }
 
 /// A two-empire game with the second empire's settlers at home: the
@@ -3118,6 +3243,7 @@ fn ships_that_meet_fight() {
             task_force: None,
             gone: false,
             regroup: 0,
+            settle: None,
         });
     }
     // The two have met, so the losses count against the winner.
@@ -3257,6 +3383,7 @@ fn real_battles_file_research_requests() {
             task_force: None,
             gone: false,
             regroup: 0,
+            settle: None,
         });
     }
     // The two have met, so the losses count against the winner.
@@ -4358,6 +4485,7 @@ fn real_computer_empires_defend_their_systems() {
             task_force: None,
             gone: false,
             regroup: 0,
+            settle: None,
         });
     }
     // Some of them already form a task force there, with no duty.
@@ -7730,6 +7858,7 @@ fn real_systems_count_their_own_defences() {
             task_force: None,
             gone: false,
             regroup: 0,
+            settle: None,
         });
         guard += hull;
         assert_eq!(system_guard(&s, me, h), guard);
@@ -7797,6 +7926,7 @@ fn real_systems_count_their_own_defences() {
                 task_force: None,
                 gone: false,
                 regroup: 0,
+                settle: None,
             });
         }
     }
@@ -7907,6 +8037,7 @@ fn fleets_gather_at_mobilization_centers() {
             task_force: None,
             gone,
             regroup: 0,
+            settle: None,
         });
     };
     // Two system warships at home count; a lost one, a colony ship, a
@@ -8034,6 +8165,7 @@ fn real_transports_follow_the_attack() {
                 task_force: None,
                 gone: false,
                 regroup: 0,
+                settle: None,
             });
         }
         moo3_sim::fleet::form_task_force(
@@ -8468,6 +8600,7 @@ fn a_task_force_that_gets_away_turns_back() {
             task_force: Some(id),
             gone: false,
             regroup: 0,
+            settle: None,
         });
         s.fleets.task_forces.push(TaskForce {
             id,
