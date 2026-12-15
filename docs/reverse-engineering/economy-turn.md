@@ -258,7 +258,8 @@ The ledger lives on the colony object (planet `+0x15c`), starting at
 ## The empire's economic turn (empire slot 79, `0x673a20`)
 
 After every planet's production (planet slot 21), the empire works out
-its research, then for every planet: industry (planet slot 42, each
+its research, shares food and minerals between its planets ("Sharing food
+and minerals" below), then for every planet: industry (planet slot 42, each
 region's slot 71), gross product (planet slot 22), then taxes (planet slot
 41) into the treasury. Note: the empire vtable at `0x926950` is two
 entries off, like the area vtables; slot `n` is entry `n + 2`.
@@ -286,9 +287,9 @@ AU value
 then × mAddGold mul, at least 0, truncated
 ```
 
-Each term counts only when its amount is above 0. Food eaten is valued
-and so is the stock it came from: the stock is not reduced by what is
-eaten. `idle` is planet `+0x48` from the staffing step: `(P - J) / P`
+Each term counts only when its amount is above 0. The stock
+here no longer holds what people ate: the second pass of the sharing took
+the needs off. `idle` is planet `+0x48` from the staffing step: `(P - J) / P`
 times the planet's tax rate plus its parent's (planet slot 40), when there
 are at least as many people as jobs.
 
@@ -522,8 +523,19 @@ multiplied by 10 here, and a short mineral balance is any balance below 0.
 Growth (planet slot 44) reads the met share as `(needed + shortage) /
 needed`, so food that arrives in the first pass feeds people.
 
-**Ported** in `crates/moo3-sim/src/sharing.rs`, at the end of the
-economy step, for every empire. Not ported: blockades (the port has none)
+**What it does to industry.** The sharing comes before industry in the
+empire's slot 77 (`tAIEmpire` slot 18 twice, then slots 42, 22, 23, 25
+and 41: industry, gross product, the planets' `+0x38`, and taxes), so
+factories run on minerals mined elsewhere in the empire the same turn.
+Until pass 167 the port ran industry and gross product first, so shared
+minerals lay unused. Against five autosaves in a row (52 planet turns) the
+change brought the average gap from 6.3% to 3.0% for industry and from
+6.5% to 2.8% for gross product. The rest is already there in farm, mine
+and research output, before the sharing: the port's infrastructure is
+1 to 3% above the saves' on most planets, and its unrest is lower.
+
+**Ported** in `crates/moo3-sim/src/sharing.rs`, between
+`economy::planet_ledger` and `economy::planet_industry`, for every empire. Not ported: blockades (the port has none)
 and the territory's second list (`+0x58`). Growth's food share now reads
 the shortage.
 

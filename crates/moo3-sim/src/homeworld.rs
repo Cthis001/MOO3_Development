@@ -1447,10 +1447,41 @@ pub(crate) struct EmpireIncome {
     pub recruits: Vec<crate::ground::Trooper>,
 }
 
+/// A planet between its production and its industry, which waits for the
+/// empire to share its goods.
+struct Working {
+    /// Where it is: its star and its place among the star's planets.
+    star: usize,
+    index: usize,
+    /// Its owner's place among the empires.
+    slot: usize,
+    species: Species,
+    mods: Modifiers,
+    locals: Vec<Option<Local>>,
+    conditions: Conditions,
+}
+
+impl Working {
+    fn context<'a>(&'a self, rules: &'a RaceRules) -> Context<'a> {
+        Context {
+            dea: &rules.dea,
+            base: &rules.base_values,
+            population: &rules.population,
+            species: self.species,
+            mods: &self.mods,
+            state_mods: &rules.state_mods,
+            conditions: self.conditions,
+            research: &rules.research,
+            locals: &self.locals,
+        }
+    }
+}
+
 /// One turn of every owned planet's economy (see `crate::economy`): the
 /// planet spends its budget (buying research), the viceroy sets the
 /// planet's tax rate, each region's unrest is updated, the planet
-/// produces, and it raises taxes for itself and the empire. Returns each
+/// produces, the empire shares food and minerals, and each planet's
+/// industry runs and it raises taxes for itself and the empire. Returns each
 /// empire's income, by slot. The modifiers so far are the race's own, its
 /// known technologies' effects, unrest and the unrest states' effects.
 pub(crate) fn produce(
@@ -1462,6 +1493,7 @@ pub(crate) fn produce(
     let tables = &rules.population;
     let mut income = vec![EmpireIncome::default(); empires.len()];
     let mut gross = vec![0i64; empires.len()];
+    let mut working = Vec::new();
     let government = government_areas(rules, systems, empires);
     let planets = systems.iter_mut().enumerate().flat_map(|(i, s)| {
         s.iter_mut().flat_map(move |s| {
@@ -1617,28 +1649,23 @@ pub(crate) fn produce(
             }
             update_unrest(gov, region, &m, rng);
         }
-        let cx = Context {
-            dea: &rules.dea,
-            base: &rules.base_values,
-            population: tables,
+        let work = Working {
+            star,
+            index,
+            slot,
             species: own,
-            mods: &mods,
-            state_mods: &rules.state_mods,
+            mods,
+            locals,
             conditions: Conditions {
                 // Planet slot 40: the planet's rate plus its parents'.
                 tax_rate: total_rate,
                 slave_oppression: empire.slave_oppression,
                 ..Conditions::default()
             },
-            research: &rules.research,
-            locals: &locals,
         };
-        planet.economy = crate::economy::planet_ledger(&cx, planet);
+        planet.economy = crate::economy::planet_ledger(&work.context(rules), planet);
         income[slot].research_capacity += planet.economy.research;
-        let own = planet_taxes(planet.economy.gross_product, planet.tax_rate, &mods);
-        planet.budget.income = own;
-        planet.budget.balance = planet.budget.balance.saturating_add(own);
-        gross[slot] += planet.economy.gross_product;
+        working.push(work);
     }
     // Each empire's planets share food and minerals (empire slot 77,
     // after every planet's turn).
@@ -1646,6 +1673,21 @@ pub(crate) fn produce(
         .map(|i| moo3_core::EmpireId(i as u32))
         .collect();
     crate::sharing::share(systems, &owners);
+    // Then industry works with what each planet has now, and the planet's
+    // gross product is taxed (empire slots 42, 22 and 41).
+    for work in &working {
+        let system = systems.get_mut(work.star).and_then(Option::as_mut);
+        let Some(planet) = system.and_then(|s| s.planets.get_mut(work.index)) else {
+            continue;
+        };
+        let mut ledger = planet.economy;
+        crate::economy::planet_industry(&work.context(rules), planet, &mut ledger);
+        planet.economy = ledger;
+        let own = planet_taxes(ledger.gross_product, planet.tax_rate, &work.mods);
+        planet.budget.income = own;
+        planet.budget.balance = planet.budget.balance.saturating_add(own);
+        gross[work.slot] += ledger.gross_product;
+    }
     for ((i, g), e) in income.iter_mut().zip(gross).zip(empires) {
         i.taxes = empire_taxes(g, e.taxes.empire);
     }

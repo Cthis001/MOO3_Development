@@ -190,7 +190,8 @@ pub struct Ledger {
     /// asks for.
     pub bio_balance: Fixed,
     pub mineral_balance: Fixed,
-    /// `+0xb0`, `+0xb8`: produced, less what industry used.
+    /// `+0xb0`, `+0xb8`: produced and shared, less what people ate (taken
+    /// off in the sharing's second pass) and what industry used.
     pub bio_stock: Fixed,
     pub mineral_stock: Fixed,
     /// `+0xc0`.
@@ -1104,18 +1105,12 @@ pub fn colony_factor(people: Fixed, jobs: Fixed, idle: Fixed) -> Fixed {
 /// One turn of a planet's economy, in the original's order: every
 /// region's output (planet slot 21), the food balance, industry (planet
 /// slot 42), then the gross product (planet slot 22).
+///
+/// Industry and the gross product come later ([`planet_industry`]), when
+/// the empire's planets have shared their goods.
 pub fn planet_ledger(cx: &Context<'_>, planet: &Planet) -> Ledger {
     let (people, jobs, s) = planet_staffing(cx.dea, cx.research, planet);
     let mut l = Ledger::default();
-    let mut region_mods = Vec::with_capacity(planet.body.regions.len());
-    for region in &planet.body.regions {
-        region_mods.push(crate::planet_buildings::region_modifiers(
-            cx.research,
-            region,
-            cx.mods,
-            cx.state_mods.get(usize::from(region.unrest_state)),
-        ));
-    }
     // Planet `+0x48` (planet slot 31): the idle share of people, times the
     // tax rate.
     let idle = if people > Fixed::ZERO && jobs <= people {
@@ -1124,19 +1119,9 @@ pub fn planet_ledger(cx: &Context<'_>, planet: &Planet) -> Ledger {
         Fixed::ZERO
     };
     let colony = colony_factor(people, jobs, idle);
-    // Region slot 10 is the region's infrastructure (region `+0x40`).
-    let region_cx = |i: usize| Context {
-        mods: region_mods[i].as_ref().unwrap_or(cx.mods),
-        conditions: Conditions {
-            region_factor: planet.body.regions[i].infrastructure,
-            colony_factor: colony,
-            ..cx.conditions
-        },
-        ..*cx
-    };
-    for (i, region) in planet.body.regions.iter().enumerate() {
-        l.add(&region_ledger(&region_cx(i), planet, (i, region), s));
-    }
+    each_region(cx, planet, colony, |rcx, at| {
+        l.add(&region_ledger(rcx, planet, at, s));
+    });
     let (eaten, shortage, balance) = food_balance(l.bio, l.bio_food_needed, l.industry_bio_wanted);
     l.bio_stock = l.bio;
     l.bio_eaten = eaten;
@@ -1151,12 +1136,50 @@ pub fn planet_ledger(cx: &Context<'_>, planet: &Planet) -> Ledger {
     l.minerals_eaten = eaten;
     l.mineral_shortage = shortage;
     l.mineral_balance = balance;
-    for (i, region) in planet.body.regions.iter().enumerate() {
-        region_industry(&region_cx(i), planet, (i, region), s, &mut l);
-    }
-    l.gross_product = gross_product(cx, &l, idle);
     l.idle = idle;
     l
+}
+
+/// The planet's industry (planet slot 42, `0x69fe90`) with the goods it
+/// has after the empire shared them, then its gross product (slot 22).
+/// `l` is the planet's [`planet_ledger`], and `cx` the context it was made
+/// in.
+pub fn planet_industry(cx: &Context<'_>, planet: &Planet, l: &mut Ledger) {
+    let (people, jobs, s) = planet_staffing(cx.dea, cx.research, planet);
+    let colony = colony_factor(people, jobs, l.idle);
+    each_region(cx, planet, colony, |rcx, at| {
+        region_industry(rcx, planet, at, s, l);
+    });
+    l.gross_product = gross_product(cx, l, l.idle);
+}
+
+/// Runs `f` for each region of `planet` in the region's own context: its
+/// buildings' and unrest state's modifiers, its infrastructure (region
+/// slot 10, `+0x40`) and the planet's `colony` factor.
+fn each_region(
+    cx: &Context<'_>,
+    planet: &Planet,
+    colony: Fixed,
+    mut f: impl FnMut(&Context<'_>, (usize, &Region)),
+) {
+    for (i, region) in planet.body.regions.iter().enumerate() {
+        let mods = crate::planet_buildings::region_modifiers(
+            cx.research,
+            region,
+            cx.mods,
+            cx.state_mods.get(usize::from(region.unrest_state)),
+        );
+        let rcx = Context {
+            mods: mods.as_ref().unwrap_or(cx.mods),
+            conditions: Conditions {
+                region_factor: region.infrastructure,
+                colony_factor: colony,
+                ..cx.conditions
+            },
+            ..*cx
+        };
+        f(&rcx, (i, region));
+    }
 }
 
 #[cfg(test)]
