@@ -150,6 +150,36 @@ fn cap(
     v.max(floor)
 }
 
+/// [`region_limit`] for a species with no row in the race table, which is
+/// what an empty region answers with (its species is `0xff`): `0x6ca950`
+/// then skips the lifestyle bonus and the climate class, so the planet
+/// counts for `MaxPop + PopCapSize` times the `MaxPop` multipliers and
+/// each moon region for the same times its ecosystem, both at least the
+/// floor.
+pub fn empty_limit(
+    tables: &PopulationTables,
+    body: &Body,
+    moons: &[Body],
+    mods: CapModifiers,
+) -> Fixed {
+    if body.size == 0 {
+        return Fixed::ZERO;
+    }
+    let floor = Fixed::ONE + mods.min_max_pop;
+    let bare = |b: &Body, mult: Fixed| {
+        ((mods.max_pop + tables.cap_by_size[b.regions.len().min(12)]) * mult).max(floor)
+    };
+    moons
+        .iter()
+        .filter(|m| m.size != 0)
+        .fold(bare(body, mods.max_pop_mult), |a, m| {
+            let total = m.regions.iter().fold(Fixed::ZERO, |a, r| {
+                a + bare(m, ecosystem_mult(tables, r.ecosystem))
+            });
+            a + total.div_int(i64::from(body.size))
+        })
+}
+
 /// Planet slot `0x2b0` (`0x698f60`): what each region of the planet
 /// itself holds for a species. The climate class is the species' own
 /// here, Paradise included, and no region's ecosystem counts.

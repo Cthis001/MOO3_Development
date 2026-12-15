@@ -930,6 +930,21 @@ impl GameState {
         {
             e.smackdowns += 1;
         }
+        // The planets nobody owns as the turn's modifier lists are built
+        // (`0x4ac140`): one settled later in the turn keeps those lists
+        // until the next.
+        let unowned: Vec<(moo3_core::StarId, u8)> = self
+            .galaxy
+            .systems
+            .iter()
+            .enumerate()
+            .flat_map(|(i, s)| {
+                s.iter()
+                    .flat_map(|s| &s.planets)
+                    .filter(|p| p.owner.is_none())
+                    .map(move |p| (moo3_core::StarId(i as u32), p.orbit))
+            })
+            .collect();
         if let Some(rules) = &self.races {
             // Every empire's AI (`tAIEmpire`, run for people too) orders a
             // ruler for an empty ruler's place (order 82, three seeds) and a
@@ -1013,13 +1028,6 @@ impl GameState {
             );
             let effects: Vec<Vec<crate::modifiers::Entry>> =
                 self.empires.iter().map(Empire::effects).collect();
-            let owners: Vec<(u8, &[crate::modifiers::Entry])> = self
-                .empires
-                .iter()
-                .zip(&effects)
-                .map(|(e, fx)| (e.race, fx.as_slice()))
-                .collect();
-            let growth = crate::homeworld::grow(rules, &self.galaxy.systems, &owners);
             // The planet turn ends with the debt step (`0x6ad060`), at
             // the owner's debt rate.
             let rates: Vec<(EmpireId, Fixed)> = self
@@ -1058,8 +1066,6 @@ impl GameState {
             let mut rng = GameRng::stream(self.seed, &[self.turn_key(), streams::ECONOMY, 0]);
             let income =
                 crate::homeworld::produce(rules, &mut self.galaxy.systems, &economies, &mut rng);
-            // The regions take the turn's growth only after the economy.
-            crate::homeworld::apply_growth(&mut self.galaxy.systems, &growth);
             let mut research_rng =
                 GameRng::stream(self.seed, &[self.turn_key(), streams::ECONOMY, 1]);
             let mut built = Vec::new();
@@ -1133,18 +1139,6 @@ impl GameState {
             // Colony and outpost ships land once the planets have had
             // their turn (`tSector` slot 44 runs the planets first).
             if let Some(fleet) = &self.fleet_rules {
-                let unowned: Vec<(moo3_core::StarId, u8)> = self
-                    .galaxy
-                    .systems
-                    .iter()
-                    .enumerate()
-                    .flat_map(|(i, s)| {
-                        s.iter()
-                            .flat_map(|s| &s.planets)
-                            .filter(|p| p.owner.is_none())
-                            .map(move |p| (moo3_core::StarId(i as u32), p.orbit))
-                    })
-                    .collect();
                 let empires: Vec<_> = self
                     .empires
                     .iter()
@@ -1161,29 +1155,7 @@ impl GameState {
                     &fleet.colonists,
                 );
                 self.reports.extend(landed);
-                // A planet its people settle becomes the empire's colony at
-                // the ownership check, which tells it (`NewColony`); an
-                // outpost leaves the planet unowned in the original.
-                for (star, orbit) in unowned {
-                    let Some(p) = self
-                        .galaxy
-                        .systems
-                        .get(star.0 as usize)
-                        .and_then(|s| s.as_ref())
-                        .and_then(|s| s.planets.iter().find(|p| p.orbit == orbit))
-                    else {
-                        continue;
-                    };
-                    if let (Some(owner), None) = (p.owner, &p.outpost) {
-                        self.reports.push(
-                            crate::reports::Report::new(owner, crate::reports::kind::NEW_COLONY)
-                                .value1(crate::reports::Value::Planet { star, orbit }),
-                        );
-                    }
-                }
             }
-            // A new owner sees its planet in full and explores the system.
-            self.fog.claim_owned(&mut self.galaxy);
             let mut rng = GameRng::stream(self.seed, &[self.turn_key(), streams::EVENTS, 1]);
             let reports = crate::specials::pay(
                 &mut self.fog.found,
@@ -1211,12 +1183,39 @@ impl GameState {
             }
         }
         // After the treasury, every star's turn (`0x403a10`): its planets'
-        // specials count down, their ownership check (a planet in revolt
-        // breaks away), then task forces explore the systems they are in.
+        // specials count down, their people grow, their ownership check (a
+        // planet in revolt breaks away), then growth spills over on each
+        // planet and task forces explore the systems they are in.
         crate::specials::end_of_turn(&mut self.galaxy.systems);
+        let growth = self.grow_planets(&unowned);
         let unrest = crate::reports::unrest(&self.galaxy.systems);
         self.reports.extend(unrest);
         self.revolts();
+        // Then people migrate (`0x6b6260`), once every star has had its
+        // turn.
+        self.move_people(&growth, &unowned);
+        // A planet its people settle becomes the empire's colony at the
+        // ownership check, which tells it (`NewColony`); an outpost leaves
+        // the planet unowned in the original.
+        for &(star, orbit) in &unowned {
+            let Some(p) = self
+                .galaxy
+                .systems
+                .get(star.0 as usize)
+                .and_then(|s| s.as_ref())
+                .and_then(|s| s.planets.iter().find(|p| p.orbit == orbit))
+            else {
+                continue;
+            };
+            if let (Some(owner), None) = (p.owner, &p.outpost) {
+                self.reports.push(
+                    crate::reports::Report::new(owner, crate::reports::kind::NEW_COLONY)
+                        .value1(crate::reports::Value::Planet { star, orbit }),
+                );
+            }
+        }
+        // A new owner sees its planet in full and explores the system.
+        self.fog.claim_owned(&mut self.galaxy);
         let explored = self
             .fog
             .explore_with_task_forces(&mut self.galaxy, &self.fleets);
@@ -1234,6 +1233,87 @@ impl GameState {
         self.diplomacy_turn();
         // The statistics after the relations (`0x6b9750`).
         self.snapshot_power();
+    }
+
+    /// Every planet's growth (planet slot 358, `0x699150`, from its
+    /// star's turn): worked out and added to the regions. `fresh` is the
+    /// planets nobody owned when the turn's lists were built. Returns
+    /// each region's change, for the steps that move people.
+    fn grow_planets(&mut self, fresh: &[(moo3_core::StarId, u8)]) -> Vec<Vec<Fixed>> {
+        let Some(rules) = self.races.clone() else {
+            return Vec::new();
+        };
+        let effects: Vec<Vec<crate::modifiers::Entry>> =
+            self.empires.iter().map(Empire::effects).collect();
+        let owners: Vec<(u8, &[crate::modifiers::Entry])> = self
+            .empires
+            .iter()
+            .zip(&effects)
+            .map(|(e, fx)| (e.race, fx.as_slice()))
+            .collect();
+        let growth = crate::homeworld::grow(&rules, &self.galaxy.systems, &owners, fresh);
+        crate::homeworld::apply_growth(&mut self.galaxy.systems, &growth);
+        growth
+    }
+
+    /// The growth spill on every planet (`0x6b6180`, in each star's
+    /// turn) and then migration (`0x6b6260`); see [`crate::migration`].
+    /// An empire is told of the people who came to a planet it made a
+    /// migration target (`TargetedMigration`, empire slot 223; the
+    /// original tells only the player at the machine).
+    fn move_people(&mut self, growth: &[Vec<Fixed>], fresh: &[(moo3_core::StarId, u8)]) {
+        let Some(rules) = self.races.clone() else {
+            return;
+        };
+        let Some(tables) = rules.migration.as_ref() else {
+            return;
+        };
+        let effects: Vec<Vec<crate::modifiers::Entry>> =
+            self.empires.iter().map(Empire::effects).collect();
+        let owners: Vec<(u8, &[crate::modifiers::Entry])> = self
+            .empires
+            .iter()
+            .zip(&effects)
+            .map(|(e, fx)| (e.race, fx.as_slice()))
+            .collect();
+        let cx = crate::migration::Cx {
+            rules: &rules,
+            tables,
+            empires: &owners,
+            fresh,
+        };
+        let (seed, key) = (self.seed, self.turn_key());
+        crate::migration::spill(&cx, &mut self.galaxy.systems, growth, |star| {
+            GameRng::stream(seed, &[key, streams::ECONOMY, 6, u64::from(star.0)])
+        });
+        let mut rng = GameRng::stream(seed, &[key, streams::ECONOMY, 7]);
+        let map = crate::migration::Map {
+            lanes: &self.galaxy.lanes,
+            fog: &self.fog,
+            fleets: &self.fleets,
+        };
+        let arrived =
+            crate::migration::migrate(&cx, &map, &mut self.galaxy.systems, growth, &mut rng);
+        for (star, orbit, people) in arrived {
+            let targets = self
+                .galaxy
+                .systems
+                .get(star.0 as usize)
+                .and_then(|s| s.as_ref())
+                .and_then(|s| s.planets.iter().find(|p| p.orbit == orbit))
+                .map_or(0, |p| p.migration_targets);
+            for e in self.empires.iter().filter(|e| e.id.0 < 32) {
+                if targets & (1 << e.id.0) != 0 {
+                    self.reports.push(
+                        crate::reports::Report::new(e.id, crate::reports::kind::TARGETED_MIGRATION)
+                            .value1(crate::reports::Value::Planet { star, orbit })
+                            .value2(crate::reports::Value::Number(
+                                (people * Fixed::from_int(1000)).round(),
+                            )),
+                    );
+                }
+            }
+        }
     }
 
     /// Each empire's planets, in the order the empire lists them.

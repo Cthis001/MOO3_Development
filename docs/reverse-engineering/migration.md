@@ -1,0 +1,276 @@
+# Migration: people moving between regions and planets (plan item 5.9)
+
+These notes come from reading the decompiler output and disassembly of
+the GOG `moo3.exe`, and from comparing consecutive autosaves of one game.
+No decompiled code is copied here. All arithmetic is in the game's 48.16
+fixed-point type. The port is in `moo3_sim::migration`, and the tables
+are in `moo3_data::rules::migration`.
+
+Two steps of the turn move people. Both come after the planets have
+grown:
+
+1. **The growth spill** (`0x6b6180`): a region's growth for the turn can
+   leave for another region of its planet. This is how a new colony
+   spreads over its planet.
+2. **Migration** (`0x6b6260`, "PushPull Migration"): a share of a
+   region's people leaves for a planet, or a region, that pulls them.
+
+## Where they sit in the turn
+
+The ageing step (`0x4ac190`) runs in this order:
+
+1. Each empire empties its own planets' modifier lists (empire slot 49).
+2. Events (`0x6baba0`), then the lists are filled again (`0x4ac140`).
+3. Each empire's economy (slot 44). Colony ships land after the planets'
+   turn (`tSector` slot 44).
+4. The treasury (slot 77).
+5. Every star's turn (`0x403a10`, star slot 62, `0x6d4bf0`): each
+   planet's specials tick, growth and ownership check (planet slot 358),
+   then **the growth spill**, then task forces explore.
+6. **Migration** (`0x6b6260`).
+7. Diplomacy and the rest.
+8. The local player's empire (slot 223, `0x67cab0`) posts
+   `TargetedMigration` for each of its migration targets that took
+   immigrants this turn.
+
+Two things follow, and both show in the saves:
+
+- **Growth reads this turn's food.** It runs after the economy, so the
+  food shares come from the ledger the economy has just written.
+- **A colony grows on the turn it lands.** The settlers land in step 3
+  and grow in step 5. The planet's lists were filled in step 2, when
+  nobody owned it, so for that one turn it still has an unowned planet's
+  lists: every special counts twice
+  ([`original-bugs.md`](../original-bugs.md), row 35) and the region's
+  limit is not scaled by its ecosystem
+  ([`population.md`](population.md)).
+
+The port had growth before the economy and a new colony growing a turn
+late. Since pass 164 `GameState::age_galaxy` follows the order above:
+economy, landing, growth, the ownership check, the spill, migration.
+
+## Tables
+
+`0x6b8840` loads `Population.txt`. The tables these steps read:
+
+| Table | Shape | Used for |
+|---|---|---|
+| `StayPercentage` | 21 species | The spill's roll |
+| `PopulationGrowthPlanet` | 8 classes × `NaturalLimit`, `Overcrowding`, `MaxPop` | The spill's weight for a region with room |
+| `PopGrowth` | 11 levels × `Jobs Multiplier`, `Fertility Multiplier` | The same weight's scale |
+| `PopulationMoving` | 7 rows of `PctFull`, `Eligible` | The share of a region that may migrate |
+| `PopMisc` | 5 rows × 2 | Row 3, `PopDensity`: the natural and overcrowded shares of the limit. Row 4, `Immigration`: the least a planet takes a turn, and how many times its growth it takes |
+| `PushFactor` | 5 | The push score |
+| `PushPullPlanet` | 12 | The planet pull |
+| `PushPullRegion` | 13 | The region pull |
+
+`PopGrowth` is read as whole numbers, so `1.41` is 1.
+
+## The growth spill
+
+For each star, `0x6b6340` makes two passes over every region of every
+planet.
+
+**Pass 1** asks each region how much leaves (`0x6b68d0`). Nothing leaves
+a region whose owner has no empire. Otherwise:
+
+- **Growth above 0.02** (a constant in the exe): roll 0 to 99. The whole
+  of the turn's growth leaves when the roll is above
+  `StayPercentage[species]` plus the `GrowPush` modifier sum.
+- **Growth of 0.02 or less**: no roll. With `P = trunc(pop × 10)` and
+  `N = trunc(trunc(limit × 1000) × 0.0075)` (also a constant), the
+  amount is `(P − N) / 10` when `N < P`, which is the people above about
+  three quarters of the limit.
+
+**Pass 2** places each lot. The planet's `mImmgrat` product must not be
+0. Every other region of the planet is weighed (`0x6b6aa0`), the weight
+is multiplied by that product and truncated, and one region is drawn in
+proportion to its weight, walking the regions first to last. The source
+loses the lot; the destination takes the migrants' species and race and
+gains the lot.
+
+**The weight** (`0x6b6aa0`) is kept per region per turn for one species.
+A region that holds another people weighs 0.
+
+1. `cap` is the region's limit for the migrants' species under the
+   region's owner. `gap = cap − pop × 100`. When the gap is not
+   positive the count `n` stays 0. Otherwise
+   `n = trunc(gap × 1000) × MaxPop[class]`.
+2. Inside step 1, if `cap − 0.9 × cap` is positive, add
+   `trunc(Overcrowding[class] × that × 1000)`.
+3. Inside step 2, if `cap − 0.75 × cap` is positive, add
+   `trunc(NaturalLimit[class] × that × 1000)`.
+4. The weight is `round(n × (FertilityMultiplier[fertility level] ×
+   the owner's FertMult product + JobsMultiplier[trunc(region's jobs)] ×
+   the owner's JobsMult product))`, and at least 0.
+
+Step 1 compares the limit with a hundred times the people, so only a
+region holding under a hundredth of its limit draws anyone: in practice
+an empty one. Steps 2 and 3 do not read the region's people at all
+([`original-bugs.md`](../original-bugs.md), row 37). The jobs index has
+no upper bound either (row 38).
+
+Earlier notes called `0x6b6aa0` dead code. It is not: the decompiler
+loses the caller's second pass, and the disassembly shows the call.
+
+## Migration
+
+`0x6b7000` walks every empire, and `0x6b7100` every system the empire
+has. For each it first works out how far the empire's people can travel
+from that star (below), then asks every region the empire owns there.
+
+### Who leaves, and how many (`0x6b7270`)
+
+A region needs people and an owner. Its **push score** (`0x6b73d0`):
+
+- Unrest state 1 to 3 adds `PushFactor[2] × state`. State 4 adds
+  `PushFactor[3]`. In state 5 the score is 0 and nobody leaves.
+- Crowding, with `P = trunc(pop × 10)` and `L = trunc(limit × 1000)`:
+  above the natural line `trunc(L × 0.75 / 100)` each tenth adds
+  `PushFactor[1]`, and above the overcrowded line `trunc(L × 0.9 / 100)`
+  each tenth adds `PushFactor[0]` as well.
+- When the score is not 0, or the region has more people than jobs, and
+  the planet is not one of its owner's migration targets, add
+  `PushFactor[4] ×` the number of targets the empire has.
+
+One roll from 1 to 100 follows; the region migrates when its score is
+above the roll. The share that goes is `Eligible` from the first
+`PopulationMoving` row whose `PctFull` is not below `pop / limit` (the
+last row when none is), times the region's people.
+
+### Where they go (`0x6b76b0`)
+
+The lot travels between planets when the region's `mEmigrat` product is
+not 0. It is then cut into `round(amount)` equal parts when it is above
+one unit; otherwise it moves in one piece, and only within its planet.
+
+For each part:
+
+1. Between planets: every planet, whoever owns it, at every star the
+   walk reached, with a planet pull above 0, is a candidate. One is
+   drawn by weight, then a region on it; a planet with no region to
+   offer is dropped and another drawn. Within the planet: a region of
+   the same planet is drawn.
+2. The planet takes no more than `max(growth × Immigration[1] −
+   immigrants, Immigration[0] − immigrants, 0)` this turn.
+3. The source loses what moved. An empty destination region takes the
+   migrants' owner, species and race.
+4. Between planets, the source colony's emigrants and the destination
+   colony's immigrants go up by what moved.
+5. What is left to place goes down by the **part**, not by what moved
+   ([`original-bugs.md`](../original-bugs.md), row 39). Below a quarter
+   of a part, the rest is dropped.
+
+Both draws use the original's weighted list (`0x4201c0` mode 2), which
+squares the weights.
+
+A region's people below 0.0008 are gone (`0x6be030`), and the region
+forgets its species.
+
+### The planet pull (`0x6b7b50`)
+
+The sum of `PushPullPlanet` rows, times the truncated `mImmgrat` product
+of the planet:
+
+| Row | Applies |
+|---|---|
+| 0 | per jump from the source star |
+| 1, 2, 3 | the planet's class for the migrants: 0 to 3, 4 or 5, 6 or 7 |
+| 4 | per region holding the migrants' species |
+| 5 | per region holding the migrants' own race |
+| 7 | per unit of the planet's limit for the migrants |
+| 8 | the planet is a migration target of the migrants' empire |
+| 9, 10, 11 | gravity efficiency in eighths: 7 or more, 6, 5 or less |
+
+The pull is −999 when the planet is marked uninhabitable, when it has
+already taken more than both arrival limits, or when it has people and
+no region that is empty or holds the migrants' own people. A sum below
+−500 after the jumps ends the count early.
+
+### The region pull (`0x6b7fb0`)
+
+The sum of `PushPullRegion` rows:
+
+| Row | Applies |
+|---|---|
+| 0 | the region holds another people |
+| 2 | its people are starving |
+| 3, 4 | unrest state 1 to 3; 4 or 5 |
+| 5 | per unit of jobs above people, rounded |
+| 7 | per tenth below 0.75 of the limit |
+| 8 | per tenth above 0.75 of the limit |
+| 9 | per tenth above 0.9 of the limit |
+
+Rows 0 to 4 and 9 count only where the region has people. The limit is
+asked for the region's own species, so an empty region has neither a
+lifestyle bonus nor a class multiplier. Rows 11 and 12 multiply a star
+figure and a colony figure that are 0 as shipped.
+
+### How far they travel (`0x6b85b0`)
+
+A breadth-first walk from the region's star over the star lanes gives
+each star its number of jumps. The walk starts only where the empire
+has a system that is not blockaded. It follows a lane the empire knows
+that is not off-road, to a star the empire has explored and has not
+visited yet in the walk. It passes through a star where the empire has
+an unblockaded system, or where nobody has a presence and no other
+empire's task force waits.
+
+Three faults, kept ([`original-bugs.md`](../original-bugs.md), rows 40
+to 42): the empire in slot 0 does no walk at all, star 0 is never
+reached, and the table has 256 entries.
+
+### Migration targets
+
+A planet has a bit mask of the empires that made it a migration target
+(`+0x160`). Order `0x24` sets or clears an empire's bit (planet slots
+141 to 143), and the empire keeps a list of its targets
+(`+0x2fc..0x304`). In the autosaves each computer empire's target is its
+homeworld at first and its newest colony later.
+
+## What the port does
+
+`moo3_sim::migration` has both steps: `spill` and `migrate`, with
+`push_score`, `eligible`, `arrival_cap`, `targeted` and `jumps` public
+for tests. `Planet::migration_targets` is the mask, hashed only when
+set, and comes in from original saves. `GameState::move_people` runs
+both steps and posts `TargetedMigration` to every empire, not only the
+local player, with the planet and `round(people × 1000)`.
+
+The spill draws from stream `ECONOMY, 6` with the star's id and
+migration from `ECONOMY, 7`.
+
+Left out, each said in the code:
+
+- **Blockades.** The port has none, so the walk never stops for one.
+- **The uninhabitable mark** on a body (`+0x18`).
+- **Species 5's hosts** (`0x6cadb0`) in the planet pull's count of like
+  regions.
+- **`PushPullRegion` rows 11 and 12**, 0 as shipped.
+- **Wormholes.** The walk follows the port's star lanes. Whether the
+  original's list of a star's lanes also holds its wormhole was not
+  checked.
+- **Loose regions.** In the original a migrant can hold a region on a
+  planet nobody owns. The port gives such a planet to the migrants'
+  empire at once, and reports `NewColony`.
+
+Not ported yet: the player's command for order `0x24`, and the
+computer's choice of targets (`0x4cc0f0`, `0x58ada0`, `0x62d5d0`,
+`0x644c70`, `0x65ca10`, not read). Until then only a game brought in
+from an original save has targets. In a game the port starts, people
+move from crowding and unrest alone.
+
+## Checked against the saves
+
+Five autosaves of one game, a turn apart:
+
+- Two colonies land in the same region in the port as in the save. Each
+  has exactly the save's people after the turn, which fixes the landing
+  turn's growth and its lists. The test
+  `saved_colonies_grow_on_the_turn_they_land` repeats this on whatever
+  saves the install has.
+- Where the port and the save both move people, the lots are the same
+  size: the spill is the region's whole growth, and a region sends the
+  `PopulationMoving` share of its people to its empire's target.
+- Which turn a region rolls to send, and which region takes a spill,
+  differ: the port does not have the original's random numbers.

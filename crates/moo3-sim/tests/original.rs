@@ -660,3 +660,122 @@ fn saved_natives_come_in_and_grow_as_saved() {
         eprintln!("skipped the growth check: no two saves a turn apart with natives");
     }
 }
+
+/// The install's `Population.txt` gives the migration tables: the shares
+/// that may move are shares, and fuller regions come later.
+#[test]
+fn the_install_has_migration_tables() {
+    let Some(install) = moo3_data::install::Install::from_env() else {
+        eprintln!("skipped: MOO3_INSTALL_DIR is not set");
+        return;
+    };
+    let rules = install.unwrap().rules().unwrap().game_rules().unwrap();
+    let t = rules.migration.unwrap();
+    let one = moo3_core::Fixed::ONE;
+    let zero = moo3_core::Fixed::ZERO;
+    assert!(t
+        .moving
+        .iter()
+        .all(|&(full, share)| full > zero && share > zero && share <= one));
+    assert!(t.moving.windows(2).all(|w| w[0].0 <= w[1].0));
+    assert!(t.natural() > zero && t.natural() < t.overcrowded() && t.overcrowded() <= one);
+    assert!(t.misc[4].iter().all(|&v| v > zero));
+    assert!(t.stay.iter().all(|s| (0..=100).contains(s)));
+    assert!(t.push.iter().any(|&p| p != 0));
+    assert!(t.planet_pull.iter().any(|&p| p != 0));
+    assert!(t.region_pull.iter().any(|&p| p != 0));
+}
+
+/// Settlers grow on the turn they land. Where the install has two saves
+/// of one game a turn apart in which a planet was settled, and the port
+/// lands its settlers in the same region, a turn played on the first
+/// leaves the planet exactly the people the second has, counting those
+/// the save says migrated in and out.
+#[test]
+fn saved_colonies_grow_on_the_turn_they_land() {
+    use moo3_core::Fixed;
+    use std::sync::Arc;
+    let saves = saves();
+    if saves.is_empty() {
+        eprintln!("skipped: no .gam files in the install's SaveGameFiles");
+        return;
+    }
+    let install = moo3_data::install::Install::from_env().unwrap().unwrap();
+    let rules = install.rules().unwrap().game_rules().unwrap();
+    let designs = install.ship_designs().unwrap();
+    let config = moo3_sim::GalaxyConfig {
+        races: Some(moo3_sim::RaceRules::new(&rules, 2)),
+        fleet: Some(Arc::new(moo3_sim::FleetRules::new(&rules, &designs))),
+        ..Default::default()
+    };
+    let mut states = Vec::new();
+    for path in &saves {
+        let data = std::fs::read(path).unwrap();
+        let file = path.display().to_string();
+        let state = moo3_sim::GameState::from_original(&data, &file, &config).unwrap();
+        let g = Save::parse(&file, &data).unwrap().galaxy(&file).unwrap();
+        states.push((
+            path.parent().map(std::path::Path::to_path_buf),
+            file,
+            state,
+            g,
+        ));
+    }
+    let mut compared = 0;
+    for pair in states.windows(2) {
+        let (dir, file, a, _) = &pair[0];
+        let (next_dir, _, b, saved) = &pair[1];
+        let later = a.empires.len() == b.empires.len()
+            && a.empires
+                .iter()
+                .zip(&b.empires)
+                .all(|(x, y)| y.government_turns == x.government_turns + 1);
+        if dir != next_dir || a.galaxy.stars != b.galaxy.stars || !later {
+            continue;
+        }
+        // Nobody moves in the port's turn: the rolls would differ.
+        let mut played = a.clone();
+        Arc::make_mut(played.races.as_mut().unwrap()).migration = None;
+        played.advance(&[]);
+        for (si, star) in saved.stars.iter().enumerate() {
+            let (Some(before), Some(ours)) = (&a.galaxy.systems[si], &played.galaxy.systems[si])
+            else {
+                continue;
+            };
+            for (pi, theirs) in star.planets.iter().enumerate() {
+                let (was, now) = (&before.planets[pi], &ours.planets[pi]);
+                if was.owner.is_some() || now.owner.is_none() || now.outpost.is_some() {
+                    continue;
+                }
+                let settled = |pops: Vec<i64>| -> Vec<usize> {
+                    (0..pops.len()).filter(|&i| pops[i] > 0).collect()
+                };
+                let here = settled(
+                    now.body
+                        .regions
+                        .iter()
+                        .map(|r| r.population.raw())
+                        .collect(),
+                );
+                let there = settled(theirs.regions.iter().map(|r| r.field_10).collect());
+                let Some(colony) = &theirs.colony else {
+                    continue;
+                };
+                if here.len() != 1 || here != there {
+                    continue;
+                }
+                let (came, left) = (colony.field_1d8[1], colony.field_1d8[2]);
+                let people = now.body.regions[here[0]].population;
+                assert_eq!(
+                    people,
+                    Fixed::from_raw(theirs.regions[here[0]].field_10 + left - came),
+                    "{file}: star {si} planet {pi}"
+                );
+                compared += 1;
+            }
+        }
+    }
+    if compared == 0 {
+        eprintln!("skipped the check: no two saves a turn apart with a colony landing alike");
+    }
+}

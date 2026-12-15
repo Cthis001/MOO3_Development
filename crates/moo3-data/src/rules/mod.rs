@@ -25,6 +25,7 @@ pub mod homeworld;
 pub mod interest;
 pub mod labour;
 pub mod leader;
+pub mod migration;
 pub mod modifier_scale;
 pub mod population;
 pub mod race;
@@ -61,6 +62,7 @@ pub use homeworld::Homeworlds;
 pub use interest::RateAdjustments;
 pub use labour::LabourRules;
 pub use leader::{EntourageLeader, LeaderRules};
+pub use migration::MigrationTables;
 pub use modifier_scale::ModifierScale;
 pub use population::PopulationTables;
 pub use race::Race;
@@ -187,6 +189,7 @@ impl RuleSet {
             planet_specials: specials::planet::load(self)?,
             start: start::load(self)?,
             population: population::load(self)?,
+            migration: migration::load(self),
             dea: dea::load(self)?,
             government: government::load(self)?,
             combat: combat::load(self)?,
@@ -254,6 +257,9 @@ pub struct GameRules {
     pub start: HomeworldSelection,
     /// Population limits and growth.
     pub population: PopulationTables,
+    /// People moving between regions and planets (`Population.txt`),
+    /// when the rules have it.
+    pub migration: Option<MigrationTables>,
     /// Planet economy areas.
     pub dea: DeaTables,
     /// Governments, their tax rates and the viceroy's tax adjustment.

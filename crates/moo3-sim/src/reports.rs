@@ -172,6 +172,10 @@ pub mod kind {
     /// A planet the empire's people settled became its colony
     /// (`0x69c8b0`): value 1 the planet.
     pub const NEW_COLONY: &str = "NewColony";
+    /// People migrated to a planet the empire made a migration target
+    /// (`0x693b40`): value 1 the planet, value 2 how many, in
+    /// thousandths of a unit.
+    pub const TARGETED_MIGRATION: &str = "TargetedMigration";
     /// First contact with an empire (`0x5bd720`): value 1 the empire.
     pub const FIRST_CONTACT: &str = "FirstContact";
     /// Contact made again after it was lost: value 1 the empire.

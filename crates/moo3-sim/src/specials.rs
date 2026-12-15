@@ -1339,6 +1339,7 @@ pub(crate) mod tests {
             specials: Vec::new(),
         };
         Planet {
+            migration_targets: 0,
             orbit: 1,
             variant: 0,
             body: Body {

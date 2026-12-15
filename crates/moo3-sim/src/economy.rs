@@ -521,11 +521,34 @@ pub(crate) fn gravity_efficiency(cx: &Context<'_>, planet: &Planet) -> Fixed {
 
 /// Region slot 7: the region's fertility level for the race, 1 to 9.
 pub(crate) fn fertility(cx: &Context<'_>, region: &Region) -> usize {
-    if region.ecosystem == NO_REGION {
+    fertility_level(cx.population, region.ecosystem, cx.species.class)
+}
+
+/// Region slot 7 (`0x6bc3c0`) for a region's ecosystem and a species'
+/// climate class on the planet.
+pub(crate) fn fertility_level(tables: &PopulationTables, ecosystem: i8, class: u8) -> usize {
+    if ecosystem == NO_REGION {
         return 1;
     }
-    let d = (i64::from(region.ecosystem) + 2).clamp(0, 4) as usize;
-    usize::from(cx.population.fertility[d][usize::from(cx.species.class.min(7))])
+    let d = (i64::from(ecosystem) + 2).clamp(0, 4) as usize;
+    usize::from(tables.fertility[d][usize::from(class.min(7))])
+}
+
+/// Region slot 44 (`0x6bf8a0`): the jobs in a region, its own buildings'
+/// and each economy area's with its buildings.
+pub(crate) fn region_jobs(
+    dea: &DeaTables,
+    research: &crate::research::ResearchRules,
+    region: &Region,
+) -> Fixed {
+    use crate::planet_buildings::jobs as building_jobs;
+    let mut total = building_jobs(research, &region.buildings);
+    for (slot, kind) in region.areas.0.iter().enumerate() {
+        if let Some(kind) = *kind {
+            total += jobs(dea, kind) + building_jobs(research, &region.area_buildings[slot]);
+        }
+    }
+    total
 }
 
 /// Region slot 6 (`0x6694d0`): the mineral level, 0 to 5, from the planet's
@@ -997,15 +1020,11 @@ pub fn planet_staffing(
     use crate::planet_buildings::jobs as building_jobs;
     let regions = &planet.body.regions;
     let people = regions.iter().fold(Fixed::ZERO, |a, r| a + r.population);
-    let mut total = building_jobs(research, &planet.buildings);
-    for r in regions {
-        total += building_jobs(research, &r.buildings);
-        for (slot, kind) in r.areas.0.iter().enumerate() {
-            if let Some(kind) = *kind {
-                total += jobs(dea, kind) + building_jobs(research, &r.area_buildings[slot]);
-            }
-        }
-    }
+    let total = regions
+        .iter()
+        .fold(building_jobs(research, &planet.buildings), |a, r| {
+            a + region_jobs(dea, research, r)
+        });
     (people, total, staffing(people, total))
 }
 

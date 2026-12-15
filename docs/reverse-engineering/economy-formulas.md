@@ -26,13 +26,15 @@ sheet layout. Those spots are marked "probably".
 - **Industry also burns minerals.** `FactoryConversionRate` (4 down to 1
   minerals per unit, chosen by a modifier level) limits what industry can
   make from the minerals on hand.
-- **Population growth is piecewise.** The planet's environment class picks
-  three rates from `PopulationGrowthPlanet`, applied in three bands of how
-  far the population is below its limits. The sum is scaled by
-  (Jobs multiplier + Fertility multiplier) from `PopGrowth`, then rounded.
-- **Migration uses `StayPercentage`.** Each turn, each race on each planet
-  can push migrants out. One path rolls d100 against the race's stay
-  percentage plus a `GrowPush` modifier.
+- **Population growth** is `0x6bccc0`, driven by `MaxGrowthRate` and
+  `FertilityLevel` ([`population.md`](population.md)). The piecewise
+  function this pass first took for growth, `0x6b6aa0`, weighs a region
+  as a place for another region's growth to settle.
+- **Migration uses `StayPercentage`.** Each turn a region's growth can
+  leave it: a d100 roll against the species' stay percentage plus a
+  `GrowPush` modifier. A second step moves a share of a crowded or
+  restless region's people to a planet that pulls them
+  ([`migration.md`](migration.md)).
 
 ## The modifier stack
 
@@ -121,9 +123,13 @@ Mining (`tMineDEA`) follows the same pattern with `MineEfficiency` and
 
 ## Population growth
 
-> **Update (plan item 3.5):** `0x6b6aa0` turns out to be dead code. The
-> growth the game runs is `0x6bccc0`, driven by `MaxGrowthRate` and
-> `FertilityLevel`. See [`population.md`](population.md).
+> **Update (plan items 3.5 and 5.9):** the growth the game runs is
+> `0x6bccc0`, driven by `MaxGrowthRate` and `FertilityLevel`
+> ([`population.md`](population.md)). `0x6b6aa0` below is not growth: it
+> is the weight of a region as a destination for another region's
+> growth. The steps below are this pass's first reading; the checked
+> version, with which side of each gap the people are on, is in
+> [`migration.md`](migration.md).
 
 `0x6b8840` loads `Population.txt`. Arrays by index:
 
@@ -158,18 +164,24 @@ Mining (`tMineDEA`) follows the same pattern with `MineEfficiency` and
 
 ## Migration
 
-`0x6b7000` ("PushPull Migration") runs once per turn. It walks every
-empire's planets and every race on them (`0x6b6340`). For each one, the push
-amount comes from `0x6b68d0`:
+> **Update (plan item 5.9):** this section was a first reading and mixed
+> two steps. [`migration.md`](migration.md) has both as ported: the
+> growth spill (`0x6b6340`, with `0x6b68d0` and `0x6b6aa0`) and
+> migration proper (`0x6b7000`, with the push score and the
+> `PushPullPlanet` and `PushPullRegion` pulls).
 
-- **Normal case.** `push = (pop x 10 - limit x 1000 x 0.0075) / 10` when that
-  is positive. 0.0075 is a constant in the exe, not a sheet value.
-- **Second case** (chosen by a comparison against the constant 0.02). Roll
-  d100 with the game RNG. If the roll is over `StayPercentage[race]` plus
-  the `GrowPush` modifier, the whole movable amount leaves.
+`0x6b6340` runs once per star per turn and walks every region there. For
+each one, the amount that leaves comes from `0x6b68d0`:
 
-Positive pushes are queued as migrants (16-byte records) and placed by the
-pull side (`PushPullPlanet`, `PushPullRegion`) afterwards.
+- **Growth of 0.02 or less.** `push = (pop x 10 - limit x 1000 x 0.0075) / 10`
+  when that is positive. 0.0075 and 0.02 are constants in the exe, not
+  sheet values.
+- **Growth above 0.02.** Roll d100 with the game RNG. If the roll is over
+  `StayPercentage[species]` plus the `GrowPush` modifier, the whole of
+  the turn's growth leaves.
+
+Positive pushes are queued as migrants (16-byte records) and placed in a
+second pass, by the weight `0x6b6aa0` gives each other region.
 
 ## What this means for the rewrite
 

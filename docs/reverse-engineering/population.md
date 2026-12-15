@@ -139,14 +139,17 @@ species and race), then the planet's chain (planet slot 46, `0x6a1f20`:
 with a colony, the planet's list `+0x50` and the colony's `+0x258`; then
 the system's).
 
-### The other growth function is dead code
+### The other "growth" function weighs a destination
 
 [`economy-formulas.md`](economy-formulas.md) describes `0x6b6aa0` (bands
-from `PopulationGrowthPlanet`, multipliers from `PopGrowth`). Its only
-caller, `0x6b6340`, calls it from blocks the decompiler marks unreachable,
-and the only other reference is a data table. The disassembly also shows
-that two of its three bands do not depend on the population at all
-(`L - 0.9 L` and `L - 0.75 L`). The port follows `0x6bccc0`.
+from `PopulationGrowthPlanet`, multipliers from `PopGrowth`) as growth.
+It is not growth, and it is not dead code as this section used to say:
+its caller, `0x6b6340`, calls it from blocks the decompiler marks
+unreachable, but the disassembly shows the call. It gives each region a
+weight as a place for another region's growth to settle
+([`migration.md`](migration.md)). Two of its three bands do not depend
+on the population at all (`L - 0.9 L` and `L - 0.75 L`). Growth itself
+is `0x6bccc0`.
 
 ## Homeworlds (`0x405260`)
 
@@ -201,13 +204,19 @@ runs each region's growth, and adds the changes up in the colony
 The port does the same for every planet with people. Each region grows
 by its own people's rules: the owner's, or those of another people
 living there (natives; see [`planet-specials.md`](planet-specials.md)).
-The change is worked out before the economy but added to the regions
-only after it (pass 124): in the saves, a turn's cement (`CementPerPop`
-times each region's population) is exactly the previous turn's regions
-times the rate, so the economy still sees the population from before the
-turn's growth. Food comes from the planet's last economy ledger (see
+Growth runs after the economy and after colony ships land, in each
+star's turn (pass 164; the order is in [`migration.md`](migration.md)).
+So the economy sees the population from before the turn's growth: in
+the saves, a turn's cement (`CementPerPop` times each region's
+population) is exactly the previous turn's regions times the rate. Food
+comes from the ledger the economy has just written (see
 [`economy-turn.md`](economy-turn.md)): `x` and `y` are the shares of bio
 and mineral food needs that were met.
+
+A colony grows on the turn it lands. Its planet's lists were filled
+before the landing, so for that turn they are an unowned planet's: every
+special counts twice (below) and the limit is not scaled by the region's
+ecosystem. Two landings in the saves give exactly the port's figures.
 
 ### Specials count twice on a planet nobody owns
 
@@ -236,9 +245,9 @@ all 60 native figures exactly, and every owned region exactly on the
 turns where no people moved between regions. The test
 `saved_natives_come_in_and_grow_as_saved` repeats the native check on
 whatever saves the install has. The owned regions that differ are
-migration: on those turns the third of the colony's five figures at
-`+0x1d8` is not 0 and equals what moved, and a new colony's growth turns
-up in a neighbouring empty region.
+migration ([`migration.md`](migration.md)): on those turns the third of
+the colony's five figures at `+0x1d8` is not 0 and equals what moved,
+and a new colony's growth turns up in a neighbouring empty region.
 
 ## Still open
 
@@ -250,5 +259,6 @@ up in a neighbouring empty region.
   and unrest state's entries on the region's list for `MaxPop`,
   `mPopGrow` and `StrvRate` (whether any shipped row carries those tags
   there was not checked).
-- Migration (`0x6b7000`, see [`economy-formulas.md`](economy-formulas.md)):
-  people moving between regions and planets, part of plan item 5.9.
+- Migration is ported ([`migration.md`](migration.md)). The command that
+  makes a planet a migration target and the computer's choice of targets
+  are not, so only games brought in from original saves have targets.
