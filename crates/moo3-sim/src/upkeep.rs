@@ -16,7 +16,7 @@ use crate::system::Planet;
 pub const CATEGORIES: usize = TERRAFORMING + 1;
 
 /// The planet's upkeep multiplier (`mMaintAU`).
-const MAINTENANCE: Tag = Tag::new("mMaintAU");
+pub(crate) const MAINTENANCE: Tag = Tag::new("mMaintAU");
 
 /// The Heavy Foot of Government's modifiers.
 const HEAVY_FOOT: Tag = Tag::new("HFofGovt");

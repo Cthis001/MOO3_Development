@@ -1107,6 +1107,7 @@ impl GameState {
                 (
                     rates[moo3_data::rules::fleet::upkeep::BUILDINGS],
                     &garrisons,
+                    self.opening,
                 ),
                 &mut rng,
             );
@@ -1118,6 +1119,24 @@ impl GameState {
                 // New ground units join the pool (empire slot 231).
                 for unit in i.recruits {
                     crate::ground::return_to_pool(&mut e.troop_pool, unit);
+                }
+                // What its planets could not keep up.
+                for ship in i.scrapped_ships {
+                    if let Some(s) = self.fleets.ships.get_mut(ship) {
+                        s.gone = true;
+                        s.task_force = None;
+                    }
+                }
+                for (star, orbit, category) in i.scrapped {
+                    use crate::reports::{kind, Report, Value};
+                    let kind = match category {
+                        crate::spending::IMPROVEMENTS => kind::ECON_MAINT_SCRAP,
+                        crate::spending::MILITARY => kind::SECURITY_MAINT_SCRAP,
+                        // Told under a name no text has (see `kind`).
+                        _ => continue,
+                    };
+                    let planet = Value::Planet { star, orbit };
+                    self.reports.push(Report::new(e.id, kind).value1(planet));
                 }
                 e.treasury = e.treasury.saturating_add(i.taxes);
                 e.ledger.taxes = i.taxes;
