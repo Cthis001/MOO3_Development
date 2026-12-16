@@ -3253,6 +3253,7 @@ fn ships_that_meet_fight() {
         fire_delay: Fixed::ONE,
         shield_penetration: Fixed::ONE,
         armor_piercing: Fixed::ONE,
+        visual: 0,
     };
     let design = |guns: usize, hull: i64| Design {
         name: "W".into(),
@@ -3396,6 +3397,7 @@ fn real_battles_file_research_requests() {
         fire_delay: Fixed::ONE,
         shield_penetration: Fixed::ONE,
         armor_piercing: Fixed::ONE,
+        visual: 0,
     };
     let design = |guns: usize, hull: i64| Design {
         name: "W".into(),
@@ -5943,6 +5945,7 @@ fn real_beaten_planets_lose_their_bases() {
         fire_delay: Fixed::ONE,
         shield_penetration: Fixed::ONE,
         armor_piercing: Fixed::ONE,
+        visual: 0,
     };
     s.empires[1].designs[d].combat.mounts = vec![gun; 10];
     fight_battles(&mut s, &found);
@@ -8943,6 +8946,7 @@ fn a_task_force_that_gets_away_turns_back() {
         fire_delay: Fixed::ONE,
         shield_penetration: Fixed::ONE,
         armor_piercing: Fixed::ONE,
+        visual: 0,
     };
     let design = |guns: usize, hull: i64| Design {
         name: "W".into(),

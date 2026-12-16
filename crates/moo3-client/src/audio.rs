@@ -15,8 +15,10 @@ pub const MAP_MUSIC: &str = "UI/UINavigation.aif";
 /// Sound output while the window is open.
 pub struct Audio {
     mixer: Arc<Mutex<Mixer>>,
-    /// The interface sounds, by file stem.
+    /// The interface and space battle sounds, by file stem.
     sounds: HashMap<String, Sound>,
+    /// How each weapon's shots sound (`SCD_Effects`).
+    effects: Vec<moo3_data::rules::effects::WeaponEffect>,
     music_dir: std::path::PathBuf,
     /// `Music.txt`, and every track under `Music`.
     table: moo3_data::music::MusicTable,
@@ -41,7 +43,8 @@ impl Audio {
         let mut sounds = HashMap::new();
         if let Ok(mut mob) = moo3_data::mob::MobArchive::open(install.sound_mob()) {
             let entries: Vec<_> = mob.files().cloned().collect();
-            for e in entries.iter().filter(|e| e.name.contains("UI sounds/")) {
+            let wanted = |n: &str| n.contains("UI sounds/") || n.contains("SpaceCombat/");
+            for e in entries.iter().filter(|e| wanted(&e.name)) {
                 let Ok(bytes) = mob.read_entry(e) else {
                     continue;
                 };
@@ -59,14 +62,20 @@ impl Audio {
             }
         }
         let music_dir = install.music_dir();
-        let table = install
-            .rules()
-            .map(|r| moo3_data::music::table(&r))
+        let rules = install.rules().ok();
+        let table = rules
+            .as_ref()
+            .map(moo3_data::music::table)
+            .unwrap_or_default();
+        let effects = rules
+            .as_ref()
+            .and_then(|r| moo3_data::rules::effects::load(r).ok())
             .unwrap_or_default();
         let tracks = moo3_data::music::tracks(&music_dir).unwrap_or_default();
         let audio = Audio {
             mixer,
             sounds,
+            effects,
             music_dir,
             table,
             tracks,
@@ -148,6 +157,26 @@ impl Audio {
         if let Ok(mut m) = self.mixer.lock() {
             m.effects_volume = effects;
             m.music_volume = music;
+        }
+    }
+
+    /// How loud a space battle's sounds play, 0 to 1.
+    pub fn set_combat_volume(&self, volume: f32) {
+        if let Ok(mut m) = self.mixer.lock() {
+            m.combat_volume = volume;
+        }
+    }
+
+    /// How each weapon's shots sound.
+    pub fn effects(&self) -> &[moo3_data::rules::effects::WeaponEffect] {
+        &self.effects
+    }
+
+    /// Play a space battle's sound by its file stem; one the install
+    /// does not have stays silent.
+    pub fn play_combat(&self, name: &str) {
+        if let (Some(s), Ok(mut m)) = (self.sounds.get(name), self.mixer.lock()) {
+            m.play_combat(s);
         }
     }
 

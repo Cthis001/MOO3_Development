@@ -3354,7 +3354,13 @@ impl App {
         let passed = now.duration_since(last);
         if passed >= STEP {
             self.battle_step = Some(now);
+            let was = view.time;
             view.advance(passed.as_secs_f32().min(0.25));
+            if let Some(a) = &self.audio {
+                for s in view.sounds(was, view.time, a.effects(), self.session.player) {
+                    a.play_combat(&s);
+                }
+            }
             if view.finished() {
                 self.hud.battle = None;
             }
@@ -4211,6 +4217,7 @@ impl App {
             }
             if let Some(a) = &self.audio {
                 a.set_volumes(options::gain(o.ui_volume), options::gain(o.music_volume));
+                a.set_combat_volume(options::gain(o.combat_volume));
             }
             self.hud.settings = o;
         }
@@ -4336,7 +4343,12 @@ impl App {
             .map_or((moo3_sim::empire::ELDER_SPECIES, 0), |i| {
                 (i.race.species, i.race.race)
             });
-        let mood = main_screen::battle_mood(&self.hud.combat, me).unwrap_or(Mood::Navigation);
+        // A battle on screen plays its race's Conflict theme
+        // (`tGameStateSpaceCombat_v4`, `0x4d9d30`).
+        let mood = match &self.hud.battle {
+            Some(_) => Mood::Conflict,
+            None => main_screen::battle_mood(&self.hud.combat, me).unwrap_or(Mood::Navigation),
+        };
         a.mood(mood, species, race);
     }
 
@@ -4597,6 +4609,7 @@ impl ApplicationHandler for App {
                         moo3_client::options::gain(s.ui_volume),
                         moo3_client::options::gain(s.music_volume),
                     );
+                    a.set_combat_volume(moo3_client::options::gain(s.combat_volume));
                     self.audio = Some(a);
                 }
                 Err(e) => eprintln!("no sound: {e}"),

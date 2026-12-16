@@ -59,6 +59,9 @@ pub struct ShipWeapon {
     /// Its index (`Weapon#`).
     pub index: i64,
     pub size_fudge: f64,
+    /// How its shots look and sound in a battle (`Visual`): an `ID` of
+    /// the `SCD_Effects` tables ([`super::effects`]).
+    pub visual: i64,
 }
 
 /// A missile warhead.
@@ -252,6 +255,7 @@ pub fn load(set: &RuleSet) -> Result<CombatRules> {
                 level: cx.i64(row, "Level")?,
                 index: cx.i64(row, "Weapon#")?,
                 size_fudge: cx.f64(row, "SizeFudge")?,
+                visual: cx.i64(row, "Visual")?,
             })
         })?,
         warheads: rows(set, MISSILES_FILE, "Warheads", |cx, row| {

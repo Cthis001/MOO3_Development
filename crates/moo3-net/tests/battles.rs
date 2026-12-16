@@ -52,6 +52,7 @@ fn game() -> GameState {
         fire_delay: Fixed::ONE,
         shield_penetration: Fixed::ONE,
         armor_piercing: Fixed::ONE,
+        visual: 0,
     };
     let design = |guns: usize, hull: i64| Design {
         name: "W".into(),

@@ -560,6 +560,7 @@ mod tests {
             fire_delay: f(2),
             shield_penetration: Fixed::ONE,
             armor_piercing: Fixed::ONE,
+            visual: 0,
         }
     }
 

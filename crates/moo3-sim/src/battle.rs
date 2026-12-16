@@ -948,8 +948,13 @@ pub fn resolve_on(
                 volleys += u32::from(fired.is_some());
                 if let (Some(film), Some(target)) = (film.as_deref_mut(), fired) {
                     let what = match target {
-                        Target::Ship(to) => Happening::Shot { from: i, to },
-                        Target::Missile(_) => Happening::Intercept { from: i },
+                        (Target::Ship(to), struck) => Happening::Shot {
+                            from: i,
+                            to,
+                            visual: weapon.visual,
+                            struck,
+                        },
+                        (Target::Missile(_), _) => Happening::Intercept { from: i },
                     };
                     film.note(t, what);
                 }
@@ -1111,7 +1116,7 @@ fn shoot(
     ground: &Ground,
     t: i64,
     rng: &mut GameRng,
-) -> Option<Target> {
+) -> Option<(Target, u8)> {
     let side = ships[i].side;
     let reach = Fixed::from_int(STRIKE_RANGE);
     let aimed = if ships[i].fighter {
@@ -1140,10 +1145,11 @@ fn shoot(
         }
     };
     let volley = fire(weapon, &Shot::at(at), rng);
+    let mut struck = 0;
     for _ in 0..volley.hits {
-        target.take(weapon.hit(volley.damage, t), rng);
+        struck |= crate::film::struck::of(&target.take(weapon.hit(volley.damage, t), rng));
     }
-    Some(aimed)
+    Some((aimed, struck))
 }
 
 /// A rack of ship `i` launches: as many missiles as its warhead has
@@ -1943,6 +1949,7 @@ mod tests {
             fire_delay: Fixed::ONE,
             shield_penetration: Fixed::ONE,
             armor_piercing: Fixed::ONE,
+            visual: 0,
         }
     }
 
