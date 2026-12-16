@@ -51,7 +51,7 @@ player's own install, without that class of bug.
 | Phase | Milestone | Exit criteria | Status |
 |---|---|---|---|
 | 0. Foundations | M0: workspace and CI | Crates, lints, 3-OS CI, soak run | **Done** (PR #1) |
-| 1. Understand the original | M1: original mapped | Install map, rules spec, data loader, exe first pass, Ghidra passes on turn order, command buffers, orders, espionage, aging, combat damage, column usage, economy formulas, government/unrest/research, string tables, ship designs; still open: 2.12, 2.13 | **In progress** |
+| 1. Understand the original | M1: original mapped | Install map, rules spec, data loader, exe first pass, Ghidra passes on turn order, command buffers, orders, espionage, aging, combat damage, column usage, economy formulas, government/unrest/research, string tables, ship designs; still open: 2.12 | **In progress** |
 | 2. Core simulation | M2: a galaxy that lives | Galaxy, planets, population, economy, research and ship movement run for 1,000 turns headless from real data, deterministically | **In progress**: turn pipeline, commands, galaxy generation, star systems and homeworlds done |
 | 3. Conflict and politics | M3: full rules, AI vs AI | Space and ground combat, diplomacy, Senate, spies, events, victory; AI empires play a full game to the end headless | Not started |
 | 4. Multiplayer | M4: two PCs play a game | Command protocol, LAN discovery, direct IP, resume, drop-to-AI, desync detection, shared combat | Not started (design inputs from phase 1) |
@@ -93,7 +93,7 @@ Status: **Done**, **In progress**, Not started. PR numbers link the work.
 | 2.10 | String tables (`wStrings.mob`, UTF-16) loader (`moo3_data::strings`) | **Done** (#13) |
 | 2.11 | Ship designs (`.shp`) reader (`moo3_data::ships`, [`ship-designs.md`](reverse-engineering/ship-designs.md)) | **Done** (#14); some numeric fields still unnamed |
 | 2.12 | Two-PC LAN test of the original's multiplayer, packet capture on port 25711 | Not started |
-| 2.13 | Resolve the "Not confirmed" rules list by testing the original | Not started |
+| 2.13 | Resolve the "Not confirmed" rules list by testing the original | **Done** (pass 190), from the original's code instead of by testing |
 
 ### 3. Core simulation (`moo3-sim`)
 
@@ -130,7 +130,7 @@ Status: **Done**, **In progress**, Not started. PR numbers link the work.
 
 | ID | Deliverable | Status |
 |---|---|---|
-| 5.1 | Space combat resolution (weapons, shields, damage order, missiles, fighters) | In progress: combat rules load (#59); weapon fire ported (#60); shields, armor and hull (#61); design weapons (#62); design defenses (#63); provisional auto-resolve (#64); find battles and space combat in the turn, missiles, fighters (local, waiting for CI); the real-time battle's stages, attacks, shooting and time limit traced, and the time limit ported (pass 90); planets fight with their buildings and their owner's best parts (pass 94); a losing side breaks off and its task forces get away (pass 162) |
+| 5.1 | Space combat resolution (weapons, shields, damage order, missiles, fighters) | In progress: combat rules load (#59); weapon fire ported (#60); shields, armor and hull (#61); design weapons (#62); design defenses (#63); provisional auto-resolve (#64); find battles and space combat in the turn, missiles, fighters (local, waiting for CI); the real-time battle's stages, attacks, shooting and time limit traced, and the time limit ported (pass 90); planets fight with their buildings and their owner's best parts (pass 94); a losing side breaks off and its task forces get away (pass 162); at most 10 task forces a side, with ships in reserve left out (pass 190) |
 | 5.2 | Bombardment and ground combat | Done but for special attacks: turn steps scoped, ground unit tables loaded, the AI's troop mix and next troop, militia a planet raises, a unit's base stats, how a battle opens, its rounds and how it ends, a unit's stats in battle and on the battlefield, how each side is set up and where they fight, a whole battle end to end, bombardment's toll on troops and people, troops on planets and transports, the landing order, ground battles in the turn, the empire's unit pool and the orders that load or garrison troops, recruiting through the planet's ground unit queue, what transports carry, the bombard order and its strength, battle plan orders, bombardment, events and ground battles knocking down buildings and areas (passes 95 and 96); a person lands troops, bombards and destroys planets from the system panel (pass 189). Left for later: ordering nuclear, biological and chemical attacks in a ground battle (only the default roll for nuclear ones is ported) |
 | 5.3 | Diplomacy messages and treaties | **Done**: relations, contact, base relations, the turn's drift, war lapse and enforced peace (pass 44); messages and declaring war (pass 45); peace offers, treaties, answers and the AI's answer (pass 46); war losses (pass 47; a conquered planet's value since pass 108); trade agreements (pass 48); sanctions, embargoes, ending agreements and tribute (pass 49). Gifts, demands and exchanges of technologies (pass 182), planets (pass 183) and promised pronouncements (pass 184); counter-offers (pass 185). Threats, and calling an ally into a war (pass 188, the new `CallAlly` order; the AI's own messages followed in 5.8, pass 69). 5.3 is done |
 | 5.4 | Orion Senate, laws and votes | Done: seats, votes, the senate's trade, bills, laws, punishments and elections, with orders to propose, second, vote and choose a president (pass 51). The New Orions' seat and the diplomatic victory followed in 5.6 and 5.7. Done: the AI's senate play came with 5.8 (passes 68 to 70) |
@@ -166,7 +166,7 @@ Status: **Done**, **In progress**, Not started. PR numbers link the work.
 
 ## 5. Next up
 
-1. The main Ghidra passes are done, including 2.7c. 2.10 and 2.11 (string tables, ship designs) are next; 2.12 and 2.13 need the original game running on two PCs.
+1. The main Ghidra passes are done, including 2.7c. 2.10 and 2.11 (string tables, ship designs) are next; 2.12 needs the original game running on two PCs.
 2. Write 4.1 (protocol design) and build 3.2 and 3.3 on it, so the sim is
    multiplayer-shaped before it grows.
 3. Then fill in the core sim (3.4 onward) from the data tables.

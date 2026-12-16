@@ -597,7 +597,7 @@ pub struct Conflict {
 }
 
 /// `0x4d0a50` (find battles): at each star, the empires with ships there
-/// (not passing through on a lane) and the empires whose colonies are
+/// (not passing through on a lane, nor waiting in reserve: [`in_reserve`]) and the empires whose colonies are
 /// there, in id order, and one conflict for each hostile pair, the lower
 /// id first. Stars in id order.
 ///
@@ -608,7 +608,10 @@ pub fn find_battles(state: &crate::GameState) -> Vec<Conflict> {
     use std::collections::{BTreeMap, BTreeSet};
     let mut present: BTreeMap<StarId, BTreeSet<EmpireId>> = BTreeMap::new();
     let fleets = &state.fleets;
-    for ship in fleets.ships.iter().filter(|s| !s.gone) {
+    for ship in fleets.ships.iter() {
+        if ship.gone || in_reserve(state, ship) {
+            continue;
+        }
         let moving = ship
             .task_force
             .and_then(|t| fleets.task_forces.get(t.0 as usize))
@@ -657,8 +660,62 @@ pub fn time_limit(timer: Option<u32>) -> i64 {
     }
 }
 
-/// The ships one empire has at a star and not on a lane, in id order.
+/// The most task forces a side brings to a battle (`0x9055d0`). Its system
+/// ships count as one.
+pub const MOST_TASK_FORCES: usize = 10;
+/// The most of an empire's system ships that fight (`0x46bd90`).
+pub const MOST_SYSTEM_SHIPS: usize = 18;
+
+/// Whether a ship waits for a task force. The original keeps such ships on
+/// the empire's own list (`+0x29c`), at no star, so they neither fight nor
+/// are fought. The Guardian's ships stand with the system's.
+fn in_reserve(state: &crate::GameState, ship: &crate::fleet::Ship) -> bool {
+    ship.task_force.is_none()
+        && ship.owner != crate::guardian::GUARDIAN
+        && state
+            .design(ship.owner, ship.design)
+            .is_some_and(|d| d.kind == crate::fleet::HullKind::Star)
+}
+
+/// The ships one empire fights with at a star, in id order: those of its
+/// task forces not on a lane, and its system ships and orbitals. The
+/// system ships are one more task force, "System Defense Ships", with at
+/// most [`MOST_SYSTEM_SHIPS`] of them. That one counts first, then the
+/// task forces in id order, up to [`MOST_TASK_FORCES`] (`0x4d0a50`); the
+/// rest sit the battle out.
 fn ships_at(state: &crate::GameState, star: StarId, owner: EmpireId) -> Vec<usize> {
+    let here = all_ships_at(state, star, owner);
+    let fleets = &state.fleets;
+    let is_system = |i: usize| {
+        let s = &fleets.ships[i];
+        s.task_force.is_none()
+            && state
+                .design(s.owner, s.design)
+                .is_some_and(|d| d.kind == crate::fleet::HullKind::System)
+    };
+    let system = here.iter().filter(|&&i| is_system(i)).count();
+    let forces: std::collections::BTreeSet<u32> = here
+        .iter()
+        .filter_map(|&i| fleets.ships[i].task_force.map(|t| t.0))
+        .collect();
+    let room = MOST_TASK_FORCES - usize::from(system > 0);
+    let fights: Vec<u32> = forces.into_iter().take(room).collect();
+    let mut placed = 0;
+    here.into_iter()
+        .filter(|&i| match fleets.ships[i].task_force {
+            Some(t) => fights.contains(&t.0),
+            None if is_system(i) => {
+                placed += 1;
+                placed <= MOST_SYSTEM_SHIPS
+            }
+            None => true,
+        })
+        .collect()
+}
+
+/// The ships one empire has at a star, not on a lane nor in reserve, in id
+/// order.
+fn all_ships_at(state: &crate::GameState, star: StarId, owner: EmpireId) -> Vec<usize> {
     let fleets = &state.fleets;
     (0..fleets.ships.len())
         .filter(|&i| {
@@ -666,6 +723,7 @@ fn ships_at(state: &crate::GameState, star: StarId, owner: EmpireId) -> Vec<usiz
             !s.gone
                 && s.owner == owner
                 && s.star == star
+                && !in_reserve(state, s)
                 && !s
                     .task_force
                     .and_then(|t| fleets.task_forces.get(t.0 as usize))
@@ -1303,6 +1361,99 @@ mod tests {
         // Landing at 6 brings it into a fight there.
         s.fleets.task_forces[0].travel = None;
         assert_eq!(find_battles(&s).last(), Some(&c(6, 1, 3)));
+    }
+
+    #[test]
+    fn ten_task_forces_and_eighteen_system_ships_fight() {
+        use crate::fleet::{Design, HullKind, Rings, Ship, TaskForce};
+        use moo3_core::{ShipId, TaskForceId};
+        let mut s = crate::GameState::new(1, &Default::default());
+        let me = EmpireId(1);
+        let hull = |kind| Design {
+            name: String::new(),
+            kind,
+            mission: 0,
+            warp_speed: Fixed::ZERO,
+            colony_pods: 0,
+            outpost_pods: 0,
+            troop_capacity: 0,
+            hull_size: 0,
+            bombard: Fixed::ZERO,
+            cost: Fixed::ZERO,
+            deleted: false,
+            obsolete: false,
+            combat: Default::default(),
+        };
+        for id in [EmpireId(0), me] {
+            let ai = crate::empire::Controller::Ai;
+            let mut e = crate::empire::Empire::new(id, String::new(), ai, 0, None);
+            e.designs = vec![hull(HullKind::Star), hull(HullKind::System)];
+            s.empires.push(e);
+        }
+        s.fleets = Default::default();
+        let mut add = |design: u16, force: Option<u32>| {
+            let id = ShipId(s.fleets.ships.len() as u32);
+            s.fleets.ships.push(Ship {
+                id,
+                owner: me,
+                design,
+                star: StarId(5),
+                task_force: force.map(TaskForceId),
+                gone: false,
+                regroup: 0,
+                settle: None,
+            });
+        };
+        // Twelve task forces of one ship, and one ship in reserve.
+        for t in 0..12 {
+            add(0, Some(t));
+        }
+        add(0, None);
+        for t in 0..12 {
+            s.fleets.task_forces.push(TaskForce {
+                id: TaskForceId(t),
+                owner: me,
+                name: String::new(),
+                mission: 0,
+                size: 0,
+                stealth: 0,
+                star: StarId(5),
+                rings: Rings::default(),
+                travel: None,
+                route: Vec::new(),
+                colonize: None,
+                disbanded: false,
+                disbanding: false,
+                expedition: false,
+                duty: None,
+                last_star: None,
+                blocked: false,
+                troops: Vec::new(),
+            });
+        }
+        let star = StarId(5);
+        assert_eq!(ships_at(&s, star, me), (0..10).collect::<Vec<_>>());
+        // Twenty system ships take one of the ten places, and two of them
+        // have no room.
+        for _ in 0..20 {
+            let id = ShipId(s.fleets.ships.len() as u32);
+            let ship = Ship {
+                id,
+                design: 1,
+                task_force: None,
+                ..s.fleets.ships[0].clone()
+            };
+            s.fleets.ships.push(ship);
+        }
+        let fight: Vec<usize> = (0..9).chain(13..31).collect();
+        assert_eq!(ships_at(&s, star, me), fight);
+        // A ship in reserve alone starts no battle.
+        for ship in &mut s.fleets.ships {
+            ship.gone = ship.id.0 != 12;
+        }
+        assert!(!in_reserve(&s, &s.fleets.ships[0]));
+        assert!(in_reserve(&s, &s.fleets.ships[12]));
+        assert!(find_battles(&s).iter().all(|c| c.star != star));
     }
 
     fn launcher(side: u8, ammo: u32, hull: i64) -> CombatShip {

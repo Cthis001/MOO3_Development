@@ -398,8 +398,18 @@ hostile). Empires that have met but signed nothing are in state 2 and
 fight too; see `diplomacy.md`, which the port follows
 (`Diplomacy::hostile`).
 
-`moo3_sim::battle::find_battles` ports this; ships on a lane count only
-when they arrive.
+**Who fights (pass 190).** The same step fills each side with at most 10
+task forces (`0x9055d0`), in the order of the star's list. Each empire of
+the side with a system ship there takes one place first, for the "System
+Defense Ships" task force that the battle makes for it (`0x46bd90`), which
+holds at most 18 of them. The other task forces sit the battle out. Ships
+in reserve are on the empire's own list, not at a star, so they never
+fight. Empires allied to one side and hostile to the other join the battle
+too, unless they are at odds with someone on it (not ported yet).
+
+`moo3_sim::battle::find_battles` ports the pairs, and `ships_at` the
+limits, with task forces in id order; ships on a lane count only when they
+arrive.
 
 The turn now runs it: `fight_battles` fights each conflict with the
 provisional auto-resolve, between the two empires' ships at the star,
