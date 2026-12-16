@@ -223,6 +223,7 @@ pub fn combatant(
             destroyed: false,
         },
         fighter: false,
+        launched_at: 0,
         planet: true,
         group: None,
         retreated: false,
@@ -258,8 +259,10 @@ pub fn combatant(
                 let rack = Rack {
                     warhead,
                     ammo: 100,
-                    speed: arsenal.missile_options[0],
-                    hull: fx(c.values[0]) * v("UniSpace"),
+                    missile: Defenses::of_craft(
+                        fx(c.values[0]) * v("UniSpace"),
+                        &arsenal.missile_options,
+                    ),
                 };
                 ship.racks.push(RackMount {
                     rack,
@@ -298,8 +301,10 @@ pub fn combatant(
                 mul(&mut h.values[13], fx(c.values[2]));
                 let bay = Bay {
                     weapon: Weapon::from_warhead(&h),
-                    hull: fx(c.standard.amount) * v("UniSpace"),
-                    speed: arsenal.fighter_options[0],
+                    fighter: Defenses::of_craft(
+                        fx(c.standard.amount) * v("UniSpace"),
+                        &arsenal.fighter_options,
+                    ),
                 };
                 ship.bays.push(BayMount { bay, ready_at: 0 });
             }
@@ -496,7 +501,8 @@ mod tests {
         // 5 x 3 (chassis) x 4 (building).
         assert_eq!(rack.warhead.near_damage, f(60));
         assert_eq!(rack.warhead.shots, 60);
-        assert_eq!(rack.hull, f(6));
-        assert_eq!(rack.speed, f(800));
+        assert_eq!(rack.missile.hull, f(6));
+        assert_eq!(rack.missile.armor.points, f(800));
+        assert!(rack.missile.shield.is_none());
     }
 }

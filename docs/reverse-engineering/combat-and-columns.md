@@ -456,12 +456,41 @@ missile's size), `MaxAccry`, `AccDisSt`, `AccDisEn`, `NearDamg`,
 `Multfire` and `FireDlay` (45 seconds for an unmodified warhead, the
 sheet's value).
 
-The provisional battle adds racks: each launches as soon as it is ready
-while it has ammunition, and the missile lands after flying the
-engagement distance at the chassis's first extra value (800 in every
-shipped design) as its speed, which is a guess. It then fires its
-warhead once. Point defense does not shoot missiles down yet, and the
-missile's own hull, armor and shield are not used.
+**In flight (pass 193).** A launch puts as many missiles in one task
+force as the warhead's `Multfire` times the component's count (rack
+`+0x98`, record `+4`), each a ship of its own whose warhead fires once
+(shots 1, reload 999,999). `0x5238c0` gives each the rack's hull, armor
+(`ArmorVal`, `Deflects`) and, when it has strength, shield (`  ShdStr`,
+`  StpPow`, `Recharge`). Those five are the chassis's first extra values,
+from its options. So the 800 in every shipped design is armor, not a
+speed as first guessed.
+
+* Speed: `0x470440` raises the group's speed to at least 15,000 for
+  missiles and 10,000 for fighters, and the object's attribute is 0.2171
+  of that (`0x8fcf1c`): 3256.5 and 2171. These are read as distance a
+  second: `0x550340` divides a distance by the attribute and leads the
+  target by the result.
+* A missile goes off within 1700 x 1.5 = 2550 of its target, twice that
+  for a planet (`0x550f30`). A fighter group fires while within 2550
+  (`0x551f10`).
+* When its target is gone, a missile or fighter takes the nearest ship,
+  orbital or planet, and other missiles and fighters only when there is
+  none (`0x550ad0`, `0x551a00`).
+
+**Point defense.** There is no special rule for point defense mounts in
+the targeting. The fire-at-anything order that every task force and
+planet gets (`0x54b230`) first takes the first enemy missile group (kind
+4) in the list within 8500 (the square is compared with 72,250,001) and
+with nothing in the way, then the first fighter group (kind 3), and only
+then its own target or the nearest ship (`0x54aa60`). All its ready
+weapons fire at the group chosen.
+
+**In the port** (`battle::{aim, shoot, launch, explode}`): the same order
+and speeds, at the one engagement distance of 4500. From there a missile
+is in the air only 0.6 seconds, so only the guns that come ready in that
+time fire at it; the original also launches from further off. A gun picks
+its target anew at each shot rather than about once a second, and a
+missile is sent at a random enemy's task force.
 
 ## Fighters (pass 20)
 
@@ -475,9 +504,9 @@ The launch count (`+0xb0` of the bay) comes from stat 14 of the weapon
 table for the fighter's weapon and is not decoded.
 
 The provisional battle launches one fighter per bay at once and every
-90 seconds. It flies in at the chassis speed (the same guess as for
-missiles), joins with its hull and weapon, fires as a ship does, and
-can be shot down. It never returns to its carrier.
+90 seconds. It flies in at the original's speed, fires from 2550 away as
+a ship does, has its chassis's armor and shield, and can be shot down
+from the moment after its launch (pass 193). It never returns to its carrier.
 
 ## Planets in combat (pass 18, ported in pass 94)
 
@@ -538,8 +567,7 @@ every empire of the other side. Ported as `planet_combat::lose_bases`; the
 bases go at once rather than at the planet's next turn. No other building
 is touched. Not ported: buildings out of action, `DmgDelta`,
 the stat-14 value, a fighter base's launch count (one fighter a bay, as
-for ships), and the planet's flags. Missiles and fighters take their
-speed from the `ArmorVal` option slot, the same guess ships use.
+for ships), and the planet's flags.
 
 ## The real-time battle (pass 90)
 

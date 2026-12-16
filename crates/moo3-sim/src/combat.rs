@@ -112,22 +112,20 @@ impl Weapon {
 }
 
 /// A missile rack: the warhead its missiles carry, how many launches it
-/// has and how fast its missiles fly.
+/// has and what a missile is made of.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Rack {
     /// The warhead; its fire delay is also the rack's reload time (the
-    /// original uses the same value, `+0xa0`, for both).
+    /// original uses the same value, `+0xa0`, for both). Its shots are
+    /// how many missiles a launch holds: each flies on its own and hits
+    /// once (`0x5404a0`).
     pub warhead: Weapon,
     /// The rack's own number (design item `+0x50`), copied to the combat
     /// rack's ammunition (`+8`), which each launch takes one from.
     pub ammo: u32,
-    /// The chassis's first extra value (800 in every shipped design),
-    /// taken as distance a second. This is a guess: the flight code is
-    /// not decoded.
-    pub speed: Fixed,
-    /// The missile's hull: the chassis's first value (rack item `+0x90`).
-    /// Kept for when point defense can shoot missiles down.
-    pub hull: Fixed,
+    /// One missile's hull (the chassis's first value, rack item `+0x90`),
+    /// armor and shield.
+    pub missile: Defenses,
 }
 
 impl Rack {
@@ -135,15 +133,11 @@ impl Rack {
         Self {
             warhead: Weapon::from_warhead(&chassis.warhead),
             ammo,
-            speed: Fixed::from_raw(chassis.more_values[0].raw()),
-            hull: Fixed::from_raw(chassis.values[0].raw()),
+            missile: Defenses::of_craft(
+                Fixed::from_raw(chassis.values[0].raw()),
+                &options(&chassis.more_values),
+            ),
         }
-    }
-
-    /// Clock units (hundredths of a second) to fly `distance`; at least 1.
-    pub fn flight_time(&self, distance: Fixed) -> i64 {
-        let secs = distance.checked_div(self.speed).unwrap_or(Fixed::ZERO);
-        (secs * Fixed::from_int(100)).trunc().max(1)
     }
 }
 
@@ -152,10 +146,9 @@ impl Rack {
 pub struct Bay {
     /// The fighter's weapon, which it fires again and again.
     pub weapon: Weapon,
-    /// The fighter's hull: its weapon's first value (bay item `+0xb0`).
-    pub hull: Fixed,
-    /// As for missiles, a guess (see [`Rack::speed`]).
-    pub speed: Fixed,
+    /// The fighter's hull (its weapon's first value, bay item `+0xb0`),
+    /// armor and shield.
+    pub fighter: Defenses,
 }
 
 /// `0x540b30`: a bay launches again 90 seconds after it last did.
@@ -165,15 +158,35 @@ impl Bay {
     pub fn from_design(c: &ships::FighterChassis) -> Self {
         Self {
             weapon: Weapon::from_warhead(&c.weapon),
-            hull: Fixed::from_raw(c.weapon.values[0].raw()),
-            speed: Fixed::from_raw(c.more_values[0].raw()),
+            fighter: Defenses::of_craft(
+                Fixed::from_raw(c.weapon.values[0].raw()),
+                &options(&c.more_values),
+            ),
         }
     }
+}
 
-    pub fn flight_time(&self, distance: Fixed) -> i64 {
-        let secs = distance.checked_div(self.speed).unwrap_or(Fixed::ZERO);
-        (secs * Fixed::from_int(100)).trunc().max(1)
-    }
+/// The first five of a chassis's further values: its options' `ArmorVal`,
+/// `Deflects`, `  StpPow`, `  ShdStr` and `Recharge`.
+fn options(more: &[ships::Fixed; 6]) -> [Fixed; 5] {
+    [0, 1, 2, 3, 4].map(|i| Fixed::from_raw(more[i].raw()))
+}
+
+/// How fast missiles fly, a second (`0x470440`: at least 15,000, times
+/// the 0.2171 at `0x8fcf1c`).
+pub const MISSILE_SPEED: Fixed = Fixed::from_raw(6513 << 15);
+/// How fast fighters fly (at least 10,000 times the same).
+pub const FIGHTER_SPEED: Fixed = Fixed::from_raw(2171 << 16);
+/// How near a missile comes before it goes off, and a fighter before it
+/// fires (1700 x 1.5, `0x90d8bc` and `0x90d8c0`).
+pub const STRIKE_RANGE: i64 = 2550;
+/// The same for a missile aimed at a planet (`0x550f30`).
+pub const PLANET_STRIKE_RANGE: i64 = 5100;
+
+/// Clock units (hundredths of a second) to fly `distance`; at least 1.
+pub fn flight_time(distance: Fixed, speed: Fixed) -> i64 {
+    let secs = distance.checked_div(speed).unwrap_or(Fixed::ZERO);
+    (secs * Fixed::from_int(100)).trunc().max(1)
 }
 
 /// What a design weapon takes from its `WeaponsTable` row.
@@ -423,6 +436,31 @@ impl Defenses {
                 threshold: fx(d.totals[6]),
             },
             hull: fx(d.totals[2]),
+            destroyed: false,
+        }
+    }
+}
+
+impl Defenses {
+    /// `0x5238c0`: what a missile or fighter is made of: a hull, armor
+    /// when its chassis's options give some, and a shield when they give
+    /// one strength.
+    pub fn of_craft(hull: Fixed, options: &[Fixed; 5]) -> Self {
+        let [armor, deflects, block, strength, recharge] = *options;
+        Self {
+            shield: (strength > Fixed::ZERO).then_some(Shield {
+                strength,
+                max: strength,
+                block,
+                recharge,
+                last_hit: 0,
+            }),
+            armor: Armor {
+                points: armor,
+                max: armor,
+                threshold: deflects,
+            },
+            hull,
             destroyed: false,
         }
     }
