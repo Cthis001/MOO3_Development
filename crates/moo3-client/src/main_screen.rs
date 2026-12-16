@@ -2479,6 +2479,8 @@ pub struct NewDesign {
 /// and the label of its CONFIRM DESIGN button.
 pub const DESIGN_BOXES: [&str; 3] = ["_ddtop", "_ddmid", "_ddbot"];
 pub const AUTO_BUILD: &str = "_cbauto";
+/// The rect the turning ship is drawn in.
+pub const DESIGN_MODEL: &str = "_voxel";
 pub const CONFIRM_DESIGN: &str = "CONFIRM DESIGN";
 pub const SHIPYARDS: &str = "ShipDesignScreen";
 
@@ -2606,6 +2608,20 @@ pub fn new_design_view(
             .get(nd.mission as usize)
             .map(|m| m.name.clone())
             .unwrap_or_default(),
+    );
+    // The race family's ship of the picked size turns beside them.
+    let species = state
+        .races
+        .as_ref()
+        .and_then(|r| r.race_for(e.id, e.race))
+        .map_or(0, |i| i.race.species);
+    let hull = nd.draft.as_ref().and_then(|d| d.hull).unwrap_or(nd.hull);
+    v.models.insert(
+        DESIGN_MODEL.into(),
+        (
+            moo3_data::model::ships_file(species, true),
+            moo3_data::model::ship_object(hull),
+        ),
     );
     let mut parts = Table::new("SDBucket", &[0, 820], &["PART", "COUNT"]);
     let lines: [String; 5] = match &nd.draft {
@@ -3515,6 +3531,13 @@ mod tests {
         let (v, list) = new_design_view(&state, me, &names, &nd).unwrap();
         assert!(!v.texts["_ddtop"].is_empty());
         assert_eq!(list.headings[0], "DESIGN");
+        // The ship shown follows the size picked.
+        assert!(v.models[DESIGN_MODEL].0.ends_with("_all50.vsx"));
+        assert_eq!(v.models[DESIGN_MODEL].1, "shp01");
+        nd.hull = 4;
+        let (v, _) = new_design_view(&state, me, &names, &nd).unwrap();
+        assert_eq!(v.models[DESIGN_MODEL].1, "shp03");
+        nd.hull = 0;
         new_design_click(2, true, &state, me, &mut nd);
         assert!(nd.mission > 0);
         new_design_click(2, false, &state, me, &mut nd);

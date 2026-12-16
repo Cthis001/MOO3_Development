@@ -122,6 +122,17 @@ pub trait Painter {
     fn scale(&self) -> f32 {
         1.0
     }
+    /// A 3D model (a `.vsx` file and an object in it) as the hook shows
+    /// it, in a rect of `size` layout pixels.
+    fn model(
+        &mut self,
+        _file: &str,
+        _object: &str,
+        _display: &crate::model::Display,
+        _size: [f32; 2],
+    ) -> Option<Image> {
+        None
+    }
     /// The words for a string-table key.
     fn words(&mut self, _key: &str) -> Option<String> {
         None
@@ -166,6 +177,10 @@ pub struct View {
     /// Check boxes (`SMVALBTN` rects outside a radio group, by name or as
     /// `parent/name`): whether each is ticked.
     pub checks: std::collections::BTreeMap<String, bool>,
+    /// The 3D model a `VOXLDISP` rect shows, by its name or its parent's:
+    /// the `.vsx` file and the object. The layouts name stand-ins, so a
+    /// rect without one here shows nothing.
+    pub models: std::collections::BTreeMap<String, (String, String)>,
 }
 
 /// A radio group's buttons (`SMVALBTN` rects) in name order.
@@ -485,6 +500,13 @@ fn place(
             } else if class == "SMSTTILE" {
                 out.extend(Placed::nine_slice(&image, at, size));
             } else {
+                out.push(Placed { image, at, size });
+            }
+        } else if let Some(display) = crate::model::Display::of(hook) {
+            let above = parent.split('@').next().unwrap_or(parent);
+            let shown = view.models.get(&name).or_else(|| view.models.get(above));
+            let image = shown.and_then(|(f, o)| paint.model(f, o, &display, size));
+            if let Some(image) = image {
                 out.push(Placed { image, at, size });
             }
         } else if TEXT_HOOKS.contains(&class) {

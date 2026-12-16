@@ -790,3 +790,52 @@ fn report_types_load() {
         }
     }
 }
+
+#[test]
+fn every_model_unpacks() {
+    // Every object of every `.vsx` file: each level of detail has its
+    // frames, and each frame's voxels lie in the box it gives, filling it
+    // at the two finest levels (a coarse one may be a little loose).
+    let Some(install) = install() else { return };
+    let mut mob = MobArchive::open(install.objects_mob()).unwrap();
+    let files: Vec<String> = mob
+        .files()
+        .map(|e| e.name.clone())
+        .filter(|n| n.to_ascii_lowercase().ends_with(".vsx"))
+        .collect();
+    assert_eq!(files.len(), 27);
+    for f in &files {
+        let m = moo3_data::model::ModelFile::parse(f, mob.read(f).unwrap()).unwrap();
+        assert_eq!(m.palette.len(), 256, "{f}");
+        assert!(!m.names.is_empty() && m.levels >= 2, "{f}");
+        for object in 0..m.names.len() as u32 {
+            for level in 0..m.levels {
+                let s = m.sequence(object, level).unwrap();
+                assert_eq!(s.scale, 0.5f32.powi(level as i32), "{f}");
+                for n in s.first_frame..s.first_frame + s.frames {
+                    let frame = m.frame(n).unwrap();
+                    assert!(!frame.voxels.is_empty(), "{f}");
+                    for axis in 0..3 {
+                        let at = || frame.voxels.iter().map(|v| i32::from(v.at[axis]));
+                        let (low, high) = (at().min().unwrap(), at().max().unwrap());
+                        let (from, to) = (frame.min[axis], frame.max[axis]);
+                        assert!(from <= low && high < to, "{f} {n}");
+                        assert!(level > 1 || (from, to) == (low, high + 1), "{f} {n}");
+                    }
+                }
+            }
+        }
+    }
+    // The ship sets hold every ship the game asks for.
+    for species in 0..8 {
+        for large in [false, true] {
+            let name = moo3_data::model::ships_file(species, large);
+            let f = files.iter().find(|f| f.ends_with(&name)).unwrap();
+            let m = moo3_data::model::ModelFile::parse(f, mob.read(f).unwrap()).unwrap();
+            for hull in 0..14 {
+                let object = moo3_data::model::ship_object(hull);
+                assert!(m.object(&object).is_some(), "{f} {object}");
+            }
+        }
+    }
+}

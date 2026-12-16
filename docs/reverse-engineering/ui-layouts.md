@@ -341,6 +341,10 @@ then five lines left as `No text set` and `#~ERROR~#`) show it, and
 CONFIRM DESIGN adds it (order 54). The original's own drop-down lists and
 the handler that builds from the boxes are not traced.
 
+The picture beside the boxes (`_voxel`, a `VOXLDISP` hook) is the race
+family's 3D ship for the picked size, turning
+([`3d-models.md`](3d-models.md), pass 201).
+
 The port steps a box to its next choice on a click (back on a right
 click), so `DDMENUTX` rects now take clicks. AUTO-BUILD runs the computer
 empires' designer (`moo3_sim::designer::auto_design`, falling back to

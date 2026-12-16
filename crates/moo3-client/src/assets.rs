@@ -2,6 +2,7 @@
 
 use moo3_data::assets::FontTable;
 use moo3_data::layout::LayoutFile;
+use moo3_data::model::ModelFile;
 use moo3_data::{Install, MobArchive};
 
 use crate::image::Image;
@@ -15,6 +16,15 @@ pub struct Assets {
     by_name: std::collections::BTreeMap<String, String>,
     fonts: Archive,
     pub font_table: FontTable,
+    objects: Option<Archive>,
+    /// The `.vsx` files read so far; `None` for one that is missing or
+    /// damaged.
+    models: std::collections::BTreeMap<String, Option<ModelFile>>,
+    /// How long the 3D models have been turning, in seconds.
+    pub model_time: f32,
+    /// Whether a turning model was drawn since this was last cleared: the
+    /// window then draws again soon.
+    pub turning: bool,
 }
 
 impl Assets {
@@ -44,6 +54,11 @@ impl Assets {
             by_name,
             fonts,
             font_table,
+            // Only the turning ships need it.
+            objects: MobArchive::open(install.objects_mob()).ok(),
+            models: std::collections::BTreeMap::new(),
+            model_time: 0.0,
+            turning: false,
         })
     }
 
@@ -74,6 +89,28 @@ impl Assets {
             .iter()
             .filter_map(|f| self.picture(&format!("{folder}{f}")).ok())
             .collect()
+    }
+
+    /// An object of a `.vsx` file in `Objects.mob` as `display` shows it
+    /// now, in a rect of `size` layout pixels of `zoom` window pixels.
+    pub fn model(
+        &mut self,
+        file: &str,
+        object: &str,
+        display: &crate::model::Display,
+        size: [f32; 2],
+        zoom: f32,
+    ) -> Option<Image> {
+        if !self.models.contains_key(file) {
+            let path = format!("Objects/{file}");
+            let read = self.objects.as_mut().and_then(|o| o.read(&path).ok());
+            let model = read.and_then(|b| ModelFile::parse(file, b).ok());
+            self.models.insert(file.to_owned(), model);
+        }
+        let model = self.models.get(file)?.as_ref()?;
+        let image = crate::model::draw(model, object, display, self.model_time, size, zoom)?;
+        self.turning |= display.spin != [0.0; 3];
+        Some(image)
     }
 
     /// A screen layout from `DataTags.mob`.

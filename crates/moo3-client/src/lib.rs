@@ -21,6 +21,7 @@ pub mod locate;
 pub mod main_screen;
 pub mod menu;
 pub mod mixer;
+pub mod model;
 pub mod movie;
 pub mod net;
 pub mod new_game;
