@@ -1,15 +1,18 @@
 //! Shows a space battle again from its film (`moo3_sim::film`), as the
 //! original draws one (`tGameStateSpaceCombat`): the race families' 3D
 //! ships in their formations over a green grid, planets, weapon fire and
-//! explosions, seen by a camera that turns, tilts and zooms. The notes are
-//! in `docs/reverse-engineering/combat-and-columns.md`.
+//! explosions, seen by a camera that turns, tilts and zooms. A person
+//! picks their own task forces and the place or enemy an order is for
+//! here; the order itself is worked out by the sim. The notes are in
+//! `docs/reverse-engineering/combat-and-columns.md`.
 
 use std::collections::BTreeMap;
 use std::f32::consts::{PI, TAU};
 
-use moo3_core::EmpireId;
+use moo3_core::{EmpireId, StarId};
 use moo3_data::rules::PlanetPictures;
 use moo3_sim::battle::BattleRecord;
+pub use moo3_sim::battle_orders::{Order, Party};
 use moo3_sim::combat::FIGHTER_SPEED;
 use moo3_sim::film::{ActorKind, Film, Happening, FRAME};
 use moo3_sim::GameState;
@@ -62,6 +65,18 @@ const FADE: f32 = 1.0;
 /// How many turned pictures a model has in a full circle.
 const TURNS: i32 = 128;
 
+/// The orders that wait for a place or an enemy to be clicked.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Aim {
+    Move,
+    Attack,
+    Patrol,
+}
+
+/// How near the mouse must be to a task force to pick it, in layout
+/// pixels.
+const PICK: f32 = 24.0;
+
 /// What to draw for an actor.
 #[derive(Debug, Clone)]
 enum Look {
@@ -84,6 +99,11 @@ type Pose = (String, String, i32, i32, i32);
 /// The battle on the screen.
 pub struct View {
     film: Film,
+    star: StarId,
+    /// The person's task force picked, by piece, and an order waiting for
+    /// its place or enemy.
+    pub selected: Option<usize>,
+    pub aim: Option<Aim>,
     looks: Vec<Look>,
     colors: Vec<[f32; 3]>,
     /// Where each ship stands in its task force: ahead and to its left.
@@ -309,6 +329,9 @@ impl View {
         }
         let mut view = View {
             film,
+            star: b.star,
+            selected: None,
+            aim: None,
             looks,
             colors,
             places,
@@ -326,6 +349,115 @@ impl View {
         };
         (view.focus, view.zoom) = view.framing();
         Some(view)
+    }
+
+    pub fn star(&self) -> StarId {
+        self.star
+    }
+
+    /// The moment now, in hundredths of a second, while the battle is on.
+    pub fn moment(&self) -> Option<u32> {
+        let t = (self.time * 100.0).round() as i64;
+        let on = t < self.film.length;
+        on.then(|| u32::try_from(t.max(1)).unwrap_or(u32::MAX))
+    }
+
+    /// The first actor of a piece that is no fighter.
+    fn first(&self, piece: usize) -> Option<usize> {
+        let actors = self.film.actors.iter().enumerate();
+        let mut of = actors.filter(|(_, a)| a.piece == piece);
+        of.find(|(_, a)| !matches!(a.kind, ActorKind::Fighter { .. }))
+            .map(|(i, _)| i)
+    }
+
+    /// What a piece takes its orders as.
+    pub fn party(&self, piece: usize) -> Option<Party> {
+        self.first(piece).map(|i| self.film.actors[i].party)
+    }
+
+    /// Some empires' task forces and lone ships still in the battle, in
+    /// the order they came.
+    pub fn pieces_of(&self, empires: &[EmpireId]) -> Vec<usize> {
+        let mut out = Vec::new();
+        for (i, a) in self.film.actors.iter().enumerate() {
+            let ship = matches!(a.kind, ActorKind::Ship { owner, .. } if empires.contains(&owner));
+            if ship && !out.contains(&a.piece) && self.here(i) {
+                out.push(a.piece);
+            }
+        }
+        out
+    }
+
+    /// How many ships a piece has left, and its health from 0 to 1.
+    pub fn strength(&self, piece: usize) -> (usize, f32) {
+        let actors = self.film.actors.iter().enumerate();
+        let ships = actors.filter(|(i, a)| {
+            a.piece == piece && matches!(a.kind, ActorKind::Ship { .. }) && self.here(*i)
+        });
+        (ships.count(), self.spot(piece).2)
+    }
+
+    /// The side a piece fights on.
+    pub fn side_of(&self, piece: usize) -> Option<u8> {
+        self.first(piece).map(|i| self.film.actors[i].side)
+    }
+
+    /// Keep the camera, the clock and the choices of the view this one
+    /// takes the place of.
+    pub fn carry(&mut self, from: &View) {
+        self.time = from.time;
+        self.paused = from.paused;
+        self.focus = from.focus;
+        self.zoom = from.zoom;
+        self.above = from.above;
+        self.turn = from.turn;
+        self.follow = from.follow;
+        self.selected = from.selected;
+        self.aim = from.aim;
+    }
+
+    fn lens(&self, size: [f32; 2], scale: f32) -> Lens {
+        Lens {
+            middle: size.map(|v| v / 2.0),
+            focus: self.focus,
+            zoom: self.zoom * scale,
+            turn: self.turn,
+            above: self.above,
+        }
+    }
+
+    /// The place on the ground under a window pixel.
+    pub fn ground_at(&self, pixel: [f32; 2], size: [f32; 2], scale: f32) -> [f32; 2] {
+        let lens = self.lens(size, scale);
+        let right = (pixel[0] - lens.middle[0]) / lens.zoom;
+        let away = (lens.middle[1] - pixel[1]) / (lens.zoom * lens.above.sin().max(0.01));
+        let (s, c) = lens.turn.sin_cos();
+        [
+            lens.focus[0] + right * c - away * s,
+            lens.focus[1] + right * s + away * c,
+        ]
+    }
+
+    /// The task force, lone ship or planet nearest a window pixel, if one
+    /// is near enough.
+    pub fn piece_at(&self, pixel: [f32; 2], size: [f32; 2], scale: f32) -> Option<usize> {
+        let lens = self.lens(size, scale);
+        let mut best: Option<(f32, usize)> = None;
+        for (i, a) in self.film.actors.iter().enumerate() {
+            let fighter = matches!(a.kind, ActorKind::Fighter { .. });
+            if fighter || !self.here(i) {
+                continue;
+            }
+            let far = apart(lens.spot(self.spot(a.piece).0), pixel);
+            let reach = match self.looks[i] {
+                Look::Planet { radius, .. } => (radius * lens.zoom).max(PICK * scale),
+                Look::Model { .. } => PICK * scale,
+            };
+            if far <= reach && best.is_none_or(|b| far < b.0) {
+                best = Some((far, a.piece));
+            }
+        }
+        best.map(|b| b.1)
     }
 
     /// How long the battle lasted, in seconds.
@@ -556,7 +688,27 @@ impl View {
         }
         self.fire(assets, &mut canvas, &lens, scale);
         self.bars(&mut canvas, &lens, scale);
+        self.ring(&mut canvas, &lens, scale);
         canvas.image
+    }
+
+    /// A green ring around the task force picked.
+    fn ring(&self, canvas: &mut Canvas, lens: &Lens, scale: f32) {
+        let Some(piece) = self.selected else {
+            return;
+        };
+        if self.first(piece).is_none_or(|i| !self.here(i)) {
+            return;
+        }
+        let at = lens.spot(self.spot(piece).0);
+        let r = PICK * scale;
+        let point = |k: usize| {
+            let (s, c) = (k as f32 / 24.0 * TAU).sin_cos();
+            [at[0] + c * r, at[1] + s * r * lens.above.sin().max(0.3)]
+        };
+        for k in 0..24 {
+            canvas.line(point(k), point(k + 1), [0.0, 220.0, 0.0], 1.5 * scale);
+        }
     }
 
     /// A planet, ship or fighter.
@@ -731,6 +883,7 @@ mod tests {
         let ship = |side: u8| Actor {
             side,
             piece: usize::from(side),
+            party: Party::TaskForce(moo3_core::TaskForceId(u32::from(side))),
             kind: ActorKind::Ship {
                 owner: EmpireId(u32::from(side) + 1),
                 design: 0,
@@ -740,6 +893,7 @@ mod tests {
         let planet = Actor {
             side: 1,
             piece: 2,
+            party: Party::Planet(0),
             kind: ActorKind::Planet {
                 owner: EmpireId(2),
                 index: 0,
@@ -850,6 +1004,26 @@ mod tests {
         v.zoom_by(1_000.0);
         v.orbit([0.0, 9_999.0]);
         assert_eq!((v.zoom, v.above), (ZOOM[1], ABOVE[1]));
+    }
+
+    #[test]
+    fn a_click_finds_the_place_and_the_task_force_under_it() {
+        let v = battle();
+        let size = [800.0, 600.0];
+        let lens = v.lens(size, 1.0);
+        for at in [[0.0, 0.0], [1_000.0, -2_500.0]] {
+            let back = v.ground_at(lens.spot(at), size, 1.0);
+            assert!(apart(back, at) < 1.0, "{back:?}");
+        }
+        let on = |piece| v.piece_at(lens.spot(v.spot(piece).0), size, 1.0);
+        assert_eq!([on(0), on(1), on(2)], [Some(0), Some(1), Some(2)]);
+        assert_eq!(v.pieces_of(&[EmpireId(1)]), [0]);
+        assert_eq!(
+            v.party(1),
+            Some(Party::TaskForce(moo3_core::TaskForceId(1)))
+        );
+        assert_eq!(v.side_of(2), Some(1));
+        assert_eq!(v.moment(), Some(1));
     }
 
     #[test]

@@ -37,8 +37,9 @@ use moo3_core::{EmpireId, Fixed, GameRng, StarId};
 use moo3_data::ships;
 
 use crate::battle_map::{
-    best_range, defender, longest_range, place, start_distance, Map, Piece, Point,
+    best_range, defender, longest_range, place, start_distance, Map, Piece, Point, FLEE,
 };
+use crate::battle_orders::{BattleOrders, Lead, Order, Party, Task};
 use crate::combat::{
     damage_rate, fire, flight_time, next_fire, Bay, Defenses, Rack, Shot, Weapon, WeaponRow,
     BAY_RELAUNCH, FIGHTER_SPEED, MISSILE_SPEED, PLANET_STRIKE_RANGE, STRIKE_RANGE,
@@ -264,8 +265,29 @@ impl Ground {
         }
     }
 
+    /// The piece of the map ship `i` is in.
+    fn piece(&self, i: usize) -> Option<usize> {
+        match self {
+            Self::Flat(_) => None,
+            Self::Map { of, .. } => of.get(i).copied(),
+        }
+    }
+
+    /// Does a person lead ship `i`?
+    fn led(&self, i: usize) -> bool {
+        match self {
+            Self::Flat(_) => false,
+            Self::Map { map, of, .. } => map.pieces[of[i]].led,
+        }
+    }
+
     /// The ships of the battle for its film.
-    fn actors(&self, ships: &[CombatShip], kind: impl Fn(usize) -> ActorKind) -> Vec<Actor> {
+    fn actors(
+        &self,
+        ships: &[CombatShip],
+        party: impl Fn(usize) -> Party,
+        kind: impl Fn(usize) -> ActorKind,
+    ) -> Vec<Actor> {
         let piece = |i: usize| match self {
             Self::Flat(_) => 0,
             Self::Map { of, .. } => of[i],
@@ -273,6 +295,7 @@ impl Ground {
         let actor = |(i, s): (usize, &CombatShip)| Actor {
             side: s.side,
             piece: piece(i),
+            party: party(i),
             kind: kind(i),
         };
         ships.iter().enumerate().map(actor).collect()
@@ -327,6 +350,14 @@ impl Ground {
         for (s, &p) in ships.iter().zip(of.iter()) {
             alive[p] |= s.present() && !s.fighter;
         }
+        // Those a person leads stay where they are when their target is
+        // gone.
+        for p in 0..map.pieces.len() {
+            let piece = &map.pieces[p];
+            if piece.led && piece.after.is_some_and(|(e, _, _)| !alive[e]) {
+                map.pieces[p].stop();
+            }
+        }
         for side in 0..2u8 {
             // Those without guns hang back, as task forces on indirect
             // fire and carrier missions do.
@@ -334,7 +365,8 @@ impl Ground {
                 .filter(|&p| {
                     let piece = &map.pieces[p];
                     let busy = piece.after.is_some_and(|(e, _, _)| alive[e]);
-                    piece.side == side && alive[p] && !piece.planet && piece.range > 0 && !busy
+                    let ours = piece.side == side && alive[p] && !piece.led;
+                    ours && !piece.planet && piece.range > 0 && !busy
                 })
                 .collect();
             if idle.is_empty() {
@@ -357,33 +389,87 @@ impl Ground {
                     map.pieces[p].after = None;
                     continue;
                 };
-                let rate = |piece: usize| {
-                    let guns: Vec<Weapon> = ships
-                        .iter()
-                        .zip(of.iter())
-                        .filter(|(s, &q)| q == piece && s.present() && !s.fighter)
-                        .flat_map(|(s, _)| s.mounts.iter().map(|m| m.weapon))
-                        .collect();
-                    move |at: Fixed| {
-                        guns.iter()
-                            .fold(Fixed::ZERO, |sum, w| sum + damage_rate(w, &Shot::at(at)))
-                    }
-                };
-                let hold = *holds[p].get_or_insert_with(|| best_range(rate(p), rate(e)));
-                let others = map
-                    .pieces
-                    .iter()
-                    .filter(|q| q.after.is_some_and(|(x, _, _)| x == e))
-                    .count();
-                let angle = if others % 2 == 0 {
-                    rng.range_i64(3072, 5121)
-                } else {
-                    rng.range_i64(2754, 5463)
-                };
-                map.pieces[p].after = Some((e, hold, angle));
+                chase(ships, (map, of), holds, rng, [p, e]);
             }
         }
     }
+
+    /// Tell piece `p` what a person wants of it.
+    fn tell(&mut self, ships: &[CombatShip], p: usize, task: Task) {
+        let Self::Map {
+            map,
+            of,
+            holds,
+            rng,
+        } = self
+        else {
+            return;
+        };
+        let side = map.pieces.get(p).map(|q| q.side);
+        let foes: Vec<_> = map
+            .pieces
+            .iter()
+            .filter(|q| Some(q.side) != side)
+            .map(|q| q.place())
+            .collect();
+        let Some(piece) = map.pieces.get_mut(p) else {
+            return;
+        };
+        piece.led = true;
+        match task {
+            Task::Attack(e) => {
+                piece.stop();
+                if piece.planet || piece.range == 0 {
+                    // It sends what it has from where it is.
+                    piece.after = Some((e, i64::from(u32::MAX), 0));
+                } else {
+                    // The best range against this enemy, not the last.
+                    holds[p] = None;
+                    chase(ships, (map, of), holds, rng, [p, e]);
+                }
+            }
+            _ if piece.planet => {}
+            Task::Move(to) => piece.go(to, false),
+            Task::Patrol(to) => piece.go(to, true),
+            Task::Halt => piece.halt(),
+            Task::Retreat => piece.flee(&foes, FLEE),
+        }
+    }
+}
+
+/// Send piece `p` after piece `e`, to the range that is best for it and
+/// from an angle by chance.
+fn chase(
+    ships: &[CombatShip],
+    (map, of): (&mut Map, &[usize]),
+    holds: &mut [Option<i64>],
+    rng: &mut GameRng,
+    [p, e]: [usize; 2],
+) {
+    let rate = |piece: usize| {
+        let guns: Vec<Weapon> = ships
+            .iter()
+            .zip(of.iter())
+            .filter(|(s, &q)| q == piece && s.present() && !s.fighter)
+            .flat_map(|(s, _)| s.mounts.iter().map(|m| m.weapon))
+            .collect();
+        move |at: Fixed| {
+            guns.iter()
+                .fold(Fixed::ZERO, |sum, w| sum + damage_rate(w, &Shot::at(at)))
+        }
+    };
+    let hold = *holds[p].get_or_insert_with(|| best_range(rate(p), rate(e)));
+    let others = map
+        .pieces
+        .iter()
+        .filter(|q| q.after.is_some_and(|(x, _, _)| x == e))
+        .count();
+    let angle = if others % 2 == 0 {
+        rng.range_i64(3072, 5121)
+    } else {
+        rng.range_i64(2754, 5463)
+    };
+    map.pieces[p].after = Some((e, hold, angle));
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -513,6 +599,8 @@ struct Watch {
     check_at: [Option<i64>; 2],
     /// When each side's task forces are away, once it has decided to go.
     away_at: [Option<i64>; 2],
+    /// The task forces a person has told to go, and when they are away.
+    told: Vec<(u8, u32, i64)>,
     /// Which entry each starting ship counts in: its task force's first
     /// ship, or itself.
     entry: Vec<usize>,
@@ -536,6 +624,7 @@ impl Watch {
             started: [0; 2],
             check_at: [None; 2],
             away_at: [None; 2],
+            told: Vec::new(),
             estimate: vec![Fixed::ZERO; ships.len()],
             entry,
         };
@@ -552,8 +641,9 @@ impl Watch {
     /// A ship whose task force has been told to go is out of the counts
     /// and the estimates (`+0x1f`).
     fn going(&self, s: &CombatShip) -> bool {
-        let told = self.away_at.get(usize::from(s.side));
-        s.group.is_some() && told.is_some_and(Option::is_some)
+        let all = self.away_at.get(usize::from(s.side));
+        let told = |&(side, group, _): &(u8, u32, i64)| side == s.side && Some(group) == s.group;
+        s.group.is_some() && (all.is_some_and(Option::is_some) || self.told.iter().any(told))
     }
 
     /// A side's ships still fighting (`0x5a8490`): not its planets nor
@@ -720,17 +810,26 @@ pub fn resolve_with_retreats(
     rng: &mut GameRng,
 ) -> BattleReport {
     let ground = Ground::Flat(cfg.distance);
-    resolve_on(ships, ground, cfg.time_limit, rules, [ai, rng], None)
+    let lead = Lead::default();
+    resolve_on(
+        ships,
+        ground,
+        cfg.time_limit,
+        (rules, &lead),
+        [ai, rng],
+        None,
+    )
 }
 
 /// [`resolve_with_retreats`] with the ships where `ground` has them.
-/// `rngs` are for the retreat decisions and for everything else. With a
+/// A person gives the orders in `lead`; the sides' rules are for the
+/// rest. `rngs` are for the retreat decisions and for everything else. With a
 /// `film` whose actors are the ships, what happens is kept in it.
 pub fn resolve_on(
     mut ships: Vec<CombatShip>,
     mut ground: Ground,
     time_limit: i64,
-    rules: [Option<RetreatRule>; 2],
+    (rules, lead): ([Option<RetreatRule>; 2], &Lead),
     rngs: [&mut GameRng; 2],
     mut film: Option<&mut Film>,
 ) -> BattleReport {
@@ -741,6 +840,7 @@ pub fn resolve_on(
     let mut ended_at = 0;
     let mut volleys = 0;
     let mut flying: Vec<Missile> = Vec::new();
+    let mut tasks = lead.tasks.iter().copied().peekable();
     while sides_left(&ships).len() > 1 {
         // The next instant something happens: a mount or rack on a living
         // ship comes ready, or a missile arrives.
@@ -764,7 +864,10 @@ pub fn resolve_on(
             .iter()
             .chain(&watch.away_at)
             .flatten()
-            .fold(fire_at, |t, &e| t.min(e));
+            .copied()
+            .chain(watch.told.iter().map(|w| w.2))
+            .chain(tasks.peek().map(|w| w.0))
+            .fold(fire_at, i64::min);
         if t > time_limit {
             break;
         }
@@ -787,11 +890,40 @@ pub fn resolve_on(
                 }
             }
         }
+        while let Some(i) = watch.told.iter().position(|w| w.2 == t) {
+            let (side, group, _) = watch.told.remove(i);
+            for (i, s) in ships.iter_mut().enumerate() {
+                if s.side == side && s.group == Some(group) && s.alive() {
+                    s.retreated = true;
+                    if let Some(film) = film.as_deref_mut() {
+                        film.note(t, Happening::Away { who: i });
+                    }
+                }
+            }
+        }
         if sides_left(&ships).len() < 2 {
             ended_at = t;
             break;
         }
         ground.advance(&ships, t);
+        while let Some(&(_, p, task)) = tasks.peek().filter(|w| w.0 <= t) {
+            tasks.next();
+            // One with nothing left, or on its way out, hears nothing.
+            let here = ships.iter().enumerate();
+            let mut here = here.filter(|&(i, s)| ground.piece(i) == Some(p) && s.present());
+            let Some((_, first)) = here.find(|(_, s)| !s.fighter) else {
+                continue;
+            };
+            if watch.going(first) {
+                continue;
+            }
+            match (task, first.group) {
+                (Task::Retreat, None) => continue,
+                (Task::Retreat, Some(g)) => watch.told.push((first.side, g, t + RETREAT_DELAY)),
+                _ => {}
+            }
+            ground.tell(&ships, p, task);
+        }
         for side in 0..2u8 {
             if watch.check_at[usize::from(side)] == Some(t) {
                 watch.decide(&ships, side, t, ai);
@@ -857,6 +989,7 @@ pub fn resolve_on(
                     film.actors.push(Actor {
                         side,
                         piece: film.actors.get(i).map_or(0, |a| a.piece),
+                        party: film.actors.get(i).map_or(Party::Planet(0), |a| a.party),
                         kind: ActorKind::Fighter { from: i, at: t },
                     });
                 }
@@ -1024,7 +1157,12 @@ fn launch(
     t: i64,
     rng: &mut GameRng,
 ) -> Option<(usize, i64)> {
-    let aim = pick(&prey(ships, ships[i].side), rng)?;
+    let mut targets = prey(ships, ships[i].side);
+    // A person's choice goes first.
+    if ground.led(i) && targets.iter().any(|&k| ground.is_after(i, k)) {
+        targets.retain(|&k| ground.is_after(i, k));
+    }
+    let aim = pick(&targets, rng)?;
     let reach = Fixed::from_int(if ships[aim].planet {
         PLANET_STRIKE_RANGE
     } else {
@@ -1188,6 +1326,13 @@ pub fn time_limit(timer: Option<u32>) -> i64 {
     }
 }
 
+/// Combat clock at which a battle that someone leads stops (the combat's
+/// `+0x2b` set): the whole combat timer. With none the original goes on
+/// for ever; here it stops after an hour.
+pub fn led_time_limit(timer: Option<u32>) -> i64 {
+    timer.map_or(360_000, |m| i64::from(m) * 6_000)
+}
+
 /// The most task forces a side brings to a battle (`0x9055d0`). Its system
 /// ships count as one.
 pub const MOST_TASK_FORCES: usize = 10;
@@ -1309,6 +1454,7 @@ fn arsenal(state: &crate::GameState, empire: EmpireId) -> crate::planet_combat::
 /// commands, `0x46b050`), a person's task forces included. A side at its
 /// own capital never retreats.
 pub fn fight_battles(state: &mut crate::GameState, conflicts: &[Conflict]) -> Vec<BattleRecord> {
+    let orders = std::mem::take(&mut state.fleets.battle_orders);
     let mut records = Vec::new();
     let mut arsenals: std::collections::BTreeMap<EmpireId, crate::planet_combat::Arsenal> =
         std::collections::BTreeMap::new();
@@ -1404,6 +1550,13 @@ pub fn fight_battles(state: &mut crate::GameState, conflicts: &[Conflict]) -> Ve
             })
         };
         let rules = [rule(&owners[0], &owners[1]), rule(&owners[1], &owners[0])];
+        // Someone leads it once they give an order in it.
+        let leads = |g: &&crate::battle_orders::Given| g.star == c.star;
+        let led = orders
+            .given
+            .iter()
+            .filter(leads)
+            .any(|g| owners.iter().flatten().any(|&o| o == g.by));
         let mut map_rng = state.rng(crate::state::streams::COMBAT, (2 << 32) | n as u64);
         let orbits = state
             .galaxy
@@ -1460,7 +1613,25 @@ pub fn fight_battles(state: &mut crate::GameState, conflicts: &[Conflict]) -> Ve
                 ally.ships += 1;
             }
         }
-        let limit = time_limit(state.fleets.combat_timer);
+        let timer = state.fleets.combat_timer;
+        let limit = if led {
+            led_time_limit(timer)
+        } else {
+            time_limit(timer)
+        };
+        let party = |i: usize| match ids.get(i) {
+            Some(&s) => {
+                let s = &state.fleets.ships[s];
+                let party = s.task_force.map(Party::TaskForce);
+                (s.owner, party.unwrap_or(Party::Ship(s.id)))
+            }
+            None => {
+                let (_, owner, p) = fighting[i - ids.len()];
+                (owner, Party::Planet(p as u8))
+            }
+        };
+        let parties: Vec<(EmpireId, Party)> = (0..ships.len()).map(party).collect();
+        let lead = lead(&ships, &ground, &parties, &orders, c.star);
         // Only for someone to watch.
         let watched = owners.iter().flatten().any(|&o| {
             state
@@ -1468,35 +1639,39 @@ pub fn fight_battles(state: &mut crate::GameState, conflicts: &[Conflict]) -> Ve
                 .is_some_and(|e| e.controller == crate::Controller::Human)
         });
         let mut film = watched.then(|| Film {
-            actors: ground.actors(&ships, |i| match ids.get(i) {
-                Some(&s) => {
-                    let s = &state.fleets.ships[s];
-                    let rings = s
-                        .task_force
-                        .and_then(|t| state.fleets.task_forces.get(t.0 as usize))
-                        .map(|t| &t.rings);
-                    ActorKind::Ship {
-                        owner: s.owner,
-                        design: s.design,
-                        ring: match rings {
-                            Some(r) if r.escorts.contains(&s.id) => 1,
-                            Some(r) if r.pickets.contains(&s.id) => 2,
-                            _ => 0,
-                        },
+            actors: ground.actors(
+                &ships,
+                |i| parties[i].1,
+                |i| match ids.get(i) {
+                    Some(&s) => {
+                        let s = &state.fleets.ships[s];
+                        let rings = s
+                            .task_force
+                            .and_then(|t| state.fleets.task_forces.get(t.0 as usize))
+                            .map(|t| &t.rings);
+                        ActorKind::Ship {
+                            owner: s.owner,
+                            design: s.design,
+                            ring: match rings {
+                                Some(r) if r.escorts.contains(&s.id) => 1,
+                                Some(r) if r.pickets.contains(&s.id) => 2,
+                                _ => 0,
+                            },
+                        }
                     }
-                }
-                None => {
-                    let (_, owner, index) = fighting[i - ids.len()];
-                    ActorKind::Planet { owner, index }
-                }
-            }),
+                    None => {
+                        let (_, owner, index) = fighting[i - ids.len()];
+                        ActorKind::Planet { owner, index }
+                    }
+                },
+            ),
             ..Film::default()
         });
         let report = resolve_on(
             ships,
             ground,
             limit,
-            rules,
+            (rules, &lead),
             [&mut ai, &mut rng],
             film.as_mut(),
         );
@@ -1580,6 +1755,49 @@ pub fn fight_battles(state: &mut crate::GameState, conflicts: &[Conflict]) -> Ve
         records.push(record);
     }
     records
+}
+
+/// The pieces of a battle that people lead, and their orders that make
+/// sense: to their own, about places and enemies that are there.
+fn lead(
+    ships: &[CombatShip],
+    ground: &Ground,
+    parties: &[(EmpireId, Party)],
+    orders: &BattleOrders,
+    star: StarId,
+) -> Lead {
+    let mut lead = Lead::default();
+    for g in orders.given.iter().filter(|g| g.star == star) {
+        // Only its owner can tell it anything.
+        let Some(i) = parties.iter().position(|&w| w == (g.by, g.who)) else {
+            continue;
+        };
+        let Some(p) = ground.piece(i) else {
+            continue;
+        };
+        if !lead.pieces.contains(&p) {
+            lead.pieces.push(p);
+        }
+        let task = match g.order {
+            Order::Move(to) => Task::Move(to),
+            Order::Patrol(to) => Task::Patrol(to),
+            Order::Halt => Task::Halt,
+            Order::Retreat => Task::Retreat,
+            Order::Attack(at) => {
+                let enemy = |&k: &usize| parties[k].1 == at && ships[k].side != ships[i].side;
+                let Some(e) = (0..parties.len()).find(enemy) else {
+                    continue;
+                };
+                let Some(e) = ground.piece(e) else {
+                    continue;
+                };
+                Task::Attack(e)
+            }
+        };
+        lead.tasks.push((g.at.max(1), p, task));
+    }
+    lead.tasks.sort_by_key(|t| t.0);
+    lead
 }
 
 /// What becomes of a task force that got away from a battle (the combat
@@ -2376,7 +2594,7 @@ mod tests {
                 ships,
                 ground,
                 60_000,
-                [None; 2],
+                ([None; 2], &Lead::default()),
                 [&mut unused, &mut GameRng::new(9)],
                 None,
             )
@@ -2387,17 +2605,21 @@ mod tests {
         // Filming it changes nothing, and tells what happened.
         let ground = lay_out(&ships, &speeds, &[], GameRng::new(5));
         let mut film = Film {
-            actors: ground.actors(&ships, |i| ActorKind::Planet {
-                owner: EmpireId(0),
-                index: i,
-            }),
+            actors: ground.actors(
+                &ships,
+                |i| Party::Planet(i as u8),
+                |i| ActorKind::Planet {
+                    owner: EmpireId(0),
+                    index: i,
+                },
+            ),
             ..Film::default()
         };
         let filmed = resolve_on(
             ships.clone(),
             ground,
             60_000,
-            [None; 2],
+            ([None; 2], &Lead::default()),
             [&mut unused.clone(), &mut GameRng::new(9)],
             Some(&mut film),
         );
@@ -2422,11 +2644,100 @@ mod tests {
             ships,
             ground,
             6_000,
-            [None; 2],
+            ([None; 2], &Lead::default()),
             [&mut unused, &mut GameRng::new(9)],
             None,
         );
         assert_eq!((r.volleys, r.winner), (0, None));
+    }
+
+    /// A led side does what it is told, when it is told, and no more.
+    #[test]
+    fn a_led_side_follows_its_orders() {
+        let grouped = |side: u8, g: u32, reach: i64| {
+            let mut s = ship(side, 3, 4_000);
+            for m in &mut s.mounts {
+                m.weapon.accuracy_start = f(1_000);
+                m.weapon.accuracy_end = f(reach);
+            }
+            s.group = Some(g);
+            s
+        };
+        // The enemy has engines that do not run, so only orders matter.
+        let ships = vec![
+            grouped(0, 0, 5_100),
+            grouped(0, 1, 5_100),
+            grouped(1, 2, 5_100),
+        ];
+        let speeds = [f(1500), f(1500), Fixed::ZERO];
+        let fight = |tasks: &[(i64, usize, Task)]| {
+            let ground = lay_out(&ships, &speeds, &[], GameRng::new(5));
+            let party = |i: usize| Party::Planet(i as u8);
+            let kind = |i: usize| ActorKind::Planet {
+                owner: EmpireId(0),
+                index: i,
+            };
+            let mut film = Film {
+                actors: ground.actors(&ships, party, kind),
+                ..Film::default()
+            };
+            let lead = Lead {
+                pieces: vec![0, 1],
+                tasks: tasks.to_vec(),
+            };
+            let r = resolve_on(
+                ships.clone(),
+                ground,
+                12_000,
+                ([None; 2], &lead),
+                [&mut GameRng::new(0), &mut GameRng::new(9)],
+                Some(&mut film),
+            );
+            (r, film)
+        };
+        // Without orders the computer fights it.
+        let (r, free) = fight(&[]);
+        assert!(r.volleys > 0, "{r:?}");
+        let ends = |film: &Film| {
+            let (a, b) = (&film.frames[0], &film.frames[film.frames.len() - 1]);
+            [0, 1, 2].map(|p| a[p].at != b[p].at)
+        };
+        // Halted at once, they stay out of it.
+        let (r, held) = fight(&[(1, 0, Task::Halt), (1, 1, Task::Halt)]);
+        assert_eq!((r.volleys, r.ended_at), (0, 12_000));
+        let (a, b) = (&held.frames[1], &held.frames[held.frames.len() - 1]);
+        assert_eq!([a[0].at, a[1].at], [b[0].at, b[1].at]);
+        // One told to attack does; the other still stays. Nothing before
+        // the order is any different from staying.
+        let at = 3_005;
+        let (r, film) = fight(&[
+            (1, 0, Task::Halt),
+            (1, 1, Task::Halt),
+            (at, 0, Task::Attack(2)),
+        ]);
+        assert!(r.volleys > 0, "{r:?}");
+        assert_eq!(ends(&film), [true, false, false]);
+        let before = (at / crate::film::FRAME) as usize + 1;
+        assert_eq!(film.frames[..before], held.frames[..before]);
+        assert_ne!(film.frames, free.frames);
+        // One told to go is away fifteen seconds later, alone, and hears
+        // nothing more.
+        let (r, _) = fight(&[
+            (1, 0, Task::Halt),
+            (1, 1, Task::Halt),
+            (1_000, 1, Task::Retreat),
+            (1_500, 1, Task::Attack(2)),
+        ]);
+        let away: Vec<bool> = r.ships.iter().map(|s| s.retreated).collect();
+        assert_eq!((away, r.volleys), (vec![false, true, false], 0));
+        // When all are away it is over.
+        let (r, _) = fight(&[
+            (1, 0, Task::Halt),
+            (1, 1, Task::Halt),
+            (1_000, 1, Task::Retreat),
+            (2_000, 0, Task::Retreat),
+        ]);
+        assert_eq!(r.ended_at, 2_000 + RETREAT_DELAY);
     }
 
     fn launcher(side: u8, ammo: u32, hull: i64) -> CombatShip {

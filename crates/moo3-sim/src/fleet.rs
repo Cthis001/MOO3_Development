@@ -679,6 +679,8 @@ pub struct Fleets {
     /// The game's space combat timer in minutes, `None` for no limit
     /// ([`crate::GalaxyConfig::combat_timer`]).
     pub combat_timer: Option<u32>,
+    /// This turn's orders for the space battles.
+    pub battle_orders: crate::battle_orders::BattleOrders,
 }
 
 impl Fleets {
@@ -828,6 +830,7 @@ impl StableHash for Fleets {
         h.value(&self.task_forces);
         h.bool(self.combat_timer.is_some());
         h.u32(self.combat_timer.unwrap_or(0));
+        h.value(&self.battle_orders);
     }
 }
 
@@ -1582,6 +1585,7 @@ mod tests {
             ships,
             task_forces: vec![task_force(ids(3), vec![ShipId(3)])],
             combat_timer: None,
+            battle_orders: Default::default(),
         };
         let mut rng = GameRng::new(5);
         // Six draws over four ships: four go, then the rings are empty.
@@ -1604,6 +1608,7 @@ mod tests {
             ships: ships.clone(),
             task_forces: vec![task_force(vec![ShipId(0)], vec![ShipId(1)])],
             combat_timer: None,
+            battle_orders: Default::default(),
         };
         let mut drawn = None;
         for seed in 0..50 {
@@ -1674,6 +1679,7 @@ mod tests {
                 ],
             }],
             combat_timer: None,
+            battle_orders: Default::default(),
         };
         assert_eq!(fleets.troop_capacity(0, &d), 9, "the fighter carries none");
         fleets.cap_troops(0, &d);

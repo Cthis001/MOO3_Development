@@ -8,6 +8,7 @@
 use moo3_core::{stable_hash, EmpireId, Fixed, GameRng, StableHash, StateHasher};
 
 use crate::ai;
+use crate::battle_orders::{Given, Order};
 use crate::command::{Command, CommandBuffer, Issuer};
 use crate::empire::{Controller, Empire, EmpireSetup, MAX_NAME_CHARS, MAX_PLAYERS, NEW_ORIONS};
 use crate::galaxy::{Galaxy, GalaxyConfig};
@@ -3093,6 +3094,7 @@ impl GameState {
                 | Command::Bombard { .. }
                 | Command::DestroyPlanet { .. }
                 | Command::GroundPlan { .. }
+                | Command::BattleOrder { .. }
                 | Command::GroundWeapons { .. }
                 | Command::SendMessage { .. }
                 | Command::CallAlly { .. }
@@ -3828,6 +3830,32 @@ impl GameState {
                 let s = self.spy_mut(id, *spy)?;
                 s.order = crate::spies::order::RETIRE;
                 s.order_target = None;
+                Ok(())
+            }
+            (
+                Issuer::Empire(id),
+                Command::BattleOrder {
+                    star,
+                    at,
+                    who,
+                    order,
+                },
+            ) => {
+                // Whether there is such a battle, and such a task force
+                // in it, is only known in the battle.
+                if let Order::Move(to) | Order::Patrol(to) = order {
+                    let edge = -crate::battle_map::EDGE..=crate::battle_map::EDGE;
+                    if !to.iter().all(|v| edge.contains(v)) {
+                        return Err(Rejection::Invalid(format!("{to:?} is off the map")));
+                    }
+                }
+                self.fleets.battle_orders.given.push(Given {
+                    by: id,
+                    star: *star,
+                    at: i64::from(*at),
+                    who: *who,
+                    order: *order,
+                });
                 Ok(())
             }
             (Issuer::Empire(id), Command::GroundPlan { star, orbit, plan }) => {
