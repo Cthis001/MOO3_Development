@@ -1270,6 +1270,8 @@ struct Plan {
     missions: [u8; 2],
     at: Option<usize>,
     outcome: Outcome,
+    /// What the combat scheduler shows, for a battle with a person.
+    scheduled: Option<crate::battle_missions::Scheduled>,
 }
 
 /// The defence bases that keep a planet from being taken without a
@@ -1290,6 +1292,7 @@ fn plan(
     owners: &[Vec<EmpireId>; 2],
     sides: &[Vec<usize>; 2],
     planets: &[Vec<(EmpireId, usize)>; 2],
+    chosen: &[crate::battle_orders::Chosen],
 ) -> Plan {
     use crate::battle_missions as bm;
     let task_forces = |i: usize| {
@@ -1329,6 +1332,25 @@ fn plan(
         missions[i] = m;
         targets[i] = t;
     }
+    let computer = missions;
+    // A person's choice, where it is open to their side.
+    for i in 0..2 {
+        let mine = chosen.iter().rev().find(|m| {
+            m.star == star && owners[i].contains(&m.by) && owners[1 - i].contains(&m.against)
+        });
+        if let Some(m) = mine {
+            if open[i]
+                .get(usize::from(m.mission))
+                .copied()
+                .unwrap_or(false)
+            {
+                if m.mission != missions[i] {
+                    targets[i] = None;
+                }
+                missions[i] = m.mission;
+            }
+        }
+    }
     // The coins are seeded with the star.
     let coin = || {
         state
@@ -1345,12 +1367,26 @@ fn plan(
             .flat_map(|i| planets[i].iter().map(move |&(_, p)| (p, i)))
             .collect();
         order.sort_unstable();
+        let went = missions;
+        let scheduled = |came| {
+            Some(bm::Scheduled {
+                star,
+                empires: [owners[0][0], owners[1][0]],
+                sides: owners.clone(),
+                ships: [sides[0].len(), sides[1].len()],
+                open,
+                computer,
+                missions: went,
+                came,
+            })
+        };
         let (pairing, at) = bm::pair(&mut missions, &mut targets, &order, coin);
         if pairing == bm::Pairing::NoFight {
             return Plan {
                 missions,
                 at: None,
                 outcome: Outcome::NoFight,
+                scheduled: scheduled(bm::Came::CalledOff),
             };
         }
         if let Some(p) = at {
@@ -1372,16 +1408,25 @@ fn plan(
                         missions,
                         at: Some(p),
                         outcome: Outcome::Won(1 - h),
+                        scheduled: scheduled(bm::Came::Won(1 - h, p)),
                     };
                 }
             }
         }
+        let at = bm::setup(&mut missions, targets, coin);
+        return Plan {
+            missions,
+            at,
+            outcome: Outcome::Fight,
+            scheduled: scheduled(bm::Came::Fought(at)),
+        };
     }
     let at = bm::setup(&mut missions, targets, coin);
     Plan {
         missions,
         at,
         outcome: Outcome::Fight,
+        scheduled: None,
     }
 }
 
@@ -1643,8 +1688,18 @@ fn arsenal(state: &crate::GameState, empire: EmpireId) -> crate::planet_combat::
 /// commands, `0x46b050`), a person's task forces included. A side at its
 /// own capital never retreats.
 pub fn fight_battles(state: &mut crate::GameState, conflicts: &[Conflict]) -> Vec<BattleRecord> {
+    fight_scheduled_battles(state, conflicts).0
+}
+
+/// [`fight_battles`], with the combat scheduler's view of each battle
+/// with a person in it.
+pub fn fight_scheduled_battles(
+    state: &mut crate::GameState,
+    conflicts: &[Conflict],
+) -> (Vec<BattleRecord>, Vec<crate::battle_missions::Scheduled>) {
     let orders = std::mem::take(&mut state.fleets.battle_orders);
     let mut records = Vec::new();
+    let mut schedule = Vec::new();
     let mut arsenals: std::collections::BTreeMap<EmpireId, crate::planet_combat::Arsenal> =
         std::collections::BTreeMap::new();
     for (n, c) in conflicts.iter().enumerate() {
@@ -1665,7 +1720,8 @@ pub fn fight_battles(state: &mut crate::GameState, conflicts: &[Conflict]) -> Ve
                 })
                 .collect()
         });
-        let plan = plan(state, c.star, &owners, &sides, &planets);
+        let plan = plan(state, c.star, &owners, &sides, &planets, &orders.missions);
+        schedule.extend(plan.scheduled.clone());
         let defending = [0, 1].map(|i| {
             plan.missions[i] == crate::battle_missions::DEFEND
                 || (plan.at.is_some() && !planets[i].is_empty())
@@ -1960,7 +2016,7 @@ pub fn fight_battles(state: &mut crate::GameState, conflicts: &[Conflict]) -> Ve
         }
         records.push(record);
     }
-    records
+    (records, schedule)
 }
 
 /// The pieces of a battle that people lead, and their orders that make
@@ -2661,6 +2717,17 @@ mod tests {
     /// planets: `person` plays empire 1, `policy` is both border policies
     /// and `hulls` their hull points.
     fn meeting(person: bool, policy: u8, hulls: [i64; 2]) -> Vec<BattleRecord> {
+        meeting_with(person, policy, hulls, None).0
+    }
+
+    /// [`meeting`], with empire 1's chosen mission, and the scheduler's
+    /// view of the battle.
+    fn meeting_with(
+        person: bool,
+        policy: u8,
+        hulls: [i64; 2],
+        mission: Option<u8>,
+    ) -> (Vec<BattleRecord>, Vec<crate::battle_missions::Scheduled>) {
         use crate::diplomacy::{Relation, Stance};
         use crate::fleet::{CombatProfile, Design, HullKind, Ship};
         let e = EmpireId;
@@ -2737,9 +2804,46 @@ mod tests {
             trade: Vec::new(),
             trade_mult: Fixed::ONE,
         }];
+        if let Some(mission) = mission {
+            s.fleets
+                .battle_orders
+                .missions
+                .push(crate::battle_orders::Chosen {
+                    by: e(1),
+                    star: StarId(5),
+                    against: e(2),
+                    mission,
+                });
+        }
         let found = find_battles(&s);
         assert_eq!(found.len(), 1);
-        fight_battles(&mut s, &found)
+        fight_scheduled_battles(&mut s, &found)
+    }
+
+    /// A person's mission takes the place of the computer's when it is
+    /// open to their side: an intercept fights where two holds do not, and
+    /// a mission the side may not take is left aside.
+    #[test]
+    fn a_persons_mission_decides_their_side() {
+        use crate::battle_missions::{Came, ASSAULT, HOLD, INTERCEPT};
+        use crate::diplomacy::DEFENSIVE_FRONT;
+        let (fought, schedule) = meeting_with(true, DEFENSIVE_FRONT, [100, 100], None);
+        assert!(fought.is_empty());
+        assert_eq!(schedule.len(), 1);
+        let b = &schedule[0];
+        assert_eq!((b.computer, b.missions), ([HOLD, HOLD], [HOLD, HOLD]));
+        assert_eq!((b.came, b.ships), (Came::CalledOff, [1, 1]));
+        assert_eq!(b.open[0], [false, true, false, false, true]);
+        let (fought, schedule) = meeting_with(true, DEFENSIVE_FRONT, [100, 100], Some(INTERCEPT));
+        assert_eq!(fought.len(), 1);
+        assert_eq!(schedule[0].missions, [INTERCEPT, HOLD]);
+        assert_eq!(schedule[0].came, Came::Fought(None));
+        let (fought, schedule) = meeting_with(true, DEFENSIVE_FRONT, [100, 100], Some(ASSAULT));
+        assert!(fought.is_empty());
+        assert_eq!(schedule[0].missions, [HOLD, HOLD]);
+        // Without a person nothing is scheduled.
+        let (fought, schedule) = meeting_with(false, DEFENSIVE_FRONT, [100, 100], None);
+        assert_eq!((fought.len(), schedule.len()), (1, 0));
     }
 
     /// With no planets each side may intercept or hold. On a defensive

@@ -33,6 +33,7 @@ pub mod orders;
 pub mod race_picks;
 pub mod saves;
 pub mod scene;
+pub mod scheduler;
 pub mod screen;
 pub mod session;
 pub mod setup;

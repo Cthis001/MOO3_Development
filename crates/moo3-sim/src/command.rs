@@ -132,6 +132,14 @@ pub enum Command {
         who: Party,
         order: Order,
     },
+    /// The issuer's mission in this turn's space battle at `star` against
+    /// `against` (one of [`crate::battle_missions`]'s codes), in place of
+    /// the computer's choice when it is open to the side.
+    BattleMission {
+        star: StarId,
+        against: EmpireId,
+        mission: u8,
+    },
     /// Put units from the issuer's pool aboard a task force as a new
     /// ground force (orders 49 and 50). `units` are pool indexes, and
     /// `level` is what the force is formed as: a division 0, a corps 1
@@ -566,6 +574,7 @@ impl Command {
             Self::CallAlly { .. } => 77,
             Self::GroundWeapons { .. } => 78,
             Self::BattleOrder { .. } => 79,
+            Self::BattleMission { .. } => 80,
         }
     }
 }
@@ -987,6 +996,15 @@ impl CommandBuffer {
                     w.extend(special.map(u8::from));
                     w.push(*collateral);
                 }
+                Command::BattleMission {
+                    star,
+                    against,
+                    mission,
+                } => {
+                    w.extend(star.0.to_le_bytes());
+                    w.extend(against.0.to_le_bytes());
+                    w.push(*mission);
+                }
                 Command::BattleOrder {
                     star,
                     at,
@@ -1259,6 +1277,11 @@ impl CommandBuffer {
                         order,
                     }
                 }
+                80 => Command::BattleMission {
+                    star: StarId(r.u32()?),
+                    against: EmpireId(r.u32()?),
+                    mission: r.u8()?,
+                },
                 78 => Command::GroundWeapons {
                     star: StarId(r.u32()?),
                     orbit: r.u8()?,
@@ -1721,6 +1744,11 @@ mod tests {
             orbit: 2,
             special: [true, false, true],
             collateral: 2,
+        })
+        .push(Command::BattleMission {
+            star: StarId(9),
+            against: EmpireId(3),
+            mission: 4,
         })
         .push(Command::BattleOrder {
             star: StarId(9),
