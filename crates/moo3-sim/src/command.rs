@@ -15,6 +15,7 @@ use std::fmt;
 
 use moo3_core::{EmpireId, ShipId, StarId, TaskForceId};
 
+use crate::battle_orders::{Order, Party};
 use crate::empire::Controller;
 use crate::exchange::Goods;
 
@@ -121,6 +122,15 @@ pub enum Command {
         orbit: u8,
         special: [bool; 3],
         collateral: u8,
+    },
+    /// An order to the issuer's own in this turn's space battle at `star`,
+    /// given `at` hundredths of a second into it; the issuer then leads
+    /// the battle. See [`crate::battle_orders`].
+    BattleOrder {
+        star: StarId,
+        at: u32,
+        who: Party,
+        order: Order,
     },
     /// Put units from the issuer's pool aboard a task force as a new
     /// ground force (orders 49 and 50). `units` are pool indexes, and
@@ -555,6 +565,7 @@ impl Command {
             Self::DestroyPlanet { .. } => 76,
             Self::CallAlly { .. } => 77,
             Self::GroundWeapons { .. } => 78,
+            Self::BattleOrder { .. } => 79,
         }
     }
 }
@@ -976,6 +987,30 @@ impl CommandBuffer {
                     w.extend(special.map(u8::from));
                     w.push(*collateral);
                 }
+                Command::BattleOrder {
+                    star,
+                    at,
+                    who,
+                    order,
+                } => {
+                    w.extend(star.0.to_le_bytes());
+                    w.extend(at.to_le_bytes());
+                    write_party(&mut w, *who);
+                    let (kind, to) = match order {
+                        Order::Move(to) => (0, Some(to)),
+                        Order::Patrol(to) => (1, Some(to)),
+                        Order::Attack(_) => (2, None),
+                        Order::Halt => (3, None),
+                        Order::Retreat => (4, None),
+                    };
+                    w.push(kind);
+                    for v in to.into_iter().flatten() {
+                        w.extend(v.to_le_bytes());
+                    }
+                    if let Order::Attack(enemy) = order {
+                        write_party(&mut w, *enemy);
+                    }
+                }
                 Command::Bombard {
                     task_force,
                     star,
@@ -1204,6 +1239,24 @@ impl CommandBuffer {
                         emphasis,
                         gives,
                         asks,
+                    }
+                }
+                79 => {
+                    let (star, at) = (StarId(r.u32()?), r.u32()?);
+                    let who = read_party(&mut r)?;
+                    let order = match r.u8()? {
+                        0 => Order::Move([r.i64()?, r.i64()?]),
+                        1 => Order::Patrol([r.i64()?, r.i64()?]),
+                        2 => Order::Attack(read_party(&mut r)?),
+                        3 => Order::Halt,
+                        4 => Order::Retreat,
+                        v => return Err(r.err(format!("no battle order {v}"))),
+                    };
+                    Command::BattleOrder {
+                        star,
+                        at,
+                        who,
+                        order,
                     }
                 }
                 78 => Command::GroundWeapons {
@@ -1482,6 +1535,26 @@ fn read_goods(r: &mut Reader<'_>) -> Result<Vec<Goods>, DecodeError> {
     Ok(list)
 }
 
+fn write_party(w: &mut Vec<u8>, party: Party) {
+    let (kind, id) = match party {
+        Party::TaskForce(t) => (0, t.0),
+        Party::Ship(s) => (1, s.0),
+        Party::Planet(p) => (2, u32::from(p)),
+    };
+    w.push(kind);
+    w.extend(id.to_le_bytes());
+}
+
+fn read_party(r: &mut Reader<'_>) -> Result<Party, DecodeError> {
+    let (kind, id) = (r.u8()?, r.u32()?);
+    match (kind, u8::try_from(id)) {
+        (0, _) => Ok(Party::TaskForce(TaskForceId(id))),
+        (1, _) => Ok(Party::Ship(ShipId(id))),
+        (2, Ok(p)) => Ok(Party::Planet(p)),
+        _ => Err(r.err(format!("no party {id} of kind {kind} in a battle"))),
+    }
+}
+
 struct Reader<'a> {
     b: &'a [u8],
     p: usize,
@@ -1540,6 +1613,12 @@ impl Reader<'_> {
     fn u32(&mut self) -> Result<u32, DecodeError> {
         let s = self.take(4)?;
         Ok(u32::from_le_bytes([s[0], s[1], s[2], s[3]]))
+    }
+
+    fn i64(&mut self) -> Result<i64, DecodeError> {
+        let mut v = [0; 8];
+        v.copy_from_slice(self.take(8)?);
+        Ok(i64::from_le_bytes(v))
     }
 
     fn bytes(&mut self) -> Result<Vec<u8>, DecodeError> {
@@ -1642,6 +1721,36 @@ mod tests {
             orbit: 2,
             special: [true, false, true],
             collateral: 2,
+        })
+        .push(Command::BattleOrder {
+            star: StarId(9),
+            at: 1_234,
+            who: Party::TaskForce(TaskForceId(4)),
+            order: Order::Move([-5_000, 68_000]),
+        })
+        .push(Command::BattleOrder {
+            star: StarId(9),
+            at: 1_235,
+            who: Party::Ship(ShipId(7)),
+            order: Order::Patrol([1, -2]),
+        })
+        .push(Command::BattleOrder {
+            star: StarId(9),
+            at: 1_236,
+            who: Party::Planet(3),
+            order: Order::Attack(Party::TaskForce(TaskForceId(5))),
+        })
+        .push(Command::BattleOrder {
+            star: StarId(9),
+            at: 1_237,
+            who: Party::TaskForce(TaskForceId(4)),
+            order: Order::Halt,
+        })
+        .push(Command::BattleOrder {
+            star: StarId(9),
+            at: 1_238,
+            who: Party::TaskForce(TaskForceId(4)),
+            order: Order::Retreat,
         })
         .push(Command::Bombard {
             task_force: TaskForceId(4),

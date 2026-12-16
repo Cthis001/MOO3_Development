@@ -3,6 +3,7 @@
 //! Keeping it changes nothing in the battle.
 
 use crate::battle_map::{Map, Point};
+use crate::battle_orders::Party;
 use moo3_core::EmpireId;
 
 /// Hundredths of a second between two of a film's frames.
@@ -14,6 +15,8 @@ pub struct Actor {
     pub side: u8,
     /// Which of the frame's places it is at.
     pub piece: usize,
+    /// What it takes its orders with.
+    pub party: Party,
     pub kind: ActorKind,
 }
 

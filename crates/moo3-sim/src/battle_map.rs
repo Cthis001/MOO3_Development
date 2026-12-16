@@ -31,6 +31,11 @@ const TOO_NEAR: i64 = 14_400;
 /// ...starts this much further out.
 const BACK_OFF: i64 = 3_400;
 
+/// How far a halted task force runs on (`0x90c878`), and how far ahead one
+/// that retreats makes for (`0x90c87c`).
+const RUN_ON: i64 = 600;
+pub(crate) const FLEE: i64 = 10_000;
+
 /// A place on the map.
 pub type Point = [i64; 2];
 
@@ -223,6 +228,10 @@ pub struct Piece {
     pub after: Option<(usize, i64, i64)>,
     /// Where it is going.
     goal: Option<[Fixed; 2]>,
+    /// A person tells it what to do; until then it stays where it is.
+    pub led: bool,
+    /// The other end of its patrol.
+    patrol: Option<[Fixed; 2]>,
 }
 
 impl Piece {
@@ -237,6 +246,8 @@ impl Piece {
             range,
             after: None,
             goal: None,
+            led: false,
+            patrol: None,
         }
     }
 
@@ -256,6 +267,57 @@ impl Piece {
         self.heading
     }
 
+    /// Drop everything it was doing.
+    pub(crate) fn stop(&mut self) {
+        self.after = None;
+        self.goal = None;
+        self.patrol = None;
+    }
+
+    /// Go to a place, and back and forth between it and here when it is
+    /// to `patrol`.
+    pub(crate) fn go(&mut self, to: Point, patrol: bool) {
+        self.stop();
+        self.goal = Some(on_map(to.map(Fixed::from_int)));
+        self.patrol = patrol.then_some(self.at);
+    }
+
+    /// Stop; one that is on its way runs on a little (`0x5360f0`).
+    pub(crate) fn halt(&mut self) {
+        let moving = self.goal.is_some();
+        self.stop();
+        if moving {
+            self.run_on(RUN_ON);
+        }
+    }
+
+    /// Make for a place `by` away from the middle of `foes` (`0x546080`
+    /// with a point 10000 off). The original's point is straight ahead,
+    /// which for a task force facing the enemy is through them; the port
+    /// turns away from them.
+    pub(crate) fn flee(&mut self, foes: &[Point], by: i64) {
+        let at = self.place();
+        let n = foes.len().max(1) as i64;
+        let middle = [0, 1].map(|i| foes.iter().map(|f| f[i]).sum::<i64>() / n);
+        let off = [at[0] - middle[0], at[1] - middle[1]];
+        let far = Fixed::from_int(off[0] * off[0] + off[1] * off[1])
+            .sqrt()
+            .trunc();
+        if foes.is_empty() || far == 0 {
+            self.run_on(by);
+            return;
+        }
+        let to = [0, 1].map(|i| at[i] + off[i] * by / far);
+        self.go(to, false);
+    }
+
+    /// Go straight ahead.
+    pub(crate) fn run_on(&mut self, by: i64) {
+        let ahead = toward(self.heading, Fixed::from_int(by));
+        self.stop();
+        self.goal = Some(on_map([self.at[0] + ahead[0], self.at[1] + ahead[1]]));
+    }
+
     /// Turn toward its goal and move (`0x532bc0`). It turns twice as many
     /// steps of the circle in a second as it moves.
     fn advance(&mut self) {
@@ -267,7 +329,8 @@ impl Piece {
         let stride = (self.pace * Fixed::from_int(STEP)).div_int(100);
         if way <= stride {
             self.at = goal;
-            self.goal = None;
+            self.goal = self.patrol;
+            self.patrol = self.patrol.map(|_| goal);
             return;
         }
         let turn = (bearing(off) - self.heading).rem_euclid(CIRCLE);
@@ -282,6 +345,12 @@ impl Piece {
         let ahead = toward(self.heading, stride);
         self.at = [self.at[0] + ahead[0], self.at[1] + ahead[1]];
     }
+}
+
+/// A place, kept on the map.
+fn on_map(at: [Fixed; 2]) -> [Fixed; 2] {
+    let edge = Fixed::from_int(EDGE);
+    at.map(|v| v.max(Fixed::ZERO - edge).min(edge))
 }
 
 /// The step `by` long that a heading leads to.
@@ -372,6 +441,9 @@ impl Map {
             self.now += STEP;
             for i in 0..self.pieces.len() {
                 let Some((enemy, hold, angle)) = self.pieces[i].after else {
+                    if self.pieces[i].led {
+                        self.pieces[i].advance();
+                    }
                     continue;
                 };
                 let e = &self.pieces[enemy];
@@ -380,8 +452,7 @@ impl Map {
                 let p = &self.pieces[i];
                 let off = length([p.at[0] - e.at[0], p.at[1] - e.at[1]]);
                 if off > Fixed::from_int(hold) || p.goal.is_some() {
-                    let edge = Fixed::from_int(EDGE);
-                    self.pieces[i].goal = Some(goal.map(|v| v.max(Fixed::ZERO - edge).min(edge)));
+                    self.pieces[i].goal = Some(on_map(goal));
                 }
                 self.pieces[i].advance();
             }
@@ -439,6 +510,40 @@ mod tests {
         assert!(there <= f(3_001), "{there:?}");
         map.advance(20_000);
         assert_eq!(map.distance(0, 1), there);
+    }
+
+    #[test]
+    fn a_led_task_force_goes_where_it_is_told() {
+        let f = Fixed::from_int;
+        // 325.65 a second.
+        let mut ship = Piece::new(0, [0, 0], f(1500), 6_000);
+        ship.led = true;
+        let mut map = Map::new(vec![ship]);
+        map.advance(1_000);
+        assert_eq!(map.pieces[0].place(), [0, 0]);
+        map.pieces[0].go([0, 3_000], false);
+        map.advance(3_000);
+        assert_eq!(map.pieces[0].place(), [0, 3_000]);
+        // There and back again, for as long as it takes.
+        map.pieces[0].go([0, -3_000], true);
+        let mut seen = [false; 2];
+        for t in (3_000..20_000).step_by(20) {
+            map.advance(t);
+            seen[0] |= map.pieces[0].place() == [0, -3_000];
+            seen[1] |= seen[0] && map.pieces[0].place() == [0, 3_000];
+        }
+        assert_eq!(seen, [true; 2]);
+        // Halted on its way, it runs on 600.
+        let from = map.pieces[0].place();
+        map.pieces[0].halt();
+        map.advance(30_000);
+        let d = map.pieces[0].place();
+        let far = (d[0] - from[0]).pow(2) + (d[1] - from[1]).pow(2);
+        assert!((598 * 598..=602 * 602).contains(&far), "{far}");
+        // At rest, it stays.
+        map.pieces[0].halt();
+        map.advance(31_000);
+        assert_eq!(map.pieces[0].place(), d);
     }
 
     fn weapon(end: i64) -> Weapon {

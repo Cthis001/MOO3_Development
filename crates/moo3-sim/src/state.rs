@@ -8,6 +8,7 @@
 use moo3_core::{stable_hash, EmpireId, Fixed, GameRng, StableHash, StateHasher};
 
 use crate::ai;
+use crate::battle_orders::{Given, Order};
 use crate::command::{Command, CommandBuffer, Issuer};
 use crate::empire::{Controller, Empire, EmpireSetup, MAX_NAME_CHARS, MAX_PLAYERS, NEW_ORIONS};
 use crate::galaxy::{Galaxy, GalaxyConfig};
@@ -2317,6 +2318,15 @@ impl GameState {
             .unwrap_or_default()
     }
 
+    /// The star, when there is a system there.
+    fn has_star(&self, star: moo3_core::StarId) -> Result<moo3_core::StarId, Rejection> {
+        let system = self.galaxy.systems.get(star.0 as usize);
+        system
+            .and_then(|s| s.as_ref())
+            .map(|_| star)
+            .ok_or_else(|| Rejection::Invalid(format!("no system {}", star.0)))
+    }
+
     fn spy_mut(&mut self, owner: EmpireId, slot: u16) -> Result<&mut crate::spies::Spy, Rejection> {
         self.spies
             .office_mut(owner)
@@ -3093,6 +3103,7 @@ impl GameState {
                 | Command::Bombard { .. }
                 | Command::DestroyPlanet { .. }
                 | Command::GroundPlan { .. }
+                | Command::BattleOrder { .. }
                 | Command::GroundWeapons { .. }
                 | Command::SendMessage { .. }
                 | Command::CallAlly { .. }
@@ -3828,6 +3839,32 @@ impl GameState {
                 let s = self.spy_mut(id, *spy)?;
                 s.order = crate::spies::order::RETIRE;
                 s.order_target = None;
+                Ok(())
+            }
+            (
+                Issuer::Empire(id),
+                Command::BattleOrder {
+                    star,
+                    at,
+                    who,
+                    order,
+                },
+            ) => {
+                let star = self.has_star(*star)?;
+                if let Order::Move(to) | Order::Patrol(to) = order {
+                    let edge = -crate::battle_map::EDGE..=crate::battle_map::EDGE;
+                    if !to.iter().all(|v| edge.contains(v)) {
+                        return Err(Rejection::Invalid(format!("{to:?} is off the map")));
+                    }
+                }
+                // Whether they are there is only known in the battle.
+                self.fleets.battle_orders.given.push(Given {
+                    by: id,
+                    star,
+                    at: i64::from(*at),
+                    who: *who,
+                    order: *order,
+                });
                 Ok(())
             }
             (Issuer::Empire(id), Command::GroundPlan { star, orbit, plan }) => {
