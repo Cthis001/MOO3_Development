@@ -421,6 +421,34 @@ planets, so only the military's band exists) and the research building
 requests. The race for
 terraforming's class test is the owner's.
 
+### Short queues and empty governors (pass 217)
+
+Logged from the running original (autosaves 6 and 7, a breakpoint on
+`0x64c910`, `0x64c140`, slot 131 and slot 252), two things the port did
+differently:
+
+* **A short queue comes round again.** `0x64c140` steps each queue's
+  ring list once a round whether or not it has an item there. A queue
+  with fewer items than the rounds reaches its end marker (no item, so
+  nothing that round) and then starts over at its first item. One
+  improvement with 2 points left behind three ships is priced in rounds
+  0 and 2: on one planet its want became 33 + 256 = 289 rather than 33,
+  and that money went to improvements instead of research. Item `i` of
+  a queue of `n` is its `i mod (n + 1)`th, none when that is `n`
+  (original-bugs row 78).
+* **No candidates, no weights.** `0x643280` returns before it sets the
+  remembered priorities (`tAIPlanet +0x30`) when the governor's list of
+  things to build (`0x666650`, then the requests of `0x652240`) is
+  empty, so they stay as cleared that turn. The port had set them from
+  the queue's items first.
+
+Against autosaves 6 to 10, one turn each, the 36 computer empire turns:
+grants and research items 21 to 22 of 36, gross product and taxes in 30
+to 31, unrest 32 to 31, treasury 20 to 19. The planets whose split
+changed match their saved shares exactly, or to a few thousandths, where
+before some were off by a hundred or more; the treasury and unrest lost
+one each where the new split's money moved the turn's other figures.
+
 ## Asking for money (pass 170)
 
 At the end of the split the governor asks its empire for money, when the
