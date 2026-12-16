@@ -152,6 +152,27 @@ planet's entry in the game's seed table (`rng_seed` at `+0x18`). The
 unit stat rows (`0x58d0e0`, stat 16 `Class` up to 9) and the support
 row `GCUTSupp` are then listed for the battle screen.
 
+## Ground equipment (pass 197)
+
+All of an empire's ground units carry the same equipment, the best it
+knows. The record is inside the empire (slot `0x3e4`, `0x67dcf0`, gives
+`+0x2d4`): a row of `Armor Level` (`+0`), `Armor Material` (`+4`),
+`Combat Shields` (`+8`) and `Weapons` (`+0xc`). A technology names its row
+with `InfoGdAL`, `InfoGdAM`, `InfoGdSh` or `InfoGdWp`. When one that is
+not an `Achieve` technology is learned, the end of `0x55ec90` raises the
+record to that row if it is higher. An empire with none of them has row 0
+of each: the first weapon, which still adds to a unit's stats, and no
+armor or shield.
+
+It counts everywhere a unit's stats are read: in battle, for the hits left
+under bombardment, for whether a side can make vertical attacks, and in
+the AI's reckoning of a force (`0x59e160`). New equipment reaches every
+unit at once, wherever it is.
+
+In the port the record is not kept but worked out from the technologies
+known (`research::Research::gear`, `ground::equipment`), so neither saves
+nor the state hash changed.
+
 ## Landing troops (pass 27, partial)
 
 Troops land through an event, `tLandGroundForceEvent` (vtable

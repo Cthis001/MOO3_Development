@@ -619,7 +619,7 @@ not to the next project.
   modifiers only the better of the old and new value is kept. Techs tagged
   `Achieve` apply their own modifier list instead.
 * Ground-unit techs raise the best known infantry weapon, shield, armour
-  and armour level (`GdWpInfo`, `GdShInfo`, `GdAMInfo`, `GdALInfo`).
+  and armour level (`InfoGdWp`, `InfoGdSh`, `InfoGdAM`, `InfoGdAL`).
 * A `TechProjectComplete` (or `TechPositiveOverrun`) report is posted.
 
 ## Order (command) type names

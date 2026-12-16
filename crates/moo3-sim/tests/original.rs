@@ -681,6 +681,48 @@ fn saved_natives_come_in_and_grow_as_saved() {
 
 /// The install's `Population.txt` gives the migration tables: the shares
 /// that may move are shares, and fuller regions come later.
+/// Every row of the ground equipment tables comes from a technology, and
+/// knowing more technologies never makes a unit weaker in strength.
+#[test]
+fn the_installs_technologies_arm_ground_units() {
+    use moo3_data::rules::ground::stat;
+    let Some(install) = moo3_data::install::Install::from_env() else {
+        eprintln!("skipped: MOO3_INSTALL_DIR is not set");
+        return;
+    };
+    let rules = install.unwrap().rules().unwrap().game_rules().unwrap();
+    let rules = moo3_sim::homeworld::RaceRules::new(&rules, 1);
+    type Row = fn(&moo3_sim::ground::Gear) -> usize;
+    let tables: [(&str, Row); 4] = [
+        ("Armor Level", |g| g.armor_level),
+        ("Armor Material", |g| g.armor_material),
+        ("Combat Shields", |g| g.shield),
+        ("Weapons", |g| g.weapon),
+    ];
+    let units = moo3_sim::ground::UnitRows::default();
+    for (name, row) in tables {
+        let rows = rules.ground.table(name).unwrap().rows.len();
+        let mut given: Vec<usize> = rules
+            .research
+            .applications
+            .iter()
+            .map(|a| row(&a.gear))
+            .collect();
+        given.sort_unstable();
+        given.dedup();
+        assert_eq!(given, (0..rows).collect::<Vec<_>>(), "{name}");
+    }
+    let best = rules
+        .research
+        .applications
+        .iter()
+        .fold(moo3_sim::ground::Gear::default(), |g, a| g.best(a.gear));
+    for s in [stat::STRENGTH, stat::HITS, stat::ATTACK_STRENGTH] {
+        let of = |g| moo3_sim::ground::base_stat(&rules.ground, &units, Some(g), s);
+        assert!(of(&best) > of(&moo3_sim::ground::Gear::default()));
+    }
+}
+
 #[test]
 fn the_install_has_migration_tables() {
     let Some(install) = moo3_data::install::Install::from_env() else {

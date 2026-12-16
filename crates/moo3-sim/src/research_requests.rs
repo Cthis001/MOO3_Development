@@ -561,6 +561,7 @@ mod tests {
 
         fn app(id: &str, level: u8, values: &[&str]) -> AppRule {
             AppRule {
+                gear: Default::default(),
                 id: id.into(),
                 keep: true,
                 antaran_x: false,

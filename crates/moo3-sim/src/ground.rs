@@ -188,6 +188,32 @@ pub struct Gear {
     pub weapon: usize,
 }
 
+impl Gear {
+    /// The better row of each table.
+    pub fn best(self, other: Gear) -> Gear {
+        Gear {
+            armor_level: self.armor_level.max(other.armor_level),
+            armor_material: self.armor_material.max(other.armor_material),
+            shield: self.shield.max(other.shield),
+            weapon: self.weapon.max(other.weapon),
+        }
+    }
+}
+
+/// Each empire's ground equipment ([`crate::research::Research::gear`]).
+pub fn equipment(state: &crate::GameState) -> Vec<(moo3_core::EmpireId, Gear)> {
+    let Some(races) = state.races.as_deref() else {
+        return Vec::new();
+    };
+    let gear = |e: &crate::empire::Empire| (e.id, e.tech.gear(&races.research));
+    state.empires.iter().map(gear).collect()
+}
+
+/// `empire`'s equipment in [`equipment`]'s list.
+pub fn gear_of(all: &[(moo3_core::EmpireId, Gear)], empire: moo3_core::EmpireId) -> Option<Gear> {
+    all.iter().find(|(e, _)| *e == empire).map(|&(_, g)| g)
+}
+
 /// Experience points at each level (`0x59f100`).
 pub const LEVEL_XP: [i64; 6] = [0, 10, 30, 60, 100, 150];
 
@@ -1298,6 +1324,7 @@ pub fn bombard_planets(state: &mut crate::GameState) {
             continue;
         }
         let strength = bombard_strength(power, order.level);
+        let gear = equipment(state);
         let owners: Vec<(moo3_core::EmpireId, u8, Vec<crate::modifiers::Entry>)> = state
             .empires
             .iter()
@@ -1375,7 +1402,7 @@ pub fn bombard_planets(state: &mut crate::GameState) {
         let mut forces: Vec<(Vec<Trooper>, Option<Gear>)> = planet
             .troops
             .iter_mut()
-            .map(|f| (std::mem::take(&mut f.units), None))
+            .map(|f| (std::mem::take(&mut f.units), gear_of(&gear, f.empire)))
             .collect();
         bombard_troops(&races.ground, &mut forces, regions, strength, &mut rng);
         for (f, (units, _)) in planet.troops.iter_mut().zip(forces) {
@@ -1906,8 +1933,7 @@ const NO_OWNER: u8 = 0xff;
 /// A planet with no colony or no foreign force left leaves the list; the
 /// others stay, one turn older.
 ///
-/// Not modelled yet: the empires' ground equipment, the battle's own reseeded stream, and
-/// the reports.
+/// Not modelled yet: the battle's own reseeded stream, and the reports.
 pub fn fight_ground_battles(state: &mut crate::GameState) {
     let Some(races) = state.races.clone() else {
         return;
@@ -1920,6 +1946,7 @@ pub fn fight_ground_battles(state: &mut crate::GameState) {
     let mut lost_planets = Vec::new();
     let mut capitals = Vec::new();
     let mut smackdowns = Vec::new();
+    let gear = equipment(state);
     let mut pools: Vec<(moo3_core::EmpireId, Vec<Option<Trooper>>)> = state
         .empires
         .iter_mut()
@@ -2026,7 +2053,7 @@ pub fn fight_ground_battles(state: &mut crate::GameState) {
             Force {
                 empire: byte(e),
                 units,
-                gear: None,
+                gear: gear_of(&gear, e),
                 planet_rating: race.map_or(0, |r| {
                     i64::from(crate::population::climate_class(
                         &races.population,

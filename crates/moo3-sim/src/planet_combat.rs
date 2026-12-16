@@ -339,6 +339,7 @@ mod tests {
 
     fn app(id: &str, values: &[(&str, Combine, i64)]) -> AppRule {
         AppRule {
+            gear: Default::default(),
             id: id.into(),
             keep: false,
             antaran_x: false,

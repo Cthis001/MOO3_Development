@@ -60,6 +60,9 @@ pub struct AppRule {
     /// Its row's class in `ApplicationsClasses` (`Type`, such as
     /// `ShWepSys`).
     pub class: String,
+    /// The ground equipment knowing it gives: its `InfoGd..` values, never
+    /// for an `Achieve` technology.
+    pub gear: crate::ground::Gear,
     /// All of its own `Tag_Values`: what a building of it puts on the list
     /// it is placed on (`tBuildingBase` slot 2).
     pub values: Vec<crate::modifiers::Entry>,
@@ -782,6 +785,7 @@ mod tests {
             }],
             applications: vec![
                 AppRule {
+                    gear: Default::default(),
                     id: "Start".into(),
                     keep: true,
                     antaran_x: false,
@@ -795,6 +799,7 @@ mod tests {
                     building: Default::default(),
                 },
                 AppRule {
+                    gear: Default::default(),
                     id: "Next".into(),
                     keep: true,
                     antaran_x: false,
@@ -808,6 +813,7 @@ mod tests {
                     building: Default::default(),
                 },
                 AppRule {
+                    gear: Default::default(),
                     id: "Far".into(),
                     keep: true,
                     antaran_x: false,
@@ -1028,6 +1034,50 @@ mod tests {
             (state::COMPLETE, 121, 21)
         );
         assert_eq!(res.fields[0].points - before, 10 + 14);
+    }
+
+    #[test]
+    fn an_empire_has_the_best_equipment_it_knows() {
+        use crate::ground::Gear;
+        let mut rules = rules();
+        let n = rules.applications.len();
+        assert!(n >= 3);
+        rules.applications[0].gear = Gear {
+            weapon: 4,
+            armor_level: 1,
+            ..Gear::default()
+        };
+        rules.applications[1].gear = Gear {
+            weapon: 2,
+            shield: 3,
+            ..Gear::default()
+        };
+        rules.applications[2].gear.weapon = 9;
+        let app = |state| App {
+            project: Some(Project {
+                state,
+                ..Project::default()
+            }),
+            ..Default::default()
+        };
+        // The third is still being researched.
+        let research = crate::research::Research {
+            apps: [state::COMPLETE, state::COMPLETE, state::AVAILABLE]
+                .map(app)
+                .to_vec(),
+            ..Default::default()
+        };
+        let expected = Gear {
+            weapon: 4,
+            shield: 3,
+            armor_level: 1,
+            armor_material: 0,
+        };
+        assert_eq!(research.gear(&rules), expected);
+        assert_eq!(
+            crate::research::Research::default().gear(&rules),
+            Gear::default()
+        );
     }
 
     #[test]

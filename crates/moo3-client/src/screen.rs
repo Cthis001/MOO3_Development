@@ -149,8 +149,8 @@ pub struct View {
     pub shift: std::collections::BTreeMap<String, [f32; 2]>,
     pub pictures: std::collections::BTreeMap<String, String>,
     pub radio: std::collections::BTreeMap<String, usize>,
-    /// Rects (by name) whose only text sits at the top, where the game
-    /// draws a title over a panel.
+    /// Rects (by name, or `name@x,y`) whose only text sits at the top,
+    /// where the game draws a title over a panel.
     pub top: Vec<String>,
     /// Rects (by name) whose words are dark: titles on white bars.
     pub dark: Vec<String>,
@@ -499,7 +499,9 @@ fn place(
             if shared {
                 // Several texts in one rect stack by their flags, a line each.
                 style.wrap = false;
-            } else if view.top.contains(&name) {
+            } else if view.top.contains(&name)
+                || view.top.contains(&format!("{name}@{},{}", pos[0], pos[1]))
+            {
                 style.valign = Align::Left;
             } else {
                 style.valign = Align::Centre;
