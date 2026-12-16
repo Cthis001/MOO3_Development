@@ -681,6 +681,44 @@ fn saved_natives_come_in_and_grow_as_saved() {
 
 /// The install's `Population.txt` gives the migration tables: the shares
 /// that may move are shares, and fuller regions come later.
+/// In the original's own saves, a weapon modification is in an empire's tech
+/// tree only with the weapon it changes (`0x55a720`).
+#[test]
+fn saved_trees_hold_no_modification_without_its_weapon() {
+    let saves = saves();
+    if saves.is_empty() {
+        eprintln!("skipped: no .gam files in the install's SaveGameFiles");
+        return;
+    }
+    let install = moo3_data::install::Install::from_env().unwrap().unwrap();
+    let rules = install.rules().unwrap().game_rules().unwrap();
+    let rules = moo3_sim::RaceRules::new(&rules, 1);
+    let apps = &rules.research.applications;
+    for path in &saves {
+        let data = std::fs::read(path).unwrap();
+        let file = path.to_string_lossy();
+        let save = Save::parse(&file, &data).unwrap();
+        let tech = save.technology(&file).unwrap();
+        let trees = |id: &str| {
+            let mut all = tech.applications.iter();
+            all.find(|a| moo3_sim::original::names(&a.tags[0], id))
+                .map_or(0, |a| a.field_1e8)
+        };
+        // The New Orions have everything.
+        assert!(apps.iter().all(|a| trees(&a.id) & 1 != 0), "{file}");
+        for m in apps.iter().filter(|a| a.class == "ShWepMod") {
+            let Some(weapon) = m.weapon else {
+                continue;
+            };
+            let weapons = apps
+                .iter()
+                .filter(|a| a.class == "ShWepSys" && a.weapon == Some(weapon));
+            let with = weapons.fold(0, |bits, a| bits | trees(&a.id));
+            assert_eq!(trees(&m.id) & !with & !1, 0, "{file}: {}", m.id);
+        }
+    }
+}
+
 /// Every row of the ground equipment tables comes from a technology, and
 /// knowing more technologies never makes a unit weaker in strength.
 #[test]

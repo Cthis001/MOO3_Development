@@ -4499,11 +4499,16 @@ mod tests {
         assert_eq!(step_funding(0, true), 2);
         assert_eq!(step_funding(2, false), 0);
         assert_eq!(step_funding(4, false), 3);
-        let Some(state) = crate::orders::tests::real_game() else {
+        let Some(mut state) = crate::orders::tests::real_game() else {
             eprintln!("skipped: set MOO3_INSTALL_DIR to a Master of Orion 3 install to run");
             return;
         };
         let me = Some(EmpireId(1));
+        // Most empires start with no item open, so open one.
+        let e = state.empires.iter_mut().find(|e| e.id == EmpireId(1));
+        let mut apps = e.unwrap().tech.apps.iter_mut();
+        let item = apps.find_map(|a| a.project.as_mut().filter(|p| p.state == 1));
+        item.unwrap().state = moo3_sim::projects::state::AVAILABLE;
         let e = state.empire(EmpireId(1)).unwrap();
         let names = Names::default();
         let items = research_items(&state, e, &names, &[]);

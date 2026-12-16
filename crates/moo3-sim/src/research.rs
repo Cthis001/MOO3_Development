@@ -71,6 +71,21 @@ fn own_value(a: &moo3_data::rules::tech::TechApplication, tag: &str) -> Option<F
         .map(|e| e.value)
 }
 
+/// The weapon a weapon technology is, or a weapon modification changes
+/// (`0x55a720`): its first `InfoWeap` value, unless that is -1.
+fn own_weapon(a: &moo3_data::rules::tech::TechApplication) -> Option<Fixed> {
+    if !matches!(a.class.trim(), "ShWepSys" | "ShWepMod") {
+        return None;
+    }
+    let first = a.values.iter().find(|m| m.tag.trim() == "InfoWeap")?;
+    match first.value {
+        moo3_data::modifier::Value::Number(v) => {
+            Some(crate::modifiers::fixed_from_f64(v)).filter(|&v| v != -Fixed::ONE)
+        }
+        _ => None,
+    }
+}
+
 /// The rows of the ground equipment tables a technology gives (the end of
 /// `0x55ec90`): its `InfoGd..` values, rounded. The original reads them for
 /// any class but `Achieve`.
@@ -185,6 +200,7 @@ impl ResearchRules {
                     .collect(),
                 gear: own_gear(a),
                 named: Vec::new(),
+                weapon: own_weapon(a),
                 building: crate::planet_buildings::BuildingRule::new(&a.sort_tags, &a.values),
                 cost: own_value(a, "Cost"),
                 min_turns: own_value(a, "MinTurn"),
