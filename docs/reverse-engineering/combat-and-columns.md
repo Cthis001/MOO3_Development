@@ -696,6 +696,35 @@ places in the formation around it (`tSCD_FormationManuvering`). The
 path finder (`0x5afe00`, not read) knows each planet as a circle of
 1000 plus 5 for each point of its size value (`0x5af4d0`).
 
+Both come from the task force's slowest ship (`0x520000`, the design's
+`+0x88`, the sub-light speed it was built for): it moves at 0.2171 of
+that a second and turns at twice what it moves (`0x46c410`).
+
+**Who attacks whom** (`tSCAI_GroupAttack`). The task forces of a side that
+are not on indirect fire or carrier missions attack together. Their
+targets are the enemy's task forces; with none, its kind 5 task forces;
+with none of those, its planets. Attacker `i` takes target `i` modulo the
+number of targets, both in order. The game rolls two coins to choose
+between ten ways of sharing out the targets, and then clears both
+(`0x546dbc`), so the other nine are never used. When a target is gone,
+those that were after it are shared out again.
+
+**Where an attacker goes.** It picks the distance at which it does best
+(`0x5a8010`): of the 40 bands, the one where its own estimated damage
+over the target's is highest, the nearest of equals. Where only the
+target does damage the ratio is 0, and where only the attacker does it is
+999999, so a task force that outranges its target stays just out of its
+reach. The distance is the band's number (from 0) times 1700, at least
+1700, and 50000 when no band is any good. It is worked out once for each
+attacker (`+0x7c`, `+0x82`).
+
+It then goes to the place that far from the target, at an angle to the
+target's heading that is rolled between 3072 and 5120 of 8192 (2754 to
+5462 for every second attacker on the same target); up to four times the
+roll moves on by a quarter circle when a planet is in the way
+(`0x548d00`, `0x548e50`). `tSCAI_Intercept` (`0x54fd40`) keeps it there:
+it plans again once it is further from the target than that distance.
+
 ## Retreats (pass 162)
 
 **Who decides.** When a battle is set up (`0x46b050`), each side gets a
