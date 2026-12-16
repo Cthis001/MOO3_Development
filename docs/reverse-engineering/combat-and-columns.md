@@ -374,11 +374,8 @@ are built with `0x520e80`. Ship placement, movement and the AI's
 targeting (`tSCAI_*`: shooting, intercepts, group attack, retreat) are
 not decoded yet.
 
-Until they are, `moo3_sim::battle::resolve` auto-resolves a battle with a
-provisional model on top of the ported rules: one engagement distance
-for all, every mount firing as soon as it is ready at a random living
-enemy, and fire within one instant simultaneous. Only the rolls, damage
-and hit handling are the original's.
+Until pass 202 the port fought every battle at one distance. It now
+places and moves the task forces ("Where the sides start").
 
 ## Finding battles (pass 17)
 
@@ -649,9 +646,96 @@ has the whole timer, or no limit. When the time is up the combat ends
 
 **In the port** (`battle::time_limit`, `GalaxyConfig::combat_timer`,
 kept in `Fleets::combat_timer` and hashed): auto-resolved battles stop
-at half the timer, at least two minutes. The provisional resolver keeps
-its own firing (every mount when ready, one engagement distance), since
-positions, ranges and movement are not ported yet.
+at half the timer, at least two minutes. The resolver keeps its own
+firing (every mount when ready).
+
+## Where the sides start (pass 202)
+
+`0x4762d0` (the last step of stage 1, `0x46bf70`) places the task forces.
+Earlier notes said the placement belonged to the 3D scene; it does not.
+A task force keeps its own place at `+0xd`, `+0x11` and `+0x15` (floats,
+the plane and the height, always 0 here). The map runs from -68000 to
+68000 both ways (`0x54f0f0` keeps every target inside it).
+
+**The distance.** Every task force's longest range is estimated
+(`0x5a7ef0`): 40 bands of 1700, and the answer is the far end of the last
+band where it would do any damage. The longest of all task forces on both
+sides, times 1.25, and between 5000 and 60000, is the starting distance.
+With no range at all it is 5000. When an owner byte (`+0xc`) is 32, the
+range is used without the 1.25 and the floor; the top of 60000 still
+holds.
+
+**The directions.** One roll of 0 to 7 picks a compass direction: 0 is
++y, 1 is +x +y, and so on clockwise. A diagonal is not shortened, so it
+is 1.41 times as far out.
+
+* *Both sides marked as holding a planet* (side `+0x38` and `+0x88` of
+  the combat, set to 3 by `0x46b480`): each side starts at half the
+  distance from the middle. The second side's direction is the first's
+  plus 5, 4 or 3 (a roll of 0 to 2), so opposite or an eighth off it.
+* *One side holds the planets:* its task forces stand in a ring 4675 from
+  the star, evenly spaced. The attacker starts at the whole distance. If
+  that is within 14400 of one of the points collected from the planets,
+  it starts 3400 further out.
+
+**In a side.** The first task force takes the side's spot. The others go
+left and right of it in turn, 3600 apart. From the sixth on they form a
+second row, 3600 further out and 1800 to the side.
+
+When a setting (`0x97a11f`) is on, the sides are just laid out in lines;
+what sets it is not traced.
+
+**Movement.** Each frame (`0x532bc0`) a task force turns toward its
+target at its turn rate (`+0x3c`, in 8192nds of a circle) and moves along
+its heading at its speed (`+0x40`), both per second. The ships keep their
+places in the formation around it (`tSCD_FormationManuvering`). The
+path finder (`0x5afe00`, not read) knows each planet as a circle of
+1000 plus 5 for each point of its size value (`0x5af4d0`).
+
+Both come from the task force's slowest ship (`0x520000`, the design's
+`+0x88`, the sub-light speed it was built for): it moves at 0.2171 of
+that a second and turns at twice what it moves (`0x46c410`).
+
+**Who attacks whom** (`tSCAI_GroupAttack`). The task forces of a side that
+are not on indirect fire or carrier missions attack together. Their
+targets are the enemy's task forces; with none, its kind 5 task forces;
+with none of those, its planets. Attacker `i` takes target `i` modulo the
+number of targets, both in order. The game rolls two coins to choose
+between ten ways of sharing out the targets, and then clears both
+(`0x546dbc`), so the other nine are never used. When a target is gone,
+those that were after it are shared out again.
+
+**Where an attacker goes.** It picks the distance at which it does best
+(`0x5a8010`): of the 40 bands, the one where its own estimated damage
+over the target's is highest, the nearest of equals. Where only the
+target does damage the ratio is 0, and where only the attacker does it is
+999999, so a task force that outranges its target stays just out of its
+reach. The distance is the band's number (from 0) times 1700, at least
+1700, and 50000 when no band is any good. It is worked out once for each
+attacker (`+0x7c`, `+0x82`).
+
+It then goes to the place that far from the target, at an angle to the
+target's heading that is rolled between 3072 and 5120 of 8192 (2754 to
+5462 for every second attacker on the same target); up to four times the
+roll moves on by a quarter circle when a planet is in the way
+(`0x548d00`, `0x548e50`). `tSCAI_Intercept` (`0x54fd40`) keeps it there:
+it plans again once it is further from the target than that distance.
+
+**In the port** (`moo3_sim::battle_map`, `battle::Ground`): placement,
+speeds, turning, targets, best range and angles are as above, in fixed
+point, with a step of a tenth of a second. What is simpler or a guess:
+
+* a task force shoots at the one it is after when that is in its range,
+  and else at any enemy that is. The original's separate fire-at-anything
+  order is not read closely enough to say which comes first;
+* a gun fires when it is ready. The original lets a task force shoot
+  every 1.5 seconds, or five in a battle no one plays;
+* task forces without guns stay where they start. The original sends them
+  on indirect fire and carrier orders;
+* ships go straight at their goal, planets or not, and do not slow down
+  before it (`0x532bc0` eases the last second in 25 steps);
+* all ships of a task force are at its one place, and fighters fly from
+  where their carrier is.
 
 ## Retreats (pass 162)
 
@@ -775,17 +859,9 @@ of their own. What differs:
 - The shield soak formula: which of the hit's factors are weapon-type
   modifiers (for example armor piercing against shields) is not yet tied to
   a sheet column.
-- Ship placement (`0x5256d0`, `0x524f00`), movement
-  (`tSCD_FormationManuvering`, `tSCAI_GroupMovement`) and the rest of the
-  combat AI's goals (pass 90 has the outline). Pass 107 looked at the
-  placement: `0x5256d0` and `0x524f00` only build each task force's
-  combat object (`0xe0` bytes) and its stacks; positions are read from
-  the combat world's object map (`0x530240`, world `+0x170`, position at
-  the object's `+0x18`, a 3D vector) and each side's task forces are
-  given an approach goal there (`0x5af5b0`: speeds 90, 1200, 1800 and the
-  object's heading). The world is the 3D combat scene (`0x5301c0`), so
-  placement and movement belong with the combat view (plan 6.5); the
-  auto-resolved battle keeps one engagement distance.
+- The path finder (`0x5afe00`, `0x5adf20`), the detection AI
+  (`0x552740`) and the indirect fire and carrier orders (`0x54bb20`) of a
+  battle.
 - Column-level use inside `DEATables` and the other big loaders: the loader
   names every table, but the per-column formulas are in the economy code,
   covered by plan item 2.7b.

@@ -3269,6 +3269,7 @@ fn ships_that_meet_fight() {
         deleted: false,
         obsolete: false,
         combat: CombatProfile {
+            speed: Fixed::from_int(1500),
             mounts: vec![gun; guns],
             racks: Vec::new(),
             bays: Vec::new(),
@@ -3411,6 +3412,7 @@ fn real_battles_file_research_requests() {
         deleted: false,
         obsolete: false,
         combat: CombatProfile {
+            speed: Fixed::from_int(1500),
             mounts: vec![gun; guns],
             racks: Vec::new(),
             bays: Vec::new(),
@@ -5900,6 +5902,7 @@ fn real_beaten_planets_lose_their_bases() {
     design.kind = moo3_sim::fleet::HullKind::System;
     design.combat = Default::default();
     design.combat.defenses.hull = Fixed::from_int(30_000);
+    design.combat.speed = Fixed::from_int(1500);
     s.empires[1].designs.push(design);
     let d = s.empires[1].designs.len() - 1;
     s.fleets.ships.push(moo3_sim::fleet::Ship {
@@ -8955,6 +8958,7 @@ fn a_task_force_that_gets_away_turns_back() {
         deleted: false,
         obsolete: false,
         combat: CombatProfile {
+            speed: Fixed::from_int(1500),
             mounts: vec![gun; guns],
             racks: Vec::new(),
             bays: Vec::new(),

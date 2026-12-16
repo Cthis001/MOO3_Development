@@ -89,6 +89,8 @@ pub struct CombatProfile {
     /// One per copy of each fighter bay.
     pub bays: Vec<crate::combat::Bay>,
     pub defenses: crate::combat::Defenses,
+    /// Its sub-light speed, which it moves at in battle.
+    pub speed: Fixed,
     /// Each weapon's technology (`Type_ID`) and its mount's (`TA...`).
     pub weapons: Vec<(moo3_data::ships::Tag, moo3_data::ships::Tag)>,
 }
@@ -110,6 +112,7 @@ impl Default for CombatProfile {
                 hull: Fixed::ZERO,
                 destroyed: false,
             },
+            speed: Fixed::ZERO,
             weapons: Vec::new(),
         }
     }
@@ -159,6 +162,7 @@ impl CombatProfile {
             racks,
             bays,
             defenses: crate::combat::Defenses::from_design(d),
+            speed: Fixed::from_raw(d.totals[crate::designer::total::SPEED].0),
             weapons: tags,
         }
     }
