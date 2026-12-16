@@ -733,8 +733,9 @@ point, with a step of a tenth of a second. What is simpler or a guess:
   every 1.5 seconds, or five in a battle no one plays;
 * task forces without guns, other than those on indirect fire and carrier
   orders, stay where they start;
-* ships go straight at their goal, planets or not, and do not slow down
-  before it (`0x532bc0` eases the last second in 25 steps);
+* ships do not slow down before their goal (`0x532bc0` eases the last
+  second in 25 steps); in a battle someone watches they find their way
+  around planets (see "Ways around the planets");
 * all ships of a task force are at its one place, and fighters fly from
   where their carrier is.
 
@@ -789,6 +790,44 @@ is in range. The port's own:
   sides, rather than by the original's rows (`0x54d910` is not read);
 * the jitter's rolls use the battle's own generator, as the port's other
   battle rolls do.
+
+## Ways around the planets (pass 215)
+
+`tSCAI_WayPointMovement` (slot 1 `0x54f0f0`) moves a task force to its
+goal. In a battle nobody plays (the combat's `+0x2b` unset) it goes
+straight there, planets or not, and looks again every 5 seconds. In one
+that is played it finds a way (`0x54ee30`):
+
+1. If nothing stands on the straight line (`0x5aea00`, `0x5b1100`), it
+   goes straight.
+2. Otherwise `0x5afe00` lays cells of 600 over the box around both ends,
+   `3400 x n` wider all round (`n` the try, at least 1; `0x5afd80` keeps
+   3400 at `+0x3c`), the corner rounded to the cells. Each cell costs 1.
+   `0x5b0680` marks every obstacle: a planet is one (`0x5af4d0`) with an
+   inner circle of 1000 plus 5 for each point of its size, where cells are
+   closed, and an outer one 1000 further, where each cell costs 100 more.
+   The two ends are moved to the nearest open cell (`0x5b0dc0`).
+3. `0x5adf20` searches from the start: the cell with the least cost so
+   far plus guess is taken next; each of the 8 neighbours costs its cell,
+   half as much again when the step turns from the one before
+   (`0x5ae800`, `0x9160c0`); the guess is the cells left across plus
+   those up (`0x5ae840`). After half a second or so of searching
+   (`(1 + n) x 500` ms) it stops for the frame and goes on the next;
+   a task force of kind 3 or 4 that runs out of time goes straight.
+   With no way at all it tries again, wider, up to 4 times.
+4. `0x5ae730` keeps every second cell of the way (`0x5ade60`, `+0x3c` =
+   2), and `0x5ae890` only those needed to see from one to the next;
+   the way ends at the goal.
+
+Other task forces are obstacles too (`0x5b0680`'s second list), unless
+they move the same way at the same speed; the port leaves them out.
+
+**In the port** (`battle_map::Map::{way, steer}`, `Map::played`, set when
+the battle is filmed): steps 1 to 4 for planets, with the port's one
+planet size (1000), searched to the end in one go (it has no frames to
+spread it over), costs in halves so they stay whole. A task force looks
+for a new way when its goal has moved more than a cell from the one the
+way was found for, and drops it when the line is clear again.
 
 ## How a battle is drawn (pass 203)
 
@@ -1333,8 +1372,8 @@ of their own. What differs:
 - The shield soak formula: which of the hit's factors are weapon-type
   modifiers (for example armor piercing against shields) is not yet tied to
   a sheet column.
-- The path finder (`0x5afe00`, `0x5adf20`) and the detection AI
-  (`0x552740`) of a battle, and `0x54d910`'s rows.
+- The detection AI (`0x552740`) of a battle, `0x54d910`'s rows, and the
+  path finder's other obstacles (`0x5b0680`'s second list, `0x5aef10`).
 - The combat scheduler's SYSTEM VIEW button, its missions for a battle
   between two people in a network game, and its ground and bombardment
   phases (`0x484dd0`, `0x486a30`).

@@ -235,6 +235,10 @@ pub struct Piece {
     patrol: Option<[Fixed; 2]>,
     /// On indirect fire or carrier orders ([`Cover`]).
     pub cover: Option<Cover>,
+    /// The way around the planets to its goal, when a planet is in the
+    /// way ([`Map::way`]), and the goal it was found for.
+    path: Vec<[Fixed; 2]>,
+    path_for: Option<[Fixed; 2]>,
 }
 
 /// A task force on indirect fire or carrier orders
@@ -283,6 +287,8 @@ impl Piece {
             led: false,
             patrol: None,
             cover: None,
+            path: Vec::new(),
+            path_for: None,
         }
     }
 
@@ -307,6 +313,8 @@ impl Piece {
         self.after = None;
         self.goal = None;
         self.patrol = None;
+        self.path.clear();
+        self.path_for = None;
     }
 
     /// Go to a place, and back and forth between it and here when it is
@@ -359,9 +367,15 @@ impl Piece {
         let Some(goal) = self.goal else {
             return;
         };
-        let off = [goal[0] - self.at[0], goal[1] - self.at[1]];
+        let next = self.path.first().copied().unwrap_or(goal);
+        let off = [next[0] - self.at[0], next[1] - self.at[1]];
         let way = length(off);
         let stride = (self.pace * Fixed::from_int(STEP)).div_int(100);
+        if way <= stride && !self.path.is_empty() {
+            self.at = next;
+            self.path.remove(0);
+            return;
+        }
         if way <= stride {
             self.at = goal;
             self.goal = self.patrol;
@@ -416,6 +430,128 @@ fn shadow(threat: Point, blocker: Point, radius: i64, far: i64) -> [Point; 4] {
         [0, 1].map(|i| snap(p[i] + e[i]).clamp(-CORNER, CORNER))
     };
     [near[0], near[1], out(near[1]), out(near[0])]
+}
+
+/// [`Map::way`] in a box `pad` wider than its ends.
+fn way_in(planets: &[Point], from: Point, to: Point, pad: i64) -> Option<Vec<Point>> {
+    use std::cmp::Reverse;
+    use std::collections::BinaryHeap;
+    let axis = |i: usize| {
+        let lo = (from[i].min(to[i]) - pad).max(-EDGE);
+        let hi = (from[i].max(to[i]) + pad).min(EDGE);
+        (snap(lo), hi)
+    };
+    let (x, y) = (axis(0), axis(1));
+    let w = ((x.1 - x.0 + CELL - 1) / CELL + 1).max(1);
+    let h = ((y.1 - y.0 + CELL - 1) / CELL + 1).max(1);
+    let n = (w * h) as usize;
+    let corner = |k: usize| {
+        let k = k as i64;
+        [x.0 + k % w * CELL, y.0 + k / w * CELL]
+    };
+    // Each cell's cost, 0 when closed.
+    let cost: Vec<i64> = (0..n)
+        .map(|k| {
+            let at = corner(k);
+            let mut c = 1;
+            for p in planets {
+                let (dx, dy) = (at[0] - p[0], at[1] - p[1]);
+                let d2 = dx * dx + dy * dy;
+                if d2 < BLOCKS * BLOCKS {
+                    return 0;
+                }
+                if d2 < (BLOCKS + NEAR) * (BLOCKS + NEAR) {
+                    c += NEAR_COST;
+                }
+            }
+            c
+        })
+        .collect();
+    // The open cell nearest a place (`0x5b0dc0`).
+    let nearest = |at: Point| {
+        (0..n).filter(|&k| cost[k] > 0).min_by_key(|&k| {
+            let c = corner(k);
+            let (dx, dy) = (c[0] - at[0], c[1] - at[1]);
+            dx * dx + dy * dy
+        })
+    };
+    let (start, goal) = (nearest(from)?, nearest(to)?);
+    let guess = |k: usize| {
+        let (a, b) = (corner(k), corner(goal));
+        ((a[0] - b[0]).abs() + (a[1] - b[1]).abs()) / CELL
+    };
+    // In halves, so a turn's half again stays whole.
+    let mut best = vec![i64::MAX; n];
+    let mut came: Vec<Option<(usize, u8)>> = vec![None; n];
+    let mut open = BinaryHeap::new();
+    best[start] = 0;
+    open.push(Reverse((2 * guess(start), 0usize, start)));
+    let mut order = 0usize;
+    const STEPS: [(i64, i64); 8] = [
+        (-1, -1),
+        (0, -1),
+        (1, -1),
+        (-1, 0),
+        (1, 0),
+        (-1, 1),
+        (0, 1),
+        (1, 1),
+    ];
+    while let Some(Reverse((_, _, k))) = open.pop() {
+        if k == goal {
+            break;
+        }
+        let (c, r) = ((k as i64) % w, (k as i64) / w);
+        let dir = came[k].map(|(_, d)| d);
+        for (d, (dc, dr)) in STEPS.iter().enumerate() {
+            let (nc, nr) = (c + dc, r + dr);
+            if nc < 0 || nr < 0 || nc >= w || nr >= h {
+                continue;
+            }
+            let m = (nr * w + nc) as usize;
+            if cost[m] == 0 {
+                continue;
+            }
+            let turn = dir.is_some_and(|x| x != d as u8);
+            let step = if turn { 3 * cost[m] } else { 2 * cost[m] };
+            let g = best[k] + step;
+            if g < best[m] {
+                best[m] = g;
+                came[m] = Some((k, d as u8));
+                order += 1;
+                open.push(Reverse((g + 2 * guess(m), order, m)));
+            }
+        }
+    }
+    if best[goal] == i64::MAX {
+        return None;
+    }
+    // From the goal back, every second cell kept.
+    let mut cells = vec![goal];
+    let mut k = goal;
+    while let Some((prev, _)) = came[k] {
+        cells.push(prev);
+        k = prev;
+    }
+    cells.reverse();
+    let mut points: Vec<Point> = cells
+        .iter()
+        .enumerate()
+        .filter(|(i, _)| i % PATH_EVERY == 0)
+        .map(|(_, &k)| corner(k))
+        .collect();
+    points.push(to);
+    // Only the places needed to see the next.
+    let mut kept: Vec<Point> = Vec::new();
+    let mut last = from;
+    for i in 1..points.len() {
+        if Map::blocked(planets, last, points[i]) {
+            last = points[i - 1];
+            kept.push(last);
+        }
+    }
+    kept.push(to);
+    Some(kept)
 }
 
 /// Whether `p` is in the four-sided `quad`, its edges included.
@@ -497,6 +633,39 @@ pub struct Map {
     pub pieces: Vec<Piece>,
     /// The combat clock it stands at.
     now: i64,
+    /// Someone watches the battle: task forces find their way around the
+    /// planets (`0x54f0f0`; in a battle nobody plays they go straight).
+    pub played: bool,
+}
+
+/// A planet blocks the way within this of its middle (`0x5af4d0`: 1000
+/// and 5 for each point of its size; the port's planets have one size)...
+const BLOCKS: i64 = PLANET_SIZE;
+/// ...and makes each cell this much dearer up to this much further out.
+const NEAR: i64 = 1_000;
+const NEAR_COST: i64 = 100;
+/// The way is looked for in a box this much wider than its two ends
+/// (`0x5afd80`, 3400), and again up to four times as wide.
+const PATH_PAD: i64 = 3_400;
+const PATH_TRIES: i64 = 4;
+/// Every second cell of the way is a place to make for (`0x5ade60`).
+const PATH_EVERY: usize = 2;
+
+/// Whether the line from `a` to `b` comes within `r` of `c`.
+fn crosses(a: Point, b: Point, c: Point, r: i64) -> bool {
+    let d = [b[0] - a[0], b[1] - a[1]];
+    let f = [c[0] - a[0], c[1] - a[1]];
+    let len2 = i128::from(d[0]) * i128::from(d[0]) + i128::from(d[1]) * i128::from(d[1]);
+    let dot = i128::from(f[0]) * i128::from(d[0]) + i128::from(f[1]) * i128::from(d[1]);
+    let near = if len2 == 0 || dot <= 0 {
+        a
+    } else if dot >= len2 {
+        b
+    } else {
+        [0, 1].map(|i| a[i] + (i128::from(d[i]) * dot / len2) as i64)
+    };
+    let (x, y) = (i128::from(c[0] - near[0]), i128::from(c[1] - near[1]));
+    x * x + y * y < i128::from(r) * i128::from(r)
 }
 
 impl Map {
@@ -506,7 +675,11 @@ impl Map {
         for p in pieces.iter_mut().filter(|p| !p.planet) {
             p.heading = bearing([Fixed::ZERO - p.at[0], Fixed::ZERO - p.at[1]]);
         }
-        Self { pieces, now: 0 }
+        Self {
+            pieces,
+            now: 0,
+            played: false,
+        }
     }
 
     /// How far piece `a` is from piece `b` for shooting.
@@ -522,6 +695,65 @@ impl Map {
 
     pub fn in_range(&self, a: usize, b: usize) -> bool {
         self.distance(a, b) <= Fixed::from_int(self.pieces[a].range)
+    }
+
+    /// The planets' middles.
+    fn planets(&self) -> Vec<Point> {
+        self.pieces
+            .iter()
+            .filter(|q| q.planet)
+            .map(Piece::place)
+            .collect()
+    }
+
+    /// Whether a planet stands on the line from `a` to `b`.
+    fn blocked(planets: &[Point], a: Point, b: Point) -> bool {
+        planets.iter().any(|&c| crosses(a, b, c, BLOCKS))
+    }
+
+    /// The way from `from` to `to` around the planets (`0x5afe00`,
+    /// `0x5adf20`): a search over cells of 600 in a box around both ends,
+    /// 3400 wider all round, then up to four times that when there is
+    /// none. A cell within a planet is closed and one near it dearer; a
+    /// step costs its cell, half as much again when it turns, and the
+    /// guess is the cells left across and up. Every second cell is kept,
+    /// then only those needed to see from one to the next (`0x5ae890`),
+    /// and the way ends at `to`. `None` when there is no way.
+    pub fn way(&self, from: Point, to: Point) -> Option<Vec<Point>> {
+        let planets = self.planets();
+        (1..=PATH_TRIES).find_map(|n| way_in(&planets, from, to, PATH_PAD * n))
+    }
+
+    /// Plan piece `i`'s way to its goal when a planet stands in the way,
+    /// in a battle someone plays.
+    fn steer(&mut self, i: usize, planets: &[Point]) {
+        let p = &self.pieces[i];
+        let Some(goal) = p.goal else {
+            return;
+        };
+        if !self.played || p.planet || planets.is_empty() {
+            return;
+        }
+        let at = p.place();
+        let to = goal.map(Fixed::floor);
+        if !Map::blocked(planets, at, to) {
+            self.pieces[i].path.clear();
+            self.pieces[i].path_for = None;
+            return;
+        }
+        let near = p.path_for.is_some_and(|f| {
+            let d = length([f[0] - goal[0], f[1] - goal[1]]);
+            d <= Fixed::from_int(CELL)
+        });
+        if near && !p.path.is_empty() {
+            return;
+        }
+        let way = self.way(at, to).unwrap_or_default();
+        let p = &mut self.pieces[i];
+        p.path = way.into_iter().map(|w| w.map(Fixed::from_int)).collect();
+        // The last is the goal itself.
+        p.path.pop();
+        p.path_for = Some(goal);
     }
 
     /// Where piece `p`, on cover orders, hides (`0x54c5f0`, `0x54cdc0`).
@@ -618,11 +850,13 @@ impl Map {
     /// place at the enemy, and again whenever the enemy is further off
     /// than it wants (`0x54fd40`).
     pub fn advance(&mut self, t: i64) {
+        let planets = self.planets();
         while self.now + STEP <= t {
             self.now += STEP;
             for i in 0..self.pieces.len() {
                 let Some((enemy, hold, angle)) = self.pieces[i].after else {
                     if self.pieces[i].led || self.pieces[i].cover.is_some() {
+                        self.steer(i, &planets);
                         self.pieces[i].advance();
                     }
                     continue;
@@ -635,6 +869,7 @@ impl Map {
                 if off > Fixed::from_int(hold) || p.goal.is_some() {
                     self.pieces[i].goal = Some(on_map(goal));
                 }
+                self.steer(i, &planets);
                 self.pieces[i].advance();
             }
         }
@@ -691,6 +926,58 @@ mod tests {
         assert!(there <= f(3_001), "{there:?}");
         map.advance(20_000);
         assert_eq!(map.distance(0, 1), there);
+    }
+
+    #[test]
+    fn a_line_crosses_a_circle_it_comes_near() {
+        assert!(crosses([-5_000, 0], [5_000, 0], [0, 500], 1_000));
+        assert!(!crosses([-5_000, 0], [5_000, 0], [0, 1_500], 1_000));
+        // Past the line's end it does not.
+        assert!(!crosses([-5_000, 0], [-2_000, 0], [0, 0], 1_000));
+    }
+
+    #[test]
+    fn the_way_goes_round_a_planet() {
+        let map = Map::new(vec![Piece::planet(1, [0, 0], 0)]);
+        let (from, to) = ([-10_000, 0], [10_000, 0]);
+        let way = map.way(from, to).unwrap();
+        assert_eq!(way.last(), Some(&to));
+        let planets = map.planets();
+        let mut at = from;
+        for &w in &way {
+            assert!(!Map::blocked(&planets, at, w), "{at:?} {w:?} in {way:?}");
+            at = w;
+        }
+        // Not far out of its way.
+        assert!(way.iter().all(|w| w[1].abs() <= 3_000), "{way:?}");
+    }
+
+    #[test]
+    fn in_a_played_battle_a_task_force_steers_round_a_planet() {
+        let f = Fixed::from_int;
+        let run = |played: bool| {
+            let mut map = Map::new(vec![
+                Piece::new(0, [-12_000, 0], f(1500), 1_000),
+                Piece::planet(1, [0, 0], 0),
+            ]);
+            map.played = played;
+            map.pieces[0].led = true;
+            map.pieces[0].go([12_000, 0], false);
+            let mut closest = i64::MAX;
+            for t in (100..=20_000).step_by(100) {
+                map.advance(t);
+                let at = map.pieces[0].place();
+                closest = closest.min((at[0] * at[0] + at[1] * at[1]) as i64);
+            }
+            (map.pieces[0].place(), closest)
+        };
+        let (end, closest) = run(true);
+        assert_eq!(end, [12_000, 0]);
+        assert!(closest >= BLOCKS * BLOCKS, "{closest}");
+        // Nobody watching: straight through, as in the original.
+        let (end, closest) = run(false);
+        assert_eq!(end, [12_000, 0]);
+        assert!(closest < BLOCKS * BLOCKS);
     }
 
     #[test]
