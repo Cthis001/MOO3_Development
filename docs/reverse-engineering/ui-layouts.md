@@ -595,7 +595,11 @@ The system panel marks a planet with a battle `Battle`.
 | `AtkPlngR` | the attacker and its main race, battle intensity, the three weapons, collateral damage, battle plan, READY | yes; a click steps the plan on and a right click back (the original drops a list) |
 | `PreBttlR` | the gravity, terrain and battlefield each side's race rates best (`0x5958d0`, `0x595960`, `0x5959f0`), and the turns the planet has been contested | yes; the turns are in the header, as the list does not scroll |
 | `GroundCombat_Phase2Overview_Panel` | each side's units by type (`0x43fab0`) | yes; the enemy's show `?` until the two have met |
-| `GroundCombat_Phase2Details_Panel`, `UnitInfo` | the units one by one, and the figures of the picked one | not yet |
+| `GroundCombat_Phase2Details_Panel` | ORDER OF BATTLE, a tree: each side, its forces, their units (`0x440ef0`) | yes (pass 200); it does not fold, and a force goes by its size and number, as the port gives forces no names |
+| `UnitInfo` | the picked unit's figures (`0x4407b0`): its type, race, level, equipment, what its race rates best, and its stats before the battlefield (`0x59e690`), with its hits less its wounds (`0x59f280`) | yes (pass 200) |
+
+DETAILS and OVERVIEW (`Go2DtlsR`, `Go2OvrvR`) change tabs. The lists in
+the port scroll by clicks on the upper and lower half of their bars.
 
 READY (`0x441970`) reads the weapon boxes and the collateral damage. In the
 port it queues orders 17 (plan) and 78 (weapons), which replace earlier

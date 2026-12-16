@@ -33,12 +33,46 @@ const COLLATERAL: &str = "ClltDmgR";
 const INTENSITY: &str = "EUINRect@13,61";
 const PLAN: &str = "BttlPlnR";
 
-/// Parts not drawn: the timer, the DETAILS tab with the unit it picks,
-/// the tabs' buttons, and what does not fit the pre-battle list without
-/// scrolling.
-const HIDDEN: [&str; 6] = [
-    "timerR", "Go2DtlsR", "Go2OvrvR", "UInfoLst", "MessgesR", "TrnsCntH",
+/// The DETAILS tab's panel, in the overview's place.
+pub const DETAILS: &str = "GroundCombat_Phase2Details_Panel";
+/// The buttons that change tabs. The open tab's own is not shown.
+const TO_DETAILS: &str = "Go2DtlsR";
+const TO_OVERVIEW: &str = "Go2OvrvR";
+/// The DETAILS tab's list of units, and how many rows it shows.
+pub const UNIT_LIST: &str = "DtailRct";
+const ROWS: usize = 6;
+/// The picked unit's figures, how far they scroll, and by how much a
+/// click scrolls them.
+pub const FIGURES: &str = "UInfoRct";
+const FIGURES_END: f32 = 157.0;
+const FIGURES_STEP: f32 = 40.0;
+/// How wide the lists' scroll bars are, at their right.
+const BAR: f32 = 15.0;
+/// The figures' rects (`0x4407b0`), with where each sits in its list; the
+/// last three share their names with the pre-battle list.
+const LINES: [(&str, f32); 17] = [
+    ("TrpTypeR", 3.0),
+    ("TrpRaceR", 17.0),
+    ("XpLevelR", 32.0),
+    ("InitiatR", 47.0),
+    ("WeaponsR", 75.0),
+    ("AttkStrR", 90.0),
+    ("AccuracR", 105.0),
+    ("NumAtksR", 119.0),
+    ("ArmorTpR", 148.0),
+    ("PersArmR", 163.0),
+    ("ShieldTR", 178.0),
+    ("EvadeVlR", 193.0),
+    ("ArmrValR", 208.0),
+    ("NumHitPR", 223.0),
+    ("GravPrfR", 250.0),
+    ("TerrPrfR", 265.0),
+    ("BatFPrfR", 280.0),
 ];
+
+/// Parts not drawn: the timer, and what does not fit the pre-battle list
+/// without scrolling.
+const HIDDEN: [&str; 3] = ["timerR", "MessgesR", "TrnsCntH"];
 /// Rects whose words are titles, at the top.
 const TITLES: [&str; 7] = [
     WEAPONS, COLLATERAL, "UnitInfo", "PreBttlR", "GravPrfH", "TerrPrfH", "BatFPrfH",
@@ -55,7 +89,7 @@ const MOVED: [(&str, [f32; 2]); 4] = [
 const UNITS: [&str; unit::COUNT] = crate::main_screen::UNIT_NAMES;
 
 /// The window, open for one planet.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct Window {
     pub star: usize,
     pub orbit: u8,
@@ -64,6 +98,23 @@ pub struct Window {
     special: [bool; 3],
     collateral: u8,
     plan: u8,
+    /// The DETAILS tab is open, not the OVERVIEW.
+    details: bool,
+    /// The first row its list shows.
+    first: usize,
+    /// The picked unit's row.
+    picked: Option<usize>,
+    /// How far the picked unit's figures are scrolled.
+    scrolled: f32,
+}
+
+/// A row of the DETAILS tab's list: how deep it is in the tree, its words
+/// and, for a unit, whose it is and the unit.
+#[derive(Debug, Clone, PartialEq)]
+struct Row {
+    depth: usize,
+    words: String,
+    unit: Option<(EmpireId, ground::Trooper)>,
 }
 
 /// Whether `viewer` has a ground battle to fight this turn for the planet
@@ -90,6 +141,13 @@ pub fn battle(
 fn planet(state: &GameState, star: usize, orbit: u8) -> Option<&moo3_sim::system::Planet> {
     let system = state.galaxy.systems.get(star)?.as_ref()?;
     system.planets.iter().find(|p| p.orbit == orbit)
+}
+
+fn units(forces: &[&ground::GroundForce]) -> Vec<ground::Trooper> {
+    forces
+        .iter()
+        .flat_map(|f| f.units.iter().copied())
+        .collect()
 }
 
 /// The task forces ordered to land on the planet.
@@ -136,6 +194,10 @@ impl Window {
             special: [false; 3],
             collateral: ground::HIGH_COLLATERAL,
             plan: 0,
+            details: false,
+            first: 0,
+            picked: None,
+            scrolled: 0.0,
         };
         w.plan = *w.plans(state, viewer, queued).first()?;
         let at = (StarId(star as u32), orbit);
@@ -156,39 +218,57 @@ impl Window {
         Some(w)
     }
 
-    /// The player's units in the battle: on the planet, and aboard the
+    /// The player's forces in the battle: on the planet, and aboard the
     /// task forces ordered to land.
+    fn our_forces<'a>(
+        &self,
+        state: &'a GameState,
+        viewer: EmpireId,
+        queued: &[Command],
+    ) -> Vec<&'a ground::GroundForce> {
+        let mut all = self.on_planet(state, viewer);
+        if self.attacking {
+            for id in landings(self.star, self.orbit, queued) {
+                let tf = state.fleets.task_forces.iter().find(|t| t.id == id);
+                all.extend(tf.iter().flat_map(|t| &t.troops));
+            }
+        }
+        all
+    }
+
     fn ours(
         &self,
         state: &GameState,
         viewer: EmpireId,
         queued: &[Command],
     ) -> Vec<ground::Trooper> {
-        let mut all = self.on_planet(state, viewer);
-        if self.attacking {
-            for id in landings(self.star, self.orbit, queued) {
-                let tf = state.fleets.task_forces.iter().find(|t| t.id == id);
-                for f in tf.iter().flat_map(|t| &t.troops) {
-                    all.extend(f.units.iter().copied());
-                }
-            }
-        }
-        all
+        units(&self.our_forces(state, viewer, queued))
     }
 
-    /// The other side's units, once the two have met on the planet; before
-    /// that the player does not know them.
-    fn theirs(&self, state: &GameState, viewer: EmpireId) -> Option<Vec<ground::Trooper>> {
+    /// The other side's forces, once the two have met on the planet;
+    /// before that the player does not know them.
+    fn their_forces<'a>(
+        &self,
+        state: &'a GameState,
+        viewer: EmpireId,
+    ) -> Option<Vec<&'a ground::GroundForce>> {
         let met = planet(state, self.star, self.orbit)
             .is_some_and(|p| !self.attacking || p.troops.iter().any(|f| f.empire == viewer));
         let them = self.enemy(state).filter(|_| met)?;
         Some(self.on_planet(state, them))
     }
 
-    fn on_planet(&self, state: &GameState, empire: EmpireId) -> Vec<ground::Trooper> {
+    fn theirs(&self, state: &GameState, viewer: EmpireId) -> Option<Vec<ground::Trooper>> {
+        self.their_forces(state, viewer).map(|f| units(&f))
+    }
+
+    fn on_planet<'a>(
+        &self,
+        state: &'a GameState,
+        empire: EmpireId,
+    ) -> Vec<&'a ground::GroundForce> {
         let forces = planet(state, self.star, self.orbit).map_or(&[][..], |p| &p.troops[..]);
-        let side = forces.iter().filter(|f| f.empire == empire);
-        side.flat_map(|f| f.units.iter().copied()).collect()
+        forces.iter().filter(|f| f.empire == empire).collect()
     }
 
     /// The other side: the planet's owner, or the empire whose troops
@@ -276,6 +356,9 @@ impl Window {
                 },
             ]);
         }
+        if rect == TO_DETAILS || rect == TO_OVERVIEW {
+            self.details = rect == TO_DETAILS;
+        }
         if rect == PLAN {
             let all = self.plans(state, viewer, queued);
             let i = all.iter().position(|&p| p == self.plan).unwrap_or(0);
@@ -298,8 +381,172 @@ impl Window {
         None
     }
 
-    /// What the window shows, then the overview panel. `races` are the
-    /// races' names by their place in the race list.
+    /// The open tab's panel.
+    pub fn panel(&self) -> &'static str {
+        if self.details {
+            DETAILS
+        } else {
+            OVERVIEW
+        }
+    }
+
+    /// A click at `p` in one of the window's two lists ([`UNIT_LIST`] and
+    /// [`FIGURES`]), `p` and `size` from the list's corner: on its scroll
+    /// bar, whose halves scroll up and down, or on a unit, to pick it.
+    pub fn list_click(
+        &mut self,
+        list: &str,
+        p: [f32; 2],
+        size: [f32; 2],
+        state: &GameState,
+        viewer: EmpireId,
+        queued: &[Command],
+    ) {
+        let down = p[1] >= size[1] / 2.0;
+        let bar = p[0] >= size[0] - BAR;
+        if list == FIGURES {
+            if bar {
+                let by = if down { FIGURES_STEP } else { -FIGURES_STEP };
+                self.scrolled = (self.scrolled + by).clamp(0.0, FIGURES_END);
+            }
+            return;
+        }
+        if !self.details {
+            return;
+        }
+        let rows = self.rows(state, viewer, &moo3_data::Strings::default(), queued);
+        if bar {
+            let last = rows.len().saturating_sub(ROWS);
+            self.first = if down {
+                (self.first + ROWS / 2).min(last)
+            } else {
+                self.first.saturating_sub(ROWS / 2)
+            };
+            return;
+        }
+        let row = ((p[1] - crate::main_screen::TOP) / crate::main_screen::LINE).floor();
+        if row < 0.0 || row as usize >= ROWS {
+            return;
+        }
+        let row = self.first + row as usize;
+        if rows.get(row).is_some_and(|r| r.unit.is_some()) {
+            self.picked = Some(row);
+            crate::screen::set_pressed(crate::screen::LIST_PICK);
+        }
+    }
+
+    /// The order of battle: each side's forces and their units
+    /// (`0x440ef0`), each named after its type and number.
+    fn rows(
+        &self,
+        state: &GameState,
+        viewer: EmpireId,
+        strings: &moo3_data::Strings,
+        queued: &[Command],
+    ) -> Vec<Row> {
+        let row = |depth, words: &str| Row {
+            depth,
+            words: words.to_owned(),
+            unit: None,
+        };
+        let word = |key: &str, plain: &str| strings.get(key).unwrap_or(plain).trim().to_owned();
+        let mut out = vec![row(0, &word("GRCORBTL", "ORDER OF BATTLE"))];
+        let ours = self.our_forces(state, viewer, queued);
+        let theirs = self.their_forces(state, viewer);
+        for (title, forces) in [
+            (word("GRCOURS_", "OURS:"), Some(ours)),
+            (word("GRCTHEIR", "THEIRS:"), theirs),
+        ] {
+            out.push(row(0, &title));
+            let Some(forces) = forces else {
+                out.push(row(1, "?"));
+                continue;
+            };
+            for (n, force) in forces.iter().enumerate() {
+                let kind = ["Division", "Corps", "Army"].get(usize::from(force.kind));
+                let kind = kind.copied().unwrap_or("Force");
+                out.push(row(1, &format!("{kind} {}", n + 1)));
+                let mut numbers = [0usize; unit::COUNT];
+                for u in &force.units {
+                    let name = UNITS.get(u.rows.kind).copied().unwrap_or_default();
+                    let number = numbers.get_mut(u.rows.kind).map_or(0, |n| {
+                        *n += 1;
+                        *n
+                    });
+                    out.push(Row {
+                        depth: 2,
+                        words: format!("{name} {number}"),
+                        unit: Some((force.empire, *u)),
+                    });
+                }
+            }
+        }
+        out
+    }
+
+    /// The DETAILS tab's list.
+    fn details(&self, rows: &[Row]) -> Table {
+        let mut list = Table::new(UNIT_LIST, &[0, 60, 120], &[]);
+        for (i, r) in rows.iter().enumerate().skip(self.first).take(ROWS) {
+            let mut cells = vec![String::new(); r.depth];
+            if self.picked == Some(i) {
+                if let Some(mark) = cells.last_mut() {
+                    ">".clone_into(mark);
+                }
+            }
+            cells.push(r.words.clone());
+            list.rows.push(cells);
+        }
+        list
+    }
+
+    /// The picked unit's figures (`0x4407b0`), in [`LINES`]' order. The
+    /// stats are its own ones, before the battlefield (`0x59e690`).
+    fn figures(
+        state: &GameState,
+        (empire, u): (EmpireId, ground::Trooper),
+        strings: &moo3_data::Strings,
+    ) -> Option<[String; 17]> {
+        use moo3_data::rules::ground::stat as s;
+        let races = state.races.as_ref()?;
+        let rules = &races.ground;
+        let gear = state
+            .empire(empire)
+            .map(|e| e.tech.gear(&races.research))
+            .unwrap_or_default();
+        // A row's string or, where it has none, its name in the table.
+        let name = |table: &str, row: usize| {
+            let row = rules.table(table).and_then(|t| t.rows.get(row));
+            row.map_or(String::new(), |r| {
+                strings.get(&r.tag).unwrap_or(&r.name).to_owned()
+            })
+        };
+        let n = |stat| ground::base_stat(rules, &u.rows, Some(&gear), stat).to_string();
+        let [gravity, terrain, field] =
+            favourites(rules.race_modifiers[0].get(u.rows.species)).map(String::from);
+        Some([
+            name("UnitTypes", u.rows.kind),
+            name("SpeciesModifier", u.rows.species),
+            name("UnitLevels", u.rows.level),
+            n(s::INITIATIVE),
+            name("Weapons", gear.weapon),
+            n(s::ATTACK_STRENGTH),
+            n(s::ACCURACY),
+            n(s::ATTACKS),
+            name("Armor Material", gear.armor_material),
+            name("Armor Level", gear.armor_level),
+            name("Combat Shields", gear.shield),
+            n(s::EVADE),
+            n(s::ARMOR),
+            u.hits_left(rules, Some(&gear)).to_string(),
+            gravity,
+            terrain,
+            field,
+        ])
+    }
+
+    /// What the window shows, then the open tab's panel ([`Window::panel`]).
+    /// `races` are the races' names by their place in the race list.
     pub fn content(
         &self,
         state: &GameState,
@@ -310,7 +557,28 @@ impl Window {
     ) -> [ScreenContent; 2] {
         let mut c = ScreenContent::default();
         c.view.hide = HIDDEN.map(String::from).to_vec();
+        let (own, other) = if self.details {
+            (TO_DETAILS, TO_OVERVIEW)
+        } else {
+            (TO_OVERVIEW, TO_DETAILS)
+        };
+        c.view.hide.push(own.into());
+        c.view.buttons.insert(other.into(), 0);
+        let rows = self.rows(state, viewer, strings, queued);
+        let picked = self.picked.and_then(|i| rows.get(i)?.unit);
+        let figures = picked.and_then(|u| Window::figures(state, u, strings));
+        let figures = figures.unwrap_or_default();
+        for ((rect, y), words) in LINES.into_iter().zip(figures) {
+            let rect = format!("{rect}@6,{y}");
+            c.view.texts.insert(format!("{rect}#2"), words);
+            c.view.shift.insert(rect.clone(), [0.0, -self.scrolled]);
+            // Only whole lines are drawn.
+            if !(0.0..=127.0).contains(&(y - self.scrolled)) {
+                c.view.hide.push(rect);
+            }
+        }
         c.view.top = TITLES.map(String::from).to_vec();
+        c.view.top.push(other.into());
         for (rect, by) in MOVED {
             c.view.shift.insert(rect.into(), by);
         }
@@ -374,11 +642,16 @@ impl Window {
             Some(Intensity::Low) => radio.insert(INTENSITY.into(), 0),
             Some(Intensity::Either) | None => None,
         };
-        let overview = ScreenContent {
-            tables: vec![self.unit_list(state, viewer, strings, queued)],
-            ..Default::default()
-        };
-        [c, overview]
+        let mut panel = ScreenContent::default();
+        if self.details {
+            // The list draws its own heading, which scrolls with it.
+            panel.view.hide.push("DtailLst".into());
+            panel.tables.push(self.details(&rows));
+        } else {
+            let list = self.unit_list(state, viewer, strings, queued);
+            panel.tables.push(list);
+        }
+        [c, panel]
     }
 
     /// How many of each type of unit the two sides have.
@@ -544,5 +817,48 @@ mod tests {
         assert_eq!(d.plan, 25);
         let [_, o] = w.content(&state, me, &[], &strings, &[]);
         assert_eq!(o.tables[0].rows, [["Infantry", "2", "1"]]);
+        // The DETAILS tab lists the units one by one and gives the picked
+        // one's figures.
+        let mut d = d;
+        assert_eq!(d.panel(), OVERVIEW);
+        let pressed = d.click(("", "Go2DtlsR"), false, &state, them, &[]);
+        assert_eq!((pressed, d.panel()), (None, DETAILS));
+        let [c, o] = d.content(&state, them, &[], &strings, &[]);
+        let words = |t: &Table| -> Vec<String> {
+            let last = |r: &Vec<String>| r.last().unwrap().clone();
+            t.rows.iter().map(last).collect()
+        };
+        assert_eq!(
+            words(&o.tables[0]),
+            [
+                "ORDER OF BATTLE",
+                "OURS:",
+                "Division 1",
+                "Infantry 1",
+                "THEIRS:",
+                "Division 1"
+            ]
+        );
+        assert_eq!(c.view.texts["TrpTypeR@6,3#2"], "");
+        let size = [263.0, 129.0];
+        let at = |d: &mut Window, list, p| d.list_click(list, p, size, &state, them, &[]);
+        // A force cannot be picked; a unit can.
+        at(&mut d, UNIT_LIST, [50.0, 45.0]);
+        assert_eq!(d.picked, None);
+        at(&mut d, UNIT_LIST, [50.0, 63.0]);
+        assert_eq!(d.picked, Some(3));
+        let [c, _] = d.content(&state, them, &[], &strings, &[]);
+        assert!(!c.view.texts["TrpTypeR@6,3#2"].is_empty());
+        assert!(!c.view.texts["NumHitPR@6,223#2"].is_empty());
+        assert!(c.view.hide.contains(&"BatFPrfR@6,280".to_owned()));
+        // Both lists scroll to their ends.
+        for _ in 0..5 {
+            at(&mut d, UNIT_LIST, [255.0, 120.0]);
+            at(&mut d, FIGURES, [255.0, 120.0]);
+        }
+        let [c, o] = d.content(&state, them, &[], &strings, &[]);
+        assert_eq!(words(&o.tables[0]).last().unwrap(), "Infantry 2");
+        assert!(!c.view.hide.contains(&"BatFPrfR@6,280".to_owned()));
+        assert!(c.view.hide.contains(&"TrpTypeR@6,3".to_owned()));
     }
 }

@@ -441,7 +441,9 @@ fn place(
                 continue;
             };
             let h = strip.height / 4;
-            let mut image = strip.crop(0, frame * h, strip.width, h);
+            // The bevelled tabs' pictures start with a guide line.
+            let x = u32::from(file.starts_with("but_bevtab"));
+            let mut image = strip.crop(x, frame * h, strip.width.saturating_sub(x), h);
             if mirror {
                 image = image.mirrored();
             }
