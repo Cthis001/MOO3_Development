@@ -73,9 +73,16 @@ impl Session {
         Some(b)
     }
 
-    /// Queues an order for the end of this turn. Ignored when watching.
+    /// Queues an order for the end of this turn. Ignored when watching. A
+    /// task force makes one attack a turn, so a new one takes the place of
+    /// the last.
     pub fn queue(&mut self, command: Command) {
+        use crate::main_screen::attack_of;
         if self.player.is_some() {
+            if let Some((tf, ..)) = attack_of(&command) {
+                self.queued
+                    .retain(|c| attack_of(c).is_none_or(|a| a.0 != tf));
+            }
             self.queued.push(command);
         }
     }

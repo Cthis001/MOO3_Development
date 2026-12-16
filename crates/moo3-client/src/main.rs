@@ -2255,15 +2255,22 @@ impl Hud {
                         .tables
                         .first()
                         .and_then(|t| t.row_at(list.at[1], q[1]));
-                    // A right click sets or cancels a migration target.
+                    // A right click sets or cancels a migration target, or
+                    // bombards an enemy's planet.
                     if right {
                         let order = row.and_then(|r| {
-                            main_screen::migration_order(state, star.0 as usize, r, me, queued)
+                            let star = star.0 as usize;
+                            main_screen::migration_order(state, star, r, me, queued).or_else(|| {
+                                main_screen::attack_order(state, star, r, me, queued, true)
+                            })
                         });
                         return (true, order);
                     }
                     let order = row.and_then(|r| {
-                        main_screen::settle_order(state, star.0 as usize, r, me, queued)
+                        let star = star.0 as usize;
+                        main_screen::settle_order(state, star, r, me, queued).or_else(|| {
+                            main_screen::attack_order(state, star, r, me, queued, false)
+                        })
                     });
                     // Our own planet opens its build list.
                     let own =
