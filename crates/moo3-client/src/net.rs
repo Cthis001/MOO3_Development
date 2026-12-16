@@ -7,11 +7,11 @@
 //! screens come later.
 
 use moo3_net::{
-    client_listen, client_say, client_turn_heard, host_listen, host_say, host_turn_heard,
-    Connection, Heard, Host, Lobby, LobbyChoice, Message, NetError, Recipients, SaveGame,
-    SavedTurn, Settings, StartGame, Versions,
+    client_listen, client_say, client_turn_fought, host_listen, host_say, host_turn_fought,
+    BattleMove, BattleSide, Connection, Heard, Host, Lobby, LobbyChoice, Message, NetError,
+    Recipients, SaveGame, SavedTurn, Settings, StartGame, Versions,
 };
-use moo3_sim::{CommandBuffer, GameState, StartPreference, TurnReport};
+use moo3_sim::{Command, CommandBuffer, GameState, StartPreference, TurnReport};
 use std::sync::mpsc::{channel, Receiver, Sender, TryRecvError};
 use std::thread;
 use std::time::Duration;
@@ -751,6 +751,44 @@ enum Work {
     Turn(Box<Job>),
     /// This machine's player says something.
     Say(Recipients, String),
+    /// The player's orders in the turn's battles (plan 4.8).
+    Battle(Vec<Command>),
+    /// The player is done with the turn's battles.
+    BattleDone,
+}
+
+/// The turn as it now comes out while its battles are fought: the state
+/// before it, after it, and its report.
+pub type Fought = Box<(GameState, GameState, TurnReport)>;
+
+/// The player, to the turn thread, while a turn's battles are fought: each
+/// new outcome goes to the window, and the window's orders come back.
+struct Watcher<'a> {
+    inbox: &'a Receiver<Work>,
+    shown: &'a Sender<Fought>,
+    /// Lines said meanwhile, to send once the turn is over.
+    said: Vec<(Recipients, String)>,
+}
+
+impl BattleSide for Watcher<'_> {
+    fn shown(&mut self, before: &GameState, state: &GameState, report: &TurnReport) {
+        let fought = (before.clone(), state.clone(), report.clone());
+        let _ = self.shown.send(Box::new(fought));
+    }
+
+    fn next(&mut self, wait: Duration) -> Option<BattleMove> {
+        match self.inbox.recv_timeout(wait) {
+            Ok(Work::Battle(orders)) => Some(BattleMove::Orders(orders)),
+            Ok(Work::BattleDone) => Some(BattleMove::Done),
+            Ok(Work::Say(to, text)) => {
+                self.said.push((to, text));
+                None
+            }
+            // A turn is never handed over while one is out.
+            Ok(Work::Turn(_)) | Err(std::sync::mpsc::RecvTimeoutError::Timeout) => None,
+            Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => Some(BattleMove::Done),
+        }
+    }
 }
 
 /// How long the turn thread waits for work before it reads the chat.
@@ -899,6 +937,7 @@ pub struct NetTurns {
     jobs: Sender<Work>,
     done: Receiver<Turned>,
     heard: Receiver<Heard>,
+    fought: Receiver<Fought>,
     /// A turn is out and its result not yet taken.
     pub busy: bool,
 }
@@ -927,6 +966,7 @@ impl NetTurns {
         let (jobs, inbox) = channel::<Work>();
         let (outbox, done) = channel::<Turned>();
         let (ears, heard) = channel::<Heard>();
+        let (shown, fought) = channel::<Fought>();
         let mut last = state.clone();
         thread::spawn(move || {
             let mut role = role;
@@ -942,22 +982,29 @@ impl NetTurns {
                     Ok(Work::Turn(job)) => {
                         let (start, mine) = *job;
                         let (mut state, mut result);
+                        let mut watcher = Watcher {
+                            inbox: &inbox,
+                            shown: &shown,
+                            said: Vec::new(),
+                        };
                         loop {
                             state = start.clone();
                             result = match &mut role {
-                                Role::Host(seats) => host_turn_heard(
+                                Role::Host(seats) => host_turn_fought(
                                     &mut state,
                                     Some(empire),
                                     Some(mine.clone()),
                                     seats,
                                     &mut lines,
+                                    &mut watcher,
                                 ),
-                                Role::Guest(conn) => client_turn_heard(
+                                Role::Guest(conn) => client_turn_fought(
                                     &mut state,
                                     conn,
                                     empire,
                                     mine.clone(),
                                     &mut lines,
+                                    &mut watcher,
                                 ),
                             };
                             // The host left before the turn's orders came:
@@ -977,6 +1024,12 @@ impl NetTurns {
                         }
                         for l in lines {
                             let _ = ears.send(l);
+                        }
+                        for (to, text) in std::mem::take(&mut watcher.said) {
+                            let _ = match &mut role {
+                                Role::Host(seats) => host_say(seats, &state, empire, to, &text),
+                                Role::Guest(conn) => client_say(conn, to, &text),
+                            };
                         }
                         let failed = result.is_err();
                         if let Ok(p) = &result {
@@ -1040,6 +1093,9 @@ impl NetTurns {
                             let _ = ears.send(l);
                         }
                     }
+                    // Battle orders come only while a turn's battles are
+                    // fought.
+                    Ok(Work::Battle(_) | Work::BattleDone) => {}
                     Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {}
                     Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => break,
                 }
@@ -1049,8 +1105,25 @@ impl NetTurns {
             jobs,
             done,
             heard,
+            fought,
             busy: false,
         }
+    }
+
+    /// Orders in the battles of the turn that is out.
+    pub fn battle(&self, orders: Vec<Command>) {
+        let _ = self.jobs.send(Work::Battle(orders));
+    }
+
+    /// The player is done with the battles of the turn that is out.
+    pub fn battle_done(&self) {
+        let _ = self.jobs.send(Work::BattleDone);
+    }
+
+    /// How the turn that is out now comes out, while its battles are
+    /// fought: the latest since the last call.
+    pub fn fought(&self) -> Option<Fought> {
+        self.fought.try_iter().last()
     }
 
     /// Say `text` to `to`.
@@ -1664,5 +1737,152 @@ mod tests {
         let again = resumed.replay(build).unwrap();
         assert_eq!(again.state_hash(), state.state_hash());
         assert_eq!(again.empires[2].name, "Turn 1 empire 2");
+    }
+
+    /// Two people's empires (made-up names) with made-up warships at the same
+    /// star: two small ones of the first's against a big one of the second's.
+    /// With no relation yet the two are hostile.
+    fn battle_game() -> GameState {
+        use moo3_core::{Fixed, ShipId, StarId};
+        use moo3_sim::combat::{Armor, Defenses, Weapon};
+        use moo3_sim::fleet::{CombatProfile, Design, HullKind, Ship};
+        let setups = ["Ann", "Bo"].map(|name| moo3_sim::EmpireSetup {
+            name: name.into(),
+            controller: Controller::Human,
+            start: Default::default(),
+            race: 0,
+            banner: Default::default(),
+            picks: None,
+        });
+        let mut s = GameState::with_empires(5, &GalaxyConfig::default(), &setups);
+        let gun = Weapon {
+            max_accuracy: Fixed::ONE,
+            accuracy_start: Fixed::from_int(10_000),
+            accuracy_end: Fixed::from_int(20_000),
+            near_damage: Fixed::from_int(10),
+            far_damage: Fixed::from_int(10),
+            damage_start: Fixed::from_int(10_000),
+            damage_end: Fixed::from_int(20_000),
+            shots: 1,
+            fire_delay: Fixed::ONE,
+            shield_penetration: Fixed::ONE,
+            armor_piercing: Fixed::ONE,
+        };
+        let design = |guns: usize, hull: i64| Design {
+            name: "W".into(),
+            kind: HullKind::System,
+            mission: 0,
+            warp_speed: Fixed::ZERO,
+            colony_pods: 0,
+            outpost_pods: 0,
+            troop_capacity: 0,
+            hull_size: 0,
+            bombard: Fixed::ZERO,
+            cost: Fixed::ZERO,
+            deleted: false,
+            obsolete: false,
+            combat: CombatProfile {
+                speed: Fixed::from_int(1500),
+                mounts: vec![gun; guns],
+                racks: Vec::new(),
+                bays: Vec::new(),
+                defenses: Defenses {
+                    shield: None,
+                    armor: Armor {
+                        points: Fixed::ZERO,
+                        max: Fixed::ZERO,
+                        threshold: Fixed::ZERO,
+                    },
+                    hull: Fixed::from_int(hull),
+                    destroyed: false,
+                },
+                weapons: Vec::new(),
+            },
+        };
+        let ids: Vec<_> = s.empires.iter().map(|e| e.id).collect();
+        s.empires[1].designs.push(design(1, 30));
+        s.empires[2].designs.push(design(4, 100));
+        let star = StarId(s.galaxy.stars.len() as u32 - 1);
+        for &owner in &[ids[1], ids[1], ids[2]] {
+            let e = s.empire(owner).unwrap();
+            let d = (e.designs.len() - 1) as u16;
+            let id = ShipId(s.fleets.ships.len() as u32);
+            s.fleets.ships.push(Ship {
+                id,
+                owner,
+                design: d,
+                star,
+                task_force: None,
+                gone: false,
+                regroup: 0,
+                settle: None,
+            });
+        }
+        assert!(s.diplomacy.hostile(ids[1], ids[2]));
+        s
+    }
+
+    #[test]
+    fn a_network_battle_takes_the_windows_orders() {
+        use moo3_sim::battle_orders::{Order, Party};
+        let start = battle_game();
+        let (a, b) = (start.empires[1].id, start.empires[2].id);
+        let mut host = Host::bind("127.0.0.1:0", versions()).unwrap();
+        let addr = host.local_addr().unwrap();
+        let guest = thread::spawn(move || {
+            let mut c = Connection::connect(addr).unwrap();
+            c.hello(&versions(), "Bo").unwrap();
+            c
+        });
+        let (conn, _, _) = host.accept().unwrap();
+        let seats = vec![moo3_net::turn::Seat::new(conn, b.0 as u8)];
+        let conn = guest.join().unwrap();
+        let mut turns = [
+            NetTurns::spawn(Role::Host(seats), a.0 as u8, &start, None),
+            NetTurns::spawn(Role::Guest(conn), b.0 as u8, &start, None),
+        ];
+        for (t, e) in turns.iter_mut().zip([a, b]) {
+            t.end_turn(
+                start.clone(),
+                CommandBuffer::new(Issuer::Empire(e), start.turn),
+            );
+        }
+        let shown = |t: &NetTurns| loop {
+            if let Some(f) = t.fought() {
+                return f;
+            }
+            thread::sleep(Duration::from_millis(5));
+        };
+        // The battle shows on both; the host's player has seen enough.
+        let first = shown(&turns[0]);
+        turns[0].battle_done();
+        let on_guest = shown(&turns[1]);
+        assert_eq!(on_guest.2.hash, first.2.hash);
+        let battle = &first.2.battles[0];
+        let ship = battle
+            .film
+            .as_ref()
+            .unwrap()
+            .actors
+            .iter()
+            .map(|x| x.party)
+            .find(|p| matches!(p, Party::Ship(id) if start.fleets.ships[id.0 as usize].owner == b));
+        turns[1].battle(vec![Command::BattleOrder {
+            star: battle.star,
+            at: 1,
+            who: ship.unwrap(),
+            order: Order::Move([0, 20_000]),
+        }]);
+        // The order comes back from the host, and the battle goes otherwise.
+        let again = shown(&turns[1]);
+        assert_ne!(again.2.hash, first.2.hash);
+        turns[1].battle_done();
+        let results: Vec<_> = turns
+            .iter_mut()
+            .map(|t| t.wait().unwrap().unwrap())
+            .collect();
+        assert_eq!(results[0].0.state_hash(), results[1].0.state_hash());
+        assert_eq!(results[0].1.hash, again.2.hash);
+        assert_eq!(results[0].2, results[1].2);
     }
 }

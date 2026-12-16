@@ -7,6 +7,7 @@
 //! touches game rules: the host relays and checks, and every machine runs
 //! the same `moo3_sim` turn.
 
+pub mod battles;
 pub mod commit;
 pub mod conn;
 pub mod discovery;
@@ -21,6 +22,7 @@ pub mod soak;
 pub mod turn;
 pub mod wire;
 
+pub use battles::{BattleMove, BattleSide, NoBattles};
 pub use commit::{build_id, commit_hash, data_id, new_salt, reveal_matches};
 pub use conn::{Connection, Host, NetError, Versions};
 pub use discovery::{discover, parse_address, Beacon, Found, GameInfo};
@@ -30,17 +32,19 @@ pub use relay::{Relay, RelayRoom, RELAY_PORT};
 pub use save::{LoadError, SaveGame, SavedTurn};
 pub use session::{Liveness, Person, Roster, DROP_AFTER, HEARTBEAT_EVERY};
 pub use turn::{
-    client_heartbeat, client_listen, client_say, client_turn, client_turn_heard,
-    client_turn_played, dropped, heartbeat_due, host_heartbeat, host_listen, host_say, host_turn,
-    host_turn_heard, host_turn_played, Heard, Played, TurnError,
+    client_heartbeat, client_listen, client_say, client_turn, client_turn_fought,
+    client_turn_heard, client_turn_played, dropped, heartbeat_due, host_heartbeat, host_listen,
+    host_say, host_turn, host_turn_fought, host_turn_heard, host_turn_played, Heard, Played,
+    TurnError,
 };
 
 /// Wire format version; both ends must match. 2 added the events,
 /// victories and combat timer to the game settings; 3 each empire's flag
 /// and colour to the game start; 4 to the lobby's seats and choices; 5
 /// each empire's race picks to the game start; 6 to the lobby's seats
-/// and choices; 7 the specials setting to the settings; 8 the turn timer.
-pub const PROTOCOL: u16 = 8;
+/// and choices; 7 the specials setting to the settings; 8 the turn timer;
+/// 9 the battle messages (plan 4.8).
+pub const PROTOCOL: u16 = 9;
 
 /// The original game's port, so existing firewall rules keep working.
 pub const DEFAULT_PORT: u16 = 25711;

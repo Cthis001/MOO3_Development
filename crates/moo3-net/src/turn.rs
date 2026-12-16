@@ -24,6 +24,7 @@
 //! host drops a player it hears nothing from for fifteen seconds
 //! ([`Seat::silence`]), during a turn or between turns.
 
+use crate::battles::{client_round, host_round, needed, BattleSide, NoBattles, Round};
 use crate::commit::{commit_hash, new_salt, reveal_matches};
 use crate::conn::{Connection, NetError};
 use crate::message::{Digest, Message, Recipients};
@@ -77,7 +78,7 @@ impl From<NetError> for TurnError {
     }
 }
 
-fn unexpected(m: Message) -> TurnError {
+pub(crate) fn unexpected(m: Message) -> TurnError {
     TurnError::Net(NetError::Unexpected(Box::new(m)))
 }
 
@@ -245,7 +246,7 @@ pub fn host_listen(
     Ok(heard)
 }
 
-fn listen_seat(
+pub(crate) fn listen_seat(
     seats: &mut [Seat],
     i: usize,
     state: &GameState,
@@ -383,6 +384,19 @@ pub fn host_turn_heard(
     seats: &mut Vec<Seat>,
     heard: &mut Vec<Heard>,
 ) -> Result<Played, TurnError> {
+    host_turn_fought(state, my_empire, mine, seats, heard, &mut NoBattles)
+}
+
+/// [`host_turn_heard`], with the host's own person in the turn's battles
+/// as `side` (plan 4.8, [`crate::battles`]).
+pub fn host_turn_fought(
+    state: &mut GameState,
+    my_empire: Option<u8>,
+    mine: Option<CommandBuffer>,
+    seats: &mut Vec<Seat>,
+    heard: &mut Vec<Heard>,
+    side: &mut dyn BattleSide,
+) -> Result<Played, TurnError> {
     let turn = state.turn;
     let mut commits: BTreeMap<u8, Digest> = BTreeMap::new();
     let mut revealed: BTreeMap<u8, (CommandBuffer, Digest)> = BTreeMap::new();
@@ -470,7 +484,21 @@ pub fn host_turn_heard(
             .is_ok()
     });
     let buffers: Vec<CommandBuffer> = orders.into_iter().map(|(b, _)| b).collect();
+    let before = state.clone();
     let report = state.advance(&buffers);
+    let (report, buffers) = if needed(&report) {
+        let mut round = Round {
+            before,
+            buffers,
+            state: state.clone(),
+            report,
+        };
+        host_round(&mut round, seats, my_empire, side, heard)?;
+        *state = round.state;
+        (round.report, round.buffers)
+    } else {
+        (report, buffers)
+    };
     let mut bad = None;
     let mut i = 0;
     while i < seats.len() {
@@ -578,6 +606,19 @@ pub fn client_turn_heard(
     mine: CommandBuffer,
     heard: &mut Vec<Heard>,
 ) -> Result<Played, TurnError> {
+    client_turn_fought(state, conn, empire, mine, heard, &mut NoBattles)
+}
+
+/// [`client_turn_heard`], with this machine's person in the turn's
+/// battles as `side` (plan 4.8, [`crate::battles`]).
+pub fn client_turn_fought(
+    state: &mut GameState,
+    conn: &mut Connection,
+    empire: u8,
+    mine: CommandBuffer,
+    heard: &mut Vec<Heard>,
+    side: &mut dyn BattleSide,
+) -> Result<Played, TurnError> {
     let turn = state.turn;
     let salt = new_salt();
     conn.send(&Message::Commit {
@@ -618,7 +659,21 @@ pub fn client_turn_heard(
         }
     }
     let buffers: Vec<CommandBuffer> = orders.into_iter().map(|(b, _)| b).collect();
+    let before = state.clone();
     let report = state.advance(&buffers);
+    let (report, buffers) = if needed(&report) {
+        let mut round = Round {
+            before,
+            buffers,
+            state: state.clone(),
+            report,
+        };
+        client_round(&mut round, conn, empire, side, heard)?;
+        *state = round.state;
+        (round.report, round.buffers)
+    } else {
+        (report, buffers)
+    };
     let checked = conn
         .send(&Message::StateHash {
             turn: report.turn,
