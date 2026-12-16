@@ -154,8 +154,8 @@ pub enum Command {
         emphasis: u8,
         justified: bool,
     },
-    /// Offer another empire technologies and planets, ask it for some, or
-    /// both: a `Gift` (31), a `Demand` (32) or an `Exhange Items` (33), at
+    /// Offer another empire technologies, planets and promises, ask it for
+    /// some, or both: a `Gift` (31), a `Demand` (32) or an `Exhange Items` (33), at
     /// most three from each (order 90).
     SendOffer {
         to: EmpireId,
@@ -894,6 +894,13 @@ impl CommandBuffer {
                                     w.extend(star.0.to_le_bytes());
                                     w.push(*orbit);
                                 }
+                                Goods::Promise { kind, against } => {
+                                    w.push(if against.is_some() { 3 } else { 2 });
+                                    w.push(*kind);
+                                    if let Some(e) = against {
+                                        w.extend(e.0.to_le_bytes());
+                                    }
+                                }
                             }
                         }
                     }
@@ -1137,6 +1144,14 @@ impl CommandBuffer {
                                 1 => Goods::Planet {
                                     star: StarId(r.u32()?),
                                     orbit: r.u8()?,
+                                },
+                                2 => Goods::Promise {
+                                    kind: r.u8()?,
+                                    against: None,
+                                },
+                                3 => Goods::Promise {
+                                    kind: r.u8()?,
+                                    against: Some(EmpireId(r.u32()?)),
                                 },
                                 other => return Err(r.err(format!("no goods {other}"))),
                             });
@@ -1631,7 +1646,17 @@ mod tests {
             to: EmpireId(4),
             kind: 33,
             emphasis: 2,
-            gives: vec![Goods::Tech(7), Goods::Tech(300)],
+            gives: vec![
+                Goods::Tech(7),
+                Goods::Promise {
+                    kind: 14,
+                    against: Some(EmpireId(5)),
+                },
+                Goods::Promise {
+                    kind: 15,
+                    against: None,
+                },
+            ],
             asks: vec![Goods::Planet {
                 star: StarId(12),
                 orbit: 3,

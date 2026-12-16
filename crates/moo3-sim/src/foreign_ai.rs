@@ -79,6 +79,30 @@ fn two_d10(rng: &mut GameRng) -> i64 {
     rng.range_i64(1, 11) + rng.range_i64(1, 11)
 }
 
+/// `0x5bde20`: empires in contact with both.
+pub(crate) fn known_to_both(diplomacy: &Diplomacy, a: EmpireId, b: EmpireId) -> Vec<EmpireId> {
+    let mut count = [0u8; 32];
+    for r in &diplomacy.relations {
+        if r.contact == 0 {
+            continue;
+        }
+        let (lo, hi) = r.empires;
+        if lo == a || lo == b {
+            if let Some(c) = count.get_mut(hi.0 as usize) {
+                *c += 1;
+            }
+        } else if hi == a || hi == b {
+            if let Some(c) = count.get_mut(lo.0 as usize) {
+                *c += 1;
+            }
+        }
+    }
+    (0..32u32)
+        .filter(|&i| count[i as usize] == 2)
+        .map(EmpireId)
+        .collect()
+}
+
 impl View<'_> {
     fn member(&self, e: EmpireId) -> bool {
         self.senate.sits(e)
@@ -106,30 +130,6 @@ impl View<'_> {
             .iter()
             .filter(|r| r.stance == Stance::War && r.side(e).is_some())
             .count() as i64
-    }
-
-    /// `0x5bde20`: empires in contact with both.
-    fn known_to_both(&self, a: EmpireId, b: EmpireId) -> Vec<EmpireId> {
-        let mut count = [0u8; 32];
-        for r in &self.diplomacy.relations {
-            if r.contact == 0 {
-                continue;
-            }
-            let (lo, hi) = r.empires;
-            if lo == a || lo == b {
-                if let Some(c) = count.get_mut(hi.0 as usize) {
-                    *c += 1;
-                }
-            } else if hi == a || hi == b {
-                if let Some(c) = count.get_mut(lo.0 as usize) {
-                    *c += 1;
-                }
-            }
-        }
-        (0..32u32)
-            .filter(|&i| count[i as usize] == 2)
-            .map(EmpireId)
-            .collect()
     }
 
     /// `0x5b7850`: the relation within the kind's `CRMinAsk` to
@@ -379,8 +379,7 @@ impl View<'_> {
             let at_war = r.stance == Stance::War;
             r.side(a).filter(|_| at_war).map(|s| s.war_score.round())
         };
-        let gap: i64 = self
-            .known_to_both(me, other)
+        let gap: i64 = known_to_both(self.diplomacy, me, other)
             .into_iter()
             .filter_map(|x| Some(losses(me, x)? - losses(other, x)?))
             .sum();
@@ -618,10 +617,12 @@ pub fn choose(view: &View, me: &Party, other: &Party, rng: &mut GameRng) -> Opti
             // is at war with.
             let mut torn = false;
             if view.wars(me.id) != 0 {
-                torn = view.known_to_both(me.id, other.id).into_iter().any(|x| {
-                    view.stance(me.id, x) == Some(Stance::War)
-                        && view.stance(other.id, x) == Some(Stance::Treaty)
-                });
+                torn = known_to_both(view.diplomacy, me.id, other.id)
+                    .into_iter()
+                    .any(|x| {
+                        view.stance(me.id, x) == Some(Stance::War)
+                            && view.stance(other.id, x) == Some(Stance::Treaty)
+                    });
             }
             if two_d10(rng) < i64::from(theirs.proposal_turns[1]) {
                 if !torn {

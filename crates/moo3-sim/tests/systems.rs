@@ -3637,6 +3637,11 @@ fn real_empires_meet() {
     assert_eq!(d.messages[16].accept.len(), 2, "Cease Fire");
     assert_eq!(d.oath_breaker[0].len(), 3);
     assert_eq!(d.war_checks[1].asking_check, 50);
+    assert_eq!(d.third_party.len(), 9, "Impose Sanctions to Declare War");
+    let (war, rest) = d.third_party.split_last().unwrap();
+    assert!(!war.between.is_empty() && war.third.is_empty());
+    assert!(rest.iter().all(|p| p.between.is_empty()));
+    assert!(d.promise_relation.iter().any(|&v| v != 0));
     assert_eq!(d.senate_sanctions[0], [67, 50, 33, 60, 50]);
     assert_eq!(d.senate_sanctions[1], [15, 24, 35, 15, 15]);
     assert_eq!(d.emphasis, [60, 30, 10, 5, 10, 30, 60]);
@@ -6516,13 +6521,17 @@ fn turns_until_a_treasury_runs_dry() {
 }
 
 fn two_races() -> moo3_sim::GameState {
+    some_races(2)
+}
+
+fn some_races(n: u8) -> moo3_sim::GameState {
     use moo3_sim::{Controller, EmpireSetup, GameState};
-    let setups: Vec<_> = (0..2u8)
+    let setups: Vec<_> = (0..n)
         .map(|i| EmpireSetup {
             name: format!("E{i}"),
             controller: Controller::Ai,
             start: moo3_sim::StartPreference::Inner,
-            race: i,
+            race: i % 2,
             banner: Default::default(),
             picks: None,
         })
@@ -6632,6 +6641,76 @@ fn a_planet_is_given_away() {
     assert!(s.fog.is_explored(to, star));
     // It is no longer the giver's to give.
     assert!(!s.hand_over(star, orbit, from, to));
+}
+
+#[test]
+fn a_war_on_a_third_empire_is_promised() {
+    use moo3_data::rules::diplomacy::ThirdPartyPromise;
+    use moo3_sim::diplomacy::{Message, Stance, DECLARE_WAR, GIFT, IMPOSE_EMBARGO};
+    use moo3_sim::exchange::{promises, Goods};
+    use moo3_sim::{Command, CommandBuffer, Controller, Issuer};
+    let mut s = some_races(3);
+    let ids: Vec<_> = s.empires.iter().map(|e| e.id).collect();
+    let (me, friend, enemy) = (ids[0], ids[1], ids[2]);
+    for (i, e) in s.empires.iter_mut().enumerate() {
+        e.controller = Controller::Human;
+        s.senate.seats[i] = moo3_sim::senate::seat::MEMBER;
+    }
+    let rules = s.races.as_mut().unwrap();
+    let rows = &mut std::sync::Arc::make_mut(rules).diplomacy.third_party;
+    *rows = vec![
+        ThirdPartyPromise {
+            relation: [[-200, 200]; 3],
+            ..Default::default()
+        };
+        9
+    ];
+    s.advance(&[]);
+    for r in &mut s.diplomacy.relations {
+        r.stance = Stance::Neutral;
+    }
+    let kinds = |s: &moo3_sim::GameState| -> Vec<_> {
+        let list = promises(s, me, friend, me).into_iter();
+        let kinds = list.filter_map(|i| match i.goods {
+            Goods::Promise { kind, against } => Some((kind, against)),
+            _ => None,
+        });
+        kinds.collect()
+    };
+    let war = (DECLARE_WAR, Some(enemy));
+    assert!(kinds(&s).contains(&war));
+    assert!(kinds(&s).contains(&(IMPOSE_EMBARGO, Some(enemy))));
+    // With an embargo on it already, there is none to promise.
+    let mut held = s.clone();
+    let pair = held.diplomacy.relation_mut(me, enemy).unwrap();
+    pair.pronouncements
+        .push(Message::new(IMPOSE_EMBARGO, me, enemy, 3, false));
+    assert!(!kinds(&held).contains(&(IMPOSE_EMBARGO, Some(enemy))));
+
+    let order = |s: &moo3_sim::GameState| CommandBuffer {
+        issuer: Issuer::Empire(me),
+        turn: s.turn,
+        commands: vec![Command::SendOffer {
+            to: friend,
+            kind: GIFT,
+            emphasis: 3,
+            gives: vec![Goods::Promise {
+                kind: war.0,
+                against: war.1,
+            }],
+            asks: Vec::new(),
+        }],
+    };
+    let buffer = order(&s);
+    let r = s.advance(&[buffer]);
+    assert!(r.rejected.is_empty(), "{:?}", r.rejected);
+    let stance = |s: &moo3_sim::GameState| s.diplomacy.relation(me, enemy).unwrap().stance;
+    assert_eq!(stance(&s), Stance::Neutral);
+    s.advance(&[]);
+    assert_eq!(stance(&s), Stance::War, "the promise is kept");
+    // There is no second war to promise.
+    let buffer = order(&s);
+    assert_eq!(s.advance(&[buffer]).rejected.len(), 1);
 }
 
 /// Whoever holds a planet, its people stay who they were.

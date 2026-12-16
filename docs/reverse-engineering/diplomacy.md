@@ -604,8 +604,9 @@ is not ported.
 
 ## Pass 50: gifts, demands and exchanges (notes)
 
-Passes 182 and 183, at the end of this section, ported technologies and
-planets as items and corrected some of these notes.
+Passes 182 to 184, at the end of this section, ported technologies,
+planets and promised pronouncements as items and corrected some of these
+notes.
 
 `Gift` (31, `tGiveGiftMessage`), `Demand` (32, `tDemandGiftMessage`) and
 `Exhange Items` (33, `tQuidProQuoMessage`) carry up to three items from
@@ -806,9 +807,58 @@ computer empires' own draws (which the shipped rules never reach) leave
 planets out. On the diplomacy screen the other empire's planets are listed
 once the player has seen their surface.
 
+### Promises as items (pass 184)
+
+An empire can promise a pronouncement: one to the empire it deals with
+(`0x5babd0`), or one about a third empire (`0x5bb350`). The worth below is
+to the giver, then to the taker. "Product" is gross product, and places are
+the last power snapshot's, 1 the strongest.
+
+**Between the two**, each from the relation in `TradePronounce` `CRmin`
+(`+0xa50` on; `CRmax` is never read):
+
+| Promise | When | Worth |
+|---|---|---|
+| `End Embargo` (11) | the taker has an embargo in force | the taker's product / 100; the giver's / 100 |
+| `Ease Embargo` (12) | the same | the same / 200 |
+| `End Sanctions` (13) | the taker has sanctions in force, and no embargo | the same / 300 |
+| `Pay Tribute` (15) | neutral, and the giver placed more than (empires + 2) / 3 (2 to 10) below the taker | 18 and 12 times (taxes x a roll of 2 to 6 / 200) |
+| `End Their Tribute` (4) | the taker pays the giver tribute | 30 for each tribute; 15 x relation |
+
+The first three look for the taker's embargo or sanctions (`0x5b2f20` and
+`0x5b2fb0` match the pronouncement's sender), but the giver is the one that
+pronounces the end (original-bugs.md, 63).
+
+**About a third empire** that both are in contact with (`0x5bde20`). The
+relations of giver and third, taker and third, and giver and taker must be
+within `Trade3rdPartyPronounce` (`+0x930`, `0x20` a row, from kind 6):
+
+| Promise | Also | Worth |
+|---|---|---|
+| Sanctions (6), raise to an embargo (7), embargo (8) | neither has a treaty with it; the giver has no embargo on it, and sanctions only for 7 | 10 for each embargo and 5 for each sanctions on the taker + its product / 150, / 80, / 50; that same share x (places the third is above the taker + 1) / 10 |
+| End embargo (11), ease it (12), end sanctions (13) | the taker has a treaty with it, the giver is not at war with it and has the embargo or sanctions | its product / 85, / 100, / 150; its product x 3.5%, 3%, 2% |
+| Declare war (14) | the giver is not at war with it, the taker has no treaty with it, neither is in enforced peace | the relation of the two; the giver's wars x (its product / 100 / half its place, rounded up) |
+| End trade agreements (9) | the taker has no treaty with it, the giver trades with it | (empires + 1 - its place) x (turn + 150); its product / 100 x (places it is above the giver + 1) / 10 |
+
+`End All Treaties` (10) has a row and is never offered.
+
+**Keeping one** (slot 10). Between the two (`0x5baae0`): the pronouncement
+is made, its slots 1 and 2 run at once, and it is kept unless it lapses.
+About a third (`0x5bb1d0`): it goes in that empire's list, without cause,
+to be read in its turn; then `ModsCiv1Civ2` apply to the giver and the
+taker, and `ModsCiv3Civ1` to the third empire and the *taker* (the sheet's
+heading reads as if it meant the giver). Slots 7 and 8 do nothing, so a
+promise's worth never changes.
+
+**In the port**: `Goods::Promise`, `exchange::promises` and
+`diplomacy::keep_promise`. The tribute roll comes from a stream of the turn
+and the two empires, so the list is the same each time it is asked for. The
+tribute's amount is not carried, as before. The weights a computer empire's
+draw uses are not ported: the shipped rules never reach it.
+
 ### Not ported yet
 
-Promised pronouncements as items, counter-offers; tribute; sanctions and embargoes; `Threat`; the AI's
+Counter-offers; tribute; `Threat`; the AI's
 gifts, demands, exchanges and alliance obligations; the Senate's contact; the local player's notices; the
 empires' war counters.
 

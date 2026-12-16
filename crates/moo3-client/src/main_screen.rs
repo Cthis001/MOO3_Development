@@ -1615,6 +1615,10 @@ pub fn diplomacy_content(
             let at = system.and_then(|s| s.planets.iter().position(|p| p.orbit == orbit));
             at.map_or_else(String::new, |i| planet_name(state, star, i))
         }
+        Goods::Promise { kind, against } => {
+            let about = against.map_or_else(String::new, |e| format!(" ({})", name(e)));
+            format!("Promise: {}{about}", kind_name(kind))
+        }
     };
     let listed = |items: &[moo3_sim::exchange::Item]| {
         let all: Vec<String> = items.iter().map(|i| goods_name(i.goods)).collect();
@@ -1694,13 +1698,14 @@ pub fn diplomacy_content(
         }
         (DiplomacyView::Offer, Some(t)) => {
             let mut table = Table::new(DIPLOMACY_LIST, &[0, 600], &["OFFER", ""]);
-            // One planet or technology at a time, given or asked for.
+            // One planet, technology or promise at a time, given or asked
+            // for.
             use moo3_sim::diplomacy::{DEMAND, GIFT};
             for (word, kind, giver, taker) in [("Give", GIFT, me, t), ("Demand", DEMAND, t, me)] {
                 let planets = moo3_sim::exchange::planets(state, giver, taker, me);
                 // Of the other empire's planets, those the player has seen.
                 let seen = |goods: Goods| match goods {
-                    Goods::Tech(_) => true,
+                    Goods::Tech(_) | Goods::Promise { .. } => true,
                     Goods::Planet { star, orbit } => {
                         let systems = &state.galaxy.systems;
                         let system = systems.get(star.0 as usize).and_then(Option::as_ref);
@@ -1714,7 +1719,9 @@ pub fn diplomacy_content(
                 };
                 let techs = moo3_sim::exchange::technologies(state, giver, taker, me, None);
                 let techs = techs.into_iter().map(|e| e.0);
-                for item in planets.into_iter().filter(|i| seen(i.goods)).chain(techs) {
+                let promises = moo3_sim::exchange::promises(state, giver, taker, me);
+                let known = planets.into_iter().filter(|i| seen(i.goods));
+                for item in known.chain(techs).chain(promises) {
                     let goods = vec![item.goods];
                     let (gives, asks) = if kind == GIFT {
                         (goods, Vec::new())
