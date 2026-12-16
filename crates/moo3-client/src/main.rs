@@ -651,6 +651,8 @@ struct Hud {
     /// it (with whether the player only watches them), a new mission to
     /// play the turn again with, and the missions' names.
     schedule: Vec<moo3_client::scheduler::Row>,
+    /// How each weapon's shots look in a battle (`SCD_Effects`).
+    shot_looks: Vec<moo3_data::rules::effects::WeaponEffect>,
     scheduling: bool,
     to_show: std::collections::VecDeque<(moo3_core::StarId, bool)>,
     watch_only: bool,
@@ -968,6 +970,10 @@ impl Hud {
             options_done: None,
             combat: Vec::new(),
             schedule: Vec::new(),
+            shot_looks: install
+                .and_then(|i| i.rules().ok())
+                .and_then(|r| moo3_data::rules::effects::load(&r).ok())
+                .unwrap_or_default(),
             scheduling: false,
             to_show: Default::default(),
             watch_only: false,
@@ -1176,7 +1182,7 @@ impl Hud {
         let less = (window[0] / 1920.0).max(window[1] / 1200.0).max(1.0);
         let size = window.map(|v| (v / less).round().max(1.0) as u32);
         let mut out = vec![Placed {
-            image: view.draw(assets, size, scale / less),
+            image: view.draw(assets, &self.shot_looks, size, scale / less),
             at: [0.0, 0.0],
             size: window,
         }];

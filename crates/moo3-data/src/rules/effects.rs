@@ -25,6 +25,16 @@ pub struct WeaponEffect {
     /// The shot's pictures: the base of their names, and how many.
     pub texture: String,
     pub frames: i64,
+    /// Pictures a second (`A_FPS`), and a bolt's size against its
+    /// picture's (`A_Scale`).
+    pub fps: f64,
+    pub scale: f64,
+    /// A beam's width and how fast its pictures slide along it, in world
+    /// units (`A_Width`, `A_Scroll`), and how often its picture repeats
+    /// along it (`A_Comp`).
+    pub width: f64,
+    pub scroll: f64,
+    pub compression: f64,
     /// What a bolt flies at, in world units a second (`A_Speed`); a
     /// beam's how long it lasts, in seconds (`A_Duration`).
     pub speed: f64,
@@ -35,6 +45,8 @@ pub struct WeaponEffect {
     /// The hit's pictures.
     pub hit_texture: String,
     pub hit_frames: i64,
+    pub hit_fps: f64,
+    pub hit_scale: f64,
 }
 
 /// Every row of both tables, bolts first; none without the file.
@@ -55,12 +67,19 @@ pub fn load(set: &RuleSet) -> Result<Vec<WeaponEffect>> {
                     .trim()
                     .to_owned(),
                 frames: number("A_NumFrames") as i64,
+                fps: number("A_FPS"),
+                scale: number("A_Scale"),
+                width: number("A_Width"),
+                scroll: number("A_Scroll"),
+                compression: number("A_Comp"),
                 speed: number("A_Speed"),
                 duration: number("A_Duration"),
                 attack_sound: cx.str_or_empty(row, "A_SoundFile").trim().to_owned(),
                 hit_sound: cx.str_or_empty(row, "H_SoundFile").to_owned(),
                 hit_texture: cx.str_or_empty(row, "HitTextureFileBase").trim().to_owned(),
                 hit_frames: number("H_NumFrames") as i64,
+                hit_fps: number("H_FPS"),
+                hit_scale: number("H_Scale"),
             });
         }
     }
@@ -99,6 +118,16 @@ TableEnd\n";
         assert_eq!((all[0].frames, all[0].speed), (3, 5000.0));
         assert_eq!((all[1].id, all[1].beam, all[1].duration), (107, true, 0.5));
         assert_eq!(all[1].hit_sound, "h_ ray");
+        assert_eq!(
+            (all[0].fps, all[0].scale, all[0].hit_scale),
+            (15.0, 0.4, 1.0)
+        );
+        let ray = &all[1];
+        assert_eq!((ray.width, ray.scroll, ray.compression), (10.0, 0.0, 0.5));
+        assert_eq!(
+            (ray.hit_texture.as_str(), ray.hit_frames, ray.hit_fps),
+            ("Flash", 15, 15.0)
+        );
         assert!(load(&RuleSet::default()).unwrap().is_empty());
     }
 }

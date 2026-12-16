@@ -801,14 +801,42 @@ These are the port's own, not traced:
 * 150 units of spacing for each ship in a wedge, and the test screen's
   shapes;
 * planets' sizes: `250 + 50 * size` units across half of one;
-* beams that show for 0.3 seconds, explosions (`ExploE0030` to `0059`) for
-  2, missiles as lights, and the way fighters fly: straight to their first
-  target, then round whatever they fire at;
+* explosions (`ExploE0030` to `0059`) for 2 seconds, missiles as lights,
+  and the way fighters fly: straight to their first target, then round
+  whatever they fire at (shots are drawn from the weapons' own rows, see
+  "Weapons' pictures" below, and a shot with none as a 0.3-second line);
 * the planet's own number picks its row of `TerrainFiles`;
 * health bars are 40 by 5, framed in the empire's colour;
 * the camera keeps the whole battle in view until it is moved, goes out to
   0.0125, and ships stop shrinking at 0.1, so that they can be seen;
 * the light on the ships.
+
+### Weapons' pictures (pass 211)
+
+`SCD_Effects.txt` describes how each weapon's shot looks as well as how it
+sounds ("Battle sounds" below); its own notes say what each column means.
+A row's `AttackTextureFileBase` is the name of a picture under
+`Graphics/Space Combat/Weapons/` in `Graphics.mob`, found by its name
+whatever its folder (`Comet` is `Projectiles/Comet/Comet_01.png` to
+`_10`). With `A_NumFrames` above 1 the pictures are `base_01`, `base_02`
+and so on, played at `A_FPS`. The hit's pictures (`HitTextureFileBase`,
+`ExploC` for every bolt and `ExploB` for every beam, 15 at 15 a second)
+are under `Space Combat/Explosions/`.
+
+* A bolt's picture (64 by 64, one 256 by 256) is drawn at `A_Scale` of its
+  size and flies `A_Speed` world units a second.
+* A beam's picture (64 by 64) is laid along the beam, `A_Width` world
+  units across, repeated as `A_Comp` says and slid along at `A_Scroll`
+  world units a second. The beam lasts `A_Duration` seconds.
+
+The port draws them so (`battle_view`'s `fire`, `Canvas::{turned, beam}`):
+a bolt turned to the way it flies, its pictures going round; a beam from
+the shooter to the target, fading over its duration; and, where the shot
+struck anything, the hit's pictures once at the target. Its own choices:
+a bolt takes 0.3 seconds to arrive whatever its speed, as the sounds have
+it; a picture's head faces left; one picture repeats along a beam every
+`A_Width / A_Comp`; and a hit is drawn at 0.3 of its size times
+`H_Scale`.
 
 ## Orders in a battle (pass 204)
 
