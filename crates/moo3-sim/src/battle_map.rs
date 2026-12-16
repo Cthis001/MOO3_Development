@@ -233,7 +233,40 @@ pub struct Piece {
     pub led: bool,
     /// The other end of its patrol.
     patrol: Option<[Fixed; 2]>,
+    /// On indirect fire or carrier orders ([`Cover`]).
+    pub cover: Option<Cover>,
 }
+
+/// A task force on indirect fire or carrier orders
+/// (`tSCAI_IndirectFireAndCarrierAttack`, `0x54bb20`): it does not close
+/// in, but keeps behind its side's ships and planets, away from the
+/// enemy's guns, and shoots at the nearest enemy from there.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct Cover {
+    /// The enemy it shoots at.
+    pub aim: Option<usize>,
+    /// When it looks again, in hundredths of a second.
+    pub next: i64,
+}
+
+/// How often a task force on cover orders looks again, in hundredths of a
+/// second (`+0x38`, 5.0); a roll moves each time by up to 1.7 seconds
+/// either way, as the shooting's jitter does.
+pub const COVER_EVERY: i64 = 500;
+/// The cells of the cover map (`0x90d890`).
+const CELL: i64 = 600;
+/// How far the cover map runs past everything on it (`0x90d878`).
+const MARGIN: i64 = 3_400;
+/// The cover map is kept within this (`0x90d880`, `0x90d888`)...
+const CORNER: i64 = 60_000;
+/// How wide a shadow a ship casts (`0x54d020`).
+const SHIP_SHADE: i64 = 1_200;
+/// How much a ship's and a planet's shadow count (`0x54cdc0`).
+const SHIP_WEIGHT: u8 = 1;
+const PLANET_WEIGHT: u8 = 10;
+/// With nothing to hide behind it goes to a place rolled as two rolls
+/// below this less two more, each way (`0x54be60`, `0xb115`).
+const WANDER: i64 = 45_333;
 
 impl Piece {
     /// `speed` is the slowest ship's.
@@ -249,6 +282,7 @@ impl Piece {
             goal: None,
             led: false,
             patrol: None,
+            cover: None,
         }
     }
 
@@ -348,6 +382,62 @@ impl Piece {
     }
 }
 
+/// `v` to the nearest cell's corner, ties away from 0.
+fn snap(v: i64) -> i64 {
+    let half = if v < 0 { -CELL / 2 } else { CELL / 2 };
+    (v + half) / CELL * CELL
+}
+
+/// `by` along the way from `from` to `to`; nothing when they are at one
+/// place.
+fn along(from: Point, to: Point, by: i64) -> Point {
+    let d = [to[0] - from[0], to[1] - from[1]];
+    let len = length(d.map(Fixed::from_int)).trunc();
+    if len == 0 {
+        return [0, 0];
+    }
+    d.map(|v| v * by / len)
+}
+
+/// The shadow `blocker` casts away from `threat` (`0x54d020`, then
+/// `0x54d2d0`): a strip as wide as the blocker, from just behind it out
+/// to `far` further, its corners on the cells.
+fn shadow(threat: Point, blocker: Point, radius: i64, far: i64) -> [Point; 4] {
+    let dir = along(threat, blocker, 1 << 16);
+    let at = |by: i64| [0, 1].map(|i| blocker[i] + dir[i] * by / (1 << 16));
+    let base = at(radius + CELL);
+    let side = [-dir[1], dir[0]].map(|v| v * radius / (1 << 16));
+    let near = [
+        [snap(base[0] + side[0]), snap(base[1] + side[1])],
+        [snap(base[0] - side[0]), snap(base[1] - side[1])],
+    ];
+    let out = |p: Point| {
+        let e = along(threat, p, far);
+        [0, 1].map(|i| snap(p[i] + e[i]).clamp(-CORNER, CORNER))
+    };
+    [near[0], near[1], out(near[1]), out(near[0])]
+}
+
+/// Whether `p` is in the four-sided `quad`, its edges included.
+fn inside(quad: &[Point; 4], p: Point) -> bool {
+    let mut sign = 0i64;
+    for k in 0..4 {
+        let (a, b) = (quad[k], quad[(k + 1) % 4]);
+        let cross = i128::from(b[0] - a[0]) * i128::from(p[1] - a[1])
+            - i128::from(b[1] - a[1]) * i128::from(p[0] - a[0]);
+        let s = cross.signum() as i64;
+        if s == 0 {
+            continue;
+        }
+        if sign == 0 {
+            sign = s;
+        } else if s != sign {
+            return false;
+        }
+    }
+    true
+}
+
 /// A place, kept on the map.
 fn on_map(at: [Fixed; 2]) -> [Fixed; 2] {
     let edge = Fixed::from_int(EDGE);
@@ -434,6 +524,96 @@ impl Map {
         self.distance(a, b) <= Fixed::from_int(self.pieces[a].range)
     }
 
+    /// Where piece `p`, on cover orders, hides (`0x54c5f0`, `0x54cdc0`).
+    ///
+    /// A map of 600 cells covers everything still in the battle, with a
+    /// margin of 3400. Each enemy that shoots casts, through each of the
+    /// piece's side's other task forces and through every planet, a shadow
+    /// as wide as what casts it (1200 for a task force, the planet's size)
+    /// out to the map's far corner. Each shadow adds 1 to its cells, 10
+    /// for a planet's (a byte, which wraps), and the piece goes to the
+    /// first cell that comes out highest. With nothing to hide behind it
+    /// goes to a place rolled at random (`0x54be60`).
+    pub fn hide(&mut self, p: usize, alive: &[bool], rng: &mut GameRng) {
+        let side = self.pieces[p].side;
+        let here: Vec<usize> = (0..self.pieces.len())
+            .filter(|&q| q != p && alive.get(q).copied().unwrap_or(false))
+            .collect();
+        let threats: Vec<Point> = here
+            .iter()
+            .map(|&q| &self.pieces[q])
+            .filter(|q| q.side != side && q.range > 0)
+            .map(Piece::place)
+            .collect();
+        let blockers: Vec<(Point, i64, u8)> = here
+            .iter()
+            .map(|&q| &self.pieces[q])
+            .filter(|q| q.planet || q.side == side)
+            .map(|q| {
+                if q.planet {
+                    (q.place(), PLANET_SIZE, PLANET_WEIGHT)
+                } else {
+                    (q.place(), SHIP_SHADE, SHIP_WEIGHT)
+                }
+            })
+            .collect();
+        if blockers.is_empty() {
+            let mut roll = || rng.range_i64(0, WANDER) - rng.range_i64(0, WANDER);
+            let to = [roll(), roll()];
+            self.pieces[p].go(to, false);
+            return;
+        }
+        let fit = |v: i64| {
+            if v < -EDGE {
+                -CORNER
+            } else if v > EDGE {
+                CORNER
+            } else {
+                v
+            }
+        };
+        let axis = |i: usize| {
+            let all = here.iter().map(|&q| self.pieces[q].place()[i]);
+            let lo = all.clone().min().unwrap_or(0) - MARGIN;
+            let hi = all.max().unwrap_or(0) + MARGIN;
+            (fit(lo), fit(hi))
+        };
+        let (x, y) = (axis(0), axis(1));
+        let cells = |(lo, hi): (i64, i64)| ((hi - lo + CELL - 1) / CELL).max(1);
+        let (w, h) = (cells(x), cells(y));
+        let far = length([x.1 - x.0, y.1 - y.0].map(Fixed::from_int)).trunc();
+        let origin = [snap(x.0), snap(y.0)];
+        let mut grid = vec![0u8; (w * h) as usize];
+        let mut best = (0u8, 0i64);
+        for &t in &threats {
+            for &(b, radius, weight) in &blockers {
+                let quad = shadow(t, b, radius, far);
+                let span = |i: usize| {
+                    let lo = quad.iter().map(|q| q[i]).min().unwrap_or(0);
+                    let hi = quad.iter().map(|q| q[i]).max().unwrap_or(0);
+                    ((lo - origin[i]) / CELL, (hi - origin[i]) / CELL)
+                };
+                let ((c0, c1), (r0, r1)) = (span(0), span(1));
+                for r in r0.max(0)..=r1.min(h - 1) {
+                    for c in c0.max(0)..=c1.min(w - 1) {
+                        let at = [origin[0] + c * CELL, origin[1] + r * CELL];
+                        if !inside(&quad, at) {
+                            continue;
+                        }
+                        let k = r * w + c;
+                        let cell = &mut grid[k as usize];
+                        *cell = cell.wrapping_add(weight);
+                        if *cell > best.0 {
+                            best = (*cell, k);
+                        }
+                    }
+                }
+            }
+        }
+        let to = [origin[0] + best.1 % w * CELL, origin[1] + best.1 / w * CELL];
+        self.pieces[p].go(to, false);
+    }
+
     /// Move everything on to `t`. Each piece after an enemy makes for its
     /// place at the enemy, and again whenever the enemy is further off
     /// than it wants (`0x54fd40`).
@@ -442,7 +622,7 @@ impl Map {
             self.now += STEP;
             for i in 0..self.pieces.len() {
                 let Some((enemy, hold, angle)) = self.pieces[i].after else {
-                    if self.pieces[i].led {
+                    if self.pieces[i].led || self.pieces[i].cover.is_some() {
                         self.pieces[i].advance();
                     }
                     continue;
@@ -511,6 +691,51 @@ mod tests {
         assert!(there <= f(3_001), "{there:?}");
         map.advance(20_000);
         assert_eq!(map.distance(0, 1), there);
+    }
+
+    #[test]
+    fn a_shadow_runs_away_from_the_threat() {
+        // A threat to the south of a ship at the middle: the strip starts
+        // just north of the ship and runs on north.
+        let quad = shadow([0, -10_000], [0, 0], 1_200, 20_000);
+        assert_eq!(quad[0], [-1_200, 1_800]);
+        assert_eq!(quad[1], [1_200, 1_800]);
+        assert!(quad[2][1] > 20_000 && quad[3][1] > 20_000, "{quad:?}");
+        assert!(inside(&quad, [0, 6_000]));
+        assert!(!inside(&quad, [0, -6_000]));
+        assert!(!inside(&quad, [6_000, 3_000]));
+    }
+
+    #[test]
+    fn a_task_force_on_cover_orders_hides_behind_its_side() {
+        let f = Fixed::from_int;
+        let mut rng = GameRng::new(3);
+        let mut hider = Piece::new(0, [8_000, -4_000], f(1500), 1_000);
+        hider.cover = Some(Cover::default());
+        let wall = Piece::new(0, [0, 0], f(1500), 1_000);
+        let enemy = Piece::new(1, [0, -12_000], f(1500), 5_000);
+        let mut map = Map::new(vec![hider, wall, enemy]);
+        map.hide(0, &[true; 3], &mut rng);
+        // Behind the other task force, as seen from the enemy.
+        let goal = map.pieces[0].goal.map(|g| g.map(Fixed::trunc)).unwrap();
+        assert!(goal[1] >= 1_800, "{goal:?}");
+        assert!(goal[0].abs() <= 1_200, "{goal:?}");
+        // It moves there.
+        map.advance(60_000);
+        assert_eq!(map.pieces[0].place(), goal);
+    }
+
+    #[test]
+    fn with_nothing_to_hide_behind_it_wanders() {
+        let f = Fixed::from_int;
+        let mut rng = GameRng::new(5);
+        let mut hider = Piece::new(0, [8_000, -4_000], f(1500), 1_000);
+        hider.cover = Some(Cover::default());
+        let enemy = Piece::new(1, [0, -12_000], f(1500), 5_000);
+        let mut map = Map::new(vec![hider, enemy]);
+        map.hide(0, &[true; 2], &mut rng);
+        let goal = map.pieces[0].goal.map(|g| g.map(Fixed::trunc)).unwrap();
+        assert!(goal.iter().all(|v| v.abs() < WANDER), "{goal:?}");
     }
 
     #[test]
