@@ -909,6 +909,10 @@ pub fn resolve_on(
     mut film: Option<&mut Film>,
 ) -> BattleReport {
     let [ai, rng] = rngs;
+    // A battle someone watches finds its ways around the planets.
+    if let (Some(_), Ground::Map { map, .. }) = (&film, &mut ground) {
+        map.played = true;
+    }
     let full: Vec<Fixed> = ships.iter().map(|s| s.defenses.hull).collect();
     let mut gone = vec![false; ships.len()];
     let mut watch = Watch::new(&ships, rules);
