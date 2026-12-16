@@ -193,6 +193,14 @@ pub enum Command {
         emphasis: u8,
         asks: Vec<Goods>,
     },
+    /// Ask an ally to join the issuer's war with `against` (order 90 with a
+    /// `Fullfill Full Obligation`); see
+    /// [`crate::foreign_ai::obligations`].
+    CallAlly {
+        to: EmpireId,
+        against: EmpireId,
+        emphasis: u8,
+    },
     /// Put a proposal about empire `target` before the Orion Senate
     /// (order `0x25`): `kind` is a [`crate::senate::kind`]. Only members
     /// can; another member must second it next turn.
@@ -533,6 +541,7 @@ impl Command {
             Self::SendOffer { .. } => 74,
             Self::CounterMessage { .. } => 75,
             Self::DestroyPlanet { .. } => 76,
+            Self::CallAlly { .. } => 77,
         }
     }
 }
@@ -915,6 +924,15 @@ impl CommandBuffer {
                     w.push(*emphasis);
                     write_goods(&mut w, asks);
                 }
+                Command::CallAlly {
+                    to,
+                    against,
+                    emphasis,
+                } => {
+                    w.extend(to.0.to_le_bytes());
+                    w.extend(against.0.to_le_bytes());
+                    w.push(*emphasis);
+                }
                 Command::DestroyPlanet {
                     task_force,
                     star,
@@ -1164,6 +1182,11 @@ impl CommandBuffer {
                         asks,
                     }
                 }
+                77 => Command::CallAlly {
+                    to: EmpireId(r.u32()?),
+                    against: EmpireId(r.u32()?),
+                    emphasis: r.u8()?,
+                },
                 76 => Command::DestroyPlanet {
                     task_force: TaskForceId(r.u32()?),
                     star: StarId(r.u32()?),
@@ -1613,6 +1636,11 @@ mod tests {
             index: 1,
             status: 4,
             emphasis: 6,
+        })
+        .push(Command::CallAlly {
+            to: EmpireId(2),
+            against: EmpireId(3),
+            emphasis: 5,
         })
         .push(Command::SenatePropose {
             kind: 3,

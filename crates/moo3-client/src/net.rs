@@ -864,21 +864,24 @@ impl Successor {
     }
 
     /// Reach the new host at `address` on the game's port (trying for up
-    /// to [`TAKE_OVER`]) and say which empire this machine plays.
+    /// to [`TAKE_OVER`]) and say which empire this machine plays. A
+    /// connection that breaks off is tried again too: the old host's port
+    /// can still take one while its machine goes.
     fn join_again(&self, address: &str, me: u8) -> Result<Connection, String> {
         let until = std::time::Instant::now() + TAKE_OVER;
-        let mut conn = loop {
-            match Connection::connect((address, self.port)) {
-                Ok(c) => break c,
+        let join = || -> Result<Connection, NetError> {
+            let mut conn = Connection::connect((address, self.port))?;
+            conn.hello(&self.versions, &format!("empire {me}"))?;
+            conn.send(&Message::PlayerJoined { empire: me })?;
+            Ok(conn)
+        };
+        loop {
+            match join() {
+                Ok(conn) => return Ok(conn),
                 Err(e) if std::time::Instant::now() >= until => return Err(net(e)),
                 Err(_) => thread::sleep(Duration::from_millis(100)),
             }
-        };
-        conn.hello(&self.versions, &format!("empire {me}"))
-            .map_err(net)?;
-        conn.send(&Message::PlayerJoined { empire: me })
-            .map_err(net)?;
-        Ok(conn)
+        }
     }
 }
 
@@ -1351,6 +1354,32 @@ mod tests {
             Controller::Human,
             "their empire is theirs again"
         );
+    }
+
+    /// The old host's port can still take a connection as its machine goes,
+    /// and then drop it. That is no reason to give up on the new host.
+    #[test]
+    fn a_dropped_connection_is_tried_again() {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let successor = Successor {
+            roster: moo3_net::Roster {
+                people: Vec::new(),
+                host: 1,
+            },
+            port: listener.local_addr().unwrap().port(),
+            versions: versions(),
+            gone: Vec::new(),
+        };
+        let host = thread::spawn(move || {
+            drop(listener.accept().unwrap());
+            let (stream, _) = listener.accept().unwrap();
+            let conn = Connection::from_stream(stream).unwrap();
+            let (mut conn, _, _) = Host::unlistening(versions()).admit(conn).unwrap();
+            conn.recv().unwrap()
+        });
+        assert!(successor.join_again("127.0.0.1", 2).is_ok());
+        let said = host.join().unwrap();
+        assert!(matches!(said, Message::PlayerJoined { empire: 2 }));
     }
 
     /// The host's machine goes: the other two go on with the first of

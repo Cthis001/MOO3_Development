@@ -38,16 +38,17 @@ pub struct Choice {
     /// What it gives and what it asks for, in a gift, a demand or an
     /// exchange.
     pub items: [Vec<crate::exchange::Item>; 2],
+    /// The enemy an ally is asked to fight.
+    pub against: Option<EmpireId>,
 }
 
-/// One entry of a list: the kind, its weight (the interest, `+0xc`) and
-/// its cause.
-type Entry = (u8, i64, bool);
+/// One entry of a list: the kind, its weight (the interest, `+0xc`), its
+/// cause and the enemy an ally is asked to fight.
+type Entry = (u8, i64, bool, Option<EmpireId>);
 
 /// Flags a reply's emphasis leaves on a side (see `read_messages`).
 const BEGGED: u32 = 0x100;
 const PLEADED: u32 = 0x200;
-const DEMANDED: u32 = 0x400;
 
 /// `SenateSanctions` columns.
 const VOTING: usize = 0;
@@ -100,6 +101,36 @@ pub(crate) fn known_to_both(diplomacy: &Diplomacy, a: EmpireId, b: EmpireId) -> 
     (0..32u32)
         .filter(|&i| count[i as usize] == 2)
         .map(EmpireId)
+        .collect()
+}
+
+/// The enemies `me` may call on its ally `other` to fight (`0x5c9a40`),
+/// lowest id first: empires both know that `me` is at war with and
+/// `other` is not. Under a defensive alliance only those that declared the
+/// war themselves; none without an alliance.
+pub fn obligations(diplomacy: &Diplomacy, me: EmpireId, other: EmpireId) -> Vec<EmpireId> {
+    let treaty = diplomacy
+        .relation(me, other)
+        .and_then(|r| r.treaty.as_ref())
+        .map(|m| m.kind);
+    let full = treaty == Some(d::FULL_ALLIANCE);
+    if !full && treaty != Some(d::DEFENSIVE_ALLIANCE) {
+        return Vec::new();
+    }
+    let at_war = |a, b| {
+        diplomacy
+            .relation(a, b)
+            .is_some_and(|r| r.stance == Stance::War)
+    };
+    let attacked = |x| {
+        diplomacy
+            .relation(me, x)
+            .and_then(|r| r.war_declaration.as_ref())
+            .is_some_and(|m| m.from == x)
+    };
+    known_to_both(diplomacy, me, other)
+        .into_iter()
+        .filter(|&x| at_war(me, x) && !at_war(other, x) && (full || attacked(x)))
         .collect()
 }
 
@@ -208,6 +239,18 @@ impl View<'_> {
                 // `0x5c8420`: of this turn's fall in the casus belli.
                 let mut chance = -i64::from(mine.casus_belli_change);
                 if mine.flags & PLEADED != 0 {
+                    chance *= 2;
+                }
+                if roll100(rng) <= chance.max(1) {
+                    self.lottery(kind)
+                } else {
+                    0
+                }
+            }
+            d::THREAT => {
+                // `0x5c8520`: of this turn's fall in the relation.
+                let mut chance = -i64::from(r.change);
+                if mine.flags & d::DEMANDED != 0 {
                     chance *= 2;
                 }
                 if roll100(rng) <= chance.max(1) {
@@ -391,7 +434,7 @@ impl View<'_> {
     }
 
     /// The pronouncements (`0x5b6070`'s first list), each kind's check in
-    /// the builder's order. `Threat` is left out: the port cannot send it.
+    /// the builder's order.
     fn pronouncements(
         &self,
         r: &Relation,
@@ -412,7 +455,9 @@ impl View<'_> {
         let cb_fell =
             band(bars, mine.casus_belli) < band(bars, mine.casus_belli - mine.casus_belli_change);
         let has_treaty = r.treaty.is_some();
-        let checks: [(u8, bool); 13] = [
+        let bars = &self.rules.relation_bar;
+        let fell = band(bars, r.relation) < band(bars, r.relation - r.change);
+        let checks: [(u8, bool); 14] = [
             (
                 d::ATTABOY,
                 contact
@@ -423,6 +468,11 @@ impl View<'_> {
             (
                 d::WARNING,
                 contact && cb_fell && stance < Stance::War && self.asks(d::WARNING, r, me.id),
+            ),
+            // `0x5c84c0`.
+            (
+                d::THREAT,
+                contact && fell && stance < Stance::War && self.asks(d::THREAT, r, me.id),
             ),
             (
                 d::IMPOSE_SANCTIONS,
@@ -490,7 +540,8 @@ impl View<'_> {
             ),
             (
                 d::DECLARE_WAR,
-                theirs.flags & DEMANDED != 0 || matches!(stance, Stance::Treaty | Stance::Neutral),
+                theirs.flags & d::DEMANDED != 0
+                    || matches!(stance, Stance::Treaty | Stance::Neutral),
             ),
         ];
         for (kind, ok) in checks {
@@ -500,11 +551,11 @@ impl View<'_> {
             let v = self.interest(kind, r, me, other, rng);
             if v >= 1 {
                 let justified = match kind {
-                    d::DECLARE_WAR => theirs.flags & DEMANDED != 0,
+                    d::DECLARE_WAR => theirs.flags & d::DEMANDED != 0,
                     d::END_TRADE_AGREEMENTS | d::END_TREATIES => false,
                     _ => true,
                 };
-                out.push((kind, v, justified));
+                out.push((kind, v, justified, None));
             }
         }
     }
@@ -555,7 +606,7 @@ impl View<'_> {
             }
             let v = self.interest(send, r, me, other.id, rng);
             if v >= 1 {
-                out.push((send, v, true));
+                out.push((send, v, true, None));
             }
         }
     }
@@ -606,7 +657,7 @@ pub fn choose(view: &View, me: &Party, other: &Party, rng: &mut GameRng) -> Opti
                 if view.asks(kind, r, me.id) {
                     let v = view.interest(kind, r, me, other.id, rng);
                     if v >= 1 {
-                        lists[1].push((kind, v, true));
+                        lists[1].push((kind, v, true, None));
                     }
                 }
             }
@@ -642,9 +693,20 @@ pub fn choose(view: &View, me: &Party, other: &Party, rng: &mut GameRng) -> Opti
                         if ok && view.asks(kind, r, me.id) {
                             let v = view.interest(kind, r, me, other.id, rng);
                             if v >= 1 {
-                                lists[2].push((kind, v, true));
+                                lists[2].push((kind, v, true, None));
                             }
                         }
+                    }
+                }
+                // `0x5c9bb0`: the kind's weight for a full alliance, half of
+                // it for a defensive one.
+                let mut v = view.lottery(d::FULFILL_OBLIGATION);
+                if r.treaty.as_ref().map(|m| m.kind) != Some(d::FULL_ALLIANCE) {
+                    v /= 2;
+                }
+                if v >= 1 {
+                    for x in obligations(view.diplomacy, me.id, other.id) {
+                        lists[2].push((d::FULFILL_OBLIGATION, v, true, Some(x)));
                     }
                 }
                 found = torn || !lists[2].is_empty();
@@ -671,7 +733,7 @@ pub fn choose(view: &View, me: &Party, other: &Party, rng: &mut GameRng) -> Opti
                 if r.contact != 0 && calm && view.asks(kind, r, me.id) {
                     let v = view.interest(kind, r, me, other.id, rng);
                     if v >= 1 {
-                        lists[4].push((kind, v, true));
+                        lists[4].push((kind, v, true, None));
                     }
                 }
             }
@@ -681,22 +743,22 @@ pub fn choose(view: &View, me: &Party, other: &Party, rng: &mut GameRng) -> Opti
     // of 1 to 100, plus 100 when this empire is placed more than twice as
     // high, under 25. At 100 or more it gives a technology instead.
     let mut gift = None;
-    if mine.flags & DEMANDED != 0 {
+    if mine.flags & d::DEMANDED != 0 {
         let mut roll = roll100(rng);
         if i64::from(view.place(me.id)) * 2 < i64::from(view.place(other.id)) {
             roll += 100;
         }
         if roll < 25 {
-            lists[0].push((d::DECLARE_WAR, 50, true));
+            lists[0].push((d::DECLARE_WAR, 50, true, None));
         } else if roll >= 100 {
             gift = crate::exchange::gift(view.state, me.id, other.id, rng);
             if gift.is_some() {
-                lists[0].push((d::GIFT, 50, true));
+                lists[0].push((d::GIFT, 50, true, None));
             }
         }
     }
     let list = lists.iter().find(|l| !l.is_empty())?;
-    let (kind, _, justified) = draw(list, rng)?;
+    let (kind, _, justified, against) = draw(list, rng)?;
     // War on the New Orions needs empire slot 329, read here as never.
     if kind == d::DECLARE_WAR && other.id == crate::empire::NEW_ORIONS {
         return None;
@@ -728,6 +790,7 @@ pub fn choose(view: &View, me: &Party, other: &Party, rng: &mut GameRng) -> Opti
         emphasis: emphasis as u8,
         justified,
         items,
+        against,
     })
 }
 
@@ -746,16 +809,60 @@ mod tests {
     }
 
     #[test]
+    fn allies_are_called_against_enemies_they_do_not_fight() {
+        let rules = DiplomacyRules::default();
+        let party = |id: u32| Party {
+            id: EmpireId(id),
+            species: 0,
+            government: 0,
+            no_slaves: false,
+            mods: Default::default(),
+            gross_product: 0,
+            research: 0,
+            series: 0,
+            member: false,
+        };
+        let parties = [party(0), party(1), party(2), party(3)];
+        let [me, ally, x, y] = [0, 1, 2, 3].map(EmpireId);
+        let mut dip = Diplomacy::default();
+        for (i, a) in parties.iter().enumerate() {
+            for b in &parties[i + 1..] {
+                d::establish(&mut dip, &rules, a, b, 1);
+            }
+        }
+        // `x` attacked this empire; this empire attacked `y`.
+        for (from, to) in [(x, me), (me, y)] {
+            let r = dip.relation_mut(from, to).unwrap();
+            d::start_war(r);
+            r.war_declaration = Some(d::Message::new(d::DECLARE_WAR, from, to, 3, true));
+        }
+        assert!(obligations(&dip, me, ally).is_empty());
+        for (kind, enemies) in [
+            (d::NON_AGGRESSION_PACT, vec![]),
+            (d::DEFENSIVE_ALLIANCE, vec![x]),
+            (d::FULL_ALLIANCE, vec![x, y]),
+        ] {
+            let r = dip.relation_mut(me, ally).unwrap();
+            r.treaty = Some(d::Message::new(kind, me, ally, 3, true));
+            assert_eq!(obligations(&dip, me, ally), enemies);
+        }
+        // Not once the ally fights them too.
+        d::start_war(dip.relation_mut(ally, x).unwrap());
+        assert_eq!(obligations(&dip, me, ally), [y]);
+        assert!(obligations(&dip, ally, me).is_empty());
+    }
+
+    #[test]
     fn draws_walk_the_list_from_the_end() {
-        let list = [(1, 1, true), (2, 0, true), (3, 3, true)];
+        let list = [(1, 1, true, None), (2, 0, true, None), (3, 3, true, None)];
         let mut seen = [0; 4];
         let mut rng = GameRng::new(7);
         for _ in 0..400 {
-            let (k, _, _) = draw(&list, &mut rng).unwrap();
+            let (k, _, _, _) = draw(&list, &mut rng).unwrap();
             seen[usize::from(k)] += 1;
         }
         assert_eq!(seen[2], 0);
         assert!(seen[3] > seen[1] * 2);
-        assert_eq!(draw(&[(1, 0, true)], &mut rng), None);
+        assert_eq!(draw(&[(1, 0, true, None)], &mut rng), None);
     }
 }
