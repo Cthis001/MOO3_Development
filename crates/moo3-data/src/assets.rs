@@ -4,7 +4,7 @@
 //! * `Graphics.mob`: PNG pictures (decoded by the client).
 //! * `Fonts.mob`: TrueType and OpenType fonts and `fonts.txt` ([`FontTable`]).
 //! * `Sound.mob` and `<language>Sound.mob`: AIFF sound ([`Aiff`]).
-//! * `Objects.mob`: 3D models (`.vsx`, not decoded yet).
+//! * `Objects.mob`: 3D models (`.vsx`, read by [`crate::model`]).
 //! * `Movies.mob`: Bink video (not decoded).
 
 use crate::error::{DataError, Result};

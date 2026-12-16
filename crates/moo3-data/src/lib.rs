@@ -18,6 +18,7 @@
 //! * [`assets`]: the asset archives (graphics, fonts, sound) and readers
 //!   for their simple formats.
 //! * [`layout`]: the screen layouts in `DataTags.mob`.
+//! * [`model`]: the 3D models (`.vsx`) in `Objects.mob`.
 //! * [`music`]: the music tracks and `.ifl` animation lists.
 //! * [`gam`]: the original's saved games (sections, header, empires'
 //!   main figures).
@@ -34,6 +35,7 @@ pub mod gam;
 pub mod install;
 pub mod layout;
 pub mod mob;
+pub mod model;
 pub mod modifier;
 pub mod music;
 pub mod rules;

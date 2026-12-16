@@ -756,6 +756,16 @@ impl moo3_client::screen::Painter for InstallPainter<'_> {
     fn scale(&self) -> f32 {
         self.scale
     }
+
+    fn model(
+        &mut self,
+        file: &str,
+        object: &str,
+        display: &moo3_client::model::Display,
+        size: [f32; 2],
+    ) -> Option<Image> {
+        self.assets.model(file, object, display, size, self.scale)
+    }
 }
 
 /// Rows of text in columns across `area`, the first row as headings.
@@ -2986,6 +2996,9 @@ impl Hud {
     ) -> Vec<Placed> {
         let window = camera.viewport;
         moo3_client::screen::begin_shown();
+        if let Some(a) = &mut self.assets {
+            a.turning = false;
+        }
         if self.front.is_some() {
             return self.front_pictures(window);
         }
@@ -3085,6 +3098,8 @@ struct App {
         Option<std::time::Instant>,
     )>,
     movie_picture: Option<Image>,
+    /// When the 3D models on the screen last turned a step.
+    model_step: Option<std::time::Instant>,
     /// The turns of a network game, played on their own thread.
     net: Option<moo3_client::net::NetTurns>,
     /// The lobby being hosted or joined from the setup screen, and the
@@ -3154,6 +3169,34 @@ impl App {
             w.set_title(&self.title());
             w.request_redraw();
         }
+    }
+
+    /// While a 3D model shows, draw it a little further round every
+    /// fifteenth of a second.
+    fn turn_models(&mut self, event_loop: &ActiveEventLoop) {
+        const STEP: std::time::Duration = std::time::Duration::from_millis(66);
+        if self.movie.is_some() || !self.hud.assets.as_ref().is_some_and(|a| a.turning) {
+            self.model_step = None;
+            return;
+        }
+        let now = std::time::Instant::now();
+        let last = *self.model_step.get_or_insert(now);
+        let passed = now.duration_since(last);
+        if passed >= STEP {
+            self.model_step = Some(now);
+            if let Some(a) = &mut self.hud.assets {
+                a.model_time += passed.as_secs_f32().min(1.0);
+            }
+            self.refresh();
+        }
+        let next = self.model_step.unwrap_or(now) + STEP;
+        // Another part of the window may want to wake sooner.
+        let sooner = match event_loop.control_flow() {
+            winit::event_loop::ControlFlow::WaitUntil(t) if t > now => t.min(next),
+            winit::event_loop::ControlFlow::Poll => return,
+            _ => next,
+        };
+        event_loop.set_control_flow(winit::event_loop::ControlFlow::WaitUntil(sooner));
     }
 
     /// The movie's last picture over black, filling the window.
@@ -4062,6 +4105,7 @@ impl ApplicationHandler for App {
         }
         self.poll_movie(event_loop);
         self.tick_turn_clock(event_loop);
+        self.turn_models(event_loop);
         self.game_music();
         // Auto-run ends the computer's turns one after another, a frame
         // between them so the map keeps up.
@@ -4708,6 +4752,7 @@ fn main() -> ExitCode {
         movie_from,
         movie: None,
         movie_picture: None,
+        model_step: None,
         net,
         lobby: None,
         beacon: None,
