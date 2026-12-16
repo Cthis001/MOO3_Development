@@ -91,6 +91,10 @@ pub struct CombatShip {
     pub group: Option<u32>,
     /// It got away from the battle: it neither fires nor is fired at.
     pub retreated: bool,
+    /// Its task force is on indirect fire or carrier missions (task force
+    /// missions 2 and 3), which the computer keeps under cover
+    /// ([`crate::battle_map::Cover`]).
+    pub cover: bool,
 }
 
 impl CombatShip {
@@ -131,6 +135,7 @@ impl CombatShip {
             planet: false,
             group: None,
             retreated: false,
+            cover: false,
         }
     }
 
@@ -141,6 +146,7 @@ impl CombatShip {
             side,
             group,
             retreated: false,
+            cover: false,
             mounts: vec![Mount {
                 weapon: bay.weapon,
                 ready_at: t + flight,
@@ -260,7 +266,9 @@ impl Ground {
         match self {
             Self::Flat(_) => false,
             Self::Map { map, of, .. } => {
-                matches!(map.pieces[of[i]].after, Some((p, _, _)) if p == of[k])
+                let piece = &map.pieces[of[i]];
+                matches!(piece.after, Some((p, _, _)) if p == of[k])
+                    || piece.cover.is_some_and(|c| c.aim == Some(of[k]))
             }
         }
     }
@@ -278,6 +286,14 @@ impl Ground {
         match self {
             Self::Flat(_) => false,
             Self::Map { map, of, .. } => map.pieces[of[i]].led,
+        }
+    }
+
+    /// Is ship `i`'s task force on cover orders?
+    fn covers(&self, i: usize) -> bool {
+        match self {
+            Self::Flat(_) => false,
+            Self::Map { map, of, .. } => map.pieces[of[i]].cover.is_some(),
         }
     }
 
@@ -358,15 +374,16 @@ impl Ground {
                 map.pieces[p].stop();
             }
         }
+        cover(map, &alive, rng, t);
         for side in 0..2u8 {
-            // Those without guns hang back, as task forces on indirect
-            // fire and carrier missions do.
+            // Those without guns hang back.
             let idle: Vec<usize> = (0..alive.len())
                 .filter(|&p| {
                     let piece = &map.pieces[p];
                     let busy = piece.after.is_some_and(|(e, _, _)| alive[e]);
                     let ours = piece.side == side && alive[p] && !piece.led;
-                    ours && !piece.planet && piece.range > 0 && !busy
+                    let free = piece.cover.is_none();
+                    ours && free && !piece.planet && piece.range > 0 && !busy
                 })
                 .collect();
             if idle.is_empty() {
@@ -434,6 +451,40 @@ impl Ground {
             Task::Halt => piece.halt(),
             Task::Retreat => piece.flee(&foes, FLEE),
         }
+    }
+}
+
+/// The task forces on cover orders that are due look again
+/// (`0x54dd10`): each takes the nearest enemy task force, or planet when
+/// none is left, as its aim (`0x54dbe0`) and goes where it is hidden
+/// ([`Map::hide`]). A person who leads one takes it off these orders.
+fn cover(map: &mut Map, alive: &[bool], rng: &mut GameRng, t: i64) {
+    for p in 0..map.pieces.len() {
+        let piece = &map.pieces[p];
+        let Some(c) = piece.cover else {
+            continue;
+        };
+        if piece.led || !alive[p] || t < c.next {
+            continue;
+        }
+        let side = piece.side;
+        let near = |planet: bool| {
+            (0..map.pieces.len())
+                .filter(|&q| {
+                    let other = &map.pieces[q];
+                    other.side != side && alive[q] && other.planet == planet
+                })
+                .min_by_key(|&q| map.distance(p, q))
+        };
+        let aim = near(false).or_else(|| near(true));
+        map.hide(p, alive, rng);
+        let jitter = rng.range_i64(0, 18) * 10;
+        let next = if rng.range_i64(0, 2) == 0 {
+            t + crate::battle_map::COVER_EVERY - jitter
+        } else {
+            t + crate::battle_map::COVER_EVERY + jitter
+        };
+        map.pieces[p].cover = Some(crate::battle_map::Cover { aim, next });
     }
 }
 
@@ -805,7 +856,11 @@ fn lay_out_with(
             let slowest = (0..speeds.len()).filter(|&j| of[j] == p);
             let speed = slowest.map(|j| speeds[j]).min().unwrap_or(Fixed::ZERO);
             let at = spots[usize::from(side)].next().unwrap_or([0, 0]);
-            Piece::new(side, at, speed, ranges[p])
+            let mut piece = Piece::new(side, at, speed, ranges[p]);
+            if ships[i].cover {
+                piece.cover = Some(crate::battle_map::Cover::default());
+            }
+            piece
         });
     }
     Ground::map(Map::new(pieces), of, rng)
@@ -1184,8 +1239,9 @@ fn launch(
     rng: &mut GameRng,
 ) -> Option<(usize, i64)> {
     let mut targets = prey(ships, ships[i].side);
-    // A person's choice goes first.
-    if ground.led(i) && targets.iter().any(|&k| ground.is_after(i, k)) {
+    // A person's choice goes first, and so does the aim of a task force
+    // under cover.
+    if (ground.led(i) || ground.covers(i)) && targets.iter().any(|&k| ground.is_after(i, k)) {
         targets.retain(|&k| ground.is_after(i, k));
     }
     let aim = pick(&targets, rng)?;
@@ -1754,6 +1810,10 @@ pub fn fight_scheduled_battles(
                 ids.push(i);
                 let mut combatant = CombatShip::from_profile(side as u8, &design.combat);
                 combatant.group = ship.task_force.map(|t| t.0);
+                combatant.cover = ship
+                    .task_force
+                    .and_then(|t| state.fleets.task_forces.get(t.0 as usize))
+                    .is_some_and(|t| matches!(t.mission, 2 | 3));
                 ships.push(combatant);
             }
         }
@@ -2219,6 +2279,7 @@ mod tests {
             planet: false,
             group: None,
             retreated: false,
+            cover: false,
             mounts: vec![
                 Mount {
                     weapon: gun(),
@@ -2366,6 +2427,38 @@ mod tests {
     }
 
     /// A ship in task force `group`.
+    #[test]
+    fn cover_orders_aim_at_the_nearest_enemy_every_five_seconds() {
+        use crate::battle_map::{Cover, Piece};
+        let mut hider = Piece::new(0, [0, 0], f(1500), 1_000);
+        hider.cover = Some(Cover::default());
+        let mut map = Map::new(vec![
+            hider,
+            Piece::new(0, [0, 3_000], f(1500), 1_000),
+            Piece::new(1, [0, -20_000], f(1500), 5_000),
+            Piece::new(1, [9_000, 0], f(1500), 5_000),
+            Piece::planet(1, [1_000, 0], 5_000),
+        ]);
+        let mut rng = GameRng::new(9);
+        let alive = [true; 5];
+        cover(&mut map, &alive, &mut rng, 0);
+        let c = map.pieces[0].cover.unwrap();
+        // Task forces before planets, the nearest first.
+        assert_eq!(c.aim, Some(3));
+        assert!((330..=670).contains(&c.next), "{}", c.next);
+        // Not due again yet.
+        cover(&mut map, &alive, &mut rng, c.next - 1);
+        assert_eq!(map.pieces[0].cover, Some(c));
+        // With the task forces gone, the planet.
+        cover(
+            &mut map,
+            &[true, true, false, false, true],
+            &mut rng,
+            c.next,
+        );
+        assert_eq!(map.pieces[0].cover.unwrap().aim, Some(4));
+    }
+
     fn grouped(side: u8, guns: usize, hull: i64, group: u32) -> CombatShip {
         CombatShip {
             group: Some(group),

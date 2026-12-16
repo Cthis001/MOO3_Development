@@ -634,7 +634,8 @@ and 3) gives each of its task forces a fire-at-anything-in-range order
 detection AI (`0x5522b0`). Slot 3 also gives task forces of kinds 2 and
 3, and any its slot 9 turns down, indirect fire and carrier attack
 (`0x54bb20`), and the rest a group attack together (`0x546680`). The
-kinds and what each order does are not decoded yet.
+kinds are the task force's mission (`MissionShips`): 2 is indirect fire
+and 3 is carrier. See "Indirect fire and carriers" below.
 
 **The time limit** (`0x46caa0`): the game's space combat timer
 (`0x97a030`, chosen in the lobby in minutes, 5 by default, or no limit,
@@ -730,12 +731,64 @@ point, with a step of a tenth of a second. What is simpler or a guess:
   order is not read closely enough to say which comes first;
 * a gun fires when it is ready. The original lets a task force shoot
   every 1.5 seconds, or five in a battle no one plays;
-* task forces without guns stay where they start. The original sends them
-  on indirect fire and carrier orders;
+* task forces without guns, other than those on indirect fire and carrier
+  orders, stay where they start;
 * ships go straight at their goal, planets or not, and do not slow down
   before it (`0x532bc0` eases the last second in 25 steps);
 * all ships of a task force are at its one place, and fighters fly from
   where their carrier is.
+
+## Indirect fire and carriers (pass 214)
+
+`tSCAI_IndirectFireAndCarrierAttack` (built by `0x54bb20`, slot 3
+`0x54dd10`) runs for a computer's task force of mission 2 or 3. It looks
+again every 5 seconds (`+0x38`), moved each time by a jitter as the
+shooting's is (a coin flip, then 0 to 17 tenths of a second). Each time:
+
+1. **Its aim** (`0x54dbe0`): the nearest of its targets (the same list a
+   group attack has: the enemy's task forces, else its planets) that is
+   not gone, away or unseen. A shooting order (`0x54de80`, made with its
+   indirect flag set) fires at it whatever the distance; `0x54c2e0`
+   makes a new one when the aim changes and else points the old one at it.
+2. **Where it goes** (`0x54be60`): where it is hidden best, or, when
+   there is nothing to hide behind, a place rolled at random: each of x
+   and y is a roll below 45333 less another (`0xb115`).
+
+**The cover map** (`0x54c5f0`). Everything in the battle but itself
+counts. Its side's other task forces (not of kinds 3 and 4 of field
+`+0x1a`) and every planet, of either side, are what it can hide behind;
+the enemy's task forces that would do damage at 1700 (`0x5a7e30` with
+1700, `0x6a4`), and the enemy's planets, are what it hides from. With
+nothing to hide behind it wanders. Otherwise the box around everything,
+3400 wider all round, each edge past 68000 set to 60000, is cut into
+cells of 600 (`0x90d890`), from the corner rounded to the cells. Its
+diagonal is how far a shadow runs.
+
+**Shadows** (`0x54cdc0`, `0x54d020`, `0x54d2d0`). For each threat and
+each thing to hide behind: the way from the threat to it, and a strip as
+wide as it (1200 for a task force, `0x4b0`; for a planet 1000 plus 5 for
+each point of its size) starting `width + 600` behind it, from its two
+corners out along the lines from the threat as far as the diagonal, the
+corners on the cells and kept within 60000. Every cell in the strip
+(`0x54d910` lays it out in rows) gains 1, or 10 behind a planet. A cell is
+a byte, so it wraps. The first cell to come out above all others is where
+the task force goes (`0x54c030`, kept on a movement order `0x54ece0` and
+pointed again by `0x54c1f0`).
+
+**In the port** (`battle_map::{Cover, Map::hide}`, `battle::cover`):
+`CombatShip::cover` marks a ship whose task force has mission 2 or 3,
+and its piece gets cover orders unless a person leads it. The aim,
+the 5 seconds with the jitter, the map, the shadows, their weights and the
+wander are as above, in whole numbers. Missiles launch at the aim first,
+as they do at a led task force's target, and its guns prefer it when it
+is in range. The port's own:
+
+* the threats are the enemy's pieces with any range at all, and a
+  planet's shadow is as wide as the port's planet size (1000);
+* whether a cell is in a strip is tested at its corner, against the four
+  sides, rather than by the original's rows (`0x54d910` is not read);
+* the jitter's rolls use the battle's own generator, as the port's other
+  battle rolls do.
 
 ## How a battle is drawn (pass 203)
 
@@ -1280,9 +1333,8 @@ of their own. What differs:
 - The shield soak formula: which of the hit's factors are weapon-type
   modifiers (for example armor piercing against shields) is not yet tied to
   a sheet column.
-- The path finder (`0x5afe00`, `0x5adf20`), the detection AI
-  (`0x552740`) and the indirect fire and carrier orders (`0x54bb20`) of a
-  battle.
+- The path finder (`0x5afe00`, `0x5adf20`) and the detection AI
+  (`0x552740`) of a battle, and `0x54d910`'s rows.
 - The combat scheduler's SYSTEM VIEW button, its missions for a battle
   between two people in a network game, and its ground and bombardment
   phases (`0x484dd0`, `0x486a30`).
