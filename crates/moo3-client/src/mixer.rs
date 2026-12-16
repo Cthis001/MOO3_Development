@@ -30,6 +30,11 @@ impl Sound {
         self.samples.len() / usize::from(self.channels)
     }
 
+    /// How long the sound plays, in seconds.
+    pub fn seconds(&self) -> f32 {
+        self.frames() as f32 / self.rate as f32
+    }
+
     /// The sample at frame `f` for output channel `ch`: a mono sound
     /// goes to every channel; a stereo one to the first two (and its
     /// first channel to any more).

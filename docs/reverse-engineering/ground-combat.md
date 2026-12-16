@@ -941,6 +941,101 @@ Ported as `destroy.rs` (`can_destroy`, `GameState::destroy_planet`), the
 clicks on the system panel ([`ui-layouts.md`](ui-layouts.md), "System panel
 buttons").
 
+## The radio report (pass 207)
+
+The game's voices (`EnglishSound.mob`, 221 files under `GroundCombat/`)
+are a ground battle's radio report. The ground battle screen's state
+(`tGameStateTestGroundCombat_v5`, `0x4e92e0`) fights the battle, then
+builds the report once (`0x599f00`) for the local player, the
+listener, and plays it until it is over (`0x59ac70`).
+
+`RadioShowTags.txt` has eight tables of line tags (read by `0x58f410`
+into `0x9eb954` and the rest). A tag names its line of text
+(`wsRadioShow.txt`) and its voice (`GroundCombat/<tag>.AIF`). A cell
+outside a table gives `ErrorVal` (`0x58f3b0`). Every roll uses the
+battle's stream (`+0x18`) after the battle, half-open as always. In
+order, the report is:
+
+1. `TextIntro`: row `[0, 6)`, the attacker's column or the defender's.
+2. `TextByListenerBattlePlan`: the listener's plan's row (attacker plan
+   minus 2, defender plan minus 25, so `A_MAS` and `D_MAS` are row 0),
+   column `[0, 2)`, plus 2 when the listener attacked and the battle
+   moved no ground (listener result `+0xa0` or `+0x190` of 0).
+3. `TextByOpponentBattlePlan`: the opponent's plan's row, column 0 in
+   that same case, else 1.
+4. Up to two `TextByEvents` lines. Twelve flags are set, each for the
+   listener (rows 0 to 5) or the opponent (6 to 11), from the side's
+   record:
+   * Cannot Hit: misses at the side (`+0x94`, `+0x184`) above 0.95 of
+     the shots at it (`+0x90`, `+0x180`);
+   * Cannot Damage: hits stopped by armor (`+0x98`, `+0x188`) above
+     0.95 of the shots that did not miss;
+   * Grossly Outnumbered: attacker strength (`+0xc8`) under three times
+     the defender's (`+0x1b8`) for the attacker's side, and three times
+     the attacker's above the defender's for the defender's;
+   * Outnumbered: the same with 2, checked only when the listener's
+     grossly outnumbered flag and the opponent's outnumbered flag are
+     clear;
+   * Hostile Environment: the planet's rating for the side's species
+     (`+0x48` slot `0x5c`) minus 2 is 4 or more, and the other side's
+     under 4;
+   * Battle Ground Advantage: the side's species' `RaceModifiers0` cell
+     for the battlefield's terrain (`+0x3c`, `0x58e5a0` into
+     `0x9c2a20`) is 0 or 1, read unsigned, and the other side's is more.
+
+   A roll of `[0, 6)` above 2 chooses which kind of filler comes first.
+   Then, while flags are counted and fewer than two lines are picked, a
+   roll of `[0, count)` walks the fourteen flag slots to a set one; its
+   column is `[0, 3)` for the listener's or `[3, 6)` for the opponent's.
+   The count goes down but the flag stays set, so the same event can be
+   told twice.
+5. Filler up to two lines, in turn: `TextByUnitType` row 0 (always
+   infantry), column `[0, 3)`, plus 3 in the stalemate case above; or
+   `TextBySpecies` at the defender's species (`+0x144` side), column
+   `[0, 2)`, plus 2 in that case.
+6. `TextWinLoseDraw`: row `[0, 6)`, column 0, or 2 when the listener's
+   result is 0.
+7. `TextByResults`: row 4 when the attacker took the planet (result
+   99), row 3 when it was thrown off (-99), each with column `[0, 3)`
+   plus 3 for the defender; else row 0 (ground gained) with column
+   `[0, 3)` when the listener's result is not 0, or row 1 (stalemate)
+   with column `[0, 6)`.
+
+On a conquest `0x599f00` also calls `0x595cd0`, which may hand the
+attacker one of the defender's technologies ("Your ground forces have
+captured...", sitrep `GCTechCaptured`). That is not ported yet.
+
+Each line's words are its tag's string, or the tag itself; the voice
+is found by name, and one that is missing plays `dummy.aiff`. The
+lines follow one another, each as long as its voice (`0x914358` times
+its length in seconds), or a second without one or with sound off.
+
+The shipped tables leave `TextIntro`, `TextWinLoseDraw`, `TextBySpecies`
+and `TextByOpponentBattlePlan` all `BLANK`, a silent line with no
+words. Of the 348 tags the other tables name, six `RSUBAR` (battleoid)
+tags have no words, and `ESUARMW3` and `RSEDWO01` to `RSEDWO03` (an
+attacker thrown off the planet) have no voice. The defender's plan rows
+are one off from row 1 on, as there is no `D_VE`.
+
+The port records each ground battle in the turn's report
+(`ground::GroundRecord`, with a copy of the battle's stream once it is
+over) and picks the lines with `radio::report`. After the turn, each
+ground battle the player fought opens its window again
+(`ground_window::Window::after`). The lines fill the pre-battle list's
+place one by one, each with its voice, and READY closes the window.
+Port choices:
+
+* The original rolls after collateral damage and before the turn goes
+  on; the port's copy of the stream is taken at that point, so a
+  report draws the same lines however often it is shown, and each
+  player's from the same point.
+* The window stays open once the report is over, where the original
+  goes on to the next battle.
+* The voices play at the interface sounds' volume.
+* Lines with no words take no room in the list, and the port breaks
+  long lines itself at about 34 letters, as the list's style does not
+  wrap.
+
 ## What a port needs first
 
 1. Ground units: unit types and their stats (from the tech tables),

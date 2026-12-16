@@ -11,12 +11,16 @@ use std::sync::{Arc, Mutex};
 pub const CLICK: &str = "butmsedwn";
 /// The music while playing the map (`Music/UI`).
 pub const MAP_MUSIC: &str = "UI/UINavigation.aif";
+/// The language whose voices play.
+const LANGUAGE: &str = "English";
 
 /// Sound output while the window is open.
 pub struct Audio {
     mixer: Arc<Mutex<Mixer>>,
     /// The interface and space battle sounds, by file stem.
     sounds: HashMap<String, Sound>,
+    /// The voices (`EnglishSound.mob`), by file stem in capitals.
+    voices: HashMap<String, Sound>,
     /// How each weapon's shots sound (`SCD_Effects`).
     effects: Vec<moo3_data::rules::effects::WeaponEffect>,
     music_dir: std::path::PathBuf,
@@ -61,6 +65,21 @@ impl Audio {
                 sounds.insert(stem, Sound::from_aiff(&aiff));
             }
         }
+        let mut voices = HashMap::new();
+        if let Ok(mut mob) = moo3_data::mob::MobArchive::open(install.voice_mob(LANGUAGE)) {
+            let entries: Vec<_> = mob.files().cloned().collect();
+            for e in &entries {
+                let Ok(bytes) = mob.read_entry(e) else {
+                    continue;
+                };
+                let Ok(aiff) = moo3_data::assets::Aiff::parse(&e.name, &bytes) else {
+                    continue;
+                };
+                let stem = e.name.rsplit('/').next().unwrap_or("");
+                let stem = stem.rsplit_once('.').map_or(stem, |(s, _)| s);
+                voices.insert(stem.to_ascii_uppercase(), Sound::from_aiff(&aiff));
+            }
+        }
         let music_dir = install.music_dir();
         let rules = install.rules().ok();
         let table = rules
@@ -75,6 +94,7 @@ impl Audio {
         let audio = Audio {
             mixer,
             sounds,
+            voices,
             effects,
             music_dir,
             table,
@@ -164,6 +184,22 @@ impl Audio {
     pub fn set_combat_volume(&self, volume: f32) {
         if let Ok(mut m) = self.mixer.lock() {
             m.combat_volume = volume;
+        }
+    }
+
+    /// How long the voice `tag` plays, in seconds; `None` without it.
+    /// File names are matched whatever their case, as Windows finds them.
+    pub fn voice_length(&self, tag: &str) -> Option<f32> {
+        self.voices
+            .get(&tag.to_ascii_uppercase())
+            .map(Sound::seconds)
+    }
+
+    /// Play the voice `tag`, at the interface sounds' volume.
+    pub fn play_voice(&self, tag: &str) {
+        let voice = self.voices.get(&tag.to_ascii_uppercase());
+        if let (Some(s), Ok(mut m)) = (voice, self.mixer.lock()) {
+            m.play(s);
         }
     }
 

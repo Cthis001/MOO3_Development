@@ -7,6 +7,12 @@
 //! sends troops down, or clicks a planet they are already fighting over.
 //! READY queues the plan ([`Command::GroundPlan`]) and the weapons
 //! ([`Command::GroundWeapons`]). Without them the side draws its own.
+//!
+//! Once a battle is over the original plays its radio report in the same
+//! window (`0x599f00`): the lines fill the pre-battle list one by one,
+//! each with its voice. The port opens the window again after the turn,
+//! for each ground battle the player fought ([`Window::after`]); READY
+//! closes it.
 
 use crate::main_screen::{attack_of, planet_name, ScreenContent, Table};
 use moo3_core::{EmpireId, StarId};
@@ -72,7 +78,33 @@ const LINES: [(&str, f32); 17] = [
 
 /// Parts not drawn: the timer, and what does not fit the pre-battle list
 /// without scrolling.
-const HIDDEN: [&str; 3] = ["timerR", "MessgesR", "TrnsCntH"];
+const HIDDEN: [&str; 3] = ["timerR", REPORT_RECT, "TrnsCntH"];
+/// The pre-battle list's notes, which hold the radio report after the
+/// battle, over the whole list's room; and the rest of the list, hidden
+/// then.
+const REPORT_RECT: &str = "MessgesR";
+const REPORT_SIZE: [f32; 2] = [182.0, 231.0];
+const PRE_BATTLE: [&str; 3] = ["GravPrfH", "TerrPrfH", "BatFPrfH"];
+/// About how many of the list's letters fit across it.
+const REPORT_CHARS: usize = 34;
+
+/// `words` broken between words into lines of at most `width` letters
+/// (a longer word alone on its line), joined by "/p".
+fn wrap(words: &str, width: usize) -> String {
+    let mut lines: Vec<String> = Vec::new();
+    let mut line = String::new();
+    for word in words.split_whitespace() {
+        if !line.is_empty() && line.chars().count() + 1 + word.chars().count() > width {
+            lines.push(std::mem::take(&mut line));
+        }
+        if !line.is_empty() {
+            line.push(' ');
+        }
+        line.push_str(word);
+    }
+    lines.push(line);
+    lines.join("/p")
+}
 /// Rects whose words are titles, at the top.
 const TITLES: [&str; 7] = [
     WEAPONS, COLLATERAL, "UnitInfo", "PreBttlR", "GravPrfH", "TerrPrfH", "BatFPrfH",
@@ -106,6 +138,80 @@ pub struct Window {
     picked: Option<usize>,
     /// How far the picked unit's figures are scrolled.
     scrolled: f32,
+    /// After the battle: its radio report.
+    report: Option<Report>,
+}
+
+/// A battle's radio report as it plays: its lines' tags and words, one
+/// after another, each as long as its voice.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Report {
+    /// The attacker and the defender.
+    pub empires: [EmpireId; 2],
+    lines: Vec<(String, String)>,
+    /// How many lines have started.
+    heard: usize,
+    /// Seconds since the report started, and when the line playing ends.
+    time: f32,
+    until: f32,
+}
+
+/// How long a line lasts without a voice to time it (`0x914358`, a
+/// second).
+pub const SILENT_LINE: f32 = 1.0;
+
+impl Report {
+    /// The report of `record` for `viewer`'s side; `None` when the viewer
+    /// did not fight in it. Each line's words are its tag's string, or
+    /// the tag itself (`0x599f00` falls back on it).
+    pub fn new(
+        record: &ground::GroundRecord,
+        viewer: EmpireId,
+        tables: &moo3_data::rules::radio::RadioTables,
+        strings: &moo3_data::Strings,
+    ) -> Option<Report> {
+        let attacker = record.empires.iter().position(|&e| e == viewer)? == 0;
+        let tags = moo3_sim::radio::report(record, attacker, tables);
+        let lines = tags
+            .into_iter()
+            .map(|t| {
+                let words = strings.get(&t).unwrap_or(&t).to_owned();
+                (t, words)
+            })
+            .collect();
+        Some(Report {
+            empires: record.empires,
+            lines,
+            heard: 0,
+            time: 0.0,
+            until: 0.0,
+        })
+    }
+
+    /// Move the report on by `dt` seconds. Returns the tags of the lines
+    /// that start now, for their voices; `length` gives a voice's length
+    /// in seconds, `None` for one that cannot be heard.
+    pub fn advance(&mut self, dt: f32, length: impl Fn(&str) -> Option<f32>) -> Vec<String> {
+        self.time += dt;
+        let mut started = Vec::new();
+        while self.heard < self.lines.len() && self.time >= self.until {
+            let tag = &self.lines[self.heard].0;
+            self.until += length(tag).unwrap_or(SILENT_LINE);
+            started.push(tag.clone());
+            self.heard += 1;
+        }
+        started
+    }
+
+    /// The words of the lines started so far.
+    pub fn heard(&self) -> impl Iterator<Item = &str> {
+        self.lines[..self.heard].iter().map(|l| l.1.as_str())
+    }
+
+    /// Every line has been heard to its end.
+    pub fn over(&self) -> bool {
+        self.heard == self.lines.len() && self.time >= self.until
+    }
 }
 
 /// A row of the DETAILS tab's list: how deep it is in the tree, its words
@@ -198,6 +304,7 @@ impl Window {
             first: 0,
             picked: None,
             scrolled: 0.0,
+            report: None,
         };
         w.plan = *w.plans(state, viewer, queued).first()?;
         let at = (StarId(star as u32), orbit);
@@ -216,6 +323,34 @@ impl Window {
             }
         }
         Some(w)
+    }
+
+    /// The window again after a battle, playing its radio `report`.
+    pub fn after(record: &ground::GroundRecord, viewer: EmpireId, report: Report) -> Window {
+        let attacking = record.empires[0] == viewer;
+        let plan = record.plans[usize::from(!attacking)];
+        Window {
+            star: record.star.0 as usize,
+            orbit: record.orbit,
+            attacking,
+            special: [false; 3],
+            collateral: ground::HIGH_COLLATERAL,
+            plan: u8::try_from(plan).unwrap_or(0),
+            details: false,
+            first: 0,
+            picked: None,
+            scrolled: 0.0,
+            report: Some(report),
+        }
+    }
+
+    /// The radio report, once the battle is over.
+    pub fn report(&self) -> Option<&Report> {
+        self.report.as_ref()
+    }
+
+    pub fn report_mut(&mut self) -> Option<&mut Report> {
+        self.report.as_mut()
     }
 
     /// The player's forces in the battle: on the planet, and aboard the
@@ -274,6 +409,9 @@ impl Window {
     /// The other side: the planet's owner, or the empire whose troops
     /// attack the player's planet (the last to land, as the battle has it).
     fn enemy(&self, state: &GameState) -> Option<EmpireId> {
+        if let Some(r) = &self.report {
+            return Some(r.empires[usize::from(self.attacking)]);
+        }
         let p = planet(state, self.star, self.orbit)?;
         if self.attacking {
             return p.owner;
@@ -340,6 +478,14 @@ impl Window {
         viewer: EmpireId,
         queued: &[Command],
     ) -> Option<[Command; 2]> {
+        // After the battle only the tabs change; READY closes the window
+        // ([`Window::closes`]).
+        if self.report.is_some() {
+            if rect == TO_DETAILS || rect == TO_OVERVIEW {
+                self.details = rect == TO_DETAILS;
+            }
+            return None;
+        }
         if rect == READY {
             let (star, orbit) = (StarId(self.star as u32), self.orbit);
             return Some([
@@ -379,6 +525,12 @@ impl Window {
             }
         }
         None
+    }
+
+    /// Whether a click on `rect` closes the window without orders: READY,
+    /// once the battle is over.
+    pub fn closes(&self, rect: &str) -> bool {
+        self.report.is_some() && rect == READY
     }
 
     /// The open tab's panel.
@@ -628,6 +780,21 @@ impl Window {
             let title = strings.get("GRCPHSE2").unwrap_or("GROUND COMBAT: PHASE 2");
             t.insert("Header".into(), format!("{title}/pTurns contested: {n}"));
         }
+        // After the battle its report takes the pre-battle list's place.
+        if let Some(r) = &self.report {
+            c.view.hide.retain(|h| h != REPORT_RECT);
+            c.view.hide.extend(PRE_BATTLE.map(String::from));
+            c.view.sizes.insert(REPORT_RECT.into(), REPORT_SIZE);
+            // The list's style does not wrap, so the port breaks the lines
+            // itself; lines with no words (`BLANK`) take no room.
+            let lines: Vec<String> = r
+                .heard()
+                .filter(|l| !l.trim().is_empty())
+                .map(|l| wrap(l, REPORT_CHARS))
+                .collect();
+            t.insert(REPORT_RECT.into(), lines.join("/p"));
+            t.insert(format!("{REPORT_RECT}#2"), String::new());
+        }
         for (b, on) in WEAPON_BOXES.iter().zip(self.special) {
             c.view.checks.insert(format!("{WEAPONS}/{b}"), on);
         }
@@ -725,6 +892,120 @@ pub fn group_at(areas: &[crate::screen::Area], p: [f32; 2]) -> &'static str {
 mod tests {
     #![allow(clippy::unwrap_used)]
     use super::*;
+
+    /// A made-up battle between empires 1 and 2 that the attacker won
+    /// outright, and report tables whose every cell is its own tag.
+    fn reported() -> (ground::GroundRecord, moo3_data::rules::radio::RadioTables) {
+        use moo3_data::rules::radio::{RadioTables, Tags};
+        let tags = |name: &str, rows: usize, columns: usize| Tags {
+            columns,
+            rows: (0..rows)
+                .map(|r| (0..columns).map(|c| format!("{name}{r}{c}")).collect())
+                .collect(),
+        };
+        let tables = RadioTables {
+            intro: tags("I", 6, 2),
+            win_lose_draw: tags("W", 6, 3),
+            by_unit_type: tags("U", 10, 6),
+            by_species: tags("S", 15, 4),
+            listener_plan: tags("L", 22, 4),
+            opponent_plan: tags("O", 22, 2),
+            events: tags("E", 6, 6),
+            results: tags("R", 5, 6),
+        };
+        let record = ground::GroundRecord {
+            star: StarId(3),
+            orbit: 1,
+            empires: [EmpireId(1), EmpireId(2)],
+            plans: [2, 25],
+            result: ground::CONQUERED,
+            tallies: [ground::Tally::default(); 2],
+            strength: [50, 0],
+            rating: [3, 3],
+            battleground: [1, 1],
+            species: [0, 1],
+            rng: moo3_core::rng::GameRng::new(5),
+        };
+        (record, tables)
+    }
+
+    #[test]
+    fn long_lines_are_broken_between_words() {
+        assert_eq!(wrap("We go in, sir.", 36), "We go in, sir.");
+        assert_eq!(wrap("one two three four", 9), "one two/pthree/pfour");
+        assert_eq!(wrap("unbreakable word", 5), "unbreakable/pword");
+    }
+
+    #[test]
+    fn a_report_plays_a_line_at_a_time() {
+        let (record, tables) = reported();
+        // The first line has words; the others show their tags.
+        let tags = moo3_sim::radio::report(&record, true, &tables);
+        let first = tags[0].clone();
+        let mut strings = moo3_data::Strings::default();
+        strings.insert(moo3_data::strings::StringTable::parse_str(
+            "wsRadioShow.txt",
+            &format!("\\*{first} We go in, sir."),
+        ));
+        // Empire 3 was not there.
+        assert!(Report::new(&record, EmpireId(3), &tables, &strings).is_none());
+        let mut r = Report::new(&record, EmpireId(1), &tables, &strings).unwrap();
+        assert_eq!(r.heard().count(), 0);
+        // The first line starts at once; its voice lasts two seconds.
+        let long = |t: &str| (t == first).then_some(2.0);
+        assert_eq!(r.advance(0.0, long), std::slice::from_ref(&first));
+        assert_eq!(r.heard().collect::<Vec<_>>(), ["We go in, sir."]);
+        assert!(r.advance(1.9, long).is_empty());
+        // Then the next; a line with no voice lasts a second.
+        let next = r.advance(0.1, long);
+        assert_eq!(next.len(), 1);
+        assert_eq!(next, [tags[1].clone()]);
+        assert_eq!(r.heard().nth(1), Some(tags[1].as_str()));
+        // Seven lines: four more by six seconds, the last at seven, and
+        // over a second later.
+        assert_eq!(r.advance(4.0, long).len(), 4);
+        assert_eq!(r.advance(1.0, long).len(), 1);
+        assert!(!r.over());
+        assert!(r.advance(1.0, long).is_empty() && r.over());
+        // The attacker's conquest ends the report.
+        assert!(r.heard().last().unwrap().starts_with("R4"));
+    }
+
+    #[test]
+    fn after_the_battle_the_window_shows_its_report() {
+        let (record, tables) = reported();
+        let strings = moo3_data::Strings::default();
+        let me = EmpireId(2);
+        let mut r = Report::new(&record, me, &tables, &strings).unwrap();
+        r.advance(0.0, |_| None);
+        r.advance(1.0, |_| None);
+        let mut w = Window::after(&record, me, r);
+        assert!(!w.attacking);
+        assert_eq!(usize::from(w.plan), 25);
+        let setups = [0, 1].map(|i| moo3_sim::EmpireSetup {
+            name: format!("E{i}"),
+            controller: moo3_sim::Controller::Ai,
+            start: Default::default(),
+            race: 0,
+            banner: Default::default(),
+            picks: None,
+        });
+        let state = GameState::with_empires(5, &Default::default(), &setups);
+        assert_eq!(w.sides(&state, me), [Some(EmpireId(1)), Some(me)]);
+        let [c, _] = w.content(&state, me, &[], &strings, &[]);
+        // The defender's two lines so far, in the pre-battle list's place.
+        let tags = moo3_sim::radio::report(&record, false, &tables);
+        let shown = |t: &str| wrap(t, REPORT_CHARS);
+        let both = format!("{}/p{}", shown(&tags[0]), shown(&tags[1]));
+        assert_eq!(c.view.texts[REPORT_RECT], both);
+        assert_eq!(w.report().map(|r| r.heard().count()), Some(2));
+        assert!(!c.view.hide.iter().any(|h| h == REPORT_RECT));
+        assert!(c.view.hide.iter().any(|h| h == "GravPrfH"));
+        // Only the tabs answer; READY closes it without orders.
+        assert_eq!(w.click(("", PLAN), false, &state, me, &[]), None);
+        assert_eq!(usize::from(w.plan), 25);
+        assert!(w.closes(READY) && !w.closes(PLAN));
+    }
 
     #[test]
     fn the_window_orders_a_landings_weapons_and_plan() {
