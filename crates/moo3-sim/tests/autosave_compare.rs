@@ -1,0 +1,173 @@
+//! Autosave comparison probe: how close one turn of the port comes to the
+//! original's next turn.
+//!
+//! For every two saves of one game a turn apart in the install's
+//! `SaveGameFiles` (the GOG install's `AutoSave_00006`..`10` are), the
+//! first is loaded with `GameState::from_original`, played one turn with
+//! no orders, and each empire's figures are set against the second save.
+//! It prints, per figure, how many empire turns match exactly and every
+//! miss as `port/save`, so a change can be judged by the counts going up
+//! ("treasury 4 of 40 -> 18 of 40").
+//!
+//! It asserts nothing: it is a measuring tool, not a test, so it is
+//! ignored by default. Run it with
+//!
+//! ```text
+//! MOO3_INSTALL_DIR=... cargo test -p moo3-sim --release --test autosave_compare -- --ignored --nocapture
+//! ```
+//!
+//! To look at another figure, add a line to `figures` (and keep it when
+//! the pass is done, so the next pass measures it too).
+
+#![allow(clippy::unwrap_used)]
+
+use std::collections::BTreeMap;
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+
+use moo3_data::gam::players::Empire as Saved;
+use moo3_data::gam::Save;
+use moo3_sim::{Empire, GameState};
+
+/// Every `.gam` under the install's `SaveGameFiles`, in name order.
+fn saves() -> Vec<PathBuf> {
+    let Ok(dir) = std::env::var("MOO3_INSTALL_DIR") else {
+        return Vec::new();
+    };
+    let mut out = Vec::new();
+    let mut dirs = vec![Path::new(&dir).join("SaveGameFiles")];
+    while let Some(d) = dirs.pop() {
+        let Ok(rd) = std::fs::read_dir(&d) else {
+            continue;
+        };
+        for e in rd.flatten() {
+            let p = e.path();
+            if p.is_dir() {
+                dirs.push(p);
+            } else if p.extension().is_some_and(|x| x.eq_ignore_ascii_case("gam")) {
+                out.push(p);
+            }
+        }
+    }
+    out.sort();
+    out
+}
+
+/// One figure: its name, the port's value after the turn and the save's.
+type Figure = (&'static str, i64, i64);
+
+/// The figures compared for one empire. `state` is the port after its
+/// turn, `saved` the same empire in the next save.
+fn figures(state: &GameState, e: &Empire, saved: &Saved) -> Vec<Figure> {
+    let gross: i64 = state
+        .galaxy
+        .systems
+        .iter()
+        .flatten()
+        .flat_map(|s| &s.planets)
+        .filter(|p| p.owner == Some(e.id))
+        .map(|p| p.economy.gross_product)
+        .sum();
+    let mut out = vec![
+        ("treasury", e.treasury, i64::from(saved.treasury)),
+        (
+            "taxes in",
+            e.ledger.taxes,
+            i64::from(saved.unit.field_30[0]),
+        ),
+        ("gross", gross, i64::from(saved.unit.field_30[1] as i32)),
+        (
+            "maintenance",
+            e.maintenance,
+            i64::from(saved.budget_items[9]),
+        ),
+        ("tax empire", e.taxes.empire.raw(), saved.taxes[0]),
+        ("tax system", e.taxes.system.raw(), saved.taxes[1]),
+        ("tax planet", e.taxes.planet.raw(), saved.taxes[2]),
+    ];
+    const ITEMS: [&str; 4] = [
+        "item 0 grants",
+        "item 1 mil grants",
+        "item 2 research",
+        "item 3 unrest",
+    ];
+    for (i, name) in ITEMS.iter().enumerate() {
+        out.push((name, e.budget_items[i], i64::from(saved.budget_items[i])));
+    }
+    out
+}
+
+#[test]
+#[ignore = "measuring tool: needs MOO3_INSTALL_DIR with autosaves; run with --ignored --nocapture"]
+fn compare_one_turn_with_the_next_save() {
+    let saves = saves();
+    if saves.is_empty() {
+        eprintln!("skipped: set MOO3_INSTALL_DIR to an install with saves in SaveGameFiles");
+        return;
+    }
+    let install = moo3_data::install::Install::from_env().unwrap().unwrap();
+    let rules = install.rules().unwrap().game_rules().unwrap();
+    let designs = install.ship_designs().unwrap();
+    let config = moo3_sim::GalaxyConfig {
+        races: Some(moo3_sim::RaceRules::new(&rules, 2)),
+        fleet: Some(Arc::new(moo3_sim::FleetRules::new(&rules, &designs))),
+        ..Default::default()
+    };
+    let mut loaded = Vec::new();
+    for path in &saves {
+        let data = std::fs::read(path).unwrap();
+        let file = path.display().to_string();
+        let state = GameState::from_original(&data, &file, &config).unwrap();
+        let players = Save::parse(&file, &data).unwrap().players(&file).unwrap();
+        loaded.push((path.parent().map(Path::to_path_buf), file, state, players));
+    }
+    // name -> (exact, compared)
+    let mut tally: BTreeMap<&str, (u32, u32)> = BTreeMap::new();
+    let mut misses = Vec::new();
+    for pair in loaded.windows(2) {
+        let (dir, file, a, _) = &pair[0];
+        let (next_dir, next_file, b, next_players) = &pair[1];
+        // One game, one turn on: the same map, and every empire one more
+        // turn into its government.
+        let later = a.empires.len() == b.empires.len()
+            && a.empires
+                .iter()
+                .zip(&b.empires)
+                .all(|(x, y)| y.government_turns == x.government_turns + 1);
+        if dir != next_dir || a.galaxy.stars != b.galaxy.stars || !later {
+            continue;
+        }
+        let mut played = a.clone();
+        played.advance(&[]);
+        println!("{file} -> {next_file}");
+        for e in played.empires.iter().filter(|e| e.alive) {
+            let Some(p) = next_players
+                .iter()
+                .find(|p| p.slot < 32 && p.empire.name == e.name)
+            else {
+                continue;
+            };
+            for (name, ours, theirs) in figures(&played, e, &p.empire) {
+                let t = tally.entry(name).or_default();
+                t.1 += 1;
+                if ours == theirs {
+                    t.0 += 1;
+                } else {
+                    misses.push(format!("  {name:<18} {:<14} {ours}/{theirs}", e.name));
+                }
+            }
+        }
+    }
+    if tally.is_empty() {
+        eprintln!("skipped: no two saves of one game a turn apart");
+        return;
+    }
+    println!("exact matches (empire turns):");
+    for (name, (exact, of)) in &tally {
+        println!("  {name:<18} {exact} of {of}");
+    }
+    println!("misses (port/save):");
+    for m in &misses {
+        println!("{m}");
+    }
+}
