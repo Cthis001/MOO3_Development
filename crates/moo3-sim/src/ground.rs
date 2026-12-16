@@ -1811,8 +1811,7 @@ const NO_OWNER: u8 = 0xff;
 /// A planet with no colony or no foreign force left leaves the list; the
 /// others stay, one turn older.
 ///
-/// Not modelled yet: orders for a side's plan (the defaults are used),
-/// the empires' ground equipment, the battle's own reseeded stream, and
+/// Not modelled yet: the empires' ground equipment, the battle's own reseeded stream, and
 /// the reports.
 pub fn fight_ground_battles(state: &mut crate::GameState) {
     let Some(races) = state.races.clone() else {

@@ -158,8 +158,8 @@ pub struct View {
     /// stacked frames (up, lit, down, greyed). A picture named with `-m`
     /// is the picture without it, mirrored.
     pub buttons: std::collections::BTreeMap<String, u8>,
-    /// Check boxes (`SMVALBTN` rects outside a radio group, by name):
-    /// whether each is ticked.
+    /// Check boxes (`SMVALBTN` rects outside a radio group, by name or as
+    /// `parent/name`): whether each is ticked.
     pub checks: std::collections::BTreeMap<String, bool>,
 }
 
@@ -354,6 +354,15 @@ fn hidden(layout: &Layout, rect: &Node, name: &str, view: &View) -> bool {
     view.hide.contains(&format!("{prefix}{n}"))
 }
 
+/// Whether a check box shows ticked, if the view says: by its parent's
+/// name and its own (`parent/name`), or by its own alone.
+fn check<'a>(view: &'a View, parent: &str, name: &str) -> Option<&'a bool> {
+    let parent = parent.split('@').next().unwrap_or(parent);
+    view.checks
+        .get(&format!("{parent}/{name}"))
+        .or_else(|| view.checks.get(name))
+}
+
 fn place(
     layout: &Layout,
     (rect, path): (&Node, &str),
@@ -427,14 +436,14 @@ fn place(
                 image = image.mirrored();
             }
             out.push(Placed { image, at, size });
-        } else if class == "SMVALBTN" && view.checks.contains_key(&name) {
+        } else if let (true, Some(&on)) = (class == "SMVALBTN", check(view, parent, &name)) {
             // A check box: its picture stacks off, on and their greyed
             // frames.
             let Some(strip) = picture_name(hook).and_then(|n| paint.picture(n)) else {
                 continue;
             };
             let h = strip.height / 4;
-            let frame = u32::from(view.checks.get(&name).copied().unwrap_or(false));
+            let frame = u32::from(on);
             out.push(Placed::at(strip.crop(0, frame * h, strip.width, h), at));
         } else if class == "SPCBKI32" {
             // A spinner's step button: four frames (normal, lit, pressed,

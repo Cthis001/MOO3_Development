@@ -492,7 +492,8 @@ Ported as `GroundRules::plan_limits`, `ground::usable_plan` and
 `GroundWeapons` order (tag 78; `Ground::weapons` until the ground combat
 step). A side that gives none keeps its default orders: low damage, and
 nuclear weapons one time in ten. The order has no intensity, as it would
-do nothing. The client has no window for it yet.
+do nothing. The client's window for it and the plan is in
+[ui-layouts.md](ui-layouts.md), "Ground battle window" (pass 195).
 
 ## The battlefield region (pass 37)
 

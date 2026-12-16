@@ -484,6 +484,7 @@ fn ground_rules() {
     assert_eq!(g.plan_matrix.len(), 23);
     assert!(g.plan_matrix.iter().flatten().all(|&v| v == 100));
     assert!(g.plan_params.iter().flatten().all(|&v| v == 0));
+    assert!(g.plan_tags.len() == 46 && g.plan_tags.iter().all(String::is_empty));
     assert_eq!(g.plan_limits.len(), 46);
     assert!(g.plan_limits.iter().all(|l| *l == Default::default()));
     assert_eq!(g.advance, vec![(0, 0)]);

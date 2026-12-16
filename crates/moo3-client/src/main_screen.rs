@@ -639,6 +639,10 @@ pub fn system_content(
             }
             if let Some(word) = attack_shown(star, p.orbit, queued) {
                 owner = word.into();
+            } else if viewer.is_some_and(|v| {
+                crate::ground_window::battle(state, star, p.orbit, v, queued).is_some()
+            }) {
+                owner = "Battle".into();
             }
             let mut name = roman(i as u32 + 1);
             if viewer.is_some_and(|v| p.owner == Some(v) && migration_target(p, star, v, queued)) {
@@ -978,7 +982,7 @@ pub enum BuildPick {
 }
 
 /// Ground unit types by `moo3_sim::ground::unit`, as the list names them.
-const UNIT_NAMES: [&str; moo3_sim::ground::unit::COUNT] = [
+pub(crate) const UNIT_NAMES: [&str; moo3_sim::ground::unit::COUNT] = [
     "Infantry",
     "Space Marines",
     "Mobile Infantry",
