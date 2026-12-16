@@ -17,3 +17,10 @@ ColumnHeadingsStart	Infantry	Marine	MobileInf	Armor	Battleoid	Militia	Psyops	Com
 RowHeadingsStart
 preference	10	20	25	40	50	0	1	2	3	4	5
 TableEnd
+
+TableStart	AdvantageNeeded
+ColumnHeadingsStart	NoPlanets	Planets
+RowHeadingsStart
+QuietFront	1.25	0.75
+DefensiveFront	1.5
+TableEnd

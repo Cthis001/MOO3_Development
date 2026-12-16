@@ -491,3 +491,18 @@ fn ground_rules() {
     assert_eq!(g.strength_ratio, vec![(0, 0)]);
     assert!(g.race_modifiers.iter().all(|t| t.is_empty()));
 }
+
+#[test]
+fn advantage_needed_fills_missing_cells_as_the_original() {
+    use moo3_core::Fixed;
+    let g = fixture_rules().game_rules().unwrap();
+    let need = g.military_build.advantage_needed;
+    let d = |s: &str| Fixed::parse_decimal(s).unwrap();
+    // By border policy: the fixture gives the quiet front both columns
+    // and the defensive front only the first.
+    assert_eq!([need[0][0], need[1][0]], [d("1.25"), d("0.75")]);
+    assert_eq!([need[0][1], need[1][1]], [d("1.5"), d("0.9")]);
+    for policy in 2..5 {
+        assert_eq!([need[0][policy], need[1][policy]], [d("1.5"), d("0.9")]);
+    }
+}

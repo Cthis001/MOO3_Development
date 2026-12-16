@@ -37,7 +37,7 @@ use moo3_core::{EmpireId, Fixed, GameRng, StarId};
 use moo3_data::ships;
 
 use crate::battle_map::{
-    best_range, defender, longest_range, place, start_distance, Map, Piece, Point, FLEE,
+    best_range, longest_range, place, start_distance, Map, Piece, Point, FLEE,
 };
 use crate::battle_orders::{BattleOrders, Lead, Order, Party, Task};
 use crate::combat::{
@@ -727,10 +727,34 @@ impl Watch {
     }
 }
 
+/// [`lay_out_with`] as it was before the missions (pass 209): the sides
+/// with planets defend, and one of two without any.
+#[cfg(test)]
+fn lay_out(ships: &[CombatShip], speeds: &[Fixed], places: &[Point], mut rng: GameRng) -> Ground {
+    let held = |side: u8| {
+        ships
+            .iter()
+            .skip(speeds.len())
+            .take(places.len())
+            .any(|s| s.side == side)
+    };
+    let mut defending = [held(0), held(1)];
+    if defending == [false; 2] {
+        defending[crate::battle_map::defender(&mut rng)] = true;
+    }
+    lay_out_with(ships, speeds, places, defending, rng)
+}
+
 /// Put the sides of a battle in their starting places. `ships` are the
 /// ships with their `speeds`, in order, and then the planets with their
-/// `places`.
-fn lay_out(ships: &[CombatShip], speeds: &[Fixed], places: &[Point], mut rng: GameRng) -> Ground {
+/// `places`; `defending` the sides marked as holding the planets.
+fn lay_out_with(
+    ships: &[CombatShip],
+    speeds: &[Fixed],
+    places: &[Point],
+    defending: [bool; 2],
+    mut rng: GameRng,
+) -> Ground {
     // The ships' pieces: task forces, and ships in none.
     let mut first: Vec<usize> = Vec::new();
     let mut of = Vec::with_capacity(ships.len());
@@ -763,10 +787,6 @@ fn lay_out(ships: &[CombatShip], speeds: &[Fixed], places: &[Point], mut rng: Ga
             .collect()
     };
     let held = [held(0), held(1)];
-    let mut defending = [!held[0].is_empty(), !held[1].is_empty()];
-    if defending == [false; 2] {
-        defending[defender(&mut rng)] = true;
-    }
     let spots = place(
         [mine(0), mine(1)],
         [&held[0], &held[1]],
@@ -1235,6 +1255,169 @@ pub struct Conflict {
     pub allies: [Vec<EmpireId>; 2],
 }
 
+/// What a battle's missions do with it (pass 209).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Outcome {
+    Fight,
+    /// The missions call it off.
+    NoFight,
+    /// This side wins without a fight.
+    Won(usize),
+}
+
+/// A battle's missions, the planet it is fought at and what comes of it.
+struct Plan {
+    missions: [u8; 2],
+    at: Option<usize>,
+    outcome: Outcome,
+}
+
+/// The defence bases that keep a planet from being taken without a
+/// fight: `PlnShd01`, `MisBase1`, `BeamBase` and `SpaceBas`.
+const BASES: [&str; 4] = ["PlnShd01", "MisBase1", "BeamBase", "SpaceBas"];
+
+/// Each side's mission and what they make of the battle (pass 209, see
+/// [`crate::battle_missions`]). Every side gets the computer's choice
+/// (`0x634c50`, a person's too until the combat scheduler lets them
+/// change it), drawn from one generator for the star and the empires. In
+/// a battle with a person in it the missions are paired: the fight may
+/// be called off, or, at a planet with no defence base whose side has no
+/// ships here, won by the other side at once. Then the battle is set up
+/// from them (`0x46b480`).
+fn plan(
+    state: &crate::GameState,
+    star: StarId,
+    owners: &[Vec<EmpireId>; 2],
+    sides: &[Vec<usize>; 2],
+    planets: &[Vec<(EmpireId, usize)>; 2],
+) -> Plan {
+    use crate::battle_missions as bm;
+    let task_forces = |i: usize| {
+        let mut out: Vec<usize> = Vec::new();
+        for &s in &sides[i] {
+            if let Some(t) = state.fleets.ships[s].task_force {
+                if !out.contains(&(t.0 as usize)) {
+                    out.push(t.0 as usize);
+                }
+            }
+        }
+        out
+    };
+    let side = |i: usize| bm::Side {
+        empires: owners[i].clone(),
+        task_forces: task_forces(i),
+        planets: planets[i].iter().map(|&(_, p)| p).collect(),
+    };
+    let views = [side(0), side(1)];
+    let open = bm::open(
+        [!planets[0].is_empty(), !planets[1].is_empty()],
+        [!sides[0].is_empty(), !sides[1].is_empty()],
+    );
+    // Seeded with the star and the sum of the empires' ids (bytes).
+    let sum = owners
+        .iter()
+        .flatten()
+        .fold(0u8, |a, e| a.wrapping_add(e.0 as u8));
+    let key = (3 << 32) | (u64::from(star.0) << 8) | u64::from(sum);
+    let mut missions = [bm::NONE; 2];
+    let mut targets = [None; 2];
+    for i in 0..2 {
+        let mut rng = state.rng(crate::state::streams::COMBAT, key);
+        let (code, planet) =
+            bm::choose(state, star, (&views[i], &views[1 - i]), &open[i], &mut rng);
+        let (m, t) = bm::settle(code, planet, &open[i]);
+        missions[i] = m;
+        targets[i] = t;
+    }
+    // The coins are seeded with the star.
+    let coin = || {
+        state
+            .rng(crate::state::streams::COMBAT, (4 << 32) | u64::from(star.0))
+            .range_i64(0, 100)
+    };
+    let person = owners.iter().flatten().any(|&o| {
+        state
+            .empire(o)
+            .is_some_and(|e| e.controller == crate::Controller::Human)
+    });
+    if person {
+        let mut order: Vec<(usize, usize)> = (0..2)
+            .flat_map(|i| planets[i].iter().map(move |&(_, p)| (p, i)))
+            .collect();
+        order.sort_unstable();
+        let (pairing, at) = bm::pair(&mut missions, &mut targets, &order, coin);
+        if pairing == bm::Pairing::NoFight {
+            return Plan {
+                missions,
+                at: None,
+                outcome: Outcome::NoFight,
+            };
+        }
+        if let Some(p) = at {
+            let held_by = (0..2).find(|&i| planets[i].iter().any(|&(_, q)| q == p));
+            let bases = state
+                .galaxy
+                .systems
+                .get(star.0 as usize)
+                .and_then(|s| s.as_ref())
+                .and_then(|s| s.planets.get(p))
+                .is_some_and(|planet| {
+                    BASES
+                        .iter()
+                        .any(|b| planet.buildings.contains(&crate::modifiers::Tag::new(b)))
+                });
+            if let Some(h) = held_by {
+                if !bases && sides[h].is_empty() {
+                    return Plan {
+                        missions,
+                        at: Some(p),
+                        outcome: Outcome::Won(1 - h),
+                    };
+                }
+            }
+        }
+    }
+    let at = bm::setup(&mut missions, targets, coin);
+    Plan {
+        missions,
+        at,
+        outcome: Outcome::Fight,
+    }
+}
+
+/// The record of a battle one side won without a fight: what each side
+/// had, nothing lost.
+fn won_outright(
+    c: &Conflict,
+    sides: &[Vec<usize>; 2],
+    planets: &[Vec<(EmpireId, usize)>; 2],
+    side: usize,
+) -> BattleRecord {
+    let (a, b) = c.empires;
+    BattleRecord {
+        star: c.star,
+        empires: [a, b],
+        ships: [sides[0].len() as u32, sides[1].len() as u32],
+        planets: [planets[0].len() as u32, planets[1].len() as u32],
+        hull: [0; 2],
+        lost: [0; 2],
+        retreated: [0; 2],
+        winner: Some([a, b][side]),
+        allies: [0, 1].map(|i| {
+            c.allies[i]
+                .iter()
+                .map(|&empire| Ally {
+                    empire,
+                    ships: 0,
+                    planets: planets[i].iter().filter(|p| p.0 == empire).count() as u32,
+                    lost: 0,
+                })
+                .collect()
+        }),
+        film: None,
+    }
+}
+
 /// Who at a star joins each side of a battle between `a` and `b`
 /// (`0x4d0a50`). An ally of `a` (a defensive or full alliance, `0x5be220`)
 /// that is hostile to `b` joins `a`, and one that is not looks on. Of the
@@ -1472,7 +1655,7 @@ pub fn fight_battles(state: &mut crate::GameState, conflicts: &[Conflict]) -> Ve
             std::iter::once(b).chain(with_b.iter().copied()).collect(),
         ];
         let sides = [0, 1].map(|i| ships_at(state, c.star, &owners[i]));
-        let planets: [Vec<(EmpireId, usize)>; 2] = [0, 1].map(|i| {
+        let mut planets: [Vec<(EmpireId, usize)>; 2] = [0, 1].map(|i| {
             owners[i]
                 .iter()
                 .flat_map(|&o| {
@@ -1482,6 +1665,23 @@ pub fn fight_battles(state: &mut crate::GameState, conflicts: &[Conflict]) -> Ve
                 })
                 .collect()
         });
+        let plan = plan(state, c.star, &owners, &sides, &planets);
+        let defending = [0, 1].map(|i| {
+            plan.missions[i] == crate::battle_missions::DEFEND
+                || (plan.at.is_some() && !planets[i].is_empty())
+        });
+        match plan.outcome {
+            Outcome::NoFight => continue,
+            Outcome::Won(side) => {
+                records.push(won_outright(c, &sides, &planets, side));
+                continue;
+            }
+            Outcome::Fight => {}
+        }
+        // Planets fight only in a battle at a planet.
+        if plan.at.is_none() {
+            planets = [Vec::new(), Vec::new()];
+        }
         if sides.iter().all(Vec::is_empty)
             || (0..2).any(|i| sides[i].is_empty() && planets[i].is_empty())
         {
@@ -1586,7 +1786,7 @@ pub fn fight_battles(state: &mut crate::GameState, conflicts: &[Conflict]) -> Ve
                     .map_or(Fixed::ZERO, |d| d.combat.speed)
             })
             .collect();
-        let ground = lay_out(&ships, &speeds, &planets_of, map_rng);
+        let ground = lay_out_with(&ships, &speeds, &planets_of, defending, map_rng);
         let hulls: Vec<Fixed> = ships.iter().map(|s| s.defenses.hull).collect();
         let mut record = BattleRecord {
             star: c.star,
@@ -2455,6 +2655,108 @@ mod tests {
             r.side(e(victim)).unwrap().losses.troops
         };
         assert_eq!((troops(1, 2), troops(3, 2), troops(2, 1)), (1, 1, 0));
+    }
+
+    /// Two empires at war with one armed ship each at a star with no
+    /// planets: `person` plays empire 1, `policy` is both border policies
+    /// and `hulls` their hull points.
+    fn meeting(person: bool, policy: u8, hulls: [i64; 2]) -> Vec<BattleRecord> {
+        use crate::diplomacy::{Relation, Stance};
+        use crate::fleet::{CombatProfile, Design, HullKind, Ship};
+        let e = EmpireId;
+        let long_gun = Weapon {
+            accuracy_start: f(10_000),
+            accuracy_end: f(20_000),
+            damage_start: f(10_000),
+            damage_end: f(20_000),
+            ..gun()
+        };
+        let mut s = crate::GameState::new(1, &Default::default());
+        s.fleets = Default::default();
+        // Empires are found by their place in the list.
+        let ai = crate::empire::Controller::Ai;
+        s.empires
+            .push(crate::empire::Empire::new(e(0), String::new(), ai, 0, None));
+        for (id, hull) in [(1u32, hulls[0]), (2, hulls[1])] {
+            let who = if person && id == 1 {
+                crate::empire::Controller::Human
+            } else {
+                crate::empire::Controller::Ai
+            };
+            let mut empire = crate::empire::Empire::new(e(id), String::new(), who, 0, None);
+            empire.designs = vec![Design {
+                name: String::new(),
+                kind: HullKind::System,
+                mission: 0,
+                warp_speed: Fixed::ZERO,
+                colony_pods: 0,
+                outpost_pods: 0,
+                troop_capacity: 0,
+                hull_size: 0,
+                bombard: Fixed::ZERO,
+                cost: Fixed::ZERO,
+                deleted: false,
+                obsolete: false,
+                combat: CombatProfile {
+                    speed: f(1500),
+                    mounts: vec![long_gun],
+                    defenses: ship(0, 0, hull).defenses,
+                    ..Default::default()
+                },
+            }];
+            s.empires.push(empire);
+            s.fleets.ships.push(Ship {
+                id: moo3_core::ShipId(id - 1),
+                owner: e(id),
+                design: 0,
+                star: StarId(5),
+                task_force: None,
+                gone: false,
+                regroup: 0,
+                settle: None,
+            });
+        }
+        let mut sides: [crate::diplomacy::Side; 2] = Default::default();
+        for side in &mut sides {
+            side.border_policy = policy;
+        }
+        s.diplomacy.relations = vec![Relation {
+            empires: (e(1), e(2)),
+            stance: Stance::War,
+            contact: 1,
+            relation: 0,
+            base: 0,
+            change: 0,
+            war_turns: 0,
+            peace_turns: 0,
+            sides,
+            war_declaration: None,
+            peace: None,
+            treaty: None,
+            pronouncements: Vec::new(),
+            trade: Vec::new(),
+            trade_mult: Fixed::ONE,
+        }];
+        let found = find_battles(&s);
+        assert_eq!(found.len(), 1);
+        fight_battles(&mut s, &found)
+    }
+
+    /// With no planets each side may intercept or hold. On a defensive
+    /// front the computer holds; two sides holding fight only when no
+    /// person is in the battle, since only a person's battle is paired.
+    #[test]
+    fn two_sides_holding_fight_only_without_a_person() {
+        use crate::diplomacy::{DEFENSIVE_FRONT, TOTAL_WAR_FRONT};
+        assert_eq!(meeting(false, DEFENSIVE_FRONT, [100, 100]).len(), 1);
+        assert!(meeting(true, DEFENSIVE_FRONT, [100, 100]).is_empty());
+        // On total war the stronger side intercepts (its strength above
+        // the enemy's times the advantage it needs, 1 with no rules), and
+        // a hold against an intercept is fought away from the planets.
+        assert!(meeting(true, TOTAL_WAR_FRONT, [100, 100]).is_empty());
+        let r = meeting(true, TOTAL_WAR_FRONT, [300, 100]);
+        assert_eq!(r.len(), 1);
+        assert_eq!(r[0].winner, Some(EmpireId(1)));
     }
 
     #[test]

@@ -110,7 +110,7 @@ pub fn border_policy(
 
 /// Ship missions below this are warships (design `+0x48` under 7): their
 /// hulls make an empire's strength.
-const WARSHIP_MISSIONS: u32 = 7;
+pub(crate) const WARSHIP_MISSIONS: u32 = 7;
 /// Task force missions 0 to 3 (long range, short range, indirect fire,
 /// carrier) are the warship task forces the military sends.
 const WARSHIP_TASK_FORCES: u8 = 4;
@@ -138,7 +138,11 @@ pub(crate) fn strength(designs: &[Design], ships: &[Ship], tf: &TaskForce) -> Fi
 
 /// One plus an empire's levels in energy, mathematics and construction,
 /// or 200 for the New Orions and ids past 31 (`0x631f30`).
-fn tech_level(state: &GameState, rules: &crate::research::ResearchRules, id: EmpireId) -> Fixed {
+pub(crate) fn tech_level(
+    state: &GameState,
+    rules: &crate::research::ResearchRules,
+    id: EmpireId,
+) -> Fixed {
     if id.0 == 0 || id.0 >= 32 {
         return Fixed::from_int(200);
     }
