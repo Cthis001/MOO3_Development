@@ -10,6 +10,7 @@
 //! report" in `docs/reverse-engineering/ground-combat.md`.
 
 use crate::ground::{GroundRecord, CONQUERED, REPULSED};
+use moo3_core::rng::GameRng;
 use moo3_data::rules::radio::RadioTables;
 
 /// Events the report can mention (`TextByEvents` rows), for the
@@ -35,7 +36,18 @@ const DEFEND_ROW0: i64 = 25;
 /// of text and its voice; a cell outside its table is
 /// [`moo3_data::rules::radio::ERROR`].
 pub fn report(record: &GroundRecord, attacker: bool, tables: &RadioTables) -> Vec<String> {
-    let mut rng = record.rng.clone();
+    report_with(record, attacker, tables, &mut record.rng.clone())
+}
+
+/// [`report`], drawing from `rng` (the battle's stream as the record
+/// left it), which is left where the report leaves it: where the
+/// original goes on to draw a captured technology ([`capture`]).
+pub fn report_with(
+    record: &GroundRecord,
+    attacker: bool,
+    tables: &RadioTables,
+    rng: &mut GameRng,
+) -> Vec<String> {
     let mut roll = |lo: i64, hi: i64| rng.range_i64(lo, hi);
     let mut out: Vec<String> = Vec::new();
     // The two sides as the listener sees them.
@@ -183,11 +195,34 @@ pub fn report(record: &GroundRecord, attacker: bool, tables: &RadioTables) -> Ve
     out
 }
 
+/// The chance of a capture is the planet's value in thousandths.
+const CAPTURE_ODDS: i64 = 1000;
+
+/// Whether a conquering attacker captures a technology, and which
+/// (`0x595cd0`, called by `0x599f00` after the report's last line when
+/// the attacker took the planet). `rng` is the battle's stream after the
+/// report; `value` the planet's value (`+0x168`, from slot `0x458`);
+/// `known` the technologies, by application, the defender knows and the
+/// attacker does not (`0x55be80` state 3 with an allowance of 5 for
+/// each, the attacker's taken out).
+///
+/// A roll of `[0, 1000)` above the value captures nothing. Otherwise one
+/// of `known` is drawn from a squared list, each with weight 1 (floor 0.2
+/// of the average, [`crate::ground::weighted_pick`]): an even draw, the
+/// last added first.
+pub fn capture(value: u32, known: &[usize], rng: &mut GameRng) -> Option<usize> {
+    if rng.range_i64(0, CAPTURE_ODDS) > i64::from(value) {
+        return None;
+    }
+    let entries: Vec<(usize, i64)> = known.iter().map(|&i| (i, 1)).collect();
+    let floor = moo3_core::Fixed::from_ratio(1, 5).unwrap_or(moo3_core::Fixed::ZERO);
+    crate::ground::weighted_pick(&entries, floor, rng)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::ground::Tally;
-    use moo3_core::rng::GameRng;
     use moo3_data::rules::radio::{Tags, ERROR};
 
     /// A table whose every cell names its table, row and column.
@@ -234,8 +269,43 @@ mod tests {
             rating: [3, 3],
             battleground: [1, 1],
             species: [0, 3],
+            value: 0,
             rng: GameRng::new(7),
         }
+    }
+
+    #[test]
+    fn a_capture_needs_a_roll_within_the_planets_value() {
+        let known = [4, 9, 12];
+        // A worthless planet gives a capture only on a roll of 0.
+        let mut takes = 0;
+        for seed in 0..200 {
+            let mut rng = GameRng::new(seed);
+            let mut same = GameRng::new(seed);
+            let got = capture(0, &known, &mut rng);
+            let roll = same.range_i64(0, CAPTURE_ODDS);
+            assert_eq!(got.is_some(), roll == 0);
+            takes += usize::from(got.is_some());
+        }
+        assert!(takes < 5);
+        // A planet worth 1000 always gives one, of those on the list.
+        for seed in 0..50 {
+            let got = capture(1000, &known, &mut GameRng::new(seed));
+            assert!(got.is_some_and(|t| known.contains(&t)));
+        }
+        // Nothing to take, nothing taken.
+        assert_eq!(capture(1000, &[], &mut GameRng::new(1)), None);
+    }
+
+    #[test]
+    fn the_capture_draw_is_even() {
+        let known = [4, 9, 12];
+        let mut seen = [0; 3];
+        for seed in 0..600 {
+            let t = capture(999, &known, &mut GameRng::new(seed)).unwrap();
+            seen[known.iter().position(|&k| k == t).unwrap()] += 1;
+        }
+        assert!(seen.iter().all(|&n| n > 150), "{seen:?}");
     }
 
     fn table_of(tag: &str) -> char {

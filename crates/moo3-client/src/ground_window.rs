@@ -924,6 +924,7 @@ mod tests {
             rating: [3, 3],
             battleground: [1, 1],
             species: [0, 1],
+            value: 0,
             rng: moo3_core::rng::GameRng::new(5),
         };
         (record, tables)

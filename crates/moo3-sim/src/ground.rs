@@ -1203,6 +1203,9 @@ pub struct GroundRecord {
     pub battleground: [i64; 2],
     /// Each side's species.
     pub species: [usize; 2],
+    /// The planet's value to its owner before the battle (`+0x168`),
+    /// the chance in thousandths of a technology captured on conquest.
+    pub value: u32,
     /// The battle's stream once the battle is over, for the report's
     /// rolls.
     pub rng: GameRng,
@@ -2198,6 +2201,7 @@ pub fn fight_ground_battles(state: &mut crate::GameState) -> Vec<GroundRecord> {
                     .unwrap_or(0)
             }),
             species: [species(attacker), species(owner)],
+            value,
             rng: rng.clone(),
         });
         // The units' fate: survivors keep their wounds, the rest leave; a

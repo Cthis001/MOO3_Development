@@ -1001,9 +1001,30 @@ order, the report is:
    `[0, 3)` when the listener's result is not 0, or row 1 (stalemate)
    with column `[0, 6)`.
 
-On a conquest `0x599f00` also calls `0x595cd0`, which may hand the
-attacker one of the defender's technologies ("Your ground forces have
-captured...", sitrep `GCTechCaptured`). That is not ported yet.
+On a conquest `0x599f00` also calls `0x595cd0` (pass 208), which may
+hand the attacker one of the defender's technologies, drawing on from
+the battle's stream after the report's last roll:
+
+1. The planet's value is worked out again (planet slot `0x458`,
+   `0x6a79e0`) and read (slot `0x45c`, `+0x168`). A roll of `[0, 1000)`
+   above it captures nothing, so a planet worth 330 gives a third of a
+   chance.
+2. Both empires' known technologies are listed (`0x55be80` state 3 with
+   an allowance of 5), and the attacker's are taken from the
+   defender's. Nothing left, nothing taken.
+3. One is drawn from a squared list (`"0.2"` and `"0"`, `0x420760`),
+   each with weight 1: an even draw.
+4. The attacker's project for it is opened if it has none (`0x55d3c0`
+   state 2) and finished at once (`0x55fdf0`). An Antaran technology
+   (`AntarX01` to `AntarX05`) also makes the attacker one of its
+   artifact's holders (`0x464ba0`).
+5. The local player, when it is the attacker, is told `GCTechCaptured`
+   ("Your ground forces have captured a technology: %Value1%!") with
+   the technology.
+
+As `0x599f00` runs only in the ground battle screen, a capture can only
+happen in a battle a person fought; battles between computer empires
+never give one.
 
 Each line's words are its tag's string, or the tag itself; the voice
 is found by name, and one that is missing plays `dummy.aiff`. The
@@ -1032,6 +1053,17 @@ Port choices:
 * The window stays open once the report is over, where the original
   goes on to the next battle.
 * The voices play at the interface sounds' volume.
+* The capture is drawn in the turn (`moo3_sim::radio::capture`, from
+  `GameState::capture_technologies` after the ground battles), for any
+  battle with a person on either side, after the rolls of the report
+  that person hears: the attacker's when it is a person, else the
+  defender's. With people on both sides the original's clients would
+  each draw from their own report; the port takes the attacker's.
+* The planet's value is the one taken before the battle (the one a
+  conquest records as a war loss), where the original works it out
+  again after collateral damage.
+* A new project's rolls use the battle's stream, as a stolen
+  technology's use the spy's.
 * Lines with no words take no room in the list, and the port breaks
   long lines itself at about 34 letters, as the list's style does not
   wrap.
