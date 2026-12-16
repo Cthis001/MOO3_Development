@@ -720,6 +720,10 @@ struct Hud {
     fo_diplomacy: bool,
     fo_view: main_screen::DiplomacyView,
     fo_them: Option<EmpireId>,
+    /// The empire whose messages VIEW INCOMING opened: its race's
+    /// diplomatic theme plays until the foreign office closes
+    /// (`0x434eb0`, `0x42fb30`).
+    fo_theme: Option<EmpireId>,
     /// The offer being put together there.
     fo_draft: main_screen::Draft,
     /// The foreign office shows its ORION SENATE tab, with this bill
@@ -1021,6 +1025,7 @@ impl Hud {
             fo_diplomacy: false,
             fo_view: main_screen::DiplomacyView::Empires,
             fo_them: None,
+            fo_theme: None,
             fo_draft: Default::default(),
             fo_senate: false,
             fo_bill: None,
@@ -1866,6 +1871,14 @@ impl Hud {
         Some((layout, at, content))
     }
 
+    /// Whether the foreign office is the screen open.
+    fn foreign_office_open(&self) -> bool {
+        self.open
+            .as_ref()
+            .and_then(|o| self.all.get(&o.to_ascii_lowercase()))
+            .is_some_and(|s| s.name == main_screen::FOREIGN_OFFICE)
+    }
+
     /// The foreign office's ORION SENATE panel, where it goes, and what
     /// it shows, while that tab is chosen.
     fn senate_panel(
@@ -2289,6 +2302,13 @@ impl Hud {
                     Some(main_screen::VIEW_INCOMING) if self.fo_them.is_some() => {
                         self.fo_view = main_screen::DiplomacyView::Incoming;
                         self.fo_draft = Default::default();
+                        // With messages from them, their theme plays.
+                        let me = main_screen::shown_empire(state, player);
+                        if let (Some(me), Some(them)) = (me, self.fo_them) {
+                            if main_screen::has_incoming(state, me, them) {
+                                self.fo_theme = Some(them);
+                            }
+                        }
                         return (true, None);
                     }
                     _ => {}
@@ -4545,9 +4565,14 @@ impl App {
 
     /// The music on the map: the player's race's theme for how the
     /// turn's battles went while their results show (the combat
-    /// scheduler, `0x488530`), then the map music (`0x4ada50` with 5,
-    /// as the game opens and when the results close).
-    fn game_music(&self) {
+    /// scheduler, `0x488530`), an empire's diplomatic theme while its
+    /// messages are open (`0x434eb0`), then the map music (`0x4ada50`
+    /// with 5, as the game opens and when the results or the foreign
+    /// office close).
+    fn game_music(&mut self) {
+        if !self.hud.foreign_office_open() {
+            self.hud.fo_theme = None;
+        }
         use moo3_data::music::Mood;
         let Some(a) = &self.audio else {
             return;
@@ -4575,6 +4600,18 @@ impl App {
             Some(_) => Mood::Conflict,
             None => main_screen::battle_mood(&self.hud.combat, me).unwrap_or(Mood::Navigation),
         };
+        // The other empire's own race, for its messages.
+        let theirs = self
+            .hud
+            .fo_theme
+            .filter(|_| self.hud.battle.is_none())
+            .and_then(|t| Some((t, state.empire(t)?)))
+            .and_then(|(t, e)| state.races.as_ref()?.race_for(t, e.race))
+            .map(|i| (i.race.species, i.race.race));
+        if let Some((species, race)) = theirs {
+            a.mood(Mood::Diplomatic, species, race);
+            return;
+        }
         a.mood(mood, species, race);
     }
 

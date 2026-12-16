@@ -1836,6 +1836,12 @@ pub fn diplomacy_empires(state: &GameState, viewer: EmpireId) -> Vec<EmpireId> {
         .collect()
 }
 
+/// Whether `them` has messages in `viewer`'s in-box (`0x434eb0` plays
+/// their theme only then).
+pub fn has_incoming(state: &GameState, viewer: EmpireId, them: EmpireId) -> bool {
+    !read_from(state, viewer, them).is_empty()
+}
+
 /// The messages `viewer` read this turn that wait for its answer: those
 /// from `them`, and its own proposals `them` answered with a counter-offer,
 /// by their place in the read list (the index `ReplyMessage` takes).
@@ -4512,9 +4518,12 @@ mod tests {
         assert!(r.rejected.is_empty(), "{:?}", r.rejected);
 
         // A counter-offer starts in the in-box and only asks.
+        assert!(!has_incoming(&state, me, them));
         let pair = state.diplomacy.relation_mut(me, them).unwrap();
         let pact = d::Message::new(d::NON_AGGRESSION_PACT, them, me, 3, false);
         pair.side_mut(me).unwrap().read = vec![pact];
+        // Now their theme would play.
+        assert!(has_incoming(&state, me, them));
         let names = Names::default();
         let view = DiplomacyView::Incoming;
         let none = Draft::default();

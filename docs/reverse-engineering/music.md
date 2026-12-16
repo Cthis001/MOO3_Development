@@ -59,7 +59,15 @@ Evon, Psilon) win their battles in silence (`docs/original-bugs.md`).
 | `tGameStateSpaceCombat_v4` (`0x4d9d30`) | 1 | a space battle is fought on screen |
 | `0x434eb0` (diplomacy, `DiploRct`) | 4 | talking to an empire, in **its** race's theme |
 
+`0x434eb0` is the in-box's VIEW INCOMING button (`ViewIncB`, set up by
+`0x4355a0`). For the picked empire (`0x8f5508`), when it has messages
+waiting, it plays mood 4 keyed by **that empire's** species and race,
+then opens the first unanswered one. Nothing else plays mood 4. The
+theme goes on until the diplomacy screen closes (`0x42fb30`, mood 5).
+
 The port plays the results' mood while its battle results (the
 `combatResults` entries) show, Conflict while a battle is watched (pass
-206), and the map music otherwise. It has no diplomacy conversation
-screen, so the diplomatic themes don't play yet.
+206), and the map music otherwise. VIEW INCOMING on the foreign office's
+DIPLOMACY tab plays the picked empire's diplomatic theme when it has
+messages there (`main_screen::has_incoming`), until the foreign office
+closes (pass 216). A battle watched meanwhile still plays Conflict.
