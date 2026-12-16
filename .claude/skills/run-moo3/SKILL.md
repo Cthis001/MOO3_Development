@@ -103,11 +103,6 @@ nothing about fidelity; `driver.sh saves-tests` on cthis's PC does.
 - The probe plays the turn with no orders (`advance(&[])`); a person's
   empire in the save sent orders, so computer empires are the fair
   comparison.
-- Rust 1.97's clippy (the container's `stable`, 2026-12-15) fails main on
-  four `needless_range_loop` errors in `designer.rs` and `spending_ai.rs`
-  that older clippy let through, so `driver.sh check` stops at clippy
-  here. Fix them in their own PR, or run `cargo test --workspace -q`
-  directly until then.
 - Timing on cthis's PC is noisy; compare old and new executables
   alternately.
 
@@ -116,6 +111,5 @@ nothing about fidelity; `driver.sh saves-tests` on cthis's PC does.
 | Symptom | Fix |
 |---|---|
 | `error: no graphics adapter` from the client | `apt-get install -y mesa-vulkan-drivers libvulkan1` |
-| clippy: "the loop variable `i` is used to index `values`" | newer clippy on unchanged main, see Gotchas |
 | `compare: set MOO3_INSTALL_DIR ...` | only cthis's PC has the install and saves; run it there |
 | compare prints `skipped: no two saves of one game a turn apart` | the autosaves were overwritten by a new game; keep a copy of `AutoSave_00006`..`10` |
