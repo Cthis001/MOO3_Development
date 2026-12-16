@@ -1796,15 +1796,26 @@ fn rebalance(
 
 /// Answer the proposals read last turn (`0x620a70`, part of the AI's
 /// diplomacy turn `0x6210b0`): each gets the reply roll
-/// ([`reply_roll`](crate::diplomacy::reply_roll)). A counter-offer needs
-/// exchange items, which are not ported, so it becomes no order at all
-/// (and so no answer). Not ported: accepting at once a treaty or trade
-/// agreement of the kind the AI itself proposed, and the chance to turn a
-/// refusal into acceptance (or the reverse) by the two empires' ranks.
+/// ([`reply_roll`](crate::diplomacy::reply_roll)), but for a treaty or a
+/// trade agreement of the kind the empire last sent itself, which it takes.
+/// A refusal of an empire placed more than two below can turn into
+/// acceptance, and an acceptance of one placed above into refusal, the
+/// likelier the later in the game. A counter-offer asks for one thing
+/// besides ([`exchange::counter`](crate::exchange::counter)); with none
+/// that fits there is no order at all, and so no answer. A proposal of the
+/// empire's own that came back with one is answered too
+/// ([`exchange::takes_counter`](crate::exchange::takes_counter)).
+///
+/// The original answers a proposal once more when the sender has answered
+/// its counter-offer, and that answer is the one that counts; kept.
 fn answer_messages(state: &GameState, empire: EmpireId, rng: &mut GameRng, out: &mut Vec<Command>) {
     use crate::diplomacy::{is_pronouncement, reply_roll, status};
     let Some(rules) = state.races.as_ref() else {
         return;
+    };
+    let place = |e: EmpireId| {
+        let rank = state.events.ranks.get(e.0 as usize);
+        rank.map_or(0, |&v| i64::from(v))
     };
     for r in &state.diplomacy.relations {
         let Some(side) = r.side(empire) else {
@@ -1826,13 +1837,49 @@ fn answer_messages(state: &GameState, empire: EmpireId, rng: &mut GameRng, out: 
             }
             // A gift asks for no answer (its slot 11 gives 6).
             let told = is_pronouncement(m.kind) || m.kind == crate::diplomacy::GIFT;
-            if m.from != other || told {
+            if told || (m.from != other && m.counter.is_empty()) {
                 continue;
             }
-            let (answer, emphasis) = reply_roll(&rules.diplomacy, r, m, rng);
-            if answer == status::COUNTER {
-                continue;
-            }
+            let same = side.last_sent == m.kind && (21..=30).contains(&m.kind);
+            let (answer, emphasis) = if m.from == empire {
+                // The New Orions let it lapse.
+                let answer = if empire == crate::empire::NEW_ORIONS {
+                    status::NO_ANSWER
+                } else if crate::exchange::takes_counter(state, &rules.diplomacy, r, m, rng) {
+                    status::ACCEPTED
+                } else {
+                    status::REFUSED
+                };
+                (answer, m.reply_emphasis.min(6))
+            } else if same {
+                (status::ACCEPTED, 2)
+            } else {
+                let (mut answer, mut emphasis) = reply_roll(&rules.diplomacy, r, m, rng);
+                if answer == status::COUNTER {
+                    let parties = state.parties(rules);
+                    let product = parties.iter().find(|p| p.id == other);
+                    let product = product.map_or(0, |p| p.gross_product);
+                    if let Some(item) = crate::exchange::counter(state, empire, other, product, rng)
+                    {
+                        out.push(Command::CounterMessage {
+                            to: other,
+                            index: index as u32,
+                            emphasis,
+                            asks: vec![item.goods],
+                        });
+                    }
+                    continue;
+                }
+                let (mine, theirs) = (place(empire), place(other));
+                let mut changes =
+                    |by: i64| by > 0 && rng.range_i64(1, 5001) < by * i64::from(state.turn);
+                if answer == status::REFUSED && changes(theirs - mine - 2) {
+                    (answer, emphasis) = (status::ACCEPTED, 2);
+                } else if answer == status::ACCEPTED && changes(mine - theirs) {
+                    (answer, emphasis) = (status::REFUSED, 4);
+                }
+                (answer, emphasis)
+            };
             out.push(Command::ReplyMessage {
                 to: other,
                 index: index as u32,

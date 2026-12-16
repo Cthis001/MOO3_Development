@@ -350,7 +350,8 @@ then each side, the lower id's first, goes through its read list
 (`0x5b5000`):
 
 * its own message coming back (with no counter-offer): kept (`0x5b2b90`)
-  when accepted and not lapsing, else dropped;
+  when accepted and not lapsing, else dropped (pass 185 has what happens
+  with one);
 * the other's message: a status above 6 becomes 1 (no answer); slot 4
   runs (`0x5b5fb0`: when accepted, slot 3 applies its `AcceptMods`
   through `0x5b1fa0`, sender first, and a counter-offer's items change
@@ -400,9 +401,10 @@ read: when it proposed the same treaty or trade agreement itself
 reply roll (slot 11; pronouncements answer 6 there and get no order).
 A refusal can turn into acceptance, and an acceptance into refusal, with
 a chance of the two empires' rank difference (`0x6ba1b0`) times a game
-setting, in 5000. A counter-offer needs exchange items (`0x5bcd40`,
-`0x6207e0`) and is sent with order 89; with none to offer nothing is
-sent, so the message counts as unanswered. Answers go out with order 88
+setting, in 5000 (pass 185: the setting is the turn number). A
+counter-offer needs exchange items (`0x5bcd40`, `0x6207e0`) and is sent
+with order 89; with none to offer nothing is sent, so the message counts
+as unanswered. Answers go out with order 88
 (`0x5be400`).
 
 The reply roll (`0x5b78d0`) and the value of a message (slot 5):
@@ -422,11 +424,11 @@ offers.
 `Command::SendMessage` sends `Attaboy`, `Warning`, declarations of war,
 the peace offers and the treaties; `Command::ReplyMessage` answers a
 read message by its index (refuse, no answer, stall, accept; counters
-are not ported). `diplomacy::settle_replies` runs right after the
+since pass 185). `diplomacy::settle_replies` runs right after the
 orders. The AI answers in its orders (`ai::answer_messages`), from the
 state at the start of the turn, which is when the original's AI has
-read them; it does not yet accept a treaty it proposed itself, use the
-rank chance or counter.
+read them; since pass 185 it also accepts a treaty it proposed itself,
+uses the rank chance and counters.
 
 A declaration of war marks the declarer for good (until contact is
 lost), so `OathBreaker` costs it relation every turn: with the shipped
@@ -604,9 +606,9 @@ is not ported.
 
 ## Pass 50: gifts, demands and exchanges (notes)
 
-Passes 182 to 184, at the end of this section, ported technologies,
-planets and promised pronouncements as items and corrected some of these
-notes.
+Passes 182 to 185, at the end of this section, ported technologies,
+planets and promised pronouncements as items and counter-offers, and
+corrected some of these notes.
 
 `Gift` (31, `tGiveGiftMessage`), `Demand` (32, `tDemandGiftMessage`) and
 `Exhange Items` (33, `tQuidProQuoMessage`) carry up to three items from
@@ -635,10 +637,11 @@ So money offered in a trade or gift never moves.
   status 4), the receiver's items go to the sender.
 * An exchange, accepted (slot 4): both lists change hands.
 * A counter-offer come back to the empire that made the first offer
-  (`+0x48` set): slot 7 (`0x5bd5c0`, called from `0x620a70`) refuses
-  (returns 10) when a roll of 1 to 100 plus the message's base value
-  (slot 5) is above the kind's `MaxCounter`, or when what the empire gets
-  is no more than what it gives times (`MinTradeAmt` + 10) / 100, by the
+  (`+0x48` set): slot 7 (`0x5bd5c0`, called from `0x620a70`) accepts
+  (returns 10; corrected in pass 185) when a roll of 1 to 100 plus the
+  message's base value (slot 5) is above the kind's `MaxCounter`, or when
+  what the empire gives
+  is no more than what it gets times (`MinTradeAmt` + 10) / 100, by the
   band of the relation (`0x5bd6b0`, at `+0xaf0` of the rules). It is the
   only place that weighs the items in an answer; a first offer gets the
   reply roll.
@@ -853,12 +856,74 @@ promise's worth never changes.
 **In the port**: `Goods::Promise`, `exchange::promises` and
 `diplomacy::keep_promise`. The tribute roll comes from a stream of the turn
 and the two empires, so the list is the same each time it is asked for. The
-tribute's amount is not carried, as before. The weights a computer empire's
-draw uses are not ported: the shipped rules never reach it.
+tribute's amount is not carried, as before.
+
+### Counter-offers (pass 185)
+
+**Made** (order 89, `0x5be560`). When the reply roll of `0x620a70` says
+counter (the ten points between `MaxStall` and `MaxCounter`), the empire
+wants one thing besides from the empire that made the proposal. The list is
+`0x5bcd40` for what that empire could offer, so every worth and weight is
+that of its own offers. With `x` = its gross product x two rolls of 1 to 4 /
+1000, the thing must be worth to it more than 9 `x` (rounded down) and less
+than 11 `x` (rounded up), which is about 2% to 8% of the product. One is
+drawn by weight (`0x6209b0`). When none fits, nothing is sent at all.
+
+The weights, for a planet as in pass 183, for a technology 5 for each the
+empire knows, and for a promise (`wars`, `punished`: how many empires are at
+war with one, or have sanctions or an embargo on it; "ahead" is at least 1):
+
+| Promise | Weight |
+|---|---|
+| End embargo, ease it, end sanctions, between the two | 5, 12, 20 x places the giver is below the taker x punished (taker) |
+| Pay tribute | (places below the taker + 1 - the bound)² |
+| End their tribute | √(relation - `CRmin`) + 3 x the taker's place |
+| Sanctions, raise to an embargo, embargo on a third empire | 5 - relation with it / 5, / 7, / 10 |
+| End embargo, ease it, end sanctions on a third | 2, 3, 5 x places the giver is below it x punished (third) |
+| Declare war | wars - relation with it / 10; when the taker is at war with it, wars x -relation / 10 |
+| End trade agreements | 7 - relation with it / 10 |
+
+**Attached**: the proposal's status becomes 3, with the answer's emphasis,
+and slot 8 sets `+0x48`. It goes back to its sender like an answer.
+
+**Answered** by the sender, with order 88. The New Orions send no answer. A
+computer empire asks slot 7: `0x5b74d0`, for everything but an exchange,
+gives 0, which refuses. For an exchange (`0x5bd5c0`) it accepts when a roll
+of 1 to 100 plus the message's value is above `MaxCounter`, or when what it
+wanted to give and what is wanted besides come to no more than
+(`MinTradeAmt` + 10) percent of what it gets. What is wanted besides counts
+by its worth to the *other* empire (item slot 6; original-bugs.md, 64), but
+a planet by its worth to its owner, as slot 8 has just valued it again. With
+a counter-offer the value of a gift, a demand or an exchange uses the
+sender's view (`0x5bccc0`).
+
+**Settled** (`0x5b5000`). The sender's own proposal with a counter-offer,
+and still status 3, counts as not answered and is dropped. Accepted, slot 4
+applies the `AcceptMods` and hands over the wanted things, and the goods of
+an exchange or a demand; then, accepted or refused, it goes to the other
+empire, which keeps it if it stands at accepted when its own turn to settle
+comes. A computer empire meanwhile answers it once more, as if it were new,
+and can so refuse what was paid for, accept what was refused, or ask for
+something else (original-bugs.md, 65).
+
+**The rest of `0x620a70`**, ported with it: a treaty or trade agreement (21
+to 30) of the kind the empire itself last sent is accepted, with emphasis 2.
+A refusal of an empire placed more than 2 below becomes acceptance (emphasis
+2) when a roll of 1 to 5000 is under (places - 2) x turn, and an acceptance
+of one placed above becomes refusal (emphasis 4) when it is under places x
+turn.
+
+**In the port**: `Command::CounterMessage` (code 75), `Message::counter`,
+`exchange::{counter, takes_counter}` and `ai::answer_messages`. A person
+sees a proposal that came back with a counter-offer in the in-box and
+accepts or refuses it there; one it has answered is not shown again. In
+three games of 150 turns between computer empires 28 rolls said counter and
+none found anything at that price: technologies cost too little next to
+gross product.
 
 ### Not ported yet
 
-Counter-offers; tribute; `Threat`; the AI's
+Tribute; `Threat`; the AI's
 gifts, demands, exchanges and alliance obligations; the Senate's contact; the local player's notices; the
 empires' war counters.
 

@@ -185,6 +185,12 @@ pub fn technologies(
 /// `sender`, one of the two (`0x5b9630`): all but its capital, and of the
 /// sender's own, none with a region in revolt.
 ///
+/// The weight a computer empire draws one by: the fewer regions and the
+/// higher the value the more, but none above 200 nor where most people
+/// are of the giver's own race, and half where they are of another race of
+/// its species. It is 0 for a planet asked for, which no shipped rule
+/// draws.
+///
 /// To the taker a planet is worth what [`planet_value::worth_to`] gives
 /// (item slots 7 and 8, `0x5b9960` and `0x5b9a60`). To its owner it is
 /// worth 3 times its value more when that is above 200, and all of that
@@ -192,7 +198,12 @@ pub fn technologies(
 /// the original adds those 3 times to the sender's side instead; kept.
 ///
 /// [`planet_value::worth_to`]: crate::planet_value::worth_to
-pub fn planets(state: &GameState, giver: EmpireId, taker: EmpireId, sender: EmpireId) -> Vec<Item> {
+pub fn planets(
+    state: &GameState,
+    giver: EmpireId,
+    taker: EmpireId,
+    sender: EmpireId,
+) -> Vec<(Item, i64)> {
     let (Some(rules), Some(g)) = (state.races.as_ref(), state.empire(giver)) else {
         return Vec::new();
     };
@@ -222,8 +233,19 @@ pub fn planets(state: &GameState, giver: EmpireId, taker: EmpireId, sender: Empi
                     take += more;
                 }
             }
-            if own.is_some() && crate::migration::main_people(regions, own) == own {
+            let most = crate::migration::main_people(regions, own);
+            if own.is_some() && most == own {
                 give *= 2;
+            }
+            let mut weight = 13 - regions.len() as i64;
+            if most == own {
+                weight = 0;
+            } else if most.map(|p| p.species) == own.map(|p| p.species) {
+                weight /= 2;
+            }
+            weight *= (i64::from(value) + 5) / 10;
+            if sender != giver || i64::from(value) > DEAR_PLANET {
+                weight = 0;
             }
             let (give, take) = (whole(give), whole(take));
             let goods = Goods::Planet {
@@ -235,7 +257,7 @@ pub fn planets(state: &GameState, giver: EmpireId, taker: EmpireId, sender: Empi
             } else {
                 [take, give]
             };
-            out.push(Item { goods, worth });
+            out.push((Item { goods, worth }, weight));
         }
     }
     out
@@ -267,12 +289,15 @@ fn suffers(diplomacy: &Diplomacy, e: EmpireId, flag: u32) -> i64 {
 ///
 /// The original looks for the embargo or sanctions to end among the
 /// taker's, not the giver's, so what is promised ends nothing; kept.
+///
+/// The weights a computer empire draws them by are those of the sender's
+/// own promises, and 0 for one asked for, which no shipped rule draws.
 pub fn promises(
     state: &GameState,
     giver: EmpireId,
     taker: EmpireId,
     sender: EmpireId,
-) -> Vec<Item> {
+) -> Vec<(Item, i64)> {
     let dip = &state.diplomacy;
     let (Some(rules), Some(r)) = (state.races.as_ref(), dip.relation(giver, taker)) else {
         return Vec::new();
@@ -295,40 +320,43 @@ pub fn promises(
     let least = rules.diplomacy.promise_relation;
     let mut out = Vec::new();
 
-    let mut end = |kind, least, part| {
+    let drawn = |weight: i64| if asked { 0 } else { weight };
+    let behind = place(giver) - place(taker);
+    // How many empires punish one.
+    let punished = |e| suffers(dip, e, d::EMBARGO) + suffers(dip, e, d::SANCTIONS);
+    let mut end = |kind, least, part, weight: i64| {
         if between >= least {
             let worth = [product(taker) / part, product(giver) / part];
-            out.push(promised(kind, None, asked, worth));
+            let weight = behind.max(1) * weight * punished(taker);
+            out.push((promised(kind, None, asked, worth), drawn(weight)));
         }
     };
     if holds(r, d::IMPOSE_EMBARGO, taker) {
-        end(d::END_EMBARGO, least[1], 100);
-        end(d::EASE_EMBARGO, least[0], 200);
+        end(d::END_EMBARGO, least[1], 100, 5);
+        end(d::EASE_EMBARGO, least[0], 200, 12);
     } else if holds(r, d::IMPOSE_SANCTIONS, taker) {
-        end(d::END_SANCTIONS, least[2], 300);
+        end(d::END_SANCTIONS, least[2], 300, 20);
     }
     // Tribute, from an empire placed well below the other, worth 1% to 3%
     // of its taxes, 18 times to it and 12 times to the other.
-    let behind = place(giver) - place(taker);
     let empires = parties.len() as i64;
-    if r.stance == d::Stance::Neutral && behind > ((empires + 2) / 3).clamp(2, 10) {
+    let far = ((empires + 2) / 3).clamp(2, 10);
+    if r.stance == d::Stance::Neutral && behind > far {
         let taxes = state.empire(giver).map_or(0, |e| e.ledger.taxes);
         let pair = [4, u64::from(giver.0), u64::from(taker.0)];
         let mut rng = state.diplomacy_rng(&pair);
         let pays = taxes * rng.range_i64(2, 7) / 200;
-        out.push(promised(
-            d::PAY_TRIBUTE,
-            None,
-            asked,
-            [18 * pays, 12 * pays],
-        ));
+        let item = promised(d::PAY_TRIBUTE, None, asked, [18 * pays, 12 * pays]);
+        out.push((item, drawn((behind + 1 - far).pow(2))));
     }
     let paid = r.pronouncements.iter();
     let paid = paid.filter(|m| m.kind == d::PAY_TRIBUTE && m.from == taker);
     let paid = 2 * paid.count() as i64;
     if paid > 0 && between >= least[3] {
         let worth = [15 * paid, 15 * between];
-        out.push(promised(d::END_THEIR_TRIBUTE, None, asked, worth));
+        let weight = Fixed::from_int(between - least[3]).sqrt().trunc() + 3 * place(taker);
+        let item = promised(d::END_THEIR_TRIBUTE, None, asked, worth);
+        out.push((item, drawn(weight)));
     }
 
     for third in crate::foreign_ai::known_to_both(dip, giver, taker) {
@@ -346,7 +374,7 @@ pub fn promises(
         let (friend, theirs_is) = (allied(mine), allied(theirs));
         let war = mine.stance == d::Stance::War;
         let punish = |part: i64| [cost + rich / part, rich / part * above(taker)];
-        let mut add = |kind: u8, may: bool, worth: [i64; 2]| {
+        let mut add = |kind: u8, may: bool, worth: [i64; 2], weight: i64| {
             let row = usize::from(kind - d::IMPOSE_SANCTIONS);
             let row = rules.diplomacy.third_party.get(row);
             let now = [mine.relation, theirs.relation, r.relation].map(i64::from);
@@ -355,28 +383,37 @@ pub fn promises(
                 pairs.all(|(b, v)| b[0] <= v && v <= b[1])
             });
             if may && fits {
-                out.push(promised(kind, Some(third), asked, worth));
+                let item = promised(kind, Some(third), asked, worth);
+                out.push((item, drawn(weight)));
             }
         };
         let free = !friend && !theirs_is && !embargo;
-        add(d::IMPOSE_SANCTIONS, free && !sanctions, punish(150));
-        add(d::SANCTIONS_TO_EMBARGO, free && sanctions, punish(80));
-        add(d::IMPOSE_EMBARGO, free && !sanctions, punish(50));
+        // The worse the giver gets on with the third empire, the likelier.
+        let likes = i64::from(mine.relation);
+        let sanction = free && !sanctions;
+        add(d::IMPOSE_SANCTIONS, sanction, punish(150), 5 - likes / 5);
+        let raise = free && sanctions;
+        add(d::SANCTIONS_TO_EMBARGO, raise, punish(80), 5 - likes / 7);
+        add(d::IMPOSE_EMBARGO, sanction, punish(50), 5 - likes / 10);
         let ease = theirs_is && !war;
+        let pity = (place(giver) - place(third)).max(1) * punished(third);
         add(
             d::END_EMBARGO,
             ease && embargo,
             [rich / 85, rich * 35 / 1000],
+            2 * pity,
         );
         add(
             d::EASE_EMBARGO,
             ease && embargo,
             [rich / 100, rich * 3 / 100],
+            3 * pity,
         );
         add(
             d::END_SANCTIONS,
             ease && sanctions,
             [rich / 150, rich * 2 / 100],
+            5 * pity,
         );
         // A war costs the giver what the relation is, and is worth more to
         // the taker the more wars the giver has and the stronger the third
@@ -385,10 +422,16 @@ pub fn promises(
         let may = !war && !theirs_is && mine.stance != peace && theirs.stance != peace;
         let wars = dip.relations.iter();
         let wars = wars.filter(|r| r.stance == d::Stance::War && r.side(giver).is_some());
+        let wars = wars.count() as i64;
         let share = Fixed::from_int(rich).div_int(100);
         let share = share.div_int(((place(third) + 1) / 2).max(1));
-        let worth = (share * Fixed::from_int(wars.count() as i64)).trunc();
-        add(d::DECLARE_WAR, may, [between, worth]);
+        let worth = (share * Fixed::from_int(wars)).trunc();
+        let weight = if theirs.stance == d::Stance::War {
+            wars * (-likes / 10)
+        } else {
+            wars - likes / 10
+        };
+        add(d::DECLARE_WAR, may, [between, worth], weight);
         let turn = i64::from(state.turn);
         add(
             d::END_TRADE_AGREEMENTS,
@@ -397,17 +440,23 @@ pub fn promises(
                 (empires + 1 - place(third)) * (turn + 150),
                 rich / 100 * above(giver),
             ],
+            7 - likes / 10,
         );
     }
     out
 }
 
 /// Everything `giver` could hand to `taker` in a message from `sender`,
-/// planets first (`0x5bcd40`).
-fn all_goods(state: &GameState, giver: EmpireId, taker: EmpireId, sender: EmpireId) -> Vec<Item> {
+/// planets first, with the weights a computer empire draws by
+/// (`0x5bcd40`).
+pub fn all_goods(
+    state: &GameState,
+    giver: EmpireId,
+    taker: EmpireId,
+    sender: EmpireId,
+) -> Vec<(Item, i64)> {
     let mut out = planets(state, giver, taker, sender);
-    let techs = technologies(state, giver, taker, sender, None);
-    out.extend(techs.into_iter().map(|e| e.0));
+    out.extend(technologies(state, giver, taker, sender, None));
     out.extend(promises(state, giver, taker, sender));
     out
 }
@@ -512,6 +561,131 @@ fn balance(
     (sum(&gives, 0) >= least && counted > 0).then_some([gives, asks])
 }
 
+/// What a computer empire wants besides, to take what `other` proposed
+/// (`0x620a70`): one thing worth to the other, as its own to give, 2% to
+/// 8% of the other's gross product, give or take a tenth.
+pub fn counter(
+    state: &GameState,
+    me: EmpireId,
+    other: EmpireId,
+    gross_product: i64,
+    rng: &mut GameRng,
+) -> Option<Item> {
+    let mut list = all_goods(state, other, me, other);
+    let dice = rng.range_i64(1, 5) + rng.range_i64(1, 5);
+    let (low, high) = price(gross_product, dice);
+    list.retain(|(i, _)| low < i64::from(i.worth[0]) && i64::from(i.worth[0]) < high);
+    take(&mut list, rng)
+}
+
+/// What a counter-offer's item must be worth more and less than.
+fn price(gross_product: i64, dice: i64) -> (i64, i64) {
+    let share = Fixed::from_int(gross_product * dice).div_int(1000);
+    let high = share * Fixed::from_int(11);
+    let up = i64::from(Fixed::from_int(high.trunc()) < high);
+    ((share * Fixed::from_int(9)).trunc(), high.trunc() + up)
+}
+
+/// Whether the computer empire that sent `message` takes the counter-offer
+/// it came back with (slot 7). Only an exchange's can be: on a roll of 1 to
+/// 100 plus the message's value above the kind's `MaxCounter`, or when all
+/// it would give is worth no more to it than `MinTradeAmt` and 10 percent
+/// of what it gets (`0x5bd5c0`). Anything else is refused (`0x5b74d0`).
+///
+/// The wanted items count by what they are worth to the empire that wants
+/// them (`0x5bc780` reads `+8`), but for a planet by its worth to its
+/// owner; kept.
+pub fn takes_counter(
+    state: &GameState,
+    rules: &moo3_data::rules::diplomacy::DiplomacyRules,
+    r: &d::Relation,
+    message: &Message,
+    rng: &mut GameRng,
+) -> bool {
+    if message.kind != d::EXCHANGE {
+        return false;
+    }
+    let roll = rng.range_i64(1, 101) + i64::from(d::message_value(r, message));
+    let row = rules.messages.get(usize::from(message.kind));
+    if row.is_some_and(|k| roll > k.max_counter) {
+        return true;
+    }
+    let wanted: i64 = message
+        .counter
+        .iter()
+        .map(|i| match i.goods {
+            Goods::Planet { star, orbit } => planet_worth(state, message.from, star, orbit),
+            _ => i64::from(i.worth[1]),
+        })
+        .sum();
+    let band = crate::foreign_ai::band(&rules.relation_bar, r.relation);
+    let percent = rules.min_trade.get(band).copied().unwrap_or(0) + 10;
+    wanted + sum(&message.items[0], 0) <= percent * sum(&message.items[1], 0) / 100
+}
+
+/// What a planet is worth to an empire, twice that when it owns it and
+/// most people there are its own (the item's slot 8, `0x5b9a60`).
+fn planet_worth(state: &GameState, e: EmpireId, star: StarId, orbit: u8) -> i64 {
+    let system = state.galaxy.systems.get(star.0 as usize);
+    let mut planets = system
+        .iter()
+        .flat_map(|s| s.iter())
+        .flat_map(|s| &s.planets);
+    let Some(p) = planets.find(|p| p.orbit == orbit) else {
+        return 0;
+    };
+    let worth = crate::planet_value::worth_to(state, star.0 as usize, p, e).round();
+    let own = state.races.as_ref().and_then(|rules| {
+        let info = rules.race_for(e, state.empire(e)?.race)?;
+        Some(crate::migration::people_of(&info))
+    });
+    let most = crate::migration::main_people(&p.body.regions, own);
+    if p.owner == Some(e) && own.is_some() && most == own {
+        worth * 2
+    } else {
+        worth
+    }
+}
+
+/// The items of a counter-offer to `message`: what its sender is to give
+/// besides.
+pub fn counter_items(
+    state: &GameState,
+    (from, to): (EmpireId, EmpireId),
+    goods: &[Goods],
+) -> Result<Vec<Item>, String> {
+    if goods.is_empty() || goods.len() > MAX_ITEMS {
+        return Err(format!(
+            "a counter-offer cannot carry {} items",
+            goods.len()
+        ));
+    }
+    pick(state, from, to, from, goods)
+}
+
+/// The items `goods` names, of all `giver` could hand to `taker`.
+fn pick(
+    state: &GameState,
+    giver: EmpireId,
+    taker: EmpireId,
+    sender: EmpireId,
+    goods: &[Goods],
+) -> Result<Vec<Item>, String> {
+    let mut out: Vec<Item> = Vec::new();
+    if goods.is_empty() {
+        return Ok(out);
+    }
+    let list = all_goods(state, giver, taker, sender);
+    for &g in goods {
+        let item = list.iter().map(|e| e.0).find(|i| i.goods == g);
+        match item.filter(|_| out.iter().all(|o| o.goods != g)) {
+            Some(item) => out.push(item),
+            None => return Err(format!("{g:?} cannot change hands")),
+        }
+    }
+    Ok(out)
+}
+
 /// Make the message an empire's order describes, its items valued (slot
 /// 26).
 pub fn message(
@@ -530,23 +704,11 @@ pub fn message(
     if !fits || gives.len() > MAX_ITEMS || asks.len() > MAX_ITEMS {
         return Err(format!("message kind {kind} cannot carry those items"));
     }
-    let pick = |giver, taker, goods: &[Goods]| {
-        let mut out: Vec<Item> = Vec::new();
-        if goods.is_empty() {
-            return Ok(out);
-        }
-        let list = all_goods(state, giver, taker, from);
-        for &g in goods {
-            let item = list.iter().find(|i| i.goods == g);
-            match item.filter(|_| out.iter().all(|o| o.goods != g)) {
-                Some(&item) => out.push(item),
-                None => return Err(format!("{g:?} cannot change hands")),
-            }
-        }
-        Ok(out)
-    };
     let mut m = Message::new(kind, from, to, emphasis, true);
-    m.items = [pick(from, to, gives)?, pick(to, from, asks)?];
+    m.items = [
+        pick(state, from, to, from, gives)?,
+        pick(state, to, from, from, asks)?,
+    ];
     Ok(m)
 }
 
@@ -609,6 +771,14 @@ mod tests {
             assert_eq!(asks.len(), 1);
             assert_eq!(sum(&gives, 0), 80, "the dear one is put back");
         }
+    }
+
+    #[test]
+    fn a_counter_offer_is_a_few_percent_of_the_product() {
+        // 5% of 10000, less and more a tenth.
+        assert_eq!(price(10_000, 5), (450, 550));
+        // 2% of 130: 2.34 down and 2.86 up.
+        assert_eq!(price(130, 2), (2, 3));
     }
 
     #[test]

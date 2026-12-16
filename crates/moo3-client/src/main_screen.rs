@@ -1547,8 +1547,9 @@ pub fn diplomacy_empires(state: &GameState, viewer: EmpireId) -> Vec<EmpireId> {
         .collect()
 }
 
-/// The messages `viewer` read this turn from `them`, by their place in
-/// the read list (the index `ReplyMessage` takes).
+/// The messages `viewer` read this turn that wait for its answer: those
+/// from `them`, and its own proposals `them` answered with a counter-offer,
+/// by their place in the read list (the index `ReplyMessage` takes).
 fn read_from(
     state: &GameState,
     viewer: EmpireId,
@@ -1562,7 +1563,7 @@ fn read_from(
         .read
         .iter()
         .enumerate()
-        .filter(|(_, m)| m.from == them)
+        .filter(|(_, m)| (m.from == them) == m.counter.is_empty())
         .filter_map(|(n, m)| Some((u32::try_from(n).ok()?, m.clone())))
         .collect()
 }
@@ -1639,7 +1640,15 @@ pub fn diplomacy_content(
                 });
                 // What the message gives the player, and what it asks for.
                 let mut title = kind_name(m.kind);
-                for (word, items) in [("gives", &m.items[0]), ("asks", &m.items[1])] {
+                let [given, asked] = &m.items;
+                let (gives, mut asks) = if m.from == me {
+                    title = format!("Counter-offer: {title}");
+                    (asked, given.clone())
+                } else {
+                    (given, asked.clone())
+                };
+                asks.extend(&m.counter);
+                for (word, items) in [("gives", gives), ("asks", &asks)] {
                     if !items.is_empty() {
                         title += &format!(", {word} {}", listed(items));
                     }
@@ -1718,10 +1727,9 @@ pub fn diplomacy_content(
                     }
                 };
                 let techs = moo3_sim::exchange::technologies(state, giver, taker, me, None);
-                let techs = techs.into_iter().map(|e| e.0);
                 let promises = moo3_sim::exchange::promises(state, giver, taker, me);
-                let known = planets.into_iter().filter(|i| seen(i.goods));
-                for item in known.chain(techs).chain(promises) {
+                let known = planets.into_iter().filter(|e| seen(e.0.goods));
+                for (item, _) in known.chain(techs).chain(promises) {
                     let goods = vec![item.goods];
                     let (gives, asks) = if kind == GIFT {
                         (goods, Vec::new())
@@ -3908,6 +3916,37 @@ mod tests {
         );
         let (accept, refuse) = c.tables[0].clicks[0].clone();
         assert!(matches!(refuse, Command::ReplyMessage { status: 0, .. }));
+        // The player's own proposal waits too once it is countered, and
+        // one of theirs the player countered does not.
+        let mut countered = state.clone();
+        let mut own = d::Message::new(d::NON_AGGRESSION_PACT, me, them, 3, false);
+        own.counter = vec![moo3_sim::exchange::Item {
+            goods: moo3_sim::exchange::Goods::Promise {
+                kind: d::PAY_TRIBUTE,
+                against: None,
+            },
+            worth: [1, 1],
+        }];
+        let mut theirs = own.clone();
+        (theirs.from, theirs.to) = (them, me);
+        let pair = countered.diplomacy.relation_mut(me, them).unwrap();
+        pair.side_mut(me).unwrap().read = vec![theirs, own];
+        let c = diplomacy_content(
+            &countered,
+            &Names::default(),
+            Some(me),
+            DiplomacyView::Incoming,
+            Some(them),
+            &[],
+        )
+        .unwrap();
+        assert_eq!(c.tables[0].rows.len(), 1);
+        assert!(c.tables[0].rows[0][0].starts_with("Counter-offer: "));
+        assert!(c.tables[0].rows[0][0].contains(", asks Promise: "));
+        assert!(matches!(
+            c.tables[0].clicks[0].0,
+            Command::ReplyMessage { index: 1, .. }
+        ));
         let shown = diplomacy_content(
             &state,
             &Names::default(),

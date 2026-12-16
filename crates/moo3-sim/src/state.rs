@@ -3142,6 +3142,7 @@ impl GameState {
                 | Command::DisbandTaskForce { .. }
                 | Command::SettleInSystem { .. }
                 | Command::SendOffer { .. }
+                | Command::CounterMessage { .. }
                 | Command::FormColonyTaskForce { .. },
             ) => Err(Rejection::NotAllowed),
             (
@@ -3517,6 +3518,25 @@ impl GameState {
                 }
                 self.diplomacy
                     .reply(id, *to, *index as usize, *status, *emphasis)
+                    .map_err(Rejection::Invalid)
+            }
+            (
+                Issuer::Empire(id),
+                Command::CounterMessage {
+                    to,
+                    index,
+                    emphasis,
+                    asks,
+                },
+            ) => {
+                if *emphasis > 6 {
+                    return Err(Rejection::Invalid(format!("no emphasis {emphasis}")));
+                }
+                crate::exchange::counter_items(self, (*to, id), asks)
+                    .and_then(|items| {
+                        let index = *index as usize;
+                        self.diplomacy.counter((id, *to), index, *emphasis, items)
+                    })
                     .map_err(Rejection::Invalid)
             }
             (Issuer::Empire(id), Command::SenatePropose { kind, target }) => {

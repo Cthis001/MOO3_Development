@@ -245,6 +245,12 @@ pub fn is_pronouncement(kind: u8) -> bool {
     (1..CEASE_FIRE).contains(&kind)
 }
 
+/// Whether a counter-offer can answer this kind of message: a proposal or
+/// a demand.
+pub fn can_counter(kind: u8) -> bool {
+    !is_pronouncement(kind) && kind != GIFT
+}
+
 /// A message's status (`+0x10`).
 pub mod status {
     pub const REFUSED: u8 = 0;
@@ -288,6 +294,9 @@ pub struct Message {
     /// What the sender gives and what the receiver gives (`+0x4c`,
     /// `+0x58`), in a gift, a demand or an exchange.
     pub items: [Vec<crate::exchange::Item>; 2],
+    /// What the receiver wants from the sender besides, when it answered
+    /// with a counter-offer (`tCounterOffer`, `+0x48`).
+    pub counter: Vec<crate::exchange::Item>,
 }
 
 impl Message {
@@ -309,6 +318,7 @@ impl Message {
             size: 0,
             value: Fixed::ZERO,
             items: Default::default(),
+            counter: Vec::new(),
         }
     }
 
@@ -502,13 +512,34 @@ impl Diplomacy {
         let m = r.sides[i]
             .read
             .get_mut(index)
-            .filter(|m| m.from == other)
+            .filter(|m| m.from == other || !m.counter.is_empty())
             .ok_or_else(|| format!("no message {index} from empire {}", other.0))?;
         if m.kind == GIFT && status != status::NO_ANSWER {
             return Err("a gift takes no answer".into());
         }
         m.status = status;
         m.reply_emphasis = emphasis;
+        Ok(())
+    }
+
+    /// Empire `me` answers message `index` of those it read from `other`
+    /// with a counter-offer (order 89): it wants `counter` besides.
+    pub fn counter(
+        &mut self,
+        (me, other): (EmpireId, EmpireId),
+        index: usize,
+        emphasis: u8,
+        counter: Vec<crate::exchange::Item>,
+    ) -> Result<(), String> {
+        let m = self
+            .relation_mut(me, other)
+            .and_then(|r| r.side_mut(me))
+            .and_then(|s| s.read.get_mut(index))
+            .filter(|m| m.from == other && can_counter(m.kind))
+            .ok_or_else(|| format!("no proposal {index} from empire {}", other.0))?;
+        m.status = status::COUNTER;
+        m.reply_emphasis = emphasis;
+        m.counter = counter;
         Ok(())
     }
 
@@ -599,9 +630,13 @@ impl StableHash for Message {
         }
         h.u32(self.size);
         h.i64(self.value.raw());
-        if self.items.iter().any(|l| !l.is_empty()) {
-            h.u8(0x49);
-            for list in &self.items {
+        let counter = std::slice::from_ref(&self.counter);
+        for (tag, lists) in [(0x49, &self.items[..]), (0x43, counter)] {
+            if lists.iter().all(|l| l.is_empty()) {
+                continue;
+            }
+            h.u8(tag);
+            for list in lists {
                 h.u64(list.len() as u64);
                 for i in list {
                     match i.goods {
@@ -1843,7 +1878,15 @@ pub fn settle_replies(
             let me = if i == 0 { r.empires.0 } else { r.empires.1 };
             let read = std::mem::take(&mut r.sides[i].read);
             for mut m in read {
-                if m.from == me {
+                // Answered for good: by the other empire, or with a
+                // counter-offer, by the one that made the proposal.
+                let own = m.from == me;
+                let countered = !m.counter.is_empty();
+                if own && countered && m.status == status::COUNTER {
+                    m.status = status::NO_ANSWER;
+                }
+                let back = !own && m.status == status::COUNTER;
+                if own != countered && !back {
                     if m.status == status::ACCEPTED && !m.lapses() {
                         keep(r, m, terms);
                     }
@@ -1861,6 +1904,13 @@ pub fn settle_replies(
                             moved.push(crate::exchange::HandOver { from, to, items });
                         }
                     }
+                }
+                if accepted && countered {
+                    moved.push(crate::exchange::HandOver {
+                        from: m.from,
+                        to: m.to,
+                        items: m.counter.clone(),
+                    });
                 }
                 if accepted {
                     if let (Some(a), Some(b)) = (find(m.from), find(m.to)) {
@@ -2049,7 +2099,15 @@ pub fn diplomacy_turn(
 /// exchanges (`0x5bccc0`) go by the relation as trade does, with
 /// `CRExchng`, an exchange 100 lower (`0x5bd490`).
 pub fn message_value(r: &Relation, m: &Message) -> i32 {
-    let Some(s) = r.side(m.to) else {
+    // With a counter-offer, the sender judges a gift, a demand or an
+    // exchange (`0x5bccc0`).
+    let goods = (GIFT..=EXCHANGE).contains(&m.kind);
+    let judge = if goods && !m.counter.is_empty() {
+        m.from
+    } else {
+        m.to
+    };
+    let Some(s) = r.side(judge) else {
         return 0;
     };
     let common = s.base_core.min(60) + s.government;
@@ -2060,7 +2118,7 @@ pub fn message_value(r: &Relation, m: &Message) -> i32 {
         (r.relation + s.casus_belli) / 4 + common + s.reactions[0]
     } else if (25..=30).contains(&k) {
         (r.relation + 1) / 2 + common + s.reactions[2]
-    } else if (GIFT..=EXCHANGE).contains(&k) {
+    } else if goods {
         (r.relation + 1) / 2 + common + s.reactions[3] - if k == EXCHANGE { 100 } else { 0 }
     } else {
         (r.relation + s.casus_belli) / 4 + common
@@ -2598,6 +2656,56 @@ mod tests {
                     _ => assert_eq!(ways, [(a.id, b.id), (b.id, a.id)]),
                 }
             }
+        }
+    }
+
+    #[test]
+    fn a_counter_offer_goes_back_to_the_sender() {
+        let r = rules();
+        let (a, b) = (party(0, 0, 0), party(1, 0, 0));
+        let parties = [a.clone(), b.clone()];
+        let wanted = vec![crate::exchange::Item {
+            goods: crate::exchange::Goods::Tech(3),
+            worth: [5, 5],
+        }];
+        let read = |d: &mut Diplomacy, i: usize| {
+            let (me, from) = if i == 0 { (&a, &b) } else { (&b, &a) };
+            let (mut rng, mut told) = (GameRng::new(2), Vec::new());
+            let rel = &mut d.relations[0];
+            read_messages(rel, i, &r, me, from, &mut rng, &mut told);
+            told.len()
+        };
+        for answer in [status::ACCEPTED, status::REFUSED, status::COUNTER] {
+            let mut d = Diplomacy::default();
+            establish(&mut d, &r, &a, &b, 1);
+            d.send(Message::new(NON_AGGRESSION_PACT, a.id, b.id, 3, false))
+                .unwrap();
+            read(&mut d, 1);
+            let pair = (b.id, a.id);
+            d.counter(pair, 0, 3, wanted.clone()).unwrap();
+            assert!(settle_replies(&mut d, &r, &parties).is_empty());
+            assert_eq!(read(&mut d, 0), 1, "the sender hears of it");
+            // Only the other empire can make one.
+            let own = (a.id, b.id);
+            assert!(d.counter(own, 0, 3, wanted.clone()).is_err());
+            if answer != status::COUNTER {
+                d.reply(a.id, b.id, 0, answer, 3).unwrap();
+            }
+            let moved = settle_replies(&mut d, &r, &parties);
+            let kept = |d: &Diplomacy| d.relations[0].treaty.is_some();
+            match answer {
+                status::ACCEPTED => {
+                    assert_eq!(moved.len(), 1);
+                    assert_eq!((moved[0].from, moved[0].to), (a.id, b.id));
+                    assert_eq!(moved[0].items, wanted);
+                }
+                _ => assert!(moved.is_empty()),
+            }
+            assert!(!kept(&d), "the other empire reads the answer first");
+            let heard = usize::from(answer != status::COUNTER);
+            assert_eq!(read(&mut d, 1), heard);
+            assert!(settle_replies(&mut d, &r, &parties).is_empty());
+            assert_eq!(kept(&d), answer == status::ACCEPTED);
         }
     }
 

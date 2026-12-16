@@ -6602,7 +6602,7 @@ fn a_planet_is_given_away() {
     let goods = Goods::Planet { star, orbit };
     let offers = |s: &moo3_sim::GameState, sender| {
         let list = planets(s, from, to, sender);
-        list.into_iter().find(|i| i.goods == goods)
+        list.into_iter().map(|e| e.0).find(|i| i.goods == goods)
     };
     let gift = |s: &moo3_sim::GameState| CommandBuffer {
         issuer: Issuer::Empire(from),
@@ -6644,6 +6644,60 @@ fn a_planet_is_given_away() {
 }
 
 #[test]
+fn a_treaty_is_had_for_a_planet() {
+    use moo3_sim::diplomacy::{status, NON_AGGRESSION_PACT};
+    use moo3_sim::exchange::Goods;
+    use moo3_sim::{Command, CommandBuffer, Controller, Issuer};
+    let mut s = two_races();
+    let (star, orbit) = home_planet(&s, 1);
+    let (other, me) = (s.empires[0].id, s.empires[1].id);
+    for (i, e) in s.empires.iter_mut().enumerate() {
+        e.controller = Controller::Human;
+        s.senate.seats[i] = moo3_sim::senate::seat::MEMBER;
+    }
+    s.advance(&[]);
+    let mut play = |issuer, command| {
+        // Its only planet is made its capital again every turn.
+        s.empires[1].capital = None;
+        let order = CommandBuffer {
+            issuer: Issuer::Empire(issuer),
+            turn: s.turn,
+            commands: vec![command],
+        };
+        let r = s.advance(&[order]);
+        let system = s.galaxy.systems[star.0 as usize].as_ref().unwrap();
+        let planet = system.planets.iter().find(|p| p.orbit == orbit).unwrap();
+        let treaty = s.diplomacy.relation(me, other).unwrap().treaty.is_some();
+        let refused: Vec<_> = r.rejected.into_iter().map(|r| r.reason).collect();
+        (refused, planet.owner, treaty)
+    };
+    let pact = Command::SendMessage {
+        to: other,
+        kind: NON_AGGRESSION_PACT,
+        emphasis: 3,
+        justified: false,
+    };
+    assert_eq!(play(me, pact), (vec![], Some(me), false));
+    let wants = |orbit| Command::CounterMessage {
+        to: me,
+        index: 0,
+        emphasis: 3,
+        asks: vec![Goods::Planet { star, orbit }],
+    };
+    assert_eq!(play(other, wants(orbit)), (vec![], Some(me), false));
+    let answer = Command::ReplyMessage {
+        to: other,
+        index: 0,
+        status: status::ACCEPTED,
+        emphasis: 3,
+    };
+    // The planet goes at once, and the treaty holds from the next turn.
+    assert_eq!(play(me, answer), (vec![], Some(other), false));
+    let (_, _, treaty) = play(other, wants(orbit + 40));
+    assert!(treaty);
+}
+
+#[test]
 fn a_war_on_a_third_empire_is_promised() {
     use moo3_data::rules::diplomacy::ThirdPartyPromise;
     use moo3_sim::diplomacy::{Message, Stance, DECLARE_WAR, GIFT, IMPOSE_EMBARGO};
@@ -6671,7 +6725,7 @@ fn a_war_on_a_third_empire_is_promised() {
     }
     let kinds = |s: &moo3_sim::GameState| -> Vec<_> {
         let list = promises(s, me, friend, me).into_iter();
-        let kinds = list.filter_map(|i| match i.goods {
+        let kinds = list.filter_map(|(i, _)| match i.goods {
             Goods::Promise { kind, against } => Some((kind, against)),
             _ => None,
         });
@@ -6686,6 +6740,35 @@ fn a_war_on_a_third_empire_is_promised() {
     pair.pronouncements
         .push(Message::new(IMPOSE_EMBARGO, me, enemy, 3, false));
     assert!(!kinds(&held).contains(&(IMPOSE_EMBARGO, Some(enemy))));
+
+    // A computer empire wants such a promise in a counter-offer when it is
+    // worth the right share of the other's gross product.
+    let mut asked = s.clone();
+    asked.diplomacy.relation_mut(me, friend).unwrap().relation = 100;
+    asked
+        .diplomacy
+        .relation_mut(friend, enemy)
+        .unwrap()
+        .relation = -50;
+    let wanted = |product| {
+        let pick = |seed| {
+            let mut rng = moo3_core::rng::GameRng::new(seed);
+            moo3_sim::exchange::counter(&asked, me, friend, product, &mut rng)
+        };
+        (0..40).filter_map(pick).collect::<Vec<_>>()
+    };
+    let items = wanted(2000);
+    assert!(!items.is_empty());
+    for i in &items {
+        // 2% to 8% of 2000, and a tenth.
+        assert!(36 < i.worth[0] && i.worth[0] < 176, "{i:?}");
+    }
+    let goods = Goods::Promise {
+        kind: war.0,
+        against: war.1,
+    };
+    assert!(items.iter().any(|i| i.goods == goods));
+    assert!(wanted(0).is_empty());
 
     let order = |s: &moo3_sim::GameState| CommandBuffer {
         issuer: Issuer::Empire(me),
