@@ -7,17 +7,17 @@
 //! battle with a provisional model, kept small so it can be swapped out:
 //!
 //! * every ship fights at one engagement distance, the same for all;
-//! * every weapon mount fires as soon as it is ready, at a random living
-//!   enemy, starting at time 0;
+//! * every weapon mount fires as soon as it is ready, starting at time 0:
+//!   at enemy missiles in flight before anything else, then at fighters,
+//!   then at a random living enemy (the original's order, `0x54b230`);
 //! * every missile rack launches as soon as it is ready while it has
-//!   ammunition; the missile flies the engagement distance at its
-//!   chassis speed and then fires its warhead once at a random living
-//!   enemy. Point defense does not shoot missiles down yet;
+//!   ammunition. Each missile flies at the original's speed until it is
+//!   near enough and then hits a random ship of the task force it was
+//!   sent at, or another enemy when that is gone;
 //! * every fighter bay launches one fighter at once and another every 90
 //!   seconds (the original's relaunch time). A fighter flies in like a
-//!   missile, then joins the battle with its own hull and weapon, firing
-//!   as a ship does, and can be shot down. How many fighters a launch
-//!   holds is not decoded;
+//!   missile and then fires as a ship does, and can be shot down from the
+//!   start. How many fighters a launch holds is not decoded;
 //! * all mounts ready at the same instant fire, in ship and mount order,
 //!   even those on ships destroyed in that instant, so neither side gets
 //!   a first shot and the result depends only on the ships and seed;
@@ -34,7 +34,8 @@ use moo3_core::{EmpireId, Fixed, GameRng, StarId};
 use moo3_data::ships;
 
 use crate::combat::{
-    damage_rate, fire, next_fire, Bay, Defenses, Rack, Shot, Weapon, WeaponRow, BAY_RELAUNCH,
+    damage_rate, fire, flight_time, next_fire, Bay, Defenses, Rack, Shot, Weapon, WeaponRow,
+    BAY_RELAUNCH, FIGHTER_SPEED, MISSILE_SPEED, PLANET_STRIKE_RANGE, STRIKE_RANGE,
 };
 use crate::fleet::CombatProfile;
 
@@ -72,6 +73,8 @@ pub struct CombatShip {
     pub defenses: Defenses,
     /// A fighter launched in this battle, not one of the fleet's ships.
     pub fighter: bool,
+    /// When a fighter was launched.
+    pub launched_at: i64,
     /// A planet ([`crate::planet_combat`]).
     pub planet: bool,
     /// The task force it fights in, numbered within the battle. `None`
@@ -116,35 +119,29 @@ impl CombatShip {
                 .collect(),
             defenses: p.defenses,
             fighter: false,
+            launched_at: 0,
             planet: false,
             group: None,
             retreated: false,
         }
     }
 
-    /// A fighter from a bay: its hull and its one weapon.
-    fn launched(side: u8, group: Option<u32>, bay: &Bay) -> Self {
+    /// A fighter leaving its bay at `t`, its one weapon ready `flight`
+    /// later.
+    fn launched(side: u8, group: Option<u32>, bay: &Bay, t: i64, flight: i64) -> Self {
         Self {
             side,
             group,
             retreated: false,
             mounts: vec![Mount {
                 weapon: bay.weapon,
-                ready_at: 0,
+                ready_at: t + flight,
             }],
             racks: Vec::new(),
             bays: Vec::new(),
-            defenses: Defenses {
-                shield: None,
-                armor: crate::combat::Armor {
-                    points: Fixed::ZERO,
-                    max: Fixed::ZERO,
-                    threshold: Fixed::ZERO,
-                },
-                hull: bay.hull,
-                destroyed: false,
-            },
+            defenses: bay.fighter,
             fighter: true,
+            launched_at: t,
             planet: false,
         }
     }
@@ -167,8 +164,37 @@ impl CombatShip {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 struct Missile {
     side: u8,
+    /// The task force that launched it, or the ship or planet when it is
+    /// in none. What one launches at an instant flies together.
+    from: (Option<u32>, usize),
+    launched_at: i64,
     arrive_at: i64,
+    /// The distance it goes off at.
+    reach: Fixed,
+    /// One of the enemies it was sent at.
+    aim: usize,
+    /// Its warhead, which hits once.
     warhead: Weapon,
+    defenses: Defenses,
+}
+
+/// How near a missile or fighter must be for a ship to turn its guns on
+/// it (`0x54b230` compares the square with 72,250,001).
+const DEFENSE_RANGE: i64 = 8500;
+
+/// How far something launched at `launched_at` still is, closing in from
+/// `distance` until it is at `reach`.
+fn closing(distance: Fixed, speed: Fixed, launched_at: i64, reach: Fixed, t: i64) -> Fixed {
+    let flown = (speed * Fixed::from_int((t - launched_at).clamp(0, 100_000))).div_int(100);
+    (distance - flown).max(reach.min(distance))
+}
+
+/// What a gun is aimed at.
+enum Target {
+    /// By its place in the ships.
+    Ship(usize),
+    /// By its place among the missiles in flight.
+    Missile(usize),
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -440,12 +466,10 @@ pub fn resolve_with_retreats(
     ai: &mut GameRng,
     rng: &mut GameRng,
 ) -> BattleReport {
-    let shot = Shot::at(cfg.distance);
     let mut watch = Watch::new(&ships, rules);
     let mut ended_at = 0;
     let mut volleys = 0;
     let mut flying: Vec<Missile> = Vec::new();
-    let mut fighters: Vec<(i64, CombatShip)> = Vec::new();
     while sides_left(&ships).len() > 1 {
         // The next instant something happens: a mount or rack on a living
         // ship comes ready, or a missile arrives.
@@ -459,7 +483,6 @@ pub fn resolve_with_retreats(
                     .chain(s.bays.iter().map(|b| b.ready_at))
             })
             .chain(flying.iter().map(|m| m.arrive_at))
-            .chain(fighters.iter().map(|f| f.0))
             .min()
         else {
             break;
@@ -486,7 +509,6 @@ pub fn resolve_with_retreats(
                     s.retreated = true;
                 }
             }
-            fighters.retain(|f| f.1.side != side || f.1.group.is_none());
         }
         if sides_left(&ships).len() < 2 {
             ended_at = t;
@@ -509,8 +531,7 @@ pub fn resolve_with_retreats(
                 let weapon = ships[i].mounts[m].weapon;
                 // A weapon with no delay would fire forever at one instant.
                 ships[i].mounts[m].ready_at = next_fire(t, &weapon).max(t + 1);
-                let side = ships[i].side;
-                volleys += strike(&mut ships, side, &weapon, &shot, t, rng);
+                volleys += shoot(&mut ships, &mut flying, i, &weapon, cfg.distance, t, rng);
             }
             for r in 0..ships[i].racks.len() {
                 let rm = ships[i].racks[r];
@@ -519,11 +540,7 @@ pub fn resolve_with_retreats(
                 }
                 ships[i].racks[r].ammo -= 1;
                 ships[i].racks[r].ready_at = next_fire(t, &rm.rack.warhead).max(t + 1);
-                flying.push(Missile {
-                    side: ships[i].side,
-                    arrive_at: t + rm.rack.flight_time(cfg.distance),
-                    warhead: rm.rack.warhead,
-                });
+                launch(&ships, &mut flying, i, &rm.rack, cfg.distance, t, rng);
             }
         }
         for &i in &living {
@@ -533,26 +550,18 @@ pub fn resolve_with_retreats(
                     continue;
                 }
                 ships[i].bays[b].ready_at = t + BAY_RELAUNCH;
-                let arrive = t + bm.bay.flight_time(cfg.distance);
-                let craft = CombatShip::launched(ships[i].side, ships[i].group, &bm.bay);
-                fighters.push((arrive, craft));
+                let way = (cfg.distance - Fixed::from_int(STRIKE_RANGE)).max(Fixed::ZERO);
+                let flight = flight_time(way, FIGHTER_SPEED);
+                let (side, group) = (ships[i].side, ships[i].group);
+                ships.push(CombatShip::launched(side, group, &bm.bay, t, flight));
             }
         }
-        // Fighters that arrive join the battle and fire at once.
-        let (joining, still): (Vec<_>, Vec<_>) = fighters.into_iter().partition(|f| f.0 == t);
-        fighters = still;
-        for (_, mut f) in joining {
-            let side = f.side;
-            let weapon = f.mounts[0].weapon;
-            f.mounts[0].ready_at = next_fire(t, &weapon).max(t + 1);
-            ships.push(f);
-            volleys += strike(&mut ships, side, &weapon, &shot, t, rng);
-        }
+        flying.retain(|m| !m.defenses.destroyed);
         let (now, later): (Vec<Missile>, Vec<Missile>) =
             flying.into_iter().partition(|m| m.arrive_at == t);
         flying = later;
         for m in now {
-            volleys += strike(&mut ships, m.side, &m.warhead, &shot, t, rng);
+            volleys += explode(&mut ships, &m, cfg.distance, t, rng);
         }
         ended_at = t;
     }
@@ -565,25 +574,188 @@ pub fn resolve_with_retreats(
     }
 }
 
-/// One firing at a random living enemy of `side`; 0 if there is none.
-fn strike(
-    ships: &mut [CombatShip],
+/// One of `list` by chance.
+fn pick(list: &[usize], rng: &mut GameRng) -> Option<usize> {
+    let n = i64::try_from(list.len()).ok().filter(|&n| n > 0)?;
+    list.get(rng.range_i64(0, n) as usize).copied()
+}
+
+/// The enemies a missile or a fighter goes for: ships and planets, and
+/// fighters only when there is nothing else (`0x550ad0`, `0x551a00`).
+fn prey(ships: &[CombatShip], side: u8) -> Vec<usize> {
+    let all = enemies(ships, side);
+    let mut big = all.clone();
+    big.retain(|&i| !ships[i].fighter);
+    if big.is_empty() {
+        all
+    } else {
+        big
+    }
+}
+
+/// What a ship or planet aims at (`0x54b230`): the enemy missiles in
+/// flight that were launched first, then the fighters that were, when
+/// they are within [`DEFENSE_RANGE`]; otherwise any enemy ship or planet.
+/// Within what it picks, each is as likely.
+fn aim(
+    ships: &[CombatShip],
+    flying: &[Missile],
     side: u8,
+    distance: Fixed,
+    t: i64,
+    rng: &mut GameRng,
+) -> Option<Target> {
+    let near = Fixed::from_int(DEFENSE_RANGE);
+    let seen = |m: &Missile| {
+        m.side != side
+            && !m.defenses.destroyed
+            && m.launched_at < t
+            && closing(distance, MISSILE_SPEED, m.launched_at, m.reach, t) <= near
+    };
+    if let Some(first) = flying.iter().find(|m| seen(m)) {
+        let key = (first.side, first.from, first.launched_at);
+        let group: Vec<usize> = (0..flying.len())
+            .filter(|&i| {
+                let m = &flying[i];
+                (m.side, m.from, m.launched_at) == key && !m.defenses.destroyed
+            })
+            .collect();
+        return pick(&group, rng).map(Target::Missile);
+    }
+    let reach = Fixed::from_int(STRIKE_RANGE);
+    let fighters: Vec<usize> = enemies(ships, side)
+        .into_iter()
+        .filter(|&i| {
+            let s = &ships[i];
+            s.fighter
+                && s.launched_at < t
+                && closing(distance, FIGHTER_SPEED, s.launched_at, reach, t) <= near
+        })
+        .collect();
+    if let Some(&first) = fighters.first() {
+        let key = (ships[first].group, ships[first].launched_at);
+        let group: Vec<usize> = fighters
+            .into_iter()
+            .filter(|&i| (ships[i].group, ships[i].launched_at) == key)
+            .collect();
+        return pick(&group, rng).map(Target::Ship);
+    }
+    pick(&prey(ships, side), rng).map(Target::Ship)
+}
+
+/// One firing of a mount of ship `i`; 0 if there is nothing to fire at.
+fn shoot(
+    ships: &mut [CombatShip],
+    flying: &mut [Missile],
+    i: usize,
     weapon: &Weapon,
-    shot: &Shot,
+    distance: Fixed,
     t: i64,
     rng: &mut GameRng,
 ) -> u32 {
-    let targets = enemies(ships, side);
-    if targets.is_empty() {
-        return 0;
-    }
-    let target = targets[rng.range_i64(0, targets.len() as i64) as usize];
-    let volley = fire(weapon, shot, rng);
+    let side = ships[i].side;
+    let reach = Fixed::from_int(STRIKE_RANGE);
+    let target = if ships[i].fighter {
+        pick(&prey(ships, side), rng).map(Target::Ship)
+    } else {
+        aim(ships, flying, side, distance, t, rng)
+    };
+    let (at, target) = match target {
+        None => return 0,
+        Some(Target::Missile(k)) => {
+            let m = &mut flying[k];
+            (
+                closing(distance, MISSILE_SPEED, m.launched_at, m.reach, t),
+                &mut m.defenses,
+            )
+        }
+        Some(Target::Ship(k)) => {
+            let at = if ships[i].fighter {
+                reach.min(distance)
+            } else if ships[k].fighter {
+                closing(distance, FIGHTER_SPEED, ships[k].launched_at, reach, t)
+            } else {
+                distance
+            };
+            (at, &mut ships[k].defenses)
+        }
+    };
+    let volley = fire(weapon, &Shot::at(at), rng);
     for _ in 0..volley.hits {
-        ships[target]
-            .defenses
-            .take(weapon.hit(volley.damage, t), rng);
+        target.take(weapon.hit(volley.damage, t), rng);
+    }
+    1
+}
+
+/// A rack of ship `i` launches: as many missiles as its warhead has
+/// shots, all sent at one enemy's task force.
+fn launch(
+    ships: &[CombatShip],
+    flying: &mut Vec<Missile>,
+    i: usize,
+    rack: &Rack,
+    distance: Fixed,
+    t: i64,
+    rng: &mut GameRng,
+) {
+    let Some(aim) = pick(&prey(ships, ships[i].side), rng) else {
+        return;
+    };
+    let reach = Fixed::from_int(if ships[aim].planet {
+        PLANET_STRIKE_RANGE
+    } else {
+        STRIKE_RANGE
+    });
+    let way = (distance - reach).max(Fixed::ZERO);
+    let missile = Missile {
+        side: ships[i].side,
+        from: match ships[i].group {
+            Some(g) => (Some(g), 0),
+            None => (None, i),
+        },
+        launched_at: t,
+        arrive_at: t + flight_time(way, MISSILE_SPEED),
+        reach,
+        aim,
+        warhead: Weapon {
+            shots: 1,
+            ..rack.warhead
+        },
+        defenses: rack.missile,
+    };
+    flying.extend((0..rack.warhead.shots).map(|_| missile));
+}
+
+/// A missile that got through goes off at a random ship of the task force
+/// it was sent at, or at another enemy when none of that is left.
+fn explode(
+    ships: &mut [CombatShip],
+    m: &Missile,
+    distance: Fixed,
+    t: i64,
+    rng: &mut GameRng,
+) -> u32 {
+    let mut targets = prey(ships, m.side);
+    let sent_at = &ships[m.aim];
+    let own: Vec<usize> = targets
+        .iter()
+        .copied()
+        .filter(|&i| {
+            i == m.aim
+                || (sent_at.group.is_some()
+                    && ships[i].group == sent_at.group
+                    && ships[i].fighter == sent_at.fighter)
+        })
+        .collect();
+    if !own.is_empty() {
+        targets = own;
+    }
+    let Some(k) = pick(&targets, rng) else {
+        return 0;
+    };
+    let volley = fire(&m.warhead, &Shot::at(m.reach.min(distance)), rng);
+    for _ in 0..volley.hits {
+        ships[k].defenses.take(m.warhead.hit(volley.damage, t), rng);
     }
     1
 }
@@ -1181,6 +1353,7 @@ mod tests {
             racks: Vec::new(),
             bays: Vec::new(),
             fighter: false,
+            launched_at: 0,
             planet: false,
             group: None,
             retreated: false,
@@ -1770,6 +1943,26 @@ mod tests {
         assert!(find_battles(&s).iter().all(|c| c.star != star));
     }
 
+    /// A gun that reaches anywhere.
+    fn long_gun() -> Weapon {
+        Weapon {
+            accuracy_start: f(20_000),
+            accuracy_end: f(30_000),
+            damage_start: f(20_000),
+            damage_end: f(30_000),
+            ..gun()
+        }
+    }
+
+    /// So far off that a missile takes two seconds to come within reach
+    /// and a fighter three.
+    fn far() -> BattleConfig {
+        BattleConfig {
+            distance: f(STRIKE_RANGE + 6513),
+            ..cfg()
+        }
+    }
+
     fn launcher(side: u8, ammo: u32, hull: i64) -> CombatShip {
         let mut s = ship(side, 0, hull);
         s.racks.push(RackMount {
@@ -1779,11 +1972,10 @@ mod tests {
                     near_damage: f(25),
                     far_damage: f(25),
                     fire_delay: f(10),
-                    ..gun()
+                    ..long_gun()
                 },
                 ammo,
-                speed: f(100),
-                hull: f(1),
+                missile: Defenses::of_craft(f(1), &[Fixed::ZERO; 5]),
             },
             ammo,
             ready_at: 0,
@@ -1793,15 +1985,15 @@ mod tests {
 
     #[test]
     fn missiles_fly_then_hit() {
-        // 500 away at 100 a second: launched at 0, they land at 500.
+        // Launched at 0, the first lands two seconds later.
         let r = resolve(
             vec![launcher(0, 2, 1000), ship(1, 0, 40)],
-            cfg(),
+            far(),
             &mut GameRng::new(1),
         );
         // The first does 25, the second (launched at 1000) finishes it.
         assert_eq!(r.winner, Some(0));
-        assert_eq!(r.ended_at, 1500);
+        assert_eq!(r.ended_at, 1200);
         assert_eq!(r.volleys, 2);
         assert_eq!(r.ships[0].racks[0].ammo, 0);
     }
@@ -1810,10 +2002,10 @@ mod tests {
     fn a_rack_runs_out() {
         let r = resolve(
             vec![launcher(0, 1, 1000), ship(1, 0, 40)],
-            cfg(),
+            far(),
             &mut GameRng::new(1),
         );
-        assert_eq!((r.winner, r.ended_at, r.volleys), (None, 500, 1));
+        assert_eq!((r.winner, r.ended_at, r.volleys), (None, 200, 1));
         assert_eq!(r.ships[1].defenses.hull, f(15));
     }
 
@@ -1822,17 +2014,16 @@ mod tests {
         let mut carrier = ship(0, 0, 1000);
         carrier.bays.push(BayMount {
             bay: Bay {
-                weapon: gun(),
-                hull: f(15),
-                speed: f(100),
+                weapon: long_gun(),
+                fighter: Defenses::of_craft(f(15), &[Fixed::ZERO; 5]),
             },
             ready_at: 0,
         });
-        // The fighter lands at 500 and fires each second for 10: 35 hull
-        // takes four shots, at 500, 600, 700 and 800.
-        let r = resolve(vec![carrier, ship(1, 0, 35)], cfg(), &mut GameRng::new(1));
+        // The fighter is there after three seconds and fires each second
+        // for 10: 35 hull takes four shots, at 300, 400, 500 and 600.
+        let r = resolve(vec![carrier, ship(1, 0, 35)], far(), &mut GameRng::new(1));
         assert_eq!(r.winner, Some(0));
-        assert_eq!(r.ended_at, 800);
+        assert_eq!(r.ended_at, 600);
         assert_eq!(r.ships.len(), 3);
         assert!(r.ships[2].fighter && r.ships[2].alive());
     }
@@ -1846,8 +2037,7 @@ mod tests {
                     max_accuracy: Fixed::ZERO,
                     ..gun()
                 },
-                hull: f(15),
-                speed: f(100),
+                fighter: Defenses::of_craft(f(15), &[Fixed::ZERO; 5]),
             },
             ready_at: 0,
         });
@@ -1859,9 +2049,67 @@ mod tests {
             },
             &mut GameRng::new(1),
         );
-        // The defender's gun picks between the carrier and the fighter.
+        // The defender's first shot finds only the carrier. The next two,
+        // a second apart, go at the fighter before the carrier, and then
+        // it is the carrier's turn again.
         let lost = r.ships.iter().filter(|s| s.fighter && !s.alive()).count();
-        assert!(lost >= 1, "{:?}", r.ships);
+        assert_eq!(lost, 1, "{:?}", r.ships);
+        assert_eq!(r.ships[0].defenses.hull, f(1000 - 9 * 10));
+    }
+
+    /// A ship turns its guns on missiles in flight before anything else,
+    /// and its shots must get through a missile's own armor and shield.
+    #[test]
+    fn missiles_can_be_shot_down() {
+        let mut defender = ship(1, 0, 40);
+        defender.mounts.push(Mount {
+            weapon: long_gun(),
+            ready_at: 0,
+        });
+        let hulls = |r: &BattleReport| [0, 1].map(|i| r.ships[i].defenses.hull);
+        let cfg = BattleConfig {
+            time_limit: 250,
+            ..far()
+        };
+        // Shots at 0, 100 and 200. The second brings the missile down.
+        let pair = vec![launcher(0, 1, 1000), defender];
+        let r = resolve(pair.clone(), cfg, &mut GameRng::new(1));
+        assert_eq!(hulls(&r), [f(980), f(40)]);
+        assert_eq!(r.volleys, 3);
+        // Two missiles: the second shot and the third, just before it
+        // goes off, bring down one each.
+        let mut two = pair.clone();
+        two[0].racks[0].rack.warhead.shots = 2;
+        let r = resolve(two, cfg, &mut GameRng::new(1));
+        assert_eq!(hulls(&r), [f(990), f(40)]);
+        // Three: one gets through and hits for 25.
+        let mut three = pair.clone();
+        three[0].racks[0].rack.warhead.shots = 3;
+        let r = resolve(three, cfg, &mut GameRng::new(1));
+        assert_eq!(hulls(&r), [f(990), f(15)]);
+        // One behind a shield that stops everything gets through.
+        let mut tough = pair;
+        tough[0].racks[0].rack.missile =
+            Defenses::of_craft(f(1), &[f(0), f(0), Fixed::ONE, f(500), f(0)]);
+        let r = resolve(tough, cfg, &mut GameRng::new(1));
+        assert_eq!(hulls(&r), [f(990), f(15)]);
+    }
+
+    /// Missiles sent at a task force hit only its ships while it has any.
+    #[test]
+    fn missiles_keep_to_the_task_force_they_were_sent_at() {
+        for seed in 0..20 {
+            let grouped = |g: u32| CombatShip {
+                group: Some(g),
+                ..ship(1, 0, 1000)
+            };
+            let mut rack = launcher(0, 1, 1000);
+            rack.racks[0].rack.warhead.shots = 8;
+            let ships = vec![rack, grouped(0), grouped(0), grouped(1), grouped(1)];
+            let r = resolve(ships, far(), &mut GameRng::new(seed));
+            let hit = |i: usize| r.ships[i].defenses.hull < f(1000);
+            assert_ne!(hit(1) || hit(2), hit(3) || hit(4));
+        }
     }
 
     #[test]
