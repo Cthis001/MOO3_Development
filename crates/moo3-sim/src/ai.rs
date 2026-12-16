@@ -1508,6 +1508,12 @@ fn governor_pick(
             }),
         })
         .collect();
+    // With nothing it could build, the original leaves before it sets
+    // them (`0x643280`: its list from `0x666650` and `0x652240` is
+    // empty), so they stay cleared.
+    if candidates.is_empty() {
+        return None;
+    }
     for (w, p) in weights.iter_mut().zip(&base) {
         *w = p.round().max(0);
     }

@@ -101,6 +101,11 @@ pub struct QueueItem {
 /// points of the earlier rounds, through `money` (slot 364); when the
 /// round as a whole costs more than its items one by one, the difference
 /// is shared by `max(items, weight)` of each queue.
+///
+/// The original walks each queue's ring list one step a round whether or
+/// not the queue has an item there, so a queue shorter than the rounds
+/// passes its end marker and starts again: with one item, rounds 0 and 2
+/// both price it (`i % (len + 1)`). Kept as the original does it.
 pub fn queue_money(
     queues: [&[QueueItem]; 3],
     weights: &[[i64; ITEMS]; 3],
@@ -114,7 +119,7 @@ pub fn queue_money(
     for i in 0..rounds {
         let mut sum = 0i64;
         for (q, queue) in queues.iter().enumerate() {
-            let Some(item) = queue.get(i) else {
+            let Some(item) = queue.get(i % (queue.len() + 1)) else {
                 continue;
             };
             if item.left < 1 {
@@ -614,6 +619,19 @@ mod tests {
         assert_eq!(out[1][0], 11);
         // Round 1: 10 points on top of 15 cost 30.
         assert_eq!(out[0][1], 30);
+    }
+
+    #[test]
+    fn a_short_queue_comes_round_again_in_a_later_round() {
+        let a = [QueueItem { left: 10 }; 3];
+        let b = [QueueItem { left: 2 }];
+        let money = |p: i64| p;
+        let w = [[0; ITEMS]; 3];
+        let out = queue_money([&a, &b, &[]], &w, money);
+        // The one item is priced in round 0, passed over in round 1 (the
+        // list's end), and priced again in round 2.
+        assert_eq!(out[1], [2, 0, 2]);
+        assert_eq!(out[0], [10, 10, 10]);
     }
 
     #[test]
