@@ -423,7 +423,7 @@ empire and builds a battle object for it (`0x596480`, then `0x596a40`):
   stream: the terrain column its species rates best (`+0x60`, 10 to 12,
   the first on a tie), its preferred battleground (`+0x64`), then rolls
   of `[0, 10)` for nuclear (on a 1), biological and chemical (both set
-  off whatever the roll), a flag `+0xd0` (5 or more), and a plan of
+  off whatever the roll), the intensity `+0xd0` (high on 5 or more), and a plan of
   `[0, 15)` added to 2 (attacker) or 25 (defender);
 * `0x59acf0` scores the plans but nothing reads the scores, so a side's
   plan stays the random one unless its owner orders another.
@@ -443,9 +443,56 @@ ground) or -2 (repulsed).
 Ported as `ground::makeup`, `has_ability` and `default_orders`. A side's
 plan can be ordered with `GroundPlan` (kept on `Ground::plans` for the
 turn's ground combat step; only the plans `0x5997a0` offers the side
-count, the last one ordered wins). The `Restrictions` check on orbital
-plans, the special attack flags and the two values are not ordered yet:
-special attacks need the weapons' technologies.
+count, the last one ordered wins). The rest of the order follows in
+"What a side may order" below.
+
+## What a side may order (pass 194)
+
+The window is `GroundCombat_Phase2_Panel` in `GroundCombat.dat`
+(filled by `0x442d60`; its Ready button is `0x441970`). It has the battle
+intensity (`BttlIntB`: low 0, high 1), three weapons to authorize
+(`WpnAuthN`, `WpnAuthC`, `WpnAuthB`: nuclear, chemical and biological),
+the collateral damage (`ClltDmgB`: low 0, average 1, high 2; high is
+chosen in the layout) and the battle plan (`BttlPlnB`). An older window
+(`0x4e9730`, `0x4e8f80`) also sets the collateral damage's target class
+(military, economic, civilian, environmental); in the shipped one nothing
+does, so it is always 0, military.
+
+Nothing asks for a technology: any side may authorize all three weapons.
+
+**A plan's limits.** `0x58e8f0` loads `Restrictions.txt`
+`Selection_Restrictions`, four values a plan: `Min_Leader`, `Vertical` (1
+for `Y`), `Succeed` and `Intensity` (`Low` 0, `High` 1, `Either` 2; 0 for
+another word or a missing row).
+
+* `Vertical`: a side without a `VerticalEnv` unit that has such a plan,
+  by order or by its own roll, fights `A_SD` (19) or `D_SD` (41) instead
+  (`0x5992f0`, `0x5993a0`).
+* `Intensity`: battle `+0x260` (attacker) and `+0x264` (defender) are the
+  plan's own, or with `Either` what the order asks (`0x599640`,
+  `0x5996c0`). High adds a round (`0x597620`) and makes routed units
+  harder to rally (`0x5978a0`).
+* `Min_Leader` and `Succeed` (shown as a chance by `0x599c60`) change
+  nothing in the battle.
+
+**The choice that is lost.** The order (`0x595a50`) takes the plan from
+the battle but the intensity from the side's `+0xd0`, the even-odds roll
+of its default orders (`0x595080`, the only place that sets it). The
+window writes its choice to `+0x260` or `+0x264`, and the order's handler
+(`0x59c6c0`) then writes the roll over it: original bug 67.
+
+**No one minds.** The help for the three weapons speaks of political
+repercussions, and `0x5bed30` has the chances for `MoralOutrage` rows 2 to
+4 (nuclear, chemical, biological: the people killed, twice and three times
+that). Its only caller is a planet's destruction, with rows 5 to 7:
+original bug 68.
+
+Ported as `GroundRules::plan_limits`, `ground::usable_plan` and
+`ground::high_intensity`, both used by `fight_invasion`, and the
+`GroundWeapons` order (tag 78; `Ground::weapons` until the ground combat
+step). A side that gives none keeps its default orders: low damage, and
+nuclear weapons one time in ten. The order has no intensity, as it would
+do nothing. The client has no window for it yet.
 
 ## The battlefield region (pass 37)
 
@@ -616,8 +663,8 @@ play (`+0xd8`, `+0xd9`, `+0xda`), in integers. Both values come from the
 side's orders (the order's `+0x1c` sets `+0x68` through `0x595450`, its
 `+0x20` sets `+0x6c` through `0x595440`); the default orders
 (`0x595080`) set both to 0. Ported as `ground::battle_collateral`, run
-in `fight_ground_battles` with setting 0 and class 0, as no order sets
-them yet.
+in `fight_ground_battles` with the setting its side ordered (pass 194)
+and class 0.
 
 `tGroundCombatEvent` (vtable `0x914250`) is a side's battle orders: its
 handler (slot 11) is `0x59c6c0`, which takes the plan and flags and runs

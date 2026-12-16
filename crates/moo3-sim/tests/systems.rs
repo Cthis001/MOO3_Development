@@ -2069,7 +2069,7 @@ fn sides_order_battle_plans() {
         return;
     };
     let g = install.unwrap().rules().unwrap().game_rules().unwrap();
-    let run = |plans: &[u8]| {
+    let fight = |plans: &[u8], weapons: Option<([bool; 3], u8)>| {
         let unit = Trooper {
             rows: UnitRows {
                 kind: unit::ARMOR,
@@ -2094,11 +2094,20 @@ fn sides_order_battle_plans() {
                 plan,
             });
         }
+        if let Some((special, collateral)) = weapons {
+            b.push(Command::GroundWeapons {
+                star: target,
+                orbit,
+                special,
+                collateral,
+            });
+        }
         let report = s.advance(&[b]);
         let bad: Vec<_> = report.rejected.iter().filter_map(|r| r.command).collect();
         assert!(s.ground.plans.is_empty());
         (bad, s.state_hash())
     };
+    let run = |plans: &[u8]| fight(plans, None);
     let (bad, plain) = run(&[]);
     assert!(bad.is_empty());
     let (bad, _) = run(&[0, 1, 23, 24, 46]);
@@ -2110,6 +2119,53 @@ fn sides_order_battle_plans() {
     let (_, a) = run(&[2]);
     let (_, b) = run(&[22]);
     assert!(a != b, "the plan changes the battle");
+    let (_, none) = fight(&[2], Some(([false; 3], 0)));
+    let (_, armed) = fight(&[2], Some(([true; 3], 0)));
+    let (_, harsh) = fight(&[2], Some(([false; 3], 2)));
+    assert!(none != armed, "the weapons change the battle");
+    assert!(none != harsh, "so does the collateral damage");
+}
+
+/// A side may authorize nuclear, biological and chemical weapons and more
+/// collateral damage: the region fought over loses more people.
+#[test]
+fn ground_battles_take_weapon_orders() {
+    use moo3_sim::{Command, CommandBuffer, Issuer};
+    let run = |orders: &[(u8, [bool; 3], u8)]| {
+        let (mut s, tf, _, target, orbit) = invasion_setup(vec![Default::default(); 12]);
+        let me = s.empires[1].id;
+        let mut b = CommandBuffer::new(Issuer::Empire(me), 0);
+        b.push(Command::LandTroops {
+            task_force: tf,
+            star: target,
+            orbit,
+        });
+        for &(at, special, collateral) in orders {
+            b.push(Command::GroundWeapons {
+                star: target,
+                orbit: at,
+                special,
+                collateral,
+            });
+        }
+        let report = s.advance(&[b]);
+        let bad: Vec<_> = report.rejected.iter().filter_map(|r| r.command).collect();
+        assert!(s.ground.weapons.is_empty(), "used up in the turn");
+        (bad, s.state_hash())
+    };
+    let orbit = invasion_setup(Vec::new()).4;
+    let (bad, low) = run(&[(orbit, [false; 3], 0)]);
+    assert!(bad.is_empty());
+    let (bad, refused) = run(&[
+        (orbit, [false; 3], 0),
+        (orbit, [true; 3], 3),
+        (99, [true; 3], 1),
+    ]);
+    assert_eq!(bad, [2, 3], "no such setting, no such planet");
+    assert_eq!(refused, low);
+    // The last order counts.
+    let (_, last) = run(&[(orbit, [true; 3], 2), (orbit, [false; 3], 0)]);
+    assert_eq!(last, low);
 }
 
 /// A task force bombards another empire's colony in the bombardment
@@ -3525,7 +3581,6 @@ fn real_ground_battle() {
             &mut owners,
             &terrain,
             2,
-            [false; 2],
             &mut rng,
         );
         assert!(
@@ -3544,7 +3599,6 @@ fn real_ground_battle() {
             &mut owners,
             &terrain,
             2,
-            [false; 2],
             &mut moo3_core::GameRng::new(9),
         )
     };
