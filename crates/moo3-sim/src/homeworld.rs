@@ -103,6 +103,12 @@ impl RaceRules {
     }
 
     fn build(rules: &GameRules, difficulty: usize) -> Self {
+        let mut research = crate::research::ResearchRules::new(
+            &rules.tech,
+            &rules.research,
+            &rules.modifier_scale,
+        );
+        research.name_stats(&rules.tech, &rules.combat);
         Self {
             races: rules.races.clone(),
             picks: rules.race_picks.clone(),
@@ -122,11 +128,7 @@ impl RaceRules {
                 .iter()
                 .map(|l| Modifiers(l.iter().filter_map(Entry::from_data).collect()))
                 .collect(),
-            research: crate::research::ResearchRules::new(
-                &rules.tech,
-                &rules.research,
-                &rules.modifier_scale,
-            ),
+            research,
             leaders: crate::leaders::LeaderRules::from_data(&rules.leaders),
             ground: rules.ground.clone(),
             diplomacy: rules.diplomacy.clone(),
@@ -2136,6 +2138,7 @@ mod tests {
     fn app(id: &str, level: u8, jobs: i64) -> AppRule {
         AppRule {
             gear: Default::default(),
+            named: Vec::new(),
             id: id.into(),
             keep: false,
             antaran_x: false,

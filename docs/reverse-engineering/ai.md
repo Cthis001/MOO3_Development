@@ -1855,11 +1855,19 @@ drawn ticket's weight goes to `+0x80` (`0x4204f0`).
    among those with any shortfall in open fields, and becomes the goal
    project (`+0x98`). There is no tag then.
 
-`0x656620` also adds a second term: when the technology has a `WeapInfo`,
-`MislInfo`, `GrndInfo`, `GdALInfo`, `GdAMInfo`, `GdShInfo` or `GdWpInfo`
-value, the row it names in the weapon, missile or ground tables is read
-at the column the tag names (`0x5a73c0`, `0x58d400`). No technology in the
-shipped data has any of those values, so the term is always 0.
+`0x656620` also adds a second term (ported in pass 198): the first value
+of the technology tagged `InfoWeap`, `InfoMisl`, `InfoGrnd`, `InfoGdAL`,
+`InfoGdAM`, `InfoGdSh` or `InfoGdWp` names a row of the weapon
+(`0x9bff88`), warhead (`0x97abf0`) or ground tables. The column is the one
+the request's tag names (`0x5a73c0`, `0x58d400`), and its worth is added.
+Of the four stats the military asks for, only `AccDisEn` and `NearDamg`
+are columns, so this is how weapons, warheads and weapon modifications (by
+the weapon they fit) serve a request: 140 of the 516 technologies.
+`0x6588c0`, step 1, does not look at the rows, so a weapon under way does
+not serve a request. (Before pass 197 these tags were written here with
+their halves swapped, and the term was thought to be always 0.)
+In the port the two values are kept as `AppRule::named`
+(`ResearchRules::name_stats`).
 
 **Not a start.** `0x656390` picks the goal project and then returns 0
 whatever it found, so the caller never reaches the project start

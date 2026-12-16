@@ -184,6 +184,7 @@ impl ResearchRules {
                     .filter_map(crate::modifiers::Entry::from_data)
                     .collect(),
                 gear: own_gear(a),
+                named: Vec::new(),
                 building: crate::planet_buildings::BuildingRule::new(&a.sort_tags, &a.values),
                 cost: own_value(a, "Cost"),
                 min_turns: own_value(a, "MinTurn"),
@@ -214,6 +215,57 @@ impl ResearchRules {
                 .iter()
                 .map(|(t, &v)| (crate::modifiers::Tag::new(t), v))
                 .collect(),
+        }
+    }
+}
+
+impl ResearchRules {
+    /// Fills in each technology's [`AppRule::named`] from the weapon and
+    /// warhead tables. `0x656620` looks at the first value whose tag names
+    /// a row and reads the stat's column there (`0x5a73c0`, `0x5a6f90`), 0
+    /// for a row the table does not have. Only near damage and the far end
+    /// of accuracy are kept: the other two stats the military asks for are
+    /// in neither table, nor in the ground tables that the rest of the
+    /// tags name.
+    pub fn name_stats(
+        &mut self,
+        tree: &moo3_data::rules::tech::TechTree,
+        combat: &moo3_data::rules::combat::CombatRules,
+    ) {
+        use crate::modifiers::{fixed_from_f64, Combine, Entry, Tag};
+        use moo3_data::modifier::Value;
+        for rule in &mut self.applications {
+            let Some(a) = tree.applications.iter().find(|a| a.type_id == rule.id) else {
+                continue;
+            };
+            let first = a
+                .values
+                .iter()
+                .find_map(|m| match (m.tag.trim(), &m.value) {
+                    (
+                        t @ ("InfoWeap" | "InfoMisl" | "InfoGrnd" | "InfoGdAL" | "InfoGdAM"
+                        | "InfoGdSh" | "InfoGdWp"),
+                        Value::Number(v),
+                    ) => Some((t, usize::try_from(fixed_from_f64(*v).trunc()).ok())),
+                    _ => None,
+                });
+            let Some((tag, row)) = first else {
+                continue;
+            };
+            let stats = match tag {
+                "InfoWeap" => row.and_then(|r| combat.weapons.get(r)).map(|w| &w.stats),
+                "InfoMisl" => row.and_then(|r| combat.warheads.get(r)).map(|w| &w.stats),
+                _ => continue,
+            };
+            let value = |tag, v: Option<f64>| Entry {
+                tag: Tag::new(tag),
+                op: Combine::Set,
+                value: v.map_or(Fixed::ZERO, fixed_from_f64),
+            };
+            rule.named = vec![
+                value("AccDisEn", stats.map(|s| s.accuracy_falloff_end)),
+                value("NearDamg", stats.map(|s| s.near_damage)),
+            ];
         }
     }
 }
