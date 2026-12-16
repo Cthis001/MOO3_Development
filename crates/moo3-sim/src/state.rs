@@ -3093,6 +3093,7 @@ impl GameState {
                 | Command::Bombard { .. }
                 | Command::DestroyPlanet { .. }
                 | Command::GroundPlan { .. }
+                | Command::GroundWeapons { .. }
                 | Command::SendMessage { .. }
                 | Command::CallAlly { .. }
                 | Command::ReplyMessage { .. }
@@ -3843,6 +3844,37 @@ impl GameState {
                         Rejection::Invalid(format!("no planet at orbit {orbit} of star {}", star.0))
                     })?;
                 self.ground.plans.push((id, *star, *orbit, *plan));
+                Ok(())
+            }
+            (
+                Issuer::Empire(id),
+                Command::GroundWeapons {
+                    star,
+                    orbit,
+                    special,
+                    collateral,
+                },
+            ) => {
+                if *collateral > crate::ground::HIGH_COLLATERAL {
+                    return Err(Rejection::Invalid(format!(
+                        "no collateral damage setting {collateral}"
+                    )));
+                }
+                self.galaxy
+                    .systems
+                    .get(star.0 as usize)
+                    .and_then(|s| s.as_ref())
+                    .and_then(|s| s.planets.iter().find(|p| p.orbit == *orbit))
+                    .ok_or_else(|| {
+                        Rejection::Invalid(format!("no planet at orbit {orbit} of star {}", star.0))
+                    })?;
+                self.ground.weapons.push(crate::ground::WeaponsOrder {
+                    empire: id,
+                    star: *star,
+                    orbit: *orbit,
+                    special: *special,
+                    collateral: *collateral,
+                });
                 Ok(())
             }
             (

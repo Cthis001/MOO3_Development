@@ -14,6 +14,7 @@ pub const GROUND_FILE: &str = "GroundCombat";
 pub const ARMY_SIZE_FILE: &str = "GCArmySize";
 pub const PLAN_FILE: &str = "BattlePlan";
 pub const BONUS_FILE: &str = "bonustables";
+pub const LIMITS_FILE: &str = "Restrictions";
 pub const ADVANCE_FILE: &str = "AdvanceAfterCombat";
 pub const RACE_FILE: &str = "gcRaceModifiers";
 
@@ -179,6 +180,26 @@ pub const TROOP_COLUMNS: [&str; 11] = [
     "Magazine",
 ];
 
+/// How hard a battle plan is fought (`Restrictions` `Intensity`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Intensity {
+    #[default]
+    Low,
+    High,
+    /// As the side chooses.
+    Either,
+}
+
+/// What a battle plan asks for (`Restrictions.txt`
+/// `Selection_Restrictions`, read by `0x58e8f0`). Its `Min_Leader` and
+/// `Succeed` columns are loaded by the original but change nothing.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct PlanLimits {
+    /// Only for a side with a unit that has `VerticalEnv`.
+    pub vertical: bool,
+    pub intensity: Intensity,
+}
+
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct GroundRules {
     pub tables: Vec<GroundTable>,
@@ -194,6 +215,9 @@ pub struct GroundRules {
     /// `bonustables.txt` `MiscParams` by plan ([`PLANS`]) and column
     /// ([`PLAN_PARAMS`]); 0 where a row or cell is missing (`0x58df70`).
     pub plan_params: Vec<[i64; 14]>,
+    /// `Restrictions.txt` by plan; a missing row is not vertical and of
+    /// low intensity, and so is every plan without the file.
+    pub plan_limits: Vec<PlanLimits>,
     /// `AdvanceAfterCombat.txt`: (heading, cell) pairs of the one-row
     /// tables `AdvanceAfterCombat` (row `AttackerGains`), `CasualtyRatio`
     /// and `StrengthRatio` (row `Ratio`), as `0x58f000` / `0x58f1d0` read
@@ -391,12 +415,35 @@ pub fn load(set: &RuleSet) -> Result<GroundRules> {
             }
         }
     }
+    let mut plan_limits = vec![PlanLimits::default(); PLANS.len()];
+    if let Some(t) = set
+        .sheet(LIMITS_FILE)
+        .and_then(|s| s.table("Selection_Restrictions"))
+    {
+        for (p, limits) in plan_limits.iter_mut().enumerate() {
+            let Some(r) = t.row(PLANS[p]) else {
+                continue;
+            };
+            let text = |name: &str| {
+                t.column(name)
+                    .and_then(|c| r.cell(c))
+                    .map(|c| c.as_str().trim())
+            };
+            limits.vertical = text("Vertical").is_some_and(|v| v.eq_ignore_ascii_case("Y"));
+            limits.intensity = match text("Intensity") {
+                Some(v) if v.eq_ignore_ascii_case("High") => Intensity::High,
+                Some(v) if v.eq_ignore_ascii_case("Either") => Intensity::Either,
+                _ => Intensity::Low,
+            };
+        }
+    }
     Ok(GroundRules {
         tables,
         formations,
         troop_ratios,
         plan_matrix,
         plan_params,
+        plan_limits,
         advance: pair_table(set, "AdvanceAfterCombat", "AttackerGains"),
         casualty_ratio: pair_table(set, "CasualtyRatio", "Ratio"),
         strength_ratio: pair_table(set, "StrengthRatio", "Ratio"),

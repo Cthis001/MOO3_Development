@@ -68,6 +68,8 @@
 
 - 2.13 the "Not confirmed" list answered (pass 190, docs/rules/manual-vs-game.md), and two rules it turned up: who fights (`battle::{ships_at, in_reserve, MOST_TASK_FORCES, MOST_SYSTEM_SHIPS}`) and who may land (`colonize::{kept_away, contested}`).
 
+- 5.2 what a side may order in a ground battle (pass 194, "What a side may order" in docs/reverse-engineering/ground-combat.md): `Command::GroundWeapons` (code 78), `ground::{WeaponsOrder, usable_plan, high_intensity}`, `GroundRules::plan_limits`. Open: the window to set them and the battle plan (`GroundCombat_Phase2_Panel`), and the ground formation screen (mix rules at `0x5911b0`).
+
 - 5.2 attacks from the client (pass 189, "System panel buttons" in docs/reverse-engineering/ui-layouts.md): `main_screen::{attack_order, attack_of}`; `Session::queue` keeps one attack a task force; `ground::bombard_power`.
 
 - 5.3 threats and calls on allies (pass 188, "Threats and calls on allies" in docs/reverse-engineering/diplomacy.md): `diplomacy::{THREAT, FULFILL_OBLIGATION, join_wars}`, `Message::against` (hash tag 0x45), `Command::CallAlly` (code 77), `foreign_ai::obligations`. A threat sets flag 0x400 on the side threatened. The import now keeps only the low four flags. 5.3 is done.

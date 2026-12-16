@@ -110,6 +110,18 @@ pub enum Command {
     /// for the other side is ignored; without one the side draws its
     /// default.
     GroundPlan { star: StarId, orbit: u8, plan: u8 },
+    /// What the issuer's side may use in this turn's ground battle for the
+    /// planet at `orbit` of `star` (`0x59c6c0`): `special` authorizes
+    /// nuclear, biological and chemical weapons, and `collateral` is how
+    /// much damage to the battlefield's people and buildings it accepts:
+    /// low 0, average 1 or high 2. Without one the side has low damage and,
+    /// one time in ten, nuclear weapons.
+    GroundWeapons {
+        star: StarId,
+        orbit: u8,
+        special: [bool; 3],
+        collateral: u8,
+    },
     /// Put units from the issuer's pool aboard a task force as a new
     /// ground force (orders 49 and 50). `units` are pool indexes, and
     /// `level` is what the force is formed as: a division 0, a corps 1
@@ -542,6 +554,7 @@ impl Command {
             Self::CounterMessage { .. } => 75,
             Self::DestroyPlanet { .. } => 76,
             Self::CallAlly { .. } => 77,
+            Self::GroundWeapons { .. } => 78,
         }
     }
 }
@@ -952,6 +965,17 @@ impl CommandBuffer {
                     w.push(*orbit);
                     w.push(*plan);
                 }
+                Command::GroundWeapons {
+                    star,
+                    orbit,
+                    special,
+                    collateral,
+                } => {
+                    w.extend(star.0.to_le_bytes());
+                    w.push(*orbit);
+                    w.extend(special.map(u8::from));
+                    w.push(*collateral);
+                }
                 Command::Bombard {
                     task_force,
                     star,
@@ -1182,6 +1206,12 @@ impl CommandBuffer {
                         asks,
                     }
                 }
+                78 => Command::GroundWeapons {
+                    star: StarId(r.u32()?),
+                    orbit: r.u8()?,
+                    special: [r.u8()? != 0, r.u8()? != 0, r.u8()? != 0],
+                    collateral: r.u8()?,
+                },
                 77 => Command::CallAlly {
                     to: EmpireId(r.u32()?),
                     against: EmpireId(r.u32()?),
@@ -1606,6 +1636,12 @@ mod tests {
             star: StarId(9),
             orbit: 2,
             plan: 30,
+        })
+        .push(Command::GroundWeapons {
+            star: StarId(9),
+            orbit: 2,
+            special: [true, false, true],
+            collateral: 2,
         })
         .push(Command::Bombard {
             task_force: TaskForceId(4),

@@ -249,8 +249,9 @@ pub struct Opening {
 }
 
 /// Open a ground battle (`0x597620`) with the attacker's plan (0 to 22)
-/// and the defender's (23 to 45). `extra` is each side's flag at
-/// `+0x260` / `+0x264` (not decoded; 1 adds a round). Rounds are both
+/// and the defender's (23 to 45). `extra` is whether each side fights at
+/// high intensity (`+0x260` / `+0x264`, [`high_intensity`]), which adds a
+/// round. Rounds are both
 /// plans' `Rounds` plus the flags, at least 1, or none when either side
 /// surrenders. The attacker goes first when the plans' `Initiative` sums
 /// above 0; at exactly 0 two rolls of `[0, 11)` on the battle's stream
@@ -766,8 +767,9 @@ pub struct SideOrders {
     /// [`BattleSide::special`]: nuclear one time in ten, never the
     /// others.
     pub special: [bool; 3],
-    /// Side `+0xd0`, even odds (meaning not decoded).
-    pub flag: bool,
+    /// Side `+0xd0`, even odds: high intensity, for a plan that leaves it
+    /// open ([`high_intensity`]).
+    pub high: bool,
     /// The terrain column the side's species rates best (`+0x60`, 10 to
     /// 12, the first on a tie) and its preferred battleground (`+0x64`).
     pub terrain: usize,
@@ -790,15 +792,46 @@ pub fn default_orders(attacker: bool, race: Option<&[i64; 22]>, rng: &mut GameRn
     let nuclear = rng.range_i64(0, 10) == 1;
     rng.range_i64(0, 10);
     rng.range_i64(0, 10);
-    let flag = rng.range_i64(0, 10) >= 5;
+    let high = rng.range_i64(0, 10) >= 5;
     let roll = rng.range_i64(0, 15) as usize;
     let first = if attacker { 2 } else { 25 };
     SideOrders {
         plan: first + roll,
         special: [nuclear, false, false],
-        flag,
+        high,
         terrain,
         battleground: rate(5) as usize,
+    }
+}
+
+/// The plans a side falls back on when it may not use its own (`A_SD`,
+/// `D_SD`).
+const FALLBACK_PLANS: [usize; 2] = [19, 41];
+
+/// The plan a side fights (`0x5992f0`, `0x5993a0`): a vertical one, for a
+/// side with no unit that can make it, becomes `A_SD` or `D_SD`.
+pub fn usable_plan(
+    rules: &moo3_data::rules::GroundRules,
+    plan: usize,
+    attacker: bool,
+    vertical: bool,
+) -> usize {
+    if !vertical && rules.plan_limits.get(plan).is_some_and(|l| l.vertical) {
+        FALLBACK_PLANS[usize::from(!attacker)]
+    } else {
+        plan
+    }
+}
+
+/// Whether a side fights at high intensity (`0x599640`, `0x5996c0`): as
+/// its plan says, or as it rolled (`rolled`, [`SideOrders::high`]) when
+/// the plan leaves it open.
+pub fn high_intensity(rules: &moo3_data::rules::GroundRules, plan: usize, rolled: bool) -> bool {
+    use moo3_data::rules::ground::Intensity;
+    match rules.plan_limits.get(plan).map(|l| l.intensity) {
+        Some(Intensity::High) => true,
+        Some(Intensity::Either) => rolled,
+        Some(Intensity::Low) | None => false,
     }
 }
 
@@ -871,7 +904,8 @@ pub const CONQUERED: i64 = 99;
 pub const REPULSED: i64 = -99;
 
 /// After the rounds (`0x5978a0`), every unit rallies (`Fighter::rally`)
-/// with odds of 5, 6 when one side's flag is set and 8 when both are;
+/// with odds of 5, 6 when one side fights at high intensity (`extra`) and
+/// 8 when both do;
 /// those lost or out leave. Returns the attacker's result: regions it
 /// gains (negative: loses), [`CONQUERED`] or [`REPULSED`].
 ///
@@ -1128,6 +1162,24 @@ pub struct Ground {
     /// Battle plans ordered this turn (order 0x59c6c0's plan), for the
     /// ground combat step: empire, star, orbit and plan.
     pub plans: Vec<(moo3_core::EmpireId, moo3_core::StarId, u8, u8)>,
+    /// Weapons authorized this turn, for the same step.
+    pub weapons: Vec<WeaponsOrder>,
+}
+
+/// The highest collateral damage setting a side may order.
+pub const HIGH_COLLATERAL: u8 = 2;
+
+/// What a side may use in this turn's ground battle for a planet (order
+/// `0x59c6c0`'s weapon flags and collateral setting).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct WeaponsOrder {
+    pub empire: moo3_core::EmpireId,
+    pub star: moo3_core::StarId,
+    pub orbit: u8,
+    /// Nuclear, biological and chemical ([`BattleSide::special`]).
+    pub special: [bool; 3],
+    /// Low 0, average 1 or high 2 ([`battle_collateral`]).
+    pub collateral: u8,
 }
 
 impl moo3_core::StableHash for Ground {
@@ -1140,6 +1192,18 @@ impl moo3_core::StableHash for Ground {
             h.u32(star.0);
             h.u8(*orbit);
             h.u8(*plan);
+        }
+        if !self.weapons.is_empty() {
+            h.str("ground weapons");
+            for w in &self.weapons {
+                h.u32(w.empire.0);
+                h.u32(w.star.0);
+                h.u8(w.orbit);
+                for on in w.special {
+                    h.u8(u8::from(on));
+                }
+                h.u8(w.collateral);
+            }
         }
     }
 }
@@ -1757,6 +1821,7 @@ pub fn fight_ground_battles(state: &mut crate::GameState) {
     let rules = &races.ground;
     let sieges = std::mem::take(&mut state.ground.sieges);
     let plans = std::mem::take(&mut state.ground.plans);
+    let weapons = std::mem::take(&mut state.ground.weapons);
     let mut kept = Vec::with_capacity(sieges.len());
     let mut lost_planets = Vec::new();
     let mut capitals = Vec::new();
@@ -1841,6 +1906,15 @@ pub fn fight_ground_battles(state: &mut crate::GameState) {
                 .find(|(id, _)| *id == e)
                 .and_then(|&(_, race)| races.race_for(e, race))
         };
+        // What each side authorized here, the last order given.
+        let authorized = |e: moo3_core::EmpireId| {
+            weapons
+                .iter()
+                .rev()
+                .find(|w| (w.empire, w.star, w.orbit) == (e, siege.star, siege.orbit))
+        };
+        let settings =
+            [attacker, owner].map(|e| authorized(e).map_or(0, |w| u32::from(w.collateral)));
         let side = |e: moo3_core::EmpireId, units: Vec<Trooper>| {
             let race = info(e);
             // The side's last plan for this planet, if it may use it.
@@ -1868,7 +1942,7 @@ pub fn fight_ground_battles(state: &mut crate::GameState) {
                 }),
                 race: species.and_then(|s| rules.race_modifiers[0].get(s).copied()),
                 plan,
-                special: None,
+                special: authorized(e).map(|w| w.special),
             }
         };
         let gather = |e: moo3_core::EmpireId| -> (Vec<Trooper>, Vec<(usize, usize)>) {
@@ -1912,7 +1986,6 @@ pub fn fight_ground_battles(state: &mut crate::GameState) {
             &mut siege.held,
             &terrain,
             usize::from(planet.body.gravity),
-            [false; 2],
             &mut rng,
         );
         // Regions that changed hands.
@@ -1928,10 +2001,11 @@ pub fn fight_ground_battles(state: &mut crate::GameState) {
         }
         // The battlefield region takes collateral damage from each side
         // in turn, attacker first (`0x5978a0`), aimed at the side's target
-        // class (side `+0x6c`, 0 from the default orders) and reported to
+        // class (side `+0x6c`, always 0: no window sets it) and reported to
         // no one.
-        for s in 0..2 {
-            let strength = battle_collateral(outcome.tallies[s].shots_at, 0, outcome.special[s]);
+        for (s, &setting) in settings.iter().enumerate() {
+            let shots = outcome.tallies[s].shots_at;
+            let strength = battle_collateral(shots, setting, outcome.special[s]);
             crate::planet_buildings::collateral(
                 &races.research,
                 planet,
@@ -2217,11 +2291,12 @@ pub fn muster(
 /// Fight a ground battle for a planet from start to end, as `0x596a40`
 /// sets it up and `0x599260` fights it, on the battle's stream `rng`.
 /// `owners` and `terrain` are the planet's regions (owners change with
-/// the result), `gravity` its gravity column (0 to 4) and `extra` the
-/// two side flags of [`open_battle`].
+/// the result) and `gravity` its gravity column (0 to 4).
 ///
 /// Each side is counted ([`makeup`]) and draws default orders, the
-/// attacker first; a side's own orders replace them. The battle opens,
+/// attacker first; a side's own orders replace them, but for the
+/// intensity, which is the one it rolled or its plan's
+/// ([`high_intensity`]; original bug 67). The battle opens,
 /// picks its region and battleground, musters both sides and fights its
 /// rounds while both have units, then [`finish_battle`] scores it. The
 /// regions won change hands ([`transfer_regions`], all of them on a
@@ -2232,7 +2307,6 @@ pub fn fight_invasion(
     owners: &mut [u8],
     terrain: &[u8],
     gravity: usize,
-    extra: [bool; 2],
     rng: &mut GameRng,
 ) -> Outcome {
     let makeups = forces.map(|f| {
@@ -2243,7 +2317,11 @@ pub fn fight_invasion(
         default_orders(true, forces[0].race.as_ref(), rng),
         default_orders(false, forces[1].race.as_ref(), rng),
     ];
-    let plans = [0, 1].map(|i| forces[i].plan.unwrap_or(defaults[i].plan));
+    let plans = [0, 1].map(|i| {
+        let plan = forces[i].plan.unwrap_or(defaults[i].plan);
+        usable_plan(rules, plan, i == 0, makeups[i].vertical)
+    });
+    let extra = [0, 1].map(|i| high_intensity(rules, plans[i], defaults[i].high));
     let special = [0, 1].map(|i| forces[i].special.unwrap_or(defaults[i].special));
     let opening = open_battle(rules, plans[0], plans[1], extra, rng);
     let races = [forces[0].race.as_ref(), forces[1].race.as_ref()];
@@ -3132,15 +3210,7 @@ mod tests {
         for seed in 0..20 {
             let mut owners = [2; 6];
             let mut rng = GameRng::new(seed);
-            let o = fight_invasion(
-                &rules,
-                [&big, &small],
-                &mut owners,
-                &terrain,
-                2,
-                [false; 2],
-                &mut rng,
-            );
+            let o = fight_invasion(&rules, [&big, &small], &mut owners, &terrain, 2, &mut rng);
             assert!((2..17).contains(&o.plans[0]) && (25..40).contains(&o.plans[1]));
             assert!(o.tallies[1].shots_at > 0);
             let held = owners.iter().filter(|&&e| e == 1).count() as i64;
@@ -3162,11 +3232,47 @@ mod tests {
                 &mut owners,
                 &terrain,
                 2,
-                [false; 2],
                 &mut GameRng::new(seed),
             )
         };
         assert_eq!(run(5), run(5));
+    }
+
+    #[test]
+    fn plans_set_how_hard_a_side_fights() {
+        use moo3_data::rules::ground::{Intensity, PlanLimits};
+        let mut rules = after_rules();
+        // Without limits every plan is usable and fought at low intensity.
+        assert_eq!(usable_plan(&rules, 3, true, false), 3);
+        assert!(!high_intensity(&rules, 3, true));
+        rules.plan_limits = vec![PlanLimits::default(); 46];
+        rules.plan_limits[2].intensity = Intensity::High;
+        rules.plan_limits[3].vertical = true;
+        rules.plan_limits[30].vertical = true;
+        rules.plan_limits[4].intensity = Intensity::Either;
+        assert!(high_intensity(&rules, 2, false));
+        assert!(!high_intensity(&rules, 5, true));
+        assert!(high_intensity(&rules, 4, true) && !high_intensity(&rules, 4, false));
+        // A vertical plan needs units that can make it.
+        assert_eq!(usable_plan(&rules, 3, true, true), 3);
+        assert_eq!(usable_plan(&rules, 3, true, false), 19);
+        assert_eq!(usable_plan(&rules, 30, false, false), 41);
+        // High intensity on either side adds a round.
+        for plan in &mut rules.plan_params {
+            plan[param::ROUNDS] = 1;
+        }
+        let opening = |plans: [usize; 2]| {
+            let force = |empire, plan| Force {
+                empire,
+                units: vec![Trooper::default()],
+                plan: Some(plan),
+                ..Default::default()
+            };
+            let (a, d) = (force(1, plans[0]), force(2, plans[1]));
+            let mut rng = GameRng::new(1);
+            fight_invasion(&rules, [&a, &d], &mut [2; 3], &[0; 3], 2, &mut rng).opening
+        };
+        assert_eq!(opening([2, 25]).rounds, opening([5, 25]).rounds + 1);
     }
 
     #[test]
