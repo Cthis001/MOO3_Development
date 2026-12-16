@@ -16,6 +16,9 @@ pub struct Session {
     /// Auto-run: the computer plays the player's empire until this turn
     /// (as the original numbers turns, from 1), then hands it back.
     pub auto_run: Option<u32>,
+    /// The last turn played here: the state before it and its orders, so
+    /// it can be played again with an order given in one of its battles.
+    last: Option<(GameState, Vec<CommandBuffer>)>,
 }
 
 impl Session {
@@ -26,6 +29,7 @@ impl Session {
             queued: Vec::new(),
             record: None,
             auto_run: None,
+            last: None,
         }
     }
 
@@ -111,15 +115,54 @@ impl Session {
         if !computer {
             buffers.extend(mine);
         }
+        let before = self.state.clone();
         let report = self.state.advance(&buffers);
         if let Some(r) = &mut self.record {
             r.record(&buffers, report.hash.full);
         }
+        self.last = Some((before, buffers));
         report
+    }
+
+    /// Play the last turn again with `orders` added to the player's
+    /// orders for it: orders in one of its battles. The battle comes out the
+    /// same up to the order's moment. Returns the state before the turn
+    /// and the turn's new report; `None` when there is no such turn, or
+    /// the computer played it.
+    pub fn replay_turn(&mut self, orders: Vec<Command>) -> Option<(GameState, TurnReport)> {
+        let me = self.player?;
+        let (before, mut buffers) = self.last.take()?;
+        let issuer = Issuer::Empire(me);
+        match buffers.iter_mut().find(|b| b.issuer == issuer) {
+            Some(b) => b.commands.extend(orders),
+            None => {
+                let mut b = CommandBuffer::new(issuer, before.turn);
+                for o in orders {
+                    b.push(o);
+                }
+                buffers.push(b);
+            }
+        }
+        let mut state = before.clone();
+        let report = state.advance(&buffers);
+        self.state = state;
+        if let Some(r) = &mut self.record {
+            r.turns.pop();
+            r.record(&buffers, report.hash.full);
+        }
+        self.last = Some((before.clone(), buffers));
+        Some((before, report))
+    }
+
+    /// Whether the last turn can be played again with orders in its
+    /// battles: it was played here, by the player.
+    pub fn can_replay(&self) -> bool {
+        self.player.is_some() && self.last.is_some()
     }
 
     /// A turn played over the network: keep its orders in the record.
     pub fn recorded(&mut self, orders: &[CommandBuffer], report: &TurnReport) {
+        self.last = None;
         if let Some(r) = &mut self.record {
             r.record(orders, report.hash.full);
         }
@@ -194,6 +237,32 @@ mod tests {
         assert_eq!(s.state.turn, turn + 1);
         assert!(s.queued().is_empty());
         assert_eq!(s.state.empire(me).map(|e| e.oppression), Some(4));
+    }
+
+    #[test]
+    fn a_turn_plays_again_with_an_order_added() {
+        let mut s = session(true);
+        let start = s.state.clone();
+        assert!(!s.can_replay() && s.replay_turn(vec![Command::Resign]).is_none());
+        s.queue(Command::SetOppression { level: 3 });
+        s.end_turn();
+        let order = Command::BattleOrder {
+            star: moo3_core::StarId(0),
+            at: 100,
+            who: moo3_sim::battle_orders::Party::Planet(0),
+            order: moo3_sim::battle_orders::Order::Halt,
+        };
+        let (before, report) = s.replay_turn(vec![order.clone()]).unwrap();
+        assert_eq!(before.state_hash(), start.state_hash());
+        assert!(report.rejected.is_empty(), "{:?}", report.rejected);
+        // The same as playing the turn with both orders from the start.
+        let me = s.player.unwrap();
+        let mut b = CommandBuffer::new(Issuer::Empire(me), start.turn);
+        b.push(Command::SetOppression { level: 3 });
+        b.push(order);
+        let mut again = start.clone();
+        again.advance(&[b]);
+        assert_eq!(again.state_hash(), s.state.state_hash());
     }
 
     #[test]

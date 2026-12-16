@@ -37,7 +37,7 @@ use std::process::ExitCode;
 use std::sync::Arc;
 
 use moo3_client::screen::{lay_out, transform, TextStyle, View};
-use moo3_client::{choose_race, main_screen};
+use moo3_client::{battle_panel, choose_race, main_screen};
 use moo3_client::{Assets, Camera, Image, Placed, Scene, Session};
 use moo3_core::EmpireId;
 use moo3_data::rules::galaxy::GalaxyMenu;
@@ -649,6 +649,9 @@ struct Hud {
     /// The battle being watched, over everything else, and which picture
     /// each planet has in one.
     battle: Option<moo3_client::battle_view::View>,
+    /// The player may give orders in the battles shown: their turn was
+    /// played here and can be played again.
+    lead: bool,
     planet_pictures: Option<moo3_data::rules::PlanetPictures>,
     /// The ground battle window, while it is up, and the orders its READY
     /// gave.
@@ -949,6 +952,7 @@ impl Hud {
             options: None,
             options_done: None,
             combat: Vec::new(),
+            lead: false,
             battle: None,
             planet_pictures: install
                 .and_then(|i| i.rules().ok())
@@ -1123,8 +1127,14 @@ impl Hud {
 
     /// The battle being watched, filling the window, with the empires and
     /// the ships they have left, the time and the keys.
-    fn battle_pictures(&mut self, state: &GameState, window: [f32; 2]) -> Vec<Placed> {
+    fn battle_pictures(
+        &mut self,
+        state: &GameState,
+        player: Option<EmpireId>,
+        window: [f32; 2],
+    ) -> Vec<Placed> {
         let (scale, at) = main_screen::fit(window);
+        let panel = self.battle_panel(player).is_some();
         let (Some(view), Some(assets)) = (&mut self.battle, &mut self.assets) else {
             return Vec::new();
         };
@@ -1169,16 +1179,42 @@ impl Hud {
         } else {
             "DRAG TO MOVE, RIGHT DRAG TO TURN, WHEEL TO ZOOM, HOME TO START AGAIN, SPACE TO PAUSE, ESCAPE TO CLOSE"
         };
-        let low = [main_screen::WIDTH / 2.0, main_screen::HEIGHT - 14.0];
+        let low = if panel {
+            [main_screen::WIDTH / 2.0, battle_panel::TOP - 34.0]
+        } else {
+            [main_screen::WIDTH / 2.0, main_screen::HEIGHT - 14.0]
+        };
         words.push((keys.to_owned(), 9.0, low, None));
+        let mut placed = Vec::new();
         for (words, size, middle, colour) in words {
-            if let Some(mut p) = line(&mut painter, &words, size, middle, colour) {
-                p.at = [p.at[0] * scale + at[0], p.at[1] * scale + at[1]];
-                p.size = p.size.map(|v| v * scale);
-                out.push(p);
-            }
+            placed.extend(line(&mut painter, &words, size, middle, colour));
+        }
+        let layout = self.all.get(&battle_panel::LAYOUT.to_ascii_lowercase());
+        if let (true, Some(layout), Some(me)) = (panel, layout, player) {
+            placed.extend(battle_panel::pictures(
+                layout,
+                view,
+                state,
+                me,
+                &mut painter,
+            ));
+        }
+        for mut p in placed {
+            p.at = [p.at[0] * scale + at[0], p.at[1] * scale + at[1]];
+            p.size = p.size.map(|v| v * scale);
+            out.push(p);
         }
         out
+    }
+
+    /// The command panel's layout, when the player may give orders in the
+    /// battle shown and has task forces there.
+    fn battle_panel(&self, player: Option<EmpireId>) -> Option<&moo3_data::layout::Layout> {
+        let view = self.battle.as_ref()?;
+        let me = player?;
+        let on = self.lead && view.moment().is_some() && !view.pieces_of(&[me]).is_empty();
+        on.then(|| self.all.get(&battle_panel::LAYOUT.to_ascii_lowercase()))
+            .flatten()
     }
 
     fn front_pictures(&mut self, window: [f32; 2]) -> Vec<Placed> {
@@ -3087,7 +3123,7 @@ impl Hud {
             return self.front_pictures(window);
         }
         if self.battle.is_some() {
-            return self.battle_pictures(state, window);
+            return self.battle_pictures(state, player, window);
         }
         if self.setup.is_some() {
             return self.setup_pictures(window);
@@ -3191,6 +3227,9 @@ struct App {
     /// drags its camera.
     battle_step: Option<std::time::Instant>,
     battle_drag: Option<MouseButton>,
+    /// Where the mouse went down in the battle, to tell a click from a
+    /// drag.
+    battle_press: Option<[f32; 2]>,
     /// The turns of a network game, played on their own thread.
     net: Option<moo3_client::net::NetTurns>,
     /// The lobby being hosted or joined from the setup screen, and the
@@ -3246,6 +3285,7 @@ impl App {
                 moo3_client::orders::planned_routes(&self.session.state, self.session.queued());
             self.scene.add_routes(&self.session.state, &routes);
         }
+        self.hud.lead = self.session.can_replay() && self.net.is_none();
         let pictures = self.hud.pictures(
             &self.session.state,
             self.session.player,
@@ -3321,6 +3361,8 @@ impl App {
             return false;
         };
         let (scale, _) = main_screen::fit(self.camera.viewport);
+        let mut click = None;
+        let mut key = None;
         match event {
             WindowEvent::CursorMoved { position, .. } => {
                 let now = [position.x as f32, position.y as f32];
@@ -3333,7 +3375,21 @@ impl App {
                 self.cursor = now;
             }
             WindowEvent::MouseInput { state, button, .. } => {
-                self.battle_drag = (*state == ElementState::Pressed).then_some(*button);
+                let down = *state == ElementState::Pressed;
+                self.battle_drag = down.then_some(*button);
+                match (down, button) {
+                    (true, MouseButton::Left) => self.battle_press = Some(self.cursor),
+                    (false, MouseButton::Left) => {
+                        let from = self.battle_press.take().unwrap_or([f32::MAX; 2]);
+                        let moved = (from[0] - self.cursor[0]).hypot(from[1] - self.cursor[1]);
+                        if moved < 5.0 {
+                            click = Some(self.cursor);
+                        }
+                    }
+                    // A right click lets an order that waits go.
+                    (true, MouseButton::Right) => view.aim = None,
+                    _ => {}
+                }
             }
             WindowEvent::MouseWheel { delta, .. } => {
                 let steps = match delta {
@@ -3351,13 +3407,173 @@ impl App {
                             self.hud.battle = None;
                             self.refresh();
                         }
+                        Key::Named(NamedKey::Tab) => key = Some('\t'),
+                        Key::Character(ref c) => key = c.chars().next(),
                         _ => {}
                     }
                 }
             }
             _ => return false,
         }
+        if let Some(at) = click {
+            self.battle_click(at);
+        }
+        if let Some(k) = key {
+            self.battle_key(k.to_ascii_lowercase());
+        }
         true
+    }
+
+    /// What the player may lead in the battle shown: their empire, and
+    /// their task forces there now.
+    fn battle_lead(&self) -> Option<(EmpireId, Vec<usize>)> {
+        let me = self.session.player?;
+        let view = self.hud.battle.as_ref()?;
+        self.hud.battle_panel(Some(me))?;
+        Some((me, view.pieces_of(&[me])))
+    }
+
+    /// A click in the battle: on the command panel, or on the field to
+    /// pick a task force or give a waiting order its place or enemy.
+    fn battle_click(&mut self, pixel: [f32; 2]) {
+        use moo3_client::battle_view::{Aim, Order};
+        let Some((me, mine)) = self.battle_lead() else {
+            return;
+        };
+        let window = self.camera.viewport;
+        let (scale, at) = main_screen::fit(window);
+        let q = [(pixel[0] - at[0]) / scale, (pixel[1] - at[1]) / scale];
+        if q[1] >= battle_panel::TOP {
+            let layout = self.hud.battle_panel(Some(me));
+            match layout.and_then(|l| battle_panel::hit(l, q, mine.len())) {
+                Some(battle_panel::Hit::Button(k)) => self.battle_key(k),
+                Some(battle_panel::Hit::Row(i)) => {
+                    if let Some(view) = &mut self.hud.battle {
+                        view.selected = mine.get(i).copied();
+                        view.aim = None;
+                    }
+                    self.refresh();
+                }
+                None => {}
+            }
+            return;
+        }
+        let Some(view) = &mut self.hud.battle else {
+            return;
+        };
+        let under = view.piece_at(pixel, window, scale);
+        let order = match (view.aim, view.selected) {
+            (Some(aim @ (Aim::Move | Aim::Patrol)), Some(p)) => {
+                let edge = moo3_sim::battle_map::EDGE as f32;
+                let to = view.ground_at(pixel, window, scale);
+                let to = to.map(|v| v.clamp(-edge, edge).round() as i64);
+                let order = if aim == Aim::Move {
+                    Order::Move(to)
+                } else {
+                    Order::Patrol(to)
+                };
+                Some((vec![p], order))
+            }
+            (Some(Aim::Attack), Some(p)) => {
+                let enemy = under.filter(|&e| view.side_of(e) != view.side_of(p));
+                enemy
+                    .and_then(|e| view.party(e))
+                    .map(|e| (vec![p], Order::Attack(e)))
+            }
+            _ => {
+                if let Some(p) = under.filter(|p| mine.contains(p)) {
+                    view.selected = Some(p);
+                }
+                None
+            }
+        };
+        if let Some((pieces, order)) = order {
+            view.aim = None;
+            self.battle_order(&pieces, order);
+        }
+        self.refresh();
+    }
+
+    /// The command keys: (M)ove, (A)ttack, (P)atrol, (H)alt, (R)etreat,
+    /// G for the general retreat and Tab for the next task force. The
+    /// panel's buttons come here too.
+    fn battle_key(&mut self, key: char) {
+        use moo3_client::battle_view::{Aim, Order};
+        let Some((_, mine)) = self.battle_lead() else {
+            return;
+        };
+        let Some(view) = &mut self.hud.battle else {
+            return;
+        };
+        let selected = view.selected.filter(|p| mine.contains(p));
+        let order = match (key, selected) {
+            ('\t', _) => {
+                let next = selected.and_then(|p| mine.iter().position(|&q| q == p));
+                view.selected = mine.get(next.map_or(0, |i| (i + 1) % mine.len())).copied();
+                view.aim = None;
+                None
+            }
+            ('m', Some(_)) => {
+                view.aim = Some(Aim::Move);
+                None
+            }
+            ('a', Some(_)) => {
+                view.aim = Some(Aim::Attack);
+                None
+            }
+            ('p', Some(_)) => {
+                view.aim = Some(Aim::Patrol);
+                None
+            }
+            ('h', Some(p)) => Some((vec![p], Order::Halt)),
+            ('r', Some(p)) => Some((vec![p], Order::Retreat)),
+            ('g', _) => Some((mine, Order::Retreat)),
+            _ => None,
+        };
+        if let Some((pieces, order)) = order {
+            view.aim = None;
+            self.battle_order(&pieces, order);
+        }
+        self.refresh();
+    }
+
+    /// Give an order to some of the player's task forces now, and play the
+    /// turn again with it; the battle goes on from here as it now turns
+    /// out.
+    fn battle_order(&mut self, pieces: &[usize], order: moo3_client::battle_view::Order) {
+        let Some(view) = &self.hud.battle else {
+            return;
+        };
+        let (Some(at), star) = (view.moment(), view.star()) else {
+            return;
+        };
+        let orders: Vec<Command> = pieces
+            .iter()
+            .filter_map(|&p| view.party(p))
+            .map(|who| Command::BattleOrder {
+                star,
+                at,
+                who,
+                order,
+            })
+            .collect();
+        if orders.is_empty() {
+            return;
+        }
+        let Some((before, report)) = self.session.replay_turn(orders) else {
+            return;
+        };
+        let open = self.hud.open.clone();
+        self.hud.turn_done(&before, &self.session, &report);
+        self.hud.open = open;
+        let record = self.hud.combat.iter().find(|b| b.star == star);
+        let pictures = self.hud.planet_pictures.as_ref();
+        let new = record
+            .and_then(|b| moo3_client::battle_view::View::new(&self.session.state, b, pictures));
+        if let (Some(mut new), Some(old)) = (new, self.hud.battle.take()) {
+            new.carry(&old);
+            self.hud.battle = Some(new);
+        }
     }
 
     /// The movie's last picture over black, filling the window.
@@ -4922,6 +5138,7 @@ fn main() -> ExitCode {
         model_step: None,
         battle_step: None,
         battle_drag: None,
+        battle_press: None,
         net,
         lobby: None,
         beacon: None,

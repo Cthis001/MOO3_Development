@@ -810,6 +810,59 @@ These are the port's own, not traced:
   0.0125, and ships stop shrinking at 0.1, so that they can be seen;
 * the light on the ships.
 
+## Orders in a battle (pass 204)
+
+The battle screen's command panel (layout `SpaceCombatScreen2`, the strip
+136 pixels high at the foot of the screen) gives orders to the task force
+picked in its list (`TFrcList`) or on the field. Its buttons call
+`0x4d73d0` (move), `0x4d7450` (attack), `0x4d77c0` (patrol, `TFCFollR`),
+`0x4d74d0` (halt), `0x4d7510` (retreat) and `0x4d7550` (general retreat).
+None of them works once the battle is over (combat `+0x1a4`).
+
+| Order | Code | What it does |
+| --- | --- | --- |
+| Move | `0x534a40` with flag 0, then the click `0x535820` | Clears the task force's own AIs (`0x544c90`) and gives it waypoint movement (`0x545a70`) to the place clicked, firing at anything in range on the way (`0x54a5d0`, `0x54a7d0`). |
+| Patrol | `0x534a40` with flag 1, then `0x535820` | The same with two waypoints, the place clicked and where it is, round and round. |
+| Attack | `0x534900`, then `0x534b50` | Targets the enemy clicked. Most task forces attack it as one group (`0x546680`) and fire at anything besides; those of kinds 2 and 3 use indirect fire or their carriers (`0x54bb20`); a planet or base fires at it first. |
+| Halt | `0x5360f0` | Clears its AIs; one on the move makes for a point 600 ahead (`0x90c878`) and stops there. It still fires at anything in range. |
+| Retreat | `0x5364e0` | Each task force not already going clears its AIs and makes for a point 10000 ahead (`0x90c87c`, GroupRetreat `0x546080`). It is away like any other that retreats. |
+| General retreat | `0x4d7550` | Picks every task force of the player's still there and not going, then retreats them all. |
+
+A battle a person leads runs to the whole combat timer, where one nobody
+plays stops at half of it (the combat's `+0x2b`, see "The real-time battle").
+
+### What the port does
+
+The original runs a battle live and takes each order as it is clicked. The
+port works a turn's battles out in one go, so an order is a command like
+any other (`Command::BattleOrder`, tag 79): the battle's star, the moment
+in hundredths of a second, who (`Party`: a task force, a ship on its own or
+a planet) and the order. It goes in with the turn's orders, so saves and
+replays play it back. The client keeps the state before the last turn and
+its orders; when the player gives an order while watching a battle, it
+plays that turn again with the order added (`Session::replay_turn`). Up to
+that moment the battle comes out the same, so the film goes on from where
+it was. A network game cannot do this yet (plan 4.8).
+
+These are the port's own:
+
+* A battle is led once its owner gives an order in it; until then, and for
+  every task force without an order, the computer fights it as before,
+  including the side's retreat rule.
+* Orders are checked only in the battle: one for a battle or task force
+  that is not there, or for someone else's task force, does nothing.
+* A retreat makes for a point 10000 away from the middle of the enemy,
+  not straight ahead, which for a task force facing the enemy would be
+  through them. It is away fifteen seconds later, as for any retreat, and
+  then takes no more orders.
+* A task force sent after an enemy fires at it first while it is in
+  range, and stops where it is once that enemy is lost.
+* Indirect fire and carriers are not separate: every task force closes
+  in to its best range against its target.
+* A battle someone leads with no combat timer stops after an hour.
+* Keys M, A, P, H and R for the orders (the labels have them in
+  brackets), G for the general retreat and Tab for the next task force.
+
 ## Retreats (pass 162)
 
 **Who decides.** When a battle is set up (`0x46b050`), each side gets a
@@ -935,6 +988,9 @@ of their own. What differs:
 - The path finder (`0x5afe00`, `0x5adf20`), the detection AI
   (`0x552740`) and the indirect fire and carrier orders (`0x54bb20`) of a
   battle.
+- The combat scheduler (`CombatSchedulerScreen`): before the battles each
+  battle can be ceded to the computer, watched or fought. The port has the
+  player watch from the results and lead by giving orders.
 - Column-level use inside `DEATables` and the other big loaders: the loader
   names every table, but the per-column formulas are in the economy code,
   covered by plan item 2.7b.
