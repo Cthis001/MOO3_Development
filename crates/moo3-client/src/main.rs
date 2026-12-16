@@ -646,6 +646,16 @@ struct Hud {
     /// The space battles the player fought last turn, its side first,
     /// shown until a click or Escape.
     combat: Vec<moo3_sim::battle::BattleRecord>,
+    /// The combat scheduler's rows for the turn's battles with the player
+    /// in them, whether the screen is up, the battles still to show after
+    /// it (with whether the player only watches them), a new mission to
+    /// play the turn again with, and the missions' names.
+    schedule: Vec<moo3_client::scheduler::Row>,
+    scheduling: bool,
+    to_show: std::collections::VecDeque<(moo3_core::StarId, bool)>,
+    watch_only: bool,
+    mission_out: Option<Command>,
+    mission_names: [String; 5],
     /// The battle being watched, over everything else, and which picture
     /// each planet has in one.
     battle: Option<moo3_client::battle_view::View>,
@@ -957,6 +967,19 @@ impl Hud {
             options: None,
             options_done: None,
             combat: Vec::new(),
+            schedule: Vec::new(),
+            scheduling: false,
+            to_show: Default::default(),
+            watch_only: false,
+            mission_out: None,
+            mission_names: moo3_client::scheduler::MISSION_TAGS.map(|(tag, plain)| {
+                strings
+                    .as_ref()
+                    .and_then(|s| s.get(tag))
+                    .unwrap_or(plain)
+                    .trim()
+                    .to_owned()
+            }),
             lead: false,
             battle: None,
             planet_pictures: install
@@ -1219,10 +1242,102 @@ impl Hud {
 
     /// The command panel's layout, when the player may give orders in the
     /// battle shown and has task forces there.
+    /// The combat scheduler, over the whole window.
+    fn schedule_pictures(&self, state: &GameState, painter: &mut InstallPainter) -> Vec<Placed> {
+        use moo3_client::scheduler as sch;
+        let mut out = Vec::new();
+        let (Some(screen), Some(entry)) = (
+            self.all.get(&sch::LAYOUT.to_ascii_lowercase()),
+            self.all.get(&sch::ENTRY.to_ascii_lowercase()),
+        ) else {
+            return out;
+        };
+        let content = sch::screen_content(self.schedule.len());
+        out.extend(content_pictures(screen, [0.0, 0.0], &content, painter));
+        for (i, row) in self.schedule.iter().take(sch::SHOWN).enumerate() {
+            let star = state
+                .galaxy
+                .names
+                .get(row.battle.star.0 as usize)
+                .cloned()
+                .unwrap_or_else(|| format!("Star {}", row.battle.star.0));
+            let content = sch::row_content(state, row, &self.mission_names, star);
+            out.extend(content_pictures(
+                entry,
+                sch::row_origin(i),
+                &content,
+                painter,
+            ));
+        }
+        out
+    }
+
+    /// A click on the combat scheduler.
+    fn schedule_click(&mut self, q: [f32; 2], state: &GameState) {
+        use moo3_client::scheduler::{self as sch, Click, Mode};
+        match sch::click(q, self.schedule.len()) {
+            Some(Click::Mode(i, mode)) => self.schedule[i].mode = mode,
+            Some(Click::Mission(i, b)) => {
+                let row = &self.schedule[i];
+                if let Some(&m) = row.missions.get(b).filter(|&&m| m != row.mission()) {
+                    self.mission_out = Some(Command::BattleMission {
+                        star: row.battle.star,
+                        against: row.against,
+                        mission: m,
+                    });
+                }
+            }
+            Some(Click::CedeAll) => {
+                for r in &mut self.schedule {
+                    r.mode = Mode::Cede;
+                }
+                self.next_phase(state);
+            }
+            Some(Click::NextPhase) => self.next_phase(state),
+            None => {}
+        }
+    }
+
+    /// Close the scheduler and show the battles the player takes part in,
+    /// one after another.
+    fn next_phase(&mut self, state: &GameState) {
+        use moo3_client::scheduler::Mode;
+        self.scheduling = false;
+        self.to_show = self
+            .schedule
+            .iter()
+            .filter(|r| r.mode != Mode::Cede)
+            .map(|r| (r.battle.star, r.mode == Mode::Watch))
+            .collect();
+        self.show_next_battle(state);
+    }
+
+    /// Close the battle shown, and show the next one the player chose to.
+    fn close_battle(&mut self, state: &GameState) {
+        self.battle = None;
+        self.show_next_battle(state);
+    }
+
+    fn show_next_battle(&mut self, state: &GameState) {
+        while self.battle.is_none() {
+            let Some((star, watch)) = self.to_show.pop_front() else {
+                return;
+            };
+            let record = self.combat.iter().find(|b| b.star == star);
+            self.battle = record.and_then(|b| {
+                moo3_client::battle_view::View::new(state, b, self.planet_pictures.as_ref())
+            });
+            self.watch_only = watch;
+        }
+    }
+
     fn battle_panel(&self, player: Option<EmpireId>) -> Option<&moo3_data::layout::Layout> {
         let view = self.battle.as_ref()?;
         let me = player?;
-        let on = self.lead && view.moment().is_some() && !view.pieces_of(&[me]).is_empty();
+        let on = self.lead
+            && !self.watch_only
+            && view.moment().is_some()
+            && !view.pieces_of(&[me]).is_empty();
         on.then(|| self.all.get(&battle_panel::LAYOUT.to_ascii_lowercase()))
             .flatten()
     }
@@ -1514,6 +1629,14 @@ impl Hud {
             .player
             .map(|me| main_screen::own_battles(&report.battles, me))
             .unwrap_or_default();
+        // The scheduler comes up for a turn played here, which a new
+        // mission can play again.
+        self.schedule = session
+            .player
+            .map(|me| moo3_client::scheduler::rows(&report.schedule, me, &self.schedule))
+            .unwrap_or_default();
+        self.scheduling = session.can_replay() && !self.schedule.is_empty();
+        self.to_show.clear();
         self.sitrep = match session.player {
             Some(me) => {
                 moo3_client::sitrep::changes(before, &session.state, report, me, &self.names)
@@ -1902,9 +2025,14 @@ impl Hud {
         if self.waiting {
             return (true, None);
         }
+        if self.scheduling {
+            self.schedule_click(q, state);
+            return (true, None);
+        }
         // A click on one of the combat results shows that battle; any
         // other closes them.
         if !self.combat.is_empty() && !self.confirm_exit {
+            self.watch_only = false;
             let hit = main_screen::combat_entry(q, self.combat.len());
             let battle = hit.and_then(|i| self.combat.get(i));
             self.battle = battle.and_then(|b| {
@@ -2714,6 +2842,9 @@ impl Hud {
         painter: &mut InstallPainter,
     ) -> Vec<Placed> {
         let mut out = Vec::new();
+        if self.scheduling {
+            return self.schedule_pictures(state, painter);
+        }
         let results = self
             .all
             .get(&main_screen::COMBAT_RESULTS.to_ascii_lowercase());
@@ -3385,7 +3516,7 @@ impl App {
                 }
             }
             if view.finished() {
-                self.hud.battle = None;
+                self.hud.close_battle(&self.session.state);
             }
             self.refresh();
         }
@@ -3486,7 +3617,7 @@ impl App {
                         Key::Named(NamedKey::Space) => view.paused = !view.paused,
                         Key::Named(NamedKey::Home) => view.restart(),
                         Key::Named(NamedKey::Escape) => {
-                            self.hud.battle = None;
+                            self.hud.close_battle(&self.session.state);
                             self.refresh();
                         }
                         Key::Named(NamedKey::Tab) => key = Some('\t'),
@@ -3661,8 +3792,11 @@ impl App {
     /// in the battle as it now goes.
     fn show_turn(&mut self, before: &GameState, report: &TurnReport) {
         let open = self.hud.open.clone();
+        let (scheduling, to_show) = (self.hud.scheduling, self.hud.to_show.clone());
         self.hud.turn_done(before, &self.session, report);
         self.hud.open = open;
+        self.hud.scheduling = scheduling;
+        self.hud.to_show = to_show;
         let Some(old) = self.hud.battle.take() else {
             return;
         };
@@ -4751,6 +4885,11 @@ impl ApplicationHandler for App {
                 for order in order.into_iter().chain(self.hud.ground_orders.drain(..)) {
                     self.session.queue(order);
                 }
+                if let Some(mission) = self.hud.mission_out.take() {
+                    if let Some((before, report)) = self.session.replay_turn(vec![mission]) {
+                        self.show_turn(&before, &report);
+                    }
+                }
                 self.send_chat();
                 // The press sound of the control that took the click (a
                 // button's, a panel tab's, ...), and what else it set off.
@@ -5148,6 +5287,13 @@ fn main() -> ExitCode {
             let (used, order) = hud.click(at, right, &session.state, player, session.queued());
             for order in order.into_iter().chain(hud.ground_orders.drain(..)) {
                 session.queue(order);
+            }
+            if let Some(mission) = hud.mission_out.take() {
+                if let Some((before, report)) = session.replay_turn(vec![mission]) {
+                    let keep = (hud.scheduling, hud.to_show.clone());
+                    hud.turn_done(&before, &session, &report);
+                    (hud.scheduling, hud.to_show) = keep;
+                }
             }
             // The front screens lead on to each other here too.
             match hud.front_act.take() {

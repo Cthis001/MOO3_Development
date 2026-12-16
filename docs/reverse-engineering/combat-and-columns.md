@@ -1040,8 +1040,50 @@ above, before each battle in `fight_battles`. What is simpler or a guess:
 * the won-at-once check counts the planet's side's ships in the battle,
   and the planet's list at slot `0x27c` is not read.
 
-A person's side takes the computer's choice until the combat scheduler
-lets them pick (the next pass).
+## The combat scheduler (pass 210)
+
+Before the space battles are shown, the original puts up the combat
+scheduler (`0x47f840` for the space phase, `0x484dd0` ground, `0x486a30`
+bombardment; layout `schedule` in `CombatSchedulerScreen.dat`). It lists
+each battle the player is in as a `comEntry` row:
+
+* SYSTEM, the star;
+* PARTICIPATION MODE, a radio group (`ParModeR`): Cede Control, Watch or
+  Control Combat;
+* COMBAT ACTION, a radio group (`CmbtActR`) of three buttons that the
+  screen fills with the missions open to the player's side (`SCHACT00` to
+  `SCHACT04`);
+* FRIENDLY and HOSTILE PLAYERS, each side's empires and strength;
+* STATUS, with a COMMIT button.
+
+CEDE CONTROL AND COMMIT ALL REMAINING BATTLES (`0x475350`) cedes every
+battle not yet decided, and NEXT PHASE (`0x484c60`) asks the same
+(`CEDEALL`) unless every battle is committed. A choice goes out as a
+`tCombatSchedulerActions` message: kind 2 the mode, kind 3 the mission,
+kind 4 the planet target; once every side has committed, kind 1 pairs
+the missions ("Battle missions" above).
+
+The port plays the turn before the screen shows, so a new mission is the
+order `Command::BattleMission { star, against, mission }`, kept in
+`BattleOrders::missions` and played again with the turn as a battle
+order is: where the mission is open to the player's side it takes the
+computer's place (`battle::plan`), and the screen then shows what came of
+the battle. `TurnReport::schedule` lists each battle with a person in it
+(`battle_missions::Scheduled`: the sides, their ships, open and computer
+missions, the missions gone in with, and whether it was fought, called
+off or won without a fight). The client's `moo3_client::scheduler` draws
+the rows over the window, from the layouts, and after NEXT PHASE shows
+each battle the player watches (without the command panel) or controls,
+in turn, before the results.
+
+Port choices:
+
+* a battle starts as Control Combat;
+* a row has no COMMIT: NEXT PHASE commits them all, so it does not ask;
+* the strength shown is each side's ship count;
+* SYSTEM VIEW for SELECTED BATTLE and the time remaining are not used,
+  and a network game has no scheduler yet (its battles are fought
+  together, plan 4.8, with the computer's missions).
 
 ## Battle sounds (pass 206)
 
@@ -1208,11 +1250,8 @@ of their own. What differs:
 - The path finder (`0x5afe00`, `0x5adf20`), the detection AI
   (`0x552740`) and the indirect fire and carrier orders (`0x54bb20`) of a
   battle.
-- The combat scheduler's screen (`CombatSchedulerScreen`): before the
-  battles each battle can be ceded to the computer, watched or fought, and
-  a person can change their side's mission. The missions themselves are
-  ported (pass 209); the port has the player watch from the results and
-  lead by giving orders.
+- The combat scheduler in a network game, its SYSTEM VIEW button, and its
+  ground and bombardment phases (`0x484dd0`, `0x486a30`).
 - Column-level use inside `DEATables` and the other big loaders: the loader
   names every table, but the per-column formulas are in the economy code,
   covered by plan item 2.7b.

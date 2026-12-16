@@ -216,6 +216,44 @@ pub fn setup(
     }
 }
 
+/// What came of a battle's missions.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Came {
+    /// It was fought, at the planet if there is one.
+    Fought(Option<usize>),
+    /// The missions called it off.
+    CalledOff,
+    /// This side took the planet without a fight.
+    Won(usize, usize),
+}
+
+/// A battle with a person in it, as the combat scheduler shows it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Scheduled {
+    pub star: StarId,
+    /// The main empire of each side.
+    pub empires: [EmpireId; 2],
+    /// Every empire of each side, the main one first.
+    pub sides: [Vec<EmpireId>; 2],
+    /// How many ships each side has there.
+    pub ships: [usize; 2],
+    /// The missions each side may take.
+    pub open: [Open; 2],
+    /// The computer's mission for each side.
+    pub computer: [u8; 2],
+    /// The missions the sides went in with: a person's choice where they
+    /// made one.
+    pub missions: [u8; 2],
+    pub came: Came,
+}
+
+impl Scheduled {
+    /// The side an empire is on.
+    pub fn side_of(&self, empire: EmpireId) -> Option<usize> {
+        (0..2).find(|&i| self.sides[i].contains(&empire))
+    }
+}
+
 /// One side of a battle, as the computer's choice sees it.
 #[derive(Debug, Clone, Default)]
 pub struct Side {

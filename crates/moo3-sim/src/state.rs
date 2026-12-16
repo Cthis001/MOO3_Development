@@ -136,6 +136,9 @@ pub struct TurnReport {
     pub rejected: Vec<Rejected>,
     /// The space battles fought, in the order fought.
     pub battles: Vec<crate::battle::BattleRecord>,
+    /// The space battles with a person in them, as the combat scheduler
+    /// shows them: each side's missions and what came of them.
+    pub schedule: Vec<crate::battle_missions::Scheduled>,
     /// The ground battles fought, in the order fought.
     pub ground: Vec<crate::ground::GroundRecord>,
     /// The situation reports raised since the last turn's report (those
@@ -815,6 +818,7 @@ impl GameState {
             applied: Vec::new(),
             rejected: Vec::new(),
             battles: Vec::new(),
+            schedule: Vec::new(),
             ground: Vec::new(),
             reports: Vec::new(),
             hash: StateHash {
@@ -833,7 +837,10 @@ impl GameState {
                 Phase::AgeGalaxy => self.age_galaxy(),
                 Phase::FindBattles => conflicts = crate::battle::find_battles(self),
                 Phase::SpaceCombat => {
-                    report.battles = crate::battle::fight_battles(self, &conflicts);
+                    let (battles, schedule) =
+                        crate::battle::fight_scheduled_battles(self, &conflicts);
+                    report.battles = battles;
+                    report.schedule = schedule;
                     self.file_research_requests(&report.battles);
                     for b in &report.battles {
                         self.reports.extend(crate::reports::battle(b));
@@ -3164,6 +3171,7 @@ impl GameState {
                 | Command::DestroyPlanet { .. }
                 | Command::GroundPlan { .. }
                 | Command::BattleOrder { .. }
+                | Command::BattleMission { .. }
                 | Command::GroundWeapons { .. }
                 | Command::SendMessage { .. }
                 | Command::CallAlly { .. }
@@ -3924,6 +3932,30 @@ impl GameState {
                     at: i64::from(*at),
                     who: *who,
                     order: *order,
+                });
+                Ok(())
+            }
+            (
+                Issuer::Empire(id),
+                Command::BattleMission {
+                    star,
+                    against,
+                    mission,
+                },
+            ) => {
+                if *mission >= crate::battle_missions::NONE {
+                    return Err(Rejection::Invalid(format!("no battle mission {mission}")));
+                }
+                // Whether the battle is there, and the mission open, is
+                // only known when the battles are found. The last word
+                // counts.
+                let orders = &mut self.fleets.battle_orders.missions;
+                orders.retain(|m| !(m.by == id && m.star == *star && m.against == *against));
+                orders.push(crate::battle_orders::Chosen {
+                    by: id,
+                    star: *star,
+                    against: *against,
+                    mission: *mission,
                 });
                 Ok(())
             }

@@ -54,6 +54,19 @@ pub struct Given {
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct BattleOrders {
     pub given: Vec<Given>,
+    /// The missions people chose in the combat scheduler.
+    pub missions: Vec<Chosen>,
+}
+
+/// A person's mission for their side of the battle at `star` against
+/// `against` (the combat scheduler's action, `tCombatSchedulerActions`
+/// kind 3). See [`crate::battle_missions`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Chosen {
+    pub by: EmpireId,
+    pub star: StarId,
+    pub against: EmpireId,
+    pub mission: u8,
 }
 
 impl StableHash for BattleOrders {
@@ -64,6 +77,12 @@ impl StableHash for BattleOrders {
             h.u32(g.star.0);
             h.i64(g.at);
             h.bytes(format!("{:?}{:?}", g.who, g.order).as_bytes());
+        }
+        for m in &self.missions {
+            h.u32(m.by.0);
+            h.u32(m.star.0);
+            h.u32(m.against.0);
+            h.u8(m.mission);
         }
     }
 }
