@@ -555,13 +555,13 @@ this queue), reordering, the counts and the lock are not wired.
 ## System panel buttons
 
 Below the system panel's list (`SInfoRct`) are CREATE GROUND TRANSPORT
-(`DspGFBtn`) and DEPLOY TASK FORCE (`DspTFBtn`). Their dialogs in the
-original are not traced. In the port, DEPLOY TASK FORCE forms a colony
+(`DspGFBtn`) and DEPLOY TASK FORCE (`DspTFBtn`). The
+original's DEPLOY TASK FORCE dialog is not traced. In the port, DEPLOY TASK FORCE forms a colony
 task force from a free colony ship, or else a task force of the first
 mission the free ships can make at the smallest size. CREATE GROUND
-TRANSPORT forms a transport (mission 5) from the free ships. It carries
-as many of the empire's waiting ground units (pool units done
-regrouping) as the ships can, with a duty to defend the star. The panel
+TRANSPORT opens the ground force screen (below). Its force goes aboard a
+transport (mission 5) formed from the free ships, with a duty to defend
+the star. The panel
 lists the free ships as "Free ships".
 
 A click on a planet of an empire the player is at war with attacks it
@@ -604,6 +604,43 @@ the side draws its own. The plans are listed by `0x5997a0` under the
 strings that `MiscParams`' `Unicode` column names (`0x58de70`). Picking one
 of fixed intensity lights High or Low (`0x440690`). For the others the
 port lights neither, as the choice does nothing (original bug 67).
+
+## Ground force screen
+
+`armyBase` (`ArmyScreen.dat`, 796x529) is where a player forms a ground
+force (pass 196, `formation_window.rs`). `0x4b4540` sets it up over the
+army builder at empire slot `0x3ec` (`0x590ab0`). The file also holds
+older versions of the screen (`armySrc`, `armyDSrc`), which are not used.
+
+The original opens it (`0x4b5e90`) in two ways: from GO TO GROUND FORCE
+CREATION on the planet screen's military panel (`Military_Info`,
+`Go2GFrcR`), and when a ground transport is created. The port has no
+military panel, so that button stands beside the planet's build list.
+
+| Rect | What it shows | In the port |
+| --- | --- | --- |
+| `dsnOrds` | the force's type (infantry to battleoids), size and quality, and AUTO-BUILD (`0x592840`) | yes; a click steps a menu on and a right click back |
+| `dsnRules` | the rules (`0x5911b0`), red while broken, or that the force cannot be built | yes |
+| `tskFName` | the force's name | no: the port's forces have none |
+| `FormsBkg` | the force's units | yes; units alike share a line with their count, as the lists do not scroll |
+| `SelStatR` | the picked unit's figures (`0x4b4d30`) | yes, but its picture and equipment |
+| `accBase` | the waiting units, by type and species or in the delay box (still regrouping) | yes, as above |
+
+It opens on a division of infantry of recruit quality, filled if it can
+be. With `n` the size from `GCArmySize` for the quality and size:
+
+* at least half of `n`, rounded up, at the quality or better. The words
+  name the type, but any type counts (original bug 69);
+* at most `n` combat units, and at most a third of `n` of other types;
+* at most 1, 4 or 9 support units for a division, corps or army;
+* for a transport, the port adds the task force screen's rule that the
+  free ships can carry the force (`TFRule18`).
+
+A menu only changes what is asked for; AUTO-BUILD fills the force again. A
+click picks a unit, and a right click moves one at once, as the
+original's double click does. ACCEPT (`0x4b2df0`, `0x591970`) works once
+every rule is kept: it gives order `GarrisonTroops` for a planet or
+`FormTransport` for a transport. CANCEL or Escape closes the screen.
 
 ## Multi-player setup
 

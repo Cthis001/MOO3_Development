@@ -68,7 +68,9 @@
 
 - 2.13 the "Not confirmed" list answered (pass 190, docs/rules/manual-vs-game.md), and two rules it turned up: who fights (`battle::{ships_at, in_reserve, MOST_TASK_FORCES, MOST_SYSTEM_SHIPS}`) and who may land (`colonize::{kept_away, contested}`).
 
-- 5.2 what a side may order in a ground battle (pass 194, "What a side may order" in docs/reverse-engineering/ground-combat.md): `Command::GroundWeapons` (code 78), `ground::{WeaponsOrder, usable_plan, high_intensity}`, `GroundRules::plan_limits`. The window that sets them and the battle plan (pass 195, "Ground battle window" in docs/reverse-engineering/ui-layouts.md): `ground_window::Window`, `Hud.ground`, `GroundRules::plan_tags`; check boxes in a view can go by `parent/name`. Open: the window's DETAILS tab, and the ground formation screen (mix rules at `0x5911b0`).
+- 5.2 the ground force screen (pass 196, "Ground force screen" in docs/reverse-engineering/ui-layouts.md): `formation_window::Window`, `Hud.formation`, `ground::{Formation, formation_reach, fill_formation, formation_rules}` (shared with the computer's `build_army_in`), `View::red`. `main_screen::transport_order` now takes the units and the level. Next: ground equipment (empire slot `0x3e4`, `0x67dcf0`); every `Force::gear` is `None` today, so research does not arm troops, and the screen hides its Equipment lines.
+
+- 5.2 what a side may order in a ground battle (pass 194, "What a side may order" in docs/reverse-engineering/ground-combat.md): `Command::GroundWeapons` (code 78), `ground::{WeaponsOrder, usable_plan, high_intensity}`, `GroundRules::plan_limits`. The window that sets them and the battle plan (pass 195, "Ground battle window" in docs/reverse-engineering/ui-layouts.md): `ground_window::Window`, `Hud.ground`, `GroundRules::plan_tags`; check boxes in a view can go by `parent/name`. Open: the window's DETAILS tab.
 
 - 5.2 attacks from the client (pass 189, "System panel buttons" in docs/reverse-engineering/ui-layouts.md): `main_screen::{attack_order, attack_of}`; `Session::queue` keeps one attack a task force; `ground::bombard_power`.
 

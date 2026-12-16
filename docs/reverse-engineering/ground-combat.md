@@ -716,7 +716,8 @@ pool unit to a place: a unit can join a force anywhere.
 Ported: `Empire::troop_pool`, `Trooper::regroup`,
 `ground::return_to_pool`, `disband_force`, `take_from_pool` and
 `regroup_pool` (run in the galaxy's aging step), and two orders that
-each make a force and fill it from the pool: `LoadTroops` (aboard one of
+each make a force and fill it from the pool (the player picks the units
+on the ground force screen, see `ui-layouts.md`): `LoadTroops` (aboard one of
 the issuer's task forces) and `GarrisonTroops` (on one of its
 colonies). A side beaten outright in a ground battle now breaks its
 forces up into the pool instead of losing them. Order 78 is ported in
