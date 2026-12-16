@@ -323,8 +323,9 @@ too.
 * **Every other technology** (ship parts, buildings, ground units): its
   `Global_Tags` are added the same way. Only ten have any (`DlayTech`).
   Ground unit technologies also raise the empire's best known infantry
-  weapon, shield, armour and armour level (`GdWpInfo`, `GdShInfo`,
-  `GdAMInfo`, `GdALInfo`, rounded); not ported until ground combat is.
+  weapon, shield, armour and armour level (`InfoGdWp`, `InfoGdSh`,
+  `InfoGdAM`, `InfoGdAL`, rounded; their halves were swapped here before
+  pass 197). See "Ground equipment" in `ground-combat.md`.
 * **`=` entries**: if the list already has an `=` entry of the same tag, no
   new entry is added; the old one takes the new value if it is better. A
   tag is better higher when its `UpOrDown` in `Modifiers.txt` (`Modifier

@@ -71,6 +71,32 @@ fn own_value(a: &moo3_data::rules::tech::TechApplication, tag: &str) -> Option<F
         .map(|e| e.value)
 }
 
+/// The rows of the ground equipment tables a technology gives (the end of
+/// `0x55ec90`): its `InfoGd..` values, rounded. The original reads them for
+/// any class but `Achieve`.
+fn own_gear(a: &moo3_data::rules::tech::TechApplication) -> crate::ground::Gear {
+    if a.class.trim() == "Achieve" {
+        return crate::ground::Gear::default();
+    }
+    let best = |tag: &str| {
+        let rows = a.values.iter().filter(|m| m.tag.trim() == tag);
+        rows.filter_map(|m| match m.value {
+            moo3_data::modifier::Value::Number(v) => {
+                usize::try_from(crate::modifiers::fixed_from_f64(v).round()).ok()
+            }
+            _ => None,
+        })
+        .max()
+        .unwrap_or(0)
+    };
+    crate::ground::Gear {
+        armor_level: best("InfoGdAL"),
+        armor_material: best("InfoGdAM"),
+        shield: best("InfoGdSh"),
+        weapon: best("InfoGdWp"),
+    }
+}
+
 /// The original's map order for an id.
 pub(crate) fn map_key(id: &str) -> [u8; 8] {
     let b = id.as_bytes();
@@ -157,6 +183,7 @@ impl ResearchRules {
                     .iter()
                     .filter_map(crate::modifiers::Entry::from_data)
                     .collect(),
+                gear: own_gear(a),
                 building: crate::planet_buildings::BuildingRule::new(&a.sort_tags, &a.values),
                 cost: own_value(a, "Cost"),
                 min_turns: own_value(a, "MinTurn"),
@@ -417,6 +444,17 @@ impl Research {
                     .project
                     .is_some_and(|p| p.state == crate::projects::state::COMPLETE)
         })
+    }
+
+    /// The empire's ground equipment (empire slot `0x3e4`): the best row of
+    /// each table that a technology it knows gives. The original keeps the
+    /// rows and raises them as each technology is learned (`0x55ec90`).
+    pub fn gear(&self, rules: &ResearchRules) -> crate::ground::Gear {
+        let known = rules.applications.iter().zip(&self.apps).filter(|(_, a)| {
+            a.project
+                .is_some_and(|p| p.state == crate::projects::state::COMPLETE)
+        });
+        known.fold(crate::ground::Gear::default(), |g, (a, _)| g.best(a.gear))
     }
 
     /// The ids of every application the empire knows: [`Self::knows`] for

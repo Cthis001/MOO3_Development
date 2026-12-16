@@ -220,7 +220,8 @@ impl Window {
         };
         let units = self.ours(state, viewer, queued);
         let rows: Vec<ground::UnitRows> = units.iter().map(|t| t.rows).collect();
-        let vertical = ground::makeup(&races.ground, &rows, None).vertical;
+        let gear = ground::gear_of(&ground::equipment(state), viewer);
+        let vertical = ground::makeup(&races.ground, &rows, gear.as_ref()).vertical;
         (0..PLANS.len())
             .filter(|&p| ground::plan_allowed(p, self.attacking))
             .filter(|&p| {

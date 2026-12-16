@@ -41,14 +41,14 @@ const ADD: &str = "AddShipR";
 const REMOVE: &str = "ClrSUnit";
 const CLEAR: &str = "ClrAUnit";
 
-/// Not drawn: the force's name, which the port does not keep, the unit's
-/// picture, and its equipment, which the port does not give units yet.
-const HIDDEN: [&str; 4] = ["tskFName", "EUINRect@16,150", "IconPicR", "@10,207"];
-const TITLES: [&str; 2] = ["CbtValsR", "PrfValsR"];
+/// Not drawn: the force's name, which the port does not keep, and the
+/// unit's picture.
+const HIDDEN: [&str; 3] = ["tskFName", "EUINRect@16,150", "IconPicR"];
+const TITLES: [&str; 3] = ["CbtValsR", "PrfValsR", "@10,207"];
 
 /// How far figures move right, clear of their labels: the count of units,
 /// then the picked unit's.
-const MOVED: [(&str, f32); 7] = [
+const MOVED: [(&str, f32); 11] = [
     ("@83,1", 10.0),
     ("@52,0", 18.0),
     ("@88,0", 16.0),
@@ -56,6 +56,10 @@ const MOVED: [(&str, f32); 7] = [
     ("@32,0", 18.0),
     ("@46,0", 20.0),
     ("@75,0", 24.0),
+    ("@51,0", 18.0),
+    ("@41,0", 18.0),
+    ("@67,0", 22.0),
+    ("@86,0", 30.0),
 ];
 
 /// The drop-down menus. A click steps each one on and a right click back.
@@ -481,7 +485,7 @@ impl Window {
             }
         }
         t.insert("NumUnitR/@83,1".into(), self.units.len().to_string());
-        self.figures(game, rules, t);
+        self.figures(game, rules, strings, t);
         let force = Self::lines(game, &self.units);
         let waiting = Self::lines(game, &self.waiting(game));
         c.tables = vec![
@@ -496,6 +500,7 @@ impl Window {
         &self,
         game: Game<'_>,
         rules: &GroundRules,
+        strings: &Strings,
         texts: &mut std::collections::BTreeMap<String, String>,
     ) {
         let picked = self.picked.and_then(|like| {
@@ -510,7 +515,8 @@ impl Window {
             ("@2,72/@43,0", stat::ARMOR),
             ("@2,86/@32,0", stat::HITS),
         ];
-        let value = |s| picked.map(|t| ground::base_stat(rules, &t.rows, None, s));
+        let gear = ground::gear_of(&ground::equipment(game.state), game.viewer);
+        let value = |s| picked.map(|t| ground::base_stat(rules, &t.rows, gear.as_ref(), s));
         for (rect, s) in figures {
             let words = value(s).map_or(String::new(), |v| v.to_string());
             texts.insert(rect.into(), words);
@@ -528,6 +534,18 @@ impl Window {
         ];
         for (rect, words) in liked {
             texts.insert(rect.into(), words.into());
+        }
+        // Its empire's equipment, the same for every unit.
+        let gear = gear.unwrap_or_default();
+        let carried = [
+            ("@1,17/@51,0", "Weapons", gear.weapon),
+            ("@1,31/@41,0", "Combat Shields", gear.shield),
+            ("@1,45/@67,0", "Armor Level", gear.armor_level),
+            ("@1,59/@86,0", "Armor Material", gear.armor_material),
+        ];
+        for (rect, table, row) in carried {
+            let words = picked.map(|_| row_name(rules, strings, table, row));
+            texts.insert(rect.into(), words.unwrap_or_default());
         }
     }
 }
@@ -639,6 +657,7 @@ mod tests {
         assert!(w.picked.is_some_and(|p| p.kind == unit::ARMOR));
         let c = w.content(game, &strings);
         assert!(!c.view.texts["@2,86/@32,0"].is_empty());
+        assert!(!c.view.texts["@1,17/@51,0"].is_empty());
         press(&mut w, middle(ADD), false);
         assert_eq!(w.units.len(), corps);
         assert!(w.units.contains(&(corps as u32)));

@@ -1350,18 +1350,19 @@ fn send(
 
 /// A ground force's strength (`0x59e160`): each unit's `Strength` times
 /// the hits it has left over its full `Hits` (`0x59f2b0`), added up.
-/// Ground equipment is not tracked, so none counts.
+/// `gear` is its empire's ground equipment.
 pub fn force_strength(
     rules: &moo3_data::rules::GroundRules,
     f: &crate::ground::GroundForce,
+    gear: Option<&crate::ground::Gear>,
 ) -> i64 {
     use moo3_data::rules::ground::stat;
     f.units
         .iter()
         .map(|u| {
-            let strength = crate::ground::base_stat(rules, &u.rows, None, stat::STRENGTH);
-            let hits = crate::ground::base_stat(rules, &u.rows, None, stat::HITS);
-            let left = u.hits_left(rules, None);
+            let strength = crate::ground::base_stat(rules, &u.rows, gear, stat::STRENGTH);
+            let hits = crate::ground::base_stat(rules, &u.rows, gear, stat::HITS);
+            let left = u.hits_left(rules, gear);
             // Unsigned in the original.
             match (u64::try_from(strength * left), u64::try_from(hits)) {
                 (Ok(a), Ok(b)) if b > 0 => i64::try_from(a / b).unwrap_or(i64::MAX),
@@ -1380,10 +1381,12 @@ fn troops_on(
     diplomacy: &Diplomacy,
     planet: &crate::system::Planet,
     me: EmpireId,
+    gear: &[(EmpireId, crate::ground::Gear)],
 ) -> (i64, Option<EmpireId>, i64, bool) {
     let (mut held, mut other, mut theirs, mut alone) = (0, None, 0, true);
     for f in &planet.troops {
-        let s = force_strength(rules, f);
+        let its = crate::ground::gear_of(gear, f.empire);
+        let s = force_strength(rules, f, its.as_ref());
         if Some(f.empire) == planet.owner {
             held += s;
         } else if Some(f.empire) == other {
@@ -1538,6 +1541,8 @@ pub fn land_or_bombard(state: &GameState, me: EmpireId) -> Vec<Command> {
         return smackdown_arrival(state, me);
     }
     let ground = &races.ground;
+    let gear = crate::ground::equipment(state);
+    let my_gear = crate::ground::gear_of(&gear, me);
     let fleets = &state.fleets;
     let mut stars: BTreeMap<StarId, Vec<&TaskForce>> = BTreeMap::new();
     for tf in &fleets.task_forces {
@@ -1587,11 +1592,12 @@ pub fn land_or_bombard(state: &GameState, me: EmpireId) -> Vec<Command> {
                         .troops
                         .iter()
                         .filter(|f| f.empire == me)
-                        .map(|f| force_strength(ground, f))
+                        .map(|f| force_strength(ground, f, my_gear.as_ref()))
                         .sum::<i64>();
                 }
             }
-            let (held, other, theirs, alone) = troops_on(ground, &state.diplomacy, planet, me);
+            let (held, other, theirs, alone) =
+                troops_on(ground, &state.diplomacy, planet, me, &gear);
             let bombard = |out: &mut Vec<Command>, level: u8| {
                 for tf in &tfs {
                     out.push(Command::Bombard {

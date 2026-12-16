@@ -623,7 +623,7 @@ military panel, so that button stands beside the planet's build list.
 | `dsnRules` | the rules (`0x5911b0`), red while broken, or that the force cannot be built | yes |
 | `tskFName` | the force's name | no: the port's forces have none |
 | `FormsBkg` | the force's units | yes; units alike share a line with their count, as the lists do not scroll |
-| `SelStatR` | the picked unit's figures (`0x4b4d30`) | yes, but its picture and equipment |
+| `SelStatR` | the picked unit's figures (`0x4b4d30`) | yes, but its picture; its empire's equipment since pass 197 |
 | `accBase` | the waiting units, by type and species or in the delay box (still regrouping) | yes, as above |
 
 It opens on a division of infantry of recruit quality, filled if it can

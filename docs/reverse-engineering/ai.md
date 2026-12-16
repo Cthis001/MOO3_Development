@@ -1125,7 +1125,7 @@ ported, and the owner's ships of base designs at the star count as the
 planet's ships. Bombardments come later in the port's turn, so the AI
 bombards once a turn (an order for each task force, as the port
 bombards with one task force at a time) and looks again the next turn.
-Ground equipment is not tracked, so it counts for no unit. Planet
+Each force counts with its empire's ground equipment (pass 197). Planet
 destroyers came in pass 187
 ([`ground-combat.md`](ground-combat.md), "Destroying a planet"). A task force that
 lands disbands, so it gives no orders at the system's later planets (the
