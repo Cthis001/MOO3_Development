@@ -653,6 +653,49 @@ at half the timer, at least two minutes. The provisional resolver keeps
 its own firing (every mount when ready, one engagement distance), since
 positions, ranges and movement are not ported yet.
 
+## Where the sides start (pass 202)
+
+`0x4762d0` (the last step of stage 1, `0x46bf70`) places the task forces.
+Earlier notes said the placement belonged to the 3D scene; it does not.
+A task force keeps its own place at `+0xd`, `+0x11` and `+0x15` (floats,
+the plane and the height, always 0 here). The map runs from -68000 to
+68000 both ways (`0x54f0f0` keeps every target inside it).
+
+**The distance.** Every task force's longest range is estimated
+(`0x5a7ef0`): 40 bands of 1700, and the answer is the far end of the last
+band where it would do any damage. The longest of all task forces on both
+sides, times 1.25, and between 5000 and 60000, is the starting distance.
+With no range at all it is 5000. When an owner byte (`+0xc`) is 32, the
+range is used without the 1.25 and the floor; the top of 60000 still
+holds.
+
+**The directions.** One roll of 0 to 7 picks a compass direction: 0 is
++y, 1 is +x +y, and so on clockwise. A diagonal is not shortened, so it
+is 1.41 times as far out.
+
+* *Both sides marked as holding a planet* (side `+0x38` and `+0x88` of
+  the combat, set to 3 by `0x46b480`): each side starts at half the
+  distance from the middle. The second side's direction is the first's
+  plus 5, 4 or 3 (a roll of 0 to 2), so opposite or an eighth off it.
+* *One side holds the planets:* its task forces stand in a ring 4675 from
+  the star, evenly spaced. The attacker starts at the whole distance. If
+  that is within 14400 of one of the points collected from the planets,
+  it starts 3400 further out.
+
+**In a side.** The first task force takes the side's spot. The others go
+left and right of it in turn, 3600 apart. From the sixth on they form a
+second row, 3600 further out and 1800 to the side.
+
+When a setting (`0x97a11f`) is on, the sides are just laid out in lines;
+what sets it is not traced.
+
+**Movement.** Each frame (`0x532bc0`) a task force turns toward its
+target at its turn rate (`+0x3c`, in 8192nds of a circle) and moves along
+its heading at its speed (`+0x40`), both per second. The ships keep their
+places in the formation around it (`tSCD_FormationManuvering`). The
+path finder (`0x5afe00`, not read) knows each planet as a circle of
+1000 plus 5 for each point of its size value (`0x5af4d0`).
+
 ## Retreats (pass 162)
 
 **Who decides.** When a battle is set up (`0x46b050`), each side gets a

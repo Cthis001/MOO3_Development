@@ -12,6 +12,7 @@
 pub mod ai;
 pub mod antarans;
 pub mod battle;
+pub mod battle_map;
 pub mod breakaway;
 pub mod budget;
 pub mod building;
