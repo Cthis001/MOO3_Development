@@ -1512,8 +1512,8 @@ fn smackdown_arrival(state: &GameState, me: EmpireId) -> Vec<Command> {
 /// * a planet with defense bases (planet slot 58) or ships of its own
 ///   (slot 60, here the owner's bases at the star) is left alone;
 /// * with no troops aboard, and none of mine or of a treaty partner's on
-///   the planet, it is bombarded at full strength (a planet destroyer would
-///   destroy it; the AI designs none yet);
+///   the planet, the first task force with a planet destroyer destroys it
+///   (`0x6377e0`), or failing that it is bombarded at full strength;
 /// * if another empire's troops are fighting there, it is left alone;
 /// * if the planet has people and my troops aboard and on the planet are
 ///   stronger than the owner's there, every task force with troops lands
@@ -1603,6 +1603,17 @@ pub fn land_or_bombard(state: &GameState, me: EmpireId) -> Vec<Command> {
                 }
             };
             if !carrying && alone {
+                let destroyer = tfs
+                    .iter()
+                    .find(|t| crate::destroy::carries_destroyer(state, t));
+                if let Some(tf) = destroyer {
+                    out.push(Command::DestroyPlanet {
+                        task_force: tf.id,
+                        star,
+                        orbit: planet.orbit,
+                    });
+                    continue;
+                }
                 bombard(&mut out, crate::ground::FULL_BOMBARDMENT);
                 continue;
             }

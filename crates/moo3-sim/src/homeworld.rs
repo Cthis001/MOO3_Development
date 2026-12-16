@@ -2208,6 +2208,7 @@ mod tests {
                 temperature: Fixed::ZERO,
                 temperature_index: 0,
                 terraformed: None,
+                destroyed: false,
                 regions: vec![region(a), region(b)],
             },
             year: Fixed::ONE,

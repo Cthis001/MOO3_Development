@@ -465,6 +465,7 @@ mod tests {
                 temperature: Fixed::ZERO,
                 temperature_index: 0,
                 terraformed: None,
+                destroyed: false,
                 regions,
             },
             year: Fixed::ONE,

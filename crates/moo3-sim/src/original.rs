@@ -216,6 +216,8 @@ fn body(b: &gam::Body, regions: Vec<Region>) -> Body {
         temperature: crate::system::kelvin_for_index(index),
         temperature_index: b.field_18[1],
         terraformed: terraformed(b),
+        // `+0x78`, -1 once the planet is destroyed.
+        destroyed: b.field_18[0] == 0xff,
         regions,
     }
 }

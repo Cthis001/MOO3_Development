@@ -2205,6 +2205,7 @@ pub fn structures_content(
             .get(usize::try_from(i64::from(r.ecosystem) + 2).unwrap_or(2))
             .copied()
             .unwrap_or("Average");
+        let eco = if p.body.destroyed { "Destroyed" } else { eco };
         let mut areas: Vec<String> = r.areas.0.iter().flatten().map(|a| kind(a.code())).collect();
         areas.extend(
             r.buildings
@@ -3082,6 +3083,7 @@ mod tests {
                 temperature: Fixed::ZERO,
                 temperature_index: 0,
                 terraformed: None,
+                destroyed: false,
                 regions: vec![region(3, 0), region(2, 4)],
             },
             year: Fixed::ONE,

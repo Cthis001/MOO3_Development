@@ -1362,6 +1362,7 @@ pub(crate) mod tests {
                 temperature: Fixed::ZERO,
                 temperature_index: 50,
                 terraformed: None,
+                destroyed: false,
                 regions: vec![region; regions],
             },
             year: Fixed::ONE,

@@ -394,6 +394,7 @@ mod tests {
             temperature: Fixed::ZERO,
             temperature_index: 50 + distance,
             terraformed: None,
+            destroyed: false,
             regions: vec![Region {
                 holder: None,
                 terrain: 0,

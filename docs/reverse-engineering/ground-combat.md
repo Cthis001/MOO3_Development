@@ -821,8 +821,54 @@ when the task force is still there and not travelling): each region
 takes `strength / regions` (its people, against what the region holds
 for the owner's race, `population::region_limits`), then the troops the
 full strength. Since pass 95 each region's share also hits its buildings
-and areas (`planet_buildings::collateral`). Not ported: the destroy
-flag, the reports and the AI's choice to bombard.
+and areas (`planet_buildings::collateral`). The reports, the AI's choice
+to bombard and the destroy flag (below) came later.
+
+## Destroying a planet (pass 187)
+
+**Who can** (`0x49f3d0`, for each ship of the task force still there,
+`0x49ac10`): a ship whose design has a weapon with a `PntDstWp` value in
+its technology, on a mount whose technology is in a list the game fills
+as it reads the technologies (`[0x9d9148] + 0x40`, at `+0x11c`): those
+with a `PntDstMt` value (`0x5579a1`). With the shipped sheets that is the
+Stellar Converter on a heavy or spinal mount. The AI's designer does not
+know about the mount: on the smaller hulls it arms a planet destroyer
+with the weapon on a standard mount, and that ship destroys nothing.
+
+**Who does.** A person from the combat screen (`0x43e2e0`), or a computer
+empire in place of its full bombardment ([`ai.md`](ai.md), "Landing
+troops and bombarding"): its first task force with such a ship.
+
+**What happens** (`0x6a27a0`), after the `TheyDestroyed` and
+`WeDestroyed` reports:
+
+1. `0x5bed30` picks the `MoralOutrage` row and its chance in a hundred:
+   `DestroyPopulated` when an empire owns the planet, its people plus 8 a
+   region; `DestroyLightlyPopulated` when only others live there, 8 a
+   region; `DestroyUnpopulated` otherwise, 5 a region. When it passes (no
+   roll at 100 or more, else `[1, 101)`), every empire in contact with the
+   destroyer takes the row (`0x5befa0`, [`diplomacy.md`](diplomacy.md)).
+   The sheet's own `ChancePop` and `ChanceReg` columns, in a second table
+   of the same name, are not read; the numbers are in the code.
+2. The owner loses the planet (`0x6a2c40`): its capital and so perhaps
+   the empire, its queues, one planet and the planet's value as a war
+   loss. Every force there but the destroyer's breaks up into its
+   empire's pool.
+3. What is left is counted as a loss and removed: the colony's buildings,
+   the destroyer's own forces, and in each region (slot 73, `0x6c1810`)
+   the buildings, areas, people and specials. The region belongs to
+   nobody and its ecosystem is -10, none.
+4. The planet is marked: `+0x78` is -1, its value 0, its climate index 120
+   and atmosphere 0 (120 and 10 as terraformed), and its climate class 7
+   for every species. With the mark it holds nobody (`0x698f60`) and is
+   worth nothing (`0x6a79e0`). Its moons and its own specials stay.
+
+Of the 11,216 planets and moons in the 8 saves at hand, none has the mark.
+
+Ported as `destroy.rs` (`can_destroy`, `GameState::destroy_planet`), the
+`DestroyPlanet` order, carried out in the bombardment step, and
+`Body::destroyed`, which saved games load. The client has no button for
+it, as it has none for a bombardment.
 
 ## What a port needs first
 
