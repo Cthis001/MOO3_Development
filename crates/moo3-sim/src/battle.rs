@@ -1471,9 +1471,18 @@ pub fn fight_battles(state: &mut crate::GameState, conflicts: &[Conflict]) -> Ve
             actors: ground.actors(&ships, |i| match ids.get(i) {
                 Some(&s) => {
                     let s = &state.fleets.ships[s];
+                    let rings = s
+                        .task_force
+                        .and_then(|t| state.fleets.task_forces.get(t.0 as usize))
+                        .map(|t| &t.rings);
                     ActorKind::Ship {
                         owner: s.owner,
                         design: s.design,
+                        ring: match rings {
+                            Some(r) if r.escorts.contains(&s.id) => 1,
+                            Some(r) if r.pickets.contains(&s.id) => 2,
+                            _ => 0,
+                        },
                     }
                 }
                 None => {

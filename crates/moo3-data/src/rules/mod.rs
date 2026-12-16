@@ -386,6 +386,48 @@ impl Ctx<'_> {
     }
 }
 
+/// Which picture each planet's surface has (`terrainmaps.txt`): a kind by
+/// the planet's climate, and that kind's pictures.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct PlanetPictures {
+    /// The highest temperature index and atmosphere of each step.
+    warmth: Vec<i64>,
+    air: Vec<i64>,
+    /// `[air][warmth]`, a column of `files`.
+    kinds: Vec<Vec<String>>,
+    columns: Vec<String>,
+    files: Vec<Vec<String>>,
+}
+
+impl PlanetPictures {
+    pub fn load(rules: &RuleSet) -> Option<PlanetPictures> {
+        let sheet = rules.sheet("terrainmaps")?;
+        let (maps, files) = (sheet.table("TerrainMaps")?, sheet.table("TerrainFiles")?);
+        let number = |s: &String| s.trim().parse::<i64>().unwrap_or(i64::MAX);
+        Some(PlanetPictures {
+            warmth: maps.columns.iter().map(number).collect(),
+            air: maps.rows.iter().map(|r| number(&r.key)).collect(),
+            kinds: maps.rows.iter().map(|r| r.cells.clone()).collect(),
+            columns: files.columns.clone(),
+            files: files.rows.iter().map(|r| r.cells.clone()).collect(),
+        })
+    }
+
+    /// The picture for a climate (`0x6b1040`: the first step that is not
+    /// below it, else the last) and the planet's own number.
+    pub fn pick(&self, warmth: i64, air: i64, variant: usize) -> Option<&str> {
+        let step = |steps: &[i64], v: i64| {
+            let found = steps.iter().position(|&s| v <= s);
+            found.unwrap_or(steps.len().saturating_sub(1))
+        };
+        let row = self.kinds.get(step(&self.air, air))?;
+        let kind = row.get(step(&self.warmth, warmth))?.trim();
+        let column = self.columns.iter().position(|c| c.trim() == kind)?;
+        let row = self.files.get(variant % self.files.len().max(1))?;
+        row.get(column).map(|s| s.trim())
+    }
+}
+
 /// The player colours (`PlayerColors.txt`, table `PlayerColors`): red,
 /// green and blue, 0 to 31 each, by row. Empty when the sheet is missing.
 pub fn player_colours(rules: &RuleSet) -> Vec<[u8; 3]> {

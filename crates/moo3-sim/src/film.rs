@@ -19,8 +19,13 @@ pub struct Actor {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ActorKind {
-    /// Of one of its owner's designs.
-    Ship { owner: EmpireId, design: u16 },
+    /// Of one of its owner's designs, in its task force's core (0),
+    /// escorts (1) or pickets (2).
+    Ship {
+        owner: EmpireId,
+        design: u16,
+        ring: u8,
+    },
     /// By its place in the system's list.
     Planet { owner: EmpireId, index: usize },
     /// Launched at this time from a ship or planet.

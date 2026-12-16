@@ -646,6 +646,10 @@ struct Hud {
     /// The space battles the player fought last turn, its side first,
     /// shown until a click or Escape.
     combat: Vec<moo3_sim::battle::BattleRecord>,
+    /// The battle being watched, over everything else, and which picture
+    /// each planet has in one.
+    battle: Option<moo3_client::battle_view::View>,
+    planet_pictures: Option<moo3_data::rules::PlanetPictures>,
     /// The ground battle window, while it is up, and the orders its READY
     /// gave.
     ground: Option<moo3_client::ground_window::Window>,
@@ -945,6 +949,10 @@ impl Hud {
             options: None,
             options_done: None,
             combat: Vec::new(),
+            battle: None,
+            planet_pictures: install
+                .and_then(|i| i.rules().ok())
+                .and_then(|r| moo3_data::rules::PlanetPictures::load(&r)),
             ground: None,
             ground_orders: Vec::new(),
             formation: None,
@@ -1111,6 +1119,66 @@ impl Hud {
         let shown = moo3_client::credits::shown_at(&self.credit_pages, seconds);
         let alpha = shown.map_or(0.0, |(_, a)| a);
         (moo3_client::credits::content(shown.map(|(p, _)| p)), alpha)
+    }
+
+    /// The battle being watched, filling the window, with the empires and
+    /// the ships they have left, the time and the keys.
+    fn battle_pictures(&mut self, state: &GameState, window: [f32; 2]) -> Vec<Placed> {
+        let (scale, at) = main_screen::fit(window);
+        let (Some(view), Some(assets)) = (&mut self.battle, &mut self.assets) else {
+            return Vec::new();
+        };
+        // Past a size, drawn smaller and stretched: it is drawn by the
+        // processor.
+        let less = (window[0] / 1920.0).max(window[1] / 1200.0).max(1.0);
+        let size = window.map(|v| (v / less).round().max(1.0) as u32);
+        let mut out = vec![Placed {
+            image: view.draw(assets, size, scale / less),
+            at: [0.0, 0.0],
+            size: window,
+        }];
+        let mut painter = InstallPainter {
+            assets,
+            fonts: &mut self.fonts,
+            scale,
+        };
+        let clock = |t: f32| format!("{}:{:02}", t as u32 / 60, t as u32 % 60);
+        let length = view.length();
+        let mut words = vec![(
+            format!("{} / {}", clock(view.time.min(length)), clock(length)),
+            12.0,
+            [main_screen::WIDTH / 2.0, 18.0],
+            None,
+        )];
+        for (side, x) in view.sides().into_iter().zip([0.25, 0.75]) {
+            let Some(&first) = side.first() else {
+                continue;
+            };
+            let name = state.empire(first).map_or("", |e| e.name.as_str());
+            let c = moo3_client::scene::empire_color(state, first);
+            let colour = [0, 1, 2].map(|i| (c[i] * 255.0) as u8);
+            words.push((
+                format!("{name}: {} SHIPS", view.left(&side)),
+                12.0,
+                [main_screen::WIDTH * x, 18.0],
+                Some(colour),
+            ));
+        }
+        let keys = if view.paused {
+            "PAUSED. SPACE GOES ON. ESCAPE CLOSES"
+        } else {
+            "DRAG TO MOVE, RIGHT DRAG TO TURN, WHEEL TO ZOOM, HOME TO START AGAIN, SPACE TO PAUSE, ESCAPE TO CLOSE"
+        };
+        let low = [main_screen::WIDTH / 2.0, main_screen::HEIGHT - 14.0];
+        words.push((keys.to_owned(), 9.0, low, None));
+        for (words, size, middle, colour) in words {
+            if let Some(mut p) = line(&mut painter, &words, size, middle, colour) {
+                p.at = [p.at[0] * scale + at[0], p.at[1] * scale + at[1]];
+                p.size = p.size.map(|v| v * scale);
+                out.push(p);
+            }
+        }
+        out
     }
 
     fn front_pictures(&mut self, window: [f32; 2]) -> Vec<Placed> {
@@ -1781,9 +1849,17 @@ impl Hud {
         if self.waiting {
             return (true, None);
         }
-        // The combat results close at a click.
+        // A click on one of the combat results shows that battle; any
+        // other closes them.
         if !self.combat.is_empty() && !self.confirm_exit {
-            self.combat.clear();
+            let hit = main_screen::combat_entry(q, self.combat.len());
+            let battle = hit.and_then(|i| self.combat.get(i));
+            self.battle = battle.and_then(|b| {
+                moo3_client::battle_view::View::new(state, b, self.planet_pictures.as_ref())
+            });
+            if self.battle.is_none() {
+                self.combat.clear();
+            }
             return (true, None);
         }
         // The exit question takes every click while it is up.
@@ -2591,8 +2667,16 @@ impl Hud {
                 let tall = main_screen::COMBAT_STEP * shown.len() as f32;
                 out.push(dark_backing(
                     [x - 5.0, main_screen::COMBAT_TOP - 5.0],
-                    [755.0, tall + 5.0],
+                    [755.0, tall + 20.0],
                 ));
+                if shown.iter().any(|b| b.film.is_some()) {
+                    let middle = [
+                        main_screen::WIDTH / 2.0,
+                        main_screen::COMBAT_TOP + tall + 5.0,
+                    ];
+                    let words = "CLICK A BATTLE TO WATCH IT, OR ANYWHERE ELSE TO CLOSE";
+                    out.extend(line(painter, words, 9.0, middle, None));
+                }
             }
             for (i, b) in shown.iter().enumerate() {
                 let top = main_screen::COMBAT_TOP + main_screen::COMBAT_STEP * i as f32;
@@ -3002,6 +3086,9 @@ impl Hud {
         if self.front.is_some() {
             return self.front_pictures(window);
         }
+        if self.battle.is_some() {
+            return self.battle_pictures(state, window);
+        }
         if self.setup.is_some() {
             return self.setup_pictures(window);
         }
@@ -3100,6 +3187,10 @@ struct App {
     movie_picture: Option<Image>,
     /// When the 3D models on the screen last turned a step.
     model_step: Option<std::time::Instant>,
+    /// When the battle being watched was last drawn, and the button that
+    /// drags its camera.
+    battle_step: Option<std::time::Instant>,
+    battle_drag: Option<MouseButton>,
     /// The turns of a network game, played on their own thread.
     net: Option<moo3_client::net::NetTurns>,
     /// The lobby being hosted or joined from the setup screen, and the
@@ -3149,7 +3240,7 @@ impl App {
         }
         if self.hud.front.is_some() {
             self.scene = Scene::default();
-        } else {
+        } else if self.hud.battle.is_none() {
             self.scene = Scene::build_for(&self.session.state, self.session.player);
             let routes =
                 moo3_client::orders::planned_routes(&self.session.state, self.session.queued());
@@ -3197,6 +3288,76 @@ impl App {
             _ => next,
         };
         event_loop.set_control_flow(winit::event_loop::ControlFlow::WaitUntil(sooner));
+    }
+
+    /// Move the battle being watched on and draw it, twenty-five times a
+    /// second.
+    fn play_battle(&mut self, event_loop: &ActiveEventLoop) {
+        const STEP: std::time::Duration = std::time::Duration::from_millis(40);
+        let Some(view) = &mut self.hud.battle else {
+            self.battle_step = None;
+            self.battle_drag = None;
+            return;
+        };
+        let now = std::time::Instant::now();
+        let last = *self.battle_step.get_or_insert(now);
+        let passed = now.duration_since(last);
+        if passed >= STEP {
+            self.battle_step = Some(now);
+            view.advance(passed.as_secs_f32().min(0.25));
+            if view.finished() {
+                self.hud.battle = None;
+            }
+            self.refresh();
+        }
+        let next = self.battle_step.unwrap_or(now) + STEP;
+        event_loop.set_control_flow(winit::event_loop::ControlFlow::WaitUntil(next));
+    }
+
+    /// The mouse and the keys while a battle is watched: true when they
+    /// are its.
+    fn battle_input(&mut self, event: &WindowEvent) -> bool {
+        let Some(view) = &mut self.hud.battle else {
+            return false;
+        };
+        let (scale, _) = main_screen::fit(self.camera.viewport);
+        match event {
+            WindowEvent::CursorMoved { position, .. } => {
+                let now = [position.x as f32, position.y as f32];
+                let by = [0, 1].map(|i| (now[i] - self.cursor[i]) / scale);
+                match self.battle_drag {
+                    Some(MouseButton::Left) => view.pan(by),
+                    Some(_) => view.orbit(by),
+                    None => {}
+                }
+                self.cursor = now;
+            }
+            WindowEvent::MouseInput { state, button, .. } => {
+                self.battle_drag = (*state == ElementState::Pressed).then_some(*button);
+            }
+            WindowEvent::MouseWheel { delta, .. } => {
+                let steps = match delta {
+                    MouseScrollDelta::LineDelta(_, y) => *y,
+                    MouseScrollDelta::PixelDelta(p) => p.y as f32 / 50.0,
+                };
+                view.zoom_by(1.15_f32.powf(steps));
+            }
+            WindowEvent::KeyboardInput { event, .. } => {
+                if event.state == ElementState::Pressed && !event.repeat {
+                    match event.logical_key {
+                        Key::Named(NamedKey::Space) => view.paused = !view.paused,
+                        Key::Named(NamedKey::Home) => view.restart(),
+                        Key::Named(NamedKey::Escape) => {
+                            self.hud.battle = None;
+                            self.refresh();
+                        }
+                        _ => {}
+                    }
+                }
+            }
+            _ => return false,
+        }
+        true
     }
 
     /// The movie's last picture over black, filling the window.
@@ -3509,6 +3670,7 @@ impl App {
         hud.open = None;
         hud.selected = None;
         hud.combat.clear();
+        hud.battle = None;
         hud.ground = None;
         hud.formation = None;
         hud.sitrep.clear();
@@ -3815,6 +3977,7 @@ impl App {
                             hud.selected = None;
                             hud.waiting = false;
                             hud.combat.clear();
+                            hud.battle = None;
                             hud.ground = None;
                             hud.formation = None;
                             hud.sitrep.clear();
@@ -4106,6 +4269,7 @@ impl ApplicationHandler for App {
         self.poll_movie(event_loop);
         self.tick_turn_clock(event_loop);
         self.turn_models(event_loop);
+        self.play_battle(event_loop);
         self.game_music();
         // Auto-run ends the computer's turns one after another, a frame
         // between them so the map keeps up.
@@ -4162,6 +4326,9 @@ impl ApplicationHandler for App {
     }
 
     fn window_event(&mut self, event_loop: &ActiveEventLoop, _: WindowId, event: WindowEvent) {
+        if self.movie.is_none() && self.battle_input(&event) {
+            return;
+        }
         match event {
             WindowEvent::CloseRequested => event_loop.exit(),
             WindowEvent::Resized(size) => {
@@ -4753,6 +4920,8 @@ fn main() -> ExitCode {
         movie: None,
         movie_picture: None,
         model_step: None,
+        battle_step: None,
+        battle_drag: None,
         net,
         lobby: None,
         beacon: None,
@@ -4831,6 +5000,35 @@ fn clip(out: &mut [Placed], frame: [f32; 2]) {
 }
 
 /// A dark, opaque rect, behind parts the layouts leave see-through.
+/// A line of words around a middle, in layout coordinates.
+fn line(
+    painter: &mut InstallPainter,
+    words: &str,
+    size: f32,
+    middle: [f32; 2],
+    colour: Option<[u8; 3]>,
+) -> Option<Placed> {
+    use moo3_client::screen::{Align, Painter};
+    let style = TextStyle {
+        words: String::new(),
+        key: None,
+        size,
+        font: 1,
+        align: Align::Centre,
+        valign: Align::Centre,
+        wrap: false,
+        inset: 0.0,
+        colour,
+    };
+    let image = painter.text(words, &style)?;
+    let size = [image.width, image.height].map(|v| v as f32 / painter.scale);
+    Some(Placed {
+        image,
+        at: [0, 1].map(|i| middle[i] - size[i] / 2.0),
+        size,
+    })
+}
+
 /// One colour over `at`/`size`.
 fn solid(rgba: [u8; 4], at: [f32; 2], size: [f32; 2]) -> Placed {
     let mut image = moo3_client::image::Image::new(1, 1);

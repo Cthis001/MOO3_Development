@@ -675,10 +675,22 @@ pub fn production(state: &GameState, empire: EmpireId) -> [i64; 3] {
 pub const COMBAT_RESULTS: &str = "combatResults";
 pub const COMBAT_ENTRY: &str = "resEntry";
 pub const COMBAT_ENTRY_AT: [f32; 2] = [21.0, 292.0];
+pub const COMBAT_ENTRY_SIZE: [f32; 2] = [745.0, 90.0];
 pub const COMBAT_TOP: f32 = 60.0;
 pub const COMBAT_STEP: f32 = 95.0;
 /// As many entries as fit above the bottom buttons.
 pub const COMBAT_SHOWN: usize = 5;
+
+/// Which of `shown` entries a layout point is on.
+pub fn combat_entry(at: [f32; 2], shown: usize) -> Option<usize> {
+    let [x, y] = [at[0] - COMBAT_ENTRY_AT[0], at[1] - COMBAT_TOP];
+    if !(0.0..COMBAT_ENTRY_SIZE[0]).contains(&x) || y < 0.0 {
+        return None;
+    }
+    let i = (y / COMBAT_STEP) as usize;
+    let on = y - i as f32 * COMBAT_STEP < COMBAT_ENTRY_SIZE[1];
+    (on && i < shown.min(COMBAT_SHOWN)).then_some(i)
+}
 
 /// The battles of the turn `viewer` fought in, its own side first.
 pub fn own_battles(
@@ -3166,6 +3178,17 @@ mod tests {
     fn fits_the_original_screen() {
         assert_eq!(fit([800.0, 600.0]), (1.0, [0.0, 0.0]));
         assert_eq!(fit([1600.0, 900.0]), (1.5, [200.0, 0.0]));
+    }
+
+    #[test]
+    fn a_click_finds_its_battle() {
+        assert_eq!(combat_entry([100.0, 70.0], 2), Some(0));
+        assert_eq!(combat_entry([100.0, 160.0], 2), Some(1));
+        // Between two, past the last, and beside them.
+        assert_eq!(combat_entry([100.0, 152.0], 2), None);
+        assert_eq!(combat_entry([100.0, 260.0], 2), None);
+        assert_eq!(combat_entry([10.0, 70.0], 2), None);
+        assert_eq!(combat_entry([100.0, 70.0 + 95.0 * 5.0], 9), None);
     }
 
     fn region(people: i64, unrest_state: u8) -> moo3_sim::system::Region {
