@@ -3,8 +3,8 @@
 //! side, and how a computer empire fills them. See `diplomacy.md`, "Gifts,
 //! demands and exchanges of technologies (pass 182)".
 //!
-//! Technologies and planets are ported as items (pass 183 for planets,
-//! "Planets as items"). Promised pronouncements are not yet.
+//! Technologies, planets (pass 183, "Planets as items") and promised
+//! pronouncements (pass 184, "Promises as items") are ported.
 
 use moo3_core::rng::GameRng;
 use moo3_core::{EmpireId, Fixed, StarId};
@@ -34,6 +34,10 @@ pub enum Goods {
     Tech(u16),
     /// A planet (`tPlanetExchangeItem`).
     Planet { star: StarId, orbit: u8 },
+    /// The promise of a pronouncement, by kind of message: to the empire
+    /// it is given to (`tPronouncementExchangeItem`), or to a third one
+    /// (`tThirdPartyPronouncementExchangeItem`).
+    Promise { kind: u8, against: Option<EmpireId> },
 }
 
 /// Something in a message (`tExchangeItem`).
@@ -237,12 +241,174 @@ pub fn planets(state: &GameState, giver: EmpireId, taker: EmpireId, sender: Empi
     out
 }
 
+/// The giver's worth and the taker's, as an item of a message from one of
+/// them.
+fn promised(kind: u8, against: Option<EmpireId>, asked: bool, worth: [i64; 2]) -> Item {
+    let [give, take] = worth.map(|v| v.clamp(i64::from(i32::MIN), i64::from(i32::MAX)) as i32);
+    Item {
+        goods: Goods::Promise { kind, against },
+        worth: if asked { [take, give] } else { [give, take] },
+    }
+}
+
+/// How many empires have `flag` ([`d::SANCTIONS`], [`d::EMBARGO`]) on this
+/// one (empire slots 310 and 311).
+fn suffers(diplomacy: &Diplomacy, e: EmpireId, flag: u32) -> i64 {
+    let others = diplomacy
+        .relations
+        .iter()
+        .filter_map(|r| r.side(r.other(e)?));
+    others.filter(|s| s.flags & flag != 0).count() as i64
+}
+
+/// The pronouncements `giver` could promise `taker`, as items of a message
+/// from `sender`, one of the two: those between them (`0x5babd0`), then
+/// those about every empire both are in contact with (`0x5bb350`).
+///
+/// The original looks for the embargo or sanctions to end among the
+/// taker's, not the giver's, so what is promised ends nothing; kept.
+pub fn promises(
+    state: &GameState,
+    giver: EmpireId,
+    taker: EmpireId,
+    sender: EmpireId,
+) -> Vec<Item> {
+    let dip = &state.diplomacy;
+    let (Some(rules), Some(r)) = (state.races.as_ref(), dip.relation(giver, taker)) else {
+        return Vec::new();
+    };
+    let parties = state.parties(rules);
+    let product = |e| {
+        let p = parties.iter().find(|p| p.id == e);
+        p.map_or(0, |p| p.gross_product)
+    };
+    let place = |e: EmpireId| {
+        let rank = state.events.ranks.get(e.0 as usize);
+        rank.map_or(0, |&v| i64::from(v))
+    };
+    let holds = |r: &d::Relation, kind, by| {
+        let mut list = r.pronouncements.iter();
+        list.any(|m| m.kind == kind && m.from == by)
+    };
+    let asked = sender != giver;
+    let between = i64::from(r.relation);
+    let least = rules.diplomacy.promise_relation;
+    let mut out = Vec::new();
+
+    let mut end = |kind, least, part| {
+        if between >= least {
+            let worth = [product(taker) / part, product(giver) / part];
+            out.push(promised(kind, None, asked, worth));
+        }
+    };
+    if holds(r, d::IMPOSE_EMBARGO, taker) {
+        end(d::END_EMBARGO, least[1], 100);
+        end(d::EASE_EMBARGO, least[0], 200);
+    } else if holds(r, d::IMPOSE_SANCTIONS, taker) {
+        end(d::END_SANCTIONS, least[2], 300);
+    }
+    // Tribute, from an empire placed well below the other, worth 1% to 3%
+    // of its taxes, 18 times to it and 12 times to the other.
+    let behind = place(giver) - place(taker);
+    let empires = parties.len() as i64;
+    if r.stance == d::Stance::Neutral && behind > ((empires + 2) / 3).clamp(2, 10) {
+        let taxes = state.empire(giver).map_or(0, |e| e.ledger.taxes);
+        let pair = [4, u64::from(giver.0), u64::from(taker.0)];
+        let mut rng = state.diplomacy_rng(&pair);
+        let pays = taxes * rng.range_i64(2, 7) / 200;
+        out.push(promised(
+            d::PAY_TRIBUTE,
+            None,
+            asked,
+            [18 * pays, 12 * pays],
+        ));
+    }
+    let paid = r.pronouncements.iter();
+    let paid = paid.filter(|m| m.kind == d::PAY_TRIBUTE && m.from == taker);
+    let paid = 2 * paid.count() as i64;
+    if paid > 0 && between >= least[3] {
+        let worth = [15 * paid, 15 * between];
+        out.push(promised(d::END_THEIR_TRIBUTE, None, asked, worth));
+    }
+
+    for third in crate::foreign_ai::known_to_both(dip, giver, taker) {
+        let (Some(mine), Some(theirs)) = (dip.relation(giver, third), dip.relation(taker, third))
+        else {
+            continue;
+        };
+        let embargo = holds(mine, d::IMPOSE_EMBARGO, giver);
+        let sanctions = holds(mine, d::IMPOSE_SANCTIONS, giver);
+        let rich = product(third);
+        // Each 10 places the third empire is above one of the two.
+        let above = |e| ((place(e) - place(third)).max(0) + 1) / 10;
+        let cost = 10 * suffers(dip, taker, d::EMBARGO) + 5 * suffers(dip, taker, d::SANCTIONS);
+        let allied = |r: &d::Relation| r.stance == d::Stance::Treaty;
+        let (friend, theirs_is) = (allied(mine), allied(theirs));
+        let war = mine.stance == d::Stance::War;
+        let punish = |part: i64| [cost + rich / part, rich / part * above(taker)];
+        let mut add = |kind: u8, may: bool, worth: [i64; 2]| {
+            let row = usize::from(kind - d::IMPOSE_SANCTIONS);
+            let row = rules.diplomacy.third_party.get(row);
+            let now = [mine.relation, theirs.relation, r.relation].map(i64::from);
+            let fits = row.is_some_and(|row| {
+                let mut pairs = row.relation.iter().zip(now);
+                pairs.all(|(b, v)| b[0] <= v && v <= b[1])
+            });
+            if may && fits {
+                out.push(promised(kind, Some(third), asked, worth));
+            }
+        };
+        let free = !friend && !theirs_is && !embargo;
+        add(d::IMPOSE_SANCTIONS, free && !sanctions, punish(150));
+        add(d::SANCTIONS_TO_EMBARGO, free && sanctions, punish(80));
+        add(d::IMPOSE_EMBARGO, free && !sanctions, punish(50));
+        let ease = theirs_is && !war;
+        add(
+            d::END_EMBARGO,
+            ease && embargo,
+            [rich / 85, rich * 35 / 1000],
+        );
+        add(
+            d::EASE_EMBARGO,
+            ease && embargo,
+            [rich / 100, rich * 3 / 100],
+        );
+        add(
+            d::END_SANCTIONS,
+            ease && sanctions,
+            [rich / 150, rich * 2 / 100],
+        );
+        // A war costs the giver what the relation is, and is worth more to
+        // the taker the more wars the giver has and the stronger the third
+        // empire is.
+        let peace = d::Stance::EnforcedPeace;
+        let may = !war && !theirs_is && mine.stance != peace && theirs.stance != peace;
+        let wars = dip.relations.iter();
+        let wars = wars.filter(|r| r.stance == d::Stance::War && r.side(giver).is_some());
+        let share = Fixed::from_int(rich).div_int(100);
+        let share = share.div_int(((place(third) + 1) / 2).max(1));
+        let worth = (share * Fixed::from_int(wars.count() as i64)).trunc();
+        add(d::DECLARE_WAR, may, [between, worth]);
+        let turn = i64::from(state.turn);
+        add(
+            d::END_TRADE_AGREEMENTS,
+            !theirs_is && !mine.trade.is_empty(),
+            [
+                (empires + 1 - place(third)) * (turn + 150),
+                rich / 100 * above(giver),
+            ],
+        );
+    }
+    out
+}
+
 /// Everything `giver` could hand to `taker` in a message from `sender`,
 /// planets first (`0x5bcd40`).
 fn all_goods(state: &GameState, giver: EmpireId, taker: EmpireId, sender: EmpireId) -> Vec<Item> {
     let mut out = planets(state, giver, taker, sender);
     let techs = technologies(state, giver, taker, sender, None);
     out.extend(techs.into_iter().map(|e| e.0));
+    out.extend(promises(state, giver, taker, sender));
     out
 }
 
@@ -404,6 +570,8 @@ pub fn revalue(
                 .flat_map(|s| &s.planets);
             planets.any(|p| p.orbit == orbit && p.owner == Some(id))
         }
+        // A promise keeps its worth (its slots 7 and 8 do nothing).
+        Goods::Promise { .. } => false,
     };
     let sides = diplomacy.relations.iter_mut().flat_map(|r| &mut r.sides);
     for m in sides.flat_map(|s| &mut s.inbox) {

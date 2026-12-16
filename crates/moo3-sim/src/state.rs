@@ -774,6 +774,14 @@ impl GameState {
                 .is_some_and(|e| e.controller == crate::empire::Controller::Ai)
     }
 
+    /// A random stream of this turn's diplomacy, the same for everyone who
+    /// asks with the same key.
+    pub(crate) fn diplomacy_rng(&self, key: &[u64]) -> GameRng {
+        let mut full = vec![self.turn_key(), streams::DIPLOMACY];
+        full.extend(key);
+        GameRng::stream(self.seed, &full)
+    }
+
     /// The turn part of every random stream's key: the turn plus 1, or 0
     /// while a new game is made.
     fn turn_key(&self) -> u64 {
@@ -2989,6 +2997,16 @@ impl GameState {
                         }
                         crate::exchange::Goods::Planet { star, orbit } => {
                             host.state.hand_over(star, orbit, m.from, m.to);
+                        }
+                        crate::exchange::Goods::Promise { kind, against } => {
+                            crate::diplomacy::keep_promise(
+                                &mut host.state.diplomacy,
+                                &rules.diplomacy,
+                                &parties,
+                                (m.from, m.to),
+                                (kind, against),
+                                &mut rng,
+                            );
                         }
                     }
                 }
