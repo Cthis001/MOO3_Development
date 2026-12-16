@@ -346,8 +346,11 @@ then wraps to a huge target. Less fixed amounts and pollution clean-up
 footings). Both become 0 when `hi < lo`; `lo` is at least 0 and `hi` at
 most 100. As shares, `lo' = lo + (hi - lo) / 4` (at least 0.05) and
 `hi' = lo + 3(hi - lo) / 4`; `S x lo'` and `S x hi'`, truncated, less
-category 1's fixed amount (colony `+0xa0`), at least 0, make the band
-(created, or narrowed if a request set one). `a[1]` starts at the band's
+category 1's fixed amount (slot 251 with category 1, `0x64d870`: the
+planet's military upkeep, colony `+0xa0`), at least 0, make the band
+(created, or narrowed if a request set one). The port left the upkeep
+out until pass 212; with it, the New Orions' capital splits its money as
+in autosaves 8 to 10 to within a thousandth. `a[1]` starts at the band's
 floor. If the amounts now equal `B` the split is done; above `B` they
 are cut as above.
 

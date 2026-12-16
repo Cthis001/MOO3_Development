@@ -1188,6 +1188,7 @@ fn spending_split(
         policy,
         military_floor: mb.mil_spending_floor[f],
         military_cap: mb.mil_spending_cap[f],
+        military_upkeep: planet.budget.upkeep[crate::spending::MILITARY],
         queue_costs,
         weights: *weights,
         research_capacity: research,
