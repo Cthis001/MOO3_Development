@@ -68,6 +68,10 @@ pub struct SplitInput {
     /// in percent.
     pub military_floor: Fixed,
     pub military_cap: Fixed,
+    /// What the planet's military already costs in upkeep (slot 251 for
+    /// category 1, colony `+0xa2`): it comes off both ends of the
+    /// military's band.
+    pub military_upkeep: i64,
     /// What the first three items of each queue cost, by round (from
     /// [`queue_money`]): military, planetary, improvements.
     pub queue_costs: [[i64; ITEMS]; 3],
@@ -179,8 +183,10 @@ fn target(income: i64, balance: i64, budget: i64, policy: u8) -> i64 {
 }
 
 /// The military band in money: the floor and cap moved a quarter of the
-/// way toward each other (the low end at least 5%), of the target.
-fn military_band(s: i64, floor: Fixed, cap: Fixed) -> Band {
+/// way toward each other (the low end at least 5%), of the target, each
+/// end less what the military's upkeep already takes, at least 0
+/// (`0x64d870`, slot 251 with category 1).
+fn military_band(s: i64, floor: Fixed, cap: Fixed, upkeep: i64) -> Band {
     let (mut lo, mut hi) = (floor.trunc(), cap.trunc());
     if hi < lo {
         lo = 0;
@@ -192,8 +198,8 @@ fn military_band(s: i64, floor: Fixed, cap: Fixed) -> Band {
     let high = lo + ((hi - lo) * Fixed::from_int(3)).div_int(4);
     let s = Fixed::from_int(s);
     Band {
-        lo: (s * low).trunc().max(0),
-        hi: (s * high).trunc().max(0),
+        lo: ((s * low).trunc() - upkeep).max(0),
+        hi: ((s * high).trunc() - upkeep).max(0),
     }
 }
 
@@ -292,7 +298,7 @@ fn plan(
     // The target, less fixed costs and pollution clean-up.
     let aim = target(i.income + i.granted, i.balance, b, i.policy) - i.fixed;
     let s = b.min(aim.max(0));
-    let band = military_band(s, i.military_floor, i.military_cap);
+    let band = military_band(s, i.military_floor, i.military_cap, i.military_upkeep);
     bands[MILITARY] = Some(band);
     amounts[MILITARY] = clamp(band.lo, bands[MILITARY]);
     let mut sum = total(amounts);
@@ -534,6 +540,24 @@ mod tests {
             },
             ..SplitInput::default()
         }
+    }
+
+    #[test]
+    fn the_military_upkeep_comes_off_its_band() {
+        // A target of 1000 with a floor of 10% and a cap of 30%: 15% and
+        // 25% (a hair under, in the game's fixed point), less 60 of
+        // upkeep, and never below 0.
+        let (lo, hi) = (Fixed::from_int(10), Fixed::from_int(30));
+        assert_eq!(military_band(1000, lo, hi, 0), Band { lo: 149, hi: 249 });
+        assert_eq!(military_band(1000, lo, hi, 60), Band { lo: 89, hi: 189 });
+        assert_eq!(military_band(1000, lo, hi, 400), Band { lo: 0, hi: 0 });
+        // In the split, the floor the military starts at drops with it.
+        let mut i = input();
+        i.queue_costs = [[0; ITEMS]; 3];
+        let paid = |i: &SplitInput| split(i)[MILITARY];
+        let without = paid(&i);
+        i.military_upkeep = 60;
+        assert!(paid(&i) < without, "{} {}", paid(&i), without);
     }
 
     #[test]
