@@ -1500,6 +1500,24 @@ With the war footing's `MilSpendingFloor` `lo` and `MilSpendingCap`
 before maintenance is below maintenance, the adviser plans to spend all
 of `A` (`T = A`) and works the band out again.
 
+**Pass 218, logged live on autosave 6.** Two parts of those sums were
+wrong in the port. The military part of `0x6523b0` is category 1's
+amount (slot `0x3f4`) plus its fixed amount (slot `0x3ec`, colony
+`+0x9e`'s first value): the port left out the fixed amount, 16 a planet
+in the autosaves. The clean-up (slot `0x1f8`, `0x6a0540`) prices the
+building of slot `0x2f4` (`0x69a260`: slot 363 at the planet's shares,
+less terraforming and research) at the pollution the planet has now
+(`0x6a0570` and the room left, `0x6a02c0`, read the colony's figures
+and modifiers when called). The port read the copy the planet keeps from
+its last economy turn, which a planet loaded from a save does not have
+yet: all came out 0, so nothing was absorbed and every AU of building
+cost twice. Ralio's capital (autosave 6) plans 144 AU of building in the
+original (143 military, 1 improvements) where the port had 93. The
+adviser now works the pollution out from the planet's figures with the
+empire's modifiers, as the governor already did. Autosave compare:
+military grants 22 to 29 of 36 empire turns, grants 24 to 29, research
+24 to 30, unrest 32 to 34, treasury 20 to 22.
+
 **Computer only.** When `T` is at most items 4 to 9 together, and they
 fit in `A`, those are the budget. When the treasury plus the turn's
 net (slot `0x468`) is below `-0.9 x 2 x gross product`, it cuts items

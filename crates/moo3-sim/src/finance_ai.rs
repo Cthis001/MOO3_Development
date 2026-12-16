@@ -410,14 +410,23 @@ pub fn input(
             let share = shares.get(&(star.0, p.orbit, k));
             share.copied().unwrap_or(p.budget.shares[k])
         });
+        // The original reads the planet's pollution as it stands (`0x6a0570`
+        // and `0x6a02c0` work from the colony's figures and modifiers),
+        // so it is worked out afresh, as the governor does: a planet
+        // loaded from a save has had no economy turn to set it yet.
+        let mut pollution = p.budget.pollution;
+        pollution.refresh(l, &rules.base_values, &mods);
         let building = crate::spending::planned_building(
             &rules.dea.overdrive_production,
             build_level,
             p,
             Some(&now),
+            &pollution,
         );
-        spending += p.budget.pollution.cost(building);
-        military += amount(crate::spending::MILITARY);
+        spending += pollution.cost(building);
+        // The military part: category 1's amount and its fixed amount
+        // (`0x6523b0`: slot 253 and slot 251 of category 1).
+        military += amount(crate::spending::MILITARY) + p.budget.upkeep[crate::spending::MILITARY];
         // Empire slot 51: research capacity, and what the planet's
         // research money buys in the first tier.
         let cap = l.research.trunc();
