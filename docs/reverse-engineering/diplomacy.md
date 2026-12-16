@@ -753,7 +753,8 @@ of 0 (57).
 interest reads only this turn's war losses, where the original also reads
 last turn's; with the shipped rules it makes no difference. A person gives
 or demands one technology at a time on the diplomacy screen: New Exchange
-lists the messages, and pressed again the technologies.
+lists the messages, and pressed again the technologies (since pass 186 an
+exchange can be put together there, see [`ui-layouts.md`](ui-layouts.md)).
 
 ### Planets as items (pass 183)
 
@@ -916,7 +917,8 @@ turn.
 **In the port**: `Command::CounterMessage` (code 75), `Message::counter`,
 `exchange::{counter, takes_counter}` and `ai::answer_messages`. A person
 sees a proposal that came back with a counter-offer in the in-box and
-accepts or refuses it there; one it has answered is not shown again. In
+accepts or refuses it there; one it has answered is not shown again. Since
+pass 186 a person can make one there too. In
 three games of 150 turns between computer empires 28 rolls said counter and
 none found anything at that price: technologies cost too little next to
 gross product.

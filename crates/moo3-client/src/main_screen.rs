@@ -2,6 +2,7 @@
 //! with this game's numbers in it.
 
 use moo3_core::EmpireId;
+use moo3_sim::exchange::Goods;
 use moo3_sim::{Command, GameState};
 
 use crate::screen::View;
@@ -1535,8 +1536,195 @@ pub enum DiplomacyView {
     Incoming,
     /// The messages the player can send it.
     Compose,
-    /// The planets and technologies the player can give it or ask it for.
+    /// What the player can give it or ask it for, and the offer being put
+    /// together.
     Offer,
+}
+
+/// The offer the player is putting together on the DIPLOMACY tab.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Draft {
+    /// The order that would send it: a [`Command::SendOffer`] or a
+    /// [`Command::CounterMessage`].
+    pub order: Option<Command>,
+    /// Which page of the goods is shown.
+    pub page: usize,
+    /// The turn it belongs to, as a counter-offer answers a message read
+    /// that turn.
+    pub turn: u32,
+}
+
+/// Goods on one page of the list of offers: `DipEmpsR` is 297 high, 15
+/// rows and the headings, and the offer so far and the next page take one
+/// each.
+const GOODS_PAGE: usize = 13;
+
+/// The goods of a draft, given and asked for, and the message it is a
+/// counter-offer to.
+fn draft_goods(order: Option<&Command>) -> ([Vec<Goods>; 2], Option<u32>) {
+    match order {
+        Some(Command::SendOffer { gives, asks, .. }) => ([gives.clone(), asks.clone()], None),
+        Some(Command::CounterMessage { index, asks, .. }) => {
+            ([Vec::new(), asks.clone()], Some(*index))
+        }
+        _ => Default::default(),
+    }
+}
+
+/// The order that sends those goods: a gift, a demand, an exchange, or the
+/// counter-offer to a message.
+fn draft_order(to: EmpireId, [gives, asks]: [Vec<Goods>; 2], counter: Option<u32>) -> Command {
+    use moo3_sim::diplomacy::{DEMAND, EXCHANGE, GIFT};
+    if let Some(index) = counter {
+        return Command::CounterMessage {
+            to,
+            index,
+            emphasis: STATE,
+            asks,
+        };
+    }
+    let kind = match (gives.is_empty(), asks.is_empty()) {
+        (false, true) => GIFT,
+        (true, _) => DEMAND,
+        _ => EXCHANGE,
+    };
+    Command::SendOffer {
+        to,
+        kind,
+        emphasis: STATE,
+        gives,
+        asks,
+    }
+}
+
+/// What `me` can offer `them`: the offer so far, which a click sends and a
+/// right click drops, then a page of goods. A click on one sends it by
+/// itself; a right click puts it in the offer or takes it out. A
+/// counter-offer only asks. The last row turns the page.
+fn offer_table(
+    state: &GameState,
+    (me, them): (EmpireId, EmpireId),
+    queued: &[Command],
+    draft: &Draft,
+    goods_name: &dyn Fn(Goods) -> String,
+) -> Table {
+    let heading = "CLICK: SEND    RIGHT CLICK: ADD TO YOUR OFFER";
+    let mut table = Table::new(DIPLOMACY_LIST, &[0, 800], &[heading, ""]);
+    let (chosen, counter) = draft_goods(draft.order.as_ref());
+    let sent = |order: &Command| {
+        if queued.contains(order) {
+            "Sent".to_string()
+        } else {
+            String::new()
+        }
+    };
+    if chosen.iter().any(|l| !l.is_empty()) {
+        let mut parts = Vec::new();
+        for (word, list) in ["gives", "asks"].into_iter().zip(&chosen) {
+            let all: Vec<String> = list.iter().map(|&g| goods_name(g)).collect();
+            if !all.is_empty() {
+                parts.push(format!("{word} {}", all.join(", ")));
+            }
+        }
+        let what = match counter {
+            Some(_) => "Counter-offer",
+            None => "Your offer",
+        };
+        let order = draft_order(them, chosen.clone(), counter);
+        let state = match sent(&order) {
+            s if s.is_empty() => "Click to send".into(),
+            s => s,
+        };
+        table
+            .rows
+            .push(vec![format!("{what}: {}", parts.join(", ")), state]);
+        table
+            .clicks
+            .push((order, draft_order(them, Default::default(), counter)));
+    }
+    // Of the other empire's planets, those the player has seen.
+    let seen = |goods: Goods| match goods {
+        Goods::Tech(_) | Goods::Promise { .. } => true,
+        Goods::Planet { star, orbit } => {
+            let systems = &state.galaxy.systems;
+            let system = systems.get(star.0 as usize).and_then(Option::as_ref);
+            system.is_some_and(|s| {
+                s.planets.iter().any(|p| {
+                    p.orbit == orbit && moo3_sim::fog::scan(p, me) >= moo3_sim::fog::Scan::Surface
+                })
+            })
+        }
+    };
+    let sides: &[_] = if counter.is_some() {
+        &[("Ask for", 1, them, me, them)]
+    } else {
+        &[("Give", 0, me, them, me), ("Demand", 1, them, me, me)]
+    };
+    let mut goods = Vec::new();
+    for &(word, side, giver, taker, sender) in sides {
+        let all = moo3_sim::exchange::all_goods(state, giver, taker, sender);
+        let all = all.into_iter().map(|e| e.0.goods).filter(|&g| seen(g));
+        goods.extend(all.map(|g| (word, side, g)));
+    }
+    let pages = goods.len().div_ceil(GOODS_PAGE).max(1);
+    let page = draft.page % pages;
+    for &(word, side, g) in goods.iter().skip(page * GOODS_PAGE).take(GOODS_PAGE) {
+        let mut single: [Vec<Goods>; 2] = Default::default();
+        single[side].push(g);
+        let alone = draft_order(them, single, counter);
+        let mut with = chosen.clone();
+        let added = with[side].contains(&g);
+        if added {
+            with[side].retain(|&x| x != g);
+        } else if with[side].len() < moo3_sim::exchange::MAX_ITEMS {
+            with[side].push(g);
+        }
+        table.rows.push(vec![
+            format!("{word} {}", goods_name(g)),
+            if added { "Added".into() } else { sent(&alone) },
+        ]);
+        table.clicks.push((alone, draft_order(them, with, counter)));
+    }
+    if pages > 1 {
+        table.rows.push(vec![
+            format!("More ({} of {pages})", page + 1),
+            String::new(),
+        ]);
+    }
+    table
+}
+
+/// What a click on a row of the DIPLOMACY tab's list does.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum DiplomacyPick {
+    /// It gives this order.
+    Order(Command),
+    /// The offer being put together becomes this.
+    Draft(Command),
+    /// It shows the next page of goods.
+    NextPage,
+}
+
+/// What a click (`right` or left) on row `row` of `table` does, with the
+/// tab showing `view`.
+pub fn diplomacy_pick(
+    view: DiplomacyView,
+    table: &Table,
+    row: usize,
+    right: bool,
+) -> Option<DiplomacyPick> {
+    let offer = view == DiplomacyView::Offer;
+    let Some((l, r)) = table.clicks.get(row) else {
+        return (offer && row < table.rows.len()).then_some(DiplomacyPick::NextPage);
+    };
+    let order = if right { r } else { l }.clone();
+    // A counter-offer that asks for nothing yet is there to be filled.
+    let empty = matches!(&order, Command::CounterMessage { asks, .. } if asks.is_empty());
+    Some(if empty || (offer && right) {
+        DiplomacyPick::Draft(order)
+    } else {
+        DiplomacyPick::Order(order)
+    })
 }
 
 /// The empires the viewer is in contact with, in empire order.
@@ -1576,7 +1764,7 @@ const STATE: u8 = 3;
 /// their stance and how many of their messages wait), the messages `them`
 /// sent (a click accepts one, a right click refuses it, order 88), or the
 /// messages the player can send `them` (a click sends one, order 90),
-/// or the planets and technologies it could be given or asked for.
+/// or what it could be given or asked for ([`offer_table`]).
 pub fn diplomacy_content(
     state: &GameState,
     names: &Names,
@@ -1584,6 +1772,7 @@ pub fn diplomacy_content(
     view: DiplomacyView,
     them: Option<EmpireId>,
     queued: &[Command],
+    draft: &Draft,
 ) -> Option<ScreenContent> {
     let me = shown_empire(state, player)?;
     let mut c = ScreenContent::default();
@@ -1607,7 +1796,6 @@ pub fn diplomacy_content(
             names.techs.get(&a.id).unwrap_or(&a.id).clone()
         })
     };
-    use moo3_sim::exchange::Goods;
     let goods_name = |goods: Goods| match goods {
         Goods::Tech(app) => tech_name(app),
         Goods::Planet { star, orbit } => {
@@ -1636,6 +1824,9 @@ pub fn diplomacy_content(
                         status,
                         ..
                     } if *to == t && *i == index => Some(*status),
+                    Command::CounterMessage { to, index: i, .. } if *to == t && *i == index => {
+                        Some(moo3_sim::diplomacy::status::COUNTER)
+                    }
                     _ => None,
                 });
                 // What the message gives the player, and what it asks for.
@@ -1670,6 +1861,7 @@ pub fn diplomacy_content(
                     match answer {
                         Some(4) => "Accept".into(),
                         Some(0) => "Refuse".into(),
+                        Some(3) => "Counter-offer".into(),
                         Some(_) => "Answered".into(),
                         None => "-".into(),
                     },
@@ -1681,6 +1873,12 @@ pub fn diplomacy_content(
                     emphasis: STATE,
                 };
                 table.clicks.push((reply(4), reply(0)));
+                if m.from == t && moo3_sim::diplomacy::can_counter(m.kind) {
+                    let row = "    Make a counter-offer".into();
+                    table.rows.push(vec![row, String::new()]);
+                    let start = draft_order(t, Default::default(), Some(index));
+                    table.clicks.push((start.clone(), start));
+                }
             }
             table
         }
@@ -1705,54 +1903,7 @@ pub fn diplomacy_content(
             }
             table
         }
-        (DiplomacyView::Offer, Some(t)) => {
-            let mut table = Table::new(DIPLOMACY_LIST, &[0, 600], &["OFFER", ""]);
-            // One planet, technology or promise at a time, given or asked
-            // for.
-            use moo3_sim::diplomacy::{DEMAND, GIFT};
-            for (word, kind, giver, taker) in [("Give", GIFT, me, t), ("Demand", DEMAND, t, me)] {
-                let planets = moo3_sim::exchange::planets(state, giver, taker, me);
-                // Of the other empire's planets, those the player has seen.
-                let seen = |goods: Goods| match goods {
-                    Goods::Tech(_) | Goods::Promise { .. } => true,
-                    Goods::Planet { star, orbit } => {
-                        let systems = &state.galaxy.systems;
-                        let system = systems.get(star.0 as usize).and_then(Option::as_ref);
-                        system.is_some_and(|s| {
-                            s.planets.iter().any(|p| {
-                                p.orbit == orbit
-                                    && moo3_sim::fog::scan(p, me) >= moo3_sim::fog::Scan::Surface
-                            })
-                        })
-                    }
-                };
-                let techs = moo3_sim::exchange::technologies(state, giver, taker, me, None);
-                let promises = moo3_sim::exchange::promises(state, giver, taker, me);
-                let known = planets.into_iter().filter(|e| seen(e.0.goods));
-                for (item, _) in known.chain(techs).chain(promises) {
-                    let goods = vec![item.goods];
-                    let (gives, asks) = if kind == GIFT {
-                        (goods, Vec::new())
-                    } else {
-                        (Vec::new(), goods)
-                    };
-                    let send = Command::SendOffer {
-                        to: t,
-                        kind,
-                        emphasis: STATE,
-                        gives,
-                        asks,
-                    };
-                    let sent = queued.contains(&send);
-                    table.rows.push(vec![
-                        format!("{word} {}", goods_name(item.goods)),
-                        if sent { "Sent".into() } else { String::new() },
-                    ]);
-                    table.clicks.push((send.clone(), send));
-                }
-            }
-            table
-        }
+        (DiplomacyView::Offer, Some(t)) => offer_table(state, (me, t), queued, draft, &goods_name),
         _ => {
             let mut table = Table::new(
                 DIPLOMACY_LIST,
@@ -3897,6 +4048,7 @@ mod tests {
             DiplomacyView::Empires,
             Some(them),
             &[],
+            &Draft::default(),
         )
         .unwrap();
         assert_eq!(c.tables[0].rows[0][2], "1");
@@ -3908,6 +4060,7 @@ mod tests {
             DiplomacyView::Incoming,
             Some(them),
             &[],
+            &Draft::default(),
         )
         .unwrap();
         assert_eq!(
@@ -3938,6 +4091,7 @@ mod tests {
             DiplomacyView::Incoming,
             Some(them),
             &[],
+            &Draft::default(),
         )
         .unwrap();
         assert_eq!(c.tables[0].rows.len(), 1);
@@ -3954,6 +4108,7 @@ mod tests {
             DiplomacyView::Incoming,
             Some(them),
             std::slice::from_ref(&accept),
+            &Draft::default(),
         )
         .unwrap();
         assert_eq!(shown.tables[0].rows[0][1], "Accept");
@@ -3964,6 +4119,7 @@ mod tests {
             DiplomacyView::Compose,
             Some(them),
             &[],
+            &Draft::default(),
         )
         .unwrap();
         let send = c.tables[0].clicks[0].0.clone();
@@ -3987,7 +4143,16 @@ mod tests {
         let offer = |state: &GameState| {
             let names = Names::default();
             let view = DiplomacyView::Offer;
-            let c = diplomacy_content(state, &names, Some(me), view, Some(them), &[]).unwrap();
+            let c = diplomacy_content(
+                state,
+                &names,
+                Some(me),
+                view,
+                Some(them),
+                &[],
+                &Draft::default(),
+            )
+            .unwrap();
             c.tables[0]
                 .clicks
                 .iter()
@@ -4020,6 +4185,102 @@ mod tests {
             assert!(r.rejected.is_empty(), "{:?}", r.rejected);
         }
         assert!(moo3_sim::exchange::knows(&state.empires[2].tech, app));
+
+        // Right clicks put an exchange together, and the first row sends it.
+        let mut draft = Draft::default();
+        let show = |state: &GameState, draft: &Draft| {
+            let names = Names::default();
+            let view = DiplomacyView::Offer;
+            let c = diplomacy_content(state, &names, Some(me), view, Some(them), &[], draft);
+            c.unwrap().tables.remove(0)
+        };
+        let pick = |t: &Table, row, right| diplomacy_pick(DiplomacyView::Offer, t, row, right);
+        for i in 0..n {
+            for who in [me, them] {
+                // Each knows every other technology.
+                if i & 1 == who.0 as usize & 1 {
+                    let e = state.empires.iter_mut().find(|e| e.id == who).unwrap();
+                    moo3_sim::projects::know(&rules.research, &mut e.tech, i, &mut rng);
+                }
+            }
+        }
+        let first = show(&state, &draft);
+        assert_eq!(first.rows.len(), GOODS_PAGE + 1);
+        let last = first.rows.len() - 1;
+        assert_eq!(pick(&first, last, false), Some(DiplomacyPick::NextPage));
+        assert_eq!(pick(&first, last + 1, false), None);
+        draft.page = 1;
+        assert_ne!(show(&state, &draft).rows[0], first.rows[0]);
+        let find = |word: &str, draft: &mut Draft| {
+            for page in 0..1000 {
+                draft.page = page;
+                let t = show(&state, draft);
+                let start = usize::from(draft.order.is_some());
+                let row = (start..t.clicks.len()).find(|&r| t.rows[r][0].starts_with(word));
+                if let Some(row) = row {
+                    let Some(DiplomacyPick::Draft(c)) = pick(&t, row, true) else {
+                        panic!("not a draft");
+                    };
+                    draft.order = Some(c);
+                    return;
+                }
+            }
+            panic!("no {word}");
+        };
+        draft.page = 0;
+        find("Give ", &mut draft);
+        find("Demand ", &mut draft);
+        let t = show(&state, &draft);
+        assert!(t.rows[0][0].starts_with("Your offer: gives "));
+        assert!(t.rows.iter().any(|r| r[1] == "Added"));
+        let Some(DiplomacyPick::Order(send)) = pick(&t, 0, false) else {
+            panic!("not an order");
+        };
+        assert!(matches!(
+            &send,
+            Command::SendOffer { kind: d::EXCHANGE, gives, asks, .. }
+                if gives.len() == 1 && asks.len() == 1
+        ));
+        // A right click on it drops it.
+        let Some(DiplomacyPick::Draft(none)) = pick(&t, 0, true) else {
+            panic!("not a draft");
+        };
+        draft.order = Some(none);
+        assert!(!show(&state, &draft).rows[0][0].starts_with("Your offer"));
+        let r = state.advance(&[moo3_sim::CommandBuffer {
+            issuer: moo3_sim::Issuer::Empire(me),
+            turn: state.turn,
+            commands: vec![send],
+        }]);
+        assert!(r.rejected.is_empty(), "{:?}", r.rejected);
+
+        // A counter-offer starts in the in-box and only asks.
+        let pair = state.diplomacy.relation_mut(me, them).unwrap();
+        let pact = d::Message::new(d::NON_AGGRESSION_PACT, them, me, 3, false);
+        pair.side_mut(me).unwrap().read = vec![pact];
+        let names = Names::default();
+        let view = DiplomacyView::Incoming;
+        let none = Draft::default();
+        let c = diplomacy_content(&state, &names, Some(me), view, Some(them), &[], &none).unwrap();
+        let Some(DiplomacyPick::Draft(start)) = diplomacy_pick(view, &c.tables[0], 1, false) else {
+            panic!("not a draft");
+        };
+        draft.order = Some(start);
+        draft.page = 0;
+        let t = show(&state, &draft);
+        assert!(t.rows[0][0].starts_with("Ask for "));
+        let Some(DiplomacyPick::Order(counter)) = pick(&t, 0, false) else {
+            panic!("not an order");
+        };
+        let queued = std::slice::from_ref(&counter);
+        let c = diplomacy_content(&state, &names, Some(me), view, Some(them), queued, &none);
+        assert_eq!(c.unwrap().tables[0].rows[0][1], "Counter-offer");
+        let r = state.advance(&[moo3_sim::CommandBuffer {
+            issuer: moo3_sim::Issuer::Empire(me),
+            turn: state.turn,
+            commands: vec![counter],
+        }]);
+        assert!(r.rejected.is_empty(), "{:?}", r.rejected);
     }
 
     #[test]

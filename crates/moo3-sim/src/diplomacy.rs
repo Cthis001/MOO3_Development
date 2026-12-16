@@ -517,6 +517,10 @@ impl Diplomacy {
         if m.kind == GIFT && status != status::NO_ANSWER {
             return Err("a gift takes no answer".into());
         }
+        // Answered otherwise in the same turn, a counter-offer is off.
+        if m.from == other && m.status == status::COUNTER {
+            m.counter.clear();
+        }
         m.status = status;
         m.reply_emphasis = emphasis;
         Ok(())
@@ -2682,6 +2686,10 @@ mod tests {
                 .unwrap();
             read(&mut d, 1);
             let pair = (b.id, a.id);
+            d.counter(pair, 0, 3, wanted.clone()).unwrap();
+            // A change of mind leaves no counter-offer behind.
+            d.reply(b.id, a.id, 0, status::REFUSED, 3).unwrap();
+            assert!(d.relations[0].sides[1].read[0].counter.is_empty());
             d.counter(pair, 0, 3, wanted.clone()).unwrap();
             assert!(settle_replies(&mut d, &r, &parties).is_empty());
             assert_eq!(read(&mut d, 0), 1, "the sender hears of it");

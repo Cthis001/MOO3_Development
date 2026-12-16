@@ -391,8 +391,17 @@ empire's messages: a click accepts one and a right click refuses it
 lists the kinds the sim can send (`can_send`, named from
 `ForeignRelations`), and a click sends one (`SendMessage`, not
 justified). Both use `State` emphasis (3). DIPLOMACY again goes back to
-the empires. The new-message panel, emphasis, counter-offers and stalling
-are not wired.
+the empires. The new-message panel, emphasis and stalling are not wired.
+
+Pressed again, Initiate New Diplomatic Exchange lists what can be given and
+demanded (`offer_table`), 13 things to a page, with a last row that turns
+the page. A click sends one thing as a gift or a demand. A right click puts
+it in the offer, or takes it out, up to three on each side; the offer so
+far is the first row, which a click sends (a gift, a demand or an exchange
+by what is in it) and a right click drops. Under each proposal in the
+in-box, Make a counter-offer opens the same list with only what the other
+empire could add. The offer (`Draft`) is kept by the client and dropped at
+the end of the turn.
 
 ## Foreign office: Orion Senate
 
