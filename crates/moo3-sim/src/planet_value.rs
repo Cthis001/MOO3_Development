@@ -393,6 +393,7 @@ impl<'a> Valuer<'a> {
             usize::try_from(level.round()).unwrap_or(0),
             planet,
             None,
+            &planet.budget.pollution,
         );
         let units = units_of(planet, owner);
         let ships = self.orbitals.get(&(owner.0, star)).copied().unwrap_or(0);

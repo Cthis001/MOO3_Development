@@ -488,12 +488,14 @@ pub fn build_money(
 }
 
 /// What a planet's queues would spend at its own shares, or at `shares`
-/// where given (slot 189, `0x69a260`), from its figures as they stand.
+/// where given (slot 189, `0x69a260`), from its figures as they stand,
+/// with `pollution` its pollution then.
 pub fn planned_building(
     prices: &[Vec<Fixed>],
     level: usize,
     planet: &crate::system::Planet,
     shares: Option<&[u16; CATEGORIES]>,
+    pollution: &crate::pollution::Pollution,
 ) -> i64 {
     let (b, l) = (&planet.budget, &planet.economy);
     let parts = split(
@@ -512,7 +514,7 @@ pub fn planned_building(
         l.industry.trunc(),
         [parts[MILITARY], parts[PLANETARY], parts[IMPROVEMENTS]],
         queues.map(|q| crate::shipyard::points_left(q)),
-        &b.pollution,
+        pollution,
     )
     .iter()
     .sum()

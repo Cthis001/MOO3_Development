@@ -9638,6 +9638,35 @@ fn the_adviser_reads_this_turns_orders_and_the_last_planets_research() {
     assert_eq!((spent, room), (900, 100));
 }
 
+#[test]
+fn the_adviser_counts_fixed_military_costs_and_pollution_as_it_stands() {
+    let mut s = calm_world(|_| {});
+    let [home, near, far] = calm_places(&mut s);
+    let me = s.empires[1].id;
+    for (star, orbit) in [home, near, far] {
+        let p = planet_at(&mut s, star, orbit);
+        p.economy.gross_product = 1000;
+        p.budget.balance = 1000;
+        p.budget.income = 0;
+        p.budget.shares = [0; 7];
+        p.budget.upkeep = [0; 5];
+    }
+    s.empires[1].systems = vec![home.0, near.0, far.0];
+    let read = |s: &moo3_sim::GameState| {
+        let i = moo3_sim::finance_ai::input(s, me, true, &[]).unwrap();
+        (i.planet_spending, i.planet_military)
+    };
+    assert_eq!(read(&s), (0, 0));
+    // A fixed military cost is spending, and military spending too.
+    planet_at(&mut s, home.0, home.1).budget.upkeep = [0, 16, 0, 80, 0];
+    assert_eq!(read(&s), (96, 16));
+    // Pollution left over from last turn is priced from the planet's own
+    // figures, not from what its last economy turn kept.
+    let p = planet_at(&mut s, near.0, near.1);
+    p.economy.pollution_from_people = Fixed::from_int(30);
+    assert_eq!(read(&s), (96 + 30, 16));
+}
+
 /// Planets ask for money (order 20); the grants go to those that asked,
 /// arrive with the taxes, and the request is done with.
 #[test]
