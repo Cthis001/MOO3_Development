@@ -215,6 +215,9 @@ pub struct GroundRules {
     /// `bonustables.txt` `MiscParams` by plan ([`PLANS`]) and column
     /// ([`PLAN_PARAMS`]); 0 where a row or cell is missing (`0x58df70`).
     pub plan_params: Vec<[i64; 14]>,
+    /// The string that names each plan (`MiscParams` `Unicode`,
+    /// `0x58de70`); empty where the row or cell is missing.
+    pub plan_tags: Vec<String>,
     /// `Restrictions.txt` by plan; a missing row is not vertical and of
     /// low intensity, and so is every plan without the file.
     pub plan_limits: Vec<PlanLimits>,
@@ -401,11 +404,15 @@ pub fn load(set: &RuleSet) -> Result<GroundRules> {
         }
     }
     let mut plan_params = vec![[0; 14]; PLANS.len()];
+    let mut plan_tags = vec![String::new(); PLANS.len()];
     if let Some(t) = set.sheet(BONUS_FILE).and_then(|s| s.table("MiscParams")) {
         for (p, row) in plan_params.iter_mut().enumerate() {
             let Some(r) = t.row(PLANS[p]) else {
                 continue;
             };
+            if let Some(tag) = t.column("Unicode").and_then(|c| r.cell(c)) {
+                plan_tags[p] = tag.as_str().trim().to_owned();
+            }
             for (v, name) in row.iter_mut().zip(PLAN_PARAMS) {
                 *v = t
                     .column(name)
@@ -443,6 +450,7 @@ pub fn load(set: &RuleSet) -> Result<GroundRules> {
         troop_ratios,
         plan_matrix,
         plan_params,
+        plan_tags,
         plan_limits,
         advance: pair_table(set, "AdvanceAfterCombat", "AttackerGains"),
         casualty_ratio: pair_table(set, "CasualtyRatio", "Ratio"),

@@ -646,6 +646,10 @@ struct Hud {
     /// The space battles the player fought last turn, its side first,
     /// shown until a click or Escape.
     combat: Vec<moo3_sim::battle::BattleRecord>,
+    /// The ground battle window, while it is up, and the orders its READY
+    /// gave.
+    ground: Option<moo3_client::ground_window::Window>,
+    ground_orders: Vec<Command>,
     /// The GAME MENU's list is down.
     menu: bool,
     /// The panel asking whether to leave the game is up; `quit` is set
@@ -929,6 +933,8 @@ impl Hud {
             options: None,
             options_done: None,
             combat: Vec::new(),
+            ground: None,
+            ground_orders: Vec::new(),
             menu: false,
             confirm_exit: false,
             chat: Default::default(),
@@ -1368,6 +1374,7 @@ impl Hud {
         if self.settings.sitrep_every_turn && session.player.is_some() {
             self.open = Some(main_screen::SITREP.to_owned());
         }
+        self.ground = None;
         self.combat = session
             .player
             .map(|me| main_screen::own_battles(&report.battles, me))
@@ -1778,6 +1785,10 @@ impl Hud {
             return (true, None);
         }
         if self.panel_click(q) {
+            return (true, None);
+        }
+        if self.ground.is_some() {
+            self.ground_click(q, right, state, player, queued);
             return (true, None);
         }
         // The GAME MENU's list, while it is down: a click anywhere closes
@@ -2257,6 +2268,23 @@ impl Hud {
                         .and_then(|t| t.row_at(list.at[1], q[1]));
                     // A right click sets or cancels a migration target, or
                     // bombards an enemy's planet.
+                    use moo3_client::ground_window::{battle, ordered, Window};
+                    let at = star.0 as usize;
+                    let orbit = row.and_then(|r| {
+                        let system = state.galaxy.systems.get(at)?.as_ref()?;
+                        system.planets.get(r).map(|p| p.orbit)
+                    });
+                    // A planet of ours fought over opens the ground battle
+                    // window, until its orders are given; then a right
+                    // click still does.
+                    let ours = orbit.filter(|&o| battle(state, at, o, me, queued) == Some(false));
+                    if let Some(orbit) = ours {
+                        let given = queued.iter().any(|c| ordered(c) == Some((star, orbit)));
+                        if right || !given {
+                            self.ground = Window::open(state, at, orbit, me, queued);
+                            return (true, None);
+                        }
+                    }
                     if right {
                         let order = row.and_then(|r| {
                             let star = star.0 as usize;
@@ -2272,6 +2300,14 @@ impl Hud {
                             main_screen::attack_order(state, star, r, me, queued, false)
                         })
                     });
+                    // Troops sent down, or there already, take orders.
+                    if order.is_none() || matches!(order, Some(Command::LandTroops { .. })) {
+                        let mut all = queued.to_vec();
+                        all.extend(order.clone());
+                        self.ground = orbit
+                            .filter(|&o| battle(state, at, o, me, &all) == Some(true))
+                            .and_then(|o| Window::open(state, at, o, me, &all));
+                    }
                     // Our own planet opens its build list.
                     let own =
                         row.and_then(|r| main_screen::own_planet_at(state, star.0 as usize, r, me));
@@ -2319,6 +2355,99 @@ impl Hud {
             None => self.open.is_some() && q[1] > main_screen::FRAME_ORIGIN[1],
         };
         (used, None)
+    }
+
+    /// A click on the ground battle window: READY gives its orders.
+    fn ground_click(
+        &mut self,
+        q: [f32; 2],
+        right: bool,
+        state: &GameState,
+        player: Option<EmpireId>,
+        queued: &[Command],
+    ) {
+        use moo3_client::ground_window::{group_at, LAYOUT};
+        let (Some(window), Some(me), Some(l)) = (
+            self.ground.as_mut(),
+            player,
+            self.all.get(&LAYOUT.to_ascii_lowercase()),
+        ) else {
+            self.ground = None;
+            return;
+        };
+        let parts = moo3_client::screen::areas(l, [0.0, 0.0], &View::default());
+        let Some(hit) = moo3_client::screen::hit(&parts, q) else {
+            return;
+        };
+        let at = (group_at(&parts, q), hit.name.as_str());
+        if let Some(orders) = window.click(at, right, state, me, queued) {
+            self.ground_orders.extend(orders);
+            self.ground = None;
+        }
+    }
+
+    /// The ground battle window, in layout coordinates.
+    fn ground_pictures(
+        &self,
+        state: &GameState,
+        player: Option<EmpireId>,
+        queued: &[Command],
+        painter: &mut InstallPainter,
+    ) -> Vec<Placed> {
+        use moo3_client::ground_window as gw;
+        let mut out = Vec::new();
+        let (Some(window), Some(me), Some(l)) = (
+            &self.ground,
+            player,
+            self.all.get(&gw::LAYOUT.to_ascii_lowercase()),
+        ) else {
+            return out;
+        };
+        out.push(dark_backing(
+            [0.0, 0.0],
+            [main_screen::WIDTH, main_screen::HEIGHT],
+        ));
+        let [content, overview] =
+            window.content(state, me, &self.races, &self.names.strings, queued);
+        out.extend(content_pictures(l, [0.0, 0.0], &content, painter));
+        // Each side's share of the planet, in its colour under the map.
+        let parts = moo3_client::screen::areas(l, [0.0, 0.0], &View::default());
+        if let Some(map) = parts.iter().find(|a| a.name == gw::MAP) {
+            let share = window.attacker_share(state, me) * map.size[0];
+            let [attacker, defender] = window.sides(state, me);
+            let spans = [
+                (attacker, 0.0, share),
+                (defender, share, map.size[0] - share),
+            ];
+            for (e, x, wide) in spans {
+                let Some(e) = e.filter(|_| wide > 0.0) else {
+                    continue;
+                };
+                let colour = moo3_client::scene::empire_color(state, e);
+                let mut image = Image::new(1, 1);
+                // Dimmed, for the map's pale lines to show on it.
+                let [r, g, b, _] = colour.map(|v| (v * 140.0) as u8);
+                image.rgba = vec![r, g, b, 255];
+                out.push(Placed {
+                    image,
+                    at: [map.at[0] + x, map.at[1]],
+                    size: [wide, map.size[1]],
+                });
+            }
+            let picture = moo3_client::screen::Painter::picture(painter, gw::MAP_PICTURE);
+            if let Some(mut image) = picture {
+                // Its lines are drawn on black, which lets the colours
+                // through.
+                for px in image.rgba.chunks_exact_mut(4) {
+                    px[3] = px[0].max(px[1]).max(px[2]);
+                }
+                out.push(Placed::at(image, map.at));
+            }
+        }
+        if let Some(panel) = self.all.get(&gw::OVERVIEW.to_ascii_lowercase()) {
+            out.extend(content_pictures(panel, gw::OVERVIEW_AT, &overview, painter));
+        }
+        out
     }
 
     /// The combat results, the GAME MENU's list and the exit question,
@@ -2763,6 +2892,7 @@ impl Hud {
             if self.main {
                 out.extend(self.system_panel(state, player, queued, &mut painter));
                 out.extend(self.open_screen(state, player, queued, &mut painter));
+                out.extend(self.ground_pictures(state, player, queued, &mut painter));
                 out.extend(self.menus(&layout, state, player, &mut painter));
             }
             transform(&mut out, scale, at);
@@ -3212,6 +3342,7 @@ impl App {
         hud.open = None;
         hud.selected = None;
         hud.combat.clear();
+        hud.ground = None;
         hud.sitrep.clear();
         self.scene = Scene::build_for(&self.session.state, self.session.player);
         self.fit();
@@ -3516,6 +3647,7 @@ impl App {
                             hud.selected = None;
                             hud.waiting = false;
                             hud.combat.clear();
+                            hud.ground = None;
                             hud.sitrep.clear();
                             self.scene = Scene::build_for(&self.session.state, self.session.player);
                             self.fit();
@@ -3917,7 +4049,7 @@ impl ApplicationHandler for App {
                 } else {
                     (false, None)
                 };
-                if let Some(order) = order {
+                for order in order.into_iter().chain(self.hud.ground_orders.drain(..)) {
                     self.session.queue(order);
                 }
                 self.send_chat();
@@ -4086,7 +4218,13 @@ impl ApplicationHandler for App {
             }
             WindowEvent::KeyboardInput { event, .. } if event.state == ElementState::Pressed => {
                 match event.logical_key {
-                    Key::Named(NamedKey::Enter | NamedKey::Space) => self.end_turn(),
+                    // Not over the ground battle window, which would lose
+                    // what is set on it.
+                    Key::Named(NamedKey::Enter | NamedKey::Space) => {
+                        if self.hud.ground.is_none() {
+                            self.end_turn();
+                        }
+                    }
                     Key::Named(NamedKey::Home) => {
                         self.fit();
                         self.redraw();
@@ -4095,6 +4233,7 @@ impl ApplicationHandler for App {
                         let had_combat = !self.hud.combat.is_empty();
                         self.hud.combat.clear();
                         if had_combat
+                            || self.hud.ground.take().is_some()
                             || std::mem::take(&mut self.hud.menu)
                             || self.hud.open.take().is_some()
                             || self.hud.selected.take().is_some()
@@ -4305,7 +4444,7 @@ fn main() -> ExitCode {
             // Laying out first places the screens for the click.
             hud.pictures(&session.state, player, session.queued(), &camera);
             let (used, order) = hud.click(at, right, &session.state, player, session.queued());
-            if let Some(order) = order {
+            for order in order.into_iter().chain(hud.ground_orders.drain(..)) {
                 session.queue(order);
             }
             // The front screens lead on to each other here too.

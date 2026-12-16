@@ -564,6 +564,8 @@ fn ground_rules_load() {
     assert_eq!(g.plan_matrix[0][0], 100);
     assert_eq!(g.plan_matrix[0][1], 30);
     assert_eq!(g.plan_matrix[2][1], 190);
+    // Every plan has the tag of its name.
+    assert!(g.plan_tags.len() == 46 && g.plan_tags.iter().all(|t| !t.is_empty()));
     // Only the vertical envelopment needs units that can drop from orbit,
     // and plans of every intensity exist.
     use moo3_data::rules::ground::Intensity;

@@ -14,6 +14,7 @@ pub mod camera;
 pub mod chat;
 pub mod choose_race;
 pub mod credits;
+pub mod ground_window;
 pub mod image;
 pub mod locate;
 pub mod main_screen;
