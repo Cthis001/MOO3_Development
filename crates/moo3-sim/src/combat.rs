@@ -34,6 +34,9 @@ pub struct Weapon {
     pub shield_penetration: Fixed,
     /// Multiplies an armor's chance to block its hits (`ArmrPier`).
     pub armor_piercing: Fixed,
+    /// How its shots look and sound (`Visual`, an `SCD_Effects` id; 0
+    /// for none). Nothing in the battle depends on it.
+    pub visual: u16,
 }
 
 impl Weapon {
@@ -50,6 +53,7 @@ impl Weapon {
             fire_delay: fixed_from_f64(s.fire_delay),
             shield_penetration: fixed_from_f64(s.shield_penetration),
             armor_piercing: fixed_from_f64(s.armor_piercing),
+            visual: 0,
         }
     }
 
@@ -72,6 +76,7 @@ impl Weapon {
             fire_delay: row.fire_delay,
             shield_penetration: fx(s.shield_penetration),
             armor_piercing: fx(s.armor_piercing),
+            visual: row.visual,
         })
     }
 
@@ -97,6 +102,7 @@ impl Weapon {
             fire_delay: fx(v[13]),
             armor_piercing: fx(v[9]),
             shield_penetration: fx(v[10]),
+            visual: 0,
         }
     }
 
@@ -196,6 +202,8 @@ pub struct WeaponRow {
     pub index: u32,
     pub shots: u32,
     pub fire_delay: Fixed,
+    /// `Visual`.
+    pub visual: u16,
 }
 
 impl WeaponRow {
@@ -207,6 +215,7 @@ impl WeaponRow {
                     index: u32::try_from(r.index).ok()?,
                     shots: r.stats.multifire.max(0.0) as u32,
                     fire_delay: fixed_from_f64(r.stats.fire_delay),
+                    visual: u16::try_from(r.visual).unwrap_or(0),
                 })
             })
             .collect()
@@ -576,6 +585,7 @@ mod tests {
             fire_delay: Fixed::from_ratio(5, 2).unwrap(),
             shield_penetration: Fixed::ONE,
             armor_piercing: Fixed::ONE,
+            visual: 0,
         }
     }
 
@@ -665,6 +675,7 @@ mod tests {
             level: 1,
             index: 4,
             size_fudge: 1.0,
+            visual: 0,
         };
         let half = ships::Fixed(1 << 15);
         let w = ships::Weapon {

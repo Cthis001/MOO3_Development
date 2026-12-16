@@ -9,6 +9,33 @@ use moo3_core::EmpireId;
 /// Hundredths of a second between two of a film's frames.
 pub const FRAME: i64 = 20;
 
+/// What a shot's hits did, as the original's result bits: a shield took
+/// some, armor blocked, the hull was hit, the target was destroyed.
+pub mod struck {
+    pub const SHIELD: u8 = 2;
+    pub const ARMOR: u8 = 4;
+    pub const HULL: u8 = 8;
+    pub const DESTROYED: u8 = 0x10;
+
+    /// The bits of one hit.
+    pub fn of(r: &crate::combat::HitResult) -> u8 {
+        let mut b = 0;
+        if r.shielded.is_some() {
+            b |= SHIELD;
+        }
+        if r.armored.is_some() {
+            b |= ARMOR;
+        }
+        if r.hull > moo3_core::Fixed::ZERO {
+            b |= HULL;
+        }
+        if r.destroyed {
+            b |= DESTROYED;
+        }
+        b
+    }
+}
+
 /// A ship, a planet or a launched fighter.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Actor {
@@ -48,9 +75,13 @@ pub struct Spot {
 /// Something that happened. The numbers are actors'.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Happening {
+    /// A weapon of `visual` look (its `Visual` number) fired, and what its
+    /// hits did, as the original's result bits ([`struck`]).
     Shot {
         from: usize,
         to: usize,
+        visual: u16,
+        struck: u8,
     },
     /// A shot at missiles on their way.
     Intercept {

@@ -49,6 +49,8 @@ struct Voice {
     at: f64,
     volume: f32,
     looped: bool,
+    /// A space battle's sound, at the battle's own volume.
+    combat: bool,
 }
 
 /// Everything playing.
@@ -59,9 +61,11 @@ pub struct Mixer {
     /// A movie's sound track: played once, with the music held while it
     /// plays.
     movie: Option<Voice>,
-    /// Volumes, 0 to 1.
+    /// Volumes, 0 to 1: interface sounds, music, and a space battle's
+    /// sounds (the original's `SpaceCombatSoundEffectsVolume`).
     pub effects_volume: f32,
     pub music_volume: f32,
+    pub combat_volume: f32,
 }
 
 /// At most this many sounds play at once; the oldest goes first.
@@ -72,12 +76,22 @@ impl Mixer {
         Mixer {
             effects_volume: 0.8,
             music_volume: 0.5,
+            combat_volume: 0.8,
             ..Mixer::default()
         }
     }
 
     /// Play a sound once.
     pub fn play(&mut self, sound: &Sound) {
+        self.play_as(sound, false);
+    }
+
+    /// Play a space battle's sound once, at the battle's volume.
+    pub fn play_combat(&mut self, sound: &Sound) {
+        self.play_as(sound, true);
+    }
+
+    fn play_as(&mut self, sound: &Sound, combat: bool) {
         if self.effects.len() >= MAX_VOICES {
             self.effects.remove(0);
         }
@@ -86,6 +100,7 @@ impl Mixer {
             at: 0.0,
             volume: 1.0,
             looped: false,
+            combat,
         });
     }
 
@@ -100,6 +115,7 @@ impl Mixer {
                     at: 0.0,
                     volume: 1.0,
                     looped: true,
+                    combat: false,
                 })
             }
             (None, _) => self.music = None,
@@ -114,6 +130,7 @@ impl Mixer {
             at: 0.0,
             volume: 1.0,
             looped: false,
+            combat: false,
         });
     }
 
@@ -133,7 +150,7 @@ impl Mixer {
         out.fill(0.0);
         let channels = usize::from(channels.max(1));
         let rate = f64::from(rate.max(1));
-        let (fx, mv) = (self.effects_volume, self.music_volume);
+        let (fx, mv, cv) = (self.effects_volume, self.music_volume, self.combat_volume);
         let music = if self.movie.is_some() {
             None
         } else {
@@ -142,7 +159,10 @@ impl Mixer {
         let voices = self
             .effects
             .iter_mut()
-            .map(|v| (v, fx))
+            .map(|v| {
+                let volume = if v.combat { cv } else { fx };
+                (v, volume)
+            })
             .chain(self.movie.iter_mut().map(|v| (v, 1.0)))
             .chain(music.into_iter().map(|v| (v, mv)));
         for (v, volume) in voices {

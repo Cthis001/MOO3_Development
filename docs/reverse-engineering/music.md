@@ -60,6 +60,6 @@ Evon, Psilon) win their battles in silence (`docs/original-bugs.md`).
 | `0x434eb0` (diplomacy, `DiploRct`) | 4 | talking to an empire, in **its** race's theme |
 
 The port plays the results' mood while its battle results (the
-`combatResults` entries) show, and the map music otherwise. It has no
-space combat view (plan 6.5) and no diplomacy conversation screen, so
-Conflict and the diplomatic themes don't play yet.
+`combatResults` entries) show, Conflict while a battle is watched (pass
+206), and the map music otherwise. It has no diplomacy conversation
+screen, so the diplomatic themes don't play yet.

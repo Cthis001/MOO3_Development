@@ -15,6 +15,7 @@ pub mod antarans;
 pub mod combat;
 pub mod dea;
 pub mod diplomacy;
+pub mod effects;
 pub mod events;
 pub mod fleet;
 pub mod galaxy;

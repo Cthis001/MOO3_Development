@@ -10,11 +10,12 @@ use std::collections::BTreeMap;
 use std::f32::consts::{PI, TAU};
 
 use moo3_core::{EmpireId, StarId};
+use moo3_data::rules::effects::WeaponEffect;
 use moo3_data::rules::PlanetPictures;
 use moo3_sim::battle::BattleRecord;
 pub use moo3_sim::battle_orders::{Order, Party};
 use moo3_sim::combat::FIGHTER_SPEED;
-use moo3_sim::film::{ActorKind, Film, Happening, FRAME};
+use moo3_sim::film::{struck, ActorKind, Film, Happening, FRAME};
 use moo3_sim::GameState;
 
 use crate::assets::Assets;
@@ -59,6 +60,8 @@ const SMALLEST: f32 = 0.1;
 /// Seconds a beam shows, an explosion lasts and a ship that gets away
 /// takes to fade. Provisional.
 const BEAM: f32 = 0.3;
+/// The most of a jump in time that is heard, in seconds.
+const SOUNDS_BACK: f32 = 0.5;
 const BLAST: f32 = 2.0;
 const FADE: f32 = 1.0;
 
@@ -100,6 +103,8 @@ type Pose = (String, String, i32, i32, i32);
 pub struct View {
     film: Film,
     star: StarId,
+    /// The main empire of the side left alone at the end, if one was.
+    winner: Option<EmpireId>,
     /// The person's task force picked, by piece, and an order waiting for
     /// its place or enemy.
     pub selected: Option<usize>,
@@ -314,7 +319,7 @@ impl View {
             let (who, away) = match what {
                 Happening::Lost { who } => (who, false),
                 Happening::Away { who } => (who, true),
-                Happening::Shot { from, to } => {
+                Happening::Shot { from, to, .. } => {
                     let kind = film.actors.get(from).map(|a| a.kind);
                     if matches!(kind, Some(ActorKind::Fighter { .. })) {
                         strikes.entry(from).or_default().push((t, to));
@@ -330,6 +335,7 @@ impl View {
         let mut view = View {
             film,
             star: b.star,
+            winner: b.winner,
             selected: None,
             aim: None,
             looks,
@@ -463,6 +469,81 @@ impl View {
     /// How long the battle lasted, in seconds.
     pub fn length(&self) -> f32 {
         self.film.length as f32 / 100.0
+    }
+
+    /// The sounds due after `from` and up to `to` seconds into the
+    /// battle, as the original's shot effects play them (`0x52a190`,
+    /// `0x52aea0`): each shot's own sound as it fires; as it hits, its hit
+    /// sound if armor blocked, else a shield's (one of seven) if a shield
+    /// took some, and `HullHit` if the hull was hit; `StackExplode` for
+    /// each ship lost; and at the end `win`, `loss` or `draw` for `me`
+    /// (`0x4d8af0`). By file stem; a jump of more than half a second
+    /// sounds only its last half second.
+    pub fn sounds(
+        &self,
+        from: f32,
+        to: f32,
+        effects: &[WeaponEffect],
+        me: Option<EmpireId>,
+    ) -> Vec<String> {
+        let from = from.max(to - SOUNDS_BACK);
+        let due = |t: f32| t > from && t <= to;
+        let mut out = Vec::new();
+        for &(t, what) in &self.film.events {
+            let t = t as f32 / 100.0;
+            if t > to {
+                break;
+            }
+            match what {
+                Happening::Shot {
+                    from: by,
+                    visual,
+                    struck,
+                    ..
+                } => {
+                    let effect = effects.iter().find(|e| e.id == i64::from(visual));
+                    if let (true, Some(e)) = (due(t), effect) {
+                        out.push(e.attack_sound.clone());
+                    }
+                    let lands = t + if effect.is_some_and(|e| e.beam) {
+                        0.0
+                    } else {
+                        BEAM
+                    };
+                    if !due(lands) {
+                        continue;
+                    }
+                    if struck & struck::ARMOR != 0 {
+                        out.extend(effect.map(|e| e.hit_sound.clone()));
+                    } else if struck & struck::SHIELD != 0 {
+                        // The original draws one of 0 to 7 (7 is A again).
+                        let pick = ((t * 100.0) as usize + by) % 8 % 7;
+                        out.push(format!("ShieldHit{}", char::from(b'A' + pick as u8)));
+                    }
+                    if struck & struck::HULL != 0 {
+                        out.push("HullHit".into());
+                    }
+                }
+                Happening::Lost { .. } if due(t) => out.push("StackExplode".into()),
+                _ => {}
+            }
+        }
+        if due(self.length()) {
+            let end = match (self.winner, me) {
+                (None, _) | (_, None) => "draw",
+                (Some(w), Some(m))
+                    if self
+                        .sides()
+                        .iter()
+                        .any(|s| s.contains(&w) && s.contains(&m)) =>
+                {
+                    "win"
+                }
+                _ => "loss",
+            };
+            out.push(end.into());
+        }
+        out
     }
 
     /// The last explosions are over.
@@ -761,7 +842,7 @@ impl View {
             }
             let age = now - t;
             match what {
-                Happening::Shot { from, to } if age < BEAM => {
+                Happening::Shot { from, to, .. } if age < BEAM => {
                     let (a, b) = (lens.spot(self.place(from).0), lens.spot(self.place(to).0));
                     let left = 1.0 - age / BEAM;
                     let glow = self.colors[from].map(|c| (c * 0.8 + 40.0) * left);
@@ -878,7 +959,8 @@ mod tests {
     use moo3_sim::film::{Actor, Spot};
 
     /// A ship of each side closing in for ten seconds, and a planet. The
-    /// second side's ship fires at two seconds and is lost at eight.
+    /// second side's ship fires at two seconds (a made-up bolt, look 7,
+    /// that a shield and the hull took) and is lost at eight.
     fn battle() -> View {
         let ship = |side: u8| Actor {
             side,
@@ -917,7 +999,15 @@ mod tests {
             actors: vec![ship(0), ship(1), planet],
             frames,
             events: vec![
-                (200, Happening::Shot { from: 1, to: 0 }),
+                (
+                    200,
+                    Happening::Shot {
+                        from: 1,
+                        to: 0,
+                        visual: 7,
+                        struck: struck::SHIELD | struck::HULL,
+                    },
+                ),
                 (800, Happening::Lost { who: 1 }),
             ],
             length: 1000,
@@ -965,6 +1055,43 @@ mod tests {
         assert!(!v.finished());
         v.advance(20.0);
         assert!(v.finished());
+    }
+
+    #[test]
+    fn the_battle_sounds_as_it_goes() {
+        let v = battle();
+        let bolt = WeaponEffect {
+            id: 7,
+            beam: false,
+            texture: "Zap".into(),
+            frames: 1,
+            speed: 5000.0,
+            duration: 0.0,
+            attack_sound: "s_zap".into(),
+            hit_sound: "h_zap".into(),
+            hit_texture: "Boom".into(),
+            hit_frames: 1,
+        };
+        let effects = [bolt];
+        let me = Some(EmpireId(1));
+        let heard = |from, to| v.sounds(from, to, &effects, me);
+        assert!(heard(0.0, 1.9).is_empty());
+        assert_eq!(heard(1.9, 2.0), ["s_zap"]);
+        // A bolt lands a moment later: a shield took some, so one of the
+        // shield sounds, and the hull was hit.
+        let landed = heard(2.0, 2.4);
+        assert_eq!(landed.len(), 2, "{landed:?}");
+        assert!(landed[0].starts_with("ShieldHit"));
+        assert_eq!(landed[1], "HullHit");
+        assert_eq!(heard(7.9, 8.0), ["StackExplode"]);
+        // Empire 1's side won.
+        assert_eq!(heard(9.9, 10.0), ["win"]);
+        assert_eq!(v.sounds(9.9, 10.0, &effects, Some(EmpireId(2))), ["loss"]);
+        // A jump back, or a long one, sounds nothing old.
+        assert!(heard(5.0, 1.0).is_empty());
+        assert!(heard(0.0, 7.0).is_empty());
+        // A look with no effect makes no shot sound.
+        assert_eq!(v.sounds(1.9, 2.0, &[], me), Vec::<String>::new());
     }
 
     #[test]

@@ -839,3 +839,50 @@ fn every_model_unpacks() {
         }
     }
 }
+
+/// Every ship weapon's look has a row in `SCD_Effects`, and every sound a
+/// row names is in `Sound.mob` (the names compared at run time).
+#[test]
+fn every_weapon_sounds() {
+    let Some(install) = install() else { return };
+    let rules = install.rules().unwrap();
+    let effects = moo3_data::rules::effects::load(&rules).unwrap();
+    assert!(effects.iter().any(|e| e.beam) && effects.iter().any(|e| !e.beam));
+    let combat = moo3_data::rules::combat::load(&rules).unwrap();
+    for w in &combat.weapons {
+        assert!(
+            effects.iter().any(|e| e.id == w.visual),
+            "{} {}",
+            w.stats.name,
+            w.visual
+        );
+    }
+    let mob = MobArchive::open(install.sound_mob()).unwrap();
+    let stems: Vec<&str> = mob
+        .files()
+        .filter(|e| e.name.contains("SpaceCombat/"))
+        .map(|e| {
+            e.name
+                .rsplit('/')
+                .next()
+                .unwrap_or("")
+                .trim_end_matches(".aif")
+        })
+        .collect();
+    for e in &effects {
+        for s in [&e.attack_sound, &e.hit_sound] {
+            assert!(stems.contains(&s.as_str()), "{s:?}");
+        }
+    }
+    for s in [
+        "StackExplode",
+        "HullHit",
+        "ShieldHitA",
+        "ShieldHitG",
+        "win",
+        "loss",
+        "draw",
+    ] {
+        assert!(stems.contains(&s), "{s}");
+    }
+}

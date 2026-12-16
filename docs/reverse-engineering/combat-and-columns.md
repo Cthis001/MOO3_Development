@@ -865,6 +865,46 @@ These are the port's own:
 * Keys M, A, P, H and R for the orders (the labels have them in
   brackets), G for the general retreat and Tab for the next task force.
 
+## Battle sounds (pass 206)
+
+Every ship weapon's `Visual` number in `WeaponsTable` is the `ID` of a row in
+`SCD_Effects.txt`, which has two tables: `SCD_BoltWeaponEffects` for shots
+that fly and `SCD_BeamWeaponEffects` for beams. `0x537630` reads both. A
+row gives the shot's pictures and its speed (bolts) or how long it lasts
+(beams), plus two sounds: `A_SoundFile` as it fires and `H_SoundFile` as it
+hits. All 24 ship weapons have a row, and every sound the rows name is in
+`Sound.mob` under `Sound/SpaceCombat/` (one has a space in its name,
+`hbe_ ArgonRip`, and so does the file).
+
+The shot effects (`tSCD_EnergyBoltWeaponEffect_v2` `0x52a190`,
+`tSCD_EnergyBeamWeaponEffect_v2` `0x52aea0`) play the sounds at the place
+in the battle where they happen:
+
+| When | Sound |
+| --- | --- |
+| The shot is fired | the row's `A_SoundFile` |
+| It lands with result bit 4 (armor blocked) | the row's `H_SoundFile`, with the hit's explosion |
+| Otherwise with bit 2 (a shield took some) | `ShieldHitA` to `ShieldHitG`, drawn 0 to 7 (7 is `A` again) |
+| Bit 8 (the hull was hit) | `HullHit` |
+| The target is destroyed | `StackExplode` |
+
+The missile effect (`tSCD_MissleAttacksEffect_v2` `0x52c5d0`) uses
+`StackExplode`, `HullHit`, `ArmorHit` and the shield sounds the same way.
+When the battle ends, `0x4d8af0` plays `win`, `loss` or `draw` (also for a
+battle that ran out of time) with the result's text. A battle on screen
+plays the race's Conflict theme (see `music.md`). The volume is the
+options' space combat effects (`SpaceCombatSoundEffectsVolume`).
+
+The port's film keeps each shot's `Visual` and its result bits
+(`Happening::Shot { visual, struck }`, `film::struck`). The battle view
+(`View::sounds`) plays them as time passes. A bolt lands 0.3 seconds after
+it fires, which is how long the view draws a shot; a beam lands at once.
+A lost ship sounds `StackExplode` whatever destroyed it, and missiles make
+no sound of their own yet. The sounds are not placed in the battle: every
+one plays at the same volume, in both ears. The shield sound is picked from
+the shot's time and the shooter, not drawn. A jump in the battle's time
+sounds only its last half second.
+
 ## Retreats (pass 162)
 
 **Who decides.** When a battle is set up (`0x46b050`), each side gets a
