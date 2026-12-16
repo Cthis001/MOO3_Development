@@ -282,6 +282,18 @@ fn worth(rules: &ResearchRules, app: usize, tag: Tag) -> Fixed {
         })
 }
 
+/// What the weapon or warhead it gives is worth for `tag` (the second half
+/// of `0x656620`), 0 when it gives none or the tables lack the stat.
+fn named_worth(rules: &ResearchRules, app: usize, tag: Tag) -> Fixed {
+    let named = &rules.applications[app].named;
+    named
+        .iter()
+        .find(|v| v.tag == tag)
+        .map_or(Fixed::ZERO, |v| {
+            crate::governor::value_worth(rules.scales.get(&tag).copied(), v)
+        })
+}
+
 /// The fields `app` still needs levels of, in the order it lists them
 /// (the empire's own copy, so its own first level), each with how many.
 pub fn short_fields(rules: &ResearchRules, research: &Research, app: usize) -> Vec<(usize, u8)> {
@@ -320,7 +332,8 @@ pub struct Plan {
 ///   already (`0x6588c0`): nothing more.
 /// * Else the projects only shown are scored (`0x656620`): the worth of
 ///   the technology's value for the stat, plus 10 for an `Achieve`
-///   technology that has one. With none above 0 the stat becomes the
+///   technology that has one, plus the worth of the stat in the weapon or
+///   warhead row the technology names. With none above 0 the stat becomes the
 ///   goal's tag. Otherwise the one whose fields are short by the fewest
 ///   levels (the first of them) is the project the sliders lean toward,
 ///   and there is no tag (`0x656390`).
@@ -405,6 +418,7 @@ pub fn plan(
             if has(app) && rules.applications[app].class.trim() == "Achieve" {
                 score += Fixed::from_int(10);
             }
+            score += named_worth(rules, app, tag);
             score > Fixed::ZERO
         })
         .collect();
@@ -562,6 +576,7 @@ mod tests {
         fn app(id: &str, level: u8, values: &[&str]) -> AppRule {
             AppRule {
                 gear: Default::default(),
+                named: Vec::new(),
                 id: id.into(),
                 keep: true,
                 antaran_x: false,
@@ -692,6 +707,27 @@ mod tests {
                 .iter()
                 .any(|p| p.goal.tag == Some(Tag::new("NearDamg")) && p.project.is_none()));
             assert_eq!(short_fields(&rules, &research, 2), vec![(0, 2)]);
+        }
+
+        #[test]
+        fn a_shown_weapon_counts_by_its_row() {
+            let (mut rules, research) = setup(&[], &[]);
+            let row = |value| Entry {
+                tag: Tag::new("NearDamg"),
+                op: Combine::Set,
+                value: Fixed::from_int(value),
+            };
+            rules.applications[2].named = vec![row(8)];
+            let all = plans(&rules, &research);
+            assert!(all.iter().all(|p| p.goal.tag != Some(Tag::new("NearDamg"))));
+            assert!(all.iter().any(|p| p.project == Some(2)));
+            assert!(all.iter().any(|p| p.goal.tag == Some(Tag::new("ArmorVal"))));
+            // One under way does not serve a request by its row
+            // (`0x6588c0` reads the technology's own values only).
+            let (mut rules, research) = setup(&[""], &[]);
+            rules.applications[0].named = vec![row(8)];
+            let all = plans(&rules, &research);
+            assert!(all.iter().any(|p| p.goal.tag == Some(Tag::new("NearDamg"))));
         }
 
         #[test]

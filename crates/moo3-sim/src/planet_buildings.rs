@@ -612,6 +612,7 @@ pub(crate) mod tests {
     pub(crate) fn app(id: &str, level: u8, values: Vec<Entry>) -> AppRule {
         AppRule {
             gear: Default::default(),
+            named: Vec::new(),
             id: id.into(),
             keep: false,
             antaran_x: false,

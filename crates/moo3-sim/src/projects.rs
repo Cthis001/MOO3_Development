@@ -60,6 +60,10 @@ pub struct AppRule {
     /// Its row's class in `ApplicationsClasses` (`Type`, such as
     /// `ShWepSys`).
     pub class: String,
+    /// What the weapon or warhead row its `InfoWeap` or `InfoMisl` value
+    /// names has for the stats the military asks research for
+    /// ([`ResearchRules::name_stats`]).
+    pub named: Vec<crate::modifiers::Entry>,
     /// The ground equipment knowing it gives: its `InfoGd..` values, never
     /// for an `Achieve` technology.
     pub gear: crate::ground::Gear,
@@ -786,6 +790,7 @@ mod tests {
             applications: vec![
                 AppRule {
                     gear: Default::default(),
+                    named: Vec::new(),
                     id: "Start".into(),
                     keep: true,
                     antaran_x: false,
@@ -800,6 +805,7 @@ mod tests {
                 },
                 AppRule {
                     gear: Default::default(),
+                    named: Vec::new(),
                     id: "Next".into(),
                     keep: true,
                     antaran_x: false,
@@ -814,6 +820,7 @@ mod tests {
                 },
                 AppRule {
                     gear: Default::default(),
+                    named: Vec::new(),
                     id: "Far".into(),
                     keep: true,
                     antaran_x: false,
