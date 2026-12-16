@@ -650,6 +650,8 @@ struct Hud {
     /// gave.
     ground: Option<moo3_client::ground_window::Window>,
     ground_orders: Vec<Command>,
+    /// The ground force screen, while it is up.
+    formation: Option<moo3_client::formation_window::Window>,
     /// The GAME MENU's list is down.
     menu: bool,
     /// The panel asking whether to leave the game is up; `quit` is set
@@ -935,6 +937,7 @@ impl Hud {
             combat: Vec::new(),
             ground: None,
             ground_orders: Vec::new(),
+            formation: None,
             menu: false,
             confirm_exit: false,
             chat: Default::default(),
@@ -1375,6 +1378,7 @@ impl Hud {
             self.open = Some(main_screen::SITREP.to_owned());
         }
         self.ground = None;
+        self.formation = None;
         self.combat = session
             .player
             .map(|me| main_screen::own_battles(&report.battles, me))
@@ -1791,6 +1795,9 @@ impl Hud {
             self.ground_click(q, right, state, player, queued);
             return (true, None);
         }
+        if self.formation.is_some() {
+            return (true, self.formation_click(q, right, state, player, queued));
+        }
         // The GAME MENU's list, while it is down: a click anywhere closes
         // it, and Quit Game asks whether to leave.
         if self.menu {
@@ -2095,6 +2102,17 @@ impl Hud {
                 screen.name == main_screen::BUILD_QUEUE_SCREEN,
                 self.build_at,
             ) {
+                let form = self.formation_button(origin).is_some_and(|a| a.contains(q));
+                if let (true, Some(me)) = (form, player) {
+                    use moo3_client::formation_window::{Game, Goes, Window};
+                    let game = Game {
+                        state,
+                        viewer: me,
+                        queued,
+                    };
+                    self.formation = Some(Window::open(game, star, Goes::Planet(orbit)));
+                    return (true, None);
+                }
                 if moo3_client::screen::hit(&tables, q)
                     .is_some_and(|a| a.name == main_screen::BUILD_ITEM)
                 {
@@ -2253,8 +2271,15 @@ impl Hud {
                 let transport = moo3_client::screen::hit(&parts, q)
                     .is_some_and(|a| a.name == main_screen::GROUND_TRANSPORT);
                 if transport {
-                    let order = main_screen::transport_order(state, star.0 as usize, me, queued);
-                    return (true, order);
+                    use moo3_client::formation_window::{Game, Goes, Window};
+                    let game = Game {
+                        state,
+                        viewer: me,
+                        queued,
+                    };
+                    let window = Window::open(game, star.0 as usize, Goes::Transport);
+                    self.formation = Some(window);
+                    return (true, None);
                 }
                 let list = parts
                     .iter()
@@ -2384,6 +2409,79 @@ impl Hud {
             self.ground_orders.extend(orders);
             self.ground = None;
         }
+    }
+
+    /// The button beside a planet's build list (at `origin`) that opens the
+    /// ground force screen.
+    fn formation_button(&self, origin: [f32; 2]) -> Option<moo3_client::screen::Area> {
+        use moo3_client::formation_window as fw;
+        let l = self.all.get(&fw::OPEN_LAYOUT.to_ascii_lowercase())?;
+        let at = [origin[0] + fw::OPEN_AT[0], origin[1] + fw::OPEN_AT[1]];
+        let areas = moo3_client::screen::areas(l, at, &View::default());
+        areas.into_iter().find(|a| a.name == fw::OPEN)
+    }
+
+    /// A click on the ground force screen: ACCEPT gives its order.
+    fn formation_click(
+        &mut self,
+        q: [f32; 2],
+        right: bool,
+        state: &GameState,
+        player: Option<EmpireId>,
+        queued: &[Command],
+    ) -> Option<Command> {
+        use moo3_client::formation_window::{Answer, Game, AT, LAYOUT};
+        let (Some(window), Some(viewer), Some(l)) = (
+            self.formation.as_mut(),
+            player,
+            self.all.get(&LAYOUT.to_ascii_lowercase()),
+        ) else {
+            self.formation = None;
+            return None;
+        };
+        let parts = moo3_client::screen::areas(l, AT, &View::default());
+        let game = Game {
+            state,
+            viewer,
+            queued,
+        };
+        let order = match window.click(game, &parts, q, right) {
+            Answer::Stay => return None,
+            Answer::Close => None,
+            Answer::Order(order) => Some(order),
+        };
+        self.formation = None;
+        order
+    }
+
+    /// The ground force screen, in layout coordinates.
+    fn formation_pictures(
+        &self,
+        state: &GameState,
+        player: Option<EmpireId>,
+        queued: &[Command],
+        painter: &mut InstallPainter,
+    ) -> Vec<Placed> {
+        use moo3_client::formation_window::{Game, AT, LAYOUT};
+        let (Some(window), Some(viewer), Some(l)) = (
+            &self.formation,
+            player,
+            self.all.get(&LAYOUT.to_ascii_lowercase()),
+        ) else {
+            return Vec::new();
+        };
+        let game = Game {
+            state,
+            viewer,
+            queued,
+        };
+        let content = window.content(game, &self.names.strings);
+        let mut out = vec![dark_backing(
+            [0.0, 0.0],
+            [main_screen::WIDTH, main_screen::HEIGHT],
+        )];
+        out.extend(content_pictures(l, AT, &content, painter));
+        out
     }
 
     /// The ground battle window, in layout coordinates.
@@ -2615,6 +2713,20 @@ impl Hud {
                     p.0,
                     origin,
                     &content.view,
+                    painter,
+                ));
+            }
+        }
+        if screen.name == main_screen::BUILD_QUEUE_SCREEN {
+            use moo3_client::formation_window as fw;
+            if let Some(l) = self.all.get(&fw::OPEN_LAYOUT.to_ascii_lowercase()) {
+                let at = [origin[0] + fw::OPEN_AT[0], origin[1] + fw::OPEN_AT[1]];
+                let view = View::default();
+                out.extend(moo3_client::screen::lay_out_rect(
+                    l,
+                    fw::OPEN,
+                    at,
+                    &view,
                     painter,
                 ));
             }
@@ -2893,6 +3005,7 @@ impl Hud {
                 out.extend(self.system_panel(state, player, queued, &mut painter));
                 out.extend(self.open_screen(state, player, queued, &mut painter));
                 out.extend(self.ground_pictures(state, player, queued, &mut painter));
+                out.extend(self.formation_pictures(state, player, queued, &mut painter));
                 out.extend(self.menus(&layout, state, player, &mut painter));
             }
             transform(&mut out, scale, at);
@@ -3343,6 +3456,7 @@ impl App {
         hud.selected = None;
         hud.combat.clear();
         hud.ground = None;
+        hud.formation = None;
         hud.sitrep.clear();
         self.scene = Scene::build_for(&self.session.state, self.session.player);
         self.fit();
@@ -3648,6 +3762,7 @@ impl App {
                             hud.waiting = false;
                             hud.combat.clear();
                             hud.ground = None;
+                            hud.formation = None;
                             hud.sitrep.clear();
                             self.scene = Scene::build_for(&self.session.state, self.session.player);
                             self.fit();
@@ -4218,10 +4333,10 @@ impl ApplicationHandler for App {
             }
             WindowEvent::KeyboardInput { event, .. } if event.state == ElementState::Pressed => {
                 match event.logical_key {
-                    // Not over the ground battle window, which would lose
-                    // what is set on it.
+                    // Not over the ground battle window or the ground force
+                    // screen, which would lose what is set on it.
                     Key::Named(NamedKey::Enter | NamedKey::Space) => {
-                        if self.hud.ground.is_none() {
+                        if self.hud.ground.is_none() && self.hud.formation.is_none() {
                             self.end_turn();
                         }
                     }
@@ -4234,6 +4349,7 @@ impl ApplicationHandler for App {
                         self.hud.combat.clear();
                         if had_combat
                             || self.hud.ground.take().is_some()
+                            || self.hud.formation.take().is_some()
                             || std::mem::take(&mut self.hud.menu)
                             || self.hud.open.take().is_some()
                             || self.hud.selected.take().is_some()

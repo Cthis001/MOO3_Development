@@ -56,6 +56,9 @@ pub struct TextStyle {
 /// white, and their colour field is 0.
 pub const TYPED_TEXT: [u8; 3] = [12, 14, 24];
 
+/// The colour of a rule the player breaks.
+pub const BROKEN_RULE: [u8; 3] = [255, 70, 60];
+
 impl TextStyle {
     pub fn of(hook: &Node) -> Option<TextStyle> {
         let v = &hook.values;
@@ -151,6 +154,8 @@ pub struct View {
     pub top: Vec<String>,
     /// Rects (by name) whose words are dark: titles on white bars.
     pub dark: Vec<String>,
+    /// Rects (by name) whose words are red: rules the player breaks.
+    pub red: Vec<String>,
     /// Rects (by name) drawn at another size: lists the game lengthens
     /// at run time.
     pub sizes: std::collections::BTreeMap<String, [f32; 2]>,
@@ -330,8 +335,13 @@ fn place_text(
 /// the n-th rect of that name in the layout (counting from 1), for
 /// layouts that name several rects alike.
 fn hidden(layout: &Layout, rect: &Node, name: &str, view: &View) -> bool {
-    if name.is_empty() || view.hide.is_empty() {
+    if view.hide.is_empty() {
         return false;
+    }
+    if name.is_empty() {
+        // An unnamed rect goes by its place alone.
+        let [x, y] = rect.position().unwrap_or_default();
+        return view.hide.contains(&format!("@{x},{y}"));
     }
     if view.hide.iter().any(|h| h == name) {
         return true;
@@ -482,6 +492,9 @@ fn place(
             let in_parent = format!("{parent}/{name}@{},{}", pos[0], pos[1]);
             if class == "SRTXTEDT" || view.dark.contains(&name) || view.dark.contains(&in_parent) {
                 style.colour = Some(TYPED_TEXT);
+            }
+            if view.red.contains(&name) {
+                style.colour = Some(BROKEN_RULE);
             }
             if shared {
                 // Several texts in one rect stack by their flags, a line each.

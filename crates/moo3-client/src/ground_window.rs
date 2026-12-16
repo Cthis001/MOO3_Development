@@ -425,6 +425,11 @@ fn preferences(state: &GameState, e: EmpireId) -> [&'static str; 3] {
         let species = usize::try_from(species).ok()?;
         races.ground.race_modifiers[0].get(species)
     });
+    favourites(row)
+}
+
+/// The gravity, terrain and battlefield a `RaceModifiers` row rates best.
+pub(crate) fn favourites(row: Option<&[i64; RACE_COLUMNS.len()]>) -> [&'static str; 3] {
     let Some(row) = row else {
         return [""; 3];
     };

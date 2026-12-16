@@ -227,50 +227,38 @@ fn free_ships(
         .collect()
 }
 
-/// The ground units in the viewer's pool that can board now (done
-/// regrouping), less those a queued order already takes.
-fn boardable_units(state: &GameState, viewer: EmpireId, queued: &[Command]) -> Vec<u32> {
-    let Some(e) = state.empire(viewer) else {
-        return Vec::new();
-    };
-    let taken: Vec<u32> = queued
-        .iter()
-        .flat_map(|c| match c {
-            Command::FormTransport { units, .. }
-            | Command::LoadTroops { units, .. }
-            | Command::GarrisonTroops { units, .. } => units.clone(),
-            _ => Vec::new(),
-        })
-        .collect();
-    e.troop_pool
-        .iter()
-        .enumerate()
-        .filter(|(_, t)| t.as_ref().is_some_and(|t| t.regroup == 0))
-        .filter_map(|(i, _)| u32::try_from(i).ok())
-        .filter(|i| !taken.contains(i))
-        .collect()
+/// The ground units in the player's pool that queued orders already take.
+pub(crate) fn queued_units(queued: &[Command]) -> Vec<u32> {
+    let units = queued.iter().filter_map(|c| match c {
+        Command::FormTransport { units, .. }
+        | Command::LoadTroops { units, .. }
+        | Command::GarrisonTroops { units, .. } => Some(units),
+        _ => None,
+    });
+    units.flatten().copied().collect()
 }
 
-/// The order CREATE GROUND TRANSPORT gives at `star`: the viewer's free
-/// ships there form a transport (mission 5) with as many of its waiting
-/// ground units as they can carry aboard, to defend the star (order 55's
-/// transport form). The original asks for the units and the duty in a
-/// dialog, which is not traced. `None` with no units or no ships that can
-/// carry one.
+/// The order CREATE GROUND TRANSPORT gives at `star` for the ground force
+/// `units` picked on the ground force screen, formed as `level`: the
+/// viewer's free ships there form a transport (mission 5) that carries it,
+/// to defend the star (order 55's transport form). The original asks for
+/// the duty in a dialog, which is not traced. `None` when the free ships
+/// cannot carry the force.
 pub fn transport_order(
     state: &GameState,
     star: usize,
     viewer: EmpireId,
     queued: &[Command],
+    units: &[u32],
+    level: u8,
 ) -> Option<Command> {
     let e = state.empire(viewer)?;
     let free = free_ships(state, star, viewer, queued);
-    if free.is_empty() {
+    if free.is_empty() || units.is_empty() {
         return None;
     }
-    let units = boardable_units(state, viewer, queued);
     let rules = &state.fleet_rules.as_ref()?.task_forces;
-    let star_id = moo3_core::StarId(star as u32);
+    let star = moo3_core::StarId(star as u32);
     // Ships a queued colony order takes are not free for the transport.
     let mut fleets = state.fleets.clone();
     for ship in fleets.ships.iter_mut() {
@@ -278,29 +266,14 @@ pub fn transport_order(
             ship.task_force = Some(moo3_core::TaskForceId(u32::MAX));
         }
     }
-    let carry = (1..=units.len()).rev().find(|&n| {
-        moo3_sim::fleet::form_transport(
-            rules,
-            &mut fleets.clone(),
-            viewer,
-            &e.designs,
-            star_id,
-            n as i64,
-        )
-        .is_some()
-    })?;
-    // The original's army builder asks which formation to make; here
-    // it is the smallest that holds the units.
-    let level = state
-        .races
-        .as_ref()
-        .map_or(0, |r| moo3_sim::ground::formation_level(&r.ground, carry));
+    let carried = units.len() as i64;
+    moo3_sim::fleet::form_transport(rules, &mut fleets, viewer, &e.designs, star, carried)?;
     Some(Command::FormTransport {
-        star: star_id,
-        units: units[..carry].to_vec(),
+        star,
+        units: units.to_vec(),
         level,
         kind: moo3_sim::fleet::duty::DEFEND,
-        target: star_id,
+        target: star,
         against: None,
         route: Vec::new(),
     })
@@ -3895,7 +3868,7 @@ mod tests {
         let me = EmpireId(1);
         let home = state.empires[1].home.unwrap().0 as usize;
         // No free ships yet.
-        assert_eq!(transport_order(&state, home, me, &[]), None);
+        assert_eq!(transport_order(&state, home, me, &[], &[0], 0), None);
         let mine: Vec<_> = state
             .fleets
             .task_forces
@@ -3913,9 +3886,8 @@ mod tests {
         for s in &mut state.fleets.ships {
             s.regroup = 0;
         }
-        // Nothing waits in the pool at the start.
-        assert!(boardable_units(&state, me, &[]).is_empty());
-        assert_eq!(transport_order(&state, home, me, &[]), None);
+        // The starting ships carry no troops.
+        assert_eq!(transport_order(&state, home, me, &[], &[0], 0), None);
         // Put a unit in the pool, and make the free ships transports
         // that carry troops (the starting ones carry none).
         let unit = moo3_sim::ground::Trooper::default();
@@ -3925,15 +3897,12 @@ mod tests {
             d.troop_capacity = 2;
             d.mission = moo3_sim::fleet::TRANSPORT_SHIP;
         }
-        assert_eq!(boardable_units(&state, me, &[]).len(), 1);
-        let order = transport_order(&state, home, me, &[]).unwrap();
+        let order = transport_order(&state, home, me, &[], &[0], 0).unwrap();
         let Command::FormTransport { units: aboard, .. } = &order else {
             panic!("{order:?}");
         };
-        assert!(!aboard.is_empty());
-        // Units a queued order takes are not offered again.
-        let rest = boardable_units(&state, me, std::slice::from_ref(&order));
-        assert!(aboard.iter().all(|u| !rest.contains(u)));
+        assert_eq!(aboard, &[0]);
+        assert_eq!(queued_units(std::slice::from_ref(&order)), [0]);
         let before = state.fleets.task_forces.len();
         let r = state.advance(&[CommandBuffer {
             issuer: Issuer::Empire(me),

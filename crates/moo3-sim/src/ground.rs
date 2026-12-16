@@ -1423,16 +1423,6 @@ pub fn formation_size(rules: &moo3_data::rules::GroundRules, quality: usize, lev
     })
 }
 
-/// The smallest formation of recruits that holds `units` units, an army
-/// when none does: what the port forms a person's forces as. The
-/// original's army builder screen has the player pick the level.
-pub fn formation_level(rules: &moo3_data::rules::GroundRules, units: usize) -> u8 {
-    let units = i64::try_from(units).unwrap_or(i64::MAX);
-    (0..2u8)
-        .find(|&l| formation_size(rules, 0, usize::from(l)) >= units)
-        .unwrap_or(2)
-}
-
 /// What a unit is priced at when its type has no technology
 /// (`0x59f7c0`).
 pub const UNIT_PRICE: i64 = 10;
@@ -1529,7 +1519,7 @@ pub fn upkeep<'a>(
 }
 
 /// Unit types a formation can be built around: infantry to battleoids.
-const FORMATION_TYPES: usize = 5;
+pub const FORMATION_TYPES: usize = 5;
 
 /// An army a computer empire puts together from its troop pool for a
 /// formation `level` (the army builder `0x590ab0`, `0x592dc0` in mode 2,
@@ -1570,67 +1560,130 @@ pub fn build_army_in(
     level: usize,
     mode: u8,
 ) -> Option<Vec<u32>> {
-    #[derive(Clone, Copy)]
-    struct Unit {
-        index: u32,
-        kind: usize,
-        level: usize,
-        support: bool,
-    }
+    let reach = formation_reach(rules, pool, skip);
+    let (order, first): ([usize; FORMATION_TYPES], usize) = match mode {
+        0 => ([0, 1, 2, 3, 4], 1),
+        2 => ([4, 3, 2, 1, 0], 1),
+        _ => ([2, 3, 1, 4, 0], 2),
+    };
+    let formation = (0..=first)
+        .rev()
+        .flat_map(|quality| {
+            order.map(|kind| Formation {
+                kind,
+                level,
+                quality,
+            })
+        })
+        .find(|f| usize::from(reach[f.kind][f.quality]) > level)?;
+    let army = fill_formation(rules, pool, skip, formation);
+    let ok = formation_rules(rules, pool, &army, formation);
+    ok.iter().all(|r| r.kept).then_some(army)
+}
+
+/// A ground force to build: what the army builder is asked for.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct Formation {
+    /// The unit type at its core, infantry (0) to battleoids (4)
+    /// (`+0xb0`).
+    pub kind: usize,
+    /// A division (0), a corps (1) or an army (2) (`+0xb1`).
+    pub level: usize,
+    /// The experience row half of it must reach (`+0xb2`).
+    pub quality: usize,
+}
+
+/// A unit the army builder may use.
+#[derive(Clone, Copy)]
+struct PoolUnit {
+    index: u32,
+    kind: usize,
+    level: usize,
+    support: bool,
+}
+
+fn free_units(
+    rules: &moo3_data::rules::GroundRules,
+    pool: &[Option<Trooper>],
+    skip: &[u32],
+) -> Vec<PoolUnit> {
     let class = |kind: usize| class_cell(rules, "UnitTypes", kind);
-    let free: Vec<Unit> = pool
-        .iter()
+    pool.iter()
         .enumerate()
         .filter_map(|(i, u)| {
             let u = u.as_ref()?;
             let index = i as u32;
-            (u.regroup == 0 && !skip.contains(&index)).then(|| Unit {
+            (u.regroup == 0 && !skip.contains(&index)).then(|| PoolUnit {
                 index,
                 kind: u.rows.kind,
                 level: u.rows.level,
                 support: class(u.rows.kind) >= NON_COMBAT_CLASS,
             })
         })
-        .collect();
-    // How big a formation each type can make at each row (`0x5924b0`).
+        .collect()
+}
+
+/// How big a formation each unit type can make at each experience row
+/// (`0x5924b0`): 0 for none, else the biggest level plus one whose size,
+/// halved and rounded up, the units of that type at the row or above
+/// reach. Units still regrouping and those in `skip` do not count.
+pub fn formation_reach(
+    rules: &moo3_data::rules::GroundRules,
+    pool: &[Option<Trooper>],
+    skip: &[u32],
+) -> [[u8; 6]; FORMATION_TYPES] {
     let rows = rules.levels().len().min(6);
     let mut at_or_above = [[0i64; 6]; FORMATION_TYPES];
-    for u in &free {
+    for u in free_units(rules, pool, skip) {
         if u.kind < FORMATION_TYPES && u.level < rows {
             at_or_above[u.kind][u.level] += 1;
         }
     }
-    for counts in &mut at_or_above {
-        for q in (0..rows.saturating_sub(1)).rev() {
-            counts[q] += counts[q + 1];
+    let mut reach = [[0; 6]; FORMATION_TYPES];
+    for (counts, reach) in at_or_above.iter_mut().zip(&mut reach) {
+        for q in (0..rows).rev() {
+            if q + 1 < rows {
+                counts[q] += counts[q + 1];
+            }
+            for l in 0..3u8 {
+                let size = formation_size(rules, q, usize::from(l));
+                if size - size / 2 <= counts[q] {
+                    reach[q] = l + 1;
+                }
+            }
         }
     }
-    let can = |t: usize, q: usize| {
-        q < rows
-            && (0..3).any(|l| {
-                let size = formation_size(rules, q, l);
-                l >= level && size - size / 2 <= at_or_above[t][q]
-            })
-    };
-    let (order, first): ([usize; FORMATION_TYPES], usize) = match mode {
-        0 => ([0, 1, 2, 3, 4], 1),
-        2 => ([4, 3, 2, 1, 0], 1),
-        _ => ([2, 3, 1, 4, 0], 2),
-    };
-    let (kind, quality) = (0..=first)
-        .rev()
-        .flat_map(|q| order.map(|t| (t, q)))
-        .find(|&(t, q)| can(t, q))?;
-    // Fill it (`0x592840`).
+    reach
+}
+
+/// Fill a formation from the pool (`0x592840`, AUTO-BUILD on the army
+/// screen), as [`build_army_in`] tells. Empty when it cannot be built.
+pub fn fill_formation(
+    rules: &moo3_data::rules::GroundRules,
+    pool: &[Option<Trooper>],
+    skip: &[u32],
+    formation: Formation,
+) -> Vec<u32> {
+    let Formation {
+        kind,
+        level,
+        quality,
+    } = formation;
+    let reach = formation_reach(rules, pool, skip);
+    let reach = reach.get(kind).and_then(|r| r.get(quality));
+    if !reach.is_some_and(|&r| usize::from(r) > level) {
+        return Vec::new();
+    }
+    let free = free_units(rules, pool, skip);
     let size = formation_size(rules, quality, level);
     let mut left = free.clone();
-    let mut army: Vec<Unit> = Vec::new();
-    let take = |u: Unit, left: &mut Vec<Unit>, army: &mut Vec<Unit>| {
+    let mut army: Vec<PoolUnit> = Vec::new();
+    let take = |u: PoolUnit, left: &mut Vec<PoolUnit>, army: &mut Vec<PoolUnit>| {
         left.retain(|x| x.index != u.index);
         army.push(u);
     };
-    let others: Vec<Unit> = {
-        let mut v: Vec<Unit> = free
+    let others: Vec<PoolUnit> = {
+        let mut v: Vec<PoolUnit> = free
             .iter()
             .filter(|u| u.kind != kind && !u.support)
             .copied()
@@ -1638,7 +1691,7 @@ pub fn build_army_in(
         v.sort_by_key(|u| (u.level, u.kind));
         v
     };
-    let mut supports: Vec<Unit> = free
+    let mut supports: Vec<PoolUnit> = free
         .iter()
         .filter(|u| u.kind != kind && u.support)
         .copied()
@@ -1649,8 +1702,8 @@ pub fn build_army_in(
             support_kinds.push(u.kind);
         }
     }
-    let of_kind = |left: &[Unit]| {
-        let mut v: Vec<Unit> = left.iter().filter(|u| u.kind == kind).copied().collect();
+    let of_kind = |left: &[PoolUnit]| {
+        let mut v: Vec<PoolUnit> = left.iter().filter(|u| u.kind == kind).copied().collect();
         v.sort_by_key(|u| u.level);
         v
     };
@@ -1699,13 +1752,55 @@ pub fn build_army_in(
             k = (k + 1) % support_kinds.len();
         }
     }
-    // Check it (`0x5911b0`).
-    let count = |f: &dyn Fn(&Unit) -> bool| army.iter().filter(|u| f(u)).count() as i64;
-    let ok = count(&|u| u.level >= quality) >= size / 2
-        && count(&|u| !u.support) <= size
-        && count(&|u| !u.support && u.kind != kind) <= size / 3
-        && count(&|u| u.support) <= ((level + 1) * (level + 1)) as i64;
-    ok.then(|| army.iter().map(|u| u.index).collect())
+    army.iter().map(|u| u.index).collect()
+}
+
+/// One of the army screen's rules: its number, and whether the force
+/// keeps it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct FormationRule {
+    pub size: i64,
+    pub kept: bool,
+}
+
+/// Check the units of a formation (`0x5911b0`), by their places in the
+/// pool. In the original's order: how many must be at its quality or
+/// better, of any type (`ARMMINQT`, whose words say its own type; see
+/// `docs/original-bugs.md`); the most combat units (`ARMMAXSZ`); the most
+/// of those of another type (`ARMMAXOT`); and the most support units
+/// (`ARMMAXSP`).
+pub fn formation_rules(
+    rules: &moo3_data::rules::GroundRules,
+    pool: &[Option<Trooper>],
+    units: &[u32],
+    formation: Formation,
+) -> [FormationRule; 4] {
+    let size = formation_size(rules, formation.quality, formation.level);
+    let side = formation.level as i64 + 1;
+    let [mut good, mut combat, mut other, mut support] = [0i64; 4];
+    for u in units.iter().filter_map(|&u| pool.get(u as usize)?.as_ref()) {
+        good += i64::from(u.rows.level >= formation.quality);
+        if class_cell(rules, "UnitTypes", u.rows.kind) >= NON_COMBAT_CLASS {
+            support += 1;
+        } else {
+            combat += 1;
+            other += i64::from(u.rows.kind != formation.kind);
+        }
+    }
+    let least = size - size / 2;
+    let most = |size, n| FormationRule {
+        size,
+        kept: n <= size,
+    };
+    [
+        FormationRule {
+            size: least,
+            kept: good >= least,
+        },
+        most(size, combat),
+        most(size / 3, other),
+        most(side * side, support),
+    ]
 }
 
 /// Turns a unit waits after its force breaks up (`0x59f8d0`).
@@ -3422,6 +3517,29 @@ mod tests {
         let first = |mode| build_army_in(&rules, &more, &[], 0, mode).map(|a| kind(a[0]));
         assert_eq!(first(2), Some(4));
         assert_eq!(first(0), Some(0));
+        // The army screen's rules: a seasoned infantry division of 4 needs
+        // two seasoned units, and takes one unit of another type and one
+        // support unit at most.
+        let infantry = Formation {
+            kind: 0,
+            level: 0,
+            quality: 1,
+        };
+        let check = |units: &[u32]| formation_rules(&rules, &pool, units, infantry);
+        assert_eq!(check(&[0, 1, 4, 6, 7]).map(|r| r.size), [2, 4, 1, 1]);
+        assert_eq!(check(&[0, 1, 4, 6, 7]).map(|r| r.kept), [true; 4]);
+        // Units of any type count towards the quality.
+        assert!(check(&[0, 6]).iter().all(|r| r.kept));
+        let broken = check(&[0, 4, 5, 9, 7, 8]).map(|r| r.kept);
+        assert_eq!(broken, [false, true, true, false]);
+        let broken = check(&[0, 1, 2, 6, 9]).map(|r| r.kept);
+        assert_eq!(broken, [true, false, false, true]);
+        // Six infantry reach half a corps (8) and half an army (12); the
+        // four seasoned ones only a corps.
+        let reach = formation_reach(&rules, &pool, &[]);
+        assert_eq!((reach[0][0], reach[0][1], reach[0][2]), (3, 2, 0));
+        assert_eq!(formation_reach(&rules, &pool, &[0, 1, 2, 3, 4])[0][0], 0);
+        assert!(fill_formation(&rules, &pool, &[0, 1, 2, 3, 4], infantry).is_empty());
     }
 
     #[test]
@@ -3670,25 +3788,6 @@ mod upkeep_tests {
         // A type past the table is priced as one without a technology.
         let odd = [force(2, &[99])];
         assert_eq!(upkeep(&rates(), &prices, &[], odd.iter()), UNIT_PRICE);
-    }
-
-    #[test]
-    fn a_persons_force_is_the_smallest_formation_that_holds_it() {
-        let rules = moo3_data::rules::GroundRules {
-            formations: vec![moo3_data::rules::ground::FormationSize {
-                level: "Green".into(),
-                division: 4,
-                corps: 9,
-                army: 20,
-            }],
-            ..Default::default()
-        };
-        assert_eq!(formation_level(&rules, 0), 0);
-        assert_eq!(formation_level(&rules, 4), 0);
-        assert_eq!(formation_level(&rules, 5), 1);
-        assert_eq!(formation_level(&rules, 9), 1);
-        assert_eq!(formation_level(&rules, 10), 2);
-        assert_eq!(formation_level(&rules, 500), 2);
     }
 
     #[test]
