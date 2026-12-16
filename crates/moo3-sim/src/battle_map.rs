@@ -66,6 +66,24 @@ pub fn start_distance(range: i64) -> i64 {
     (range * 5 / 4).clamp(NEAREST, FARTHEST)
 }
 
+/// Where a system's planets stand in a battle (`0x46b480`): the first at
+/// 7500 from the star and each other at 4680 for its `orbit` and one
+/// more, every one some way further round than the one before.
+pub fn orbits(orbit: &[u8], rng: &mut GameRng) -> Vec<Point> {
+    let mut angle = rng.range_i64(0, CIRCLE);
+    let mut out = Vec::with_capacity(orbit.len());
+    for (i, &o) in orbit.iter().enumerate() {
+        angle += rng.range_i64(0, 0x14c0) + 0x5a0;
+        let far = if i == 0 {
+            7_500
+        } else {
+            (i64::from(o) + 1) * 4_680
+        };
+        out.push(toward(angle, Fixed::from_int(far)).map(Fixed::floor));
+    }
+    out
+}
+
 /// Where each side's task forces start: `count` of them a side, `distance`
 /// apart. `planets` are the places of the planets each side holds.
 ///
