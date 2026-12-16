@@ -428,6 +428,7 @@ fn message(
             out.size = *field_4c;
             out.value = fixed(*field_50);
         }
+        small::MessageBody::Obligation(e) => out.against = of_slot(*e),
         small::MessageBody::Note { field_4c, .. } if m.kind == 14 => out.justified = *field_4c != 0,
         _ => {}
     }
@@ -508,8 +509,9 @@ pub fn events(
 /// Each relation's figures from the save (`0x5d1150`), over the records
 /// `establish` made: stance, contact, relation, the war and peace
 /// counts, the messages in force, and each side's view (`0x5d0ca0`).
-/// The declared-war flags (`0x30` of `+0x28`) are dropped, as loading a
-/// game does in the original. Each side's military is taken to have seen
+/// Only the low four flags of `+0x28` are kept, as loading a game does in
+/// the original (`0x5b54e0`): who declared war, and which answers and
+/// threats it heard, are forgotten. Each side's military is taken to have seen
 /// the stance already, so its border policy carries on.
 pub fn relations(
     saved: &[small::Relation],
@@ -562,7 +564,7 @@ pub fn relations(
                 *t = i16_of(x);
             }
             side.gave_up = st.field_20 != 0;
-            side.flags = st.field_24[1] & !0x30;
+            side.flags = st.field_24[1] & 0xf;
             side.means_war = i16_of(st.field_2c[0]);
             side.war_limit = i16_of(st.field_2c[1]);
             side.border_policy = (st.field_30 & 0xff) as u8;

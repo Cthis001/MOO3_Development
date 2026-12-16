@@ -1839,6 +1839,9 @@ pub fn diplomacy_content(
                     (given, asked.clone())
                 };
                 asks.extend(&m.counter);
+                if let Some(e) = m.against {
+                    title += &format!(" ({})", name(e));
+                }
                 for (word, items) in [("gives", gives), ("asks", &asks)] {
                     if !items.is_empty() {
                         title += &format!(", {word} {}", listed(items));
@@ -1900,6 +1903,21 @@ pub fn diplomacy_content(
                     justified: false,
                 };
                 table.clicks.push((send.clone(), send));
+            }
+            // An ally can be called into each war it is not in yet.
+            for enemy in moo3_sim::foreign_ai::obligations(&state.diplomacy, me, t) {
+                let call = Command::CallAlly {
+                    to: t,
+                    against: enemy,
+                    emphasis: STATE,
+                };
+                let sent = queued.contains(&call);
+                let kind = kind_name(moo3_sim::diplomacy::FULFILL_OBLIGATION);
+                table.rows.push(vec![
+                    format!("{kind} ({})", name(enemy)),
+                    if sent { "Sent".into() } else { String::new() },
+                ]);
+                table.clicks.push((call.clone(), call));
             }
             table
         }

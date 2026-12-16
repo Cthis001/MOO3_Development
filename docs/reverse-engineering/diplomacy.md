@@ -602,7 +602,7 @@ casus belli and the flags.
 `SendMessage` takes kinds 4 to 13 and 15 too. Their slot 1 and 2
 effects, the multiplier and the lapsing are as above. The tribute
 amount is not carried (it would only feed the two counters). `Threat`
-is not ported.
+came in pass 188, below.
 
 ## Pass 50: gifts, demands and exchanges (notes)
 
@@ -925,8 +925,7 @@ gross product.
 
 ### Not ported yet
 
-Tribute; `Threat`; the AI's
-gifts, demands, exchanges and alliance obligations; the Senate's contact; the local player's notices; the
+Tribute's amount; the Senate's contact; the local player's notices; the
 empires' war counters.
 
 ## Pass 69: the AI's messages (`0x6210b0`)
@@ -1060,11 +1059,56 @@ empire slot 329 allows it, and so is a message of the kind sent last
 
 `foreign_ai::choose`, run by the AI's `foreign_office` step before its senate
 play, sends lists 1 to 4 with `SendMessage` and gifts and list 5 with
-`SendOffer` (pass 182). Left out: `Threat`, the alliance obligations, and
-the `FailMods` of
-a failed war check (applying them would change the relation from inside
+`SendOffer` (pass 182), and calls on allies with `CallAlly` (pass 188).
+Left out: the `FailMods` of a failed war check (applying them would change the relation from inside
 the orders). The number of wars is read as the relations at war (slot
 309's counter is not ported), place as the last power snapshot's, and
 slot 329 as never allowing war on the New Orions. Each side keeps the
 four counters and the last kind (`Side::proposal_turns`,
 `Side::last_sent`).
+
+## Threats and calls on allies (pass 188)
+
+**`Threat`** (3).
+
+* When (`0x5c84c0`): in contact, not at war, the relation fell a
+  `RelationBar` band this turn (`0x5b29d0`), and the kind's ask bounds.
+* Interest (`0x5c8520`): a roll of 1 to 100 at most this turn's fall in the
+  relation (doubled with this side's flag `0x400`, at least 1) gives its
+  `LottryWt`.
+* Slot 2 (`0x5c8590`) sets flag `0x400` on the receiver's side, the flag a
+  demanding answer leaves. From then on the empire that threatened can
+  declare war on the other with cause, and the one threatened may answer
+  with a war of its own or a gift (`0x6210b0`, above).
+* A threat can name what it threatens (`+0x50`, a kind of message, -1 for
+  none), which slot 1 (`0x5c85c0`) notes on the sender's side at `+0x24`,
+  and a threat of war sets flag `0x1000` too. The constructor, the builder
+  and the message factory all put -1 there, so the step that would carry a
+  threat out never runs. Not ported.
+
+**`Fullfill Full Obligation`** (24) asks an ally to fight one enemy, whose
+slot is at `+0x4c`.
+
+* When (`0x5c9a40`): the two have a defensive or full alliance and the
+  sender is at war with an empire both are in contact with (`0x5bde20`) and
+  the ally is not at war with. Under a defensive alliance it must be that
+  enemy who declared the war (`0x5b3580`). There is one message for each
+  such enemy; the ask bounds are not read.
+* Interest (`0x5c9bb0`): its `LottryWt` in a full alliance, half of it in a
+  defensive one.
+* The answer is rolled as a treaty's is (slots 5 and 11).
+* Accepted (`0x5c9c30`, slot 4): unless the ally is at war with the enemy
+  by then, or has no record with it, it declares war on it with cause.
+  Slots 1 and 2 of the declaration run at once, then it goes in the enemy's
+  list of messages to read (`+0x5c`), marked done.
+
+Ported as `Threat` through `SendMessage`, and the `CallAlly` order with
+`foreign_ai::obligations` (whom an ally can be called against) and
+`diplomacy::join_wars`, run right after the answers are settled. A person
+finds both in the list of messages to send. In four games of 200 turns with
+eight computer empires, 15 to 26 threats were sent, and 8 to 15 calls were
+accepted.
+
+**On loading** (`0x5b54e0`), each side keeps only the low four flags (the
+sanctions, the embargo and tribute). Who declared war and which answers and
+threats it heard are forgotten; the import does the same.

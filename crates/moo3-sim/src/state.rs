@@ -2985,6 +2985,7 @@ impl GameState {
             let moved =
                 crate::diplomacy::settle_replies(&mut self.diplomacy, &rules.diplomacy, &parties);
             let mut rng = GameRng::stream(self.seed, &[self.turn_key(), streams::DIPLOMACY, 2]);
+            crate::diplomacy::join_wars(&mut self.diplomacy, &rules.diplomacy, &parties, &mut rng);
             let mut host = EventHost {
                 state: self,
                 rules: &rules,
@@ -3091,6 +3092,7 @@ impl GameState {
                 | Command::DestroyPlanet { .. }
                 | Command::GroundPlan { .. }
                 | Command::SendMessage { .. }
+                | Command::CallAlly { .. }
                 | Command::ReplyMessage { .. }
                 | Command::SenatePropose { .. }
                 | Command::SenateSecond { .. }
@@ -3479,6 +3481,32 @@ impl GameState {
                     .filter(|e| e.alive)
                     .ok_or(Rejection::NoSuchEmpire(*to))?;
                 self.diplomacy.send(message).map_err(Rejection::Invalid)
+            }
+            (
+                Issuer::Empire(id),
+                Command::CallAlly {
+                    to,
+                    against,
+                    emphasis,
+                },
+            ) => {
+                use crate::diplomacy::{Message, FULFILL_OBLIGATION};
+                if *emphasis > 6 {
+                    return Err(Rejection::Invalid(format!("no emphasis {emphasis}")));
+                }
+                for e in [to, against] {
+                    self.empire(*e)
+                        .filter(|e| e.alive)
+                        .ok_or(Rejection::NoSuchEmpire(*e))?;
+                }
+                if !crate::foreign_ai::obligations(&self.diplomacy, id, *to).contains(against) {
+                    return Err(Rejection::Invalid(
+                        "no alliance covers that war".to_string(),
+                    ));
+                }
+                let mut m = Message::new(FULFILL_OBLIGATION, id, *to, *emphasis, true);
+                m.against = Some(*against);
+                self.diplomacy.send(m).map_err(Rejection::Invalid)
             }
             (
                 Issuer::Empire(id),

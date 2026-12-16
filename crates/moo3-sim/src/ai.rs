@@ -254,7 +254,13 @@ fn foreign_office(state: &GameState, empire: EmpireId, rng: &mut GameRng, out: &
         if let Some(c) = sent {
             let goods = |list: &[crate::exchange::Item]| list.iter().map(|i| i.goods).collect();
             let [gives, asks] = &c.items;
-            out.push(if gives.is_empty() && asks.is_empty() {
+            out.push(if let Some(against) = c.against {
+                Command::CallAlly {
+                    to,
+                    against,
+                    emphasis: c.emphasis,
+                }
+            } else if gives.is_empty() && asks.is_empty() {
                 Command::SendMessage {
                     to,
                     kind: c.kind,

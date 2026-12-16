@@ -172,9 +172,14 @@ pub const DECLARED_WAR: u32 = 0x20;
 /// `Justified` applies to it every turn.
 pub const DECLARED_JUSTIFIED_WAR: u32 = 0x10;
 
+/// [`Side::flags`]: the other empire answered with a demand, or sent a
+/// threat. A war between the two is justified for it from then on.
+pub const DEMANDED: u32 = 0x400;
+
 /// `ForeignRelations` rows.
 pub const ATTABOY: u8 = 1;
 pub const WARNING: u8 = 2;
+pub const THREAT: u8 = 3;
 pub const END_THEIR_TRIBUTE: u8 = 4;
 pub const END_TRIBUTE: u8 = 5;
 pub const IMPOSE_SANCTIONS: u8 = 6;
@@ -190,7 +195,11 @@ pub const PAY_TRIBUTE: u8 = 15;
 pub const CEASE_FIRE: u8 = 16;
 pub const UNCONDITIONAL_SURRENDER: u8 = 20;
 pub const NON_AGGRESSION_PACT: u8 = 21;
+pub const DEFENSIVE_ALLIANCE: u8 = 22;
 pub const FULL_ALLIANCE: u8 = 23;
+/// `Fullfill Full Obligation`: asks an ally to join a war
+/// ([`Message::against`]).
+pub const FULFILL_OBLIGATION: u8 = 24;
 pub const ECONOMIC_TRADE: u8 = 25;
 pub const IMPROVE_ECONOMIC_TRADE: u8 = 26;
 pub const INTELLIGENCE_TRADE: u8 = 27;
@@ -203,12 +212,12 @@ pub const GIFT: u8 = 31;
 pub const DEMAND: u8 = 32;
 pub const EXCHANGE: u8 = 33;
 
-/// Whether a message of this kind can be sent yet: `Attaboy`, `Warning`,
-/// `Declare War`, the peace offers (`Cease Fire` to `Unconditional
+/// Whether a message of this kind can be sent by itself: `Attaboy`,
+/// `Warning`, `Threat`, `Declare War`, the peace offers (`Cease Fire` to `Unconditional
 /// Surrender`) and the treaties (`Non-Aggression Pact` to `Full
 /// Alliance`).
 pub fn can_send(kind: u8) -> bool {
-    matches!(kind, ATTABOY | WARNING | DECLARE_WAR | PAY_TRIBUTE)
+    matches!(kind, ATTABOY | WARNING | THREAT | DECLARE_WAR | PAY_TRIBUTE)
         || (END_THEIR_TRIBUTE..=END_SANCTIONS).contains(&kind)
         || is_peace(kind)
         || is_treaty(kind)
@@ -297,6 +306,9 @@ pub struct Message {
     /// What the receiver wants from the sender besides, when it answered
     /// with a counter-offer (`tCounterOffer`, `+0x48`).
     pub counter: Vec<crate::exchange::Item>,
+    /// The enemy an ally is asked to fight (`+0x4c` of `Fullfill Full
+    /// Obligation`).
+    pub against: Option<EmpireId>,
 }
 
 impl Message {
@@ -319,6 +331,7 @@ impl Message {
             value: Fixed::ZERO,
             items: Default::default(),
             counter: Vec::new(),
+            against: None,
         }
     }
 
@@ -634,6 +647,10 @@ impl StableHash for Message {
         }
         h.u32(self.size);
         h.i64(self.value.raw());
+        if let Some(e) = &self.against {
+            h.u8(0x45);
+            h.value(e);
+        }
         let counter = std::slice::from_ref(&self.counter);
         for (tag, lists) in [(0x49, &self.items[..]), (0x43, counter)] {
             if lists.iter().all(|l| l.is_empty()) {
@@ -1549,7 +1566,7 @@ fn read_messages(
             let flag = match m.reply_emphasis {
                 0 => 0x100,
                 5 => 0x200,
-                6 => 0x400,
+                6 => DEMANDED,
                 _ => 0,
             };
             r.sides[i].flags |= flag;
@@ -1680,6 +1697,8 @@ fn receive(r: &mut Relation, i: usize, m: &Message, me: &Party) {
         }
         END_THEIR_TRIBUTE => r.sides[i].flags &= !PAYS_TRIBUTE,
         END_TRIBUTE => r.sides[i].flags &= !GETS_TRIBUTE,
+        // `0x5c8590`: as after a demanding answer.
+        THREAT => r.sides[i].flags |= DEMANDED,
         _ => {}
     }
 }
@@ -1746,6 +1765,49 @@ pub fn keep_promise(
                 relation_modifier(r, x, b, &roll(m, rng));
             }
         }
+    }
+}
+
+/// The allies that agreed to join a war go to war (`0x5c9c30`, slot 4 of
+/// an accepted `Fullfill Full Obligation`). Run right after
+/// [`settle_replies`], which sends each answer back to the empire that
+/// asked, where it lies in the inbox until that empire's turn.
+///
+/// The ally declares war with cause on the enemy, unless it is already at
+/// war with it or does not know it. The war starts at once, and the
+/// declaration, its effects done, goes to the enemy's inbox.
+pub fn join_wars(
+    diplomacy: &mut Diplomacy,
+    rules: &DiplomacyRules,
+    parties: &[Party],
+    rng: &mut GameRng,
+) {
+    let joins: Vec<(EmpireId, EmpireId)> = diplomacy
+        .relations
+        .iter()
+        .flat_map(|r| &r.sides)
+        .flat_map(|s| &s.inbox)
+        .filter(|m| m.kind == FULFILL_OBLIGATION && m.status == status::ACCEPTED)
+        .filter_map(|m| Some((m.to, m.against?)))
+        .collect();
+    let find = |id: EmpireId| parties.iter().find(|p| p.id == id);
+    for (ally, enemy) in joins {
+        let (Some(a), Some(e)) = (find(ally), find(enemy)) else {
+            continue;
+        };
+        let Some(r) = diplomacy.relation_mut(ally, enemy) else {
+            continue;
+        };
+        if r.stance == Stance::War {
+            continue;
+        }
+        let i = usize::from(enemy != r.empires.0);
+        let mut m = Message::new(DECLARE_WAR, ally, enemy, 3, true);
+        roll_lists(&mut m, rules, rng);
+        take_effect(r, i, &m, (e, a), rules, rng);
+        receive(r, i, &m, e);
+        m.status = status::DONE;
+        r.sides[i].inbox.push(m);
     }
 }
 
@@ -2118,7 +2180,7 @@ pub fn message_value(r: &Relation, m: &Message) -> i32 {
     let k = m.kind;
     if is_peace(k) {
         (s.casus_belli + 1) / 2 + common + s.reactions[1]
-    } else if is_treaty(k) || k == 24 {
+    } else if is_treaty(k) || k == FULFILL_OBLIGATION {
         (r.relation + s.casus_belli) / 4 + common + s.reactions[0]
     } else if (25..=30).contains(&k) {
         (r.relation + 1) / 2 + common + s.reactions[2]
@@ -2546,6 +2608,71 @@ mod tests {
             side_modifier(&mut s, &none, &rolled("CasusBel", Op::Add, v));
             assert_eq!(s.casus_belli - cb, want, "{cb} {v}");
             assert_eq!(s.casus_belli_change, want);
+        }
+    }
+
+    #[test]
+    fn a_threat_justifies_a_war() {
+        let r = rules();
+        let (a, b) = (party(0, 0, 0), party(1, 0, 0));
+        let mut d = Diplomacy::default();
+        establish(&mut d, &r, &a, &b, 1);
+        d.send(Message::new(THREAT, b.id, a.id, 3, false)).unwrap();
+        let mut rng = GameRng::new(1);
+        let rel = &mut d.relations[0];
+        relation_turn(rel, &r, &a, &b, &mut rng, &mut Vec::new(), &mut Vec::new());
+        assert_eq!(rel.sides[0].flags & DEMANDED, DEMANDED);
+        assert_eq!(rel.sides[1].flags & DEMANDED, 0);
+        assert_eq!(rel.stance, Stance::Neutral);
+        // It is not kept.
+        settle_replies(&mut d, &r, &[a, b]);
+        assert!(d.relations[0].pronouncements.is_empty());
+    }
+
+    #[test]
+    fn an_ally_joins_a_war() {
+        let r = rules();
+        let parties = [party(0, 0, 0), party(1, 0, 0), party(2, 0, 0)];
+        let [a, b, c] = &parties;
+        for (answer, stance) in [
+            (status::ACCEPTED, Stance::War),
+            (status::REFUSED, Stance::Neutral),
+        ] {
+            let mut d = Diplomacy::default();
+            for (x, y) in [(a, b), (a, c), (b, c)] {
+                establish(&mut d, &r, x, y, 1);
+            }
+            start_war(d.relation_mut(a.id, c.id).unwrap());
+            let mut m = Message::new(FULFILL_OBLIGATION, a.id, b.id, 3, true);
+            m.against = Some(c.id);
+            d.send(m).unwrap();
+            let mut rng = GameRng::new(1);
+            let mut turn = |d: &mut Diplomacy| {
+                for rel in &mut d.relations {
+                    let find = |id| parties.iter().find(|p| p.id == id).unwrap();
+                    let (x, y) = (find(rel.empires.0), find(rel.empires.1));
+                    relation_turn(rel, &r, x, y, &mut rng, &mut Vec::new(), &mut Vec::new());
+                }
+            };
+            turn(&mut d);
+            d.reply(b.id, a.id, 0, answer, 3).unwrap();
+            settle_replies(&mut d, &r, &parties);
+            join_wars(&mut d, &r, &parties, &mut GameRng::new(2));
+            let war = |d: &Diplomacy| d.relation(b.id, c.id).unwrap().stance;
+            assert_eq!(war(&d), stance);
+            // The ally had cause, and the declaration is kept.
+            turn(&mut d);
+            settle_replies(&mut d, &r, &parties);
+            join_wars(&mut d, &r, &parties, &mut GameRng::new(2));
+            let rel = d.relation(b.id, c.id).unwrap();
+            assert_eq!(rel.stance, stance);
+            let joined = answer == status::ACCEPTED;
+            assert_eq!(rel.war_declaration.is_some(), joined);
+            assert_eq!(
+                rel.sides[0].flags & (DECLARED_WAR | DECLARED_JUSTIFIED_WAR),
+                if joined { DECLARED_JUSTIFIED_WAR } else { 0 }
+            );
+            assert!(d.relation(a.id, b.id).unwrap().sides[0].inbox.is_empty());
         }
     }
 
