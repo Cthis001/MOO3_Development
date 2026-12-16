@@ -832,7 +832,7 @@ fn settle(state: &GameState, empire: EmpireId, rng: &mut GameRng, out: &mut Vec<
         })
         .collect();
     for (star, ships) in local {
-        if crate::colonize::contested(&state.fleets, &views, empire, star) {
+        if crate::colonize::contested(&state.fleets, &views, &state.diplomacy, empire, star) {
             continue;
         }
         for &ship in ships.iter().rev() {

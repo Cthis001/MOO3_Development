@@ -1275,6 +1275,7 @@ impl GameState {
                     &empires,
                     rules,
                     &fleet.colonists,
+                    &self.diplomacy,
                 );
                 self.reports.extend(landed);
                 let landed = crate::colonize::land_system_ships(
@@ -1283,6 +1284,7 @@ impl GameState {
                     &empires,
                     rules,
                     &fleet.colonists,
+                    &self.diplomacy,
                 );
                 self.reports.extend(landed);
             }

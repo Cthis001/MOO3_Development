@@ -50,7 +50,7 @@ the same 2002 print as far as checked; differences, if any, were not reviewed.
 | 9 | Interest | Timed games earn interest on surplus and pay it on debt; untimed games have no interest | No interest on savings at all (Readme). Debt still pays interest. The new-game screen says untimed games have "fixed interest rates", not none | Readme, Strings `NGTEXT26`, Data `InterestRateAdjust.txt` |
 | 10 | Sole Superpower victory | A checkbox you choose | Always on; you cannot turn it off | Readme |
 | 11 | Ground formation sizes | Division 2-4, Corps 5-15, Army 16-40 grunts | Target strength depends on quality: Division 2-4, Corps 10-20, Army 19-32 | Data `GCArmySize.txt` (the in-game encyclopedia still prints the manual's numbers) |
-| 12 | Spy training | Queue up to 4 spies | Readme: one at a time. Data: `MaxSpiesPerBurner` = 4. Conflicting; needs a test | Readme, Data `SpyBuilding.txt` |
+| 12 | Spy training | Queue up to 4 spies | Readme: one at a time. Data: `MaxSpiesPerBurner` = 4. Both hold: 4 wait in line, one trains at a time | Readme, Data `SpyBuilding.txt` |
 
 ## 1. Game setup
 
@@ -115,7 +115,7 @@ the same 2002 print as far as checked; differences, if any, were not reviewed.
 | DEAs per region | 2 DEAs + 1 spaceport | Readme same | Agrees |
 | Staffing | Bioharvest/Military/Recreation moderate, Mining/Research/Spaceport low, Industry/Government high | Pop per DEA 0.67, 0.33, 1, 0.33, 1, 0.67, 0.67, 0.33; spaceport needs 2 pop in the region | Agrees |
 | Understaffing | — | All DEAs scale down by the shortfall (Readme) | Game only |
-| Industry funnel | First N PP at 1 AU per PP where N = Industry, cost rises at each further multiple of 50 | Overdrive tables (see #7 above); band width not in data | Partly unconfirmed |
+| Industry funnel | First N PP at 1 AU per PP where N = Industry, cost rises at each further multiple of 50 | Overdrive tables (see #7 above); each band is as wide as the planet's industry | Differs |
 | Factories eat resources | Minerals per 10 Industry fall with achievements | `FactoryConversionRate`: minerals 4 → 1, food 3.2 → 1 over six levels | Agrees |
 | Spaceport trade | Commuter, system, interstellar; up to 4 jumps late game | `PortDistanceDiminish` covers 1-4 jumps, falloff depends on port level 1-12 | Agrees |
 | Maintenance | Not given | Buildings 5% of PP cost per turn; FLUs, spies, leaders 5%; ships 0.5% active, 0.1% reserve; armies 0.8%/0.4%, divisions 0.3%, corps 0.2% (`UnitValues.txt`) | Game only. Note the readme lists Divisions 0.3% and Corps 0.2%, but a Corps is bigger than a Division; data agrees with the readme, so keep it |
@@ -156,7 +156,7 @@ the same 2002 print as far as checked; differences, if any, were not reviewed.
 
 | Rule | Manual | Game | Status |
 |---|---|---|---|
-| Leaders | Max 4; can cost up to 10% of tax revenue | Hard limit of 4 enforced since v1.2; leader maintenance 5% (`UnitValues`) | Agrees; 10% cap is Manual only |
+| Leaders | Max 4; can cost up to 10% of tax revenue | Hard limit of 4 enforced since v1.2; `UnitValues` has a 5% rate for leaders, but nothing found charges it | Limit agrees; no cost found |
 | Spy types | 6 mission circles | 8 in UI data (adds Administrative, Intelligence); costs only exist for the 6 | Differs; treat as 6 |
 | Spy stats | Cloak, Dagger, Luck, Loyalty | Same (`Sp*` modifiers); base loyalty 95 | Agrees |
 | Spy training queue | Up to 4 | See #12 above | Conflict |
@@ -200,19 +200,19 @@ See #1 and #2. Also:
 
 | Rule | Manual | Game | Status |
 |---|---|---|---|
-| Real time, 2 sides, 10 task forces per side | Stated | Encyclopedia text repeats it; no table | Manual only (consistent) |
-| Draw blocks colonising next turn | Stated | Not in data | Manual only |
+| Real time, 2 sides, 10 task forces per side | Stated | The same, in code | Agrees |
+| Draw blocks colonising next turn | Stated | Landing waits while ships of a non-ally are at the star | Game differs in how |
 | Outposts | — | Cannot be attacked in space combat; need a colony (Readme) | Game only |
 | Ganging up | — | Unengaged ships get accuracy bonus; ships under fire from 2+ groups lose accuracy (Readme). Suppression modifiers 0 / 0.05 / 0.3 / 1.0 by engagement, scaled by crew quality 2.0 (recruit) to 0.5 (elite) (`SpaceCombat.txt`) | Game only |
 | Shields | Absorb part of each hit | Recharge time, 40% re-enable threshold, 1/3 of excess damage hits the generator | Game only |
-| Bombardment | 4 × 25% or all at once | Not in data | Manual only. Multiplayer bombardment control was removed in v1.2.5 |
+| Bombardment | 4 × 25% or all at once | The same, in code | Agrees. Multiplayer bombardment control was removed in v1.2.5 |
 
 ## 13. Ground combat
 
 | Rule | Manual | Game | Status |
 |---|---|---|---|
 | Formation sizes | See #11 | `GCArmySize` by quality | Differs |
-| Formation mix | ≤1/3 off-type units; ≥50% cadre at the stated quality | Not in data | Manual only |
+| Formation mix | ≤1/3 off-type units; ≥50% cadre at the stated quality | The same, in code, with a limit on support units | Agrees |
 | Unit types | Infantry, Marine, Mobile, Armored, Battleoid | Same plus Militia, PsyOps, Commandos, Hackers, Command Center, Magazine (`GroundCombat.txt`) | Game only extras |
 | Battle plans | 22 named plans | 23 attacker and 23 defender codes; matrix gives attacker effectiveness %, defender gets 200 − that (`BattlePlan.txt`). Defenders have "Fortify" instead of Vertical Envelopment; plans unlock by leader level 0-9 (`Restrictions.txt`) | Game only (detail) |
 | Capture | Win when last Government DEA falls | Also a chance to steal a random tech (v1.2) | Agrees; tech theft game only |
@@ -278,22 +278,28 @@ choice about. Decide once and record it in code.
    Proposed decision: follow the sheet for under-spending, keep the other two
    as the exe does (off), and say so in the in-game help.
 
-## Not confirmed (needs a test in the original, or disassembly)
+## Once not confirmed, now answered
 
-* AI opponent range and turn timer range: seen in the running game (1 to 16 computer players, 1 to 20 minutes; `docs/parity/observed-original.md`).
-* Starting population of colony and outpost pods by ring.
-* Industry funnel band width (manual: steps of 50).
-* Building maintenance surcharge on Yellow/Red planets (+50%/+100%).
-* Moon bonuses.
-* Space combat command limit of 10 task forces and two sides per battle.
-* Draw blocks colonisation next turn.
-* Bombardment 25% steps.
-* Ground formation mix rules (1/3 off-type, 50% cadre).
-* Spy queue (1 vs 4).
-* Default sub-light speed 500.
-* Leaders cost "up to 10%".
-* How "fixed interest rates" work in untimed games: answered from the code (pass 103, `economy-turn.md`, "Debt interest"). Debt costs a fixed 8% a turn, and savings earn nothing.
-* Whether difficulty bonuses apply only to AI empires.
+These could not be settled from the manual, the readme or the data. The
+original's code answers them (pass 190, unless another is named). None was
+tested in the running game except the first.
+
+| Question | Answer |
+|---|---|
+| AI opponent range, turn timer range | 1 to 16 computer players, 1 to 20 minutes, seen in the running game ([`observed-original.md`](../parity/observed-original.md)) |
+| Starting population of colony and outpost pods | `StartingPopulation` in `MilitaryAI.txt`, by the race's climate class for the planet. A colony ship lands it once for each pod, an outpost ship once whatever its pods ([`ships-and-task-forces.md`](../reverse-engineering/ships-and-task-forces.md)) |
+| Industry funnel band width | The planet's industry. Each of the eight price tiers sells that many points, and the last sells all that is still needed ([`economy-turn.md`](../reverse-engineering/economy-turn.md), "Money for the build queues"). The manual's steps of 50 are not there |
+| Building maintenance surcharge on Yellow and Red planets | None. Upkeep is cost times rate, times the Heavy Foot of Government and the `mMaintAU` modifiers; the climate is not read (same file, "Planet upkeep") |
+| Moon bonuses | Moons add to the population limit, and can raise a planet's mining and farming ([`population.md`](../reverse-engineering/population.md); `economy-turn.md`, "Moons") |
+| 10 task forces and two sides in a space battle | Both true. System ships count as one of the 10, and at most 18 of them fight. Allies can join a side ([`combat-and-columns.md`](../reverse-engineering/combat-and-columns.md), "Finding battles") |
+| A draw blocks colonisation next turn | Not a rule of its own. A landing waits while ships of an empire other than an ally are at the star, so it waits after a draw that leaves them there |
+| Bombardment in 25% steps | True: level 1 to 4, each a quarter of the strength ([`ground-combat.md`](../reverse-engineering/ground-combat.md), "Ordering a bombardment") |
+| Ground formation mix | True, checked by `0x5911b0` when a person builds one. With `n` the size from `GCArmySize`: at least half of `n`, rounded up, at the stated quality or better; at most `n` combat units; at most a third of `n` combat units of another type; and at most 1, 4 or 9 support units for a division, corps or army. The port has no screen for this yet |
+| Spy queue, 1 or 4 | Both. The line holds `MaxSpiesPerBurner` (4) plus the `SpyTotal` modifiers, and only the first in line trains ([`spies.md`](../reverse-engineering/spies.md), "The budget and recruiting") |
+| Default sub-light speed 500 | Not found. The original's own designs take the engine's top speed times the mission's `Speed` share; in the designer a person types the speed |
+| Leaders cost "up to 10%" | Nothing was found that charges for leaders. `CostandValue` has a `Leaders` row (0.05), but no code that asks for a rate from that table asks for it |
+| "Fixed interest rates" in untimed games | Debt costs a fixed 8% a turn, and savings earn nothing (pass 103, `economy-turn.md`, "Debt interest") |
+| Whether difficulty bonuses apply only to AI empires | Yes: `DifficultyModifiers` are added only for computer players ([`government-unrest-research.md`](../reverse-engineering/government-unrest-research.md)) |
 
 ## What this means for the rewrite
 
@@ -305,5 +311,3 @@ choice about. Decide once and record it in code.
 * Keep the original turn phase order from the multiplayer wait screens.
 * Fix the original's host-loss rule: losing as host must not end the game for
   everyone.
-* Add a test for each "Not confirmed" item once we can observe the original
-  game running.

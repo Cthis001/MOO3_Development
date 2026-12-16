@@ -202,9 +202,16 @@ Kind 1 means settle that planet. The port has it as `Colonize`.
 `0x6736f0`) reaches each sector (slot 44, `0x6c2fc0`). A sector first runs
 its planets' turn (growth, production), then each task force's
 `0x49c6c0`: with kind 1, when it is at the planet's star, it lands
-(`0x49aef0`) unless another empire's task force there is hostile
-(`0x5be280` tests 0x16 and 0x17, not traced) or a hostile planet there
-has defences.
+(`0x49aef0`) unless another empire's ships there keep it away. Those are
+any task force at the star, and system ships (slots `0x15c` and `0x14c` of
+that empire's part of the system). `0x5be280` asks which treaty the two
+have: a full alliance (`0x17`) always lets it land, and a defensive one
+(`0x16`) does unless only the other empire has a planet there. Anyone
+else's ships stop it, at war or not. System ships that settle a planet of
+their own system (`0x6dc090`) ask the same, but there only a full alliance
+helps. The task force tries again each turn. Ported in pass 190
+(`colonize::{kept_away, contested}`); before, every other empire's ships
+stopped a landing, and a colony task force ignored system ships.
 
 **Landing (`0x49aef0`).** Nothing happens on a planet that is gone or
 guarded by a monster (`ColonyFailedGuardianPlanet`) or that an empire

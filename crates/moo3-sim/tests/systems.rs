@@ -3200,7 +3200,8 @@ fn ships_that_meet_fight() {
     };
     let design = |guns: usize, hull: i64| Design {
         name: "W".into(),
-        kind: HullKind::Star,
+        // Ships in no task force fight only as system ships.
+        kind: HullKind::System,
         mission: 0,
         warp_speed: Fixed::ZERO,
         colony_pods: 0,
@@ -3341,7 +3342,8 @@ fn real_battles_file_research_requests() {
     };
     let design = |guns: usize, hull: i64| Design {
         name: "W".into(),
-        kind: HullKind::Star,
+        // Ships in no task force fight only as system ships.
+        kind: HullKind::System,
         mission: 0,
         warp_speed: Fixed::ZERO,
         colony_pods: 0,
