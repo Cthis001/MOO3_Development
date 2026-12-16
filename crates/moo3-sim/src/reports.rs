@@ -103,25 +103,26 @@ impl Report {
 /// Value 1 is the star, value 2 the casualties in percent, rounded and
 /// kept to 0 to 100. The original weighs each ship lost by its value
 /// (ship `+0x80`) against the side's total; the port counts ships.
+/// Every empire of a side is told, with its own casualties.
 pub fn battle(b: &crate::battle::BattleRecord) -> Vec<Report> {
     let fought = b.lost.iter().any(|n| *n > 0);
     (0..2)
-        .filter(|&i| b.ships[i] > 0 || b.planets[i] > 0)
-        .map(|i| {
-            let me = b.empires[i];
+        .flat_map(|i| b.shares(i).into_iter().map(move |own| (i, own)))
+        .filter(|(_, own)| own.ships > 0 || own.planets > 0)
+        .map(|(i, own)| {
             let kind = match b.winner {
-                Some(w) if w == me => kind::SB_SYSTEM_WON,
+                Some(w) if w == b.empires[i] => kind::SB_SYSTEM_WON,
                 Some(_) => kind::SB_SYSTEM_LOST,
                 None if fought => kind::SB_DRAW,
                 None => kind::SB_NO_FIGHT,
             };
-            let percent = if b.ships[i] == 0 {
+            let (ships, lost) = (u64::from(own.ships), u64::from(own.lost));
+            let percent = if ships == 0 {
                 0
             } else {
-                ((u64::from(b.lost[i]) * 200 + u64::from(b.ships[i])) / (2 * u64::from(b.ships[i])))
-                    .min(100) as i64
+                ((lost * 200 + ships) / (2 * ships)).min(100) as i64
             };
-            Report::new(me, kind)
+            Report::new(own.empire, kind)
                 .value1(Value::Star(b.star))
                 .value2(Value::Number(percent))
         })
@@ -300,6 +301,7 @@ mod tests {
             lost: [1, 4],
             retreated: [0, 0],
             winner: Some(a),
+            allies: Default::default(),
         };
         let out = battle(&r);
         assert_eq!(out.len(), 2);
@@ -321,5 +323,31 @@ mod tests {
         assert_eq!(out[1].value2, Some(Value::Number(0)));
         r.lost = [1, 0];
         assert!(battle(&r).iter().all(|x| x.kind == kind::SB_DRAW));
+        // An ally is told its own losses: both of its two ships, and none
+        // of the main empire's two.
+        let c = EmpireId(3);
+        r.winner = Some(b);
+        r.ships = [4, 1];
+        r.lost = [2, 0];
+        r.allies[0].push(crate::battle::Ally {
+            empire: c,
+            ships: 2,
+            planets: 0,
+            lost: 2,
+        });
+        let out = battle(&r);
+        let told: Vec<_> = out
+            .iter()
+            .map(|x| (x.empire, x.kind.as_str(), x.value2.clone()))
+            .collect();
+        let percent = |n| Some(Value::Number(n));
+        assert_eq!(
+            told,
+            [
+                (a, kind::SB_SYSTEM_LOST, percent(0)),
+                (c, kind::SB_SYSTEM_LOST, percent(100)),
+                (b, kind::SB_SYSTEM_WON, percent(0)),
+            ]
+        );
     }
 }
