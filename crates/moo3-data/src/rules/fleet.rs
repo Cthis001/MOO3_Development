@@ -301,6 +301,12 @@ pub struct MilitaryBuild {
     /// `SystemColonyShipPriority` `percent` (`0x95c384`, read by
     /// `0x686a40`).
     pub system_colony_ship: i64,
+    /// `AdvantageNeeded`, by border policy (quiet front to none): the
+    /// strength over the enemy's a side wants before it attacks, when it
+    /// has no planets in the system (column 0, 1.5 when a cell is
+    /// missing) and when it has (column 1, 0.9) (`0x95c1d0`, `0x95c1f8`,
+    /// read by `0x6868b0`).
+    pub advantage_needed: [[Fixed; 5]; 2],
 }
 
 /// A `PlanetaryDefensePriority` row: the chance in percent is `base +
@@ -443,6 +449,17 @@ pub fn load_military_build(set: &RuleSet) -> MilitaryBuild {
     }
     if let Some(row) = table("SystemColonyShipPriority").and_then(|t| t.rows.first()) {
         out.system_colony_ship = int(row, 0);
+    }
+    let missing = ["1.5", "0.9"].map(|s| Fixed::parse_decimal(s).unwrap_or(Fixed::ONE));
+    out.advantage_needed = missing.map(|m| [m; 5]);
+    if let Some(t) = table("AdvantageNeeded") {
+        for (i, row) in t.rows.iter().take(5).enumerate() {
+            for (col, need) in out.advantage_needed.iter_mut().enumerate() {
+                if let Some(v) = text(row, col).and_then(|s| Fixed::parse_decimal(&s)) {
+                    need[i] = v;
+                }
+            }
+        }
     }
     if let Some(row) = table("BuildItemBalance").and_then(|t| t.rows.first()) {
         for (i, v) in out.balance.iter_mut().enumerate() {

@@ -366,7 +366,7 @@ block share, strength and recharge. The shield's last hit time starts at
 ## Battle setup and auto-resolve (pass 16)
 
 `0x46b480` sets a battle up. It picks the attacking and defending side
-(at random, 50/50, when neither is set), then places the system's
+from the sides' missions (pass 209, "Battle missions"), then places the system's
 planets on rings around the star: the first at 7500, each further one
 at (its orbit + 1) x 4680, at angles from a seeded random walk. Each
 planet that belongs to a side gets a combat object, and its defenses
@@ -865,6 +865,184 @@ These are the port's own:
 * Keys M, A, P, H and R for the orders (the labels have them in
   brackets), G for the general retreat and Tab for the next task force.
 
+## Battle missions (pass 209)
+
+Before a space battle each side has a **mission**, the combat action the
+combat scheduler shows (`SCHACT00` to `SCHACT04`):
+
+| Code | Mission |
+|---|---|
+| 0 | Assault Planet |
+| 1 | Intercept Fleet |
+| 2 | Blockade Planet |
+| 3 | Defend Planet |
+| 4 | Hold Position |
+
+The combat record (`0x188` bytes, made by find battles `0x4d0a50`) holds
+two side records, side 0 at `+0x38` and side 1 at `+0x88`. Each has the
+mission (`+0`, a `u32`), the five missions it may take (`+4` to `+8`, one
+byte each, by code), its empires (`+0xc`), its task forces (`+0x3c`) and
+the planet it aims at (`+0x4c`, a packed planet id, `0x692170`). The
+battle's own planet is at `+0x20`; `+0x182` marks a battle called off and
+`+0x183` one won without a fight, with the winner (1 or 2) at `+0x30`.
+
+**Which missions a side may take** (find battles, as it makes the
+record). For each side: whether an empire of the side has planets in the
+system that count (colony slot 300, `+0x12c`, above 0), and whether it
+has ships there to fight with (a task force in the battle, or a ship of
+its colony at the star). Then:
+
+* Intercept Fleet for both when both have ships.
+* A side with planets may Defend Planet, and the other side may then
+  Assault Planet if it has ships.
+* A side without planets may Blockade Planet when the other has planets,
+  else Hold Position.
+
+**The computer's choice** (`0x634c50`, for both sides, a person's
+included). It gives a code and a planet. It has a random stream of its
+own, seeded with a byte of the game (`+10` of `0x9d8d94`), the star, and
+the byte sum of both sides' empire ids; both sides' calls start it the
+same. Its figures:
+
+* `M`, the side's strength (`0x632550` plus `0x6326e0`): the hull points
+  (design `+0x80`) of the warships (design `+0x48` below 7) in its task
+  forces in the battle (`0x49b8c0`, the three rings) and of its ships at
+  the star outside task forces (the colony's slot `0x14c` list).
+* `E`, the enemy's: the same for every ship, warship or not (`0x49b9c0`).
+* Both are meant to scale an empire's ships by the technology factor
+  (`0x631f30`, as in "Strength" in `ai.md`) of each enemy empire, but
+  each empire is asked about itself (`0x62d040(o)` then `0x631f30(o)`),
+  so the factor is 1 (original bug 77).
+* `P`, the side's planets in the system that count, and `Q` the enemy's.
+
+A code becomes a mission by a preference order (`0x634b40`): code 0 takes
+the first open of Assault, Intercept, Blockade, Defend and Hold; code 1
+of Intercept, Blockade, Defend, Hold and Assault; code 2 of Blockade,
+Defend, Hold, Intercept and Assault. With none open it is 5.
+
+1. A side with empire 32 (the Antarans' and the Guardian's) prefers code
+   1.
+2. A side with the New Orions (empire 0) follows its strike force: see
+   below.
+3. When the enemy has no planets here and the New Orions are among them,
+   code 2.
+4. When the enemy has planets here, the side's task forces are walked
+   until one has a duty (order 73, `+0x20`) other than 0; one with duty
+   0 (explore) aimed at this star has its duty cleared (`0x49bf50`).
+5. `M` at most 0: code 2.
+6. `B`, the highest border policy (`0x5be080`) of an empire of the side
+   towards one of the enemy's, leaving out 4 (no record); 4 when all
+   are. `B` 0 (a quiet front): code 2.
+7. The advantage needed, `A`: `MilitaryAI.txt` `AdvantageNeeded` row `B`,
+   column 1 when `P` is above 0, else column 0 (`0x6868b0`; the loader
+   `0x686be0` puts 1.5 and 0.9 in a missing cell). The install has 1.5
+   in column 0 and 0.9 in column 1, but 0.9 and 0.4 in row 3.
+8. The target (`0x636880`), drawn from the side's stream. For each enemy
+   planet here (by empire, then the colony's planets in order), `v` is
+   its value times its regions (slot `0x464`, `0x6a6ce0`: `+0x168` times
+   `+0xfc`), at least 100. Its defence `D` is its defences (slots
+   `0xec(0xff)`, `0xe0` and `0xf4`, as the New Orions' strike reads them)
+   times the average technology factor of its owner against the side's
+   empires (here the factor is real), plus `E`. `r` is `M / D`, or 2 when
+   `D` is not above 0. When `r - A` is above 0 the planet goes in a first
+   squared list (`0x4201c0` mode 2, floor 0.2 of the average) with weight
+   `ceil(v x (r - A))`; else in a second with `ceil(v x r)`, at least 1.
+   A draw from the first, when it has any, gives the planet and "found";
+   else a draw from the second gives the planet only.
+9. `B` 1 (a defensive front) and no planets of its own: when one of the
+   side's task forces has duty 5 (attack) at this star against an enemy
+   empire (`+0x24`, `+0x27`), code 0 if found, else 1; with none, code 2.
+10. `B` 3: code 0 when `P` is 0 or the target was found, else code 2.
+    The game never sets policy 3 (`DefaultBorderPolicy` has 0 to 2).
+11. `B` 4: `d`, the average `RceDiplo` modifier of the side's empires,
+    rounded, and a plain list of two: 1 with weight `d + 1`, 0 with
+    `4 - d`. Drawing 1 gives code 2.
+12. Found: code 0.
+13. Otherwise code 1 when `M` is above `A x E`, else code 2.
+
+The planet returned is the target's (step 8) in every case after it.
+
+**The New Orions' choice.** Their first task force at the star that is
+not busy (`+0x75`), not moving (`0x49a520`) and has duty 5 at a planet
+that exists gives an aim: its planet (`+0x24` to `+0x26`) and empire
+(`+0x27`). The advantage they need is 0.9 throughout.
+
+* No aim: code 2 when they have no planets here. Else, when the enemy
+  has planets here, code 0 at the target if there is one; else code 1.
+* The aim is at another star: code 1 when they have planets here. Else
+  code 0 at the target when there is one and its owner is the aim's
+  empire, or it was found and they are at war with its owner (relation
+  state 3, `0x5bdfb0`). Else code 1 when they are at war with an empire
+  of the enemy, else code 2.
+* The aim's planet is here but no longer the aim's empire's: code 0 at
+  the target when it was found and its owner is the aim's empire or at
+  war with them; else as above, code 1 or 2.
+* The aim's planet is here and still theirs: code 0 at that planet when
+  the aim's empire is in the battle; else code 0 at the target if there
+  is one, else code 1.
+
+**The mission given** (find battles, after the choice). When the
+computer's mission is not open: Intercept when Assault is not open
+either, or when Intercept is; that is, a side may be given Intercept when
+it is not open (original bug 76). Otherwise the first open of Blockade,
+Defend and Hold, or Assault when none is. An open Assault with no planet
+falls back the same way. An Assault with a planet keeps it as the side's
+target (`0x479a80`).
+
+**Pairing the missions** (`tCombatSchedulerActions` kind 1, slot 11,
+`0x467680`). Only a person's commit posts it (`0x467680` kind 0, once
+every person in the battle has committed), so only a battle with a
+person in it is paired. First a side that assaults with no target takes
+the first planet of the system, in order, that belongs to the other
+side and counts (planet slot `0x42c`). Then:
+
+| Side 0 | Side 1 | The battle |
+|---|---|---|
+| Assault | Assault | A roll of `[0, 100)` from a stream seeded with the star: below 50 side 0 defends at side 1's target, else side 1 at side 0's |
+| Assault | Intercept or Defend | At side 0's target |
+| Intercept or Defend | Assault | At side 1's target |
+| Intercept | Intercept, Blockade or Hold | Away from the planets (`+0x20` cleared) |
+| Blockade or Hold | Intercept | Away from the planets |
+| Intercept, Blockade or Defend | Defend | Called off |
+| Defend | Intercept or Blockade | Called off |
+| Hold | Hold | Called off |
+| Anything else | | As it was |
+
+When the battle then has a planet with no working defence base
+(`PlnShd01`, `MisBase1`, `BeamBase`, `SpaceBas`; planet `+0x398`, method
+`+0x14`) and nothing in its list at slot `0x27c`, and the planet's side
+has no task force in the battle and no ship of its colonies at the star,
+the other side wins at once. A battle called off or won at once is not
+fought.
+
+**Setting the battle up** (`0x46b480`, every battle). When both sides
+assault, a roll of `[0, 100)` seeded with the star, below 50, makes side
+1 defend; else side 0. Then the battle's planet is the target of the
+side that assaults, side 0 first; with no side assaulting it has none.
+Only with a planet are the system's planets placed and given combat
+objects, and every side owning one of them is marked as defending
+(mission 3). The sides start as "Where the sides start" says, a side
+marked 3 holding the planets.
+
+**In the port** (`moo3_sim::battle_missions`, `battle::plan`): all of the
+above, before each battle in `fight_battles`. What is simpler or a guess:
+
+* the strengths leave out the technology factor, which is 1 (bug 77);
+* the target's planets are the ones of the enemy's empires in the
+  system, their value from `planet_value`, their weights at most
+  100,000,000, so the squares cannot overflow;
+* the port's task forces have no exploring duty, so step 4 clears none;
+* busy task forces (`+0x75`) are not known and count;
+* the New Orions' duty names a star and an empire, not a planet, so their
+  aim's planet is the first of that empire's at the star;
+* the stream is the port's combat stream for the star and the sum of the
+  empire ids, and each roll of 100 its own stream for the star;
+* the won-at-once check counts the planet's side's ships in the battle,
+  and the planet's list at slot `0x27c` is not read.
+
+A person's side takes the computer's choice until the combat scheduler
+lets them pick (the next pass).
+
 ## Battle sounds (pass 206)
 
 Every ship weapon's `Visual` number in `WeaponsTable` is the `ID` of a row in
@@ -1030,9 +1208,11 @@ of their own. What differs:
 - The path finder (`0x5afe00`, `0x5adf20`), the detection AI
   (`0x552740`) and the indirect fire and carrier orders (`0x54bb20`) of a
   battle.
-- The combat scheduler (`CombatSchedulerScreen`): before the battles each
-  battle can be ceded to the computer, watched or fought. The port has the
-  player watch from the results and lead by giving orders.
+- The combat scheduler's screen (`CombatSchedulerScreen`): before the
+  battles each battle can be ceded to the computer, watched or fought, and
+  a person can change their side's mission. The missions themselves are
+  ported (pass 209); the port has the player watch from the results and
+  lead by giving orders.
 - Column-level use inside `DEATables` and the other big loaders: the loader
   names every table, but the per-column formulas are in the economy code,
   covered by plan item 2.7b.

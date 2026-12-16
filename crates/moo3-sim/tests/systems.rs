@@ -7,6 +7,16 @@ use moo3_core::{stable_hash, Fixed, GameRng};
 use moo3_data::RuleSet;
 use moo3_sim::{StarMass, StarSystem};
 
+/// Every border policy at total war, so that sides that meet fight
+/// (pass 209, "Battle missions").
+fn total_war(s: &mut moo3_sim::GameState) {
+    for r in &mut s.diplomacy.relations {
+        for side in &mut r.sides {
+            side.border_policy = moo3_sim::diplomacy::TOTAL_WAR_FRONT;
+        }
+    }
+}
+
 fn sheet() -> moo3_data::rules::StarSheet {
     let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../moo3-data/tests/fixtures/spreadsheets");
@@ -3325,6 +3335,9 @@ fn ships_that_meet_fight() {
         &party(ids[2]),
         1,
     );
+    // On a defensive front a side meeting ships away from its planets
+    // holds; at total war the stronger intercepts.
+    total_war(&mut s);
     let before = s.fleets.ships.iter().filter(|x| !x.gone).count();
     let report = s.advance_turn();
     // The report says what the battle came to.
@@ -3469,6 +3482,9 @@ fn real_battles_file_research_requests() {
         &party(ids[2]),
         1,
     );
+    // On a defensive front a side meeting ships away from its planets
+    // holds; at total war the stronger intercepts.
+    total_war(&mut s);
     // The same race: the same starting technologies.
     let report = s.advance_turn();
     assert_eq!(report.battles.len(), 1);
@@ -5882,6 +5898,7 @@ fn real_beaten_planets_lose_their_bases() {
         trade: Vec::new(),
         trade_mult: Fixed::ONE,
     }];
+    total_war(&mut s);
     let home = s.empires[2].home.unwrap();
     let h = home.0 as usize;
     let capital = s.galaxy.systems[h]
@@ -5902,6 +5919,8 @@ fn real_beaten_planets_lose_their_bases() {
     let armed = planet.buildings.clone();
     let mut design = s.empires[1].designs[0].clone();
     design.kind = moo3_sim::fleet::HullKind::System;
+    // A warship, which the missions count as strength.
+    design.mission = 0;
     design.combat = Default::default();
     design.combat.defenses.hull = Fixed::from_int(30_000);
     design.combat.speed = Fixed::from_int(1500);
@@ -9058,6 +9077,9 @@ fn a_task_force_that_gets_away_turns_back() {
         &party(ids[2]),
         1,
     );
+    // On a defensive front a side meeting ships away from its planets
+    // holds; at total war the stronger intercepts.
+    total_war(&mut s);
 
     let report = s.advance_turn();
     let b: Vec<_> = report.battles.iter().filter(|b| b.star == star).collect();

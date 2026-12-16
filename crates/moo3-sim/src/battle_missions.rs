@@ -1,0 +1,674 @@
+//! The missions of a space battle's two sides (pass 209): the combat
+//! scheduler's actions. See `docs/reverse-engineering/combat-and-columns.md`,
+//! "Battle missions".
+//!
+//! Finding a battle (`0x4d0a50`) works out which missions each side may
+//! take ([`open`]) and gives each side the computer's choice ([`choose`],
+//! `0x634c50`, then [`settle`]). In a battle with a person in it the
+//! missions are then paired ([`pair`], `tCombatSchedulerActions` kind 1),
+//! which can call the fight off or let one side win without it. Every
+//! battle is then set up from them ([`setup`], `0x46b480`): whether it is
+//! fought at a planet, and which sides hold the planets.
+
+use moo3_core::{EmpireId, Fixed, GameRng, StarId};
+
+use crate::diplomacy::{Stance, NO_POLICY};
+use crate::empire::NEW_ORIONS;
+use crate::fleet::duty;
+use crate::GameState;
+
+/// Attack a planet of the enemy (`SCHACT00`).
+pub const ASSAULT: u8 = 0;
+/// Fight the enemy's ships away from the planets (`SCHACT01`).
+pub const INTERCEPT: u8 = 1;
+/// Stay by the enemy's planets without attacking them (`SCHACT02`).
+pub const BLOCKADE: u8 = 2;
+/// Stand by its own planets (`SCHACT03`).
+pub const DEFEND: u8 = 3;
+/// Stay where it is (`SCHACT04`).
+pub const HOLD: u8 = 4;
+/// None of them is open (`0x634b40`'s 5).
+pub const NONE: u8 = 5;
+
+/// Which of the five missions a side may take, by code.
+pub type Open = [bool; 5];
+
+/// The empire the Antarans and the Guardian fight as.
+const MONSTERS: EmpireId = crate::guardian::GUARDIAN;
+
+/// The most a planet's entry weighs in the target draw. The original's
+/// weights are whole numbers it squares; the port holds them here so the
+/// squares cannot overflow.
+const MOST_WEIGHT: i64 = 100_000_000;
+
+/// The missions each side may take (`0x4d0a50`), from whether each side
+/// has planets in the system that count and whether it has a task force
+/// there. Both intercept when both have task forces. A side with planets
+/// may defend them, and the other may then assault them if it has task
+/// forces. A side without planets may blockade the other's, or hold its
+/// position when neither has any.
+pub fn open(planets: [bool; 2], fleets: [bool; 2]) -> [Open; 2] {
+    let mut out = [[false; 5]; 2];
+    if fleets[0] && fleets[1] {
+        out[0][usize::from(INTERCEPT)] = true;
+        out[1][usize::from(INTERCEPT)] = true;
+    }
+    for me in 0..2 {
+        let them = 1 - me;
+        if planets[me] {
+            out[me][usize::from(DEFEND)] = true;
+            if fleets[them] {
+                out[them][usize::from(ASSAULT)] = true;
+            }
+        } else if planets[them] {
+            out[me][usize::from(BLOCKADE)] = true;
+        } else {
+            out[me][usize::from(HOLD)] = true;
+        }
+    }
+    out
+}
+
+/// The first open mission in the order a code asks for (`0x634b40`):
+/// code 0 tries Assault, Intercept, Blockade, Defend and Hold; code 1
+/// Intercept, Blockade, Defend, Hold and Assault; code 2 Blockade,
+/// Defend, Hold, Intercept and Assault. [`NONE`] when none is open, and
+/// for any other code.
+pub fn prefer(code: u8, open: &Open) -> u8 {
+    let order: [u8; 5] = match code {
+        0 => [ASSAULT, INTERCEPT, BLOCKADE, DEFEND, HOLD],
+        1 => [INTERCEPT, BLOCKADE, DEFEND, HOLD, ASSAULT],
+        2 => [BLOCKADE, DEFEND, HOLD, INTERCEPT, ASSAULT],
+        _ => return NONE,
+    };
+    order
+        .into_iter()
+        .find(|&m| open[usize::from(m)])
+        .unwrap_or(NONE)
+}
+
+/// The mission finding a battle gives a side from the computer's choice
+/// (`0x4d0a50`), and the planet it aims at.
+///
+/// A choice that is not open becomes Intercept when Assault is not open
+/// either or Intercept is, even when Intercept is not open (bug 76).
+/// Otherwise it, and an Assault with no planet, becomes the first open of
+/// Intercept, Blockade, Defend and Hold, or Assault when none is.
+pub fn settle(code: u8, planet: Option<usize>, open: &Open) -> (u8, Option<usize>) {
+    let is_open = |m: u8| open.get(usize::from(m)).copied().unwrap_or(false);
+    let rest = || {
+        [BLOCKADE, DEFEND, HOLD]
+            .into_iter()
+            .find(|&m| is_open(m))
+            .unwrap_or(ASSAULT)
+    };
+    if !is_open(code) {
+        if !is_open(ASSAULT) || is_open(INTERCEPT) {
+            return (INTERCEPT, None);
+        }
+        return (rest(), None);
+    }
+    match (code, planet) {
+        (ASSAULT, Some(p)) => (ASSAULT, Some(p)),
+        (ASSAULT, None) if is_open(INTERCEPT) => (INTERCEPT, None),
+        (ASSAULT, None) => (rest(), None),
+        (m, _) => (m, None),
+    }
+}
+
+/// What pairing the two missions does with the battle.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Pairing {
+    /// It is fought.
+    Fight,
+    /// It is called off (`+0x182`).
+    NoFight,
+}
+
+/// Pairs the two sides' missions in a battle with a person in it
+/// (`tCombatSchedulerActions` kind 1). `targets` are the planets each
+/// side aims at; `planets` the system's planets that count, in order,
+/// with the side each belongs to. `coin` is the roll of `[0, 100)` the
+/// original makes when both assault.
+///
+/// A side that assaults with no planet first takes the first planet of
+/// the other side. Both assaulting: the roll, below 50, makes side 0
+/// defend; else side 1. Then the table in the docs: an Intercept, a
+/// Blockade or a Defend against a Defend calls the fight off, as does
+/// Hold against Hold. Returns the battle's planet as it stands after the
+/// table (`+0x20`), which decides whether a side wins without a fight.
+pub fn pair(
+    missions: &mut [u8; 2],
+    targets: &mut [Option<usize>; 2],
+    planets: &[(usize, usize)],
+    coin: impl FnOnce() -> i64,
+) -> (Pairing, Option<usize>) {
+    let mut at = None;
+    for &(p, side) in planets {
+        if missions[0] == ASSAULT && targets[0].is_none() && side == 1 {
+            targets[0] = Some(p);
+            at = Some(p);
+            break;
+        }
+        if missions[1] == ASSAULT && targets[1].is_none() && side == 0 {
+            targets[1] = Some(p);
+            at = Some(p);
+            break;
+        }
+    }
+    let pairing = match (missions[0], missions[1]) {
+        (ASSAULT, ASSAULT) => {
+            if coin() < 50 {
+                missions[0] = DEFEND;
+                at = targets[1];
+            } else {
+                missions[1] = DEFEND;
+                at = targets[0];
+            }
+            Pairing::Fight
+        }
+        (ASSAULT, INTERCEPT | DEFEND) => {
+            at = targets[0];
+            Pairing::Fight
+        }
+        (INTERCEPT | DEFEND, ASSAULT) => {
+            at = targets[1];
+            Pairing::Fight
+        }
+        (INTERCEPT, INTERCEPT | BLOCKADE | HOLD) | (BLOCKADE | HOLD, INTERCEPT) => {
+            at = None;
+            Pairing::Fight
+        }
+        (INTERCEPT | BLOCKADE | DEFEND, DEFEND) | (DEFEND, INTERCEPT | BLOCKADE) | (HOLD, HOLD) => {
+            Pairing::NoFight
+        }
+        _ => Pairing::Fight,
+    };
+    (pairing, at)
+}
+
+/// Sets a battle up from its missions (`0x46b480`): the planet it is
+/// fought at, which is the target of the side that assaults. When both
+/// assault, the roll (`[0, 100)`, `coin`), below 50, makes side 1 defend;
+/// else side 0. The side that does not assault is then marked as
+/// defending if it was assaulting too. With no planet no planet fights.
+pub fn setup(
+    missions: &mut [u8; 2],
+    targets: [Option<usize>; 2],
+    coin: impl FnOnce() -> i64,
+) -> Option<usize> {
+    if missions[0] == ASSAULT && missions[1] == ASSAULT {
+        if coin() < 50 {
+            missions[1] = DEFEND;
+        } else {
+            missions[0] = DEFEND;
+        }
+    }
+    if missions[0] == ASSAULT {
+        if missions[1] == ASSAULT {
+            missions[1] = DEFEND;
+        }
+        targets[0]
+    } else if missions[1] == ASSAULT {
+        targets[1]
+    } else {
+        None
+    }
+}
+
+/// One side of a battle, as the computer's choice sees it.
+#[derive(Debug, Clone, Default)]
+pub struct Side {
+    pub empires: Vec<EmpireId>,
+    /// Its task forces in the battle (indices into the task force list),
+    /// in order.
+    pub task_forces: Vec<usize>,
+    /// Its planets in the system that count (indices into the system's
+    /// planets), in order.
+    pub planets: Vec<usize>,
+}
+
+/// The hull points (design `+0x80`) of a task force's ships, all of them
+/// or only the warships (design `+0x48` below 7): `0x49b9c0` and
+/// `0x49b8c0`.
+fn task_force_hull(state: &GameState, tf: usize, all: bool) -> Fixed {
+    let Some(tf) = state.fleets.task_forces.get(tf) else {
+        return Fixed::ZERO;
+    };
+    tf.rings
+        .core
+        .iter()
+        .chain(&tf.rings.escorts)
+        .chain(&tf.rings.pickets)
+        .filter_map(|s| state.fleets.ships.get(s.0 as usize))
+        .filter(|s| !s.gone)
+        .filter_map(|s| state.design(s.owner, s.design))
+        .filter(|d| all || d.mission < crate::military_ai::WARSHIP_MISSIONS)
+        .fold(Fixed::ZERO, |a, d| a + d.combat.defenses.hull)
+}
+
+/// A side's strength (`0x632550` plus `0x6326e0`): the hull points of its
+/// task forces in the battle and of its ships at the star outside task
+/// forces, the warships only or every ship. The original scales each
+/// empire's ships by the technology factor (`0x631f30`) of every empire
+/// of the other side, but asks each of those empires about itself, so the
+/// factor is always 1 (bug 77); the port leaves it out.
+pub fn strength(state: &GameState, star: StarId, side: &Side, all: bool) -> Fixed {
+    let fleets = side
+        .task_forces
+        .iter()
+        .fold(Fixed::ZERO, |a, &t| a + task_force_hull(state, t, all));
+    let local = state
+        .fleets
+        .ships
+        .iter()
+        .filter(|s| !s.gone && s.star == star && s.task_force.is_none())
+        .filter(|s| side.empires.contains(&s.owner))
+        .filter_map(|s| state.design(s.owner, s.design))
+        .filter(|d| all || d.mission < crate::military_ai::WARSHIP_MISSIONS)
+        .fold(Fixed::ZERO, |a, d| a + d.combat.defenses.hull);
+    fleets + local
+}
+
+/// The highest border policy (`0x5be080`) any empire of `me` has towards
+/// any of `them`, leaving out [`NO_POLICY`]; that when all are.
+fn border_policy(state: &GameState, me: &[EmpireId], them: &[EmpireId]) -> u8 {
+    let mut best = NO_POLICY;
+    for &a in me {
+        for &b in them {
+            let p = state
+                .diplomacy
+                .relation(a, b)
+                .and_then(|r| r.side(a))
+                .map_or(NO_POLICY, |s| s.border_policy);
+            if p != NO_POLICY && (best == NO_POLICY || p > best) {
+                best = p;
+            }
+        }
+    }
+    best
+}
+
+fn at_war(state: &GameState, a: EmpireId, b: EmpireId) -> bool {
+    state
+        .diplomacy
+        .relation(a, b)
+        .is_some_and(|r| r.stance == Stance::War)
+}
+
+/// The planet the side would assault (`0x636880`) and whether it is one
+/// it has the advantage over. For each of the enemy's planets in the
+/// system, with `v` its value times its regions (`0x6a6ce0`), at least
+/// 100, its defence is its defences (`planet_defences`) times the average
+/// technology factor of its owner against the side's empires, plus the
+/// enemy's strength `e`, and `r` the side's strength `m` over that (2
+/// when it is not above 0). When `r` is above the advantage needed, the
+/// planet goes in the first list with weight `ceil(v x (r - need))`;
+/// else in the second with `ceil(v x r)`, at least 1. Both are squared
+/// lists with a floor of 0.2 of the average; a draw from the first gives
+/// an advantage, else one from the second gives a planet only.
+fn target(
+    state: &GameState,
+    star: StarId,
+    (me, them): (&Side, &Side),
+    need: Fixed,
+    (m, e): (Fixed, Fixed),
+    rng: &mut GameRng,
+) -> (Option<usize>, bool) {
+    let Some(system) = state
+        .galaxy
+        .systems
+        .get(star.0 as usize)
+        .and_then(|s| s.as_ref())
+    else {
+        return (None, false);
+    };
+    let research = state.races.as_deref().map(|r| &r.research);
+    let mut ahead: Vec<(usize, i64)> = Vec::new();
+    let mut behind: Vec<(usize, i64)> = Vec::new();
+    for &owner in &them.empires {
+        for &p in &them.planets {
+            let Some(planet) = system.planets.get(p) else {
+                continue;
+            };
+            if planet.owner != Some(owner) {
+                continue;
+            }
+            let regions = i64::try_from(planet.body.regions.len()).unwrap_or(0);
+            let value = i64::from(
+                crate::planet_value::planet_value(state, star.0 as usize, planet).total(),
+            );
+            let v = (value * regions).max(100);
+            let factor = match research {
+                Some(rules) if !me.empires.is_empty() => {
+                    let sum = me.empires.iter().fold(Fixed::ZERO, |a, &mine| {
+                        a + crate::military_ai::tech_factor(
+                            crate::military_ai::tech_level(state, rules, mine),
+                            crate::military_ai::tech_level(state, rules, owner),
+                        )
+                    });
+                    sum.div_int(me.empires.len() as i64)
+                }
+                _ => Fixed::ONE,
+            };
+            let defence = crate::military_ai::planet_defences(state, planet) * factor + e;
+            let r = if defence > Fixed::ZERO {
+                m.checked_div(defence).unwrap_or(Fixed::from_int(2))
+            } else {
+                Fixed::from_int(2)
+            };
+            let over = r - need;
+            if over > Fixed::ZERO {
+                let w = crate::projects::ceil(Fixed::from_int(v) * over);
+                ahead.push((p, w.min(MOST_WEIGHT)));
+            } else {
+                let w = crate::projects::ceil(Fixed::from_int(v) * r).max(1);
+                behind.push((p, w.min(MOST_WEIGHT)));
+            }
+        }
+    }
+    let floor = Fixed::from_ratio(1, 5).unwrap_or(Fixed::ZERO);
+    if !ahead.is_empty() {
+        return (crate::ground::weighted_pick(&ahead, floor, rng), true);
+    }
+    if !behind.is_empty() {
+        return (crate::ground::weighted_pick(&behind, floor, rng), false);
+    }
+    (None, false)
+}
+
+/// The computer's choice of mission for side `me` against `them`
+/// (`0x634c50`): a mission, already turned into an open one by
+/// [`prefer`] ([`NONE`] when none is), and the planet it aims at. See
+/// the docs for the steps.
+pub fn choose(
+    state: &GameState,
+    star: StarId,
+    (me, them): (&Side, &Side),
+    open: &Open,
+    rng: &mut GameRng,
+) -> (u8, Option<usize>) {
+    let ours = me.planets.len();
+    let theirs = them.planets.len();
+    if me.empires.contains(&MONSTERS) {
+        return (prefer(INTERCEPT, open), None);
+    }
+    let m = strength(state, star, me, false);
+    let e = strength(state, star, them, true);
+    let advantage = |policy: u8| {
+        state.races.as_deref().map_or(Fixed::ONE, |r| {
+            r.military_build.advantage_needed[usize::from(ours > 0)]
+                .get(usize::from(policy))
+                .copied()
+                .unwrap_or(Fixed::ONE)
+        })
+    };
+    if me.empires.contains(&NEW_ORIONS) {
+        return new_orions(state, star, (me, them), open, (m, e), rng);
+    }
+    if theirs == 0 && them.empires.contains(&NEW_ORIONS) {
+        return (prefer(BLOCKADE, open), None);
+    }
+    // When the enemy has planets here, the original clears the duty of
+    // any of the side's task forces sent to explore this star, until one
+    // with another duty; the port's task forces have no exploring duty.
+    if m <= Fixed::ZERO {
+        return (prefer(BLOCKADE, open), None);
+    }
+    let policy = border_policy(state, &me.empires, &them.empires);
+    if policy == crate::diplomacy::QUIET_FRONT {
+        return (prefer(BLOCKADE, open), None);
+    }
+    let need = advantage(policy);
+    let (planet, found) = target(state, star, (me, them), need, (m, e), rng);
+    if policy == crate::diplomacy::DEFENSIVE_FRONT && ours == 0 {
+        let sent = me.task_forces.iter().any(|&t| {
+            state
+                .fleets
+                .task_forces
+                .get(t)
+                .and_then(|tf| tf.duty.as_ref())
+                .is_some_and(|d| {
+                    d.kind == duty::ATTACK
+                        && d.target == star
+                        && d.against.is_some_and(|a| them.empires.contains(&a))
+                })
+        });
+        let code = match (sent, found) {
+            (true, true) => ASSAULT,
+            (true, false) => INTERCEPT,
+            (false, _) => BLOCKADE,
+        };
+        return (prefer(code, open), planet);
+    }
+    // Border policy 3 is never set; the original answers it all the same.
+    if policy == 3 {
+        let code = if ours == 0 || found {
+            ASSAULT
+        } else {
+            BLOCKADE
+        };
+        return (prefer(code, open), planet);
+    }
+    if policy == NO_POLICY {
+        let d = diplomatic_modifier(state, &me.empires);
+        let list = [(1u8, d + 1), (0u8, 4 - d)];
+        if crate::foreign_ai::plain_draw(&list, rng) == Some(1) {
+            return (prefer(BLOCKADE, open), planet);
+        }
+    }
+    if found {
+        return (prefer(ASSAULT, open), planet);
+    }
+    let code = if m > need * e { INTERCEPT } else { BLOCKADE };
+    (prefer(code, open), planet)
+}
+
+/// The average `RceDiplo` modifier of a side's empires, rounded.
+fn diplomatic_modifier(state: &GameState, empires: &[EmpireId]) -> i64 {
+    let Some(races) = state.races.as_deref() else {
+        return 0;
+    };
+    let mut sum = Fixed::ZERO;
+    let mut n = 0;
+    for &id in empires {
+        let Some(e) = state.empire(id) else {
+            continue;
+        };
+        if let Some(info) = races.race_for(e.id, e.race) {
+            sum += info
+                .modifiers(&e.effects())
+                .level(crate::modifiers::Tag::new("RceDiplo"))
+                .unwrap_or(Fixed::ZERO);
+        }
+        n += 1;
+    }
+    if n == 0 {
+        return 0;
+    }
+    sum.div_int(n).round()
+}
+
+/// The New Orions' choice (`0x634c50` for a side with empire 0): they
+/// follow their strike force. The advantage they need is 0.9.
+fn new_orions(
+    state: &GameState,
+    star: StarId,
+    (me, them): (&Side, &Side),
+    open: &Open,
+    strengths: (Fixed, Fixed),
+    rng: &mut GameRng,
+) -> (u8, Option<usize>) {
+    let need = Fixed::parse_decimal("0.9").unwrap_or(Fixed::ONE);
+    let ours = me.planets.len();
+    let theirs = them.planets.len();
+    let aim = me.task_forces.iter().find_map(|&t| {
+        let tf = state.fleets.task_forces.get(t)?;
+        let d = tf.duty.as_ref()?;
+        (tf.travel.is_none() && d.kind == duty::ATTACK).then_some((d.target, d.against))
+    });
+    let owner = |p: Option<usize>| {
+        let system = state.galaxy.systems.get(star.0 as usize)?.as_ref()?;
+        system.planets.get(p?)?.owner
+    };
+    let at_war_with_them = || them.empires.iter().any(|&o| at_war(state, NEW_ORIONS, o));
+    let Some((aim_star, against)) = aim else {
+        if ours == 0 {
+            return (prefer(BLOCKADE, open), None);
+        }
+        if theirs > 0 {
+            let (p, _) = target(state, star, (me, them), need, strengths, rng);
+            if p.is_some() {
+                return (prefer(ASSAULT, open), p);
+            }
+        }
+        return (prefer(INTERCEPT, open), None);
+    };
+    // Their aim names a planet; the port's duty names its star and empire,
+    // so the planet is the first of that empire's here.
+    let aimed = (aim_star == star)
+        .then(|| {
+            let system = state.galaxy.systems.get(star.0 as usize)?.as_ref()?;
+            system
+                .planets
+                .iter()
+                .position(|p| p.owner.is_some() && p.owner == against)
+        })
+        .flatten();
+    if aim_star == star && aimed.is_some() {
+        if against.is_some_and(|a| them.empires.contains(&a)) {
+            return (prefer(ASSAULT, open), aimed);
+        }
+        let (p, _) = target(state, star, (me, them), need, strengths, rng);
+        let code = if p.is_some() { ASSAULT } else { INTERCEPT };
+        return (prefer(code, open), p);
+    }
+    if aim_star != star && ours != 0 {
+        return (prefer(INTERCEPT, open), None);
+    }
+    let (p, found) = target(state, star, (me, them), need, strengths, rng);
+    let o = owner(p);
+    let takes = if aim_star != star {
+        o.is_some() && (o == against || (found && o.is_some_and(|o| at_war(state, NEW_ORIONS, o))))
+    } else {
+        found && o.is_some() && (o == against || o.is_some_and(|o| at_war(state, NEW_ORIONS, o)))
+    };
+    if takes {
+        return (prefer(ASSAULT, open), p);
+    }
+    if at_war_with_them() {
+        return (prefer(INTERCEPT, open), p);
+    }
+    (prefer(BLOCKADE, open), p)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const ALL: Open = [true; 5];
+
+    #[test]
+    fn missions_open_by_planets_and_fleets() {
+        // Both with ships, side 0 with planets.
+        let o = open([true, false], [true, true]);
+        assert_eq!(o[0], [false, true, false, true, false]);
+        assert_eq!(o[1], [true, true, true, false, false]);
+        // Nobody has planets: intercept or hold.
+        let o = open([false, false], [true, true]);
+        assert_eq!(o[0], [false, true, false, false, true]);
+        // Planets alone on side 0: it may only defend; side 1 assault or
+        // blockade.
+        let o = open([true, false], [false, true]);
+        assert_eq!(o[0], [false, false, false, true, false]);
+        assert_eq!(o[1], [true, false, true, false, false]);
+    }
+
+    #[test]
+    fn a_code_takes_the_first_open_mission_in_its_order() {
+        assert_eq!(prefer(0, &ALL), ASSAULT);
+        assert_eq!(prefer(1, &ALL), INTERCEPT);
+        assert_eq!(prefer(2, &ALL), BLOCKADE);
+        let only_assault = [true, false, false, false, false];
+        assert_eq!(prefer(1, &only_assault), ASSAULT);
+        assert_eq!(prefer(2, &[false, true, false, false, false]), INTERCEPT);
+        assert_eq!(prefer(2, &[false; 5]), NONE);
+        assert_eq!(prefer(7, &ALL), NONE);
+    }
+
+    #[test]
+    fn a_closed_choice_falls_back_as_the_original_does() {
+        // Not open, Assault not open: Intercept, open or not (bug 76).
+        let defend_only = [false, false, false, true, false];
+        assert_eq!(settle(NONE, None, &defend_only), (INTERCEPT, None));
+        // Not open, Assault open and Intercept not: Blockade, Defend, Hold.
+        let assault_blockade = [true, false, true, false, false];
+        assert_eq!(settle(HOLD, None, &assault_blockade), (BLOCKADE, None));
+        assert_eq!(
+            settle(HOLD, None, &[true, false, false, false, false]),
+            (ASSAULT, None)
+        );
+        // Assault with a planet stays; without one it falls back.
+        assert_eq!(settle(ASSAULT, Some(2), &ALL), (ASSAULT, Some(2)));
+        assert_eq!(settle(ASSAULT, None, &ALL), (INTERCEPT, None));
+        assert_eq!(settle(ASSAULT, None, &assault_blockade), (BLOCKADE, None));
+        assert_eq!(settle(DEFEND, Some(2), &ALL), (DEFEND, None));
+    }
+
+    #[test]
+    fn pairing_calls_off_or_places_the_fight() {
+        let mut t = [Some(4), Some(5)];
+        let mut m = [ASSAULT, INTERCEPT];
+        assert_eq!(pair(&mut m, &mut t, &[], || 0), (Pairing::Fight, Some(4)));
+        let mut m = [DEFEND, ASSAULT];
+        assert_eq!(pair(&mut m, &mut t, &[], || 0), (Pairing::Fight, Some(5)));
+        for both in [
+            [INTERCEPT, DEFEND],
+            [BLOCKADE, DEFEND],
+            [DEFEND, DEFEND],
+            [HOLD, HOLD],
+        ] {
+            let mut m = both;
+            assert_eq!(
+                pair(&mut m, &mut t, &[], || 0).0,
+                Pairing::NoFight,
+                "{both:?}"
+            );
+        }
+        let mut m = [INTERCEPT, HOLD];
+        assert_eq!(pair(&mut m, &mut t, &[], || 0), (Pairing::Fight, None));
+        // Both assault: the roll picks who defends.
+        let mut m = [ASSAULT, ASSAULT];
+        assert_eq!(pair(&mut m, &mut t, &[], || 49), (Pairing::Fight, Some(5)));
+        assert_eq!(m, [DEFEND, ASSAULT]);
+        let mut m = [ASSAULT, ASSAULT];
+        assert_eq!(pair(&mut m, &mut t, &[], || 50), (Pairing::Fight, Some(4)));
+        assert_eq!(m, [ASSAULT, DEFEND]);
+        // An assault with no target takes the other side's first planet.
+        let mut t = [None, None];
+        let mut m = [ASSAULT, INTERCEPT];
+        let planets = [(0, 0), (3, 1), (6, 1)];
+        assert_eq!(
+            pair(&mut m, &mut t, &planets, || 0),
+            (Pairing::Fight, Some(3))
+        );
+        assert_eq!(t, [Some(3), None]);
+    }
+
+    #[test]
+    fn setup_fights_at_the_assaulted_planet() {
+        let mut m = [ASSAULT, INTERCEPT];
+        assert_eq!(setup(&mut m, [Some(2), None], || 0), Some(2));
+        let mut m = [DEFEND, ASSAULT];
+        assert_eq!(setup(&mut m, [None, Some(7)], || 0), Some(7));
+        let mut m = [DEFEND, INTERCEPT];
+        assert_eq!(setup(&mut m, [None, None], || 0), None);
+        // Both assault: below 50, side 1 defends.
+        let mut m = [ASSAULT, ASSAULT];
+        assert_eq!(setup(&mut m, [Some(1), Some(2)], || 10), Some(1));
+        assert_eq!(m, [ASSAULT, DEFEND]);
+        let mut m = [ASSAULT, ASSAULT];
+        assert_eq!(setup(&mut m, [Some(1), Some(2)], || 90), Some(2));
+        assert_eq!(m, [DEFEND, ASSAULT]);
+    }
+}

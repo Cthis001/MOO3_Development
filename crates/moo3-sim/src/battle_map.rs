@@ -95,8 +95,9 @@ pub fn orbits(orbit: &[u8], rng: &mut GameRng) -> Vec<Point> {
 /// When one side alone holds planets, its task forces stand in a ring
 /// around the star and the other side comes from a random direction.
 /// Otherwise both come from a random direction, about opposite each other.
-/// (The original picks one side to defend when neither holds a planet,
-/// which the caller does by the same rule: see [`defender`].)
+/// Which sides hold the planets comes from the battle's missions
+/// ([`crate::battle_missions`]): with no planet in the battle, a side
+/// that defends, or neither.
 pub fn place(
     count: [usize; 2],
     planets: [&[Point]; 2],
@@ -134,7 +135,7 @@ pub fn place(
     places
 }
 
-/// Which side defends when neither holds a planet: even odds.
+/// One of two sides at even odds (the tests' stand-in for the missions).
 pub fn defender(rng: &mut GameRng) -> usize {
     usize::from(rng.below(100) < 50)
 }
