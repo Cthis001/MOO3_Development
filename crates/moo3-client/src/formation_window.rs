@@ -46,6 +46,18 @@ const CLEAR: &str = "ClrAUnit";
 const HIDDEN: [&str; 4] = ["tskFName", "EUINRect@16,150", "IconPicR", "@10,207"];
 const TITLES: [&str; 2] = ["CbtValsR", "PrfValsR"];
 
+/// How far figures move right, clear of their labels: the count of units,
+/// then the picked unit's.
+const MOVED: [(&str, f32); 7] = [
+    ("@83,1", 10.0),
+    ("@52,0", 18.0),
+    ("@88,0", 16.0),
+    ("@43,0", 18.0),
+    ("@32,0", 18.0),
+    ("@46,0", 20.0),
+    ("@75,0", 24.0),
+];
+
 /// The drop-down menus. A click steps each one on and a right click back.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Menu {
@@ -405,7 +417,7 @@ impl Window {
         lines: &[(Like, Vec<u32>)],
         strings: &Strings,
     ) -> Table {
-        let mut t = Table::new(rect, &[0, 130, 690], &[]);
+        let mut t = Table::new(rect, &[0, 120, 630], &[]);
         let Some(rules) = game.rules() else {
             return t;
         };
@@ -430,6 +442,9 @@ impl Window {
         let mut c = ScreenContent::default();
         c.view.hide = HIDDEN.map(String::from).to_vec();
         c.view.top = TITLES.map(String::from).to_vec();
+        for (rect, by) in MOVED {
+            c.view.shift.insert(rect.into(), [by, 0.0]);
+        }
         let Some(rules) = game.rules() else {
             return c;
         };

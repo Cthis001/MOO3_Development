@@ -1067,7 +1067,7 @@ units.
      order the types first appear in the pool.
 * **Checking it** (`0x5911b0`, the `ARMMINQT`, `ARMMAXSZ`, `ARMMAXOT` and
   `ARMMAXSP` rules). The army needs:
-  * at least half its size (rounded down) at the row or above;
+  * at least half its size (rounded up) at the row or above, of any type;
   * at most its size in combat units;
   * at most a third of its size in combat units of other types;
   * at most the square of the level plus one in support units.
