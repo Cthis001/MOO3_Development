@@ -841,6 +841,7 @@ impl GameState {
                 }
                 Phase::GroundCombat => {
                     report.ground = crate::ground::fight_ground_battles(self);
+                    self.capture_technologies(&report.ground);
                     // The turn's last state step (slot 18): every empire's
                     // capital check.
                     for (i, star, orbit) in crate::capital::moves(self) {
@@ -1585,6 +1586,71 @@ impl GameState {
             for p in system.iter_mut().flat_map(|s| &mut s.planets) {
                 let at = (moo3_core::StarId(star as u32), p.orbit);
                 p.event_effects = crate::events::planet_effects(events, at);
+            }
+        }
+    }
+
+    /// A technology captured by a conquering attacker (`0x595cd0`). The
+    /// original draws it in the ground battle screen once the radio
+    /// report is built (`0x599f00`), so only in a battle a person fought,
+    /// from the battle's stream after the report's rolls, the report heard
+    /// by that person: the attacker when it is a person, else the
+    /// defender. The capture ([`crate::radio::capture`]) is learned at
+    /// once as a stolen one is, and the attacker told `GCTechCaptured`
+    /// with the technology.
+    fn capture_technologies(&mut self, battles: &[crate::ground::GroundRecord]) {
+        use crate::projects::{state, status_with};
+        let Some(rules) = self.races.clone() else {
+            return;
+        };
+        let human = |s: &Self, e: EmpireId| {
+            s.empire(e)
+                .is_some_and(|e| e.controller == Controller::Human)
+        };
+        for b in battles {
+            if b.result != crate::ground::CONQUERED {
+                continue;
+            }
+            let [attacker, defender] = b.empires;
+            let listener = if human(self, attacker) {
+                true
+            } else if human(self, defender) {
+                false
+            } else {
+                continue;
+            };
+            let mut rng = b.rng.clone();
+            let none = moo3_data::rules::radio::RadioTables::default();
+            crate::radio::report_with(b, listener, &none, &mut rng);
+            let (Some(a), Some(d)) = (self.empire(attacker), self.empire(defender)) else {
+                continue;
+            };
+            let research = &rules.research;
+            let known = |r: &crate::research::Research, i: usize| {
+                status_with(research, r, i, 5) == state::COMPLETE && r.apps[i].project.is_some()
+            };
+            let n = research
+                .applications
+                .len()
+                .min(a.tech.apps.len())
+                .min(d.tech.apps.len());
+            let list: Vec<usize> = (0..n)
+                .filter(|&i| known(&d.tech, i) && !known(&a.tech, i))
+                .collect();
+            let Some(app) = crate::radio::capture(b.value, &list, &mut rng) else {
+                continue;
+            };
+            let mut host = EventHost {
+                state: self,
+                rules: &rules,
+            };
+            let learned = host.learn_at_once(attacker, app, &mut rng);
+            if let Some(id) = learned.and_then(|i| research.applications.get(i)) {
+                let id = id.id.clone();
+                self.reports.push(
+                    crate::reports::Report::new(attacker, "GCTechCaptured")
+                        .value1(crate::reports::Value::Tech(id)),
+                );
             }
         }
     }
@@ -5431,6 +5497,109 @@ mod spy_tests {
             crate::spies::Host::steal(&mut host, thief, thief, &mut rng),
             None
         );
+    }
+
+    /// A conquering attacker may capture what the defender knows, only in
+    /// a battle a person fought, and is told so.
+    #[test]
+    fn a_conquest_can_capture_a_technology() {
+        let Some(install) = moo3_data::Install::from_env() else {
+            eprintln!("skipped: set MOO3_INSTALL_DIR to a Master of Orion 3 install to run");
+            return;
+        };
+        let g = install.unwrap().rules().unwrap().game_rules().unwrap();
+        let config = GalaxyConfig {
+            star_count: 40,
+            systems: Some(Arc::new(g.stars.clone())),
+            races: Some(RaceRules::new(&g, 2)),
+            ..GalaxyConfig::default()
+        };
+        let setups: Vec<_> = (0..2)
+            .map(|i| EmpireSetup {
+                name: format!("E{i}"),
+                controller: if i == 0 {
+                    Controller::Human
+                } else {
+                    Controller::Ai
+                },
+                start: Default::default(),
+                race: i,
+                banner: Default::default(),
+                picks: None,
+            })
+            .collect();
+        let mut s = GameState::with_empires(2, &config, &setups);
+        let rules = s.races.clone().unwrap();
+        let research = &rules.research;
+        let (attacker, defender) = (EmpireId(1), EmpireId(2));
+        let known = |s: &GameState, e: EmpireId, i: usize| {
+            let r = &s.empire(e).unwrap().tech;
+            status_with(research, r, i, 5) == state::COMPLETE && r.apps[i].project.is_some()
+        };
+        let n = research.applications.len();
+        let gap = (0..n)
+            .find(|&i| {
+                !known(&s, attacker, i)
+                    && !research.applications[i].id.starts_with("Antar")
+                    && s.empire(defender).unwrap().tech.apps[i].in_tree
+            })
+            .unwrap();
+        let mut rng = GameRng::new(9);
+        crate::projects::know(
+            research,
+            &mut s.empire_mut(defender).unwrap().tech,
+            gap,
+            &mut rng,
+        );
+        let others = (0..n)
+            .filter(|&i| known(&s, defender, i) && !known(&s, attacker, i))
+            .count();
+        assert!(others >= 1);
+        let record = crate::ground::GroundRecord {
+            star: moo3_core::StarId(1),
+            orbit: 1,
+            empires: [attacker, defender],
+            plans: [2, 25],
+            result: crate::ground::CONQUERED,
+            tallies: Default::default(),
+            strength: [10, 0],
+            rating: [3, 3],
+            battleground: [1, 1],
+            species: [0, 1],
+            value: 1000,
+            rng: GameRng::new(4),
+        };
+        // Repulsed, or fought by computers alone, nothing is taken.
+        let mut lost = record.clone();
+        lost.result = crate::ground::REPULSED;
+        s.capture_technologies(&[lost]);
+        s.empire_mut(attacker).unwrap().controller = Controller::Ai;
+        s.capture_technologies(&[record.clone()]);
+        s.empire_mut(attacker).unwrap().controller = Controller::Human;
+        assert!(s.reports.iter().all(|r| r.kind != "GCTechCaptured"));
+        // A planet worth 1000 always gives one up.
+        let before = (0..n).filter(|&i| known(&s, attacker, i)).count();
+        s.capture_technologies(&[record]);
+        assert_eq!(
+            (0..n).filter(|&i| known(&s, attacker, i)).count(),
+            before + 1
+        );
+        let told: Vec<_> = s
+            .reports
+            .iter()
+            .filter(|r| r.kind == "GCTechCaptured")
+            .collect();
+        assert_eq!(told.len(), 1);
+        assert_eq!(told[0].empire, attacker);
+        let Some(crate::reports::Value::Tech(id)) = &told[0].value1 else {
+            panic!("{:?}", told[0]);
+        };
+        let app = research
+            .applications
+            .iter()
+            .position(|a| &a.id == id)
+            .unwrap();
+        assert!(known(&s, attacker, app) && known(&s, defender, app));
     }
 }
 
