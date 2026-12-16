@@ -1110,8 +1110,13 @@ Port choices:
 * a row has no COMMIT: NEXT PHASE commits them all, so it does not ask;
 * the strength shown is each side's ship count;
 * SYSTEM VIEW for SELECTED BATTLE and the time remaining are not used,
-  and a network game has no scheduler yet (its battles are fought
-  together, plan 4.8, with the computer's missions).
+  in a network game (pass 213) the scheduler comes up when the turn's
+  battles start (plan 4.8), the battles open from its NEXT PHASE, and a
+  mission goes to every machine with the battle orders; the host takes
+  one only for a battle no other person is in, and where two people meet
+  the computer's missions stand. The battles' clock runs from the start,
+  so a person still in the scheduler a few seconds after the battles end
+  by it is taken as done.
 
 ## Battle sounds (pass 206)
 
@@ -1278,8 +1283,9 @@ of their own. What differs:
 - The path finder (`0x5afe00`, `0x5adf20`), the detection AI
   (`0x552740`) and the indirect fire and carrier orders (`0x54bb20`) of a
   battle.
-- The combat scheduler in a network game, its SYSTEM VIEW button, and its
-  ground and bombardment phases (`0x484dd0`, `0x486a30`).
+- The combat scheduler's SYSTEM VIEW button, its missions for a battle
+  between two people in a network game, and its ground and bombardment
+  phases (`0x484dd0`, `0x486a30`).
 - Column-level use inside `DEATables` and the other big loaders: the loader
   names every table, but the per-column formulas are in the economy code,
   covered by plan item 2.7b.

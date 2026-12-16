@@ -194,7 +194,7 @@ is in:
 1. Every machine runs the turn as usual and shows its person the battles.
    The host starts the battles' clock.
 2. A person's orders go to the host as `BattleInput`. The host checks they
-   are only battle orders and that empire's, moves any order for a moment
+   are only battle orders or missions and that empire's, moves any order for a moment
    the clock has passed up to the clock (nobody's battle changes behind
    where it is being watched), and sends them to every machine, the sender
    too, as `BattleTick`. The host's own person's orders go the same way.
@@ -208,6 +208,12 @@ is in:
    the host sends the last `BattleTick` (`done`), and the hash check runs
    on the turn as it now is. The turn's orders, the battle orders in them,
    are what the save keeps.
+
+The combat scheduler comes up first for a person with a battle to
+schedule, and their battles open from its NEXT PHASE. A mission they pick
+(`Command::BattleMission`) goes as battle orders do; the host lets it
+through only for a battle no other person is in, since it changes how the
+whole battle goes. Where two people meet, the computer's missions stand.
 
 A machine sends heartbeats while its person watches, so the host can tell
 a slow person from one who has gone; one who goes is dropped as in any
