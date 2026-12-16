@@ -96,6 +96,14 @@ pub enum Command {
         orbit: u8,
         level: u8,
     },
+    /// Destroy the planet at `orbit` of `star` with a task force there
+    /// that has a planet destroyer, in the turn's bombardment step (planet
+    /// slot 316 with its destroy flag). See [`crate::destroy`].
+    DestroyPlanet {
+        task_force: TaskForceId,
+        star: StarId,
+        orbit: u8,
+    },
     /// The battle plan for the issuer's side in this turn's ground battle
     /// for the planet at `orbit` of `star` (`0x59c6c0`): an attacker plan
     /// 2 to 22 or a defender plan 25 to 45 (`BattlePlan` order). A plan
@@ -524,6 +532,7 @@ impl Command {
             Self::SettleInSystem { .. } => 73,
             Self::SendOffer { .. } => 74,
             Self::CounterMessage { .. } => 75,
+            Self::DestroyPlanet { .. } => 76,
         }
     }
 }
@@ -906,6 +915,15 @@ impl CommandBuffer {
                     w.push(*emphasis);
                     write_goods(&mut w, asks);
                 }
+                Command::DestroyPlanet {
+                    task_force,
+                    star,
+                    orbit,
+                } => {
+                    w.extend(task_force.0.to_le_bytes());
+                    w.extend(star.0.to_le_bytes());
+                    w.push(*orbit);
+                }
                 Command::SettleInSystem { ship, orbit } => {
                     w.extend(ship.0.to_le_bytes());
                     w.push(u8::from(orbit.is_some()));
@@ -1146,6 +1164,11 @@ impl CommandBuffer {
                         asks,
                     }
                 }
+                76 => Command::DestroyPlanet {
+                    task_force: TaskForceId(r.u32()?),
+                    star: StarId(r.u32()?),
+                    orbit: r.u8()?,
+                },
                 75 => Command::CounterMessage {
                     to: EmpireId(r.u32()?),
                     index: r.u32()?,
@@ -1676,6 +1699,11 @@ mod tests {
             task_force: TaskForceId(7),
         })
         .push(Command::FormColonyTaskForce { ship: ShipId(12) })
+        .push(Command::DestroyPlanet {
+            task_force: TaskForceId(7),
+            star: StarId(300),
+            orbit: 4,
+        })
         .push(Command::CounterMessage {
             to: EmpireId(4),
             index: 2,

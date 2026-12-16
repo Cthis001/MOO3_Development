@@ -3088,6 +3088,7 @@ impl GameState {
                 | Command::GarrisonTroops { .. }
                 | Command::RecruitTroops { .. }
                 | Command::Bombard { .. }
+                | Command::DestroyPlanet { .. }
                 | Command::GroundPlan { .. }
                 | Command::SendMessage { .. }
                 | Command::ReplyMessage { .. }
@@ -3851,6 +3852,48 @@ impl GameState {
                     star: *star,
                     orbit: *orbit,
                     level: *level,
+                });
+                Ok(())
+            }
+            (
+                Issuer::Empire(id),
+                Command::DestroyPlanet {
+                    task_force,
+                    star,
+                    orbit,
+                },
+            ) => {
+                let able = self
+                    .fleets
+                    .task_forces
+                    .get(task_force.0 as usize)
+                    .filter(|t| t.owner == id && t.active())
+                    .is_some_and(|t| crate::destroy::carries_destroyer(self, t));
+                if !able {
+                    return Err(Rejection::Invalid(format!(
+                        "no task force {} of yours with a planet destroyer",
+                        task_force.0
+                    )));
+                }
+                let there = self
+                    .galaxy
+                    .systems
+                    .get(star.0 as usize)
+                    .and_then(|s| s.as_ref())
+                    .and_then(|s| s.planets.iter().find(|p| p.orbit == *orbit))
+                    .filter(|p| p.owner != Some(id) && !p.body.destroyed);
+                if there.is_none() {
+                    return Err(Rejection::Invalid(format!(
+                        "no planet to destroy at orbit {orbit} of star {}",
+                        star.0
+                    )));
+                }
+                self.ground.bombardments.push(crate::ground::Bombardment {
+                    empire: id,
+                    task_force: *task_force,
+                    star: *star,
+                    orbit: *orbit,
+                    level: crate::ground::DESTROY,
                 });
                 Ok(())
             }

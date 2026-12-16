@@ -89,6 +89,8 @@ pub struct CombatProfile {
     /// One per copy of each fighter bay.
     pub bays: Vec<crate::combat::Bay>,
     pub defenses: crate::combat::Defenses,
+    /// Each weapon's technology (`Type_ID`) and its mount's (`TA...`).
+    pub weapons: Vec<(moo3_data::ships::Tag, moo3_data::ships::Tag)>,
 }
 
 impl Default for CombatProfile {
@@ -108,6 +110,7 @@ impl Default for CombatProfile {
                 hull: Fixed::ZERO,
                 destroyed: false,
             },
+            weapons: Vec::new(),
         }
     }
 }
@@ -121,9 +124,11 @@ impl CombatProfile {
         let mut mounts = Vec::new();
         let mut racks = Vec::new();
         let mut bays = Vec::new();
+        let mut tags = Vec::new();
         for c in &d.items {
             match &c.item {
                 Item::Weapon(w) => {
+                    tags.push((w.standard.base.code, w.mount));
                     if let Some(weapon) = crate::combat::Weapon::from_design(w, weapons) {
                         for _ in 0..w.standard.count {
                             mounts.push(weapon);
@@ -154,6 +159,7 @@ impl CombatProfile {
             racks,
             bays,
             defenses: crate::combat::Defenses::from_design(d),
+            weapons: tags,
         }
     }
 }

@@ -1161,7 +1161,8 @@ pub struct Bombardment {
     pub task_force: moo3_core::TaskForceId,
     pub star: moo3_core::StarId,
     pub orbit: u8,
-    /// 1 to 4: quarters of the full strength.
+    /// 1 to 4: quarters of the full strength. [`DESTROY`] destroys the
+    /// planet instead.
     pub level: u8,
 }
 
@@ -1177,6 +1178,9 @@ impl moo3_core::StableHash for Bombardment {
 
 /// The highest bombardment level, full strength.
 pub const FULL_BOMBARDMENT: u8 = 4;
+/// [`Bombardment::level`] of an order to destroy the planet (the destroy
+/// flag of planet slot 316).
+pub const DESTROY: u8 = 0;
 
 /// A bombardment's strength (`0x43e2e0`, `0x637720`): the task force's
 /// summed bombard power (`0x525c70`), truncated, times the level, over 4.
@@ -1219,6 +1223,11 @@ pub fn bombard_planets(state: &mut crate::GameState) {
             .filter(|s| !s.gone)
             .filter_map(|s| empire.designs.get(usize::from(s.design)))
             .fold(Fixed::ZERO, |a, d| a + d.bombard);
+        let destroy = order.level == DESTROY;
+        // The ships that could may have been lost in battle since.
+        if destroy && !crate::destroy::carries_destroyer(state, tf) {
+            continue;
+        }
         let strength = bombard_strength(power, order.level);
         let owners: Vec<(moo3_core::EmpireId, u8, Vec<crate::modifiers::Entry>)> = state
             .empires
@@ -1247,9 +1256,14 @@ pub fn bombard_planets(state: &mut crate::GameState) {
                 star: order.star,
                 orbit: order.orbit,
             };
+            let kinds = if destroy {
+                [kind::THEY_DESTROYED, kind::WE_DESTROYED]
+            } else {
+                [kind::THEY_BOMBARDED, kind::WE_BOMBARDED]
+            };
             for (to, other, k) in [
-                (owner, order.empire, kind::THEY_BOMBARDED),
-                (order.empire, owner, kind::WE_BOMBARDED),
+                (owner, order.empire, kinds[0]),
+                (order.empire, owner, kinds[1]),
             ] {
                 state.reports.push(
                     Report::new(to, k)
@@ -1257,6 +1271,10 @@ pub fn bombard_planets(state: &mut crate::GameState) {
                         .value2(at.clone()),
                 );
             }
+        }
+        if destroy {
+            state.destroy_planet(order.star, order.orbit, order.empire, &mut rng);
+            continue;
         }
         if strength == 0 {
             continue;
@@ -2537,6 +2555,7 @@ mod tests {
                 temperature: Fixed::ZERO,
                 temperature_index: 0,
                 terraformed: None,
+                destroyed: false,
                 regions: vec![region; 4],
             },
             year: Fixed::ONE,

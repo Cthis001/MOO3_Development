@@ -1126,7 +1126,8 @@ planet's ships. Bombardments come later in the port's turn, so the AI
 bombards once a turn (an order for each task force, as the port
 bombards with one task force at a time) and looks again the next turn.
 Ground equipment is not tracked, so it counts for no unit. Planet
-destroyers and the New Orions' branch are not ported. A task force that
+destroyers came in pass 187
+([`ground-combat.md`](ground-combat.md), "Destroying a planet"). A task force that
 lands disbands, so it gives no orders at the system's later planets (the
 original runs the step per planet after a battle there, so this case
 does not come up).

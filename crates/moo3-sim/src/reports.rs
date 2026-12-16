@@ -233,6 +233,9 @@ pub mod kind {
     /// planet.
     pub const THEY_BOMBARDED: &str = "TheyBombarded";
     pub const WE_BOMBARDED: &str = "WeBombarded";
+    /// A planet destroyed (`0x6a5970`), with the same values.
+    pub const THEY_DESTROYED: &str = "TheyDestroyed";
+    pub const WE_DESTROYED: &str = "WeDestroyed";
     /// Battles ([`battle`]).
     pub const SB_SYSTEM_WON: &str = "SBSystemWon";
     pub const SB_SYSTEM_LOST: &str = "SBSystemLost";

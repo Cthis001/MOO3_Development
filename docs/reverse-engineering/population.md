@@ -66,8 +66,8 @@ in the race table.
 * **The planet's own figure** (`0x698f60`) passes the species' own
   climate class on the planet, Paradise included and with no
   terraforming shift, and the `MaxPop` multipliers as the multiplier. It
-  is 0 for a planet marked uninhabitable (the body's byte at `+0x18`,
-  the planet's `+0x78`, below 0). No region's ecosystem is read here.
+  is 0 for a destroyed planet (the body's byte at `+0x18`, the planet's
+  `+0x78`, below 0; see [`ground-combat.md`](ground-combat.md)). No region's ecosystem is read here.
 * **A moon's share** (`tMoon` slot 34, `0x6b1e30`) sums the helper over
   the moon's own regions, each with its `EcosystemMods` value as the
   multiplier, and divides by the **planet's** size (a 64-bit integer

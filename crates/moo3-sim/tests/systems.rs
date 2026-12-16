@@ -3225,6 +3225,7 @@ fn ships_that_meet_fight() {
                 hull: Fixed::from_int(hull),
                 destroyed: false,
             },
+            weapons: Vec::new(),
         },
     };
     let ids: Vec<_> = s.empires.iter().map(|e| e.id).collect();
@@ -3365,6 +3366,7 @@ fn real_battles_file_research_requests() {
                 hull: Fixed::from_int(hull),
                 destroyed: false,
             },
+            weapons: Vec::new(),
         },
     };
     let ids: Vec<_> = s.empires.iter().map(|e| e.id).collect();
@@ -8789,6 +8791,7 @@ fn a_task_force_that_gets_away_turns_back() {
                 hull: Fixed::from_int(hull),
                 destroyed: false,
             },
+            weapons: Vec::new(),
         },
     };
     let ids: Vec<_> = s.empires.iter().map(|e| e.id).collect();
@@ -9624,4 +9627,156 @@ fn spaceports_bring_in_money() {
     assert_eq!(both.0, alone.0);
     assert!(both.1 > 0, "{both:?}");
     assert!(both.2 >= alone.2);
+}
+
+/// A task force with a planet destroyer destroys an empire's planet: its
+/// people, areas and buildings go, nobody can live there again, its
+/// troops go home, and both empires hear of it.
+#[test]
+fn a_planet_is_destroyed() {
+    use moo3_sim::ground::{GroundForce, Trooper};
+    use moo3_sim::reports::kind;
+    use moo3_sim::{Command, CommandBuffer, Issuer};
+    let (mut s, tf, _, star, orbit) = invasion_setup(Vec::new());
+    let (me, them) = (s.empires[1].id, s.empires[2].id);
+    let destroy = Command::DestroyPlanet {
+        task_force: tf,
+        star,
+        orbit,
+    };
+    let order = |s: &moo3_sim::GameState| {
+        let mut b = CommandBuffer::new(Issuer::Empire(me), s.turn);
+        b.push(destroy.clone());
+        b
+    };
+    // Without a destroyer aboard the order is refused.
+    let mut plain = s.clone();
+    let b = order(&plain);
+    assert_eq!(plain.advance(&[b]).rejected.len(), 1);
+
+    // The weapon counts only on a mount that can carry it.
+    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../moo3-data/tests/fixtures/spreadsheets");
+    let g = RuleSet::from_dir(&dir).unwrap().game_rules().unwrap();
+    let mut tech = g.tech.clone();
+    for (key, id, value) in [
+        ("TAMadeUp", "MadeUpWp", "PntDstWp = 1"),
+        ("TABigOne", "BigMount", "PntDstMt = 1"),
+    ] {
+        let mut a = g.tech.applications[0].clone();
+        a.string_key = key.into();
+        a.type_id = id.into();
+        a.values = moo3_data::modifier::parse_list(value).unwrap();
+        tech.applications.push(a);
+    }
+    let mut rules = (**s.fleet_rules.as_ref().unwrap()).clone();
+    rules.design = Some(std::sync::Arc::new(moo3_sim::designer::DesignRules {
+        tech,
+        combat: g.combat.clone(),
+    }));
+    s.fleet_rules = Some(std::sync::Arc::new(rules));
+    let tag = moo3_data::ships::Tag::new;
+    for (mount, refused) in [("TASMALL", 1), ("TABIGONE", 0)] {
+        for d in &mut s.empires[1].designs {
+            d.combat.weapons = vec![(tag("MadeUpWp"), tag(mount))];
+        }
+        let mut s = s.clone();
+        let b = order(&s);
+        assert_eq!(s.advance(&[b]).rejected.len(), refused, "{mount}");
+    }
+
+    let planet = |s: &moo3_sim::GameState| {
+        let system = s.galaxy.systems[star.0 as usize].as_ref().unwrap();
+        system
+            .planets
+            .iter()
+            .find(|p| p.orbit == orbit)
+            .unwrap()
+            .clone()
+    };
+    for p in &mut s.galaxy.systems[star.0 as usize].as_mut().unwrap().planets {
+        if p.orbit == orbit {
+            p.troops = vec![GroundForce {
+                empire: them,
+                units: vec![Trooper::default(); 2],
+                breaking: false,
+                kind: 0,
+                fought: false,
+            }];
+        }
+    }
+    let pool = s.empires[2].troop_pool.iter().flatten().count();
+    let mut rng = moo3_core::rng::GameRng::new(1);
+    let mut direct = s.clone();
+    assert!(direct.destroy_planet(star, orbit, me, &mut rng));
+    assert!(!direct.destroy_planet(star, orbit, me, &mut rng));
+    let back = direct.empires[2].troop_pool.iter().flatten().count();
+    assert_eq!(back, pool + 2);
+    assert_eq!(direct.empires[2].capital, None);
+
+    let b = order(&s);
+    let report = s.advance(&[b]);
+    assert!(report.rejected.is_empty(), "{:?}", report.rejected);
+    let p = planet(&s);
+    assert!(p.body.destroyed && p.owner.is_none() && p.troops.is_empty());
+    assert!(p.buildings.is_empty());
+    for r in &p.body.regions {
+        assert_eq!(r.population, moo3_core::Fixed::ZERO);
+        assert!(r.areas.0.iter().all(Option::is_none) && r.holder.is_none());
+        assert_eq!(r.ecosystem, moo3_sim::destroy::NO_ECOSYSTEM);
+    }
+    let told = |e, k: &str| {
+        let all = report.reports.iter();
+        all.filter(|r| r.empire == e && r.kind == k).count()
+    };
+    assert_eq!(told(me, kind::WE_DESTROYED), 1);
+    assert_eq!(told(them, kind::THEY_DESTROYED), 1);
+    assert_eq!(told(them, kind::THEY_BOMBARDED), 0);
+    // Nothing lives there again.
+    for _ in 0..3 {
+        s.advance_turn();
+    }
+    let p = planet(&s);
+    assert!(p.owner.is_none());
+    assert!(p
+        .body
+        .regions
+        .iter()
+        .all(|r| r.population == moo3_core::Fixed::ZERO));
+}
+
+/// The AI's planet destroyers, designed with every technology, can
+/// destroy planets; its other ships only when they carry the same weapon.
+#[test]
+fn real_planet_destroyers_can_destroy() {
+    use moo3_sim::designer::{self, Catalog};
+    let Some(install) = moo3_data::Install::from_env() else {
+        return;
+    };
+    let g = install.unwrap().rules().unwrap().game_rules().unwrap();
+    let catalog = Catalog::new(&g.tech, &g.combat, |_| true);
+    let rules = &g.task_forces.ships;
+    let mut able = 0;
+    for hull in 0..catalog.hulls.len() {
+        for mission in [2usize, 3] {
+            let made = designer::auto_design(
+                &catalog,
+                &rules[mission],
+                mission as u32,
+                Some(hull),
+                Some(2),
+                1,
+                0,
+            );
+            let Some(made) = made else { continue };
+            let d = moo3_sim::fleet::Design::from_data(&made.design, &[]);
+            let can = moo3_sim::destroy::can_destroy(&g.tech, &d);
+            eprintln!(
+                "mission {mission} hull {hull}: {can} {:?}",
+                d.combat.weapons
+            );
+            able += usize::from(can && mission == 2);
+        }
+    }
+    assert!(able > 0);
 }

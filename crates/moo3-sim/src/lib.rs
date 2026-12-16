@@ -20,6 +20,7 @@ pub mod colonize;
 pub mod combat;
 pub mod command;
 pub mod designer;
+pub mod destroy;
 pub mod desync;
 pub mod diplomacy;
 pub mod economy;

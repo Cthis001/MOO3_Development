@@ -123,6 +123,9 @@ pub struct Body {
     /// `None` while it is still the planet's own (`temperature_index` and
     /// `atmosphere`, which the original keeps at `+0x79` and `+0x7a`).
     pub terraformed: Option<[Fixed; 2]>,
+    /// The planet was destroyed (planet `+0x78` is -1): nobody can live
+    /// here. See [`crate::destroy`].
+    pub destroyed: bool,
     /// One per size step.
     pub regions: Vec<Region>,
 }
@@ -298,6 +301,7 @@ fn roll_body(
         temperature: Fixed::ZERO,
         temperature_index: 0,
         terraformed: None,
+        destroyed: false,
         regions: Vec::new(),
     };
     Some((body, factor))
@@ -562,6 +566,9 @@ impl StableHash for Body {
             h.value(&t);
             h.value(&a);
         }
+        if self.destroyed {
+            h.u8(0x44);
+        }
         h.value(&self.regions);
     }
 }
@@ -735,6 +742,7 @@ impl Planet {
             temperature: kelvin_for_index(index),
             temperature_index: small(index, 255),
             terraformed: None,
+            destroyed: false,
             regions: template
                 .regions
                 .iter()
@@ -795,6 +803,7 @@ impl Planet {
                 temperature: kelvin_for_index(m.temperature),
                 temperature_index: small(m.temperature, 255),
                 terraformed: None,
+                destroyed: false,
                 regions: m
                     .regions
                     .iter()
