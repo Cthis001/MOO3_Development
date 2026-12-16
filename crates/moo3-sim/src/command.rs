@@ -168,12 +168,22 @@ pub enum Command {
     /// empire `to` (order 88): `status` 0 refuse, 1 no answer, 2 stall
     /// (read it again next turn) or 4 accept, with the answer's
     /// `emphasis` (0 to 6). It takes effect after this turn's orders.
-    /// Counter-offers are not ported.
+    /// The issuer's own proposal, come back with a counter-offer, is
+    /// answered the same way.
     ReplyMessage {
         to: EmpireId,
         index: u32,
         status: u8,
         emphasis: u8,
+    },
+    /// Answer message `index` of those the issuer read last turn from
+    /// empire `to` with a counter-offer (order 89): it also wants up to
+    /// three things `asks` from the sender, who answers next turn.
+    CounterMessage {
+        to: EmpireId,
+        index: u32,
+        emphasis: u8,
+        asks: Vec<Goods>,
     },
     /// Put a proposal about empire `target` before the Orion Senate
     /// (order `0x25`): `kind` is a [`crate::senate::kind`]. Only members
@@ -513,6 +523,7 @@ impl Command {
             Self::AskMoney { .. } => 72,
             Self::SettleInSystem { .. } => 73,
             Self::SendOffer { .. } => 74,
+            Self::CounterMessage { .. } => 75,
         }
     }
 }
@@ -881,29 +892,19 @@ impl CommandBuffer {
                     w.extend(to.0.to_le_bytes());
                     w.push(*kind);
                     w.push(*emphasis);
-                    for list in [gives, asks] {
-                        w.push(list.len().min(255) as u8);
-                        for goods in list.iter().take(255) {
-                            match goods {
-                                Goods::Tech(app) => {
-                                    w.push(0);
-                                    w.extend(app.to_le_bytes());
-                                }
-                                Goods::Planet { star, orbit } => {
-                                    w.push(1);
-                                    w.extend(star.0.to_le_bytes());
-                                    w.push(*orbit);
-                                }
-                                Goods::Promise { kind, against } => {
-                                    w.push(if against.is_some() { 3 } else { 2 });
-                                    w.push(*kind);
-                                    if let Some(e) = against {
-                                        w.extend(e.0.to_le_bytes());
-                                    }
-                                }
-                            }
-                        }
-                    }
+                    write_goods(&mut w, gives);
+                    write_goods(&mut w, asks);
+                }
+                Command::CounterMessage {
+                    to,
+                    index,
+                    emphasis,
+                    asks,
+                } => {
+                    w.extend(to.0.to_le_bytes());
+                    w.extend(index.to_le_bytes());
+                    w.push(*emphasis);
+                    write_goods(&mut w, asks);
                 }
                 Command::SettleInSystem { ship, orbit } => {
                     w.extend(ship.0.to_le_bytes());
@@ -1136,28 +1137,7 @@ impl CommandBuffer {
                 74 => {
                     let to = EmpireId(r.u32()?);
                     let (kind, emphasis) = (r.u8()?, r.u8()?);
-                    let mut lists = [Vec::new(), Vec::new()];
-                    for list in &mut lists {
-                        for _ in 0..r.u8()? {
-                            list.push(match r.u8()? {
-                                0 => Goods::Tech(r.u16()?),
-                                1 => Goods::Planet {
-                                    star: StarId(r.u32()?),
-                                    orbit: r.u8()?,
-                                },
-                                2 => Goods::Promise {
-                                    kind: r.u8()?,
-                                    against: None,
-                                },
-                                3 => Goods::Promise {
-                                    kind: r.u8()?,
-                                    against: Some(EmpireId(r.u32()?)),
-                                },
-                                other => return Err(r.err(format!("no goods {other}"))),
-                            });
-                        }
-                    }
-                    let [gives, asks] = lists;
+                    let (gives, asks) = (read_goods(&mut r)?, read_goods(&mut r)?);
                     Command::SendOffer {
                         to,
                         kind,
@@ -1166,6 +1146,12 @@ impl CommandBuffer {
                         asks,
                     }
                 }
+                75 => Command::CounterMessage {
+                    to: EmpireId(r.u32()?),
+                    index: r.u32()?,
+                    emphasis: r.u8()?,
+                    asks: read_goods(&mut r)?,
+                },
                 73 => Command::SettleInSystem {
                     ship: ShipId(r.u32()?),
                     orbit: {
@@ -1370,6 +1356,54 @@ fn put_empire(w: &mut Vec<u8>, e: Option<EmpireId>) {
 fn put_string(w: &mut Vec<u8>, s: &str) {
     w.extend((s.len() as u32).to_le_bytes());
     w.extend(s.as_bytes());
+}
+
+/// A list of goods: how many, then each with its kind first.
+fn write_goods(w: &mut Vec<u8>, list: &[Goods]) {
+    w.push(list.len().min(255) as u8);
+    for goods in list.iter().take(255) {
+        match goods {
+            Goods::Tech(app) => {
+                w.push(0);
+                w.extend(app.to_le_bytes());
+            }
+            Goods::Planet { star, orbit } => {
+                w.push(1);
+                w.extend(star.0.to_le_bytes());
+                w.push(*orbit);
+            }
+            Goods::Promise { kind, against } => {
+                w.push(if against.is_some() { 3 } else { 2 });
+                w.push(*kind);
+                if let Some(e) = against {
+                    w.extend(e.0.to_le_bytes());
+                }
+            }
+        }
+    }
+}
+
+fn read_goods(r: &mut Reader<'_>) -> Result<Vec<Goods>, DecodeError> {
+    let mut list = Vec::new();
+    for _ in 0..r.u8()? {
+        list.push(match r.u8()? {
+            0 => Goods::Tech(r.u16()?),
+            1 => Goods::Planet {
+                star: StarId(r.u32()?),
+                orbit: r.u8()?,
+            },
+            2 => Goods::Promise {
+                kind: r.u8()?,
+                against: None,
+            },
+            3 => Goods::Promise {
+                kind: r.u8()?,
+                against: Some(EmpireId(r.u32()?)),
+            },
+            other => return Err(r.err(format!("no goods {other}"))),
+        });
+    }
+    Ok(list)
 }
 
 struct Reader<'a> {
@@ -1642,6 +1676,12 @@ mod tests {
             task_force: TaskForceId(7),
         })
         .push(Command::FormColonyTaskForce { ship: ShipId(12) })
+        .push(Command::CounterMessage {
+            to: EmpireId(4),
+            index: 2,
+            emphasis: 1,
+            asks: vec![Goods::Tech(9)],
+        })
         .push(Command::SendOffer {
             to: EmpireId(4),
             kind: 33,
