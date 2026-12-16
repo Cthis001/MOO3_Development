@@ -2391,7 +2391,7 @@ impl Hud {
         player: Option<EmpireId>,
         queued: &[Command],
     ) {
-        use moo3_client::ground_window::{group_at, LAYOUT};
+        use moo3_client::ground_window::{group_at, FIGURES, LAYOUT, OVERVIEW_AT, UNIT_LIST};
         let (Some(window), Some(me), Some(l)) = (
             self.ground.as_mut(),
             player,
@@ -2401,6 +2401,18 @@ impl Hud {
             return;
         };
         let parts = moo3_client::screen::areas(l, [0.0, 0.0], &View::default());
+        // The two lists: the picked unit's figures, and the open tab's units.
+        let panel = self.all.get(&window.panel().to_ascii_lowercase());
+        let panel = panel
+            .map(|l| moo3_client::screen::areas(l, OVERVIEW_AT, &View::default()))
+            .unwrap_or_default();
+        let mut lists = parts.iter().chain(&panel);
+        let list = lists.find(|a| (a.name == FIGURES || a.name == UNIT_LIST) && a.contains(q));
+        if let Some(a) = list {
+            let p = [q[0] - a.at[0], q[1] - a.at[1]];
+            window.list_click(&a.name, p, a.size, state, me, queued);
+            return;
+        }
         let Some(hit) = moo3_client::screen::hit(&parts, q) else {
             return;
         };
@@ -2505,8 +2517,7 @@ impl Hud {
             [0.0, 0.0],
             [main_screen::WIDTH, main_screen::HEIGHT],
         ));
-        let [content, overview] =
-            window.content(state, me, &self.races, &self.names.strings, queued);
+        let [content, tab] = window.content(state, me, &self.races, &self.names.strings, queued);
         out.extend(content_pictures(l, [0.0, 0.0], &content, painter));
         // Each side's share of the planet, in its colour under the map.
         let parts = moo3_client::screen::areas(l, [0.0, 0.0], &View::default());
@@ -2542,8 +2553,8 @@ impl Hud {
                 out.push(Placed::at(image, map.at));
             }
         }
-        if let Some(panel) = self.all.get(&gw::OVERVIEW.to_ascii_lowercase()) {
-            out.extend(content_pictures(panel, gw::OVERVIEW_AT, &overview, painter));
+        if let Some(panel) = self.all.get(&window.panel().to_ascii_lowercase()) {
+            out.extend(content_pictures(panel, gw::OVERVIEW_AT, &tab, painter));
         }
         out
     }
