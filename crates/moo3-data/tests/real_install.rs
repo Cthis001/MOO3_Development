@@ -886,3 +886,50 @@ fn every_weapon_sounds() {
         assert!(stems.contains(&s), "{s}");
     }
 }
+
+/// The ground battles' radio report: every tag `RadioShowTags` names
+/// but a few slips in the sheet has its line in the strings and its
+/// voice (the names compared at run time).
+#[test]
+fn the_radio_report_has_its_lines_and_voices() {
+    let Some(install) = install() else { return };
+    let tables = moo3_data::rules::radio::load(&install.rules().unwrap());
+    let strings = install.strings("English").unwrap();
+    let mob = MobArchive::open(install.voice_mob("English")).unwrap();
+    let voices: Vec<String> = mob
+        .files()
+        .filter(|e| e.name.contains("GroundCombat/"))
+        .map(|e| {
+            let stem = e.name.rsplit('/').next().unwrap_or("");
+            stem.rsplit_once('.')
+                .map_or(stem, |(s, _)| s)
+                .to_ascii_uppercase()
+        })
+        .collect();
+    let all = [
+        &tables.intro,
+        &tables.win_lose_draw,
+        &tables.by_unit_type,
+        &tables.by_species,
+        &tables.listener_plan,
+        &tables.opponent_plan,
+        &tables.events,
+        &tables.results,
+    ];
+    let (mut silent, mut wordless) = (Vec::new(), Vec::new());
+    let mut tags = 0;
+    for t in all {
+        assert!(t.columns > 0 && !t.rows.is_empty());
+        for tag in t.rows.iter().flatten().filter(|c| !c.is_empty()) {
+            tags += 1;
+            if strings.get(tag).is_none() {
+                wordless.push(tag.clone());
+            }
+            if !voices.contains(&tag.to_ascii_uppercase()) {
+                silent.push(tag.clone());
+            }
+        }
+    }
+    eprintln!("{tags} tags; without a voice: {silent:?}; without words: {wordless:?}");
+    assert!(tags > 300 && silent.len() < 10 && wordless.len() < 10);
+}

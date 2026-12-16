@@ -1178,6 +1178,36 @@ impl moo3_core::StableHash for Siege {
     }
 }
 
+/// A ground battle as its radio report tells it ([`crate::radio`]):
+/// what the battle object holds once it is over. Kept in the turn's
+/// report, not the state.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct GroundRecord {
+    pub star: moo3_core::StarId,
+    pub orbit: u8,
+    /// The attacker and the defender.
+    pub empires: [moo3_core::EmpireId; 2],
+    /// Their battle plans ([`moo3_data::rules::ground::PLANS`]).
+    pub plans: [usize; 2],
+    /// The attacker's result ([`Outcome::result`]).
+    pub result: i64,
+    /// What each side suffered.
+    pub tallies: [Tally; 2],
+    /// Each side's strength once the battle is over (`+0xc8`, `+0x1b8`).
+    pub strength: [i64; 2],
+    /// How well the planet suits each side's species
+    /// ([`Force::planet_rating`]).
+    pub rating: [i64; 2],
+    /// Each side's species' `RaceModifiers0` cell for the battlefield's
+    /// terrain (`0x58e5a0`).
+    pub battleground: [i64; 2],
+    /// Each side's species.
+    pub species: [usize; 2],
+    /// The battle's stream once the battle is over, for the report's
+    /// rolls.
+    pub rng: GameRng,
+}
+
 /// Ground war state kept between turns.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct Ground {
@@ -1934,10 +1964,11 @@ const NO_OWNER: u8 = 0xff;
 /// others stay, one turn older.
 ///
 /// Not modelled yet: the battle's own reseeded stream, and the reports.
-pub fn fight_ground_battles(state: &mut crate::GameState) {
+pub fn fight_ground_battles(state: &mut crate::GameState) -> Vec<GroundRecord> {
     let Some(races) = state.races.clone() else {
-        return;
+        return Vec::new();
     };
+    let mut records = Vec::new();
     let rules = &races.ground;
     let sieges = std::mem::take(&mut state.ground.sieges);
     let plans = std::mem::take(&mut state.ground.plans);
@@ -2147,6 +2178,28 @@ pub fn fight_ground_battles(state: &mut crate::GameState) {
                 r.population = bombard_population(r.population, max, strength);
             }
         }
+        let strength = |s: &[Fighter]| s.iter().map(|u| u.strength).sum::<i64>().max(0);
+        let species = |e: moo3_core::EmpireId| {
+            info(e).map_or(0, |r| usize::try_from(r.race.species).unwrap_or(0))
+        };
+        records.push(GroundRecord {
+            star: siege.star,
+            orbit: siege.orbit,
+            empires: [attacker, owner],
+            plans: outcome.plans,
+            result: outcome.result,
+            tallies: outcome.tallies,
+            strength: [0, 1].map(|i| strength(&outcome.survivors[i])),
+            rating: [0, 1].map(|i| forces[i].planet_rating),
+            battleground: [0, 1].map(|i| {
+                let row = forces[i].race.as_ref();
+                row.and_then(|r| r.get(outcome.terrain))
+                    .copied()
+                    .unwrap_or(0)
+            }),
+            species: [species(attacker), species(owner)],
+            rng: rng.clone(),
+        });
         // The units' fate: survivors keep their wounds, the rest leave; a
         // side beaten outright loses all its forces here.
         let beaten = [outcome.result == REPULSED, outcome.result == CONQUERED];
@@ -2236,6 +2289,7 @@ pub fn fight_ground_battles(state: &mut crate::GameState) {
             l.planets += 1;
         });
     }
+    records
 }
 
 /// Bombardment's toll on the troops on a planet (`0x6a5970`, after the
@@ -2341,8 +2395,10 @@ pub struct Outcome {
     pub result: i64,
     pub plans: [usize; 2],
     pub opening: Opening,
-    /// The battlefield region.
+    /// The battlefield region, and its terrain's `RaceModifiers` column
+    /// (`+0x3c`).
     pub region: usize,
+    pub terrain: usize,
     pub survivors: [Vec<Fighter>; 2],
     pub tallies: [Tally; 2],
     /// Each side's special attacks in play ([`BattleSide::special`]).
@@ -2516,6 +2572,7 @@ pub fn fight_invasion(
         plans,
         opening,
         region,
+        terrain: terrain_col,
         survivors: sides,
         tallies,
         special,

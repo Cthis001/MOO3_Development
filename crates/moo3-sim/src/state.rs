@@ -136,6 +136,8 @@ pub struct TurnReport {
     pub rejected: Vec<Rejected>,
     /// The space battles fought, in the order fought.
     pub battles: Vec<crate::battle::BattleRecord>,
+    /// The ground battles fought, in the order fought.
+    pub ground: Vec<crate::ground::GroundRecord>,
     /// The situation reports raised since the last turn's report (those
     /// of the game's setup come with the first turn), in the order raised.
     pub reports: Vec<crate::reports::Report>,
@@ -813,6 +815,7 @@ impl GameState {
             applied: Vec::new(),
             rejected: Vec::new(),
             battles: Vec::new(),
+            ground: Vec::new(),
             reports: Vec::new(),
             hash: StateHash {
                 full: 0,
@@ -837,7 +840,7 @@ impl GameState {
                     }
                 }
                 Phase::GroundCombat => {
-                    crate::ground::fight_ground_battles(self);
+                    report.ground = crate::ground::fight_ground_battles(self);
                     // The turn's last state step (slot 18): every empire's
                     // capital check.
                     for (i, star, orbit) in crate::capital::moves(self) {

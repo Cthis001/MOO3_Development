@@ -59,6 +59,7 @@ pub mod planet_value;
 pub mod pollution;
 pub mod population;
 pub mod projects;
+pub mod radio;
 pub mod reports;
 pub mod research;
 pub mod research_requests;

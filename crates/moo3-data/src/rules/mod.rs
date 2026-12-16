@@ -30,6 +30,7 @@ pub mod migration;
 pub mod modifier_scale;
 pub mod population;
 pub mod race;
+pub mod radio;
 pub mod research;
 pub mod senate;
 pub mod sitrep;

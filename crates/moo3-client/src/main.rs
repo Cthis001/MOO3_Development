@@ -653,6 +653,11 @@ struct Hud {
     /// played here and can be played again.
     lead: bool,
     planet_pictures: Option<moo3_data::rules::PlanetPictures>,
+    /// The ground battles' radio report lines (`RadioShowTags`).
+    radio: moo3_data::rules::radio::RadioTables,
+    /// The turn's ground battles the player fought, whose reports are
+    /// still to play.
+    ground_reports: Vec<moo3_sim::ground::GroundRecord>,
     /// The ground battle window, while it is up, and the orders its READY
     /// gave.
     ground: Option<moo3_client::ground_window::Window>,
@@ -957,6 +962,11 @@ impl Hud {
             planet_pictures: install
                 .and_then(|i| i.rules().ok())
                 .and_then(|r| moo3_data::rules::PlanetPictures::load(&r)),
+            radio: install
+                .and_then(|i| i.rules().ok())
+                .map(|r| moo3_data::rules::radio::load(&r))
+                .unwrap_or_default(),
+            ground_reports: Vec::new(),
             ground: None,
             ground_orders: Vec::new(),
             formation: None,
@@ -1493,6 +1503,13 @@ impl Hud {
         }
         self.ground = None;
         self.formation = None;
+        self.ground_reports = session
+            .player
+            .map(|me| {
+                let mine = report.ground.iter().filter(|g| g.empires.contains(&me));
+                mine.cloned().collect()
+            })
+            .unwrap_or_default();
         self.combat = session
             .player
             .map(|me| main_screen::own_battles(&report.battles, me))
@@ -2538,6 +2555,10 @@ impl Hud {
         let Some(hit) = moo3_client::screen::hit(&parts, q) else {
             return;
         };
+        if window.closes(&hit.name) {
+            self.ground = None;
+            return;
+        }
         let at = (group_at(&parts, q), hit.name.as_str());
         if let Some(orders) = window.click(at, right, state, me, queued) {
             self.ground_orders.extend(orders);
@@ -3233,6 +3254,8 @@ struct App {
     /// When the battle being watched was last drawn, and the button that
     /// drags its camera.
     battle_step: Option<std::time::Instant>,
+    /// When the ground battle report last moved on.
+    report_step: Option<std::time::Instant>,
     battle_drag: Option<MouseButton>,
     /// Where the mouse went down in the battle, to tell a click from a
     /// drag.
@@ -3368,6 +3391,49 @@ impl App {
         }
         let next = self.battle_step.unwrap_or(now) + STEP;
         event_loop.set_control_flow(winit::event_loop::ControlFlow::WaitUntil(next));
+    }
+
+    /// After a turn, each ground battle the player fought opens its window
+    /// again, one at a time once no space battle is on screen, and plays
+    /// its radio report: a line at a time, each as long as its voice.
+    fn play_ground_report(&mut self, event_loop: &ActiveEventLoop) {
+        const STEP: std::time::Duration = std::time::Duration::from_millis(100);
+        let free = self.hud.ground.is_none() && self.hud.battle.is_none();
+        let me = self.session.player;
+        if let (true, Some(me), false) = (free, me, self.session.auto_running()) {
+            if !self.hud.ground_reports.is_empty() {
+                let record = self.hud.ground_reports.remove(0);
+                let none = moo3_data::Strings::default();
+                let strings = self.hud.strings.as_ref().unwrap_or(&none);
+                use moo3_client::ground_window::{Report, Window};
+                let report = Report::new(&record, me, &self.hud.radio, strings);
+                self.hud.ground = report.map(|r| Window::after(&record, me, r));
+                self.report_step = None;
+                self.refresh();
+            }
+        }
+        let audio = self.audio.as_ref();
+        let Some(report) = self.hud.ground.as_mut().and_then(|w| w.report_mut()) else {
+            self.report_step = None;
+            return;
+        };
+        let now = std::time::Instant::now();
+        let last = *self.report_step.get_or_insert(now);
+        self.report_step = Some(now);
+        let passed = now.duration_since(last).as_secs_f32();
+        let started = report.advance(passed, |t| audio.and_then(|a| a.voice_length(t)));
+        if let Some(a) = audio {
+            for t in &started {
+                a.play_voice(t);
+            }
+        }
+        let playing = !report.over();
+        if !started.is_empty() {
+            self.refresh();
+        }
+        if playing {
+            event_loop.set_control_flow(winit::event_loop::ControlFlow::WaitUntil(now + STEP));
+        }
     }
 
     /// The mouse and the keys while a battle is watched: true when they
@@ -4564,6 +4630,7 @@ impl ApplicationHandler for App {
         self.tick_turn_clock(event_loop);
         self.turn_models(event_loop);
         self.play_battle(event_loop);
+        self.play_ground_report(event_loop);
         self.game_music();
         // Auto-run ends the computer's turns one after another, a frame
         // between them so the map keeps up.
@@ -5218,6 +5285,7 @@ fn main() -> ExitCode {
         movie_picture: None,
         model_step: None,
         battle_step: None,
+        report_step: None,
         battle_drag: None,
         battle_press: None,
         net,
