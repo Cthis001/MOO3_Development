@@ -4114,6 +4114,7 @@ mod tests {
                 retreated: [0, 0],
                 winner: Some(a),
                 allies: Default::default(),
+                film: None,
             },
             BattleRecord {
                 star,
@@ -4125,6 +4126,7 @@ mod tests {
                 retreated: [0, 0],
                 winner: None,
                 allies: Default::default(),
+                film: None,
             },
         ];
         // Empire 2 fought only the first, on the second side.

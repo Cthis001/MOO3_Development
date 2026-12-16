@@ -43,6 +43,7 @@ use crate::combat::{
     damage_rate, fire, flight_time, next_fire, Bay, Defenses, Rack, Shot, Weapon, WeaponRow,
     BAY_RELAUNCH, FIGHTER_SPEED, MISSILE_SPEED, PLANET_STRIKE_RANGE, STRIKE_RANGE,
 };
+use crate::film::{Actor, ActorKind, Film, Happening};
 use crate::fleet::CombatProfile;
 
 /// One weapon mount and when it can fire next.
@@ -198,6 +199,7 @@ fn closing(distance: Fixed, speed: Fixed, launched_at: i64, reach: Fixed, t: i64
 }
 
 /// What a gun is aimed at.
+#[derive(Debug, Clone, Copy)]
 enum Target {
     /// By its place in the ships.
     Ship(usize),
@@ -259,6 +261,46 @@ impl Ground {
             Self::Map { map, of, .. } => {
                 matches!(map.pieces[of[i]].after, Some((p, _, _)) if p == of[k])
             }
+        }
+    }
+
+    /// The ships of the battle for its film.
+    fn actors(&self, ships: &[CombatShip], kind: impl Fn(usize) -> ActorKind) -> Vec<Actor> {
+        let piece = |i: usize| match self {
+            Self::Flat(_) => 0,
+            Self::Map { of, .. } => of[i],
+        };
+        let actor = |(i, s): (usize, &CombatShip)| Actor {
+            side: s.side,
+            piece: piece(i),
+            kind: kind(i),
+        };
+        ships.iter().enumerate().map(actor).collect()
+    }
+
+    /// Film the battle up to time `t`.
+    fn film(&mut self, ships: &[CombatShip], full: &[Fixed], t: i64, film: &mut Film) {
+        let Self::Map { map, of, .. } = self else {
+            return;
+        };
+        let mut health = None;
+        while let Some(at) = film.due(t) {
+            map.advance(at);
+            let health = health.get_or_insert_with(|| {
+                let mut sums = vec![(Fixed::ZERO, Fixed::ZERO); map.pieces.len()];
+                for ((s, &p), &full) in ships.iter().zip(of.iter()).zip(full) {
+                    sums[p].1 += full;
+                    if s.alive() {
+                        sums[p].0 += s.defenses.hull.max(Fixed::ZERO);
+                    }
+                }
+                let share = |(left, full): (Fixed, Fixed)| {
+                    let full = full.trunc().max(1);
+                    (left.trunc() * 1000 / full).clamp(0, 1000) as u16
+                };
+                sums.into_iter().map(share).collect::<Vec<u16>>()
+            });
+            film.take(map, health);
         }
     }
 
@@ -678,18 +720,23 @@ pub fn resolve_with_retreats(
     rng: &mut GameRng,
 ) -> BattleReport {
     let ground = Ground::Flat(cfg.distance);
-    resolve_on(ships, ground, cfg.time_limit, rules, ai, rng)
+    resolve_on(ships, ground, cfg.time_limit, rules, [ai, rng], None)
 }
 
 /// [`resolve_with_retreats`] with the ships where `ground` has them.
+/// `rngs` are for the retreat decisions and for everything else. With a
+/// `film` whose actors are the ships, what happens is kept in it.
 pub fn resolve_on(
     mut ships: Vec<CombatShip>,
     mut ground: Ground,
     time_limit: i64,
     rules: [Option<RetreatRule>; 2],
-    ai: &mut GameRng,
-    rng: &mut GameRng,
+    rngs: [&mut GameRng; 2],
+    mut film: Option<&mut Film>,
 ) -> BattleReport {
+    let [ai, rng] = rngs;
+    let full: Vec<Fixed> = ships.iter().map(|s| s.defenses.hull).collect();
+    let mut gone = vec![false; ships.len()];
     let mut watch = Watch::new(&ships, rules);
     let mut ended_at = 0;
     let mut volleys = 0;
@@ -721,6 +768,9 @@ pub fn resolve_on(
         if t > time_limit {
             break;
         }
+        if let Some(film) = film.as_deref_mut() {
+            ground.film(&ships, &full, t, film);
+        }
         // Task forces that have had their fifteen seconds are away
         // (`tSCD_TaskForceRetreat`), their fighters with them.
         for side in 0..2u8 {
@@ -728,9 +778,12 @@ pub fn resolve_on(
                 continue;
             }
             watch.away_at[usize::from(side)] = None;
-            for s in ships.iter_mut().filter(|s| s.side == side) {
-                if s.group.is_some() && s.alive() {
+            for (i, s) in ships.iter_mut().enumerate() {
+                if s.side == side && s.group.is_some() && s.alive() {
                     s.retreated = true;
+                    if let Some(film) = film.as_deref_mut() {
+                        film.note(t, Happening::Away { who: i });
+                    }
                 }
             }
         }
@@ -756,12 +809,18 @@ pub fn resolve_on(
                 let weapon = ships[i].mounts[m].weapon;
                 // A weapon with no delay would fire forever at one instant.
                 let fired = shoot(&mut ships, &mut flying, i, &weapon, &ground, t, rng);
-                volleys += fired;
-                ships[i].mounts[m].ready_at = if fired == 0 {
-                    t + LOOK_AGAIN
-                } else {
-                    next_fire(t, &weapon).max(t + 1)
+                ships[i].mounts[m].ready_at = match fired {
+                    None => t + LOOK_AGAIN,
+                    Some(_) => next_fire(t, &weapon).max(t + 1),
                 };
+                volleys += u32::from(fired.is_some());
+                if let (Some(film), Some(target)) = (film.as_deref_mut(), fired) {
+                    let what = match target {
+                        Target::Ship(to) => Happening::Shot { from: i, to },
+                        Target::Missile(_) => Happening::Intercept { from: i },
+                    };
+                    film.note(t, what);
+                }
             }
             for r in 0..ships[i].racks.len() {
                 let rm = ships[i].racks[r];
@@ -770,7 +829,10 @@ pub fn resolve_on(
                 }
                 ships[i].racks[r].ammo -= 1;
                 ships[i].racks[r].ready_at = next_fire(t, &rm.rack.warhead).max(t + 1);
-                launch(&ships, &mut flying, i, &rm.rack, &ground, t, rng);
+                let sent = launch(&ships, &mut flying, i, &rm.rack, &ground, t, rng);
+                if let (Some(film), Some((to, lands))) = (film.as_deref_mut(), sent) {
+                    film.note(t, Happening::Missiles { from: i, to, lands });
+                }
             }
         }
         for &i in &living {
@@ -790,6 +852,14 @@ pub fn resolve_on(
                 let (side, group) = (ships[i].side, ships[i].group);
                 ships.push(CombatShip::launched(side, group, &bm.bay, t, flight));
                 ground.launched_from(i);
+                gone.push(false);
+                if let Some(film) = film.as_deref_mut() {
+                    film.actors.push(Actor {
+                        side,
+                        piece: film.actors.get(i).map_or(0, |a| a.piece),
+                        kind: ActorKind::Fighter { from: i, at: t },
+                    });
+                }
             }
         }
         flying.retain(|m| !m.defenses.destroyed);
@@ -799,7 +869,19 @@ pub fn resolve_on(
         for m in now {
             volleys += explode(&mut ships, &m, t, rng);
         }
+        if let Some(film) = film.as_deref_mut() {
+            for (who, (s, gone)) in ships.iter().zip(&mut gone).enumerate() {
+                if !s.alive() && !*gone {
+                    *gone = true;
+                    film.note(t, Happening::Lost { who });
+                }
+            }
+        }
         ended_at = t;
+    }
+    if let Some(film) = film {
+        ground.film(&ships, &full, ended_at, film);
+        film.length = ended_at;
     }
     let left = sides_left(&ships);
     BattleReport {
@@ -887,7 +969,7 @@ fn aim(
     pick(&here, rng).map(Target::Ship)
 }
 
-/// One firing of a mount of ship `i`; 0 if there is nothing to fire at.
+/// One firing of a mount of ship `i`, and what at, if there is anything.
 fn shoot(
     ships: &mut [CombatShip],
     flying: &mut [Missile],
@@ -896,24 +978,23 @@ fn shoot(
     ground: &Ground,
     t: i64,
     rng: &mut GameRng,
-) -> u32 {
+) -> Option<Target> {
     let side = ships[i].side;
     let reach = Fixed::from_int(STRIKE_RANGE);
-    let target = if ships[i].fighter {
+    let aimed = if ships[i].fighter {
         pick(&prey(ships, side), rng).map(Target::Ship)
     } else {
         aim(ships, flying, i, ground, t, rng)
-    };
-    let (at, target) = match target {
-        None => return 0,
-        Some(Target::Missile(k)) => {
+    }?;
+    let (at, target) = match aimed {
+        Target::Missile(k) => {
             let m = &mut flying[k];
             (
                 closing(m.way, MISSILE_SPEED, m.launched_at, m.reach, t),
                 &mut m.defenses,
             )
         }
-        Some(Target::Ship(k)) => {
+        Target::Ship(k) => {
             let distance = ground.between(i, k);
             let at = if ships[i].fighter {
                 reach.min(distance)
@@ -929,11 +1010,11 @@ fn shoot(
     for _ in 0..volley.hits {
         target.take(weapon.hit(volley.damage, t), rng);
     }
-    1
+    Some(aimed)
 }
 
 /// A rack of ship `i` launches: as many missiles as its warhead has
-/// shots, all sent at one enemy's task force.
+/// shots, all sent at one enemy's task force. Which, and when they land.
 fn launch(
     ships: &[CombatShip],
     flying: &mut Vec<Missile>,
@@ -942,10 +1023,8 @@ fn launch(
     ground: &Ground,
     t: i64,
     rng: &mut GameRng,
-) {
-    let Some(aim) = pick(&prey(ships, ships[i].side), rng) else {
-        return;
-    };
+) -> Option<(usize, i64)> {
+    let aim = pick(&prey(ships, ships[i].side), rng)?;
     let reach = Fixed::from_int(if ships[aim].planet {
         PLANET_STRIKE_RANGE
     } else {
@@ -971,6 +1050,7 @@ fn launch(
         defenses: rack.missile,
     };
     flying.extend((0..rack.warhead.shots).map(|_| missile));
+    Some((aim, missile.arrive_at))
 }
 
 /// A missile that got through goes off at a random ship of the task force
@@ -1367,6 +1447,7 @@ pub fn fight_battles(state: &mut crate::GameState, conflicts: &[Conflict]) -> Ve
                 };
                 c.allies[i].iter().map(ally).collect()
             }),
+            film: None,
         };
         let sided: Vec<usize> = ships.iter().map(|s| usize::from(s.side)).collect();
         for (ship, hull) in ships.iter().zip(&hulls) {
@@ -1380,7 +1461,37 @@ pub fn fight_battles(state: &mut crate::GameState, conflicts: &[Conflict]) -> Ve
             }
         }
         let limit = time_limit(state.fleets.combat_timer);
-        let report = resolve_on(ships, ground, limit, rules, &mut ai, &mut rng);
+        // Only for someone to watch.
+        let watched = owners.iter().flatten().any(|&o| {
+            state
+                .empire(o)
+                .is_some_and(|e| e.controller == crate::Controller::Human)
+        });
+        let mut film = watched.then(|| Film {
+            actors: ground.actors(&ships, |i| match ids.get(i) {
+                Some(&s) => {
+                    let s = &state.fleets.ships[s];
+                    ActorKind::Ship {
+                        owner: s.owner,
+                        design: s.design,
+                    }
+                }
+                None => {
+                    let (_, owner, index) = fighting[i - ids.len()];
+                    ActorKind::Planet { owner, index }
+                }
+            }),
+            ..Film::default()
+        });
+        let report = resolve_on(
+            ships,
+            ground,
+            limit,
+            rules,
+            [&mut ai, &mut rng],
+            film.as_mut(),
+        );
+        record.film = film;
         record.winner = report.winner.map(|w| record.empires[usize::from(w)]);
         // Fighters were added after the fleet's ships.
         let mut hit = Vec::new();
@@ -1526,6 +1637,8 @@ pub struct BattleRecord {
     /// The empires that joined each side. The counts above are the whole
     /// side's, theirs included.
     pub allies: [Vec<Ally>; 2],
+    /// How it went, when a person's empire was in it.
+    pub film: Option<Film>,
 }
 
 /// An empire that joined an ally's battle, and what it brought and lost.
@@ -2255,13 +2368,45 @@ mod tests {
                 ground,
                 60_000,
                 [None; 2],
-                &mut unused,
-                &mut GameRng::new(9),
+                [&mut unused, &mut GameRng::new(9)],
+                None,
             )
         };
         let r = fight(ground.clone(), ships.clone());
         assert!(r.volleys > 0 && r.winner.is_some(), "{r:?}");
         assert_eq!(r, fight(ground, ships.clone()));
+        // Filming it changes nothing, and tells what happened.
+        let ground = lay_out(&ships, &speeds, &[], GameRng::new(5));
+        let mut film = Film {
+            actors: ground.actors(&ships, |i| ActorKind::Planet {
+                owner: EmpireId(0),
+                index: i,
+            }),
+            ..Film::default()
+        };
+        let filmed = resolve_on(
+            ships.clone(),
+            ground,
+            60_000,
+            [None; 2],
+            [&mut unused.clone(), &mut GameRng::new(9)],
+            Some(&mut film),
+        );
+        assert_eq!(r, filmed);
+        assert_eq!(film.length, r.ended_at);
+        assert_eq!(
+            film.frames.len() as i64,
+            r.ended_at / crate::film::FRAME + 1
+        );
+        let pieces: Vec<usize> = film.actors.iter().map(|a| a.piece).collect();
+        assert_eq!(pieces, [0, 0, 1, 2]);
+        let (first, last) = (&film.frames[0], &film.frames[film.frames.len() - 1]);
+        assert!(first.len() == 3 && first[0].at != last[0].at);
+        assert!(first.iter().all(|s| s.health == 1000));
+        let count = |f: fn(&Happening) -> bool| film.events.iter().filter(|e| f(&e.1)).count();
+        let lost = r.ships.iter().filter(|s| !s.alive()).count();
+        assert_eq!(count(|e| matches!(e, Happening::Lost { .. })), lost);
+        assert!(count(|e| matches!(e, Happening::Shot { .. })) > 0);
         // With engines that do not run they never meet.
         let ground = lay_out(&ships, &[Fixed::ZERO; 4], &[], GameRng::new(5));
         let r = resolve_on(
@@ -2269,8 +2414,8 @@ mod tests {
             ground,
             6_000,
             [None; 2],
-            &mut unused,
-            &mut GameRng::new(9),
+            [&mut unused, &mut GameRng::new(9)],
+            None,
         );
         assert_eq!((r.volleys, r.winner), (0, None));
     }

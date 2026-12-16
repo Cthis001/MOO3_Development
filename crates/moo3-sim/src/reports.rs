@@ -302,6 +302,7 @@ mod tests {
             retreated: [0, 0],
             winner: Some(a),
             allies: Default::default(),
+            film: None,
         };
         let out = battle(&r);
         assert_eq!(out.len(), 2);

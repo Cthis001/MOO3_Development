@@ -247,6 +247,15 @@ impl Piece {
         }
     }
 
+    pub fn place(&self) -> Point {
+        self.at.map(Fixed::floor)
+    }
+
+    /// In 8192nds of a circle: 0 is +y, turning toward -x.
+    pub fn heading(&self) -> i64 {
+        self.heading
+    }
+
     /// Turn toward its goal and move (`0x532bc0`). It turns twice as many
     /// steps of the circle in a second as it moves.
     fn advance(&mut self) {
