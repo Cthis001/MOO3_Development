@@ -328,6 +328,7 @@ mod tests {
             task_force: None,
             gone: false,
             regroup: 0,
+            settle: None,
         }
     }
 
@@ -337,12 +338,14 @@ mod tests {
             units: vec![unit(); units],
             breaking: false,
             kind: 0,
+            fought: false,
         }
     }
 
     fn unit() -> Trooper {
         Trooper {
             rows: UnitRows::default(),
+            experience: 0,
             wounds: 0,
             regroup: 0,
         }

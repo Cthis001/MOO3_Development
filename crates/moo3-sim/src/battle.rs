@@ -7,17 +7,17 @@
 //! battle with a provisional model, kept small so it can be swapped out:
 //!
 //! * every ship fights at one engagement distance, the same for all;
-//! * every weapon mount fires as soon as it is ready, at a random living
-//!   enemy, starting at time 0;
+//! * every weapon mount fires as soon as it is ready, starting at time 0:
+//!   at enemy missiles in flight before anything else, then at fighters,
+//!   then at a random living enemy (the original's order, `0x54b230`);
 //! * every missile rack launches as soon as it is ready while it has
-//!   ammunition; the missile flies the engagement distance at its
-//!   chassis speed and then fires its warhead once at a random living
-//!   enemy. Point defense does not shoot missiles down yet;
+//!   ammunition. Each missile flies at the original's speed until it is
+//!   near enough and then hits a random ship of the task force it was
+//!   sent at, or another enemy when that is gone;
 //! * every fighter bay launches one fighter at once and another every 90
 //!   seconds (the original's relaunch time). A fighter flies in like a
-//!   missile, then joins the battle with its own hull and weapon, firing
-//!   as a ship does, and can be shot down. How many fighters a launch
-//!   holds is not decoded;
+//!   missile and then fires as a ship does, and can be shot down from the
+//!   start. How many fighters a launch holds is not decoded;
 //! * all mounts ready at the same instant fire, in ship and mount order,
 //!   even those on ships destroyed in that instant, so neither side gets
 //!   a first shot and the result depends only on the ships and seed;
@@ -34,7 +34,8 @@ use moo3_core::{EmpireId, Fixed, GameRng, StarId};
 use moo3_data::ships;
 
 use crate::combat::{
-    damage_rate, fire, next_fire, Bay, Defenses, Rack, Shot, Weapon, WeaponRow, BAY_RELAUNCH,
+    damage_rate, fire, flight_time, next_fire, Bay, Defenses, Rack, Shot, Weapon, WeaponRow,
+    BAY_RELAUNCH, FIGHTER_SPEED, MISSILE_SPEED, PLANET_STRIKE_RANGE, STRIKE_RANGE,
 };
 use crate::fleet::CombatProfile;
 
@@ -72,6 +73,8 @@ pub struct CombatShip {
     pub defenses: Defenses,
     /// A fighter launched in this battle, not one of the fleet's ships.
     pub fighter: bool,
+    /// When a fighter was launched.
+    pub launched_at: i64,
     /// A planet ([`crate::planet_combat`]).
     pub planet: bool,
     /// The task force it fights in, numbered within the battle. `None`
@@ -116,35 +119,29 @@ impl CombatShip {
                 .collect(),
             defenses: p.defenses,
             fighter: false,
+            launched_at: 0,
             planet: false,
             group: None,
             retreated: false,
         }
     }
 
-    /// A fighter from a bay: its hull and its one weapon.
-    fn launched(side: u8, group: Option<u32>, bay: &Bay) -> Self {
+    /// A fighter leaving its bay at `t`, its one weapon ready `flight`
+    /// later.
+    fn launched(side: u8, group: Option<u32>, bay: &Bay, t: i64, flight: i64) -> Self {
         Self {
             side,
             group,
             retreated: false,
             mounts: vec![Mount {
                 weapon: bay.weapon,
-                ready_at: 0,
+                ready_at: t + flight,
             }],
             racks: Vec::new(),
             bays: Vec::new(),
-            defenses: Defenses {
-                shield: None,
-                armor: crate::combat::Armor {
-                    points: Fixed::ZERO,
-                    max: Fixed::ZERO,
-                    threshold: Fixed::ZERO,
-                },
-                hull: bay.hull,
-                destroyed: false,
-            },
+            defenses: bay.fighter,
             fighter: true,
+            launched_at: t,
             planet: false,
         }
     }
@@ -167,8 +164,37 @@ impl CombatShip {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 struct Missile {
     side: u8,
+    /// The task force that launched it, or the ship or planet when it is
+    /// in none. What one launches at an instant flies together.
+    from: (Option<u32>, usize),
+    launched_at: i64,
     arrive_at: i64,
+    /// The distance it goes off at.
+    reach: Fixed,
+    /// One of the enemies it was sent at.
+    aim: usize,
+    /// Its warhead, which hits once.
     warhead: Weapon,
+    defenses: Defenses,
+}
+
+/// How near a missile or fighter must be for a ship to turn its guns on
+/// it (`0x54b230` compares the square with 72,250,001).
+const DEFENSE_RANGE: i64 = 8500;
+
+/// How far something launched at `launched_at` still is, closing in from
+/// `distance` until it is at `reach`.
+fn closing(distance: Fixed, speed: Fixed, launched_at: i64, reach: Fixed, t: i64) -> Fixed {
+    let flown = (speed * Fixed::from_int((t - launched_at).clamp(0, 100_000))).div_int(100);
+    (distance - flown).max(reach.min(distance))
+}
+
+/// What a gun is aimed at.
+enum Target {
+    /// By its place in the ships.
+    Ship(usize),
+    /// By its place among the missiles in flight.
+    Missile(usize),
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -440,12 +466,10 @@ pub fn resolve_with_retreats(
     ai: &mut GameRng,
     rng: &mut GameRng,
 ) -> BattleReport {
-    let shot = Shot::at(cfg.distance);
     let mut watch = Watch::new(&ships, rules);
     let mut ended_at = 0;
     let mut volleys = 0;
     let mut flying: Vec<Missile> = Vec::new();
-    let mut fighters: Vec<(i64, CombatShip)> = Vec::new();
     while sides_left(&ships).len() > 1 {
         // The next instant something happens: a mount or rack on a living
         // ship comes ready, or a missile arrives.
@@ -459,7 +483,6 @@ pub fn resolve_with_retreats(
                     .chain(s.bays.iter().map(|b| b.ready_at))
             })
             .chain(flying.iter().map(|m| m.arrive_at))
-            .chain(fighters.iter().map(|f| f.0))
             .min()
         else {
             break;
@@ -486,7 +509,6 @@ pub fn resolve_with_retreats(
                     s.retreated = true;
                 }
             }
-            fighters.retain(|f| f.1.side != side || f.1.group.is_none());
         }
         if sides_left(&ships).len() < 2 {
             ended_at = t;
@@ -509,8 +531,7 @@ pub fn resolve_with_retreats(
                 let weapon = ships[i].mounts[m].weapon;
                 // A weapon with no delay would fire forever at one instant.
                 ships[i].mounts[m].ready_at = next_fire(t, &weapon).max(t + 1);
-                let side = ships[i].side;
-                volleys += strike(&mut ships, side, &weapon, &shot, t, rng);
+                volleys += shoot(&mut ships, &mut flying, i, &weapon, cfg.distance, t, rng);
             }
             for r in 0..ships[i].racks.len() {
                 let rm = ships[i].racks[r];
@@ -519,11 +540,7 @@ pub fn resolve_with_retreats(
                 }
                 ships[i].racks[r].ammo -= 1;
                 ships[i].racks[r].ready_at = next_fire(t, &rm.rack.warhead).max(t + 1);
-                flying.push(Missile {
-                    side: ships[i].side,
-                    arrive_at: t + rm.rack.flight_time(cfg.distance),
-                    warhead: rm.rack.warhead,
-                });
+                launch(&ships, &mut flying, i, &rm.rack, cfg.distance, t, rng);
             }
         }
         for &i in &living {
@@ -533,26 +550,18 @@ pub fn resolve_with_retreats(
                     continue;
                 }
                 ships[i].bays[b].ready_at = t + BAY_RELAUNCH;
-                let arrive = t + bm.bay.flight_time(cfg.distance);
-                let craft = CombatShip::launched(ships[i].side, ships[i].group, &bm.bay);
-                fighters.push((arrive, craft));
+                let way = (cfg.distance - Fixed::from_int(STRIKE_RANGE)).max(Fixed::ZERO);
+                let flight = flight_time(way, FIGHTER_SPEED);
+                let (side, group) = (ships[i].side, ships[i].group);
+                ships.push(CombatShip::launched(side, group, &bm.bay, t, flight));
             }
         }
-        // Fighters that arrive join the battle and fire at once.
-        let (joining, still): (Vec<_>, Vec<_>) = fighters.into_iter().partition(|f| f.0 == t);
-        fighters = still;
-        for (_, mut f) in joining {
-            let side = f.side;
-            let weapon = f.mounts[0].weapon;
-            f.mounts[0].ready_at = next_fire(t, &weapon).max(t + 1);
-            ships.push(f);
-            volleys += strike(&mut ships, side, &weapon, &shot, t, rng);
-        }
+        flying.retain(|m| !m.defenses.destroyed);
         let (now, later): (Vec<Missile>, Vec<Missile>) =
             flying.into_iter().partition(|m| m.arrive_at == t);
         flying = later;
         for m in now {
-            volleys += strike(&mut ships, m.side, &m.warhead, &shot, t, rng);
+            volleys += explode(&mut ships, &m, cfg.distance, t, rng);
         }
         ended_at = t;
     }
@@ -565,41 +574,241 @@ pub fn resolve_with_retreats(
     }
 }
 
-/// One firing at a random living enemy of `side`; 0 if there is none.
-fn strike(
-    ships: &mut [CombatShip],
+/// One of `list` by chance.
+fn pick(list: &[usize], rng: &mut GameRng) -> Option<usize> {
+    let n = i64::try_from(list.len()).ok().filter(|&n| n > 0)?;
+    list.get(rng.range_i64(0, n) as usize).copied()
+}
+
+/// The enemies a missile or a fighter goes for: ships and planets, and
+/// fighters only when there is nothing else (`0x550ad0`, `0x551a00`).
+fn prey(ships: &[CombatShip], side: u8) -> Vec<usize> {
+    let all = enemies(ships, side);
+    let mut big = all.clone();
+    big.retain(|&i| !ships[i].fighter);
+    if big.is_empty() {
+        all
+    } else {
+        big
+    }
+}
+
+/// What a ship or planet aims at (`0x54b230`): the enemy missiles in
+/// flight that were launched first, then the fighters that were, when
+/// they are within [`DEFENSE_RANGE`]; otherwise any enemy ship or planet.
+/// Within what it picks, each is as likely.
+fn aim(
+    ships: &[CombatShip],
+    flying: &[Missile],
     side: u8,
+    distance: Fixed,
+    t: i64,
+    rng: &mut GameRng,
+) -> Option<Target> {
+    let near = Fixed::from_int(DEFENSE_RANGE);
+    let seen = |m: &Missile| {
+        m.side != side
+            && !m.defenses.destroyed
+            && m.launched_at < t
+            && closing(distance, MISSILE_SPEED, m.launched_at, m.reach, t) <= near
+    };
+    if let Some(first) = flying.iter().find(|m| seen(m)) {
+        let key = (first.side, first.from, first.launched_at);
+        let group: Vec<usize> = (0..flying.len())
+            .filter(|&i| {
+                let m = &flying[i];
+                (m.side, m.from, m.launched_at) == key && !m.defenses.destroyed
+            })
+            .collect();
+        return pick(&group, rng).map(Target::Missile);
+    }
+    let reach = Fixed::from_int(STRIKE_RANGE);
+    let fighters: Vec<usize> = enemies(ships, side)
+        .into_iter()
+        .filter(|&i| {
+            let s = &ships[i];
+            s.fighter
+                && s.launched_at < t
+                && closing(distance, FIGHTER_SPEED, s.launched_at, reach, t) <= near
+        })
+        .collect();
+    if let Some(&first) = fighters.first() {
+        let key = (ships[first].group, ships[first].launched_at);
+        let group: Vec<usize> = fighters
+            .into_iter()
+            .filter(|&i| (ships[i].group, ships[i].launched_at) == key)
+            .collect();
+        return pick(&group, rng).map(Target::Ship);
+    }
+    pick(&prey(ships, side), rng).map(Target::Ship)
+}
+
+/// One firing of a mount of ship `i`; 0 if there is nothing to fire at.
+fn shoot(
+    ships: &mut [CombatShip],
+    flying: &mut [Missile],
+    i: usize,
     weapon: &Weapon,
-    shot: &Shot,
+    distance: Fixed,
     t: i64,
     rng: &mut GameRng,
 ) -> u32 {
-    let targets = enemies(ships, side);
-    if targets.is_empty() {
-        return 0;
-    }
-    let target = targets[rng.range_i64(0, targets.len() as i64) as usize];
-    let volley = fire(weapon, shot, rng);
+    let side = ships[i].side;
+    let reach = Fixed::from_int(STRIKE_RANGE);
+    let target = if ships[i].fighter {
+        pick(&prey(ships, side), rng).map(Target::Ship)
+    } else {
+        aim(ships, flying, side, distance, t, rng)
+    };
+    let (at, target) = match target {
+        None => return 0,
+        Some(Target::Missile(k)) => {
+            let m = &mut flying[k];
+            (
+                closing(distance, MISSILE_SPEED, m.launched_at, m.reach, t),
+                &mut m.defenses,
+            )
+        }
+        Some(Target::Ship(k)) => {
+            let at = if ships[i].fighter {
+                reach.min(distance)
+            } else if ships[k].fighter {
+                closing(distance, FIGHTER_SPEED, ships[k].launched_at, reach, t)
+            } else {
+                distance
+            };
+            (at, &mut ships[k].defenses)
+        }
+    };
+    let volley = fire(weapon, &Shot::at(at), rng);
     for _ in 0..volley.hits {
-        ships[target]
-            .defenses
-            .take(weapon.hit(volley.damage, t), rng);
+        target.take(weapon.hit(volley.damage, t), rng);
+    }
+    1
+}
+
+/// A rack of ship `i` launches: as many missiles as its warhead has
+/// shots, all sent at one enemy's task force.
+fn launch(
+    ships: &[CombatShip],
+    flying: &mut Vec<Missile>,
+    i: usize,
+    rack: &Rack,
+    distance: Fixed,
+    t: i64,
+    rng: &mut GameRng,
+) {
+    let Some(aim) = pick(&prey(ships, ships[i].side), rng) else {
+        return;
+    };
+    let reach = Fixed::from_int(if ships[aim].planet {
+        PLANET_STRIKE_RANGE
+    } else {
+        STRIKE_RANGE
+    });
+    let way = (distance - reach).max(Fixed::ZERO);
+    let missile = Missile {
+        side: ships[i].side,
+        from: match ships[i].group {
+            Some(g) => (Some(g), 0),
+            None => (None, i),
+        },
+        launched_at: t,
+        arrive_at: t + flight_time(way, MISSILE_SPEED),
+        reach,
+        aim,
+        warhead: Weapon {
+            shots: 1,
+            ..rack.warhead
+        },
+        defenses: rack.missile,
+    };
+    flying.extend((0..rack.warhead.shots).map(|_| missile));
+}
+
+/// A missile that got through goes off at a random ship of the task force
+/// it was sent at, or at another enemy when none of that is left.
+fn explode(
+    ships: &mut [CombatShip],
+    m: &Missile,
+    distance: Fixed,
+    t: i64,
+    rng: &mut GameRng,
+) -> u32 {
+    let mut targets = prey(ships, m.side);
+    let sent_at = &ships[m.aim];
+    let own: Vec<usize> = targets
+        .iter()
+        .copied()
+        .filter(|&i| {
+            i == m.aim
+                || (sent_at.group.is_some()
+                    && ships[i].group == sent_at.group
+                    && ships[i].fighter == sent_at.fighter)
+        })
+        .collect();
+    if !own.is_empty() {
+        targets = own;
+    }
+    let Some(k) = pick(&targets, rng) else {
+        return 0;
+    };
+    let volley = fire(&m.warhead, &Shot::at(m.reach.min(distance)), rng);
+    for _ in 0..volley.hits {
+        ships[k].defenses.take(m.warhead.hit(volley.damage, t), rng);
     }
     1
 }
 
 /// Two empires that fight at a star this turn.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
 pub struct Conflict {
     pub star: StarId,
     /// The lower empire id first.
     pub empires: (EmpireId, EmpireId),
+    /// The empires that join each of the two, in id order.
+    pub allies: [Vec<EmpireId>; 2],
+}
+
+/// Who at a star joins each side of a battle between `a` and `b`
+/// (`0x4d0a50`). An ally of `a` (a defensive or full alliance, `0x5be220`)
+/// that is hostile to `b` joins `a`, and one that is not looks on. Of the
+/// rest, allies of `b` are asked the same. Then those who would meet
+/// someone awkward stay out: two on one side who are hostile to each
+/// other, or two on opposite sides who are not.
+fn joiners(
+    diplomacy: &crate::diplomacy::Diplomacy,
+    present: &[EmpireId],
+    (a, b): (EmpireId, EmpireId),
+) -> [Vec<EmpireId>; 2] {
+    let mut sides = [Vec::new(), Vec::new()];
+    for &c in present.iter().filter(|&&c| c != a && c != b) {
+        let (side, foe) = if diplomacy.allied(a, c) {
+            (0, b)
+        } else if diplomacy.allied(b, c) {
+            (1, a)
+        } else {
+            continue;
+        };
+        if diplomacy.hostile(foe, c) {
+            sides[side].push(c);
+        }
+    }
+    let fits = |side: usize, c: EmpireId| {
+        sides[side]
+            .iter()
+            .all(|&o| o == c || !diplomacy.hostile(c, o))
+            && sides[1 - side].iter().all(|&o| diplomacy.hostile(c, o))
+    };
+    [0, 1].map(|i| sides[i].iter().copied().filter(|&c| fits(i, c)).collect())
 }
 
 /// `0x4d0a50` (find battles): at each star, the empires with ships there
-/// (not passing through on a lane) and the empires whose colonies are
-/// there, in id order, and one conflict for each hostile pair, the lower
-/// id first. Stars in id order.
+/// (not passing through on a lane, nor waiting in reserve: [`in_reserve`])
+/// and the empires whose colonies are there, in id order, and one conflict
+/// for each hostile pair, the lower id first, with the allies that join it
+/// ([`joiners`]). Allies at a star with an enemy so fight in each other's
+/// battles as well as their own. Stars in id order.
 ///
 /// Which planets the original counts is decided by two planet methods
 /// (`+0x12c` and a check of the planet's items) that are not traced yet;
@@ -608,7 +817,10 @@ pub fn find_battles(state: &crate::GameState) -> Vec<Conflict> {
     use std::collections::{BTreeMap, BTreeSet};
     let mut present: BTreeMap<StarId, BTreeSet<EmpireId>> = BTreeMap::new();
     let fleets = &state.fleets;
-    for ship in fleets.ships.iter().filter(|s| !s.gone) {
+    for ship in fleets.ships.iter() {
+        if ship.gone || in_reserve(state, ship) {
+            continue;
+        }
         let moving = ship
             .task_force
             .and_then(|t| fleets.task_forces.get(t.0 as usize))
@@ -632,6 +844,7 @@ pub fn find_battles(state: &crate::GameState) -> Vec<Conflict> {
                     out.push(Conflict {
                         star,
                         empires: (a, b),
+                        allies: joiners(&state.diplomacy, &empires, (a, b)),
                     });
                 }
             }
@@ -657,15 +870,75 @@ pub fn time_limit(timer: Option<u32>) -> i64 {
     }
 }
 
-/// The ships one empire has at a star and not on a lane, in id order.
-fn ships_at(state: &crate::GameState, star: StarId, owner: EmpireId) -> Vec<usize> {
+/// The most task forces a side brings to a battle (`0x9055d0`). Its system
+/// ships count as one.
+pub const MOST_TASK_FORCES: usize = 10;
+/// The most of an empire's system ships that fight (`0x46bd90`).
+pub const MOST_SYSTEM_SHIPS: usize = 18;
+
+/// Whether a ship waits for a task force. The original keeps such ships on
+/// the empire's own list (`+0x29c`), at no star, so they neither fight nor
+/// are fought. The Guardian's ships stand with the system's.
+fn in_reserve(state: &crate::GameState, ship: &crate::fleet::Ship) -> bool {
+    ship.task_force.is_none()
+        && ship.owner != crate::guardian::GUARDIAN
+        && state
+            .design(ship.owner, ship.design)
+            .is_some_and(|d| d.kind == crate::fleet::HullKind::Star)
+}
+
+/// The ships a side (its empires, `owners`) fights with at a star, in id
+/// order: those of its task forces not on a lane, and its system ships and
+/// orbitals. Each empire's system ships are one more task force, "System
+/// Defense Ships", with at most [`MOST_SYSTEM_SHIPS`] of them. Those count
+/// first, then the task forces in id order, up to [`MOST_TASK_FORCES`] for
+/// the side (`0x4d0a50`); the rest sit the battle out.
+fn ships_at(state: &crate::GameState, star: StarId, owners: &[EmpireId]) -> Vec<usize> {
+    let here = all_ships_at(state, star, owners);
+    let fleets = &state.fleets;
+    let is_system = |i: usize| {
+        let s = &fleets.ships[i];
+        s.task_force.is_none()
+            && state
+                .design(s.owner, s.design)
+                .is_some_and(|d| d.kind == crate::fleet::HullKind::System)
+    };
+    // How many system ships each empire has placed so far.
+    let mut placed: std::collections::BTreeMap<EmpireId, usize> = here
+        .iter()
+        .filter(|&&i| is_system(i))
+        .map(|&i| (fleets.ships[i].owner, 0))
+        .collect();
+    let forces: std::collections::BTreeSet<u32> = here
+        .iter()
+        .filter_map(|&i| fleets.ships[i].task_force.map(|t| t.0))
+        .collect();
+    let room = MOST_TASK_FORCES.saturating_sub(placed.len());
+    let fights: Vec<u32> = forces.into_iter().take(room).collect();
+    here.into_iter()
+        .filter(|&i| match fleets.ships[i].task_force {
+            Some(t) => fights.contains(&t.0),
+            None if is_system(i) => {
+                let n = placed.entry(fleets.ships[i].owner).or_default();
+                *n += 1;
+                *n <= MOST_SYSTEM_SHIPS
+            }
+            None => true,
+        })
+        .collect()
+}
+
+/// The ships some empires have at a star, not on a lane nor in reserve, in
+/// id order.
+fn all_ships_at(state: &crate::GameState, star: StarId, owners: &[EmpireId]) -> Vec<usize> {
     let fleets = &state.fleets;
     (0..fleets.ships.len())
         .filter(|&i| {
             let s = &fleets.ships[i];
             !s.gone
-                && s.owner == owner
+                && owners.contains(&s.owner)
                 && s.star == star
+                && !in_reserve(state, s)
                 && !s
                     .task_force
                     .and_then(|t| fleets.task_forces.get(t.0 as usize))
@@ -723,8 +996,22 @@ pub fn fight_battles(state: &mut crate::GameState, conflicts: &[Conflict]) -> Ve
         std::collections::BTreeMap::new();
     for (n, c) in conflicts.iter().enumerate() {
         let (a, b) = c.empires;
-        let sides = [ships_at(state, c.star, a), ships_at(state, c.star, b)];
-        let planets = [planets_at(state, c.star, a), planets_at(state, c.star, b)];
+        let [with_a, with_b] = &c.allies;
+        let owners: [Vec<EmpireId>; 2] = [
+            std::iter::once(a).chain(with_a.iter().copied()).collect(),
+            std::iter::once(b).chain(with_b.iter().copied()).collect(),
+        ];
+        let sides = [0, 1].map(|i| ships_at(state, c.star, &owners[i]));
+        let planets: [Vec<(EmpireId, usize)>; 2] = [0, 1].map(|i| {
+            owners[i]
+                .iter()
+                .flat_map(|&o| {
+                    planets_at(state, c.star, o)
+                        .into_iter()
+                        .map(move |p| (o, p))
+                })
+                .collect()
+        });
         if sides.iter().all(Vec::is_empty)
             || (0..2).any(|i| sides[i].is_empty() && planets[i].is_empty())
         {
@@ -744,10 +1031,10 @@ pub fn fight_battles(state: &mut crate::GameState, conflicts: &[Conflict]) -> Ve
                 ships.push(combatant);
             }
         }
-        for (side, (list, owner)) in planets.iter().zip([a, b]).enumerate() {
-            if list.is_empty() {
-                continue;
-            }
+        // The planets that fight, as they stand in `ships` after `ids`.
+        let mut fighting: Vec<(usize, EmpireId, usize)> = Vec::new();
+        for (side, owner, p) in (0..2).flat_map(|i| planets[i].iter().map(move |&(o, p)| (i, o, p)))
+        {
             arsenals
                 .entry(owner)
                 .or_insert_with(|| arsenal(state, owner));
@@ -762,14 +1049,13 @@ pub fn fight_battles(state: &mut crate::GameState, conflicts: &[Conflict]) -> Ve
             ) else {
                 continue;
             };
-            for &p in list {
-                ships.push(crate::planet_combat::combatant(
-                    side as u8,
-                    x,
-                    &races.research,
-                    &system.planets[p].buildings,
-                ));
-            }
+            ships.push(crate::planet_combat::combatant(
+                side as u8,
+                x,
+                &races.research,
+                &system.planets[p].buildings,
+            ));
+            fighting.push((side, owner, p));
         }
         if !ships.iter().any(CombatShip::armed) {
             continue;
@@ -778,17 +1064,28 @@ pub fn fight_battles(state: &mut crate::GameState, conflicts: &[Conflict]) -> Ve
         // The retreat rolls have a generator of their own, as in the
         // original.
         let mut ai = state.rng(crate::state::streams::COMBAT, (1 << 32) | n as u64);
-        let rule = |me: EmpireId, other: EmpireId| {
-            let at_capital = state
-                .empire(me)
-                .is_some_and(|e| e.capital.is_some() && e.home == Some(c.star));
-            let side = state.diplomacy.relation(me, other).and_then(|r| r.side(me));
-            (!at_capital).then(|| RetreatRule {
-                casus_belli: side.map_or(0, |s| s.casus_belli),
-                border_policy: side.map_or(crate::diplomacy::NO_POLICY, |s| s.border_policy),
+        // A side with a capital here stays. Otherwise its first empire's
+        // views of all its enemies decide (bug 32).
+        let rule = |us: &[EmpireId], them: &[EmpireId]| {
+            let at_capital = us.iter().any(|&e| {
+                state
+                    .empire(e)
+                    .is_some_and(|e| e.capital.is_some() && e.home == Some(c.star))
+            });
+            let me = us.iter().copied().min()?;
+            let views = them
+                .iter()
+                .map(|&o| state.diplomacy.relation(me, o).and_then(|r| r.side(me)));
+            let casus_belli = views.clone().map(|s| s.map_or(0, |s| s.casus_belli)).min();
+            let border_policy = views
+                .map(|s| s.map_or(crate::diplomacy::NO_POLICY, |s| s.border_policy))
+                .max();
+            (!at_capital).then_some(RetreatRule {
+                casus_belli: casus_belli.unwrap_or(0),
+                border_policy: border_policy.unwrap_or(crate::diplomacy::NO_POLICY),
             })
         };
-        let rules = [rule(a, b), rule(b, a)];
+        let rules = [rule(&owners[0], &owners[1]), rule(&owners[1], &owners[0])];
         let cfg = BattleConfig {
             distance: Fixed::from_int(ENGAGEMENT_DISTANCE),
             time_limit: time_limit(state.fleets.combat_timer),
@@ -803,22 +1100,36 @@ pub fn fight_battles(state: &mut crate::GameState, conflicts: &[Conflict]) -> Ve
             lost: [0; 2],
             retreated: [0; 2],
             winner: None,
+            allies: [0, 1].map(|i| {
+                let ally = |&empire: &EmpireId| Ally {
+                    empire,
+                    ships: 0,
+                    planets: planets[i].iter().filter(|p| p.0 == empire).count() as u32,
+                    lost: 0,
+                };
+                c.allies[i].iter().map(ally).collect()
+            }),
         };
+        let sided: Vec<usize> = ships.iter().map(|s| usize::from(s.side)).collect();
         for (ship, hull) in ships.iter().zip(&hulls) {
             let side = usize::from(ship.side);
             record.hull[side] += hull.round();
         }
-        for &i in &ids {
-            record.ships[usize::from(state.fleets.ships[i].owner != a)] += 1;
+        for (&i, &side) in ids.iter().zip(&sided) {
+            record.ships[side] += 1;
+            if let Some(ally) = record.ally_mut(side, state.fleets.ships[i].owner) {
+                ally.ships += 1;
+            }
         }
         let report = resolve_with_retreats(ships, cfg, rules, &mut ai, &mut rng);
         record.winner = report.winner.map(|w| record.empires[usize::from(w)]);
         // Fighters were added after the fleet's ships.
         let mut hit = Vec::new();
         let mut away = Vec::new();
-        let mut lost = [Fixed::ZERO; 2];
+        let mut lost: std::collections::BTreeMap<(usize, EmpireId), Fixed> = Default::default();
         for ((ship, &i), hull) in report.ships.iter().zip(&ids).zip(&hulls) {
-            let side = usize::from(state.fleets.ships[i].owner != a);
+            let side = usize::from(ship.side);
+            let owner = state.fleets.ships[i].owner;
             if ship.alive() {
                 if ship.retreated {
                     record.retreated[side] += 1;
@@ -826,8 +1137,11 @@ pub fn fight_battles(state: &mut crate::GameState, conflicts: &[Conflict]) -> Ve
                 }
                 continue;
             }
-            lost[side] += *hull;
+            *lost.entry((side, owner)).or_insert(Fixed::ZERO) += *hull;
             record.lost[side] += 1;
+            if let Some(ally) = record.ally_mut(side, owner) {
+                ally.lost += 1;
+            }
             let id = state.fleets.ships[i].id;
             state.fleets.ships[i].gone = true;
             if let Some(t) = state.fleets.ships[i].task_force.take() {
@@ -849,12 +1163,34 @@ pub fn fight_battles(state: &mut crate::GameState, conflicts: &[Conflict]) -> Ve
                 state.fleets.cap_troops(t, &e.designs);
             }
         }
-        // War losses (`0x468970`): each side's lost hull points / 100,
-        // rounded, at least 1, against the other.
-        for (side, (victim, by)) in [(a, b), (b, a)].into_iter().enumerate() {
-            if lost[side] > Fixed::ZERO {
-                let n = lost[side].div_int(100).round().max(1) as i32;
-                state.diplomacy.record_loss(victim, by, |l| l.troops += n);
+        // War losses (`0x468970`): each empire's lost hull points / 100,
+        // rounded, at least 1, against every empire of the other side.
+        for ((side, victim), hull) in lost {
+            if hull > Fixed::ZERO {
+                let n = hull.div_int(100).round().max(1) as i32;
+                for &by in &owners[1 - side] {
+                    state.diplomacy.record_loss(victim, by, |l| l.troops += n);
+                }
+            }
+        }
+        // So do the bases a beaten planet loses, one by one.
+        for (ship, &(side, victim, p)) in report.ships.iter().skip(ids.len()).zip(&fighting) {
+            if ship.alive() {
+                continue;
+            }
+            let planet = state
+                .galaxy
+                .systems
+                .get_mut(c.star.0 as usize)
+                .and_then(|s| s.as_mut())
+                .and_then(|s| s.planets.get_mut(p));
+            let n = planet.map_or(0, |p| crate::planet_combat::lose_bases(&mut p.buildings));
+            if n > 0 {
+                for &by in &owners[1 - side] {
+                    state
+                        .diplomacy
+                        .record_loss(victim, by, |l| l.hulls = l.hulls.saturating_add(n as i32));
+                }
             }
         }
         away.sort_unstable();
@@ -925,8 +1261,52 @@ pub struct BattleRecord {
     pub hull: [i64; 2],
     pub lost: [u32; 2],
     pub retreated: [u32; 2],
-    /// The only side with ships left, if exactly one has.
+    /// The main empire of the only side with ships left, if exactly one
+    /// has.
     pub winner: Option<EmpireId>,
+    /// The empires that joined each side. The counts above are the whole
+    /// side's, theirs included.
+    pub allies: [Vec<Ally>; 2],
+}
+
+/// An empire that joined an ally's battle, and what it brought and lost.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Ally {
+    pub empire: EmpireId,
+    pub ships: u32,
+    pub planets: u32,
+    pub lost: u32,
+}
+
+impl BattleRecord {
+    fn ally_mut(&mut self, side: usize, empire: EmpireId) -> Option<&mut Ally> {
+        self.allies[side].iter_mut().find(|a| a.empire == empire)
+    }
+
+    /// The side an empire fought on.
+    pub fn side_of(&self, empire: EmpireId) -> Option<usize> {
+        (0..2).find(|&i| {
+            self.empires[i] == empire || self.allies[i].iter().any(|a| a.empire == empire)
+        })
+    }
+
+    /// What each empire of a side brought and lost, the main one first.
+    pub fn shares(&self, side: usize) -> Vec<Ally> {
+        let mut own = Ally {
+            empire: self.empires[side],
+            ships: self.ships[side],
+            planets: self.planets[side],
+            lost: self.lost[side],
+        };
+        for a in &self.allies[side] {
+            own.ships -= a.ships;
+            own.planets -= a.planets;
+            own.lost -= a.lost;
+        }
+        std::iter::once(own)
+            .chain(self.allies[side].iter().cloned())
+            .collect()
+    }
 }
 
 #[cfg(test)]
@@ -973,6 +1353,7 @@ mod tests {
             racks: Vec::new(),
             bays: Vec::new(),
             fighter: false,
+            launched_at: 0,
             planet: false,
             group: None,
             retreated: false,
@@ -1260,6 +1641,7 @@ mod tests {
                 task_force: task_force.map(TaskForceId),
                 gone: false,
                 regroup: 0,
+                settle: None,
             });
         };
         add(2, 5, None);
@@ -1297,11 +1679,288 @@ mod tests {
         let c = |star: u32, a: u32, b: u32| Conflict {
             star: StarId(star),
             empires: (EmpireId(a), EmpireId(b)),
+            allies: Default::default(),
         };
         assert_eq!(find_battles(&s), vec![c(5, 0, 1), c(5, 0, 2), c(5, 1, 2)]);
         // Landing at 6 brings it into a fight there.
         s.fleets.task_forces[0].travel = None;
         assert_eq!(find_battles(&s).last(), Some(&c(6, 1, 3)));
+    }
+
+    /// Empires 1 and 2 are at war; who of 3 to 5 joins depends on their
+    /// treaties.
+    #[test]
+    fn allies_join_unless_it_is_awkward() {
+        use crate::diplomacy::{
+            Diplomacy, Message, Relation, Stance, DEFENSIVE_ALLIANCE, FULL_ALLIANCE,
+            NON_AGGRESSION_PACT,
+        };
+        let e = EmpireId;
+        let with = |treaties: &[(u32, u32, u8)]| Diplomacy {
+            relations: treaties
+                .iter()
+                .map(|&(a, b, kind)| Relation {
+                    empires: (e(a), e(b)),
+                    stance: Stance::Treaty,
+                    contact: 1,
+                    relation: 0,
+                    base: 0,
+                    change: 0,
+                    war_turns: 0,
+                    peace_turns: 0,
+                    sides: Default::default(),
+                    war_declaration: None,
+                    peace: None,
+                    treaty: Some(Message::new(kind, e(a), e(b), 3, false)),
+                    pronouncements: Vec::new(),
+                    trade: Vec::new(),
+                    trade_mult: Fixed::ONE,
+                })
+                .collect(),
+            ..Default::default()
+        };
+        let here = [e(1), e(2), e(3), e(4)];
+        let join = |treaties: &[(u32, u32, u8)]| joiners(&with(treaties), &here, (e(1), e(2)));
+        let (full, half, pact) = (FULL_ALLIANCE, DEFENSIVE_ALLIANCE, NON_AGGRESSION_PACT);
+        // Either alliance will do, a lesser treaty will not.
+        assert_eq!(
+            join(&[(1, 3, full), (2, 4, half)]),
+            [vec![e(3)], vec![e(4)]]
+        );
+        assert_eq!(join(&[(1, 3, pact)]), [vec![], vec![]]);
+        // An ally at peace with the enemy looks on.
+        assert_eq!(join(&[(1, 3, full), (2, 3, pact)]), [vec![], vec![]]);
+        // Two allies of one side hostile to each other both stay out.
+        assert_eq!(join(&[(1, 3, full), (1, 4, full)]), [vec![], vec![]]);
+        assert_eq!(
+            join(&[(1, 3, full), (1, 4, full), (3, 4, pact)]),
+            [vec![e(3), e(4)], vec![]]
+        );
+        // So do two on opposite sides who are not hostile.
+        assert_eq!(
+            join(&[(1, 3, full), (2, 4, full), (3, 4, pact)]),
+            [vec![], vec![]]
+        );
+    }
+
+    /// Empire 3 joins empire 1 against empire 2: both lose a ship to it,
+    /// and each counts its own losses.
+    #[test]
+    fn an_ally_fights_and_loses_ships_of_its_own() {
+        use crate::diplomacy::{Message, Relation, Stance, FULL_ALLIANCE};
+        use crate::fleet::{CombatProfile, Design, HullKind, Ship};
+        let e = EmpireId;
+        // Reaches across the distance battles are fought at.
+        let long_gun = Weapon {
+            accuracy_start: f(10_000),
+            accuracy_end: f(20_000),
+            damage_start: f(10_000),
+            damage_end: f(20_000),
+            ..gun()
+        };
+        let mut s = crate::GameState::new(1, &Default::default());
+        s.fleets = Default::default();
+        for (id, guns, hull) in [(0, 0, 1), (1, 0, 30), (2, 4, 1000), (3, 1, 130)] {
+            let ai = crate::empire::Controller::Ai;
+            let mut empire = crate::empire::Empire::new(e(id), String::new(), ai, 0, None);
+            empire.designs = vec![Design {
+                name: String::new(),
+                kind: HullKind::System,
+                mission: 0,
+                warp_speed: Fixed::ZERO,
+                colony_pods: 0,
+                outpost_pods: 0,
+                troop_capacity: 0,
+                hull_size: 0,
+                bombard: Fixed::ZERO,
+                cost: Fixed::ZERO,
+                deleted: false,
+                obsolete: false,
+                combat: CombatProfile {
+                    mounts: vec![long_gun; guns],
+                    defenses: ship(0, 0, hull).defenses,
+                    ..Default::default()
+                },
+            }];
+            s.empires.push(empire);
+            if id > 0 {
+                s.fleets.ships.push(Ship {
+                    id: moo3_core::ShipId(id - 1),
+                    owner: e(id),
+                    design: 0,
+                    star: StarId(5),
+                    task_force: None,
+                    gone: false,
+                    regroup: 0,
+                    settle: None,
+                });
+            }
+        }
+        let relation = |a: u32, b: u32, stance, treaty| Relation {
+            empires: (e(a), e(b)),
+            stance,
+            contact: 1,
+            relation: 0,
+            base: 0,
+            change: 0,
+            war_turns: 0,
+            peace_turns: 0,
+            sides: Default::default(),
+            war_declaration: None,
+            peace: None,
+            treaty,
+            pronouncements: Vec::new(),
+            trade: Vec::new(),
+            trade_mult: Fixed::ONE,
+        };
+        let pact = Message::new(FULL_ALLIANCE, e(1), e(3), 3, false);
+        s.diplomacy.relations = vec![
+            relation(1, 2, Stance::War, None),
+            relation(1, 3, Stance::Treaty, Some(pact)),
+            relation(2, 3, Stance::War, None),
+        ];
+        let found = find_battles(&s);
+        let sides: Vec<_> = found.iter().map(|c| (c.empires, &c.allies)).collect();
+        assert_eq!(
+            sides,
+            [
+                ((e(1), e(2)), &[vec![e(3)], vec![]]),
+                ((e(2), e(3)), &[vec![], vec![e(1)]]),
+            ]
+        );
+        let records = fight_battles(&mut s, &found);
+        // The first battle leaves nobody for the second.
+        assert_eq!(records.len(), 1, "{records:?}");
+        let r = &records[0];
+        assert_eq!((r.ships, r.lost, r.winner), ([2, 1], [2, 0], Some(e(2))));
+        assert_eq!(r.hull, [160, 1000]);
+        let ally = Ally {
+            empire: e(3),
+            ships: 1,
+            planets: 0,
+            lost: 1,
+        };
+        assert_eq!(r.allies, [vec![ally], vec![]]);
+        assert_eq!((r.side_of(e(3)), r.side_of(e(0))), (Some(0), None));
+        // 30 hull points count as 1, and 130 as 1.
+        let troops = |victim: u32, by: u32| {
+            let r = s.diplomacy.relation(e(victim), e(by)).unwrap();
+            r.side(e(victim)).unwrap().losses.troops
+        };
+        assert_eq!((troops(1, 2), troops(3, 2), troops(2, 1)), (1, 1, 0));
+    }
+
+    #[test]
+    fn ten_task_forces_and_eighteen_system_ships_fight() {
+        use crate::fleet::{Design, HullKind, Rings, Ship, TaskForce};
+        use moo3_core::{ShipId, TaskForceId};
+        let mut s = crate::GameState::new(1, &Default::default());
+        let me = EmpireId(1);
+        let hull = |kind| Design {
+            name: String::new(),
+            kind,
+            mission: 0,
+            warp_speed: Fixed::ZERO,
+            colony_pods: 0,
+            outpost_pods: 0,
+            troop_capacity: 0,
+            hull_size: 0,
+            bombard: Fixed::ZERO,
+            cost: Fixed::ZERO,
+            deleted: false,
+            obsolete: false,
+            combat: Default::default(),
+        };
+        for id in [EmpireId(0), me] {
+            let ai = crate::empire::Controller::Ai;
+            let mut e = crate::empire::Empire::new(id, String::new(), ai, 0, None);
+            e.designs = vec![hull(HullKind::Star), hull(HullKind::System)];
+            s.empires.push(e);
+        }
+        s.fleets = Default::default();
+        let mut add = |design: u16, force: Option<u32>| {
+            let id = ShipId(s.fleets.ships.len() as u32);
+            s.fleets.ships.push(Ship {
+                id,
+                owner: me,
+                design,
+                star: StarId(5),
+                task_force: force.map(TaskForceId),
+                gone: false,
+                regroup: 0,
+                settle: None,
+            });
+        };
+        // Twelve task forces of one ship, and one ship in reserve.
+        for t in 0..12 {
+            add(0, Some(t));
+        }
+        add(0, None);
+        for t in 0..12 {
+            s.fleets.task_forces.push(TaskForce {
+                id: TaskForceId(t),
+                owner: me,
+                name: String::new(),
+                mission: 0,
+                size: 0,
+                stealth: 0,
+                star: StarId(5),
+                rings: Rings::default(),
+                travel: None,
+                route: Vec::new(),
+                colonize: None,
+                disbanded: false,
+                disbanding: false,
+                expedition: false,
+                duty: None,
+                last_star: None,
+                blocked: false,
+                troops: Vec::new(),
+            });
+        }
+        let star = StarId(5);
+        assert_eq!(ships_at(&s, star, &[me]), (0..10).collect::<Vec<_>>());
+        // Twenty system ships take one of the ten places, and two of them
+        // have no room.
+        for _ in 0..20 {
+            let id = ShipId(s.fleets.ships.len() as u32);
+            let ship = Ship {
+                id,
+                design: 1,
+                task_force: None,
+                ..s.fleets.ships[0].clone()
+            };
+            s.fleets.ships.push(ship);
+        }
+        let fight: Vec<usize> = (0..9).chain(13..31).collect();
+        assert_eq!(ships_at(&s, star, &[me]), fight);
+        // A ship in reserve alone starts no battle.
+        for ship in &mut s.fleets.ships {
+            ship.gone = ship.id.0 != 12;
+        }
+        assert!(!in_reserve(&s, &s.fleets.ships[0]));
+        assert!(in_reserve(&s, &s.fleets.ships[12]));
+        assert!(find_battles(&s).iter().all(|c| c.star != star));
+    }
+
+    /// A gun that reaches anywhere.
+    fn long_gun() -> Weapon {
+        Weapon {
+            accuracy_start: f(20_000),
+            accuracy_end: f(30_000),
+            damage_start: f(20_000),
+            damage_end: f(30_000),
+            ..gun()
+        }
+    }
+
+    /// So far off that a missile takes two seconds to come within reach
+    /// and a fighter three.
+    fn far() -> BattleConfig {
+        BattleConfig {
+            distance: f(STRIKE_RANGE + 6513),
+            ..cfg()
+        }
     }
 
     fn launcher(side: u8, ammo: u32, hull: i64) -> CombatShip {
@@ -1313,11 +1972,10 @@ mod tests {
                     near_damage: f(25),
                     far_damage: f(25),
                     fire_delay: f(10),
-                    ..gun()
+                    ..long_gun()
                 },
                 ammo,
-                speed: f(100),
-                hull: f(1),
+                missile: Defenses::of_craft(f(1), &[Fixed::ZERO; 5]),
             },
             ammo,
             ready_at: 0,
@@ -1327,15 +1985,15 @@ mod tests {
 
     #[test]
     fn missiles_fly_then_hit() {
-        // 500 away at 100 a second: launched at 0, they land at 500.
+        // Launched at 0, the first lands two seconds later.
         let r = resolve(
             vec![launcher(0, 2, 1000), ship(1, 0, 40)],
-            cfg(),
+            far(),
             &mut GameRng::new(1),
         );
         // The first does 25, the second (launched at 1000) finishes it.
         assert_eq!(r.winner, Some(0));
-        assert_eq!(r.ended_at, 1500);
+        assert_eq!(r.ended_at, 1200);
         assert_eq!(r.volleys, 2);
         assert_eq!(r.ships[0].racks[0].ammo, 0);
     }
@@ -1344,10 +2002,10 @@ mod tests {
     fn a_rack_runs_out() {
         let r = resolve(
             vec![launcher(0, 1, 1000), ship(1, 0, 40)],
-            cfg(),
+            far(),
             &mut GameRng::new(1),
         );
-        assert_eq!((r.winner, r.ended_at, r.volleys), (None, 500, 1));
+        assert_eq!((r.winner, r.ended_at, r.volleys), (None, 200, 1));
         assert_eq!(r.ships[1].defenses.hull, f(15));
     }
 
@@ -1356,17 +2014,16 @@ mod tests {
         let mut carrier = ship(0, 0, 1000);
         carrier.bays.push(BayMount {
             bay: Bay {
-                weapon: gun(),
-                hull: f(15),
-                speed: f(100),
+                weapon: long_gun(),
+                fighter: Defenses::of_craft(f(15), &[Fixed::ZERO; 5]),
             },
             ready_at: 0,
         });
-        // The fighter lands at 500 and fires each second for 10: 35 hull
-        // takes four shots, at 500, 600, 700 and 800.
-        let r = resolve(vec![carrier, ship(1, 0, 35)], cfg(), &mut GameRng::new(1));
+        // The fighter is there after three seconds and fires each second
+        // for 10: 35 hull takes four shots, at 300, 400, 500 and 600.
+        let r = resolve(vec![carrier, ship(1, 0, 35)], far(), &mut GameRng::new(1));
         assert_eq!(r.winner, Some(0));
-        assert_eq!(r.ended_at, 800);
+        assert_eq!(r.ended_at, 600);
         assert_eq!(r.ships.len(), 3);
         assert!(r.ships[2].fighter && r.ships[2].alive());
     }
@@ -1380,8 +2037,7 @@ mod tests {
                     max_accuracy: Fixed::ZERO,
                     ..gun()
                 },
-                hull: f(15),
-                speed: f(100),
+                fighter: Defenses::of_craft(f(15), &[Fixed::ZERO; 5]),
             },
             ready_at: 0,
         });
@@ -1393,9 +2049,67 @@ mod tests {
             },
             &mut GameRng::new(1),
         );
-        // The defender's gun picks between the carrier and the fighter.
+        // The defender's first shot finds only the carrier. The next two,
+        // a second apart, go at the fighter before the carrier, and then
+        // it is the carrier's turn again.
         let lost = r.ships.iter().filter(|s| s.fighter && !s.alive()).count();
-        assert!(lost >= 1, "{:?}", r.ships);
+        assert_eq!(lost, 1, "{:?}", r.ships);
+        assert_eq!(r.ships[0].defenses.hull, f(1000 - 9 * 10));
+    }
+
+    /// A ship turns its guns on missiles in flight before anything else,
+    /// and its shots must get through a missile's own armor and shield.
+    #[test]
+    fn missiles_can_be_shot_down() {
+        let mut defender = ship(1, 0, 40);
+        defender.mounts.push(Mount {
+            weapon: long_gun(),
+            ready_at: 0,
+        });
+        let hulls = |r: &BattleReport| [0, 1].map(|i| r.ships[i].defenses.hull);
+        let cfg = BattleConfig {
+            time_limit: 250,
+            ..far()
+        };
+        // Shots at 0, 100 and 200. The second brings the missile down.
+        let pair = vec![launcher(0, 1, 1000), defender];
+        let r = resolve(pair.clone(), cfg, &mut GameRng::new(1));
+        assert_eq!(hulls(&r), [f(980), f(40)]);
+        assert_eq!(r.volleys, 3);
+        // Two missiles: the second shot and the third, just before it
+        // goes off, bring down one each.
+        let mut two = pair.clone();
+        two[0].racks[0].rack.warhead.shots = 2;
+        let r = resolve(two, cfg, &mut GameRng::new(1));
+        assert_eq!(hulls(&r), [f(990), f(40)]);
+        // Three: one gets through and hits for 25.
+        let mut three = pair.clone();
+        three[0].racks[0].rack.warhead.shots = 3;
+        let r = resolve(three, cfg, &mut GameRng::new(1));
+        assert_eq!(hulls(&r), [f(990), f(15)]);
+        // One behind a shield that stops everything gets through.
+        let mut tough = pair;
+        tough[0].racks[0].rack.missile =
+            Defenses::of_craft(f(1), &[f(0), f(0), Fixed::ONE, f(500), f(0)]);
+        let r = resolve(tough, cfg, &mut GameRng::new(1));
+        assert_eq!(hulls(&r), [f(990), f(15)]);
+    }
+
+    /// Missiles sent at a task force hit only its ships while it has any.
+    #[test]
+    fn missiles_keep_to_the_task_force_they_were_sent_at() {
+        for seed in 0..20 {
+            let grouped = |g: u32| CombatShip {
+                group: Some(g),
+                ..ship(1, 0, 1000)
+            };
+            let mut rack = launcher(0, 1, 1000);
+            rack.racks[0].rack.warhead.shots = 8;
+            let ships = vec![rack, grouped(0), grouped(0), grouped(1), grouped(1)];
+            let r = resolve(ships, far(), &mut GameRng::new(seed));
+            let hit = |i: usize| r.ships[i].defenses.hull < f(1000);
+            assert_ne!(hit(1) || hit(2), hit(3) || hit(4));
+        }
     }
 
     #[test]

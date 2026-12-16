@@ -46,6 +46,23 @@ pub(crate) fn people_of(info: &RaceInfo<'_>) -> People {
     }
 }
 
+/// A planet changes hands: `from` are its old owner's own people and `to`
+/// its new owner's. The original keeps each region's people by name, and
+/// neither the loss (`0x6a2c40`) nor the new owner (`0x6bca90`) touches
+/// them. The port names only those who are not the owner's own
+/// ([`Region::people`]), so the names change here for the people to stay
+/// who they were. A new owner takes every region with the planet
+/// (`0x693c90`).
+pub(crate) fn rename(regions: &mut [Region], from: Option<People>, to: Option<People>) {
+    for region in regions {
+        let who = living(region, from);
+        region.people = who.filter(|_| who != to);
+        if to.is_some() {
+            region.holder = None;
+        }
+    }
+}
+
 /// Who lives in a region of a planet whose owner's people are `own`.
 fn living(region: &Region, own: Option<People>) -> Option<People> {
     if region.population > Fixed::ZERO {
@@ -88,7 +105,33 @@ pub(crate) fn add(region: &mut Region, amount: Fixed) {
     if region.population < crate::colonize::min_population() {
         region.population = Fixed::ZERO;
         region.people = None;
+        region.holder = None;
     }
+}
+
+/// Who an unowned planet goes to at the turn's ownership check
+/// (`0x69c8b0`): the empire whose regions there hold the most people, if
+/// it has at least one unit of them. The original compares hundredths, in
+/// 16 bits; of empires level at that, the one met first takes it.
+pub fn claimant(regions: &[Region]) -> Option<EmpireId> {
+    let mut best: Option<(EmpireId, i64)> = None;
+    let mut seen = Vec::new();
+    for holder in regions.iter().filter_map(|r| r.holder) {
+        if seen.contains(&holder) {
+            continue;
+        }
+        seen.push(holder);
+        let held = regions.iter().filter(|r| r.holder == Some(holder));
+        let people = held.fold(Fixed::ZERO, |a, r| a + r.population);
+        if people < Fixed::ONE {
+            continue;
+        }
+        let score = times(people, 100).trunc() & 0xffff;
+        if best.map_or(true, |(_, b)| b < score) {
+            best = Some((holder, score));
+        }
+    }
+    best.map(|(e, _)| e)
 }
 
 /// People of `who` move into a region (region slots 22 and 13): it is
@@ -883,14 +926,18 @@ pub(crate) fn crowding(
 /// Planet slot 144 (`0x693a30`) for a planet the asker owns: it may be
 /// made a migration target while it is under three quarters full on
 /// average. The planets screen's Set Migration asks this before it
-/// turns a mark on or off. A computer player's systems ask it too,
-/// it seems only about planets nobody owns where the empire has a region
-/// (`tAISystem` slot 18, `0x65ca10`, over the system's list `+0x70`).
-///
-/// (For a planet nobody owns the original passes an empire that holds a
-/// region there; the port has no such regions.)
+/// turns a mark on or off. For a planet nobody owns see
+/// [`holds_region`].
 pub fn may_target(c: &Crowding) -> bool {
     c.fill < target_line()
+}
+
+/// Planet slot 144 for a planet nobody owns: an empire that holds a
+/// region there may make it a migration target. A computer player's
+/// systems make every such planet one (`tAISystem` slot 18, `0x65ca10`,
+/// over the system's list `+0x70` of those regions).
+pub fn holds_region(planet: &Planet, empire: EmpireId) -> bool {
+    planet.owner.is_none() && planet.body.regions.iter().any(|r| r.holder == Some(empire))
 }
 
 /// The turn's ownership check (`0x69c8b0`): an owned planet over three
@@ -944,8 +991,9 @@ struct Lot {
 /// (`docs/original-bugs.md`). A lot ends
 /// when less than a quarter of a piece is left, or nowhere pulls.
 ///
-/// A region of a planet nobody owns that takes people makes the planet
-/// their empire's.
+/// A region of a planet nobody owns that takes people is their empire's
+/// ([`Region::holder`]); the planet follows at the next ownership check
+/// ([`claimant`]).
 fn place(
     cx: &Cx<'_>,
     systems: &mut [Option<StarSystem>],
@@ -1039,14 +1087,11 @@ fn place(
                 .and_then(Option::as_mut)
                 .and_then(|sys| sys.planets.get_mut(p));
             if let Some(planet) = planet {
-                let holder = planet.owner.unwrap_or(lot.owner);
-                let own = cx.empire(Some(holder)).map(|(i, _)| people_of(&i));
+                let own = cx.empire(planet.owner).map(|(i, _)| people_of(&i));
                 if let Some(region) = planet.body.regions.get_mut(r) {
                     arrive(region, lot.who, own, moved);
                     if planet.owner.is_none() && region.population > Fixed::ZERO {
-                        planet.owner = Some(lot.owner);
-                        planet.keep_target_of(lot.owner);
-                        flows.base[at].clear();
+                        region.holder = Some(lot.owner);
                     }
                 }
             }
@@ -1076,8 +1121,8 @@ pub(crate) struct Map<'a> {
 /// its people leave as one lot ([`place`]).
 ///
 /// The original also runs the regions an empire holds on planets nobody
-/// owns; the port gives such a planet to the empire at once, so it has
-/// none.
+/// owns. The port leaves them out: they hold less than one unit of people
+/// between them, or the planet would have an owner.
 ///
 /// Returns the planets that took people from another planet, by star
 /// and orbit, with how many: the turn's reports name those an empire
@@ -1198,6 +1243,66 @@ pub(crate) fn migrate(
 #[cfg(test)]
 #[allow(clippy::unwrap_used)]
 mod tests {
+    #[test]
+    fn a_new_planet_goes_to_the_empire_with_the_most_people() {
+        use super::{claimant, EmpireId, Fixed};
+        let region = |empire: Option<u32>, hundredths| super::Region {
+            holder: empire.map(EmpireId),
+            population: Fixed::from_int(hundredths).div_int(100),
+            ..crate::planet_buildings::tests::region([None; 3], 0)
+        };
+        // Less than one unit is not enough, nor are natives.
+        assert_eq!(claimant(&[region(Some(2), 99), region(None, 500)]), None);
+        assert_eq!(claimant(&[region(Some(2), 100)]), Some(EmpireId(2)));
+        // An empire's regions count together.
+        let both = [
+            region(Some(3), 120),
+            region(Some(2), 70),
+            region(Some(2), 70),
+        ];
+        assert_eq!(claimant(&both), Some(EmpireId(2)));
+        // The first met wins a draw.
+        let draw = [region(Some(3), 200), region(Some(2), 200)];
+        assert_eq!(claimant(&draw), Some(EmpireId(3)));
+    }
+
+    #[test]
+    fn people_stay_who_they_are_when_a_planet_changes_hands() {
+        use super::{rename, Fixed, People, Region};
+        let who = |species| Some(People { species, race: 1 });
+        let region = |population, people| Region {
+            holder: None,
+            terrain: 0,
+            ecosystem: 0,
+            population: Fixed::from_int(population),
+            people,
+            areas: Default::default(),
+            unrest: Fixed::ZERO,
+            unrest_state: 0,
+            buildings: Vec::new(),
+            area_buildings: Default::default(),
+            labourers: Default::default(),
+            infrastructure: Fixed::ONE,
+            specials: Vec::new(),
+        };
+        // The old owner's own, the new owner's, natives, and no one.
+        let mut r = [
+            region(3, None),
+            region(2, who(5)),
+            region(1, who(11)),
+            region(0, None),
+        ];
+        let names = |r: &[Region]| r.iter().map(|r| r.people).collect::<Vec<_>>();
+        rename(&mut r, who(4), who(5));
+        assert_eq!(names(&r), [who(4), None, who(11), None]);
+        // Nobody's planet names everyone, and the first owner takes back
+        // its own.
+        rename(&mut r, who(5), None);
+        assert_eq!(names(&r), [who(4), who(5), who(11), None]);
+        rename(&mut r, None, who(4));
+        assert_eq!(names(&r), [None, who(5), who(11), None]);
+    }
+
     use super::*;
 
     fn f(text: &str) -> Fixed {

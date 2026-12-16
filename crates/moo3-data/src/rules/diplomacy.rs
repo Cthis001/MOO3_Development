@@ -114,6 +114,9 @@ pub struct DiplomacyRules {
     pub war_checks: Vec<WarCheck>,
     /// `EmphasisModifiers` `BaseValue`: `Beg` to `Demand`.
     pub emphasis: [i64; 7],
+    /// `MinTradeAmt`: what a computer empire gives in an exchange, in
+    /// percent of what it asks for, by the relation's band.
+    pub min_trade: [i64; BANDS],
     /// `MissedByModifier` `CRmult`: how much of the emphasis counts, by
     /// how far the reply roll missed it (0 to 6).
     pub missed_by: [f64; 7],
@@ -130,6 +133,27 @@ pub struct DiplomacyRules {
     /// against an empire the senate punishes, `Voting` then `Lottery`,
     /// `Non-Voting` then `NVLottery`.
     pub senate_sanctions: [[i64; 5]; 4],
+    /// `TradePronounce` `CRmin`: the least relation to promise the end of
+    /// an embargo in favour of sanctions, of an embargo, of sanctions and
+    /// of tribute. (`CRmax` is never read.)
+    pub promise_relation: [i64; 4],
+    /// `Trade3rdPartyPronounce`: promises about a third empire, by kind of
+    /// message from `Impose Sanctions` (6) to `Declare War` (14).
+    pub third_party: Vec<ThirdPartyPromise>,
+}
+
+/// A row of `Trade3rdPartyPronounce`.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct ThirdPartyPromise {
+    /// The least and most relation between the promiser and the third
+    /// empire, the empire it promises to and the third, and the two of
+    /// them.
+    pub relation: [[i64; 2]; 3],
+    /// `ModsCiv1Civ2`: on the promiser's relation with the other.
+    pub between: Vec<Modifier>,
+    /// `ModsCiv3Civ1`: on the third empire's relation with the empire the
+    /// promise was made to.
+    pub third: Vec<Modifier>,
 }
 
 impl Default for DiplomacyRules {
@@ -147,11 +171,14 @@ impl Default for DiplomacyRules {
             moral_outrage: Vec::new(),
             war_checks: vec![WarCheck::default(); 6],
             emphasis: [0; 7],
+            min_trade: [0; BANDS],
             missed_by: [0.0; 7],
             war_loss: [0.0; 7],
             war_loss_means_war: [0.0; 5],
             trade: Default::default(),
             senate_sanctions: [[0; 5]; 4],
+            promise_relation: [0; 4],
+            third_party: Vec::new(),
         }
     }
 }
@@ -268,8 +295,26 @@ fn load_foreign(set: &RuleSet, d: &mut DiplomacyRules) {
             }
         }
     }
+    if let Some(t) = sheet.table("TradePronounce") {
+        for (row, v) in d.promise_relation.iter_mut().enumerate() {
+            *v = cell(t, 0, row);
+        }
+    }
+    if let Some(t) = sheet.table("Trade3rdPartyPronounce") {
+        let row = |row| ThirdPartyPromise {
+            relation: [0, 2, 4].map(|c| [cell(t, c, row), cell(t, c + 1, row)]),
+            between: modifiers(text(t, 6, row)),
+            third: modifiers(text(t, 7, row)),
+        };
+        d.third_party = (0..t.rows.len()).map(row).collect();
+    }
     if let Some(t) = sheet.table("EmphasisModifiers") {
         for (row, v) in d.emphasis.iter_mut().enumerate() {
+            *v = cell(t, 0, row);
+        }
+    }
+    if let Some(t) = sheet.table("MinTradeAmt") {
+        for (row, v) in d.min_trade.iter_mut().enumerate() {
             *v = cell(t, 0, row);
         }
     }

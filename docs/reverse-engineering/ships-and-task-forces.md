@@ -202,9 +202,16 @@ Kind 1 means settle that planet. The port has it as `Colonize`.
 `0x6736f0`) reaches each sector (slot 44, `0x6c2fc0`). A sector first runs
 its planets' turn (growth, production), then each task force's
 `0x49c6c0`: with kind 1, when it is at the planet's star, it lands
-(`0x49aef0`) unless another empire's task force there is hostile
-(`0x5be280` tests 0x16 and 0x17, not traced) or a hostile planet there
-has defences.
+(`0x49aef0`) unless another empire's ships there keep it away. Those are
+any task force at the star, and system ships (slots `0x15c` and `0x14c` of
+that empire's part of the system). `0x5be280` asks which treaty the two
+have: a full alliance (`0x17`) always lets it land, and a defensive one
+(`0x16`) does unless only the other empire has a planet there. Anyone
+else's ships stop it, at war or not. System ships that settle a planet of
+their own system (`0x6dc090`) ask the same, but there only a full alliance
+helps. The task force tries again each turn. Ported in pass 190
+(`colonize::{kept_away, contested}`); before, every other empire's ships
+stopped a landing, and a colony task force ignored system ships.
 
 **Landing (`0x49aef0`).** Nothing happens on a planet that is gone or
 guarded by a monster (`ColonyFailedGuardianPlanet`) or that an empire
@@ -226,8 +233,10 @@ A region is picked (`0x6ad900`) among those not owned by another empire
 and not holding another race, whose population for the race is below its
 limit (region slot 15, `0x6bc420`). Among them the empire's scan of the
 planet rates each region (planet slot `0x584`, then `vf4c`, `vf4`); the
-best wins, the first on ties or without a rating. Scans are not ported,
-so the port takes the first region (every region's limit is at least 1).
+best wins, the first on ties or without a rating. The rating is the
+region's ecosystem (region slot 9, `0x6c1dc0`, field `+0x30`), so pods
+land in the richest free region. Ported in pass 180; before, the port
+took the first.
 A population under 0.0008 is cleared (`0x6be030`).
 
 Afterwards, if only ships without pods were there to note and no pod ship
@@ -259,7 +268,8 @@ jump table to `0x666d00`). Adding builds an entry (`0x665140`): an id
 turns (`0x664a70`), and a count (1 to 10) in the high half of `+0x1c`.
 A ship costs design `+0xb0` (the last cached design total) plus the
 owner's `mBuildAU` additions, times its `mBuildAU` multipliers, times a
-third factor from the modifier result (`+0x28`, not ported, taken as 1),
+third factor (planet `+0x28`, the Heavy Foot of Government,
+[`economy-turn.md`](economy-turn.md)),
 each step at least 0, truncated; a result of 0 falls back to the design's
 cost, rounded. Ships take at least 1 turn. A batch of `n` costs `n` times
 that, less `n` percent. The port's order is `BuildShips` (to the end of

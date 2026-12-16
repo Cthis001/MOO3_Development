@@ -21,6 +21,7 @@ use crate::empire::{Controller, Empire, BUDGET_ITEMS, COLOURS, FLAGS};
 use crate::fleet::{Design, Fleets, Rings, Ship, TaskForce};
 use crate::galaxy::{Galaxy, Star, StarKind, Wormhole};
 use crate::government::TaxRates;
+use crate::ground::{Trooper, UnitRows};
 use crate::homeworld::RaceRules;
 use crate::lanes::Lane;
 use crate::modifiers::Tag;
@@ -33,24 +34,77 @@ pub fn tag(v: u64) -> Tag {
     Tag(b)
 }
 
+/// An empire's waiting ground units (`+0x2b4`), each in the slot the save
+/// gives it: type, level and experience (`+0x24` to `+0x28`), turns to
+/// wait (`+0x2a`), wounds (`+0x2c`), species (`+0x34`) and its race's
+/// ground combat row (`+0x40`).
+fn troop_pool(units: &[(i32, moo3_data::gam::players::Roster)]) -> Vec<Option<Trooper>> {
+    let mut pool = Vec::new();
+    for (i, u) in units {
+        let Ok(i) = usize::try_from(*i) else { continue };
+        if pool.len() <= i {
+            pool.resize(i + 1, None);
+        }
+        let [kind, level, experience] = u.field_a;
+        pool[i] = Some(Trooper {
+            rows: UnitRows {
+                level: usize::from(level),
+                kind: usize::from(kind),
+                race_trait: u.field_g as usize,
+                species: u.field_e[0] as usize,
+            },
+            experience: i64::from(experience),
+            wounds: i64::from(u.field_c),
+            regroup: u.field_b,
+        });
+    }
+    pool
+}
+
 fn fixed(raw: i64) -> Fixed {
     Fixed::from_raw(raw)
 }
 
+/// Forced labourers (`tOrganicFLU`: kind `+0x04`, race `+0x08`, species
+/// `+0x09`). The shipped game makes no robotic ones, so they are left out.
+fn labourers(list: &[Option<gam::Flu>]) -> Vec<crate::labour::Labourer> {
+    list.iter()
+        .flatten()
+        .filter_map(|l| match *l {
+            gam::Flu::Organic {
+                field_04: kind,
+                field_08: [race, species],
+            } => {
+                let kind = u8::try_from(kind).ok()?;
+                (usize::from(kind) < crate::labour::KINDS).then_some(crate::labour::Labourer {
+                    kind,
+                    race,
+                    species,
+                })
+            }
+            gam::Flu::Robotic { .. } => None,
+        })
+        .collect()
+}
+
 /// A region (`0x6104b0`): terrain at `+0x28`, the ecosystem at `+0x2c`,
 /// unrest at `+0x1c` and `+0x20`, buildings (the units at `+0x5c`) and
-/// the economic activities in their slots. Population waits for the
+/// the economic activities in their slots, each with its forced
+/// labourers. Population waits for the
 /// colonies.
 fn region(r: &gam::Region) -> Region {
     let mut areas = Areas::default();
     let mut area_buildings: [Vec<Tag>; 3] = Default::default();
+    let mut working: [Vec<crate::labour::Labourer>; 3] = Default::default();
     for (i, a) in r.activities.iter().enumerate() {
         if let Some(a) = a {
             areas.0[i] = AreaKind::from_code(i64::from(a.kind));
             area_buildings[i] = a.units.iter().map(|u| tag(u.tag)).collect();
+            working[i] = labourers(&a.population);
         }
     }
     Region {
+        holder: None,
         terrain: r.field_28,
         // A 4-byte number, -2 to 2.
         ecosystem: (r.field_2c[0] as i32).clamp(-2, 2) as i8,
@@ -61,7 +115,7 @@ fn region(r: &gam::Region) -> Region {
         unrest_state: r.field_18[2],
         buildings: r.units.iter().map(|u| tag(u.tag)).collect(),
         area_buildings,
-        labourers: Default::default(),
+        labourers: working,
         // Region `+0x40`.
         infrastructure: fixed(r.field_38[1]),
         specials: r.specials.iter().filter_map(special).collect(),
@@ -162,6 +216,8 @@ fn body(b: &gam::Body, regions: Vec<Region>) -> Body {
         temperature: crate::system::kelvin_for_index(index),
         temperature_index: b.field_18[1],
         terraformed: terraformed(b),
+        // `+0x78`, -1 once the planet is destroyed.
+        destroyed: b.field_18[0] == 0xff,
         regions,
     }
 }
@@ -173,6 +229,7 @@ fn moon(m: &gam::Moon) -> Body {
         .field_a4
         .iter()
         .map(|&(terrain, eco)| Region {
+            holder: None,
             terrain,
             ecosystem: (eco as i32).clamp(-2, 2) as i8,
             population: Fixed::ZERO,
@@ -371,17 +428,90 @@ fn message(
             out.size = *field_4c;
             out.value = fixed(*field_50);
         }
+        small::MessageBody::Obligation(e) => out.against = of_slot(*e),
         small::MessageBody::Note { field_4c, .. } if m.kind == 14 => out.justified = *field_4c != 0,
         _ => {}
     }
     Some(out)
 }
 
+/// The random events under way (`tRandomEvent` `0x7b9bd0`: turns left
+/// `+0x04`, row `+0x08`, the empire's slot `+0x0c`, its effects, and
+/// whether it is new `+0x1c`). An effect not named after its row is a
+/// planet special's, which has no row. A planet effect's target holds the
+/// orbit and the star in its low half; the rest of it is left over from
+/// memory. An event has one effect in the shipped game.
+pub fn events(
+    saved: &[small::Event],
+    of_slot: &dyn Fn(u8) -> Option<EmpireId>,
+    rows: &[moo3_data::rules::events::EventRow],
+) -> Vec<crate::events::Event> {
+    use crate::events::Effect;
+    let entries = |v: &[small::Modifier]| -> Vec<crate::modifiers::Entry> {
+        v.iter()
+            .filter_map(|m| {
+                crate::specials::entry(&crate::specials::Effect {
+                    tag: tag(m.tag),
+                    op: m.op,
+                    value: fixed(m.value),
+                })
+            })
+            .collect()
+    };
+    let number = |v: u32| i64::from(v as i32);
+    saved
+        .iter()
+        .filter_map(|e| {
+            let effect = e.effects.first()?;
+            let row = usize::try_from(e.field_08).ok();
+            let row = row.filter(|&r| rows.get(r).is_some_and(|r| r.name == effect.name));
+            let made = match (effect.tag.as_str(), &effect.body) {
+                ("EvEmpMod", small::EffectBody::Modifiers { modifiers, .. }) => {
+                    Effect::Empire(entries(modifiers))
+                }
+                ("EvPltMod", small::EffectBody::Modifiers { target, modifiers }) => {
+                    let [.., orbit, star] = target.to_be_bytes();
+                    Effect::Planet {
+                        at: Some((StarId(u32::from(star)), orbit >> 4)),
+                        mods: entries(modifiers),
+                    }
+                }
+                (_, small::EffectBody::Leader { modifiers, .. }) => {
+                    Effect::Leader(entries(modifiers))
+                }
+                ("EvResApp", small::EffectBody::Unit { field_0c, .. }) => {
+                    Effect::Research(number(*field_0c))
+                }
+                ("EvResSab", small::EffectBody::Unit { field_0c, .. }) => {
+                    Effect::Sabotage(number(*field_0c))
+                }
+                (_, small::EffectBody::Collateral { field_0c, .. }) => Effect::Collateral {
+                    strength: number(field_0c[0]),
+                    class: number(field_0c[1]),
+                },
+                (_, small::EffectBody::Entourage(_)) => Effect::Hire,
+                _ => Effect::Other,
+            };
+            Some(crate::events::Event {
+                row: row.unwrap_or(crate::events::SPECIAL),
+                turns: number(e.field_04),
+                empire: of_slot(e.field_0c)?,
+                first: e.field_1c != 0,
+                effect: made,
+                sitrep: row
+                    .and_then(|r| rows.get(r))
+                    .map_or(String::new(), |r| r.sitrep.clone()),
+            })
+        })
+        .collect()
+}
+
 /// Each relation's figures from the save (`0x5d1150`), over the records
 /// `establish` made: stance, contact, relation, the war and peace
 /// counts, the messages in force, and each side's view (`0x5d0ca0`).
-/// The declared-war flags (`0x30` of `+0x28`) are dropped, as loading a
-/// game does in the original. Each side's military is taken to have seen
+/// Only the low four flags of `+0x28` are kept, as loading a game does in
+/// the original (`0x5b54e0`): who declared war, and which answers and
+/// threats it heard, are forgotten. Each side's military is taken to have seen
 /// the stance already, so its border policy carries on.
 pub fn relations(
     saved: &[small::Relation],
@@ -434,7 +564,7 @@ pub fn relations(
                 *t = i16_of(x);
             }
             side.gave_up = st.field_20 != 0;
-            side.flags = st.field_24[1] & !0x30;
+            side.flags = st.field_24[1] & 0xf;
             side.means_war = i16_of(st.field_2c[0]);
             side.war_limit = i16_of(st.field_2c[1]);
             side.border_policy = (st.field_30 & 0xff) as u8;
@@ -598,6 +728,10 @@ pub fn empires(
         m.other_series = e.other_series != 0;
         m.bankrupt = e.bankrupt != 0;
         m.treasury = i64::from(e.treasury);
+        m.heavy_foot = fixed(e.unit.field_24);
+        m.troop_pool = troop_pool(&e.rosters.items);
+        // Its own forced labourers (`+0x27c`); the second list is robots.
+        m.labourers = labourers(&e.populations[0]);
         m.taxes = TaxRates {
             empire: fixed(e.taxes[0]),
             system: fixed(e.taxes[1]),
@@ -642,15 +776,24 @@ pub fn empires(
                 let Some(Some(s)) = galaxy.systems.get_mut(usize::from(*star)) else {
                     continue;
                 };
-                for (orbit, unit) in &system.planets {
+                for (k, (orbit, unit)) in system.planets.iter().enumerate() {
                     if let Some(planet) = s.planets.iter_mut().find(|x| x.orbit == *orbit) {
                         planet.owner = Some(id);
+                        // The save does not name the planet that collects
+                        // the system's tax: the first listed does.
+                        planet.budget.collects_for = (k == 0).then_some(id);
                         // The planet's gross product (`+0x34`), which the
                         // advisers read before the turn works it out again.
                         planet.economy.gross_product = i64::from(unit.field_30[1] as i32);
+                        // What its ports earned by trade (`+0x38`).
+                        planet.economy.trade = i64::from(unit.field_30[2] as i32);
                         // What it raised at its own rate (`+0x30`), part of
                         // what it can spend.
                         planet.budget.income = i64::from(unit.field_30[0] as i32);
+                        // The grants it had last turn (`+0x3c`) and any on
+                        // their way (`+0x40`, 0 between turns).
+                        planet.budget.granted = i64::from(unit.field_30[3] as i32);
+                        planet.budget.granting = i64::from(unit.field_30[4] as i32);
                     }
                 }
             }
@@ -659,7 +802,22 @@ pub fn empires(
     // Each region's people (`+0x18` the species, `+0x19` the race,
     // `+0x10` the number): natives wherever they live, on a planet with
     // an owner or without, and on an owned planet the people of regions
-    // that are its owner's.
+    // that are its owner's. Each empire's people have a race number of
+    // their own in a save (empire `+0x80`, species and race), which says
+    // whose people live on a planet that changed hands.
+    let peoples: Vec<([u8; 2], crate::system::People)> = players
+        .iter()
+        .filter_map(|p| {
+            let id = out.of_slot(p.slot)?;
+            let race = out.empires.get(id.0 as usize)?.race;
+            let info = races.race_for(id, race)?;
+            Some((p.empire.field_80, crate::migration::people_of(&info)))
+        })
+        .collect();
+    let people_in = |species: u8, race: u8| {
+        let found = peoples.iter().find(|(k, _)| *k == [species, race]);
+        found.map(|&(_, p)| p)
+    };
     for (star, s) in g.stars.iter().enumerate() {
         let Some(Some(system)) = galaxy.systems.get_mut(star) else {
             continue;
@@ -681,7 +839,22 @@ pub fn empires(
                     region.population = fixed(gr.field_10);
                     region.people = Some(people);
                 } else if planet.owner.is_some() && out.of_slot(gr.field_08) == planet.owner {
+                    let own = planet
+                        .owner
+                        .and_then(|o| out.empires.get(o.0 as usize).map(|e| (o, e.race)))
+                        .and_then(|(o, race)| races.race_for(o, race))
+                        .map(|i| crate::migration::people_of(&i));
                     region.population = fixed(gr.field_10);
+                    region.people =
+                        people_in(people.species, people.race).filter(|&p| Some(p) != own);
+                } else if planet.owner.is_none() && gr.field_10 > 0 {
+                    // Settled or left behind on a planet nobody owns, in
+                    // a region that is an empire's.
+                    region.people = people_in(people.species, people.race);
+                    if region.people.is_some() {
+                        region.population = fixed(gr.field_10);
+                        region.holder = out.of_slot(gr.field_08);
+                    }
                 }
             }
             if planet.owner.is_none() {
@@ -706,11 +879,7 @@ pub fn empires(
 /// race that eats less than that counts as having nobody idle.
 fn idle(l: &crate::economy::Ledger, rate: Fixed) -> Fixed {
     let people = l.bio_food_needed + l.mineral_food_needed;
-    if l.employed <= Fixed::ZERO || people <= l.employed {
-        return Fixed::ZERO;
-    }
-    let share = (people - l.employed).checked_div(people);
-    share.unwrap_or(Fixed::ZERO) * rate
+    crate::economy::idle_share(people, l.employed, rate)
 }
 
 /// A colony's own figures (`0x60a0c0`): its tax rate (`+0x80`), money
@@ -735,7 +904,15 @@ fn colony(planet: &mut Planet, p: &gam::Planet, c: &gam::Colony) {
         *share = v;
     }
     planet.budget.research_points = i64::from(c.field_1b0[8]);
+    // What it pays to keep up what stands on it (`+0x9e` on).
+    for (u, &v) in planet.budget.upkeep.iter_mut().zip(&c.field_90[7..]) {
+        *u = i64::from(v as i16);
+    }
+    // The pollution it could not pay to clean up, by region and in all.
+    planet.budget.pollution.mess = i64::from(c.field_c4[0] as i32);
+    planet.budget.pollution.unpaid = i64::from(c.field_c4[1] as i32);
     planet.buildings = c.units.iter().map(|u| tag(u.tag)).collect();
+    planet.labourers = labourers(&c.population);
     // Last turn's ledger (colony `+0x08` on, the planet's `+0x00` on):
     // seven figures, eight words the port keeps elsewhere, industry
     // (`+0x60`), the AU value (`+0x68`) and fourteen more figures.
@@ -768,6 +945,7 @@ fn colony(planet: &mut Planet, p: &gam::Planet, c: &gam::Colony) {
                     progress: i64::from(n[3] & 0xffff),
                     building: None,
                     troop: false,
+                    governor: n[4] != 0,
                 };
                 match e.tag >> 32 {
                     1 => {}
@@ -802,9 +980,11 @@ fn colony(planet: &mut Planet, p: &gam::Planet, c: &gam::Colony) {
 /// Each design is read as a `.shp` file is ([`moo3_data::ShipDesign`])
 /// and joins its empire's designs in the save's order. A ship in the
 /// save is a slot: its owner's slot, its design's index and four bytes
-/// not yet placed. They are held in three places:
+/// not yet placed. They are held in four places:
 ///
-/// * a system's ships (system and orbital ships), at the system's star;
+/// * a system's ships (system ships), at the system's star;
+/// * a planet's orbitals, in the galaxy section (the port keeps only
+///   their star);
 /// * the empire's free star ships (empire `+0x2a0`), waiting for a task
 ///   force: the save does not say where, so they are put at the capital;
 /// * task forces (`tFlotilla`, `0x5fd730`, in each sector), whose job
@@ -824,6 +1004,7 @@ fn colony(planet: &mut Planet, p: &gam::Planet, c: &gam::Colony) {
 /// that does not read is an error.
 pub fn fleets(
     players: &[Player],
+    galaxy: &gam::Galaxy,
     empires: &mut Empires,
     weapons: &[WeaponRow],
 ) -> moo3_data::Result<Fleets> {
@@ -857,6 +1038,7 @@ pub fn fleets(
                 gone: false,
                 // The turns it still waits in the reserve (`+8`).
                 regroup: slot.field_08[0],
+                settle: None,
             });
             Some(ship)
         };
@@ -864,6 +1046,13 @@ pub fn fleets(
             for (_, star, system) in &sector.systems {
                 for (_, slot) in &system.places.items {
                     add(&mut fleets, slot, StarId(u32::from(*star)), None);
+                }
+            }
+        }
+        for (star, s) in galaxy.stars.iter().enumerate() {
+            for (_, slot) in s.planets.iter().flat_map(|p| &p.used_slots) {
+                if slot.field_04 == p.slot {
+                    add(&mut fleets, slot, StarId(star as u32), None);
                 }
             }
         }
@@ -1094,5 +1283,78 @@ mod tests {
     #[test]
     fn a_tag_reads_first_letter_first() {
         assert_eq!(tag(u64::from_be_bytes(*b"taeSepmI")), Tag::new("ImpeSeat"));
+    }
+
+    #[test]
+    fn saved_events_carry_on() {
+        use crate::events::{Effect, SPECIAL};
+        use crate::modifiers::{Combine, Entry};
+        let row = |name: &str| moo3_data::rules::events::EventRow {
+            name: name.into(),
+            sitrep: "Told".into(),
+            good: true,
+            deck: 0,
+            dice: 1,
+            sides: 1,
+            balls: 1,
+            class: String::new(),
+            modifiers: String::new(),
+        };
+        let rows = [row("First"), row("Storm")];
+        let modifiers = vec![small::Modifier {
+            tag: u64::from_be_bytes(*b"taeSepmI"),
+            value: 1 << 15,
+            op: b'*',
+            field_20: 0,
+        }];
+        let entry = Entry {
+            tag: Tag::new("ImpeSeat"),
+            op: Combine::Mul,
+            value: Fixed::from_raw(1 << 15),
+        };
+        let event = |slot, name: &str, tag: &str, body| small::Event {
+            field_04: 3,
+            field_08: 1,
+            field_0c: slot,
+            effects: vec![small::Effect {
+                tag: tag.into(),
+                name: name.into(),
+                body,
+            }],
+            field_1c: 1,
+        };
+        // The target's high half is left over from memory.
+        let on_planet = small::EffectBody::Modifiers {
+            target: 0xdead_5007,
+            modifiers: modifiers.clone(),
+        };
+        let on_empire = small::EffectBody::Modifiers {
+            target: 0x2c,
+            modifiers,
+        };
+        let saved = [
+            event(30, "Storm", "EvPltMod", on_planet),
+            event(31, "Storm", "EvEmpMod", on_empire.clone()),
+            event(31, "Leader", "EvLdrEnt", small::EffectBody::Entourage(2)),
+            event(9, "Storm", "EvEmpMod", on_empire),
+        ];
+        let of_slot = |s: u8| (s >= 30).then(|| EmpireId(u32::from(s) - 29));
+        let got = events(&saved, &of_slot, &rows);
+        // The last one's empire is not in the game.
+        assert_eq!(got.len(), 3);
+        assert_eq!((got[0].row, got[0].turns, got[0].first), (1, 3, true));
+        assert_eq!(got[0].empire, EmpireId(1));
+        assert_eq!(got[0].sitrep, "Told");
+        assert_eq!(
+            got[0].effect,
+            Effect::Planet {
+                at: Some((StarId(7), 5)),
+                mods: vec![entry],
+            }
+        );
+        assert_eq!(got[1].effect, Effect::Empire(vec![entry]));
+        // An effect not named after its row is a planet special's.
+        assert_eq!(got[2].row, SPECIAL);
+        assert_eq!(got[2].effect, Effect::Hire);
     }
 }

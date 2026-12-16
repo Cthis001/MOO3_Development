@@ -10,8 +10,7 @@
 //!
 //! Empires send each other messages ([`Message`]): pronouncements, such
 //! as declaring war, and proposals of peace or a treaty, which the other
-//! empire answers. Trade agreements, exchanges, tribute and sanctions are
-//! not ported yet.
+//! empire answers.
 
 use moo3_core::hash::{StableHash, StateHasher};
 use moo3_core::rng::GameRng;
@@ -173,9 +172,14 @@ pub const DECLARED_WAR: u32 = 0x20;
 /// `Justified` applies to it every turn.
 pub const DECLARED_JUSTIFIED_WAR: u32 = 0x10;
 
+/// [`Side::flags`]: the other empire answered with a demand, or sent a
+/// threat. A war between the two is justified for it from then on.
+pub const DEMANDED: u32 = 0x400;
+
 /// `ForeignRelations` rows.
 pub const ATTABOY: u8 = 1;
 pub const WARNING: u8 = 2;
+pub const THREAT: u8 = 3;
 pub const END_THEIR_TRIBUTE: u8 = 4;
 pub const END_TRIBUTE: u8 = 5;
 pub const IMPOSE_SANCTIONS: u8 = 6;
@@ -191,20 +195,29 @@ pub const PAY_TRIBUTE: u8 = 15;
 pub const CEASE_FIRE: u8 = 16;
 pub const UNCONDITIONAL_SURRENDER: u8 = 20;
 pub const NON_AGGRESSION_PACT: u8 = 21;
+pub const DEFENSIVE_ALLIANCE: u8 = 22;
 pub const FULL_ALLIANCE: u8 = 23;
+/// `Fullfill Full Obligation`: asks an ally to join a war
+/// ([`Message::against`]).
+pub const FULFILL_OBLIGATION: u8 = 24;
 pub const ECONOMIC_TRADE: u8 = 25;
 pub const IMPROVE_ECONOMIC_TRADE: u8 = 26;
 pub const INTELLIGENCE_TRADE: u8 = 27;
 pub const OPEN_BORDER_TRADE: u8 = 28;
 pub const RESEARCH_TRADE: u8 = 29;
 pub const IMPROVE_RESEARCH_TRADE: u8 = 30;
+/// `Gift`, `Demand` and `Exhange Items`, which carry items
+/// ([`crate::exchange`]).
+pub const GIFT: u8 = 31;
+pub const DEMAND: u8 = 32;
+pub const EXCHANGE: u8 = 33;
 
-/// Whether a message of this kind can be sent yet: `Attaboy`, `Warning`,
-/// `Declare War`, the peace offers (`Cease Fire` to `Unconditional
+/// Whether a message of this kind can be sent by itself: `Attaboy`,
+/// `Warning`, `Threat`, `Declare War`, the peace offers (`Cease Fire` to `Unconditional
 /// Surrender`) and the treaties (`Non-Aggression Pact` to `Full
 /// Alliance`).
 pub fn can_send(kind: u8) -> bool {
-    matches!(kind, ATTABOY | WARNING | DECLARE_WAR | PAY_TRIBUTE)
+    matches!(kind, ATTABOY | WARNING | THREAT | DECLARE_WAR | PAY_TRIBUTE)
         || (END_THEIR_TRIBUTE..=END_SANCTIONS).contains(&kind)
         || is_peace(kind)
         || is_treaty(kind)
@@ -239,6 +252,12 @@ pub fn is_treaty(kind: u8) -> bool {
 /// A pronouncement, `Attaboy` to `Pay Tribute`: it needs no answer.
 pub fn is_pronouncement(kind: u8) -> bool {
     (1..CEASE_FIRE).contains(&kind)
+}
+
+/// Whether a counter-offer can answer this kind of message: a proposal or
+/// a demand.
+pub fn can_counter(kind: u8) -> bool {
+    !is_pronouncement(kind) && kind != GIFT
 }
 
 /// A message's status (`+0x10`).
@@ -281,6 +300,15 @@ pub struct Message {
     pub size: u32,
     /// How much of its size a trade agreement pays (`+0x50`), -1 to 1.
     pub value: Fixed,
+    /// What the sender gives and what the receiver gives (`+0x4c`,
+    /// `+0x58`), in a gift, a demand or an exchange.
+    pub items: [Vec<crate::exchange::Item>; 2],
+    /// What the receiver wants from the sender besides, when it answered
+    /// with a counter-offer (`tCounterOffer`, `+0x48`).
+    pub counter: Vec<crate::exchange::Item>,
+    /// The enemy an ally is asked to fight (`+0x4c` of `Fullfill Full
+    /// Obligation`).
+    pub against: Option<EmpireId>,
 }
 
 impl Message {
@@ -292,7 +320,7 @@ impl Message {
             to,
             emphasis,
             justified,
-            status: if is_pronouncement(kind) {
+            status: if is_pronouncement(kind) || kind == GIFT {
                 status::PRONOUNCED
             } else {
                 status::PENDING
@@ -301,6 +329,9 @@ impl Message {
             mods: Vec::new(),
             size: 0,
             value: Fixed::ZERO,
+            items: Default::default(),
+            counter: Vec::new(),
+            against: None,
         }
     }
 
@@ -458,6 +489,17 @@ impl Diplomacy {
         }
     }
 
+    /// `0x5be220`: whether two empires that have met are in a defensive or
+    /// full alliance.
+    pub fn allied(&self, a: EmpireId, b: EmpireId) -> bool {
+        self.relation(a, b).is_some_and(|r| {
+            r.contact != 0
+                && r.treaty
+                    .as_ref()
+                    .is_some_and(|t| matches!(t.kind, DEFENSIVE_ALLIANCE | FULL_ALLIANCE))
+        })
+    }
+
     /// Send a message (order 90): it waits in the receiver's view of the
     /// sender until the receiver's next turn. The two must have met.
     pub fn send(&mut self, message: Message) -> Result<(), String> {
@@ -494,10 +536,38 @@ impl Diplomacy {
         let m = r.sides[i]
             .read
             .get_mut(index)
-            .filter(|m| m.from == other)
+            .filter(|m| m.from == other || !m.counter.is_empty())
             .ok_or_else(|| format!("no message {index} from empire {}", other.0))?;
+        if m.kind == GIFT && status != status::NO_ANSWER {
+            return Err("a gift takes no answer".into());
+        }
+        // Answered otherwise in the same turn, a counter-offer is off.
+        if m.from == other && m.status == status::COUNTER {
+            m.counter.clear();
+        }
         m.status = status;
         m.reply_emphasis = emphasis;
+        Ok(())
+    }
+
+    /// Empire `me` answers message `index` of those it read from `other`
+    /// with a counter-offer (order 89): it wants `counter` besides.
+    pub fn counter(
+        &mut self,
+        (me, other): (EmpireId, EmpireId),
+        index: usize,
+        emphasis: u8,
+        counter: Vec<crate::exchange::Item>,
+    ) -> Result<(), String> {
+        let m = self
+            .relation_mut(me, other)
+            .and_then(|r| r.side_mut(me))
+            .and_then(|s| s.read.get_mut(index))
+            .filter(|m| m.from == other && can_counter(m.kind))
+            .ok_or_else(|| format!("no proposal {index} from empire {}", other.0))?;
+        m.status = status::COUNTER;
+        m.reply_emphasis = emphasis;
+        m.counter = counter;
         Ok(())
     }
 
@@ -588,6 +658,35 @@ impl StableHash for Message {
         }
         h.u32(self.size);
         h.i64(self.value.raw());
+        if let Some(e) = &self.against {
+            h.u8(0x45);
+            h.value(e);
+        }
+        let counter = std::slice::from_ref(&self.counter);
+        for (tag, lists) in [(0x49, &self.items[..]), (0x43, counter)] {
+            if lists.iter().all(|l| l.is_empty()) {
+                continue;
+            }
+            h.u8(tag);
+            for list in lists {
+                h.u64(list.len() as u64);
+                for i in list {
+                    match i.goods {
+                        crate::exchange::Goods::Tech(app) => h.u32(u32::from(app)),
+                        crate::exchange::Goods::Planet { star, orbit } => {
+                            h.u32(1 << 31 | u32::from(orbit));
+                            h.u32(star.0);
+                        }
+                        crate::exchange::Goods::Promise { kind, against } => {
+                            h.u32(1 << 30 | u32::from(kind));
+                            h.u32(against.map_or(u32::MAX, |e| e.0));
+                        }
+                    }
+                    h.i64(i64::from(i.worth[0]));
+                    h.i64(i64::from(i.worth[1]));
+                }
+            }
+        }
     }
 }
 
@@ -1438,13 +1537,11 @@ fn read_messages(
     use crate::reports::{kind, Report, Value};
     let inbox = std::mem::take(&mut r.sides[i].inbox);
     for mut m in inbox {
+        if usize::from(m.kind) >= rules.messages.len() {
+            continue;
+        }
         if m.mods.is_empty() {
-            let Some(kind) = rules.messages.get(usize::from(m.kind)) else {
-                continue;
-            };
-            for list in [&kind.offer, &kind.receive, &kind.accept, &kind.ongoing] {
-                m.mods.push(list.iter().map(|x| roll(x, rng)).collect());
-            }
+            roll_lists(&mut m, rules, rng);
         }
         let pronounced = m.status == status::PRONOUNCED;
         // The receiver is told of the breaks and wars pronounced, and of
@@ -1467,112 +1564,261 @@ fn read_messages(
         if let Some(k) = told {
             reports.push(Report::new(me.id, k).value2(Value::Empire(sender.id)));
         }
-        if pronounced {
-            for x in m.list(0) {
-                if x.tag == Tag::new("DiploPts") {
-                    diplomacy_points(r, x.value, &sender.mods, &me.mods);
-                } else {
-                    side_modifier(&mut r.sides[1 - i], &sender.mods, x);
-                }
-            }
-        }
-        let oath = if m.justified {
-            DECLARED_JUSTIFIED_WAR
-        } else {
-            DECLARED_WAR
-        };
-        let flags = &mut r.sides[1 - i].flags;
-        match m.kind {
-            DECLARE_WAR => {
-                *flags |= oath;
-                start_war(r);
-            }
-            IMPOSE_SANCTIONS => *flags |= SANCTIONS,
-            SANCTIONS_TO_EMBARGO => {
-                *flags = (*flags & !SANCTIONS) | EMBARGO;
-                replace(r, &m, IMPOSE_SANCTIONS, IMPOSE_EMBARGO, rules, rng);
-            }
-            IMPOSE_EMBARGO => *flags = (*flags & !SANCTIONS) | EMBARGO,
-            END_TRADE_AGREEMENTS => {
-                r.trade.clear();
-                r.sides[1 - i].flags |= oath;
-            }
-            END_TREATIES => {
-                r.treaty = None;
-                r.trade.clear();
-                r.sides[1 - i].flags |= oath;
-            }
-            END_EMBARGO => {
-                *flags &= !(SANCTIONS | EMBARGO);
-                r.pronouncements
-                    .retain(|x| x.kind != IMPOSE_EMBARGO || x.from != m.from);
-            }
-            EASE_EMBARGO => {
-                *flags = (*flags | SANCTIONS) & !EMBARGO;
-                replace(r, &m, IMPOSE_EMBARGO, IMPOSE_SANCTIONS, rules, rng);
-            }
-            END_SANCTIONS => {
-                *flags &= !SANCTIONS;
-                r.pronouncements
-                    .retain(|x| x.kind != IMPOSE_SANCTIONS || x.from != m.from);
-            }
-            END_THEIR_TRIBUTE => {
-                *flags &= !GETS_TRIBUTE;
-                r.pronouncements
-                    .retain(|x| x.kind != PAY_TRIBUTE || x.from != m.to);
-            }
-            END_TRIBUTE => {
-                *flags &= !PAYS_TRIBUTE;
-                r.pronouncements
-                    .retain(|x| x.kind != PAY_TRIBUTE || x.from != m.from);
-            }
-            PAY_TRIBUTE => {
-                // The receiver warms to the payer: (200 - relation) / 2.
-                let v = Fixed::from_int(i64::from((200 - r.relation) >> 1));
-                let points = Rolled {
-                    tag: Tag::new("DiploPts"),
-                    op: Op::Add,
-                    value: v,
-                };
-                relation_modifier(r, me, sender, &points);
-                r.sides[1 - i].flags |= PAYS_TRIBUTE;
-            }
-            _ => {}
-        }
+        take_effect(r, i, &m, (me, sender), rules, rng);
         if pronounced {
             for v in &mut r.sides[i].reactions {
                 *v -= 10;
             }
-            for x in m.list(1) {
-                side_modifier(&mut r.sides[i], &me.mods, x);
-            }
+        }
+        receive(r, i, &m, me);
+        if pronounced {
             m.status = status::DONE;
         } else {
             let flag = match m.reply_emphasis {
                 0 => 0x100,
                 5 => 0x200,
-                6 => 0x400,
+                6 => DEMANDED,
                 _ => 0,
             };
             r.sides[i].flags |= flag;
         }
-        // Slot 2 of the tribute messages, on the receiver's side.
-        match m.kind {
-            PAY_TRIBUTE => {
-                let v = (200 - r.sides[i].casus_belli) >> 1;
-                let cb = Rolled {
-                    tag: Tag::new("CasusBel"),
+        // A gift (`0x5bce20`) warms the receiver by 2000 times its worth to
+        // it over its gross product, plus its `CRLarges`; twice as much
+        // comes off the giver's own `CRLarges`.
+        if m.kind == GIFT && me.gross_product > 0 {
+            let worth = crate::exchange::received(&m).saturating_mul(2000);
+            let points = Fixed::from_int(worth).div_int(me.gross_product).round()
+                + i64::from(r.sides[i].reactions[5]);
+            if points > 0 {
+                let change = |tag: &str, value: i64| Rolled {
+                    tag: Tag::new(tag),
                     op: Op::Add,
-                    value: Fixed::from_int(i64::from(v)),
+                    value: Fixed::from_int(value),
                 };
-                side_modifier(&mut r.sides[i], &me.mods, &cb);
-                r.sides[i].flags |= GETS_TRIBUTE;
+                relation_modifier(r, me, sender, &change("DiploPts", points));
+                let large = change("CRLarges", -2 * points);
+                side_modifier(&mut r.sides[1 - i], &sender.mods, &large);
             }
-            END_THEIR_TRIBUTE => r.sides[i].flags &= !PAYS_TRIBUTE,
-            END_TRIBUTE => r.sides[i].flags &= !GETS_TRIBUTE,
-            _ => {}
         }
         r.sides[i].read.push(m);
+    }
+}
+
+/// Slot 1 of a message side `i` gets: what a pronouncement does to the
+/// relation and to its sender's side.
+fn take_effect(
+    r: &mut Relation,
+    i: usize,
+    m: &Message,
+    (me, sender): (&Party, &Party),
+    rules: &DiplomacyRules,
+    rng: &mut GameRng,
+) {
+    if m.status == status::PRONOUNCED {
+        for x in m.list(0) {
+            if x.tag == Tag::new("DiploPts") {
+                diplomacy_points(r, x.value, &sender.mods, &me.mods);
+            } else {
+                side_modifier(&mut r.sides[1 - i], &sender.mods, x);
+            }
+        }
+    }
+    let oath = if m.justified {
+        DECLARED_JUSTIFIED_WAR
+    } else {
+        DECLARED_WAR
+    };
+    let flags = &mut r.sides[1 - i].flags;
+    match m.kind {
+        DECLARE_WAR => {
+            *flags |= oath;
+            start_war(r);
+        }
+        IMPOSE_SANCTIONS => *flags |= SANCTIONS,
+        SANCTIONS_TO_EMBARGO => {
+            *flags = (*flags & !SANCTIONS) | EMBARGO;
+            replace(r, m, IMPOSE_SANCTIONS, IMPOSE_EMBARGO, rules, rng);
+        }
+        IMPOSE_EMBARGO => *flags = (*flags & !SANCTIONS) | EMBARGO,
+        END_TRADE_AGREEMENTS => {
+            r.trade.clear();
+            r.sides[1 - i].flags |= oath;
+        }
+        END_TREATIES => {
+            r.treaty = None;
+            r.trade.clear();
+            r.sides[1 - i].flags |= oath;
+        }
+        END_EMBARGO => {
+            *flags &= !(SANCTIONS | EMBARGO);
+            r.pronouncements
+                .retain(|x| x.kind != IMPOSE_EMBARGO || x.from != m.from);
+        }
+        EASE_EMBARGO => {
+            *flags = (*flags | SANCTIONS) & !EMBARGO;
+            replace(r, m, IMPOSE_EMBARGO, IMPOSE_SANCTIONS, rules, rng);
+        }
+        END_SANCTIONS => {
+            *flags &= !SANCTIONS;
+            r.pronouncements
+                .retain(|x| x.kind != IMPOSE_SANCTIONS || x.from != m.from);
+        }
+        END_THEIR_TRIBUTE => {
+            *flags &= !GETS_TRIBUTE;
+            r.pronouncements
+                .retain(|x| x.kind != PAY_TRIBUTE || x.from != m.to);
+        }
+        END_TRIBUTE => {
+            *flags &= !PAYS_TRIBUTE;
+            r.pronouncements
+                .retain(|x| x.kind != PAY_TRIBUTE || x.from != m.from);
+        }
+        PAY_TRIBUTE => {
+            // The receiver warms to the payer: (200 - relation) / 2.
+            let v = Fixed::from_int(i64::from((200 - r.relation) >> 1));
+            let points = Rolled {
+                tag: Tag::new("DiploPts"),
+                op: Op::Add,
+                value: v,
+            };
+            relation_modifier(r, me, sender, &points);
+            r.sides[1 - i].flags |= PAYS_TRIBUTE;
+        }
+        _ => {}
+    }
+}
+
+/// Slot 2: what a pronouncement does to its receiver's side.
+fn receive(r: &mut Relation, i: usize, m: &Message, me: &Party) {
+    if m.status == status::PRONOUNCED {
+        for x in m.list(1) {
+            side_modifier(&mut r.sides[i], &me.mods, x);
+        }
+    }
+    match m.kind {
+        PAY_TRIBUTE => {
+            let v = (200 - r.sides[i].casus_belli) >> 1;
+            let cb = Rolled {
+                tag: Tag::new("CasusBel"),
+                op: Op::Add,
+                value: Fixed::from_int(i64::from(v)),
+            };
+            side_modifier(&mut r.sides[i], &me.mods, &cb);
+            r.sides[i].flags |= GETS_TRIBUTE;
+        }
+        END_THEIR_TRIBUTE => r.sides[i].flags &= !PAYS_TRIBUTE,
+        END_TRIBUTE => r.sides[i].flags &= !GETS_TRIBUTE,
+        // `0x5c8590`: as after a demanding answer.
+        THREAT => r.sides[i].flags |= DEMANDED,
+        _ => {}
+    }
+}
+
+/// Roll a message's four lists.
+fn roll_lists(m: &mut Message, rules: &DiplomacyRules, rng: &mut GameRng) {
+    if let Some(kind) = rules.messages.get(usize::from(m.kind)) {
+        for list in [&kind.offer, &kind.receive, &kind.accept, &kind.ongoing] {
+            m.mods.push(list.iter().map(|x| roll(x, rng)).collect());
+        }
+    }
+}
+
+/// `from` keeps the promise it gave `to` (slot 10 of the two
+/// pronouncement items).
+///
+/// About the two of them (`0x5baae0`), the pronouncement is made, read and
+/// kept at once. About a third empire (`against`, `0x5bb1d0`), it goes to
+/// that empire, to be read in its turn, and `Trade3rdPartyPronounce`
+/// changes how `from` gets on with `to`, and the third empire with `to`.
+pub fn keep_promise(
+    diplomacy: &mut Diplomacy,
+    rules: &DiplomacyRules,
+    parties: &[Party],
+    (from, to): (EmpireId, EmpireId),
+    (kind, against): (u8, Option<EmpireId>),
+    rng: &mut GameRng,
+) {
+    let find = |id: EmpireId| parties.iter().find(|p| p.id == id);
+    let (Some(a), Some(b)) = (find(from), find(to)) else {
+        return;
+    };
+    let Some(third) = against else {
+        let Some(r) = diplomacy.relation_mut(from, to) else {
+            return;
+        };
+        let i = usize::from(to != r.empires.0);
+        let mut m = Message::new(kind, from, to, 3, true);
+        roll_lists(&mut m, rules, rng);
+        take_effect(r, i, &m, (b, a), rules, rng);
+        receive(r, i, &m, b);
+        m.status = status::DONE;
+        if !m.lapses() {
+            keep(r, m, &rules.trade);
+        }
+        return;
+    };
+    let Some(c) = find(third) else {
+        return;
+    };
+    if let Some(side) = diplomacy
+        .relation_mut(third, from)
+        .and_then(|r| r.side_mut(third))
+    {
+        side.inbox.push(Message::new(kind, from, third, 3, false));
+    }
+    let row = usize::from(kind).checked_sub(usize::from(IMPOSE_SANCTIONS));
+    let Some(row) = row.and_then(|i| rules.third_party.get(i)) else {
+        return;
+    };
+    for (x, mods) in [(a, &row.between), (c, &row.third)] {
+        if let Some(r) = diplomacy.relation_mut(x.id, to) {
+            for m in mods {
+                relation_modifier(r, x, b, &roll(m, rng));
+            }
+        }
+    }
+}
+
+/// The allies that agreed to join a war go to war (`0x5c9c30`, slot 4 of
+/// an accepted `Fullfill Full Obligation`). Run right after
+/// [`settle_replies`], which sends each answer back to the empire that
+/// asked, where it lies in the inbox until that empire's turn.
+///
+/// The ally declares war with cause on the enemy, unless it is already at
+/// war with it or does not know it. The war starts at once, and the
+/// declaration, its effects done, goes to the enemy's inbox.
+pub fn join_wars(
+    diplomacy: &mut Diplomacy,
+    rules: &DiplomacyRules,
+    parties: &[Party],
+    rng: &mut GameRng,
+) {
+    let joins: Vec<(EmpireId, EmpireId)> = diplomacy
+        .relations
+        .iter()
+        .flat_map(|r| &r.sides)
+        .flat_map(|s| &s.inbox)
+        .filter(|m| m.kind == FULFILL_OBLIGATION && m.status == status::ACCEPTED)
+        .filter_map(|m| Some((m.to, m.against?)))
+        .collect();
+    let find = |id: EmpireId| parties.iter().find(|p| p.id == id);
+    for (ally, enemy) in joins {
+        let (Some(a), Some(e)) = (find(ally), find(enemy)) else {
+            continue;
+        };
+        let Some(r) = diplomacy.relation_mut(ally, enemy) else {
+            continue;
+        };
+        if r.stance == Stance::War {
+            continue;
+        }
+        let i = usize::from(enemy != r.empires.0);
+        let mut m = Message::new(DECLARE_WAR, ally, enemy, 3, true);
+        roll_lists(&mut m, rules, rng);
+        take_effect(r, i, &m, (e, a), rules, rng);
+        receive(r, i, &m, e);
+        m.status = status::DONE;
+        r.sides[i].inbox.push(m);
     }
 }
 
@@ -1591,11 +1837,7 @@ fn replace(
     r.pronouncements
         .retain(|x| x.kind != old || x.from != m.from);
     let mut made = Message::new(new, m.from, m.to, 3, false);
-    if let Some(kind) = rules.messages.get(usize::from(new)) {
-        for list in [&kind.offer, &kind.receive, &kind.accept, &kind.ongoing] {
-            made.mods.push(list.iter().map(|x| roll(x, rng)).collect());
-        }
-    }
+    roll_lists(&mut made, rules, rng);
     r.pronouncements.push(made);
 }
 
@@ -1691,7 +1933,15 @@ pub fn trade_size(terms: &TradeTerms, research: bool, from: &Party, to: &Party) 
 /// waits to be read again, one with no answer is dropped, and a
 /// pronouncement that is done is kept unless it lapses. Counter-offers
 /// are not ported.
-pub fn settle_replies(diplomacy: &mut Diplomacy, rules: &DiplomacyRules, parties: &[Party]) {
+///
+/// Returns the items that change hands (slot 4): a gift's whatever its
+/// status, a demand's and an exchange's once accepted.
+pub fn settle_replies(
+    diplomacy: &mut Diplomacy,
+    rules: &DiplomacyRules,
+    parties: &[Party],
+) -> Vec<crate::exchange::HandOver> {
+    let mut moved = Vec::new();
     let terms = &rules.trade;
     let find = |id: EmpireId| parties.iter().find(|p| p.id == id);
     for r in &mut diplomacy.relations {
@@ -1705,7 +1955,15 @@ pub fn settle_replies(diplomacy: &mut Diplomacy, rules: &DiplomacyRules, parties
             let me = if i == 0 { r.empires.0 } else { r.empires.1 };
             let read = std::mem::take(&mut r.sides[i].read);
             for mut m in read {
-                if m.from == me {
+                // Answered for good: by the other empire, or with a
+                // counter-offer, by the one that made the proposal.
+                let own = m.from == me;
+                let countered = !m.counter.is_empty();
+                if own && countered && m.status == status::COUNTER {
+                    m.status = status::NO_ANSWER;
+                }
+                let back = !own && m.status == status::COUNTER;
+                if own != countered && !back {
                     if m.status == status::ACCEPTED && !m.lapses() {
                         keep(r, m, terms);
                     }
@@ -1714,7 +1972,24 @@ pub fn settle_replies(diplomacy: &mut Diplomacy, rules: &DiplomacyRules, parties
                 if m.status > 6 {
                     m.status = status::NO_ANSWER;
                 }
-                if m.status == status::ACCEPTED {
+                let accepted = m.status == status::ACCEPTED;
+                if m.kind == GIFT || (accepted && matches!(m.kind, DEMAND | EXCHANGE)) {
+                    let [given, asked] = &m.items;
+                    for (from, to, items) in [(m.from, m.to, given), (m.to, m.from, asked)] {
+                        if !items.is_empty() {
+                            let items = items.clone();
+                            moved.push(crate::exchange::HandOver { from, to, items });
+                        }
+                    }
+                }
+                if accepted && countered {
+                    moved.push(crate::exchange::HandOver {
+                        from: m.from,
+                        to: m.to,
+                        items: m.counter.clone(),
+                    });
+                }
+                if accepted {
                     if let (Some(a), Some(b)) = (find(m.from), find(m.to)) {
                         for x in m.list(2).to_vec() {
                             relation_modifier(r, a, b, &x);
@@ -1732,6 +2007,7 @@ pub fn settle_replies(diplomacy: &mut Diplomacy, rules: &DiplomacyRules, parties
             }
         }
     }
+    moved
 }
 
 /// The start of a side's turn (`0x5b3a20`): the four proposal counters
@@ -1896,19 +2172,31 @@ pub fn diplomacy_turn(
 /// trade agreement (relation + 1) / 2, otherwise the attitude's
 /// (relation + casus belli) / 4; plus `BaseCore` up to 60 and the
 /// governments' view; plus the core reaction for peace (`CRPeaceT`),
-/// treaties (`CRTreaty`) or trade (`CRTradeM`).
+/// treaties (`CRTreaty`) or trade (`CRTradeM`). Gifts, demands and
+/// exchanges (`0x5bccc0`) go by the relation as trade does, with
+/// `CRExchng`, an exchange 100 lower (`0x5bd490`).
 pub fn message_value(r: &Relation, m: &Message) -> i32 {
-    let Some(s) = r.side(m.to) else {
+    // With a counter-offer, the sender judges a gift, a demand or an
+    // exchange (`0x5bccc0`).
+    let goods = (GIFT..=EXCHANGE).contains(&m.kind);
+    let judge = if goods && !m.counter.is_empty() {
+        m.from
+    } else {
+        m.to
+    };
+    let Some(s) = r.side(judge) else {
         return 0;
     };
     let common = s.base_core.min(60) + s.government;
     let k = m.kind;
     if is_peace(k) {
         (s.casus_belli + 1) / 2 + common + s.reactions[1]
-    } else if is_treaty(k) || k == 24 {
+    } else if is_treaty(k) || k == FULFILL_OBLIGATION {
         (r.relation + s.casus_belli) / 4 + common + s.reactions[0]
     } else if (25..=30).contains(&k) {
         (r.relation + 1) / 2 + common + s.reactions[2]
+    } else if goods {
+        (r.relation + 1) / 2 + common + s.reactions[3] - if k == EXCHANGE { 100 } else { 0 }
     } else {
         (r.relation + s.casus_belli) / 4 + common
     }
@@ -2335,6 +2623,71 @@ mod tests {
     }
 
     #[test]
+    fn a_threat_justifies_a_war() {
+        let r = rules();
+        let (a, b) = (party(0, 0, 0), party(1, 0, 0));
+        let mut d = Diplomacy::default();
+        establish(&mut d, &r, &a, &b, 1);
+        d.send(Message::new(THREAT, b.id, a.id, 3, false)).unwrap();
+        let mut rng = GameRng::new(1);
+        let rel = &mut d.relations[0];
+        relation_turn(rel, &r, &a, &b, &mut rng, &mut Vec::new(), &mut Vec::new());
+        assert_eq!(rel.sides[0].flags & DEMANDED, DEMANDED);
+        assert_eq!(rel.sides[1].flags & DEMANDED, 0);
+        assert_eq!(rel.stance, Stance::Neutral);
+        // It is not kept.
+        settle_replies(&mut d, &r, &[a, b]);
+        assert!(d.relations[0].pronouncements.is_empty());
+    }
+
+    #[test]
+    fn an_ally_joins_a_war() {
+        let r = rules();
+        let parties = [party(0, 0, 0), party(1, 0, 0), party(2, 0, 0)];
+        let [a, b, c] = &parties;
+        for (answer, stance) in [
+            (status::ACCEPTED, Stance::War),
+            (status::REFUSED, Stance::Neutral),
+        ] {
+            let mut d = Diplomacy::default();
+            for (x, y) in [(a, b), (a, c), (b, c)] {
+                establish(&mut d, &r, x, y, 1);
+            }
+            start_war(d.relation_mut(a.id, c.id).unwrap());
+            let mut m = Message::new(FULFILL_OBLIGATION, a.id, b.id, 3, true);
+            m.against = Some(c.id);
+            d.send(m).unwrap();
+            let mut rng = GameRng::new(1);
+            let mut turn = |d: &mut Diplomacy| {
+                for rel in &mut d.relations {
+                    let find = |id| parties.iter().find(|p| p.id == id).unwrap();
+                    let (x, y) = (find(rel.empires.0), find(rel.empires.1));
+                    relation_turn(rel, &r, x, y, &mut rng, &mut Vec::new(), &mut Vec::new());
+                }
+            };
+            turn(&mut d);
+            d.reply(b.id, a.id, 0, answer, 3).unwrap();
+            settle_replies(&mut d, &r, &parties);
+            join_wars(&mut d, &r, &parties, &mut GameRng::new(2));
+            let war = |d: &Diplomacy| d.relation(b.id, c.id).unwrap().stance;
+            assert_eq!(war(&d), stance);
+            // The ally had cause, and the declaration is kept.
+            turn(&mut d);
+            settle_replies(&mut d, &r, &parties);
+            join_wars(&mut d, &r, &parties, &mut GameRng::new(2));
+            let rel = d.relation(b.id, c.id).unwrap();
+            assert_eq!(rel.stance, stance);
+            let joined = answer == status::ACCEPTED;
+            assert_eq!(rel.war_declaration.is_some(), joined);
+            assert_eq!(
+                rel.sides[0].flags & (DECLARED_WAR | DECLARED_JUSTIFIED_WAR),
+                if joined { DECLARED_JUSTIFIED_WAR } else { 0 }
+            );
+            assert!(d.relation(a.id, b.id).unwrap().sides[0].inbox.is_empty());
+        }
+    }
+
+    #[test]
     fn declaring_war() {
         let mut r = rules();
         r.messages[usize::from(DECLARE_WAR)] = moo3_data::rules::diplomacy::MessageRules {
@@ -2382,6 +2735,124 @@ mod tests {
         lose_contact(&mut d, a.id, b.id);
         assert_eq!(d.relations[0].sides[1].flags, 0);
         assert!(d.relations[0].war_declaration.is_none());
+    }
+
+    #[test]
+    fn gifts_warm_the_receiver_and_items_move_when_settled() {
+        let r = rules();
+        let item = |app, worth| crate::exchange::Item {
+            goods: crate::exchange::Goods::Tech(app),
+            worth,
+        };
+        let (a, mut b) = (party(0, 0, 0), party(1, 0, 0));
+        b.gross_product = 1000;
+        let parties = [a.clone(), b.clone()];
+        let start = || {
+            let mut d = Diplomacy::default();
+            establish(&mut d, &r, &a, &b, 1);
+            d.relations[0].relation = 0;
+            d.relations[0].base = 0;
+            d
+        };
+        let read = |d: &mut Diplomacy| {
+            let rel = &mut d.relations[0];
+            let mut rng = GameRng::new(2);
+            read_messages(rel, 1, &r, &b, &a, &mut rng, &mut Vec::new());
+        };
+
+        let mut d = start();
+        let mut gift = Message::new(GIFT, a.id, b.id, 3, true);
+        gift.items[0] = vec![item(7, [90, 10])];
+        d.send(gift).unwrap();
+        let before = d.relations[0].sides[0].reactions[5];
+        read(&mut d);
+        // 10 to the receiver: 2000 x 10 / 1000 = 20 points, less the 10
+        // that reading it took off every reaction; twice that comes off
+        // how much gifts please the giver.
+        assert_eq!(d.relations[0].relation, 10);
+        assert_eq!(d.relations[0].sides[0].reactions[5], before - 20);
+        assert!(d.reply(b.id, a.id, 0, status::REFUSED, 3).is_err());
+        let moved = settle_replies(&mut d, &r, &parties);
+        assert_eq!(moved.len(), 1);
+        assert_eq!((moved[0].from, moved[0].to), (a.id, b.id));
+        assert!(d.relations[0].sides[1].read.is_empty());
+        assert!(settle_replies(&mut d, &r, &parties).is_empty());
+
+        // A demand and an exchange only when accepted.
+        for kind in [DEMAND, EXCHANGE] {
+            for answer in [status::ACCEPTED, status::REFUSED] {
+                let mut d = start();
+                let mut m = Message::new(kind, a.id, b.id, 3, true);
+                m.items[1] = vec![item(3, [5, 5])];
+                if kind == EXCHANGE {
+                    m.items[0] = vec![item(4, [5, 5])];
+                }
+                d.send(m).unwrap();
+                read(&mut d);
+                d.reply(b.id, a.id, 0, answer, 3).unwrap();
+                let moved = settle_replies(&mut d, &r, &parties);
+                let ways: Vec<_> = moved.iter().map(|m| (m.from, m.to)).collect();
+                match (answer, kind) {
+                    (status::REFUSED, _) => assert!(ways.is_empty()),
+                    (_, DEMAND) => assert_eq!(ways, [(b.id, a.id)]),
+                    _ => assert_eq!(ways, [(a.id, b.id), (b.id, a.id)]),
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn a_counter_offer_goes_back_to_the_sender() {
+        let r = rules();
+        let (a, b) = (party(0, 0, 0), party(1, 0, 0));
+        let parties = [a.clone(), b.clone()];
+        let wanted = vec![crate::exchange::Item {
+            goods: crate::exchange::Goods::Tech(3),
+            worth: [5, 5],
+        }];
+        let read = |d: &mut Diplomacy, i: usize| {
+            let (me, from) = if i == 0 { (&a, &b) } else { (&b, &a) };
+            let (mut rng, mut told) = (GameRng::new(2), Vec::new());
+            let rel = &mut d.relations[0];
+            read_messages(rel, i, &r, me, from, &mut rng, &mut told);
+            told.len()
+        };
+        for answer in [status::ACCEPTED, status::REFUSED, status::COUNTER] {
+            let mut d = Diplomacy::default();
+            establish(&mut d, &r, &a, &b, 1);
+            d.send(Message::new(NON_AGGRESSION_PACT, a.id, b.id, 3, false))
+                .unwrap();
+            read(&mut d, 1);
+            let pair = (b.id, a.id);
+            d.counter(pair, 0, 3, wanted.clone()).unwrap();
+            // A change of mind leaves no counter-offer behind.
+            d.reply(b.id, a.id, 0, status::REFUSED, 3).unwrap();
+            assert!(d.relations[0].sides[1].read[0].counter.is_empty());
+            d.counter(pair, 0, 3, wanted.clone()).unwrap();
+            assert!(settle_replies(&mut d, &r, &parties).is_empty());
+            assert_eq!(read(&mut d, 0), 1, "the sender hears of it");
+            // Only the other empire can make one.
+            let own = (a.id, b.id);
+            assert!(d.counter(own, 0, 3, wanted.clone()).is_err());
+            if answer != status::COUNTER {
+                d.reply(a.id, b.id, 0, answer, 3).unwrap();
+            }
+            let moved = settle_replies(&mut d, &r, &parties);
+            let kept = |d: &Diplomacy| d.relations[0].treaty.is_some();
+            match answer {
+                status::ACCEPTED => {
+                    assert_eq!(moved.len(), 1);
+                    assert_eq!((moved[0].from, moved[0].to), (a.id, b.id));
+                    assert_eq!(moved[0].items, wanted);
+                }
+                _ => assert!(moved.is_empty()),
+            }
+            assert!(!kept(&d), "the other empire reads the answer first");
+            let heard = usize::from(answer != status::COUNTER);
+            assert_eq!(read(&mut d, 1), heard);
+            assert!(settle_replies(&mut d, &r, &parties).is_empty());
+            assert_eq!(kept(&d), answer == status::ACCEPTED);
+        }
     }
 
     #[test]
@@ -2666,6 +3137,53 @@ mod tests {
         let mut gains = Vec::new();
         trade_turn(&mut rel, 0, &a, &b, &mut rng, &mut gains);
         assert!(gains.iter().all(|g| g.income < 0 && g.research == 0));
+    }
+
+    #[test]
+    fn promises_are_kept() {
+        use moo3_data::rules::diplomacy::{modifiers, ThirdPartyPromise};
+        let mut r = rules();
+        r.third_party = vec![ThirdPartyPromise::default(); 9];
+        r.third_party[0].between = modifiers("DiploPts+=12");
+        r.third_party[0].third = modifiers("DiploPts+=-9");
+        let parties = [party(0, 0, 0), party(1, 0, 0), party(2, 0, 0)];
+        let mut d = Diplomacy::default();
+        for (a, b) in [(0, 1), (0, 2), (1, 2)] {
+            establish(&mut d, &r, &parties[a], &parties[b], 1);
+        }
+        for r in &mut d.relations {
+            r.relation = 0;
+        }
+        let [a, b, c] = [0, 1, 2].map(EmpireId);
+        let mut rng = GameRng::new(4);
+        // Tribute is paid at once, and stays.
+        keep_promise(&mut d, &r, &parties, (b, a), (PAY_TRIBUTE, None), &mut rng);
+        let pair = d.relation(a, b).unwrap();
+        assert_eq!(pair.side(b).unwrap().flags, PAYS_TRIBUTE);
+        assert_eq!(pair.side(a).unwrap().flags, GETS_TRIBUTE);
+        assert_eq!(pair.pronouncements.len(), 1);
+        keep_promise(
+            &mut d,
+            &r,
+            &parties,
+            (a, b),
+            (END_THEIR_TRIBUTE, None),
+            &mut rng,
+        );
+        let pair = d.relation_mut(a, b).unwrap();
+        assert!(pair.sides.iter().all(|s| s.flags == 0));
+        assert!(pair.pronouncements.is_empty());
+        pair.relation = 0;
+        // Sanctions on a third empire wait for it to read them, and it
+        // blames the empire they were promised to.
+        let promise = (IMPOSE_SANCTIONS, Some(c));
+        keep_promise(&mut d, &r, &parties, (a, b), promise, &mut rng);
+        assert!(d.relation(a, b).unwrap().relation > 0);
+        assert!(d.relation(b, c).unwrap().relation < 0);
+        let wronged = d.relation(a, c).unwrap();
+        assert_eq!(wronged.relation, 0);
+        let inbox = &wronged.side(c).unwrap().inbox;
+        assert_eq!((inbox[0].kind, inbox[0].from), (IMPOSE_SANCTIONS, a));
     }
 
     #[test]

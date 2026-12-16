@@ -5,9 +5,8 @@
 //!
 //! Ported so far: the budget from the planet's income and balance, the
 //! split, research, the three build queues' points, and terraforming's
-//! money (category 4, spent by `crate::terraform`). The military,
-//! pollution clean-up and the planet's transfers are not built yet, so
-//! they spend nothing.
+//! money (category 4, spent by `crate::terraform`), and the grants an
+//! empire gives. Pollution clean-up is not built yet, so it costs nothing.
 
 use moo3_core::{Fixed, StableHash, StateHasher};
 
@@ -37,13 +36,29 @@ pub const TIERS: usize = 8;
 pub struct Budget {
     /// Money the planet holds (colony `+0x88`); negative is debt.
     pub balance: i64,
-    /// The tax the planet raised at its own rate last turn (planet
-    /// `+0x30`, through slot 41 to itself).
+    /// The tax that came to the planet last turn (planet `+0x30`, through
+    /// slot 41): what it raised at its own rate and, where it collects
+    /// for its system, the system's.
     pub income: i64,
+    /// The empire whose system tax this planet collects (the system's
+    /// `+0x1c`): the first planet an empire has in a system, until it
+    /// loses it.
+    pub collects_for: Option<moo3_core::EmpireId>,
+    /// Grants from its empire on their way (planet `+0x40`), given with
+    /// the orders ([`crate::budget::grants`]).
+    pub granting: i64,
+    /// The grants that reached it last turn (planet `+0x3c`), already in
+    /// its balance. The governor's split counts them as income.
+    pub granted: i64,
     /// Spending shares by category, in thousandths (order 6).
     pub shares: [u16; CATEGORIES],
     /// Research points bought this turn (colony `+0x1d0`).
     pub research_points: i64,
+    /// What the planet pays to keep up what stands on it, by category
+    /// (colony `+0x9e` to `+0xa6`, [`crate::upkeep::planet_upkeep`]).
+    pub upkeep: [i64; crate::upkeep::CATEGORIES],
+    /// Its pollution, which it also pays to clean up.
+    pub pollution: crate::pollution::Pollution,
 }
 
 impl Default for Budget {
@@ -51,9 +66,29 @@ impl Default for Budget {
         Self {
             balance: 0,
             income: 0,
+            collects_for: None,
+            granting: 0,
+            granted: 0,
             shares: DEFAULT_SHARES,
             research_points: 0,
+            upkeep: [0; crate::upkeep::CATEGORIES],
+            pollution: crate::pollution::Pollution::default(),
         }
+    }
+}
+
+impl Budget {
+    /// The planet's fixed costs (slot 187, `0x69a0f0`): its upkeep, and
+    /// cleaning up the pollution it has before it builds.
+    pub fn fixed_costs(&self) -> i64 {
+        self.upkeep.iter().sum::<i64>() + self.pollution.cost(0)
+    }
+
+    /// What its empire granted it arrives (slot 25, `0x6b49f0`, just
+    /// before the taxes of its turn).
+    pub fn receive_grants(&mut self) {
+        self.granted = std::mem::take(&mut self.granting);
+        self.balance = self.balance.saturating_add(self.granted);
     }
 }
 
@@ -61,10 +96,17 @@ impl StableHash for Budget {
     fn stable_hash(&self, h: &mut StateHasher) {
         h.i64(self.balance);
         h.i64(self.income);
+        h.u32(self.collects_for.map_or(u32::MAX, |e| e.0));
+        h.i64(self.granting);
+        h.i64(self.granted);
         for s in self.shares {
             h.u32(u32::from(s));
         }
         h.i64(self.research_points);
+        for v in self.upkeep {
+            h.i64(v);
+        }
+        h.value(&self.pollution);
     }
 }
 
@@ -135,15 +177,20 @@ pub fn pay_interest(b: &mut Budget, rate: Fixed) -> i64 {
 
 /// Money the planet can spend (slot 246, `0x69f940`): its balance, plus
 /// its income capped at twice its gross product plus the balance (slot
-/// 247). The budget to split (slot 245) is this less fixed costs (slot
-/// 187: assigned amounts and pollution clean-up) and a transfer (slot
-/// 184), which are not ported yet and are 0 here.
+/// 247).
 pub fn available(b: &Budget, gross_product: i64) -> i64 {
     let cap = gross_product.saturating_mul(2).saturating_add(b.balance);
     b.income.min(cap).saturating_add(b.balance)
 }
 
-/// What each category gets from a budget (slot 363, `0x69a410`): `budget
+/// The budget to split (slot 245, `0x69f8f0`): the money [`available`]
+/// less the planet's fixed costs. (The original also takes off a
+/// transfer, slot 184, which nothing in the port sets.)
+pub fn to_split(b: &Budget, gross_product: i64) -> i64 {
+    available(b, gross_product) - b.fixed_costs()
+}
+
+/// What each category may have of a budget (slot 363, `0x69a410`): `budget
 /// x share / 1000`, as the original's unsigned 32-bit arithmetic does.
 /// Nothing when the budget is under 1. Research gets nothing without
 /// research capacity.
@@ -211,7 +258,7 @@ pub fn buy_in_tiers(
         let price = tier_price(table, tier, level);
         let mut spend = left;
         if tier < TIERS - 1 {
-            let full = (price * Fixed::from_int(capacity)).trunc();
+            let full = crate::projects::ceil(price * Fixed::from_int(capacity));
             if full <= left {
                 spend = full;
             }
@@ -308,17 +355,20 @@ pub struct Capacity<'a> {
     /// `OverDriveProd` and its price level (slot 369, `OverProd` adds).
     pub build_prices: &'a [Vec<Fixed>],
     pub build_level: usize,
-    /// Whether the military queue has anything in it (`0x6653f0` on
-    /// colony `+0x18`); an empty queue's money is set aside.
-    pub military_queued: bool,
-    /// The same for the planetary queue (`+0x34`).
-    pub planetary_queued: bool,
-    /// The same for the improvement queue (`+0x50`).
-    pub improvements_queued: bool,
-    /// What finishing the planet's terraforming costs, truncated (slot
+    /// The build points the military, planetary and improvement queues
+    /// still need (`0x6653f0` on colony `+0x18`, `+0x34` and `+0x50`,
+    /// [`crate::shipyard::points_left`]): they take money for no more.
+    pub needs: [i64; 3],
+    /// The planet's regions.
+    pub regions: usize,
+    /// What finishing the planet's terraforming costs, rounded up (slot
     /// 122, `0x695070`): terraforming's money is capped at it, and is 0
     /// when it is 0.
     pub terraform_cap: i64,
+    /// The terraforming upkeep, truncated (slot 349), and what clearing
+    /// the planet's specials takes (slot 374).
+    pub terraform_upkeep: i64,
+    pub clearing: i64,
 }
 
 /// What a turn of spending bought.
@@ -336,10 +386,136 @@ pub struct Bought {
     /// Money for terraforming, not yet taken from the balance: the caller
     /// takes off what is spent.
     pub terraform: i64,
-    /// What is left of the money available (slot 246) once the build
-    /// queues have theirs: clearing planet specials is paid from it
-    /// (slot 45, before terraforming).
-    pub left: i64,
+    /// What was paid toward clearing planet specials (slot 45, before
+    /// terraforming), from the money available (slot 246) less the
+    /// upkeep.
+    pub clearing: i64,
+}
+
+/// The money for the build queues (the end of slot 363, `0x69a410`), from
+/// what their shares allow (`money`) and the points they need (`needs`).
+///
+/// It goes price tier by price tier, as the points will be bought. A
+/// tier sells up to the planet's industry, the last one without limit,
+/// and every AU also brings pollution to clean up, which comes out of the
+/// queue's share too ([`crate::pollution::Pollution::factor`]) once the
+/// planet absorbs no more. Each tier's points go to the queues by what
+/// they could pay for, never past what they need. Returns the money for
+/// the points alone; clean-up is paid on its own.
+pub fn build_money(
+    prices: &[Vec<Fixed>],
+    level: usize,
+    industry: i64,
+    money: [i64; 3],
+    needs: [i64; 3],
+    pollution: &crate::pollution::Pollution,
+) -> [i64; 3] {
+    let mut assigned = [0i64; 3];
+    let mut money = money.map(|v| v.max(0));
+    let mut needs = needs.map(|v| v.max(0));
+    let mut total: i64 = money.iter().sum();
+    let factor = pollution.factor();
+    let mut free = pollution.free();
+    for tier in 0..TIERS {
+        for q in 0..3 {
+            if needs[q] == 0 {
+                total -= std::mem::take(&mut money[q]);
+            }
+        }
+        let mut points: i64 = needs.iter().sum();
+        if total < 1 || points == 0 {
+            break;
+        }
+        let price = tier_price(prices, tier, level);
+        if tier < TIERS - 1 {
+            points = points.min(industry);
+        }
+        let plain = price * Fixed::from_int(points);
+        // `sum` AU of building with its clean-up.
+        let dirty = |sum: Fixed| {
+            if free == Fixed::ZERO {
+                sum * factor
+            } else if free > sum {
+                sum
+            } else {
+                (sum - free) * factor + free
+            }
+        };
+        let mut unit = price;
+        let cost;
+        let spent;
+        if dirty(plain).trunc() < total {
+            // The tier sells all it can.
+            cost = dirty(plain);
+            spent = plain.round();
+            if free > plain {
+                free -= plain;
+            } else {
+                unit = unit * factor;
+                free = Fixed::ZERO;
+            }
+        } else {
+            // The money runs out here.
+            cost = Fixed::from_int(total);
+            let mut clean = cost;
+            if free > clean {
+                free -= clean;
+            } else {
+                clean = (clean - free).checked_div(factor).unwrap_or(Fixed::ZERO) + free;
+                // The original divides the price here, where it multiplies
+                // it above.
+                unit = unit.checked_div(factor).unwrap_or(unit);
+                free = Fixed::ZERO;
+            }
+            points = clean.checked_div(price).map_or(0, Fixed::trunc);
+            spent = clean.round();
+        }
+        let mut weights = [0i64; 3];
+        for q in 0..3 {
+            weights[q] = money[q].min(crate::projects::ceil(unit * Fixed::from_int(needs[q])));
+        }
+        let got = share_points(Fixed::from_int(points), weights, needs);
+        let paid = share_points(cost, got, money);
+        let part = share_points(Fixed::from_int(spent), got, money);
+        for q in 0..3 {
+            needs[q] = (needs[q] - got[q]).max(0);
+            money[q] = (money[q] - paid[q]).max(0);
+            assigned[q] += part[q];
+        }
+        total -= cost.round();
+    }
+    assigned
+}
+
+/// What a planet's queues would spend at its own shares, or at `shares`
+/// where given (slot 189, `0x69a260`), from its figures as they stand.
+pub fn planned_building(
+    prices: &[Vec<Fixed>],
+    level: usize,
+    planet: &crate::system::Planet,
+    shares: Option<&[u16; CATEGORIES]>,
+) -> i64 {
+    let (b, l) = (&planet.budget, &planet.economy);
+    let parts = split(
+        to_split(b, l.gross_product),
+        shares.unwrap_or(&b.shares),
+        l.research.trunc(),
+    );
+    let queues = [
+        &planet.ship_queue,
+        &planet.planet_queue,
+        &planet.improvement_queue,
+    ];
+    build_money(
+        prices,
+        level,
+        l.industry.trunc(),
+        [parts[MILITARY], parts[PLANETARY], parts[IMPROVEMENTS]],
+        queues.map(|q| crate::shipyard::points_left(q)),
+        &b.pollution,
+    )
+    .iter()
+    .sum()
 }
 
 /// One turn of a planet's spending (slot 45): split the budget, buy
@@ -347,41 +523,64 @@ pub struct Bought {
 /// (military, planetary and improvements) from industry with their money
 /// together (`0x69b930`), shared out by [`share_points`]. What was spent
 /// comes off the balance.
+///
+/// The upkeep of the first three categories is paid first, as far as the
+/// money goes (it can also leave nothing for what follows), then cleaning
+/// up pollution, then clearing specials. What was assigned to
+/// terraforming's upkeep joins category 4's money, in proportion when the
+/// money left is short of it.
 pub fn spend(b: &mut Budget, gross_product: i64, c: &Capacity<'_>) -> Bought {
-    let budget = available(b, gross_product);
-    let money_available = budget;
+    let budget = to_split(b, gross_product);
+    let money_available = available(b, gross_product);
     let mut parts = split(budget, &b.shares, c.research);
-    if !c.military_queued {
-        parts[MILITARY] = 0;
-    }
-    if !c.planetary_queued {
-        parts[PLANETARY] = 0;
-    }
-    if !c.improvements_queued {
-        parts[IMPROVEMENTS] = 0;
-    }
     parts[TERRAFORMING] = parts[TERRAFORMING].min(c.terraform_cap.max(0));
+    let money = build_money(
+        c.build_prices,
+        c.build_level,
+        c.industry,
+        [parts[MILITARY], parts[PLANETARY], parts[IMPROVEMENTS]],
+        c.needs,
+        &b.pollution,
+    );
+    let building: i64 = money.iter().sum();
+    let owed = b.upkeep[MILITARY] + b.upkeep[PLANETARY] + b.upkeep[IMPROVEMENTS];
+    let paid = owed.min(money_available).max(0);
+    let left = money_available - owed;
+    let cleaned = b.pollution.clean(building, left, c.regions);
+    let left = left - cleaned;
+    let clearing = if c.clearing > 0 && left > 0 {
+        c.clearing.min(left)
+    } else {
+        0
+    };
+    let assigned = b.upkeep[TERRAFORMING] - c.clearing;
+    if assigned > 0 && c.terraform_upkeep != 0 {
+        let left = left - clearing;
+        parts[TERRAFORMING] += if left < 1 {
+            0
+        } else if left < assigned {
+            (Fixed::from_int(left).div_int(assigned) * Fixed::from_int(c.terraform_upkeep)).trunc()
+        } else {
+            c.terraform_upkeep
+        };
+    }
     let (research, research_tiers) = buy_in_tiers(
         c.research_prices,
         c.research_level,
         c.research,
         parts[RESEARCH],
     );
-    let money = [parts[MILITARY], parts[PLANETARY], parts[IMPROVEMENTS]];
-    let points = buy_research(
-        c.build_prices,
-        c.build_level,
-        c.industry,
-        money.iter().sum(),
-    );
-    let [military_points, planetary_points, improvement_points] = share_points(points, money);
+    let points = buy_research(c.build_prices, c.build_level, c.industry, building);
+    let [military_points, planetary_points, improvement_points] =
+        share_points(Fixed::from_int(points), money, NO_LIMIT);
     b.research_points = research;
     b.balance = b
         .balance
+        .saturating_sub(paid)
+        .saturating_sub(cleaned)
+        .saturating_sub(clearing)
         .saturating_sub(parts[RESEARCH])
-        .saturating_sub(parts[MILITARY])
-        .saturating_sub(parts[PLANETARY])
-        .saturating_sub(parts[IMPROVEMENTS]);
+        .saturating_sub(building);
     Bought {
         research,
         research_tiers,
@@ -389,18 +588,20 @@ pub fn spend(b: &mut Budget, gross_product: i64, c: &Capacity<'_>) -> Bought {
         planetary_points,
         improvement_points,
         terraform: parts[TERRAFORMING],
-        left: money_available - parts[MILITARY] - parts[PLANETARY] - parts[IMPROVEMENTS],
+        clearing,
     }
 }
 
+/// No cap for [`share_points`].
+const NO_LIMIT: [i64; 3] = [u32::MAX as i64; 3];
+
 /// Share `points` between the three build queues by their money
-/// (`0x69b9c0`, with no caps as `0x69b930` calls it). Each queue gets its
-/// share of the points, truncated. Of what is left, the queue with the
-/// second least money (above 0) gets one point if at least two are left,
-/// then the one with the least gets one; the rest go one at a time to the
-/// queue whose exact share is furthest above what it has (the first on a
-/// tie).
-pub fn share_points(points: i64, money: [i64; 3]) -> [i64; 3] {
+/// (`0x69b9c0`), none past its cap. Each queue gets its share of the
+/// points, truncated. Of what is left, the queue with the second least
+/// money (above 0) gets one point if at least two are left, then the one
+/// with the least gets one; the rest go one at a time to the queue whose
+/// exact share is furthest above what it has (the first on a tie).
+pub fn share_points(points: Fixed, money: [i64; 3], caps: [i64; 3]) -> [i64; 3] {
     let mut got = [0i64; 3];
     let mut m = money.map(|v| u32::try_from(v.max(0)).unwrap_or(u32::MAX));
     let total = m.iter().map(|&v| u64::from(v)).sum::<u64>();
@@ -410,7 +611,11 @@ pub fn share_points(points: i64, money: [i64; 3]) -> [i64; 3] {
     if total > 0x7fff_ffff {
         m = m.map(|v| v >> 1);
     }
-    let points = Fixed::from_int(points.clamp(-1, i64::from(i32::MAX)));
+    let points = if points > Fixed::from_int(i64::from(i32::MAX)) {
+        Fixed::from_int(i64::from(i32::MAX))
+    } else {
+        points.max(Fixed::from_int(-1))
+    };
     let exact: [Fixed; 3] = m.map(|v| {
         if v == 0 {
             Fixed::ZERO
@@ -419,16 +624,18 @@ pub fn share_points(points: i64, money: [i64; 3]) -> [i64; 3] {
         }
     });
     for i in 0..3 {
-        got[i] = exact[i].trunc();
+        got[i] = exact[i].trunc().min(caps[i]);
     }
-    let mut left = points.trunc() - got.iter().sum::<i64>();
+    let room: i64 = caps.iter().sum();
+    let mut left = points.trunc().min(room) - got.iter().sum::<i64>();
     if left <= 0 {
         return got;
     }
-    // The least and second least money among queues that have some.
+    // The least and second least money among queues that have some and
+    // can take more.
     let (mut least, mut second) = (None::<usize>, None::<usize>);
     for i in 0..3 {
-        if m[i] == 0 {
+        if m[i] == 0 || got[i] >= caps[i] {
             continue;
         }
         match least {
@@ -461,7 +668,7 @@ pub fn share_points(points: i64, money: [i64; 3]) -> [i64; 3] {
     while left > 0 {
         let mut best = None;
         let mut gap = Fixed::from_int(i64::from(i32::MIN));
-        for i in 0..3 {
+        for i in (0..3).filter(|&i| got[i] < caps[i]) {
             let g = exact[i] - Fixed::from_int(got[i]);
             if g > gap {
                 gap = g;
@@ -611,12 +818,50 @@ mod tests {
         assert_eq!(buy_research(&t, 0, 1_000_000, 70_000), 70_000 - 65_536);
     }
 
+    /// A planet whose building makes no pollution.
+    fn clean() -> crate::pollution::Pollution {
+        crate::pollution::Pollution {
+            per_unit: Fixed::ZERO,
+            ..Default::default()
+        }
+    }
+
+    #[test]
+    fn queues_get_only_the_money_they_can_use() {
+        let t = prices();
+        let buy = |money, needs, p: &_| build_money(&t, 0, 50, money, needs, p);
+        // 30 points at 1 AU each is all the first queue needs.
+        assert_eq!(buy([180, 0, 0], [30, 0, 0], &clean()), [30, 0, 0]);
+        // An empty queue takes nothing, and leaves the tier to the other.
+        assert_eq!(buy([100, 50, 0], [0, 1000, 0], &clean()), [0, 50, 0]);
+        // 50 points at 1, then 130 AU at 2, which buy 50 at 2 and leave
+        // 30 for the third tier.
+        assert_eq!(buy([180, 0, 0], [1000, 0, 0], &clean()), [180, 0, 0]);
+        // With clean-up at 1 AU for each AU, 50 points cost 100 of the
+        // 180, and the 80 left are half for points.
+        let dirty = crate::pollution::Pollution::default();
+        assert_eq!(buy([180, 0, 0], [1000, 0, 0], &dirty), [90, 0, 0]);
+        // The planet absorbs the first 60: 50 points for 50, then 130
+        // at 2, of which 10 are free and 120 cost double.
+        let absorbs = crate::pollution::Pollution {
+            base: Fixed::from_int(-60),
+            ..dirty
+        };
+        assert_eq!(buy([180, 0, 0], [1000, 0, 0], &absorbs), [120, 0, 0]);
+        // No industry buys nothing before the last tier (128 AU a point).
+        assert_eq!(
+            build_money(&t, 0, 0, [1280, 0, 0], [5, 0, 0], &clean()),
+            [640, 0, 0]
+        );
+    }
+
     #[test]
     fn spending_takes_research_from_the_balance() {
         let t = prices();
         let mut b = Budget {
             balance: 0,
             income: 1000,
+            pollution: clean(),
             ..Budget::default()
         };
         let c = Capacity {
@@ -626,10 +871,11 @@ mod tests {
             industry: 50,
             build_prices: &t,
             build_level: 0,
-            military_queued: false,
-            planetary_queued: false,
-            improvements_queued: false,
+            needs: [0; 3],
+            regions: 1,
             terraform_cap: 0,
+            terraform_upkeep: 0,
+            clearing: 0,
         };
         let p = spend(&mut b, 1000, &c).research;
         assert_eq!(p, 100 + 40);
@@ -641,33 +887,112 @@ mod tests {
         let mut b = Budget {
             balance: 0,
             income: 1000,
+            pollution: clean(),
             ..Budget::default()
         };
         let got = spend(
             &mut b,
             1000,
             &Capacity {
-                military_queued: true,
+                needs: [1000, 0, 0],
                 ..c
             },
         );
         assert_eq!(got.research, 140);
         assert_eq!(got.military_points, 50 + 50 + 7);
         assert_eq!(b.balance, -360);
+        // The same with pollution: 90 for points and 90 to clean up.
+        let mut b = Budget {
+            balance: 0,
+            income: 1000,
+            ..Budget::default()
+        };
+        let got = spend(
+            &mut b,
+            1000,
+            &Capacity {
+                needs: [1000, 0, 0],
+                ..c
+            },
+        );
+        assert_eq!(got.military_points, 50 + 20);
+        assert_eq!(b.balance, -360);
+        assert_eq!(b.pollution.unpaid, 0);
+    }
+
+    #[test]
+    fn upkeep_is_paid_before_the_shares() {
+        let t: Vec<Vec<Fixed>> = vec![vec![Fixed::ONE]; TIERS];
+        let c = Capacity {
+            research: 1000,
+            research_prices: &t,
+            research_level: 0,
+            industry: 0,
+            build_prices: &t,
+            build_level: 0,
+            needs: [0; 3],
+            regions: 1,
+            terraform_cap: 0,
+            terraform_upkeep: 0,
+            clearing: 0,
+        };
+        let mut b = Budget {
+            income: 1000,
+            shares: [0, 0, 0, 0, 0, 500, 0],
+            upkeep: [0, 60, 10, 30, 0],
+            ..Budget::default()
+        };
+        // 100 of upkeep, then half of the 900 left for research.
+        assert_eq!(to_split(&b, 5000), 900);
+        assert_eq!(spend(&mut b, 5000, &c).research, 450);
+        assert_eq!(b.balance, -550);
+        // Money short of the upkeep all goes to it, and nothing else.
+        let mut poor = Budget {
+            income: 70,
+            balance: 0,
+            ..b.clone()
+        };
+        let got = spend(&mut poor, 5000, &Capacity { clearing: 5, ..c });
+        assert_eq!((got.research, got.clearing), (0, 0));
+        assert_eq!(poor.balance, -70);
+        // Clearing specials takes what it costs of the money left.
+        let mut b = Budget { balance: 0, ..b };
+        b.upkeep[TERRAFORMING] = 5;
+        let got = spend(&mut b, 5000, &Capacity { clearing: 5, ..c });
+        assert_eq!((got.research, got.clearing), (447, 5));
+        assert_eq!(b.balance, -100 - 5 - 447);
     }
 
     #[test]
     fn points_shared_by_money() {
         // 11 points over 300, 200 and 100 AU: 5, 3 and 1 by share, and
         // the two left go to the second least (200), then the least.
-        assert_eq!(share_points(11, [300, 200, 100]), [5, 4, 2]);
+        assert_eq!(
+            share_points(Fixed::from_int(11), [300, 200, 100], NO_LIMIT),
+            [5, 4, 2]
+        );
         // With 10, one is left and the least money gets it.
-        assert_eq!(share_points(10, [300, 200, 100]), [5, 3, 2]);
+        assert_eq!(
+            share_points(Fixed::from_int(10), [300, 200, 100], NO_LIMIT),
+            [5, 3, 2]
+        );
         // One left goes to the least money.
-        assert_eq!(share_points(7, [0, 100, 200]), [0, 3, 4]);
+        assert_eq!(
+            share_points(Fixed::from_int(7), [0, 100, 200], NO_LIMIT),
+            [0, 3, 4]
+        );
         // Larger remainders: after the two small ones, by the gap.
-        assert_eq!(share_points(11, [1, 1, 1]), [4, 4, 3]);
-        assert_eq!(share_points(9, [0, 0, 50]), [0, 0, 9]);
-        assert_eq!(share_points(5, [0, 0, 0]), [0, 0, 0]);
+        assert_eq!(
+            share_points(Fixed::from_int(11), [1, 1, 1], NO_LIMIT),
+            [4, 4, 3]
+        );
+        assert_eq!(
+            share_points(Fixed::from_int(9), [0, 0, 50], NO_LIMIT),
+            [0, 0, 9]
+        );
+        assert_eq!(
+            share_points(Fixed::from_int(5), [0, 0, 0], NO_LIMIT),
+            [0, 0, 0]
+        );
     }
 }

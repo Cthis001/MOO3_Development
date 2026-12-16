@@ -364,7 +364,9 @@ pub fn input(
     let mods = state.empire_modifiers(empire);
     let level =
         usize::try_from(mods.add(crate::modifiers::Tag::new("OverRsch")).round()).unwrap_or(0);
-    let mut gross = 0;
+    let build_level =
+        usize::try_from(mods.add(crate::modifiers::Tag::new("OverProd")).round()).unwrap_or(0);
+    let (mut gross, mut trade) = (0, 0);
     let (mut spending, mut military, mut capacity, mut bought) = (0, 0, 0, 0);
     let mut unrest = Vec::new();
     let mut shares = BTreeMap::new();
@@ -392,16 +394,29 @@ pub fn input(
     for (star, p) in planets.filter(|(_, p)| p.owner == Some(empire)) {
         let l = &p.economy;
         gross += l.gross_product;
+        trade += l.trade;
         // `tAIPlanet` slot 12: each category's amount (budget x share /
-        // 1000, slot 253) plus fixed amounts and clean-up (none in the
-        // port).
-        let b = crate::spending::available(&p.budget, l.gross_product);
+        // 1000, slot 253) plus fixed costs and clean-up of the
+        // pollution its building makes.
+        let b = crate::spending::to_split(&p.budget, l.gross_product);
         let amount = |k: usize| {
             let share = shares.get(&(star.0, p.orbit, k));
             let share = share.copied().unwrap_or(p.budget.shares[k]);
             (b * i64::from(share) / 1000).max(0)
         };
         spending += (0..=crate::spending::RESEARCH).map(amount).sum::<i64>();
+        spending += p.budget.upkeep.iter().sum::<i64>();
+        let now = std::array::from_fn(|k| {
+            let share = shares.get(&(star.0, p.orbit, k));
+            share.copied().unwrap_or(p.budget.shares[k])
+        });
+        let building = crate::spending::planned_building(
+            &rules.dea.overdrive_production,
+            build_level,
+            p,
+            Some(&now),
+        );
+        spending += p.budget.pollution.cost(building);
         military += amount(crate::spending::MILITARY);
         // Empire slot 51: research capacity, and what the planet's
         // research money buys in the first tier.
@@ -437,7 +452,7 @@ pub fn input(
     let f = usize::from(footing.min(4));
     let mb = &rules.military_build;
     let (expenses, _) = state.cash_flow(empire);
-    let taxed = (Fixed::from_int(gross) * e.taxes.empire).round();
+    let taxed = crate::government::empire_taxes(gross, trade, e.taxes.empire);
     let earned =
         taxed + e.ledger.senate_trade + e.trade_income.max(0) + e.ledger.debt_interest.max(0);
     Some(Input {

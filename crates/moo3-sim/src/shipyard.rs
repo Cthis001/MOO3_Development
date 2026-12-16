@@ -31,6 +31,11 @@ pub struct BuildItem {
     /// Ground units (in the military queue with the ships): `design` is
     /// the unit type.
     pub troop: bool,
+    /// The planet's own governor ordered it (entry `+0x20`, who placed
+    /// the order: a planet's governor gives its planet, a person 0). The
+    /// governor keeps at most two of its own in the improvement queue,
+    /// and ranks the others 500 higher.
+    pub governor: bool,
 }
 
 impl StableHash for BuildItem {
@@ -47,6 +52,9 @@ impl StableHash for BuildItem {
         }
         if self.troop {
             h.u8(b'T');
+        }
+        if self.governor {
+            h.u8(b'G');
         }
     }
 }
@@ -76,6 +84,7 @@ impl BuildItem {
             progress: 0,
             building: None,
             troop: false,
+            governor: false,
         }
     }
 }
@@ -83,7 +92,8 @@ impl BuildItem {
 /// One ship's cost (`0x664a70`, type 1): the design's cost plus the
 /// `mBuildAU` additions, times its multipliers, each step at least 0, then
 /// truncated. A result of 0 falls back to the design's cost, rounded.
-/// (A third factor, the modifier result's `+0x28` value, is taken as 1.)
+/// The planet's `+0x28`, the Heavy Foot of Government, comes after the
+/// multipliers; [`crate::Empire::effects`] makes it one of them.
 pub fn ship_cost(design_cost: Fixed, add: Fixed, mul: Fixed) -> i64 {
     let v = (design_cost.max(Fixed::ZERO) + add).max(Fixed::ZERO) * mul;
     let v = v.max(Fixed::ZERO);
@@ -103,6 +113,11 @@ pub fn batch_cost(cost: i64, count: u8) -> i64 {
     }
     let total = cost * n;
     total - total * n / 100
+}
+
+/// The build points a queue still needs (`0x6653f0`).
+pub fn points_left(queue: &[BuildItem]) -> i64 {
+    queue.iter().map(|i| i.cost - i.progress).sum()
 }
 
 /// Put `points` into a queue, front first (`0x665470`), and return the
@@ -168,6 +183,7 @@ mod tests {
             progress: 0,
             building: None,
             troop: false,
+            governor: false,
         };
         let mut q = vec![item(50), item(30), item(40)];
         let done = progress(&mut q, 70);
@@ -192,6 +208,7 @@ mod tests {
             progress: 0,
             building: None,
             troop: false,
+            governor: false,
         }];
         // Turn 1: keeps back a point for each of the 2 turns still to go.
         assert!(progress(&mut q, 100).is_empty());

@@ -140,9 +140,10 @@ the unrest state at `+0x1c`: regions in revolt raise none. Ported as
 `ground::militia`.
 
 A ground unit (`0x4c` bytes, `0x59e3b0`) has its experience level
-(`0x59f100`), its type at `+0x24`, its region at `+0x34`/`+0x38`, a flag
-at `+0x3c`, and at `+0x40` the race's `GndCombt` value for that place
-(`0x6cacb0`); it is named after its type and number ("Militia 1").
+(`0x59f100`), its type at `+0x24`, its people at `+0x34` (species) and
+`+0x38` (race), a flag at `+0x3c`, and at `+0x40` that race's `GndCombt`
+value (`0x6cacb0`); it is named after its type and number ("Militia 1").
+See "Whose units they are" (pass 177).
 A ground force (`tGroundForce`, vtable `0x914bc8`, `0x59d4d0`) is an
 army: its empire at `+0x1c`, its units listed at `+0x14`/`+0x18`. Each side's
 battle values come from its empire (`+0x3e4`, four words, at `+0x60`
@@ -422,7 +423,7 @@ empire and builds a battle object for it (`0x596480`, then `0x596a40`):
   stream: the terrain column its species rates best (`+0x60`, 10 to 12,
   the first on a tie), its preferred battleground (`+0x64`), then rolls
   of `[0, 10)` for nuclear (on a 1), biological and chemical (both set
-  off whatever the roll), a flag `+0xd0` (5 or more), and a plan of
+  off whatever the roll), the intensity `+0xd0` (high on 5 or more), and a plan of
   `[0, 15)` added to 2 (attacker) or 25 (defender);
 * `0x59acf0` scores the plans but nothing reads the scores, so a side's
   plan stays the random one unless its owner orders another.
@@ -442,9 +443,57 @@ ground) or -2 (repulsed).
 Ported as `ground::makeup`, `has_ability` and `default_orders`. A side's
 plan can be ordered with `GroundPlan` (kept on `Ground::plans` for the
 turn's ground combat step; only the plans `0x5997a0` offers the side
-count, the last one ordered wins). The `Restrictions` check on orbital
-plans, the special attack flags and the two values are not ordered yet:
-special attacks need the weapons' technologies.
+count, the last one ordered wins). The rest of the order follows in
+"What a side may order" below.
+
+## What a side may order (pass 194)
+
+The window is `GroundCombat_Phase2_Panel` in `GroundCombat.dat`
+(filled by `0x442d60`; its Ready button is `0x441970`). It has the battle
+intensity (`BttlIntB`: low 0, high 1), three weapons to authorize
+(`WpnAuthN`, `WpnAuthC`, `WpnAuthB`: nuclear, chemical and biological),
+the collateral damage (`ClltDmgB`: low 0, average 1, high 2; high is
+chosen in the layout) and the battle plan (`BttlPlnB`). An older window
+(`0x4e9730`, `0x4e8f80`) also sets the collateral damage's target class
+(military, economic, civilian, environmental); in the shipped one nothing
+does, so it is always 0, military.
+
+Nothing asks for a technology: any side may authorize all three weapons.
+
+**A plan's limits.** `0x58e8f0` loads `Restrictions.txt`
+`Selection_Restrictions`, four values a plan: `Min_Leader`, `Vertical` (1
+for `Y`), `Succeed` and `Intensity` (`Low` 0, `High` 1, `Either` 2; 0 for
+another word or a missing row).
+
+* `Vertical`: a side without a `VerticalEnv` unit that has such a plan,
+  by order or by its own roll, fights `A_SD` (19) or `D_SD` (41) instead
+  (`0x5992f0`, `0x5993a0`).
+* `Intensity`: battle `+0x260` (attacker) and `+0x264` (defender) are the
+  plan's own, or with `Either` what the order asks (`0x599640`,
+  `0x5996c0`). High adds a round (`0x597620`) and makes routed units
+  harder to rally (`0x5978a0`).
+* `Min_Leader` and `Succeed` (shown as a chance by `0x599c60`) change
+  nothing in the battle.
+
+**The choice that is lost.** The order (`0x595a50`) takes the plan from
+the battle but the intensity from the side's `+0xd0`, the even-odds roll
+of its default orders (`0x595080`, the only place that sets it). The
+window writes its choice to `+0x260` or `+0x264`, and the order's handler
+(`0x59c6c0`) then writes the roll over it: original bug 67.
+
+**No one minds.** The help for the three weapons speaks of political
+repercussions, and `0x5bed30` has the chances for `MoralOutrage` rows 2 to
+4 (nuclear, chemical, biological: the people killed, twice and three times
+that). Its only caller is a planet's destruction, with rows 5 to 7:
+original bug 68.
+
+Ported as `GroundRules::plan_limits`, `ground::usable_plan` and
+`ground::high_intensity`, both used by `fight_invasion`, and the
+`GroundWeapons` order (tag 78; `Ground::weapons` until the ground combat
+step). A side that gives none keeps its default orders: low damage, and
+nuclear weapons one time in ten. The order has no intensity, as it would
+do nothing. The client's window for it and the plan is in
+[ui-layouts.md](ui-layouts.md), "Ground battle window" (pass 195).
 
 ## The battlefield region (pass 37)
 
@@ -615,8 +664,8 @@ play (`+0xd8`, `+0xd9`, `+0xda`), in integers. Both values come from the
 side's orders (the order's `+0x1c` sets `+0x68` through `0x595450`, its
 `+0x20` sets `+0x6c` through `0x595440`); the default orders
 (`0x595080`) set both to 0. Ported as `ground::battle_collateral`, run
-in `fight_ground_battles` with setting 0 and class 0, as no order sets
-them yet.
+in `fight_ground_battles` with the setting its side ordered (pass 194)
+and class 0.
 
 `tGroundCombatEvent` (vtable `0x914250`) is a side's battle orders: its
 handler (slot 11) is `0x59c6c0`, which takes the plan and flags and runs
@@ -722,14 +771,65 @@ entry whose type is a unit makes `count` units (1 when 0 or over 10):
 `0x59e3b0` with experience 0, the type, the place the planet's slot
 `0x2a8` names (`+0x34`/`+0x38`) and that place's `GndCombt`; each gets
 the next number from the empire's counter (slot 256, `+0x2e4`) and goes
-into the empire's pool (slot 231). An id that is not a unit goes to the
+into the empire's pool (slot 231). (Pass 177: what slot `0x2a8` names
+is the planet's main people, not a place.) An id that is not a unit goes to the
 AI planet's handlers instead (a build that failed is retried there).
 
 Ported: `RecruitTroops` (the issuer's planet; the empire must know the
 type; 1 to 10 units), `ground::recruit_order`, `ground::recruits` and the
-pool. Recruits take the planet owner's species and race row 0, as
-militia do here; the place's `GndCombt` is not ported. The AI does not
-recruit yet.
+pool. Recruits are of the planet's main people since pass 177. The AI
+does not recruit yet.
+
+## Whose units they are, and how they learn (pass 177)
+
+**A unit's people.** The two bytes `0x59e3b0` is given are a species and a
+race. The species (`+0x34`) is the unit's `SpeciesModifier` row. For the
+`RaceTrait` row (`+0x40`), `0x6cacb0` finds the people's race record
+(`0x6cbe30`) and returns its first `GndCombt` modifier: negated for `-`,
+inverted for `/`, as it is for any other operator, 0 without one.
+
+* Militia (`0x596a40`) are of the people of the region that raises them
+  (region slot 21). A region with no people raises none.
+* Recruits (`0x667110`) are of the planet's main people (planet slot 170,
+  `0x6958a0`: the most numerous), or of nobody (`0xff`, `0xff`) when the
+  planet is empty.
+
+An empire's picks are added after its race's own modifiers (`0x6c9410`),
+and every race has a `GndCombt` of its own. So the picks that add to
+`GndCombt` are never found, and nothing else reads the tag (original bug
+56).
+
+Every race's `GndCombt` is 3 or more, so units had been fighting with the
+table's lowest row in the port.
+
+**Learning** (`0x59e4b0`, called by `0x59e560`). A unit gains experience
+points at the end of each turn, and its level follows from them (0, 10,
+30, 60, 100 and 150):
+
+| Where it spent the turn | Recruit (0) | Regular (1) | Higher |
+|---|---|---|---|
+| In the empire's pool (empire slot 44, `0x6736f0`) | 5 | 1 | 0 |
+| In a force (sector slot 44, `0x6c2fc0`, over `0x59db60`) | 3 | 3 | 0 |
+| In a force that fought (`+0x44`, set after a battle by `0x59ddd0`) | 9 | 9 | 9 |
+
+**Healing.** `0x59e560` also takes a turn off the wait and clears the
+unit's wounds. It would heal one wound only for a force on a planet whose
+colony has a mark at `+0x200` (planet slot 313, `0x6a56d0`). The mark's
+setter (slot 312, `0x6a56a0`) has no callers, so every wound heals at the
+turn's end. Wounds matter only between a turn's bombardment and its ground
+battle.
+
+**Checked** against the autosaves: one empire has a unit waiting in its
+pool. Its species, its `GndCombt` and its points (one more each turn) all
+fit.
+
+**Ported:** `ground::people_rows` and `race_trait`, `militia` (each
+region's people), `recruits`, `Trooper::train` and `train_force`
+(`GroundForce::fought`), and `original::troop_pool`, which brings waiting
+units in from saves. Not ported: forces in saves. The record is
+`0x605c40`, but no save here holds one to check against. The unit a
+building project can make (`0x651f90`, `GrndInfo`) and the labour robot
+(`0x651c10`) are left out too.
 
 ## Ordering a bombardment (pass 43)
 
@@ -769,8 +869,55 @@ when the task force is still there and not travelling): each region
 takes `strength / regions` (its people, against what the region holds
 for the owner's race, `population::region_limits`), then the troops the
 full strength. Since pass 95 each region's share also hits its buildings
-and areas (`planet_buildings::collateral`). Not ported: the destroy
-flag, the reports and the AI's choice to bombard.
+and areas (`planet_buildings::collateral`). The reports, the AI's choice
+to bombard and the destroy flag (below) came later.
+
+## Destroying a planet (pass 187)
+
+**Who can** (`0x49f3d0`, for each ship of the task force still there,
+`0x49ac10`): a ship whose design has a weapon with a `PntDstWp` value in
+its technology, on a mount whose technology is in a list the game fills
+as it reads the technologies (`[0x9d9148] + 0x40`, at `+0x11c`): those
+with a `PntDstMt` value (`0x5579a1`). With the shipped sheets that is the
+Stellar Converter on a heavy or spinal mount. The AI's designer does not
+know about the mount: on the smaller hulls it arms a planet destroyer
+with the weapon on a standard mount, and that ship destroys nothing.
+
+**Who does.** A person from the combat screen (`0x43e2e0`), or a computer
+empire in place of its full bombardment ([`ai.md`](ai.md), "Landing
+troops and bombarding"): its first task force with such a ship.
+
+**What happens** (`0x6a27a0`), after the `TheyDestroyed` and
+`WeDestroyed` reports:
+
+1. `0x5bed30` picks the `MoralOutrage` row and its chance in a hundred:
+   `DestroyPopulated` when an empire owns the planet, its people plus 8 a
+   region; `DestroyLightlyPopulated` when only others live there, 8 a
+   region; `DestroyUnpopulated` otherwise, 5 a region. When it passes (no
+   roll at 100 or more, else `[1, 101)`), every empire in contact with the
+   destroyer takes the row (`0x5befa0`, [`diplomacy.md`](diplomacy.md)).
+   The sheet's own `ChancePop` and `ChanceReg` columns, in a second table
+   of the same name, are not read; the numbers are in the code.
+2. The owner loses the planet (`0x6a2c40`): its capital and so perhaps
+   the empire, its queues, one planet and the planet's value as a war
+   loss. Every force there but the destroyer's breaks up into its
+   empire's pool.
+3. What is left is counted as a loss and removed: the colony's buildings,
+   the destroyer's own forces, and in each region (slot 73, `0x6c1810`)
+   the buildings, areas, people and specials. The region belongs to
+   nobody and its ecosystem is -10, none.
+4. The planet is marked: `+0x78` is -1, its value 0, its climate index 120
+   and atmosphere 0 (120 and 10 as terraformed), and its climate class 7
+   for every species. With the mark it holds nobody (`0x698f60`) and is
+   worth nothing (`0x6a79e0`). Its moons and its own specials stay.
+
+Of the 11,216 planets and moons in the 8 saves at hand, none has the mark.
+
+Ported as `destroy.rs` (`can_destroy`, `GameState::destroy_planet`), the
+`DestroyPlanet` order, carried out in the bombardment step, and
+`Body::destroyed`, which saved games load. In the client both attacks are
+clicks on the system panel ([`ui-layouts.md`](ui-layouts.md), "System panel
+buttons").
 
 ## What a port needs first
 

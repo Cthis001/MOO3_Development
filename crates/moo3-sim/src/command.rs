@@ -16,6 +16,7 @@ use std::fmt;
 use moo3_core::{EmpireId, ShipId, StarId, TaskForceId};
 
 use crate::empire::Controller;
+use crate::exchange::Goods;
 
 /// Who issued a command buffer.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -95,12 +96,32 @@ pub enum Command {
         orbit: u8,
         level: u8,
     },
+    /// Destroy the planet at `orbit` of `star` with a task force there
+    /// that has a planet destroyer, in the turn's bombardment step (planet
+    /// slot 316 with its destroy flag). See [`crate::destroy`].
+    DestroyPlanet {
+        task_force: TaskForceId,
+        star: StarId,
+        orbit: u8,
+    },
     /// The battle plan for the issuer's side in this turn's ground battle
     /// for the planet at `orbit` of `star` (`0x59c6c0`): an attacker plan
     /// 2 to 22 or a defender plan 25 to 45 (`BattlePlan` order). A plan
     /// for the other side is ignored; without one the side draws its
     /// default.
     GroundPlan { star: StarId, orbit: u8, plan: u8 },
+    /// What the issuer's side may use in this turn's ground battle for the
+    /// planet at `orbit` of `star` (`0x59c6c0`): `special` authorizes
+    /// nuclear, biological and chemical weapons, and `collateral` is how
+    /// much damage to the battlefield's people and buildings it accepts:
+    /// low 0, average 1 or high 2. Without one the side has low damage and,
+    /// one time in ten, nuclear weapons.
+    GroundWeapons {
+        star: StarId,
+        orbit: u8,
+        special: [bool; 3],
+        collateral: u8,
+    },
     /// Put units from the issuer's pool aboard a task force as a new
     /// ground force (orders 49 and 50). `units` are pool indexes, and
     /// `level` is what the force is formed as: a division 0, a corps 1
@@ -153,15 +174,43 @@ pub enum Command {
         emphasis: u8,
         justified: bool,
     },
+    /// Offer another empire technologies, planets and promises, ask it for
+    /// some, or both: a `Gift` (31), a `Demand` (32) or an `Exhange Items` (33), at
+    /// most three from each (order 90).
+    SendOffer {
+        to: EmpireId,
+        kind: u8,
+        emphasis: u8,
+        gives: Vec<Goods>,
+        asks: Vec<Goods>,
+    },
     /// Answer message `index` of those the issuer read last turn from
     /// empire `to` (order 88): `status` 0 refuse, 1 no answer, 2 stall
     /// (read it again next turn) or 4 accept, with the answer's
     /// `emphasis` (0 to 6). It takes effect after this turn's orders.
-    /// Counter-offers are not ported.
+    /// The issuer's own proposal, come back with a counter-offer, is
+    /// answered the same way.
     ReplyMessage {
         to: EmpireId,
         index: u32,
         status: u8,
+        emphasis: u8,
+    },
+    /// Answer message `index` of those the issuer read last turn from
+    /// empire `to` with a counter-offer (order 89): it also wants up to
+    /// three things `asks` from the sender, who answers next turn.
+    CounterMessage {
+        to: EmpireId,
+        index: u32,
+        emphasis: u8,
+        asks: Vec<Goods>,
+    },
+    /// Ask an ally to join the issuer's war with `against` (order 90 with a
+    /// `Fullfill Full Obligation`); see
+    /// [`crate::foreign_ai::obligations`].
+    CallAlly {
+        to: EmpireId,
+        against: EmpireId,
         emphasis: u8,
     },
     /// Put a proposal about empire `target` before the Orion Senate
@@ -287,6 +336,10 @@ pub enum Command {
     /// Make a colony task force of one of the issuer's free colony ships,
     /// where it is (the military AI's colony step, `0x6274c0`).
     FormColonyTaskForce { ship: ShipId },
+    /// Send one of the issuer's system ships with colony or outpost pods
+    /// to settle the planet at `orbit` of its own system, or call it back
+    /// (order 65, `0x41`).
+    SettleInSystem { ship: ShipId, orbit: Option<u8> },
     /// Set the issuer's war footing, 0 (peace and prosperity) to 4 (holy
     /// war) (order 22 with setting 0, `0x678d40`).
     SetWarFooting { level: u8 },
@@ -380,6 +433,24 @@ pub enum Command {
     /// player's governors). The original asks nothing about the planet,
     /// so neither does the port. See [`crate::migration`].
     SetMigrationTarget { star: StarId, orbit: u8, on: bool },
+    /// Take item `at` (from 0) out of one of a planet's build queues
+    /// (order 61 with the place and nothing to add, `0x666c00`): queue 0
+    /// is the military one, 1 the planetary one and 2 the improvements.
+    /// What was put into the item is lost.
+    RemoveBuild {
+        star: StarId,
+        orbit: u8,
+        queue: u8,
+        at: u8,
+    },
+    /// A planet's governor asks its empire for `amount` AU (order 20,
+    /// `0x64c780`). The grants to planets are shared out by what was asked
+    /// ([`crate::budget::grants`]).
+    AskMoney {
+        star: StarId,
+        orbit: u8,
+        amount: u32,
+    },
     /// The New Orions mean to punish `target` (`0x638610`, called by their
     /// AI's answer to a declaration of war). Only the New Orions' computer
     /// player sends it.
@@ -476,6 +547,14 @@ impl Command {
             Self::SetResearchGoal { .. } => 68,
             Self::SetAutoColonize { .. } => 69,
             Self::SetMigrationTarget { .. } => 70,
+            Self::RemoveBuild { .. } => 71,
+            Self::AskMoney { .. } => 72,
+            Self::SettleInSystem { .. } => 73,
+            Self::SendOffer { .. } => 74,
+            Self::CounterMessage { .. } => 75,
+            Self::DestroyPlanet { .. } => 76,
+            Self::CallAlly { .. } => 77,
+            Self::GroundWeapons { .. } => 78,
         }
     }
 }
@@ -667,6 +746,24 @@ impl CommandBuffer {
                     w.push(*orbit);
                     w.push(u8::from(*on));
                 }
+                Command::RemoveBuild {
+                    star,
+                    orbit,
+                    queue,
+                    at,
+                } => {
+                    w.extend(star.0.to_le_bytes());
+                    w.extend([*orbit, *queue, *at]);
+                }
+                Command::AskMoney {
+                    star,
+                    orbit,
+                    amount,
+                } => {
+                    w.extend(star.0.to_le_bytes());
+                    w.push(*orbit);
+                    w.extend(amount.to_le_bytes());
+                }
                 Command::MarkSmackdown { target }
                 | Command::PunishEmpire { target }
                 | Command::EndSmackdown { target } => w.extend(target.0.to_le_bytes()),
@@ -816,10 +913,68 @@ impl CommandBuffer {
                 Command::SendExpedition { task_force }
                 | Command::DisbandTaskForce { task_force } => w.extend(task_force.0.to_le_bytes()),
                 Command::FormColonyTaskForce { ship } => w.extend(ship.0.to_le_bytes()),
+                Command::SendOffer {
+                    to,
+                    kind,
+                    emphasis,
+                    gives,
+                    asks,
+                } => {
+                    w.extend(to.0.to_le_bytes());
+                    w.push(*kind);
+                    w.push(*emphasis);
+                    write_goods(&mut w, gives);
+                    write_goods(&mut w, asks);
+                }
+                Command::CounterMessage {
+                    to,
+                    index,
+                    emphasis,
+                    asks,
+                } => {
+                    w.extend(to.0.to_le_bytes());
+                    w.extend(index.to_le_bytes());
+                    w.push(*emphasis);
+                    write_goods(&mut w, asks);
+                }
+                Command::CallAlly {
+                    to,
+                    against,
+                    emphasis,
+                } => {
+                    w.extend(to.0.to_le_bytes());
+                    w.extend(against.0.to_le_bytes());
+                    w.push(*emphasis);
+                }
+                Command::DestroyPlanet {
+                    task_force,
+                    star,
+                    orbit,
+                } => {
+                    w.extend(task_force.0.to_le_bytes());
+                    w.extend(star.0.to_le_bytes());
+                    w.push(*orbit);
+                }
+                Command::SettleInSystem { ship, orbit } => {
+                    w.extend(ship.0.to_le_bytes());
+                    w.push(u8::from(orbit.is_some()));
+                    w.push(orbit.unwrap_or(0));
+                }
                 Command::GroundPlan { star, orbit, plan } => {
                     w.extend(star.0.to_le_bytes());
                     w.push(*orbit);
                     w.push(*plan);
+                }
+                Command::GroundWeapons {
+                    star,
+                    orbit,
+                    special,
+                    collateral,
+                } => {
+                    w.extend(star.0.to_le_bytes());
+                    w.push(*orbit);
+                    w.extend(special.map(u8::from));
+                    w.push(*collateral);
                 }
                 Command::Bombard {
                     task_force,
@@ -1033,6 +1188,59 @@ impl CommandBuffer {
                     orbit: r.u8()?,
                     on: r.u8()? != 0,
                 },
+                71 => Command::RemoveBuild {
+                    star: StarId(r.u32()?),
+                    orbit: r.u8()?,
+                    queue: r.u8()?,
+                    at: r.u8()?,
+                },
+                74 => {
+                    let to = EmpireId(r.u32()?);
+                    let (kind, emphasis) = (r.u8()?, r.u8()?);
+                    let (gives, asks) = (read_goods(&mut r)?, read_goods(&mut r)?);
+                    Command::SendOffer {
+                        to,
+                        kind,
+                        emphasis,
+                        gives,
+                        asks,
+                    }
+                }
+                78 => Command::GroundWeapons {
+                    star: StarId(r.u32()?),
+                    orbit: r.u8()?,
+                    special: [r.u8()? != 0, r.u8()? != 0, r.u8()? != 0],
+                    collateral: r.u8()?,
+                },
+                77 => Command::CallAlly {
+                    to: EmpireId(r.u32()?),
+                    against: EmpireId(r.u32()?),
+                    emphasis: r.u8()?,
+                },
+                76 => Command::DestroyPlanet {
+                    task_force: TaskForceId(r.u32()?),
+                    star: StarId(r.u32()?),
+                    orbit: r.u8()?,
+                },
+                75 => Command::CounterMessage {
+                    to: EmpireId(r.u32()?),
+                    index: r.u32()?,
+                    emphasis: r.u8()?,
+                    asks: read_goods(&mut r)?,
+                },
+                73 => Command::SettleInSystem {
+                    ship: ShipId(r.u32()?),
+                    orbit: {
+                        let some = r.u8()? != 0;
+                        let orbit = r.u8()?;
+                        some.then_some(orbit)
+                    },
+                },
+                72 => Command::AskMoney {
+                    star: StarId(r.u32()?),
+                    orbit: r.u8()?,
+                    amount: r.u32()?,
+                },
                 68 => Command::SetResearchGoal {
                     tag: {
                         let mut t = [0u8; 8];
@@ -1226,6 +1434,54 @@ fn put_string(w: &mut Vec<u8>, s: &str) {
     w.extend(s.as_bytes());
 }
 
+/// A list of goods: how many, then each with its kind first.
+fn write_goods(w: &mut Vec<u8>, list: &[Goods]) {
+    w.push(list.len().min(255) as u8);
+    for goods in list.iter().take(255) {
+        match goods {
+            Goods::Tech(app) => {
+                w.push(0);
+                w.extend(app.to_le_bytes());
+            }
+            Goods::Planet { star, orbit } => {
+                w.push(1);
+                w.extend(star.0.to_le_bytes());
+                w.push(*orbit);
+            }
+            Goods::Promise { kind, against } => {
+                w.push(if against.is_some() { 3 } else { 2 });
+                w.push(*kind);
+                if let Some(e) = against {
+                    w.extend(e.0.to_le_bytes());
+                }
+            }
+        }
+    }
+}
+
+fn read_goods(r: &mut Reader<'_>) -> Result<Vec<Goods>, DecodeError> {
+    let mut list = Vec::new();
+    for _ in 0..r.u8()? {
+        list.push(match r.u8()? {
+            0 => Goods::Tech(r.u16()?),
+            1 => Goods::Planet {
+                star: StarId(r.u32()?),
+                orbit: r.u8()?,
+            },
+            2 => Goods::Promise {
+                kind: r.u8()?,
+                against: None,
+            },
+            3 => Goods::Promise {
+                kind: r.u8()?,
+                against: Some(EmpireId(r.u32()?)),
+            },
+            other => return Err(r.err(format!("no goods {other}"))),
+        });
+    }
+    Ok(list)
+}
+
 struct Reader<'a> {
     b: &'a [u8],
     p: usize,
@@ -1381,6 +1637,12 @@ mod tests {
             orbit: 2,
             plan: 30,
         })
+        .push(Command::GroundWeapons {
+            star: StarId(9),
+            orbit: 2,
+            special: [true, false, true],
+            collateral: 2,
+        })
         .push(Command::Bombard {
             task_force: TaskForceId(4),
             star: StarId(9),
@@ -1410,6 +1672,11 @@ mod tests {
             index: 1,
             status: 4,
             emphasis: 6,
+        })
+        .push(Command::CallAlly {
+            to: EmpireId(2),
+            against: EmpireId(3),
+            emphasis: 5,
         })
         .push(Command::SenatePropose {
             kind: 3,
@@ -1496,6 +1763,45 @@ mod tests {
             task_force: TaskForceId(7),
         })
         .push(Command::FormColonyTaskForce { ship: ShipId(12) })
+        .push(Command::DestroyPlanet {
+            task_force: TaskForceId(7),
+            star: StarId(300),
+            orbit: 4,
+        })
+        .push(Command::CounterMessage {
+            to: EmpireId(4),
+            index: 2,
+            emphasis: 1,
+            asks: vec![Goods::Tech(9)],
+        })
+        .push(Command::SendOffer {
+            to: EmpireId(4),
+            kind: 33,
+            emphasis: 2,
+            gives: vec![
+                Goods::Tech(7),
+                Goods::Promise {
+                    kind: 14,
+                    against: Some(EmpireId(5)),
+                },
+                Goods::Promise {
+                    kind: 15,
+                    against: None,
+                },
+            ],
+            asks: vec![Goods::Planet {
+                star: StarId(12),
+                orbit: 3,
+            }],
+        })
+        .push(Command::SettleInSystem {
+            ship: ShipId(13),
+            orbit: Some(2),
+        })
+        .push(Command::SettleInSystem {
+            ship: ShipId(14),
+            orbit: None,
+        })
         .push(Command::SetWarFooting { level: 3 })
         .push(Command::BuildBuilding {
             star: StarId(4),
@@ -1570,6 +1876,17 @@ mod tests {
             star: StarId(77),
             orbit: 3,
             on: true,
+        })
+        .push(Command::RemoveBuild {
+            star: StarId(78),
+            orbit: 4,
+            queue: 2,
+            at: 1,
+        })
+        .push(Command::AskMoney {
+            star: StarId(79),
+            orbit: 5,
+            amount: 978,
         });
         b
     }

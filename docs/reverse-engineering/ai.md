@@ -297,7 +297,8 @@ stream.
 
 **A planet's worth** (planet slot `0x264`, `0x6a81e0`, mode 0). 0 unless
 the empire's scan is at least a surface view and the planet has no owner
-and some region is free. The base is planet slot `0x260` (`0x6a80f0`): the
+and some region is free (nobody's or the empire's own, and empty or with
+its own people). The base is planet slot `0x260` (`0x6a80f0`): the
 sum of each region's value (region slot `0xfc`, `0x6c1ea0`)
 
     (2L / 3)² + (300 × MaxGrowthRate[fertility] − 2)² + (F + 1)² + M²
@@ -314,8 +315,8 @@ system (star slot `0xa8`, `0x6d5f20`), a factor `f` starting at 1:
 * × 0.6 when another empire has a colony in a neighbouring system it has
   explored;
 * × 2 for each of: its people on the planet (above 0.25, or 0.1 where it
-  holds the system), another empire's people there likewise, both, and
-  natives above 1;
+  has its outpost there: planet slot `0x254`, `0x6ad7d0`), another
+  empire's people there likewise, both, and natives of at least 1;
 * with a colony of its own in the system: × 1.5 when another empire has a
   colony there too, else × 1.2 with another's outpost, else × 0.8;
 * otherwise × 0.5 with another's outpost there, × 0.3 with another's
@@ -346,12 +347,45 @@ Differences:
   star; the original's tree starts from the empire's systems and weighs
   travel cost.
 * A colony is an owned planet without an outpost; an outpost one with.
-  Natives live on planets since pass 163, but this weighing does not
-  read them yet, so the × 2 factors never apply; nor do alliances, a planet's own ships, guardians, or which lane
+  So a planet with an outpost is never a candidate, and the 0.1 limit
+  never applies. The other × 2 factors do since pass 180
+  (`settling::peopled`). Not read: alliances, a planet's own ships, guardians, or which lane
   flags the walks skip. A star's links are its lanes, off-road links and
   wormholes.
 * The draw uses the empire's AI stream.
 * A computer empire learns of planets through its scouts (below).
+
+## Settling an empire's own systems (pass 181)
+
+A **system colony ship** (a `Systship` design with colony pods, such as
+the shipped `SystemColony`) never leaves the system where it was built. It
+settles another planet there.
+
+- **Built** by a colony's local defence step: "Local defence" below, step 5.
+- **Sent** by `0x6272e0`, in the military's step before the colony task
+  forces (`0x626900`, when the empire may settle). For each star with an
+  open request, each of the empire's system colony ships there, from the
+  last, that is not sent yet draws one of that star's requests (`0x6248f0`
+  with the star). The worths are those of "Settling new planets", and the
+  same star is passed over while another empire has system ships there,
+  unless a treaty covers it (`0x5be280`, test `0x17`). A request that is
+  drawn is taken. With none left the star is done.
+- **The order** is `0x41` (system slots 126 and 128): the ship's slot, its
+  planet, and whether to set or clear it. The system keeps them in a map at
+  `+0x12c`.
+- **Landed** by `0x6dc090`, at the end of the system's own economy step
+  (slot 44). Nothing happens, and the orders stand, while another empire's
+  task force or system ships are there and no treaty covers them. Otherwise
+  each ship in the map lands as a task force's does (`0x4627c0`, or
+  `0x462bc0` with outpost pods), and then the map is emptied, whether they
+  landed or not.
+
+**In the port**: `Ship::settle`, `Command::SettleInSystem`,
+`colonize::land_system_ships` (after the task forces' landings), and the
+start of `ai::settle`. As for task forces, every other empire's ships count
+as in the way, because the treaty test is not ported. A person sends one
+with a click on a planet in the system panel, once no colony task force is
+idle there. Orders still in the map of an original save are not brought in.
 
 ## Scouting (the sector admirals, pass 65)
 
@@ -675,8 +709,8 @@ defence building and the deployment centre, both ordered with
 `BuildBuilding` into the military queue.
 
 The shipyard module is never needed in the port, because every colony
-takes the empire's largest hull as its limit. The system colony ship is
-left out until the port's settling can use system ships.
+takes the empire's largest hull as its limit. Pass 181 added the system
+colony ship (`Ctx::system_colony_ship`).
 
 Differences from the original:
 
@@ -1092,7 +1126,8 @@ planet's ships. Bombardments come later in the port's turn, so the AI
 bombards once a turn (an order for each task force, as the port
 bombards with one task force at a time) and looks again the next turn.
 Ground equipment is not tracked, so it counts for no unit. Planet
-destroyers and the New Orions' branch are not ported. A task force that
+destroyers came in pass 187
+([`ground-combat.md`](ground-combat.md), "Destroying a planet"). A task force that
 lands disbands, so it gives no orders at the system's later planets (the
 original runs the step per planet after a battle there, so this case
 does not come up).
@@ -1323,8 +1358,8 @@ as it stands rather than kept from the last economy turn:
 * A planet has one race, its owner's; the people are its regions'
   population, the cap the race's region limits with the race's, the
   empire's and the planet's events' modifiers.
-* The pollution clean-up cost is not ported, so the land score loses
-  nothing for pollution.
+* The land score's clean-up cost uses the empire's price level for
+  industry, without the planet's own effects.
 * Planetary bases are not ported (0). The ships at the planet are the
   owner's base designs at the star.
 * The garrisons, the capital's move (pass 106) and the war losses (pass
@@ -1656,8 +1691,8 @@ for every empire when the game is made
   capital moves in the first eight turns. `ai::orders` asks it before
   `ai::settle` for computer empires, and `ai::advisers` runs
   `ai::settle` for a person with the policy on. `settle` stands for
-  both `0x6274c0` and `0x65b200`. `0x6272e0` (system colony ships) is
-  not ported.
+  both `0x6274c0` and `0x65b200`. `0x6272e0` (system colony ships)
+  goes with the first (pass 181).
 * A person's advisers' orders are applied when the turn opens, before
   the person's own. The original runs them with the person's orders,
   after the economy turn kept what the units cost. A colony ship put
@@ -1844,8 +1879,8 @@ Two things read them:
 * the spies' recruiting (`0x68c962`): the circle roll is 1 to 10 for an
   empire with a tag, 1 to 8 without ([`spies.md`](spies.md));
 * what a technology is worth to an empire in diplomacy (`0x5b9cb0`): one
-  with a value for the taker's tag gains `value x weight / 10`. Not
-  ported: it waits for technology exchanges and gifts.
+  with a value for the taker's tag gains `value x weight / 10` in the
+  draw ([`diplomacy.md`](diplomacy.md), pass 182).
 
 **In the port.** `research_requests::draw` is the lottery and
 `research_requests::plan` what follows it; `ai::research` runs them
@@ -2002,7 +2037,8 @@ ships pay back half their price and ground units nothing.
 * `moo3_data::rules::fleet::load_scrap_values` reads the column
   (`GameRules::scrap_values`, `FleetRules::scrap_values`).
 * `finance_ai::debt_cut` is the adviser's cut, in `finance_ai::plan`.
-  `+0x38`, `+0x33c` and forced labour count as 0 in the net. A person's
+  `+0x38` is the ports' trade (pass 175); `+0x33c` and forced labour count
+  as 0 in the net. A person's
   adviser now sends items 8 and 9 as the turn finds them (the spies'
   upkeep and the units'), where it used to send the items back as they
   stood.

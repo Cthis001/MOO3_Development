@@ -89,6 +89,8 @@ pub struct CombatProfile {
     /// One per copy of each fighter bay.
     pub bays: Vec<crate::combat::Bay>,
     pub defenses: crate::combat::Defenses,
+    /// Each weapon's technology (`Type_ID`) and its mount's (`TA...`).
+    pub weapons: Vec<(moo3_data::ships::Tag, moo3_data::ships::Tag)>,
 }
 
 impl Default for CombatProfile {
@@ -108,6 +110,7 @@ impl Default for CombatProfile {
                 hull: Fixed::ZERO,
                 destroyed: false,
             },
+            weapons: Vec::new(),
         }
     }
 }
@@ -121,9 +124,11 @@ impl CombatProfile {
         let mut mounts = Vec::new();
         let mut racks = Vec::new();
         let mut bays = Vec::new();
+        let mut tags = Vec::new();
         for c in &d.items {
             match &c.item {
                 Item::Weapon(w) => {
+                    tags.push((w.standard.base.code, w.mount));
                     if let Some(weapon) = crate::combat::Weapon::from_design(w, weapons) {
                         for _ in 0..w.standard.count {
                             mounts.push(weapon);
@@ -154,6 +159,7 @@ impl CombatProfile {
             racks,
             bays,
             defenses: crate::combat::Defenses::from_design(d),
+            weapons: tags,
         }
     }
 }
@@ -298,6 +304,49 @@ pub fn maintenance(
     sum.trunc()
 }
 
+/// A system ship or orbital, as the planet that pays for it sees it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Hull {
+    /// Its index in [`Fleets::ships`].
+    pub ship: usize,
+    pub orbital: bool,
+    /// What it costs a turn, before it is rounded.
+    pub upkeep: Fixed,
+}
+
+/// Each empire's system ships and orbitals at a star.
+pub type Garrisons = std::collections::BTreeMap<(u32, EmpireId), Vec<Hull>>;
+
+/// What every empire's `Orbital` and `Systship` hulls cost a turn, by
+/// star: half their price times the rate for ships in service
+/// (`0x4626b0`). The planets pay it, not the empire
+/// (`0x6a9780`): a planet for its orbitals and an empire's main planet in
+/// a system for the system ships. The port does not keep which planet an
+/// orbital is at, so the main planet pays for all of them.
+pub fn garrison_upkeep(
+    rates: &[Fixed; 10],
+    empires: &[crate::empire::Empire],
+    fleets: &Fleets,
+) -> Garrisons {
+    use moo3_data::rules::fleet::upkeep;
+    let mut out = Garrisons::new();
+    for (ship, s) in fleets.ships.iter().enumerate().filter(|(_, s)| !s.gone) {
+        let design = empires
+            .iter()
+            .find(|e| e.id == s.owner)
+            .and_then(|e| e.designs.get(usize::from(s.design)));
+        let Some(d) = design.filter(|d| d.kind != HullKind::Star) else {
+            continue;
+        };
+        out.entry((s.star.0, s.owner)).or_default().push(Hull {
+            ship,
+            orbital: d.kind == HullKind::Orbital,
+            upkeep: (d.cost * rates[upkeep::SHIPS_IN_SERVICE]).div_int(2),
+        });
+    }
+    out
+}
+
 /// The rules for ships and task forces.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct FleetRules {
@@ -398,6 +447,10 @@ pub struct Ship {
     /// ([`regroup_turns`]), counted down at the start of its empire's
     /// turn.
     pub regroup: u8,
+    /// For a system ship with colony or outpost pods, the orbit in its
+    /// own system of the planet it is to settle at the end of the turn
+    /// (system `+0x12c`, a map by ship; order `0x41`).
+    pub settle: Option<u8>,
 }
 
 /// The turns a ship waits after its task force disbands (`0x462490`):
@@ -441,6 +494,10 @@ impl StableHash for Ship {
         if self.regroup != 0 {
             h.u8(0x52);
             h.u8(self.regroup);
+        }
+        if let Some(orbit) = self.settle {
+            h.u8(0x53);
+            h.u8(orbit);
         }
     }
 }
@@ -1069,6 +1126,7 @@ pub fn give_starting_ships(
                 task_force: None,
                 gone: false,
                 regroup: 0,
+                settle: None,
             });
         }
     }
@@ -1093,6 +1151,7 @@ pub fn launch(
             task_force: None,
             gone: false,
             regroup: 0,
+            settle: None,
         });
     }
 }
@@ -1138,6 +1197,27 @@ pub fn free_ships(
                 && designs
                     .get(usize::from(s.design))
                     .is_some_and(|d| d.kind == HullKind::Star)
+        })
+        .map(|s| s.id)
+        .collect()
+}
+
+/// The system ships of `owner` at `star` that can settle a planet there
+/// and are not sent to one yet, by id.
+pub fn free_system_settlers(
+    fleets: &Fleets,
+    owner: EmpireId,
+    designs: &[Design],
+    star: StarId,
+) -> Vec<ShipId> {
+    fleets
+        .ships
+        .iter()
+        .filter(|s| s.owner == owner && s.star == star && !s.gone && s.settle.is_none())
+        .filter(|s| {
+            designs
+                .get(usize::from(s.design))
+                .is_some_and(|d| d.kind == HullKind::System && d.colony_pods > 0)
         })
         .map(|s| s.id)
         .collect()
@@ -1391,6 +1471,7 @@ mod tests {
                 task_force: None,
                 gone: false,
                 regroup: 0,
+                settle: None,
             })
             .collect()
     }
@@ -1577,12 +1658,14 @@ mod tests {
                         units: vec![Trooper::default(); 3],
                         breaking: false,
                         kind: 0,
+                        fought: false,
                     },
                     GroundForce {
                         empire: EmpireId(0),
                         units: vec![Trooper::default(); 4],
                         breaking: false,
                         kind: 0,
+                        fought: false,
                     },
                 ],
             }],

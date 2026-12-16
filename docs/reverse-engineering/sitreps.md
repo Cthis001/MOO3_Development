@@ -179,7 +179,8 @@ planet's specials) are dropped. They are not part of the state hash.
   planet. The call carries a report flag from its caller (planet slot
   316, `0x6a5880`, from `0x637720` and `0x43e2e0`); the port reports
   every ordered bombardment. With the destroy flag the reports are
-  `TheyDestroyed` and `WeDestroyed`; destroying planets is not ported.
+  `TheyDestroyed` and `WeDestroyed` (ported in pass 187,
+  [ground-combat.md](ground-combat.md)).
 * Not yet: `TaskForceDisband` and `GroundForceDisband` give the turns
   the units wait in the delay box (`0x49a340`, `0x499b90`; the wait is
   ported since pass 140, the reports are not). `TaskForceFormed` comes from an AI command

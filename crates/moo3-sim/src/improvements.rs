@@ -17,9 +17,7 @@ pub const MIN_TURNS: i64 = 2;
 
 /// An order for an economy area of `kind` (`0x664a70`, type 2): the
 /// area's `BaseCost` plus the owner's `mBuildAU` additions, times its
-/// multipliers, as for a ship (see [`crate::shipyard::ship_cost`]). The
-/// spaceport's cost is never loaded, so it costs 0 and takes only its
-/// turns. `base_cost` is `DEATables`' `BaseCost` row. The item's `design`
+/// multipliers, as for a ship (see [`crate::shipyard::ship_cost`]). `base_cost` is `DEATables`' `BaseCost` row. The item's `design`
 /// is the area code.
 pub fn area_order(base_cost: &[i64], kind: AreaKind, add: Fixed, mul: Fixed) -> BuildItem {
     let i = usize::from(kind.code()) - 1;
@@ -33,6 +31,7 @@ pub fn area_order(base_cost: &[i64], kind: AreaKind, add: Fixed, mul: Fixed) -> 
         progress: 0,
         building: None,
         troop: false,
+        governor: false,
     }
 }
 
@@ -228,23 +227,28 @@ pub fn has_room(areas: &Areas, kind: AreaKind) -> bool {
 /// The region a new area of `kind` goes to (`0x651800`, with no request
 /// list): of the regions with room, the best score above -10000; the
 /// first wins a tie. A spaceport needs the empire's `SpcePort`
-/// (`spaceports`, empire slot `0x360`; regions need at least the
-/// spaceport's `PopulationReq`, which is never loaded, so 0); a farm needs
-/// farms to reach the planet's climate (`farms_reach`).
+/// (empire slot `0x360`) and a region with at least the spaceport's
+/// `Required` people (`0x6696a0`): `spaceports` is that number, `None`
+/// without the technology; a farm needs farms to reach the planet's climate (`farms_reach`).
 pub fn pick_region(
     w: &PlacementWeights,
     kind: AreaKind,
     regions: &[RegionFacts],
-    spaceports: bool,
+    spaceports: Option<Fixed>,
     farms_reach: bool,
 ) -> Option<usize> {
-    if (kind == AreaKind::Spaceport && !spaceports) || (kind == AreaKind::Farm && !farms_reach) {
+    if (kind == AreaKind::Spaceport && spaceports.is_none())
+        || (kind == AreaKind::Farm && !farms_reach)
+    {
         return None;
     }
     let mut best = Fixed::from_int(-10000);
     let mut pick = None;
     for (i, r) in regions.iter().enumerate() {
         if !has_room(&r.areas, kind) {
+            continue;
+        }
+        if kind == AreaKind::Spaceport && spaceports.is_some_and(|p| r.population < p) {
             continue;
         }
         let s = placement_score(w, kind, r);
@@ -346,30 +350,27 @@ mod tests {
         c.food = Fixed::from_int(3);
         let regions = [a, b, c];
         assert_eq!(
-            pick_region(&W, AreaKind::Farm, &regions, false, true),
+            pick_region(&W, AreaKind::Farm, &regions, None, true),
             Some(2)
         );
-        assert_eq!(
-            pick_region(&W, AreaKind::Farm, &regions, false, false),
-            None
-        );
+        assert_eq!(pick_region(&W, AreaKind::Farm, &regions, None, false), None);
         // The full region still has its spaceport slot.
         assert_eq!(
-            pick_region(&W, AreaKind::Spaceport, &regions, true, true),
+            pick_region(&W, AreaKind::Spaceport, &regions, Some(Fixed::ZERO), true),
             Some(0)
         );
         assert_eq!(
-            pick_region(&W, AreaKind::Spaceport, &regions, false, true),
+            pick_region(&W, AreaKind::Spaceport, &regions, None, true),
             None
         );
     }
 
     #[test]
     fn area_costs() {
-        let costs = [50, 50, 150, 150, 100, 100, 50];
+        let costs = [50, 50, 150, 150, 100, 100, 50, 120];
         let o = area_order(&costs, AreaKind::Industry, Fixed::ZERO, Fixed::ONE);
         assert_eq!((o.design, o.cost, o.min_turns), (3, 150, 2));
         let o = area_order(&costs, AreaKind::Spaceport, Fixed::ZERO, Fixed::ONE);
-        assert_eq!(o.cost, 0);
+        assert_eq!(o.cost, 120);
     }
 }

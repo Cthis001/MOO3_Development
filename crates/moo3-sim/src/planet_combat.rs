@@ -223,15 +223,14 @@ pub fn combatant(
             destroyed: false,
         },
         fighter: false,
+        launched_at: 0,
         planet: true,
         group: None,
         retreated: false,
     };
     for &b in buildings {
         let v = |tag: &str| value(rules, b, tag);
-        let id = ["PlnShd01", "MisBase1", "BeamBase", "SpaceBas"]
-            .into_iter()
-            .find(|n| Tag::new(n) == b);
+        let id = BASES.into_iter().find(|n| Tag::new(n) == b);
         match id.unwrap_or("") {
             "PlnShd01" => {
                 if let Some([block, strength, recharge]) = arsenal.shield {
@@ -260,8 +259,10 @@ pub fn combatant(
                 let rack = Rack {
                     warhead,
                     ammo: 100,
-                    speed: arsenal.missile_options[0],
-                    hull: fx(c.values[0]) * v("UniSpace"),
+                    missile: Defenses::of_craft(
+                        fx(c.values[0]) * v("UniSpace"),
+                        &arsenal.missile_options,
+                    ),
                 };
                 ship.racks.push(RackMount {
                     rack,
@@ -300,8 +301,10 @@ pub fn combatant(
                 mul(&mut h.values[13], fx(c.values[2]));
                 let bay = Bay {
                     weapon: Weapon::from_warhead(&h),
-                    hull: fx(c.standard.amount) * v("UniSpace"),
-                    speed: arsenal.fighter_options[0],
+                    fighter: Defenses::of_craft(
+                        fx(c.standard.amount) * v("UniSpace"),
+                        &arsenal.fighter_options,
+                    ),
                 };
                 ship.bays.push(BayMount { bay, ready_at: 0 });
             }
@@ -309,6 +312,19 @@ pub fn combatant(
         }
     }
     ship
+}
+
+/// The buildings a planet fights with, which it loses when it is beaten.
+const BASES: [&str; 4] = ["PlnShd01", "MisBase1", "BeamBase", "SpaceBas"];
+
+/// A planet beaten in space combat loses its shield, missile, beam and
+/// space bases (`0x468970`). Returns how many. The original marks them
+/// destroyed and the planet's next turn takes them away; here they go at
+/// once.
+pub fn lose_bases(buildings: &mut Vec<Tag>) -> u32 {
+    let before = buildings.len();
+    buildings.retain(|b| !BASES.iter().any(|n| Tag::new(n) == *b));
+    (before - buildings.len()) as u32
 }
 
 #[cfg(test)]
@@ -430,6 +446,16 @@ mod tests {
     }
 
     #[test]
+    fn a_beaten_planet_loses_only_its_bases() {
+        let mut b = ["Lab", "MisBase1", "MisBase1", "SpaceBas", "ShipYard"]
+            .map(Tag::new)
+            .to_vec();
+        assert_eq!(lose_bases(&mut b), 3);
+        assert_eq!(b, ["Lab", "ShipYard"].map(Tag::new));
+        assert_eq!(lose_bases(&mut b), 0);
+    }
+
+    #[test]
     fn missile_bases_launch_numbers_of_missiles() {
         let r = rules(vec![app(
             "MisBase1",
@@ -475,7 +501,8 @@ mod tests {
         // 5 x 3 (chassis) x 4 (building).
         assert_eq!(rack.warhead.near_damage, f(60));
         assert_eq!(rack.warhead.shots, 60);
-        assert_eq!(rack.hull, f(6));
-        assert_eq!(rack.speed, f(800));
+        assert_eq!(rack.missile.hull, f(6));
+        assert_eq!(rack.missile.armor.points, f(800));
+        assert!(rack.missile.shield.is_none());
     }
 }

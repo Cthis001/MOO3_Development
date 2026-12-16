@@ -250,9 +250,10 @@ Left out, each said in the code:
 - **Wormholes.** The walk follows the port's star lanes. Whether the
   original's list of a star's lanes also holds its wormhole was not
   checked.
-- **Loose regions.** In the original a migrant can hold a region on a
-  planet nobody owns. The port gives such a planet to the migrants'
-  empire at once, and reports `NewColony`.
+- **What loose regions send.** An empire can hold regions on a planet
+  nobody owns (pass 179, below). The original lets those regions push
+  and spill their people too. They hold under one unit between them, so
+  the port leaves that out.
 
 The planet's limit (slot 171) adds up what each region holds of its own
 people, or of the planet's main people where it is empty (corrected in
@@ -293,8 +294,11 @@ can only be taken back while the planet is still under the line.
   pass that check in the system's list `+0x70`, beside its list of owned
   planets at `+0xc`. It was first read as every planet of the system.
   The saves rule that out for owned planets: two homeworlds under the
-  line stay unmarked. The port takes the list to be the regions the
-  empire holds on planets nobody owns, and so leaves the step out.
+  line stay unmarked. The list is the regions the empire holds on planets
+  nobody owns (system slot 81, `0x6da020`, takes a region off it), and
+  such a planet passes the check. So a computer player calls more people
+  to every planet where it has a foothold. Ported in pass 180
+  (`ai::mark_held`).
 - The planet's governor (`0x644c70`), on a planet with people: without a
   mark, it sets one when the planet has more jobs than people, or people
   under a quarter of its limit. With a mark, it takes it off when there
@@ -326,3 +330,62 @@ Five autosaves of one game, a turn apart:
   `PopulationMoving` share of its people to its empire's target.
 - Which turn a region rolls to send, and which region takes a spill,
   differ: the port does not have the original's random numbers.
+
+## People when a planet changes hands (pass 178)
+
+Every region keeps its people's species and race (`+0x18`, `+0x19`).
+Neither the step that takes a planet from its owner (`0x6a2c40`) nor the
+one that gives a region a new owner (`0x6bca90`) writes them. So the
+people of a planet that is conquered, breaks away or is left behind stay
+who they were: they work, eat, grow, fight as militia and judge their
+government as their own race.
+
+The race number is an empire's own. Empires get one each as the game
+starts (`0x6c9410`), and empire `+0x80` and `+0x81` hold the species and
+that number. In the autosaves every region an empire owns has exactly
+those two bytes.
+
+**Ported.** The port names a region's people only when they are not the
+planet owner's own (`Region::people`), so `migration::rename` changes the
+names whenever a planet changes hands: conquest, a break-away, a planet
+left behind, and the first owner of a planet with people on it. Before,
+a conquered people turned into the conqueror's. Saves bring other
+empires' people in, on planets with an owner or without.
+
+Two things differ. The port names a people by the race table's species and
+race, so two empires of one race are one people to it. And a people living
+under another empire has its race's own modifiers without the picks of the
+empire it came from.
+
+**Seen in the saves.** The last autosave has an empire's people on a planet
+nobody owns yet: the next section.
+
+## Who gets a new colony (pass 179)
+
+Each region has an owner of its own (`+8`), also on a planet nobody owns.
+Migrants who settle there hold their region for their empire. The planet
+itself waits for the ownership check (`0x69c8b0`), which each star's turn
+runs after its planets have grown and before anyone migrates. So a planet
+that migrants reach changes hands a turn later at the earliest.
+
+For an unowned planet with one unit of people or more:
+
+1. Each empire's regions there are added up. Natives are nobody's and do
+   not count.
+2. An empire with less than one unit is out.
+3. The one with the most people takes the planet, compared in whole
+   hundredths (the low 16 bits). Of two that are level, the one whose
+   region comes first wins.
+4. It takes every region (`0x693c90`), keeps its own migration target mark
+   on the planet and drops the others', and is told (`NewColony`).
+
+A planet lost for want of people leaves its regions with their old empire,
+which gets it back if they grow to one unit.
+
+**Ported** as `Region::holder`, `migration::claimant` and
+`GameState::revolts`; saves bring the holders in. Before, the port gave
+the planet at once to whoever arrived first, with however few people.
+
+Colony ships and splinter colonies still give the planet as they land,
+which is the same turn as the check. The port does not weigh them against
+another empire's people who are already there.

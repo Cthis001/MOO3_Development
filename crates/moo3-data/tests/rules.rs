@@ -62,6 +62,7 @@ fn typed_rules() {
     assert_eq!(gov.tax_adjustment(0), 3);
     assert_eq!(gov.oppression[1][1], 7);
     assert_eq!(gov.oppression_amount, moo3_core::Fixed::from_int(-8));
+    assert_eq!(gov.heavy_foot, [12, 3].map(moo3_core::Fixed::from_int));
     assert_eq!(gov.tax_unrest(3), 12);
     assert_eq!(gov.unrest_check.len(), 4);
     assert_eq!(gov.unrest_check[3][0], 32767);
@@ -362,13 +363,13 @@ fn dea_tables_read_like_the_original() {
     assert_eq!(d.mineral_terrain[3], [0, 0, 0]);
     assert_eq!(d.fertility_terrain[3], [6, 3, 0]);
     assert_eq!(d.mine_efficiency, [1, 2, 3, 5, 7, 9]);
-    assert_eq!(d.ecosystem[4], [Fixed::ONE, Fixed::from_int(8)]);
+    assert_eq!(d.ecosystem[4], [Fixed::ONE, Fixed::from_int(160)]);
     assert_eq!(d.fertility_efficiency[8], Fixed::from_int(6));
-    // Per-area tables stop before Spaceport.
+    // Per-area tables include Spaceport.
     assert_eq!(d.population_req[0], [Fixed::ONE, Fixed::from_int(5)]);
-    assert_eq!(d.population_req.len(), 7);
+    assert_eq!(d.population_req.len(), 8);
     assert_eq!(d.base_capacity[6], [17, 7]);
-    assert_eq!(d.base_cost, [10, 20, 30, 40, 50, 60, 70]);
+    assert_eq!(d.base_cost, [10, 20, 30, 40, 50, 60, 70, 99]);
     assert_eq!(d.factory_conversion[1], [f("2.5"), Fixed::from_int(5)]);
     assert_eq!(d.base_value("Value3"), Some(f("1.5")));
     assert_eq!(d.base_values.len(), 24);
@@ -483,6 +484,9 @@ fn ground_rules() {
     assert_eq!(g.plan_matrix.len(), 23);
     assert!(g.plan_matrix.iter().flatten().all(|&v| v == 100));
     assert!(g.plan_params.iter().flatten().all(|&v| v == 0));
+    assert!(g.plan_tags.len() == 46 && g.plan_tags.iter().all(String::is_empty));
+    assert_eq!(g.plan_limits.len(), 46);
+    assert!(g.plan_limits.iter().all(|l| *l == Default::default()));
     assert_eq!(g.advance, vec![(0, 0)]);
     assert_eq!(g.strength_ratio, vec![(0, 0)]);
     assert!(g.race_modifiers.iter().all(|t| t.is_empty()));

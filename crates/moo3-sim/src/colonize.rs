@@ -5,13 +5,14 @@
 //! `0x49c6c0`, after the sector's planets have had their turn). See
 //! `docs/reverse-engineering/ships-and-task-forces.md`.
 
+use crate::diplomacy::{Diplomacy, DEFENSIVE_ALLIANCE, FULL_ALLIANCE};
 use moo3_core::{EmpireId, Fixed, StarId};
 use moo3_data::rules::fleet::Colonists as ColonistData;
 
 use crate::fleet::{Design, Fleets};
 use crate::homeworld::RaceRules;
 use crate::population::climate_class;
-use crate::system::{Planet, StarSystem};
+use crate::system::{People, Planet, StarSystem};
 
 /// `MilitaryAI.txt` `StartingPopulation` as the original reads it, by
 /// climate class.
@@ -38,18 +39,26 @@ pub(crate) fn min_population() -> Fixed {
     Fixed::parse_decimal("0.0008").unwrap_or(Fixed::ZERO)
 }
 
-/// The region a pod settles (`0x6ad900`): the first region that holds
-/// no other people (natives, say) and whose population is below the
-/// race's limit there. The original prefers the region the empire's scan
-/// of the planet rates highest; scans are not ported, and with none the
-/// first such region wins. A region's limit is never below 1, so on an
-/// unsettled planet that is the first region without natives.
-fn pick_region(planet: &Planet) -> Option<usize> {
-    planet
-        .body
-        .regions
-        .iter()
-        .position(|r| r.others().is_none())
+/// The region a pod settles (`0x6ad900`): of the regions that are free
+/// for the empire ([`crate::settling::free`]), the one with the richest
+/// ecosystem (region slot 9, `+0x30`, as its scan of the planet shows
+/// it), or the first of several. An empire that has not scanned the
+/// planet takes the first free region. The original also leaves out a
+/// region that is full; no region of an unowned planet can be, as a limit
+/// is never below 1 and an empire with that many people owns the planet.
+fn pick_region(planet: &Planet, owner: (EmpireId, Option<People>)) -> Option<usize> {
+    let seen = crate::fog::scan(planet, owner.0) >= crate::fog::Scan::Surface;
+    let mut best: Option<(usize, i8)> = None;
+    for (i, r) in planet.body.regions.iter().enumerate() {
+        if !crate::settling::free(r, owner.0, owner.1) {
+            continue;
+        }
+        let worth = if seen { r.ecosystem } else { 0 };
+        if best.map_or(true, |(_, b)| b < worth) {
+            best = Some((i, worth));
+        }
+    }
+    best.map(|(i, _)| i)
 }
 
 /// Land `population` of `owner`'s people in a region and give it the
@@ -57,8 +66,14 @@ fn pick_region(planet: &Planet) -> Option<usize> {
 /// (`0x69c8b0`), and with it every region (planet slot `0x228`,
 /// `0x693c90`): natives living in the others stay who they are and
 /// answer to the new owner.
-fn settle(planet: &mut Planet, region: usize, owner: EmpireId, population: Fixed) {
+fn settle(
+    planet: &mut Planet,
+    region: usize,
+    (owner, own): (EmpireId, Option<People>),
+    population: Fixed,
+) {
     planet.owner = Some(owner);
+    crate::migration::rename(&mut planet.body.regions, None, own);
     planet.keep_target_of(owner);
     if let Some(r) = planet.body.regions.get_mut(region) {
         r.people = None;
@@ -84,7 +99,7 @@ enum Landing {
 fn land(
     planet: &mut Planet,
     design: &Design,
-    owner: EmpireId,
+    owner: (EmpireId, Option<People>),
     class: usize,
     colonists: &Colonists,
 ) -> Landing {
@@ -97,7 +112,7 @@ fn land(
                 colony,
             };
         }
-        let Some(region) = pick_region(planet) else {
+        let Some(region) = pick_region(planet, owner) else {
             return Landing::Failed {
                 no_region: true,
                 colony,
@@ -113,7 +128,7 @@ fn land(
                 colony,
             };
         }
-        let Some(region) = pick_region(planet) else {
+        let Some(region) = pick_region(planet, owner) else {
             return Landing::Failed {
                 no_region: true,
                 colony,
@@ -132,6 +147,67 @@ fn land(
 pub struct EmpireView<'a> {
     pub race: u8,
     pub designs: &'a [Design],
+}
+
+/// The empires whose ships are at a star and can keep others from
+/// settling there: those of task forces not on a lane, and system ships.
+fn guards<'a>(
+    fleets: &'a Fleets,
+    empires: &'a [EmpireView<'_>],
+    star: moo3_core::StarId,
+) -> impl Iterator<Item = EmpireId> + 'a {
+    let system = |s: &crate::fleet::Ship| {
+        empires
+            .get(s.owner.0 as usize)
+            .and_then(|e| e.designs.get(usize::from(s.design)))
+            .is_some_and(|d| d.kind == crate::fleet::HullKind::System)
+    };
+    let forces = fleets
+        .task_forces
+        .iter()
+        .filter(move |t| t.active() && t.travel.is_none() && t.star == star)
+        .map(|t| t.owner);
+    let ships = fleets
+        .ships
+        .iter()
+        .filter(move |s| !s.gone && s.star == star && system(s))
+        .map(|s| s.owner);
+    forces.chain(ships)
+}
+
+/// The kind of treaty in force between two empires (`0x5b2f00`).
+fn treaty(diplomacy: &Diplomacy, a: EmpireId, b: EmpireId) -> Option<u8> {
+    diplomacy
+        .relation(a, b)
+        .and_then(|r| r.treaty.as_ref())
+        .map(|t| t.kind)
+}
+
+/// Whether another empire's ships keep `owner`'s colony task forces from
+/// landing at a star (`0x49c6c0`). A full ally's ships never do. A
+/// defensive ally's do only when it has a planet there and `owner` has
+/// none. Anyone else's do, at war or not.
+fn kept_away(
+    fleets: &Fleets,
+    systems: &[Option<StarSystem>],
+    empires: &[EmpireView<'_>],
+    diplomacy: &Diplomacy,
+    (star, owner): (moo3_core::StarId, EmpireId),
+) -> bool {
+    let holds = |e: EmpireId| {
+        systems
+            .get(star.0 as usize)
+            .and_then(|s| s.as_ref())
+            .is_some_and(|s| s.planets.iter().any(|p| p.owner == Some(e)))
+    };
+    guards(fleets, empires, star).any(|other| {
+        other != owner
+            && match treaty(diplomacy, owner, other) {
+                Some(FULL_ALLIANCE) => false,
+                Some(DEFENSIVE_ALLIANCE) => holds(other) && !holds(owner),
+                _ => true,
+            }
+    })
 }
 
 /// Land every task force that has reached the planet it was sent to
@@ -155,6 +231,7 @@ pub fn land_colonies(
     empires: &[EmpireView<'_>],
     races: &RaceRules,
     colonists: &Colonists,
+    diplomacy: &Diplomacy,
 ) -> Vec<crate::reports::Report> {
     use crate::reports::{kind, Report, Value};
     let mut reports = Vec::new();
@@ -167,14 +244,7 @@ pub fn land_colonies(
             continue;
         }
         let owner = tf.owner;
-        // Another empire's task force in the system stops the landing (the
-        // original asks diplomacy first, `0x5be280`; not ported, so every
-        // other empire counts). Planet defences would too; none exist yet.
-        if fleets
-            .task_forces
-            .iter()
-            .any(|o| o.owner != owner && o.active() && o.travel.is_none() && o.star == star)
-        {
+        if kept_away(fleets, systems, empires, diplomacy, (star, owner)) {
             continue;
         }
         let Some(empire) = empires.get(owner.0 as usize) else {
@@ -220,8 +290,9 @@ pub fn land_colonies(
             }
             continue;
         }
-        let class = races
-            .race_for(owner, empire.race)
+        let race = races.race_for(owner, empire.race);
+        let own = race.as_ref().map(crate::migration::people_of);
+        let class = race
             .map_or(7, |r| {
                 climate_class(&races.population, &planet.body, r.habitability)
             })
@@ -250,7 +321,7 @@ pub fn land_colonies(
             let Some(design) = empire.designs.get(usize::from(ship.design)) else {
                 continue;
             };
-            match land(planet, design, owner, class, colonists) {
+            match land(planet, design, (owner, own), class, colonists) {
                 Landing::Landed { colony } => {
                     ship.gone = true;
                     ship.task_force = None;
@@ -334,4 +405,252 @@ pub fn planet_exists(systems: &[Option<StarSystem>], star: StarId, orbit: u8) ->
         .get(star.0 as usize)
         .and_then(|s| s.as_ref())
         .is_some_and(|s| s.planets.iter().any(|p| p.orbit == orbit))
+}
+
+/// Whether another empire keeps `empire` from settling planets at `star`
+/// with its system ships (`0x6dc090`): it has a task force there, or
+/// system ships of its own, and is not a full ally. Here a defensive ally
+/// always does.
+pub(crate) fn contested(
+    fleets: &Fleets,
+    empires: &[EmpireView<'_>],
+    diplomacy: &Diplomacy,
+    empire: EmpireId,
+    star: moo3_core::StarId,
+) -> bool {
+    guards(fleets, empires, star)
+        .any(|o| o != empire && treaty(diplomacy, empire, o) != Some(FULL_ALLIANCE))
+}
+
+/// Land every system ship sent to settle a planet of its own system
+/// (`0x6dc090`, in each system's economy step), by star and then id. While
+/// the system is [`contested`] they wait. Otherwise each tries once: one
+/// that cannot land stays, and has to be sent again. The reports are
+/// [`land_colonies`]', for each ship.
+pub fn land_system_ships(
+    fleets: &mut Fleets,
+    systems: &mut [Option<StarSystem>],
+    empires: &[EmpireView<'_>],
+    races: &RaceRules,
+    colonists: &Colonists,
+    diplomacy: &Diplomacy,
+) -> Vec<crate::reports::Report> {
+    use crate::reports::{kind, Report, Value};
+    let mut reports = Vec::new();
+    let mut sent: Vec<(u32, usize, u8)> = fleets
+        .ships
+        .iter()
+        .enumerate()
+        .filter(|(_, s)| !s.gone)
+        .filter_map(|(i, s)| s.settle.map(|orbit| (s.star.0, i, orbit)))
+        .collect();
+    sent.sort_unstable();
+    for (_, i, orbit) in sent {
+        let (owner, star, design) = {
+            let s = &fleets.ships[i];
+            (s.owner, s.star, s.design)
+        };
+        if contested(fleets, empires, diplomacy, owner, star) {
+            continue;
+        }
+        fleets.ships[i].settle = None;
+        let Some(empire) = empires.get(owner.0 as usize) else {
+            continue;
+        };
+        let Some(design) = empire.designs.get(usize::from(design)) else {
+            continue;
+        };
+        let Some(planet) = systems
+            .get_mut(star.0 as usize)
+            .and_then(Option::as_mut)
+            .and_then(|s| s.planets.iter_mut().find(|p| p.orbit == orbit))
+        else {
+            continue;
+        };
+        let here = Value::Planet { star, orbit };
+        let holder = planet.owner;
+        let race = races.race_for(owner, empire.race);
+        let own = race.as_ref().map(crate::migration::people_of);
+        let class = race
+            .map_or(7, |r| {
+                climate_class(&races.population, &planet.body, r.habitability)
+            })
+            .min(7) as usize;
+        match land(planet, design, (owner, own), class, colonists) {
+            Landing::Landed { colony } => {
+                fleets.ships[i].gone = true;
+                if colony {
+                    reports.push(Report::new(owner, kind::COLONY_SHIP_LANDED).value1(here));
+                }
+            }
+            Landing::Failed { no_region, colony } => {
+                let report = match (no_region, holder, colony) {
+                    (true, _, true) => Report::new(owner, kind::COLONY_FAILED_NO_REGION),
+                    (true, _, false) => Report::new(owner, kind::OUTPOST_FAILED_NO_REGION),
+                    (false, Some(h), _) if h == crate::guardian::GUARDIAN => continue,
+                    (false, Some(h), true) => Report::new(owner, kind::COLONY_FAILED_COLONY_EXISTS)
+                        .value2(Value::Empire(h)),
+                    (false, Some(h), false) => {
+                        Report::new(owner, kind::OUTPOST_FAILED_COLONY_EXISTS)
+                            .value2(Value::Empire(h))
+                    }
+                    (false, None, _) => continue,
+                };
+                reports.push(report.value1(here));
+            }
+            Landing::NoPods => {}
+        }
+    }
+    reports
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::planet_buildings::tests::{planet, region};
+
+    #[test]
+    fn pods_land_in_the_richest_free_region() {
+        let me = EmpireId(1);
+        let mine = Some(People {
+            species: 2,
+            race: 4,
+        });
+        let natives = Some(People {
+            species: 9,
+            race: 0,
+        });
+        let at = |ecosystem| crate::system::Region {
+            ecosystem,
+            ..region([None; 3], 0)
+        };
+        let mut p = planet(vec![at(-1), at(1), at(1), at(2)]);
+        p.owner = None;
+        // Natives hold the best; the first of the next two is taken.
+        p.body.regions[3].people = natives;
+        p.body.regions[3].population = Fixed::ONE;
+        // Unseen, the first free region does.
+        p.scans = Vec::new();
+        assert_eq!(pick_region(&p, (me, mine)), Some(0));
+        p.scans = vec![crate::fog::Scan::None, crate::fog::Scan::Surface];
+        assert_eq!(pick_region(&p, (me, mine)), Some(1));
+        // Another empire's region is not free, whoever lives there.
+        p.body.regions[1].holder = Some(EmpireId(2));
+        assert_eq!(pick_region(&p, (me, mine)), Some(2));
+        for r in &mut p.body.regions {
+            r.holder = Some(EmpireId(2));
+        }
+        assert_eq!(pick_region(&p, (me, mine)), None);
+    }
+
+    /// Who may land beside another empire's ships, by the treaty between
+    /// the two: full allies always, defensive allies unless only the other
+    /// has a planet there.
+    #[test]
+    fn only_allies_let_colonists_land() {
+        use crate::diplomacy::{Message, Relation, Stance, NON_AGGRESSION_PACT};
+        use crate::fleet::{Design, HullKind, Ship};
+        let (me, other, star) = (EmpireId(1), EmpireId(2), moo3_core::StarId(0));
+        let guard = Design {
+            name: String::new(),
+            kind: HullKind::System,
+            mission: 0,
+            warp_speed: Fixed::ZERO,
+            colony_pods: 0,
+            outpost_pods: 0,
+            troop_capacity: 0,
+            hull_size: 0,
+            bombard: Fixed::ZERO,
+            cost: Fixed::ZERO,
+            deleted: false,
+            obsolete: false,
+            combat: Default::default(),
+        };
+        let none: [Design; 0] = [];
+        let view = |designs| EmpireView { race: 0, designs };
+        let empires = [
+            view(&none[..]),
+            view(&none),
+            view(std::slice::from_ref(&guard)),
+        ];
+        let ship = |owner| Ship {
+            id: moo3_core::ShipId(0),
+            owner,
+            design: 0,
+            star,
+            task_force: None,
+            gone: false,
+            regroup: 0,
+            settle: None,
+        };
+        let mut fleets = Fleets {
+            ships: vec![ship(other)],
+            ..Default::default()
+        };
+        let mut s = crate::GameState::new(1, &Default::default());
+        let systems = |mine: bool, theirs: bool| {
+            let held = |holds: bool, e| crate::system::Planet {
+                owner: holds.then_some(e),
+                ..planet(Vec::new())
+            };
+            vec![Some(StarSystem {
+                star: crate::system::StarInfo {
+                    luminosity_class: "V".into(),
+                    spectral: "G2".into(),
+                    temperature: 5800,
+                    luminosity: Fixed::ONE,
+                    mass: Fixed::ONE,
+                    radius: Fixed::ONE,
+                    first_orbit: 1,
+                    age: 1000,
+                },
+                planets: vec![held(mine, me), held(theirs, other)],
+            })]
+        };
+        let (free, theirs, both) = (
+            systems(false, false),
+            systems(false, true),
+            systems(true, true),
+        );
+        s.diplomacy.relations = vec![Relation {
+            empires: (me, other),
+            stance: Stance::Treaty,
+            contact: 1,
+            relation: 0,
+            base: 0,
+            change: 0,
+            war_turns: 0,
+            peace_turns: 0,
+            sides: Default::default(),
+            war_declaration: None,
+            peace: None,
+            treaty: None,
+            pronouncements: Vec::new(),
+            trade: Vec::new(),
+            trade_mult: Fixed::ONE,
+        }];
+        // For each treaty: kept from a free system, from theirs, from a
+        // shared one, and their system ships' own settling.
+        for (kind, want) in [
+            (None, [true; 4]),
+            (Some(NON_AGGRESSION_PACT), [true; 4]),
+            (Some(DEFENSIVE_ALLIANCE), [false, true, false, true]),
+            (Some(FULL_ALLIANCE), [false; 4]),
+        ] {
+            s.diplomacy.relations[0].treaty = kind.map(|k| Message::new(k, me, other, 3, false));
+            let kept = |systems: &[Option<StarSystem>]| {
+                kept_away(&fleets, systems, &empires, &s.diplomacy, (star, me))
+            };
+            let got = [
+                kept(&free),
+                kept(&theirs),
+                kept(&both),
+                contested(&fleets, &empires, &s.diplomacy, me, star),
+            ];
+            assert_eq!(got, want, "{kind:?}");
+        }
+        // My own ships never keep me away.
+        fleets.ships = vec![ship(me)];
+        assert!(!contested(&fleets, &empires, &s.diplomacy, me, star));
+    }
 }

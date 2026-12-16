@@ -134,8 +134,10 @@ fn golden_systems() {
 }
 
 // The hash takes in each region's and planet's specials (5.6) and the
-// employed and staffing a planet's last turn left (5.9).
-const GOLDEN: u64 = 0x6475_8fc8_81e0_47af;
+// employed and staffing a planet's last turn left, and each planet's
+// grants, upkeep, pollution, trade and the empire it collects system tax
+// for (5.9).
+const GOLDEN: u64 = 0x05ca_2f54_d2c6_3769;
 
 /// On the shipped tables, when `MOO3_INSTALL_DIR` points at an install:
 /// every roll lands on a table entry and the spread looks like the game's.
@@ -246,7 +248,9 @@ fn homeworlds_placed_growing_producing_and_taxed() {
     // An empty senate, so research is the planets' alone (the senate's
     // dues are tested with the senate).
     s.senate = moo3_sim::senate::Senate::default();
-    for _ in 0..299 {
+    // Few enough turns that the made-up technologies have not yet sent the
+    // economy out of all bounds (shares of such budgets round to nothing).
+    for _ in 0..19 {
         s.advance_turn();
     }
     // The research ministry splits last turn's points.
@@ -1355,6 +1359,7 @@ fn real_ground_units_cost_upkeep() {
             units: vec![recruit; 1000],
             breaking: false,
             kind,
+            fought: false,
         });
         let cost = s.ground_upkeep(me) - before - reserve;
         let planet = s.galaxy.systems[star.0 as usize]
@@ -1392,6 +1397,7 @@ fn real_ground_units_cost_upkeep() {
         units: vec![recruit; 1000],
         breaking: false,
         kind: 2,
+        fought: false,
     });
     assert_eq!(s.ground_upkeep(me), before + reserve);
     let planet = s.galaxy.systems[star.0 as usize]
@@ -1410,6 +1416,53 @@ fn real_ground_units_cost_upkeep() {
         "maintenance {} for ground units costing {reserve}",
         e.maintenance
     );
+}
+
+/// Computer empires build colony ships that stay in their system and
+/// settle its planets with them (pass 181).
+#[test]
+fn real_computers_settle_their_own_systems() {
+    use moo3_sim::fleet::HullKind;
+    use moo3_sim::{Controller, EmpireSetup, FleetRules, GalaxyConfig, GameState, RaceRules};
+    let Some(install) = moo3_data::Install::from_env() else {
+        eprintln!("skipped: set MOO3_INSTALL_DIR to a Master of Orion 3 install to run");
+        return;
+    };
+    let install = install.unwrap();
+    let g = install.rules().unwrap().game_rules().unwrap();
+    let designs = install.ship_designs().unwrap();
+    let config = GalaxyConfig {
+        star_count: 40,
+        systems: Some(std::sync::Arc::new(g.stars.clone())),
+        races: Some(RaceRules::new(&g, 4)),
+        fleet: Some(std::sync::Arc::new(FleetRules::new(&g, &designs))),
+        ..GalaxyConfig::default()
+    };
+    let setups: Vec<_> = (0..4)
+        .map(|i| EmpireSetup {
+            name: format!("E{i}"),
+            controller: Controller::Ai,
+            start: Default::default(),
+            race: i,
+            banner: Default::default(),
+            picks: None,
+        })
+        .collect();
+    // The ships are ordered by rare rolls: play games until one settles.
+    let settled = (1..=6).any(|seed| {
+        let mut s = GameState::with_empires(seed, &config, &setups);
+        (0..60).any(|_| {
+            let r = s.advance(&[]);
+            assert!(r.rejected.is_empty(), "{:?}", r.rejected);
+            s.fleets.ships.iter().any(|x| {
+                let design = s
+                    .empire(x.owner)
+                    .and_then(|e| e.designs.get(usize::from(x.design)));
+                x.gone && design.is_some_and(|d| d.kind == HullKind::System && d.colony_pods > 0)
+            })
+        })
+    });
+    assert!(settled, "no system colony ship settled a planet");
 }
 
 /// A computer empire's colonies order orbital and system ships for their
@@ -1443,37 +1496,44 @@ fn real_colonies_order_their_own_defence() {
         banner: Default::default(),
         picks: None,
     }];
-    let mut s = GameState::with_empires(7, &config, &setups);
-    let me = s.empires[1].id;
-    let mut rng = moo3_core::GameRng::new(5);
+    // Colonies order them by rare rolls, in about half of all games, so
+    // play games until one does.
     let mut kinds = Vec::new();
     let mut buildings = 0;
-    for _ in 0..40 {
-        let e = s.empire(me).unwrap();
-        let rules = s.races.as_deref().unwrap();
-        let max_hull = e.tech.max_hull(&rules.research);
-        for c in moo3_sim::local_defence::local_defence(&s, me, max_hull, &mut rng) {
-            match c {
-                Command::BuildShips { design, .. } => {
-                    kinds.push(e.designs[usize::from(design)].kind);
-                }
-                Command::BuildBuilding { tech, .. } => {
-                    let app = moo3_sim::planet_buildings::rule(&rules.research, tech).unwrap();
-                    assert_eq!(
-                        moo3_sim::planet_buildings::queue_of(app),
-                        Some(moo3_sim::planet_buildings::Queue::Military)
-                    );
-                    buildings += 1;
-                }
-                _ => panic!("local defence ordered {c:?}"),
-            }
+    for seed in 1..=12 {
+        if !kinds.is_empty() {
+            break;
         }
-        let f = moo3_sim::local_defence::frontier(&s, me);
-        let home = e.home.unwrap().0 as usize;
-        assert!(f.border.iter().zip(&f.threatened).all(|(b, t)| !b || *t));
-        assert!(f.threatened[home] || !f.border[home]);
-        let r = s.advance(&[]);
-        assert!(r.rejected.is_empty(), "{:?}", r.rejected);
+        let mut s = GameState::with_empires(seed, &config, &setups);
+        let me = s.empires[1].id;
+        let mut rng = moo3_core::GameRng::new(5);
+        for _ in 0..40 {
+            let e = s.empire(me).unwrap();
+            let rules = s.races.as_deref().unwrap();
+            let max_hull = e.tech.max_hull(&rules.research);
+            for c in moo3_sim::local_defence::local_defence(&s, me, max_hull, &mut rng) {
+                match c {
+                    Command::BuildShips { design, .. } => {
+                        kinds.push(e.designs[usize::from(design)].kind);
+                    }
+                    Command::BuildBuilding { tech, .. } => {
+                        let app = moo3_sim::planet_buildings::rule(&rules.research, tech).unwrap();
+                        assert_eq!(
+                            moo3_sim::planet_buildings::queue_of(app),
+                            Some(moo3_sim::planet_buildings::Queue::Military)
+                        );
+                        buildings += 1;
+                    }
+                    _ => panic!("local defence ordered {c:?}"),
+                }
+            }
+            let f = moo3_sim::local_defence::frontier(&s, me);
+            let home = e.home.unwrap().0 as usize;
+            assert!(f.border.iter().zip(&f.threatened).all(|(b, t)| !b || *t));
+            assert!(f.threatened[home] || !f.border[home]);
+            let r = s.advance(&[]);
+            assert!(r.rejected.is_empty(), "{:?}", r.rejected);
+        }
     }
     assert!(!kinds.is_empty(), "no colony ordered its own defence");
     eprintln!("{} ships, {buildings} buildings", kinds.len());
@@ -1666,6 +1726,84 @@ fn a_colony_ship_settles_a_free_planet() {
         orbit,
     });
     assert_eq!(s.advance(&[b]).rejected.len(), 1);
+}
+
+/// A system colony ship settles a free planet of its own system at the
+/// end of the turn. It waits while another empire's ships are there.
+#[test]
+fn a_system_colony_ship_settles_its_own_system() {
+    use moo3_core::ShipId;
+    use moo3_sim::fleet::{HullKind, Ship};
+    use moo3_sim::{reports::kind, Command, CommandBuffer, Issuer};
+    let (mut s, me, home, orbit, _) = settlers_at_home();
+    let at = s.empires.iter().position(|e| e.id == me).unwrap();
+    let designs = &mut s.empires[at].designs;
+    let mut local = designs.iter().find(|d| d.colony_pods > 0).unwrap().clone();
+    local.kind = HullKind::System;
+    let design = designs.len() as u16;
+    designs.push(local);
+    let ship = ShipId(s.fleets.ships.len() as u32);
+    s.fleets.ships.push(Ship {
+        id: ship,
+        owner: me,
+        design,
+        star: home,
+        task_force: None,
+        gone: false,
+        regroup: 0,
+        settle: None,
+    });
+    let order = |s: &mut moo3_sim::GameState, ship, orbit| {
+        let mut b = CommandBuffer::new(Issuer::Empire(me), s.turn);
+        b.push(Command::SettleInSystem { ship, orbit });
+        s.advance(&[b])
+    };
+    // Not another kind of ship, nor a planet that is not there.
+    let mut guard = s.fleets.ships.iter();
+    let guard = guard.rfind(|g| g.owner == me && g.id != ship).unwrap();
+    let guard = guard.id;
+    for (ship, orbit) in [(guard, orbit), (ship, 250)] {
+        let r = order(&mut s.clone(), ship, Some(orbit));
+        assert_eq!(by(&r, Issuer::Empire(me)), 0);
+    }
+
+    let mut open = s.clone();
+    let r = order(&mut open, ship, Some(orbit));
+    assert_eq!(by(&r, Issuer::Empire(me)), 1);
+    assert_eq!(planet_at(&mut open, home, orbit).owner, Some(me));
+    assert!(open.fleets.ships[ship.0 as usize].gone);
+    let told = |k: &str| r.reports.iter().any(|r| r.kind == k && r.empire == me);
+    assert!(told(kind::COLONY_SHIP_LANDED) && told(kind::NEW_COLONY));
+
+    // The other empire's system ship is in the way: the order stands
+    // until it has gone, or is taken back.
+    let mut held = s.clone();
+    let other = held.empires.iter().find(|e| e.id != me).unwrap();
+    let theirs = other
+        .designs
+        .iter()
+        .position(|d| d.kind == HullKind::System);
+    let theirs = theirs.unwrap() as u16;
+    let other = other.id;
+    held.fleets.ships.push(Ship {
+        id: ShipId(ship.0 + 1),
+        owner: other,
+        design: theirs,
+        star: home,
+        task_force: None,
+        gone: false,
+        regroup: 0,
+        settle: None,
+    });
+    order(&mut held, ship, Some(orbit));
+    assert_eq!(planet_at(&mut held, home, orbit).owner, None);
+    assert_eq!(held.fleets.ships[ship.0 as usize].settle, Some(orbit));
+    let mut back = held.clone();
+    order(&mut back, ship, None);
+    assert_eq!(back.fleets.ships[ship.0 as usize].settle, None);
+    held.fleets.ships[ship.0 as usize + 1].gone = true;
+    held.advance(&[]);
+    assert_eq!(planet_at(&mut held, home, orbit).owner, Some(me));
 }
 
 /// A two-empire game with the second empire's settlers at home: the
@@ -1914,6 +2052,7 @@ fn invasion_setup(
         units,
         breaking: false,
         kind: 0,
+        fought: false,
     }];
     (s, mine[0], mine[1], target, orbit)
 }
@@ -1930,7 +2069,7 @@ fn sides_order_battle_plans() {
         return;
     };
     let g = install.unwrap().rules().unwrap().game_rules().unwrap();
-    let run = |plans: &[u8]| {
+    let fight = |plans: &[u8], weapons: Option<([bool; 3], u8)>| {
         let unit = Trooper {
             rows: UnitRows {
                 kind: unit::ARMOR,
@@ -1955,11 +2094,20 @@ fn sides_order_battle_plans() {
                 plan,
             });
         }
+        if let Some((special, collateral)) = weapons {
+            b.push(Command::GroundWeapons {
+                star: target,
+                orbit,
+                special,
+                collateral,
+            });
+        }
         let report = s.advance(&[b]);
         let bad: Vec<_> = report.rejected.iter().filter_map(|r| r.command).collect();
         assert!(s.ground.plans.is_empty());
         (bad, s.state_hash())
     };
+    let run = |plans: &[u8]| fight(plans, None);
     let (bad, plain) = run(&[]);
     assert!(bad.is_empty());
     let (bad, _) = run(&[0, 1, 23, 24, 46]);
@@ -1971,6 +2119,53 @@ fn sides_order_battle_plans() {
     let (_, a) = run(&[2]);
     let (_, b) = run(&[22]);
     assert!(a != b, "the plan changes the battle");
+    let (_, none) = fight(&[2], Some(([false; 3], 0)));
+    let (_, armed) = fight(&[2], Some(([true; 3], 0)));
+    let (_, harsh) = fight(&[2], Some(([false; 3], 2)));
+    assert!(none != armed, "the weapons change the battle");
+    assert!(none != harsh, "so does the collateral damage");
+}
+
+/// A side may authorize nuclear, biological and chemical weapons and more
+/// collateral damage: the region fought over loses more people.
+#[test]
+fn ground_battles_take_weapon_orders() {
+    use moo3_sim::{Command, CommandBuffer, Issuer};
+    let run = |orders: &[(u8, [bool; 3], u8)]| {
+        let (mut s, tf, _, target, orbit) = invasion_setup(vec![Default::default(); 12]);
+        let me = s.empires[1].id;
+        let mut b = CommandBuffer::new(Issuer::Empire(me), 0);
+        b.push(Command::LandTroops {
+            task_force: tf,
+            star: target,
+            orbit,
+        });
+        for &(at, special, collateral) in orders {
+            b.push(Command::GroundWeapons {
+                star: target,
+                orbit: at,
+                special,
+                collateral,
+            });
+        }
+        let report = s.advance(&[b]);
+        let bad: Vec<_> = report.rejected.iter().filter_map(|r| r.command).collect();
+        assert!(s.ground.weapons.is_empty(), "used up in the turn");
+        (bad, s.state_hash())
+    };
+    let orbit = invasion_setup(Vec::new()).4;
+    let (bad, low) = run(&[(orbit, [false; 3], 0)]);
+    assert!(bad.is_empty());
+    let (bad, refused) = run(&[
+        (orbit, [false; 3], 0),
+        (orbit, [true; 3], 3),
+        (99, [true; 3], 1),
+    ]);
+    assert_eq!(bad, [2, 3], "no such setting, no such planet");
+    assert_eq!(refused, low);
+    // The last order counts.
+    let (_, last) = run(&[(orbit, [true; 3], 2), (orbit, [false; 3], 0)]);
+    assert_eq!(last, low);
 }
 
 /// A task force bombards another empire's colony in the bombardment
@@ -2454,7 +2649,7 @@ fn real_recruits_join_the_pool() {
             .troop_pool
             .iter()
             .flatten()
-            .filter(|u| u.rows.kind == unit::INFANTRY && u.rows.level == 0)
+            .filter(|u| u.rows.kind == unit::INFANTRY)
             .count()
     };
     let start = infantry(&s);
@@ -2465,6 +2660,22 @@ fn real_recruits_join_the_pool() {
         s.advance_turn();
     }
     assert!(infantry(&s) >= start + 3, "the order never finished");
+    // They fight as the homeworld's people, and waiting makes them
+    // regulars.
+    let rules = s.races.clone().unwrap();
+    let me = &s.empires[1];
+    let rows =
+        moo3_sim::ground::people_rows(&rules.race_for(me.id, me.race).unwrap(), unit::INFANTRY);
+    assert!(rows.race_trait > 0, "a race has a ground combat rating");
+    let fits = |u: &moo3_sim::ground::Trooper| {
+        (u.rows.species, u.rows.race_trait) == (rows.species, rows.race_trait)
+    };
+    assert!(me.troop_pool.iter().flatten().all(fits));
+    let slots = me.troop_pool.len();
+    s.advance_turn();
+    s.advance_turn();
+    let waited = s.empires[1].troop_pool[..slots].iter().flatten();
+    assert!(waited.filter(|u| u.rows.level > 0).count() > 0);
 }
 
 /// Real tables: a homeworld builds economy areas through its
@@ -2548,7 +2759,7 @@ fn real_areas_are_built_into_regions() {
         .iter()
         .position(|i| i.building.is_none() && i.design == code(AreaKind::Spaceport))
         .expect("the spaceport is queued");
-    assert_eq!(queue[mine].cost, 0);
+    assert_eq!(queue[mine].cost, g.dea.base_cost[7]);
     assert!(mine > 0 && queue[mine - 1].design == code(AreaKind::Research));
     assert_eq!(queue[mine - 1].min_turns, 2);
     for _ in 0..40 {
@@ -3045,7 +3256,8 @@ fn ships_that_meet_fight() {
     };
     let design = |guns: usize, hull: i64| Design {
         name: "W".into(),
-        kind: HullKind::Star,
+        // Ships in no task force fight only as system ships.
+        kind: HullKind::System,
         mission: 0,
         warp_speed: Fixed::ZERO,
         colony_pods: 0,
@@ -3070,6 +3282,7 @@ fn ships_that_meet_fight() {
                 hull: Fixed::from_int(hull),
                 destroyed: false,
             },
+            weapons: Vec::new(),
         },
     };
     let ids: Vec<_> = s.empires.iter().map(|e| e.id).collect();
@@ -3088,6 +3301,7 @@ fn ships_that_meet_fight() {
             task_force: None,
             gone: false,
             regroup: 0,
+            settle: None,
         });
     }
     // The two have met, so the losses count against the winner.
@@ -3184,7 +3398,8 @@ fn real_battles_file_research_requests() {
     };
     let design = |guns: usize, hull: i64| Design {
         name: "W".into(),
-        kind: HullKind::Star,
+        // Ships in no task force fight only as system ships.
+        kind: HullKind::System,
         mission: 0,
         warp_speed: Fixed::ZERO,
         colony_pods: 0,
@@ -3209,6 +3424,7 @@ fn real_battles_file_research_requests() {
                 hull: Fixed::from_int(hull),
                 destroyed: false,
             },
+            weapons: Vec::new(),
         },
     };
     let ids: Vec<_> = s.empires.iter().map(|e| e.id).collect();
@@ -3227,6 +3443,7 @@ fn real_battles_file_research_requests() {
             task_force: None,
             gone: false,
             regroup: 0,
+            settle: None,
         });
     }
     // The two have met, so the losses count against the winner.
@@ -3364,7 +3581,6 @@ fn real_ground_battle() {
             &mut owners,
             &terrain,
             2,
-            [false; 2],
             &mut rng,
         );
         assert!(
@@ -3383,7 +3599,6 @@ fn real_ground_battle() {
             &mut owners,
             &terrain,
             2,
-            [false; 2],
             &mut moo3_core::GameRng::new(9),
         )
     };
@@ -3480,6 +3695,11 @@ fn real_empires_meet() {
     assert_eq!(d.messages[16].accept.len(), 2, "Cease Fire");
     assert_eq!(d.oath_breaker[0].len(), 3);
     assert_eq!(d.war_checks[1].asking_check, 50);
+    assert_eq!(d.third_party.len(), 9, "Impose Sanctions to Declare War");
+    let (war, rest) = d.third_party.split_last().unwrap();
+    assert!(!war.between.is_empty() && war.third.is_empty());
+    assert!(rest.iter().all(|p| p.between.is_empty()));
+    assert!(d.promise_relation.iter().any(|&v| v != 0));
     assert_eq!(d.senate_sanctions[0], [67, 50, 33, 60, 50]);
     assert_eq!(d.senate_sanctions[1], [15, 24, 35, 15, 15]);
     assert_eq!(d.emphasis, [60, 30, 10, 5, 10, 30, 60]);
@@ -4328,6 +4548,7 @@ fn real_computer_empires_defend_their_systems() {
             task_force: None,
             gone: false,
             regroup: 0,
+            settle: None,
         });
     }
     // Some of them already form a task force there, with no duty.
@@ -4410,7 +4631,7 @@ fn real_computer_empires_attack() {
     let (mut landed, mut bombarded) = (0, 0);
     let (mut garrisons, mut breakups) = (0, 0);
     let mut footings = Vec::new();
-    for turn in 0..60 {
+    for turn in 0..80 {
         // They are all at war from turn 20 (pass 69 sends no
         // declarations of war yet).
         if turn >= 20 {
@@ -5604,6 +5825,127 @@ fn real_planets_fight_with_their_buildings() {
     assert!(r.ships[1..4].iter().any(|s| !s.alive()));
 }
 
+/// With the real install, a planet beaten in battle loses its bases and
+/// nothing else, its owner holds each one against the victor, and a planet
+/// that holds out keeps them.
+#[test]
+fn real_beaten_planets_lose_their_bases() {
+    use moo3_core::{Fixed, ShipId};
+    use moo3_sim::battle::{fight_battles, find_battles};
+    use moo3_sim::diplomacy::{Relation, Stance};
+    use moo3_sim::modifiers::Tag;
+    use moo3_sim::{Controller, EmpireSetup, FleetRules, GalaxyConfig, GameState, RaceRules};
+    let Some(install) = moo3_data::Install::from_env() else {
+        eprintln!("skipped: set MOO3_INSTALL_DIR to a Master of Orion 3 install to run");
+        return;
+    };
+    let install = install.unwrap();
+    let g = install.rules().unwrap().game_rules().unwrap();
+    let designs = install.ship_designs().unwrap();
+    let config = GalaxyConfig {
+        star_count: 40,
+        systems: Some(std::sync::Arc::new(g.stars.clone())),
+        races: Some(RaceRules::new(&g, 2)),
+        fleet: Some(std::sync::Arc::new(FleetRules::new(&g, &designs))),
+        ..GalaxyConfig::default()
+    };
+    let setups: Vec<_> = (0..2)
+        .map(|i| EmpireSetup {
+            name: format!("E{i}"),
+            controller: Controller::Ai,
+            start: Default::default(),
+            race: i,
+            banner: Default::default(),
+            picks: None,
+        })
+        .collect();
+    let mut s = GameState::with_empires(5, &config, &setups);
+    let (me, them) = (s.empires[1].id, s.empires[2].id);
+    s.diplomacy.relations = vec![Relation {
+        empires: (me, them),
+        stance: Stance::War,
+        contact: 1,
+        relation: 0,
+        base: 0,
+        change: 0,
+        war_turns: 0,
+        peace_turns: 0,
+        sides: Default::default(),
+        war_declaration: None,
+        peace: None,
+        treaty: None,
+        pronouncements: Vec::new(),
+        trade: Vec::new(),
+        trade_mult: Fixed::ONE,
+    }];
+    let home = s.empires[2].home.unwrap();
+    let h = home.0 as usize;
+    let capital = s.galaxy.systems[h]
+        .as_ref()
+        .unwrap()
+        .planets
+        .iter()
+        .position(|p| p.owner == Some(them))
+        .unwrap();
+    // Nothing of the defender's but its planets, one of them with a
+    // missile base and a shield, against a made-up system ship.
+    s.fleets.ships.retain(|x| x.star != home);
+    let planet = &mut s.galaxy.systems[h].as_mut().unwrap().planets[capital];
+    let bases = ["MisBase1", "PlnShd01", "BeamBase", "SpaceBas"].map(Tag::new);
+    planet.buildings.retain(|b| !bases.contains(b));
+    let others = planet.buildings.clone();
+    planet.buildings.extend([bases[0], bases[1]]);
+    let armed = planet.buildings.clone();
+    let mut design = s.empires[1].designs[0].clone();
+    design.kind = moo3_sim::fleet::HullKind::System;
+    design.combat = Default::default();
+    design.combat.defenses.hull = Fixed::from_int(30_000);
+    s.empires[1].designs.push(design);
+    let d = s.empires[1].designs.len() - 1;
+    s.fleets.ships.push(moo3_sim::fleet::Ship {
+        id: ShipId(1_000_000),
+        owner: me,
+        design: d as u16,
+        star: home,
+        task_force: None,
+        gone: false,
+        regroup: 0,
+        settle: None,
+    });
+    let buildings = |s: &GameState| {
+        s.galaxy.systems[h].as_ref().unwrap().planets[capital]
+            .buildings
+            .clone()
+    };
+    let held = |s: &GameState| {
+        let r = s.diplomacy.relation(them, me).unwrap();
+        r.side(them).unwrap().losses.hulls
+    };
+    let found = find_battles(&s);
+    assert!(found.iter().any(|c| c.star == home));
+    // Unarmed, the ship cannot beat the planet.
+    let mut quiet = s.clone();
+    fight_battles(&mut quiet, &found);
+    assert_eq!((buildings(&quiet), held(&quiet)), (armed, 0));
+    // With guns that beat any shield it does.
+    let gun = moo3_sim::combat::Weapon {
+        max_accuracy: Fixed::ONE,
+        accuracy_start: Fixed::from_int(10_000),
+        accuracy_end: Fixed::from_int(20_000),
+        near_damage: Fixed::from_int(20_000),
+        far_damage: Fixed::from_int(20_000),
+        damage_start: Fixed::from_int(10_000),
+        damage_end: Fixed::from_int(20_000),
+        shots: 10,
+        fire_delay: Fixed::ONE,
+        shield_penetration: Fixed::ONE,
+        armor_piercing: Fixed::ONE,
+    };
+    s.empires[1].designs[d].combat.mounts = vec![gun; 10];
+    fight_battles(&mut s, &found);
+    assert_eq!((buildings(&s), held(&s)), (others, 2));
+}
+
 #[test]
 fn real_bombardment_knocks_down_buildings() {
     use moo3_sim::modifiers::Tag;
@@ -6299,6 +6641,25 @@ fn real_conquest_records_the_planets_value() {
         .losses;
     assert_eq!(losses.planets, 1);
     assert!(losses.planet_value > 0, "{losses:?}");
+    // Its people are still the old owner's, unless both are one people.
+    let races = s.races.clone().unwrap();
+    let people = |i: usize| {
+        let info = races.race_for(s.empires[i].id, s.empires[i].race).unwrap();
+        moo3_sim::system::People {
+            species: info.race.species as u8,
+            race: info.race.race as u8,
+        }
+    };
+    let (mine, theirs) = (people(1), people(2));
+    let system = s.galaxy.systems[target.0 as usize].as_ref().unwrap();
+    let planet = system.planets.iter().find(|p| p.orbit == orbit).unwrap();
+    let mut settled = planet
+        .body
+        .regions
+        .iter()
+        .filter(|r| r.population > Fixed::ZERO);
+    let expect = (mine != theirs).then_some(theirs);
+    assert!(settled.any(|r| r.people == expect), "{mine:?} {theirs:?}");
 }
 
 /// The real name lists give every playable race a first name, and every
@@ -6339,13 +6700,17 @@ fn turns_until_a_treasury_runs_dry() {
 }
 
 fn two_races() -> moo3_sim::GameState {
+    some_races(2)
+}
+
+fn some_races(n: u8) -> moo3_sim::GameState {
     use moo3_sim::{Controller, EmpireSetup, GameState};
-    let setups: Vec<_> = (0..2u8)
+    let setups: Vec<_> = (0..n)
         .map(|i| EmpireSetup {
             name: format!("E{i}"),
             controller: Controller::Ai,
             start: moo3_sim::StartPreference::Inner,
-            race: i,
+            race: i % 2,
             banner: Default::default(),
             picks: None,
         })
@@ -6396,6 +6761,246 @@ fn a_planet_that_breaks_away_founds_an_empire_with_what_its_old_one_knew() {
     // The game goes on with the new empire in it.
     s.advance_turn();
     assert!(s.empires[to.0 as usize].alive);
+}
+
+#[test]
+fn a_planet_is_given_away() {
+    use moo3_sim::diplomacy::GIFT;
+    use moo3_sim::exchange::{planets, Goods};
+    use moo3_sim::{Command, CommandBuffer, Controller, Issuer};
+    let mut s = two_races();
+    let (star, orbit) = home_planet(&s, 1);
+    let (to, from) = (s.empires[0].id, s.empires[1].id);
+    for e in &mut s.empires {
+        e.controller = Controller::Human;
+    }
+    // Senators always have contact.
+    s.senate.seats[0] = moo3_sim::senate::seat::MEMBER;
+    s.senate.seats[1] = moo3_sim::senate::seat::MEMBER;
+    s.advance(&[]);
+    let goods = Goods::Planet { star, orbit };
+    let offers = |s: &moo3_sim::GameState, sender| {
+        let list = planets(s, from, to, sender);
+        list.into_iter().map(|e| e.0).find(|i| i.goods == goods)
+    };
+    let gift = |s: &moo3_sim::GameState| CommandBuffer {
+        issuer: Issuer::Empire(from),
+        turn: s.turn,
+        commands: vec![Command::SendOffer {
+            to,
+            kind: GIFT,
+            emphasis: 3,
+            gives: vec![goods],
+            asks: Vec::new(),
+        }],
+    };
+    // Never its capital.
+    assert_eq!(offers(&s, from), None);
+    let order = gift(&s);
+    assert_eq!(s.clone().advance(&[order]).rejected.len(), 1);
+    s.empires[1].capital = None;
+    let given = offers(&s, from).unwrap();
+    let asked = offers(&s, to).unwrap();
+    assert!(given.worth[0] > 0 && given.worth[1] > 0);
+    // Worth as much to each whoever asks, but for what a dear planet adds.
+    assert!(asked.worth[1] <= given.worth[0]);
+    assert!(asked.worth[0] >= given.worth[1]);
+
+    let order = gift(&s);
+    let r = s.advance(&[order]);
+    assert!(r.rejected.is_empty(), "{:?}", r.rejected);
+    let owner = |s: &moo3_sim::GameState| {
+        let system = s.galaxy.systems[star.0 as usize].as_ref().unwrap();
+        let planet = system.planets.iter().find(|p| p.orbit == orbit);
+        planet.unwrap().owner
+    };
+    assert_eq!(owner(&s), Some(from), "read, not settled yet");
+    s.advance(&[]);
+    assert_eq!(owner(&s), Some(to));
+    assert!(s.fog.is_explored(to, star));
+    // It is no longer the giver's to give.
+    assert!(!s.hand_over(star, orbit, from, to));
+}
+
+#[test]
+fn a_treaty_is_had_for_a_planet() {
+    use moo3_sim::diplomacy::{status, NON_AGGRESSION_PACT};
+    use moo3_sim::exchange::Goods;
+    use moo3_sim::{Command, CommandBuffer, Controller, Issuer};
+    let mut s = two_races();
+    let (star, orbit) = home_planet(&s, 1);
+    let (other, me) = (s.empires[0].id, s.empires[1].id);
+    for (i, e) in s.empires.iter_mut().enumerate() {
+        e.controller = Controller::Human;
+        s.senate.seats[i] = moo3_sim::senate::seat::MEMBER;
+    }
+    s.advance(&[]);
+    let mut play = |issuer, command| {
+        // Its only planet is made its capital again every turn.
+        s.empires[1].capital = None;
+        let order = CommandBuffer {
+            issuer: Issuer::Empire(issuer),
+            turn: s.turn,
+            commands: vec![command],
+        };
+        let r = s.advance(&[order]);
+        let system = s.galaxy.systems[star.0 as usize].as_ref().unwrap();
+        let planet = system.planets.iter().find(|p| p.orbit == orbit).unwrap();
+        let treaty = s.diplomacy.relation(me, other).unwrap().treaty.is_some();
+        let refused: Vec<_> = r.rejected.into_iter().map(|r| r.reason).collect();
+        (refused, planet.owner, treaty)
+    };
+    let pact = Command::SendMessage {
+        to: other,
+        kind: NON_AGGRESSION_PACT,
+        emphasis: 3,
+        justified: false,
+    };
+    assert_eq!(play(me, pact), (vec![], Some(me), false));
+    let wants = |orbit| Command::CounterMessage {
+        to: me,
+        index: 0,
+        emphasis: 3,
+        asks: vec![Goods::Planet { star, orbit }],
+    };
+    assert_eq!(play(other, wants(orbit)), (vec![], Some(me), false));
+    let answer = Command::ReplyMessage {
+        to: other,
+        index: 0,
+        status: status::ACCEPTED,
+        emphasis: 3,
+    };
+    // The planet goes at once, and the treaty holds from the next turn.
+    assert_eq!(play(me, answer), (vec![], Some(other), false));
+    let (_, _, treaty) = play(other, wants(orbit + 40));
+    assert!(treaty);
+}
+
+#[test]
+fn a_war_on_a_third_empire_is_promised() {
+    use moo3_data::rules::diplomacy::ThirdPartyPromise;
+    use moo3_sim::diplomacy::{Message, Stance, DECLARE_WAR, GIFT, IMPOSE_EMBARGO};
+    use moo3_sim::exchange::{promises, Goods};
+    use moo3_sim::{Command, CommandBuffer, Controller, Issuer};
+    let mut s = some_races(3);
+    let ids: Vec<_> = s.empires.iter().map(|e| e.id).collect();
+    let (me, friend, enemy) = (ids[0], ids[1], ids[2]);
+    for (i, e) in s.empires.iter_mut().enumerate() {
+        e.controller = Controller::Human;
+        s.senate.seats[i] = moo3_sim::senate::seat::MEMBER;
+    }
+    let rules = s.races.as_mut().unwrap();
+    let rows = &mut std::sync::Arc::make_mut(rules).diplomacy.third_party;
+    *rows = vec![
+        ThirdPartyPromise {
+            relation: [[-200, 200]; 3],
+            ..Default::default()
+        };
+        9
+    ];
+    s.advance(&[]);
+    for r in &mut s.diplomacy.relations {
+        r.stance = Stance::Neutral;
+    }
+    let kinds = |s: &moo3_sim::GameState| -> Vec<_> {
+        let list = promises(s, me, friend, me).into_iter();
+        let kinds = list.filter_map(|(i, _)| match i.goods {
+            Goods::Promise { kind, against } => Some((kind, against)),
+            _ => None,
+        });
+        kinds.collect()
+    };
+    let war = (DECLARE_WAR, Some(enemy));
+    assert!(kinds(&s).contains(&war));
+    assert!(kinds(&s).contains(&(IMPOSE_EMBARGO, Some(enemy))));
+    // With an embargo on it already, there is none to promise.
+    let mut held = s.clone();
+    let pair = held.diplomacy.relation_mut(me, enemy).unwrap();
+    pair.pronouncements
+        .push(Message::new(IMPOSE_EMBARGO, me, enemy, 3, false));
+    assert!(!kinds(&held).contains(&(IMPOSE_EMBARGO, Some(enemy))));
+
+    // A computer empire wants such a promise in a counter-offer when it is
+    // worth the right share of the other's gross product.
+    let mut asked = s.clone();
+    asked.diplomacy.relation_mut(me, friend).unwrap().relation = 100;
+    asked
+        .diplomacy
+        .relation_mut(friend, enemy)
+        .unwrap()
+        .relation = -50;
+    let wanted = |product| {
+        let pick = |seed| {
+            let mut rng = moo3_core::rng::GameRng::new(seed);
+            moo3_sim::exchange::counter(&asked, me, friend, product, &mut rng)
+        };
+        (0..40).filter_map(pick).collect::<Vec<_>>()
+    };
+    let items = wanted(2000);
+    assert!(!items.is_empty());
+    for i in &items {
+        // 2% to 8% of 2000, and a tenth.
+        assert!(36 < i.worth[0] && i.worth[0] < 176, "{i:?}");
+    }
+    let goods = Goods::Promise {
+        kind: war.0,
+        against: war.1,
+    };
+    assert!(items.iter().any(|i| i.goods == goods));
+    assert!(wanted(0).is_empty());
+
+    let order = |s: &moo3_sim::GameState| CommandBuffer {
+        issuer: Issuer::Empire(me),
+        turn: s.turn,
+        commands: vec![Command::SendOffer {
+            to: friend,
+            kind: GIFT,
+            emphasis: 3,
+            gives: vec![Goods::Promise {
+                kind: war.0,
+                against: war.1,
+            }],
+            asks: Vec::new(),
+        }],
+    };
+    let buffer = order(&s);
+    let r = s.advance(&[buffer]);
+    assert!(r.rejected.is_empty(), "{:?}", r.rejected);
+    let stance = |s: &moo3_sim::GameState| s.diplomacy.relation(me, enemy).unwrap().stance;
+    assert_eq!(stance(&s), Stance::Neutral);
+    s.advance(&[]);
+    assert_eq!(stance(&s), Stance::War, "the promise is kept");
+    // There is no second war to promise.
+    let buffer = order(&s);
+    assert_eq!(s.advance(&[buffer]).rejected.len(), 1);
+}
+
+/// Whoever holds a planet, its people stay who they were.
+#[test]
+fn people_left_behind_keep_their_name() {
+    use moo3_sim::breakaway::reason;
+    let mut s = two_races();
+    let (star, orbit) = home_planet(&s, 1);
+    let race = &s.races.as_ref().unwrap().races[usize::from(s.empires[1].race)];
+    let them = moo3_sim::system::People {
+        species: race.species as u8,
+        race: race.race as u8,
+    };
+    let names = |s: &moo3_sim::GameState| -> Vec<_> {
+        let system = s.galaxy.systems[star.0 as usize].as_ref().unwrap();
+        let planet = system.planets.iter().find(|p| p.orbit == orbit).unwrap();
+        let regions = planet.body.regions.iter();
+        let settled = regions.filter(|r| r.population > moo3_core::Fixed::ZERO);
+        settled.map(|r| r.people).collect()
+    };
+    assert!(!names(&s).is_empty());
+    assert!(names(&s).iter().all(|p| p.is_none()), "its owner's own");
+    let mut rebels = s.clone();
+    rebels.break_away(star, orbit, reason::REVOLT).unwrap();
+    // The new empire is of their race, so they are its own.
+    assert!(names(&rebels).iter().all(|p| p.is_none()));
+    s.abandon(star, orbit, reason::DEPOPULATED);
+    assert!(names(&s).iter().all(|p| *p == Some(them)));
 }
 
 #[test]
@@ -6887,7 +7492,7 @@ fn real_homeworld_moons_help_their_mines() {
             .flat_map(|y| &y.planets)
             .find(|p| p.owner == Some(e.id))
             .unwrap();
-        let fx = moo3_sim::homeworld::moon_effects(&races, &info, home, &[]);
+        let fx = moo3_sim::homeworld::moon_effects(&races, &info, 0, home, &[]);
         // Only ever additions, and only when a moon is better.
         assert!(
             fx.iter()
@@ -7368,6 +7973,98 @@ fn a_computer_empire_chooses_an_enemy() {
     assert!(moo3_sim::military_ai::fight_target(&s, me, &mut rng).is_empty());
 }
 
+/// With the real install, a planet deep in debt scraps its system ships,
+/// defences, improvements and areas, and its owner is told; one that pays
+/// its way keeps them.
+#[test]
+fn real_planets_scrap_what_they_cannot_keep_up() {
+    use moo3_sim::fleet::HullKind;
+    use moo3_sim::reports::kind::{ECON_MAINT_SCRAP, SECURITY_MAINT_SCRAP};
+    use moo3_sim::{Controller, EmpireSetup, FleetRules, GalaxyConfig, GameState, RaceRules};
+    let Some(install) = moo3_data::Install::from_env() else {
+        eprintln!("skipped: set MOO3_INSTALL_DIR to a Master of Orion 3 install to run");
+        return;
+    };
+    let install = install.unwrap();
+    let g = install.rules().unwrap().game_rules().unwrap();
+    let designs = install.ship_designs().unwrap();
+    let config = GalaxyConfig {
+        star_count: 30,
+        systems: Some(std::sync::Arc::new(g.stars.clone())),
+        races: Some(RaceRules::new(&g, 2)),
+        fleet: Some(std::sync::Arc::new(FleetRules::new(&g, &designs))),
+        ..GalaxyConfig::default()
+    };
+    let setup = EmpireSetup {
+        name: "One".into(),
+        controller: Controller::Human,
+        start: Default::default(),
+        race: 0,
+        banner: Default::default(),
+        picks: None,
+    };
+    let mut s = GameState::with_empires(3, &config, &[setup]);
+    let me = s.empires[1].id;
+    let home = s.empires[1].home.unwrap().0 as usize;
+    let orbit = s.empires[1].capital.unwrap();
+    let told = |r: &moo3_sim::TurnReport, kind: &str| {
+        r.reports
+            .iter()
+            .filter(|r| r.empire == me && r.kind == kind)
+            .count()
+    };
+    let areas = |s: &GameState| -> usize {
+        let system = s.galaxy.systems[home].as_ref().unwrap();
+        let p = system.planets.iter().find(|p| p.orbit == orbit).unwrap();
+        p.body.regions.iter().map(|r| r.areas.iter().count()).sum()
+    };
+    // Twenty ships the home planet has to pay for.
+    let design = s.empires[1].designs[0].clone();
+    s.empires[1].designs.push(moo3_sim::fleet::Design {
+        kind: HullKind::System,
+        cost: moo3_core::Fixed::from_int(2000),
+        ..design
+    });
+    let index = u16::try_from(s.empires[1].designs.len() - 1).unwrap();
+    let mut ship = s
+        .fleets
+        .ships
+        .iter()
+        .find(|x| x.owner == me)
+        .unwrap()
+        .clone();
+    ship.design = index;
+    ship.task_force = None;
+    ship.star = moo3_core::StarId(home as u32);
+    s.fleets.ships.extend(vec![ship; 20]);
+    let hulls = |s: &GameState| {
+        let mine = s.fleets.ships.iter().filter(|x| x.owner == me);
+        mine.filter(|x| x.design == index && !x.gone).count()
+    };
+    let budget = |s: &mut GameState, balance| {
+        let system = s.galaxy.systems[home].as_mut().unwrap();
+        let p = system.planets.iter_mut().find(|p| p.orbit == orbit);
+        p.unwrap().budget.balance = balance;
+    };
+    // With plenty to pay from, nothing goes.
+    budget(&mut s, 1_000_000);
+    let r = s.advance(&[]);
+    assert_eq!(
+        told(&r, ECON_MAINT_SCRAP) + told(&r, SECURITY_MAINT_SCRAP),
+        0
+    );
+    assert_eq!(hulls(&s), 20);
+    let had = areas(&s);
+    assert!(had > 0);
+    // With nothing, nearly all of it does.
+    budget(&mut s, -1_000_000);
+    let r = s.advance(&[]);
+    assert_eq!(told(&r, ECON_MAINT_SCRAP), 1);
+    assert_eq!(told(&r, SECURITY_MAINT_SCRAP), 1);
+    assert!(hulls(&s) < 10, "{}", hulls(&s));
+    assert!(areas(&s) < had, "{} of {had}", areas(&s));
+}
+
 /// With the real install, a computer empire deep in debt cuts its
 /// maintenance budget and its military scraps what that no longer pays
 /// for, reserves first; one that pays its way scraps nothing, and
@@ -7561,6 +8258,7 @@ fn real_systems_count_their_own_defences() {
             task_force: None,
             gone: false,
             regroup: 0,
+            settle: None,
         });
         guard += hull;
         assert_eq!(system_guard(&s, me, h), guard);
@@ -7628,6 +8326,7 @@ fn real_systems_count_their_own_defences() {
                 task_force: None,
                 gone: false,
                 regroup: 0,
+                settle: None,
             });
         }
     }
@@ -7738,6 +8437,7 @@ fn fleets_gather_at_mobilization_centers() {
             task_force: None,
             gone,
             regroup: 0,
+            settle: None,
         });
     };
     // Two system warships at home count; a lost one, a colony ship, a
@@ -7865,6 +8565,7 @@ fn real_transports_follow_the_attack() {
                 task_force: None,
                 gone: false,
                 regroup: 0,
+                settle: None,
             });
         }
         moo3_sim::fleet::form_task_force(
@@ -7889,6 +8590,7 @@ fn real_transports_follow_the_attack() {
             units: vec![Trooper::default(); 3],
             breaking: false,
             kind: 0,
+            fought: false,
         }]
     };
     s.fleets.task_forces[carrier.0 as usize].troops = aboard();
@@ -8266,6 +8968,7 @@ fn a_task_force_that_gets_away_turns_back() {
                 hull: Fixed::from_int(hull),
                 destroyed: false,
             },
+            weapons: Vec::new(),
         },
     };
     let ids: Vec<_> = s.empires.iter().map(|e| e.id).collect();
@@ -8298,6 +9001,7 @@ fn a_task_force_that_gets_away_turns_back() {
             task_force: Some(id),
             gone: false,
             regroup: 0,
+            settle: None,
         });
         s.fleets.task_forces.push(TaskForce {
             id,
@@ -8457,8 +9161,8 @@ fn set_migration(s: &mut moo3_sim::GameState, tables: moo3_data::rules::Migratio
 }
 
 /// A quarter of every crowded region's people move to the planet their
-/// empire made a migration target: it becomes the empire's colony, and
-/// the empire is told how many came.
+/// empire made a migration target, and the empire is told how many came:
+/// a turn later the planet is its colony.
 #[test]
 fn migrants_settle_the_target_planet() {
     use moo3_core::Fixed;
@@ -8479,6 +9183,16 @@ fn migrants_settle_the_target_planet() {
     set_migration(&mut s, t);
     let turn = s.advance(&[]);
     let system = |s: &moo3_sim::GameState| s.galaxy.systems[home.0 as usize].clone().unwrap();
+    // The turn after, the ownership check gives it the planet.
+    let mut later = s.clone();
+    set_migration(&mut later, still_tables());
+    let next = later.advance(&[]);
+    let settled = system(&later);
+    let settled = settled.planets.iter().find(|p| p.orbit == orbit).unwrap();
+    assert_eq!(settled.owner, Some(me));
+    // They are the empire's own people, in its own regions.
+    let mut regions = settled.body.regions.iter();
+    assert!(regions.all(|r| r.others().is_none() && r.holder.is_none()));
     let (mine, theirs) = (system(&s), system(&quiet));
     let quarter = Fixed::from_ratio(1, 4).unwrap();
     let mut moved = Fixed::ZERO;
@@ -8498,28 +9212,29 @@ fn migrants_settle_the_target_planet() {
     }
     assert!(moved > Fixed::ZERO);
     let target = mine.planets.iter().find(|p| p.orbit == orbit).unwrap();
-    assert_eq!(target.owner, Some(me));
+    // The regions are the empire's at once, the planet not yet.
+    assert_eq!(target.owner, None);
+    let held = target.body.regions.iter().filter(|r| r.holder == Some(me));
+    assert!(held.count() > 0);
     let came = target
         .body
         .regions
         .iter()
         .fold(Fixed::ZERO, |a, r| a + r.population);
     assert_eq!(came, moved);
-    // They are the empire's own people.
-    assert!(target.body.regions.iter().all(|r| r.others().is_none()));
-    let told = |k: &str| {
+    let told = |turn: &moo3_sim::TurnReport, k: &str| {
         turn.reports
             .iter()
             .find(|r| r.kind == k && r.empire == me)
             .unwrap_or_else(|| panic!("no {k}"))
             .clone()
     };
-    let report = told(kind::TARGETED_MIGRATION);
+    let report = told(&turn, kind::TARGETED_MIGRATION);
     assert_eq!(report.value1, Some(Value::Planet { star: home, orbit }));
     let thousandths = (came * Fixed::from_int(1000)).round();
     assert_eq!(report.value2, Some(Value::Number(thousandths)));
     assert_eq!(
-        told(kind::NEW_COLONY).value1,
+        told(&next, kind::NEW_COLONY).value1,
         Some(Value::Planet { star: home, orbit })
     );
     // The other empire has no target, so its people stayed.
@@ -8697,6 +9412,22 @@ fn migration_target_marks_come_and_go() {
     assert!(s.may_target(at, cap, human));
     assert!(!s.may_target(at, cap, s.empires[0].id));
     assert!(!s.may_target(home, orbit, human));
+    // Nobody's planet, where one empire has a region: that empire may
+    // call more people there, and a computer player does.
+    let mut held = s.clone();
+    let computer = held.empires[0].id;
+    planet_at(&mut held, home, orbit).body.regions[0].holder = Some(computer);
+    planet_at(&mut held, home, orbit).body.regions[0].population = Fixed::from_int(1).div_int(2);
+    assert!(held.may_target(home, orbit, computer));
+    assert!(!held.may_target(home, orbit, human));
+    let call = Command::SetMigrationTarget {
+        star: home,
+        orbit,
+        on: true,
+    };
+    assert!(moo3_sim::ai::orders(&held, computer).contains(&call));
+    planet_at(&mut held, home, orbit).migration_targets = 1 << computer.0;
+    assert!(!moo3_sim::ai::orders(&held, computer).contains(&call));
     // Nearly full (about five people fit a region here): every empire's
     // mark goes.
     planet_at(&mut full, at, cap).migration_targets = mine | 1;
@@ -8875,4 +9606,354 @@ fn the_adviser_reads_this_turns_orders_and_the_last_planets_research() {
     assert_eq!((spent, room), (1800, 150));
     let (spent, _, room) = read(&s, &[set(far, 5, 900)]);
     assert_eq!((spent, room), (900, 100));
+}
+
+/// Planets ask for money (order 20); the grants go to those that asked,
+/// arrive with the taxes, and the request is done with.
+#[test]
+fn grants_reach_the_planets_that_asked() {
+    use moo3_sim::{Command, CommandBuffer, Issuer};
+    let loss = Fixed::from_ratio(1, 20).unwrap();
+    let mut s = calm_world(|r| r.government.transfer_loss = vec![loss; 4]);
+    let [_, near, far] = calm_places(&mut s);
+    let me = s.empires[1].id;
+    for (star, orbit) in [near, far] {
+        let b = &mut planet_at(&mut s, star, orbit).budget;
+        (b.balance, b.income) = (10, 10);
+    }
+    let ask = |(star, orbit): (moo3_core::StarId, u8), amount| Command::AskMoney {
+        star,
+        orbit,
+        amount,
+    };
+    // More than the home planet's own governor asks for.
+    const MUCH: u32 = 1_000_000;
+    // Another empire's planet.
+    let mut b = CommandBuffer::new(Issuer::Empire(s.empires[2].id), s.turn);
+    b.push(ask(near, 50));
+    assert_eq!(s.clone().advance(&[b]).rejected.len(), 1);
+    let turn = |s: &moo3_sim::GameState, money, asked: &[(moo3_core::StarId, u8)]| {
+        let mut s = s.clone();
+        s.empires[1].budget_items[moo3_sim::empire::GRANTS] = money;
+        let mut b = CommandBuffer::new(Issuer::Empire(me), s.turn);
+        for &p in asked {
+            b.push(ask(p, MUCH));
+        }
+        let r = s.advance(&[b]);
+        assert!(r.rejected.is_empty(), "{:?}", r.rejected);
+        s
+    };
+    let mut without = turn(&s, 0, &[far]);
+    let asked = |s: &moo3_sim::GameState| {
+        let mut asks = s.empires[1].asks.iter();
+        asks.any(|&a| a == (far.0, far.1, i64::from(MUCH)))
+    };
+    // With nothing to give, the request waits.
+    assert!(asked(&without));
+    let mut with = turn(&s, 200, &[far]);
+    assert!(!asked(&with));
+    assert_eq!(with.empires[1].transfers_lost, 10);
+    let money = |s: &mut moo3_sim::GameState, (star, orbit): (moo3_core::StarId, u8)| {
+        let b = &planet_at(s, star, orbit).budget;
+        (b.granting, b.granted, b.balance)
+    };
+    let before = money(&mut without, far);
+    assert_eq!(money(&mut with, far), (0, 190, before.2 + 190));
+    assert_eq!(money(&mut with, near), money(&mut without, near));
+    // Next turn it was granted nothing.
+    with.empires[1].budget_items[moo3_sim::empire::GRANTS] = 0;
+    with.advance(&[]);
+    assert_eq!(money(&mut with, far).1, 0);
+}
+
+/// The system's tax goes to one of the empire's planets there: the first
+/// it had, until it loses it.
+#[test]
+fn one_planet_collects_its_systems_tax() {
+    use moo3_sim::system::collector;
+    let mut s = calm_world(|_| {});
+    let (star, orbit) = home_planet(&s, 1);
+    let me = s.empires[1].id;
+    let other = s.empires[2].id;
+    let system = s.galaxy.systems[star.0 as usize].as_mut().unwrap();
+    let home = system
+        .planets
+        .iter()
+        .position(|p| p.orbit == orbit)
+        .unwrap();
+    assert_eq!(collector(system, me), Some(home));
+    assert_eq!(collector(system, other), None);
+    // A planet further in, gained later, does not take over.
+    let mut inner = system.planets[home].clone();
+    inner.budget = Default::default();
+    system.planets.insert(0, inner);
+    assert_eq!(collector(system, me), Some(home + 1));
+    // Losing the first hands it on, and the new owner collects there.
+    system.planets[home + 1].owner = Some(other);
+    assert_eq!(collector(system, me), Some(0));
+    assert_eq!(collector(system, other), Some(home + 1));
+
+    // The home planet's income has both taxes.
+    let mut s = calm_world(|_| {});
+    s.empires[1].taxes.system = Fixed::ZERO;
+    let mut taxed = s.clone();
+    taxed.empires[1].taxes.system = Fixed::from_ratio(1, 10).unwrap();
+    s.advance(&[]);
+    taxed.advance(&[]);
+    let own = planet_at(&mut s, star, orbit).budget.income;
+    let p = planet_at(&mut taxed, star, orbit);
+    let gross = p.economy.gross_product;
+    assert!(gross >= 10, "{gross}");
+    assert!(p.budget.income > own);
+}
+
+/// A queued item can be taken out of any of the three queues, by the
+/// planet's owner only.
+#[test]
+fn queued_items_can_be_taken_out() {
+    use moo3_sim::{Command, CommandBuffer, Issuer};
+    let mut s = calm_world(|_| {});
+    let (star, orbit) = home_planet(&s, 1);
+    let item = |design| moo3_sim::shipyard::BuildItem {
+        design,
+        count: 1,
+        cost: 1_000_000,
+        min_turns: 5,
+        turns: 0,
+        progress: 0,
+        building: None,
+        troop: false,
+        governor: false,
+    };
+    planet_at(&mut s, star, orbit).improvement_queue = vec![item(1), item(2), item(3)];
+    let take = |queue, at| Command::RemoveBuild {
+        star,
+        orbit,
+        queue,
+        at,
+    };
+    let mut mine = CommandBuffer::new(Issuer::Empire(s.empires[1].id), s.turn);
+    mine.push(take(2, 1))
+        .push(take(2, 2))
+        .push(take(3, 0))
+        .push(take(0, 0));
+    let mut theirs = CommandBuffer::new(Issuer::Empire(s.empires[2].id), s.turn);
+    theirs.push(take(2, 0));
+    let r = s.advance(&[mine, theirs]);
+    assert_eq!(r.rejected.len(), 4, "{:?}", r.rejected);
+    let left: Vec<u16> = planet_at(&mut s, star, orbit)
+        .improvement_queue
+        .iter()
+        .map(|i| i.design)
+        .collect();
+    // (The governor may have added one of its own.)
+    assert!(left.contains(&1) && left.contains(&3), "{left:?}");
+    assert!(!left.contains(&2), "{left:?}");
+}
+
+/// A spaceport pays for local travel into its planet's gross product, and
+/// two planets of one system with ports trade, which is taxed beside it.
+#[test]
+fn spaceports_bring_in_money() {
+    use moo3_sim::economy::AreaKind;
+    let mut s = calm_world(|rules| {
+        let names = std::iter::repeat_n(String::new(), 18);
+        rules.dea.base_values = names.map(|n| (n, Fixed::ZERO)).collect();
+        for v in [2, 1, 1, 1, 1, 1] {
+            let v = Fixed::from_int(v);
+            rules.dea.base_values.push((String::new(), v));
+        }
+        rules.dea.population_req[7] = [Fixed::ZERO; 2];
+    });
+    let (star, orbit) = home_planet(&s, 1);
+    // A second planet like the home planet, in the same system.
+    let mut twin = planet_at(&mut s, star, orbit).clone();
+    twin.orbit = (0..20)
+        .find(|o| {
+            let system = s.galaxy.systems[star.0 as usize].as_ref().unwrap();
+            system.planets.iter().all(|p| p.orbit != *o)
+        })
+        .unwrap();
+    twin.budget = Default::default();
+    let second = twin.orbit;
+    let system = s.galaxy.systems[star.0 as usize].as_mut().unwrap();
+    system.planets.push(twin);
+    let port = |s: &mut moo3_sim::GameState, orbit| {
+        let p = planet_at(s, star, orbit);
+        let region = p.body.regions.iter_mut();
+        let region = region.max_by_key(|r| r.population).unwrap();
+        assert!(region.population > Fixed::ONE);
+        region.areas.0[2] = Some(AreaKind::Spaceport);
+    };
+    let turn = |s: &moo3_sim::GameState| {
+        let mut s = s.clone();
+        s.advance(&[]);
+        let p = planet_at(&mut s, star, orbit);
+        (p.economy.gross_product, p.economy.trade, p.budget.income)
+    };
+    let without = turn(&s);
+    assert_eq!(without.1, 0);
+    // One port: local travel, and nobody to trade with.
+    port(&mut s, orbit);
+    let alone = turn(&s);
+    assert!(alone.0 > without.0, "{alone:?} {without:?}");
+    assert_eq!(alone.1, 0);
+    // Two: the same gross product, and trade on top.
+    port(&mut s, second);
+    let both = turn(&s);
+    assert_eq!(both.0, alone.0);
+    assert!(both.1 > 0, "{both:?}");
+    assert!(both.2 >= alone.2);
+}
+
+/// A task force with a planet destroyer destroys an empire's planet: its
+/// people, areas and buildings go, nobody can live there again, its
+/// troops go home, and both empires hear of it.
+#[test]
+fn a_planet_is_destroyed() {
+    use moo3_sim::ground::{GroundForce, Trooper};
+    use moo3_sim::reports::kind;
+    use moo3_sim::{Command, CommandBuffer, Issuer};
+    let (mut s, tf, _, star, orbit) = invasion_setup(Vec::new());
+    let (me, them) = (s.empires[1].id, s.empires[2].id);
+    let destroy = Command::DestroyPlanet {
+        task_force: tf,
+        star,
+        orbit,
+    };
+    let order = |s: &moo3_sim::GameState| {
+        let mut b = CommandBuffer::new(Issuer::Empire(me), s.turn);
+        b.push(destroy.clone());
+        b
+    };
+    // Without a destroyer aboard the order is refused.
+    let mut plain = s.clone();
+    let b = order(&plain);
+    assert_eq!(plain.advance(&[b]).rejected.len(), 1);
+
+    // The weapon counts only on a mount that can carry it.
+    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../moo3-data/tests/fixtures/spreadsheets");
+    let g = RuleSet::from_dir(&dir).unwrap().game_rules().unwrap();
+    let mut tech = g.tech.clone();
+    for (key, id, value) in [
+        ("TAMadeUp", "MadeUpWp", "PntDstWp = 1"),
+        ("TABigOne", "BigMount", "PntDstMt = 1"),
+    ] {
+        let mut a = g.tech.applications[0].clone();
+        a.string_key = key.into();
+        a.type_id = id.into();
+        a.values = moo3_data::modifier::parse_list(value).unwrap();
+        tech.applications.push(a);
+    }
+    let mut rules = (**s.fleet_rules.as_ref().unwrap()).clone();
+    rules.design = Some(std::sync::Arc::new(moo3_sim::designer::DesignRules {
+        tech,
+        combat: g.combat.clone(),
+    }));
+    s.fleet_rules = Some(std::sync::Arc::new(rules));
+    let tag = moo3_data::ships::Tag::new;
+    for (mount, refused) in [("TASMALL", 1), ("TABIGONE", 0)] {
+        for d in &mut s.empires[1].designs {
+            d.combat.weapons = vec![(tag("MadeUpWp"), tag(mount))];
+        }
+        let mut s = s.clone();
+        let b = order(&s);
+        assert_eq!(s.advance(&[b]).rejected.len(), refused, "{mount}");
+    }
+
+    let planet = |s: &moo3_sim::GameState| {
+        let system = s.galaxy.systems[star.0 as usize].as_ref().unwrap();
+        system
+            .planets
+            .iter()
+            .find(|p| p.orbit == orbit)
+            .unwrap()
+            .clone()
+    };
+    for p in &mut s.galaxy.systems[star.0 as usize].as_mut().unwrap().planets {
+        if p.orbit == orbit {
+            p.troops = vec![GroundForce {
+                empire: them,
+                units: vec![Trooper::default(); 2],
+                breaking: false,
+                kind: 0,
+                fought: false,
+            }];
+        }
+    }
+    let pool = s.empires[2].troop_pool.iter().flatten().count();
+    let mut rng = moo3_core::rng::GameRng::new(1);
+    let mut direct = s.clone();
+    assert!(direct.destroy_planet(star, orbit, me, &mut rng));
+    assert!(!direct.destroy_planet(star, orbit, me, &mut rng));
+    let back = direct.empires[2].troop_pool.iter().flatten().count();
+    assert_eq!(back, pool + 2);
+    assert_eq!(direct.empires[2].capital, None);
+
+    let b = order(&s);
+    let report = s.advance(&[b]);
+    assert!(report.rejected.is_empty(), "{:?}", report.rejected);
+    let p = planet(&s);
+    assert!(p.body.destroyed && p.owner.is_none() && p.troops.is_empty());
+    assert!(p.buildings.is_empty());
+    for r in &p.body.regions {
+        assert_eq!(r.population, moo3_core::Fixed::ZERO);
+        assert!(r.areas.0.iter().all(Option::is_none) && r.holder.is_none());
+        assert_eq!(r.ecosystem, moo3_sim::destroy::NO_ECOSYSTEM);
+    }
+    let told = |e, k: &str| {
+        let all = report.reports.iter();
+        all.filter(|r| r.empire == e && r.kind == k).count()
+    };
+    assert_eq!(told(me, kind::WE_DESTROYED), 1);
+    assert_eq!(told(them, kind::THEY_DESTROYED), 1);
+    assert_eq!(told(them, kind::THEY_BOMBARDED), 0);
+    // Nothing lives there again.
+    for _ in 0..3 {
+        s.advance_turn();
+    }
+    let p = planet(&s);
+    assert!(p.owner.is_none());
+    assert!(p
+        .body
+        .regions
+        .iter()
+        .all(|r| r.population == moo3_core::Fixed::ZERO));
+}
+
+/// The AI's planet destroyers, designed with every technology, can
+/// destroy planets; its other ships only when they carry the same weapon.
+#[test]
+fn real_planet_destroyers_can_destroy() {
+    use moo3_sim::designer::{self, Catalog};
+    let Some(install) = moo3_data::Install::from_env() else {
+        return;
+    };
+    let g = install.unwrap().rules().unwrap().game_rules().unwrap();
+    let catalog = Catalog::new(&g.tech, &g.combat, |_| true);
+    let rules = &g.task_forces.ships;
+    let mut able = 0;
+    for hull in 0..catalog.hulls.len() {
+        for mission in [2usize, 3] {
+            let made = designer::auto_design(
+                &catalog,
+                &rules[mission],
+                mission as u32,
+                Some(hull),
+                Some(2),
+                1,
+                0,
+            );
+            let Some(made) = made else { continue };
+            let d = moo3_sim::fleet::Design::from_data(&made.design, &[]);
+            let can = moo3_sim::destroy::can_destroy(&g.tech, &d);
+            eprintln!(
+                "mission {mission} hull {hull}: {can} {:?}",
+                d.combat.weapons
+            );
+            able += usize::from(can && mission == 2);
+        }
+    }
+    assert!(able > 0);
 }

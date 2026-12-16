@@ -1,6 +1,6 @@
 //! Empires: the 32 player slots of a game, human or AI.
 
-use moo3_core::{EmpireId, StableHash, StarId, StateHasher};
+use moo3_core::{EmpireId, Fixed, StableHash, StarId, StateHasher};
 
 use crate::government::TaxRates;
 use crate::start::StartPreference;
@@ -219,13 +219,22 @@ pub struct Empire {
     /// trade lost it ([`Ledger::debt_interest`], `trade_income`).
     pub owed: i64,
     /// Money lost on the way to its planets, over the whole game
-    /// (`+0x10c`, [`crate::budget::grants_lost`]). The finance adviser
+    /// (`+0x10c`, [`crate::budget::grants`]). The finance adviser
     /// counts it as spending.
     pub transfers_lost: i64,
     /// The systems it has planets in, in the order it came to have them
     /// (its sectors' lists); [`crate::GameState::system_order`] adds any
     /// newer ones.
     pub systems: Vec<moo3_core::StarId>,
+    /// The Heavy Foot of Government (`+0x28`): what the empire's size
+    /// multiplies its building prices, upkeep and spies' pay by
+    /// ([`crate::upkeep::heavy_foot`]), 1 for a small one. Worked out at
+    /// the start of each turn.
+    pub heavy_foot: Fixed,
+    /// What its planets' governors asked for (`+0x8c8`): the planet and
+    /// the amount, in the order asked. The grants to planets go by it
+    /// ([`crate::budget::grants`]), which takes those served off.
+    pub asks: Vec<(moo3_core::StarId, u8, i64)>,
     /// Turns since its government changed (`+0x94`), counted at the
     /// start of each of its turns; 5 at the start of the game, so no
     /// `GovChange` unrest.
@@ -422,6 +431,8 @@ impl Empire {
             owed: 0,
             transfers_lost: 0,
             systems: Vec::new(),
+            heavy_foot: Fixed::ONE,
+            asks: Vec::new(),
             government_turns: crate::government::CHANGE_TURNS,
             capital: None,
             other_series: false,
@@ -448,6 +459,11 @@ impl Empire {
 
     /// The modifiers the empire's technologies, leaders, the senate's
     /// laws and random events add to its race's.
+    ///
+    /// The Heavy Foot of Government ([`Empire::heavy_foot`]) comes with
+    /// them, as a multiplier on `mBuildAU` and `mMaintAU`: the original
+    /// multiplies a planet's building prices (`0x664a70`) and upkeep
+    /// (`0x6a9780`) by it right after those two.
     pub fn effects(&self) -> Vec<crate::modifiers::Entry> {
         let mut v = self.tech.effects.0.clone();
         v.extend_from_slice(&self.leader_effects);
@@ -455,6 +471,13 @@ impl Empire {
         v.extend_from_slice(&self.government_effects);
         v.extend_from_slice(&self.event_effects);
         v.extend_from_slice(&self.own_effects);
+        if self.heavy_foot != Fixed::ONE {
+            v.extend(["mBuildAU", "mMaintAU"].map(|tag| crate::modifiers::Entry {
+                tag: crate::modifiers::Tag::new(tag),
+                op: crate::modifiers::Combine::Mul,
+                value: self.heavy_foot,
+            }));
+        }
         v
     }
 }
@@ -472,6 +495,13 @@ impl StableHash for Empire {
         h.i64(self.maintenance);
         h.i64(self.owed);
         h.i64(self.transfers_lost);
+        h.u32(self.asks.len() as u32);
+        for (star, orbit, amount) in &self.asks {
+            h.u32(star.0);
+            h.u8(*orbit);
+            h.i64(*amount);
+        }
+        h.value(&self.heavy_foot);
         h.u32(self.systems.len() as u32);
         for s in &self.systems {
             h.u32(s.0);

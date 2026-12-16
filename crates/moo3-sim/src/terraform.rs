@@ -257,6 +257,16 @@ impl<'a> Terraform<'a> {
         left
     }
 
+    /// The money estimate (planet slot `0x1e4`, `0x6955b0`) without
+    /// clearing specials: the upkeep, at most what finishing would cost
+    /// once the upkeep had moved the climate back.
+    pub fn estimate(&self, body: &Body) -> Fixed {
+        let upkeep = self.upkeep(body);
+        let mut after = body.clone();
+        self.spend(&mut after, upkeep.trunc(), own(body));
+        upkeep.min(self.to_finish(&after))
+    }
+
     /// A turn's terraforming (in planet slot 45): upkeep, which the planet
     /// does not pay for, moves the climate back toward its own; then
     /// `money` (category 4) moves it toward the race's ideal, when the
@@ -384,7 +394,9 @@ mod tests {
             temperature: Fixed::ZERO,
             temperature_index: 50 + distance,
             terraformed: None,
+            destroyed: false,
             regions: vec![Region {
+                holder: None,
                 terrain: 0,
                 ecosystem: 0,
                 population: Fixed::ZERO,

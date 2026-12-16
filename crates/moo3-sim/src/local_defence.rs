@@ -428,6 +428,67 @@ impl Ctx<'_> {
         })
     }
 
+    /// How many planets at `star` a system colony ship could settle
+    /// (system slot 132, `0x6dbfe0`): nobody's, scanned, with a region
+    /// where nobody lives; or one a task force is on its way to settle.
+    fn open_planets(&self, state: &GameState, star: usize) -> usize {
+        let planets = state.galaxy.systems.get(star).into_iter().flatten();
+        planets
+            .flat_map(|s| &s.planets)
+            .filter(|p| {
+                let open = p.owner.is_none()
+                    && crate::fog::scan(p, self.me) >= crate::fog::Scan::Surface
+                    && p.body.regions.iter().any(|r| {
+                        r.holder.map_or(true, |h| h == self.me) && r.population <= Fixed::ZERO
+                    });
+                let at = Some((StarId(star as u32), p.orbit));
+                let tf = &state.fleets.task_forces;
+                open || tf
+                    .iter()
+                    .any(|t| t.owner == self.me && t.active() && t.colonize == at)
+            })
+            .count()
+    }
+
+    /// The empire's system colony ships at `star`, built or in its
+    /// planets' queues (system slot 131, `0x6dbea0`).
+    fn settling_ships(&self, state: &GameState, star: usize) -> usize {
+        let settler = |design: u16| {
+            self.designs
+                .get(usize::from(design))
+                .is_some_and(|d| d.kind == HullKind::System && d.colony_pods > 0)
+        };
+        let built = state.fleets.ships.iter().filter(|s| {
+            s.owner == self.me && !s.gone && s.star.0 as usize == star && settler(s.design)
+        });
+        let planets = state.galaxy.systems.get(star).into_iter().flatten();
+        let queued = planets
+            .flat_map(|s| &s.planets)
+            .filter(|p| p.owner == Some(self.me))
+            .flat_map(|p| &p.ship_queue)
+            .filter(|i| i.building.is_none() && !i.troop && settler(i.design));
+        built.count() + queued.count()
+    }
+
+    /// A system colony ship (`0x62b090`): mission 8, with at most two
+    /// items in the queue and at most one of them a colony or outpost
+    /// ship.
+    fn system_colony_ship(&self, star: usize, p: &Planet, rng: &mut GameRng) -> Option<Command> {
+        let pods = p.ship_queue.iter().filter(|i| {
+            i.building.is_none()
+                && !i.troop
+                && self
+                    .designs
+                    .get(usize::from(i.design))
+                    .is_some_and(|d| d.colony_pods > 0 || d.outpost_pods > 0)
+        });
+        if p.ship_queue.len() > 2 || pods.count() > 1 {
+            return None;
+        }
+        let d = pick_design(self.designs, 8, HullKind::System, self.max_hull, rng);
+        self.order(star, p, d)
+    }
+
     /// A system defence (`0x62a880`).
     fn system_defence(
         &self,
@@ -628,6 +689,18 @@ pub fn local_defence(
             .and_then(|s| crate::ai::main_planet(s, me))
             == Some(p.orbit);
         let mut count = p.ship_queue.len();
+        // The planet with the buildings ordered so far in its queue, so
+        // that none is ordered twice.
+        let mut here = p.clone();
+        let mut order_one = |here: &mut Planet, c: Command| {
+            if let Command::BuildBuilding { tech, .. } = &c {
+                if let Ok((item, _)) = state.building_item(me, StarId(star as u32), p.orbit, *tech)
+                {
+                    here.ship_queue.push(item);
+                }
+            }
+            out.push(c);
+        };
         while count <= 2 {
             count += 1;
             let mut l = ld[0];
@@ -644,8 +717,8 @@ pub fn local_defence(
                 l = l * ctx.systems / ld[4];
             }
             if rng.range_i64(0, 100) < l {
-                if let Some(c) = ctx.system_defence(state, b, star, p, rng) {
-                    out.push(c);
+                if let Some(c) = ctx.system_defence(state, b, star, &here, rng) {
+                    order_one(&mut here, c);
                     continue;
                 }
             }
@@ -666,26 +739,33 @@ pub fn local_defence(
                 d = d.min(dc.cap);
                 centre = d > 0;
                 if rng.range_i64(0, 100) < d {
-                    if let Some(c) = ctx.deployment_centre(state, star, p) {
-                        out.push(c);
+                    if let Some(c) = ctx.deployment_centre(state, star, &here) {
+                        order_one(&mut here, c);
                         continue;
                     }
                 }
             }
             if threatened && r > least_defended() {
-                if let Some(c) = ctx.system_defence(state, b, star, p, rng) {
-                    out.push(c);
+                if let Some(c) = ctx.system_defence(state, b, star, &here, rng) {
+                    order_one(&mut here, c);
                     continue;
                 }
                 if centre {
-                    if let Some(c) = ctx.deployment_centre(state, star, p) {
-                        out.push(c);
+                    if let Some(c) = ctx.deployment_centre(state, star, &here) {
+                        order_one(&mut here, c);
                         continue;
                     }
                 }
             }
-            // The system colony ship (`SystemColonyShipPriority`) is left
-            // out until settling can use system ships.
+            // With planets left to settle here, perhaps a colony ship for
+            // them.
+            if ctx.settling_ships(state, star) < ctx.open_planets(state, star)
+                && rng.range_i64(0, 100) < b.system_colony_ship
+            {
+                if let Some(c) = ctx.system_colony_ship(star, &here, rng) {
+                    order_one(&mut here, c);
+                }
+            }
         }
     }
     out

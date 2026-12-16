@@ -170,18 +170,22 @@ All are `capacity × efficiency`, added to the ledger:
 - **Region slot 10** is region `+0x40`, the region's infrastructure
   (pass 122, [`government-unrest-research.md`](government-unrest-research.md),
   government areas). **Region slot 47** (`0x6be9c0`) is `1 - v / 250`,
-  with `v` the colony's pollution count (planet slot 124, colony `+0xc4`;
-  0 in every sample, so the port takes it as 1 for now).
+  with `v` the pollution left for each region (planet slot 124, colony
+  `+0xc4`; see "Pollution" below). It is 0 in every sample.
 - **Planet slot 136** (`0x698ba0`, pass 123) is colony `+0x1f8`, which
   `0x693010` sets to -1 each turn; the first read fills it. With `u` the
   employed share (planet `+0x170`, the smaller of people and jobs, set by
   slot 31, over the people, slot 19) and `idle` planet `+0x48`: 1, unless
   `0 < u < 1`, when it is `2 - 1 / ((1 - idle - u) / u + 1)`, that is
   `2 - u / (1 - idle)`. A planet with fewer jobs than people works its
-  areas harder. The first read comes before slot 31, so the employed and
-  idle are last turn's and the people this turn's (pass 168). Saves keep it (the colony's fifth fixed value from
+  areas harder. On a planet with a government area the first read is that
+  area's, before slot 31, so the employed and idle are last turn's and the
+  people this turn's (pass 168). On any other planet the first area at work
+  reads it, after slot 31, so all three are this turn's (pass 176: a young
+  colony in the autosaves fits exactly on three turns, and is 8% off with
+  last turn's). Only the area efficiency (`0x669a70`) reads it in a turn. Saves keep it (the colony's fifth fixed value from
   `+0x1d8`): 1.04 to 1.21 on the sample capitals. Ported as
-  `economy::colony_factor`.
+  `economy::colony_factor` and `working_factor`.
 - **Unrest level** (region slot 2) is region `+0x1c`.
 - **Race food record** (`0x6cadb0`): `BioFood` and `MinFood` as shares.
 
@@ -320,7 +324,7 @@ times the planet's tax rate plus its parent's (planet slot 40), when there
 are at least as many people as jobs.
 
 **Taxes** (planet slot 41, `0x6b4ab0`): `(gross product × tax rate +
-planet +0x38 × tax rate) × gTaxColl mul` (with the `mTaxColl` entries),
+planet +0x38 (its ports' trade, below) × tax rate) × gTaxColl mul` (with the `mTaxColl` entries),
 truncated, go to the owner (`+0x30` and its slot 288). The tax rate is
 colony `+0x80` (planet slot 39), set by the viceroy; see
 [`government-unrest-research.md`](government-unrest-research.md), where
@@ -371,8 +375,8 @@ budget `B` (slot 245) above 0, category `k` (1 to 5) gets `B x share[k] /
 1000` (unsigned, truncated); 0 and 6 come from two constants. Categories 1
 to 3 are build queues (slots 283 to 285 measure what each still needs):
 they are bought in the eight `OverDriveProd` price tiers (below) from the
-planet's industry, and any category whose queue is empty is set aside as
-unspent. Category 4 is capped by slot 122's value, category 5 is research
+planet's industry, and what a queue cannot use is set aside as unspent
+("Money for the build queues" below). Category 4 is capped by slot 122's value, category 5 is research
 and is set aside when slot 182 (research capacity) is 0. The function
 returns the total; the unspent amounts go back to slot 45.
 
@@ -390,7 +394,7 @@ The research capacity `C` is slot 182: colony `+0x100`, that is ledger
 1. `p = OverDriveRsch[t][level]`, where the level is planet slot 368:
    `round(add sum of OverRsch)`, capped to the table's last row. At level
    0 the prices are 1, 2, 4, ..., 128 AU per point.
-2. Spend `s = min(M, trunc(C x p))` (tier 7 takes all that is left).
+2. Spend `s = min(M, ceil(C x p))` (tier 7 takes all that is left).
 3. Points bought: `min(C, trunc(s / p))`, where the division widens `s`
    from a 32-bit value shifted left by 16, so amounts of 65536 AU or more
    wrap (a quirk of the original).
@@ -406,12 +410,11 @@ orders (the same pass moves task forces; see
 capacity. Production and taxes come later, in aging.
 
 **Ported** in `crates/moo3-sim/src/spending.rs`: the planet's balance and
-income, the budget (slot 246; the fixed costs of slot 187 and the
-transfer of slot 184 are not ported, and are 0 for a new colony apart
-from pollution clean-up), the split, and the research purchase. The build
-queues and category 4 (terraforming, capped at what finishing costs; see
-[`terraforming.md`](terraforming.md)) spend too; the military and
-pollution clean-up spend nothing yet. The empire's research points are what its planets bought, at least
+income, the budget (slot 246, less the upkeep of slot 187, see "Planet
+upkeep" below; the transfer of slot 184 is not ported), the split, and
+the research purchase. The build queues, pollution clean-up and category
+4 (terraforming, capped at what finishing costs, rounded up; see
+[`terraforming.md`](terraforming.md)) spend too. The empire's research points are what its planets bought, at least
 0; the empire's research share (`+0x678`, set by an order, 0 at the
 start) is not ported; `0x6775a0` (the additional research) and the
 `AddReseE` adds (found ruins) are. The total goes to colony `+0x1d0` (ledger `+0x100`); production
@@ -423,6 +426,313 @@ the constant at `0x92632c`.
 `OverDriveProd` and `OverDriveRsch` are the last two tables in
 `DEATables`: columns are tiers (`1to1` to `8to1`), rows are achievement
 levels (`Base`, then 1 to 4), read by `0x667d80` and `0x667e00`.
+
+## Money for the build queues (pass 173)
+
+The end of slot 363 gives each queue only the money it can use. It starts
+from the shares' amounts and the points each queue still needs (`0x6653f0`:
+cost less progress over its items), and walks the eight price tiers:
+
+1. A queue that needs nothing more gives up its money. Stop when no money
+   or no need is left.
+2. The tier sells `n = min(industry, all needs)` points; tier 7 sells all
+   that is needed.
+3. The plain cost is `price x n`. Building pollutes, so each AU past what
+   the planet still absorbs (`0x6a02c0`) costs `f` AU (`0x6a0010`, below).
+4. When the money covers that, the tier is bought. Otherwise the money is
+   turned back into plain cost, and `n` is that over the price.
+5. Slot `0x314` (`0x69b9c0`) shares the points among the queues by the
+   lesser of their money and what their need would cost, never past the
+   need. It shares the cost and the plain cost by the points, never past
+   the money.
+
+A queue is given its plain cost only; the clean-up part is left for slot
+45 to pay. Slot `0x314` is the sharing the port already had, with a cap
+for each queue.
+
+**Ported** as `spending::build_money`.
+
+## Pollution (pass 173)
+
+Pollution is people's plus mining's, plus what was left over, plus what
+building makes, less what the planet absorbs; at least 0 (`0x6a03f0`):
+
+```
+level(spend) = people (+0x190) + mining (+0x198) + left over (+0xc8)
+             + spend x per_unit - absorbed (+0x1a8)
+per_unit     = PollutionPerCementAU x Pollutio multipliers   (0x69fef0; 0 counts as 1)
+cost(spend)  = ceil(level / (1 + PolluCln) x HFoG x mMaintAU)  (slot 127, 0x6a0570)
+f            = 1 + per_unit / (1 + PolluCln) x HFoG x mMaintAU  (0x6a0010)
+```
+
+* **Fixed costs** (slot 187) hold `cost(0)` (slot 132).
+* **Slot 45** pays `cost(what the three queues got)` after the upkeep and
+  before clearing specials. Paid in full, nothing is left over. Otherwise
+  the share not paid for stays at `+0xc8`, rounded up, and `+0xc4` is that
+  over the planet's regions, cut.
+* **What is left over** slows every area of the planet by `1 - +0xc4 / 250`
+  (region slot 47), counts in the next turn's level, and raises the
+  governor's goal for `PolluAbs`, `PolluCln` and `Pollutio`
+  ([`planet-governor.md`](planet-governor.md)).
+* **The land score** loses up to 50 when the money does not cover it
+  ([`ai.md`](ai.md)).
+
+**Ported** in `crates/moo3-sim/src/pollution.rs`, with the import of both
+saved counts. Every planet in the autosaves absorbs more than its people
+and mines make and has nothing left over, so the samples test the price
+of building and not the leftovers.
+
+**Against the autosaves.** With this and the queues' needs, planets spend
+much closer to the original: the New Orions' capital spends 3,770 AU on
+turn 9 against 3,758 in the save (5,544 before), and the average gap in a
+planet's shares went from 138 to 65 thousandths. The shares match exactly
+on 11 of 47 planet turns, as before.
+
+## Planet upkeep (pass 171)
+
+Planet slot 321 (`0x6a9780`) works out what the planet pays to keep up
+what stands on it, as seven 16-bit counts at colony `+0x9e` to `+0xaa`,
+one for each spending category. It runs in the planet's turn, again in
+slot 45 after the split, and the saves hold figures that count what was
+finished that turn. The rates are `CostandValue`'s `Maint` column
+([`ai.md`](ai.md), "Maintenance"); buildings' is 0.05.
+
+| Category | What | Rounding |
+|---|---|---|
+| 1 military, 2 planetary, 3 improvements | the planet's own buildings, by kind (building slot 13: 0 is category 1, 1 is 2, 2 is 3): the sum of their `Cost` × rate | cut |
+| the same | each region's buildings (region slot 46, `0x6bfa10`) | rounded |
+| 3 | each economy area (area slot 19, `0x66a430`): its `BaseCost` × rate, and its buildings' `Cost` × rate | each rounded |
+| 3 | 8 for each robot on the planet or in its areas (`FLUbasevals` `Maintenance`); the shipped game makes none | |
+| 1 | the planet's orbital ships, and on the system's main planet the system ships: half their price × the rate for ships in service (`0x4626b0`) | each cut |
+| 1 to 3 | on the system's main planet, the system's own buildings | cut |
+| 4 | terraforming's money estimate (slot `0x1e4`, [`terraforming.md`](terraforming.md)) | cut |
+
+Each count is then multiplied by the planet's `+0x28` and its `mMaintAU`
+multipliers, and cut. `+0x28` is the owner's Heavy Foot of Government,
+below.
+
+Slot 45 splits the money available less slot 187, the sum of categories 1
+to 4 and pollution clean-up. It then pays categories 1 to 3 as far as the
+money goes; what is left pays clean-up, then clearing specials, and
+category 4's part joins terraforming's money. When a category gets more
+than 10 less than its upkeep, slot `0x508` (`0x6aa1a0`) scraps things to
+make up for it (below).
+
+**Ported** as `upkeep::planet_upkeep` and `fleet::garrison_upkeep`, with
+the import of the saved counts and of planets' orbitals. The port does not
+keep which planet an orbital is at, so the main planet pays for them.
+Not ported: robots, and system buildings apart
+from the planet's. Against the autosaves the port's counts match exactly on
+27 of the 44 planet turns that have any. The rest differ where the port
+finished another building that turn than the original did, and in category 4 of the one terraformed colony (not looked into).
+
+## What spaceports make (pass 175)
+
+A spaceport earns in two ways: local travel, which goes into the planet's
+gross product, and trade with other ports, which the planet keeps apart at
+`+0x38` and pays taxes on beside it.
+
+**When.** In the ageing step (`0x4ac190`): the empires' staffing, the
+empires' planets' turns, then every star's slot 64 (`0x403a90`), then the
+empires' economies (slot 77). A port's own step is area slot 33
+(`0x66ee80`), with the staffing, so it reads the people from before they
+grow.
+
+**Worth** (`0x66f0a0`, kept at `+0x40`):
+
+```
+worth = people x (1 - total tax rate) x 3 (BaseEfficiency)
+```
+
+With fewer people than the port's `Employed` (0.33), `BaseEfficiency` is
+also times people / `Required` (2). The total tax rate is the planet's, the
+system's and the empire's (planet slot 40). The function then works out the
+efficiency the way every area does (`0x669a70`: `SPortEff`, infrastructure,
+gravity, unrest, pollution, the colony factor), but into a temporary it
+throws away. So `SPortEff`, which governments and buildings change, does
+nothing (`docs/original-bugs.md`, row 52). The saves agree: the New Orions'
+capital has infrastructure 1.11 and its ports an efficiency of exactly 3.
+
+**Local travel** (slot 29, `0x66f280`): `trunc(worth x Commuter Trade)`
+(2) goes into the region's AU value (`+0x68`).
+
+**Range** (slot 18, `0x66efa0`): `(BaseCapacity 1 + SPortCap add) x
+SPortCap mul x staffing`, truncated. 0 trades with nobody, 1 within the
+system, and each one more a jump further, up to 4. So a planet with too
+few people for its jobs has no trade.
+
+**Lists.** An entry is a worth, an empire (the region's), a species (its
+people's) and whether the system is blockaded (system `+0x8c`); entries
+alike in empire and species are added together.
+
+* A planet (slot 239, `0x69e6d0`, colony `+0x210`) has five lists, for its
+  system and 1 to 4 jumps, and puts a port in every one it reaches.
+* A star (slot 33, `0x6d5250`, `+0xa4`) has five too, and puts a port in
+  the first and in the furthest it reaches.
+
+Making a game runs the staffing twice without emptying the planets' lists,
+so the turn 1 save lists every port's worth twice. It earns nothing by it:
+the planet takes its own worth out again, and it has nobody to sell to.
+
+**From afar** (star slot 64, `0x6d4e40`). The star walks outward over its
+lanes, off-road links included, at most 4 jumps. From each star `d` jumps
+away it takes the ports that reach `d` or further, leaving out blockaded
+ones, into its own list for `d` (`+0xe0`). Two oddities, both kept:
+
+* Each entry is put in, and then added again to the first one like it. So
+  everything from another system counts twice (row 53).
+* How far it walks is one more than its highest list with anything in it,
+  but it looks at the first four lists only. A star whose ports all have a
+  range of 5 or more finds nothing but its own system's list, and walks one
+  jump (row 54).
+
+**Trade** (planet slot 361, `0x69e7f0`). For each distance, from 4 jumps
+to the system, and each of the planet's entries `g`:
+
+```
+demand = sum over the others o of o's worth
+         x 1                                same empire and species
+         x SameCivDiffSpecies (1.5)         same empire
+         x DiffCivSameSpecies (1.5) x rel   same species
+         x DiffCivDiffSpecies (2) x rel     neither
+trade += trunc(sum over g of sqrt(demand) x g's worth x rate)
+```
+
+`rel` is the two empires' trade multiplier (`+0x170`, 1 without a record;
+sanctions and embargoes lower it, see [`diplomacy.md`](diplomacy.md)). The
+rate is `System Trade` (1) within the system, where the planet's own worth
+is taken out of the others first, and `InterstellarTrade` (0.5) x
+`PortDistanceDiminish` further away. It always reads that table's row 4
+(0.5, 0.25, 0.125, 0.0625), though the table has twelve (row 55).
+
+The planet's slot then gives each port its share (`0x66f3a0`), which is
+only shown.
+
+**Taxes.** The planet and the system tax `+0x38` with the gross product
+(slot 41). The empire taxes the two sums (slots 22 and 23) one after the
+other, each rounded.
+
+**Against the saves.** Only the New Orions' capital has ports there, five
+of them. Their worth, efficiency and local travel fit in every save, and
+with no other port in reach the trade is 0, as saved. So the trade between
+planets is read from the code and not yet seen in a save. In the turns from
+the autosaves the New Orions gained the 5 to 6 AU a turn they were short,
+and one more of their treasuries is exact.
+
+**In the port:** `spaceports::{worth, trade}`, `economy::ports` and
+`homeworld::produce`. `Ledger::trade` is planet `+0x38`, read from saves
+too. The finance adviser counts it in its net. Blockades are left out (the
+port has none).
+
+## Scrapping what cannot be paid for (pass 174)
+
+Slot 45 does this before it spends anything, with the upkeep just worked
+out. The money for categories 1 to 3 is what the planet has (slot 246),
+between 0 and their sum. Category 3 is paid first, then 2, then 1. Where
+a category gets more than 10 too little, planet slot 322 (`0x6aa1a0`;
+Ghidra splits the function at `0x6aa2a0`) is called with the category and
+its money. The shortfall `S` is the category's upkeep less that money.
+
+**One thing.** Each thing that comes up, costing `u` a turn, is kept or
+scrapped on a roll:
+
+```
+paid = S < u ? trunc(100 x (u - S) / u) : 0
+scrap when paid + 2 x ability < rng[0, 100)
+S -= u, whether it was scrapped or not
+```
+
+`ability` (0 to 10) is that of the leader in the planet's job (`+0x20`).
+The planet's AI, which a person's planets have too, fills the job with a
+plain leader on its first turn (`0x6524b0`, order 83). The job's kind is
+7, `0x15` or `0x17` (`0x693690`), all of class 6, so it reads the
+`HallsofPower` table ([`leaders.md`](leaders.md)). In the autosaves all
+92 planets with a leader have the ability the port works out.
+
+**The order**, while `S` is above 0:
+
+1. Robots in areas of the category, then for category 3 the planet's
+   (the shipped game makes none).
+2. Category 1: the planet's orbitals, then on the system's main planet the
+   system ships, each drawn evenly from those left. `u` is half the price
+   x the rate, rounded up. Nothing is paid back. `0x97a10d` turns this
+   step off along with their upkeep.
+3. The category's buildings (slot `0x510`, `0x6abb90`): the system's on
+   its main planet, the planet's own, the regions', and for category 3
+   everything in an area. `u` is `Cost` x rate x `mMaintAU` x `+0x28`,
+   rounded up. The cheapest one above `S` is rolled for, and that is all.
+   If none is above `S`, the dearest goes first, then the next, until `S`
+   is used up. Seats of government are not spared.
+4. Category 3: the areas (slot `0x514`, `0x6ac530`), by kind: recreation,
+   spaceports, research, government, military, mines, industry, farms
+   (`0x6aa060`; `u` from `BaseCost`). All eight kinds are category 3
+   (`0x925410`).
+
+What went is then removed (slot `0x4ec`, `0x6a5760`), and the local
+person is told once for each category: `EconDevMaintScrap` for 3,
+`SecurityMaintScrap` for 1. For 2 it asks for `PlanetMaintScrap`, which
+the sheet does not have (it has `SocialMaintScrap`), so nothing is told
+(`docs/original-bugs.md`, row 51).
+
+**When.** Planet slot 45 runs in the empire's step after the orders (slot
+78, through `0x6b5270`), not in the ageing step. Making a game only ages
+the galaxy, so nothing is spent or scrapped then. The port does both
+steps in `homeworld::produce` and skips scrapping while a game is made:
+planets have no money yet, and would lose most of what they start with.
+
+**Ported** as `scrapping::scrap`. Differences: the leader's ability is
+worked out from the empire as it is now, where the original keeps the
+leader it made first; the main planet's orbitals are all of the system's.
+No planet turn compared with the autosaves is short enough to scrap, and 200
+turns with five computer empires reported none either, so this is checked
+by tests and the decompiled code only.
+
+## The Heavy Foot of Government (pass 172)
+
+Empire slot 352 (`0x6745a0`) works it out in the empire's turn (slot 44)
+and keeps it at `+0x28`; slot 43 copies it to the empire's planets and
+slot 74 to its systems. Saves hold it. With `P` the people on the empire's
+planets (slot 19 with 0) and `n` its planets (slot 53 lists them):
+
+```
+crowd = P / n > 16 ? fourth root(P / n / 16) - 1 : 0
+wide  = n > 4 ? sqrt(n / 4) : 1
+foot  = (crowd * wide + 0.01 * HFofGovt additions) * HFofGovt multipliers + 1
+```
+
+held between 0.01 and 50. 16 and 4 are `HFOGDivisors` in
+`GovernModifiers.txt` (`0x95c148`, `0x95c150`); the sheet calls the second
+row `Stars`, but the list it is compared with holds planets. So an empire
+pays more only once its planets are crowded, and size alone costs nothing.
+A last term, -0.01 times empire `+0x80`, is always 0: only the constructor
+writes that field.
+
+It multiplies building prices (`0x664a70`, after `mBuildAU`), a planet's
+upkeep (after `mMaintAU`), a spy's upkeep (`0x6ccc50`), the spy office's
+item 1 (`0x6890f0`), robots' upkeep (slot 336, none made) and pollution
+clean-up.
+
+**Ported** as `upkeep::heavy_foot` and `Empire::heavy_foot`.
+`Empire::effects` hands it out as a multiplier on `mBuildAU` and
+`mMaintAU`. Against the autosaves it is exact on 38 of 40 empire turns
+(pass 176). In the other two a new random event struck that the port,
+with its own dice, did not draw.
+
+## What a finished building does in its first turn (pass 176)
+
+The step after the orders (`0x4ac530`) fills every empire's modifier
+lists (slot 47), then spends and finishes what was paid for (slot 78,
+planet slot 45). The ageing step (`0x4ac190`) then clears and fills the
+lists again (slot 49) before production. So the spending goes by the old
+lists, and an area or building finished this turn already counts in this
+turn's output, upkeep and government areas. Ported as
+`homeworld::spend_budgets`, then `homeworld::produce` with fresh lists.
+
+With that, and the other corrections of pass 176 (labourers and events
+from saves, the moon's farms, the work factor of colonies, the starting
+tax rate), 35 of 52 planet turns in the autosaves match in every figure
+(21 before), and 23 of 40 treasuries (19 before). What is left is mostly
+dice: new labourers, new events and the governors' picks of what to build.
 
 ## Building economy areas (pass 60)
 
@@ -442,9 +752,9 @@ farm (BioHarvest) to 8 spaceport; `0x667940` maps the `DEA...` tags to
 codes. The cost (`0x664a70`, type 2) is `BaseCost` (`0x667d50`, the
 table at `0x959920`, so `BaseCost[code - 1]`) plus the owner's `mBuildAU`
 additions, times its multipliers, each step at least 0, truncated; 0
-falls back to `BaseCost` rounded. The spaceport's column is never
-loaded (`0x959940` has no writer), so a spaceport costs 0. An area takes
-at least 2 turns. The queue fills the way the ship queue does
+falls back to `BaseCost` rounded. (Until pass 171 the port took the
+spaceport's cost as never loaded, and so 0; it is loaded, at `0x959940`.)
+An area takes at least 2 turns. The queue fills the way the ship queue does
 (`0x665470`).
 
 **Where it goes.** A finished type 2 item goes to AI planet slot 3
@@ -461,7 +771,8 @@ else two general slots less filled ones and, when asked, the region's
 pending requests). A spaceport also needs empire slot `0x360`
 (`0x676580`: the `SpcePort` modifier above 0, which the Space Port
 technology sets) and region people at least the spaceport's
-`PopulationReq` (`0x6696a0(8)`, never loaded, so 0). A farm also needs
+`Required` row of `PopulationReq` (`0x6696a0(8)`; 2 in the shipped
+file). A farm also needs
 region slot `0xd4` (`0x6c04e0`, farms reaching the planet's climate). The
 best score from `0x64fa40` above -10000 wins, the first on a tie.
 
@@ -608,8 +919,8 @@ slot 65 (`0x6c12c0`) removes destroyed region buildings and areas.
   its areas). An area's jobs (`0x669880`) are `PopulationReq` for its type
   plus its buildings' `Employee` values. `0x4181f0` adds the `=` (and
   `?`) entries of a tag, so `Employee=0.125` is 0.125 jobs.
-- Region buildings add their `Cost` to the region's value in the AI's
-  region score (region slot 88, `0x6bd690`).
+- The region's worth to an empire (region slot 88, `0x6bd690`) adds up its
+  buildings' `Cost` and then does not use it (pass 183, `diplomacy.md`).
 - **The region's list** (pass 97). Region slot 87 (`0x6bff60`) rebuilds
   the region's own modifier list at `+0x70` each turn: the two objects at
   `+0x50`/`+0x54` (slot 8 each), each area's slot 3 (the government
@@ -668,7 +979,7 @@ placement code worked out when it is ordered (`0x6515f0`):
 with the `Planet` sort tag, times the square root of the planet's
 region count (planet `+0x1c` sub-object `+0x60`, slot 1); plus the
 `mBuildAU` additions, times the multipliers, times the third factor
-(`0x45df00`, taken as 1 as for ships), each step at least 0; then
+(`0x45df00`: planet `+0x28`, the Heavy Foot below), each step at least 0; then
 truncated, or the `Cost` rounded when nothing is left. It takes
 `MinTurn` turns, 1 when there is none.
 
@@ -691,15 +1002,17 @@ AI's choices since pass 93).
 
 ## Still open
 
-- What changes the colony's pollution count (colony `+0xc4`), which
-  region slot 47 reads.
 - **Moons** (pass 125). After the regions' slot 85, planet slot 47
   (`0x699cf0`) works out the planet's mine and farm figures and hands them
   to each moon's slot 33 (`0x6b1a20`). The planet's figure is the average
   over its regions of `(MineEfficiency[level] + MineEff add) × MineEff mul
   × gravity` (`0x66df10`; farms `0x66af20`, from the fertility efficiency
   with the terrain bonus and `BioHaEff`), read from the region's own list
-  and not the owner's (`0x6b4230` gets no empire for 255). The gravity
+  and not the owner's (`0x6b4230` gets no empire for 255). The farm figure
+  also adds the row of the planet's people (`0x6cab60`), with their
+  empire's picks in it; the mine figure does not (pass 176: a race with a
+  poor farming pick gets more from its moon's farms, exact on three of its
+  four turns in the autosaves; new labourers came on the fourth). The gravity
   factor is `0x6692e0`, without `GravPen`. A moon's figure is the average
   of its regions' bare `MineEfficiency` (from the moon's minerals and the
   region's terrain; farms: `FertilityLevel[density][class]` with the
@@ -715,11 +1028,11 @@ AI's choices since pass 93).
   no military maintenance (budget item 9), which costs the New Orions
   1,040 AU a turn. Ported from empire slots 334 and 335; see
   [`ai.md`](ai.md), the finance adviser.
-- Planet `+0x38` (the sum of the children's slot 23), and the rest of the
-  empire turn: slot 25 and how the treasury is spent. Tax rates are
+- How the rest of the treasury is spent. Slot 25 brings in the empire's grants
+  ([`ui-layouts.md`](ui-layouts.md), "Grants to planets"). Tax rates are
   answered in
   [`government-unrest-research.md`](government-unrest-research.md).
-- The rest of planet spending: buildings in queue 0, the military, pollution clean-up, debt interest. The three build queues are paid (military, planetary, improvements), and category 4 pays for terraforming ([`terraforming.md`](terraforming.md), pass 100).
+- Planet spending is ported: the three build queues are paid (military, planetary, improvements), and category 4 pays for terraforming ([`terraforming.md`](terraforming.md), pass 100).
 - The tag scopes passed to the modifier lookup (`0x667cb0`): planet,
   empire and race sources, and which areas pass "include inactive".
 

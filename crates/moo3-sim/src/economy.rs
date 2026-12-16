@@ -50,8 +50,7 @@ impl AreaKind {
         self as u8
     }
 
-    /// The column in the per-area tables (`BaseCapacity`, `PopulationReq`);
-    /// Spaceport has none.
+    /// The column in the per-area tables (`BaseCapacity`, `PopulationReq`).
     pub(crate) fn column(self) -> Option<usize> {
         let i = usize::from(self.code()) - 1;
         (i < READ_AREAS).then_some(i)
@@ -204,6 +203,9 @@ pub struct Ledger {
     pub pollution_absorbed: Fixed,
     /// Planet `+0x34` (planet slot 22): the planet's gross product.
     pub gross_product: i64,
+    /// Planet `+0x38` (planet slot 23): what its spaceports earned by
+    /// trade with others ([`crate::spaceports`]).
+    pub trade: i64,
     /// Planet `+0x48` (planet slot 31): the idle share of people times the
     /// tax rate. Forced labour and the colony factor read it a turn later.
     pub idle: Fixed,
@@ -275,6 +277,7 @@ impl StableHash for Ledger {
         ledger_fixed!(hash);
         h.i64(self.au);
         h.i64(self.gross_product);
+        h.i64(self.trade);
         h.value(&self.idle);
         h.value(&self.employed);
         h.value(&self.staffing);
@@ -370,6 +373,7 @@ mod tags {
     pub const FARM_CAP: Tag = Tag::new("BioHaCap");
     pub const FARM_EFF: Tag = Tag::new("BioHaEff");
     pub const FARM_RING: Tag = Tag::new("BioHRing");
+    pub const SPACEPORT_CAP: Tag = Tag::new("SPortCap");
     pub const MINE_CAP: Tag = Tag::new("MineCap");
     pub const MINE_EFF: Tag = Tag::new("MineEff");
     pub const INDUSTRY_CAP: Tag = Tag::new("ManufCap");
@@ -497,7 +501,8 @@ pub fn labour_bonus(cx: &Context<'_>, labourers: i64) -> Fixed {
 /// add) × mul × staffing`, plus [`labour_bonus`] for the area's
 /// `labourers`. Farms clamp at 0 before the bonus, mines and industry
 /// after it; research, government and recreation never clamp. Military
-/// areas take no bonus; spaceports have no capacity.
+/// areas and spaceports take no bonus. A spaceport's capacity is how far
+/// it trades ([`crate::spaceports::Port::range`]).
 pub fn capacity_with(cx: &Context<'_>, kind: AreaKind, staffing: Fixed, labourers: i64) -> Fixed {
     let tag = match kind {
         AreaKind::Farm => tags::FARM_CAP,
@@ -507,7 +512,7 @@ pub fn capacity_with(cx: &Context<'_>, kind: AreaKind, staffing: Fixed, labourer
         AreaKind::Government => tags::GOVERNMENT_CAP,
         AreaKind::Military => tags::MILITARY_CAP,
         AreaKind::Recreation => tags::RECREATION_CAP,
-        AreaKind::Spaceport => return Fixed::ZERO,
+        AreaKind::Spaceport => tags::SPACEPORT_CAP,
     };
     let base = kind.column().map_or(0, |c| cx.dea.base_capacity[c][0]);
     let cap = cx.mods.apply(tag, Fixed::from_int(base)) * staffing;
@@ -515,7 +520,7 @@ pub fn capacity_with(cx: &Context<'_>, kind: AreaKind, staffing: Fixed, labourer
     match kind {
         AreaKind::Farm => cap.max(Fixed::ZERO) + bonus(),
         AreaKind::Mine | AreaKind::Industry => (cap + bonus()).max(Fixed::ZERO),
-        AreaKind::Military => cap,
+        AreaKind::Military | AreaKind::Spaceport => cap,
         _ => cap + bonus(),
     }
 }
@@ -674,12 +679,18 @@ fn body_gravity(cx: &Context<'_>, gravity: u8) -> Fixed {
 /// The planet's figure is the average over its regions of
 /// `(MineEfficiency[level] + MineEff add) × MineEff mul × gravity` (and the
 /// same for farms, with `BioHaEff`), read from the planet's own modifiers,
-/// not the owner's. A moon's is the average of its regions' bare
+/// not the owner's. Farms count the race's own picks too (`race`), as
+/// `0x66af20` asks `0x6cab60` for them; mines (`0x66df10`) do not. A moon's is the average of its regions' bare
 /// `MineEfficiency` (farms: fertility efficiency) times its gravity factor,
 /// with `class` the race's climate class there. When the moon's is higher,
 /// the planet gets `MineEff` (or `BioHaEff`) `+= (moon - planet) × moon
 /// regions / planet regions / 2`.
-pub fn moon_bonus(cx: &Context<'_>, planet: &Planet, moons: &[(&Body, u8)]) -> Vec<Entry> {
+pub fn moon_bonus(
+    cx: &Context<'_>,
+    planet: &Planet,
+    moons: &[(&Body, u8)],
+    race: &[Entry],
+) -> Vec<Entry> {
     use crate::modifiers::Combine;
     let n = i64::try_from(planet.body.regions.len()).unwrap_or(0);
     let mut out = Vec::new();
@@ -687,6 +698,8 @@ pub fn moon_bonus(cx: &Context<'_>, planet: &Planet, moons: &[(&Body, u8)]) -> V
         return out;
     }
     let m = cx.mods;
+    let mut fm = m.clone();
+    fm.0.extend_from_slice(race);
     let g = body_gravity(cx, planet.body.gravity);
     let (mut mine, mut farm) = (Fixed::ZERO, Fixed::ZERO);
     for r in &planet.body.regions {
@@ -695,7 +708,7 @@ pub fn moon_bonus(cx: &Context<'_>, planet: &Planet, moons: &[(&Body, u8)]) -> V
         mine += ((base + m.add(tags::MINE_EFF)).max(Fixed::ZERO) * m.mul(tags::MINE_EFF) * g)
             .max(Fixed::ZERO);
         let base = farm_base(cx, fertility(cx, r), r.terrain);
-        farm += ((base + m.add(tags::FARM_EFF)).max(Fixed::ZERO) * m.mul(tags::FARM_EFF) * g)
+        farm += ((base + fm.add(tags::FARM_EFF)).max(Fixed::ZERO) * fm.mul(tags::FARM_EFF) * g)
             .max(Fixed::ZERO);
     }
     let (mine, farm) = (mine.div_int(n), farm.div_int(n));
@@ -1088,8 +1101,37 @@ pub fn planet_staffing(
     (people, total, staffing(people, total))
 }
 
-/// The colony factor of a planet this turn, from what its last turn left
-/// ([`Ledger::employed`], [`Ledger::idle`]) and the people it has now.
+/// Planet `+0x48` (planet slot 31): the idle share of people, times the
+/// tax rate.
+pub(crate) fn idle_share(people: Fixed, jobs: Fixed, tax_rate: Fixed) -> Fixed {
+    if people > Fixed::ZERO && jobs <= people {
+        (people - jobs).checked_div(people).unwrap_or(Fixed::ZERO) * tax_rate
+    } else {
+        Fixed::ZERO
+    }
+}
+
+/// The colony factor a planet's areas work with. It is worked out when
+/// first read in a turn, and kept. With a government area that is before
+/// the turn's staffing ([`planet_factor`]); without one it is the first
+/// area at work, after it, so the jobs and the idle are this turn's.
+pub(crate) fn working_factor(
+    dea: &DeaTables,
+    research: &crate::research::ResearchRules,
+    planet: &Planet,
+    tax_rate: Fixed,
+) -> Fixed {
+    let mut areas = planet.body.regions.iter().flat_map(|r| &r.areas.0);
+    if areas.any(|a| *a == Some(AreaKind::Government)) {
+        return planet_factor(planet);
+    }
+    let (people, jobs, _) = planet_staffing(dea, research, planet);
+    colony_factor(people, jobs.min(people), idle_share(people, jobs, tax_rate))
+}
+
+/// The colony factor of a planet with a government area this turn, from
+/// what its last turn left ([`Ledger::employed`], [`Ledger::idle`]) and
+/// the people it has now.
 pub(crate) fn planet_factor(planet: &Planet) -> Fixed {
     let regions = planet.body.regions.iter();
     let people = regions.fold(Fixed::ZERO, |a, r| a + r.population);
@@ -1099,9 +1141,10 @@ pub(crate) fn planet_factor(planet: &Planet) -> Fixed {
 /// Planet slot 136 (`0x698ba0`, colony `+0x1f8`, filled by the first read
 /// of a turn): with `u` the employed over the people (slot 133,
 /// `0x698850`), `2 - u / (1 - idle)` when `u` is between 0 and 1, else 1.
-/// The first read is a government area's, before the turn's staffing
-/// (slot 31), so the employed and the idle are last turn's and the people
-/// are this turn's: a planet whose people outnumber its jobs, or grew,
+/// On a planet with a government area the first read is that area's, before
+/// the turn's staffing (slot 31), so the employed and the idle are last
+/// turn's and the people are this turn's; on any other it comes after it
+/// ([`working_factor`]). A planet whose people outnumber its jobs, or grew,
 /// works its areas harder.
 pub fn colony_factor(people: Fixed, employed: Fixed, idle: Fixed) -> Fixed {
     if people <= Fixed::ZERO {
@@ -1133,13 +1176,7 @@ pub fn planet_ledger(cx: &Context<'_>, planet: &Planet, meal: &crate::harvesters
         minerals: meal.minerals,
         ..Ledger::default()
     };
-    // Planet `+0x48` (planet slot 31): the idle share of people, times the
-    // tax rate.
-    let idle = if people > Fixed::ZERO && jobs <= people {
-        (people - jobs).checked_div(people).unwrap_or(Fixed::ZERO) * cx.conditions.tax_rate
-    } else {
-        Fixed::ZERO
-    };
+    let idle = idle_share(people, jobs, cx.conditions.tax_rate);
     each_region(cx, planet, |rcx, at| {
         l.add(&region_ledger(rcx, planet, at, s));
     });
@@ -1173,6 +1210,25 @@ pub fn planet_industry(cx: &Context<'_>, planet: &Planet, l: &mut Ledger) {
         region_industry(rcx, planet, at, s, l);
     });
     l.gross_product = gross_product(cx, l, l.idle);
+}
+
+/// A planet's spaceports (their slot 33, `0x66ee80`): for each, its
+/// region's place, its worth and its range, with the people and the
+/// staffing the planet has now and the taxes in `cx`.
+pub(crate) fn ports(cx: &Context<'_>, planet: &Planet) -> Vec<(usize, Fixed, i64)> {
+    let (_, _, staffing) = planet_staffing(cx.dea, cx.research, planet);
+    let mut out = Vec::new();
+    each_region(cx, planet, |rcx, (index, region)| {
+        for (slot, kind) in region.areas.0.iter().enumerate() {
+            if *kind == Some(AreaKind::Spaceport) {
+                let range = area_capacity(rcx, region, index, slot, staffing).trunc();
+                let worth =
+                    crate::spaceports::worth(cx.dea, region.population, cx.conditions.tax_rate);
+                out.push((index, worth, range));
+            }
+        }
+    });
+    out
 }
 
 /// Runs `f` for each region of `planet` in the region's own context: its
@@ -1227,6 +1283,20 @@ mod tests {
         );
         // No jobs at all: 1.
         assert_eq!(colony_factor(f(10), Fixed::ZERO, Fixed::ZERO), Fixed::ONE);
+    }
+
+    #[test]
+    fn idle_people_count_by_the_tax_rate() {
+        let f = Fixed::from_int;
+        let half = Fixed::from_ratio(1, 2).unwrap();
+        // 5 of 10 have no work, at a rate of a half.
+        assert_eq!(
+            idle_share(f(10), f(5), half),
+            Fixed::from_ratio(1, 4).unwrap()
+        );
+        assert_eq!(idle_share(f(10), Fixed::ZERO, half), half);
+        assert_eq!(idle_share(f(10), f(11), half), Fixed::ZERO);
+        assert_eq!(idle_share(Fixed::ZERO, Fixed::ZERO, half), Fixed::ZERO);
     }
 
     #[test]

@@ -193,7 +193,7 @@ fn the_map_comes_from_the_save() {
         }
         assert!(colonies > 0, "{file}");
         // Designs, ships and task forces.
-        let fleets = moo3_sim::original::fleets(&players, &mut e, &weapons).unwrap();
+        let fleets = moo3_sim::original::fleets(&players, &g, &mut e, &weapons).unwrap();
         let slots: usize = players
             .iter()
             .filter(|p| e.of_slot(p.slot).is_some())
@@ -220,7 +220,15 @@ fn the_map_comes_from_the_save() {
                 held + sectors
             })
             .sum();
-        assert_eq!(fleets.ships.len(), slots, "{file}");
+        // And the orbitals, kept with their planets.
+        let orbitals = g
+            .stars
+            .iter()
+            .flat_map(|s| &s.planets)
+            .flat_map(|p| &p.used_slots)
+            .filter(|(_, slot)| e.of_slot(slot.field_04).is_some())
+            .count();
+        assert_eq!(fleets.ships.len(), slots + orbitals, "{file}");
         for x in &e.empires {
             assert!(!x.designs.is_empty(), "{file}: {}", x.name);
         }
@@ -586,6 +594,7 @@ fn saved_natives_come_in_and_grow_as_saved() {
         fleet: Some(Arc::new(moo3_sim::FleetRules::new(&rules, &designs))),
         ..Default::default()
     };
+    let mut loose = 0;
     let mut states = Vec::new();
     for path in &saves {
         let data = std::fs::read(path).unwrap();
@@ -603,6 +612,14 @@ fn saved_natives_come_in_and_grow_as_saved() {
                     if r.field_10 > 0 && moo3_sim::specials::native(kind) {
                         assert_eq!(region.others(), Some(kind), "{file}");
                         assert_eq!(region.population.raw(), r.field_10, "{file}");
+                    } else if r.field_10 > 0 && planet.owner.is_none() {
+                        // An empire's people on a planet that is not its
+                        // own yet.
+                        let who = region.others().unwrap();
+                        assert_eq!(who.species, kind.species, "{file}");
+                        assert!(region.holder.is_some(), "{file}");
+                        assert_eq!(region.population.raw(), r.field_10, "{file}");
+                        loose += 1;
                     } else {
                         assert_eq!(region.others(), None, "{file}");
                     }
@@ -611,6 +628,7 @@ fn saved_natives_come_in_and_grow_as_saved() {
         }
         states.push((path.parent().map(std::path::Path::to_path_buf), file, state));
     }
+    eprintln!("{loose} regions settled on planets nobody owns yet");
     let natives = |s: &moo3_sim::GameState| -> Vec<(usize, usize, usize, i64)> {
         let mut out = Vec::new();
         for (si, system) in s.galaxy.systems.iter().enumerate() {
@@ -854,4 +872,230 @@ fn saved_migration_targets_follow_the_governors() {
     } else {
         eprintln!("{compared} planets' marks compared");
     }
+}
+
+/// The install's saves keep every spaceport's figures: its efficiency is
+/// the table's base whatever the region is like, local travel pays the
+/// table's rate on its worth, and the planet lists its ports together.
+/// Where two saves are a turn apart, its worth is the first save's people
+/// times the second's taxes.
+#[test]
+fn saved_spaceports_follow_the_rules() {
+    use moo3_core::Fixed;
+    let saves = saves();
+    if saves.is_empty() {
+        eprintln!("skipped: no .gam files in the install's SaveGameFiles");
+        return;
+    }
+    let install = moo3_data::install::Install::from_env().unwrap().unwrap();
+    let rules = install.rules().unwrap().game_rules().unwrap();
+    let designs = install.ship_designs().unwrap();
+    let config = moo3_sim::GalaxyConfig {
+        races: Some(moo3_sim::RaceRules::new(&rules, 2)),
+        fleet: Some(std::sync::Arc::new(moo3_sim::FleetRules::new(
+            &rules, &designs,
+        ))),
+        ..Default::default()
+    };
+    let rates = moo3_sim::spaceports::Rates::new(&rules.dea);
+    let mut ports = 0;
+    let mut pairs = 0;
+    let mut before: Option<(&std::path::PathBuf, moo3_sim::GameState)> = None;
+    for path in &saves {
+        let data = std::fs::read(path).unwrap();
+        let file = path.display().to_string();
+        let save = moo3_data::gam::Save::parse(&file, &data).unwrap();
+        let galaxy = save.galaxy(&file).unwrap();
+        let turn = save.small_sections(&file).unwrap().game.turn;
+        let state = moo3_sim::GameState::from_original(&data, &file, &config).unwrap();
+        let last = before.take().filter(|(p, a)| {
+            p.parent() == path.parent()
+                && a.galaxy.stars == state.galaxy.stars
+                && a.empires.len() == state.empires.len()
+                && a.empires
+                    .iter()
+                    .zip(&state.empires)
+                    .all(|(x, y)| y.government_turns == x.government_turns + 1)
+        });
+        let places = galaxy.stars.iter().enumerate().flat_map(|(i, s)| {
+            let planets = s.planets.iter().enumerate();
+            planets.map(move |(j, p)| (i, j, p))
+        });
+        for (star, index, planet) in places {
+            let at = |s: &moo3_sim::GameState| {
+                let system = s.galaxy.systems[star].as_ref();
+                system.and_then(|s| s.planets.get(index).cloned())
+            };
+            let mut total = 0;
+            for (r, region) in planet.regions.iter().enumerate() {
+                for a in region.activities.iter().flatten().filter(|a| a.kind == 8) {
+                    let worth = Fixed::from_raw(a.figures[0]);
+                    let base = Fixed::from_int(rules.dea.base_capacity[7][1]);
+                    assert_eq!(a.figures[1], base.raw(), "{file}");
+                    assert_eq!(a.figures[3], (worth * rates.commuter).raw(), "{file}");
+                    total += a.figures[0];
+                    ports += 1;
+                    let Some((_, earlier)) = &last else { continue };
+                    let (was, now) = (at(earlier).unwrap(), at(&state).unwrap());
+                    let taxes = state.empire(now.owner.unwrap()).unwrap().taxes;
+                    let tax = now.tax_rate + taxes.system + taxes.empire;
+                    let people = was.body.regions[r].population;
+                    let ours = moo3_sim::spaceports::worth(&rules.dea, people, tax);
+                    assert_eq!(ours, worth, "{file}: star {star} region {r}");
+                    pairs += 1;
+                }
+            }
+            if total > 0 {
+                let colony = planet.colony.as_ref().unwrap();
+                let listed: i64 = colony.field_214[0].iter().map(|g| g.0).sum();
+                // Making a game lists them twice.
+                let times = if turn == 1 { 2 } else { 1 };
+                assert_eq!(listed, total * times, "{file}");
+            }
+        }
+        before = Some((path, state));
+    }
+    if ports == 0 || pairs == 0 {
+        eprintln!("skipped a check: {ports} saved spaceports, {pairs} seen a turn apart");
+    }
+}
+
+/// What a save holds carries on as it did in the original: in the first
+/// turn's saves every planet starts at its empire's planet share of the
+/// taxes, forced labourers come in, and where two saves are a turn apart,
+/// a turn played on the first leaves the second's events under way, its
+/// computer empires' tax rates, and the factor its colonies without a
+/// government area work at.
+#[test]
+fn saved_events_rates_and_labourers_carry_on() {
+    use moo3_core::Fixed;
+    use moo3_sim::economy::{colony_factor, AreaKind};
+    let saves = saves();
+    if saves.is_empty() {
+        eprintln!("skipped: no .gam files in the install's SaveGameFiles");
+        return;
+    }
+    let install = moo3_data::install::Install::from_env().unwrap().unwrap();
+    let rules = install.rules().unwrap().game_rules().unwrap();
+    let designs = install.ship_designs().unwrap();
+    let config = moo3_sim::GalaxyConfig {
+        races: Some(moo3_sim::RaceRules::new(&rules, 2)),
+        fleet: Some(std::sync::Arc::new(moo3_sim::FleetRules::new(
+            &rules, &designs,
+        ))),
+        ..Default::default()
+    };
+    let people = |p: &moo3_sim::system::Planet| {
+        let regions = p.body.regions.iter();
+        regions.fold(Fixed::ZERO, |a, r| a + r.population)
+    };
+    let (mut first, mut events, mut rates, mut factors, mut units) = (0, 0, 0, 0, 0);
+    let mut before: Option<(&std::path::PathBuf, moo3_sim::GameState)> = None;
+    for path in &saves {
+        let data = std::fs::read(path).unwrap();
+        let file = path.display().to_string();
+        let save = Save::parse(&file, &data).unwrap();
+        let galaxy = save.galaxy(&file).unwrap();
+        let small = save.small_sections(&file).unwrap();
+        let state = moo3_sim::GameState::from_original(&data, &file, &config).unwrap();
+        assert_eq!(
+            rules.events.turns_per_event(state.events.setting),
+            i64::from(small.events.field_global),
+            "{file}"
+        );
+        assert_eq!(state.events.active.len(), small.events.events.len());
+        // A waiting unit's row is the rating of its empire's race.
+        for e in &state.empires {
+            let races = state.races.as_ref().unwrap();
+            let own = races.race_for(e.id, e.race).map(|i| {
+                let rows = moo3_sim::ground::people_rows(&i, 0);
+                (rows.species, rows.race_trait)
+            });
+            for u in e.troop_pool.iter().flatten() {
+                assert_eq!(Some((u.rows.species, u.rows.race_trait)), own, "{file}");
+            }
+        }
+        for (star, system) in galaxy.stars.iter().zip(&state.galaxy.systems) {
+            let Some(system) = system else { continue };
+            for (saved, p) in star.planets.iter().zip(&system.planets) {
+                if let Some(c) = &saved.colony {
+                    assert_eq!(p.labourers.len(), c.population.iter().flatten().count());
+                }
+                let Some(e) = p.owner.and_then(|o| state.empire(o)) else {
+                    continue;
+                };
+                if small.game.turn == 1 {
+                    assert_eq!(p.tax_rate, e.taxes.planet, "{file}");
+                    first += 1;
+                }
+            }
+        }
+        let last = before.take().filter(|(p, a)| {
+            p.parent() == path.parent()
+                && a.galaxy.stars == state.galaxy.stars
+                && a.empires.len() == state.empires.len()
+                && a.empires
+                    .iter()
+                    .zip(&state.empires)
+                    .all(|(x, y)| y.government_turns == x.government_turns + 1)
+        });
+        if let Some((_, earlier)) = last {
+            let mut played = earlier.clone();
+            played.advance(&[]);
+            for e in state.events.active.iter().filter(|e| !e.first) {
+                assert!(played.events.active.contains(e), "{file}: {e:?}");
+                events += 1;
+            }
+            // Units waiting in both saves learned what ours did.
+            for (o, t) in played.empires.iter().zip(&state.empires) {
+                for (o, t) in o.troop_pool.iter().zip(&t.troop_pool) {
+                    if let (Some(o), Some(t)) = (o, t) {
+                        assert_eq!(o, t, "{file}");
+                        units += 1;
+                    }
+                }
+            }
+            let systems = played.galaxy.systems.iter().zip(&state.galaxy.systems);
+            for (si, (ours, theirs)) in systems.enumerate() {
+                let (Some(ours), Some(theirs)) = (ours, theirs) else {
+                    continue;
+                };
+                for (pi, (o, t)) in ours.planets.iter().zip(&theirs.planets).enumerate() {
+                    let computer = t
+                        .owner
+                        .and_then(|id| state.empire(id))
+                        .is_some_and(|e| e.controller == moo3_sim::Controller::Ai);
+                    if !computer || o.owner != t.owner {
+                        continue;
+                    }
+                    assert_eq!(o.tax_rate, t.tax_rate, "{file}: star {si} planet {pi}");
+                    rates += 1;
+                    let areas = |p: &moo3_sim::system::Planet| -> Vec<_> {
+                        p.body.regions.iter().map(|r| r.areas).collect()
+                    };
+                    let seat = areas(o).iter().any(|a| {
+                        let mut kinds = a.0.iter();
+                        kinds.any(|k| *k == Some(AreaKind::Government))
+                    });
+                    let colony = galaxy.stars[si].planets[pi].colony.as_ref();
+                    // -1 is a factor nothing asked for.
+                    let factor = colony.map_or(-1, |c| c.field_1d8[4]);
+                    if seat || areas(o) != areas(t) || factor < 0 {
+                        continue;
+                    }
+                    let was = earlier.galaxy.systems[si].as_ref().unwrap();
+                    let ours =
+                        colony_factor(people(&was.planets[pi]), o.economy.employed, o.economy.idle);
+                    assert_eq!(ours.raw(), factor, "{file}: star {si} planet {pi}");
+                    assert_eq!(o.economy.minerals, t.economy.minerals, "{file}");
+                    factors += 1;
+                }
+            }
+        }
+        before = Some((path, state));
+    }
+    eprintln!(
+        "{first} first rates, {events} events, {rates} rates, {factors} factors, \
+         {units} ground units compared"
+    );
 }

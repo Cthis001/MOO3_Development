@@ -389,8 +389,16 @@ stored as 0). The three tax rates start at:
 * planet share (`+0xb0`): `Total Tax Percent / 100 - (empire + system)`
   (corrected: the empire and system parts are subtracted, `0x6f43f0`)
 
-A planet's own rate is not set from these: the colony starts at 0 and the
-viceroy raises it (below).
+A planet's own rate (colony `+0x80`) starts at the planet share (empire
+slot 89, `0x67db10`) whenever it gets an owner: settled, conquered or gone
+over (planet slot 138, `0x693c90`, which makes the colony's record when
+there is none and sets the rate either way), and for a homeworld when its
+empire gets its starting government (empire slot 74, then planet slot 43,
+`0x6937e0`). The viceroy moves it from there (below), from the turn after;
+it gives no order while the game is made, so the first turn's saves hold
+the share itself. (Corrected in pass 176: these notes had the rate start
+at 0, and new games of the port taxed far too little at first.) Ported in
+`GameState::new_rates` and `GameState::with_empires`.
 
 ## Government buildings (`tGovDEA`)
 
@@ -524,8 +532,18 @@ treasury). `+0x34` is the sum of its children's slot 22 (`0x6b49a0`),
 which sums down the tree of sectors and systems to the planets' gross
 product, so the treasury gets `round(total gross product x empire
 rate)`; `+0x38` sums slot 23, which is 0 for planets. Ported as
-`empire_taxes`. The system rate's tax goes to each system's recipient,
-which is not traced; systems have no budget in the port yet.
+`empire_taxes`.
+
+**The system's recipient** (pass 170) is a planet: the first the empire
+has there (system slot 74, `0x6d9d60`, sets the system's `+0x1c` when a
+planet joins and it has none). When that planet is lost, the first left
+takes over (slot 15, `0x6d9d00`). So one planet in each system gets
+`trunc(system's gross product x system rate)` on top of its own tax, in
+its balance and its `+0x30`. Until pass 170 the port dropped this tax, and
+home planets earned about a fifth too little. With it, 26 of 47 planet
+incomes in the autosaves match to the AU (2 before). Ported as `system_taxes` and
+`system::collector`. A save does not say which planet collects; the port
+takes the first in the empire's list.
 
 Tax rates are stored in thousandths: orders 4 and 5 divide their argument
 by 1000. Order 4 on a planet sets its colony's rate.

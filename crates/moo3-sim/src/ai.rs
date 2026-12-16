@@ -20,6 +20,7 @@ pub fn orders(state: &GameState, empire: EmpireId) -> Vec<Command> {
     let mut rng = state.rng(crate::state::streams::AI, u64::from(empire.0));
     answer_messages(state, empire, &mut rng, &mut out);
     research(state, empire, true, &mut rng, &mut out);
+    mark_held(state, empire, &mut out);
     planets(state, empire, true, &mut rng, &mut out);
     border_policies(state, empire, &mut rng, &mut out);
     redesign(state, empire, &mut out);
@@ -214,6 +215,7 @@ fn foreign_office(state: &GameState, empire: EmpireId, rng: &mut GameRng, out: &
     let new_orions = state.empire(crate::empire::NEW_ORIONS).is_some();
     let may = sa::may_propose(&state.senate, &me, &seated, new_orions, rng);
     let view = crate::foreign_ai::View {
+        state,
         rules: &rules.diplomacy,
         diplomacy: &state.diplomacy,
         senate: &state.senate,
@@ -248,12 +250,31 @@ fn foreign_office(state: &GameState, empire: EmpireId, rng: &mut GameRng, out: &
             continue;
         };
         let sent = crate::foreign_ai::choose(&view, &me, other, rng);
+        let kind = sent.as_ref().map(|c| c.kind);
         if let Some(c) = sent {
-            out.push(Command::SendMessage {
-                to,
-                kind: c.kind,
-                emphasis: c.emphasis,
-                justified: c.justified,
+            let goods = |list: &[crate::exchange::Item]| list.iter().map(|i| i.goods).collect();
+            let [gives, asks] = &c.items;
+            out.push(if let Some(against) = c.against {
+                Command::CallAlly {
+                    to,
+                    against,
+                    emphasis: c.emphasis,
+                }
+            } else if gives.is_empty() && asks.is_empty() {
+                Command::SendMessage {
+                    to,
+                    kind: c.kind,
+                    emphasis: c.emphasis,
+                    justified: c.justified,
+                }
+            } else {
+                Command::SendOffer {
+                    to,
+                    kind: c.kind,
+                    emphasis: c.emphasis,
+                    gives: goods(gives),
+                    asks: goods(asks),
+                }
             });
         }
         if may {
@@ -263,7 +284,7 @@ fn foreign_office(state: &GameState, empire: EmpireId, rng: &mut GameRng, out: &
                 &rules.senate,
                 &me,
                 other,
-                sent.map(|c| c.kind),
+                kind,
                 rng,
                 &mut candidates,
             );
@@ -739,7 +760,16 @@ fn settle(state: &GameState, empire: EmpireId, rng: &mut GameRng, out: &mut Vec<
             })
             .collect()
     };
-    if idle.is_empty() && free.is_empty() {
+    // Its system colony ships not sent anywhere yet, by star (`0x6272e0`).
+    let local: Vec<_> = (0..state.galaxy.systems.len())
+        .map(|s| StarId(s as u32))
+        .map(|s| {
+            let ships = crate::fleet::free_system_settlers(&state.fleets, empire, &e.designs, s);
+            (s, ships)
+        })
+        .filter(|(_, ships)| !ships.is_empty())
+        .collect();
+    if idle.is_empty() && free.is_empty() && local.is_empty() {
         return;
     }
     let mods = info.modifiers(&e.effects());
@@ -772,6 +802,11 @@ fn settle(state: &GameState, empire: EmpireId, rng: &mut GameRng, out: &mut Vec<
             if f == Fixed::ZERO {
                 continue;
             }
+            let own = Some(crate::migration::people_of(&info));
+            let Some(peopled) = settling::peopled(p, empire, own) else {
+                continue;
+            };
+            let f = f * Fixed::from_int(peopled);
             let (regions, gravity) = crate::homeworld::colony_regions(rules, &info, &mods, p);
             let base = settling::base_value(&regions, gravity, &rules.population.growth_rate);
             let class = i64::from(crate::population::climate_class(
@@ -783,6 +818,37 @@ fn settle(state: &GameState, empire: EmpireId, rng: &mut GameRng, out: &mut Vec<
             if value > 0 {
                 candidates.push(((StarId(star as u32), p.orbit), value));
             }
+        }
+    }
+    // They go first: each, from the last, draws one of the open planets of
+    // its own system (`0x6248f0` for one star), unless another empire's
+    // ships are there.
+    let views: Vec<_> = state
+        .empires
+        .iter()
+        .map(|e| crate::colonize::EmpireView {
+            race: e.race,
+            designs: &e.designs,
+        })
+        .collect();
+    for (star, ships) in local {
+        if crate::colonize::contested(&state.fleets, &views, &state.diplomacy, empire, star) {
+            continue;
+        }
+        for &ship in ships.iter().rev() {
+            let here: Vec<_> = candidates
+                .iter()
+                .filter(|(t, _)| t.0 == star && !taken.contains(t))
+                .copied()
+                .collect();
+            let Some(target) = settling::draw(&here, rng) else {
+                break;
+            };
+            taken.push(target);
+            out.push(Command::SettleInSystem {
+                ship,
+                orbit: Some(target.1),
+            });
         }
     }
     for tf in idle {
@@ -915,6 +981,9 @@ fn planets(
             // military, planetary, improvements. The military queue is not
             // the governor's, so its stay 0.
             let mut weights = [[0i64; 3]; 3];
+            // The planet with this turn's new items in its queues: the
+            // original queues them at once, before the split.
+            let mut filled = planet.clone();
             // Where areas would go and who works, the same for both
             // queues.
             let sites = crate::homeworld::area_sites(rules, &info, &mods, planet);
@@ -949,30 +1018,72 @@ fn planets(
                     rng,
                     &mut weights[row],
                 );
-                match pick {
-                    Some((governor::Item::Area(kind), at)) => out.push(Command::BuildArea {
-                        star,
-                        orbit: planet.orbit,
-                        kind: kind.code(),
-                        at,
-                    }),
-                    Some((governor::Item::Building(tech, _), at)) => {
-                        out.push(Command::BuildBuilding {
+                let Some(Pick {
+                    item,
+                    at,
+                    replaces,
+                    priority,
+                }) = pick
+                else {
+                    continue;
+                };
+                let (new, command) = match item {
+                    governor::Item::Area(kind) => {
+                        let race = info.modifiers(&effects);
+                        let tag = crate::modifiers::Tag::new("mBuildAU");
+                        let new = crate::improvements::area_order(
+                            &rules.dea.base_cost,
+                            kind,
+                            race.add(tag),
+                            race.mul(tag),
+                        );
+                        let command = Command::BuildArea {
+                            star,
+                            orbit: planet.orbit,
+                            kind: kind.code(),
+                            at,
+                        };
+                        (new, command)
+                    }
+                    governor::Item::Building(tech, _) => {
+                        let Ok((new, _)) = state.building_item(empire, star, planet.orbit, tech)
+                        else {
+                            continue;
+                        };
+                        let command = Command::BuildBuilding {
                             star,
                             orbit: planet.orbit,
                             tech,
                             at,
-                        });
+                        };
+                        (new, command)
                     }
-                    None => {}
+                };
+                let items = if queue == Queue::Planetary {
+                    &mut filled.planet_queue
+                } else {
+                    &mut filled.improvement_queue
+                };
+                let place = usize::from(at).min(items.len());
+                if replaces && place < items.len() {
+                    items.remove(place);
+                    out.push(Command::RemoveBuild {
+                        star,
+                        orbit: planet.orbit,
+                        queue: row as u8,
+                        at,
+                    });
                 }
+                items.insert(place, new);
+                governor::push_weight(&mut weights[row], place, priority);
+                out.push(command);
             }
             // Then the spending split (`0x64c910`).
-            let shares = spending_split(
+            let (shares, ask) = spending_split(
                 rules,
                 &info,
                 &mods,
-                planet,
+                &filled,
                 (e.war_footing, e.spending_policy),
                 &weights,
             );
@@ -987,13 +1098,21 @@ fn planets(
                     });
                 }
             }
+            if ask > 0 {
+                out.push(Command::AskMoney {
+                    star,
+                    orbit: planet.orbit,
+                    amount: u32::try_from(ask).unwrap_or(u32::MAX),
+                });
+            }
         }
     }
 }
 
 /// A computer planet's spending shares for categories 0 to 5 (see
-/// `crate::spending_ai`), from last turn's figures and the queues as they
-/// stand (this turn's new items are orders not yet carried out).
+/// `crate::spending_ai`), from last turn's figures and the queues with
+/// this turn's new items in them (but for the military's, which are
+/// ordered later).
 fn spending_split(
     rules: &crate::homeworld::RaceRules,
     info: &crate::homeworld::RaceInfo<'_>,
@@ -1001,7 +1120,7 @@ fn spending_split(
     planet: &crate::system::Planet,
     (footing, policy): (u8, u8),
     weights: &[[i64; 3]; 3],
-) -> [i64; crate::spending_ai::SET] {
+) -> ([i64; crate::spending_ai::SET], i64) {
     use crate::spending_ai::{QueueItem, SplitInput};
     let level =
         |tag: &str| usize::try_from(mods.add(crate::modifiers::Tag::new(tag)).round()).unwrap_or(0);
@@ -1053,10 +1172,18 @@ fn spending_split(
         });
     let f = usize::from(footing.min(4));
     let mb = &rules.military_build;
-    crate::spending_ai::split(&SplitInput {
-        budget: crate::spending::available(&planet.budget, l.gross_product),
+    let mut pollution = planet.budget.pollution;
+    pollution.refresh(l, &rules.base_values, mods);
+    crate::spending_ai::split_and_ask(&SplitInput {
+        budget: crate::spending::to_split(&planet.budget, l.gross_product),
+        // The clean-up the planet starts with comes off twice: in its
+        // fixed costs, and as that of the amounts set so far, none yet
+        // (`0x64c890`).
+        fixed: planet.budget.upkeep.iter().sum::<i64>() + 2 * pollution.cost(0),
+        pollution,
         balance: planet.budget.balance,
         income: planet.budget.income,
+        granted: planet.budget.granted,
         gross_product: l.gross_product,
         policy,
         military_floor: mb.mil_spending_floor[f],
@@ -1089,14 +1216,28 @@ pub(crate) fn main_planet(system: &crate::system::StarSystem, empire: EmpireId) 
         .map(|p| p.orbit)
 }
 
+/// A computer player's systems make each planet nobody owns where it
+/// holds a region a migration target, so that more people follow
+/// (`tAISystem` slot 18, `0x65ca10`, before the planets' governors).
+fn mark_held(state: &GameState, empire: EmpireId, out: &mut Vec<Command>) {
+    for (star, system) in state.galaxy.systems.iter().enumerate() {
+        for p in system.iter().flat_map(|s| &s.planets) {
+            if crate::migration::holds_region(p, empire) && !crate::migration::targeted(p, empire) {
+                out.push(Command::SetMigrationTarget {
+                    star: moo3_core::StarId(star as u32),
+                    orbit: p.orbit,
+                    on: true,
+                });
+            }
+        }
+    }
+}
+
 /// What a computer player orders about one of its planets as a migration
 /// target, when that changes anything.
 ///
 /// The planet's governor decides it (`0x644c70`, for a planet with
-/// people). The original's system step (`tAISystem` slot 18, `0x65ca10`)
-/// also marks planets from a list of its own, taken to be the ones nobody
-/// owns where the empire holds a region (the saves rule out owned
-/// planets); the port has no such regions.
+/// people). Planets nobody owns are [`mark_held`]'s.
 fn migration_mark(
     crowd: &crate::migration::Crowding,
     on: bool,
@@ -1148,6 +1289,15 @@ fn general(a: &crate::economy::Areas) -> impl Iterator<Item = AreaKind> + '_ {
     a.0[..2].iter().flatten().copied()
 }
 
+/// What a governor adds to a queue.
+struct Pick {
+    item: governor::Item,
+    at: u8,
+    /// The item now at `at` makes way for it.
+    replaces: bool,
+    priority: Fixed,
+}
+
 /// What the governor adds to one of `planet`'s queues (`0x643280`), and
 /// where: the improvement queue draws from its buildings and the areas,
 /// the planetary queue from its buildings alone.
@@ -1163,7 +1313,7 @@ fn governor_pick(
     queue: Queue,
     rng: &mut GameRng,
     weights: &mut [i64; 3],
-) -> Option<(governor::Item, u8)> {
+) -> Option<Pick> {
     use crate::governor::{Candidate, PlanetFacts, Supply};
     use crate::modifiers::Tag;
     use crate::planet_buildings::Place;
@@ -1184,6 +1334,7 @@ fn governor_pick(
             balance: l.mineral_balance,
         },
         industry: l.industry.trunc(),
+        mess: planet.budget.pollution.mess,
         food_regions: sites.regions.iter().any(|r| r.food > Fixed::ZERO),
         mineral_regions: sites.regions.iter().any(|r| r.minerals > Fixed::ZERO),
         unrest: sites
@@ -1369,11 +1520,22 @@ fn governor_pick(
             let share = Fixed::from_int(item.progress)
                 .checked_div(Fixed::from_int(item.cost))
                 .unwrap_or(Fixed::ZERO);
-            governor::queued_priority(p, i, share, item.turns)
+            governor::queued_priority(p, item.governor, i, share, item.turns)
         })
         .collect();
-    let at = governor::place(pick.priority, &standings, items.len())?;
-    Some((pick.item, u8::try_from(at).unwrap_or(u8::MAX)))
+    let own = items.iter().filter(|i| i.governor).count();
+    let replaces = queue == Queue::Improvements && own >= governor::OWN_IMPROVEMENTS;
+    let at = if replaces {
+        governor::replace(pick.priority, &standings)?
+    } else {
+        governor::place(pick.priority, &standings, items.len())?
+    };
+    Some(Pick {
+        item: pick.item,
+        at: u8::try_from(at).unwrap_or(u8::MAX),
+        replaces,
+        priority: pick.priority,
+    })
 }
 
 /// Most rounds spent bringing the sliders back to 100 (`0x2711`).
@@ -1640,15 +1802,26 @@ fn rebalance(
 
 /// Answer the proposals read last turn (`0x620a70`, part of the AI's
 /// diplomacy turn `0x6210b0`): each gets the reply roll
-/// ([`reply_roll`](crate::diplomacy::reply_roll)). A counter-offer needs
-/// exchange items, which are not ported, so it becomes no order at all
-/// (and so no answer). Not ported: accepting at once a treaty or trade
-/// agreement of the kind the AI itself proposed, and the chance to turn a
-/// refusal into acceptance (or the reverse) by the two empires' ranks.
+/// ([`reply_roll`](crate::diplomacy::reply_roll)), but for a treaty or a
+/// trade agreement of the kind the empire last sent itself, which it takes.
+/// A refusal of an empire placed more than two below can turn into
+/// acceptance, and an acceptance of one placed above into refusal, the
+/// likelier the later in the game. A counter-offer asks for one thing
+/// besides ([`exchange::counter`](crate::exchange::counter)); with none
+/// that fits there is no order at all, and so no answer. A proposal of the
+/// empire's own that came back with one is answered too
+/// ([`exchange::takes_counter`](crate::exchange::takes_counter)).
+///
+/// The original answers a proposal once more when the sender has answered
+/// its counter-offer, and that answer is the one that counts; kept.
 fn answer_messages(state: &GameState, empire: EmpireId, rng: &mut GameRng, out: &mut Vec<Command>) {
     use crate::diplomacy::{is_pronouncement, reply_roll, status};
     let Some(rules) = state.races.as_ref() else {
         return;
+    };
+    let place = |e: EmpireId| {
+        let rank = state.events.ranks.get(e.0 as usize);
+        rank.map_or(0, |&v| i64::from(v))
     };
     for r in &state.diplomacy.relations {
         let Some(side) = r.side(empire) else {
@@ -1668,13 +1841,51 @@ fn answer_messages(state: &GameState, empire: EmpireId, rng: &mut GameRng, out: 
             {
                 out.push(Command::MarkSmackdown { target: other });
             }
-            if m.from != other || is_pronouncement(m.kind) {
+            // A gift asks for no answer (its slot 11 gives 6).
+            let told = is_pronouncement(m.kind) || m.kind == crate::diplomacy::GIFT;
+            if told || (m.from != other && m.counter.is_empty()) {
                 continue;
             }
-            let (answer, emphasis) = reply_roll(&rules.diplomacy, r, m, rng);
-            if answer == status::COUNTER {
-                continue;
-            }
+            let same = side.last_sent == m.kind && (21..=30).contains(&m.kind);
+            let (answer, emphasis) = if m.from == empire {
+                // The New Orions let it lapse.
+                let answer = if empire == crate::empire::NEW_ORIONS {
+                    status::NO_ANSWER
+                } else if crate::exchange::takes_counter(state, &rules.diplomacy, r, m, rng) {
+                    status::ACCEPTED
+                } else {
+                    status::REFUSED
+                };
+                (answer, m.reply_emphasis.min(6))
+            } else if same {
+                (status::ACCEPTED, 2)
+            } else {
+                let (mut answer, mut emphasis) = reply_roll(&rules.diplomacy, r, m, rng);
+                if answer == status::COUNTER {
+                    let parties = state.parties(rules);
+                    let product = parties.iter().find(|p| p.id == other);
+                    let product = product.map_or(0, |p| p.gross_product);
+                    if let Some(item) = crate::exchange::counter(state, empire, other, product, rng)
+                    {
+                        out.push(Command::CounterMessage {
+                            to: other,
+                            index: index as u32,
+                            emphasis,
+                            asks: vec![item.goods],
+                        });
+                    }
+                    continue;
+                }
+                let (mine, theirs) = (place(empire), place(other));
+                let mut changes =
+                    |by: i64| by > 0 && rng.range_i64(1, 5001) < by * i64::from(state.turn);
+                if answer == status::REFUSED && changes(theirs - mine - 2) {
+                    (answer, emphasis) = (status::ACCEPTED, 2);
+                } else if answer == status::ACCEPTED && changes(mine - theirs) {
+                    (answer, emphasis) = (status::REFUSED, 4);
+                }
+                (answer, emphasis)
+            };
             out.push(Command::ReplyMessage {
                 to: other,
                 index: index as u32,

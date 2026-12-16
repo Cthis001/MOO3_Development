@@ -51,6 +51,10 @@ pub struct GovernmentTables {
     /// `Amount`).
     pub oppression_step: Fixed,
     pub oppression_amount: Fixed,
+    /// `HFOGDivisors` (`0x95c148`, `0x95c150`): the people to a planet and
+    /// the planets past which the Heavy Foot of Government grows. 0 for
+    /// one that is missing, which never applies.
+    pub heavy_foot: [Fixed; 2],
     /// `UnrestTaxMod`: `(tax points over normal, unrest per point)`, by
     /// rising points.
     pub unrest_tax_mod: Vec<(i64, i64)>,
@@ -313,6 +317,13 @@ pub fn load(set: &RuleSet) -> Result<GovernmentTables> {
         economy_settings: list_column(set, "EconSettingMods", "Mods"),
         agent_oppression: list_column(set, "AgentOppress", "Mods"),
         difficulty: list_column(set, "DifficultyModifiers", "Modifiers"),
+        heavy_foot: set
+            .sheet(FILE)
+            .and_then(|s| s.table("HFOGDivisors"))
+            .map_or([Fixed::ZERO; 2], |t| {
+                let cell = |i: usize| t.rows.get(i).map_or("", |r| cell(r, 0));
+                [0, 1].map(|i| Fixed::parse_decimal(cell(i)).unwrap_or(Fixed::ZERO))
+            }),
         transfer_loss: set
             .sheet(FILE)
             .and_then(|s| s.table("MoneyTransferInefficiency"))
@@ -406,6 +417,7 @@ mod tests {
             slave_oppression: Vec::new(),
             oppression_step: Fixed::ONE,
             oppression_amount: Fixed::ZERO,
+            heavy_foot: [Fixed::ZERO; 2],
             unrest_tax_mod: vec![(-10, -8), (-5, -2), (0, 0), (5, 4), (10, 9)],
             unrest_check: vec![vec![0, 0, -1, 1], vec![50, 1, 2, 3]],
             unrest_bad: Vec::new(),

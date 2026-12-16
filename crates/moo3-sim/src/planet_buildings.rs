@@ -62,9 +62,18 @@ pub fn with_buildings(rules: &ResearchRules, modifiers: &Modifiers, ids: &[Tag])
 /// The jobs the buildings in `ids` bring: their `Employee=` values added up
 /// (`0x4181f0` adds the `=` entries of a tag).
 pub fn jobs(rules: &ResearchRules, ids: &[Tag]) -> Fixed {
+    total(rules, ids, EMPLOYEE)
+}
+
+/// What the buildings in `ids` cost: their `Cost=` values added up.
+pub fn costs(rules: &ResearchRules, ids: &[Tag]) -> Fixed {
+    total(rules, ids, Tag::new("Cost"))
+}
+
+fn total(rules: &ResearchRules, ids: &[Tag], tag: Tag) -> Fixed {
     ids.iter()
         .flat_map(|&id| values(rules, id))
-        .filter(|e| e.tag == EMPLOYEE && e.op == Combine::Set)
+        .filter(|e| e.tag == tag && e.op == Combine::Set)
         .fold(Fixed::ZERO, |a, e| a + e.value)
 }
 
@@ -222,8 +231,8 @@ pub fn allowance(rules: &ResearchRules, planet: &Planet, a: &AppRule) -> i64 {
 /// type): its `Cost`, times the square root of the planet's regions when
 /// it has the `Planet` tag, plus the `mBuildAU` additions, times the
 /// multipliers, each step at least 0, truncated; 0 falls back to the
-/// `Cost` rounded. `MinTurn`, else 1. (The third factor is taken as 1, as
-/// for ships.)
+/// `Cost` rounded. `MinTurn`, else 1. The multipliers hold the Heavy Foot
+/// of Government too, as for ships.
 pub fn cost(a: &AppRule, regions: usize, add: Fixed, mul: Fixed) -> (i64, i64) {
     let base = a.cost.unwrap_or(Fixed::ZERO);
     let mut v = base.max(Fixed::ZERO);
@@ -576,15 +585,23 @@ pub fn collateral(
     let r = &mut planet.body.regions[region];
     for slot in (0..2).rev() {
         if areas_gone[slot] {
-            r.areas.0[slot] = None;
-            r.area_buildings[slot].clear();
-            if slot == 0 {
-                r.areas.0[0] = r.areas.0[1].take();
-                r.area_buildings[0] = std::mem::take(&mut r.area_buildings[1]);
-            }
+            drop_area(r, slot);
         }
     }
     destroyed
+}
+
+/// Remove an economy area with its buildings and labourers (region slot
+/// 65, `0x6c12c0`). When the first goes, the second takes its slot.
+pub(crate) fn drop_area(r: &mut Region, slot: usize) {
+    r.areas.0[slot] = None;
+    r.area_buildings[slot].clear();
+    r.labourers[slot].clear();
+    if slot == 0 {
+        r.areas.0[0] = r.areas.0[1].take();
+        r.area_buildings[0] = std::mem::take(&mut r.area_buildings[1]);
+        r.labourers[0] = std::mem::take(&mut r.labourers[1]);
+    }
 }
 
 #[cfg(test)]
@@ -592,7 +609,7 @@ pub(crate) mod tests {
     use super::*;
     use crate::projects::Requirement;
 
-    fn app(id: &str, level: u8, values: Vec<Entry>) -> AppRule {
+    pub(crate) fn app(id: &str, level: u8, values: Vec<Entry>) -> AppRule {
         AppRule {
             id: id.into(),
             keep: false,
@@ -737,6 +754,7 @@ pub(crate) mod tests {
 
     pub(crate) fn region(areas: [Option<AreaKind>; 3], people: i64) -> Region {
         Region {
+            holder: None,
             terrain: 0,
             ecosystem: 0,
             population: Fixed::from_int(people),
@@ -766,6 +784,7 @@ pub(crate) mod tests {
                 temperature: Fixed::ZERO,
                 temperature_index: 0,
                 terraformed: None,
+                destroyed: false,
                 regions,
             },
             year: Fixed::ONE,

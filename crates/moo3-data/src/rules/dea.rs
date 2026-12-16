@@ -27,9 +27,8 @@ pub const AREA_NAMES: [&str; 8] = [
     "Spaceport",
 ];
 
-/// Area types the loader reads from the per-type tables: all but
-/// Spaceport.
-pub const READ_AREAS: usize = 7;
+/// Area types in the per-type tables: all eight, Spaceport included.
+pub const READ_AREAS: usize = 8;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct DeaTables {
@@ -47,16 +46,16 @@ pub struct DeaTables {
     pub fertility_terrain: [[i64; 3]; 21],
     /// `FertilityEfficiency`, Toxic to Lush.
     pub fertility_efficiency: [Fixed; 9],
-    /// `PopulationReq`: `[area][row]`, Spaceport not read.
+    /// `PopulationReq`: `[area][row]`, rows `Employed` and `Required`.
     pub population_req: [[Fixed; 2]; READ_AREAS],
     /// `FactoryConversionRate`: `[level][Minerals, BioHarvest]`, levels
     /// Base and +1 to +6.
     pub factory_conversion: [[Fixed; 2]; 7],
-    /// `BaseCapacity`: `[area][row]`, Spaceport not read. Integers.
+    /// `BaseCapacity`: `[area][row]`. Integers.
     pub base_capacity: [[i64; 2]; READ_AREAS],
     /// `BaseValues`: named constants, in row order.
     pub base_values: Vec<(String, Fixed)>,
-    /// `BaseCost` by area, Spaceport not read. Integers.
+    /// `BaseCost` by area. Integers.
     pub base_cost: [i64; READ_AREAS],
     /// `GovDimRet`: by number of government areas (column `Ignore`, then 1
     /// to 10+).

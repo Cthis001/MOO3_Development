@@ -66,12 +66,18 @@ pub struct Region {
     /// [`Region::people`] names another.
     pub population: Fixed,
     /// Whose people live here when they are not the planet owner's own:
-    /// natives, on a planet with or without an owner. The original keeps
+    /// natives, on a planet with or without an owner, or the people of an
+    /// empire that held the planet before. The original keeps
     /// a species and a race for every region with people (`+0x18`,
     /// `+0x19`, both `0xff` with none); the port names them only where
     /// they differ. Read it through [`Region::others`], which leaves out
     /// a region whose people are gone.
     pub people: Option<People>,
+    /// Whose region this is on a planet nobody owns (region `+8`): an
+    /// empire's people settled here, or stayed when it lost the planet.
+    /// On an owned planet every region is its owner's, and this is not
+    /// set. Natives are nobody's.
+    pub holder: Option<EmpireId>,
     /// Economy areas.
     pub areas: Areas,
     /// Unrest score (region `+0x20`), recomputed each turn.
@@ -117,6 +123,9 @@ pub struct Body {
     /// `None` while it is still the planet's own (`temperature_index` and
     /// `atmosphere`, which the original keeps at `+0x79` and `+0x7a`).
     pub terraformed: Option<[Fixed; 2]>,
+    /// The planet was destroyed (planet `+0x78` is -1): nobody can live
+    /// here. See [`crate::destroy`].
+    pub destroyed: bool,
     /// One per size step.
     pub regions: Vec<Region>,
 }
@@ -292,6 +301,7 @@ fn roll_body(
         temperature: Fixed::ZERO,
         temperature_index: 0,
         terraformed: None,
+        destroyed: false,
         regions: Vec::new(),
     };
     Some((body, factor))
@@ -324,6 +334,7 @@ fn roll_regions(sheet: &StarSheet, rng: &mut GameRng, body: &mut Body) {
             }
             let terrain = rng.range_i64(0, 3) as u8;
             Region {
+                holder: None,
                 terrain,
                 ecosystem,
                 population: Fixed::ZERO,
@@ -555,6 +566,9 @@ impl StableHash for Body {
             h.value(&t);
             h.value(&a);
         }
+        if self.destroyed {
+            h.u8(0x44);
+        }
         h.value(&self.regions);
     }
 }
@@ -590,7 +604,33 @@ impl StableHash for Region {
             h.u8(p.species);
             h.u8(p.race);
         }
+        if let Some(e) = self.holder {
+            h.u8(0x71);
+            h.value(&e);
+        }
     }
+}
+
+/// The planet that collects `empire`'s system tax in `system` (its place
+/// among the planets), marked on the way ([`Planet::budget`]'s
+/// `collects_for`). An empire's first planet in a system collects (system
+/// slot 74, `0x6d9d60`) and goes on until the empire loses it (slot 15);
+/// then its next planet does. Of planets that came in the same turn the
+/// port takes the innermost.
+pub fn collector(system: &mut StarSystem, empire: EmpireId) -> Option<usize> {
+    let owned = |p: &Planet| p.owner == Some(empire);
+    let planets = &mut system.planets;
+    for p in planets.iter_mut() {
+        if p.budget.collects_for.is_some() && p.budget.collects_for != p.owner {
+            p.budget.collects_for = None;
+        }
+    }
+    let at = planets
+        .iter()
+        .position(|p| owned(p) && p.budget.collects_for.is_some())
+        .or_else(|| planets.iter().position(owned))?;
+    planets[at].budget.collects_for = Some(empire);
+    Some(at)
 }
 
 impl StableHash for Planet {
@@ -702,6 +742,7 @@ impl Planet {
             temperature: kelvin_for_index(index),
             temperature_index: small(index, 255),
             terraformed: None,
+            destroyed: false,
             regions: template
                 .regions
                 .iter()
@@ -726,6 +767,7 @@ impl Planet {
                         }
                     }
                     Region {
+                        holder: None,
                         terrain: small(r.terrain, 255),
                         ecosystem: r.ecosystem.clamp(-2, 2) as i8,
                         population: Fixed::from_int(r.population),
@@ -761,10 +803,12 @@ impl Planet {
                 temperature: kelvin_for_index(m.temperature),
                 temperature_index: small(m.temperature, 255),
                 terraformed: None,
+                destroyed: false,
                 regions: m
                     .regions
                     .iter()
                     .map(|&(terrain, eco)| Region {
+                        holder: None,
                         terrain: small(terrain, 255),
                         ecosystem: eco.clamp(-2, 2) as i8,
                         population: Fixed::ZERO,

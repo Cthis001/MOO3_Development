@@ -33,11 +33,11 @@ Most of the per-table globals sit in one block starting at `0x959848`.
 | `BioDiversityMod` | 5 rows | decimal | `0x959948` | `RareHarvestVal` |
 | `FertilityTerrainMod` | 21 rows × 3 terrains | integer | `0x959b28`, `[species][terrain]` | the file has 19 rows |
 | `FertilityEfficiency` | 9 columns | decimal | `0x959ad8 + 8 × (column + 1)` | Toxic to Lush; read with the fertility level 1 to 9, so level 1 is Toxic |
-| `PopulationReq` | 7 areas × 2 rows | decimal | `0x959848 + 16 × type` | by area type, 1 = Bioharvest; Spaceport not read |
+| `PopulationReq` | 8 areas × 2 rows | decimal | `0x959848 + 16 × type` | by area type, 1 = Bioharvest; rows `Employed` and `Required`. Until pass 171 the port took Spaceport as not read: the loops run while the column + 1 is below 9, with the column already stepped, so all eight load |
 | `FactoryConversionRate` | 7 levels × 2 rows | decimal | `0x959ce8` | `Minerals`, `BioHarvest` |
-| `BaseCapacity` | 7 areas × 2 rows | integer | `0x9598dc`, `0x959900` | Spaceport not read |
+| `BaseCapacity` | 8 areas × 2 rows | integer | `0x9598dc`, `0x959900` | |
 | `BaseValues` | 24 rows | decimal | one global each (below) | |
-| `BaseCost` | 7 areas | integer | `0x959924` | Spaceport not read |
+| `BaseCost` | 8 areas | integer | `0x959924` | |
 | `GovDimRet` | 11 columns | decimal | `0x95a018` | |
 | `RecDimRet`, `MilDimRet` | 11 × 4 rows | decimal | `0x959d58`, `0x959eb8` | |
 | `GovInfrastructure`, `GovTaxMoney`, `GovUnrestReduce` | 4 levels × 5 rows | decimal | `0x95a070`, `0x95a110`, `0x95a1b0` | Base, System, Sector, Empire |
@@ -47,7 +47,7 @@ Most of the per-table globals sit in one block starting at `0x959848`.
 | `GravityEffects` | 5 × 5 | integer | `0x959c24`, `[planet gravity][preference]` | a column of `GravityPenalties` |
 | `GravityPenalties` | 3 levels × 2 rows | decimal | `0x959c88`, `0x959ca0` | `Efficiency`, `Maintenance` |
 | `UnrestPenalties` | 6 columns | decimal | `0x959cb8` | Content to Subjugated |
-| `PortDistanceDiminish` | 4 jumps × 12 rows | decimal | `0x95a308` | |
+| `PortDistanceDiminish` | 4 jumps × 12 rows | decimal | `0x95a308` | only row 4 is used ([`economy-turn.md`](economy-turn.md), "What spaceports make") |
 | `PollutionMess` | 20 rows × 4 | decimal | `0x95a4d0` | `SaurianAndTolerant` not read |
 | `OverDriveProd`, `OverDriveRsch` | 8 ratios × every row | decimal | lists at `0x95a754`, `0x95a7b4` | |
 

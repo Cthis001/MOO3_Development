@@ -260,17 +260,23 @@ as the next save shows it, item 0 included. So item 0 is paid in full.
   the list has planets and the item is not all given.
 * The treasury pays what was given.
 
-The port adds up the losses (`budget::grants_lost`, `Empire::transfers_lost`),
-since the finance adviser counts them. It shares the item equally among
-the first ten planets; no need of kind 0 or 1 can come up in it. In the
-saves, of the five turns that tell the two apart, an empire of two
-planets loses what one grant of the whole item would in four, so something
-still sends most grants to one planet. The difference is at most 1 AU a turn.
+**What becomes of them (pass 170).** Slot 25 (`0x6b49f0`), which the
+empire's turn runs just before the taxes, moves a planet's `+0x40` to
+`+0x3c`, clears `+0x40` and adds the amount to the planet's balance (slot
+288). Both are saved with the political unit (its fourth and fifth
+figures): `+0x40` is always 0 between turns, and `+0x3c` is last turn's
+grant. A person's item 0 of 133 in one autosave shows up as 126 on their
+planet in the next. An empire of two planets gave both grants to one in
+the saves, most likely because only that one had asked: planets ask for
+money when they split their budget ([`planet-governor.md`](planet-governor.md),
+"Asking for money"). Nothing clears the list, so a request that gets no
+grant waits for a later turn.
 
-Not found: anything that reads a planet's `+0x40`. It is saved (the
-fifth figure of the political unit) and reads 0 in every sample, though
-the treasury paid the grants. The port takes the item off the treasury
-and gives the planets nothing until the reader is found.
+The port does the same (`budget::grants`, `GameState::grant_planets`,
+`Empire::asks`, `Budget::granting` and `granted`), and adds up the losses
+in `Empire::transfers_lost`. Against the autosaves its grants match to the
+AU on 32 of 47 planet turns. The fixed costs (slot 187) are 0 until
+pollution clean-up is ported. A save's waiting requests are not imported.
 
 * **Additional research** (`0x6775c0`, from slot 77): the money buys
   research points in the planets' price tiers (`OverDriveRsch` at the
@@ -385,8 +391,17 @@ empire's messages: a click accepts one and a right click refuses it
 lists the kinds the sim can send (`can_send`, named from
 `ForeignRelations`), and a click sends one (`SendMessage`, not
 justified). Both use `State` emphasis (3). DIPLOMACY again goes back to
-the empires. The new-message panel, emphasis, counter-offers and stalling
-are not wired.
+the empires. The new-message panel, emphasis and stalling are not wired.
+
+Pressed again, Initiate New Diplomatic Exchange lists what can be given and
+demanded (`offer_table`), 13 things to a page, with a last row that turns
+the page. A click sends one thing as a gift or a demand. A right click puts
+it in the offer, or takes it out, up to three on each side; the offer so
+far is the first row, which a click sends (a gift, a demand or an exchange
+by what is in it) and a right click drops. Under each proposal in the
+in-box, Make a counter-offer opens the same list with only what the other
+empire could add. The offer (`Draft`) is kept by the client and dropped at
+the end of the turn.
 
 ## Foreign office: Orion Senate
 
@@ -548,6 +563,47 @@ TRANSPORT forms a transport (mission 5) from the free ships. It carries
 as many of the empire's waiting ground units (pool units done
 regrouping) as the ships can, with a duty to defend the star. The panel
 lists the free ships as "Free ships".
+
+A click on a planet of an empire the player is at war with attacks it
+(pass 189), through the player's task forces waiting at the star. In the
+original these orders are on the space combat screen, which is not ported.
+A left click lands the troops of the first task force that carries some. A
+right click has the next armed task force bombard the planet at full
+strength, and once all have orders, the first planet destroyer destroys the
+planet instead. The planet's line then says `Invade`, `Bomb` or `Destroy`.
+A task force makes one attack a turn, and a new order replaces the last.
+The lower bombardment levels have no click.
+
+## Ground battle window
+
+`GroundCombat_Phase2_Panel` (`GroundCombat.dat`, 800x600, root `GrdCbtP2`,
+filled by `0x442d60`) is where a side orders its ground battle. The
+original opens it in the turn's combat step. The port opens it before the
+turn ends (pass 195, `ground_window.rs`):
+
+* a click that lands troops on an enemy's planet (see above), or on a
+  planet where the player's troops already fight;
+* a click on the player's own planet while another empire's troops are on
+  it. Once its orders are given, a left click opens the build list again
+  and a right click the window.
+
+The system panel marks a planet with a battle `Battle`.
+
+| Rect | What it shows | In the port |
+| --- | --- | --- |
+| `BttlGfxR` | the planet's name, the attacker, the defender, a picture of the planet, and a map (`MercatrR`) with the attacker's share of the regions coloured from the left and the defender's from the right (`0x43fda0`) | all but the picture; the colours are dimmed for the map's lines to show |
+| `AtkPlngR` | the attacker and its main race, battle intensity, the three weapons, collateral damage, battle plan, READY | yes; a click steps the plan on and a right click back (the original drops a list) |
+| `PreBttlR` | the gravity, terrain and battlefield each side's race rates best (`0x5958d0`, `0x595960`, `0x5959f0`), and the turns the planet has been contested | yes; the turns are in the header, as the list does not scroll |
+| `GroundCombat_Phase2Overview_Panel` | each side's units by type (`0x43fab0`) | yes; the enemy's show `?` until the two have met |
+| `GroundCombat_Phase2Details_Panel`, `UnitInfo` | the units one by one, and the figures of the picked one | not yet |
+
+READY (`0x441970`) reads the weapon boxes and the collateral damage. In the
+port it queues orders 17 (plan) and 78 (weapons), which replace earlier
+ones for the planet. Escape closes the window with no orders given, and
+the side draws its own. The plans are listed by `0x5997a0` under the
+strings that `MiscParams`' `Unicode` column names (`0x58de70`). Picking one
+of fixed intensity lights High or Low (`0x440690`). For the others the
+port lights neither, as the choice does nothing (original bug 67).
 
 ## Multi-player setup
 

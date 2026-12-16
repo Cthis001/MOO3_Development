@@ -40,7 +40,9 @@ are virtual addresses in the GOG `moo3.exe` (image base `0x400000`).
 Division truncates toward zero, as C does. The rewrite should match that, or
 results drift from the original over many turns. Rust's `i64` division also
 truncates toward zero, so a thin `Fixed(i64)` newtype with the same rules is
-enough.
+enough. A product is the two raw values multiplied, then divided by 65536
+with the same divide (`0x6f42a0`), so it truncates toward zero too; the
+port rounded negative products down until pass 176.
 
 ## Ship component damage
 
@@ -396,11 +398,34 @@ hostile). Empires that have met but signed nothing are in state 2 and
 fight too; see `diplomacy.md`, which the port follows
 (`Diplomacy::hostile`).
 
-`moo3_sim::battle::find_battles` ports this; ships on a lane count only
-when they arrive.
+**Who fights (pass 190).** The same step fills each side with at most 10
+task forces (`0x9055d0`), in the order of the star's list. Each empire of
+the side with a system ship there takes one place first, for the "System
+Defense Ships" task force that the battle makes for it (`0x46bd90`), which
+holds at most 18 of them. The other task forces sit the battle out. Ships
+in reserve are on the empire's own list, not at a star, so they never
+fight.
+
+**Allies (pass 191).** For each hostile pair the step asks every other
+empire at the star whether it joins. One in a defensive or full alliance
+with the first (`0x5be220`) joins it when it is hostile to the second, and
+otherwise looks on. Of the rest, allies of the second are asked the same.
+Then those who would meet someone awkward stay out: two candidates of one
+side who are hostile to each other, and two of opposite sides who are not.
+Those who join bring their task forces, system ships and planets, within
+the side's 10 places. Each hostile pair still has a battle of its own, so
+two allies at a star with an enemy fight in two battles.
+
+Afterwards every empire that lost ships counts them against every empire
+of the other side (`0x468970`), and each is told the result with its own
+casualties.
+
+`moo3_sim::battle::find_battles` ports the pairs, `joiners` the allies and
+`ships_at` the limits, with task forces in id order; ships on a lane count only when they
+arrive.
 
 The turn now runs it: `fight_battles` fights each conflict with the
-provisional auto-resolve, between the two empires' ships at the star,
+provisional auto-resolve, between the two sides' ships at the star,
 at an engagement distance of 4500 (where most weapons are at full
 accuracy and damage) for at most the battle's time limit (pass 90). A
 conflict needs ships on at least one side, ships or a planet on the
@@ -431,12 +456,41 @@ missile's size), `MaxAccry`, `AccDisSt`, `AccDisEn`, `NearDamg`,
 `Multfire` and `FireDlay` (45 seconds for an unmodified warhead, the
 sheet's value).
 
-The provisional battle adds racks: each launches as soon as it is ready
-while it has ammunition, and the missile lands after flying the
-engagement distance at the chassis's first extra value (800 in every
-shipped design) as its speed, which is a guess. It then fires its
-warhead once. Point defense does not shoot missiles down yet, and the
-missile's own hull, armor and shield are not used.
+**In flight (pass 193).** A launch puts as many missiles in one task
+force as the warhead's `Multfire` times the component's count (rack
+`+0x98`, record `+4`), each a ship of its own whose warhead fires once
+(shots 1, reload 999,999). `0x5238c0` gives each the rack's hull, armor
+(`ArmorVal`, `Deflects`) and, when it has strength, shield (`  ShdStr`,
+`  StpPow`, `Recharge`). Those five are the chassis's first extra values,
+from its options. So the 800 in every shipped design is armor, not a
+speed as first guessed.
+
+* Speed: `0x470440` raises the group's speed to at least 15,000 for
+  missiles and 10,000 for fighters, and the object's attribute is 0.2171
+  of that (`0x8fcf1c`): 3256.5 and 2171. These are read as distance a
+  second: `0x550340` divides a distance by the attribute and leads the
+  target by the result.
+* A missile goes off within 1700 x 1.5 = 2550 of its target, twice that
+  for a planet (`0x550f30`). A fighter group fires while within 2550
+  (`0x551f10`).
+* When its target is gone, a missile or fighter takes the nearest ship,
+  orbital or planet, and other missiles and fighters only when there is
+  none (`0x550ad0`, `0x551a00`).
+
+**Point defense.** There is no special rule for point defense mounts in
+the targeting. The fire-at-anything order that every task force and
+planet gets (`0x54b230`) first takes the first enemy missile group (kind
+4) in the list within 8500 (the square is compared with 72,250,001) and
+with nothing in the way, then the first fighter group (kind 3), and only
+then its own target or the nearest ship (`0x54aa60`). All its ready
+weapons fire at the group chosen.
+
+**In the port** (`battle::{aim, shoot, launch, explode}`): the same order
+and speeds, at the one engagement distance of 4500. From there a missile
+is in the air only 0.6 seconds, so only the guns that come ready in that
+time fire at it; the original also launches from further off. A gun picks
+its target anew at each shot rather than about once a second, and a
+missile is sent at a random enemy's task force.
 
 ## Fighters (pass 20)
 
@@ -450,9 +504,9 @@ The launch count (`+0xb0` of the bay) comes from stat 14 of the weapon
 table for the fighter's weapon and is not decoded.
 
 The provisional battle launches one fighter per bay at once and every
-90 seconds. It flies in at the chassis speed (the same guess as for
-missiles), joins with its hull and weapon, fires as a ship does, and
-can be shot down. It never returns to its carrier.
+90 seconds. It flies in at the original's speed, fires from 2550 away as
+a ship does, has its chassis's armor and shield, and can be shot down
+from the moment after its launch (pass 193). It never returns to its carrier.
 
 ## Planets in combat (pass 18, ported in pass 94)
 
@@ -503,11 +557,17 @@ add fighter bays, armor and beam weapons the same way.
 
 `crates/moo3-sim/src/planet_combat.rs` ports this (`Arsenal`,
 `combatant`); `battle::fight_battles` adds each side's planets at the
-star after its ships. A planet is only a combatant: nothing of the
-battle stays with it. Not ported: buildings out of action, `DmgDelta`,
+star after its ships.
+
+**Pass 192.** The results (`0x468970`, record kind 2) keep one thing of a
+planet's battle: when it was beaten, each of its `PlnShd01`, `MisBase1`,
+`BeamBase` and `SpaceBas` buildings is marked destroyed and not working
+(slots 9 and 6), and the owner counts them as `Hull Size` losses against
+every empire of the other side. Ported as `planet_combat::lose_bases`; the
+bases go at once rather than at the planet's next turn. No other building
+is touched. Not ported: buildings out of action, `DmgDelta`,
 the stat-14 value, a fighter base's launch count (one fighter a bay, as
-for ships), and the planet's flags. Missiles and fighters take their
-speed from the `ArmorVal` option slot, the same guess ships use.
+for ships), and the planet's flags.
 
 ## The real-time battle (pass 90)
 
@@ -696,9 +756,10 @@ period, jitter and fifteen seconds, and its rolls come from a generator
 of their own. What differs:
 
 * no battle is played by hand yet, so both sides always decide;
-* the port fights one empire against one at a star, with every planet
-  of theirs there, so "the battle's planet is its capital" is "its
-  capital is at the star", and bug 32 cannot show;
+* the port fights over a whole star, with every planet of both sides
+  there, so "the battle's planet is its capital" is "its capital is at
+  the star". With allies (pass 191) bug 32 is kept: the side's empire of
+  the lowest id is the one compared;
 * ships are counted and estimated one by one; a ship in no task force
   counts but cannot go, and neither can a planet. Fighters go with
   their carrier's task force; the estimate leaves them out, as it does

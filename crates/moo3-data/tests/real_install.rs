@@ -333,7 +333,7 @@ fn dea_tables_load() {
     assert_eq!(d.mine_efficiency, [1, 2, 3, 5, 8, 12]);
     assert_eq!(d.fertility_efficiency[8], f("12"));
     assert_eq!(d.base_capacity[2], [1, 20]);
-    assert_eq!(d.base_cost, [50, 50, 150, 150, 100, 100, 50]);
+    assert_eq!(d.base_cost, [50, 50, 150, 150, 100, 100, 50, 150]);
     assert_eq!(d.factory_conversion[0][0], f("4"));
     assert_eq!(d.base_value("Bio Food Value"), Some(f("20")));
     assert_eq!(d.base_values.len(), 24);
@@ -564,6 +564,16 @@ fn ground_rules_load() {
     assert_eq!(g.plan_matrix[0][0], 100);
     assert_eq!(g.plan_matrix[0][1], 30);
     assert_eq!(g.plan_matrix[2][1], 190);
+    // Every plan has the tag of its name.
+    assert!(g.plan_tags.len() == 46 && g.plan_tags.iter().all(|t| !t.is_empty()));
+    // Only the vertical envelopment needs units that can drop from orbit,
+    // and plans of every intensity exist.
+    use moo3_data::rules::ground::Intensity;
+    let vertical = g.plan_limits.iter().filter(|l| l.vertical).count();
+    assert!(vertical == 1 && g.plan_limits[3].vertical);
+    for i in [Intensity::Low, Intensity::High, Intensity::Either] {
+        assert!(g.plan_limits.iter().any(|l| l.intensity == i), "{i:?}");
+    }
     // After combat: a 5-to-1 strength edge is the first ratio step, and
     // a score of -4 or less gains the attacker two regions.
     assert_eq!(g.strength_ratio[0], (-5, 500));

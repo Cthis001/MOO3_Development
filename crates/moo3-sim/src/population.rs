@@ -75,8 +75,12 @@ pub fn class_of(tables: &PopulationTables, d: i64) -> u8 {
 }
 
 /// `0x6ca800`: the climate class, 0 (Paradise) to 7 (R2). Only the first
-/// seven ring limits are compared, so R2 starts where R1's limit ends.
+/// seven ring limits are compared, so R2 starts where R1's limit ends. A
+/// destroyed planet is 7 for everyone (`0x6b1430`).
 pub fn climate_class(tables: &PopulationTables, body: &Body, species: &SpeciesHabitability) -> u8 {
+    if body.destroyed {
+        return 7;
+    }
     class_of(tables, climate_distance(body, species))
 }
 
@@ -190,7 +194,7 @@ pub fn planet_share(
     lifestyle: Lifestyle,
     mods: CapModifiers,
 ) -> Fixed {
-    if body.size == 0 {
+    if body.size == 0 || body.destroyed {
         return Fixed::ZERO;
     }
     let class = usize::from(climate_class(tables, body, species));
@@ -410,8 +414,10 @@ mod tests {
             temperature: Fixed::ZERO,
             temperature_index: temp,
             terraformed: None,
+            destroyed: false,
             regions: (0..size)
                 .map(|_| Region {
+                    holder: None,
                     terrain: 0,
                     ecosystem: density,
                     population: Fixed::ZERO,
