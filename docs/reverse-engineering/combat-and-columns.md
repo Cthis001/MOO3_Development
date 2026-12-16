@@ -842,7 +842,9 @@ replays play it back. The client keeps the state before the last turn and
 its orders; when the player gives an order while watching a battle, it
 plays that turn again with the order added (`Session::replay_turn`). Up to
 that moment the battle comes out the same, so the film goes on from where
-it was. A network game cannot do this yet (plan 4.8).
+it was. In a network game every machine does the same with every
+player's orders, as the host passes them on (plan 4.8, "Combat inside a
+turn" in [`multiplayer-protocol.md`](../design/multiplayer-protocol.md)).
 
 These are the port's own:
 

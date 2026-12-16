@@ -97,6 +97,21 @@ pub enum Message {
         turn: u32,
         empire: u8,
     },
+    /// A person's orders in turn `turn`'s battles, or (`done`) that they
+    /// are done with them (plan 4.8, [`crate::battles`]).
+    BattleInput {
+        turn: u32,
+        orders: CommandBuffer,
+        done: bool,
+    },
+    /// The host to every machine: an empire's battle orders for turn
+    /// `turn`, stamped with when they happen, to add to its orders; or
+    /// (`done`, no orders) that the battles are over.
+    BattleTick {
+        turn: u32,
+        orders: CommandBuffer,
+        done: bool,
+    },
 }
 
 /// Message type numbers on the wire.
@@ -166,6 +181,8 @@ impl Message {
             Message::Chat { .. } => kind::CHAT,
             Message::Heartbeat { .. } => kind::HEARTBEAT,
             Message::HostChange { .. } => kind::HOST_CHANGE,
+            Message::BattleInput { .. } => kind::BATTLE_INPUT,
+            Message::BattleTick { .. } => kind::BATTLE_TICK,
         }
     }
 
@@ -211,6 +228,12 @@ impl Message {
                 w.u8(*empire);
                 buffer(&mut w, b);
                 w.raw(salt);
+            }
+            Message::BattleInput { turn, orders, done }
+            | Message::BattleTick { turn, orders, done } => {
+                w.u32(*turn);
+                buffer(&mut w, orders);
+                w.u8(u8::from(*done));
             }
             Message::TurnOrders { turn, orders } => {
                 w.u32(*turn);
@@ -348,7 +371,18 @@ impl Message {
             kind::HEARTBEAT => Message::Heartbeat { seq: r.u32()? },
             kind::HOST_CHANGE => Message::HostChange { empire: r.u8()? },
             kind::BATTLE_INPUT | kind::BATTLE_TICK => {
-                return Err(r.err(format!("message type {kind} has no body defined yet")))
+                let turn = r.u32()?;
+                let orders = read_buffer(&mut r)?;
+                let done = match r.u8()? {
+                    0 => false,
+                    1 => true,
+                    b => return Err(r.err(format!("done flag {b}"))),
+                };
+                if kind == kind::BATTLE_INPUT {
+                    Message::BattleInput { turn, orders, done }
+                } else {
+                    Message::BattleTick { turn, orders, done }
+                }
             }
             k => return Err(r.err(format!("unknown message type {k}"))),
         };
@@ -495,6 +529,16 @@ mod tests {
             },
             Message::Heartbeat { seq: 77 },
             Message::HostChange { empire: 3 },
+            Message::BattleInput {
+                turn: 9,
+                orders: orders(),
+                done: false,
+            },
+            Message::BattleTick {
+                turn: 9,
+                orders: CommandBuffer::new(Issuer::System, 9),
+                done: true,
+            },
         ]
     }
 
@@ -520,7 +564,6 @@ mod tests {
     fn refuses_what_it_does_not_know() {
         assert!(Message::decode_body(99, &[]).is_err());
         assert!(Message::decode_body(kind::RESYNC, &[]).is_err());
-        assert!(Message::decode_body(kind::BATTLE_TICK, &[]).is_err());
         let mut w = Writer::default();
         w.u32(1);
         w.u64(0);

@@ -3202,6 +3202,13 @@ struct HostPlan {
     at: String,
 }
 
+/// A network turn's battles being fought (plan 4.8): the state before the
+/// turn, and whether the player is done with them.
+struct Fight {
+    before: GameState,
+    done: bool,
+}
+
 struct App {
     session: Session,
     /// The speakers, once the window is open (`None` when muted or with
@@ -3232,6 +3239,8 @@ struct App {
     battle_press: Option<[f32; 2]>,
     /// The turns of a network game, played on their own thread.
     net: Option<moo3_client::net::NetTurns>,
+    /// A network turn's battles being fought (plan 4.8).
+    fight: Option<Fight>,
     /// The lobby being hosted or joined from the setup screen, and the
     /// LAN beacon answering for a hosted game.
     lobby: Option<moo3_client::net::LobbyTask>,
@@ -3285,7 +3294,8 @@ impl App {
                 moo3_client::orders::planned_routes(&self.session.state, self.session.queued());
             self.scene.add_routes(&self.session.state, &routes);
         }
-        self.hud.lead = self.session.can_replay() && self.net.is_none();
+        let fighting = self.fight.as_ref().is_some_and(|f| !f.done);
+        self.hud.lead = (self.session.can_replay() && self.net.is_none()) || fighting;
         let pictures = self.hud.pictures(
             &self.session.state,
             self.session.player,
@@ -3560,19 +3570,71 @@ impl App {
         if orders.is_empty() {
             return;
         }
+        // Over the network the orders go to every machine, and the turn
+        // comes back as it then turns out.
+        if let (Some(net), Some(fight)) = (&self.net, &self.fight) {
+            if !fight.done {
+                net.battle(orders);
+            }
+            return;
+        }
         let Some((before, report)) = self.session.replay_turn(orders) else {
             return;
         };
+        self.show_turn(&before, &report);
+    }
+
+    /// The turn as it now turns out, from the state before it, without
+    /// closing what is open: the battle watched goes on from where it was
+    /// in the battle as it now goes.
+    fn show_turn(&mut self, before: &GameState, report: &TurnReport) {
         let open = self.hud.open.clone();
-        self.hud.turn_done(&before, &self.session, &report);
+        self.hud.turn_done(before, &self.session, report);
         self.hud.open = open;
+        let Some(old) = self.hud.battle.take() else {
+            return;
+        };
+        let star = old.star();
         let record = self.hud.combat.iter().find(|b| b.star == star);
         let pictures = self.hud.planet_pictures.as_ref();
         let new = record
             .and_then(|b| moo3_client::battle_view::View::new(&self.session.state, b, pictures));
-        if let (Some(mut new), Some(old)) = (new, self.hud.battle.take()) {
+        if let Some(mut new) = new {
             new.carry(&old);
             self.hud.battle = Some(new);
+        }
+    }
+
+    /// A network turn's battles (plan 4.8): show each new outcome, open the
+    /// player's own battle when they start, and tell the others once the
+    /// player has closed it.
+    fn poll_fight(&mut self) {
+        let fought = self.net.as_ref().and_then(|n| n.fought());
+        if let Some(f) = fought {
+            let (before, after, report) = *f;
+            self.session.state = after;
+            self.show_turn(&before, &report);
+            if self.fight.is_none() {
+                let first = self.hud.combat.first();
+                let pictures = self.hud.planet_pictures.as_ref();
+                self.hud.battle = first.and_then(|b| {
+                    moo3_client::battle_view::View::new(&self.session.state, b, pictures)
+                });
+                // Someone in none of the battles waits for the others.
+                let done = self.hud.battle.is_none();
+                self.hud.waiting = done;
+                self.fight = Some(Fight { before, done });
+            }
+            self.refresh();
+        }
+        let closed = self.hud.battle.is_none();
+        if let (Some(net), Some(fight)) = (&self.net, &mut self.fight) {
+            if !fight.done && closed {
+                net.battle_done();
+                fight.done = true;
+                self.hud.waiting = true;
+                self.refresh();
+            }
         }
     }
 
@@ -4398,12 +4460,15 @@ impl App {
             self.hud.chat.open = true;
             self.refresh();
         }
+        self.poll_fight();
         let Some(net) = &mut self.net else {
             return;
         };
         match net.poll() {
             Some(Ok((after, report, orders))) => {
                 let before = std::mem::replace(&mut self.session.state, after);
+                // While its battles were fought the turn showed already.
+                let before = self.fight.take().map_or(before, |f| f.before);
                 self.session.recorded(&orders, &report);
                 // A player who left: the computer plays their empire now.
                 let left = moo3_client::chat::left(&before, &self.session.state);
@@ -4430,6 +4495,7 @@ impl App {
             Some(Err(e)) => {
                 eprintln!("error: network game: {e}");
                 self.net = None;
+                self.fight = None;
                 self.hud.waiting = false;
                 self.hud.chat.note(&format!(
                     "The network game stopped ({e}). The game goes on here alone; save it to keep it."
@@ -4970,6 +5036,8 @@ fn main() -> ExitCode {
                     break;
                 };
                 turns.end_turn(before.clone(), mine);
+                // Nobody watches the battles here.
+                turns.battle_done();
                 match turns.wait() {
                     Some(Ok((after, report, orders))) => {
                         session.state = after;
@@ -5140,6 +5208,7 @@ fn main() -> ExitCode {
         battle_drag: None,
         battle_press: None,
         net,
+        fight: None,
         lobby: None,
         beacon: None,
         menu_home: args.menu,

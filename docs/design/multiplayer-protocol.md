@@ -183,6 +183,37 @@ The original runs real-time tactical combat inside the turn, between
   mid-battle is handed to the AI for the rest of the battle (the original's
   `SCbtDCon` event).
 
+**Built (4.8, pass 205).** Not a tick lockstep: a battle is worked out
+whole inside `advance`, and an order is a command for a moment of it
+(`Command::BattleOrder`, "Orders in a battle" in
+[`combat-and-columns.md`](../reverse-engineering/combat-and-columns.md)).
+So the played battle runs as a round between running the turn and the
+hash check (`moo3_net::battles`), only when the turn has a battle a person
+is in:
+
+1. Every machine runs the turn as usual and shows its person the battles.
+   The host starts the battles' clock.
+2. A person's orders go to the host as `BattleInput`. The host checks they
+   are only battle orders and that empire's, moves any order for a moment
+   the clock has passed up to the clock (nobody's battle changes behind
+   where it is being watched), and sends them to every machine, the sender
+   too, as `BattleTick`. The host's own person's orders go the same way.
+3. Every machine adds each tick's orders to that empire's orders for the
+   turn, in the order the ticks come, and runs the turn again from its
+   start. A battle comes out the same up to the order's moment, so it goes
+   on from there.
+4. Each machine says once that its person is done (`BattleInput` with
+   `done`): when they close the battle, a few seconds after the battles end
+   by the clock, or at once if they are in none. When every machine has,
+   the host sends the last `BattleTick` (`done`), and the hash check runs
+   on the turn as it now is. The turn's orders, the battle orders in them,
+   are what the save keeps.
+
+A machine sends heartbeats while its person watches, so the host can tell
+a slow person from one who has gone; one who goes is dropped as in any
+turn, and their side fights on as the computer would. Every machine sees
+every battle (each runs the whole turn), as in any lockstep game.
+
 ## Dropped players, rejoin and host migration (4.6, 4.7)
 
 * **Drop**: if a client stops responding (no traffic for 15 s; heartbeats
@@ -354,7 +385,8 @@ The first message on a new connection is
 | `PlayerLeft` / `PlayerJoined` | H→all | empire |
 | `Chat` | C→H→recipients | recipients (all, allies, enemies, one empire), text |
 | `Heartbeat` | both | sequence number, for latency display and drop detection |
-| `BattleInput` / `BattleTick` | C→H→participants | played-battle lockstep (4.8) |
+| `BattleInput` | C→H | turn, the person's battle orders (a command buffer), done flag (4.8) |
+| `BattleTick` | H→all | turn, one empire's battle orders stamped by the host's clock, done flag (4.8) |
 | `HostChange` | new H→all | new host's empire slot |
 
 Chat is routed by the host to the listed recipients only. During a game
@@ -373,8 +405,8 @@ commit hashes and TCP connections:
 * A frame's `u32` length counts the type and body. A frame claiming more
   than its type's limit is refused before its body is read, and every
   list count is checked against the bytes left.
-* The battle messages keep their numbers but have no body yet; decoding
-  one is refused until 4.8 defines them.
+* The battle messages (18 and 19) have their bodies since protocol 9
+  (4.8).
 * **Resume and resync (4.6)** are `moo3_net::save`. A `SaveGame` is a
   replay: the build and rule ids, the `StartGame` message, and each
   played turn's orders with the full state hash after it.
