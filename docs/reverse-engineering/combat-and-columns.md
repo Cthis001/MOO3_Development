@@ -404,15 +404,28 @@ the side with a system ship there takes one place first, for the "System
 Defense Ships" task force that the battle makes for it (`0x46bd90`), which
 holds at most 18 of them. The other task forces sit the battle out. Ships
 in reserve are on the empire's own list, not at a star, so they never
-fight. Empires allied to one side and hostile to the other join the battle
-too, unless they are at odds with someone on it (not ported yet).
+fight.
 
-`moo3_sim::battle::find_battles` ports the pairs, and `ships_at` the
-limits, with task forces in id order; ships on a lane count only when they
+**Allies (pass 191).** For each hostile pair the step asks every other
+empire at the star whether it joins. One in a defensive or full alliance
+with the first (`0x5be220`) joins it when it is hostile to the second, and
+otherwise looks on. Of the rest, allies of the second are asked the same.
+Then those who would meet someone awkward stay out: two candidates of one
+side who are hostile to each other, and two of opposite sides who are not.
+Those who join bring their task forces, system ships and planets, within
+the side's 10 places. Each hostile pair still has a battle of its own, so
+two allies at a star with an enemy fight in two battles.
+
+Afterwards every empire that lost ships counts them against every empire
+of the other side (`0x468970`), and each is told the result with its own
+casualties.
+
+`moo3_sim::battle::find_battles` ports the pairs, `joiners` the allies and
+`ships_at` the limits, with task forces in id order; ships on a lane count only when they
 arrive.
 
 The turn now runs it: `fight_battles` fights each conflict with the
-provisional auto-resolve, between the two empires' ships at the star,
+provisional auto-resolve, between the two sides' ships at the star,
 at an engagement distance of 4500 (where most weapons are at full
 accuracy and damage) for at most the battle's time limit (pass 90). A
 conflict needs ships on at least one side, ships or a planet on the
@@ -708,9 +721,10 @@ period, jitter and fifteen seconds, and its rolls come from a generator
 of their own. What differs:
 
 * no battle is played by hand yet, so both sides always decide;
-* the port fights one empire against one at a star, with every planet
-  of theirs there, so "the battle's planet is its capital" is "its
-  capital is at the star", and bug 32 cannot show;
+* the port fights over a whole star, with every planet of both sides
+  there, so "the battle's planet is its capital" is "its capital is at
+  the star". With allies (pass 191) bug 32 is kept: the side's empire of
+  the lowest id is the one compared;
 * ships are counted and estimated one by one; a ship in no task force
   counts but cannot go, and neither can a planet. Fighters go with
   their carrier's task force; the estimate leaves them out, as it does

@@ -489,6 +489,17 @@ impl Diplomacy {
         }
     }
 
+    /// `0x5be220`: whether two empires that have met are in a defensive or
+    /// full alliance.
+    pub fn allied(&self, a: EmpireId, b: EmpireId) -> bool {
+        self.relation(a, b).is_some_and(|r| {
+            r.contact != 0
+                && r.treaty
+                    .as_ref()
+                    .is_some_and(|t| matches!(t.kind, DEFENSIVE_ALLIANCE | FULL_ALLIANCE))
+        })
+    }
+
     /// Send a message (order 90): it waits in the receiver's view of the
     /// sender until the receiver's next turn. The two must have met.
     pub fn send(&mut self, message: Message) -> Result<(), String> {

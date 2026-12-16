@@ -710,15 +710,17 @@ pub fn own_battles(
 ) -> Vec<moo3_sim::battle::BattleRecord> {
     battles
         .iter()
-        .filter(|b| b.empires.contains(&viewer))
-        .map(|b| {
+        .filter_map(|b| b.side_of(viewer).map(|side| (b, side)))
+        .map(|(b, side)| {
             let mut b = b.clone();
-            if b.empires[1] == viewer {
+            if side == 1 {
                 b.empires.swap(0, 1);
                 b.ships.swap(0, 1);
                 b.planets.swap(0, 1);
                 b.hull.swap(0, 1);
                 b.lost.swap(0, 1);
+                b.retreated.swap(0, 1);
+                b.allies.swap(0, 1);
             }
             b
         })
@@ -740,7 +742,7 @@ pub fn battle_mood(
     let (mut won, mut lost) = (0usize, 0usize);
     for b in battles {
         match b.winner {
-            Some(w) if w == viewer => won += 1,
+            Some(w) if b.side_of(w) == b.side_of(viewer) => won += 1,
             Some(_) => lost += 1,
             // A draw counts with the wins.
             None => won += 1,
@@ -791,7 +793,11 @@ pub fn combat_result_content(
             n => format!("{n} {one}s"),
         };
         let mut table = Table::new(rect, &[0, 600], &["", ""]);
-        table.headings = vec![name(b.empires[side]), count(b.ships[side], "ship")];
+        let names: Vec<String> = std::iter::once(b.empires[side])
+            .chain(b.allies[side].iter().map(|a| a.empire))
+            .map(name)
+            .collect();
+        table.headings = vec![names.join(" + "), count(b.ships[side], "ship")];
         table.rows.push(vec![
             format!("{} lost", b.lost[side]),
             count(b.planets[side], "planet"),
@@ -4111,6 +4117,7 @@ mod tests {
                 lost: [0, 1],
                 retreated: [0, 0],
                 winner: Some(a),
+                allies: Default::default(),
             },
             BattleRecord {
                 star,
@@ -4121,6 +4128,7 @@ mod tests {
                 lost: [1, 0],
                 retreated: [0, 0],
                 winner: None,
+                allies: Default::default(),
             },
         ];
         // Empire 2 fought only the first, on the second side.
@@ -4165,6 +4173,20 @@ mod tests {
             },
         ];
         assert_eq!(battle_mood(&even, a), Some(Mood::Buildup));
+        // An ally sees the battle it joined from its own side.
+        let mut joined = battles[0].clone();
+        joined.allies[1].push(moo3_sim::battle::Ally {
+            empire: c,
+            ships: 1,
+            planets: 0,
+            lost: 1,
+        });
+        let theirs = own_battles(&[joined], c);
+        assert_eq!(theirs[0].empires, [b, a]);
+        assert_eq!(battle_mood(&theirs, c), Some(Mood::Defeat));
+        let view = combat_result_content(&state, &theirs[0]);
+        let names = format!("{} + {}", state.empires[2].name, state.empires[3].name);
+        assert_eq!(view.tables[0].headings[0], names);
     }
 
     #[test]
