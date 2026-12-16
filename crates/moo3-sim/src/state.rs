@@ -5574,7 +5574,7 @@ mod spy_tests {
         lost.result = crate::ground::REPULSED;
         s.capture_technologies(&[lost]);
         s.empire_mut(attacker).unwrap().controller = Controller::Ai;
-        s.capture_technologies(&[record.clone()]);
+        s.capture_technologies(std::slice::from_ref(&record));
         s.empire_mut(attacker).unwrap().controller = Controller::Human;
         assert!(s.reports.iter().all(|r| r.kind != "GCTechCaptured"));
         // A planet worth 1000 always gives one up.
