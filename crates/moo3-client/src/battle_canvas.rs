@@ -170,6 +170,89 @@ impl Canvas {
         }
     }
 
+    /// A picture as light with its middle at `at`, `large` times its size,
+    /// turned by `angle` (radians, clockwise on the screen).
+    pub fn turned(&mut self, p: &Image, at: [f32; 2], large: f32, angle: f32) {
+        let half = [p.width as f32 * large / 2.0, p.height as f32 * large / 2.0];
+        let reach = half[0].hypot(half[1]);
+        if large <= 0.0 || p.width == 0 || p.height == 0 || !self.shows(at, reach) {
+            return;
+        }
+        let (s, c) = angle.sin_cos();
+        let r = reach.ceil() as i32;
+        for y in -r..=r {
+            for x in -r..=r {
+                let (fx, fy) = (x as f32, y as f32);
+                // Back into the picture: turned the other way.
+                let u = (fx * c + fy * s + half[0]) / large;
+                let v = (-fx * s + fy * c + half[1]) / large;
+                if u < 0.0 || v < 0.0 || u >= p.width as f32 || v >= p.height as f32 {
+                    continue;
+                }
+                let i = (v as u32 * p.width + u as u32) as usize * 4;
+                let Some(&[r, g, b, a]) = p.rgba.get(i..i + 4) else {
+                    continue;
+                };
+                if a > 0 {
+                    let spot = [at[0] + fx, at[1] + fy].map(|v| v.round() as i32);
+                    self.add(
+                        spot[0],
+                        spot[1],
+                        [r, g, b].map(f32::from),
+                        f32::from(a) / 255.0,
+                    );
+                }
+            }
+        }
+    }
+
+    /// A beam from `a` to `b`, `wide` pixels across, as light: the
+    /// picture's width runs along it, repeated every `tile` pixels and
+    /// slid on by `slid` (`laid` is the two), and its height across it.
+    pub fn beam(
+        &mut self,
+        a: [f32; 2],
+        b: [f32; 2],
+        p: &Image,
+        wide: f32,
+        laid: (f32, f32),
+        alpha: f32,
+    ) {
+        let (tile, slid) = laid;
+        let along = [b[0] - a[0], b[1] - a[1]];
+        let long = along[0].hypot(along[1]);
+        if long < 1.0 || wide <= 0.0 || tile <= 0.0 || p.width == 0 || p.height == 0 {
+            return;
+        }
+        let middle = [(a[0] + b[0]) / 2.0, (a[1] + b[1]) / 2.0];
+        if !self.shows(middle, long / 2.0 + wide) {
+            return;
+        }
+        let dir = [along[0] / long, along[1] / long];
+        let across = [-dir[1], dir[0]];
+        let (w, h) = (p.width as f32, p.height as f32);
+        let wide = wide.max(1.0);
+        let mut t = 0.0;
+        while t <= long {
+            let sx = (((t + slid) / tile).rem_euclid(1.0) * w) as u32;
+            let mut d = -wide / 2.0;
+            while d <= wide / 2.0 {
+                let sy = (((d / wide) + 0.5) * h).clamp(0.0, h - 1.0) as u32;
+                let i = (sy * p.width + sx.min(p.width - 1)) as usize * 4;
+                if let Some(&[r, g, bl, al]) = p.rgba.get(i..i + 4) {
+                    if al > 0 {
+                        let x = (a[0] + dir[0] * t + across[0] * d).round() as i32;
+                        let y = (a[1] + dir[1] * t + across[1] * d).round() as i32;
+                        let color = [r, g, bl].map(f32::from);
+                        self.add(x, y, color, f32::from(al) / 255.0 * alpha);
+                    }
+                }
+                d += 1.0;
+            }
+            t += 1.0;
+        }
+    }
+
     /// A planet: a ball with its map wrapped round it, lit from the side
     /// and `turned` by a part of a circle.
     pub fn globe(&mut self, at: [f32; 2], radius: f32, map: Option<&Image>, turned: f32) {
@@ -233,6 +316,45 @@ mod tests {
         c.glow([-90.0, 4.0], 8.0, [255.0; 3], 1.0);
         c.globe([300.0, 4.0], 20.0, None, 0.0);
         assert_eq!(c.image, before);
+    }
+
+    /// A picture lit on its left half only.
+    fn half_lit() -> Image {
+        let mut rgba = vec![0u8; 8 * 4 * 4];
+        for y in 0..4 {
+            for x in 0..4 {
+                let i = (y * 8 + x) * 4;
+                rgba[i..i + 4].copy_from_slice(&[200, 200, 200, 255]);
+            }
+        }
+        Image {
+            width: 8,
+            height: 4,
+            rgba,
+        }
+    }
+
+    #[test]
+    fn a_turned_picture_turns() {
+        let at = |c: &Canvas, x: usize, y: usize| c.image.rgba[(y * 40 + x) * 4];
+        let mut c = Canvas::new([40, 40]);
+        c.turned(&half_lit(), [20.0, 20.0], 2.0, 0.0);
+        assert!(at(&c, 14, 20) > 0 && at(&c, 26, 20) == 0);
+        // Half a turn puts the lit half on the right.
+        let mut c = Canvas::new([40, 40]);
+        c.turned(&half_lit(), [20.0, 20.0], 2.0, PI);
+        assert!(at(&c, 14, 20) == 0 && at(&c, 26, 20) > 0);
+    }
+
+    #[test]
+    fn a_beam_runs_from_end_to_end() {
+        let mut c = Canvas::new([40, 40]);
+        let mut p = half_lit();
+        p.rgba.iter_mut().for_each(|v| *v = 255);
+        c.beam([5.0, 20.0], [35.0, 20.0], &p, 4.0, (8.0, 0.0), 1.0);
+        let lit_at = |x: usize, y: usize| c.image.rgba[(y * 40 + x) * 4] > 0;
+        assert!(lit_at(5, 20) && lit_at(20, 21) && lit_at(35, 20));
+        assert!(!lit_at(20, 25) && !lit_at(38, 20) && !lit_at(2, 20));
     }
 
     #[test]

@@ -65,6 +65,31 @@ const SOUNDS_BACK: f32 = 0.5;
 const BLAST: f32 = 2.0;
 const FADE: f32 = 1.0;
 
+/// A hit's picture is drawn this much of its size (and its row's
+/// `H_Scale`); a shot's at its row's `A_Scale`. Provisional.
+const HIT: f32 = 0.3;
+
+/// The picture of an effect `age` seconds in: its base name when it has
+/// one picture, else `base_NN` counting from 01 at `fps` a second. A shot
+/// goes round its pictures; a hit shows them once and is then over.
+fn frame(base: &str, frames: i64, fps: f64, age: f32, round: bool) -> Option<String> {
+    if base.is_empty() {
+        return None;
+    }
+    if frames <= 1 {
+        return (round || age < 1.0 / fps.max(1.0) as f32).then(|| base.to_owned());
+    }
+    let n = (age.max(0.0) * fps as f32) as i64;
+    let n = if round {
+        n.rem_euclid(frames)
+    } else if n < frames {
+        n
+    } else {
+        return None;
+    };
+    Some(format!("{base}_{:02}", n + 1))
+}
+
 /// How many turned pictures a model has in a full circle.
 const TURNS: i32 = 128;
 
@@ -737,7 +762,13 @@ impl View {
 
     /// Draw the battle for a window of `size` pixels, `scale` of them a
     /// layout pixel.
-    pub fn draw(&mut self, assets: &mut Assets, size: [u32; 2], scale: f32) -> Image {
+    pub fn draw(
+        &mut self,
+        assets: &mut Assets,
+        effects: &[WeaponEffect],
+        size: [u32; 2],
+        scale: f32,
+    ) -> Image {
         let mut canvas = Canvas::new(size);
         let lens = Lens {
             middle: size.map(|v| v as f32 / 2.0),
@@ -767,7 +798,7 @@ impl View {
         for (_, i) in order {
             self.actor(assets, &mut canvas, &lens, scale, i);
         }
-        self.fire(assets, &mut canvas, &lens, scale);
+        self.fire(assets, effects, &mut canvas, &lens, scale);
         self.bars(&mut canvas, &lens, scale);
         self.ring(&mut canvas, &lens, scale);
         canvas.image
@@ -832,8 +863,16 @@ impl View {
     }
 
     /// Beams, missiles and explosions.
-    fn fire(&mut self, assets: &mut Assets, canvas: &mut Canvas, lens: &Lens, scale: f32) {
+    fn fire(
+        &mut self,
+        assets: &mut Assets,
+        effects: &[WeaponEffect],
+        canvas: &mut Canvas,
+        lens: &Lens,
+        scale: f32,
+    ) {
         let now = self.time;
+        let near = (self.zoom / START_ZOOM).max(0.7) * scale;
         let events = std::mem::take(&mut self.film.events);
         for &(t, what) in &events {
             let t = t as f32 / 100.0;
@@ -842,6 +881,44 @@ impl View {
             }
             let age = now - t;
             match what {
+                Happening::Shot {
+                    from,
+                    to,
+                    visual,
+                    struck,
+                } if effects.iter().any(|e| e.id == i64::from(visual)) => {
+                    let Some(e) = effects.iter().find(|e| e.id == i64::from(visual)) else {
+                        continue;
+                    };
+                    let (a, b) = (lens.spot(self.place(from).0), lens.spot(self.place(to).0));
+                    let flight = if e.beam { 0.0 } else { BEAM };
+                    if e.beam && age < e.duration as f32 {
+                        let name = frame(&e.texture, e.frames, e.fps, age, true);
+                        let left = 1.0 - age / e.duration as f32;
+                        let wide = e.width as f32 * lens.zoom;
+                        let tile = wide / (e.compression as f32).max(0.05);
+                        let slid = e.scroll as f32 * age * lens.zoom;
+                        if let Some(p) = name.and_then(|n| self.picture(assets, &n)) {
+                            canvas.beam(a, b, p, wide, (tile, slid), left);
+                        }
+                    } else if !e.beam && age < flight {
+                        let k = age / flight;
+                        let at = [a[0] + (b[0] - a[0]) * k, a[1] + (b[1] - a[1]) * k];
+                        let name = frame(&e.texture, e.frames, e.fps, age, true);
+                        // The pictures' heads face left: turned to fly on.
+                        let angle = (b[1] - a[1]).atan2(b[0] - a[0]) - PI;
+                        if let Some(p) = name.and_then(|n| self.picture(assets, &n)) {
+                            canvas.turned(p, at, e.scale as f32 * near, angle);
+                        }
+                    }
+                    let since = age - flight;
+                    if struck != 0 && since >= 0.0 {
+                        let name = frame(&e.hit_texture, e.hit_frames, e.hit_fps, since, false);
+                        if let Some(p) = name.and_then(|n| self.picture(assets, &n)) {
+                            canvas.picture(p, b, e.hit_scale as f32 * HIT * near, 1.0, true);
+                        }
+                    }
+                }
                 Happening::Shot { from, to, .. } if age < BEAM => {
                     let (a, b) = (lens.spot(self.place(from).0), lens.spot(self.place(to).0));
                     let left = 1.0 - age / BEAM;
@@ -1057,6 +1134,34 @@ mod tests {
         assert!(v.finished());
     }
 
+    /// A shot goes round its pictures; a hit shows its once; one picture
+    /// goes by its base name.
+    #[test]
+    fn effects_pick_their_pictures() {
+        assert_eq!(
+            frame("Comet", 10, 15.0, 0.0, true).as_deref(),
+            Some("Comet_01")
+        );
+        assert_eq!(
+            frame("Comet", 10, 15.0, 0.7, true).as_deref(),
+            Some("Comet_01")
+        );
+        assert_eq!(
+            frame("Comet", 10, 15.0, 0.6, true).as_deref(),
+            Some("Comet_10")
+        );
+        assert_eq!(
+            frame("ExploC", 15, 15.0, 0.5, false).as_deref(),
+            Some("ExploC_08")
+        );
+        assert_eq!(frame("ExploC", 15, 15.0, 1.0, false), None);
+        assert_eq!(
+            frame("EnergyBolt", 1, 0.0, 3.0, true).as_deref(),
+            Some("EnergyBolt")
+        );
+        assert_eq!(frame("", 3, 15.0, 0.0, true), None);
+    }
+
     #[test]
     fn the_battle_sounds_as_it_goes() {
         let v = battle();
@@ -1071,6 +1176,13 @@ mod tests {
             hit_sound: "h_zap".into(),
             hit_texture: "Boom".into(),
             hit_frames: 1,
+            fps: 15.0,
+            scale: 0.4,
+            width: 0.0,
+            scroll: 0.0,
+            compression: 0.0,
+            hit_fps: 15.0,
+            hit_scale: 1.0,
         };
         let effects = [bolt];
         let me = Some(EmpireId(1));
