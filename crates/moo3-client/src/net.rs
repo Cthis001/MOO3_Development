@@ -1886,4 +1886,54 @@ mod tests {
         assert_eq!(results[0].1.hash, again.2.hash);
         assert_eq!(results[0].2, results[1].2);
     }
+
+    #[test]
+    fn a_mission_in_a_battle_of_two_people_is_not_taken() {
+        let start = battle_game();
+        let (a, b) = (start.empires[1].id, start.empires[2].id);
+        let mut host = Host::bind("127.0.0.1:0", versions()).unwrap();
+        let addr = host.local_addr().unwrap();
+        let guest = thread::spawn(move || {
+            let mut c = Connection::connect(addr).unwrap();
+            c.hello(&versions(), "Bo").unwrap();
+            c
+        });
+        let (conn, _, _) = host.accept().unwrap();
+        let seats = vec![moo3_net::turn::Seat::new(conn, b.0 as u8)];
+        let conn = guest.join().unwrap();
+        let mut turns = [
+            NetTurns::spawn(Role::Host(seats), a.0 as u8, &start, None),
+            NetTurns::spawn(Role::Guest(conn), b.0 as u8, &start, None),
+        ];
+        for (t, e) in turns.iter_mut().zip([a, b]) {
+            t.end_turn(
+                start.clone(),
+                CommandBuffer::new(Issuer::Empire(e), start.turn),
+            );
+        }
+        let shown = |t: &NetTurns| loop {
+            if let Some(f) = t.fought() {
+                return f;
+            }
+            thread::sleep(Duration::from_millis(5));
+        };
+        let first = shown(&turns[0]);
+        let row = first.2.schedule.first().cloned().unwrap();
+        let side = row.side_of(b).unwrap();
+        let other = (0..5u8).find(|&m| m != row.missions[side]).unwrap();
+        turns[1].battle(vec![Command::BattleMission {
+            star: row.star,
+            against: a,
+            mission: other,
+        }]);
+        turns[1].battle_done();
+        turns[0].battle_done();
+        let results: Vec<_> = turns
+            .iter_mut()
+            .map(|t| t.wait().unwrap().unwrap())
+            .collect();
+        // Both people fight there, so the host drops it.
+        assert_eq!(results[0].1.hash, first.2.hash);
+        assert_eq!(results[0].2, results[1].2);
+    }
 }

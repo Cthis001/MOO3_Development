@@ -3793,6 +3793,21 @@ impl App {
         self.show_turn(&before, &report);
     }
 
+    /// A mission chosen in the scheduler: the turn played again with it,
+    /// here or, over the network, on every machine (the host lets it
+    /// through only for a battle no other person is in).
+    fn send_mission(&mut self, mission: Command) {
+        if let (Some(net), Some(fight)) = (&self.net, &self.fight) {
+            if !fight.done {
+                net.battle(vec![mission]);
+            }
+            return;
+        }
+        if let Some((before, report)) = self.session.replay_turn(vec![mission]) {
+            self.show_turn(&before, &report);
+        }
+    }
+
     /// The turn as it now turns out, from the state before it, without
     /// closing what is open: the battle watched goes on from where it was
     /// in the battle as it now goes.
@@ -3827,19 +3842,24 @@ impl App {
             self.session.state = after;
             self.show_turn(&before, &report);
             if self.fight.is_none() {
-                let first = self.hud.combat.first();
-                let pictures = self.hud.planet_pictures.as_ref();
-                self.hud.battle = first.and_then(|b| {
-                    moo3_client::battle_view::View::new(&self.session.state, b, pictures)
-                });
+                // The scheduler comes first when the player has a battle
+                // to schedule; its NEXT PHASE opens the battles.
+                self.hud.scheduling = !self.hud.schedule.is_empty();
+                if !self.hud.scheduling {
+                    let first = self.hud.combat.first();
+                    let pictures = self.hud.planet_pictures.as_ref();
+                    self.hud.battle = first.and_then(|b| {
+                        moo3_client::battle_view::View::new(&self.session.state, b, pictures)
+                    });
+                }
                 // Someone in none of the battles waits for the others.
-                let done = self.hud.battle.is_none();
+                let done = self.hud.battle.is_none() && !self.hud.scheduling;
                 self.hud.waiting = done;
                 self.fight = Some(Fight { before, done });
             }
             self.refresh();
         }
-        let closed = self.hud.battle.is_none();
+        let closed = self.hud.battle.is_none() && !self.hud.scheduling;
         if let (Some(net), Some(fight)) = (&self.net, &mut self.fight) {
             if !fight.done && closed {
                 net.battle_done();
@@ -4892,9 +4912,7 @@ impl ApplicationHandler for App {
                     self.session.queue(order);
                 }
                 if let Some(mission) = self.hud.mission_out.take() {
-                    if let Some((before, report)) = self.session.replay_turn(vec![mission]) {
-                        self.show_turn(&before, &report);
-                    }
+                    self.send_mission(mission);
                 }
                 self.send_chat();
                 // The press sound of the control that took the click (a

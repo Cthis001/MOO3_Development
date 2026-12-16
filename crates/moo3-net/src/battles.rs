@@ -22,6 +22,12 @@
 //!   on to the hash check with the turn as it now is.
 //!
 //! A turn without a battle a person is in sends none of this.
+//!
+//! The combat scheduler's missions (`Command::BattleMission`) go the same
+//! way. A mission changes how its whole battle goes, so the host lets one
+//! through only for a battle no other person is in; where two people
+//! meet, the computer's missions stand (the port's choice: the original
+//! asks both in its scheduler, which the port does not share).
 
 use crate::conn::Connection;
 use crate::message::Message;
@@ -35,7 +41,8 @@ use std::time::{Duration, Instant};
 /// What a person does next in a turn's battles.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum BattleMove {
-    /// Orders for the battles (only `Command::BattleOrder`).
+    /// Orders for the battles (only `Command::BattleOrder` and
+    /// `Command::BattleMission`).
     Orders(Vec<Command>),
     /// They are done with the battles.
     Done,
@@ -119,10 +126,12 @@ fn battle_orders(b: &CommandBuffer) -> Result<u8, TurnError> {
         Issuer::Empire(e) => u8::try_from(e.0).unwrap_or(u8::MAX),
         Issuer::System => 0,
     };
-    let only = b
-        .commands
-        .iter()
-        .all(|c| matches!(c, Command::BattleOrder { .. }));
+    let only = b.commands.iter().all(|c| {
+        matches!(
+            c,
+            Command::BattleOrder { .. } | Command::BattleMission { .. }
+        )
+    });
     match (b.issuer, only) {
         (Issuer::Empire(_), true) => Ok(empire),
         _ => Err(TurnError::Cheat { empire }),
@@ -136,6 +145,29 @@ fn stamp(b: &mut CommandBuffer, clock: u32) {
             *at = (*at).max(clock);
         }
     }
+}
+
+/// Drop from `b` every mission for a battle that a person other than
+/// `empire` is in (`people` are the game's people).
+fn missions_alone(
+    b: &mut CommandBuffer,
+    schedule: &[moo3_sim::battle_missions::Scheduled],
+    people: &BTreeSet<u8>,
+    empire: u8,
+) {
+    b.commands.retain(|c| {
+        let Command::BattleMission { star, .. } = c else {
+            return true;
+        };
+        let Some(row) = schedule.iter().find(|r| r.star == *star) else {
+            return false;
+        };
+        let others = row.sides.iter().flatten().any(|e| {
+            let id = u8::try_from(e.0).unwrap_or(u8::MAX);
+            id != empire && people.contains(&id)
+        });
+        !others
+    });
 }
 
 /// Hundredths of a second since `start`.
@@ -164,6 +196,7 @@ pub(crate) fn host_round(
     let start = Instant::now();
     side.shown(&round.before, &round.state, &round.report);
     let mut waiting: BTreeSet<u8> = seats.iter().map(|s| s.empire).collect();
+    let people: BTreeSet<u8> = waiting.iter().copied().chain(me).collect();
     let mut mine_done = !me.is_some_and(|e| round.in_battle(e));
     loop {
         if waiting.is_empty() && mine_done {
@@ -215,7 +248,8 @@ pub(crate) fn host_round(
             }
             i += 1;
         }
-        for (_, mut orders, _) in inputs {
+        for (empire, mut orders, _) in inputs {
+            missions_alone(&mut orders, &round.report.schedule, &people, empire);
             if orders.commands.is_empty() {
                 continue;
             }
@@ -343,6 +377,38 @@ mod tests {
         let mut b = CommandBuffer::new(Issuer::System, 5);
         b.push(order(10));
         assert!(battle_orders(&b).is_err());
+        let mission = Command::BattleMission {
+            star: StarId(3),
+            against: EmpireId(4),
+            mission: 1,
+        };
+        assert_eq!(battle_orders(&buffer(2, 5, vec![mission])).ok(), Some(2));
+    }
+
+    #[test]
+    fn a_mission_goes_through_only_where_no_other_person_fights() {
+        use moo3_sim::battle_missions::{Came, Scheduled};
+        let row = |star: u32, other: u32| Scheduled {
+            star: StarId(star),
+            empires: [EmpireId(2), EmpireId(other)],
+            sides: [vec![EmpireId(2)], vec![EmpireId(other)]],
+            ships: [1, 1],
+            open: [[true; 5]; 2],
+            computer: [0, 0],
+            missions: [0, 0],
+            came: Came::CalledOff,
+        };
+        let schedule = vec![row(3, 4), row(7, 6)];
+        let mission = |star: u32| Command::BattleMission {
+            star: StarId(star),
+            against: EmpireId(4),
+            mission: 1,
+        };
+        // Empires 2 and 6 are people; 4 is the computer's.
+        let people: BTreeSet<u8> = [2, 6].into_iter().collect();
+        let mut b = buffer(2, 5, vec![mission(3), mission(7), mission(9), order(10)]);
+        missions_alone(&mut b, &schedule, &people, 2);
+        assert_eq!(b.commands, vec![mission(3), order(10)]);
     }
 
     #[test]
