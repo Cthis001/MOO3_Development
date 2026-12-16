@@ -2139,6 +2139,7 @@ mod tests {
         AppRule {
             gear: Default::default(),
             named: Vec::new(),
+            weapon: None,
             id: id.into(),
             keep: false,
             antaran_x: false,

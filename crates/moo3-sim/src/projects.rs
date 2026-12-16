@@ -60,6 +60,9 @@ pub struct AppRule {
     /// Its row's class in `ApplicationsClasses` (`Type`, such as
     /// `ShWepSys`).
     pub class: String,
+    /// The weapon it is, or the one it changes: the first `InfoWeap` value
+    /// of a `ShWepSys` or `ShWepMod` technology. `None` for -1 as for none.
+    pub weapon: Option<Fixed>,
     /// What the weapon or warhead row its `InfoWeap` or `InfoMisl` value
     /// names has for the stats the military asks research for
     /// ([`ResearchRules::name_stats`]).
@@ -199,7 +202,8 @@ impl StableHash for App {
 /// Every empire's tech tree at game start (`0x55a720`). `chances[e]` is
 /// empire `e`'s chance in percent that a technology is in its tree: the
 /// race's `Techs` plus its `TechKnow` modifiers. Our empire `e` is the
-/// original's slot `e` (0 is the New Orions).
+/// original's slot `e`. Slot 0 is the New Orions, who have every technology in
+/// their tree without a roll.
 pub fn trees(rules: &ResearchRules, chances: &[Fixed], rng: &mut GameRng) -> Vec<Vec<App>> {
     let n = chances.len();
     let mut out: Vec<Vec<App>> = (0..n)
@@ -220,9 +224,30 @@ pub fn trees(rules: &ResearchRules, chances: &[Fixed], rng: &mut GameRng) -> Vec
         if app.keep {
             continue;
         }
-        for (e, chance) in chances.iter().enumerate() {
+        for (e, chance) in chances.iter().enumerate().skip(1) {
             let roll = rng.range_i64(1, 101);
             out[e][i].in_tree = Fixed::from_int(roll) < *chance;
+        }
+    }
+    // A weapon modification leaves the tree of an empire that cannot get
+    // the weapon it changes, even one that is in every tree.
+    for (i, app) in rules.applications.iter().enumerate() {
+        let Some(weapon) = app.weapon.filter(|_| app.class == "ShWepMod") else {
+            continue;
+        };
+        if app.requires.is_empty() {
+            continue;
+        }
+        // The New Orions' slot is not looked at.
+        for tree in out.iter_mut().skip(1) {
+            let has = rules
+                .applications
+                .iter()
+                .zip(tree.iter())
+                .any(|(a, t)| t.in_tree && a.class == "ShWepSys" && a.weapon == Some(weapon));
+            if !has {
+                tree[i].in_tree = false;
+            }
         }
     }
     // The first field level moves by -1 to +1 for each of the 32 slots,
@@ -791,6 +816,7 @@ mod tests {
                 AppRule {
                     gear: Default::default(),
                     named: Vec::new(),
+                    weapon: None,
                     id: "Start".into(),
                     keep: true,
                     antaran_x: false,
@@ -806,6 +832,7 @@ mod tests {
                 AppRule {
                     gear: Default::default(),
                     named: Vec::new(),
+                    weapon: None,
                     id: "Next".into(),
                     keep: true,
                     antaran_x: false,
@@ -821,6 +848,7 @@ mod tests {
                 AppRule {
                     gear: Default::default(),
                     named: Vec::new(),
+                    weapon: None,
                     id: "Far".into(),
                     keep: true,
                     antaran_x: false,
@@ -901,16 +929,36 @@ mod tests {
         let mut r = rules();
         r.applications[1].keep = false;
         let mut rng = GameRng::stream(1, &[1]);
-        let t = trees(&r, &[Fixed::from_int(101), Fixed::ZERO], &mut rng);
-        // Chance 101 always passes, 0 never does; kept ones always in.
-        assert!(t[0][1].in_tree && !t[1][1].in_tree);
-        assert!(t[1][0].in_tree && t[1][2].in_tree);
+        let chances = [Fixed::ZERO, Fixed::from_int(101), Fixed::ZERO];
+        let t = trees(&r, &chances, &mut rng);
+        // Chance 101 always passes, 0 never does; kept ones always in. The
+        // New Orions do not roll.
+        assert!(t[0][1].in_tree && t[1][1].in_tree && !t[2][1].in_tree);
+        assert!(t[2][0].in_tree && t[2][2].in_tree);
         // Needs no level: never moved.
         assert_eq!(t[0][0].first_level, 0);
         for tree in &t {
             assert!((1..=3).contains(&tree[1].first_level));
             assert!((8..=10).contains(&tree[2].first_level));
         }
+    }
+
+    #[test]
+    fn a_weapon_modification_needs_its_weapon_in_the_tree() {
+        let mut r = rules();
+        for (app, class, weapon) in [(0, "ShWepSys", 4), (1, "ShWepMod", 4), (2, "ShWepMod", 5)] {
+            r.applications[app].class = class.into();
+            r.applications[app].weapon = Some(Fixed::from_int(weapon));
+            r.applications[app].keep = app != 0;
+        }
+        let mut rng = GameRng::stream(1, &[1]);
+        let all = Fixed::from_int(101);
+        let t = trees(&r, &[Fixed::ZERO, all, Fixed::ZERO], &mut rng);
+        let inside = |e: usize| [0, 1, 2].map(|i| t[e][i].in_tree);
+        // The first empire has weapon 4 and its modification; nobody has
+        // weapon 5. The second has no weapon at all.
+        assert_eq!(inside(1), [true, true, false]);
+        assert_eq!(inside(2), [false; 3]);
     }
 
     #[test]

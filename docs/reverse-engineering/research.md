@@ -143,8 +143,10 @@ runs the AI):
 
 Run once for all empires from `0x55a610`, with a generator seeded from the
 game's seed table, entry 0. Player slots are 1 to 31; slot 0 is not a
-player (it is skipped here and cannot win), so our empire `n` is slot
-`n + 1`.
+player and cannot win: it is the New Orions, our empire 0. It does not
+roll, and every technology is in its tree (bit 0 is set on each one
+(`0x55a720`), and is so in the autosaves; the port rolled for it before
+pass 199).
 
 1. For each technology in map order: one marked `KEEPTHIS` in its sort tags
    (67 in the shipped data) is in every tree. Otherwise, for each empire in
@@ -152,9 +154,11 @@ player (it is skipped here and cannot win), so our empire `n` is slot
    `+0x1e8`). The chance is the race's `Techs` column (66 for most races)
    plus its `TechKnow` modifiers, which come from the race's
    `RaceCreativity` pick: Original 24, Adaptive 16, Normal 8, Imitative 0.
-2. A ship weapon pass removes weapon mods with a `WeapInfo` value no weapon
-   system of the empire shares; no technology in the shipped data has
-   `WeapInfo`, so it does nothing.
+2. A weapon modification (`ShWepMod`) with an `InfoWeap` value leaves the
+   tree of every empire that has no weapon (`ShWepSys`) with that value in
+   its tree, even when it is marked `KEEPTHIS`. Ported in pass 199; the
+   tag's halves were swapped here before, and the step was thought to do
+   nothing. The autosaves agree for all 96 modifications.
 3. Each technology keeps a copy of its requirement list per slot
    (`+0x50 + slot x 12`). When any required level is above 0, the first
    requirement's level is moved for each of the 32 slots, in slot order,

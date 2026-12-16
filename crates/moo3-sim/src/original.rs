@@ -1220,7 +1220,7 @@ pub fn research(
             let saved = tech
                 .applications
                 .iter()
-                .find(|a| a.tags[0].trim() == rule.id);
+                .find(|a| names(&a.tags[0], &rule.id));
             App {
                 in_tree: saved.map_or(rule.keep, |a| a.field_1e8 & bit != 0),
                 first_level: saved
