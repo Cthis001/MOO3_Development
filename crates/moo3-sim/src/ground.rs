@@ -1189,6 +1189,23 @@ pub fn bombard_strength(power: Fixed, level: u8) -> u32 {
     u32::try_from(p * u64::from(level) / 4).unwrap_or(u32::MAX)
 }
 
+/// What a task force's ships still flying bombard with together
+/// (`0x525c70`).
+pub fn bombard_power(state: &crate::GameState, tf: &crate::fleet::TaskForce) -> Fixed {
+    let Some(empire) = state.empire(tf.owner) else {
+        return Fixed::ZERO;
+    };
+    tf.rings
+        .core
+        .iter()
+        .chain(&tf.rings.escorts)
+        .chain(&tf.rings.pickets)
+        .filter_map(|id| state.fleets.ships.get(id.0 as usize))
+        .filter(|s| !s.gone)
+        .filter_map(|s| empire.designs.get(usize::from(s.design)))
+        .fold(Fixed::ZERO, |a, d| a + d.bombard)
+}
+
 /// The turn's bombardment step: each ordered bombardment whose task force
 /// is still at the planet hits it (planet slot 317, `0x6a5970`): the
 /// strength split evenly over the regions hits each region's buildings
@@ -1210,19 +1227,7 @@ pub fn bombard_planets(state: &mut crate::GameState) {
         {
             continue;
         }
-        let Some(empire) = state.empires.iter().find(|e| e.id == order.empire) else {
-            continue;
-        };
-        let power = tf
-            .rings
-            .core
-            .iter()
-            .chain(&tf.rings.escorts)
-            .chain(&tf.rings.pickets)
-            .filter_map(|id| state.fleets.ships.get(id.0 as usize))
-            .filter(|s| !s.gone)
-            .filter_map(|s| empire.designs.get(usize::from(s.design)))
-            .fold(Fixed::ZERO, |a, d| a + d.bombard);
+        let power = bombard_power(state, tf);
         let destroy = order.level == DESTROY;
         // The ships that could may have been lost in battle since.
         if destroy && !crate::destroy::carries_destroyer(state, tf) {

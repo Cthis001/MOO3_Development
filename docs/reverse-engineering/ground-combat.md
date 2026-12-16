@@ -867,8 +867,9 @@ Of the 11,216 planets and moons in the 8 saves at hand, none has the mark.
 
 Ported as `destroy.rs` (`can_destroy`, `GameState::destroy_planet`), the
 `DestroyPlanet` order, carried out in the bombardment step, and
-`Body::destroyed`, which saved games load. The client has no button for
-it, as it has none for a bombardment.
+`Body::destroyed`, which saved games load. In the client both attacks are
+clicks on the system panel ([`ui-layouts.md`](ui-layouts.md), "System panel
+buttons").
 
 ## What a port needs first
 

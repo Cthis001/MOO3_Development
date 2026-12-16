@@ -564,6 +564,16 @@ as many of the empire's waiting ground units (pool units done
 regrouping) as the ships can, with a duty to defend the star. The panel
 lists the free ships as "Free ships".
 
+A click on a planet of an empire the player is at war with attacks it
+(pass 189), through the player's task forces waiting at the star. In the
+original these orders are on the space combat screen, which is not ported.
+A left click lands the troops of the first task force that carries some. A
+right click has the next armed task force bombard the planet at full
+strength, and once all have orders, the first planet destroyer destroys the
+planet instead. The planet's line then says `Invade`, `Bomb` or `Destroy`.
+A task force makes one attack a turn, and a new order replaces the last.
+The lower bombardment levels have no click.
+
 ## Multi-player setup
 
 `multiPlr` (`MultiPlayerScreen.dat`, 800 x 600, opened with
