@@ -690,6 +690,8 @@ struct Hud {
     fo_diplomacy: bool,
     fo_view: main_screen::DiplomacyView,
     fo_them: Option<EmpireId>,
+    /// The offer being put together there.
+    fo_draft: main_screen::Draft,
     /// The foreign office shows its ORION SENATE tab, with this bill
     /// picked.
     fo_senate: bool,
@@ -949,6 +951,7 @@ impl Hud {
             fo_diplomacy: false,
             fo_view: main_screen::DiplomacyView::Empires,
             fo_them: None,
+            fo_draft: Default::default(),
             fo_senate: false,
             fo_bill: None,
             tech_school: 0,
@@ -1574,6 +1577,12 @@ impl Hud {
             .into_iter()
             .find(|a| a.name == main_screen::FOREIGN_PANEL_AT)?
             .at;
+        let none = main_screen::Draft::default();
+        let draft = if self.fo_draft.turn == state.turn {
+            &self.fo_draft
+        } else {
+            &none
+        };
         let content = main_screen::diplomacy_content(
             state,
             &self.names,
@@ -1581,6 +1590,7 @@ impl Hud {
             self.fo_view,
             self.fo_them,
             queued,
+            draft,
         )?;
         Some((layout, at, content))
     }
@@ -1918,6 +1928,7 @@ impl Hud {
                         self.fo_senate = false;
                         self.fo_diplomacy = true;
                         self.fo_view = main_screen::DiplomacyView::Empires;
+                        self.fo_draft = Default::default();
                         return (true, None);
                     }
                     Some(main_screen::MATRIX_TAB) => {
@@ -1974,7 +1985,8 @@ impl Hud {
                 let name = moo3_client::screen::hit(&parts, q).map(|a| a.name.clone());
                 match name.as_deref() {
                     Some(main_screen::NEW_EXCHANGE) if self.fo_them.is_some() => {
-                        // A second press lists the technologies.
+                        // A second press lists what can be offered.
+                        self.fo_draft = Default::default();
                         self.fo_view = match self.fo_view {
                             main_screen::DiplomacyView::Compose => {
                                 main_screen::DiplomacyView::Offer
@@ -1985,6 +1997,7 @@ impl Hud {
                     }
                     Some(main_screen::VIEW_INCOMING) if self.fo_them.is_some() => {
                         self.fo_view = main_screen::DiplomacyView::Incoming;
+                        self.fo_draft = Default::default();
                         return (true, None);
                     }
                     _ => {}
@@ -2000,16 +2013,31 @@ impl Hud {
                             .unwrap_or_default();
                         if let Some(&them) = row.and_then(|r| all.get(r)) {
                             self.fo_them = Some(them);
+                            self.fo_draft = Default::default();
                         }
                         return (true, None);
                     }
-                    let order = row.and_then(|r| t.clicks.get(r)).map(|(l, r)| {
-                        if right {
-                            r.clone()
-                        } else {
-                            l.clone()
+                    use main_screen::DiplomacyPick;
+                    let pick =
+                        row.and_then(|r| main_screen::diplomacy_pick(self.fo_view, t, r, right));
+                    let turn = state.turn;
+                    if self.fo_draft.turn != turn {
+                        self.fo_draft = Default::default();
+                    }
+                    let mut order = None;
+                    match pick {
+                        Some(DiplomacyPick::Order(c)) => order = Some(c),
+                        Some(DiplomacyPick::Draft(c)) => {
+                            self.fo_draft.order = Some(c);
+                            self.fo_draft.turn = turn;
+                            self.fo_view = main_screen::DiplomacyView::Offer;
                         }
-                    });
+                        Some(DiplomacyPick::NextPage) => {
+                            self.fo_draft.page += 1;
+                            self.fo_draft.turn = turn;
+                        }
+                        None => {}
+                    }
                     return (true, order);
                 }
             }
