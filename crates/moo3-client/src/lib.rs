@@ -10,6 +10,8 @@
 //! from frames or floats ever goes back into the simulation.
 
 pub mod assets;
+pub mod battle_canvas;
+pub mod battle_view;
 pub mod camera;
 pub mod chat;
 pub mod choose_race;

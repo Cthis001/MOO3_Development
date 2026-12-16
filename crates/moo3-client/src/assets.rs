@@ -101,16 +101,22 @@ impl Assets {
         size: [f32; 2],
         zoom: f32,
     ) -> Option<Image> {
+        let time = self.model_time;
+        let model = self.model_file(file)?;
+        let image = crate::model::draw(model, object, display, time, size, zoom)?;
+        self.turning |= display.spin != [0.0; 3];
+        Some(image)
+    }
+
+    /// A `.vsx` file in `Objects.mob`, read once.
+    pub fn model_file(&mut self, file: &str) -> Option<&ModelFile> {
         if !self.models.contains_key(file) {
             let path = format!("Objects/{file}");
             let read = self.objects.as_mut().and_then(|o| o.read(&path).ok());
             let model = read.and_then(|b| ModelFile::parse(file, b).ok());
             self.models.insert(file.to_owned(), model);
         }
-        let model = self.models.get(file)?.as_ref()?;
-        let image = crate::model::draw(model, object, display, self.model_time, size, zoom)?;
-        self.turning |= display.spin != [0.0; 3];
-        Some(image)
+        self.models.get(file)?.as_ref()
     }
 
     /// A screen layout from `DataTags.mob`.

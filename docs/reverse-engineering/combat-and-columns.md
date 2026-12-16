@@ -737,6 +737,79 @@ point, with a step of a tenth of a second. What is simpler or a guess:
 * all ships of a task force are at its one place, and fighters fly from
   where their carrier is.
 
+## How a battle is drawn (pass 203)
+
+The space combat screen (`tGameStateSpaceCombat`) draws the ground first,
+then every object, then its interface.
+
+**Camera** (constructor `0x52f270`, limits `0x52f470`, each frame
+`0x532700`, matrices `0x5a8fa0`). A scale of 0.12 pixels a unit at the
+start, kept between 0.025 and 0.3; turned by 120 degrees; 22.5 degrees
+above the ground, kept between 7.2 and 90. It looks at a point 200 up, the
+height ships fly at, shown at 400, 300 of the 800 by 600 screen. There is
+no perspective: `x = 400 + zoom * across` and
+`y = 300 - zoom * (sin(above) * along + cos(above) * (z - 200))`. It
+follows the middle of the selected task forces.
+
+**Ground** (`0x5a9880`): dark green lines (5-5-5 colour `0x00a0`) every
+3400 units from -68000 to 68000 both ways, and stars in random directions.
+
+**Ships** (`0x5a9ca0`): the `.vsx` model of the owner's race family, an
+object for the class: `trn01`, `fit01`, `mis01` to `mis03`, `shp01` to
+`shp07`; the New Orions have file 9 and the Guardian file 8. A voxel is
+`4 * zoom * size` pixels:
+
+| Object | Size |
+|---|---|
+| `shp01` to `shp07` | the table at `0x915d90` (8 families by 7) times 0.7 |
+| `trn01`, `fit01` | 0.125 for class 1, else 0.25 |
+| New Orions' `fit1`, `mis1` | 0.1, 0.35 |
+| New Orions' `shp1`, `shp2` | 1.5 and 2 times |
+
+The noses point away from a viewer who has not turned them.
+
+**Formations** (`0x530c60`). Each of a task force's rings (core 0, escorts
+1, pickets 2) has a shape and a spacing. A circle (`0x530450`) has the
+radius `650 * (ring + 1) + spacing / 2` with the ships evenly around it. A
+wedge (`0x530670`) is `L = 2 * spacing + 200 * ring + 200` long; its tip is
+`L / 8 + (L / 4 + 50) * ring` ahead, and the two arms go back and out by
+`L / ships` at a time, starting half a step back when the number is even.
+The game's own test screen (`0x4e7770`) uses wedge, wedge and circle. Which
+shapes and spacing a real battle passes (`0x53dd20`) is not traced.
+
+**Planets** (`0x5ab040`): a ball with its surface picture wrapped round it,
+turning, `10 * size * zoom` pixels wide. Where the size (object `+0x18`)
+comes from is not traced. The picture comes from `terrainmaps.txt`
+(`0x6b0d50`, `0x6b1040`): `TerrainMaps` gives a kind for the temperature
+index (columns) and atmosphere (rows), each the first step that is not
+below the planet's value, else the last; `TerrainFiles` has the pictures of
+each kind. A destroyed planet has `PIANSSFire3`.
+
+**Health bars** (`healthBarsX`, 80 by 6): green from a half up, yellow
+below it, red below the lower limit (`0x906078`).
+
+### What the port shows
+
+`moo3_sim::film::Film` records a battle that a person's empire is in: every
+task force's and planet's place, heading and health five times a second,
+and each shot, missile, loss and escape. It changes nothing in the battle
+and is not part of the state. `moo3_client::battle_view::View` plays it
+from the battle results.
+
+These are the port's own, not traced:
+
+* 150 units of spacing for each ship in a wedge, and the test screen's
+  shapes;
+* planets' sizes: `250 + 50 * size` units across half of one;
+* beams that show for 0.3 seconds, explosions (`ExploE0030` to `0059`) for
+  2, missiles as lights, and the way fighters fly: straight to their first
+  target, then round whatever they fire at;
+* the planet's own number picks its row of `TerrainFiles`;
+* health bars are 40 by 5, framed in the empire's colour;
+* the camera keeps the whole battle in view until it is moved, goes out to
+  0.0125, and ships stop shrinking at 0.1, so that they can be seen;
+* the light on the ships.
+
 ## Retreats (pass 162)
 
 **Who decides.** When a battle is set up (`0x46b050`), each side gets a

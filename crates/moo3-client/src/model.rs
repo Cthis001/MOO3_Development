@@ -158,16 +158,6 @@ pub fn draw(
         }
         None => display.scale,
     };
-    let finer = zoom * FINER as f32;
-    // The coarsest level that is fine enough (`0x75f3a0`).
-    let mut level = file.levels.saturating_sub(1);
-    let mut pixels = scale * finer * (1u32 << level.min(8)) as f32;
-    while level > 0 && pixels > FINE_ENOUGH {
-        level -= 1;
-        pixels /= 2.0;
-    }
-    let shown = if level == 0 { finest } else { frame(level)? };
-
     let angles = turned(display, seconds);
     let [tilt, roll, turn] = [0, 1, 2].map(|i| about(i, angles[i]));
     let m = times(&times(&turn, &tilt), &roll);
@@ -175,6 +165,55 @@ pub fn draw(
     // a little as a tilted model turns (docs/original-bugs.md).
     let [tilt, roll, turn] = [0, 1, 2].map(|i| about(i, -angles[i]));
     let light = apply(&times(&times(&turn, &tilt), &roll), display.light);
+    let size = [0, 1].map(|i| (size[i] * zoom).round().max(1.0) as u32);
+    paint(file, object, &m, light, scale * zoom, size)
+}
+
+/// An object standing on the ground of a scene seen from `above` degrees
+/// over it, turned by `turn` degrees, at `scale` pixels a voxel, in the
+/// middle of a picture just large enough for any turn.
+pub fn stand(file: &ModelFile, name: &str, turn: f32, above: f32, scale: f32) -> Option<Image> {
+    let object = file.object(name)?;
+    let s = file.sequence(object, 0).ok()?;
+    let frame = file.frame(s.first_frame).ok()?;
+    let reach: f32 = (0..3)
+        .map(|i| {
+            let (low, high) = (frame.min[i], frame.max[i]);
+            let pivot = frame.pivot[i];
+            ((low - pivot).abs().max((high - pivot).abs()) as f32).powi(2)
+        })
+        .sum();
+    let side = (reach.sqrt() * scale * 2.0).ceil() as u32 + 3;
+    let m = times(&about(0, -above), &about(2, turn));
+    // From over the viewer's left shoulder.
+    let toward = [-0.45, -0.7, 0.55];
+    let light = [0, 1, 2].map(|c| (0..3).map(|r| m[r][c] * toward[r]).sum());
+    paint(file, object, &m, light, scale, [side; 2])
+}
+
+/// Draws an object turned by `m`, lit from `light` (in its own axes), at
+/// `scale` pixels a voxel, into a picture of `size` pixels.
+fn paint(
+    file: &ModelFile,
+    object: u32,
+    m: &Matrix,
+    light: [f32; 3],
+    scale: f32,
+    size: [u32; 2],
+) -> Option<Image> {
+    let frame = |level: u32| -> Option<Frame> {
+        let s = file.sequence(object, level).ok()?;
+        file.frame(s.first_frame).ok()
+    };
+    // The coarsest level that is fine enough (`0x75f3a0`).
+    let mut level = file.levels.saturating_sub(1);
+    let mut pixels = scale * FINER as f32 * (1u32 << level.min(8)) as f32;
+    while level > 0 && pixels > FINE_ENOUGH {
+        level -= 1;
+        pixels /= 2.0;
+    }
+    let shown = frame(level)?;
+
     let length = light.iter().map(|v| v * v).sum::<f32>().sqrt();
     let light = light.map(|v| if length > 0.0 { v / length } else { 0.0 });
     let levels: Vec<f32> = (0..=255u8)
@@ -185,19 +224,16 @@ pub fn draw(
         })
         .collect();
 
-    let (w, h) = (
-        (size[0] * zoom).round().max(1.0) as u32,
-        (size[1] * zoom).round().max(1.0) as u32,
-    );
+    let [w, h] = size;
     let (fine_w, fine_h) = (w * FINER, h * FINER);
     let mut canvas: Vec<Option<(f32, [f32; 3])>> = vec![None; (fine_w * fine_h) as usize];
     // The original centres the model by the rect's width both ways.
-    let middle = size[0] / 2.0 * finer;
+    let middle = (w * FINER) as f32 / 2.0;
     // Wide enough to leave no gaps between neighbours.
     let dot = (pixels / 0.7).ceil().max(1.0) as i32;
     for v in &shown.voxels {
         let from_pivot = [0, 1, 2].map(|i| (i32::from(v.at[i]) - shown.pivot[i]) as f32);
-        let p = apply(&m, from_pivot).map(|c| c * pixels);
+        let p = apply(m, from_pivot).map(|c| c * pixels);
         let (x, y) = (
             (middle + p[0]).floor() as i32,
             (middle + p[1]).floor() as i32,
