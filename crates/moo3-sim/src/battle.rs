@@ -859,6 +859,8 @@ pub fn fight_battles(state: &mut crate::GameState, conflicts: &[Conflict]) -> Ve
                 ships.push(combatant);
             }
         }
+        // The planets that fight, as they stand in `ships` after `ids`.
+        let mut fighting: Vec<(usize, EmpireId, usize)> = Vec::new();
         for (side, owner, p) in (0..2).flat_map(|i| planets[i].iter().map(move |&(o, p)| (i, o, p)))
         {
             arsenals
@@ -881,6 +883,7 @@ pub fn fight_battles(state: &mut crate::GameState, conflicts: &[Conflict]) -> Ve
                 &races.research,
                 &system.planets[p].buildings,
             ));
+            fighting.push((side, owner, p));
         }
         if !ships.iter().any(CombatShip::armed) {
             continue;
@@ -995,6 +998,26 @@ pub fn fight_battles(state: &mut crate::GameState, conflicts: &[Conflict]) -> Ve
                 let n = hull.div_int(100).round().max(1) as i32;
                 for &by in &owners[1 - side] {
                     state.diplomacy.record_loss(victim, by, |l| l.troops += n);
+                }
+            }
+        }
+        // So do the bases a beaten planet loses, one by one.
+        for (ship, &(side, victim, p)) in report.ships.iter().skip(ids.len()).zip(&fighting) {
+            if ship.alive() {
+                continue;
+            }
+            let planet = state
+                .galaxy
+                .systems
+                .get_mut(c.star.0 as usize)
+                .and_then(|s| s.as_mut())
+                .and_then(|s| s.planets.get_mut(p));
+            let n = planet.map_or(0, |p| crate::planet_combat::lose_bases(&mut p.buildings));
+            if n > 0 {
+                for &by in &owners[1 - side] {
+                    state
+                        .diplomacy
+                        .record_loss(victim, by, |l| l.hulls = l.hulls.saturating_add(n as i32));
                 }
             }
         }
