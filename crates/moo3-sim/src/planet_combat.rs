@@ -229,9 +229,7 @@ pub fn combatant(
     };
     for &b in buildings {
         let v = |tag: &str| value(rules, b, tag);
-        let id = ["PlnShd01", "MisBase1", "BeamBase", "SpaceBas"]
-            .into_iter()
-            .find(|n| Tag::new(n) == b);
+        let id = BASES.into_iter().find(|n| Tag::new(n) == b);
         match id.unwrap_or("") {
             "PlnShd01" => {
                 if let Some([block, strength, recharge]) = arsenal.shield {
@@ -309,6 +307,19 @@ pub fn combatant(
         }
     }
     ship
+}
+
+/// The buildings a planet fights with, which it loses when it is beaten.
+const BASES: [&str; 4] = ["PlnShd01", "MisBase1", "BeamBase", "SpaceBas"];
+
+/// A planet beaten in space combat loses its shield, missile, beam and
+/// space bases (`0x468970`). Returns how many. The original marks them
+/// destroyed and the planet's next turn takes them away; here they go at
+/// once.
+pub fn lose_bases(buildings: &mut Vec<Tag>) -> u32 {
+    let before = buildings.len();
+    buildings.retain(|b| !BASES.iter().any(|n| Tag::new(n) == *b));
+    (before - buildings.len()) as u32
 }
 
 #[cfg(test)]
@@ -427,6 +438,16 @@ mod tests {
         // Without the part, the building adds nothing.
         let p = combatant(0, &Arsenal::default(), &r, &ids);
         assert!(p.mounts.is_empty() && p.defenses.shield.is_none());
+    }
+
+    #[test]
+    fn a_beaten_planet_loses_only_its_bases() {
+        let mut b = ["Lab", "MisBase1", "MisBase1", "SpaceBas", "ShipYard"]
+            .map(Tag::new)
+            .to_vec();
+        assert_eq!(lose_bases(&mut b), 3);
+        assert_eq!(b, ["Lab", "ShipYard"].map(Tag::new));
+        assert_eq!(lose_bases(&mut b), 0);
     }
 
     #[test]

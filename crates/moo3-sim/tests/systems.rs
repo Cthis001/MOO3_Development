@@ -5771,6 +5771,127 @@ fn real_planets_fight_with_their_buildings() {
     assert!(r.ships[1..4].iter().any(|s| !s.alive()));
 }
 
+/// With the real install, a planet beaten in battle loses its bases and
+/// nothing else, its owner holds each one against the victor, and a planet
+/// that holds out keeps them.
+#[test]
+fn real_beaten_planets_lose_their_bases() {
+    use moo3_core::{Fixed, ShipId};
+    use moo3_sim::battle::{fight_battles, find_battles};
+    use moo3_sim::diplomacy::{Relation, Stance};
+    use moo3_sim::modifiers::Tag;
+    use moo3_sim::{Controller, EmpireSetup, FleetRules, GalaxyConfig, GameState, RaceRules};
+    let Some(install) = moo3_data::Install::from_env() else {
+        eprintln!("skipped: set MOO3_INSTALL_DIR to a Master of Orion 3 install to run");
+        return;
+    };
+    let install = install.unwrap();
+    let g = install.rules().unwrap().game_rules().unwrap();
+    let designs = install.ship_designs().unwrap();
+    let config = GalaxyConfig {
+        star_count: 40,
+        systems: Some(std::sync::Arc::new(g.stars.clone())),
+        races: Some(RaceRules::new(&g, 2)),
+        fleet: Some(std::sync::Arc::new(FleetRules::new(&g, &designs))),
+        ..GalaxyConfig::default()
+    };
+    let setups: Vec<_> = (0..2)
+        .map(|i| EmpireSetup {
+            name: format!("E{i}"),
+            controller: Controller::Ai,
+            start: Default::default(),
+            race: i,
+            banner: Default::default(),
+            picks: None,
+        })
+        .collect();
+    let mut s = GameState::with_empires(5, &config, &setups);
+    let (me, them) = (s.empires[1].id, s.empires[2].id);
+    s.diplomacy.relations = vec![Relation {
+        empires: (me, them),
+        stance: Stance::War,
+        contact: 1,
+        relation: 0,
+        base: 0,
+        change: 0,
+        war_turns: 0,
+        peace_turns: 0,
+        sides: Default::default(),
+        war_declaration: None,
+        peace: None,
+        treaty: None,
+        pronouncements: Vec::new(),
+        trade: Vec::new(),
+        trade_mult: Fixed::ONE,
+    }];
+    let home = s.empires[2].home.unwrap();
+    let h = home.0 as usize;
+    let capital = s.galaxy.systems[h]
+        .as_ref()
+        .unwrap()
+        .planets
+        .iter()
+        .position(|p| p.owner == Some(them))
+        .unwrap();
+    // Nothing of the defender's but its planets, one of them with a
+    // missile base and a shield, against a made-up system ship.
+    s.fleets.ships.retain(|x| x.star != home);
+    let planet = &mut s.galaxy.systems[h].as_mut().unwrap().planets[capital];
+    let bases = ["MisBase1", "PlnShd01", "BeamBase", "SpaceBas"].map(Tag::new);
+    planet.buildings.retain(|b| !bases.contains(b));
+    let others = planet.buildings.clone();
+    planet.buildings.extend([bases[0], bases[1]]);
+    let armed = planet.buildings.clone();
+    let mut design = s.empires[1].designs[0].clone();
+    design.kind = moo3_sim::fleet::HullKind::System;
+    design.combat = Default::default();
+    design.combat.defenses.hull = Fixed::from_int(30_000);
+    s.empires[1].designs.push(design);
+    let d = s.empires[1].designs.len() - 1;
+    s.fleets.ships.push(moo3_sim::fleet::Ship {
+        id: ShipId(1_000_000),
+        owner: me,
+        design: d as u16,
+        star: home,
+        task_force: None,
+        gone: false,
+        regroup: 0,
+        settle: None,
+    });
+    let buildings = |s: &GameState| {
+        s.galaxy.systems[h].as_ref().unwrap().planets[capital]
+            .buildings
+            .clone()
+    };
+    let held = |s: &GameState| {
+        let r = s.diplomacy.relation(them, me).unwrap();
+        r.side(them).unwrap().losses.hulls
+    };
+    let found = find_battles(&s);
+    assert!(found.iter().any(|c| c.star == home));
+    // Unarmed, the ship cannot beat the planet.
+    let mut quiet = s.clone();
+    fight_battles(&mut quiet, &found);
+    assert_eq!((buildings(&quiet), held(&quiet)), (armed, 0));
+    // With guns that beat any shield it does.
+    let gun = moo3_sim::combat::Weapon {
+        max_accuracy: Fixed::ONE,
+        accuracy_start: Fixed::from_int(10_000),
+        accuracy_end: Fixed::from_int(20_000),
+        near_damage: Fixed::from_int(20_000),
+        far_damage: Fixed::from_int(20_000),
+        damage_start: Fixed::from_int(10_000),
+        damage_end: Fixed::from_int(20_000),
+        shots: 10,
+        fire_delay: Fixed::ONE,
+        shield_penetration: Fixed::ONE,
+        armor_piercing: Fixed::ONE,
+    };
+    s.empires[1].designs[d].combat.mounts = vec![gun; 10];
+    fight_battles(&mut s, &found);
+    assert_eq!((buildings(&s), held(&s)), (others, 2));
+}
+
 #[test]
 fn real_bombardment_knocks_down_buildings() {
     use moo3_sim::modifiers::Tag;

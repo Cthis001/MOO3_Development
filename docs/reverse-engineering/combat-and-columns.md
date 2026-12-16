@@ -528,8 +528,15 @@ add fighter bays, armor and beam weapons the same way.
 
 `crates/moo3-sim/src/planet_combat.rs` ports this (`Arsenal`,
 `combatant`); `battle::fight_battles` adds each side's planets at the
-star after its ships. A planet is only a combatant: nothing of the
-battle stays with it. Not ported: buildings out of action, `DmgDelta`,
+star after its ships.
+
+**Pass 192.** The results (`0x468970`, record kind 2) keep one thing of a
+planet's battle: when it was beaten, each of its `PlnShd01`, `MisBase1`,
+`BeamBase` and `SpaceBas` buildings is marked destroyed and not working
+(slots 9 and 6), and the owner counts them as `Hull Size` losses against
+every empire of the other side. Ported as `planet_combat::lose_bases`; the
+bases go at once rather than at the planet's next turn. No other building
+is touched. Not ported: buildings out of action, `DmgDelta`,
 the stat-14 value, a fighter base's launch count (one fighter a bay, as
 for ships), and the planet's flags. Missiles and fighters take their
 speed from the `ArmorVal` option slot, the same guess ships use.
