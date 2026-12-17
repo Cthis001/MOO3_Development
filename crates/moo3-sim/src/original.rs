@@ -883,6 +883,9 @@ pub fn empires(
         m.government_turns = e.government_turns;
         m.other_series = e.other_series != 0;
         m.bankrupt = e.bankrupt != 0;
+        // The punishment counter (`+0x294`): without it the New Orions
+        // of a loaded game wait five turns before they can punish.
+        m.smackdowns = i64::from(e.smackdowns);
         m.treasury = i64::from(e.treasury);
         m.heavy_foot = fixed(e.unit.field_24);
         m.troop_pool = troop_pool(&e.rosters.items);
@@ -1359,6 +1362,8 @@ fn task_force(
         last_star: last,
         blocked: f.field_f != 0,
         fresh: false,
+        // A New Orions strike force keeps the planet it was sent at.
+        strike_orbit: (kind == 5 && owner == crate::empire::NEW_ORIONS).then_some(orbit),
     }
 }
 

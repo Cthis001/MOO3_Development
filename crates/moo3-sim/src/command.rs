@@ -482,6 +482,16 @@ pub enum Command {
     /// (`tClearOrionSmackdownEvent`): its punishments are cleared (slot
     /// 110). Only the New Orions' computer player sends it.
     EndSmackdown { target: EmpireId },
+    /// The New Orions' task forces formed this turn to attack `target` are
+    /// sent at its planet at `orbit` (order 73 `+0x24`). With `call_off`
+    /// the strike fell short of its aim, and they break up at the end of
+    /// the turn (order 79 to each, `0x49c1a0`), after they have moved and
+    /// fought. Only the New Orions' computer player sends it.
+    AimSmackdown {
+        target: EmpireId,
+        orbit: u8,
+        call_off: bool,
+    },
     /// The research ministry's goal for the turn (order 19): the stat
     /// nothing of the empire's raises yet, if a request for one won its
     /// lottery, and the winning ticket's weight. Sent every turn.
@@ -575,6 +585,7 @@ impl Command {
             Self::GroundWeapons { .. } => 78,
             Self::BattleOrder { .. } => 79,
             Self::BattleMission { .. } => 80,
+            Self::AimSmackdown { .. } => 81,
         }
     }
 }
@@ -787,6 +798,15 @@ impl CommandBuffer {
                 Command::MarkSmackdown { target }
                 | Command::PunishEmpire { target }
                 | Command::EndSmackdown { target } => w.extend(target.0.to_le_bytes()),
+                Command::AimSmackdown {
+                    target,
+                    orbit,
+                    call_off,
+                } => {
+                    w.extend(target.0.to_le_bytes());
+                    w.push(*orbit);
+                    w.push(u8::from(*call_off));
+                }
                 Command::SetResearchGoal { tag, weight } => {
                     // No tag is eight zero bytes, as in the original.
                     w.extend(tag.map_or([0u8; 8], |t| t.0));
@@ -1234,6 +1254,11 @@ impl CommandBuffer {
                 },
                 67 => Command::EndSmackdown {
                     target: EmpireId(r.u32()?),
+                },
+                81 => Command::AimSmackdown {
+                    target: EmpireId(r.u32()?),
+                    orbit: r.u8()?,
+                    call_off: r.u8()? != 0,
                 },
                 69 => Command::SetAutoColonize { on: r.u8()? != 0 },
                 70 => Command::SetMigrationTarget {
@@ -1998,6 +2023,11 @@ mod tests {
         })
         .push(Command::EndSmackdown {
             target: EmpireId(6),
+        })
+        .push(Command::AimSmackdown {
+            target: EmpireId(7),
+            orbit: 3,
+            call_off: true,
         })
         .push(Command::SetResearchGoal {
             tag: Some(crate::modifiers::Tag::new("NearDamg")),

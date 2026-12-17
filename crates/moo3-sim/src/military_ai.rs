@@ -1424,9 +1424,10 @@ fn troops_on(
 
 /// The New Orions' branch of `0x637080`: their attack task forces at the
 /// star of the planet they were sent at. The original runs it after a
-/// battle at a planet, for their task forces there; the port, which has
-/// no battles at planets yet, runs it each turn for their attack task
-/// forces that are not moving and are at their target star. At a planet
+/// battle at a planet, for their task forces there. The port runs it
+/// after the turn's space battles for the stars where the New Orions
+/// fought (`only`), and from their AI each turn for their attack task
+/// forces that are not moving and are at their target star (`None`). At a planet
 /// with defence bases (the owner's base designs at the star, as for
 /// [`land_or_bombard`]) or at their own, nothing. Otherwise, when they
 /// are at war with the empire they were sent against (`0x5bdfb0` gives
@@ -1435,10 +1436,16 @@ fn troops_on(
 /// `tClearOrionSmackdownEvent` follows: when the planet is still the
 /// marked empire's, that empire's punishments are cleared (its slot 110,
 /// the new order `EndSmackdown`), and the task forces break up (order 79,
-/// after the bombardment). The port's duty keeps no orbit, so any planet
-/// of that empire at the star is the target, and with none left there the
-/// task forces just break up.
-fn smackdown_arrival(state: &GameState, me: EmpireId) -> Vec<Command> {
+/// after the bombardment). Only the planet they were sent at
+/// ([`TaskForce::strike_orbit`]) is looked at, as the original's battle is
+/// at that planet; for task forces without one (loaded from a save) any
+/// planet of that empire at the star is the target. With none left there
+/// the task forces just break up.
+pub(crate) fn smackdown_arrival(
+    state: &GameState,
+    me: EmpireId,
+    only: Option<&[StarId]>,
+) -> Vec<Command> {
     let mut out = Vec::new();
     let mut stars: BTreeMap<(StarId, Option<EmpireId>), Vec<&TaskForce>> = BTreeMap::new();
     for tf in &state.fleets.task_forces {
@@ -1450,6 +1457,7 @@ fn smackdown_arrival(state: &GameState, me: EmpireId) -> Vec<Command> {
             && tf.travel.is_none()
             && d.kind == duty::ATTACK
             && d.target == tf.star
+            && only.map_or(true, |s| s.contains(&tf.star))
         {
             stars.entry((tf.star, d.against)).or_default().push(tf);
         }
@@ -1469,8 +1477,14 @@ fn smackdown_arrival(state: &GameState, me: EmpireId) -> Vec<Command> {
                 .relation(me, a)
                 .is_some_and(|r| r.stance == Stance::War)
         });
+        // The planet they were sent at, when known: the battle there is the
+        // one that brings them to it.
+        let aimed = tfs.iter().find_map(|tf| tf.strike_orbit);
         let mut hit = false;
         for planet in &system.planets {
+            if aimed.is_some_and(|o| o != planet.orbit) {
+                continue;
+            }
             let Some(owner) = planet.owner.filter(|&o| o != me) else {
                 continue;
             };
@@ -1548,7 +1562,7 @@ pub fn land_or_bombard(state: &GameState, me: EmpireId) -> Vec<Command> {
         return out;
     };
     if me == crate::empire::NEW_ORIONS {
-        return smackdown_arrival(state, me);
+        return smackdown_arrival(state, me, None);
     }
     let ground = &races.ground;
     let gear = crate::ground::equipment(state);
@@ -2686,8 +2700,18 @@ pub fn smackdown(
             formed += 1;
         }
     }
+    // Short of its aim, the strike is still sent: its task forces already
+    // have their orders, and the order to break up (79) takes effect at
+    // the sectors' turn, after they have moved and fought.
+    if formed > 0 {
+        out.push(Command::AimSmackdown {
+            target,
+            orbit: at.1,
+            call_off: have < goal,
+        });
+    }
     if have < goal {
-        return Vec::new();
+        return out;
     }
     out.push(Command::PunishEmpire { target });
     out

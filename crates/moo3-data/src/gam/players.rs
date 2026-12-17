@@ -979,7 +979,9 @@ pub struct Empire {
     pub intelligence: Intelligence,
     pub groups: ByteIndexed<HeldGroup>,
     pub populations: [Vec<Option<Flu>>; 2],
-    pub field_2a0: u32,
+    /// `+0x294`: for the New Orions the turns since their last
+    /// punishment, for others how often they were punished.
+    pub smackdowns: u32,
     pub places: Indexed<Slot>,
     pub field_2b4: Vec<u8>,
     pub rosters: Indexed<Roster>,
@@ -1066,7 +1068,7 @@ fn empire(r: &mut Reader) -> Result<Empire> {
     let intelligence = intelligence(r)?;
     let groups = byte_indexed(r, held_group)?;
     let populations = [r.list32(flu)?, r.list32(flu)?];
-    let field_2a0 = r.u32()?;
+    let smackdowns = r.u32()?;
     let places = indexed(r, place)?;
     let field_2b4 = r.list32(|r| r.u8())?;
     let rosters = indexed(r, roster)?;
@@ -1155,7 +1157,7 @@ fn empire(r: &mut Reader) -> Result<Empire> {
         intelligence,
         groups,
         populations,
-        field_2a0,
+        smackdowns,
         places,
         field_2b4,
         rosters,

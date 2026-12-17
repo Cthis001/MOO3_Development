@@ -850,6 +850,7 @@ impl GameState {
                     for b in &report.battles {
                         self.reports.extend(crate::reports::battle(b));
                     }
+                    self.smackdown_arrivals(&mut report);
                 }
                 Phase::GroundCombat => {
                     report.ground = crate::ground::fight_ground_battles(self);
@@ -943,6 +944,28 @@ impl GameState {
                 if let Some(e) = owner {
                     p.tax_rate = e.taxes.planet;
                 }
+            }
+        }
+    }
+
+    /// The New Orions' strike forces at the stars where they fought this
+    /// turn reach their planet (`0x637080` for their side, after the
+    /// battle): they bombard it before the turn's bombardments, the
+    /// punishment ends and they break up at the turn's end.
+    fn smackdown_arrivals(&mut self, report: &mut TurnReport) {
+        let orions = crate::empire::NEW_ORIONS;
+        let stars: Vec<moo3_core::StarId> = report
+            .battles
+            .iter()
+            .filter(|b| b.empires.contains(&orions))
+            .map(|b| b.star)
+            .collect();
+        if stars.is_empty() {
+            return;
+        }
+        for c in crate::military_ai::smackdown_arrival(self, orions, Some(&stars)) {
+            if self.apply(Issuer::Empire(orions), &c).is_ok() {
+                report.applied.push((Issuer::Empire(orions), c));
             }
         }
     }
@@ -3247,6 +3270,7 @@ impl GameState {
                 | Command::MarkSmackdown { .. }
                 | Command::PunishEmpire { .. }
                 | Command::EndSmackdown { .. }
+                | Command::AimSmackdown { .. }
                 | Command::SetBorderPolicy { .. }
                 | Command::SetWarFooting { .. }
                 | Command::SetGovernment { .. }
@@ -3891,6 +3915,31 @@ impl GameState {
                     .empire_mut(*target)
                     .ok_or(Rejection::NoSuchEmpire(*target))?;
                 t.smackdowns = 0;
+                Ok(())
+            }
+            (
+                Issuer::Empire(id),
+                Command::AimSmackdown {
+                    target,
+                    orbit,
+                    call_off,
+                },
+            ) => {
+                if id != crate::empire::NEW_ORIONS {
+                    return Err(Rejection::NotAllowed);
+                }
+                // Their task forces formed this turn to attack `target`.
+                for tf in self.fleets.task_forces.iter_mut().filter(|tf| {
+                    tf.owner == id
+                        && tf.active()
+                        && tf.fresh
+                        && tf.duty.is_some_and(|d| {
+                            d.kind == crate::fleet::duty::ATTACK && d.against == Some(*target)
+                        })
+                }) {
+                    tf.strike_orbit = Some(*orbit);
+                    tf.disbanding |= *call_off;
+                }
                 Ok(())
             }
             // Orders 9 to `0xd` (office slot 1, `0x689c40`). The original
@@ -5737,5 +5786,76 @@ mod smackdown_tests {
         s.apply(Issuer::Empire(orions), &Command::EndSmackdown { target: a })
             .unwrap();
         assert_eq!(s.empire(a).unwrap().smackdowns, 0);
+    }
+
+    #[test]
+    fn a_strike_short_of_its_aim_is_sent_and_breaks_up() {
+        let setups: Vec<_> = (0..2)
+            .map(|i| EmpireSetup {
+                name: format!("E{i}"),
+                controller: Controller::Ai,
+                start: Default::default(),
+                race: 0,
+                banner: Default::default(),
+                picks: None,
+            })
+            .collect();
+        let mut s = GameState::with_empires(3, &GalaxyConfig::default(), &setups);
+        let orions = crate::empire::NEW_ORIONS;
+        let (a, b) = (s.empires[1].id, s.empires[2].id);
+        let strike = |id: u32, against: EmpireId, fresh: bool| crate::fleet::TaskForce {
+            id: moo3_core::TaskForceId(id),
+            owner: orions,
+            name: String::new(),
+            mission: 0,
+            size: 0,
+            stealth: 0,
+            star: moo3_core::StarId(0),
+            rings: Default::default(),
+            travel: None,
+            route: Vec::new(),
+            colonize: None,
+            disbanded: false,
+            disbanding: false,
+            expedition: false,
+            duty: Some(crate::fleet::Duty {
+                kind: crate::fleet::duty::ATTACK,
+                target: moo3_core::StarId(1),
+                against: Some(against),
+            }),
+            last_star: None,
+            blocked: false,
+            fresh,
+            strike_orbit: None,
+            troops: Vec::new(),
+        };
+        let first = s.fleets.task_forces.len() as u32;
+        s.fleets.task_forces.extend([
+            strike(first, a, true),
+            strike(first + 1, b, true),
+            strike(first + 2, a, false),
+        ]);
+        let aim = |call_off| Command::AimSmackdown {
+            target: a,
+            orbit: 2,
+            call_off,
+        };
+        assert_eq!(
+            s.apply(Issuer::Empire(a), &aim(true)),
+            Err(Rejection::NotAllowed)
+        );
+        s.apply(Issuer::Empire(orions), &aim(true)).unwrap();
+        let tfs = &s.fleets.task_forces[first as usize..];
+        // Only the one formed this turn against that empire.
+        assert_eq!(
+            tfs.iter()
+                .map(|t| (t.strike_orbit, t.disbanding))
+                .collect::<Vec<_>>(),
+            [(Some(2), true), (None, false), (None, false)]
+        );
+        // One that reached its aim keeps going.
+        s.fleets.task_forces[first as usize].disbanding = false;
+        s.apply(Issuer::Empire(orions), &aim(false)).unwrap();
+        assert!(!s.fleets.task_forces[first as usize].disbanding);
     }
 }

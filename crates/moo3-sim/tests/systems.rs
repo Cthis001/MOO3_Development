@@ -9078,6 +9078,7 @@ fn a_task_force_that_gets_away_turns_back() {
             last_star: None,
             blocked: false,
             fresh: true,
+            strike_orbit: None,
         });
         id.0 as usize
     };

@@ -2319,7 +2319,8 @@ expedition), and go out with `FormTaskForceFor` (attack duty against the
 marked empire, its route along known links, none when there is no way).
 The planet's own ships (slot 61) count nothing: the port keeps no ships
 at a planet. A strike that reaches its aim ends with the new order
-`PunishEmpire`; one that does not orders nothing. With no known way to
+`PunishEmpire`; one that does not is still sent and breaks up at the
+turn's end (see below). With no known way to
 the planet's star, the strike takes the shortest way over every link
 (`military_ai::any_route`): the original's way (`0x6d3f40` with flags 4)
 is not traced, and the New Orions explore little.
@@ -2335,3 +2336,39 @@ event becomes the new `EndSmackdown` order (the victim's count back to
 0) and `DisbandTaskForce` for each task force, which the port carries
 out after the bombardment. When no planet of the marked empire is left
 at that star, the task forces just break up.
+
+**The strike that fails, and loaded games (7.4):** in the long autosave
+game a Jeloeriue home fleet of 4 ships vanished between turns 46 and 47.
+It was the punishment strike: Jeloeriue had declared war on the New
+Orions, who marked it and struck its home star the same turn. The
+surviving 1-ship guard is in the retreat state in the next save (set only
+by the combat results, `0x639770`), and the home planet lost three
+quarters of its people to the bombardment. The game holds three such
+strikes, each right after an empire goes to war with the New Orions
+(turns 46, 60 and 68).
+
+- The counter is in the save: empire `+0x294` (`Player::smackdowns`).
+  For the New Orions it climbs by one every turn (41 at turn 30, 91 at
+  turn 80) and never goes back to 0, so every strike of that game fell
+  short of its aim. The port loads it; without it a loaded game's New
+  Orions waited five turns before they could strike.
+- A strike short of its aim is still sent. The original has already
+  given each task force its orders (73 and 64), and the order to break
+  up (79, `0x49c1a0`) takes effect at the sectors' turn, after the task
+  forces have moved and fought. The port's new order `AimSmackdown`
+  (target, planet, `call_off`) marks the New Orions' task forces formed
+  this turn against the target with their planet
+  (`TaskForce::strike_orbit`, order 73 `+0x24`, loaded from saves too),
+  and with `call_off` as breaking up at the turn's end.
+- The arrival runs after the turn's space battles, for the stars where
+  the New Orions fought (`GameState::smackdown_arrivals`), as well as
+  from their AI each turn. Only the planet they were sent at is
+  bombarded.
+
+Long game (654 empire turns): gross 89 to 90, treasury 42 to 41, taxes
+in and region unrest unchanged. Jeloeriue at turn 46 now has a gross of
+16146 against the original's 16692 (20245 before); Aequaanor at turn 60
+22821 against 25636 (30919 before). Region unrest at Jeloeriue's turn 46
+is further off (1941 against 533, -379 before), and Neea's at turn 68
+too (2166 against 1065): not traced. Not loaded: the mark itself
+(military `+0x27c`).
