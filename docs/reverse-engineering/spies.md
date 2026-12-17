@@ -468,6 +468,13 @@ reports `ScandalCorrect`, `ScandalLie` and `ScandalAccuser` are in
 
 ### The AI's spies (pass 138)
 
+**Wrong, by a played game (2026-12-17).** The original auto-played a
+game to turn 100: by turn 100 its computer empires had 1 to 5 spies
+each and a full training line, and several of those spies had a target
+and were in the field or in prison. So something does send them out;
+the paragraph below is what pass 138 found and has not been squared
+with that yet.
+
 Computer empires never send spies out. The orders to insert, extract
 and retire (`0x1d`, `0x1c`, `0x1e`) are made only by office slot 32
 (`0x68a100`, the screen's insert) and slot 36 (`0x68d5d0`, which sends

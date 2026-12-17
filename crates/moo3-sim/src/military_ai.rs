@@ -2818,8 +2818,9 @@ mod tests {
             assert_eq!(c.note_stance, None);
             assert!(matches!(c.policy, None | Some(0)), "{c:?}");
         }
-        // Total war under enforced peace can only come down.
-        let d = diplomacy(Stance::EnforcedPeace, 0, 2, 0);
+        // Total war under enforced peace can only come down (with a
+        // casus belli high enough to lower it at all: band 9).
+        let d = diplomacy(Stance::EnforcedPeace, 0, 2, 50);
         let c = border_policy(&rules(), &BARS, &d, EmpireId(1), EmpireId(2), &mut rng);
         assert_eq!(c.policy, Some(1));
     }

@@ -126,6 +126,19 @@ position (column, then row), each cell through `atoi`:
 | `WarLossValues` | `+0x9a0` on (fixed point) | 7 by 2 |
 | `LapseParams` | `+0x998`, `+0x99c` | `PreLapse` 4, `PostLapse` 5 |
 
+**The bands (pass 7.4, 2026-12-17).** `0x5c07d0` (relation) and
+`0x5c07a0` (casus belli) count up from band 0 while the *next* bar is
+below the value: they read the bars from `+0x8cc` and `+0x910`, one past
+where `0x5bf110` loads `RelationBar` and `CasusBelli`. So band `i` runs
+up to bar `i + 1`, the first bar is never read, and a value of 0 is band
+8 (between -44 and 45 in the shipped `CasusBelli`). The port had counted
+from the bar itself, one band higher everywhere (border policies, the
+messages' checks, the trade asks, the choice of enemy);
+`foreign_ai::band` now reads as the original does. In the original's
+saves a computer empire with a defensive front and a neutral stance
+moved it 14 times in 54 empire turns (26%); band 8 gives 28% and the old
+band 9 gave 20%.
+
 Several `GovBaseRel` cells in the Despot column start with an en dash
 (byte `0x96`) instead of a minus sign; `atoi` reads them as 0, and so does
 the port.
