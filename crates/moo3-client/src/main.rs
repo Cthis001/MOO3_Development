@@ -723,6 +723,9 @@ struct Hud {
     info_structures: bool,
     /// Whether the planet screen shows its larger ECONOMICS panel.
     info_economics: bool,
+    /// Whether the shipyards show their FLEETS tab, and what it picked.
+    ship_fleets: bool,
+    fleet_picks: main_screen::FleetPicks,
     /// The panel's pick, by place in `main_screen::structure_offers`.
     info_area: usize,
     /// The foreign office shows its DIPLOMACY tab: this list, about this
@@ -1094,6 +1097,8 @@ impl Hud {
             info_at: None,
             info_structures: false,
             info_economics: false,
+            ship_fleets: false,
+            fleet_picks: main_screen::FleetPicks::default(),
             info_area: 0,
             fo_diplomacy: false,
             fo_view: main_screen::DiplomacyView::Empires,
@@ -1878,7 +1883,10 @@ impl Hud {
                 content.tables = vec![table];
             }
         }
-        if screen.name == main_screen::SHIPYARDS {
+        if screen.name == main_screen::SHIPYARDS && self.ship_fleets {
+            content = main_screen::ScreenContent::default();
+            content.view.hide.push(main_screen::DESIGN_TAB_PANEL.into());
+        } else if screen.name == main_screen::SHIPYARDS {
             if let Some((view, parts)) =
                 main_screen::new_design_view(state, player, &self.names, &self.new_design)
             {
@@ -2121,6 +2129,119 @@ impl Hud {
             self.structure_pick(state, player)?,
         )?;
         Some((layout, at, content))
+    }
+
+    /// The shipyards' FLEETS tab, where it goes, and what it shows, while
+    /// it is chosen; and its task force buttons, where they go, when a
+    /// task force is picked.
+    #[allow(clippy::type_complexity)]
+    fn fleets_panels(
+        &self,
+        screen: &moo3_data::layout::Layout,
+        origin: [f32; 2],
+        state: &GameState,
+        player: Option<EmpireId>,
+    ) -> Option<(
+        (
+            &moo3_data::layout::Layout,
+            [f32; 2],
+            main_screen::ScreenContent,
+        ),
+        Option<(
+            &moo3_data::layout::Layout,
+            [f32; 2],
+            main_screen::ScreenContent,
+        )>,
+    )> {
+        if screen.name != main_screen::SHIPYARDS || !self.ship_fleets {
+            return None;
+        }
+        let layout = self
+            .all
+            .get(&main_screen::FLEETS_TAB.to_ascii_lowercase())?;
+        let at = moo3_client::screen::areas(screen, origin, &View::default())
+            .into_iter()
+            .find(|a| a.name == main_screen::FLEETS_TAB_AT)?
+            .at;
+        let content = main_screen::fleets_content(state, player, self.fleet_picks);
+        let buttons = match self.fleet_picks.line {
+            Some(main_screen::FleetLine::TaskForce(_)) => {
+                let panel = self
+                    .all
+                    .get(&main_screen::FLEET_BUTTONS.to_ascii_lowercase());
+                let spot = moo3_client::screen::areas(layout, at, &content.view)
+                    .into_iter()
+                    .find(|a| a.name == main_screen::FLEET_BUTTONS_AT)
+                    .map(|a| a.at);
+                panel.zip(spot).map(|(p, s)| {
+                    let mut c = main_screen::ScreenContent::default();
+                    // The port has no order to scrap a task force.
+                    c.view.hide.push("EUINRect@67,30".into());
+                    (p, s, c)
+                })
+            }
+            _ => None,
+        };
+        Some(((layout, at, content), buttons))
+    }
+
+    /// A click on the FLEETS tab: a line of the task force list picks it,
+    /// a Show box ticks, Disband Task Force disbands the picked one (order
+    /// 79), CLOSE closes the screen. Returns the new picks, the order, and
+    /// whether the screen closes, or nothing when the click is not on it.
+    #[allow(clippy::type_complexity)]
+    fn fleets_click(
+        &self,
+        screen: &moo3_data::layout::Layout,
+        origin: [f32; 2],
+        q: [f32; 2],
+        state: &GameState,
+        player: Option<EmpireId>,
+    ) -> Option<(main_screen::FleetPicks, Option<Command>, bool)> {
+        let ((layout, at, content), buttons) = self.fleets_panels(screen, origin, state, player)?;
+        let mut picks = self.fleet_picks;
+        if let Some((panel, spot, c)) = buttons {
+            let parts = moo3_client::screen::areas(panel, spot, &c.view);
+            let disband = parts
+                .iter()
+                .any(|a| a.contains(q) && a.label == main_screen::DISBAND_TASK_FORCE);
+            if disband {
+                let order = match picks.line {
+                    Some(main_screen::FleetLine::TaskForce(t)) => {
+                        Some(Command::DisbandTaskForce { task_force: t })
+                    }
+                    _ => None,
+                };
+                picks.line = None;
+                return Some((picks, order, false));
+            }
+        }
+        let parts = moo3_client::screen::areas(layout, at, &content.view);
+        if !parts.first().is_some_and(|a| a.contains(q)) {
+            return None;
+        }
+        if let Some(k) = main_screen::FLEET_SHOW
+            .iter()
+            .position(|w| parts.iter().any(|a| a.contains(q) && a.label == *w))
+        {
+            picks.show ^= 1 << k;
+            return Some((picks, None, false));
+        }
+        if parts.iter().any(|a| a.name == "_confirm" && a.contains(q)) {
+            return Some((picks, None, true));
+        }
+        let list = parts.iter().find(|a| a.name == main_screen::FLEET_LIST);
+        let t = content.tables.first();
+        if let (Some(list), Some(t), Some(me)) = (list, t, main_screen::shown_empire(state, player))
+        {
+            if list.contains(q) {
+                let lines = main_screen::fleet_lines(state, me, picks);
+                if let Some(line) = t.row_at(list.at[1], q[1]).and_then(|r| lines.get(r)) {
+                    picks.line = Some(*line);
+                }
+            }
+        }
+        Some((picks, None, false))
     }
 
     /// The planet screen's larger ECONOMICS panel, where it goes (it
@@ -2603,6 +2724,29 @@ impl Hud {
             }
             // The technology screen's tabs, and its MATRIX panel.
             let opens = moo3_client::screen::hit(&tables, q).and_then(|a| a.opens.clone());
+            // The shipyards' tabs, and the FLEETS tab over the design panel.
+            if screen.name == main_screen::SHIPYARDS {
+                match opens.as_deref() {
+                    Some(main_screen::FLEETS_TAB) => {
+                        self.ship_fleets = true;
+                        return (true, None);
+                    }
+                    Some(o) if o.eq_ignore_ascii_case("ShipDesign_Ship") => {
+                        self.ship_fleets = false;
+                        return (true, None);
+                    }
+                    _ => {}
+                }
+                if let Some((picks, order, close)) =
+                    self.fleets_click(screen, origin, q, state, player)
+                {
+                    self.fleet_picks = picks;
+                    if close {
+                        self.open = None;
+                    }
+                    return (true, order);
+                }
+            }
             if screen.name == main_screen::TECH_SCREEN {
                 match opens.as_deref() {
                     Some(main_screen::TECH_MATRIX) => {
@@ -3637,6 +3781,14 @@ impl Hud {
             self.economics_panel(screen, origin, state, player, queued)
         {
             out.extend(content_pictures(panel, at, &content, painter));
+        }
+        if let Some(((panel, at, content), buttons)) =
+            self.fleets_panels(screen, origin, state, player)
+        {
+            out.extend(content_pictures(panel, at, &content, painter));
+            if let Some((panel, at, content)) = buttons {
+                out.extend(content_pictures(panel, at, &content, painter));
+            }
         }
         if let Some((panel, at, content)) =
             self.diplomacy_panel(screen, origin, state, player, queued)
