@@ -218,6 +218,55 @@ impl Supply {
     }
 }
 
+/// What a queued factory counts for in the scoring (`0x648a90`): the
+/// minerals and bio goods it will use and what it will make, from the
+/// table's base efficiency and capacity for industry and the conversion
+/// rates at the planet's `ManuConv` and `ManuConB` levels.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct FactoryUse {
+    pub minerals: Fixed,
+    pub bio: Fixed,
+    pub industry: Fixed,
+}
+
+/// [`FactoryUse`] for one factory (`0x648a90`). Minerals are `e x c x
+/// rate / 10`; bio goods `e x b x rate / 10` with `b` the `ManuCapB`
+/// capacity, when that is above 0; it makes `e x c` when it uses
+/// minerals, and `e x b` more when it uses bio goods.
+///
+/// `base` is industry's `BaseCapacity` column (capacity, efficiency) and
+/// `conversion` the `FactoryConversionRate` table.
+pub fn queued_factory(
+    base: [i64; 2],
+    conversion: &[[Fixed; 2]],
+    mods: &crate::modifiers::Modifiers,
+) -> FactoryUse {
+    let e = Fixed::from_int(base[1]);
+    let c = Fixed::from_int(base[0]);
+    let rate = |tag: &str, col: usize| {
+        let level = mods.add(Tag::new(tag)).trunc();
+        usize::try_from(level)
+            .ok()
+            .and_then(|l| conversion.get(l))
+            .map_or(Fixed::ZERO, |r| r[col])
+    };
+    let mut out = FactoryUse {
+        minerals: (e * c * rate("ManuConv", 0)).div_int(10),
+        ..FactoryUse::default()
+    };
+    let b = mods.apply(Tag::new("ManuCapB"), Fixed::ZERO);
+    if b > Fixed::ZERO {
+        out.bio = (e * b * rate("ManuConB", 1)).div_int(10);
+    }
+    if out.minerals > Fixed::ZERO {
+        out.industry += e * c;
+    }
+    if out.bio > Fixed::ZERO {
+        out.industry += e * b;
+    }
+    out
+}
+
 /// What the scoring reads about a planet.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct PlanetFacts {
@@ -1094,6 +1143,29 @@ mod tests {
             op,
             value: v,
         }
+    }
+
+    #[test]
+    fn a_queued_factory_counts_what_it_will_use() {
+        let conversion = [
+            [Fixed::from_int(2), Fixed::ONE],
+            [Fixed::from_int(4), Fixed::from_int(3)],
+        ];
+        let none = crate::modifiers::Modifiers::default();
+        // 5 x 8 x 2 / 10 minerals, and it makes 5 x 8.
+        let plain = queued_factory([8, 5], &conversion, &none);
+        assert_eq!(plain.minerals, Fixed::from_int(8));
+        assert_eq!(plain.bio, Fixed::ZERO);
+        assert_eq!(plain.industry, Fixed::from_int(40));
+        // A conversion level up, and capacity for bio goods.
+        let mods = crate::modifiers::Modifiers(vec![
+            entry("ManuConv", Combine::Add, Fixed::ONE),
+            entry("ManuCapB", Combine::Add, Fixed::from_int(2)),
+        ]);
+        let both = queued_factory([8, 5], &conversion, &mods);
+        assert_eq!(both.minerals, Fixed::from_int(16));
+        assert_eq!(both.bio, Fixed::ONE);
+        assert_eq!(both.industry, Fixed::from_int(50));
     }
 
     #[test]

@@ -1375,7 +1375,19 @@ fn governor_pick(
         match k {
             AreaKind::Farm => f.queued_food += best_food,
             AreaKind::Mine => f.queued_minerals += best_minerals,
-            AreaKind::Industry => f.queued_industry += sites.factory,
+            AreaKind::Industry => {
+                // A queued factory also counts what it will use against
+                // the planet's supplies.
+                let column = AreaKind::Industry.column().unwrap_or(2);
+                let use_ = governor::queued_factory(
+                    rules.dea.base_capacity[column],
+                    &rules.dea.factory_conversion,
+                    mods,
+                );
+                f.queued_minerals -= use_.minerals;
+                f.queued_food -= use_.bio;
+                f.queued_industry += sites.factory;
+            }
             _ => {}
         }
     }
