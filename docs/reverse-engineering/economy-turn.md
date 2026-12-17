@@ -871,6 +871,20 @@ change brought the average gap from 6.3% to 3.0% for industry and from
 and research output, before the sharing: the port's infrastructure is
 1 to 3% above the saves' on most planets, and its unrest is lower.
 
+**The order (7.4, 2026-12-17).** "In order" is the order the empire
+gained them: the territory walks its systems as the sector keeps them
+(the sector's systems list, saved as `(index, star, system)`) and
+each system walks its planets as the system keeps them (`tSystemImp`,
+saved as `(orbit, political unit)`), the homeworld first and each later
+planet appended. In the long game 6 of 35 systems at turn 31 are not in
+orbit order, and there the port, walking the map, fed a colony's
+factories before the capital's: Zpalapaakt's capital made 10.8 industry
+against the original's 14.6. The port keeps the order in
+`Empire::holdings` (loaded from the saves, then brought up to date before
+each economy step by `sharing::hold`: planets lost leave, planets gained
+join at the end, those gained in one turn in map order). Long game: gross
+70 -> 92 of 654, taxes in 97 -> 107, treasury 37 -> 42.
+
 **Ported** in `crates/moo3-sim/src/sharing.rs`, between
 `economy::planet_ledger` and `economy::planet_industry`, for every empire. Not ported: blockades (the port has none)
 and the territory's second list (`+0x58`). Growth's food share now reads

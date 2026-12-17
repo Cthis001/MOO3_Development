@@ -139,53 +139,103 @@ fn in_system(amount: Fixed) -> Fixed {
     amount.div_int(10) * Fixed::from_int(10)
 }
 
-/// One pass for `empire`: every system in star order, then the empire.
-fn pass(systems: &mut [Option<StarSystem>], empire: EmpireId, feeding: bool) {
-    let mut far: Vec<(usize, usize)> = Vec::new();
-    for (s, system) in systems.iter_mut().enumerate() {
+/// The systems an empire holds and its planets in each, in the order it
+/// gained them: `(star, orbits)`.
+pub type Holdings = [(u32, Vec<u8>)];
+
+/// Brings `holdings` up to date with who owns what: planets `empire` no
+/// longer owns leave, keeping the others' order, and planets it now owns
+/// join at the end of their system's list, a new system at the end of the
+/// empire's. The original adds a planet to its system (`tSystemImp`) when
+/// the empire gains it; planets gained in one turn join here in map order.
+pub fn hold(holdings: &mut Vec<(u32, Vec<u8>)>, empire: EmpireId, systems: &[Option<StarSystem>]) {
+    let owned = |star: u32, orbit: u8| {
+        systems
+            .get(star as usize)
+            .and_then(Option::as_ref)
+            .is_some_and(|s| {
+                s.planets
+                    .iter()
+                    .any(|p| p.orbit == orbit && p.owner == Some(empire))
+            })
+    };
+    for (star, orbits) in holdings.iter_mut() {
+        orbits.retain(|&o| owned(*star, o));
+    }
+    holdings.retain(|(_, orbits)| !orbits.is_empty());
+    for (s, system) in systems.iter().enumerate() {
         let Some(system) = system else {
             continue;
         };
-        let mut ledgers: Vec<(usize, &mut Ledger)> = system
-            .planets
-            .iter_mut()
-            .enumerate()
-            .filter(|(_, p)| p.owner == Some(empire))
-            .map(|(i, p)| (i, &mut p.economy))
+        let star = s as u32;
+        for p in system.planets.iter().filter(|p| p.owner == Some(empire)) {
+            match holdings.iter_mut().find(|(t, _)| *t == star) {
+                Some((_, orbits)) => {
+                    if !orbits.contains(&p.orbit) {
+                        orbits.push(p.orbit);
+                    }
+                }
+                None => holdings.push((star, vec![p.orbit])),
+            }
+        }
+    }
+}
+
+/// One pass for `empire`: every system in the order it gained them, its
+/// planets in the same order, then the empire.
+fn pass(systems: &mut [Option<StarSystem>], empire: EmpireId, holdings: &Holdings, feeding: bool) {
+    let mut far: Vec<(usize, usize)> = Vec::new();
+    for (star, orbits) in holdings {
+        let s = *star as usize;
+        let Some(system) = systems.get_mut(s).and_then(Option::as_mut) else {
+            continue;
+        };
+        let at: Vec<usize> = orbits
+            .iter()
+            .filter_map(|&o| {
+                system
+                    .planets
+                    .iter()
+                    .position(|p| p.orbit == o && p.owner == Some(empire))
+            })
             .collect();
-        if ledgers.is_empty() {
+        if at.is_empty() {
             continue;
         }
+        let mut ledgers: Vec<Ledger> = at.iter().map(|&i| system.planets[i].economy).collect();
         if !feeding {
-            for (_, l) in ledgers.iter_mut() {
+            for l in ledgers.iter_mut() {
                 rebalance(l);
             }
         }
-        let food: Fixed = ledgers
-            .iter()
-            .fold(Fixed::ZERO, |a, (_, l)| a + l.bio_balance);
+        let food: Fixed = ledgers.iter().fold(Fixed::ZERO, |a, l| a + l.bio_balance);
         let minerals: Fixed = ledgers
             .iter()
-            .fold(Fixed::ZERO, |a, (_, l)| a + l.mineral_balance);
-        let mut refs: Vec<&mut Ledger> = ledgers.iter_mut().map(|(_, l)| &mut **l).collect();
-        settle(
-            &mut refs,
-            Good::Food,
-            feeding,
-            |b| b < Fixed::ZERO,
-            in_system,
-        );
-        settle(
-            &mut refs,
-            Good::Minerals,
-            feeding,
-            |b| b.trunc() < 0,
-            in_system,
-        );
+            .fold(Fixed::ZERO, |a, l| a + l.mineral_balance);
+        {
+            let mut refs: Vec<&mut Ledger> = ledgers.iter_mut().collect();
+            settle(
+                &mut refs,
+                Good::Food,
+                feeding,
+                |b| b < Fixed::ZERO,
+                in_system,
+            );
+            settle(
+                &mut refs,
+                Good::Minerals,
+                feeding,
+                |b| b.trunc() < 0,
+                in_system,
+            );
+        }
+        for (&i, l) in at.iter().zip(&ledgers) {
+            system.planets[i].economy = *l;
+        }
         if food != Fixed::ZERO || minerals != Fixed::ZERO {
-            for (i, l) in &ledgers {
+            for (&i, l) in at.iter().zip(&ledgers) {
                 if l.bio_balance != Fixed::ZERO || l.mineral_balance != Fixed::ZERO {
-                    far.push((s, *i));
+                    far.push((s, i));
                 }
             }
         }
@@ -193,49 +243,44 @@ fn pass(systems: &mut [Option<StarSystem>], empire: EmpireId, feeding: bool) {
     if far.len() < 2 {
         return;
     }
-    // Planets anywhere in the empire. Each listed planet is borrowed once.
-    let mut refs: Vec<&mut Ledger> = Vec::with_capacity(far.len());
-    let mut rest: &mut [Option<StarSystem>] = systems;
-    let mut base = 0;
-    let mut k = 0;
-    while k < far.len() {
-        let s = far[k].0;
-        let (_, tail) = std::mem::take(&mut rest).split_at_mut(s - base);
-        let (one, after) = tail.split_at_mut(1);
-        base = s + 1;
-        rest = after;
-        let Some(system) = one[0].as_mut() else {
-            k += 1;
-            continue;
-        };
-        let wanted: Vec<usize> = far[k..]
-            .iter()
-            .take_while(|&&(t, _)| t == s)
-            .map(|&(_, i)| i)
-            .collect();
-        k += wanted.len();
-        for (i, p) in system.planets.iter_mut().enumerate() {
-            if wanted.contains(&i) {
-                refs.push(&mut p.economy);
-            }
+    // Planets anywhere in the empire, in the same order.
+    let ledger = |systems: &[Option<StarSystem>], &(s, i): &(usize, usize)| {
+        systems
+            .get(s)
+            .and_then(Option::as_ref)
+            .and_then(|sys| sys.planets.get(i))
+            .map_or_else(Ledger::default, |p| p.economy)
+    };
+    let mut ledgers: Vec<Ledger> = far.iter().map(|at| ledger(systems, at)).collect();
+    {
+        let mut refs: Vec<&mut Ledger> = ledgers.iter_mut().collect();
+        settle(&mut refs, Good::Food, feeding, |b| b < Fixed::ZERO, |a| a);
+        settle(
+            &mut refs,
+            Good::Minerals,
+            feeding,
+            |b| b < Fixed::ZERO,
+            |a| a,
+        );
+    }
+    for (&(s, i), l) in far.iter().zip(ledgers) {
+        if let Some(p) = systems
+            .get_mut(s)
+            .and_then(Option::as_mut)
+            .and_then(|sys| sys.planets.get_mut(i))
+        {
+            p.economy = l;
         }
     }
-    settle(&mut refs, Good::Food, feeding, |b| b < Fixed::ZERO, |a| a);
-    settle(
-        &mut refs,
-        Good::Minerals,
-        feeding,
-        |b| b < Fixed::ZERO,
-        |a| a,
-    );
 }
 
 /// Both passes for every empire in `owners`, in order: first to feed
-/// people, then for industry.
-pub fn share(systems: &mut [Option<StarSystem>], owners: &[EmpireId]) {
-    for &e in owners {
-        pass(systems, e, true);
-        pass(systems, e, false);
+/// people, then for industry. Each empire comes with its holdings
+/// ([`hold`]).
+pub fn share(systems: &mut [Option<StarSystem>], owners: &[(EmpireId, &Holdings)]) {
+    for &(e, holdings) in owners {
+        pass(systems, e, holdings, true);
+        pass(systems, e, holdings, false);
     }
 }
 
@@ -280,6 +325,63 @@ mod tests {
         assert_eq!(a.bio_balance, f(0));
         assert_eq!(a.bio_shortage, f(-5));
         assert_eq!((b.bio_balance, b.bio_used), (f(4), f(5)));
+    }
+
+    #[test]
+    fn holdings_keep_the_order_planets_were_gained() {
+        use crate::system::{Planet, StarInfo};
+        let e = EmpireId(1);
+        let planets: Vec<Planet> = (1..=4)
+            .map(|orbit| Planet {
+                orbit,
+                owner: (orbit != 3).then_some(e),
+                ..crate::planet_buildings::tests::planet(Vec::new())
+            })
+            .collect();
+        let star = StarInfo {
+            luminosity_class: "V".into(),
+            spectral: "G2".into(),
+            temperature: 5800,
+            luminosity: Fixed::ONE,
+            mass: Fixed::ONE,
+            radius: Fixed::ONE,
+            first_orbit: 1,
+            age: 1000,
+        };
+        let mut systems = vec![None, Some(StarSystem { star, planets })];
+        // The homeworld at orbit 4 came first, then orbit 1.
+        let mut holdings = vec![(1, vec![4, 1])];
+        hold(&mut holdings, e, &systems);
+        assert_eq!(holdings, vec![(1, vec![4, 1, 2])]);
+        // Orbit 1 is lost and orbit 3 gained.
+        if let Some(s) = systems[1].as_mut() {
+            s.planets[0].owner = None;
+            s.planets[2].owner = Some(e);
+        }
+        hold(&mut holdings, e, &systems);
+        assert_eq!(holdings, vec![(1, vec![4, 2, 3])]);
+        // Minerals go to the homeworld's factories first.
+        for (i, p) in systems[1]
+            .iter_mut()
+            .flat_map(|s| s.planets.iter_mut())
+            .enumerate()
+        {
+            p.economy = Ledger {
+                mineral_stock: f(5),
+                mineral_balance: if i == 1 { f(4) } else { f(-3) },
+                ..Ledger::default()
+            };
+        }
+        pass(&mut systems, e, &holdings, true);
+        let balance = |i: usize| {
+            systems[1]
+                .as_ref()
+                .map_or(Fixed::ZERO, |s| s.planets[i].economy.mineral_balance)
+        };
+        // The homeworld (orbit 4) is served before orbit 3, though orbit
+        // 3 comes first on the map.
+        assert!(balance(3).trunc() >= 0, "{}", balance(3));
+        assert!(balance(2) < f(-1), "{}", balance(2));
     }
 
     #[test]

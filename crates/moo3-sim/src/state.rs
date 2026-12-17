@@ -1157,6 +1157,9 @@ impl GameState {
                     .map_or_else(crate::spending::debt_rate, |r| r.1);
                 crate::spending::pay_interest(&mut planet.budget, rate);
             }
+            for e in self.empires.iter_mut() {
+                crate::sharing::hold(&mut e.holdings, e.id, &self.galaxy.systems);
+            }
             let economies: Vec<_> = self
                 .empires
                 .iter()
@@ -1169,6 +1172,7 @@ impl GameState {
                     oppression: e.oppression,
                     slave_oppression: e.slave_oppression,
                     effects: fx,
+                    holdings: &e.holdings,
                 })
                 .collect();
             let rates = self.fleet_rules.as_ref().map(|r| r.maintenance);

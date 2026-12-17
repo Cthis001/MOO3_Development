@@ -1156,6 +1156,8 @@ pub(crate) struct EmpireEconomy<'a> {
     pub slave_oppression: i64,
     /// What its known technologies give it.
     pub effects: &'a [Entry],
+    /// Its systems and planets in the order it gained them.
+    pub holdings: &'a crate::sharing::Holdings,
 }
 
 /// The modifiers a planet's economy starts from: the race's and the
@@ -2073,9 +2075,7 @@ pub(crate) fn produce(
     }
     // Each empire's planets share food and minerals (empire slot 77,
     // after every planet's turn).
-    let owners: Vec<moo3_core::EmpireId> = (0..empires.len())
-        .map(|i| moo3_core::EmpireId(i as u32))
-        .collect();
+    let owners: Vec<_> = empires.iter().map(|e| (e.id, e.holdings)).collect();
     crate::sharing::share(systems, &owners);
     let mut by_system = std::collections::BTreeMap::new();
     // Then industry works with what each planet has now, and the planet's

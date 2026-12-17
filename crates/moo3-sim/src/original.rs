@@ -867,6 +867,18 @@ pub fn empires(
             m.colour = p.colour as u8;
         }
         m.capital = home.map(|_| orbit);
+        // Its systems and their planets, in the order it gained them.
+        m.holdings = e
+            .sectors
+            .iter()
+            .flat_map(|(_, s)| &s.systems)
+            .map(|(_, star, sys)| {
+                (
+                    u32::from(*star),
+                    sys.planets.iter().map(|(o, _)| *o).collect(),
+                )
+            })
+            .collect();
         m.government = u8::try_from(e.government).unwrap_or(0);
         m.government_turns = e.government_turns;
         m.other_series = e.other_series != 0;
