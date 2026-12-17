@@ -15,7 +15,8 @@
 //!   the port keeps none), shields (slot 57: its `PlanShld`) over 10 and
 //!   missile, direct fire and fighter bases (slot 58), and the warships
 //!   (missions under 7) of the empire's task forces at the star
-//!   (`0x49e2b0`).
+//!   (`0x49e2b0`; the star's list, `0xe4`, holds no task force between
+//!   stars).
 //!
 //! The difference is held between -99 and 99; above 0 it becomes
 //! `MdUnrest +` on the system's list. The original only does that while
@@ -89,8 +90,15 @@ fn ships(state: &GameState, owner: EmpireId, star: usize) -> Fixed {
         .filter(|s| s.owner == owner && !s.gone && s.star.0 as usize == star)
         .filter_map(|s| {
             let d = e.designs.get(usize::from(s.design))?;
-            let counts = d.kind == HullKind::System
-                || (s.task_force.is_some() && d.mission < WARSHIP_MISSIONS);
+            // A task force between stars is at none (`0x49cbf0`).
+            let here = s.task_force.is_some_and(|t| {
+                state
+                    .fleets
+                    .task_forces
+                    .get(t.0 as usize)
+                    .is_some_and(|f| f.travel.is_none())
+            });
+            let counts = d.kind == HullKind::System || (here && d.mission < WARSHIP_MISSIONS);
             counts.then_some(d.hull_size)
         })
         .sum();

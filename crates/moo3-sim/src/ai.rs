@@ -730,7 +730,12 @@ fn scout(state: &GameState, empire: EmpireId, rng: &mut GameRng, out: &mut Vec<C
         .fleets
         .task_forces
         .iter()
-        .filter(|t| t.owner == empire && t.active() && t.mission == 4 && t.colonize.is_none())
+        .filter(|t| {
+            let explorer = t.mission == 4
+                || t.duty
+                    .is_some_and(|d| d.kind == crate::fleet::duty::EXPLORE);
+            t.owner == empire && t.active() && explorer && t.colonize.is_none()
+        })
         .collect();
     let busy = scouts
         .iter()

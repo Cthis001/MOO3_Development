@@ -596,8 +596,15 @@ pub struct Duty {
     pub against: Option<EmpireId>,
 }
 
-/// Order 73 kinds the military AI sets.
+/// Order 73 kinds the AI sets (task force `+0x20`). A new task force has
+/// none (-1, `None` here); finishing an order (`0x49bfa0`) leaves none.
 pub mod duty {
+    /// Explore a star: the sector admiral's scouts (`0x65a0b0`). The
+    /// military leaves these alone.
+    pub const EXPLORE: u8 = 0;
+    /// The military counts it free, as one with no order (`0x62e3b0`).
+    /// What sets it is not traced; no sample holds one.
+    pub const FREE: u8 = 4;
     /// Defend a system an enemy threatens (`0x62fde0`).
     pub const DEFEND: u8 = 3;
     /// Attack another empire's system (`0x630b10`, `0x630560`).

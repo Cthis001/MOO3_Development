@@ -250,7 +250,9 @@ values for a report to the local player.
   (slot 57) over 10 and its ` MisBase`, `FireBase` and `FightBas`
   counts (slot 58 with every bit). Slot 18 then adds, for each task
   force at the star whose owner is the system's, the hull sizes of its
-  ships of missions under 7 (`0x49e2b0`, `0x499a10`).
+  ships of missions under 7 (`0x49e2b0`, `0x499a10`). The star's list
+  (`0xe4`) holds no task force between stars, so one passing through
+  does not count.
 * `piracy - security`, held to -99..99, is kept at `+0xb8`; above 0 and
   from turn 2 it is cause 2 on the system's list, so every region there
   gets `3 x` it.
