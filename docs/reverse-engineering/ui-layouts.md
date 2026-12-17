@@ -123,7 +123,15 @@ pixel of the original's. A picture drawn at its own size is put on whole
 window pixels, as the linear sampler blurred one at a fraction (small
 dark text came out grey and thin), and dark words' coverage is raised
 (`1 - (1 - c)^2.2`) since the window blends in linear light and the
-original in its screen's own values.
+original in its screen's own values. The bold condensed TrueType font's
+lines are set 15 apart at 14 point (GAME OPTIONS' two-line sitrep
+label), closer than its drawn height, and the client steps them so.
+
+A text whose flags name no side (none of 4, 1, 2) is set on the left
+(`0x72d240`'s last case). Only the edit boxes (`SRTXTEDT`) have none:
+the empire name and the like start at the left, as the original's
+Choose Race shows ("TRILARIAN", in the race's capitals, which is the
+original's default empire name).
 
 ### Buttons
 
@@ -848,7 +856,8 @@ by the flag at `[0x9d8d94]+0x58` `+0x12d0`) is built by `0x4276d0`:
   display string key such as `Diplomac`). In each table, a race's row
   marks its own trait with `R`; the column's `kUnicode` row names the
   level (`Superior`). Each makes a line `CHRSTATF`, "%raceMod%:
-  %modLevel%", in the tables' order. Columns marked `0` (the race's other
+  %modLevel%/p/p", in the tables' order, so a blank line falls between
+  traits (28 pixels apart in the original's own screen). Columns marked `0` (the race's other
   default picks) are not listed. `moo3_data::rules::race::traits` reads
   them.
 * The race picked (`0x424c60`): its portrait in `RacePicR` (the table at

@@ -96,10 +96,16 @@ impl TextStyle {
         };
         let inset = signed(10);
         let drop = signed(11);
-        let align = match flags & 7 {
-            4 => Align::Left,
-            1 => Align::Right,
-            _ => Align::Centre,
+        // Tested in the order 4, 1, 2 by `0x72d240`; with none (the edit
+        // boxes, `SRTXTEDT`, such as the empire name), the left.
+        let align = if flags & 4 != 0 {
+            Align::Left
+        } else if flags & 1 != 0 {
+            Align::Right
+        } else if flags & 2 != 0 {
+            Align::Centre
+        } else {
+            Align::Left
         };
         // Tested in this order by `0x72d240`; with none, the top.
         let valign = if flags & 0x80 != 0 {
@@ -141,6 +147,11 @@ pub trait Painter {
     /// value boxes put "Off" 3 pixels lower than the port did.
     fn sink(&mut self, _style: &TextStyle) -> (f32, f32) {
         (0.0, 0.0)
+    }
+    /// How far apart the original sets a text's lines, in layout pixels,
+    /// where that is not the drawn line's own height.
+    fn line_step(&mut self, _style: &TextStyle) -> Option<f32> {
+        None
     }
     /// How many window pixels one layout pixel takes: text is drawn that
     /// much larger so it stays sharp once the screen is scaled.
@@ -420,7 +431,11 @@ fn place_text(
     }
     // A line wider than its rect is drawn whole, past the rect's edge, as
     // the original's are (START NEW GAME's "Random Event Generator:").
-    let total: f32 = lines.iter().map(|i| i.height as f32 / k).sum();
+    let step = paint.line_step(style);
+    let total: f32 = lines
+        .iter()
+        .map(|i| step.unwrap_or(i.height as f32 / k))
+        .sum();
     let (down, taller) = paint.sink(style);
     let laid = total + taller * lines.len() as f32;
     let mut y = match style.valign {
@@ -442,7 +457,7 @@ fn place_text(
             at: [x, y],
             size: [w, h],
         });
-        y += h;
+        y += step.unwrap_or(h);
     }
 }
 
