@@ -1096,6 +1096,40 @@ so chat works while waiting too. The panel is `moo3_client::chat`; a
 line coming in opens it. The empire button offers only the other
 players' empires.
 
+## Main screens filled out (6.9, 6.10)
+
+How the port lays the original's sub-panels over the main screens
+(PRs 372 to 377). A `SMRTAPTR(Panel|Dest|...)` hook names the panel a
+button swaps in and the rect it goes in; the port draws that panel at
+the rect's place and takes its clicks first.
+
+* **Victory.** HISTORY and STATUS (`Victory_Powergraph_Panel`,
+  `Victory_VictoryConditions_Panel`) go at `VcDstRct`, over the
+  overview (`EmOvrRct`, hidden). STATUS's `SetAntER` is a drop-down in
+  the original (here a click steps on, a right click back) and
+  `DployExR` sends the expedition; `ExpStusR`'s rows (`OutbondR`,
+  `DstinatR`, `ArcheolR`, `InbondR`) each take their list at
+  `TFsListR@100,0`.
+* **Shipyards.** FLEETS (`ShipDesign_Forces`) goes at `shde_dst` in
+  place of `shipDesi`; its task force buttons (`FleetList_ButtonsTF`)
+  at `sdfShBuR`. WEAPONS, ENGINES, DEFENSE and SPECIALS open
+  `AddWeaponsPanel` and the rest at `ItemRect` in the original (mounts,
+  modifications, missiles, fighters); the port lists the plain parts in
+  `SDBucket` instead. The quantity buttons are the two 21 by 21
+  `EUINRect`s at 186,206 (+) and 214,206 (-).
+* **Planet screen.** The small panels' headings swap in the large ones,
+  which place themselves: `ToPF2Btn` opens `Planet_economics_2`
+  (`ToPF1Btn` closes it), `ToMlInf2` opens `Military_info_panel2`
+  (its `ActivBtn` closes it). The military panel's body is
+  `Military_Info` on `Military_Info_background` (both from
+  `PlanetLevel.dat`, which the original shows in its planet view); its
+  PLANETARY FORCES box (`PlntFrcR`) holds `Planet_GroundForces_Panel`,
+  whose `ArmyFRct` tree view the port draws as a list and whose
+  `DsbndSlR` is Disband Selected.
+* **Planets.** The filter check boxes are keyed by their parent's place
+  (`EUINRect@246,12/EUINRect@0,1`); `plsShowR` is the DETAILS box and
+  `plsSorRV` VIEW BY.
+
 ## Not done
 
 * What the rect's other own fields, the transform's three `u16` and most
