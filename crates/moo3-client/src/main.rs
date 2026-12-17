@@ -811,6 +811,16 @@ impl moo3_client::screen::Painter for InstallPainter<'_> {
         )
     }
 
+    fn line_step(&mut self, style: &TextStyle) -> Option<f32> {
+        // The bold condensed TrueType font's lines are 15 apart at 14
+        // point in the original (GAME OPTIONS' "SITUATION REPORT DISPLAYS
+        // / AT BEGINNING OF TURN:"), where its drawn height gives 17.
+        let file = font_file(&self.assets.font_table, style.font);
+        file.to_ascii_lowercase()
+            .ends_with(".ttf")
+            .then_some(style.size * 15.0 / 14.0)
+    }
+
     fn scale(&self) -> f32 {
         self.scale
     }

@@ -183,14 +183,10 @@ impl Races {
             .collect()
     }
 
-    /// A race's name as a word (`Human`), for an empire's default name.
+    /// A race's name as the original gives it to an empire by default:
+    /// as the cards show it (`HUMAN`, `TRILARIAN`), seen in the name box.
     pub fn title(&self, choice: u8) -> Option<String> {
-        let name = &self.card(choice)?.name;
-        let mut out = name.to_ascii_lowercase();
-        if let Some(first) = out.get_mut(..1) {
-            first.make_ascii_uppercase();
-        }
-        Some(out)
+        Some(self.card(choice)?.name.clone())
     }
 }
 
@@ -501,8 +497,9 @@ impl Screen {
                 .insert(format!("{at}/RaceNmeR@0,0"), card.name.clone());
             // The cards' names sit on white bars.
             view.dark.push(format!("{at}/RaceNmeR@0,0"));
+            // `CHRSTATF` ends each trait with "/p/p", a blank line between.
             view.texts
-                .insert(format!("{at}/RceStatR@15,30"), card.traits.join("/p"));
+                .insert(format!("{at}/RceStatR@15,30"), card.traits.join("/p/p"));
         }
         if let Some(card) = self.races.card(self.choice) {
             view.pictures.insert(PICTURE.into(), card.picture.clone());
@@ -595,28 +592,28 @@ mod tests {
         assert_eq!(beta.traits, ["Diplomacy: Superior", "Mining: Poor"]);
         // No string: the rules' name, and the key's own words for a level.
         assert_eq!(r.card(1).unwrap().name, "GAMMA");
-        assert_eq!(r.title(8).as_deref(), Some("Beta"));
+        assert_eq!(r.title(8).as_deref(), Some("BETA"));
         assert_eq!(r.group(0).len(), 2);
     }
 
     #[test]
     fn picking_a_species_then_a_race_and_choosing() {
         let mut s = Screen::new(races(), 0, "", false);
-        assert_eq!(s.name.text, "Alpha");
+        assert_eq!(s.name.text, "ALPHA");
         let v = s.content();
         assert_eq!(v.buttons["Specie0R"], FRAME_DOWN);
         assert_eq!(v.buttons["RaceCh0R"], FRAME_DOWN);
         assert_eq!(v.texts["RaceCh1R@266,6/RaceNmeR@0,0"], "BETA");
         assert_eq!(
             v.texts["RaceCh1R@266,6/RceStatR@15,30"],
-            "Diplomacy: Superior/pMining: Poor"
+            "Diplomacy: Superior/p/pMining: Poor"
         );
         assert!(v.hide.contains(&"RaceCh2R".to_owned()));
         assert_eq!(v.pictures[PICTURE], "pic_alpha");
         // The second card: the name follows the race until typed.
         assert_eq!(s.click("RaceCh1R"), None);
         assert_eq!(s.choice, 8);
-        assert_eq!(s.name.text, "Beta");
+        assert_eq!(s.name.text, "BETA");
         assert_eq!(s.content().texts[DESCRIPTION], "Betas are made up.");
         // Another species: its first race; a card it lacks does nothing.
         s.click("Specie1R");
@@ -626,12 +623,12 @@ mod tests {
         s.key(Some(&Key::End));
         s.key(Some(&Key::Text(" Union".into())));
         s.click("Specie0R");
-        assert_eq!(s.name.text, "Gamma Union");
+        assert_eq!(s.name.text, "GAMMA Union");
         assert_eq!(
             s.click(CONFIRM),
             Some(Done::Choose {
                 choice: 0,
-                name: "Gamma Union".into(),
+                name: "GAMMA Union".into(),
                 banner: Banner {
                     flag: Some(1),
                     colour: Some(0),
@@ -645,9 +642,9 @@ mod tests {
     #[test]
     fn back_from_customize_the_name_still_follows_the_race() {
         // CUSTOMIZE and back reopens the screen with the race's own name.
-        let mut s = Screen::new(races(), 0, "Alpha", false);
+        let mut s = Screen::new(races(), 0, "ALPHA", false);
         s.click("RaceCh1R");
-        assert_eq!(s.name.text, "Beta");
+        assert_eq!(s.name.text, "BETA");
         // A typed name stays.
         let mut s = Screen::new(races(), 0, "Zed", false);
         s.click("RaceCh1R");
