@@ -253,6 +253,10 @@ values for a report to the local player.
   ships of missions under 7 (`0x49e2b0`, `0x499a10`). The star's list
   (`0xe4`) holds no task force between stars, so one passing through
   does not count.
+* Ships finished this turn count: the original spends and finishes what
+  was paid for in the step after the orders (`0x4ac530`), before the
+  ageing step's production and unrest. Khanvonno's turn 31 shows it: a
+  system ship finished at star 33 kept its piracy at 0.
 * `piracy - security`, held to -99..99, is kept at `+0xb8`; above 0 and
   from turn 2 it is cause 2 on the system's list, so every region there
   gets `3 x` it.

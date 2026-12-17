@@ -1666,6 +1666,9 @@ pub(crate) struct TurnFacts<'a> {
     /// Each empire's piracy by star ([`crate::piracy::piracy`]); empty
     /// on the first turn, when the original adds none.
     pub piracy: &'a [(moo3_core::EmpireId, usize, Fixed)],
+    /// What a finished queue item of an empire's design adds to its
+    /// system's guard ([`crate::piracy::built_guard`]).
+    pub built_guard: &'a dyn Fn(moo3_core::EmpireId, &crate::shipyard::BuildItem) -> i64,
 }
 
 /// How the planet's terraforming stands with `mods`.
@@ -1909,6 +1912,19 @@ pub(crate) fn produce(
     let mut ports = Vec::new();
     let trade_rates = crate::spaceports::Rates::new(&rules.dea);
     spend_budgets(rules, systems, lanes, empires, turn, &mut income, rng);
+    // Ships just finished guard their systems against piracy already.
+    let mut piracy = turn.piracy.to_vec();
+    for (e, got) in empires.iter().zip(&income) {
+        for (star, item) in &got.built {
+            let guard = (turn.built_guard)(e.id, item);
+            if let Some(entry) = piracy
+                .iter_mut()
+                .find(|(o, s, _)| *o == e.id && *s == star.0 as usize)
+            {
+                entry.2 -= Fixed::from_int(guard);
+            }
+        }
+    }
     // The ageing step (`0x4ac190`) fills every modifier list afresh, so
     // what was just finished counts from here on.
     let government = government_areas(rules, systems, lanes, empires);
@@ -1987,8 +2003,7 @@ pub(crate) fn produce(
             planet_mods.push(unrest_tags::UNREST, op, v);
         }
         // Piracy on the empire's side of the system (system slot 17).
-        if let Some(v) = turn
-            .piracy
+        if let Some(v) = piracy
             .iter()
             .find(|&&(e, s, _)| e == empire.id && s == star)
             .and_then(|&(_, _, p)| crate::piracy::unrest(&gov.unrest_bad, p))

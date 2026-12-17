@@ -1203,6 +1203,15 @@ impl GameState {
                         r.map_or(Fixed::ONE, |r| r.trade_mult)
                     },
                     piracy: &piracy,
+                    built_guard: &|id, item| {
+                        self.empires
+                            .iter()
+                            .find(|e| e.id == id)
+                            .and_then(|e| e.designs.get(usize::from(item.design)))
+                            .map_or(0, |d| {
+                                crate::piracy::built_guard(d.kind, d.hull_size, item.count)
+                            })
+                    },
                 },
                 &mut rng,
             );
