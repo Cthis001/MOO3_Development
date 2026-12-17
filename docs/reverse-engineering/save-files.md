@@ -299,7 +299,11 @@ These are the fields it reads, by where the original keeps them:
   0, and an empire's own people carry its race's two numbers. `+0x1c`
   and `+0x20` are the unrest state and score, `+0x28` the terrain (0 to
   2) and `+0x2c` the ecosystem (-2 to 2, as a 4-byte number; `+0x30`
-  holds the same). The units at `+0x5c` are its buildings, by tag.
+  holds the same). `+0x40` is its infrastructure and `+0x48` the
+  planet's idle share (planet `+0x48`, the same in every region; 7.4,
+  2026-12-17: the port's own idle share after a turn equals the next
+  save's to the last bit). The units at `+0x5c` are its buildings, by
+  tag.
 * **A colony** (`0x60a0c0`) is kept for every planet with people,
   natives' planets included (their ledger is all 0). The first of the
   five figures at `+0x1d8` is the turn's growth summed over the

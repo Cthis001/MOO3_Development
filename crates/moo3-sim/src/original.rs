@@ -1009,11 +1009,11 @@ pub fn empires(
             }
             if let Some(c) = &gp.colony {
                 colony(planet, gp, c);
-                let owner = planet.owner.and_then(|o| out.empires.get(o.0 as usize));
-                if let Some(e) = owner {
-                    let rate = planet.tax_rate + e.taxes.system + e.taxes.empire;
-                    planet.economy.idle = idle(&planet.economy, rate);
-                }
+                // Each region keeps the planet's idle share at `+0x48`.
+                planet.economy.idle = gp
+                    .regions
+                    .first()
+                    .map_or(Fixed::ZERO, |r| fixed(r.field_38[2]));
             }
         }
     }
@@ -1054,15 +1054,6 @@ pub fn empires(
         }
     }
     out
-}
-
-/// The idle share of last turn's people times the planet's tax `rate`
-/// (planet `+0x48`), which a save does not keep. Last turn's people are
-/// what its food needs add up to, since a race's shares add up to 1; a
-/// race that eats less than that counts as having nobody idle.
-fn idle(l: &crate::economy::Ledger, rate: Fixed) -> Fixed {
-    let people = l.bio_food_needed + l.mineral_food_needed;
-    crate::economy::idle_share(people, l.employed, rate)
 }
 
 /// A colony's own figures (`0x60a0c0`): its tax rate (`+0x80`), money
@@ -1109,8 +1100,8 @@ fn colony(planet: &mut Planet, p: &gam::Planet, c: &gam::Colony) {
         .collect();
     planet.economy.set_fixed(&values);
     planet.economy.au = i64::from(f.field_68 as i32);
-    // What the last turn's staffing (planet slot 31) left, but for the
-    // idle share, which is not in the file ([`idle`]).
+    // What the last turn's staffing (planet slot 31) left; the idle share
+    // is kept in each region (`+0x48`) and read by [`empires`].
     planet.economy.employed = fixed(p.field_170);
     let mut areas = p.regions.iter().flat_map(|r| r.activities.iter().flatten());
     planet.economy.staffing = areas.next().map_or(Fixed::ZERO, |a| fixed(a.field_28));
