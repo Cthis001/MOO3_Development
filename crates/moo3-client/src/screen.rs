@@ -46,10 +46,15 @@ pub struct TextStyle {
     /// Flags `0x200` and `0x10`: lines longer than the rect break between words, when
     /// the rect has room for two lines and its text to itself.
     pub wrap: bool,
+    /// Flag `0x200`, the original's own: break whatever the rect's height,
+    /// and draw every line, past the bottom if need be.
+    pub breaks: bool,
     /// Field 10, a signed byte the original (`0x72d240`) adds to the
     /// text's x whatever its alignment: the main menu's centred labels
     /// use it to clear their arrows.
     pub inset: f32,
+    /// Field 11, the same down the rect (`+0x99`).
+    pub drop: f32,
     /// The colour, where it is not the screens' light text: the dark
     /// words typed into a white text box.
     pub colour: Option<[u8; 3]>,
@@ -85,21 +90,26 @@ impl TextStyle {
             Value::U8(f) => *f,
             _ => 1,
         };
-        let inset = match v.get(10) {
-            Some(Value::U8(i)) => f32::from(i8::from_le_bytes([*i])),
+        let signed = |i: usize| match v.get(i) {
+            Some(Value::U8(b)) => f32::from(i8::from_le_bytes([*b])),
             _ => 0.0,
         };
+        let inset = signed(10);
+        let drop = signed(11);
         let align = match flags & 7 {
             4 => Align::Left,
             1 => Align::Right,
             _ => Align::Centre,
         };
+        // Tested in this order by `0x72d240`; with none, the top.
         let valign = if flags & 0x80 != 0 {
             Align::Left
+        } else if flags & 0x40 != 0 {
+            Align::Centre
         } else if flags & 0x100 != 0 {
             Align::Right
         } else {
-            Align::Centre
+            Align::Left
         };
         Some(TextStyle {
             words,
@@ -111,7 +121,9 @@ impl TextStyle {
             // The original breaks lines on `0x200` (`0x72d240`); `0x10`
             // marks most longer sentences, and the port breaks those too.
             wrap: flags & 0x210 != 0,
+            breaks: flags & 0x200 != 0,
             inset,
+            drop,
             colour: None,
         })
     }
@@ -188,6 +200,32 @@ pub struct View {
     pub models: std::collections::BTreeMap<String, (String, String)>,
 }
 
+/// Whether a picture's opaque half is mostly light: the pale buttons
+/// (BACK TO GAME, CONFIRM OPTIONS) carry dark words in the original.
+/// The port decides by the picture; how the original picks the colour
+/// is not found yet.
+fn is_pale(image: &Image) -> bool {
+    let (mut sum, mut n) = (0u64, 0u64);
+    for p in image.rgba.chunks_exact(4).filter(|p| p[3] >= 128) {
+        sum += u64::from(p[0]) + u64::from(p[1]) + u64::from(p[2]);
+        n += 3;
+    }
+    n > 0 && n * 3 >= image.rgba.len() as u64 && sum / n >= 170
+}
+
+/// 1 when a button picture's first column is the editor's guide line
+/// (solid orange where each frame starts, solid near-black between), which
+/// the original does not draw; else 0. Every button strip in the install
+/// has one.
+fn guide(strip: &Image) -> u32 {
+    let w = strip.width as usize;
+    let guide = w > 1
+        && strip.rgba.chunks_exact(4).step_by(w).all(|p| {
+            p[3] == 255 && (p[..3].iter().all(|&c| c < 40) || (p[0] == 255 && p[2] <= 51))
+        });
+    u32::from(guide)
+}
+
 /// A radio group's buttons (`SMVALBTN` rects) in name order.
 pub fn radio_buttons<'a>(layout: &'a Layout, group: &Node) -> Vec<&'a Node> {
     let mut buttons: Vec<&Node> = layout
@@ -262,7 +300,11 @@ fn text_lines(
             continue;
         };
         let two_lines = size[1] * k >= 2.0 * whole.height as f32;
-        if !style.wrap || !two_lines || whole.width as f32 <= room || !l.contains(' ') {
+        if !style.wrap
+            || !(two_lines || style.breaks)
+            || whole.width as f32 <= room
+            || !l.contains(' ')
+        {
             lines.push(whole);
             continue;
         }
@@ -299,7 +341,7 @@ fn place_text(
 ) {
     let k = paint.scale();
     let mut lines = text_lines(size, words, style, paint);
-    if style.wrap {
+    if style.wrap && !style.breaks {
         // Wrapped words that run past the rect's bottom are drawn smaller
         // first (the port's fonts are wider than the original's), down to
         // two thirds of their size; what still does not fit is cut.
@@ -319,6 +361,20 @@ fn place_text(
             .count()
             .max(1);
         lines.truncate(keep);
+    } else if style.breaks {
+        // The original's own breaking draws each line that starts inside
+        // the rect, even where it runs on past the bottom.
+        let mut top = 0.0;
+        let keep = lines
+            .iter()
+            .take_while(|i| {
+                let inside = top < size[1];
+                top += i.height as f32 / k;
+                inside
+            })
+            .count()
+            .max(1);
+        lines.truncate(keep);
     }
     // A line wider than its rect is drawn whole, past the rect's edge, as
     // the original's are (START NEW GAME's "Random Event Generator:").
@@ -327,7 +383,7 @@ fn place_text(
         Align::Left => at[1],
         Align::Right => at[1] + (size[1] - total).max(0.0),
         Align::Centre => at[1] + ((size[1] - total) / 2.0).max(0.0),
-    };
+    } + style.drop;
     for image in lines {
         let w = image.width as f32 / k;
         let h = image.height as f32 / k;
@@ -409,6 +465,8 @@ fn place(
         .copied()
         .unwrap_or_else(|| rect.size().unwrap_or_default());
     let mut texts = 0;
+    // Whether the rect's button picture is pale, so its words go dark.
+    let mut pale = false;
     let shared = layout
         .hooks(rect)
         .iter()
@@ -437,12 +495,15 @@ fn place(
                 }
                 let frame = u32::from(chosen == Some(i));
                 let p = b.position().unwrap_or_default();
+                let x = guide(&strip);
                 out.push(Placed::at(
-                    strip.crop(0, frame * h, strip.width, h),
+                    strip.crop(x, frame * h, strip.width - x, h),
                     [at[0] + p[0], at[1] + p[1]],
                 ));
             }
-        } else if matches!(class, "CALBKI32" | "CALBKATO") && view.buttons.contains_key(&name) {
+        } else if matches!(class, "CALBKI32" | "CALBKATO") {
+            // Every button shows its picture: the first frame unless the
+            // view lights, presses or greys it.
             let frame = u32::from(view.buttons.get(&name).copied().unwrap_or(0).min(3));
             let Some(wanted) = picture_name(hook) else {
                 continue;
@@ -460,9 +521,7 @@ fn place(
                 continue;
             };
             let h = strip.height / 4;
-            // The bevelled tabs' and the main menu's pictures start with
-            // a guide line.
-            let x = u32::from(file.starts_with("but_bevtab") || file.starts_with("but_mainmenu"));
+            let x = guide(&strip);
             let mut image = strip.crop(x, frame * h, strip.width.saturating_sub(x), h);
             if mirror {
                 image = image.mirrored();
@@ -470,6 +529,7 @@ fn place(
             if flip {
                 image = image.flipped();
             }
+            pale = is_pale(&image);
             out.push(Placed { image, at, size });
         } else if let (true, Some(&on)) = (class == "SMVALBTN", check(view, parent, &name)) {
             // A check box: its picture stacks off, on and their greyed
@@ -479,7 +539,8 @@ fn place(
             };
             let h = strip.height / 4;
             let frame = u32::from(on);
-            out.push(Placed::at(strip.crop(0, frame * h, strip.width, h), at));
+            let x = guide(&strip);
+            out.push(Placed::at(strip.crop(x, frame * h, strip.width - x, h), at));
         } else if class == "SPCBKI32" {
             // A spinner's step button: four frames (normal, lit, pressed,
             // greyed) stacked; it shows the first.
@@ -522,7 +583,11 @@ fn place(
                 continue;
             };
             let in_parent = format!("{parent}/{name}@{},{}", pos[0], pos[1]);
-            if class == "SRTXTEDT" || view.dark.contains(&name) || view.dark.contains(&in_parent) {
+            if class == "SRTXTEDT"
+                || pale
+                || view.dark.contains(&name)
+                || view.dark.contains(&in_parent)
+            {
                 style.colour = Some(TYPED_TEXT);
             }
             if view.red.contains(&name) {
@@ -535,8 +600,7 @@ fn place(
                 || view.top.contains(&format!("{name}@{},{}", pos[0], pos[1]))
             {
                 style.valign = Align::Left;
-            } else {
-                style.valign = Align::Centre;
+                style.drop = 0.0;
             }
             texts += 1;
             let suffix = if texts == 1 {
@@ -1012,7 +1076,7 @@ mod tests {
         let mut view = View::default();
         view.shift.insert("Label".into(), [5.0, -2.0]);
         let placed = lay_out(&panel("OK", 0xa2), [0.0, 0.0], &view, &mut Fake);
-        assert_eq!(placed[1].at, [120.0 + 25.0 + 3.0 + 5.0, 80.0 + 12.0 - 2.0]);
+        assert_eq!(placed[1].at, [120.0 + 25.0 + 3.0 + 5.0, 80.0 - 2.0]);
         let a = areas(&panel("OK", 0xa2), [0.0, 0.0], &view);
         assert_eq!(a[1].at, [125.0, 78.0]);
         let again = lay_out_rect(&panel("OK", 0xa2), "Label", [0.0, 0.0], &view, &mut Fake);
@@ -1039,9 +1103,40 @@ mod tests {
         // An icon picture keeps its own size at the rect's corner.
         assert_eq!((placed[0].at, placed[0].size), ([100.0, 50.0], [4.0, 4.0]));
         // Centred text in the child rect, which sits inside its parent,
-        // moved across by its offset (3).
+        // moved across by its offset (3); flag 0x80 puts it at the top.
         assert_eq!(placed[1].size, [10.0, 16.0]);
-        assert_eq!(placed[1].at, [120.0 + 25.0 + 3.0, 80.0 + 12.0]);
+        assert_eq!(placed[1].at, [120.0 + 25.0 + 3.0, 80.0]);
+        // 0x40 is the middle, and field 11 moves it down.
+        let mut l = panel("OK", 0x62);
+        l.nodes[3].values[11] = Value::U8(5);
+        let placed = lay_out(&l, [0.0, 0.0], &View::default(), &mut Fake);
+        assert_eq!(placed[1].at[1], 80.0 + 12.0 + 5.0);
+    }
+
+    #[test]
+    fn button_strips_lose_their_guide_column_and_pale_ones_take_dark_words() {
+        let px = |c: [u8; 4]| c.to_vec();
+        // 2 wide, 2 high: orange then near-black down the first column.
+        let strip = Image {
+            width: 2,
+            height: 2,
+            rgba: [
+                px([255, 153, 0, 255]),
+                px([9, 9, 9, 0]),
+                px([5, 4, 6, 255]),
+                px([9, 9, 9, 0]),
+            ]
+            .concat(),
+        };
+        assert_eq!(guide(&strip), 1);
+        let plain = Image {
+            width: 2,
+            height: 1,
+            rgba: [px([200, 200, 210, 255]), px([220, 220, 220, 255])].concat(),
+        };
+        assert_eq!(guide(&plain), 0);
+        assert!(is_pale(&plain));
+        assert!(!is_pale(&strip));
     }
 
     #[test]
@@ -1123,8 +1218,8 @@ mod tests {
             &mut Fake,
         );
         assert_eq!(placed.len(), 3);
-        assert_eq!(placed[1].at, [123.0, 84.0]);
-        assert_eq!(placed[2].at, [123.0, 100.0]);
+        assert_eq!(placed[1].at, [123.0, 80.0]);
+        assert_eq!(placed[2].at, [123.0, 96.0]);
         assert_eq!(placed[2].size, [15.0, 16.0]);
     }
 

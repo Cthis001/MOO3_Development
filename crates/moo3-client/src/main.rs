@@ -752,6 +752,20 @@ fn font_file(table: &moo3_data::assets::FontTable, number: u8) -> String {
         .unwrap_or_else(|| "EurostileLTStd-Cn.otf".to_owned())
 }
 
+/// Pixels a text's point size gives in `file`, measured against the
+/// original's screens: its OpenType fonts come out at a pixel a point
+/// ("GAME OPTIONS" is 270 wide, where 96 pixels an inch gave 365; "Become
+/// the sole superpower" 131, not 170), its one TrueType font
+/// (`EUBC____.ttf`, bold condensed) at 1.2 ("Game Difficulty:" 84 wide,
+/// "REMIND EVERY:" 83, "CINEMATICS:" 69; 4/3 gave 92, 92 and 77).
+fn pixels_a_point(file: &str) -> f32 {
+    if file.to_ascii_lowercase().ends_with(".ttf") {
+        1.2
+    } else {
+        1.0
+    }
+}
+
 /// Pictures from the install and text in its fonts.
 struct InstallPainter<'a> {
     assets: &'a mut Assets,
@@ -776,8 +790,7 @@ impl moo3_client::screen::Painter for InstallPainter<'_> {
 
     fn text(&mut self, line: &str, style: &TextStyle) -> Option<Image> {
         let file = font_file(&self.assets.font_table, style.font);
-        // Sizes are points; the original draws at 96 pixels an inch.
-        let px = style.size * 4.0 / 3.0 * self.scale;
+        let px = style.size * pixels_a_point(&file) * self.scale;
         let font = self.font(&file)?;
         let colour = style.colour.unwrap_or([235, 235, 220]);
         Some(Image::from_text(font, px, line, colour))
@@ -858,7 +871,9 @@ fn table(
             align: Align::Left,
             valign: Align::Centre,
             wrap: false,
+            breaks: false,
             inset: 0.0,
+            drop: 0.0,
             // The setup screen's lists sit on pale panels.
             colour: matches!(
                 t.rect,
@@ -5375,6 +5390,9 @@ fn main() -> ExitCode {
                 Some(FrontAct::Menu(moo3_client::menu::Choice::NewGame)) => {
                     hud.open_race_screen(0, "");
                 }
+                Some(FrontAct::Menu(moo3_client::menu::Choice::Options)) => {
+                    hud.options = Some(moo3_client::options::Screen::new(&hud.settings));
+                }
                 Some(FrontAct::Menu(moo3_client::menu::Choice::Credits)) => {
                     // A screenshot shows the first page faded in and half
                     // a second (`MOO3_CREDITS_AT` seconds) after.
@@ -5605,7 +5623,9 @@ fn line(
         align: Align::Centre,
         valign: Align::Centre,
         wrap: false,
+        breaks: false,
         inset: 0.0,
+        drop: 0.0,
         colour,
     };
     let image = painter.text(words, &style)?;

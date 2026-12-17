@@ -90,11 +90,40 @@ y (`0x72d240`, `+0x98` and `+0x99`), whatever the alignment: with
 centred text the x offset moves it right of the middle. The main menu's
 labels use that to clear their arrows (QUIT 33, OPTIONS 18, LOAD GAME
 6), and some right-aligned texts use negative ones (-2, -10) to sit
-inside their rect's edge. The client applies the x offset; it does not
-apply the y offset yet, as its text pictures carry their own space above
-the letters. The low three bits are tested in the order 4 (left), 1
-(right), 2 (centred); no layout has none of them. Upright, `0x80` is the
-top, then `0x40` the middle and `0x100` the bottom.
+inside their rect's edge. The low three bits are tested in the order 4
+(left), 1 (right), 2 (centred); no layout has none of them. Upright,
+`0x80` is the top, then `0x40` the middle and `0x100` the bottom, and
+with none the top. The client used to put a rect's only text in the
+middle whatever its flags; it now follows them and adds the y offset.
+For about 3,280 of the 3,580 top texts that lands within 3 pixels of the
+middle anyway (the offset was set by eye to centre them); where it does
+not, the offset is what places the text, as GAME OPTIONS' panel titles
+(`GenOptsR`, 498 high, top plus 12) in their white bars.
+
+### Text sizes
+
+Measured on the original's screens at 800 x 600: its OpenType fonts
+(`EurostileLTStd-*.otf`, fonts 0, 2, 3 and 4) come out at one pixel a
+point ("GAME OPTIONS", 20 point bold extended, is 270 wide; "Become the
+sole superpower", 12 point condensed, 131), and its one TrueType font
+(`EUBC____.ttf`, font 1, bold condensed) at 1.2 pixels a point ("Game
+Difficulty:" 84 wide, "REMIND EVERY:" 83, "CINEMATICS:" 69, all 14
+point). The client drew every font at 96 pixels an inch (4/3 a point),
+which made most text a third too big and the bold labels a tenth.
+
+### Buttons
+
+Every `CALBKATO` and `CALBKI32` button draws its picture's first frame
+unless the screen lights, presses or greys it; the client used to draw
+only the buttons a screen named, so GAME OPTIONS' arrows and +/- and the
+pale BACK and CONFIRM buttons were missing everywhere. Every button
+strip in the install, and the radio and check box strips, start with a
+one-pixel guide column (solid orange where each frame starts, near-black
+between) that the original does not show; the client drops it. Words on
+a pale button are dark in the original (BACK TO GAME); the client picks
+dark words when the button's frame is mostly light, as how the original
+picks the colour is not found yet (the button's state call, `0x734a70`,
+passes sound tags, `BTTNROVR` and `BTTNDOWN`).
 
 Field 6 looks like a colour in 15-bit RGB (`0x7fff` white). About 1,760
 texts are white, 3,020 have 0 and a few dozen other colours. Of the 0s,
