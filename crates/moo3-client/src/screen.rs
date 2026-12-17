@@ -200,6 +200,40 @@ pub struct View {
     pub models: std::collections::BTreeMap<String, (String, String)>,
 }
 
+/// A `BINFODSP`'s placement byte, its last (`+0x44`, read by
+/// `0x7151c0`).
+fn placement(hook: &Node) -> u8 {
+    hook.values
+        .iter()
+        .rev()
+        .find_map(|v| match v {
+            Value::U8(b) => Some(*b),
+            _ => None,
+        })
+        .unwrap_or(1)
+}
+
+/// A `BINFODSP` picture in its rect by its placement byte: 0 stretches it
+/// over the rect; otherwise it keeps its own size, at the top left unless
+/// bit 2 centres it, bit 4 puts it on the right edge or bit 8 on the
+/// bottom.
+fn icon(image: Image, at: [f32; 2], size: [f32; 2], mode: u8) -> Placed {
+    if mode == 0 {
+        return Placed { image, at, size };
+    }
+    let own = [image.width as f32, image.height as f32];
+    let mut p = at;
+    for i in 0..2 {
+        let edge = if i == 0 { 4 } else { 8 };
+        if mode & 2 != 0 {
+            p[i] += (size[i] - own[i]) / 2.0;
+        } else if mode & edge != 0 {
+            p[i] += size[i] - own[i];
+        }
+    }
+    Placed::at(image, p)
+}
+
 /// Whether a picture's opaque half is mostly light: the pale buttons
 /// (BACK TO GAME, CONFIRM OPTIONS) carry dark words in the original.
 /// The port decides by the picture; how the original picks the colour
@@ -465,7 +499,9 @@ fn place(
         .copied()
         .unwrap_or_else(|| rect.size().unwrap_or_default());
     let mut texts = 0;
-    // Whether the rect's button picture is pale, so its words go dark.
+    // Whether the rect's button picture is pale, so its words, and those
+    // of the rects just inside it (Finance's CLOSE), go dark.
+    let inside_pale = PALE_BUTTON.with(std::cell::Cell::get);
     let mut pale = false;
     let shared = layout
         .hooks(rect)
@@ -550,10 +586,20 @@ fn place(
             let h = strip.height / 4;
             out.push(Placed::at(strip.crop(0, 0, strip.width, h), at));
         } else if STRETCHED.contains(&class) || ICONS.contains(&class) {
-            let set = ICONS
-                .contains(&class)
-                .then(|| view.pictures.get(&name))
-                .flatten();
+            // The game sets the picture of a rect's last `BINFODSP`; one
+            // before it (the volume bars' black backing) keeps its own.
+            let last = layout
+                .hooks(rect)
+                .iter()
+                .rposition(|h| h.class.text() == "BINFODSP");
+            let set = (ICONS.contains(&class)
+                && layout
+                    .hooks(rect)
+                    .get(last.unwrap_or(usize::MAX))
+                    .map(|h| h.id)
+                    == Some(hook.id))
+            .then(|| view.pictures.get(&name))
+            .flatten();
             let Some(image) = set
                 .map(String::as_str)
                 .or_else(|| picture_name(hook))
@@ -564,6 +610,8 @@ fn place(
             // A picture the game sets at run time fills its rect.
             if set.is_some() && size[0] > 0.0 && size[1] > 0.0 {
                 out.push(Placed { image, at, size });
+            } else if ICONS.contains(&class) && size[0] > 0.0 && size[1] > 0.0 {
+                out.push(icon(image, at, size, placement(hook)));
             } else if size[0] <= 0.0 || size[1] <= 0.0 || ICONS.contains(&class) {
                 out.push(Placed::at(image, at));
             } else if class == "SMSTTILE" {
@@ -585,6 +633,7 @@ fn place(
             let in_parent = format!("{parent}/{name}@{},{}", pos[0], pos[1]);
             if class == "SRTXTEDT"
                 || pale
+                || inside_pale
                 || view.dark.contains(&name)
                 || view.dark.contains(&in_parent)
             {
@@ -653,9 +702,16 @@ fn place(
     } else {
         format!("{path}/{here}")
     };
+    let before = PALE_BUTTON.with(|p| p.replace(pale));
     for child in layout.children(rect) {
         place(layout, (child, &full), at, view, paint, out);
     }
+    PALE_BUTTON.with(|p| p.set(before));
+}
+
+thread_local! {
+    /// Whether the rect being drawn sits in a pale button (see [`is_pale`]).
+    static PALE_BUTTON: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
 }
 
 /// A rect of a laid-out layout, where it ended up.
@@ -1137,6 +1193,24 @@ mod tests {
         assert_eq!(guide(&plain), 0);
         assert!(is_pale(&plain));
         assert!(!is_pale(&strip));
+    }
+
+    #[test]
+    fn a_pictures_placement_byte_stretches_centres_or_pins_it() {
+        let dot = || Image {
+            width: 2,
+            height: 2,
+            rgba: vec![0; 16],
+        };
+        let p = icon(dot(), [10.0, 20.0], [100.0, 40.0], 0);
+        assert_eq!((p.at, p.size), ([10.0, 20.0], [100.0, 40.0]));
+        assert_eq!(icon(dot(), [10.0, 20.0], [100.0, 40.0], 1).at, [10.0, 20.0]);
+        assert_eq!(icon(dot(), [10.0, 20.0], [100.0, 40.0], 3).at, [59.0, 39.0]);
+        assert_eq!(icon(dot(), [10.0, 20.0], [100.0, 40.0], 9).at, [10.0, 58.0]);
+        assert_eq!(
+            icon(dot(), [10.0, 20.0], [100.0, 40.0], 13).at,
+            [108.0, 58.0]
+        );
     }
 
     #[test]
