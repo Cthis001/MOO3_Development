@@ -281,9 +281,9 @@ impl Screen {
             let name = b.split('@').next().unwrap_or(b);
             view.dark.push(name.into());
         }
-        // The two panels' titles go in the white bars at their tops.
+        // The two panels' titles go in the white bars at their tops: their
+        // own flags and offsets put them there.
         for panel in ["GenOptsR", "SpcOptsR"] {
-            view.top.push(panel.into());
             view.dark.push(panel.into());
         }
         ScreenContent {

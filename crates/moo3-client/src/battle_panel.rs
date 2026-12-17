@@ -133,7 +133,9 @@ fn words(painter: &mut dyn Painter, text: &str, at: [f32; 2], colour: [u8; 3]) -
         align: Align::Left,
         valign: Align::Left,
         wrap: false,
+        breaks: false,
         inset: 0.0,
+        drop: 0.0,
         colour: Some(colour),
     };
     let image = painter.text(text, &style)?;
