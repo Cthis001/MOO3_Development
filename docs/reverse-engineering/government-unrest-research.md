@@ -186,7 +186,7 @@ row of `UnrestBad`, then five war stances.
 |---|---|---|
 | 0 | Starvation (`Starve`) | amount x (value / 100), value 5; see Starvation below |
 | 1 | Societal Corruption (`SocCorr`) | **Nothing.** The code zeroes the amount, so this row is switched off. |
-| 2 | Piracy | amount x 3. Called from `tSystemImp` with a value clamped to -99..99, and only in games with more than one player slot set (a game-setup field). |
+| 2 | Piracy | amount x 3. Called from `tSystemImp` slot 17 with a value clamped to -99..99, from the game's second turn (the turn counter `[0x9d8d94] + 0xa` above 1); see Piracy below. |
 | 3 | Pop can't move (`PopNoMv`) | amount x 1 |
 | 4 | Protracted war (`LongWar`) | amount x 3 |
 | 5 | Planet under siege | flat 15 |
@@ -232,6 +232,39 @@ The forced labour lottery never gives a planet kind 7 labourers (their
 weight is always 0; see [`forced-labour.md`](forced-labour.md)), so this
 never applies either. The rest of `0x699630` sums the regions' slot 3
 values for a report to the local player.
+
+### Piracy (7.4, 2026-12-17)
+
+`tSystemImp` slot 17 (`0x6da8d0`) works out an empire's side of a system:
+
+* **Piracy** (slot 102, `0x6da800`): slot 19 kind 3 over its planets
+  (`0x698d70`) and their regions (`0x6be100` kind 3: 1 for a region with
+  `2 x people > 1`), so the regions with more than half a unit of
+  people, plus the system's ` mPiracy` modifiers, times their
+  multipliers. No file sets ` mPiracy`.
+* **Security** (slot 18, `0x6da9e0`, cached while `+0xec` is set): slot
+  105 (`0x6dab20`) is the hull sizes of the system ships (slot 106,
+  `0x6dabe0`, the `+0x94`/`+0x98` list; `0x49f0f0` is the hull tech's
+  last two digits plus one) and each planet's slot 18 (`0x697f30`):
+  the hull sizes of its own ships (slot 60, `+0x194`), its ` PlanShld`
+  (slot 57) over 10 and its ` MisBase`, `FireBase` and `FightBas`
+  counts (slot 58 with every bit). Slot 18 then adds, for each task
+  force at the star whose owner is the system's, the hull sizes of its
+  ships of missions under 7 (`0x49e2b0`, `0x499a10`).
+* `piracy - security`, held to -99..99, is kept at `+0xb8`; above 0 and
+  from turn 2 it is cause 2 on the system's list, so every region there
+  gets `3 x` it.
+
+In the long game, Aequaanor's home system lost its six system ships in a
+battle on turn 60; with 33 peopled regions its piracy rose to about 30
+and every region there gained about 90 unrest, which threw most of them
+into revolt for 15 turns. The port counts the ships after the turn's
+battles (counting them as the turn began put the long game's gross,
+taxes and treasury further off: 89, 108 and 41 of 654 against 91, 110
+and 42). The sum of each empire's regions' unrest matches the next save
+for 126 of the 654 empire turns, against 60 without piracy.
+
+**In the port**: `crate::piracy`, applied with the planet's unrest.
 
 ### Tax unrest (`0x685620`, called each turn from `tPlanet` slot 48)
 

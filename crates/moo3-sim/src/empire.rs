@@ -260,6 +260,11 @@ pub struct Empire {
     /// turn, "Economic FLU production" (`+0x654`, slot 332): paid into the
     /// treasury in its turn and counted in its income afterwards.
     pub labour_income: i64,
+    /// The systems it holds, by star, each with the orbits of its planets
+    /// there, in the order it gained them (its sector's systems and each
+    /// system's planets, `tSystemImp`): the homeworld first. Planets
+    /// share food and minerals in this order ([`crate::sharing::hold`]).
+    pub holdings: Vec<(u32, Vec<u8>)>,
     /// The turn's figures the finance ledger shows (not hashed: nothing in
     /// the game reads them back).
     pub ledger: Ledger,
@@ -445,6 +450,7 @@ impl Empire {
             treasury: 0,
             trade_income: 0,
             labour_income: 0,
+            holdings: Vec::new(),
             ledger: Default::default(),
             research: 0,
             tech: Default::default(),
@@ -574,6 +580,12 @@ impl StableHash for Empire {
         h.i64(self.treasury);
         h.i64(self.trade_income);
         h.i64(self.labour_income);
+        h.u64(self.holdings.len() as u64);
+        for (star, orbits) in &self.holdings {
+            h.u32(*star);
+            h.u64(orbits.len() as u64);
+            h.bytes(orbits);
+        }
         h.i64(self.research);
         h.value(&self.tech);
         h.value(&self.designs);

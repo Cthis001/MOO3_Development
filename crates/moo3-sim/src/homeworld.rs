@@ -1156,6 +1156,8 @@ pub(crate) struct EmpireEconomy<'a> {
     pub slave_oppression: i64,
     /// What its known technologies give it.
     pub effects: &'a [Entry],
+    /// Its systems and planets in the order it gained them.
+    pub holdings: &'a crate::sharing::Holdings,
 }
 
 /// The modifiers a planet's economy starts from: the race's and the
@@ -1661,6 +1663,9 @@ pub(crate) struct TurnFacts<'a> {
     pub offroad: &'a [crate::lanes::Lane],
     /// The trade multiplier between two empires.
     pub relation: &'a dyn Fn(moo3_core::EmpireId, moo3_core::EmpireId) -> Fixed,
+    /// Each empire's piracy by star ([`crate::piracy::piracy`]); empty
+    /// on the first turn, when the original adds none.
+    pub piracy: &'a [(moo3_core::EmpireId, usize, Fixed)],
 }
 
 /// How the planet's terraforming stands with `mods`.
@@ -1981,6 +1986,15 @@ pub(crate) fn produce(
             planet_mods.push(unrest_tags::UNREST, op, v);
             planet_mods.push(unrest_tags::UNREST, op, v);
         }
+        // Piracy on the empire's side of the system (system slot 17).
+        if let Some(v) = turn
+            .piracy
+            .iter()
+            .find(|&&(e, s, _)| e == empire.id && s == star)
+            .and_then(|&(_, _, p)| crate::piracy::unrest(&gov.unrest_bad, p))
+        {
+            planet_mods.push(unrest_tags::UNREST, Combine::Add, v);
+        }
         // What the budget's unrest item bought (empire `+0x8dc`).
         for (_, _, v) in calmed
             .iter()
@@ -2073,9 +2087,7 @@ pub(crate) fn produce(
     }
     // Each empire's planets share food and minerals (empire slot 77,
     // after every planet's turn).
-    let owners: Vec<moo3_core::EmpireId> = (0..empires.len())
-        .map(|i| moo3_core::EmpireId(i as u32))
-        .collect();
+    let owners: Vec<_> = empires.iter().map(|e| (e.id, e.holdings)).collect();
     crate::sharing::share(systems, &owners);
     let mut by_system = std::collections::BTreeMap::new();
     // Then industry works with what each planet has now, and the planet's

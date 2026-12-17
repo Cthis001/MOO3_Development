@@ -1157,6 +1157,16 @@ impl GameState {
                     .map_or_else(crate::spending::debt_rate, |r| r.1);
                 crate::spending::pay_interest(&mut planet.budget, rate);
             }
+            for e in self.empires.iter_mut() {
+                crate::sharing::hold(&mut e.holdings, e.id, &self.galaxy.systems);
+            }
+            // Piracy counts the ships left after the turn's battles. The
+            // original's turn counter starts at 1, the port's at 0.
+            let piracy = if self.turn >= 1 {
+                crate::piracy::piracy(self)
+            } else {
+                Vec::new()
+            };
             let economies: Vec<_> = self
                 .empires
                 .iter()
@@ -1169,6 +1179,7 @@ impl GameState {
                     oppression: e.oppression,
                     slave_oppression: e.slave_oppression,
                     effects: fx,
+                    holdings: &e.holdings,
                 })
                 .collect();
             let rates = self.fleet_rules.as_ref().map(|r| r.maintenance);
@@ -1191,6 +1202,7 @@ impl GameState {
                         let r = self.diplomacy.relation(a, b);
                         r.map_or(Fixed::ONE, |r| r.trade_mult)
                     },
+                    piracy: &piracy,
                 },
                 &mut rng,
             );

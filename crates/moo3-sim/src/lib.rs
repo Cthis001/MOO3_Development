@@ -54,6 +54,7 @@ pub mod military_ai;
 pub mod modifiers;
 pub mod names;
 pub mod original;
+pub mod piracy;
 pub mod planet_buildings;
 pub mod planet_combat;
 pub mod planet_value;

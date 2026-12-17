@@ -62,9 +62,27 @@ fn saves() -> Vec<PathBuf> {
 /// One figure: its name, the port's value after the turn and the save's.
 type Figure = (&'static str, i64, i64);
 
+/// The sum of the unrest scores (whole points) of an empire's regions.
+fn region_unrest(state: &GameState, of: &str) -> i64 {
+    let Some(e) = state.empires.iter().find(|e| e.name == of) else {
+        return 0;
+    };
+    state
+        .galaxy
+        .systems
+        .iter()
+        .flatten()
+        .flat_map(|s| &s.planets)
+        .filter(|p| p.owner == Some(e.id))
+        .flat_map(|p| &p.body.regions)
+        .map(|r| r.unrest.trunc())
+        .sum()
+}
+
 /// The figures compared for one empire. `state` is the port after its
-/// turn, `saved` the same empire in the next save.
-fn figures(state: &GameState, e: &Empire, saved: &Saved) -> Vec<Figure> {
+/// turn, `saved` the same empire in the next save and `next` that save
+/// loaded.
+fn figures(state: &GameState, e: &Empire, saved: &Saved, next: &GameState) -> Vec<Figure> {
     let gross: i64 = state
         .galaxy
         .systems
@@ -90,6 +108,11 @@ fn figures(state: &GameState, e: &Empire, saved: &Saved) -> Vec<Figure> {
         ("tax empire", e.taxes.empire.raw(), saved.taxes[0]),
         ("tax system", e.taxes.system.raw(), saved.taxes[1]),
         ("tax planet", e.taxes.planet.raw(), saved.taxes[2]),
+        (
+            "region unrest",
+            region_unrest(state, &e.name),
+            region_unrest(next, &e.name),
+        ),
     ];
     const ITEMS: [&str; 4] = [
         "item 0 grants",
@@ -172,7 +195,7 @@ fn compare_one_turn_with_the_next_save() {
                 continue;
             };
             let hit = ours_struck.contains(&e.name) || theirs_struck.contains(&e.name);
-            for (name, ours, theirs) in figures(&played, e, &p.empire) {
+            for (name, ours, theirs) in figures(&played, e, &p.empire, b) {
                 let count = |t: &mut BTreeMap<&str, (u32, u32)>| {
                     let t = t.entry(name).or_default();
                     t.1 += 1;
@@ -184,7 +207,12 @@ fn compare_one_turn_with_the_next_save() {
                 }
                 if ours != theirs {
                     let mark = if hit { " (event)" } else { "" };
-                    misses.push(format!("  {name:<18} {:<14} {ours}/{theirs}{mark}", e.name));
+                    // The turn is the original's, of the save played from.
+                    let turn = a.turn + 1;
+                    misses.push(format!(
+                        "  {name:<18} {:<14} {ours}/{theirs}{mark} (turn {turn})",
+                        e.name
+                    ));
                 }
             }
         }
