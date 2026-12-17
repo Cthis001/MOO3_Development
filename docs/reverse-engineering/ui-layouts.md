@@ -74,7 +74,14 @@ the screens. Almost every text has `0x80` (about 4,000 of 4,700) and some
 `0x40` or `0x100`. `0x10` (about 2,300) is set on longer sentences; the
 client breaks those between words when the rect has room for two lines
 (texts the game gives at run time, like a policy's description, break the
-same way), and cuts them at the rect's bottom. Texts like
+same way), and cuts them at the rect's bottom. The original's own line
+breaking is on `0x200` (`0x72d240` breaks to the rect's width less the x
+offset), which CHOOSE PLAYER RACE's "CHOOSE YOUR PLAYER FLAG & COLOR:"
+(122 wide) has; the client breaks on either flag. A single line wider
+than its rect is drawn whole at its own size and runs past the edge: on
+the original's START NEW GAME, "Random Event Generator:" is about 145
+wide in a 100-wide rect and as big as "Game Difficulty:" beside it. The
+client used to shrink such lines, down to 70%; it no longer does. Texts like
 `<<Insert Colonization On policy description.>>` are editor placeholders
 and are left out, as `[bracketed]` ones are.
 

@@ -43,7 +43,7 @@ pub struct TextStyle {
     /// middle. Only used where two texts share a rect, to sit one above the
     /// other; a rect's only text is centred, which matches the screens.
     pub valign: Align,
-    /// Flag `0x10`: lines longer than the rect break between words, when
+    /// Flags `0x200` and `0x10`: lines longer than the rect break between words, when
     /// the rect has room for two lines and its text to itself.
     pub wrap: bool,
     /// Field 10, a signed byte the original (`0x72d240`) adds to the
@@ -108,7 +108,9 @@ impl TextStyle {
             font,
             align,
             valign,
-            wrap: flags & 0x10 != 0,
+            // The original breaks lines on `0x200` (`0x72d240`); `0x10`
+            // marks most longer sentences, and the port breaks those too.
+            wrap: flags & 0x210 != 0,
             inset,
             colour: None,
         })
@@ -317,15 +319,9 @@ fn place_text(
             .count()
             .max(1);
         lines.truncate(keep);
-    } else if size[0] > 0.0 {
-        // So is one line wider than its rect, down to the same size.
-        let mut smaller = style.clone();
-        let wide = |lines: &[Image]| lines.iter().any(|i| i.width as f32 / k > size[0]);
-        while wide(&lines) && smaller.size > style.size * 0.7 {
-            smaller.size *= 0.9;
-            lines = text_lines(size, words, &smaller, paint);
-        }
     }
+    // A line wider than its rect is drawn whole, past the rect's edge, as
+    // the original's are (START NEW GAME's "Random Event Generator:").
     let total: f32 = lines.iter().map(|i| i.height as f32 / k).sum();
     let mut y = match style.valign {
         Align::Left => at[1],
@@ -1069,16 +1065,24 @@ mod tests {
     }
 
     #[test]
-    fn a_line_too_wide_for_its_rect_is_drawn_smaller() {
-        // The fake font is 5 wide a letter whatever its size: 14 letters
-        // never fit the 60-wide rect, so the line stops at 70% of 16.
+    fn a_line_too_wide_for_its_rect_is_drawn_whole() {
+        // The fake font is 5 wide a letter: 14 letters run past the
+        // 60-wide rect at their own size, as the original's do.
         let wide = lay_out(
             &panel("aaaaaaaaaaaaaa", 0xa2),
             [0.0; 2],
             &View::default(),
             &mut Fake,
         );
-        assert_eq!(wide[1].size[1], 10.0);
+        assert_eq!(wide[1].size, [70.0, 16.0]);
+        // Flag 0x200 breaks it between words instead.
+        let broken = lay_out(
+            &panel("aaaaaa aaaaaa", 0x2a2),
+            [0.0; 2],
+            &View::default(),
+            &mut Fake,
+        );
+        assert_eq!(broken.len(), 3);
         let fits = lay_out(&panel("aaaa", 0xa2), [0.0; 2], &View::default(), &mut Fake);
         assert_eq!(fits[1].size[1], 16.0);
     }

@@ -237,18 +237,20 @@ pub struct Screen {
 
 impl Screen {
     /// The screen with `choice` picked (the first race if it is not one)
-    /// and `name` in the name box; an empty name follows the race.
+    /// and `name` in the name box; an empty name, or the race's own
+    /// (as coming back from CUSTOMIZE brings), follows the race.
     pub fn new(races: Races, choice: u8, name: &str, multiplayer: bool) -> Screen {
         let choice = if races.card(choice).is_some() {
             choice
         } else {
             races.cards.first().map_or(0, |c| c.choice)
         };
+        let named = !name.trim().is_empty() && races.title(choice).as_deref() != Some(name.trim());
         let mut s = Screen {
             races,
             choice,
             name: TextField::with(name, NAME_CHARS),
-            named: !name.is_empty(),
+            named,
             multiplayer,
             note: None,
             flag: 1,
@@ -638,6 +640,18 @@ mod tests {
         );
         assert_eq!(s.click(BACK), Some(Done::Back));
         assert_eq!(s.key(None), Some(Done::Back));
+    }
+
+    #[test]
+    fn back_from_customize_the_name_still_follows_the_race() {
+        // CUSTOMIZE and back reopens the screen with the race's own name.
+        let mut s = Screen::new(races(), 0, "Alpha", false);
+        s.click("RaceCh1R");
+        assert_eq!(s.name.text, "Beta");
+        // A typed name stays.
+        let mut s = Screen::new(races(), 0, "Zed", false);
+        s.click("RaceCh1R");
+        assert_eq!(s.name.text, "Zed");
     }
 
     #[test]
