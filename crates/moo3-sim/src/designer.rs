@@ -1636,6 +1636,71 @@ impl Draft {
     }
 }
 
+/// The designer's four lists of parts a person adds by hand (its
+/// WEAPONS, ENGINES, DEFENSE and SPECIALS buttons): weapon technologies;
+/// sub-light engines then warp drives; armor classes then shields; and
+/// special systems.
+pub fn hand_list(catalog: &Catalog, list: usize) -> Vec<&Component> {
+    match list {
+        0 => catalog.weapons.iter().collect(),
+        1 => catalog.engines.iter().chain(&catalog.warps).collect(),
+        2 => catalog.armors.iter().chain(&catalog.shields).collect(),
+        3 => catalog.specials.iter().collect(),
+        _ => Vec::new(),
+    }
+}
+
+/// Add the part at place `i` of hand list `list` ([`hand_list`]) to a
+/// design: a weapon once on the first mount without modifications (at
+/// place 1, as the designer puts weapons), an engine at its top speed, an
+/// armor class in place of the design's, a shield on the smallest
+/// generator, a special as it is. The class limits of [`Draft::add`]
+/// hold. `false` when it cannot go in.
+pub fn add_by_hand(d: &mut Draft, catalog: &Catalog, list: usize, i: usize) -> bool {
+    let added = match list {
+        0 => armed(catalog, i, 0, &[], 1).is_some_and(|p| d.add_at(catalog, p, 1)),
+        1 => match catalog.engines.get(i) {
+            Some(e) => engine_at(e, top_speed(e)).is_some_and(|p| d.add(catalog, p)),
+            None => catalog
+                .warps
+                .get(i - catalog.engines.len())
+                .is_some_and(|w| d.add(catalog, w.clone())),
+        },
+        2 => match catalog.armors.get(i) {
+            Some(_) => d.frame_from(&catalog.armors, i),
+            None => {
+                let capacity = fx(d.design.totals[total::CAPACITY]);
+                let shield = catalog.shields.get(i - catalog.armors.len());
+                shield
+                    .zip(catalog.shield_sizes.first())
+                    .and_then(|(s, size)| shield_of(s, size, capacity))
+                    .is_some_and(|p| d.add(catalog, p))
+            }
+        },
+        3 => catalog
+            .specials
+            .get(i)
+            .is_some_and(|p| d.add(catalog, p.clone())),
+        _ => false,
+    };
+    recompute(&mut d.design);
+    added
+}
+
+/// Take the part at place `at` of a design's parts (not its frame) out,
+/// unless the catalog requires its class.
+pub fn remove_by_hand(d: &mut Draft, catalog: &Catalog, at: usize) -> bool {
+    let Some(p) = d.design.items.get(at) else {
+        return false;
+    };
+    if catalog.required.iter().any(|r| r.class == p.class) {
+        return false;
+    }
+    d.design.items.remove(at);
+    recompute(&mut d.design);
+    true
+}
+
 /// A design for `mission`, made the way the AI makes one (`0x5060b0`
 /// then `0x504480`): on the catalog's hull `hull` and style `style` (the
 /// largest when `None`). `None` when the mission's mandatory part cannot
