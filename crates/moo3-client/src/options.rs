@@ -42,16 +42,27 @@ pub struct Options {
     pub lists: [u8; 6],
     /// The combat scheduler's time in seconds, -1 for none.
     pub scheduler: i32,
-    /// The alarm clock's time, shown but not yet set or rung.
+    /// The alarm clock's time: hour 1 to 12, minute 0 to 59, and
+    /// [`ALARM_AM`], [`ALARM_PM`] or [`ALARM_OFF`].
     pub alarm_hour: u8,
     pub alarm_minute: u8,
+    pub alarm_am_pm: u8,
 }
+
+/// The alarm's AM, PM and Off buttons (`alarmTimeAmPm`).
+pub const ALARM_AM: u8 = 0;
+pub const ALARM_PM: u8 = 1;
+pub const ALARM_OFF: u8 = 2;
+/// The longest scheduler time the arrows reach, in minutes
+/// (`0x8fa120`).
+pub const SCHEDULER_MOST: i32 = 10;
 
 /// The screen's list boxes, in the order of the original's table at
 /// `0x8f9f70`: each box's rect, its arrows, the string list it shows
 /// (`wsOptions.txt`), the `Moo3Prefs.ini` key that keeps it, how many of
-/// the key's units an item is (the reminder is kept in minutes) and the
-/// original's default.
+/// the key's units an item is and the original's default. Despite its
+/// name, `remindEveryXMinutes` keeps the item, not minutes (`0x41e6d0`
+/// writes the prefs field at `+0x5c`, the screen's item `0x97a084`).
 pub const LISTS: [(&str, &str, &str, &str, &str, u32, u8); 6] = [
     (
         "RemndTmR@239,45",
@@ -59,7 +70,7 @@ pub const LISTS: [(&str, &str, &str, &str, &str, u32, u8); 6] = [
         "RemndUpR",
         "OPTRM",
         "remindEveryXMinutes",
-        30,
+        1,
         0,
     ),
     (
@@ -120,6 +131,8 @@ impl Default for Options {
             scheduler: -1,
             alarm_hour: 12,
             alarm_minute: 0,
+            // A fresh `Moo3Prefs.ini` has `alarmTimeAmPm=2`: no alarm.
+            alarm_am_pm: ALARM_OFF,
         }
     }
 }
@@ -150,6 +163,7 @@ const DAMAGE: &str = "showSCDamageText";
 const SCHEDULER: &str = "MaxTimeAllowedForTheCombatSchedulerInSeconds";
 const ALARM_HOUR: &str = "alarmTimeHour";
 const ALARM_MINUTE: &str = "alarmTimeMinute";
+const ALARM_AM_PM: &str = "alarmTimeAmPm";
 
 impl Options {
     /// Reads settings text; what is missing or does not read keeps its
@@ -185,8 +199,11 @@ impl Options {
                 DAMAGE => o.damage_text = on,
                 ALARM_HOUR => o.alarm_hour = u8::try_from(n).unwrap_or(12),
                 ALARM_MINUTE => o.alarm_minute = u8::try_from(n).unwrap_or(0),
+                ALARM_AM_PM => o.alarm_am_pm = u8::try_from(n).unwrap_or(ALARM_OFF).min(ALARM_OFF),
                 k => {
                     if let Some(i) = LISTS.iter().position(|l| l.4 == k) {
+                        // Earlier ports wrote the reminder as 30 or 60.
+                        let n = if i == 0 && n >= 30 { n / 30 } else { n };
                         o.lists[i] = u8::try_from(n / LISTS[i].5).unwrap_or(u8::MAX);
                     }
                 }
@@ -210,6 +227,7 @@ impl Options {
             (DAMAGE, b(self.damage_text)),
             (ALARM_HOUR, u32::from(self.alarm_hour)),
             (ALARM_MINUTE, u32::from(self.alarm_minute)),
+            (ALARM_AM_PM, u32::from(self.alarm_am_pm)),
         ]
         .iter()
         .map(|(k, v)| format!("{k}={v}\n"))
@@ -221,6 +239,24 @@ impl Options {
         )
         .chain(std::iter::once(format!("{SCHEDULER}={}\n", self.scheduler)))
         .collect()
+    }
+
+    /// Minutes between play time reminders, 0 for none: the original
+    /// turns the list's item into 0, 30 or 60 (`0x41efd0`).
+    pub fn remind_minutes(&self) -> u32 {
+        match self.lists[0] {
+            0 => 0,
+            1 => 30,
+            _ => 60,
+        }
+    }
+
+    /// The hour of the day (0 to 23) the alarm rings at, if it is set.
+    /// The original compares the hour with AM/PM times 12 plus the hour
+    /// shown (`0x461c50`), so 12 AM rings at noon and 12 PM never: kept.
+    pub fn alarm_day_hour(&self) -> Option<u32> {
+        (self.alarm_am_pm < ALARM_OFF)
+            .then(|| u32::from(self.alarm_am_pm) * 12 + u32::from(self.alarm_hour))
     }
 
     /// The settings in `path`, or the defaults when there are none.
@@ -238,6 +274,40 @@ impl Options {
     }
 }
 
+/// Whether the alarm rings now: the time of day is `hour` (0 to 23) and
+/// `minute`, `day` the day of the year, and `rung` the day it last rang
+/// (`0x461c50`: once a day, at the minute set).
+pub fn alarm_due(o: &Options, hour: u32, minute: u32, day: i32, rung: Option<i32>) -> bool {
+    o.alarm_day_hour() == Some(hour) && u32::from(o.alarm_minute) == minute && rung != Some(day)
+}
+
+/// Whether the play time reminder is due `elapsed` seconds after the
+/// last (or the game's start): the original rounds the time to whole
+/// minutes (`0x461c50`).
+pub fn reminder_due(o: &Options, elapsed: u64) -> bool {
+    let minutes = u64::from(o.remind_minutes());
+    minutes > 0 && (elapsed + 30) / 60 >= minutes
+}
+
+/// The alarm's words (`ALARMACT`), with the time of day written as the
+/// original writes it: `%d:%02d %s`, hours past 12 less 12 (`0x4cfd70`).
+pub fn alarm_words(template: &str, hour: u32, minute: u32) -> String {
+    let half = if hour < 12 { "AM" } else { "PM" };
+    let shown = if hour > 12 { hour - 12 } else { hour };
+    template.replace("%currentTime%", &format!("{shown}:{minute:02} {half}"))
+}
+
+/// The reminder's words (`REMNDACT`) for its minutes (`0x4cfef0`).
+pub fn reminder_words(template: &str, minutes: u32) -> String {
+    template.replace("%reminderInterval%", &minutes.to_string())
+}
+
+/// The box the alarm and the reminder show (`AlarmClock_Reminder`): the
+/// words go in `ALARM_TEXT`, and `ALARM_OK` closes it.
+pub const ALARM_LAYOUT: &str = "AlarmClock_Reminder";
+pub const ALARM_TEXT: &str = "AlarmRct";
+pub const ALARM_OK: &str = "CnfrmRct";
+
 /// The screen's radio groups, by name, and what each sets. The damage
 /// text group shares the sitrep group's name, so it goes by its place.
 pub const GROUPS: &[&str] = &[
@@ -247,8 +317,11 @@ pub const GROUPS: &[&str] = &[
     "MastNOnR",
     "CtrlShlR",
     DAMAGE_GROUP,
+    ALARM_GROUP,
 ];
 pub const DAMAGE_GROUP: &str = "SitrpOnR@85.5,287";
+/// The alarm's AM, PM and Off buttons.
+pub const ALARM_GROUP: &str = "AlrmSetR";
 /// Where the space combat options start across the screen: a `SitrpOnR`
 /// right of this is the damage text group.
 pub const SPACE_LEFT: f32 = 452.0;
@@ -277,6 +350,12 @@ pub struct Screen {
     pub edit: Options,
     /// Each list box's items ([`LISTS`]), from the game's strings.
     pub names: Vec<Vec<String>>,
+    /// The scheduler's time as its box shows it: minutes, -1 for none.
+    pub scheduler_minutes: i32,
+    /// `OPTSCHTF`, how the scheduler's minutes are written.
+    pub minutes_text: String,
+    /// `CMNNONE2`, the scheduler with no time limit.
+    pub none_text: String,
 }
 
 impl Screen {
@@ -284,6 +363,13 @@ impl Screen {
         Screen {
             edit: now.clone(),
             names: Vec::new(),
+            scheduler_minutes: if now.scheduler < 0 {
+                -1
+            } else {
+                now.scheduler / 60
+            },
+            minutes_text: "%minutes% min".into(),
+            none_text: "None".into(),
         }
     }
 
@@ -298,7 +384,49 @@ impl Screen {
                     .unwrap_or_default()
             })
             .collect();
+        if let Some(s) = strings {
+            if let Some(t) = s.get("OPTSCHTF") {
+                self.minutes_text = t.to_owned();
+            }
+            if let Some(t) = s.get("CMNNONE2") {
+                self.none_text = t.to_owned();
+            }
+        }
         self
+    }
+
+    /// The scheduler's box after one press of an arrow (`0x4553e0`):
+    /// up from none is 1 minute, otherwise a minute a press up to
+    /// [`SCHEDULER_MOST`]; down from 1 minute is none.
+    fn step_scheduler(&mut self, step: i32) {
+        let m = &mut self.scheduler_minutes;
+        *m = if step > 0 && *m == -1 {
+            1
+        } else if *m + step < 1 {
+            -1
+        } else {
+            (*m + step).min(SCHEDULER_MOST)
+        };
+        self.edit.scheduler = if *m < 0 { -1 } else { *m * 60 };
+    }
+
+    /// The alarm's hour or minute after one press of a spinner
+    /// (`0x4559f0`): each wraps round, the hour 1 to 12, the minute 0 to
+    /// 59.
+    fn step_alarm(&mut self, minute: bool, step: i8) {
+        let (value, low, high) = if minute {
+            (&mut self.edit.alarm_minute, 0, 59)
+        } else {
+            (&mut self.edit.alarm_hour, 1, 12)
+        };
+        let next = *value as i8 + step;
+        *value = if next > high {
+            low as u8
+        } else if next < low {
+            high as u8
+        } else {
+            next as u8
+        };
     }
 
     fn switch(&mut self, group: &str) -> Option<&mut bool> {
@@ -315,8 +443,18 @@ impl Screen {
     }
 
     /// A click on a radio button: `RBtnR002` (On, or Raised) or
-    /// `RBtnR001` (Off, or Lowered) of `group` (a [`group_key`]).
+    /// `RBtnR001` (Off, or Lowered) of `group` (a [`group_key`]); the
+    /// alarm's group has `RBtnR001` AM, `RBtnR002` PM and `RBtnR003` Off.
     pub fn radio(&mut self, group: &str, button: &str) {
+        if group == ALARM_GROUP {
+            self.edit.alarm_am_pm = match button {
+                "RBtnR001" => ALARM_AM,
+                "RBtnR002" => ALARM_PM,
+                "RBtnR003" => ALARM_OFF,
+                _ => return,
+            };
+            return;
+        }
         let on = match button {
             "RBtnR002" => true,
             "RBtnR001" => false,
@@ -345,6 +483,19 @@ impl Screen {
             self.edit.lists[i] = u8::try_from((now + step).clamp(0, last)).unwrap_or(0);
             return None;
         }
+        match name {
+            "SchTmDnR" => self.step_scheduler(-1),
+            "SchTmUpR" => self.step_scheduler(1),
+            "AlrmHUpR" => self.step_alarm(false, 1),
+            "AlrmHDnR" => self.step_alarm(false, -1),
+            "AlrmMUpR" => self.step_alarm(true, 1),
+            "AlrmMDnR" => self.step_alarm(true, -1),
+            _ => return self.volume_or_done(name),
+        }
+        None
+    }
+
+    fn volume_or_done(&mut self, name: &str) -> Option<Done> {
         let o = &mut self.edit;
         let (volume, up) = match name {
             "CnfrmRct" => return Some(Done::Confirm(o.clone())),
@@ -387,6 +538,11 @@ impl Screen {
             // Buttons count in name order: RBtnR001 (off) is 0.
             view.radio.insert(group.into(), usize::from(on));
         }
+        // The alarm's buttons count AM, PM, Off.
+        view.radio.insert(
+            ALARM_GROUP.into(),
+            usize::from(o.alarm_am_pm.min(ALARM_OFF)),
+        );
         for (i, l) in LISTS.iter().enumerate() {
             let shown = self
                 .names
@@ -398,12 +554,12 @@ impl Screen {
             view.dark.push(l.0.split('@').next().unwrap_or(l.0).into());
         }
         // The scheduler shows "None" when it has no time limit, else its
-        // minutes (`OPTSCHTF`); its other steps are not found yet, so its
-        // arrows do nothing.
-        let scheduler = if o.scheduler < 0 {
-            "None".to_owned()
+        // minutes (`OPTSCHTF`).
+        let scheduler = if self.scheduler_minutes < 0 {
+            self.none_text.clone()
         } else {
-            format!("{} min", o.scheduler / 60)
+            self.minutes_text
+                .replace("%minutes%", &self.scheduler_minutes.to_string())
         };
         view.texts.insert("SchdTimR".into(), scheduler);
         view.texts.insert(
@@ -524,14 +680,139 @@ mod tests {
             s.click("RemndUpR");
         }
         assert_eq!(s.edit.lists[0], 2);
-        // The reminder is kept in minutes; the rest as the item's number.
+        // Every box is kept as the item's number, the reminder too.
         let text = s.edit.text();
-        assert!(text.contains("remindEveryXMinutes=60\n"));
+        assert!(text.contains("remindEveryXMinutes=2\n"));
         assert!(text.contains("GraphicLevelDetail=2\n"));
         assert!(text.contains("MaxTimeAllowedForTheCombatSchedulerInSeconds=-1\n"));
         assert_eq!(Options::parse(&text), s.edit);
         // A fresh `Moo3Prefs.ini`'s values read as the defaults.
         let fresh = "GraphicLevelDetail=2\ncursor=1\nglobalAnimSpeed=1\nhelpTextDelay=0\nremindEveryXMinutes=0\nspaceCombatGraphicDetail=2\nalarmTimeHour=12\nMaxTimeAllowedForTheCombatSchedulerInSeconds=-1\n";
         assert_eq!(Options::parse(fresh), Options::default());
+    }
+
+    #[test]
+    fn the_scheduler_steps_as_the_original() {
+        let mut s = Screen::new(&Options::default());
+        assert_eq!(s.content().view.texts["SchdTimR"], "None");
+        // Down from none stays none; up from none is a minute.
+        s.click("SchTmDnR");
+        assert_eq!(s.edit.scheduler, -1);
+        s.click("SchTmUpR");
+        assert_eq!(s.edit.scheduler, 60);
+        assert_eq!(s.content().view.texts["SchdTimR"], "1 min");
+        for _ in 0..20 {
+            s.click("SchTmUpR");
+        }
+        assert_eq!(s.edit.scheduler, SCHEDULER_MOST * 60);
+        assert_eq!(s.content().view.texts["SchdTimR"], "10 min");
+        for _ in 0..9 {
+            s.click("SchTmDnR");
+        }
+        assert_eq!(s.edit.scheduler, 60);
+        s.click("SchTmDnR");
+        assert_eq!(s.edit.scheduler, -1);
+        // Kept in seconds and read back as minutes.
+        s.click("SchTmUpR");
+        s.click("SchTmUpR");
+        let text = s.edit.text();
+        assert!(text.contains("MaxTimeAllowedForTheCombatSchedulerInSeconds=120\n"));
+        let again = Screen::new(&Options::parse(&text));
+        assert_eq!(again.scheduler_minutes, 2);
+        assert_eq!(again.content().view.texts["SchdTimR"], "2 min");
+    }
+
+    #[test]
+    fn the_alarm_is_set_and_rings_as_the_original() {
+        let mut s = Screen::new(&Options::default());
+        assert_eq!(s.content().view.radio.get(ALARM_GROUP), Some(&2));
+        // The hour wraps 12 to 1 and 1 to 12; the minute 59 to 0.
+        s.click("AlrmHUpR");
+        assert_eq!(s.edit.alarm_hour, 1);
+        s.click("AlrmHDnR");
+        s.click("AlrmHDnR");
+        assert_eq!(s.edit.alarm_hour, 11);
+        s.click("AlrmMDnR");
+        assert_eq!(s.edit.alarm_minute, 59);
+        s.click("AlrmMUpR");
+        s.click("AlrmMUpR");
+        assert_eq!(s.edit.alarm_minute, 1);
+        assert_eq!(
+            s.content()
+                .view
+                .texts
+                .get("RemndTmR@213,72")
+                .map(String::as_str),
+            Some("11:01")
+        );
+        s.radio(ALARM_GROUP, "RBtnR002");
+        assert_eq!(s.edit.alarm_am_pm, ALARM_PM);
+        assert_eq!(s.content().view.radio.get(ALARM_GROUP), Some(&1));
+        let o = s.edit.clone();
+        assert!(o.text().contains("alarmTimeAmPm=1\n"));
+        assert_eq!(Options::parse(&o.text()), o);
+        // 11:01 PM rings at 23:01, once a day.
+        assert!(alarm_due(&o, 23, 1, 40, None));
+        assert!(!alarm_due(&o, 23, 1, 40, Some(40)));
+        assert!(alarm_due(&o, 23, 1, 41, Some(40)));
+        assert!(!alarm_due(&o, 11, 1, 40, None));
+        assert!(!alarm_due(&o, 23, 2, 40, None));
+        // Off never rings; 12 AM rings at noon and 12 PM never, as in the
+        // original.
+        let off = Options {
+            alarm_am_pm: ALARM_OFF,
+            ..o.clone()
+        };
+        assert!(!alarm_due(&off, 23, 1, 40, None));
+        let noon = Options {
+            alarm_hour: 12,
+            alarm_minute: 0,
+            alarm_am_pm: ALARM_AM,
+            ..o.clone()
+        };
+        assert!(alarm_due(&noon, 12, 0, 1, None));
+        assert!(!alarm_due(&noon, 0, 0, 1, None));
+        let pm12 = Options {
+            alarm_am_pm: ALARM_PM,
+            ..noon
+        };
+        assert!((0..24).all(|h| !alarm_due(&pm12, h, 0, 1, None)));
+        let t = "it is now %currentTime%.";
+        assert_eq!(alarm_words(t, 23, 1), "it is now 11:01 PM.");
+        assert_eq!(alarm_words(t, 9, 30), "it is now 9:30 AM.");
+        assert_eq!(alarm_words(t, 12, 0), "it is now 12:00 PM.");
+    }
+
+    #[test]
+    fn the_play_time_reminder_comes_every_interval() {
+        let mut s = Screen::new(&Options::default());
+        s.names = LISTS
+            .iter()
+            .map(|_| (0..3).map(|i| i.to_string()).collect())
+            .collect();
+        assert_eq!(s.edit.remind_minutes(), 0);
+        assert!(!reminder_due(&s.edit, 100_000));
+        s.click("RemndUpR");
+        assert_eq!(s.edit.remind_minutes(), 30);
+        // Whole minutes, rounded.
+        assert!(!reminder_due(&s.edit, 29 * 60 + 29));
+        assert!(reminder_due(&s.edit, 29 * 60 + 30));
+        s.click("RemndUpR");
+        assert_eq!(s.edit.remind_minutes(), 60);
+        // The original's file keeps the item; the port's older files the
+        // minutes.
+        assert_eq!(
+            Options::parse("remindEveryXMinutes=1\n").remind_minutes(),
+            30
+        );
+        assert_eq!(
+            Options::parse("remindEveryXMinutes=60\n").remind_minutes(),
+            60
+        );
+        assert!(!reminder_due(&s.edit, 45 * 60));
+        assert_eq!(
+            reminder_words("your friendly %reminderInterval% minute reminder", 60),
+            "your friendly 60 minute reminder"
+        );
     }
 }
