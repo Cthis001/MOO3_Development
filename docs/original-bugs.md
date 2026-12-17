@@ -93,12 +93,15 @@ finds another one.
 
 ## Fixed rather than kept
 
-One original fault is corrected, because keeping it would only corrupt
-the port's own records and would not change play:
+These original faults are corrected:
 
 * Off-road links (`0x410190`): pass 2 builds each link with the loop counter (the star count)
   as its start. The port records the right star
-  ([galaxy-generation.md](reverse-engineering/galaxy-generation.md)).
+  ([galaxy-generation.md](reverse-engineering/galaxy-generation.md)). Keeping it would only
+  corrupt the port's own records and would not change play.
+* Losing the host ends the original's network game for everyone
+  ([multiplayer-protocol.md](design/multiplayer-protocol.md)). The port picks the next host and
+  plays on (4.7). The compare thread found this missing from the list (2026-12-17).
 
 ## Dead code, not a fault
 
