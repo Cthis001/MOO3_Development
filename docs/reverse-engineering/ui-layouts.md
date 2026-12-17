@@ -78,6 +78,17 @@ same way), and cuts them at the rect's bottom. Texts like
 `<<Insert Colonization On policy description.>>` are editor placeholders
 and are left out, as `[bracketed]` ones are.
 
+Fields 10 and 11 are signed bytes the original adds to the text's x and
+y (`0x72d240`, `+0x98` and `+0x99`), whatever the alignment: with
+centred text the x offset moves it right of the middle. The main menu's
+labels use that to clear their arrows (QUIT 33, OPTIONS 18, LOAD GAME
+6), and some right-aligned texts use negative ones (-2, -10) to sit
+inside their rect's edge. The client applies the x offset; it does not
+apply the y offset yet, as its text pictures carry their own space above
+the letters. The low three bits are tested in the order 4 (left), 1
+(right), 2 (centred); no layout has none of them. Upright, `0x80` is the
+top, then `0x40` the middle and `0x100` the bottom.
+
 Field 6 looks like a colour in 15-bit RGB (`0x7fff` white). About 1,760
 texts are white, 3,020 have 0 and a few dozen other colours. Of the 0s,
 645 are buttons (with `SRMOVRTX`, whose own fields probably colour them);

@@ -29,7 +29,7 @@ pub enum Align {
 
 /// How a text hook asks to be drawn (`SRTEXT` fields 3 to 11: words,
 /// string-table key, point size, two `u16` (the second's low bits are the
-/// alignment), font number, scale, left and right inset).
+/// alignment), font number, scale, and the offsets across and down.
 #[derive(Debug, Clone, PartialEq)]
 pub struct TextStyle {
     pub words: String,
@@ -46,6 +46,9 @@ pub struct TextStyle {
     /// Flag `0x10`: lines longer than the rect break between words, when
     /// the rect has room for two lines and its text to itself.
     pub wrap: bool,
+    /// Field 10, a signed byte the original (`0x72d240`) adds to the
+    /// text's x whatever its alignment: the main menu's centred labels
+    /// use it to clear their arrows.
     pub inset: f32,
     /// The colour, where it is not the screens' light text: the dark
     /// words typed into a white text box.
@@ -83,7 +86,7 @@ impl TextStyle {
             _ => 1,
         };
         let inset = match v.get(10) {
-            Some(Value::U8(i)) => f32::from(*i),
+            Some(Value::U8(i)) => f32::from(i8::from_le_bytes([*i])),
             _ => 0.0,
         };
         let align = match flags & 7 {
@@ -333,10 +336,10 @@ fn place_text(
         let w = image.width as f32 / k;
         let h = image.height as f32 / k;
         let x = match style.align {
-            Align::Left => at[0] + style.inset,
-            Align::Right => at[0] + size[0] - w - style.inset,
+            Align::Left => at[0],
+            Align::Right => at[0] + size[0] - w,
             Align::Centre => at[0] + ((size[0] - w) / 2.0).max(0.0),
-        };
+        } + style.inset;
         out.push(Placed {
             image,
             at: [x, y],
@@ -1013,7 +1016,7 @@ mod tests {
         let mut view = View::default();
         view.shift.insert("Label".into(), [5.0, -2.0]);
         let placed = lay_out(&panel("OK", 0xa2), [0.0, 0.0], &view, &mut Fake);
-        assert_eq!(placed[1].at, [120.0 + 25.0 + 5.0, 80.0 + 12.0 - 2.0]);
+        assert_eq!(placed[1].at, [120.0 + 25.0 + 3.0 + 5.0, 80.0 + 12.0 - 2.0]);
         let a = areas(&panel("OK", 0xa2), [0.0, 0.0], &view);
         assert_eq!(a[1].at, [125.0, 78.0]);
         let again = lay_out_rect(&panel("OK", 0xa2), "Label", [0.0, 0.0], &view, &mut Fake);
@@ -1039,9 +1042,20 @@ mod tests {
         assert_eq!(placed.len(), 2);
         // An icon picture keeps its own size at the rect's corner.
         assert_eq!((placed[0].at, placed[0].size), ([100.0, 50.0], [4.0, 4.0]));
-        // Centred text in the child rect, which sits inside its parent.
+        // Centred text in the child rect, which sits inside its parent,
+        // moved across by its offset (3).
         assert_eq!(placed[1].size, [10.0, 16.0]);
-        assert_eq!(placed[1].at, [120.0 + 25.0, 80.0 + 12.0]);
+        assert_eq!(placed[1].at, [120.0 + 25.0 + 3.0, 80.0 + 12.0]);
+    }
+
+    #[test]
+    fn a_texts_offset_is_signed_and_moves_any_alignment() {
+        for (flags, x) in [(0xa4, 120.0), (0xa1, 170.0), (0xa2, 145.0)] {
+            let mut l = panel("OK", flags);
+            l.nodes[3].values[10] = Value::U8(0xfe);
+            let placed = lay_out(&l, [0.0, 0.0], &View::default(), &mut Fake);
+            assert_eq!(placed[1].at[0], x - 2.0);
+        }
     }
 
     #[test]
