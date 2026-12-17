@@ -589,6 +589,9 @@ pub struct TaskForce {
     /// (`0x6240b0`) empties the lists after the computer players' orders
     /// are given; a task force is on its own empire's list only once.
     pub fresh: bool,
+    /// The planet a New Orions strike force was sent at, by its orbit
+    /// (order 73 `+0x24`); `None` for any other.
+    pub strike_orbit: Option<u8>,
 }
 
 /// A computer empire's task force duty (order 73, `tFlotilla` `+0x20`
@@ -682,6 +685,10 @@ impl StableHash for TaskForce {
         }
         if self.fresh {
             h.u8(0x46);
+        }
+        if let Some(o) = self.strike_orbit {
+            h.u8(0x53);
+            h.u8(o);
         }
     }
 }
@@ -1380,6 +1387,7 @@ fn push_task_force(
         last_star: None,
         blocked: false,
         fresh: true,
+        strike_orbit: None,
         troops: Vec::new(),
     });
     id
@@ -1588,6 +1596,7 @@ mod tests {
             last_star: None,
             blocked: false,
             fresh: true,
+            strike_orbit: None,
             troops: Vec::new(),
         }
     }
@@ -1681,6 +1690,7 @@ mod tests {
                 last_star: None,
                 blocked: false,
                 fresh: true,
+                strike_orbit: None,
                 troops: vec![
                     GroundForce {
                         empire: EmpireId(0),

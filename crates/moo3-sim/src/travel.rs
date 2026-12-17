@@ -302,6 +302,7 @@ mod tests {
             last_star: None,
             blocked: false,
             fresh: true,
+            strike_orbit: None,
             troops: Vec::new(),
         }
     }
