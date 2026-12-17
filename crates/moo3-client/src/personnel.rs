@@ -1,0 +1,659 @@
+//! The Personnel screen (plan 6.9 and 6.10): the original's
+//! `Leaders_Screen`, with its LEADERS and ESPIONAGE tabs. The espionage
+//! tab recruits spies, takes recruits out of training, and sends spies
+//! abroad, home or into retirement (orders `0x2a`, `0x2b`, `0x1d`, `0x1c`
+//! and `0x1e`).
+//!
+//! The shipped screens have no control for the intelligence budget or the
+//! office's other settings (orders 1 and 9 to `0xd`): nothing a person
+//! clicks in the original sends them, so the client does not either.
+
+use moo3_core::EmpireId;
+use moo3_sim::spies::{order, status, Spy};
+use moo3_sim::{Command, GameState};
+
+use crate::main_screen::{shown_empire, ScreenContent, Table};
+
+/// The screen, as the Personnel button opens it (the LEADERS tab), and as
+/// the original lays it out with the ESPIONAGE tab open.
+pub const SCREEN: &str = "Leaders_Screen";
+pub const ESPIONAGE_SCREEN: &str = "Leaders_Screen_EspOpen";
+/// The tabs' targets (`SMRTAPTR`).
+pub const LEADERS_TAB: &str = "Leaders_Leaders";
+pub const ESPIONAGE_TAB: &str = "Leaders_Espionage";
+/// The espionage tab's right half: AGENTS IN THE FIELD (in the screen's
+/// own layout) and LIST OF SPIES (laid over it), and where they go.
+pub const AGENTS_TAB: &str = "Leaders_Esp_Agents";
+pub const SPIES_TAB: &str = "Leaders_Esp_ListSpy";
+pub const RIGHT_AT: &str = "espApDst";
+pub const AGENTS_PANEL: &str = "espAIFRc";
+/// The AGENT INSERTION panel, its button on the spy list, and where it
+/// goes.
+pub const INSERTION: &str = "Leaders_Esp_AgtIns";
+pub const INSERTION_AT: &str = "espAgIDR";
+
+/// The espionage tab's rects.
+pub const CIRCLE_BOX: &str = "espRMCDD";
+pub const CIRCLE_TEXT: &str = "espSRPMC";
+pub const RECRUIT: &str = "espRReST";
+pub const TRAINING: &str = "espSRCTA";
+pub const DELETE: &str = "espRDeTr";
+pub const UPKEEP: &str = "espRMtAU";
+pub const AGENTS: &str = "espSRNIA";
+pub const RECALL: &str = "espRReAg";
+pub const SPIES: &str = "espSRLis";
+pub const RETIRE: &str = "espRReCB";
+pub const INSERT_LIST: &str = "espSRRmA";
+pub const INSERT: &str = "espRInAg";
+pub const CANCEL: &str = "espRCanc";
+/// The leaders tab's list of the High Council.
+pub const COUNCIL: &str = "leaInfSR";
+
+/// What the screen has picked; it lasts while the game runs.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Picks {
+    /// The ESPIONAGE tab is open (else LEADERS).
+    pub espionage: bool,
+    /// LIST OF SPIES is open (else AGENTS IN THE FIELD).
+    pub spy_list: bool,
+    /// AGENT INSERTION is open over the spy list.
+    pub inserting: bool,
+    /// The circle to recruit, 1 to 6 (0 reads as 1).
+    pub circle: u8,
+    /// The picked row of the training line, of the leaders, of the
+    /// agents in the field, of the spies and of the insertion list.
+    pub training: Option<usize>,
+    pub leader: usize,
+    pub field: Option<EmpireId>,
+    pub spy: Option<u16>,
+    pub insert_to: Option<EmpireId>,
+}
+
+impl Picks {
+    pub fn circle(&self) -> u8 {
+        self.circle.clamp(1, LAST_CIRCLE)
+    }
+}
+
+/// The circles a person can recruit: Military to Scientific (circle 0,
+/// none, is "NOT an option").
+pub const LAST_CIRCLE: u8 = 6;
+
+/// The next circle in the box, round, backwards with `back`.
+pub fn next_circle(now: u8, back: bool) -> u8 {
+    let now = now.clamp(1, LAST_CIRCLE);
+    match (now, back) {
+        (LAST_CIRCLE, false) => 1,
+        (1, true) => LAST_CIRCLE,
+        (c, false) => c + 1,
+        (c, true) => c - 1,
+    }
+}
+
+/// A string by key, or the key itself.
+fn word(strings: Option<&moo3_data::Strings>, key: &str) -> String {
+    strings.and_then(|s| s.get(key)).unwrap_or(key).to_owned()
+}
+
+/// A circle's name (string list `LSCir`).
+pub fn circle_name(strings: Option<&moo3_data::Strings>, circle: u8) -> String {
+    strings
+        .and_then(|s| s.list("LSCir"))
+        .and_then(|l| l.get(usize::from(circle)))
+        .cloned()
+        .unwrap_or_else(|| format!("Circle {circle}"))
+}
+
+/// A spy's name, as the situation reports give it.
+pub fn spy_name(spy: &Spy) -> String {
+    format!("Operative {}", spy.name + 1)
+}
+
+fn empire_name(state: &GameState, id: EmpireId) -> String {
+    state
+        .empire(id)
+        .map(|e| e.name.clone())
+        .unwrap_or_else(|| format!("Empire {}", id.0))
+}
+
+/// The other living empires, in empire order.
+fn others(state: &GameState, me: EmpireId) -> Vec<EmpireId> {
+    state
+        .empires
+        .iter()
+        .filter(|e| e.alive && e.id != me && e.id != moo3_sim::empire::NEW_ORIONS)
+        .map(|e| e.id)
+        .collect()
+}
+
+/// The order a spy will have after this turn's queued orders.
+fn spy_order(spy: &Spy, slot: u16, queued: &[Command]) -> (u8, Option<EmpireId>) {
+    queued
+        .iter()
+        .rev()
+        .find_map(|c| match c {
+            Command::InsertSpy { spy, target } if *spy == slot => {
+                Some((order::INSERT, Some(*target)))
+            }
+            Command::ExtractSpy { spy } if *spy == slot => Some((order::EXTRACT, None)),
+            Command::RetireSpy { spy } if *spy == slot => Some((order::RETIRE, None)),
+            _ => None,
+        })
+        .unwrap_or((spy.order, spy.order_target))
+}
+
+/// The player's spies, by office slot.
+fn own_spies(state: &GameState, me: EmpireId) -> Vec<(u16, &Spy)> {
+    state
+        .spies
+        .office(me)
+        .map(|o| {
+            o.spies
+                .iter()
+                .enumerate()
+                .filter_map(|(i, s)| Some((u16::try_from(i).ok()?, s.as_ref()?)))
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+/// Spies abroad: inserted, in the field or in prison.
+fn abroad(spy: &Spy) -> bool {
+    spy.status != status::BENCH
+}
+
+/// What a spy is doing (`Current Activity`, and the list's status).
+fn activity(state: &GameState, spy: &Spy, strings: Option<&moo3_data::Strings>) -> String {
+    let at = |key: &str| {
+        let name = spy
+            .target
+            .map(|t| empire_name(state, t))
+            .unwrap_or_default();
+        word(strings, key).replace("%value%", &name)
+    };
+    match spy.status {
+        status::BENCH => word(strings, "LDRSESNI"),
+        status::PRISON => at("LDRSESIM"),
+        _ => at("LDRSESIN"),
+    }
+}
+
+/// The LEADERS tab: the High Council (the ruler and the deputy, the
+/// leaders the port keeps) and the picked one's details.
+pub fn leaders_content(
+    state: &GameState,
+    player: Option<EmpireId>,
+    picks: &Picks,
+    strings: Option<&moo3_data::Strings>,
+) -> ScreenContent {
+    let mut c = ScreenContent::default();
+    let Some(e) = shown_empire(state, player).and_then(|id| state.empire(id)) else {
+        return c;
+    };
+    let rules = state.races.as_deref();
+    let mut council = Table::new(COUNCIL, &[0, 600], &[]);
+    let mut details = Vec::new();
+    if let Some(r) = &e.ruler {
+        council.rows.push(vec![r.name.full(), "Ruler".into()]);
+        use moo3_data::rules::leader::{TraitRow, TRAIT_COLUMNS};
+        let leaders = rules.map(|x| &x.leaders);
+        let row = |rows: Option<&Vec<TraitRow<TRAIT_COLUMNS>>>, i: u8| {
+            rows.and_then(|t| t.get(usize::from(i)))
+                .map(|t| t.name.clone())
+                .unwrap_or_default()
+        };
+        details.push(vec![
+            r.name.full(),
+            format!(
+                "Ability {}, ambition {}, luck {}",
+                r.ability, r.ambition, r.luck
+            ),
+            format!("Clout {}, loyalty {}", r.persuasion, r.loyalty),
+            format!(
+                "{}: {}, {}",
+                row(leaders.map(|l| &l.style), r.style),
+                row(leaders.map(|l| &l.kind), r.kind),
+                row(leaders.map(|l| &l.nature), r.nature)
+            ),
+        ]);
+    }
+    if let Some(d) = &e.deputy {
+        council
+            .rows
+            .push(vec!["Deputy".into(), "Vice-Leader".into()]);
+        details.push(vec![
+            "Deputy".into(),
+            format!("Ability {}, luck {}", d.ability, d.luck),
+        ]);
+    }
+    let picked = picks.leader.min(details.len().saturating_sub(1));
+    for (i, row) in council.rows.iter_mut().enumerate() {
+        if i == picked {
+            row[0] = format!("> {}", row[0]);
+        }
+    }
+    let count = council.rows.len();
+    let v = &mut c.view;
+    let header = if count == 0 {
+        word(strings, "LDRSPHCO")
+    } else {
+        word(strings, "LDRSCOUN").replace("%value%", &count.to_string())
+    };
+    v.texts.insert("_leftbox//@15,13".into(), header);
+    let shown = details.get(picked);
+    v.texts.insert(
+        "leaRSLeI//@3,3".into(),
+        shown.and_then(|d| d.first()).cloned().unwrap_or_default(),
+    );
+    v.texts.insert(
+        "SR000000".into(),
+        shown.map(|d| d[1..].join("/p")).unwrap_or_default(),
+    );
+    // The leader's three bonuses and pictures: the port keeps none.
+    for at in ["@70,21", "@70,98", "@70,172"] {
+        v.texts.insert(format!("leaRSLeI//{at}"), String::new());
+    }
+    c.tables.push(council);
+    c
+}
+
+/// The training line: the office's recruits, then those queued this turn
+/// (not in the line until the turn ends), less those taken out.
+fn training_rows(
+    state: &GameState,
+    me: EmpireId,
+    queued: &[Command],
+    strings: Option<&moo3_data::Strings>,
+) -> Vec<(Option<u8>, Vec<String>)> {
+    let mut rows = Vec::new();
+    let cancelled: Vec<u8> = queued
+        .iter()
+        .filter_map(|c| match c {
+            Command::CancelRecruit { index } => Some(*index),
+            _ => None,
+        })
+        .collect();
+    let spy_cost = state.races.as_deref().map(|r| r.spies.clone());
+    if let Some(o) = state.spies.office(me) {
+        for (i, r) in o.queue.iter().enumerate() {
+            let (Some(r), Ok(index)) = (r, u8::try_from(i)) else {
+                continue;
+            };
+            if cancelled.contains(&index) {
+                continue;
+            }
+            rows.push((
+                Some(index),
+                vec![
+                    circle_name(strings, r.circle),
+                    r.cost.to_string(),
+                    r.left.to_string(),
+                ],
+            ));
+        }
+    }
+    for c in queued {
+        if let Command::RecruitSpy { circle } = c {
+            let cost = state.spy_recruit_cost(me, *circle).unwrap_or(0);
+            let time = spy_cost
+                .as_ref()
+                .map(|s| s.training(usize::from(*circle)).0)
+                .unwrap_or(0);
+            rows.push((
+                None,
+                vec![
+                    format!("{} (new)", circle_name(strings, *circle)),
+                    cost.to_string(),
+                    time.to_string(),
+                ],
+            ));
+        }
+    }
+    rows
+}
+
+/// The spies' upkeep this turn (office slot 30), as the ledger shows it.
+pub fn upkeep(state: &GameState, me: EmpireId) -> i64 {
+    match (&state.races, state.spies.office(me), state.empire(me)) {
+        (Some(rules), Some(office), Some(e)) => office
+            .spies
+            .iter()
+            .flatten()
+            .map(|s| moo3_sim::spies::upkeep(&rules.spies, office, s, e.heavy_foot))
+            .sum(),
+        _ => 0,
+    }
+}
+
+/// The ESPIONAGE tab's left half and AGENTS IN THE FIELD.
+pub fn espionage_content(
+    state: &GameState,
+    player: Option<EmpireId>,
+    picks: &Picks,
+    queued: &[Command],
+    strings: Option<&moo3_data::Strings>,
+) -> ScreenContent {
+    let mut c = ScreenContent::default();
+    let Some(me) = shown_empire(state, player) else {
+        return c;
+    };
+    let circle = picks.circle();
+    let v = &mut c.view;
+    let words = strings
+        .and_then(|s| s.list("EsMCi"))
+        .and_then(|l| l.get(usize::from(circle)))
+        .cloned()
+        .unwrap_or_default();
+    let cost = state.spy_recruit_cost(me, circle).unwrap_or(0);
+    // The box names the circle; the port adds what it costs.
+    v.texts.insert(
+        CIRCLE_BOX.into(),
+        format!("{} ({cost} AU)", circle_name(strings, circle)),
+    );
+    v.texts.insert(CIRCLE_TEXT.into(), words);
+    v.texts
+        .insert(UPKEEP.into(), format!("{} AU", upkeep(state, me)));
+    if picks.spy_list {
+        v.hide.push(AGENTS_PANEL.into());
+    }
+    let mut line = Table::new(TRAINING, &[0, 500, 760], &[]);
+    for (i, (_, row)) in training_rows(state, me, queued, strings)
+        .into_iter()
+        .enumerate()
+    {
+        let mut row = row;
+        if picks.training == Some(i) {
+            row[0] = format!("> {}", row[0]);
+        }
+        line.rows.push(row);
+    }
+    c.tables.push(line);
+    if !picks.spy_list {
+        let spies = own_spies(state, me);
+        let mut agents = Table::new(AGENTS, &[0, 380], &[]);
+        for them in others(state, me) {
+            let n = spies
+                .iter()
+                .filter(|(_, s)| abroad(s) && s.target == Some(them))
+                .count();
+            let mark = if picks.field == Some(them) { "> " } else { "" };
+            agents.rows.push(vec![
+                format!("{mark}{}", empire_name(state, them)),
+                n.to_string(),
+            ]);
+        }
+        c.tables.push(agents);
+    }
+    c
+}
+
+/// The training line's row `row`: the office index of a recruit already
+/// in the line (`None` for one queued this turn).
+pub fn training_index(
+    state: &GameState,
+    player: Option<EmpireId>,
+    queued: &[Command],
+    row: usize,
+) -> Option<Option<u8>> {
+    let me = shown_empire(state, player)?;
+    training_rows(state, me, queued, None)
+        .get(row)
+        .map(|(i, _)| *i)
+}
+
+/// The empire on row `row` of AGENTS IN THE FIELD or of AGENT INSERTION.
+pub fn empire_row(state: &GameState, player: Option<EmpireId>, row: usize) -> Option<EmpireId> {
+    let me = shown_empire(state, player)?;
+    others(state, me).get(row).copied()
+}
+
+/// The spy on row `row` of LIST OF SPIES.
+pub fn spy_row(state: &GameState, player: Option<EmpireId>, row: usize) -> Option<u16> {
+    let me = shown_empire(state, player)?;
+    own_spies(state, me).get(row).map(|(slot, _)| *slot)
+}
+
+/// RECALL AGENTS: every spy of the player's abroad in `them` is told to
+/// come home.
+pub fn recall_orders(state: &GameState, player: Option<EmpireId>, them: EmpireId) -> Vec<Command> {
+    let Some(me) = shown_empire(state, player) else {
+        return Vec::new();
+    };
+    own_spies(state, me)
+        .into_iter()
+        .filter(|(_, s)| abroad(s) && s.target == Some(them))
+        .map(|(spy, _)| Command::ExtractSpy { spy })
+        .collect()
+}
+
+/// LIST OF SPIES and the picked agent's details.
+pub fn spy_list_content(
+    state: &GameState,
+    player: Option<EmpireId>,
+    picks: &Picks,
+    queued: &[Command],
+    strings: Option<&moo3_data::Strings>,
+) -> ScreenContent {
+    let mut c = ScreenContent::default();
+    let Some(me) = shown_empire(state, player) else {
+        return c;
+    };
+    let spies = own_spies(state, me);
+    let mut list = Table::new(SPIES, &[0, 300, 600], &[]);
+    for (slot, s) in &spies {
+        let mark = if picks.spy == Some(*slot) { "> " } else { "" };
+        list.rows.push(vec![
+            format!("{mark}{}", spy_name(s)),
+            circle_name(strings, s.circle),
+            activity(state, s, strings),
+        ]);
+    }
+    c.tables.push(list);
+    let v = &mut c.view;
+    let picked = picks
+        .spy
+        .and_then(|p| spies.iter().find(|(slot, _)| *slot == p));
+    let fields = [
+        "espRRCod", "espRRCir", "espRRAct", "espRROrd", "espRRClo", "espRRLuc", "espRRDag",
+        "espRRLoy",
+    ];
+    let Some((slot, s)) = picked else {
+        for f in fields {
+            v.texts.insert(f.into(), String::new());
+        }
+        v.checks.insert(RETIRE.into(), false);
+        return c;
+    };
+    let (ord, target) = spy_order(s, *slot, queued);
+    let orders = match ord {
+        order::INSERT => word(strings, "LDRSEOIN").replace(
+            "%value%",
+            &target.map(|t| empire_name(state, t)).unwrap_or_default(),
+        ),
+        order::EXTRACT => word(strings, "LDRSEORC"),
+        order::RETIRE => word(strings, "LDRSEORT"),
+        _ => word(strings, "LDRSEONC"),
+    };
+    for (f, text) in fields.into_iter().zip([
+        spy_name(s),
+        circle_name(strings, s.circle),
+        activity(state, s, strings),
+        orders,
+        s.cloak.to_string(),
+        s.luck.to_string(),
+        s.dagger.to_string(),
+        s.loyalty.to_string(),
+    ]) {
+        v.texts.insert(f.into(), text);
+    }
+    v.checks.insert(RETIRE.into(), ord == order::RETIRE);
+    c
+}
+
+/// AGENT INSERTION: the empires a spy can go into, with the player's
+/// agents in each.
+pub fn insertion_content(
+    state: &GameState,
+    player: Option<EmpireId>,
+    picks: &Picks,
+) -> ScreenContent {
+    let mut c = ScreenContent::default();
+    let Some(me) = shown_empire(state, player) else {
+        return c;
+    };
+    let spies = own_spies(state, me);
+    let mut list = Table::new(INSERT_LIST, &[0, 300], &[]);
+    for them in others(state, me) {
+        let n = spies
+            .iter()
+            .filter(|(_, s)| abroad(s) && s.target == Some(them))
+            .count();
+        let mark = if picks.insert_to == Some(them) {
+            "> "
+        } else {
+            ""
+        };
+        list.rows.push(vec![
+            format!("{mark}{}", empire_name(state, them)),
+            n.to_string(),
+        ]);
+    }
+    c.tables.push(list);
+    c
+}
+
+/// INSERT AGENT: the picked spy, at home, goes into the picked empire.
+pub fn insert_order(picks: &Picks) -> Option<Command> {
+    Some(Command::InsertSpy {
+        spy: picks.spy?,
+        target: picks.insert_to?,
+    })
+}
+
+/// The retire box: retires the picked spy. The sim has no order to take
+/// a standing order back, so a ticked box stays ticked.
+pub fn retire_order(
+    state: &GameState,
+    player: Option<EmpireId>,
+    picks: &Picks,
+    queued: &[Command],
+) -> Option<Command> {
+    let me = shown_empire(state, player)?;
+    let slot = picks.spy?;
+    let spies = own_spies(state, me);
+    let (_, s) = spies.iter().find(|(i, _)| *i == slot)?;
+    let (ord, _) = spy_order(s, slot, queued);
+    (ord != order::RETIRE).then_some(Command::RetireSpy { spy: slot })
+}
+
+#[cfg(test)]
+mod tests {
+    #![allow(clippy::unwrap_used)]
+    use super::*;
+    use moo3_sim::{Controller, EmpireSetup, GalaxyConfig};
+
+    fn game() -> GameState {
+        let setups: Vec<_> = (0..3)
+            .map(|i| EmpireSetup {
+                name: format!("E{i}"),
+                controller: Controller::Ai,
+                start: Default::default(),
+                race: 0,
+                banner: Default::default(),
+                picks: None,
+            })
+            .collect();
+        GameState::with_empires(4, &GalaxyConfig::default(), &setups)
+    }
+
+    /// Gives `me` a spy on the bench and one abroad in `them`.
+    fn with_spies(state: &mut GameState, me: EmpireId, them: EmpireId) {
+        let rules = moo3_data::rules::SpyRules::default();
+        let recruit = moo3_sim::spies::Recruit {
+            circle: 2,
+            ..Default::default()
+        };
+        let mut rng = moo3_core::GameRng::new(1);
+        let office = state.spies.office_mut(me);
+        let home = moo3_sim::spies::new_spy(&rules, office, me, &recruit, &mut rng);
+        let mut away = moo3_sim::spies::new_spy(&rules, office, me, &recruit, &mut rng);
+        away.status = status::FIELD;
+        away.target = Some(them);
+        office.spies = vec![Some(home), None, Some(away)];
+    }
+
+    #[test]
+    fn the_circle_box_goes_round_the_six_circles() {
+        assert_eq!(next_circle(6, false), 1);
+        assert_eq!(next_circle(1, true), 6);
+        assert_eq!(next_circle(0, false), 2);
+        assert_eq!(Picks::default().circle(), 1);
+    }
+
+    #[test]
+    fn a_recruit_queued_this_turn_joins_the_line_but_cannot_be_deleted() {
+        let state = game();
+        let me = state.empires[1].id;
+        let queued = [Command::RecruitSpy { circle: 3 }];
+        let c = espionage_content(&state, Some(me), &Picks::default(), &queued, None);
+        let line = c.tables.iter().find(|t| t.rect == TRAINING).unwrap();
+        assert_eq!(line.rows.len(), 1);
+        assert!(line.rows[0][0].ends_with("(new)"));
+        assert_eq!(training_index(&state, Some(me), &queued, 0), Some(None));
+        assert_eq!(training_index(&state, Some(me), &queued, 1), None);
+        // The agents list names every other empire, the New Orions aside.
+        let agents = c.tables.iter().find(|t| t.rect == AGENTS).unwrap();
+        assert_eq!(agents.rows.len(), state.empires.len() - 2);
+    }
+
+    #[test]
+    fn spies_are_listed_inserted_recalled_and_retired() {
+        let mut state = game();
+        let (me, them) = (state.empires[1].id, state.empires[2].id);
+        with_spies(&mut state, me, them);
+        let mut picks = Picks {
+            spy_list: true,
+            ..Picks::default()
+        };
+        let list = spy_list_content(&state, Some(me), &picks, &[], None);
+        assert_eq!(list.tables[0].rows.len(), 2);
+        // Rows skip the empty slot: the second row is slot 2.
+        assert_eq!(spy_row(&state, Some(me), 1), Some(2));
+        assert_eq!(
+            recall_orders(&state, Some(me), them),
+            [Command::ExtractSpy { spy: 2 }]
+        );
+        picks.spy = Some(0);
+        picks.insert_to = empire_row(&state, Some(me), 0);
+        assert_eq!(picks.insert_to, Some(them));
+        assert_eq!(
+            insert_order(&picks),
+            Some(Command::InsertSpy {
+                spy: 0,
+                target: them
+            })
+        );
+        let retire = retire_order(&state, Some(me), &picks, &[]);
+        assert_eq!(retire, Some(Command::RetireSpy { spy: 0 }));
+        // Once told to retire the box is ticked and says so.
+        let queued = [retire.unwrap()];
+        assert_eq!(retire_order(&state, Some(me), &picks, &queued), None);
+        let shown = spy_list_content(&state, Some(me), &picks, &queued, None);
+        assert_eq!(shown.view.checks.get(RETIRE), Some(&true));
+        assert_eq!(shown.view.texts["espRROrd"], "LDRSEORT");
+    }
+
+    #[test]
+    fn the_leaders_tab_counts_the_council() {
+        let state = game();
+        let me = state.empires[1].id;
+        let c = leaders_content(&state, Some(me), &Picks::default(), None);
+        let n = c.tables[0].rows.len();
+        let header = &c.view.texts["_leftbox//@15,13"];
+        if n == 0 {
+            assert_eq!(header, "LDRSPHCO");
+        } else {
+            assert_eq!(header, "LDRSCOUN");
+        }
+    }
+}

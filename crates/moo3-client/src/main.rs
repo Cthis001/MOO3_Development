@@ -37,7 +37,7 @@ use std::process::ExitCode;
 use std::sync::Arc;
 
 use moo3_client::screen::{lay_out, transform, TextStyle, View};
-use moo3_client::{battle_panel, choose_race, main_screen};
+use moo3_client::{battle_panel, choose_race, main_screen, personnel};
 use moo3_client::{Assets, Camera, Image, Placed, Scene, Session};
 use moo3_core::EmpireId;
 use moo3_data::rules::galaxy::GalaxyMenu;
@@ -731,6 +731,8 @@ struct Hud {
     /// The foreign office shows its ORION SENATE tab, with this bill
     /// picked.
     fo_senate: bool,
+    /// The Personnel screen's tabs and picks.
+    personnel: moo3_client::personnel::Picks,
     fo_bill: Option<usize>,
     tech_school: usize,
     /// The display strings, for the policies' descriptions.
@@ -852,6 +854,14 @@ fn content_pictures(
         }
     }
     out
+}
+
+/// What a click on the Personnel screen hit ([`Hud::personnel_hit`]).
+struct PersonnelHit {
+    panel: String,
+    name: String,
+    opens: Option<String>,
+    row: Option<(&'static str, usize)>,
 }
 
 /// Where the system panel's layout goes so that its root lands on
@@ -1071,6 +1081,7 @@ impl Hud {
             fo_theme: None,
             fo_draft: Default::default(),
             fo_senate: false,
+            personnel: Default::default(),
             fo_bill: None,
             tech_school: 0,
             strings,
@@ -1725,8 +1736,31 @@ impl Hud {
                 screen = l;
             }
         }
+        // The Personnel screen as the original lays it out with ESPIONAGE
+        // open.
+        if screen.name == personnel::SCREEN && self.personnel.espionage {
+            if let Some(l) = self
+                .all
+                .get(&personnel::ESPIONAGE_SCREEN.to_ascii_lowercase())
+            {
+                screen = l;
+            }
+        }
         let mut content =
             main_screen::screen_content(&screen.name, state, player, &self.names, queued);
+        if screen.name == personnel::SCREEN {
+            content =
+                personnel::leaders_content(state, player, &self.personnel, self.strings.as_ref());
+        }
+        if screen.name == personnel::ESPIONAGE_SCREEN {
+            content = personnel::espionage_content(
+                state,
+                player,
+                &self.personnel,
+                queued,
+                self.strings.as_ref(),
+            );
+        }
         if screen.name == main_screen::FINANCE_TABS[0].1 {
             let (view, _) = main_screen::budget_tab(
                 self.budget_item,
@@ -1808,6 +1842,166 @@ impl Hud {
             );
         }
         Some((screen, main_screen::screen_origin(screen), content))
+    }
+
+    /// The Personnel screen's panels laid over it: LIST OF SPIES, and
+    /// AGENT INSERTION over that, while they are open.
+    fn personnel_panels(
+        &self,
+        screen: &moo3_data::layout::Layout,
+        origin: [f32; 2],
+        state: &GameState,
+        player: Option<EmpireId>,
+        queued: &[Command],
+    ) -> Vec<(
+        &moo3_data::layout::Layout,
+        [f32; 2],
+        main_screen::ScreenContent,
+    )> {
+        let mut out = Vec::new();
+        let p = &self.personnel;
+        if screen.name != personnel::ESPIONAGE_SCREEN || !p.spy_list {
+            return out;
+        }
+        let Some(list) = self.all.get(&personnel::SPIES_TAB.to_ascii_lowercase()) else {
+            return out;
+        };
+        let Some(at) = moo3_client::screen::areas(screen, origin, &View::default())
+            .into_iter()
+            .find(|a| a.name == personnel::RIGHT_AT)
+            .map(|a| a.at)
+        else {
+            return out;
+        };
+        let content = personnel::spy_list_content(state, player, p, queued, self.strings.as_ref());
+        let inside = moo3_client::screen::areas(list, at, &View::default())
+            .into_iter()
+            .find(|a| a.name == personnel::INSERTION_AT)
+            .map(|a| a.at);
+        out.push((list, at, content));
+        if let (true, Some(at), Some(panel)) = (
+            p.inserting,
+            inside,
+            self.all.get(&personnel::INSERTION.to_ascii_lowercase()),
+        ) {
+            out.push((panel, at, personnel::insertion_content(state, player, p)));
+        }
+        out
+    }
+
+    /// What a click on the Personnel screen hit: in a panel over it (the
+    /// panel's name), or on the screen; the rect's name and target, and
+    /// the row of the list under it with that list's rect.
+    fn personnel_hit(
+        &self,
+        q: [f32; 2],
+        state: &GameState,
+        player: Option<EmpireId>,
+        queued: &[Command],
+    ) -> Option<PersonnelHit> {
+        let (screen, origin, content) = self.open_content(state, player, queued)?;
+        if screen.name != personnel::SCREEN && screen.name != personnel::ESPIONAGE_SCREEN {
+            return None;
+        }
+        let panels = self.personnel_panels(screen, origin, state, player, queued);
+        let all = std::iter::once((screen, origin, content)).chain(panels);
+        let mut found = None;
+        // The topmost panel takes the click.
+        for (layout, at, content) in all {
+            let parts = moo3_client::screen::areas(layout, at, &content.view);
+            if layout.name != screen.name && !parts.first().is_some_and(|a| a.contains(q)) {
+                continue;
+            }
+            let rect = moo3_client::screen::hit(&parts, q);
+            let row = content.tables.iter().find_map(|t| {
+                let area = parts.iter().find(|a| a.name == t.rect && a.contains(q))?;
+                Some((t.rect, t.row_at(area.at[1], q[1])?))
+            });
+            found = Some(PersonnelHit {
+                panel: layout.name.clone(),
+                name: rect.map(|a| a.name.clone()).unwrap_or_default(),
+                opens: rect.and_then(|a| a.opens.clone()),
+                row,
+            });
+        }
+        found
+    }
+
+    /// A click on the Personnel screen: its tabs, the espionage tab's
+    /// buttons and lists, and the panels over it. `None` when the click is
+    /// not the screen's.
+    fn personnel_click(
+        &mut self,
+        q: [f32; 2],
+        right: bool,
+        state: &GameState,
+        player: Option<EmpireId>,
+        queued: &[Command],
+    ) -> Option<Option<Command>> {
+        let hit = self.personnel_hit(q, state, player, queued)?;
+        let p = &mut self.personnel;
+        let opens = hit.opens.as_deref();
+        if hit.panel == personnel::INSERTION {
+            match hit.name.as_str() {
+                personnel::INSERT => {
+                    let order = personnel::insert_order(p);
+                    p.inserting = false;
+                    return Some(order);
+                }
+                personnel::CANCEL => p.inserting = false,
+                _ => {
+                    if let Some((_, r)) = hit.row {
+                        p.insert_to = personnel::empire_row(state, player, r);
+                    }
+                }
+            }
+            return Some(None);
+        }
+        match (hit.name.as_str(), opens) {
+            (_, Some(personnel::LEADERS_TAB)) => p.espionage = false,
+            (_, Some(personnel::ESPIONAGE_TAB)) => p.espionage = true,
+            (_, Some(personnel::SPIES_TAB)) => p.spy_list = true,
+            (_, Some(personnel::AGENTS_TAB)) => {
+                p.spy_list = false;
+                p.inserting = false;
+            }
+            (_, Some(personnel::INSERTION)) => p.inserting = p.spy.is_some(),
+            (personnel::RETIRE, _) => {
+                return Some(personnel::retire_order(state, player, p, queued));
+            }
+            (personnel::CIRCLE_BOX, _) => p.circle = personnel::next_circle(p.circle(), right),
+            (personnel::RECRUIT, _) => {
+                return Some(Some(Command::RecruitSpy { circle: p.circle() }));
+            }
+            (personnel::DELETE, _) => {
+                let index = p
+                    .training
+                    .and_then(|r| personnel::training_index(state, player, queued, r))
+                    .flatten();
+                p.training = None;
+                return Some(index.map(|index| Command::CancelRecruit { index }));
+            }
+            (personnel::RECALL, _) => {
+                let mut orders = p
+                    .field
+                    .map(|them| personnel::recall_orders(state, player, them))
+                    .unwrap_or_default();
+                let first = (!orders.is_empty()).then(|| orders.remove(0));
+                self.ground_orders.extend(orders);
+                return Some(first);
+            }
+            _ => match hit.row {
+                Some((personnel::TRAINING, r)) => p.training = Some(r),
+                Some((personnel::AGENTS, r)) => p.field = personnel::empire_row(state, player, r),
+                Some((personnel::COUNCIL, r)) => p.leader = r,
+                Some((personnel::SPIES, r)) => {
+                    p.spy = personnel::spy_row(state, player, r);
+                    p.inserting = false;
+                }
+                _ => return None,
+            },
+        }
+        Some(None)
     }
 
     /// The open policy panel: its layout, where it goes and its view.
@@ -2174,6 +2368,9 @@ impl Hud {
                 _ => {}
             }
             return (true, None);
+        }
+        if let Some(order) = self.personnel_click(q, right, state, player, queued) {
+            return (true, order);
         }
         if let Some((screen, origin, content)) = self.open_content(state, player, queued) {
             let tables = moo3_client::screen::areas(screen, origin, &View::default());
@@ -3115,6 +3312,9 @@ impl Hud {
         }
         if let Some((panel, at, content)) = self.senate_panel(screen, origin, state, player, queued)
         {
+            out.extend(content_pictures(panel, at, &content, painter));
+        }
+        for (panel, at, content) in self.personnel_panels(screen, origin, state, player, queued) {
             out.extend(content_pictures(panel, at, &content, painter));
         }
         out

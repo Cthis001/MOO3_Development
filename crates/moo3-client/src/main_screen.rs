@@ -936,7 +936,7 @@ pub const SCREENS: &[(&str, &str)] = &[
     ("MainUI_TechPanel_Frame", "Technology_screen"),
     ("MainUI_FinancePanel_Frame", "BudgetScreen"),
     ("MainUI_EmpirePanel_Frame", "Empire_screen"),
-    ("MainUI_LeadersPanel_Frame", "Personnel_Screen"),
+    ("MainUI_LeadersPanel_Frame", crate::personnel::SCREEN),
     (
         "MainUI_ForeignOfficePanel_Frame",
         "ForeignOffice_screen_Matrix",
@@ -1370,7 +1370,6 @@ pub fn screen_content(
         "BudgetScreen" => finance(state, e, names, &mut c),
         "ForeignOffice_screen_Matrix" => foreign_office(state, e.id, &mut c.view),
         "ShipDesignScreen" => c.tables.push(design_list(e)),
-        "Personnel_Screen" => personnel(state, e, &mut c.view),
         "Victory_screen" => {
             let them = analysed_empire(state, e.id);
             victory_overview(state, e.id, them, &mut c.view);
@@ -2714,53 +2713,6 @@ pub fn design_list(e: &moo3_sim::Empire) -> Table {
 /// sample values in every one of these places (a name, hobbies, an
 /// agenda, an action panel full of 5s); what the sim does not have yet
 /// is left blank or out, so no sample shows as if it were real.
-fn personnel(state: &GameState, e: &moo3_sim::Empire, view: &mut View) {
-    let rules = state.races.as_ref();
-    let race = rules
-        .and_then(|r| r.race_for(e.id, e.race))
-        .map(|r| r.race.name.clone())
-        .unwrap_or_default();
-    let mut set = |k: &str, v: String| {
-        view.texts.insert(k.into(), v);
-    };
-    set("psoLNamR", String::new());
-    set("psoLRacR", race);
-    for k in ["psoLCirR", "psoLPeAR", "psoLHiAR"] {
-        set(k, String::new());
-    }
-    match &e.ruler {
-        Some(r) => {
-            let leaders = rules.map(|r| &r.leaders);
-            use moo3_data::rules::leader::{TraitRow, TRAIT_COLUMNS};
-            let row = |rows: Option<&Vec<TraitRow<TRAIT_COLUMNS>>>, i: u8| {
-                rows.and_then(|t| t.get(i as usize))
-                    .map(|t| t.name.clone())
-                    .unwrap_or_default()
-            };
-            set("psoLNamR", r.name.full());
-            set("psoLRnkR", "Ruler".into());
-            set("psoLAbiR", r.ability.to_string());
-            set("psoLAmbR", r.ambition.to_string());
-            set("psoLLucR", r.luck.to_string());
-            set("psoLCloR", r.persuasion.to_string());
-            set("psoLStyR", row(leaders.map(|l| &l.style), r.style));
-            let kind = row(leaders.map(|l| &l.kind), r.kind);
-            let nature = row(leaders.map(|l| &l.nature), r.nature);
-            set("psoLPltR", format!("{kind}, {nature}"));
-        }
-        None => {
-            for k in [
-                "psoLRnkR", "psoLAbiR", "psoLAmbR", "psoLLucR", "psoLCloR", "psoLStyR", "psoLPltR",
-            ] {
-                set(k, String::new());
-            }
-        }
-    }
-    // The sample leader's picture, its eye-points box and the action panel.
-    view.hide.push("psoLPicR".into());
-    view.hide.push("EUINRect@415,275".into());
-}
-
 /// The victory overview's empire box (`SelEmpDR`, a drop-down menu in the
 /// original): a click picks the next empire to analyse.
 pub const ANALYSED_BOX: &str = "SelEmpDR";
@@ -3344,12 +3296,6 @@ mod tests {
         let victory = screen_content("Victory_screen", &state, None, &Names::default(), &[]);
         assert_eq!(victory.view.values["Theirs: %numShips%"], "-");
         assert_eq!(victory.view.texts["StgAllsR"], "Strongest Allies:/p-");
-        // No made-up sample from the layout is left showing.
-        let staff = screen_content("Personnel_Screen", &state, None, &Names::default(), &[]);
-        for k in ["psoLNamR", "psoLCirR", "psoLPeAR"] {
-            assert_eq!(staff.view.texts[k], "", "{k}");
-        }
-        assert!(staff.view.hide.iter().any(|h| h == "psoLPicR"));
         let yards = screen_content("ShipDesignScreen", &state, None, &Names::default(), &[]);
         let shown = &state.empires[shown_empire(&state, None).map_or(0, |e| e.0 as usize)];
         let live = shown.designs.iter().filter(|d| !d.deleted).count();
