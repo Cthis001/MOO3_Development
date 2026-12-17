@@ -149,9 +149,81 @@ desync check.
   original, so we can pick our own format (e.g. little-endian with a
   version byte).
 
+## What a LAN game sends (plan item 2.12)
+
+cthis played the original between two PCs on 2026-12-17: the host on
+Windows, a client under Wine on Linux, eight computer empires, three turns
+and a task-force move. A tcpdump capture on port 25711 (kept in the RE
+workspace, not in git) was read with `tools/re/lan_capture.py`. It confirms
+the static findings above and adds these.
+
+**Discovery (UDP 25711).** A machine on the LAN screen broadcasts one byte,
+`B`, to 255.255.255.255:25711 about every 2.5 seconds. A host answers each
+by unicast with 128 bytes: `R`, the game's name (ASCII, padded with zeros)
+and set-up fields; part of the rest is uninitialised memory.
+
+**Framing.** Every TCP message is a 4-byte big-endian length that does
+not count itself, then one event. The event's 8-byte tag is stored with
+its bytes reversed (`gniPnnoC` on the wire is `ConnPing`). Then come a
+1-byte count and that many 16-bit player ids: **the first is the sender**
+(1 = host, 2 = the client; 0 while the client has no seat), the rest the
+recipients. All numbers are big-endian.
+
+**Lobby.** The client sends `StrtInfo` with the game data set path and its
+player name; the host sends `StrtInfo` updates (game data set, game name,
+"slot|name|" lists), `EdRtGrup` (race-group edits), `GlxyCnfg` (galaxy
+settings, 94 bytes) and each side a 950-byte `PlryCnfg`.
+
+**Heartbeat.** `ConnPing` carries two floats and a byte: the sender's clock
+in seconds and 0 for a request, or the requester's clock, the answerer's
+clock and 1 for an answer. Each side pings the other about every 10
+seconds.
+
+**A turn.** Seen on all four turns:
+
+1. Each human's machine sends its own `EPCMDBUF` when the player ends the
+   turn. The host sends one `EPCMDBUF` **for every empire it runs**: its
+   player, the New Orions (slot 0) and every computer empire (slots 24 to
+   31 here). The computer empires' orders are made on the host only and
+   sent like a person's; the client does not run their AI.
+2. As soon as a machine holds every buffer of the turn, it sends its keys
+   (`PCMDBUFK`: slot, 16-bit turn, 32-bit length 8, the 8 key bytes), the
+   host all ten in one packet. Each buffer has a **new key every turn**,
+   and every key byte is two nibbles from {5, 6, 9, 10}, as `0x6fb860`
+   makes them.
+3. `GenWait` events mark the phases: a slot byte, the phase tag reversed
+   (`waitBuld`, `waitProc`, `waitKeys`, `scbtInit`, `bombDone`, `gcbtInit`,
+   `gcbtDone`, `ageGDone`) and a byte that is not set (it varies with the
+   same phase). The host sends one per phase for each empire it runs; the
+   client one per phase for its own slot.
+
+The host does not echo the client's buffer back to it.
+
+**Orders.** All 44 buffers XOR-decrypt with their key and inflate to their
+stated size, and parse to the end as the `AICMD` layout in
+`orders-espionage-aging.md`: tag (bytes reversed, `1  AICMD` for `AICMD  1`
+and so on), a recipient count of 0, target and second object, flag, type,
+then the arguments. 18 to 71 orders per buffer. Every empire re-sends its
+settings each turn: types 57, 58, 59 and 60 make up most of each buffer,
+six or four at a time with an index argument (1 to 6, 1 to 10). Types
+46, 47 and 55 appear on the first turn only, three per starting task
+force; 47 is `AICMD  B` and carries the task force's name ("Scout Task
+Force", "Colony Task Force"), so these set up the starting fleets. The host
+player's move of all three task forces to one star shows up as type 64
+with arguments (10, 1) on each of the three task forces (after a (-1, 0)
+for each); taking 64 as "set destination" is a guess.
+
+**For the port.** The rewrite does not need to talk to the original, and
+`docs/design/multiplayer-protocol.md` keeps its own choices. The one real
+difference: the original sends the computer empires' orders from the host,
+where the port has every machine compute them inside the deterministic
+turn. Both keep all machines in step; the port's way sends less and does
+not trust the host with the AI. Nothing in the capture asks for a change.
+
 ## Open questions for the next pass
 
-1. Where the 8-byte keys are generated (random source, per turn or per game).
+1. ~~Where the 8-byte keys are generated~~: `0x6fb860`, a new key per
+   buffer per turn (seen in the LAN capture).
 2. The five AI phase methods and the "aging the galaxy" calls (production,
    growth, research, morale).
 3. Payload layout of each `AICMD` variant and the list of command IDs inside

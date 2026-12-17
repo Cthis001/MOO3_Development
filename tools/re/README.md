@@ -24,6 +24,7 @@ Needs `pip install --user pefile capstone`.
 | `colreport.py` | `python colreport.py Spreadsheets.mob out/col_strings.tsv out/tag_usage.tsv` | Per-sheet summary (markdown) of which tables code names. |
 | `decomp_tags.py` | `python decomp_tags.py out/decomp_x.c > out/x_annot.c` | Shows 4-character ASCII immediates in decompiler output as text, so 8-character tag lookups are readable. |
 | `ptrscan.py` | `python ptrscan.py moo3.exe 91f654` | Finds every place a 32-bit pointer value appears in the image. |
+| `lan_capture.py` | `python lan_capture.py capture.pcap [slot,turn]` | Reads a tcpdump capture of the original's LAN game (port 25711): discovery packets, each stream's events, and every command buffer decrypted and parsed into orders. Keep the capture in the workspace. |
 
 ## Ghidra (headless)
 
