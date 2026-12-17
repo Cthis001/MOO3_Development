@@ -2947,6 +2947,223 @@ pub const DESIGN_MODEL: &str = "_voxel";
 pub const CONFIRM_DESIGN: &str = "CONFIRM DESIGN";
 pub const SHIPYARDS: &str = "ShipDesignScreen";
 
+/// The shipyards' FLEETS tab (`ShipDesign_Forces`), which its tab swaps
+/// in for the design panel (`shipDesi`) at `shde_dst`; its lists, its
+/// Show boxes, the task force buttons' panel and where that goes.
+pub const FLEETS_TAB: &str = "ShipDesign_Forces";
+pub const FLEETS_TAB_AT: &str = "shde_dst";
+pub const DESIGN_TAB_PANEL: &str = "shipDesi";
+pub const FLEET_LIST: &str = "sdfFLDSR";
+pub const FLEET_SHIPS: &str = "sdfSLDRc";
+pub const FLEET_BUTTONS: &str = "FleetList_ButtonsTF";
+pub const FLEET_BUTTONS_AT: &str = "sdfShBuR";
+pub const DISBAND_TASK_FORCE: &str = "Disband Task Force";
+/// The Show boxes, by their words: the reserve's ships (by system), the
+/// active task forces, and only those at the picked line's system.
+pub const FLEET_SHOW: [&str; 3] = ["Reserves", "Active Task Forces", "System"];
+pub const FLEET_SHOW_KEYS: [&str; 3] = [
+    "sdfRChBo@141,3/EUINRect@276,4",
+    "sdfRChBo@141,3/EUINRect@366,4",
+    "sdfRChBo@141,3/EUINRect@502,4",
+];
+
+/// What the FLEETS tab has picked.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct FleetPicks {
+    /// Show boxes ticked, a bit each ([`FLEET_SHOW`]).
+    pub show: u8,
+    /// The picked line: a task force, or the reserve at a star.
+    pub line: Option<FleetLine>,
+}
+
+impl Default for FleetPicks {
+    fn default() -> Self {
+        Self {
+            show: 0b011,
+            line: None,
+        }
+    }
+}
+
+/// A line of the FLEETS tab's task force list.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum FleetLine {
+    TaskForce(moo3_core::TaskForceId),
+    Reserve(moo3_core::StarId),
+}
+
+fn fleet_star(state: &GameState, star: moo3_core::StarId) -> String {
+    state
+        .galaxy
+        .names
+        .get(star.0 as usize)
+        .cloned()
+        .unwrap_or_else(|| format!("Star {}", star.0))
+}
+
+/// The FLEETS tab's task force list, in order: the empire's active task
+/// forces (by name), then its reserve, a line per system holding reserve
+/// ships, as the Show boxes allow. "System" keeps only lines at the
+/// picked line's system.
+pub fn fleet_lines(state: &GameState, me: EmpireId, picks: FleetPicks) -> Vec<FleetLine> {
+    let star_of = |line: FleetLine| match line {
+        FleetLine::TaskForce(id) => state
+            .fleets
+            .task_forces
+            .iter()
+            .find(|t| t.id == id)
+            .map(|t| t.star),
+        FleetLine::Reserve(star) => Some(star),
+    };
+    let here = picks.line.and_then(star_of);
+    let mut out = Vec::new();
+    if picks.show & 0b010 != 0 {
+        let mut forces: Vec<_> = state
+            .fleets
+            .task_forces
+            .iter()
+            .filter(|t| t.owner == me && t.active())
+            .collect();
+        forces.sort_by(|a, b| a.name.cmp(&b.name).then(a.id.cmp(&b.id)));
+        out.extend(forces.iter().map(|t| FleetLine::TaskForce(t.id)));
+    }
+    if picks.show & 0b001 != 0 {
+        let mut stars: Vec<_> = state
+            .fleets
+            .ships
+            .iter()
+            .filter(|s| s.owner == me && !s.gone && s.task_force.is_none())
+            .map(|s| s.star)
+            .collect();
+        stars.sort();
+        stars.dedup();
+        out.extend(stars.into_iter().map(FleetLine::Reserve));
+    }
+    if picks.show & 0b100 != 0 {
+        if let Some(here) = here {
+            out.retain(|l| star_of(*l) == Some(here));
+        }
+    }
+    out
+}
+
+/// The ships of a line: a task force's, or the reserve's at a star.
+fn line_ships(state: &GameState, me: EmpireId, line: FleetLine) -> Vec<&moo3_sim::fleet::Ship> {
+    state
+        .fleets
+        .ships
+        .iter()
+        .filter(|s| s.owner == me && !s.gone)
+        .filter(|s| match line {
+            FleetLine::TaskForce(id) => s.task_force == Some(id),
+            FleetLine::Reserve(star) => s.task_force.is_none() && s.star == star,
+        })
+        .collect()
+}
+
+/// What the FLEETS tab shows: the task force list (name, size, mission,
+/// where, ships, upkeep-free cost) with the picked line marked, the
+/// picked line's ships by design (name, size, mission, how many, cost),
+/// and the Show boxes.
+pub fn fleets_content(
+    state: &GameState,
+    player: Option<EmpireId>,
+    picks: FleetPicks,
+) -> ScreenContent {
+    let mut c = ScreenContent::default();
+    for (k, key) in FLEET_SHOW_KEYS.iter().enumerate() {
+        c.view
+            .checks
+            .insert((*key).into(), picks.show & (1 << k) != 0);
+    }
+    let Some(me) = shown_empire(state, player) else {
+        return c;
+    };
+    let Some(e) = state.empire(me) else { return c };
+    let rules = state.fleet_rules.as_ref().map(|f| &f.task_forces);
+    let cost = |ships: &[&moo3_sim::fleet::Ship]| -> i64 {
+        ships
+            .iter()
+            .filter_map(|s| e.designs.get(usize::from(s.design)))
+            .map(|d| d.cost.trunc())
+            .sum()
+    };
+    let mut list = Table::new(
+        FLEET_LIST,
+        &[0, 230, 370, 530, 780, 870],
+        &["NAME", "SIZE", "MISSION", "LOCATION", "SHIPS", "COST"],
+    );
+    for line in fleet_lines(state, me, picks) {
+        let ships = line_ships(state, me, line);
+        let mark = if picks.line == Some(line) { "> " } else { "" };
+        let row = match line {
+            FleetLine::TaskForce(id) => {
+                let Some(t) = state.fleets.task_forces.iter().find(|t| t.id == id) else {
+                    continue;
+                };
+                let size = rules
+                    .and_then(|r| r.sizes.get(usize::from(t.size)))
+                    .map(|s| s.name.clone())
+                    .unwrap_or_default();
+                let mission = rules
+                    .and_then(|r| r.missions.get(usize::from(t.mission)))
+                    .map(|m| m.name.clone())
+                    .unwrap_or_default();
+                let at = if t.travel.is_some() {
+                    format!(
+                        "to {}",
+                        fleet_star(state, t.travel.as_ref().map_or(t.star, |l| l.to))
+                    )
+                } else {
+                    fleet_star(state, t.star)
+                };
+                vec![format!("{mark}{}", t.name), size, mission, at]
+            }
+            FleetLine::Reserve(star) => vec![
+                format!("{mark}Reserves"),
+                String::new(),
+                String::new(),
+                fleet_star(state, star),
+            ],
+        };
+        let mut row = row;
+        row.push(ships.len().to_string());
+        row.push(cost(&ships).to_string());
+        list.rows.push(row);
+    }
+    c.tables.push(list);
+    let ship_missions = state.fleet_rules.as_ref().map(|f| &f.task_forces.ships);
+    // The layout draws this list's headings itself.
+    let mut ships = Table::new(FLEET_SHIPS, &[0, 300, 470, 670, 850], &["", "", "", "", ""]);
+    if let Some(line) = picks.line {
+        let mut by_design: Vec<(u16, usize)> = Vec::new();
+        for s in line_ships(state, me, line) {
+            match by_design.iter_mut().find(|(d, _)| *d == s.design) {
+                Some((_, n)) => *n += 1,
+                None => by_design.push((s.design, 1)),
+            }
+        }
+        for (d, n) in by_design {
+            let Some(design) = e.designs.get(usize::from(d)) else {
+                continue;
+            };
+            let mission = ship_missions
+                .and_then(|m| m.get(design.mission as usize))
+                .map(|m| m.name.clone())
+                .unwrap_or_default();
+            ships.rows.push(vec![
+                design.name.clone(),
+                design.hull_size.to_string(),
+                mission,
+                n.to_string(),
+                design.cost.trunc().to_string(),
+            ]);
+        }
+    }
+    c.tables.push(ships);
+    c
+}
+
 /// What the player's empire can design with: its catalog of parts
 /// (`0x4fb980`) and the missions.
 fn design_catalog(
@@ -4927,6 +5144,67 @@ mod tests {
             .unwrap();
         assert_eq!(theirs[2], "Yea");
         assert!(votes.iter().any(|r| r[0] == state.empires[1].name));
+    }
+
+    #[test]
+    fn the_fleets_tab_lists_task_forces_and_reserves() {
+        use moo3_sim::{CommandBuffer, Issuer};
+        let Some(mut state) = crate::orders::tests::real_game() else {
+            eprintln!("skipped: set MOO3_INSTALL_DIR to a Master of Orion 3 install to run");
+            return;
+        };
+        let me = EmpireId(1);
+        let picks = FleetPicks::default();
+        let lines = fleet_lines(&state, me, picks);
+        let forces = state
+            .fleets
+            .task_forces
+            .iter()
+            .filter(|t| t.owner == me && t.active())
+            .count();
+        assert!(forces > 0);
+        assert_eq!(
+            lines
+                .iter()
+                .filter(|l| matches!(l, FleetLine::TaskForce(_)))
+                .count(),
+            forces
+        );
+        // A picked task force lists its ships by design; its line is
+        // marked.
+        let picked = FleetPicks {
+            line: lines.first().copied(),
+            ..picks
+        };
+        let c = fleets_content(&state, Some(me), picked);
+        assert!(c.tables[0].rows[0][0].starts_with("> "));
+        assert!(!c.tables[1].rows.is_empty());
+        assert!(c.view.checks[FLEET_SHOW_KEYS[0]]);
+        // Disbanding sends its ships to the reserve, which then has a line.
+        let FleetLine::TaskForce(id) = lines[0] else {
+            panic!("task forces come first");
+        };
+        let r = state.advance(&[CommandBuffer {
+            issuer: Issuer::Empire(me),
+            turn: state.turn,
+            commands: vec![Command::DisbandTaskForce { task_force: id }],
+        }]);
+        assert!(r.rejected.is_empty(), "{:?}", r.rejected);
+        let lines = fleet_lines(&state, me, picks);
+        assert!(lines.iter().any(|l| matches!(l, FleetLine::Reserve(_))));
+        // Only the reserve shown, then only the picked line's system.
+        let only = FleetPicks {
+            show: 0b001,
+            line: None,
+        };
+        assert!(fleet_lines(&state, me, only)
+            .iter()
+            .all(|l| matches!(l, FleetLine::Reserve(_))));
+        let here = FleetPicks {
+            show: 0b111,
+            line: lines.first().copied(),
+        };
+        assert!(fleet_lines(&state, me, here).len() <= lines.len());
     }
 
     #[test]
