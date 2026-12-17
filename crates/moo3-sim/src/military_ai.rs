@@ -798,8 +798,8 @@ impl Plan<'_> {
 /// 10, `0x62d5d0`). See `docs/reverse-engineering/ai.md`, "Defending
 /// colonies" and "Attacks".
 ///
-/// Every task force of an empire it may fight that sits at a star where
-/// it has a planet is a threat: its hull points scaled by
+/// Every task force of an empire it may fight that sits at, or is heading
+/// for, a star where it has a planet is a threat: its hull points scaled by
 /// [`tech_factor`]. Under enforced peace only once the peace has run out.
 /// Its own warship task forces defend a threatened system, attack an
 /// empire, or are free. Defenders a system can spare and attackers whose
@@ -838,14 +838,14 @@ pub fn deploy(state: &GameState, me: EmpireId, rng: &mut GameRng) -> Vec<Command
     let mine = tech_level(state, &races.research, me);
     let mut threats: BTreeMap<usize, Fixed> = BTreeMap::new();
     for tf in &state.fleets.task_forces {
-        if tf.owner == me || !tf.active() || tf.travel.is_some() {
+        if tf.owner == me || !tf.active() {
             continue;
         }
         let fights = match state.diplomacy.relation(me, tf.owner) {
             Some(r) if r.stance == Stance::EnforcedPeace => r.peace_turns <= 0,
             _ => state.diplomacy.hostile(me, tf.owner),
         };
-        let star = tf.star.0 as usize;
+        let star = tf.travel.as_ref().map_or(tf.star, |l| l.to).0 as usize;
         if !fights || !planet_of(star, me) {
             continue;
         }
