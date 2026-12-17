@@ -101,7 +101,7 @@ the same 2002 print as far as checked; differences, if any, were not reviewed.
 | Rule | Manual | Game | Status |
 |---|---|---|---|
 | New colony | Starts with 1 pop point | Readme: Yellow pod gives 1/2, Red gives 1/4. `MilitaryAI.txt` `StartingPopulation` (AI planning table) says colony ship 1.1 (Green+), 0.8 (Y1), 0.65 (Y2), 0.5 (R1), 0.35 (R2) | Differs; the real per-pod value is in code. Needs a test |
-| Outposts | 0.1 pop (p. 46) and 0.25 pop (p. 108); manual contradicts itself | AI table says 0.05 per outpost ship | Unconfirmed |
+| Outposts | 0.1 pop (p. 46) and 0.25 pop (p. 108); manual contradicts itself | The landing (`0x6ad690`) settles the outpost's region with `MilitaryAI.txt` `StartingPopulation[climate class][OutpostShip]`, whatever the pod count; the table is not the AI's alone (`ships-and-task-forces.md`, "Landing") | Game wins (settled from the code, 2026-12-17) |
 | Colony vs outpost | — | Below 1.0 pop a planet is an outpost; name shown lower-case; no building until the turn after landing (Readme) | Game only |
 | Food | 1 food per pop; below 100% slower growth; 50% no growth; below 50% deaths | Starvation unrest 5 per pop unfed (`unrest.txt`); growth tables in `Population.txt`/`habitability.txt` | Agrees in principle; thresholds not in data |
 | Growth rate | — | Max growth 1.0% to 5.0% by fertility (`MaxGrowthRate`) | Game only |
