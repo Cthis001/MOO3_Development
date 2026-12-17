@@ -29,6 +29,9 @@ pub fn orders(state: &GameState, empire: EmpireId) -> Vec<Command> {
     // The finance adviser follows (`0x61e6d0`).
     let budget = crate::finance_ai::orders(state, empire, true, &out, &mut rng);
     out.extend(budget);
+    // Then the administration's ministries think (`0x65e570`); of them
+    // only intelligence acts here.
+    send_spies(state, empire, &mut rng, &mut out);
     if may_settle(state, empire) {
         settle(state, empire, &mut rng, &mut out);
     }
@@ -303,6 +306,141 @@ fn foreign_office(state: &GameState, empire: EmpireId, rng: &mut GameRng, out: &
 /// bill it has not voted on, or during an election casts its ballot
 /// (`0x622840`). Its proposals come before, with its messages
 /// ([`foreign_office`]).
+/// The intelligence ministry's think (`tAIIntelligence` slot 9,
+/// `0x623180`, from the administration's slot 9 after the finance
+/// adviser): it sends spies on the bench into other empires. A person's
+/// empire sends none.
+///
+/// It sends at most the spies on the bench less half (towards zero) of
+/// all the office's places. Two squared lists (floor 0.2 of the average)
+/// are filled over every other slot the game has with a relation record
+/// on this side:
+///
+/// * the first weighs a third of minus its casus belli, plus 20 for the
+///   empire this one means to fight, plus, for an empire that is alive,
+///   `10c` (`c` the artifacts it holds that this one does not), `10c`
+///   more with the Antaran win on, and `10c` more for each of the
+///   conquest and diplomatic wins that is off when it is on;
+/// * the second the same plus five times how many more technologies
+///   this one knows than that one (`0x55be80` state 3, allowance 5).
+///
+/// Each goes in rounded up when above 0. Then the office's spies in
+/// order, while too few have gone: one on the bench draws from the
+/// second list when it is of the Science circle (6) and that list has
+/// anyone, else from the first when it has anyone (the AI's stream);
+/// a draw of an empire that is alive gets the insert order (office slot
+/// 32, `0x68a100`) and counts as sent.
+fn send_spies(state: &GameState, empire: EmpireId, rng: &mut GameRng, out: &mut Vec<Command>) {
+    use crate::projects::{ceil, state as pstate, status_with};
+    use crate::victory::kind;
+    let Some(me) = state.empire(empire) else {
+        return;
+    };
+    if me.controller == crate::empire::Controller::Human {
+        return;
+    }
+    let Some(office) = state.spies.office(empire) else {
+        return;
+    };
+    let bench = office
+        .spies
+        .iter()
+        .flatten()
+        .filter(|s| s.status == crate::spies::status::BENCH)
+        .count() as i64;
+    let to_send = bench - office.spies.len() as i64 / 2;
+    if to_send <= 0 {
+        return;
+    }
+    let known = |e: &crate::empire::Empire| -> i64 {
+        let Some(rules) = state.races.as_ref() else {
+            return 0;
+        };
+        let research = &rules.research;
+        let n = research.applications.len().min(e.tech.apps.len());
+        (0..n)
+            .filter(|&i| {
+                status_with(research, &e.tech, i, 5) == pstate::COMPLETE
+                    && e.tech.apps[i].project.is_some()
+            })
+            .count() as i64
+    };
+    let mine_known = known(me);
+    let artifacts = &state.antarans;
+    let holds = |x: EmpireId| -> Vec<usize> {
+        (0..artifacts.holders.len())
+            .filter(|&k| artifacts.holders[k].contains(&x))
+            .collect()
+    };
+    let mine = holds(empire);
+    let won = |k: u8| state.victory.enabled[k as usize];
+    let d = &state.diplomacy;
+    let mut grudges: Vec<(EmpireId, i64)> = Vec::new();
+    let mut science: Vec<(EmpireId, i64)> = Vec::new();
+    for o in state.empires.iter().filter(|o| o.id != empire) {
+        let Some(side) = d.relation(empire, o.id).and_then(|r| r.side(empire)) else {
+            continue;
+        };
+        let mut w = Fixed::from_int(-i64::from(side.casus_belli)).div_int(3);
+        if me.fight == Some(o.id) {
+            w += Fixed::from_int(20);
+        }
+        if o.alive {
+            let c = holds(o.id).iter().filter(|k| !mine.contains(k)).count() as i64;
+            let mut add = c * 10;
+            if won(kind::ANTARAN) {
+                add += c * 10;
+                if !won(kind::CONQUEST) {
+                    add += c * 10;
+                }
+                if !won(kind::DIPLOMATIC) {
+                    add += c * 10;
+                }
+            }
+            w += Fixed::from_int(add);
+        }
+        let w2 = w + Fixed::from_int((mine_known - known(o)) * 5);
+        if w > Fixed::ZERO {
+            grudges.push((o.id, ceil(w)));
+        }
+        if w2 > Fixed::ZERO {
+            science.push((o.id, ceil(w2)));
+        }
+    }
+    if grudges.is_empty() && science.is_empty() {
+        return;
+    }
+    let floor = Fixed::from_ratio(1, 5).unwrap_or(Fixed::ZERO);
+    let mut sent = 0;
+    for (slot, spy) in office.spies.iter().enumerate() {
+        if sent >= to_send {
+            break;
+        }
+        let Some(spy) = spy else { continue };
+        if spy.status != crate::spies::status::BENCH {
+            continue;
+        }
+        let list = if spy.circle == crate::spies::SCIENCE_CIRCLE && !science.is_empty() {
+            &science
+        } else if !grudges.is_empty() {
+            &grudges
+        } else {
+            continue;
+        };
+        let Some(target) = crate::ground::weighted_pick(list, floor, rng) else {
+            continue;
+        };
+        if target == empire || !state.empire(target).is_some_and(|t| t.alive) {
+            continue;
+        }
+        let Ok(spy) = u16::try_from(slot) else {
+            continue;
+        };
+        sent += 1;
+        out.push(Command::InsertSpy { spy, target });
+    }
+}
+
 fn senate(state: &GameState, empire: EmpireId, rng: &mut GameRng, out: &mut Vec<Command>) {
     use crate::senate::{self as s, BillId};
     let seat = state.senate.seat(empire);
@@ -1918,6 +2056,89 @@ fn answer_messages(state: &GameState, empire: EmpireId, rng: &mut GameRng, out: 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn computers_send_half_their_bench_where_they_hold_grudges() {
+        use crate::empire::Controller;
+        use crate::spies::{status, Spy};
+        let config = crate::GalaxyConfig {
+            star_count: 30,
+            ..crate::GalaxyConfig::default()
+        };
+        let setups: Vec<_> = (0..3)
+            .map(|i| crate::EmpireSetup {
+                name: format!("E{i}"),
+                controller: Controller::Ai,
+                start: Default::default(),
+                race: i,
+                banner: Default::default(),
+                picks: None,
+            })
+            .collect();
+        let mut s = GameState::with_empires(3, &config, &setups);
+        let ids: Vec<EmpireId> = s.empires.iter().map(|e| e.id).collect();
+        let (me, foe, friend) = (ids[1], ids[2], ids[3]);
+        use crate::diplomacy::{Relation, Side, Stance};
+        for (o, cb) in [(foe, -90), (friend, 30)] {
+            // `me` is the lower id: its side comes first.
+            s.diplomacy.relations.push(Relation {
+                empires: (me, o),
+                stance: Stance::Neutral,
+                contact: 1,
+                relation: 0,
+                base: 0,
+                change: 0,
+                war_turns: 0,
+                peace_turns: 0,
+                sides: [
+                    Side {
+                        casus_belli: cb,
+                        ..Side::default()
+                    },
+                    Side::default(),
+                ],
+                war_declaration: None,
+                peace: None,
+                treaty: None,
+                pronouncements: Vec::new(),
+                trade: Vec::new(),
+                trade_mult: Fixed::ONE,
+            });
+        }
+        let bench = |circle| {
+            let mut s = Spy::new(me);
+            s.circle = circle;
+            s.status = status::BENCH;
+            Some(s)
+        };
+        let mut field = Spy::new(me);
+        field.status = status::FIELD;
+        field.target = Some(foe);
+        let field = Some(field);
+        // Four on the bench of five places: 4 - 5 / 2 = 2 go.
+        s.spies.office_mut(me).spies = vec![bench(1), field, bench(6), bench(2), bench(3)];
+        let mut out = Vec::new();
+        send_spies(&s, me, &mut GameRng::new(5), &mut out);
+        // Only the foe is weighed above 0 (30, against -10 for the friend).
+        assert_eq!(
+            out,
+            vec![
+                Command::InsertSpy {
+                    spy: 0,
+                    target: foe
+                },
+                Command::InsertSpy {
+                    spy: 2,
+                    target: foe
+                },
+            ]
+        );
+        // A person's empire sends none.
+        s.empires[1].controller = Controller::Human;
+        let mut out = Vec::new();
+        send_spies(&s, me, &mut GameRng::new(5), &mut out);
+        assert!(out.is_empty());
+    }
 
     /// Three schools; the middle one has two fields.
     fn sliders(fields: &[u8], schools: &[u8]) -> Sliders {

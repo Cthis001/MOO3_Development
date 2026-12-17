@@ -471,11 +471,46 @@ reports `ScandalCorrect`, `ScandalLie` and `ScandalAccuser` are in
 **Wrong, by a played game (2026-12-17).** The original auto-played a
 game to turn 100: by turn 100 its computer empires had 1 to 5 spies
 each and a full training line, and several of those spies had a target
-and were in the field or in prison. So something does send them out;
-the paragraph below is what pass 138 found and has not been squared
-with that yet.
+and were in the field or in prison. The paragraph after this one is
+what pass 138 found; it missed the caller below.
 
-Computer empires never send spies out. The orders to insert, extract
+**The computer sends spies (7.4, 2026-12-17).** The administration's
+fourth ministry (`+0x38`, made by `0x623030`, vtable `0x9220ac`) is
+`tAIIntelligence` by its type name, not `tAICommerce` as `ai.md` had
+it. Its slot 9 (`0x623180`) runs in the administration's slot 9
+(`0x65e570`), after the finance adviser, and calls office slot 32
+(`0x68a100`) itself with its last argument 0, so the order `0x1d` is
+sent as a person's would be. Nothing runs for a person (player type 2).
+
+1. It sends at most the spies on the bench (`0x68ca90`) less half
+   (towards zero) of the office's places (slot 15), and stops if that is
+   not above 0.
+2. Two squared lists (floor `"0.2"` at `0x92209c`, largest share `"0"`).
+   For each other slot with a player and a relation record on this
+   side (`0x5b3700`): `w` is a third of minus its casus belli (fixed
+   point, `0x6f4da0`), plus 20 when it is the empire this one means to
+   fight (the AI player record's `+0x18`, see `ai.md`, "Choosing an
+   enemy"). For an empire that exists, with `c` the artifacts it holds
+   that this one does not (`0x4649b0` lists), `w += 10c`; with the
+   Antaran win on (game `+0x31`) `10c` more, and `10c` more for each of
+   the conquest (`+0x30`) and diplomatic (`+0x32`) wins that is off. The
+   second weight is `w` plus five times (this one's known technologies
+   less that one's), each counted by `0x55be80` (state 3, allowance 5).
+   Each goes in rounded up (`0x6f3bb0`) when above 0: `w` in the first
+   list, the second in the second.
+3. With either list filled, the office's spies in order (slots 15, 16)
+   while fewer than the most have gone: a spy on the bench of the
+   Science circle (6) draws (`0x420760`, the AI's stream `0x9d8ec8`)
+   from the second list when it has anyone; any other, or a Science spy
+   when the second is empty, from the first when it has anyone. A draw
+   of another empire that exists gets the insert order (slot 32) and
+   counts.
+
+The port's is `ai::send_spies`, right after the finance adviser. Saved
+spies still do not load (`original.rs` reads no agents), so a loaded
+game starts with empty offices.
+
+Pass 138 had: computer empires never send spies out. The orders to insert, extract
 and retire (`0x1d`, `0x1c`, `0x1e`) are made only by office slot 32
 (`0x68a100`, the screen's insert) and slot 36 (`0x68d5d0`, which sends
 the screen's pending commands at spy `+0x68`), and no AI function calls
