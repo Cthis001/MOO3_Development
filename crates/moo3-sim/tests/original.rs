@@ -355,6 +355,16 @@ fn a_save_plays_on() {
         let turn = save.small_sections(&file).unwrap().game.turn;
         assert_eq!(a.turn + 1, u32::from(turn), "{file}");
         assert!(a.senate.seats.contains(&moo3_sim::senate::seat::ORION));
+        // Saved spies are the office's own, in a known status, and work
+        // abroad when they have a target.
+        for (i, o) in a.spies.offices.iter().enumerate().take(a.empires.len()) {
+            for s in o.spies.iter().flatten() {
+                assert_eq!(s.owner.0 as usize, i, "{file}");
+                assert!(matches!(s.status, 0 | 2 | 3 | 4), "{file}");
+                assert_ne!(s.target, Some(s.owner), "{file}");
+            }
+            assert!(o.queue.iter().flatten().all(|r| r.left <= r.time), "{file}");
+        }
         // The game's difficulty is the save's, whatever the rules asked.
         let difficulty = save.header(&file).unwrap().settings[4];
         assert_eq!(
@@ -458,15 +468,26 @@ fn a_save_plays_on() {
                 e.name
             );
         }
-        // The intelligence budgets are the save's budget item 8.
+        // The computers' intelligence budgets are the save's budget item
+        // 8. A person's advisers set theirs again as the turn opens, to
+        // their spies' upkeep (and a game the original auto-played saves
+        // a computer's figure for the person).
+        let people: Vec<u8> = save
+            .players(&file)
+            .unwrap()
+            .iter()
+            .filter(|p| (1..16).contains(&p.slot))
+            .map(|p| p.slot)
+            .collect();
         let saved: i64 = save
             .players(&file)
             .unwrap()
             .iter()
-            .filter(|p| p.slot < 32)
+            .filter(|p| p.slot < 32 && !people.contains(&p.slot))
             .map(|p| i64::from(p.empire.budget_items[8]))
             .sum();
         let loaded: i64 = (0..a.empires.len())
+            .filter(|&i| a.empires[i].controller != moo3_sim::Controller::Human)
             .map(|i| {
                 a.spies
                     .office(moo3_core::EmpireId(i as u32))

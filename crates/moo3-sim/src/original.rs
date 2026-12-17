@@ -361,6 +361,88 @@ fn star_and_orbit(reference: u32) -> (StarId, u8) {
     (StarId(u32::from(b[1])), b[2])
 }
 
+/// The intelligence offices (`0x606390`): each player's spies by place
+/// (`0x614ad0`), its training line (`0x614e50`) and the risk it sets on
+/// each empire (`+0x6c`, by slot). The office's edge (`+0x110`) is worked
+/// out again each turn.
+///
+/// A spy: owner and target slots (`+4`, `+8`), experience (`+0xc`, a
+/// byte), circle, dagger, cloak, luck (which may be below 0) and loyalty
+/// (`+0x10` to `+0x20`), the skill count and three skills (`+0x24`,
+/// `+0x28`), the name text, the name row, how fingered it is, its cost
+/// and status (`+0x4c` to `+0x58`), two bytes the port has no use for
+/// (`+0x5c`), turns in the field (`+0x60`), exposed and twice (`+0x64`),
+/// a failed insertion or extraction (`+0x68`) with its slot (`+0x70`),
+/// and the standing order (`+0x78`) with its slot (`+0x80`). A recruit:
+/// circle, turns to train, turns left, cost, loyalty.
+pub fn spies(
+    players: &[moo3_data::gam::players::Player],
+    of_slot: &dyn Fn(u8) -> Option<EmpireId>,
+    out: &mut crate::spies::Spies,
+) {
+    use crate::spies::{Recruit, Spy};
+    let slot_of = |v: u64| u8::try_from(v as u32 as i32).ok().and_then(of_slot);
+    for p in players {
+        let Some(id) = of_slot(p.slot) else { continue };
+        let i = &p.empire.intelligence;
+        let office = out.office_mut(id);
+        for (k, &r) in i.field_a.iter().enumerate() {
+            if let Some(e) = u8::try_from(k).ok().and_then(of_slot) {
+                if let Some(place) = office.risk.get_mut(e.0 as usize) {
+                    *place = i64::from(r as i32);
+                }
+            }
+        }
+        office.spies = vec![None; i.agents.capacity as usize];
+        for (k, a) in &i.agents.items {
+            let Ok(k) = usize::try_from(*k) else { continue };
+            if k >= office.spies.len() {
+                office.spies.resize(k + 1, None);
+            }
+            let int = |v: u32| i64::from(v as i32);
+            let mut s = Spy::new(slot_of(u64::from(a.field_a[0])).unwrap_or(id));
+            s.target = slot_of(u64::from(a.field_a[1]));
+            s.experience = i64::from(a.field_b);
+            s.circle = u8::try_from(a.field_c[0]).unwrap_or(0);
+            s.dagger = int(a.field_c[1]);
+            s.cloak = int(a.field_c[2]);
+            s.luck = int(a.field_c[3]);
+            s.loyalty = int(a.field_c[4]);
+            s.skills = a
+                .field_e
+                .iter()
+                .take(usize::from(a.field_d).min(3))
+                .filter_map(|&v| u8::try_from(v).ok())
+                .collect();
+            s.name = int(a.field_f[0]);
+            s.fingered = int(a.field_f[1]);
+            s.cost = int(a.field_f[2]);
+            s.status = u8::try_from(a.field_f[3]).unwrap_or(0);
+            s.field_turns = int(a.field_h);
+            s.exposed = a.field_i[0] != 0;
+            s.again = a.field_i[1] != 0;
+            s.result = u8::try_from(a.field_j).unwrap_or(0);
+            s.result_target = slot_of(a.field_k);
+            s.order = u8::try_from(a.field_l).unwrap_or(0);
+            s.order_target = slot_of(a.field_m);
+            office.spies[k] = Some(s);
+        }
+        office.queue = i
+            .operations
+            .iter()
+            .map(|o| {
+                o.map(|o| Recruit {
+                    circle: u8::try_from(o.field_a[0]).unwrap_or(0),
+                    time: i64::from(o.field_a[1] as i32),
+                    left: i64::from(o.field_a[2] as i32),
+                    cost: i64::from(o.field_a[3] as i32),
+                    loyalty: i64::from(o.field_a[4] as i32),
+                })
+            })
+            .collect();
+    }
+}
+
 /// The empires, and the save's slot of each.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Empires {

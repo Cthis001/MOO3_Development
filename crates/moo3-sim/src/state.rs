@@ -228,7 +228,7 @@ impl GameState {
     /// (`ORNSENSV`, each slot's seat) and which empires have met (a
     /// pair in `FRGNRLSV`; the treaties and attitudes are not read yet).
     /// The seed is made from the save's three random seeds. What the
-    /// port keeps and the save does not (leaders, spies, ground forces,
+    /// port keeps and the save does not (leaders, ground forces,
     /// colonies' own figures) starts as in a new game.
     pub fn from_original(data: &[u8], file: &str, config: &GalaxyConfig) -> Result<Self, String> {
         let first_draw = moo3_core::rng::draws();
@@ -365,8 +365,8 @@ impl GameState {
             crate::diplomacy::establish(&mut state.diplomacy, &races.diplomacy, pb, pa, 1);
         }
         crate::original::relations(&small.relations, &|s| e.of_slot(s), &mut state.diplomacy);
+        crate::original::spies(&players, &|s| e.of_slot(s), &mut state.spies);
         // The intelligence budget (budget item 8), which the office spends.
-        // No sample save has spies yet, so they are not read.
         for (i, &slot) in e.slots.iter().enumerate() {
             let item = players
                 .iter()

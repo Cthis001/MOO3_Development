@@ -506,9 +506,15 @@ sent as a person's would be. Nothing runs for a person (player type 2).
    of another empire that exists gets the insert order (slot 32) and
    counts.
 
-The port's is `ai::send_spies`, right after the finance adviser. Saved
-spies still do not load (`original.rs` reads no agents), so a loaded
-game starts with empty offices.
+The port's is `ai::send_spies`, right after the finance adviser.
+
+**Saved spies (7.4, 2026-12-17).** The office's save (`0x606390`): the
+risks by slot (`+0x6c`, 32), the places (`+0xf0`) and each spy by place
+(`0x6cc5a0`, `0x614ad0`), the training line (`0x615030`; each recruit
+`0x614e50`: circle, turns, turns left, cost, loyalty, then four bytes),
+and the edge (`+0x110`, 32). A spy is saved field by field from `+4`
+(the table above), its name text after the skills; luck may be below 0.
+`original::spies` loads them all; the edge is worked out again.
 
 Pass 138 had: computer empires never send spies out. The orders to insert, extract
 and retire (`0x1d`, `0x1c`, `0x1e`) are made only by office slot 32
