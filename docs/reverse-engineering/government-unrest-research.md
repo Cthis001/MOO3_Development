@@ -261,7 +261,8 @@ and every region there gained about 90 unrest, which threw most of them
 into revolt for 15 turns. The port counts the ships after the turn's
 battles (counting them as the turn began put the long game's gross,
 taxes and treasury further off: 89, 108 and 41 of 654 against 91, 110
-and 42).
+and 42). The sum of each empire's regions' unrest matches the next save
+for 126 of the 654 empire turns, against 60 without piracy.
 
 **In the port**: `crate::piracy`, applied with the planet's unrest.
 
