@@ -1068,7 +1068,7 @@ impl Hud {
             sitrep: Vec::new(),
             policy: None,
             government_pick: None,
-            finance_tab: 1,
+            finance_tab: 0,
             budget_item: 0,
             analysed: None,
             new_design: Default::default(),
@@ -1778,7 +1778,10 @@ impl Hud {
             );
             content.view = view;
         }
-        if let (true, Some(i)) = (screen.name == main_screen::EMPIRE_SCREEN, self.policy) {
+        if let (true, Some(i)) = (
+            screen.name == main_screen::EMPIRE_SCREEN,
+            Some(self.policy.unwrap_or(0)),
+        ) {
             let words = main_screen::POLICIES
                 .get(i)
                 .and_then(|p| self.strings.as_ref()?.get(p.2))
@@ -2300,7 +2303,7 @@ impl Hud {
         if screen.name != main_screen::EMPIRE_SCREEN {
             return None;
         }
-        let i = self.policy?;
+        let i = self.policy.unwrap_or(0);
         let layout = self
             .all
             .get(&main_screen::POLICIES.get(i)?.1.to_ascii_lowercase())?;
@@ -2308,7 +2311,19 @@ impl Hud {
             .into_iter()
             .find(|a| a.name == main_screen::POLICY_RECT)?
             .at;
-        let view = main_screen::policy_panel(i, state, player, queued, self.government_pick);
+        let mut view = main_screen::policy_panel(i, state, player, queued, self.government_pick);
+        // The colonization choices' words, which the layout leaves as
+        // placeholders for the game to fill.
+        if let (Some("Emp_Policies_Colonization_Panel"), Some(s)) =
+            (main_screen::POLICIES.get(i).map(|p| p.1), &self.strings)
+        {
+            for (button, key) in [("RBtnR001", "EMPOL1ON"), ("RBtnR002", "EMPL1OFF")] {
+                if let Some(text) = s.get(key) {
+                    view.texts
+                        .insert(format!("{button}/EUINRect@46,0"), text.to_owned());
+                }
+            }
+        }
         Some((layout, at, view))
     }
 
@@ -2761,7 +2776,7 @@ impl Hud {
                         || main_screen::COLONIZATION_BUTTONS.contains(&a.name.as_str()))
                         && a.contains(q)
                 });
-                if let (Some(a), Some(i)) = (hit, self.policy) {
+                if let (Some(a), Some(i)) = (hit, Some(self.policy.unwrap_or(0))) {
                     let (order, pick) = main_screen::policy_click(
                         i,
                         &a.name,
@@ -3034,6 +3049,8 @@ impl Hud {
                     } else {
                         moo3_client::screen::PANEL_OPENS
                     });
+                    // The empire screen opens on its first policy,
+                    // colonization, as the original's does.
                     self.policy = None;
                     self.government_pick = None;
                 }
@@ -3410,7 +3427,7 @@ impl Hud {
         if let Some((panel, at, view)) = self.policy_panel(screen, origin, state, player, queued) {
             out.extend(lay_out(panel, at, &view, painter));
             // The chosen category stays on top of the panel's strut.
-            if let Some(p) = self.policy.and_then(|i| main_screen::POLICIES.get(i)) {
+            if let Some(p) = main_screen::POLICIES.get(self.policy.unwrap_or(0)) {
                 out.extend(moo3_client::screen::lay_out_rect(
                     screen,
                     p.0,
