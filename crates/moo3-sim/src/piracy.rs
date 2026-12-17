@@ -21,6 +21,10 @@
 //! The difference is held between -99 and 99; above 0 it becomes
 //! `MdUnrest +` on the system's list. The original only does that while
 //! the game's turn counter (`[0x9d8d94] + 0xa`) is above 1.
+//!
+//! Ships finished this turn already guard: the original spends and
+//! finishes what was paid for in the step after the orders (`0x4ac530`),
+//! before the ageing step's production and unrest.
 
 use moo3_core::{EmpireId, Fixed};
 
@@ -35,7 +39,7 @@ pub const PIRACY: usize = 2;
 const WARSHIP_MISSIONS: u32 = 7;
 
 /// Each empire's piracy in each system where it holds a planet, by star,
-/// as the original keeps it (system `+0xb8`): between -99 and 99.
+/// before it is held to -99..99 ([`unrest`] does that).
 pub fn piracy(state: &GameState) -> Vec<(EmpireId, usize, Fixed)> {
     let mut out: Vec<(EmpireId, usize, Fixed)> = Vec::new();
     let research = state.races.as_deref().map(|r| &r.research);
@@ -63,18 +67,27 @@ pub fn piracy(state: &GameState) -> Vec<(EmpireId, usize, Fixed)> {
             }
         }
     }
-    let limit = Fixed::from_int(99);
-    for entry in &mut out {
-        entry.2 = entry.2.clamp(-limit, limit);
-    }
     out
 }
 
 /// The unrest piracy adds to each region of the empire's side of the
-/// system, if any.
+/// system, if any: piracy held to -99..99 (system `+0xb8`), when above 0.
 pub fn unrest(unrest_bad: &[Fixed], piracy: Fixed) -> Option<Fixed> {
     let per = unrest_bad.get(PIRACY)?;
+    let limit = Fixed::from_int(99);
+    let piracy = piracy.clamp(-limit, limit);
     (piracy > Fixed::ZERO).then(|| piracy * *per)
+}
+
+/// What a finished queue item of `count` ships of a design of `kind` and
+/// hull size adds to its system's guard: system ships and orbital ships
+/// (at their planet, planet slot 60) count; starships wait among the free
+/// ships, in no task force.
+pub fn built_guard(kind: HullKind, hull_size: i64, count: u8) -> i64 {
+    match kind {
+        HullKind::System | HullKind::Orbital => hull_size * i64::from(count),
+        HullKind::Star => 0,
+    }
 }
 
 /// What `owner`'s ships at `star` guard it with: its system ships' hull
@@ -98,7 +111,8 @@ fn ships(state: &GameState, owner: EmpireId, star: usize) -> Fixed {
                     .get(t.0 as usize)
                     .is_some_and(|f| f.travel.is_none())
             });
-            let counts = d.kind == HullKind::System || (here && d.mission < WARSHIP_MISSIONS);
+            // Orbital ships count at their planet (planet slot 60).
+            let counts = d.kind != HullKind::Star || (here && d.mission < WARSHIP_MISSIONS);
             counts.then_some(d.hull_size)
         })
         .sum();
@@ -134,5 +148,16 @@ mod tests {
         assert_eq!(unrest(&bad, Fixed::from_int(4)), Some(Fixed::from_int(12)));
         assert_eq!(unrest(&bad, Fixed::ZERO), None);
         assert_eq!(unrest(&bad, Fixed::from_int(-5)), None);
+        assert_eq!(
+            unrest(&bad, Fixed::from_int(150)),
+            Some(Fixed::from_int(297))
+        );
+    }
+
+    #[test]
+    fn only_ships_that_stay_guard_when_built() {
+        assert_eq!(built_guard(HullKind::System, 3, 2), 6);
+        assert_eq!(built_guard(HullKind::Orbital, 4, 1), 4);
+        assert_eq!(built_guard(HullKind::Star, 5, 3), 0);
     }
 }
