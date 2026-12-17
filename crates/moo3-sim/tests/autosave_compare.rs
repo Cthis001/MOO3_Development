@@ -29,13 +29,19 @@ use moo3_data::gam::players::Empire as Saved;
 use moo3_data::gam::Save;
 use moo3_sim::{Empire, GameState};
 
-/// Every `.gam` under the install's `SaveGameFiles`, in name order.
+/// Every `.gam` under the install's `SaveGameFiles`, in name order, or
+/// under `MOO3_COMPARE_DIR` when that is set (saves kept outside the
+/// install, such as a long game's, which the install's own tests would
+/// also read).
 fn saves() -> Vec<PathBuf> {
     let Ok(dir) = std::env::var("MOO3_INSTALL_DIR") else {
         return Vec::new();
     };
     let mut out = Vec::new();
-    let mut dirs = vec![Path::new(&dir).join("SaveGameFiles")];
+    let mut dirs = match std::env::var("MOO3_COMPARE_DIR") {
+        Ok(other) => vec![PathBuf::from(other)],
+        Err(_) => vec![Path::new(&dir).join("SaveGameFiles")],
+    };
     while let Some(d) = dirs.pop() {
         let Ok(rd) = std::fs::read_dir(&d) else {
             continue;

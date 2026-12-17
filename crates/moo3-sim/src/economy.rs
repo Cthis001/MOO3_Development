@@ -988,6 +988,17 @@ pub fn gross_product(cx: &Context<'_>, l: &Ledger, idle: Fixed) -> i64 {
     v.max(Fixed::ZERO).trunc()
 }
 
+/// What `p` people pollute (region slot 19's `+0xc0`): `p × (base +
+/// PolprPop add) × PolprPop mul`. The original gathers the `PolprPop`
+/// modifiers into the list that still holds the `Pollutio` ones it just
+/// read for mining (`0x6bec50` does not clear it between), so the
+/// `Pollutio` entries count here too (`original-bugs.md`, row 60).
+fn people_pollution(p: Fixed, base: Fixed, m: &Modifiers) -> Fixed {
+    p * (base + m.add(tags::POLLUTION_PER_POP) + m.add(tags::POLLUTION))
+        * m.mul(tags::POLLUTION_PER_POP)
+        * m.mul(tags::POLLUTION)
+}
+
 /// Region slot 19 (`0x6bec50`): one region's ledger.
 pub fn region_ledger(
     cx: &Context<'_>,
@@ -1035,9 +1046,7 @@ pub fn region_ledger(
     l.au += bio_rare.trunc() + mine_rare.trunc();
 
     l.pollution_from_mining = l.minerals * cx.base.pollution_per_mineral * m.mul(tags::POLLUTION);
-    l.pollution_from_people = p
-        * (cx.base.pollution_per_pop + m.add(tags::POLLUTION_PER_POP))
-        * m.mul(tags::POLLUTION_PER_POP);
+    l.pollution_from_people = people_pollution(p, cx.base.pollution_per_pop, m);
     let mut absorbed = m.add(tags::POLLUTION_ABSORBED);
     if absorbed > Fixed::ZERO {
         absorbed = absorbed * p;
@@ -1262,6 +1271,23 @@ fn each_region(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn people_pollute_less_with_a_cleaner_pick() {
+        use crate::modifiers::Combine;
+        let f = Fixed::from_int;
+        let ratio = |a, b| Fixed::from_ratio(a, b).unwrap_or(Fixed::ZERO);
+        let base = ratio(3, 4);
+        assert_eq!(people_pollution(f(4), base, &Modifiers::default()), f(3));
+        // A race pick of `Pollutio *= 0.5` halves people's pollution as
+        // well as mining's.
+        let mut m = Modifiers::default();
+        m.push(tags::POLLUTION, Combine::Mul, ratio(1, 2));
+        assert_eq!(people_pollution(f(4), base, &m), ratio(3, 2));
+        // The people's own tag still counts.
+        m.push(tags::POLLUTION_PER_POP, Combine::Add, ratio(1, 4));
+        assert_eq!(people_pollution(f(4), base, &m), f(2));
+    }
 
     #[test]
     fn fewer_jobs_than_people_work_areas_harder() {

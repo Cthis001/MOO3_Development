@@ -848,8 +848,8 @@ fit.
 **Ported:** `ground::people_rows` and `race_trait`, `militia` (each
 region's people), `recruits`, `Trooper::train` and `train_force`
 (`GroundForce::fought`), and `original::troop_pool`, which brings waiting
-units in from saves. Not ported: forces in saves. The record is
-`0x605c40`, but no save here holds one to check against. The unit a
+units in from saves, and `original::ground_forces`, which brings in
+the forces in saves (below). The unit a
 building project can make (`0x651f90`, `GrndInfo`) and the labour robot
 (`0x651c10`) are left out too.
 
@@ -1067,6 +1067,28 @@ Port choices:
 * Lines with no words take no room in the list, and the port breaks
   long lines itself at about 34 letters, as the list's style does not
   wrap.
+
+## Ground forces in saves (7.4, 2026-12-17)
+
+A sector's load (`0x6108c0`) reads two lists: its task forces
+(`tFlotilla`, `0x5fd730`, at `+0x74`) and then its ground forces
+(`0x605c40`, records of 0x60 bytes made by `0x59d4d0`, at `+0x80`),
+each placed again with `0x59dcd0`. A ground force is saved as its
+units (`0x606020`, as in the pool), the bytes `+0x1c` to `+0x1f`
+(empire slot, the unit type it was built around, level, experience
+row), its name ("3 Marine Division"), `+0x38`, where it is (`+0x3c`
+and `+0x40`: 0 and a planet reference, star in the second byte and
+orbit in the third; or 1 and a task force, whose index in the same
+sector is the low byte), whether it fought (`+0x44`) and breaks up
+(`+0x45`), and `+0x48` (-1 in every sample).
+
+The early autosaves hold none, but a 100-turn game holds 336 by turn
+100, all on planets but one Mobile Corps aboard a transport armada.
+Until they were loaded the port's ground upkeep left them out, and the
+maintenance item came out 1 AU or more low: with them, loaded upkeep
+equals the next save's item 9 for 698 of 733 empire turns of that game
+(169 before). The rest are the person's empire, whose orders the probe
+does not replay, and one empire's first turn.
 
 ## What a port needs first
 
