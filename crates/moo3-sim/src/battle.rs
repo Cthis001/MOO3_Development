@@ -2633,6 +2633,7 @@ mod tests {
             duty: None,
             last_star: None,
             blocked: false,
+            fresh: true,
             troops: Vec::new(),
         });
         let c = |star: u32, a: u32, b: u32| Conflict {
@@ -3025,6 +3026,7 @@ mod tests {
                 duty: None,
                 last_star: None,
                 blocked: false,
+                fresh: true,
                 troops: Vec::new(),
             });
         }
