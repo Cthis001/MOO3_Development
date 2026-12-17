@@ -899,7 +899,10 @@ pub fn deploy(state: &GameState, me: EmpireId, rng: &mut GameRng) -> Vec<Command
                 }
                 attackers.entry(f.dest).or_default().push((f, d.against));
             }
-            Some(d) if d.kind != duty::DEFEND => {}
+            // Explorers (kind 0) and guards (kind 2) are not the
+            // military's to send; the original counts guards in its `C`
+            // map, which the port fills from the systems instead.
+            Some(d) if d.kind != duty::DEFEND && d.kind != duty::FREE => {}
             _ => {
                 deployed_free += f.strength;
                 free.push(f);

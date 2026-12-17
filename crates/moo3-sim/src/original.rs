@@ -1333,7 +1333,7 @@ fn task_force(
         disbanding: f.field_a[0] != 0,
         troops: Vec::new(),
         expedition: false,
-        duty: (2..=5).contains(&kind).then(|| crate::fleet::Duty {
+        duty: (kind == 0 || (2..=5).contains(&kind)).then(|| crate::fleet::Duty {
             kind: kind as u8,
             target,
             against: of_slot(against),

@@ -433,7 +433,9 @@ Free scouts not drawn get order 79.
 
 **In the port** (`ai.rs`, `scout`). The empire is one sector, and its
 scouts are its reconnaissance task forces (mission 4 in
-`TaskForceRules.txt`; the starting game gives two). Idle ones are routed
+`TaskForceRules.txt`; the starting game gives two) and any task force
+with an explore order (kind 0, loaded from a save; the original's
+admiral makes these from free ships of any mission). Idle ones are routed
 to the drawn stars (`AddWaypoint`); arriving explores the system as any
 task force does. Differences: no new scouts are made from free ships
 (the port's ships start in task forces), so the port gives scouts no
@@ -809,10 +811,16 @@ turn.
   (order 73, `+0x20`) is to defend a threatened system counts as that
   system's defense (`B`). Guards (kind 2) are also defense (`C`).
   Attackers (kind 5) are noted by target empire (`D`). Transports (`E`)
-  are set apart. Every other task force is free (`A`): no duty, kind 4,
-  or a defender of a system no longer threatened. The port treats
-  warship task forces (missions 0 to 3) with no colony target and no
-  troops as the military's.
+  are set apart. Every other task force is free (`A`): no order (-1,
+  what a new task force has and what finishing an order leaves,
+  `0x49bfa0`), kind 4, or a defender of a system no longer threatened.
+  Kinds 0 (explore) and 1 (settle) are not gathered at all: the sector
+  admiral's scouts and settlers own them. The port treats warship task
+  forces (missions 0 to 3) with no colony target and no troops as the
+  military's, and (7.4) loads kind 0 as `duty::EXPLORE`, which the
+  gather leaves alone. Before that, every exploring task force loaded
+  from a save counted as free and, with no target found, was disbanded
+  on the port's first turn.
 * **What a system defends itself with** (pass 159). After the gather,
   each threatened star where the empire has a system gets `0x632260(system,
   0)` added to its guards (`C`) at turn 0, with no task force behind it,
