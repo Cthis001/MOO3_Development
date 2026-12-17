@@ -176,8 +176,8 @@ settings, 94 bytes) and each side a 950-byte `PlryCnfg`.
 
 **Heartbeat.** `ConnPing` carries two floats and a byte: the sender's clock
 in seconds and 0 for a request, or the requester's clock, the answerer's
-clock and 1 for an answer. Each side pings the other about every 10
-seconds.
+clock and 1 for an answer. Pings went every 5 seconds in the lobby and
+every 10 seconds in the game.
 
 **A turn.** Seen on all four turns:
 
@@ -205,7 +205,7 @@ stated size, and parse to the end as the `AICMD` layout in
 and so on), a recipient count of 0, target and second object, flag, type,
 then the arguments. 18 to 71 orders per buffer. Every empire re-sends its
 settings each turn: types 57, 58, 59 and 60 make up most of each buffer,
-six or four at a time with an index argument (1 to 6, 1 to 10). Types
+in sets of six or four orders that differ in an index argument. Types
 46, 47 and 55 appear on the first turn only, three per starting task
 force; 47 is `AICMD  B` and carries the task force's name ("Scout Task
 Force", "Colony Task Force"), so these set up the starting fleets. The host
