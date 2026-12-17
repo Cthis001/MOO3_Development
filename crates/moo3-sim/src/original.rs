@@ -959,6 +959,42 @@ pub fn empires(
             }
         }
     }
+    // A ship queue names its design by the save's index, which keeps the
+    // places of deleted designs; the port's designs are packed in the
+    // save's order ([`fleets`]). An item whose design is gone is dropped.
+    for (p, id) in players
+        .iter()
+        .filter_map(|p| Some((p, out.of_slot(p.slot)?)))
+    {
+        let index: std::collections::BTreeMap<i32, u16> = p
+            .empire
+            .designs
+            .items
+            .iter()
+            .enumerate()
+            .filter_map(|(at, (i, _))| Some((*i, u16::try_from(at).ok()?)))
+            .collect();
+        for planet in galaxy
+            .systems
+            .iter_mut()
+            .flatten()
+            .flat_map(|s| s.planets.iter_mut())
+            .filter(|x| x.owner == Some(id))
+        {
+            planet.ship_queue.retain_mut(|item| {
+                if item.troop || item.building.is_some() {
+                    return true;
+                }
+                match index.get(&i32::from(item.design)) {
+                    Some(&at) => {
+                        item.design = at;
+                        true
+                    }
+                    None => false,
+                }
+            });
+        }
+    }
     out
 }
 
