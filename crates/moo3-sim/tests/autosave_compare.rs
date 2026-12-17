@@ -121,8 +121,10 @@ fn compare_one_turn_with_the_next_save() {
         let players = Save::parse(&file, &data).unwrap().players(&file).unwrap();
         loaded.push((path.parent().map(Path::to_path_buf), file, state, players));
     }
-    // name -> (exact, compared)
+    // name -> (exact, compared), for every empire turn and for those no
+    // random event struck in either game.
     let mut tally: BTreeMap<&str, (u32, u32)> = BTreeMap::new();
+    let mut calm: BTreeMap<&str, (u32, u32)> = BTreeMap::new();
     let mut misses = Vec::new();
     for pair in loaded.windows(2) {
         let (dir, file, a, _) = &pair[0];
@@ -140,6 +142,22 @@ fn compare_one_turn_with_the_next_save() {
         let mut played = a.clone();
         played.advance(&[]);
         println!("{file} -> {next_file}");
+        // The port draws its random numbers from its own streams, so the
+        // events it strikes are not the original's; an empire either game
+        // struck this turn cannot be expected to match.
+        let struck = |s: &GameState| -> Vec<String> {
+            s.events
+                .active
+                .iter()
+                .filter(|v| v.first)
+                .filter_map(|v| s.empires.iter().find(|e| e.id == v.empire))
+                .map(|e| e.name.clone())
+                .collect()
+        };
+        let (ours_struck, theirs_struck) = (struck(&played), struck(b));
+        if !ours_struck.is_empty() || !theirs_struck.is_empty() {
+            println!("  events struck: port {ours_struck:?}, save {theirs_struck:?}");
+        }
         for e in played.empires.iter().filter(|e| e.alive) {
             let Some(p) = next_players
                 .iter()
@@ -147,13 +165,20 @@ fn compare_one_turn_with_the_next_save() {
             else {
                 continue;
             };
+            let hit = ours_struck.contains(&e.name) || theirs_struck.contains(&e.name);
             for (name, ours, theirs) in figures(&played, e, &p.empire) {
-                let t = tally.entry(name).or_default();
-                t.1 += 1;
-                if ours == theirs {
-                    t.0 += 1;
-                } else {
-                    misses.push(format!("  {name:<18} {:<14} {ours}/{theirs}", e.name));
+                let count = |t: &mut BTreeMap<&str, (u32, u32)>| {
+                    let t = t.entry(name).or_default();
+                    t.1 += 1;
+                    t.0 += u32::from(ours == theirs);
+                };
+                count(&mut tally);
+                if !hit {
+                    count(&mut calm);
+                }
+                if ours != theirs {
+                    let mark = if hit { " (event)" } else { "" };
+                    misses.push(format!("  {name:<18} {:<14} {ours}/{theirs}{mark}", e.name));
                 }
             }
         }
@@ -164,7 +189,8 @@ fn compare_one_turn_with_the_next_save() {
     }
     println!("exact matches (empire turns):");
     for (name, (exact, of)) in &tally {
-        println!("  {name:<18} {exact} of {of}");
+        let (c, cof) = calm.get(name).copied().unwrap_or_default();
+        println!("  {name:<18} {exact} of {of}   (no event: {c} of {cof})");
     }
     println!("misses (port/save):");
     for m in &misses {
