@@ -449,6 +449,37 @@ changed match their saved shares exactly, or to a few thousandths, where
 before some were off by a hundred or more; the treasury and unrest lost
 one each where the new split's money moved the turn's other figures.
 
+### A queued factory's supplies (pass 219)
+
+In the scoring's loop over the improvement queue (`0x644c70`), a queued
+factory (code 3) is priced by `0x648a90`. That gives three figures, from
+industry's `BaseCapacity` efficiency `e` and capacity `c` (`0x669510(3)`,
+`0x669530(3)`, the table's own numbers, no modifiers) and the
+`FactoryConversionRate` rows at the planet's `ManuConv` and `ManuConB`
+levels (`0x669550`):
+
+* minerals it will use: `e x c x rate / 10`;
+* bio goods it will use: `e x b x rate_b / 10`, where `b` is the
+  `ManuCapB` capacity (`(0 + add) x mul`), only when `b` is above 0;
+* what it will make: `e x c` when it uses minerals, plus `e x b` when it
+  uses bio goods.
+
+The minerals and bio goods are taken off the queued amounts that the
+food and mineral ratios add (slots `0x3fc` and `0x3f8`). A queued mine
+adds its region's minerals and a queued factory then takes its own use
+away. The port had left the factory's use out. Maarag's capital
+(autosave 6) has a mine and a factory queued. The original's mineral
+ratio there is `(-3 + 7.56 + 16.2) / 16.2 = 1.28`, logged at the return
+of `0x6a2060` (+5 for the mine, -8 for the factory). The port had
+`(5 + ...)`, 1.78: it saw minerals to spare. So it rated the factory 84
+and the mine 0, where the original rates them 25 and 45 (`0x649020`,
+logged at its return). Now they come out 25 and 44, and the planet
+splits its budget as the original's does (216 military, 181
+improvements, 41 research). Its gross product and taxes in now match
+the next save. Maarag's grants still differ on that turn: the port's
+adviser drew the one-in-ten chance of extra spy money there, a draw of
+its own stream. Autosave compare: gross and taxes in 31 to 32 of 36.
+
 ## Asking for money (pass 170)
 
 At the end of the split the governor asks its empire for money, when the
