@@ -799,8 +799,13 @@ turn.
 
 * **Threats.** These come from every task force of every other empire
   that the military knows of (the military's `+0x54` lists, checked by
-  `0x631dd0`), placed at the star it is at (`0x49cbf0`; in transit it has
-  none). Under enforced peace, a task force counts once the peace has
+  `0x631dd0`), placed at the star its position names (`0x49cbf0`, the
+  position's slot 5). For a task force between stars that is the star
+  it is heading for (`tWarpLanePosition` slot 5, `0x4038a0`, returns
+  `+8`), so one on its way to a system counts there already (7.4; once
+  read as having no star). The scan only lists those it sees, so a task
+  force far out on a long lane may not count yet; the port counts every
+  one heading for the star. Under enforced peace, a task force counts once the peace has
   run out, if it is at a star where this empire has a system (`0x74`,
   `0x12c`). Under enforced peace with 1 to 3 turns left, it is only noted
   (`G`). With any other stance, it counts if the two fight when they
