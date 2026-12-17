@@ -2450,6 +2450,15 @@ impl GameState {
             .unwrap_or_default()
     }
 
+    /// What `RecruitSpy` of `circle` costs `id` now (`0x6cda80`, with the
+    /// empire's `SpyCost`), for the screens; `None` without rules.
+    pub fn spy_recruit_cost(&self, id: EmpireId, circle: u8) -> Option<i64> {
+        let rules = self.races.as_deref()?;
+        let c = usize::from(circle);
+        (c < moo3_data::rules::spies::CIRCLES)
+            .then(|| crate::spies::recruit_cost(&rules.spies, &self.empire_mods(rules, id), c))
+    }
+
     fn spy_mut(&mut self, owner: EmpireId, slot: u16) -> Result<&mut crate::spies::Spy, Rejection> {
         self.spies
             .office_mut(owner)

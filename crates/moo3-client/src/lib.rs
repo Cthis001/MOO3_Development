@@ -30,6 +30,7 @@ pub mod net;
 pub mod new_game;
 pub mod options;
 pub mod orders;
+pub mod personnel;
 pub mod race_picks;
 pub mod saves;
 pub mod scene;
