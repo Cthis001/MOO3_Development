@@ -727,6 +727,19 @@ PLAYER RACE, and choosing a race goes on to START NEW GAME (the name
 `+0x5b`). The screen is `moo3_client::menu`; the client opens on it when
 no argument says what to play, or with `--menu`.
 
+Each button's `CALBKATO` picture (`but_mainmenu_left`, `_mid`,
+`_right`, 144 high) stacks four 36-high frames after a one-pixel guide
+column: empty, lit, lit again and greyed. The button under the pointer
+shows the lit frame; that is the menu's highlight. The bottom row's
+names end `-f`, which is the same picture upside down, so its tabs hang
+from the bottom bar.
+
+A `BINFODSP` picture's last byte (`+0x44`, drawn by `0x7151c0`) says how
+it sits in its rect: 0 stretches it over the rect; bit 1 keeps the
+picture's own size at the rect's top left corner; bit 2 centres it; bit
+4 puts it against the right edge and bit 8 against the bottom.
+`QckRaceR` has 9, its own size on the bottom edge.
+
 ## Choose player race
 
 `ChooseRace_Screen` (and `ChooseRaceMP_Screen` in a network game, chosen

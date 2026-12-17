@@ -586,6 +586,8 @@ enum FrontAct {
 struct Hud {
     /// The original game's saves folder, which LOAD GAME lists too.
     originals: Option<std::path::PathBuf>,
+    /// The main menu button under the pointer, drawn lit.
+    lit: Option<String>,
     assets: Option<Assets>,
     /// Fonts by file name, loaded when first used.
     fonts: HashMap<String, Option<ab_glyph::FontVec>>,
@@ -941,6 +943,7 @@ impl Hud {
             .collect();
         Hud {
             originals: install.map(|i| i.root().join("SaveGameFiles")),
+            lit: None,
             assets,
             fonts: HashMap::new(),
             flag,
@@ -1089,7 +1092,10 @@ impl Hud {
                     .race_list
                     .card(self.quick_race)
                     .map(|c| c.name.as_str());
-                (moo3_client::menu::LAYOUT, moo3_client::menu::content(race))
+                (
+                    moo3_client::menu::LAYOUT,
+                    moo3_client::menu::content(race, self.lit.as_deref()),
+                )
             }
             Front::Race(s) => (s.layout(), s.content()),
             Front::NewGame(s) => (moo3_client::new_game::LAYOUT, s.content()),
@@ -4713,6 +4719,14 @@ impl App {
             return;
         }
         self.hovered = key;
+        // A main menu button lights up under the pointer.
+        let lit = under.as_ref().map(|a| a.name.clone()).filter(|n| {
+            matches!(self.hud.front, Some(Front::Menu)) && moo3_client::menu::click(n).is_some()
+        });
+        if lit != self.hud.lit {
+            self.hud.lit = lit;
+            self.refresh();
+        }
         if let (Some(sound), Some(audio)) = (under.and_then(|a| a.rollover), &self.audio) {
             audio.play(sound);
         }

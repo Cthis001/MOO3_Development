@@ -452,15 +452,24 @@ fn place(
                 Some(f) => (f, true),
                 None => (wanted, false),
             };
+            // `-f` asks for the picture upside down.
+            let (file, flip) = match file.strip_suffix("-f") {
+                Some(f) => (f, true),
+                None => (file, false),
+            };
             let Some(strip) = paint.picture(file) else {
                 continue;
             };
             let h = strip.height / 4;
-            // The bevelled tabs' pictures start with a guide line.
-            let x = u32::from(file.starts_with("but_bevtab"));
+            // The bevelled tabs' and the main menu's pictures start with
+            // a guide line.
+            let x = u32::from(file.starts_with("but_bevtab") || file.starts_with("but_mainmenu"));
             let mut image = strip.crop(x, frame * h, strip.width.saturating_sub(x), h);
             if mirror {
                 image = image.mirrored();
+            }
+            if flip {
+                image = image.flipped();
             }
             out.push(Placed { image, at, size });
         } else if let (true, Some(&on)) = (class == "SMVALBTN", check(view, parent, &name)) {

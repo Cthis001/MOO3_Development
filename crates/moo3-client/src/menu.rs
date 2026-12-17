@@ -33,10 +33,20 @@ pub fn click(name: &str) -> Option<Choice> {
     })
 }
 
+/// The buttons, by their rects.
+pub const BUTTONS: [&str; 7] = [
+    "NewGameR", "LoadGmeR", "OptionsR", "QckGameR", "CreditsR", "MulPlyrR", "QuitGmeR",
+];
+
 /// The menu's picture on the left (`QckRaceR`): the race QUICK GAME
-/// plays, lit, or the Antaran when there is none.
-pub fn content(quick_race: Option<&str>) -> View {
+/// plays, lit, or the Antaran when there is none. Each button shows the
+/// first frame of its picture (`CALBKATO`, empty) and the one under the
+/// pointer, `lit`, the second.
+pub fn content(quick_race: Option<&str>, lit: Option<&str>) -> View {
     let mut view = View::default();
+    for b in BUTTONS {
+        view.buttons.insert(b.into(), u8::from(lit == Some(b)));
+    }
     let picture = match quick_race {
         Some(race) => format!("mmenu_{}_on", race.to_ascii_lowercase()),
         None => "mmenu_antaran_off".to_owned(),
@@ -55,9 +65,13 @@ mod tests {
         assert_eq!(click("QuitGmeR"), Some(Choice::Quit));
         assert_eq!(click("MooLogoR"), None);
         assert_eq!(
-            content(Some("HUMAN")).pictures["QckRaceR"],
+            content(Some("HUMAN"), None).pictures["QckRaceR"],
             "mmenu_human_on"
         );
-        assert_eq!(content(None).pictures["QckRaceR"], "mmenu_antaran_off");
+        let v = content(None, Some("QuitGmeR"));
+        assert_eq!(v.pictures["QckRaceR"], "mmenu_antaran_off");
+        assert_eq!(v.buttons["QuitGmeR"], 1);
+        assert_eq!(v.buttons["NewGameR"], 0);
+        assert!(BUTTONS.iter().all(|b| click(b).is_some()));
     }
 }

@@ -81,6 +81,20 @@ impl Image {
         out
     }
 
+    /// The picture upside down.
+    pub fn flipped(&self) -> Image {
+        let mut out = self.clone();
+        let row = self.width as usize * 4;
+        for (dst, src) in out
+            .rgba
+            .chunks_exact_mut(row)
+            .zip(self.rgba.chunks_exact(row).rev())
+        {
+            dst.copy_from_slice(src);
+        }
+        out
+    }
+
     /// The picture mirrored left to right.
     pub fn mirrored(&self) -> Image {
         let mut out = self.clone();
@@ -220,6 +234,16 @@ mod tests {
                 .unwrap_or_else(|e| panic!("{e}"));
         }
         out
+    }
+
+    #[test]
+    fn flipped_turns_rows_over() {
+        let i = Image {
+            width: 1,
+            height: 2,
+            rgba: vec![1, 1, 1, 1, 2, 2, 2, 2],
+        };
+        assert_eq!(i.flipped().rgba, vec![2, 2, 2, 2, 1, 1, 1, 1]);
     }
 
     #[test]
