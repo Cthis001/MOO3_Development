@@ -1,6 +1,6 @@
 //! The game's window.
 //!
-//! Usage: `moo3-client [--seed N] [--stars N] [--galaxy KEY] [--install DIR] [--play] [--turns N] [--layout NAME] [--open SCREEN] [--click X,Y[,right]] [--screenshot FILE]`
+//! Usage: `moo3-client [--seed N] [--stars N] [--galaxy KEY] [--install DIR] [--play] [--turns N] [--layout NAME] [--open SCREEN] [--click X,Y[,right]] [--hover X,Y] [--screenshot FILE]`
 //!
 //! Shows the galaxy map of a new game: stars, star lanes, the empires'
 //! systems (a ring in their colour) and task forces. Drag to pan, scroll
@@ -21,7 +21,8 @@
 //! right click lowers it; the change goes in with the turn. On the map a
 //! click selects a star, and a right click on another sends your task
 //! forces at the selected star there. `--click`
-//! clicks at a window point before `--screenshot`;
+//! clicks at a window point before `--screenshot`, and `--hover X,Y`
+//! rests the pointer there for it (lighting the button under it);
 //! `--screenshot` draws the whole galaxy to a BMP file and exits
 //! without opening a window. With neither `--install` nor
 //! `MOO3_INSTALL_DIR`, the original is looked for where GOG recorded it,
@@ -49,7 +50,7 @@ use winit::keyboard::{Key, NamedKey};
 use winit::window::{Window, WindowId};
 
 const USAGE: &str =
-    "usage: moo3-client [--seed N] [--stars N] [--galaxy KEY] [--install DIR] [--play] [--turns N] [--layout NAME] [--open SCREEN] [--click X,Y[,right]] [--screenshot FILE] [--host [ADDRESS:]PORT [--players N] | --join ADDRESS] [--name NAME] [--mute] [--no-movies] [--multiplayer] [--load SAVE] [--menu]";
+    "usage: moo3-client [--seed N] [--stars N] [--galaxy KEY] [--install DIR] [--play] [--turns N] [--layout NAME] [--open SCREEN] [--click X,Y[,right]] [--hover X,Y] [--screenshot FILE] [--host [ADDRESS:]PORT [--players N] | --join ADDRESS] [--name NAME] [--mute] [--no-movies] [--multiplayer] [--load SAVE] [--menu]";
 
 struct Args {
     seed: u64,
@@ -63,6 +64,8 @@ struct Args {
     open: Option<String>,
     /// Clicks to make before the screenshot: window point, right button.
     clicks: Vec<([f32; 2], bool)>,
+    /// Where the pointer rests for `--screenshot`.
+    hover: Option<[f32; 2]>,
     /// Host a network game on this port (or `address:port`), for this
     /// many players in all.
     host: Option<String>,
@@ -98,6 +101,7 @@ fn parse_args() -> Result<Args, String> {
         layout: None,
         open: None,
         clicks: Vec::new(),
+        hover: None,
         host: None,
         players: 2,
         join: None,
@@ -165,6 +169,14 @@ fn parse_args() -> Result<Args, String> {
                 let at = [num()?, num()?];
                 let right = v.ends_with(",right");
                 args.clicks.push((at, right));
+            }
+            "--hover" => {
+                let v = value("--hover")?;
+                let at: Vec<f32> = v.split(',').filter_map(|p| p.trim().parse().ok()).collect();
+                match at[..] {
+                    [x, y] => args.hover = Some([x, y]),
+                    _ => return Err(format!("--hover takes X,Y, not {v}")),
+                }
             }
             "-h" | "--help" => {
                 println!("{USAGE}");
@@ -586,8 +598,6 @@ enum FrontAct {
 struct Hud {
     /// The original game's saves folder, which LOAD GAME lists too.
     originals: Option<std::path::PathBuf>,
-    /// The main menu button under the pointer, drawn lit.
-    lit: Option<String>,
     assets: Option<Assets>,
     /// Fonts by file name, loaded when first used.
     fonts: HashMap<String, Option<ab_glyph::FontVec>>,
@@ -1022,7 +1032,6 @@ impl Hud {
             .collect();
         Hud {
             originals: install.map(|i| i.root().join("SaveGameFiles")),
-            lit: None,
             assets,
             fonts: HashMap::new(),
             flag,
@@ -1188,10 +1197,7 @@ impl Hud {
                     .race_list
                     .card(self.quick_race)
                     .map(|c| c.name.as_str());
-                (
-                    moo3_client::menu::LAYOUT,
-                    moo3_client::menu::content(race, self.lit.as_deref()),
-                )
+                (moo3_client::menu::LAYOUT, moo3_client::menu::content(race))
             }
             Front::Race(s) => (s.layout(), s.content()),
             Front::NewGame(s) => (moo3_client::new_game::LAYOUT, s.content()),
@@ -3973,6 +3979,7 @@ impl Hud {
             let race = |r: u8| self.races.get(usize::from(r)).cloned().unwrap_or_default();
             let content = saves.content(&race);
             if let Some(panel) = self.all.get(&saves.layout().to_ascii_lowercase()) {
+                moo3_client::screen::cover();
                 out.extend(content_pictures(panel, [0.0, 0.0], &content, painter));
             }
             let ask = saves
@@ -3984,6 +3991,7 @@ impl Hud {
                 if let Some(whole) = parts.first() {
                     out.push(dark_backing(whole.at, whole.size));
                 }
+                moo3_client::screen::cover();
                 out.extend(lay_out(ask, [0.0, 0.0], &View::default(), painter));
             }
         }
@@ -3992,7 +4000,9 @@ impl Hud {
                 .all
                 .get(&moo3_client::options::LAYOUT.to_ascii_lowercase());
             if let Some(l) = l {
-                out.extend(content_pictures(l, [0.0, 0.0], &screen.content(), painter));
+                let content = screen.content();
+                moo3_client::screen::cover();
+                out.extend(content_pictures(l, [0.0, 0.0], &content, painter));
             }
         }
         out
@@ -5750,12 +5760,9 @@ impl App {
             return;
         }
         self.hovered = key;
-        // A main menu button lights up under the pointer.
-        let lit = under.as_ref().map(|a| a.name.clone()).filter(|n| {
-            matches!(self.hud.front, Some(Front::Menu)) && moo3_client::menu::click(n).is_some()
-        });
-        if lit != self.hud.lit {
-            self.hud.lit = lit;
+        // The button under the pointer lights up, on whichever screen or
+        // panel is on top.
+        if moo3_client::screen::set_lit(under.as_ref()) {
             self.refresh();
         }
         if let (Some(sound), Some(audio)) = (under.and_then(|a| a.rollover), &self.audio) {
@@ -6413,6 +6420,13 @@ fn main() -> ExitCode {
                 Some(FrontAct::Menu(moo3_client::menu::Choice::NewGame)) => {
                     hud.open_race_screen(0, "");
                 }
+                Some(FrontAct::Menu(moo3_client::menu::Choice::LoadGame)) => {
+                    use moo3_client::saves::{self, Mode, Panel};
+                    hud.saves = Some(
+                        Panel::open(Mode::Load, saves::dir(), "")
+                            .with_originals(hud.originals.clone()),
+                    );
+                }
                 Some(FrontAct::Menu(moo3_client::menu::Choice::Options)) => {
                     hud.options = Some(
                         moo3_client::options::Screen::new(&hud.settings)
@@ -6509,6 +6523,11 @@ fn main() -> ExitCode {
         }
         let routes = moo3_client::orders::planned_routes(&session.state, session.queued());
         scene.add_routes(&session.state, &routes);
+        if let Some(at) = args.hover {
+            // Laying out first places the screens for the pointer.
+            hud.pictures(&session.state, player, session.queued(), &camera);
+            moo3_client::screen::set_lit(moo3_client::screen::shown_under(at).as_ref());
+        }
         let pictures = hud.pictures(&session.state, player, session.queued(), &camera);
         return match render::screenshot(&scene, &camera, &pictures)
             .and_then(|b| std::fs::write(path, b).map_err(|e| format!("{path}: {e}")))

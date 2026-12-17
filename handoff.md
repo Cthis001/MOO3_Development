@@ -1,3 +1,13 @@
+# Handoff: button hover lighting and the REFRESH SERVERS stripe (2026-12-17)
+
+Plan followed: find why only the main menu lit its buttons, make every button light under the pointer, make popups block the screen under them, find the peach block's cause, check each by screenshot.
+
+* **Hover lighting is now generic** (`screen::set_lit`, `is_lit`): any `CALBKATO`/`CALBKI32` button under the pointer draws its picture's second (lit) frame, on every screen and panel, unless the view already lights, presses or greys it. The lit button is keyed by name and laid-out place, so two buttons of one name in different layouts (multiPlr `createR` and upperRT2 `createR`) do not light together. `menu::content` no longer takes the lit button; `Hud::lit` is gone. CHOOSE PLAYER RACE's `CALBKI32` species and race buttons light through this too.
+* **Modal panels block the pointer** (`screen::cover`): LOAD/SAVE GAME, their questions and GAME OPTIONS push a window-wide unclickable rect before they draw, so `shown_under` finds nothing beneath them and the main menu stops lighting (and making rollover sounds) behind LOAD GAME.
+* **The peach block** was the editor guide column of `but_action03_1pb` (REFRESH SERVERS, the host's CREATE GAME), whose orange is 247,148,29 where the others use 255,102,51 or 255,102,0; `guide()` missed it. `is_guide` now takes any opaque orange with red >= 240 and blue <= 51.
+* **New flag** `--hover X,Y` rests the pointer for `--screenshot`; the screenshot path now also opens LOAD GAME from the menu (`--menu --click 935,126`). Shots of the checks are in `C:\Users\c_thi\MOO3_RE\mphover` (outside the repo).
+* **Not checked:** hover inside the live window by hand (same code path as `--hover`); in-game buttons now light too, which the original does, but no in-game screen was looked at.
+
 # Handoff: project plan work (2026-12-12)
 
 * **CI is blocked.** Since 2026-12-12 GitHub Actions refuses to start jobs ("recent account payments have failed or your spending limit needs to be increased"). cthis said to keep working locally and not merge until CI is green again.
