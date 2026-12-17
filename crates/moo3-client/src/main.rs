@@ -796,6 +796,21 @@ impl moo3_client::screen::Painter for InstallPainter<'_> {
         Some(Image::from_text(font, px, line, colour))
     }
 
+    fn sink(&mut self, style: &TextStyle) -> (f32, f32) {
+        use ab_glyph::{Font, ScaleFont};
+        let file = font_file(&self.assets.font_table, style.font);
+        let drawn = style.size * pixels_a_point(&file);
+        let laid = style.size * 4.0 / 3.0;
+        let Some(font) = self.font(&file) else {
+            return (0.0, 0.0);
+        };
+        let (a, b) = (font.as_scaled(laid), font.as_scaled(drawn));
+        (
+            a.ascent() - b.ascent(),
+            (a.ascent() - a.descent()) - (b.ascent() - b.descent()),
+        )
+    }
+
     fn scale(&self) -> f32 {
         self.scale
     }
@@ -2141,7 +2156,10 @@ impl Hud {
                     );
                 }
                 Some(main_screen::OPTIONS) => {
-                    self.options = Some(moo3_client::options::Screen::new(&self.settings));
+                    self.options = Some(
+                        moo3_client::options::Screen::new(&self.settings)
+                            .with_names(self.strings.as_ref()),
+                    );
                 }
                 _ => {}
             }
@@ -4091,7 +4109,10 @@ impl App {
                 );
             }
             FrontAct::Menu(Choice::Options) => {
-                self.hud.options = Some(moo3_client::options::Screen::new(&self.hud.settings));
+                self.hud.options = Some(
+                    moo3_client::options::Screen::new(&self.hud.settings)
+                        .with_names(self.hud.strings.as_ref()),
+                );
             }
             FrontAct::Menu(Choice::MultiPlayer) => {
                 self.hud.front = None;
@@ -5391,7 +5412,10 @@ fn main() -> ExitCode {
                     hud.open_race_screen(0, "");
                 }
                 Some(FrontAct::Menu(moo3_client::menu::Choice::Options)) => {
-                    hud.options = Some(moo3_client::options::Screen::new(&hud.settings));
+                    hud.options = Some(
+                        moo3_client::options::Screen::new(&hud.settings)
+                            .with_names(hud.strings.as_ref()),
+                    );
                 }
                 Some(FrontAct::Menu(moo3_client::menu::Choice::Credits)) => {
                     // A screenshot shows the first page faded in and half

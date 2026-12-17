@@ -132,6 +132,11 @@ impl Image {
         let width = x.ceil().max(1.0) as u32;
         let height = (scaled.ascent() - scaled.descent()).ceil().max(1.0) as u32;
         let mut img = Image::new(width, height);
+        // The window blends in linear light, the original in its screen's
+        // own values, where dark words on white come out much thicker: a
+        // pixel half covered by black is mid grey there, pale grey here.
+        // Dark words get their coverage raised to match.
+        let dark = u32::from(color[0]) + u32::from(color[1]) + u32::from(color[2]) < 3 * 128;
         for g in glyphs {
             let Some(outline) = font.outline_glyph(g) else {
                 continue;
@@ -145,7 +150,11 @@ impl Image {
                 }
                 let at = (y as usize * width as usize + x as usize) * 4;
                 if let Some(p) = img.rgba.get_mut(at..at + 4) {
-                    let a = (coverage.clamp(0.0, 1.0) * 255.0).round() as u8;
+                    let mut c = coverage.clamp(0.0, 1.0);
+                    if dark {
+                        c = 1.0 - (1.0 - c).powf(2.2);
+                    }
+                    let a = (c * 255.0).round() as u8;
                     p.copy_from_slice(&[color[0], color[1], color[2], p[3].max(a)]);
                 }
             });

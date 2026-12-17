@@ -383,11 +383,21 @@ impl Overlay {
                     },
                 ],
             });
+            // A picture drawn at its own size goes on whole pixels: at a
+            // fraction the linear sampler blurs it, which made small text
+            // grey and thin.
+            let own = [p.image.width as f32, p.image.height as f32];
+            let (at, size) =
+                if (p.size[0] - own[0]).abs() < 0.75 && (p.size[1] - own[1]).abs() < 0.75 {
+                    (p.at.map(f32::round), own)
+                } else {
+                    (p.at, p.size)
+                };
             self.sprites.push(Sprite {
                 place,
                 bind_group,
-                at: p.at,
-                size: p.size,
+                at,
+                size,
             });
         }
     }
