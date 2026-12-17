@@ -132,3 +132,56 @@ shares are still the adviser's turn 1 ones (254, 109 and 47
 thousandths), while every computer empire's change each turn. A turn 1
 save still has the starting shares, so the adviser's orders are carried
 out with the turn.
+
+## One turn from each autosave (passes 121 to 219)
+
+`crates/moo3-sim/tests/autosave_compare.rs` loads each of autosaves 6
+to 9 and plays one turn with no orders. It then sets each computer
+empire against the next save: 4 turns of 9 empires, 36 empire turns.
+After pass 219 the exact matches are:
+
+| Figure | Matches |
+|---|---|
+| Taxes: empire, planet, system rates | 36 of 36 |
+| Maintenance (item 9) | 36 of 36 |
+| Unrest (item 3) | 34 of 36 |
+| Gross product | 32 of 36 |
+| Taxes in | 32 of 36 |
+| Research (item 2) | 30 of 36 |
+| Grants (item 0) | 29 of 36 |
+| Military grants (item 1) | 29 of 36 |
+| Treasury | 22 of 36 |
+
+The last passes were found by logging the running original with a small
+debugger. It is kept outside the repository, in `MOO3_RE/sched`. It
+puts breakpoints on function entries, and on their return addresses to
+read results, then compares the original's figures with the port's for
+the same planet:
+
+* pass 217: the split's ring-list walk and empty governors;
+* pass 218: the finance adviser's sums;
+* pass 219: a queued factory's supplies.
+
+**What is left comes from random draws.** The port draws from its own
+streams, not the original's generator, so a computer empire's random
+choices on the same turn differ. The misses we followed to the end are
+of that kind:
+
+* **War footing.** The footing is 1 plus one for each total-war border
+  policy, less one for each quiet front. The border policies change by a
+  draw each turn (`military_ai::border_policy`). From autosave 6,
+  QM-723 goes to footing 2 in the original and stays at 1 in the port.
+  Maarag and Elaraa differ by one on other turns. The footing sets the
+  military's band, so their military grants and the items after them
+  differ.
+* **Spy money.** A computer that wants spies spends a twentieth of what
+  is left per level of risk, and one turn in ten half of it more. From
+  autosave 6 the port's Maarag drew the extra half (119 AU), the
+  original's did not. Its planet split, its adviser's inputs and its
+  band all match the original there (216/181/41; spending 886, military
+  376).
+* **The governors' picks.** Which item a governor adds is drawn by
+  priority. A different pick changes the next turn's queues and split.
+
+The treasury misses that remain follow from these. Where the same
+choices were made, the treasury matches to the AU.
