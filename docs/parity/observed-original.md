@@ -183,5 +183,4 @@ of that kind:
 * **The governors' picks.** Which item a governor adds is drawn by
   priority. A different pick changes the next turn's queues and split.
 
-The treasury misses that remain follow from these. Where the same
-choices were made, the treasury matches to the AU.
+The treasury misses that remain follow at least partly from these.
