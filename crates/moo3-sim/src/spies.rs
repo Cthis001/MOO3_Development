@@ -62,6 +62,10 @@ pub mod skill {
     pub const SEDUCTIVE: u8 = 15;
 }
 
+/// The Science circle (`+0x10`): the computer sends these where it knows
+/// more than the target (`0x623180`).
+pub const SCIENCE_CIRCLE: u8 = 6;
+
 /// One spy (`0x88` bytes).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Spy {

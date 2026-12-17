@@ -32,8 +32,9 @@ and four ministries:
 | `+0x38` | administration (`0x65e330`, vtable `0x9246d0`) | `0x65e330` | the home ministries below |
 
 The administration holds `tAIResearch` (`+0x30`, `0x654ac0`),
-`tAISecurity` (`+0x34`, `0x65bea0`), `tAICommerce` (`+0x38`,
-`0x623030`), `tAISocietalRelations` (`+0x3c`, `0x65c250`), `tAIBudget`
+`tAISecurity` (`+0x34`, `0x65bea0`), `tAIIntelligence` (`+0x38`,
+`0x623030`; its type name says so, though earlier notes called it
+`tAICommerce`, and its slot 9 sends spies out: `spies.md`), `tAISocietalRelations` (`+0x3c`, `0x65c250`), `tAIBudget`
 (`+0x40`, `0x61c3c0`) and `tAIStatisticsBureau` (`+0x44`, `0x65c0e0`).
 `tAIPersonnel` and `tAICensor` also exist.
 
