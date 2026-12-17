@@ -136,10 +136,31 @@ level). The farm clamps at 0 before adding it, mines and industry after;
 research, government and recreation never clamp; military areas take no
 bonus. The output step asks with the bonus; the wants and the offer ask
 without it. The labourers on the planet's and the empire's lists have no
-effect the port has found (`FLUModifiers` is never read).
+effect on capacity (`FLUModifiers` is never read). The empire's own
+labourers make money instead (pass 221, below).
 
 Region population kind 8 (`0x6be100`) counts robots (both of its terms
 use type 1); it is shown only, as jobs use kind 0.
+
+## Economic labourers (pass 221)
+
+After the step, slot 44 calls slot 267 (`0x678b70`). It clears the
+empire's accounts (`+0x5d8`, 0x36 words), adds every planet's into
+them (planet slot `0x4d0`), then calls slot 332 (`0x674280`). That goes
+over the empire's own list (`+0x280` count, `+0x284` data). Each
+labourer whose slot 8 is 0 (organic; robots give 1) adds 20 AU, or
+100 AU when its species (slot 10, `+9`) is 18. The sum goes to
+`+0x654`, the accounts' `+0x7c`, and slot 44 at once adds it to the
+treasury (slot 276, `0x6338a0`, `+0x9c`). The finance ledger shows it
+as "Economic FLU production" (`0x420b50` case 4). The count of turns
+until the treasury runs dry (slot 281) and the finance adviser's net
+count it as income. It runs whether or not the empire may hold
+labourers.
+
+Vunuurlis in autosaves 6 to 10 keeps one such labourer, and its saved
+accounts hold the 20. The port had made the turn 20 AU short. Its
+treasury now matches in three of its four turns; the fourth is 2 AU
+off. Autosave compare: treasury 22 to 25 of 36.
 
 ## In the port
 
@@ -157,3 +178,7 @@ use type 1); it is shown only, as jobs use kind 0.
 * Planets nobody owns let their labourers go.
 * Saves bring labourers in (pass 176): an area's, a colony's (kind 7) and
   the empire's own, each with its kind, race and species.
+* `labour::economy_income` is slot 332. `Empire::labour_income` (hashed)
+  keeps it, paid into the treasury right after the step. A save brings it
+  in from the accounts' `+0x7c`. `GameState::cash_flow`, the finance
+  adviser's net and the client's ledger read it.

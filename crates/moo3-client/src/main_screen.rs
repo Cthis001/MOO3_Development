@@ -2976,13 +2976,21 @@ fn foreign_office(state: &GameState, me: EmpireId, view: &mut View) {
 /// The finance ledger's figures for `empire` (`0x420b50`, `0x420c40`):
 /// seven kinds of income and nine of expenses, by the lines of `BFINC`
 /// and `BFEXP`. What the port does not have yet (tribute, the economy's
-/// robots, scrapping, the budget's big items) is 0.
+/// robots, scrapping) is 0.
 pub fn ledger(state: &GameState, empire: EmpireId) -> ([i64; 7], [i64; 9]) {
     let Some(e) = state.empire(empire) else {
         return ([0; 7], [0; 9]);
     };
     let l = &e.ledger;
-    let income = [l.taxes, e.trade_income.max(0), l.senate_trade, 0, 0, 0, 0];
+    let income = [
+        l.taxes,
+        e.trade_income.max(0),
+        l.senate_trade,
+        0,
+        e.labour_income,
+        0,
+        0,
+    ];
     // Spy maintenance is the office's upkeep as it stands (office slot
     // 30, `0x689bf0`).
     let spies = match (&state.races, state.spies.office(empire)) {
@@ -3000,7 +3008,8 @@ pub fn ledger(state: &GameState, empire: EmpireId) -> ([i64; 7], [i64; 9]) {
     // (2), grants to planets (0) and unrest (3).
     let item = |i: usize| e.budget_items[i];
     let expenses = [
-        0,
+        // Military maintenance is item 9, the units' upkeep.
+        e.maintenance,
         item(moo3_sim::empire::MILITARY_GRANTS),
         spies,
         item(moo3_sim::empire::ADDITIONAL_RESEARCH),
@@ -3375,9 +3384,14 @@ mod tests {
         state.empires[0].ledger.taxes = 30;
         state.empires[0].ledger.start_treasury = 100;
         state.empires[0].trade_income = -4;
+        state.empires[0].labour_income = 20;
+        state.empires[0].maintenance = 3;
         let (income, expenses) = ledger(&state, me);
-        assert_eq!(income, [30, 0, 0, 0, 0, 0, 0]);
+        assert_eq!(income, [30, 0, 0, 0, 20, 0, 0]);
         assert_eq!(expenses[6], 4, "a trade deficit is tribute paid");
+        assert_eq!(expenses[0], 3, "military maintenance is item 9");
+        state.empires[0].labour_income = 0;
+        state.empires[0].maintenance = 0;
         let names = Names {
             income_lines: vec!["Gold".into(), "Silver".into()],
             totals: ["In".into(), "Out".into()],

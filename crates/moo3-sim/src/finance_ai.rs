@@ -462,8 +462,11 @@ pub fn input(
     let mb = &rules.military_build;
     let (expenses, _) = state.cash_flow(empire);
     let taxed = crate::government::empire_taxes(gross, trade, e.taxes.empire);
-    let earned =
-        taxed + e.ledger.senate_trade + e.trade_income.max(0) + e.ledger.debt_interest.max(0);
+    let earned = taxed
+        + e.ledger.senate_trade
+        + e.labour_income
+        + e.trade_income.max(0)
+        + e.ledger.debt_interest.max(0);
     Some(Input {
         computer,
         net: earned.max(0) - expenses.max(0),

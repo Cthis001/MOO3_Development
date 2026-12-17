@@ -6281,6 +6281,31 @@ fn real_empires_put_forced_labourers_to_work() {
     let pooled: usize = s.empires.iter().map(|e| e.labourers.len()).sum();
     eprintln!("labourers in areas {working}, with the empires {pooled}");
     assert!(working + pooled > 0);
+    // The empires' own labourers made money this turn, and the next
+    // turn pays it into the treasury.
+    for e in &s.empires {
+        assert_eq!(
+            e.labour_income,
+            moo3_sim::labour::economy_income(&e.labourers)
+        );
+    }
+    let i = 1;
+    let before = s.empires[i].treasury;
+    s.empires[i].labourers = vec![
+        moo3_sim::labour::Labourer {
+            kind: 5,
+            race: 0,
+            species: 0
+        };
+        3
+    ];
+    let mut with = s.clone();
+    let mut without = s.clone();
+    without.empires[i].labourers.clear();
+    with.advance_turn();
+    without.advance_turn();
+    assert!(with.empires[i].labour_income >= 20, "{before}");
+    assert_eq!(without.empires[i].labour_income, 0);
 }
 
 /// Changing government (order 1) puts `GovChange` unrest on the empire

@@ -256,6 +256,10 @@ pub struct Empire {
     /// What trade agreements paid this turn (`+0x334`), into the treasury
     /// at the start of the next.
     pub trade_income: i64,
+    /// What its own forced labourers ([`Empire::labourers`]) made this
+    /// turn, "Economic FLU production" (`+0x654`, slot 332): paid into the
+    /// treasury in its turn and counted in its income afterwards.
+    pub labour_income: i64,
     /// The turn's figures the finance ledger shows (not hashed: nothing in
     /// the game reads them back).
     pub ledger: Ledger,
@@ -440,6 +444,7 @@ impl Empire {
             rate_adjust: [moo3_core::Fixed::ZERO; 2],
             treasury: 0,
             trade_income: 0,
+            labour_income: 0,
             ledger: Default::default(),
             research: 0,
             tech: Default::default(),
@@ -568,6 +573,7 @@ impl StableHash for Empire {
         h.i64(self.slave_oppression);
         h.i64(self.treasury);
         h.i64(self.trade_income);
+        h.i64(self.labour_income);
         h.i64(self.research);
         h.value(&self.tech);
         h.value(&self.designs);
