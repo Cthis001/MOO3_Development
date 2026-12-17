@@ -112,6 +112,133 @@ fn research_items(
     t
 }
 
+/// What the RESEARCH tab has picked: the school (shared with the MATRIX
+/// tab), an upcoming possibility and a research item, by technology.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct ResearchPicks {
+    pub school: usize,
+    pub upcoming: Option<usize>,
+    pub item: Option<usize>,
+}
+
+/// The RESEARCH tab's list of projects being researched.
+pub const RESEARCH_ITEMS: &str = "RItmsRct";
+
+/// UPCOMING POSSIBILITIES' three boxes.
+pub const UPCOMING: [&str; 3] = ["UpPossb0", "UpPossb1", "UpPossb2"];
+
+/// The technologies the RESEARCH tab offers as upcoming possibilities for
+/// `school`: shown but not yet open to research (`0x457b20` lists the
+/// school's, skipping `HIDETHIS` ones, at most three), by technology.
+pub fn upcoming(state: &GameState, e: &moo3_sim::Empire, school: usize) -> Vec<usize> {
+    let Some(rules) = state.races.as_ref().map(|r| &r.research) else {
+        return Vec::new();
+    };
+    rules
+        .applications
+        .iter()
+        .zip(&e.tech.apps)
+        .enumerate()
+        .filter(|(_, (rule, app))| {
+            app.project
+                .is_some_and(|p| p.state == moo3_sim::projects::state::VISIBLE)
+                && !rule.id.contains("HIDETHIS")
+                && rule.requires.iter().any(|r| {
+                    r.field
+                        .and_then(|f| rules.fields.get(f))
+                        .is_some_and(|f| f.school == Some(school))
+                })
+        })
+        .map(|(i, _)| i)
+        .take(UPCOMING.len())
+        .collect()
+}
+
+/// The technologies in RESEARCH ITEMS, in row order.
+pub fn research_item_apps(e: &moo3_sim::Empire) -> Vec<usize> {
+    e.tech
+        .apps
+        .iter()
+        .enumerate()
+        .filter(|(_, a)| {
+            a.project
+                .is_some_and(|p| p.state == moo3_sim::projects::state::AVAILABLE)
+        })
+        .map(|(i, _)| i)
+        .collect()
+}
+
+/// The RESEARCH tab's picks drawn: the picked school marked, the
+/// upcoming possibilities named, and the picked one's and the picked
+/// research item's descriptions. The port has no technology pictures.
+pub fn research_details(
+    c: &mut ScreenContent,
+    state: &GameState,
+    player: Option<EmpireId>,
+    names: &Names,
+    picks: ResearchPicks,
+) {
+    let Some(e) = shown_empire(state, player).and_then(|id| state.empire(id)) else {
+        return;
+    };
+    let Some(rules) = state.races.as_ref().map(|r| &r.research) else {
+        return;
+    };
+    c.view.hide.retain(|h| !UPCOMING.contains(&h.as_str()));
+    c.view
+        .hide
+        .extend(["TechIcnR", "TechImgR", "ItemImgR"].map(String::from));
+    if let Some(row) = c
+        .tables
+        .iter_mut()
+        .find(|t| t.rect == "SchoolsR")
+        .and_then(|t| t.rows.get_mut(picks.school))
+    {
+        row[0] = format!("> {}", row[0]);
+    }
+    let name = |i: usize| {
+        rules
+            .applications
+            .get(i)
+            .map(|a| Names::get(&names.techs, &a.id))
+            .unwrap_or_default()
+    };
+    let text = |i: usize| {
+        rules
+            .applications
+            .get(i)
+            .and_then(|a| names.tech_texts.get(&a.id))
+            .cloned()
+            .unwrap_or_default()
+    };
+    let shown = upcoming(state, e, picks.school);
+    for (k, rect) in UPCOMING.iter().enumerate() {
+        match shown.get(k) {
+            Some(&i) => {
+                let mark = if picks.upcoming == Some(i) { "> " } else { "" };
+                c.view
+                    .texts
+                    .insert((*rect).into(), format!("{mark}{}", name(i)));
+            }
+            None => c.view.hide.push((*rect).into()),
+        }
+    }
+    if let Some(i) = picks.upcoming.filter(|i| shown.contains(i)) {
+        // With no picture the heading's box holds the words too; the
+        // text line under it is too short for them.
+        c.view.texts.insert(
+            "UpInfLst/Header@0,0".into(),
+            format!("{}/p/p{}", name(i), text(i)),
+        );
+        c.view.hide.push("InfoTxtR".into());
+        c.view.top.push("UpInfLst/Header@0,0".into());
+    }
+    if let Some(i) = picks.item {
+        c.view.texts.insert("ItemNmeR".into(), name(i));
+        c.view.texts.insert("OvervLst".into(), text(i));
+    }
+}
+
 /// The matrix panel's school buttons (`School0R` to `School5R`) name
 /// their schools in short; this finds the sim's school a label starts.
 pub fn matrix_school(names: &Names, state: &GameState, label: &str) -> Option<usize> {
@@ -1274,6 +1401,10 @@ pub struct Names {
     /// the game's strings.
     pub techs: std::collections::BTreeMap<String, String>,
     pub tech_keys: std::collections::BTreeMap<String, String>,
+    /// Technologies' descriptions by `Type_ID`: the string of their
+    /// `TB…` code (the `TA…` code's twin), and those codes as written.
+    pub tech_texts: std::collections::BTreeMap<String, String>,
+    pub tech_codes: std::collections::BTreeMap<String, String>,
     /// The planet screen's words for mineral ratings, biodiversity and
     /// gravity (string lists `MINER`, `BIODV` and `PlGrv`), by the
     /// planet's 0 to 4 rating.
@@ -1317,6 +1448,11 @@ impl Names {
                 .iter()
                 .map(|a| (a.type_id.clone(), a.string_key.trim().to_ascii_uppercase()))
                 .collect(),
+            tech_codes: tree
+                .applications
+                .iter()
+                .map(|a| (a.type_id.clone(), a.string_key.trim().to_owned()))
+                .collect(),
             ..Names::default()
         }
     }
@@ -1339,8 +1475,19 @@ impl Names {
             }
         }
         for (id, name) in self.techs.iter_mut() {
-            if let Some(s) = self.tech_keys.get(id).and_then(|k| strings.get(k)) {
+            let key = |m: &std::collections::BTreeMap<String, String>| {
+                m.get(id).and_then(|k| strings.get(k))
+            };
+            if let Some(s) = key(&self.tech_codes).or_else(|| key(&self.tech_keys)) {
                 *name = s.to_owned();
+            }
+        }
+        for (id, key) in &self.tech_codes {
+            let text = key
+                .get(2..)
+                .and_then(|rest| strings.get(&format!("TB{rest}")));
+            if let Some(t) = text {
+                self.tech_texts.insert(id.clone(), t.to_owned());
             }
         }
         self
@@ -4371,6 +4518,43 @@ mod tests {
             .unwrap();
         assert_eq!(theirs[2], "Yea");
         assert!(votes.iter().any(|r| r[0] == state.empires[1].name));
+    }
+
+    #[test]
+    fn the_research_tab_names_its_picks() {
+        let Some(state) = crate::orders::tests::real_game() else {
+            eprintln!("skipped: set MOO3_INSTALL_DIR to a Master of Orion 3 install to run");
+            return;
+        };
+        let me = EmpireId(1);
+        let e = state.empire(me).unwrap();
+        let mut names = Names::default();
+        // The overview names whatever item was picked.
+        let first = 0;
+        let id = state.races.as_ref().unwrap().research.applications[first]
+            .id
+            .clone();
+        names.tech_texts.insert(id, "words".into());
+        let mut c = screen_content(TECH_SCREEN, &state, Some(me), &names, &[]);
+        let picks = ResearchPicks {
+            school: 1,
+            upcoming: None,
+            item: Some(first),
+        };
+        research_details(&mut c, &state, Some(me), &names, picks);
+        assert_eq!(c.view.texts["OvervLst"], "words");
+        assert!(c.tables[0].rows[1][0].starts_with("> "));
+        // Every school's upcoming list is short, and empty boxes go.
+        for school in 0..6 {
+            let up = upcoming(&state, e, school);
+            assert!(up.len() <= UPCOMING.len());
+        }
+        let shown = upcoming(&state, e, 1).len();
+        let hidden = UPCOMING
+            .iter()
+            .filter(|r| c.view.hide.iter().any(|h| h == *r))
+            .count();
+        assert_eq!(shown + hidden, UPCOMING.len());
     }
 
     #[test]

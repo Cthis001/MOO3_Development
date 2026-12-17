@@ -739,6 +739,10 @@ struct Hud {
     fo_kind: Option<u8>,
     fo_target: Option<EmpireId>,
     tech_school: usize,
+    /// The RESEARCH tab's picked upcoming possibility and research item,
+    /// by technology.
+    tech_upcoming: Option<usize>,
+    tech_item: Option<usize>,
     /// The display strings, for the policies' descriptions.
     strings: Option<moo3_data::Strings>,
 }
@@ -1091,6 +1095,8 @@ impl Hud {
             fo_kind: None,
             fo_target: None,
             tech_school: 0,
+            tech_upcoming: None,
+            tech_item: None,
             strings,
             fit: (1.0, [0.0, 0.0]),
             names,
@@ -1755,6 +1761,14 @@ impl Hud {
         }
         let mut content =
             main_screen::screen_content(&screen.name, state, player, &self.names, queued);
+        if screen.name == main_screen::TECH_SCREEN {
+            let picks = main_screen::ResearchPicks {
+                school: self.tech_school,
+                upcoming: self.tech_upcoming,
+                item: self.tech_item,
+            };
+            main_screen::research_details(&mut content, state, player, &self.names, picks);
+        }
         if screen.name == personnel::SCREEN {
             content =
                 personnel::leaders_content(state, player, &self.personnel, self.strings.as_ref());
@@ -2926,6 +2940,47 @@ impl Hud {
                     self.policy = Some(i);
                     self.government_pick = None;
                     return (true, None);
+                }
+            }
+            if screen.name == main_screen::TECH_SCREEN && !self.tech_matrix {
+                let me = main_screen::shown_empire(state, player).and_then(|id| state.empire(id));
+                // An upcoming possibility: its information.
+                let up = main_screen::UPCOMING
+                    .iter()
+                    .position(|r| tables.iter().any(|a| a.name == *r && a.contains(q)));
+                if let (Some(k), Some(e)) = (up, me) {
+                    let shown = main_screen::upcoming(state, e, self.tech_school);
+                    if let Some(&i) = shown.get(k) {
+                        self.tech_upcoming = Some(i);
+                    }
+                    return (true, None);
+                }
+                // A school's or a research item's name picks it; the rest
+                // of its line sets its funding.
+                for t in &content.tables {
+                    let Some(area) = tables.iter().find(|a| a.name == t.rect && a.contains(q))
+                    else {
+                        continue;
+                    };
+                    let names_end = area.at[0]
+                        + 8.0
+                        + t.columns.get(1).map_or(0.0, |c| *c as f32 / 1000.0)
+                            * (area.size[0] - 16.0);
+                    let Some(row) = t.row_at(area.at[1], q[1]) else {
+                        continue;
+                    };
+                    if q[0] >= names_end {
+                        continue;
+                    }
+                    if t.rect == "SchoolsR" {
+                        self.tech_school = row;
+                        self.tech_upcoming = None;
+                        return (true, None);
+                    }
+                    if let (main_screen::RESEARCH_ITEMS, Some(e)) = (t.rect, me) {
+                        self.tech_item = main_screen::research_item_apps(e).get(row).copied();
+                        return (true, None);
+                    }
                 }
             }
             for t in &content.tables {
