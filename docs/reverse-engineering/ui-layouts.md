@@ -121,7 +121,9 @@ strip in the install, and the radio and check box strips, start with a
 one-pixel guide column (solid orange where each frame starts, near-black
 between) that the original does not show; the client drops it. Words on
 a pale button are dark in the original (BACK TO GAME); the client picks
-dark words when the button's frame is mostly light, as how the original
+dark words when the button's frame is mostly light, for texts in the
+button's rect and in the rects just inside it (Finance's CLOSE), as how
+the original
 picks the colour is not found yet (the button's state call, `0x734a70`,
 passes sound tags, `BTTNROVR` and `BTTNDOWN`).
 
@@ -785,7 +787,13 @@ A `BINFODSP` picture's last byte (`+0x44`, drawn by `0x7151c0`) says how
 it sits in its rect: 0 stretches it over the rect; bit 1 keeps the
 picture's own size at the rect's top left corner; bit 2 centres it; bit
 4 puts it against the right edge and bit 8 against the bottom.
-`QckRaceR` has 9, its own size on the bottom edge.
+`QckRaceR` has 9, its own size on the bottom edge. Of the 1,047 in the
+layouts, 326 have 0 (most of them plain colour fills such as
+`c4black_1pb` behind GAME OPTIONS' volume bars), 640 have 1 and 76 have
+3. The client drew every one at its own size until now, so the fills
+were a pixel in the corner. Where the game sets a rect's picture at run
+time (the volume bars' `pic_vol00` to `pic_vol11`), it sets the rect's
+last `BINFODSP`; the backing before it stays.
 
 ## Choose player race
 
