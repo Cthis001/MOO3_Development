@@ -495,11 +495,13 @@ fn hidden(layout: &Layout, rect: &Node, name: &str, view: &View) -> bool {
 }
 
 /// Whether a check box shows ticked, if the view says: by its parent's
-/// name and its own (`parent/name`), or by its own alone.
-fn check<'a>(view: &'a View, parent: &str, name: &str) -> Option<&'a bool> {
-    let parent = parent.split('@').next().unwrap_or(parent);
+/// name and its own (`parent/name`), by both placed where several share
+/// names (`parent@x,y/name@x,y`), or by its own alone.
+fn check<'a>(view: &'a View, parent: &str, name: &str, pos: [f32; 2]) -> Option<&'a bool> {
+    let bare = parent.split('@').next().unwrap_or(parent);
     view.checks
-        .get(&format!("{parent}/{name}"))
+        .get(&format!("{parent}/{name}@{},{}", pos[0], pos[1]))
+        .or_else(|| view.checks.get(&format!("{bare}/{name}")))
         .or_else(|| view.checks.get(name))
 }
 
@@ -593,7 +595,7 @@ fn place(
             }
             pale = is_pale(&image);
             out.push(Placed { image, at, size });
-        } else if let (true, Some(&on)) = (class == "SMVALBTN", check(view, parent, &name)) {
+        } else if let (true, Some(&on)) = (class == "SMVALBTN", check(view, parent, &name, pos)) {
             // A check box: its picture stacks off, on and their greyed
             // frames.
             let Some(strip) = picture_name(hook).and_then(|n| paint.picture(n)) else {

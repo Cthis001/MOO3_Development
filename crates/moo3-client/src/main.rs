@@ -705,6 +705,12 @@ struct Hud {
     new_design: main_screen::NewDesign,
     /// The planets screen's primary and secondary sorts.
     planet_sort: [usize; 2],
+    /// The planets screen's ticked filters, a bit each ([`main_screen::PLANET_FILTERS`]).
+    planet_filters: u8,
+    /// Lines of the planets list scrolled past.
+    planet_scroll: usize,
+    /// The planets list's picked line, for its buttons: star and orbit.
+    planet_pick: Option<(usize, u8)>,
     /// The planet whose build list is open (star, orbit), and the design
     /// picked in it.
     build_at: Option<(usize, u8)>,
@@ -715,6 +721,8 @@ struct Hud {
     info_at: Option<(usize, u8)>,
     /// Its PLANETARY INFRASTRUCTURE panel is open, offering this area kind.
     info_structures: bool,
+    /// Whether the planet screen shows its larger ECONOMICS panel.
+    info_economics: bool,
     /// The panel's pick, by place in `main_screen::structure_offers`.
     info_area: usize,
     /// The foreign office shows its DIPLOMACY tab: this list, about this
@@ -1077,11 +1085,15 @@ impl Hud {
             analysed: None,
             new_design: Default::default(),
             planet_sort: [0, 0],
+            planet_filters: 0,
+            planet_scroll: 0,
+            planet_pick: None,
             build_at: None,
             build_pick: None,
             tech_matrix: false,
             info_at: None,
             info_structures: false,
+            info_economics: false,
             info_area: 0,
             fo_diplomacy: false,
             fo_view: main_screen::DiplomacyView::Empires,
@@ -1829,6 +1841,14 @@ impl Hud {
         {
             content = main_screen::planet_info_content(state, player, &self.names, star, orbit)
                 .unwrap_or_default();
+            if self.info_economics {
+                // It covers the small panel and the planet's own boxes.
+                content
+                    .view
+                    .hide
+                    .extend(main_screen::ECONOMICS_COVERS.map(String::from));
+                content.tables.retain(|t| !t.rect.starts_with("DEAs"));
+            }
         }
         if screen.name == main_screen::FOREIGN_OFFICE && (self.fo_diplomacy || self.fo_senate) {
             content.view.hide.push(main_screen::FOREIGN_MATRIX.into());
@@ -1843,7 +1863,17 @@ impl Hud {
         }
         if screen.name == main_screen::PLANETS_SCREEN {
             if let Some(id) = main_screen::shown_empire(state, player) {
-                let (view, table, _) = main_screen::planets_list(state, id, self.planet_sort);
+                let (view, mut table, spots) =
+                    main_screen::planets_list(state, id, self.planet_sort, self.planet_filters);
+                // The picked line is marked; the wheel scrolls the list.
+                let picked = self
+                    .planet_pick
+                    .and_then(|p| spots.iter().position(|s| *s == p));
+                if let Some(row) = picked.and_then(|r| table.rows.get_mut(r)) {
+                    row[0] = format!("> {}", row[0]);
+                }
+                let first = self.planet_scroll.min(table.rows.len().saturating_sub(1));
+                table.rows.drain(..first);
                 content.view = view;
                 content.tables = vec![table];
             }
@@ -2091,6 +2121,32 @@ impl Hud {
             self.structure_pick(state, player)?,
         )?;
         Some((layout, at, content))
+    }
+
+    /// The planet screen's larger ECONOMICS panel, where it goes (it
+    /// places itself on the screen), and what it shows, while it is open.
+    fn economics_panel(
+        &self,
+        screen: &moo3_data::layout::Layout,
+        origin: [f32; 2],
+        state: &GameState,
+        player: Option<EmpireId>,
+        queued: &[Command],
+    ) -> Option<(
+        &moo3_data::layout::Layout,
+        [f32; 2],
+        main_screen::ScreenContent,
+    )> {
+        if screen.name != main_screen::PLANET_INFO_SCREEN || !self.info_economics {
+            return None;
+        }
+        let (star, orbit) = self.info_at?;
+        let layout = self
+            .all
+            .get(&main_screen::ECONOMICS_PANEL.to_ascii_lowercase())?;
+        let content =
+            main_screen::economics_content(state, player, &self.names, star, orbit, queued)?;
+        Some((layout, origin, content))
     }
 
     /// The foreign office's DIPLOMACY in-box, where it goes, and what it
@@ -2586,6 +2642,36 @@ impl Hud {
                     return (true, order);
                 }
             }
+            // The planet screen's larger ECONOMICS panel: its heading
+            // swaps back, a slider's arrows step its share.
+            if let Some((panel, at, econ)) =
+                self.economics_panel(screen, origin, state, player, queued)
+            {
+                let parts = moo3_client::screen::areas(panel, at, &econ.view);
+                if moo3_client::screen::hit(&parts, q)
+                    .is_some_and(|a| a.name == main_screen::ECONOMICS_CLOSE)
+                {
+                    self.info_economics = false;
+                    return (true, None);
+                }
+                let arrow = main_screen::FUNDING
+                    .iter()
+                    .enumerate()
+                    .find_map(|(k, (name, ..))| {
+                        let s = parts.iter().find(|a| a.name == *name)?;
+                        let inside = q[1] >= s.at[1] && q[1] < s.at[1] + s.size[1];
+                        let left = q[0] >= s.at[0] - 13.0 && q[0] < s.at[0];
+                        let right =
+                            q[0] >= s.at[0] + s.size[0] && q[0] < s.at[0] + s.size[0] + 13.0;
+                        (inside && (left || right)).then_some((k, right))
+                    });
+                if let (Some((k, up)), Some(at)) = (arrow, self.info_at) {
+                    return (true, main_screen::funding_order(state, at, k, up, queued));
+                }
+                if parts.first().is_some_and(|a| a.contains(q)) {
+                    return (true, None);
+                }
+            }
             // The planet screen's PLANETARY INFRASTRUCTURE panel lies over
             // it, so it takes clicks first.
             if let Some((panel, at, structures)) =
@@ -2849,6 +2935,21 @@ impl Hud {
                     self.planet_sort[i] = main_screen::next_planet_sort(self.planet_sort[i], right);
                     return (true, None);
                 }
+                let filter = main_screen::PLANET_FILTER_NAMES
+                    .iter()
+                    .position(|f| tables.iter().any(|a| a.contains(q) && a.label == *f));
+                if let Some(k) = filter {
+                    self.planet_filters ^= 1 << k;
+                    self.planet_scroll = 0;
+                    return (true, None);
+                }
+                let button = main_screen::PLANET_ORDERS
+                    .iter()
+                    .position(|f| tables.iter().any(|a| a.contains(q) && a.label == *f));
+                if let (Some(b), Some(at), Some(me)) = (button, self.planet_pick, player) {
+                    let order = main_screen::planet_order(state, me, b, at, queued);
+                    return (true, order);
+                }
                 // A planet's line opens its information screen; a right
                 // click picks its star on the map and closes the screen,
                 // so the system panel shows it.
@@ -2857,10 +2958,20 @@ impl Hud {
                     .find(|a| a.name == main_screen::PLANET_LIST && a.contains(q));
                 let id = main_screen::shown_empire(state, player);
                 if let (Some(list), Some(id), Some(t)) = (list, id, content.tables.first()) {
-                    let (_, _, spots) = main_screen::planets_list(state, id, self.planet_sort);
+                    let (_, _, mut spots) =
+                        main_screen::planets_list(state, id, self.planet_sort, self.planet_filters);
+                    spots.drain(..self.planet_scroll.min(spots.len().saturating_sub(1)));
                     let spot = t.row_at(list.at[1], q[1]).and_then(|r| spots.get(r));
                     if let Some(&(star, orbit)) = spot {
-                        if right {
+                        // A first click picks the line, for the buttons; a
+                        // click on the picked line of one of the empire's
+                        // own planets opens its information screen.
+                        let own = main_screen::planet_rows(state, id)
+                            .iter()
+                            .any(|r| (r.star, r.orbit) == (star, orbit));
+                        if !right && (self.planet_pick != Some((star, orbit)) || !own) {
+                            self.planet_pick = Some((star, orbit));
+                        } else if right {
                             self.selected = u32::try_from(star).ok().map(moo3_core::StarId);
                             self.open = None;
                         } else {
@@ -2875,6 +2986,13 @@ impl Hud {
             }
             if let (true, Some(at)) = (screen.name == main_screen::PLANET_INFO_SCREEN, self.info_at)
             {
+                if tables
+                    .iter()
+                    .any(|a| a.name == main_screen::ECONOMICS_OPEN && a.contains(q))
+                {
+                    self.info_economics = true;
+                    return (true, None);
+                }
                 let name = moo3_client::screen::hit(&tables, q).map(|a| a.name.clone());
                 let id = main_screen::shown_empire(state, player);
                 match (name.as_deref(), id) {
@@ -3513,6 +3631,11 @@ impl Hud {
             out.extend(content_pictures(panel, at, &content, painter));
         }
         if let Some((panel, at, content)) = self.structures_panel(screen, origin, state, player) {
+            out.extend(content_pictures(panel, at, &content, painter));
+        }
+        if let Some((panel, at, content)) =
+            self.economics_panel(screen, origin, state, player, queued)
+        {
             out.extend(content_pictures(panel, at, &content, painter));
         }
         if let Some((panel, at, content)) =
@@ -5509,6 +5632,13 @@ impl ApplicationHandler for App {
                     MouseScrollDelta::LineDelta(_, y) => y,
                     MouseScrollDelta::PixelDelta(p) => p.y as f32 / 50.0,
                 };
+                if self.hud.open.as_deref() == Some(main_screen::PLANETS_FRAME) {
+                    let by = (-steps * 3.0).round() as i64;
+                    let now = self.hud.planet_scroll as i64;
+                    self.hud.planet_scroll = (now + by).max(0) as usize;
+                    self.refresh();
+                    return;
+                }
                 self.camera.zoom_at(self.cursor, 1.15_f32.powf(steps));
                 self.moved_map();
             }
