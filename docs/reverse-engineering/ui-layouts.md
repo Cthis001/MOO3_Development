@@ -147,7 +147,7 @@ line whose figure is below 0 is left out. The figures (`0x420b50`,
 | Inter-civilization trade | `+0x334`, trade agreements, when above 0 |
 | Orion Senate trade | `+0x338`, the senate's dues |
 | Tribute received | `+0x33c` |
-| Economic FLU production | the economy's forced labour (`+0x5d8`, its `+0x7c`) |
+| Economic FLU production | the empire's own forced labourers (`+0x5d8`, its `+0x7c`, empire `+0x654`; see forced-labour.md) |
 | Scrapped items | `+0x3bc` plus `+0x3c0` |
 | Gifts from planets | `+0x330` |
 

@@ -749,6 +749,9 @@ pub fn empires(
         // (`+0x334`), which the finance adviser counts too.
         m.ledger.debt_interest = i64::from(e.field_328[0] as i32);
         m.trade_income = i64::from(e.field_328[3] as i32);
+        // What its own forced labourers made (`+0x654`, the accounts'
+        // `+0x7c`).
+        m.labour_income = i64::from(e.accounts.field_00[31] as i32);
         m.owed = i64::from(e.budget_items[4]) + i64::from(e.budget_items[6]);
         m.transfers_lost = i64::from(e.field_108[1] as i32);
         let sectors = p.empire.sectors.iter().map(|(_, s)| s);

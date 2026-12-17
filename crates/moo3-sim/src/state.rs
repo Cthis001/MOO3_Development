@@ -1121,6 +1121,13 @@ impl GameState {
                 &mut self.empires,
                 &mut labour_rng,
             );
+            // Then slot 267 sums the empire's accounts, and what its own
+            // labourers made (slot 332, `+0x654`) goes into the treasury
+            // (slot 276).
+            for e in self.empires.iter_mut().filter(|e| e.alive) {
+                e.labour_income = crate::labour::economy_income(&e.labourers);
+                e.treasury = e.treasury.saturating_add(e.labour_income);
+            }
             Self::heavy_feet(rules, &self.galaxy, &mut self.empires);
             let effects: Vec<Vec<crate::modifiers::Entry>> =
                 self.empires.iter().map(Empire::effects).collect();
@@ -1993,16 +2000,16 @@ impl GameState {
     /// Expenses: budget items 9, 1, 0, 2, 3, 8, 7 and 5 (the port has 0 to
     /// 3 and intelligence, 8), tribute paid (trade below 0) and interest
     /// on debt. Income: taxes, the senate's dues, tribute received, the
-    /// economy's forced labour, scrapping (none of those three in the port
-    /// yet) and trade above 0. The ledger's gifts from planets are left
-    /// out.
+    /// economy's forced labour, scrapping (tribute and scrapping not in the
+    /// port yet) and trade above 0. The ledger's gifts from planets are
+    /// left out.
     pub fn cash_flow(&self, id: EmpireId) -> (i64, i64) {
         let Some(e) = self.empire(id) else {
             return (0, 0);
         };
         let intelligence = self.spies.office(id).map_or(0, |o| o.budget);
         let mut expenses = e.budget_items.iter().sum::<i64>() + intelligence + e.maintenance;
-        let mut income = e.ledger.taxes + e.ledger.senate_trade;
+        let mut income = e.ledger.taxes + e.ledger.senate_trade + e.labour_income;
         for v in [e.trade_income, e.ledger.debt_interest] {
             if v < 0 {
                 expenses -= v;

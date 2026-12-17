@@ -913,7 +913,10 @@ pub struct Plan {
     pub entries: Vec<([u32; 3], i64)>,
 }
 
-/// `0x5fdc10`.
+/// `0x5fdc10`: the empire's accounts (`+0x5d8`), cleared at the start of
+/// its turn and summed from its planets' (slot 267). `field_00[31]`
+/// (`+0x7c`, empire `+0x654`) is what its own forced labourers made, the
+/// ledger's "Economic FLU production" (slot 332).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Accounts {
     pub field_00: [u32; 32],

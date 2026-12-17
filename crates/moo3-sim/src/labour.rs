@@ -31,6 +31,15 @@ pub struct Labourer {
     pub species: u8,
 }
 
+/// What an empire's own labourers make in a turn (empire slot 332,
+/// `0x674280`): 20 AU each, or 100 for one of species 18. Robots would
+/// make nothing; the port has none.
+pub fn economy_income(list: &[Labourer]) -> i64 {
+    list.iter()
+        .map(|l| if l.species == 18 { 100 } else { 20 })
+        .sum()
+}
+
 pub(crate) fn hash(h: &mut StateHasher, list: &[Labourer]) {
     h.u64(list.len() as u64);
     for l in list {
@@ -422,6 +431,18 @@ mod tests {
     use super::*;
     use crate::economy::Areas;
     use crate::system::{Body, Region};
+
+    #[test]
+    fn the_empires_own_labourers_make_money() {
+        let l = |species| Labourer {
+            kind: 5,
+            race: 0,
+            species,
+        };
+        assert_eq!(economy_income(&[]), 0);
+        assert_eq!(economy_income(&[l(3), l(0)]), 40);
+        assert_eq!(economy_income(&[l(18), l(3)]), 120);
+    }
 
     fn rules() -> LabourRules {
         LabourRules {
