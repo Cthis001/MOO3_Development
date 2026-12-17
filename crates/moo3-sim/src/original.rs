@@ -660,7 +660,7 @@ pub fn leaders(
 /// The empires from the players section: the New Orions (slot 0) as
 /// empire 0, then the header's players in slot order. Others (the
 /// guardian in slot 32) are left out: the port has no such empire. A
-/// player is human when the host's data (`MASTERSV`) marks its slot.
+/// player in a slot below 16 is a person.
 ///
 /// From each empire record: the name, flag and colour, race (from the
 /// header's race tag), capital, government and the turns since it
@@ -672,7 +672,6 @@ pub fn leaders(
 /// and on those nobody owns.
 pub fn empires(
     header: &Header,
-    master: &[(u32, bool)],
     players: &[Player],
     g: &gam::Galaxy,
     races: &RaceRules,
@@ -701,7 +700,12 @@ pub fn empires(
                 .and_then(|h| race_tag(&h.race))
                 .and_then(|(s, r)| races.choice_for(s, r))
         };
-        let human = master.iter().any(|&(s, on)| on && s == u32::from(p.slot));
+        // People play from slot 1 up; a new game puts its `n` computer
+        // players in slots 32 - n to 31 (`0x4c651b`), and there are at
+        // most 16, so every slot below 16 is a person's. (The host's data,
+        // `MASTERSV`, flags slot 1 in a single-player save but nothing, or
+        // slots 1, 6, 7 and 8, in the LAN game's, so it does not say.)
+        let human = (1..16).contains(&p.slot);
         let controller = if human {
             Controller::Human
         } else {

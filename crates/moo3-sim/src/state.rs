@@ -263,8 +263,7 @@ impl GameState {
             .ok_or("loading a save needs the fleet rules")?;
         let orion = crate::original::new_orions_star(&players);
         let mut galaxy = crate::original::galaxy(&g, orion);
-        let mut e =
-            crate::original::empires(&header, &small.master, &players, &g, &races, &mut galaxy);
+        let mut e = crate::original::empires(&header, &players, &g, &races, &mut galaxy);
         // The save keeps the Colonization policy of the player who made
         // it (the no-sync data's last byte).
         if small.no_sync.colonization == Some(1) {

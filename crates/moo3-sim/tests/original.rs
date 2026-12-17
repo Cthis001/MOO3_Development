@@ -122,11 +122,9 @@ fn the_map_comes_from_the_save() {
                 assert!((10..=120).contains(&p.body.atmosphere), "{file}");
             }
         }
-        let small = save.small_sections(&file).unwrap();
         let header = save.header(&file).unwrap();
         let mut map = m.clone();
-        let mut e =
-            moo3_sim::original::empires(&header, &small.master, &players, &g, &races, &mut map);
+        let mut e = moo3_sim::original::empires(&header, &players, &g, &races, &mut map);
         // The New Orions, then every player.
         assert_eq!(e.empires.len(), header.players.len() + 1, "{file}");
         assert_eq!(e.slots[0], 0);
@@ -136,7 +134,8 @@ fn the_map_comes_from_the_save() {
             .iter()
             .filter(|x| x.controller == moo3_sim::Controller::Human)
             .count();
-        assert_eq!(humans, 1, "{file}");
+        // One person, or two in the LAN game's saves.
+        assert!((1..=2).contains(&humans), "{file}: {humans}");
         for x in &e.empires[1..] {
             // Every player's race is one of the playable races.
             assert!(races.race(x.race).is_some(), "{file}: {}", x.name);
