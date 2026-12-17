@@ -725,6 +725,10 @@ struct Hud {
     info_economics: bool,
     /// Whether the shipyards show their FLEETS tab, and what it picked.
     ship_fleets: bool,
+    /// The victory screen's tab: 0 OVERVIEW, 1 HISTORY, 2 STATUS; and
+    /// the task force picked to send on an Antaran expedition.
+    victory_tab: usize,
+    expedition_pick: Option<moo3_core::TaskForceId>,
     fleet_picks: main_screen::FleetPicks,
     /// The panel's pick, by place in `main_screen::structure_offers`.
     info_area: usize,
@@ -1098,6 +1102,8 @@ impl Hud {
             info_structures: false,
             info_economics: false,
             ship_fleets: false,
+            victory_tab: 0,
+            expedition_pick: None,
             fleet_picks: main_screen::FleetPicks::default(),
             info_area: 0,
             fo_diplomacy: false,
@@ -1827,6 +1833,12 @@ impl Hud {
                 content.view = view;
             }
         }
+        if screen.name == main_screen::VICTORY_SCREEN && self.victory_tab > 0 {
+            content
+                .view
+                .hide
+                .push(main_screen::VICTORY_OVERVIEW_RECT.into());
+        }
         if let (true, Some((star, orbit))) = (
             screen.name == main_screen::BUILD_QUEUE_SCREEN,
             self.build_at,
@@ -2128,6 +2140,40 @@ impl Hud {
             orbit,
             self.structure_pick(state, player)?,
         )?;
+        Some((layout, at, content))
+    }
+
+    /// The victory screen's HISTORY or STATUS tab, where it goes, and what
+    /// it shows, while one is chosen.
+    fn victory_panel(
+        &self,
+        screen: &moo3_data::layout::Layout,
+        origin: [f32; 2],
+        state: &GameState,
+        player: Option<EmpireId>,
+    ) -> Option<(
+        &moo3_data::layout::Layout,
+        [f32; 2],
+        main_screen::ScreenContent,
+    )> {
+        if screen.name != main_screen::VICTORY_SCREEN || self.victory_tab == 0 {
+            return None;
+        }
+        let name = main_screen::VICTORY_TABS.get(self.victory_tab - 1)?;
+        let layout = self.all.get(&name.to_ascii_lowercase())?;
+        let at = moo3_client::screen::areas(screen, origin, &View::default())
+            .into_iter()
+            .find(|a| a.name == main_screen::VICTORY_TAB_AT)?
+            .at;
+        let content = if self.victory_tab == 1 {
+            let me = main_screen::shown_empire(state, player)?;
+            let them = self
+                .analysed
+                .unwrap_or_else(|| main_screen::analysed_empire(state, me));
+            main_screen::victory_history(state, them)
+        } else {
+            main_screen::victory_status(state, player, self.expedition_pick)
+        };
         Some((layout, at, content))
     }
 
@@ -2724,6 +2770,53 @@ impl Hud {
             }
             // The technology screen's tabs, and its MATRIX panel.
             let opens = moo3_client::screen::hit(&tables, q).and_then(|a| a.opens.clone());
+            // The victory screen's tabs, and the STATUS tab's expedition.
+            if screen.name == main_screen::VICTORY_SCREEN {
+                if let Some(o) = opens.as_deref() {
+                    if o == main_screen::VICTORY_OVERVIEW {
+                        self.victory_tab = 0;
+                        return (true, None);
+                    }
+                    if let Some(k) = main_screen::VICTORY_TABS.iter().position(|t| *t == o) {
+                        self.victory_tab = k + 1;
+                        return (true, None);
+                    }
+                }
+                if let Some((panel, at, c)) = self.victory_panel(screen, origin, state, player) {
+                    let parts = moo3_client::screen::areas(panel, at, &c.view);
+                    let name = moo3_client::screen::hit(&parts, q).map(|a| a.name.clone());
+                    let me = main_screen::shown_empire(state, player);
+                    match (name.as_deref(), me) {
+                        (Some(main_screen::EXPEDITION_BOX), Some(me)) => {
+                            self.expedition_pick = main_screen::next_expedition(
+                                state,
+                                me,
+                                self.expedition_pick,
+                                right,
+                            );
+                            return (true, None);
+                        }
+                        (Some(main_screen::DEPLOY_EXPEDITION), Some(me)) => {
+                            let order = self
+                                .expedition_pick
+                                .filter(|t| {
+                                    main_screen::expedition_candidates(state, me).contains(t)
+                                })
+                                .map(|t| Command::SendExpedition { task_force: t });
+                            self.expedition_pick = None;
+                            return (true, order);
+                        }
+                        (Some("CnfrmBtR"), _) => {
+                            self.open = None;
+                            return (true, None);
+                        }
+                        _ => {}
+                    }
+                    if parts.first().is_some_and(|a| a.contains(q)) {
+                        return (true, None);
+                    }
+                }
+            }
             // The shipyards' tabs, and the FLEETS tab over the design panel.
             if screen.name == main_screen::SHIPYARDS {
                 match opens.as_deref() {
@@ -3780,6 +3873,9 @@ impl Hud {
         if let Some((panel, at, content)) =
             self.economics_panel(screen, origin, state, player, queued)
         {
+            out.extend(content_pictures(panel, at, &content, painter));
+        }
+        if let Some((panel, at, content)) = self.victory_panel(screen, origin, state, player) {
             out.extend(content_pictures(panel, at, &content, painter));
         }
         if let Some(((panel, at, content), buttons)) =
