@@ -74,7 +74,7 @@ With the region's population `p` (`+0x10`) and the race's food record
 | `+0x30` research | `+= (ResearchPerPop + TTperPop add) × p × TTperPop mul` |
 | `+0x68` value in AU (integer), from rare goods here and industry later | `bio × BioDiversityMod[planet biodiversity] × EcoSystemMod[region ecosystem] × RareBioTune × BioHRare mul` plus `minerals × MineEfficiency[planet minerals] × RareMineralTune × MineRare mul`, each at least 0, truncated |
 | `+0xc8` pollution from mining | `minerals × PollutionPerMineral × Pollutio mul` |
-| `+0xc0` pollution from people | `p × (PollutionPerPop + PolprPop add) × PolprPop mul` |
+| `+0xc0` pollution from people | `p × (PollutionPerPop + PolprPop add) × PolprPop mul`, where the sums also take the `Pollutio` entries: the list is not cleared after the mining gather (`original-bugs.md`, row 60; 7.4, 2026-12-17) |
 | `+0xd8` pollution absorbed | `(PolluAbs add, times p when positive, + EcoSystemMod PollutionAbsorbed[ecosystem]) × PolluAbs mul` |
 
 Then industry (region slot 71, `0x6bfc30`) runs each area's slot 30 against
