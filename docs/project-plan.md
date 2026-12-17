@@ -125,6 +125,7 @@ Status: **Done**, **In progress**, Not started. PR numbers link the work.
 | 4.8 | Shared real-time space combat: lockstep tick or host-authoritative mode | **Done** (pass 205). Host-authoritative: when a turn has a battle a person is in, every machine stops before the hash check while the people in it watch; their orders go through the host, which stamps them with the battles' clock and sends them to every machine, and each plays the turn again with them (`moo3_net::battles`, messages `BattleInput` and `BattleTick`, protocol 9). The client opens the player's battle by itself and tells the others when it is closed |
 | 4.9 | Internet play: self-hostable relay/lobby to replace GameSpy, NAT traversal | **Done** (#57): a `moo3-relay` program; hosts open rooms with a short code, players join with it, and the relay joins their connections, so no one needs an open port. Direct UDP hole punching is left for later |
 | 4.10 | Multiplayer soak test: several headless clients play to the end with no desync | **Done** (#58): the turn exchange for host and clients, a `Desync` message, and a soak where several machines play over sockets with every order and hash checked (headless `--players N`, 300 turns with four machines in CI). Playing to a victory waits for 5.7 |
+| 4.11 | Two-PC LAN test of the port: the port on both PCs (Windows and Linux), a few turns with a player dropping and rejoining, compared with the original's LAN capture (2.12: turn exchange, waits, keys, heartbeat) | Not started (cthis, 2026-12-17: for later) |
 
 ### 5. Conflict, politics and AI
 
