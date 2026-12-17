@@ -1160,6 +1160,13 @@ impl GameState {
             for e in self.empires.iter_mut() {
                 crate::sharing::hold(&mut e.holdings, e.id, &self.galaxy.systems);
             }
+            // Piracy counts the ships left after the turn's battles. The
+            // original's turn counter starts at 1, the port's at 0.
+            let piracy = if self.turn >= 1 {
+                crate::piracy::piracy(self)
+            } else {
+                Vec::new()
+            };
             let economies: Vec<_> = self
                 .empires
                 .iter()
@@ -1195,6 +1202,7 @@ impl GameState {
                         let r = self.diplomacy.relation(a, b);
                         r.map_or(Fixed::ONE, |r| r.trade_mult)
                     },
+                    piracy: &piracy,
                 },
                 &mut rng,
             );

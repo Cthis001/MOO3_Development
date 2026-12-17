@@ -1663,6 +1663,9 @@ pub(crate) struct TurnFacts<'a> {
     pub offroad: &'a [crate::lanes::Lane],
     /// The trade multiplier between two empires.
     pub relation: &'a dyn Fn(moo3_core::EmpireId, moo3_core::EmpireId) -> Fixed,
+    /// Each empire's piracy by star ([`crate::piracy::piracy`]); empty
+    /// on the first turn, when the original adds none.
+    pub piracy: &'a [(moo3_core::EmpireId, usize, Fixed)],
 }
 
 /// How the planet's terraforming stands with `mods`.
@@ -1982,6 +1985,15 @@ pub(crate) fn produce(
             // lists in between, but not this one (colony `+0x258`).
             planet_mods.push(unrest_tags::UNREST, op, v);
             planet_mods.push(unrest_tags::UNREST, op, v);
+        }
+        // Piracy on the empire's side of the system (system slot 17).
+        if let Some(v) = turn
+            .piracy
+            .iter()
+            .find(|&&(e, s, _)| e == empire.id && s == star)
+            .and_then(|&(_, _, p)| crate::piracy::unrest(&gov.unrest_bad, p))
+        {
+            planet_mods.push(unrest_tags::UNREST, Combine::Add, v);
         }
         // What the budget's unrest item bought (empire `+0x8dc`).
         for (_, _, v) in calmed

@@ -184,7 +184,12 @@ fn compare_one_turn_with_the_next_save() {
                 }
                 if ours != theirs {
                     let mark = if hit { " (event)" } else { "" };
-                    misses.push(format!("  {name:<18} {:<14} {ours}/{theirs}{mark}", e.name));
+                    // The turn is the original's, of the save played from.
+                    let turn = a.turn + 1;
+                    misses.push(format!(
+                        "  {name:<18} {:<14} {ours}/{theirs}{mark} (turn {turn})",
+                        e.name
+                    ));
                 }
             }
         }
