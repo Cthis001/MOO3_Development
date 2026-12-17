@@ -711,6 +711,8 @@ struct Hud {
     planet_scroll: usize,
     /// The planets list's picked line, for its buttons: star and orbit.
     planet_pick: Option<(usize, u8)>,
+    /// The planets list's DETAILS choice ([`main_screen::PLANET_DETAILS`]).
+    planet_details: usize,
     /// The planet whose build list is open (star, orbit), and the design
     /// picked in it.
     build_at: Option<(usize, u8)>,
@@ -723,6 +725,10 @@ struct Hud {
     info_structures: bool,
     /// Whether the planet screen shows its larger ECONOMICS panel.
     info_economics: bool,
+    /// The planet screen's larger MILITARY INFO panel is open, and the
+    /// picked line of its ground forces list.
+    info_military: bool,
+    ground_pick: Option<usize>,
     /// Whether the shipyards show their FLEETS tab, and what it picked.
     ship_fleets: bool,
     /// The victory screen's tab: 0 OVERVIEW, 1 HISTORY, 2 STATUS; and
@@ -1095,12 +1101,15 @@ impl Hud {
             planet_filters: 0,
             planet_scroll: 0,
             planet_pick: None,
+            planet_details: 0,
             build_at: None,
             build_pick: None,
             tech_matrix: false,
             info_at: None,
             info_structures: false,
             info_economics: false,
+            info_military: false,
+            ground_pick: None,
             ship_fleets: false,
             victory_tab: 0,
             expedition_pick: None,
@@ -1858,6 +1867,13 @@ impl Hud {
         {
             content = main_screen::planet_info_content(state, player, &self.names, star, orbit)
                 .unwrap_or_default();
+            if self.info_military {
+                content
+                    .view
+                    .hide
+                    .extend(main_screen::MILITARY_COVERS.map(String::from));
+                content.tables.retain(|t| !t.rect.starts_with("DEAs"));
+            }
             if self.info_economics {
                 // It covers the small panel and the planet's own boxes.
                 content
@@ -1880,8 +1896,16 @@ impl Hud {
         }
         if screen.name == main_screen::PLANETS_SCREEN {
             if let Some(id) = main_screen::shown_empire(state, player) {
-                let (view, mut table, spots) =
+                let (mut view, mut table, spots) =
                     main_screen::planets_list(state, id, self.planet_sort, self.planet_filters);
+                main_screen::with_details(state, id, &mut table, &spots, self.planet_details);
+                let shown = main_screen::PLANET_DETAILS.get(self.planet_details);
+                view.texts.insert(
+                    main_screen::PLANET_DETAILS_BOX.into(),
+                    shown.copied().unwrap_or_default().into(),
+                );
+                view.texts
+                    .insert(main_screen::PLANET_VIEW_BOX.into(), "Dominant".into());
                 // The picked line is marked; the wheel scrolls the list.
                 let picked = self
                     .planet_pick
@@ -2314,6 +2338,63 @@ impl Hud {
         let content =
             main_screen::economics_content(state, player, &self.names, star, orbit, queued)?;
         Some((layout, origin, content))
+    }
+
+    /// The planet screen's larger MILITARY INFO panel while it is open:
+    /// its heading, background and information (each with where it goes
+    /// and what it shows; the last is the ground forces list), and the
+    /// list's lines (a line's force, when it is the player's).
+    #[allow(clippy::type_complexity)]
+    fn military_panels(
+        &self,
+        screen: &moo3_data::layout::Layout,
+        origin: [f32; 2],
+        state: &GameState,
+        player: Option<EmpireId>,
+        queued: &[Command],
+    ) -> Option<(
+        Vec<(
+            &moo3_data::layout::Layout,
+            [f32; 2],
+            main_screen::ScreenContent,
+        )>,
+        Vec<Option<u16>>,
+    )> {
+        if screen.name != main_screen::PLANET_INFO_SCREEN || !self.info_military {
+            return None;
+        }
+        let (star, orbit) = self.info_at?;
+        let get = |n: &str| self.all.get(&n.to_ascii_lowercase());
+        let (info, forces, lines) = main_screen::military_content(
+            state,
+            player,
+            &self.names,
+            star,
+            orbit,
+            self.ground_pick,
+            queued,
+        )?;
+        let at_info = [origin[0] + 10.0, origin[1] + 118.0];
+        let info_layout = get(main_screen::MILITARY_INFO)?;
+        let ground_at = moo3_client::screen::areas(info_layout, at_info, &info.view)
+            .into_iter()
+            .find(|a| a.name == main_screen::GROUND_FORCES_AT)?
+            .at;
+        let out = vec![
+            (
+                get(main_screen::MILITARY_BACKGROUND)?,
+                [origin[0] + 188.0, origin[1] + 118.0],
+                main_screen::ScreenContent::default(),
+            ),
+            (info_layout, at_info, info),
+            (get(main_screen::GROUND_FORCES_PANEL)?, ground_at, forces),
+            (
+                get(main_screen::MILITARY_PANEL)?,
+                origin,
+                main_screen::ScreenContent::default(),
+            ),
+        ];
+        Some((out, lines))
     }
 
     /// The foreign office's DIPLOMACY in-box, where it goes, and what it
@@ -2879,6 +2960,66 @@ impl Hud {
                     return (true, order);
                 }
             }
+            // The planet screen's larger MILITARY INFO panel: its heading
+            // swaps back; a line of the ground forces list is picked, and
+            // Disband Selected breaks the picked force up.
+            if let Some((panels, lines)) =
+                self.military_panels(screen, origin, state, player, queued)
+            {
+                let mut inside = false;
+                for (panel, at, c) in &panels {
+                    let parts = moo3_client::screen::areas(panel, *at, &c.view);
+                    let name = moo3_client::screen::hit(&parts, q).map(|a| a.name.clone());
+                    match name.as_deref() {
+                        Some(main_screen::MILITARY_CLOSE) => {
+                            self.info_military = false;
+                            return (true, None);
+                        }
+                        Some(moo3_client::formation_window::OPEN) => {
+                            use moo3_client::formation_window::{Game, Goes, Window};
+                            if let (Some((star, orbit)), Some(me)) =
+                                (self.info_at, main_screen::shown_empire(state, player))
+                            {
+                                let game = Game {
+                                    state,
+                                    viewer: me,
+                                    queued,
+                                };
+                                self.formation =
+                                    Some(Window::open(game, star, Goes::Planet(orbit)));
+                            }
+                            return (true, None);
+                        }
+                        Some(main_screen::DISBAND_SELECTED) => {
+                            let force = self
+                                .ground_pick
+                                .and_then(|r| lines.get(r).copied().flatten());
+                            let order = self.info_at.zip(force).map(|((star, orbit), force)| {
+                                Command::BreakUpForce {
+                                    star: moo3_core::StarId(star as u32),
+                                    orbit,
+                                    force,
+                                }
+                            });
+                            self.ground_pick = None;
+                            return (true, order);
+                        }
+                        _ => {}
+                    }
+                    for t in &c.tables {
+                        let Some(area) = parts.iter().find(|a| a.name == t.rect && a.contains(q))
+                        else {
+                            continue;
+                        };
+                        self.ground_pick = t.row_at(area.at[1], q[1]);
+                        return (true, None);
+                    }
+                    inside |= parts.first().is_some_and(|a| a.contains(q));
+                }
+                if inside {
+                    return (true, None);
+                }
+            }
             // The planet screen's larger ECONOMICS panel: its heading
             // swaps back, a slider's arrows step its share.
             if let Some((panel, at, econ)) =
@@ -3172,6 +3313,11 @@ impl Hud {
                     self.planet_sort[i] = main_screen::next_planet_sort(self.planet_sort[i], right);
                     return (true, None);
                 }
+                if hit.is_some_and(|a| a.name == main_screen::PLANET_DETAILS_BOX) {
+                    self.planet_details =
+                        main_screen::next_planet_details(self.planet_details, right);
+                    return (true, None);
+                }
                 let filter = main_screen::PLANET_FILTER_NAMES
                     .iter()
                     .position(|f| tables.iter().any(|a| a.contains(q) && a.label == *f));
@@ -3228,6 +3374,16 @@ impl Hud {
                     .any(|a| a.name == main_screen::ECONOMICS_OPEN && a.contains(q))
                 {
                     self.info_economics = true;
+                    self.info_military = false;
+                    return (true, None);
+                }
+                if tables
+                    .iter()
+                    .any(|a| a.name == main_screen::MILITARY_OPEN && a.contains(q))
+                {
+                    self.info_military = true;
+                    self.info_economics = false;
+                    self.ground_pick = None;
                     return (true, None);
                 }
                 let name = moo3_client::screen::hit(&tables, q).map(|a| a.name.clone());
@@ -3874,6 +4030,11 @@ impl Hud {
             self.economics_panel(screen, origin, state, player, queued)
         {
             out.extend(content_pictures(panel, at, &content, painter));
+        }
+        if let Some((panels, _)) = self.military_panels(screen, origin, state, player, queued) {
+            for (panel, at, content) in panels {
+                out.extend(content_pictures(panel, at, &content, painter));
+            }
         }
         if let Some((panel, at, content)) = self.victory_panel(screen, origin, state, player) {
             out.extend(content_pictures(panel, at, &content, painter));
