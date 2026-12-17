@@ -806,6 +806,31 @@ turn.
   (`G`). With any other stance, it counts if the two fight when they
   meet (`0x5be180`) and it is at such a star. The port reads "a system
   of this empire" as a star with one of its planets.
+* **Which task forces it looks at** (7.4). The gather takes both the
+  threats and the empire's own task forces from the military's lists
+  (`+0x50`, one `std::list` of task force references for each of the 32
+  slots), not from every task force in the game. A task force goes on a
+  list when the empire first sees it (`0x49e520`: the empire's bit in the
+  task force's `+0x1c` mask was clear; it sets the bit and calls
+  `0x631d80`). The sectors' slot 9 (`0x6c2950`) clears each of their task
+  forces' mask and sets the owner's bit again through `0x49e520`; the
+  empire's slot 9 (`tEmpire_v9`, `0x672960`) runs its sectors first and
+  then empties every list (`0x6240b0`). After that, a task force goes
+  on its owner's list only when it is made (the constructor
+  `0x49bc30`), and on another empire's list when that empire's scan in
+  the ageing step (`0x4a38f0`) sees it. The saves keep the lists
+  (`AiMilitary::by_empire`, written by `tAIMilitary` slot 17,
+  `0x5ceb20`): in the long game every one of an empire's own entries is
+  a task force that did not exist in the save before, so the lists are
+  emptied after the computer players' orders and before the orders are
+  carried out. So the military looks at each of its own task forces
+  once, in the turn after it is made: a defender it sends keeps its
+  duty, and a free one is given a target or disbanded then. The port
+  keeps the flag `TaskForce::fresh`, set by every new task force, read
+  from the save's list, and cleared for every task force once the
+  computer players' orders are made. The threats are still taken from
+  every task force at a star where the empire has a planet (the scan's
+  range is not ported).
 * **Its own task forces.** These are placed at their destination
   (`0x49de00`), at the turn they get there (`0x49cc80`). One whose duty
   (order 73, `+0x20`) is to defend a threatened system counts as that

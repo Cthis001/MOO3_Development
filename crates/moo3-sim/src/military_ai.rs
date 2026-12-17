@@ -864,8 +864,11 @@ pub fn deploy(state: &GameState, me: EmpireId, rng: &mut GameRng) -> Vec<Command
     let mut deployed_free = Fixed::ZERO;
     let mut deployed_defending = Fixed::ZERO;
     for tf in &state.fleets.task_forces {
+        // Only those on the military's list are looked at: its own made
+        // since its last orders ([`crate::fleet::TaskForce::fresh`]).
         // One that got away from a battle is left out (`+0x2c`).
         if tf.owner != me
+            || !tf.fresh
             || !tf.active()
             || tf.blocked
             || tf.mission >= WARSHIP_TASK_FORCES
@@ -914,7 +917,7 @@ pub fn deploy(state: &GameState, me: EmpireId, rng: &mut GameRng) -> Vec<Command
     let mut carriers: BTreeMap<usize, Vec<Carrier>> = BTreeMap::new();
     for tf in &state.fleets.task_forces {
         let units: usize = tf.troops.iter().map(|f| f.units.len()).sum();
-        if tf.owner != me || !tf.active() || tf.blocked || units == 0 {
+        if tf.owner != me || !tf.fresh || !tf.active() || tf.blocked || units == 0 {
             continue;
         }
         let speed = crate::travel::speed(designs, ships, tf);

@@ -3029,6 +3029,12 @@ impl GameState {
                 commands,
             })
             .collect();
+        // Then every empire's slot 9 empties its military's lists
+        // (`0x6240b0`): a task force made from here on is new to the
+        // military's next orders.
+        for tf in &mut self.fleets.task_forces {
+            tf.fresh = false;
+        }
         // The AI's last step checks the treasury (order 96).
         let computers: Vec<EmpireId> = buffers
             .iter()

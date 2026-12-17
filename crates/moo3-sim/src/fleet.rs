@@ -582,6 +582,13 @@ pub struct TaskForce {
     /// takes no route, duty or settling order until the turn's move step,
     /// which clears this (`0x49c8b0`).
     pub blocked: bool,
+    /// Made since the empire's military last gave its orders: it is on
+    /// the military's list of its own task forces (military `+0x50`,
+    /// added by the constructor `0x49bc30` through `0x49e520`), so the
+    /// military's next deployment looks at it. The empire's slot 9
+    /// (`0x6240b0`) empties the lists after the computer players' orders
+    /// are given; a task force is on its own empire's list only once.
+    pub fresh: bool,
 }
 
 /// A computer empire's task force duty (order 73, `tFlotilla` `+0x20`
@@ -672,6 +679,9 @@ impl StableHash for TaskForce {
         }
         if self.blocked {
             h.u8(0x42);
+        }
+        if self.fresh {
+            h.u8(0x46);
         }
     }
 }
@@ -1369,6 +1379,7 @@ fn push_task_force(
         duty: None,
         last_star: None,
         blocked: false,
+        fresh: true,
         troops: Vec::new(),
     });
     id
@@ -1576,6 +1587,7 @@ mod tests {
             duty: None,
             last_star: None,
             blocked: false,
+            fresh: true,
             troops: Vec::new(),
         }
     }
@@ -1668,6 +1680,7 @@ mod tests {
                 duty: None,
                 last_star: None,
                 blocked: false,
+                fresh: true,
                 troops: vec![
                     GroundForce {
                         empire: EmpireId(0),

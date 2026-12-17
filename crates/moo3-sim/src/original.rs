@@ -1245,10 +1245,28 @@ pub fn fleets(
         for (_, slot) in &p.empire.places.items {
             add(&mut fleets, slot, home, None);
         }
+        // The military's list of the empire's own task forces made since
+        // its last orders (military `+0x50`, the empire's own slot): each
+        // a reference with the slot's tag (`slot * 4 + 2`) in its top
+        // byte and the task force's index in its sector in the low two.
+        let own_tag = u32::from(p.slot) * 4 + 2;
+        let fresh: Vec<u32> = p
+            .empire
+            .unit
+            .ai
+            .as_ref()
+            .and_then(|a| a.military.as_ref())
+            .and_then(|m| m.by_empire.get(usize::from(p.slot)))
+            .into_iter()
+            .flatten()
+            .filter(|&&r| r >> 24 == own_tag)
+            .map(|&r| r & 0xffff)
+            .collect();
         for (_, sector) in &p.empire.sectors {
-            for (_, f) in &sector.ships.items {
+            for (key, f) in &sector.ships.items {
                 let tf = TaskForceId(fleets.task_forces.len() as u32);
                 let mut t = task_force(f, tf, id, empires_slots(&empires.slots));
+                t.fresh = u32::try_from(*key).is_ok_and(|k| fresh.contains(&k));
                 let mut rings: [Vec<ShipId>; 3] = Default::default();
                 for (ring, places) in rings.iter_mut().zip(&f.group.places) {
                     for (_, slot) in &places.items {
@@ -1340,6 +1358,7 @@ fn task_force(
         }),
         last_star: last,
         blocked: f.field_f != 0,
+        fresh: false,
     }
 }
 
