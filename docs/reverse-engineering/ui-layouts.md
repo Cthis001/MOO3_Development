@@ -111,6 +111,20 @@ Difficulty:" 84 wide, "REMIND EVERY:" 83, "CINEMATICS:" 69, all 14
 point). The client drew every font at 96 pixels an inch (4/3 a point),
 which made most text a third too big and the bold labels a tenth.
 
+It lays lines out by the font's height at 96 pixels an inch, though: a
+line sits as low, and counts as tall, as it would at 4/3 a point, so the
+smaller drawn letters land lower. GAME OPTIONS' "Off", 12 point in a
+17-high box with flag `0x80` (top) and y offset 1, has its capitals 5
+pixels below the box's top, where drawing by the drawn size put them 2
+below. The client moves each line down by the difference of the two
+ascents and counts the difference of the two heights when centring or
+bottoming; texts on GAME OPTIONS and START NEW GAME then sit within a
+pixel of the original's. A picture drawn at its own size is put on whole
+window pixels, as the linear sampler blurred one at a fraction (small
+dark text came out grey and thin), and dark words' coverage is raised
+(`1 - (1 - c)^2.2`) since the window blends in linear light and the
+original in its screen's own values.
+
 ### Buttons
 
 Every `CALBKATO` and `CALBKI32` button draws its picture's first frame
@@ -760,6 +774,23 @@ same names and, since plan 7.4, the same values: a volume is written as
 its bars times 9 and read as the value divided by 9, as seen in the
 running game (`docs/parity/observed-original.md`, "Options"). The
 screen is `moo3_client::options`.
+
+Six value boxes step through string lists from `wsOptions.txt`, in the
+order of the table at `0x8f9f70`: REMIND EVERY (`OPTRM`: Don't remind,
+30 minutes, 60 minutes), HELP POP-UP SPEED and UI ANIMATION SETTINGS
+(`OPTSP`: Off, Normal, Fast, Faster, Lightning), CURSOR (`OPTCR`: System,
+High Color) and both graphic details (`OPTDT`: Low, Medium, High). Their
+arrows move one item and stop at either end (`0x4556d8` clamps to 0 and
+the list's last). The prefs keys are `remindEveryXMinutes`,
+`helpTextDelay`, `globalAnimSpeed`, `cursor`, `GraphicLevelDetail` and
+`spaceCombatGraphicDetail`, read by `0x41dc40` and written by
+`0x41e6d0`; a fresh file has 0, 0, 1, 1, 2 and 2, the items the
+original's screen shows. The reminder is kept as minutes in the port
+(30 an item), a guess from the key's name. SCHEDULER TIME LENGTH shows
+None for `MaxTimeAllowedForTheCombatSchedulerInSeconds=-1`, else
+`OPTSCHTF` ("%minutes% min", `0x455640`); its other steps are not found
+yet, so its arrows do nothing. The alarm shows `alarmTimeHour` and
+`alarmTimeMinute` (12:00 fresh). None of these act on the game yet.
 
 ## Main menu
 

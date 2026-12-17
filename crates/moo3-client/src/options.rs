@@ -37,7 +37,69 @@ pub struct Options {
     pub masters_notes: bool,
     pub control_shelf_up: bool,
     pub damage_text: bool,
+    /// The six list boxes, each an item of its list in [`LISTS`]: kept
+    /// and shown, not yet acted on.
+    pub lists: [u8; 6],
+    /// The combat scheduler's time in seconds, -1 for none.
+    pub scheduler: i32,
+    /// The alarm clock's time, shown but not yet set or rung.
+    pub alarm_hour: u8,
+    pub alarm_minute: u8,
 }
+
+/// The screen's list boxes, in the order of the original's table at
+/// `0x8f9f70`: each box's rect, its arrows, the string list it shows
+/// (`wsOptions.txt`), the `Moo3Prefs.ini` key that keeps it, how many of
+/// the key's units an item is (the reminder is kept in minutes) and the
+/// original's default.
+pub const LISTS: [(&str, &str, &str, &str, &str, u32, u8); 6] = [
+    (
+        "RemndTmR@239,45",
+        "RemndDnR",
+        "RemndUpR",
+        "OPTRM",
+        "remindEveryXMinutes",
+        30,
+        0,
+    ),
+    (
+        "HelpSpdR",
+        "HlpSpDnR",
+        "HlpSpUpR",
+        "OPTSP",
+        "helpTextDelay",
+        1,
+        0,
+    ),
+    (
+        "UIAniSpR",
+        "UIASpDnR",
+        "UIASpUpR",
+        "OPTSP",
+        "globalAnimSpeed",
+        1,
+        1,
+    ),
+    ("CursTypR", "CurTpDnR", "CurTpUpR", "OPTCR", "cursor", 1, 1),
+    (
+        "GfxDetlR",
+        "GfxDtDnR",
+        "GfxDtUpR",
+        "OPTDT",
+        "GraphicLevelDetail",
+        1,
+        2,
+    ),
+    (
+        "SpcDetlR",
+        "SpcDtDnR",
+        "SpcDtUpR",
+        "OPTDT",
+        "spaceCombatGraphicDetail",
+        1,
+        2,
+    ),
+];
 
 impl Default for Options {
     fn default() -> Options {
@@ -54,6 +116,10 @@ impl Default for Options {
             masters_notes: true,
             control_shelf_up: true,
             damage_text: true,
+            lists: LISTS.map(|l| l.6),
+            scheduler: -1,
+            alarm_hour: 12,
+            alarm_minute: 0,
         }
     }
 }
@@ -81,6 +147,9 @@ const DIPLOMACY: &str = "showDiploAnimations";
 const NOTES: &str = "showMastersNotes";
 const SHELF: &str = "spaceCombatControlShelfUp";
 const DAMAGE: &str = "showSCDamageText";
+const SCHEDULER: &str = "MaxTimeAllowedForTheCombatSchedulerInSeconds";
+const ALARM_HOUR: &str = "alarmTimeHour";
+const ALARM_MINUTE: &str = "alarmTimeMinute";
 
 impl Options {
     /// Reads settings text; what is missing or does not read keeps its
@@ -91,6 +160,12 @@ impl Options {
             let Some((key, value)) = line.split_once('=') else {
                 continue;
             };
+            if key.trim() == SCHEDULER {
+                if let Ok(n) = value.trim().parse::<i32>() {
+                    o.scheduler = n;
+                }
+                continue;
+            }
             let Ok(n) = value.trim().parse::<u32>() else {
                 continue;
             };
@@ -108,7 +183,13 @@ impl Options {
                 NOTES => o.masters_notes = on,
                 SHELF => o.control_shelf_up = on,
                 DAMAGE => o.damage_text = on,
-                _ => {}
+                ALARM_HOUR => o.alarm_hour = u8::try_from(n).unwrap_or(12),
+                ALARM_MINUTE => o.alarm_minute = u8::try_from(n).unwrap_or(0),
+                k => {
+                    if let Some(i) = LISTS.iter().position(|l| l.4 == k) {
+                        o.lists[i] = u8::try_from(n / LISTS[i].5).unwrap_or(u8::MAX);
+                    }
+                }
             }
         }
         o
@@ -127,9 +208,18 @@ impl Options {
             (NOTES, b(self.masters_notes)),
             (SHELF, b(self.control_shelf_up)),
             (DAMAGE, b(self.damage_text)),
+            (ALARM_HOUR, u32::from(self.alarm_hour)),
+            (ALARM_MINUTE, u32::from(self.alarm_minute)),
         ]
         .iter()
         .map(|(k, v)| format!("{k}={v}\n"))
+        .chain(
+            LISTS
+                .iter()
+                .zip(self.lists)
+                .map(|(l, i)| format!("{}={}\n", l.4, u32::from(i) * l.5)),
+        )
+        .chain(std::iter::once(format!("{SCHEDULER}={}\n", self.scheduler)))
         .collect()
     }
 
@@ -172,20 +262,6 @@ pub fn group_key(name: &str, at: [f32; 2]) -> String {
     }
 }
 
-/// The value boxes the port does not use yet, which show "-": help
-/// speed, animation speed, cursor, graphic detail, reminders, space
-/// combat detail and the scheduler. The alarm clock shows its own
-/// "00:00".
-const UNUSED_BOXES: &[&str] = &[
-    "HelpSpdR",
-    "UIAniSpR",
-    "CursTypR",
-    "GfxDetlR",
-    "RemndTmR@239,45",
-    "SpcDetlR",
-    "SchdTimR",
-];
-
 /// What a click on the screen asks for.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Done {
@@ -199,11 +275,30 @@ pub enum Done {
 #[derive(Debug, Clone)]
 pub struct Screen {
     pub edit: Options,
+    /// Each list box's items ([`LISTS`]), from the game's strings.
+    pub names: Vec<Vec<String>>,
 }
 
 impl Screen {
     pub fn new(now: &Options) -> Screen {
-        Screen { edit: now.clone() }
+        Screen {
+            edit: now.clone(),
+            names: Vec::new(),
+        }
+    }
+
+    /// The list boxes' items from the game's strings.
+    pub fn with_names(mut self, strings: Option<&moo3_data::Strings>) -> Screen {
+        self.names = LISTS
+            .iter()
+            .map(|l| {
+                strings
+                    .and_then(|s| s.list(l.3))
+                    .map(<[String]>::to_vec)
+                    .unwrap_or_default()
+            })
+            .collect();
+        self
     }
 
     fn switch(&mut self, group: &str) -> Option<&mut bool> {
@@ -234,6 +329,22 @@ impl Screen {
 
     /// A click on a button by its rect name.
     pub fn click(&mut self, name: &str) -> Option<Done> {
+        // A list box's arrows step through its items and stop at either
+        // end (`0x4556d8`).
+        for (i, l) in LISTS.iter().enumerate() {
+            let step: i32 = if name == l.1 {
+                -1
+            } else if name == l.2 {
+                1
+            } else {
+                continue;
+            };
+            let count = self.names.get(i).map_or(0, Vec::len);
+            let last = i32::try_from(count).unwrap_or(1).max(1) - 1;
+            let now = i32::from(self.edit.lists[i]).min(last);
+            self.edit.lists[i] = u8::try_from((now + step).clamp(0, last)).unwrap_or(0);
+            return None;
+        }
         let o = &mut self.edit;
         let (volume, up) = match name {
             "CnfrmRct" => return Some(Done::Confirm(o.clone())),
@@ -276,11 +387,30 @@ impl Screen {
             // Buttons count in name order: RBtnR001 (off) is 0.
             view.radio.insert(group.into(), usize::from(on));
         }
-        for b in UNUSED_BOXES {
-            view.texts.insert((*b).into(), "-".into());
-            let name = b.split('@').next().unwrap_or(b);
-            view.dark.push(name.into());
+        for (i, l) in LISTS.iter().enumerate() {
+            let shown = self
+                .names
+                .get(i)
+                .and_then(|n| n.get(usize::from(o.lists[i])))
+                .cloned()
+                .unwrap_or_else(|| "-".into());
+            view.texts.insert(l.0.into(), shown);
+            view.dark.push(l.0.split('@').next().unwrap_or(l.0).into());
         }
+        // The scheduler shows "None" when it has no time limit, else its
+        // minutes (`OPTSCHTF`); its other steps are not found yet, so its
+        // arrows do nothing.
+        let scheduler = if o.scheduler < 0 {
+            "None".to_owned()
+        } else {
+            format!("{} min", o.scheduler / 60)
+        };
+        view.texts.insert("SchdTimR".into(), scheduler);
+        view.texts.insert(
+            "RemndTmR@213,72".into(),
+            format!("{}:{:02}", o.alarm_hour, o.alarm_minute),
+        );
+        view.dark.push("SchdTimR".into());
         // The two panels' titles go in the white bars at their tops: their
         // own flags and offsets put them there.
         for panel in ["GenOptsR", "SpcOptsR"] {
@@ -362,5 +492,46 @@ mod tests {
         assert_eq!(s.click("CncelRct"), Some(Done::Back));
         assert_eq!(s.click("CnfrmRct"), Some(Done::Confirm(s.edit.clone())));
         assert_eq!(s.click("Title"), None);
+    }
+
+    #[test]
+    fn list_boxes_show_their_items_and_stop_at_the_ends() {
+        let mut s = Screen::new(&Options::default());
+        s.names = LISTS
+            .iter()
+            .map(|l| (0..3).map(|i| format!("{} {i}", l.3)).collect())
+            .collect();
+        let c = s.content();
+        assert_eq!(
+            c.view.texts.get("HelpSpdR").map(String::as_str),
+            Some("OPTSP 0")
+        );
+        assert_eq!(
+            c.view.texts.get("GfxDetlR").map(String::as_str),
+            Some("OPTDT 2")
+        );
+        assert_eq!(
+            c.view.texts.get("SchdTimR").map(String::as_str),
+            Some("None")
+        );
+        assert_eq!(
+            c.view.texts.get("RemndTmR@213,72").map(String::as_str),
+            Some("12:00")
+        );
+        s.click("HlpSpDnR");
+        assert_eq!(s.edit.lists[1], 0);
+        for _ in 0..5 {
+            s.click("RemndUpR");
+        }
+        assert_eq!(s.edit.lists[0], 2);
+        // The reminder is kept in minutes; the rest as the item's number.
+        let text = s.edit.text();
+        assert!(text.contains("remindEveryXMinutes=60\n"));
+        assert!(text.contains("GraphicLevelDetail=2\n"));
+        assert!(text.contains("MaxTimeAllowedForTheCombatSchedulerInSeconds=-1\n"));
+        assert_eq!(Options::parse(&text), s.edit);
+        // A fresh `Moo3Prefs.ini`'s values read as the defaults.
+        let fresh = "GraphicLevelDetail=2\ncursor=1\nglobalAnimSpeed=1\nhelpTextDelay=0\nremindEveryXMinutes=0\nspaceCombatGraphicDetail=2\nalarmTimeHour=12\nMaxTimeAllowedForTheCombatSchedulerInSeconds=-1\n";
+        assert_eq!(Options::parse(fresh), Options::default());
     }
 }

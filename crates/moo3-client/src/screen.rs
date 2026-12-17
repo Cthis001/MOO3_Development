@@ -134,6 +134,14 @@ pub trait Painter {
     fn picture(&mut self, name: &str) -> Option<Image>;
     /// One line of text in the style's font and size.
     fn text(&mut self, line: &str, style: &TextStyle) -> Option<Image>;
+    /// How much lower the original sets a line than its drawn size gives,
+    /// in layout pixels, and how much taller it counts the line: it lays
+    /// text out by the font's height at 96 pixels an inch but draws most
+    /// fonts smaller (see `pixels_a_point` in the client). GAME OPTIONS'
+    /// value boxes put "Off" 3 pixels lower than the port did.
+    fn sink(&mut self, _style: &TextStyle) -> (f32, f32) {
+        (0.0, 0.0)
+    }
     /// How many window pixels one layout pixel takes: text is drawn that
     /// much larger so it stays sharp once the screen is scaled.
     fn scale(&self) -> f32 {
@@ -413,11 +421,14 @@ fn place_text(
     // A line wider than its rect is drawn whole, past the rect's edge, as
     // the original's are (START NEW GAME's "Random Event Generator:").
     let total: f32 = lines.iter().map(|i| i.height as f32 / k).sum();
+    let (down, taller) = paint.sink(style);
+    let laid = total + taller * lines.len() as f32;
     let mut y = match style.valign {
         Align::Left => at[1],
-        Align::Right => at[1] + (size[1] - total).max(0.0),
-        Align::Centre => at[1] + ((size[1] - total) / 2.0).max(0.0),
-    } + style.drop;
+        Align::Right => at[1] + (size[1] - laid).max(0.0),
+        Align::Centre => at[1] + ((size[1] - laid) / 2.0).max(0.0),
+    } + style.drop
+        + down;
     for image in lines {
         let w = image.width as f32 / k;
         let h = image.height as f32 / k;
