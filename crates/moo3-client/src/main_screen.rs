@@ -1657,10 +1657,110 @@ pub const PLANET_NEXT: &str = "NxtPlntR";
 
 /// Panels of the planet screen the port does not fill yet, and the mask
 /// over its buttons.
-const PLANET_INFO_HIDDEN: [&str; 10] = [
-    "DEACnTmp", "BuildAIR", "PlntEnvr", "PlntClss", "PlntMtry", "PlntDemg", "PStrcDst", "PlntImgR",
-    "RnmePltR", "BtnMaskR",
+const PLANET_INFO_HIDDEN: [&str; 9] = [
+    "DEACnTmp", "BuildAIR", "PlntEnvr", "PlntClss", "PlntDemg", "PStrcDst", "PlntImgR", "RnmePltR",
+    "BtnMaskR",
 ];
+
+/// The planet screen's larger MILITARY INFO panel: its heading in the
+/// small panel (`ToMlInf2`) swaps it in, its own heading swaps it back.
+/// The panel (`Military_info_panel2`, which places itself) holds the
+/// military information (`Military_Info`) on its background, and the
+/// PLANETARY FORCES box holds the ground forces list
+/// (`Planet_GroundForces_Panel`).
+pub const MILITARY_OPEN: &str = "ToMlInf2";
+pub const MILITARY_CLOSE: &str = "ActivBtn";
+pub const MILITARY_PANEL: &str = "Military_info_panel2";
+pub const MILITARY_BACKGROUND: &str = "Military_Info_background";
+pub const MILITARY_INFO: &str = "Military_Info";
+pub const GROUND_FORCES_PANEL: &str = "Planet_GroundForces_Panel";
+pub const GROUND_FORCES_AT: &str = "PlntFrcR";
+pub const GROUND_FORCES_LIST: &str = "ArmyFRct";
+pub const DISBAND_SELECTED: &str = "DsbndSlR";
+/// What the military panel covers of the planet screen.
+pub const MILITARY_COVERS: [&str; 4] = ["PlntEcon", "PlntStat", "PlntImgR", "PlntMtry"];
+
+/// A ground force's size in the game's words (division, corps, army).
+fn force_size(names: &Names, kind: u8) -> String {
+    let (key, plain) = match kind {
+        1 => ("GCSzCorp", "Corps"),
+        2 => ("GCSzArmy", "Army"),
+        _ => ("GCSzDvsn", "Division"),
+    };
+    names.strings.get(key).unwrap_or(plain).trim().to_owned()
+}
+
+/// The planet's military information and ground forces list: the
+/// viewer's forces first (each with its place in the planet's list, for
+/// [`Command::BreakUpForce`]), then a line for ENEMY FORCES and the forces
+/// of others. `pick` is the picked line; forces already marked to break
+/// up say so.
+pub fn military_content(
+    state: &GameState,
+    player: Option<EmpireId>,
+    names: &Names,
+    star: usize,
+    orbit: u8,
+    pick: Option<usize>,
+    queued: &[Command],
+) -> Option<(ScreenContent, ScreenContent, Vec<Option<u16>>)> {
+    let me = shown_empire(state, player)?;
+    let p = planet_at(state, star, orbit)?;
+    let mut info = ScreenContent::default();
+    let mine: Vec<(usize, &moo3_sim::ground::GroundForce)> = p
+        .troops
+        .iter()
+        .enumerate()
+        .filter(|(_, f)| f.empire == me)
+        .collect();
+    let units: usize = mine.iter().map(|(_, f)| f.units.len()).sum();
+    info.view
+        .texts
+        .insert("ArmyStrR/EUINRect@102,0".into(), units.to_string());
+    info.view.hide.push("PlBseLst".into());
+    let marked = |i: usize| {
+        queued.iter().any(|c| {
+            matches!(c, Command::BreakUpForce { star: s, orbit: o, force }
+                if s.0 as usize == star && *o == orbit && usize::from(*force) == i)
+        })
+    };
+    let mut forces = ScreenContent::default();
+    let mut t = Table::new(GROUND_FORCES_LIST, &[0, 600], &["FORCE", "UNITS"]);
+    let mut lines = Vec::new();
+    for (i, f) in &mine {
+        let mut name = force_size(names, f.kind);
+        if f.breaking || marked(*i) {
+            name.push_str(" (breaking up)");
+        }
+        t.rows.push(vec![name, f.units.len().to_string()]);
+        lines.push(u16::try_from(*i).ok());
+    }
+    let theirs: Vec<_> = p.troops.iter().filter(|f| f.empire != me).collect();
+    if !theirs.is_empty() {
+        t.rows.push(vec!["ENEMY FORCES".into(), String::new()]);
+        lines.push(None);
+    }
+    for f in theirs {
+        let who = state
+            .empire(f.empire)
+            .map(|e| e.name.clone())
+            .unwrap_or_default();
+        t.rows.push(vec![
+            format!("{} {}", who, force_size(names, f.kind)),
+            f.units.len().to_string(),
+        ]);
+        lines.push(None);
+    }
+    forces.tables.push(t);
+    let v = &mut forces.view;
+    v.hide
+        .extend(["ArmyFLst", "GrdInfoR", "MreGFDtR", "GFrcIcnR"].map(String::from));
+    let own_pick = pick.and_then(|r| lines.get(r).copied().flatten());
+    if own_pick.is_none() {
+        v.hide.push(DISBAND_SELECTED.into());
+    }
+    Some((info, forces, lines))
+}
 
 /// A rating word from one of the planet screen's lists, or the number.
 fn rating(list: &[String], n: u8) -> String {
@@ -2935,6 +3035,100 @@ pub struct NewDesign {
     pub draft: Option<moo3_sim::designer::Draft>,
     /// AUTO-BUILD found no design for the choices.
     pub failed: bool,
+    /// The hand list shown to add a part from (an index into
+    /// [`ADD_PARTS`]), and the picked line of the design's parts.
+    pub adding: Option<usize>,
+    pub part_pick: Option<usize>,
+}
+
+/// The shipyards' buttons that show a list of parts to add (in the
+/// original each opens its own panel), in the order of
+/// `moo3_sim::designer::hand_list`, and the words over each list.
+pub const ADD_PARTS: [&str; 4] = [
+    "AddWeaponsPanel",
+    "AddEnginesPanel",
+    "AddDefensePanel",
+    "AddSpecialsPanel",
+];
+const ADD_HEADINGS: [&str; 4] = ["ADD WEAPON", "ADD ENGINE", "ADD DEFENSE", "ADD SPECIAL"];
+/// The parts box's quantity buttons and REMOVE ITEM, by their places.
+pub const PART_MORE: &str = "EUINRect@186,206";
+pub const PART_FEWER: &str = "EUINRect@214,206";
+pub const REMOVE_ITEM: &str = "REMOVE ITEM";
+
+/// What a click in the shipyards' parts box does.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PartClick {
+    /// One of [`ADD_PARTS`]: show its list.
+    List(usize),
+    /// A line of the box: add the listed part, or pick the design's part.
+    Line(usize),
+    More,
+    Fewer,
+    Remove,
+}
+
+/// A click in the parts box of the NEW DESIGN tab. A list's button
+/// starts a design from the picked size, class and mission when there is
+/// none; a line of a list adds its part (`moo3_sim::designer::add_by_hand`);
+/// a line of the design picks it, and the quantity buttons and REMOVE
+/// ITEM change the picked part.
+pub fn new_design_parts(
+    click: PartClick,
+    state: &GameState,
+    player: Option<EmpireId>,
+    nd: &mut NewDesign,
+) {
+    use moo3_sim::designer;
+    let Some(e) = shown_empire(state, player).and_then(|id| state.empire(id)) else {
+        return;
+    };
+    let Some((catalog, _)) = design_catalog(state, e) else {
+        return;
+    };
+    if nd.draft.is_none() {
+        let owner = u8::try_from(e.id.0).unwrap_or(u8::MAX);
+        let n = e.designs.len();
+        let mut d = designer::Draft::new(&catalog, owner, n);
+        d.set_mission(nd.mission);
+        if d.set_style(&catalog, nd.style) && d.set_hull(&catalog, nd.hull) {
+            d.name(n);
+            nd.draft = Some(d);
+            nd.failed = false;
+        }
+    }
+    let Some(d) = nd.draft.as_mut() else { return };
+    let frame = d.design.frame.len();
+    let item = nd.part_pick.and_then(|r| r.checked_sub(frame));
+    match (click, nd.adding) {
+        (PartClick::List(k), _) => {
+            nd.adding = Some(k);
+            nd.part_pick = None;
+        }
+        (PartClick::Line(r), Some(k)) => {
+            designer::add_by_hand(d, &catalog, k, r);
+            nd.adding = None;
+        }
+        (PartClick::Line(r), None) => nd.part_pick = Some(r),
+        (PartClick::More | PartClick::Fewer, _) => {
+            if let Some(at) = item {
+                let now = d.design.items.get(at).map_or(0, designer::count_of);
+                let next = if click == PartClick::More {
+                    now + 1
+                } else {
+                    now.saturating_sub(1).max(1)
+                };
+                d.set_count(at, next);
+            }
+        }
+        (PartClick::Remove, _) => {
+            if let Some(at) = item {
+                if designer::remove_by_hand(d, &catalog, at) {
+                    nd.part_pick = None;
+                }
+            }
+        }
+    }
 }
 
 /// The tab's boxes (drop-down menus in the original; here a click steps
@@ -3305,16 +3499,46 @@ pub fn new_design_view(
     );
     let mut parts = Table::new("SDBucket", &[0, 820], &["PART", "COUNT"]);
     let lines: [String; 5] = match &nd.draft {
+        Some(d) if nd.adding.is_some() => {
+            let k = nd.adding.unwrap_or_default();
+            let heading = ADD_HEADINGS.get(k).copied().unwrap_or_default();
+            parts = Table::new("SDBucket", &[0], &[heading]);
+            for c in moo3_sim::designer::hand_list(&catalog, k) {
+                parts.rows.push(vec![part_name(names, c)]);
+            }
+            [
+                d.design.name.clone(),
+                String::new(),
+                String::new(),
+                String::new(),
+                String::new(),
+            ]
+        }
         Some(d) => {
             use moo3_sim::designer::{total, total_of};
             for c in d.design.frame.iter().chain(&d.design.items) {
+                let name = part_name(names, c);
                 parts.rows.push(vec![
-                    part_name(names, c),
+                    if name.is_empty() {
+                        "Free Space".into()
+                    } else {
+                        name
+                    },
                     moo3_sim::designer::count_of(c).to_string(),
                 ]);
             }
             let t = |i| total_of(&d.design, i);
             let buildable = moo3_sim::designer::check(&d.design, &catalog);
+            // The picked part is marked.
+            if let Some(row) = nd.part_pick.and_then(|r| parts.rows.get_mut(r)) {
+                if let Some(name) = row.first_mut() {
+                    *name = format!("> {name}");
+                }
+            }
+            v.texts.insert(
+                "_capacit/@38,14".into(),
+                format!("{}/{}", t(total::USED).trunc(), t(total::CAPACITY).trunc()),
+            );
             [
                 d.design.name.clone(),
                 format!("Cost: {}", t(total::COST).trunc()),
@@ -3924,6 +4148,110 @@ pub fn planets_list(
     (view, t, rows.iter().map(|r| (r.star, r.orbit)).collect())
 }
 
+/// The planets screen's DETAILS box (`plsShowR`, a drop-down menu in the
+/// original; here a click steps on and a right click back), its choices,
+/// and its VIEW BY box, whose one choice is Dominant.
+pub const PLANET_DETAILS_BOX: &str = "plsShowR";
+pub const PLANET_VIEW_BOX: &str = "plsSorRV";
+pub const PLANET_DETAILS: [&str; 7] = [
+    "None",
+    "Build Queue",
+    "Classification",
+    "Economic",
+    "Military",
+    "Moons",
+    "Special",
+];
+
+/// The planets list with a DETAILS column for choice `details` (an index
+/// into [`PLANET_DETAILS`]): the line keeps its name, holder, people and
+/// unrest, and the details of the viewer's own planets (others' are a
+/// dash). The original's Classification and Special details are not
+/// ported yet (a dash).
+pub fn with_details(
+    state: &GameState,
+    me: EmpireId,
+    t: &mut Table,
+    spots: &[(usize, u8)],
+    details: usize,
+) {
+    if details == 0 {
+        return;
+    }
+    let keep = [0usize, 1, 2, 6];
+    let mut out = Table::new(
+        PLANET_LIST,
+        &[0, 210, 390, 520, 620],
+        &["PLANET", "CONTROLLED BY", "POPULATION", "UNREST", "DETAILS"],
+    );
+    for (row, &(star, orbit)) in t.rows.iter().zip(spots) {
+        let mut line: Vec<String> = keep.iter().filter_map(|k| row.get(*k).cloned()).collect();
+        line.push(planet_detail(state, me, star, orbit, details));
+        out.rows.push(line);
+    }
+    *t = out;
+}
+
+fn planet_detail(
+    state: &GameState,
+    me: EmpireId,
+    star: usize,
+    orbit: u8,
+    details: usize,
+) -> String {
+    let Some(p) = planet_at(state, star, orbit).filter(|p| p.owner == Some(me)) else {
+        return "-".into();
+    };
+    let pct = |k: usize| (u32::from(p.budget.shares.get(k).copied().unwrap_or(0)) + 5) / 10;
+    match details {
+        1 => {
+            let designs = state.empire(me).map(|e| &e.designs);
+            match p.ship_queue.first() {
+                Some(item) => {
+                    let name = designs
+                        .and_then(|d| d.get(usize::from(item.design)))
+                        .map_or_else(|| "Ship".to_owned(), |d| d.name.clone());
+                    format!("{name}, {} trn.", item.turns.max(1))
+                }
+                None if p.planet_queue.is_empty() => "Queues Empty".into(),
+                None => format!("Military Queue Empty, {} planetary", p.planet_queue.len()),
+            }
+        }
+        3 => {
+            use moo3_sim::spending::{IMPROVEMENTS, MILITARY, PLANETARY, RESEARCH, TERRAFORMING};
+            format!(
+                "Econ {}% Mil {}% Plt {}% Terr {}% Res {}%",
+                pct(IMPROVEMENTS),
+                pct(MILITARY),
+                pct(PLANETARY),
+                pct(TERRAFORMING),
+                pct(RESEARCH)
+            )
+        }
+        4 => {
+            let units: usize = p
+                .troops
+                .iter()
+                .filter(|f| f.empire == me)
+                .map(|f| f.units.len())
+                .sum();
+            format!("Ground Units: {units}")
+        }
+        5 => format!("Moons: {}", p.moons.len()),
+        _ => "-".into(),
+    }
+}
+
+/// The DETAILS box's next choice (`back`: the one before).
+pub fn next_planet_details(now: usize, back: bool) -> usize {
+    let n = PLANET_DETAILS.len();
+    if back {
+        (now + n - 1) % n
+    } else {
+        (now + 1) % n
+    }
+}
+
 /// The filter boxes under the planets list (each a check box whose label
 /// is its child; a tick goes in the box), and their words. With
 /// none ticked the list has every planet the empire knows of; each one
@@ -4321,6 +4649,15 @@ mod tests {
         );
         let (_, t, _) = planets_list(&state, me, [0, 0], 1 << 5);
         assert_eq!(t.rows.len(), 3, "all in a system the empire holds");
+        // DETAILS adds a column for the empire's own planets.
+        let (_, mut t, spots) = planets_list(&state, me, [0, 0], 0);
+        with_details(&state, me, &mut t, &spots, 4);
+        assert_eq!(t.rows[0].len(), 5);
+        let own = spots.iter().position(|s| *s == (1, 2)).unwrap();
+        let other = spots.iter().position(|s| *s == (1, 3)).unwrap();
+        assert_eq!(t.rows[own][4], "Ground Units: 0");
+        assert_eq!(t.rows[other][4], "-");
+        assert_eq!(next_planet_details(0, true), PLANET_DETAILS.len() - 1);
         // Set Migration marks the picked planet, or unmarks it.
         let star1 = moo3_core::StarId(1);
         let order = planet_order(&state, me, 2, (1, 3), &[]);
@@ -5383,6 +5720,113 @@ mod tests {
             line: lines.first().copied(),
         };
         assert!(fleet_lines(&state, me, here).len() <= lines.len());
+    }
+
+    #[test]
+    fn the_shipyards_add_change_and_remove_parts_by_hand() {
+        let Some(state) = crate::orders::tests::real_game() else {
+            eprintln!("skipped: set MOO3_INSTALL_DIR to a Master of Orion 3 install to run");
+            return;
+        };
+        let me = Some(EmpireId(1));
+        let names = Names::default();
+        let mut nd = NewDesign::default();
+        // WEAPONS starts a design and lists the weapons.
+        new_design_parts(PartClick::List(0), &state, me, &mut nd);
+        assert_eq!(nd.adding, Some(0));
+        let (_, list) = new_design_view(&state, me, &names, &nd).unwrap();
+        assert_eq!(list.headings[0], "ADD WEAPON");
+        assert!(!list.rows.is_empty());
+        let before = nd.draft.as_ref().unwrap().design.items.len();
+        new_design_parts(PartClick::Line(0), &state, me, &mut nd);
+        assert_eq!(nd.adding, None);
+        let d = nd.draft.as_ref().unwrap();
+        assert_eq!(d.design.items.len(), before + 1);
+        // The weapon goes in at place 1 of the parts, after the frame.
+        let row = d.design.frame.len() + 1;
+        new_design_parts(PartClick::Line(row), &state, me, &mut nd);
+        new_design_parts(PartClick::More, &state, me, &mut nd);
+        let d = nd.draft.as_ref().unwrap();
+        assert_eq!(moo3_sim::designer::count_of(&d.design.items[1]), 2);
+        new_design_parts(PartClick::Remove, &state, me, &mut nd);
+        assert_eq!(nd.draft.as_ref().unwrap().design.items.len(), before);
+        // An engine makes the design one that may be built.
+        new_design_parts(PartClick::List(1), &state, me, &mut nd);
+        new_design_parts(PartClick::Line(0), &state, me, &mut nd);
+        let (view, _) = new_design_view(&state, me, &names, &nd).unwrap();
+        assert!(view.texts["_capacit/@38,14"].contains('/'));
+    }
+
+    #[test]
+    fn the_military_panel_lists_ground_forces_and_breaks_one_up() {
+        use moo3_sim::{CommandBuffer, Issuer};
+        let Some(mut state) = crate::orders::tests::real_game() else {
+            eprintln!("skipped: set MOO3_INSTALL_DIR to a Master of Orion 3 install to run");
+            return;
+        };
+        let me = EmpireId(1);
+        let names = Names::default();
+        // A force of the empire's first waiting unit on its home planet.
+        let (star, orbit) = state
+            .galaxy
+            .systems
+            .iter()
+            .enumerate()
+            .find_map(|(s, sys)| {
+                sys.as_ref()?
+                    .planets
+                    .iter()
+                    .find(|p| p.owner == Some(me))
+                    .map(|p| (s, p.orbit))
+            })
+            .unwrap();
+        let unit = state
+            .empire(me)
+            .and_then(|e| e.troop_pool.iter().flatten().next().cloned());
+        let force = moo3_sim::ground::GroundForce {
+            empire: me,
+            units: unit.into_iter().collect(),
+            breaking: false,
+            kind: 0,
+            fought: false,
+        };
+        let planet = state.galaxy.systems[star]
+            .as_mut()
+            .and_then(|s| s.planets.iter_mut().find(|p| p.orbit == orbit))
+            .unwrap();
+        planet.troops.retain(|f| f.empire != me);
+        planet.troops.push(force);
+        let (info, forces, lines) =
+            military_content(&state, Some(me), &names, star, orbit, None, &[]).unwrap();
+        assert!(info.view.texts.contains_key("ArmyStrR/EUINRect@102,0"));
+        assert_eq!(forces.tables[0].rows[0][0], "Division");
+        assert!(forces.view.hide.iter().any(|h| h == DISBAND_SELECTED));
+        let force = lines[0].unwrap();
+        let (_, forces, _) =
+            military_content(&state, Some(me), &names, star, orbit, Some(0), &[]).unwrap();
+        assert!(!forces.view.hide.iter().any(|h| h == DISBAND_SELECTED));
+        let order = Command::BreakUpForce {
+            star: moo3_core::StarId(star as u32),
+            orbit,
+            force,
+        };
+        let (_, forces, _) = military_content(
+            &state,
+            Some(me),
+            &names,
+            star,
+            orbit,
+            None,
+            std::slice::from_ref(&order),
+        )
+        .unwrap();
+        assert!(forces.tables[0].rows[0][0].contains("breaking up"));
+        let r = state.advance(&[CommandBuffer {
+            issuer: Issuer::Empire(me),
+            turn: state.turn,
+            commands: vec![order],
+        }]);
+        assert!(r.rejected.is_empty(), "{:?}", r.rejected);
     }
 
     #[test]
