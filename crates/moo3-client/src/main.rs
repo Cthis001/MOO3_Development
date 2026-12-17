@@ -734,6 +734,10 @@ struct Hud {
     /// The Personnel screen's tabs and picks.
     personnel: moo3_client::personnel::Picks,
     fo_bill: Option<usize>,
+    /// PROPOSE NEW BILL is open, with the proposal and the empire picked.
+    fo_propose: bool,
+    fo_kind: Option<u8>,
+    fo_target: Option<EmpireId>,
     tech_school: usize,
     /// The display strings, for the policies' descriptions.
     strings: Option<moo3_data::Strings>,
@@ -1083,6 +1087,9 @@ impl Hud {
             fo_senate: false,
             personnel: Default::default(),
             fo_bill: None,
+            fo_propose: false,
+            fo_kind: None,
+            fo_target: None,
             tech_school: 0,
             strings,
             fit: (1.0, [0.0, 0.0]),
@@ -2143,8 +2150,128 @@ impl Hud {
             .into_iter()
             .find(|a| a.name == main_screen::FOREIGN_PANEL_AT)?
             .at;
-        let content = main_screen::senate_content(state, player, self.fo_bill, queued)?;
+        let mut content = main_screen::senate_content(state, player, self.fo_bill, queued)?;
+        if self.fo_propose {
+            // The open panel takes the heading button's place.
+            content.view.hide.push("NwBilRct".into());
+        }
         Some((layout, at, content))
+    }
+
+    /// The panels over the ORION SENATE tab: the presidential ballot
+    /// while an election runs (over the bill box, when no bill is
+    /// picked), and PROPOSE NEW BILL when open.
+    fn senate_extras(
+        &self,
+        screen: &moo3_data::layout::Layout,
+        origin: [f32; 2],
+        state: &GameState,
+        player: Option<EmpireId>,
+        queued: &[Command],
+    ) -> Vec<(
+        &moo3_data::layout::Layout,
+        [f32; 2],
+        main_screen::ScreenContent,
+    )> {
+        let mut out = Vec::new();
+        let Some((tab, at, content)) = self.senate_panel(screen, origin, state, player, queued)
+        else {
+            return out;
+        };
+        let parts = moo3_client::screen::areas(tab, at, &content.view);
+        let panel = |name: &str| self.all.get(&name.to_ascii_lowercase());
+        if self.fo_bill.is_none() && !self.fo_propose {
+            let box_at = parts
+                .iter()
+                .find(|a| a.name == main_screen::ELECTION_AT)
+                .map(|a| a.at);
+            if let (Some(l), Some(b), Some(c)) = (
+                panel(main_screen::ELECTION_PANEL),
+                box_at,
+                main_screen::election_content(state, player, queued),
+            ) {
+                out.push((l, b, c));
+            }
+        }
+        if self.fo_propose {
+            // The panel grows up from the tab's foot, where its heading
+            // button was.
+            if let (Some(l), Some(c)) = (
+                panel(main_screen::PROPOSE_PANEL),
+                main_screen::propose_content(state, player, self.fo_kind, self.fo_target, queued),
+            ) {
+                out.push((l, [at[0] + 65.0, at[1] - 41.0], c));
+            }
+        }
+        out
+    }
+
+    /// A click on a panel over the ORION SENATE tab: the order, and the
+    /// panel's picks after it (open, proposal, empire).
+    #[allow(clippy::type_complexity)]
+    fn senate_extras_click(
+        &self,
+        screen: &moo3_data::layout::Layout,
+        origin: [f32; 2],
+        q: [f32; 2],
+        state: &GameState,
+        player: Option<EmpireId>,
+        queued: &[Command],
+    ) -> Option<(Option<Command>, (bool, Option<u8>, Option<EmpireId>))> {
+        let mut picks = (self.fo_propose, self.fo_kind, self.fo_target);
+        let extras = self.senate_extras(screen, origin, state, player, queued);
+        for (panel, at, content) in extras.iter().rev() {
+            let parts = moo3_client::screen::areas(panel, *at, &content.view);
+            if !parts.first().is_some_and(|a| a.contains(q)) {
+                continue;
+            }
+            let name = moo3_client::screen::hit(&parts, q).map(|a| a.name.clone());
+            if panel.name == main_screen::ELECTION_PANEL {
+                let button = name
+                    .as_deref()
+                    .and_then(|n| n.strip_prefix("RBtnR"))
+                    .and_then(|n| n.parse::<usize>().ok())
+                    .and_then(|b| b.checked_sub(1));
+                return Some((
+                    button.and_then(|b| main_screen::ballot_order(state, b)),
+                    picks,
+                ));
+            }
+            let me = main_screen::shown_empire(state, player);
+            match name.as_deref() {
+                Some(main_screen::PROPOSE_SHUT) => {
+                    picks.0 = false;
+                    return Some((None, picks));
+                }
+                Some(main_screen::PROPOSE_SEND) => {
+                    let order =
+                        main_screen::propose_order(state, player, self.fo_kind, self.fo_target);
+                    return Some((order, picks));
+                }
+                Some(main_screen::PROPOSE_EMPIRE) => {
+                    // The box goes round the empires.
+                    let all = me
+                        .map(|me| main_screen::propose_targets(state, me))
+                        .unwrap_or_default();
+                    let now = self
+                        .fo_target
+                        .and_then(|t| all.iter().position(|e| *e == t))
+                        .unwrap_or(0);
+                    picks.2 = all.get((now + 1) % all.len().max(1)).copied();
+                    return Some((None, picks));
+                }
+                _ => {}
+            }
+            let row = content.tables.first().and_then(|t| {
+                let area = parts.iter().find(|a| a.name == t.rect && a.contains(q))?;
+                t.row_at(area.at[1], q[1])
+            });
+            if let Some(r) = row.and_then(|r| u8::try_from(r).ok()) {
+                picks.1 = Some(r);
+            }
+            return Some((None, picks));
+        }
+        None
     }
 
     /// The infrastructure panel's picked offer.
@@ -2489,11 +2616,22 @@ impl Hud {
                     _ => {}
                 }
             }
+            if let Some((order, picks)) =
+                self.senate_extras_click(screen, origin, q, state, player, queued)
+            {
+                (self.fo_propose, self.fo_kind, self.fo_target) = picks;
+                return (true, order);
+            }
             if let Some((panel, at, senate)) =
                 self.senate_panel(screen, origin, state, player, queued)
             {
                 let parts = moo3_client::screen::areas(panel, at, &senate.view);
                 let inside = |name: &str| parts.iter().find(|a| a.name == name && a.contains(q));
+                if inside(main_screen::PROPOSE_OPEN).is_some() {
+                    self.fo_propose = true;
+                    self.fo_bill = None;
+                    return (true, None);
+                }
                 if let Some(list) = inside(main_screen::SENATE_BILLS) {
                     if let Some(t) = senate.tables.get(1) {
                         if let Some(row) = t.row_at(list.at[1], q[1]) {
@@ -3312,6 +3450,9 @@ impl Hud {
         }
         if let Some((panel, at, content)) = self.senate_panel(screen, origin, state, player, queued)
         {
+            out.extend(content_pictures(panel, at, &content, painter));
+        }
+        for (panel, at, content) in self.senate_extras(screen, origin, state, player, queued) {
             out.extend(content_pictures(panel, at, &content, painter));
         }
         for (panel, at, content) in self.personnel_panels(screen, origin, state, player, queued) {

@@ -2068,6 +2068,150 @@ pub const SENATE_VOTE: &str = "CastVteR";
 pub const SENATE_SECOND: &str = "CstVoteR";
 pub const SENATE_CLOSE: &str = "BillClsR";
 
+/// The PROPOSE NEW BILL panel (opened by its heading button over the
+/// tab's foot) and its rects.
+pub const PROPOSE_PANEL: &str = "FO_ProposeNewBill_P2";
+pub const PROPOSE_OPEN: &str = "ToNwBll2";
+pub const PROPOSE_SHUT: &str = "ToNwBll1";
+pub const PROPOSE_LIST: &str = "BlLstRct";
+pub const PROPOSE_EMPIRE: &str = "RegEmprR";
+pub const PROPOSE_SEND: &str = "ProSBRct";
+/// The presidential ballot, laid over the bill box while an election
+/// runs, and its radio group (two candidates, then ABSTAIN).
+pub const ELECTION_PANEL: &str = "FO_Orion_Senate_Election";
+pub const ELECTION_AT: &str = "OSenateR";
+pub const ELECTION_VOTE: &str = "EUINRect@0,193";
+
+/// The empires a bill can be about: every living empire but the
+/// proposer.
+pub fn propose_targets(state: &GameState, me: EmpireId) -> Vec<EmpireId> {
+    state
+        .empires
+        .iter()
+        .filter(|e| e.alive && e.id != me)
+        .map(|e| e.id)
+        .collect()
+}
+
+/// The PROPOSE NEW BILL panel: the fifteen proposals, the empire the
+/// picked one is about (`target`, else the first), its name and, when
+/// it went in this turn, so. Only a member may propose.
+pub fn propose_content(
+    state: &GameState,
+    player: Option<EmpireId>,
+    pick: Option<u8>,
+    target: Option<EmpireId>,
+    queued: &[Command],
+) -> Option<ScreenContent> {
+    let me = shown_empire(state, player)?;
+    let mut c = ScreenContent::default();
+    // The list's row template.
+    c.view.hide.push("AvlBillR".into());
+    let mut list = Table::new(PROPOSE_LIST, &[0], &[]);
+    for k in 0..moo3_sim::senate::kind::COUNT {
+        let name = bill_title(state, moo3_sim::senate::BillId::Proposal(k), None);
+        let mark = if pick == Some(k) { "> " } else { "" };
+        list.rows.push(vec![format!("{mark}{name}")]);
+    }
+    c.tables.push(list);
+    let target = target.or_else(|| propose_targets(state, me).first().copied());
+    let t = &mut c.view.texts;
+    t.insert(
+        PROPOSE_EMPIRE.into(),
+        target
+            .and_then(|e| state.empire(e))
+            .map(|e| e.name.clone())
+            .unwrap_or_default(),
+    );
+    let detail = match (pick, target) {
+        (Some(k), Some(e)) => {
+            let title = bill_title(state, moo3_sim::senate::BillId::Proposal(k), Some(e));
+            let sent = queued.iter().any(|c| {
+                matches!(c, Command::SenatePropose { kind, target } if *kind == k && *target == e)
+            });
+            if sent {
+                format!("{title}/pProposed this turn.")
+            } else {
+                title
+            }
+        }
+        _ => String::new(),
+    };
+    t.insert("BlDtlLst".into(), detail);
+    if !state.senate.can_vote(me) {
+        c.view.hide.push(PROPOSE_SEND.into());
+        t.insert(
+            "BlDtlLst".into(),
+            "Only members of the Orion Senate may propose bills.".into(),
+        );
+    }
+    Some(c)
+}
+
+/// PROPOSE THIS BILL.
+pub fn propose_order(
+    state: &GameState,
+    player: Option<EmpireId>,
+    pick: Option<u8>,
+    target: Option<EmpireId>,
+) -> Option<Command> {
+    let me = shown_empire(state, player)?;
+    if !state.senate.can_vote(me) {
+        return None;
+    }
+    let target = target.or_else(|| propose_targets(state, me).first().copied())?;
+    Some(Command::SenatePropose {
+        kind: pick?,
+        target,
+    })
+}
+
+/// The ballot while an election runs: the two candidates' names and
+/// the player's vote, queued or cast. `None` without an election.
+pub fn election_content(
+    state: &GameState,
+    player: Option<EmpireId>,
+    queued: &[Command],
+) -> Option<ScreenContent> {
+    let me = shown_empire(state, player)?;
+    let senate = &state.senate;
+    if !senate.election || !senate.can_vote(me) {
+        return None;
+    }
+    let mut c = ScreenContent::default();
+    let name = |e: Option<EmpireId>| {
+        e.and_then(|e| state.empire(e))
+            .map(|e| e.name.clone())
+            .unwrap_or_default()
+    };
+    c.view
+        .texts
+        .insert("OrElectR//@40,150".into(), name(senate.leaders[0]));
+    c.view
+        .texts
+        .insert("OrElectR//@163,150".into(), name(senate.leaders[1]));
+    let slot = usize::try_from(me.0).unwrap_or(usize::MAX);
+    let chosen = queued
+        .iter()
+        .rev()
+        .find_map(|c| match c {
+            Command::SenateBallot { candidate } => Some(*candidate),
+            _ => None,
+        })
+        .or_else(|| senate.ballots.get(slot).copied().flatten());
+    if let Some(i) = chosen.and_then(|c| senate.leaders.iter().position(|l| *l == Some(c))) {
+        c.view.radio.insert(ELECTION_VOTE.into(), i);
+    }
+    Some(c)
+}
+
+/// The ballot's button `button` (0 and 1 the candidates; ABSTAIN sends
+/// nothing, as the port has no order to take a vote back).
+pub fn ballot_order(state: &GameState, button: usize) -> Option<Command> {
+    let candidate = (*state.senate.leaders.get(button)?)?;
+    Some(Command::SenateBallot { candidate })
+}
+
 /// A bill's or law's name: a proposal's `OrionProposals` row, with the
 /// empire it is about, or an `Orion Senate Laws` row.
 fn bill_name(state: &GameState, bill: &moo3_sim::senate::Bill) -> String {
@@ -2127,9 +2271,7 @@ pub fn senate_content(
     let me = shown_empire(state, player)?;
     let senate = &state.senate;
     let mut c = ScreenContent::default();
-    c.view.hide = ["LawDtlsR", "NwBilRct", "LawTempR"]
-        .map(String::from)
-        .to_vec();
+    c.view.hide = ["LawDtlsR", "LawTempR"].map(String::from).to_vec();
     // The lists are narrow: one column each.
     let mut laws = Table::new(SENATE_LAWS, &[0], &["LAW"]);
     for l in &senate.laws {
@@ -4229,6 +4371,53 @@ mod tests {
             .unwrap();
         assert_eq!(theirs[2], "Yea");
         assert!(votes.iter().any(|r| r[0] == state.empires[1].name));
+    }
+
+    #[test]
+    fn members_propose_bills_and_vote_for_president() {
+        use moo3_sim::senate::seat;
+        use moo3_sim::{Controller, EmpireSetup, GalaxyConfig};
+        let setups: Vec<_> = (0..3)
+            .map(|i| EmpireSetup {
+                name: format!("E{i}"),
+                controller: Controller::Ai,
+                start: Default::default(),
+                race: 0,
+                banner: Default::default(),
+                picks: None,
+            })
+            .collect();
+        let mut state = GameState::with_empires(4, &GalaxyConfig::default(), &setups);
+        let (me, them) = (state.empires[1].id, state.empires[2].id);
+        // Outside the senate there is nothing to propose.
+        state.senate.seats[1] = seat::OUT;
+        assert!(propose_order(&state, Some(me), Some(2), Some(them)).is_none());
+        let c = propose_content(&state, Some(me), None, None, &[]).unwrap();
+        assert_eq!(c.tables[0].rows.len(), 15);
+        assert!(c.view.hide.iter().any(|h| h == PROPOSE_SEND));
+        state.senate.seats[1] = seat::MEMBER;
+        state.senate.seats[2] = seat::MEMBER;
+        let order = propose_order(&state, Some(me), Some(2), Some(them)).unwrap();
+        assert_eq!(
+            order,
+            Command::SenatePropose {
+                kind: 2,
+                target: them
+            }
+        );
+        let c = propose_content(&state, Some(me), Some(2), Some(them), &[order]).unwrap();
+        assert!(c.view.texts["BlDtlLst"].ends_with("Proposed this turn."));
+        assert!(c.tables[0].rows[2][0].starts_with("> "));
+        // No election, no ballot.
+        assert!(election_content(&state, Some(me), &[]).is_none());
+        state.senate.election = true;
+        state.senate.leaders = [Some(them), Some(me)];
+        let ballot = ballot_order(&state, 1).unwrap();
+        assert_eq!(ballot, Command::SenateBallot { candidate: me });
+        assert!(ballot_order(&state, 2).is_none());
+        let c = election_content(&state, Some(me), &[ballot]).unwrap();
+        assert_eq!(c.view.radio[ELECTION_VOTE], 1);
+        assert_eq!(c.view.texts["OrElectR//@40,150"], state.empires[2].name);
     }
 
     #[test]
