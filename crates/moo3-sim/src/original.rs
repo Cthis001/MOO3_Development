@@ -45,20 +45,78 @@ fn troop_pool(units: &[(i32, moo3_data::gam::players::Roster)]) -> Vec<Option<Tr
         if pool.len() <= i {
             pool.resize(i + 1, None);
         }
-        let [kind, level, experience] = u.field_a;
-        pool[i] = Some(Trooper {
-            rows: UnitRows {
-                level: usize::from(level),
-                kind: usize::from(kind),
-                race_trait: u.field_g as usize,
-                species: u.field_e[0] as usize,
-            },
-            experience: i64::from(experience),
-            wounds: i64::from(u.field_c),
-            regroup: u.field_b,
-        });
+        pool[i] = Some(trooper(u));
     }
     pool
+}
+
+/// One saved ground unit (`0x606020`).
+fn trooper(u: &moo3_data::gam::players::Roster) -> Trooper {
+    let [kind, level, experience] = u.field_a;
+    Trooper {
+        rows: UnitRows {
+            level: usize::from(level),
+            kind: usize::from(kind),
+            race_trait: u.field_g as usize,
+            species: u.field_e[0] as usize,
+        },
+        experience: i64::from(experience),
+        wounds: i64::from(u.field_c),
+        regroup: u.field_b,
+    }
+}
+
+/// The ground forces (`tGroundForce`, `0x605c40`) in each sector's
+/// second list (`+0x7c`/`+0x80`): the empire (`+0x1c`), the unit type it
+/// was built around, its level (`+0x1e`) and experience row, a name,
+/// where it is (`+0x3c`: 0 on the planet whose reference is `+0x40`, 1
+/// aboard the task force whose index in the same sector is the low byte
+/// of `+0x40`), and whether it fought (`+0x44`) or breaks up (`+0x45`).
+///
+/// A task force's id is its place in [`fleets`]' order, which walks the
+/// same players and sectors.
+pub fn ground_forces(
+    players: &[Player],
+    of_slot: &dyn Fn(u8) -> Option<EmpireId>,
+    systems: &mut [Option<StarSystem>],
+    fleets: &mut Fleets,
+) {
+    let mut first = 0usize;
+    for p in players {
+        let Some(id) = of_slot(p.slot) else {
+            continue;
+        };
+        for (_, sector) in &p.empire.sectors {
+            let flotillas: Vec<i32> = sector.ships.items.iter().map(|(i, _)| *i).collect();
+            for (_, f) in &sector.task_forces.items {
+                let [_, _, kind, _] = f.field_a;
+                let force = crate::ground::GroundForce {
+                    empire: of_slot(f.field_a[0]).unwrap_or(id),
+                    units: f.members.items.iter().map(|(_, u)| trooper(u)).collect(),
+                    breaking: f.field_e[1] != 0,
+                    kind,
+                    fought: f.field_e[0] != 0,
+                };
+                if f.field_c == 0 {
+                    let (star, orbit) = star_and_orbit(f.field_d);
+                    let planet = systems
+                        .get_mut(star.0 as usize)
+                        .and_then(Option::as_mut)
+                        .and_then(|s| s.planets.iter_mut().find(|x| x.orbit == orbit));
+                    if let Some(planet) = planet {
+                        planet.troops.push(force);
+                    }
+                } else {
+                    let index = (f.field_d & 0xffff) as i32;
+                    let at = flotillas.iter().position(|&i| i == index);
+                    if let Some(t) = at.and_then(|at| fleets.task_forces.get_mut(first + at)) {
+                        t.troops.push(force);
+                    }
+                }
+            }
+            first += flotillas.len();
+        }
+    }
 }
 
 fn fixed(raw: i64) -> Fixed {

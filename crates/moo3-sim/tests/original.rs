@@ -365,6 +365,26 @@ fn a_save_plays_on() {
             }
             assert!(o.queue.iter().flatten().all(|r| r.left <= r.time), "{file}");
         }
+        // Every saved ground force is on a planet or aboard a task force,
+        // with all its units.
+        let players = save.players(&file).unwrap();
+        let saved: usize = players
+            .iter()
+            .flat_map(|p| &p.empire.sectors)
+            .flat_map(|(_, s)| &s.task_forces.items)
+            .map(|(_, f)| f.members.items.len())
+            .sum();
+        let landed: usize = a
+            .galaxy
+            .systems
+            .iter()
+            .flatten()
+            .flat_map(|s| &s.planets)
+            .flat_map(|p| &p.troops)
+            .chain(a.fleets.task_forces.iter().flat_map(|t| &t.troops))
+            .map(|f| f.units.len())
+            .sum();
+        assert_eq!(landed, saved, "{file}");
         // The game's difficulty is the save's, whatever the rules asked.
         let difficulty = save.header(&file).unwrap().settings[4];
         assert_eq!(

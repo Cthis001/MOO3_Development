@@ -366,6 +366,12 @@ impl GameState {
         }
         crate::original::relations(&small.relations, &|s| e.of_slot(s), &mut state.diplomacy);
         crate::original::spies(&players, &|s| e.of_slot(s), &mut state.spies);
+        crate::original::ground_forces(
+            &players,
+            &|s| e.of_slot(s),
+            &mut state.galaxy.systems,
+            &mut state.fleets,
+        );
         // The intelligence budget (budget item 8), which the office spends.
         for (i, &slot) in e.slots.iter().enumerate() {
             let item = players
