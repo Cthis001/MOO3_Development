@@ -3406,7 +3406,7 @@ impl Hud {
                     _ => {}
                 }
             }
-            if screen.name == main_screen::SHIPYARDS {
+            if screen.name == main_screen::SHIPYARDS && !self.ship_fleets {
                 let hit = moo3_client::screen::hit(&tables, q);
                 let target = hit.and_then(|a| {
                     main_screen::DESIGN_BOXES
@@ -3419,6 +3419,46 @@ impl Hud {
                                 .then_some(4)
                         })
                 });
+                // The parts box: a list's button, a line, the quantity
+                // buttons and REMOVE ITEM.
+                let list = opens
+                    .as_deref()
+                    .and_then(|o| main_screen::ADD_PARTS.iter().position(|p| *p == o));
+                let line = || {
+                    content.tables.iter().find_map(|t| {
+                        let area = tables.iter().find(|a| a.name == t.rect && a.contains(q))?;
+                        t.row_at(area.at[1], q[1])
+                    })
+                };
+                let button = tables
+                    .iter()
+                    .filter(|a| a.name == "EUINRect" && a.size == [21.0, 21.0] && a.contains(q))
+                    .map(|a| a.at[0])
+                    .next();
+                let more_x = tables
+                    .iter()
+                    .filter(|a| a.name == "EUINRect" && a.size == [21.0, 21.0])
+                    .map(|a| a.at[0])
+                    .fold(f32::MAX, f32::min);
+                let part = if let Some(k) = list {
+                    Some(main_screen::PartClick::List(k))
+                } else if let Some(x) = button {
+                    Some(if x <= more_x {
+                        main_screen::PartClick::More
+                    } else {
+                        main_screen::PartClick::Fewer
+                    })
+                } else if hit
+                    .is_some_and(|a| a.label.eq_ignore_ascii_case(main_screen::REMOVE_ITEM))
+                {
+                    Some(main_screen::PartClick::Remove)
+                } else {
+                    line().map(main_screen::PartClick::Line)
+                };
+                if let Some(click) = part {
+                    main_screen::new_design_parts(click, state, player, &mut self.new_design);
+                    return (true, None);
+                }
                 if let Some(t) = target {
                     let order = main_screen::new_design_click(
                         t,

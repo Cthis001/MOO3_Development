@@ -3035,6 +3035,100 @@ pub struct NewDesign {
     pub draft: Option<moo3_sim::designer::Draft>,
     /// AUTO-BUILD found no design for the choices.
     pub failed: bool,
+    /// The hand list shown to add a part from (an index into
+    /// [`ADD_PARTS`]), and the picked line of the design's parts.
+    pub adding: Option<usize>,
+    pub part_pick: Option<usize>,
+}
+
+/// The shipyards' buttons that show a list of parts to add (in the
+/// original each opens its own panel), in the order of
+/// `moo3_sim::designer::hand_list`, and the words over each list.
+pub const ADD_PARTS: [&str; 4] = [
+    "AddWeaponsPanel",
+    "AddEnginesPanel",
+    "AddDefensePanel",
+    "AddSpecialsPanel",
+];
+const ADD_HEADINGS: [&str; 4] = ["ADD WEAPON", "ADD ENGINE", "ADD DEFENSE", "ADD SPECIAL"];
+/// The parts box's quantity buttons and REMOVE ITEM, by their places.
+pub const PART_MORE: &str = "EUINRect@186,206";
+pub const PART_FEWER: &str = "EUINRect@214,206";
+pub const REMOVE_ITEM: &str = "REMOVE ITEM";
+
+/// What a click in the shipyards' parts box does.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PartClick {
+    /// One of [`ADD_PARTS`]: show its list.
+    List(usize),
+    /// A line of the box: add the listed part, or pick the design's part.
+    Line(usize),
+    More,
+    Fewer,
+    Remove,
+}
+
+/// A click in the parts box of the NEW DESIGN tab. A list's button
+/// starts a design from the picked size, class and mission when there is
+/// none; a line of a list adds its part (`moo3_sim::designer::add_by_hand`);
+/// a line of the design picks it, and the quantity buttons and REMOVE
+/// ITEM change the picked part.
+pub fn new_design_parts(
+    click: PartClick,
+    state: &GameState,
+    player: Option<EmpireId>,
+    nd: &mut NewDesign,
+) {
+    use moo3_sim::designer;
+    let Some(e) = shown_empire(state, player).and_then(|id| state.empire(id)) else {
+        return;
+    };
+    let Some((catalog, _)) = design_catalog(state, e) else {
+        return;
+    };
+    if nd.draft.is_none() {
+        let owner = u8::try_from(e.id.0).unwrap_or(u8::MAX);
+        let n = e.designs.len();
+        let mut d = designer::Draft::new(&catalog, owner, n);
+        d.set_mission(nd.mission);
+        if d.set_style(&catalog, nd.style) && d.set_hull(&catalog, nd.hull) {
+            d.name(n);
+            nd.draft = Some(d);
+            nd.failed = false;
+        }
+    }
+    let Some(d) = nd.draft.as_mut() else { return };
+    let frame = d.design.frame.len();
+    let item = nd.part_pick.and_then(|r| r.checked_sub(frame));
+    match (click, nd.adding) {
+        (PartClick::List(k), _) => {
+            nd.adding = Some(k);
+            nd.part_pick = None;
+        }
+        (PartClick::Line(r), Some(k)) => {
+            designer::add_by_hand(d, &catalog, k, r);
+            nd.adding = None;
+        }
+        (PartClick::Line(r), None) => nd.part_pick = Some(r),
+        (PartClick::More | PartClick::Fewer, _) => {
+            if let Some(at) = item {
+                let now = d.design.items.get(at).map_or(0, designer::count_of);
+                let next = if click == PartClick::More {
+                    now + 1
+                } else {
+                    now.saturating_sub(1).max(1)
+                };
+                d.set_count(at, next);
+            }
+        }
+        (PartClick::Remove, _) => {
+            if let Some(at) = item {
+                if designer::remove_by_hand(d, &catalog, at) {
+                    nd.part_pick = None;
+                }
+            }
+        }
+    }
 }
 
 /// The tab's boxes (drop-down menus in the original; here a click steps
@@ -3405,16 +3499,46 @@ pub fn new_design_view(
     );
     let mut parts = Table::new("SDBucket", &[0, 820], &["PART", "COUNT"]);
     let lines: [String; 5] = match &nd.draft {
+        Some(d) if nd.adding.is_some() => {
+            let k = nd.adding.unwrap_or_default();
+            let heading = ADD_HEADINGS.get(k).copied().unwrap_or_default();
+            parts = Table::new("SDBucket", &[0], &[heading]);
+            for c in moo3_sim::designer::hand_list(&catalog, k) {
+                parts.rows.push(vec![part_name(names, c)]);
+            }
+            [
+                d.design.name.clone(),
+                String::new(),
+                String::new(),
+                String::new(),
+                String::new(),
+            ]
+        }
         Some(d) => {
             use moo3_sim::designer::{total, total_of};
             for c in d.design.frame.iter().chain(&d.design.items) {
+                let name = part_name(names, c);
                 parts.rows.push(vec![
-                    part_name(names, c),
+                    if name.is_empty() {
+                        "Free Space".into()
+                    } else {
+                        name
+                    },
                     moo3_sim::designer::count_of(c).to_string(),
                 ]);
             }
             let t = |i| total_of(&d.design, i);
             let buildable = moo3_sim::designer::check(&d.design, &catalog);
+            // The picked part is marked.
+            if let Some(row) = nd.part_pick.and_then(|r| parts.rows.get_mut(r)) {
+                if let Some(name) = row.first_mut() {
+                    *name = format!("> {name}");
+                }
+            }
+            v.texts.insert(
+                "_capacit/@38,14".into(),
+                format!("{}/{}", t(total::USED).trunc(), t(total::CAPACITY).trunc()),
+            );
             [
                 d.design.name.clone(),
                 format!("Cost: {}", t(total::COST).trunc()),
@@ -5596,6 +5720,41 @@ mod tests {
             line: lines.first().copied(),
         };
         assert!(fleet_lines(&state, me, here).len() <= lines.len());
+    }
+
+    #[test]
+    fn the_shipyards_add_change_and_remove_parts_by_hand() {
+        let Some(state) = crate::orders::tests::real_game() else {
+            eprintln!("skipped: set MOO3_INSTALL_DIR to a Master of Orion 3 install to run");
+            return;
+        };
+        let me = Some(EmpireId(1));
+        let names = Names::default();
+        let mut nd = NewDesign::default();
+        // WEAPONS starts a design and lists the weapons.
+        new_design_parts(PartClick::List(0), &state, me, &mut nd);
+        assert_eq!(nd.adding, Some(0));
+        let (_, list) = new_design_view(&state, me, &names, &nd).unwrap();
+        assert_eq!(list.headings[0], "ADD WEAPON");
+        assert!(!list.rows.is_empty());
+        let before = nd.draft.as_ref().unwrap().design.items.len();
+        new_design_parts(PartClick::Line(0), &state, me, &mut nd);
+        assert_eq!(nd.adding, None);
+        let d = nd.draft.as_ref().unwrap();
+        assert_eq!(d.design.items.len(), before + 1);
+        // The weapon goes in at place 1 of the parts, after the frame.
+        let row = d.design.frame.len() + 1;
+        new_design_parts(PartClick::Line(row), &state, me, &mut nd);
+        new_design_parts(PartClick::More, &state, me, &mut nd);
+        let d = nd.draft.as_ref().unwrap();
+        assert_eq!(moo3_sim::designer::count_of(&d.design.items[1]), 2);
+        new_design_parts(PartClick::Remove, &state, me, &mut nd);
+        assert_eq!(nd.draft.as_ref().unwrap().design.items.len(), before);
+        // An engine makes the design one that may be built.
+        new_design_parts(PartClick::List(1), &state, me, &mut nd);
+        new_design_parts(PartClick::Line(0), &state, me, &mut nd);
+        let (view, _) = new_design_view(&state, me, &names, &nd).unwrap();
+        assert!(view.texts["_capacit/@38,14"].contains('/'));
     }
 
     #[test]
