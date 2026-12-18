@@ -724,6 +724,10 @@ struct Hud {
     /// RACE PICKS was opened from GAME MENU during a game: leaving it
     /// goes back to the game.
     picks_in_game: bool,
+    /// The senate chamber's picture, 1 to 5: the original draws one at
+    /// random when it sets up the foreign office (`0x43c425`, `rand() %
+    /// 5 + 1`) and shows `pic_senateNN` in `OSenateR`.
+    senate_picture: u8,
     /// The chat panel of a network game.
     chat: moo3_client::chat::Chat,
     /// Lines the player sent, for the network.
@@ -1265,6 +1269,11 @@ impl Hud {
             confirm_exit: false,
             confirm_new: false,
             picks_in_game: false,
+            senate_picture: (std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map_or(0, |d| d.subsec_nanos())
+                % 5) as u8
+                + 1,
             chat: Default::default(),
             chat_out: Vec::new(),
             quit: false,
@@ -3126,6 +3135,10 @@ impl Hud {
             .find(|a| a.name == main_screen::FOREIGN_PANEL_AT)?
             .at;
         let mut content = main_screen::senate_content(state, player, self.fo_bill, queued)?;
+        content.view.pictures.insert(
+            main_screen::ELECTION_AT.into(),
+            format!("pic_senate{:02}", self.senate_picture),
+        );
         if self.fo_propose {
             // The open panel takes the heading button's place.
             content.view.hide.push("NwBilRct".into());
