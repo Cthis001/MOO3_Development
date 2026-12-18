@@ -150,8 +150,46 @@ pub fn progress(queue: &mut Vec<BuildItem>, points: i64) -> Vec<BuildItem> {
     done
 }
 
+/// Order 61's move (`0x6673a0`): item `from` goes before the item found
+/// `to` steps from the front (one more when moving back), walking the
+/// queue's ring list, whose end mark counts as a step. A move onto itself
+/// or the item after it changes nothing.
+pub fn move_item<T>(items: &mut Vec<T>, from: usize, to: usize) {
+    let n = items.len();
+    if from >= n {
+        return;
+    }
+    let mut at = to % (n + 1);
+    if from < to {
+        at = (at + 1) % (n + 1);
+    }
+    if at == from || at == from + 1 {
+        return;
+    }
+    let item = items.remove(from);
+    let at = if at > from { at - 1 } else { at };
+    items.insert(at, item);
+}
+
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_move_puts_an_item_at_the_place_asked() {
+        let mut q = vec![0, 1, 2, 3, 4];
+        super::move_item(&mut q, 3, 0);
+        assert_eq!(q, [3, 0, 1, 2, 4]);
+        super::move_item(&mut q, 0, 2);
+        assert_eq!(q, [0, 1, 3, 2, 4]);
+        super::move_item(&mut q, 1, 1);
+        assert_eq!(q, [0, 1, 3, 2, 4]);
+        // Past the end of a short queue the walk wraps through the end mark.
+        let mut q = vec![0, 1];
+        super::move_item(&mut q, 0, 2);
+        assert_eq!(q, [0, 1]);
+        super::move_item(&mut q, 0, 1);
+        assert_eq!(q, [1, 0]);
+    }
+
     use super::*;
 
     #[test]

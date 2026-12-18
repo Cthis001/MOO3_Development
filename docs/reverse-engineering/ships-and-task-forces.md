@@ -297,6 +297,26 @@ force.
 The port keeps all three queues: ships and ground units share the
 military queue (pass 98). The repeat and reissue paths are not ported.
 
+**Moving and taking out items** (2026-12-18). Order 61's queue code
+(`0x666d00`, one per queue through the table at `0x92a3f8`) reads the
+item's place, an action and a target. Action 1 is a move (`0x6673a0`):
+target `0xff` takes the item out (`0x6675a0`, the port's `RemoveBuild`),
+a target from 0 to 2 moves it there, and a larger target is refused, so
+only the first three places can be asked for. The move walks the queue's
+ring list from the front `to` steps (one more when the item moves back)
+and splices the item in before the node it stops at; the list's end mark
+counts as a step, so a target past the end of a short queue wraps, and a
+move onto the item itself or the one after it does nothing. Any other
+action adds an item, at a place from 0 to 2 (`0x667300`). The port's
+`MoveBuild` (`shipyard::move_item`) keeps the walk; the planets screen
+does not send it yet.
+
+**Order 62** (`tPlanet` slot 1 case `0x3e`) is zoning: its four actions
+(planet slots `0x34c`, `0x35c`, `0x364`, `0x370` = `0x6adb80`,
+`0x6ae2a0`, `0x6ae030`, `0x6ae640`) set an area place's kind (0 to 7),
+region and a flag in the planet's list of places (slot `0x378`), and
+move a queued area to match. Not ported (5.10).
+
 ## Design orders
 
 A new design travels as order 54 (`tAICommandWithBuffer`, issued by

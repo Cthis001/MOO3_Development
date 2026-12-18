@@ -461,6 +461,16 @@ pub enum Command {
         queue: u8,
         at: u8,
     },
+    /// Move item `from` of one of a planet's build queues to place `to`
+    /// (order 61's move, `0x6673a0`). Only the first three places can be
+    /// asked for, as in the original.
+    MoveBuild {
+        star: StarId,
+        orbit: u8,
+        queue: u8,
+        from: u8,
+        to: u8,
+    },
     /// A planet's governor asks its empire for `amount` AU (order 20,
     /// `0x64c780`). The grants to planets are shared out by what was asked
     /// ([`crate::budget::grants`]).
@@ -606,6 +616,7 @@ impl Command {
             Self::AimSmackdown { .. } => 81,
             Self::SetPlanetClass { .. } => 82,
             Self::SetDevelopmentPlan { .. } => 83,
+            Self::MoveBuild { .. } => 84,
         }
     }
 }
@@ -805,6 +816,16 @@ impl CommandBuffer {
                 } => {
                     w.extend(star.0.to_le_bytes());
                     w.extend([*orbit, *queue, *at]);
+                }
+                Command::MoveBuild {
+                    star,
+                    orbit,
+                    queue,
+                    from,
+                    to,
+                } => {
+                    w.extend(star.0.to_le_bytes());
+                    w.extend([*orbit, *queue, *from, *to]);
                 }
                 Command::AskMoney {
                     star,
@@ -1319,6 +1340,13 @@ impl CommandBuffer {
                     orbit: r.u8()?,
                     queue: r.u8()?,
                     at: r.u8()?,
+                },
+                84 => Command::MoveBuild {
+                    star: StarId(r.u32()?),
+                    orbit: r.u8()?,
+                    queue: r.u8()?,
+                    from: r.u8()?,
+                    to: r.u8()?,
                 },
                 74 => {
                     let to = EmpireId(r.u32()?);
@@ -2113,6 +2141,13 @@ mod tests {
             orbit: 4,
             queue: 2,
             at: 1,
+        })
+        .push(Command::MoveBuild {
+            star: StarId(78),
+            orbit: 4,
+            queue: 1,
+            from: 3,
+            to: 0,
         })
         .push(Command::AskMoney {
             star: StarId(79),

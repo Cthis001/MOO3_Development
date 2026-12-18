@@ -3372,6 +3372,7 @@ impl GameState {
                 | Command::SetAutoColonize { .. }
                 | Command::SetMigrationTarget { .. }
                 | Command::RemoveBuild { .. }
+                | Command::MoveBuild { .. }
                 | Command::AskMoney { .. }
                 | Command::MarkSmackdown { .. }
                 | Command::PunishEmpire { .. }
@@ -4452,6 +4453,43 @@ impl GameState {
                     return Err(Rejection::Invalid(format!("no item {at} in that queue")));
                 }
                 items.remove(at);
+                Ok(())
+            }
+            (
+                Issuer::Empire(id),
+                Command::MoveBuild {
+                    star,
+                    orbit,
+                    queue,
+                    from,
+                    to,
+                },
+            ) => {
+                let planet = self
+                    .galaxy
+                    .systems
+                    .get_mut(star.0 as usize)
+                    .and_then(|s| s.as_mut())
+                    .and_then(|s| s.planets.iter_mut().find(|p| p.orbit == *orbit))
+                    .filter(|p| p.owner == Some(id))
+                    .ok_or_else(|| {
+                        Rejection::Invalid(format!(
+                            "no planet of yours at orbit {orbit} of star {}",
+                            star.0
+                        ))
+                    })?;
+                let items = match queue {
+                    0 => &mut planet.ship_queue,
+                    1 => &mut planet.planet_queue,
+                    2 => &mut planet.improvement_queue,
+                    _ => return Err(Rejection::Invalid(format!("no build queue {queue}"))),
+                };
+                if usize::from(*from) >= items.len() || *to > 2 {
+                    return Err(Rejection::Invalid(format!(
+                        "cannot move item {from} to {to} in that queue"
+                    )));
+                }
+                crate::shipyard::move_item(items, usize::from(*from), usize::from(*to));
                 Ok(())
             }
             (
