@@ -223,8 +223,8 @@ not trust the host with the AI. Nothing in the capture asks for a change.
 ## The port between two PCs (plan item 4.11)
 
 On 2026-12-18 the port played a LAN game against itself between the same two
-PCs as 2.12: the host on Windows (192.168.86.242), the guest under Wine on
-Linux (192.168.86.71), both running one build (the branch
+PCs as 2.12: the host on Windows, the guest under Wine on
+Linux, both running one build (the branch
 `claude/title-turn` at `5342abd`, one commit on top of `main`). Everything
 was done through the screens: MAIN MENU, MULTI-PLAYER, CREATE GAME, LAUNCH,
 CHOOSE PLAYER RACE and START NEW GAME on the host; MULTI-PLAYER, the IP
@@ -253,8 +253,8 @@ players, 2-arm large galaxy).
 1. LAN discovery does not work between the two PCs. With LAN chosen the
    host's beacon listens on UDP 25711 and answers a probe sent to its own
    address, to 127.0.0.1 and to 255.255.255.255 from the same PC, and a
-   unicast probe from Linux to 192.168.86.242:25711 is answered too. But the
-   guest's broadcast probes (to 255.255.255.255 and to 192.168.86.255) get no
+   unicast probe from Linux to the host's address is answered too. But the
+   guest's broadcast probes (to 255.255.255.255 and to the subnet's broadcast address) get no
    answer, so AVAILABLE GAMES stays empty and joining by address is the only
    way in. Windows Firewall allows the program on UDP and TCP (Private
    profile, which the network is). The original's broadcasts from the same
