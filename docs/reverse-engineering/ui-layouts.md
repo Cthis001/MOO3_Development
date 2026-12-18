@@ -1358,6 +1358,31 @@ the empire's name; its list of other empires is not ported. The school's
 description string is not found yet, so that box stays empty until a
 technology is picked.
 
+## Galactic Encyclopedia (QA v4)
+
+The top bar's ENCYCLOPEDIA button (`ency_rct`) opens `EncyclopediaScreen`
+(800 by 529, under the top bar). All its words are display strings:
+
+* `wsEncyclopediaTitles.txt`: `EGH_nnnn` is the table of contents in
+  number order. A line is "Chapter:KEY1,KEY2"; a line with no keys is a
+  heading ("Getting Started:", "Race Details:"), and ":" alone is a gap.
+  For each topic `KEY`: `EGT_KEY` its title, `EGI_KEY` its picture
+  (`EncGalHuman`, `TFEconom`), `EGK_KEY` its search words, `EGR_KEY` its
+  related topics.
+* `wsEncyclopedia.txt`: `EGC_KEY`, the topic's text, title first.
+
+The window has TABLE OF CONTENTS and SUBJECT INDEX radio buttons
+(`RadIndex`), KEYWORD SEARCH with FIND IT, the list (`ListRect`, rows of
+`EncyclopediaEntry`, 218 by 21), and the topic: title (`TopicRct`),
+picture (`TopicImg`), See Also (`AlsoRect`), and DETAILED DESCRIPTION
+(`SR000000`, scrolling).
+
+The port browses it (`encyclopedia.rs`). The table of contents lists the
+headings, each chapter, and under a chapter with more than one topic its
+topics. The subject index lists every topic by title. A row opens its
+topic, and clicking See Also opens the first related topic. Keyword search
+is not ported.
+
 ## Credits
 
 `0x42a3c0` builds `Credits_Screen` (`credits.dat`): it plays

@@ -739,7 +739,9 @@ fn place(
             };
             // A screen's title bar is pale: its title is in dark words
             // (PLANETS, TECHNOLOGY), as the original draws it.
-            if picture_name(hook).is_some_and(|n| n.eq_ignore_ascii_case("pic_titlebar")) {
+            if picture_name(hook)
+                .is_some_and(|n| n.to_ascii_lowercase().starts_with("pic_titlebar"))
+            {
                 pale = true;
             }
             // A picture the game sets at run time fills its rect.
