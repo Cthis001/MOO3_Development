@@ -2762,21 +2762,34 @@ fn real_areas_are_built_into_regions() {
         .push(order(9));
     let report = s.advance(&[b]);
     let bad: Vec<_> = report.rejected.iter().map(|r| r.command).collect();
-    assert_eq!(bad, [Some(2), Some(3)], "{:?}", report.rejected);
+    // The spaceport has no region to go to without the technology, so it
+    // is not queued (its region is chosen when it is queued, 5.10).
+    assert_eq!(bad, [Some(1), Some(2), Some(3)], "{:?}", report.rejected);
     let queue = planet(&s).improvement_queue;
     let code = |k: AreaKind| u16::from(k.code());
     let mine = queue
         .iter()
-        .position(|i| i.building.is_none() && i.design == code(AreaKind::Spaceport))
-        .expect("the spaceport is queued");
-    assert_eq!(queue[mine].cost, g.dea.base_cost[7]);
-    assert!(mine > 0 && queue[mine - 1].design == code(AreaKind::Research));
-    assert_eq!(queue[mine - 1].min_turns, 2);
+        .position(|i| i.building.is_none() && i.design == code(AreaKind::Research))
+        .expect("the research area is queued");
+    assert_eq!(queue[mine].cost, g.dea.base_cost[3]);
+    assert_eq!(queue[mine].min_turns, 2);
+    // A place is planned for it in the region it will go to.
+    let region = queue[mine].region.expect("queued with a region");
+    let zones = planet(&s).zones;
+    assert!(zones.iter().any(|z| z.kind == AreaKind::Research.code()
+        && z.region == region
+        && z.state == moo3_sim::zoning::QUEUED));
     for _ in 0..40 {
         s.advance_turn();
     }
     assert!(count(&s, AreaKind::Research) > research);
     assert_eq!(count(&s, AreaKind::Spaceport), 0);
+    assert!(planet(&s)
+        .zones
+        .iter()
+        .any(|z| z.kind == AreaKind::Research.code()
+            && z.region == region
+            && z.state == moo3_sim::zoning::BUILT));
 }
 
 /// A computer empire's planet governor orders economy areas on its own:
@@ -9866,6 +9879,7 @@ fn queued_items_can_be_taken_out() {
         building: None,
         troop: false,
         governor: false,
+        region: None,
     };
     planet_at(&mut s, star, orbit).improvement_queue = vec![item(1), item(2), item(3)];
     let take = |queue, at| Command::RemoveBuild {
@@ -9910,6 +9924,7 @@ fn queued_items_can_be_moved_forward() {
         building: None,
         troop: false,
         governor: false,
+        region: None,
     };
     planet_at(&mut s, star, orbit).improvement_queue = (1..=5).map(item).collect();
     let shift = |queue, from, to| Command::MoveBuild {

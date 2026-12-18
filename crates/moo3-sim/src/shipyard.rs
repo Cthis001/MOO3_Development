@@ -36,6 +36,9 @@ pub struct BuildItem {
     /// governor keeps at most two of its own in the improvement queue,
     /// and ranks the others 500 higher.
     pub governor: bool,
+    /// An economy area's region (placement code `0x020000RR`, entry
+    /// `+0x24`), chosen when it is queued (see [`crate::zoning`]).
+    pub region: Option<u8>,
 }
 
 impl StableHash for BuildItem {
@@ -55,6 +58,10 @@ impl StableHash for BuildItem {
         }
         if self.governor {
             h.u8(b'G');
+        }
+        if let Some(r) = self.region {
+            h.u8(b'R');
+            h.u8(r);
         }
     }
 }
@@ -85,6 +92,7 @@ impl BuildItem {
             building: None,
             troop: false,
             governor: false,
+            region: None,
         }
     }
 }
@@ -126,10 +134,26 @@ pub fn points_left(queue: &[BuildItem]) -> i64 {
 /// finishes once it has had its turns and its cost. The loop stops when
 /// the points run out.
 pub fn progress(queue: &mut Vec<BuildItem>, points: i64) -> Vec<BuildItem> {
+    progress_checked(queue, points, |_| true).0
+}
+
+/// [`progress`], with `check` asked first about each item reached (the
+/// improvement queue's areas, `0x64b7a0`): an item it refuses leaves the
+/// queue unbuilt, and is returned second.
+pub fn progress_checked(
+    queue: &mut Vec<BuildItem>,
+    points: i64,
+    mut check: impl FnMut(&mut BuildItem) -> bool,
+) -> (Vec<BuildItem>, Vec<BuildItem>) {
     let mut left = points.min(i64::from(i32::MAX));
     let mut done = Vec::new();
+    let mut dropped = Vec::new();
     let mut i = 0;
     while i < queue.len() && left > 0 {
+        if !check(&mut queue[i]) {
+            dropped.push(queue.remove(i));
+            continue;
+        }
         let item = &mut queue[i];
         if item.cost == 0 {
             item.turns += 1;
@@ -147,7 +171,7 @@ pub fn progress(queue: &mut Vec<BuildItem>, points: i64) -> Vec<BuildItem> {
             i += 1;
         }
     }
-    done
+    (done, dropped)
 }
 
 /// Order 61's move (`0x6673a0`): item `from` goes before the item found
@@ -222,6 +246,7 @@ mod tests {
             building: None,
             troop: false,
             governor: false,
+            region: None,
         };
         let mut q = vec![item(50), item(30), item(40)];
         let done = progress(&mut q, 70);
@@ -247,6 +272,7 @@ mod tests {
             building: None,
             troop: false,
             governor: false,
+            region: None,
         }];
         // Turn 1: keeps back a point for each of the 2 turns still to go.
         assert!(progress(&mut q, 100).is_empty());

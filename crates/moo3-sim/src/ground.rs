@@ -2671,6 +2671,7 @@ pub fn recruit_order(
         building: None,
         troop: true,
         governor: false,
+        region: None,
     })
 }
 
@@ -2809,6 +2810,7 @@ mod tests {
         };
         let mut p = Planet {
             migration_targets: 0,
+            zones: Vec::new(),
             standing: Default::default(),
             orbit: 1,
             variant: 0,

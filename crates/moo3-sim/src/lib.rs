@@ -84,6 +84,7 @@ pub mod terraform;
 pub mod travel;
 pub mod upkeep;
 pub mod victory;
+pub mod zoning;
 
 pub use command::{Command, CommandBuffer, Issuer};
 pub use empire::{Controller, Empire, EmpireSetup};

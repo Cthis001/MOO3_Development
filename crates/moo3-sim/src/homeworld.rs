@@ -1133,15 +1133,31 @@ fn place_areas(
         let Some(kind) = crate::economy::AreaKind::from_code(i64::from(item.design)) else {
             continue;
         };
-        let sites = area_sites(rules, info, mods, planet);
-        if let Some(i) = crate::improvements::pick_region(
-            &rules.placement,
-            kind,
-            &sites.regions,
-            sites.spaceports,
-            sites.farms_reach,
-        ) {
-            planet.body.regions[i].areas.add(i64::from(kind.code()));
+        // The region it was queued for, when it still has room there
+        // (AI planet slot 20, region slot 28); else the best region,
+        // counting planned places (`0x6517e0`). Its place is then built
+        // (`0x667200`).
+        let code = i64::from(kind.code());
+        let mut placed = item
+            .region
+            .and_then(|r| planet.body.regions.get_mut(usize::from(r)))
+            .is_some_and(|r| r.areas.add(code));
+        if !placed {
+            let sites = area_sites(rules, info, mods, planet);
+            if let Some((i, _)) = crate::improvements::pick_place(
+                &rules.placement,
+                kind,
+                &sites.regions,
+                sites.spaceports,
+                sites.farms_reach,
+                &planet.zones,
+                None,
+            ) {
+                placed = planet.body.regions[i].areas.add(code);
+            }
+        }
+        if placed {
+            crate::zoning::mark_built(planet, kind.code(), item.governor, item.region);
         }
     }
 }
@@ -1883,10 +1899,17 @@ fn spend_budgets(
             &mut planet.planet_queue,
             bought.planetary_points,
         ));
-        done.extend(crate::shipyard::progress(
+        let sites = area_sites(rules, &info, &mods, planet);
+        let zones = planet.zones.clone();
+        let (built, dropped) = crate::shipyard::progress_checked(
             &mut planet.improvement_queue,
             bought.improvement_points,
-        ));
+            |item| crate::zoning::recheck(item, &zones, &sites, &rules.placement),
+        );
+        for item in &dropped {
+            crate::zoning::unqueue(planet, item);
+        }
+        done.extend(built);
         place_areas(rules, &info, &mods, planet, &done);
     }
 }
@@ -2232,6 +2255,7 @@ mod tests {
         let [a, b] = areas;
         Planet {
             migration_targets: 0,
+            zones: Vec::new(),
             standing: Default::default(),
             orbit: 3,
             variant: 0,

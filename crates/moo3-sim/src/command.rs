@@ -279,8 +279,9 @@ pub enum Command {
     /// Put an economy area of `kind` (1 farm to 8 spaceport, the area
     /// codes) into the improvement queue of the issuer's planet at `orbit`
     /// of `star` (colony queue 0, item type 2), before the item at place
-    /// `at` (at the end when `at` is past it). When it is built it goes to
-    /// the region that suits it best (see `crate::improvements`).
+    /// `at` (at the end when `at` is past it). Its region is chosen now
+    /// and a place zoned for it, an asked-for place first (see
+    /// `crate::zoning`); refused when there is no region or place.
     BuildArea {
         star: StarId,
         orbit: u8,
@@ -471,6 +472,21 @@ pub enum Command {
         from: u8,
         to: u8,
     },
+    /// Zone one of the area places of the issuer's planet at `orbit` of
+    /// `star` (order 62, `tPlanet` slot 1 case `0x3e`; see
+    /// [`crate::zoning`]). `action` 0 plans an area of kind `value` (0 to
+    /// 7) for `region` at an open place, 1 changes the place's kind to
+    /// `value` (and its queued area's), 2 moves it to `region`, 3 sets its
+    /// state to `value`. A person's places are asked for: the governor
+    /// builds those first.
+    SetZone {
+        star: StarId,
+        orbit: u8,
+        place: u8,
+        action: u8,
+        value: u8,
+        region: u8,
+    },
     /// A planet's governor asks its empire for `amount` AU (order 20,
     /// `0x64c780`). The grants to planets are shared out by what was asked
     /// ([`crate::budget::grants`]).
@@ -617,6 +633,7 @@ impl Command {
             Self::SetPlanetClass { .. } => 82,
             Self::SetDevelopmentPlan { .. } => 83,
             Self::MoveBuild { .. } => 84,
+            Self::SetZone { .. } => 85,
         }
     }
 }
@@ -826,6 +843,17 @@ impl CommandBuffer {
                 } => {
                     w.extend(star.0.to_le_bytes());
                     w.extend([*orbit, *queue, *from, *to]);
+                }
+                Command::SetZone {
+                    star,
+                    orbit,
+                    place,
+                    action,
+                    value,
+                    region,
+                } => {
+                    w.extend(star.0.to_le_bytes());
+                    w.extend([*orbit, *place, *action, *value, *region]);
                 }
                 Command::AskMoney {
                     star,
@@ -1340,6 +1368,14 @@ impl CommandBuffer {
                     orbit: r.u8()?,
                     queue: r.u8()?,
                     at: r.u8()?,
+                },
+                85 => Command::SetZone {
+                    star: StarId(r.u32()?),
+                    orbit: r.u8()?,
+                    place: r.u8()?,
+                    action: r.u8()?,
+                    value: r.u8()?,
+                    region: r.u8()?,
                 },
                 84 => Command::MoveBuild {
                     star: StarId(r.u32()?),
@@ -2148,6 +2184,14 @@ mod tests {
             queue: 1,
             from: 3,
             to: 0,
+        })
+        .push(Command::SetZone {
+            star: StarId(80),
+            orbit: 2,
+            place: 5,
+            action: 0,
+            value: 3,
+            region: 1,
         })
         .push(Command::AskMoney {
             star: StarId(79),

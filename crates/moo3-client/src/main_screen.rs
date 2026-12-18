@@ -4559,6 +4559,7 @@ mod tests {
         };
         moo3_sim::system::Planet {
             migration_targets: 0,
+            zones: Vec::new(),
             standing: Default::default(),
             orbit,
             variant: 0,
