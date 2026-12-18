@@ -4146,8 +4146,48 @@ pub fn victory_history(state: &GameState, them: EmpireId) -> ScreenContent {
         t.insert(k.into(), "-".into());
     }
     t.insert("TurnNumR".into(), (state.turn + 1).to_string());
-    t.insert("GraphByR".into(), e.name.clone());
+    // What the graph shows: the first of `HISTR` (Planets, Technology
+    // Level, Population Count, Score) until another is picked.
+    t.insert("GraphByR".into(), "Planets".into());
     c
+}
+
+/// The HISTORY tab's list of empires (`EmprsLst`, rows of `EmprsTmp`, 25
+/// high): the viewer and every empire it has met, each with its box to
+/// graph it (ticked) and its flag in its colour. The analysed one is lit.
+pub const HISTORY_LIST: &str = "EmprsRct";
+pub const HISTORY_ROW: &str = "EmprsTmp";
+pub const HISTORY_ROW_STEP: f32 = 25.0;
+pub const HISTORY_ROWS: usize = 6;
+
+/// The HISTORY tab's empires: the viewer first, then those it has met.
+pub fn history_empires(state: &GameState, viewer: EmpireId) -> Vec<EmpireId> {
+    let mut out = vec![viewer];
+    out.extend(diplomacy_empires(state, viewer));
+    out
+}
+
+/// A row of the HISTORY tab's list.
+pub fn history_row(state: &GameState, id: EmpireId, picked: bool) -> View {
+    let mut v = View::default();
+    let Some(e) = state.empire(id) else {
+        return v;
+    };
+    v.texts.insert(HISTORY_ROW.into(), e.name.clone());
+    v.checks.insert("IncEmprR".into(), true);
+    v.pictures
+        .insert("EmprFlgR".into(), format!("pflag{:02}_g", e.flag));
+    let c = crate::scene::empire_color(state, id);
+    v.tints.insert(
+        "EmprFlgR".into(),
+        [c[0], c[1], c[2]].map(|x| (x.clamp(0.0, 1.0) * 255.0).round() as u8),
+    );
+    if !picked {
+        v.tints
+            .insert(format!("{HISTORY_ROW}/c4white_semi"), [0, 0, 0]);
+        v.unlit.push(HISTORY_ROW.into());
+    }
+    v
 }
 
 fn victory_overview(state: &GameState, me: EmpireId, them: EmpireId, view: &mut View) {
@@ -6638,6 +6678,16 @@ mod tests {
         let h = victory_history(&state, me);
         assert!(h.view.texts["PlntCntR#2"].parse::<u32>().unwrap() > 0);
         assert!(h.view.hide.iter().any(|x| x == "PowerGrf"));
+        // Its list: the viewer first, then the empires it has met, each
+        // with its flag; only the analysed one is lit.
+        let list = history_empires(&state, me);
+        assert_eq!(list[0], me);
+        assert_eq!(&list[1..], diplomacy_empires(&state, me).as_slice());
+        let row = history_row(&state, me, false);
+        assert_eq!(row.texts[HISTORY_ROW], state.empire(me).unwrap().name);
+        assert!(row.pictures["EmprFlgR"].starts_with("pflag"));
+        assert!(row.unlit.contains(&HISTORY_ROW.to_string()));
+        assert!(history_row(&state, me, true).unlit.is_empty());
     }
 
     #[test]
