@@ -160,7 +160,9 @@ Ported in `crates/moo3-sim/src/capital.rs`, run for every living empire
 after the turn's ground combat. The capital is `Empire::home` (its star)
 and `Empire::capital` (its orbit), the homeworld at the start. The port's
 approximations: political units are the empires owning planets at a
-star; neighbours are star lanes only, not off-road links; queued areas
+star (5.10 found the original's star lists hold more, see
+`planet-governor.md`); neighbours are lanes, off-road links and
+wormholes; queued areas
 have no region in the port, so they are not counted against a region's
 room; the main planet is the one with a seat, else the empire's first
 there (`ai::main_planet`). An empire with no planets is left to the

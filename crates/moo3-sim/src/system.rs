@@ -184,6 +184,9 @@ pub struct Planet {
     /// The empires that made the planet a migration target (planet
     /// `+0x160`), one bit per empire slot. See [`crate::migration`].
     pub migration_targets: u32,
+    /// Its classifications and when its owner took it (colony `+0x10`,
+    /// `+0x14`, `+0x78`, `+0x7a`, `+0x7b`). See [`crate::classes`].
+    pub standing: crate::classes::Standing,
 }
 
 impl Planet {
@@ -523,6 +526,7 @@ impl StarSystem {
             let moons = moons(sheet, rng, &body, t_eq, age_row);
             system.planets.push(Planet {
                 migration_targets: 0,
+                standing: Default::default(),
                 orbit,
                 variant,
                 body,
@@ -669,6 +673,11 @@ impl StableHash for Planet {
         if self.migration_targets != 0 {
             h.u8(0x71);
             h.u32(self.migration_targets);
+        }
+        // Likewise the classes and the owner's turn.
+        if self.standing != crate::classes::Standing::default() {
+            h.u8(0x72);
+            h.value(&self.standing);
         }
     }
 }
@@ -828,6 +837,7 @@ impl Planet {
         });
         Planet {
             migration_targets: 0,
+            standing: Default::default(),
             orbit,
             variant,
             body,

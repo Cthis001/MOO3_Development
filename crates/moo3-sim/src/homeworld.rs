@@ -71,6 +71,8 @@ pub struct RaceRules {
     pub placement: moo3_data::rules::PlacementWeights,
     /// The planet governor's values (`AIPlanet`).
     pub planet_ai: moo3_data::rules::PlanetAiValues,
+    /// Development plans for planet classes (`DevelopmentPlans`).
+    pub development_plans: moo3_data::rules::DevelopmentPlans,
     /// What the AI weighs when it orders ships and troops.
     pub military_build: moo3_data::rules::fleet::MilitaryBuild,
     /// Leader names, learned from `wsLeaderNames.txt`; empty without it.
@@ -140,6 +142,7 @@ impl RaceRules {
             labour: rules.labour,
             placement: rules.placement,
             planet_ai: rules.planet_ai.clone(),
+            development_plans: rules.development_plans.clone(),
             military_build: rules.military_build.clone(),
             names: crate::names::NameRules::default(),
             interest: rules.interest,
@@ -2229,6 +2232,7 @@ mod tests {
         let [a, b] = areas;
         Planet {
             migration_targets: 0,
+            standing: Default::default(),
             orbit: 3,
             variant: 0,
             body: Body {

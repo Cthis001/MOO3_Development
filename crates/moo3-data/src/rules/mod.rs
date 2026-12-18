@@ -28,6 +28,7 @@ pub mod labour;
 pub mod leader;
 pub mod migration;
 pub mod modifier_scale;
+pub mod plans;
 pub mod population;
 pub mod race;
 pub mod radio;
@@ -66,6 +67,7 @@ pub use labour::LabourRules;
 pub use leader::{EntourageLeader, LeaderRules};
 pub use migration::MigrationTables;
 pub use modifier_scale::ModifierScale;
+pub use plans::{DevelopmentPlan, DevelopmentPlans};
 pub use population::PopulationTables;
 pub use race::Race;
 pub use research::ResearchTables;
@@ -206,6 +208,7 @@ impl RuleSet {
             power,
             placement,
             planet_ai,
+            development_plans: plans::load(self),
         })
     }
 }
@@ -290,6 +293,9 @@ pub struct GameRules {
     pub placement: PlacementWeights,
     /// The planet governor's values (`AIPlanet.txt`).
     pub planet_ai: PlanetAiValues,
+    /// Development plans for planet classifications
+    /// (`DevelopmentPlans.txt`).
+    pub development_plans: DevelopmentPlans,
 }
 
 /// `-1` is the tables' "not set" marker.

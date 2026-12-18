@@ -251,6 +251,9 @@ pub struct Empire {
     /// ([`crate::spending::rate_adjustments`]) and added to the rates each
     /// turn for a person's empire (slot 291, `0x67b340`).
     pub rate_adjust: [moo3_core::Fixed; 2],
+    /// Development plans by planet classification (empire `+0x214`,
+    /// order 45). See [`crate::classes`].
+    pub plans: crate::classes::Plans,
     /// Money in hand, in AU.
     pub treasury: i64,
     /// What trade agreements paid this turn (`+0x334`), into the treasury
@@ -447,6 +450,7 @@ impl Empire {
             other_series: false,
             bankrupt: false,
             rate_adjust: [moo3_core::Fixed::ZERO; 2],
+            plans: crate::classes::Plans::default(),
             treasury: 0,
             trade_income: 0,
             labour_income: 0,
@@ -575,6 +579,11 @@ impl StableHash for Empire {
             h.u8(1);
             h.value(&self.rate_adjust[0]);
             h.value(&self.rate_adjust[1]);
+        }
+        // Only an empire with plans hashes them.
+        if !self.plans.0.is_empty() {
+            h.u8(2);
+            h.value(&self.plans);
         }
         h.i64(self.slave_oppression);
         h.i64(self.treasury);

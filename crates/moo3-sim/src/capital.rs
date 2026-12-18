@@ -66,8 +66,14 @@ pub fn choose(candidates: &[Candidate]) -> Option<(StarId, u8)> {
 }
 
 /// `0x6a6320`: whether a star is on a border for `empire`: more than one
-/// empire holds planets there, or at a star one lane away, or one other
-/// empire alone does there.
+/// empire holds planets there, or at a star one link away (a lane, an
+/// off-road link or a wormhole), or one other empire alone does there.
+///
+/// The original counts each star's list of empires with a system there
+/// (`tStar +0x130`, one `tSystemImp` each). The port counts the empires
+/// owning planets, which matches the autosaves' classes for every planet
+/// the original did not count on a border; about one in five it did are
+/// missed, most with another empire's task force at the star.
 pub fn border(state: &GameState, star: StarId, empire: EmpireId) -> bool {
     let owners = |s: StarId| -> Vec<EmpireId> {
         let mut v: Vec<EmpireId> = state
@@ -85,11 +91,14 @@ pub fn border(state: &GameState, star: StarId, empire: EmpireId) -> bool {
     if owners(star).len() > 1 {
         return true;
     }
-    for l in &state.galaxy.lanes {
-        let other = if l.from == star {
-            l.to
-        } else if l.to == star {
-            l.from
+    // The star's links (`+0x48`): lanes, off-road links and wormholes.
+    let g = &state.galaxy;
+    let links = g.lanes.iter().chain(&g.offroad).map(|l| (l.from, l.to));
+    for (a, b) in links.chain(g.wormholes.iter().map(|w| (w.a, w.b))) {
+        let other = if a == star {
+            b
+        } else if b == star {
+            a
         } else {
             continue;
         };

@@ -492,6 +492,24 @@ pub enum Command {
         orbit: u8,
         call_off: bool,
     },
+    /// Give the issuer's planet a classification (orders 23 and 24: the
+    /// colony's first class, `+0x10`, when `which` is 0, else its second,
+    /// `+0x14`). The turn keeps a class from 31 up (a player's own) and
+    /// replaces any other. See [`crate::classes`].
+    SetPlanetClass {
+        star: StarId,
+        orbit: u8,
+        which: u8,
+        class: u8,
+    },
+    /// Put a development plan (`DevelopmentPlans`' `Type_ID`) in one of
+    /// a classification's three slots, or empty the slot with none (order
+    /// 45, `0x671130` and `0x671110`).
+    SetDevelopmentPlan {
+        class: u8,
+        slot: u8,
+        plan: Option<crate::modifiers::Tag>,
+    },
     /// The research ministry's goal for the turn (order 19): the stat
     /// nothing of the empire's raises yet, if a request for one won its
     /// lottery, and the winning ticket's weight. Sent every turn.
@@ -586,6 +604,8 @@ impl Command {
             Self::BattleOrder { .. } => 79,
             Self::BattleMission { .. } => 80,
             Self::AimSmackdown { .. } => 81,
+            Self::SetPlanetClass { .. } => 82,
+            Self::SetDevelopmentPlan { .. } => 83,
         }
     }
 }
@@ -806,6 +826,19 @@ impl CommandBuffer {
                     w.extend(target.0.to_le_bytes());
                     w.push(*orbit);
                     w.push(u8::from(*call_off));
+                }
+                Command::SetPlanetClass {
+                    star,
+                    orbit,
+                    which,
+                    class,
+                } => {
+                    w.extend(star.0.to_le_bytes());
+                    w.extend([*orbit, *which, *class]);
+                }
+                Command::SetDevelopmentPlan { class, slot, plan } => {
+                    w.extend([*class, *slot]);
+                    w.extend(plan.map_or([0u8; 8], |t| t.0));
                 }
                 Command::SetResearchGoal { tag, weight } => {
                     // No tag is eight zero bytes, as in the original.
@@ -1259,6 +1292,21 @@ impl CommandBuffer {
                     target: EmpireId(r.u32()?),
                     orbit: r.u8()?,
                     call_off: r.u8()? != 0,
+                },
+                82 => Command::SetPlanetClass {
+                    star: StarId(r.u32()?),
+                    orbit: r.u8()?,
+                    which: r.u8()?,
+                    class: r.u8()?,
+                },
+                83 => Command::SetDevelopmentPlan {
+                    class: r.u8()?,
+                    slot: r.u8()?,
+                    plan: {
+                        let mut t = [0u8; 8];
+                        t.copy_from_slice(r.take(8)?);
+                        (t != [0u8; 8]).then_some(crate::modifiers::Tag(t))
+                    },
                 },
                 69 => Command::SetAutoColonize { on: r.u8()? != 0 },
                 70 => Command::SetMigrationTarget {
@@ -2028,6 +2076,22 @@ mod tests {
             target: EmpireId(7),
             orbit: 3,
             call_off: true,
+        })
+        .push(Command::SetPlanetClass {
+            star: StarId(79),
+            orbit: 2,
+            which: 1,
+            class: 33,
+        })
+        .push(Command::SetDevelopmentPlan {
+            class: 5,
+            slot: 2,
+            plan: Some(crate::modifiers::Tag::new("PlanMine")),
+        })
+        .push(Command::SetDevelopmentPlan {
+            class: 1,
+            slot: 0,
+            plan: None,
         })
         .push(Command::SetResearchGoal {
             tag: Some(crate::modifiers::Tag::new("NearDamg")),

@@ -475,6 +475,7 @@ mod tests {
     fn planet(regions: Vec<Region>) -> Planet {
         Planet {
             migration_targets: 0,
+            standing: Default::default(),
             orbit: 1,
             variant: 0,
             body: Body {
