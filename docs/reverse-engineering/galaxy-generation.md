@@ -256,6 +256,49 @@ included.
    left without a candidate stays in that system. Not ported yet: it
    needs the habitability scoring from plan item 3.5.
 
+## The home system swap (traced 2026-12-18, not ported)
+
+Step 6 and Orion's step 1 above, from `0x405260`:
+
+* `0x406180(slot, player, &planet, &star)` scores every system with
+  `0x405ff0`. It keeps the highest total (strictly above the best so
+  far, starting from 0) whose best planet's size (planet slot `0x55c`)
+  is from `MinHomeworldSize` to 3 above (`0x9577e8`). It returns that
+  planet and that system's star index, or fails when none scores
+  above 0.
+* `0x405ff0(system, slot, player, &found, &orbit)`:
+  * A system whose slot `0x6c` answers true scores 0. Which class the
+    galaxy generator's systems (`0x9572a0`) are is not settled yet.
+  * Each planet adds its worth for the slot's species to the total. The
+    worth is planet slot `0x264` (`0x6a81e0`) in mode 2, an int; the
+    port has it as `settling::base_value` over `colony_regions`.
+  * The best planet is the highest worth above a threshold, among
+    planets whose byte `+0x6c` is clear (`0x406160`). The threshold
+    starts at `IdealValues` column 4 (`SystemEvalModifiers.txt`, 5 for
+    every species) by the player's slot `0x174` index, 0 when that is
+    above 7.
+  * The total counts only when a planet with `+0x6c` clear is at least
+    `MinHomeworldSize`.
+  * `+0x6c` is copied from a planet record's `+0x6d` at `0x4085a4` and
+    cleared for homeworlds at `0x410731`. What sets it there is not
+    traced.
+* The homeworld replaces that planet (`0x4106b0` with the star and the
+  planet's orbit). Then `0x40ff40(found, candidate)` swaps the two
+  systems:
+  * they exchange star numbers (system `+4`, and each planet's `+0x148`)
+    and their places in the system array;
+  * the stars keep their own map data, since `+0x48` to `+0x50` are
+    swapped back, along with the positions (`0x6d45a0`, `0x6d76a0`).
+* Orion goes first, swapped to star 0. Each empire in slot order then
+  goes to the candidate step 5 gave it (`abStack_2f0`). With no
+  candidate left it stays where its system was found.
+* The order matters: a system already swapped in is scored again for the
+  next empire.
+
+The port builds each homeworld in the system already at its starting
+star (`homeworld::homeworld_orbit`). Porting the swap changes every new
+galaxy, so the golden hashes and soak figures change with it.
+
 ## Still open
 
 * What a lane's level, a wormhole's flag and length, and a nebula's

@@ -128,6 +128,34 @@ force's leader is made when it is given a mission (message `0x2f`,
 23 and 24 do nothing), so they change nothing in the economy; what reads
 their ability (combat, the AI) is for those items.
 
+## The empire's other jobs (traced 2026-12-18, not ported)
+
+The empire makes these jobs when it is set up (`0x6714a0`):
+
+* the ruler (`0x2c`) and the second leader (`0x2b`), which the port has;
+* `0x27`;
+* the six at `0x9262e0` (`0x26 0x21 0x14 0x12 0x05 0x03`);
+* `0x25`, `0x1b` and `0x1c`.
+
+Every job is filled the same way. Its ministry sends order 83 (AI slot
+2), and the job answers message `0x53` with a plain leader (`0x6907f0`).
+The only `push 0x53` sites in the exe are `0x41b44e` and `0x41b8d7`.
+
+The port makes plain leaders only for job `0x2b`, the planets and the
+task forces. These readers of the other jobs' leaders have none yet:
+
+* The spy office's edge (`0x689600`): `SpOff` and `SpDef` less the
+  leaders' spy skills (`0x6d2390`, `0x6d23c0`), read through empire
+  slot 174's jobs by type and nature.
+* The cover-up (`0x68a790`): the target's internal security leader's
+  ability and the owner's government offices leader's ability, each over
+  its divisor.
+
+To port this, map each job kind to its ministry and ability table
+(`0x929798`, `0x68fb70`), make the plain leaders, and feed the two
+readers. Plain leaders give no modifiers, so the economy does not
+change.
+
 ## Names
 
 A ruler's names come from `wsLeaderNames.txt` in `MiscText.mob`
