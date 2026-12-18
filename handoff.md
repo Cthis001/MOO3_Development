@@ -1,3 +1,13 @@
+# Handoff: the home system swap, plan row 5.10 (2026-12-18)
+
+Plan followed: project file `handoffs/home-system-swap/plan.md`. Trace the two open details on cthis's PC (Ghidra, read only), port, test, docs, one PR (398), merge on green CI.
+
+* **Traced:** star slot `0x6c` is "some empire has a system here" (`tSystemImp` count), so Orion's star and earlier homes score 0; planet `+0x6c` is "is a moon" (parent orbit) and never matters, since moons are not in the star's planet list. `0x6a81e0` mode 2: perfect view, 0 when owned or no free region, else `0x6a80f0`, ceil-like rounding (`0x6f3bb0`). `IdealValues` column 4 by row position. The swap moves the star object (name, class, planets); position and lanes stay. Orion's star is renamed "Orion". All in `galaxy-generation.md`, "The home system swap".
+* **Ported:** `homeworld::place_homeworlds` (with `best_system`, `score_system`, `site_worth`, `swap_systems`); empires' `home` is what it returns. `HomeworldSelection::ideal_planet` in `moo3-data`.
+* **Golden hashes unchanged:** the golden tests and the soak build no homeworlds. Every new galaxy with the install's rules changes.
+* **Not traced:** where a star's nebula lives (the port keeps nebulae with the place), and what the original does when no system scores above 0 (the port falls back to the starting star's own system).
+* **5.10 stays In progress** only for plain leaders in the empire's other jobs (`leaders.md`) and the Master's notes client work.
+
 # Handoff: plan row 5.10, the original's systems the port lacked (2026-12-18)
 
 Plan followed: the coordinator's list of 5.10 pieces, in order, one PR each from fresh `origin/main` (`claude/plan-5-10-<piece>`). Each piece was traced in `moo3.exe` first, then ported with a test, its RE notes and the 5.10 row. Each was checked with `driver.sh check`, and the pieces that change the simulation also with the compare (`MOO3_COMPARE_DIR=$HOME/MOO3_RE/savegames_backup`) and the soak. Each was merged on green CI.
