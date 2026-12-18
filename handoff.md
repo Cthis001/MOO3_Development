@@ -1,3 +1,12 @@
+# Handoff: plan row 5.11, battles and landings against the autosaves (2026-12-18)
+
+Plan followed: the coordinator's plan for 5.11 (battle probe, trace, fix; landing check; finish). One PR per piece from fresh `origin/main` (`claude/plan-5-11-<piece>`), each merged on green CI. Decompiles are in `~/MOO3_RE/battle/b511_*.c`.
+
+* **Battles, PR 401.** New probe `tests/battle_compare.rs` (ignored; `MOO3_COMPARE_DIR` may list folders split by `;`, `MOO3_BATTLE_TURNS` picks turns). Traced: a side looks at who is left every 5 s with jitter (`0x544d10`, not 1.5 s as the doc said), and planets are made gone (`0x46b480`) so they never keep a battle on; a missile whose target is gone flies on to the nearest enemy (`0x550ad0`, `0x551a00`). Ported both in `battle::resolve_on` / `explode`. Over 190 battle stars of the longrun and backup saves: bases 165 -> 174, ships there before 143 -> 141 (two small battles whose dice fall otherwise), all ships 94 -> 90. Golden hashes and the one-turn compare unchanged; soak with the install clean.
+* **Landings, this PR.** New probe `tests/landing_compare.rs`. Fresh decompile of `0x49c6c0` matches pass 190. Two landings beside another empire's ships in the saves; the blocking rule agrees with both. The two misses come from elsewhere: the port's computer keeps a task force at the star where the original's moves it (turn 46), and the original's new colony is gone by the next save where the port's lives (turn 56, not traced). Nothing changed in `colonize`.
+* **5.11 is Done.** Left as gaps: the shooting cadence (the port fires when ready; the original on 1.5 s ticks) and the bombardment power after a strike (26,897 against about 44,000). Both are listed in `combat-and-columns.md`, "Open items".
+* **Install test:** `moo3-data`'s `every_section_reads_exactly` fails with the install. It trips on a new turn-1 autosave (`SaveGameFiles/AutoSaveHistory/AutoSave_00001.gam`, Dec 17), at the relations count check. This is not from 5.11.
+
 # Handoff: the Master's notes box, plan row 5.10 (2026-12-18)
 
 Plan followed: the coordinator's plan for the last open piece of 5.10. Trace the box in `moo3.exe` (read only, decompiles in `~/MOO3_RE/out/mn_box.c`), draw it in the client, keep the flags in saves, test, compare with the original's screenshot, one PR.
