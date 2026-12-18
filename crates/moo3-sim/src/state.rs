@@ -1224,6 +1224,9 @@ impl GameState {
                         &cx(crate::leaders::JobKind::Admin),
                     ));
                 }
+                // Then its ministries order plain leaders for their own
+                // empty jobs the same way.
+                e.jobs.fill(&rules.leaders, cx);
             }
             // Each empire's turn starts with its intelligence office (slot
             // 44 calls office slot 11): edges, risks and spies' luck.
@@ -5319,6 +5322,9 @@ fn spy_empires(rules: &RaceRules, empires: &[Empire]) -> Vec<crate::spies::Empir
             mods: empire_mods(rules, e),
             ruler: e.ruler.as_ref().map_or(0, |r| i64::from(r.ability)),
             press: e.press,
+            internal_security: e.jobs.internal_security().copied(),
+            spy_office: e.jobs.spy_office().copied(),
+            government_offices: e.jobs.government_offices().copied(),
         })
         .collect()
 }

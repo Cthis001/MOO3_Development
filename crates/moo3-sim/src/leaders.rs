@@ -371,6 +371,119 @@ pub fn plain_leader(rules: &LeaderRules, cx: &Context) -> PlainLeader {
     PlainLeader { ability, luck: 50 }
 }
 
+/// Each job kind's class (`0x929798`, by kind `0x00` to `0x2e`), which
+/// the job's id keeps in bits 23 to 25 (`0x68fbe0`).
+const CLASS: [u8; 47] = [
+    3, 5, 4, 2, 3, 2, 2, 6, 5, 5, 5, 4, 4, 3, 3, 3, 3, 3, 2, 2, 2, 6, 6, 6, 5, 5, 4, 4, 4, 4, 4, 3,
+    3, 2, 6, 6, 5, 4, 2, 6, 1, 1, 1, 0, 0, 0, 0,
+];
+
+/// The ability table a job of `kind` reads (`0x68fb70` on its class):
+/// classes 0 to 3 Admin, 4 Diplomatic, 5 Military, 6 HallsofPower.
+/// `None` past the table (class 7 would give a fifth table the rules do
+/// not have; no kind has it).
+pub fn job_kind(kind: u8) -> Option<JobKind> {
+    match CLASS.get(usize::from(kind))? {
+        0..=3 => Some(JobKind::Admin),
+        4 => Some(JobKind::Diplomatic),
+        5 => Some(JobKind::Military),
+        6 => Some(JobKind::HallsOfPower),
+        _ => None,
+    }
+}
+
+/// The kinds of the empire's six home jobs (`0x9262e0`, empire `+0x254`,
+/// slot 173): government offices, research, statistics, budget,
+/// commerce, societal relations.
+pub const MINISTRY_JOBS: [u8; 6] = [0x26, 0x21, 0x14, 0x12, 0x05, 0x03];
+/// The kinds of the intelligence office's seven jobs (`0x9287e8`, office
+/// `+0x68`, empire slot 174): internal security, the spy office, the
+/// censor, security's second, two more of the spy office's, personnel.
+pub const OFFICE_JOBS: [u8; 7] = [0x20, 0x1f, 0x11, 0x10, 0x0f, 0x0d, 0x04];
+/// The kinds of the military's three jobs (empire `+0x260`, slot 176).
+pub const MILITARY_JOBS: [u8; 3] = [0x25, 0x1b, 0x1c];
+/// The territorial administration's job (empire `+0x24c`, slot 172).
+pub const TERRITORIAL_JOB: u8 = 0x27;
+
+/// The empire's other jobs (`0x6714a0`), each with the plain leader its
+/// ministry orders when it finds nobody there (order 83, AI slot 2):
+/// tAIMilitary slot 1 the military's, tAITerritorialAdministration slot
+/// 1 the territorial one, administration slot 1 (`0x65e4f0`) the first
+/// home job and its ministries the rest (research 1, statistics 2,
+/// budget 3, commerce 4, societal relations 5; security office jobs 0
+/// and 3, its censor 2 and personnel 6; intelligence `0x6230a0` 1, 4
+/// and 5).
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Jobs {
+    pub ministries: [Option<PlainLeader>; 6],
+    pub office: [Option<PlainLeader>; 7],
+    pub military: [Option<PlainLeader>; 3],
+    pub territorial: Option<PlainLeader>,
+}
+
+impl Jobs {
+    /// Every job with its kind.
+    fn places(&mut self) -> impl Iterator<Item = (u8, &mut Option<PlainLeader>)> {
+        MINISTRY_JOBS
+            .iter()
+            .zip(&mut self.ministries)
+            .chain(OFFICE_JOBS.iter().zip(&mut self.office))
+            .chain(MILITARY_JOBS.iter().zip(&mut self.military))
+            .chain(std::iter::once((&TERRITORIAL_JOB, &mut self.territorial)))
+            .map(|(&k, l)| (k, l))
+    }
+
+    pub fn is_empty(&self) -> bool {
+        *self == Self::default()
+    }
+
+    /// Puts a plain leader in every empty job, each read by its own
+    /// kind's table. Nothing is rolled.
+    pub fn fill(&mut self, rules: &LeaderRules, cx: impl Fn(JobKind) -> Context) {
+        for (kind, place) in self.places() {
+            if place.is_none() {
+                let job = job_kind(kind).unwrap_or(JobKind::Admin);
+                *place = Some(plain_leader(rules, &cx(job)));
+            }
+        }
+    }
+
+    /// The internal security leader (office job 0, `0x20`).
+    pub fn internal_security(&self) -> Option<&PlainLeader> {
+        self.office[0].as_ref()
+    }
+
+    /// The spy office's leader (office job 1, `0x1f`).
+    pub fn spy_office(&self) -> Option<&PlainLeader> {
+        self.office[1].as_ref()
+    }
+
+    /// The government offices leader (home job 0, `0x26`).
+    pub fn government_offices(&self) -> Option<&PlainLeader> {
+        self.ministries[0].as_ref()
+    }
+}
+
+impl StableHash for Jobs {
+    fn stable_hash(&self, h: &mut StateHasher) {
+        let places = self
+            .ministries
+            .iter()
+            .chain(&self.office)
+            .chain(&self.military)
+            .chain(std::iter::once(&self.territorial));
+        for place in places {
+            match place {
+                Some(l) => {
+                    h.bool(true);
+                    h.value(l);
+                }
+                None => h.bool(false),
+            }
+        }
+    }
+}
+
 /// Seeds for a ruler order: three rolls of 1 to 255 on the AI's stream
 /// (`0x61e120`, order 82).
 pub fn ruler_seeds(rng: &mut GameRng) -> [u8; 3] {
@@ -463,6 +576,58 @@ mod tests {
                 luck: 50
             }
         );
+    }
+
+    #[test]
+    fn jobs_read_their_kinds_tables() {
+        assert_eq!(job_kind(0x2b), Some(JobKind::Admin));
+        for k in MINISTRY_JOBS.iter().chain(&OFFICE_JOBS) {
+            assert_eq!(job_kind(*k), Some(JobKind::Admin), "{k:#x}");
+        }
+        for k in MILITARY_JOBS {
+            assert_eq!(job_kind(k), Some(JobKind::Diplomatic), "{k:#x}");
+        }
+        assert_eq!(job_kind(TERRITORIAL_JOB), Some(JobKind::HallsOfPower));
+        assert_eq!(job_kind(1), Some(JobKind::Military));
+        assert_eq!(job_kind(47), None);
+    }
+
+    #[test]
+    fn every_empty_job_gets_its_plain_leader() {
+        let mut r = rules();
+        // Admin (columns 1..) favours level 2, HallsofPower (12..) level
+        // 4, Diplomatic (23..) level 6.
+        r.ability = (0..11)
+            .map(|i| match i {
+                2 => row(&[(1, 9)]),
+                4 => row(&[(12, 9)]),
+                6 => row(&[(23, 9)]),
+                _ => row(&[]),
+            })
+            .collect();
+        let cx = |job| Context {
+            job,
+            species: 0,
+            government: 0,
+            oppression: 0,
+        };
+        let mut jobs = Jobs::default();
+        assert!(jobs.is_empty());
+        let kept = PlainLeader {
+            ability: 9,
+            luck: 7,
+        };
+        jobs.office[3] = Some(kept);
+        jobs.fill(&r, cx);
+        let ability = |l: &Option<PlainLeader>| l.map(|l| l.ability);
+        assert!(jobs.ministries.iter().all(|l| ability(l) == Some(2)));
+        assert_eq!(jobs.office[3], Some(kept));
+        assert_eq!(ability(&jobs.office[0]), Some(2));
+        assert!(jobs.military.iter().all(|l| ability(l) == Some(6)));
+        assert_eq!(ability(&jobs.territorial), Some(4));
+        assert_eq!(jobs.internal_security().map(|l| l.luck), Some(50));
+        assert_eq!(jobs.spy_office(), jobs.office[1].as_ref());
+        assert_eq!(jobs.government_offices(), jobs.ministries[0].as_ref());
     }
 
     #[test]

@@ -24,6 +24,7 @@ use moo3_core::{EmpireId, Fixed, GameRng, StarId};
 use moo3_data::rules::spies::{misc, row, MissionRow, SpyRules, CIRCLES, SKILLS};
 
 use crate::events::Effect;
+use crate::leaders::PlainLeader;
 use crate::modifiers::{Modifiers, Tag};
 use crate::reports::{Report, Value};
 
@@ -295,6 +296,53 @@ pub struct Empire {
     /// Its press freedom (empire `+0x20c`, order 22 with setting 2): Free
     /// (0) to Banned (5).
     pub press: u8,
+    /// The leaders in its intelligence office's jobs 0 (internal
+    /// security) and 1 (the spy office), and in its government offices
+    /// job (home job 0). See [`crate::leaders::Jobs`].
+    pub internal_security: Option<PlainLeader>,
+    pub spy_office: Option<PlainLeader>,
+    pub government_offices: Option<PlainLeader>,
+}
+
+/// The cover-up's die (`0x68a790`, see `Dice::exposed`): the target's
+/// internal security leader's ability, whole; the owner's government
+/// offices leader's over the `Internal Security Ability Multiplier` row
+/// (the original reads row 0, not the `Gov Offices Ability Divider`) and
+/// its ruler's over the `Big Leader Ability Divider`; the target office's
+/// `setting`; the owner's press freedom; all times the `Total
+/// Multiplier`. The `Double Agent Adder` is never read.
+fn cover_up_total(rules: &SpyRules, owner: Option<&Empire>, target: &Empire, setting: i64) -> i64 {
+    let c = &rules.scandals;
+    let over = |ability: i64, div: Fixed| {
+        if div > Fixed::ZERO {
+            Fixed::from_int(ability)
+                .checked_div(div)
+                .unwrap_or(Fixed::ZERO)
+                .trunc()
+        } else {
+            0
+        }
+    };
+    let mut x = target.internal_security.map_or(0, |l| i64::from(l.ability));
+    if let Some(l) = owner.and_then(|o| o.government_offices) {
+        x += over(i64::from(l.ability), c.cover_up[0]);
+    }
+    if let Some(o) = owner.filter(|o| o.ruler > 0) {
+        x += over(o.ruler, c.cover_up[2]);
+    }
+    x += setting;
+    let press = owner.map_or(0, |o| usize::from(o.press));
+    x += c.press.get(press).copied().unwrap_or(0);
+    (Fixed::from_int(x) * c.cover_up[4]).trunc()
+}
+
+/// What a leader in a spy job adds to the edge (`0x6d2390` by its type,
+/// leader slot 13, plus `0x6d23c0` by its nature, slot 14), in the
+/// offensive (0) or defensive (1) row. A plain leader (`tLeaderFB`)
+/// answers 0 for both slots, so it reads the first type and nature
+/// columns.
+fn leader_edge(rules: &SpyRules, row: usize, leader: Option<&PlainLeader>) -> i64 {
+    leader.map_or(0, |_| rules.leader_mod(row, 0, 0))
 }
 
 fn add(mods: &Modifiers, tag: &str) -> i64 {
@@ -1048,29 +1096,17 @@ impl Dice<'_> {
     /// Slot 57 (`0x68a790`): the cover-up. `None` when the mission stays
     /// hidden (or has no target), else the roll, at most `cover_up`. The
     /// roll is one to the sum of the target's internal security leader's
-    /// ability (none in the port), the owner's government offices
-    /// leader's (none in the port) and ruler's abilities over their
-    /// divisors, the target office's setting 1 (1: the orders that change
+    /// ability (whole: the `Internal Security Ability Multiplier` row is
+    /// never read), the owner's government offices leader's ability over
+    /// that multiplier row (not the `Gov Offices Ability Divider`: see
+    /// `docs/original-bugs.md`), the owner's ruler's over the `Big Leader`
+    /// divider, the target office's setting 1 (1: the orders that change
     /// it are not ported) and the owner's press freedom, times the total
     /// multiplier.
     fn exposed(&mut self, s: &Spy, cover_up: i64) -> Option<i64> {
-        self.empire(s.target?)?;
-        let c = &self.rules.scandals;
+        let target = self.empire(s.target?)?;
         let owner = self.empires.iter().find(|e| e.id == s.owner);
-        let mut x: i64 = 0;
-        if let Some(o) = owner.filter(|o| o.ruler > 0) {
-            let div = c.cover_up[2];
-            if div > Fixed::ZERO {
-                x += Fixed::from_int(o.ruler)
-                    .checked_div(div)
-                    .unwrap_or(Fixed::ZERO)
-                    .trunc();
-            }
-        }
-        x += self.setting(s.target);
-        let press = owner.map_or(0, |o| usize::from(o.press));
-        x += c.press.get(press).copied().unwrap_or(0);
-        let total = (Fixed::from_int(x) * c.cover_up[4]).trunc();
+        let total = cover_up_total(self.rules, owner, target, self.setting(s.target));
         let roll = self.rng.range_i64(1, total + 1);
         (cover_up >= roll).then_some(roll)
     }
@@ -1638,15 +1674,19 @@ pub fn start_turn(
     let Some(me) = world.empire(owner) else {
         return;
     };
-    // `0x689600`: SpOff less each empire's SpDef (the leaders' spy
-    // skills, `0x6d2390` and `0x6d23c0`, are not ported).
-    let off = add(&me.mods, "SpOff");
+    // `0x689600`: SpOff and the spy office's leader (empire slot 174
+    // with 1) less each empire's SpDef and its internal security leader
+    // (slot 174 with 0).
+    let off = add(&me.mods, "SpOff") + leader_edge(world.rules, 0, me.spy_office.as_ref());
     for (i, adv) in office.advantage.iter_mut().enumerate() {
         *adv = if i == owner.0 as usize {
             0
         } else {
             match world.empire(EmpireId(i as u32)) {
-                Some(e) => off - add(&e.mods, "SpDef"),
+                Some(e) => {
+                    off - add(&e.mods, "SpDef")
+                        - leader_edge(world.rules, 1, e.internal_security.as_ref())
+                }
                 None => off,
             }
         };
@@ -1990,6 +2030,9 @@ mod tests {
                 mods: Modifiers::default(),
                 ruler: 0,
                 press: 0,
+                internal_security: None,
+                spy_office: None,
+                government_offices: None,
             })
             .collect()
     }
@@ -2575,6 +2618,70 @@ mod tests {
             let v: i64 = with_dagger(&m, 4, &mut rng).parse().unwrap();
             assert!([3, 6, 9, 12].contains(&v));
         }
+    }
+
+    fn leader(ability: u8) -> Option<PlainLeader> {
+        Some(PlainLeader { ability, luck: 50 })
+    }
+
+    #[test]
+    fn spy_job_leaders_join_the_edge() {
+        let mut r = rules();
+        let mut offence = vec![0; 25];
+        offence[0] = 3;
+        offence[9] = 1;
+        offence[1] = 50;
+        let mut defence = vec![0; 25];
+        defence[0] = 2;
+        defence[9] = 4;
+        r.leader_mods = [offence, defence];
+        let mut e = empires();
+        e[0].mods.push(
+            Tag::new("SpOff"),
+            crate::modifiers::Combine::Add,
+            Fixed::from_int(25),
+        );
+        // The owner's internal security and the other's spy office do
+        // not count; a plain leader reads type 0 and nature 0.
+        e[0].internal_security = leader(9);
+        e[0].spy_office = leader(1);
+        e[1].internal_security = leader(1);
+        e[1].spy_office = leader(9);
+        let world = World {
+            rules: &r,
+            empires: &e,
+            planets: &[],
+        };
+        let mut o = Office::default();
+        start_turn(&world, &mut o, EmpireId(0), &|_| None, &mut GameRng::new(5));
+        assert_eq!(
+            (o.advantage[0], o.advantage[1], o.advantage[2]),
+            (0, 29 - 6, 29)
+        );
+        assert_eq!(r.leader_mod(0, 9, 8), 0);
+    }
+
+    #[test]
+    fn the_cover_up_reads_the_job_leaders() {
+        let mut r = rules();
+        let c = &mut r.scandals;
+        c.cover_up = [1, 2, 3, 10, 2].map(Fixed::from_int);
+        c.press[1] = 4;
+        let mut e = empires();
+        // Setting 1 and press: (1 + 0) x 2.
+        assert_eq!(cover_up_total(&r, Some(&e[0]), &e[1], 1), 2);
+        // Internal security 5 whole, government offices 7 over row 0
+        // (1, not row 1's 2), ruler 7 over 3: (5 + 7 + 2 + 1 + 4) x 2.
+        e[1].internal_security = leader(5);
+        e[0].government_offices = leader(7);
+        e[0].ruler = 7;
+        e[0].press = 1;
+        assert_eq!(cover_up_total(&r, Some(&e[0]), &e[1], 1), 38);
+        // The owner's own internal security and the target's offices do
+        // not count.
+        e[0].internal_security = leader(9);
+        e[1].government_offices = leader(9);
+        assert_eq!(cover_up_total(&r, Some(&e[0]), &e[1], 1), 38);
     }
 
     #[test]

@@ -1,3 +1,13 @@
+# Handoff: plan row 5.10, plain leaders in the empire's other jobs (2026-12-18)
+
+Plan followed: trace the jobs, their ability tables and the two spy readers in `moo3.exe` (decompiles in `~/MOO3_RE/out/lj_*.c`), port them into `moo3-sim`, check against the install's saves, test, write up, one PR.
+
+* **Trace.** Job kind to class `0x929798`, class to table `0x68fb70`: the six home jobs (`0x26 0x21 0x14 0x12 0x05 0x03`, slot 173) and the office's seven (`0x20 0x1f 0x11 0x10 0x0f 0x0d 0x04`, `0x9287e8`, slot 174) read Admin; the military's three (`0x25 0x1b 0x1c`, slot 176) Diplomatic; `0x27` (slot 172) HallsofPower. Slot 174 is the intelligence office's job list (`+0x26c`, then office `+0x68`): with 1 the spy office's leader, with 0 internal security. `0x6d2390`/`0x6d23c0` read `CompCivSpyMod` (spy rules `+0x108`, row 0 Offensive, row 1 Defensive) by type and nature; a plain leader (`tLeaderFB`) answers 0 for slots 13 and 14, so it reads columns 0 and 9, which are 0 in the shipped table. Each ministry's slot 1 sends order 83 for its own empty jobs every turn (table in `leaders.md`).
+* **Ported.** `leaders::Jobs` on each empire (hashed only once filled), filled where job `0x2b` is; imported from saves (all 1615 saved plain leaders match the port's, checked in `tests/original.rs`). The spy edge and the cover-up (`spies::cover_up_total`) read them. The cover-up uses its formula's rows wrongly; kept as bug 88. `SpyRules::leader_mods` loads `CompCivSpyMod`.
+* **Measured.** Golden hashes unchanged (fixtures have no leader rules). Compare (`MOO3_COMPARE_DIR=$HOME/MOO3_RE/savegames_backup`): treasury 35 of 72, as before (the saves already hold these leaders). Saves tests and soak with the install pass.
+* **5.10 is Done**, but for the home system swap (its own thread, changes the golden hashes) and the client's Master's notes box.
+* **New lead:** the table gives the ruler's job (`0x2c`) class 0, Admin, and the ruler roll reads the job's kind; the port rolls rulers with Diplomatic (`leaders.md`, "Open: the ruler's table"). Not changed: check against saved rulers first.
+
 # Handoff: plan row 5.10, the original's systems the port lacked (2026-12-18)
 
 Plan followed: the coordinator's list of 5.10 pieces, in order, one PR each from fresh `origin/main` (`claude/plan-5-10-<piece>`). Each piece was traced in `moo3.exe` first, then ported with a test, its RE notes and the 5.10 row. Each was checked with `driver.sh check`, and the pieces that change the simulation also with the compare (`MOO3_COMPARE_DIR=$HOME/MOO3_RE/savegames_backup`) and the soak. Each was merged on green CI.

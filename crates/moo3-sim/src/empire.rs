@@ -302,6 +302,10 @@ pub struct Empire {
     pub ruler: Option<crate::leaders::Ruler>,
     /// The plain leader in the empire's job of kind `0x2b` (`+0x238`).
     pub deputy: Option<crate::leaders::PlainLeader>,
+    /// The plain leaders in the empire's other jobs: its home
+    /// ministries, intelligence office, military and territorial
+    /// administration.
+    pub jobs: crate::leaders::Jobs,
     /// Ground units not in any force (`+0x2b4`): a unit's index here
     /// names it in orders, so emptied slots stay.
     pub troop_pool: Vec<Option<crate::ground::Trooper>>,
@@ -472,6 +476,7 @@ impl Empire {
             labourers: Vec::new(),
             ruler: None,
             deputy: None,
+            jobs: crate::leaders::Jobs::default(),
             troop_pool: Vec::new(),
         }
     }
@@ -624,6 +629,11 @@ impl StableHash for Empire {
                 h.value(d);
             }
             None => h.bool(false),
+        }
+        // Hashed only once filled, so games with no leader rules keep
+        // their hashes.
+        if !self.jobs.is_empty() {
+            h.value(&self.jobs);
         }
         match self.home {
             Some(s) => {

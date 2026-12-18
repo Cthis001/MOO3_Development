@@ -531,6 +531,34 @@ fn a_save_plays_on() {
                 assert_ne!(a.hired.0[i] & (1 << e.id.0), 0, "{file}: {}", e.name);
             }
         }
+        // Every other job holds a plain leader, the one the port would
+        // make for the empire as it stands.
+        let races = a.races.as_ref().unwrap();
+        for e in a.empires.iter().filter(|e| e.alive) {
+            let Some(info) = races.race_for(e.id, e.race) else {
+                continue;
+            };
+            let mut made = moo3_sim::leaders::Jobs::default();
+            made.fill(&races.leaders, |job| moo3_sim::leaders::Context {
+                job,
+                species: usize::try_from(info.race.species).unwrap_or(0),
+                government: usize::from(e.government),
+                oppression: usize::try_from(e.oppression.clamp(0, 10)).unwrap_or(0),
+            });
+            let all = |j: &moo3_sim::leaders::Jobs| {
+                j.ministries
+                    .iter()
+                    .chain(&j.office)
+                    .chain(&j.military)
+                    .chain(std::iter::once(&j.territorial))
+                    .copied()
+                    .collect::<Vec<_>>()
+            };
+            for (saved, port) in all(&e.jobs).into_iter().zip(all(&made)) {
+                assert!(saved.is_some(), "{file}: {}", e.name);
+                assert_eq!(saved, port, "{file}: {}", e.name);
+            }
+        }
         let mut s = a;
         for _ in 0..2 {
             s.advance_turn();

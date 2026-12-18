@@ -779,12 +779,28 @@ pub fn leaders(
                 luck: i64::from(base.field_06 as i16),
             });
         }
-        if let Some(Leader::Fb(base) | Leader::Main { base, .. }) = &p.empire.leader_238 {
-            e.deputy = Some(PlainLeader {
+        let plain = |l: &Option<Leader>| match l {
+            Some(Leader::Fb(base) | Leader::Main { base, .. }) => Some(PlainLeader {
                 ability: base.field_04,
                 luck: i64::from(base.field_06 as i16),
-            });
+            }),
+            _ => None,
+        };
+        if let Some(d) = plain(&p.empire.leader_238) {
+            e.deputy = Some(d);
         }
+        // The other jobs, in the order the empire made them.
+        let jobs = &mut e.jobs;
+        for (place, l) in jobs.ministries.iter_mut().zip(&p.empire.leaders_254) {
+            *place = plain(l);
+        }
+        for (place, l) in jobs.office.iter_mut().zip(&p.empire.intelligence.leaders) {
+            *place = plain(l);
+        }
+        for (place, l) in jobs.military.iter_mut().zip(&p.empire.leaders_260) {
+            *place = plain(l);
+        }
+        jobs.territorial = plain(&p.empire.leader_24c);
         for (place, l) in e.entourage.iter_mut().zip(&p.empire.leaders) {
             *place = match l {
                 Some(Leader::Entourage { base, field_38, .. }) => {
