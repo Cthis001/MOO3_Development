@@ -1,0 +1,225 @@
+//! The Master's notes: which tutorial box a screen opens, and which ones
+//! a player has seen (plan 5.10).
+//!
+//! The original keeps one list of notes for the machine's player (game
+//! `+0x44`), read from `MastersNotes.txt` when a game starts
+//! ([`moo3_data::rules::masters_notes`]):
+//!
+//! * A screen asks for its notes as it opens (`0x4ed8a0`, called by 34
+//!   screens with their number). Unless notes are off, the first note in
+//!   the file's order that belongs to the screen, whose turn has come
+//!   (`MinTurn` at most the game's turn, game `+10`) and that has not
+//!   been seen, is shown (`0x4ee2f0`), which marks it seen.
+//! * Its button says NEXT when the note names a next note, else CLOSE.
+//!   NEXT shows that note at once, whatever its turn and whether it was
+//!   seen (`0x4ee970`). CLOSE shuts the box and asks the screen again
+//!   (`0x4ee890`), so a screen's due notes follow each other anyway.
+//! * DON'T SHOW MASTER'S NOTES, and the game options' Master's notes
+//!   (`showMastersNotes`), turn them all off or on (`0x4ee220`).
+//! * The save keeps each note's number and whether it was seen
+//!   (`MASTERSV`, written by `0x4ed770`, read by `0x4ed810`, which skips
+//!   numbers the list does not have).
+//!
+//! Nothing here touches the game: the notes are not hashed and change
+//! nothing in a turn. Showing the box is the client's.
+
+use moo3_data::rules::masters_notes::Note;
+
+/// What a shown note's button says.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Button {
+    Next,
+    Close,
+}
+
+/// The notes and what the player has seen.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct MastersNotes {
+    notes: Vec<Note>,
+    seen: Vec<bool>,
+    /// All notes off (manager `+0`).
+    pub off: bool,
+    /// The note on screen, by number (manager `+4`).
+    showing: Option<u32>,
+}
+
+impl MastersNotes {
+    pub fn new(notes: Vec<Note>) -> Self {
+        let seen = vec![false; notes.len()];
+        Self {
+            notes,
+            seen,
+            off: false,
+            showing: None,
+        }
+    }
+
+    pub fn notes(&self) -> &[Note] {
+        &self.notes
+    }
+
+    fn index(&self, number: u32) -> Option<usize> {
+        self.notes.iter().position(|n| n.number == number)
+    }
+
+    pub fn seen(&self, number: u32) -> bool {
+        self.index(number).is_some_and(|i| self.seen[i])
+    }
+
+    /// The note on screen.
+    pub fn showing(&self) -> Option<&Note> {
+        self.showing
+            .and_then(|n| self.index(n))
+            .map(|i| &self.notes[i])
+    }
+
+    /// The note `screen` would show on `turn` (the original's turn
+    /// number, which counts from 1), without showing it.
+    pub fn due(&self, screen: u8, turn: i64) -> Option<&Note> {
+        if self.off {
+            return None;
+        }
+        self.notes
+            .iter()
+            .zip(&self.seen)
+            .find(|(n, seen)| n.screen == screen && n.min_turn <= turn && !**seen)
+            .map(|(n, _)| n)
+    }
+
+    fn show(&mut self, number: u32) -> Option<&Note> {
+        let i = self.index(number)?;
+        self.seen[i] = true;
+        self.showing = Some(number);
+        Some(&self.notes[i])
+    }
+
+    /// `screen` opens on `turn`: show its due note, if any (`0x4ed8a0`).
+    pub fn open(&mut self, screen: u8, turn: i64) -> Option<&Note> {
+        let number = self.due(screen, turn)?.number;
+        self.show(number)
+    }
+
+    /// The shown note's button.
+    pub fn button(&self) -> Option<Button> {
+        self.showing().map(|n| {
+            if n.next == 0 {
+                Button::Close
+            } else {
+                Button::Next
+            }
+        })
+    }
+
+    /// NEXT: the shown note's next note, shown at once (`0x4ee970`).
+    pub fn press_next(&mut self) -> Option<&Note> {
+        let next = self.showing()?.next;
+        self.show(next)
+    }
+
+    /// CLOSE: shut the box, then ask the same screen again on `turn`
+    /// (`0x4ee890`).
+    pub fn close(&mut self, turn: i64) -> Option<&Note> {
+        let screen = self.showing()?.screen;
+        self.showing = None;
+        self.open(screen, turn)
+    }
+
+    /// What the save keeps: every note's number and whether it was seen,
+    /// in the file's order (`MASTERSV`, `0x4ed770`).
+    pub fn saved(&self) -> Vec<(u32, bool)> {
+        self.notes
+            .iter()
+            .zip(&self.seen)
+            .map(|(n, &s)| (n.number, s))
+            .collect()
+    }
+
+    /// Take a save's flags (`0x4ed810`): numbers the list does not have
+    /// are skipped.
+    pub fn load_saved(&mut self, saved: &[(u32, bool)]) {
+        for &(number, seen) in saved {
+            if let Some(i) = self.index(number) {
+                self.seen[i] = seen;
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn note(number: u32, screen: u8, min_turn: i64, next: u32) -> Note {
+        Note {
+            key: format!("N{number}"),
+            number,
+            screen,
+            size: 1,
+            across: 1,
+            down: 1,
+            min_turn,
+            next,
+        }
+    }
+
+    /// Screen 4 has a chain of two (1 then 2) and one for turn 5 (3);
+    /// screen 0 has one.
+    fn notes() -> MastersNotes {
+        MastersNotes::new(vec![
+            note(1, 4, 1, 2),
+            note(2, 4, 1, 0),
+            note(3, 4, 5, 0),
+            note(4, 0, 1, 0),
+        ])
+    }
+
+    #[test]
+    fn a_screen_shows_its_notes_once_in_order() {
+        let mut m = notes();
+        assert_eq!(m.open(4, 1).map(|n| n.number), Some(1));
+        assert_eq!(m.button(), Some(Button::Next));
+        assert_eq!(m.press_next().map(|n| n.number), Some(2));
+        assert_eq!(m.button(), Some(Button::Close));
+        // Note 3 waits for turn 5.
+        assert_eq!(m.close(1), None);
+        assert_eq!(m.open(4, 4), None);
+        assert_eq!(m.open(4, 5).map(|n| n.number), Some(3));
+        assert_eq!(m.close(5), None);
+        assert_eq!(m.open(4, 9), None);
+        assert!(m.seen(1) && m.seen(2) && m.seen(3) && !m.seen(4));
+    }
+
+    #[test]
+    fn close_shows_the_screens_next_due_note() {
+        let mut m = notes();
+        m.open(4, 1);
+        assert_eq!(m.close(1).map(|n| n.number), Some(2));
+    }
+
+    #[test]
+    fn next_ignores_turn_and_seen() {
+        let mut m = MastersNotes::new(vec![note(1, 4, 1, 2), note(2, 4, 50, 0)]);
+        m.load_saved(&[(2, true)]);
+        m.open(4, 1);
+        assert_eq!(m.press_next().map(|n| n.number), Some(2));
+    }
+
+    #[test]
+    fn off_shows_nothing() {
+        let mut m = notes();
+        m.off = true;
+        assert_eq!(m.open(0, 1), None);
+        assert!(!m.seen(4));
+    }
+
+    #[test]
+    fn the_save_keeps_every_notes_flag() {
+        let mut m = notes();
+        m.open(0, 1);
+        let saved = m.saved();
+        assert_eq!(saved, vec![(1, false), (2, false), (3, false), (4, true)]);
+        let mut again = notes();
+        again.load_saved(&[(4, true), (60, true)]);
+        assert_eq!(again.saved(), saved);
+    }
+}
