@@ -446,6 +446,36 @@ screen; a right click closes the screen with its star picked on the map,
 so the system panel shows it. VIEW BY, DETAILS, the filters and the
 orders are not wired.
 
+## SitRep (QA v4)
+
+`Sitrep_screen` (`0x457690`) lies over the map: the frame's black is not
+drawn under it. Its report backing (`ReprtBkg`, `b3iii_2_2pb`) and header
+tab (`Tab`, `b13iii_2_2pb`) are tiles whose last field is 0.25, how opaque
+the tile is drawn, so the map shows through a dark blue. The other tiles
+are 1 (seven `c4…` backings are 0.5; 0, on scroll thumbs and tracks, is
+drawn whole). `moo3_client::screen` now applies the field to `SMSTTILE`
+and `TRISTILE`.
+
+The header shows `SITRGCYC` with the galactic cycle (`%s %.1f`, 1.5 a
+turn) in `GalcCycR` and `SITRGTRN` with the turn (`%s %d`) in
+`GameTrnR`. The nine `FilterNR` boxes are bit N-1 of a word in the
+player's settings (`+0x4c` of `+0x8c` of `0x9d8d94`); a click
+(`0x457470`) sets or clears it and lists the reports again. The list
+(`0x457190`, gathered by `0x5880b0`) takes red reports, then events,
+yellow and green, each in its template (`Sitrep_Red_Item_template` and
+so on: a 755x77 box, `b1black_st_1pb` under the colour's frame, the
+row's `Icon` in `EvntIcnR`, a dotted line and the text; events a 755x112
+box with a large picture), stacked 5 apart (`AUTOSTCK`). A red, yellow
+or green report shows only when its colour's box (`0x1`, `0x2`, `0x10`)
+and its group's box are both checked (`0x5881b0`): `TECH_BRKTHRU` `0x20`,
+`TF_BUILT` `0x80`, `SPIES` `0x4`, `MILT_CONST` `0x8`, `CONST` `0x40`,
+`MIGRATE` `0x100` (`0x587d50` turns `Class` into 1 to 6); other groups
+only by colour. Events are never filtered (original-bugs row 89).
+
+The port keeps the word in the client, all boxes checked at the start as
+in the original's captures; the wheel and the scroll bar move the list a
+report (four by the bar's track). Links in the text (planet names) are
+not underlined or clickable yet.
 ## Which tab a screen opens on (QA v4)
 
 The Personnel and Foreign Office buttons open the tab shown last. The

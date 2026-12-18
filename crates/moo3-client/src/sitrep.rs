@@ -14,11 +14,14 @@ use moo3_sim::{GameState, Issuer, TurnReport};
 
 use crate::main_screen::{planet_name, Names, Table};
 
-/// How the original colours a report line: green for good news, yellow
-/// for things to watch, red for trouble.
+/// How the original colours a report: green for good news, yellow for
+/// things to watch, red for trouble, and events (random events, in a
+/// taller box with a large picture). In this order the screen lists them
+/// (`0x5880b0` walks the reporter's lists red, event, yellow, green).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Severity {
     Red,
+    Event,
     Yellow,
     Green,
 }
@@ -27,14 +30,113 @@ pub enum Severity {
 pub struct Item {
     pub severity: Severity,
     pub text: String,
+    /// The filter group (`0x587d50`): 0 none, 1 `TECH_BRKTHRU`,
+    /// 2 `TF_BUILT`, 3 `SPIES`, 4 `MILT_CONST`, 5 `CONST`, 6 `MIGRATE`.
+    pub class: u8,
+    /// The row's `Icon` picture, empty for none.
+    pub icon: String,
 }
 
-/// A report kind as the screen shows it: its colour and its texts.
+/// A report kind as the screen shows it: its colour, filter group, icon
+/// and texts.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Kind {
     pub priority: Option<Priority>,
+    /// See [`Item::class`].
+    pub class: u8,
+    pub icon: String,
     /// `TextTag`, `TextTag2`, `TextTag3` resolved; missing ones left out.
     pub texts: Vec<String>,
+}
+
+/// A row's `Class` as its filter group (`0x587d50`; anything else is 0).
+pub fn class_of(class: &str) -> u8 {
+    match class.trim().to_ascii_uppercase().as_str() {
+        "TECH_BRKTHRU" => 1,
+        "TF_BUILT" => 2,
+        "SPIES" => 3,
+        "MILT_CONST" => 4,
+        "CONST" => 5,
+        "MIGRATE" => 6,
+        _ => 0,
+    }
+}
+
+/// The screen's filter check boxes (`FilterNR`) and the bit of the
+/// filter word each sets (`0x457470`: `FilterN` is bit N-1). The word is
+/// kept in the player's settings (`+0x4c` of `+0x8c` of `0x9d8d94`).
+pub const FILTERS: [(&str, u16); 9] = [
+    ("Filter1R", 0x1),   // Green Items
+    ("Filter2R", 0x2),   // Yellow Items
+    ("Filter3R", 0x4),   // Espionage
+    ("Filter4R", 0x8),   // Military Const.
+    ("Filter5R", 0x10),  // Red Items
+    ("Filter6R", 0x20),  // Tech Breakthroughs
+    ("Filter7R", 0x40),  // Construction
+    ("Filter8R", 0x80),  // Built Task Forces
+    ("Filter9R", 0x100), // Migration
+];
+
+/// Every filter on: every report shows.
+pub const ALL_FILTERS: u16 = 0x1ff;
+
+/// Whether a report passes the filters (`0x5881b0`): its colour's box and
+/// its group's box must both be checked. Events are never filtered, as
+/// `0x5880b0` takes the event list without asking (kept as the original).
+pub fn passes(item: &Item, filters: u16) -> bool {
+    let colour = match item.severity {
+        Severity::Event => return true,
+        Severity::Green => 0x1,
+        Severity::Yellow => 0x2,
+        Severity::Red => 0x10,
+    };
+    let group = match item.class {
+        1 => 0x20,
+        2 => 0x80,
+        3 => 0x4,
+        4 => 0x8,
+        5 => 0x40,
+        6 => 0x100,
+        _ => 0,
+    };
+    filters & colour != 0 && (group == 0 || filters & group != 0)
+}
+
+/// The item template each colour is drawn from (`0x457190`).
+pub fn template(s: Severity) -> &'static str {
+    match s {
+        Severity::Red => "Sitrep_Red_Item_template",
+        Severity::Event => "Sitrep_Event_Item_template",
+        Severity::Yellow => "Sitrep_Yellow_Item_template",
+        Severity::Green => "Sitrep_Green_Item_template",
+    }
+}
+
+/// The gap between the listed reports (`ReprtLst`'s `AUTOSTCK`).
+pub const ITEM_GAP: f32 = 5.0;
+
+/// The header texts (`0x457690`): `SITRGCYC` with the galactic cycle to
+/// one place (`%s %.1f`), and `SITRGTRN` with the turn (`%s %d`).
+pub fn header(state: &GameState, strings: Option<&moo3_data::Strings>) -> (String, String) {
+    let word = |key: &str, english: &str| {
+        strings
+            .and_then(|s| s.get(key))
+            .unwrap_or(english)
+            .trim()
+            .to_owned()
+    };
+    (
+        format!(
+            "{} {}",
+            word("SITRGCYC", "GALACTIC CYCLE"),
+            crate::main_screen::galactic_cycle(state)
+        ),
+        format!(
+            "{} {}",
+            word("SITRGTRN", "GAME TURN"),
+            crate::main_screen::shown_turn(state)
+        ),
+    )
 }
 
 /// Keep the report kinds and the strings for writing reports out.
@@ -53,6 +155,8 @@ pub fn load_names(names: &mut Names, types: &[ReportType], strings: &moo3_data::
                 t.key.clone(),
                 Kind {
                     priority: t.priority,
+                    class: class_of(&t.class),
+                    icon: t.icon.trim().to_owned(),
                     texts,
                 },
             )
@@ -65,6 +169,8 @@ fn severity(p: Option<Priority>) -> Severity {
     match p {
         Some(Priority::Red) => Severity::Red,
         Some(Priority::Green) => Severity::Green,
+        Some(Priority::Event) => Severity::Event,
+        // The port's own reports, with no row.
         _ => Severity::Yellow,
     }
 }
@@ -138,6 +244,8 @@ fn fill(text: &str, key: &str, with: &str) -> String {
 pub fn write(state: &GameState, names: &Names, report: &Report, pick: usize) -> Item {
     let kind = names.reports.get(&report.kind);
     let severity = severity(kind.and_then(|k| k.priority));
+    let class = kind.map_or(0, |k| k.class);
+    let icon = kind.map(|k| k.icon.clone()).unwrap_or_default();
     let Some(text) = kind
         .filter(|k| !k.texts.is_empty())
         .map(|k| &k.texts[pick % k.texts.len()])
@@ -145,6 +253,8 @@ pub fn write(state: &GameState, names: &Names, report: &Report, pick: usize) -> 
         return Item {
             severity,
             text: report.kind.clone(),
+            class,
+            icon,
         };
     };
     let value = |v: &Option<Value>| {
@@ -158,7 +268,12 @@ pub fn write(state: &GameState, names: &Names, report: &Report, pick: usize) -> 
     text = fill(&text, "%subject%", &value(&report.subject));
     text = fill(&text, "%race1%", &race(report.race1));
     text = fill(&text, "%race2%", &race(report.race2));
-    Item { severity, text }
+    Item {
+        severity,
+        text,
+        class,
+        icon,
+    }
 }
 
 fn star_name(state: &GameState, star: moo3_core::StarId) -> String {
@@ -174,7 +289,7 @@ fn star_name(state: &GameState, star: moo3_core::StarId) -> String {
 /// what changed between `before` and `after` that it does not report yet
 /// (refused orders, planets gained and lost some other way, task forces
 /// that arrived, research levels reached and a treasury in debt). Red
-/// first, then yellow, then green.
+/// first, then events, yellow and green.
 pub fn changes(
     before: &GameState,
     after: &GameState,
@@ -194,7 +309,14 @@ pub fn changes(
         let pick = (report.turn as usize).wrapping_add(i);
         out.push(write(after, names, r, pick));
     }
-    let mut add = |severity, text: String| out.push(Item { severity, text });
+    let mut add = |severity, text: String| {
+        out.push(Item {
+            severity,
+            text,
+            class: 0,
+            icon: String::new(),
+        })
+    };
     for r in &report.rejected {
         if r.issuer == Issuer::Empire(player) {
             add(
@@ -264,6 +386,7 @@ pub fn table(items: &[Item]) -> Table {
     for i in items {
         let tag = match i.severity {
             Severity::Red => "RED",
+            Severity::Event => "EVENT",
             Severity::Yellow => "YELLOW",
             Severity::Green => "GREEN",
         };
@@ -356,6 +479,41 @@ mod tests {
     }
 
     #[test]
+    fn filters_hide_by_colour_and_group_but_never_events() {
+        let item = |severity, class| Item {
+            severity,
+            text: String::new(),
+            class,
+            icon: String::new(),
+        };
+        let migrate = item(Severity::Yellow, class_of("Migrate"));
+        assert!(passes(&migrate, ALL_FILTERS));
+        assert!(!passes(&migrate, ALL_FILTERS & !0x100));
+        assert!(!passes(&migrate, ALL_FILTERS & !0x2));
+        let red = item(Severity::Red, 0);
+        assert!(!passes(&red, ALL_FILTERS & !0x10));
+        assert!(passes(&item(Severity::Event, 6), 0));
+        assert_eq!(class_of("TECH_BRKTHRU"), 1);
+        assert_eq!(class_of("Reg"), 0);
+        let mut order = [
+            Severity::Green,
+            Severity::Event,
+            Severity::Red,
+            Severity::Yellow,
+        ];
+        order.sort();
+        assert_eq!(
+            order,
+            [
+                Severity::Red,
+                Severity::Event,
+                Severity::Yellow,
+                Severity::Green
+            ]
+        );
+    }
+
+    #[test]
     fn reports_are_written_from_their_texts() {
         let me = EmpireId(1);
         let mut state = GameState::new(3, &GalaxyConfig::default());
@@ -386,6 +544,7 @@ mod tests {
                     "%Value2% found on %VALUE1%.".into(),
                     "On %value1%: %value2%.".into(),
                 ],
+                ..Kind::default()
             },
         );
         let mut strings = moo3_data::Strings::default();
