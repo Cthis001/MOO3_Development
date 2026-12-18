@@ -753,6 +753,9 @@ struct Hud {
     planet_scroll: usize,
     /// The planets list's picked line, for its buttons: star and orbit.
     planet_pick: Option<(usize, u8)>,
+    /// The planets screen's LOCATION tab is open: a map of the galaxy
+    /// over the lines (`Planets_Location`).
+    planets_location: bool,
     /// The planets list's DETAILS choice ([`main_screen::PLANET_DETAILS`]).
     planet_details: usize,
     /// The planet whose build list is open (star, orbit), and the design
@@ -1271,6 +1274,7 @@ impl Hud {
             planet_filters: 0,
             planet_scroll: 0,
             planet_pick: None,
+            planets_location: false,
             planet_details: 0,
             build_at: None,
             build_pick: None,
@@ -3980,6 +3984,29 @@ impl Hud {
                 }
             }
             if screen.name == main_screen::PLANETS_SCREEN {
+                // The INFORMATION and LOCATION tabs.
+                match opens.as_deref() {
+                    Some(main_screen::PLANETS_LOCATION) => {
+                        self.planets_location = true;
+                        return (true, None);
+                    }
+                    Some(main_screen::PLANETS_INFORMATION) => {
+                        self.planets_location = false;
+                        return (true, None);
+                    }
+                    _ => {}
+                }
+                // The map covers the lines but for their pictures.
+                if self.planets_location
+                    && self.planets_map_box(origin).is_some_and(|(at, size)| {
+                        q[0] >= at[0]
+                            && q[1] >= at[1]
+                            && q[0] < at[0] + size[0]
+                            && q[1] < at[1] + size[1]
+                    })
+                {
+                    return (true, None);
+                }
                 let hit = moo3_client::screen::hit(&tables, q);
                 let sort = hit.and_then(|a| {
                     main_screen::PLANET_SORT_BOXES
@@ -4901,6 +4928,9 @@ impl Hud {
         }
         if screen.name == main_screen::PLANETS_SCREEN {
             out.extend(self.planet_lines(screen, origin, state, player, painter));
+            if self.planets_location {
+                out.extend(self.planets_map(origin, state, player, painter));
+            }
         }
         if screen.name == main_screen::TECH_SCREEN && !self.tech_matrix {
             out.extend(self.school_lines(screen, origin, state, player, queued, painter));
@@ -5115,6 +5145,131 @@ impl Hud {
                 }
             }
             y += main_screen::PLANET_LINE_STEP;
+        }
+        out
+    }
+
+    /// Where the LOCATION tab's map goes: `Planets_Location`'s place
+    /// (`PlanHold` in `Planets_Screen_Location`) and its black box.
+    fn planets_map_box(&self, origin: [f32; 2]) -> Option<([f32; 2], [f32; 2])> {
+        let whole = self
+            .all
+            .get(&main_screen::PLANETS_LOCATION_SCREEN.to_ascii_lowercase())?;
+        let panel = self
+            .all
+            .get(&main_screen::PLANETS_LOCATION.to_ascii_lowercase())?;
+        let hold = moo3_client::screen::areas(whole, origin, &View::default())
+            .into_iter()
+            .find(|a| a.name == "PlanHold")?;
+        let map = moo3_client::screen::areas(panel, hold.at, &View::default())
+            .into_iter()
+            .find(|a| a.name == main_screen::PLANETS_MAP)?;
+        Some((map.at, map.size))
+    }
+
+    /// The LOCATION tab (`0x4cc5e9`): the original puts a small galaxy
+    /// map (`tUIMapDisplay`, at 0.65 of its size) in `Planets_Location`.
+    /// Here each star is drawn with its map picture where it lies in the
+    /// galaxy, seen from above and fitted to the box, and the picked
+    /// planet's star is ringed with the map's selection marker colour.
+    fn planets_map(
+        &self,
+        origin: [f32; 2],
+        state: &GameState,
+        player: Option<EmpireId>,
+        painter: &mut InstallPainter<'_>,
+    ) -> Vec<Placed> {
+        use moo3_client::scene;
+        let mut out = Vec::new();
+        let whole = self
+            .all
+            .get(&main_screen::PLANETS_LOCATION_SCREEN.to_ascii_lowercase());
+        let panel = self
+            .all
+            .get(&main_screen::PLANETS_LOCATION.to_ascii_lowercase());
+        let (Some(whole), Some(panel)) = (whole, panel) else {
+            return out;
+        };
+        let Some(hold) = moo3_client::screen::areas(whole, origin, &View::default())
+            .into_iter()
+            .find(|a| a.name == "PlanHold")
+        else {
+            return out;
+        };
+        out.extend(lay_out(panel, hold.at, &View::default(), painter));
+        let Some((at, size)) = self.planets_map_box(origin) else {
+            return out;
+        };
+        let points: Vec<_> = state
+            .galaxy
+            .stars
+            .iter()
+            .filter_map(|s| Some((s, scene::star_point(state, s.id)?)))
+            .collect();
+        if points.is_empty() {
+            return out;
+        }
+        let (mut lo, mut hi) = ([f32::MAX; 2], [f32::MIN; 2]);
+        for (_, p) in &points {
+            for k in 0..2 {
+                lo[k] = lo[k].min(p[k]);
+                hi[k] = hi[k].max(p[k]);
+            }
+        }
+        let margin = 12.0;
+        let span = [(hi[0] - lo[0]).max(1.0), (hi[1] - lo[1]).max(1.0)];
+        let fit = ((size[0] - 2.0 * margin) / span[0]).min((size[1] - 2.0 * margin) / span[1]);
+        let centre = [at[0] + size[0] / 2.0, at[1] + size[1] / 2.0];
+        let mid = [(lo[0] + hi[0]) / 2.0, (lo[1] + hi[1]) / 2.0];
+        let picked = self.planet_pick.map(|(star, _)| star);
+        for (star, p) in points {
+            let spot = [
+                centre[0] + (p[0] - mid[0]) * fit,
+                centre[1] + (p[1] - mid[1]) * fit,
+            ];
+            let spectral = state
+                .galaxy
+                .systems
+                .get(star.id.0 as usize)
+                .and_then(|s| s.as_ref())
+                .map_or("", |s| s.star.spectral.as_str());
+            let name = scene::star_picture(star.kind, spectral);
+            if let Some(pic) = self.star_pictures.get(name) {
+                let s = [
+                    pic.width as f32 * main_screen::PLANETS_MAP_STAR,
+                    pic.height as f32 * main_screen::PLANETS_MAP_STAR,
+                ];
+                out.push(Placed {
+                    image: pic.clone(),
+                    at: [spot[0] - s[0] / 2.0, spot[1] - s[1] / 2.0],
+                    size: s,
+                });
+            }
+            // The holder's colour marks a held star, as the map's names do.
+            if let Some(owner) = scene::owner_seen(state, star.id, player) {
+                let c = scene::empire_color(state, owner);
+                let colour = [c[0], c[1], c[2]].map(|v| (v.clamp(0.0, 1.0) * 255.0).round() as u8);
+                let [r, g, b] = colour;
+                out.push(solid(
+                    [r, g, b, 255],
+                    [spot[0] - 1.5, spot[1] + 4.0],
+                    [3.0, 3.0],
+                ));
+            }
+            if picked == Some(star.id.0 as usize) {
+                for (d, w) in [
+                    ([-7.0, -7.0], [14.0, 1.0]),
+                    ([-7.0, 6.0], [14.0, 1.0]),
+                    ([-7.0, -7.0], [1.0, 14.0]),
+                    ([6.0, -7.0], [1.0, 14.0]),
+                ] {
+                    out.push(solid(
+                        [255, 255, 255, 255],
+                        [spot[0] + d[0], spot[1] + d[1]],
+                        w,
+                    ));
+                }
+            }
         }
         out
     }

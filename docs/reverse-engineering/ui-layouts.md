@@ -1387,6 +1387,22 @@ the picked cells) and CLEAR ALL empty slots with order 45. LOAD and SAVE
 (`Empire_LoadDevPlan_Panel` and `Empire_SaveDevPlan_Panel`, which use
 `.dat` files under `DevPlans`) are not ported.
 
+## Planets screen's LOCATION tab (QA v5)
+
+The Planets screen's tabs (`Planets_Info2` and `Planets_Location`) switch
+the lower box between the planet's information and
+`Planets_Screen_Location`. That box holds a small galaxy map, `plsLocG1`:
+
+* `0x4cc5e9` builds it as a `tUIMapDisplay` named `plsLocMM`, scaled
+  by 0.65;
+* `0x4cd640` centres it on the picked planet's star.
+
+The port draws each star's own picture (StarTest) fitted into the box,
+a quarter of the 0.65 scale. An owned star gets a dot in its owner's
+colour, and the picked planet's star gets a white box. The original's map
+can be dragged and zoomed; the port's cannot, and clicks inside it do
+nothing.
+
 ## Galactic Encyclopedia (QA v4)
 
 The top bar's ENCYCLOPEDIA button (`ency_rct`) opens `EncyclopediaScreen`

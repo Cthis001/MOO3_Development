@@ -4747,6 +4747,17 @@ pub const PLANET_DETAILS: [&str; 5] = [
     "Classification",
     "Military",
 ];
+/// The planets screen's tabs (`SMRTAPTR` targets): INFORMATION, and
+/// LOCATION with its map, laid out in `PlanHold` of the screen's
+/// LOCATION layout. The map's black box, and how big a star picture is
+/// drawn in it (the original's map is at 0.65; the pictures are drawn at
+/// a quarter of that, to fit the box).
+pub const PLANETS_INFORMATION: &str = "Planets_Info2";
+pub const PLANETS_LOCATION: &str = "Planets_Location";
+pub const PLANETS_LOCATION_SCREEN: &str = "Planets_Screen_Location";
+pub const PLANETS_MAP: &str = "plsLocG1";
+pub const PLANETS_MAP_STAR: f32 = 0.65 / 4.0;
+
 const PLANET_DETAIL_TEMPLATES: [&str; 5] = [
     "PlanStat_Det_Queue",
     "PlanStat_Det_Special",
