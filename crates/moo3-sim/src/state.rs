@@ -936,16 +936,101 @@ impl GameState {
     /// A planet with a new owner since `before` starts at its planet share
     /// of the taxes (empire slot 89, `+0xb0`), however it was taken:
     /// settled, conquered or gone over (planet slot 138, `0x693c90`).
+    ///
+    /// The colony also notes the turn (colony `+0x78`, the ownership check
+    /// `0x69c8b0`): taken from nobody it is new, taken from another empire
+    /// conquered, and lost it keeps neither mark (see [`crate::classes`]).
     fn new_rates(&mut self, before: &[Vec<Option<EmpireId>>]) {
+        let now = self.original_turn();
         for (system, before) in self.galaxy.systems.iter_mut().zip(before) {
             let planets = system.iter_mut().flat_map(|s| &mut s.planets);
-            for (p, _) in planets.zip(before).filter(|(p, was)| p.owner != **was) {
+            for (p, was) in planets.zip(before).filter(|(p, was)| p.owner != **was) {
                 let owner = p.owner.and_then(|o| self.empires.get(o.0 as usize));
                 if let Some(e) = owner {
                     p.tax_rate = e.taxes.planet;
                 }
+                match p.owner {
+                    Some(_) => p.standing.taken(now, was.is_some()),
+                    None => p.standing.lost(),
+                }
             }
         }
+    }
+
+    /// The turn as the original counts it while this turn is played: a
+    /// save holds the turn one above [`GameState::turn`], and the
+    /// original's counter is already the next save's (colonies settled
+    /// in the turn that writes save 30 note turn 30).
+    fn original_turn(&self) -> u16 {
+        u16::try_from(self.turn.saturating_add(2)).unwrap_or(u16::MAX)
+    }
+
+    /// Every owned colony's classes this turn (the planet turn's
+    /// `0x6a65b0`, after its value), from what the turn's economy left,
+    /// as `(star, planet index, classes)`.
+    fn planet_classes(&self, rules: &RaceRules) -> Vec<(usize, usize, [u8; 2])> {
+        let now = self.original_turn();
+        let values = crate::planet_value::Valuer::new(self);
+        let worst_state = |p: &crate::system::Planet| {
+            p.body
+                .regions
+                .iter()
+                .map(|r| r.unrest_state)
+                .max()
+                .unwrap_or(0)
+        };
+        let mut out: Vec<(usize, usize, [u8; 2])> = Vec::new();
+        for (star, system) in self.galaxy.systems.iter().enumerate() {
+            let Some(system) = system else { continue };
+            for (i, p) in system.planets.iter().enumerate() {
+                let Some(e) = p.owner.and_then(|o| self.empire(o)) else {
+                    continue;
+                };
+                let l = &p.economy;
+                let food = crate::governor::Supply {
+                    eaten: l.bio_food_needed,
+                    industry: l.industry_bio_wanted,
+                    produced: l.bio,
+                    balance: l.bio_balance,
+                }
+                .ratio(Fixed::ZERO);
+                let s = moo3_core::StarId(star as u32);
+                let own = rules
+                    .race_for(e.id, e.race)
+                    .map(|info| crate::migration::people_of(&info));
+                let species = crate::migration::main_people(&p.body.regions, own).map_or(0, |w| {
+                    if w.species > 0x15 {
+                        0
+                    } else {
+                        w.species
+                    }
+                });
+                let climate = rules
+                    .habitability
+                    .iter()
+                    .find(|h| h.species == i64::from(species))
+                    .map_or(7, |h| {
+                        crate::population::climate_class(&rules.population, &p.body, h)
+                    });
+                let state = worst_state(p);
+                let facts = crate::classes::Facts {
+                    standing: p.standing,
+                    now,
+                    capital: e.home == Some(s) && e.capital == Some(p.orbit),
+                    revolt: state == 3 || state == 4,
+                    food,
+                    capital_system: e.home == Some(s),
+                    border: crate::capital::border(self, s, e.id),
+                    value: values.value(star, p).total(),
+                    minerals: p.body.minerals,
+                    biodiversity: p.body.biodiversity,
+                    size: u8::try_from(p.body.regions.len()).unwrap_or(u8::MAX),
+                    climate,
+                };
+                out.push((star, i, crate::classes::classify(&facts)));
+            }
+        }
+        out
     }
 
     /// The New Orions' strike forces at the stars where they fought this
@@ -1320,6 +1405,13 @@ impl GameState {
                                 .value2(crate::reports::Value::Number(i64::from(level))),
                         );
                     }
+                }
+            }
+            // The planet turn ends with the colonies' classes (`0x6a65b0`),
+            // before ships land and settle new ones.
+            for (star, i, classes) in self.planet_classes(rules) {
+                if let Some(Some(system)) = self.galaxy.systems.get_mut(star) {
+                    system.planets[i].standing.set(classes);
                 }
             }
             // Finished ship queue items become ships at their star.
@@ -3285,6 +3377,8 @@ impl GameState {
                 | Command::PunishEmpire { .. }
                 | Command::EndSmackdown { .. }
                 | Command::AimSmackdown { .. }
+                | Command::SetPlanetClass { .. }
+                | Command::SetDevelopmentPlan { .. }
                 | Command::SetBorderPolicy { .. }
                 | Command::SetWarFooting { .. }
                 | Command::SetGovernment { .. }
@@ -3898,6 +3992,41 @@ impl GameState {
                 } else {
                     planet.migration_targets &= !(1 << id.0);
                 }
+                Ok(())
+            }
+            (
+                Issuer::Empire(id),
+                Command::SetPlanetClass {
+                    star,
+                    orbit,
+                    which,
+                    class,
+                },
+            ) => {
+                // Orders 23 and 24 (`tPlanet` slot 1, `0x6a1af0`) write the
+                // colony's class as sent; the port takes them for the
+                // planet's owner and the classes there are.
+                if *class > crate::classes::LAST_CLASS || *which > 1 {
+                    return Err(Rejection::Invalid(format!("no class {class} ({which})")));
+                }
+                let planet = self.planet_mut(*star, *orbit).ok_or_else(|| {
+                    Rejection::Invalid(format!("no planet at orbit {orbit} of star {}", star.0))
+                })?;
+                if planet.owner != Some(id) {
+                    return Err(Rejection::NotAllowed);
+                }
+                planet.standing.classes[usize::from(*which)] = *class;
+                Ok(())
+            }
+            (Issuer::Empire(id), Command::SetDevelopmentPlan { class, slot, plan }) => {
+                // Order 45 (`tEmpire` slot 1, `0x674c30`).
+                if *slot > 2 || *class > crate::classes::LAST_CLASS {
+                    return Err(Rejection::Invalid(format!(
+                        "no slot {slot} of class {class}"
+                    )));
+                }
+                let e = self.empire_mut(id).ok_or(Rejection::NoSuchIssuer)?;
+                e.plans.set(*class, usize::from(*slot), *plan);
                 Ok(())
             }
             (Issuer::Empire(id), Command::MarkSmackdown { target }) => {

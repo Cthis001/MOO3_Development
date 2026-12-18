@@ -1143,10 +1143,14 @@ fn planets(
                     });
                 }
             }
+            let plan_goals = e
+                .plans
+                .goals(&rules.development_plans, planet.standing.classes);
             for queue in [Queue::Improvements, Queue::Planetary] {
                 let row = if queue == Queue::Planetary { 1 } else { 2 };
                 let pick = governor_pick(
                     rules,
+                    plan_goals,
                     (&sites, population, jobs),
                     &mods,
                     planet,
@@ -1448,6 +1452,7 @@ struct Pick {
 #[allow(clippy::too_many_arguments)]
 fn governor_pick(
     rules: &crate::homeworld::RaceRules,
+    plans: governor::Goals,
     (sites, population, jobs): (&crate::homeworld::AreaSites, Fixed, Fixed),
     mods: &crate::modifiers::Modifiers,
     planet: &crate::system::Planet,
@@ -1534,7 +1539,9 @@ fn governor_pick(
             _ => {}
         }
     }
-    let goals = governor::score(&rules.planet_ai, &f);
+    // The goals start at what the empire's development plans for the
+    // planet's classes add (`0x643c80`).
+    let goals = governor::score_from(plans, &rules.planet_ai, &f);
     // Room left once the queued areas are placed.
     let general_room = sites
         .regions

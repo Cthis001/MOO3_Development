@@ -564,3 +564,96 @@ first in orbit order (the port keeps no order of settling), and the
 capital the home system's planet with the imperial seat, else its first.
 Kind-5 buildings (slot 226) are not counted; room for an area is any
 region with a general slot free.
+
+## Classifications and development plans (5.10)
+
+**Classifications.** Every colony has two classes, colony `+0x10` and
+`+0x14` (the `PLCLS` list of `wsEnumsPlanetary`: 0 No Class, 1 All
+Planets, 2 Frontier, 3 Secondary, 4 Primary, 5 Core, 6 Red Ring, 7 Yellow
+Ring, 8 Green Ring, 9 Paradise, 10 Sweet Spot, 11 Mineral Poor, 12 Mineral
+Rich, 13 Low and 14 High Biodiversity, 15 Small, 16 Large, 17 to 22 and 30
+by focus, 23 New, 24 Newly Conquered, 25 Newly Acquired, 26 Ravaged, 27
+Unrest, 28 Besieged, 29 Starving, 31 to 35 Player Defined). The planet
+turn (`0x699100`) sets them after the planet's value (`0x6a65b0`): it asks
+planet slot `0x49c` (`0x6a6620`) for two and writes each unless the new
+one or the one there is 31 or more, so a player's own class stays. Orders
+23 and 24 (`tPlanet` slot 1) write the first and second class as sent
+(24 then falls into order 99's code).
+
+`0x6a6620`, the first class:
+
+1. Starving (29) when the food ratio (slot `0x3fc` with 0, the
+   governor's `Supply::ratio`) is below 0.5.
+2. Unrest (27) when the worst region's state (slot `0x2c4`, `+0x14c`) is
+   3 or 4.
+3. New (23, slot `0x53c`): not the owner's capital, fewer than 15 turns
+   since colony `+0x78`, and neither mark below. Newly Conquered (24, slot
+   `0x540`): under 15 turns and `+0x7b`. Newly Acquired (25, `0x544`):
+   under 15 turns and `+0x7a`.
+4. Core (5) in the owner's capital system (slot `0x4b4`: the capital's
+   system's place, `+0x60` slot `0x3c`, against the planet's slot `0x554`).
+5. Otherwise the size class: Frontier (2, slot `0x4b0` = `0x6a6420`) when
+   on a border (slot `0x538`), outside the capital's system and worth at
+   most 250 (`+0x168`); else Secondary below 451, Primary below 667, then
+   Primary on a border and Core off it. When this is below the size class
+   the colony already has (the first of its two in 2 to 5), it is
+   replaced as in 6.
+6. With no class yet (or a lower size class) the resource classes:
+   slot `0x548` (the planet's focus, 1 to 8 giving 18, 17, 19, 20, 21, 22
+   and 30) comes first but `tPlanet`'s answers 0; then Mineral Rich when
+   the minerals (body slot `0x6c`, `+0x30`) are 3 or more, High
+   Biodiversity when the biodiversity (`0x64`, `+0x38`) is, Small under 4
+   regions (`+0xfc`), Large from 10, Mineral Poor under 2, Low
+   Biodiversity under 2; else unchanged.
+
+The second class: after Starving, Unrest when in revolt, or Besieged
+(28) when colony `+0x200` is set (nothing sets it); after Unrest, New,
+Newly Conquered or Newly Acquired as above, else the size class (with no
+Core test); after New, Newly Conquered or Newly Acquired, the size class;
+after anything else the resource classes of 6, ending with the climate
+class of the people with the most there (slot `0x2a8`, body slot `0x5c`
+= `0x6b1430`): 0 Paradise, 1 Sweet Spot, 2 and 3 Green Ring, 4 and 5
+Yellow Ring, 6 and 7 Red Ring. When the second is still 0, or equals a
+first outside 2 to 5, it becomes the size class.
+
+**Owners' turns.** The ownership check (`0x69c8b0`) notes the turn in
+`+0x78` (the original's counter, already the next save's number) when a
+planet is settled from nobody (`+0x7a` and `+0x7b` cleared) and when all
+its regions are another empire's (`+0x7b` set: conquered); a lost planet
+has both cleared. Nothing in the turn sets `+0x7a`.
+
+**On a border** (slot `0x538`, `0x6a6320`): the planet's star (system
+`+0x60`, a `tStar`) keeps a list of the empires with a system there
+(`+0x130`, one `tSystemImp` each, added by its constructor `0x6d9700`).
+More than one there, or at a star one link away (the star's `+0x48`:
+lanes, off-road links and wormholes) more than one or one that is not the
+planet's owner, is a border.
+
+**Development plans.** Order 45 (`tEmpire` slot 1, `0x674c30` case
+`0x2d`) puts a plan's `Type_ID` (or nothing) in one of three slots of a
+class: `0x671130` and `0x671110` on the map at empire `+0x214` (saved as
+the player's `field_1d8`, empty in every autosave seen, for computer and
+person alike). `DevelopmentPlans.txt` (`0x6707d0`) gives each plan a
+`Modifiers_Affected` list (`PlanMine`: `MineEff += 100, MineCap += 100,
+DEAMine += 30`, ...) and `PlanGravities` the slots' weights 1, 0.7 and
+0.3; its `EmphasisLevel` table is loaded and never read. When the
+governor sets up its goals (`0x643c80`, after the focus column) it adds,
+for class 1 (All Planets, `0x922e7c`) and for each of the planet's two
+classes (slots `0x4a0`, `0x4a4`), every plan's values times the slot's
+weight twice (`0x643d30` multiplies by it, then again), so a second plan
+counts 0.49 and a third 0.09.
+
+**In the port** (`crates/moo3-sim/src/classes.rs`): `Standing` on each
+planet (classes, the turn, the two marks; imported from the save's colony
+`field_10`, `field_78`, `field_7a`), set after the economy and before
+ships land (`GameState::planet_classes`); owners' turns are noted where
+the turn already finds new owners (`new_rates`). `Plans` on each empire
+(imported from `field_1d8`), orders 23/24 as `SetPlanetClass` and 45 as
+`SetDevelopmentPlan`, and `governor::score_from` starts from the plans'
+goals (only the goals the port scores count). Against the long game's
+autosaves 30 to 40 the classes match for 487 of 533 colonies. Most of the
+rest are Frontier where the port says Secondary: the port counts the
+empires owning planets at a star, and the original's star lists hold
+more (often another empire's task force is at the star, which suggests a
+fleet's sector adds a `tSystemImp`; not traced). A few are Starving or
+New where the original has the other, from the port's food figures.

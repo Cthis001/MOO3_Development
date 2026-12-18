@@ -19,6 +19,7 @@ pub mod breakaway;
 pub mod budget;
 pub mod building;
 pub mod capital;
+pub mod classes;
 pub mod colonize;
 pub mod combat;
 pub mod command;

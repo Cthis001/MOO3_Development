@@ -330,6 +330,7 @@ fn planet(p: &gam::Planet) -> Planet {
         specials: p.specials.iter().filter_map(special).collect(),
         // Set once the empires are known ([`empires`]).
         migration_targets: 0,
+        standing: Default::default(),
     }
 }
 
@@ -881,6 +882,20 @@ pub fn empires(
             .collect();
         m.government = u8::try_from(e.government).unwrap_or(0);
         m.government_turns = e.government_turns;
+        // The development plans (`+0x214`): each class's three slots, a
+        // plan's tag or 0 for none.
+        m.plans = crate::classes::Plans(
+            e.field_1d8
+                .iter()
+                .filter_map(|(class, slots)| {
+                    let class = u8::try_from(*class).ok()?;
+                    let slots = slots.map(|(tag, _)| {
+                        (tag != 0).then(|| crate::modifiers::Tag(tag.to_le_bytes()))
+                    });
+                    Some((class, slots))
+                })
+                .collect(),
+        );
         m.other_series = e.other_series != 0;
         m.bankrupt = e.bankrupt != 0;
         // The punishment counter (`+0x294`): without it the New Orions
@@ -992,6 +1007,16 @@ pub fn empires(
                 .filter_map(|slot| out.of_slot(slot))
                 .filter(|id| id.0 < 32)
                 .fold(0, |mask, id| mask | 1 << id.0);
+            // The colony's classes (`+0x10`, `+0x14`), the turn its owner
+            // took it (`+0x78`) and how (`+0x7a`, `+0x7b`).
+            if let Some(c) = &gp.colony {
+                planet.standing = crate::classes::Standing {
+                    classes: c.field_10.map(|v| u8::try_from(v).unwrap_or(0)),
+                    since: c.field_78,
+                    acquired: c.field_7a[0] != 0,
+                    conquered: c.field_7a[1] != 0,
+                };
+            }
             for (region, gr) in planet.body.regions.iter_mut().zip(&gp.regions) {
                 let people = crate::system::People {
                     species: gr.field_18[0],

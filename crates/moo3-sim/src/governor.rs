@@ -425,7 +425,13 @@ fn supply_value(
 /// The goals of `0x644c70` that the areas serve. A planet with nobody
 /// scores nothing.
 pub fn score(v: &PlanetAiValues, f: &PlanetFacts) -> Goals {
-    let mut g = Goals::default();
+    score_from(Goals::default(), v, f)
+}
+
+/// [`score`] on top of what the goals start at: the development plans
+/// of the planet's classes (`0x643c80`, [`crate::classes::Plans::goals`]).
+pub fn score_from(base: Goals, v: &PlanetAiValues, f: &PlanetFacts) -> Goals {
+    let mut g = base;
     if f.population <= Fixed::ZERO {
         return g;
     }

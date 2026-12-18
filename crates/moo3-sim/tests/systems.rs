@@ -10099,3 +10099,52 @@ fn real_planet_destroyers_can_destroy() {
     }
     assert!(able > 0);
 }
+
+/// Plan 5.10: every colony gets two classes each turn, a person's own
+/// class (31 and up) stays, and order 45 sets a class's development plan.
+#[test]
+fn planets_get_classes_and_plans_follow_orders() {
+    use moo3_sim::modifiers::Tag;
+    use moo3_sim::{classes, Command, CommandBuffer, Issuer};
+    let (mut s, human, home, orbit, _) = settlers_at_home();
+    let e = s.empires.iter().find(|e| e.id == human).unwrap();
+    let (at, cap) = (e.home.unwrap(), e.capital.unwrap());
+    s.advance(&[]);
+    // The homeworld is in its capital's system: Core.
+    assert_eq!(
+        planet_at(&mut s, at, cap).standing.classes[0],
+        classes::CORE
+    );
+    let mine = classes::PLAYER_DEFINED + 2;
+    let plan = Some(Tag::new("PlanMine"));
+    let mut b = CommandBuffer::new(Issuer::Empire(human), s.turn);
+    b.push(Command::SetPlanetClass {
+        star: at,
+        orbit: cap,
+        which: 1,
+        class: mine,
+    });
+    b.push(Command::SetDevelopmentPlan {
+        class: classes::CORE,
+        slot: 1,
+        plan,
+    });
+    // Not its planet, and no such slot.
+    b.push(Command::SetPlanetClass {
+        star: home,
+        orbit,
+        which: 0,
+        class: classes::SMALL,
+    });
+    b.push(Command::SetDevelopmentPlan {
+        class: classes::CORE,
+        slot: 3,
+        plan,
+    });
+    let turn = s.advance(&[b]);
+    assert_eq!(turn.rejected.len(), 2);
+    let p = planet_at(&mut s, at, cap);
+    assert_eq!(p.standing.classes, [classes::CORE, mine]);
+    let e = s.empires.iter().find(|e| e.id == human).unwrap();
+    assert_eq!(e.plans.0, vec![(classes::CORE, [None, plan, None])]);
+}
