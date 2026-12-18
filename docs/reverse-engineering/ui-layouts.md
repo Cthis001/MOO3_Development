@@ -1286,6 +1286,44 @@ colours' exact rule (the port: green above need, yellow at it, red
 below), and the AU line's colour rule (the port: cyan when the planet
 has AU).
 
+## Technology screen's RESEARCH tab (QA v4)
+
+`0x458de7` fills `Technology_Research_Panel` (also inside
+`Technology_screen`):
+
+* **School lines.** One copy of `SchlFndR` (284 by 25) per school, stacked
+  in `SchoolsR` 3 apart (`AUTOSTCK` 0,0,3), in the order of the empire's
+  school map, the same map order the sim keeps
+  (`research::map_key`: Biological Sciences, Economics & Business, Energy,
+  Mathematics & Computers, Physical Sciences, Social Arts & Science). Each
+  line has the name (`SchlNmeT` in `SchlNmeR@0,0`), the funding slider
+  (`FndLvThm`, the `pic_percentarrow` thumb travelling 60 of the 74-wide
+  track, with `AdjustDn` / `AdjustUp` arrows calling `0x458440`), the lock
+  (`FndLockB`, `but_lock`, calling `0x458560`; ticked when the school's
+  byte `+8` bit 0 is set), the per cent (`FndPercT`) and a level
+  (`SchlLevT` in the second `SchlNmeR`, at 261,0). The level loop walks the
+  empire's fields and keeps the level of each one in the school, so the
+  line shows the last such field's level. `but_lock` stacks six frames of
+  18 (off, on, their lit and greyed frames), not the four most check boxes
+  have.
+* **Upcoming possibilities.** Up to three `UpPossb%d` boxes, each a
+  technology's small picture (`TechIcnR`) and name. The pictures are the
+  `TechApplications` sheet's `IconName` column in `Graphics/UI/Tech`: the
+  big one 130 by 82, the small one `<name>_SM` 32 by 32 (`Wonder-SM`, 28
+  square, for the wonders).
+* **Information pane.** A picked possibility shows its big picture in
+  `TechImgR`, its name in the heading and its description in `InfoTxtR`.
+  The pane (`UpInfLst`) scrolls a row at a time.
+* **Selected Item Overview.** The picked research item's big picture
+  (`ItemImgR`), name (`ItemNmeR`) and description (`OvervLst`).
+* The `TECHNOLOGY` title sits on the pale `pic_titlebar`, so it is in dark
+  words as on every screen title.
+
+The port draws the school lines from `SchlFndR` (`Hud::school_lines`):
+the name picks the school, the arrows move its slider a step (order 57).
+The lock shows the empire's lock; no order sets one (see research.md), so
+clicking it does nothing yet.
+
 ## Credits
 
 `0x42a3c0` builds `Credits_Screen` (`credits.dat`): it plays

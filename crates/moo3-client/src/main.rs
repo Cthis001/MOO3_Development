@@ -801,6 +801,8 @@ struct Hud {
     /// by technology.
     tech_upcoming: Option<usize>,
     tech_item: Option<usize>,
+    /// The first row the RESEARCH tab's information pane shows.
+    tech_info_scroll: usize,
     /// The display strings, for the policies' descriptions.
     strings: Option<moo3_data::Strings>,
     /// The Master's notes (plan 5.10): every note in the install, the
@@ -1280,6 +1282,7 @@ impl Hud {
             fo_target: None,
             tech_school: 0,
             tech_upcoming: None,
+            tech_info_scroll: 0,
             tech_item: None,
             strings,
             note_list: install
@@ -2066,9 +2069,17 @@ impl Hud {
             let picks = main_screen::ResearchPicks {
                 school: self.tech_school,
                 upcoming: self.tech_upcoming,
+                info_scroll: self.tech_info_scroll,
                 item: self.tech_item,
             };
             main_screen::research_details(&mut content, state, player, &self.names, picks);
+            // The school lines are drawn from their template
+            // ([`Hud::school_lines`]); a plain table only without it.
+            if moo3_client::screen::child_named(screen, "SchoolsR", main_screen::SCHOOL_LINE)
+                .is_some()
+            {
+                content.tables.retain(|t| t.rect != "SchoolsR");
+            }
         }
         if screen.name == personnel::SCREEN {
             content =
@@ -3983,8 +3994,54 @@ impl Hud {
                     let shown = main_screen::upcoming(state, e, self.tech_school);
                     if let Some(&i) = shown.get(k) {
                         self.tech_upcoming = Some(i);
+                        self.tech_info_scroll = 0;
                     }
                     return (true, None);
+                }
+                // The information pane's scroll bar.
+                let pane = tables
+                    .iter()
+                    .find(|a| a.name == "UpInfRct" && a.contains(q));
+                if let Some(a) = pane.filter(|a| q[0] >= a.at[0] + a.size[0] - 15.0) {
+                    let by = moo3_client::screen::scroll_by(
+                        q[1] - a.at[1],
+                        a.size[1],
+                        main_screen::INFO_LIST,
+                        self.tech_info_scroll,
+                    );
+                    self.tech_info_scroll = moo3_client::screen::scroll_step(
+                        main_screen::INFO_LIST,
+                        self.tech_info_scroll,
+                        by,
+                    );
+                    return (true, None);
+                }
+                // A school line: its name picks it, its arrows move its
+                // slider a step.
+                let lines = tables
+                    .iter()
+                    .find(|a| a.name == "SchoolsR" && a.contains(q));
+                let templated =
+                    moo3_client::screen::child_named(screen, "SchoolsR", main_screen::SCHOOL_LINE)
+                        .is_some();
+                if let (Some(list), Some(e), true) = (lines, me, templated) {
+                    let row = ((q[1] - list.at[1]) / main_screen::SCHOOL_LINE_STEP) as usize;
+                    let x = q[0] - list.at[0];
+                    let orders = main_screen::school_orders(state, e, queued);
+                    if let Some((up, down)) = orders.get(row) {
+                        let within = |r: [f32; 2]| x >= r[0] && x < r[1];
+                        if x < main_screen::SCHOOL_NAME_END {
+                            self.tech_school = row;
+                            self.tech_upcoming = None;
+                            return (true, None);
+                        }
+                        if within(main_screen::SCHOOL_DOWN) {
+                            return (true, Some(down.clone()));
+                        }
+                        if within(main_screen::SCHOOL_UP) {
+                            return (true, Some(up.clone()));
+                        }
+                    }
                 }
                 // A school's or a research item's name picks it; the rest
                 // of its line sets its funding.
@@ -4539,6 +4596,9 @@ impl Hud {
         if screen.name == main_screen::PLANETS_SCREEN {
             out.extend(self.planet_lines(screen, origin, state, player, painter));
         }
+        if screen.name == main_screen::TECH_SCREEN && !self.tech_matrix {
+            out.extend(self.school_lines(screen, origin, state, player, queued, painter));
+        }
         if let Some((panel, at, view)) = self.policy_panel(screen, origin, state, player, queued) {
             out.extend(lay_out(panel, at, &view, painter));
             // The chosen category stays on top of the panel's strut.
@@ -4629,6 +4689,48 @@ impl Hud {
     /// The planets screen's lines, each drawn from the original's line
     /// template with its middle and details templates in it, the picked
     /// one highlighted.
+    /// The RESEARCH tab's school lines, from their template (`SchlFndR`),
+    /// the picked school lit.
+    fn school_lines(
+        &self,
+        screen: &moo3_data::layout::Layout,
+        origin: [f32; 2],
+        state: &GameState,
+        player: Option<EmpireId>,
+        queued: &[Command],
+        painter: &mut InstallPainter<'_>,
+    ) -> Vec<Placed> {
+        let mut out = Vec::new();
+        let Some(template) =
+            moo3_client::screen::child_named(screen, "SchoolsR", main_screen::SCHOOL_LINE)
+        else {
+            return out;
+        };
+        let Some(e) = main_screen::shown_empire(state, player).and_then(|id| state.empire(id))
+        else {
+            return out;
+        };
+        let areas = moo3_client::screen::areas(screen, origin, &View::default());
+        let Some(list) = areas.iter().find(|a| a.name == "SchoolsR") else {
+            return out;
+        };
+        let lines = main_screen::school_lines(state, e, &self.names, queued);
+        for (k, mut v) in lines.into_iter().enumerate() {
+            if k == self.tech_school {
+                v.pictures
+                    .insert(main_screen::SCHOOL_LINE.into(), "c4white_semi".into());
+            }
+            let at = [
+                list.at[0],
+                list.at[1] + k as f32 * main_screen::SCHOOL_LINE_STEP,
+            ];
+            out.extend(moo3_client::screen::lay_out_node_at(
+                screen, template, at, &v, painter,
+            ));
+        }
+        out
+    }
+
     fn planet_lines(
         &self,
         screen: &moo3_data::layout::Layout,

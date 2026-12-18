@@ -96,6 +96,9 @@ pub struct TechApplication {
     pub global_modifiers: Vec<Modifier>,
     /// The item's own values (cost, armour, damage ...) and requirements.
     pub values: Vec<Modifier>,
+    /// `IconName`: its picture in `Graphics/UI/Tech` (`TFConstr`,
+    /// `Mining`); `<name>_SM` is the small one.
+    pub icon: String,
 }
 
 pub fn load(set: &RuleSet) -> Result<TechTree> {
@@ -179,6 +182,7 @@ pub fn load(set: &RuleSet) -> Result<TechTree> {
             requires,
             global_modifiers: cx.modifiers(row, "Global_Tags")?,
             values: cx.modifiers(row, "Tag_Values")?,
+            icon: cx.str_or_empty(row, "IconName").to_owned(),
             type_id,
         });
     }

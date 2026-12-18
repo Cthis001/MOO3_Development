@@ -119,7 +119,13 @@ pub struct ResearchPicks {
     pub school: usize,
     pub upcoming: Option<usize>,
     pub item: Option<usize>,
+    /// The first row the information pane shows.
+    pub info_scroll: usize,
 }
+
+/// The RESEARCH tab's information pane's list: the picture and name,
+/// then the description.
+pub const INFO_LIST: &str = "UpInfLst";
 
 /// The RESEARCH tab's list of projects being researched.
 pub const RESEARCH_ITEMS: &str = "RItmsRct";
@@ -154,6 +160,103 @@ pub fn upcoming(state: &GameState, e: &moo3_sim::Empire, school: usize) -> Vec<u
         .collect()
 }
 
+/// The RESEARCH tab's school line template (`SchlFndR`, 284 by 25,
+/// stacked 3 apart in `SchoolsR`) and how far apart its lines sit.
+pub const SCHOOL_LINE: &str = "SchlFndR";
+pub const SCHOOL_LINE_STEP: f32 = 28.0;
+/// Inside a school line: the funding slider's arrows (left and right
+/// edges of the `but_scroll_lt` / `_rt` boxes) and the end of the name.
+pub const SCHOOL_DOWN: [f32; 2] = [104.0, 119.0];
+pub const SCHOOL_UP: [f32; 2] = [192.0, 207.0];
+pub const SCHOOL_NAME_END: f32 = 99.0;
+/// How far the slider's thumb (14 wide) can travel along its 74-wide
+/// track.
+const SCHOOL_TRACK: f32 = 60.0;
+
+/// The RESEARCH tab's school lines as the original fills them
+/// (`0x458de7`): the school's name, its funding slider and per cent,
+/// its lock, and a level. The level is the level of the school's last
+/// field in the empire's field list, as the original's loop leaves it
+/// (each matching field overwrites the one before).
+pub fn school_lines(
+    state: &GameState,
+    e: &moo3_sim::Empire,
+    names: &Names,
+    queued: &[Command],
+) -> Vec<View> {
+    let Some(rules) = state.races.as_ref().map(|r| &r.research) else {
+        return Vec::new();
+    };
+    let mut out = Vec::new();
+    for (k, (rule, s)) in rules.schools.iter().zip(&e.tech.schools).enumerate() {
+        let to = school_slider(queued, &rule.id, s.slider);
+        let level = rules
+            .fields
+            .iter()
+            .zip(&e.tech.fields)
+            .filter(|(f, _)| f.school == Some(k))
+            .map(|(_, f)| f.level)
+            .next_back()
+            .unwrap_or(0);
+        let mut v = View::default();
+        v.texts
+            .insert("SchlNmeR@0,0".into(), Names::get(&names.schools, &rule.id));
+        v.texts.insert("FndPercR".into(), format!("{to}%"));
+        v.texts.insert("SchlNmeR@261,0".into(), level.to_string());
+        v.checks.insert("FndLockR".into(), s.locked);
+        v.shift.insert(
+            "Thumb".into(),
+            [f32::from(to.min(100)) / 100.0 * SCHOOL_TRACK, 0.0],
+        );
+        out.push(v);
+    }
+    out
+}
+
+/// The orders a school line's arrows give: up a step, down a step.
+pub fn school_orders(
+    state: &GameState,
+    e: &moo3_sim::Empire,
+    queued: &[Command],
+) -> Vec<(Command, Command)> {
+    let Some(rules) = state.races.as_ref().map(|r| &r.research) else {
+        return Vec::new();
+    };
+    rules
+        .schools
+        .iter()
+        .zip(&e.tech.schools)
+        .map(|(rule, s)| {
+            let to = school_slider(queued, &rule.id, s.slider);
+            let set = |slider: u8| Command::SetSchoolSlider {
+                school: rule.id.clone(),
+                slider,
+                raw: false,
+            };
+            (
+                set(to.saturating_add(SLIDER_STEP).min(100)),
+                set(to.saturating_sub(SLIDER_STEP)),
+            )
+        })
+        .collect()
+}
+
+/// A technology's small and large pictures (`IconName` in
+/// `TechApplications`; the small one is `<name>_SM`, or `<name>-SM` for
+/// Wonder).
+pub fn tech_pictures(names: &Names, app: &str) -> Option<[String; 2]> {
+    let icon = names
+        .tech_icons
+        .get(app)
+        .filter(|i| !i.is_empty() && *i != "None")?;
+    let small = if icon.eq_ignore_ascii_case("wonder") {
+        format!("{icon}-SM")
+    } else {
+        format!("{icon}_SM")
+    };
+    Some([small, icon.clone()])
+}
+
 /// The technologies in RESEARCH ITEMS, in row order.
 pub fn research_item_apps(e: &moo3_sim::Empire) -> Vec<usize> {
     e.tech
@@ -169,8 +272,8 @@ pub fn research_item_apps(e: &moo3_sim::Empire) -> Vec<usize> {
 }
 
 /// The RESEARCH tab's picks drawn: the picked school marked, the
-/// upcoming possibilities named, and the picked one's and the picked
-/// research item's descriptions. The port has no technology pictures.
+/// upcoming possibilities named with their pictures, and the picked
+/// one's and the picked research item's pictures and descriptions.
 pub fn research_details(
     c: &mut ScreenContent,
     state: &GameState,
@@ -185,9 +288,8 @@ pub fn research_details(
         return;
     };
     c.view.hide.retain(|h| !UPCOMING.contains(&h.as_str()));
-    c.view
-        .hide
-        .extend(["TechIcnR", "TechImgR", "ItemImgR"].map(String::from));
+    let app_id = |i: usize| rules.applications.get(i).map(|a| a.id.clone());
+    let pictures = |i: usize| app_id(i).and_then(|id| tech_pictures(names, &id));
     if let Some(row) = c
         .tables
         .iter_mut()
@@ -219,23 +321,44 @@ pub fn research_details(
                 c.view
                     .texts
                     .insert((*rect).into(), format!("{mark}{}", name(i)));
+                match pictures(i) {
+                    Some([small, _]) => {
+                        c.view.pictures.insert(format!("{rect}/TechIcnR"), small);
+                    }
+                    None => c.view.hide.push(format!("{rect}/TechIcnR")),
+                }
             }
             None => c.view.hide.push((*rect).into()),
         }
     }
-    if let Some(i) = picks.upcoming.filter(|i| shown.contains(i)) {
-        // With no picture the heading's box holds the words too; the
-        // text line under it is too short for them.
-        c.view.texts.insert(
-            "UpInfLst/Header@0,0".into(),
-            format!("{}/p/p{}", name(i), text(i)),
-        );
-        c.view.hide.push("InfoTxtR".into());
-        c.view.top.push("UpInfLst/Header@0,0".into());
+    // The information pane: the picked possibility's picture with its
+    // name under it, then its description.
+    match picks.upcoming.filter(|i| shown.contains(i)) {
+        Some(i) => {
+            c.view.texts.insert("UpInfLst/Header@0,0".into(), name(i));
+            c.view.texts.insert("InfoTxtR".into(), text(i));
+            c.view.scroll.insert(INFO_LIST.into(), picks.info_scroll);
+            match pictures(i) {
+                Some([_, big]) => {
+                    c.view.pictures.insert("TechImgR".into(), big);
+                }
+                None => c.view.hide.push("TechImgR".into()),
+            }
+        }
+        None => c.view.hide.push("TechImgR".into()),
     }
-    if let Some(i) = picks.item {
-        c.view.texts.insert("ItemNmeR".into(), name(i));
-        c.view.texts.insert("OvervLst".into(), text(i));
+    match picks.item {
+        Some(i) => {
+            c.view.texts.insert("ItemNmeR".into(), name(i));
+            c.view.texts.insert("OvervLst".into(), text(i));
+            match pictures(i) {
+                Some([_, big]) => {
+                    c.view.pictures.insert("ItemImgR".into(), big);
+                }
+                None => c.view.hide.push("ItemImgR".into()),
+            }
+        }
+        None => c.view.hide.push("ItemImgR".into()),
     }
 }
 
@@ -1431,6 +1554,8 @@ pub struct Names {
     /// `TB…` code (the `TA…` code's twin), and those codes as written.
     pub tech_texts: std::collections::BTreeMap<String, String>,
     pub tech_codes: std::collections::BTreeMap<String, String>,
+    /// Technologies' pictures by `Type_ID` (`IconName`).
+    pub tech_icons: std::collections::BTreeMap<String, String>,
     /// The planet screen's words for mineral ratings, biodiversity and
     /// gravity (string lists `MINER`, `BIODV` and `PlGrv`), by the
     /// planet's 0 to 4 rating.
@@ -1468,6 +1593,11 @@ impl Names {
                 .applications
                 .iter()
                 .map(|a| (a.type_id.clone(), a.name.clone()))
+                .collect(),
+            tech_icons: tree
+                .applications
+                .iter()
+                .map(|a| (a.type_id.clone(), a.icon.clone()))
                 .collect(),
             tech_keys: tree
                 .applications
@@ -6264,10 +6394,20 @@ mod tests {
             school: 1,
             upcoming: None,
             item: Some(first),
+            info_scroll: 0,
         };
         research_details(&mut c, &state, Some(me), &names, picks);
         assert_eq!(c.view.texts["OvervLst"], "words");
         assert!(c.tables[0].rows[1][0].starts_with("> "));
+        // The school lines: name, per cent, level and lock for each.
+        let lines = school_lines(&state, e, &names, &[]);
+        assert_eq!(lines.len(), e.tech.schools.len());
+        for (v, s) in lines.iter().zip(&e.tech.schools) {
+            assert_eq!(v.texts["FndPercR"], format!("{}%", s.slider));
+            assert!(v.texts["SchlNmeR@261,0"].parse::<u8>().is_ok());
+            assert_eq!(v.checks["FndLockR"], s.locked);
+        }
+        assert_eq!(school_orders(&state, e, &[]).len(), lines.len());
         // Every school's upcoming list is short, and empty boxes go.
         for school in 0..6 {
             let up = upcoming(&state, e, school);

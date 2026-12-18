@@ -666,11 +666,17 @@ fn place(
             out.push(Placed { image, at, size });
         } else if let (true, Some(&on)) = (class == "SMVALBTN", check(view, parent, &name, pos)) {
             // A check box: its picture stacks off, on and their greyed
-            // frames.
+            // frames, four as a rule; the research locks (`but_lock`, 18
+            // high) stack six, as tall as their rect.
             let Some(strip) = picture_name(hook).and_then(|n| paint.picture(n)) else {
                 continue;
             };
-            let h = strip.height / 4;
+            let tall = size[1].round() as u32;
+            let h = if tall > 0 && strip.height > 4 * tall && strip.height % tall == 0 {
+                tall
+            } else {
+                strip.height / 4
+            };
             let frame = u32::from(on);
             let x = guide(&strip);
             out.push(Placed::at(strip.crop(x, frame * h, strip.width - x, h), at));
@@ -721,6 +727,11 @@ fn place(
             else {
                 continue;
             };
+            // A screen's title bar is pale: its title is in dark words
+            // (PLANETS, TECHNOLOGY), as the original draws it.
+            if picture_name(hook).is_some_and(|n| n.eq_ignore_ascii_case("pic_titlebar")) {
+                pale = true;
+            }
             // A picture the game sets at run time fills its rect.
             if set.is_some() && size[0] > 0.0 && size[1] > 0.0 && !view.placed.contains(&name) {
                 out.push(Placed { image, at, size });
