@@ -1,3 +1,11 @@
+# Handoff: plan status against the recent PRs (2026-12-18)
+
+Plan followed: check every recent PR's state with `gh`, change only the status of plan rows whose work changed, one PR.
+
+* **Checked:** PRs 380 to 404, all merged (403, the 7.4 write-up, merged while this PR waited). The rows they touch (4.11, 5.10, 5.11, 5.12, 6.6, 6.8, 7.2, 7.4, 7.7) already showed the right status: each PR updated its own row, as the plan asks.
+* **Changed:** only the plan's "Last updated" date (2026-12-10 to 2026-12-18).
+* **Left:** row 7.4 stays "In progress" (PR 403 brought its text up to date). Row 4.12 (fixes from the LAN test) is still "Not started"; no PR has worked it yet.
+
 # Handoff: plan row 7.4 checked on main (2026-12-18)
 
 Plan followed: `handoffs/validate-7-4/plan.md` in the project folder. Nothing in the sim changed; this PR brings the plan row and the parity notes up to date.
