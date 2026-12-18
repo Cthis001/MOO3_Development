@@ -1,46 +1,31 @@
-# Handoff: the main menu matches the original (7.9, 2026-12-18)
+# Handoff: builds refreshed from main (2026-12-18)
 
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in one place,
 [`docs/project-plan.md`](docs/project-plan.md). Older handoffs:
-`git show fbb33bd:handoff.md` (to 2026-12-18) and `git show bdad1b5:handoff.md`.
+`git show fbb33bd:handoff.md` (to 2026-12-18) and `git show c1a8499:handoff.md`
+(the 7.9 main menu thread).
 
 ## What this thread did
 
-Fixed the main menu bugs from the QA reports (v1, and items 8 and 10 of
-v2), each traced in `moo3.exe`; plan row 7.9. The traces are in
-`docs/reverse-engineering/ui-layouts.md` ("Main menu", "Choose player
-race", "Credits", "Multi-player setup").
+No code change. Rebuilt every local build from main at `c1a8499` (PR 419).
 
-* **Race picture** (`menu.rs`): `lastRacePlayed` (new in `options.rs`,
-  -1 by default) picks `mmenu_<race>_off`, out of range the Antaran; lit
-  (`_on`) only while QUICK GAME is under the pointer. The client writes the
-  number when a game starts, loads or is joined (`App::played`).
-* **Lighting**: button words dim blue (84, 115, 162) at rest, white under
-  the pointer, the bullet `MnuBlltR` blue/white. `View` gained `colours`
-  (text colour by rect) and pictures can be keyed `parent/name`;
-  `screen::lit_name()` gives the lit button.
-* **Version**: `v1.2.5` over the layout's `v1.00`.
-* **QUICK GAME**: `new_game::Choices` gained `quick` (race, name, flag,
-  colour, picks), written to `NewGame.ini` by START GAME; QUICK GAME starts
-  it at once, or opens CHOOSE PLAYER RACE when there is none (as the
-  original with no `quickgame.dat`). Works in `--screenshot --click` too.
-* **Credits** (`credits.rs` `lay_out`, drawn by `credit_lines` in
-  `main.rs`): title left, names right one per line, dots between, `/p`
-  breaks titles; the picture at its own size centred (`View::placed`).
-* **Escape**: QA v3 says the original goes back to the menu from all six
-  front screens. Checked by hand on the port's window that it already does
-  (the QA tool's keys never reached it); no change.
-* **MULTI-PLAYER SETUP** (`setup.rs`): opens on LAN with no top-right
-  panel (`panel` is now an `Option`); IP Address or a picked game shows
-  SELECTED GAME INFO. The address boxes fill from `lastIPAddress` and BACK
-  and REQUEST JOIN keep it. GameSpy logo stays off (cthis's choice). Row
-  4.12 notes the address part is done.
-
-Screenshots before and after are in `MOO3_RE/mmqa` (not in
-the repo). A hand-test script for key presses on the running client is
-`hand.ps1` in that thread's scratchpad (not kept); it used user32
-`SetCursorPos`/`keybd_event`.
+* cthis's main checkout fast-forwarded from `bdad1b5` to `c1a8499`
+  (`git merge --ff-only origin/main`); worktrees left alone.
+* **`target/release`** (`cargo build --release --workspace`, 2m 13s). This
+  is also the exe the Linux PC copies: the SMB share `MOO3_Development` is
+  the checkout itself, so `HERMES.md`'s
+  `smb://192.168.86.242/moo3_development/target/release/moo3-client.exe` is
+  this build. Its commit is now written beside it in
+  **`target/release/BUILD_COMMIT.txt`** (hash, subject, build time).
+* **`target/dist`** and the player zip (`tools/package/package.ps1`, 7m 12s):
+  `dist/MOO3-0.1.0-windows-x64.zip` (7.8 MB) and its unzipped folder. Its
+  commit is in `target/dist/BUILD_COMMIT.txt`. There was no older zip to
+  delete (root `dist/` had been removed earlier); the script overwrites a
+  zip of the same version.
+* Lesson: after any rebuild, rewrite the `BUILD_COMMIT.txt` beside it, so QA
+  can tell which commit an exe is. Nothing does this automatically yet; a
+  line in `driver.sh build` and `package.ps1` would.
 
 ## Next
 
@@ -49,7 +34,7 @@ the repo). A hand-test script for key presses on the running client is
 3. **7.4:** make the compare, battle and landing probes assert counts as
    floors; fix or relax `every_section_reads_exactly` for new turn-1 saves.
 
-## Open leads from this thread
+## Open leads from the 7.9 main menu thread
 
 * Which game state runs the front-end menus and how its Escape (state
   field `+4` = 4 in `tGameStateTitleScreen_v2` and the like) is handled:
