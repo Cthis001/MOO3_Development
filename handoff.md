@@ -1,3 +1,24 @@
+# Handoff: plan row 5.10, the original's systems the port lacked (2026-12-18)
+
+Plan followed: the coordinator's list of 5.10 pieces, in order, one PR each from fresh `origin/main` (`claude/plan-5-10-<piece>`). Each piece was traced in `moo3.exe` first, then ported with a test, its RE notes and the 5.10 row. Each was checked with `driver.sh check`, and the pieces that change the simulation also with the compare (`MOO3_COMPARE_DIR=$HOME/MOO3_RE/savegames_backup`) and the soak. Each was merged on green CI.
+
+* **Merged:**
+  * **Zoning, order 62:** PR 389.
+  * **Planet gifts and pulling areas down:** PR 390, which changed the soak hashes.
+  * **The viceroy switch, orders 72 and 4:** PR 391.
+  * **The military queue repeat, order 102:** PR 392. It also fixes the import of ship batch counts.
+  * **Nebula effects:** PR 393. The original gathers them each turn and throws them away; this is bug 85.
+  * **Ganging up and suppression:** PR 394. `SpaceCombat.txt` is never read and every shot's modifiers are 1; this is bug 86.
+  * **The Master's notes:** PR 395, as `moo3_sim::masters_notes` and `moo3_data::rules::masters_notes`. `MASTERSV` turned out to be the notes' seen flags, not player slots. The science report and roadblock sheets are never read, and the encyclopedia keeps no state. `ShpF1`'s missing next note is bug 87.
+  * **The senate and Antaran X movies:** PR 396 (`TurnReport::movies`, played by the client).
+  * **This write-up:** PR 397.
+* **Golden hashes:** unchanged throughout. The soak hashes changed only with PR 390.
+* **5.10 stays In progress.** Two rechecks are traced but not ported, each for a thread of its own:
+  * **Swapping the home system** (`galaxy-generation.md`, "The home system swap"). It changes every new galaxy, so the golden hashes change too. Two things are still open: which class the generator's systems are (their slot `0x6c`), and what sets a planet's `+0x6c` byte.
+  * **Plain leaders in the empire's other jobs** (`leaders.md`, "The empire's other jobs"), with the spy edge and cover-up that read them.
+* **Left for the client:** drawing the Master's notes box on the 34 screens that open notes, and keeping the notes' seen flags in the port's saves.
+* **Not touched:** 5.11, 7.4 and the 6.9 screens.
+
 # Handoff: plan 4.11, the port against itself between two PCs (2026-12-18)
 
 Plan followed: host on the Windows PC and join from the Linux PC (under Wine) through the screens only, play a few turns, close the guest's window mid-game, rejoin, play on, compare with the 2.12 capture, record. The Windows side was driven by screen and mouse here; the Linux side by the Linux thread (xdotool) and cthis, through the coordinator.
