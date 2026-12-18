@@ -214,7 +214,11 @@ pub struct Setup {
     pub player_name: TextField,
     pub game_name: TextField,
     pub chat: TextField,
-    pub panel: Panel,
+    /// The top-right panel, or none: the original opens on LAN with the
+    /// panel empty (`0x4f19e0`), shows SELECTED GAME INFO (`upperRT1`)
+    /// once IP Address is picked (`0x4efeb0`) or a game is, and the
+    /// create panel (`upperRT2`) after CREATE GAME.
+    pub panel: Option<Panel>,
     pub focus: Option<Field>,
     /// Status and chat lines, oldest first.
     pub lines: Vec<String>,
@@ -244,14 +248,14 @@ impl Setup {
             ..TextField::default()
         };
         Setup {
-            connect: Connect::Address,
+            connect: Connect::Lan,
             octets: [octet(), octet(), octet(), octet()],
             your_name: TextField::with(name, 24),
             player_name: TextField::with(name, 24),
             game_name: TextField::with(&format!("{name}'s game"), 24),
             chat: TextField::new(120),
-            panel: Panel::Join,
-            focus: Some(Field::Octet(0)),
+            panel: None,
+            focus: None,
             lines: Vec::new(),
             games: Vec::new(),
             picked: None,
@@ -261,6 +265,29 @@ impl Setup {
             joining: false,
             players: Vec::new(),
         }
+    }
+
+    /// The address boxes filled from the last address used
+    /// (`lastIPAddress`, four numbers apart by dots, any of them empty):
+    /// the original fills them so as it opens (`0x4f19e0`).
+    pub fn with_address(mut self, last: &str) -> Setup {
+        for (o, part) in self.octets.iter_mut().zip(last.split('.')) {
+            o.text = part
+                .chars()
+                .filter(char::is_ascii_digit)
+                .take(o.max)
+                .collect();
+            o.cursor = o.text.chars().count();
+        }
+        self
+    }
+
+    /// The address boxes as the original keeps them in `lastIPAddress`
+    /// (`0x4ef3f0`: the four boxes joined by dots), saved when the screen
+    /// is left by BACK (`0x4efdf0`) and on REQUEST JOIN (`0x4f0350`).
+    pub fn address_kept(&self) -> String {
+        let parts: Vec<&str> = self.octets.iter().map(|o| o.text.as_str()).collect();
+        parts.join(".")
     }
 
     /// Add a status or chat line.
@@ -307,8 +334,9 @@ impl Setup {
             order.extend((0..4).map(Field::Octet));
         }
         match self.panel {
-            Panel::Join => order.push(Field::YourName),
-            Panel::Create => order.extend([Field::PlayerName, Field::GameName]),
+            Some(Panel::Join) => order.push(Field::YourName),
+            Some(Panel::Create) => order.extend([Field::PlayerName, Field::GameName]),
+            None => {}
         }
         order.push(Field::Chat);
         order
@@ -400,12 +428,15 @@ impl Setup {
     pub fn click(&mut self, name: &str, label: &str, panel: Option<Panel>) -> Option<Action> {
         match (panel, name) {
             (None, "RBtnR001") => {
+                // LAN empties the panel (`0x4ef4e0`).
                 self.connect = Connect::Lan;
-                self.focus = Some(Field::YourName);
+                self.panel = None;
+                self.focus = None;
                 Some(Action::Refresh)
             }
             (None, "RBtnR002") => {
                 self.connect = Connect::Address;
+                self.panel = Some(Panel::Join);
                 self.focus = Some(Field::Octet(0));
                 None
             }
@@ -415,11 +446,12 @@ impl Setup {
             }
             (None, "0" | "1" | "2" | "3") => {
                 self.connect = Connect::Address;
+                self.panel = Some(Panel::Join);
                 self.focus = name.parse().ok().map(Field::Octet);
                 None
             }
             (None, "createR") => {
-                self.panel = Panel::Create;
+                self.panel = Some(Panel::Create);
                 self.focus = Some(Field::PlayerName);
                 None
             }
@@ -443,8 +475,9 @@ impl Setup {
                 if self.hosting {
                     Some(Action::Back)
                 } else {
-                    self.panel = Panel::Join;
-                    self.focus = Some(Field::YourName);
+                    // Back to what the connection shows.
+                    self.panel = (self.connect == Connect::Address).then_some(Panel::Join);
+                    self.focus = self.panel.map(|_| Field::YourName);
                     None
                 }
             }
@@ -499,7 +532,7 @@ impl Setup {
                     "{name} goes on with as many players as it had. CREATE GAME to host it."
                 ));
                 self.resume = Some(name);
-                self.panel = Panel::Create;
+                self.panel = Some(Panel::Create);
                 self.focus = Some(Field::PlayerName);
             }
             return None;
@@ -507,7 +540,7 @@ impl Setup {
         if i < self.games.len() {
             self.picked = Some(i);
             self.connect = Connect::Lan;
-            self.panel = Panel::Join;
+            self.panel = Some(Panel::Join);
         }
         None
     }
@@ -596,10 +629,11 @@ impl Setup {
         ScreenContent { view, tables }
     }
 
-    /// What the top-right panel shows: its layout and its view.
-    pub fn panel_content(&self) -> (&'static str, View) {
+    /// What the top-right panel shows: its layout and its view; none
+    /// while it is empty.
+    pub fn panel_content(&self) -> Option<(&'static str, View)> {
         let mut view = View::default();
-        match self.panel {
+        Some(match self.panel? {
             Panel::Join => {
                 view.texts.insert(JOIN_PANEL.into(), String::new());
                 view.texts.insert(
@@ -636,13 +670,13 @@ impl Setup {
                 }
                 (CREATE_PANEL, view)
             }
-        }
+        })
     }
 
     /// The box a click at a panel rect's place goes to: the rects the
     /// text boxes sit in, by their place in the panel.
     pub fn panel_field(&self, rect_at: [f32; 2]) -> Option<Field> {
-        match (self.panel, rect_at) {
+        match (self.panel?, rect_at) {
             (Panel::Join, [x, y]) if x == 77.0 && y == 9.0 => Some(Field::YourName),
             (Panel::Create, [x, y]) if x == 88.0 && y == 9.0 => Some(Field::PlayerName),
             (Panel::Create, [x, y]) if x == 88.0 && y == 32.0 => Some(Field::GameName),
@@ -694,6 +728,12 @@ mod tests {
     fn an_address_is_typed_into_four_boxes() {
         let mut s = Setup::new("Ann");
         assert_eq!(s.typed_address(), None);
+        // The screen opens on LAN with the panel empty; IP Address shows
+        // SELECTED GAME INFO.
+        assert_eq!((s.connect, s.panel), (Connect::Lan, None));
+        assert!(s.panel_content().is_none());
+        assert_eq!(s.click("RBtnR002", "IP Address", None), None);
+        assert_eq!(s.panel, Some(Panel::Join));
         typed(&mut s, "192168");
         assert_eq!(s.focus, Some(Field::Octet(2)));
         typed(&mut s, "0.7");
@@ -712,10 +752,25 @@ mod tests {
     }
 
     #[test]
+    fn the_last_address_fills_the_boxes_and_is_kept() {
+        let s = Setup::new("Ann").with_address("192.168.86.71");
+        assert_eq!(s.typed_address(), Some(format!("192.168.86.71:{PORT}")));
+        assert_eq!(s.address_kept(), "192.168.86.71");
+        // The original's fresh file: empty boxes.
+        let s = Setup::new("Ann").with_address("...");
+        assert_eq!(s.typed_address(), None);
+        assert_eq!(s.address_kept(), "...");
+        assert_eq!(
+            Setup::new("Ann").with_address("10.0").address_kept(),
+            "10.0.."
+        );
+    }
+
+    #[test]
     fn create_then_launch() {
         let mut s = Setup::new("Ann");
         assert_eq!(s.click("createR", "CREATE GAME", None), None);
-        assert_eq!(s.panel, Panel::Create);
+        assert_eq!(s.panel, Some(Panel::Create));
         assert_eq!(s.click("launchR", "LAUNCH", Some(Panel::Create)), None);
         assert_eq!(
             s.click("createR", "CREATE", Some(Panel::Create)),
@@ -726,7 +781,7 @@ mod tests {
             })
         );
         s.hosting = true;
-        let (_, view) = s.panel_content();
+        let (_, view) = s.panel_content().unwrap();
         assert!(view.hide.contains(&"createR".to_owned()));
         assert_eq!(
             s.click("launchR", "LAUNCH", Some(Panel::Create)),
@@ -754,7 +809,7 @@ mod tests {
         assert_eq!(games.rows[0], ["Ours", "5"]);
         s.pick_game(0);
         assert_eq!(s.resume.as_deref(), Some("Ours"));
-        assert_eq!(s.panel, Panel::Create);
+        assert_eq!(s.panel, Some(Panel::Create));
         let c = s.content();
         let games = c.tables.iter().find(|t| t.rect == GAMES).unwrap();
         assert_eq!(games.rows[0][0], "> Ours");
@@ -810,6 +865,7 @@ mod tests {
     #[test]
     fn tab_moves_through_the_boxes() {
         let mut s = Setup::new("Ann");
+        s.click("RBtnR002", "IP Address", None);
         let mut seen = Vec::new();
         for _ in 0..6 {
             s.key(&Key::Tab);

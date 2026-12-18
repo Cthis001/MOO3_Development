@@ -637,7 +637,6 @@ struct Hud {
     race_list: moo3_client::choose_race::Races,
     /// The pages of CREDITS.
     credit_pages: Vec<moo3_client::credits::Page>,
-    quick_race: u8,
     /// What START NEW GAME was last set to.
     game_choices: moo3_client::new_game::Choices,
     /// The MULTI-PLAYER SETUP screen, while it is up, and what its clicks
@@ -940,6 +939,75 @@ fn system_panel_origin(layout: &moo3_data::layout::Layout) -> [f32; 2] {
     [at[0] - root[0], at[1] - root[1]]
 }
 
+/// MULTI-PLAYER SETUP for the player `name`, its address boxes filled
+/// with the last address used (`lastIPAddress`, `0x4f19e0`).
+fn setup_screen(name: &str) -> moo3_client::setup::Setup {
+    let kept = moo3_client::options::Options::load(&moo3_client::options::path());
+    moo3_client::setup::Setup::new(name).with_address(&kept.last_ip_address)
+}
+
+/// Keeps the address in the setup screen's boxes as `lastIPAddress`, as
+/// the original does on BACK (`0x4efdf0`) and REQUEST JOIN (`0x4f0350`).
+fn keep_address(address: &str) {
+    let path = moo3_client::options::path();
+    let mut kept = moo3_client::options::Options::load(&path);
+    if kept.last_ip_address != address {
+        kept.last_ip_address = address.to_owned();
+        if let Err(e) = kept.save(&path) {
+            eprintln!("moo3-client: {e}");
+        }
+    }
+}
+
+/// A credits page's lines in their rect at `at` ([`credits::lay_out`]).
+fn credit_lines(
+    painter: &mut InstallPainter<'_>,
+    at: [f32; 2],
+    page: &moo3_client::credits::Page,
+) -> Vec<Placed> {
+    use moo3_client::credits::{lay_out, Kind};
+    use moo3_client::screen::{Align, Painter};
+    let style = |kind: Kind| TextStyle {
+        words: String::new(),
+        key: None,
+        size: if kind == Kind::Dots { 12.0 } else { 14.0 },
+        font: if kind == Kind::Dots { 0 } else { 1 },
+        align: Align::Left,
+        valign: Align::Left,
+        wrap: false,
+        breaks: false,
+        inset: 0.0,
+        drop: 0.0,
+        colour: None,
+    };
+    let k = painter.scale();
+    let mut measure = |words: &str, kind: Kind| {
+        let st = style(kind);
+        let step = painter.line_step(&st);
+        let image = painter.text(if words.is_empty() { " " } else { words }, &st);
+        let (w, h) = image.map_or((0.0, 0.0), |i| (i.width as f32 / k, i.height as f32 / k));
+        [if words.is_empty() { 0.0 } else { w }, step.unwrap_or(h)]
+    };
+    let pieces = lay_out(page, &mut measure);
+    let mut out = Vec::new();
+    for p in pieces {
+        let Some(mut image) = painter.text(&p.words, &style(p.kind)) else {
+            continue;
+        };
+        if p.kind == Kind::Dots {
+            let w = ((p.width * k) as u32).min(image.width);
+            image = image.crop(0, 0, w, image.height);
+        }
+        let size = [image.width as f32 / k, image.height as f32 / k];
+        out.push(Placed {
+            image,
+            at: [at[0] + p.at[0], at[1] + p.at[1]],
+            size,
+        });
+    }
+    out
+}
+
 fn table(
     painter: &mut InstallPainter<'_>,
     area: &moo3_client::screen::Area,
@@ -1084,7 +1152,6 @@ impl Hud {
             banner: Default::default(),
             race_picks: None,
             credit_pages,
-            quick_race: 0,
             game_choices: moo3_client::new_game::Choices::load(&moo3_client::new_game::path()),
             setup: None,
             setup_actions: Vec::new(),
@@ -1216,6 +1283,58 @@ impl Hud {
     }
 
     /// The picks confirmed for race `choice`, if any.
+    /// QUICK GAME (`0x42e9b0`): with the last single-player game's
+    /// setup kept (the original's `quickgame.dat`, read by `0x454f80`),
+    /// its race and empire name to start again at once, with its flag,
+    /// colour and picks set; with none, CHOOSE PLAYER RACE opens, as for
+    /// NEW GAME.
+    fn quick_game(&mut self) -> Option<(u8, String)> {
+        let q = self
+            .game_choices
+            .quick
+            .clone()
+            .filter(|q| self.race_list.card(q.race).is_some());
+        let Some(q) = q else {
+            self.open_race_screen(0, "");
+            return None;
+        };
+        self.banner = moo3_sim::empire::Banner {
+            flag: q.flag,
+            colour: q.colour,
+        };
+        self.race_picks = q.picks.clone().map(|p| (q.race, p));
+        let name = if q.name.trim().is_empty() {
+            self.race_list.title(q.race).unwrap_or_default()
+        } else {
+            q.name.clone()
+        };
+        Some((q.race, name))
+    }
+
+    /// Remembers the race the person plays (race choice `race`) for the
+    /// main menu's picture, in the settings' `lastRacePlayed`, as the
+    /// original does when a game starts (`0x454c40`) and as it is played
+    /// (`tGameStatePlayingGame_v3`, `0x4d0140`).
+    fn remember_race(&mut self, race: u8) {
+        let Some(n) = self
+            .race_list
+            .card(race)
+            .and_then(|c| moo3_client::menu::race_number(&c.picture))
+        else {
+            return;
+        };
+        self.settings.last_race_played = n;
+        // From the file, so settings not loaded here are kept.
+        let path = moo3_client::options::path();
+        let mut kept = moo3_client::options::Options::load(&path);
+        if kept.last_race_played != n {
+            kept.last_race_played = n;
+            if let Err(e) = kept.save(&path) {
+                eprintln!("moo3-client: {e}");
+            }
+        }
+    }
+
     fn picks_for(&self, choice: u8) -> Option<Vec<u32>> {
         self.race_picks
             .as_ref()
@@ -1239,11 +1358,11 @@ impl Hud {
     fn front_view(&self) -> Option<(moo3_data::layout::Layout, View)> {
         let (name, view) = match self.front.as_ref()? {
             Front::Menu => {
-                let race = self
-                    .race_list
-                    .card(self.quick_race)
-                    .map(|c| c.name.as_str());
-                (moo3_client::menu::LAYOUT, moo3_client::menu::content(race))
+                let lit = moo3_client::screen::lit_name();
+                (
+                    moo3_client::menu::LAYOUT,
+                    moo3_client::menu::content(self.settings.last_race_played, lit.as_deref()),
+                )
             }
             Front::Race(s) => (s.layout(), s.content()),
             Front::NewGame(s) => (moo3_client::new_game::LAYOUT, s.content()),
@@ -1560,10 +1679,15 @@ impl Hud {
                 &content.view,
                 &mut painter,
             );
-            for t in &content.tables {
-                if let Some(area) = areas.iter().find(|a| a.name == t.rect) {
-                    page.extend(table(&mut painter, area, t));
+            let shown = moo3_client::credits::shown_at(&self.credit_pages, {
+                match &self.front {
+                    Some(Front::Credits(opened)) => opened.elapsed().as_secs_f32(),
+                    _ => 0.0,
                 }
+            });
+            let lines = areas.iter().find(|a| a.name == moo3_client::credits::LINES);
+            if let (Some((shown, _)), Some(area)) = (shown, lines) {
+                page.extend(credit_lines(&mut painter, area.at, shown));
             }
             for p in &mut page {
                 p.fade(alpha);
@@ -1652,32 +1776,34 @@ impl Hud {
         )
     }
 
-    /// The setup screen's layouts: the screen and its top-right panel,
-    /// with where the panel goes.
+    /// The setup screen's layouts: the screen and its top-right panel
+    /// (none while it is empty), with where the panel goes.
+    #[allow(clippy::type_complexity)]
     fn setup_layouts(
         &self,
     ) -> Option<(
         moo3_data::layout::Layout,
-        moo3_data::layout::Layout,
+        Option<(moo3_data::layout::Layout, moo3_client::setup::Panel)>,
         [f32; 2],
-        moo3_client::setup::Panel,
     )> {
         use moo3_client::setup;
         let s = self.setup.as_ref()?;
         let screen = self.all.get(&setup::LAYOUT.to_ascii_lowercase())?.clone();
-        let (name, _) = s.panel_content();
-        let panel = self.all.get(&name.to_ascii_lowercase())?.clone();
+        let panel = s.panel_content().and_then(|(name, _)| {
+            let layout = self.all.get(&name.to_ascii_lowercase())?.clone();
+            Some((layout, s.panel?))
+        });
         let at = moo3_client::screen::areas(&screen, [0.0, 0.0], &View::default())
             .into_iter()
             .find(|a| a.name == setup::PANEL_AT)?
             .at;
-        Some((screen, panel, at, s.panel))
+        Some((screen, panel, at))
     }
 
     fn setup_pictures(&mut self, window: [f32; 2]) -> Vec<Placed> {
         let (scale, at) = Hud::setup_fit(window);
         self.fit = (scale, at);
-        let (Some((screen, panel, panel_at, _)), Some(setup)) =
+        let (Some((screen, panel, panel_at)), Some(setup)) =
             (self.setup_layouts(), self.setup.clone())
         else {
             return Vec::new();
@@ -1693,10 +1819,13 @@ impl Hud {
         };
         let content = setup.content();
         let mut out = content_pictures(&screen, [0.0, 0.0], &content, &mut painter);
-        let (_, view) = setup.panel_content();
-        out.extend(lay_out(&panel, panel_at, &view, &mut painter));
+        let panel = panel.zip(setup.panel_content());
+        if let Some(((panel, _), (_, view))) = &panel {
+            out.extend(lay_out(panel, panel_at, view, &mut painter));
+        }
         // The panel's title goes above it, level with CONNECTION.
-        let title = panel.roots().next().and_then(|r| {
+        let title = panel.as_ref().and_then(|((panel, _), _)| {
+            let r = panel.roots().next()?;
             panel
                 .hooks(r)
                 .iter()
@@ -1732,16 +1861,20 @@ impl Hud {
         use moo3_client::setup::Field;
         let (scale, at) = self.fit;
         let q = [(p[0] - at[0]) / scale, (p[1] - at[1]) / scale];
-        let Some((screen, panel, panel_at, which)) = self.setup_layouts() else {
+        let Some((screen, panel, panel_at)) = self.setup_layouts() else {
             return;
         };
         let Some(setup) = self.setup.as_mut() else {
             return;
         };
-        let (_, view) = setup.panel_content();
-        let parts = areas(&panel, panel_at, &view);
+        let (parts, which) = match (&panel, setup.panel_content()) {
+            (Some((panel, which)), Some((_, view))) => {
+                (areas(panel, panel_at, &view), Some(*which))
+            }
+            _ => (Vec::new(), None),
+        };
         let action = if let Some(a) = hit(&parts, q) {
-            setup.click(&a.name, &a.label, Some(which))
+            setup.click(&a.name, &a.label, which)
         } else if let Some(field) = parts
             .iter()
             .rev()
@@ -5408,10 +5541,10 @@ impl App {
         match act {
             FrontAct::Menu(Choice::NewGame) => self.hud.open_race_screen(0, ""),
             FrontAct::Menu(Choice::QuickGame) => {
-                let choice = self.hud.quick_race;
-                let name = self.hud.race_list.title(choice).unwrap_or_default();
-                let choices = self.hud.game_choices.clone();
-                self.start_game(choice, &name, &choices);
+                if let Some((choice, name)) = self.hud.quick_game() {
+                    let choices = self.hud.game_choices.clone();
+                    self.start_game(choice, &name, &choices);
+                }
             }
             FrontAct::Menu(Choice::LoadGame) => {
                 use moo3_client::saves::{self, Mode, Panel};
@@ -5428,7 +5561,7 @@ impl App {
             }
             FrontAct::Menu(Choice::MultiPlayer) => {
                 self.hud.front = None;
-                self.hud.setup = Some(moo3_client::setup::Setup::new(&self.host.name));
+                self.hud.setup = Some(setup_screen(&self.host.name));
             }
             FrontAct::Menu(Choice::Credits) => {
                 self.hud.front = Some(Front::Credits(std::time::Instant::now()));
@@ -5514,11 +5647,21 @@ impl App {
                     }
                     None => {
                         // A single-player game remembers its choices
-                        // for the next (`0x454c40`).
-                        if let Err(e) = s.choices.save(&moo3_client::new_game::path()) {
+                        // and player for the next, and for QUICK GAME
+                        // (`0x454c40`).
+                        let mut choices = s.choices.clone();
+                        choices.quick = Some(new_game::Quick {
+                            race: s.race.choice,
+                            name: s.name.clone(),
+                            flag: self.hud.banner.flag,
+                            colour: self.hud.banner.colour,
+                            picks: self.hud.picks_for(s.race.choice),
+                        });
+                        if let Err(e) = choices.save(&new_game::path()) {
                             eprintln!("moo3-client: {e}");
                         }
-                        self.start_game(s.race.choice, &s.name, &s.choices)
+                        self.hud.game_choices = choices.clone();
+                        self.start_game(s.race.choice, &s.name, &choices)
                     }
                 }
             }
@@ -5545,6 +5688,7 @@ impl App {
             }
         };
         self.session = Session::new(state, player);
+        self.played();
         self.hud.new_game_notes(Some(&record));
         self.session.record = Some(record);
         // Auto-run: the computer plays the player's empire up to that turn.
@@ -5561,6 +5705,19 @@ impl App {
         hud.sitrep.clear();
         self.scene = Scene::build_for(&self.session.state, self.session.player);
         self.fit();
+    }
+
+    /// A game is being played: remember the person's race for the main
+    /// menu.
+    fn played(&mut self) {
+        let race = self
+            .session
+            .player
+            .and_then(|p| self.session.state.empire(p))
+            .map(|e| e.race);
+        if let Some(race) = race {
+            self.hud.remember_race(race);
+        }
     }
 
     /// Leave the network game being set up, back on the setup screen.
@@ -5658,6 +5815,7 @@ impl App {
                     }
                 }
                 Action::Join { address, name } => {
+                    keep_address(&setup.address_kept());
                     setup.say(format!("Joining {address} ..."));
                     setup.joining = true;
                     self.lobby = Some(join_lobby(address, versions(install.as_ref()), name));
@@ -5693,6 +5851,7 @@ impl App {
                     None => setup.say("Create or join a game to chat."),
                 },
                 Action::Back => {
+                    keep_address(&setup.address_kept());
                     if self.lobby.take().is_some() {
                         self.beacon = None;
                         setup.hosting = false;
@@ -5783,6 +5942,7 @@ impl App {
                                 Some(successor),
                             ));
                             self.session = Session::new(state, Some(me));
+                            self.played();
                             self.hud.new_game_notes(Some(&record));
                             self.session.record = Some(record);
                             self.scene = Scene::build_for(&self.session.state, Some(me));
@@ -5865,6 +6025,7 @@ impl App {
                     match load_game(&wanted, self.host.install.as_deref()) {
                         Ok((state, player, record)) => {
                             self.session = Session::new(state, player);
+                            self.played();
                             self.hud.new_game_notes(Some(&record));
                             self.session.record = Some(record);
                             // A loaded game is played here, not over the
@@ -6789,13 +6950,9 @@ fn main() -> ExitCode {
     hud.settings = moo3_client::options::Options::load(&moo3_client::options::path());
     if args.menu {
         hud.front = Some(Front::Menu);
-        // QUICK GAME's race, from the seed.
-        let n = hud.race_list.cards.len().max(1) as u64;
-        let pick = usize::try_from(args.seed % n).unwrap_or(0);
-        hud.quick_race = hud.race_list.cards.get(pick).map_or(0, |c| c.choice);
     }
     if args.multiplayer {
-        hud.setup = Some(moo3_client::setup::Setup::new(&args.name));
+        hud.setup = Some(setup_screen(&args.name));
     }
     let mut session = Session::new(state, player);
     hud.new_game_notes(record.as_ref());
@@ -6850,9 +7007,17 @@ fn main() -> ExitCode {
                 }
             }
             // The front screens lead on to each other here too.
+            let mut start = None;
             match hud.front_act.take() {
                 Some(FrontAct::Menu(moo3_client::menu::Choice::NewGame)) => {
                     hud.open_race_screen(0, "");
+                }
+                Some(FrontAct::Menu(moo3_client::menu::Choice::QuickGame)) => {
+                    // The last game's setup starts at once; with none,
+                    // the race screen.
+                    if let Some((choice, name)) = hud.quick_game() {
+                        start = Some((choice, name, hud.game_choices.clone()));
+                    }
                 }
                 Some(FrontAct::Menu(moo3_client::menu::Choice::LoadGame)) => {
                     use moo3_client::saves::{self, Mode, Panel};
@@ -6905,30 +7070,34 @@ fn main() -> ExitCode {
                 }
                 Some(FrontAct::NewGame(moo3_client::new_game::Done::Start)) => {
                     if let Some(Front::NewGame(s)) = hud.front.take() {
-                        let made = menu_game(
-                            args.install.as_deref(),
-                            args.seed,
-                            &hud.race_list,
-                            (s.race.choice, &s.name, hud.banner),
-                            hud.picks_for(s.race.choice),
-                            &s.choices,
-                        );
-                        match made {
-                            Ok((state, me, record)) => {
-                                session = Session::new(state, me);
-                                hud.new_game_notes(Some(&record));
-                                session.record = Some(record);
-                                player = me;
-                                scene = Scene::build_for(&session.state, player);
-                                if let Some((lo, hi)) = scene.bounds {
-                                    camera.fit(lo, hi);
-                                }
-                            }
-                            Err(e) => eprintln!("error: the new game: {e}"),
-                        }
+                        start = Some((s.race.choice, s.name.clone(), s.choices.clone()));
                     }
                 }
                 _ => {}
+            }
+            if let Some((choice, name, choices)) = start {
+                hud.front = None;
+                let made = menu_game(
+                    args.install.as_deref(),
+                    args.seed,
+                    &hud.race_list,
+                    (choice, &name, hud.banner),
+                    hud.picks_for(choice),
+                    &choices,
+                );
+                match made {
+                    Ok((state, me, record)) => {
+                        session = Session::new(state, me);
+                        hud.new_game_notes(Some(&record));
+                        session.record = Some(record);
+                        player = me;
+                        scene = Scene::build_for(&session.state, player);
+                        if let Some((lo, hi)) = scene.bounds {
+                            camera.fit(lo, hi);
+                        }
+                    }
+                    Err(e) => eprintln!("error: the new game: {e}"),
+                }
             }
             // Saving works here too (loading needs the window).
             for act in std::mem::take(&mut hud.save_acts) {

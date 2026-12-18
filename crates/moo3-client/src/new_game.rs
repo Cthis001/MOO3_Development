@@ -74,7 +74,25 @@ pub struct Choices {
     /// Auto-run to this turn; 0 for none (`0x9d942c`, kept in
     /// `quickgame.dat` too).
     pub auto_run: u32,
+    /// The player of the last single-player game started, which QUICK
+    /// GAME plays again; none until a game was started from START NEW
+    /// GAME (`quickgame.dat` holds the race and its picks too).
+    pub quick: Option<Quick>,
 }
+
+/// The person's side of the last single-player game: the race, the
+/// empire's name, the flag and colour picked and any race picks.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Quick {
+    pub race: u8,
+    pub name: String,
+    pub flag: Option<u8>,
+    pub colour: Option<u8>,
+    pub picks: Option<Vec<u32>>,
+}
+
+/// Keys for [`Quick`] in the remembered choices.
+const QUICK_KEYS: [&str; 5] = ["Race", "EmpireName", "Flag", "Colour", "Picks"];
 
 impl Default for Choices {
     /// The original's settings when nothing was saved (`0x4c2a70`, then
@@ -86,6 +104,7 @@ impl Default for Choices {
             lists: [1, 0, 0, 0, 0],
             flags: [false, false, false, true, false, true],
             auto_run: 0,
+            quick: None,
         }
     }
 }
@@ -126,6 +145,34 @@ impl Choices {
                 c.auto_run = value.trim().parse().unwrap_or(0);
                 continue;
             }
+            if let Some(i) = QUICK_KEYS.iter().position(|k| *k == key) {
+                // The race comes first; the rest belong to it.
+                let value = value.trim();
+                if i == 0 {
+                    c.quick = value.parse().ok().map(|race| Quick {
+                        race,
+                        name: String::new(),
+                        flag: None,
+                        colour: None,
+                        picks: None,
+                    });
+                } else if let Some(q) = &mut c.quick {
+                    match i {
+                        1 => q.name = value.to_owned(),
+                        2 => q.flag = value.parse().ok(),
+                        3 => q.colour = value.parse().ok(),
+                        _ => {
+                            q.picks = Some(
+                                value
+                                    .split(',')
+                                    .filter_map(|p| p.trim().parse().ok())
+                                    .collect(),
+                            )
+                        }
+                    }
+                }
+                continue;
+            }
             let Ok(n) = value.trim().parse::<u8>() else {
                 continue;
             };
@@ -157,6 +204,20 @@ impl Choices {
             out.push_str(&format!("{k}={}\n", u8::from(v)));
         }
         out.push_str(&format!("{AUTO_RUN_KEY}={}\n", self.auto_run));
+        if let Some(q) = &self.quick {
+            let [race, name, flag, colour, picks] = QUICK_KEYS;
+            out.push_str(&format!("{race}={}\n{name}={}\n", q.race, q.name.trim()));
+            if let Some(f) = q.flag {
+                out.push_str(&format!("{flag}={f}\n"));
+            }
+            if let Some(c) = q.colour {
+                out.push_str(&format!("{colour}={c}\n"));
+            }
+            if let Some(p) = &q.picks {
+                let p: Vec<String> = p.iter().map(u32::to_string).collect();
+                out.push_str(&format!("{picks}={}\n", p.join(",")));
+            }
+        }
         out
     }
 
@@ -410,8 +471,21 @@ mod tests {
             lists: [2, 3, 4, 5, 1],
             flags: [true, false, true, false, false, true],
             auto_run: 25,
+            quick: None,
         };
         assert_eq!(Choices::parse(&c.text()), c);
+        // With the last game's player, for QUICK GAME.
+        let mut q = c.clone();
+        q.quick = Some(Quick {
+            race: 5,
+            name: "Terran Union".into(),
+            flag: Some(12),
+            colour: None,
+            picks: Some(vec![3, 0, 7]),
+        });
+        assert_eq!(Choices::parse(&q.text()), q);
+        // Its lines without the race are nothing.
+        assert_eq!(Choices::parse("EmpireName=X\nFlag=3\n").quick, None);
         // Lines out of range or unread keep the defaults.
         let d = Choices::parse("ngoRSpCP=40\nngoRDDDi=x\nnonsense\n");
         assert_eq!(d, Choices::default());
