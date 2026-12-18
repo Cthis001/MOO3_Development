@@ -920,6 +920,10 @@ pub fn resolve_on(
     let mut volleys = 0;
     let mut flying: Vec<Missile> = Vec::new();
     let mut tasks = lead.tasks.iter().copied().peekable();
+    // Each side's look at who is left (`0x544d10`), first drawn as its
+    // goal is made (`0x5449ba`).
+    let mut end_at = [0, 1].map(|_| next_look(0, ai));
+    let mut decided: Option<u8> = None;
     while sides_left(&ships).len() > 1 {
         // The next instant something happens: a mount or rack on a living
         // ship comes ready, or a missile arrives.
@@ -946,6 +950,7 @@ pub fn resolve_on(
             .copied()
             .chain(watch.told.iter().map(|w| w.2))
             .chain(tasks.peek().map(|w| w.0))
+            .chain(end_at)
             .fold(fire_at, i64::min);
         if t > time_limit {
             break;
@@ -981,6 +986,25 @@ pub fn resolve_on(
             }
         }
         if sides_left(&ships).len() < 2 {
+            ended_at = t;
+            break;
+        }
+        // A side looks at who is left (`0x544d10`): when none of the
+        // enemy's task forces, fighters or missiles is still in the fight
+        // it has won, and when none of its own is it has lost. Planets are
+        // made gone (`+0x1e`, `0x46b480`), so they never keep a battle on.
+        for side in 0..2u8 {
+            if end_at[usize::from(side)] != t || decided.is_some() {
+                continue;
+            }
+            end_at[usize::from(side)] = next_look(t, ai);
+            if !standing(&ships, &flying, 1 - side) {
+                decided = Some(side);
+            } else if !standing(&ships, &flying, side) {
+                decided = Some(1 - side);
+            }
+        }
+        if decided.is_some() {
             ended_at = t;
             break;
         }
@@ -1084,7 +1108,11 @@ pub fn resolve_on(
             flying.into_iter().partition(|m| m.arrive_at == t);
         flying = later;
         for m in now {
-            volleys += explode(&mut ships, &m, t, rng);
+            match explode(&mut ships, &m, &ground, t, rng) {
+                Burst::Hit => volleys += 1,
+                Burst::After(next) => flying.push(*next),
+                Burst::Lost => {}
+            }
         }
         if let Some(film) = film.as_deref_mut() {
             for (who, (s, gone)) in ships.iter().zip(&mut gone).enumerate() {
@@ -1102,11 +1130,36 @@ pub fn resolve_on(
     }
     let left = sides_left(&ships);
     BattleReport {
-        winner: (left.len() == 1).then(|| left[0]),
+        winner: decided.or_else(|| (left.len() == 1).then(|| left[0])),
         ships,
         ended_at,
         volleys,
     }
+}
+
+/// Hundredths of a second between a side's looks at who is left (the
+/// goal's `+0x3c`, 5.0), before the jitter.
+pub const END_CHECK: i64 = 500;
+
+/// When a side looks next at who is left: [`END_CHECK`] on, give or take
+/// a third of it in tenths of a second (a coin flip, then a roll below
+/// 18), as its other timers are drawn.
+fn next_look(t: i64, ai: &mut GameRng) -> i64 {
+    let down = ai.range_i64(0, 2) == 0;
+    let tenths = ai.range_i64(0, 18);
+    t + END_CHECK + if down { -tenths } else { tenths } * 10
+}
+
+/// Whether a side still has something in the fight that keeps a battle
+/// on: a ship of a task force, a system ship, a fighter or a missile in
+/// flight. Its planets do not count.
+fn standing(ships: &[CombatShip], flying: &[Missile], side: u8) -> bool {
+    ships
+        .iter()
+        .any(|s| s.side == side && s.present() && !s.planet)
+        || flying
+            .iter()
+            .any(|m| m.side == side && !m.defenses.destroyed)
 }
 
 /// One of `list` by chance.
@@ -1277,10 +1330,29 @@ fn launch(
     Some((aim, missile.arrive_at))
 }
 
+/// What becomes of a missile that got through.
+enum Burst {
+    /// It went off.
+    Hit,
+    /// What it was sent at is gone: it flies on at the nearest enemy.
+    After(Box<Missile>),
+    /// Nothing is left to go after.
+    Lost,
+}
+
 /// A missile that got through goes off at a random ship of the task force
-/// it was sent at, or at another enemy when none of that is left.
-fn explode(ships: &mut [CombatShip], m: &Missile, t: i64, rng: &mut GameRng) -> u32 {
-    let mut targets = prey(ships, m.side);
+/// it was sent at. When none of that is left, it turns on the nearest
+/// ship, orbital or planet from where its target was, or a fighter only
+/// when there is none of those (`0x550ad0`, `0x551a00`), and flies on to
+/// it.
+fn explode(
+    ships: &mut [CombatShip],
+    m: &Missile,
+    ground: &Ground,
+    t: i64,
+    rng: &mut GameRng,
+) -> Burst {
+    let targets = prey(ships, m.side);
     let sent_at = &ships[m.aim];
     let own: Vec<usize> = targets
         .iter()
@@ -1292,17 +1364,37 @@ fn explode(ships: &mut [CombatShip], m: &Missile, t: i64, rng: &mut GameRng) -> 
                     && ships[i].fighter == sent_at.fighter)
         })
         .collect();
-    if !own.is_empty() {
-        targets = own;
+    if own.is_empty() {
+        let Some(&aim) = targets
+            .iter()
+            .min_by_key(|&&k| (ground.between(m.aim, k), k))
+        else {
+            return Burst::Lost;
+        };
+        let reach = Fixed::from_int(if ships[aim].planet {
+            PLANET_STRIKE_RANGE
+        } else {
+            STRIKE_RANGE
+        });
+        let distance = ground.between(m.aim, aim);
+        let way = (distance - reach).max(Fixed::ZERO);
+        return Burst::After(Box::new(Missile {
+            launched_at: t,
+            arrive_at: (t + flight_time(way, MISSILE_SPEED)).max(t + 1),
+            way: distance,
+            reach,
+            aim,
+            ..*m
+        }));
     }
-    let Some(k) = pick(&targets, rng) else {
-        return 0;
+    let Some(k) = pick(&own, rng) else {
+        return Burst::Lost;
     };
     let volley = fire(&m.warhead, &Shot::at(m.reach.min(m.way)), rng);
     for _ in 0..volley.hits {
         ships[k].defenses.take(m.warhead.hit(volley.damage, t), rng);
     }
-    1
+    Burst::Hit
 }
 
 /// Two empires that fight at a star this turn.
@@ -3416,6 +3508,78 @@ mod tests {
             let hit = |i: usize| r.ships[i].defenses.hull < f(1000);
             assert_ne!(hit(1) || hit(2), hit(3) || hit(4));
         }
+    }
+
+    /// A missile whose target is gone flies on at the nearest enemy from
+    /// there and goes off when it gets to it, not at once (5.11).
+    #[test]
+    fn a_missile_whose_target_is_gone_flies_on() {
+        let mut gone = ship(1, 0, 1000);
+        gone.group = Some(0);
+        gone.defenses.destroyed = true;
+        let mut ships = vec![launcher(0, 1, 1000), gone, ship(1, 0, 1000)];
+        let ground = Ground::Flat(f(STRIKE_RANGE + 3257));
+        let m = Missile {
+            side: 0,
+            from: (None, 0),
+            launched_at: 0,
+            arrive_at: 400,
+            way: f(5000),
+            reach: f(STRIKE_RANGE),
+            aim: 1,
+            warhead: ships[0].racks[0].rack.warhead,
+            defenses: ships[0].racks[0].rack.missile,
+        };
+        let Burst::After(next) = explode(&mut ships, &m, &ground, 400, &mut GameRng::new(1)) else {
+            panic!("the missile went off at once");
+        };
+        assert_eq!(next.aim, 2);
+        assert_eq!(next.launched_at, 400);
+        assert_eq!(next.arrive_at, 400 + flight_time(f(3257), MISSILE_SPEED));
+        assert!(next.arrive_at > 400);
+        assert_eq!(ships[2].defenses.hull, f(1000));
+        // With nothing left to go after it is lost.
+        ships[2].defenses.destroyed = true;
+        assert!(matches!(
+            explode(&mut ships, &m, &ground, 400, &mut GameRng::new(1)),
+            Burst::Lost
+        ));
+    }
+
+    /// Planets never keep a battle on (5.11): once a side has only
+    /// planets left, the other side wins at its next look, about five
+    /// seconds in, whatever the planets could still do.
+    #[test]
+    fn a_side_with_only_planets_loses_at_the_next_look() {
+        let planet = CombatShip {
+            planet: true,
+            ..ship(1, 1, 1000)
+        };
+        for seed in 0..20 {
+            let r = resolve_with_retreats(
+                vec![ship(0, 1, 1000), planet.clone()],
+                BattleConfig {
+                    distance: f(5000),
+                    ..cfg()
+                },
+                [None; 2],
+                &mut GameRng::new(seed),
+                &mut GameRng::new(1),
+            );
+            assert_eq!(r.winner, Some(0));
+            assert!((320..=680).contains(&r.ended_at), "{}", r.ended_at);
+            assert!(r.ships.iter().all(CombatShip::alive));
+        }
+        // Ships on both sides fight on to the limit.
+        let r = resolve(
+            vec![ship(0, 1, 50), ship(1, 1, 50)],
+            BattleConfig {
+                distance: f(5000),
+                ..cfg()
+            },
+            &mut GameRng::new(1),
+        );
+        assert_eq!((r.winner, r.ended_at), (None, 10_000));
     }
 
     #[test]

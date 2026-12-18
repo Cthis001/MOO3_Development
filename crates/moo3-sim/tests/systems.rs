@@ -6418,7 +6418,7 @@ fn real_beaten_planets_lose_their_bases() {
     // Unarmed, the ship cannot beat the planet.
     let mut quiet = s.clone();
     fight_battles(&mut quiet, &found);
-    assert_eq!((buildings(&quiet), held(&quiet)), (armed, 0));
+    assert_eq!((buildings(&quiet), held(&quiet)), (armed.clone(), 0));
     // With guns that beat any shield it does.
     let gun = moo3_sim::combat::Weapon {
         max_accuracy: Fixed::ONE,
@@ -6435,6 +6435,14 @@ fn real_beaten_planets_lose_their_bases() {
         visual: 0,
     };
     s.empires[1].designs[d].combat.mounts = vec![gun; 10];
+    // Planets never keep a battle on (5.11): with nothing else of the
+    // defender's there, the ship wins at its first look, about five
+    // seconds in, before it is close enough to beat the planet.
+    let mut alone = s.clone();
+    fight_battles(&mut alone, &found);
+    assert_eq!((buildings(&alone), held(&alone)), (armed, 0));
+    // A ship fast enough to close in beats it before then.
+    s.empires[1].designs[d].combat.speed = Fixed::from_int(1_000_000);
     fight_battles(&mut s, &found);
     assert_eq!((buildings(&s), held(&s)), (others, 2));
 }
