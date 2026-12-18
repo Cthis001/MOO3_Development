@@ -4179,95 +4179,6 @@ pub fn planets_list(
 /// and its VIEW BY box, whose one choice is Dominant.
 pub const PLANET_DETAILS_BOX: &str = "plsShowR";
 pub const PLANET_VIEW_BOX: &str = "plsSorRV";
-pub const PLANET_DETAILS: [&str; 7] = [
-    "None",
-    "Build Queue",
-    "Classification",
-    "Economic",
-    "Military",
-    "Moons",
-    "Special",
-];
-
-/// The planets list with a DETAILS column for choice `details` (an index
-/// into [`PLANET_DETAILS`]): the line keeps its name, holder, people and
-/// unrest, and the details of the viewer's own planets (others' are a
-/// dash). The original's Classification and Special details are not
-/// ported yet (a dash).
-pub fn with_details(
-    state: &GameState,
-    me: EmpireId,
-    t: &mut Table,
-    spots: &[(usize, u8)],
-    details: usize,
-) {
-    if details == 0 {
-        return;
-    }
-    let keep = [0usize, 1, 2, 6];
-    let mut out = Table::new(
-        PLANET_LIST,
-        &[0, 210, 390, 520, 620],
-        &["PLANET", "CONTROLLED BY", "POPULATION", "UNREST", "DETAILS"],
-    );
-    for (row, &(star, orbit)) in t.rows.iter().zip(spots) {
-        let mut line: Vec<String> = keep.iter().filter_map(|k| row.get(*k).cloned()).collect();
-        line.push(planet_detail(state, me, star, orbit, details));
-        out.rows.push(line);
-    }
-    *t = out;
-}
-
-fn planet_detail(
-    state: &GameState,
-    me: EmpireId,
-    star: usize,
-    orbit: u8,
-    details: usize,
-) -> String {
-    let Some(p) = planet_at(state, star, orbit).filter(|p| p.owner == Some(me)) else {
-        return "-".into();
-    };
-    let pct = |k: usize| (u32::from(p.budget.shares.get(k).copied().unwrap_or(0)) + 5) / 10;
-    match details {
-        1 => {
-            let designs = state.empire(me).map(|e| &e.designs);
-            match p.ship_queue.first() {
-                Some(item) => {
-                    let name = designs
-                        .and_then(|d| d.get(usize::from(item.design)))
-                        .map_or_else(|| "Ship".to_owned(), |d| d.name.clone());
-                    format!("{name}, {} trn.", item.turns.max(1))
-                }
-                None if p.planet_queue.is_empty() => "Queues Empty".into(),
-                None => format!("Military Queue Empty, {} planetary", p.planet_queue.len()),
-            }
-        }
-        3 => {
-            use moo3_sim::spending::{IMPROVEMENTS, MILITARY, PLANETARY, RESEARCH, TERRAFORMING};
-            format!(
-                "Econ {}% Mil {}% Plt {}% Terr {}% Res {}%",
-                pct(IMPROVEMENTS),
-                pct(MILITARY),
-                pct(PLANETARY),
-                pct(TERRAFORMING),
-                pct(RESEARCH)
-            )
-        }
-        4 => {
-            let units: usize = p
-                .troops
-                .iter()
-                .filter(|f| f.empire == me)
-                .map(|f| f.units.len())
-                .sum();
-            format!("Ground Units: {units}")
-        }
-        5 => format!("Moons: {}", p.moons.len()),
-        _ => "-".into(),
-    }
-}
-
 /// The DETAILS box's next choice (`back`: the one before).
 pub fn next_planet_details(now: usize, back: bool) -> usize {
     let n = PLANET_DETAILS.len();
@@ -4482,6 +4393,428 @@ pub fn next_planet_sort(now: usize, back: bool) -> usize {
     }
 }
 
+/// The planets screen's line template (`PlanStat2`, root `PlanStat`,
+/// 716 by 79) and how far apart its lines sit: each line's bottom border
+/// is the next one's top.
+pub const PLANET_LINE: &str = "PlanStat2";
+pub const PLANET_LINE_STEP: f32 = 77.0;
+/// The picked line's highlight (`PlanSelBig`).
+pub const PLANET_PICKED: &str = "PlanSelBig";
+/// Where the middle column's template (`PlStInha` for the viewer's own
+/// planets, `PlStUnin` for the rest) and the details template go in a
+/// line: `0x4c9e70` and `0x4cbc60` fill them in place.
+pub const PLANET_MIDDLE_AT: [f32; 2] = [157.0, 1.0];
+pub const PLANET_DETAILS_AT: [f32; 2] = [503.0, 2.0];
+/// The planet's picture (`plstRPic`), 50 by 50, in a line.
+pub const PLANET_PICTURE_AT: [f32; 2] = [12.0, 15.0];
+
+/// One line of the planets screen as the original fills it
+/// (`0x4c9910`, `0x4c9e70`, `0x4ca400`, `0x4cbc60`): the line template's
+/// words and pictures, which middle and details templates go in it, and
+/// theirs.
+#[derive(Debug, Clone, Default)]
+pub struct PlanetLine {
+    pub star: usize,
+    pub orbit: u8,
+    pub view: View,
+    pub middle: &'static str,
+    pub middle_view: View,
+    pub details: &'static str,
+    pub details_view: View,
+    /// The climate the planet's picture is drawn from (temperature index
+    /// and atmosphere, as terraformed) and its picture number, or none
+    /// for a destroyed planet.
+    pub climate: Option<([i64; 2], usize)>,
+}
+
+/// `0x4c9340`: who a planet is to the viewer: 0 the viewer's, 1
+/// another empire's, 2 no one's with the viewer's people on it, 3 no
+/// one's with people, 4 empty.
+pub fn planet_status(p: &moo3_sim::system::Planet, me: EmpireId) -> u8 {
+    match p.owner {
+        Some(o) if o == me => 0,
+        Some(_) => 1,
+        None => {
+            let people: f64 = p.body.regions.iter().map(|r| r.population.to_f64()).sum();
+            if people > 0.0 {
+                3
+            } else {
+                4
+            }
+        }
+    }
+}
+
+/// The DETAILS menu's choices, in the original's order (`0x4cbc60`'s
+/// switch, strings `PLSSDE…`). A planet not the viewer's always shows
+/// Special.
+pub const PLANET_DETAILS: [&str; 5] = [
+    "Build Queue",
+    "Special",
+    "Economic",
+    "Classification",
+    "Military",
+];
+const PLANET_DETAIL_TEMPLATES: [&str; 5] = [
+    "PlanStat_Det_Queue",
+    "PlanStat_Det_Special",
+    "PlanStat_Det_Econ",
+    "PlanStat_Det_Class",
+    "PlanStat_Det_Military",
+];
+
+/// `0x4c8f70`: where the habitability arrow sits on its bar for a climate
+/// class (0 Paradise to 7 R2).
+pub fn habitability_arrow(class: u8) -> f32 {
+    match class {
+        0 | 1 => -3.0,
+        2 => 1.0,
+        3 => 7.0,
+        4 => 16.0,
+        5 => 26.0,
+        6 => 35.0,
+        _ => 44.0,
+    }
+}
+
+const GREEN: [u8; 3] = [0, 255, 0];
+const YELLOW: [u8; 3] = [255, 255, 0];
+const RED: [u8; 3] = [255, 0, 0];
+const CYAN: [u8; 3] = [0, 255, 255];
+
+/// A number with commas between thousands.
+fn grouped(n: i64) -> String {
+    let digits = n.unsigned_abs().to_string();
+    let mut out = String::new();
+    for (i, c) in digits.chars().enumerate() {
+        if i > 0 && (digits.len() - i).is_multiple_of(3) {
+            out.push(',');
+        }
+        out.push(c);
+    }
+    if n < 0 {
+        out.insert(0, '-');
+    }
+    out
+}
+
+/// The line for the planet at `orbit` of `star`, as `me` sees it, with
+/// details choice `details` (an index into [`PLANET_DETAILS`]).
+pub fn planet_line(
+    state: &GameState,
+    me: EmpireId,
+    names: &Names,
+    (star, orbit): (usize, u8),
+    details: usize,
+) -> Option<PlanetLine> {
+    let system = state.galaxy.systems.get(star)?.as_ref()?;
+    let (index, p) = system
+        .planets
+        .iter()
+        .enumerate()
+        .find(|(_, p)| p.orbit == orbit)?;
+    let word = |k: &str, or: &str| names.strings.get(k).unwrap_or(or).to_owned();
+    let status = planet_status(p, me);
+    let b = &p.body;
+    let rules = state.races.as_deref();
+    let empire = state.empire(me);
+    let info = rules
+        .zip(empire)
+        .and_then(|(r, e)| r.race_for(e.id, e.race));
+    let class = rules
+        .zip(info)
+        .map(|(r, i)| moo3_sim::population::climate_class(&r.population, b, i.habitability));
+    let people: f64 = b.regions.iter().map(|r| r.population.to_f64()).sum();
+    let most = rules.zip(info).map_or(0.0, |(r, i)| {
+        i.limit(&r.population, p).to_f64() * b.regions.len() as f64
+    });
+    let mut line = PlanetLine {
+        star,
+        orbit,
+        climate: (!b.destroyed).then(|| {
+            let [t, a] = moo3_sim::population::climate(b);
+            ([t.round(), a.round()], usize::from(p.variant))
+        }),
+        ..PlanetLine::default()
+    };
+    // The name block (`0x4c9910`).
+    let v = &mut line.view;
+    v.texts
+        .insert("plstRPNa".into(), planet_name(state, star, index));
+    v.texts.insert("plstRSiz".into(), b.size.to_string());
+    if let Some(c) = class {
+        v.shift
+            .insert("plsHBInd".into(), [0.0, habitability_arrow(c) - 28.0]);
+    }
+    // The ring round the picture: how full the planet is, in twentieths
+    // (`0x4c9120`, `pic_planetringsm_NN`); none on an empty planet.
+    if people > 0.0 && most > 0.0 {
+        let n = ((people / most * 20.0) as usize).min(19);
+        v.pictures
+            .insert("_univalu".into(), format!("pic_planetringsm_{n:02}"));
+    }
+    // Who holds it (`0x4ca400`).
+    let pop = "plstRPop";
+    if status <= 1 {
+        v.texts
+            .insert(format!("{pop}/@11,5"), word("PLSRCOBY", "Controlled by:"));
+        let owner = p.owner.and_then(|o| state.empire(o));
+        v.texts.insert(
+            format!("{pop}/@11,19"),
+            owner.map(|e| e.name.clone()).unwrap_or_default(),
+        );
+    } else {
+        v.texts
+            .insert(format!("{pop}/@11,5"), word("PLSRUNCO", "Uncontrolled"));
+        v.texts.insert(format!("{pop}/@11,19"), String::new());
+    }
+    // The species line and the dominant people's share are not ported
+    // (the race's display names are not traced); they stay empty.
+    v.texts.insert(format!("{pop}/@3,37"), String::new());
+    if status <= 1 && people > 0.0 {
+        let theirs: f64 = b
+            .regions
+            .iter()
+            .filter(|r| r.people.is_none())
+            .map(|r| r.population.to_f64())
+            .sum();
+        let pct = (theirs / people * 100.0).round() as i64;
+        v.texts.insert(
+            format!("{pop}/@4,53"),
+            word("PLSRDPPC", "%value%%% of population")
+                .replace("%value%", &pct.to_string())
+                .replace("%%", "%"),
+        );
+    } else {
+        v.texts.insert(format!("{pop}/@4,53"), String::new());
+    }
+    // The middle column (`0x4c9e70`).
+    let m = &mut line.middle_view;
+    if status == 0 {
+        line.middle = "PlStInha";
+        let e = &p.economy;
+        let n = |f: moo3_core::Fixed| (f.to_f64().round() as i64).to_string();
+        let item = "plstRItm";
+        m.texts
+            .insert(format!("{item}/@44,51"), format!("AU {}", grouped(e.au)));
+        let need_food = e.bio_food_needed;
+        let need_minerals = e.mineral_food_needed + e.industry_minerals_wanted;
+        let colour = |made: moo3_core::Fixed, need: moo3_core::Fixed| {
+            if need <= moo3_core::Fixed::ZERO {
+                None
+            } else if made > need {
+                Some(GREEN)
+            } else if made == need {
+                Some(YELLOW)
+            } else {
+                Some(RED)
+            }
+        };
+        let cells = [
+            ("EUINRect@6,1/@1,24", n(e.bio), colour(e.bio, need_food)),
+            (
+                "EUINRect@40,1/@1,24",
+                n(e.minerals),
+                colour(e.minerals, need_minerals),
+            ),
+            ("EUINRect@73,1/@1,24", n(e.industry), None),
+            ("EUINRect@105,1/@1,24", n(e.research), None),
+        ];
+        for (k, words, c) in cells {
+            m.texts.insert(k.into(), words);
+            if let Some(c) = c {
+                m.colours.insert(k.into(), c);
+            }
+        }
+        if e.au > 0 {
+            m.colours.insert(format!("{item}/@44,51"), CYAN);
+        }
+        // Unrest (`0x4c9a70`): the regions' average and the worst state's
+        // picture.
+        let regions = b.regions.len().max(1) as f64;
+        let unrest: f64 = b.regions.iter().map(|r| r.unrest.to_f64()).sum::<f64>() / regions;
+        m.texts.insert(
+            "plstRUnr/@0,53".into(),
+            word("PLSRUNRE", "Unrest: %value%")
+                .replace("%value%", &(unrest.round() as i64).to_string()),
+        );
+        let worst = b.regions.iter().map(|r| r.unrest_state).max().unwrap_or(0);
+        let icon = match worst {
+            0 => "ico_plnts_stable",
+            1..=3 => "ico_plnts_unrest",
+            _ => "ico_plnts_revolt",
+        };
+        m.pictures.insert("plstRUnr/EUINRect".into(), icon.into());
+        // The picture sits at its own size in the middle of its box.
+        m.placed.push("EUINRect".into());
+    } else {
+        line.middle = "PlStUnin";
+        let fertility = rules.zip(class).map(|(r, c)| {
+            let levels: Vec<usize> = b
+                .regions
+                .iter()
+                .map(|g| moo3_sim::economy::fertility_level(&r.population, g.ecosystem, c))
+                .collect();
+            let sum: usize = levels.iter().sum();
+            (sum as f64 / levels.len().max(1) as f64).round() as usize
+        });
+        let fertility_words = names.strings.list("PLFRT").unwrap_or_default();
+        let gravity_colour = rules.zip(info).map(|(r, i)| {
+            let f = moo3_sim::economy::gravity_factor(&r.dea, b.gravity, i.gravity).to_f64();
+            if f >= 0.9 {
+                GREEN
+            } else if f >= 0.7 {
+                YELLOW
+            } else {
+                RED
+            }
+        });
+        let rows = [
+            (
+                "plstRInG",
+                word("PLSRINGR", "Gravity"),
+                rating(&names.gravity, b.gravity),
+                gravity_colour,
+            ),
+            (
+                "plstRInF",
+                word("PLSRINFE", "Fertility"),
+                fertility
+                    .and_then(|f| fertility_words.get(f).cloned())
+                    .unwrap_or_else(|| "-".into()),
+                None,
+            ),
+            (
+                "plstRInM",
+                word("PLSRINMI", "Minerals"),
+                rating(&names.mineral_ratings, b.minerals),
+                None,
+            ),
+        ];
+        for (rect, label, value, c) in rows {
+            m.texts.insert(format!("{rect}/@26,3"), label);
+            m.texts.insert(format!("{rect}/@119,3"), value);
+            if let Some(c) = c {
+                m.colours.insert(format!("{rect}/@119,3"), c);
+            }
+        }
+    }
+    // The details column (`0x4cbc60`): the viewer's own planets show the
+    // chosen details, the rest their specials; the heading is always the
+    // population against what the planet holds for the viewer's race.
+    let choice = if status == 0 { details.min(4) } else { 1 };
+    line.details = PLANET_DETAIL_TEMPLATES[choice];
+    let d = &mut line.details_view;
+    d.texts.insert(
+        "@10,1".into(),
+        word("PLSRPOPU", "Population : %current% / %max%")
+            .replace("%current%", &(people.round() as i64).to_string())
+            .replace("%max%", &(most.round() as i64).to_string()),
+    );
+    let item = |s: String| word("PLSRDETI", "- %value%").replace("%value%", &s);
+    let lines: Vec<String> = match choice {
+        0 => {
+            let designs = empire.map(|e| &e.designs);
+            let military = match p.ship_queue.first() {
+                Some(it) => {
+                    let name = designs
+                        .and_then(|d| d.get(usize::from(it.design)))
+                        .map_or_else(|| "Ship".to_owned(), |d| d.name.clone());
+                    word("PLSRBLDQ", "- %buildItem%, %numTurns% trn.")
+                        .replace("%buildItem%", &name)
+                        .replace("%numTurns%", &it.turns.max(1).to_string())
+                }
+                None => word("PLSRBQME", "- Military Queue Empty"),
+            };
+            let planetary = match p.planet_queue.len() {
+                0 => word("PLSRBQPE", "- Planetary Queue Empty"),
+                n => item(format!("{n} planetary")),
+            };
+            d.texts.insert("@7,50#2".into(), String::new());
+            vec![military, planetary]
+        }
+        1 => {
+            let mut specials: Vec<String> = Vec::new();
+            let all = p
+                .specials
+                .iter()
+                .chain(b.regions.iter().flat_map(|r| r.specials.iter()));
+            for s in all {
+                let key = s.name.to_string();
+                let name = names.strings.get(&key).unwrap_or(&key).to_owned();
+                if !specials.contains(&name) {
+                    specials.push(name);
+                }
+            }
+            specials.truncate(2);
+            specials.into_iter().map(item).collect()
+        }
+        2 => {
+            use moo3_sim::spending::{IMPROVEMENTS, MILITARY, PLANETARY, RESEARCH, TERRAFORMING};
+            let pct = |k: usize| {
+                ((u32::from(p.budget.shares.get(k).copied().unwrap_or(0)) + 5) / 10).to_string()
+            };
+            let set = |d: &mut View, at: &str, key: &str, or: &str, v: String| {
+                d.texts.insert(
+                    at.into(),
+                    word(key, or).replace("%value%", &v).replace("%%", "%"),
+                );
+            };
+            set(d, "@7,22", "PLSDECMI", "Mil: %value%%%", pct(MILITARY));
+            set(d, "@73,22", "PLSDECPL", "Plt: %value%%%", pct(PLANETARY));
+            set(
+                d,
+                "@139,22",
+                "PLSDECEC",
+                "Econ: %value%%%",
+                pct(IMPROVEMENTS),
+            );
+            set(d, "@7,36", "PLSDECTE", "Terr: %value%%%", pct(TERRAFORMING));
+            set(
+                d,
+                "@73,36",
+                "PLSDECRE",
+                "Research: %value%%%",
+                pct(RESEARCH),
+            );
+            let rate = (p.tax_rate.to_f64() * 100.0).round() as i64;
+            set(
+                d,
+                "@7,52",
+                "PLSDECTR",
+                "Tax Rate: %value%%%",
+                rate.to_string(),
+            );
+            Vec::new()
+        }
+        3 => {
+            // Planet classes are not ported: the first class word.
+            let classes = names.strings.list("PLCLS").unwrap_or_default();
+            vec![item(classes.first().cloned().unwrap_or_default())]
+        }
+        _ => {
+            let units: usize = p
+                .troops
+                .iter()
+                .filter(|f| f.empire == me)
+                .map(|f| f.units.len())
+                .sum();
+            vec![item(format!("Ground Units: {units}"))]
+        }
+    };
+    let spots: &[&str] = match choice {
+        0 => &["@7,22", "@7,36"],
+        4 => &["@7,22", "@7,36", "@7,50"],
+        2 => &[],
+        _ => &["@7,22", "@7,36"],
+    };
+    for (k, at) in spots.iter().enumerate() {
+        d.texts
+            .insert((*at).into(), lines.get(k).cloned().unwrap_or_default());
+    }
+    Some(line)
+}
+
 pub fn planet_rows(state: &GameState, empire: EmpireId) -> Vec<PlanetRow> {
     let mut out = Vec::new();
     for (star, system) in state.galaxy.systems.iter().enumerate() {
@@ -4680,14 +5013,17 @@ mod tests {
         );
         let (_, t, _) = planets_list(&state, me, [0, 0], 1 << 5);
         assert_eq!(t.rows.len(), 3, "all in a system the empire holds");
-        // DETAILS adds a column for the empire's own planets.
-        let (_, mut t, spots) = planets_list(&state, me, [0, 0], 0);
-        with_details(&state, me, &mut t, &spots, 4);
-        assert_eq!(t.rows[0].len(), 5);
-        let own = spots.iter().position(|s| *s == (1, 2)).unwrap();
-        let other = spots.iter().position(|s| *s == (1, 3)).unwrap();
-        assert_eq!(t.rows[own][4], "Ground Units: 0");
-        assert_eq!(t.rows[other][4], "-");
+        // A line shows the chosen details for the empire's own planets and
+        // the specials for the rest, under the population heading.
+        let names = Names::default();
+        let own = planet_line(&state, me, &names, (1, 2), 4).unwrap();
+        assert_eq!(own.middle, "PlStInha");
+        assert_eq!(own.details, "PlanStat_Det_Military");
+        assert_eq!(own.details_view.texts["@7,22"], "- Ground Units: 0");
+        let other = planet_line(&state, me, &names, (1, 3), 4).unwrap();
+        assert_eq!(other.middle, "PlStUnin");
+        assert_eq!(other.details, "PlanStat_Det_Special");
+        assert!(other.details_view.texts["@10,1"].starts_with("Population : "));
         assert_eq!(next_planet_details(0, true), PLANET_DETAILS.len() - 1);
         // Set Migration marks the picked planet, or unmarks it.
         let star1 = moo3_core::StarId(1);
