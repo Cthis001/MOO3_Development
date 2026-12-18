@@ -760,7 +760,10 @@ struct Hud {
     /// The panel's pick, by place in `main_screen::structure_offers`.
     info_area: usize,
     /// The foreign office shows its DIPLOMACY tab: this list, about this
-    /// empire.
+    /// empire. The original keeps the tab between openings in a byte of
+    /// its interface state (`+0x98` of `0x9d8d94`, field 8: 0 DIPLOMACY,
+    /// 1 ORION SENATE, 2 FOREIGN MATRIX, read at `0x43bbc9`), which starts
+    /// at 0 (`0x4b2d88`), so the screen first opens on DIPLOMACY.
     fo_diplomacy: bool,
     fo_view: main_screen::DiplomacyView,
     fo_them: Option<EmpireId>,
@@ -1227,13 +1230,13 @@ impl Hud {
             expedition_pick: None,
             fleet_picks: main_screen::FleetPicks::default(),
             info_area: 0,
-            fo_diplomacy: false,
+            fo_diplomacy: true,
             fo_view: main_screen::DiplomacyView::Empires,
             fo_them: None,
             fo_theme: None,
             fo_draft: Default::default(),
             fo_senate: false,
-            personnel: Default::default(),
+            personnel: moo3_client::personnel::Picks::first(),
             fo_bill: None,
             fo_propose: false,
             fo_kind: None,
