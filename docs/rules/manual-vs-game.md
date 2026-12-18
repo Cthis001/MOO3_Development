@@ -203,7 +203,7 @@ See #1 and #2. Also:
 | Real time, 2 sides, 10 task forces per side | Stated | The same, in code | Agrees |
 | Draw blocks colonising next turn | Stated | Landing waits while ships of a non-ally are at the star | Game differs in how |
 | Outposts | — | Cannot be attacked in space combat; need a colony (Readme) | Game only |
-| Ganging up | — | Unengaged ships get accuracy bonus; ships under fire from 2+ groups lose accuracy (Readme). Suppression modifiers 0 / 0.05 / 0.3 / 1.0 by engagement, scaled by crew quality 2.0 (recruit) to 0.5 (elite) (`SpaceCombat.txt`) | Game only |
+| Ganging up | — | The Readme says unengaged ships get an accuracy and damage bonus and ships under fire from 2+ groups lose accuracy; `SpaceCombat.txt` has suppression modifiers 0 / 0.05 / 0.3 / 1.0 by engagement, scaled by crew quality 2.0 (recruit) to 0.5 (elite). The code never reads that sheet and every shot's modifiers are 1 (`combat-and-columns.md`, "Ganging up and suppression") | Readme and data only |
 | Shields | Absorb part of each hit | Recharge time, 40% re-enable threshold, 1/3 of excess damage hits the generator | Game only |
 | Bombardment | 4 × 25% or all at once | The same, in code | Agrees. Multiplayer bombardment control was removed in v1.2.5 |
 
