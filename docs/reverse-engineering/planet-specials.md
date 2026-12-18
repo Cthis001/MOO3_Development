@@ -115,8 +115,10 @@ no random generator a range is dropped.
 
 ## What they do each turn
 
-Each system's slot 67 (`0x6d7b20`, after its nebula's modifiers and its
-task forces) runs planet slot `0x5cc` (`0x699f10`) on every planet:
+Each star's slot 67 (`0x6d7b20`, after it gathers its nebula's modifiers
+and its systems' lists into a list it then throws away; see
+[galaxy-generation.md](galaxy-generation.md), "What a nebula does") runs
+planet slot `0x5cc` (`0x699f10`) on every planet:
 
 1. Each of the planet's own specials, slot 9 (`0x6c4d30`): its `Effect`
    list goes on the planet's own list (`+0x50`), unless it reaches the
