@@ -747,7 +747,7 @@ impl Fleets {
         n: i64,
         designs: &[Design],
         ordered: bool,
-        regroup: impl Fn(&Ship) -> u8,
+        regroup: impl Fn(&Ship) -> (u8, Option<StarId>),
         rng: &mut GameRng,
     ) -> i64 {
         let mut destroyed = 0;
@@ -826,8 +826,17 @@ impl Fleets {
     /// empire.
     /// Disband a task force (`0x49a340`): its ships go back to the
     /// reserve, each to wait as `regroup` gives (`0x499b90`, ring by ring,
-    /// last ship first).
-    pub(crate) fn disband(&mut self, task_force: usize, regroup: impl Fn(&Ship) -> u8) {
+    /// last ship first). The reserve is a list of the empire's own
+    /// (`+0x29c`, `tEmpire_v236`, `0x676980`) and at no star: a save keeps
+    /// it apart from the sectors' ships, and the port puts it at the
+    /// empire's home star as [`crate::original::fleets`] does on loading,
+    /// the second value `regroup` gives. So a ship whose task force
+    /// disbands far away is back where new task forces form.
+    pub(crate) fn disband(
+        &mut self,
+        task_force: usize,
+        regroup: impl Fn(&Ship) -> (u8, Option<StarId>),
+    ) {
         let Some(tf) = self.task_forces.get_mut(task_force) else {
             return;
         };
@@ -842,7 +851,11 @@ impl Fleets {
         for id in ships {
             if let Some(s) = self.ships.get_mut(id.0 as usize) {
                 s.task_force = None;
-                s.regroup = regroup(s);
+                let (wait, home) = regroup(s);
+                s.regroup = wait;
+                if let Some(home) = home {
+                    s.star = home;
+                }
             }
         }
     }
@@ -1617,7 +1630,7 @@ mod tests {
         };
         let mut rng = GameRng::new(5);
         // Six draws over four ships: four go, then the rings are empty.
-        let n = fleets.destroy_drawn(0, 6, &d, true, |_| 3, &mut rng);
+        let n = fleets.destroy_drawn(0, 6, &d, true, |_| (3, None), &mut rng);
         assert_eq!(n, 4);
         assert!(fleets
             .ships
@@ -1641,7 +1654,7 @@ mod tests {
         let mut drawn = None;
         for seed in 0..50 {
             let mut f = fleets.clone();
-            let n = f.destroy_drawn(0, 1, &d, true, |_| 3, &mut GameRng::new(seed));
+            let n = f.destroy_drawn(0, 1, &d, true, |_| (3, None), &mut GameRng::new(seed));
             if f.ships[0].gone {
                 assert_eq!(n, 0, "the settler is lost uncounted");
                 assert!(f.task_forces[0].disbanded);
@@ -1653,7 +1666,7 @@ mod tests {
         }
         let seed = drawn.unwrap();
         // A person's task force has no order: it keeps going.
-        let n = fleets.destroy_drawn(0, 1, &d, false, |_| 3, &mut GameRng::new(seed));
+        let n = fleets.destroy_drawn(0, 1, &d, false, |_| (3, None), &mut GameRng::new(seed));
         assert_eq!(n, 1);
         assert!(!fleets.task_forces[0].disbanded);
         assert_eq!(fleets.task_forces[0].rings.escorts, vec![ShipId(1)]);

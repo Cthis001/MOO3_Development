@@ -2372,3 +2372,46 @@ in and region unrest unchanged. Jeloeriue at turn 46 now has a gross of
 is further off (1941 against 533, -379 before), and Neea's at turn 68
 too (2166 against 1065): not traced. Not loaded: the mark itself
 (military `+0x27c`).
+
+### After the strike: region unrest (7.7, 2026-12-18)
+
+Probed against the long game's `AutoSave_00046`/`00047` and
+`00068`/`00069` (`MOO3_RE/longrun`). The unrest rules match; the gaps
+come from what the battles leave behind.
+
+* **Jeloeriue, turn 46.** The extra unrest at the home system (star 3)
+  is all piracy (`UnrestBad` row 2, 3 a point, see
+  `government-unrest-research.md`): the port's piracy there was 24, the
+  original's about 12 (13 read from the next save). Every other entry on
+  the regions' lists matched. Piracy is the peopled regions less the
+  guard, so two things the battle left differ:
+  * the guard: the original kept a ship of design 25 (`StrDesLR099`,
+    hull 5) and orbit 5's `SpaceBas` and `BeamBase`; the port's battle
+    destroyed the ship and beat all three planets, so every one lost its
+    bases. Which ships and planets a real-time battle destroys is 5.11.
+  * the people: the bombardment killed more in the original. With the
+    same strike (2 `Orion IF`, 2 `Orion CR`, 1 `Orion Big LR`: power
+    26,897, so 447 rounds of `0.02 x density` a region), the save's
+    people fit 734 rounds, region by region (from 274 to 300 more than
+    the port's, except one region the port's collateral hit). That is a
+    power of about 44,000: the port's plus one `Orion IF` and one
+    `Orion Big LR`. Not explained: `0x525c70` counts each stack's
+    components times its ship count (as the port does), and the strike
+    calls `0x637720` once at level 4 (`0x637080`, the New Orions'
+    branch). `0x475bd0`, which calls it for each battle, has two callers
+    (`0x4869b4`, `0x4b6cef`), not read yet.
+* **Neea, turn 68.** Not the strike: at star 37 the port's dice made two
+  of JR-483-KAIC's planets (orbits 4 and 5) revolt and join Neea, the
+  original's only one, so the port's Neea holds an extra planet in revolt
+  (1,143 unrest). Revolts roll the port's own dice, so this is not a rule
+  gap.
+* **Fixed: the reserve is at home.** After the strike, the original's
+  New Orions had every ship back at Orion (`AutoSave_00047`): a disbanded
+  task force's ships go to the empire's reserve (`+0x29c`,
+  `tEmpire_v236`, `0x676980`), which is at no star, and the import puts
+  it at the home star. The port left them at the star where the task
+  force disbanded, where no new task force forms (they form from free
+  ships at the capital), so a strike's ships were lost to later strikes.
+  `Fleets::disband` now puts them at the owner's home star. The one-turn
+  compares are unchanged (long game region unrest 164 of 654, treasury
+  41), as the ships only matter on later turns.
