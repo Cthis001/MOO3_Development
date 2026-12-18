@@ -2856,6 +2856,113 @@ impl Hud {
         Some((layout, at, content))
     }
 
+    /// The DIPLOMACY in-box's empires as the original draws them
+    /// (`0x4355a0`): each a `DipEmprR` box with its race's picture,
+    /// framed in its relation's colour, with its waiting messages counted
+    /// and the picked empire's box glowing.
+    fn inbox_boxes(
+        &self,
+        panel: &moo3_data::layout::Layout,
+        at: [f32; 2],
+        state: &GameState,
+        player: Option<EmpireId>,
+        painter: &mut InstallPainter<'_>,
+    ) -> Vec<Placed> {
+        let mut out = Vec::new();
+        let Some(me) = main_screen::shown_empire(state, player) else {
+            return out;
+        };
+        let Some(list) = moo3_client::screen::areas(panel, at, &View::default())
+            .into_iter()
+            .find(|a| a.name == main_screen::DIPLOMACY_LIST)
+        else {
+            return out;
+        };
+        let Some(node) = moo3_client::screen::child_named(
+            panel,
+            main_screen::DIPLOMACY_LIST,
+            main_screen::INBOX_BOX,
+        ) else {
+            return out;
+        };
+        let count = self.strings.as_ref().and_then(|s| s.get("FODMSGCF"));
+        for (i, b) in main_screen::inbox_boxes(state, me).into_iter().enumerate() {
+            let (col, row) = (
+                i % main_screen::INBOX_COLUMNS,
+                i / main_screen::INBOX_COLUMNS,
+            );
+            let to = [
+                list.at[0] + col as f32 * main_screen::INBOX_STEP[0],
+                list.at[1] + row as f32 * main_screen::INBOX_STEP[1],
+            ];
+            if to[1] + main_screen::INBOX_SIZE[1] > list.at[1] + list.size[1] + 1.0 {
+                break;
+            }
+            // The box and its frame in the relation's colour (`RelBordG`),
+            // then the race picture inside the frame (`DipRaceG`), then
+            // the count of waiting messages over it (`MsgsCntR`). The
+            // pending glow (`PndGlowG`, the rect's last picture) shows
+            // only on the picked box.
+            let mut view = View::default();
+            view.pictures
+                .insert(main_screen::INBOX_BOX.into(), String::new());
+            view.tints
+                .insert(format!("{}/c4white2_1pb", main_screen::INBOX_BOX), b.colour);
+            view.hide.push("MsgsCntR".into());
+            view.hide.push("StatIcnR".into());
+            out.extend(moo3_client::screen::lay_out_node_at(
+                panel, node, to, &view, painter,
+            ));
+            if let Some(p) = b
+                .picture
+                .as_deref()
+                .and_then(|p| moo3_client::screen::Painter::picture(painter, p))
+            {
+                out.push(Placed {
+                    image: p,
+                    at: [to[0] + 2.0, to[1] + 2.0],
+                    size: [
+                        main_screen::INBOX_SIZE[0] - 4.0,
+                        main_screen::INBOX_SIZE[1] - 4.0,
+                    ],
+                });
+            }
+            let counter =
+                moo3_client::screen::child_named(panel, main_screen::INBOX_BOX, "MsgsCntR");
+            if let (true, Some(c)) = (b.messages > 0, counter) {
+                let words = count.map_or_else(
+                    || format!("{} Msgs", b.messages),
+                    |w| w.replace("%numMsgs%", &b.messages.to_string()),
+                );
+                let mut v = View::default();
+                v.texts.insert("MsgsCntR".into(), words);
+                let pos = c.position().unwrap_or_default();
+                out.extend(moo3_client::screen::lay_out_node_at(
+                    panel,
+                    c,
+                    [to[0] + pos[0], to[1] + pos[1]],
+                    &v,
+                    painter,
+                ));
+            }
+            if self.fo_them == Some(b.empire) {
+                if let Some(glow) =
+                    moo3_client::screen::Painter::picture(painter, "pic_dipbox_glow")
+                {
+                    out.push(Placed {
+                        image: glow,
+                        at: [to[0] - 1.0, to[1] - 1.0],
+                        size: [
+                            main_screen::INBOX_SIZE[0] + 2.0,
+                            main_screen::INBOX_SIZE[1] + 2.0,
+                        ],
+                    });
+                }
+            }
+        }
+        out
+    }
+
     /// Whether the foreign office is the screen open.
     fn foreign_office_open(&self) -> bool {
         self.open
@@ -3874,6 +3981,18 @@ impl Hud {
                 let list = parts
                     .iter()
                     .find(|a| a.name == main_screen::DIPLOMACY_LIST && a.contains(q));
+                // The empires' boxes.
+                if let (Some(list), main_screen::DiplomacyView::Empires) = (list, self.fo_view) {
+                    let all = main_screen::shown_empire(state, player)
+                        .map(|me| main_screen::diplomacy_empires(state, me))
+                        .unwrap_or_default();
+                    let at = main_screen::inbox_box_at(list.at, q);
+                    if let Some(&them) = at.and_then(|i| all.get(i)) {
+                        self.fo_them = Some(them);
+                        self.fo_draft = Default::default();
+                    }
+                    return (true, None);
+                }
                 if let (Some(list), Some(t)) = (list, inbox.tables.first()) {
                     let row = t.row_at(list.at[1], q[1]);
                     if self.fo_view == main_screen::DiplomacyView::Empires {
@@ -4997,6 +5116,9 @@ impl Hud {
             self.diplomacy_panel(screen, origin, state, player, queued)
         {
             out.extend(content_pictures(panel, at, &content, painter));
+            if self.fo_view == main_screen::DiplomacyView::Empires {
+                out.extend(self.inbox_boxes(panel, at, state, player, painter));
+            }
         }
         if let Some((panel, at, content)) = self.senate_panel(screen, origin, state, player, queued)
         {

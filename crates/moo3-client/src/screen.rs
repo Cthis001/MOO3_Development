@@ -250,6 +250,10 @@ pub struct View {
     /// game shows them at run time (the technology matrix's lit and
     /// ghosted boxes, `TechApp%d`, `GhostedR`).
     pub unlit: Vec<String>,
+    /// Colours the game tints a rect's white pictures with at run time
+    /// (`tBitmapInfoDisplay` and tile colour, `+0x4c`): by the rect's
+    /// name, `name#n` (the n-th rect of that name) or `name/picture`.
+    pub tints: std::collections::BTreeMap<String, [u8; 3]>,
 }
 
 /// A `BINFODSP`'s placement byte, its last (`+0x44`, read by
@@ -546,6 +550,42 @@ fn hidden(layout: &Layout, rect: &Node, name: &str, view: &View) -> bool {
     view.hide.contains(&format!("{prefix}{n}"))
 }
 
+/// The colour the view tints a rect's picture `picture` with, if any.
+fn tint_of(
+    layout: &Layout,
+    rect: &Node,
+    name: &str,
+    picture: Option<&str>,
+    view: &View,
+) -> Option<[u8; 3]> {
+    if view.tints.is_empty() || name.is_empty() {
+        return None;
+    }
+    if let Some(c) = picture.and_then(|p| view.tints.get(&format!("{name}/{p}"))) {
+        return Some(*c);
+    }
+    if let Some(c) = view.tints.get(name) {
+        return Some(*c);
+    }
+    let n = layout
+        .nodes
+        .iter()
+        .filter(|x| x.kind == moo3_data::layout::Kind::Rect && x.name == rect.name)
+        .position(|x| x.id == rect.id)
+        .map_or(0, |i| i + 1);
+    view.tints.get(&format!("{name}#{n}")).copied()
+}
+
+/// `image` with its colours multiplied by `c`.
+fn tinted(mut image: crate::image::Image, c: [u8; 3]) -> crate::image::Image {
+    for px in image.rgba.chunks_exact_mut(4) {
+        for k in 0..3 {
+            px[k] = ((u16::from(px[k]) * u16::from(c[k]) + 127) / 255) as u8;
+        }
+    }
+    image
+}
+
 /// Whether a check box shows ticked, if the view says: by its parent's
 /// name and its own (`parent/name`), by both placed where several share
 /// names (`parent@x,y/name@x,y`), or by its own alone.
@@ -736,6 +776,10 @@ fn place(
                 .and_then(|n| paint.picture(n))
             else {
                 continue;
+            };
+            let image = match tint_of(layout, rect, &name, picture_name(hook), view) {
+                Some(c) => tinted(image, c),
+                None => image,
             };
             // A screen's title bar is pale: its title is in dark words
             // (PLANETS, TECHNOLOGY), as the original draws it.
