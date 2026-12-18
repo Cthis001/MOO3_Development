@@ -1358,6 +1358,28 @@ the empire's name; its list of other empires is not ported. The school's
 description string is not found yet, so that box stays empty until a
 technology is picked.
 
+## GAME MENU's New Game and Race Picks (QA v8)
+
+The drop-down's rows (`GMenuDsp`) are, from the top:
+
+1. New Game... (`NewGameR`)
+2. Race Picks... (`RacePikR`)
+3. Options...
+4. Load Game...
+5. Save Game...
+6. Quit Game...
+
+I checked these rows by clicking them in the port.
+
+* **New Game...** opens `MainUI_QuitCurrentGame_Panel` (`0x44e400`):
+  "Do you want to end the current game?" (`QUITCURG`). Its CONFIRM
+  (`0x44e340`) sets `0x9eba36` and closes the panel, ending the game. In
+  the port it goes back to the main menu. CANCEL and Escape close the
+  panel.
+* **Race Picks...** opens RACE PICKS for the player's race and empire,
+  on the picks it was set up with. Leaving it by its buttons or Escape
+  goes back to the game. The port does not change the race in play.
+
 ## Shipyards FLEETS rows and the Antaran X list (QA v5)
 
 ### FLEETS rows
