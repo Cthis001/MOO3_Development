@@ -32,6 +32,7 @@ pub fn area_order(base_cost: &[i64], kind: AreaKind, add: Fixed, mul: Fixed) -> 
         building: None,
         troop: false,
         governor: false,
+        region: None,
     }
 }
 
@@ -225,11 +226,12 @@ pub fn has_room(areas: &Areas, kind: AreaKind) -> bool {
 }
 
 /// The region a new area of `kind` goes to (`0x651800`, with no request
-/// list): of the regions with room, the best score above -10000; the
-/// first wins a tie. A spaceport needs the empire's `SpcePort`
-/// (empire slot `0x360`) and a region with at least the spaceport's
-/// `Required` people (`0x6696a0`): `spaceports` is that number, `None`
-/// without the technology; a farm needs farms to reach the planet's climate (`farms_reach`).
+/// list and not counting planned places): of the regions with room, the
+/// best score above -10000; the first wins a tie. A spaceport needs the
+/// empire's `SpcePort` (empire slot `0x360`) and a region with at least
+/// the spaceport's `Required` people (`0x6696a0`): `spaceports` is that
+/// number, `None` without the technology; a farm needs farms to reach the
+/// planet's climate (`farms_reach`).
 pub fn pick_region(
     w: &PlacementWeights,
     kind: AreaKind,
@@ -237,6 +239,23 @@ pub fn pick_region(
     spaceports: Option<Fixed>,
     farms_reach: bool,
 ) -> Option<usize> {
+    pick_place(w, kind, regions, spaceports, farms_reach, &[], None).map(|(r, _)| r)
+}
+
+/// `0x651800` in full. Without `asked` (`0x6517e0`), a region's general
+/// slots also lose its places planned and not yet built (`zones`, region
+/// slot `0x7c` asked to count them). With `asked`, the regions of those
+/// places only, and the planned places are not counted; the second
+/// value is then the first of `asked` in the chosen region.
+pub fn pick_place(
+    w: &PlacementWeights,
+    kind: AreaKind,
+    regions: &[RegionFacts],
+    spaceports: Option<Fixed>,
+    farms_reach: bool,
+    zones: &[crate::zoning::Zone],
+    asked: Option<&[u8]>,
+) -> Option<(usize, Option<usize>)> {
     if (kind == AreaKind::Spaceport && spaceports.is_none())
         || (kind == AreaKind::Farm && !farms_reach)
     {
@@ -245,7 +264,19 @@ pub fn pick_region(
     let mut best = Fixed::from_int(-10000);
     let mut pick = None;
     for (i, r) in regions.iter().enumerate() {
-        if !has_room(&r.areas, kind) {
+        let at = match asked {
+            Some(list) => match list.iter().position(|&g| usize::from(g) == i) {
+                Some(j) => Some(j),
+                None => continue,
+            },
+            None => None,
+        };
+        let planned = if asked.is_none() {
+            crate::zoning::planned_in(zones, i)
+        } else {
+            0
+        };
+        if !room_planned(&r.areas, kind, planned) {
             continue;
         }
         if kind == AreaKind::Spaceport && spaceports.is_some_and(|p| r.population < p) {
@@ -254,10 +285,43 @@ pub fn pick_region(
         let s = placement_score(w, kind, r);
         if s > best {
             best = s;
-            pick = Some(i);
+            pick = Some((i, at));
         }
     }
     pick
+}
+
+/// Region slot `0x7c` (`0x6bc6e0`): the spaceport slot for a spaceport;
+/// else the two general slots, less those in use and `planned` places.
+pub fn room_planned(areas: &Areas, kind: AreaKind, planned: usize) -> bool {
+    if kind == AreaKind::Spaceport {
+        return areas.0[2].is_none();
+    }
+    let used = areas.0[..2].iter().filter(|a| a.is_some()).count();
+    2 > used + planned
+}
+
+/// Whether region `region` can still take an area of `kind`
+/// (`0x651e70`): it is there, has room (not counting planned places), and
+/// meets the spaceport's and the farm's needs.
+pub fn fits(
+    kind: AreaKind,
+    regions: &[RegionFacts],
+    region: u8,
+    spaceports: Option<Fixed>,
+    farms_reach: bool,
+) -> bool {
+    let Some(r) = regions.get(usize::from(region)) else {
+        return false;
+    };
+    if !room_planned(&r.areas, kind, 0) {
+        return false;
+    }
+    match kind {
+        AreaKind::Spaceport => spaceports.is_some_and(|p| r.population >= p),
+        AreaKind::Farm => farms_reach,
+        _ => true,
+    }
 }
 
 #[cfg(test)]

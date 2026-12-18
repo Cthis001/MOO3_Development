@@ -1176,6 +1176,14 @@ fn planets(
                 };
                 let (new, command) = match item {
                     governor::Item::Area(kind) => {
+                        // Its place and region are settled as it is
+                        // queued (`0x64b5e0`); with none, nothing is
+                        // queued this turn.
+                        if crate::zoning::queue_area(&mut filled, kind, &sites, &rules.placement)
+                            .is_none()
+                        {
+                            continue;
+                        }
                         let race = info.modifiers(&effects);
                         let tag = crate::modifiers::Tag::new("mBuildAU");
                         let new = crate::improvements::area_order(

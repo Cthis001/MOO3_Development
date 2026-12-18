@@ -811,9 +811,10 @@ disassembly.)
 `BuildArea`, wire tag 32: star, orbit, kind and the queue place, which
 the governor uses; past the end means last), the cost, the queue paid by category 1, the
 score and the region choice. A region's modifiers are the owner's with
-its unrest state's effects, as the port's region output reads them. A
-player's area always goes where the score says (the original's placement
-code can name a region). An area no region takes is lost. Buildings are
+its unrest state's effects, as the port's region output reads them. The
+region is chosen when the area is queued, and a place zoned for it
+(5.10, 2026-12-18; `ships-and-task-forces.md`, "Order 62"); an area no
+region takes is lost. Buildings are
 not ported.
 
 ## Sharing food and minerals (pass 63)

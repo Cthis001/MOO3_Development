@@ -187,6 +187,9 @@ pub struct Planet {
     /// Its classifications and when its owner took it (colony `+0x10`,
     /// `+0x14`, `+0x78`, `+0x7a`, `+0x7b`). See [`crate::classes`].
     pub standing: crate::classes::Standing,
+    /// The colony's area places (colony `+0x70`), two per region; empty
+    /// until one is used. See [`crate::zoning`].
+    pub zones: Vec<crate::zoning::Zone>,
 }
 
 impl Planet {
@@ -526,6 +529,7 @@ impl StarSystem {
             let moons = moons(sheet, rng, &body, t_eq, age_row);
             system.planets.push(Planet {
                 migration_targets: 0,
+                zones: Vec::new(),
                 standing: Default::default(),
                 orbit,
                 variant,
@@ -679,6 +683,7 @@ impl StableHash for Planet {
             h.u8(0x72);
             h.value(&self.standing);
         }
+        crate::zoning::hash(h, &self.zones);
     }
 }
 
@@ -835,8 +840,9 @@ impl Planet {
             };
             vec![one; m.count.clamp(0, MOON_SLOTS) as usize]
         });
-        Planet {
+        let mut planet = Planet {
             migration_targets: 0,
+            zones: Vec::new(),
             standing: Default::default(),
             orbit,
             variant,
@@ -858,7 +864,10 @@ impl Planet {
             labourers: Vec::new(),
             buildings: Vec::new(),
             specials: Vec::new(),
-        }
+        };
+        // The starting areas are its first places (planet slot 210).
+        crate::zoning::rebuild(&mut planet);
+        planet
     }
 }
 

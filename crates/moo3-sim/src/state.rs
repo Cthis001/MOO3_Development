@@ -2644,6 +2644,7 @@ impl GameState {
             building: Some((tech, code)),
             troop: false,
             governor: false,
+            region: None,
         };
         let queue = crate::planet_buildings::queue_of(app).ok_or_else(|| {
             Rejection::Invalid(format!("{} is not built in a planet's queues", app.id))
@@ -3373,6 +3374,7 @@ impl GameState {
                 | Command::SetMigrationTarget { .. }
                 | Command::RemoveBuild { .. }
                 | Command::MoveBuild { .. }
+                | Command::SetZone { .. }
                 | Command::AskMoney { .. }
                 | Command::MarkSmackdown { .. }
                 | Command::PunishEmpire { .. }
@@ -4348,6 +4350,10 @@ impl GameState {
                     mods.mul(tag),
                 );
                 item.governor = self.governs(id);
+                let info = rules
+                    .race_for(empire.id, empire.race)
+                    .ok_or_else(|| Rejection::Invalid("no race".into()))?;
+                let effects = empire.effects();
                 let planet = self
                     .galaxy
                     .systems
@@ -4361,6 +4367,24 @@ impl GameState {
                             star.0
                         ))
                     })?;
+                // Its region is chosen now, and a place planned for it
+                // (`0x64b5e0`).
+                let mut mods = info.modifiers(&effects);
+                mods.0.extend_from_slice(&planet.event_effects);
+                mods.0.extend(crate::specials::planet_effects(planet));
+                for &b in &planet.buildings {
+                    mods.0
+                        .extend_from_slice(crate::planet_buildings::values(&rules.research, b));
+                }
+                let sites = crate::homeworld::area_sites(rules, &info, &mods, planet);
+                let (region, asked) =
+                    crate::zoning::queue_area(planet, area, &sites, &rules.placement).ok_or_else(
+                        || Rejection::Invalid(format!("no place for area {kind} on that planet")),
+                    )?;
+                item.region = Some(region);
+                if asked {
+                    item.governor = false;
+                }
                 let at = usize::from(*at).min(planet.improvement_queue.len());
                 planet.improvement_queue.insert(at, item);
                 Ok(())
@@ -4452,7 +4476,50 @@ impl GameState {
                 if at >= items.len() {
                     return Err(Rejection::Invalid(format!("no item {at} in that queue")));
                 }
-                items.remove(at);
+                let item = items.remove(at);
+                // An area's place goes back to open (`0x6675a0` with 2).
+                if *queue == 2 {
+                    crate::zoning::unqueue(planet, &item);
+                }
+                Ok(())
+            }
+            (
+                Issuer::Empire(id),
+                Command::SetZone {
+                    star,
+                    orbit,
+                    place,
+                    action,
+                    value,
+                    region,
+                },
+            ) => {
+                let asked = !self.governs(id);
+                let planet = self
+                    .galaxy
+                    .systems
+                    .get_mut(star.0 as usize)
+                    .and_then(|s| s.as_mut())
+                    .and_then(|s| s.planets.iter_mut().find(|p| p.orbit == *orbit))
+                    .filter(|p| p.owner == Some(id))
+                    .ok_or_else(|| {
+                        Rejection::Invalid(format!(
+                            "no planet of yours at orbit {orbit} of star {}",
+                            star.0
+                        ))
+                    })?;
+                let done = match action {
+                    0 => crate::zoning::plan(planet, *place, *value, *region, asked),
+                    1 => crate::zoning::set_kind(planet, *place, *value, asked),
+                    2 => crate::zoning::set_region(planet, *place, *region, asked),
+                    3 => crate::zoning::set_state(planet, *place, *value),
+                    _ => false,
+                };
+                if !done {
+                    return Err(Rejection::Invalid(format!(
+                        "cannot zone place {place} that way ({action})"
+                    )));
+                }
                 Ok(())
             }
             (

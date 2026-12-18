@@ -311,11 +311,72 @@ action adds an item, at a place from 0 to 2 (`0x667300`). The port's
 `MoveBuild` (`shipyard::move_item`) keeps the walk; the planets screen
 does not send it yet.
 
-**Order 62** (`tPlanet` slot 1 case `0x3e`) is zoning: its four actions
-(planet slots `0x34c`, `0x35c`, `0x364`, `0x370` = `0x6adb80`,
-`0x6ae2a0`, `0x6ae030`, `0x6ae640`) set an area place's kind (0 to 7),
-region and a flag in the planet's list of places (slot `0x378`), and
-move a queued area to match. Not ported (5.10).
+**Order 62** (`tPlanet` slot 1 case `0x3e`) is zoning (5.10,
+2026-12-18). A colony keeps a list of area places (colony `+0x70` count,
+`+0x74` entries of `0x10` bytes; planet slot `0x378`, `0x6ae7d0`, hands
+out place `i`), two per region. An entry is a kind (`+0`, 0 none, 1 farm
+to 7 recreation; spaceports are never zoned), a flag (`+4`, the owner
+asked for it), a state (`+8`: 0 open, 1 queued, 2 built) and a region
+(`+0xc`, `0xff` none). The save holds it (`0x60a020`: kind, flag, state,
+region and one more byte, always 0 in the autosaves); in the long game's
+autosaves 6 to 10 every flag is 0 and every queued area has a place.
+
+The order reads the place, an action and its arguments; the flag is set
+when the order's issuer field is 0, which is how a person's screen sends
+it (the zoning panel, `tRecDEA`, `0x582d60`, passes 1 to the senders
+`0x6adc50`, `0x6ae420`, `0x6ae150`, `0x6ae690`):
+
+| Action | Planet slot | What it does |
+|---|---|---|
+| 0 | `0x34c`, `0x6adb80` | An open place takes a kind and a region (and the flag). Refused for a kind past 7, a place or a region past twice the regions (the region is checked against the places), or a place not open. |
+| 1 | `0x35c`, `0x6ae2a0` | Sets the flag, then a new kind. Open: kind 0 also clears the region. Queued: the queued area of the old kind and region (type 2, code `0x020000RR`) takes the new kind (its cost stays) and, when asked, becomes the person's (`+0x20` 0); kind 0 empties the place and takes the area out. Built: refused. |
+| 2 | `0x364`, `0x6ae030` | A place with a kind, not built, takes a region; an open one also the flag. For a queued one it looks for the area among type 0 items with code 1, which never matches (`original-bugs.md` row 80). |
+| 3 | `0x370`, `0x6ae640` | Sets the state to anything. |
+
+**Who uses the places.** The homeworld's starting areas are written in
+as built places (slot 210, `0x6adab0`, from `0x4062d0`): region by region,
+each general area in turn. When the governor queues an area (`0x64b5e0`,
+from `0x64ab80` and the military area path `0x6964d0`) it first lists
+the open places of that kind the owner asked for (slot `0x380`,
+`0x6ae880`). With none, it picks a region (`0x6517e0`: `0x651800` with
+no list, where a region's two general slots also lose the places planned
+for it and not built, region slot `0x7c` `0x6bc6e0` with its third
+argument set), takes the first place with no kind (slot `0x384`,
+`0x6ae9f0`) and sends order 62 three times: the kind, the region and
+state 1; no region or no free place queues nothing. With a list it picks
+among their regions only (`0x651800` with the list, the planned places
+not counted) and sets the chosen place, or the first in the list when
+none suits, to state 1; the area is then the person's (entry `+0x20` 0)
+and goes to that region. The governor's spaceports skip all this
+(`0x6517e0(8)`). The item's placement code is `0x020000RR`.
+
+Each turn an area the queue reaches is checked (`0x64b7a0`; the governor
+runs the same over its queue, `0x64ba60`): when its region cannot take
+it any more (`0x651e70`: room not counting planned places, the
+spaceport's technology and people, farms reaching the climate) it gets
+the best region again (`0x6517e0`), or leaves the queue when there is
+none (`0x667630` with 2). A finished area goes to its region through
+the region's own add (AI planet slot 20, region slot 28), or, with no
+room there, where `0x6517e0` says; then `0x667200` marks a place built:
+for a person's item a queued asked-for place of its kind and region,
+else the first queued place of its kind, whatever the region. An area
+taken out of the queue (`0x6675a0` and `0x667630` with 2, through
+`0x667450`) sets its queued place, matched by kind, region and the flag
+being the person's, back to open with its kind and region (`0x6ae580`),
+which loses a governor's place for good (row 81).
+
+The port: `moo3_sim::zoning` (the list on `Planet::zones`, empty until
+used; the four actions; `queue_area`, `recheck`, `mark_built`,
+`unqueue`, `rebuild`), `Command::SetZone` (tag 85),
+`BuildItem::region`, `improvements::pick_place`. `BuildArea` zones as the
+governor does for both a person and the governor (the original's
+screens send their own orders 61 and 62; their exact sequence is not
+traced). Not ported: the order's signed kind (a kind below 0 passes the
+original's check), the place the original's finish reports when a
+re-check moved the area (it reports the old region; the port the new
+one), and the governor's own pre-turn pass (`0x64ba60`), which the
+queue's check stands for. What a planet that changes hands does to its
+places is not traced.
 
 ## Design orders
 

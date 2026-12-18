@@ -330,6 +330,7 @@ fn planet(p: &gam::Planet) -> Planet {
         specials: p.specials.iter().filter_map(special).collect(),
         // Set once the empires are known ([`empires`]).
         migration_targets: 0,
+        zones: Vec::new(),
         standing: Default::default(),
     }
 }
@@ -1160,11 +1161,17 @@ fn colony(planet: &mut Planet, p: &gam::Planet, c: &gam::Colony) {
                     building: None,
                     troop: false,
                     governor: n[4] != 0,
+                    region: None,
                 };
                 match e.tag >> 32 {
                     1 => {}
                     2 => {
                         AreaKind::from_code(i64::from(item.design))?;
+                        // Its placement code (`+0x24`): `0x020000RR`
+                        // names the region it was queued for.
+                        if n[5] >> 24 == 2 {
+                            item.region = Some(n[5] as u8);
+                        }
                     }
                     _ => {
                         let t = tag(e.tag);
@@ -1187,6 +1194,18 @@ fn colony(planet: &mut Planet, p: &gam::Planet, c: &gam::Colony) {
     planet.ship_queue = queue(&c.markets[0]);
     planet.planet_queue = queue(&c.markets[1]);
     planet.improvement_queue = queue(&c.markets[2]);
+    // Its area places (`+0x70`, `0x60a020`): kind, asked-for flag, state,
+    // region and a byte not placed.
+    planet.zones = c
+        .field_70
+        .iter()
+        .map(|&(kind, asked, state, region, _)| crate::zoning::Zone {
+            kind,
+            asked: asked != 0,
+            state: state as u8,
+            region,
+        })
+        .collect();
 }
 
 /// Every empire's designs, ships and task forces.
