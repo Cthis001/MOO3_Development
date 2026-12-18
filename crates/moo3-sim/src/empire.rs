@@ -402,6 +402,10 @@ pub struct Ledger {
     /// Interest on a treasury in debt at the start of the turn (`+0x328`,
     /// slot 302). The next turn pays it as budget item 4.
     pub debt_interest: i64,
+    /// The gifts its planets will send next (`+0x330`, empire slot 26 at
+    /// the end of slot 77; order 101 moves a planet's in or out). See
+    /// [`crate::gifts`].
+    pub planet_gifts: i64,
 }
 
 impl Empire {

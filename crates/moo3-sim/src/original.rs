@@ -154,9 +154,15 @@ fn region(r: &gam::Region) -> Region {
     let mut areas = Areas::default();
     let mut area_buildings: [Vec<Tag>; 3] = Default::default();
     let mut working: [Vec<crate::labour::Labourer>; 3] = Default::default();
+    let mut marked = [None; 3];
     for (i, a) in r.activities.iter().enumerate() {
         if let Some(a) = a {
             areas.0[i] = AreaKind::from_code(i64::from(a.kind));
+            // Marked to be pulled down (`+0xd`), with the kind to zone in
+            // its place (`+0x30`).
+            if a.field_0c[1] != 0 {
+                marked[i] = Some(a.field_30);
+            }
             area_buildings[i] = a.units.iter().map(|u| tag(u.tag)).collect();
             working[i] = labourers(&a.population);
         }
@@ -177,6 +183,7 @@ fn region(r: &gam::Region) -> Region {
         // Region `+0x40`.
         infrastructure: fixed(r.field_38[1]),
         specials: r.specials.iter().filter_map(special).collect(),
+        marked,
     }
 }
 
@@ -300,6 +307,7 @@ fn moon(m: &gam::Moon) -> Body {
             labourers: Default::default(),
             infrastructure: Fixed::ONE,
             specials: Vec::new(),
+            marked: Default::default(),
         })
         .collect();
     body(&m.body, regions)
@@ -1206,6 +1214,10 @@ fn colony(planet: &mut Planet, p: &gam::Planet, c: &gam::Colony) {
             region,
         })
         .collect();
+    // Its gift to the empire: whether it sends it (`+0xac`) and how much
+    // (`+0xb0`).
+    planet.budget.gift_on = c.field_ac != 0;
+    planet.budget.gift = i64::from(c.field_b0 as i32);
 }
 
 /// Every empire's designs, ships and task forces.

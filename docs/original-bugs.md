@@ -94,6 +94,7 @@ finds another one.
 | 80 | **Moving a queued area's zone to another region does not move the area.** Order 62's region action looks for the queued area among the queue's items of type 0 with placement code 1, and no area is one, so the area is still built in the old region while its place names the new one. | `0x6ae030` compares item `+0xc` with the kind's sign and item `+0x24` with 1 | `moo3_sim::zoning::set_region` changes the place only | [ships-and-task-forces.md](reverse-engineering/ships-and-task-forces.md), "Order 62" |
 | 81 | **An area the governor queued and someone took out of the queue loses its place for good.** Taking it out sets its place back to open with its kind and region, so the place is neither free (it has a kind) nor one the owner asked for (its flag is clear), and it still counts against its region's room. | `0x667450` with 2 calls `0x6ae580`, which keeps kind and region | `moo3_sim::zoning::unqueue` does the same | [ships-and-task-forces.md](reverse-engineering/ships-and-task-forces.md), "Order 62" |
 | 82 | **Zoning checks the region against the number of places.** A region number up to twice the planet's regions is taken, so a place can name a region the planet does not have; its area is then placed wherever the score says. | `0x6adb80`, `0x6adc50`, `0x6ae030`, `0x6ae150` compare it with planet slot `0x55c` times 2 | `moo3_sim::zoning::plan`, `set_region` take it; the queue check gives the area another region | [ships-and-task-forces.md](reverse-engineering/ships-and-task-forces.md), "Order 62" |
+| 83 | **Switching a planet's gift on or off moves the ledger by the whole gift.** The ledger's gifts from planets count what reaches the treasury, after what is lost on the way, but order 101 adds or takes off the planet's gift before the loss. The next end of turn works the line out afresh. | `tPlanet` slot 1 case `0x65`, empire slot 295 (`0x67ddf0`) | `GameState` applies `Command::SetGift` the same way | [economy-turn.md](reverse-engineering/economy-turn.md), "Planet gifts" |
 
 ## Fixed rather than kept
 
@@ -103,6 +104,10 @@ These original faults are corrected:
   as its start. The port records the right star
   ([galaxy-generation.md](reverse-engineering/galaxy-generation.md)). Keeping it would only
   corrupt the port's own records and would not change play.
+* Orders 2 and 103 (`tPlanet` slot 1 cases 2 and `0x67`) write to the area in the slot they name
+  without checking there is one, so naming an empty slot writes through a null pointer. The
+  port refuses the order ([economy-turn.md](reverse-engineering/economy-turn.md), "Pulling
+  areas down").
 * Losing the host ends the original's network game for everyone
   ([multiplayer-protocol.md](design/multiplayer-protocol.md)). The port picks the next host and
   plays on (4.7). The compare thread found this missing from the list (2026-12-17).

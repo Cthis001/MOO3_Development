@@ -81,6 +81,9 @@ pub struct RaceRules {
     pub interest: moo3_data::rules::RateAdjustments,
     /// What found event specials start (`Specials.txt`'s `EffectTable`).
     pub special_events: Vec<moo3_data::rules::specials::planet::EffectRow>,
+    /// The share of a building's price pulling it down pays back
+    /// (`CostandValue` `ScrapVal`, row 0).
+    pub scrap_value: Fixed,
 }
 
 // The race table's food columns are `f64`, but nothing compares them in a
@@ -147,6 +150,7 @@ impl RaceRules {
             names: crate::names::NameRules::default(),
             interest: rules.interest,
             special_events: rules.planet_specials.effects.clone(),
+            scrap_value: rules.scrap_values[0],
         }
     }
 
@@ -1587,6 +1591,11 @@ pub(crate) struct EmpireIncome {
     /// Planets that scrapped something, by star and orbit, with the
     /// spending category it was kept up from.
     pub scrapped: Vec<(moo3_core::StarId, u8, usize)>,
+    /// What its planets' gifts brought this turn ([`crate::gifts`]), for
+    /// the treasury.
+    pub gifts: i64,
+    /// The gifts its planets will send next turn, for the ledger.
+    pub planned_gifts: i64,
 }
 
 /// The ability of the leader in a planet's job (kinds `0x7`, `0x15` and
@@ -1751,6 +1760,66 @@ fn refresh_upkeep(
     clearing
 }
 
+/// `MoneyTransferInefficiency` row 0 (`0x686ba0(0)`).
+fn gift_loss(rules: &RaceRules) -> Fixed {
+    rules
+        .government
+        .transfer_loss
+        .first()
+        .copied()
+        .unwrap_or(Fixed::ZERO)
+}
+
+/// Each owned planet works out the gift it will send next (empire slot
+/// 26 at the end of slot 77, planet slot 26), and its empire's ledger
+/// sums what will arrive.
+fn plan_gifts(
+    rules: &RaceRules,
+    systems: &mut [Option<StarSystem>],
+    lanes: &[crate::lanes::Lane],
+    empires: &[EmpireEconomy<'_>],
+    income: &mut [EmpireIncome],
+) {
+    let government = government_areas(rules, systems, lanes, empires);
+    let factor = rules.planet_ai.get("Gift2Emp").round();
+    let loss = gift_loss(rules);
+    for (star, s) in systems.iter_mut().enumerate() {
+        for (index, planet) in s.iter_mut().flat_map(|s| s.planets.iter_mut()).enumerate() {
+            let Some((slot, empire)) = planet
+                .owner
+                .map(|o| o.0 as usize)
+                .and_then(|i| empires.get(i).map(|e| (i, e)))
+            else {
+                continue;
+            };
+            let Some(info) = rules.race_for(empire.id, empire.race) else {
+                continue;
+            };
+            let mut mods = planet_modifiers(&info, rules, empire.effects, planet);
+            if let Some(extra) = government.planets.get(star).and_then(|s| s.get(index)) {
+                mods.0.extend_from_slice(extra);
+            }
+            let level = |tag: &str| {
+                usize::try_from(mods.add(crate::modifiers::Tag::new(tag)).round()).unwrap_or(0)
+            };
+            let terraform = terraform_of(rules, &info, &mods, planet).to_finish(&planet.body);
+            let gift = crate::gifts::plan(
+                planet,
+                &crate::gifts::Facts {
+                    factor,
+                    research_prices: &rules.dea.overdrive_research,
+                    research_level: level("OverRsch"),
+                    build_prices: &rules.dea.overdrive_production,
+                    build_level: level("OverProd"),
+                    terraform,
+                },
+            );
+            planet.budget.gift = gift;
+            income[slot].planned_gifts += crate::gifts::received(planet.budget.transfer(), loss);
+        }
+    }
+}
+
 /// Every owned planet spends its budget and its queues finish what they
 /// can: planet slot 45, at the end of the empires' slot 78, in the step
 /// after the orders (`0x4ac530`). It reads last turn's figures and the
@@ -1810,6 +1879,23 @@ fn spend_budgets(
         } else {
             crate::spending::available(&planet.budget, planet.economy.gross_product)
         };
+        // A marked area is pulled down (`0x6a4580`); what it pays back
+        // reaches the balance after the budget is split.
+        let (paid_back, _) = crate::demolition::turn(
+            planet,
+            &crate::demolition::Facts {
+                owner: empire.id,
+                base_cost: &rules.dea.base_cost,
+                jobs: std::array::from_fn(|i| {
+                    crate::economy::AreaKind::from_code(i as i64 + 1)
+                        .map_or(Fixed::ZERO, |k| crate::economy::jobs(&rules.dea, k))
+                }),
+                research: &rules.research,
+                scrap_value: rules.scrap_value,
+                mods: &mods,
+                state_mods: &rules.state_mods,
+            },
+        );
         let gone = crate::scrapping::scrap(
             &crate::scrapping::Costs {
                 rate: building_rate * mods.mul(crate::upkeep::MAINTENANCE),
@@ -1850,6 +1936,10 @@ fn spend_budgets(
                 clearing,
             },
         );
+        planet.budget.balance = planet.budget.balance.saturating_add(paid_back);
+        // The gift goes to the empire (slots 185 and 294), less what is
+        // lost on the way.
+        income[slot].gifts += crate::gifts::received(bought.sent, gift_loss(rules));
         // What was left paid toward clearing the planet's terraform
         // specials (slots 374 and 328).
         if bought.clearing > 0 {
@@ -2175,6 +2265,7 @@ pub(crate) fn produce(
     for ((i, (product, trade)), e) in income.iter_mut().zip(gross).zip(empires) {
         i.taxes = empire_taxes(product, trade, e.taxes.empire);
     }
+    plan_gifts(rules, systems, lanes, empires, &mut income);
     income
 }
 
@@ -2251,6 +2342,7 @@ mod tests {
             labourers: Default::default(),
             infrastructure: Fixed::ONE,
             specials: Vec::new(),
+            marked: Default::default(),
         };
         let [a, b] = areas;
         Planet {

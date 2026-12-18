@@ -1352,6 +1352,11 @@ impl GameState {
                 }
                 e.treasury = e.treasury.saturating_add(i.taxes);
                 e.ledger.taxes = i.taxes;
+                // The planets' gifts reach the treasury at the end of slot
+                // 77 (`+0x32c`), and the ledger shows the next ones
+                // (`+0x330`, empire slot 26).
+                e.treasury = e.treasury.saturating_add(i.gifts);
+                e.ledger.planet_gifts = i.planned_gifts;
                 let mut mods = rules
                     .race_for(e.id, e.race)
                     .map(|i| tech_modifiers(i.race))
@@ -2126,6 +2131,27 @@ impl GameState {
             .get_mut(at.0 .0 as usize)
             .and_then(|s| s.as_mut())
             .and_then(|s| s.planets.iter_mut().find(|p| p.orbit == at.1))
+    }
+
+    /// `id`'s planet at `orbit` of `star`, for an order to it.
+    fn own_planet_mut(
+        &mut self,
+        id: EmpireId,
+        star: moo3_core::StarId,
+        orbit: u8,
+    ) -> Result<&mut crate::system::Planet, Rejection> {
+        self.galaxy
+            .systems
+            .get_mut(star.0 as usize)
+            .and_then(|s| s.as_mut())
+            .and_then(|s| s.planets.iter_mut().find(|p| p.orbit == orbit))
+            .filter(|p| p.owner == Some(id))
+            .ok_or_else(|| {
+                Rejection::Invalid(format!(
+                    "no planet of yours at orbit {orbit} of star {}",
+                    star.0
+                ))
+            })
     }
 
     /// `id`'s planets, by star and orbit.
@@ -3375,6 +3401,9 @@ impl GameState {
                 | Command::RemoveBuild { .. }
                 | Command::MoveBuild { .. }
                 | Command::SetZone { .. }
+                | Command::SetGift { .. }
+                | Command::MarkArea { .. }
+                | Command::ReplaceArea { .. }
                 | Command::AskMoney { .. }
                 | Command::MarkSmackdown { .. }
                 | Command::PunishEmpire { .. }
@@ -4518,6 +4547,57 @@ impl GameState {
                 if !done {
                     return Err(Rejection::Invalid(format!(
                         "cannot zone place {place} that way ({action})"
+                    )));
+                }
+                Ok(())
+            }
+            (Issuer::Empire(id), Command::SetGift { star, orbit, on }) => {
+                let planet = self.own_planet_mut(id, *star, *orbit)?;
+                // A change moves the gift in or out of the ledger's gifts
+                // from planets (empire slot 295, `0x67ddf0`).
+                let b = &mut planet.budget;
+                if b.gift_on == *on {
+                    return Ok(());
+                }
+                let change = if *on { b.gift } else { -b.gift };
+                b.gift_on = *on;
+                if let Some(e) = self.empire_mut(id) {
+                    e.ledger.planet_gifts += change;
+                }
+                Ok(())
+            }
+            (
+                Issuer::Empire(id),
+                Command::MarkArea {
+                    star,
+                    orbit,
+                    region,
+                    slot,
+                    on,
+                },
+            ) => {
+                let planet = self.own_planet_mut(id, *star, *orbit)?;
+                if !crate::demolition::mark(planet, *region, *slot, *on) {
+                    return Err(Rejection::Invalid(format!(
+                        "no area in slot {slot} of region {region}"
+                    )));
+                }
+                Ok(())
+            }
+            (
+                Issuer::Empire(id),
+                Command::ReplaceArea {
+                    star,
+                    orbit,
+                    region,
+                    slot,
+                    kind,
+                },
+            ) => {
+                let planet = self.own_planet_mut(id, *star, *orbit)?;
+                if !crate::demolition::replace(planet, *region, *slot, *kind) {
+                    return Err(Rejection::Invalid(format!(
+                        "no area in slot {slot} of region {region}"
                     )));
                 }
                 Ok(())

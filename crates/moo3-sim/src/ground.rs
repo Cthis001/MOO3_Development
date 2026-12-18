@@ -2807,6 +2807,7 @@ mod tests {
             labourers: Default::default(),
             infrastructure: Fixed::ONE,
             specials: Vec::new(),
+            marked: Default::default(),
         };
         let mut p = Planet {
             migration_targets: 0,

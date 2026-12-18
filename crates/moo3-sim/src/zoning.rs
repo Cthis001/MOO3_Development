@@ -278,6 +278,24 @@ pub fn mark_built(planet: &mut Planet, kind: u8, governor: bool, region: Option<
     }
 }
 
+/// An area of `kind` left region `region` (planet slot 213, `0x6adde0`
+/// with state 2, from region slot 29): the first place built with that
+/// kind for that region is cleared.
+pub fn release(planet: &mut Planet, kind: u8, region: usize) {
+    if kind > 7 || region >= planet.body.regions.len() {
+        return;
+    }
+    let n = places(planet);
+    if let Some(z) = planet
+        .zones
+        .iter_mut()
+        .take(n)
+        .find(|z| z.kind == kind && usize::from(z.region) == region && z.state == BUILT)
+    {
+        *z = Zone::default();
+    }
+}
+
 /// An area left the queue unbuilt (`0x667450` from `0x667630` or
 /// `0x6675a0` with 2: a person took it out, or it could not be built):
 /// its place, queued with the item's kind and region and the flag of
@@ -399,11 +417,11 @@ pub(crate) fn recheck(
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use crate::economy::{AreaKind, Areas};
 
-    fn planet(regions: usize) -> Planet {
+    pub(crate) fn planet(regions: usize) -> Planet {
         use crate::system::{Body, Region};
         use moo3_core::Fixed;
         let region = Region {
@@ -420,6 +438,7 @@ mod tests {
             labourers: Default::default(),
             infrastructure: Fixed::ONE,
             specials: Vec::new(),
+            marked: Default::default(),
         };
         Planet {
             migration_targets: 0,
