@@ -1443,6 +1443,14 @@ On the first turn of a new game the original shows the following.
 * RECALL AGENTS (`espRReAg`) is greyed until a picked empire holds the
   player's agents.
 
+## Victory OVERVIEW's naval balance flags (QA v4)
+
+`OursBBox` and `ThrsBBox`, beside "Ours" and "Theirs", show the two
+empires' flags. `0x45e1bd` calls `0x6b4400` with 0, which gives
+`pflag%02d_cr` (`0x6b3aa0`). It is tinted with the empire's colour
+(`0x6b3a80` of its `+0x1a`). The counts themselves were already filled
+(QA v4's "Theirs 0" does not show on the turn-80 save).
+
 ## Victory screen's HISTORY list (QA v5)
 
 `Victory_Powergraph_Panel`'s list (`EmprsLst`) stacks a row of

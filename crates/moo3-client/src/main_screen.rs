@@ -4215,6 +4215,21 @@ pub fn history_row(state: &GameState, id: EmpireId, picked: bool) -> View {
 }
 
 fn victory_overview(state: &GameState, me: EmpireId, them: EmpireId, view: &mut View) {
+    // The naval balance's two flags (`0x45e1bd`): each empire's
+    // `pflagNN_cr` in its colour; the boxes' frames stay white.
+    for (rect, id) in [("OursBBox", me), ("ThrsBBox", them)] {
+        if let Some(e) = state.empire(id) {
+            view.pictures
+                .insert(rect.into(), format!("pflag{:02}_cr", e.flag));
+            let c = crate::scene::empire_color(state, id);
+            view.tints.insert(
+                rect.into(),
+                [c[0], c[1], c[2]].map(|x| (x.clamp(0.0, 1.0) * 255.0).round() as u8),
+            );
+            view.tints
+                .insert(format!("{rect}/c4black_wb_1pb"), [255, 255, 255]);
+        }
+    }
     let empire = |id: EmpireId| state.empires.get(id.0 as usize);
     let mut set = |k: &str, v: String| {
         view.texts.insert(k.into(), v);
