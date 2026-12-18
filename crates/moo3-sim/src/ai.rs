@@ -508,6 +508,9 @@ fn ships(state: &GameState, empire: EmpireId, rng: &mut GameRng, out: &mut Vec<C
     let b = &rules.military_build;
     let effects = e.effects();
     let mods = info.modifiers(&effects);
+    // A person's colonies with the viceroy off order nothing (`0x6297a0`
+    // reads planet slot 241 for player type 2).
+    let person = e.controller == crate::empire::Controller::Human;
     // The largest hull the empire can build (empire slot `0x384`). A
     // planet's own limit (planet slot `0x334`: 4 plus its buildings'
     // `Hull_Bld`) needs planetary buildings, not ported: every colony
@@ -581,7 +584,11 @@ fn ships(state: &GameState, empire: EmpireId, rng: &mut GameRng, out: &mut Vec<C
             continue;
         };
         for p in &system.planets {
-            if p.owner == Some(empire) && p.outpost.is_none() && p.ship_queue.len() < 3 {
+            if p.owner == Some(empire)
+                && p.outpost.is_none()
+                && p.ship_queue.len() < 3
+                && !(person && p.viceroy_off)
+            {
                 colonies.push((star, p));
             }
         }
@@ -1117,9 +1124,10 @@ fn planets(
                 .count();
             let star = moo3_core::StarId(star as u32);
             let seats = seat_facts(planet, main, capital, star);
-            // The improvement queue, then the planetary queue (planet
-            // `+0x178` is set from the start, so the governor always
-            // fills it).
+            // The improvement queue, then the planetary queue and the
+            // spending split only while the viceroy is on (planet slot
+            // 241, `+0x178`, set from the start; order 72 clears it).
+            let viceroy = !planet.viceroy_off;
             // The governor's priorities of each queue's first items:
             // military, planetary, improvements. The military queue is not
             // the governor's, so its stay 0.
@@ -1146,7 +1154,12 @@ fn planets(
             let plan_goals = e
                 .plans
                 .goals(&rules.development_plans, planet.standing.classes);
-            for queue in [Queue::Improvements, Queue::Planetary] {
+            let queues = if viceroy {
+                &[Queue::Improvements, Queue::Planetary][..]
+            } else {
+                &[Queue::Improvements][..]
+            };
+            for &queue in queues {
                 let row = if queue == Queue::Planetary { 1 } else { 2 };
                 let pick = governor_pick(
                     rules,
@@ -1232,6 +1245,9 @@ fn planets(
                 items.insert(place, new);
                 governor::push_weight(&mut weights[row], place, priority);
                 out.push(command);
+            }
+            if !viceroy {
+                continue;
             }
             // Then the spending split (`0x64c910`).
             let (shares, ask) = spending_split(

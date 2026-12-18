@@ -2070,8 +2070,9 @@ pub(crate) fn produce(
         // The figures the orders read count what was just finished.
         refresh_upkeep(rules, &info, &mods, turn, (star, empire.id), planet);
         let gov = &rules.government;
-        // No one gives orders while a game is made.
-        if !turn.opening {
+        // No one gives orders while a game is made, and a planet with its
+        // viceroy off keeps its rate (`0x6436d0` checks planet slot 241).
+        if !turn.opening && !planet.viceroy_off {
             let rate = viceroy_rate(
                 gov,
                 empire.government,
@@ -2379,6 +2380,7 @@ mod tests {
             labourers: Vec::new(),
             buildings: Vec::new(),
             specials: Vec::new(),
+            viceroy_off: false,
         }
     }
 

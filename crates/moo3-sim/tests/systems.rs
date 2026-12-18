@@ -2902,6 +2902,91 @@ fn real_planets_send_gifts_and_pull_areas_down() {
         .any(|z| z.kind == 7 && usize::from(z.region) == usize::from(region) && z.asked));
 }
 
+/// Order 72 switches a planet's viceroy off: the rate a person sets with
+/// order 4 then stays, and their military orders nothing for the planet;
+/// switched back on, the viceroy moves the rate again (5.10).
+#[test]
+fn real_viceroy_switch() {
+    use moo3_sim::{
+        Command, CommandBuffer, Controller, EmpireSetup, GalaxyConfig, GameState, Issuer, RaceRules,
+    };
+    let Some(install) = moo3_data::Install::from_env() else {
+        eprintln!("skipped: set MOO3_INSTALL_DIR to a Master of Orion 3 install to run");
+        return;
+    };
+    let g = install.unwrap().rules().unwrap().game_rules().unwrap();
+    let config = GalaxyConfig {
+        star_count: 40,
+        systems: Some(std::sync::Arc::new(g.stars.clone())),
+        races: Some(RaceRules::new(&g, 2)),
+        ..GalaxyConfig::default()
+    };
+    let setups = [EmpireSetup {
+        name: "E0".into(),
+        controller: Controller::Human,
+        start: Default::default(),
+        race: 0,
+        banner: Default::default(),
+        picks: None,
+    }];
+    let mut s = GameState::with_empires(7, &config, &setups);
+    let me = s.empires[1].id;
+    let home = s.empires[1].home.unwrap();
+    let planet = |s: &GameState| {
+        s.galaxy.systems[home.0 as usize]
+            .as_ref()
+            .unwrap()
+            .planets
+            .iter()
+            .find(|p| p.owner == Some(me))
+            .unwrap()
+            .clone()
+    };
+    let orbit = planet(&s).orbit;
+    // The turn-1 colony ships come first, whatever the switch.
+    s.advance_turn();
+    let mut b = CommandBuffer::new(Issuer::Empire(me), s.turn);
+    b.push(Command::SetViceroy {
+        star: home,
+        orbit,
+        on: false,
+    })
+    .push(Command::SetPlanetTax {
+        star: home,
+        orbit,
+        rate: 50,
+    });
+    // Its ship queue emptied, so the military would fill it.
+    let star = home.0 as usize;
+    for p in s.galaxy.systems[star].as_mut().unwrap().planets.iter_mut() {
+        if p.owner == Some(me) {
+            p.ship_queue.clear();
+        }
+    }
+    let report = s.advance(&[b]);
+    assert!(report.rejected.is_empty(), "{:?}", report.rejected);
+    let rate = moo3_core::Fixed::from_int(50).div_int(1000);
+    for _ in 0..3 {
+        s.advance_turn();
+        let p = planet(&s);
+        assert!(p.viceroy_off);
+        assert_eq!(p.tax_rate, rate);
+        assert!(p.ship_queue.is_empty(), "{:?}", p.ship_queue);
+    }
+    let mut b = CommandBuffer::new(Issuer::Empire(me), s.turn);
+    b.push(Command::SetViceroy {
+        star: home,
+        orbit,
+        on: true,
+    });
+    s.advance(&[b]);
+    s.advance_turn();
+    let p = planet(&s);
+    assert!(!p.viceroy_off);
+    assert!(p.tax_rate > rate);
+    assert!(!p.ship_queue.is_empty());
+}
+
 /// A computer empire's planet governor orders economy areas on its own:
 /// the homeworld's queue fills (never past three items from one order a
 /// turn) and finished areas land in its regions.

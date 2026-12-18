@@ -290,9 +290,10 @@ planet's own buildings' values now count in the governor's modifiers, as
 in the order. Since pass 99 the governor also fills the planetary queue
 (queue 1, colony `+0x34`) the same way from the `PlanPlan` buildings the
 empire knows, with no areas. Planet `+0x178` (slot `0x3c4`), which gates
-it and the scrapping step, is set to 1 when a planet is made (`0x692cd1`,
-`0x692fa3`, `0x6935a2`), comes back from a save as saved, and is changed
-by nothing else found, so the port treats it as always set. Since pass 102
+it and the scrapping step, is the viceroy switch (5.10): set to 1 when a
+planet is made (`0x692cd1`, `0x692fa3`, `0x6935a2`), it comes back from a
+save as saved and is changed only by order 72 (see "The viceroy switch"
+below). Every planet in the saves in hand has it set. Since pass 102
 the seats are drawn too (below). Not ported: goals the port does not score
 (a building serving only those is never drawn, as in the original when
 their priority is 0).
@@ -657,3 +658,34 @@ empires owning planets at a star, and the original's star lists hold
 more (often another empire's task force is at the star, which suggests a
 fleet's sector adds a `tSystemImp`; not traced). A few are Starving or
 New where the original has the other, from the port's food figures.
+
+## The viceroy switch (5.10)
+
+Planet `+0x178` (read by planet slot 241, `0x6af2d0`) is the planet's
+viceroy. The planet screen's economy panel shows it as the `PEconAIB`
+button (`0x4cb270`); pressing it calls planet slot 243 (`0x6a1a40`), which
+sends order 72 (`tPlanet` slot 1 case `0x48`), and the order stores its
+byte there. Every planet starts with it set (`0x693500`).
+
+With it clear:
+
+* the viceroy (`0x6436d0`, see
+  [`government-unrest-research.md`](government-unrest-research.md)) leaves
+  the planet's tax rate alone, so a rate set with order 4 stays;
+* the planet's governor (`0x64f4a0`) does not scrap farms and mines
+  (`0x643e30`), does not fill the planetary queue and does not split the
+  budget (`0x64c910`); it still adds to the improvement queue;
+* for a person's planet (player type 2), the military's build step
+  (`0x6297a0`) orders nothing for it and runs no local defence for it
+  (it keeps its place in the order); a computer empire's planets are
+  not checked.
+
+Order 4 on a planet with no colony falls through to case `0x48` and sets
+the switch from the rate's low byte
+([`original-bugs.md`](../original-bugs.md), 84).
+
+**In the port:** `Planet::viceroy_off`, `Command::SetViceroy` (tag 89,
+order 72) and `Command::SetPlanetTax` (tag 90, order 4). The tax viceroy
+(`homeworld`), the governor (`ai::planets`), the build step (`ai::ships`)
+and local defence check it; the save import reads `+0x178`. The farm and
+mine scrapping of `0x643e30` is not ported for any planet.

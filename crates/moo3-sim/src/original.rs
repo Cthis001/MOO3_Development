@@ -340,6 +340,8 @@ fn planet(p: &gam::Planet) -> Planet {
         migration_targets: 0,
         zones: Vec::new(),
         standing: Default::default(),
+        // `+0x178`, set from the start (`0x693500`).
+        viceroy_off: p.field_178 == 0,
     }
 }
 

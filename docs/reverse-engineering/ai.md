@@ -462,9 +462,9 @@ type (`0x1c8`, `0x1cc`). Each sector then counts its deployed ships
 (`0x200`: `+0x4b8`, `+0x518`; troops `0x1d0`: `+0x3d0`, `+0x458`).
 
 **How many.** Every colony with fewer than three items in that queue
-(for a person only those with slot `0x3c4` set and `0x478`, the ship
-queue's `+0x18` byte, clear; nothing found sets that byte, so every
-colony)
+(for a person only those with slot `0x3c4`, the viceroy switch, set and
+`0x478`, the ship queue's `+0x18` byte, clear; see
+[`planet-governor.md`](planet-governor.md), "The viceroy switch")
 asks for the difference, after a local-defence step (`0x629fd0`, below).
 Before that, on turn 1 (the game's turn counter, `[0x9d8d94] + 0xa`, is
 1) every empire but the New Orions (slot 1 to 31) fills its capital's
@@ -1723,10 +1723,10 @@ AI code (`0x61b000` to `0x660000`), with 2 a person and 3 a computer:
 | `tAISystem` slot 18 (`0x65ca10`) | type 3: the planets in the system's list `+0x70` are first made migration targets (`0x240`, `0x234`; see [`migration.md`](migration.md)); every planet's governor (`tAIPlanet` slot 18) then runs for either type |
 
 So for a person, each turn, the planet governors fill every planet's
-improvement and planetary queues (planet `+0x178`, which gates scrapping
-and the second queue, is set when a planet is made and only reloaded
-after that), the military's build step fills every ship queue to three
-items, and the research ministry orders the split; on turn 1 the finance
+improvement and planetary queues (planet `+0x178`, the viceroy switch,
+gates scrapping and the second queue; it is set when a planet is made
+and cleared only by order 72), the military's build step fills the ship
+queue of every planet with its viceroy on to three items, and the research ministry orders the split; on turn 1 the finance
 adviser and the research ministry also set the sliders. The player then
 changes what they like; their orders come after.
 

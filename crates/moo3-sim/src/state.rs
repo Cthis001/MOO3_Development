@@ -3402,6 +3402,8 @@ impl GameState {
                 | Command::MoveBuild { .. }
                 | Command::SetZone { .. }
                 | Command::SetGift { .. }
+                | Command::SetViceroy { .. }
+                | Command::SetPlanetTax { .. }
                 | Command::MarkArea { .. }
                 | Command::ReplaceArea { .. }
                 | Command::AskMoney { .. }
@@ -4564,6 +4566,17 @@ impl GameState {
                 if let Some(e) = self.empire_mut(id) {
                     e.ledger.planet_gifts += change;
                 }
+                Ok(())
+            }
+            (Issuer::Empire(id), Command::SetViceroy { star, orbit, on }) => {
+                self.own_planet_mut(id, *star, *orbit)?.viceroy_off = !*on;
+                Ok(())
+            }
+            (Issuer::Empire(id), Command::SetPlanetTax { star, orbit, rate }) => {
+                // No bounds: the order takes any rate (`fx_div_int` by
+                // 1000).
+                self.own_planet_mut(id, *star, *orbit)?.tax_rate =
+                    Fixed::from_int(i64::from(*rate)).div_int(1000);
                 Ok(())
             }
             (
