@@ -5429,6 +5429,62 @@ fn disbanding_a_task_force_frees_its_ships() {
     assert!(s.fleets.ships.iter().all(|x| x.regroup == 0));
 }
 
+/// The reserve is at no star in the original: a task force disbanded far
+/// from home puts its ships back at the empire's home star, where new task
+/// forces form, as the New Orions' do after a punishment strike
+/// (`AutoSave_00047` of the long game).
+#[test]
+fn a_task_force_disbanded_away_sends_its_ships_home() {
+    use moo3_sim::{Command, CommandBuffer, Controller, EmpireSetup, GameState, Issuer};
+    let config = fleet_config();
+    let setups = [EmpireSetup {
+        name: "P".into(),
+        controller: Controller::Human,
+        start: Default::default(),
+        race: 0,
+        banner: Default::default(),
+        picks: None,
+    }];
+    let mut s = GameState::with_empires(5, &config, &setups);
+    let me = s.empires[1].id;
+    let home = s.empires[1].home.unwrap();
+    let tf = s
+        .fleets
+        .task_forces
+        .iter()
+        .find(|t| t.owner == me && t.active())
+        .unwrap()
+        .id;
+    let away = (0..s.galaxy.stars.len() as u32)
+        .map(moo3_core::StarId)
+        .find(|&x| x != home)
+        .unwrap();
+    // Put the task force and its ships at another star.
+    s.fleets.task_forces[tf.0 as usize].star = away;
+    let ships: Vec<usize> = s
+        .fleets
+        .ships
+        .iter()
+        .filter(|x| x.task_force == Some(tf))
+        .map(|x| x.id.0 as usize)
+        .collect();
+    assert!(!ships.is_empty());
+    for &i in &ships {
+        s.fleets.ships[i].star = away;
+    }
+    let order = CommandBuffer {
+        issuer: Issuer::Empire(me),
+        turn: s.turn,
+        commands: vec![Command::DisbandTaskForce { task_force: tf }],
+    };
+    s.advance(&[order]);
+    for &i in &ships {
+        let x = &s.fleets.ships[i];
+        assert_eq!(x.task_force, None);
+        assert_eq!(x.star, home, "ship {i} waits in the reserve at home");
+    }
+}
+
 /// Each turn an empire gets its government's modifiers for its species,
 /// its footing's and its oppression's; a computer empire also gets the
 /// difficulty's, a person's empire does not.

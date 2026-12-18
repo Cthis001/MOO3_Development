@@ -993,7 +993,7 @@ impl GameState {
         let regroup = self.regroup_table();
         for i in 0..self.fleets.task_forces.len() {
             if std::mem::take(&mut self.fleets.task_forces[i].disbanding) {
-                self.fleets.disband(i, |s| regroup.turns(s));
+                self.fleets.disband(i, |s| regroup.reserve(s));
                 // The forces aboard break up, the last first (`0x49a340`,
                 // `0x59d920`): their units go back to the pool to
                 // regroup.
@@ -1839,6 +1839,11 @@ impl GameState {
             }
         }
         RegroupTable {
+            homes: self
+                .empires
+                .iter()
+                .filter_map(|e| Some((e.id, e.home?)))
+                .collect(),
             empires: self
                 .empires
                 .iter()
@@ -4582,7 +4587,7 @@ impl GameState {
                     crate::ground::place_force(planet, *star, force, &mut self.ground);
                 }
                 let regroup = self.regroup_table();
-                self.fleets.disband(index, |s| regroup.turns(s));
+                self.fleets.disband(index, |s| regroup.reserve(s));
                 Ok(())
             }
             (
@@ -5098,7 +5103,7 @@ impl crate::antarans::Host for ExpeditionHost<'_> {
             tf.expedition = false;
         }
         let regroup = self.state.regroup_table();
-        self.state.fleets.disband(i, |s| regroup.turns(s));
+        self.state.fleets.disband(i, |s| regroup.reserve(s));
     }
 
     fn open_tech(&mut self, empire: EmpireId, k: usize, rng: &mut GameRng) {
@@ -5118,16 +5123,23 @@ impl crate::antarans::Host for ExpeditionHost<'_> {
             tf.expedition = false;
         }
         let regroup = self.state.regroup_table();
-        self.state.fleets.disband(i, |s| regroup.turns(s));
+        self.state.fleets.disband(i, |s| regroup.reserve(s));
     }
 }
 
 /// Each empire's design speeds and systems, for a disbanding ship's wait.
 struct RegroupTable {
     empires: std::collections::BTreeMap<EmpireId, (Vec<Fixed>, i64)>,
+    /// Where each empire's reserve is: its home star.
+    homes: std::collections::BTreeMap<EmpireId, moo3_core::StarId>,
 }
 
 impl RegroupTable {
+    /// A disbanding ship's wait and the star of its owner's reserve.
+    fn reserve(&self, s: &crate::fleet::Ship) -> (u8, Option<moo3_core::StarId>) {
+        (self.turns(s), self.homes.get(&s.owner).copied())
+    }
+
     fn turns(&self, s: &crate::fleet::Ship) -> u8 {
         let (speeds, systems) = self
             .empires
@@ -5288,7 +5300,7 @@ impl crate::spies::Host for EventHost<'_> {
         let regroup = self.state.regroup_table();
         self.state
             .fleets
-            .destroy_drawn(tf, n, &designs, person, |s| regroup.turns(s), rng)
+            .destroy_drawn(tf, n, &designs, person, |s| regroup.reserve(s), rng)
     }
 
     fn met(&self, a: EmpireId, b: EmpireId) -> bool {

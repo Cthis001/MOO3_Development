@@ -1,3 +1,10 @@
+# Handoff: working the open plan rows (2026-12-18)
+
+Plan followed: take the open rows of `docs/project-plan.md` in order (7.7, then 7.4's next gap, 5.10, 5.11; 4.11 is cthis's "for later"), one PR each, measured with the autosave compare before and after, merged on green CI.
+
+* **7.7 done (traced).** The unrest rules match; Jeloeriue's turn-46 gap is piracy left by the battle (bases and a ship the port's battle destroys, more survivors of the port's weaker bombardment), Neea's turn-68 gap a revolt of the port's dice. Fixed: disbanded task forces' ships go back to the home star (the original's reserve), so a punishment strike's ships are not stranded at the victim's star. Compare counts unchanged (one-turn compares; long game region unrest 164 of 654). Next lead: the original's bombardment is about 1.6 times the port's; read `0x475bd0`'s callers `0x4869b4`, `0x4b6cef`.
+* **The install's autosaves were overwritten** (`SaveGameFiles/AutoSaveHistory` holds one new `AutoSave_00001.gam` from 2026-12-17 14:57), so `driver.sh compare` there reads the wrong pairs (treasury 10 of 36). Measure with `MOO3_COMPARE_DIR=$HOME/MOO3_RE/savegames_backup` (autosaves 6 to 10 and the LAN game: treasury 35 of 72, unchanged). The new save also fails `moo3-data`'s `every_section_reads_exactly`.
+
 # Handoff: Choose Player Race and Race Picks fixes (2026-12-17)
 
 Plan followed: compare cthis's reports against the original's screenshot and layouts (`ChooseRace_Screen`, `RacePicks_Screen`), fix the shared scroll bar drawing, then each screen, check by screenshot with the real install (PR 382).
