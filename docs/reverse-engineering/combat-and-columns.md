@@ -1320,9 +1320,9 @@ damage (bug 34).
 (`+0x5c`) and then sends a `tSCD_TaskForceRetreat` event for each task
 force, whose handler (`0x53e660`) marks it away (`+0x20`). Until then
 it fights and is fired at. The player's own retreat order starts the
-same thing (`0x5364e0`). The battle ends (`0x544d10`, checked every 1.5
-seconds) when every task force of one side is gone or away, and the
-other side wins.
+same thing (`0x5364e0`). The battle ends (`0x544d10`, checked about
+every 5 seconds; see 5.11 below) when every task force of one side is
+gone or away, and the other side wins.
 
 **Afterwards** (`tCombatResultsForPlayer` slot 11, `0x468970`, case 1;
 `0x526140` copies the task force's `+0x20` into the results). Each task
@@ -1405,6 +1405,66 @@ So in the original two task forces on one enemy do twice the damage
 of one, and no more; the one under fire shoots as well as ever. The port
 keeps that (bug 86). `battle::tests::ganging_up_changes_nothing` checks
 it: a lone ship under fire from two hits as hard as each of them.
+
+## When a battle ends, and missiles that lose their target (5.11)
+
+Plan row 5.11 set the port's battles against the original's autosaves.
+`crates/moo3-sim/tests/battle_compare.rs` (ignored; `MOO3_COMPARE_DIR`
+may name several folders split by `;`, `MOO3_BATTLE_TURNS` picks turns)
+loads each save, plays the turn and, at every star where a battle was or
+where the ships changed, sets the ships and the bases left against the
+next save. Over the longrun and backup saves there are 190 such stars.
+Before: ships match at 94, the ships that were there before match at
+143, bases at 165. The misses ran one way: at 13 planets the port
+stripped the bases and the original kept them (turn 46, the New Orions'
+strike on Jeloeriue star 3: the original kept the design-25 destroyer
+and orbit 5's base and beam base; the port lost all five ships and every
+base), and at none the other way round.
+
+**The end check.** The goal object a side's AI is built with
+(`0x5449ba`) looks at who is left (`0x544d10`) every 5.0 seconds
+(`+0x3c`, `0x40a00000`), give or take a coin flip and a roll below 18
+tenths from the global generator, as its other timers are drawn. It is
+called first in the side's think (`0x46caa0` -> `0x545710`). If every
+object of the enemy's map has gone (`+0x1e`) or away (`+0x20`) set, this
+side wins (`+0x30` = 1 or 2) and the battle is over (`+0x1a4`); if every
+one of its own has, the other side does. A planet's combat object
+(`0x46b480`, kind 2) is made with `+0x1e` set, so planets never keep a
+battle on; task forces, system ships, fighters and missiles (kinds 3 and
+4, `0x51f960` with `+0x1e` clear) do. A planet whose side has nothing
+else is beaten at the next look, about five seconds in, and only what
+was lost by then counts (`0x526140` flags the planet as beaten only when
+its first ring lost something). The port fought on until the planets
+were gone. Now `battle::resolve_on` draws each side's looks with the
+same rolls (`next_look`, `END_CHECK`) and ends the battle on the first
+that finds one side with nothing but planets; the winner is that look's.
+
+**Missiles whose target is gone.** A missile goes off at a ship of the
+task force it was sent at. When that is gone the port picked any enemy,
+anywhere, and hit it at once, so a missile meant for a ship near the
+star could hit a planet 85,000 away the same instant. The original's
+missile (`0x550ad0`, `0x551a00`, pass 193) turns on the nearest enemy
+from where it is and flies on to it; the port now does the same
+(`Burst::After`), and the missile is lost when nothing is left.
+
+After: ships match 90, survivors 141, bases 174 of 190. The bases are
+right at 9 more planets (turns 38, 50, 59 twice, 60, 64, 65, 67 and 68).
+Two stars got worse (turn 56 star 41, turn 59 star 33): small battles
+of one or two ships whose dice now fall otherwise, as the looks draw
+from the global generator. `battle::tests` checks both rules
+(`a_side_with_only_planets_loses_at_the_next_look`,
+`a_missile_whose_target_is_gone_flies_on`), and
+`real_beaten_planets_lose_their_bases` now has a ship that is fast enough
+to beat the planet before the first look.
+
+Still open: turn 46 star 3 itself. The New Orion cruisers launch all
+their racks at once from 60,000 and the defenders are gone by 23.5
+seconds; the original's fight is slower. The port fires a weapon the
+instant it is ready, while the original's shooting goal fires on its
+1.5-second ticks; and the bombardment power after the strike (`ai.md`,
+"After the strike": the port's 26,897 against about 44,000). The one-turn
+compare (`driver.sh compare`, longrun saves) gives the same counts before
+and after.
 
 ## Open items
 
