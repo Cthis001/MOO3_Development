@@ -10,7 +10,9 @@
 //! Homeworlds are built and their systems swapped to the starting stars
 //! in [`crate::homeworld::place_homeworlds`]. A nebula's effects
 //! (`NebulaEffects`) do nothing in the original: the star gathers them
-//! each turn and throws them away (`0x6d7b20`), so the port has none.
+//! each turn and throws them away (`0x6d7b20`), and nothing else, combat
+//! and shields included, reads a nebula (rechecked in 5.12), so the port
+//! has none. A nebula is only drawn on the map (`moo3_client::nebula`).
 
 use moo3_core::trig::{self, CIRCLE};
 use moo3_core::{Fixed, GameRng, StableHash, StarId, StateHasher, Vec2};
@@ -243,7 +245,8 @@ pub struct Wormhole {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Nebula {
     pub star: StarId,
-    /// Rolled in `0..65536`; probably the picture's shape or turn.
+    /// Rolled in `0..65536`: the seed of its clouds on the map
+    /// (`moo3_client::nebula`).
     pub shape: u16,
 }
 

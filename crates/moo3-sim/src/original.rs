@@ -3,7 +3,7 @@
 //! into the port's state.
 //!
 //! [`galaxy`] builds the map: the stars with their positions, kinds,
-//! names and classes, the lanes, off-road links and wormholes, and each
+//! names and classes, the lanes, off-road links, wormholes and nebulae, and each
 //! star's planets and moons with their regions. [`empires`] adds the
 //! empires and what they hold, [`fleets`] their designs, ships and
 //! task forces, and [`research`] each empire's research.
@@ -19,7 +19,7 @@ use crate::combat::WeaponRow;
 use crate::economy::{AreaKind, Areas, Ledger};
 use crate::empire::{Controller, Empire, BUDGET_ITEMS, COLOURS, FLAGS};
 use crate::fleet::{Design, Fleets, Rings, Ship, TaskForce};
-use crate::galaxy::{Galaxy, Star, StarKind, Wormhole};
+use crate::galaxy::{Galaxy, Nebula, Star, StarKind, Wormhole};
 use crate::government::TaxRates;
 use crate::ground::{Trooper, UnitRows};
 use crate::homeworld::RaceRules;
@@ -416,6 +416,17 @@ pub fn galaxy(g: &gam::Galaxy, orion: Option<StarId>) -> Galaxy {
                 'O' => out.offroad.push(Lane { from, to, level: 0 }),
                 _ => out.lanes.push(Lane { from, to, level: 0 }),
             }
+        }
+    }
+    // The galaxy's last list is the nebulae (`0x6078b0`, written by
+    // `0x6077d0`): their number and star, their effects and their roll.
+    for n in &g.entries {
+        let star = StarId(u32::from(n.field_00[1]));
+        if (star.0 as usize) < out.stars.len() {
+            out.nebulae.push(Nebula {
+                star,
+                shape: n.field_10,
+            });
         }
     }
     out

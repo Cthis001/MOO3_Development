@@ -3152,8 +3152,9 @@ fn real_military_queue_repeats() {
     assert_eq!(p.ship_queue[0].progress, 0);
 }
 
-/// A nebula does nothing (5.10): the original gathers its effects each
-/// turn and throws them away. A game with a nebula on a homeworld's star
+/// A nebula does nothing (5.10, rechecked in 5.12): the original gathers
+/// its effects each turn and throws them away, and no other rule (combat
+/// and shields included) reads one. A game with a nebula on a homeworld's star
 /// plays the same as one without.
 #[test]
 fn nebulae_change_nothing() {
