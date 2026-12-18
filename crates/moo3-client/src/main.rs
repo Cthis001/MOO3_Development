@@ -691,6 +691,9 @@ struct Hud {
     /// The turn's ground battles the player fought, whose reports are
     /// still to play.
     ground_reports: Vec<moo3_sim::ground::GroundRecord>,
+    /// The movie the last turn ended with for the player, not yet played
+    /// ([`TurnReport::movie`]).
+    turn_movie: Option<&'static str>,
     /// The ground battle window, while it is up, and the orders its READY
     /// gave.
     ground: Option<moo3_client::ground_window::Window>,
@@ -1104,6 +1107,7 @@ impl Hud {
                 .map(|r| moo3_data::rules::radio::load(&r))
                 .unwrap_or_default(),
             ground_reports: Vec::new(),
+            turn_movie: None,
             ground: None,
             ground_orders: Vec::new(),
             formation: None,
@@ -1781,6 +1785,7 @@ impl Hud {
         }
         self.ground = None;
         self.formation = None;
+        self.turn_movie = session.player.and_then(|me| report.movie(me));
         self.ground_reports = session
             .player
             .map(|me| {
@@ -5070,6 +5075,11 @@ impl App {
     /// After a turn: the ending's movie once the game is decided for this
     /// player (won, lost, or their empire gone).
     fn ending_movie(&mut self, before: &GameState) {
+        // The turn's own movie first: the original plays it as the turn
+        // ends (the senate convening, an Antaran X artifact).
+        if let Some(name) = self.hud.turn_movie.take() {
+            self.play_movies(&[name]);
+        }
         let Some(me) = self.session.player else {
             return;
         };
