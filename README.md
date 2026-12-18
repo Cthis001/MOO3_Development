@@ -23,7 +23,8 @@ crates/
                   Rust data. Contains no game data.
   moo3-headless/  Command-line runner that plays the simulation with no
                   graphics. Used for tests, soak runs and debugging.
-  moo3-net/       Lockstep multiplayer over sockets.
+  moo3-net/       Lockstep multiplayer over sockets, LAN discovery and
+                  the internet relay (`moo3-relay`).
   moo3-client/    The game's window (wgpu + winit): reads the
                   simulation's state and sends the player's orders.
 ```
@@ -53,9 +54,9 @@ Never commit game files or anything extracted from them.
 
 The window is `moo3-client`, built on wgpu and winit
 ([decision](docs/decisions/graphics-library.md)). Nothing in `moo3-core`
-or `moo3-sim` may depend on a rendering library. So far it shows the galaxy
-map: drag to pan, scroll to zoom, Home for the whole galaxy, Enter to end
-the turn.
+or `moo3-sim` may depend on a rendering library. It opens on the main menu
+and has the original's screens; on the map, drag to pan, scroll to zoom, Home
+for the whole galaxy, Enter to end the turn.
 
 ```sh
 cargo run -p moo3-client -- --galaxy A            # watch the computer play
@@ -91,10 +92,13 @@ GitHub Actions builds and tests on Windows, macOS and Linux for every pull
 request, checks formatting and Clippy, and does a 10,000-turn headless soak
 run on each platform.
 
-## Plan
+## Status and plan
 
-Phases, milestones and the work breakdown live in
-[`docs/project-plan.md`](docs/project-plan.md).
+The game is not playable yet: the simulation, multiplayer and the screens
+are built, and making a whole game playable in the client is the next goal.
+Status, phases, milestones and the work breakdown are kept in one place,
+[`docs/project-plan.md`](docs/project-plan.md). [`handoff.md`](handoff.md)
+holds only the last thread's notes for the next one.
 
 ## Ground rules
 

@@ -77,9 +77,10 @@ Orion 3`), so steps 1, 2 and 5 run there through Remote Control with
    worse (pass 169: biomass 44 -> 42) rather than hiding it, and name the
    next gap.
 6. **Record and ship.** Add a "pass N" section to the matching
-   `docs/reverse-engineering/*.md`, a test for the new rule, a line in
-   `handoff.md` (counts before/after, what is left, next), the plan item
-   in `docs/project-plan.md`. Then `driver.sh check` and `driver.sh soak`,
+   `docs/reverse-engineering/*.md`, a test for the new rule, the plan
+   item's status in `docs/project-plan.md` (the one place status is kept:
+   counts before/after, what is left), and a fresh `handoff.md` that
+   replaces the last one (what this thread did, what is next; never append). Then `driver.sh check` and `driver.sh soak`,
    commit as `<What changed> (5.9, pass N)`, PR, merge.
 
 ## Tests
