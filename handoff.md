@@ -1,35 +1,37 @@
-# Handoff: one source of truth for project status (2026-12-18)
-
-Two PRs: 406 (the plan and this file) and 407 (the project folder's old
-`handoffs/` notes folded in here, in `tools/re/README.md` and in
-`docs/parity/observed-original.md`, so that folder can go).
+# Handoff: a local folder map and rules against repeated work (2026-12-18)
 
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in one place,
-[`docs/project-plan.md`](docs/project-plan.md). The old stacked log (every
-thread's handoff from 2026-12-12 to 2026-12-18) is in git:
-`git show fbb33bd:handoff.md`.
+[`docs/project-plan.md`](docs/project-plan.md). Older handoffs:
+`git show fbb33bd:handoff.md` (to 2026-12-18) and `git show b7ac61e:handoff.md`.
 
 ## What this thread did
 
-* **Why cthis saw an old plan:** the main checkout on cthis's PC
-  (`MOO3_Development`) was still on branch `claude/title-turn` (PR 384,
-  merged), so its `docs/project-plan.md` was days old. On main, 4.11, 4.12,
-  5.10 and 5.11 were already right. The checkout is now back on `main`.
-* **Plan, section 3 (phases):** rewritten to match the WBS. Phases 0 to 3
-  done; multiplayer in progress (4.12); M5 "playable by a human" **not met**:
-  the game is not playable yet. New row **7.8, a playable game**.
-* **Plan, section 5 (next up):** was from 2026-12-12; now 7.8, 4.12, 7.4.
-* **Row 7.4:** stays In progress; its status now says up front what is left.
-* **Redundant files:** this file was a 160 KB log that repeated the plan; it
-  is now this short note. README and the `run-moo3` skill point to the plan
-  as the one status source and say to replace `handoff.md`, not append.
-* **Project folder notes folded in (PR 407):** the Linux PC's Wine setup,
-  its script (`tools/re/moo3-wine-setup.sh`) and the 4.11 commands are in
-  `tools/re/README.md`; the original's screens as a checklist for 7.8 are in
-  `docs/parity/observed-original.md`; the rest is below.
-* **Old builds:** none are tracked in git. The old `dist\MOO3-0.1.0-windows-x64.zip`
-  in cthis's checkout was deleted (`tools/package/package.ps1` rebuilds it).
+* **`CLAUDE.local.md`** written in the root of cthis's checkout
+  (`MOO3_Development`). It is gitignored (this PR adds it to `.gitignore`), so
+  it is not in the repo; sessions in `.claude/worktrees/` load it from the
+  parent folder. It holds:
+  * the thread rules: start from current main; read the plan row and
+    `gh pr list --state open` before starting and stop if it is done or taken;
+    one goal per thread; status only in the plan; replace this file at the
+    end; "cthis" in anything online; big outputs go to `MOO3_RE`;
+  * the single sources of truth (plan, this file, `docs/reverse-engineering`,
+    `docs/parity`, `tools/re`, the `run-moo3` skill);
+  * what every top-level folder stores and what writes it. In short:
+    `target/debug` is plain `cargo build`/`test` output (about 16 GB);
+    `target/release` is the `--release` build the skill's `driver.sh build`
+    makes and threads run, time and screenshot (and the Linux QA agent
+    launches); `target/dist` is the `dist` profile (fat LTO, no debug info)
+    that only `tools/package/package.ps1` builds for the player zip in root
+    `dist/`;
+  * what lives outside the folder: the GOG install, `%APPDATA%\MOO3`, the
+    `C:\Users\c_thi\MOO3_RE` workspace (with which subfolders matter and which
+    are scratch), `C:\Tools`, the Linux PC.
+* Left alone: untracked `HERMES.md`, `prompt.txt` and `Saves/` in the
+  checkout are cthis's own files (instructions for a separate QA agent on the
+  Linux PC, and a notes file). Not ignored, not committed.
+* Seen, not changed: 18 old worktrees in `.claude/worktrees/` and 374 local
+  branches in the checkout. They can be cleaned up when cthis wants.
 
 ## Next
 
