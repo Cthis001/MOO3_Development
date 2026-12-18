@@ -5,6 +5,27 @@ Plan followed: take the open rows of `docs/project-plan.md` in order (7.7, then 
 * **7.7 done (traced).** The unrest rules match; Jeloeriue's turn-46 gap is piracy left by the battle (bases and a ship the port's battle destroys, more survivors of the port's weaker bombardment), Neea's turn-68 gap a revolt of the port's dice. Fixed: disbanded task forces' ships go back to the home star (the original's reserve), so a punishment strike's ships are not stranded at the victim's star. Compare counts unchanged (one-turn compares; long game region unrest 164 of 654). Next lead: the original's bombardment is about 1.6 times the port's; read `0x475bd0`'s callers `0x4869b4`, `0x4b6cef`.
 * **The install's autosaves were overwritten** (`SaveGameFiles/AutoSaveHistory` holds one new `AutoSave_00001.gam` from 2026-12-17 14:57), so `driver.sh compare` there reads the wrong pairs (treasury 10 of 36). Measure with `MOO3_COMPARE_DIR=$HOME/MOO3_RE/savegames_backup` (autosaves 6 to 10 and the LAN game: treasury 35 of 72, unchanged). The new save also fails `moo3-data`'s `every_section_reads_exactly`.
 
+# Handoff: Choose Player Race and Race Picks fixes (2026-12-17)
+
+Plan followed: compare cthis's reports against the original's screenshot and layouts (`ChooseRace_Screen`, `RacePicks_Screen`), fix the shared scroll bar drawing, then each screen, check by screenshot with the real install (PR 382).
+
+* Scroll bars draw their arrows (`TMADJBTN`, on every screen now); a view places a thumb along its track (`View::thumbs`); `View::scroll` makes a `SCRRHOOK` box scroll its list (`screen::scroll_box`: a text by lines, `AUTOSTCK` rows by rows, cut at the box; `screen::scrolled`, `scroll_step`, `bar_step`, `bar_at`).
+* CHOOSE PLAYER RACE: the description scrolls (arrows, track pages, drag); the flag row's thumb follows the row and drags.
+* RACE PICKS: option details stack by their wrapped height and scroll; the lists' thumbs; CONFIRM greys (frame 3) while overspent or unnamed.
+* Hover on the species buttons and race cards comes from the generic lighting above (PR 379); check it in a live window.
+* Not done: mouse wheel on these boxes. `moo3-data` `gam::every_section_reads_exactly` fails on a new autosave in the install's AutoSaveHistory, unrelated.
+
+# Handoff: GAME OPTIONS reminder, alarm and scheduler time (2026-12-17)
+
+* **Asked:** in the in-game options, REMIND EVERY did not respond, SET ALARM did nothing, and SCHEDULER TIME LENGTH did nothing.
+* **Plan followed:** trace each control in `moo3.exe` (arrows `0x4553e0`, alarm spinners `0x4559f0`, confirm `0x455b70`, alarm and reminder clock `0x461c50`, their boxes `0x4cfd70` / `0x4cfef0`, scheduler countdown `0x4b63c0`), then port each, then test and check on screenshots.
+* **Done:**
+  * SCHEDULER TIME LENGTH: arrows step None, 1 to 10 minutes; saved in seconds. The combat scheduler shows TIME REMAINING as `m:ss` and, a second after 0:00, cedes and commits every battle left.
+  * SET ALARM FOR: hour 1-12 and minute 0-59 spinners wrap; AM / PM / Off radio saved as `alarmTimeAmPm` (fresh default Off). At that time of day the original's `AlarmClock_Reminder` box shows "...it is now h:mm AM/PM", once a day. The original's 12 AM = noon / 12 PM never bug is kept (`docs/original-bugs.md` row 79).
+  * REMIND EVERY: the arrows did work in the port (checked on a screenshot) but nothing ever reminded. Now the box shows "...your friendly 30 (60) minute reminder" every 30 or 60 minutes of play. `remindEveryXMinutes` is now written as the item (0, 1, 2) like the original, which the port had wrong (it wrote 30/60, which the original reads as out of range); old port files with 30/60 still read.
+* **Verified:** new tests in `options.rs` and `scheduler.rs`; fmt, clippy -D warnings, workspace tests with the install (all pass except `moo3-data` `gam.rs every_section_reads_exactly`, which fails on `AutoSave_00001.gam` that the original game running on the PC had just written; that test and crate are untouched here). Screenshots: options after clicks (60 minutes, 1:59 PM, 2 min), the reminder box over the map, TIME REMAINING 2:05.
+* **Not done / next:** the alarm box is checked only while a game is up (as the original). Spinners step once per click; the original repeats while held (`SPCBKI32` 0.75 s then 0.1 s). The scheduler time is each player's own in network games (the original sends the host's).
+
 # Handoff: button hover lighting and the REFRESH SERVERS stripe (2026-12-17)
 
 Plan followed: find why only the main menu lit its buttons, make every button light under the pointer, make popups block the screen under them, find the peach block's cause, check each by screenshot.

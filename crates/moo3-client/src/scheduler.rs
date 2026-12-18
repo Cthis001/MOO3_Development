@@ -165,15 +165,53 @@ pub fn row_origin(i: usize) -> [f32; 2] {
     ]
 }
 
-/// The screen's own words: how many battles, and the phase.
-pub fn screen_content(rows: usize) -> ScreenContent {
+/// The box right of TIME REMAINING (its text is `TimerT`).
+pub const TIMER: &str = "rect@740,40";
+
+/// The screen's own words: how many battles, and the time left when the
+/// player's options give the scheduler a time limit.
+pub fn screen_content(rows: usize, left: Option<u64>) -> ScreenContent {
     let mut c = ScreenContent::default();
     let words = match rows {
         1 => "1 BATTLE".to_owned(),
         n => format!("{n} BATTLES"),
     };
     c.view.texts.insert("NumBttlR".into(), words);
+    c.view.texts.insert(TIMER.into(), time_left(left));
     c
+}
+
+/// The time left as the original writes it: minutes, a colon and two
+/// figures of seconds (`0x4b63c0`); nothing with no time limit.
+pub fn time_left(left: Option<u64>) -> String {
+    left.map(|s| format!("{}:{:02}", s / 60, s % 60))
+        .unwrap_or_default()
+}
+
+/// The scheduler's clock (`0x4b63c0`): it starts at the options' time
+/// limit, shows each second down to 0:00, and a second after that the
+/// screen cedes and commits every battle left. `limit` is in seconds.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Clock {
+    pub limit: u64,
+}
+
+impl Clock {
+    /// The clock for the options' scheduler setting, -1 being none.
+    pub fn of(seconds: i32) -> Option<Clock> {
+        u64::try_from(seconds).ok().map(|limit| Clock { limit })
+    }
+
+    /// The seconds shown after `elapsed` whole seconds.
+    pub fn shown(self, elapsed: u64) -> u64 {
+        self.limit.saturating_sub(elapsed)
+    }
+
+    /// Whether the time is up after `elapsed` whole seconds: the original
+    /// counts down past 0 to -1 before it acts.
+    pub fn up(self, elapsed: u64) -> bool {
+        elapsed > self.limit
+    }
 }
 
 /// One row's words, buttons and players. `names` gives an empire's name,
@@ -231,6 +269,25 @@ pub fn row_content(
 mod tests {
     use super::*;
     use moo3_core::StarId;
+
+    #[test]
+    fn the_time_limit_counts_down_then_runs_out() {
+        assert_eq!(Clock::of(-1), None);
+        let c = Clock::of(120).unwrap();
+        assert_eq!(time_left(Some(c.shown(0))), "2:00");
+        assert_eq!(time_left(Some(c.shown(55))), "1:05");
+        assert_eq!(time_left(Some(c.shown(120))), "0:00");
+        assert!(!c.up(120));
+        assert!(c.up(121));
+        assert_eq!(time_left(Some(c.shown(500))), "0:00");
+        let shown = screen_content(2, None);
+        assert_eq!(shown.view.texts.get(TIMER).map(String::as_str), Some(""));
+        let shown = screen_content(2, Some(61));
+        assert_eq!(
+            shown.view.texts.get(TIMER).map(String::as_str),
+            Some("1:01")
+        );
+    }
 
     fn battle(open: [bool; 5]) -> Scheduled {
         Scheduled {

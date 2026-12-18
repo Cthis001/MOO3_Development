@@ -793,12 +793,46 @@ the list's last). The prefs keys are `remindEveryXMinutes`,
 `helpTextDelay`, `globalAnimSpeed`, `cursor`, `GraphicLevelDetail` and
 `spaceCombatGraphicDetail`, read by `0x41dc40` and written by
 `0x41e6d0`; a fresh file has 0, 0, 1, 1, 2 and 2, the items the
-original's screen shows. The reminder is kept as minutes in the port
-(30 an item), a guess from the key's name. SCHEDULER TIME LENGTH shows
-None for `MaxTimeAllowedForTheCombatSchedulerInSeconds=-1`, else
-`OPTSCHTF` ("%minutes% min", `0x455640`); its other steps are not found
-yet, so its arrows do nothing. The alarm shows `alarmTimeHour` and
-`alarmTimeMinute` (12:00 fresh). None of these act on the game yet.
+original's screen shows. Every box, the reminder too, is kept as its
+item: `0x41e6d0` writes `remindEveryXMinutes` from the prefs field at
+`+0x5c`, the screen's item `0x97a084`, and `0x41efd0` turns that into
+0, 30 or 60 minutes (`0x97a080`). The port wrote 30 a step until the
+options fix of 2026-12-17; it now writes the item and reads 30 or 60 as
+those minutes.
+
+SCHEDULER TIME LENGTH is the seventh box of the arrow handler
+`0x4553e0` (`SchTmDnR`, `SchTmUpR`). It shows `CMNNONE2` ("None") with
+no limit, else `OPTSCHTF` ("%minutes% min"). Up from None is 1 minute,
+then a minute a press up to 10 (`0x8fa120`); down from 1 minute is None.
+CONFIRM OPTIONS (`0x455b70`) keeps it in seconds (minutes times 60, -1
+for none) in `MaxTimeAllowedForTheCombatSchedulerInSeconds`. The combat
+phases' state (`0x4b63c0`) starts a countdown at that many seconds
+(`0x9d9418`) and, a second at a time (`0x9021b0` = 1.0), writes it as
+`m:ss` into `TimerT` (the box right of TIME REMAINING on `schedule`,
+`rect@740,40` to the port's views) until it has gone past 0:00; then it
+presses CEDE CONTROL AND COMMIT ALL REMAINING BATTLES (`CedeAllB`) on
+the scheduler, or the ground phase's unload and done buttons. With no
+limit `TimerT` is left empty. In a network game the host's setting
+travels in the game's settings (`0x4eadb0`); the port uses each
+player's own.
+
+SET ALARM FOR is two spinners (`AlrmHUpR`, `AlrmHDnR`, `AlrmMUpR`,
+`AlrmMDnR`, handler `0x4559f0`) round the time `%d:%02d`: the hour runs
+1 to 12 and the minute 0 to 59, each wrapping round. The radio group
+`AlrmSetR` (a `SMRBHOOK` of three) is AM (`RBtnR001`), PM (`RBtnR002`)
+and Off (`RBtnR003`), kept as `alarmTimeAmPm` 0, 1 or 2 (a fresh file
+has 2). Each frame `0x461c50` rings the alarm when the local hour is
+AM/PM times 12 plus the hour set and the minute matches, once a day (it
+keeps the day of the year at game `+0xe4`; confirming a changed alarm
+resets it). The same function brings the play time reminder when the
+minutes since the last one (game `+0xec`, set when the game is made),
+rounded, reach 30 or 60. The playing state (`0x4d0440`) then shows
+`AlarmClock_Reminder` unless its `AlarmRct` is up already: `ALARMACT`
+with `%currentTime%` as `%d:%02d %s` (hours past 12 less 12, AM before
+noon) from `0x4cfd70`, or `REMNDACT` with `%reminderInterval%` from
+`0x4cfef0`; its OK (`CnfrmRct`) closes it. The port does the same in
+`moo3_client::options` (`alarm_due`, `reminder_due`) and the client's
+`tick_alarm` and `tick_schedule_clock`.
 
 ## Main menu
 
@@ -884,6 +918,22 @@ and saves keep their races. The screen is `moo3_client::choose_race`.
 CUSTOMIZE opens RACE PICKS (below), on the network screen too: there
 CONFIRM sends the race and its picks to the host (`LobbyChoice.picks`,
 kept in the seat's `Slot.picks` and passed into the game start).
+
+## Scroll bars
+
+A scrolling box is a rect with an `SCRRHOOK` naming its list (`RDescLst`,
+`PFlagLst`, `PDescLst`); inside it sit the bar's two arrows (`TMADJBTN`,
+pictures `but_scroll_up`/`dn`/`lt`/`rt`, four stacked frames like a
+button's), its track (a `c4iii_1pb` tile between them) and, in the track,
+the thumb (`SCRLTHMB`, `pic_scrollthumb_2pb`, laid out 0 long: the game
+sizes it). The box cuts its list at its edges. In the port
+(`moo3_client::screen`) every `TMADJBTN` draws its first frame; a view's
+`thumbs` places a thumb by its own name along its track, and its
+`scroll` makes a box scroll its list: a text (the race description) by
+lines, a stack of rows (`AUTOSTCK`, RACE PICKS' option details) by rows,
+each row as tall as its wrapped texts. What fits is drawn and the
+thumb set; `screen::scrolled` gives how far the list went, for the
+arrows (a line), the track (a page) and a dragged thumb.
 
 ## Race picks (CUSTOMIZE)
 
