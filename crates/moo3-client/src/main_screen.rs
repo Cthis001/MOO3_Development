@@ -3554,6 +3554,76 @@ fn line_ships(state: &GameState, me: EmpireId, line: FleetLine) -> Vec<&moo3_sim
 /// where, ships, upkeep-free cost) with the picked line marked, the
 /// picked line's ships by design (name, size, mission, how many, cost),
 /// and the Show boxes.
+/// The FLEETS list's rows (`FleetList_ForceItem`, 34 high, `0x514d50`):
+/// an icon by kind (`Fleets_Starships` for a task force,
+/// `Fleets_reserves` for the reserve), the name, ships and upkeep cost,
+/// and in the `_vari` slot `FleetList_VarTF` (size, mission, location) or
+/// `FleetList_VarRes`. Each column carries its own heading.
+pub const FLEET_ITEM: &str = "FleetList_ForceItem";
+pub const FLEET_ITEM_STEP: f32 = 34.0;
+pub const FLEET_VAR_TF: &str = "FleetList_VarTF";
+pub const FLEET_VAR_RESERVE: &str = "FleetList_VarRes";
+
+/// A line's row: what its item and its middle part show, and which
+/// layout that middle part is.
+pub fn fleet_item(
+    state: &GameState,
+    me: EmpireId,
+    line: FleetLine,
+) -> Option<(View, &'static str, View)> {
+    let e = state.empire(me)?;
+    let rules = state.fleet_rules.as_ref().map(|f| &f.task_forces);
+    let ships = line_ships(state, me, line);
+    let cost: i64 = ships
+        .iter()
+        .filter_map(|s| e.designs.get(usize::from(s.design)))
+        .map(|d| d.cost.trunc())
+        .sum();
+    let mut item = View::default();
+    let mut var = View::default();
+    let (name, icon, layout) = match line {
+        FleetLine::TaskForce(id) => {
+            let t = state.fleets.task_forces.iter().find(|t| t.id == id)?;
+            let size = rules
+                .and_then(|r| r.sizes.get(usize::from(t.size)))
+                .map(|s| s.name.clone())
+                .unwrap_or_default();
+            let mission = rules
+                .and_then(|r| r.missions.get(usize::from(t.mission)))
+                .map(|m| m.name.clone())
+                .unwrap_or_default();
+            let at = if t.travel.is_some() {
+                format!(
+                    "to {}",
+                    fleet_star(state, t.travel.as_ref().map_or(t.star, |l| l.to))
+                )
+            } else {
+                fleet_star(state, t.star)
+            };
+            var.texts.insert("sdfFISiz".into(), size);
+            var.texts.insert("sdfFIMis".into(), mission);
+            var.texts.insert("sdfFILoc".into(), at);
+            // No status (out of supply and the like) to show: its words
+            // are empty.
+            var.texts.insert("sdfFISta".into(), String::new());
+            (t.name.clone(), "Fleets_Starships", FLEET_VAR_TF)
+        }
+        FleetLine::Reserve(star) => {
+            // The original's reserve row leaves this part blank; the port
+            // has a reserve at each star and names the star.
+            var.texts
+                .insert("_vari//@9,16".into(), fleet_star(state, star));
+            ("Reserves".to_owned(), "Fleets_reserves", FLEET_VAR_RESERVE)
+        }
+    };
+    item.texts.insert("sdfFINam".into(), name);
+    item.texts
+        .insert("sdfFINum".into(), ships.len().to_string());
+    item.texts.insert("sdfFIMaC".into(), cost.to_string());
+    item.pictures.insert("EUINRect".into(), icon.into());
+    Some((item, layout, var))
+}
+
 pub fn fleets_content(
     state: &GameState,
     player: Option<EmpireId>,
@@ -3569,58 +3639,9 @@ pub fn fleets_content(
         return c;
     };
     let Some(e) = state.empire(me) else { return c };
-    let rules = state.fleet_rules.as_ref().map(|f| &f.task_forces);
-    let cost = |ships: &[&moo3_sim::fleet::Ship]| -> i64 {
-        ships
-            .iter()
-            .filter_map(|s| e.designs.get(usize::from(s.design)))
-            .map(|d| d.cost.trunc())
-            .sum()
-    };
-    let mut list = Table::new(
-        FLEET_LIST,
-        &[0, 230, 370, 530, 780, 870],
-        &["NAME", "SIZE", "MISSION", "LOCATION", "SHIPS", "COST"],
-    );
-    for line in fleet_lines(state, me, picks) {
-        let ships = line_ships(state, me, line);
-        let mark = if picks.line == Some(line) { "> " } else { "" };
-        let row = match line {
-            FleetLine::TaskForce(id) => {
-                let Some(t) = state.fleets.task_forces.iter().find(|t| t.id == id) else {
-                    continue;
-                };
-                let size = rules
-                    .and_then(|r| r.sizes.get(usize::from(t.size)))
-                    .map(|s| s.name.clone())
-                    .unwrap_or_default();
-                let mission = rules
-                    .and_then(|r| r.missions.get(usize::from(t.mission)))
-                    .map(|m| m.name.clone())
-                    .unwrap_or_default();
-                let at = if t.travel.is_some() {
-                    format!(
-                        "to {}",
-                        fleet_star(state, t.travel.as_ref().map_or(t.star, |l| l.to))
-                    )
-                } else {
-                    fleet_star(state, t.star)
-                };
-                vec![format!("{mark}{}", t.name), size, mission, at]
-            }
-            FleetLine::Reserve(star) => vec![
-                format!("{mark}Reserves"),
-                String::new(),
-                String::new(),
-                fleet_star(state, star),
-            ],
-        };
-        let mut row = row;
-        row.push(ships.len().to_string());
-        row.push(cost(&ships).to_string());
-        list.rows.push(row);
-    }
-    c.tables.push(list);
+    // The list draws a row of the original's own for each line
+    // ([`fleet_item`]); this table only keeps the list's place.
+    c.tables.push(Table::new(FLEET_LIST, &[0], &[]));
     let ship_missions = state.fleet_rules.as_ref().map(|f| &f.task_forces.ships);
     // The layout draws this list's headings itself.
     let mut ships = Table::new(FLEET_SHIPS, &[0, 300, 470, 670, 850], &["", "", "", "", ""]);
@@ -6495,7 +6516,12 @@ mod tests {
             ..picks
         };
         let c = fleets_content(&state, Some(me), picked);
-        assert!(c.tables[0].rows[0][0].starts_with("> "));
+        // The line's own row: the task force's icon, name and middle part.
+        let (item, var_layout, var) = fleet_item(&state, me, lines[0]).unwrap();
+        assert_eq!(item.pictures["EUINRect"], "Fleets_Starships");
+        assert_eq!(var_layout, FLEET_VAR_TF);
+        assert!(!item.texts["sdfFINam"].is_empty());
+        assert!(var.texts.contains_key("sdfFIMis"));
         assert!(!c.tables[1].rows.is_empty());
         assert!(c.view.checks[FLEET_SHOW_KEYS[0]]);
         // Disbanding sends its ships to the reserve, which then has a line.

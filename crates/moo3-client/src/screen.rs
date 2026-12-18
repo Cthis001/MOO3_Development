@@ -841,8 +841,10 @@ fn place(
             if let Some(&c) = coloured {
                 style.colour = Some(c);
             }
-            if shared {
-                // Several texts in one rect stack by their flags, a line each.
+            if shared && !style.breaks {
+                // Several texts in one rect stack by their flags, a line
+                // each; one the original breaks (`0x200`, such as an
+                // Antaran X's description under its name) still breaks.
                 style.wrap = false;
             } else if view.top.contains(&name)
                 || view.top.contains(&format!("{name}@{},{}", pos[0], pos[1]))

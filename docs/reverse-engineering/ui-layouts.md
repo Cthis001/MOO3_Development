@@ -1358,6 +1358,44 @@ the empire's name; its list of other empires is not ported. The school's
 description string is not found yet, so that box stays empty until a
 technology is picked.
 
+## Shipyards FLEETS rows and the Antaran X list (QA v5)
+
+### FLEETS rows
+
+`0x514950` makes each row of the FLEETS list from `FleetList_ForceItem`
+(430 by 34). `0x514d50` fills it by kind:
+
+| Kind | Icon (`Graphics/UI/ShipDesign`) | Middle part |
+|---|---|---|
+| 0 or 1, reserves | `Fleets_reserves` | `FleetList_VarRes`, blank |
+| 2, task force | `Fleets_Starships` | `FleetList_VarTF`: size (`sdfFISiz`), mission (`sdfFIMis`), location (`sdfFILoc`) |
+| 3, system ships | `Fleets_systemships` | `FleetList_VarSys`, blank |
+
+The middle part goes at its own `_vari` place (113, 0). Every row also
+gets:
+
+* its name (`sdfFINam`);
+* its ship count (`sdfFINum`);
+* its cost (`sdfFIMaC`).
+
+Every column carries its own small heading.
+
+For a task force, `sdfFISta` covers the location with `SDSRTFOS` or
+`SDSRTFOD` on a `c4x_1pb` tile when a flag at `+0x1b` or `+0x1a` is set;
+otherwise it is empty on `c4vi_bb_1pb`. The picked row gets
+`FleetList_FleetHL` (`c4white_semi`).
+
+The port keeps a reserve at each star, so its reserve rows name the star
+in the blank middle part. It has no status flags yet. Size and mission
+names run past their 40-wide cells in the port's font.
+
+### Antaran X list
+
+On the Victory STATUS tab, each Antaran X row (`AntrnXnR`) holds three
+texts in one rect: name, status and description. The description's flags
+(`0x2a4`) include `0x200`, so it breaks into lines under the name. The
+port now breaks such a text even when it shares a rect with others.
+
 ## Personnel on the first turn (QA v5)
 
 On the first turn of a new game the original shows the following.
