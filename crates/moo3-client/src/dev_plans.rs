@@ -1,0 +1,342 @@
+//! The empire screen's DEVELOPMENT PLANS tab (`Emp_DevelopmentPlans_panel`,
+//! shown whole as `Empire_screen_DevPlans`), as `moo3.exe` fills it:
+//! `0x42d579` fills the ADD NEW PLAN drop-downs, `0x42cb34` is ADD PLAN,
+//! and `0x42c280` writes the CURRENT PLANS table.
+//!
+//! The drop-downs step through their lists here, as the government box on
+//! the POLICIES tab does: a click goes to the next entry, a right click to
+//! the one before.
+
+use moo3_core::EmpireId;
+use moo3_data::strings::Strings;
+use moo3_sim::classes::{Plans, ALL_PLANETS, LAST_CLASS};
+use moo3_sim::modifiers::Tag;
+use moo3_sim::{Command, GameState};
+
+use crate::screen::View;
+
+/// The empire screen's tabs: the panel each tab button opens (`SMRTAPTR`)
+/// and the whole screen layout that shows it.
+pub const TABS: [(&str, &str); 2] = [
+    ("Emp_Policies_panel", crate::main_screen::EMPIRE_SCREEN),
+    ("Emp_DevelopmentPlans_panel", SCREEN),
+];
+pub const SCREEN: &str = "Empire_screen_DevPlans";
+
+/// The three drop-downs: classification, plan and slot.
+pub const CLASS_BOX: &str = "PltClsDR";
+pub const PLAN_BOX: &str = "DevPolDR";
+pub const SLOT_BOX: &str = "EmphasDR";
+/// ADD PLAN, and the table's buttons.
+pub const ADD: &str = "AddPlanR";
+pub const CLEAR_SELECTED: &str = "ClrSelcR";
+pub const CLEAR_ROW: &str = "ClrRowR";
+pub const CLEAR_ALL: &str = "ClrAllR";
+/// The table's cells: a classification, then its three plans.
+pub const CELLS: [&str; 4] = ["PlntClsR", "PltPol1R", "PltPol2R", "PltPol3R"];
+/// Where each cell column sits in `GridsBox`, and each row.
+const CELL_X: [u32; 4] = [1, 123, 244, 365];
+const ROW_Y: [u32; ROWS] = [32, 51, 71, 91, 111, 131, 151, 171, 191, 211, 231, 251];
+/// The table has twelve rows; ADD PLAN refuses a thirteenth
+/// classification (`0x42cb34`).
+pub const ROWS: usize = 12;
+
+/// The cells' words are dark on the pale table; a picked cell's are blue
+/// (the original lights it with a selector).
+const WORDS: [u8; 3] = [12, 14, 24];
+const PICKED: [u8; 3] = [0, 0, 170];
+
+/// What the player has chosen on the tab.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Picks {
+    /// The classification in the first box, 1 (All Planets) to 35.
+    pub class: u8,
+    /// The plan in the second box, by its place in `DevelopmentPlans`.
+    pub plan: usize,
+    /// The slot in the third: Primary, Secondary or Tertiary.
+    pub slot: u8,
+    /// Picked plan cells, by classification and slot.
+    pub selected: Vec<(u8, u8)>,
+}
+
+impl Default for Picks {
+    fn default() -> Self {
+        Self {
+            class: ALL_PLANETS,
+            plan: 0,
+            slot: 0,
+            selected: Vec::new(),
+        }
+    }
+}
+
+/// The plans as they will be once the orders already given this turn
+/// are carried out.
+pub fn shown(plans: &Plans, queued: &[Command]) -> Plans {
+    let mut out = plans.clone();
+    for c in queued {
+        if let Command::SetDevelopmentPlan { class, slot, plan } = c {
+            out.set(*class, usize::from(*slot), *plan);
+        }
+    }
+    out
+}
+
+/// The table's rows: each classification with a plan, in classification
+/// order, at most twelve (`0x42c280` skips classifications whose slots
+/// are all empty).
+pub fn rows(plans: &Plans) -> Vec<(u8, [Option<Tag>; 3])> {
+    plans
+        .0
+        .iter()
+        .filter(|(_, s)| s.iter().any(Option::is_some))
+        .take(ROWS)
+        .copied()
+        .collect()
+}
+
+fn class_name(strings: Option<&Strings>, class: u8) -> String {
+    strings
+        .and_then(|s| s.list("PLCLS"))
+        .and_then(|l| l.get(usize::from(class)))
+        .cloned()
+        .unwrap_or_else(|| format!("Class {class}"))
+}
+
+fn plan_name(state: &GameState, strings: Option<&Strings>, tag: Tag) -> String {
+    let rule = state.races.as_ref().and_then(|r| {
+        r.development_plans
+            .plans
+            .iter()
+            .find(|p| Tag::new(&p.id) == tag)
+    });
+    match rule {
+        Some(p) => strings
+            .and_then(|s| s.get(&p.name))
+            .map_or_else(|| p.id.clone(), str::to_owned),
+        None => format!("{tag}"),
+    }
+}
+
+fn plan_ids(state: &GameState) -> Vec<String> {
+    state
+        .races
+        .as_ref()
+        .map(|r| {
+            r.development_plans
+                .plans
+                .iter()
+                .map(|p| p.id.clone())
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+fn empire_plans(state: &GameState, player: Option<EmpireId>, queued: &[Command]) -> Option<Plans> {
+    let e = crate::main_screen::shown_empire(state, player).and_then(|id| state.empire(id))?;
+    Some(shown(&e.plans, queued))
+}
+
+/// The tab's words: the three boxes and the table.
+pub fn view(
+    state: &GameState,
+    player: Option<EmpireId>,
+    queued: &[Command],
+    strings: Option<&Strings>,
+    picks: &Picks,
+) -> View {
+    let mut v = View::default();
+    v.texts
+        .insert(CLASS_BOX.into(), class_name(strings, picks.class));
+    if let Some(id) = plan_ids(state).get(picks.plan) {
+        v.texts
+            .insert(PLAN_BOX.into(), plan_name(state, strings, Tag::new(id)));
+    }
+    let slot = strings
+        .and_then(|s| s.list("PLNGR"))
+        .and_then(|l| l.get(usize::from(picks.slot)))
+        .cloned()
+        .unwrap_or_default();
+    v.texts.insert(SLOT_BOX.into(), slot);
+    let Some(plans) = empire_plans(state, player, queued) else {
+        return v;
+    };
+    for (row, (class, slots)) in rows(&plans).into_iter().enumerate() {
+        let key = |col: usize| format!("{}@{},{}", CELLS[col], CELL_X[col], ROW_Y[row]);
+        v.texts.insert(key(0), class_name(strings, class));
+        v.colours.insert(format!("GridsBox/{}", key(0)), WORDS);
+        for (s, plan) in slots.iter().enumerate() {
+            let Some(plan) = plan else { continue };
+            v.texts.insert(key(s + 1), plan_name(state, strings, *plan));
+            let picked = picks.selected.contains(&(class, s as u8));
+            v.colours.insert(
+                format!("GridsBox/{}", key(s + 1)),
+                if picked { PICKED } else { WORDS },
+            );
+        }
+    }
+    v
+}
+
+/// A table cell's row and column from its rect's place in `GridsBox`.
+pub fn cell_at(name: &str, y: f32, box_y: f32, scale: f32) -> Option<(usize, usize)> {
+    let col = CELLS.iter().position(|c| *c == name)?;
+    let rel = (y - box_y) / scale;
+    let row = ROW_Y
+        .iter()
+        .rposition(|&r| rel + 0.5 >= r as f32)
+        .unwrap_or(0);
+    Some((row, col))
+}
+
+/// What a click on the tab's rect `rect` does to the picks, and the orders
+/// it gives. `cell` is the table cell clicked, if any.
+pub fn click(
+    rect: &str,
+    cell: Option<(usize, usize)>,
+    right: bool,
+    state: &GameState,
+    player: Option<EmpireId>,
+    queued: &[Command],
+    picks: &mut Picks,
+) -> Vec<Command> {
+    let step = |now: usize, n: usize| {
+        let n = n.max(1);
+        if right {
+            (now + n - 1) % n
+        } else {
+            (now + 1) % n
+        }
+    };
+    let Some(plans) = empire_plans(state, player, queued) else {
+        return Vec::new();
+    };
+    let table = rows(&plans);
+    match rect {
+        CLASS_BOX => {
+            let n = usize::from(LAST_CLASS);
+            picks.class = step(usize::from(picks.class) - 1, n) as u8 + 1;
+            Vec::new()
+        }
+        PLAN_BOX => {
+            picks.plan = step(picks.plan, plan_ids(state).len());
+            Vec::new()
+        }
+        SLOT_BOX => {
+            picks.slot = step(usize::from(picks.slot), 3) as u8;
+            Vec::new()
+        }
+        ADD => {
+            let ids = plan_ids(state);
+            let Some(id) = ids.get(picks.plan) else {
+                return Vec::new();
+            };
+            // A full table takes no new classification.
+            if table.len() >= ROWS && !table.iter().any(|(c, _)| *c == picks.class) {
+                return Vec::new();
+            }
+            vec![Command::SetDevelopmentPlan {
+                class: picks.class,
+                slot: picks.slot,
+                plan: Some(Tag::new(id)),
+            }]
+        }
+        CLEAR_SELECTED => {
+            let out = picks
+                .selected
+                .drain(..)
+                .map(|(class, slot)| Command::SetDevelopmentPlan {
+                    class,
+                    slot,
+                    plan: None,
+                })
+                .collect();
+            out
+        }
+        CLEAR_ROW => {
+            let mut classes: Vec<u8> = picks.selected.drain(..).map(|(c, _)| c).collect();
+            classes.dedup();
+            clear(&table, |c| classes.contains(&c))
+        }
+        CLEAR_ALL => {
+            picks.selected.clear();
+            clear(&table, |_| true)
+        }
+        _ => {
+            if let Some((row, col)) = cell {
+                if let Some((class, slots)) = table.get(row) {
+                    let slot = col.checked_sub(1);
+                    let cells: Vec<(u8, u8)> = match slot {
+                        // The classification picks its whole row.
+                        None => (0..3u8)
+                            .filter(|&s| slots[usize::from(s)].is_some())
+                            .map(|s| (*class, s))
+                            .collect(),
+                        Some(s) if slots[s].is_some() => vec![(*class, s as u8)],
+                        Some(_) => Vec::new(),
+                    };
+                    let all_in =
+                        !cells.is_empty() && cells.iter().all(|c| picks.selected.contains(c));
+                    for c in cells {
+                        if all_in {
+                            picks.selected.retain(|x| *x != c);
+                        } else if !picks.selected.contains(&c) {
+                            picks.selected.push(c);
+                        }
+                    }
+                }
+            }
+            Vec::new()
+        }
+    }
+}
+
+fn clear(table: &[(u8, [Option<Tag>; 3])], which: impl Fn(u8) -> bool) -> Vec<Command> {
+    table
+        .iter()
+        .filter(|(c, _)| which(*c))
+        .flat_map(|(class, slots)| {
+            (0..3u8)
+                .filter(|&s| slots[usize::from(s)].is_some())
+                .map(|slot| Command::SetDevelopmentPlan {
+                    class: *class,
+                    slot,
+                    plan: None,
+                })
+        })
+        .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_table_skips_empty_classifications_and_queued_orders_show() {
+        let mut plans = Plans::default();
+        plans.set(5, 0, Some(Tag::new("PlanMine")));
+        plans.set(2, 1, None);
+        let queued = [Command::SetDevelopmentPlan {
+            class: 1,
+            slot: 2,
+            plan: Some(Tag::new("PlanRes")),
+        }];
+        let shown = shown(&plans, &queued);
+        let r = rows(&shown);
+        assert_eq!(r.len(), 2);
+        assert_eq!(r[0].0, 1);
+        assert_eq!(r[0].1[2], Some(Tag::new("PlanRes")));
+        assert_eq!(r[1].0, 5);
+    }
+
+    #[test]
+    fn cells_are_found_by_their_row() {
+        assert_eq!(cell_at("PlntClsR", 100.0 + 32.0, 100.0, 1.0), Some((0, 0)));
+        assert_eq!(cell_at("PltPol2R", 100.0 + 72.0, 100.0, 1.0), Some((2, 2)));
+        assert_eq!(
+            cell_at("PltPol3R", 200.0 + 251.0 * 2.0, 200.0, 2.0),
+            Some((11, 3))
+        );
+        assert_eq!(cell_at("GridsBox", 0.0, 0.0, 1.0), None);
+    }
+}

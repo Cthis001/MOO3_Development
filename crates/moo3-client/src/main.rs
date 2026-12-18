@@ -703,7 +703,7 @@ struct Hud {
     /// ([`TurnReport::movie`]).
     turn_movie: Option<&'static str>,
     /// The ground battle window, while it is up, and the orders its READY
-    /// gave.
+    /// gave (and other clicks that give more than one order).
     ground: Option<moo3_client::ground_window::Window>,
     ground_orders: Vec<Command>,
     /// The ground force screen, while it is up.
@@ -732,6 +732,10 @@ struct Hud {
     /// `main_screen::POLICIES`, and the government shown in its box.
     policy: Option<usize>,
     government_pick: Option<u8>,
+    /// The empire screen's tab (`dev_plans::TABS`), POLICIES until
+    /// another is chosen, and the DEVELOPMENT PLANS tab's picks.
+    empire_tab: usize,
+    plan_picks: moo3_client::dev_plans::Picks,
     /// The finance screen's tab (`main_screen::FINANCE_TABS`), the ledger
     /// until another is chosen, and the budget tab's chosen policy.
     finance_tab: usize,
@@ -1257,6 +1261,8 @@ impl Hud {
             sitrep_scroll: 0,
             policy: None,
             government_pick: None,
+            empire_tab: 0,
+            plan_picks: moo3_client::dev_plans::Picks::default(),
             finance_tab: 0,
             budget_item: 0,
             analysed: None,
@@ -2065,6 +2071,13 @@ impl Hud {
                 screen = l;
             }
         }
+        // The empire screen shows its chosen tab's layout.
+        if screen.name == main_screen::EMPIRE_SCREEN {
+            let tab = moo3_client::dev_plans::TABS.get(self.empire_tab);
+            if let Some(l) = tab.and_then(|t| self.all.get(&t.1.to_ascii_lowercase())) {
+                screen = l;
+            }
+        }
         // The Personnel screen as the original lays it out with ESPIONAGE
         // open.
         if screen.name == personnel::SCREEN && self.personnel.espionage {
@@ -2104,6 +2117,15 @@ impl Hud {
                 &self.personnel,
                 queued,
                 self.strings.as_ref(),
+            );
+        }
+        if screen.name == moo3_client::dev_plans::SCREEN {
+            content.view = moo3_client::dev_plans::view(
+                state,
+                player,
+                queued,
+                self.strings.as_ref(),
+                &self.plan_picks,
             );
         }
         if screen.name == main_screen::FINANCE_TABS[0].1 {
@@ -3436,6 +3458,46 @@ impl Hud {
             if let Some(t) = tab {
                 self.finance_tab = t;
                 return (true, None);
+            }
+            // The empire screen's tabs, and the DEVELOPMENT PLANS tab.
+            let tab = moo3_client::screen::hit(&tables, q)
+                .and_then(|a| a.opens.as_deref())
+                .and_then(|o| moo3_client::dev_plans::TABS.iter().position(|t| t.0 == o));
+            if let Some(t) = tab {
+                self.empire_tab = t;
+                return (true, None);
+            }
+            if screen.name == moo3_client::dev_plans::SCREEN {
+                use moo3_client::dev_plans as plans;
+                let rects = [
+                    plans::CLASS_BOX,
+                    plans::PLAN_BOX,
+                    plans::SLOT_BOX,
+                    plans::ADD,
+                    plans::CLEAR_SELECTED,
+                    plans::CLEAR_ROW,
+                    plans::CLEAR_ALL,
+                ];
+                let hit = tables.iter().rev().find(|a| {
+                    (rects.contains(&a.name.as_str()) || plans::CELLS.contains(&a.name.as_str()))
+                        && a.contains(q)
+                });
+                if let Some(a) = hit {
+                    let grid = tables.iter().find(|g| g.name == "GridsBox");
+                    let cell = grid
+                        .and_then(|g| plans::cell_at(&a.name, a.at[1], g.at[1], g.size[1] / 272.0));
+                    let orders = plans::click(
+                        &a.name,
+                        cell,
+                        right,
+                        state,
+                        player,
+                        queued,
+                        &mut self.plan_picks,
+                    );
+                    self.ground_orders.extend(orders);
+                    return (true, None);
+                }
             }
             // The technology screen's tabs, and its MATRIX panel.
             let opens = moo3_client::screen::hit(&tables, q).and_then(|a| a.opens.clone());

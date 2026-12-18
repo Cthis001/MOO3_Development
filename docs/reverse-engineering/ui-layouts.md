@@ -1358,6 +1358,35 @@ the empire's name; its list of other empires is not ported. The school's
 description string is not found yet, so that box stays empty until a
 technology is picked.
 
+## Empire screen's DEVELOPMENT PLANS tab (QA v5)
+
+The tab button (`DevPlanR`) opens `Emp_DevelopmentPlans_panel`. The port
+shows the whole `Empire_screen_DevPlans` layout, which holds it.
+`moo3.exe` fills it as follows.
+
+* `0x42d579` fills the ADD NEW PLAN drop-downs.
+  * PLANET CLASSIFICATION (`PltClsDD`) lists string list `PLCLS` entries
+    1 to 35, from All Planets to Player Defined5.
+  * DEVELOPMENT POLICY (`DevPolDD`) lists every `DevelopmentPlans` row by
+    its `kUnicode` name (`TADPMine`, Mine).
+  * EMPHASIS (`EmphasDD`) lists `PLNGR`: Primary, Secondary, Tertiary.
+* `0x42cb34` is ADD PLAN. It puts the plan in the classification's slot
+  (order 45). When the table already holds twelve classifications and
+  the chosen one is not among them, it does nothing.
+* `0x42c280` writes CURRENT PLANS (`GridsBox`). It has twelve rows of
+  `PltCls%02d` and `PlPol%d%02d`; the layout names them `PlntClsR` and
+  `PltPol1R` to `PltPol3R`. The rows are the empire's classifications
+  that have a plan, in classification order. Each cell is a toggle that
+  CLEAR SELECTED reads.
+
+The port's drop-downs step through their lists as the POLICIES tab's
+government box does: a click moves to the next entry and a right click
+to the one before. A plan cell is picked by clicking it. A classification
+cell picks every plan in its row. CLEAR SELECTED, CLEAR ROW (the rows of
+the picked cells) and CLEAR ALL empty slots with order 45. LOAD and SAVE
+(`Empire_LoadDevPlan_Panel` and `Empire_SaveDevPlan_Panel`, which use
+`.dat` files under `DevPlans`) are not ported.
+
 ## Galactic Encyclopedia (QA v4)
 
 The top bar's ENCYCLOPEDIA button (`ency_rct`) opens `EncyclopediaScreen`
