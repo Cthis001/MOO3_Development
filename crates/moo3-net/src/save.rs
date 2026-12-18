@@ -22,8 +22,9 @@ const MAGIC: &[u8; 8] = b"MOO3SAVE";
 /// from (plan 7.5). Version 5 added each empire's race picks
 /// (CUSTOMIZE); older saves have none. Version 6 added the specials
 /// setting; older saves play Average, as they were made. Version 7 added
-/// the turn timer; older saves have none.
-pub(crate) const VERSION: u16 = 7;
+/// the turn timer; older saves have none. Version 8 added the Master's
+/// notes the player has seen; older saves have seen none.
+pub(crate) const VERSION: u16 = 8;
 
 /// A game as its start and its orders.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -39,6 +40,10 @@ pub struct SaveGame {
     pub original: Option<Vec<u8>>,
     /// Each turn played: its orders and the full state hash after it.
     pub turns: Vec<SavedTurn>,
+    /// The Master's notes, as the original's `MASTERSV` keeps them: each
+    /// note's number and whether this machine's player has seen it. They
+    /// change nothing in the game.
+    pub notes: Vec<(u32, bool)>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -88,6 +93,7 @@ impl SaveGame {
             start,
             original: None,
             turns: Vec::new(),
+            notes: Vec::new(),
         }
     }
 
@@ -142,6 +148,11 @@ impl SaveGame {
                 w.bytes(&b.encode());
             }
         }
+        w.u32(self.notes.len() as u32);
+        for &(number, seen) in &self.notes {
+            w.u32(number);
+            w.u8(u8::from(seen));
+        }
         w.0
     }
 
@@ -173,6 +184,13 @@ impl SaveGame {
             }
             turns.push(SavedTurn { orders, hash });
         }
+        let mut notes = Vec::new();
+        if version >= 8 {
+            let n = r.count(4 + 1)?;
+            for _ in 0..n {
+                notes.push((r.u32()?, r.u8()? != 0));
+            }
+        }
         r.end()?;
         Ok(Self {
             build,
@@ -180,6 +198,7 @@ impl SaveGame {
             start,
             original,
             turns,
+            notes,
         })
     }
 }
@@ -234,6 +253,7 @@ mod tests {
         let mut save = SaveGame::new([1; 32], [2; 32], start());
         save.original = Some(vec![9, 8, 7]);
         save.record(&[], 42);
+        save.notes = vec![(1, true), (2, false)];
         let back = SaveGame::decode(&save.encode()).unwrap();
         assert_eq!(back, save);
     }
@@ -301,8 +321,9 @@ mod tests {
         old.extend_from_slice(&bytes[10..at]);
         old.extend_from_slice(old_settings);
         old.extend_from_slice(&plain.0[settings.0.len()..]);
-        // Nor the original's save (version 4): skip its flag byte.
-        old.extend_from_slice(&bytes[at + full.0.len() + 1..]);
+        // Nor the original's save (version 4): skip its flag byte. Nor the
+        // Master's notes (version 8): leave off their empty list's count.
+        old.extend_from_slice(&bytes[at + full.0.len() + 1..bytes.len() - 4]);
         let back = SaveGame::decode(&old).unwrap();
         assert_eq!(back.start.settings.events, Settings::EVENTS);
         assert_eq!(back.start.settings.victories, Settings::VICTORIES);

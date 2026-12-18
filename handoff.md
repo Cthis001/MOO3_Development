@@ -1,3 +1,14 @@
+# Handoff: the Master's notes box, plan row 5.10 (2026-12-18)
+
+Plan followed: the coordinator's plan for the last open piece of 5.10. Trace the box in `moo3.exe` (read only, decompiles in `~/MOO3_RE/out/mn_box.c`), draw it in the client, keep the flags in saves, test, compare with the original's screenshot, one PR.
+
+* **Traced** (`masters-notes.md`, "The box" and "Who asks"): `0x4ee2f0` puts `MH_` in the heading, `MT_` in the scrolling text and `MP_` in the strip, and NEXT or CLOSE on the button. The box is as tall as the `MT_` text up to 165 pixels plus 130, and is placed by `Hpos` and `Vpos` through `DlgRect`'s `AUTOPOS`. `WSize` is never used. The screen number each of the 34 calls to `0x4ed8a0` pushes is tabled.
+* **Client:** `moo3_client::masters_box` (shape, view, clicks, screen numbers) and the `Hud`'s `ask_notes`, `notes_box` and `notes_click`. The turn's sitrep waits for the box. The DON'T SHOW check and GAME OPTIONS' setting go together. `screen::text_height` and `screen::shown` are new.
+* **Saves:** `SaveGame::notes`, save version 8 (older saves load with none seen); an original's save gives its `MASTERSV`.
+* **Checked:** client and net tests (with the install). Screenshots are in `~/MOO3_RE/notes`: the port's `gmap1.png`, `plan1.png`, `plan2.png` and `sys1.png`, and `cmp_gmap1.png`, which sets the original's `GMap1` (`observed/screens/t0.png`) beside the port's. Place, size, words and button match. The port's scrolling text lines are about 15 pixels apart, where the original's are 14: this is the port's general line step, not this box's.
+* **Left:** screens the port does not have yet ask for no notes (the task force panel, encyclopedia, planets LOCATION, development plans, bombardment and ground schedulers, bombardment, task force creation). The planet screen opened by `--open PlanetInfo` shows no planet, which is a screenshot-only matter. cthis's own settings have notes off (`showMastersNotes=0`), so the box shows only after turning them on in GAME OPTIONS.
+* **5.10 is Done.**
+
 # Handoff: plan row 5.10, plain leaders in the empire's other jobs (2026-12-18)
 
 Plan followed: trace the jobs, their ability tables and the two spy readers in `moo3.exe` (decompiles in `~/MOO3_RE/out/lj_*.c`), port them into `moo3-sim`, check against the install's saves, test, write up, one PR.

@@ -992,6 +992,9 @@ fn text_rows(
     let (Some(mut style), Some(words)) = (style, view.texts.get(name)) else {
         return Scrolled::default();
     };
+    if view.dark.iter().any(|d| d == name) {
+        style.colour = Some(TYPED_TEXT);
+    }
     style.wrap = true;
     style.valign = Align::Left;
     let lines = text_lines(size, words, &style, paint);
@@ -1015,6 +1018,38 @@ fn text_rows(
         shown: n,
         last,
     }
+}
+
+/// How tall `words` stand in the scrolling text called `name` (the list
+/// inside a `SCRRHOOK` box) once wrapped to its width, in layout pixels:
+/// what the original measures to size a box by its text (`0x4ee2f0`).
+pub fn text_height(layout: &Layout, name: &str, words: &str, paint: &mut dyn Painter) -> f32 {
+    let Some(list) = layout
+        .nodes
+        .iter()
+        .find(|n| n.kind == moo3_data::layout::Kind::Rect && n.name.text() == name)
+    else {
+        return 0.0;
+    };
+    let style = layout
+        .hooks(list)
+        .iter()
+        .find(|h| TEXT_HOOKS.contains(&h.class.text().as_str()))
+        .and_then(|h| TextStyle::of(h));
+    let Some(mut style) = style else {
+        return 0.0;
+    };
+    style.wrap = true;
+    style.valign = Align::Left;
+    let width = list.size().unwrap_or_default()[0];
+    let lines = text_lines([width, f32::MAX], words, &style, paint);
+    let k = paint.scale();
+    let step = paint.line_step(&style);
+    let step = lines
+        .first()
+        .map_or(1.0, |i| step.unwrap_or(i.height as f32 / k))
+        .max(1.0);
+    lines.len() as f32 * step
 }
 
 /// A scrolling stack of rows (`AUTOSTCK`), each as tall as its texts need:
@@ -1213,6 +1248,13 @@ pub fn shown_under(p: [f32; 2]) -> Option<Area> {
             .filter(|a| a.clickable)
             .cloned()
     })
+}
+
+/// Rects drawn by hand, not by [`lay_out`]: the pointer finds the
+/// clickable ones among them.
+pub fn shown(areas: impl IntoIterator<Item = Area>) {
+    let clickable = areas.into_iter().filter(|a| a.clickable);
+    SHOWN.with(|s| s.borrow_mut().0.extend(clickable));
 }
 
 /// A modal panel (LOAD GAME, GAME OPTIONS) is about to be drawn over

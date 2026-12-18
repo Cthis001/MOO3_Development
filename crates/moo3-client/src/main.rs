@@ -788,6 +788,19 @@ struct Hud {
     tech_item: Option<usize>,
     /// The display strings, for the policies' descriptions.
     strings: Option<moo3_data::Strings>,
+    /// The Master's notes (plan 5.10): every note in the install, the
+    /// game's notes and what the player has seen, the screen last asked
+    /// for its notes, the original's turn it was asked on, how far the
+    /// box's text is scrolled, and whether the turn's sitrep waits for the
+    /// box to close (manager `+8`). The box's shape as last drawn, for
+    /// its clicks.
+    note_list: Vec<moo3_data::rules::masters_notes::Note>,
+    notes: moo3_sim::masters_notes::MastersNotes,
+    notes_asked: Option<u8>,
+    notes_turn: i64,
+    notes_scroll: usize,
+    sitrep_waits: bool,
+    notes_shape: std::cell::Cell<Option<moo3_client::masters_box::Shape>>,
 }
 
 /// The font file for a text style's font number: an index, from 0, into
@@ -1156,6 +1169,16 @@ impl Hud {
             tech_upcoming: None,
             tech_item: None,
             strings,
+            note_list: install
+                .and_then(|i| i.rules().ok())
+                .map(|r| moo3_data::rules::masters_notes::load(&r))
+                .unwrap_or_default(),
+            notes: Default::default(),
+            notes_asked: None,
+            notes_turn: 1,
+            notes_scroll: 0,
+            sitrep_waits: false,
+            notes_shape: std::cell::Cell::new(None),
             fit: (1.0, [0.0, 0.0]),
             names,
         }
@@ -1780,8 +1803,19 @@ impl Hud {
 
     /// What the player hears after a turn, from the state before it.
     fn turn_done(&mut self, before: &GameState, session: &Session, report: &TurnReport) {
+        // The galaxy map asks for its notes as the turn starts; the
+        // sitrep waits for them (`0x450220`, manager `+8`).
+        self.notes_asked = None;
         if self.settings.sitrep_every_turn && session.player.is_some() {
-            self.open = Some(main_screen::SITREP.to_owned());
+            let turn = i64::from(session.state.turn) + 1;
+            self.notes.off = !self.settings.masters_notes;
+            if self.notes.open(0, turn).is_some() {
+                self.notes_scroll = 0;
+                self.open = None;
+                self.sitrep_waits = true;
+            } else {
+                self.open = Some(main_screen::SITREP.to_owned());
+            }
         }
         self.ground = None;
         self.formation = None;
@@ -2700,6 +2734,148 @@ impl Hud {
         Some((layout, at, view))
     }
 
+    /// A game starts: its Master's notes are all unseen, or as its save
+    /// kept them (the port's saves, or `MASTERSV` in one of the
+    /// original's).
+    fn new_game_notes(&mut self, record: Option<&moo3_net::SaveGame>) {
+        self.notes = moo3_sim::masters_notes::MastersNotes::new(self.note_list.clone());
+        if let Some(r) = record {
+            if !r.notes.is_empty() {
+                self.notes.load_saved(&r.notes);
+            } else if let Some(bytes) = &r.original {
+                let master = moo3_data::gam::Save::parse("save", bytes)
+                    .and_then(|s| s.small_sections("save"))
+                    .map(|s| s.master);
+                if let Ok(master) = master {
+                    self.notes.load_saved(&master);
+                }
+            }
+        }
+        self.notes_asked = None;
+        self.notes_scroll = 0;
+        self.sitrep_waits = false;
+    }
+
+    /// The Master's notes' screen number for what is up.
+    fn notes_screen(&self) -> Option<u8> {
+        use moo3_client::masters_box::{screen_of, Showing};
+        screen_of(&Showing {
+            open: self.open.as_deref(),
+            system: self.selected.is_some(),
+            tech_matrix: self.tech_matrix,
+            finance_ledger: self.finance_tab == 1,
+            espionage: self.personnel.espionage,
+            senate: self.fo_senate,
+            diplomacy: self.fo_diplomacy,
+            ship_fleets: self.ship_fleets,
+            victory_tab: self.victory_tab,
+            battle: self.battle.is_some(),
+            ground: self.ground.is_some(),
+            army: self.formation.is_some(),
+            scheduler: self.scheduling,
+        })
+    }
+
+    /// A screen opens (`0x4ed8a0`): when what is up is another screen
+    /// than last asked, show its due Master's note, if any. The galaxy map
+    /// asks again at each turn's start.
+    fn ask_notes(&mut self, state: &GameState, player: Option<EmpireId>) {
+        if !self.main || self.front.is_some() || player.is_none() || self.waiting {
+            return;
+        }
+        self.notes.off = !self.settings.masters_notes;
+        self.notes_turn = i64::from(state.turn) + 1;
+        let screen = self.notes_screen();
+        if screen == self.notes_asked {
+            return;
+        }
+        self.notes_asked = screen;
+        if self.notes.showing().is_some() {
+            return;
+        }
+        if let Some(s) = screen {
+            if self.notes.open(s, self.notes_turn).is_some() {
+                self.notes_scroll = 0;
+            }
+        }
+    }
+
+    /// A click while the Master's notes box is up: it takes every click.
+    fn notes_click(&mut self, q: [f32; 2]) {
+        use moo3_client::masters_box::{click, Click};
+        use moo3_sim::masters_notes::Button;
+        let Some(shape) = self.notes_shape.get() else {
+            return;
+        };
+        let s = moo3_client::screen::scrolled(moo3_client::masters_box::BODY).unwrap_or_default();
+        match click(&shape, q, (s.first, s.total, s.shown)) {
+            Click::Button => {
+                self.notes_scroll = 0;
+                if self.notes.button() == Some(Button::Next) {
+                    self.notes.press_next();
+                } else if self.notes.close(self.notes_turn).is_none() && self.sitrep_waits {
+                    // No note left: the sitrep that waited opens
+                    // (`0x4ee890` presses the sitrep button).
+                    self.sitrep_waits = false;
+                    self.open = Some(main_screen::SITREP.to_owned());
+                }
+            }
+            Click::Check => {
+                // DON'T SHOW MASTER'S NOTES, and the game options' setting
+                // with it (`0x4ee220`).
+                self.notes.off = !self.notes.off;
+                self.settings.masters_notes = !self.notes.off;
+                let path = moo3_client::options::path();
+                if let Err(e) = self.settings.save(&path) {
+                    eprintln!("error: saving settings: {e}");
+                }
+            }
+            Click::Scroll(by) => {
+                self.notes_scroll = moo3_client::screen::scroll_step(
+                    moo3_client::masters_box::BODY,
+                    self.notes_scroll,
+                    by,
+                );
+            }
+            Click::Nothing => {}
+        }
+    }
+
+    /// The Master's notes box, when a note is up, in layout coordinates.
+    fn notes_box(&self, painter: &mut InstallPainter) -> Vec<Placed> {
+        use moo3_client::masters_box as mb;
+        let mut out = Vec::new();
+        let (Some(note), Some(button)) = (self.notes.showing(), self.notes.button()) else {
+            self.notes_shape.set(None);
+            return out;
+        };
+        let Some(l) = self.all.get(&mb::LAYOUT.to_ascii_lowercase()) else {
+            return out;
+        };
+        let get = |k: &str| {
+            self.strings
+                .as_ref()
+                .and_then(|s| s.get(k))
+                .map(str::to_owned)
+        };
+        let words = mb::words(note, button, get);
+        let body = moo3_client::screen::text_height(l, mb::BODY, &words.body, painter);
+        let shape = mb::shape(note, body);
+        self.notes_shape.set(Some(shape));
+        let view = mb::view(&shape, &words, self.notes.off, self.notes_scroll);
+        // It takes every click while it is up.
+        moo3_client::screen::cover();
+        out.extend(moo3_client::screen::lay_out_rect(
+            l,
+            mb::BOX,
+            [0.0, 0.0],
+            &view,
+            painter,
+        ));
+        moo3_client::screen::shown(moo3_client::screen::areas(l, [0.0, 0.0], &view));
+        out
+    }
+
     /// A click (in layout coordinates) on the GAME OPTIONS screen or the
     /// SAVE GAME or LOAD GAME panel: whether one was up and took it.
     fn panel_click(&mut self, q: [f32; 2]) -> bool {
@@ -2715,6 +2891,10 @@ impl Hud {
             } else {
                 self.alarm_box = None;
             }
+            return true;
+        }
+        if self.notes.showing().is_some() {
+            self.notes_click(q);
             return true;
         }
         // The GAME OPTIONS screen covers everything while it is up.
@@ -4068,6 +4248,7 @@ impl Hud {
                 out.extend(content_pictures(l, [0.0, 0.0], &content, painter));
             }
         }
+        out.extend(self.notes_box(painter));
         if let Some(words) = &self.alarm_box {
             use moo3_client::options::{ALARM_LAYOUT, ALARM_TEXT};
             if let Some(l) = self.all.get(&ALARM_LAYOUT.to_ascii_lowercase()) {
@@ -4413,6 +4594,7 @@ impl Hud {
         camera: &Camera,
     ) -> Vec<Placed> {
         let window = camera.viewport;
+        self.ask_notes(state, player);
         moo3_client::screen::begin_shown();
         if let Some(a) = &mut self.assets {
             a.turning = false;
@@ -5322,6 +5504,7 @@ impl App {
             }
         };
         self.session = Session::new(state, player);
+        self.hud.new_game_notes(Some(&record));
         self.session.record = Some(record);
         // Auto-run: the computer plays the player's empire up to that turn.
         self.session.auto_run = (choices.auto_run > 1).then_some(choices.auto_run);
@@ -5559,6 +5742,7 @@ impl App {
                                 Some(successor),
                             ));
                             self.session = Session::new(state, Some(me));
+                            self.hud.new_game_notes(Some(&record));
                             self.session.record = Some(record);
                             self.scene = Scene::build_for(&self.session.state, Some(me));
                             self.fit();
@@ -5619,7 +5803,12 @@ impl App {
                 }
                 Act::Save(path) => match &self.session.record {
                     None => Some("NETWORK GAMES DO NOT SAVE YET".to_owned()),
-                    Some(record) => match saves::write(&path, record) {
+                    Some(record) => match saves::write(&path, &{
+                        // With the Master's notes the player has seen.
+                        let mut r = record.clone();
+                        r.notes = self.hud.notes.saved();
+                        r
+                    }) {
                         Ok(()) => {
                             self.hud.saves = None;
                             None
@@ -5635,6 +5824,7 @@ impl App {
                     match load_game(&wanted, self.host.install.as_deref()) {
                         Ok((state, player, record)) => {
                             self.session = Session::new(state, player);
+                            self.hud.new_game_notes(Some(&record));
                             self.session.record = Some(record);
                             // A loaded game is played here, not over the
                             // network.
@@ -6554,6 +6744,7 @@ fn main() -> ExitCode {
         hud.setup = Some(moo3_client::setup::Setup::new(&args.name));
     }
     let mut session = Session::new(state, player);
+    hud.new_game_notes(record.as_ref());
     session.record = record;
     let mut net = net;
     for _ in 0..args.turns {
@@ -6671,6 +6862,7 @@ fn main() -> ExitCode {
                         match made {
                             Ok((state, me, record)) => {
                                 session = Session::new(state, me);
+                                hud.new_game_notes(Some(&record));
                                 session.record = Some(record);
                                 player = me;
                                 scene = Scene::build_for(&session.state, player);
@@ -6991,6 +7183,118 @@ mod tests {
         assert_eq!(again.state_hash(), state.state_hash());
         assert_eq!(back.original, record.original);
         let _ = std::fs::remove_dir_all(&dir);
+        // The Master's notes the original's save says the player saw.
+        let mut hud = Hud::load(Some(&install), 1, None);
+        assert!(!hud.note_list.is_empty());
+        hud.new_game_notes(Some(&record));
+        let bytes = record.original.as_deref().unwrap();
+        let master = moo3_data::gam::Save::parse("t", bytes)
+            .and_then(|s| s.small_sections("t"))
+            .unwrap()
+            .master;
+        for (number, seen) in master {
+            if hud.note_list.iter().any(|n| n.number == number) {
+                assert_eq!(hud.notes.seen(number), seen, "note {number}");
+            }
+        }
+    }
+
+    fn note(number: u32, screen: u8, next: u32) -> moo3_data::rules::masters_notes::Note {
+        moo3_data::rules::masters_notes::Note {
+            key: format!("N{number}"),
+            number,
+            screen,
+            size: 1,
+            across: 1,
+            down: 1,
+            min_turn: 1,
+            next,
+        }
+    }
+
+    /// A Hud with three notes: one for the galaxy map, and a chain of two
+    /// for the planet screen; and a game.
+    fn notes_game() -> (Hud, GameState) {
+        let mut hud = Hud::load(None, 1, None);
+        hud.main = true;
+        hud.settings.masters_notes = true;
+        hud.note_list = vec![note(1, 0, 0), note(2, 4, 3), note(3, 4, 0)];
+        hud.new_game_notes(None);
+        let empires = new_game_empires(Some((0, "Me", Default::default())), 1, &[]);
+        let config = GalaxyConfig {
+            star_count: 12,
+            ..GalaxyConfig::default()
+        };
+        (hud, GameState::with_empires(3, &config, &empires))
+    }
+
+    /// The box's button, where the box for a long text puts it.
+    fn press_button(hud: &mut Hud) {
+        let n = hud.notes.showing().unwrap().clone();
+        let shape = moo3_client::masters_box::shape(&n, 400.0);
+        hud.notes_shape.set(Some(shape));
+        hud.panel_click([shape.at[0] + 300.0, shape.at[1] + shape.height - 20.0]);
+    }
+
+    #[test]
+    fn screens_open_their_masters_notes_and_the_box_takes_clicks() {
+        let (mut hud, state) = notes_game();
+        let me = Some(EmpireId(1));
+        // The galaxy map shows its note as the game starts.
+        hud.ask_notes(&state, me);
+        assert_eq!(hud.notes.showing().map(|n| n.number), Some(1));
+        // Any click goes to the box; one beside its button does nothing.
+        assert!(hud.panel_click([5.0, 5.0]));
+        assert_eq!(hud.notes.showing().map(|n| n.number), Some(1));
+        press_button(&mut hud);
+        assert_eq!(hud.notes.showing(), None);
+        // Back on the map, nothing more.
+        hud.ask_notes(&state, me);
+        assert_eq!(hud.notes.showing(), None);
+        // The planet screen: NEXT, then CLOSE, and the waiting sitrep.
+        hud.open = Some(main_screen::PLANET_INFO.to_owned());
+        hud.ask_notes(&state, me);
+        assert_eq!(hud.notes.showing().map(|n| n.number), Some(2));
+        hud.sitrep_waits = true;
+        press_button(&mut hud);
+        assert_eq!(hud.notes.showing().map(|n| n.number), Some(3));
+        assert_eq!(hud.open.as_deref(), Some(main_screen::PLANET_INFO));
+        press_button(&mut hud);
+        assert_eq!(hud.notes.showing(), None);
+        assert_eq!(hud.open.as_deref(), Some(main_screen::SITREP));
+        assert!(!hud.panel_click([5.0, 5.0]));
+    }
+
+    #[test]
+    fn notes_follow_the_option_and_the_save() {
+        let (mut hud, state) = notes_game();
+        let me = Some(EmpireId(1));
+        hud.settings.masters_notes = false;
+        hud.ask_notes(&state, me);
+        assert_eq!(hud.notes.showing(), None);
+        // Turned on again, the screen shows it when next opened.
+        hud.settings.masters_notes = true;
+        hud.open = Some(main_screen::PLANET_INFO.to_owned());
+        hud.ask_notes(&state, me);
+        assert_eq!(hud.notes.showing().map(|n| n.number), Some(2));
+        // A save keeps what was seen.
+        let mut record = moo3_net::SaveGame::new([0; 32], [0; 32], {
+            moo3_net::StartGame {
+                settings: moo3_net::Settings::new("A", None, DIFFICULTY),
+                seed: 3,
+                empires: Vec::new(),
+                people: Vec::new(),
+            }
+        });
+        record.notes = hud.notes.saved();
+        let record = moo3_net::SaveGame::decode(&record.encode()).unwrap();
+        let (mut again, _) = notes_game();
+        again.new_game_notes(Some(&record));
+        assert!(!again.notes.seen(1) && again.notes.seen(2) && !again.notes.seen(3));
+        // No box for a game with no player.
+        again.open = Some(main_screen::PLANET_INFO.to_owned());
+        again.ask_notes(&state, None);
+        assert_eq!(again.notes.showing(), None);
     }
 
     #[test]

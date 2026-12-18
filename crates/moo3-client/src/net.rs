@@ -672,6 +672,7 @@ fn with_door(
             data,
             start: joined.start.clone(),
             original: None,
+            notes: Vec::new(),
             turns: joined.turns.clone(),
         },
     }));
