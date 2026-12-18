@@ -710,6 +710,10 @@ struct Hud {
     formation: Option<moo3_client::formation_window::Window>,
     /// The GAME MENU's list is down.
     menu: bool,
+    /// The Galactic Encyclopedia, while it is open, and its words (read
+    /// from the display strings when it first opens).
+    encyclopedia: Option<moo3_client::encyclopedia::Window>,
+    book: Option<moo3_client::encyclopedia::Book>,
     /// The panel asking whether to leave the game is up; `quit` is set
     /// when the player confirms it, for the window to close.
     confirm_exit: bool,
@@ -1242,6 +1246,8 @@ impl Hud {
             ground_orders: Vec::new(),
             formation: None,
             menu: false,
+            encyclopedia: None,
+            book: None,
             confirm_exit: false,
             chat: Default::default(),
             chat_out: Vec::new(),
@@ -3329,6 +3335,10 @@ impl Hud {
         if self.formation.is_some() {
             return (true, self.formation_click(q, right, state, player, queued));
         }
+        if self.encyclopedia.is_some() {
+            self.encyclopedia_click(q);
+            return (true, None);
+        }
         // The GAME MENU's list, while it is down: a click anywhere closes
         // it, and Quit Game asks whether to leave.
         if self.menu {
@@ -4327,6 +4337,9 @@ impl Hud {
                 if area.name == main_screen::GAME_MENU {
                     self.menu = true;
                 }
+                if area.name == moo3_client::encyclopedia::BUTTON && !right {
+                    self.open_encyclopedia();
+                }
                 if area.name == main_screen::SITREP {
                     let same = self.open.as_deref() == Some(main_screen::SITREP);
                     self.open = (!same).then(|| main_screen::SITREP.to_owned());
@@ -4337,6 +4350,116 @@ impl Hud {
             None => self.open.is_some() && q[1] > main_screen::FRAME_ORIGIN[1],
         };
         (used, None)
+    }
+
+    /// Opens the Galactic Encyclopedia, or closes it when it is open.
+    fn open_encyclopedia(&mut self) {
+        if self.encyclopedia.take().is_some() {
+            self.sounds.push(moo3_client::screen::PANEL_CLOSES);
+            return;
+        }
+        if self.book.is_none() {
+            self.book = self
+                .strings
+                .as_ref()
+                .map(moo3_client::encyclopedia::Book::from_strings);
+        }
+        self.encyclopedia = Some(Default::default());
+        self.sounds.push(moo3_client::screen::PANEL_OPENS);
+    }
+
+    /// A click in the Galactic Encyclopedia: its radio buttons switch the
+    /// list, a row opens its topic, the scroll bars move the list and the
+    /// text, See Also opens the first related topic, and CLOSE closes it.
+    fn encyclopedia_click(&mut self, q: [f32; 2]) {
+        use moo3_client::encyclopedia as ency;
+        let (Some(w), Some(book), Some(layout)) = (
+            self.encyclopedia.as_mut(),
+            self.book.as_ref(),
+            self.all.get(&ency::LAYOUT.to_ascii_lowercase()),
+        ) else {
+            self.encyclopedia = None;
+            return;
+        };
+        let view = w.view(book);
+        let parts = moo3_client::screen::areas(layout, ency::AT, &view);
+        let find = |name: &str| parts.iter().find(|a| a.name == name && a.contains(q));
+        if find(ency::CLOSE).is_some() {
+            self.encyclopedia = None;
+            self.sounds.push(moo3_client::screen::PANEL_CLOSES);
+            return;
+        }
+        if find(ency::CONTENTS_BUTTON).is_some() || find(ency::INDEX_BUTTON).is_some() {
+            w.index = find(ency::INDEX_BUTTON).is_some();
+            w.first = 0;
+            return;
+        }
+        if let Some(a) = find(ency::LIST) {
+            let inside = [
+                a.at[0] + ency::LIST_INSIDE[0],
+                a.at[1] + ency::LIST_INSIDE[1],
+            ];
+            if q[0] >= inside[0] + ency::LIST_WIDTH {
+                let total = w.rows(book).len();
+                let by = moo3_client::screen::bar_step(
+                    q[1] - a.at[1],
+                    a.size[1],
+                    w.first,
+                    total,
+                    ency::LIST_ROWS,
+                );
+                w.first = w.first.saturating_add_signed(by).min(w.last_first(book));
+            } else {
+                w.list_click(book, inside, q);
+            }
+            return;
+        }
+        if let Some(a) = find(ency::BODY_BOX) {
+            if q[0] >= a.at[0] + a.size[0] - 16.0 {
+                let by = moo3_client::screen::scroll_by(
+                    q[1] - a.at[1],
+                    a.size[1],
+                    ency::BODY,
+                    w.text_first,
+                );
+                w.text_first = moo3_client::screen::scroll_step(ency::BODY, w.text_first, by);
+            }
+            return;
+        }
+        if find(ency::ALSO).is_some() {
+            let first = w
+                .picked
+                .and_then(|i| book.topics.get(i))
+                .and_then(|t| t.also.first().copied());
+            if let Some(i) = first {
+                w.pick(i);
+            }
+        }
+    }
+
+    /// The Galactic Encyclopedia drawn, while it is open.
+    fn encyclopedia_pieces(&self, painter: &mut InstallPainter<'_>) -> Vec<Placed> {
+        use moo3_client::encyclopedia as ency;
+        let (Some(w), Some(book), Some(layout)) = (
+            self.encyclopedia.as_ref(),
+            self.book.as_ref(),
+            self.all.get(&ency::LAYOUT.to_ascii_lowercase()),
+        ) else {
+            return Vec::new();
+        };
+        let view = w.view(book);
+        let mut out = lay_out(layout, ency::AT, &view, painter);
+        let list = moo3_client::screen::areas(layout, ency::AT, &view)
+            .into_iter()
+            .find(|a| a.name == ency::LIST);
+        if let Some(a) = list {
+            let inside = [
+                a.at[0] + ency::LIST_INSIDE[0],
+                a.at[1] + ency::LIST_INSIDE[1],
+            ];
+            out.extend(w.rows_drawn(book, inside, painter));
+        }
+        out
     }
 
     /// A click on the ground battle window: READY gives its orders.
@@ -4563,6 +4686,7 @@ impl Hud {
                 out.extend(content_pictures(results, origin, &content, painter));
             }
         }
+        out.extend(self.encyclopedia_pieces(painter));
         if self.menu {
             let view = View::default();
             let list = moo3_client::screen::areas(layout, [0.0, 0.0], &view)
