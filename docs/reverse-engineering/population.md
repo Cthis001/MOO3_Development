@@ -157,11 +157,12 @@ is `0x6bccc0`.
 
 For each empire, the original:
 
-1. Scores every system (`0x405ff0`). A system flagged at `+0x6c` scores 0.
-   Each planet not flagged at `+0x6c` (`0x406160`) adds its score (planet
-   slot `0x264`, `0x6a81e0`, called with mode 2), and the system only counts
-   if one of those planets is at least `MinHomeworldSize`. The best planet
-   is the one with the highest score above a per-race threshold.
+1. Scores every system (`0x405ff0`). A system where an empire already has
+   a presence (star slot `0x6c`) scores 0. Each planet adds its score
+   (planet slot `0x264`, `0x6a81e0`, called with mode 2), and the system
+   only counts if a planet is at least `MinHomeworldSize`. The best planet
+   is the one with the highest score above a per-species threshold
+   (`IdealValues`). See `galaxy-generation.md`, "The home system swap".
 2. Takes the system with the highest total whose best planet's size is
    between `MinHomeworldSize` and 3 more (`0x406180`), and swaps it to the
    empire's starting star (`0x40ff40`). The homeworld replaces that best
@@ -185,12 +186,12 @@ region's ecosystem gets one denser when the planet's biodiversity is 3, and
 one sparser when it is 1. The race record's minerals and biodiversity bytes
 (`+6`, `+7`) override the template's when set.
 
-**In the port** (`moo3_sim::homeworld`), the region evaluation depends on
-the DEA formulas, which are not ported, so the homeworld stays in the
-starting star's own system. It replaces the planet of homeworld size
-(`MinHomeworldSize` to 3 more) with the highest population limit for the
-race, any planet if none is that size, or goes in orbit 3 of an empty
-system. The rest follows the original: template row by species family and
+**In the port** (`moo3_sim::homeworld`), the search and the swap are
+ported (2026-12-18). Only when no system scores above 0 does the homeworld
+stay in the starting star's own system, replacing the planet of homeworld
+size (`MinHomeworldSize` to 3 more) with the highest population limit for
+the race, any planet if none is that size, or orbit 3 of an empty system.
+The rest follows the original: template row by species family and
 difficulty, the climate jitter, the preferred gravity and the fourth-region
 tweak.
 

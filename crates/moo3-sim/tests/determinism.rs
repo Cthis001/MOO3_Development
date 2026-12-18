@@ -234,6 +234,7 @@ fn starting_positions() {
             min_separation: 2,
             min_star_lanes: 2,
             cluster_mod: 2,
+            ideal_planet: [0; 8],
         },
         ..GalaxyConfig::default()
     };

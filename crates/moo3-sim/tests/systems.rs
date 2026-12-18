@@ -193,6 +193,71 @@ fn every_normal_star_gets_a_system() {
     }
 }
 
+/// Each empire's best system moves to its starting star (`0x40ff40`): the
+/// system, its star's name and class go with it; positions and lanes stay.
+#[test]
+fn best_systems_swap_to_starting_stars() {
+    use moo3_sim::{Controller, EmpireSetup, GalaxyConfig, GameState, RaceRules};
+    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../moo3-data/tests/fixtures/spreadsheets");
+    let g = RuleSet::from_dir(&dir).unwrap().game_rules().unwrap();
+    let mut config = GalaxyConfig {
+        star_count: 80,
+        systems: Some(std::sync::Arc::new(g.stars.clone())),
+        races: Some(RaceRules::new(&g, 2)),
+        ..GalaxyConfig::default()
+    };
+    let setups: Vec<_> = (0..3)
+        .map(|i| EmpireSetup {
+            name: format!("E{i}"),
+            controller: Controller::Ai,
+            start: Default::default(),
+            race: 0,
+            banner: Default::default(),
+            picks: None,
+        })
+        .collect();
+    let s = GameState::with_empires(5, &config, &setups);
+    config.races = None;
+    let plain = GameState::with_empires(5, &config, &setups).galaxy;
+    let g = &s.galaxy;
+    assert_eq!(g.lanes, plain.lanes);
+    for (a, b) in g.stars.iter().zip(&plain.stars) {
+        assert_eq!((a.id, a.position, a.height), (b.id, b.position, b.height));
+    }
+    let mut names = g.names.clone();
+    let mut before = plain.names.clone();
+    names.sort();
+    before.sort();
+    assert_eq!(names, before, "names move with their systems");
+    let mut moved = 0;
+    for e in &s.empires[1..] {
+        let home = e.home.expect("a starting star").0 as usize;
+        let system = g.systems[home].as_ref().unwrap();
+        let hw = system.planets.iter().find(|p| p.owner == Some(e.id));
+        let hw = hw.expect("the homeworld is at the starting star");
+        assert_eq!(e.capital, Some(hw.orbit));
+        // The system came from the star that had its name before.
+        let from = (0..plain.names.len())
+            .find(|&j| {
+                plain.names[j] == g.names[home]
+                    && plain.systems[j].as_ref().map(|y| &y.star) == Some(&system.star)
+            })
+            .expect("the same star before the swap");
+        let was = plain.systems[from].as_ref().unwrap();
+        let others = |sys: &moo3_sim::system::StarSystem| -> Vec<u8> {
+            sys.planets
+                .iter()
+                .map(|p| p.orbit)
+                .filter(|&o| o != hw.orbit)
+                .collect()
+        };
+        assert_eq!(others(system), others(was));
+        moved += usize::from(from != home);
+    }
+    assert!(moved > 0, "some system moved");
+}
+
 /// Empires get a homeworld at their starting star, and its population grows
 /// towards the limit and stays there.
 #[test]
@@ -1718,10 +1783,10 @@ fn a_colony_ship_settles_a_free_planet() {
         .find(|p| p.orbit == orbit)
         .unwrap();
     assert_eq!(planet.owner, Some(me));
-    assert!(planet.body.regions[0].population > moo3_core::Fixed::ZERO);
-    assert!(planet.body.regions[1..]
-        .iter()
-        .all(|r| r.population == moo3_core::Fixed::ZERO));
+    // The settlers land in one region.
+    let settled = planet.body.regions.iter();
+    let settled = settled.filter(|r| r.population > moo3_core::Fixed::ZERO);
+    assert_eq!(settled.count(), 1);
     let t = &s.fleets.task_forces[tf.0 as usize];
     assert!(t.disbanded && t.colonize.is_none());
     assert!(t.rings.core.is_empty() && t.rings.escorts.is_empty() && t.rings.pickets.is_empty());
@@ -1917,9 +1982,10 @@ fn natives_grow_and_settlers_land_beside_them() {
     s.advance(&[b]);
     let p = planet_at(&mut s, home, orbit);
     assert_eq!(p.owner, Some(me));
-    // The settlers took the first region without natives.
-    assert!(p.body.regions[1].population > Fixed::ZERO);
-    assert_eq!(p.body.regions[1].others(), None);
+    // The settlers took a region without natives.
+    assert!(p.body.regions[1..]
+        .iter()
+        .any(|r| r.population > Fixed::ZERO && r.others().is_none()));
     assert_eq!(p.body.regions[0].others(), Some(NATIVES));
     assert!(p.body.regions[0].population >= grown);
 }
