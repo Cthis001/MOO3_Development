@@ -2618,6 +2618,51 @@ impl Hud {
         Some((layout, at, content))
     }
 
+    /// The HISTORY tab's list of empires, each a row of its template.
+    fn history_rows(
+        &self,
+        panel: &moo3_data::layout::Layout,
+        at: [f32; 2],
+        view: &View,
+        state: &GameState,
+        player: Option<EmpireId>,
+        painter: &mut InstallPainter<'_>,
+    ) -> Vec<Placed> {
+        let mut out = Vec::new();
+        let Some(me) = main_screen::shown_empire(state, player) else {
+            return out;
+        };
+        let list = moo3_client::screen::areas(panel, at, view)
+            .into_iter()
+            .find(|a| a.name == main_screen::HISTORY_LIST);
+        let node = panel
+            .nodes
+            .iter()
+            .find(|n| n.name.text() == main_screen::HISTORY_ROW);
+        let (Some(list), Some(node)) = (list, node) else {
+            return out;
+        };
+        let them = self
+            .analysed
+            .unwrap_or_else(|| main_screen::analysed_empire(state, me));
+        let empires = main_screen::history_empires(state, me);
+        for (i, e) in empires
+            .into_iter()
+            .take(main_screen::HISTORY_ROWS)
+            .enumerate()
+        {
+            let row = main_screen::history_row(state, e, e == them);
+            let to = [
+                list.at[0],
+                list.at[1] + i as f32 * main_screen::HISTORY_ROW_STEP,
+            ];
+            out.extend(moo3_client::screen::lay_out_node_at(
+                panel, node, to, &row, painter,
+            ));
+        }
+        out
+    }
+
     /// The shipyards' FLEETS tab, where it goes, and what it shows, while
     /// it is chosen; and its task force buttons, where they go, when a
     /// task force is picked.
@@ -3626,6 +3671,26 @@ impl Hud {
                 }
                 if let Some((panel, at, c)) = self.victory_panel(screen, origin, state, player) {
                     let parts = moo3_client::screen::areas(panel, at, &c.view);
+                    // The HISTORY tab's empires: a click analyses one.
+                    let list = parts.iter().find(|a| a.name == main_screen::HISTORY_LIST);
+                    if let (1, Some(list), Some(me)) = (
+                        self.victory_tab,
+                        list,
+                        main_screen::shown_empire(state, player),
+                    ) {
+                        let inside = q[0] >= list.at[0]
+                            && q[0] < list.at[0] + 171.0
+                            && q[1] >= list.at[1]
+                            && q[1] < list.at[1] + list.size[1];
+                        if inside {
+                            let row =
+                                ((q[1] - list.at[1]) / main_screen::HISTORY_ROW_STEP) as usize;
+                            if let Some(&e) = main_screen::history_empires(state, me).get(row) {
+                                self.analysed = Some(e);
+                            }
+                            return (true, None);
+                        }
+                    }
                     let name = moo3_client::screen::hit(&parts, q).map(|a| a.name.clone());
                     let me = main_screen::shown_empire(state, player);
                     match (name.as_deref(), me) {
@@ -5103,6 +5168,9 @@ impl Hud {
         }
         if let Some((panel, at, content)) = self.victory_panel(screen, origin, state, player) {
             out.extend(content_pictures(panel, at, &content, painter));
+            if self.victory_tab == 1 {
+                out.extend(self.history_rows(panel, at, &content.view, state, player, painter));
+            }
         }
         if let Some(((panel, at, content), buttons)) =
             self.fleets_panels(screen, origin, state, player)

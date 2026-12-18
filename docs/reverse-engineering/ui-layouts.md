@@ -1358,6 +1358,21 @@ the empire's name; its list of other empires is not ported. The school's
 description string is not found yet, so that box stays empty until a
 technology is picked.
 
+## Victory screen's HISTORY list (QA v5)
+
+`Victory_Powergraph_Panel`'s list (`EmprsLst`) stacks a row of
+`EmprsTmp` (171 by 25) for each empire: the viewer and every empire it
+has met. Each row has these parts:
+
+* a tick box (`IncEmprB`) that puts the empire on the graph;
+* its flag (`EmprFlgG`, `pflagNN_g` in the empire's colour);
+* its name.
+
+Clicking a row picks the empire whose turn data the panel shows. "Graph
+Empire History By" (`GraphByB`) lists `HISTR`: Planets, Technology Level,
+Population Count, Score. The port keeps no turn-by-turn history yet, so
+the graph stays empty and the box shows Planets.
+
 ## Foreign office portraits and the matrix's colours (QA v5)
 
 The DIPLOMACY in-box (`0x4355a0`) clones `DipEmprR`, an 85 by 70 box, for
