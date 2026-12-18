@@ -1358,6 +1358,21 @@ the empire's name; its list of other empires is not ported. The school's
 description string is not found yet, so that box stays empty until a
 technology is picked.
 
+## Personnel on the first turn (QA v5)
+
+On the first turn of a new game the original shows the following.
+
+* LEADERS: "Your High Council is empty." (`LDRSPHCO`). The council
+  holds the leaders an empire hires, not its ruler and deputy. The port
+  hires no leaders yet, so its council stays empty; before this it listed
+  the ruler and deputy.
+* ESPIONAGE: AGENTS IN THE FIELD lists only empires the player has met.
+  `0x4355a0` uses the same test for the in-box: contact above 0
+  (`0x5bdf80`). The sim's contact is right here: a new game starts with
+  none.
+* RECALL AGENTS (`espRReAg`) is greyed until a picked empire holds the
+  player's agents.
+
 ## Victory screen's HISTORY list (QA v5)
 
 `Victory_Powergraph_Panel`'s list (`EmprsLst`) stacks a row of
