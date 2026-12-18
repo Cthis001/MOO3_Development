@@ -67,6 +67,20 @@ fn the_map_comes_from_the_save() {
         ends.dedup();
         assert_eq!(ends.len(), before, "{file}");
         assert!(!m.lanes.is_empty());
+        // Each nebula sits where its record says, and the star there
+        // names it at `+0x20` (-1 for none). The home system swap
+        // (`0x40ff40`) moves the star object, and with it that byte, but
+        // not the record: so a swapped home star may name a nebula drawn
+        // at the star it came from, whose own byte is then -1.
+        assert_eq!(m.nebulae.len(), g.entries.len(), "{file}");
+        for (k, e) in g.entries.iter().enumerate() {
+            let at = usize::from(e.field_00[1]);
+            let named = g.stars.iter().position(|s| usize::from(s.field_20) == k);
+            assert!(named.is_some(), "{file}: nebula {k}");
+            if named != Some(at) {
+                assert_eq!(g.stars[at].field_20, 0xff, "{file}: nebula {k}");
+            }
+        }
         // Every special the save holds comes in, region by region and
         // planet by planet, with its name.
         let saved: usize = g

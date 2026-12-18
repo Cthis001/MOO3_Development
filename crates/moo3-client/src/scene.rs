@@ -37,6 +37,9 @@ pub struct Scene {
     pub shapes: Vec<Shape>,
     /// The smallest box holding every star, for [`crate::Camera::fit`].
     pub bounds: Option<([f32; 2], [f32; 2])>,
+    /// The nebulae's cloud puffs, drawn under everything else
+    /// ([`crate::nebula`]); empty when the map's nebulae are hidden.
+    pub nebulae: Vec<crate::nebula::Puff>,
 }
 
 const LANE: [f32; 4] = [0.25, 0.35, 0.55, 1.0];
@@ -192,7 +195,11 @@ impl Scene {
                 color: empire_color(state, tf.owner),
             });
         }
-        Scene { shapes, bounds }
+        Scene {
+            shapes,
+            bounds,
+            nebulae: crate::nebula::all(state),
+        }
     }
 }
 

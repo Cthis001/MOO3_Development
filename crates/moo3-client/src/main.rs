@@ -1013,6 +1013,12 @@ impl Hud {
         {
             moo3_client::scene::set_palette(&rows);
         }
+        if let Some(a) = assets.as_mut() {
+            let pictures: Vec<_> = (1..=moo3_client::nebula::PICTURES)
+                .filter_map(|i| a.picture(&format!("Graphics/Junk/TestNebula{i}.png")).ok())
+                .collect();
+            moo3_client::nebula::set_pictures(pictures);
+        }
         let name = layout.unwrap_or(main_screen::LAYOUT);
         let mut all = HashMap::new();
         if let Some(files) = install.and_then(|i| Assets::layouts(i).ok()) {
@@ -4710,6 +4716,10 @@ struct App {
     movie_picture: Option<Image>,
     /// When the 3D models on the screen last turned a step.
     model_step: Option<std::time::Instant>,
+    /// When the nebulae started turning, and whether the map shows them
+    /// (the `N` key; the original's map `+0xd8`, on at first).
+    nebula_start: std::time::Instant,
+    show_nebulae: bool,
     /// When the battle being watched was last drawn, and the button that
     /// drags its camera.
     battle_step: Option<std::time::Instant>,
@@ -4775,6 +4785,9 @@ impl App {
             self.scene = Scene::default();
         } else if self.hud.battle.is_none() {
             self.scene = Scene::build_for(&self.session.state, self.session.player);
+            if !self.show_nebulae {
+                self.scene.nebulae.clear();
+            }
             let routes =
                 moo3_client::orders::planned_routes(&self.session.state, self.session.queued());
             self.scene.add_routes(&self.session.state, &routes);
@@ -4795,6 +4808,34 @@ impl App {
             w.set_title(&self.title());
             w.request_redraw();
         }
+    }
+
+    /// Whether the map's nebulae turn: on the galaxy map, with the
+    /// graphic detail above 1 (`tUIMapDisplay_v13` checks `0x97a048`,
+    /// kept from `GraphicLevelDetail`).
+    fn nebulae_turn(&self) -> bool {
+        self.hud.settings.lists[4] > 1 && !self.scene.nebulae.is_empty() && self.hud.main
+    }
+
+    /// While the map's nebulae turn, draw them a little further round
+    /// every fifteenth of a second.
+    fn turn_nebulae(&mut self, event_loop: &ActiveEventLoop) {
+        const STEP: std::time::Duration = std::time::Duration::from_millis(66);
+        if self.movie.is_some() || !self.nebulae_turn() {
+            return;
+        }
+        if let Some(w) = &self.window {
+            w.request_redraw();
+        }
+        let next = std::time::Instant::now() + STEP;
+        let sooner = match event_loop.control_flow() {
+            winit::event_loop::ControlFlow::WaitUntil(t) if t > std::time::Instant::now() => {
+                t.min(next)
+            }
+            winit::event_loop::ControlFlow::Poll => return,
+            _ => next,
+        };
+        event_loop.set_control_flow(winit::event_loop::ControlFlow::WaitUntil(sooner));
     }
 
     /// While a 3D model shows, draw it a little further round every
@@ -6252,6 +6293,7 @@ impl ApplicationHandler for App {
         self.tick_alarm(event_loop);
         self.tick_schedule_clock(event_loop);
         self.turn_models(event_loop);
+        self.turn_nebulae(event_loop);
         self.play_battle(event_loop);
         self.play_ground_report(event_loop);
         self.game_music();
@@ -6324,7 +6366,14 @@ impl ApplicationHandler for App {
                 self.refresh();
             }
             WindowEvent::RedrawRequested => {
+                let spin = self.nebulae_turn();
                 if let Some(r) = &mut self.renderer {
+                    let seconds = if spin {
+                        self.nebula_start.elapsed().as_secs_f32()
+                    } else {
+                        0.0
+                    };
+                    r.set_nebula_time(seconds);
                     r.draw(&self.camera);
                 }
             }
@@ -6565,6 +6614,11 @@ impl ApplicationHandler for App {
                     Key::Named(NamedKey::Home) => {
                         self.fit();
                         self.redraw();
+                    }
+                    // Nebulae on and off, as the original's map.
+                    Key::Character(ref c) if c.eq_ignore_ascii_case("n") && self.hud.main => {
+                        self.show_nebulae = !self.show_nebulae;
+                        self.refresh();
                     }
                     Key::Named(NamedKey::Escape) => {
                         let had_combat = !self.hud.combat.is_empty();
@@ -6949,6 +7003,8 @@ fn main() -> ExitCode {
         movie: None,
         movie_picture: None,
         model_step: None,
+        nebula_start: std::time::Instant::now(),
+        show_nebulae: true,
         battle_step: None,
         report_step: None,
         battle_drag: None,
