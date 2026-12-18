@@ -1028,6 +1028,18 @@ pub fn save_name(empire: &str, turn: u32) -> String {
     format!("{}  Turn {turn:04}", empire.to_uppercase())
 }
 
+/// About how wide a digit of the top bar's credits is, in layout pixels.
+const TOP_BAR_DIGIT: f32 = 6.5;
+
+/// The cycle's net for the treasury: the ledger's income less its
+/// expenses, as the finance screen's NET SURPLUS/DEFICIT.
+pub fn balance_estimate(state: &GameState, empire: EmpireId) -> i64 {
+    let (income, expenses) = ledger(state, empire);
+    let total_in: i64 = income.iter().filter(|v| **v >= 0).sum();
+    let total_out: i64 = expenses.iter().filter(|v| **v >= 0).sum();
+    total_in - total_out
+}
+
 /// The main screen's texts for `player`'s empire (or, watching, the first
 /// living one).
 pub fn view(state: &GameState, player: Option<EmpireId>) -> View {
@@ -1044,8 +1056,21 @@ pub fn view(state: &GameState, player: Option<EmpireId>) -> View {
         return v;
     };
     let [food, minerals, industry] = production(state, empire.id);
-    text("EmpBudgR", empire.treasury.to_string());
-    text("EmpCEstR", String::new());
+    let treasury = empire.treasury.to_string();
+    // The estimate beside the treasury (`0x4516b0`: empire slot `0x468`,
+    // the cycle's net, as `(+%balanceEst%)`, or `(%balanceEst%)` below 0):
+    // the finance ledger's net, as the original's ledger shows it.
+    let net = balance_estimate(state, empire.id);
+    let est = if net < 0 {
+        format!("({net})")
+    } else {
+        format!("(+{net})")
+    };
+    // The two sit in a row (`BudgDspR`), the estimate after the
+    // treasury however wide it is (`0x450220` sets each one's width).
+    let wider = (treasury.len() as f32 * TOP_BAR_DIGIT + 4.0 - 19.0).max(0.0);
+    text("EmpBudgR", treasury);
+    text("EmpCEstR", est);
     text("FoodPrdR", food.to_string());
     text("MinrPrdR", minerals.to_string());
     text("IndProdR", industry.to_string());
@@ -1053,6 +1078,7 @@ pub fn view(state: &GameState, player: Option<EmpireId>) -> View {
     // Not ported to a single number yet.
     text("PPntPrdR", String::new());
     text("UnrstLvR", String::new());
+    v.shift.insert("EmpCEstR".into(), [wider, 0.0]);
     v
 }
 

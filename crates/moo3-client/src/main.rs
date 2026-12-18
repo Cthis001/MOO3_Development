@@ -595,12 +595,19 @@ enum FrontAct {
 
 /// What is drawn over the map: the original's main screen (or another
 /// layout) when the install is there, else a turn bar.
+/// A star name as drawn: its words, colour and the scale's bits.
+type LabelKey = (String, [u8; 3], u32);
+
 struct Hud {
     /// The original game's saves folder, which LOAD GAME lists too.
     originals: Option<std::path::PathBuf>,
     assets: Option<Assets>,
     /// Fonts by file name, loaded when first used.
     fonts: HashMap<String, Option<ab_glyph::FontVec>>,
+    /// The map's star pictures by name, and the star names as drawn
+    /// (by name, colour and scale), kept between frames.
+    star_pictures: HashMap<String, Image>,
+    star_labels: std::cell::RefCell<HashMap<LabelKey, Image>>,
     flag: Option<Image>,
     /// The flag and colour picked on CHOOSE PLAYER RACE.
     banner: moo3_sim::empire::Banner,
@@ -1094,6 +1101,18 @@ impl Hud {
                 .collect();
             moo3_client::nebula::set_pictures(pictures);
         }
+        // The map's star pictures, by name (`scene::star_picture`).
+        let mut star_pictures = HashMap::new();
+        if let Some(a) = assets.as_mut() {
+            for n in (1..=9).map(|i| format!("StarTest{i}")) {
+                if let Ok(p) = a.picture(&format!("Graphics/Junk/{n}.png")) {
+                    star_pictures.insert(n, p.glow());
+                }
+            }
+            if star_pictures.len() == 9 {
+                moo3_client::scene::use_star_pictures();
+            }
+        }
         let name = layout.unwrap_or(main_screen::LAYOUT);
         let mut all = HashMap::new();
         if let Some(files) = install.and_then(|i| Assets::layouts(i).ok()) {
@@ -1140,6 +1159,8 @@ impl Hud {
             originals: install.map(|i| i.root().join("SaveGameFiles")),
             assets,
             fonts: HashMap::new(),
+            star_pictures,
+            star_labels: Default::default(),
             flag,
             main: layout
                 .as_ref()
@@ -4806,6 +4827,90 @@ impl Hud {
         content_pictures(layout, system_panel_origin(layout), &content, painter)
     }
 
+    /// The stars as the original draws them on the map: each its
+    /// picture, centred on it, and the name of a star an empire holds
+    /// under it in that empire's colour (the selected star's name is on
+    /// its marker instead).
+    fn map_stars(
+        &self,
+        state: &GameState,
+        player: Option<EmpireId>,
+        camera: &Camera,
+        painter: &mut InstallPainter<'_>,
+    ) -> Vec<Placed> {
+        use moo3_client::scene;
+        let mut out = Vec::new();
+        if self.star_pictures.is_empty() {
+            return out;
+        }
+        let scale = painter.scale;
+        let style = self
+            .all
+            .get(&main_screen::SELECTION.to_ascii_lowercase())
+            .and_then(|l| {
+                let rect = l.nodes.iter().find(|n| n.name.text() == "SystNmeR")?;
+                l.hooks(rect)
+                    .iter()
+                    .find_map(|h| moo3_client::screen::TextStyle::of(h))
+            });
+        let [w, h] = camera.viewport;
+        for star in &state.galaxy.stars {
+            let Some(at) = scene::star_point(state, star.id) else {
+                continue;
+            };
+            let px = camera.to_screen(at);
+            if px[0] < -64.0 || px[1] < -64.0 || px[0] > w + 64.0 || px[1] > h + 64.0 {
+                continue;
+            }
+            let spectral = state
+                .galaxy
+                .systems
+                .get(star.id.0 as usize)
+                .and_then(|s| s.as_ref())
+                .map_or("", |s| s.star.spectral.as_str());
+            let name = scene::star_picture(star.kind, spectral);
+            if let Some(p) = self.star_pictures.get(name) {
+                let size = [p.width as f32 * scale, p.height as f32 * scale];
+                out.push(Placed {
+                    image: p.clone(),
+                    at: [px[0] - size[0] / 2.0, px[1] - size[1] / 2.0],
+                    size,
+                });
+            }
+            let owner = scene::owner_seen(state, star.id, player);
+            let (Some(owner), Some(style)) = (owner, style.as_ref()) else {
+                continue;
+            };
+            if self.selected == Some(star.id) && self.open.is_none() {
+                continue;
+            }
+            let Some(words) = state.galaxy.names.get(star.id.0 as usize) else {
+                continue;
+            };
+            let c = scene::empire_color(state, owner);
+            let colour = [c[0], c[1], c[2]].map(|v| (v.clamp(0.0, 1.0) * 255.0).round() as u8);
+            let key = (words.clone(), colour, scale.to_bits());
+            let mut labels = self.star_labels.borrow_mut();
+            if !labels.contains_key(&key) {
+                let mut st = style.clone();
+                st.colour = Some(colour);
+                if let Some(img) = moo3_client::screen::Painter::text(painter, words, &st) {
+                    labels.insert(key.clone(), img);
+                }
+            }
+            if let Some(img) = labels.get(&key) {
+                out.push(Placed::at(
+                    img.clone(),
+                    [
+                        (px[0] - img.width as f32 / 2.0).round(),
+                        (px[1] + 12.0 * scale).round(),
+                    ],
+                ));
+            }
+        }
+        out
+    }
+
     /// The pictures for a window `window` pixels big.
     /// The original's target marker and name on the selected star, unless
     /// a screen covers the map.
@@ -4897,7 +5002,8 @@ impl Hud {
             }
             transform(&mut out, scale, at);
             if self.main {
-                let mut marker = self.selection(state, camera, &mut painter);
+                let mut marker = self.map_stars(state, player, camera, &mut painter);
+                marker.extend(self.selection(state, camera, &mut painter));
                 marker.append(&mut out);
                 out = marker;
             }
