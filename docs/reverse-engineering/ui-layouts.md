@@ -919,6 +919,22 @@ CUSTOMIZE opens RACE PICKS (below), on the network screen too: there
 CONFIRM sends the race and its picks to the host (`LobbyChoice.picks`,
 kept in the seat's `Slot.picks` and passed into the game start).
 
+## Scroll bars
+
+A scrolling box is a rect with an `SCRRHOOK` naming its list (`RDescLst`,
+`PFlagLst`, `PDescLst`); inside it sit the bar's two arrows (`TMADJBTN`,
+pictures `but_scroll_up`/`dn`/`lt`/`rt`, four stacked frames like a
+button's), its track (a `c4iii_1pb` tile between them) and, in the track,
+the thumb (`SCRLTHMB`, `pic_scrollthumb_2pb`, laid out 0 long: the game
+sizes it). The box cuts its list at its edges. In the port
+(`moo3_client::screen`) every `TMADJBTN` draws its first frame; a view's
+`thumbs` places a thumb by its own name along its track, and its
+`scroll` makes a box scroll its list: a text (the race description) by
+lines, a stack of rows (`AUTOSTCK`, RACE PICKS' option details) by rows,
+each row as tall as its wrapped texts. What fits is drawn and the
+thumb set; `screen::scrolled` gives how far the list went, for the
+arrows (a line), the track (a page) and a dragged thumb.
+
 ## Race picks (CUSTOMIZE)
 
 `RacePicks_Screen` (in `ChooseRace.dat`) is built by `0x426da0` over

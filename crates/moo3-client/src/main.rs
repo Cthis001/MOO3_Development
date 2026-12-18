@@ -1222,7 +1222,14 @@ impl Hud {
                 view
             }),
         };
-        Some((self.all.get(&name.to_ascii_lowercase())?.clone(), view))
+        let layout = self.all.get(&name.to_ascii_lowercase())?.clone();
+        let mut view = view;
+        if let Some(Front::RacePicks(s)) = self.front.as_ref() {
+            // The pick lists' thumbs go where the lists are scrolled.
+            let parts = moo3_client::screen::areas(&layout, [0.0, 0.0], &view);
+            s.thumbs(&parts, &mut view);
+        }
+        Some((layout, view))
     }
 
     /// RACE PICKS' option panel for the selected pick: its layout, view
@@ -1538,6 +1545,23 @@ impl Hud {
         self.assets = Some(assets);
         self.fonts = fonts;
         out
+    }
+
+    /// The pointer dragged to `p` on the front screens with the button
+    /// held: scroll bar thumbs follow it. Whether anything is to redraw.
+    fn front_drag(&mut self, p: [f32; 2]) -> bool {
+        let (scale, at) = self.fit;
+        let q = [(p[0] - at[0]) / scale, (p[1] - at[1]) / scale];
+        let Some((layout, view)) = self.front_view() else {
+            return false;
+        };
+        let parts = moo3_client::screen::areas(&layout, [0.0, 0.0], &view);
+        match &mut self.front {
+            Some(Front::Race(s)) => s.drag_at(&parts, q),
+            Some(Front::RacePicks(s)) => s.drag_at(&parts, q),
+            _ => return false,
+        }
+        true
     }
 
     /// A click on the front screens: what it asks for waits in
@@ -4527,6 +4551,9 @@ struct App {
     window: Option<Arc<Window>>,
     renderer: Option<render::Renderer>,
     cursor: [f32; 2],
+    /// Whether the left button is held down on a front screen, dragging
+    /// a scroll bar's thumb.
+    front_held: bool,
     /// The control under the pointer (its name and place), for the sound
     /// moving onto another makes.
     hovered: Option<(String, [i32; 2])>,
@@ -6107,6 +6134,10 @@ impl ApplicationHandler for App {
                     self.camera
                         .pan(now[0] - self.cursor[0], now[1] - self.cursor[1]);
                     self.moved_map();
+                } else if self.front_held && self.hud.front.is_some() {
+                    if self.hud.front_drag(now) {
+                        self.refresh();
+                    }
                 } else {
                     self.roll_over(now);
                 }
@@ -6132,6 +6163,7 @@ impl ApplicationHandler for App {
                 ..
             } => {
                 let pressed = state == ElementState::Pressed;
+                self.front_held = pressed && button == MouseButton::Left;
                 moo3_client::screen::take_pressed();
                 let (used, order) = if pressed {
                     self.hud.click(
@@ -6753,6 +6785,7 @@ fn main() -> ExitCode {
         window: None,
         renderer: None,
         cursor: [0.0; 2],
+        front_held: false,
         hovered: None,
         dragging: false,
         pressed_at: None,

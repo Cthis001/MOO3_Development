@@ -41,6 +41,12 @@ const NAME_CHARS: usize = 24;
 /// The options' descriptions: a row each (`OptDtlR%d`), with a name and a
 /// description.
 const DETAIL_ROWS: usize = 5;
+/// The options' descriptions' list and its box, which scrolls it.
+const DETAIL_LIST: &str = "PDescLst";
+const DETAIL_BOX: &str = "PDescRct";
+/// The lists' scroll bar thumbs.
+const PICK_THUMB: &str = "RPcksShk";
+const CURRENT_THUMB: &str = "PicksShk";
 pub const BACK: &str = "CncelRct";
 pub const RESET: &str = "ResetRct";
 pub const CONFIRM: &str = "CnfrmRct";
@@ -182,6 +188,8 @@ pub struct Screen {
     pub selected: usize,
     /// The first row each list shows.
     pub scroll: [usize; 2],
+    /// The first option description shown.
+    pub detail: usize,
     pub name: TextField,
 }
 
@@ -198,6 +206,7 @@ impl Screen {
             picks,
             selected: 0,
             scroll: [0, 0],
+            detail: 0,
             name: TextField::with(name, NAME_CHARS),
         }
     }
@@ -312,21 +321,52 @@ impl Screen {
             let last = len.saturating_sub(shown);
             let (x, y) = (p[0] - b.at[0], p[1] - b.at[1]);
             if x >= b.size[0] - ARROW {
-                if y < ARROW {
-                    self.scroll[list] = self.scroll[list].saturating_sub(1);
-                } else if y >= b.size[1] - ARROW {
-                    self.scroll[list] = (self.scroll[list] + 1).min(last);
-                }
+                let first = self.scroll[list].min(last);
+                let by = crate::screen::bar_step(y, b.size[1], first, len, shown);
+                self.scroll[list] = first.saturating_add_signed(by).min(last);
             } else if list == 0 {
                 let i = self.scroll[0] + (y / ROW) as usize;
-                if i < len {
+                if i < len && i != self.selected {
                     self.selected = i;
+                    self.detail = 0;
                 }
+            }
+            return None;
+        }
+        if let Some(b) = find(DETAIL_BOX).filter(|b| b.contains(p)) {
+            let (x, y) = (p[0] - b.at[0], p[1] - b.at[1]);
+            if x >= b.size[0] - ARROW {
+                let by = crate::screen::scroll_by(y, b.size[1], DETAIL_LIST, self.detail);
+                self.detail = crate::screen::scroll_step(DETAIL_LIST, self.detail, by);
             }
             return None;
         }
         let name = crate::screen::hit(areas, p)?.name.clone();
         self.click(&name)
+    }
+
+    /// The pointer dragged to `p` with the button held: a scroll bar's
+    /// thumb under it follows it.
+    pub fn drag_at(&mut self, areas: &[Area], p: [f32; 2]) {
+        use crate::screen::{bar_at, scrolled};
+        let find = |n: &str| areas.iter().find(|a| a.name == n && a.contains(p));
+        for (list, (name, len)) in [
+            (PICK_BOX, self.book.picks.len()),
+            (CURRENT_BOX, self.current_rows().len()),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            if let Some(b) = find(name).filter(|b| p[0] >= b.at[0] + b.size[0] - ARROW) {
+                let shown = Self::visible(b);
+                self.scroll[list] = bar_at(p[1] - b.at[1], b.size[1], len, shown);
+            }
+        }
+        if let Some(b) = find(DETAIL_BOX).filter(|b| p[0] >= b.at[0] + b.size[0] - ARROW) {
+            if let Some(s) = scrolled(DETAIL_LIST) {
+                self.detail = bar_at(p[1] - b.at[1], b.size[1], s.total, s.shown).min(s.last);
+            }
+        }
     }
 
     /// A click on the rect called `name`.
@@ -423,9 +463,41 @@ impl Screen {
         }
     }
 
+    /// Where the pick lists' scroll bar thumbs sit, with the screen laid
+    /// out as `areas`.
+    pub fn thumbs(&self, areas: &[Area], view: &mut View) {
+        let lists = [
+            (PICK_BOX, PICK_THUMB, self.book.picks.len()),
+            (CURRENT_BOX, CURRENT_THUMB, self.current_rows().len()),
+        ];
+        for (list, (boxed, thumb, len)) in lists.into_iter().enumerate() {
+            let Some(b) = areas.iter().find(|a| a.name == boxed) else {
+                continue;
+            };
+            let shown = Self::visible(b);
+            let first = self.scroll[list].min(len.saturating_sub(shown));
+            let at = if len == 0 {
+                [0.0, 1.0]
+            } else {
+                [
+                    first as f32 / len as f32,
+                    shown.min(len) as f32 / len as f32,
+                ]
+            };
+            view.thumbs.insert(thumb.into(), at);
+        }
+    }
+
     /// What the screen shows.
     pub fn content(&self) -> View {
         let mut view = View::default();
+        // CONFIRM greys out while the picks cost more points than the
+        // race has, or the empire has no name.
+        if !self.can_confirm() {
+            view.buttons.insert(CONFIRM.into(), 3);
+        }
+        // The options' descriptions scroll in their box.
+        view.scroll.insert(DETAIL_LIST.into(), self.detail);
         // The rows are drawn by `rows`, one by one.
         view.hide.push(ROW_TEMPLATE.into());
         if let Some(pick) = self.book.picks.get(self.selected) {
@@ -528,6 +600,7 @@ mod tests {
         assert_eq!(s.picks[0], 0);
         assert_eq!(s.left(), -15);
         assert_eq!(s.click(CONFIRM), None);
+        assert_eq!(s.content().buttons[CONFIRM], 3, "greyed while overspent");
         // Weak gives 10 back; Keen spends 10; Lucky is not for this race.
         s.click("RBtnR003");
         s.selected = 1;
@@ -536,6 +609,7 @@ mod tests {
         assert_eq!(s.picks, [2, 1]);
         assert_eq!(s.left(), 5);
         assert_eq!(s.click(CONFIRM), Some(Done::Confirm));
+        assert!(!s.content().buttons.contains_key(CONFIRM));
         // A name is needed too.
         s.name = TextField::with("", NAME_CHARS);
         assert_eq!(s.key(Some(&Key::Enter)), None);
@@ -565,9 +639,17 @@ mod tests {
         assert_eq!(current[1].words, "Keen: Yes");
         assert_eq!(current[2].words, "Lucky: No");
         assert_eq!(current[2].at, [300.0, 50.0]);
+        // The thumbs show how much of each list is in view.
+        let mut view = View::default();
+        s.thumbs(&areas, &mut view);
+        assert_eq!(view.thumbs[PICK_THUMB], [0.0, 0.5]);
+        assert_eq!(view.thumbs[CURRENT_THUMB], [0.0, 1.0]);
         // The arrow scrolls the pick list; a row click selects.
         s.click_at(&areas, [250.0, 30.0]);
         assert_eq!(s.scroll[0], 1);
+        s.thumbs(&areas, &mut view);
+        assert_eq!(view.thumbs[PICK_THUMB], [0.5, 0.5]);
+        assert_eq!(s.content().scroll[DETAIL_LIST], 0);
         s.click_at(&areas, [10.0, 5.0]);
         assert_eq!(s.selected, 1);
         let (layout, panel) = s.panel();
