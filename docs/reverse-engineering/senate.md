@@ -143,7 +143,17 @@ Orders (made by `0x5c1d30`, `0x5c1e80`, `0x5c1f80` for the AI; read by
 The senate's own laws (`0x5c2e80`): a random row of the law table; if
 that law is not in force, a law bill with no proposer at stage 1 is
 added, so a member must second it by the next turn. Laws never have a
-target. Duration (`0x5c4320`): `Duration`, or when it is -1 the sum of
+target. When the local player has a seat (`0x5c0c40`), it is told:
+`BillProposed`, "a new bill ... has been proposed". The port tells every
+member.
+
+The senate opens (`0x5c1000`) with the law countdown at 1 and the term
+at 20. A new game's first turn has already run when its first save is
+made: the turn-1 save holds countdown 0 and term 19, so the original puts
+its first law forward in turn 1 and the turn-2 SitRep tells of it. The
+port now reads the countdown (`+0x3c`), the election flag (`+0x40`) and
+the term (`+0x54`) from a loaded original save. Before that, the port
+started them over, and its first law came a turn late (QA v8). Duration (`0x5c4320`): `Duration`, or when it is -1 the sum of
 `Duration Dice` rolls of 1 to `Duration Die Size`.
 
 ### What passing does (class slot 3)

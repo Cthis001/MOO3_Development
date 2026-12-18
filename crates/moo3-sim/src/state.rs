@@ -337,6 +337,11 @@ impl GameState {
         if senate.seats.first() == Some(&crate::senate::seat::ORION) {
             senate.seat_new_orions();
         }
+        // The senate's clocks (`+0x3c` turns to the next law put forward,
+        // `+0x40` an election under way, `+0x54` turns to the next one).
+        senate.next_law = i64::from(small.senate.field_3c as i32);
+        senate.election = small.senate.field_40 != 0;
+        senate.term = i64::from(small.senate.field_54 as i32);
         let mut state = Self {
             seed,
             turn: u32::from(small.game.turn.max(1)) - 1,
