@@ -4571,7 +4571,7 @@ impl App {
         };
         format!(
             "Master of Orion 3 (rewrite) | turn {} | {who} | Enter: end turn, Home: whole galaxy",
-            self.session.state.turn
+            main_screen::shown_turn(&self.session.state)
         )
     }
 
