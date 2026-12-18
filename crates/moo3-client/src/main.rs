@@ -7076,6 +7076,10 @@ impl ApplicationHandler for App {
                 if self.hud.saves.is_some() && event.state == ElementState::Pressed =>
             {
                 let key = typed(&event);
+                if key.is_none() && !is_escape(&event) {
+                    // Shift, Num Lock and the like: not Escape.
+                    return;
+                }
                 let act = self.hud.saves.as_mut().and_then(|p| p.key(key.as_ref()));
                 self.hud.save_acts.extend(act);
                 self.save_acts();
@@ -7084,6 +7088,10 @@ impl ApplicationHandler for App {
                 if self.hud.front.is_some() && event.state == ElementState::Pressed =>
             {
                 let key = typed(&event);
+                if key.is_none() && !is_escape(&event) {
+                    // Shift, Num Lock and the like: not Escape.
+                    return;
+                }
                 let act = match (&mut self.hud.front, key.as_ref()) {
                     (Some(Front::Race(s)), k) => s.key(k).map(FrontAct::Race),
                     (Some(Front::RacePicks(s)), k) => s.key(k).map(FrontAct::RacePicks),
@@ -7110,6 +7118,10 @@ impl ApplicationHandler for App {
             {
                 use moo3_client::setup::Action;
                 let key = typed(&event);
+                if key.is_none() && !is_escape(&event) {
+                    // Shift, Num Lock and the like: not Escape.
+                    return;
+                }
                 let action = match (&key, self.hud.setup.as_mut()) {
                     (None, _) => Some(Action::Back),
                     (Some(k), Some(s)) => s.key(k),
@@ -7127,6 +7139,10 @@ impl ApplicationHandler for App {
                     && (self.hud.chat.open || event.text.as_deref() == Some("`")) =>
             {
                 let key = typed(&event);
+                if key.is_none() && !is_escape(&event) {
+                    // Shift, Num Lock and the like: not Escape.
+                    return;
+                }
                 match key {
                     Some(moo3_client::setup::Key::Text(t)) if t == "`" => {
                         self.hud.chat.open = !self.hud.chat.open;
@@ -7211,6 +7227,12 @@ fn chat_people(state: &GameState, player: Option<EmpireId>) -> (String, Vec<(u8,
 }
 
 /// A key as the text boxes take it; `None` for Escape.
+/// Whether a key is Escape: [`typed`] gives `None` for keys without
+/// words too (Shift, Num Lock), which must not count as Escape.
+fn is_escape(event: &winit::event::KeyEvent) -> bool {
+    event.logical_key == Key::Named(NamedKey::Escape)
+}
+
 fn typed(event: &winit::event::KeyEvent) -> Option<moo3_client::setup::Key> {
     use moo3_client::setup::Key as K;
     match &event.logical_key {
