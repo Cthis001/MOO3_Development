@@ -2,9 +2,19 @@
 
 Plan followed: check every recent PR's state with `gh`, change only the status of plan rows whose work changed, one PR.
 
-* **Checked:** PRs 380 to 404. All merged except 403 (plan row 7.4 write-up, open, CI green on Linux and Windows). The rows they touch (4.11, 5.10, 5.11, 5.12, 6.6, 6.8, 7.2, 7.4, 7.7) already showed the right status: each PR updated its own row, as the plan asks.
+* **Checked:** PRs 380 to 404, all merged (403, the 7.4 write-up, merged while this PR waited). The rows they touch (4.11, 5.10, 5.11, 5.12, 6.6, 6.8, 7.2, 7.4, 7.7) already showed the right status: each PR updated its own row, as the plan asks.
 * **Changed:** only the plan's "Last updated" date (2026-12-10 to 2026-12-18).
-* **Left:** row 7.4 stays "In progress"; PR 403 brings its text up to date and was left for its own thread to merge. Row 4.12 (fixes from the LAN test) is still "Not started"; no PR has worked it yet.
+* **Left:** row 7.4 stays "In progress" (PR 403 brought its text up to date). Row 4.12 (fixes from the LAN test) is still "Not started"; no PR has worked it yet.
+
+# Handoff: plan row 7.4 checked on main (2026-12-18)
+
+Plan followed: `handoffs/validate-7-4/plan.md` in the project folder. Nothing in the sim changed; this PR brings the plan row and the parity notes up to date.
+
+* **The row stopped at pass 221.** PRs 357 to 371 (all 7.4) were only in this file. The row now sums them up and says what is left.
+* **Checked here:** every claimed piece is in the code (`piracy.rs`, `ai::send_spies`, `original::spies`, `original::ground_forces`, `TaskForce::fresh`, `smackdown_arrivals`). `cargo test --workspace` passes, 1017 tests, without the install. Clippy with Rust 1.97 flags `crates/moo3-data/tests/rules.rs:507` (needless range loop); CI's newer Rust does not, as before.
+* **Checked on cthis's PC** (main `4ed2f9d`, install set): the install tests pass except `moo3-data`'s `every_section_reads_exactly` (the new turn-1 autosave has fewer relations than players, `gam.rs:78`). The compare's counts are in `docs/parity/observed-original.md`, "Measured again on main". The long game came out a little better than PR 371 (gross 90 -> 97, taxes in 110 -> 116, treasury 41 -> 43, region unrest 164).
+* **Gone:** autosaves 6 to 10 (overwritten by a new game), so the old 36-turn table cannot be re-measured. The LAN game (`SaveGameFiles/LanGame`) and the long game (`MOO3_RE/longrun`) remain.
+* **Next for 7.4:** make the parity checks assert (counts as floors, so a drop fails), fix or relax `every_section_reads_exactly` for new turn-1 saves, then the opponents' wars and spies against the long game.
 
 # Handoff: nebula effects, plan row 5.12 (2026-12-18)
 
