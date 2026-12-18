@@ -9893,6 +9893,50 @@ fn queued_items_can_be_taken_out() {
     assert!(!left.contains(&2), "{left:?}");
 }
 
+/// A queued item can be moved to one of the first three places (order 61's
+/// move), by the planet's owner only.
+#[test]
+fn queued_items_can_be_moved_forward() {
+    use moo3_sim::{Command, CommandBuffer, Issuer};
+    let mut s = calm_world(|_| {});
+    let (star, orbit) = home_planet(&s, 1);
+    let item = |design| moo3_sim::shipyard::BuildItem {
+        design,
+        count: 1,
+        cost: 1_000_000,
+        min_turns: 5,
+        turns: 0,
+        progress: 0,
+        building: None,
+        troop: false,
+        governor: false,
+    };
+    planet_at(&mut s, star, orbit).improvement_queue = (1..=5).map(item).collect();
+    let shift = |queue, from, to| Command::MoveBuild {
+        star,
+        orbit,
+        queue,
+        from,
+        to,
+    };
+    let mut mine = CommandBuffer::new(Issuer::Empire(s.empires[1].id), s.turn);
+    mine.push(shift(2, 4, 0))
+        .push(shift(2, 0, 3))
+        .push(shift(2, 5, 0))
+        .push(shift(3, 0, 0));
+    let mut theirs = CommandBuffer::new(Issuer::Empire(s.empires[2].id), s.turn);
+    theirs.push(shift(2, 1, 0));
+    let r = s.advance(&[mine, theirs]);
+    assert_eq!(r.rejected.len(), 4, "{:?}", r.rejected);
+    let order: Vec<u16> = planet_at(&mut s, star, orbit)
+        .improvement_queue
+        .iter()
+        .map(|i| i.design)
+        .collect();
+    // (The governor may have added one of its own at the end.)
+    assert_eq!(order[..5], [5, 1, 2, 3, 4], "{order:?}");
+}
+
 /// A spaceport pays for local travel into its planet's gross product, and
 /// two planets of one system with ports trade, which is taxed beside it.
 #[test]
