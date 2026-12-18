@@ -15,7 +15,8 @@ pub const MAX_BATCH: u8 = 10;
 pub struct BuildItem {
     /// Index into the owner's designs (entry id, type 1).
     pub design: u16,
-    /// Ships to build, 1 to 10 (entry `+0x1c` high half).
+    /// Ships to build, 1 to 10 (for ships the high half of entry
+    /// `+0x24`).
     pub count: u8,
     /// Build points needed (entry `+0x10`).
     pub cost: i64,
@@ -172,6 +173,33 @@ pub fn progress_checked(
         }
     }
     (done, dropped)
+}
+
+/// The order 61 a repeating queue sends for an item it finished
+/// (`0x665470`): the same design or unit type and count, at the end of
+/// the queue (`0x6669f0` for ships, `0x6667e0` for the rest). Buildings
+/// do not come back: only the military queue repeats, and the port keeps
+/// none there.
+pub fn repeat(item: &BuildItem, star: usize, orbit: u8) -> Option<crate::Command> {
+    let star = moo3_core::StarId(star as u32);
+    if item.building.is_some() {
+        return None;
+    }
+    Some(if item.troop {
+        crate::Command::RecruitTroops {
+            star,
+            orbit,
+            kind: u8::try_from(item.design).ok()?,
+            count: item.count,
+        }
+    } else {
+        crate::Command::BuildShips {
+            star,
+            orbit,
+            design: item.design,
+            count: item.count,
+        }
+    })
 }
 
 /// Order 61's move (`0x6673a0`): item `from` goes before the item found

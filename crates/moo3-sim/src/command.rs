@@ -498,6 +498,9 @@ pub enum Command {
     /// Set the tax rate of the issuer's planet, in thousandths (order 4,
     /// colony `+0x80`). The viceroy, while on, moves it again.
     SetPlanetTax { star: StarId, orbit: u8, rate: u16 },
+    /// Make the military queue of the issuer's planet repeat what it
+    /// finishes, or stop it (order 102, case `0x66`, the queue's `+0x18`).
+    SetRepeat { star: StarId, orbit: u8, on: bool },
     /// Mark the area in `slot` (0 and 1 general, 2 the spaceport) of
     /// region `region` of the issuer's planet to be pulled down, or take
     /// the mark off (order 2, case 2; see [`crate::demolition`]).
@@ -669,6 +672,7 @@ impl Command {
             Self::ReplaceArea { .. } => 88,
             Self::SetViceroy { .. } => 89,
             Self::SetPlanetTax { .. } => 90,
+            Self::SetRepeat { .. } => 91,
         }
     }
 }
@@ -890,7 +894,9 @@ impl CommandBuffer {
                     w.extend(star.0.to_le_bytes());
                     w.extend([*orbit, *place, *action, *value, *region]);
                 }
-                Command::SetGift { star, orbit, on } | Command::SetViceroy { star, orbit, on } => {
+                Command::SetGift { star, orbit, on }
+                | Command::SetViceroy { star, orbit, on }
+                | Command::SetRepeat { star, orbit, on } => {
                     w.extend(star.0.to_le_bytes());
                     w.extend([*orbit, u8::from(*on)]);
                 }
@@ -1442,6 +1448,11 @@ impl CommandBuffer {
                     region: r.u8()?,
                 },
                 86 => Command::SetGift {
+                    star: StarId(r.u32()?),
+                    orbit: r.u8()?,
+                    on: r.u8()? != 0,
+                },
+                91 => Command::SetRepeat {
                     star: StarId(r.u32()?),
                     orbit: r.u8()?,
                     on: r.u8()? != 0,
@@ -2314,6 +2325,11 @@ mod tests {
             star: StarId(85),
             orbit: 4,
             rate: 615,
+        })
+        .push(Command::SetRepeat {
+            star: StarId(86),
+            orbit: 1,
+            on: true,
         })
         .push(Command::AskMoney {
             star: StarId(79),

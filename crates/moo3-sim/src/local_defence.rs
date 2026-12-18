@@ -675,9 +675,10 @@ pub fn local_defence(
     let ld = b.local_defense;
     for (rank, &i) in order.iter().enumerate() {
         let (star, p) = colonies[i];
-        // A person's colony with the viceroy off is passed over, keeping
-        // its place in the order (`0x6297a0`).
-        if p.ship_queue.len() >= 3 || (person && p.viceroy_off) {
+        // A person's colony with the viceroy off or a repeating military
+        // queue is passed over, keeping its place in the order
+        // (`0x6297a0`).
+        if p.ship_queue.len() >= 3 || (person && (p.viceroy_off || p.repeat)) {
             continue;
         }
         let r = Fixed::from_int(rank as i64).div_int(total);

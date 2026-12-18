@@ -1596,6 +1596,9 @@ pub(crate) struct EmpireIncome {
     pub gifts: i64,
     /// The gifts its planets will send next turn, for the ledger.
     pub planned_gifts: i64,
+    /// What repeating military queues order again (`0x665470` posts order
+    /// 61 for each item finished), in the order they finished.
+    pub repeats: Vec<crate::Command>,
 }
 
 /// The ability of the leader in a planet's job (kinds `0x7`, `0x15` and
@@ -1966,6 +1969,11 @@ fn spend_budgets(
         // original's order: military, planetary, improvements.
         let mut done = Vec::new();
         for item in crate::shipyard::progress(&mut planet.ship_queue, bought.military_points) {
+            if planet.repeat {
+                income[slot]
+                    .repeats
+                    .extend(crate::shipyard::repeat(&item, star, planet.orbit));
+            }
             if item.troop {
                 let me = crate::migration::people_of(&info);
                 let who = crate::migration::main_people(&planet.body.regions, Some(me));
@@ -2381,6 +2389,7 @@ mod tests {
             buildings: Vec::new(),
             specials: Vec::new(),
             viceroy_off: false,
+            repeat: false,
         }
     }
 

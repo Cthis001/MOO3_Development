@@ -342,6 +342,11 @@ fn planet(p: &gam::Planet) -> Planet {
         standing: Default::default(),
         // `+0x178`, set from the start (`0x693500`).
         viceroy_off: p.field_178 == 0,
+        // The military queue's `+0x18`, with the colony.
+        repeat: p
+            .colony
+            .as_ref()
+            .is_some_and(|c| c.markets[0].field_18 != 0),
     }
 }
 
@@ -1174,7 +1179,9 @@ fn colony(planet: &mut Planet, p: &gam::Planet, c: &gam::Colony) {
                     region: None,
                 };
                 match e.tag >> 32 {
-                    1 => {}
+                    // A ship batch's count is the high half of its
+                    // placement (`+0x24`), where the repeat reads it.
+                    1 => item.count = ((n[5] >> 16) as u8).clamp(1, 10),
                     2 => {
                         AreaKind::from_code(i64::from(item.design))?;
                         // Its placement code (`+0x24`): `0x020000RR`

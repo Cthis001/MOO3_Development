@@ -199,6 +199,10 @@ pub struct Planet {
     /// improvement queue and does not split its budget, and a person's
     /// military orders nothing for it. Every planet starts with it on.
     pub viceroy_off: bool,
+    /// The military queue repeats (its `+0x18`, colony `+0x30`, order
+    /// 102): what it finishes is ordered again at its end. A person's
+    /// military orders nothing for the planet.
+    pub repeat: bool,
 }
 
 impl Planet {
@@ -561,6 +565,7 @@ impl StarSystem {
                 buildings: Vec::new(),
                 specials: Vec::new(),
                 viceroy_off: false,
+                repeat: false,
             });
         }
         Some(system)
@@ -704,6 +709,9 @@ impl StableHash for Planet {
         crate::zoning::hash(h, &self.zones);
         if self.viceroy_off {
             h.u8(0x73);
+        }
+        if self.repeat {
+            h.u8(0x74);
         }
     }
 }
@@ -888,6 +896,7 @@ impl Planet {
             buildings: Vec::new(),
             specials: Vec::new(),
             viceroy_off: false,
+            repeat: false,
         };
         // The starting areas are its first places (planet slot 210).
         crate::zoning::rebuild(&mut planet);

@@ -265,7 +265,9 @@ improvement queue) from category 3 (pass 98; see
 **Ordering ships.** Order 61 edits a queue (planet case `0x3d`, through a
 jump table to `0x666d00`). Adding builds an entry (`0x665140`): an id
 (for ships the design index with type 1), a cost and a minimum number of
-turns (`0x664a70`), and a count (1 to 10) in the high half of `+0x1c`.
+turns (`0x664a70`), and a count (1 to 10) in the high half of `+0x24`,
+the placement (every ship item in the saves has `0x10000` there; the high
+half of `+0x1c` is 0).
 A ship costs design `+0xb0` (the last cached design total) plus the
 owner's `mBuildAU` additions, times its `mBuildAU` multipliers, times a
 third factor (planet `+0x28`, the Heavy Foot of Government,
@@ -295,7 +297,30 @@ system, others among the empire's free ships there, waiting for a task
 force.
 
 The port keeps all three queues: ships and ground units share the
-military queue (pass 98). The repeat and reissue paths are not ported.
+military queue (pass 98).
+
+**Repeating** (5.10). A queue's byte at `+0x18` makes it repeat. When an
+item finishes and leaves the queue (`0x665470`, through `0x667630` with
+0), a repeating queue looks for it in what the planet can build
+(`0x666650`: `0x666020`, `0x665b60`, `0x6653d0`) and, when it is there,
+posts order 61 to add it again at the queue's end: for a ship
+`0x6669f0` with the design and the count from `+0x24`'s high half, for
+anything else `0x6667e0` with the item's id, type and placement. The
+order is posted as the planet's owner and applied with the next orders.
+An item dropped unbuilt (`0x667630` with 2) does not come back.
+
+Only order 102 (`tPlanet` slot 1 case `0x66`) sets the byte, and only on
+the military queue (planet slot 283, colony `+0x30`); planet slot 286
+(`0x6af300`) reads it. A person's military build step (`0x6297a0`) leaves
+a planet with a repeating military queue alone. The computer never sends
+order 102; every queue in the saves in hand has the byte clear.
+
+**In the port:** `Planet::repeat`, `Command::SetRepeat` (tag 91) and
+`shipyard::repeat`. A finished ship or ground unit item of a repeating
+planet is ordered again (`BuildShips` or `RecruitTroops`) right after the
+turn's production, as its owner; a deleted design or a unit type no
+longer known is refused. The save import reads the byte, and since this
+change reads a ship batch's count from `+0x24`.
 
 **Moving and taking out items** (2026-12-18). Order 61's queue code
 (`0x666d00`, one per queue through the table at `0x92a3f8`) reads the
