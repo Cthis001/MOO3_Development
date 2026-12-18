@@ -246,6 +246,10 @@ pub struct View {
     /// (`PFlagShk`): where they start and how long they are, as parts of
     /// their track.
     pub thumbs: std::collections::BTreeMap<String, [f32; 2]>,
+    /// Rects (by name) whose tiles stored at opacity 0 stay unseen: the
+    /// game shows them at run time (the technology matrix's lit and
+    /// ghosted boxes, `TechApp%d`, `GhostedR`).
+    pub unlit: Vec<String>,
 }
 
 /// A `BINFODSP`'s placement byte, its last (`+0x44`, read by
@@ -698,6 +702,12 @@ fn place(
             };
             let h = strip.height / 4;
             out.push(Placed::at(strip.crop(0, 0, strip.width, h), at));
+        } else if (class == "SMSTTILE" || class == "TRISTILE")
+            && view.unlit.contains(&name)
+            && hook.values.last().and_then(Value::as_f32) == Some(0.0)
+        {
+            // A highlight the game shows only at run time.
+            continue;
         } else if STRETCHED.contains(&class) || ICONS.contains(&class) {
             // The game sets the picture of a rect's last `BINFODSP`; one
             // before it (the volume bars' black backing) keeps its own.

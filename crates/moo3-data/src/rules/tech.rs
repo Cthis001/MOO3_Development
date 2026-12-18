@@ -68,6 +68,8 @@ pub struct TechField {
     pub cost_multiplier: Fixed,
     /// `Research_Cost_Exponent_Base` the same way (field `+0x50`).
     pub cost_base: Fixed,
+    /// `IconName`: its picture in `Graphics/UI/Tech` (`TFConstr`).
+    pub icon: String,
 }
 
 /// A requirement such as `Const_10`: field `Const` at level 10.
@@ -132,6 +134,7 @@ pub fn load(set: &RuleSet) -> Result<TechTree> {
                 research_cost_exponent_base: cx.f64(row, "Research_Cost_Exponent_Base")?,
                 cost_multiplier: fixed(&cx, row, "Research_Cost_Multiplier")?,
                 cost_base: fixed(&cx, row, "Research_Cost_Exponent_Base")?,
+                icon: cx.str_or_empty(row, "IconName").to_owned(),
             })
         })
         .collect::<Result<_>>()?;
