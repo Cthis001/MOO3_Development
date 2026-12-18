@@ -7,6 +7,7 @@ Plan followed: `handoffs/validate-7-4/plan.md` in the project folder. Nothing in
 * **Checked on cthis's PC** (main `4ed2f9d`, install set): the install tests pass except `moo3-data`'s `every_section_reads_exactly` (the new turn-1 autosave has fewer relations than players, `gam.rs:78`). The compare's counts are in `docs/parity/observed-original.md`, "Measured again on main". The long game came out a little better than PR 371 (gross 90 -> 97, taxes in 110 -> 116, treasury 41 -> 43, region unrest 164).
 * **Gone:** autosaves 6 to 10 (overwritten by a new game), so the old 36-turn table cannot be re-measured. The LAN game (`SaveGameFiles/LanGame`) and the long game (`MOO3_RE/longrun`) remain.
 * **Next for 7.4:** make the parity checks assert (counts as floors, so a drop fails), fix or relax `every_section_reads_exactly` for new turn-1 saves, then the opponents' wars and spies against the long game.
+* **Merge (2026-12-18):** main (through PR 404, nebulae) was merged into this branch; the only conflict was this file, both handoffs kept, this one first. fmt, clippy and 1020 tests passed locally; CI green before the merge.
 
 # Handoff: nebula effects, plan row 5.12 (2026-12-18)
 
