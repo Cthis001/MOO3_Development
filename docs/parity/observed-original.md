@@ -207,3 +207,46 @@ count without empire turns a random event struck in brackets:
 | Treasury | 10 (9) | 43 (34) |
 
 The probe asserts none of these counts; it only prints them.
+
+## The original's screens (turn-100 save, 2026-12-16)
+
+Read from the running original's 8 bottom tabs and the SitRep, as a
+checklist for the port's screens (7.8). The window was small, so fine text
+may be misread. Not looked at: the map's right-click menus, the combat
+screens, Leaders, Development Plans, Ledger, Orion Senate, Foreign Matrix,
+History, Status, Fleets, Matrix, and options, save and load.
+
+* **SitRep:** red, yellow and green rows; filters for each colour, built task
+  forces, migration, breakthroughs, espionage, military construction and
+  construction; planet names are links.
+* **Top bar:** credits, TURN, galactic cycle and turn.
+* **Technology** (Research, Matrix): a slider per school with lock, % and
+  level; upcoming possibilities; info pane; items with turns left; the
+  selected item's figures; research points now and next turn.
+* **Finance** (Budget, Ledger): opens on Budget. Sliders for extra research,
+  military, budget and grants with a total; Selected Option Information;
+  Financial Policies (Military-Political Economy, General Budgetary Policy,
+  Tax Levels) with Peace & Prosperity to Holy War.
+* **Empire** (Policies, Development Plans): categories Colonization,
+  Bureaucracy, Regional Zoning, Government Type and Labor, each with
+  options and explaining text.
+* **Personnel** (Leaders, Espionage): spy recruiting by mission, the
+  training list with cost, turns left and delete, agents in the field,
+  spy upkeep.
+* **Foreign Office** (Diplomacy, Orion Senate, Foreign Matrix): message
+  in-box with portraits, new exchange, incoming messages.
+* **Planets** (Information, Location): portrait, size, gravity, fertility,
+  minerals, ruler, population; four filter drop-downs and checkboxes; send
+  ship, colony ship and migration buttons.
+* **Shipyards** (Ship Design, Fleets): new and current designs; size,
+  class, mission, stealth, auto-build; Weapons, Engines, Defense and
+  Specials lists; item info; quantity; capacity bar; add and confirm.
+* **Victory** (Overview, History, Status): empire to look at; power rank,
+  species, senate standing, interest, government, economy, forced labour,
+  heavy foot, allies, enemies, rules of engagement, naval balance.
+
+The port's screens were set against this list on 2026-12-17 (turn 1 of a
+Quick Game): every tab and sub-tab existed but most were bare (no school
+sliders, Finance opening on the Ledger with no Budget, no Espionage or
+Diplomacy tabs, empty ship part lists). Rows 6.9 and 6.10 (PRs 372 to 377)
+filled them out after that, so the list needs checking again in 7.8.
