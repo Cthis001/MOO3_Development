@@ -1,3 +1,23 @@
+# Handoff: Choose Player Race and Race Picks fixes (2026-12-17)
+
+Plan followed: compare cthis's reports against the original's screenshot and layouts (`ChooseRace_Screen`, `RacePicks_Screen`), fix the shared scroll bar drawing, then each screen, check by screenshot with the real install (PR 382).
+
+* Scroll bars draw their arrows (`TMADJBTN`, on every screen now); a view places a thumb along its track (`View::thumbs`); `View::scroll` makes a `SCRRHOOK` box scroll its list (`screen::scroll_box`: a text by lines, `AUTOSTCK` rows by rows, cut at the box; `screen::scrolled`, `scroll_step`, `bar_step`, `bar_at`).
+* CHOOSE PLAYER RACE: the description scrolls (arrows, track pages, drag); the flag row's thumb follows the row and drags.
+* RACE PICKS: option details stack by their wrapped height and scroll; the lists' thumbs; CONFIRM greys (frame 3) while overspent or unnamed.
+* Hover on the species buttons and race cards comes from the generic lighting above (PR 379); check it in a live window.
+* Not done: mouse wheel on these boxes. `moo3-data` `gam::every_section_reads_exactly` fails on a new autosave in the install's AutoSaveHistory, unrelated.
+
+# Handoff: button hover lighting and the REFRESH SERVERS stripe (2026-12-17)
+
+Plan followed: find why only the main menu lit its buttons, make every button light under the pointer, make popups block the screen under them, find the peach block's cause, check each by screenshot.
+
+* **Hover lighting is now generic** (`screen::set_lit`, `is_lit`): any `CALBKATO`/`CALBKI32` button under the pointer draws its picture's second (lit) frame, on every screen and panel, unless the view already lights, presses or greys it. The lit button is keyed by name and laid-out place, so two buttons of one name in different layouts (multiPlr `createR` and upperRT2 `createR`) do not light together. `menu::content` no longer takes the lit button; `Hud::lit` is gone. CHOOSE PLAYER RACE's `CALBKI32` species and race buttons light through this too.
+* **Modal panels block the pointer** (`screen::cover`): LOAD/SAVE GAME, their questions and GAME OPTIONS push a window-wide unclickable rect before they draw, so `shown_under` finds nothing beneath them and the main menu stops lighting (and making rollover sounds) behind LOAD GAME.
+* **The peach block** was the editor guide column of `but_action03_1pb` (REFRESH SERVERS, the host's CREATE GAME), whose orange is 247,148,29 where the others use 255,102,51 or 255,102,0; `guide()` missed it. `is_guide` now takes any opaque orange with red >= 240 and blue <= 51.
+* **New flag** `--hover X,Y` rests the pointer for `--screenshot`; the screenshot path now also opens LOAD GAME from the menu (`--menu --click 935,126`). Shots of the checks are in `C:\Users\c_thi\MOO3_RE\mphover` (outside the repo).
+* **Not checked:** hover inside the live window by hand (same code path as `--hover`); in-game buttons now light too, which the original does, but no in-game screen was looked at.
+
 # Handoff: project plan work (2026-12-12)
 
 * **CI is blocked.** Since 2026-12-12 GitHub Actions refuses to start jobs ("recent account payments have failed or your spending limit needs to be increased"). cthis said to keep working locally and not merge until CI is green again.
@@ -202,4 +222,4 @@
 - 6.8 part 7: new_game::Choices parse/text/load/save and new_game::path (NewGame.ini in app_dir, MOO3_NEW_GAME overrides); Hud starts from it; single-player START GAME saves it. Also ai.md notes the unexplained unrest-item gap (pass 134).
 - 7.4 punishment strike: the disappearing Jeloeriue home fleet (long game turn 46) was the New Orions' punishment strike. Player::smackdowns (+0x294) is loaded; a strike short of its aim is still sent (Command::AimSmackdown, tag 81, call_off marks this turn's attack task forces disbanding); TaskForce::strike_orbit (order 73 +0x24, loaded) limits the bombardment to that planet; GameState::smackdown_arrivals runs the arrival after the turn's battles. Long game gross 89->90, treasury 42->41, region unrest 164 and taxes 110 unchanged; Jeloeriue turn 46 gross 16146/16692 (was 20245). Left: Jeloeriue turn-46 and Neea turn-68 region unrest further off; the mark (+0x27c) is not loaded.
 - 6.9/6.10 done (PRs 372-377): Personnel Leaders/Espionage; senate propose + ballot; Finance opens on Budget, Empire on Colonization; Technology picks; Planets (known planets, filters, DETAILS column, orders, Economics panel funding sliders, MILITARY INFO panel with ground forces and BreakUpForce); Shipyards FLEETS tab and parts by hand (designer::hand_list/add_by_hand/remove_by_hand); Victory HISTORY/STATUS with SendExpedition. Left: Empire DEVELOPMENT PLANS + Classification details need the sim's planet classifications and development plans (5.10; order 45 at 0x671110/0x671130, empire +0x214, read by the governor's 0x643c80 from planet slots 0x4a0/0x4a4); no sim order for a planet's own tax rate or scrapping; Planets LOCATION view; Victory graph (no history kept).
-- Choose Player Race / Race Picks fixes (cthis's report 2026-12-17): scroll bars draw their arrows (TMADJBTN, on every screen now), tracks and placed thumbs (View::thumbs); View::scroll makes a SCRRHOOK box scroll its list (screen::scroll_box: text by lines, AUTOSTCK rows by rows, cut at the box); race description scrolls (arrows, track pages, drag); flag row thumb follows the row and drags; RACE PICKS option details stack by their wrapped height and scroll; its lists' thumbs; CONFIRM greys (frame 3) while overspent or unnamed. Hover lighting on these screens comes from the multiplayer hover thread's generic CALBKATO/CALBKI32 lighting (screen::set_lit), not here: check it once both land. Not done: mouse wheel on these boxes.
+- Stopped 2026-12-17 at cthis's ask, before starting the 7.4 hunt: next is plan row 7.7 (Jeloeriue turn-46 and Neea turn-68 region unrest after the New Orions' punishment strikes). No code in progress; main is clean at PR 378.

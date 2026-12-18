@@ -278,14 +278,20 @@ fn is_pale(image: &Image) -> bool {
 /// 1 when a button picture's first column is the editor's guide line
 /// (solid orange where each frame starts, solid near-black between), which
 /// the original does not draw; else 0. Every button strip in the install
-/// has one.
+/// has one. The orange is not always the same: `but_action03_1pb` (REFRESH
+/// SERVERS, the host's CREATE GAME) has 247,148,29 where most have
+/// 255,102,51 or 255,102,0.
 fn guide(strip: &Image) -> u32 {
     let w = strip.width as usize;
-    let guide = w > 1
-        && strip.rgba.chunks_exact(4).step_by(w).all(|p| {
-            p[3] == 255 && (p[..3].iter().all(|&c| c < 40) || (p[0] == 255 && p[2] <= 51))
-        });
+    let guide = w > 1 && strip.rgba.chunks_exact(4).step_by(w).all(is_guide);
     u32::from(guide)
+}
+
+/// Whether a pixel is of a guide line: opaque, and near-black or orange.
+fn is_guide(p: &[u8]) -> bool {
+    let dark = p[..3].iter().all(|&c| c < 40);
+    let orange = p[0] >= 240 && p[1] < p[0] && p[2] <= 51;
+    p[3] == 255 && (dark || orange)
 }
 
 /// A radio group's buttons (`SMVALBTN` rects) in name order.
@@ -606,8 +612,12 @@ fn place(
             }
         } else if matches!(class, "CALBKI32" | "CALBKATO") {
             // Every button shows its picture: the first frame unless the
-            // view lights, presses or greys it.
-            let frame = u32::from(view.buttons.get(&name).copied().unwrap_or(0).min(3));
+            // view lights, presses or greys it, or the pointer is on it
+            // (the original's buttons draw their second frame then).
+            let mut frame = u32::from(view.buttons.get(&name).copied().unwrap_or(0).min(3));
+            if frame == 0 && is_lit(&name, at) {
+                frame = 1;
+            }
             let Some(wanted) = picture_name(hook) else {
                 continue;
             };
@@ -1125,6 +1135,12 @@ pub struct Area {
     /// The sound the pointer makes moving onto it, if any (see
     /// [`rollover_sound`]).
     pub rollover: Option<&'static str>,
+    /// Where it was laid out, before [`transform`] moved it onto the
+    /// window: with its name, how [`set_lit`] picks it.
+    pub local: [f32; 2],
+    /// Whether it is a button whose picture lights under the pointer
+    /// (`CALBKATO`, `CALBKI32`).
+    pub lights: bool,
 }
 
 impl Area {
@@ -1186,8 +1202,64 @@ pub fn begin_shown() {
 }
 
 /// The clickable rect on top at `p` (in the window) of those last drawn.
+/// A panel drawn over others ([`cover`]) hides what is under it.
 pub fn shown_under(p: [f32; 2]) -> Option<Area> {
-    SHOWN.with(|s| s.borrow().1.iter().rev().find(|a| a.contains(p)).cloned())
+    SHOWN.with(|s| {
+        s.borrow()
+            .1
+            .iter()
+            .rev()
+            .find(|a| a.contains(p))
+            .filter(|a| a.clickable)
+            .cloned()
+    })
+}
+
+/// A modal panel (LOAD GAME, GAME OPTIONS) is about to be drawn over
+/// what was drawn before: the pointer finds nothing of that any more, so
+/// no button behind the panel lights, as in the original, where the
+/// screen under a popup takes no input.
+pub fn cover() {
+    let all = Area {
+        name: String::new(),
+        at: [-1.0e5, -1.0e5],
+        size: [2.0e5, 2.0e5],
+        opens: None,
+        clickable: false,
+        label: String::new(),
+        press: "butmsedwn",
+        rollover: None,
+        local: [-1.0e5, -1.0e5],
+        lights: false,
+    };
+    SHOWN.with(|s| s.borrow_mut().0.push(all));
+}
+
+thread_local! {
+    /// The button under the pointer: its name and where it was laid out.
+    static LIT: std::cell::RefCell<Option<(String, [f32; 2])>> = const {
+        std::cell::RefCell::new(None)
+    };
+}
+
+/// Light the button `area` (or none) when screens are next drawn; whether
+/// that changes what is lit.
+pub fn set_lit(area: Option<&Area>) -> bool {
+    let lit = area.filter(|a| a.lights).map(|a| (a.name.clone(), a.local));
+    LIT.with(|l| {
+        let mut l = l.borrow_mut();
+        let changed = *l != lit;
+        *l = lit;
+        changed
+    })
+}
+
+fn is_lit(name: &str, at: [f32; 2]) -> bool {
+    LIT.with(|l| {
+        l.borrow().as_ref().is_some_and(|(n, a)| {
+            n == name && (a[0] - at[0]).abs() < 0.5 && (a[1] - at[1]).abs() < 0.5
+        })
+    })
 }
 
 /// The sounds a panel tab makes as its panel opens and closes (events 6
@@ -1236,6 +1308,8 @@ fn collect(layout: &Layout, rect: &Node, origin: [f32; 2], view: &View, out: &mu
         label: label(layout, rect),
         press: "butmsedwn",
         rollover: None,
+        local: at,
+        lights: false,
     };
     for hook in layout.hooks(rect) {
         let class = hook.class.text();
@@ -1251,6 +1325,9 @@ fn collect(layout: &Layout, rect: &Node, origin: [f32; 2], view: &View, out: &mu
             area.clickable = true;
             area.press = press_sound(&class);
             area.rollover = rollover_sound(&class);
+        }
+        if matches!(class.as_str(), "CALBKATO" | "CALBKI32") {
+            area.lights = true;
         }
     }
     out.push(area);
@@ -1428,6 +1505,8 @@ mod tests {
             label: String::new(),
             press: press_sound("SMRTAPTR"),
             rollover: rollover_sound("SMRTAPTR"),
+            local: [0.0, 0.0],
+            lights: false,
         };
         take_pressed();
         assert!(hit(std::slice::from_ref(&tab), [20.0, 20.0]).is_none());
@@ -1650,6 +1729,58 @@ mod tests {
         assert_eq!(guide(&plain), 0);
         assert!(is_pale(&plain));
         assert!(!is_pale(&strip));
+        // REFRESH SERVERS' picture marks its frames in a lighter orange.
+        let refresh = Image {
+            width: 2,
+            height: 2,
+            rgba: [
+                px([247, 148, 29, 255]),
+                px([9, 9, 9, 0]),
+                px([0, 0, 0, 255]),
+                px([9, 9, 9, 0]),
+            ]
+            .concat(),
+        };
+        assert_eq!(guide(&refresh), 1);
+    }
+
+    #[test]
+    fn the_button_under_the_pointer_lights_and_a_panel_on_top_hides_others() {
+        let area = |name: &str, at: [f32; 2], clickable, lights| Area {
+            name: name.into(),
+            at,
+            size: [10.0, 10.0],
+            opens: None,
+            clickable,
+            label: String::new(),
+            press: "butmsedwn",
+            rollover: None,
+            local: at,
+            lights,
+        };
+        let button = area("OkR", [5.0, 5.0], true, true);
+        assert!(set_lit(Some(&button)));
+        assert!(!set_lit(Some(&button)));
+        assert!(is_lit("OkR", [5.0, 5.0]));
+        // One of the same name elsewhere (another layout) stays dark.
+        assert!(!is_lit("OkR", [50.0, 5.0]));
+        // A rect that is no button lights nothing.
+        assert!(set_lit(Some(&area("Tab", [0.0, 0.0], true, false))));
+        assert!(!is_lit("OkR", [5.0, 5.0]));
+        assert!(!set_lit(None));
+
+        // A button, then a modal panel over everything: the pointer finds
+        // nothing, on the panel or off it.
+        begin_shown();
+        SHOWN.with(|s| s.borrow_mut().0.push(button.clone()));
+        cover();
+        transform(&mut [], 1.0, [0.0, 0.0]);
+        assert_eq!(shown_under([7.0, 7.0]), None);
+        assert_eq!(shown_under([500.0, 7.0]), None);
+        begin_shown();
+        SHOWN.with(|s| s.borrow_mut().0.push(button.clone()));
+        transform(&mut [], 1.0, [0.0, 0.0]);
+        assert_eq!(shown_under([7.0, 7.0]).map(|a| a.name), Some("OkR".into()));
     }
 
     #[test]

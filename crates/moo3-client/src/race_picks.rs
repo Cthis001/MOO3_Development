@@ -584,6 +584,8 @@ mod tests {
             label: String::new(),
             press: "butmsedwn",
             rollover: None,
+            local: at,
+            lights: false,
         }
     }
 
