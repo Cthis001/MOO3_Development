@@ -14,8 +14,12 @@ use moo3_sim::{Command, GameState};
 
 use crate::main_screen::{shown_empire, ScreenContent, Table};
 
-/// The screen, as the Personnel button opens it (the LEADERS tab), and as
-/// the original lays it out with the ESPIONAGE tab open.
+/// The screen with the LEADERS tab open, and as the original lays it out
+/// with the ESPIONAGE tab open. The Personnel button opens the tab last
+/// shown (`0x4487f0` reads field 2 of the interface state at `+0x98` of
+/// `0x9d8d94`: 0 `Leaders_Screen`, else `Leaders_Screen_EspOpen`); the
+/// tabs' handlers `0x448420` and `0x4484b0` set it, and it starts at 1
+/// (`0x4b2d79`), so a game's first opening shows ESPIONAGE.
 pub const SCREEN: &str = "Leaders_Screen";
 pub const ESPIONAGE_SCREEN: &str = "Leaders_Screen_EspOpen";
 /// The tabs' targets (`SMRTAPTR`).
@@ -70,6 +74,15 @@ pub struct Picks {
 }
 
 impl Picks {
+    /// The picks a game starts with: the ESPIONAGE tab open, as in the
+    /// original.
+    pub fn first() -> Self {
+        Self {
+            espionage: true,
+            ..Self::default()
+        }
+    }
+
     pub fn circle(&self) -> u8 {
         self.circle.clamp(1, LAST_CIRCLE)
     }

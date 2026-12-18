@@ -446,6 +446,25 @@ screen; a right click closes the screen with its star picked on the map,
 so the system panel shows it. VIEW BY, DETAILS, the filters and the
 orders are not wired.
 
+## Which tab a screen opens on (QA v4)
+
+The Personnel and Foreign Office buttons open the tab shown last. The
+original keeps it in its interface state, the object at `+0x98` of
+`0x9d8d94`, which `0x4b2d70` sets up when a game starts:
+
+* Field 2, Personnel: `0x4487f0` opens `Leaders_Screen` (LEADERS) when it
+  is 0 and `Leaders_Screen_EspOpen` (ESPIONAGE) otherwise. LEADERS
+  (`0x448420`) sets it to 0, ESPIONAGE (`0x4484b0`) to 1. It starts at 1,
+  so the first opening shows ESPIONAGE.
+* Field 8, Foreign Office: `0x43bbc9` loads `ForeignOffice_screen`
+  (DIPLOMACY) for 0, `ForeignOffice2_screen` (ORION SENATE) for 1 and
+  `ForeignOffice_screen_Matrix` (FOREIGN MATRIX) for 2. It starts at 0.
+  When `0x5c0c40` finds no senate (returns -1), a 1 goes back to 0 first.
+
+The port keeps both in the client (`personnel::Picks::first`,
+`fo_diplomacy`), so they last while the client runs, as the original's do
+for a game.
+
 ## Foreign office: diplomacy
 
 The foreign office's tabs are `SMRTAPTR` buttons: DIPLOMACY
