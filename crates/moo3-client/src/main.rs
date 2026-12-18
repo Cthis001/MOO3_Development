@@ -803,6 +803,10 @@ struct Hud {
     tech_item: Option<usize>,
     /// The first row the RESEARCH tab's information pane shows.
     tech_info_scroll: usize,
+    /// The technology picked in the MATRIX, and the matrix's first row
+    /// shown when the player has scrolled it.
+    matrix_pick: Option<usize>,
+    matrix_scroll: Option<usize>,
     /// The display strings, for the policies' descriptions.
     strings: Option<moo3_data::Strings>,
     /// The Master's notes (plan 5.10): every note in the install, the
@@ -1283,6 +1287,8 @@ impl Hud {
             tech_school: 0,
             tech_upcoming: None,
             tech_info_scroll: 0,
+            matrix_pick: None,
+            matrix_scroll: None,
             tech_item: None,
             strings,
             note_list: install
@@ -2419,9 +2425,96 @@ impl Hud {
             .into_iter()
             .find(|a| a.name == main_screen::TECH_PANEL)?
             .at;
-        let content =
-            main_screen::matrix_content(state, player, &self.names, queued, self.tech_school);
+        let _ = queued;
+        let mut content = main_screen::matrix_content(
+            state,
+            player,
+            &self.names,
+            self.tech_school,
+            self.matrix_pick,
+        );
+        if let Some((rows, first)) = self.matrix_rows(state, player) {
+            let total = rows.len().max(1) as f32;
+            let shown = main_screen::MATRIX_ROWS_SHOWN.min(rows.len()) as f32;
+            content
+                .view
+                .thumbs
+                .insert("MatrxShk".into(), [first as f32 / total, shown / total]);
+        }
         Some((layout, at, content))
+    }
+
+    /// The technology matrix's rows for the picked school and the first
+    /// one shown.
+    fn matrix_rows(
+        &self,
+        state: &GameState,
+        player: Option<EmpireId>,
+    ) -> Option<(Vec<main_screen::MatrixRow>, usize)> {
+        let e = main_screen::shown_empire(state, player).and_then(|id| state.empire(id))?;
+        let rows = main_screen::matrix_rows(state, e, &self.names, self.tech_school);
+        let last = rows.len().saturating_sub(main_screen::MATRIX_ROWS_SHOWN);
+        let first = self
+            .matrix_scroll
+            .unwrap_or_else(|| main_screen::matrix_first_row(state, e, &rows))
+            .min(last);
+        Some((rows, first))
+    }
+
+    /// The matrix's list box: where its rows start, and how big it is.
+    fn matrix_box(panel: &moo3_data::layout::Layout, at: [f32; 2]) -> Option<([f32; 2], [f32; 2])> {
+        let back = moo3_client::screen::areas(panel, at, &View::default())
+            .into_iter()
+            .find(|a| a.name == "MatrxBkg")?;
+        Some((
+            [back.at[0] + 1.0, back.at[1] + 1.0],
+            [back.size[0] - 2.0, back.size[1] - 2.0],
+        ))
+    }
+
+    /// The technology matrix's rows that show, from their template.
+    fn matrix_pieces(
+        &self,
+        panel: &moo3_data::layout::Layout,
+        at: [f32; 2],
+        state: &GameState,
+        player: Option<EmpireId>,
+        painter: &mut InstallPainter<'_>,
+    ) -> Vec<Placed> {
+        let mut out = Vec::new();
+        let Some(template) = self
+            .all
+            .get(&main_screen::MATRIX_LEVEL.to_ascii_lowercase())
+        else {
+            return out;
+        };
+        let Some(root) = template.roots().next() else {
+            return out;
+        };
+        let (Some((rows, first)), Some((list, _))) =
+            (self.matrix_rows(state, player), Self::matrix_box(panel, at))
+        else {
+            return out;
+        };
+        for (k, row) in rows
+            .iter()
+            .skip(first)
+            .take(main_screen::MATRIX_ROWS_SHOWN)
+            .enumerate()
+        {
+            let mut v = row.view.clone();
+            for (slot, app) in row.apps.iter().enumerate() {
+                if self.matrix_pick == Some(*app) {
+                    // The picked one is lit.
+                    v.unlit.retain(|u| *u != format!("TechApp{slot}"));
+                }
+            }
+            let to = [list[0], list[1] + k as f32 * main_screen::MATRIX_ROW_STEP];
+            out.extend(moo3_client::screen::lay_out_node_at(
+                template, root, to, &v, painter,
+            ));
+        }
+        out
     }
 
     /// The planet screen's PLANETARY INFRASTRUCTURE panel, where it goes,
@@ -3431,6 +3524,33 @@ impl Hud {
                     if a.name.starts_with("School") {
                         if let Some(s) = main_screen::matrix_school(&self.names, state, &a.label) {
                             self.tech_school = s;
+                            self.matrix_pick = None;
+                            self.matrix_scroll = None;
+                        }
+                        return (true, None);
+                    }
+                }
+                // A technology in the matrix: its information; the list's
+                // scroll bar moves it a row or a page.
+                if let (Some((list, size)), Some((rows, first))) =
+                    (Self::matrix_box(panel, at), self.matrix_rows(state, player))
+                {
+                    let (x, y) = (q[0] - list[0], q[1] - list[1]);
+                    if x >= 0.0 && y >= 0.0 && x < size[0] && y < size[1] {
+                        if x >= size[0] - moo3_client::screen::SCROLL_ARROW {
+                            let shown = main_screen::MATRIX_ROWS_SHOWN.min(rows.len());
+                            let by =
+                                moo3_client::screen::bar_step(y, size[1], first, rows.len(), shown);
+                            let last = rows.len().saturating_sub(shown);
+                            self.matrix_scroll = Some(first.saturating_add_signed(by).min(last));
+                            return (true, None);
+                        }
+                        let r = first + (y / main_screen::MATRIX_ROW_STEP) as usize;
+                        let slot = main_screen::MATRIX_APPS
+                            .iter()
+                            .position(|[from, to]| x >= *from && x < *to);
+                        if let Some(&app) = slot.and_then(|k| rows.get(r)?.apps.get(k)) {
+                            self.matrix_pick = Some(app);
                         }
                         return (true, None);
                     }
@@ -4631,6 +4751,7 @@ impl Hud {
         }
         if let Some((panel, at, content)) = self.tech_panel(screen, origin, state, player, queued) {
             out.extend(content_pictures(panel, at, &content, painter));
+            out.extend(self.matrix_pieces(panel, at, state, player, painter));
         }
         if let Some((panel, at, content)) = self.structures_panel(screen, origin, state, player) {
             out.extend(content_pictures(panel, at, &content, painter));

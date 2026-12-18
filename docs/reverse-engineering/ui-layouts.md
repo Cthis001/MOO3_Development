@@ -1324,6 +1324,40 @@ the name picks the school, the arrows move its slider a step (order 57).
 The lock shows the empire's lock; no order sets one (see research.md), so
 clicking it does nothing yet.
 
+## Technology screen's MATRIX tab (QA v5)
+
+`0x45b72c` wires the six school buttons (`School%dB`) to `0x45a4c0` and
+presses button 0 (Economics) unless a school was asked for. Button `n`
+shows the school at `0x8fa990 + 8n`, in the `TechSchools` sheet's order
+(EB, EN, BS, MC, PS, SS); on screen they sit Economics, Mathematics,
+Energy, Biology, Physical, Social. `0x45a4c0`:
+
+* moves `FieldBar` (the white tick) under the pressed button and presses
+  it;
+* finds the school's highest level among its technologies (at most 50)
+  and, for every level from 0 up, lays out `Technology_MatrixLevel_Template`
+  rows (`0x459f40`) of up to three of the technologies needing that level,
+  or one empty row when none does. A row's `LevelTxt` is `TCHLEVLF`
+  (`L%levelNum%`). Each `TechApp%d` box has the technology's name, its
+  small picture, `ResearcR` ("Researching", red arrows) only while it is
+  being researched (state 2), `GhostedR` (`c4white_semi`) while it is only
+  visible (state 1), and the `SecReqsI` mark when it needs other fields
+  too. Known ones (state 3) are in the other colour;
+* scrolls the list so the last row with a known technology is at the top;
+* fills SELECTED ITEM INFORMATION with `TCHMSCHF` (school, "Current Level:
+  N, Next Level: P% done.", P being 100 less the points still needed over
+  the next level's cost, at most 100), the school's description, and the
+  field's picture (`IconName` of `TechFields`). A technology clicked in
+  the list (`0x4599a0`) shows its own name, description and picture
+  there.
+
+The boxes' `pic_overlay_grey_2pb` and `c4vi_2_2pb` tiles and `GhostedR`
+are stored at opacity 0; the game shows them at run time (`View::unlit`
+in the port). The port lights the picked technology's box. VIEW BY shows
+the empire's name; its list of other empires is not ported. The school's
+description string is not found yet, so that box stays empty until a
+technology is picked.
+
 ## Credits
 
 `0x42a3c0` builds `Credits_Screen` (`credits.dat`): it plays

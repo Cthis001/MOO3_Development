@@ -362,6 +362,150 @@ pub fn research_details(
     }
 }
 
+/// The matrix level row template: one row of up to three technologies of
+/// a level, 54 high, stacked in the matrix's list box (`MatrxRct`).
+pub const MATRIX_LEVEL: &str = "Technology_MatrixLevel_Template";
+pub const MATRIX_ROW_STEP: f32 = 54.0;
+/// The matrix's list box and how many rows show in it at once.
+pub const MATRIX_LIST: &str = "MatrxRct";
+pub const MATRIX_ROWS_SHOWN: usize = 4;
+/// A matrix row's three technology boxes (`TechApp%d`): where each starts
+/// and ends across the row, from the row's left.
+pub const MATRIX_APPS: [[f32; 2]; 3] = [[42.0, 263.0], [264.0, 484.0], [485.0, 705.0]];
+/// The matrix's school buttons (`School0R` to `School5R`), by the school
+/// each one shows (`0x8fa990`, in the order of the `TechSchools` sheet).
+pub const MATRIX_SCHOOLS: [&str; 6] = ["EB", "EN", "BS", "MC", "PS", "SS"];
+
+/// One row of the technology matrix: a level and up to three of the
+/// school's technologies at it.
+#[derive(Debug, Clone)]
+pub struct MatrixRow {
+    pub level: u8,
+    /// By technology.
+    pub apps: Vec<usize>,
+    pub view: View,
+}
+
+/// The technology matrix's rows for `school` (`0x45a4c0`, `0x459f40`):
+/// for every level from 0 to the highest any of the school's
+/// technologies needs, rows of three of the technologies needing that
+/// level, or one empty row. A technology is shown once it is visible to
+/// the empire: ghosted while its fields are not there (state 1), marked
+/// "Researching" while being researched (2), plain once known; the mark at
+/// its corner says it needs other fields too.
+pub fn matrix_rows(
+    state: &GameState,
+    e: &moo3_sim::Empire,
+    names: &Names,
+    school: usize,
+) -> Vec<MatrixRow> {
+    use moo3_sim::projects::state::{AVAILABLE, COMPLETE, VISIBLE};
+    let Some(rules) = state.races.as_ref().map(|r| &r.research) else {
+        return Vec::new();
+    };
+    let shown: Vec<(usize, u8, u8, bool)> = rules
+        .applications
+        .iter()
+        .zip(&e.tech.apps)
+        .enumerate()
+        .filter_map(|(i, (rule, app))| {
+            let p = app.project?;
+            if !(VISIBLE..=COMPLETE).contains(&p.state) || rule.id.contains("HIDETHIS") {
+                return None;
+            }
+            let first = rule.requires.first()?;
+            let of = first.field.and_then(|f| rules.fields.get(f))?.school;
+            (of == Some(school)).then_some((i, first.level, p.state, rule.requires.len() > 1))
+        })
+        .collect();
+    let top = shown.iter().map(|s| s.1).max().unwrap_or(0).min(50);
+    let mut out = Vec::new();
+    for level in 0..=top {
+        let at: Vec<_> = shown.iter().filter(|s| s.1 == level).collect();
+        let mut chunks: Vec<&[&(usize, u8, u8, bool)]> = at.chunks(3).collect();
+        if chunks.is_empty() {
+            chunks.push(&[]);
+        }
+        for chunk in chunks {
+            let mut v = View::default();
+            v.texts.insert("LevelRct".into(), format!("L{level}"));
+            // The row's left end: `pic_matrixlevel_end01` (`Level_01`).
+            v.pictures
+                .insert("LevelRct".into(), "pic_matrixlevel_end01".into());
+            v.unlit = (0..3).map(|k| format!("TechApp{k}")).collect();
+            let mut apps = Vec::new();
+            for k in 0..3 {
+                let slot = format!("TechApp{k}");
+                let n = k + 1;
+                let Some(&&(i, _, st, more)) = chunk.get(k) else {
+                    v.hide.extend([
+                        format!("ResearcR#{n}"),
+                        format!("SecReqsR#{n}"),
+                        format!("GhostedR#{n}"),
+                        format!("TechIcnR#{n}"),
+                    ]);
+                    continue;
+                };
+                apps.push(i);
+                let id = &rules.applications[i].id;
+                // The first box's name sits a point further right.
+                let x = if k == 0 { 44 } else { 43 };
+                v.texts.insert(
+                    format!("{slot}/TechNmeR@{x},4"),
+                    Names::get(&names.techs, id),
+                );
+                match tech_pictures(names, id) {
+                    Some([small, _]) => {
+                        v.pictures.insert(format!("{slot}/TechIcnR"), small);
+                    }
+                    None => v.hide.push(format!("TechIcnR#{n}")),
+                }
+                if st != AVAILABLE {
+                    v.hide.push(format!("ResearcR#{n}"));
+                }
+                if st != VISIBLE {
+                    v.hide.push(format!("GhostedR#{n}"));
+                }
+                if !more {
+                    v.hide.push(format!("SecReqsR#{n}"));
+                }
+            }
+            out.push(MatrixRow {
+                level,
+                apps,
+                view: v,
+            });
+        }
+    }
+    out
+}
+
+/// The row the matrix first shows at the top (`0x45a4c0`): the last row
+/// with a known technology, kept so the box is full.
+pub fn matrix_first_row(state: &GameState, e: &moo3_sim::Empire, rows: &[MatrixRow]) -> usize {
+    use moo3_sim::projects::state::COMPLETE;
+    let known = |i: &usize| {
+        e.tech
+            .apps
+            .get(*i)
+            .and_then(|a| a.project)
+            .is_some_and(|p| p.state == COMPLETE)
+    };
+    let _ = state;
+    let last = rows
+        .iter()
+        .rposition(|r| r.apps.iter().any(known))
+        .unwrap_or(0);
+    last.min(rows.len().saturating_sub(MATRIX_ROWS_SHOWN))
+}
+
+/// The sim's school a matrix school button (`School%dR`) shows.
+pub fn matrix_button_school(state: &GameState, button: usize) -> Option<usize> {
+    let rules = &state.races.as_ref()?.research;
+    let id = MATRIX_SCHOOLS.get(button)?;
+    rules.schools.iter().position(|s| s.id == *id)
+}
+
 /// The matrix panel's school buttons (`School0R` to `School5R`) name
 /// their schools in short; this finds the sim's school a label starts.
 pub fn matrix_school(names: &Names, state: &GameState, label: &str) -> Option<usize> {
@@ -378,66 +522,91 @@ pub fn matrix_school(names: &Names, state: &GameState, label: &str) -> Option<us
     })
 }
 
-/// The technology MATRIX panel: the fields of `school`, each with its
-/// slider within the school (order 58 up on a click, down on a right
-/// click), level and progress to the next.
+/// The technology MATRIX panel around its rows ([`matrix_rows`]): the
+/// picked school's button down, and SELECTED ITEM INFORMATION for the
+/// picked technology, or else for the school's field (`0x45a4c0`).
 pub fn matrix_content(
     state: &GameState,
     player: Option<EmpireId>,
     names: &Names,
-    queued: &[Command],
     school: usize,
+    pick: Option<usize>,
 ) -> ScreenContent {
     let mut c = ScreenContent::default();
-    // The list's own rect is named `MatrxRct` like the panel; its
-    // background is not.
-    let mut fields = Table::new(
-        "MatrxBkg",
-        &[0, 450, 650, 820],
-        &["FIELD", "FUNDING", "LEVEL", "PROGRESS"],
-    );
     let e = shown_empire(state, player).and_then(|id| state.empire(id));
     let rules = state.races.as_ref().map(|r| &r.research);
-    if let (Some(e), Some(rules)) = (e, rules) {
-        if let Some(s) = rules.schools.get(school) {
+    // The picked school's button is down, and the bar under the buttons
+    // moves under it (`0x45a4c0` moves `FieldBar` into the button).
+    let button = rules
+        .and_then(|r| r.schools.get(school))
+        .and_then(|s| MATRIX_SCHOOLS.iter().position(|id| *id == s.id))
+        .unwrap_or(0);
+    c.view.buttons.insert(format!("School{button}R"), 2);
+    const BUTTON_X: [f32; 6] = [7.0, 253.0, 376.0, 130.0, 499.0, 622.0];
+    c.view
+        .shift
+        .insert("FieldBar".into(), [BUTTON_X[button] - BUTTON_X[0], 0.0]);
+    let (Some(e), Some(rules)) = (e, rules) else {
+        return c;
+    };
+    c.view.texts.insert("MatRaceR".into(), e.name.clone());
+    let text = |i: usize| {
+        rules
+            .applications
+            .get(i)
+            .and_then(|a| names.tech_texts.get(&a.id))
+            .cloned()
+            .unwrap_or_default()
+    };
+    match pick.and_then(|i| rules.applications.get(i).map(|a| (i, a))) {
+        Some((i, app)) => {
             c.view
                 .texts
-                .insert("Header#2".into(), Names::get(&names.schools, &s.id));
-        }
-        for (rule, f) in rules.fields.iter().zip(&e.tech.fields) {
-            if rule.school != Some(school) {
-                continue;
+                .insert("Header#2".into(), Names::get(&names.techs, &app.id));
+            c.view.texts.insert("TechDLst".into(), text(i));
+            // The game lengthens the description's list to its words.
+            c.view.sizes.insert("TechDLst".into(), [454.0, 85.0]);
+            match tech_pictures(names, &app.id) {
+                Some([_, big]) => {
+                    c.view.pictures.insert("FieldBpR".into(), big);
+                }
+                None => c.view.hide.push("FieldBpR".into()),
             }
-            let done = if f.cost > 0 {
-                (f.points.saturating_mul(100) / f.cost).clamp(0, 100)
-            } else {
-                0
-            };
-            let to = field_slider(queued, &rule.id, f.slider);
-            let funding = if to == f.slider {
-                format!("{to}%")
-            } else {
-                format!("{}% > {to}%", f.slider)
-            };
-            fields.rows.push(vec![
-                Names::get(&names.fields, &rule.id),
-                funding,
-                f.level.to_string(),
-                format!("{done}%"),
-            ]);
-            let set = |slider: u8| Command::SetFieldSlider {
-                field: rule.id.clone(),
-                slider,
-                raw: false,
-            };
-            fields.clicks.push((
-                set(to.saturating_add(SLIDER_STEP).min(100)),
-                set(to.saturating_sub(SLIDER_STEP)),
-            ));
+        }
+        None => {
+            // The school's field: its level and how far to the next
+            // (`TCHMSCHF`), and its picture.
+            c.view.texts.insert("TechDLst".into(), String::new());
+            let field = rules
+                .fields
+                .iter()
+                .zip(&e.tech.fields)
+                .find(|(f, _)| f.school == Some(school));
+            if let (Some(s), Some((rule, f))) = (rules.schools.get(school), field) {
+                let next = moo3_sim::research::level_cost(rule, f.level.saturating_add(1));
+                let done = if next > 0 {
+                    let left = (f.cost - f.points) as f64 / next as f64;
+                    ((1.0 - left) * 100.0).min(100.0).round() as i64
+                } else {
+                    0
+                };
+                c.view.texts.insert(
+                    "Header#2".into(),
+                    format!(
+                        "{}, Current Level: {}, Next Level: {done}% done.",
+                        Names::get(&names.schools, &s.id),
+                        f.level
+                    ),
+                );
+                match names.field_icons.get(&rule.id).filter(|i| !i.is_empty()) {
+                    Some(icon) => {
+                        c.view.pictures.insert("FieldBpR".into(), icon.clone());
+                    }
+                    None => c.view.hide.push("FieldBpR".into()),
+                }
+            }
         }
     }
-    c.view.texts.insert("TechDLst".into(), String::new());
-    c.tables.push(fields);
     c
 }
 
@@ -1477,20 +1646,6 @@ fn school_slider(queued: &[Command], school: &str, now: u8) -> u8 {
         .unwrap_or(now)
 }
 
-/// A field's slider as the player last queued it.
-fn field_slider(queued: &[Command], field: &str, now: u8) -> u8 {
-    queued
-        .iter()
-        .rev()
-        .find_map(|c| match c {
-            Command::SetFieldSlider {
-                field: f, slider, ..
-            } if f == field => Some(*slider),
-            _ => None,
-        })
-        .unwrap_or(now)
-}
-
 impl Table {
     pub fn new(rect: &'static str, columns: &[u16], headings: &[&str]) -> Table {
         Table {
@@ -1556,6 +1711,8 @@ pub struct Names {
     pub tech_codes: std::collections::BTreeMap<String, String>,
     /// Technologies' pictures by `Type_ID` (`IconName`).
     pub tech_icons: std::collections::BTreeMap<String, String>,
+    /// Fields' pictures by `Type_ID` (`IconName`).
+    pub field_icons: std::collections::BTreeMap<String, String>,
     /// The planet screen's words for mineral ratings, biodiversity and
     /// gravity (string lists `MINER`, `BIODV` and `PlGrv`), by the
     /// planet's 0 to 4 rating.
@@ -1593,6 +1750,11 @@ impl Names {
                 .applications
                 .iter()
                 .map(|a| (a.type_id.clone(), a.name.clone()))
+                .collect(),
+            field_icons: tree
+                .fields
+                .iter()
+                .map(|f| (f.type_id.clone(), f.icon.clone()))
                 .collect(),
             tech_icons: tree
                 .applications
@@ -5308,14 +5470,6 @@ mod tests {
         let q = [set("EN", 30), set("BS", 10), set("EN", 35)];
         assert_eq!(school_slider(&q, "EN", 17), 35);
         assert_eq!(school_slider(&q, "MC", 17), 17);
-        let field = |field: &str, slider| Command::SetFieldSlider {
-            field: field.into(),
-            slider,
-            raw: false,
-        };
-        let q = [field("Phys", 40), set("Phys", 10), field("Phys", 45)];
-        assert_eq!(field_slider(&q, "Phys", 20), 45);
-        assert_eq!(field_slider(&q, "Chem", 20), 20);
     }
 
     #[test]
@@ -6774,8 +6928,9 @@ mod tests {
         let queued = [Command::SetResearchFunding { technology, level }];
         let marked = research_items(&state, e, &names, &queued);
         assert!(marked.rows[0][1].ends_with('*'));
-        // The matrix lists one school's fields, and its buttons find the
-        // school by the start of their label.
+        // The matrix buttons find their schools, and the matrix lists a
+        // school's visible technologies by level, three to a row, with a
+        // row for every level up to the highest.
         let mut names = Names::default();
         let rules = &state.races.as_ref().unwrap().research;
         for s in &rules.schools {
@@ -6785,13 +6940,24 @@ mod tests {
         }
         let school = matrix_school(&names, &state, &rules.schools[2].id).unwrap();
         assert_eq!(school, 2);
-        let c = matrix_content(&state, me, &names, &[], school);
-        let n = rules.fields.iter().filter(|f| f.school == Some(2)).count();
-        assert_eq!(c.tables[0].rows.len(), n);
-        assert!(matches!(
-            c.tables[0].clicks[0].0,
-            Command::SetFieldSlider { .. }
-        ));
+        for (b, id) in MATRIX_SCHOOLS.iter().enumerate() {
+            let s = matrix_button_school(&state, b).unwrap();
+            assert_eq!(&rules.schools[s].id, id);
+        }
+        let rows = matrix_rows(&state, e, &names, school);
+        assert!(!rows.is_empty());
+        assert!(rows.iter().all(|r| r.apps.len() <= 3));
+        for (k, w) in rows.windows(2).enumerate() {
+            assert!(
+                w[1].level == w[0].level || w[1].level == w[0].level + 1,
+                "row {k}"
+            );
+        }
+        assert_eq!(rows[0].level, 0);
+        assert!(matrix_first_row(&state, e, &rows) < rows.len());
+        let c = matrix_content(&state, me, &names, school, None);
+        assert!(c.view.texts["Header#2"].contains("Current Level"));
+        assert!(c.tables.is_empty());
     }
 
     #[test]
