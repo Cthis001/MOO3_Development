@@ -413,6 +413,7 @@ mod tests {
         let rules = DevelopmentPlans {
             plans: vec![moo3_data::rules::DevelopmentPlan {
                 id: "PlanMine".into(),
+                name: "TADPMine".into(),
                 goals: vec![("MineEff".into(), Fixed::from_int(100))],
             }],
             weights: [

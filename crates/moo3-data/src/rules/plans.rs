@@ -16,6 +16,9 @@ pub const FILE: &str = "DevelopmentPlans";
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct DevelopmentPlan {
     pub id: String,
+    /// `kUnicode`: the key of the plan's name in the display strings
+    /// (`TADPMine`).
+    pub name: String,
     /// `Modifiers_Affected`: each goal's tag and value, in the file's
     /// order. The operator is not read: every value is added.
     pub goals: Vec<(String, Fixed)>,
@@ -44,6 +47,7 @@ pub fn load(set: &RuleSet) -> DevelopmentPlans {
     let mut out = DevelopmentPlans::default();
     if let Some(t) = sheet.table("DevelopmentPlans") {
         let (id, mods) = (t.column("Type_ID"), t.column("Modifiers_Affected"));
+        let name = t.column("kUnicode");
         for row in &t.rows {
             let cell = |c: Option<usize>| {
                 c.and_then(|i| row.cell(i))
@@ -64,7 +68,8 @@ pub fn load(set: &RuleSet) -> DevelopmentPlans {
                     (!tag.is_empty()).then(|| (tag.to_owned(), value))
                 })
                 .collect();
-            out.plans.push(DevelopmentPlan { id, goals });
+            let name = cell(name);
+            out.plans.push(DevelopmentPlan { id, name, goals });
         }
     }
     if let Some(row) = sheet.table("PlanGravities").and_then(|t| t.rows.first()) {
