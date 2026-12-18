@@ -2322,6 +2322,21 @@ mod tests {
         assert_eq!(r.ships[1].defenses.hull, f(30));
     }
 
+    /// Ganging up does nothing (5.10): the Readme's accuracy and damage
+    /// bonus for a ship nobody shoots at, and penalty for one two groups
+    /// shoot at, are not in the original. Every shot's modifiers are 1
+    /// (`0x46f660`) and `SpaceCombat.txt`'s suppression tables are never
+    /// read. A lone ship under fire from two hits as hard as each of them.
+    #[test]
+    fn ganging_up_changes_nothing() {
+        let ships = vec![ship(0, 1, 1000), ship(1, 1, 1000), ship(1, 1, 1000)];
+        let r = resolve(ships, cfg(), &mut GameRng::new(1));
+        let lost = |i: usize| f(1000) - r.ships[i].defenses.hull;
+        let one = lost(1) + lost(2);
+        assert!(one > Fixed::ZERO);
+        assert_eq!(lost(0), one + one);
+    }
+
     #[test]
     fn out_of_range_means_a_draw_at_the_limit() {
         let ships = vec![ship(0, 1, 50), ship(1, 1, 50)];

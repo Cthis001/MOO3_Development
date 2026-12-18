@@ -119,8 +119,9 @@ biggest are `0x58fbd0` (ground combat and its bonus tables, 47 names),
 (`DEATables`, the planet economy, 28), `0x5c52a0` (`OrionSenate`, 21) and
 `0x557d60` (`Research` and `GovernModifiers`, 20).
 
-"Never named in code" does not mean unused. `SpaceCombat` is opened by file
-name in `tGameStateSpaceCombat` and its tables are probably read by position.
+"Never named in code" does not mean unused. `SpaceCombat`, though, is never
+read: see "Ganging up and suppression". (`tGameStateSpaceCombat` loads the
+`SpaceCombat.dat` screen layout through `0x743940`, not the sheet.)
 Sheets such as the `Diplo*` text lists, `SciRep*` and `Effects` are text or
 presentation data. `CheatCodes`, `MoleNames`, `PlanetLabels` and `StmtInput`
 have no loader we can see.
@@ -198,7 +199,7 @@ anywhere can look up, from leader stats (`LeadAbil`, `LeadLuck`) to farming
 | shipVisualInfo | 0 of 2 | - | shipFiles, shipVisualInfo |
 | Sitrep | 1 of 3 | `0x4d0280`, `0x587d50`, `0x588090` | Sitrep Formats, ReportType |
 | SitrepFilters | 0 of 2 | - | SitrepUrgencyValues, SitrepCentralizationValues |
-| SpaceCombat | 0 of 6 | `0x4d94e0` | Snapshots, Shields, Maneuver, Base Suppression Modifiers, Crew Quality Modifiers, Base Delays |
+| SpaceCombat | 0 of 6 | - (never read) | Snapshots, Shields, Maneuver, Base Suppression Modifiers, Crew Quality Modifiers, Base Delays |
 | Specials | 10 of 14 | `0x409400`, `0x6c7060`, `0x6c8240` | CacheTable, RefugeeTable, RuinsTable, SlaveRacesTable |
 | SpyBuilding | 5 of 5 | `0x6d08a0` | - |
 | SpyMissionDieMods | 5 of 6 | `0x6d0d00` | MoleMissionRollMods |
@@ -1366,6 +1367,44 @@ of their own. What differs:
 * `ColonyShipBlocked` goes to every person with the policy off;
 * a blocked task force ignores `SetDuty`, `Colonize` and `AddWaypoint`
   without an error.
+
+## Ganging up and suppression (5.10)
+
+The Readme says a ship nobody targets gets accuracy and damage bonuses
+for its direct-fire weapons, and one that two or more groups target loses
+accuracy, so two task forces should gang up on one. `SpaceCombat.txt`
+has the tables for it: `Base Suppression Modifiers` (accuracy and sensor
+radius 0, 0.05, 0.3 and 1.0, speed 0, 0.05, 0.2 and 0.5, for unengaged,
+lightly engaged, under fire and stunned), `Crew Quality Modifiers`
+(Recruit 2.0 down to Elite 0.5), and the maneuver and delay values.
+
+The game has none of it:
+
+* Nothing opens the sheet. Its file name (`0x914e78`) and its table, row
+  and column names (`0x914e88` to `0x9150cb`) sit between the fleet files'
+  names and `TaskForceRules`' strings. No instruction or data word points
+  at any of them. The `Fleet`/`.txt` names before them are used
+  (`0x5a029b`), and so are the `TaskForceRules` ones after
+  (`0x5a047e` to `0x5a0ca1`). This looks like a loader that was left out
+  of the build.
+* Every shot goes through a `tQuery_FireWeapons`, and only the attack
+  resolution builds one (`0x46f2b0`, then `0x46f660` or `0x46fe40`;
+  vtable `0x8fd5a4` is written nowhere else but its own copy and
+  destructor code). `0x46f660` gives each record:
+  * the attack's distance times the target's defensive range modifier
+    (`+0x90`);
+  * four modifiers, all set to 1: accuracy, near damage, far damage and
+    the fourth (`+0xa8` to `+0xc0`);
+  * the attack's own two values (`+0xc8`, `+0xd0` from attack `+0x48`,
+    `+0x4c`).
+* Nothing counts how many groups target a task force. The AI's shooting
+  (`tSCAI_Shooting` slot 1, `0x54e730`) only measures the distance and
+  the line of fire before it opens an attack (`0x54e550`).
+
+So in the original two task forces on one enemy do twice the damage
+of one, and no more; the one under fire shoots as well as ever. The port
+keeps that (bug 86). `battle::tests::ganging_up_changes_nothing` checks
+it: a lone ship under fire from two hits as hard as each of them.
 
 ## Open items
 
