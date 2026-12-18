@@ -47,6 +47,14 @@ pub struct Options {
     pub alarm_hour: u8,
     pub alarm_minute: u8,
     pub alarm_am_pm: u8,
+    /// The race the person last played, numbered as the main menu's
+    /// pictures are ([`crate::menu::RACES`]); -1 for none, as in a fresh
+    /// `Moo3Prefs.ini` (`lastRacePlayed`, read by `0x41dc40` with -1 for
+    /// a missing line, kept at `0x97a094`).
+    pub last_race_played: i32,
+    /// The address last typed on MULTI-PLAYER SETUP, its four boxes
+    /// joined by dots (`lastIPAddress`; `...` when they were empty).
+    pub last_ip_address: String,
 }
 
 /// The alarm's AM, PM and Off buttons (`alarmTimeAmPm`).
@@ -133,6 +141,8 @@ impl Default for Options {
             alarm_minute: 0,
             // A fresh `Moo3Prefs.ini` has `alarmTimeAmPm=2`: no alarm.
             alarm_am_pm: ALARM_OFF,
+            last_race_played: -1,
+            last_ip_address: "...".to_owned(),
         }
     }
 }
@@ -164,6 +174,8 @@ const SCHEDULER: &str = "MaxTimeAllowedForTheCombatSchedulerInSeconds";
 const ALARM_HOUR: &str = "alarmTimeHour";
 const ALARM_MINUTE: &str = "alarmTimeMinute";
 const ALARM_AM_PM: &str = "alarmTimeAmPm";
+const LAST_RACE: &str = "lastRacePlayed";
+const LAST_IP: &str = "lastIPAddress";
 
 impl Options {
     /// Reads settings text; what is missing or does not read keeps its
@@ -177,6 +189,16 @@ impl Options {
             if key.trim() == SCHEDULER {
                 if let Ok(n) = value.trim().parse::<i32>() {
                     o.scheduler = n;
+                }
+                continue;
+            }
+            if key.trim() == LAST_IP {
+                o.last_ip_address = value.trim().to_owned();
+                continue;
+            }
+            if key.trim() == LAST_RACE {
+                if let Ok(n) = value.trim().parse::<i32>() {
+                    o.last_race_played = n;
                 }
                 continue;
             }
@@ -238,6 +260,14 @@ impl Options {
                 .map(|(l, i)| format!("{}={}\n", l.4, u32::from(i) * l.5)),
         )
         .chain(std::iter::once(format!("{SCHEDULER}={}\n", self.scheduler)))
+        .chain(std::iter::once(format!(
+            "{LAST_RACE}={}\n",
+            self.last_race_played
+        )))
+        .chain(std::iter::once(format!(
+            "{LAST_IP}={}\n",
+            self.last_ip_address
+        )))
         .collect()
     }
 
@@ -607,6 +637,19 @@ mod tests {
         assert_eq!(gain(0), 0.0);
         assert_eq!(gain(VOLUME_STEPS), 1.0);
         assert_eq!(gain(200), 1.0);
+        // The last race played: -1 when the line is missing, and the
+        // original's own number read as it is.
+        assert_eq!(Options::default().last_race_played, -1);
+        assert_eq!(Options::parse("lastRacePlayed=4\n").last_race_played, 4);
+        assert_eq!(Options::default().last_ip_address, "...");
+        let read = Options::parse("lastIPAddress=192.168.86.71\n");
+        assert_eq!(read.last_ip_address, "192.168.86.71");
+        assert_eq!(Options::parse(&read.text()), read);
+        let o = Options {
+            last_race_played: 12,
+            ..Options::default()
+        };
+        assert_eq!(Options::parse(&o.text()), o);
     }
 
     #[test]

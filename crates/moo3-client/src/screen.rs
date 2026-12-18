@@ -203,6 +203,12 @@ pub struct View {
     pub dark: Vec<String>,
     /// Rects (by name) whose words are red: rules the player breaks.
     pub red: Vec<String>,
+    /// Rects (by name) whose words the game colours at run time: the
+    /// main menu's buttons, dim until the pointer is on them.
+    pub colours: std::collections::BTreeMap<String, [u8; 3]>,
+    /// Rects (by name) whose picture, set at run time, sits by the rect's
+    /// placement byte rather than filling it (the credits' pictures).
+    pub placed: Vec<String>,
     /// Rects (by name) drawn at another size: lists the game lengthens
     /// at run time.
     pub sizes: std::collections::BTreeMap<String, [f32; 2]>,
@@ -685,7 +691,14 @@ fn place(
                     .get(last.unwrap_or(usize::MAX))
                     .map(|h| h.id)
                     == Some(hook.id))
-            .then(|| view.pictures.get(&name))
+            .then(|| {
+                // By the parent too, where rects share a name
+                // (`QckGameR/MnuBlltR`).
+                let bare = parent.split('@').next().unwrap_or(parent);
+                view.pictures
+                    .get(&format!("{bare}/{name}"))
+                    .or_else(|| view.pictures.get(&name))
+            })
             .flatten();
             let Some(image) = set
                 .map(String::as_str)
@@ -695,7 +708,7 @@ fn place(
                 continue;
             };
             // A picture the game sets at run time fills its rect.
-            if set.is_some() && size[0] > 0.0 && size[1] > 0.0 {
+            if set.is_some() && size[0] > 0.0 && size[1] > 0.0 && !view.placed.contains(&name) {
                 out.push(Placed { image, at, size });
             } else if ICONS.contains(&class) && size[0] > 0.0 && size[1] > 0.0 {
                 out.push(icon(image, at, size, placement(hook)));
@@ -728,6 +741,9 @@ fn place(
             }
             if view.red.contains(&name) {
                 style.colour = Some(BROKEN_RULE);
+            }
+            if let Some(&c) = view.colours.get(&name) {
+                style.colour = Some(c);
             }
             if shared {
                 // Several texts in one rect stack by their flags, a line each.
@@ -1294,6 +1310,11 @@ pub fn set_lit(area: Option<&Area>) -> bool {
         *l = lit;
         changed
     })
+}
+
+/// The name of the button under the pointer, if one is lit.
+pub fn lit_name() -> Option<String> {
+    LIT.with(|l| l.borrow().as_ref().map(|(n, _)| n.clone()))
 }
 
 fn is_lit(name: &str, at: [f32; 2]) -> bool {

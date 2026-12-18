@@ -726,15 +726,33 @@ every rule is kept: it gives order `GarrisonTroops` for a planet or
 `multiPlr` (`MultiPlayerScreen.dat`, 800 x 600, opened with
 `--multiplayer`). Its `CONNECTION` box (`ConTypeR`) picks `LAN` or
 `IP Address` (`CnTypesR`, buttons `RBtnR001` to `RBtnR003`; `GameSpy`'s
-service is gone and its logo `GSpyLgoR` is hidden). The address is four
-boxes named `0` to `3`. `CREATE GAME` (`createR`) brings up the game
-parameters panel. The top-right panel goes into `GamePrmR`:
+service is gone). The GameSpy logo (`GSpyLgoR`, bottom left) is shown by
+the original; the port leaves it off by cthis's choice (2026-12-18). The
+address is four boxes named `0` to `3`. `CREATE GAME` (`createR`) brings
+up the game parameters panel. The top-right panel goes into `GamePrmR`:
 
 * `upperRT1`, SELECTED GAME INFO: Your Name, the game picked or the
   address typed, and CANCEL, REFRESH SERVERS and REQUEST JOIN (`joinR`).
 * `upperRT2`, GAME PARAMETERS: Player Name, Game Name, CANCEL (`closeR`),
   CREATE (`createR`) and, once hosting, LAUNCH (`launchR`).
 * `upperRT0`, MASTER SERVERS, was GameSpy's and is not used.
+
+**How the screen opens** (`0x4f19e0`). The radio starts on LAN (it starts
+on IP Address only when `0x9eba73` is set, which BACK clears), and no
+panel is loaded, so the top-right box is empty. The four address boxes
+are filled from `lastIPAddress` in `Moo3Prefs.ini` (`0x97a0cc`, split at
+dots; `...` when empty). Picking IP Address (the radio's callback
+`0x4efeb0`, choice 1) loads `upperRT1` with the player's name; picking
+LAN (choice 0, `0x4ef4e0`) unloads the panel (`0x4f12c0(-1)`) and looks
+for games. The boxes are joined by dots (`0x4ef3f0`) and kept in
+`lastIPAddress` (with the preferences written, `0x41e6d0`) by BACK
+(`0x4efdf0`) and REQUEST JOIN (`0x4f0350`). The port does the same:
+`Setup::new` opens on LAN with no panel, `with_address` fills the boxes
+from the settings' `lastIPAddress`, and BACK and REQUEST JOIN keep it.
+Escape on this screen presses its BACK button
+(`tGameStateMultiPlayerScreen_v2`, `0x4eef70`: key `0x1b` finds
+`btnBack` and clicks it). Not traced: whether SEND MESSAGE starts off
+(`0x4f19e0` calls its slot `0x8c`).
 
 The panel's title is drawn above it, level with CONNECTION. The chat box
 (`ChatRect`, a typed line in `ChatMsgR` and `SEND MESSAGE`) shows the
@@ -836,13 +854,53 @@ noon) from `0x4cfd70`, or `REMNDACT` with `%reminderInterval%` from
 
 ## Main menu
 
-`MainMenu_Screen` (`FirstMenus.dat`, 800 x 600) is what the game opens on
-after its movies: NEW GAME (`NewGameR`), LOAD GAME (`LoadGmeR`), OPTIONS
-(`OptionsR`), QUICK GAME (`QckGameR`), CREDITS (`CreditsR`),
-MULTI-PLAYER (`MulPlyrR`) and QUIT (`QuitGmeR`). The picture on the left
-(`QckRaceR`) starts as `mmenu_antaran_off`; while the pointer is on QUICK
-GAME the original lights a race's picture (`0x42eff5`, `QckRaceG`), one
-`mmenu_<race>_on` per race. The logo (`pic_moo3logo_lg`, 972 wide) runs
+`MainMenu_Screen` (`FirstMenus.dat`, 800 x 600, built by `0x42eaf0`) is
+what the game opens on after its movies: NEW GAME (`NewGameR`), LOAD GAME
+(`LoadGmeR`), OPTIONS (`OptionsR`), QUICK GAME (`QckGameR`), CREDITS
+(`CreditsR`), MULTI-PLAYER (`MulPlyrR`) and QUIT (`QuitGmeR`).
+
+**The race picture** (`QckRaceR`, its graphic `QckRaceG`). The layout
+names `mmenu_antaran_off`, but `0x42eaf0` sets the picture of the last
+race played: `lastRacePlayed` in `Moo3Prefs.ini` (`0x97a094`, read by
+`0x41dc40` with -1 when missing) indexes the 17 names at `0x8f4dc4`,
+`mmenu_cynoid_off` to `mmenu_trilarian_off` (the 16 races alphabetically,
+as `0x6cb270` numbers them) and `mmenu_antaran_off`; a number below 0 or
+above 16 becomes 16, the Antaran. It is the dark blue "off" picture. The
+number is set when a single-player game starts (`0x454c40`) and each time
+the playing state sees another race for the player (`0x4d0140`), and the
+preferences are written then (`0x41e6d0`); the GOG install's file has 4,
+the Human, which is the picture the QA run saw.
+
+**Lighting** (`0x42ef20`, set on each button's hover hook). As the pointer
+comes onto a button (event 0) its words turn white (colour 6 of
+`0x769680`, every channel full) and its bullet (`MnuBlltR`, graphic
+`MnuBlltG`) turns `pic_mmbullet_white` (`pic_mmbullet2_white` for QUIT);
+on QUICK GAME the race picture turns lit, the same index into the `_on`
+names at `0x8f4e08`. As it leaves (event 1) the words go back to
+`0x769570(0x54, 0x73, 0xa2)`, a dim blue (84, 115, 162; 10, 14, 20 of 31
+in the original's 15-bit colours), the bullet to `_blue` and the picture
+to `_off`. The words are dim at rest.
+
+**The version** (`VersNumT`, the text of `MainMnuR`) is set to `v1.2.5`
+(the string at `0x8f4dc0`) over the layout's `v1.00`.
+
+**The buttons' clicks**: NEW GAME `0x42e940` (CHOOSE PLAYER RACE),
+LOAD GAME `0x42e980`, QUICK GAME `0x42e9b0`, OPTIONS `0x42ea00`, CREDITS
+`0x42ea40`, MULTI-PLAYER `0x42ea70`, QUIT `0x42eab0`. QUICK GAME calls
+`0x454f80`, which reads `quickgame.dat` (the last single-player game's
+settings, race, picks and names, written by `0x454c40` when START GAME
+starts one) and, when it holds a game, starts it at once (`0x4542f0`);
+with no file, or an empty one, it does what NEW GAME does. The port keeps
+the race, empire name, flag, colour and picks with the remembered choices
+in `NewGame.ini` (`Race`, `EmpireName`, `Flag`, `Colour`, `Picks`), so
+QUICK GAME starts that game again, and opens CHOOSE PLAYER RACE when no
+game was started yet. The QA run's install had no game kept there, so it
+saw CHOOSE PLAYER RACE.
+
+The port is `moo3_client::menu` (`content(last_race, lit)`); the client
+keeps `lastRacePlayed` in its settings file.
+
+The logo (`pic_moo3logo_lg`, 972 wide) runs
 past the screen's right edge and is cut there. NEW GAME goes to CHOOSE
 PLAYER RACE, and choosing a race goes on to START NEW GAME (the name
 `NewGame` is stored scrambled at `0x933e1c`, alternately `+0x5a` and
@@ -934,6 +992,17 @@ lines, a stack of rows (`AUTOSTCK`, RACE PICKS' option details) by rows,
 each row as tall as its wrapped texts. What fits is drawn and the
 thumb set; `screen::scrolled` gives how far the list went, for the
 arrows (a line), the track (a page) and a dragged thumb.
+
+**Escape.** In the QA runs of 2026-12-18 (the third, measured one) the
+original went back to the main menu on Escape from all six front screens
+it opens: CHOOSE PLAYER RACE (from NEW GAME or QUICK GAME), LOAD GAME,
+OPTIONS, CREDITS and MULTI-PLAYER SETUP. The port does too; checked by
+hand on its window (the QA tool's key presses did not reach the port's
+window). In the code only the network screen's handling is found
+(`0x4eef70` presses `btnBack`); the generic front-end states
+(`tGameStateTitleScreen_v2` `0x4ea2f0`, `tGameStateMakeGame_v2`,
+`tGameStateGenericWait_v2`) set their state field `+4` to 4 on key
+`0x1b`, and which state the menus run in is not traced.
 
 ## Race picks (CUSTOMIZE)
 
@@ -1117,10 +1186,22 @@ to 0, then the gap starts the same way. So a page fades in over a
 second, shows 7, fades out over a second and the screen is empty 2: a
 page every 11 seconds.
 
-The port is `moo3_client::credits`: the pages by the clock
-(`shown_at` gives the page and its opacity), title and first name on a
-line and further names under it, the picture and lines faded together
-(`Placed::fade`), without the dotted line.
+**A page's layout** (`0x429b30`, step 0). The picture is `CredImgR`'s
+graphic (400 x 478 at 20,81), placed by the rect's placement byte, 3: at
+its own size in the middle of the rect, not stretched. Each line is a
+`Credits_TitleAndNames` entry (336 wide) stacked into `CredDspR` (an
+`AUTOSTCK` at 441,138): `TitleT` (14 point, flags `0x94`, on the left)
+and `NamesT` (14 point, flags `0x91`, against the right edge); `/p`
+breaks either into lines, so names stand one under another and a long
+title takes two lines. The entry is as high as the higher of the two
+texts (`+0xa8`). The dotted line (`DotLineR`, 12 point in font 0, 2 below
+the line's top) starts 10 past the title's width and ends 10 short of the
+names', and is hidden when the line has no names (the length check
+`0x6e9310`).
+
+The port is `moo3_client::credits`: the pages by the clock (`shown_at`
+gives the page and its opacity), the lines as above (`lay_out`), the
+picture at its own size, all faded together (`Placed::fade`).
 
 ## Chat in a network game
 
