@@ -4918,7 +4918,7 @@ fn real_computer_empires_defend_their_systems() {
         )
     };
     assert!(
-        !moo3_sim::military_ai::deploy(&s, me, &mut rng)
+        !moo3_sim::military_ai::deploy(&s, me, &[], &mut rng)
             .iter()
             .any(defends),
         "nothing threatens it yet"
@@ -4998,7 +4998,7 @@ fn real_computer_empires_defend_their_systems() {
         None,
     )
     .expect("a squadron forms");
-    let orders = moo3_sim::military_ai::deploy(&s, me, &mut rng);
+    let orders = moo3_sim::military_ai::deploy(&s, me, &[], &mut rng);
     // Free task forces are sent before any is formed.
     assert!(
         matches!(orders.first(), Some(Command::SetDuty { task_force, kind: 3, target, against: None }) if *task_force == free && *target == home),
@@ -8857,10 +8857,10 @@ fn real_systems_count_their_own_defences() {
     {
         p.buildings.retain(|b| *b != Tag::new("MisBase1"));
     }
-    assert!(deploy(&before, me, &mut moo3_core::GameRng::new(3))
+    assert!(deploy(&before, me, &[], &mut moo3_core::GameRng::new(3))
         .iter()
         .any(defends));
-    assert!(!deploy(&s, me, &mut moo3_core::GameRng::new(3))
+    assert!(!deploy(&s, me, &[], &mut moo3_core::GameRng::new(3))
         .iter()
         .any(defends));
 }
@@ -9124,7 +9124,7 @@ fn real_transports_follow_the_attack() {
     s.fleets.task_forces[stray.0 as usize].star = moo3_core::StarId(elsewhere as u32);
 
     let mut rng = moo3_core::GameRng::new(3);
-    let orders = moo3_sim::military_ai::deploy(&s, me, &mut rng);
+    let orders = moo3_sim::military_ai::deploy(&s, me, &[], &mut rng);
     let attack = |id| {
         orders.iter().find_map(|c| match c {
             Command::SetDuty {
@@ -9149,7 +9149,7 @@ fn real_transports_follow_the_attack() {
     // A squadron that got away from a battle is given no duty: it is
     // disbanded, whatever else it could have done.
     s.fleets.task_forces[free.0 as usize].blocked = true;
-    let blocked = moo3_sim::military_ai::deploy(&s, me, &mut rng);
+    let blocked = moo3_sim::military_ai::deploy(&s, me, &[], &mut rng);
     assert!(!blocked.iter().any(|c| matches!(
         c,
         Command::SetDuty { task_force, .. } if *task_force == free
@@ -9159,7 +9159,7 @@ fn real_transports_follow_the_attack() {
     // With no free warships there, the transport at home is going where
     // nothing attacks, and is disbanded too.
     s.fleets.task_forces[free.0 as usize].disbanded = true;
-    let orders = moo3_sim::military_ai::deploy(&s, me, &mut rng);
+    let orders = moo3_sim::military_ai::deploy(&s, me, &[], &mut rng);
     assert!(orders.contains(&Command::DisbandTaskForce {
         task_force: carrier
     }));

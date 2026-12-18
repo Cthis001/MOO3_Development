@@ -815,7 +815,12 @@ impl Plan<'_> {
 /// the reserve above what they keep on new task forces for it
 /// (`0x630b10`); then every free task force is sent against a system
 /// picked the same way from where it is (`0x630560`).
-pub fn deploy(state: &GameState, me: EmpireId, rng: &mut GameRng) -> Vec<Command> {
+pub fn deploy(
+    state: &GameState,
+    me: EmpireId,
+    earlier: &[Command],
+    rng: &mut GameRng,
+) -> Vec<Command> {
     let (Some(races), Some(fleet_rules), Some(e)) = (
         state.races.as_deref(),
         state.fleet_rules.as_deref(),
@@ -1037,7 +1042,10 @@ pub fn deploy(state: &GameState, me: EmpireId, rng: &mut GameRng) -> Vec<Command
         reserve,
         keep,
         yards,
-        taken: BTreeSet::new(),
+        // Ships its orders so far this turn put in task forces (a colony
+        // ship sent to settle, a scout): they are not free when its new
+        // task forces form.
+        taken: already_taken(state, me, fleet_rules, designs, earlier),
         units_taken: Vec::new(),
         out: Vec::new(),
     };
@@ -2165,6 +2173,25 @@ pub fn expedition(state: &GameState, me: EmpireId, earlier: &[Command]) -> Optio
         }
     }
     None
+}
+
+/// `me`'s ships that its orders so far this turn (`earlier`) put in task
+/// forces.
+fn already_taken(
+    state: &GameState,
+    me: EmpireId,
+    rules: &crate::fleet::FleetRules,
+    designs: &[Design],
+    earlier: &[Command],
+) -> BTreeSet<ShipId> {
+    let after = fleets_after(state, me, rules, designs, earlier);
+    after
+        .ships
+        .iter()
+        .zip(&state.fleets.ships)
+        .filter(|(a, b)| a.owner == me && a.task_force.is_some() && b.task_force.is_none())
+        .map(|(a, _)| a.id)
+        .collect()
 }
 
 /// The fleets once `me`'s orders so far this turn (`earlier`) have formed
