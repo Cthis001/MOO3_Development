@@ -900,8 +900,9 @@ pub struct SmallSections {
     pub antarans: Antarans,
     pub events: Events,
     pub no_sync: NoSync,
-    /// The host's own data (`MASTERSV`, `0x4ed810`): each player's number
-    /// and a flag.
+    /// The Master's notes (`MASTERSV`, `0x4ed810`): each note's number
+    /// (its row in `MastersNotes.txt`, from 1) and whether the player has
+    /// seen it.
     pub master: Vec<(u32, bool)>,
     pub sit_rep: SitRep,
 }

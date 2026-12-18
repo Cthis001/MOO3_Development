@@ -122,8 +122,8 @@ biggest are `0x58fbd0` (ground combat and its bonus tables, 47 names),
 "Never named in code" does not mean unused. `SpaceCombat`, though, is never
 read: see "Ganging up and suppression". (`tGameStateSpaceCombat` loads the
 `SpaceCombat.dat` screen layout through `0x743940`, not the sheet.)
-Sheets such as the `Diplo*` text lists, `SciRep*` and `Effects` are text or
-presentation data. `CheatCodes`, `MoleNames`, `PlanetLabels` and `StmtInput`
+Sheets such as the `Diplo*` text lists and `Effects` are text or
+presentation data. `SciRep*` and `Roadblocks` are never read at all (`masters-notes.md`). `CheatCodes`, `MoleNames`, `PlanetLabels` and `StmtInput`
 have no loader we can see.
 
 The `Modifiers/Modifier Scale` rows are the most widely used names (132 of

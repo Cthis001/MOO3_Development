@@ -10540,3 +10540,69 @@ fn planets_get_classes_and_plans_follow_orders() {
     let e = s.empires.iter().find(|e| e.id == human).unwrap();
     assert_eq!(e.plans.0, vec![(classes::CORE, [None, plan, None])]);
 }
+
+/// The Master's notes from the install's `MastersNotes.txt`, and the seen
+/// flags the original's saves keep for them (`MASTERSV`).
+#[test]
+fn masters_notes_from_the_install() {
+    use moo3_data::rules::masters_notes::{self, SCREENS};
+    use moo3_sim::masters_notes::{Button, MastersNotes};
+    let Some(install) = moo3_data::Install::from_env() else {
+        eprintln!("skipped: set MOO3_INSTALL_DIR to a Master of Orion 3 install to run");
+        return;
+    };
+    let install = install.unwrap();
+    let notes = masters_notes::load(&install.rules().unwrap());
+    assert_eq!(notes.len(), 50);
+    let by = |key: &str| notes.iter().find(|n| n.key == key).unwrap().clone();
+    let planet = SCREENS
+        .iter()
+        .position(|s| *s == "kMNPlanetScreen")
+        .unwrap() as u8;
+    assert_eq!(by("Plan1").screen, planet);
+    assert_eq!((by("Plan1").next, by("Plan2").next), (4, 5));
+    assert_eq!(by("Plan4").min_turn, 5);
+    // `ShpF1` names a next note `ShpDF` that no row has.
+    assert_eq!(by("ShpF1").next, 0);
+    assert_eq!(
+        (by("GMap1").size, by("GMap1").across, by("GMap1").down),
+        (1, 0, 2)
+    );
+
+    let mut m = MastersNotes::new(notes);
+    assert_eq!(m.open(planet, 1).map(|n| n.key.as_str()), Some("Plan1"));
+    assert_eq!(m.button(), Some(Button::Next));
+    assert_eq!(m.press_next().map(|n| n.key.as_str()), Some("Plan2"));
+    assert_eq!(m.press_next().map(|n| n.key.as_str()), Some("Plan3"));
+    assert_eq!(m.button(), Some(Button::Close));
+    assert_eq!(m.close(1), None);
+    assert_eq!(m.open(planet, 5).map(|n| n.key.as_str()), Some("Plan4"));
+
+    // Saves list every note by number, 1 to 50, with its flag.
+    let dir = std::env::var("MOO3_COMPARE_DIR")
+        .map(std::path::PathBuf::from)
+        .unwrap_or_else(|_| install.root().join("SaveGameFiles"));
+    let Ok(entries) = std::fs::read_dir(&dir) else {
+        return;
+    };
+    for path in entries.flatten().map(|e| e.path()) {
+        if path.extension().and_then(|e| e.to_str()) != Some("gam") {
+            continue;
+        }
+        let data = std::fs::read(&path).unwrap();
+        let file = path.to_string_lossy();
+        let save = moo3_data::gam::Save::parse(&file, &data).unwrap();
+        let saved = save.small_sections(&file).unwrap().master;
+        let numbers: Vec<u32> = saved.iter().map(|&(n, _)| n).collect();
+        assert_eq!(numbers, (1..=50).collect::<Vec<_>>(), "{file}");
+        let mut again = MastersNotes::new(m.notes().to_vec());
+        again.load_saved(&saved);
+        assert_eq!(again.saved(), saved, "{file}");
+        let seen: Vec<&str> = saved
+            .iter()
+            .filter(|s| s.1)
+            .map(|s| m.notes()[s.0 as usize - 1].key.as_str())
+            .collect();
+        eprintln!("{file}: seen {seen:?}");
+    }
+}

@@ -31,7 +31,7 @@ In file order:
 | `ANTARXSV` | `0x5cf960`, `0x5cfad0` | the Antarans |
 | `EVENTSSV` | `0x6bb1b0`, `0x6bb230` | events |
 | `NOSYNCSV` | `0x4ac9a0`, `0x4aca00` | data kept outside the turn hash |
-| `MASTERSV` | `0x4ed720`, `0x4ed750` | the host's own data |
+| `MASTERSV` | `0x4ed720`, `0x4ed750` | the Master's notes the player has seen |
 | `SITREPSV` | `0x588270`, `0x588430` | the situation report |
 
 A Human game with eight computer players on a 150-star map is about
@@ -331,9 +331,11 @@ original keeps them; the offsets match what the port already knew:
 
 The player record before it (`0x60c970`) holds the colour (`+0x1a`) and
 flag (`+0x1c`). The header's race tag `RACE7002` is species 7, race 2.
-The host's data (`MASTERSV`) lists slots 1 to 50 with a flag set for
-each slot a person plays. In the samples the person is slot 1 and the
-computer players are slots 24 to 31.
+`MASTERSV` lists the 50 Master's notes by number (their rows in
+`MastersNotes.txt`, from 1), each with a flag for a note the player has
+seen (`masters-notes.md`). An earlier reading took the numbers for
+player slots; in the samples the flags are notes 1 (`GMap1`) and 24 to 31
+(the finance and empire screens' notes).
 
 ## Where the ships are (pass 119)
 

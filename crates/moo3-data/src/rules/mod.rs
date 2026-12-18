@@ -26,6 +26,7 @@ pub mod homeworld;
 pub mod interest;
 pub mod labour;
 pub mod leader;
+pub mod masters_notes;
 pub mod migration;
 pub mod modifier_scale;
 pub mod plans;
