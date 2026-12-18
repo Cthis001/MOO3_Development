@@ -188,7 +188,7 @@ count) as its start, a bug; the port records the right star.
 ## Nebulae (`0x40eec0`)
 
 `k = stars / 20`; the count is `rng[max(k/2, 1), k + 1)`. Each nebula
-rolls a 16-bit number (`rng[0, 65536)`, probably its picture), then picks
+rolls a 16-bit number (`rng[0, 65536)`, the seed of its map picture), then picks
 a star: random stars until `rng[0, 500 - round(distance from centre)) <
 30`, so stars near the rim are likelier. The star records the nebula
 (a later nebula on the same star replaces the earlier in the original).
@@ -198,19 +198,84 @@ records at `0x9572b8`, `0x14` bytes each, found by `0x403920`). The star
 keeps the nebula's number at `+0x20` (-1 for none). That is all it does
 (5.10): see "What a nebula does" below.
 
-### What a nebula does (5.10)
+### What a nebula does (5.10, rechecked 2026-12-18)
 
-Nothing, in the original. Each turn the star's slot 67 (`0x6d7b20`)
-builds a list on the stack. It holds the nebula's modifiers, each a
+On the galaxy map it is drawn as a cloud; in the game's rules it does
+nothing. The 2026-12-18 recheck read every reader of the nebula records
+(`0x9572b0` list, count `0x9572b4`, records `0x9572b8`, finder
+`0x403920`, count `0x403980`) and scanned every instruction that reads a
+byte at `+0x20` (the star's nebula number) with a signed test. The only
+readers are the generator (`0x40eec0`), the save and load of the galaxy
+section (`0x403b10` writes each record with `0x6077d0`, `0x403be0` reads
+it with `0x6078b0`), the map (below) and star slot 67.
+
+**The rules: nothing.** Each turn the star's slot 67 (`0x6d7b20`) builds
+a list on the stack. It holds the nebula's modifiers, each a
 `tModifierTag` under the source key `  Nebula`, and then each empire's
-system at the star copies its own list into it (`tSystemImp` slot 109,
-`0x6da430`, from system `+0x50`). The star then runs its planets' slot
-`0x5cc`, which takes no list, and destroys the list (`0x41ad10`). Nothing
-reads it. The only other reader of the nebula records is the galaxy
-map's drawing (`0x566fd0`). So the shipped `mPopGrow*=0.9` never slows
-growth ([`original-bugs.md`](../original-bugs.md), 85). The port keeps
-this: a nebula is drawn and changes nothing
-(`nebulae_change_nothing`, `tests/systems.rs`).
+system at the star appends its own list to it (`tSystemImp` slot 109,
+`0x6da430` -> `0x4184e0`, from system `+0x50`). The star then runs its
+planets' slot `0x5cc` (`0x699f10`, the planets' specials, which takes
+no list) and destroys the list (`0x41ad10`); the disassembly confirms
+that the list's address goes nowhere else. The key `  Nebula`
+(`0x654e2020`, `0x616c7562`) appears in no other code. So the shipped
+`mPopGrow*=0.9` never slows growth
+([`original-bugs.md`](../original-bugs.md), 85). Space combat never
+reads a nebula: the battle setup (`0x46b480`, `0x46bf70`, `0x46b050`),
+the combat ship builder (`0x520260`, `0x520e80`) and the shield
+(`0x53f3c3`) take shields only from the ship's design, and no combat
+picture or text names a nebula. Movement, supply, scanning and the AI
+do not read one either. The manual's only claim is the map's `N` key;
+"no shields in a nebula" is a rule of the first two games, not of this
+one (cthis checked in play too). The port keeps this: a nebula changes
+nothing (`nebulae_change_nothing`, `tests/systems.rs`).
+
+**Where a star's nebula lives.** The record keeps its number at `+0`,
+its star at `+1`, its effects at `+4` and its roll at `+0x10`; the star
+keeps the number at `+0x20` (-1 for none). The home system swap moves
+the star object, and with it that byte, but not the record, so a swapped
+home star can name a nebula that is drawn at the star it came from (one
+in `AutoSave_00001`). Only the record's star counts for the drawing, so
+the port keeps nebulae with the place. `moo3_sim::original::galaxy`
+imports the records (`the_map_comes_from_the_save`).
+
+**The map** (`0x566fd0`, the map's setup, and `tUIMapDisplay_v13`,
+`0x5688c0`, its drawing; `moo3_client::nebula`):
+
+* `0x565150` loads `Graphics/Junk/TestNebula1.png` to `TestNebula12.png`
+  (256 by 256, purple on black) into the map's `+0x6c`.
+* For each nebula, `0x565b20` makes 4 puffs (`0x905250`) of size 8
+  (`0x905254`) at its star. Its random numbers are the original's
+  generator (`0x6f67b0`) seeded with the roll's bytes: `roll >> 8`,
+  `(roll & 0xff0) >> 4`, `(roll & 0xff) >> 4`, each 0 taken as 1 (the
+  roll's lowest four bits are never used). Each puff draws, in order: an
+  offset `rng[0, 28) - 14` across, `rng[0, 28) - 14` along and
+  `rng[0, 8) - 4` up (28 is `round(8 x 3.5)`, `0x90f200`); three turns
+  `rng[0, 8192)`; three spin rates `rng[0, 125)`; and six pictures
+  `rng[1, 13)`, one per face.
+* `0x566900` seeds the galaxy's background dust with nebula 0's roll the
+  same way. The port has no background dust yet.
+* Drawing (when the map's `+0xd8` is set: on at first, the `N` key turns
+  it off and on): each puff is a cube whose faces are 0.75 of the size
+  (`0x90f2d8`) from its centre, turned by its three angles (`0x6eb780`,
+  one pair of columns per angle, through the tables at `0x9d95c4` and
+  `0x9db5c4`). Each face is two triangles with its picture, corners
+  `(1,1) (0,1) (1,0)` and `(0,1) (1,0) (0,0)`, drawn with mode `0x84`
+  (`0x778d10`). A face's light is the area of its first triangle on
+  screen, divided by the view's scale squared (the projection's `+0x14`)
+  and by the size squared times 6, capped at 0.95 (`0x90f350`), times a
+  near-camera fade between 0.7 and 1 (`0x568840`). When the graphic
+  detail (`0x97a048`, from `GraphicLevelDetail`) is above 1, each angle
+  grows by its rate times the frame's time.
+
+The port draws the puffs projected straight down onto its flat map. It
+adds each face's picture times its light, in the pictures' own colour
+values. It takes the light as the share of the face's own area that
+shows, so a face seen square on is at the cap; this matches the
+original's screenshots, where the projection's scale was not traced to a
+number. The angles turn at the rate in 8192ths of a turn a second. Not
+traced: which axis each of the six face cases uses (the decompiler loses
+the vectors), which table is the sine, and how mode `0x84` blends; the
+cubes are symmetric, so none of these changes the look much.
 
 ## Star systems
 
@@ -320,8 +385,9 @@ order, the New Orions first:
 `score_system`, `site_worth`, `swap_systems`): as above. A system scores 0
 when any planet in it has an owner, which at generation is the same test.
 The star's kind moves with the system too (the original's black holes are
-their own class). Nebulae stay with the place: where the original keeps a
-star's nebula is not traced. When no system scores above 0, the port
+their own class). Nebulae stay with the place, as the original draws them (the star's
+`+0x20` moves with the star object but is never read for anything that
+matters; see "What a nebula does"). When no system scores above 0, the port
 builds the homeworld in the starting star's own system as before (the
 largest population limit among planets of homeworld size); what the
 original does then is not traced. The fixtures' games and the golden

@@ -1,3 +1,12 @@
+# Handoff: nebula effects, plan row 5.12 (2026-12-18)
+
+Plan followed: the coordinator's nebula plan (project file `handoffs/nebula-effects/plan.md`): trace wide, write up, port, one PR. cthis then said to drop the live battle test (he checked in play that nebulae have no effects) and to port only the map drawing. Decompiles are in `~/MOO3_RE/out/nb_*.c`; pictures and screenshots are in `~/MOO3_RE/nebula`.
+
+* **Traced (no gameplay effect):** the only readers of the nebula records (`0x9572b8`, finder `0x403920`, count `0x403980`) are the generator `0x40eec0`, galaxy save/load (`0x6077d0`/`0x6078b0`), the map and star slot 67 (`0x6d7b20`). A scan of every signed byte test at `+0x20` found no other reader of a star's nebula number. Slot 67's list of `mPopGrow*=0.9` is thrown away (bug 85, text updated). Combat (`0x46b480`, `0x46bf70`, `0x520260`, shield `0x53f3c3`) never reads a nebula: there is no shield rule. That is a rule of the first two games, not of this one.
+* **Traced (map):** `0x566fd0` makes 4 puffs per nebula (`0x565b20`, size 8, seeded from the roll with the original generator `0x6f64b0`/`0x6f67b0`). A puff is a cube with 6 faces showing `TestNebula1`-`12` (loaded at `0x565150`), lit by its projected area, capped at 0.95, and turned by spin rates when `GraphicLevelDetail` > 1. It is drawn in `tUIMapDisplay_v13` `0x5688c0` behind map flag `+0xd8` (the `N` key, on at first). `0x566900` also seeds the background dust with nebula 0's roll.
+* **Ported, this PR:** `moo3_client::nebula` (`OriginalRng`, `puffs`, `triangles`), an additive pass in `render.rs` (`nebula.wgsl`, a 4x3 atlas), the `N` toggle and turning in `main.rs`, and `Scene::nebulae`. `original::galaxy` imports the save's nebulae. A swapped home star can name a nebula drawn elsewhere (`the_map_comes_from_the_save`). Golden hashes unchanged.
+* **Left:** the light's scale (projection `+0x14`) was not traced to a number. The port takes "face seen square on = cap", which matches the original's screenshot brightness roughly; the port's clouds are still a little dimmer. Not traced either: which face case is which axis, which table is the sine, and blend mode `0x84`. The galaxy background dust is not drawn by the port at all.
+
 # Handoff: plan row 5.11, battles and landings against the autosaves (2026-12-18)
 
 Plan followed: the coordinator's plan for 5.11 (battle probe, trace, fix; landing check; finish). One PR per piece from fresh `origin/main` (`claude/plan-5-11-<piece>`), each merged on green CI. Decompiles are in `~/MOO3_RE/battle/b511_*.c`.
