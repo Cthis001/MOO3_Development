@@ -1,3 +1,13 @@
+# Handoff: plan row 7.4 checked on main (2026-12-18)
+
+Plan followed: `handoffs/validate-7-4/plan.md` in the project folder. Nothing in the sim changed; this PR brings the plan row and the parity notes up to date.
+
+* **The row stopped at pass 221.** PRs 357 to 371 (all 7.4) were only in this file. The row now sums them up and says what is left.
+* **Checked here:** every claimed piece is in the code (`piracy.rs`, `ai::send_spies`, `original::spies`, `original::ground_forces`, `TaskForce::fresh`, `smackdown_arrivals`). `cargo test --workspace` passes, 1017 tests, without the install. Clippy with Rust 1.97 flags `crates/moo3-data/tests/rules.rs:507` (needless range loop); CI's newer Rust does not, as before.
+* **Checked on cthis's PC** (main `4ed2f9d`, install set): the install tests pass except `moo3-data`'s `every_section_reads_exactly` (the new turn-1 autosave has fewer relations than players, `gam.rs:78`). The compare's counts are in `docs/parity/observed-original.md`, "Measured again on main". The long game came out a little better than PR 371 (gross 90 -> 97, taxes in 110 -> 116, treasury 41 -> 43, region unrest 164).
+* **Gone:** autosaves 6 to 10 (overwritten by a new game), so the old 36-turn table cannot be re-measured. The LAN game (`SaveGameFiles/LanGame`) and the long game (`MOO3_RE/longrun`) remain.
+* **Next for 7.4:** make the parity checks assert (counts as floors, so a drop fails), fix or relax `every_section_reads_exactly` for new turn-1 saves, then the opponents' wars and spies against the long game.
+
 # Handoff: plan row 5.11, battles and landings against the autosaves (2026-12-18)
 
 Plan followed: the coordinator's plan for 5.11 (battle probe, trace, fix; landing check; finish). One PR per piece from fresh `origin/main` (`claude/plan-5-11-<piece>`), each merged on green CI. Decompiles are in `~/MOO3_RE/battle/b511_*.c`.

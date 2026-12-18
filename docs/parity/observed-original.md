@@ -184,3 +184,26 @@ of that kind:
   priority. A different pick changes the next turn's queues and split.
 
 The treasury misses that remain follow at least partly from these.
+
+## Measured again on main (2026-12-18)
+
+Autosaves 6 to 10 are gone: a new game overwrote `AutoSaveHistory`, so
+the table above cannot be measured again. The compare was run on main
+(`4ed2f9d`, after plan rows 5.10 and 5.11) on the two games that are
+kept. Exact matches of computer empires against the next save, with the
+count without empire turns a random event struck in brackets:
+
+| Figure | LAN game, turns 1 to 5 | Long game, turns 30 to 100 |
+|---|---|---|
+| Taxes: empire, planet, system rates | 36 of 36 (30 of 30) | 654 of 654 (530 of 530) |
+| Maintenance (item 9) | 36 (30) | 652 (528) |
+| Unrest (item 3) | 31 (25) | 360 (294) |
+| Region unrest | 31 (27) | 164 (136) |
+| Gross product | 29 (24) | 97 (77) |
+| Taxes in | 29 (24) | 116 (93) |
+| Research (item 2) | 15 (14) | 344 (276) |
+| Grants (item 0) | 16 (15) | 307 (249) |
+| Military grants (item 1) | 12 (11) | 297 (241) |
+| Treasury | 10 (9) | 43 (34) |
+
+The probe asserts none of these counts; it only prints them.
