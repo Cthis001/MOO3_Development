@@ -65,6 +65,45 @@ pub fn set_palette(rows: &[[u8; 3]]) {
     let _ = PALETTE.set(v);
 }
 
+/// Whether the window draws the stars as the original's pictures
+/// ([`star_picture`]) and their names over the map: the scene then leaves
+/// out its own discs and owner rings for them.
+static STAR_PICTURES: std::sync::OnceLock<()> = std::sync::OnceLock::new();
+
+/// The stars are drawn as pictures from now on.
+pub fn use_star_pictures() {
+    let _ = STAR_PICTURES.set(());
+}
+
+/// The picture a star is drawn with on the galaxy map. The original's
+/// map sprites are `Graphics/Junk/StarTest1` to `9`: a red glow, orange,
+/// yellow and pale yellow four-pointed flares, a white and a blue-white
+/// star with a halo, a small violet one, a swirl and a cyan burst. The
+/// test map (`0x4db3b0`) gives 1 to 7 the weights 36, 23, 16, 11, 7, 4
+/// and 3 in 100, the spectral classes' M, K, G, F, A, B, O shares, so they
+/// are taken as M to O; 8 (the swirl) is a black hole and 9 a neutron
+/// star. Which code picks them for the real map is not traced.
+pub fn star_picture(kind: StarKind, spectral: &str) -> &'static str {
+    match kind {
+        StarKind::BlackHole => "StarTest8",
+        StarKind::NeutronStar => "StarTest9",
+        StarKind::Normal => match spectral
+            .trim()
+            .chars()
+            .next()
+            .map(|c| c.to_ascii_uppercase())
+        {
+            Some('M') => "StarTest1",
+            Some('K') => "StarTest2",
+            Some('F') => "StarTest4",
+            Some('A') => "StarTest5",
+            Some('B') => "StarTest6",
+            Some('O') => "StarTest7",
+            _ => "StarTest3",
+        },
+    }
+}
+
 /// Player colour `i` from the install's palette, if it is loaded.
 pub fn player_colour(i: u8) -> Option<[f32; 4]> {
     PALETTE.get()?.get(usize::from(i)).copied()
@@ -151,6 +190,9 @@ impl Scene {
                 StarKind::BlackHole => BLACK_HOLE,
                 StarKind::NeutronStar => NEUTRON_STAR,
             };
+            if STAR_PICTURES.get().is_some() {
+                continue;
+            }
             shapes.push(Shape::Disc {
                 at,
                 radius: 4.0,

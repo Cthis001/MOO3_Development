@@ -18,6 +18,25 @@ impl Image {
         }
     }
 
+    /// A soft-edged picture whose faint edges should stay faint: the
+    /// window blends in linear light, where a 3% white edge over black
+    /// shows as 17% grey, while the original (Direct3D 7) blended the
+    /// stored values. Each alpha is turned from the stored value to the
+    /// linear one that shows as it (the sRGB curve), so the original's
+    /// star sprites keep their tight glow instead of a grey square.
+    pub fn glow(mut self) -> Image {
+        for p in self.rgba.chunks_exact_mut(4) {
+            let a = f32::from(p[3]) / 255.0;
+            let linear = if a <= 0.04045 {
+                a / 12.92
+            } else {
+                ((a + 0.055) / 1.055).powf(2.4)
+            };
+            p[3] = (linear * 255.0).round() as u8;
+        }
+        self
+    }
+
     /// Decodes a PNG file of any colour type into RGBA.
     pub fn from_png(bytes: &[u8]) -> Result<Image, String> {
         let mut decoder = png::Decoder::new(std::io::Cursor::new(bytes));
@@ -253,6 +272,16 @@ mod tests {
             rgba: vec![1, 1, 1, 1, 2, 2, 2, 2],
         };
         assert_eq!(i.flipped().rgba, vec![2, 2, 2, 2, 1, 1, 1, 1]);
+    }
+
+    #[test]
+    fn a_glow_is_as_opaque_as_its_light() {
+        let mut img = Image::new(3, 1);
+        img.rgba = vec![255, 255, 255, 7, 9, 9, 9, 128, 1, 2, 3, 255];
+        let g = img.glow();
+        assert_eq!(g.rgba[3], 1);
+        assert_eq!(g.rgba[7], 55);
+        assert_eq!(&g.rgba[8..], &[1, 2, 3, 255]);
     }
 
     #[test]

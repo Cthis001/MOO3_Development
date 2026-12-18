@@ -495,6 +495,41 @@ The port keeps both in the client (`personnel::Picks::first`,
 `fo_diplomacy`), so they last while the client runs, as the original's do
 for a game.
 
+## Galaxy map stars and the top bar (QA v4)
+
+The original draws each star as a small glow picture on black, with a
+faint dust of points. Its pictures are `Graphics/Junk/StarTest1` to `9`
+(and `8b`): a red glow, orange, yellow and pale yellow four-pointed
+flares, a white and a blue-white star with a halo, a small violet one, a
+blue swirl and a cyan burst. `StarTest` is named in the code only by the
+star map test states (`tGameStateStarMapTest_v2`/`_v3`, loader
+`0x4db3b0`). That loader gives pictures 1 to 7 to random stars with
+weights 36, 23, 16, 11, 7, 4 and 3 in 100, the M to O spectral shares, so
+the port draws M to O with 1 to 7, black holes with 8 and neutron stars
+with 9 (`moo3_client::scene::star_picture`). The real map's drawing code
+(`tStarFieldAndLanes`, `StarMapD`) is not traced; the mapping comes from
+the pictures and the captures. The window blends in linear light, so the
+pictures' soft edges are given linear alpha (`Image::glow`); otherwise
+each star shows a grey square. A star an empire holds has its name under
+it in that empire's colour (the `GalaxyLevel_SystemInfo` name style).
+The dust (`FlotsamTest1` to `3`) is not drawn yet.
+
+The top bar (`0x450220`, refreshed by `0x4516b0`): `EmpBudgT` shows the
+treasury (empire slot `0x44c`; green above 0, red below), and `EmpCEstT`
+next to it shows `(+%balanceEst%)`, or `(%balanceEst%)` below 0, with
+empire slot `0x468`, the cycle's net. The port shows the finance
+ledger's net there. Not ported yet:
+
+* `FoodPrdT` and `MinrPrdT` are `%s / %s`: summed over the empire's
+  planets, the rounded fields `+0x20` and `+0x00` + `+0x10` of the record
+  from planet slot `0x2d0` for food, and `+0x28` and `+0x08` + `+0x18` for
+  minerals. The text is red when the first is below the second.
+* `IndProdT` sums planet slot `0x2d4`; `PPntPrdT` sums slot `0x30c`.
+* `RschPrdT` is `RPCOUNTF` with `%rpCount%` (empire slot `0x33c(1)`) and
+  `%estRPCount%` (slot `0x340`): the original's `12 (51)`.
+* `UnrstLvT` is the average of planet slot `0x2c4` as a `UNRST` word
+  ("Content"), with icon `ico_plnts_stable2` and on by level.
+
 ## Foreign office: diplomacy
 
 The foreign office's tabs are `SMRTAPTR` buttons: DIPLOMACY
