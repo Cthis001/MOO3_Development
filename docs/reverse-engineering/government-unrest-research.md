@@ -610,9 +610,15 @@ A step can be smaller when an order 4 for the planet is already queued
 stored as `n / 1000` truncated to 1/65536, it reads back one lower the
 next turn, so the rate climbs by 9 thousandths a turn after the first.
 
+Planet slot 241 is the viceroy switch (planet `+0x178`, order 72; see
+[`planet-governor.md`](planet-governor.md), "The viceroy switch"). Every
+planet starts with it on. A person who switches it off sets the planet's
+rate with order 4.
+
 Ported in `crates/moo3-sim/src/government.rs`: the starting government,
-the tax split, the viceroy (for every planet, with unrest 0) and planet
-taxes into the empire's treasury.
+the tax split, the viceroy (for every planet with the switch on, with
+unrest 0) and planet taxes into the empire's treasury. Orders 72 and 4 are
+`SetViceroy` and `SetPlanetTax`.
 
 `InterestRateAdjust` is loaded by `0x6b3c80` into two vectors read only by
 `0x6b4260` (which issues order 94, the timed-game adjustments to the

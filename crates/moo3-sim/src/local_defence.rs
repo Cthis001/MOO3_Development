@@ -594,6 +594,7 @@ pub fn local_defence(
         return out;
     };
     let b = &rules.military_build;
+    let person = e.controller == crate::empire::Controller::Human;
     let n = state.galaxy.stars.len();
     let mut colonies: Vec<(usize, &Planet)> = Vec::new();
     let mut systems = 0;
@@ -674,7 +675,9 @@ pub fn local_defence(
     let ld = b.local_defense;
     for (rank, &i) in order.iter().enumerate() {
         let (star, p) = colonies[i];
-        if p.ship_queue.len() >= 3 {
+        // A person's colony with the viceroy off is passed over, keeping
+        // its place in the order (`0x6297a0`).
+        if p.ship_queue.len() >= 3 || (person && p.viceroy_off) {
             continue;
         }
         let r = Fixed::from_int(rank as i64).div_int(total);

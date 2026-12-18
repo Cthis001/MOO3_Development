@@ -194,6 +194,11 @@ pub struct Planet {
     /// The colony's area places (colony `+0x70`), two per region; empty
     /// until one is used. See [`crate::zoning`].
     pub zones: Vec<crate::zoning::Zone>,
+    /// The viceroy switched off (planet `+0x178` clear, order 72): the
+    /// viceroy leaves its tax rate alone, its governor fills only the
+    /// improvement queue and does not split its budget, and a person's
+    /// military orders nothing for it. Every planet starts with it on.
+    pub viceroy_off: bool,
 }
 
 impl Planet {
@@ -555,6 +560,7 @@ impl StarSystem {
                 labourers: Vec::new(),
                 buildings: Vec::new(),
                 specials: Vec::new(),
+                viceroy_off: false,
             });
         }
         Some(system)
@@ -696,6 +702,9 @@ impl StableHash for Planet {
             h.value(&self.standing);
         }
         crate::zoning::hash(h, &self.zones);
+        if self.viceroy_off {
+            h.u8(0x73);
+        }
     }
 }
 
@@ -878,6 +887,7 @@ impl Planet {
             labourers: Vec::new(),
             buildings: Vec::new(),
             specials: Vec::new(),
+            viceroy_off: false,
         };
         // The starting areas are its first places (planet slot 210).
         crate::zoning::rebuild(&mut planet);

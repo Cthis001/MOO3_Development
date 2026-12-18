@@ -491,6 +491,13 @@ pub enum Command {
     /// `star` sending its gift to the treasury (order 101, `tPlanet` slot 1
     /// case `0x65`, colony `+0xac`; see [`crate::gifts`]).
     SetGift { star: StarId, orbit: u8, on: bool },
+    /// Switch the viceroy of the issuer's planet on or off (order 72,
+    /// case `0x48`, planet `+0x178`; the planet screen's button, planet
+    /// slot 243).
+    SetViceroy { star: StarId, orbit: u8, on: bool },
+    /// Set the tax rate of the issuer's planet, in thousandths (order 4,
+    /// colony `+0x80`). The viceroy, while on, moves it again.
+    SetPlanetTax { star: StarId, orbit: u8, rate: u16 },
     /// Mark the area in `slot` (0 and 1 general, 2 the spaceport) of
     /// region `region` of the issuer's planet to be pulled down, or take
     /// the mark off (order 2, case 2; see [`crate::demolition`]).
@@ -660,6 +667,8 @@ impl Command {
             Self::SetGift { .. } => 86,
             Self::MarkArea { .. } => 87,
             Self::ReplaceArea { .. } => 88,
+            Self::SetViceroy { .. } => 89,
+            Self::SetPlanetTax { .. } => 90,
         }
     }
 }
@@ -881,9 +890,14 @@ impl CommandBuffer {
                     w.extend(star.0.to_le_bytes());
                     w.extend([*orbit, *place, *action, *value, *region]);
                 }
-                Command::SetGift { star, orbit, on } => {
+                Command::SetGift { star, orbit, on } | Command::SetViceroy { star, orbit, on } => {
                     w.extend(star.0.to_le_bytes());
                     w.extend([*orbit, u8::from(*on)]);
+                }
+                Command::SetPlanetTax { star, orbit, rate } => {
+                    w.extend(star.0.to_le_bytes());
+                    w.push(*orbit);
+                    w.extend(rate.to_le_bytes());
                 }
                 Command::MarkArea {
                     star,
@@ -1431,6 +1445,16 @@ impl CommandBuffer {
                     star: StarId(r.u32()?),
                     orbit: r.u8()?,
                     on: r.u8()? != 0,
+                },
+                89 => Command::SetViceroy {
+                    star: StarId(r.u32()?),
+                    orbit: r.u8()?,
+                    on: r.u8()? != 0,
+                },
+                90 => Command::SetPlanetTax {
+                    star: StarId(r.u32()?),
+                    orbit: r.u8()?,
+                    rate: r.u16()?,
                 },
                 87 => Command::MarkArea {
                     star: StarId(r.u32()?),
@@ -2280,6 +2304,16 @@ mod tests {
             region: 0,
             slot: 0,
             kind: 4,
+        })
+        .push(Command::SetViceroy {
+            star: StarId(84),
+            orbit: 2,
+            on: false,
+        })
+        .push(Command::SetPlanetTax {
+            star: StarId(85),
+            orbit: 4,
+            rate: 615,
         })
         .push(Command::AskMoney {
             star: StarId(79),

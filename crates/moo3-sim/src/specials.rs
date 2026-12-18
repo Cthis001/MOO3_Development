@@ -1384,6 +1384,7 @@ pub(crate) mod tests {
             labourers: Vec::new(),
             buildings: Vec::new(),
             specials: Vec::new(),
+            viceroy_off: false,
         }
     }
 

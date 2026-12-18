@@ -2843,6 +2843,7 @@ mod tests {
             labourers: Vec::new(),
             buildings: Vec::new(),
             specials: Vec::new(),
+            viceroy_off: false,
         };
         assert!(militia(&p).is_empty());
         p.owner = Some(moo3_core::EmpireId(1));
