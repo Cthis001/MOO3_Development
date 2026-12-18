@@ -582,10 +582,9 @@ pub fn collateral(
             }
         }
     }
-    let r = &mut planet.body.regions[region];
     for slot in (0..2).rev() {
         if areas_gone[slot] {
-            drop_area(r, slot);
+            remove_area(planet, region, slot);
         }
     }
     destroyed
@@ -597,11 +596,30 @@ pub(crate) fn drop_area(r: &mut Region, slot: usize) {
     r.areas.0[slot] = None;
     r.area_buildings[slot].clear();
     r.labourers[slot].clear();
+    r.marked[slot] = None;
     if slot == 0 {
         r.areas.0[0] = r.areas.0[1].take();
         r.area_buildings[0] = std::mem::take(&mut r.area_buildings[1]);
         r.labourers[0] = std::mem::take(&mut r.labourers[1]);
+        r.marked[0] = r.marked[1].take();
     }
+}
+
+/// Region slot 29 (`0x6bc8e0`): remove the area in `slot` of `region`
+/// ([`drop_area`]); an area other than a spaceport first frees the built
+/// place zoned for it (planet slot 213, `0x6adde0`,
+/// [`crate::zoning::release`]).
+pub(crate) fn remove_area(planet: &mut Planet, region: usize, slot: usize) {
+    let Some(r) = planet.body.regions.get(region) else {
+        return;
+    };
+    let Some(kind) = r.areas.0.get(slot).copied().flatten() else {
+        return;
+    };
+    if kind != AreaKind::Spaceport {
+        crate::zoning::release(planet, kind.code(), region);
+    }
+    drop_area(&mut planet.body.regions[region], slot);
 }
 
 #[cfg(test)]
@@ -770,6 +788,7 @@ pub(crate) mod tests {
             labourers: Default::default(),
             infrastructure: Fixed::ONE,
             specials: Vec::new(),
+            marked: Default::default(),
         }
     }
 

@@ -4006,7 +4006,7 @@ pub fn ledger(state: &GameState, empire: EmpireId) -> ([i64; 7], [i64; 9]) {
         0,
         e.labour_income,
         0,
-        0,
+        l.planet_gifts,
     ];
     // Spy maintenance is the office's upkeep as it stands (office slot
     // 30, `0x689bf0`).
@@ -4547,6 +4547,7 @@ mod tests {
             labourers: Default::default(),
             infrastructure: moo3_core::Fixed::ONE,
             specials: Vec::new(),
+            marked: Default::default(),
         }
     }
 

@@ -2792,6 +2792,116 @@ fn real_areas_are_built_into_regions() {
             && z.state == moo3_sim::zoning::BUILT));
 }
 
+/// A rich planet works out a gift for its empire at the end of the turn
+/// and the ledger shows it; order 101 stops it. Order 103 marks an area:
+/// the next turn pulls it down, pays some of its price back and zones the
+/// kind asked for in its region (5.10).
+#[test]
+fn real_planets_send_gifts_and_pull_areas_down() {
+    use moo3_sim::{
+        Command, CommandBuffer, Controller, EmpireSetup, GalaxyConfig, GameState, Issuer, RaceRules,
+    };
+    let Some(install) = moo3_data::Install::from_env() else {
+        eprintln!("skipped: set MOO3_INSTALL_DIR to a Master of Orion 3 install to run");
+        return;
+    };
+    let g = install.unwrap().rules().unwrap().game_rules().unwrap();
+    let config = GalaxyConfig {
+        star_count: 40,
+        systems: Some(std::sync::Arc::new(g.stars.clone())),
+        races: Some(RaceRules::new(&g, 2)),
+        ..GalaxyConfig::default()
+    };
+    let setups = [EmpireSetup {
+        name: "E0".into(),
+        controller: Controller::Human,
+        start: Default::default(),
+        race: 0,
+        banner: Default::default(),
+        picks: None,
+    }];
+    let mut s = GameState::with_empires(7, &config, &setups);
+    let me = s.empires[1].id;
+    let home = s.empires[1].home.unwrap();
+    fn at(
+        s: &mut GameState,
+        home: moo3_core::StarId,
+        me: moo3_core::EmpireId,
+    ) -> &mut moo3_sim::system::Planet {
+        s.galaxy.systems[home.0 as usize]
+            .as_mut()
+            .unwrap()
+            .planets
+            .iter_mut()
+            .find(|p| p.owner == Some(me))
+            .unwrap()
+    }
+    let planet = |s: &mut GameState| at(s, home, me).clone();
+    let orbit = planet(&mut s).orbit;
+    at(&mut s, home, me).budget.balance = 60_000;
+    // No grants to planets: a planet given one keeps its money.
+    let mut b = CommandBuffer::new(Issuer::Empire(me), s.turn);
+    b.push(Command::SetBudgetShare { item: 0, share: 0 });
+    s.advance(&[b]);
+    let p = planet(&mut s);
+    assert!(p.budget.gift > 0, "no gift from {}", p.budget.balance);
+    assert!(p.budget.gift_on);
+    let ledger = s.empires[1].ledger.planet_gifts;
+    assert!(ledger > 0 && ledger <= p.budget.gift);
+    // The next turn sends it: off the balance and, less what is lost on
+    // the way, into the treasury.
+    let (balance, treasury) = (p.budget.balance, s.empires[1].treasury);
+    s.advance_turn();
+    let p = planet(&mut s);
+    assert!(p.budget.balance < balance - ledger);
+    assert!(s.empires[1].treasury > treasury + ledger / 2);
+    // The area to replace: the first one in a general slot.
+    let (region, slot) = p
+        .body
+        .regions
+        .iter()
+        .enumerate()
+        .find_map(|(r, reg)| reg.areas.0[0].map(|_| (r as u8, 0u8)))
+        .expect("the homeworld has an area");
+    let mut b = CommandBuffer::new(Issuer::Empire(me), s.turn);
+    b.push(Command::SetGift {
+        star: home,
+        orbit,
+        on: false,
+    })
+    .push(Command::ReplaceArea {
+        star: home,
+        orbit,
+        region,
+        slot,
+        kind: 7,
+    })
+    .push(Command::MarkArea {
+        star: home,
+        orbit,
+        region: 0,
+        slot: 2,
+        on: true,
+    });
+    let before = planet(&mut s).body.regions[usize::from(region)].areas;
+    let report = s.advance(&[b]);
+    let bad: Vec<_> = report.rejected.iter().map(|r| r.command).collect();
+    // Region 0 has no spaceport to mark.
+    assert_eq!(bad, [Some(2)], "{:?}", report.rejected);
+    let p = planet(&mut s);
+    assert!(!p.budget.gift_on);
+    assert_eq!(s.empires[1].ledger.planet_gifts, 0);
+    // The area went, the one beside it moved into its slot, and a
+    // recreation area is zoned for the region at the owner's asking.
+    let after = p.body.regions[usize::from(region)].areas;
+    assert_eq!(after.0[0], before.0[1]);
+    assert_eq!(p.body.regions[usize::from(region)].marked, [None; 3]);
+    assert!(p
+        .zones
+        .iter()
+        .any(|z| z.kind == 7 && usize::from(z.region) == usize::from(region) && z.asked));
+}
+
 /// A computer empire's planet governor orders economy areas on its own:
 /// the homeworld's queue fills (never past three items from one order a
 /// turn) and finished areas land in its regions.

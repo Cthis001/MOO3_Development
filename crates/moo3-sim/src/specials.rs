@@ -1348,6 +1348,7 @@ pub(crate) mod tests {
             labourers: Default::default(),
             infrastructure: Fixed::ONE,
             specials: Vec::new(),
+            marked: Default::default(),
         };
         Planet {
             migration_targets: 0,

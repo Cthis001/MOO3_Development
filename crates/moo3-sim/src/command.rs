@@ -487,6 +487,29 @@ pub enum Command {
         value: u8,
         region: u8,
     },
+    /// Stop (`on` false) or start the issuer's planet at `orbit` of
+    /// `star` sending its gift to the treasury (order 101, `tPlanet` slot 1
+    /// case `0x65`, colony `+0xac`; see [`crate::gifts`]).
+    SetGift { star: StarId, orbit: u8, on: bool },
+    /// Mark the area in `slot` (0 and 1 general, 2 the spaceport) of
+    /// region `region` of the issuer's planet to be pulled down, or take
+    /// the mark off (order 2, case 2; see [`crate::demolition`]).
+    MarkArea {
+        star: StarId,
+        orbit: u8,
+        region: u8,
+        slot: u8,
+        on: bool,
+    },
+    /// Mark the area in `slot` of `region` to be pulled down and an area
+    /// of `kind` zoned in its place (order 103, case `0x67`).
+    ReplaceArea {
+        star: StarId,
+        orbit: u8,
+        region: u8,
+        slot: u8,
+        kind: u8,
+    },
     /// A planet's governor asks its empire for `amount` AU (order 20,
     /// `0x64c780`). The grants to planets are shared out by what was asked
     /// ([`crate::budget::grants`]).
@@ -634,6 +657,9 @@ impl Command {
             Self::SetDevelopmentPlan { .. } => 83,
             Self::MoveBuild { .. } => 84,
             Self::SetZone { .. } => 85,
+            Self::SetGift { .. } => 86,
+            Self::MarkArea { .. } => 87,
+            Self::ReplaceArea { .. } => 88,
         }
     }
 }
@@ -854,6 +880,30 @@ impl CommandBuffer {
                 } => {
                     w.extend(star.0.to_le_bytes());
                     w.extend([*orbit, *place, *action, *value, *region]);
+                }
+                Command::SetGift { star, orbit, on } => {
+                    w.extend(star.0.to_le_bytes());
+                    w.extend([*orbit, u8::from(*on)]);
+                }
+                Command::MarkArea {
+                    star,
+                    orbit,
+                    region,
+                    slot,
+                    on,
+                } => {
+                    w.extend(star.0.to_le_bytes());
+                    w.extend([*orbit, *region, *slot, u8::from(*on)]);
+                }
+                Command::ReplaceArea {
+                    star,
+                    orbit,
+                    region,
+                    slot,
+                    kind,
+                } => {
+                    w.extend(star.0.to_le_bytes());
+                    w.extend([*orbit, *region, *slot, *kind]);
                 }
                 Command::AskMoney {
                     star,
@@ -1376,6 +1426,25 @@ impl CommandBuffer {
                     action: r.u8()?,
                     value: r.u8()?,
                     region: r.u8()?,
+                },
+                86 => Command::SetGift {
+                    star: StarId(r.u32()?),
+                    orbit: r.u8()?,
+                    on: r.u8()? != 0,
+                },
+                87 => Command::MarkArea {
+                    star: StarId(r.u32()?),
+                    orbit: r.u8()?,
+                    region: r.u8()?,
+                    slot: r.u8()?,
+                    on: r.u8()? != 0,
+                },
+                88 => Command::ReplaceArea {
+                    star: StarId(r.u32()?),
+                    orbit: r.u8()?,
+                    region: r.u8()?,
+                    slot: r.u8()?,
+                    kind: r.u8()?,
                 },
                 84 => Command::MoveBuild {
                     star: StarId(r.u32()?),
@@ -2192,6 +2261,25 @@ mod tests {
             action: 0,
             value: 3,
             region: 1,
+        })
+        .push(Command::SetGift {
+            star: StarId(81),
+            orbit: 3,
+            on: false,
+        })
+        .push(Command::MarkArea {
+            star: StarId(82),
+            orbit: 1,
+            region: 2,
+            slot: 1,
+            on: true,
+        })
+        .push(Command::ReplaceArea {
+            star: StarId(83),
+            orbit: 6,
+            region: 0,
+            slot: 0,
+            kind: 4,
         })
         .push(Command::AskMoney {
             star: StarId(79),

@@ -7,7 +7,7 @@ use moo3_core::{Fixed, GameRng};
 
 use crate::economy::AreaKind;
 use crate::fleet::Hull;
-use crate::planet_buildings::{drop_area, queue_of, rule, Queue};
+use crate::planet_buildings::{queue_of, remove_area, rule, Queue};
 use crate::projects::ceil;
 use crate::research::ResearchRules;
 use crate::spending::{IMPROVEMENTS, MILITARY, PLANETARY};
@@ -223,7 +223,7 @@ fn areas(costs: &Costs<'_>, short: &mut Short<'_>, planet: &mut Planet) -> bool 
     }
     gone.sort_unstable();
     for &(r, slot) in gone.iter().rev() {
-        drop_area(&mut planet.body.regions[r], slot);
+        remove_area(planet, r, slot);
     }
     !gone.is_empty()
 }

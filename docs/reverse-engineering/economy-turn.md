@@ -352,7 +352,7 @@ colony object (planet `+0x15c`); its ledger starts at `+0xd0`.
 | 246 (`0x69f940`) | money available | `slot 247 + balance` |
 | 245 (`0x69f8f0`) | the budget to split | `slot 246 - slot 187 - slot 184` |
 | 187 (`0x69a0f0`) | fixed costs | four 16-bit values at colony `+0xa0` to `+0xa6`, plus slot 132 (`0x6a0c80`, pollution clean-up: pollution / (1 + `PolluCln`) x planet `+0x28` x `mMaintAU`) |
-| 184 (`0x6995a0`) | a transfer | colony `+0xb0` when the flag at `+0xac` is set |
+| 184 (`0x6995a0`) | the gift to the empire | colony `+0xb0` when the flag at `+0xac` is set (see "Planet gifts" below) |
 
 The balance is colony `+0x88`. Planet slot 288 (`0x69c870`) adds to it;
 slot 45 ends by taking everything spent from it. A negative balance pays
@@ -411,7 +411,7 @@ capacity. Production and taxes come later, in aging.
 
 **Ported** in `crates/moo3-sim/src/spending.rs`: the planet's balance and
 income, the budget (slot 246, less the upkeep of slot 187, see "Planet
-upkeep" below; the transfer of slot 184 is not ported), the split, and
+upkeep" below, and the gift of slot 184, see "Planet gifts"), the split, and
 the research purchase. The build queues, pollution clean-up and category
 4 (terraforming, capped at what finishing costs, rounded up; see
 [`terraforming.md`](terraforming.md)) spend too. The empire's research points are what its planets bought, at least
@@ -426,6 +426,105 @@ the constant at `0x92632c`.
 `OverDriveProd` and `OverDriveRsch` are the last two tables in
 `DEATables`: columns are tiers (`1to1` to `8to1`), rows are achievement
 levels (`Base`, then 1 to 4), read by `0x667d80` and `0x667e00`.
+
+## Planet gifts (5.10)
+
+A planet with money it does not need sends it to the treasury.
+
+**How much** (planet slot 26, `0x6993b0`). Empire slot 26 (`0x6b4c10`)
+runs it over the empire's planets at the end of slot 77, after the
+research, and keeps the sum at empire `+0x330`: the finance ledger's
+"Gifts from planets". It first sets the gift (colony `+0xb0`) to 0. Then,
+when the grants that reached the planet last turn (slot 35, `+0x3c`) are
+below 1 and its balance (`+0x88`) is over 1000, and unless it has no
+industry area (slot 292 with `(3, 1)`) but room for an area (slot 270
+with `(0, 1, 1)`: region slot 31 counting places zoned and not built and
+taking a marked area as free, see "Pulling areas down"):
+
+* `r` is `PlanetAIValues` `Gift2Emp` (`0x6427c0`, 10), rounded; the gift
+  is the balance above `r` turns of income (slot 33, `+0x30`), if any;
+* the planet needs its fixed costs (slot 187), the money for twice its
+  research capacity (slot 366) and twice its industry (slot 364), that
+  spending's clean-up (slot 130) and what finishing its terraforming
+  costs (slot 122, rounded, at most 300);
+* the gift is held to the balance above that need (0 when the need is not
+  below the balance), and the planet keeps at least 1000.
+
+The sums are 32-bit and unsigned. Slot 26 returns slot 185.
+
+**What arrives** (slot 185, `0x6995d0`): the transfer (slot 184) less
+`MoneyTransferInefficiency` row 0 (`0x686ba0(0)`) of it, rounded up
+(`0x6f3bb0`), at least 0.
+
+**When.** Slot 45 calls empire slot 294 (`0x67dde0`, empire `+0x32c`)
+with slot 185 and takes slot 184 off the balance (slot 288). The budget
+to split (slot 245) has already left it out. Slot 78 clears `+0x32c` before
+the planets spend; slot 77 adds it to the treasury (slot 276) at its
+end, just before slot 26 works out the next gifts.
+
+**Order 101** (`tPlanet` slot 1 case `0x65`, sent by the planet screen)
+sets colony `+0xac`. On a change it moves the ledger (empire slot 295,
+`0x67ddf0`, `+0x330`) by the gift, up when turned on and down when turned
+off. The ledger counts what arrives, but the order moves it by the whole
+gift ([`original-bugs.md`](../original-bugs.md), 83). Nothing in the AI
+sends order 101: only the planet screen (`0x578540`) reads `+0xac`,
+through slot 186.
+
+**In the port:** `gifts::{plan, received, room}`; the transfer is
+`Budget::transfer`, taken in `spending::spend` and left out of
+`spending::to_split`; `homeworld::plan_gifts` runs at the end of
+`homeworld::produce`, and the treasury takes the gifts with the taxes.
+`Command::SetGift` (tag 86) is order 101. The save import reads `+0xac` and
+`+0xb0`. None of the saves in hand has a gift.
+
+## Pulling areas down (5.10)
+
+An area is pulled down in two steps: an order marks it, and the planet
+pulls one marked thing down a turn when it spends.
+
+**The marks.** Order 2 (`tPlanet` slot 1 case 2) sets area `+0xd` to the
+order's flag and `+0x30` to 0. Order 103 (case `0x67`, sent by the area panel when the
+player picks another kind for a built area) sets `+0x30` to the new kind
+and `+0xd` to 1. Both find the area by region (planet slot `0x1c0`) and
+slot (region slot 33, `0x6bc980`); an empty slot is read through
+([`original-bugs.md`](../original-bugs.md), "Fixed rather than kept").
+`+0x30` is never set by the area's constructor (`0x667ae0`), so the
+saves hold stray values there; it is read only with `+0xd` set. Region slot 31 (`0x6bc6e0`) with its third value
+set counts a marked area as room; slot 36 (`0x6c1410`) with 0 leaves it
+out of the count of a kind.
+
+**The step** (`0x6a4580`, from slot 45 after the money available is
+worked out and before slot 322 scraps). With every region the owner's:
+among the things marked to go, the one with the fewest jobs goes. These
+are buildings marked by orders `0x19` to `0x1b` (building `+0x1e`,
+slot 10) in the system's list, the colony's (`+0xb4`), each region's,
+or an area's, and marked areas themselves (area slot 32: the kind's jobs
+and its buildings'). Only regions below Revolt count, and only fewer than
+1000000 jobs; the first wins a tie. Otherwise only the owner's regions
+below Revolt count, and the thing worth the most goes: its buildings'
+`Cost`, plus for a marked area its kind's `BaseCost` (slot 42,
+`0x667d40`), times the scrap rate.
+
+The scrap rate is `UnitValues` `CostandValue` `ScrapVal` row 0 (0.5,
+at `0x9c5cd0`, loaded by `0x563bc0`) times the `ScrapVal` multipliers of what goes (the
+planet's, or the area's, which have its region's unrest state: 0.75 to
+0 from Unrest1 to Subjugated; a senate law's 1.15). A marked area pays its marked buildings' `Cost` (area slot 21)
+and `BaseCost` times the rate, truncated, into the balance; region slot
+29 (`0x6bc8e0`) removes it (the second general area moves up) and frees
+the built place zoned for it (planet slot 213, `0x6adde0` with 2). A
+kind in `+0x30` is zoned in a free place for the same region (slot 212,
+`0x6adc50`: order 62 action 0, sent without an issuer, so asked for).
+
+**In the port:** `Region::marked` (`+0xd` with `+0x30`),
+`demolition::{mark, replace, turn}`, `Command::MarkArea` (tag 87, order
+2) and `Command::ReplaceArea` (tag 88, order 103). The step runs before
+scrapping, and what it pays joins the balance after the budget is
+split. Differences: the port has no orders to mark buildings, so only
+areas go; the new place is zoned at once where the original sends order
+62 for the next orders; an area's `ScrapVal` multipliers are the
+planet's times its region's state's. Every area removed now frees its
+built place (`planet_buildings::remove_area`, also used by scrapping
+and bombardment).
 
 ## Money for the build queues (pass 173)
 

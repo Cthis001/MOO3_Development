@@ -59,6 +59,12 @@ pub struct Budget {
     pub upkeep: [i64; crate::upkeep::CATEGORIES],
     /// Its pollution, which it also pays to clean up.
     pub pollution: crate::pollution::Pollution,
+    /// Whether it sends its gift to the empire (colony `+0xac`, 1 from
+    /// the colony's constructor `0x6923c0`; order 101 sets it).
+    pub gift_on: bool,
+    /// The gift it worked out at the end of its empire's last turn
+    /// (colony `+0xb0`, [`gift`]).
+    pub gift: i64,
 }
 
 impl Default for Budget {
@@ -73,6 +79,8 @@ impl Default for Budget {
             research_points: 0,
             upkeep: [0; crate::upkeep::CATEGORIES],
             pollution: crate::pollution::Pollution::default(),
+            gift_on: true,
+            gift: 0,
         }
     }
 }
@@ -82,6 +90,16 @@ impl Budget {
     /// cleaning up the pollution it has before it builds.
     pub fn fixed_costs(&self) -> i64 {
         self.upkeep.iter().sum::<i64>() + self.pollution.cost(0)
+    }
+
+    /// What it sends its empire this turn (slot 184, `0x6995a0`): its
+    /// gift while sending is on, else nothing.
+    pub fn transfer(&self) -> i64 {
+        if self.gift_on {
+            self.gift
+        } else {
+            0
+        }
     }
 
     /// What its empire granted it arrives (slot 25, `0x6b49f0`, just
@@ -107,6 +125,12 @@ impl StableHash for Budget {
             h.i64(v);
         }
         h.value(&self.pollution);
+        // Only when not as a new colony has them, so old hashes hold.
+        if !self.gift_on || self.gift != 0 {
+            h.u8(b'G');
+            h.bool(self.gift_on);
+            h.i64(self.gift);
+        }
     }
 }
 
@@ -184,10 +208,10 @@ pub fn available(b: &Budget, gross_product: i64) -> i64 {
 }
 
 /// The budget to split (slot 245, `0x69f8f0`): the money [`available`]
-/// less the planet's fixed costs. (The original also takes off a
-/// transfer, slot 184, which nothing in the port sets.)
+/// less the planet's fixed costs and its gift to the empire
+/// ([`Budget::transfer`]).
 pub fn to_split(b: &Budget, gross_product: i64) -> i64 {
-    available(b, gross_product) - b.fixed_costs()
+    available(b, gross_product) - b.fixed_costs() - b.transfer()
 }
 
 /// What each category may have of a budget (slot 363, `0x69a410`): `budget
@@ -390,6 +414,9 @@ pub struct Bought {
     /// terraforming), from the money available (slot 246) less the
     /// upkeep.
     pub clearing: i64,
+    /// The gift taken from the balance for the empire ([`Budget::transfer`]);
+    /// [`gift_received`] says what reaches it.
+    pub sent: i64,
 }
 
 /// The money for the build queues (the end of slot 363, `0x69a410`), from
@@ -576,8 +603,10 @@ pub fn spend(b: &mut Budget, gross_product: i64, c: &Capacity<'_>) -> Bought {
     let [military_points, planetary_points, improvement_points] =
         share_points(Fixed::from_int(points), money, NO_LIMIT);
     b.research_points = research;
+    let sent = b.transfer();
     b.balance = b
         .balance
+        .saturating_sub(sent)
         .saturating_sub(paid)
         .saturating_sub(cleaned)
         .saturating_sub(clearing)
@@ -591,6 +620,7 @@ pub fn spend(b: &mut Budget, gross_product: i64, c: &Capacity<'_>) -> Bought {
         improvement_points,
         terraform: parts[TERRAFORMING],
         clearing,
+        sent,
     }
 }
 

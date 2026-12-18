@@ -93,6 +93,10 @@ pub struct Region {
     /// Forced labourers in each economy area, by area slot (area `+0x20`).
     /// See [`crate::labour`].
     pub labourers: [Vec<crate::labour::Labourer>; 3],
+    /// Areas marked to be pulled down, by area slot (area `+0xd`, set by
+    /// orders 2 and 103), with the kind to zone in their place (area
+    /// `+0x30`, 0 for none). See [`crate::demolition`].
+    pub marked: [Option<u8>; 3],
     /// Infrastructure (region `+0x40`, region slot 10), which multiplies
     /// the efficiency of every area here. Set each turn before the
     /// economy (see [`crate::gov_areas`]); 1 in a new region.
@@ -353,6 +357,7 @@ fn roll_regions(sheet: &StarSheet, rng: &mut GameRng, body: &mut Body) {
                 labourers: Default::default(),
                 infrastructure: Fixed::ONE,
                 specials: Vec::new(),
+                marked: Default::default(),
             }
         })
         .collect();
@@ -616,6 +621,13 @@ impl StableHash for Region {
             h.u8(0x71);
             h.value(&e);
         }
+        for (slot, m) in self.marked.iter().enumerate() {
+            if let Some(kind) = m {
+                h.u8(0x72);
+                h.u8(slot as u8);
+                h.u8(*kind);
+            }
+        }
     }
 }
 
@@ -794,6 +806,7 @@ impl Planet {
                         labourers: Default::default(),
                         infrastructure: Fixed::ONE,
                         specials: Vec::new(),
+                        marked: Default::default(),
                     }
                 })
                 .collect(),
@@ -835,6 +848,7 @@ impl Planet {
                         labourers: Default::default(),
                         infrastructure: Fixed::ONE,
                         specials: Vec::new(),
+                        marked: Default::default(),
                     })
                     .collect(),
             };

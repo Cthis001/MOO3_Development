@@ -547,6 +547,7 @@ mod tests {
             labourers: Default::default(),
             infrastructure: Fixed::ONE,
             specials: Vec::new(),
+            marked: Default::default(),
         };
         let mut m = Modifiers::default();
         m.push(tags::UNREST, Combine::Add, Fixed::from_int(30));

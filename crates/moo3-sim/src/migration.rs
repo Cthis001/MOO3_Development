@@ -1284,6 +1284,7 @@ mod tests {
             labourers: Default::default(),
             infrastructure: Fixed::ONE,
             specials: Vec::new(),
+            marked: Default::default(),
         };
         // The old owner's own, the new owner's, natives, and no one.
         let mut r = [
