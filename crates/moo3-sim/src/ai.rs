@@ -37,7 +37,8 @@ pub fn orders(state: &GameState, empire: EmpireId) -> Vec<Command> {
     }
     scout(state, empire, &mut rng, &mut out);
     ships(state, empire, &mut rng, &mut out);
-    out.extend(crate::military_ai::deploy(state, empire, &mut rng));
+    let deployed = crate::military_ai::deploy(state, empire, &out, &mut rng);
+    out.extend(deployed);
     let taken: Vec<u32> = out
         .iter()
         .flat_map(|c| match c {

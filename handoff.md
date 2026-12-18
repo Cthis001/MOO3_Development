@@ -5,8 +5,19 @@ Plan followed: trace the jobs, their ability tables and the two spy readers in `
 * **Trace.** Job kind to class `0x929798`, class to table `0x68fb70`: the six home jobs (`0x26 0x21 0x14 0x12 0x05 0x03`, slot 173) and the office's seven (`0x20 0x1f 0x11 0x10 0x0f 0x0d 0x04`, `0x9287e8`, slot 174) read Admin; the military's three (`0x25 0x1b 0x1c`, slot 176) Diplomatic; `0x27` (slot 172) HallsofPower. Slot 174 is the intelligence office's job list (`+0x26c`, then office `+0x68`): with 1 the spy office's leader, with 0 internal security. `0x6d2390`/`0x6d23c0` read `CompCivSpyMod` (spy rules `+0x108`, row 0 Offensive, row 1 Defensive) by type and nature; a plain leader (`tLeaderFB`) answers 0 for slots 13 and 14, so it reads columns 0 and 9, which are 0 in the shipped table. Each ministry's slot 1 sends order 83 for its own empty jobs every turn (table in `leaders.md`).
 * **Ported.** `leaders::Jobs` on each empire (hashed only once filled), filled where job `0x2b` is; imported from saves (all 1615 saved plain leaders match the port's, checked in `tests/original.rs`). The spy edge and the cover-up (`spies::cover_up_total`) read them. The cover-up uses its formula's rows wrongly; kept as bug 88. `SpyRules::leader_mods` loads `CompCivSpyMod`.
 * **Measured.** Golden hashes unchanged (fixtures have no leader rules). Compare (`MOO3_COMPARE_DIR=$HOME/MOO3_RE/savegames_backup`): treasury 35 of 72, as before (the saves already hold these leaders). Saves tests and soak with the install pass.
-* **5.10 is Done**, but for the home system swap (its own thread, changes the golden hashes) and the client's Master's notes box.
+* **5.10 is Done** (the home system swap came in meanwhile, PR 398), but for the client's Master's notes box.
 * **New lead:** the table gives the ruler's job (`0x2c`) class 0, Admin, and the ruler roll reads the job's kind; the port rolls rulers with Diplomatic (`leaders.md`, "Open: the ruler's table"). Not changed: check against saved rulers first.
+
+# Handoff: the home system swap, plan row 5.10 (2026-12-18)
+
+Plan followed: project file `handoffs/home-system-swap/plan.md`. Trace the two open details on cthis's PC (Ghidra, read only), port, test, docs, one PR (398), merge on green CI.
+
+* **Traced:** star slot `0x6c` is "some empire has a system here" (`tSystemImp` count), so Orion's star and earlier homes score 0; planet `+0x6c` is "is a moon" (parent orbit) and never matters, since moons are not in the star's planet list. `0x6a81e0` mode 2: perfect view, 0 when owned or no free region, else `0x6a80f0`, ceil-like rounding (`0x6f3bb0`). `IdealValues` column 4 by row position. The swap moves the star object (name, class, planets); position and lanes stay. Orion's star is renamed "Orion". All in `galaxy-generation.md`, "The home system swap".
+* **Ported:** `homeworld::place_homeworlds` (with `best_system`, `score_system`, `site_worth`, `swap_systems`); empires' `home` is what it returns. `HomeworldSelection::ideal_planet` in `moo3-data`.
+* **Golden hashes unchanged:** the golden tests and the soak build no homeworlds. Every new galaxy with the install's rules changes.
+* **AI fix found by the new galaxies:** `military_ai::deploy` now takes the orders already in the buffer and leaves out ships they put in task forces (`already_taken`, over `fleets_after`). Before, a colony ship sent earlier in the turn still counted as free, so a new attack task force took the transport an invasion had planned on and the transport order was refused (`real_computer_empires_attack`, seed 17, turn 42, install rules).
+* **Not traced:** where a star's nebula lives (the port keeps nebulae with the place), and what the original does when no system scores above 0 (the port falls back to the starting star's own system).
+* **5.10 stays In progress** only for plain leaders in the empire's other jobs (`leaders.md`) and the Master's notes client work.
 
 # Handoff: plan row 5.10, the original's systems the port lacked (2026-12-18)
 

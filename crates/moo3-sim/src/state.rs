@@ -599,15 +599,29 @@ impl GameState {
         galaxy.orion = starts.orion;
         galaxy.antaran_x = starts.antaran_x;
         if let (Some(races), Some(sheet)) = (&config.races, &config.systems) {
-            let homes: Vec<_> = empires.iter().map(|e| (e.id, e.race, e.home)).collect();
-            crate::homeworld::place_homeworlds(
+            // Each empire's best system moves to its starting star.
+            let effects: Vec<_> = empires.iter().map(Empire::effects).collect();
+            let seats: Vec<_> = empires
+                .iter()
+                .zip(&effects)
+                .map(|(e, fx)| crate::homeworld::Seat {
+                    id: e.id,
+                    race: e.race,
+                    start: e.home,
+                    effects: fx,
+                })
+                .collect();
+            let homes = crate::homeworld::place_homeworlds(
                 races,
                 sheet,
-                &mut galaxy.systems,
-                &homes,
+                &mut galaxy,
+                &seats,
                 empires.first().map(|e| &e.tech),
                 seed,
             );
+            for (e, home) in empires.iter_mut().zip(homes) {
+                e.home = home;
+            }
             // The capital (empire `+0x84`) is the homeworld.
             for e in &mut empires {
                 let Some(home) = e.home else { continue };
