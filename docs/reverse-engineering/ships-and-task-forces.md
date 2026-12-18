@@ -213,6 +213,32 @@ helps. The task force tries again each turn. Ported in pass 190
 (`colonize::{kept_away, contested}`); before, every other empire's ships
 stopped a landing, and a colony task force ignored system ships.
 
+**Checked against the autosaves (5.11).** `tests/landing_compare.rs`
+(ignored) lists each colony task force that has reached its free planet
+while another empire's ships are at the star, and whether the planet was
+settled in the port's turn and in the next save. A fresh decompile of
+`0x49c6c0` reads as above: a task force of another empire at the star
+(skipped when its `+0x2c` is set), not a full ally, and not a defensive
+ally unless only it has a system there, keeps the landing off; so do
+another empire's system ships. Over the longrun and backup saves there
+are two such landings, and the rule itself agrees with both:
+
+* Turn 46, star 14, orbit 5: empire 6 lands next to a task
+  force of empire 5, with which it has a non-aggression pact (treaty 21,
+  which does not let it land). In the original empire 5's task force has
+  gone by the next save and the planet is settled; the port's computer
+  keeps it there, so the port does not land. A difference in the
+  computer's moves, not in the landing.
+* Turn 56, star 90, orbit 2: empire 9 lands next to empire 7's colony
+  task force, which is passing through. Both games move it on to a lane
+  first, so both land: the colony ship is used up in each. In the
+  original the planet is empty in the next save, while the port's
+  colony lives (0.81 in its first region). What empties it is not
+  traced.
+
+The landing comes after the turn's moves in both, which agrees with the
+second case. Nothing to change in `colonize::{kept_away, contested}`.
+
 **Landing (`0x49aef0`).** Nothing happens on a planet that is gone or
 guarded by a monster (`ColonyFailedGuardianPlanet`) or that an empire
 already owns (`ColonyFailedColonyExists`); the task force tries again next

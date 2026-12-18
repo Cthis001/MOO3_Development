@@ -1468,6 +1468,14 @@ and after.
 
 ## Open items
 
+- The shooting cadence (5.11): the port fires a weapon the instant it is
+  ready; the original's shooting goal fires what is ready on its
+  1.5-second ticks (five in a battle no one plays). Turn 46's strike on
+  Jeloeriue star 3 is over in 23.5 seconds in the port and slower in the
+  original.
+- The bombardment power after a strike (`0x475bd0`, `0x525c70`,
+  `0x637080`): the port's 26,897 against about 44,000 (`ai.md`, "After
+  the strike").
 - The shield soak formula: which of the hit's factors are weapon-type
   modifiers (for example armor piercing against shields) is not yet tied to
   a sheet column.
