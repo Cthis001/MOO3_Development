@@ -1358,6 +1358,55 @@ the empire's name; its list of other empires is not ported. The school's
 description string is not found yet, so that box stays empty until a
 technology is picked.
 
+## Foreign office portraits and the matrix's colours (QA v5)
+
+The DIPLOMACY in-box (`0x4355a0`) clones `DipEmprR`, an 85 by 70 box, for
+each empire the viewer is in contact with. The boxes stack across
+`DipEmpsR`, five apart. In each box:
+
+* `DipRaceG` is the race's picture: `pic_<race>_on` while the empire's
+  messages wait, otherwise `pic_<race>_off`. The pictures are the
+  tables at `0x8f53b0` and `0x8f53f4`, in race order `cyn` to `ant`
+  (`0x42f170` gives the race's place).
+* `RelBordG`, the frame, takes the relation's colour.
+* `MsgsCntT` counts the waiting messages (`FODMSGCF`, `%numMsgs%`).
+* `StatIcnG` is `ico_dip_initiated` or `ico_dip_replied`. The port does
+  not show it yet.
+
+`0x42f1d0` sorts a relation into the legend's six kinds:
+
+| Kind | Relation |
+|---|---|
+| 0 | Alliance (treaties 0x16 and 0x17) |
+| 1 | Non-Aggression Pact (0x15) |
+| 2 | Trade Agreement (0x19 to 0x1e) |
+| 3 | Diplomatic Channels |
+| 4 | Enforced Peace |
+| 5 | At War |
+
+`0x43bb50` sets their colours at `0x957b18` to:
+
+| Kind | Colour |
+|---|---|
+| 0 | Player colour 1 |
+| 1 | Player colour 2 |
+| 2 | Player colour 3 |
+| 3 | Player colour 6 |
+| 4 | Orange (31, 15, 0) |
+| 5 | Player colour 0 |
+
+The FOREIGN MATRIX (`0x4368f0`) works as follows.
+
+* The middle shows the viewer's `pic_mtx_<race>_lg`.
+* Each cell shows `pic_mtx_<race>_sm` and the empire's name
+  (`EmpNameT`).
+* Each line to a cell is tinted in its relation's colour, or left out
+  with no relation.
+* `0x43745c` tints the legend's lines (`FoMtrxL0` to `L5`) the same way.
+
+The port has these as `View::tints`, which multiply a rect's picture
+by a colour.
+
 ## Empire screen's DEVELOPMENT PLANS tab (QA v5)
 
 The tab button (`DevPlanR`) opens `Emp_DevelopmentPlans_panel`. The port

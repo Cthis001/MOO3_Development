@@ -2750,32 +2750,9 @@ pub fn diplomacy_content(
             table
         }
         (DiplomacyView::Offer, Some(t)) => offer_table(state, (me, t), queued, draft, &goods_name),
-        _ => {
-            let mut table = Table::new(
-                DIPLOMACY_LIST,
-                &[0, 450, 750],
-                &["EMPIRE", "STANCE", "MESSAGES"],
-            );
-            for t in diplomacy_empires(state, me) {
-                let stance = state
-                    .diplomacy
-                    .relation(me, t)
-                    .map(|r| match r.stance {
-                        moo3_sim::diplomacy::Stance::EnforcedPeace => "Enforced Peace",
-                        moo3_sim::diplomacy::Stance::Treaty => "Treaty",
-                        moo3_sim::diplomacy::Stance::Neutral => "Neutral",
-                        moo3_sim::diplomacy::Stance::War => "At War",
-                    })
-                    .unwrap_or("-");
-                let mark = if them == Some(t) { "> " } else { "" };
-                table.rows.push(vec![
-                    format!("{mark}{}", name(t)),
-                    stance.into(),
-                    read_from(state, me, t).len().to_string(),
-                ]);
-            }
-            table
-        }
+        // The empires are boxes with their race pictures
+        // ([`inbox_boxes`]), drawn by the window.
+        _ => return Some(c),
     };
     c.tables.push(table);
     Some(c)
@@ -4267,6 +4244,112 @@ fn victory_overview(state: &GameState, me: EmpireId, them: EmpireId, view: &mut 
     view.values.insert("Theirs: %numShips%".into(), theirs);
 }
 
+/// The races' picture codes, in the order of `moo3.exe`'s picture tables
+/// (`pic_cyn_off` to `pic_ant_off` at `0x8f53b0`, `pic_mtx_cyn_sm` on at
+/// `0x8f5a8c`): alphabetical, the Antarans last.
+pub const RACE_CODES: [&str; 17] = [
+    "cyn", "eol", "evo", "gre", "hum", "ims", "ith", "kla", "mek", "nom", "psi", "raa", "sak",
+    "sil", "tac", "tri", "ant",
+];
+
+/// An empire's race picture code (`hum`): the first three letters of its
+/// race's name in the rules (`HUMAN`, `TACHDI`).
+pub fn race_code(state: &GameState, id: EmpireId) -> Option<&'static str> {
+    let e = state.empire(id)?;
+    let race = state.races.as_ref()?.race_for(id, e.race)?.race;
+    let low = race.name.to_ascii_lowercase();
+    RACE_CODES.iter().copied().find(|c| low.starts_with(c))
+}
+
+/// The foreign office's relation kinds, by their place in the matrix
+/// legend (`FoMtrxL0` to `L5`): Alliance, Non-Aggression Pact, Trade
+/// Agreement, Diplomatic Channels, Enforced Peace, At War.
+pub fn relation_level(r: &moo3_sim::diplomacy::Relation) -> usize {
+    match stance_label(r) {
+        "Alliance" => 0,
+        "Non-Aggression Pact" => 1,
+        "Trade Agreement" => 2,
+        "Enforced Peace" => 4,
+        "At War" => 5,
+        _ => 3,
+    }
+}
+
+/// The colour of each relation kind (`0x43bb50` fills the table at
+/// `0x957b18`): player colours 1, 2, 3 and 6, orange (31, 15, 0 in five
+/// bits a channel), and player colour 0.
+pub fn relation_colour(level: usize) -> [u8; 3] {
+    let player = |i: u8| {
+        crate::scene::player_colour(i)
+            .map(|c| [c[0], c[1], c[2]].map(|v| (v.clamp(0.0, 1.0) * 255.0).round() as u8))
+    };
+    let fallback = [
+        [255, 0, 0],
+        [0, 255, 0],
+        [0, 0, 255],
+        [255, 255, 255],
+        [255, 123, 0],
+        [255, 255, 0],
+    ];
+    let from = [Some(1), Some(2), Some(3), Some(6), None, Some(0)];
+    match from.get(level).copied().flatten() {
+        Some(i) => player(i).unwrap_or(fallback[level]),
+        None => fallback.get(level).copied().unwrap_or([255, 255, 255]),
+    }
+}
+
+/// One empire's box in the DIPLOMACY in-box (`0x4355a0` clones
+/// `DipEmprR` for each empire in contact): its race picture, lit
+/// (`pic_hum_on`) while its messages wait, the colour of the relation
+/// round it, and how many messages wait.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct InboxBox {
+    pub empire: EmpireId,
+    pub picture: Option<String>,
+    pub colour: [u8; 3],
+    pub messages: usize,
+}
+
+/// The in-box's boxes are 85 by 70, stacked in rows across `DipEmpsR`
+/// five apart.
+pub const INBOX_BOX: &str = "DipEmprR";
+pub const INBOX_STEP: [f32; 2] = [90.0, 75.0];
+pub const INBOX_SIZE: [f32; 2] = [85.0, 70.0];
+pub const INBOX_COLUMNS: usize = 8;
+
+/// The in-box's boxes, in the order of [`diplomacy_empires`].
+pub fn inbox_boxes(state: &GameState, me: EmpireId) -> Vec<InboxBox> {
+    diplomacy_empires(state, me)
+        .into_iter()
+        .map(|t| {
+            let messages = read_from(state, me, t).len();
+            let lit = if messages > 0 { "on" } else { "off" };
+            let level = state.diplomacy.relation(me, t).map_or(3, relation_level);
+            InboxBox {
+                empire: t,
+                picture: race_code(state, t).map(|c| format!("pic_{c}_{lit}")),
+                colour: relation_colour(level),
+                messages,
+            }
+        })
+        .collect()
+}
+
+/// The in-box box under `q`, by its place in [`inbox_boxes`].
+pub fn inbox_box_at(list_at: [f32; 2], q: [f32; 2]) -> Option<usize> {
+    let d = [q[0] - list_at[0], q[1] - list_at[1]];
+    if d[0] < 0.0 || d[1] < 0.0 {
+        return None;
+    }
+    let (col, row) = (
+        (d[0] / INBOX_STEP[0]) as usize,
+        (d[1] / INBOX_STEP[1]) as usize,
+    );
+    let inside = d[0] - col as f32 * INBOX_STEP[0] < INBOX_SIZE[0]
+        && d[1] - row as f32 * INBOX_STEP[1] < INBOX_SIZE[1];
+    (col < INBOX_COLUMNS && inside).then_some(row * INBOX_COLUMNS + col)
+}
+
 /// How the foreign office's legend names a relation.
 pub fn stance_label(r: &moo3_sim::diplomacy::Relation) -> &'static str {
     use moo3_sim::diplomacy::{Stance, FULL_ALLIANCE};
@@ -4280,14 +4363,24 @@ pub fn stance_label(r: &moo3_sim::diplomacy::Relation) -> &'static str {
     }
 }
 
-/// The foreign office matrix: the player's empire in the middle and, in
-/// the cells around it, each empire it is in contact with, its relation
-/// and how warm it is (-200 to 200), joined to the middle by its line.
+/// The foreign office matrix (`0x4368f0`): the player's empire in the
+/// middle with its race's large picture and, in the cells around it,
+/// each empire it is in contact with, by its race's small picture and
+/// its name, joined to the middle by a line in its relation's colour.
 /// Unused cells and their lines are left out.
 fn foreign_office(state: &GameState, me: EmpireId, view: &mut View) {
     const CELLS: usize = 16;
     if let Some(e) = state.empires.get(me.0 as usize) {
         view.texts.insert("EmpNameR".into(), e.name.clone());
+    }
+    if let Some(c) = race_code(state, me) {
+        view.pictures
+            .insert("RacePicR".into(), format!("pic_mtx_{c}_lg"));
+    }
+    // The legend's lines in their relations' colours (`0x43745c`).
+    for level in 0..6 {
+        view.tints
+            .insert(format!("FoMtrxL{level}"), relation_colour(level));
     }
     let known = state.empires.iter().filter(|o| o.id != me).filter_map(|o| {
         let r = state.diplomacy.relation(me, o.id)?;
@@ -4295,9 +4388,17 @@ fn foreign_office(state: &GameState, me: EmpireId, view: &mut View) {
     });
     let mut used = 0;
     for (cell, (other, r)) in known.take(CELLS).enumerate() {
-        view.texts.insert(
-            format!("MtrxRc{cell:02}"),
-            format!("{}/p{}/p{}", other.name, stance_label(r), r.relation),
+        // The cell names the empire (`EmpNameT`); its relation shows in
+        // its line's colour.
+        view.texts
+            .insert(format!("MtrxRc{cell:02}"), other.name.clone());
+        if let Some(c) = race_code(state, other.id) {
+            view.pictures
+                .insert(format!("MtrxRc{cell:02}"), format!("pic_mtx_{c}_sm"));
+        }
+        view.tints.insert(
+            format!("RelLineR#{}", cell + 1),
+            relation_colour(relation_level(r)),
         );
         used = cell + 1;
     }
@@ -6676,7 +6777,14 @@ mod tests {
             &Draft::default(),
         )
         .unwrap();
-        assert_eq!(c.tables[0].rows[0][2], "1");
+        // The empires are boxes now, each with its waiting messages.
+        assert!(c.tables.is_empty());
+        let boxes = inbox_boxes(&state, me);
+        assert_eq!(boxes.len(), 1);
+        assert_eq!((boxes[0].empire, boxes[0].messages), (them, 1));
+        assert_eq!(inbox_box_at([10.0, 10.0], [100.0, 20.0]), Some(1));
+        assert_eq!(inbox_box_at([10.0, 10.0], [97.0, 20.0]), None);
+        assert_eq!(inbox_box_at([10.0, 10.0], [20.0, 90.0]), Some(8));
         assert_eq!(c.view.texts["Header#2"], state.empires[2].name);
         let c = diplomacy_content(
             &state,
