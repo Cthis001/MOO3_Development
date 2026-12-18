@@ -655,6 +655,15 @@ struct Hud {
     settings: moo3_client::options::Options,
     options: Option<moo3_client::options::Screen>,
     options_done: Option<moo3_client::options::Done>,
+    /// The alarm clock or play time reminder's words while its box is
+    /// up, the day of the year the alarm last rang, and when the play
+    /// time reminder last came (or the game began).
+    alarm_box: Option<String>,
+    alarm_rung: Option<i32>,
+    remind_from: Option<std::time::Instant>,
+    /// When the combat scheduler came up and its time limit, if the
+    /// options give it one.
+    schedule_clock: Option<(std::time::Instant, moo3_client::scheduler::Clock)>,
     /// The space battles the player fought last turn, its side first,
     /// shown until a click or Escape.
     combat: Vec<moo3_sim::battle::BattleRecord>,
@@ -1063,6 +1072,10 @@ impl Hud {
             settings: moo3_client::options::Options::default(),
             options: None,
             options_done: None,
+            alarm_box: None,
+            alarm_rung: None,
+            remind_from: None,
+            schedule_clock: None,
             combat: Vec::new(),
             schedule: Vec::new(),
             shot_looks: install
@@ -1378,7 +1391,10 @@ impl Hud {
         ) else {
             return out;
         };
-        let content = sch::screen_content(self.schedule.len());
+        let left = self
+            .schedule_clock
+            .map(|(began, clock)| clock.shown(began.elapsed().as_secs()));
+        let content = sch::screen_content(self.schedule.len(), left);
         out.extend(content_pictures(screen, [0.0, 0.0], &content, painter));
         for (i, row) in self.schedule.iter().take(sch::SHOWN).enumerate() {
             let star = state
@@ -1400,7 +1416,7 @@ impl Hud {
 
     /// A click on the combat scheduler.
     fn schedule_click(&mut self, q: [f32; 2], state: &GameState) {
-        use moo3_client::scheduler::{self as sch, Click, Mode};
+        use moo3_client::scheduler::{self as sch, Click};
         match sch::click(q, self.schedule.len()) {
             Some(Click::Mode(i, mode)) => self.schedule[i].mode = mode,
             Some(Click::Mission(i, b)) => {
@@ -1413,15 +1429,19 @@ impl Hud {
                     });
                 }
             }
-            Some(Click::CedeAll) => {
-                for r in &mut self.schedule {
-                    r.mode = Mode::Cede;
-                }
-                self.next_phase(state);
-            }
+            Some(Click::CedeAll) => self.cede_all(state),
             Some(Click::NextPhase) => self.next_phase(state),
             None => {}
         }
+    }
+
+    /// CEDE CONTROL AND COMMIT ALL REMAINING BATTLES, pressed or when the
+    /// scheduler's time runs out.
+    fn cede_all(&mut self, state: &GameState) {
+        for r in &mut self.schedule {
+            r.mode = moo3_client::scheduler::Mode::Cede;
+        }
+        self.next_phase(state);
     }
 
     /// Close the scheduler and show the battles the player takes part in,
@@ -2678,6 +2698,20 @@ impl Hud {
     /// A click (in layout coordinates) on the GAME OPTIONS screen or the
     /// SAVE GAME or LOAD GAME panel: whether one was up and took it.
     fn panel_click(&mut self, q: [f32; 2]) -> bool {
+        // The alarm clock's box takes every click while it is up; its OK
+        // closes it.
+        if self.alarm_box.is_some() {
+            use moo3_client::options::{ALARM_LAYOUT, ALARM_OK};
+            if let Some(l) = self.all.get(&ALARM_LAYOUT.to_ascii_lowercase()) {
+                let parts = moo3_client::screen::areas(l, [0.0, 0.0], &View::default());
+                if moo3_client::screen::hit(&parts, q).is_some_and(|a| a.name == ALARM_OK) {
+                    self.alarm_box = None;
+                }
+            } else {
+                self.alarm_box = None;
+            }
+            return true;
+        }
         // The GAME OPTIONS screen covers everything while it is up.
         if let Some(screen) = &mut self.options {
             use moo3_client::options::{group_key, GROUPS, LAYOUT};
@@ -4027,6 +4061,19 @@ impl Hud {
                 let content = screen.content();
                 moo3_client::screen::cover();
                 out.extend(content_pictures(l, [0.0, 0.0], &content, painter));
+            }
+        }
+        if let Some(words) = &self.alarm_box {
+            use moo3_client::options::{ALARM_LAYOUT, ALARM_TEXT};
+            if let Some(l) = self.all.get(&ALARM_LAYOUT.to_ascii_lowercase()) {
+                let mut view = View::default();
+                view.texts.insert(ALARM_TEXT.into(), words.clone());
+                // Its tile is see-through: back it.
+                let parts = moo3_client::screen::areas(l, [0.0, 0.0], &view);
+                if let Some(whole) = parts.first() {
+                    out.push(dark_backing(whole.at, whole.size));
+                }
+                out.extend(lay_out(l, [0.0, 0.0], &view, painter));
             }
         }
         out
@@ -5539,6 +5586,13 @@ impl App {
                 a.set_volumes(options::gain(o.ui_volume), options::gain(o.music_volume));
                 a.set_combat_volume(options::gain(o.combat_volume));
             }
+            // A changed alarm may ring again today (`0x455b70`).
+            let s = &self.hud.settings;
+            if (s.alarm_hour, s.alarm_minute, s.alarm_am_pm)
+                != (o.alarm_hour, o.alarm_minute, o.alarm_am_pm)
+            {
+                self.hud.alarm_rung = None;
+            }
             self.hud.settings = o;
         }
         self.refresh();
@@ -5726,6 +5780,85 @@ impl App {
     /// and ends by itself when they run out (slot 5, `0x4d0440`, ends
     /// the turn through `0x44f920` as the TURN button does). Auto-run and
     /// a turn already sent are left alone.
+    /// The alarm clock and the play time reminder (`0x461c50`): checked
+    /// while a game is being played, each shown in its box
+    /// (`AlarmClock_Reminder`) unless one is up already.
+    fn tick_alarm(&mut self, event_loop: &ActiveEventLoop) {
+        use moo3_client::options;
+        use std::time::{Duration, Instant};
+        let playing = self.hud.front.is_none() && self.hud.setup.is_none();
+        if !playing {
+            self.hud.remind_from = None;
+            return;
+        }
+        let now = Instant::now();
+        let from = *self.hud.remind_from.get_or_insert(now);
+        let o = &self.hud.settings;
+        let text = |key: &str, plain: &str| {
+            self.hud
+                .strings
+                .as_ref()
+                .and_then(|s| s.get(key))
+                .unwrap_or(plain)
+                .to_owned()
+        };
+        let mut words = None;
+        let clock = jiff::Zoned::now();
+        let (hour, minute) = (clock.hour() as u32, clock.minute() as u32);
+        let day = i32::from(clock.day_of_year());
+        if options::alarm_due(o, hour, minute, day, self.hud.alarm_rung) {
+            self.hud.alarm_rung = Some(day);
+            let t = text(
+                "ALARMACT",
+                "Hello, this is your friendly MOO3 alarm clock reminding you that it is now %currentTime%.",
+            );
+            words = Some(options::alarm_words(&t, hour, minute));
+        }
+        if options::reminder_due(o, now.duration_since(from).as_secs()) {
+            self.hud.remind_from = Some(now);
+            let t = text(
+                "REMNDACT",
+                "Hello, this is your friendly %reminderInterval% minute reminder.",
+            );
+            words = Some(options::reminder_words(&t, o.remind_minutes()));
+        }
+        if let Some(w) = words {
+            if self.hud.alarm_box.is_none() {
+                self.hud.alarm_box = Some(w);
+                self.refresh();
+            }
+        }
+        // Look again within the minute.
+        wake_by(event_loop, now + Duration::from_secs(1));
+    }
+
+    /// The combat scheduler's time limit (`0x4b63c0`): the time left
+    /// shows by the second, and when it runs out every battle left is
+    /// ceded and committed.
+    fn tick_schedule_clock(&mut self, event_loop: &ActiveEventLoop) {
+        use std::time::{Duration, Instant};
+        if !self.hud.scheduling {
+            self.hud.schedule_clock = None;
+            return;
+        }
+        let Some(clock) = moo3_client::scheduler::Clock::of(self.hud.settings.scheduler) else {
+            self.hud.schedule_clock = None;
+            return;
+        };
+        let now = Instant::now();
+        let (began, clock) = *self.hud.schedule_clock.get_or_insert((now, clock));
+        let elapsed = now.duration_since(began);
+        if clock.up(elapsed.as_secs()) {
+            self.hud.schedule_clock = None;
+            self.hud.cede_all(&self.session.state);
+            self.refresh();
+            return;
+        }
+        self.refresh();
+        let next = began + Duration::from_secs(elapsed.as_secs() + 1);
+        wake_by(event_loop, next);
+    }
+
     fn tick_turn_clock(&mut self, event_loop: &ActiveEventLoop) {
         use std::time::{Duration, Instant};
         let minutes = self
@@ -5891,6 +6024,18 @@ impl App {
     }
 }
 
+/// Wakes the event loop by `next`, or sooner if another part of the
+/// window wants it.
+fn wake_by(event_loop: &ActiveEventLoop, next: std::time::Instant) {
+    let now = std::time::Instant::now();
+    let sooner = match event_loop.control_flow() {
+        winit::event_loop::ControlFlow::WaitUntil(t) if t > now => t.min(next),
+        winit::event_loop::ControlFlow::Poll => return,
+        _ => next,
+    };
+    event_loop.set_control_flow(winit::event_loop::ControlFlow::WaitUntil(sooner));
+}
+
 impl ApplicationHandler for App {
     fn about_to_wait(&mut self, event_loop: &ActiveEventLoop) {
         self.poll_net(event_loop);
@@ -5904,6 +6049,8 @@ impl ApplicationHandler for App {
         }
         self.poll_movie(event_loop);
         self.tick_turn_clock(event_loop);
+        self.tick_alarm(event_loop);
+        self.tick_schedule_clock(event_loop);
         self.turn_models(event_loop);
         self.play_battle(event_loop);
         self.play_ground_report(event_loop);
