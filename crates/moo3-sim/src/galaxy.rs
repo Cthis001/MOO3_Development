@@ -7,7 +7,9 @@
 //! point and the trigonometry comes from [`moo3_core::trig`], so every
 //! machine lays out the same galaxy from the same seed.
 //!
-//! Not ported yet: placing homeworlds, nebula effects.
+//! Not ported yet: placing homeworlds. A nebula's effects
+//! (`NebulaEffects`) do nothing in the original: the star gathers them
+//! each turn and throws them away (`0x6d7b20`), so the port has none.
 
 use moo3_core::trig::{self, CIRCLE};
 use moo3_core::{Fixed, GameRng, StableHash, StarId, StateHasher, Vec2};

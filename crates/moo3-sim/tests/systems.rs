@@ -3086,6 +3086,45 @@ fn real_military_queue_repeats() {
     assert_eq!(p.ship_queue[0].progress, 0);
 }
 
+/// A nebula does nothing (5.10): the original gathers its effects each
+/// turn and throws them away. A game with a nebula on a homeworld's star
+/// plays the same as one without.
+#[test]
+fn nebulae_change_nothing() {
+    use moo3_sim::{Controller, EmpireSetup, GalaxyConfig, GameState, RaceRules};
+    let Some(install) = moo3_data::Install::from_env() else {
+        eprintln!("skipped: set MOO3_INSTALL_DIR to a Master of Orion 3 install to run");
+        return;
+    };
+    let g = install.unwrap().rules().unwrap().game_rules().unwrap();
+    let config = GalaxyConfig {
+        star_count: 40,
+        systems: Some(std::sync::Arc::new(g.stars.clone())),
+        races: Some(RaceRules::new(&g, 2)),
+        ..GalaxyConfig::default()
+    };
+    let setups = [EmpireSetup {
+        name: "AI".into(),
+        controller: Controller::Ai,
+        start: Default::default(),
+        race: 0,
+        banner: Default::default(),
+        picks: None,
+    }];
+    let mut with = GameState::with_empires(7, &config, &setups);
+    let home = with.empires[1].home.unwrap();
+    with.galaxy.nebulae.truncate(1);
+    with.galaxy.nebulae[0].star = home;
+    let mut without = with.clone();
+    without.galaxy.nebulae.clear();
+    for _ in 0..5 {
+        with.advance_turn();
+        without.advance_turn();
+    }
+    assert_eq!(with.galaxy.systems, without.galaxy.systems);
+    assert_eq!(with.empires, without.empires);
+}
+
 /// A computer empire's planet governor orders economy areas on its own:
 /// the homeworld's queue fills (never past three items from one order a
 /// turn) and finished areas land in its regions.

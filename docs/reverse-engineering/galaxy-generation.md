@@ -191,8 +191,25 @@ rolls a 16-bit number (`rng[0, 65536)`, probably its picture), then picks
 a star: random stars until `rng[0, 500 - round(distance from centre)) <
 30`, so stars near the rim are likelier. The star records the nebula
 (a later nebula on the same star replaces the earlier in the original).
-`NebulaEffects` in the star sheet holds the effect (`mPopGrow*=0.9`); not
-ported yet.
+`NebulaEffects` in the star sheet holds the effect (`mPopGrow*=0.9`). The
+generator reads the table into each nebula's record (`0x418880`; the
+records at `0x9572b8`, `0x14` bytes each, found by `0x403920`). The star
+keeps the nebula's number at `+0x20` (-1 for none). That is all it does
+(5.10): see "What a nebula does" below.
+
+### What a nebula does (5.10)
+
+Nothing, in the original. Each turn the star's slot 67 (`0x6d7b20`)
+builds a list on the stack. It holds the nebula's modifiers, each a
+`tModifierTag` under the source key `  Nebula`, and then each empire's
+system at the star copies its own list into it (`tSystemImp` slot 109,
+`0x6da430`, from system `+0x50`). The star then runs its planets' slot
+`0x5cc`, which takes no list, and destroys the list (`0x41ad10`). Nothing
+reads it. The only other reader of the nebula records is the galaxy
+map's drawing (`0x566fd0`). So the shipped `mPopGrow*=0.9` never slows
+growth ([`original-bugs.md`](../original-bugs.md), 85). The port keeps
+this: a nebula is drawn and changes nothing
+(`nebulae_change_nothing`, `tests/systems.rs`).
 
 ## Star systems
 
