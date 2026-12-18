@@ -77,9 +77,9 @@ pub fn orders(state: &GameState, empire: EmpireId) -> Vec<Command> {
 ///   turn;
 /// * the military's build step (`0x6297a0`): ships for every colony
 ///   whose ship queue holds fewer than three items, as for a computer
-///   empire (a person's colonies are skipped only when planet `+0x178`
-///   is clear or the queue's `+0x18` is set, neither of which the game
-///   does).
+///   empire, but for colonies whose viceroy is off (planet `+0x178`,
+///   order 72) or whose military queue repeats (its `+0x18`, order
+///   102).
 ///
 /// With the Colonization policy on ([`crate::Empire::auto_colonize`],
 /// the game's `+0x48`), the military also sends the person's colony
@@ -508,8 +508,9 @@ fn ships(state: &GameState, empire: EmpireId, rng: &mut GameRng, out: &mut Vec<C
     let b = &rules.military_build;
     let effects = e.effects();
     let mods = info.modifiers(&effects);
-    // A person's colonies with the viceroy off order nothing (`0x6297a0`
-    // reads planet slot 241 for player type 2).
+    // A person's colonies with the viceroy off or a repeating military
+    // queue order nothing (`0x6297a0` reads planet slots 241 and 286 for
+    // player type 2).
     let person = e.controller == crate::empire::Controller::Human;
     // The largest hull the empire can build (empire slot `0x384`). A
     // planet's own limit (planet slot `0x334`: 4 plus its buildings'
@@ -587,7 +588,7 @@ fn ships(state: &GameState, empire: EmpireId, rng: &mut GameRng, out: &mut Vec<C
             if p.owner == Some(empire)
                 && p.outpost.is_none()
                 && p.ship_queue.len() < 3
-                && !(person && p.viceroy_off)
+                && !(person && (p.viceroy_off || p.repeat))
             {
                 colonies.push((star, p));
             }

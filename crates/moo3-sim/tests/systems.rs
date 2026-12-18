@@ -2987,6 +2987,105 @@ fn real_viceroy_switch() {
     assert!(!p.ship_queue.is_empty());
 }
 
+/// Order 102 makes a planet's military queue repeat: a ship it finishes
+/// is ordered again at its end, and a person's military leaves the queue
+/// alone (5.10).
+#[test]
+fn real_military_queue_repeats() {
+    use moo3_sim::{
+        Command, CommandBuffer, Controller, EmpireSetup, FleetRules, GalaxyConfig, GameState,
+        Issuer, RaceRules,
+    };
+    let Some(install) = moo3_data::Install::from_env() else {
+        eprintln!("skipped: set MOO3_INSTALL_DIR to a Master of Orion 3 install to run");
+        return;
+    };
+    let install = install.unwrap();
+    let g = install.rules().unwrap().game_rules().unwrap();
+    let designs = install.ship_designs().unwrap();
+    let config = GalaxyConfig {
+        star_count: 40,
+        systems: Some(std::sync::Arc::new(g.stars.clone())),
+        races: Some(RaceRules::new(&g, 2)),
+        fleet: Some(std::sync::Arc::new(FleetRules::new(&g, &designs))),
+        ..GalaxyConfig::default()
+    };
+    let setups = [EmpireSetup {
+        name: "E0".into(),
+        controller: Controller::Human,
+        start: Default::default(),
+        race: 0,
+        banner: Default::default(),
+        picks: None,
+    }];
+    let mut s = GameState::with_empires(7, &config, &setups);
+    let me = s.empires[1].id;
+    let home = s.empires[1].home.unwrap();
+    let planet = |s: &GameState| {
+        s.galaxy.systems[home.0 as usize]
+            .as_ref()
+            .unwrap()
+            .planets
+            .iter()
+            .find(|p| p.owner == Some(me))
+            .unwrap()
+            .clone()
+    };
+    let orbit = planet(&s).orbit;
+    // The cheapest design.
+    let design = s.empires[1]
+        .designs
+        .iter()
+        .enumerate()
+        .filter(|(_, d)| !d.deleted)
+        .min_by_key(|(_, d)| d.cost)
+        .map(|(i, _)| i as u16)
+        .unwrap();
+    for p in s.galaxy.systems[home.0 as usize]
+        .as_mut()
+        .unwrap()
+        .planets
+        .iter_mut()
+    {
+        p.ship_queue.clear();
+    }
+    let mut b = CommandBuffer::new(Issuer::Empire(me), s.turn);
+    b.push(Command::SetRepeat {
+        star: home,
+        orbit,
+        on: true,
+    })
+    .push(Command::BuildShips {
+        star: home,
+        orbit,
+        design,
+        count: 1,
+    });
+    let report = s.advance(&[b]);
+    assert!(report.rejected.is_empty(), "{:?}", report.rejected);
+    let ships = |s: &GameState| {
+        s.fleets
+            .ships
+            .iter()
+            .filter(|x| x.owner == me && !x.gone && x.design == design)
+            .count()
+    };
+    let before = ships(&s);
+    let mut turns = 0;
+    while ships(&s) == before {
+        turns += 1;
+        assert!(turns < 40, "the ship was never built");
+        let q = &planet(&s).ship_queue;
+        assert_eq!(q.len(), 1, "{q:?}");
+        s.advance_turn();
+    }
+    let p = planet(&s);
+    assert!(p.repeat);
+    assert_eq!(p.ship_queue.len(), 1, "{:?}", p.ship_queue);
+    assert_eq!(p.ship_queue[0].design, design);
+    assert_eq!(p.ship_queue[0].progress, 0);
+}
+
 /// A computer empire's planet governor orders economy areas on its own:
 /// the homeworld's queue fills (never past three items from one order a
 /// turn) and finished areas land in its regions.

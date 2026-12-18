@@ -1156,7 +1156,8 @@ impl GameState {
                     .map(move |p| (moo3_core::StarId(i as u32), p.orbit))
             })
             .collect();
-        if let Some(rules) = &self.races {
+        let races = self.races.clone();
+        if let Some(rules) = &races {
             // Every empire's AI (`tAIEmpire`, run for people too) orders a
             // ruler for an empty ruler's place (order 82, three seeds) and a
             // plain leader for its second place (order 83).
@@ -1326,8 +1327,10 @@ impl GameState {
             let mut research_rng =
                 GameRng::stream(self.seed, &[self.turn_key(), streams::ECONOMY, 1]);
             let mut built = Vec::new();
+            let mut repeats = Vec::new();
             for (e, i) in self.empires.iter_mut().zip(income) {
                 built.extend(i.built.into_iter().map(|(star, item)| (e.id, star, item)));
+                repeats.extend(i.repeats.into_iter().map(|c| (e.id, c)));
                 // New ground units join the pool (empire slot 231).
                 for unit in i.recruits {
                     crate::ground::return_to_pool(&mut e.troop_pool, unit);
@@ -1422,6 +1425,14 @@ impl GameState {
             // Finished ship queue items become ships at their star.
             for (owner, star, item) in built {
                 crate::fleet::launch(&mut self.fleets, owner, star, &item);
+            }
+            // A repeating queue orders what it finished again, as its
+            // owner (order 61, posted for the next orders): a design
+            // deleted since, or a unit type no longer known, is refused,
+            // as the original finds it missing from what the planet can
+            // build (`0x666650`).
+            for (owner, command) in repeats {
+                let _ = self.apply(Issuer::Empire(owner), &command);
             }
             // Colony and outpost ships land once the planets have had
             // their turn (`tSector` slot 44 runs the planets first).
@@ -3404,6 +3415,7 @@ impl GameState {
                 | Command::SetGift { .. }
                 | Command::SetViceroy { .. }
                 | Command::SetPlanetTax { .. }
+                | Command::SetRepeat { .. }
                 | Command::MarkArea { .. }
                 | Command::ReplaceArea { .. }
                 | Command::AskMoney { .. }
@@ -4570,6 +4582,10 @@ impl GameState {
             }
             (Issuer::Empire(id), Command::SetViceroy { star, orbit, on }) => {
                 self.own_planet_mut(id, *star, *orbit)?.viceroy_off = !*on;
+                Ok(())
+            }
+            (Issuer::Empire(id), Command::SetRepeat { star, orbit, on }) => {
+                self.own_planet_mut(id, *star, *orbit)?.repeat = *on;
                 Ok(())
             }
             (Issuer::Empire(id), Command::SetPlanetTax { star, orbit, rate }) => {
