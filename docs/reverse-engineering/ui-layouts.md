@@ -1358,6 +1358,16 @@ the empire's name; its list of other empires is not ported. The school's
 description string is not found yet, so that box stays empty until a
 technology is picked.
 
+## The Orion Senate chamber picture (QA v8)
+
+`OSenateR`, in the middle of the ORION SENATE tab, has an empty picture
+in the layout. The original fills it at `0x43b7ad` with
+`pic_senate%02d`, numbered by the byte at `0x9581cc`. That number is set
+once, when the foreign office is set up (`0x43c425`), to CRT
+`rand() % 5 + 1`, so each session shows one of `pic_senate01` to `05`
+(`Graphics/UI/ForeignOffice`). The port picks one the same way when its
+interface loads.
+
 ## GAME MENU's New Game and Race Picks (QA v8)
 
 The drop-down's rows (`GMenuDsp`) are, from the top:
