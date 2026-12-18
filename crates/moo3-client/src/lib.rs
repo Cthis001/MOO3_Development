@@ -22,6 +22,7 @@ pub mod ground_window;
 pub mod image;
 pub mod locate;
 pub mod main_screen;
+pub mod masters_box;
 pub mod menu;
 pub mod mixer;
 pub mod model;

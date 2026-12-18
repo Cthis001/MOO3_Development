@@ -67,8 +67,88 @@ Notes change nothing in a turn.
 * Its tests, and `masters_notes_from_the_install` in `tests/systems.rs`,
   run the Planet screen's chain. The chain shows Plan1, then Plan2 and
   Plan3 by NEXT; Plan4 waits for turn 5.
-* What is left is the client's: drawing the box on the screens that
-  open notes, and keeping the flags in the port's saves.
+* The client draws the box (`moo3_client::masters_box`, below) and
+  keeps the flags in its saves.
+
+**The box (`0x4ee2f0`).** The `MastersNotesDialog` layout is reused
+while it is up: NEXT fills it again in place.
+
+* The record handed to it is the note: number, screen, size, `Hpos`,
+  `Vpos`, `MinTurn`, next note, then three text keys. The loader builds
+  them as `MH_`, `MT_` and `MP_` and the row's name, in that order
+  (`0x909266`, `0x90926a`, `0x90926e`).
+* `DlgTxt00` (the line under the title bar) gets `MH_`, the heading.
+  `DlgTxt01` (`SR000000`, the scrolling text) gets `MT_`, the long text.
+  `DlgTxt02` (the black strip near the bottom) gets `MP_`, what to do
+  next. `DlgTxt03`, the button's words, gets `MNTXT_03` (NEXT, the
+  button calls `0x4ee970`) when the note has a next note, else
+  `MNTXT_02` (CLOSE, `0x4ee890`).
+* Its height follows the `MT_` text. The text is measured (`h`) and
+  `SR000000` is made that tall. `h` is then held to at most 165
+  (`0xa5`): `TxtDspl1` is `h + 3`, `TxtDspl0` `h + 5` and `DlgRect`
+  `h + 130` (`0x82`). The layout's own box (264) is for `h` = 134. The
+  strip, the check and the button keep their distance from the box's
+  bottom by their `AUTOPOS` (38, 9 and 7 pixels).
+* Its place: `Hpos` 0, 1 or 2 sets both ends of `DlgRect`'s `AUTOPOS`
+  across (`+0x24`, `+0x2c`) to 0, 0.5 or 1, and `Vpos` both ends down
+  (`+0x28`, `+0x30`). The box goes to the left, centre or right (top,
+  centre or bottom) of its parent, the rect at 1,20, 798 by 535.
+  `GMap1` (left, bottom) runs from 260 to 555 down the screen, as the
+  original's screenshot shows.
+* `WSize` is read into the record and never used: every box is 375
+  wide.
+* The check (`DlgBtn01`, `0x4ee790`) is shown ticked when notes are off
+  (manager `+0`).
+
+**Who asks.** The 34 calls to `0x4ed8a0` each push their screen number:
+
+| Screen | Calls |
+|---|---|
+| 0 galaxy map | `0x4513be` (`0x450220`, as the galaxy map is set up) |
+| 1 galaxy map, task force | `0x44d041` |
+| 2, 3 system survey, forces | `0x588f5a`, `0x490206`; `0x58b71b` |
+| 4 planet | `0x572b5d` |
+| 5 sitrep | `0x44df3f` |
+| 6, 7 planets info, location | `0x4cc32a`, `0x4cc50a` |
+| 8 encyclopedia | `0x44e32e` |
+| 9, 10 technology research, matrix | `0x458cd7`, `0x45b54a` |
+| 11, 12 finance budget, ledger | `0x4230ba`, `0x422f0b` |
+| 13, 14 empire policies, development plans | `0x42bd2a`, `0x42d3db` |
+| 15, 16 personnel leaders, espionage | `0x448453`, `0x4484e3` |
+| 17, 18, 19 foreign diplomacy, senate, matrix | `0x435b6a`, `0x43b67b`, `0x4373db` |
+| 20, 21 shipyards design, fleets | `0x51cf96`, `0x516196` |
+| 22, 23 victory overview, conditions | `0x45df85`, `0x45ea6f` (the screen's tabs 0 and 2) |
+| 24, 25, 26 combat schedulers | `0x47f94a`, `0x484e5a`, `0x486b0a` |
+| 27, 28, 29 space combat, bombardment, ground combat | `0x4d9ee6`, `0x4420d1`, `0x442daf` |
+| 30, 31 task force, army creation | `0x4def06`, `0x4b4561` |
+
+The 34th is CLOSE's own call (`0x4ee8ff`).
+
+**In the client** (`moo3_client::masters_box`, `Hud::ask_notes`):
+
+* Each frame, when what is up maps to another screen number than the
+  last one asked, that screen asks (`masters_box::screen_of`). The galaxy
+  map asks again at each turn's start. When it shows a note, the sitrep
+  that the options open each turn waits until the box closes with no
+  note left, as manager `+8` does.
+* Screens the port has no screen for (the task force panel, the
+  encyclopedia, the planets list's LOCATION tab, development plans, the
+  bombardment and ground schedulers, bombardment, task force creation)
+  ask nothing yet. The port's one combat scheduler asks as the space
+  combat scheduler (24), and its ground force screen as army creation
+  (31).
+* The box takes every click while it is up. It is drawn without the
+  layout's whole-screen rect behind it, so the screen stays as it was,
+  as the original's screenshot shows.
+* `off` follows the GAME OPTIONS setting, and the DON'T SHOW check sets
+  both. A game with no player shows none.
+* The port's saves keep the seen flags (save version 8). A game loaded
+  from an original's save takes its `MASTERSV`.
+* Against the original's screenshot of `GMap1`, the box's place, size,
+  words and button match. The one difference is that the port's lines in
+  the scrolling text are about 15 pixels apart, where the original's are
+  14. This is the port's line step for all its scrolling texts, not this
+  box's.
 
 `ShpF1` names its next note `ShpDF`, and no row has that name (bug 87).
 So its button says CLOSE, and `ShpF2` follows only through CLOSE's
