@@ -717,6 +717,13 @@ struct Hud {
     /// The panel asking whether to leave the game is up; `quit` is set
     /// when the player confirms it, for the window to close.
     confirm_exit: bool,
+    /// GAME MENU's New Game... asks whether to end the current game
+    /// (`0x44e400`, `MainUI_QuitCurrentGame_Panel`); CONFIRM goes back
+    /// to the main menu.
+    confirm_new: bool,
+    /// RACE PICKS was opened from GAME MENU during a game: leaving it
+    /// goes back to the game.
+    picks_in_game: bool,
     /// The chat panel of a network game.
     chat: moo3_client::chat::Chat,
     /// Lines the player sent, for the network.
@@ -1256,6 +1263,8 @@ impl Hud {
             encyclopedia: None,
             book: None,
             confirm_exit: false,
+            confirm_new: false,
+            picks_in_game: false,
             chat: Default::default(),
             chat_out: Vec::new(),
             quit: false,
@@ -3579,6 +3588,24 @@ impl Hud {
             }
             return (true, None);
         }
+        // So does the question whether to end the game for a new one.
+        if self.confirm_new {
+            if let Some(panel) = self
+                .all
+                .get(&main_screen::QUIT_CURRENT_PANEL.to_ascii_lowercase())
+            {
+                let parts = moo3_client::screen::areas(panel, [0.0, 0.0], &View::default());
+                match moo3_client::screen::hit(&parts, q).map(|a| a.name.as_str()) {
+                    Some(main_screen::EXIT_CONFIRM) => {
+                        self.confirm_new = false;
+                        self.front = Some(Front::Menu);
+                    }
+                    Some(main_screen::EXIT_CANCEL) => self.confirm_new = false,
+                    _ => {}
+                }
+            }
+            return (true, None);
+        }
         if self.panel_click(q) {
             return (true, None);
         }
@@ -3599,6 +3626,8 @@ impl Hud {
             self.menu = false;
             let parts = moo3_client::screen::areas(&layout, [0.0, 0.0], &View::default());
             let items = [
+                main_screen::NEW_GAME,
+                main_screen::RACE_PICKS,
                 main_screen::QUIT_GAME,
                 main_screen::SAVE_GAME,
                 main_screen::LOAD_GAME,
@@ -3610,6 +3639,16 @@ impl Hud {
                 .map(|a| a.name.as_str());
             use moo3_client::saves::{Mode, Panel};
             match item {
+                Some(main_screen::NEW_GAME) => self.confirm_new = true,
+                Some(main_screen::RACE_PICKS) => {
+                    // The player's race and empire, with the picks it was
+                    // set up with.
+                    if let Some(e) = player.and_then(|p| state.empire(p)) {
+                        let name = e.name.clone();
+                        self.open_race_picks(e.race, &name);
+                        self.picks_in_game = self.front.is_some();
+                    }
+                }
                 Some(main_screen::QUIT_GAME) => self.confirm_exit = true,
                 Some(main_screen::SAVE_GAME) => {
                     // The player's race, as the original names a new
@@ -5082,6 +5121,18 @@ impl Hud {
             }
         }
         out.extend(self.panels(painter));
+        if self.confirm_new {
+            if let Some(panel) = self
+                .all
+                .get(&main_screen::QUIT_CURRENT_PANEL.to_ascii_lowercase())
+            {
+                let parts = moo3_client::screen::areas(panel, [0.0, 0.0], &View::default());
+                if let Some(whole) = parts.first() {
+                    out.push(dark_backing(whole.at, whole.size));
+                }
+                out.extend(lay_out(panel, [0.0, 0.0], &View::default(), painter));
+            }
+        }
         if self.confirm_exit {
             if let Some(panel) = self.all.get(&main_screen::EXIT_PANEL.to_ascii_lowercase()) {
                 // Its picture is see-through on the right: back it.
@@ -6799,6 +6850,11 @@ impl App {
                 self.hud.banner = banner;
                 self.hud.open_race_picks(choice, &name);
             }
+            FrontAct::RacePicks(_) if self.hud.picks_in_game => {
+                // Opened from GAME MENU: back to the game, the race as it is.
+                self.hud.picks_in_game = false;
+                self.hud.front = None;
+            }
             FrontAct::RacePicks(moo3_client::race_picks::Done::Back) => {
                 if let Some(Front::RacePicks(s)) = self.hud.front.clone() {
                     let networked = self.lobby.is_some();
@@ -8012,6 +8068,7 @@ impl ApplicationHandler for App {
                         if had_combat
                             || self.hud.ground.take().is_some()
                             || self.hud.formation.take().is_some()
+                            || std::mem::take(&mut self.hud.confirm_new)
                             || std::mem::take(&mut self.hud.menu)
                             || self.hud.open.take().is_some()
                             || self.hud.selected.take().is_some()
@@ -8292,6 +8349,10 @@ fn main() -> ExitCode {
                 })) => {
                     hud.banner = banner;
                     hud.open_race_picks(choice, &name);
+                }
+                Some(FrontAct::RacePicks(_)) if hud.picks_in_game => {
+                    hud.picks_in_game = false;
+                    hud.front = None;
                 }
                 Some(FrontAct::RacePicks(moo3_client::race_picks::Done::Confirm)) => {
                     if let Some(Front::RacePicks(s)) = hud.front.clone() {
