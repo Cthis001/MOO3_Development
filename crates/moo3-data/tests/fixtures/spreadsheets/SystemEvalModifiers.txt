@@ -11,3 +11,15 @@ FindStartPtLvl	1
 ClusterMod	3
 FindStartPtMethod	0
 TableEnd
+TableStart	IdealValues
+ColumnHeadingsStart	IdealValues	Actual Species Number	MinIdealPlanetVal	MinIdealSystemVal	MinIdealPlanetVal	MinIdealSystemVal
+RowHeadingsStart
+Humanoid	0	0	10	10	5	10
+Cybernetic	1	3	10	10	5	10
+Saurian	2	7	10	10	5	10
+Ichthytosian	3	4	10	10	5	10
+Etherean	4	1	10	10	5	10
+Geodic	5	2	10	10	5	10
+Insectoid	6	6	10	10	5	10
+Harverster	7	5	10	10	5	10
+TableEnd

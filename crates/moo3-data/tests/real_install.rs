@@ -312,6 +312,7 @@ fn galactic_specials_load() {
         ),
         (6, 3, 2, 4)
     );
+    assert_eq!(st.ideal_planet, [5; 8]);
     let p = &g.population;
     // Decimals read with the fraction truncated, as the original does, so
     // 1.6² × 25 lands just under 64.

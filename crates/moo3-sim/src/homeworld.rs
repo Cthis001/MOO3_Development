@@ -44,6 +44,9 @@ pub struct RaceRules {
     pub difficulty: usize,
     /// Smallest planet a homeworld replaces (`HomeworldSelection`).
     pub min_homeworld_size: u8,
+    /// A homeworld site's worth must be above this, by species
+    /// (`IdealValues`, see [`best_system`]).
+    pub ideal_values: [i64; 8],
     /// Economy area tables (`DEATables`).
     pub dea: DeaTables,
     pub base_values: BaseValues,
@@ -124,6 +127,7 @@ impl RaceRules {
             migration: rules.migration.clone(),
             difficulty: difficulty.min(4),
             min_homeworld_size: rules.start.min_homeworld_size.clamp(0, 12) as u8,
+            ideal_values: rules.start.ideal_planet,
             dea: rules.dea.clone(),
             base_values: BaseValues::new(&rules.dea),
             government: rules.government.clone(),
@@ -514,13 +518,10 @@ impl RaceInfo<'_> {
     }
 }
 
-/// Where a homeworld goes in its system: the planet, sized for a
-/// homeworld, where the race could live best; any planet if none is
-/// that size; orbit 3 in an empty system.
-///
-/// The original instead takes the best such system in the whole galaxy
-/// and swaps it to the starting star (`0x406180`, `0x40ff40`), scoring
-/// planets with the AI's region evaluation, which is not ported yet.
+/// Where a homeworld goes when the original's search (`0x406180`) finds
+/// no system: the planet, sized for a homeworld, where the race could live
+/// best; any planet if none is that size; orbit 3 in an empty system. The
+/// original's own behaviour then is not traced.
 fn homeworld_orbit(rules: &RaceRules, info: &RaceInfo<'_>, system: &StarSystem) -> u8 {
     let lo = rules.min_homeworld_size;
     let best = |sized: bool| {
@@ -540,29 +541,184 @@ fn homeworld_orbit(rules: &RaceRules, info: &RaceInfo<'_>, system: &StarSystem) 
     best(true).or_else(|| best(false)).unwrap_or(3)
 }
 
-/// Build each empire's homeworld at its starting star (`0x405260`): a
-/// template row for the race's species family at the game's difficulty,
-/// drawn at random, then the planet (`0x4106b0`) and its moons.
+/// The original's fixed-point to int (`0x6f3bb0`): truncate toward zero,
+/// then add 1 when any fraction bit is set. Ceiling for positive values;
+/// a negative value with a fraction comes out one high (-1.5 gives 0).
+fn to_int_up(v: Fixed) -> i64 {
+    let raw = v.raw();
+    raw / 65536 + i64::from(raw & 0xffff != 0)
+}
+
+/// A planet's worth as a homeworld site (planet slot `0x264`,
+/// `0x6a81e0`, mode 2): 0 when someone owns it or no region is free for
+/// the empire's people (empty and nobody's or the empire's, or already
+/// holding its own species and race); else its base value (planet slot
+/// `0x260`) under the empire's modifiers, as an int. Mode 2 sees the planet
+/// perfectly and skips the AI's situation factors.
+pub(crate) fn site_worth(
+    rules: &RaceRules,
+    info: &RaceInfo<'_>,
+    mods: &Modifiers,
+    empire: EmpireId,
+    planet: &Planet,
+) -> i64 {
+    if planet.owner.is_some() {
+        return 0;
+    }
+    let own = crate::migration::people_of(info);
+    let free = planet.body.regions.iter().any(|r| {
+        (r.population <= Fixed::ZERO && r.holder.map_or(true, |h| h == empire))
+            || r.people == Some(own)
+    });
+    if !free {
+        return 0;
+    }
+    let (regions, gravity) = colony_regions(rules, info, mods, planet);
+    to_int_up(crate::settling::base_value(
+        &regions,
+        gravity,
+        &rules.population.growth_rate,
+    ))
+}
+
+/// One system's total and its best planet's orbit and size for an empire
+/// (`0x405ff0`). A system where an empire already has a presence scores 0
+/// (star slot `0x6c`: its list of empires' systems is not empty), as do
+/// black holes and neutron stars (no system here). Every planet adds its
+/// [`site_worth`]; the best is the highest worth strictly above `ideal`
+/// (`IdealValues`). The total counts only when a planet is at least
+/// `MinHomeworldSize`. Moons are not in the system's planet list, so the
+/// original's moon test (`0x406160`) never matters here.
+pub(crate) fn score_system(
+    rules: &RaceRules,
+    info: &RaceInfo<'_>,
+    mods: &Modifiers,
+    empire: EmpireId,
+    system: &StarSystem,
+    ideal: i64,
+) -> (i64, Option<(u8, u8)>) {
+    if system.planets.iter().any(|p| p.owner.is_some()) {
+        return (0, None);
+    }
+    let mut total = 0i64;
+    let mut best_worth = ideal;
+    let mut best = None;
+    let mut sized = false;
+    for p in &system.planets {
+        let w = site_worth(rules, info, mods, empire, p);
+        total = total.saturating_add(w);
+        if w > best_worth {
+            best_worth = w;
+            best = Some((p.orbit, p.body.size));
+        }
+        sized |= p.body.size >= rules.min_homeworld_size;
+    }
+    (if sized { total } else { 0 }, best)
+}
+
+/// The system with the highest total for an empire (`0x406180`), the
+/// first on a tie, among those whose best planet is from
+/// `MinHomeworldSize` to 3 above; its star and the best planet's orbit.
+/// `None` when no system scores above 0.
+pub(crate) fn best_system(
+    rules: &RaceRules,
+    info: &RaceInfo<'_>,
+    mods: &Modifiers,
+    empire: EmpireId,
+    systems: &[Option<StarSystem>],
+) -> Option<(usize, u8)> {
+    let lo = rules.min_homeworld_size;
+    // By the species' position in the table; row 0 past the eighth.
+    let row = usize::try_from(info.race.species)
+        .ok()
+        .filter(|&s| s < rules.ideal_values.len())
+        .unwrap_or(0);
+    let ideal = rules.ideal_values[row];
+    let mut top = 0i64;
+    let mut found = None;
+    for (star, system) in systems.iter().enumerate() {
+        let Some(system) = system else { continue };
+        let (total, best) = score_system(rules, info, mods, empire, system, ideal);
+        let Some((orbit, size)) = best else { continue };
+        if total > top && (lo..=lo.saturating_add(3)).contains(&size) {
+            top = total;
+            found = Some((star, orbit));
+        }
+    }
+    found
+}
+
+/// Swap the systems at two stars (`0x40ff40`): the star itself (its name,
+/// class and kind) and its planets move; the position and the lanes stay
+/// with the place. Nebulae are kept with the place too (not traced).
+pub(crate) fn swap_systems(galaxy: &mut crate::galaxy::Galaxy, a: usize, b: usize) {
+    if a == b || a >= galaxy.systems.len() || b >= galaxy.systems.len() {
+        return;
+    }
+    galaxy.systems.swap(a, b);
+    if a < galaxy.names.len() && b < galaxy.names.len() {
+        galaxy.names.swap(a, b);
+    }
+    if a < galaxy.stars.len() && b < galaxy.stars.len() {
+        let kind = galaxy.stars[a].kind;
+        galaxy.stars[a].kind = galaxy.stars[b].kind;
+        galaxy.stars[b].kind = kind;
+    }
+}
+
+/// One empire's seat for [`place_homeworlds`]: its id, race choice,
+/// starting star (if it got one) and modifiers at game start.
+pub(crate) struct Seat<'a> {
+    pub(crate) id: EmpireId,
+    pub(crate) race: u8,
+    pub(crate) start: Option<StarId>,
+    pub(crate) effects: &'a [Entry],
+}
+
+/// Build each empire's homeworld (`0x405260`), slot order, the New Orions
+/// first: find the best system in the galaxy for its race
+/// ([`best_system`]), build the homeworld there in place of the best
+/// planet (a template row for the race's species family at the game's
+/// difficulty, drawn at random, then the planet, `0x4106b0`, and its
+/// moons), then swap that system to the empire's starting star
+/// ([`swap_systems`]). An empire with no starting star keeps the system
+/// where it was found. Orion's star is then named "Orion". Returns each
+/// empire's home star.
 pub(crate) fn place_homeworlds(
     rules: &RaceRules,
     sheet: &StarSheet,
-    systems: &mut [Option<StarSystem>],
-    empires: &[(EmpireId, u8, Option<StarId>)],
+    galaxy: &mut crate::galaxy::Galaxy,
+    seats: &[Seat<'_>],
     first: Option<&crate::research::Research>,
     seed: u64,
-) {
-    for &(id, choice, home) in empires {
-        let (Some(home), Some(info)) = (home, rules.race(choice)) else {
+) -> Vec<Option<StarId>> {
+    let mut homes = Vec::with_capacity(seats.len());
+    for seat in seats {
+        let id = seat.id;
+        let Some(info) = rules.race(seat.race) else {
+            homes.push(seat.start);
             continue;
         };
-        let Some(Some(system)) = systems.get_mut(home.0 as usize) else {
-            continue;
+        let mods = info.modifiers(seat.effects);
+        let found = best_system(rules, &info, &mods, id, &galaxy.systems);
+        let (at, orbit) = match (found, seat.start) {
+            (Some((star, orbit)), _) => (star, Some(orbit)),
+            (None, Some(start)) => (start.0 as usize, None),
+            (None, None) => {
+                homes.push(None);
+                continue;
+            }
         };
         let species = info.habitability.species;
         let templates = rules
             .homeworlds
             .for_difficulty(HomeworldKind::for_species(species), rules.difficulty);
+        let Some(Some(system)) = galaxy.systems.get_mut(at) else {
+            homes.push(seat.start);
+            continue;
+        };
         if templates.is_empty() {
+            homes.push(seat.start);
             continue;
         }
         let mut rng = GameRng::stream(
@@ -570,7 +726,7 @@ pub(crate) fn place_homeworlds(
             &[0, crate::state::streams::GALAXY, 3, u64::from(id.0)],
         );
         let template = &templates[rng.range_i64(0, templates.len() as i64) as usize];
-        let orbit = homeworld_orbit(rules, &info, system);
+        let orbit = orbit.unwrap_or_else(|| homeworld_orbit(rules, &info, system));
         let mut planet = Planet::homeworld(
             template,
             HomeworldSpecies {
@@ -591,8 +747,25 @@ pub(crate) fn place_homeworlds(
             add_home_buildings(&rules.research, research, b, &mut planet);
         }
         system.place_homeworld(sheet, planet);
+        let home = match seat.start {
+            Some(start) => {
+                swap_systems(galaxy, at, start.0 as usize);
+                start
+            }
+            None => StarId(at as u32),
+        };
+        if id == crate::empire::NEW_ORIONS {
+            if let Some(name) = galaxy.names.get_mut(home.0 as usize) {
+                *name = ORION.to_owned();
+            }
+        }
+        homes.push(Some(home));
     }
+    homes
 }
+
+/// The name Orion's star takes once its system is in place (`0x405260`).
+pub const ORION: &str = "Orion";
 
 /// The homeworld's starting buildings (`0x40a540`): the table's planet
 /// buildings (kept in the original's map order, each once), its region
@@ -2280,6 +2453,15 @@ pub(crate) fn produce(
 
 #[cfg(test)]
 mod tests {
+
+    #[test]
+    fn to_int_up_is_the_originals_rounding() {
+        let f = |n: i64, d: i64| Fixed::from_ratio(n, d).unwrap();
+        assert_eq!(to_int_up(Fixed::from_int(7)), 7);
+        assert_eq!(to_int_up(f(29, 4)), 8);
+        assert_eq!(to_int_up(f(-3, 2)), 0, "a negative fraction is one high");
+        assert_eq!(to_int_up(Fixed::from_int(-2)), -2);
+    }
     use super::*;
     use crate::economy::{AreaKind, Areas};
     use crate::modifiers::{Combine, Entry};

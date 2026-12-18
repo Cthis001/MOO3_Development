@@ -20,8 +20,9 @@ systems are in [star-system-generation.md](star-system-generation.md).
    (`guardian.shp`).
 
 Steps 1 to 7 are ported (step 5 runs last in the port, with its own
-random streams). Step 8's choice of starting stars is ported; moving each
-empire's chosen system there, and the Guardian, are not yet.
+random streams). Step 8 is ported: the choice of starting stars and
+moving each empire's best system there (2026-12-18). The Guardian is not
+yet.
 
 ## Settings
 
@@ -253,59 +254,85 @@ included.
    for its species, among those whose best planet is from
    `MinHomeworldSize` to 3 above, is swapped (`0x40ff40`) with the
    candidate star, so the system moves and the positions stay. An empire
-   left without a candidate stays in that system. Not ported yet: it
-   needs the habitability scoring from plan item 3.5.
+   left without a candidate stays in that system. Ported
+   (`homeworld::place_homeworlds`); see "The home system swap".
 
-## The home system swap (traced 2026-12-18, not ported)
+## The home system swap (traced and ported 2026-12-18)
 
-Step 6 and Orion's step 1 above, from `0x405260`:
+Step 6 and Orion's step 1 above, from `0x405260`. For each empire in slot
+order, the New Orions first:
 
 * `0x406180(slot, player, &planet, &star)` scores every system with
   `0x405ff0`. It keeps the highest total (strictly above the best so
-  far, starting from 0) whose best planet's size (planet slot `0x55c`)
-  is from `MinHomeworldSize` to 3 above (`0x9577e8`). It returns that
-  planet and that system's star index, or fails when none scores
-  above 0.
+  far, starting from 0, so the first on a tie) whose best planet's size
+  (planet slot `0x55c`) is from `MinHomeworldSize` to 3 above (`0x9577e8`).
+  It returns that planet and that system's star index, or fails when none
+  scores above 0.
 * `0x405ff0(system, slot, player, &found, &orbit)`:
-  * A system whose slot `0x6c` answers true scores 0. Which class the
-    galaxy generator's systems (`0x9572a0`) are is not settled yet.
-  * Each planet adds its worth for the slot's species to the total. The
-    worth is planet slot `0x264` (`0x6a81e0`) in mode 2, an int; the
-    port has it as `settling::base_value` over `colony_regions`.
-  * The best planet is the highest worth above a threshold, among
-    planets whose byte `+0x6c` is clear (`0x406160`). The threshold
-    starts at `IdealValues` column 4 (`SystemEvalModifiers.txt`, 5 for
-    every species) by the player's slot `0x174` index, 0 when that is
-    above 7.
-  * The total counts only when a planet with `+0x6c` clear is at least
-    `MinHomeworldSize`.
-  * `+0x6c` is copied from a planet record's `+0x6d` at `0x4085a4` and
-    cleared for homeworlds at `0x410731`. What sets it there is not
-    traced.
+  * A system whose star slot `0x6c` answers true scores 0. Ordinary
+    systems are `tStar` (built in `0x406880`, constructor `0x6d4840`);
+    its slot `0x6c` (`0x6d78e0`) is the low byte of the count of the
+    star's empire systems (`tSystemImp` list `+0x12c`/`+0x130`; the
+    constructor `0x6d9700` adds itself through star slot `0x64`). Black
+    holes (`0x6c8ec0`) and neutron stars (`0x6c8ff0`) always answer 0 and
+    have no planets. At generation the only empire systems are those
+    `0x4062d0` builds (empire slot `0x554`, `0x675c00`) for homes already
+    placed, so Orion's star and every earlier empire's home score 0. A
+    system swapped out of a home's place has none and can still be picked.
+  * Each planet adds its worth (planet slot `0x264`, `0x6a81e0`, mode 2,
+    an int) to the total. The best planet is the highest worth strictly
+    above a threshold (`cmp; jle` at `0x4060f4`).
+  * The threshold is `IdealValues` (`SystemEvalModifiers.txt`) read by
+    position: `0x404230` fills `0x9577c8[row]` from data column 4 (the
+    second `MinIdealPlanetVal`, 5 in every shipped row) of data rows 0 to
+    7 in file order, not by `Actual Species Number`. `0x405ff0` indexes it
+    by the empire's species (empire `+0x80`, slot `0x174`), row 0 when
+    that is above 7. A missing cell keeps the old value.
+  * The total counts only when a planet is at least `MinHomeworldSize`.
+  * Planet slot `0x550` (`0x406160`, byte `+0x6c`) means "is a moon":
+    `+0x6c` is the parent planet's orbit (0 for a planet round the star)
+    and `+0x6d` the planet's own orbit (counted up from the first orbit,
+    capped at 8, at `0x40787d`) or a moon's index 1 to 5 (`0x4083a0`).
+    Moons are in their planet's `+0x108` list, never in the star's, so the
+    test never excludes anything here.
+* **The worth in mode 2** (`0x6a81e0`): the planet seen perfectly (slot
+  `0x584(-1)`), no view check. 0 when the planet has an owner (`+0x14`
+  not -1), or when no region is free: one that is empty and nobody's or
+  this player's, or whose people are the empire's species and race. Else
+  planet slot `0x260` (`0x6a80f0`, the port's `settling::base_value`
+  with the player's modifiers), with none of mode 0's situation factors
+  or climate divide. Turned to an int by `0x6f3bb0`: truncate toward zero,
+  then add 1 when any fraction bit is set (ceiling for positive values;
+  -1.5 gives 0).
 * The homeworld replaces that planet (`0x4106b0` with the star and the
   planet's orbit). Then `0x40ff40(found, candidate)` swaps the two
-  systems:
-  * they exchange star numbers (system `+4`, and each planet's `+0x148`)
-    and their places in the system array;
-  * the stars keep their own map data, since `+0x48` to `+0x50` are
-    swapped back, along with the positions (`0x6d45a0`, `0x6d76a0`).
-* Orion goes first, swapped to star 0. Each empire in slot order then
-  goes to the candidate step 5 gave it (`abStack_2f0`). With no
-  candidate left it stays where its system was found.
-* The order matters: a system already swapped in is scored again for the
-  next empire.
+  systems. The star object moves with its planets: its name (`+8`, from
+  `0x4091f0`), luminosity class (`+0x78`), spectral letter (`+0x7c`),
+  temperature, luminosity, mass, `+0x98` and seed (`+0x74`); its index
+  (`+4`) and the planets' `+0x148` are updated. The position (`+0x28`)
+  and the `+0x48` vector, the star's lanes, stay with the place.
+* Orion goes first, swapped to star 0, and its star is then renamed
+  "Orion" (`0x6ea130` in `0x405260`). Each empire in slot order then goes
+  to the candidate step 5 gave it (`abStack_2f0`). With no candidate left
+  it stays where its system was found.
 
-The port builds each homeworld in the system already at its starting
-star (`homeworld::homeworld_orbit`). Porting the swap changes every new
-galaxy, so the golden hashes and soak figures change with it.
+**In the port** (`moo3_sim::homeworld::place_homeworlds`, `best_system`,
+`score_system`, `site_worth`, `swap_systems`): as above. A system scores 0
+when any planet in it has an owner, which at generation is the same test.
+The star's kind moves with the system too (the original's black holes are
+their own class). Nebulae stay with the place: where the original keeps a
+star's nebula is not traced. When no system scores above 0, the port
+builds the homeworld in the starting star's own system as before (the
+largest population limit among planets of homeworld size); what the
+original does then is not traced. The fixtures' games and the golden
+hashes do not change, since their tests build no homeworlds; every new
+galaxy with the install's rules does.
 
 ## Still open
 
 * What a lane's level, a wormhole's flag and length, and a nebula's
   shape number change in play.
-* Moving each empire's best system to its starting star (`0x406180`,
-  `0x405ff0`, `0x40ff40`), building the homeworld there (`0x410c90`,
-  `0x4106b0`), the Antaran X systems' contents (`0x40a780`) and the
-  Guardian.
+* The Antaran X systems' contents (`0x40a780` hands out techs only and
+  makes no systems) and the Guardian.
 * A height clamp at the start of `0x40a9f0` (compares with -125) that
   never matters for the shipped shapes.

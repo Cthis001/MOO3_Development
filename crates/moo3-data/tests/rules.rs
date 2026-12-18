@@ -111,6 +111,8 @@ fn typed_rules() {
     assert_eq!(more.nebulae.d12, g.specials.nebulae.d12);
     assert_eq!(g.specials.for_setting(AVERAGE), g.specials);
     assert_eq!((g.start.min_separation, g.start.cluster_mod), (2, 3));
+    // `IdealValues` column 4 by row position.
+    assert_eq!(g.start.ideal_planet, [5; 8]);
     let p = &g.population;
     // Read like the original: 0.2 is just under 0.2, so 0.2² × 25 truncates
     // to 0; 1.5² × 25 = 56.25.
