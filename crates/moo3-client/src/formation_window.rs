@@ -584,6 +584,8 @@ mod tests {
             label: String::new(),
             press: "",
             rollover: None,
+            local: at,
+            lights: false,
         };
         let mut all = vec![
             area(ORDERS, [0.0, 0.0], [200.0, 100.0], false),
