@@ -27,6 +27,7 @@ is no longer needed.
 .claude/skills/run-moo3/driver.sh screenshot          # /tmp/moo3-shots/map.png, 1280x800 star map
 .claude/skills/run-moo3/driver.sh hash 7 50           # "finished at turn 50 | state hash ..."
 .claude/skills/run-moo3/driver.sh soak 400            # 400-turn game, --verify 300, 4 machines 300
+                                                      # (install's rules when MOO3_INSTALL_DIR is set)
 .claude/skills/run-moo3/driver.sh check               # fmt, clippy -D warnings, all tests (CI's gate)
 ```
 

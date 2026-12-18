@@ -10,6 +10,9 @@ Plan followed: take the open rows of `docs/project-plan.md` in order (7.7, then 
 
 * **5.10 build queue moves.** Order 61's move traced (`0x666d00` / `0x6673a0`: only places 0 to 2, a ring-list walk) and ported as `MoveBuild` (tag 84, `shipyard::move_item`); the planets screen sends neither it nor `RemoveBuild` yet. Order 62 traced as zoning (planet slots `0x34c` to `0x370`), not ported.
 
+* **5.11 soak with the install's rules: clean.** The headless game reads the install's rules only for an original galaxy shape, so `driver.sh soak` with `MOO3_INSTALL_DIR` now plays `--galaxy E` (400 turns) and `--galaxy D` (300-turn verify, 4 machines in step); about 9 minutes on cthis's PC. The headless summary lists disbanded task forces too (hundreds by turn 400), which is printing, not a leak.
+* **Left (next threads):** 7.4 stays open. Of 5.10: zoning (order 62, traced), queue repeat, the viceroy switch, turning economic areas on and off and subsidies, nebula effects, ganging up in space combat and suppression, science reports, the encyclopedia and the Master's notes. 5.10's classes: the original's per-star lists of empires present (`tStar +0x130`) hold more than planet owners; tracing who else adds a `tSystemImp` (`tSector_v73`, `tEmpire_v90`, `tEmpire_v341`) would close most of the 46 misses. 6.9: the Empire screen's DEVELOPMENT PLANS tab, the Planets list's Classification details, and the queue move and remove buttons can now be built. 5.11: battle checks against the original.
+
 # Handoff: Choose Player Race and Race Picks fixes (2026-12-17)
 
 Plan followed: compare cthis's reports against the original's screenshot and layouts (`ChooseRace_Screen`, `RacePicks_Screen`), fix the shared scroll bar drawing, then each screen, check by screenshot with the real install (PR 382).

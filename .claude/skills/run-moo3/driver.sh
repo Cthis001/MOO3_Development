@@ -25,10 +25,15 @@ case "$cmd" in
     ;;
   soak)
     # Long games: nothing panics, two copies agree, four machines agree.
+    # With MOO3_INSTALL_DIR the games use the install's rules (headless
+    # reads them only for an original galaxy shape); without it they are
+    # empty games that prove only determinism.
     turns="${1:-400}"
-    ./target/release/moo3-headless --seed 1 --turns "$turns" | tail -1
-    ./target/release/moo3-headless --seed 7 --turns 300 --verify | tail -1
-    ./target/release/moo3-headless --seed 7 --turns 300 --players 4 | tail -1
+    big=(); small=()
+    if [ -n "${MOO3_INSTALL_DIR:-}" ]; then big=(--galaxy E); small=(--galaxy D); fi
+    ./target/release/moo3-headless "${big[@]}" --seed 1 --turns "$turns" | tail -1
+    ./target/release/moo3-headless "${small[@]}" --seed 7 --turns 300 --verify | tail -1
+    ./target/release/moo3-headless "${small[@]}" --seed 7 --turns 300 --players 4 | tail -1
     ;;
   hash)
     # Final state hash for a seed; compare before/after a change to see
