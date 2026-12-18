@@ -25,6 +25,7 @@ Needs `pip install --user pefile capstone`.
 | `decomp_tags.py` | `python decomp_tags.py out/decomp_x.c > out/x_annot.c` | Shows 4-character ASCII immediates in decompiler output as text, so 8-character tag lookups are readable. |
 | `ptrscan.py` | `python ptrscan.py moo3.exe 91f654` | Finds every place a 32-bit pointer value appears in the image. |
 | `lan_capture.py` | `python lan_capture.py capture.pcap [slot,turn]` | Reads a tcpdump capture of the original's LAN game (port 25711): discovery packets, each stream's events, and every command buffer decrypted and parsed into orders. Keep the capture in the workspace. |
+| `moo3-wine-setup.sh` | `bash moo3-wine-setup.sh [folder-with-installer]` | On a Linux PC: installs the GOG original under Wine (its own 32-bit prefix `~/.wine-moo3`), writes the registry key the game reads, a launcher `~/moo3.sh`, and opens port 25711 for LAN play. Safe to run again. |
 
 ## Ghidra (headless)
 
@@ -56,3 +57,30 @@ Then, from `tools/re/ghidra`:
 | `Disasm.java` | Prints the disassembly between two addresses. Args: outfile, start, end. Settles what the decompiler gets wrong (argument order, unreachable blocks). |
 | `Switches.java` | Lists every switch (computed jump) with its number of targets. Args: outfile, minimum targets. Found the order dispatchers. |
 | `ApplySigs.java` | Reads a TSV of `address<TAB>C prototype` and applies each signature (handles `__thiscall`), so decompiler output shows real types. Run with `-Write`. |
+
+## The Linux PC for LAN tests (2.12, 4.11)
+
+Used for the original's LAN capture (2.12) and the port's two-PC test (4.11).
+
+* **The original under Wine:** `moo3-wine-setup.sh` above. The installer
+  needs the matching `setup_*-1.bin` beside the `.exe`, and Linux paths are
+  case sensitive. For a centred window with all its graphics, copy
+  cnc-ddraw by hand into the game folder (`ddraw.dll`, `ddraw.ini` with
+  `windowed=true`, `Shaders`) and set `DllOverrides` `ddraw=native,builtin`;
+  winetricks has no cnc-ddraw verb.
+* **The port under Wine:** a separate 64-bit prefix `~/.wine-moo3-port64`
+  that reads the game data from `~/.wine-moo3`; run scripts and logs in
+  `~/moo3-port-test/`. Clicks were driven with `xdotool`.
+* **Commands used in 4.11:** Windows hosts with
+  `moo3-client.exe --host 25711 --players 2 --galaxy A --seed 1 --name Windows --no-movies`;
+  Linux joins with `--join <windows-ip>:25711 --name Linux`, or from the
+  menu. A 17-turn game this way ended with byte-identical saves and every
+  state hash matching.
+* **Moving files:** the Windows PC's `moo3_development` share mounts on
+  Linux read-only (log in as the Windows profile, domain `NOBODY`); saves
+  went through its `Saves` folder.
+* **Captures:** `sudo tcpdump -i any -w ~/moo3-lan.pcap port 25711`; the
+  2.12 results are in `~/moo3-lan-results/`.
+* **Not tried yet:** 3 or more players, the port against the original, a
+  capture of the port's own traffic, movies under Wine (needs a Windows
+  FFmpeg in the prefix and `MOO3_FFMPEG`).
