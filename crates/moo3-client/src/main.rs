@@ -2618,6 +2618,79 @@ impl Hud {
         Some((layout, at, content))
     }
 
+    /// The FLEETS list: a row of `FleetList_ForceItem` for each line, its
+    /// middle part from the line's kind, and the picked one lit
+    /// (`FleetList_FleetHL`).
+    fn fleet_items(
+        &self,
+        panel: &moo3_data::layout::Layout,
+        at: [f32; 2],
+        view: &View,
+        state: &GameState,
+        player: Option<EmpireId>,
+        painter: &mut InstallPainter<'_>,
+    ) -> Vec<Placed> {
+        let mut out = Vec::new();
+        let Some(me) = main_screen::shown_empire(state, player) else {
+            return out;
+        };
+        let Some(list) = moo3_client::screen::areas(panel, at, view)
+            .into_iter()
+            .find(|a| a.name == main_screen::FLEET_LIST)
+        else {
+            return out;
+        };
+        let root = |name: &str| {
+            let l = self.all.get(&name.to_ascii_lowercase())?;
+            let n = l
+                .nodes
+                .iter()
+                .find(|n| n.kind == moo3_data::layout::Kind::Rect)?;
+            Some((l, n))
+        };
+        let Some((item_layout, item_node)) = root(main_screen::FLEET_ITEM) else {
+            return out;
+        };
+        let rows = (list.size[1] / main_screen::FLEET_ITEM_STEP).floor() as usize;
+        let lines = main_screen::fleet_lines(state, me, self.fleet_picks);
+        for (i, line) in lines.into_iter().take(rows).enumerate() {
+            let Some((item, var_name, var)) = main_screen::fleet_item(state, me, line) else {
+                continue;
+            };
+            let to = [
+                list.at[0],
+                list.at[1] + i as f32 * main_screen::FLEET_ITEM_STEP,
+            ];
+            out.extend(moo3_client::screen::lay_out_node_at(
+                item_layout,
+                item_node,
+                to,
+                &item,
+                painter,
+            ));
+            // The middle part's root (`_vari`) says where in the row it goes.
+            if let Some((vl, vn)) = root(var_name) {
+                let slot = vn.position().unwrap_or_default();
+                let to = [to[0] + slot[0], to[1] + slot[1]];
+                out.extend(moo3_client::screen::lay_out_node_at(
+                    vl, vn, to, &var, painter,
+                ));
+            }
+            if self.fleet_picks.line == Some(line) {
+                if let Some((hl, hn)) = root("FleetList_FleetHL") {
+                    out.extend(moo3_client::screen::lay_out_node_at(
+                        hl,
+                        hn,
+                        to,
+                        &View::default(),
+                        painter,
+                    ));
+                }
+            }
+        }
+        out
+    }
+
     /// The HISTORY tab's list of empires, each a row of its template.
     fn history_rows(
         &self,
@@ -2767,8 +2840,11 @@ impl Hud {
         if let (Some(list), Some(t), Some(me)) = (list, t, main_screen::shown_empire(state, player))
         {
             if list.contains(q) {
+                let _ = t;
                 let lines = main_screen::fleet_lines(state, me, picks);
-                if let Some(line) = t.row_at(list.at[1], q[1]).and_then(|r| lines.get(r)) {
+                let row = ((q[1] - list.at[1]) / main_screen::FLEET_ITEM_STEP).floor();
+                if let Some(line) = (row >= 0.0).then(|| lines.get(row as usize)).flatten() {
+                    moo3_client::screen::set_pressed(moo3_client::screen::LIST_PICK);
                     picks.line = Some(*line);
                 }
             }
@@ -5176,6 +5252,7 @@ impl Hud {
             self.fleets_panels(screen, origin, state, player)
         {
             out.extend(content_pictures(panel, at, &content, painter));
+            out.extend(self.fleet_items(panel, at, &content.view, state, player, painter));
             if let Some((panel, at, content)) = buttons {
                 out.extend(content_pictures(panel, at, &content, painter));
             }
