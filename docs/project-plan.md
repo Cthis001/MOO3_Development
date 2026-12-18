@@ -1,6 +1,6 @@
 # MOO3 rewrite: project plan and work breakdown
 
-Last updated: 2026-12-10. Update the status columns in the same PR that
+Last updated: 2026-12-18. Update the status columns in the same PR that
 finishes a deliverable.
 
 ## 1. Goal
