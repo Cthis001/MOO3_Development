@@ -19,6 +19,20 @@ fn picture_name(hook: &Node) -> Option<&str> {
     })
 }
 
+/// How opaque a stretched tile is drawn: the last field of an `SMSTTILE`
+/// or `TRISTILE` (`iiisiii`: ids, picture, mode, scale, opacity). The
+/// SitRep's report backing and header tab (`ReprtBkg`, `Tab`) are 0.25,
+/// which is why the original's SitRep shows the map through a dark blue;
+/// seven `c4…` backings are 0.5. Nearly all are 1; 0 (scroll thumbs and
+/// tracks, which the original draws) reads as unset, so as opaque.
+fn tile_opacity(class: &str, hook: &Node) -> Option<f32> {
+    if class != "SMSTTILE" && class != "TRISTILE" {
+        return None;
+    }
+    let a = hook.values.last()?.as_f32()?;
+    (a > 0.0 && a < 1.0).then_some(a)
+}
+
 /// Horizontal placement of a text in its rect.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Align {
@@ -715,9 +729,17 @@ fn place(
             } else if size[0] <= 0.0 || size[1] <= 0.0 || ICONS.contains(&class) {
                 out.push(Placed::at(image, at));
             } else if class == "SMSTTILE" {
-                out.extend(Placed::nine_slice(&image, at, size));
+                let mut parts = Placed::nine_slice(&image, at, size);
+                if let Some(a) = tile_opacity(class, hook) {
+                    parts.iter_mut().for_each(|p| p.fade(a));
+                }
+                out.extend(parts);
             } else {
-                out.push(Placed { image, at, size });
+                let mut p = Placed { image, at, size };
+                if let Some(a) = tile_opacity(class, hook) {
+                    p.fade(a);
+                }
+                out.push(p);
             }
         } else if let Some(display) = crate::model::Display::of(hook) {
             let above = parent.split('@').next().unwrap_or(parent);
