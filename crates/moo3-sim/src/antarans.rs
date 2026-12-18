@@ -65,6 +65,11 @@ pub struct Antarans {
     pub claimed: [bool; ARTIFACTS],
     /// The empires that brought it home, in order (`+0x14`).
     pub holders: [Vec<EmpireId>; ARTIFACTS],
+    /// Antaran X movies due: an empire newly added to artifact `k`'s
+    /// holders sees movie `k + 1` (`0x464ac0` sets the local player's
+    /// game `+0xf4`). Not hashed; the turn hands them out with its
+    /// report ([`crate::state::TurnReport::movies`]).
+    pub movies: Vec<(EmpireId, u8)>,
 }
 
 impl StableHash for Antarans {
@@ -112,6 +117,9 @@ impl Antarans {
             return false;
         }
         list.push(empire);
+        if empire != crate::guardian::NOBODY {
+            self.movies.push((empire, artifact as u8 + 1));
+        }
         true
     }
 
@@ -416,6 +424,18 @@ mod tests {
             ..p
         };
         assert_eq!(score(&p), 16);
+    }
+
+    /// `0x464ac0`: a new holder of artifact `k` sees Antaran X movie
+    /// `k + 1`, once; the Guardian's no one sees none.
+    #[test]
+    fn a_new_holder_sees_the_artifacts_movie() {
+        let mut a = Antarans::default();
+        assert!(a.claim(EmpireId(1), 2));
+        assert!(!a.hold(EmpireId(1), 2));
+        assert!(a.hold(crate::guardian::NOBODY, 0));
+        assert!(a.hold(EmpireId(3), 0));
+        assert_eq!(a.movies, vec![(EmpireId(1), 3), (EmpireId(3), 1)]);
     }
 
     #[test]

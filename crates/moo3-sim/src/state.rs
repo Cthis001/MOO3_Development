@@ -144,7 +144,36 @@ pub struct TurnReport {
     /// The situation reports raised since the last turn's report (those
     /// of the game's setup come with the first turn), in the order raised.
     pub reports: Vec<crate::reports::Report>,
+    /// The full-screen movies the turn set, in the order set: an
+    /// empire's last one is the one it sees at the end of the turn
+    /// (`tGameStateProcessGameTurn` slot 5's last stage plays
+    /// [`TURN_MOVIES`] at game `+0xf4`, when movies are on).
+    pub movies: Vec<(EmpireId, u8)>,
     pub hash: StateHash,
+}
+
+/// The movies a turn can end with, by the number in
+/// [`TurnReport::movies`] (table `0x900fe8`): the senate convenes for an
+/// election (`0x5c24a0`, for each empire with a seat), then the five
+/// Antaran X artifacts' (`0x464ac0`).
+pub const TURN_MOVIES: [&str; 6] = [
+    "senate_election.bik",
+    "first_x_.bik",
+    "second_x_.bik",
+    "third_x_.bik",
+    "fourth_x_.bik",
+    "fifth_x_.bik",
+];
+
+impl TurnReport {
+    /// The movie `empire` sees at the end of the turn: the last one set.
+    pub fn movie(&self, empire: EmpireId) -> Option<&'static str> {
+        self.movies
+            .iter()
+            .rev()
+            .find(|m| m.0 == empire)
+            .and_then(|m| TURN_MOVIES.get(usize::from(m.1)).copied())
+    }
 }
 
 /// The complete state of one game. Owning everything in one place, with
@@ -209,6 +238,8 @@ pub struct GameState {
     /// Situation reports raised and not yet handed out in a
     /// [`TurnReport`]; not part of the state hash.
     pub reports: Vec<crate::reports::Report>,
+    /// The turn's movies so far ([`TurnReport::movies`]); not hashed.
+    movies: Vec<(EmpireId, u8)>,
 }
 
 impl GameState {
@@ -347,6 +378,7 @@ impl GameState {
             kept_upkeep: Vec::new(),
             calmed: Vec::new(),
             reports: Vec::new(),
+            movies: Vec::new(),
         };
         Self::apply_events(&state.events, &mut state.empires, &mut state.galaxy.systems);
         state.pay_discoveries();
@@ -693,6 +725,7 @@ impl GameState {
             kept_upkeep: Vec::new(),
             calmed: Vec::new(),
             reports: Vec::new(),
+            movies: Vec::new(),
         };
         // The homeworlds' specials, found as their owners took them.
         state.pay_discoveries();
@@ -826,6 +859,7 @@ impl GameState {
             schedule: Vec::new(),
             ground: Vec::new(),
             reports: Vec::new(),
+            movies: Vec::new(),
             hash: StateHash {
                 full: 0,
                 parts: Vec::new(),
@@ -880,6 +914,8 @@ impl GameState {
         let mut reports = std::mem::take(&mut self.reports);
         reports.retain(|r| self.empires.iter().any(|e| e.id == r.empire));
         report.reports = reports;
+        self.movies.append(&mut self.antarans.movies);
+        report.movies = std::mem::take(&mut self.movies);
         report
     }
 
@@ -2452,6 +2488,14 @@ impl GameState {
             &mut senate_rng,
         );
         let told = std::mem::take(&mut self.senate.reports);
+        // The movies in the order the original sets them: the Antaran X
+        // ones so far, then the senate's (`0x5c24a0`).
+        self.movies.append(&mut self.antarans.movies);
+        for r in &told {
+            if r.kind == crate::reports::kind::SENATE_ELECTION_STARTS {
+                self.movies.push((r.empire, 0));
+            }
+        }
         self.reports.extend(told);
         for t in std::mem::take(&mut self.senate.smackdowns) {
             self.mark_for_smackdown(t);
@@ -6091,6 +6135,36 @@ mod spy_tests {
 mod smackdown_tests {
     #![allow(clippy::unwrap_used)]
     use super::*;
+
+    /// The turn hands out the Antaran X movies its artifacts set, and an
+    /// empire sees the last one set for it.
+    #[test]
+    fn a_turn_ends_with_its_movies() {
+        let setups: Vec<_> = (0..2)
+            .map(|i| EmpireSetup {
+                name: format!("E{i}"),
+                controller: Controller::Ai,
+                start: Default::default(),
+                race: 0,
+                banner: Default::default(),
+                picks: None,
+            })
+            .collect();
+        let mut s = GameState::with_empires(3, &GalaxyConfig::default(), &setups);
+        let (a, b) = (s.empires[1].id, s.empires[2].id);
+        s.antarans.hold(a, 0);
+        let r = s.advance(&[]);
+        assert_eq!(r.movie(a), Some("first_x_.bik"));
+        assert_eq!(r.movie(b), None);
+        assert!(s.antarans.movies.is_empty());
+        let mut r = s.advance(&[]);
+        assert_eq!(r.movie(a), None);
+        r.movies = vec![(b, 4), (a, 0), (b, 0)];
+        assert_eq!(r.movie(b), Some("senate_election.bik"));
+        assert_eq!(r.movie(a), Some("senate_election.bik"));
+        r.movies.push((b, 9));
+        assert_eq!(r.movie(b), None);
+    }
 
     #[test]
     fn the_new_orions_mark_an_empire_and_count_their_turns() {
