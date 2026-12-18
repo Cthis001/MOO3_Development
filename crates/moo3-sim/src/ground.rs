@@ -3764,6 +3764,7 @@ mod upkeep_tests {
             sort_tags: Vec::new(),
             requires: Vec::new(),
             global_modifiers: Vec::new(),
+            icon: String::new(),
             values: values
                 .iter()
                 .map(|&(tag, op, v)| Modifier {
