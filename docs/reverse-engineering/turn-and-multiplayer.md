@@ -220,6 +220,82 @@ where the port has every machine compute them inside the deterministic
 turn. Both keep all machines in step; the port's way sends less and does
 not trust the host with the AI. Nothing in the capture asks for a change.
 
+## The port between two PCs (plan item 4.11)
+
+On 2026-12-18 the port played a LAN game against itself between the same two
+PCs as 2.12: the host on Windows, the guest under Wine on
+Linux, both running one build (the branch
+`claude/title-turn` at `5342abd`, one commit on top of `main`). Everything
+was done through the screens: MAIN MENU, MULTI-PLAYER, CREATE GAME, LAUNCH,
+CHOOSE PLAYER RACE and START NEW GAME on the host; MULTI-PLAYER, the IP
+address boxes and REQUEST JOIN on the guest. Defaults otherwise (8 computer
+players, 2-arm large galaxy).
+
+**What worked.**
+
+* Joining by typed address, choosing races on both machines (Human, Evon),
+  and the start: both machines opened turn 1, the host as empire 1 and the
+  guest as empire 2.
+* Turns 1 to 4 in step. Whoever ended first saw the waiting screen
+  ("Waiting for the other players to end their turn") until the other ended
+  too; the next turn opened on both about 4 seconds later. The window titles
+  agreed with the screens' turn counter on both.
+* Drop: during turn 4, with the host's turn already ended, the guest's window
+  was closed. The host went on to turn 5 within about 5 seconds (the
+  computer played empire 2's turn).
+* Rejoin: the guest started the port again and joined by address. It went
+  straight into the running game as empire 2 at turn 5 (no race screen), and
+  its chat said "Player has rejoined the game." Turns 5, 6 and 7 were then
+  played in step, with no desync or hash message.
+
+**Bugs found** (none fixed here):
+
+1. LAN discovery does not work between the two PCs. With LAN chosen the
+   host's beacon listens on UDP 25711 and answers a probe sent to its own
+   address, to 127.0.0.1 and to 255.255.255.255 from the same PC, and a
+   unicast probe from Linux to the host's address is answered too. But the
+   guest's broadcast probes (to 255.255.255.255 and to the subnet's broadcast address) get no
+   answer, so AVAILABLE GAMES stays empty and joining by address is the only
+   way in. Windows Firewall allows the program on UDP and TCP (Private
+   profile, which the network is). The original's broadcasts from the same
+   Linux PC did reach the Windows host in 2.12, so the network passes them;
+   the cause is on the Windows side of the port and not found yet.
+2. In a first game the guest went back to the setup screen from the running
+   game and then could not join again: the host said "the game is full". The
+   host still held its seat. A seat is dropped for silence only while the
+   host holds nothing from it (`listen_seat`: `held.is_empty() &&
+   silent()`), and that guest had sent its turn's orders before it left. Even
+   after the host's next turn the join was still refused. In the same game
+   one TURN press on the host moved it from turn 2 to turn 4. Neither is
+   traced; closing the window (above) is the way that works.
+3. The IP address boxes: a `.` moves to the next box as well as the box
+   filling up, so typing a whole address skips a box; typing the address
+   quickly once dropped the guest back to the main menu; the boxes are empty
+   again after a restart. The player name stays "Player" (on the host,
+   typing into the name box did not take either), so both players were
+   "Player".
+4. After the rejoin the guest's turn 6 sitrep showed in red "An order was
+   refused: IssuerIsAi": the guest's first orders came while its empire was
+   still the computer's. The design hands the empire back at the next turn,
+   so orders from the turn the guest rejoins in should wait or be dropped
+   quietly.
+5. The chat panel opens by itself on a drop and a rejoin. On the guest it
+   covers the sitrep, and its tab does not fold it (the backquote key does).
+   On the host it opens empty: the "left" and "rejoined" lines the design
+   promises are not in it.
+
+**Compared with the original's LAN game (2.12).**
+
+| | The original | The port |
+|---|---|---|
+| Discovery | `B` (1 byte) broadcast to 255.255.255.255:25711 every 2.5 s while on the LAN screen; 128-byte `R` answer by unicast | `MOO3?` and the protocol number, broadcast once per REFRESH SERVERS; an answer with the game's name, seats and TCP port. Between these PCs only a unicast probe was answered (bug 1) |
+| Connection | one TCP connection on 25711 | the same |
+| Heartbeat | `ConnPing` every 5 s in the lobby, 10 s in the game | `Heartbeat` every 2 s; a seat silent for 15 s is dropped |
+| Turn exchange | each person's machine sends its encrypted `EPCMDBUF`; the host also sends one for the New Orions and every computer empire, which only the host's AI makes | each machine sends a commitment, then its orders when the host asks; computer empires' orders are not sent, as every machine runs the same AI |
+| Keys | once a machine holds every buffer it sends the keys (`PCMDBUFK`), new each turn | the reveal: the orders and their salt, checked against the commitment |
+| Waits | `GenWait` per empire per phase | the waiting screen until everyone has ended the turn; seen on both PCs |
+| Drop and rejoin | not tried in 2.12 | worked by closing the window and joining again (bugs 2, 4, 5) |
+
 ## Open questions for the next pass
 
 1. ~~Where the 8-byte keys are generated~~: `0x6fb860`, a new key per
