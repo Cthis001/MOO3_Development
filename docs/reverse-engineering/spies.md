@@ -33,7 +33,9 @@ The block at `*(0x9d8d94 + 0x70)` holds them, loaded by position.
   (17 skills by 12 rows, `+0x140`), `MiscMissionRollMods` (columns by 12
   rows at `+0x470`, every cell through `atoi`, so 0.5 is 0 and -1.5 is -1),
   `SpyPanicMods` (five fixed values at `+0x478`), `SpyRingRolls`,
-  `SpyRingMods`, `CompCivSpyMod` and the press mods (not used yet).
+  `SpyRingMods`, `CompCivSpyMod` (two rows, Offensive and Defensive, of
+  25 columns, at `+0x108`: the leaders' spy skills, read by `0x6d2390`
+  and `0x6d23c0`; `SpyRules::leader_mods`) and the press mods.
 * `SpyNames.txt` (`0x6d1ac0`): `OperativeNames`; `+0x120` is the count.
 
 The die rows, in order: insertion, papers, fingered, evasion, captured,
@@ -129,9 +131,12 @@ each). `Command::SpySpending`,
 
 Empire slot 44 calls it before its other work.
 
-* **Edge** (`0x689600`, `+0x110`): the owner's `SpOff` (plus its leaders'
-  spy skills, not ported) less each other empire's `SpDef`; 0 for itself,
-  `SpOff` for an empty slot.
+* **Edge** (`0x689600`, `+0x110`): the owner's `SpOff` plus its spy
+  office leader's skills, less each other empire's `SpDef` plus its
+  internal security leader's skills; 0 for itself, the owner's side alone
+  for an empty slot. The skills come from `CompCivSpyMod` by the leader's
+  type and nature ([`leaders.md`](leaders.md), "The empire's other
+  jobs"); a plain leader's add 0 with the shipped table.
 * **Risk** (`0x689810`, `+0x6c`), 0 to 3 per empire: 0 unless they have a
   relation that is not enforced peace. Then a sum: the casus belli band
   and the relation band (meant to add -3 to 3 each, but the original
@@ -375,7 +380,13 @@ the last row of the press table.
    the owner's press value. Each quotient
    truncates; the sum times the total multiplier, truncated, is the die.
    The roll is 1 to the die; at most the cover-up rating means a scandal.
-   The port has no leaders in those two jobs (they count as none).
+   The rows the original reads are not the ones the sheet names: the
+   internal security leader's ability is not multiplied by row 0, the
+   government offices leader's is divided by row 0 instead of row 1
+   (`Gov Offices Ability Divider`), and row 3 (`Double Agent Adder`) is
+   never read (`original-bugs.md` row 88). Ported as
+   `spies::cover_up_total` (2026-12-18), with the leaders of
+   `leaders::Jobs`.
 2. **Level** (slot 58): a roll of 1 to `DieSize`, plus the cover-up roll
    over 5 rounded up, plus the scandal factor, less the target's ruler's
    ability and its office's setting 1. The first level whose highest roll
@@ -414,15 +425,9 @@ reports `ScandalCorrect`, `ScandalLie` and `ScandalAccuser` are in
 
 ### Not ported yet (pass 145): inputs from other parts of the game
 
-* **The leaders' spy skills** (the edge, `0x689600`): the owner's
-  `SpOff` plus two table values for the leader in its job from empire
-  slot 174 with 1 (`0x6d2390` and `0x6d23c0` with 0, by the leader's
-  slots 13 and 14, its type and nature; a value past 8 counts 0), less
-  each other empire's `SpDef` plus the same for its slot-174 job with 0
-  (tables with 1). The port makes no leaders for those jobs (plan 3.11),
-  so they count as none.
-* **The leaders in the office's and the ministries' jobs** (the
-  cover-up): the same gap.
+* **The leaders' spy skills** (the edge, `0x689600`) and **the leaders
+  in the office's and the ministries' jobs** (the cover-up): ported
+  2026-12-18 with the empire's other jobs (`leaders.md`).
 * **The empire's cost factor** (`+0x28`): empire slot 352 (`0x6745a0`),
   run by the empire's turn (slot 44). It starts from the
   empire's people (slot 19) over its planets (slot 53) against the first

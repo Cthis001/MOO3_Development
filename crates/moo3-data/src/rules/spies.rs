@@ -166,6 +166,26 @@ pub struct SpyRules {
     pub attribution_press: [i64; PRESS],
     /// `SpyScandals.txt`.
     pub scandals: Scandals,
+    /// `CompCivSpyMod` (`+0x108`, two rows of 25 whole numbers): what a
+    /// leader's type (columns 0 to 8) and nature (columns 9 to 16) add to
+    /// the offensive (row 0) or defensive (row 1) spy edge.
+    pub leader_mods: [Vec<i64>; 2],
+}
+
+impl SpyRules {
+    /// `0x6d2390` and `0x6d23c0`: a leader's type and nature in the
+    /// offensive (0) or defensive (1) row; a type past 8 or a nature past
+    /// 7 counts 0.
+    pub fn leader_mod(&self, row: usize, kind: u8, nature: u8) -> i64 {
+        let at = |col: usize| self.leader_mods[row].get(col).copied().unwrap_or(0);
+        let k = if kind > 8 { 0 } else { at(usize::from(kind)) };
+        let n = if nature > 7 {
+            0
+        } else {
+            at(9 + usize::from(nature))
+        };
+        k + n
+    }
 }
 
 /// Press freedom levels (empire `+0x20c`): Free (0) to Banned (5).
@@ -370,6 +390,12 @@ pub fn load(set: &RuleSet) -> Result<SpyRules> {
         for (i, p) in s.panic.iter_mut().enumerate() {
             *p = decimal(t, i, 0);
         }
+        if let Some(t) = sheet.table("CompCivSpyMod") {
+            let n = columns(t);
+            for (row, mods) in s.leader_mods.iter_mut().enumerate() {
+                *mods = (0..n).map(|c| atoi(text(t, c, row))).collect();
+            }
+        }
     }
     if let Some(t) = set.sheet(NAMES).and_then(|s| s.table("OperativeNames")) {
         s.names = i64::try_from(t.rows.len()).unwrap_or(0);
@@ -542,7 +568,10 @@ mod tests {
             TableStart\tMiscMissionRollMods\n\
             ColumnHeadingsStart\tA\tB\nRowHeadingsStart\nInsertion\t2\t-1.5\nTableEnd\n\
             TableStart\tSpyPanicMods\n\
-            ColumnHeadingsStart\tA\tB\tC\tD\tE\nRowHeadingsStart\nX\t2\t1.5\t1\t15\t60\nTableEnd\n";
+            ColumnHeadingsStart\tA\tB\tC\tD\tE\nRowHeadingsStart\nX\t2\t1.5\t1\t15\t60\nTableEnd\n\
+            TableStart\tCompCivSpyMod\n\
+            ColumnHeadingsStart\tA\tB\nRowHeadingsStart\n\
+            Offensive\t1\t-1\t0\t0\t0\t0\t0\t0\t0\t2\nDefensive\t3\nTableEnd\n";
         let mut set = RuleSet::default();
         set.insert(Spreadsheet::parse_str(BUILDING, building).unwrap());
         set.insert(Spreadsheet::parse_str(ROLLS, rolls).unwrap());
@@ -558,6 +587,9 @@ mod tests {
         assert_eq!(s.die(row::INSERTION), 20);
         assert_eq!(s.outcome(row::INSERTION, 5), Some(0));
         assert_eq!(s.outcome(row::INSERTION, 6), Some(1));
+        assert_eq!(s.leader_mod(0, 0, 0), 3);
+        assert_eq!(s.leader_mod(0, 1, 9), -1);
+        assert_eq!(s.leader_mod(1, 0, 0), 3);
         assert_eq!(s.outcome(row::INSERTION, 1000), None);
         assert_eq!((s.saving_die, s.saving), (50, [1, 2, 3]));
         assert_eq!(s.skill_mod(1, row::PAPERS), 7);

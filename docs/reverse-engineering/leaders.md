@@ -65,7 +65,7 @@ kind that picks a leader's ability table: classes 0 to 3 are Admin, 6
 HallsofPower, 4 Diplomatic, 5 Military.
 
 The empire makes its jobs when it is set up (`0x6714a0`): the ruler
-(kind `0x2c`, class 4, at `+0x20`), kind `0x2b` (`+0x238`), `0x27`, six
+(kind `0x2c`, class 0 by the table, at `+0x20`; see "Open: the ruler's table" below), kind `0x2b` (`+0x238`), `0x27`, six
 from the list at `0x9262e0` (`0x26 0x21 0x14 0x12 0x05 0x03`), `0x25`,
 `0x1b` and `0x1c`. Planets (`0x693690`, kinds 7, `0x15`, `0x17`), task
 forces, sectors and systems make theirs.
@@ -128,33 +128,55 @@ force's leader is made when it is given a mission (message `0x2f`,
 23 and 24 do nothing), so they change nothing in the economy; what reads
 their ability (combat, the AI) is for those items.
 
-## The empire's other jobs (traced 2026-12-18, not ported)
+## The empire's other jobs (ported 2026-12-18)
 
-The empire makes these jobs when it is set up (`0x6714a0`):
+The empire makes these jobs when it is set up (`0x6714a0`), besides the
+ruler (`0x2c`, `+0x20`) and the second leader (`0x2b`, `+0x238`). Each
+job's ability table comes from its kind's class (`0x929798`, 47 entries)
+through `0x68fb70`:
 
-* the ruler (`0x2c`) and the second leader (`0x2b`), which the port has;
-* `0x27`;
-* the six at `0x9262e0` (`0x26 0x21 0x14 0x12 0x05 0x03`);
-* `0x25`, `0x1b` and `0x1c`.
+| Where | Kinds | Read by | Class | Table | Filled by (order 83 from slot 1) |
+|---|---|---|---|---|---|
+| `+0x24c` | `0x27` | empire slot 172 | 6 | HallsofPower | `tAITerritorialAdministration` |
+| `+0x254` list (`0x9262e0`) | `0x26` government offices, `0x21`, `0x14`, `0x12`, `0x05`, `0x03` | slot 173 with 0 to 5 | 2 | Admin | administration (`0x65e4f0`) job 0; research 1, statistics 2, budget 3, commerce 4, societal relations 5 |
+| `+0x260` list | `0x25`, `0x1b`, `0x1c` | slot 176 with 0 to 2 | 4 | Diplomatic | `tAIMilitary` (job 0 through its slot 18) |
+| office `+0x68` (`0x9287e8`, office made by `0x689270` at empire `+0x26c`) | `0x20` internal security, `0x1f`, `0x11`, `0x10`, `0x0f`, `0x0d`, `0x04` | slot 174 with 0 to 6 | 3 | Admin | security (`0x65bfd0`) jobs 0 and 3, its censor 2 and personnel 6; intelligence (`0x6230a0`) 1, 4 and 5 |
 
-Every job is filled the same way. Its ministry sends order 83 (AI slot
-2), and the job answers message `0x53` with a plain leader (`0x6907f0`).
-The only `push 0x53` sites in the exe are `0x41b44e` and `0x41b8d7`.
+`tAIEmpire` slot 1 (`0x61e0b0`) checks the ruler and job `0x2b`, then
+runs slot 1 of the foreign office, the military, the territorial
+administration and the administration, which runs its six ministries'.
+Each sends order 83 (AI slot 2, `0x61b190`) for a job of its own with
+nobody in it, and the job answers message `0x53` with a plain leader
+(`0x6907f0`). A plain leader rolls nothing, so the order of the jobs does
+not matter. The port fills them all where it fills job `0x2b`
+(`leaders::Jobs::fill`), and loads them from saves (the empire's
+`leader_24c`, `leaders_254`, `leaders_260` and the office's seven). All
+1615 plain leaders in the install's saves have the ability and luck the
+port gives them. The foreign office's own jobs (its object's `+0x8` and
+`+0xc`, and one per known empire) are not read by anything ported and
+are not kept.
 
-The port makes plain leaders only for job `0x2b`, the planets and the
-task forces. These readers of the other jobs' leaders have none yet:
+**What reads them.** A plain leader (`tLeaderFB`) answers 0 for slots 13
+and 14 (type and nature) and its ability for slot 19.
 
-* The spy office's edge (`0x689600`): `SpOff` and `SpDef` less the
-  leaders' spy skills (`0x6d2390`, `0x6d23c0`), read through empire
-  slot 174's jobs by type and nature.
-* The cover-up (`0x68a790`): the target's internal security leader's
-  ability and the owner's government offices leader's ability, each over
-  its divisor.
+* The spy office's edge (`0x689600`): the owner's `SpOff` plus the
+  leader in its office job 1 (slot 174 with 1), less each other empire's
+  `SpDef` plus the leader in its office job 0 (slot 174 with 0). A
+  leader counts `0x6d2390` by its type and `0x6d23c0` by its nature, both
+  reading `CompCivSpyMod` from `SpyMissionDieMods.txt` (spy rules
+  `+0x108`: row 0 Offensive for the owner, row 1 Defensive; types are
+  columns 0 to 8, natures 9 to 16; a type past 8 or nature past 7 counts
+  0). A plain leader reads columns 0 and 9, which are 0 in both shipped
+  rows, so the edge does not change with the install's rules.
+* The cover-up (`0x68a790`): the target's internal security leader
+  (office job 0) and the owner's government offices leader (home job 0);
+  see [`spies.md`](spies.md), "The cover-up".
 
-To port this, map each job kind to its ministry and ability table
-(`0x929798`, `0x68fb70`), make the plain leaders, and feed the two
-readers. Plain leaders give no modifiers, so the economy does not
-change.
+**Open: the ruler's table.** `0x929798` gives kind `0x2c` class 0, which
+is Admin, and `0x6908f0` reads the job's kind (`0x6916b0` on the job) as
+the plain leaders do; the port rolls rulers with the Diplomatic table, as
+this page said ("class 4") before. Not changed here: it changes every
+ruler's ability weights, so it needs its own check against saved rulers.
 
 ## Names
 
