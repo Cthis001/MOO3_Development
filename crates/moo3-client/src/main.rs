@@ -608,6 +608,8 @@ struct Hud {
     /// (by name, colour and scale), kept between frames.
     star_pictures: HashMap<String, Image>,
     star_labels: std::cell::RefCell<HashMap<LabelKey, Image>>,
+    /// The planets screen's planet pictures, by star and orbit.
+    planet_globes: std::cell::RefCell<HashMap<(usize, u8), Image>>,
     flag: Option<Image>,
     /// The flag and colour picked on CHOOSE PLAYER RACE.
     banner: moo3_sim::empire::Banner,
@@ -864,6 +866,13 @@ impl InstallPainter<'_> {
 
 impl moo3_client::screen::Painter for InstallPainter<'_> {
     fn picture(&mut self, name: &str) -> Option<Image> {
+        // `-mr` asks for the picture turned to point left (the planets
+        // screen's habitability arrow, `pic_percentarrow-mr`).
+        if let Some(base) = name.strip_suffix("-mr") {
+            if let Some(p) = self.assets.picture_named(base) {
+                return Some(p.turned_left());
+            }
+        }
         self.assets.picture_named(name)
     }
 
@@ -1161,6 +1170,7 @@ impl Hud {
             fonts: HashMap::new(),
             star_pictures,
             star_labels: Default::default(),
+            planet_globes: Default::default(),
             flag,
             main: layout
                 .as_ref()
@@ -2155,9 +2165,8 @@ impl Hud {
         }
         if screen.name == main_screen::PLANETS_SCREEN {
             if let Some(id) = main_screen::shown_empire(state, player) {
-                let (mut view, mut table, spots) =
+                let (mut view, mut table, _) =
                     main_screen::planets_list(state, id, self.planet_sort, self.planet_filters);
-                main_screen::with_details(state, id, &mut table, &spots, self.planet_details);
                 let shown = main_screen::PLANET_DETAILS.get(self.planet_details);
                 view.texts.insert(
                     main_screen::PLANET_DETAILS_BOX.into(),
@@ -2165,17 +2174,19 @@ impl Hud {
                 );
                 view.texts
                     .insert(main_screen::PLANET_VIEW_BOX.into(), "Dominant".into());
-                // The picked line is marked; the wheel scrolls the list.
-                let picked = self
-                    .planet_pick
-                    .and_then(|p| spots.iter().position(|s| *s == p));
-                if let Some(row) = picked.and_then(|r| table.rows.get_mut(r)) {
-                    row[0] = format!("> {}", row[0]);
-                }
+                // The lines are drawn from their templates
+                // ([`Hud::planet_lines`]); a plain table only without them.
                 let first = self.planet_scroll.min(table.rows.len().saturating_sub(1));
                 table.rows.drain(..first);
                 content.view = view;
-                content.tables = vec![table];
+                content.tables = if self
+                    .all
+                    .contains_key(&main_screen::PLANET_LINE.to_ascii_lowercase())
+                {
+                    Vec::new()
+                } else {
+                    vec![table]
+                };
             }
         }
         if screen.name == main_screen::SHIPYARDS && self.ship_fleets {
@@ -3803,11 +3814,17 @@ impl Hud {
                     .iter()
                     .find(|a| a.name == main_screen::PLANET_LIST && a.contains(q));
                 let id = main_screen::shown_empire(state, player);
-                if let (Some(list), Some(id), Some(t)) = (list, id, content.tables.first()) {
+                if let (Some(list), Some(id)) = (list, id) {
                     let (_, _, mut spots) =
                         main_screen::planets_list(state, id, self.planet_sort, self.planet_filters);
                     spots.drain(..self.planet_scroll.min(spots.len().saturating_sub(1)));
-                    let spot = t.row_at(list.at[1], q[1]).and_then(|r| spots.get(r));
+                    let spot = match content.tables.first() {
+                        Some(t) => t.row_at(list.at[1], q[1]),
+                        None => {
+                            Some(((q[1] - list.at[1]) / main_screen::PLANET_LINE_STEP) as usize)
+                        }
+                    }
+                    .and_then(|r| spots.get(r));
                     if let Some(&(star, orbit)) = spot {
                         // A first click picks the line, for the buttons; a
                         // click on the picked line of one of the empire's
@@ -4519,6 +4536,9 @@ impl Hud {
         if screen.name == "Sitrep_screen" {
             out.extend(self.sitrep_items(screen, origin, painter));
         }
+        if screen.name == main_screen::PLANETS_SCREEN {
+            out.extend(self.planet_lines(screen, origin, state, player, painter));
+        }
         if let Some((panel, at, view)) = self.policy_panel(screen, origin, state, player, queued) {
             out.extend(lay_out(panel, at, &view, painter));
             // The chosen category stays on top of the panel's strut.
@@ -4606,6 +4626,129 @@ impl Hud {
     /// The SitRep's reports, each in its colour's template
     /// (`0x457190`), stacked down the report list from `sitrep_scroll`,
     /// as many as fit.
+    /// The planets screen's lines, each drawn from the original's line
+    /// template with its middle and details templates in it, the picked
+    /// one highlighted.
+    fn planet_lines(
+        &self,
+        screen: &moo3_data::layout::Layout,
+        origin: [f32; 2],
+        state: &GameState,
+        player: Option<EmpireId>,
+        painter: &mut InstallPainter<'_>,
+    ) -> Vec<Placed> {
+        let mut out = Vec::new();
+        let Some(spots) = self.planet_spots(state, player) else {
+            return out;
+        };
+        let Some(me) = main_screen::shown_empire(state, player) else {
+            return out;
+        };
+        let areas = moo3_client::screen::areas(screen, origin, &View::default());
+        let Some(list) = areas.iter().find(|a| a.name == main_screen::PLANET_LIST) else {
+            return out;
+        };
+        let template = |name: &str| {
+            let l = self.all.get(&name.to_ascii_lowercase())?;
+            Some((l, l.roots().next()?))
+        };
+        let Some((row, row_root)) = template(main_screen::PLANET_LINE) else {
+            return out;
+        };
+        let first = self.planet_scroll.min(spots.len().saturating_sub(1));
+        let bottom = list.at[1] + list.size[1];
+        let mut y = list.at[1];
+        for &spot in spots.iter().skip(first) {
+            if y + main_screen::PLANET_LINE_STEP > bottom + 2.0 {
+                break;
+            }
+            let Some(line) =
+                main_screen::planet_line(state, me, &self.names, spot, self.planet_details)
+            else {
+                continue;
+            };
+            let at = [list.at[0], y];
+            let shift = |d: [f32; 2]| [at[0] + d[0], at[1] + d[1]];
+            if let Some(g) = self.planet_globe(&line, painter) {
+                out.push(Placed::at(g, shift(main_screen::PLANET_PICTURE_AT)));
+            }
+            out.extend(moo3_client::screen::lay_out_node_at(
+                row, row_root, at, &line.view, painter,
+            ));
+            if let Some((l, r)) = template(line.middle) {
+                let to = shift(main_screen::PLANET_MIDDLE_AT);
+                out.extend(moo3_client::screen::lay_out_node_at(
+                    l,
+                    r,
+                    to,
+                    &line.middle_view,
+                    painter,
+                ));
+            }
+            if let Some((l, r)) = template(line.details) {
+                let to = shift(main_screen::PLANET_DETAILS_AT);
+                out.extend(moo3_client::screen::lay_out_node_at(
+                    l,
+                    r,
+                    to,
+                    &line.details_view,
+                    painter,
+                ));
+            }
+            if self.planet_pick == Some(spot) {
+                if let Some((l, r)) = template(main_screen::PLANET_PICKED) {
+                    let mut lit =
+                        moo3_client::screen::lay_out_node_at(l, r, at, &View::default(), painter);
+                    for p in &mut lit {
+                        p.fade(0.5);
+                    }
+                    out.extend(lit);
+                }
+            }
+            y += main_screen::PLANET_LINE_STEP;
+        }
+        out
+    }
+
+    /// The planets the planets screen lists, in its order, by star and
+    /// orbit.
+    fn planet_spots(
+        &self,
+        state: &GameState,
+        player: Option<EmpireId>,
+    ) -> Option<Vec<(usize, u8)>> {
+        let id = main_screen::shown_empire(state, player)?;
+        let (_, _, spots) =
+            main_screen::planets_list(state, id, self.planet_sort, self.planet_filters);
+        Some(spots)
+    }
+
+    /// A planet's picture for its line: its climate's map on a lit ball,
+    /// 50 by 50, kept once drawn.
+    fn planet_globe(
+        &self,
+        line: &main_screen::PlanetLine,
+        painter: &mut InstallPainter<'_>,
+    ) -> Option<Image> {
+        let key = (line.star, line.orbit);
+        if let Some(g) = self.planet_globes.borrow().get(&key) {
+            return Some(g.clone());
+        }
+        let ([warmth, air], variant) = line.climate?;
+        let name = self.planet_pictures.as_ref()?.pick(warmth, air, variant)?;
+        let map = painter.assets.picture_named(name);
+        let mut c = moo3_client::battle_canvas::Canvas::new([50, 50]);
+        c.globe([25.0, 25.0], 24.0, map.as_ref(), 0.0);
+        // Black outside the ball shows through.
+        for p in c.image.rgba.chunks_exact_mut(4) {
+            if p[..3] == [0, 0, 0] {
+                p[3] = 0;
+            }
+        }
+        self.planet_globes.borrow_mut().insert(key, c.image.clone());
+        Some(c.image)
+    }
+
     fn sitrep_items(
         &self,
         screen: &moo3_data::layout::Layout,

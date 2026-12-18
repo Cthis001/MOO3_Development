@@ -115,6 +115,22 @@ impl Image {
     }
 
     /// The picture mirrored left to right.
+    /// The picture turned a quarter round anticlockwise: what pointed up
+    /// points left.
+    pub fn turned_left(&self) -> Image {
+        let (w, h) = (self.width as usize, self.height as usize);
+        let mut out = Image::new(self.height, self.width);
+        for y in 0..h {
+            for x in 0..w {
+                // (x, y) goes to (y, w - 1 - x).
+                let from = (y * w + x) * 4;
+                let to = ((w - 1 - x) * h + y) * 4;
+                out.rgba[to..to + 4].copy_from_slice(&self.rgba[from..from + 4]);
+            }
+        }
+        out
+    }
+
     pub fn mirrored(&self) -> Image {
         let mut out = self.clone();
         let w = self.width as usize;
@@ -248,6 +264,26 @@ impl Placed {
 
 #[cfg(test)]
 mod tests {
+
+    #[test]
+    fn a_turned_picture_points_left() {
+        // A 2 by 3 picture with its top-left pixel lit ends 3 by 2 with
+        // that pixel at the bottom-left.
+        let mut p = Image::new(2, 3);
+        p.rgba[3] = 255;
+        let t = p.turned_left();
+        assert_eq!((t.width, t.height), (3, 2));
+        assert_eq!(t.rgba[3 * 4 + 3], 255);
+        assert_eq!(
+            t.rgba
+                .iter()
+                .skip(3)
+                .step_by(4)
+                .filter(|a| **a == 255)
+                .count(),
+            1
+        );
+    }
     use super::*;
 
     /// A 2x1 PNG: one opaque red pixel and one half-clear blue one.

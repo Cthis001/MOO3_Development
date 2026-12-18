@@ -764,7 +764,14 @@ fn place(
             if view.red.contains(&name) {
                 style.colour = Some(BROKEN_RULE);
             }
-            if let Some(&c) = view.colours.get(&name) {
+            let bare_parent = parent.split('@').next().unwrap_or(parent);
+            let by_place = format!("{bare_parent}/{name}@{},{}", pos[0], pos[1]);
+            let coloured = view
+                .colours
+                .get(&name)
+                .or_else(|| view.colours.get(&in_parent))
+                .or_else(|| view.colours.get(&by_place));
+            if let Some(&c) = coloured {
                 style.colour = Some(c);
             }
             if shared {

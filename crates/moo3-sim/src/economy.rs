@@ -600,7 +600,7 @@ pub(crate) fn fertility(cx: &Context<'_>, region: &Region) -> usize {
 
 /// Region slot 7 (`0x6bc3c0`) for a region's ecosystem and a species'
 /// climate class on the planet.
-pub(crate) fn fertility_level(tables: &PopulationTables, ecosystem: i8, class: u8) -> usize {
+pub fn fertility_level(tables: &PopulationTables, ecosystem: i8, class: u8) -> usize {
     if ecosystem == NO_REGION {
         return 1;
     }
@@ -668,9 +668,14 @@ fn farm_base(cx: &Context<'_>, f: usize, terrain: u8) -> Fixed {
 
 /// `0x6692e0`: a body's gravity factor for the race, without `GravPen`.
 fn body_gravity(cx: &Context<'_>, gravity: u8) -> Fixed {
-    let g =
-        cx.dea.gravity_effects[usize::from(gravity.min(4))][usize::from(cx.species.gravity.min(4))];
-    gravity_penalty(cx.dea, usize::from(g))
+    gravity_factor(cx.dea, gravity, cx.species.gravity)
+}
+
+/// `0x6692e0` without modifiers: the `GravityPenalties` efficiency of a
+/// body's `gravity` (0 to 4) for a race that prefers `preferred`.
+pub fn gravity_factor(dea: &DeaTables, gravity: u8, preferred: u8) -> Fixed {
+    let g = dea.gravity_effects[usize::from(gravity.min(4))][usize::from(preferred.min(4))];
+    gravity_penalty(dea, usize::from(g))
 }
 
 /// What a planet's moons add to its mines and farms (planet slot 47,

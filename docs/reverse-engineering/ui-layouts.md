@@ -1244,6 +1244,48 @@ texts by the spinner above them (`ngoRSpCP//ngoRTxSp@4,0`: a text key can
 now name any rect above it with `//`). A list's box steps to its next item
 on a click and back on a right click, where the original opens a menu.
 
+## Planets screen lines (QA v4)
+
+The original fills each line of the planets list from the template
+`PlanStat2` (716 by 79, root `PlanStat`); lines sit 77 apart, so one
+line's bottom border is the next one's top. `0x4c9030` builds a line:
+
+* **Name block** (`0x4c9910`): the planet's name and size; its picture,
+  a lit ball drawn from the planet's map; the ring round it,
+  `pic_planetringsm_NN` (`0x4c90c0`, `0x4c9120`: a planet figure / 50,
+  none on an empty planet); the habitability arrow `plsHBInd` on the
+  bar `pic_habindicator`, at y -3, 1, 7, 16, 26, 35 or 44 for climate
+  classes 0-1, 2, ... 7 (`0x4c8f70`); and the colony ship, outpost ship
+  and migration marks (`0x4c9180`).
+* **Who it is to the viewer** (`0x4c9340`): 0 the viewer's, 1 another
+  empire's, 2 no one's with the viewer's people on it, 3 no one's with
+  people, 4 empty.
+* **Middle column** (`0x4c9e70`): status 0 lays `PlStInha` in it (food,
+  minerals, industry, research, the AU line, and `0x4c9a70`'s
+  "Unrest: n" with `ico_plnts_stable` / `_unrest` / `_revolt` for
+  states 0, 1-3, 4-5); the rest lay `PlStUnin`: Gravity (`PlGrv`,
+  coloured by the race's gravity factor: green from 0.9, yellow from
+  0.7, else red, `0x4c9cd0`), Fertility (`PLFRT`) and Minerals
+  (`MINER`).
+* **Holder** (`0x4ca400`): "Controlled by:" and the empire's name for
+  statuses 0-1, "Uncontrolled" for the rest; then the species line and
+  "n% of population".
+* **Details** (`0x4cbc60`, `0x4cbb20`): the viewer's planets show the
+  DETAILS choice, in the order Build Queue, Special, Economic,
+  Classification, Military (templates `PlanStat_Det_*`); everyone
+  else's show Special (`0x4ca660`: two specials' names). The heading
+  is always `PLSRPOPU`, "Population : current / max", the most being
+  what the planet holds for the viewer's race.
+
+`PlanSelBig` highlights the picked line.
+
+Not ported yet: the species and race words of the holder column, the
+planet classes (Classification shows the first `PLCLS` word), the
+planetary queue's item names, shipyard capacity, the food and minerals
+colours' exact rule (the port: green above need, yellow at it, red
+below), and the AU line's colour rule (the port: cyan when the planet
+has AU).
+
 ## Credits
 
 `0x42a3c0` builds `Credits_Screen` (`credits.dat`): it plays
