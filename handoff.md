@@ -1,65 +1,63 @@
-# Handoff: builds refreshed from main (2026-12-18)
+# Handoff: screens match the original, QA v10 (7.11, 2026-12-19)
 
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in one place,
 [`docs/project-plan.md`](docs/project-plan.md). Older handoffs:
-`git show fbb33bd:handoff.md` (to 2026-12-18) and `git show c1a8499:handoff.md`
-(the 7.9 main menu thread).
+`git show aeb72f9:handoff.md` (7.10), `git show fbb33bd:handoff.md` and
+`git show bdad1b5:handoff.md`.
+
+## Local builds (side thread, 2026-12-18)
+
+`target/release`, `target/dist` and `dist/MOO3-0.1.0-windows-x64.zip` in
+cthis's checkout were rebuilt from main at `c1a8499`, before PRs 420 to 431,
+so they are now behind main. Each build folder has a `BUILD_COMMIT.txt`
+with the commit and the build time; rewrite it after any rebuild so QA can
+tell which commit an exe is. The Linux PC's share `MOO3_Development` is
+the checkout itself, so `target/release/moo3-client.exe` is the exe it copies.
 
 ## What this thread did
 
-No code change. Rebuilt every local build from main at `c1a8499` (PR 419).
+QA report v10 tested main c1a8499. Its Game Menu, foreign office
+portraits, turn-2 Senate news and chamber picture items were already
+fixed on main by PRs 420 and 424 to 426. I fixed the rest, one PR for
+each item, PRs 428 to 431 (plan row 7.11):
 
-* cthis's main checkout fast-forwarded from `bdad1b5` to `c1a8499`
-  (`git merge --ff-only origin/main`); worktrees left alone.
-* **`target/release`** (`cargo build --release --workspace`, 2m 13s). This
-  is also the exe the Linux PC copies: the SMB share `MOO3_Development` is
-  the checkout itself, so `HERMES.md`'s
-  `smb://192.168.86.242/moo3_development/target/release/moo3-client.exe` is
-  this build. Its commit is now written beside it in
-  **`target/release/BUILD_COMMIT.txt`** (hash, subject, build time).
-* **`target/dist`** and the player zip (`tools/package/package.ps1`, 7m 12s):
-  `dist/MOO3-0.1.0-windows-x64.zip` (7.8 MB) and its unzipped folder. Its
-  commit is in `target/dist/BUILD_COMMIT.txt`. There was no older zip to
-  delete (root `dist/` had been removed earlier); the script overwrites a
-  zip of the same version.
-* Lesson: after any rebuild, rewrite the `BUILD_COMMIT.txt` beside it, so QA
-  can tell which commit an exe is. Nothing does this automatically yet; a
-  line in `driver.sh build` and `package.ps1` would.
+* **Map (428).** The port drew the galaxy upside down. The original has y
+  growing down the screen, measured on its turn-1 capture
+  (`MOO3_RE/observed/screens/t0.png`) against the save's star places.
+  `Camera`, `shapes.wgsl` and `nebula.wgsl` now draw y down. A game opens
+  on the home star at 6 pixels a parsec of the 800 by 600 screen
+  (`Camera::open_on`). Home still fits the whole galaxy.
+* **Encyclopedia (429).** It opens on the last topic read, or on topic
+  `EROR` ("Welcome", `TFMetThe`, "Please make your selection.").
+* **Technology (430).** The RESEARCH tab lists schools in the original's
+  map order (EB, MC, EN, BS, PS, SS). Opening the screen picks Economics,
+  and a school shows its first upcoming possibility in the pane.
+* **Planets (431).** The list runs in system and orbit order, the
+  homeworld among its system's planets. Specials are named from
+  `wsSpecials`. The LOCATION map is at the original's 0.65 scale,
+  centred on the picked star.
+* **Multi-Player IP.** No change. The port fills it from its own
+  `lastIPAddress`; the QA PC never used the port's LAN join.
 
-## Next
+## What is next
 
-1. **7.8:** play from the main menu, list what stops play, fix one PR each.
-2. **4.12:** the LAN bugs in the row (the address memory is done).
-3. **7.4:** make the compare, battle and landing probes assert counts as
-   floors; fix or relax `every_section_reads_exactly` for new turn-1 saves.
+* Row 7.11's "Left" list. The one that matters most is the sim's
+  `research::map_key`. The saves keep schools and fields in an order
+  that compares ids from the last letter. The sim sorts them differently,
+  and that may change the order research points flow. Check it against
+  the autosaves before changing it, since it moves golden hashes.
+* Plan "Next up" is unchanged: 7.8 (a playable game) first.
 
-## Open leads from the 7.9 main menu thread
+## Notes for the next thread
 
-* Which game state runs the front-end menus and how its Escape (state
-  field `+4` = 4 in `tGameStateTitleScreen_v2` and the like) is handled:
-  not traced.
-* SEND MESSAGE on MULTI-PLAYER SETUP: `0x4f19e0` calls its slot `0x8c`
-  (maybe greyed at the start); not traced.
-* The CREDITS and MAIN MENU buttons on the credits screen have the same
-  bullets; whether they light like the menu's was not checked.
-* QA's screenshots of the original's credits were not to hand: the line
-  spacing (entry height from the texts' own heights) is from the code only.
-
-## Older open technical leads (carried)
-
-* Bombardment after a punishment strike is about 1.6 times the port's: read
-  `0x475bd0`'s callers `0x4869b4`, `0x4b6cef` (7.4, 7.7).
-* 5.10 classes, 46 of 533 misses: the original's per-star list of empires
-  present (`tStar +0x130`) holds more than planet owners.
-* The ruler may be rolled with the wrong ability table (`leaders.md`).
-* Nebula light scale and blend mode `0x84` not traced; galaxy dust not drawn.
-* Measuring: compare with `MOO3_COMPARE_DIR` at `MOO3_RE/longrun` or
-  `MOO3_RE/savegames_backup`.
-
-## Standing rules and lessons
-
-* Never write the owner's name in the repo, commits or PRs; use "cthis". PR
-  bodies leave out the "Requested by" line.
-* Keep cthis's main checkout on `main`; work in a worktree.
-* CI's Clippy is newer than the local one; keep loops clippy-clean anyway.
+* Captures of the original on this PC: `MOO3_RE/observed/screens`
+  (`t0.png` map, `o_planets.png` and `o_planets2.png` planets) with their
+  saves in `MOO3_RE/observed/saves`. Compare a port screenshot with:
+  `moo3-client --load "<save>" --click x,y --screenshot f.bmp --mute --no-movies`.
+  In the 1280 by 800 window the bottom tabs are at y 770 (TECHNOLOGY x
+  172, PLANETS x 841) and ENCYCLOPEDIA is at 960,12.
+* The decompiled functions from this thread are in `MOO3_RE/out/qa10_*.c`.
+* Writing a file from PowerShell 5 with `Set-Content -Encoding utf8` adds a
+  byte-order mark. That breaks the `.wgsl` shaders: wgpu fails to parse
+  them at start.

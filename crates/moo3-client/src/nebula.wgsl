@@ -35,7 +35,8 @@ fn vs(c: Corner) -> Out {
     let uv = clamp(c.uv, vec2<f32>(inset), vec2<f32>(1.0 - inset));
     let tile = vec2<f32>(f32(c.picture % 4u), f32(c.picture / 4u));
     var out: Out;
-    out.clip = vec4<f32>(px / view.half, 0.0, 1.0);
+    // The galaxy's y grows down the screen, as in the original.
+    out.clip = vec4<f32>(px.x / view.half.x, -px.y / view.half.y, 0.0, 1.0);
     out.uv = (tile + uv) / vec2<f32>(4.0, 3.0);
     out.alpha = c.alpha;
     return out;

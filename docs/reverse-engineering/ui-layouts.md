@@ -514,6 +514,26 @@ each star shows a grey square. A star an empire holds has its name under
 it in that empire's colour (the `GalaxyLevel_SystemInfo` name style).
 The dust (`FlotsamTest1` to `3`) is not drawn yet.
 
+### The map's opening view (QA v10)
+
+Measured on a capture of the original's turn-1 map (`HUMAN Turn
+0001.gam`, `MOO3_RE/observed/screens/t0.png`) against the save's star
+places: the home star Unuk is at the centre of the 800 by 600 screen,
+and Zhardan and Dabih lie 320 left and 237 up, and 177 right and 183
+up, of it. Their places differ from Unuk's by (-53.0, -39.5) and (29.5,
+-30.6) parsecs, so the map shows 6.0 pixels a parsec across and down
+alike, straight from above, and a smaller y is higher on the screen.
+The port drew the galaxy the other way up (y growing up the screen);
+`Camera` and the map shaders now draw y down. A game opens on the
+player's home star at 6.0 pixels a parsec of the 800 by 600 screen
+(`Camera::open_on`, times the window's scale); Home still shows the
+whole galaxy. The camera itself (`tUIMapDisplay`, `0x567c00`) is a 3D
+one with a distance clamped to 1 to 6 and two angles, and the galaxy
+table's `Init_Zoom` is 1.00 for every galaxy; how those give 6.0 is not
+traced. Zhardan's and Dabih's names show on the original's turn-1 map
+(other empires' home systems); the port names only the stars whose
+holder the viewer has seen.
+
 The top bar (`0x450220`, refreshed by `0x4516b0`): `EmpBudgT` shows the
 treasury (empire slot `0x44c`; green above 0, red below), and `EmpCEstT`
 next to it shows `(+%balanceEst%)`, or `(%balanceEst%)` below 0, with
@@ -1319,6 +1339,25 @@ has AU).
 * The `TECHNOLOGY` title sits on the pale `pic_titlebar`, so it is in dark
   words as on every screen title.
 
+**Order and first pick (QA v10).** The school map's keys are the ids
+right-aligned in eight bytes, compared (`0x45bd30`, `0x45bf70`) as two
+32-bit numbers, high one first, so the last letter counts most. The
+saves keep that map in its order: `TECHNOSV` lists the areas EB, MC,
+EN, BS, PS, SS and the fields SocSc, BioSc, Energ, MthCm, Const, Ecnmy
+(read from `longrun/AutoSave_00080.gam`). So the RESEARCH tab lists
+Economics & Business, Mathematics & Computers, Energy, Biological
+Sciences, Physical Sciences, Social Arts & Science. After the lines
+`0x458de7` presses the first one; a school press (`0x457a00`) fills
+UPCOMING POSSIBILITIES (`0x55be80` with allowance 5 and status 1: shown,
+with a project not yet complete, needing a field of the school) and
+presses the first, whose press (`0x458680`) puts its big picture
+(`TechAImg`), name (`TCHINFOR`) and description (`InfoTxtT`) in the
+information pane; with none the pane is cleared. The port lists the
+lines in that order (`main_screen::school_order`), picks the first line
+when the screen opens, and shows a school's first possibility until
+another is picked. The sim's own `research::map_key` puts BS before EB,
+which the saves' order does not bear out; see the plan's row 7.11.
+
 The port draws the school lines from `SchlFndR` (`Hud::school_lines`):
 the name picks the school, the arrows move its slider a step (order 57).
 The lock shows the empire's lock; no order sets one (see research.md), so
@@ -1357,6 +1396,114 @@ in the port). The port lights the picked technology's box. VIEW BY shows
 the empire's name; its list of other empires is not ported. The school's
 description string is not found yet, so that box stays empty until a
 technology is picked.
+
+## The Orion Senate chamber picture (QA v8)
+
+`OSenateR`, in the middle of the ORION SENATE tab, has an empty picture
+in the layout. The original fills it at `0x43b7ad` with
+`pic_senate%02d`, numbered by the byte at `0x9581cc`. That number is set
+once, when the foreign office is set up (`0x43c425`), to CRT
+`rand() % 5 + 1`, so each session shows one of `pic_senate01` to `05`
+(`Graphics/UI/ForeignOffice`). The port picks one the same way when its
+interface loads.
+
+## GAME MENU's New Game and Race Picks (QA v8)
+
+The drop-down's rows (`GMenuDsp`) are, from the top:
+
+1. New Game... (`NewGameR`)
+2. Race Picks... (`RacePikR`)
+3. Options...
+4. Load Game...
+5. Save Game...
+6. Quit Game...
+
+I checked these rows by clicking them in the port.
+
+* **New Game...** opens `MainUI_QuitCurrentGame_Panel` (`0x44e400`):
+  "Do you want to end the current game?" (`QUITCURG`). Its CONFIRM
+  (`0x44e340`) sets `0x9eba36` and closes the panel, ending the game. In
+  the port it goes back to the main menu. CANCEL and Escape close the
+  panel.
+* **Race Picks...** opens RACE PICKS for the player's race and empire,
+  on the picks it was set up with. Leaving it by its buttons or Escape
+  goes back to the game. The port does not change the race in play.
+
+## Shipyards FLEETS rows and the Antaran X list (QA v5)
+
+### FLEETS rows
+
+`0x514950` makes each row of the FLEETS list from `FleetList_ForceItem`
+(430 by 34). `0x514d50` fills it by kind:
+
+| Kind | Icon (`Graphics/UI/ShipDesign`) | Middle part |
+|---|---|---|
+| 0 or 1, reserves | `Fleets_reserves` | `FleetList_VarRes`, blank |
+| 2, task force | `Fleets_Starships` | `FleetList_VarTF`: size (`sdfFISiz`), mission (`sdfFIMis`), location (`sdfFILoc`) |
+| 3, system ships | `Fleets_systemships` | `FleetList_VarSys`, blank |
+
+The middle part goes at its own `_vari` place (113, 0). Every row also
+gets:
+
+* its name (`sdfFINam`);
+* its ship count (`sdfFINum`);
+* its cost (`sdfFIMaC`).
+
+Every column carries its own small heading.
+
+For a task force, `sdfFISta` covers the location with `SDSRTFOS` or
+`SDSRTFOD` on a `c4x_1pb` tile when a flag at `+0x1b` or `+0x1a` is set;
+otherwise it is empty on `c4vi_bb_1pb`. The picked row gets
+`FleetList_FleetHL` (`c4white_semi`).
+
+The port keeps a reserve at each star, so its reserve rows name the star
+in the blank middle part. It has no status flags yet. Size and mission
+names run past their 40-wide cells in the port's font.
+
+### Antaran X list
+
+On the Victory STATUS tab, each Antaran X row (`AntrnXnR`) holds three
+texts in one rect: name, status and description. The description's flags
+(`0x2a4`) include `0x200`, so it breaks into lines under the name. The
+port now breaks such a text even when it shares a rect with others.
+
+## Personnel on the first turn (QA v5)
+
+On the first turn of a new game the original shows the following.
+
+* LEADERS: "Your High Council is empty." (`LDRSPHCO`). The council
+  holds the leaders an empire hires, not its ruler and deputy. The port
+  hires no leaders yet, so its council stays empty; before this it listed
+  the ruler and deputy.
+* ESPIONAGE: AGENTS IN THE FIELD lists only empires the player has met.
+  `0x4355a0` uses the same test for the in-box: contact above 0
+  (`0x5bdf80`). The sim's contact is right here: a new game starts with
+  none.
+* RECALL AGENTS (`espRReAg`) is greyed until a picked empire holds the
+  player's agents.
+
+## Victory OVERVIEW's naval balance flags (QA v4)
+
+`OursBBox` and `ThrsBBox`, beside "Ours" and "Theirs", show the two
+empires' flags. `0x45e1bd` calls `0x6b4400` with 0, which gives
+`pflag%02d_cr` (`0x6b3aa0`). It is tinted with the empire's colour
+(`0x6b3a80` of its `+0x1a`). The counts themselves were already filled
+(QA v4's "Theirs 0" does not show on the turn-80 save).
+
+## Victory screen's HISTORY list (QA v5)
+
+`Victory_Powergraph_Panel`'s list (`EmprsLst`) stacks a row of
+`EmprsTmp` (171 by 25) for each empire: the viewer and every empire it
+has met. Each row has these parts:
+
+* a tick box (`IncEmprB`) that puts the empire on the graph;
+* its flag (`EmprFlgG`, `pflagNN_g` in the empire's colour);
+* its name.
+
+Clicking a row picks the empire whose turn data the panel shows. "Graph
+Empire History By" (`GraphByB`) lists `HISTR`: Planets, Technology Level,
+Population Count, Score. The port keeps no turn-by-turn history yet, so
+the graph stays empty and the box shows Planets.
 
 ## Foreign office portraits and the matrix's colours (QA v5)
 
@@ -1452,6 +1599,24 @@ colour, and the picked planet's star gets a white box. The original's map
 can be dragged and zoomed; the port's cannot, and clicks inside it do
 nothing.
 
+QA v10 found the port's box dim and sparse. It now draws the map as the
+original's: 0.65 of the galaxy map, so its pictures at 0.65 and 0.65 of
+the map's opening 6 pixels a parsec (3.9), centred on the picked
+planet's star (on the home star before a pick), with stars past the
+box's edge left out.
+
+**List order (QA v10).** `0x4c8760` builds the list with `0x4ce910`:
+`0x4ce690` walks every system in index order and each orbit from the
+first to 12, keeping the planets the viewer knows (`0x4cc2b0`), then
+`0x4ce870` partitions by the ticked filters and stable-sorts by PRIMARY
+and SECONDARY (none at first). So the list is one run in system and
+orbit order, the viewer's planets among the rest: the original's turn-1
+list (capture `o_planets.png`) starts Unuk I to IV, its homeworld Unuk
+VI further down. The port had put its own planets first. The specials
+in the Special details are named from `wsSpecials` (`spVolc`, "Active
+Volcanoes"); the port looked them up with the id's padding and showed
+the raw id.
+
 ## Galactic Encyclopedia (QA v4)
 
 The top bar's ENCYCLOPEDIA button (`ency_rct`) opens `EncyclopediaScreen`
@@ -1476,6 +1641,13 @@ headings, each chapter, and under a chapter with more than one topic its
 topics. The subject index lists every topic by title. A row opens its
 topic, and clicking See Also opens the first related topic. Keyword search
 is not ported.
+
+Opening it (QA v10, `0x4b7fa0`) sets the table of contents and calls
+`0x4b7b60` with the last topic read, kept in the game state at `+0x30`
+and `+0x34`. With none, or one the strings lack, it shows topic `EROR`
+(`0x4b7540` with `EGT_EROR`): the title "*Welcome" with its leading "*"
+dropped (any title's is), the picture `TFMetThe`, and "Please make your
+selection.". The port opens on the last topic read, or that one.
 
 ## Credits
 

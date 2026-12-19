@@ -59,7 +59,8 @@ fn vs(@builtin(vertex_index) vi: u32, s: Shape) -> Out {
         local = c * r;
     }
     var out: Out;
-    out.clip = vec4<f32>(px / view.half, 0.0, 1.0);
+    // The galaxy's y grows down the screen, as in the original.
+    out.clip = vec4<f32>(px.x / view.half.x, -px.y / view.half.y, 0.0, 1.0);
     out.local = local;
     out.color = s.color;
     out.size = s.size;

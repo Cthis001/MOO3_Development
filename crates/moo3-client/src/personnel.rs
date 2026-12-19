@@ -135,6 +135,14 @@ fn others(state: &GameState, me: EmpireId) -> Vec<EmpireId> {
         .empires
         .iter()
         .filter(|e| e.alive && e.id != me && e.id != moo3_sim::empire::NEW_ORIONS)
+        .filter(|e| {
+            // Only empires the player has met: on the first turn the
+            // original's list is empty.
+            state
+                .diplomacy
+                .relation(me, e.id)
+                .is_some_and(|r| r.contact > 0)
+        })
         .map(|e| e.id)
         .collect()
 }
@@ -191,8 +199,11 @@ fn activity(state: &GameState, spy: &Spy, strings: Option<&moo3_data::Strings>) 
     }
 }
 
-/// The LEADERS tab: the High Council (the ruler and the deputy, the
-/// leaders the port keeps) and the picked one's details.
+/// The LEADERS tab: the High Council and the picked leader's details.
+/// The council holds the leaders an empire hires; its ruler and deputy
+/// are not among them, so on the first turn the original's council is
+/// empty ("no council"). The port hires no leaders yet, so it shows the
+/// empty council the original starts with.
 pub fn leaders_content(
     state: &GameState,
     player: Option<EmpireId>,
@@ -200,51 +211,15 @@ pub fn leaders_content(
     strings: Option<&moo3_data::Strings>,
 ) -> ScreenContent {
     let mut c = ScreenContent::default();
-    let Some(e) = shown_empire(state, player).and_then(|id| state.empire(id)) else {
+    if shown_empire(state, player)
+        .and_then(|id| state.empire(id))
+        .is_none()
+    {
         return c;
-    };
-    let rules = state.races.as_deref();
-    let mut council = Table::new(COUNCIL, &[0, 600], &[]);
-    let mut details = Vec::new();
-    if let Some(r) = &e.ruler {
-        council.rows.push(vec![r.name.full(), "Ruler".into()]);
-        use moo3_data::rules::leader::{TraitRow, TRAIT_COLUMNS};
-        let leaders = rules.map(|x| &x.leaders);
-        let row = |rows: Option<&Vec<TraitRow<TRAIT_COLUMNS>>>, i: u8| {
-            rows.and_then(|t| t.get(usize::from(i)))
-                .map(|t| t.name.clone())
-                .unwrap_or_default()
-        };
-        details.push(vec![
-            r.name.full(),
-            format!(
-                "Ability {}, ambition {}, luck {}",
-                r.ability, r.ambition, r.luck
-            ),
-            format!("Clout {}, loyalty {}", r.persuasion, r.loyalty),
-            format!(
-                "{}: {}, {}",
-                row(leaders.map(|l| &l.style), r.style),
-                row(leaders.map(|l| &l.kind), r.kind),
-                row(leaders.map(|l| &l.nature), r.nature)
-            ),
-        ]);
     }
-    if let Some(d) = &e.deputy {
-        council
-            .rows
-            .push(vec!["Deputy".into(), "Vice-Leader".into()]);
-        details.push(vec![
-            "Deputy".into(),
-            format!("Ability {}, luck {}", d.ability, d.luck),
-        ]);
-    }
+    let council = Table::new(COUNCIL, &[0, 600], &[]);
+    let details: Vec<Vec<String>> = Vec::new();
     let picked = picks.leader.min(details.len().saturating_sub(1));
-    for (i, row) in council.rows.iter_mut().enumerate() {
-        if i == picked {
-            row[0] = format!("> {}", row[0]);
-        }
-    }
     let count = council.rows.len();
     let v = &mut c.view;
     let header = if count == 0 {
@@ -396,6 +371,15 @@ pub fn espionage_content(
             ]);
         }
         c.tables.push(agents);
+        // RECALL AGENTS is greyed until a picked empire holds agents.
+        let any = picks.field.is_some_and(|them| {
+            spies
+                .iter()
+                .any(|(_, s)| abroad(s) && s.target == Some(them))
+        });
+        if !any {
+            c.view.buttons.insert(RECALL.into(), 3);
+        }
     }
     c
 }
@@ -579,6 +563,36 @@ mod tests {
         GameState::with_empires(4, &GalaxyConfig::default(), &setups)
     }
 
+    /// Puts `a` and `b` in contact.
+    fn meet(state: &mut GameState, a: EmpireId, b: EmpireId) {
+        use moo3_sim::diplomacy as d;
+        let party = |id| d::Party {
+            id,
+            species: 0,
+            government: 0,
+            no_slaves: false,
+            mods: Default::default(),
+            gross_product: 0,
+            research: 0,
+            series: 0,
+            member: false,
+        };
+        let (lo, hi) = if a < b { (a, b) } else { (b, a) };
+        if let Some(r) = state.diplomacy.relation_mut(a, b) {
+            r.contact = 1;
+            return;
+        }
+        let r = d::new_relation(
+            &moo3_data::rules::DiplomacyRules::default(),
+            &party(lo),
+            &party(hi),
+            1,
+        );
+        let rel = &mut state.diplomacy.relations;
+        let at = rel.partition_point(|x| x.empires < (lo, hi));
+        rel.insert(at, r);
+    }
+
     /// Gives `me` a spy on the bench and one abroad in `them`.
     fn with_spies(state: &mut GameState, me: EmpireId, them: EmpireId) {
         let rules = moo3_data::rules::SpyRules::default();
@@ -614,9 +628,23 @@ mod tests {
         assert!(line.rows[0][0].ends_with("(new)"));
         assert_eq!(training_index(&state, Some(me), &queued, 0), Some(None));
         assert_eq!(training_index(&state, Some(me), &queued, 1), None);
-        // The agents list names every other empire, the New Orions aside.
+        // The agents list names the empires the player has met, the New
+        // Orions aside: none at the start, as in the original.
         let agents = c.tables.iter().find(|t| t.rect == AGENTS).unwrap();
-        assert_eq!(agents.rows.len(), state.empires.len() - 2);
+        let met = state
+            .empires
+            .iter()
+            .filter(|e| e.id != me && e.id != moo3_sim::empire::NEW_ORIONS)
+            .filter(|e| {
+                state
+                    .diplomacy
+                    .relation(me, e.id)
+                    .is_some_and(|r| r.contact > 0)
+            })
+            .count();
+        assert_eq!(agents.rows.len(), met);
+        // With no agents abroad, RECALL AGENTS is greyed.
+        assert_eq!(c.view.buttons.get(RECALL), Some(&3));
     }
 
     #[test]
@@ -624,6 +652,8 @@ mod tests {
         let mut state = game();
         let (me, them) = (state.empires[1].id, state.empires[2].id);
         with_spies(&mut state, me, them);
+        // Spies go only into empires the player has met.
+        meet(&mut state, me, them);
         let mut picks = Picks {
             spy_list: true,
             ..Picks::default()

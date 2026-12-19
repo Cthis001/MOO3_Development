@@ -173,11 +173,30 @@ pub const SCHOOL_NAME_END: f32 = 99.0;
 /// track.
 const SCHOOL_TRACK: f32 = 60.0;
 
+/// The schools in the order the RESEARCH tab lists them, by school: the
+/// empire's school map (`0x458de7`), whose ids sit right-aligned in eight
+/// bytes and compare from the last letter back. The original's saves
+/// keep the map in that order: EB, MC, EN, BS, PS, SS (Economics,
+/// Mathematics, Energy, Biology, Physical, Social).
+pub fn school_order(state: &GameState) -> Vec<usize> {
+    let Some(rules) = state.races.as_ref().map(|r| &r.research) else {
+        return Vec::new();
+    };
+    let key = |id: &str| {
+        let mut padded = format!("{id:>8}").into_bytes();
+        padded.reverse();
+        padded
+    };
+    let mut order: Vec<usize> = (0..rules.schools.len()).collect();
+    order.sort_by_key(|&k| key(&rules.schools[k].id));
+    order
+}
+
 /// The RESEARCH tab's school lines as the original fills them
-/// (`0x458de7`): the school's name, its funding slider and per cent,
-/// its lock, and a level. The level is the level of the school's last
-/// field in the empire's field list, as the original's loop leaves it
-/// (each matching field overwrites the one before).
+/// (`0x458de7`), in [`school_order`]: the school's name, its funding
+/// slider and per cent, its lock, and a level. The level is the level of
+/// the school's last field in the empire's field list, as the original's
+/// loop leaves it (each matching field overwrites the one before).
 pub fn school_lines(
     state: &GameState,
     e: &moo3_sim::Empire,
@@ -188,7 +207,10 @@ pub fn school_lines(
         return Vec::new();
     };
     let mut out = Vec::new();
-    for (k, (rule, s)) in rules.schools.iter().zip(&e.tech.schools).enumerate() {
+    for k in school_order(state) {
+        let (Some(rule), Some(s)) = (rules.schools.get(k), e.tech.schools.get(k)) else {
+            continue;
+        };
         let to = school_slider(queued, &rule.id, s.slider);
         let level = rules
             .fields
@@ -213,7 +235,8 @@ pub fn school_lines(
     out
 }
 
-/// The orders a school line's arrows give: up a step, down a step.
+/// The orders a school line's arrows give, line by line in
+/// [`school_order`]: up a step, down a step.
 pub fn school_orders(
     state: &GameState,
     e: &moo3_sim::Empire,
@@ -222,10 +245,9 @@ pub fn school_orders(
     let Some(rules) = state.races.as_ref().map(|r| &r.research) else {
         return Vec::new();
     };
-    rules
-        .schools
-        .iter()
-        .zip(&e.tech.schools)
+    school_order(state)
+        .into_iter()
+        .filter_map(|k| Some((rules.schools.get(k)?, e.tech.schools.get(k)?)))
         .map(|(rule, s)| {
             let to = school_slider(queued, &rule.id, s.slider);
             let set = |slider: u8| Command::SetSchoolSlider {
@@ -294,7 +316,12 @@ pub fn research_details(
         .tables
         .iter_mut()
         .find(|t| t.rect == "SchoolsR")
-        .and_then(|t| t.rows.get_mut(picks.school))
+        .and_then(|t| {
+            let row = school_order(state)
+                .iter()
+                .position(|&k| k == picks.school)?;
+            t.rows.get_mut(row)
+        })
     {
         row[0] = format!("> {}", row[0]);
     }
@@ -314,10 +341,16 @@ pub fn research_details(
             .unwrap_or_default()
     };
     let shown = upcoming(state, e, picks.school);
+    // Picking a school picks its first possibility (`0x457a00`), whose
+    // picture and description fill the information pane (`0x458680`).
+    let picked = picks
+        .upcoming
+        .filter(|i| shown.contains(i))
+        .or_else(|| shown.first().copied());
     for (k, rect) in UPCOMING.iter().enumerate() {
         match shown.get(k) {
             Some(&i) => {
-                let mark = if picks.upcoming == Some(i) { "> " } else { "" };
+                let mark = if picked == Some(i) { "> " } else { "" };
                 c.view
                     .texts
                     .insert((*rect).into(), format!("{mark}{}", name(i)));
@@ -333,7 +366,7 @@ pub fn research_details(
     }
     // The information pane: the picked possibility's picture with its
     // name under it, then its description.
-    match picks.upcoming.filter(|i| shown.contains(i)) {
+    match picked {
         Some(i) => {
             c.view.texts.insert("UpInfLst/Header@0,0".into(), name(i));
             c.view.texts.insert("InfoTxtR".into(), text(i));
@@ -1223,8 +1256,11 @@ pub const WAITING_TEXT: &str = "waiting/@164,138";
 /// The GAME MENU button, its drop-down list and the list's items.
 pub const GAME_MENU: &str = "GmeMenuR";
 pub const GAME_MENU_LIST: &str = "GMenuDsp";
-/// The port does Options, Save Game, Load Game and Quit Game; New Game
-/// and Race Picks show but only close the list.
+/// New Game... asks whether to end the game; Race Picks... shows the
+/// player's race picks.
+pub const NEW_GAME: &str = "NewGameR";
+pub const RACE_PICKS: &str = "RacePikR";
+pub const QUIT_CURRENT_PANEL: &str = "MainUI_QuitCurrentGame_Panel";
 pub const QUIT_GAME: &str = "QutGameR";
 pub const OPTIONS: &str = "GenOptsR";
 pub const SAVE_GAME: &str = "SavGameR";
@@ -1857,7 +1893,10 @@ pub fn screen_content(
             let mut schools =
                 Table::new("SchoolsR", &[0, 330, 540], &["SCHOOL", "FUNDING", "POINTS"]);
             if let Some(rules) = rules {
-                for (rule, s) in rules.schools.iter().zip(&e.tech.schools) {
+                let lines = school_order(state)
+                    .into_iter()
+                    .filter_map(|k| Some((rules.schools.get(k)?, e.tech.schools.get(k)?)));
+                for (rule, s) in lines {
                     let to = school_slider(queued, &rule.id, s.slider);
                     let funding = if to == s.slider {
                         format!("{}%", s.slider)
@@ -3554,6 +3593,76 @@ fn line_ships(state: &GameState, me: EmpireId, line: FleetLine) -> Vec<&moo3_sim
 /// where, ships, upkeep-free cost) with the picked line marked, the
 /// picked line's ships by design (name, size, mission, how many, cost),
 /// and the Show boxes.
+/// The FLEETS list's rows (`FleetList_ForceItem`, 34 high, `0x514d50`):
+/// an icon by kind (`Fleets_Starships` for a task force,
+/// `Fleets_reserves` for the reserve), the name, ships and upkeep cost,
+/// and in the `_vari` slot `FleetList_VarTF` (size, mission, location) or
+/// `FleetList_VarRes`. Each column carries its own heading.
+pub const FLEET_ITEM: &str = "FleetList_ForceItem";
+pub const FLEET_ITEM_STEP: f32 = 34.0;
+pub const FLEET_VAR_TF: &str = "FleetList_VarTF";
+pub const FLEET_VAR_RESERVE: &str = "FleetList_VarRes";
+
+/// A line's row: what its item and its middle part show, and which
+/// layout that middle part is.
+pub fn fleet_item(
+    state: &GameState,
+    me: EmpireId,
+    line: FleetLine,
+) -> Option<(View, &'static str, View)> {
+    let e = state.empire(me)?;
+    let rules = state.fleet_rules.as_ref().map(|f| &f.task_forces);
+    let ships = line_ships(state, me, line);
+    let cost: i64 = ships
+        .iter()
+        .filter_map(|s| e.designs.get(usize::from(s.design)))
+        .map(|d| d.cost.trunc())
+        .sum();
+    let mut item = View::default();
+    let mut var = View::default();
+    let (name, icon, layout) = match line {
+        FleetLine::TaskForce(id) => {
+            let t = state.fleets.task_forces.iter().find(|t| t.id == id)?;
+            let size = rules
+                .and_then(|r| r.sizes.get(usize::from(t.size)))
+                .map(|s| s.name.clone())
+                .unwrap_or_default();
+            let mission = rules
+                .and_then(|r| r.missions.get(usize::from(t.mission)))
+                .map(|m| m.name.clone())
+                .unwrap_or_default();
+            let at = if t.travel.is_some() {
+                format!(
+                    "to {}",
+                    fleet_star(state, t.travel.as_ref().map_or(t.star, |l| l.to))
+                )
+            } else {
+                fleet_star(state, t.star)
+            };
+            var.texts.insert("sdfFISiz".into(), size);
+            var.texts.insert("sdfFIMis".into(), mission);
+            var.texts.insert("sdfFILoc".into(), at);
+            // No status (out of supply and the like) to show: its words
+            // are empty.
+            var.texts.insert("sdfFISta".into(), String::new());
+            (t.name.clone(), "Fleets_Starships", FLEET_VAR_TF)
+        }
+        FleetLine::Reserve(star) => {
+            // The original's reserve row leaves this part blank; the port
+            // has a reserve at each star and names the star.
+            var.texts
+                .insert("_vari//@9,16".into(), fleet_star(state, star));
+            ("Reserves".to_owned(), "Fleets_reserves", FLEET_VAR_RESERVE)
+        }
+    };
+    item.texts.insert("sdfFINam".into(), name);
+    item.texts
+        .insert("sdfFINum".into(), ships.len().to_string());
+    item.texts.insert("sdfFIMaC".into(), cost.to_string());
+    item.pictures.insert("EUINRect".into(), icon.into());
+    Some((item, layout, var))
+}
+
 pub fn fleets_content(
     state: &GameState,
     player: Option<EmpireId>,
@@ -3569,58 +3678,9 @@ pub fn fleets_content(
         return c;
     };
     let Some(e) = state.empire(me) else { return c };
-    let rules = state.fleet_rules.as_ref().map(|f| &f.task_forces);
-    let cost = |ships: &[&moo3_sim::fleet::Ship]| -> i64 {
-        ships
-            .iter()
-            .filter_map(|s| e.designs.get(usize::from(s.design)))
-            .map(|d| d.cost.trunc())
-            .sum()
-    };
-    let mut list = Table::new(
-        FLEET_LIST,
-        &[0, 230, 370, 530, 780, 870],
-        &["NAME", "SIZE", "MISSION", "LOCATION", "SHIPS", "COST"],
-    );
-    for line in fleet_lines(state, me, picks) {
-        let ships = line_ships(state, me, line);
-        let mark = if picks.line == Some(line) { "> " } else { "" };
-        let row = match line {
-            FleetLine::TaskForce(id) => {
-                let Some(t) = state.fleets.task_forces.iter().find(|t| t.id == id) else {
-                    continue;
-                };
-                let size = rules
-                    .and_then(|r| r.sizes.get(usize::from(t.size)))
-                    .map(|s| s.name.clone())
-                    .unwrap_or_default();
-                let mission = rules
-                    .and_then(|r| r.missions.get(usize::from(t.mission)))
-                    .map(|m| m.name.clone())
-                    .unwrap_or_default();
-                let at = if t.travel.is_some() {
-                    format!(
-                        "to {}",
-                        fleet_star(state, t.travel.as_ref().map_or(t.star, |l| l.to))
-                    )
-                } else {
-                    fleet_star(state, t.star)
-                };
-                vec![format!("{mark}{}", t.name), size, mission, at]
-            }
-            FleetLine::Reserve(star) => vec![
-                format!("{mark}Reserves"),
-                String::new(),
-                String::new(),
-                fleet_star(state, star),
-            ],
-        };
-        let mut row = row;
-        row.push(ships.len().to_string());
-        row.push(cost(&ships).to_string());
-        list.rows.push(row);
-    }
-    c.tables.push(list);
+    // The list draws a row of the original's own for each line
+    // ([`fleet_item`]); this table only keeps the list's place.
+    c.tables.push(Table::new(FLEET_LIST, &[0], &[]));
     let ship_missions = state.fleet_rules.as_ref().map(|f| &f.task_forces.ships);
     // The layout draws this list's headings itself.
     let mut ships = Table::new(FLEET_SHIPS, &[0, 300, 470, 670, 850], &["", "", "", "", ""]);
@@ -4146,11 +4206,66 @@ pub fn victory_history(state: &GameState, them: EmpireId) -> ScreenContent {
         t.insert(k.into(), "-".into());
     }
     t.insert("TurnNumR".into(), (state.turn + 1).to_string());
-    t.insert("GraphByR".into(), e.name.clone());
+    // What the graph shows: the first of `HISTR` (Planets, Technology
+    // Level, Population Count, Score) until another is picked.
+    t.insert("GraphByR".into(), "Planets".into());
     c
 }
 
+/// The HISTORY tab's list of empires (`EmprsLst`, rows of `EmprsTmp`, 25
+/// high): the viewer and every empire it has met, each with its box to
+/// graph it (ticked) and its flag in its colour. The analysed one is lit.
+pub const HISTORY_LIST: &str = "EmprsRct";
+pub const HISTORY_ROW: &str = "EmprsTmp";
+pub const HISTORY_ROW_STEP: f32 = 25.0;
+pub const HISTORY_ROWS: usize = 6;
+
+/// The HISTORY tab's empires: the viewer first, then those it has met.
+pub fn history_empires(state: &GameState, viewer: EmpireId) -> Vec<EmpireId> {
+    let mut out = vec![viewer];
+    out.extend(diplomacy_empires(state, viewer));
+    out
+}
+
+/// A row of the HISTORY tab's list.
+pub fn history_row(state: &GameState, id: EmpireId, picked: bool) -> View {
+    let mut v = View::default();
+    let Some(e) = state.empire(id) else {
+        return v;
+    };
+    v.texts.insert(HISTORY_ROW.into(), e.name.clone());
+    v.checks.insert("IncEmprR".into(), true);
+    v.pictures
+        .insert("EmprFlgR".into(), format!("pflag{:02}_g", e.flag));
+    let c = crate::scene::empire_color(state, id);
+    v.tints.insert(
+        "EmprFlgR".into(),
+        [c[0], c[1], c[2]].map(|x| (x.clamp(0.0, 1.0) * 255.0).round() as u8),
+    );
+    if !picked {
+        v.tints
+            .insert(format!("{HISTORY_ROW}/c4white_semi"), [0, 0, 0]);
+        v.unlit.push(HISTORY_ROW.into());
+    }
+    v
+}
+
 fn victory_overview(state: &GameState, me: EmpireId, them: EmpireId, view: &mut View) {
+    // The naval balance's two flags (`0x45e1bd`): each empire's
+    // `pflagNN_cr` in its colour; the boxes' frames stay white.
+    for (rect, id) in [("OursBBox", me), ("ThrsBBox", them)] {
+        if let Some(e) = state.empire(id) {
+            view.pictures
+                .insert(rect.into(), format!("pflag{:02}_cr", e.flag));
+            let c = crate::scene::empire_color(state, id);
+            view.tints.insert(
+                rect.into(),
+                [c[0], c[1], c[2]].map(|x| (x.clamp(0.0, 1.0) * 255.0).round() as u8),
+            );
+            view.tints
+                .insert(format!("{rect}/c4black_wb_1pb"), [255, 255, 255]);
+        }
+    }
     let empire = |id: EmpireId| state.empires.get(id.0 as usize);
     let mut set = |k: &str, v: String| {
         view.texts.insert(k.into(), v);
@@ -4703,6 +4818,10 @@ pub fn known_planet_rows(state: &GameState, empire: EmpireId) -> Vec<PlanetRow> 
             });
         }
     }
+    // One list in system order, each system's planets by orbit, the
+    // empire's own among the rest (`0x4ce690`): the original's turn-1
+    // list starts with the home system's first planet, not the homeworld.
+    out.sort_by_key(|r| (r.star, r.orbit));
     out
 }
 
@@ -4850,14 +4969,15 @@ pub const PLANET_DETAILS: [&str; 5] = [
 ];
 /// The planets screen's tabs (`SMRTAPTR` targets): INFORMATION, and
 /// LOCATION with its map, laid out in `PlanHold` of the screen's
-/// LOCATION layout. The map's black box, and how big a star picture is
-/// drawn in it (the original's map is at 0.65; the pictures are drawn at
-/// a quarter of that, to fit the box).
+/// LOCATION layout. The map's black box, and the scale of the galaxy map
+/// in it (`0x4cc5e9`: 0.65), which sizes its star pictures and its
+/// parsecs: the main map's opening 6 pixels a parsec times 0.65.
 pub const PLANETS_INFORMATION: &str = "Planets_Info2";
 pub const PLANETS_LOCATION: &str = "Planets_Location";
 pub const PLANETS_LOCATION_SCREEN: &str = "Planets_Screen_Location";
 pub const PLANETS_MAP: &str = "plsLocG1";
-pub const PLANETS_MAP_STAR: f32 = 0.65 / 4.0;
+pub const PLANETS_MAP_STAR: f32 = 0.65;
+pub const PLANETS_MAP_ZOOM: f32 = 6.0 * PLANETS_MAP_STAR;
 
 const PLANET_DETAIL_TEMPLATES: [&str; 5] = [
     "PlanStat_Det_Queue",
@@ -5144,8 +5264,11 @@ pub fn planet_line(
                 .iter()
                 .chain(b.regions.iter().flat_map(|r| r.specials.iter()));
             for s in all {
+                // The id is eight bytes, padded with nothing or spaces;
+                // its words are in wsSpecials ("spVolc": Active Volcanoes).
                 let key = s.name.to_string();
-                let name = names.strings.get(&key).unwrap_or(&key).to_owned();
+                let key = key.trim_matches(|c: char| c == '\0' || c == ' ');
+                let name = names.strings.get(key).unwrap_or(key).to_owned();
                 if !specials.contains(&name) {
                     specials.push(name);
                 }
@@ -6455,7 +6578,12 @@ mod tests {
             ..picks
         };
         let c = fleets_content(&state, Some(me), picked);
-        assert!(c.tables[0].rows[0][0].starts_with("> "));
+        // The line's own row: the task force's icon, name and middle part.
+        let (item, var_layout, var) = fleet_item(&state, me, lines[0]).unwrap();
+        assert_eq!(item.pictures["EUINRect"], "Fleets_Starships");
+        assert_eq!(var_layout, FLEET_VAR_TF);
+        assert!(!item.texts["sdfFINam"].is_empty());
+        assert!(var.texts.contains_key("sdfFIMis"));
         assert!(!c.tables[1].rows.is_empty());
         assert!(c.view.checks[FLEET_SHOW_KEYS[0]]);
         // Disbanding sends its ships to the reserve, which then has a line.
@@ -6638,6 +6766,33 @@ mod tests {
         let h = victory_history(&state, me);
         assert!(h.view.texts["PlntCntR#2"].parse::<u32>().unwrap() > 0);
         assert!(h.view.hide.iter().any(|x| x == "PowerGrf"));
+        // Its list: the viewer first, then the empires it has met, each
+        // with its flag; only the analysed one is lit.
+        let list = history_empires(&state, me);
+        assert_eq!(list[0], me);
+        assert_eq!(&list[1..], diplomacy_empires(&state, me).as_slice());
+        let row = history_row(&state, me, false);
+        assert_eq!(row.texts[HISTORY_ROW], state.empire(me).unwrap().name);
+        assert!(row.pictures["EmprFlgR"].starts_with("pflag"));
+        assert!(row.unlit.contains(&HISTORY_ROW.to_string()));
+        assert!(history_row(&state, me, true).unlit.is_empty());
+    }
+
+    #[test]
+    fn the_planets_list_runs_in_system_and_orbit_order() {
+        let Some(state) = crate::orders::tests::real_game() else {
+            eprintln!("skipped: set MOO3_INSTALL_DIR to a Master of Orion 3 install to run");
+            return;
+        };
+        let me = EmpireId(1);
+        let rows = known_planet_rows(&state, me);
+        let spots: Vec<_> = rows.iter().map(|r| (r.star, r.orbit)).collect();
+        let mut sorted = spots.clone();
+        sorted.sort();
+        assert_eq!(spots, sorted);
+        // The homeworld is among its system's planets, not put first.
+        let home = state.empire(me).and_then(|e| e.home).unwrap().0 as usize;
+        assert!(rows.iter().any(|r| r.own && r.star == home));
     }
 
     #[test]
@@ -6664,11 +6819,24 @@ mod tests {
         };
         research_details(&mut c, &state, Some(me), &names, picks);
         assert_eq!(c.view.texts["OvervLst"], "words");
-        assert!(c.tables[0].rows[1][0].starts_with("> "));
+        // The schools are listed in the original's map order, Economics
+        // first (the saves keep EB, MC, EN, BS, PS, SS); school 1 is EB.
+        let order = school_order(&state);
+        let rules = &state.races.as_ref().unwrap().research;
+        let ids: Vec<&str> = order.iter().map(|&k| rules.schools[k].id.trim()).collect();
+        assert_eq!(ids, ["EB", "MC", "EN", "BS", "PS", "SS"]);
+        assert!(c.tables[0].rows[0][0].starts_with("> "));
+        // With none picked, the school's first possibility is the one
+        // shown and marked.
+        if let Some(&first) = upcoming(&state, e, 1).first() {
+            let name = Names::get(&names.techs, &rules.applications[first].id);
+            assert_eq!(c.view.texts["UpInfLst/Header@0,0"], name);
+        }
         // The school lines: name, per cent, level and lock for each.
         let lines = school_lines(&state, e, &names, &[]);
         assert_eq!(lines.len(), e.tech.schools.len());
-        for (v, s) in lines.iter().zip(&e.tech.schools) {
+        for (v, &k) in lines.iter().zip(&order) {
+            let s = &e.tech.schools[k];
             assert_eq!(v.texts["FndPercR"], format!("{}%", s.slider));
             assert!(v.texts["SchlNmeR@261,0"].parse::<u8>().is_ok());
             assert_eq!(v.checks["FndLockR"], s.locked);

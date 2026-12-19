@@ -934,7 +934,8 @@ fn elect(senate: &mut Senate) {
 }
 
 /// `0x5c2e80`: the senate puts a random law forward, unless it is in
-/// force already; a member must second it by the next turn.
+/// force already, and tells the members (`BillProposed`); a member must
+/// second it by the next turn.
 fn put_law_forward(senate: &mut Senate, rules: &SenateRules, rng: &mut GameRng) {
     if rules.laws.is_empty() {
         return;
@@ -945,6 +946,18 @@ fn put_law_forward(senate: &mut Senate, rules: &SenateRules, rng: &mut GameRng) 
     }
     let mut b = Bill::new(BillId::Law(row), None, None);
     b.stage = 1;
+    // The members hear of it (`BillProposed`): the original tells the
+    // local player when it has a seat; the port tells every member.
+    for e in sitting(senate) {
+        senate.reports.push(
+            crate::reports::Report::new(e, crate::reports::kind::BILL_PROPOSED).value1(
+                crate::reports::Value::Bill {
+                    id: b.id,
+                    target: b.target,
+                },
+            ),
+        );
+    }
     senate.bills.push(b);
 }
 
@@ -1161,6 +1174,13 @@ mod tests {
         g.turn();
         assert_eq!(g.senate.bills.len(), 1);
         assert!(g.senate.next_law >= 10 && g.senate.next_law < 23);
+        // Every member hears of the law put forward.
+        let told: Vec<u32> = std::mem::take(&mut g.senate.reports)
+            .into_iter()
+            .filter(|r| r.kind == crate::reports::kind::BILL_PROPOSED)
+            .map(|r| r.empire.0)
+            .collect();
+        assert_eq!(told, [0, 1]);
         let BillId::Law(row) = g.senate.bills[0].id else {
             panic!("a law");
         };
