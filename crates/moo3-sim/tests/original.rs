@@ -1299,3 +1299,86 @@ fn saved_events_rates_and_labourers_carry_on() {
          {units} ground units compared"
     );
 }
+
+/// A turn-1 save keeps a person's starting ships free: the original forms
+/// their task forces (`StartingTaskForces`) on turn 1 after the save is
+/// written (`tAIMilitary_v9`), so loading one shows them. The units' cost
+/// the finance adviser reads stays the reserve's, as the original's
+/// ledger shows it, and the ledger's Orion Senate trade comes from the
+/// save (`+0x338`).
+#[test]
+fn a_turn_1_save_forms_the_starting_task_forces() {
+    use moo3_sim::empire::Controller;
+    use std::sync::Arc;
+    let saves = saves();
+    if saves.is_empty() {
+        eprintln!("skipped: no .gam files in the install's SaveGameFiles");
+        return;
+    }
+    let install = moo3_data::install::Install::from_env().unwrap().unwrap();
+    let rules = install.rules().unwrap().game_rules().unwrap();
+    let designs = install.ship_designs().unwrap();
+    let fleet = Arc::new(moo3_sim::FleetRules::new(&rules, &designs));
+    let config = moo3_sim::GalaxyConfig {
+        races: Some(moo3_sim::RaceRules::new(&rules, 2)),
+        fleet: Some(fleet.clone()),
+        ..Default::default()
+    };
+    let wanted: Vec<(String, usize)> = fleet
+        .start_task_forces
+        .iter()
+        .map(|r| (r.name.clone(), usize::try_from(r.count).unwrap_or(0)))
+        .collect();
+    let mut checked = 0;
+    for path in &saves {
+        let data = std::fs::read(path).unwrap();
+        let file = path.display().to_string();
+        let save = Save::parse(&file, &data).unwrap();
+        let small = save.small_sections(&file).unwrap();
+        let players = save.players(&file).unwrap();
+        let state = moo3_sim::GameState::from_original(&data, &file, &config).unwrap();
+        // The empires are the save's players in slot order, less the
+        // guardian.
+        for (e, p) in state.empires.iter().zip(&players) {
+            assert_eq!(
+                e.ledger.senate_trade,
+                i64::from(p.empire.field_328[4] as i32),
+                "{file}: {}",
+                e.name
+            );
+            let saved: usize = p
+                .empire
+                .sectors
+                .iter()
+                .map(|(_, s)| s.ships.items.len())
+                .sum();
+            let own = state
+                .fleets
+                .task_forces
+                .iter()
+                .filter(|t| t.owner == e.id)
+                .count();
+            if small.game.turn != 1 || e.controller != Controller::Human || saved != 0 {
+                assert_eq!(own, saved, "{file}: {}", e.name);
+                continue;
+            }
+            checked += 1;
+            for (name, count) in &wanted {
+                let formed = state
+                    .fleets
+                    .task_forces
+                    .iter()
+                    .filter(|t| t.owner == e.id && &t.name == name && t.star == e.home.unwrap())
+                    .filter(|t| {
+                        t.rings.core.len() + t.rings.escorts.len() + t.rings.pickets.len() > 0
+                    })
+                    .count();
+                assert_eq!(formed, *count, "{file}: {} {name}", e.name);
+            }
+            // The free ships' cost at the reserve's rate, before they
+            // formed: the ledger's military maintenance.
+            assert!(e.maintenance < state.unit_upkeep(e.id), "{file}");
+        }
+    }
+    eprintln!("{checked} turn-1 people checked");
+}

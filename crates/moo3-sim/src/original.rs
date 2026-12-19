@@ -966,6 +966,9 @@ pub fn empires(
         // (`+0x334`), which the finance adviser counts too.
         m.ledger.debt_interest = i64::from(e.field_328[0] as i32);
         m.trade_income = i64::from(e.field_328[3] as i32);
+        // The Orion Senate's dues paid to it this turn (`+0x338`), already
+        // in the treasury: the finance ledger's Orion Senate Trade.
+        m.ledger.senate_trade = i64::from(e.field_328[4] as i32);
         // What its own forced labourers made (`+0x654`, the accounts'
         // `+0x7c`).
         m.labour_income = i64::from(e.accounts.field_00[31] as i32);
