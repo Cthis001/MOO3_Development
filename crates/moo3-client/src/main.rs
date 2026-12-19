@@ -4562,7 +4562,10 @@ impl Hud {
                     if let Some((up, down)) = orders.get(row) {
                         let within = |r: [f32; 2]| x >= r[0] && x < r[1];
                         if x < main_screen::SCHOOL_NAME_END {
-                            self.tech_school = row;
+                            self.tech_school = main_screen::school_order(state)
+                                .get(row)
+                                .copied()
+                                .unwrap_or(row);
                             self.tech_upcoming = None;
                             return (true, None);
                         }
@@ -4592,7 +4595,10 @@ impl Hud {
                         continue;
                     }
                     if t.rect == "SchoolsR" {
-                        self.tech_school = row;
+                        self.tech_school = main_screen::school_order(state)
+                            .get(row)
+                            .copied()
+                            .unwrap_or(row);
                         self.tech_upcoming = None;
                         return (true, None);
                     }
@@ -4727,6 +4733,16 @@ impl Hud {
                     // colonization, as the original's does.
                     self.policy = None;
                     self.government_pick = None;
+                    // The technology screen picks its first school line
+                    // (`0x458de7`), Economics, and so that school's first
+                    // possibility (`0x457a00`).
+                    if !same && target == "MainUI_TechPanel_Frame" {
+                        if let Some(&first) = main_screen::school_order(state).first() {
+                            self.tech_school = first;
+                        }
+                        self.tech_upcoming = None;
+                        self.tech_info_scroll = 0;
+                    }
                 }
                 if area.name == main_screen::END_TURN && !right {
                     self.end_turn = true;
@@ -5383,8 +5399,9 @@ impl Hud {
             return out;
         };
         let lines = main_screen::school_lines(state, e, &self.names, queued);
+        let order = main_screen::school_order(state);
         for (k, mut v) in lines.into_iter().enumerate() {
-            if k == self.tech_school {
+            if order.get(k) == Some(&self.tech_school) {
                 v.pictures
                     .insert(main_screen::SCHOOL_LINE.into(), "c4white_semi".into());
             }
