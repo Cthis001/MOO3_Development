@@ -1444,6 +1444,7 @@ fn task_force(
         colonize: (kind == 1).then_some((target, orbit)),
         disbanded: g.field_d[1] != 0,
         disbanding: f.field_a[0] != 0,
+        scrapping: f.field_a[1] != 0,
         troops: Vec::new(),
         expedition: false,
         duty: (kind == 0 || (2..=5).contains(&kind)).then(|| crate::fleet::Duty {

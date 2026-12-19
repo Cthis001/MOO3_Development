@@ -297,6 +297,7 @@ mod tests {
             colonize: None,
             disbanded: false,
             disbanding: false,
+            scrapping: false,
             expedition: false,
             duty: None,
             last_star: None,

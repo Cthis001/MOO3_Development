@@ -735,7 +735,7 @@ Arguments are written `a0..a4` (64-bit each), `buf` for a data buffer and
 | 74 | planet | per-index byte a2 = a0 | SetPlanetIndexed |
 | 75 | system | per-index byte a2 = a0 | SetSystemIndexed |
 | 76 | empire | per-index byte a2 = a0 | SetEmpireIndexed |
-| 77 | fleet group | fleet byte setting (`+0x0a`) = a0 | SetFleetStance |
+| 77 | fleet group | `+0x0a` = a0: 1 scraps it at the sector's turn (`0x6c34a0`, `0x49a400`; the FLEETS tab's SCRAP TASK FORCE, see ui-layouts.md) | ScrapTaskForce |
 | 79 | fleet group | `+0x09` = a0: 1 disbands it at the sector's turn (`0x6c34a0`, `0x49c460`; see ai.md) | DisbandTaskForce |
 | 80 | empire | local player only: a game-wide option byte | SetLocalOption |
 | 81 | empire | object a0: byte = a1 | SetObjectFlag |

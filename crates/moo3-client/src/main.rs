@@ -2668,7 +2668,8 @@ impl Hud {
 
     /// The FLEETS list: a row of `FleetList_ForceItem` for each line, its
     /// middle part from the line's kind, and the picked one lit
-    /// (`FleetList_FleetHL`).
+    /// (`FleetList_FleetHL`); then the open drop-down's list over all.
+    #[allow(clippy::too_many_arguments)]
     fn fleet_items(
         &self,
         panel: &moo3_data::layout::Layout,
@@ -2676,16 +2677,15 @@ impl Hud {
         view: &View,
         state: &GameState,
         player: Option<EmpireId>,
+        queued: &[Command],
         painter: &mut InstallPainter<'_>,
     ) -> Vec<Placed> {
         let mut out = Vec::new();
         let Some(me) = main_screen::shown_empire(state, player) else {
             return out;
         };
-        let Some(list) = moo3_client::screen::areas(panel, at, view)
-            .into_iter()
-            .find(|a| a.name == main_screen::FLEET_LIST)
-        else {
+        let areas = moo3_client::screen::areas(panel, at, view);
+        let Some(list) = areas.iter().find(|a| a.name == main_screen::FLEET_LIST) else {
             return out;
         };
         let root = |name: &str| {
@@ -2700,9 +2700,11 @@ impl Hud {
             return out;
         };
         let rows = (list.size[1] / main_screen::FLEET_ITEM_STEP).floor() as usize;
-        let lines = main_screen::fleet_lines(state, me, self.fleet_picks);
+        let lines = main_screen::fleet_lines(state, me, self.fleet_picks, &self.names);
         for (i, line) in lines.into_iter().take(rows).enumerate() {
-            let Some((item, var_name, var)) = main_screen::fleet_item(state, me, line) else {
+            let Some((item, var_name, var)) =
+                main_screen::fleet_item(state, me, line, &self.names, queued)
+            else {
                 continue;
             };
             let to = [
@@ -2736,7 +2738,240 @@ impl Hud {
                 }
             }
         }
+        if let Some(menu) = self.fleet_picks.menu {
+            out.extend(self.fleet_menu_pieces(&areas, menu, painter));
+        }
         out
+    }
+
+    /// The drop-down box `menu` of the FLEETS tab, among its `areas`.
+    fn fleet_menu_box(
+        areas: &[moo3_client::screen::Area],
+        menu: main_screen::FleetMenu,
+    ) -> Option<&moo3_client::screen::Area> {
+        areas.iter().find(|a| {
+            let named = match menu {
+                main_screen::FleetMenu::Forces => a.name == "EUINRect",
+                main_screen::FleetMenu::Ships => a.name == main_screen::SHIP_SORT_BOX,
+            };
+            named && a.size == main_screen::SORT_BOX_SIZE
+        })
+    }
+
+    /// Where an open drop-down's items go: a box's height each, under it.
+    fn fleet_menu_rows(
+        areas: &[moo3_client::screen::Area],
+        menu: main_screen::FleetMenu,
+        n: usize,
+    ) -> Vec<([f32; 2], [f32; 2])> {
+        let Some(b) = Self::fleet_menu_box(areas, menu) else {
+            return Vec::new();
+        };
+        (0..n)
+            .map(|i| ([b.at[0], b.at[1] + b.size[1] * (i as f32 + 1.0)], b.size))
+            .collect()
+    }
+
+    /// An open drop-down's list: its items on a dark ground, the one
+    /// picked lit.
+    fn fleet_menu_pieces(
+        &self,
+        areas: &[moo3_client::screen::Area],
+        menu: main_screen::FleetMenu,
+        painter: &mut InstallPainter<'_>,
+    ) -> Vec<Placed> {
+        use moo3_client::screen::Painter;
+        let words = main_screen::fleet_menu_words(&self.names, menu);
+        let picked = usize::from(match menu {
+            main_screen::FleetMenu::Forces => self.fleet_picks.sort,
+            main_screen::FleetMenu::Ships => self.fleet_picks.ship_sort,
+        });
+        let rows = Self::fleet_menu_rows(areas, menu, words.len());
+        let mut out = Vec::new();
+        if let (Some(first), Some(last)) = (rows.first(), rows.last()) {
+            let size = [first.1[0], last.0[1] + last.1[1] - first.0[1]];
+            out.push(solid(
+                [150, 160, 190, 255],
+                [first.0[0] - 1.0, first.0[1] - 1.0],
+                [size[0] + 2.0, size[1] + 2.0],
+            ));
+            out.push(dark_backing(first.0, size));
+        }
+        let k = painter.scale();
+        for (i, (w, (at, size))) in words.iter().zip(rows).enumerate() {
+            if i == picked {
+                out.push(solid([60, 80, 130, 255], at, size));
+            }
+            let style = TextStyle {
+                words: String::new(),
+                key: None,
+                size: 11.0,
+                font: 1,
+                align: moo3_client::screen::Align::Left,
+                valign: moo3_client::screen::Align::Centre,
+                wrap: false,
+                breaks: false,
+                inset: 0.0,
+                drop: 0.0,
+                colour: None,
+            };
+            if let Some(image) = painter.text(w, &style) {
+                let s = [image.width as f32 / k, image.height as f32 / k];
+                out.push(Placed {
+                    image,
+                    at: [at[0] + 4.0, at[1] + (size[1] - s[1]) / 2.0],
+                    size: s,
+                });
+            }
+        }
+        out
+    }
+
+    /// The shipyards' FLEETS tab, where it goes, and what it shows, while
+    /// it is chosen; and its task force buttons, where they go, when a
+    /// task force is picked, their words from its marks.
+    #[allow(clippy::type_complexity)]
+    fn fleets_panels(
+        &self,
+        screen: &moo3_data::layout::Layout,
+        origin: [f32; 2],
+        state: &GameState,
+        player: Option<EmpireId>,
+        queued: &[Command],
+    ) -> Option<(
+        (
+            &moo3_data::layout::Layout,
+            [f32; 2],
+            main_screen::ScreenContent,
+        ),
+        Option<(
+            &moo3_data::layout::Layout,
+            [f32; 2],
+            main_screen::ScreenContent,
+        )>,
+    )> {
+        if screen.name != main_screen::SHIPYARDS || !self.ship_fleets {
+            return None;
+        }
+        let layout = self
+            .all
+            .get(&main_screen::FLEETS_TAB.to_ascii_lowercase())?;
+        let at = moo3_client::screen::areas(screen, origin, &View::default())
+            .into_iter()
+            .find(|a| a.name == main_screen::FLEETS_TAB_AT)?
+            .at;
+        let content = main_screen::fleets_content(state, player, self.fleet_picks, &self.names);
+        let buttons = match self.fleet_picks.line {
+            Some(main_screen::FleetLine::TaskForce(id)) => {
+                let panel = self
+                    .all
+                    .get(&main_screen::FLEET_BUTTONS.to_ascii_lowercase());
+                let spot = moo3_client::screen::areas(layout, at, &content.view)
+                    .into_iter()
+                    .find(|a| a.name == main_screen::FLEET_BUTTONS_AT)
+                    .map(|a| a.at);
+                let (disband, scrap) = main_screen::fleet_marks(state, id, queued);
+                panel.zip(spot).map(|(p, s)| {
+                    let mut c = main_screen::ScreenContent::default();
+                    for (k, on) in [disband, scrap && !disband].into_iter().enumerate() {
+                        let (key, english) = main_screen::FLEET_BUTTON_WORDS[k][usize::from(on)];
+                        let words = self.names.strings.get(key).unwrap_or(english);
+                        c.view
+                            .texts
+                            .insert(main_screen::FLEET_BUTTON_KEYS[k].into(), words.to_owned());
+                    }
+                    (p, s, c)
+                })
+            }
+            _ => None,
+        };
+        Some(((layout, at, content), buttons))
+    }
+
+    /// A click on the FLEETS tab: an open drop-down takes it (an item
+    /// picks its sort, anywhere else closes it); a drop-down box opens its
+    /// list; a line of the task force list picks it; a Show box ticks; the
+    /// task force buttons mark the picked one to be disbanded or scrapped
+    /// or take the mark off (orders 79 and 77); CLOSE closes the screen.
+    /// Returns the new picks, the order, and whether the screen closes,
+    /// or nothing when the click is not on it.
+    #[allow(clippy::type_complexity)]
+    fn fleets_click(
+        &self,
+        screen: &moo3_data::layout::Layout,
+        origin: [f32; 2],
+        q: [f32; 2],
+        state: &GameState,
+        player: Option<EmpireId>,
+        queued: &[Command],
+    ) -> Option<(main_screen::FleetPicks, Option<Command>, bool)> {
+        use main_screen::FleetMenu;
+        let ((layout, at, content), buttons) =
+            self.fleets_panels(screen, origin, state, player, queued)?;
+        let mut picks = self.fleet_picks;
+        let parts = moo3_client::screen::areas(layout, at, &content.view);
+        if let Some(menu) = picks.menu.take() {
+            let n = main_screen::fleet_menu_words(&self.names, menu).len();
+            let rows = Self::fleet_menu_rows(&parts, menu, n);
+            if let Some(i) = rows.iter().position(|(a, s)| {
+                q[0] >= a[0] && q[0] < a[0] + s[0] && q[1] >= a[1] && q[1] < a[1] + s[1]
+            }) {
+                moo3_client::screen::set_pressed(moo3_client::screen::LIST_PICK);
+                let i = u8::try_from(i).unwrap_or(0);
+                match menu {
+                    FleetMenu::Forces => picks.sort = i,
+                    FleetMenu::Ships => picks.ship_sort = i,
+                }
+            }
+            return Some((picks, None, false));
+        }
+        if let (Some((panel, spot, c)), Some(main_screen::FleetLine::TaskForce(id))) =
+            (buttons, picks.line)
+        {
+            let pressed = moo3_client::screen::areas(panel, spot, &c.view)
+                .iter()
+                .filter(|a| a.contains(q))
+                .find_map(|a| {
+                    main_screen::FLEET_BUTTON_WORDS
+                        .iter()
+                        .position(|w| w.iter().any(|(_, e)| a.label == *e))
+                });
+            if let Some(k) = pressed {
+                let order = main_screen::fleet_button_order(state, id, k, queued);
+                return Some((picks, Some(order), false));
+            }
+        }
+        if !parts.first().is_some_and(|a| a.contains(q)) {
+            return None;
+        }
+        for menu in [FleetMenu::Forces, FleetMenu::Ships] {
+            if Self::fleet_menu_box(&parts, menu).is_some_and(|b| b.contains(q)) {
+                picks.menu = Some(menu);
+                return Some((picks, None, false));
+            }
+        }
+        if let Some(k) = main_screen::FLEET_SHOW
+            .iter()
+            .position(|w| parts.iter().any(|a| a.contains(q) && a.label == *w))
+        {
+            picks.show ^= 1 << k;
+            return Some((picks, None, false));
+        }
+        if parts.iter().any(|a| a.name == "_confirm" && a.contains(q)) {
+            return Some((picks, None, true));
+        }
+        let list = parts.iter().find(|a| a.name == main_screen::FLEET_LIST);
+        if let (Some(list), Some(me)) = (list, main_screen::shown_empire(state, player)) {
+            if list.contains(q) {
+                let lines = main_screen::fleet_lines(state, me, picks, &self.names);
+                let row = ((q[1] - list.at[1]) / main_screen::FLEET_ITEM_STEP).floor();
+                if let Some(line) = (row >= 0.0).then(|| lines.get(row as usize)).flatten() {
+                    moo3_client::screen::set_pressed(moo3_client::screen::LIST_PICK);
+                    picks.line = Some(*line);
+                }
+            }
+        }
+        Some((picks, None, false))
     }
 
     /// The HISTORY tab's list of empires, each a row of its template.
@@ -2782,122 +3017,6 @@ impl Hud {
             ));
         }
         out
-    }
-
-    /// The shipyards' FLEETS tab, where it goes, and what it shows, while
-    /// it is chosen; and its task force buttons, where they go, when a
-    /// task force is picked.
-    #[allow(clippy::type_complexity)]
-    fn fleets_panels(
-        &self,
-        screen: &moo3_data::layout::Layout,
-        origin: [f32; 2],
-        state: &GameState,
-        player: Option<EmpireId>,
-    ) -> Option<(
-        (
-            &moo3_data::layout::Layout,
-            [f32; 2],
-            main_screen::ScreenContent,
-        ),
-        Option<(
-            &moo3_data::layout::Layout,
-            [f32; 2],
-            main_screen::ScreenContent,
-        )>,
-    )> {
-        if screen.name != main_screen::SHIPYARDS || !self.ship_fleets {
-            return None;
-        }
-        let layout = self
-            .all
-            .get(&main_screen::FLEETS_TAB.to_ascii_lowercase())?;
-        let at = moo3_client::screen::areas(screen, origin, &View::default())
-            .into_iter()
-            .find(|a| a.name == main_screen::FLEETS_TAB_AT)?
-            .at;
-        let content = main_screen::fleets_content(state, player, self.fleet_picks);
-        let buttons = match self.fleet_picks.line {
-            Some(main_screen::FleetLine::TaskForce(_)) => {
-                let panel = self
-                    .all
-                    .get(&main_screen::FLEET_BUTTONS.to_ascii_lowercase());
-                let spot = moo3_client::screen::areas(layout, at, &content.view)
-                    .into_iter()
-                    .find(|a| a.name == main_screen::FLEET_BUTTONS_AT)
-                    .map(|a| a.at);
-                panel.zip(spot).map(|(p, s)| {
-                    let mut c = main_screen::ScreenContent::default();
-                    // The port has no order to scrap a task force.
-                    c.view.hide.push("EUINRect@67,30".into());
-                    (p, s, c)
-                })
-            }
-            _ => None,
-        };
-        Some(((layout, at, content), buttons))
-    }
-
-    /// A click on the FLEETS tab: a line of the task force list picks it,
-    /// a Show box ticks, Disband Task Force disbands the picked one (order
-    /// 79), CLOSE closes the screen. Returns the new picks, the order, and
-    /// whether the screen closes, or nothing when the click is not on it.
-    #[allow(clippy::type_complexity)]
-    fn fleets_click(
-        &self,
-        screen: &moo3_data::layout::Layout,
-        origin: [f32; 2],
-        q: [f32; 2],
-        state: &GameState,
-        player: Option<EmpireId>,
-    ) -> Option<(main_screen::FleetPicks, Option<Command>, bool)> {
-        let ((layout, at, content), buttons) = self.fleets_panels(screen, origin, state, player)?;
-        let mut picks = self.fleet_picks;
-        if let Some((panel, spot, c)) = buttons {
-            let parts = moo3_client::screen::areas(panel, spot, &c.view);
-            let disband = parts
-                .iter()
-                .any(|a| a.contains(q) && a.label == main_screen::DISBAND_TASK_FORCE);
-            if disband {
-                let order = match picks.line {
-                    Some(main_screen::FleetLine::TaskForce(t)) => {
-                        Some(Command::DisbandTaskForce { task_force: t })
-                    }
-                    _ => None,
-                };
-                picks.line = None;
-                return Some((picks, order, false));
-            }
-        }
-        let parts = moo3_client::screen::areas(layout, at, &content.view);
-        if !parts.first().is_some_and(|a| a.contains(q)) {
-            return None;
-        }
-        if let Some(k) = main_screen::FLEET_SHOW
-            .iter()
-            .position(|w| parts.iter().any(|a| a.contains(q) && a.label == *w))
-        {
-            picks.show ^= 1 << k;
-            return Some((picks, None, false));
-        }
-        if parts.iter().any(|a| a.name == "_confirm" && a.contains(q)) {
-            return Some((picks, None, true));
-        }
-        let list = parts.iter().find(|a| a.name == main_screen::FLEET_LIST);
-        let t = content.tables.first();
-        if let (Some(list), Some(t), Some(me)) = (list, t, main_screen::shown_empire(state, player))
-        {
-            if list.contains(q) {
-                let _ = t;
-                let lines = main_screen::fleet_lines(state, me, picks);
-                let row = ((q[1] - list.at[1]) / main_screen::FLEET_ITEM_STEP).floor();
-                if let Some(line) = (row >= 0.0).then(|| lines.get(row as usize)).flatten() {
-                    moo3_client::screen::set_pressed(moo3_client::screen::LIST_PICK);
-                    picks.line = Some(*line);
-                }
-            }
-        }
-        Some((picks, None, false))
     }
 
     /// The planet screen's larger ECONOMICS panel, where it goes (it
@@ -3899,7 +4018,7 @@ impl Hud {
                     _ => {}
                 }
                 if let Some((picks, order, close)) =
-                    self.fleets_click(screen, origin, q, state, player)
+                    self.fleets_click(screen, origin, q, state, player, queued)
                 {
                     self.fleet_picks = picks;
                     if close {
@@ -5373,13 +5492,14 @@ impl Hud {
             }
         }
         if let Some(((panel, at, content), buttons)) =
-            self.fleets_panels(screen, origin, state, player)
+            self.fleets_panels(screen, origin, state, player, queued)
         {
             out.extend(content_pictures(panel, at, &content, painter));
-            out.extend(self.fleet_items(panel, at, &content.view, state, player, painter));
             if let Some((panel, at, content)) = buttons {
                 out.extend(content_pictures(panel, at, &content, painter));
             }
+            // The rows, and an open drop-down's list, over the rest.
+            out.extend(self.fleet_items(panel, at, &content.view, state, player, queued, painter));
         }
         if let Some((panel, at, content)) =
             self.diplomacy_panel(screen, origin, state, player, queued)
