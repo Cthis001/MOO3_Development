@@ -514,6 +514,26 @@ each star shows a grey square. A star an empire holds has its name under
 it in that empire's colour (the `GalaxyLevel_SystemInfo` name style).
 The dust (`FlotsamTest1` to `3`) is not drawn yet.
 
+### The map's opening view (QA v10)
+
+Measured on a capture of the original's turn-1 map (`HUMAN Turn
+0001.gam`, `MOO3_RE/observed/screens/t0.png`) against the save's star
+places: the home star Unuk is at the centre of the 800 by 600 screen,
+and Zhardan and Dabih lie 320 left and 237 up, and 177 right and 183
+up, of it. Their places differ from Unuk's by (-53.0, -39.5) and (29.5,
+-30.6) parsecs, so the map shows 6.0 pixels a parsec across and down
+alike, straight from above, and a smaller y is higher on the screen.
+The port drew the galaxy the other way up (y growing up the screen);
+`Camera` and the map shaders now draw y down. A game opens on the
+player's home star at 6.0 pixels a parsec of the 800 by 600 screen
+(`Camera::open_on`, times the window's scale); Home still shows the
+whole galaxy. The camera itself (`tUIMapDisplay`, `0x567c00`) is a 3D
+one with a distance clamped to 1 to 6 and two angles, and the galaxy
+table's `Init_Zoom` is 1.00 for every galaxy; how those give 6.0 is not
+traced. Zhardan's and Dabih's names show on the original's turn-1 map
+(other empires' home systems); the port names only the stars whose
+holder the viewer has seen.
+
 The top bar (`0x450220`, refreshed by `0x4516b0`): `EmpBudgT` shows the
 treasury (empire slot `0x44c`; green above 0, red below), and `EmpCEstT`
 next to it shows `(+%balanceEst%)`, or `(%balanceEst%)` below 0, with
