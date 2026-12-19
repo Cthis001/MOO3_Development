@@ -349,6 +349,11 @@ fn load_game(
 /// port has always played).
 const DIFFICULTY: u8 = 2;
 
+/// How long the "Resolving Remaining Space Combats" panel shows after a
+/// turn with no battle for the player: the original's shows while the
+/// computer's battles resolve, a moment on one machine.
+const RESOLVING_SHOWN: std::time::Duration = std::time::Duration::from_millis(800);
+
 /// Two clicks on a star closer together than this are a double click.
 const DOUBLE_CLICK: std::time::Duration = std::time::Duration::from_millis(450);
 
@@ -644,6 +649,10 @@ struct Hud {
     turn_clock: Option<(u32, std::time::Instant)>,
     /// A network turn is out: the waiting screen covers everything.
     waiting: bool,
+    /// Until when the combat scheduler's `waiting` panel shows "Resolving
+    /// Remaining Space Combats" (`SCHWAIT0`) after a turn the player has no
+    /// battle to schedule in (`0x47f840`).
+    resolving: Option<std::time::Instant>,
     /// The main menu or CHOOSE PLAYER RACE, while up, and what a click on
     /// them asked for.
     front: Option<Front>,
@@ -1240,6 +1249,7 @@ impl Hud {
             time_way: 0,
             turn_clock: None,
             waiting: false,
+            resolving: None,
             front: None,
             front_act: None,
             race_list,
@@ -5284,6 +5294,19 @@ impl Hud {
             );
             out.extend(words);
         }
+        if self.resolving.is_some() && !self.waiting {
+            if let Some(screen) = self.all.get(&main_screen::WAITING.to_ascii_lowercase()) {
+                let mut view = View::default();
+                let text = self
+                    .names
+                    .strings
+                    .get(main_screen::RESOLVING_SPACE)
+                    .unwrap_or("Resolving Remaining Space Combats");
+                view.texts
+                    .insert(main_screen::WAITING_TEXT.into(), text.trim().to_owned());
+                out.extend(lay_out(screen, [0.0, 0.0], &view, painter));
+            }
+        }
         if self.waiting {
             if let Some(screen) = self.all.get(&main_screen::WAITING.to_ascii_lowercase()) {
                 let mut view = View::default();
@@ -7985,6 +8008,11 @@ impl App {
             None => {
                 let before = self.session.state.clone();
                 self.hud.end_turn(&mut self.session);
+                // With no battle of the player's to schedule, the
+                // scheduler only says the others' battles are resolving.
+                if !self.hud.scheduling && self.hud.battle.is_none() {
+                    self.hud.resolving = Some(std::time::Instant::now() + RESOLVING_SHOWN);
+                }
                 self.ending_movie(&before);
             }
         }
@@ -8157,6 +8185,20 @@ impl App {
         self.refresh();
         let next = began + Duration::from_secs(elapsed.as_secs() + 1);
         wake_by(event_loop, next);
+    }
+
+    /// Takes the "Resolving Remaining Space Combats" panel down when its
+    /// time is up.
+    fn tick_resolving(&mut self, event_loop: &ActiveEventLoop) {
+        let Some(until) = self.hud.resolving else {
+            return;
+        };
+        if std::time::Instant::now() >= until {
+            self.hud.resolving = None;
+            self.refresh();
+        } else {
+            wake_by(event_loop, until);
+        }
     }
 
     fn tick_turn_clock(&mut self, event_loop: &ActiveEventLoop) {
@@ -8362,6 +8404,7 @@ impl ApplicationHandler for App {
         self.tick_turn_clock(event_loop);
         self.tick_alarm(event_loop);
         self.tick_schedule_clock(event_loop);
+        self.tick_resolving(event_loop);
         self.turn_models(event_loop);
         self.turn_nebulae(event_loop);
         self.play_battle(event_loop);
