@@ -1,63 +1,52 @@
-# Handoff: screens match the original, QA v10 (7.11, 2026-12-19)
+# Handoff: the Star System screen, QA v11 (7.12, 2026-12-18)
 
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in one place,
 [`docs/project-plan.md`](docs/project-plan.md). Older handoffs:
-`git show aeb72f9:handoff.md` (7.10), `git show fbb33bd:handoff.md` and
-`git show bdad1b5:handoff.md`.
-
-## Local builds (side thread, 2026-12-18)
-
-`target/release`, `target/dist` and `dist/MOO3-0.1.0-windows-x64.zip` in
-cthis's checkout were rebuilt from main at `c1a8499`, before PRs 420 to 431,
-so they are now behind main. Each build folder has a `BUILD_COMMIT.txt`
-with the commit and the build time; rewrite it after any rebuild so QA can
-tell which commit an exe is. The Linux PC's share `MOO3_Development` is
-the checkout itself, so `target/release/moo3-client.exe` is the exe it copies.
+`git show 4daaa90:handoff.md` (7.11), `git show aeb72f9:handoff.md` (7.10),
+`git show fbb33bd:handoff.md` and `git show bdad1b5:handoff.md`.
 
 ## What this thread did
 
-QA report v10 tested main c1a8499. Its Game Menu, foreign office
-portraits, turn-2 Senate news and chamber picture items were already
-fixed on main by PRs 420 and 424 to 426. I fixed the rest, one PR for
-each item, PRs 428 to 431 (plan row 7.11):
+QA report v11: a double click on the home star in the original opens its
+SYSTEM screen; the port had only the small side panel. I built the screen
+(plan row 7.12), one PR:
 
-* **Map (428).** The port drew the galaxy upside down. The original has y
-  growing down the screen, measured on its turn-1 capture
-  (`MOO3_RE/observed/screens/t0.png`) against the save's star places.
-  `Camera`, `shapes.wgsl` and `nebula.wgsl` now draw y down. A game opens
-  on the home star at 6 pixels a parsec of the 800 by 600 screen
-  (`Camera::open_on`). Home still fits the whole galaxy.
-* **Encyclopedia (429).** It opens on the last topic read, or on topic
-  `EROR` ("Welcome", `TFMetThe`, "Please make your selection.").
-* **Technology (430).** The RESEARCH tab lists schools in the original's
-  map order (EB, MC, EN, BS, PS, SS). Opening the screen picks Economics,
-  and a school shows its first upcoming possibility in the pane.
-* **Planets (431).** The list runs in system and orbit order, the
-  homeworld among its system's planets. Specials are named from
-  `wsSpecials`. The LOCATION map is at the original's 0.65 scale,
-  centred on the picked star.
-* **Multi-Player IP.** No change. The port fills it from its own
-  `lastIPAddress`; the QA PC never used the port's LAN join.
+* **Opening.** A second click on the same star within 450 ms opens it
+  (`App::last_star_click`, `DOUBLE_CLICK`); `--click X,Y,double` does it in
+  a screenshot run. Escape closes it after any screen opened over it. The
+  side panel, the map's stars and the selection marker are hidden while
+  it shows.
+* **View.** The ring pictures are quarter circles round their top-left
+  corner, so the star sits in the map's corner and ring `n` has radius
+  51 + 95n, as `0x492190` has it. Planets lie on one line at 0.58 radians
+  (the original uses the camera's angle), drawn as the planets screen's
+  globes, with names and the `target_sys` marker.
+* **Panels.** SURVEY (planet or star panel, and ECONOMICS OF for the
+  player's own planet) and FORCES (task force lists, details, buttons,
+  PLANET FORCES), all from `SystemLevel.dat` layouts placed from the
+  map's corner (2,22). Everything the screen shows is worked out in
+  `crates/moo3-client/src/system_screen.rs`; `main.rs` draws it
+  (`Hud::system_backdrop` under the main frame, `Hud::system_pictures`
+  over it) and takes its clicks (`Hud::system_click`).
+* **RE.** Write-up in `docs/reverse-engineering/ui-layouts.md`, "Star
+  system screen (QA v11)". New Ghidra script `tools/re/ghidra/Words.java`
+  dumps pointer tables. Decompiled functions are in
+  `MOO3_RE/out/qa11_*.c`; this thread's screenshots in `MOO3_RE/qa12`.
+  No original bugs found.
 
 ## What is next
 
-* Row 7.11's "Left" list. The one that matters most is the sim's
-  `research::map_key`. The saves keep schools and fields in an order
-  that compares ids from the last letter. The sim sorts them differently,
-  and that may change the order research points flow. Check it against
-  the autosaves before changing it, since it moves golden hashes.
+* Row 7.12's "Left" list. The most useful: a capture of the original's
+  system screen (the QA PC's `v11_orig_system_*.png` were not on this PC)
+  to set the planets' angle and check the panels side by side.
 * Plan "Next up" is unchanged: 7.8 (a playable game) first.
 
 ## Notes for the next thread
 
-* Captures of the original on this PC: `MOO3_RE/observed/screens`
-  (`t0.png` map, `o_planets.png` and `o_planets2.png` planets) with their
-  saves in `MOO3_RE/observed/saves`. Compare a port screenshot with:
-  `moo3-client --load "<save>" --click x,y --screenshot f.bmp --mute --no-movies`.
-  In the 1280 by 800 window the bottom tabs are at y 770 (TECHNOLOGY x
-  172, PLANETS x 841) and ENCYCLOPEDIA is at 960,12.
-* The decompiled functions from this thread are in `MOO3_RE/out/qa10_*.c`.
-* Writing a file from PowerShell 5 with `Set-Content -Encoding utf8` adds a
-  byte-order mark. That breaks the `.wgsl` shaders: wgpu fails to parse
-  them at start.
+* Screenshots: `moo3-client --load "<save>" --click 640,400,double
+  --screenshot f.bmp --mute --no-movies` opens Unuk's system on
+  `MOO3_RE/observed/saves/HUMAN  Turn 0001.gam` (1280 by 800 window).
+  FORCES is at 836,706, the first forces entry at 960,185.
+* `orders::tests::real_game()` (with `MOO3_INSTALL_DIR`) gives a game with
+  settled homeworlds; `GameState::with_empires` alone has no planets.
