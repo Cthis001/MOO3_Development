@@ -1379,7 +1379,16 @@ has AU).
   `TechImgR`, its name in the heading and its description in `InfoTxtR`.
   The pane (`UpInfLst`) scrolls a row at a time.
 * **Selected Item Overview.** The picked research item's big picture
-  (`ItemImgR`), name (`ItemNmeR`) and description (`OvervLst`).
+  (`ItemImgR`), name (`ItemNmeR`) and description (`OvervLst`). Filling
+  the list (`0x459463`) presses its first row, so the overview shows the
+  first item until another is picked (QA v14: the port's stayed empty).
+  The row's handler (`0x4588f0`) writes the description, then, when the
+  project had news this turn, `TCHPRJST` ("Project status:") and a line
+  of `TCHEV` (Visible, Prototype available, Project available, Project
+  started, Overrun, Positive overrun, Sabotaged, Completed) for each; it
+  lengthens the text's rect to the words and sets the scroll bar. The
+  port shows the description in the whole pane; the project status lines
+  and scrolling are not ported.
 * The `TECHNOLOGY` title sits on the pale `pic_titlebar`, so it is in dark
   words as on every screen title.
 
