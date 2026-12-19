@@ -531,8 +531,29 @@ whole galaxy. The camera itself (`tUIMapDisplay`, `0x567c00`) is a 3D
 one with a distance clamped to 1 to 6 and two angles, and the galaxy
 table's `Init_Zoom` is 1.00 for every galaxy; how those give 6.0 is not
 traced. Zhardan's and Dabih's names show on the original's turn-1 map
-(other empires' home systems); the port names only the stars whose
-holder the viewer has seen.
+(other empires' home systems); see the next section.
+
+### Which stars the map names (QA v14)
+
+`0x565380` builds one `0x70`-byte entry a star for the map
+(`tUIMapDisplay` `+0x8c`); the draw (`0x5688c0`) writes the entry's name
+(`+0x2c`) under the star in its colour (`+0x44`) when the entry's flag
+(`+0x28`) is set and the map's names are on (`+0xe8`). The flag is set
+when the star's exploration level for the player (star slot 51, `-1`
+unexplored) is 0 or more, or when an empire holding a planet there has
+contact with the player (`0x5bdf80`, relation `+0xc` above 0), or always
+under a debug flag (`0x97a11e`). The colour starts as white (`0x769680`
+colour 6). With one holder it is that empire's colour (and its flag goes
+in `+0x48`); with several, the player's own if one of them is the player,
+else grey `(15, 15, 15)` and the `ico_contestedsystem` picture. The true
+holders count, not what the player has scanned. That is why the turn-1
+map names the two neighbours' home stars: the player starts in contact
+with them. Ported as `moo3_client::scene::star_label`; the port used to
+name only stars whose holder the player had scanned. The port also drew
+every empire's planned routes in its colour, which QA took for coloured
+lanes; it now draws only the player's own. The map, its star pictures
+and names are kept inside the 800 by 600 screen (the bars either side
+of it in a wider window stay black).
 
 The top bar (`0x450220`, refreshed by `0x4516b0`): `EmpBudgT` shows the
 treasury (empire slot `0x44c`; green above 0, red below), and `EmpCEstT`
