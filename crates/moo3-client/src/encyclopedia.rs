@@ -38,6 +38,10 @@ pub const ALSO: &str = "AlsoRect";
 pub const CONTENTS_BUTTON: &str = "RadioTOC";
 pub const INDEX_BUTTON: &str = "RadioInd";
 pub const CLOSE: &str = "CloseRct";
+/// The topic shown before any is picked (`0x4b7b60` falls back to
+/// `EGT_EROR`): "*Welcome", picture `TFMetThe`, text "Please make your
+/// selection.".
+pub const WELCOME: &str = "EROR";
 
 /// One topic.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
@@ -114,6 +118,11 @@ impl Book {
             });
         }
         book
+    }
+
+    /// The welcome topic ([`WELCOME`]), if the strings have it.
+    pub fn welcome(&self) -> Option<usize> {
+        self.topics.iter().position(|t| t.key == WELCOME)
     }
 
     /// The topics by title, for the subject index.
@@ -209,9 +218,13 @@ impl Window {
         // The list's rows are drawn by [`Window::rows_drawn`].
         v.hide.push("SR000001".into());
         v.hide.push("TOCScrTh".into());
-        match self.picked.and_then(|i| book.topics.get(i)) {
+        // With none picked, the welcome topic (`0x4b7b60`); a title's
+        // leading "*" is dropped (`0x4b7540`).
+        let shown = self.picked.or_else(|| book.welcome());
+        match shown.and_then(|i| book.topics.get(i)) {
             Some(t) => {
-                v.texts.insert("TopicRct".into(), t.title.clone());
+                let title = t.title.strip_prefix('*').unwrap_or(&t.title);
+                v.texts.insert("TopicRct".into(), title.to_owned());
                 v.texts.insert(BODY.into(), t.text.clone());
                 v.scroll.insert(BODY.into(), self.text_first);
                 v.sizes.insert(BODY.into(), [361.0, 168.0]);
@@ -368,6 +381,23 @@ mod tests {
         assert_eq!(v.texts["TopicRct"], "Using the SitRep");
         assert_eq!(v.texts[ALSO], "Planets");
     }
+
+    #[test]
+    fn with_nothing_picked_the_welcome_topic_shows() {
+        let mut b = book();
+        b.topics.push(Topic {
+            key: WELCOME.into(),
+            title: "*Welcome".into(),
+            text: "Please make your selection.".into(),
+            picture: "TFMetThe".into(),
+            also: Vec::new(),
+        });
+        let v = Window::default().view(&b);
+        assert_eq!(v.texts["TopicRct"], "Welcome");
+        assert_eq!(v.texts[BODY], "Please make your selection.");
+        assert_eq!(v.pictures["TopicImg"], "TFMetThe");
+        assert!(!v.hide.iter().any(|h| h == "TopicImg"));
+    }
 }
 
 #[cfg(test)]
@@ -390,6 +420,10 @@ mod install_tests {
         let rows = w.rows(&book);
         assert_eq!(rows[0].words, "Getting Started");
         assert!(rows[0].heading);
+        let welcome = &book.topics[book.welcome().unwrap()];
+        assert_eq!(welcome.title, "*Welcome");
+        assert_eq!(welcome.picture, "TFMetThe");
+        assert!(welcome.text.contains("Please make your selection."));
         // Every topic is in the index once.
         assert_eq!(book.index().len(), book.topics.len());
     }

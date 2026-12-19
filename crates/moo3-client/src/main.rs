@@ -714,6 +714,8 @@ struct Hud {
     /// from the display strings when it first opens).
     encyclopedia: Option<moo3_client::encyclopedia::Window>,
     book: Option<moo3_client::encyclopedia::Book>,
+    /// The last topic the encyclopedia showed, which it opens on again.
+    encyclopedia_topic: Option<usize>,
     /// The panel asking whether to leave the game is up; `quit` is set
     /// when the player confirms it, for the window to close.
     confirm_exit: bool,
@@ -1283,6 +1285,7 @@ impl Hud {
             menu: false,
             encyclopedia: None,
             book: None,
+            encyclopedia_topic: None,
             confirm_exit: false,
             confirm_new: false,
             picks_in_game: false,
@@ -3648,6 +3651,9 @@ impl Hud {
         }
         if self.encyclopedia.is_some() {
             self.encyclopedia_click(q);
+            if let Some(picked) = self.encyclopedia.as_ref().and_then(|w| w.picked) {
+                self.encyclopedia_topic = Some(picked);
+            }
             return (true, None);
         }
         // The GAME MENU's list, while it is down: a click anywhere closes
@@ -4782,7 +4788,12 @@ impl Hud {
                 .as_ref()
                 .map(moo3_client::encyclopedia::Book::from_strings);
         }
-        self.encyclopedia = Some(Default::default());
+        // It opens on the table of contents and the last topic read
+        // (`0x4b7fa0`, game state `+0x30`), or its welcome before any.
+        self.encyclopedia = Some(moo3_client::encyclopedia::Window {
+            picked: self.encyclopedia_topic,
+            ..Default::default()
+        });
         self.sounds.push(moo3_client::screen::PANEL_OPENS);
     }
 

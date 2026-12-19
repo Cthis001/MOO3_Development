@@ -1605,6 +1605,13 @@ topics. The subject index lists every topic by title. A row opens its
 topic, and clicking See Also opens the first related topic. Keyword search
 is not ported.
 
+Opening it (QA v10, `0x4b7fa0`) sets the table of contents and calls
+`0x4b7b60` with the last topic read, kept in the game state at `+0x30`
+and `+0x34`. With none, or one the strings lack, it shows topic `EROR`
+(`0x4b7540` with `EGT_EROR`): the title "*Welcome" with its leading "*"
+dropped (any title's is), the picture `TFMetThe`, and "Please make your
+selection.". The port opens on the last topic read, or that one.
+
 ## Credits
 
 `0x42a3c0` builds `Credits_Screen` (`credits.dat`): it plays
