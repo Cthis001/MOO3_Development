@@ -55,6 +55,7 @@ Then, from `tools/re/ghidra`:
 | `FieldWrites.java` | Lists every `MOV dword ptr [reg + off], ...` for given offsets with its function. Finds who sets an object field. Args: outfile, offsets in hex. |
 | `CallSlot.java` | Lists every indirect call through given vtable offsets (`CALL [reg + off]`) with its function. Finds who calls a virtual method. Args: outfile, offsets in hex. |
 | `Disasm.java` | Prints the disassembly between two addresses. Args: outfile, start, end. Settles what the decompiler gets wrong (argument order, unreachable blocks). |
+| `Words.java` | Prints the 4-byte words between two addresses, with the C string each points to. Dumps pointer tables (picture names, string tables). Args: outfile, start, end. |
 | `Switches.java` | Lists every switch (computed jump) with its number of targets. Args: outfile, minimum targets. Found the order dispatchers. |
 | `ApplySigs.java` | Reads a TSV of `address<TAB>C prototype` and applies each signature (handles `__thiscall`), so decompiler output shows real types. Run with `-Write`. |
 
