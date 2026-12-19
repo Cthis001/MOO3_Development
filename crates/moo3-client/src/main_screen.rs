@@ -4818,6 +4818,10 @@ pub fn known_planet_rows(state: &GameState, empire: EmpireId) -> Vec<PlanetRow> 
             });
         }
     }
+    // One list in system order, each system's planets by orbit, the
+    // empire's own among the rest (`0x4ce690`): the original's turn-1
+    // list starts with the home system's first planet, not the homeworld.
+    out.sort_by_key(|r| (r.star, r.orbit));
     out
 }
 
@@ -4965,14 +4969,15 @@ pub const PLANET_DETAILS: [&str; 5] = [
 ];
 /// The planets screen's tabs (`SMRTAPTR` targets): INFORMATION, and
 /// LOCATION with its map, laid out in `PlanHold` of the screen's
-/// LOCATION layout. The map's black box, and how big a star picture is
-/// drawn in it (the original's map is at 0.65; the pictures are drawn at
-/// a quarter of that, to fit the box).
+/// LOCATION layout. The map's black box, and the scale of the galaxy map
+/// in it (`0x4cc5e9`: 0.65), which sizes its star pictures and its
+/// parsecs: the main map's opening 6 pixels a parsec times 0.65.
 pub const PLANETS_INFORMATION: &str = "Planets_Info2";
 pub const PLANETS_LOCATION: &str = "Planets_Location";
 pub const PLANETS_LOCATION_SCREEN: &str = "Planets_Screen_Location";
 pub const PLANETS_MAP: &str = "plsLocG1";
-pub const PLANETS_MAP_STAR: f32 = 0.65 / 4.0;
+pub const PLANETS_MAP_STAR: f32 = 0.65;
+pub const PLANETS_MAP_ZOOM: f32 = 6.0 * PLANETS_MAP_STAR;
 
 const PLANET_DETAIL_TEMPLATES: [&str; 5] = [
     "PlanStat_Det_Queue",
@@ -5259,8 +5264,11 @@ pub fn planet_line(
                 .iter()
                 .chain(b.regions.iter().flat_map(|r| r.specials.iter()));
             for s in all {
+                // The id is eight bytes, padded with nothing or spaces;
+                // its words are in wsSpecials ("spVolc": Active Volcanoes).
                 let key = s.name.to_string();
-                let name = names.strings.get(&key).unwrap_or(&key).to_owned();
+                let key = key.trim_matches(|c: char| c == '\0' || c == ' ');
+                let name = names.strings.get(key).unwrap_or(key).to_owned();
                 if !specials.contains(&name) {
                     specials.push(name);
                 }
@@ -6768,6 +6776,23 @@ mod tests {
         assert!(row.pictures["EmprFlgR"].starts_with("pflag"));
         assert!(row.unlit.contains(&HISTORY_ROW.to_string()));
         assert!(history_row(&state, me, true).unlit.is_empty());
+    }
+
+    #[test]
+    fn the_planets_list_runs_in_system_and_orbit_order() {
+        let Some(state) = crate::orders::tests::real_game() else {
+            eprintln!("skipped: set MOO3_INSTALL_DIR to a Master of Orion 3 install to run");
+            return;
+        };
+        let me = EmpireId(1);
+        let rows = known_planet_rows(&state, me);
+        let spots: Vec<_> = rows.iter().map(|r| (r.star, r.orbit)).collect();
+        let mut sorted = spots.clone();
+        sorted.sort();
+        assert_eq!(spots, sorted);
+        // The homeworld is among its system's planets, not put first.
+        let home = state.empire(me).and_then(|e| e.home).unwrap().0 as usize;
+        assert!(rows.iter().any(|r| r.own && r.star == home));
     }
 
     #[test]

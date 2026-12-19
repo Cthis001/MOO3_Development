@@ -1599,6 +1599,24 @@ colour, and the picked planet's star gets a white box. The original's map
 can be dragged and zoomed; the port's cannot, and clicks inside it do
 nothing.
 
+QA v10 found the port's box dim and sparse. It now draws the map as the
+original's: 0.65 of the galaxy map, so its pictures at 0.65 and 0.65 of
+the map's opening 6 pixels a parsec (3.9), centred on the picked
+planet's star (on the home star before a pick), with stars past the
+box's edge left out.
+
+**List order (QA v10).** `0x4c8760` builds the list with `0x4ce910`:
+`0x4ce690` walks every system in index order and each orbit from the
+first to 12, keeping the planets the viewer knows (`0x4cc2b0`), then
+`0x4ce870` partitions by the ticked filters and stable-sorts by PRIMARY
+and SECONDARY (none at first). So the list is one run in system and
+orbit order, the viewer's planets among the rest: the original's turn-1
+list (capture `o_planets.png`) starts Unuk I to IV, its homeworld Unuk
+VI further down. The port had put its own planets first. The specials
+in the Special details are named from `wsSpecials` (`spVolc`, "Active
+Volcanoes"); the port looked them up with the id's padding and showed
+the raw id.
+
 ## Galactic Encyclopedia (QA v4)
 
 The top bar's ENCYCLOPEDIA button (`ency_rct`) opens `EncyclopediaScreen`
