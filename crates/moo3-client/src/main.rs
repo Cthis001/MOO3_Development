@@ -801,6 +801,10 @@ struct Hud {
     /// The victory screen's tab: 0 OVERVIEW, 1 HISTORY, 2 STATUS; and
     /// the task force picked to send on an Antaran expedition.
     victory_tab: usize,
+    /// How the Victory screen's HISTORY tab is set.
+    history: main_screen::HistoryView,
+    /// Shift and Ctrl, which change what some arrows do.
+    keys: winit::keyboard::ModifiersState,
     expedition_pick: Option<moo3_core::TaskForceId>,
     fleet_picks: main_screen::FleetPicks,
     /// The panel's pick, by place in `main_screen::structure_offers`.
@@ -1334,6 +1338,8 @@ impl Hud {
             ground_pick: None,
             ship_fleets: false,
             victory_tab: 0,
+            history: Default::default(),
+            keys: Default::default(),
             expedition_pick: None,
             fleet_picks: main_screen::FleetPicks::default(),
             info_area: 0,
@@ -2659,7 +2665,7 @@ impl Hud {
             let them = self
                 .analysed
                 .unwrap_or_else(|| main_screen::analysed_empire(state, me));
-            main_screen::victory_history(state, them)
+            main_screen::victory_history(state, me, them, &self.history)
         } else {
             main_screen::victory_status(state, player, self.expedition_pick)
         };
@@ -2972,6 +2978,85 @@ impl Hud {
             }
         }
         Some((picks, None, false))
+    }
+
+    /// The HISTORY graph in its rect (`PwGrfRct`), scrolled to its newest
+    /// turns and its bottom.
+    fn history_graph(
+        &self,
+        panel: &moo3_data::layout::Layout,
+        at: [f32; 2],
+        view: &View,
+        state: &GameState,
+        player: Option<EmpireId>,
+        painter: &mut InstallPainter<'_>,
+    ) -> Vec<Placed> {
+        let mut out = Vec::new();
+        let Some(me) = main_screen::shown_empire(state, player) else {
+            return out;
+        };
+        let Some(rect) = moo3_client::screen::areas(panel, at, view)
+            .into_iter()
+            .find(|a| a.name == main_screen::GRAPH_RECT)
+        else {
+            return out;
+        };
+        let size = rect.size;
+        let g = main_screen::history_graph(state, me, &self.history, size);
+        let off = [g.size[0] - size[0], g.size[1] - size[1]].map(|v| v.max(0.0));
+        let k = painter.scale;
+        let px = size.map(|v| (v * k).round().max(1.0) as u32);
+        let mut canvas = moo3_client::battle_canvas::Canvas::new(px);
+        let to = |p: [f32; 2]| [(p[0] - off[0]) * k, (p[1] - off[1]) * k];
+        // The grid: grey lines at the numbers, black (unseen) when off.
+        if self.history.grid {
+            let grey = [99.0; 3];
+            for (x, _) in &g.columns {
+                canvas.fill(to([*x, off[1]]), [k, size[1] * k], grey);
+            }
+            for (y, _) in &g.rows {
+                canvas.fill(to([off[0], *y]), [size[0] * k, k], grey);
+            }
+        }
+        for (c, line) in &g.lines {
+            let c = c.map(f32::from);
+            for w in line.windows(2) {
+                canvas.line(to(w[0]), to(w[1]), c, 1.5 * k);
+            }
+        }
+        // The turn the data box shows.
+        canvas.fill(to([g.turn_x, off[1]]), [k, size[1] * k], [255.0; 3]);
+        out.push(Placed {
+            image: canvas.image,
+            at: rect.at,
+            size,
+        });
+        let white = Some([255, 255, 255]);
+        for (y, words) in &g.rows {
+            let y = y - off[1] - 14.0;
+            if (0.0..size[1] - 8.0).contains(&y) {
+                out.extend(label(
+                    painter,
+                    words,
+                    12.0,
+                    [rect.at[0] + 2.0, rect.at[1] + y],
+                    white,
+                ));
+            }
+        }
+        for (x, words) in &g.columns {
+            let x = x - off[0] + 2.0;
+            if (0.0..size[0] - 8.0).contains(&x) {
+                out.extend(label(
+                    painter,
+                    words,
+                    12.0,
+                    [rect.at[0] + x, rect.at[1]],
+                    white,
+                ));
+            }
+        }
+        out
     }
 
     /// The HISTORY tab's list of empires, each a row of its template.
@@ -3966,7 +4051,20 @@ impl Hud {
                             let row =
                                 ((q[1] - list.at[1]) / main_screen::HISTORY_ROW_STEP) as usize;
                             if let Some(&e) = main_screen::history_empires(state, me).get(row) {
-                                self.analysed = Some(e);
+                                // Its tick box takes it off the graph or
+                                // back on (`IncEmprB`); the rest of the
+                                // row analyses it.
+                                if q[0] < list.at[0] + 22.0 {
+                                    let hidden = &mut self.history.hidden;
+                                    match hidden.iter().position(|h| *h == e) {
+                                        Some(i) => {
+                                            hidden.remove(i);
+                                        }
+                                        None => hidden.push(e),
+                                    }
+                                } else {
+                                    self.analysed = Some(e);
+                                }
                             }
                             return (true, None);
                         }
@@ -3996,6 +4094,13 @@ impl Hud {
                         (Some("CnfrmBtR"), _) => {
                             self.open = None;
                             return (true, None);
+                        }
+                        (Some(n), _) if self.victory_tab == 1 => {
+                            let mut h = self.history.clone();
+                            if history_click(&mut h, self.keys, n, state) {
+                                self.history = h;
+                                return (true, None);
+                            }
                         }
                         _ => {}
                     }
@@ -5488,6 +5593,7 @@ impl Hud {
         if let Some((panel, at, content)) = self.victory_panel(screen, origin, state, player) {
             out.extend(content_pictures(panel, at, &content, painter));
             if self.victory_tab == 1 {
+                out.extend(self.history_graph(panel, at, &content.view, state, player, painter));
                 out.extend(self.history_rows(panel, at, &content.view, state, player, painter));
             }
         }
@@ -8462,6 +8568,7 @@ impl ApplicationHandler for App {
                 }
                 self.cursor = now;
             }
+            WindowEvent::ModifiersChanged(m) => self.hud.keys = m.state(),
             // A click or a key skips the movie; Escape skips them all.
             WindowEvent::MouseInput {
                 state: ElementState::Pressed,
@@ -9248,6 +9355,56 @@ fn line(
         at: [0, 1].map(|i| middle[i] - size[i] / 2.0),
         size,
     })
+}
+
+/// The HISTORY tab's arrows and boxes: the turn shown, the Y scale, the
+/// grid and what is graphed. True when it was one of them.
+fn history_click(
+    h: &mut main_screen::HistoryView,
+    keys: winit::keyboard::ModifiersState,
+    name: &str,
+    state: &GameState,
+) -> bool {
+    let (shift, ctrl) = (keys.shift_key(), keys.control_key());
+    match name {
+        main_screen::TURN_BACK | main_screen::TURN_ON => {
+            h.step_turn(state, name == main_screen::TURN_BACK, shift, ctrl);
+        }
+        main_screen::Y_SCALE_DOWN | main_screen::Y_SCALE_UP => {
+            h.step_scale(name == main_screen::Y_SCALE_DOWN, shift, ctrl);
+        }
+        main_screen::SHOW_GRID => h.grid = !h.grid,
+        main_screen::GRAPH_BY => h.by = (h.by + 1) % main_screen::HISTORY_BY.len(),
+        _ => return false,
+    }
+    true
+}
+
+/// A line of words from its top left, in layout coordinates.
+fn label(
+    painter: &mut InstallPainter,
+    words: &str,
+    size: f32,
+    at: [f32; 2],
+    colour: Option<[u8; 3]>,
+) -> Option<Placed> {
+    use moo3_client::screen::{Align, Painter};
+    let style = TextStyle {
+        words: String::new(),
+        key: None,
+        size,
+        font: 1,
+        align: Align::Left,
+        valign: Align::Left,
+        wrap: false,
+        breaks: false,
+        inset: 0.0,
+        drop: 0.0,
+        colour,
+    };
+    let image = painter.text(words, &style)?;
+    let size = [image.width, image.height].map(|v| v as f32 / painter.scale);
+    Some(Placed { image, at, size })
 }
 
 /// One colour over `at`/`size`.

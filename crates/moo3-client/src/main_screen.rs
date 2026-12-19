@@ -4520,56 +4520,261 @@ pub fn next_expedition(
     list.get(next).copied()
 }
 
-/// What the HISTORY tab shows for the analysed empire this turn: its
-/// race, planets, average technology level (fields known, a share of
-/// those there are) and people. The port keeps no history of past turns,
-/// so the graph and the turn arrows stay empty.
-pub fn victory_history(state: &GameState, them: EmpireId) -> ScreenContent {
+/// What the HISTORY graph plots (`HISTR`, picked in `GraphByR`).
+pub const HISTORY_BY: [&str; 4] = ["Planets", "Technology Level", "Population Count", "Score"];
+/// Pixels per unit of each (`0x8fb9d0` on), before the Y scale.
+const GRAPH_UNIT: [f32; 4] = [3.0, 9.0, 0.02, 0.0005];
+/// The Y axis's numbers go up by this much (`0x8fb9ec` on).
+const GRAPH_STEP: [f32; 4] = [25.0, 10.0, 5000.0, 500_000.0];
+/// Pixels a turn along the X axis, and turns between its numbers.
+pub const GRAPH_TURN: f32 = 5.0;
+const GRAPH_TURNS_NUMBERED: u32 = 50;
+/// The graph's rect (`PwGrfRct`), its X scroll bar and the Y scale's,
+/// the Show Grid box and the turn arrows.
+pub const GRAPH_RECT: &str = "PwGrfRct";
+pub const Y_SCALE_DOWN: &str = "DecYAxsR";
+pub const Y_SCALE_UP: &str = "IncYAxsR";
+pub const SHOW_GRID: &str = "DspGridR";
+pub const TURN_BACK: &str = "2PrvTrnR";
+pub const TURN_ON: &str = "2NxtTrnR";
+pub const GRAPH_BY: &str = "GraphByR";
+
+/// How the player has set the HISTORY tab: what it graphs, the turn its
+/// data box shows (none: this one), the Y scale (`0x8fb5c8`, 0.01 to 6),
+/// the grid (`0x8fb5cc`, on at first) and the empires taken off the graph.
+#[derive(Debug, Clone, PartialEq)]
+pub struct HistoryView {
+    pub by: usize,
+    pub turn: Option<u32>,
+    pub scale: f32,
+    pub grid: bool,
+    pub hidden: Vec<EmpireId>,
+}
+
+impl Default for HistoryView {
+    fn default() -> Self {
+        Self {
+            by: 0,
+            turn: None,
+            scale: 1.0,
+            grid: true,
+            hidden: Vec::new(),
+        }
+    }
+}
+
+impl HistoryView {
+    /// The turn the data box shows, 1 to this one.
+    pub fn shown_turn(&self, state: &GameState) -> u32 {
+        let now = state.turn + 1;
+        self.turn.unwrap_or(now).clamp(1, now)
+    }
+
+    /// A turn arrow (`0x460860`): one turn, ten with Shift, the first or
+    /// the last with Ctrl.
+    pub fn step_turn(&mut self, state: &GameState, back: bool, shift: bool, ctrl: bool) {
+        let now = state.turn + 1;
+        let t = self.shown_turn(state);
+        let t = match (ctrl, back) {
+            (true, true) => 1,
+            (true, false) => now,
+            (false, _) => {
+                let by = if shift { 10 } else { 1 };
+                if back {
+                    t.saturating_sub(by)
+                } else {
+                    t + by
+                }
+            }
+        };
+        self.turn = Some(t.clamp(1, now));
+    }
+
+    /// A Y scale arrow (`0x460af0`): 0.01, 0.1 with Shift, 1 with Ctrl,
+    /// back to 1 with both; kept from 0.01 to 6.
+    pub fn step_scale(&mut self, back: bool, shift: bool, ctrl: bool) {
+        let sign = if back { -1.0 } else { 1.0 };
+        if shift && ctrl {
+            self.scale = 1.0;
+            return;
+        }
+        let by = if shift {
+            0.1
+        } else if ctrl {
+            1.0
+        } else {
+            0.01
+        };
+        self.scale = (self.scale + sign * by).clamp(0.01, 6.0);
+    }
+}
+
+/// An empire's figure in a snapshot of the power graph, as `by` reads it
+/// (`0x6ba240`, `0x6ba220`, `0x6ba280`, `0x6ba1d0`).
+fn graphed(turn: &moo3_sim::events::PowerTurn, id: usize, by: usize) -> f32 {
+    match by {
+        0 => turn.planets[id] as f32,
+        1 => f32::from(turn.tech[id]),
+        2 => turn.people[id].round() as f32,
+        _ => turn.power[id].round() as f32,
+    }
+}
+
+/// What the HISTORY tab shows for the analysed empire at the turn picked
+/// (`0x4603d0`): its race, then from that turn's snapshot its planets
+/// with their average region count, its fields' average level, its
+/// people, its score and its place; "N/A" before the viewer met it.
+pub fn victory_history(
+    state: &GameState,
+    viewer: EmpireId,
+    them: EmpireId,
+    h: &HistoryView,
+) -> ScreenContent {
     let mut c = ScreenContent::default();
     c.view
         .hide
         .extend(["EmprsLst", "PowerGrf"].map(String::from));
+    let t = &mut c.view.texts;
+    let turn = h.shown_turn(state);
+    t.insert("TurnNumR".into(), turn.to_string());
+    t.insert(GRAPH_BY.into(), HISTORY_BY[h.by.min(3)].into());
+    t.insert("YAxsMulR".into(), format!("{:2.2}", h.scale));
+    c.view.checks.insert(SHOW_GRID.into(), h.grid);
     let Some(e) = state.empire(them) else {
         return c;
     };
-    let t = &mut c.view.texts;
     let race = state
         .races
         .as_ref()
         .and_then(|r| r.race(e.race))
         .map_or_else(|| "-".into(), |r| r.race.name.clone());
     t.insert("EmpRaceR#2".into(), race);
-    let mut planets = 0;
-    let mut people = 0.0;
-    for system in state.galaxy.systems.iter().flatten() {
-        for p in system.planets.iter().filter(|p| p.owner == Some(them)) {
-            planets += 1;
-            people += p
-                .body
-                .regions
-                .iter()
-                .map(|r| r.population.to_f64())
-                .sum::<f64>();
+    // The figures are the snapshot after the turn's place (`0x6b9d90`,
+    // turn + 1), whether they were met that of the turn itself (`0x6b9e50`).
+    let id = them.0 as usize;
+    let history = &state.events.history;
+    let met = history
+        .get(turn as usize - 1)
+        .is_some_and(|s| met_by(s, viewer, them));
+    let snap = history
+        .get(turn as usize)
+        .filter(|_| met && id < moo3_sim::events::SLOTS);
+    let rows = [
+        "PlntCntR#2",
+        "AvgTechR#2",
+        "PopuCntR#2",
+        "PwrGScrR#2",
+        "PwrGRnkR#2",
+    ];
+    match snap {
+        Some(s) => {
+            let words = [
+                format!("{} ({})", s.planets[id], s.regions[id]),
+                s.tech[id].to_string(),
+                s.people[id].round().to_string(),
+                s.power[id].round().to_string(),
+                s.ranks[id].to_string(),
+            ];
+            for (k, w) in rows.into_iter().zip(words) {
+                t.insert(k.into(), w);
+            }
+        }
+        None => {
+            for k in rows {
+                t.insert(k.into(), "N/A".into());
+            }
         }
     }
-    t.insert("PlntCntR#2".into(), planets.to_string());
-    t.insert("PopuCntR#2".into(), format!("{people:.1} M"));
-    let levels: Vec<u8> = e.tech.fields.iter().map(|f| f.level).collect();
-    let avg = if levels.is_empty() {
-        "-".into()
-    } else {
-        let sum: u32 = levels.iter().map(|l| u32::from(*l)).sum();
-        format!("{:.1}", f64::from(sum) / levels.len() as f64)
-    };
-    t.insert("AvgTechR#2".into(), avg);
-    for k in ["PwrGScrR#2", "PwrGRnkR#2"] {
-        t.insert(k.into(), "-".into());
-    }
-    t.insert("TurnNumR".into(), (state.turn + 1).to_string());
-    // What the graph shows: the first of `HISTR` (Planets, Technology
-    // Level, Population Count, Score) until another is picked.
-    t.insert("GraphByR".into(), "Planets".into());
     c
+}
+
+/// Had `viewer` met `them` by that snapshot? (Itself always.)
+fn met_by(s: &moo3_sim::events::PowerTurn, viewer: EmpireId, them: EmpireId) -> bool {
+    viewer == them
+        || s.met
+            .get(viewer.0 as usize)
+            .is_some_and(|m| them.0 < 32 && m & (1 << them.0) != 0)
+}
+
+/// The HISTORY graph (`0x45f4c0`), in its own pixels: `size` is the whole
+/// graph (five pixels a turn across; as high as its highest point and 25
+/// more, and no less than the rect it scrolls in), each line its
+/// empire's colour and points (y down from the top), the X axis's numbers
+/// every 50 turns and the Y axis's at its step, each with a grid line.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct HistoryGraph {
+    pub size: [f32; 2],
+    pub lines: Vec<([u8; 3], Vec<[f32; 2]>)>,
+    pub columns: Vec<(f32, String)>,
+    pub rows: Vec<(f32, String)>,
+    /// Where the turn the data box shows is (`TurnLine`).
+    pub turn_x: f32,
+}
+
+pub fn history_graph(
+    state: &GameState,
+    viewer: EmpireId,
+    h: &HistoryView,
+    rect: [f32; 2],
+) -> HistoryGraph {
+    let by = h.by.min(3);
+    let unit = GRAPH_UNIT[by] * h.scale;
+    let now = state.turn + 1;
+    let mut g = HistoryGraph {
+        turn_x: h.shown_turn(state) as f32 * GRAPH_TURN,
+        ..Default::default()
+    };
+    let mut top = 0.0f32;
+    let mut points: Vec<([u8; 3], Vec<[f32; 2]>)> = Vec::new();
+    for them in history_empires(state, viewer) {
+        let id = them.0 as usize;
+        if h.hidden.contains(&them) || id >= moo3_sim::events::SLOTS {
+            continue;
+        }
+        let c = crate::scene::empire_color(state, them);
+        let colour = [c[0], c[1], c[2]].map(|x| (x.clamp(0.0, 1.0) * 255.0).round() as u8);
+        let mut line = Vec::new();
+        for (k, s) in state.events.history.iter().enumerate() {
+            // The k-th snapshot is turn k + 1; the newest is not drawn.
+            let turn = k as u32 + 1;
+            if turn > now || !met_by(s, viewer, them) {
+                continue;
+            }
+            let y = (graphed(s, id, by) * unit).round();
+            if line.is_empty() {
+                let x = if turn == 1 {
+                    0.0
+                } else {
+                    turn as f32 * GRAPH_TURN
+                };
+                line.push([x, y]);
+            }
+            line.push([turn as f32 * GRAPH_TURN, y]);
+            top = top.max(y);
+        }
+        if !line.is_empty() {
+            points.push((colour, line));
+        }
+    }
+    let height = (top + 25.0).max(rect[1]);
+    g.size = [(now as f32 * GRAPH_TURN).max(rect[0]), height];
+    g.lines = points
+        .into_iter()
+        .map(|(c, l)| (c, l.into_iter().map(|[x, y]| [x, height - y]).collect()))
+        .collect();
+    let mut n = GRAPH_TURNS_NUMBERED;
+    while n as f32 * GRAPH_TURN <= g.size[0] {
+        g.columns.push((n as f32 * GRAPH_TURN, n.to_string()));
+        n += GRAPH_TURNS_NUMBERED;
+    }
+    let spacing = GRAPH_STEP[by] * unit;
+    let count = ((top + 25.0) / spacing).round() as i64;
+    for k in 1..=count {
+        let value = GRAPH_STEP[by] * k as f32;
+        g.rows
+            .push((height - k as f32 * spacing, format!("{value}")));
+    }
+    g
 }
 
 /// The HISTORY tab's list of empires (`EmprsLst`, rows of `EmprsTmp`, 25
@@ -6263,6 +6468,29 @@ mod tests {
     }
 
     #[test]
+    fn the_history_arrows_step_as_the_original() {
+        let state = GameState::new(3, &moo3_sim::GalaxyConfig::default());
+        let mut h = HistoryView::default();
+        h.step_scale(false, false, false);
+        assert!((h.scale - 1.01).abs() < 1e-4);
+        h.step_scale(false, true, false);
+        assert!((h.scale - 1.11).abs() < 1e-4);
+        h.step_scale(false, false, true);
+        assert!((h.scale - 2.11).abs() < 1e-4);
+        h.step_scale(true, true, true);
+        assert_eq!(h.scale, 1.0);
+        for _ in 0..10 {
+            h.step_scale(true, false, true);
+        }
+        assert!((h.scale - 0.01).abs() < 1e-6);
+        // The turn stays from 1 to this one.
+        h.step_turn(&state, false, true, false);
+        assert_eq!(h.shown_turn(&state), state.turn + 1);
+        h.step_turn(&state, true, false, true);
+        assert_eq!(h.shown_turn(&state), 1);
+    }
+
+    #[test]
     fn a_planet_line_on_the_system_panel_settles_it() {
         let Some(mut state) = crate::orders::tests::real_game() else {
             eprintln!("skipped: set MOO3_INSTALL_DIR to a Master of Orion 3 install to run");
@@ -7194,10 +7422,33 @@ mod tests {
             .find(|t| t.id == first)
             .unwrap();
         assert!(c.view.texts["OutbondR/TFsListR@100,0"].contains(&tf.name));
-        // HISTORY: this turn's figures.
-        let h = victory_history(&state, me);
-        assert!(h.view.texts["PlntCntR#2"].parse::<u32>().unwrap() > 0);
+        // HISTORY: this turn's figures, from the power graph's snapshots.
+        let view = HistoryView::default();
+        let h = victory_history(&state, me, me, &view);
+        let planets = h.view.texts["PlntCntR#2"].split(' ').next().unwrap();
+        assert!(planets.parse::<u32>().unwrap() > 0, "{:?}", h.view.texts);
         assert!(h.view.hide.iter().any(|x| x == "PowerGrf"));
+        assert_eq!(h.view.texts["YAxsMulR"], "1.00");
+        assert!(h.view.checks[SHOW_GRID]);
+        // Its graph: a line for the viewer, five pixels a turn, as high
+        // as the rect at least.
+        let g = history_graph(&state, me, &view, [518.0, 362.0]);
+        assert_eq!(g.size, [518.0, 362.0]);
+        assert!(!g.lines.is_empty());
+        let mine = &g.lines[0].1;
+        assert_eq!(mine[0][0], 0.0);
+        assert_eq!(
+            mine.last().unwrap()[0],
+            (state.turn + 1) as f32 * GRAPH_TURN
+        );
+        // Taken off the graph, it has no line.
+        let off = HistoryView {
+            hidden: history_empires(&state, me),
+            ..HistoryView::default()
+        };
+        assert!(history_graph(&state, me, &off, [518.0, 362.0])
+            .lines
+            .is_empty());
         // Its list: the viewer first, then the empires it has met, each
         // with its flag; only the analysed one is lit.
         let list = history_empires(&state, me);

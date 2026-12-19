@@ -1564,6 +1564,45 @@ Empire History By" (`GraphByB`) lists `HISTR`: Planets, Technology Level,
 Population Count, Score. The port keeps no turn-by-turn history yet, so
 the graph stays empty and the box shows Planets.
 
+### The HISTORY graph (QA v14)
+
+The power graph keeps one `tPowerGraphEntry` a snapshot (`POWERGSV`):
+one as the game is made, one as it ages the galaxy once, and one each turn,
+so a turn-100 save holds 101. Its list of empires keeps, for the player,
+the first and last turn of contact (`+0x30`, `+0x34`).
+
+* **Graph** (`0x45f4c0`, `PowerGrf` inside `PwGrfRct`). Each empire in the
+  list that is ticked gets a line in its colour. The k-th snapshot is turn
+  k, drawn at x = 5k (the first at x = 0 when it is turn 1), only while it
+  is within the turns of contact; so the newest snapshot is not drawn. The
+  value is the planets (`+0x148`), the fields' average level (`+0x128`),
+  the people (`+0x1e8`) or the score (`+8`), as `GraphByR` picks (`HISTR`),
+  times 3, 9, 0.02 or 0.0005 pixels and the Y scale. The graph is five
+  pixels a turn wide, and as high as its highest point plus 25, but no less
+  than its rect; it scrolls to its bottom.
+* **Axes.** The X axis numbers every 50 turns (250 pixels), the Y axis every
+  25 planets, 10 levels, 5,000 people or 500,000 points, 12-point white
+  words at the top and at the left (2, row - 14). A line at each number is
+  grey (`0x769330(12,12,12)`) with Show Grid on, black with it off.
+  `DspGridB` (`0x460c40`) is on at first.
+* **Scale Y-axis by** (`YAxsMulT`, `%2.2f`; `0x460af0`). An arrow adds 0.01,
+  0.1 with Shift, 1 with Ctrl; Shift and Ctrl put it back to 1. It stays
+  from 0.01 to 6.
+* **Turn data** (`0x4603d0`). Showing Turn goes from 1 to this turn: an arrow
+  moves 1, 10 with Shift, to the first or last with Ctrl (`0x460860`). The
+  figures are the snapshot one after the turn (`0x6b9d90(turn + 1)`):
+  planets with the average region count as `%d (%d)`, the average level,
+  people and score rounded, and the place. `N/A` (`CMNNOTAP`) before the
+  player met the empire. `TurnLine` marks the turn at x = 5 x turn.
+
+The port keeps the snapshots in `Events::history` (not hashed: the turn
+never reads them), reads a save's from `POWERGSV` (`original::power_history`)
+and draws them as above (`main_screen::history_graph`). Not ported: picking
+the turn by clicking the graph (`TurnLneB`), the graph's scroll bars, and
+the drop-down (a click on `GraphByR` moves to the next choice). The port
+shows the graph's newest turns when it is wider than its rect; which end
+the original's X scroll bar starts at is not traced.
+
 ## Foreign office portraits and the matrix's colours (QA v5)
 
 The DIPLOMACY in-box (`0x4355a0`) clones `DipEmprR`, an 85 by 70 box, for
