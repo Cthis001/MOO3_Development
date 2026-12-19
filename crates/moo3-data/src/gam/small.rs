@@ -540,17 +540,49 @@ pub struct SenateItem {
     /// `I` isolation, `X` expulsion, `w` limited war, `W` total war, `p`
     /// ending a punishment, `S` the president.
     pub kind: char,
+    /// `+0x04`: 1 for a proposal, 0 for a law.
     pub field_04: u32,
+    /// `+0x08` the title's string id and `+0x10` the bill's id (a law's
+    /// `Orion Senate Laws` row id, such as `SenLaw21`), each 8 bytes
+    /// written back to front: see [`SenateItem::id`].
     pub field_08: [u64; 2],
+    /// `+0x18` the proposer's and `+0x19` the seconder's slot (`0xff`
+    /// none).
     pub field_18: [u8; 2],
+    /// `+0x1c`: the stage (0 proposed, 1 waiting for a second, 2 and on
+    /// voted).
     pub field_1c: u32,
-    /// Each empire's vote.
+    /// Each slot's vote (2 against, 3 for).
     pub votes: [u32; 32],
+    /// `+0xa0`, `+0xa2` the votes for and against when counted, `+0xa4`
+    /// a law's turns.
     pub field_a0: [u16; 3],
     pub field_a8: [u32; 2],
+    /// `+0xb0`: the slot a proposal is about (`0xff` none).
     pub field_b0: u64,
     /// A membership's or an ended punishment's empire.
     pub field_b8: Option<u32>,
+}
+
+impl SenateItem {
+    /// The bill's id (`+0x10`), such as `SenLaw21`.
+    pub fn id(&self) -> String {
+        tag_text(self.field_08[1])
+    }
+
+    /// The title's string id (`+0x08`), such as `LW21TITL`.
+    pub fn title(&self) -> String {
+        tag_text(self.field_08[0])
+    }
+}
+
+/// An 8-byte id as the original writes it: its characters last to first.
+fn tag_text(v: u64) -> String {
+    v.to_le_bytes()
+        .iter()
+        .take_while(|&&b| b != 0)
+        .map(|&b| char::from(b))
+        .collect()
 }
 
 fn senate_item(r: &mut Reader) -> Result<SenateItem> {
@@ -582,8 +614,11 @@ pub struct Senate {
     /// Each member's two numbers (`0x608c70`).
     pub members: Vec<(u32, u32)>,
     pub field_10: u8,
-    pub laws: Vec<Option<SenateItem>>,
+    /// The bills before the senate (`+0x18`), a law the senate put
+    /// forward among them.
     pub bills: Vec<Option<SenateItem>>,
+    /// The laws in force (`+0x24`).
+    pub laws: Vec<Option<SenateItem>>,
     pub field_2c: u16,
     pub field_2e: u8,
     pub field_34: Vec<u32>,
@@ -610,14 +645,16 @@ fn senate(r: &mut Reader) -> Result<Senate> {
             Ok(None)
         }
     };
-    let laws = r.list8(item)?;
+    // `+0x18` the bills before the senate, then `+0x24` the laws in
+    // force.
     let bills = r.list8(item)?;
+    let laws = r.list8(item)?;
     Ok(Senate {
         field_00,
         members,
         field_10,
-        laws,
         bills,
+        laws,
         field_2c: r.u16()?,
         field_2e: r.u8()?,
         field_34: r.list8(|r| r.u32())?,

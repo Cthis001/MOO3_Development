@@ -342,6 +342,10 @@ impl GameState {
         senate.next_law = i64::from(small.senate.field_3c as i32);
         senate.election = small.senate.field_40 != 0;
         senate.term = i64::from(small.senate.field_54 as i32);
+        // Its bills, a law it put forward among them, and its laws.
+        let of_slot = |slot: u8| e.of_slot(slot);
+        senate.bills = crate::original::senate_bills(&small.senate.bills, &races.senate, &of_slot);
+        senate.laws = crate::original::senate_bills(&small.senate.laws, &races.senate, &of_slot);
         let mut state = Self {
             seed,
             turn: u32::from(small.game.turn.max(1)) - 1,
@@ -420,7 +424,15 @@ impl GameState {
             }
         }
         state.snapshot_power();
-        state.open_turn();
+        // A person's starting task forces are formed by the military's
+        // turn step (`tAIMilitary_v9`, `0x6242e0`: on turn 1, for an
+        // empire a person plays, `0x6383b0`), after the turn-1 autosave is
+        // written: so that save keeps the ships free, and loading it in
+        // the original shows them in task forces. The economy turn's
+        // figure for what the units cost was kept before, at the reserve's
+        // rate. A save that has them already leaves no free ships to form
+        // them from.
+        state.open_turn_forming(small.game.turn == 1);
         state.draws = moo3_core::rng::draws().wrapping_sub(first_draw);
         Ok(state)
     }
@@ -799,6 +811,13 @@ impl GameState {
     /// turn, ahead of the person's own; doing it now gives the same turn
     /// and shows the result at once, as the original's screens do.
     fn open_turn(&mut self) {
+        self.open_turn_forming(false);
+    }
+
+    /// [`Self::open_turn`], forming the people's starting task forces
+    /// first if `start_forces` (a loaded turn-1 save), once what their
+    /// units cost is kept.
+    fn open_turn_forming(&mut self, start_forces: bool) {
         let people: Vec<EmpireId> = self
             .empires
             .iter()
@@ -814,6 +833,13 @@ impl GameState {
             .iter()
             .map(|&id| (id, self.unit_upkeep(id)))
             .collect();
+        if start_forces {
+            if let Some(rules) = self.fleet_rules.clone() {
+                for e in self.empires.iter().filter(|e| people.contains(&e.id)) {
+                    crate::fleet::form_starting_task_forces(&rules, &mut self.fleets, e);
+                }
+            }
+        }
         for id in people {
             let orders = ai::advisers(self, id);
             self.advising = true;
@@ -2584,6 +2610,16 @@ impl GameState {
             Some(rules) => self.empire_mods(rules, id),
             None => Default::default(),
         }
+    }
+
+    /// What `id`'s units cost as the turn found them: the figure a
+    /// person's turn kept before their advisers' orders ([`Self::open_turn`]),
+    /// else [`Self::unit_upkeep`].
+    pub fn kept_unit_upkeep(&self, id: EmpireId) -> i64 {
+        self.kept_upkeep
+            .iter()
+            .find(|k| k.0 == id)
+            .map_or_else(|| self.unit_upkeep(id), |k| k.1)
     }
 
     /// What `id`'s units cost a turn (empire slots 334 and 335):

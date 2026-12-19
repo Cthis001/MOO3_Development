@@ -545,6 +545,49 @@ impl Empires {
     }
 }
 
+/// The senate's bills before it (`+0x18`) and laws in force (`+0x24`),
+/// as the port keeps them. A bill's id (`+0x10`) is a law's `Orion
+/// Senate Laws` row id (`SenLaw21`) or a proposal's (`OSPCOMND`); slots
+/// (`+0x18`, `+0x19`, `+0xb0` and each vote) become the empires in them.
+/// An item whose id the rules do not know is left out.
+pub fn senate_bills(
+    items: &[Option<small::SenateItem>],
+    rules: &moo3_data::rules::senate::SenateRules,
+    of_slot: &dyn Fn(u8) -> Option<EmpireId>,
+) -> Vec<crate::senate::Bill> {
+    use crate::senate::{kind, Bill, BillId, SLOTS};
+    items
+        .iter()
+        .flatten()
+        .filter_map(|item| {
+            let tag = item.id();
+            let id = match rules.laws.iter().position(|l| l.id == tag) {
+                Some(row) => BillId::Law(u16::try_from(row).ok()?),
+                None => {
+                    let k = kind::IDS.iter().position(|&k| k == tag)?;
+                    BillId::Proposal(u8::try_from(k).ok()?)
+                }
+            };
+            let empire = |slot: u8| (slot != 0xff).then(|| of_slot(slot)).flatten();
+            let mut b = Bill::new(id, empire(item.field_18[0]), empire(item.field_b0 as u8));
+            b.seconder = empire(item.field_18[1]);
+            if let Some(p) = item.field_b8 {
+                b.param = p as i32 as i8;
+            }
+            b.stage = u8::try_from(item.field_1c).unwrap_or(u8::MAX);
+            for (slot, &v) in item.votes.iter().enumerate() {
+                if let Some(e) = of_slot(slot as u8).filter(|e| (e.0 as usize) < SLOTS) {
+                    b.votes[e.0 as usize] = u8::try_from(v).unwrap_or(0);
+                }
+            }
+            b.yes = i64::from(item.field_a0[0] as i16);
+            b.no = i64::from(item.field_a0[1] as i16);
+            b.turns = i64::from(item.field_a0[2] as i16);
+            Some(b)
+        })
+        .collect()
+}
+
 /// A saved diplomatic message (`0x5b5a10`) as the port keeps one: `+4`
 /// emphasis, `+8` and `+9` the sender's and receiver's slots, `+0x10`
 /// status, `+0x14` the reply's emphasis, the four rolled lists, and a
@@ -966,6 +1009,9 @@ pub fn empires(
         // (`+0x334`), which the finance adviser counts too.
         m.ledger.debt_interest = i64::from(e.field_328[0] as i32);
         m.trade_income = i64::from(e.field_328[3] as i32);
+        // The Orion Senate's dues paid to it this turn (`+0x338`), already
+        // in the treasury: the finance ledger's Orion Senate Trade.
+        m.ledger.senate_trade = i64::from(e.field_328[4] as i32);
         // What its own forced labourers made (`+0x654`, the accounts'
         // `+0x7c`).
         m.labour_income = i64::from(e.accounts.field_00[31] as i32);
