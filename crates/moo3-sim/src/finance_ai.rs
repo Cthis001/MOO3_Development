@@ -451,7 +451,7 @@ pub fn input(
         fixed[6] = -e.trade_income;
     }
     fixed[INTELLIGENCE] = state.spy_upkeep(empire);
-    fixed[MAINTENANCE] = state.unit_upkeep(empire);
+    fixed[MAINTENANCE] = state.kept_unit_upkeep(empire);
     let mut items = [0; ITEMS];
     items[..crate::empire::BUDGET_ITEMS].copy_from_slice(&e.budget_items);
     items[INTELLIGENCE] = state.spies.office(empire).map_or(0, |o| o.budget);
