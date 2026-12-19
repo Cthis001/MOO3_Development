@@ -788,7 +788,7 @@ pub fn deploy_order(
 
 /// The planet whose orbit `orbit` of `star` one of `viewer`'s task forces
 /// is sent to settle, or will be by a queued order.
-fn settling(
+pub fn settling(
     state: &GameState,
     star: usize,
     orbit: u8,
@@ -988,7 +988,7 @@ fn attack_shown(star: usize, orbit: u8, queued: &[Command]) -> Option<&'static s
 
 /// Whether the planet is `viewer`'s migration target, or will be by a
 /// queued order.
-fn migration_target(
+pub fn migration_target(
     planet: &moo3_sim::system::Planet,
     star: usize,
     viewer: EmpireId,

@@ -1750,6 +1750,127 @@ the rect's place and takes its clicks first.
   (`EUINRect@246,12/EUINRect@0,1`); `plsShowR` is the DETAILS box and
   `plsSorRV` VIEW BY.
 
+## Star system screen (QA v11)
+
+A double click on a star zooms the original into that star's system
+(`0x4897b0`, case 2, with the `EGC_ZOM2` sound): the map goes black and
+the system view (`tSysViewSurveyMode`, made by `0x4919f0`) draws over it.
+The port opens it from a second click on the same star within 450 ms
+(`--click X,Y,double` in a screenshot run); Escape closes it, after any
+screen open over it. The layouts are in `SystemLevel.dat`; every root
+below is placed from the map rect's corner (`StarDspR`, 2,22).
+
+**The view (`0x492190`).** Eight orbit slots. A slot with a planet gets
+its ring, picture `orbitring%02d` (`Graphics/UI/System`), tinted its
+holder's colour (palette colour 6 for no one, grey when contested). The
+pictures are quarter circles round their top-left corner: the star sits
+in the map's top-left corner, and ring `n` has radius `0x33 + 0x5f * n`
+(146 for ring 1, 811 for ring 8; `orbitring08` is the map's size, 800
+by 535). Every planet is drawn at the camera's angle (`fpatan` of the
+camera's place), so they lie on one line out from the star, each with
+its name. The port uses a fixed angle of 0.58 radians, which keeps the
+eighth orbit above the tab bar, and draws each planet as the planets
+screen's globe (14 + 3 pixels a region). A picked planet has the
+`target_sys` marker: `SML` under size 4, `MED` under 8, else `LRG`
+(`0x48fb00`). On opening, the player's first planet there is picked
+(`tSysViewSurveyMode_v12`, `0x491f80`), or none.
+
+**Clicks (`0x48fb00`).** A planet picks it and refills the shown tab
+(SURVEY `0x48ea50` and `0x58bee0`, FORCES `0x48f800`). A click on the
+player's own planet again opens its planet screen (`0x491bc0`). The
+star (`SunButnR`) shows `SystemLevel_SunInfo_Panel`.
+
+**Tab bar.** `SystemLevel_Main_Panel` (root `SystemPl` at 1,480, 796
+by 50): `SrveyMdR` SURVEY (`SYSSRVEY`) at 187,7 and `FrcesMdR` FORCES
+(`SYSFRCES`) at 435,7. SURVEY is shown first (`0x58bcd0`); the shown
+tab is disabled in colour 6, the other in colour 7.
+
+**SURVEY.** `SystemSurvey_PlanetInfo_Panel` (the player's planets and
+no one's) or `SystemSurvey_PlanetInfoOther_Panel` (another empire's,
+with `CtrldByR` in place of income and shipyard), root `PlntInfo` at
+7,263 (207 by 252, `pic_systembox01`), filled by `0x48ea50`:
+
+| Rect | What |
+|---|---|
+| `DesirabR` | `PLHAB` word for the climate class plus one (`Unknown`, `Paradise`, `Sweet Spot`, `Green 1` ... `Red 2`) |
+| `PopulatR` | `%d / %d`: people now and at most for the player's race, each times 1000, rounded; `PIFUNKWN` if not known |
+| `DomPopuR` | `%raceName% - %percent%%`, or `CMNNONE2` |
+| `MinrRchR` | `MINER` word |
+| `AvgFertR` | `PLFRT` word of the regions' average fertility |
+| `PlntGrvR` | `PlGrv` word, coloured by how well the player's race works there |
+| `PlntSzeR` | regions (`MOONS` format with moons) |
+| `GrosIncR` | the player's own planets: income, `CMNNONE2` at 0; others `Unknown` |
+| `SYrdCapR` | the player's own planets: `TAHULL%02d` of the shipyard's capacity less one (`TAHULL00` Lancer to `TAHULL09` Dreadnought) |
+| `SpecialR` | up to two specials, or `CMNNONE2` |
+
+The port has no shipyard capacity per planet, so it shows the empire's
+largest hull.
+
+The player's own planet also has `SystemSurvey_PlanetEcon_Panel` (root
+`SysEconR` at 486,18, 313 by 313; `0x58bee0`). Its tab reads
+`SYSECONS` "ECONOMICS OF: " and the planet's name (`PlntNmeR`).
+`StrBankR` and `EndBankR` (`0x576ac0`) are the bank at the turn's start
+(`+0x47c`) and the start plus tax income and grants less expenses. Each
+build queue (`MiltBldQ`, `PlntBldQ`) shows three `BldItem` boxes, its
+turns (`MltTurnR`, `PltTurnR`: `BLDQTURN`, `0x577250`), a slider and
+`ToMiltQR`/`ToPlntQR` to the queue. `FndLvlsR` has the funding sliders
+with `%.0f%%` of each share in tenths of a percent, six spending
+categories 1 to 6 (`MiltFndR`, `PlntFndR`, `EconFndR`, `EnvrFndR`,
+`RschFndR`, `DebtFndR`; the slider name table at `0x912458` is filled at
+run time, so the order is read from the categories). `BuildAIR` is
+Planet Econ AI.
+
+**FORCES (`0x58b6e0`).** Hides the economics panel and lays
+`SystemForces_TaskForces_Panel` (root `SysTFrcR` at 579,1, 211 by 454)
+with title `SYSTFRCS` "TASK FORCES - %systemName%" (`TFSystmR`). Its box
+`TFComndP` (2,39, 207 by 341) holds the tabs `2MyFrcsR` and `2EnFrcsR`
+(OTHER FORCES, disabled with no other empire's forces there) and the
+shown list panel, MY FORCES first. `ToTFCrte` has `GoGTrnsR` CREATE
+GROUND TRANSPORT (`0x44db40` to `0x4b5e90`) and `GoTFCreR` GO TO TASK
+FORCE CREATION (`0x44d9b0` to the task force creation screen
+`0x4e01c0`); both are disabled without the player's planet or ships at
+the star. The port's task forces are made on the Shipyards FLEETS tab,
+so GO TO TASK FORCE CREATION opens that.
+
+`SystemForces_MyForces_Panel` (`MyTFrcsR` at 5,6 in the box, 196 by 330,
+`pic_sysbox_lt`, `0x58b060`) and `SystemForces_EnemyForces_Panel`
+(`EnTFrcsR`, `pic_sysbox_rt`, `0x58b430`): a heading (`Header`, MY
+FORCES at 0,0 or OTHER FORCES at 87,0), the list `TFrcsRct`, the picked
+force's details `TFrcInfR`, and on MY FORCES `DsbndTFR` DISBAND
+SELECTED TASK FORCE (disabled until one is picked), `CColonyR` SEND
+COLONY, `COutpstR` SEND OUTPOST and `SetMigrR` SET MIGRATION
+(`0x589100`: colony and outpost disabled on the player's own planet and
+read `SYSCNCLY` CANCEL COLONY once one is on its way; migration enabled
+where the planet can be a target, reading `SYSCNMIG` CANCEL MIGRATION
+once it is). The list (`0x58a290`) has the task forces, then the ships
+in none (system ships), two to a row of 79 by 79 entries
+(`SystemForces_TaskForce_Template`, icon `TFrcIcnR` 64 by 64 at 7,7).
+A task force shows its race's formation (`HumCircleCombat` under size
+4, else `HumDeltaCombat`; `0x588e50`) and its mission's icon
+(`icon_tf_LngRngAtk`, `ShtRngAtk`, `IndrctFire`, `Carrier`, `Recon`,
+`Transport`, `Colony`, `Outpost`); a system ship `HumSysShip`
+(`0x588ed0`) and `icon_tf_SysShips`. The race prefixes by species group
+are Hum, Eth, Geo, Cyb, Ith (`Ich` for the system ship), Har, Ins, Sau;
+the New Orions and monsters use `Ori`. Marks over an entry: a task force
+to break up `pic_tfdisbanded` (`TFDSBNDD`), one sent to settle
+`System_Forc_colon` (`TFCOLNZE`). The details (`0x589460`) are
+`SYSTFDET` "Name: %name% /pMission: %mission% /pCore: %numCore%,
+Escort: %numEscort%, Picket: %numPicket% /pBelongs to: %empireName%
+/pDestination: %dest%" (missions from `TFRCM`) or `SYSSSDET` for a ship
+(`MISNL`).
+
+`SystemForces_PlanetInfo_Panel` (`PlntInfo` at 7,361, 207 by 154,
+`pic_systembox02`, `0x48f800`), "PLANET FORCES": the player's ground
+units there (`GrdUnitR`), the planet's missile, beam and fighter bases
+(`MslBaseR`, `BemBaseR`, `FgtBaseR`, its ` MisBase`, `FireBase` and
+`FightBas` counts) and its orbitals (`OrbitalR`, `+0x274`). The port
+counts the bases from the planet's buildings by name and the orbitals
+as the holder's orbital-hull ships at the star.
+
+`SystemOperational_*` (FORCES IN SYSTEM, BOMBARD, INVADE, COLONIZE,
+CHANGE COMBAT LOCATION) are the view's panels during a battle; the port
+does not draw them.
+
 ## Not done
 
 * What the rect's other own fields, the transform's three `u16` and most
