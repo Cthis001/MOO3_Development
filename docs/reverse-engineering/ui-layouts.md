@@ -476,6 +476,24 @@ The port keeps the word in the client, all boxes checked at the start as
 in the original's captures; the wheel and the scroll bar move the list a
 report (four by the bar's track). Links in the text (planet names) are
 not underlined or clickable yet.
+
+### The SitRep of a loaded save (QA v14)
+
+A save keeps its player's SitRep (`SITREPSV`, written by `0x588270`):
+the player's id, a count, then for each report its kind's name, two
+8-byte numbers (uninitialised stack in the samples), the args block's
+four strings (`+0x10`, `+0x28`, `+0x40`, `+0x58`: `%subject%`,
+`%Value1%`, `%Value2%`, `%Value3%`, links in their `<H>#<Kind>id#Name<H>`
+form) and the flag byte (`+0x78`). Loading (`0x588430`) clears the
+reporter and posts each report again through `0x587b30`, so the loaded
+turn's SitRep lists the news the turn brought. The port did not read it
+and showed an empty SitRep until a turn was played. It now builds the
+list from the save when an original save is loaded and no turn has been
+played (`sitrep::from_save`, `Hud::saved_sitrep`); the turn-100 save
+shows the stolen Netizenship technology, the leader's offer and the
+constructions, as QA saw in the original. The text is picked from the
+kind's three by the line's place, where the original calls `rand()`
+again.
 ## Which tab a screen opens on (QA v4)
 
 The Personnel and Foreign Office buttons open the tab shown last. The
