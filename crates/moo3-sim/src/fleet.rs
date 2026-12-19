@@ -566,6 +566,9 @@ pub struct TaskForce {
     /// Order 79 marked it to be disbanded at the end of the turn
     /// (`tFlotilla` `+0x09`).
     pub disbanding: bool,
+    /// Order 77 marked it to be scrapped at the end of the turn
+    /// (`tFlotilla` `+0x0a`, the FLEETS tab's SCRAP TASK FORCE).
+    pub scrapping: bool,
     /// Ground forces aboard (`+0x94`).
     pub troops: Vec<crate::ground::GroundForce>,
     /// Away on an Antaran expedition (order 86 took its ships off the
@@ -689,6 +692,9 @@ impl StableHash for TaskForce {
         if let Some(o) = self.strike_orbit {
             h.u8(0x53);
             h.u8(o);
+        }
+        if self.scrapping {
+            h.u8(0x58);
         }
     }
 }
@@ -1395,6 +1401,7 @@ fn push_task_force(
         colonize: None,
         disbanded: false,
         disbanding: false,
+        scrapping: false,
         expedition: false,
         duty: None,
         last_star: None,
@@ -1604,6 +1611,7 @@ mod tests {
             colonize: None,
             disbanded: false,
             disbanding: false,
+            scrapping: false,
             expedition: false,
             duty: None,
             last_star: None,
@@ -1698,6 +1706,7 @@ mod tests {
                 colonize: None,
                 disbanded: false,
                 disbanding: false,
+                scrapping: false,
                 expedition: false,
                 duty: None,
                 last_star: None,

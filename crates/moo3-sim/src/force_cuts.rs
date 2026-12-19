@@ -266,6 +266,56 @@ pub fn cut(
     out
 }
 
+/// Scrap a task force the player marked (order 77, `tFlotilla` `+0x0a`)
+/// at its sector's turn (`0x6c34a0`, `0x49c5c0`, `0x49a400`). Each ring,
+/// core, escorts then pickets, from its last ship to its first
+/// (`0x499c40`): a ship not already gone pays back its price times the
+/// scrap value of ships in service (`0x4625f0` with 0), truncated, and
+/// goes. Then the forces aboard, the last first, each from its last unit:
+/// a unit pays back its price times the scrap value of armies in reserve
+/// (`0x59f6d0`), truncated. The task force is gone. The refund is for
+/// the owner's treasury.
+pub fn scrap_task_force(
+    rules: &FleetRules,
+    designs: &[Design],
+    fleets: &mut Fleets,
+    task_force: usize,
+) -> Cut {
+    let mut out = Cut::default();
+    let Some(tf) = fleets.task_forces.get_mut(task_force) else {
+        return out;
+    };
+    tf.scrapping = false;
+    tf.disbanded = true;
+    let rings = [
+        std::mem::take(&mut tf.rings.core),
+        std::mem::take(&mut tf.rings.escorts),
+        std::mem::take(&mut tf.rings.pickets),
+    ];
+    let troops = std::mem::take(&mut tf.troops);
+    for ring in rings {
+        for id in ring.into_iter().rev() {
+            let Some(ship) = fleets.ships.get_mut(id.0 as usize) else {
+                continue;
+            };
+            if !ship.gone {
+                out.refund += ship_refund(rules, designs, ship, upkeep::SHIPS_IN_SERVICE);
+                out.ships += 1;
+            }
+            ship.gone = true;
+            ship.task_force = None;
+        }
+    }
+    let unit_scrap = rules.scrap_values[upkeep::ARMIES_IN_RESERVE];
+    for force in troops.into_iter().rev() {
+        for u in force.units.iter().rev() {
+            out.refund += crate::ground::unit_upkeep(&rules.unit_prices, u, unit_scrap).trunc();
+            out.units += 1;
+        }
+    }
+    out
+}
+
 #[cfg(test)]
 mod tests {
     #![allow(clippy::unwrap_used)]
@@ -375,6 +425,7 @@ mod tests {
             colonize: None,
             disbanded: false,
             disbanding: false,
+            scrapping: false,
             expedition: false,
             duty: None,
             last_star: None,
@@ -404,6 +455,33 @@ mod tests {
             },
             &mut GameRng::new(seed),
         )
+    }
+
+    #[test]
+    fn a_scrapped_task_force_pays_for_its_ships_and_troops() {
+        let mut fleets = Fleets {
+            ships: (0..4)
+                .map(|i| ship(i, US, if i == 2 { 2 } else { 0 }))
+                .collect(),
+            ..Default::default()
+        };
+        task_force(&mut fleets, &[0, 1], &[2]);
+        // One ship of it is already gone: it pays nothing.
+        fleets.ships[1].gone = true;
+        fleets.task_forces[0].troops = vec![force(US, 2)];
+        fleets.task_forces[0].scrapping = true;
+        let cut = scrap_task_force(&rules(), &designs(), &mut fleets, 0);
+        // Two ships at a quarter of 640, two units at an 8th of 80.
+        assert_eq!(cut.refund, 2 * 160 + 2 * 10);
+        assert_eq!((cut.ships, cut.units), (2, 2));
+        let tf = &fleets.task_forces[0];
+        assert!(tf.disbanded && !tf.scrapping && tf.troops.is_empty());
+        assert!(tf.rings.core.is_empty() && tf.rings.escorts.is_empty());
+        for s in &fleets.ships[..3] {
+            assert!(s.gone && s.task_force.is_none());
+        }
+        // A ship of no task force is left alone.
+        assert!(!fleets.ships[3].gone);
     }
 
     #[test]

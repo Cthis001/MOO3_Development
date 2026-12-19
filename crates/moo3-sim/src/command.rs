@@ -352,6 +352,15 @@ pub enum Command {
     /// Mark one of the issuer's task forces to be disbanded at the end of
     /// the turn, its ships going back to the empire (order 79).
     DisbandTaskForce { task_force: TaskForceId },
+    /// Take order 79's mark off one of the issuer's task forces (order 79
+    /// with 0: the FLEETS tab's Cancel Disband Order, `0x49c250`).
+    KeepTaskForce { task_force: TaskForceId },
+    /// Mark one of the issuer's task forces to be scrapped at the end of
+    /// the turn, or take the mark off (order 77, `tFlotilla` `+0x0a`,
+    /// `0x49c300` and `0x49c3b0`: the FLEETS tab's SCRAP TASK FORCE and
+    /// Cancel Scrap Order). Marking it takes order 79's mark off, as the
+    /// tab sends order 79 with 0 alongside (`0x5133b0`, `0x513650`).
+    ScrapTaskForce { task_force: TaskForceId, on: bool },
     /// Make a colony task force of one of the issuer's free colony ships,
     /// where it is (the military AI's colony step, `0x6274c0`).
     FormColonyTaskForce { ship: ShipId },
@@ -673,6 +682,8 @@ impl Command {
             Self::SetViceroy { .. } => 89,
             Self::SetPlanetTax { .. } => 90,
             Self::SetRepeat { .. } => 91,
+            Self::KeepTaskForce { .. } => 92,
+            Self::ScrapTaskForce { .. } => 93,
         }
     }
 }
@@ -1103,7 +1114,12 @@ impl CommandBuffer {
                     w.extend(spy.to_le_bytes());
                 }
                 Command::SendExpedition { task_force }
-                | Command::DisbandTaskForce { task_force } => w.extend(task_force.0.to_le_bytes()),
+                | Command::DisbandTaskForce { task_force }
+                | Command::KeepTaskForce { task_force } => w.extend(task_force.0.to_le_bytes()),
+                Command::ScrapTaskForce { task_force, on } => {
+                    w.extend(task_force.0.to_le_bytes());
+                    w.push(u8::from(*on));
+                }
                 Command::FormColonyTaskForce { ship } => w.extend(ship.0.to_le_bytes()),
                 Command::SendOffer {
                     to,
@@ -1600,6 +1616,13 @@ impl CommandBuffer {
                 },
                 42 => Command::DisbandTaskForce {
                     task_force: TaskForceId(r.u32()?),
+                },
+                92 => Command::KeepTaskForce {
+                    task_force: TaskForceId(r.u32()?),
+                },
+                93 => Command::ScrapTaskForce {
+                    task_force: TaskForceId(r.u32()?),
+                    on: r.u8()? != 0,
                 },
                 41 => Command::BreakUpForce {
                     star: StarId(r.u32()?),
@@ -2139,6 +2162,13 @@ mod tests {
         })
         .push(Command::DisbandTaskForce {
             task_force: TaskForceId(7),
+        })
+        .push(Command::KeepTaskForce {
+            task_force: TaskForceId(8),
+        })
+        .push(Command::ScrapTaskForce {
+            task_force: TaskForceId(9),
+            on: true,
         })
         .push(Command::FormColonyTaskForce { ship: ShipId(12) })
         .push(Command::DestroyPlanet {

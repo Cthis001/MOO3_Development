@@ -43,6 +43,7 @@ pub mod screen;
 pub mod session;
 pub mod setup;
 pub mod sitrep;
+pub mod system_screen;
 
 pub use assets::Assets;
 pub use camera::Camera;
