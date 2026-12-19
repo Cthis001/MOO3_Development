@@ -3483,6 +3483,32 @@ impl Hud {
         self.sitrep_waits = false;
     }
 
+    /// A loaded original save's SitRep, as it kept it for its player
+    /// (`SITREPSV`); empty for any other game or once a turn is played.
+    fn saved_sitrep(
+        &mut self,
+        record: Option<&moo3_net::SaveGame>,
+        state: &GameState,
+        player: Option<EmpireId>,
+    ) {
+        self.sitrep.clear();
+        self.sitrep_scroll = 0;
+        let Some((bytes, me)) = record
+            .filter(|r| r.turns.is_empty())
+            .and_then(|r| Some((r.original.as_ref()?, player?)))
+        else {
+            return;
+        };
+        let saved = moo3_data::gam::Save::parse("save", bytes)
+            .and_then(|s| s.small_sections("save"))
+            .map(|s| s.sit_rep);
+        if let Ok(saved) = saved {
+            if u32::from(saved.field_global) == me.0 {
+                self.sitrep = moo3_client::sitrep::from_save(&self.names, &saved.items, state.turn);
+            }
+        }
+    }
+
     /// The Master's notes' screen number for what is up.
     fn notes_screen(&self) -> Option<u8> {
         use moo3_client::masters_box::{screen_of, Showing};
@@ -7948,7 +7974,11 @@ impl App {
                             hud.battle = None;
                             hud.ground = None;
                             hud.formation = None;
-                            hud.sitrep.clear();
+                            hud.saved_sitrep(
+                                self.session.record.as_ref(),
+                                &self.session.state,
+                                self.session.player,
+                            );
                             self.scene = Scene::build_for(&self.session.state, self.session.player);
                             self.open_view();
                             None
@@ -8922,6 +8952,7 @@ fn main() -> ExitCode {
     }
     let mut session = Session::new(state, player);
     hud.new_game_notes(record.as_ref());
+    hud.saved_sitrep(record.as_ref(), &session.state, session.player);
     session.record = record;
     let mut net = net;
     for _ in 0..args.turns {
