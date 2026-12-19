@@ -5540,24 +5540,36 @@ impl Hud {
         if points.is_empty() {
             return out;
         }
-        let (mut lo, mut hi) = ([f32::MAX; 2], [f32::MIN; 2]);
-        for (_, p) in &points {
-            for k in 0..2 {
-                lo[k] = lo[k].min(p[k]);
-                hi[k] = hi[k].max(p[k]);
-            }
-        }
-        let margin = 12.0;
-        let span = [(hi[0] - lo[0]).max(1.0), (hi[1] - lo[1]).max(1.0)];
-        let fit = ((size[0] - 2.0 * margin) / span[0]).min((size[1] - 2.0 * margin) / span[1]);
-        let centre = [at[0] + size[0] / 2.0, at[1] + size[1] / 2.0];
-        let mid = [(lo[0] + hi[0]) / 2.0, (lo[1] + hi[1]) / 2.0];
+        // The galaxy map at 0.65 of its size (`0x4cc5e9`), centred on the
+        // picked planet's star (`0x4cd640`), or on the home star before a
+        // pick; stars past the box's edge are not drawn.
         let picked = self.planet_pick.map(|(star, _)| star);
+        let home = player
+            .and_then(|id| state.empire(id))
+            .and_then(|e| e.home)
+            .map(|s| s.0 as usize);
+        let Some(mid) = picked
+            .or(home)
+            .and_then(|s| scene::star_point(state, moo3_core::StarId(s as u32)))
+        else {
+            return out;
+        };
+        let fit = main_screen::PLANETS_MAP_ZOOM;
+        let centre = [at[0] + size[0] / 2.0, at[1] + size[1] / 2.0];
+        let inside = |spot: [f32; 2], half: [f32; 2]| {
+            spot[0] - half[0] >= at[0]
+                && spot[1] - half[1] >= at[1]
+                && spot[0] + half[0] <= at[0] + size[0]
+                && spot[1] + half[1] <= at[1] + size[1]
+        };
         for (star, p) in points {
             let spot = [
                 centre[0] + (p[0] - mid[0]) * fit,
                 centre[1] + (p[1] - mid[1]) * fit,
             ];
+            if !inside(spot, [8.0, 8.0]) {
+                continue;
+            }
             let spectral = state
                 .galaxy
                 .systems
@@ -5570,6 +5582,10 @@ impl Hud {
                     pic.width as f32 * main_screen::PLANETS_MAP_STAR,
                     pic.height as f32 * main_screen::PLANETS_MAP_STAR,
                 ];
+                // The glow's faint rim may reach past the box; its body may not.
+                if !inside(spot, [s[0] / 4.0, s[1] / 4.0]) {
+                    continue;
+                }
                 out.push(Placed {
                     image: pic.clone(),
                     at: [spot[0] - s[0] / 2.0, spot[1] - s[1] / 2.0],
