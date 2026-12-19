@@ -1664,6 +1664,12 @@ the map's opening 6 pixels a parsec (3.9), centred on the picked
 planet's star (on the home star before a pick), with stars past the
 box's edge left out.
 
+QA v14 found no lanes on it. Being the galaxy map's own display, it draws
+the lanes and off-road links the player knows as the map does. The port
+now draws them from the galaxy map's scene (`Scene::build_for`) under the
+stars, at 0.65 of their width and cut at the box's edge. The map's star
+names are not drawn there yet.
+
 **List order (QA v10).** `0x4c8760` builds the list with `0x4ce910`:
 `0x4ce690` walks every system in index order and each orbit from the
 first to 12, keeping the planets the viewer knows (`0x4cc2b0`), then
