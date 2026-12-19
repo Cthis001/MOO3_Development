@@ -1814,6 +1814,22 @@ so chat works while waiting too. The panel is `moo3_client::chat`; a
 line coming in opens it. The empire button offers only the other
 players' empires.
 
+### "Resolving Remaining Space Combats" (QA v14)
+
+Every turn's space phase opens the combat scheduler (`0x47f840`,
+`CombatSchedulerScreen.dat`'s `schedule`). When the player has no battle
+on it (`0x9586f0` is 0) it calls `0x4883d0` with `SCHWAIT0`, "Resolving
+Remaining Space Combats": that closes the scheduler and opens the same
+file's `waiting` panel (`pic_waitingbkgd`, the text rect at 164,138) with
+the text, and plays a sound. `SCHWAIT1` and `SCHWAIT2` say the same of
+bombardments and ground combat. On one machine the panel shows only
+while the computers' battles resolve, so QA saw it flash between turns.
+The port went straight to the SitRep. It now shows the panel for 0.8
+seconds after a turn in which the player has no battle to schedule
+(`Hud::resolving`, `RESOLVING_SHOWN`); the sound and the bombardment and
+ground phases' words are not ported. A network game's player in no
+battle still sees the plainer "waiting for the other players".
+
 ## Main screens filled out (6.9, 6.10)
 
 How the port lays the original's sub-panels over the main screens

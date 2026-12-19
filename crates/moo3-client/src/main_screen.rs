@@ -1277,6 +1277,10 @@ pub fn combat_result_content(
 /// turn (`Waiting.dat`), and its one text.
 pub const WAITING: &str = "waiting";
 pub const WAITING_TEXT: &str = "waiting/@164,138";
+/// The combat scheduler's word while the battles the player is not in
+/// resolve (`0x47f840`: `SCHWAIT0`; `SCHWAIT1` and `2` are for bombardments
+/// and ground combat), shown in the same `waiting` panel.
+pub const RESOLVING_SPACE: &str = "SCHWAIT0";
 
 /// The GAME MENU button, its drop-down list and the list's items.
 pub const GAME_MENU: &str = "GmeMenuR";
