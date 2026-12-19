@@ -380,10 +380,20 @@ pub fn research_details(
         }
         None => c.view.hide.push("TechImgR".into()),
     }
-    match picks.item {
+    // The list picks its first item as it is filled (`0x459463`), so the
+    // overview shows that one's until another is picked (`0x4588f0`).
+    let items = research_item_apps(e);
+    let item = picks
+        .item
+        .filter(|i| items.contains(i))
+        .or_else(|| items.first().copied());
+    match item {
         Some(i) => {
             c.view.texts.insert("ItemNmeR".into(), name(i));
             c.view.texts.insert("OvervLst".into(), text(i));
+            // The text's rect is lengthened to the text (`0x4588f0`); the
+            // port shows what fits in the pane (`OvervRct`, less its bar).
+            c.view.sizes.insert("OvervLst".into(), [262.0, 115.0]);
             match pictures(i) {
                 Some([_, big]) => {
                     c.view.pictures.insert("ItemImgR".into(), big);
@@ -7250,7 +7260,23 @@ mod tests {
             info_scroll: 0,
         };
         research_details(&mut c, &state, Some(me), &names, picks);
-        assert_eq!(c.view.texts["OvervLst"], "words");
+        let items = research_item_apps(e);
+        if items.contains(&first) {
+            assert_eq!(c.view.texts["OvervLst"], "words");
+        }
+        // With nothing picked, or a pick no longer researched, the
+        // overview shows the list's first item.
+        if let Some(&top) = items.first() {
+            let mut c = screen_content(TECH_SCREEN, &state, Some(me), &names, &[]);
+            let none = ResearchPicks {
+                item: None,
+                ..picks
+            };
+            research_details(&mut c, &state, Some(me), &names, none);
+            let rules = &state.races.as_ref().unwrap().research;
+            let want = Names::get(&names.techs, &rules.applications[top].id);
+            assert_eq!(c.view.texts["ItemNmeR"], want);
+        }
         // The schools are listed in the original's map order, Economics
         // first (the saves keep EB, MC, EN, BS, PS, SS); school 1 is EB.
         let order = school_order(&state);
