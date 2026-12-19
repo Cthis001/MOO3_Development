@@ -173,11 +173,30 @@ pub const SCHOOL_NAME_END: f32 = 99.0;
 /// track.
 const SCHOOL_TRACK: f32 = 60.0;
 
+/// The schools in the order the RESEARCH tab lists them, by school: the
+/// empire's school map (`0x458de7`), whose ids sit right-aligned in eight
+/// bytes and compare from the last letter back. The original's saves
+/// keep the map in that order: EB, MC, EN, BS, PS, SS (Economics,
+/// Mathematics, Energy, Biology, Physical, Social).
+pub fn school_order(state: &GameState) -> Vec<usize> {
+    let Some(rules) = state.races.as_ref().map(|r| &r.research) else {
+        return Vec::new();
+    };
+    let key = |id: &str| {
+        let mut padded = format!("{id:>8}").into_bytes();
+        padded.reverse();
+        padded
+    };
+    let mut order: Vec<usize> = (0..rules.schools.len()).collect();
+    order.sort_by_key(|&k| key(&rules.schools[k].id));
+    order
+}
+
 /// The RESEARCH tab's school lines as the original fills them
-/// (`0x458de7`): the school's name, its funding slider and per cent,
-/// its lock, and a level. The level is the level of the school's last
-/// field in the empire's field list, as the original's loop leaves it
-/// (each matching field overwrites the one before).
+/// (`0x458de7`), in [`school_order`]: the school's name, its funding
+/// slider and per cent, its lock, and a level. The level is the level of
+/// the school's last field in the empire's field list, as the original's
+/// loop leaves it (each matching field overwrites the one before).
 pub fn school_lines(
     state: &GameState,
     e: &moo3_sim::Empire,
@@ -188,7 +207,10 @@ pub fn school_lines(
         return Vec::new();
     };
     let mut out = Vec::new();
-    for (k, (rule, s)) in rules.schools.iter().zip(&e.tech.schools).enumerate() {
+    for k in school_order(state) {
+        let (Some(rule), Some(s)) = (rules.schools.get(k), e.tech.schools.get(k)) else {
+            continue;
+        };
         let to = school_slider(queued, &rule.id, s.slider);
         let level = rules
             .fields
@@ -213,7 +235,8 @@ pub fn school_lines(
     out
 }
 
-/// The orders a school line's arrows give: up a step, down a step.
+/// The orders a school line's arrows give, line by line in
+/// [`school_order`]: up a step, down a step.
 pub fn school_orders(
     state: &GameState,
     e: &moo3_sim::Empire,
@@ -222,10 +245,9 @@ pub fn school_orders(
     let Some(rules) = state.races.as_ref().map(|r| &r.research) else {
         return Vec::new();
     };
-    rules
-        .schools
-        .iter()
-        .zip(&e.tech.schools)
+    school_order(state)
+        .into_iter()
+        .filter_map(|k| Some((rules.schools.get(k)?, e.tech.schools.get(k)?)))
         .map(|(rule, s)| {
             let to = school_slider(queued, &rule.id, s.slider);
             let set = |slider: u8| Command::SetSchoolSlider {
@@ -294,7 +316,12 @@ pub fn research_details(
         .tables
         .iter_mut()
         .find(|t| t.rect == "SchoolsR")
-        .and_then(|t| t.rows.get_mut(picks.school))
+        .and_then(|t| {
+            let row = school_order(state)
+                .iter()
+                .position(|&k| k == picks.school)?;
+            t.rows.get_mut(row)
+        })
     {
         row[0] = format!("> {}", row[0]);
     }
@@ -314,10 +341,16 @@ pub fn research_details(
             .unwrap_or_default()
     };
     let shown = upcoming(state, e, picks.school);
+    // Picking a school picks its first possibility (`0x457a00`), whose
+    // picture and description fill the information pane (`0x458680`).
+    let picked = picks
+        .upcoming
+        .filter(|i| shown.contains(i))
+        .or_else(|| shown.first().copied());
     for (k, rect) in UPCOMING.iter().enumerate() {
         match shown.get(k) {
             Some(&i) => {
-                let mark = if picks.upcoming == Some(i) { "> " } else { "" };
+                let mark = if picked == Some(i) { "> " } else { "" };
                 c.view
                     .texts
                     .insert((*rect).into(), format!("{mark}{}", name(i)));
@@ -333,7 +366,7 @@ pub fn research_details(
     }
     // The information pane: the picked possibility's picture with its
     // name under it, then its description.
-    match picks.upcoming.filter(|i| shown.contains(i)) {
+    match picked {
         Some(i) => {
             c.view.texts.insert("UpInfLst/Header@0,0".into(), name(i));
             c.view.texts.insert("InfoTxtR".into(), text(i));
@@ -1860,7 +1893,10 @@ pub fn screen_content(
             let mut schools =
                 Table::new("SchoolsR", &[0, 330, 540], &["SCHOOL", "FUNDING", "POINTS"]);
             if let Some(rules) = rules {
-                for (rule, s) in rules.schools.iter().zip(&e.tech.schools) {
+                let lines = school_order(state)
+                    .into_iter()
+                    .filter_map(|k| Some((rules.schools.get(k)?, e.tech.schools.get(k)?)));
+                for (rule, s) in lines {
                     let to = school_slider(queued, &rule.id, s.slider);
                     let funding = if to == s.slider {
                         format!("{}%", s.slider)
@@ -6758,11 +6794,24 @@ mod tests {
         };
         research_details(&mut c, &state, Some(me), &names, picks);
         assert_eq!(c.view.texts["OvervLst"], "words");
-        assert!(c.tables[0].rows[1][0].starts_with("> "));
+        // The schools are listed in the original's map order, Economics
+        // first (the saves keep EB, MC, EN, BS, PS, SS); school 1 is EB.
+        let order = school_order(&state);
+        let rules = &state.races.as_ref().unwrap().research;
+        let ids: Vec<&str> = order.iter().map(|&k| rules.schools[k].id.trim()).collect();
+        assert_eq!(ids, ["EB", "MC", "EN", "BS", "PS", "SS"]);
+        assert!(c.tables[0].rows[0][0].starts_with("> "));
+        // With none picked, the school's first possibility is the one
+        // shown and marked.
+        if let Some(&first) = upcoming(&state, e, 1).first() {
+            let name = Names::get(&names.techs, &rules.applications[first].id);
+            assert_eq!(c.view.texts["UpInfLst/Header@0,0"], name);
+        }
         // The school lines: name, per cent, level and lock for each.
         let lines = school_lines(&state, e, &names, &[]);
         assert_eq!(lines.len(), e.tech.schools.len());
-        for (v, s) in lines.iter().zip(&e.tech.schools) {
+        for (v, &k) in lines.iter().zip(&order) {
+            let s = &e.tech.schools[k];
             assert_eq!(v.texts["FndPercR"], format!("{}%", s.slider));
             assert!(v.texts["SchlNmeR@261,0"].parse::<u8>().is_ok());
             assert_eq!(v.checks["FndLockR"], s.locked);

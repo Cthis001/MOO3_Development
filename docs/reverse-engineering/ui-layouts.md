@@ -1339,6 +1339,25 @@ has AU).
 * The `TECHNOLOGY` title sits on the pale `pic_titlebar`, so it is in dark
   words as on every screen title.
 
+**Order and first pick (QA v10).** The school map's keys are the ids
+right-aligned in eight bytes, compared (`0x45bd30`, `0x45bf70`) as two
+32-bit numbers, high one first, so the last letter counts most. The
+saves keep that map in its order: `TECHNOSV` lists the areas EB, MC,
+EN, BS, PS, SS and the fields SocSc, BioSc, Energ, MthCm, Const, Ecnmy
+(read from `longrun/AutoSave_00080.gam`). So the RESEARCH tab lists
+Economics & Business, Mathematics & Computers, Energy, Biological
+Sciences, Physical Sciences, Social Arts & Science. After the lines
+`0x458de7` presses the first one; a school press (`0x457a00`) fills
+UPCOMING POSSIBILITIES (`0x55be80` with allowance 5 and status 1: shown,
+with a project not yet complete, needing a field of the school) and
+presses the first, whose press (`0x458680`) puts its big picture
+(`TechAImg`), name (`TCHINFOR`) and description (`InfoTxtT`) in the
+information pane; with none the pane is cleared. The port lists the
+lines in that order (`main_screen::school_order`), picks the first line
+when the screen opens, and shows a school's first possibility until
+another is picked. The sim's own `research::map_key` puts BS before EB,
+which the saves' order does not bear out; see the plan's row 7.11.
+
 The port draws the school lines from `SchlFndR` (`Hud::school_lines`):
 the name picks the school, the arrows move its slider a step (order 57).
 The lock shows the empire's lock; no order sets one (see research.md), so
