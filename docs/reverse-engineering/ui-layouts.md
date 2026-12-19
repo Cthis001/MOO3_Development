@@ -1456,9 +1456,63 @@ For a task force, `sdfFISta` covers the location with `SDSRTFOS` or
 otherwise it is empty on `c4vi_bb_1pb`. The picked row gets
 `FleetList_FleetHL` (`c4white_semi`).
 
-The port keeps a reserve at each star, so its reserve rows name the star
-in the blank middle part. It has no status flags yet. Size and mission
-names run past their 40-wide cells in the port's font.
+Size and mission names run past their 40-wide cells in the port's font.
+
+### FLEETS list, sorting and task force buttons (2026-12-19)
+
+`0x513f70` builds the list's lines, each only when it has ships:
+
+1. kind 0, Reserves (`SDSRFRES`): the empire's reserve ships ready to
+   join a task force (`0x512d10`, a ship's wait `+8` at 0);
+2. kind 1, Delay Box (`SDSRFDBO`): those still waiting (`0x512c60`);
+3. kind 3, a System line for each of the empire's systems with ships of
+   its own, named by its star (`0x512e80`);
+4. kind 2, each task force (`0x512dc0`), which copies its disband and
+   scrap flags (`tFlotilla` `+0x09`, `+0x0a`) into the line.
+
+`0x513a10` sorts them. Reserves and Delay Box come first, in that order.
+The rest go by the Sort By drop-down (`sdfDDFle`, string list `FLESO`:
+Name, Size, Mission, Location, Number of Ships, Maintenance Cost).
+Name, mission and location go A first; size, ships and cost largest
+first. A System line sorts by its star's name, the mission "1: System"
+and its star. The cost is what the line's ships cost a turn
+(`0x5132f0`, `0x4626b0`): reserve rates for the reserve lines, service
+rates for the rest, halved for system ships and orbitals.
+
+`0x515dc0` sets the three Show boxes from a settings byte (`sdfCBRes`
+bit 2, `sdfCBSys` bit 1, `sdfCBTaF` bit 4) and the two drop-downs: the
+list's (setting `+0x20`) and the ship list's (`sdfDDShi`, `SHISO`: Name,
+Size, Mission, Number of Ships, Maintenance Cost; setting `+0x24`). The
+ship list (`0x5133d0`) groups the line's ships by design; `0x513790`
+sorts it, name and mission A first, size and cost largest first.
+
+A picked task force shows `FleetList_ButtonsTF` (`0x515a70`): DISBAND
+TASK FORCE (`SDSRDSTF`) and SCRAP TASK FORCE (`SDSRSCTF`). Once one is
+pressed it reads Cancel Disband Order (`SDSRUDTF`) or Cancel Scrap Order
+(`SDSRUSTF`) (`0x515940`). A press (`0x515130`, `0x515180`) flips the
+line's flag. Setting one clears the other (`0x513390`, `0x5133b0`).
+`0x513650` then sends what changed: order 77 (`0x49c300` on, `0x49c3b0`
+off) for scrap, order 79 (`0x49c1a0` on, `0x49c250` off) for disband.
+The row shows SCRAP or DISBAND over its location while marked.
+
+At the sector's turn (`0x6c34a0`) a task force marked by order 79
+disbands (`0x49c460`). One marked by order 77 alone is scrapped
+(`0x49c5c0`, `0x49a400`), and anything else moves (`0x49c8b0`). A scrap
+goes through each ring, last ship first (`0x499c40`). Each ship not
+dead pays its price times `ScrapVal` for ships in service (`0x4625f0`
+with 0) into the treasury. Then each unit aboard pays its price times
+`ScrapVal` for armies in reserve (`0x59f6d0`), and the task force is
+deleted.
+
+**In the port.** `main_screen::fleet_lines`, `fleet_item`,
+`fleets_content`, `fleet_marks` and `fleet_button_order`. The list's
+marks are the task force's flags with the turn's queued orders given.
+`Command::ScrapTaskForce` (tag 93, order 77) and `Command::KeepTaskForce`
+(tag 92, order 79 with 0) are the new orders. Marking a scrap also
+takes order 79's mark off, as the tab's paired orders do.
+`force_cuts::scrap_task_force` scraps, in the turn's disband step. The
+drop-downs open a list under the box. The Show boxes start ticked: the
+setting's default is not traced, and QA saw all three ticked.
 
 ### Antaran X list
 

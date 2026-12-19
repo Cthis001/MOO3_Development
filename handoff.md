@@ -1,63 +1,64 @@
-# Handoff: screens match the original, QA v10 (7.11, 2026-12-19)
+# Handoff: Shipyards FLEETS screen (7.10 leftovers, 2026-12-19)
 
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in one place,
 [`docs/project-plan.md`](docs/project-plan.md). Older handoffs:
-`git show aeb72f9:handoff.md` (7.10), `git show fbb33bd:handoff.md` and
-`git show bdad1b5:handoff.md`.
-
-## Local builds (side thread, 2026-12-18)
-
-`target/release`, `target/dist` and `dist/MOO3-0.1.0-windows-x64.zip` in
-cthis's checkout were rebuilt from main at `c1a8499`, before PRs 420 to 431,
-so they are now behind main. Each build folder has a `BUILD_COMMIT.txt`
-with the commit and the build time; rewrite it after any rebuild so QA can
-tell which commit an exe is. The Linux PC's share `MOO3_Development` is
-the checkout itself, so `target/release/moo3-client.exe` is the exe it copies.
+`git show 4daaa90:handoff.md` (7.11), `git show aeb72f9:handoff.md`
+(7.10), `git show fbb33bd:handoff.md` and `git show bdad1b5:handoff.md`.
 
 ## What this thread did
 
-QA report v10 tested main c1a8499. Its Game Menu, foreign office
-portraits, turn-2 Senate news and chamber picture items were already
-fixed on main by PRs 420 and 424 to 426. I fixed the rest, one PR for
-each item, PRs 428 to 431 (plan row 7.11):
+QA (on build c1a8499) found the shipyards' FLEETS tab short of the
+original's. Main had since gained the rows with icons (PR 423). I traced
+the rest in Ghidra and made the tab work as the original's does. The
+plan is in `docs/plans/fleets-screen.md`, and the write-up is in
+`docs/reverse-engineering/ui-layouts.md`, "FLEETS list, sorting and task
+force buttons".
 
-* **Map (428).** The port drew the galaxy upside down. The original has y
-  growing down the screen, measured on its turn-1 capture
-  (`MOO3_RE/observed/screens/t0.png`) against the save's star places.
-  `Camera`, `shapes.wgsl` and `nebula.wgsl` now draw y down. A game opens
-  on the home star at 6 pixels a parsec of the 800 by 600 screen
-  (`Camera::open_on`). Home still fits the whole galaxy.
-* **Encyclopedia (429).** It opens on the last topic read, or on topic
-  `EROR` ("Welcome", `TFMetThe`, "Please make your selection.").
-* **Technology (430).** The RESEARCH tab lists schools in the original's
-  map order (EB, MC, EN, BS, PS, SS). Opening the screen picks Economics,
-  and a school shows its first upcoming possibility in the pane.
-* **Planets (431).** The list runs in system and orbit order, the
-  homeworld among its system's planets. Specials are named from
-  `wsSpecials`. The LOCATION map is at the original's 0.65 scale,
-  centred on the picked star.
-* **Multi-Player IP.** No change. The port fills it from its own
-  `lastIPAddress`; the QA PC never used the port's LAN join.
+* **Lines** (`0x513f70`). Reserves (ready reserve ships), Delay Box
+  (reserve ships still waiting), a System line per star with system ships
+  or orbitals, then each task force. Each has its own icon and middle
+  part. The port used to have a reserve line per star.
+* **Sort By** (`0x513a10`, `FLESO`). A real drop-down that opens a list.
+  Reserves and Delay Box always come first. The ship list has its own
+  drop-down (`SHISO`). Cost is now what the ships cost a turn, to a
+  tenth.
+* **Show boxes.** All three start ticked. Each keeps its own kind of
+  line: Reserves keeps the reserve lines, Active Task Forces the task
+  forces, and System the system lines. Before, System meant "only the
+  picked line's star".
+* **DISBAND / SCRAP TASK FORCE.** Both buttons show, and each turns into
+  its Cancel ... Order once pressed. The row shows DISBAND or SCRAP over
+  its location. New sim orders: `Command::ScrapTaskForce` (order 77,
+  tag 93) and `Command::KeepTaskForce` (order 79 with 0, tag 92). At the
+  turn, a scrapped task force's ships and troops are paid back into the
+  treasury at `ScrapVal` (`force_cuts::scrap_task_force`), then it is
+  gone. `TaskForce::scrapping` is hashed only when set, so golden hashes
+  do not move.
+* Tests: `force_cuts` (scrap refund), `systems.rs`
+  `scrapping_a_task_force_pays_for_its_ships`, and two client tests (the
+  list, marks and buttons on a real game; sort order).
 
 ## What is next
 
-* Row 7.11's "Left" list. The one that matters most is the sim's
-  `research::map_key`. The saves keep schools and fields in an order
-  that compares ids from the last letter. The sim sorts them differently,
-  and that may change the order research points flow. Check it against
-  the autosaves before changing it, since it moves golden hashes.
+* **Row count on a loaded save** depends on the save import fix that
+  another thread owns. QA report 13 shows the original's four task forces
+  as one Reserves row in the port, so the import is folding them. This
+  thread did not touch import, apart from reading the scrap flag
+  (`+0x0a`) into the new field.
+* Not done on the tab: the out-of-supply status, size names in the ship
+  list (it shows the hull number), and the ship list's own SCRAP /
+  OBSOLETE marks (`FleetList_ButtonsShips` for the reserve: Scrap Ship,
+  Scrap Design, Scrap Obsolete; the empire's mark array `+0x2ac`).
 * Plan "Next up" is unchanged: 7.8 (a playable game) first.
 
 ## Notes for the next thread
 
-* Captures of the original on this PC: `MOO3_RE/observed/screens`
-  (`t0.png` map, `o_planets.png` and `o_planets2.png` planets) with their
-  saves in `MOO3_RE/observed/saves`. Compare a port screenshot with:
-  `moo3-client --load "<save>" --click x,y --screenshot f.bmp --mute --no-movies`.
-  In the 1280 by 800 window the bottom tabs are at y 770 (TECHNOLOGY x
-  172, PLANETS x 841) and ENCYCLOPEDIA is at 960,12.
-* The decompiled functions from this thread are in `MOO3_RE/out/qa10_*.c`.
-* Writing a file from PowerShell 5 with `Set-Content -Encoding utf8` adds a
-  byte-order mark. That breaks the `.wgsl` shaders: wgpu fails to parse
-  them at start.
+* To screenshot FLEETS: `MOO3_INSTALL_DIR` set, then
+  `moo3-client --play --galaxy D --click 974,770 --click 944,114
+  --click 400,257 --screenshot f.bmp --mute --no-movies`. The shipyards
+  open 29 pixels higher than the `--open` place, so click the bottom tab
+  first. Without `--galaxy` the game has no fleets.
+* No capture of the original's FLEETS tab is on this PC; the QA
+  captures (`v12_orig_fleets_row.png`) are on the Linux PC.
+* Decompiled functions from this thread: `MOO3_RE/out/fl13*.c`.

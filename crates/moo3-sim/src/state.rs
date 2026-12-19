@@ -1129,9 +1129,26 @@ impl GameState {
         self.expeditions();
         // Task forces marked by order 79 are disbanded (the sectors'
         // turns, `0x6c34a0`, `0x49c460`): their ships go back to the
-        // empire.
+        // empire. One marked by order 77 and not 79 is scrapped
+        // (`0x49c5c0`): its owner is paid for its ships and troops.
         let regroup = self.regroup_table();
+        let rules = self.fleet_rules.clone();
         for i in 0..self.fleets.task_forces.len() {
+            let tf = &self.fleets.task_forces[i];
+            if tf.scrapping && !tf.disbanding {
+                let owner = tf.owner;
+                let (Some(rules), Some(e)) = (
+                    rules.as_deref(),
+                    self.empires.iter_mut().find(|e| e.id == owner),
+                ) else {
+                    continue;
+                };
+                let cut =
+                    crate::force_cuts::scrap_task_force(rules, &e.designs, &mut self.fleets, i);
+                e.treasury = e.treasury.saturating_add(cut.refund);
+                continue;
+            }
+            self.fleets.task_forces[i].scrapping = false;
             if std::mem::take(&mut self.fleets.task_forces[i].disbanding) {
                 self.fleets.disband(i, |s| regroup.reserve(s));
                 // The forces aboard break up, the last first (`0x49a340`,
@@ -3508,6 +3525,8 @@ impl GameState {
                 | Command::ForgetRefits
                 | Command::BreakUpForce { .. }
                 | Command::DisbandTaskForce { .. }
+                | Command::KeepTaskForce { .. }
+                | Command::ScrapTaskForce { .. }
                 | Command::SettleInSystem { .. }
                 | Command::SendOffer { .. }
                 | Command::CounterMessage { .. }
@@ -5103,6 +5122,35 @@ impl GameState {
                 tf.disbanding = true;
                 Ok(())
             }
+            (Issuer::Empire(id), Command::KeepTaskForce { task_force }) => {
+                let tf = self
+                    .fleets
+                    .task_forces
+                    .get_mut(task_force.0 as usize)
+                    .filter(|tf| tf.owner == id && tf.active())
+                    .ok_or_else(|| {
+                        Rejection::Invalid(format!("no task force {} of yours", task_force.0))
+                    })?;
+                tf.disbanding = false;
+                Ok(())
+            }
+            (Issuer::Empire(id), Command::ScrapTaskForce { task_force, on }) => {
+                let tf = self
+                    .fleets
+                    .task_forces
+                    .get_mut(task_force.0 as usize)
+                    .filter(|tf| tf.owner == id && tf.active())
+                    .ok_or_else(|| {
+                        Rejection::Invalid(format!("no task force {} of yours", task_force.0))
+                    })?;
+                tf.scrapping = *on;
+                // The FLEETS tab takes order 79's mark off with it
+                // (`0x5133b0`, `0x513650`).
+                if *on {
+                    tf.disbanding = false;
+                }
+                Ok(())
+            }
             (Issuer::Empire(id), Command::BreakUpForce { star, orbit, force }) => {
                 let f = self
                     .galaxy
@@ -6280,6 +6328,7 @@ mod smackdown_tests {
             colonize: None,
             disbanded: false,
             disbanding: false,
+            scrapping: false,
             expedition: false,
             duty: Some(crate::fleet::Duty {
                 kind: crate::fleet::duty::ATTACK,

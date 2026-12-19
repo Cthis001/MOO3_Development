@@ -3485,39 +3485,119 @@ pub const FLEET_LIST: &str = "sdfFLDSR";
 pub const FLEET_SHIPS: &str = "sdfSLDRc";
 pub const FLEET_BUTTONS: &str = "FleetList_ButtonsTF";
 pub const FLEET_BUTTONS_AT: &str = "sdfShBuR";
+/// The task force buttons' own words (`SDSRDSTF`, `SDSRSCTF`) and what
+/// they say once their order is given (`SDSRUDTF`, `SDSRUSTF`), with the
+/// keys of their texts in `FleetList_ButtonsTF`.
 pub const DISBAND_TASK_FORCE: &str = "Disband Task Force";
-/// The Show boxes, by their words: the reserve's ships (by system), the
-/// active task forces, and only those at the picked line's system.
+pub const SCRAP_TASK_FORCE: &str = "Scrap Task Force";
+pub const FLEET_BUTTON_WORDS: [[(&str, &str); 2]; 2] = [
+    [
+        ("SDSRDSTF", DISBAND_TASK_FORCE),
+        ("SDSRUDTF", "Cancel Disband Order"),
+    ],
+    [
+        ("SDSRSCTF", SCRAP_TASK_FORCE),
+        ("SDSRUSTF", "Cancel Scrap Order"),
+    ],
+];
+pub const FLEET_BUTTON_KEYS: [&str; 2] = ["EUINRect@67,4/@21,4", "EUINRect@67,30/@21,4"];
+/// The Show boxes, by their words: the reserve (Reserves and Delay Box),
+/// the active task forces, and the systems' own ships (`sdfCBRes`,
+/// `sdfCBTaF` and `sdfCBSys` in the original, `0x515dc0`).
 pub const FLEET_SHOW: [&str; 3] = ["Reserves", "Active Task Forces", "System"];
 pub const FLEET_SHOW_KEYS: [&str; 3] = [
     "sdfRChBo@141,3/EUINRect@276,4",
     "sdfRChBo@141,3/EUINRect@366,4",
     "sdfRChBo@141,3/EUINRect@502,4",
 ];
+/// The Sort By drop-down over the task force list (`sdfDDFle`, string
+/// list `FLESO`) and the one over the ship list (`sdfDDShi`, `SHISO`).
+/// Both are drop-down menus of 132 by 17.
+pub const FLEET_SORT_BOX: &str = "sdfRChBo@141,3/EUINRect@73,4";
+pub const SHIP_SORT_BOX: &str = "_dropdwn";
+pub const SORT_BOX_SIZE: [f32; 2] = [132.0, 17.0];
+pub const FLEET_SORTS: [&str; 6] = [
+    "Name",
+    "Size",
+    "Mission",
+    "Location",
+    "Number of Ships",
+    "Maintenance Cost",
+];
+pub const SHIP_SORTS: [&str; 5] = [
+    "Name",
+    "Size",
+    "Mission",
+    "Number of Ships",
+    "Maintenance Cost",
+];
+
+/// Which drop-down is open.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum FleetMenu {
+    Forces,
+    Ships,
+}
 
 /// What the FLEETS tab has picked.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct FleetPicks {
     /// Show boxes ticked, a bit each ([`FLEET_SHOW`]).
     pub show: u8,
-    /// The picked line: a task force, or the reserve at a star.
+    /// The picked line.
     pub line: Option<FleetLine>,
+    /// The task force list's sort ([`FLEET_SORTS`]) and the ship list's
+    /// ([`SHIP_SORTS`]).
+    pub sort: u8,
+    pub ship_sort: u8,
+    /// The drop-down open, if one is.
+    pub menu: Option<FleetMenu>,
 }
 
 impl Default for FleetPicks {
+    /// Every Show box ticked, both lists by name.
     fn default() -> Self {
         Self {
-            show: 0b011,
+            show: 0b111,
             line: None,
+            sort: 0,
+            ship_sort: 0,
+            menu: None,
         }
     }
 }
 
-/// A line of the FLEETS tab's task force list.
+/// A line of the FLEETS tab's task force list (`0x513f70`): the reserve
+/// ships ready to join a task force, those still waiting (the Delay Box),
+/// a system's own ships (system ships and orbitals), or a task force.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum FleetLine {
+    Reserves,
+    DelayBox,
+    System(moo3_core::StarId),
     TaskForce(moo3_core::TaskForceId),
-    Reserve(moo3_core::StarId),
+}
+
+impl FleetLine {
+    /// The original's kind: 0 reserves, 1 delay box, 2 task force, 3
+    /// system.
+    pub fn kind(self) -> u8 {
+        match self {
+            FleetLine::Reserves => 0,
+            FleetLine::DelayBox => 1,
+            FleetLine::TaskForce(_) => 2,
+            FleetLine::System(_) => 3,
+        }
+    }
+
+    /// The Show box that lists it.
+    fn show_bit(self) -> u8 {
+        match self {
+            FleetLine::Reserves | FleetLine::DelayBox => 0b001,
+            FleetLine::TaskForce(_) => 0b010,
+            FleetLine::System(_) => 0b100,
+        }
+    }
 }
 
 fn fleet_star(state: &GameState, star: moo3_core::StarId) -> String {
@@ -3529,54 +3609,67 @@ fn fleet_star(state: &GameState, star: moo3_core::StarId) -> String {
         .unwrap_or_else(|| format!("Star {}", star.0))
 }
 
-/// The FLEETS tab's task force list, in order: the empire's active task
-/// forces (by name), then its reserve, a line per system holding reserve
-/// ships, as the Show boxes allow. "System" keeps only lines at the
-/// picked line's system.
-pub fn fleet_lines(state: &GameState, me: EmpireId, picks: FleetPicks) -> Vec<FleetLine> {
-    let star_of = |line: FleetLine| match line {
-        FleetLine::TaskForce(id) => state
-            .fleets
-            .task_forces
-            .iter()
-            .find(|t| t.id == id)
-            .map(|t| t.star),
-        FleetLine::Reserve(star) => Some(star),
-    };
-    let here = picks.line.and_then(star_of);
-    let mut out = Vec::new();
-    if picks.show & 0b010 != 0 {
-        let mut forces: Vec<_> = state
-            .fleets
-            .task_forces
-            .iter()
-            .filter(|t| t.owner == me && t.active())
-            .collect();
-        forces.sort_by(|a, b| a.name.cmp(&b.name).then(a.id.cmp(&b.id)));
-        out.extend(forces.iter().map(|t| FleetLine::TaskForce(t.id)));
-    }
-    if picks.show & 0b001 != 0 {
-        let mut stars: Vec<_> = state
-            .fleets
-            .ships
-            .iter()
-            .filter(|s| s.owner == me && !s.gone && s.task_force.is_none())
-            .map(|s| s.star)
-            .collect();
-        stars.sort();
-        stars.dedup();
-        out.extend(stars.into_iter().map(FleetLine::Reserve));
-    }
-    if picks.show & 0b100 != 0 {
-        if let Some(here) = here {
-            out.retain(|l| star_of(*l) == Some(here));
+/// Whether a task force is marked to be disbanded and to be scrapped, as
+/// its flags stand with this turn's `queued` orders given.
+pub fn fleet_marks(
+    state: &GameState,
+    task_force: moo3_core::TaskForceId,
+    queued: &[Command],
+) -> (bool, bool) {
+    let tf = state.fleets.task_forces.get(task_force.0 as usize);
+    let mut marks = tf.map_or((false, false), |t| (t.disbanding, t.scrapping));
+    for c in queued {
+        match *c {
+            Command::DisbandTaskForce { task_force: t } if t == task_force => marks.0 = true,
+            Command::KeepTaskForce { task_force: t } if t == task_force => marks.0 = false,
+            Command::ScrapTaskForce { task_force: t, on } if t == task_force => {
+                marks.1 = on;
+                if on {
+                    marks.0 = false;
+                }
+            }
+            _ => {}
         }
     }
-    out
+    marks
 }
 
-/// The ships of a line: a task force's, or the reserve's at a star.
+/// The orders a press on a task force button gives (`0x513390`,
+/// `0x5133b0`, `0x513650`): `button` 0 is DISBAND TASK FORCE, 1 SCRAP
+/// TASK FORCE. Each takes its own mark off when it is on, or puts it on
+/// and the other's off.
+pub fn fleet_button_order(
+    state: &GameState,
+    task_force: moo3_core::TaskForceId,
+    button: usize,
+    queued: &[Command],
+) -> Command {
+    let (disband, scrap) = fleet_marks(state, task_force, queued);
+    match (button, disband, scrap) {
+        (0, true, _) => Command::KeepTaskForce { task_force },
+        (0, false, _) => Command::DisbandTaskForce { task_force },
+        (_, _, true) if !disband => Command::ScrapTaskForce {
+            task_force,
+            on: false,
+        },
+        _ => Command::ScrapTaskForce {
+            task_force,
+            on: true,
+        },
+    }
+}
+
+/// The ships of a line.
 fn line_ships(state: &GameState, me: EmpireId, line: FleetLine) -> Vec<&moo3_sim::fleet::Ship> {
+    let designs = state
+        .empire(me)
+        .map(|e| e.designs.as_slice())
+        .unwrap_or(&[]);
+    let star_ship = |s: &moo3_sim::fleet::Ship| {
+        designs
+            .get(usize::from(s.design))
+            .is_none_or(|d| d.kind == moo3_sim::fleet::HullKind::Star)
+    };
     state
         .fleets
         .ships
@@ -3584,95 +3677,311 @@ fn line_ships(state: &GameState, me: EmpireId, line: FleetLine) -> Vec<&moo3_sim
         .filter(|s| s.owner == me && !s.gone)
         .filter(|s| match line {
             FleetLine::TaskForce(id) => s.task_force == Some(id),
-            FleetLine::Reserve(star) => s.task_force.is_none() && s.star == star,
+            FleetLine::Reserves => s.task_force.is_none() && star_ship(s) && s.regroup == 0,
+            FleetLine::DelayBox => s.task_force.is_none() && star_ship(s) && s.regroup > 0,
+            FleetLine::System(star) => s.task_force.is_none() && !star_ship(s) && s.star == star,
         })
         .collect()
 }
 
-/// What the FLEETS tab shows: the task force list (name, size, mission,
-/// where, ships, upkeep-free cost) with the picked line marked, the
-/// picked line's ships by design (name, size, mission, how many, cost),
-/// and the Show boxes.
+/// What a ship costs a turn (`0x4626b0`): its price times the rate for
+/// ships in reserve or in service, halved for system ships and orbitals.
+fn ship_upkeep(state: &GameState, me: EmpireId, design: u16, reserve: bool) -> moo3_core::Fixed {
+    use moo3_data::rules::fleet::upkeep;
+    let Some(d) = state
+        .empire(me)
+        .and_then(|e| e.designs.get(usize::from(design)))
+    else {
+        return moo3_core::Fixed::ZERO;
+    };
+    let row = if reserve {
+        upkeep::SHIPS_IN_RESERVE
+    } else {
+        upkeep::SHIPS_IN_SERVICE
+    };
+    let rate = state
+        .fleet_rules
+        .as_ref()
+        .map_or(moo3_core::Fixed::ZERO, |f| f.maintenance[row]);
+    let c = d.cost * rate;
+    if d.kind == moo3_sim::fleet::HullKind::Star {
+        c
+    } else {
+        c.div_int(2)
+    }
+}
+
+/// A cost as the lists show it: to a tenth.
+fn shown_cost(c: moo3_core::Fixed) -> String {
+    let tenths = (c * moo3_core::Fixed::from_int(10)).trunc();
+    format!("{}.{}", tenths / 10, (tenths % 10).abs())
+}
+
+/// What the list sorts a line by (`0x513a10`) and shows of it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LineFacts {
+    pub kind: u8,
+    /// Its name (`0x512f20`): a task force's, a system's star, or the
+    /// reserve's words (`SDSRFRES`, `SDSRFDBO`).
+    pub name: String,
+    /// A task force's size row (`ShipNumbers`, `0x513610`); 0 otherwise.
+    pub size: i64,
+    /// A task force's mission name (`0x513210`); the other kinds sort by
+    /// the original's own keys ("00: Reserves", "01: Delay Box", "1:
+    /// System").
+    pub mission: String,
+    /// A task force's star, or where it is heading; a system's star; none
+    /// for the reserve (`0x513560`).
+    pub location: String,
+    pub ships: usize,
+    /// What its ships cost a turn (`0x5132f0`).
+    pub cost: moo3_core::Fixed,
+}
+
+pub fn line_facts(state: &GameState, me: EmpireId, line: FleetLine, names: &Names) -> LineFacts {
+    let word = |k: &str, or: &str| names.strings.get(k).unwrap_or(or).to_owned();
+    let ships = line_ships(state, me, line);
+    let reserve = matches!(line, FleetLine::Reserves | FleetLine::DelayBox);
+    let cost = ships
+        .iter()
+        .map(|s| ship_upkeep(state, me, s.design, reserve))
+        .fold(moo3_core::Fixed::ZERO, |a, b| a + b);
+    let rules = state.fleet_rules.as_ref().map(|f| &f.task_forces);
+    let (name, size, mission, location) = match line {
+        FleetLine::Reserves => (
+            word("SDSRFRES", "Reserves"),
+            0,
+            "00: Reserves".to_owned(),
+            String::new(),
+        ),
+        FleetLine::DelayBox => (
+            word("SDSRFDBO", "Delay Box"),
+            0,
+            "01: Delay Box".to_owned(),
+            String::new(),
+        ),
+        FleetLine::System(star) => {
+            let at = fleet_star(state, star);
+            (at.clone(), 0, "1: System".to_owned(), at)
+        }
+        FleetLine::TaskForce(id) => {
+            let t = state.fleets.task_forces.get(id.0 as usize);
+            let mission = t
+                .and_then(|t| rules.and_then(|r| r.missions.get(usize::from(t.mission))))
+                .map(|m| m.name.clone())
+                .unwrap_or_default();
+            let at = t.map(|t| t.travel.as_ref().map_or(t.star, |l| l.to));
+            (
+                t.map(|t| t.name.clone()).unwrap_or_default(),
+                t.map_or(0, |t| i64::from(t.size)),
+                mission,
+                at.map(|s| fleet_star(state, s)).unwrap_or_default(),
+            )
+        }
+    };
+    LineFacts {
+        kind: line.kind(),
+        name,
+        size,
+        mission,
+        location,
+        ships: ships.len(),
+        cost,
+    }
+}
+
+/// Whether `a` goes before `b` in the task force list sorted by `sort`
+/// (`0x513a10`): the reserve and the delay box first, in that order, then
+/// the rest by name, mission or location (A first), or by size, ships or
+/// cost (largest first).
+pub fn fleet_order(a: &LineFacts, b: &LineFacts, sort: u8) -> std::cmp::Ordering {
+    use std::cmp::Ordering;
+    match (a.kind < 2, b.kind < 2) {
+        (true, true) => return a.kind.cmp(&b.kind),
+        (true, false) => return Ordering::Less,
+        (false, true) => return Ordering::Greater,
+        (false, false) => {}
+    }
+    match sort {
+        0 => a.name.cmp(&b.name),
+        1 => b.size.cmp(&a.size),
+        2 => a.mission.cmp(&b.mission),
+        3 => a.location.cmp(&b.location),
+        4 => b.ships.cmp(&a.ships),
+        5 => b.cost.cmp(&a.cost),
+        _ => Ordering::Equal,
+    }
+}
+
+/// The FLEETS tab's task force list (`0x513f70`, `0x513a10`): the
+/// reserve, the delay box, each system with ships of its own, then the
+/// empire's active task forces, each only with ships (a task force
+/// always), as the Show boxes allow, sorted by the Sort By drop-down.
+pub fn fleet_lines(
+    state: &GameState,
+    me: EmpireId,
+    picks: FleetPicks,
+    names: &Names,
+) -> Vec<FleetLine> {
+    let mut out = vec![FleetLine::Reserves, FleetLine::DelayBox];
+    let mut stars: Vec<_> = state
+        .fleets
+        .ships
+        .iter()
+        .filter(|s| s.owner == me && !s.gone && s.task_force.is_none())
+        .map(|s| s.star)
+        .collect();
+    stars.sort();
+    stars.dedup();
+    out.extend(stars.into_iter().map(FleetLine::System));
+    out.retain(|l| !line_ships(state, me, *l).is_empty());
+    out.extend(
+        state
+            .fleets
+            .task_forces
+            .iter()
+            .filter(|t| t.owner == me && t.active())
+            .map(|t| FleetLine::TaskForce(t.id)),
+    );
+    out.retain(|l| picks.show & l.show_bit() != 0);
+    let mut facts: Vec<_> = out
+        .into_iter()
+        .map(|l| (line_facts(state, me, l, names), l))
+        .collect();
+    facts.sort_by(|a, b| fleet_order(&a.0, &b.0, picks.sort));
+    facts.into_iter().map(|(_, l)| l).collect()
+}
+
 /// The FLEETS list's rows (`FleetList_ForceItem`, 34 high, `0x514d50`):
 /// an icon by kind (`Fleets_Starships` for a task force,
-/// `Fleets_reserves` for the reserve), the name, ships and upkeep cost,
-/// and in the `_vari` slot `FleetList_VarTF` (size, mission, location) or
-/// `FleetList_VarRes`. Each column carries its own heading.
+/// `Fleets_reserves` for the reserve and delay box, `Fleets_systemships`
+/// for a system), the name, ships and upkeep cost, and in the `_vari`
+/// slot `FleetList_VarTF` (size, mission, location), `FleetList_VarRes`
+/// or `FleetList_VarSys`. Each column carries its own heading.
 pub const FLEET_ITEM: &str = "FleetList_ForceItem";
 pub const FLEET_ITEM_STEP: f32 = 34.0;
 pub const FLEET_VAR_TF: &str = "FleetList_VarTF";
 pub const FLEET_VAR_RESERVE: &str = "FleetList_VarRes";
+pub const FLEET_VAR_SYSTEM: &str = "FleetList_VarSys";
 
 /// A line's row: what its item and its middle part show, and which
-/// layout that middle part is.
+/// layout that middle part is. A task force marked to be scrapped or
+/// disbanded says so over its location (`SDSRTFOS`, `SDSRTFOD`).
 pub fn fleet_item(
     state: &GameState,
     me: EmpireId,
     line: FleetLine,
+    names: &Names,
+    queued: &[Command],
 ) -> Option<(View, &'static str, View)> {
-    let e = state.empire(me)?;
-    let rules = state.fleet_rules.as_ref().map(|f| &f.task_forces);
-    let ships = line_ships(state, me, line);
-    let cost: i64 = ships
-        .iter()
-        .filter_map(|s| e.designs.get(usize::from(s.design)))
-        .map(|d| d.cost.trunc())
-        .sum();
+    state.empire(me)?;
+    let facts = line_facts(state, me, line, names);
     let mut item = View::default();
     let mut var = View::default();
-    let (name, icon, layout) = match line {
+    let (icon, layout) = match line {
         FleetLine::TaskForce(id) => {
-            let t = state.fleets.task_forces.iter().find(|t| t.id == id)?;
-            let size = rules
-                .and_then(|r| r.sizes.get(usize::from(t.size)))
+            let t = state.fleets.task_forces.get(id.0 as usize)?;
+            let size = state
+                .fleet_rules
+                .as_ref()
+                .and_then(|r| r.task_forces.sizes.get(usize::from(t.size)))
                 .map(|s| s.name.clone())
                 .unwrap_or_default();
-            let mission = rules
-                .and_then(|r| r.missions.get(usize::from(t.mission)))
-                .map(|m| m.name.clone())
-                .unwrap_or_default();
             let at = if t.travel.is_some() {
-                format!(
-                    "to {}",
-                    fleet_star(state, t.travel.as_ref().map_or(t.star, |l| l.to))
-                )
+                format!("to {}", facts.location)
             } else {
-                fleet_star(state, t.star)
+                facts.location.clone()
+            };
+            let (disband, scrap) = fleet_marks(state, id, queued);
+            let word = |k: &str, or: &str| names.strings.get(k).unwrap_or(or).to_owned();
+            let status = if disband {
+                word("SDSRTFOD", "DISBAND")
+            } else if scrap {
+                word("SDSRTFOS", "SCRAP")
+            } else {
+                String::new()
             };
             var.texts.insert("sdfFISiz".into(), size);
-            var.texts.insert("sdfFIMis".into(), mission);
-            var.texts.insert("sdfFILoc".into(), at);
-            // No status (out of supply and the like) to show: its words
-            // are empty.
-            var.texts.insert("sdfFISta".into(), String::new());
-            (t.name.clone(), "Fleets_Starships", FLEET_VAR_TF)
+            var.texts.insert("sdfFIMis".into(), facts.mission.clone());
+            var.texts.insert(
+                "sdfFILoc".into(),
+                if status.is_empty() { at } else { String::new() },
+            );
+            var.texts.insert("sdfFISta".into(), status);
+            ("Fleets_Starships", FLEET_VAR_TF)
         }
-        FleetLine::Reserve(star) => {
-            // The original's reserve row leaves this part blank; the port
-            // has a reserve at each star and names the star.
-            var.texts
-                .insert("_vari//@9,16".into(), fleet_star(state, star));
-            ("Reserves".to_owned(), "Fleets_reserves", FLEET_VAR_RESERVE)
-        }
+        FleetLine::Reserves | FleetLine::DelayBox => ("Fleets_reserves", FLEET_VAR_RESERVE),
+        FleetLine::System(_) => ("Fleets_systemships", FLEET_VAR_SYSTEM),
     };
-    item.texts.insert("sdfFINam".into(), name);
+    item.texts.insert("sdfFINam".into(), facts.name.clone());
     item.texts
-        .insert("sdfFINum".into(), ships.len().to_string());
-    item.texts.insert("sdfFIMaC".into(), cost.to_string());
+        .insert("sdfFINum".into(), facts.ships.to_string());
+    item.texts.insert("sdfFIMaC".into(), shown_cost(facts.cost));
     item.pictures.insert("EUINRect".into(), icon.into());
     Some((item, layout, var))
 }
 
+/// A row of the ship list: a design of the picked line's ships.
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct ShipRow {
+    name: String,
+    size: i64,
+    mission: String,
+    count: usize,
+    cost: moo3_core::Fixed,
+}
+
+/// The ship list's order by `sort` (`0x513790`): name and mission A
+/// first, size and cost largest first, number of ships fewest first.
+fn ship_order(a: &ShipRow, b: &ShipRow, sort: u8) -> std::cmp::Ordering {
+    match sort {
+        0 => a.name.cmp(&b.name),
+        1 => b.size.cmp(&a.size),
+        2 => a.mission.cmp(&b.mission),
+        3 => a.count.cmp(&b.count),
+        4 => b.cost.cmp(&a.cost),
+        _ => std::cmp::Ordering::Equal,
+    }
+}
+
+/// The words of the drop-down `menu`, from the game's strings.
+pub fn fleet_menu_words(names: &Names, menu: FleetMenu) -> Vec<String> {
+    let (list, english): (&str, &[&str]) = match menu {
+        FleetMenu::Forces => ("FLESO", &FLEET_SORTS),
+        FleetMenu::Ships => ("SHISO", &SHIP_SORTS),
+    };
+    names
+        .strings
+        .list(list)
+        .filter(|l| l.len() == english.len())
+        .map(<[String]>::to_vec)
+        .unwrap_or_else(|| english.iter().map(|s| (*s).to_owned()).collect())
+}
+
+/// What the FLEETS tab shows: the Show boxes, the drop-downs' picks, the
+/// picked line's ships by design (name, size, mission, how many, cost),
+/// sorted by the ship list's drop-down. The task force list's rows are
+/// drawn from [`fleet_item`].
 pub fn fleets_content(
     state: &GameState,
     player: Option<EmpireId>,
     picks: FleetPicks,
+    names: &Names,
 ) -> ScreenContent {
     let mut c = ScreenContent::default();
     for (k, key) in FLEET_SHOW_KEYS.iter().enumerate() {
         c.view
             .checks
             .insert((*key).into(), picks.show & (1 << k) != 0);
+    }
+    for (menu, key, pick) in [
+        (FleetMenu::Forces, FLEET_SORT_BOX, picks.sort),
+        (FleetMenu::Ships, SHIP_SORT_BOX, picks.ship_sort),
+    ] {
+        let words = fleet_menu_words(names, menu);
+        if let Some(w) = words.get(usize::from(pick)) {
+            c.view.texts.insert(key.into(), w.clone());
+        }
     }
     let Some(me) = shown_empire(state, player) else {
         return c;
@@ -3685,6 +3994,7 @@ pub fn fleets_content(
     // The layout draws this list's headings itself.
     let mut ships = Table::new(FLEET_SHIPS, &[0, 300, 470, 670, 850], &["", "", "", "", ""]);
     if let Some(line) = picks.line {
+        let reserve = matches!(line, FleetLine::Reserves | FleetLine::DelayBox);
         let mut by_design: Vec<(u16, usize)> = Vec::new();
         for s in line_ships(state, me, line) {
             match by_design.iter_mut().find(|(d, _)| *d == s.design) {
@@ -3692,22 +4002,36 @@ pub fn fleets_content(
                 None => by_design.push((s.design, 1)),
             }
         }
-        for (d, n) in by_design {
-            let Some(design) = e.designs.get(usize::from(d)) else {
-                continue;
-            };
-            let mission = ship_missions
-                .and_then(|m| m.get(design.mission as usize))
-                .map(|m| m.name.clone())
-                .unwrap_or_default();
-            ships.rows.push(vec![
-                design.name.clone(),
-                design.hull_size.to_string(),
-                mission,
-                n.to_string(),
-                design.cost.trunc().to_string(),
-            ]);
-        }
+        let mut rows: Vec<ShipRow> = by_design
+            .into_iter()
+            .filter_map(|(d, n)| {
+                let design = e.designs.get(usize::from(d))?;
+                let each = ship_upkeep(state, me, d, reserve);
+                Some(ShipRow {
+                    name: design.name.clone(),
+                    size: design.hull_size,
+                    mission: ship_missions
+                        .and_then(|m| m.get(design.mission as usize))
+                        .map(|m| m.name.clone())
+                        .unwrap_or_default(),
+                    count: n,
+                    cost: each * moo3_core::Fixed::from_int(n as i64),
+                })
+            })
+            .collect();
+        rows.sort_by(|a, b| ship_order(a, b, picks.ship_sort));
+        ships.rows = rows
+            .into_iter()
+            .map(|r| {
+                vec![
+                    r.name,
+                    r.size.to_string(),
+                    r.mission,
+                    r.count.to_string(),
+                    shown_cost(r.cost),
+                ]
+            })
+            .collect();
     }
     c.tables.push(ships);
     c
@@ -6554,9 +6878,11 @@ mod tests {
             eprintln!("skipped: set MOO3_INSTALL_DIR to a Master of Orion 3 install to run");
             return;
         };
+        let names = Names::default();
         let me = EmpireId(1);
         let picks = FleetPicks::default();
-        let lines = fleet_lines(&state, me, picks);
+        assert_eq!(picks.show, 0b111, "every Show box starts ticked");
+        let lines = fleet_lines(&state, me, picks, &names);
         let forces = state
             .fleets
             .task_forces
@@ -6564,53 +6890,123 @@ mod tests {
             .filter(|t| t.owner == me && t.active())
             .count();
         assert!(forces > 0);
-        assert_eq!(
-            lines
-                .iter()
-                .filter(|l| matches!(l, FleetLine::TaskForce(_)))
-                .count(),
-            forces
-        );
+        let tf_lines: Vec<_> = lines
+            .iter()
+            .filter_map(|l| match l {
+                FleetLine::TaskForce(id) => Some(*id),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(tf_lines.len(), forces);
         // A picked task force lists its ships by design; its line is
         // marked.
+        let id = tf_lines[0];
         let picked = FleetPicks {
-            line: lines.first().copied(),
+            line: Some(FleetLine::TaskForce(id)),
             ..picks
         };
-        let c = fleets_content(&state, Some(me), picked);
+        let c = fleets_content(&state, Some(me), picked, &names);
         // The line's own row: the task force's icon, name and middle part.
-        let (item, var_layout, var) = fleet_item(&state, me, lines[0]).unwrap();
+        let (item, var_layout, var) =
+            fleet_item(&state, me, FleetLine::TaskForce(id), &names, &[]).unwrap();
         assert_eq!(item.pictures["EUINRect"], "Fleets_Starships");
         assert_eq!(var_layout, FLEET_VAR_TF);
         assert!(!item.texts["sdfFINam"].is_empty());
         assert!(var.texts.contains_key("sdfFIMis"));
+        assert!(var.texts["sdfFISta"].is_empty());
         assert!(!c.tables[1].rows.is_empty());
         assert!(c.view.checks[FLEET_SHOW_KEYS[0]]);
-        // Disbanding sends its ships to the reserve, which then has a line.
-        let FleetLine::TaskForce(id) = lines[0] else {
-            panic!("task forces come first");
-        };
+        assert!(c.view.checks[FLEET_SHOW_KEYS[2]]);
+        assert_eq!(c.view.texts[FLEET_SORT_BOX], "Name");
+        // The buttons' orders, and the marks they leave in the row.
+        let disband = fleet_button_order(&state, id, 0, &[]);
+        assert_eq!(disband, Command::DisbandTaskForce { task_force: id });
+        let queued = vec![disband];
+        let (_, _, var) =
+            fleet_item(&state, me, FleetLine::TaskForce(id), &names, &queued).unwrap();
+        assert_eq!(var.texts["sdfFISta"], "DISBAND");
+        assert!(var.texts["sdfFILoc"].is_empty());
+        assert_eq!(
+            fleet_button_order(&state, id, 0, &queued),
+            Command::KeepTaskForce { task_force: id }
+        );
+        let scrap = fleet_button_order(&state, id, 1, &queued);
+        assert_eq!(
+            scrap,
+            Command::ScrapTaskForce {
+                task_force: id,
+                on: true
+            }
+        );
+        let queued = vec![queued[0].clone(), scrap];
+        assert_eq!(fleet_marks(&state, id, &queued), (false, true));
+        assert_eq!(
+            fleet_button_order(&state, id, 1, &queued),
+            Command::ScrapTaskForce {
+                task_force: id,
+                on: false
+            }
+        );
+        // Disbanding sends its ships to the reserve's delay box.
         let r = state.advance(&[CommandBuffer {
             issuer: Issuer::Empire(me),
             turn: state.turn,
             commands: vec![Command::DisbandTaskForce { task_force: id }],
         }]);
         assert!(r.rejected.is_empty(), "{:?}", r.rejected);
-        let lines = fleet_lines(&state, me, picks);
-        assert!(lines.iter().any(|l| matches!(l, FleetLine::Reserve(_))));
-        // Only the reserve shown, then only the picked line's system.
-        let only = FleetPicks {
-            show: 0b001,
-            line: None,
-        };
-        assert!(fleet_lines(&state, me, only)
+        let lines = fleet_lines(&state, me, picks, &names);
+        assert_eq!(lines.first(), Some(&FleetLine::DelayBox));
+        let (item, layout, _) = fleet_item(&state, me, FleetLine::DelayBox, &names, &[]).unwrap();
+        assert_eq!(item.pictures["EUINRect"], "Fleets_reserves");
+        assert_eq!(layout, FLEET_VAR_RESERVE);
+        // Each Show box keeps only its own kind.
+        let only = |show| fleet_lines(&state, me, FleetPicks { show, ..picks }, &names);
+        assert!(only(0b001)
             .iter()
-            .all(|l| matches!(l, FleetLine::Reserve(_))));
-        let here = FleetPicks {
-            show: 0b111,
-            line: lines.first().copied(),
+            .all(|l| matches!(l, FleetLine::Reserves | FleetLine::DelayBox)));
+        assert!(only(0b010)
+            .iter()
+            .all(|l| matches!(l, FleetLine::TaskForce(_))));
+        assert!(only(0b100)
+            .iter()
+            .all(|l| matches!(l, FleetLine::System(_))));
+        assert!(only(0).is_empty());
+    }
+
+    #[test]
+    fn the_fleets_list_sorts_as_the_original() {
+        use moo3_core::Fixed;
+        let line = |kind, name: &str, size, ships, cost| LineFacts {
+            kind,
+            name: name.into(),
+            size,
+            mission: String::new(),
+            location: String::new(),
+            ships,
+            cost: Fixed::from_int(cost),
         };
-        assert!(fleet_lines(&state, me, here).len() <= lines.len());
+        let mut lines = vec![
+            line(2, "Bravo", 1, 5, 3),
+            line(3, "Alpha", 0, 2, 9),
+            line(1, "Delay Box", 0, 1, 1),
+            line(2, "Charlie", 4, 1, 1),
+            line(0, "Reserves", 0, 9, 1),
+        ];
+        let names = |lines: &[LineFacts]| lines.iter().map(|l| l.name.clone()).collect::<Vec<_>>();
+        // By name: the reserve and delay box first, the rest A to Z.
+        lines.sort_by(|a, b| fleet_order(a, b, 0));
+        assert_eq!(
+            names(&lines),
+            ["Reserves", "Delay Box", "Alpha", "Bravo", "Charlie"]
+        );
+        // Size, ships and cost go largest first.
+        lines.sort_by(|a, b| fleet_order(a, b, 1));
+        assert_eq!(names(&lines)[2..], ["Charlie", "Bravo", "Alpha"]);
+        lines.sort_by(|a, b| fleet_order(a, b, 4));
+        assert_eq!(names(&lines)[2..], ["Bravo", "Alpha", "Charlie"]);
+        lines.sort_by(|a, b| fleet_order(a, b, 5));
+        assert_eq!(names(&lines)[2..], ["Alpha", "Bravo", "Charlie"]);
+        assert_eq!(names(&lines)[..2], ["Reserves", "Delay Box"]);
     }
 
     #[test]

@@ -5716,7 +5716,12 @@ fn real_homeworlds_have_a_value() {
 #[test]
 fn a_person_sets_the_spy_office() {
     use moo3_sim::{Command, CommandBuffer, Controller, EmpireSetup, GameState, Issuer};
-    let config = fleet_config();
+    let mut config = fleet_config();
+    // A ship in service pays back half its price of 50.
+    let mut rules = (**config.fleet.as_ref().unwrap()).clone();
+    rules.scrap_values[moo3_data::rules::fleet::upkeep::SHIPS_IN_SERVICE] =
+        moo3_core::Fixed::from_ratio(1, 2).unwrap();
+    config.fleet = Some(std::sync::Arc::new(rules));
     let setups = [EmpireSetup {
         name: "P".into(),
         controller: Controller::Human,
@@ -5772,6 +5777,99 @@ fn a_person_sets_the_spy_office() {
     assert_eq!(o.risk, p.risk);
     let treasury = |s: &GameState| s.empire(me).unwrap().treasury;
     assert_eq!(treasury(&s), treasury(&plain) - 15);
+}
+
+/// Order 77 scraps a task force at the end of the turn (the FLEETS tab's
+/// SCRAP TASK FORCE): its ships are gone and its owner is paid for them.
+/// Order 79 with 0 (Cancel Disband Order) and order 77 with 0 (Cancel
+/// Scrap Order) take the marks off again, and another empire's task
+/// force cannot be marked.
+#[test]
+fn scrapping_a_task_force_pays_for_its_ships() {
+    use moo3_sim::{Command, CommandBuffer, Controller, EmpireSetup, GameState, Issuer};
+    let mut config = fleet_config();
+    // A ship in service pays back half its price of 50.
+    let mut rules = (**config.fleet.as_ref().unwrap()).clone();
+    rules.scrap_values[moo3_data::rules::fleet::upkeep::SHIPS_IN_SERVICE] =
+        moo3_core::Fixed::from_ratio(1, 2).unwrap();
+    config.fleet = Some(std::sync::Arc::new(rules));
+    let setups = [EmpireSetup {
+        name: "P".into(),
+        controller: Controller::Human,
+        start: Default::default(),
+        race: 0,
+        banner: Default::default(),
+        picks: None,
+    }];
+    let start = GameState::with_empires(5, &config, &setups);
+    let me = start.empires[1].id;
+    let mine: Vec<_> = start
+        .fleets
+        .task_forces
+        .iter()
+        .filter(|t| t.owner == me && t.active())
+        .map(|t| t.id)
+        .collect();
+    assert!(mine.len() >= 2, "the test needs two task forces");
+    let (tf, kept) = (mine[0], mine[1]);
+    let other = start
+        .fleets
+        .task_forces
+        .iter()
+        .find(|t| t.owner != me)
+        .map(|t| t.id);
+    let play = |commands: Vec<Command>| {
+        let mut s = start.clone();
+        let r = s.advance(&[CommandBuffer {
+            issuer: Issuer::Empire(me),
+            turn: s.turn,
+            commands,
+        }]);
+        (s, r)
+    };
+    let (plain, _) = play(Vec::new());
+    let mut commands = vec![
+        Command::ScrapTaskForce {
+            task_force: tf,
+            on: true,
+        },
+        // Marked, then the marks taken off: it stays.
+        Command::DisbandTaskForce { task_force: kept },
+        Command::KeepTaskForce { task_force: kept },
+        Command::ScrapTaskForce {
+            task_force: kept,
+            on: true,
+        },
+        Command::ScrapTaskForce {
+            task_force: kept,
+            on: false,
+        },
+    ];
+    commands.extend(other.map(|t| Command::ScrapTaskForce {
+        task_force: t,
+        on: true,
+    }));
+    let (s, r) = play(commands);
+    assert_eq!(r.rejected.len(), usize::from(other.is_some()));
+    let t = &s.fleets.task_forces[tf.0 as usize];
+    assert!(t.disbanded && !t.scrapping);
+    let ships = &start.fleets.task_forces[tf.0 as usize].rings;
+    let count = ships.core.len() + ships.escorts.len() + ships.pickets.len();
+    assert!(count > 0);
+    for id in ships
+        .core
+        .iter()
+        .chain(&ships.escorts)
+        .chain(&ships.pickets)
+    {
+        let ship = &s.fleets.ships[id.0 as usize];
+        assert!(ship.gone && ship.task_force.is_none());
+    }
+    let k = &s.fleets.task_forces[kept.0 as usize];
+    assert!(k.active() && !k.disbanding && !k.scrapping);
+    // The owner is paid for what was scrapped.
+    let treasury = |g: &GameState| g.empires.iter().find(|e| e.id == me).unwrap().treasury;
+    assert!(treasury(&s) - treasury(&plain) >= 25 * count as i64);
 }
 
 /// Order 79 disbands a task force at the end of the turn: its ships go
@@ -9549,6 +9647,7 @@ fn a_task_force_that_gets_away_turns_back() {
             colonize: None,
             disbanded: false,
             disbanding: false,
+            scrapping: false,
             troops: Vec::new(),
             expedition: false,
             duty: None,
