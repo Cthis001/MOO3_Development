@@ -437,6 +437,18 @@ impl Painter {
             occlusion_query_set: None,
             multiview_mask: None,
         });
+        // Only inside the original's 800 by 600 screen: the window's bars
+        // either side of it stay black.
+        let (s, at) = moo3_client::main_screen::fit(camera.viewport);
+        let x = at[0].max(0.0).floor() as u32;
+        let y = at[1].max(0.0).floor() as u32;
+        let w = ((moo3_client::main_screen::WIDTH * s).ceil() as u32)
+            .min((camera.viewport[0] as u32).saturating_sub(x));
+        let h = ((moo3_client::main_screen::HEIGHT * s).ceil() as u32)
+            .min((camera.viewport[1] as u32).saturating_sub(y));
+        if w > 0 && h > 0 {
+            pass.set_scissor_rect(x, y, w, h);
+        }
         // The nebulae first, under the lanes and stars.
         if let Some(c) = &mut self.clouds {
             let corners: Vec<CloudCorner> = moo3_client::nebula::triangles(&self.puffs, self.time)

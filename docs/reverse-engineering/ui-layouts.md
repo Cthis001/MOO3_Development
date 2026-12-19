@@ -476,6 +476,24 @@ The port keeps the word in the client, all boxes checked at the start as
 in the original's captures; the wheel and the scroll bar move the list a
 report (four by the bar's track). Links in the text (planet names) are
 not underlined or clickable yet.
+
+### The SitRep of a loaded save (QA v14)
+
+A save keeps its player's SitRep (`SITREPSV`, written by `0x588270`):
+the player's id, a count, then for each report its kind's name, two
+8-byte numbers (uninitialised stack in the samples), the args block's
+four strings (`+0x10`, `+0x28`, `+0x40`, `+0x58`: `%subject%`,
+`%Value1%`, `%Value2%`, `%Value3%`, links in their `<H>#<Kind>id#Name<H>`
+form) and the flag byte (`+0x78`). Loading (`0x588430`) clears the
+reporter and posts each report again through `0x587b30`, so the loaded
+turn's SitRep lists the news the turn brought. The port did not read it
+and showed an empty SitRep until a turn was played. It now builds the
+list from the save when an original save is loaded and no turn has been
+played (`sitrep::from_save`, `Hud::saved_sitrep`); the turn-100 save
+shows the stolen Netizenship technology, the leader's offer and the
+constructions, as QA saw in the original. The text is picked from the
+kind's three by the line's place, where the original calls `rand()`
+again.
 ## Which tab a screen opens on (QA v4)
 
 The Personnel and Foreign Office buttons open the tab shown last. The
@@ -531,8 +549,29 @@ whole galaxy. The camera itself (`tUIMapDisplay`, `0x567c00`) is a 3D
 one with a distance clamped to 1 to 6 and two angles, and the galaxy
 table's `Init_Zoom` is 1.00 for every galaxy; how those give 6.0 is not
 traced. Zhardan's and Dabih's names show on the original's turn-1 map
-(other empires' home systems); the port names only the stars whose
-holder the viewer has seen.
+(other empires' home systems); see the next section.
+
+### Which stars the map names (QA v14)
+
+`0x565380` builds one `0x70`-byte entry a star for the map
+(`tUIMapDisplay` `+0x8c`); the draw (`0x5688c0`) writes the entry's name
+(`+0x2c`) under the star in its colour (`+0x44`) when the entry's flag
+(`+0x28`) is set and the map's names are on (`+0xe8`). The flag is set
+when the star's exploration level for the player (star slot 51, `-1`
+unexplored) is 0 or more, or when an empire holding a planet there has
+contact with the player (`0x5bdf80`, relation `+0xc` above 0), or always
+under a debug flag (`0x97a11e`). The colour starts as white (`0x769680`
+colour 6). With one holder it is that empire's colour (and its flag goes
+in `+0x48`); with several, the player's own if one of them is the player,
+else grey `(15, 15, 15)` and the `ico_contestedsystem` picture. The true
+holders count, not what the player has scanned. That is why the turn-1
+map names the two neighbours' home stars: the player starts in contact
+with them. Ported as `moo3_client::scene::star_label`; the port used to
+name only stars whose holder the player had scanned. The port also drew
+every empire's planned routes in its colour, which QA took for coloured
+lanes; it now draws only the player's own. The map, its star pictures
+and names are kept inside the 800 by 600 screen (the bars either side
+of it in a wider window stay black).
 
 The top bar (`0x450220`, refreshed by `0x4516b0`): `EmpBudgT` shows the
 treasury (empire slot `0x44c`; green above 0, red below), and `EmpCEstT`
@@ -1340,7 +1379,16 @@ has AU).
   `TechImgR`, its name in the heading and its description in `InfoTxtR`.
   The pane (`UpInfLst`) scrolls a row at a time.
 * **Selected Item Overview.** The picked research item's big picture
-  (`ItemImgR`), name (`ItemNmeR`) and description (`OvervLst`).
+  (`ItemImgR`), name (`ItemNmeR`) and description (`OvervLst`). Filling
+  the list (`0x459463`) presses its first row, so the overview shows the
+  first item until another is picked (QA v14: the port's stayed empty).
+  The row's handler (`0x4588f0`) writes the description, then, when the
+  project had news this turn, `TCHPRJST` ("Project status:") and a line
+  of `TCHEV` (Visible, Prototype available, Project available, Project
+  started, Overrun, Positive overrun, Sabotaged, Completed) for each; it
+  lengthens the text's rect to the words and sets the scroll bar. The
+  port shows the description in the whole pane; the project status lines
+  and scrolling are not ported.
 * The `TECHNOLOGY` title sits on the pale `pic_titlebar`, so it is in dark
   words as on every screen title.
 
@@ -1780,6 +1828,22 @@ port keeps its plainer `waiting` screen and draws `ChatDspR` over it,
 so chat works while waiting too. The panel is `moo3_client::chat`; a
 line coming in opens it. The empire button offers only the other
 players' empires.
+
+### "Resolving Remaining Space Combats" (QA v14)
+
+Every turn's space phase opens the combat scheduler (`0x47f840`,
+`CombatSchedulerScreen.dat`'s `schedule`). When the player has no battle
+on it (`0x9586f0` is 0) it calls `0x4883d0` with `SCHWAIT0`, "Resolving
+Remaining Space Combats": that closes the scheduler and opens the same
+file's `waiting` panel (`pic_waitingbkgd`, the text rect at 164,138) with
+the text, and plays a sound. `SCHWAIT1` and `SCHWAIT2` say the same of
+bombardments and ground combat. On one machine the panel shows only
+while the computers' battles resolve, so QA saw it flash between turns.
+The port went straight to the SitRep. It now shows the panel for 0.8
+seconds after a turn in which the player has no battle to schedule
+(`Hud::resolving`, `RESOLVING_SHOWN`); the sound and the bombardment and
+ground phases' words are not ported. A network game's player in no
+battle still sees the plainer "waiting for the other players".
 
 ## Main screens filled out (6.9, 6.10)
 

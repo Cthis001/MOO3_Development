@@ -76,6 +76,16 @@ fn main() -> Result<(), String> {
         println!("bills {:?}\nlaws {:?}", s.bills, s.laws);
         return Ok(());
     }
+    if flag("--sitrep") {
+        println!("sitrep of player {}", small.sit_rep.field_global);
+        for i in &small.sit_rep.items {
+            println!(
+                "{} {:#x} {:#x} {:?} {}",
+                i.kind, i.field_08, i.field_10, i.texts, i.field_last
+            );
+        }
+        return Ok(());
+    }
     let s = &small.senate;
     println!(
         "turn {} (shown {}); senate: next law in {}, election {}, term {}",
