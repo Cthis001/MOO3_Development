@@ -1,64 +1,54 @@
-# Handoff: in-game screens match the original (7.10, 2026-12-18)
+# Handoff: screens match the original, QA v10 (7.11, 2026-12-19)
 
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in one place,
 [`docs/project-plan.md`](docs/project-plan.md). Older handoffs:
-`git show fbb33bd:handoff.md` (to 2026-12-18) and `git show bdad1b5:handoff.md`.
+`git show aeb72f9:handoff.md` (7.10), `git show fbb33bd:handoff.md` and
+`git show bdad1b5:handoff.md`.
 
 ## What this thread did
 
-I fixed the in-game screens flagged by QA reports v4, v5 and v8, one PR
-for each item, PRs 410 to 427 (plan row 7.10 lists them). Every one was traced in
-`moo3.exe`; the write-ups are in `docs/reverse-engineering/ui-layouts.md`
-(the "QA v4", "QA v5" and "QA v8" sections) and `senate.md`.
+QA report v10 tested main c1a8499. Its Game Menu, foreign office
+portraits, turn-2 Senate news and chamber picture items were already
+fixed on main by PRs 420 and 424 to 426. I fixed the rest, one PR for
+each item, PRs 428 to 431 (plan row 7.11):
 
-### Screen tools added
-
-* `View::tints` (`screen.rs`) multiplies a picture's RGB. It can be keyed
-  by:
-  * `name`;
-  * `name#n`;
-  * `name/picture`, which is checked first, so a frame tile can be kept
-    white.
-
-  The original colours its white frames, lines and flags this way.
-* `screen::lay_out_node_at` draws a list row's template once per row.
-  These lists draw their rows this way:
-  * Victory HISTORY (`history_rows`);
-  * Shipyards FLEETS (`fleet_items`, 34-high `FleetList_ForceItem` with
-    `FleetList_VarTF` or `VarRes`);
-  * the DIPLOMACY in-box (`inbox_boxes`).
-* A text whose flags carry `0x200` now breaks into lines even when it
-  shares a rect with other texts. The Antaran X descriptions need this.
-
-### Sim change
-
-`senate.rs` and `state.rs`:
-
-* a law the senate puts forward now tells every member (`BillProposed`);
-* a loaded original save keeps the senate's law countdown (`+0x3c`),
-  election flag (`+0x40`) and term (`+0x54`).
-
-Before this, the first law came a turn late.
-
-### Checked, no change
-
-* QUICK GAME and the idle main-menu portrait: PR 409 fixed them.
-* The Victory naval counts were already filled. The flags were added.
+* **Map (428).** The port drew the galaxy upside down. The original has y
+  growing down the screen, measured on its turn-1 capture
+  (`MOO3_RE/observed/screens/t0.png`) against the save's star places.
+  `Camera`, `shapes.wgsl` and `nebula.wgsl` now draw y down. A game opens
+  on the home star at 6 pixels a parsec of the 800 by 600 screen
+  (`Camera::open_on`). Home still fits the whole galaxy.
+* **Encyclopedia (429).** It opens on the last topic read, or on topic
+  `EROR` ("Welcome", `TFMetThe`, "Please make your selection.").
+* **Technology (430).** The RESEARCH tab lists schools in the original's
+  map order (EB, MC, EN, BS, PS, SS). Opening the screen picks Economics,
+  and a school shows its first upcoming possibility in the pane.
+* **Planets (431).** The list runs in system and orbit order, the
+  homeworld among its system's planets. Specials are named from
+  `wsSpecials`. The LOCATION map is at the original's 0.65 scale,
+  centred on the picked star.
+* **Multi-Player IP.** No change. The port fills it from its own
+  `lastIPAddress`; the QA PC never used the port's LAN join.
 
 ## What is next
 
-* Row 7.10's "Left" list. None of it blocks play.
-* The Finance ledger surplus (36 against 13 in QA v5) is on row 7.4's
-  list. It is a sim figure.
+* Row 7.11's "Left" list. The one that matters most is the sim's
+  `research::map_key`. The saves keep schools and fields in an order
+  that compares ids from the last letter. The sim sorts them differently,
+  and that may change the order research points flow. Check it against
+  the autosaves before changing it, since it moves golden hashes.
 * Plan "Next up" is unchanged: 7.8 (a playable game) first.
 
 ## Notes for the next thread
 
-* The QA saves are `MOO3_RE/longrun/AutoSave_00080.gam` and
-  `MOO3_RE/savegames_backup/HUMAN  Turn 0001.gam`. To check a screen, run:
-  `moo3-client --load <save> --open <Frame> --click x,y --screenshot f.bmp --mute --no-movies`.
-* The macOS CI job often fails with "not acquired by Runner". Re-run it
-  with `gh run rerun <id> --failed`.
-* Scratch from this thread is in `%TEMP%/qa4` and `MOO3_RE/out/qa4_*`.
-  None of it is in the repo.
+* Captures of the original on this PC: `MOO3_RE/observed/screens`
+  (`t0.png` map, `o_planets.png` and `o_planets2.png` planets) with their
+  saves in `MOO3_RE/observed/saves`. Compare a port screenshot with:
+  `moo3-client --load "<save>" --click x,y --screenshot f.bmp --mute --no-movies`.
+  In the 1280 by 800 window the bottom tabs are at y 770 (TECHNOLOGY x
+  172, PLANETS x 841) and ENCYCLOPEDIA is at 960,12.
+* The decompiled functions from this thread are in `MOO3_RE/out/qa10_*.c`.
+* Writing a file from PowerShell 5 with `Set-Content -Encoding utf8` adds a
+  byte-order mark. That breaks the `.wgsl` shaders: wgpu fails to parse
+  them at start.
