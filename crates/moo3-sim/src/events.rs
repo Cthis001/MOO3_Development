@@ -89,6 +89,44 @@ pub struct Events {
     pub power: [Fixed; SLOTS],
     /// Each slot's place, 1 for the strongest (`+0x108`).
     pub ranks: [u8; SLOTS],
+    /// Every snapshot so far, oldest first, for the Victory screen's
+    /// HISTORY graph (`tPowerGraph`, `POWERGSV`). Only shown, never read
+    /// by the turn, so not hashed.
+    pub history: Vec<PowerTurn>,
+}
+
+/// One snapshot of the power graph (`tPowerGraphEntry`), by empire id.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PowerTurn {
+    /// Power (`+8`), the Score.
+    pub power: [Fixed; SLOTS],
+    /// Place (`+0x108`).
+    pub ranks: [u8; SLOTS],
+    /// The fields' average level (`+0x128`).
+    pub tech: [u8; SLOTS],
+    /// Planets held (`+0x148`).
+    pub planets: [u32; SLOTS],
+    /// The planets' average region count (`+0x1c8`).
+    pub regions: [u8; SLOTS],
+    /// People (`+0x1e8`), the Population Count.
+    pub people: [Fixed; SLOTS],
+    /// Whom each empire had met by then, a bit per empire id (the
+    /// original keeps the turns of contact in its list of empires).
+    pub met: [u32; SLOTS],
+}
+
+impl Default for PowerTurn {
+    fn default() -> Self {
+        Self {
+            power: [Fixed::ZERO; SLOTS],
+            ranks: [1; SLOTS],
+            tech: [0; SLOTS],
+            planets: [0; SLOTS],
+            regions: [0; SLOTS],
+            people: [Fixed::ZERO; SLOTS],
+            met: [0; SLOTS],
+        }
+    }
 }
 
 impl Default for Events {
@@ -98,6 +136,7 @@ impl Default for Events {
             setting: 1,
             power: [Fixed::ZERO; SLOTS],
             ranks: [1; SLOTS],
+            history: Vec::new(),
         }
     }
 }

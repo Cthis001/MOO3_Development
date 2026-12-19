@@ -646,6 +646,62 @@ fn message(
     Some(out)
 }
 
+/// The power graph's turns (`POWERGSV`, `tPowerGraph`): each snapshot's
+/// figures moved from the save's slots to the port's empire ids. Whom
+/// each empire had met is kept only for the person who saved: the list of
+/// empires gives the turns of contact with them (`+0x30` to `+0x34`), and
+/// a snapshot is the turn after its place in the list (`0x45f4c0`).
+pub fn power_history(
+    graph: &small::PowerGraph,
+    slots: &[u8],
+    empires: &[Empire],
+) -> Vec<crate::events::PowerTurn> {
+    use crate::events::{PowerTurn, SLOTS};
+    let ids: Vec<(usize, usize)> = slots
+        .iter()
+        .enumerate()
+        .map(|(id, &slot)| (id, usize::from(slot)))
+        .filter(|&(id, slot)| id < SLOTS && slot < SLOTS)
+        .collect();
+    let id_of = |slot: u32| slots.iter().position(|&s| u32::from(s) == slot);
+    let people: Vec<usize> = empires
+        .iter()
+        .enumerate()
+        .filter(|(i, e)| *i < SLOTS && e.controller == Controller::Human)
+        .map(|(i, _)| i)
+        .collect();
+    graph
+        .entries
+        .iter()
+        .enumerate()
+        .map(|(k, x)| {
+            let mut t = PowerTurn::default();
+            for &(id, slot) in &ids {
+                t.power[id] = Fixed::from_raw(x.field_08[slot]);
+                t.ranks[id] = x.field_108[slot];
+                t.tech[id] = x.field_128[slot];
+                t.planets[id] = x.field_148[slot];
+                t.regions[id] = x.field_1c8[slot];
+                t.people[id] = Fixed::from_raw(x.field_1e8[slot]);
+                t.met[id] = 1 << id;
+            }
+            let turn = k as u32 + 1;
+            for e in &graph.empires {
+                let [_, _, first, last] = e.field_28;
+                let Some(them) = id_of(e.field_1c).filter(|&i| i < SLOTS) else {
+                    continue;
+                };
+                if first > 0 && first <= turn && turn <= last {
+                    for &me in &people {
+                        t.met[me] |= 1 << them;
+                    }
+                }
+            }
+            t
+        })
+        .collect()
+}
+
 /// The random events under way (`tRandomEvent` `0x7b9bd0`: turns left
 /// `+0x04`, row `+0x08`, the empire's slot `+0x0c`, its effects, and
 /// whether it is new `+0x1c`). An effect not named after its row is a

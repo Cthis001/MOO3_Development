@@ -76,6 +76,26 @@ fn main() -> Result<(), String> {
         println!("bills {:?}\nlaws {:?}", s.bills, s.laws);
         return Ok(());
     }
+    if flag("--power") {
+        let p = &small.power;
+        for e in &p.empires {
+            println!("empire {:?} slot {} {:?}", e.name, e.field_1c, e);
+        }
+        for (turn, x) in p.entries.iter().enumerate() {
+            for slot in 0..8 {
+                println!(
+                    "turn {turn} slot {slot}: power {:.2} place {} level {} planets {} regions {} sum {:.2}",
+                    x.field_08[slot] as f64 / 65536.0,
+                    x.field_108[slot],
+                    x.field_128[slot],
+                    x.field_148[slot],
+                    x.field_1c8[slot],
+                    x.field_1e8[slot] as f64 / 65536.0,
+                );
+            }
+        }
+        return Ok(());
+    }
     if flag("--sitrep") {
         println!("sitrep of player {}", small.sit_rep.field_global);
         for i in &small.sit_rep.items {

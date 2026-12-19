@@ -424,6 +424,9 @@ impl GameState {
             }
         }
         state.snapshot_power();
+        // The HISTORY graph's turns so far, as the save keeps them.
+        state.events.history =
+            crate::original::power_history(&small.power, &e.slots, &state.empires);
         // A person's starting task forces are formed by the military's
         // turn step (`tAIMilitary_v9`, `0x6242e0`: on turn 1, for an
         // empire a person plays, `0x6383b0`), after the turn-1 autosave is
@@ -771,6 +774,7 @@ impl GameState {
         }
         // The first power snapshot (`0x4c62d0` calls `0x6b9750`).
         state.snapshot_power();
+        state.record_power();
         // Making a game (`tGameStateMakeGame` slot 4, `0x4c68e0`) ages the
         // galaxy once (`0x4ac190`) right after creating it, so the first
         // turn opens with the planets' output, taxes, research and the
@@ -1643,6 +1647,7 @@ impl GameState {
         self.diplomacy_turn();
         // The statistics after the relations (`0x6b9750`).
         self.snapshot_power();
+        self.record_power();
     }
 
     /// Every planet's growth (planet slot 358, `0x699150`, from its
@@ -1843,6 +1848,54 @@ impl GameState {
             }
         }
         crate::events::snapshot(&mut self.events, &rules.power, &holdings);
+    }
+
+    /// Keep the snapshot just taken for the HISTORY graph: the power and
+    /// place, and each empire's planets, their average region count, its
+    /// people, its fields' average level and whom it has met.
+    fn record_power(&mut self) {
+        use crate::events::SLOTS;
+        let mut turn = crate::events::PowerTurn {
+            power: self.events.power,
+            ranks: self.events.ranks,
+            ..Default::default()
+        };
+        let mut regions = [0u32; SLOTS];
+        for p in self
+            .galaxy
+            .systems
+            .iter()
+            .flatten()
+            .flat_map(|s| &s.planets)
+        {
+            let Some(i) = p.owner.map(|o| o.0 as usize).filter(|&i| i < SLOTS) else {
+                continue;
+            };
+            turn.planets[i] += 1;
+            regions[i] += p.body.regions.len() as u32;
+            for r in &p.body.regions {
+                turn.people[i] += r.population;
+            }
+        }
+        for (i, e) in self.empires.iter().enumerate().take(SLOTS) {
+            if let Some(avg) = regions[i].checked_div(turn.planets[i]) {
+                turn.regions[i] = avg.min(255) as u8;
+            }
+            let levels = &e.tech.fields;
+            if !levels.is_empty() {
+                let sum: u32 = levels.iter().map(|f| u32::from(f.level)).sum();
+                turn.tech[i] = (sum / levels.len() as u32).min(255) as u8;
+            }
+            let mut met = 1u32 << i;
+            for j in (0..self.empires.len().min(SLOTS)).filter(|&j| j != i) {
+                let (a, b) = (EmpireId(i as u32), EmpireId(j as u32));
+                if self.diplomacy.relation(a, b).is_some_and(|r| r.contact > 0) {
+                    met |= 1 << j;
+                }
+            }
+            turn.met[i] = met;
+        }
+        self.events.history.push(turn);
     }
 
     /// What the events under way do to empires and planets (`0x6baf20`).
