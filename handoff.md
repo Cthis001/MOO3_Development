@@ -6,6 +6,15 @@ replaces it; it is not a log. Status lives in one place,
 `git show aeb72f9:handoff.md` (7.10), `git show fbb33bd:handoff.md` and
 `git show bdad1b5:handoff.md`.
 
+## Local builds (side thread, 2026-12-18)
+
+`target/release`, `target/dist` and `dist/MOO3-0.1.0-windows-x64.zip` in
+cthis's checkout were rebuilt from main at `c1a8499`, before PRs 420 to 431,
+so they are now behind main. Each build folder has a `BUILD_COMMIT.txt`
+with the commit and the build time; rewrite it after any rebuild so QA can
+tell which commit an exe is. The Linux PC's share `MOO3_Development` is
+the checkout itself, so `target/release/moo3-client.exe` is the exe it copies.
+
 ## What this thread did
 
 QA report v10 tested main c1a8499. Its Game Menu, foreign office
