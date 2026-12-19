@@ -175,6 +175,28 @@ kind of object in a new save gets that object added.
    turns again from there. Hosting such a game over the network is not
    done yet: network starts have no room for the original's bytes.
 
+**Checked against the original's screens (QA v13, 2026-12-19).** A
+turn-1 save (`HUMAN  Turn 0001.gam`, whose turn-1 screens are in
+`MOO3_RE/observed/screens`) now loads as the original shows it:
+
+* The person's starting task forces. The original forms them
+  (`StartingTaskForces`: a Colony Task Force and two Scout Task Forces)
+  in the military's turn step on turn 1 (`tAIMilitary_v9`, `0x6242e0`,
+  for an empire a person plays, `0x6383b0`), after the turn-1 save is
+  written, so the save keeps those ships free. Loading a turn-1 save
+  forms them (`GameState::open_turn_forming`). The three system ships
+  (`Hawk Defense`) stay out of task forces; the original's fleet list
+  shows them under the home system's name.
+* The military maintenance the finance adviser plans with is the units'
+  cost as the turn found them (`kept_unit_upkeep`), before the starting
+  task forces form: 1 AU, as the original's ledger shows.
+* The ledger's Orion Senate trade is the save's (`+0x338`, the empire's
+  `field_328[4]`), already in the treasury. Before, the top bar's
+  estimate left it out (+16 against the original's +40; now +41).
+
+`cargo run --release -p moo3-client --example gam_dump -- SAVE.gam`
+prints what the port makes of a save beside the save's own fields.
+
 Still to read: spies (no sample has one), the relations' war losses this
 turn and their modifier logs.
 
