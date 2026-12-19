@@ -349,6 +349,11 @@ fn load_game(
 /// port has always played).
 const DIFFICULTY: u8 = 2;
 
+/// How long the "Resolving Remaining Space Combats" panel shows after a
+/// turn with no battle for the player: the original's shows while the
+/// computer's battles resolve, a moment on one machine.
+const RESOLVING_SHOWN: std::time::Duration = std::time::Duration::from_millis(800);
+
 /// Two clicks on a star closer together than this are a double click.
 const DOUBLE_CLICK: std::time::Duration = std::time::Duration::from_millis(450);
 
@@ -644,6 +649,10 @@ struct Hud {
     turn_clock: Option<(u32, std::time::Instant)>,
     /// A network turn is out: the waiting screen covers everything.
     waiting: bool,
+    /// Until when the combat scheduler's `waiting` panel shows "Resolving
+    /// Remaining Space Combats" (`SCHWAIT0`) after a turn the player has no
+    /// battle to schedule in (`0x47f840`).
+    resolving: Option<std::time::Instant>,
     /// The main menu or CHOOSE PLAYER RACE, while up, and what a click on
     /// them asked for.
     front: Option<Front>,
@@ -1244,6 +1253,7 @@ impl Hud {
             time_way: 0,
             turn_clock: None,
             waiting: false,
+            resolving: None,
             front: None,
             front_act: None,
             race_list,
@@ -3568,6 +3578,32 @@ impl Hud {
         self.sitrep_waits = false;
     }
 
+    /// A loaded original save's SitRep, as it kept it for its player
+    /// (`SITREPSV`); empty for any other game or once a turn is played.
+    fn saved_sitrep(
+        &mut self,
+        record: Option<&moo3_net::SaveGame>,
+        state: &GameState,
+        player: Option<EmpireId>,
+    ) {
+        self.sitrep.clear();
+        self.sitrep_scroll = 0;
+        let Some((bytes, me)) = record
+            .filter(|r| r.turns.is_empty())
+            .and_then(|r| Some((r.original.as_ref()?, player?)))
+        else {
+            return;
+        };
+        let saved = moo3_data::gam::Save::parse("save", bytes)
+            .and_then(|s| s.small_sections("save"))
+            .map(|s| s.sit_rep);
+        if let Ok(saved) = saved {
+            if u32::from(saved.field_global) == me.0 {
+                self.sitrep = moo3_client::sitrep::from_save(&self.names, &saved.items, state.turn);
+            }
+        }
+    }
+
     /// The Master's notes' screen number for what is up.
     fn notes_screen(&self) -> Option<u8> {
         use moo3_client::masters_box::{screen_of, Showing};
@@ -5389,6 +5425,19 @@ impl Hud {
             );
             out.extend(words);
         }
+        if self.resolving.is_some() && !self.waiting {
+            if let Some(screen) = self.all.get(&main_screen::WAITING.to_ascii_lowercase()) {
+                let mut view = View::default();
+                let text = self
+                    .names
+                    .strings
+                    .get(main_screen::RESOLVING_SPACE)
+                    .unwrap_or("Resolving Remaining Space Combats");
+                view.texts
+                    .insert(main_screen::WAITING_TEXT.into(), text.trim().to_owned());
+                out.extend(lay_out(screen, [0.0, 0.0], &view, painter));
+            }
+        }
         if self.waiting {
             if let Some(screen) = self.all.get(&main_screen::WAITING.to_ascii_lowercase()) {
                 let mut view = View::default();
@@ -6617,13 +6666,22 @@ impl Hud {
                     .iter()
                     .find_map(|h| moo3_client::screen::TextStyle::of(h))
             });
-        let [w, h] = camera.viewport;
+        // Only stars inside the original's 800 by 600 screen: the window's
+        // bars either side of it stay black.
+        let (s, corner) = main_screen::fit(camera.viewport);
+        let (lo, hi) = (
+            corner,
+            [
+                corner[0] + main_screen::WIDTH * s,
+                corner[1] + main_screen::HEIGHT * s,
+            ],
+        );
         for star in &state.galaxy.stars {
             let Some(at) = scene::star_point(state, star.id) else {
                 continue;
             };
             let px = camera.to_screen(at);
-            if px[0] < -64.0 || px[1] < -64.0 || px[0] > w + 64.0 || px[1] > h + 64.0 {
+            if px[0] < lo[0] || px[1] < lo[1] || px[0] > hi[0] || px[1] > hi[1] {
                 continue;
             }
             let spectral = state
@@ -6641,8 +6699,8 @@ impl Hud {
                     size,
                 });
             }
-            let owner = scene::owner_seen(state, star.id, player);
-            let (Some(owner), Some(style)) = (owner, style.as_ref()) else {
+            let label = scene::star_label(state, star.id, player);
+            let (Some(c), Some(style)) = (label, style.as_ref()) else {
                 continue;
             };
             if self.selected == Some(star.id) && self.open.is_none() {
@@ -6651,7 +6709,6 @@ impl Hud {
             let Some(words) = state.galaxy.names.get(star.id.0 as usize) else {
                 continue;
             };
-            let c = scene::empire_color(state, owner);
             let colour = [c[0], c[1], c[2]].map(|v| (v.clamp(0.0, 1.0) * 255.0).round() as u8);
             let key = (words.clone(), colour, scale.to_bits());
             let mut labels = self.star_labels.borrow_mut();
@@ -6922,7 +6979,8 @@ impl App {
             }
             let routes =
                 moo3_client::orders::planned_routes(&self.session.state, self.session.queued());
-            self.scene.add_routes(&self.session.state, &routes);
+            self.scene
+                .add_routes(&self.session.state, &routes, self.session.player);
         }
         let fighting = self.fight.as_ref().is_some_and(|f| !f.done);
         self.hud.lead = (self.session.can_replay() && self.net.is_none()) || fighting;
@@ -8045,7 +8103,11 @@ impl App {
                             hud.battle = None;
                             hud.ground = None;
                             hud.formation = None;
-                            hud.sitrep.clear();
+                            hud.saved_sitrep(
+                                self.session.record.as_ref(),
+                                &self.session.state,
+                                self.session.player,
+                            );
                             self.scene = Scene::build_for(&self.session.state, self.session.player);
                             self.open_view();
                             None
@@ -8091,6 +8153,11 @@ impl App {
             None => {
                 let before = self.session.state.clone();
                 self.hud.end_turn(&mut self.session);
+                // With no battle of the player's to schedule, the
+                // scheduler only says the others' battles are resolving.
+                if !self.hud.scheduling && self.hud.battle.is_none() {
+                    self.hud.resolving = Some(std::time::Instant::now() + RESOLVING_SHOWN);
+                }
                 self.ending_movie(&before);
             }
         }
@@ -8263,6 +8330,20 @@ impl App {
         self.refresh();
         let next = began + Duration::from_secs(elapsed.as_secs() + 1);
         wake_by(event_loop, next);
+    }
+
+    /// Takes the "Resolving Remaining Space Combats" panel down when its
+    /// time is up.
+    fn tick_resolving(&mut self, event_loop: &ActiveEventLoop) {
+        let Some(until) = self.hud.resolving else {
+            return;
+        };
+        if std::time::Instant::now() >= until {
+            self.hud.resolving = None;
+            self.refresh();
+        } else {
+            wake_by(event_loop, until);
+        }
     }
 
     fn tick_turn_clock(&mut self, event_loop: &ActiveEventLoop) {
@@ -8468,6 +8549,7 @@ impl ApplicationHandler for App {
         self.tick_turn_clock(event_loop);
         self.tick_alarm(event_loop);
         self.tick_schedule_clock(event_loop);
+        self.tick_resolving(event_loop);
         self.turn_models(event_loop);
         self.turn_nebulae(event_loop);
         self.play_battle(event_loop);
@@ -9020,6 +9102,7 @@ fn main() -> ExitCode {
     }
     let mut session = Session::new(state, player);
     hud.new_game_notes(record.as_ref());
+    hud.saved_sitrep(record.as_ref(), &session.state, session.player);
     session.record = record;
     let mut net = net;
     for _ in 0..args.turns {
@@ -9193,7 +9276,7 @@ fn main() -> ExitCode {
             }
         }
         let routes = moo3_client::orders::planned_routes(&session.state, session.queued());
-        scene.add_routes(&session.state, &routes);
+        scene.add_routes(&session.state, &routes, session.player);
         if let Some(at) = args.hover {
             // Laying out first places the screens for the pointer.
             hud.pictures(&session.state, player, session.queued(), &camera);

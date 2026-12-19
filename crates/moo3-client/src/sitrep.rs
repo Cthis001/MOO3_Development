@@ -285,6 +285,73 @@ fn star_name(state: &GameState, star: moo3_core::StarId) -> String {
         .unwrap_or_else(|| format!("Star {}", star.0))
 }
 
+/// A link as the original writes it into a report's values
+/// (`<H>#<Planet>id#Name<H>`, `0x587170`, `0x587410`): what it shows.
+fn shown(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    let mut rest = text;
+    while let Some(i) = rest.find("<H>") {
+        out.push_str(&rest[..i]);
+        let after = &rest[i + 3..];
+        let Some(end) = after.find("<H>") else {
+            rest = after;
+            break;
+        };
+        let link = &after[..end];
+        out.push_str(link.rsplit('#').next().unwrap_or(link).trim_end());
+        rest = &after[end + 3..];
+    }
+    out.push_str(rest);
+    out.trim_end().to_owned()
+}
+
+/// The reports an original save kept for its player (`SITREPSV`), as the
+/// original shows them when the save is loaded: `0x588430` posts each
+/// again through `0x587b30` with its saved values. Its four texts are the
+/// args block's strings at `+0x10`, `+0x28`, `+0x40` and `+0x58`, that is
+/// `%subject%`, `%Value1%`, `%Value2%` and `%Value3%`; links show their
+/// names. The original picks the text again with `rand()`; here `pick`
+/// does, by the line's place. Listed red, events, yellow, then green.
+pub fn from_save(
+    names: &Names,
+    items: &[moo3_data::gam::small::SitRepItem],
+    turn: u32,
+) -> Vec<Item> {
+    let mut out: Vec<Item> = items
+        .iter()
+        .enumerate()
+        .map(|(i, saved)| {
+            let kind = names.reports.get(saved.kind.trim());
+            let severity = severity(kind.and_then(|k| k.priority));
+            let class = kind.map_or(0, |k| k.class);
+            let icon = kind.map(|k| k.icon.clone()).unwrap_or_default();
+            let text = match kind.filter(|k| !k.texts.is_empty()) {
+                Some(k) => {
+                    let pick = (turn as usize).wrapping_add(i) % k.texts.len();
+                    let mut text = k.texts[pick].clone();
+                    for (key, v) in ["%subject%", "%value1%", "%value2%", "%value3%"]
+                        .iter()
+                        .zip(&saved.texts)
+                    {
+                        text = fill(&text, key, &shown(v));
+                    }
+                    text = fill(&text, "%race1%", "");
+                    fill(&text, "%race2%", "")
+                }
+                None => saved.kind.clone(),
+            };
+            Item {
+                severity,
+                text,
+                class,
+                icon,
+            }
+        })
+        .collect();
+    out.sort_by_key(|i| i.severity);
+    out
+}
+
 /// What the turn `report` ran told `player`: the sim's reports, then
 /// what changed between `before` and `after` that it does not report yet
 /// (refused orders, planets gained and lost some other way, task forces
@@ -563,5 +630,61 @@ mod tests {
         // A kind with no text shows its name.
         let r = Report::new(me, "Unknown");
         assert_eq!(write(&state, &names, &r, 0).text, "Unknown");
+    }
+
+    #[test]
+    fn a_saved_report_shows_its_links_names() {
+        assert_eq!(shown("<H>#<DEA>7013120+8589934600#Urna III<H>"), "Urna III");
+        assert_eq!(shown("<H>#<Leaders>#MH-261 <H> left"), "MH-261 left");
+        assert_eq!(shown("HUMAN "), "HUMAN");
+        let mut names = Names::default();
+        names.reports.insert(
+            "Built".into(),
+            Kind {
+                priority: Some(Priority::Yellow),
+                class: 5,
+                texts: vec![
+                    "Construction of %Value2% has been completed on planet %Value1%.".into(),
+                ],
+                ..Kind::default()
+            },
+        );
+        names.reports.insert(
+            "Stolen".into(),
+            Kind {
+                priority: Some(Priority::Red),
+                texts: vec!["Spies stole %value1%.".into()],
+                ..Kind::default()
+            },
+        );
+        let item = |kind: &str, v1: &str, v2: &str| moo3_data::gam::small::SitRepItem {
+            kind: kind.into(),
+            field_08: 0,
+            field_10: 0,
+            texts: [String::new(), v1.into(), v2.into(), String::new()],
+            field_last: 6,
+        };
+        let got = from_save(
+            &names,
+            &[
+                item("Built", "<H>#<DEA>1+2#Urna III<H>", "Space Port"),
+                item("Stolen", "<H>#<Research>Netizens#Netizenship<H>", "HUMAN "),
+                item("NoRow", "", ""),
+            ],
+            99,
+        );
+        let texts: Vec<_> = got.iter().map(|i| (i.severity, i.text.as_str())).collect();
+        assert_eq!(
+            texts,
+            [
+                (Severity::Red, "Spies stole Netizenship."),
+                (
+                    Severity::Yellow,
+                    "Construction of Space Port has been completed on planet Urna III."
+                ),
+                (Severity::Yellow, "NoRow"),
+            ]
+        );
+        assert_eq!(got[1].class, 5);
     }
 }
