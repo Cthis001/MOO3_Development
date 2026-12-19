@@ -6511,13 +6511,22 @@ impl Hud {
                     .iter()
                     .find_map(|h| moo3_client::screen::TextStyle::of(h))
             });
-        let [w, h] = camera.viewport;
+        // Only stars inside the original's 800 by 600 screen: the window's
+        // bars either side of it stay black.
+        let (s, corner) = main_screen::fit(camera.viewport);
+        let (lo, hi) = (
+            corner,
+            [
+                corner[0] + main_screen::WIDTH * s,
+                corner[1] + main_screen::HEIGHT * s,
+            ],
+        );
         for star in &state.galaxy.stars {
             let Some(at) = scene::star_point(state, star.id) else {
                 continue;
             };
             let px = camera.to_screen(at);
-            if px[0] < -64.0 || px[1] < -64.0 || px[0] > w + 64.0 || px[1] > h + 64.0 {
+            if px[0] < lo[0] || px[1] < lo[1] || px[0] > hi[0] || px[1] > hi[1] {
                 continue;
             }
             let spectral = state
@@ -6535,8 +6544,8 @@ impl Hud {
                     size,
                 });
             }
-            let owner = scene::owner_seen(state, star.id, player);
-            let (Some(owner), Some(style)) = (owner, style.as_ref()) else {
+            let label = scene::star_label(state, star.id, player);
+            let (Some(c), Some(style)) = (label, style.as_ref()) else {
                 continue;
             };
             if self.selected == Some(star.id) && self.open.is_none() {
@@ -6545,7 +6554,6 @@ impl Hud {
             let Some(words) = state.galaxy.names.get(star.id.0 as usize) else {
                 continue;
             };
-            let c = scene::empire_color(state, owner);
             let colour = [c[0], c[1], c[2]].map(|v| (v.clamp(0.0, 1.0) * 255.0).round() as u8);
             let key = (words.clone(), colour, scale.to_bits());
             let mut labels = self.star_labels.borrow_mut();
@@ -6816,7 +6824,8 @@ impl App {
             }
             let routes =
                 moo3_client::orders::planned_routes(&self.session.state, self.session.queued());
-            self.scene.add_routes(&self.session.state, &routes);
+            self.scene
+                .add_routes(&self.session.state, &routes, self.session.player);
         }
         let fighting = self.fight.as_ref().is_some_and(|f| !f.done);
         self.hud.lead = (self.session.can_replay() && self.net.is_none()) || fighting;
@@ -9086,7 +9095,7 @@ fn main() -> ExitCode {
             }
         }
         let routes = moo3_client::orders::planned_routes(&session.state, session.queued());
-        scene.add_routes(&session.state, &routes);
+        scene.add_routes(&session.state, &routes, session.player);
         if let Some(at) = args.hover {
             // Laying out first places the screens for the pointer.
             hud.pictures(&session.state, player, session.queued(), &camera);

@@ -247,16 +247,22 @@ impl Scene {
 
 impl Scene {
     /// Draws each route (a task force and the stars it will go to, in
-    /// order) as lines in its owner's colour.
+    /// order) as lines in its owner's colour: only `viewer`'s own task
+    /// forces, as other empires' orders are not the viewer's to see (QA
+    /// v14 saw every empire's routes as coloured lanes).
     pub fn add_routes(
         &mut self,
         state: &GameState,
         routes: &[(moo3_core::TaskForceId, Vec<moo3_core::StarId>)],
+        viewer: Option<EmpireId>,
     ) {
         for (id, stars) in routes {
             let Some(tf) = state.fleets.task_forces.get(id.0 as usize) else {
                 continue;
             };
+            if viewer.is_some_and(|v| v != tf.owner) {
+                continue;
+            }
             let color = empire_color(state, tf.owner);
             let mut from = point(state, tf.star);
             for s in stars {
@@ -318,6 +324,59 @@ pub fn in_sight(state: &GameState, viewer: EmpireId, star: moo3_core::StarId) ->
         .and_then(|s| s.as_ref())
         .is_some_and(|s| s.planets.iter().any(|p| p.owner == Some(viewer)));
     fleet || colony
+}
+
+/// The contested-system grey, `(15, 15, 15)` of 31 (`0x769330`).
+pub const CONTESTED: [f32; 4] = [15.0 / 31.0, 15.0 / 31.0, 15.0 / 31.0, 1.0];
+
+/// White, the map's colour 6 (`0x769680`) for a name with no holder.
+pub const UNHELD: [f32; 4] = [1.0, 1.0, 1.0, 1.0];
+
+/// Whether the galaxy map names a star for `viewer`, and in what colour,
+/// as the original's star list does (`0x565380`): the name shows when the
+/// viewer has explored the star, or when an empire holding a planet there
+/// is one the viewer has contact with. It is white with no holder, in the
+/// holder's colour with one, and with several in the viewer's colour if
+/// it is one of them, else the contested grey. The planets' true holders
+/// count, not what the viewer has scanned.
+pub fn star_label(
+    state: &GameState,
+    star: moo3_core::StarId,
+    viewer: Option<EmpireId>,
+) -> Option<[f32; 4]> {
+    let mut holders: Vec<EmpireId> = Vec::new();
+    if let Some(system) = state
+        .galaxy
+        .systems
+        .get(star.0 as usize)
+        .and_then(|s| s.as_ref())
+    {
+        for o in system.planets.iter().filter_map(|p| p.owner) {
+            if !holders.contains(&o) {
+                holders.push(o);
+            }
+        }
+    }
+    if let Some(v) = viewer {
+        let met = |o: EmpireId| {
+            o == v
+                || state
+                    .diplomacy
+                    .relation(v, o)
+                    .is_some_and(|r| r.contact > 0)
+        };
+        if !state.fog.is_explored(v, star) && !holders.iter().any(|&o| met(o)) {
+            return None;
+        }
+    }
+    Some(match holders.as_slice() {
+        [] => UNHELD,
+        [one] => empire_color(state, *one),
+        many => match viewer.filter(|v| many.contains(v)) {
+            Some(v) => empire_color(state, v),
+            None => CONTESTED,
+        },
+    })
 }
 
 /// The owner `viewer` sees at a star: as [`owner_of`], counting only
@@ -446,6 +505,43 @@ mod tests {
             let x = star.position.x.to_f64() as f32;
             assert!(x >= lo[0] && x <= hi[0]);
         }
+    }
+
+    #[test]
+    fn the_map_names_explored_stars_and_those_of_empires_met() {
+        let s = game();
+        let me = EmpireId(1);
+        for star in &s.galaxy.stars {
+            let label = star_label(&s, star.id, Some(me));
+            let holders: Vec<EmpireId> = s
+                .galaxy
+                .systems
+                .get(star.id.0 as usize)
+                .and_then(|x| x.as_ref())
+                .map(|x| x.planets.iter().filter_map(|p| p.owner).collect())
+                .unwrap_or_default();
+            let met = holders
+                .iter()
+                .any(|&o| o == me || s.diplomacy.relation(me, o).is_some_and(|r| r.contact > 0));
+            assert_eq!(
+                label.is_some(),
+                s.fog.is_explored(me, star.id) || met,
+                "{:?}",
+                star.id
+            );
+            if label.is_some() && holders.is_empty() {
+                assert_eq!(label, Some(UNHELD));
+            }
+            if holders.len() == 1 && label.is_some() {
+                assert_eq!(label, Some(empire_color(&s, holders[0])));
+            }
+        }
+        // With no viewer every star is named.
+        assert!(s
+            .galaxy
+            .stars
+            .iter()
+            .all(|st| star_label(&s, st.id, None).is_some()));
     }
 
     #[test]
