@@ -1010,6 +1010,23 @@ fn keep_address(address: &str) {
     }
 }
 
+/// The map's view when a game opens: the original centres it on the
+/// player's home star at [`moo3_client::camera::OPENING_ZOOM`] pixels a
+/// parsec of its 800 by 600 screen, which the window shows at
+/// [`main_screen::fit`]'s scale. With no player or home star, the whole
+/// galaxy.
+fn open_view(camera: &mut Camera, scene: &Scene, state: &GameState, player: Option<EmpireId>) {
+    let home = player
+        .and_then(|id| state.empire(id))
+        .and_then(|e| e.home)
+        .and_then(|star| moo3_client::scene::star_point(state, star));
+    match (home, scene.bounds) {
+        (Some(home), _) => camera.open_on(home, main_screen::fit(camera.viewport).0),
+        (None, Some((lo, hi))) => camera.fit(lo, hi),
+        (None, None) => {}
+    }
+}
+
 /// A credits page's lines in their rect at `at` ([`credits::lay_out`]).
 fn credit_lines(
     painter: &mut InstallPainter<'_>,
@@ -6974,7 +6991,7 @@ impl App {
         hud.formation = None;
         hud.sitrep.clear();
         self.scene = Scene::build_for(&self.session.state, self.session.player);
-        self.fit();
+        self.open_view();
     }
 
     /// A game is being played: remember the person's race for the main
@@ -7216,7 +7233,7 @@ impl App {
                             self.hud.new_game_notes(Some(&record));
                             self.session.record = Some(record);
                             self.scene = Scene::build_for(&self.session.state, Some(me));
-                            self.fit();
+                            self.open_view();
                         }
                         Err(e) => {
                             if let Some(s) = &mut self.hud.setup {
@@ -7313,7 +7330,7 @@ impl App {
                             hud.formation = None;
                             hud.sitrep.clear();
                             self.scene = Scene::build_for(&self.session.state, self.session.player);
-                            self.fit();
+                            self.open_view();
                             None
                         }
                         Err(e) => {
@@ -7674,10 +7691,21 @@ impl App {
         }
     }
 
+    /// The whole galaxy (the Home key).
     fn fit(&mut self) {
         if let Some((lo, hi)) = self.scene.bounds {
             self.camera.fit(lo, hi);
         }
+    }
+
+    /// The view a game opens on ([`open_view`]).
+    fn open_view(&mut self) {
+        open_view(
+            &mut self.camera,
+            &self.scene,
+            &self.session.state,
+            self.session.player,
+        );
     }
 
     /// After a pan or zoom: the selection marker follows its star.
@@ -7778,7 +7806,7 @@ impl ApplicationHandler for App {
                 Err(e) => eprintln!("no sound: {e}"),
             }
         }
-        self.fit();
+        self.open_view();
         self.play_movies(&moo3_client::movie::OPENING);
         self.refresh();
     }
@@ -8290,9 +8318,7 @@ fn main() -> ExitCode {
         let mut player = player;
         let mut scene = Scene::build_for(&session.state, player);
         let mut camera = Camera::new([1280.0, 800.0]);
-        if let Some((lo, hi)) = scene.bounds {
-            camera.fit(lo, hi);
-        }
+        open_view(&mut camera, &scene, &session.state, player);
         for &(at, right) in &args.clicks {
             // Laying out first places the screens for the click.
             hud.pictures(&session.state, player, session.queued(), &camera);
@@ -8397,9 +8423,7 @@ fn main() -> ExitCode {
                         session.record = Some(record);
                         player = me;
                         scene = Scene::build_for(&session.state, player);
-                        if let Some((lo, hi)) = scene.bounds {
-                            camera.fit(lo, hi);
-                        }
+                        open_view(&mut camera, &scene, &session.state, player);
                     }
                     Err(e) => eprintln!("error: the new game: {e}"),
                 }
