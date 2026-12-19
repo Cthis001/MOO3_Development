@@ -349,6 +349,9 @@ fn load_game(
 /// port has always played).
 const DIFFICULTY: u8 = 2;
 
+/// The LOCATION tab's map is the galaxy map at this size (`0x4cc5e9`).
+const PLANETS_MAP_SCALE: f32 = 0.65;
+
 /// How long the "Resolving Remaining Space Combats" panel shows after a
 /// turn with no battle for the player: the original's shows while the
 /// computer's battles resolve, a moment on one machine.
@@ -5898,6 +5901,39 @@ impl Hud {
                 && spot[0] + half[0] <= at[0] + size[0]
                 && spot[1] + half[1] <= at[1] + size[1]
         };
+        // The lanes and off-road links the player knows, as the galaxy
+        // map draws them (the same `tUIMapDisplay`), cut at the box.
+        let k = painter.scale;
+        let px = size.map(|v| (v * k).round().max(1.0) as u32);
+        let mut canvas = moo3_client::battle_canvas::Canvas::new(px);
+        let to_box = |p: [f32; 2]| {
+            [
+                (size[0] / 2.0 + (p[0] - mid[0]) * fit) * k,
+                (size[1] / 2.0 + (p[1] - mid[1]) * fit) * k,
+            ]
+        };
+        for shape in &scene::Scene::build_for(state, player).shapes {
+            if let scene::Shape::Line {
+                from,
+                to,
+                width,
+                color,
+            } = shape
+            {
+                let c = [color[0], color[1], color[2]].map(|v| v.clamp(0.0, 1.0) * 255.0);
+                canvas.line(
+                    to_box(*from),
+                    to_box(*to),
+                    c,
+                    (width * PLANETS_MAP_SCALE).max(1.0) * k,
+                );
+            }
+        }
+        out.push(Placed {
+            image: canvas.image,
+            at,
+            size,
+        });
         for (star, p) in points {
             let spot = [
                 centre[0] + (p[0] - mid[0]) * fit,
