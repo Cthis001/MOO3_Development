@@ -5,9 +5,12 @@
 //! save's own fields behind them.
 //!
 //! `cargo run --release -p moo3-client --example gam_dump -- SAVE.gam
-//! [--all] [--turn]` (needs the install: `MOO3_INSTALL_DIR`). `--all`
-//! shows the computers' empires too; `--turn` plays one turn instead and
-//! lists the reports the person's empire gets.
+//! [--all] [--turn] [--stars] [--header]` (needs the install:
+//! `MOO3_INSTALL_DIR`). `--all` shows the computers' empires too;
+//! `--turn` plays one turn instead and lists the reports the person's
+//! empire gets, the senate's bills and the people's treasuries;
+//! `--stars` lists every star with its planet count; `--header` prints
+//! the save's header, game numbers and the senate's saved items.
 
 use std::sync::Arc;
 
@@ -44,11 +47,35 @@ fn main() -> Result<(), String> {
         for r in turn.reports.iter().filter(|r| Some(r.empire) == person) {
             println!("report {} {:?} {:?}", r.kind, r.value1, r.subject);
         }
+        print_bills(&state);
+        for e in state
+            .empires
+            .iter()
+            .filter(|e| e.controller == Controller::Human)
+        {
+            println!("{} {}: treasury {}", e.id.0, e.name, e.treasury);
+        }
+        return Ok(());
+    }
+    if flag("--stars") {
+        for (i, name) in state.galaxy.names.iter().enumerate() {
+            let planets = state.galaxy.systems[i]
+                .as_ref()
+                .map_or(0, |s| s.planets.len());
+            println!("star {i} {name:?}: {planets} planets");
+        }
         return Ok(());
     }
     let save = moo3_data::gam::Save::parse(&path, &data).map_err(|e| e.to_string())?;
     let players = save.players(&path).map_err(|e| e.to_string())?;
     let small = save.small_sections(&path).map_err(|e| e.to_string())?;
+    if flag("--header") {
+        println!("{:#?}", save.header(&path).map_err(|e| e.to_string())?);
+        println!("{:#?}", small.game);
+        let s = &small.senate;
+        println!("bills {:?}\nlaws {:?}", s.bills, s.laws);
+        return Ok(());
+    }
     let s = &small.senate;
     println!(
         "turn {} (shown {}); senate: next law in {}, election {}, term {}",
@@ -58,6 +85,7 @@ fn main() -> Result<(), String> {
         s.field_40,
         s.field_54 as i32
     );
+    print_bills(&state);
     // The empires are the save's players in slot order, less the guardian.
     for (i, (e, p)) in state.empires.iter().zip(&players).enumerate() {
         if Some(e.id) != person && !flag("--all") {
@@ -77,6 +105,7 @@ fn main() -> Result<(), String> {
             e.capital,
             p.empire.capital
         );
+        println!("  holdings (star, orbits): {:?}", e.holdings);
         if let Some(Some(sys)) = star.map(|s| &state.galaxy.systems[s]) {
             for (k, planet) in sys.planets.iter().enumerate() {
                 println!(
@@ -85,6 +114,15 @@ fn main() -> Result<(), String> {
                     main_screen::planet_name(&state, star.unwrap_or(0), k),
                     planet.owner
                 );
+                if planet.owner == Some(e.id) {
+                    let x = &planet.economy;
+                    println!(
+                        "    food {:.3}, minerals {:.3}, industry {:.3}",
+                        x.bio.to_f64(),
+                        x.minerals.to_f64(),
+                        x.industry.to_f64()
+                    );
+                }
             }
         }
         let me = e.id;
@@ -129,4 +167,19 @@ fn main() -> Result<(), String> {
         );
     }
     Ok(())
+}
+
+/// The bills before the senate and the laws in force, by name.
+fn print_bills(state: &moo3_sim::GameState) {
+    for (what, list) in [("bill", &state.senate.bills), ("law", &state.senate.laws)] {
+        for b in list {
+            println!(
+                "senate {what} {:?} {:?}, proposer {:?}, stage {}",
+                main_screen::bill_title(state, b.id, b.target),
+                b.id,
+                b.proposer,
+                b.stage
+            );
+        }
+    }
 }

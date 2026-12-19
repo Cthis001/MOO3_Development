@@ -1382,3 +1382,53 @@ fn a_turn_1_save_forms_the_starting_task_forces() {
     }
     eprintln!("{checked} turn-1 people checked");
 }
+
+/// A save's senate keeps its bills (`+0x18`, a law the senate put forward
+/// among them) and its laws in force (`+0x24`): the LAN game's turn-2
+/// autosave holds the "Ban on Biological Weapons" bill (`SenLaw21`)
+/// waiting for a second, as the original's situation report tells it.
+#[test]
+fn saved_bills_and_laws_load() {
+    use moo3_sim::senate::BillId;
+    let saves = saves();
+    if saves.is_empty() {
+        eprintln!("skipped: no .gam files in the install's SaveGameFiles");
+        return;
+    }
+    let install = moo3_data::install::Install::from_env().unwrap().unwrap();
+    let rules = install.rules().unwrap().game_rules().unwrap();
+    let designs = install.ship_designs().unwrap();
+    let config = moo3_sim::GalaxyConfig {
+        races: Some(moo3_sim::RaceRules::new(&rules, 2)),
+        fleet: Some(std::sync::Arc::new(moo3_sim::FleetRules::new(
+            &rules, &designs,
+        ))),
+        ..Default::default()
+    };
+    let senate_rules = &rules.senate;
+    let mut checked = 0;
+    for path in &saves {
+        let data = std::fs::read(path).unwrap();
+        let file = path.display().to_string();
+        let save = Save::parse(&file, &data).unwrap();
+        let small = save.small_sections(&file).unwrap();
+        let state = moo3_sim::GameState::from_original(&data, &file, &config).unwrap();
+        for (saved, loaded) in [
+            (&small.senate.bills, &state.senate.bills),
+            (&small.senate.laws, &state.senate.laws),
+        ] {
+            let saved: Vec<_> = saved.iter().flatten().collect();
+            assert_eq!(saved.len(), loaded.len(), "{file}");
+            for (item, bill) in saved.iter().zip(loaded.iter()) {
+                let id = match bill.id {
+                    BillId::Law(row) => senate_rules.laws[usize::from(row)].id.clone(),
+                    BillId::Proposal(k) => moo3_sim::senate::kind::IDS[usize::from(k)].to_owned(),
+                };
+                assert_eq!(id, item.id(), "{file}");
+                assert_eq!(u32::from(bill.stage), item.field_1c, "{file}");
+                checked += 1;
+            }
+        }
+    }
+    eprintln!("{checked} senate items checked");
+}

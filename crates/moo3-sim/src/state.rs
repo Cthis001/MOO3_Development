@@ -342,6 +342,10 @@ impl GameState {
         senate.next_law = i64::from(small.senate.field_3c as i32);
         senate.election = small.senate.field_40 != 0;
         senate.term = i64::from(small.senate.field_54 as i32);
+        // Its bills, a law it put forward among them, and its laws.
+        let of_slot = |slot: u8| e.of_slot(slot);
+        senate.bills = crate::original::senate_bills(&small.senate.bills, &races.senate, &of_slot);
+        senate.laws = crate::original::senate_bills(&small.senate.laws, &races.senate, &of_slot);
         let mut state = Self {
             seed,
             turn: u32::from(small.game.turn.max(1)) - 1,

@@ -1108,18 +1108,43 @@ pub const SELECTION_CENTRE: [f32; 2] = [182.0, 100.0];
 /// list, the multiplayer chat and a fleet's arrival time.
 const HIDDEN: &[&str] = &["GMenuDsp", "ChatDspR", "TFrcsETA"];
 
-/// What an empire's planets produce this turn: food, minerals, industry.
+/// What an empire's planets produce this turn: food, minerals, industry,
+/// each planet's rounded (`0x450220` rounds each planet's ledger field,
+/// `0x6f3b50`, and sums them).
 pub fn production(state: &GameState, empire: EmpireId) -> [i64; 3] {
     let mut sum = [0i64; 3];
-    for system in state.galaxy.systems.iter().flatten() {
-        for p in system.planets.iter().filter(|p| p.owner == Some(empire)) {
-            let e = &p.economy;
-            sum[0] += e.bio.to_f64() as i64;
-            sum[1] += e.minerals.to_f64() as i64;
-            sum[2] += e.industry.to_f64() as i64;
-        }
+    for e in owned_ledgers(state, empire) {
+        sum[0] += e.bio.round();
+        sum[1] += e.minerals.round();
+        sum[2] += e.industry.round();
     }
     sum
+}
+
+/// What an empire's planets need this turn, each planet's rounded and
+/// summed as [`production`]: food (ledger `+0x00` + `+0x10`) and minerals
+/// (`+0x08` + `+0x18`).
+pub fn needs(state: &GameState, empire: EmpireId) -> [i64; 2] {
+    let mut sum = [0i64; 2];
+    for e in owned_ledgers(state, empire) {
+        sum[0] += (e.bio_food_needed + e.industry_bio_wanted).round();
+        sum[1] += (e.mineral_food_needed + e.industry_minerals_wanted).round();
+    }
+    sum
+}
+
+fn owned_ledgers(
+    state: &GameState,
+    empire: EmpireId,
+) -> impl Iterator<Item = &moo3_sim::economy::Ledger> {
+    state
+        .galaxy
+        .systems
+        .iter()
+        .flatten()
+        .flat_map(|s| &s.planets)
+        .filter(move |p| p.owner == Some(empire))
+        .map(|p| &p.economy)
 }
 
 /// The space combat results (`combatResults`): one entry (`resEntry`, 745
@@ -1384,6 +1409,7 @@ pub fn view(state: &GameState, player: Option<EmpireId>) -> View {
         return v;
     };
     let [food, minerals, industry] = production(state, empire.id);
+    let [food_need, minerals_need] = needs(state, empire.id);
     let treasury = empire.treasury.to_string();
     // The estimate beside the treasury (`0x4516b0`: empire slot `0x468`,
     // the cycle's net, as `(+%balanceEst%)`, or `(%balanceEst%)` below 0):
@@ -1399,14 +1425,24 @@ pub fn view(state: &GameState, player: Option<EmpireId>) -> View {
     let wider = (treasury.len() as f32 * TOP_BAR_DIGIT + 4.0 - 19.0).max(0.0);
     text("EmpBudgR", treasury);
     text("EmpCEstR", est);
-    text("FoodPrdR", food.to_string());
-    text("MinrPrdR", minerals.to_string());
+    // Food and minerals are `%s / %s`, made and needed, red when short
+    // (`FoodPrdT`, `MinrPrdT`).
+    text("FoodPrdR", format!("{food} / {food_need}"));
+    text("MinrPrdR", format!("{minerals} / {minerals_need}"));
     text("IndProdR", industry.to_string());
     text("RschPrdR", empire.research.to_string());
     // Not ported to a single number yet.
     text("PPntPrdR", String::new());
     text("UnrstLvR", String::new());
     v.shift.insert("EmpCEstR".into(), [wider, 0.0]);
+    for (rect, made, need) in [
+        ("FoodPrdR", food, food_need),
+        ("MinrPrdR", minerals, minerals_need),
+    ] {
+        if made < need {
+            v.colours.insert(rect.into(), RED);
+        }
+    }
     v
 }
 

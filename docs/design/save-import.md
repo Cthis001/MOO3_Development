@@ -194,8 +194,37 @@ turn-1 save (`HUMAN  Turn 0001.gam`, whose turn-1 screens are in
   `field_328[4]`), already in the treasury. Before, the top bar's
   estimate left it out (+16 against the original's +40; now +41).
 
+**QA's own saves (v13, the LAN game's turns 1 and 2, 2026-12-19).** The
+save QA loaded is a LAN game's (header version 2): two people, slot 1
+(the Windows host, home Ungal, 6 planets) and slot 2 (the Linux PC,
+home Herlen, Herlen I to VIII). The original on the Linux PC showed
+slot 2's empire; the port's `--load` takes the first person, slot 1.
+Both people's figures load as the save has them. Checked there:
+
+* The senate's bills now load (`original::senate_bills`). The saved
+  senate holds the bills before it (`+0x18`, which the reader had called
+  the laws) and then the laws in force (`+0x24`); each item names its
+  bill by id at `+0x10` (`SenLaw21`, written back to front), its proposer
+  and seconder slots, stage, votes and turns. The turn-2 save holds
+  "Ban on Biological Weapons" waiting for a second, as the original's
+  turn-2 report says; before, the port loaded no bills. Which law the
+  senate puts forward on turn 2 is a random draw, and the port's draw
+  differs (it puts forward Senate Mining Subsidies).
+* The top bar's food and minerals are `made / needed`, each planet's
+  figure rounded (`0x6f3b50`) before they are summed, red when short
+  (`0x450220`): food 25 / 6 on this save, as the original's 25 (the
+  port truncated to 24).
+* The starting task forces formed on load match the turn-2 save's
+  three (Colony Task Force, two Scout Task Forces); the three system
+  ships are the Fleets screen's system line, named after the system.
+* Treasury estimate: +38 against the original's +36; one turn on, the
+  port's treasury is 179 against the original's 177. Not traced yet
+  (the adviser's spending plan, a 7.4 gap).
+
 `cargo run --release -p moo3-client --example gam_dump -- SAVE.gam`
-prints what the port makes of a save beside the save's own fields.
+prints what the port makes of a save beside the save's own fields
+(`--all` every empire, `--turn` one turn on, `--stars` every star,
+`--header` the header, game numbers and the senate's raw items).
 
 Still to read: spies (no sample has one), the relations' war losses this
 turn and their modifier logs.

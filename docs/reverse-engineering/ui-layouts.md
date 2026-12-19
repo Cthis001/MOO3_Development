@@ -538,13 +538,18 @@ The top bar (`0x450220`, refreshed by `0x4516b0`): `EmpBudgT` shows the
 treasury (empire slot `0x44c`; green above 0, red below), and `EmpCEstT`
 next to it shows `(+%balanceEst%)`, or `(%balanceEst%)` below 0, with
 empire slot `0x468`, the cycle's net. The port shows the finance
-ledger's net there. Not ported yet:
+ledger's net there.
 
 * `FoodPrdT` and `MinrPrdT` are `%s / %s`: summed over the empire's
   planets, the rounded fields `+0x20` and `+0x00` + `+0x10` of the record
   from planet slot `0x2d0` for food, and `+0x28` and `+0x08` + `+0x18` for
-  minerals. The text is red when the first is below the second.
-* `IndProdT` sums planet slot `0x2d4`; `PPntPrdT` sums slot `0x30c`.
+  minerals. The text is red when the first is below the second. Ported
+  (`main_screen::production`, `needs`), as is `IndProdT`, which sums
+  planet slot `0x2d4` (the port rounds each planet's industry).
+
+Not ported yet:
+
+* `PPntPrdT` sums slot `0x30c`.
 * `RschPrdT` is `RPCOUNTF` with `%rpCount%` (empire slot `0x33c(1)`) and
   `%estRPCount%` (slot `0x340`): the original's `12 (51)`.
 * `UnrstLvT` is the average of planet slot `0x2c4` as a `UNRST` word
