@@ -409,6 +409,7 @@ impl Panel {
         ScreenContent {
             view,
             tables: vec![Table {
+                gap: 0,
                 rect: LIST,
                 // NAME, TURN and RACE start at 13, 376 and 463 of 587.
                 columns: vec![8, 627, 776],

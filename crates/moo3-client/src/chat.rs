@@ -148,6 +148,7 @@ impl Chat {
                     .map(|l| vec![l.clone()])
                     .collect(),
                 clicks: Vec::new(),
+                gap: 0,
             }],
         }
     }

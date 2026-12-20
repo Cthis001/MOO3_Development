@@ -10,6 +10,9 @@ use crate::image::Image;
 type Archive = MobArchive<std::io::BufReader<std::fs::File>>;
 
 /// The asset archives of an install, opened once.
+/// Seconds a frame of a layout's animation shows.
+const ANIMATION_STEP: f32 = 0.05;
+
 pub struct Assets {
     graphics: Archive,
     /// Picture paths by lower-case file name without extension.
@@ -25,6 +28,8 @@ pub struct Assets {
     /// Whether a turning model was drawn since this was last cleared: the
     /// window then draws again soon.
     pub turning: bool,
+    /// The `.ifl` animations read so far, by path.
+    animations: std::collections::BTreeMap<String, Vec<Image>>,
 }
 
 impl Assets {
@@ -59,6 +64,7 @@ impl Assets {
             models: std::collections::BTreeMap::new(),
             model_time: 0.0,
             turning: false,
+            animations: Default::default(),
         })
     }
 
@@ -74,7 +80,20 @@ impl Assets {
     pub fn picture_named(&mut self, name: &str) -> Option<Image> {
         let path = self.by_name.get(&name.to_ascii_lowercase())?.clone();
         if path.to_ascii_lowercase().ends_with(".ifl") {
-            return self.animation(&path).into_iter().next();
+            // The frame for now: `ANIMBMP`s play at a twentieth of a
+            // second a frame (their field 6, 0.05), round and round, as
+            // the star markers spin (plan 7.14, C6).
+            if !self.animations.contains_key(&path) {
+                let frames = self.animation(&path);
+                self.animations.insert(path.clone(), frames);
+            }
+            let frames = self.animations.get(&path)?;
+            if frames.len() > 1 {
+                self.turning = true;
+            }
+            let n = frames.len().max(1);
+            let at = (self.model_time / ANIMATION_STEP) as usize % n;
+            return frames.get(at).cloned();
         }
         self.picture(&path).ok()
     }

@@ -20,6 +20,11 @@ pub const SYSTEM_PANEL: &str = "SectorLevel_SystemInfo";
 /// Where it goes on the 800 by 600 screen: right of centre, below the
 /// top bar.
 pub const SYSTEM_PANEL_AT: [f32; 2] = [430.0, 90.0];
+/// The middle of the panel's ring (`AnimTarg`, 94 square at 0, 34 in
+/// `SystInfo`), which goes on the star.
+pub const SYSTEM_PANEL_RING: [f32; 2] = [47.0, 81.0];
+/// An empire's line in the panel's list.
+pub const CIV_TEMPLATE: &str = "SectorLevel_CivForcesInfo_Template";
 
 /// What the system panel shows for `star`: its name, then its planets
 /// (orbit, owner) once the viewer has explored it, then the viewer's task
@@ -1050,11 +1055,20 @@ pub fn system_content(
     let mut view = View::default();
     let name = state.galaxy.names.get(star).cloned().unwrap_or_default();
     view.texts.insert("Top".into(), name);
-    // The title's second text sits on the first in a bigger font ("Orangey"
-    // in the layout); what the original puts there is not known yet, so it
-    // stays empty.
-    view.texts.insert("Top#2".into(), String::new());
+    // The title's second line (`StarTypT`) is the star's class, as
+    // `0x490220` writes it.
+    let class = state
+        .galaxy
+        .systems
+        .get(star)
+        .and_then(|s| s.as_ref())
+        .map(|s| star_class(&s.star))
+        .unwrap_or_default();
+    view.texts.insert("Top#2".into(), class);
     let mut list = Table::new("SInfoRct", &[0, 720], &["SYSTEM", ""]);
+    // The empires there (`SectorLevel_CivForcesInfo_Template`) come first;
+    // the planets and task forces, the port's own, under them.
+    list.gap = (system_civs(state, star, viewer).len() as f32 * CIV_LINE) as u16;
     let explored = viewer.is_none_or(|v| state.fog.is_explored(v, moo3_core::StarId(star as u32)));
     let system = state.galaxy.systems.get(star).and_then(|s| s.as_ref());
     if let (true, Some(system)) = (explored, system) {
@@ -1103,6 +1117,123 @@ pub fn system_content(
         view,
         tables: vec![list],
     }
+}
+
+/// A star's class as the system panel's title shows it (`SUNCLS_D`,
+/// `0x490220`): spectral class, luminosity class, then the two in words,
+/// such as "G2 V (Yellow Dwarf)".
+pub fn star_class(info: &moo3_sim::system::StarInfo) -> String {
+    let colour = match info.spectral.chars().next() {
+        Some('O') => "Violet-White",
+        Some('B') => "Blue-White",
+        Some('A') => "White",
+        Some('F') => "Yellow-White",
+        Some('G') => "Yellow",
+        Some('K') => "Orange",
+        Some('M') => "Red",
+        _ => "",
+    };
+    let size = match info.luminosity_class.as_str() {
+        "IA" | "Ia" => "Hypergiant",
+        "IB" | "Ib" => "Supergiant",
+        "II" => "Bright Giant",
+        "III" => "Giant",
+        "IV" => "Sub Giant",
+        "V" => "Dwarf",
+        _ => "",
+    };
+    let words = format!("{colour} {size}");
+    let words = words.trim();
+    let code = format!("{} {}", info.spectral, info.luminosity_class);
+    if words.is_empty() {
+        code.trim().to_owned()
+    } else {
+        format!("{} ({words})", code.trim())
+    }
+}
+
+/// One empire's line in the system panel (`SectorLevel_CivForcesInfo_Template`,
+/// filled by `0x56edc0`): its flag, its name, its colonies and outposts
+/// there and its ships there.
+#[derive(Debug, Clone, PartialEq)]
+pub struct CivLine {
+    pub owner: EmpireId,
+    pub name: String,
+    pub flag: u8,
+    pub colour: u8,
+    pub colonies: usize,
+    pub outposts: usize,
+    pub ships: usize,
+}
+
+/// How far apart the empires' lines are: the template's 32 and 2 more.
+pub const CIV_LINE: f32 = 34.0;
+
+/// The empires the viewer sees at `star`, the most planets first: those
+/// holding a planet the viewer knows of there, and those with ships there
+/// while the viewer can see them.
+pub fn system_civs(state: &GameState, star: usize, viewer: Option<EmpireId>) -> Vec<CivLine> {
+    let star_id = moo3_core::StarId(star as u32);
+    let explored = viewer.is_none_or(|v| state.fog.is_explored(v, star_id));
+    let sees_ships = viewer.is_none_or(|v| crate::scene::in_sight(state, v, star_id));
+    let mut out: Vec<CivLine> = Vec::new();
+    let line = |out: &mut Vec<CivLine>, e: EmpireId| -> Option<usize> {
+        if let Some(i) = out.iter().position(|l| l.owner == e) {
+            return Some(i);
+        }
+        let empire = state.empire(e)?;
+        out.push(CivLine {
+            owner: e,
+            name: empire.name.clone(),
+            flag: empire.flag,
+            colour: empire.colour,
+            colonies: 0,
+            outposts: 0,
+            ships: 0,
+        });
+        Some(out.len() - 1)
+    };
+    let system = state.galaxy.systems.get(star).and_then(|s| s.as_ref());
+    if let (true, Some(system)) = (explored, system) {
+        for p in &system.planets {
+            let owner = match viewer {
+                Some(v) => moo3_sim::fog::view(p, v).surface.and_then(|s| s.owner),
+                None => p.owner,
+            };
+            let Some(i) = owner.and_then(|o| line(&mut out, o)) else {
+                continue;
+            };
+            if p.outpost.is_some() {
+                out[i].outposts += 1;
+            } else {
+                out[i].colonies += 1;
+            }
+        }
+    }
+    if sees_ships {
+        for s in state
+            .fleets
+            .ships
+            .iter()
+            .filter(|s| !s.gone && s.star == star_id)
+        {
+            let moving = s.task_force.is_some_and(|t| {
+                state
+                    .fleets
+                    .task_forces
+                    .iter()
+                    .any(|f| f.id == t && f.travel.is_some())
+            });
+            if moving {
+                continue;
+            }
+            if let Some(i) = line(&mut out, s.owner) {
+                out[i].ships += 1;
+            }
+        }
+    }
+    out.sort_by_key(|l| std::cmp::Reverse(l.colonies + l.outposts));
+    out
 }
 
 /// The main screen's TURN button, which ends the turn.
@@ -1733,6 +1864,9 @@ pub struct Table {
     /// Orders a click on a row gives, by row: the left button's, then the
     /// right's. Empty when the rows are not clickable.
     pub clicks: Vec<(Command, Command)>,
+    /// Room left at the top for what is drawn there besides the rows
+    /// (the system panel's empires).
+    pub gap: u16,
 }
 
 /// Rows are this far apart, and start this far below the rect's top.
@@ -1744,7 +1878,7 @@ impl Table {
     /// A click's row picks it, with the list's sound
     /// ([`crate::screen::LIST_PICK`]).
     pub fn row_at(&self, rect_top: f32, y: f32) -> Option<usize> {
-        let i = ((y - rect_top - TOP) / LINE).floor();
+        let i = ((y - rect_top - f32::from(self.gap) - TOP) / LINE).floor();
         let first = if self.headings.is_empty() { 0.0 } else { 1.0 };
         let row = (i >= first)
             .then_some((i - first) as usize)
@@ -1781,6 +1915,7 @@ impl Table {
             headings: headings.iter().map(|h| (*h).to_owned()).collect(),
             rows: Vec::new(),
             clicks: Vec::new(),
+            gap: 0,
         }
     }
 }
@@ -6368,6 +6503,23 @@ mod tests {
         assert_eq!(all[1][0], "II");
         // An empire that has not been there sees no planets.
         assert!(rows(system_content(&state, star, Some(EmpireId(1)), &[])).is_empty());
+    }
+
+    #[test]
+    fn the_panel_title_gives_the_stars_class_in_words() {
+        let info = |spectral: &str, lum: &str| moo3_sim::system::StarInfo {
+            luminosity_class: lum.into(),
+            spectral: spectral.into(),
+            temperature: 5800,
+            luminosity: moo3_core::Fixed::ONE,
+            mass: moo3_core::Fixed::ONE,
+            radius: moo3_core::Fixed::ONE,
+            first_orbit: 1,
+            age: 1000,
+        };
+        assert_eq!(star_class(&info("G2", "V")), "G2 V (Yellow Dwarf)");
+        assert_eq!(star_class(&info("M5", "III")), "M5 III (Red Giant)");
+        assert_eq!(star_class(&info("K0", "IV")), "K0 IV (Orange Sub Giant)");
     }
 
     #[test]

@@ -710,6 +710,33 @@ fn fleet_rows<'a>(state: &'a GameState, panel: &FleetPanel) -> Vec<&'a moo3_sim:
         .collect()
 }
 
+/// A picture cut to the box `lo`..`hi` (window pixels); `None` when
+/// none of it is inside.
+fn clipped(p: Placed, lo: [f32; 2], hi: [f32; 2]) -> Option<Placed> {
+    let (x0, y0) = (p.at[0].max(lo[0]), p.at[1].max(lo[1]));
+    let (x1, y1) = (
+        (p.at[0] + p.size[0]).min(hi[0]),
+        (p.at[1] + p.size[1]).min(hi[1]),
+    );
+    if x1 <= x0 || y1 <= y0 || p.size[0] <= 0.0 || p.size[1] <= 0.0 {
+        return None;
+    }
+    if x0 == p.at[0] && y0 == p.at[1] && x1 == p.at[0] + p.size[0] && y1 == p.at[1] + p.size[1] {
+        return Some(p);
+    }
+    let kx = p.image.width as f32 / p.size[0];
+    let ky = p.image.height as f32 / p.size[1];
+    let cx = ((x0 - p.at[0]) * kx).floor() as u32;
+    let cy = ((y0 - p.at[1]) * ky).floor() as u32;
+    let cw = (((x1 - x0) * kx).ceil() as u32).clamp(1, p.image.width.saturating_sub(cx).max(1));
+    let ch = (((y1 - y0) * ky).ceil() as u32).clamp(1, p.image.height.saturating_sub(cy).max(1));
+    Some(Placed {
+        image: p.image.crop(cx, cy, cw, ch),
+        at: [x0, y0],
+        size: [cw as f32 / kx, ch as f32 / ky],
+    })
+}
+
 /// The fleet panel's layout and its parts.
 const FLEET_PANEL: &str = "MainUI_Fleets_Panel";
 const FLEET_ROW_TEMPLATE: &str = "MainUI_Fleet_Template";
@@ -755,6 +782,9 @@ struct Hud {
     selected: Option<moo3_core::StarId>,
     /// The galaxy map's fleet panel, open on a ship picture.
     fleet_panel: Option<FleetPanel>,
+    /// Where the selected star's panel was last laid out (its origin), so
+    /// that clicks find its parts.
+    panel_at: std::cell::Cell<Option<[f32; 2]>>,
     /// Set when the TURN button was clicked; the app ends the turn.
     end_turn: bool,
     /// Interface sounds a click made besides its press (a panel opening).
@@ -1540,7 +1570,7 @@ fn table(
     let k = painter.scale();
     let mut out = Vec::new();
     for (i, row) in rows.enumerate() {
-        let y = area.at[1] + TOP + LINE * i as f32;
+        let y = area.at[1] + f32::from(t.gap) + TOP + LINE * i as f32;
         if y + LINE > area.at[1] + area.size[1] {
             break;
         }
@@ -1677,6 +1707,7 @@ impl Hud {
             open: None,
             selected: None,
             fleet_panel: None,
+            panel_at: Default::default(),
             end_turn: false,
             sounds: Vec::new(),
             time_way: 0,
@@ -5364,8 +5395,11 @@ impl Hud {
                 .all
                 .get(&main_screen::SYSTEM_PANEL.to_ascii_lowercase());
             if let Some(panel) = panel {
-                let parts =
-                    moo3_client::screen::areas(panel, system_panel_origin(panel), &View::default());
+                let origin = self
+                    .panel_at
+                    .get()
+                    .unwrap_or_else(|| system_panel_origin(panel));
+                let parts = moo3_client::screen::areas(panel, origin, &View::default());
                 let deploy = moo3_client::screen::hit(&parts, q)
                     .is_some_and(|a| a.name == main_screen::DEPLOY);
                 if deploy {
@@ -7152,8 +7186,10 @@ impl Hud {
         state: &GameState,
         player: Option<EmpireId>,
         queued: &[Command],
+        camera: &Camera,
         painter: &mut InstallPainter<'_>,
     ) -> Vec<Placed> {
+        self.panel_at.set(None);
         let (Some(star), None, None) = (self.selected, &self.open, &self.system_view) else {
             return Vec::new();
         };
@@ -7163,8 +7199,85 @@ impl Hud {
         else {
             return Vec::new();
         };
+        // The panel goes with its ring (`AnimTarg`) on the star, as
+        // `0x56edc0` places it.
+        let origin = match moo3_client::scene::star_point(state, star) {
+            Some(at) => {
+                let (scale, corner) = self.fit;
+                let px = camera.to_screen(at);
+                let q = [(px[0] - corner[0]) / scale, (px[1] - corner[1]) / scale];
+                let root = layout
+                    .roots()
+                    .next()
+                    .and_then(|r| r.position())
+                    .unwrap_or([0.0, 0.0]);
+                let c = main_screen::SYSTEM_PANEL_RING;
+                [q[0] - c[0] - root[0], q[1] - c[1] - root[1]]
+            }
+            None => system_panel_origin(layout),
+        };
+        self.panel_at.set(Some(origin));
         let content = main_screen::system_content(state, star.0 as usize, player, queued);
-        content_pictures(layout, system_panel_origin(layout), &content, painter)
+        let mut out = content_pictures(layout, origin, &content, painter);
+        // The empires there, each a line of the template.
+        let list = moo3_client::screen::areas(layout, origin, &View::default())
+            .into_iter()
+            .find(|a| a.name == main_screen::SYSTEM_LIST);
+        let template = self
+            .all
+            .get(&main_screen::CIV_TEMPLATE.to_ascii_lowercase());
+        if let (Some(list), Some(template)) = (list, template) {
+            let root = template
+                .roots()
+                .next()
+                .and_then(|r| r.position())
+                .unwrap_or([0.0, 0.0]);
+            let civs = main_screen::system_civs(state, star.0 as usize, player);
+            for (i, civ) in civs.iter().enumerate() {
+                let at = [
+                    list.at[0] + 1.0,
+                    list.at[1] + 1.0 + main_screen::CIV_LINE * i as f32,
+                ];
+                if at[1] + 32.0 > list.at[1] + list.size[1] {
+                    break;
+                }
+                let o = [at[0] - root[0], at[1] - root[1]];
+                let mut view = View::default();
+                view.texts.insert("SysFrTmp".into(), civ.name.clone());
+                view.texts.insert(
+                    "SysFrTmp#2".into(),
+                    format!("Planets: {}, {}", civ.colonies, civ.outposts),
+                );
+                view.texts
+                    .insert("SysFrTmp#3".into(), format!("Ships: {}", civ.ships));
+                out.extend(lay_out(template, o, &view, painter));
+                // The flag in its player colour (`_g` tinted, as the
+                // `CivIcon` picture is).
+                let name = format!("Graphics/Player Flags/pflag{:02}_g.png", civ.flag);
+                if let Ok(flag) = painter.assets.picture(&name) {
+                    let c = moo3_client::scene::player_colour(civ.colour)
+                        .unwrap_or([1.0, 1.0, 1.0, 1.0]);
+                    let tint = [
+                        (c[0] * 255.0) as u8,
+                        (c[1] * 255.0) as u8,
+                        (c[2] * 255.0) as u8,
+                    ];
+                    let flag = moo3_client::system_screen::tinted(flag, tint);
+                    let (w, h) = (flag.width as f32, flag.height as f32);
+                    let k = (32.0 / w).min(32.0 / h).min(1.0);
+                    let size = [w * k, h * k];
+                    out.push(Placed {
+                        image: flag,
+                        at: [
+                            at[0] + (32.0 - size[0]) / 2.0,
+                            at[1] + (32.0 - size[1]) / 2.0,
+                        ],
+                        size,
+                    });
+                }
+            }
+        }
+        out
     }
 
     /// The stars as the original draws them on the map: each its
@@ -7257,7 +7370,9 @@ impl Hud {
             }
         }
         out.extend(self.map_fleets(state, player, camera, painter, (lo, hi)));
-        out
+        // Nothing of the map runs past the original's screen into the
+        // window's black bars.
+        out.into_iter().filter_map(|p| clipped(p, lo, hi)).collect()
     }
 
     /// The task forces the player sees, each as its owner's species'
@@ -7415,7 +7530,7 @@ impl Hud {
             out.extend(lay_out(&layout, [0.0, 0.0], &view, &mut painter));
             if self.main {
                 out.extend(self.system_pictures(state, player, queued, &mut painter));
-                out.extend(self.system_panel(state, player, queued, &mut painter));
+                out.extend(self.system_panel(state, player, queued, camera, &mut painter));
                 out.extend(self.fleet_panel_pictures(state, player, queued, &mut painter));
                 out.extend(self.open_screen(state, player, queued, &mut painter));
                 out.extend(self.ground_pictures(state, player, queued, &mut painter));
@@ -7426,7 +7541,12 @@ impl Hud {
             // The system screen hides the map's stars and marker.
             if self.main && (self.system_view.is_none() || self.open.is_some()) {
                 let mut marker = self.map_stars(state, player, camera, &mut painter);
-                marker.extend(self.selection(state, camera, &mut painter));
+                // The selected star's panel puts its own ring on the star
+                // (`SectorLevel_SystemInfo`); the small marker
+                // (`GalaxyLevel_SystemInfo`) only shows without it.
+                if self.panel_at.get().is_none() {
+                    marker.extend(self.selection(state, camera, &mut painter));
+                }
                 marker.append(&mut out);
                 out = marker;
             }
