@@ -3779,6 +3779,7 @@ pub const DESIGN_TAB_PANEL: &str = "shipDesi";
 pub const FLEET_LIST: &str = "sdfFLDSR";
 pub const FLEET_SHIPS: &str = "sdfSLDRc";
 pub const FLEET_BUTTONS: &str = "FleetList_ButtonsTF";
+pub const FLEET_SHIP_BUTTONS: &str = "FleetList_ButtonsShips";
 pub const FLEET_BUTTONS_AT: &str = "sdfShBuR";
 /// The task force buttons' own words (`SDSRDSTF`, `SDSRSCTF`) and what
 /// they say once their order is given (`SDSRUDTF`, `SDSRUSTF`), with the
@@ -4172,7 +4173,18 @@ pub fn fleet_item(
     state.empire(me)?;
     let facts = line_facts(state, me, line, names);
     let mut item = View::default();
-    let mut var = View::default();
+    // The original's rows show the list's pale ground through their cells
+    // (cthis's screenshot), not the template's grey backing.
+    item.unlit.push("EUINRect@75,109".into());
+    // Each cell cuts its words at its edge, as the original's do.
+    let cells = [
+        "sdfFINam", "sdfFISiz", "sdfFIMis", "sdfFILoc", "sdfFINum", "sdfFIMaC",
+    ];
+    item.clip = cells.map(String::from).to_vec();
+    let mut var = View {
+        clip: item.clip.clone(),
+        ..View::default()
+    };
     let (icon, layout) = match line {
         FleetLine::TaskForce(id) => {
             let t = state.fleets.task_forces.get(id.0 as usize)?;
@@ -4287,7 +4299,9 @@ pub fn fleets_content(
     c.tables.push(Table::new(FLEET_LIST, &[0], &[]));
     let ship_missions = state.fleet_rules.as_ref().map(|f| &f.task_forces.ships);
     // The layout draws this list's headings itself.
-    let mut ships = Table::new(FLEET_SHIPS, &[0, 300, 470, 670, 850], &["", "", "", "", ""]);
+    // The layout draws this list's headings itself; the rows start at
+    // the list's top.
+    let mut ships = Table::new(FLEET_SHIPS, &[0, 270, 480, 690, 875], &[]);
     if let Some(line) = picks.line {
         let reserve = matches!(line, FleetLine::Reserves | FleetLine::DelayBox);
         let mut by_design: Vec<(u16, usize)> = Vec::new();
@@ -4318,9 +4332,15 @@ pub fn fleets_content(
         ships.rows = rows
             .into_iter()
             .map(|r| {
+                // The size column names the hull class ("Lancer",
+                // `TAHULL00`), as the original's list does.
+                let hull = names
+                    .strings
+                    .get(&format!("TAHULL{:02}", r.size - 1))
+                    .map_or_else(|| r.size.to_string(), str::to_owned);
                 vec![
                     r.name,
-                    r.size.to_string(),
+                    hull,
                     r.mission,
                     r.count.to_string(),
                     shown_cost(r.cost),

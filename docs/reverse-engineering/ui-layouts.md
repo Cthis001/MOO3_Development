@@ -2278,3 +2278,16 @@ layout) follows the worst region's state as the top bar's does.
   forced labour shows Allowed (not in the sim), Heavy Foot one decimal;
   allies are empires in alliance, enemies those at war, else "None"; the
   relation lines read N/A for the empire itself.
+
+### Screenshot audit G part 2 (Shipyards FLEETS)
+
+- `FleetList_ForceItem`'s root tile `c4disabled_1pb` (grey 110) does not show
+  in the original's rows: its cells' `c4black2_1pb` is a border with a clear
+  middle, so the list's pale ground (173, 195, 222) shows through. The port
+  leaves the root tile off (`View::unlit` by `name@x,y`).
+- Each cell cuts its words at its right edge (`View::clip`).
+- The ships list's Size column names the hull class, `TAHULL{nn}` with nn
+  the design's hull size less one (`TAHULL00` Lancer).
+- `FleetList_ButtonsShips` (Scrap Ship, Scrap Design, Scrap Obsolete, Cancel
+  One, Cancel Design, Cancel All) shows for the reserve and a system's ships;
+  greyed in the port until the sim has those orders.
