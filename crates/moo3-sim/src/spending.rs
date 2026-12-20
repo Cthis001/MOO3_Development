@@ -547,6 +547,31 @@ pub fn planned_building(
     .sum()
 }
 
+/// An empire's production points, as the galaxy screen's top bar shows
+/// them (`PPntPrdT`, `0x450220`): over its planets, planet slot 195
+/// (`0x69b4e0`), the build points its planned building money
+/// ([`planned_building`], at its own shares) buys from its industry at
+/// `OverDriveProd` prices (slot 365, `0x6a12a0`).
+pub fn production_points(state: &crate::state::GameState, empire: moo3_core::EmpireId) -> i64 {
+    let Some(rules) = state.races.as_ref() else {
+        return 0;
+    };
+    let mods = state.empire_modifiers(empire);
+    let level =
+        usize::try_from(mods.add(crate::modifiers::Tag::new("OverProd")).round()).unwrap_or(0);
+    let prices = &rules.dea.overdrive_production;
+    let mut sum = 0;
+    for s in state.galaxy.systems.iter().flatten() {
+        for p in s.planets.iter().filter(|p| p.owner == Some(empire)) {
+            let mut pollution = p.budget.pollution;
+            pollution.refresh(&p.economy, &rules.base_values, &mods);
+            let money = planned_building(prices, level, p, None, &pollution);
+            sum += buy_in_tiers(prices, level, p.economy.industry.trunc(), money).0;
+        }
+    }
+    sum
+}
+
 /// One turn of a planet's spending (slot 45): split the budget, buy
 /// research, and buy build points for the three build queues
 /// (military, planetary and improvements) from industry with their money

@@ -1445,10 +1445,51 @@ pub fn view(state: &GameState, player: Option<EmpireId>) -> View {
     text("MinrPrdR", format!("{minerals} / {minerals_need}"));
     text("IndProdR", industry.to_string());
     text("RschPrdR", empire.research.to_string());
-    // Not ported to a single number yet.
-    text("PPntPrdR", String::new());
-    text("UnrstLvR", String::new());
+    // Production points: industry after inefficiency and overdriving
+    // (planet slot `0x30c`, summed).
+    text(
+        "PPntPrdR",
+        moo3_sim::spending::production_points(state, empire.id).to_string(),
+    );
+    // The planets' unrest (planet slot `0x2c4`, the worst region's state)
+    // averaged, as an `UNRST` word ("Content") with its picture
+    // (`0x8f8da0`: stable, unrest three times, revolt, stable).
+    let states: Vec<u8> = state
+        .galaxy
+        .systems
+        .iter()
+        .flatten()
+        .flat_map(|s| &s.planets)
+        .filter(|p| p.owner == Some(empire.id))
+        .map(|p| {
+            p.body
+                .regions
+                .iter()
+                .map(|r| r.unrest_state)
+                .max()
+                .unwrap_or(0)
+        })
+        .collect();
+    let average = states.iter().map(|&u| usize::from(u)).sum::<usize>() / states.len().max(1);
+    text("UnrstLvR", unrest_word(average));
+    let icon = match average {
+        1..=3 => "ico_plnts_unrest2",
+        4 => "ico_plnts_revolt2",
+        _ => "ico_plnts_stable2",
+    };
+    v.pictures.insert("UnrstLvR".into(), icon.into());
+    v.placed.push("UnrstLvR".into());
     v.shift.insert("EmpCEstR".into(), [wider, 0.0]);
+    // The treasury is green, red when in debt (`0x4516b0`); the estimate
+    // keeps the layout's black.
+    v.colours.insert(
+        "EmpBudgR".into(),
+        if empire.treasury < 0 {
+            RED
+        } else {
+            [0, 251, 0]
+        },
+    );
     for (rect, made, need) in [
         ("FoodPrdR", food, food_need),
         ("MinrPrdR", minerals, minerals_need),
@@ -2038,6 +2079,23 @@ impl PlanetRow {
             "-".into()
         }
     }
+}
+
+/// The `UNRST` list's word for an unrest state (`wsEnumsPlanetary`:
+/// Content, Unrest Level 1 to 3, Revolt, Subjugated).
+fn unrest_word(state: usize) -> String {
+    [
+        "Content",
+        "Unrest Level 1",
+        "Unrest Level 2",
+        "Unrest Level 3",
+        "Revolt",
+        "Subjugated",
+    ]
+    .get(state)
+    .copied()
+    .unwrap_or("Subjugated")
+    .to_owned()
 }
 
 fn unrest_name(state: u8) -> &'static str {
