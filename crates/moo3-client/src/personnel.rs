@@ -332,12 +332,10 @@ pub fn espionage_content(
         .and_then(|l| l.get(usize::from(circle)))
         .cloned()
         .unwrap_or_default();
-    let cost = state.spy_recruit_cost(me, circle).unwrap_or(0);
-    // The box names the circle; the port adds what it costs.
-    v.texts.insert(
-        CIRCLE_BOX.into(),
-        format!("{} ({cost} AU)", circle_name(strings, circle)),
-    );
+    // The box names the circle, as the original's (no cost: cthis's
+    // screenshots).
+    v.texts
+        .insert(CIRCLE_BOX.into(), circle_name(strings, circle));
     v.texts.insert(CIRCLE_TEXT.into(), words);
     v.texts
         .insert(UPKEEP.into(), format!("{} AU", upkeep(state, me)));
@@ -358,7 +356,8 @@ pub fn espionage_content(
     c.tables.push(line);
     if !picks.spy_list {
         let spies = own_spies(state, me);
-        let mut agents = Table::new(AGENTS, &[0, 380], &[]);
+        // The count sits at the list's right, under its heading's end.
+        let mut agents = Table::new(AGENTS, &[0, 930], &[]);
         for them in others(state, me) {
             let n = spies
                 .iter()

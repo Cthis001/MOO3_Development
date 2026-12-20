@@ -778,6 +778,11 @@ fn place(
             if frame == 2 {
                 tab_words = Some([255, 255, 255]);
             }
+            // A greyed button's words are grey (156, 154, 156 in cthis's
+            // screenshot of the original's RECALL AGENTS).
+            if frame == 3 && class != "SMRTAPTR" {
+                tab_words = Some([156, 154, 156]);
+            }
             // A screen's tab (`but_lefttab`, `but_toptab3_i`...) has white
             // words when open and black ones when not, whatever its
             // layout copy says (the original's MATRIX and LEDGER tabs).

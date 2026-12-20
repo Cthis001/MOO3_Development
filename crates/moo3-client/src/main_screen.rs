@@ -5215,26 +5215,24 @@ pub fn relation_level(r: &moo3_sim::diplomacy::Relation) -> usize {
 }
 
 /// The colour of each relation kind (`0x43bb50` fills the table at
-/// `0x957b18`): player colours 1, 2, 3 and 6, orange (31, 15, 0 in five
-/// bits a channel), and player colour 0.
+/// `0x957b18` from the original's player colours 1, 2, 3 and 6, an orange,
+/// and player colour 0). As cthis's screenshot of the FOREIGN MATRIX
+/// shows them, in five bits a channel: green, blue, yellow, white, orange
+/// (31, 14, 0) and red. (The port's own player colours are in another
+/// order, so they are not looked up.)
 pub fn relation_colour(level: usize) -> [u8; 3] {
-    let player = |i: u8| {
-        crate::scene::player_colour(i)
-            .map(|c| [c[0], c[1], c[2]].map(|v| (v.clamp(0.0, 1.0) * 255.0).round() as u8))
-    };
-    let fallback = [
-        [255, 0, 0],
-        [0, 255, 0],
-        [0, 0, 255],
-        [255, 255, 255],
-        [255, 123, 0],
-        [255, 255, 0],
+    const FIVE: [[u8; 3]; 6] = [
+        [0, 31, 0],
+        [0, 0, 31],
+        [31, 31, 0],
+        [31, 31, 31],
+        [31, 14, 0],
+        [31, 0, 0],
     ];
-    let from = [Some(1), Some(2), Some(3), Some(6), None, Some(0)];
-    match from.get(level).copied().flatten() {
-        Some(i) => player(i).unwrap_or(fallback[level]),
-        None => fallback.get(level).copied().unwrap_or([255, 255, 255]),
-    }
+    FIVE.get(level)
+        .copied()
+        .unwrap_or([31, 31, 31])
+        .map(|v| (u16::from(v) * 255 / 31) as u8)
 }
 
 /// One empire's box in the DIPLOMACY in-box (`0x4355a0` clones
@@ -5325,8 +5323,22 @@ fn foreign_office(state: &GameState, me: EmpireId, view: &mut View) {
         let r = state.diplomacy.relation(me, o.id)?;
         (r.contact > 0).then_some((o, r))
     });
+    // The drop-downs show the empire in the middle and the first way to
+    // pick the list (`FODRCS00`, "I have an alliance with"), as cthis's
+    // screenshot of the original; with no more empires than cells, next
+    // and previous are greyed.
+    if let Some(e) = state.empires.get(me.0 as usize) {
+        view.texts.insert("MatrxCnR".into(), e.name.clone());
+    }
+    view.texts
+        .insert("ShowCvDR".into(), "I have an alliance with".into());
+    let known: Vec<_> = known.collect();
+    view.buttons.insert("PrvRcesR".into(), 3);
+    if known.len() <= CELLS {
+        view.buttons.insert("NxtRcesR".into(), 3);
+    }
     let mut used = 0;
-    for (cell, (other, r)) in known.take(CELLS).enumerate() {
+    for (cell, (other, r)) in known.into_iter().take(CELLS).enumerate() {
         // The cell names the empire (`EmpNameT`); its relation shows in
         // its line's colour.
         view.texts

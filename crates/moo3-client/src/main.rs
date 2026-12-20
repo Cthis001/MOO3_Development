@@ -1595,7 +1595,14 @@ fn table(
             // The setup screen's lists sit on pale panels.
             colour: matches!(
                 t.rect,
-                moo3_client::setup::MESSAGES | moo3_client::setup::GAMES | moo3_client::saves::LIST
+                moo3_client::setup::MESSAGES
+                    | moo3_client::setup::GAMES
+                    | moo3_client::saves::LIST
+                    // The espionage lists sit on pale panels too, and the
+                    // original's words there are dark (cthis's screenshots).
+                    | moo3_client::personnel::AGENTS
+                    | moo3_client::personnel::SPIES
+                    | moo3_client::personnel::INSERT_LIST
             )
             .then_some(moo3_client::screen::TYPED_TEXT),
         };
