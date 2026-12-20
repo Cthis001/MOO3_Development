@@ -2209,3 +2209,13 @@ its ring on the star, and the small marker only without it.
 * The domination ring (`DomRingR`, `pic_dominationring` coloured by the
   three empires with the most planets there) is not ported yet.
 
+### SitRep and Game Options (plan 7.14, D)
+
+`TRISTILE` (`tTripleSmartStretchTile`) keeps its corners as `SMSTTILE`
+does: the port drew it stretched whole, which turned the SitRep's
+FILTERS box (`FiltersR`, `b2iii_2pb`) notch into a long slope and widened
+its pinstripe. Both are now drawn in nine pieces.
+
+The options screen's back button (`CncelRct`) says BACK TO MAIN MENU from
+the main menu and `OPTCNCL2`, BACK TO GAME, from the game menu.
+

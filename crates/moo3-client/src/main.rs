@@ -4416,7 +4416,8 @@ impl Hud {
                 Some(main_screen::OPTIONS) => {
                     self.options = Some(
                         moo3_client::options::Screen::new(&self.settings)
-                            .with_names(self.strings.as_ref()),
+                            .with_names(self.strings.as_ref())
+                            .in_game(self.strings.as_ref()),
                     );
                 }
                 _ => {}
