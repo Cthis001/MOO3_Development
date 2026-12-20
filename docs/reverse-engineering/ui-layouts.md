@@ -683,6 +683,26 @@ DISBAND SELECTED TASK FORCE and CLEAR AI ORDERS. CLEAR AI ORDERS is the
 port's own order (`ClearDuty`: the duty and the stars still to go to are
 dropped); the original's handler is not traced.
 
+Moving task forces (QA v15, cthis's note): in the original a player picks
+one or several task forces in this panel and then clicks a star to send
+them. The port does the same: a click on a line picks it alone, Ctrl+click
+adds or drops a line, and while the panel shows the player's own forces a
+left click on another star sends the chosen ones there as waypoint orders
+(order 64: the route cleared, then each star of the path). The path is
+the fewest links the empire knows, as its computer player's
+(`settling::route`), else the fewest of all, else straight there
+(`moo3_sim::travel::path`); Shift+click adds the path to the end of the
+route instead. The line's small print gives the destination with this
+turn's orders in and the turns to get there (`travel::eta`). Which keys
+the original uses for several lines, and how it picks a path, are not
+traced.
+
+Star pictures (QA v15): the original's shrink as the map zooms out. On
+its turn-1 capture at the opening zoom (6 pixels a parsec) its flares are
+about 17 pixels across where the port drew the whole 33-pixel picture, so
+the port draws them at 0.55 of their size there and in step with the zoom,
+kept between 0.2 and 1.0 (`map_star_scale`).
+
 
 ## Foreign office: diplomacy
 

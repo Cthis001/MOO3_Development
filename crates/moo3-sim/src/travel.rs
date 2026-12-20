@@ -231,6 +231,93 @@ pub fn move_fleets(
     }
 }
 
+/// The stars a task force of `empire` goes through from `from` to `to`
+/// (not counting `from`): the fewest links the empire knows (one end
+/// explored), as its computer player routes its own (`settling::route`).
+/// With no such way (the far end is past stars it has not explored), the
+/// fewest links of all; with none at all, `to` alone: the task force goes
+/// straight there, off the lanes. Reads the state only, so a client may
+/// plan with it and send the result as waypoint orders.
+pub fn path(
+    state: &crate::GameState,
+    empire: moo3_core::EmpireId,
+    from: StarId,
+    to: StarId,
+) -> Vec<StarId> {
+    if from == to {
+        return Vec::new();
+    }
+    let links = crate::settling::links(&state.galaxy);
+    let map = crate::settling::Map {
+        systems: &state.galaxy.systems,
+        links: &links,
+        fog: &state.fog,
+        home: state.empire(empire).and_then(|e| e.home),
+    };
+    let (a, b) = (from.0 as usize, to.0 as usize);
+    crate::settling::route(&map, empire, a, b)
+        .filter(|p| !p.is_empty())
+        .or_else(|| fewest_links(&links, a, b))
+        .unwrap_or_else(|| vec![to])
+}
+
+/// The stars from `from` to `to` (not `from`) along the fewest `links`.
+fn fewest_links(links: &[Vec<usize>], from: usize, to: usize) -> Option<Vec<StarId>> {
+    let mut prev = vec![usize::MAX; links.len()];
+    *prev.get_mut(from)? = from;
+    let mut queue = std::collections::VecDeque::from([from]);
+    while let Some(s) = queue.pop_front() {
+        if s == to {
+            let mut out = Vec::new();
+            let mut at = to;
+            while at != from {
+                out.push(StarId(at as u32));
+                at = prev[at];
+            }
+            out.reverse();
+            return Some(out);
+        }
+        for &m in &links[s] {
+            if prev[m] == usize::MAX {
+                prev[m] = s;
+                queue.push_back(m);
+            }
+        }
+    }
+    None
+}
+
+/// How many turns task force `tf` takes to reach the end of `route` from
+/// where it is now (on its lane, or at its star), at its speed, if nothing
+/// stops it on the way: the moves [`advance`] makes, one a turn. `None`
+/// for a task force not found or more than 999 turns away.
+pub fn eta(state: &crate::GameState, tf: moo3_core::TaskForceId, route: &[StarId]) -> Option<u32> {
+    let t = state.fleets.task_forces.get(tf.0 as usize)?;
+    let designs = state.empire(t.owner).map(|e| e.designs.as_slice())?;
+    let costs = state
+        .fleet_rules
+        .as_ref()
+        .map(|r| r.travel)
+        .unwrap_or_default();
+    let speed = speed(designs, &state.fleets.ships, t);
+    let mut t = t.clone();
+    t.route = route.to_vec();
+    let mut turns = 0;
+    while t.travel.is_some() || t.route.first().is_some_and(|&s| s != t.star) {
+        if turns >= 999 {
+            return None;
+        }
+        let before = (t.star, t.travel, t.route.len());
+        advance(&mut t, speed, &costs, &state.galaxy, |_| false);
+        turns += 1;
+        if (t.star, t.travel, t.route.len()) == before {
+            // A leg with no cost: it cannot go.
+            return None;
+        }
+    }
+    Some(turns)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

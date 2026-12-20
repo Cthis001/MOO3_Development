@@ -38,6 +38,86 @@ pub fn send(state: &GameState, player: EmpireId, from: StarId, to: StarId) -> Ve
         .collect()
 }
 
+/// Orders that send the player's task forces `picked` to `to` along the
+/// lanes (`moo3_sim::travel::path`), as the original's map does once task
+/// forces are picked in the ship panel and a star clicked. Each route is
+/// cleared and the path added; with `append` (Shift) the path goes on from
+/// the end of the route already planned this turn instead. Task forces not
+/// the player's, gone, or already there with nothing planned get nothing.
+pub fn send_picked(
+    state: &GameState,
+    player: EmpireId,
+    picked: &[TaskForceId],
+    to: StarId,
+    append: bool,
+    queued: &[Command],
+) -> Vec<Command> {
+    let routes = planned_routes(state, queued);
+    let mut out = Vec::new();
+    for &id in picked {
+        let Some(t) = state
+            .fleets
+            .task_forces
+            .get(id.0 as usize)
+            .filter(|t| t.owner == player && t.active())
+        else {
+            continue;
+        };
+        let planned = routes
+            .iter()
+            .find(|(r, _)| *r == id)
+            .map(|(_, r)| r.as_slice())
+            .unwrap_or(&[]);
+        let here = t.travel.as_ref().map_or(t.star, |l| l.to);
+        let from = if append {
+            planned.last().copied().unwrap_or(here)
+        } else {
+            here
+        };
+        let path = moo3_sim::travel::path(state, player, from, to);
+        if path.is_empty() && (append || (planned.is_empty() && t.travel.is_none())) {
+            continue;
+        }
+        if !append {
+            out.push(Command::AddWaypoint {
+                task_force: id,
+                star: None,
+            });
+        }
+        out.extend(path.into_iter().map(|s| Command::AddWaypoint {
+            task_force: id,
+            star: Some(s),
+        }));
+    }
+    out
+}
+
+/// Where task force `id` will be headed once this turn's orders are in,
+/// and in how many turns it gets to the end of that (`None` when it goes
+/// nowhere or the turns are not known).
+pub fn heading(
+    state: &GameState,
+    id: TaskForceId,
+    queued: &[Command],
+) -> Option<(StarId, Option<u32>)> {
+    let routes = planned_routes(state, queued);
+    let route = routes
+        .iter()
+        .find(|(r, _)| *r == id)
+        .map(|(_, r)| r.clone());
+    let t = state.fleets.task_forces.get(id.0 as usize)?;
+    match route {
+        Some(r) => {
+            let last = *r.last()?;
+            Some((last, moo3_sim::travel::eta(state, id, &r)))
+        }
+        None => {
+            let leg = t.travel.as_ref()?;
+            Some((leg.to, moo3_sim::travel::eta(state, id, &[])))
+        }
+    }
+}
+
 /// Where each task force will be headed once this turn's orders are in:
 /// its route, replaced or extended by the queued waypoint orders.
 pub fn planned_routes(state: &GameState, queued: &[Command]) -> Vec<(TaskForceId, Vec<StarId>)> {
@@ -149,6 +229,66 @@ pub(crate) mod tests {
         // The orders are ones the sim takes.
         let mut session = crate::Session::new(state, Some(me));
         for c in orders {
+            session.queue(c);
+        }
+        let report = session.end_turn();
+        assert!(report.rejected.is_empty(), "{:?}", report.rejected);
+    }
+
+    #[test]
+    fn sends_picked_task_forces_along_the_lanes() {
+        let Some(state) = real_game() else {
+            eprintln!("skipped: set MOO3_INSTALL_DIR to a Master of Orion 3 install to run");
+            return;
+        };
+        let me = EmpireId(0);
+        let home = state.empires[0].home.expect("a home star");
+        let mine = task_forces_at(&state, me, home);
+        let (first, rest) = mine.split_first().expect("task forces at home");
+        // The farthest star the lanes reach, so the path has steps.
+        let far = (0..state.galaxy.stars.len() as u32)
+            .map(StarId)
+            .filter(|&s| s != home)
+            .max_by_key(|&s| moo3_sim::travel::path(&state, me, home, s).len())
+            .expect("another star");
+        let path = moo3_sim::travel::path(&state, me, home, far);
+        assert_eq!(path.last(), Some(&far));
+        let orders = send_picked(&state, me, &[*first], far, false, &[]);
+        assert_eq!(orders.len(), path.len() + 1, "{orders:?}");
+        assert!(matches!(orders[0], Command::AddWaypoint { star: None, .. }));
+        // Only the picked one moves; heading and turns follow the orders.
+        let routes = planned_routes(&state, &orders);
+        assert_eq!(routes, [(*first, path.clone())]);
+        let (to, eta) = heading(&state, *first, &orders).expect("a heading");
+        assert_eq!(to, far);
+        assert!(eta.is_some_and(|n| n >= 1), "{eta:?}");
+        for id in rest {
+            assert_eq!(heading(&state, *id, &orders), None);
+        }
+        // Shift goes on from the end of what is planned.
+        let back = send_picked(&state, me, &[*first], home, true, &orders);
+        assert!(!back
+            .iter()
+            .any(|c| matches!(c, Command::AddWaypoint { star: None, .. })));
+        let mut all = orders.clone();
+        all.extend(back);
+        let routes = planned_routes(&state, &all);
+        assert_eq!(routes[0].1.first(), path.first());
+        assert_eq!(routes[0].1.last(), Some(&home));
+        // Nothing for a star it is at with nothing planned, nor for another
+        // empire's task force.
+        assert!(send_picked(&state, me, &[*first], home, false, &[]).is_empty());
+        let theirs = state
+            .fleets
+            .task_forces
+            .iter()
+            .find(|t| t.owner != me)
+            .map(|t| t.id)
+            .expect("another empire's task force");
+        assert!(send_picked(&state, me, &[theirs], far, false, &[]).is_empty());
+        // The sim takes them.
+        let mut session = crate::Session::new(state, Some(me));
+        for c in all {
             session.queue(c);
         }
         let report = session.end_turn();
