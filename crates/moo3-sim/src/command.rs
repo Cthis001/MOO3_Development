@@ -355,6 +355,11 @@ pub enum Command {
     /// Take order 79's mark off one of the issuer's task forces (order 79
     /// with 0: the FLEETS tab's Cancel Disband Order, `0x49c250`).
     KeepTaskForce { task_force: TaskForceId },
+    /// The galaxy map's fleet panel's CLEAR AI ORDERS: the issuer's task
+    /// force drops the duty and the stars still to go to that the
+    /// computer gave it (a lane it is on it still finishes). The port's
+    /// own order: the original's handler is not traced yet.
+    ClearDuty { task_force: TaskForceId },
     /// Mark one of the issuer's task forces to be scrapped at the end of
     /// the turn, or take the mark off (order 77, `tFlotilla` `+0x0a`,
     /// `0x49c300` and `0x49c3b0`: the FLEETS tab's SCRAP TASK FORCE and
@@ -684,6 +689,7 @@ impl Command {
             Self::SetRepeat { .. } => 91,
             Self::KeepTaskForce { .. } => 92,
             Self::ScrapTaskForce { .. } => 93,
+            Self::ClearDuty { .. } => 94,
         }
     }
 }
@@ -1115,7 +1121,8 @@ impl CommandBuffer {
                 }
                 Command::SendExpedition { task_force }
                 | Command::DisbandTaskForce { task_force }
-                | Command::KeepTaskForce { task_force } => w.extend(task_force.0.to_le_bytes()),
+                | Command::KeepTaskForce { task_force }
+                | Command::ClearDuty { task_force } => w.extend(task_force.0.to_le_bytes()),
                 Command::ScrapTaskForce { task_force, on } => {
                     w.extend(task_force.0.to_le_bytes());
                     w.push(u8::from(*on));
@@ -1618,6 +1625,9 @@ impl CommandBuffer {
                     task_force: TaskForceId(r.u32()?),
                 },
                 92 => Command::KeepTaskForce {
+                    task_force: TaskForceId(r.u32()?),
+                },
+                94 => Command::ClearDuty {
                     task_force: TaskForceId(r.u32()?),
                 },
                 93 => Command::ScrapTaskForce {
@@ -2164,6 +2174,9 @@ mod tests {
             task_force: TaskForceId(7),
         })
         .push(Command::KeepTaskForce {
+            task_force: TaskForceId(8),
+        })
+        .push(Command::ClearDuty {
             task_force: TaskForceId(8),
         })
         .push(Command::ScrapTaskForce {

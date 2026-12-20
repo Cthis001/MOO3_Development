@@ -3615,6 +3615,7 @@ impl GameState {
                 | Command::BreakUpForce { .. }
                 | Command::DisbandTaskForce { .. }
                 | Command::KeepTaskForce { .. }
+                | Command::ClearDuty { .. }
                 | Command::ScrapTaskForce { .. }
                 | Command::SettleInSystem { .. }
                 | Command::SendOffer { .. }
@@ -5221,6 +5222,19 @@ impl GameState {
                         Rejection::Invalid(format!("no task force {} of yours", task_force.0))
                     })?;
                 tf.disbanding = false;
+                Ok(())
+            }
+            (Issuer::Empire(id), Command::ClearDuty { task_force }) => {
+                let tf = self
+                    .fleets
+                    .task_forces
+                    .get_mut(task_force.0 as usize)
+                    .filter(|tf| tf.owner == id && tf.active())
+                    .ok_or_else(|| {
+                        Rejection::Invalid(format!("no task force {} of yours", task_force.0))
+                    })?;
+                tf.duty = None;
+                tf.route.clear();
                 Ok(())
             }
             (Issuer::Empire(id), Command::ScrapTaskForce { task_force, on }) => {

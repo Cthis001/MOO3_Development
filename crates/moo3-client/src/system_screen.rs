@@ -87,7 +87,7 @@ const SYSTEM_SHIP: [&str; 8] = [
 ];
 /// A mission's icon (`0x4d6590`, table at `0x905e00`); system ships have
 /// `icon_tf_SysShips`.
-const MISSION_ICONS: [&str; 8] = [
+pub const MISSION_ICONS: [&str; 8] = [
     "icon_tf_LngRngAtk",
     "icon_tf_ShtRngAtk",
     "icon_tf_IndrctFire",

@@ -647,13 +647,42 @@ ledger's net there.
   (`main_screen::production`, `needs`), as is `IndProdT`, which sums
   planet slot `0x2d4` (the port rounds each planet's industry).
 
+* `PPntPrdT` sums planet slot `0x30c` (`0x69b4e0`): slot `0x5b4`
+  (`0x6a12a0`, build points bought in `OverDriveProd` tiers from the
+  planet's industry) of slot `0x2f4` (`0x69a260`, the planned building
+  money). Ported as `moo3_sim::spending::production_points`.
+* `UnrstLvT` is the integer average over the empire's planets of planet
+  slot `0x2c4` (`0x6a6cc0`, `+0x14c`, the worst region's unrest state) as
+  a `UNRST` word ("Content", "Unrest Level 1" to 3, "Revolt",
+  "Subjugated"), with its icon from the table at `0x8f8da0`:
+  `ico_plnts_stable2`, `ico_plnts_unrest2` three times,
+  `ico_plnts_revolt2`, `ico_plnts_stable2`. Ported.
+* `EmpBudgT` is green (0, 251, 0 on cthis's screenshot), red in debt;
+  `EmpCEstT` keeps the layout's black. Ported.
+
 Not ported yet:
 
-* `PPntPrdT` sums slot `0x30c`.
 * `RschPrdT` is `RPCOUNTF` with `%rpCount%` (empire slot `0x33c(1)`) and
-  `%estRPCount%` (slot `0x340`): the original's `12 (51)`.
-* `UnrstLvT` is the average of planet slot `0x2c4` as a `UNRST` word
-  ("Content"), with icon `ico_plnts_stable2` and on by level.
+  `%estRPCount%` (slot `0x340`): the original's `12 (51)`. The port shows
+  the first alone.
+
+### Ship pictures and the fleet panel (plan 7.14, C)
+
+`0x565150` loads one map picture for each empire: by its race's species
+(`+0x174`, below 8) from the table at `0x90f1e0` (`HumNavIcon`,
+`EthNavIcon`, `GeoNavIcon`, `CybNavIcon`, `IchNavIcon`, `HarNavIcon`,
+`InsNavIcon`, `SauNavIcon`), `OriNavIcon` for species `0x13`,
+`FleetIcon_Bogus` for none. The port draws an empire's task forces at a
+star as one picture below and right of the star (half size, as cthis's
+screenshot shows it), and each one on a lane where it is; the code that
+places them in the original is not traced yet. A click on a picture opens
+`MainUI_Fleets_Panel`: the owner (`CivNameR`), its task forces there as
+lines (`MainUI_Fleet_Template`: the mission's icon, the name and in small
+print the ships and the destination), the picked one's details and
+DISBAND SELECTED TASK FORCE and CLEAR AI ORDERS. CLEAR AI ORDERS is the
+port's own order (`ClearDuty`: the duty and the stars still to go to are
+dropped); the original's handler is not traced.
+
 
 ## Foreign office: diplomacy
 

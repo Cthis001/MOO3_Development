@@ -231,11 +231,15 @@ impl Scene {
                 },
                 None => [at[0], at[1]],
             };
-            shapes.push(Shape::Disc {
-                at: [at[0], at[1]],
-                radius: 2.5,
-                color: empire_color(state, tf.owner),
-            });
+            // With the install's pictures the window draws each task force
+            // as its species' ship instead (plan 7.14, C4).
+            if STAR_PICTURES.get().is_none() {
+                shapes.push(Shape::Disc {
+                    at: [at[0], at[1]],
+                    radius: 2.5,
+                    color: empire_color(state, tf.owner),
+                });
+            }
         }
         Scene {
             shapes,
