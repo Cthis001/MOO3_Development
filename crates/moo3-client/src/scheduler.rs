@@ -255,7 +255,9 @@ pub fn row_content(
     v.texts.insert("StatusR".into(), status.into());
     v.hide.push("CommitR".into());
     for (side, rect) in [(mine, "AllysRct"), (theirs, "HostlRct")] {
-        let mut table = Table::new(rect, &[0], &[""]);
+        // The names start on the list's first line (cthis's audit: the
+        // empty heading line pushed them down).
+        let mut table = Table::new(rect, &[0], &[]);
         table.rows = row.battle.sides[side]
             .iter()
             .map(|&e| vec![name(e)])
