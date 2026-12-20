@@ -1603,18 +1603,27 @@ fn table(
                     | moo3_client::personnel::AGENTS
                     | moo3_client::personnel::SPIES
                     | moo3_client::personnel::INSERT_LIST
+                    | main_screen::FLEET_SHIPS
             )
             .then_some(moo3_client::screen::TYPED_TEXT),
         };
-        for (cell, col) in row.iter().zip(&t.columns) {
-            if let Some(image) = painter.text(cell, &style) {
+        let x_of = |col: u16| area.at[0] + 8.0 + f32::from(col) / 1000.0 * (area.size[0] - 16.0);
+        for (c, (cell, col)) in row.iter().zip(&t.columns).enumerate() {
+            if let Some(mut image) = painter.text(cell, &style) {
+                // A cell's words stop short of the next column, when
+                // that has words of its own.
+                let x = x_of(*col);
+                let next_used = row.get(c + 1).is_some_and(|w| !w.is_empty());
+                if let (Some(&next), true) = (t.columns.get(c + 1), next_used) {
+                    let room = ((x_of(next) - x - 2.0).max(0.0) * k) as u32;
+                    if image.width > room {
+                        image = image.crop(0, 0, room, image.height);
+                    }
+                }
                 let size = [image.width as f32 / k, image.height as f32 / k];
                 out.push(Placed {
                     image,
-                    at: [
-                        area.at[0] + 8.0 + f32::from(*col) / 1000.0 * (area.size[0] - 16.0),
-                        y,
-                    ],
+                    at: [x, y],
                     size,
                 });
             }
@@ -3383,7 +3392,25 @@ impl Hud {
                     (p, s, c)
                 })
             }
-            _ => None,
+            // The reserve's and a system's ship buttons (Scrap Ship, Scrap
+            // Design, Scrap Obsolete, Cancel One, Cancel Design, Cancel
+            // All), as the original shows them; the sim has no orders for
+            // them yet, so they are greyed.
+            Some(_) => {
+                let panel = self
+                    .all
+                    .get(&main_screen::FLEET_SHIP_BUTTONS.to_ascii_lowercase());
+                let spot = moo3_client::screen::areas(layout, at, &content.view)
+                    .into_iter()
+                    .find(|a| a.name == main_screen::FLEET_BUTTONS_AT)
+                    .map(|a| a.at);
+                panel.zip(spot).map(|(p, s)| {
+                    let mut c = main_screen::ScreenContent::default();
+                    c.view.buttons.insert("EUINRect".into(), 3);
+                    (p, s, c)
+                })
+            }
+            None => None,
         };
         Some(((layout, at, content), buttons))
     }

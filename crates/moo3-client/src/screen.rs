@@ -273,6 +273,8 @@ pub struct View {
     /// game shows them at run time (the technology matrix's lit and
     /// ghosted boxes, `TechApp%d`, `GhostedR`).
     pub unlit: Vec<String>,
+    /// Rects, by name, whose words are cut at their right edge.
+    pub clip: Vec<String>,
     /// Colours the game tints a rect's white pictures with at run time
     /// (`tBitmapInfoDisplay` and tile colour, `+0x4c`): by the rect's
     /// name, `name#n` (the n-th rect of that name) or `name/picture`.
@@ -973,10 +975,16 @@ fn place(
             let h = strip.height / 4;
             out.push(Placed::at(strip.crop(0, 0, strip.width, h), at));
         } else if (class == "SMSTTILE" || class == "TRISTILE")
-            && view.unlit.contains(&name)
-            && hook.values.last().and_then(Value::as_f32) == Some(0.0)
+            && ((view.unlit.contains(&name)
+                && hook.values.last().and_then(Value::as_f32) == Some(0.0))
+                || view
+                    .unlit
+                    .contains(&format!("{name}@{},{}", pos[0], pos[1])))
         {
-            // A highlight the game shows only at run time.
+            // A highlight the game shows only at run time, or a tile the
+            // view leaves off by the rect's name and place (the FLEETS
+            // rows' grey `c4disabled_1pb`, which the original's rows do
+            // not show).
             continue;
         } else if STRETCHED.contains(&class) || ICONS.contains(&class) {
             // The game sets the picture of a rect's last `BINFODSP`; one
@@ -1121,7 +1129,24 @@ fn place(
                 ),
             };
             if !words.is_empty() {
+                let start = out.len();
                 place_text(at, size, &words, &style, paint, out);
+                // Words the view clips stop at the rect's right edge (the
+                // FLEETS rows' cells, cthis's screenshot of the original).
+                if view.clip.contains(&name) {
+                    let k = paint.scale();
+                    let right = at[0] + size[0];
+                    for p in &mut out[start..] {
+                        let over = p.at[0] + p.size[0] - right;
+                        if over > 0.0 && p.size[0] > 0.0 {
+                            let keep = ((p.size[0] - over).max(0.0) / p.size[0]
+                                * p.image.width as f32)
+                                .floor() as u32;
+                            p.image = p.image.crop(0, 0, keep, p.image.height);
+                            p.size[0] = keep as f32 / k;
+                        }
+                    }
+                }
             }
         }
     }
