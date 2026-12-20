@@ -819,9 +819,26 @@ fn place(
             } else {
                 strip.height / 4
             };
-            let frame = u32::from(on);
+            // Greyed (the view's button 3, by `parent/name`): the greyed
+            // frames, and grey words as a greyed button's.
+            let bare = parent.split('@').next().unwrap_or(parent);
+            let grey = view.buttons.get(&format!("{bare}/{name}")) == Some(&3);
+            let frame = u32::from(on) + if grey && strip.height >= 4 * h { 2 } else { 0 };
+            if grey {
+                tab_words = Some([156, 154, 156]);
+            }
             let x = guide(&strip);
-            out.push(Placed::at(strip.crop(x, frame * h, strip.width - x, h), at));
+            let image = strip.crop(x, frame * h, strip.width - x, h);
+            // Kind 9 is a button the size of its rect (the planets
+            // screen's Send Colony Ship), smart-stretched over it.
+            if matches!(
+                hook.values.iter().find(|v| matches!(v, Value::U8(_))),
+                Some(Value::U8(9))
+            ) {
+                out.extend(Placed::nine_slice(&image, at, size));
+            } else {
+                out.push(Placed::at(image, at));
+            }
         } else if class == "SRFRECT" || class == "CNSRRECT" {
             // A plain rect in a 15-bit colour: filled (`SRFRECT`, the new
             // game screen's white number boxes) or outlined, its first

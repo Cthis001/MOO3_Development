@@ -2767,6 +2767,13 @@ impl Hud {
                 // ([`Hud::planet_lines`]); a plain table only without them.
                 let first = self.planet_scroll.min(table.rows.len().saturating_sub(1));
                 table.rows.drain(..first);
+                // The order buttons show (the original's
+                // `but_radio02_2pb`), greyed until a planet is picked.
+                let key = "PlsOrder/EUINRect".to_owned();
+                view.checks.insert(key.clone(), false);
+                if self.planet_pick.is_none() {
+                    view.buttons.insert(key, 3);
+                }
                 content.view = view;
                 content.tables = if self
                     .all
@@ -6432,13 +6439,26 @@ impl Hud {
             .and_then(|id| state.empire(id))
             .and_then(|e| e.home)
             .map(|s| s.0 as usize);
-        let Some(mid) = picked
-            .or(home)
-            .and_then(|s| scene::star_point(state, moo3_core::StarId(s as u32)))
-        else {
-            return out;
-        };
-        let fit = main_screen::PLANETS_MAP_ZOOM;
+        let _ = home;
+        // The original's box shows the whole galaxy (cthis's screenshot of
+        // its LOCATION tab), so the port fits it, centred, no closer than
+        // the main map's opening scale times 0.65.
+        let (lo, hi) = points
+            .iter()
+            .fold(([f32::MAX; 2], [f32::MIN; 2]), |(lo, hi), (_, p)| {
+                (
+                    [lo[0].min(p[0]), lo[1].min(p[1])],
+                    [hi[0].max(p[0]), hi[1].max(p[1])],
+                )
+            });
+        let mid = [(lo[0] + hi[0]) / 2.0, (lo[1] + hi[1]) / 2.0];
+        let span = [(hi[0] - lo[0]).max(1.0), (hi[1] - lo[1]).max(1.0)];
+        let fit = ((size[0] - 16.0) / span[0])
+            .min((size[1] - 16.0) / span[1])
+            .min(main_screen::PLANETS_MAP_ZOOM);
+        // Stars shrink with the map, as the original's small dots.
+        let star_scale =
+            main_screen::PLANETS_MAP_STAR * (fit / main_screen::PLANETS_MAP_ZOOM).clamp(0.35, 1.0);
         let centre = [at[0] + size[0] / 2.0, at[1] + size[1] / 2.0];
         let inside = |spot: [f32; 2], half: [f32; 2]| {
             spot[0] - half[0] >= at[0]
@@ -6496,8 +6516,8 @@ impl Hud {
             let name = scene::star_picture(star.kind, spectral);
             if let Some(pic) = self.star_pictures.get(name) {
                 let s = [
-                    pic.width as f32 * main_screen::PLANETS_MAP_STAR,
-                    pic.height as f32 * main_screen::PLANETS_MAP_STAR,
+                    pic.width as f32 * star_scale,
+                    pic.height as f32 * star_scale,
                 ];
                 // The glow's faint rim may reach past the box; its body may not.
                 if !inside(spot, [s[0] / 4.0, s[1] / 4.0]) {

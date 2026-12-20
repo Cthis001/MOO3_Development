@@ -4579,30 +4579,29 @@ pub fn design_list(e: &moo3_sim::Empire) -> Table {
 pub const ANALYSED_BOX: &str = "SelEmpDR";
 pub const VICTORY_SCREEN: &str = "Victory_screen";
 
-/// The empires `viewer` can analyse on the victory overview: those it is
-/// in contact with, in empire order, or itself when it knows no one.
+/// The empires `viewer` can analyse on the victory overview: itself
+/// first (the original opens on the player's own empire, cthis's
+/// screenshot), then those it is in contact with, in empire order.
 pub fn analysable_empires(state: &GameState, viewer: EmpireId) -> Vec<EmpireId> {
-    let known: Vec<EmpireId> = state
-        .empires
-        .iter()
-        .filter(|o| o.id != viewer)
-        .filter(|o| {
+    let known: Vec<EmpireId> = std::iter::once(viewer)
+        .chain(
             state
-                .diplomacy
-                .relation(viewer, o.id)
-                .is_some_and(|r| r.contact > 0)
-        })
-        .map(|o| o.id)
+                .empires
+                .iter()
+                .filter(|o| o.id != viewer)
+                .filter(|o| {
+                    state
+                        .diplomacy
+                        .relation(viewer, o.id)
+                        .is_some_and(|r| r.contact > 0)
+                })
+                .map(|o| o.id),
+        )
         .collect();
-    if known.is_empty() {
-        vec![viewer]
-    } else {
-        known
-    }
+    known
 }
 
-/// The empire `viewer` analyses at first: the first it is in contact with,
-/// or itself when it knows no one.
+/// The empire `viewer` analyses at first: itself.
 pub fn analysed_empire(state: &GameState, viewer: EmpireId) -> EmpireId {
     analysable_empires(state, viewer)
         .first()
@@ -5074,6 +5073,16 @@ pub fn history_row(state: &GameState, id: EmpireId, picked: bool) -> View {
     v
 }
 
+/// The budget's Military-Political Economy choices (its radio's words),
+/// by an empire's war footing.
+pub const WAR_FOOTINGS: [&str; 5] = [
+    "Peace & Prosperity",
+    "Peace Through Strength",
+    "Limited War",
+    "Total War",
+    "Holy War",
+];
+
 fn victory_overview(state: &GameState, me: EmpireId, them: EmpireId, view: &mut View) {
     // The naval balance's two flags (`0x45e1bd`): each empire's
     // `pflagNN_cr` in its colour; the boxes' frames stay white.
@@ -5113,18 +5122,32 @@ fn victory_overview(state: &GameState, me: EmpireId, them: EmpireId, view: &mut 
         let rate = moo3_sim::spending::debt_rate().to_f64() * 100.0;
         set("IntRateR#2", format!("{rate:.0}%"));
         // Who it likes most and least, best first and worst first.
-        let mut met: Vec<(i32, String)> = state
+        // Allies are those in alliance with it, enemies those at war with
+        // it, best and worst first; with none, "None" (cthis's screenshots
+        // of the original).
+        let mut met: Vec<(i32, usize, String)> = state
             .empires
             .iter()
             .filter(|o| o.id != them)
             .filter_map(|o| {
                 let r = state.diplomacy.relation(them, o.id)?;
-                (r.contact > 0).then(|| (r.relation, o.name.clone()))
+                (r.contact > 0).then(|| (r.relation, relation_level(r), o.name.clone()))
             })
             .collect();
         met.sort();
-        let worst: Vec<_> = met.iter().take(3).map(|(_, n)| n.clone()).collect();
-        let best: Vec<_> = met.iter().rev().take(3).map(|(_, n)| n.clone()).collect();
+        let worst: Vec<_> = met
+            .iter()
+            .filter(|m| m.1 == 5)
+            .take(3)
+            .map(|m| m.2.clone())
+            .collect();
+        let best: Vec<_> = met
+            .iter()
+            .rev()
+            .filter(|m| m.1 == 0)
+            .take(3)
+            .map(|m| m.2.clone())
+            .collect();
         // The layout's three name texts share one place, so the label's
         // own text carries the names on its next line.
         for (rect, label, names) in [
@@ -5132,7 +5155,7 @@ fn victory_overview(state: &GameState, me: EmpireId, them: EmpireId, view: &mut 
             ("WrtEnesR", "Worst Enemies:", worst),
         ] {
             let list = if names.is_empty() {
-                "-".to_string()
+                "None".to_string()
             } else {
                 names.join(", ")
             };
@@ -5142,24 +5165,29 @@ fn victory_overview(state: &GameState, me: EmpireId, them: EmpireId, view: &mut 
             }
         }
     }
-    for k in [
-        "PwerGrfR#2",
-        "M-PEconR#2",
-        "FLUPolcR#2",
-        "HFOGLvlR#2",
-        "RulsEngR#2",
-    ] {
+    for k in ["PwerGrfR#2", "RulsEngR#2"] {
         set(k, "-".into());
+    }
+    // Its war footing (the budget's Military-Political Economy), forced
+    // labour (not in the sim: the original's start, Allowed) and Heavy
+    // Foot, as the original shows them for any empire.
+    if let Some(t) = empire(them) {
+        let footing = WAR_FOOTINGS.get(usize::from(t.war_footing)).copied();
+        set("M-PEconR#2", footing.unwrap_or("-").into());
+        set("FLUPolcR#2", "Allowed".into());
+        set("HFOGLvlR#2", format!("{:.1}", t.heavy_foot.to_f64()));
     }
     let relation = (them != me)
         .then(|| state.diplomacy.relation(me, them))
         .flatten();
+    // About itself, the original says N/A.
+    let none = if them == me { "N/A" } else { "-" };
     set(
         "CurrRelR#2",
-        relation.map_or("-".into(), |r| r.relation.to_string()),
+        relation.map_or(none.into(), |r| r.relation.to_string()),
     );
-    set("CRelStaR#2", relation.map_or("-", stance_label).into());
-    set("CsBlEmpR#2", "-".into());
+    set("CRelStaR#2", relation.map_or(none, stance_label).into());
+    set("CsBlEmpR#2", none.into());
     let worst = state
         .galaxy
         .systems
@@ -5172,15 +5200,14 @@ fn victory_overview(state: &GameState, me: EmpireId, them: EmpireId, view: &mut 
         .max();
     set("UnrestLR#2", worst.map_or("-", unrest_name).into());
     // The layout names the Heavy Foot line UnrestLR too.
-    set("UnrestLR@16,125#2", "-".into());
+    let foot = empire(me).map_or("-".into(), |e| format!("{:.1}", e.heavy_foot.to_f64()));
+    set("UnrestLR@16,125#2", foot);
     view.values
         .insert("Ours: %numShips%".into(), ship_count(state, me).to_string());
-    let theirs = if them == me {
-        "-".to_string()
-    } else {
-        ship_count(state, them).to_string()
-    };
-    view.values.insert("Theirs: %numShips%".into(), theirs);
+    view.values.insert(
+        "Theirs: %numShips%".into(),
+        ship_count(state, them).to_string(),
+    );
 }
 
 /// The races' picture codes, in the order of `moo3.exe`'s picture tables
@@ -6454,8 +6481,13 @@ mod tests {
             .unwrap();
         assert!(victory_view(&state, None, stranger).is_none());
         let victory = screen_content("Victory_screen", &state, None, &Names::default(), &[]);
-        assert_eq!(victory.view.values["Theirs: %numShips%"], "-");
-        assert_eq!(victory.view.texts["StgAllsR"], "Strongest Allies:/p-");
+        // About itself: its own ships on both sides, no allies.
+        assert_eq!(
+            victory.view.values["Theirs: %numShips%"],
+            victory.view.values["Ours: %numShips%"]
+        );
+        assert_eq!(victory.view.texts["StgAllsR"], "Strongest Allies:/pNone");
+        assert_eq!(victory.view.texts["CurrRelR#2"], "N/A");
         let yards = screen_content("ShipDesignScreen", &state, None, &Names::default(), &[]);
         let shown = &state.empires[shown_empire(&state, None).map_or(0, |e| e.0 as usize)];
         let live = shown.designs.iter().filter(|d| !d.deleted).count();
@@ -6661,12 +6693,16 @@ mod tests {
             d::new_relation(&Default::default(), &party(0), &party(1), 1),
             d::new_relation(&Default::default(), &party(1), &party(3), 1),
         ];
-        assert_eq!(analysable_empires(&state, me), [EmpireId(0), EmpireId(3)]);
-        assert_eq!(analysed_empire(&state, me), EmpireId(0));
+        // Itself first, then its contacts in empire order.
+        assert_eq!(
+            analysable_empires(&state, me),
+            [me, EmpireId(0), EmpireId(3)]
+        );
+        assert_eq!(analysed_empire(&state, me), me);
         assert_eq!(next_analysed(&state, me, EmpireId(0), false), EmpireId(3));
-        assert_eq!(next_analysed(&state, me, EmpireId(3), false), EmpireId(0));
-        assert_eq!(next_analysed(&state, me, EmpireId(0), true), EmpireId(3));
-        assert_eq!(next_analysed(&state, me, EmpireId(2), false), EmpireId(0));
+        assert_eq!(next_analysed(&state, me, EmpireId(3), false), me);
+        assert_eq!(next_analysed(&state, me, EmpireId(0), true), me);
+        assert_eq!(next_analysed(&state, me, EmpireId(2), false), me);
         let view = victory_view(&state, Some(me), EmpireId(3)).unwrap();
         assert_eq!(view.texts["SelEmpDR"], state.empires[3].name);
         assert!(victory_view(&state, Some(me), EmpireId(2)).is_none());
