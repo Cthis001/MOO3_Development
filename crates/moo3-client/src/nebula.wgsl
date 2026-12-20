@@ -44,10 +44,8 @@ fn vs(c: Corner) -> Out {
 
 @fragment
 fn fs(i: Out) -> @location(0) vec4<f32> {
-    // The atlas holds the pictures' own values (not linear light); the
-    // original adds them as they are, so the light is worked out there
-    // and then made linear for the sRGB target.
+    // The atlas holds the pictures' own values; the original adds them
+    // as they are, and so does the window (not sRGB).
     let c = textureSample(atlas, pick, i.uv).rgb * i.alpha;
-    let lin = select(pow((c + 0.055) / 1.055, vec3<f32>(2.4)), c / 12.92, c <= vec3<f32>(0.04045));
-    return vec4<f32>(lin, 0.0);
+    return vec4<f32>(c, 0.0);
 }

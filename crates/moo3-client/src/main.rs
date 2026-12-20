@@ -928,7 +928,25 @@ impl moo3_client::screen::Painter for InstallPainter<'_> {
                 return Some(p.turned_left());
             }
         }
-        self.assets.picture_named(name)
+        if let Some(p) = self.assets.picture_named(name) {
+            return Some(p);
+        }
+        // `-m` mirrors a tile left to right, `-f` turns it upside down and
+        // `-mf` does both (the technology screen's right-hand school box
+        // `b3iii_2pb-m` and its CURRENT RESEARCH tab `b7iii_3_2pb-f`; the
+        // port drew neither, so those panels showed dark).
+        let (base, how) = name.rsplit_once('-')?;
+        if how.is_empty() || !how.chars().all(|c| c == 'm' || c == 'f') {
+            return None;
+        }
+        let mut p = self.assets.picture_named(base)?;
+        if how.contains('m') {
+            p = p.mirrored();
+        }
+        if how.contains('f') {
+            p = p.flipped();
+        }
+        Some(p)
     }
 
     fn text(&mut self, line: &str, style: &TextStyle) -> Option<Image> {
@@ -1187,7 +1205,7 @@ impl Hud {
         if let Some(a) = assets.as_mut() {
             for n in (1..=9).map(|i| format!("StarTest{i}")) {
                 if let Ok(p) = a.picture(&format!("Graphics/Junk/{n}.png")) {
-                    star_pictures.insert(n, p.glow());
+                    star_pictures.insert(n, p);
                 }
             }
             if star_pictures.len() == 9 {
@@ -5547,6 +5565,66 @@ impl Hud {
     }
 
     /// The open screen's pictures, in layout coordinates.
+    /// The panels each screen's tabs have open (their `SMRTAPTR`
+    /// targets), so those tabs draw pressed.
+    fn open_tabs(&self) -> Vec<String> {
+        let tech = if self.tech_matrix {
+            main_screen::TECH_MATRIX
+        } else {
+            main_screen::TECH_RESEARCH
+        };
+        let victory = match self.victory_tab {
+            0 => main_screen::VICTORY_OVERVIEW,
+            k => main_screen::VICTORY_TABS
+                .get(k - 1)
+                .copied()
+                .unwrap_or_default(),
+        };
+        let foreign = if self.fo_senate {
+            "FO_Orion_Senate_panel"
+        } else if self.fo_diplomacy {
+            "FO_Diplomacy_panel"
+        } else {
+            "FO_Foreign_Matrix_panel"
+        };
+        let p = &self.personnel;
+        [
+            tech,
+            main_screen::FINANCE_TABS
+                .get(self.finance_tab)
+                .map_or("", |t| t.0),
+            moo3_client::dev_plans::TABS
+                .get(self.empire_tab)
+                .map_or("", |t| t.0),
+            if self.planets_location {
+                "Planets_Location"
+            } else {
+                "Planets_Info2"
+            },
+            victory,
+            foreign,
+            if p.espionage {
+                "Leaders_Espionage"
+            } else {
+                "Leaders_Leaders"
+            },
+            if p.spy_list {
+                "Leaders_Esp_ListSpy"
+            } else {
+                "Leaders_Esp_Agents"
+            },
+            if self.ship_fleets {
+                "ShipDesign_Forces"
+            } else {
+                "ShipDesign_Ship"
+            },
+        ]
+        .into_iter()
+        .filter(|t| !t.is_empty())
+        .map(str::to_owned)
+        .collect()
+    }
+
     fn open_screen(
         &self,
         state: &GameState,
@@ -5555,6 +5633,7 @@ impl Hud {
         painter: &mut InstallPainter<'_>,
     ) -> Vec<Placed> {
         let mut out = Vec::new();
+        moo3_client::screen::set_open_tabs(self.open_tabs());
         let Some(frame) = self.open.as_ref() else {
             return out;
         };
@@ -6833,6 +6912,7 @@ impl Hud {
         if let (Some(layout), Some(mut assets)) = (self.layout.clone(), self.assets.take()) {
             let view = if self.main {
                 let mut v = main_screen::view(state, player);
+                v.open = self.open.clone();
                 v.texts.insert(
                     main_screen::TIME_DISPLAY.into(),
                     main_screen::time_text(state, self.time_shown(), self.strings.as_ref()),
