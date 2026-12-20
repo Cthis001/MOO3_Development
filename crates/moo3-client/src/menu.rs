@@ -69,9 +69,10 @@ pub const RACES: [&str; 17] = [
 /// number is out of range (`0x42eaf0` clamps it to 16).
 pub const NO_RACE: i32 = 16;
 
-/// The version the original writes over the layout's `v1.00`
-/// (`VersNumT`, the string at `0x8f4dc0`).
-pub const VERSION: &str = "v1.2.5";
+/// The version line over the layout's `v1.00` (`VersNumT`). The original
+/// writes `v1.2.5` there (the string at `0x8f4dc0`); the port says what it
+/// is, an alpha built on that version (cthis's audit, plan 7.14).
+pub const VERSION: &str = "alpha based on v1.2.5";
 
 /// A button's words while the pointer is off it: the colour `0x42ef20`
 /// sets on leaving (`0x769570(0x54, 0x73, 0xa2)`). The original keeps
@@ -190,6 +191,6 @@ mod tests {
 
     #[test]
     fn the_version_is_the_originals() {
-        assert_eq!(content(-1, None).texts["MainMnuR"], "v1.2.5");
+        assert_eq!(content(-1, None).texts["MainMnuR"], "alpha based on v1.2.5");
     }
 }

@@ -276,6 +276,17 @@ pub struct View {
     /// The panel open from a tab (`SMRTAPTR`'s target): its tab is drawn
     /// pressed.
     pub open: Option<String>,
+    /// Rects (by name) drawn after their sibling rects, over them: the
+    /// original draws Start New Game's Chosen Race box over the options
+    /// panel listed after it (plan 7.14, B4).
+    pub raise: Vec<String>,
+    /// Rects (by name) whose run-time picture keeps its shape: its top
+    /// rows (the value) left off, then scaled to fill the rect's height or
+    /// width, whichever leaves none of the rect bare, and its middle cut
+    /// out (Start New Game's race portrait, which the original shows
+    /// zoomed in and without the 35-row grey name bar Race Picks writes
+    /// the race's name on, plan 7.14, B4).
+    pub cover: std::collections::BTreeMap<String, u32>,
 }
 
 /// A `BINFODSP`'s placement byte, its last (`+0x44`, read by
@@ -289,6 +300,23 @@ fn placement(hook: &Node) -> u8 {
             _ => None,
         })
         .unwrap_or(1)
+}
+
+/// The middle of `image` below its first `top` rows, with the shape of
+/// `size`, as much of it as fits across or down.
+fn covered(image: Image, top: u32, size: [f32; 2]) -> Image {
+    let top = top.min(image.height.saturating_sub(1));
+    let image = image.crop(0, top, image.width, image.height - top);
+    let (w, h) = (image.width as f32, image.height as f32);
+    let scale = (size[0] / w).max(size[1] / h);
+    if scale <= 0.0 || !scale.is_finite() {
+        return image;
+    }
+    let cw = ((size[0] / scale).round() as u32).clamp(1, image.width);
+    let ch = ((size[1] / scale).round() as u32).clamp(1, image.height);
+    let x = (image.width - cw) / 2;
+    let y = (image.height - ch) / 2;
+    image.crop(x, y, cw, ch)
 }
 
 /// A `BINFODSP` picture in its rect by its placement byte: 0 stretches it
@@ -754,6 +782,84 @@ fn place(
             let frame = u32::from(on);
             let x = guide(&strip);
             out.push(Placed::at(strip.crop(x, frame * h, strip.width - x, h), at));
+        } else if class == "SRFRECT" || class == "CNSRRECT" {
+            // A plain rect in a 15-bit colour: filled (`SRFRECT`, the new
+            // game screen's white number boxes) or outlined, its first
+            // byte the line's width (`CNSRRECT`, the boxes' black frame).
+            let Some(Value::U16(c)) = hook.values.iter().find(|v| matches!(v, Value::U16(_)))
+            else {
+                continue;
+            };
+            let [r, g, b] = colour_15(*c);
+            let mut dot = Image::new(1, 1);
+            dot.rgba.copy_from_slice(&[r, g, b, 255]);
+            if size[0] <= 0.0 || size[1] <= 0.0 {
+                continue;
+            }
+            if class == "SRFRECT" {
+                out.push(Placed {
+                    image: dot,
+                    at,
+                    size,
+                });
+            } else {
+                let w = hook
+                    .values
+                    .iter()
+                    .find_map(|v| match v {
+                        Value::U8(b) => Some(f32::from(*b)),
+                        _ => None,
+                    })
+                    .unwrap_or(1.0)
+                    .clamp(1.0, size[0].min(size[1]) / 2.0);
+                for (p, sz) in [
+                    (at, [size[0], w]),
+                    ([at[0], at[1] + size[1] - w], [size[0], w]),
+                    (at, [w, size[1]]),
+                    ([at[0] + size[0] - w, at[1]], [w, size[1]]),
+                ] {
+                    out.push(Placed {
+                        image: dot.clone(),
+                        at: p,
+                        size: sz,
+                    });
+                }
+            }
+        } else if class == "CNSRLINE" {
+            // One line along a side of the rect (`tContentSRLine`, draw at
+            // 0x715cc0): its bytes are the side (0 top, 1 bottom, 2 left,
+            // 3 right, 4 down the middle, 5 across the middle) and the
+            // width; Race Picks' divider above the total is one.
+            let Some(Value::U16(c)) = hook.values.iter().find(|v| matches!(v, Value::U16(_)))
+            else {
+                continue;
+            };
+            let bytes: Vec<f32> = hook
+                .values
+                .iter()
+                .filter_map(|v| match v {
+                    Value::U8(b) => Some(f32::from(*b)),
+                    _ => None,
+                })
+                .collect();
+            let side = bytes.first().copied().unwrap_or(0.0) as u8;
+            let w = bytes.get(1).copied().unwrap_or(1.0).max(1.0);
+            let [r, g, b] = colour_15(*c);
+            let mut dot = Image::new(1, 1);
+            dot.rgba.copy_from_slice(&[r, g, b, 255]);
+            let (p, sz) = match side {
+                1 => ([at[0], at[1] + size[1] - w], [size[0], w]),
+                2 => (at, [w, size[1]]),
+                3 => ([at[0] + size[0] - w, at[1]], [w, size[1]]),
+                4 => ([at[0] + (size[0] / 2.0).floor(), at[1]], [w, size[1]]),
+                5 => ([at[0], at[1] + (size[1] / 2.0).floor()], [size[0], w]),
+                _ => (at, [size[0], w]),
+            };
+            out.push(Placed {
+                image: dot,
+                at: p,
+                size: sz,
+            });
         } else if class == "DDMENUTX" {
             // A drop-down's box: its picture stacks seven rows, the box
             // (a fill and a down arrow at the right) up, lit, pressed and
@@ -850,6 +956,10 @@ fn place(
             };
             // A picture the game sets at run time fills its rect.
             if set.is_some() && size[0] > 0.0 && size[1] > 0.0 && !view.placed.contains(&name) {
+                let image = match view.cover.get(&name) {
+                    Some(top) => covered(image, *top, size),
+                    None => image,
+                };
                 out.push(Placed { image, at, size });
             } else if ICONS.contains(&class) && size[0] > 0.0 && size[1] > 0.0 {
                 out.push(icon(image, at, size, placement(hook)));
@@ -964,7 +1074,12 @@ fn place(
     let track = TRACK.with(|t| t.replace(size));
     let boxed = scroll_box(layout, (rect, &full), at, size, view, paint, out);
     let view = boxed.as_ref().unwrap_or(view);
-    for child in layout.children(rect) {
+    let children = layout.children(rect);
+    let raised = |c: &&Node| view.raise.iter().any(|r| *r == c.name.text());
+    for child in children.iter().filter(|c| !raised(c)) {
+        place(layout, (child, &full), at, view, paint, out);
+    }
+    for child in children.iter().filter(|c| raised(c)) {
         place(layout, (child, &full), at, view, paint, out);
     }
     TRACK.with(|t| t.set(track));
@@ -1070,6 +1185,19 @@ pub fn bar_at(at: f32, length: f32, total: usize, shown: usize) -> usize {
     (first.round().max(0.0) as usize).min(total.saturating_sub(shown))
 }
 
+/// The rect called `name` inside `rect`, and where it sits in `rect`.
+fn find_inside<'a>(layout: &'a Layout, rect: &Node, name: &str) -> Option<(&'a Node, [f32; 2])> {
+    let children = layout.children(rect);
+    if let Some(c) = children.iter().find(|c| c.name.text() == name) {
+        return Some((c, c.position().unwrap_or_default()));
+    }
+    children.into_iter().find_map(|c| {
+        let (n, p) = find_inside(layout, c, name)?;
+        let at = c.position().unwrap_or_default();
+        Some((n, [at[0] + p[0], at[1] + p[1]]))
+    })
+}
+
 /// A box with a scrolling list (`SCRRHOOK`) the view scrolls: draws the
 /// list's lines or rows that fit, from the first the view asks for, and
 /// gives back the view for the box's insides, the list left out and its
@@ -1085,11 +1213,9 @@ fn scroll_box(
 ) -> Option<View> {
     let name = hook_tag(layout, rect, "SCRRHOOK")?;
     let &want = view.scroll.get(&name)?;
-    let list = layout
-        .children(rect)
-        .into_iter()
-        .find(|c| c.name.text() == name)?;
-    let lpos = list.position().unwrap_or_default();
+    // The list is a child of the box, or deeper inside a plain rect
+    // (Start New Game's race blurb, in a rect of its own inside the box).
+    let (list, lpos) = find_inside(layout, rect, &name)?;
     let lat = [at[0] + lpos[0], at[1] + lpos[1]];
     let room = size[1] - lpos[1];
     let mut v = view.clone();
