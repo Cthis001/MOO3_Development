@@ -2292,9 +2292,8 @@ pub const PLANET_NEXT: &str = "NxtPlntR";
 
 /// Panels of the planet screen the port does not fill yet, and the mask
 /// over its buttons.
-const PLANET_INFO_HIDDEN: [&str; 9] = [
-    "DEACnTmp", "BuildAIR", "PlntEnvr", "PlntClss", "PlntDemg", "PStrcDst", "PlntImgR", "RnmePltR",
-    "BtnMaskR",
+const PLANET_INFO_HIDDEN: [&str; 7] = [
+    "DEACnTmp", "BuildAIR", "PlntEnvr", "PStrcDst", "PlntImgR", "RnmePltR", "BtnMaskR",
 ];
 
 /// The planet screen's larger MILITARY INFO panel: its heading in the
@@ -2430,7 +2429,11 @@ pub fn planet_info_content(
     let owner = state.empire(me).map(|e| e.name.clone()).unwrap_or_default();
     t.insert("CtrldByR#2".into(), owner);
     let b = &p.body;
-    t.insert("NumRegnR#2".into(), format!("{} regions", b.regions.len()));
+    // Regions over size, as the original writes it (6 / 3).
+    t.insert(
+        "NumRegnR#2".into(),
+        format!("{} / {}", b.regions.len(), b.size),
+    );
     t.insert(
         "MnrlRatR#2".into(),
         rating(&names.mineral_ratings, b.minerals),
@@ -2440,8 +2443,30 @@ pub fn planet_info_content(
         rating(&names.biodiversity, b.biodiversity),
     );
     t.insert("GravityR#2".into(), rating(&names.gravity, b.gravity));
+    // People over the most the planet holds for them, as the original
+    // and the planets list write it (12 / 36).
     let people: f64 = b.regions.iter().map(|r| r.population.to_f64()).sum();
-    t.insert("PopulatR#2".into(), format!("{people:.1} M"));
+    let rules = state.races.as_deref();
+    let info = rules
+        .zip(state.empire(me))
+        .and_then(|(r, e)| r.race_for(e.id, e.race));
+    let most = rules.zip(info).map_or(0.0, |(r, i)| {
+        i.limit(&r.population, p).to_f64() * b.regions.len() as f64
+    });
+    t.insert(
+        "PopulatR#2".into(),
+        format!("{} / {}", people.round() as i64, most.round() as i64),
+    );
+    // The planet's two classifications (`PLCLS`), in their drop-downs.
+    for (rect, class) in ["PlClsD1R", "PlClsD2R"].iter().zip(p.standing.classes) {
+        let name = names
+            .strings
+            .list("PLCLS")
+            .and_then(|l| l.get(usize::from(class)))
+            .cloned()
+            .unwrap_or_default();
+        t.insert((*rect).into(), name);
+    }
     for k in ["AvgFertR#2", "SYrdCapR#2", "SpecialR#2"] {
         t.insert(k.into(), "-".into());
     }
