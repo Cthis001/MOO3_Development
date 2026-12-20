@@ -134,6 +134,7 @@ fn words(painter: &mut dyn Painter, text: &str, at: [f32; 2], colour: [u8; 3]) -
         valign: Align::Left,
         wrap: false,
         breaks: false,
+        one_line: false,
         inset: 0.0,
         drop: 0.0,
         colour: Some(colour),

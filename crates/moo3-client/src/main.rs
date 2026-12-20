@@ -1525,6 +1525,7 @@ fn credit_lines(
         valign: Align::Left,
         wrap: false,
         breaks: false,
+        one_line: false,
         inset: 0.0,
         drop: 0.0,
         colour: None,
@@ -1588,6 +1589,7 @@ fn table(
             valign: Align::Centre,
             wrap: false,
             breaks: false,
+            one_line: false,
             inset: 0.0,
             drop: 0.0,
             // The setup screen's lists sit on pale panels.
@@ -2670,9 +2672,16 @@ impl Hud {
             screen.name == main_screen::EMPIRE_SCREEN,
             Some(self.policy.unwrap_or(0)),
         ) {
-            let words = main_screen::POLICIES
-                .get(i)
-                .and_then(|p| self.strings.as_ref()?.get(p.2))
+            // Regional zoning describes its chosen setting.
+            let key = if main_screen::POLICIES.get(i).map(|p| p.0) == Some("RZoningR") {
+                main_screen::ZONING_TEXTS
+                    .get(main_screen::ZONING_START)
+                    .copied()
+            } else {
+                main_screen::POLICIES.get(i).map(|p| p.2)
+            };
+            let words = key
+                .and_then(|k| self.strings.as_ref()?.get(k))
                 .unwrap_or_default();
             content
                 .view
@@ -3287,6 +3296,7 @@ impl Hud {
                 valign: moo3_client::screen::Align::Centre,
                 wrap: false,
                 breaks: false,
+                one_line: false,
                 inset: 0.0,
                 drop: 0.0,
                 colour: None,
@@ -6250,8 +6260,10 @@ impl Hud {
         let order = main_screen::school_order(state);
         for (k, mut v) in lines.into_iter().enumerate() {
             if order.get(k) == Some(&self.tech_school) {
+                // The picked school's line is white (cthis's screenshot
+                // of the original: 255, 251, 255).
                 v.pictures
-                    .insert(main_screen::SCHOOL_LINE.into(), "c4white_semi".into());
+                    .insert(main_screen::SCHOOL_LINE.into(), "c4white_1pb".into());
             }
             let at = [
                 list.at[0],
@@ -10163,6 +10175,7 @@ fn line(
         valign: Align::Centre,
         wrap: false,
         breaks: false,
+        one_line: false,
         inset: 0.0,
         drop: 0.0,
         colour,
@@ -10217,6 +10230,7 @@ fn label(
         valign: Align::Left,
         wrap: false,
         breaks: false,
+        one_line: false,
         inset: 0.0,
         drop: 0.0,
         colour,

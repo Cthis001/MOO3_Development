@@ -227,9 +227,9 @@ pub fn school_lines(
             .unwrap_or(0);
         let mut v = View::default();
         v.texts
-            .insert("SchlNmeR@0,0".into(), Names::get(&names.schools, &rule.id));
+            .insert("SchlNmeR@0,0".into(), tech_school_name(names, &rule.id));
         v.texts.insert("FndPercR".into(), format!("{to}%"));
-        v.texts.insert("SchlNmeR@261,0".into(), level.to_string());
+        v.texts.insert("SchlNmeR@261,0".into(), format!("L{level}"));
         v.checks.insert("FndLockR".into(), s.locked);
         v.shift.insert(
             "Thumb".into(),
@@ -238,6 +238,26 @@ pub fn school_lines(
         out.push(v);
     }
     out
+}
+
+/// A school's name as the RESEARCH tab writes it (`wsTechScreen`'s
+/// `SchEconB` and the rest: "Economics", not the spreadsheets' "Economics
+/// & Business").
+pub fn tech_school_name(names: &Names, id: &str) -> String {
+    let key = match id.trim() {
+        "EB" => "SchEconB",
+        "MC" => "SchMathm",
+        "EN" => "SchEnerg",
+        "BS" => "SchBioSc",
+        "PS" => "SchPhySc",
+        "SS" => "SchSocal",
+        _ => "",
+    };
+    names
+        .strings
+        .get(key)
+        .map(|w| w.trim().to_owned())
+        .unwrap_or_else(|| Names::get(&names.schools, id))
 }
 
 /// The orders a school line's arrows give, line by line in
@@ -346,6 +366,12 @@ pub fn research_details(
             .unwrap_or_default()
     };
     let shown = upcoming(state, e, picks.school);
+    // The box's first line names the school (`UpcomngR`'s first text).
+    if let Some(rule) = rules.schools.get(picks.school) {
+        c.view
+            .texts
+            .insert("UpcomngR".into(), tech_school_name(names, &rule.id));
+    }
     // Picking a school picks its first possibility (`0x457a00`), whose
     // picture and description fill the information pane (`0x458680`).
     let picked = picks
@@ -355,10 +381,13 @@ pub fn research_details(
     for (k, rect) in UPCOMING.iter().enumerate() {
         match shown.get(k) {
             Some(&i) => {
-                let mark = if picked == Some(i) { "> " } else { "" };
-                c.view
-                    .texts
-                    .insert((*rect).into(), format!("{mark}{}", name(i)));
+                // The picked one is lit, as the original's (no arrow).
+                c.view.texts.insert((*rect).into(), name(i));
+                if picked == Some(i) {
+                    c.view
+                        .pictures
+                        .insert((*rect).into(), "c4white_semi".into());
+                }
                 match pictures(i) {
                     Some([small, _]) => {
                         c.view.pictures.insert(format!("{rect}/TechIcnR"), small);
@@ -2111,10 +2140,16 @@ pub fn screen_content(
             c.view.hide = ["SchlFndR", "RschItmR", "UpPossb0", "UpPossb1", "UpPossb2"]
                 .map(String::from)
                 .to_vec();
-            c.view.texts.insert(
-                "RPAvailR".into(),
-                format!("TOTAL RESEARCH POINTS AVAILABLE: {}", e.research),
-            );
+            // The labels stay the layout's; the figures go in the box at
+            // their right (`EUINRect` at 275, 0), as the original's. The
+            // estimate for next turn (empire slot `0x340`) is not ported:
+            // a dash.
+            c.view
+                .texts
+                .insert("RPAvailR/EUINRect@275,0".into(), e.research.to_string());
+            c.view
+                .texts
+                .insert("RPExpecR/EUINRect@275,0".into(), "-".into());
             let rules = state.races.as_ref().map(|r| &r.research);
             let mut schools =
                 Table::new("SchoolsR", &[0, 330, 540], &["SCHOOL", "FUNDING", "POINTS"]);
@@ -6393,7 +6428,7 @@ mod tests {
         let rects: Vec<_> = tech.tables.iter().map(|t| t.rect).collect();
         assert_eq!(rects, ["SchoolsR", "RItmsRct"]);
         assert!(tech.view.hide.iter().any(|h| h == "SchlFndR"));
-        assert!(tech.view.texts["RPAvailR"].starts_with("TOTAL RESEARCH POINTS"));
+        assert!(tech.view.texts.contains_key("RPAvailR/EUINRect@275,0"));
         // Knowing no one, an empire analyses itself.
         let me = shown_empire(&state, None).unwrap_or(EmpireId(0));
         assert_eq!(analysed_empire(&state, me), me);
@@ -7781,7 +7816,7 @@ mod tests {
         for (v, &k) in lines.iter().zip(&order) {
             let s = &e.tech.schools[k];
             assert_eq!(v.texts["FndPercR"], format!("{}%", s.slider));
-            assert!(v.texts["SchlNmeR@261,0"].parse::<u8>().is_ok());
+            assert!(v.texts["SchlNmeR@261,0"][1..].parse::<u8>().is_ok());
             assert_eq!(v.checks["FndLockR"], s.locked);
         }
         assert_eq!(school_orders(&state, e, &[]).len(), lines.len());
@@ -8295,6 +8330,12 @@ fn queued_colonization(queued: &[Command], now: bool) -> bool {
 pub const COLONIZATION_GROUP: &str = "Choices";
 pub const COLONIZATION_BUTTONS: [&str; 2] = ["RBtnR001", "RBtnR002"];
 
+/// The regional zoning choice shown (Specialized, Natural, Balanced) and
+/// each one's description (`wsEmpireScreen`), which the details box shows
+/// for the chosen one.
+pub const ZONING_START: usize = 1;
+pub const ZONING_TEXTS: [&str; 3] = ["EMPL3DE1", "EMPL3DE2", "EMPL3DE3"];
+
 /// The government the player last queued, or the empire's.
 fn queued_government(queued: &[Command], now: u8) -> u8 {
     queued
@@ -8386,6 +8427,10 @@ pub fn policy_panel(
                 moo3_sim::government::slave_oppression(t, species, e.government)
             });
             let [low, high] = slider(&mut view, level, expected);
+            // Forced labour's own Allowed or Disallowed is not in the sim:
+            // the panel shows the original's start, Allowed (cthis's
+            // screenshot).
+            view.radio.insert("FLUChces".into(), 0);
             view.values.insert(
                 "Currently a slider setting of %laborLow% or below is considered low for your empire."
                     .into(),
@@ -8396,6 +8441,11 @@ pub fn policy_panel(
                     .into(),
                 high.to_string(),
             );
+        }
+        Some("Emp_Policies_RegionalZoning_Panel") => {
+            // The empire-wide zoning choice is not in the sim: the panel
+            // shows the original's start, Natural (cthis's screenshot).
+            view.radio.insert(COLONIZATION_GROUP.into(), ZONING_START);
         }
         Some("Emp_Policies_GovernmentType_Panel") => {
             let g = pick.unwrap_or_else(|| queued_government(queued, e.government));
