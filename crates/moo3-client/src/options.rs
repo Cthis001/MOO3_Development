@@ -365,6 +365,9 @@ pub fn group_key(name: &str, at: [f32; 2]) -> String {
     }
 }
 
+/// The back button.
+const BACK: &str = "CncelRct";
+
 /// What a click on the screen asks for.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Done {
@@ -386,6 +389,9 @@ pub struct Screen {
     pub minutes_text: String,
     /// `CMNNONE2`, the scheduler with no time limit.
     pub none_text: String,
+    /// The back button's words: BACK TO MAIN MENU from the main menu,
+    /// `OPTCNCL2` (BACK TO GAME) from a game (plan 7.14, D2).
+    pub back_text: Option<String>,
 }
 
 impl Screen {
@@ -400,7 +406,17 @@ impl Screen {
             },
             minutes_text: "%minutes% min".into(),
             none_text: "None".into(),
+            back_text: None,
         }
+    }
+
+    /// The screen as the game menu opens it, its back button BACK TO GAME.
+    pub fn in_game(mut self, strings: Option<&moo3_data::Strings>) -> Screen {
+        let words = strings
+            .and_then(|s| s.get("OPTCNCL2"))
+            .unwrap_or("BACK TO GAME");
+        self.back_text = Some(words.trim().to_owned());
+        self
     }
 
     /// The list boxes' items from the game's strings.
@@ -549,6 +565,9 @@ impl Screen {
     pub fn content(&self) -> ScreenContent {
         let o = &self.edit;
         let mut view = View::default();
+        if let Some(words) = &self.back_text {
+            view.texts.insert(BACK.into(), words.clone());
+        }
         for (rect, step) in [
             ("UsrVolmR", o.ui_volume),
             ("MusVoluR", o.music_volume),
@@ -689,6 +708,17 @@ mod tests {
         assert_eq!(c.view.radio.get(DAMAGE_GROUP), Some(&0));
         assert_eq!(c.view.radio.get("SitrpOnR"), Some(&1));
         assert_eq!(s.click("CncelRct"), Some(Done::Back));
+        // From a game the button says so.
+        assert_eq!(s.content().view.texts.get("CncelRct"), None);
+        let game = s.clone().in_game(None);
+        assert_eq!(
+            game.content()
+                .view
+                .texts
+                .get("CncelRct")
+                .map(String::as_str),
+            Some("BACK TO GAME")
+        );
         assert_eq!(s.click("CnfrmRct"), Some(Done::Confirm(s.edit.clone())));
         assert_eq!(s.click("Title"), None);
     }

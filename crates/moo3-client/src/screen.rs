@@ -965,7 +965,7 @@ fn place(
                 out.push(icon(image, at, size, placement(hook)));
             } else if size[0] <= 0.0 || size[1] <= 0.0 || ICONS.contains(&class) {
                 out.push(Placed::at(image, at));
-            } else if class == "SMSTTILE" {
+            } else if class == "SMSTTILE" || class == "TRISTILE" {
                 let mut parts = Placed::nine_slice(&image, at, size);
                 if let Some(a) = tile_opacity(class, hook) {
                     parts.iter_mut().for_each(|p| p.fade(a));
