@@ -2181,3 +2181,31 @@ text box (`setup::take_typed`). `QLSTSLCT` (`quelistselect`) is played
 by about twenty screens' list callbacks when an item is picked; the
 port plays it for a click on any list's row (`Table::row_at`). Left:
 the drop-down choice's rollover.
+
+### The selected star's panel (plan 7.14, C part 2)
+
+`0x56edc0` lays out `SectorLevel_SystemInfo` (a star the player has
+explored, at the near zoom) or `GalaxyLevel_SystemInfo` (the small marker)
+as one object, placed so that its ring (`AnimTarg`, 94 square at 0, 34) is
+on the star. The port always shows the panel for the selected star, with
+its ring on the star, and the small marker only without it.
+
+* `StarNmeT` is the name (an unexplored star's is its class instead);
+  `StarTypT`, the title's second line, is the class from `0x490220`:
+  `SUNCLS_D`, "%specClass%%colorClass% %luminClass% (%specClassDesc%
+  %luminClassDesc%)", such as "G2 V (Yellow Dwarf)". The colour word goes
+  by the spectral letter (O Violet-White, B Blue-White, A White,
+  F Yellow-White, G Yellow, K Orange, M Red, `SUNCOL*`), the size word by
+  the luminosity class (`SUNCL_IA` Hypergiant to `SUNCL__V` Dwarf).
+* `SInfoLst` takes one `SectorLevel_CivForcesInfo_Template` line for each
+  empire there: `CivIcon`, the empire's flag picture in its colour (the
+  port tints `pflagNN_g`), `CivNameT`, `NumPlntT` (`PLYPLNTS`, "Planets:
+  %numPlanets%, %plntsWOutposts%": colonies, then outposts) and `NumShpsT`
+  (`PLYTFRCS`, "Ships: %numShips%"). The port keeps its own planet and
+  task force lines under them (they carry the migration, settling and
+  ground battle clicks).
+* `AnimTarg`'s `ANIMBMP` plays `target_lg_galaxy.ifl` (15 frames) at its
+  field 6, 0.05 seconds a frame; the port now plays every `ANIMBMP` so.
+* The domination ring (`DomRingR`, `pic_dominationring` coloured by the
+  three empires with the most planets there) is not ported yet.
+

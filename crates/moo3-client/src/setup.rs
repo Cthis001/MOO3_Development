@@ -568,6 +568,7 @@ impl Setup {
         view.dark.push("Header".into());
         let start = self.lines.len().saturating_sub(SHOWN_LINES);
         let mut tables = vec![Table {
+            gap: 0,
             rect: MESSAGES,
             columns: vec![0],
             headings: vec![String::new()],
@@ -580,6 +581,7 @@ impl Setup {
         if self.hosting {
             let saved = self.players.iter().any(|p| p.empire.is_some());
             tables.push(Table {
+                gap: 0,
                 rect: GAMES,
                 columns: vec![0, 380],
                 headings: vec!["PLAYER".into(), if saved { "EMPIRE" } else { "" }.into()],
@@ -592,6 +594,7 @@ impl Setup {
             });
         } else if let Some(saves) = &self.saves {
             tables.push(Table {
+                gap: 0,
                 rect: GAMES,
                 columns: vec![0, 700],
                 headings: vec!["SAVED GAME".into(), "TURN".into()],
@@ -611,6 +614,7 @@ impl Setup {
             });
         } else if self.connect == Connect::Lan {
             tables.push(Table {
+                gap: 0,
                 rect: GAMES,
                 columns: vec![0, 700],
                 headings: vec!["GAME".into(), "PLAYERS".into()],
