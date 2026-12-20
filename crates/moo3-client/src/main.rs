@@ -6957,12 +6957,16 @@ impl Hud {
         }
         let names = &self.names;
         if !v.forces {
-            if let Some((name, content)) = sys::survey_content(state, player, names, v) {
+            if let Some((name, mut content)) = sys::survey_content(state, player, names, v) {
+                content.view.light = true;
                 if let Some(panel) = self.layout_named(name) {
                     out.extend(content_pictures(panel, sys::AREA_AT, &content, painter));
                 }
             }
-            let econ = sys::economics_content(state, player, names, v, queued);
+            let econ = sys::economics_content(state, player, names, v, queued).map(|mut c| {
+                c.view.light = true;
+                c
+            });
             if let (Some(content), Some(panel)) = (econ, self.layout_named(sys::ECONOMICS)) {
                 out.extend(content_pictures(panel, sys::AREA_AT, &content, painter));
             }

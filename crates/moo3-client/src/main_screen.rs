@@ -2416,6 +2416,14 @@ pub fn planet_info_content(
     let need = "@189,0";
     t.insert(format!("FoodProR/EUINRect{produced}"), n(e.bio));
     t.insert(format!("FoodProR/EUINRect{need}"), n(e.bio_food_needed));
+    // Food made shows green when it is more than the need (cthis's
+    // screenshot of the original: 30 against 11).
+    if e.bio > e.bio_food_needed {
+        c.view
+            .colours
+            .insert(format!("FoodProR/EUINRect{produced}"), [0, 251, 0]);
+    }
+    let t = &mut c.view.texts;
     t.insert(format!("MnrlProR/EUINRect{produced}"), n(e.minerals));
     t.insert(
         format!("MnrlProR/EUINRect{need}"),
@@ -2431,6 +2439,14 @@ pub fn planet_info_content(
     }
     let worst = b.regions.iter().map(|r| r.unrest_state).max().unwrap_or(0);
     t.insert("UnrstLvR/EUINRect@190,0".into(), unrest_name(worst).into());
+    // Its picture by the worst state, as the top bar's (`0x8f8da0`):
+    // the layout's `ico_plnts_revolt2` only for a revolt.
+    let icon = match worst {
+        0 | 5.. => "ico_plnts_stable2",
+        1..=3 => "ico_plnts_unrest2",
+        _ => "ico_plnts_revolt2",
+    };
+    c.view.pictures.insert("UrstIcon".into(), icon.into());
     planet_economics(p, names, &mut c);
     Some(c)
 }
@@ -2439,7 +2455,8 @@ pub fn planet_info_content(
 /// its economy areas, built and in its improvement queue.
 fn planet_economics(p: &moo3_sim::system::Planet, names: &Names, c: &mut ScreenContent) {
     let t = &mut c.view.texts;
-    let money = |n: i64| n.to_string();
+    // Amounts in AU, as the original writes them (2743 AU).
+    let money = |n: i64| format!("{n} AU");
     t.insert("RevnuRct/@101,22".into(), money(p.economy.au));
     let rate = (p.tax_rate.to_f64() * 100.0).round() as i64;
     t.insert("RevnuRct/EUINRect@116,36".into(), format!("{rate}%"));
@@ -7099,7 +7116,10 @@ mod tests {
             .map(|r| r[1].parse::<usize>().unwrap())
             .sum();
         assert_eq!(counted, areas);
-        assert_eq!(t["RevnuRct/@125,154"], planet.budget.balance.to_string());
+        assert_eq!(
+            t["RevnuRct/@125,154"],
+            format!("{} AU", planet.budget.balance)
+        );
         // Someone else's planet shows nothing.
         assert!(planet_info_content(&state, Some(EmpireId(2)), &names, at.0, at.1).is_none());
         // Stepping goes round the empire's planets.

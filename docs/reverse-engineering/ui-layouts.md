@@ -2219,3 +2219,16 @@ its pinstripe. Both are now drawn in nine pieces.
 The options screen's back button (`CncelRct`) says BACK TO MAIN MENU from
 the main menu and `OPTCNCL2`, BACK TO GAME, from the game menu.
 
+### System and planet screens (plan 7.14, E part 1)
+
+The system screen's survey panels (`SystemSurvey_PlanetInfo_Panel` and
+the others) and `SystemSurvey_PlanetEcon_Panel` give their words colour 0
+in the layout, but cthis's screenshot of the original shows them all in
+(235, 235, 220), the screens' light text: the game sets them at run time
+(not traced). The port's `View::light` draws a panel's black words light.
+The planet's name (`PlntInfo`, flags `0xa2`, 15 down) sits in the middle
+of the panel's black bar.
+
+The planet screen's unrest picture (`UrstIcon`, `ico_plnts_revolt2` in the
+layout) follows the worst region's state as the top bar's does.
+
