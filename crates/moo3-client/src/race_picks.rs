@@ -258,6 +258,14 @@ impl Screen {
         ((boxed.size[1] / ROW).floor() as usize).max(1)
     }
 
+    /// How many rows a list draws: every row that starts inside its box,
+    /// so the original's partly shown last line is drawn too (plan 7.14,
+    /// B3: Current Race Picks' box is 149 high, its rows 25).
+    fn drawn(boxed: &Area, list: &Area) -> usize {
+        let room = boxed.size[1] - (list.at[1] - boxed.at[1]).max(0.0);
+        ((room / ROW).ceil() as usize).max(1)
+    }
+
     /// The rows of both lists, where they go.
     pub fn rows(&self, areas: &[Area]) -> Vec<Row> {
         let mut out = Vec::new();
@@ -283,7 +291,7 @@ impl Screen {
             }
         }
         if let (Some(list), Some(boxed)) = (find(CURRENT_LIST), find(CURRENT_BOX)) {
-            let shown = Self::visible(boxed);
+            let shown = Self::drawn(boxed, list);
             for (n, (words, cost)) in self
                 .current_rows()
                 .into_iter()

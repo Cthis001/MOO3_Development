@@ -34,10 +34,15 @@ impl Session {
     }
 
     /// Whether the computer is still to play turns for the player: the
-    /// turn now (counted from 1) is before the auto-run turn.
+    /// player has played turn 1 themselves (the original makes them end
+    /// it; cthis's audit: a game that ran on at once could fail before
+    /// the player saw it) and the turn now (counted from 1) is before the
+    /// auto-run turn.
     pub fn auto_running(&self) -> bool {
-        self.auto_run
-            .is_some_and(|t| self.state.turn.saturating_add(1) < t)
+        self.state.turn >= 1
+            && self
+                .auto_run
+                .is_some_and(|t| self.state.turn.saturating_add(1) < t)
     }
 
     /// Auto-run's system order for this turn, if any. A change of hands
@@ -307,11 +312,14 @@ mod tests {
             .map(|e| e.id)
             .unwrap();
         s.player = Some(me);
-        // Auto-run to turn 4: turns 1 to 3 end by themselves, the
-        // computer playing 2 and 3.
+        // Auto-run to turn 4: the player ends turn 1, turns 2 and 3 end
+        // by themselves, the computer playing them.
         s.auto_run = Some(4);
         let controller = |s: &Session| s.state.empire(me).map(|e| e.controller);
-        for _ in 0..2 {
+        assert!(!s.auto_running());
+        s.end_turn();
+        assert_eq!(controller(&s), Some(Controller::Ai));
+        for _ in 0..1 {
             assert!(s.auto_running());
             s.end_turn();
             assert_eq!(controller(&s), Some(Controller::Ai));

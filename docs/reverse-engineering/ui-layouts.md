@@ -194,6 +194,29 @@ textures, so every blend is the original's, and the old work-arounds
 (the stars' alpha curve, thicker dark words, the nebulae's own curve) are
 gone.
 
+### Plain rects and lines (plan 7.14, B)
+
+`SRFRECT` (`0x712d00`) fills its rect with the 15-bit colour in its
+`u16` (Start New Game's white number boxes); `CNSRRECT` outlines it, its
+first byte the line's width (the boxes' black frame). `CNSRLINE`
+(`tContentSRLine`, format `iiihbiiibb`, draw at `0x715cc0`) draws one
+line: `u16` colour, then a side byte (0 top, 1 bottom, 2 left, 3 right,
+4 down the middle, 5 across the middle) and the width; Race Picks'
+divider above the points total is `[0x7fff, 0, 1, 0]`.
+
+Sibling rects are drawn in their file order, except where the original
+draws one over the rest: Start New Game's Chosen Race box (`ngoRRace`)
+sits over the options panel (`ngoROpts`) listed after it. Its portrait
+(`ngoRRaPi`, the 315 by 299 race picture) is shown without the picture's
+35-row grey name bar (Race Picks writes the name on it), scaled to the
+box's height and cut to its width. Its blurb (`ngoRRPDe`) sits in a plain
+rect inside the scrolling box (`SCRRHOOK`), so the list is looked for
+below the box's children too; it scrolls and shows nine lines.
+
+The bold condensed TrueType font's lines are one point apart: 14 at 14
+point in Game Options' two-line label and in the race blurb (measured on
+cthis's 800 by 600 screenshots of the original).
+
 `SRTXTEDT`'s last `u32` is the
 most characters the box takes (3 for each address number, 31 for names,
 255 for a chat line).

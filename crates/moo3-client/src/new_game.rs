@@ -21,6 +21,7 @@ pub const CHANGE_RACE: &str = "ngoRBChR";
 /// The race panel: its picture, description and name line.
 const RACE_PICTURE: &str = "ngoRRaPi";
 const RACE_TEXT: &str = "ngoRRPDe";
+const RACE_BOX: &str = "ngoRRace";
 /// "Auto-run to turn:" and its box (single player only): the computer
 /// plays the player's empire until that turn (`0x454450` reads the box,
 /// `tGameStatePlayingGame` slot 5 ends the turns and hands it back).
@@ -280,6 +281,8 @@ pub struct Screen {
     pub items: [Vec<String>; 5],
     /// The auto-run box, or `None` where it is hidden (network games).
     pub auto_run: Option<crate::setup::TextField>,
+    /// The race blurb's first line shown: its box scrolls (plan 7.14, B4).
+    pub blurb: usize,
 }
 
 impl Screen {
@@ -303,6 +306,7 @@ impl Screen {
             name: name.to_owned(),
             items,
             auto_run: Some(field),
+            blurb: 0,
         }
     }
 
@@ -334,6 +338,17 @@ impl Screen {
     /// A click at `p` among the screen's `parts`; `back` for the right
     /// button, which steps a list back.
     pub fn click(&mut self, parts: &[Area], p: [f32; 2], back: bool) -> Option<Done> {
+        // The blurb's scroll bar: its arrows and track, down the right of
+        // the blurb's box (at 139,35 in the race box, 279 by 128; the bar
+        // 15 wide at its x 264, from its y 2 to 131).
+        if let Some(b) = parts.iter().find(|a| a.name == RACE_BOX && a.contains(p)) {
+            let (x, y) = (p[0] - b.at[0] - 139.0, p[1] - b.at[1] - 37.0);
+            if (264.0..279.0).contains(&x) && (0.0..129.0).contains(&y) {
+                let by = crate::screen::scroll_by(y, 129.0, RACE_TEXT, self.blurb);
+                self.blurb = crate::screen::scroll_step(RACE_TEXT, self.blurb, by);
+                return None;
+            }
+        }
         let name = crate::screen::hit(parts, p).map(|a| a.name.clone())?;
         match name.as_str() {
             START => return Some(Done::Start),
@@ -394,6 +409,11 @@ impl Screen {
         }
         view.pictures
             .insert(RACE_PICTURE.into(), self.race.picture.clone());
+        // The original draws the race box over the options panel and its
+        // portrait zoomed in (plan 7.14, B4).
+        view.raise.push(RACE_BOX.into());
+        view.scroll.insert(RACE_TEXT.into(), self.blurb);
+        view.cover.insert(RACE_PICTURE.into(), 35);
         view.texts
             .insert(RACE_TEXT.into(), self.race.description.clone());
         view.values
