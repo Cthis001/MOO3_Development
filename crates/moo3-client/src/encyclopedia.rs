@@ -285,6 +285,7 @@ impl Window {
                 valign: Align::Centre,
                 wrap: false,
                 breaks: false,
+                one_line: false,
                 inset: 0.0,
                 drop: 0.0,
                 colour,

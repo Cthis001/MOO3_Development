@@ -63,6 +63,9 @@ pub struct TextStyle {
     /// Flag `0x200`, the original's own: break whatever the rect's height,
     /// and draw every line, past the bottom if need be.
     pub breaks: bool,
+    /// Flag `0x400`: one line, "/p" read as a space (the original's
+    /// FOREIGN OFFICE title, whose words carry a "/p", shows on one line).
+    pub one_line: bool,
     /// Field 10, a signed byte the original (`0x72d240`) adds to the
     /// text's x whatever its alignment: the main menu's centred labels
     /// use it to clear their arrows.
@@ -161,6 +164,7 @@ impl TextStyle {
             // marks most longer sentences, and the port breaks those too.
             wrap: flags & 0x210 != 0,
             breaks: flags & 0x200 != 0,
+            one_line: flags & 0x400 != 0,
             inset,
             drop,
             colour,
@@ -433,6 +437,13 @@ fn text_lines(
     let k = paint.scale();
     let room = (size[0] - style.inset) * k;
     let mut lines: Vec<Image> = Vec::new();
+    let joined;
+    let words = if style.one_line {
+        joined = words.replace("/p", " ");
+        joined.as_str()
+    } else {
+        words
+    };
     for l in words.split("/p").map(str::trim) {
         let Some(whole) = paint.text(l, style) else {
             continue;
@@ -678,14 +689,21 @@ fn place(
         at[along] += from;
     }
     let mut texts = 0;
-    let mut tab_words: Option<[u8; 3]> = None;
+    // A tab's words may sit in a rect inside it (the Finance screen's
+    // LEDGER): they take the tab's colour too.
+    let mut tab_words: Option<[u8; 3]> = TAB_WORDS.with(std::cell::Cell::get);
     let shared = layout
         .hooks(rect)
         .iter()
         .filter(|h| TEXT_HOOKS.contains(&h.class.text().as_str()))
         .count()
         > 1;
-    for hook in layout.hooks(rect) {
+    // A rect's tiled background goes under its other pictures, whatever
+    // the hooks' order: the forced labour panel's radio group lists its
+    // buttons before its tile.
+    let mut hooks = layout.hooks(rect);
+    hooks.sort_by_key(|h| !matches!(h.class.text().as_str(), "SMSTTILE" | "TRISTILE"));
+    for hook in hooks {
         let class = hook.class.text();
         let class = class.as_str();
         if class == "SMRBHOOK" {
@@ -770,7 +788,19 @@ fn place(
                     [0, 0, 0]
                 });
             }
-            out.push(Placed { image, at, size });
+            // A screen's side tab (`but_lefttab`, `but_righttab`, 127
+            // wide) stretched over a wider rect keeps its rounded ends and
+            // stretches its middle, as the original's DEVELOPMENT PLANS
+            // tab (cthis's screenshot): stretched whole, its end cut the
+            // words off.
+            if class == "SMRTAPTR"
+                && matches!(file, "but_lefttab" | "but_righttab")
+                && (image.width as f32) < size[0]
+            {
+                out.extend(Placed::nine_slice(&image, at, size));
+            } else {
+                out.push(Placed { image, at, size });
+            }
         } else if let (true, Some(&on)) = (class == "SMVALBTN", check(view, parent, &name, pos)) {
             // A check box: its picture stacks off, on and their greyed
             // frames, four as a rule; the research locks (`but_lock`, 18
@@ -1080,6 +1110,7 @@ fn place(
         format!("{path}/{here}")
     };
     let track = TRACK.with(|t| t.replace(size));
+    let words = TAB_WORDS.with(|t| t.replace(tab_words));
     let boxed = scroll_box(layout, (rect, &full), at, size, view, paint, out);
     let view = boxed.as_ref().unwrap_or(view);
     let children = layout.children(rect);
@@ -1091,6 +1122,12 @@ fn place(
         place(layout, (child, &full), at, view, paint, out);
     }
     TRACK.with(|t| t.set(track));
+    TAB_WORDS.with(|t| t.set(words));
+}
+
+thread_local! {
+    /// The words' colour a tab sets for the rects inside it.
+    static TAB_WORDS: std::cell::Cell<Option<[u8; 3]>> = const { std::cell::Cell::new(None) };
 }
 
 /// The name a rect's hook of `class` carries (a scrolling box's list, a

@@ -2232,3 +2232,23 @@ of the panel's black bar.
 The planet screen's unrest picture (`UrstIcon`, `ico_plnts_revolt2` in the
 layout) follows the worst region's state as the top bar's does.
 
+
+### Screenshot audit F part 1 (Technology, Finance, Empire, Foreign Office)
+
+- The RESEARCH tab names schools with `wsTechScreen`'s short names
+  (`SchEconB`, `SchMathm`, `SchEnerg`, `SchBioSc`, `SchPhySc`, `SchSocal`),
+  writes levels as `L3`, lights the picked school's line white
+  (`c4white_1pb`) and the picked possibility with `c4white_semi`, and names
+  the school on the first line of `UpcomngR`. The two research figures go in
+  the `EUINRect` at 275, 0 inside `RPAvailR` and `RPExpecR`; next turn's
+  estimate is not ported yet (a dash).
+- A tab's word colour carries into the rects inside it (Finance's LEDGER,
+  whose words sit in a child rect).
+- `but_lefttab` and `but_righttab` (127 wide) are drawn smart-stretched over
+  wider rects, so their rounded end stays its own width (DEVELOPMENT PLANS).
+- Text flag `0x400` (only the FOREIGN OFFICE title and three others) draws
+  one line, reading "/p" as a space.
+- A rect's `SMSTTILE`/`TRISTILE` goes under its other hooks: the forced
+  labour radio group lists its buttons before its tile.
+- Regional zoning and forced labour's Allowed/Disallowed are not in the sim;
+  their panels show the original's start (Natural, Allowed).
