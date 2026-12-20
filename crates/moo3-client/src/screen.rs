@@ -287,6 +287,11 @@ pub struct View {
     /// zoomed in and without the 35-row grey name bar Race Picks writes
     /// the race's name on, plan 7.14, B4).
     pub cover: std::collections::BTreeMap<String, u32>,
+    /// The game writes this panel's black words in the screens' light
+    /// text: the system screen's survey and economics panels, whose
+    /// layouts say 0 (black) but show (235, 235, 220) on cthis's
+    /// screenshot of the original (plan 7.14, E1).
+    pub light: bool,
 }
 
 /// A `BINFODSP`'s placement byte, its last (`+0x44`, read by
@@ -989,6 +994,9 @@ fn place(
             let Some(mut style) = TextStyle::of(hook) else {
                 continue;
             };
+            if view.light && style.colour == Some([0, 0, 0]) {
+                style.colour = None;
+            }
             let in_parent = format!("{parent}/{name}@{},{}", pos[0], pos[1]);
             if class == "SRTXTEDT" || view.dark.contains(&name) || view.dark.contains(&in_parent) {
                 style.colour = Some(TYPED_TEXT);

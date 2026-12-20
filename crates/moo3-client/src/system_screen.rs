@@ -313,7 +313,8 @@ pub fn survey_content(
     let layout = if own { PLANET_INFO } else { PLANET_INFO_OTHER };
     let mine = viewer.is_some() && owner == viewer;
     let mut c = ScreenContent::default();
-    c.view.top.push("PlntInfo".into());
+    // The title keeps its layout place, 15 down: the middle of the
+    // panel's black bar (plan 7.14, E1).
     let t = &mut c.view.texts;
     t.insert("PlntInfo".into(), planet_name(state, view.star, index));
     if !own {
@@ -483,7 +484,9 @@ fn specials(p: &moo3_sim::system::Planet, names: &Names) -> String {
     if out.is_empty() {
         none(names)
     } else {
-        out.join(", ")
+        // A second special goes on a line of its own under the first: the
+        // rect is one line high and its words would run over its label.
+        out.join(",/p")
     }
 }
 
