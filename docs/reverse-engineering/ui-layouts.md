@@ -2263,3 +2263,18 @@ layout) follows the worst region's state as the top bar's does.
 - A greyed button (frame 3) has grey words, 156, 154, 156.
 - The espionage lists (`espSRNIA`, `espSRLis`, `espSRRmA`) sit on pale
   panels and take dark words.
+
+### Screenshot audit G part 1 (Planets, Victory)
+
+- The planets screen's order buttons are `SMVALBTN` of kind 9 (first byte;
+  the only ones in the layouts) with `but_radio02_2pb`: a button the size of
+  its rect, smart-stretched, greyed (frames 2 and 3, grey words) until a
+  planet is picked.
+- The LOCATION tab's map shows the whole galaxy in cthis's screenshot of the
+  original, so the port fits the galaxy to the box (no closer than 0.65 of
+  the main map's opening scale) and shrinks the star pictures with it.
+- The victory overview opens on the player's own empire, which heads the
+  analysis list. Military-Political Economy is the empire's war footing,
+  forced labour shows Allowed (not in the sim), Heavy Foot one decimal;
+  allies are empires in alliance, enemies those at war, else "None"; the
+  relation lines read N/A for the empire itself.
