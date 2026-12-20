@@ -2291,3 +2291,17 @@ layout) follows the worst region's state as the top bar's does.
 - `FleetList_ButtonsShips` (Scrap Ship, Scrap Design, Scrap Obsolete, Cancel
   One, Cancel Design, Cancel All) shows for the reserve and a system's ships;
   greyed in the port until the sim has those orders.
+
+### Screenshot audit E part 2 (planet screen)
+
+- `PlntImgR` (208 square) is filled at run time with the planet: the port
+  draws its climate's map on a lit ball (the planets list's globe) about
+  four fifths of the box, turning with the model clock.
+- `LSACRBTN` is a panel's heading bar: `but_vacdnup_1pb`, four frames of 24
+  high and a guide column; the port draws the first frame smart-stretched,
+  so the ^^ mark keeps its size at the right.
+- `PStrBtnR`'s `but_acdn-lg2_2pb-m` is smart-stretched like the side tabs.
+- PLANET CLASSIFICATIONS shows the planet's two classes (`standing.classes`,
+  names from `PLCLS`) in `PlClsD1R` and `PlClsD2R`.
+- Planet Size reads regions over size, Population people over the most the
+  planet holds for them, both as the original writes them.

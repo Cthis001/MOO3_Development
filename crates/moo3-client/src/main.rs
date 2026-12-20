@@ -6172,6 +6172,12 @@ impl Hud {
         if screen.name == main_screen::TECH_SCREEN && !self.tech_matrix {
             out.extend(self.school_lines(screen, origin, state, player, queued, painter));
         }
+        if screen.name == main_screen::PLANET_INFO_SCREEN
+            && !self.info_military
+            && !self.info_economics
+        {
+            out.extend(self.planet_screen_globe(screen, origin, state, painter));
+        }
         if let Some((panel, at, view)) = self.policy_panel(screen, origin, state, player, queued) {
             out.extend(lay_out(panel, at, &view, painter));
             // The chosen category stays on top of the panel's strut.
@@ -6622,6 +6628,70 @@ impl Hud {
         }
         self.planet_globes.borrow_mut().insert(key, c.image.clone());
         Some(c.image)
+    }
+
+    /// The planet screen's planet (`PlntImgR`, 208 square): its climate's
+    /// map on a lit ball turning slowly, as the original's spinning
+    /// planet (cthis's screenshot).
+    fn planet_screen_globe(
+        &self,
+        screen: &moo3_data::layout::Layout,
+        origin: [f32; 2],
+        state: &GameState,
+        painter: &mut InstallPainter<'_>,
+    ) -> Vec<Placed> {
+        let Some((star, orbit)) = self.info_at else {
+            return Vec::new();
+        };
+        let Some(area) = moo3_client::screen::areas(screen, origin, &View::default())
+            .into_iter()
+            .find(|a| a.name == "PlntImgR")
+        else {
+            return Vec::new();
+        };
+        let Some(p) = state
+            .galaxy
+            .systems
+            .get(star)
+            .and_then(|x| x.as_ref())
+            .and_then(|x| x.planets.iter().find(|p| p.orbit == orbit))
+        else {
+            return Vec::new();
+        };
+        if p.body.destroyed {
+            return Vec::new();
+        }
+        let [t, a] = moo3_sim::population::climate(&p.body);
+        let Some(name) = self
+            .planet_pictures
+            .as_ref()
+            .and_then(|pp| pp.pick(t.round(), a.round(), usize::from(p.variant)))
+        else {
+            return Vec::new();
+        };
+        let map = painter.assets.picture_named(name);
+        let k = painter.scale;
+        // The ball fills about four fifths of the box, as the original's.
+        let px = (area.size[0].min(area.size[1]) * 0.84 * k).round().max(8.0) as u32;
+        let half = px as f32 / 2.0;
+        let turned = painter.assets.model_time / 60.0;
+        painter.assets.turning = true;
+        let mut c = moo3_client::battle_canvas::Canvas::new([px, px]);
+        c.globe([half, half], half - 1.0, map.as_ref(), turned);
+        for q in c.image.rgba.chunks_exact_mut(4) {
+            if q[..3] == [0, 0, 0] {
+                q[3] = 0;
+            }
+        }
+        let size = px as f32 / k;
+        vec![Placed {
+            image: c.image,
+            at: [
+                area.at[0] + (area.size[0] - size) / 2.0,
+                area.at[1] + (area.size[1] - size) / 2.0,
+            ],
+            size: [size, size],
+        }]
     }
 
     fn sitrep_items(

@@ -801,7 +801,7 @@ fn place(
             // tab (cthis's screenshot): stretched whole, its end cut the
             // words off.
             if class == "SMRTAPTR"
-                && matches!(file, "but_lefttab" | "but_righttab")
+                && (matches!(file, "but_lefttab" | "but_righttab") || file.starts_with("but_acdn"))
                 && (image.width as f32) < size[0]
             {
                 out.extend(Placed::nine_slice(&image, at, size));
@@ -956,6 +956,20 @@ fn place(
                 at: [at[0] + size[0] - arrow_w, at[1]],
                 size: [arrow_w, size[1]],
             });
+        } else if class == "LSACRBTN" {
+            // A panel's heading bar (`but_vacdnup_1pb`: four frames, the
+            // bar and its ^^ mark), smart-stretched over the rect so the
+            // mark keeps its size at the right, as the original's
+            // ECONOMICS and ENVIRONMENT headings (cthis's screenshot).
+            let Some(strip) = picture_name(hook).and_then(|n| paint.picture(n)) else {
+                continue;
+            };
+            let h = strip.height / 4;
+            // Its guide column (97 wide for a 96-wide bar) marks only the
+            // frames' tops, so it goes whatever `guide` finds.
+            let x = guide(&strip).max(u32::from(strip.width % 2 == 1));
+            let image = strip.crop(x, 0, strip.width.saturating_sub(x), h);
+            out.extend(Placed::nine_slice(&image, at, size));
         } else if class == "TMADJBTN" {
             // A scroll bar's arrow: its picture stacks four frames (up,
             // lit, down, greyed), as a button's do.
