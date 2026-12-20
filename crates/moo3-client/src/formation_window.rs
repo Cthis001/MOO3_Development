@@ -17,7 +17,7 @@ use moo3_sim::{Command, GameState};
 
 pub const LAYOUT: &str = "armyBase";
 /// Where its top-left corner goes.
-pub const AT: [f32; 2] = [2.0, 30.0];
+pub const AT: [f32; 2] = [2.0, 22.0];
 
 /// The button that opens it for a planet, and the layout it is in: the
 /// military panel of the original's planet screen, which the port does
@@ -477,8 +477,19 @@ impl Window {
             t.insert(format!("{panel}/{rect}@{x},{y}"), words);
         }
         let kept = self.rules(game, strings);
+        // Each rule after its number (`TFRULEFM`, "Rule 1: "), as the
+        // original's (cthis's screenshot).
+        let numbered = kept.len() > 1;
+        c.view.clip.extend(RULES.map(String::from));
         for (i, rect) in RULES.iter().enumerate() {
-            let (words, kept) = kept.get(i).cloned().unwrap_or_default();
+            let (mut words, kept) = kept.get(i).cloned().unwrap_or_default();
+            if numbered && !words.is_empty() {
+                let label = strings
+                    .get("TFRULEFM")
+                    .unwrap_or("Rule %ruleNum%: ")
+                    .replace("%ruleNum%", &(i + 1).to_string());
+                words = format!("{label}{words}");
+            }
             t.insert((*rect).into(), words);
             if !kept {
                 c.view.red.push((*rect).into());
