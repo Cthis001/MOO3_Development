@@ -18,25 +18,6 @@ impl Image {
         }
     }
 
-    /// A soft-edged picture whose faint edges should stay faint: the
-    /// window blends in linear light, where a 3% white edge over black
-    /// shows as 17% grey, while the original (Direct3D 7) blended the
-    /// stored values. Each alpha is turned from the stored value to the
-    /// linear one that shows as it (the sRGB curve), so the original's
-    /// star sprites keep their tight glow instead of a grey square.
-    pub fn glow(mut self) -> Image {
-        for p in self.rgba.chunks_exact_mut(4) {
-            let a = f32::from(p[3]) / 255.0;
-            let linear = if a <= 0.04045 {
-                a / 12.92
-            } else {
-                ((a + 0.055) / 1.055).powf(2.4)
-            };
-            p[3] = (linear * 255.0).round() as u8;
-        }
-        self
-    }
-
     /// Decodes a PNG file of any colour type into RGBA.
     pub fn from_png(bytes: &[u8]) -> Result<Image, String> {
         let mut decoder = png::Decoder::new(std::io::Cursor::new(bytes));
@@ -167,11 +148,6 @@ impl Image {
         let width = x.ceil().max(1.0) as u32;
         let height = (scaled.ascent() - scaled.descent()).ceil().max(1.0) as u32;
         let mut img = Image::new(width, height);
-        // The window blends in linear light, the original in its screen's
-        // own values, where dark words on white come out much thicker: a
-        // pixel half covered by black is mid grey there, pale grey here.
-        // Dark words get their coverage raised to match.
-        let dark = u32::from(color[0]) + u32::from(color[1]) + u32::from(color[2]) < 3 * 128;
         for g in glyphs {
             let Some(outline) = font.outline_glyph(g) else {
                 continue;
@@ -185,10 +161,7 @@ impl Image {
                 }
                 let at = (y as usize * width as usize + x as usize) * 4;
                 if let Some(p) = img.rgba.get_mut(at..at + 4) {
-                    let mut c = coverage.clamp(0.0, 1.0);
-                    if dark {
-                        c = 1.0 - (1.0 - c).powf(2.2);
-                    }
+                    let c = coverage.clamp(0.0, 1.0);
                     let a = (c * 255.0).round() as u8;
                     p.copy_from_slice(&[color[0], color[1], color[2], p[3].max(a)]);
                 }
@@ -308,16 +281,6 @@ mod tests {
             rgba: vec![1, 1, 1, 1, 2, 2, 2, 2],
         };
         assert_eq!(i.flipped().rgba, vec![2, 2, 2, 2, 1, 1, 1, 1]);
-    }
-
-    #[test]
-    fn a_glow_is_as_opaque_as_its_light() {
-        let mut img = Image::new(3, 1);
-        img.rgba = vec![255, 255, 255, 7, 9, 9, 9, 128, 1, 2, 3, 255];
-        let g = img.glow();
-        assert_eq!(g.rgba[3], 1);
-        assert_eq!(g.rgba[7], 55);
-        assert_eq!(&g.rgba[8..], &[1, 2, 3, 255]);
     }
 
     #[test]

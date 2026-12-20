@@ -74,6 +74,16 @@ pub struct TextStyle {
     pub colour: Option<[u8; 3]>,
 }
 
+/// A 15-bit RGB colour (five bits a channel, red highest) as 8 bits a
+/// channel.
+pub fn colour_15(c: u16) -> [u8; 3] {
+    let five = |shift: u16| {
+        let v = (c >> shift) & 31;
+        ((u32::from(v) * 255 + 15) / 31) as u8
+    };
+    [five(10), five(5), five(0)]
+}
+
 /// The colour of words typed into a text box (`SRTXTEDT`): the boxes are
 /// white, and their colour field is 0.
 pub const TYPED_TEXT: [u8; 3] = [12, 14, 24];
@@ -96,6 +106,15 @@ impl TextStyle {
             _ => None,
         };
         let size = v.get(5)?.as_f32()?;
+        // Field 6 is the text's colour, 15-bit RGB (`0x7fff` white, 0
+        // black). The original draws the words in it: on the Technology
+        // screen every word it shows black (UPCOMING POSSIBILITIES, the
+        // school names, the TECHNOLOGY title) has 0 and every white one
+        // (SCHOOL, CURRENT RESEARCH) `0x7fff` (plan 7.14, A2).
+        let colour = match v.get(6) {
+            Some(Value::U16(c)) => Some(colour_15(*c)),
+            _ => None,
+        };
         let flags = match v.get(7)? {
             Value::U16(f) => *f,
             _ => 0,
@@ -144,7 +163,7 @@ impl TextStyle {
             breaks: flags & 0x200 != 0,
             inset,
             drop,
-            colour: None,
+            colour,
         })
     }
 }
@@ -254,6 +273,9 @@ pub struct View {
     /// (`tBitmapInfoDisplay` and tile colour, `+0x4c`): by the rect's
     /// name, `name#n` (the n-th rect of that name) or `name/picture`.
     pub tints: std::collections::BTreeMap<String, [u8; 3]>,
+    /// The panel open from a tab (`SMRTAPTR`'s target): its tab is drawn
+    /// pressed.
+    pub open: Option<String>,
 }
 
 /// A `BINFODSP`'s placement byte, its last (`+0x44`, read by
@@ -288,19 +310,6 @@ fn icon(image: Image, at: [f32; 2], size: [f32; 2], mode: u8) -> Placed {
         }
     }
     Placed::at(image, p)
-}
-
-/// Whether a picture's opaque half is mostly light: the pale buttons
-/// (BACK TO GAME, CONFIRM OPTIONS) carry dark words in the original.
-/// The port decides by the picture; how the original picks the colour
-/// is not found yet.
-fn is_pale(image: &Image) -> bool {
-    let (mut sum, mut n) = (0u64, 0u64);
-    for p in image.rgba.chunks_exact(4).filter(|p| p[3] >= 128) {
-        sum += u64::from(p[0]) + u64::from(p[1]) + u64::from(p[2]);
-        n += 3;
-    }
-    n > 0 && n * 3 >= image.rgba.len() as u64 && sum / n >= 170
 }
 
 /// 1 when a button picture's first column is the editor's guide line
@@ -636,10 +645,7 @@ fn place(
         at[along] += from;
     }
     let mut texts = 0;
-    // Whether the rect's button picture is pale, so its words, and those
-    // of the rects just inside it (Finance's CLOSE), go dark.
-    let inside_pale = PALE_BUTTON.with(std::cell::Cell::get);
-    let mut pale = false;
+    let mut tab_words: Option<[u8; 3]> = None;
     let shared = layout
         .hooks(rect)
         .iter()
@@ -674,11 +680,21 @@ fn place(
                     [at[0] + p[0], at[1] + p[1]],
                 ));
             }
-        } else if matches!(class, "CALBKI32" | "CALBKATO") {
+        } else if matches!(class, "CALBKI32" | "CALBKATO" | "SMRTAPTR") {
             // Every button shows its picture: the first frame unless the
             // view lights, presses or greys it, or the pointer is on it
             // (the original's buttons draw their second frame then).
             let mut frame = u32::from(view.buttons.get(&name).copied().unwrap_or(0).min(3));
+            // A tab whose panel is open shows its pressed frame (the
+            // bottom bar's TECHNOLOGY turns cream, a screen's RESEARCH tab
+            // blue); the original's tab pictures stack up, lit and pressed.
+            if class == "SMRTAPTR"
+                && frame == 0
+                && matches!(hook.values.get(6), Some(Value::Str(t))
+                    if view.open.as_deref() == Some(t.as_str()) || is_open_tab(t))
+            {
+                frame = 2;
+            }
             if frame == 0 && is_lit(&name, at) {
                 frame = 1;
             }
@@ -706,7 +722,21 @@ fn place(
             if flip {
                 image = image.flipped();
             }
-            pale = is_pale(&image);
+            // A pressed or chosen button has white words, whatever its
+            // layout's colour (the chosen species on CHOOSE PLAYER RACE).
+            if frame == 2 {
+                tab_words = Some([255, 255, 255]);
+            }
+            // A screen's tab (`but_lefttab`, `but_toptab3_i`...) has white
+            // words when open and black ones when not, whatever its
+            // layout copy says (the original's MATRIX and LEDGER tabs).
+            if class == "SMRTAPTR" && file.contains("tab") {
+                tab_words = Some(if frame == 2 {
+                    [255, 255, 255]
+                } else {
+                    [0, 0, 0]
+                });
+            }
             out.push(Placed { image, at, size });
         } else if let (true, Some(&on)) = (class == "SMVALBTN", check(view, parent, &name, pos)) {
             // A check box: its picture stacks off, on and their greyed
@@ -724,6 +754,43 @@ fn place(
             let frame = u32::from(on);
             let x = guide(&strip);
             out.push(Placed::at(strip.crop(x, frame * h, strip.width - x, h), at));
+        } else if class == "DDMENUTX" {
+            // A drop-down's box: its picture stacks seven rows, the box
+            // (a fill and a down arrow at the right) up, lit, pressed and
+            // greyed, then three list rows. The fill stretches over the
+            // rect and the arrow, as wide as a row is high, sits at its
+            // right end (plan 7.14, A3).
+            let Some(strip) = picture_name(hook).and_then(|n| paint.picture(n)) else {
+                continue;
+            };
+            let h = strip.height / 7;
+            let x = guide(&strip);
+            let w = strip.width.saturating_sub(x);
+            if h == 0 || w <= h || size[0] <= 0.0 || size[1] <= 0.0 {
+                continue;
+            }
+            let frame = u32::from(view.buttons.get(&name).copied().unwrap_or(0).min(3));
+            let arrow_w = (h as f32 * size[1] / h as f32).min(size[0]);
+            // The box's left edge stays one pixel; a column from the
+            // middle of the fill stretches over the rest.
+            let edge = strip.crop(x, frame * h, 1, h);
+            let fill = strip.crop(x + (w - h) / 2, frame * h, 1, h);
+            let arrow = strip.crop(x + w - h, frame * h, h, h);
+            out.push(Placed {
+                image: edge,
+                at,
+                size: [1.0, size[1]],
+            });
+            out.push(Placed {
+                image: fill,
+                at: [at[0] + 1.0, at[1]],
+                size: [size[0] - arrow_w - 1.0, size[1]],
+            });
+            out.push(Placed {
+                image: arrow,
+                at: [at[0] + size[0] - arrow_w, at[1]],
+                size: [arrow_w, size[1]],
+            });
         } else if class == "TMADJBTN" {
             // A scroll bar's arrow: its picture stacks four frames (up,
             // lit, down, greyed), as a button's do.
@@ -781,13 +848,6 @@ fn place(
                 Some(c) => tinted(image, c),
                 None => image,
             };
-            // A screen's title bar is pale: its title is in dark words
-            // (PLANETS, TECHNOLOGY), as the original draws it.
-            if picture_name(hook)
-                .is_some_and(|n| n.to_ascii_lowercase().starts_with("pic_titlebar"))
-            {
-                pale = true;
-            }
             // A picture the game sets at run time fills its rect.
             if set.is_some() && size[0] > 0.0 && size[1] > 0.0 && !view.placed.contains(&name) {
                 out.push(Placed { image, at, size });
@@ -820,13 +880,11 @@ fn place(
                 continue;
             };
             let in_parent = format!("{parent}/{name}@{},{}", pos[0], pos[1]);
-            if class == "SRTXTEDT"
-                || pale
-                || inside_pale
-                || view.dark.contains(&name)
-                || view.dark.contains(&in_parent)
-            {
+            if class == "SRTXTEDT" || view.dark.contains(&name) || view.dark.contains(&in_parent) {
                 style.colour = Some(TYPED_TEXT);
+            }
+            if let Some(c) = tab_words {
+                style.colour = Some(c);
             }
             if view.red.contains(&name) {
                 style.colour = Some(BROKEN_RULE);
@@ -903,7 +961,6 @@ fn place(
     } else {
         format!("{path}/{here}")
     };
-    let before = PALE_BUTTON.with(|p| p.replace(pale));
     let track = TRACK.with(|t| t.replace(size));
     let boxed = scroll_box(layout, (rect, &full), at, size, view, paint, out);
     let view = boxed.as_ref().unwrap_or(view);
@@ -911,7 +968,6 @@ fn place(
         place(layout, (child, &full), at, view, paint, out);
     }
     TRACK.with(|t| t.set(track));
-    PALE_BUTTON.with(|p| p.set(before));
 }
 
 /// The name a rect's hook of `class` carries (a scrolling box's list, a
@@ -1263,8 +1319,19 @@ fn stack_rows(
 }
 
 thread_local! {
-    /// Whether the rect being drawn sits in a pale button (see [`is_pale`]).
-    static PALE_BUTTON: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+    /// The panels the screens show from their tabs (`SMRTAPTR` targets),
+    /// set by the game each frame ([`set_open_tabs`]).
+    static OPEN_TABS: std::cell::RefCell<Vec<String>> = const { std::cell::RefCell::new(Vec::new()) };
+}
+
+/// Says which tab panels are open (by layout name), so their tabs draw
+/// pressed wherever they are laid out.
+pub fn set_open_tabs(tabs: Vec<String>) {
+    OPEN_TABS.with(|t| *t.borrow_mut() = tabs);
+}
+
+fn is_open_tab(target: &str) -> bool {
+    OPEN_TABS.with(|t| t.borrow().iter().any(|o| o.eq_ignore_ascii_case(target)))
 }
 
 /// A rect of a laid-out layout, where it ended up.
@@ -1867,7 +1934,15 @@ mod tests {
     }
 
     #[test]
-    fn button_strips_lose_their_guide_column_and_pale_ones_take_dark_words() {
+    fn a_texts_colour_is_its_fifteen_bit_field() {
+        assert_eq!(colour_15(0x7fff), [255, 255, 255]);
+        assert_eq!(colour_15(0), [0, 0, 0]);
+        assert_eq!(colour_15(31 << 10), [255, 0, 0]);
+        assert_eq!(colour_15(15855), [123, 123, 123]);
+    }
+
+    #[test]
+    fn button_strips_lose_their_guide_column() {
         let px = |c: [u8; 4]| c.to_vec();
         // 2 wide, 2 high: orange then near-black down the first column.
         let strip = Image {
@@ -1888,8 +1963,6 @@ mod tests {
             rgba: [px([200, 200, 210, 255]), px([220, 220, 220, 255])].concat(),
         };
         assert_eq!(guide(&plain), 0);
-        assert!(is_pale(&plain));
-        assert!(!is_pale(&strip));
         // REFRESH SERVERS' picture marks its frames in a lighter orange.
         let refresh = Image {
             width: 2,

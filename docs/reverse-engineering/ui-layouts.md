@@ -135,28 +135,66 @@ original's default empire name).
 
 ### Buttons
 
-Every `CALBKATO` and `CALBKI32` button draws its picture's first frame
-unless the screen lights, presses or greys it; the client used to draw
-only the buttons a screen named, so GAME OPTIONS' arrows and +/- and the
-pale BACK and CONFIRM buttons were missing everywhere. Every button
-strip in the install, and the radio and check box strips, start with a
-one-pixel guide column (solid orange where each frame starts, near-black
-between) that the original does not show; the client drops it. Words on
-a pale button are dark in the original (BACK TO GAME); the client picks
-dark words when the button's frame is mostly light, for texts in the
-button's rect and in the rects just inside it (Finance's CLOSE), as how
-the original
-picks the colour is not found yet (the button's state call, `0x734a70`,
-passes sound tags, `BTTNROVR` and `BTTNDOWN`).
+Every `CALBKATO`, `CALBKI32` and `SMRTAPTR` button draws its picture's
+first frame unless the screen lights, presses or greys it; the client
+used to draw only the buttons a screen named, so GAME OPTIONS' arrows and
++/- and the pale BACK and CONFIRM buttons were missing everywhere, and
+until plan 7.14 it drew no tab (`SMRTAPTR`) at all, so the galaxy
+screen's bottom bar and every screen's RESEARCH / MATRIX style tabs were
+bare words. Every button strip in the install, and the radio and check
+box strips, start with a one-pixel guide column (solid orange where each
+frame starts, near-black between) that the original does not show; the
+client drops it.
 
-Field 6 looks like a colour in 15-bit RGB (`0x7fff` white). About 1,760
-texts are white, 3,020 have 0 and a few dozen other colours. Of the 0s,
-645 are buttons (with `SRMOVRTX`, whose own fields probably colour them);
-the rest include texts on white or pale backgrounds (`CONNECTION`, list
-rows), where 0 reads as black. Since many 0s also sit on dark panels, the
-client does not apply the field yet: it draws light text, except for words
-typed into a text box (`SRTXTEDT`, all 30 of them 0, in white boxes), which
-are dark, and titles a view marks as dark. `SRTXTEDT`'s last `u32` is the
+A tab draws its pressed frame (the third) when its panel is open: the
+bottom bar's tab turns its screen's colour (TECHNOLOGY cream, FINANCE dark
+brown), a screen's left/mid/right tab blue. The client tells the layout
+which panels are open each frame (`screen::set_open_tabs`). A screen's
+tab (`but_lefttab`, `but_toptab3_i`, `but_bevtab_lt_2pb`...) has white
+words when open and black ones when not, whatever its layout copy's
+colour (the original's MATRIX and LEDGER tabs are black on grey; the
+layouts give them 15855, a mid grey). Any button in its pressed frame has
+white words (the chosen species on CHOOSE PLAYER RACE, whose texts are 0).
+
+A drop-down (`DDMENUTX`, 156 of them) draws its picture (`pulldn_menu`,
+`pulldn_menu_1pb`): seven rows stacked, the box (a fill and a down arrow
+square at the right) up, lit, pressed and greyed, then three list rows.
+The fill stretches over the rect, the arrow (as wide as a row is high,
+scaled to the rect's height) sits at its right end. The port drew none
+until plan 7.14, so every drop-down was bare words.
+
+Field 6 of a text hook is its colour in 15-bit RGB (`0x7fff` white, 0
+black, `screen::colour_15`). About 1,760 texts are white, 3,020 have 0
+and a few dozen other colours. The client drew all of them light until
+plan 7.14, as many 0s sit on dark panels; set beside the original's
+screens (cthis's audit) the original draws the field as it is: on the
+Technology screen UPCOMING POSSIBILITIES, TURNS REMAINING, the school
+names and the TECHNOLOGY title (all 0) are black, SCHOOL, CURRENT
+RESEARCH and TOTAL RESEARCH POINTS AVAILABLE (`0x7fff`) white. The words
+of a button are its text's colour too (CLOSE has 0 and is black on its
+pale button; the bottom bar's TECHNOLOGY has `0x7fff` and stays white on
+its cream pressed frame), so the client no longer guesses dark words from
+a pale picture. Words typed into a text box (`SRTXTEDT`, all 30 of them 0,
+in white boxes) are dark, as are titles a view marks as dark.
+
+A picture name ending `-m` is the picture mirrored, `-f` upside down and
+`-mf` both, for tiles as for buttons (`b3iii_2pb-m`, the technology
+screen's right-hand school box, `b7iii_3_2pb-f`, its CURRENT RESEARCH tab;
+the client drew neither, so those panels were dark).
+
+### Colour space (plan 7.14)
+
+The original (Direct3D 7, 16-bit) blends pictures by their stored
+values. The client used to draw into an sRGB window, which blends in
+linear light: a quarter-dark backing over the map (the SitRep's
+`ReprtBkg` at 0.25) comes out far more solid there, the race and new game
+screens' see-through panels looked opaque, and the nebulae's faint parts
+vanished. It now draws into a plain (not sRGB) target with plain
+textures, so every blend is the original's, and the old work-arounds
+(the stars' alpha curve, thicker dark words, the nebulae's own curve) are
+gone.
+
+`SRTXTEDT`'s last `u32` is the
 most characters the box takes (3 for each address number, 31 for names,
 255 for a chat line).
 

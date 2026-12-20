@@ -605,7 +605,9 @@ impl Overlay {
                 mip_level_count: 1,
                 sample_count: 1,
                 dimension: wgpu::TextureDimension::D2,
-                format: wgpu::TextureFormat::Rgba8UnormSrgb,
+                // The pictures' own values, blended as they are: the
+                // original (Direct3D 7) blends stored values, not light.
+                format: wgpu::TextureFormat::Rgba8Unorm,
                 usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
                 view_formats: &[],
                 texture_binding_view_dimension: None,
@@ -757,7 +759,11 @@ impl Renderer {
             .formats
             .iter()
             .copied()
-            .find(wgpu::TextureFormat::has_srgb_suffix)
+            // Not an sRGB format: the window blends the stored values, as
+            // the original's Direct3D 7 screen did. In linear light a
+            // quarter-dark panel comes out far more solid, and thin
+            // nebula parts vanish (plan 7.14, A1).
+            .find(|f| !f.has_srgb_suffix())
             .or_else(|| caps.formats.first().copied())
             .ok_or("the surface offers no format")?;
         let config = wgpu::SurfaceConfiguration {
@@ -841,7 +847,7 @@ pub fn screenshot(scene: &Scene, camera: &Camera, pictures: &[Placed]) -> Result
     let (_, device, queue) = adapter(&instance, None)?;
     let width = camera.viewport[0].max(1.0) as u32;
     let height = camera.viewport[1].max(1.0) as u32;
-    let format = wgpu::TextureFormat::Rgba8UnormSrgb;
+    let format = wgpu::TextureFormat::Rgba8Unorm;
     let texture = device.create_texture(&wgpu::TextureDescriptor {
         label: Some("screenshot"),
         size: wgpu::Extent3d {
