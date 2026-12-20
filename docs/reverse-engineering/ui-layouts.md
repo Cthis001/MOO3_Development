@@ -2252,3 +2252,14 @@ layout) follows the worst region's state as the top bar's does.
   labour radio group lists its buttons before its tile.
 - Regional zoning and forced labour's Allowed/Disallowed are not in the sim;
   their panels show the original's start (Natural, Allowed).
+
+### Screenshot audit F part 2 (Personnel, Foreign Matrix)
+
+- The relation colours, as the FOREIGN MATRIX legend shows them in five
+  bits a channel: Alliance (0, 31, 0), Non-Aggression Pact (0, 0, 31), Trade
+  Agreement (31, 31, 0), Diplomatic Channels (31, 31, 31), Enforced Peace
+  (31, 14, 0), At War (31, 0, 0). The port's player colours are in another
+  order, so the table is written out rather than looked up.
+- A greyed button (frame 3) has grey words, 156, 154, 156.
+- The espionage lists (`espSRNIA`, `espSRLis`, `espSRRmA`) sit on pale
+  panels and take dark words.
