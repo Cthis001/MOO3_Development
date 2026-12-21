@@ -6,7 +6,10 @@
 //! "step N" below. All maths is fixed point, so every machine builds the
 //! same galaxy from the same seed.
 //!
-//! Not ported yet: star names, asteroid belts and nebulae.
+//! Star names are drawn in [`crate::galaxy`] (`StarNames`), and nebulae
+//! do nothing in the original (see there). Asteroid belts need nothing:
+//! the original never reads `AsteroidFieldProb` or the `AsteroidSize`
+//! tables, so it makes none.
 
 // Original functions this module covers (checked for plan section 8, see
 // docs/parity/function-verdicts.tsv):

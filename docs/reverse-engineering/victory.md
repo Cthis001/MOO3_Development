@@ -57,6 +57,13 @@ dies only of bankruptcy, one that lost it when it has no planets left.
 
 ## Not ported
 
-* What `+0x88` holds, and the AI's own kill (`0x6549d0`).
+Settled since (plan 9.1): `+0x88` holds why the empire's capital left it
+(`0x6a2c40`'s reason, `moo3_sim::breakaway::reason`), and `0x6549d0` is
+the capital check ([`ai.md`](ai.md), "The capital check";
+`moo3_sim::capital`), whose kill of an empire with no planets left the
+port makes in `GameState::deaths`. Still different:
+
+* The reason recorded for that death: the port records `NO_PLANETS`
+  (`victory::reason`), not the capital's reason from `+0x88`.
 * Clearing the dead empire's research and deleting it: the port keeps it,
   marked not alive.

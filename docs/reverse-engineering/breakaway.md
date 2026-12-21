@@ -150,13 +150,19 @@ reason 3 (`0x4ae1b0`).
 
 ## Not ported
 
-* The reports (`LostPlanetPopDown`, `NewColony`, `EmpireBankrupt`,
-  `EmpireKilled` and `EmpireDied` from a lost capital).
-* A lost capital's kill credit and artifacts (slot 86 with fewer than two
-  planets left).
-* Unowned planets taken by the race with the most people there (more
-  than 1, `NewColony`).
-* Outposts leaving their planet unowned (see above).
-* Reusing a dead empire's slot.
-* The new empire's flag, and its leaders before the next turn (the port's
-  turn gives it a ruler as for any empire without one).
+Ported since this list was first written (rechecked in plan 9.1): the
+reports (`LostPlanetPopDown` in `breakaway.rs`; `NewColony`,
+`EmpireBankrupt`, `EmpireKilled` and `EmpireDied` in `state.rs`); a lost
+capital's slot 86 (`GameState::capital_taken`: moral outrage, the
+victim's artifacts to the conqueror, `EmpireKilled` and `EmpireDied`);
+unowned planets taken by the race with the most people there
+(`GameState::revolts` with `migration::claimant`, told `NewColony`); and
+the new empire's flag (`GameState::found_empire`, `draw_flag`). Still
+not ported:
+
+* Outposts leaving their planet unowned (see above): the port gives the
+  planet the outpost's empire.
+* Reusing a dead empire's slot: the port keeps the dead, so a 33rd empire
+  is not founded.
+* The new empire's leaders before the next turn (the port's turn gives
+  it a ruler as for any empire without one).

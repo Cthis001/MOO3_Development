@@ -913,8 +913,9 @@ score and the region choice. A region's modifiers are the owner's with
 its unrest state's effects, as the port's region output reads them. The
 region is chosen when the area is queued, and a place zoned for it
 (5.10, 2026-12-18; `ships-and-task-forces.md`, "Order 62"); an area no
-region takes is lost. Buildings are
-not ported.
+region takes is lost. Buildings are ported too, in
+`crates/moo3-sim/src/planet_buildings.rs` (passes 91 to 93, "Buildings
+(pass 91)" below).
 
 ## Sharing food and minerals (pass 63)
 

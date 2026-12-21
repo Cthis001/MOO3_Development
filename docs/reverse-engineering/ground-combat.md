@@ -118,7 +118,7 @@ weight)`, rolls the AI stream (`0x9d8ec8`) in `[0, sum)` and walks the
 list front to back. It returns 11 when nothing can be built. Ported as
 `ground::pick_troop` and `ground::weighted_pick`.
 
-## Setting up a battle: militia (pass 25, not ported)
+## Setting up a battle: militia (pass 25, ported)
 
 The battle object's set-up (`0x596a40`) takes the planet's ground units
 (`+0x39c` on the planet, each unit's empire at `+0x1c`) and splits them
@@ -253,7 +253,7 @@ Ported as `ground::open_battle`; the tables load into
 (`0x5997f0` to `0x599bb7`, `0x59ae30` to `0x59af50`, `0x59eac1` on)
 are next.
 
-## Choosing plans and a unit's battle stat (pass 31, not ported)
+## Choosing plans and a unit's battle stat (pass 31, ported)
 
 * `0x5997a0` lists the plans a side may pick for the battle screen:
   attacker plans 2 to 22 and defender plans 25 to 45 (the fail and
@@ -270,6 +270,12 @@ are next.
 read (the loops over them are empty in the binary), so they choose
 nothing: see pass 36.
 * `0x59ea80` is a unit's stat in battle; see pass 34 below.
+
+In the port (rechecked in plan 9.1): the plan list is
+`ground::plan_allowed` (`0x5997a0`), with the vertical plans held back
+by the ground combat window (`moo3-client/src/ground_window.rs`); the
+scores need nothing, as nothing reads them; the stat is worked out for
+`ground::Fighter` (`0x59ea80`, pass 34).
 
 ## The rounds (pass 32)
 
@@ -800,7 +806,9 @@ AI planet's handlers instead (a build that failed is retried there).
 Ported: `RecruitTroops` (the issuer's planet; the empire must know the
 type; 1 to 10 units), `ground::recruit_order`, `ground::recruits` and the
 pool. Recruits are of the planet's main people since pass 177. The AI
-does not recruit yet.
+recruits too: its build step draws troops among its items and orders
+them with `RecruitTroops` (`ai::ships`, `building::next_item`; see
+[`ai.md`](ai.md), "Ordering ships and troops").
 
 ## Whose units they are, and how they learn (pass 177)
 

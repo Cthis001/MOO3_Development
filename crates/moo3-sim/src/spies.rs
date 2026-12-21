@@ -15,9 +15,15 @@
 //! (`0x6cc5e0`); one that lasts acts again at the start of the next
 //! turns' spy step.
 //!
-//! Not ported yet: the effects that reach ships, ground units and
-//! buildings, scandals, disinformation, moles,
-//! operation points, the leaders' spy skills, the AI's use of spies.
+//! Also ported: the effects that send reserve ships and ground units to
+//! the delay box, destroy ships and strike buildings, the scandals, the
+//! office's settings (orders 9 to `0xd`: spending rows, focus, items,
+//! operation points and risk; see [`crate::command::Command::SpyItem`]),
+//! the leaders' spy skills, and the AI's use of spies (`crate::ai`). The
+//! original has no moles, and its disinformation points are worked out
+//! only by the screens (`docs/reverse-engineering/spies.md`, pass 139).
+//! Still left (plan 9.11): the other effects on the ground unit pool
+//! (`0x67bba0` to `0x67be80`) and spy risk's relation and ranking terms.
 
 // Original functions this module covers (checked for plan section 8, see
 // docs/parity/function-verdicts.tsv):
@@ -31,6 +37,9 @@
 // - 0x6ccd10: A spy's cloak with SpCloak, held 1 to 10.
 // - 0x6ccdc0: How fingered a spy is, with SpyFingr.
 // - 0x6cce70: A spy's dagger with SpDagger, held 1 to 10.
+// - 0x679650: Empire slot 158: order 0xc to the spy office (operation points and their cost);
+//   Command::SpyOperations.
+// - 0x67d500: Empire slot 163: order 0xb to the spy office (buy item i); Command::SpyItem.
 
 use moo3_core::hash::{StableHash, StateHasher};
 use moo3_core::{EmpireId, Fixed, GameRng, StarId};
