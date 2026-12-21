@@ -837,6 +837,7 @@ pub fn relations(
             side.war_limit = i16_of(st.field_2c[1]);
             side.border_policy = (st.field_30 & 0xff) as u8;
             side.war_score = fixed(st.field_38[0]);
+            side.last_war_score = fixed(st.field_38[1]);
             side.read = all(&st.field_50);
             side.inbox = all(&st.field_5c);
             side.last_sent = u8::try_from(st.field_64).unwrap_or(0);

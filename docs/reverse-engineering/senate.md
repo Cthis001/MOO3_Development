@@ -100,14 +100,25 @@ the galaxy), before every relation's turn:
    the lengths of the empire's lists (slots 182 and 181), population its
    total (slot 19, kind 1), truncated.
 4. **Bills** (`0x5c37c0`): each bill moves on (`0x5c3c50`, below). One
-   that fails is deleted; one that passes takes effect (class slot 3) and,
-   if a law, gets its duration (`0x5c4320`) and joins the laws, else is
-   deleted.
+   that fails is deleted (`BillFail`); one that passes takes effect
+   (class slot 3, inside `0x5c3c50`), then the bill's own slot 3
+   (`0x5c4240`) posts its row's `Start Sitrep` (a law's `LWnnSSIT`, a
+   proposal's `OSPxxSRP`, which has no `ReportType` row and is never
+   shown) when the local player has a seat; a law then gets its duration
+   (`0x5c4320`) and joins the laws, else it is deleted. The port posts it
+   to every seated empire (plan 9.9).
 5. **Leaders** (`0x5c2610`): the two seats above 0 with the most votes,
    in slot order, starting from -1. A vote count equal to both leaders'
    is a three-way tie: a roll of 0 to 2 puts that empire in place 0 or 1
-   (2 leaves them). When the galaxy keeps rankings (`0x6b9cf0`), ties go
-   by rank (`0x6ba1b0`) instead; not ported.
+   (2 leaves them). When the galaxy keeps rankings (`0x6b9cf0`: a power
+   snapshot has been taken), ties go by the places in the last one
+   (`0x6ba1b0`, 1 the strongest): placed above the first leader and the
+   first above the second, it goes first and the first second; above the
+   first and the second above the first, it takes the first's place; above
+   the first, the two leaders level, a roll of 0 to 1 picks the place.
+   Otherwise placed above the second it takes the second's place; level
+   with the first, the roll of 0 to 2 again; else it stays out. Ported
+   (`senate::find_leaders`, plan 9.9).
 6. **Election**: while one is under way (`+0x40`), count it
    (`0x5c34c0`); else (`0x5c24a0`) with the term at 0 or below start one
    (the ballots are emptied), otherwise take a turn off the term.
@@ -218,7 +229,8 @@ the start of the empire phases. Members come from the starting
 positions' inner group and make contact at game start.
 
 Not ported: the New Orions (no empire 0 yet, plan 5.6), so their seat,
-votes and starting presidency; ties settled by ranking; ignoring a law;
+votes and starting presidency; ignoring a law; a law's `End Sitrep`
+(each law's turn, `0x5c4210`, not traced);
 the condemnation mark; the diplomatic victory (5.7); the AI's proposals
 (below); races' own senate picks (setups still default to the coin
 toss).

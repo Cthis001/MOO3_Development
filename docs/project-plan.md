@@ -294,7 +294,7 @@ In this order (cthis may reorder):
 6. **Section 9, the RE audit due-outs** (2026-12-21,
    `parity/re-audit-2026-12-21.md`). One thread per row, in this order:
    9.1 (stale notes, so threads do not redo done work); the likely real
-   losses 9.9 (trade research points), 9.5 and 9.8; then 9.10, 9.2, 9.11
+   losses 9.5 and 9.8 (9.9 is done); then 9.10, 9.2, 9.11
    and 9.3, 9.4; the screens that block play with 7.14 and 7.8: 9.24, 9.25
    (after 9.7's building removal), 9.26, 9.18 then 9.19, 9.21, 9.20, 9.22;
    9.23 and 9.36 after the Shipyards thread, 9.17 after the staged invasion

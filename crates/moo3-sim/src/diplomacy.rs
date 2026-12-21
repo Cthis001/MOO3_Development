@@ -90,6 +90,9 @@ pub struct Side {
     pub losses: Losses,
     /// This turn's war losses, weighed (`+0x38`).
     pub war_score: Fixed,
+    /// Last turn's (`+0x40`): the side's turn (`0x5b3a20`) keeps the
+    /// score here before it weighs this turn's. Nothing found reads it.
+    pub last_war_score: Fixed,
     /// Four counters (`+0xc` to `+0x12`), for peace offers, treaties,
     /// trade agreements and exchanges: each goes up every turn, and the
     /// one for the kind this empire last sent goes back to 0 (see
@@ -126,6 +129,7 @@ impl Default for Side {
             read: Vec::new(),
             losses: Losses::default(),
             war_score: Fixed::ZERO,
+            last_war_score: Fixed::ZERO,
             proposal_turns: [0; 4],
             last_sent: 0,
             border_policy: DEFENSIVE_FRONT,
@@ -448,6 +452,19 @@ pub struct Diplomacy {
     /// Situation reports raised by the relations' turns, for the state
     /// to take; not hashed.
     pub reports: Vec<crate::reports::Report>,
+    /// Each empire's war counters (empire slot 308: `+0x5c8`, `+0x5cc`,
+    /// `+0x5d0`), by empire id: relations at war, empires embargoing it
+    /// and empires sanctioning it, counted by each relation's turn in
+    /// contact ([`count_wars`]) and cleared by the empire's slot 9 after
+    /// the computer players' orders ([`Diplomacy::clear_counters`]).
+    pub counters: Vec<[i32; 3]>,
+}
+
+/// The war counters' places in [`Diplomacy::counters`].
+pub mod counter {
+    pub const WARS: usize = 0;
+    pub const EMBARGOED: usize = 1;
+    pub const SANCTIONED: usize = 2;
 }
 
 fn key(a: EmpireId, b: EmpireId) -> (EmpireId, EmpireId) {
@@ -459,6 +476,30 @@ fn key(a: EmpireId, b: EmpireId) -> (EmpireId, EmpireId) {
 }
 
 impl Diplomacy {
+    /// Empire slot 309 (`0x67de80`): the number of wars its relations'
+    /// last turns counted (`+0x5c8`), not the relations at war now.
+    pub fn wars(&self, e: EmpireId) -> i64 {
+        self.counters
+            .get(e.0 as usize)
+            .map_or(0, |c| i64::from(c[counter::WARS]))
+    }
+
+    /// Empire slot 9 (`0x672960`) clears the war counters.
+    pub fn clear_counters(&mut self) {
+        self.counters.fill([0; 3]);
+    }
+
+    /// Empire slot 308 (`0x67d2b0`): one more war, embargo or sanctions.
+    fn count(&mut self, e: EmpireId, add: [bool; 3]) {
+        let i = e.0 as usize;
+        if self.counters.len() <= i {
+            self.counters.resize(i + 1, [0; 3]);
+        }
+        for (c, a) in self.counters[i].iter_mut().zip(add) {
+            *c += i32::from(a);
+        }
+    }
+
     /// The record for `a` and `b` (`0x5b36a0`).
     pub fn relation(&self, a: EmpireId, b: EmpireId) -> Option<&Relation> {
         let k = key(a, b);
@@ -630,6 +671,7 @@ impl StableHash for Side {
         h.i64(i64::from(l.planet_value));
         h.i64(i64::from(l.planets));
         h.i64(self.war_score.raw());
+        h.i64(self.last_war_score.raw());
         for v in self.proposal_turns {
             h.i64(i64::from(v));
         }
@@ -732,6 +774,10 @@ impl StableHash for Diplomacy {
         h.u64(self.seen.len() as u64);
         for m in &self.seen {
             h.u32(*m);
+        }
+        h.u64(self.counters.len() as u64);
+        for c in self.counters.iter().flatten() {
+            h.i64(i64::from(*c));
         }
     }
 }
@@ -1026,8 +1072,8 @@ pub fn relation_turn(
     rng: &mut GameRng,
     gains: &mut Vec<Gain>,
     reports: &mut Vec<crate::reports::Report>,
-) -> Vec<Thanks> {
-    let mut thanks = Vec::new();
+) -> Turned {
+    let mut turned = Turned::default();
     r.trade_mult = Fixed::ONE;
     set_government(r, rules, lo, hi);
     let mut expired = false;
@@ -1077,6 +1123,9 @@ pub fn relation_turn(
             } else {
                 Stance::Neutral
             };
+            // With no enforced peace left the peace agreed is dropped
+            // (`+0x2c`), so only a war declared during one ends it.
+            r.peace = None;
         }
         let (a, b) = (r.sides[0].casus_belli, r.sides[1].casus_belli);
         let (low, high) = if b < a { (b, a) } else { (a, b) };
@@ -1104,6 +1153,11 @@ pub fn relation_turn(
             );
         }
         drift(rules, rng, &mut r.relation, &mut r.change, base);
+        // Slot 308 for both empires: at war, and the other side's
+        // embargo (flag 2) and sanctions (flag 1).
+        let war = r.stance == Stance::War;
+        let of = |s: &Side| [war, s.flags & EMBARGO != 0, s.flags & SANCTIONS != 0];
+        turned.counted = Some([of(&r.sides[1]), of(&r.sides[0])]);
     }
     for (i, (party, other)) in [(lo, hi), (hi, lo)].into_iter().enumerate() {
         count_proposals(&mut r.sides[i]);
@@ -1120,7 +1174,9 @@ pub fn relation_turn(
                 reports.push(Report::new(party.id, kind::ENFORCED_PEACE_EXPIRED).value2(them));
             }
         }
-        read_messages(r, i, rules, party, other, rng, reports);
+        let (pending, outrage) = read_messages(r, i, rules, party, other, rng, reports);
+        turned.pending[i] = pending;
+        turned.outrage.extend(outrage);
         let flags = r.sides[i].flags;
         let list = if flags & DECLARED_WAR != 0 {
             Some(&rules.oath_breaker[0])
@@ -1135,12 +1191,62 @@ pub fn relation_turn(
                 relation_modifier(r, party, other, &m);
             }
         }
-        war_losses(r, i, rules, party, other, &mut thanks);
+        war_losses(r, i, rules, party, other, &mut turned.thanks);
         let relation = r.relation;
         let contact = r.contact;
         side_turn(&mut r.sides[i], party, relation, contact);
     }
-    thanks
+    turned
+}
+
+/// What a relation's turn hands back to the galaxy's diplomacy
+/// ([`diplomacy_turn`]).
+#[derive(Debug, Default)]
+pub struct Turned {
+    /// `DiploPts` earned with the victims' enemies.
+    pub thanks: Vec<Thanks>,
+    /// Slot 308 for the lower id, then the higher (in contact only).
+    pub counted: Option<[[bool; 3]; 2]>,
+    /// Each side read a pronouncement with no report of its own (the
+    /// side's turn, `0x5b3a20`, returns 1).
+    pub pending: [bool; 2],
+    /// Declarations of war that ended an enforced peace.
+    pub outrage: Vec<Outrage>,
+}
+
+/// A declaration of war that ended an enforced peace (`0x5b34a0`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Outrage {
+    pub by: EmpireId,
+    /// Declared with cause: the outrage is halved.
+    pub justified: bool,
+}
+
+/// `0x5b34a0` then `0x5befa0`: ending an enforced peace by war costs the
+/// declarer the `MoralOutrage` row `EndEnforcedPeace` (row 0) with every
+/// empire in contact, halved when the war had cause. The chance passed
+/// is 1, so it applies only on a roll of 1 in 1 to 100.
+pub fn end_enforced_peace(
+    diplomacy: &mut Diplomacy,
+    rules: &DiplomacyRules,
+    parties: &[Party],
+    o: Outrage,
+    rng: &mut GameRng,
+) {
+    // The chance (1) below 100 rolls 1 to 100 and must reach the roll.
+    if rng.range_i64(1, 101) > 1 {
+        return;
+    }
+    let Some(row) = rules.moral_outrage.first() else {
+        return;
+    };
+    let scale = if o.justified {
+        Fixed::ONE.div_int(2)
+    } else {
+        Fixed::ONE
+    };
+    let sits = |e: EmpireId| parties.iter().any(|p| p.id == e && p.member);
+    moral_outrage(diplomacy, row, parties, o.by, sits, scale, rng);
 }
 
 /// Step 5 of a side's turn: what the other empire cost this one. Troops
@@ -1165,6 +1271,8 @@ fn war_losses(
 ) {
     let f = |k: usize| fixed_from_f64(rules.war_loss[k]);
     let l = r.sides[i].losses;
+    // Last turn's score is kept first (`+0x40`).
+    r.sides[i].last_war_score = r.sides[i].war_score;
     let ints = [l.troops, l.hulls];
     let mut score = Fixed::from_int(i64::from(ints[0])) * f(0);
     score += Fixed::from_int(i64::from(ints[1])) * f(1);
@@ -1373,10 +1481,10 @@ pub fn moral_outrage(
 }
 
 /// `0x5b34a0`: war. The stance becomes war, the war and peace counters
-/// go to 0, and trade agreements, the treaty and the peace end. (Ending a
-/// peace also costs the declarer `MoralOutrage` with other empires in the
-/// original; not ported.)
-pub fn start_war(r: &mut Relation) {
+/// go to 0, and trade agreements, the treaty and the peace end. Returns
+/// whether a peace was held: ending one costs the declarer
+/// `MoralOutrage` ([`end_enforced_peace`], which the caller applies).
+pub fn start_war(r: &mut Relation) -> bool {
     r.stance = Stance::War;
     r.war_turns = 0;
     r.trade.clear();
@@ -1384,8 +1492,9 @@ pub fn start_war(r: &mut Relation) {
     for s in &mut r.sides {
         s.flags &= !0xc;
     }
-    r.peace = None;
+    let ended = r.peace.take().is_some();
     r.peace_turns = 0;
+    ended
 }
 
 /// Each agreement's turn (slot 18, during the drift): every message in
@@ -1537,8 +1646,10 @@ fn read_messages(
     sender: &Party,
     rng: &mut GameRng,
     reports: &mut Vec<crate::reports::Report>,
-) {
+) -> (bool, Vec<Outrage>) {
     use crate::reports::{kind, Report, Value};
+    let mut pending = false;
+    let mut outrage = Vec::new();
     let inbox = std::mem::take(&mut r.sides[i].inbox);
     for mut m in inbox {
         if usize::from(m.kind) >= rules.messages.len() {
@@ -1567,8 +1678,12 @@ fn read_messages(
         };
         if let Some(k) = told {
             reports.push(Report::new(me.id, k).value2(Value::Empire(sender.id)));
+        } else if pronounced {
+            // Any other pronouncement makes the side's turn return 1, for
+            // `PendingMessages`.
+            pending = true;
         }
-        take_effect(r, i, &m, (me, sender), rules, rng);
+        outrage.extend(take_effect(r, i, &m, (me, sender), rules, rng));
         if pronounced {
             for v in &mut r.sides[i].reactions {
                 *v -= 10;
@@ -1606,6 +1721,7 @@ fn read_messages(
         }
         r.sides[i].read.push(m);
     }
+    (pending, outrage)
 }
 
 /// Slot 1 of a message side `i` gets: what a pronouncement does to the
@@ -1617,7 +1733,8 @@ fn take_effect(
     (me, sender): (&Party, &Party),
     rules: &DiplomacyRules,
     rng: &mut GameRng,
-) {
+) -> Option<Outrage> {
+    let mut outrage = None;
     if m.status == status::PRONOUNCED {
         for x in m.list(0) {
             if x.tag == Tag::new("DiploPts") {
@@ -1636,7 +1753,12 @@ fn take_effect(
     match m.kind {
         DECLARE_WAR => {
             *flags |= oath;
-            start_war(r);
+            if start_war(r) {
+                outrage = Some(Outrage {
+                    by: m.from,
+                    justified: m.justified,
+                });
+            }
         }
         IMPOSE_SANCTIONS => *flags |= SANCTIONS,
         SANCTIONS_TO_EMBARGO => {
@@ -1690,6 +1812,7 @@ fn take_effect(
         }
         _ => {}
     }
+    outrage
 }
 
 /// Slot 2: what a pronouncement does to its receiver's side.
@@ -1753,11 +1876,14 @@ pub fn keep_promise(
         let i = usize::from(to != r.empires.0);
         let mut m = Message::new(kind, from, to, 3, true);
         roll_lists(&mut m, rules, rng);
-        take_effect(r, i, &m, (b, a), rules, rng);
+        let outrage = take_effect(r, i, &m, (b, a), rules, rng);
         receive(r, i, &m, b);
         m.status = status::DONE;
         if !m.lapses() {
             keep(r, m, &rules.trade);
+        }
+        if let Some(o) = outrage {
+            end_enforced_peace(diplomacy, rules, parties, o, rng);
         }
         return;
     };
@@ -1819,10 +1945,13 @@ pub fn join_wars(
         let i = usize::from(enemy != r.empires.0);
         let mut m = Message::new(DECLARE_WAR, ally, enemy, 3, true);
         roll_lists(&mut m, rules, rng);
-        take_effect(r, i, &m, (e, a), rules, rng);
+        let outrage = take_effect(r, i, &m, (e, a), rules, rng);
         receive(r, i, &m, e);
         m.status = status::DONE;
         r.sides[i].inbox.push(m);
+        if let Some(o) = outrage {
+            end_enforced_peace(diplomacy, rules, parties, o, rng);
+        }
     }
 }
 
@@ -2121,15 +2250,31 @@ pub fn diplomacy_turn(
     rng: &mut GameRng,
 ) -> Vec<Gain> {
     let mut gains = Vec::new();
+    let mut pending: Vec<EmpireId> = Vec::new();
     let find = |id: EmpireId| parties.iter().find(|p| p.id == id);
     for n in 0..diplomacy.relations.len() {
         let r = &mut diplomacy.relations[n];
         let (Some(lo), Some(hi)) = (find(r.empires.0), find(r.empires.1)) else {
             continue;
         };
+        let turned = relation_turn(r, rules, lo, hi, rng, &mut gains, &mut diplomacy.reports);
+        let ids = [lo.id, hi.id];
+        if let Some(counted) = turned.counted {
+            for (e, add) in ids.into_iter().zip(counted) {
+                diplomacy.count(e, add);
+            }
+        }
+        for (e, p) in ids.into_iter().zip(turned.pending) {
+            if p && !pending.contains(&e) {
+                pending.push(e);
+            }
+        }
+        for o in turned.outrage {
+            end_enforced_peace(diplomacy, rules, parties, o, rng);
+        }
         // The empire that caused a side's war losses earns `DiploPts`
         // with that side's enemies (`0x5bdd60`).
-        for t in relation_turn(r, rules, lo, hi, rng, &mut gains, &mut diplomacy.reports) {
+        for t in turned.thanks {
             let Thanks { victim, by, points } = t;
             let enemies: Vec<EmpireId> = diplomacy
                 .relations
@@ -2150,6 +2295,15 @@ pub fn diplomacy_turn(
                 }
             }
         }
+    }
+    // An empire whose relations read pronouncements without reports of
+    // their own hears it has messages waiting (`PendingMessages`), once,
+    // in the order the relations first gave it.
+    for e in pending {
+        diplomacy.reports.push(crate::reports::Report::new(
+            e,
+            crate::reports::kind::PENDING_MESSAGES,
+        ));
     }
     let limit = planets.total / 8;
     for p in parties {
@@ -3352,5 +3506,196 @@ mod tests {
         s.last_sent = ATTABOY;
         count_proposals(&mut s);
         assert_eq!(s.proposal_turns, [4, 1, 4, 4]);
+    }
+
+    /// A seed whose first roll of 1 to 100 is (or is not) 1.
+    fn seed_rolling_one(one: bool) -> u64 {
+        (0..10_000)
+            .find(|&s| (GameRng::new(s).range_i64(1, 101) == 1) == one)
+            .unwrap()
+    }
+
+    #[test]
+    fn ending_an_enforced_peace_by_war_costs_moral_outrage() {
+        let mut r = rules();
+        r.gravitation = [0; 10];
+        let p = |t: &str| moo3_data::modifier::parse_one(t).unwrap();
+        // EndEnforcedPeace: NonSenate, Senate, SenateBanned.
+        r.moral_outrage = vec![[
+            vec![p("CRDipGon+=-40")],
+            vec![p("CRDipGon+=-60")],
+            vec![p("CRDipGon+=-90")],
+        ]];
+        let (a, b, c) = (party(0, 0, 0), party(1, 0, 0), party(2, 0, 0));
+        let parties = [a.clone(), b.clone(), c.clone()];
+        let fresh = || {
+            let mut d = Diplomacy::default();
+            establish(&mut d, &r, &a, &b, 1);
+            establish(&mut d, &r, &a, &c, 1);
+            establish(&mut d, &r, &b, &c, 1);
+            d
+        };
+        // No peace held: war costs nothing.
+        let mut d = fresh();
+        assert!(!start_war(d.relation_mut(a.id, b.id).unwrap()));
+        // A peace held is dropped and reported.
+        let rel = d.relation_mut(a.id, b.id).unwrap();
+        rel.peace = Some(Message::new(CEASE_FIRE, a.id, b.id, 3, true));
+        rel.peace_turns = 4;
+        assert!(start_war(rel));
+        assert!(rel.peace.is_none() && rel.peace_turns == 0);
+        // The chance is 1 in 100: only a roll of 1 applies it, to every
+        // empire in contact with the declarer, as its view of it.
+        let o = Outrage {
+            by: a.id,
+            justified: false,
+        };
+        let cr =
+            |d: &Diplomacy, x: EmpireId| d.relation(a.id, x).unwrap().side(x).unwrap().reactions[4];
+        let mut d = fresh();
+        end_enforced_peace(
+            &mut d,
+            &r,
+            &parties,
+            o,
+            &mut GameRng::new(seed_rolling_one(false)),
+        );
+        assert_eq!(cr(&d, c.id), 0, "the roll missed");
+        let mut d = fresh();
+        end_enforced_peace(
+            &mut d,
+            &r,
+            &parties,
+            o,
+            &mut GameRng::new(seed_rolling_one(true)),
+        );
+        assert_eq!((cr(&d, b.id), cr(&d, c.id)), (-40, -40));
+        assert_eq!(d.relation(b.id, c.id).unwrap().sides[0].reactions[4], 0);
+        // Halved with cause; the Senate column when both sit.
+        let mut seated = parties.clone();
+        seated[0].member = true;
+        seated[2].member = true;
+        let mut d = fresh();
+        let o = Outrage {
+            by: a.id,
+            justified: true,
+        };
+        end_enforced_peace(
+            &mut d,
+            &r,
+            &seated,
+            o,
+            &mut GameRng::new(seed_rolling_one(true)),
+        );
+        assert_eq!((cr(&d, b.id), cr(&d, c.id)), (-20, -30));
+    }
+
+    #[test]
+    fn a_war_declared_in_an_enforced_peace_reports_the_outrage() {
+        let r = rules();
+        let (a, b) = (party(0, 0, 0), party(1, 0, 0));
+        let mut d = Diplomacy::default();
+        establish(&mut d, &r, &a, &b, 1);
+        let rel = &mut d.relations[0];
+        rel.peace = Some(Message::new(CEASE_FIRE, a.id, b.id, 3, true));
+        rel.peace_turns = 5;
+        rel.sides[0]
+            .inbox
+            .push(Message::new(DECLARE_WAR, b.id, a.id, 3, true));
+        let mut rng = GameRng::new(1);
+        let turned = relation_turn(rel, &r, &a, &b, &mut rng, &mut Vec::new(), &mut Vec::new());
+        assert_eq!(rel.stance, Stance::War);
+        assert_eq!(
+            turned.outrage,
+            [Outrage {
+                by: b.id,
+                justified: true
+            }]
+        );
+        // Once an enforced peace runs out the peace agreed goes, so a later
+        // war ends none.
+        let rel = &mut d.relations[0];
+        rel.stance = Stance::EnforcedPeace;
+        rel.peace = Some(Message::new(CEASE_FIRE, a.id, b.id, 3, true));
+        rel.peace_turns = 1;
+        relation_turn(rel, &r, &a, &b, &mut rng, &mut Vec::new(), &mut Vec::new());
+        assert_eq!(rel.stance, Stance::Neutral);
+        assert!(rel.peace.is_none());
+    }
+
+    #[test]
+    fn last_turns_war_score_is_kept() {
+        let r = loss_rules();
+        let (a, b) = (party(0, 0, 0), party(1, 0, 0));
+        let mut rel = new_relation(&r, &a, &b, 1);
+        rel.stance = Stance::War;
+        rel.sides[0].losses.troops = 8;
+        war_losses(&mut rel, 0, &r, &a, &b, &mut Vec::new());
+        assert_eq!(rel.sides[0].last_war_score, Fixed::ZERO);
+        rel.sides[0].losses.troops = 2;
+        war_losses(&mut rel, 0, &r, &a, &b, &mut Vec::new());
+        assert_eq!(rel.sides[0].last_war_score, Fixed::from_int(16));
+        assert_eq!(rel.sides[0].war_score, Fixed::from_int(4));
+    }
+
+    #[test]
+    fn war_counters_come_from_the_relations_turns() {
+        let mut r = rules();
+        r.gravitation = [0; 10];
+        let (a, b, c) = (party(0, 0, 0), party(1, 0, 0), party(2, 0, 0));
+        let parties = [a.clone(), b.clone(), c.clone()];
+        let mut d = Diplomacy::default();
+        establish(&mut d, &r, &a, &b, 1);
+        establish(&mut d, &r, &a, &c, 1);
+        establish(&mut d, &r, &b, &c, 0);
+        // a fights b; c embargoes a and is out of contact with b, at war.
+        start_war(d.relation_mut(a.id, b.id).unwrap());
+        d.relation_mut(a.id, c.id).unwrap().sides[1].flags = EMBARGO;
+        start_war(d.relation_mut(b.id, c.id).unwrap());
+        assert_eq!(d.wars(a.id), 0, "nothing counted yet");
+        let mut rng = GameRng::new(4);
+        diplomacy_turn(&mut d, &r, &parties, &PlanetCounts::default(), &mut rng);
+        assert_eq!(d.counters[0], [1, 1, 0]);
+        // b and c are at war but not in contact: not counted.
+        assert_eq!(d.counters[1], [1, 0, 0]);
+        assert_eq!(d.counters[2], [0, 0, 0]);
+        // A war declared after the count is not seen until the next.
+        start_war(d.relation_mut(a.id, c.id).unwrap());
+        assert_eq!(d.wars(a.id), 1);
+        // They add up until cleared (slot 9).
+        diplomacy_turn(&mut d, &r, &parties, &PlanetCounts::default(), &mut rng);
+        assert_eq!(d.wars(a.id), 3);
+        d.clear_counters();
+        assert_eq!(d.wars(a.id), 0);
+        assert_eq!(d.wars(EmpireId(9)), 0);
+    }
+
+    #[test]
+    fn pronouncements_read_leave_messages_pending() {
+        let mut r = rules();
+        r.gravitation = [0; 10];
+        let (a, b, c) = (party(0, 0, 0), party(1, 0, 0), party(2, 0, 0));
+        let parties = [a.clone(), b.clone(), c.clone()];
+        let mut d = Diplomacy::default();
+        establish(&mut d, &r, &a, &b, 1);
+        establish(&mut d, &r, &a, &c, 1);
+        d.send(Message::new(IMPOSE_SANCTIONS, b.id, a.id, 3, false))
+            .unwrap();
+        d.send(Message::new(ATTABOY, c.id, a.id, 3, false)).unwrap();
+        // A declaration of war has its own report.
+        d.send(Message::new(DECLARE_WAR, a.id, b.id, 3, false))
+            .unwrap();
+        let mut rng = GameRng::new(4);
+        diplomacy_turn(&mut d, &r, &parties, &PlanetCounts::default(), &mut rng);
+        let pending: Vec<EmpireId> = d
+            .reports
+            .iter()
+            .filter(|x| x.kind == crate::reports::kind::PENDING_MESSAGES)
+            .map(|x| x.empire)
+            .collect();
+        assert_eq!(pending, [a.id], "once, and not for the war");
+        let last = d.reports.last().unwrap();
+        assert_eq!(last.kind, crate::reports::kind::PENDING_MESSAGES);
+        assert!(last.value1.is_none() && last.value2.is_none());
     }
 }

@@ -154,9 +154,14 @@ messages (next pass).
 
 ### The turn
 
-`0x5be770` runs in the galaxy's ageing step after the treasury. It walks
-every record in map order (`0x5b2420` on each), then applies the size
-check. The port runs it at the end of the ageing step, right after
+`0x5be770` runs in the galaxy's ageing step after the treasury. It runs
+the senate's turn (`0x5c19e0`), walks every record in map order
+(`0x5b2420` on each), then applies the size check. Each record's turn
+returns whether either side's turn (`0x5b3a20`) read, for the local
+player, a pronouncement other than kinds 9, 10 and 14 (those have
+reports of their own); if any did, the local player gets one
+`PendingMessages` report, with no values, before the size check (ported
+for every empire, plan 9.9). The port runs it at the end of the ageing step, right after
 marking who has seen whom and making contact, which the original does
 during the systems' and empires' own turns.
 
@@ -301,10 +306,16 @@ order:
 `0x5b34a0`, war: stance 3, the war counter 0, agreements (`+0x38`) and
 the treaty (`+0x30`) dropped, flags 4 and 8 of both sides cleared, and
 turns of enforced peace 0. If there was a message at `+0x2c`, it is
-dropped and `0x5befa0` applies `MoralOutrage` `EndEnforcedPeace` (halved
-with cause) to the declarer's relations with every empire, by Senate
-membership, when a game setting's percent roll passes. `0x5befa0` itself
-(`diplomacy::moral_outrage`): for each relation of the culprit's with
+dropped and `0x5befa0` applies `MoralOutrage` `EndEnforcedPeace` (row 0,
+scale 1, halved with cause) to the declarer's relations with every
+empire, by Senate membership. The chance passed is the constant 1 (not a
+game setting): `0x5befa0` needs no roll at 100 or more, otherwise a roll
+of 1 to 100 at most the chance, so a 1 in 100 roll (plan 9.9). The peace
+at `+0x2c` is itself dropped by every relation turn (`0x5b2420`) once the
+enforced peace is over and the stance is not war, so only a war declared
+during an enforced peace costs this. Ported in
+`diplomacy::end_enforced_peace` (`start_war` says whether a peace was
+held). `0x5befa0` itself (`diplomacy::moral_outrage`): for each relation of the culprit's with
 contact, the row's `Senate` column when both empires sit in the senate
 (`0x5c0c40` not -1), else `NonSenate` (`SenateBanned` is never picked
 here), rolled, times the caller's scale, applied as the other empire's
@@ -492,8 +503,9 @@ a planet records one planet and its value to the old owner (pass 108,
 original reads the figure from its last economy turn). The side turn
 weighs them as above, with `0x5bdd60` read as the empires at war with
 the victim. Not ported: the bases, the forces lost at a conquest, the
-unidentified callers (population), the side's `+0x30` exception, and
-last turn's score.
+unidentified callers (population) and the side's `+0x30` exception.
+Last turn's score is kept (`Side::last_war_score`, plan 9.9); nothing
+found reads it.
 
 ## Pass 48: trade agreements
 
@@ -551,11 +563,14 @@ held within -1 and 1. Then:
 `SendMessage` takes kinds 25 to 30; the size is worked out when the
 order is applied. The port counts no shared or nearby systems (the two
 star sets are not identified), so `ShareSystem` and `OneJumpAway` add
-nothing. The trade multiplier is 1. Research points go to the empire's
-points after the port's research has flowed into the fields this turn,
-so they do not reach the fields yet (when the original spends `+0x110`
-relative to the diplomacy step is not traced). `MinTradeAmt` and
-`ImprovementReq` are read by the AI, not ported.
+nothing. The trade multiplier is 1. The original spends `+0x110` in the
+next turn's step after the orders (`0x4ac530` calls `0x55cf00`), after
+slot 77 set it in the ageing and the diplomacy step added to it, so these
+points (and the senate's trade's, slot 307) reach the fields. The port
+spends a turn's points in its own ageing, so it keeps what the diplomacy
+adds (`Empire::research_carry`) and adds it to the next turn's points
+(plan 9.9; before, the next turn's points overwrote them).
+`MinTradeAmt` and `ImprovementReq` are read by the AI, not ported.
 
 ## Pass 49: sanctions, embargoes and ending agreements
 
@@ -587,7 +602,12 @@ including 7, 11 and 13, whose `OngoingMods` keep applying.
 
 The flags count, at the end of each relation's turn, into the other
 empire's counters (slot 308: `+0x5c8` at war, `+0x5cc` embargoed,
-`+0x5d0` sanctioned), which only the interface reads. What sanctions do
+`+0x5d0` sanctioned; `0x67d2b0`, called from the relation's turn
+`0x5b2420` in contact, after the drift, for both empires: at war, and the
+other side's flags 2 and 1), and slot 9 (`0x672960`) clears them after
+the computer players' orders. Slot 309 (`+0x5c8`) is the AI's number of
+wars; the interface reads the rest. Ported as `Diplomacy::counters`
+(plan 9.9). What sanctions do
 comes from their `OngoingMods`: shipped, `TradeAmt*=0.6` for sanctions
 and `*=0.1` for an embargo (and for `Increase Sanctions to Embargo`,
 which is kept beside the embargo it makes, so 0.01 together). `0x5b1fa0`
@@ -1074,8 +1094,8 @@ empire slot 329 allows it, and so is a message of the kind sent last
 play, sends lists 1 to 4 with `SendMessage` and gifts and list 5 with
 `SendOffer` (pass 182), and calls on allies with `CallAlly` (pass 188).
 Left out: the `FailMods` of a failed war check (applying them would change the relation from inside
-the orders). The number of wars is read as the relations at war (slot
-309's counter is not ported), place as the last power snapshot's, and
+the orders). The number of wars is slot 309's counter
+(`Diplomacy::wars`, plan 9.9), place as the last power snapshot's, and
 slot 329 as never allowing war on the New Orions. Each side keeps the
 four counters and the last kind (`Side::proposal_turns`,
 `Side::last_sent`).

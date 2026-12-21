@@ -459,6 +459,9 @@ pub struct World<'a> {
     pub holdings: &'a [Holdings],
     /// Stars in the galaxy.
     pub stars: i64,
+    /// Each slot's place in the last power snapshot, 1 the strongest
+    /// (`0x6ba1b0`), once the galaxy has one (`0x6b9cf0`).
+    pub ranks: Option<&'a [u8]>,
 }
 
 impl World<'_> {
@@ -485,7 +488,7 @@ pub fn senate_turn(
     let dues = dues(senate, world);
     count_votes(senate, world);
     resolve_bills(senate, diplomacy, world, rng);
-    find_leaders(senate, rng);
+    find_leaders(senate, world.ranks, rng);
     if senate.election {
         let before = senate.president;
         elect(senate);
@@ -669,6 +672,30 @@ fn resolve_bills(
             }
             Outcome::Passed => {
                 take_effect(&b, senate, diplomacy, world);
+                // Bill slot 3 (`0x5c4240`): every member hears the row's
+                // `Start Sitrep`, with the bill. The proposals' have no
+                // `ReportType` row, so only the laws' are shown.
+                let start = match b.id {
+                    BillId::Proposal(k) => kind::IDS
+                        .get(usize::from(k))
+                        .and_then(|id| world.rules.proposal(id))
+                        .map(|r| r.start_sitrep.as_str()),
+                    BillId::Law(row) => world
+                        .rules
+                        .laws
+                        .get(usize::from(row))
+                        .map(|l| l.start_sitrep.as_str()),
+                };
+                if let Some(start) = start.filter(|s| !s.is_empty()) {
+                    for e in sitting(senate) {
+                        told.push(crate::reports::Report::new(e, start).value1(
+                            crate::reports::Value::Bill {
+                                id: b.id,
+                                target: b.target,
+                            },
+                        ));
+                    }
+                }
                 if let BillId::Law(row) = b.id {
                     b.turns = duration(world.rules, row, rng);
                     senate.laws.push(b);
@@ -880,13 +907,28 @@ fn duration(rules: &SenateRules, row: u16, rng: &mut GameRng) -> i64 {
         .sum()
 }
 
-/// `0x5c2610`: the two members (or the New Orions) with the most votes.
-/// A three-way tie is settled by a roll of 0 to 2: 0 or 1 takes that
-/// place. (With the galaxy's rankings set, `0x6b9cf0`, the original
-/// settles ties by rank instead; not ported.)
-fn find_leaders(senate: &mut Senate, rng: &mut GameRng) {
+/// `0x5c2610`: the two members (or the New Orions) with the most votes,
+/// in slot order. A three-way tie (both leaders' votes equal to this
+/// empire's) is settled:
+///
+/// * before the galaxy has a power snapshot (`0x6b9cf0`), by a roll of 0
+///   to 2: 0 or 1 takes that place;
+/// * after, by the places in it (`0x6ba1b0`, 1 the strongest). Placed
+///   above the first leader: above the second as well, it goes first and
+///   the first second; below the second, it takes the first's place; level
+///   with the second, a roll of 0 to 1 picks the place it takes. Else,
+///   placed above the second it takes the second's place; else, level
+///   with the first, the roll of 0 to 2 again. (So level with the second
+///   only, it stays out.)
+fn find_leaders(senate: &mut Senate, ranks: Option<&[u8]>, rng: &mut GameRng) {
     let mut best: [Option<EmpireId>; 2] = [None, None];
     let mut most: [i64; 2] = [-1, -1];
+    // An empire's place; an empty leader's (slot -1) reads as 0.
+    let place = |ranks: &[u8], e: Option<EmpireId>| {
+        e.and_then(|e| ranks.get(e.0 as usize))
+            .copied()
+            .unwrap_or(0)
+    };
     for i in 0..SLOTS {
         if senate.seats[i] <= seat::OBSERVER {
             continue;
@@ -900,8 +942,34 @@ fn find_leaders(senate: &mut Senate, rng: &mut GameRng) {
             best[1] = e;
             most[1] = v;
         } else if most[0] == most[1] && most[0] == v {
-            let u = rng.range_i64(0, 3) as usize;
-            if u < 2 {
+            let take = match ranks {
+                None => Some(rng.range_i64(0, 3) as usize).filter(|&u| u < 2),
+                Some(ranks) => {
+                    let (r0, r1, r) = (
+                        place(ranks, best[0]),
+                        place(ranks, best[1]),
+                        place(ranks, e),
+                    );
+                    if r < r0 {
+                        if r0 < r1 {
+                            best = [e, best[0]];
+                            most = [v, most[0]];
+                            None
+                        } else if r1 < r0 {
+                            Some(0)
+                        } else {
+                            Some(rng.range_i64(0, 2) as usize)
+                        }
+                    } else if r < r1 {
+                        Some(1)
+                    } else if r0 == r {
+                        Some(rng.range_i64(0, 3) as usize).filter(|&u| u < 2)
+                    } else {
+                        None
+                    }
+                }
+            };
+            if let Some(u) = take {
                 best[u] = e;
                 most[u] = v;
             }
@@ -1028,6 +1096,7 @@ mod tests {
         drules: DiplomacyRules,
         parties: Vec<Party>,
         holdings: Vec<Holdings>,
+        ranks: Option<Vec<u8>>,
         rng: GameRng,
     }
 
@@ -1054,6 +1123,7 @@ mod tests {
                     })
                     .collect(),
                 parties,
+                ranks: None,
                 rng: GameRng::new(3),
             }
         }
@@ -1065,6 +1135,7 @@ mod tests {
                 parties: &self.parties,
                 holdings: &self.holdings,
                 stars: 50,
+                ranks: self.ranks.as_deref(),
             };
             senate_turn(&mut self.senate, &mut self.diplomacy, &world, &mut self.rng)
         }
@@ -1255,6 +1326,7 @@ mod tests {
             parties: &g.parties,
             holdings: &g.holdings,
             stars: 0,
+            ranks: None,
         };
         take_effect(&b, &mut g.senate, &mut g.diplomacy, &world);
         assert!(!g.senate.sits(EmpireId(1)));
@@ -1264,5 +1336,107 @@ mod tests {
         assert_eq!(g.senate.seat(EmpireId(1)), seat::OBSERVER);
         take_effect(&b, &mut g.senate, &mut g.diplomacy, &world);
         assert_eq!(g.senate.seat(EmpireId(1)), seat::MEMBER);
+    }
+
+    #[test]
+    fn leader_ties_go_by_power_rank() {
+        let e = |i: u32| Some(EmpireId(i));
+        // Three members level on 10 votes: 0 and 1 lead when 2 is reached.
+        let leaders = |ranks: Option<&[u8]>, seed: u64| {
+            let mut s = Senate::new((0..3).map(EmpireId));
+            s.votes[..3].copy_from_slice(&[10, 10, 10]);
+            find_leaders(&mut s, ranks, &mut GameRng::new(seed));
+            s.leaders
+        };
+        // Above both: first, and the first leader second.
+        assert_eq!(leaders(Some(&[2, 3, 1]), 0), [e(2), e(0)]);
+        // Above the first, below the second: the first's place.
+        assert_eq!(leaders(Some(&[3, 2, 1]), 0), [e(2), e(1)]);
+        // Above the second only: the second's place.
+        assert_eq!(leaders(Some(&[1, 3, 2]), 0), [e(0), e(2)]);
+        for seed in 0..20 {
+            // Level with the second only: it stays out, no roll.
+            assert_eq!(leaders(Some(&[1, 2, 2]), seed), [e(0), e(1)]);
+            // Above the first, the leaders level: a roll of 0 to 1.
+            let l = leaders(Some(&[2, 2, 1]), seed);
+            assert!(l == [e(2), e(1)] || l == [e(0), e(2)], "{l:?}");
+            // Level with the first: the roll of 0 to 2.
+            let l = leaders(Some(&[2, 1, 2]), seed);
+            assert!(l == [e(2), e(1)] || l == [e(0), e(2)] || l == [e(0), e(1)]);
+        }
+        // Before any power snapshot, every tie rolls 0 to 2.
+        let seen: Vec<_> = (0..40).map(|s| leaders(None, s)).collect();
+        for l in [[e(2), e(1)], [e(0), e(2)], [e(0), e(1)]] {
+            assert!(seen.contains(&l), "{l:?}");
+        }
+        // More votes still win outright.
+        let mut s = Senate::new((0..3).map(EmpireId));
+        s.votes[..3].copy_from_slice(&[5, 10, 7]);
+        find_leaders(&mut s, Some(&[3, 2, 1]), &mut GameRng::new(1));
+        assert_eq!(s.leaders, [e(1), e(2)]);
+    }
+
+    #[test]
+    fn a_passed_bill_posts_its_start_sitrep() {
+        let heard = |g: &mut Game, k: &str| -> Vec<(u32, Option<crate::reports::Value>)> {
+            std::mem::take(&mut g.senate.reports)
+                .into_iter()
+                .filter(|r| r.kind == k)
+                .map(|r| (r.empire.0, r.value1))
+                .collect()
+        };
+        // A proposal.
+        let mut g = Game::new(3, &[3, 1, 1]);
+        g.rules.proposals[usize::from(kind::SANCTIONS)].start_sitrep = "OSPESSRP".into();
+        g.senate.next_law = 99;
+        let id = BillId::Proposal(kind::SANCTIONS);
+        let target = Some(EmpireId(2));
+        g.senate
+            .propose(EmpireId(0), kind::SANCTIONS, EmpireId(2))
+            .unwrap();
+        g.turn();
+        g.senate.second(EmpireId(1), id, target).unwrap();
+        g.senate.cast(EmpireId(0), id, target, vote::FOR).unwrap();
+        for _ in 0..3 {
+            g.turn();
+        }
+        assert!(heard(&mut g, "OSPESSRP").is_empty(), "still voting");
+        g.turn();
+        assert!(g.senate.is_punished(EmpireId(2), punish::SANCTIONS));
+        let bill = Some(crate::reports::Value::Bill { id, target });
+        assert_eq!(
+            heard(&mut g, "OSPESSRP"),
+            [(0, bill.clone()), (1, bill.clone()), (2, bill)]
+        );
+        // A law the senate put forward.
+        let mut g = Game::new(2, &[1, 1]);
+        g.rules.laws[0].start_sitrep = "LW01SSIT".into();
+        g.rules.laws[1].start_sitrep = "LW02SSIT".into();
+        g.senate.next_law = 0;
+        g.turn();
+        let BillId::Law(row) = g.senate.bills[0].id else {
+            panic!("a law");
+        };
+        let id = BillId::Law(row);
+        g.senate.second(EmpireId(1), id, None).unwrap();
+        g.senate.cast(EmpireId(0), id, None, vote::FOR).unwrap();
+        for _ in 0..4 {
+            g.turn();
+        }
+        assert_eq!(g.senate.laws.len(), 1);
+        let name = ["LW01SSIT", "LW02SSIT"][usize::from(row)];
+        let bill = Some(crate::reports::Value::Bill { id, target: None });
+        assert_eq!(heard(&mut g, name), [(0, bill.clone()), (1, bill)]);
+        // A failed bill posts none.
+        let mut g = Game::new(2, &[1, 1]);
+        g.rules.laws[0].start_sitrep = "LW01SSIT".into();
+        g.rules.laws[1].start_sitrep = "LW02SSIT".into();
+        g.senate.next_law = 0;
+        for _ in 0..3 {
+            g.turn();
+        }
+        let r = std::mem::take(&mut g.senate.reports);
+        assert!(r.iter().any(|r| r.kind == crate::reports::kind::BILL_FAIL));
+        assert!(!r.iter().any(|r| r.kind.starts_with("LW0")));
     }
 }

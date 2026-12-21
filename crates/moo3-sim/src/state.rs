@@ -428,6 +428,16 @@ impl GameState {
             &mut state.galaxy.systems,
             &mut state.fleets,
         );
+        // The war counters as the save's diplomacy left them (`+0x5c8`).
+        for (i, &slot) in e.slots.iter().enumerate() {
+            if let Some(p) = players.iter().find(|p| p.slot == slot) {
+                let c = p.empire.field_5c8.map(|v| v as i32);
+                if state.diplomacy.counters.len() <= i {
+                    state.diplomacy.counters.resize(i + 1, [0; 3]);
+                }
+                state.diplomacy.counters[i] = c;
+            }
+        }
         // The intelligence budget (budget item 8), which the office spends.
         for (i, &slot) in e.slots.iter().enumerate() {
             let item = players
@@ -1501,7 +1511,12 @@ impl GameState {
                 // Plus the `AddReseE` adds on the empire's lists, truncated
                 // (found ruins), at least 0.
                 let ruins = mods.add(crate::modifiers::Tag::new("AddReseE")).trunc();
-                e.research = (i.research + extra + ruins).max(0);
+                // Plus what last turn's diplomacy added (the senate's
+                // trade and research agreements, slot 307), which the
+                // original spends with them.
+                e.research = (i.research + extra + ruins)
+                    .max(0)
+                    .saturating_add(std::mem::take(&mut e.research_carry));
                 // The turn's points flow into the fields along the split
                 // made when orders were applied (`0x55cf00`): the AI's
                 // research ministry splits last turn's points with its new
@@ -2624,6 +2639,7 @@ impl GameState {
             parties: &parties,
             holdings: &holdings,
             stars: self.galaxy.stars.len() as i64,
+            ranks: (!self.events.history.is_empty()).then_some(&self.events.ranks[..]),
         };
         let electing = self.senate.election;
         let dues = crate::senate::senate_turn(
@@ -2657,6 +2673,7 @@ impl GameState {
                 e.treasury = e.treasury.saturating_add(d.au);
                 e.ledger.senate_trade = d.au;
                 e.research = e.research.saturating_add(d.research);
+                e.research_carry = e.research_carry.saturating_add(d.research);
             }
         }
         // Seats may have changed.
@@ -2673,11 +2690,13 @@ impl GameState {
         let told = std::mem::take(&mut self.diplomacy.reports);
         self.reports.extend(told);
         // Trade agreements' income waits for the next turn's start (empire
-        // `+0x334`); their research points add to this turn's (`+0x110`).
+        // `+0x334`); their research points add to this turn's (`+0x110`),
+        // which are spent in the next ([`Empire::research_carry`]).
         for g in gains {
             if let Some(e) = self.empire_mut(g.empire) {
                 e.trade_income = e.trade_income.saturating_add(g.income);
                 e.research = e.research.saturating_add(g.research);
+                e.research_carry = e.research_carry.saturating_add(g.research);
             }
         }
     }
@@ -3401,6 +3420,8 @@ impl GameState {
         for tf in &mut self.fleets.task_forces {
             tf.fresh = false;
         }
+        // Slot 9 also clears the war counters (`+0x5c8` to `+0x5d0`).
+        self.diplomacy.clear_counters();
         // The AI's last step checks the treasury (order 96).
         let computers: Vec<EmpireId> = buffers
             .iter()
