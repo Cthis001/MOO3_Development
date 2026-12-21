@@ -2746,6 +2746,15 @@ impl Hud {
             }
             None => Vec::new(),
         };
+        // An empire that lost its seat is shown DIPLOMACY in place of the
+        // senate (`0x43bb50` sets the remembered tab back to 0).
+        let me = main_screen::shown_empire(&session.state, session.player);
+        if self.fo_senate && !me.is_some_and(|me| main_screen::senate_tab_open(&session.state, me))
+        {
+            self.fo_senate = false;
+            self.fo_diplomacy = true;
+            self.fo_view = main_screen::DiplomacyView::Empires;
+        }
     }
 
     /// The open screen's layout, where it goes, and what it shows.
@@ -5054,6 +5063,13 @@ impl Hud {
             // The foreign office's tabs, and its DIPLOMACY in-box.
             if screen.name == main_screen::FOREIGN_OFFICE {
                 match opens.as_deref() {
+                    // Greyed, without a seat (`0x43bb50`): no click.
+                    Some(main_screen::SENATE_TAB)
+                        if !main_screen::shown_empire(state, player)
+                            .is_some_and(|me| main_screen::senate_tab_open(state, me)) =>
+                    {
+                        return (true, None);
+                    }
                     Some(main_screen::SENATE_TAB) => {
                         self.fo_senate = true;
                         self.fo_diplomacy = false;

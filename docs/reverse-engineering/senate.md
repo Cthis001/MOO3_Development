@@ -63,6 +63,18 @@ contact with every other; the election is 20 turns off, the president is
 the New Orions, a law comes forward after one turn and ballots are
 empty.
 
+**The foreign office's ORION SENATE tab** (`0x43bb50`, which builds the
+screen): when the player's empire has no seat at all (`0x5c0c40` gives
+-1) the tab (`OriSnBtn`, the layout's `OriSBtnR`) is disabled (slot
+`+0x8c`) with its words in colour 7 (black, `0x769680`) and given no
+click; an observer (0) or member opens it. A remembered senate tab (1)
+is set back to DIPLOMACY (0) then. The senate itself is there from the
+first turn; an empire whose race did not pick (or lose the coin toss
+for) a seat simply has none. In the long-run game (`AutoSave_00100`)
+only the New Orions sit, so the tab is greyed for the player, as the
+visual QA saw (plan 8.5). The port greys it the same way
+(`main_screen::senate_tab_open`).
+
 Every empire's contact pass (`0x67b3b0`) keeps two empires with seats in
 contact whatever they have seen. An empire that dies (`0x4ae1b0` calls
 `0x5c0670`) loses its seat.
