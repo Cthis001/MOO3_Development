@@ -90,8 +90,8 @@ Each region keeps an unrest score (`+0x20`, region slot 4) and a state
 4. If the score is at least 0, or the region is not content, the unrest
    check runs on `trunc(score)`, and a non-zero result moves the state,
    clamped to 0 (Content) and 4 (Revolt).
-5. `0x6be950`: a region in revolt rolls two `[1, 51)` dice and calls
-   region slot 64 with the total (the revolt itself; not traced).
+5. `0x6be950`: a peopled region in revolt rolls two `[1, 51)` dice and
+   calls region slot 64 with the total: the revolt itself (below, row 9.8).
 
 The planet's unrest (planet slot 179, `0x699a20`) is the highest of its
 regions' scores, and at least 0; the viceroy reads it.
@@ -103,6 +103,46 @@ each region's oppression and unrest update, then production with the
 regions' new states. Starvation unrest is ported too (see Starvation below), and so are the
 two Harvester causes (11 and 12; see
 [`economy-turn.md`](economy-turn.md), "Harvesters feeding").
+
+### The revolt (`0x6be950`, row 9.8)
+
+`0x6be950` is the tail of region slot 3 (`0x6be820`), which takes a
+pointer to a count. After the score and the check, when the region's
+population (`+0x10`, compared with `0x6f44d0`) is above 0 and its state
+(`+0x1c`) is 4 (Revolt):
+
+1. Two `rng_range(1, 0x33)` draws on the galaxy's stream (`+0xb0`), one
+   after the other: the strength is their sum, 2 to 100.
+2. Region vtable `+0x100`, slot 64, is `0x6c0620`: the same collateral
+   damage a bombardment does (see
+   [`ground-combat.md`](ground-combat.md), "Bombardment", a region's share), called
+   with target class 2 (`CollatCl`), that strength, the same stream and
+   empire -1, so no attack event (`0x5becb0`) is posted. It picks
+   weighted targets among the region's buildings and areas
+   (`CollatSz`/`CollatDs`, class 2 doubled), pulls a stripped area down
+   one time in ten, then `strength / 5` times the population loses
+   `0.02 x population / max` (max: the region's room for the race). It
+   returns how many
+   buildings and areas went, which slot 3 adds to the count.
+
+The caller is planet slot 359 (`0x699630`, the star step): after the
+forced labourers' cause (kind 9) it runs every region's slot 3 (the
+regions at `+0xfc` to `+0x100`), summing the counts, and sets planet
+`+0x14c` to the highest state. If the planet's owner is the local player
+and the count is above 0 it posts `RevoltDestroyBuildings` (string
+`0x92a234`, referenced at `0x6997b3`) through `0x587170` with the planet
+as `%Value1%` and the count (`0x6e9b40`) as `%Value2%`. The sitrep texts
+`REVOL001` to `REVOL003` show it as "Buildings Destroyed". A computer
+empire's revolts wreck the same, with no report. A planet that leaves in
+revolt is `RevoltPlanetLeft` (`0x6aeca0`, see `breakaway.rs`).
+
+**In the port**: `government::revolt` (two `range_i64(1, 51)` draws, then
+`planet_buildings::collateral` with class 2 and
+`ground::bombard_population`), run from `homeworld::produce` right after
+each region's unrest update; the planet's total goes to the owner as
+`reports::kind::REVOLT_DESTROY_BUILDINGS` (every owner gets the report,
+since the port has no local player in the rules; the client shows only its
+own). Tests: `planet_buildings::tests::a_revolt_wrecks_its_region`.
 
 ### When unrest is worked out (pass 168)
 
@@ -175,6 +215,31 @@ from 3.77 to 0.52, with 28 exact (5 before). Most of what is left is the
 computer empires' own choice of unrest budget: with the save's budgets put
 in, 43 are exact. The other nine are not explained: two are 3 too low, one
 new colony reads 0 in the save, and the rest are off by 0.3 to 1.3.
+
+**Re-measured (row 9.8)** with `autosave_compare::planet_unrest` on the
+same saves (`savegames_backup/AutoSaveHistory`, turns 6 to 10): 48 of 52
+planet turns were exact on main (passes after 168 had fixed five of the
+nine), now 50 of 52, and every tax rate matches. The four that were left:
+
+- **Two capitals** (Baztutil turn 6, Elaraa turn 9) were one calming entry
+  too calm. Each had just finished a second government area. Area slot 33
+  stores the planet's staffing in the area (`+0x28`) when planet slot 31
+  runs, before the build queue, so an area finished this turn has no
+  staffing until next turn: its capacity is only what forced labourers
+  give, under level 0, and its slot 4 pushes no calming (its tax entry is
+  x1). It still counts in `GovDimRet`. Fixed: `homeworld::produce` notes
+  the areas the build queue just finished and `gov_areas::Staffing` gives
+  them 0 for the rest of the turn (test
+  `real_new_government_areas_calm_from_the_next_turn`).
+- **Two are the random events' dice**, not unrest: on turn 7 the port's
+  event row 26 (`MdUnrest x1.05`) struck Vunuurlis and the original's did
+  not; on turn 8 the port's row 40 (`+15 MdUnrest`) struck the new colony
+  Ktekazeer where the original's row 26 did. They follow the RNG drift
+  of the event step (row 7.4).
+
+The trunc-equal raw differences on Maarag (turn 6) and Elaraa (turn 8)
+come from the computer empires' unrest budget item (item 3 exact 34 of
+36), the finance adviser's choice (row 7.4).
 
 ### Causes of unrest (`0x685c50`)
 
@@ -605,8 +670,36 @@ The planet manager sets every planet's tax rate, gated by planet slot 241
 5. Capped at 450 (45 %, `0x922e78`); no lower bound.
 6. If the rate changed, order 4 with the new value.
 
-A step can be smaller when an order 4 for the planet is already queued
-(the queued order's turn limits it); not ported. Because the rate is
+**A kept order holds the viceroy back** (row 9.8). `param_2` is the
+empire's AI (`tAICommerce`); its slot 7 (`0x61b550`) gathers the records
+of type 4 whose target is the planet and the viceroy takes the last one.
+A record is made when an order 4 that a person issued (order `+0x14` is
+0) is carried out (`tAICommandOneArg` slot 11, `0x61ce10`, through
+`tAICommerce` slot 4, `0x641f90`, which first drops an equal record for
+the same target). Its fields (`0x6420d0`, from the table at `0x9c5300`):
+`+0` the rate, `+0x34` set, `+0x40` a weight of `2 x (ruler's ability +
+5)` (leader slots 19 and 21; 22 with no ruler), `+0x51` 10 turns. Each
+turn `tAICommerce` slot 15 (`0x61b3e0`) drops records with under 1 turn
+left, then takes a turn and 2 from the weight off each. With such a record:
+
+- `step = min(10, max(0, 10 - ceil(weight)))` (`0x6f3bb0` rounds up);
+  at 0 the viceroy leaves the rate alone.
+- Otherwise it works as above with that step, and when the step is under
+  10 the new rate stays within `step` of the kept rate.
+
+So a rate a person sets holds for about five turns, then the viceroy
+eases off it. The viceroy's own orders carry `+0x10` (the planet) and
+make no record. The new-game screen (`0x578ba0`) issues orders 4 and 5 at
+the empire's own id, so the records in the saves (targets `0x0400002C`
+and so on, weights 28 and 30) never match a planet. Where slot 15 is
+called was not found; the port ages the records at the start of each
+turn's orders, which the saves cannot tell apart.
+
+**In the port**: `empire.kept_taxes` (`government::KeptTax`), kept by
+`SetPlanetTax` from a person and aged in `apply_orders`, and
+`government::kept_step` into `viceroy_rate` (tests
+`a_kept_tax_order_holds_the_viceroy_back`, `real_viceroy_switch`). Saves
+from the original bring no records in. Because the rate is
 stored as `n / 1000` truncated to 1/65536, it reads back one lower the
 next turn, so the rate climbs by 9 thousandths a turn after the first.
 

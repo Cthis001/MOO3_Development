@@ -210,8 +210,14 @@ pub fn infrastructure_pushes(cx: &Context<'_>, planet: &Planet) -> Pushes {
     out
 }
 
+/// Each area's staffing (area `+0x28`), by region and area slot. Area
+/// slot 33 stores the planet's staffing there when planet slot 31 runs,
+/// before the build queue, so an area finished this turn has 0 until next
+/// turn's (row 9.8, pass 168's differences).
+pub type Staffing<'a> = &'a dyn Fn(usize, usize) -> Fixed;
+
 /// Every government area's slot 4 on a planet (`0x66bc60`). `cx` holds
-/// the planet's lists after every slot 5, `staffing` is the planet's and
+/// the planet's lists after every slot 5, `staffing` is each area's and
 /// `govmod` is `Governmod` `GovDEAUnrestReduction` for the owner's
 /// government. The efficiency is `BaseCapacity` `Extra` plus the `GovEff`
 /// adds, times its multipliers, the region's infrastructure and the
@@ -219,21 +225,21 @@ pub fn infrastructure_pushes(cx: &Context<'_>, planet: &Planet) -> Pushes {
 pub fn unrest_and_tax_pushes(
     cx: &Context<'_>,
     planet: &Planet,
-    staffing: Fixed,
+    staffing: Staffing<'_>,
     govmod: Fixed,
 ) -> Pushes {
     let mut out = Pushes::default();
     let dim = diminishing(cx.dea, count(planet));
     let unrest = &cx.dea.gov_unrest_reduce;
     let tax = &cx.dea.gov_tax_money;
-    each_area(cx, planet, AreaKind::Government, |acx, _, region, slot| {
+    each_area(cx, planet, AreaKind::Government, |acx, i, region, slot| {
         let eff = acx
             .mods
             .apply(GOVERNMENT_EFFICIENCY, base_efficiency(cx.dea))
             * region.infrastructure
             * economy::gravity_efficiency(acx, planet);
         let labourers = economy::labourers(region, slot);
-        let lv = level(government_capacity(acx, staffing, labourers));
+        let lv = level(government_capacity(acx, staffing(i, slot), labourers));
         let tl = level(corruption_capacity(acx, labourers));
         let (system, imperial) = seats(region, slot);
         let calm = |v: Fixed| entry(UNREST, Combine::Sub, v);
@@ -304,12 +310,17 @@ fn reach(kind: AreaKind) -> [i64; 3] {
 
 /// What one planet's areas of `kind` count for (slot 3, `0x66da60` and
 /// `0x66e9a0`): `far` holds only the planet's own.
-pub fn sharing(cx: &Context<'_>, planet: &Planet, staffing: Fixed, kind: AreaKind) -> Sharing {
+pub fn sharing(
+    cx: &Context<'_>,
+    planet: &Planet,
+    staffing: Staffing<'_>,
+    kind: AreaKind,
+) -> Sharing {
     let mut out = Sharing::default();
     let [own, system, far] = reach(kind);
-    each_area(cx, planet, kind, |acx, _, region, slot| {
+    each_area(cx, planet, kind, |acx, i, region, slot| {
         let n = economy::labourers(region, slot);
-        let level = economy::capacity_with(acx, kind, staffing, n).trunc();
+        let level = economy::capacity_with(acx, kind, staffing(i, slot), n).trunc();
         out.planet += usize::from(level >= own);
         out.system += usize::from(level >= system);
         out.far += usize::from(level >= far);
@@ -335,7 +346,7 @@ pub fn far_calm(dea: &DeaTables, kind: AreaKind, v: Fixed, n: usize) -> Entry {
 pub fn military_pushes(
     cx: &Context<'_>,
     planet: &Planet,
-    staffing: Fixed,
+    staffing: Staffing<'_>,
     govmod: Fixed,
     n: Sharing,
 ) -> Pushes {
@@ -346,7 +357,8 @@ pub fn military_pushes(
         let eff = area_efficiency(acx, region, AreaKind::Military, MILITARY_EFFICIENCY)
             * economy::gravity_efficiency(acx, planet);
         let labourers = economy::labourers(region, slot);
-        let level = economy::capacity_with(acx, AreaKind::Military, staffing, labourers).trunc();
+        let level =
+            economy::capacity_with(acx, AreaKind::Military, staffing(i, slot), labourers).trunc();
         let value = |row: usize| cx.dea.mil_dea[2][row] * govmod * eff;
         out.regions.push((i, calm(value(0))));
         if level >= 2 {
@@ -370,15 +382,21 @@ pub fn military_pushes(
 /// Every recreation area's slot 4 on a planet (`0x66e3d0`). Each calms its
 /// planet, from level 3 the owner's side of the system, and from 4 the
 /// owner's systems one lane away. Gravity does not touch it.
-pub fn recreation_pushes(cx: &Context<'_>, planet: &Planet, staffing: Fixed, n: Sharing) -> Pushes {
+pub fn recreation_pushes(
+    cx: &Context<'_>,
+    planet: &Planet,
+    staffing: Staffing<'_>,
+    n: Sharing,
+) -> Pushes {
     let mut out = Pushes::default();
     let calm = |v: Fixed| entry(UNREST, Combine::Sub, v);
     let dim = &cx.dea.rec_dim_ret;
     let rows = &cx.dea.rec_dea[RECREATION_CALM];
-    each_area(cx, planet, AreaKind::Recreation, |acx, _, region, slot| {
+    each_area(cx, planet, AreaKind::Recreation, |acx, i, region, slot| {
         let eff = area_efficiency(acx, region, AreaKind::Recreation, RECREATION_EFFICIENCY);
         let labourers = economy::labourers(region, slot);
-        let level = economy::capacity_with(acx, AreaKind::Recreation, staffing, labourers).trunc();
+        let level =
+            economy::capacity_with(acx, AreaKind::Recreation, staffing(i, slot), labourers).trunc();
         let mut own = eff * dim[n.planet.min(10)][0] * rows[0];
         if level >= 2 {
             own += eff * dim[n.planet.min(10)][1] * rows[1];

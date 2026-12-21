@@ -2941,6 +2941,109 @@ fn real_areas_are_built_into_regions() {
             && z.state == moo3_sim::zoning::BUILT));
 }
 
+/// A government area finished this turn has no staffing yet (area slot 33
+/// stores it before the build queue runs), so it calms nothing until the
+/// next turn, while one already there does (row 9.8, pass 168's
+/// differences on two capitals in the autosaves).
+#[test]
+fn real_new_government_areas_calm_from_the_next_turn() {
+    use moo3_sim::economy::AreaKind;
+    use moo3_sim::{
+        Command, CommandBuffer, Controller, EmpireSetup, GalaxyConfig, GameState, Issuer, RaceRules,
+    };
+    let Some(install) = moo3_data::Install::from_env() else {
+        eprintln!("skipped: set MOO3_INSTALL_DIR to a Master of Orion 3 install to run");
+        return;
+    };
+    let g = install.unwrap().rules().unwrap().game_rules().unwrap();
+    let config = GalaxyConfig {
+        star_count: 40,
+        systems: Some(std::sync::Arc::new(g.stars.clone())),
+        races: Some(RaceRules::new(&g, 2)),
+        ..GalaxyConfig::default()
+    };
+    let setups = [EmpireSetup {
+        name: "E0".into(),
+        controller: Controller::Human,
+        start: Default::default(),
+        race: 0,
+        banner: Default::default(),
+        picks: None,
+    }];
+    let mut s = GameState::with_empires(7, &config, &setups);
+    let me = s.empires[1].id;
+    let home = s.empires[1].home.unwrap();
+    let index = |s: &GameState| {
+        s.galaxy.systems[home.0 as usize]
+            .as_ref()
+            .unwrap()
+            .planets
+            .iter()
+            .position(|p| p.owner == Some(me))
+            .unwrap()
+    };
+    let i = index(&s);
+    let planet =
+        |s: &GameState| s.galaxy.systems[home.0 as usize].as_ref().unwrap().planets[i].clone();
+    let orbit = planet(&s).orbit;
+    let places = |s: &GameState| -> Vec<(usize, usize)> {
+        let p = planet(s);
+        let mut out = Vec::new();
+        for (r, region) in p.body.regions.iter().enumerate() {
+            for (slot, a) in region.areas.0.iter().enumerate() {
+                if *a == Some(AreaKind::Government) {
+                    out.push((r, slot));
+                }
+            }
+        }
+        out
+    };
+    let order = Command::BuildArea {
+        star: home,
+        orbit,
+        kind: AreaKind::Government.code(),
+        at: u8::MAX,
+    };
+    let mut b = CommandBuffer::new(Issuer::Empire(me), 0);
+    b.push(order);
+    let mut before = s.clone();
+    let report = s.advance(&[b]);
+    assert!(report.rejected.is_empty(), "{:?}", report.rejected);
+    let had = places(&s);
+    let mut new = None;
+    for _ in 0..60 {
+        before = s.clone();
+        s.advance_turn();
+        let now = places(&s);
+        if now.len() > had.len() {
+            new = now.into_iter().find(|p| !had.contains(p));
+            break;
+        }
+    }
+    let (region, slot) = new.expect("the government area is built");
+    // The same area, there from the start of the turn instead.
+    let mut there = before.clone();
+    {
+        let p = &mut there.galaxy.systems[home.0 as usize]
+            .as_mut()
+            .unwrap()
+            .planets[i];
+        let code = u16::from(AreaKind::Government.code());
+        p.improvement_queue
+            .retain(|q| !(q.building.is_none() && q.design == code));
+        p.body.regions[region].areas.0[slot] = Some(AreaKind::Government);
+    }
+    there.advance_turn();
+    assert_eq!(places(&there), places(&s));
+    let unrest =
+        |s: &GameState| -> Vec<Fixed> { planet(s).body.regions.iter().map(|r| r.unrest).collect() };
+    let (fresh, old) = (unrest(&s), unrest(&there));
+    assert!(
+        fresh.iter().zip(&old).all(|(a, b)| a > b),
+        "fresh {fresh:?} old {old:?}"
+    );
+}
+
 /// A rich planet works out a gift for its empire at the end of the turn
 /// and the ledger shows it; order 101 stops it. Order 103 marks an area:
 /// the next turn pulls it down, pays some of its price back and zones the
@@ -3115,6 +3218,13 @@ fn real_viceroy_switch() {
     let report = s.advance(&[b]);
     assert!(report.rejected.is_empty(), "{:?}", report.rejected);
     let rate = moo3_core::Fixed::from_int(50).div_int(1000);
+    // The empire keeps the person's order for ten turns (9.8).
+    let kept = &s.empires[1].kept_taxes;
+    assert_eq!(kept.len(), 1, "{kept:?}");
+    assert_eq!(
+        (kept[0].star, kept[0].orbit, kept[0].rate),
+        (home, orbit, 50)
+    );
     for _ in 0..3 {
         s.advance_turn();
         let p = planet(&s);
@@ -3129,6 +3239,24 @@ fn real_viceroy_switch() {
         on: true,
     });
     s.advance(&[b]);
+    // The kept order holds the viceroy within a step of the person's rate
+    // while it lasts (a weight of 10 or more holds it still; the weight
+    // starts at twice the ruler's ability and 5), and is gone eleven
+    // turns after the order.
+    for _ in 0..7 {
+        // The turn ages the record before the viceroy reads it.
+        let mut aged = s.empires[1].kept_taxes.clone();
+        moo3_sim::government::age_kept_taxes(&mut aged);
+        let step = moo3_sim::government::kept_step(&aged, home, orbit);
+        s.advance_turn();
+        let p = planet(&s);
+        let now = (p.tax_rate * moo3_core::Fixed::from_int(1000)).trunc();
+        // (A step of 10 is the viceroy's own: no pull toward the order.)
+        if let Some((kept, step)) = step.filter(|&(_, step)| step < 10) {
+            assert!((now - kept).abs() <= step.max(1), "{now} {kept} {step}");
+        }
+    }
+    assert!(s.empires[1].kept_taxes.is_empty());
     s.advance_turn();
     let p = planet(&s);
     assert!(!p.viceroy_off);

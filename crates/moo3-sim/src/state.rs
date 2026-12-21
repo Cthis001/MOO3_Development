@@ -1409,6 +1409,7 @@ impl GameState {
                     slave_oppression: e.slave_oppression,
                     effects: fx,
                     holdings: &e.holdings,
+                    kept_taxes: &e.kept_taxes,
                 })
                 .collect();
             let rates = self.fleet_rules.as_ref().map(|r| r.maintenance);
@@ -1472,6 +1473,14 @@ impl GameState {
                     };
                     let planet = Value::Planet { star, orbit };
                     self.reports.push(Report::new(e.id, kind).value1(planet));
+                }
+                for (star, orbit, count) in i.revolts {
+                    use crate::reports::{kind, Report, Value};
+                    self.reports.push(
+                        Report::new(e.id, kind::REVOLT_DESTROY_BUILDINGS)
+                            .value1(Value::Planet { star, orbit })
+                            .value2(Value::Number(i64::from(count))),
+                    );
                 }
                 e.treasury = e.treasury.saturating_add(i.taxes);
                 e.ledger.taxes = i.taxes;
@@ -3359,6 +3368,12 @@ impl GameState {
     }
 
     fn apply_orders(&mut self, orders: &[CommandBuffer], report: &mut TurnReport) {
+        // Each empire's AI ages the orders it keeps as its turn starts
+        // (`tAICommerce` slot 15), before this turn's orders are carried
+        // out.
+        for e in &mut self.empires {
+            crate::government::age_kept_taxes(&mut e.kept_taxes);
+        }
         // What each empire's units cost as the turn finds them (`+0x2bc`
         // and `+0x2c0`, kept by the economy turn): what the finance
         // adviser reads, and what the maintenance budget is held against
@@ -4796,6 +4811,22 @@ impl GameState {
                 // 1000).
                 self.own_planet_mut(id, *star, *orbit)?.tax_rate =
                     Fixed::from_int(i64::from(*rate)).div_int(1000);
+                // The empire's AI keeps it, which holds the viceroy back
+                // (`0x61ce10`; the viceroy's own changes are not orders
+                // here, so every order 4 is a person's).
+                if let Some(e) = self.empires.iter_mut().find(|e| e.id == id) {
+                    let ability = e.ruler.as_ref().map(|r| r.ability);
+                    crate::government::keep_tax_order(
+                        &mut e.kept_taxes,
+                        crate::government::KeptTax {
+                            star: *star,
+                            orbit: *orbit,
+                            rate: i64::from(*rate),
+                            weight: crate::government::kept_tax_weight(ability),
+                            turns: crate::government::KEPT_TAX_TURNS,
+                        },
+                    );
+                }
                 Ok(())
             }
             (

@@ -1354,6 +1354,9 @@ pub(crate) struct EmpireEconomy<'a> {
     pub effects: &'a [Entry],
     /// Its systems and planets in the order it gained them.
     pub holdings: &'a crate::sharing::Holdings,
+    /// The person's tax orders its AI keeps, which hold the viceroy back
+    /// ([`crate::government::KeptTax`]).
+    pub kept_taxes: &'a [crate::government::KeptTax],
 }
 
 /// The modifiers a planet's economy starts from: the race's and the
@@ -1497,6 +1500,30 @@ where
     })
 }
 
+/// The areas finished this turn, by star, planet, region and area slot:
+/// their staffing (area `+0x28`) is still 0 (see
+/// [`crate::gov_areas::Staffing`]).
+pub(crate) type FreshAreas = std::collections::BTreeSet<(usize, usize, usize, usize)>;
+
+/// Every area on every planet, with its kind.
+fn all_areas(
+    systems: &[Option<StarSystem>],
+) -> std::collections::BTreeSet<(usize, usize, usize, usize, usize)> {
+    let mut out = std::collections::BTreeSet::new();
+    for (star, s) in systems.iter().enumerate() {
+        for (i, p) in s.iter().flat_map(|s| s.planets.iter().enumerate()) {
+            for (r, region) in p.body.regions.iter().enumerate() {
+                for (slot, kind) in region.areas.0.iter().enumerate() {
+                    if let Some(kind) = kind {
+                        out.insert((star, i, r, slot, *kind as usize));
+                    }
+                }
+            }
+        }
+    }
+    out
+}
+
 /// What every owned planet's government areas push this turn
 /// (`crate::gov_areas`): for each star, then each of its planets, the
 /// entries its lookups read on top of [`planet_modifiers`] (its own list,
@@ -1509,6 +1536,7 @@ fn government_areas(
     systems: &mut [Option<StarSystem>],
     lanes: &[crate::lanes::Lane],
     empires: &[EmpireEconomy<'_>],
+    fresh: &FreshAreas,
 ) -> AreaLists {
     use crate::gov_areas::{
         count, infrastructure, infrastructure_pushes, military_pushes, recreation_pushes, sharing,
@@ -1546,7 +1574,12 @@ fn government_areas(
                 let mods = planet_modifiers(&info, rules, e.effects, p);
                 let locals = locals(rules, &info, p);
                 let cx = planet_context(rules, &info, p, &mods, &locals);
-                let n = sharing(&cx, p, staffing(p), kind);
+                let own = staffing(p);
+                let at = |r: usize, slot: usize| match fresh.contains(&(star, i, r, slot)) {
+                    true => Fixed::ZERO,
+                    false => own,
+                };
+                let n = sharing(&cx, p, &at, kind);
                 shared.insert((star, i, kind as usize), n.planet);
                 let mut add = |at: usize, system: usize| {
                     let to: &mut Sharing = lists.sharing.entry((at, o, kind as usize)).or_default();
@@ -1607,7 +1640,12 @@ fn government_areas(
             }
             let mut mods = planet_modifiers(&info, rules, e.effects, p);
             mods.0.extend(lists.read(star, i, o));
-            let staffing = staffing(p);
+            let planet_staffing = staffing(p);
+            let staffing = |r: usize, slot: usize| match fresh.contains(&(star, i, r, slot)) {
+                true => Fixed::ZERO,
+                false => planet_staffing,
+            };
+            let staffing: crate::gov_areas::Staffing<'_> = &staffing;
             let govmod = |row: usize| {
                 let row = rules.government.governmod.get(row);
                 row.and_then(|r| r.get(usize::from(e.government)))
@@ -1772,6 +1810,9 @@ pub(crate) struct EmpireIncome {
     /// What repeating military queues order again (`0x665470` posts order
     /// 61 for each item finished), in the order they finished.
     pub repeats: Vec<crate::Command>,
+    /// Planets whose revolts destroyed something this turn, by star and
+    /// orbit, with how many buildings and areas went.
+    pub revolts: Vec<(moo3_core::StarId, u8, u32)>,
 }
 
 /// The ability of the leader in a planet's job (kinds `0x7`, `0x15` and
@@ -1955,8 +1996,9 @@ fn plan_gifts(
     lanes: &[crate::lanes::Lane],
     empires: &[EmpireEconomy<'_>],
     income: &mut [EmpireIncome],
+    fresh: &FreshAreas,
 ) {
-    let government = government_areas(rules, systems, lanes, empires);
+    let government = government_areas(rules, systems, lanes, empires, fresh);
     let factor = rules.planet_ai.get("Gift2Emp").round();
     let loss = gift_loss(rules);
     for (star, s) in systems.iter_mut().enumerate() {
@@ -2014,7 +2056,7 @@ fn spend_budgets(
         opening,
         ..
     } = turn;
-    let government = government_areas(rules, systems, lanes, empires);
+    let government = government_areas(rules, systems, lanes, empires, &FreshAreas::new());
     let planets = systems.iter_mut().enumerate().flat_map(|(i, s)| {
         s.iter_mut().flat_map(move |s| {
             s.planets
@@ -2208,7 +2250,12 @@ pub(crate) fn produce(
     let mut working = Vec::new();
     let mut ports = Vec::new();
     let trade_rates = crate::spaceports::Rates::new(&rules.dea);
+    let before = all_areas(systems);
     spend_budgets(rules, systems, lanes, empires, turn, &mut income, rng);
+    let fresh: FreshAreas = all_areas(systems)
+        .difference(&before)
+        .map(|&(star, i, r, slot, _)| (star, i, r, slot))
+        .collect();
     // Ships just finished guard their systems against piracy already.
     let mut piracy = turn.piracy.to_vec();
     for (e, got) in empires.iter().zip(&income) {
@@ -2224,7 +2271,7 @@ pub(crate) fn produce(
     }
     // The ageing step (`0x4ac190`) fills every modifier list afresh, so
     // what was just finished counts from here on.
-    let government = government_areas(rules, systems, lanes, empires);
+    let government = government_areas(rules, systems, lanes, empires, &fresh);
     let planets = systems.iter_mut().enumerate().flat_map(|(i, s)| {
         s.iter_mut().flat_map(move |s| {
             s.planets
@@ -2260,8 +2307,16 @@ pub(crate) fn produce(
                 &empire.taxes,
                 planet.tax_rate,
                 planet_unrest(&planet.body.regions).trunc(),
+                crate::government::kept_step(
+                    empire.kept_taxes,
+                    moo3_core::StarId(star as u32),
+                    planet.orbit,
+                ),
             );
-            planet.tax_rate = Fixed::from_int(rate).div_int(1000);
+            // An order only when the rate changes (order 4).
+            if rate != (planet.tax_rate * Fixed::from_int(1000)).trunc() {
+                planet.tax_rate = Fixed::from_int(rate).div_int(1000);
+            }
         }
         let total_rate = planet.tax_rate + empire.taxes.system + empire.taxes.empire;
         // Spaceports (their slot 33, with the planet's staffing) count
@@ -2315,7 +2370,9 @@ pub(crate) fn produce(
         {
             planet_mods.push(unrest_tags::UNREST, Combine::Sub, *v);
         }
-        for (i, region) in planet.body.regions.iter_mut().enumerate() {
+        let mut wrecked = 0u32;
+        for i in 0..planet.body.regions.len() {
+            let region = &mut planet.body.regions[i];
             let local = locals.get(i).and_then(Option::as_ref);
             let people = local.map_or(own, |l| l.species);
             let mut m = crate::planet_buildings::region_modifiers(
@@ -2350,6 +2407,23 @@ pub(crate) fn produce(
                 }
             }
             update_unrest(gov, region, &m, rng);
+            // A region in revolt wrecks what is around it (`0x6be950`),
+            // before the next region's unrest is worked out.
+            if region.population > Fixed::ZERO && region.unrest_state == crate::government::REVOLT {
+                let max = info
+                    .region_limits(&rules.population, planet, &mods)
+                    .get(i)
+                    .copied()
+                    .unwrap_or(Fixed::ONE);
+                wrecked += crate::government::revolt(&rules.research, planet, i, max, rng);
+            }
+        }
+        // The planet tells its owner how much its revolts pulled down
+        // (`0x699630`, `RevoltDestroyBuildings`).
+        if wrecked > 0 {
+            income[slot]
+                .revolts
+                .push((moo3_core::StarId(star as u32), planet.orbit, wrecked));
         }
         let work = Working {
             star,
@@ -2447,7 +2521,7 @@ pub(crate) fn produce(
     for ((i, (product, trade)), e) in income.iter_mut().zip(gross).zip(empires) {
         i.taxes = empire_taxes(product, trade, e.taxes.empire);
     }
-    plan_gifts(rules, systems, lanes, empires, &mut income);
+    plan_gifts(rules, systems, lanes, empires, &mut income, &fresh);
     income
 }
 

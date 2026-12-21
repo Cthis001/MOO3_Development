@@ -1002,6 +1002,35 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn a_revolt_wrecks_its_region() {
+        use crate::government::{revolt, REVOLT};
+        let mut p = planet(vec![region([None; 3], 5), region([None; 3], 5)]);
+        p.body.regions[0].buildings = vec![Tag::new("Bunker"), Tag::new("Shed")];
+        let r = collat_rules(1000, 100);
+        let max = Fixed::from_int(10);
+        let mut rng = moo3_core::GameRng::new(11);
+        // Content, or in revolt with nobody there: no dice.
+        let before = rng.clone();
+        assert_eq!(revolt(&r, &mut p, 0, max, &mut rng), 0);
+        p.body.regions[1].unrest_state = REVOLT;
+        p.body.regions[1].population = Fixed::ZERO;
+        assert_eq!(revolt(&r, &mut p, 1, max, &mut rng), 0);
+        assert_eq!(rng, before, "no revolt, no rolls");
+        // In revolt: two dice of [1, 51) make the strength, then the
+        // region's collateral damage at class 2 (the bunker, the only
+        // target, is hit by every roll and always falls), then its people.
+        p.body.regions[0].unrest_state = REVOLT;
+        let mut dice = rng.clone();
+        let strength = dice.range_i64(1, 51) + dice.range_i64(1, 51);
+        assert!((2..=100).contains(&strength));
+        assert_eq!(revolt(&r, &mut p, 0, max, &mut rng), 1);
+        assert_eq!(p.body.regions[0].buildings, vec![Tag::new("Shed")]);
+        let left = crate::ground::bombard_population(Fixed::from_int(5), max, strength as u32);
+        assert_eq!(p.body.regions[0].population, left);
+        assert_eq!(p.body.regions[1].population, Fixed::ZERO);
+    }
+
+    #[test]
     fn bare_areas_fall_one_time_in_ten() {
         let mut p = planet(vec![region(
             [Some(AreaKind::Farm), Some(AreaKind::Mine), None],
