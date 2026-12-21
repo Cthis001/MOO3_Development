@@ -1518,12 +1518,14 @@ impl GameState {
                 // Each field that completes a level is told
                 // (`TechTheoreticalComplete`), with the level.
                 let mut levels = Vec::new();
+                let mut prototypes = Vec::new();
                 e.tech.turn(
                     &rules.research,
                     e.research,
                     &scores,
                     &mut research_rng,
                     &mut levels,
+                    &mut prototypes,
                 );
                 for (f, level) in levels {
                     if let Some(rule) = rules.research.fields.get(f) {
@@ -1531,6 +1533,16 @@ impl GameState {
                             crate::reports::Report::new(e.id, crate::reports::kind::TECH_LEVEL)
                                 .value1(crate::reports::Value::Field(rule.id.clone()))
                                 .value2(crate::reports::Value::Number(i64::from(level))),
+                        );
+                    }
+                }
+                // A project at 90% of its cost is told (`TechPrototype`,
+                // `0x55e740` through `0x55e910`), with its technology.
+                for i in prototypes {
+                    if let Some(app) = rules.research.applications.get(i) {
+                        self.reports.push(
+                            crate::reports::Report::new(e.id, crate::reports::kind::TECH_PROTOTYPE)
+                                .value1(crate::reports::Value::Tech(app.id.clone())),
                         );
                     }
                 }
