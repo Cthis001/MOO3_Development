@@ -19,6 +19,10 @@ pub struct ProposalRules {
     pub id: String,
     /// The row heading, e.g. `Senate Membership`.
     pub name: String,
+    /// `Start Sitrep` (`+0x30`): the report kind posted when it passes
+    /// (`0x5c4240`), e.g. `OSPFMSRP`. None of them has a `ReportType`
+    /// row.
+    pub start_sitrep: String,
     /// `ProposeMods`: the target's view of the empire that proposes it.
     pub propose: Vec<Modifier>,
     /// `SecondMods`: the target's view of the empire that seconds it.
@@ -36,6 +40,9 @@ pub struct LawRules {
     /// `ID`, e.g. `SenLaw01`.
     pub id: String,
     pub name: String,
+    /// `Start Sitrep` (`+0x30`): the report kind posted when it passes
+    /// (`0x5c4240`), e.g. `LW01SSIT`.
+    pub start_sitrep: String,
     /// `Duration`: turns the law lasts; -1 rolls the dice.
     pub duration: i64,
     /// `Duration Dice`, `Duration Die Size`: that many rolls of 1 to the
@@ -107,6 +114,7 @@ pub fn load(set: &RuleSet) -> Result<SenateRules> {
             .map(|row| ProposalRules {
                 id: text(t, 0, row).to_owned(),
                 name: t.rows[row].key.clone(),
+                start_sitrep: text(t, 6, row).to_owned(),
                 propose: modifiers(text(t, 7, row)),
                 second: modifiers(text(t, 8, row)),
                 vote_for: modifiers(text(t, 9, row)),
@@ -119,6 +127,7 @@ pub fn load(set: &RuleSet) -> Result<SenateRules> {
             .map(|row| LawRules {
                 id: text(t, 0, row).to_owned(),
                 name: t.rows[row].key.clone(),
+                start_sitrep: text(t, 6, row).to_owned(),
                 duration: atoi(text(t, 8, row)),
                 dice: atoi(text(t, 9, row)),
                 die_size: atoi(text(t, 10, row)),
@@ -173,10 +182,12 @@ mod tests {
         let s = load(&set).unwrap();
         let p = s.proposal("OSPXXXXX").unwrap();
         assert_eq!(p.name, "Censure");
+        assert_eq!(p.start_sitrep, "R");
         assert_eq!(p.propose.len(), 2);
         assert_eq!(p.vote_against.len(), 1);
         let law = &s.laws[0];
         assert_eq!((law.duration, law.dice, law.die_size), (-1, 2, 6));
+        assert_eq!(law.start_sitrep, "A");
         assert_eq!(law.modifiers.len(), 2);
         assert_eq!(&s.lottery[..4], &[1, 0, 2, 0]);
         assert_eq!(s.new_orions.base, 9);

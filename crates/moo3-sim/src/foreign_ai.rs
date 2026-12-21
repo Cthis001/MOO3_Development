@@ -156,14 +156,10 @@ impl View<'_> {
         self.diplomacy.relation(a, b).map(|r| r.stance)
     }
 
-    /// Empire slot 309 (`+0x5c8`), read here as how many empires this one
-    /// is at war with.
+    /// Empire slot 309 (`+0x5c8`): the wars the relations' last turns
+    /// counted (slot 308), so not one declared since.
     fn wars(&self, e: EmpireId) -> i64 {
-        self.diplomacy
-            .relations
-            .iter()
-            .filter(|r| r.stance == Stance::War && r.side(e).is_some())
-            .count() as i64
+        self.diplomacy.wars(e)
     }
 
     /// `0x5b7850`: the relation within the kind's `CRMinAsk` to
