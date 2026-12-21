@@ -4398,6 +4398,9 @@ pub struct NewDesign {
     /// [`ADD_PARTS`]), and the picked line of the design's parts.
     pub adding: Option<usize>,
     pub part_pick: Option<usize>,
+    /// The tab has been opened: until then it shows, and a click starts
+    /// from, what it opens on ([`seed_new_design`]).
+    pub started: bool,
 }
 
 /// The shipyards' buttons that show a list of parts to add (in the
@@ -4445,6 +4448,9 @@ pub fn new_design_parts(
     let Some((catalog, _)) = design_catalog(state, e) else {
         return;
     };
+    if !nd.started {
+        seed_new_design(state, player, nd);
+    }
     if nd.draft.is_none() {
         let owner = u8::try_from(e.id.0).unwrap_or(u8::MAX);
         let n = e.designs.len();
@@ -4457,8 +4463,8 @@ pub fn new_design_parts(
         }
     }
     let Some(d) = nd.draft.as_mut() else { return };
-    let frame = d.design.frame.len();
-    let item = nd.part_pick.and_then(|r| r.checked_sub(frame));
+    // The parts box's line r shows item r; line 0 is the armour.
+    let item = nd.part_pick.filter(|r| *r > 0 && *r < d.design.items.len());
     match (click, nd.adding) {
         (PartClick::List(k), _) => {
             nd.adding = Some(k);
@@ -4499,6 +4505,8 @@ pub const AUTO_BUILD: &str = "_cbauto";
 pub const DESIGN_MODEL: &str = "_voxel";
 pub const CONFIRM_DESIGN: &str = "CONFIRM DESIGN";
 pub const SHIPYARDS: &str = "ShipDesignScreen";
+/// The bottom bar's frame that holds [`SHIPYARDS`].
+pub const SHIPYARDS_FRAME: &str = "MainUI_ShipDesignPanel_Frame";
 
 /// The shipyards' FLEETS tab (`ShipDesign_Forces`), which its tab swaps
 /// in for the design panel (`shipDesi`) at `shde_dst`; its lists, its
@@ -5130,6 +5138,9 @@ pub fn new_design_click(
 ) -> Option<Command> {
     let e = shown_empire(state, player).and_then(|id| state.empire(id))?;
     let (catalog, missions) = design_catalog(state, e)?;
+    if !nd.started {
+        seed_new_design(state, player, nd);
+    }
     let step = |now: usize, n: usize| -> usize {
         match (n, back) {
             (0, _) => 0,
@@ -5164,6 +5175,7 @@ pub fn new_design_click(
                 d
             });
             nd.failed = nd.draft.is_none();
+            nd.part_pick = Some(0);
             return None;
         }
         4 => {
@@ -5182,8 +5194,228 @@ pub fn new_design_click(
     None
 }
 
-/// The NEW DESIGN tab's boxes and the made design's details and parts
-/// (in `SDBucket`, in place of the current designs).
+/// A line of the shipyards' parts box (`SDBucket`, `0x5094c0`): its
+/// words, the design's item it shows (none for the armour line), and its
+/// kind (`0x516b40`): 0 for the armour and required systems, which can be
+/// neither changed nor removed; 2 for parts that stack; 1 for the rest.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct BucketLine {
+    pub words: String,
+    pub item: Option<usize>,
+    pub kind: u8,
+    pub count: u32,
+}
+
+/// The original's parts box keeps at most this many lines (`0x516b40`).
+pub const BUCKET_LINES: usize = 24;
+
+/// What the parts box lists for design `d`, as `0x5094c0` does: the armour
+/// class and thickness on one line ("Titanium Very Light Armor"), then
+/// each part from the design's second item on with its count ("01 Life
+/// Support"); the first item is skipped.
+pub fn bucket_lines(names: &Names, d: &moo3_data::ShipDesign) -> Vec<BucketLine> {
+    use moo3_data::ships::Item;
+    let named = |k: fn(&Item) -> bool| {
+        d.frame
+            .iter()
+            .find(|c| k(&c.item))
+            .map(|c| part_name(names, c))
+            .unwrap_or_default()
+    };
+    let armour = [
+        named(|i| matches!(i, Item::ArmorClass { .. })),
+        named(|i| matches!(i, Item::ArmorThickness { .. })),
+    ]
+    .iter()
+    .filter(|w| !w.is_empty())
+    .cloned()
+    .collect::<Vec<_>>()
+    .join(" ");
+    let mut out = vec![BucketLine {
+        words: armour,
+        item: None,
+        kind: 0,
+        count: 0,
+    }];
+    for (i, c) in d.items.iter().enumerate().skip(1) {
+        let count = moo3_sim::designer::count_of(c);
+        let kind = match c.class.as_str().trim() {
+            "ShReqSys" => 0,
+            "ShWepSys" | "TAMISRAK" | "FtrChass" | "ShpMItem" => 2,
+            _ => 1,
+        };
+        out.push(BucketLine {
+            words: format!("{count:02} {}", part_name(names, c)),
+            item: Some(i),
+            kind,
+            count,
+        });
+    }
+    out.truncate(BUCKET_LINES);
+    out
+}
+
+/// The parts box's quantity buttons (+, -) and REMOVE ITEM, by name and
+/// place.
+pub const PART_BUTTONS: [&str; 3] = ["EUINRect@186,206", "EUINRect@214,206", "EUINRect@249,208"];
+
+/// Grey the parts box's buttons for the picked line, as `0x516630` does:
+/// all three for the armour line and required systems, + and - for parts
+/// that do not stack, + at 999 and - at 1 for those that do.
+fn grey_part_buttons(v: &mut View, line: Option<&BucketLine>) {
+    let on = match line {
+        None => [false; 3],
+        Some(l) if l.kind == 0 => [false; 3],
+        Some(l) if l.kind == 1 => [false, false, true],
+        Some(l) => [l.count < 999, l.count > 1, true],
+    };
+    for (key, on) in PART_BUTTONS.iter().zip(on) {
+        if !on {
+            v.buttons.insert((*key).into(), 3);
+        }
+    }
+}
+
+/// The details lines (`0x5006a0`) of design `d`: its size, class and
+/// mission; its cost rounded ("Cost: 470 AU"); its system and warp
+/// speeds rounded, each only when above 0.
+pub fn design_details(state: &GameState, names: &Names, d: &moo3_data::ShipDesign) -> [String; 3] {
+    use moo3_data::ships::Item;
+    use moo3_sim::designer::{total, total_of};
+    let named = |k: fn(&Item) -> bool| {
+        d.frame
+            .iter()
+            .find(|c| k(&c.item))
+            .map(|c| part_name(names, c))
+            .unwrap_or_default()
+    };
+    let mission = state
+        .fleet_rules
+        .as_ref()
+        .and_then(|f| f.task_forces.ships.get(d.mission as usize))
+        .map(|m| m.name.clone())
+        .unwrap_or_default();
+    let kind = [
+        named(|i| matches!(i, Item::HullSize { .. })),
+        named(|i| matches!(i, Item::HullStyle { .. })),
+        mission,
+    ]
+    .into_iter()
+    .filter(|w| !w.is_empty())
+    .collect::<Vec<_>>()
+    .join("   ");
+    let t = |i| total_of(d, i);
+    let mut speeds = Vec::new();
+    if t(total::SPEED) > moo3_core::Fixed::ZERO {
+        speeds.push(format!("System Speed: {} Gm/s", t(total::SPEED).round()));
+    }
+    if t(total::WARP) > moo3_core::Fixed::ZERO {
+        speeds.push(format!("Warp Speed: {} LY/s", t(total::WARP).round()));
+    }
+    [
+        kind,
+        format!("Cost: {} AU", t(total::COST).round()),
+        speeds.join("  "),
+    ]
+}
+
+/// The capacity under the bar (`0x516410`, `"%d / %d"`): the space the
+/// parts take over the hull's space less one, as the original shows it
+/// (`original-bugs.md`).
+pub fn capacity_words(d: &moo3_data::ShipDesign) -> String {
+    use moo3_sim::designer::{total, total_of};
+    format!(
+        "{} / {}",
+        total_of(d, total::USED).trunc(),
+        total_of(d, total::CAPACITY).trunc() - 1
+    )
+}
+
+/// Fill the design panel's shared parts for design `d`: the NAME box, the
+/// details lines, the capacity, and the parts box with line `part` picked
+/// (its buttons greyed by its kind).
+fn show_design(
+    v: &mut View,
+    state: &GameState,
+    names: &Names,
+    d: &moo3_data::ShipDesign,
+    part: Option<usize>,
+) -> (Table, Option<usize>) {
+    v.texts.insert(DESIGN_NAME.into(), d.name.clone());
+    let lines = design_details(state, names, d);
+    for (k, words) in DETAIL_LINES.iter().zip(lines) {
+        v.texts.insert(format!("DetlRect/{k}"), words);
+    }
+    v.texts.insert(CAPACITY.into(), capacity_words(d));
+    let lines = bucket_lines(names, d);
+    let picked = part.filter(|p| *p < lines.len());
+    grey_part_buttons(v, picked.and_then(|p| lines.get(p)));
+    let mut bucket = Table::new("SDBucket", &[0], &[]);
+    bucket.rows = lines.into_iter().map(|l| vec![l.words]).collect();
+    (bucket, picked)
+}
+
+/// Where the design panel writes the design's name (the NAME box), its
+/// details lines, and its capacity.
+pub const DESIGN_NAME: &str = "DetlRect/@57,35";
+pub const DETAIL_LINES: [&str; 5] = ["@9,58", "@9,74", "@9,90", "@9,106", "@9,122"];
+pub const CAPACITY: &str = "_capacit/@38,14";
+/// CLEAR QUEUED, only on CURRENT DESIGNS (`ClrQuedB`, hidden on NEW
+/// DESIGN by `0x516b40`), and CONFIRM DESIGN, greyed on CURRENT DESIGNS
+/// (`0x516950`).
+pub const CLEAR_QUEUED: &str = "ClrQuedR";
+pub const CONFIRM_AT: &str = "_confirm@273,399";
+
+/// The design NEW DESIGN starts from as it opens (`0x517320` with
+/// `0x90b084` set): a copy of the empire's last design, obsolete ones
+/// included (`0x5092b0(0, -1, -1, -1)`, `0x5099a0`), its size, class and
+/// mission in the boxes, a new name, and the armour line picked.
+pub fn seed_new_design(state: &GameState, player: Option<EmpireId>, nd: &mut NewDesign) {
+    *nd = NewDesign {
+        started: true,
+        part_pick: Some(0),
+        ..NewDesign::default()
+    };
+    let Some(e) = shown_empire(state, player).and_then(|id| state.empire(id)) else {
+        return;
+    };
+    let Some((catalog, _)) = design_catalog(state, e) else {
+        return;
+    };
+    let Some(last) = e
+        .designs
+        .iter()
+        .rev()
+        .filter(|d| !d.deleted)
+        .find_map(|d| d.data.as_deref())
+    else {
+        return;
+    };
+    let design = last.clone();
+    let same = |list: &[moo3_data::ships::Component], tag: &moo3_data::ships::Tag| {
+        list.iter().position(|c| {
+            moo3_sim::designer::base_of(&c.item).is_some_and(|b| b.application == *tag)
+        })
+    };
+    let hull = same(&catalog.hulls, &last.hull);
+    let style = same(&catalog.styles, &last.hull_style);
+    let mut d = moo3_sim::designer::Draft {
+        design,
+        hull,
+        style,
+        mission: Some(last.mission),
+    };
+    d.name(e.designs.len());
+    nd.hull = hull.unwrap_or(0);
+    nd.style = style.unwrap_or(0);
+    nd.mission = last.mission;
+    nd.draft = Some(d);
+}
+
+/// The NEW DESIGN tab's boxes and the design being made: its name in the
+/// NAME box, its details, capacity and parts (or, while a part list is
+/// open, that list). Before the tab is opened it shows what it opens on
+/// ([`seed_new_design`]).
 pub fn new_design_view(
     state: &GameState,
     player: Option<EmpireId>,
@@ -5192,7 +5424,19 @@ pub fn new_design_view(
 ) -> Option<(View, Table)> {
     let e = shown_empire(state, player).and_then(|id| state.empire(id))?;
     let (catalog, missions) = design_catalog(state, e)?;
+    let seeded;
+    let nd = if nd.started {
+        nd
+    } else {
+        let mut s = nd.clone();
+        seed_new_design(state, player, &mut s);
+        seeded = s;
+        &seeded
+    };
     let mut v = View::default();
+    v.hide.push(CLEAR_QUEUED.into());
+    // The Stealth box, not ticked (the port has no stealth designs yet).
+    v.checks.insert(HIDE_OBSOLETE.into(), false);
     let pick = |list: &[moo3_data::ships::Component], i: usize| {
         list.get(i).map(|c| part_name(names, c)).unwrap_or_default()
     };
@@ -5221,8 +5465,8 @@ pub fn new_design_view(
             moo3_data::model::ship_object(hull),
         ),
     );
-    let mut parts = Table::new("SDBucket", &[0, 820], &["PART", "COUNT"]);
-    let lines: [String; 5] = match &nd.draft {
+    let mut parts = Table::new("SDBucket", &[0], &[]);
+    match &nd.draft {
         Some(d) if nd.adding.is_some() => {
             let k = nd.adding.unwrap_or_default();
             let heading = ADD_HEADINGS.get(k).copied().unwrap_or_default();
@@ -5230,73 +5474,26 @@ pub fn new_design_view(
             for c in moo3_sim::designer::hand_list(&catalog, k) {
                 parts.rows.push(vec![part_name(names, c)]);
             }
-            [
-                d.design.name.clone(),
-                String::new(),
-                String::new(),
-                String::new(),
-                String::new(),
-            ]
+            v.texts.insert(DESIGN_NAME.into(), d.design.name.clone());
         }
         Some(d) => {
-            use moo3_sim::designer::{total, total_of};
-            for c in d.design.frame.iter().chain(&d.design.items) {
-                let name = part_name(names, c);
-                parts.rows.push(vec![
-                    if name.is_empty() {
-                        "Free Space".into()
-                    } else {
-                        name
-                    },
-                    moo3_sim::designer::count_of(c).to_string(),
-                ]);
+            parts = show_design(&mut v, state, names, &d.design, nd.part_pick).0;
+            if !moo3_sim::designer::check(&d.design, &catalog) {
+                v.texts.insert(
+                    format!("DetlRect/{}", DETAIL_LINES[4]),
+                    "Cannot be built".into(),
+                );
             }
-            let t = |i| total_of(&d.design, i);
-            let buildable = moo3_sim::designer::check(&d.design, &catalog);
-            // The picked part is marked.
-            if let Some(row) = nd.part_pick.and_then(|r| parts.rows.get_mut(r)) {
-                if let Some(name) = row.first_mut() {
-                    *name = format!("> {name}");
-                }
-            }
-            v.texts.insert(
-                "_capacit/@38,14".into(),
-                format!("{}/{}", t(total::USED).trunc(), t(total::CAPACITY).trunc()),
-            );
-            [
-                d.design.name.clone(),
-                format!("Cost: {}", t(total::COST).trunc()),
-                format!(
-                    "Space: {} of {}",
-                    t(total::USED).trunc(),
-                    t(total::CAPACITY).trunc()
-                ),
-                format!(
-                    "Speed: {}  Armor: {}",
-                    t(total::SPEED).trunc(),
-                    t(total::ARMOR).trunc()
-                ),
-                if buildable {
-                    String::new()
-                } else {
-                    "Cannot be built".into()
-                },
-            ]
         }
         None => {
-            parts = design_list(e);
-            let mut lines: [String; 5] = Default::default();
+            grey_part_buttons(&mut v, None);
             if nd.failed {
-                lines[0] = "No design fits these choices".into();
+                v.texts.insert(
+                    format!("DetlRect/{}", DETAIL_LINES[0]),
+                    "No design fits these choices".into(),
+                );
             }
-            lines
         }
-    };
-    for (k, line) in ["@9,58", "@9,74", "@9,90", "@9,106", "@9,122"]
-        .iter()
-        .zip(lines)
-    {
-        v.texts.insert(format!("DetlRect/{k}"), line);
     }
     Some((v, parts))
 }
@@ -5304,10 +5501,11 @@ pub fn new_design_view(
 /// The design panel's two tabs (`_desnAps`): CURRENT DESIGNS swaps its
 /// layout `Tab10006` into `Dest0006` in place of NEW DESIGN's
 /// (`Tab00006`, the one `ShipDesign_Ship` carries). The original opens
-/// on CURRENT DESIGNS: its flag `0x90b084` starts at 1 and `0x517320`
-/// then fills the list (`0x517cd0`, a `CurrentDesignEntry` for each
-/// design in `SR000000`) and picks a design, whose parts fill the
-/// bucket (`0x516b40`).
+/// on NEW DESIGN: `0x90b084` starts at 1, which is NEW DESIGN's (its tab
+/// button `SDButn11` sets it, `0x5179f0`; CURRENT DESIGNS' `SDButn12`
+/// clears it, `0x5182b0`). CURRENT DESIGNS fills its list (`0x517cd0`, a
+/// `CurrentDesignEntry` for each design in `SR000000`) and picks the
+/// first, whose parts fill the bucket (`0x516b40`).
 pub const CURRENT_DESIGNS_TAB: &str = "Tab10006";
 pub const NEW_DESIGN_TAB: &str = "Tab00006";
 pub const DESIGN_TABS_AT: &str = "Dest0006";
@@ -5321,121 +5519,180 @@ pub const DESIGN_TAB_WORDS: [(&str, [u8; 3]); 2] = [
     ("@0,0/@31,3", [156, 154, 156]),
     ("@189,0/@17,3", [255, 255, 255]),
 ];
+/// CURRENT DESIGNS' filter boxes (Ship Size, Mission, Stealth; drop-down
+/// menus in the original, here a click steps on and a right click back),
+/// Hide Obsolete and MARK OBSOLETE, by their places in `Tab10006`.
+pub const DESIGN_FILTER_BOXES: [&str; 3] = ["EUINRect@63,16", "EUINRect@63,40", "EUINRect@63,64"];
+pub const HIDE_OBSOLETE: &str = "_chStl";
+pub const MARK_OBSOLETE: &str = "_cbauto";
+
+/// Whether area `a` is the rect `key` (`name@x,y`, placed in a layout laid
+/// out at `origin`), or of that name when `key` has no place.
+pub fn area_is(a: &crate::screen::Area, key: &str, origin: [f32; 2]) -> bool {
+    let Some((name, place)) = key.split_once('@') else {
+        return a.name == key;
+    };
+    let mut xy = place
+        .split(',')
+        .filter_map(|v| v.trim().parse::<f32>().ok());
+    let (Some(x), Some(y)) = (xy.next(), xy.next()) else {
+        return false;
+    };
+    a.name == name && (a.at[0] - origin[0] - x).abs() < 0.5 && (a.at[1] - origin[1] - y).abs() < 0.5
+}
+
+/// What CURRENT DESIGNS has picked: the line of its list, the line of the
+/// parts box, Hide Obsolete (ticked as it opens, `0x90b088`), and the
+/// Ship Size (a place in the empire's hull list) and Mission filters
+/// (ALL when none).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct CurrentPicks {
+    pub design: usize,
+    pub part: usize,
+    pub hide_obsolete: bool,
+    pub size: Option<usize>,
+    pub mission: Option<u32>,
+}
+
+impl Default for CurrentPicks {
+    fn default() -> Self {
+        Self {
+            design: 0,
+            part: 0,
+            hide_obsolete: true,
+            size: None,
+            mission: None,
+        }
+    }
+}
 
 /// The designs CURRENT DESIGNS lists, by their place in the empire's
-/// designs: not deleted, and with Hide Obsolete ticked (as it opens) not
-/// obsolete.
-pub fn current_designs(e: &moo3_sim::Empire) -> Vec<usize> {
+/// designs (`0x5092b0`): not deleted, not obsolete while Hide Obsolete is
+/// ticked, and of the picked size and mission.
+pub fn current_designs(state: &GameState, e: &moo3_sim::Empire, picks: CurrentPicks) -> Vec<usize> {
+    let hull = picks.size.and_then(|i| {
+        let (catalog, _) = design_catalog(state, e)?;
+        let c = catalog.hulls.get(i)?;
+        moo3_sim::designer::base_of(&c.item).map(|b| b.application)
+    });
     e.designs
         .iter()
         .enumerate()
-        .filter(|(_, d)| !d.deleted && !d.obsolete)
+        .filter(|(_, d)| !d.deleted && !(picks.hide_obsolete && d.obsolete))
+        .filter(|(_, d)| picks.mission.is_none_or(|m| d.mission == m))
+        .filter(|(_, d)| match (picks.size, hull) {
+            (None, _) => true,
+            (Some(_), Some(h)) => d.data.as_deref().is_some_and(|x| x.hull == h),
+            (Some(_), None) => false,
+        })
         .map(|(i, _)| i)
         .collect()
 }
 
-/// The CURRENT DESIGNS tab for the design at `pick` in
-/// [`current_designs`] (the first when `pick` is past the end): the
-/// list's names in `SR000000`, the tab's boxes ("ALL") and Hide Obsolete
-/// ticked (`Tab10006`'s view); the picked design's name, its size, class
-/// and mission, cost and speeds in TOP LEVEL DETAILS, its capacity, and
-/// its parts in the bucket as the original lists them: the armour first,
-/// then each part with its count, "01 Life Support". Returns the panel's
-/// view and bucket, the tab's view and list, and the picked line.
+/// A click on CURRENT DESIGNS' filter box `target` (0 Ship Size, 1
+/// Mission): the next choice, or the one before with `back`, ALL between
+/// the last and the first. The list goes back to its first line.
+pub fn current_filter_click(
+    state: &GameState,
+    player: Option<EmpireId>,
+    target: usize,
+    back: bool,
+    picks: &mut CurrentPicks,
+) {
+    let Some(e) = shown_empire(state, player).and_then(|id| state.empire(id)) else {
+        return;
+    };
+    let Some((catalog, missions)) = design_catalog(state, e) else {
+        return;
+    };
+    let n = if target == 0 {
+        catalog.hulls.len()
+    } else {
+        missions.len()
+    };
+    // ALL is place n of a ring of n + 1.
+    let now = match target {
+        0 => picks.size.unwrap_or(n),
+        _ => picks.mission.map_or(n, |m| m as usize),
+    };
+    let next = if back {
+        (now + n) % (n + 1)
+    } else {
+        (now + 1) % (n + 1)
+    };
+    let next = (next < n).then_some(next);
+    if target == 0 {
+        picks.size = next;
+    } else {
+        picks.mission = next.map(|m| m as u32);
+    }
+    picks.design = 0;
+    picks.part = 0;
+}
+
+/// MARK OBSOLETE (`0x518140`): the order that flips the picked design's
+/// obsolete mark (the original's AI command `0x51`).
+pub fn mark_obsolete_order(
+    state: &GameState,
+    player: Option<EmpireId>,
+    picks: CurrentPicks,
+) -> Option<Command> {
+    let e = shown_empire(state, player).and_then(|id| state.empire(id))?;
+    let shown = current_designs(state, e, picks);
+    let i = *shown.get(picks.design.min(shown.len().checked_sub(1)?))?;
+    let d = e.designs.get(i)?;
+    Some(Command::SetDesignObsolete {
+        design: u16::try_from(i).ok()?,
+        obsolete: !d.obsolete,
+    })
+}
+
+/// The CURRENT DESIGNS tab for `picks` (the last design when its line is
+/// past the end): the list's names in `SR000000`, the filter boxes and
+/// Hide Obsolete (`Tab10006`'s view); the picked design's name, details,
+/// capacity and parts with the picked part lit, CLEAR QUEUED shown and
+/// CONFIRM DESIGN greyed. Returns the panel's view and bucket, the tab's
+/// view and list, the picked line and the picked part.
+#[allow(clippy::type_complexity)]
 pub fn current_design_view(
     state: &GameState,
     player: Option<EmpireId>,
     names: &Names,
-    pick: usize,
-) -> Option<(View, Table, View, Table, Option<usize>)> {
+    picks: CurrentPicks,
+) -> Option<(View, Table, View, Table, Option<usize>, Option<usize>)> {
     let e = shown_empire(state, player).and_then(|id| state.empire(id))?;
-    let shown = current_designs(e);
+    let shown = current_designs(state, e, picks);
     let mut tab = View::default();
-    for box_at in ["EUINRect@63,16", "EUINRect@63,40", "EUINRect@63,64"] {
-        tab.texts.insert(box_at.into(), "ALL".into());
+    let (catalog, missions) = design_catalog(state, e).unzip();
+    let size = picks
+        .size
+        .and_then(|i| catalog.as_ref()?.hulls.get(i).map(|c| part_name(names, c)));
+    let mission = picks
+        .mission
+        .and_then(|m| missions.as_ref()?.get(m as usize).map(|r| r.name.clone()));
+    for (box_at, words) in DESIGN_FILTER_BOXES.iter().zip([size, mission, None]) {
+        tab.texts
+            .insert((*box_at).into(), words.unwrap_or_else(|| "ALL".into()));
     }
-    tab.checks.insert("_chStl".into(), true);
+    tab.checks.insert(HIDE_OBSOLETE.into(), picks.hide_obsolete);
     let mut list = Table::new(CURRENT_DESIGN_LIST, &[0], &[]);
     for &i in &shown {
         list.rows.push(vec![e.designs[i].name.clone()]);
     }
     let mut v = View::default();
-    let mut bucket = Table::new("SDBucket", &[0], &[]);
-    let line = (!shown.is_empty()).then(|| pick.min(shown.len() - 1));
+    v.buttons.insert(CONFIRM_AT.into(), 3);
+    let line = (!shown.is_empty()).then(|| picks.design.min(shown.len() - 1));
     let Some(design) = line.and_then(|l| e.designs.get(shown[l])) else {
-        return Some((v, bucket, tab, list, None));
+        grey_part_buttons(&mut v, None);
+        return Some((v, Table::new("SDBucket", &[0], &[]), tab, list, None, None));
     };
-    v.texts
-        .insert("DetlRect/@57,35".into(), design.name.clone());
+    v.texts.insert(DESIGN_NAME.into(), design.name.clone());
     let Some(d) = design.data.as_deref() else {
-        return Some((v, bucket, tab, list, line));
+        grey_part_buttons(&mut v, None);
+        return Some((v, Table::new("SDBucket", &[0], &[]), tab, list, line, None));
     };
-    use moo3_data::ships::Item;
-    use moo3_sim::designer::{count_of, total, total_of};
-    let named = |k: fn(&Item) -> bool| {
-        d.frame
-            .iter()
-            .find(|c| k(&c.item))
-            .map(|c| part_name(names, c))
-            .unwrap_or_default()
-    };
-    let armour = [
-        named(|i| matches!(i, Item::ArmorClass { .. })),
-        named(|i| matches!(i, Item::ArmorThickness { .. })),
-    ];
-    let armour = armour
-        .iter()
-        .filter(|w| !w.is_empty())
-        .cloned()
-        .collect::<Vec<_>>()
-        .join(" ");
-    if !armour.is_empty() {
-        bucket.rows.push(vec![armour]);
-    }
-    for c in &d.items {
-        let name = part_name(names, c);
-        if !name.is_empty() {
-            bucket.rows.push(vec![format!("{:02} {name}", count_of(c))]);
-        }
-    }
-    let mission = state
-        .fleet_rules
-        .as_ref()
-        .and_then(|f| f.task_forces.ships.get(d.mission as usize))
-        .map(|m| m.name.clone())
-        .unwrap_or_default();
-    let kind = [
-        named(|i| matches!(i, Item::HullSize { .. })),
-        named(|i| matches!(i, Item::HullStyle { .. })),
-        mission,
-    ]
-    .into_iter()
-    .filter(|w| !w.is_empty())
-    .collect::<Vec<_>>()
-    .join("   ");
-    let t = |i| total_of(d, i).trunc();
-    let lines = [
-        kind,
-        format!("Cost: {} AU", t(total::COST)),
-        format!(
-            "System Speed: {} Gm/s  Warp Speed: {} LY/s",
-            t(total::SPEED),
-            t(total::WARP)
-        ),
-        String::new(),
-        String::new(),
-    ];
-    for (k, words) in ["@9,58", "@9,74", "@9,90", "@9,106", "@9,122"]
-        .iter()
-        .zip(lines)
-    {
-        v.texts.insert(format!("DetlRect/{k}"), words);
-    }
-    v.texts.insert(
-        "_capacit/@38,14".into(),
-        format!("{} / {}", t(total::USED), t(total::CAPACITY)),
-    );
-    Some((v, bucket, tab, list, line))
+    let (bucket, part) = show_design(&mut v, state, names, d, Some(picks.part));
+    Some((v, bucket, tab, list, line, part))
 }
 
 pub fn design_list(e: &moo3_sim::Empire) -> Table {
@@ -7647,9 +7904,12 @@ mod tests {
     fn current_designs_show_the_picked_design_and_its_parts() {
         let bare = GameState::new(3, &moo3_sim::GalaxyConfig::default());
         // A made-up game's designs carry no parts.
-        if let Some((_, bucket, ..)) =
-            current_design_view(&bare, Some(EmpireId(1)), &Names::default(), 0)
-        {
+        if let Some((_, bucket, ..)) = current_design_view(
+            &bare,
+            Some(EmpireId(1)),
+            &Names::default(),
+            CurrentPicks::default(),
+        ) {
             assert!(bucket.rows.is_empty());
         }
         let Some(state) = crate::orders::tests::real_game() else {
@@ -7658,22 +7918,36 @@ mod tests {
         };
         let me = EmpireId(1);
         let e = state.empire(me).unwrap();
-        let shown = current_designs(e);
+        let shown = current_designs(&state, e, CurrentPicks::default());
         assert!(!shown.is_empty());
         // Past the end picks the last; every listed design is current.
-        let (v, bucket, tab, list, line) =
-            current_design_view(&state, Some(me), &Names::default(), usize::MAX).unwrap();
+        let picks = CurrentPicks {
+            design: usize::MAX,
+            ..CurrentPicks::default()
+        };
+        let (v, bucket, tab, list, line, part) =
+            current_design_view(&state, Some(me), &Names::default(), picks).unwrap();
         assert_eq!(line, Some(shown.len() - 1));
+        // The armour line is picked, CLEAR QUEUED shows, CONFIRM DESIGN
+        // is greyed (`0x516950`).
+        assert_eq!(part, Some(0));
+        assert!(!v.hide.iter().any(|h| h == CLEAR_QUEUED));
+        assert_eq!(v.buttons.get(CONFIRM_AT), Some(&3));
         assert_eq!(list.rows.len(), shown.len());
         assert!(tab.checks["_chStl"]);
         let d = &e.designs[*shown.last().unwrap()];
         assert!(!d.deleted && !d.obsolete);
         assert_eq!(v.texts["DetlRect/@57,35"], d.name);
         assert!(v.texts["DetlRect/@9,74"].starts_with("Cost: "));
-        // The armour first, then each part with its count: "01 Bridge".
+        // The armour first, then each part from the second item on with
+        // its count: "01 Bridge" (`0x5094c0`).
         let data = d.data.as_deref().unwrap();
         assert!(bucket.rows.len() > 1);
-        assert!(bucket.rows.len() <= data.items.len() + 1);
+        assert_eq!(bucket.rows.len(), data.items.len().min(BUCKET_LINES));
+        // The capacity is the hull's space less one, as the original
+        // shows it (198 / 199 where the hull holds 200).
+        let room = moo3_sim::designer::total_of(data, moo3_sim::designer::total::CAPACITY);
+        assert!(v.texts[CAPACITY].ends_with(&format!(" / {}", room.trunc() - 1)));
         assert!(bucket.rows[1..].iter().all(|r| {
             let (n, name) = r[0].split_at(2);
             n.parse::<u32>().is_ok() && name.starts_with(' ')
@@ -7693,13 +7967,26 @@ mod tests {
         };
         let me = Some(EmpireId(1));
         let names = Names::default();
-        // The boxes step and wrap; a step drops what was made.
+        // The tab opens on a copy of the empire's last design with a new
+        // name, its size, class and mission in the boxes, the armour line
+        // picked, and CLEAR QUEUED hidden (`0x517320`).
         let (v, list) = new_design_view(&state, me, &names, &nd).unwrap();
+        let e = state.empire(EmpireId(1)).unwrap();
+        let last = e.designs.iter().rev().find(|d| !d.deleted).unwrap();
+        let data = last.data.as_deref().unwrap();
         assert!(!v.texts["_ddtop"].is_empty());
-        assert_eq!(list.headings[0], "DESIGN");
+        assert!(list.headings.is_empty());
+        assert_eq!(list.rows.len(), data.items.len().min(BUCKET_LINES));
+        assert!(v.texts[DESIGN_NAME].ends_with(&format!("{:03}", e.designs.len() + 1)));
+        assert_ne!(v.texts[DESIGN_NAME], last.name);
+        assert!(v.hide.iter().any(|h| h == CLEAR_QUEUED));
+        // The armour line: none of its buttons may be used.
+        for key in PART_BUTTONS {
+            assert_eq!(v.buttons.get(key), Some(&3));
+        }
         // The ship shown follows the size picked.
         assert!(v.models[DESIGN_MODEL].0.ends_with("_all50.vsx"));
-        assert_eq!(v.models[DESIGN_MODEL].1, "shp01");
+        nd.started = true;
         nd.hull = 4;
         let (v, _) = new_design_view(&state, me, &names, &nd).unwrap();
         assert_eq!(v.models[DESIGN_MODEL].1, "shp03");
@@ -7713,8 +8000,7 @@ mod tests {
         assert_eq!(new_design_click(3, false, &state, me, &mut nd), None);
         assert!(nd.draft.is_some() && !nd.failed);
         let (v, parts) = new_design_view(&state, me, &names, &nd).unwrap();
-        assert_eq!(parts.headings[0], "PART");
-        assert!(!parts.rows.is_empty());
+        assert!(parts.rows.len() > 1);
         assert!(v.texts["DetlRect/@9,74"].starts_with("Cost: "));
         // CONFIRM DESIGN gives order 54, which the game takes.
         let order = new_design_click(4, false, &state, me, &mut nd).unwrap();
@@ -8902,7 +9188,11 @@ mod tests {
         };
         let me = Some(EmpireId(1));
         let names = Names::default();
-        let mut nd = NewDesign::default();
+        // From an empty design (the tab opened, its boxes then changed).
+        let mut nd = NewDesign {
+            started: true,
+            ..NewDesign::default()
+        };
         // WEAPONS starts a design and lists the weapons.
         new_design_parts(PartClick::List(0), &state, me, &mut nd);
         assert_eq!(nd.adding, Some(0));
@@ -8914,9 +9204,9 @@ mod tests {
         assert_eq!(nd.adding, None);
         let d = nd.draft.as_ref().unwrap();
         assert_eq!(d.design.items.len(), before + 1);
-        // The weapon goes in at place 1 of the parts, after the frame.
-        let row = d.design.frame.len() + 1;
-        new_design_parts(PartClick::Line(row), &state, me, &mut nd);
+        // The weapon goes in at place 1 of the parts: line 1 of the box,
+        // under the armour.
+        new_design_parts(PartClick::Line(1), &state, me, &mut nd);
         new_design_parts(PartClick::More, &state, me, &mut nd);
         let d = nd.draft.as_ref().unwrap();
         assert_eq!(moo3_sim::designer::count_of(&d.design.items[1]), 2);
