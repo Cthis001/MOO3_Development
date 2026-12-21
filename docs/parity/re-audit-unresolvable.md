@@ -1,0 +1,65 @@
+# RE audit 2026-12-21: what cannot be resolved without cthis
+
+From the bottom-up audit ([`re-audit-2026-12-21.md`](re-audit-2026-12-21.md)). Each item either
+cannot be done properly (lost data, a dead service, behaviour that could not be traced) or is a
+choice only cthis can make. Each has the reason and a suggested option. Nothing here is worked
+until cthis answers; answers go into the plan row named, or a new one.
+
+30 items: 3 cannot be done, 5 about assets and screens the original itself does not use, 9 traces
+that may never succeed, 13 decisions.
+
+## A. Cannot be done (dead service or lost data)
+
+| ID | Item | Why | Suggested option |
+|---|---|---|---|
+| U-01 | GameSpy internet lobby and public game list | GameSpy's servers are gone (exe-first-pass.md "Network layer"; manual-vs-game.md section 16). The port's `moo3-relay` (4.9) joins by room code only | Keep room codes. If public games are wanted, a game list on the relay is a new feature (a row of its own) |
+| U-02 | The Humanoid victory track `Victory0_1.aif` | Missing from the GOG install, so the original plays nothing there either (music.md "A missing track") | Stay silent, as the original does. Alternative: play another race's victory track |
+| U-03 | The text-draw sound `textdrawA` | `Moo3Sounds.txt` names it, the install has no such file (only `textdrawD`, which no code names) | Play nothing, as the original must. Alternative: use `textdrawD` |
+
+## B. Assets and screens the original itself does not use
+
+| ID | Item | Why | Suggested option |
+|---|---|---|---|
+| U-04 | Ten ground combat voices (`RSEDWW01` to `03`, `RSTSDL01`, `02`, `RSTSDW01`, `02`, `RSUARMW3`, `RSUINFW3`, `dummy.AIF`) | No `RadioShowTags.txt` cell names them, and only one is in the exe: the original probably never plays them | Leave unused |
+| U-05 | Placeholder pictures (`Junk/but_acdn2.png`, `button_default.png`, `FleetIcon_Extended.png`, `pic_bkgd.png`, `Space Combat/Undefined.png`, `Oops.vsx`) | Developer placeholders | Leave unused |
+| U-06 | Cork screw beam frames 2 to 10 | `SCD_Effects` gives that beam one frame, so the original draws frame 1 only | Keep the original's one frame (a fix would be an original-bug choice, U-18) |
+| U-07 | Pictures named by nothing: 89 of 96 frame tiles, 43 tech field icons (`TF*`, `Wonder-SM`), `Gree*` and `default*` planet surfaces, `PopMap01` to `06`, 22 leader skill icons (no exe reference), `pic_<race>2` portraits | No table, layout or exe string names them; they are art the shipped game never shows (as far as a string scan can tell: a name built at run time from pieces would be missed) | Leave unused. If cthis wants them, each would be the port's own addition, not parity. 9.31 and 9.20 check the leader icons and second portraits once more before dropping them |
+| U-08 | Screens the original never opens: HallsOfPower, SocialRelations, StateSecurity, WarOffice, Personnel, Reserves, FiveStarScreen, E3DemoScreen, UITemplates, test, EditorPanels, ShipDesignTest (36 pictures), and probably Intelligence and Research | Their layouts are named nowhere in the exe; they are cut features or developer tools. Some read like whole designs (unrest by location, war office policies) that the shipped game dropped | Do not build them. If cthis wants any as extras, each is a design row of its own, not parity |
+
+## C. Behaviour that may never be traced
+
+Each needs a Ghidra find that has failed so far. The port's current guess stays until one succeeds.
+
+| ID | Item | Source | Suggested option |
+|---|---|---|---|
+| U-09 | Four empire values of untraced use (slots 98, 221, 330, 333) | plan 8.9; `function-verdicts.tsv` | One more xref pass in 8.9; if nothing reads them, mark N/A |
+| U-10 | Diplomacy: war losses where side `+0x30` == 3 (perhaps a holy war); two `0x6c0xxx` loss callers; the star sets `+0x35c` and `+0x39c` (`ShareSystem`, `OneJumpAway` add nothing to trade); slot 329 (war on the New Orions); what intelligence (27) and open-border (28) agreements exchange | diplomacy.md passes 47, 48, 69 | Keep as now (no effect); one write-xref pass on each field before 8.4's QA, else close |
+| U-11 | Who marks a Senate law ignored, so the `IgnorLaw` casus belli never applies | senate.md "Laws in force" | Keep "never", as no setter was found |
+| U-12 | Task force leaders (message `0x2f`) and the `LeaderStats`, `LeaderStatMults` and style tables: no reader found | leaders.md "Plain leaders", "Leader stats tables" | Probably dead code in the original; mark N/A unless 8.8 finds a reader |
+| U-13 | When labourers survive (the caller of area slot 1, `0x6699d0`) | forced-labour.md "Losing them" | Keep the port's timing; recheck against a save with labourers |
+| U-14 | Report posts whose name is passed at run time (`0x588630`, `0x8d9d80`) | `MOO3_RE/sitrep_callers.txt` | Leave; 8.6's QA will show if a report is missing |
+| U-15 | The New Orions' punishment strike route (`0x6d3f40`, flags 4) | ai.md "The New Orions' punishment" | Keep the port's route |
+| U-16 | A building's working flag (`+0x1d`) that nothing clears | economy-turn.md "Buildings" | Keep as now |
+| U-17 | 2,288 unclassified exe functions (392 KB) | coverage map | 9.42 triages them by caller; some will stay unclassified (shared code); accept that |
+
+## D. Decisions for cthis
+
+| ID | Decision | Why it is cthis's | Suggested option |
+|---|---|---|---|
+| U-18 | Which of the original's 91 bugs (in [`original-bugs.md`](../original-bugs.md)) to fix | The file keeps all 91 as the original has them, "for fixing later"; no row decides | Keep parity by default; cthis picks any to fix (crashes and plain typos first), each fix behind a setting so parity tests still pass |
+| U-19 | Unrest errata (military under-spending reuses `UnrestPerExcess`, Societal Corruption zeroed, TechAdvance no handler) | manual-vs-game.md "Data quirks" item 7 proposes following the sheet for under-spending; pass 105 found kinds 13 to 17 never run | Drop the proposal and keep the original's behaviour |
+| U-20 | The star mass bug (every star gets the lower bound mass) | original-bugs.md 2; kept behind `StarMass::LowerBound` | Keep it (it shapes every galaxy) |
+| U-21 | Retreats in a battle the person leads: the port keeps the computer's retreat rule for that side until the person gives an order; the original sets it only for sides no player commands (`0x46b050`) | A deliberate port choice | Follow the original (no automatic retreat for a person's side) |
+| U-22 | Per-planet battle reports (`SBAttackWon` and the rest) | The port fights whole systems; the original's reports are per planet attack | Keep whole-system battles and post the system's result under the original's report names where they fit |
+| U-23 | Outposts: owned by the empire (port) or left unowned (original; so `OwnedOutpostExists` is never posted) | A change to the ownership model that touches the economy and AI | Follow the original in a row of its own after 7.8, with the compare tests guarding it |
+| U-24 | Breakaway slots: the port keeps dead empires, so once 32 slots are used no breakaway can form; the original reuses a dead empire's slot | Keeping the dead helps the history screens and replays | Reuse the slot, keeping the dead empire's history in a separate list |
+| U-25 | Small fidelity choices with no game effect: the tribute amount (`+0x50`), `FailMods` of a failed declare-war check, when diplomacy rolls are drawn, spy office item 1's price, the stale garrison list quirk | They change no outcome with the shipped rules but cost work and RNG churn | Leave as they are |
+| U-26 | The original's developer prefs keys (`disableFogOfWar`, `TurnsPerTurn`, `AutoHitDone`, `enableSpaceCombat`, `LocalComputerPlayerAI`, `QSDEBUG.INI` and others) | Debug only, but useful for parity tests | Port the few that help tests (`disableFogOfWar`, `TurnsPerTurn`, `enableSpaceCombat`, `enableGroundCombat`) as command-line flags, not prefs |
+| U-27 | Export to the original's `.gam` | Import is one way; export was never a goal (decisions/save-format.md) | No export |
+| U-28 | Ambassador movies need FFmpeg (142 Bink clips, 9.19) | The port plays Bink only through a player's FFmpeg (6.7). Without it the diplomacy screen would have no ambassador | Show the still (`pic_dip_<race>00.png`) and portrait without FFmpeg, the clip with it |
+| U-29 | Already decided "no", listed for completeness: wire compatibility with the original's network games (8.12, `turn-and-multiplayer.md`), and music picking its track by the clock (`0x9d8bf4`; the port uses no clock to stay deterministic, and every shipped count is 1 so the result is the same) | Decided earlier | Nothing to do |
+| U-30 | The six `moo3-sim/tests/original.rs` tests read the install's `AutoSaveHistory`, which cthis's own play overwrote | Lost data in that folder; copies are in `MOO3_RE/longrun` | Point those tests at `MOO3_COMPARE_DIR` (`MOO3_RE\longrun`); cthis to confirm that folder stays as the reference |
+
+Assets and licensing: the port reads every original file from the player's own install at run time
+and the release zip carries none (`tools/package/package.ps1`), so using more of the original's
+assets raises no new licensing question. Nothing to decide.

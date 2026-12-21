@@ -2531,3 +2531,100 @@ layout) follows the worst region's state as the top bar's does.
   names from `PLCLS`) in `PlClsD1R` and `PlClsD2R`.
 - Planet Size reads regions over size, Population people over the most the
   planet holds for them, both as the original writes them.
+
+## Shipyards: the design tabs and FLEETS, traced again (8.7)
+
+The visual QA of the turn-100 save, and cthis's screenshots of the
+original (`docs/Screenshot Audit/Project Screenshots/Shipyard Button`),
+showed SHIP DESIGN opening on NEW DESIGN, where the port (QA v16) opened
+on CURRENT DESIGNS. The flag was read the wrong way round.
+
+### Which tab is which
+
+`0x51cba0` hooks the design panel's buttons by their run-time names
+(two four-character halves, `'SDBu'` + `'tn11'`): `SDButn11` calls
+`0x5179f0`, which sets `0x90b084` to 1 and calls `0x517320`; `SDButn12`
+calls `0x5182b0`, which sets it to 0, clears `0x958e80` and calls
+`0x518200`. `0x518200` hooks `shdChHiO` (Hide Obsolete, `0x518110`) and
+`shdBtMaO` (MARK OBSOLETE, `0x518140`), which only CURRENT DESIGNS'
+layout (`Tab10006`) has. So **`0x90b084` = 1 is NEW DESIGN**, 0 is
+CURRENT DESIGNS, and it starts at 1 in the data: the screen opens on
+NEW DESIGN, as the original's screen shows. `Tab10006`'s root rect is
+itself named `Tab00006`, which is why `0x517cd0` looks for `Tab00006`
+and then its `SR000000` list: only the swapped-in CURRENT DESIGNS layout
+has that list, so in NEW DESIGN it returns at once.
+
+### `0x517320`, a tab opened
+
+- NEW DESIGN (flag 1): `0x4ff1e0` starts an empty design, then
+  `0x5092b0(0, -1, -1, -1)` lists every design (obsolete ones too) and
+  `0x5099a0` copies the **last** one into the work design (its size,
+  class, mission, armour and parts), or `0x504480` makes a default when
+  there are none. `0x516b40(1, 1)` then shows it: the drop-downs
+  (`SDDDMnu0`-`2`) get its size, class and mission, the NAME box a new
+  name (`SysCorOut098` in cthis's turn-26 screenshot), the bucket its
+  parts with the first line picked, and CONFIRM DESIGN (`SDButn06`) is
+  shown. CLEAR QUEUED (`ClrQuedB`) is hidden (`+0x9c`).
+- CURRENT DESIGNS (flag 0): the three drop-downs are the filters (Ship
+  Size, Mission, Stealth, all ALL); `0x517cd0` fills `SR000000` with a
+  `CurrentDesignEntry` for each design the filters let through
+  (`0x5092b0(hide obsolete, size, mission, stealth)`), picks the first
+  (`0x517c10`), and shows CLEAR QUEUED. CONFIRM DESIGN is greyed
+  (`0x516950` turns `SDButn06` off when the flag is 0).
+
+### What both tabs show (`0x516b40`)
+
+- **Bucket** (`0x5094c0`): first a line with the armour class and
+  thickness names ("Titanium Very Light Armor"), then each part from the
+  design's second item on as `%02d name` ("01 Life Support"); the first
+  item is skipped. At most 24 lines. Each line keeps a kind: 0 for the
+  armour line and required systems (`ShReqSys`), 2 for parts that stack
+  (`ShWepSys`, `TAMISRAK`, `FtrChass`, `ShpMItem`), 1 for the rest.
+- **Picked line** (`0x516630`, `0x958e84`, reset to 0 by `0x517320`, so
+  the armour line is picked as a tab opens): lit with `c4white_semi`;
+  kind 0 greys +, - and REMOVE ITEM (`SDButn07`-`09`), kind 1 greys + and
+  -, kind 2 greys + at 999 and - at 1. It also fills SELECTED ITEM
+  INFORMATION (`0x500b80` writes the part's description template with
+  `%Unicode%`, `%SystCost%`, `%Speed%` and the rest, `0x516290` lays it
+  out as `ShipDesign_ItemInfoLine` rows). Not ported yet.
+- **Details** (`0x5006a0`): line 1 the size, class and mission names
+  (two spaces apart); line 2 `SDSMCost` and the cost rounded
+  (`BUDGXXAU`, "Cost: 470 AU"); line 3 `SDSMSSpd` "System Speed: n Gm/s"
+  only when above 0, then `SDSMWSpd` "Warp Speed: n LY/s" only when above
+  0, both rounded.
+- **Capacity** (`0x516410`, `SDText05`): `"%d / %d"`, the space used and
+  the hull's capacity **less one** (198 / 199 where the port said 198 /
+  200). The bar fills by used over the whole capacity, red past it.
+  Kept as the original shows it (`original-bugs.md`).
+
+### MARK OBSOLETE and Hide Obsolete
+
+`0x518140` flips the picked design's obsolete flag through `0x50a760`:
+an AI command of type `0x51` (design index, on or off), which drops any
+earlier one for the same design this turn. With Shift held it also calls
+the empire's `+0x114` with the design (not traced). The list is then
+built again (`0x517cd0`). Hide Obsolete (`0x518110`) sets `0x90b088` and
+builds the list again. The list marks obsolete designs with `SDSCSLOB`.
+
+### FLEETS
+
+- `0x515440` (as the tab opens, `0x5160b0`) keeps the picked line if it
+  is still listed, else picks **the first**, so the list always has a
+  line picked and its ships listed (`0x515c40`, `0x514770`, which also
+  picks the first ship row, `FleetList_ShipHL`).
+- Costs are whole numbers: the rows' `sdfFIMaC` (`0x514d50`) and the ship
+  rows' `sdfSIMaC` (`0x514310`) take `fx_to_int` of the upkeep, so 11.6
+  shows 11.
+- A ship row (`FleetList_ShipItem`) shows `SDSRPLIO` (OBSOLETE, red, over
+  the name and size) when its design is obsolete (`0x512930`), and
+  "SCRAP: n" (`SDSRSICR`) for reserve and system rows with ships marked.
+- `0x515a70` puts `FleetList_ButtonsShips` under the ships for the
+  reserve (kind 0) and a system (kind 3), `FleetList_ButtonsTF` for a
+  task force, nothing for the Delay Box. The six buttons (`0x5157d0`)
+  only change marks on the picked ship row: Scrap Ship adds one
+  (`0x512a00`), Scrap Design marks every ship of the row (`0x512a20`),
+  Scrap Obsolete does that for each obsolete row, Cancel One takes one
+  off (`0x512a40`), Cancel Design and Cancel All clear the row's or every
+  row's marks (`0x512a60`). The order that scraps marked reserve ships is
+  given later (not traced here); the port has no order for single ships
+  (8.9's gap on orders 56, 76 and 84), so it shows the buttons greyed.
