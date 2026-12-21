@@ -394,8 +394,9 @@ const DIFFICULTY: u8 = 2;
 const PLANETS_MAP_SCALE: f32 = 0.65;
 
 /// How long the "Resolving Remaining Space Combats" panel shows after a
-/// turn with no battle for the player: the original's shows while the
-/// computer's battles resolve, a moment on one machine.
+/// turn with no battle for the player, or after NEXT PHASE once the
+/// player's battles are done: the original's shows until every other
+/// battle has resolved (`0x4b6483`), a moment on one machine.
 const RESOLVING_SHOWN: std::time::Duration = std::time::Duration::from_millis(800);
 
 /// Two clicks on a star closer together than this are a double click.
@@ -877,9 +878,14 @@ struct Hud {
     /// A network turn is out: the waiting screen covers everything.
     waiting: bool,
     /// Until when the combat scheduler's `waiting` panel shows "Resolving
-    /// Remaining Space Combats" (`SCHWAIT0`) after a turn the player has no
-    /// battle to schedule in (`0x47f840`).
+    /// Remaining Space Combats" (`SCHWAIT0`): after a turn the player has no
+    /// battle to schedule in (`0x47f840`), and after NEXT PHASE or CEDE ALL
+    /// once the battles the player chose to see are done (`0x484c60`,
+    /// `0x484d20`).
     resolving: Option<std::time::Instant>,
+    /// NEXT PHASE was pressed: the panel above shows once the last battle
+    /// the player chose to see is closed.
+    resolve_after: bool,
     /// The main menu or CHOOSE PLAYER RACE, while up, and what a click on
     /// them asked for.
     front: Option<Front>,
@@ -1884,6 +1890,7 @@ impl Hud {
             turn_clock: None,
             waiting: false,
             resolving: None,
+            resolve_after: false,
             front: None,
             front_act: None,
             race_list,
@@ -2358,7 +2365,10 @@ impl Hud {
     }
 
     /// Close the scheduler and show the battles the player takes part in,
-    /// one after another.
+    /// one after another. Once none is left to show, the others resolve:
+    /// "Resolving Remaining Space Combats" shows, as the original's NEXT
+    /// PHASE (`0x484c60`) and CEDE ALL (`0x484d20`) show it once the
+    /// player's own battles are done.
     fn next_phase(&mut self, state: &GameState) {
         use moo3_client::scheduler::Mode;
         self.scheduling = false;
@@ -2368,6 +2378,7 @@ impl Hud {
             .filter(|r| r.mode != Mode::Cede)
             .map(|r| (r.battle.star, r.mode == Mode::Watch))
             .collect();
+        self.resolve_after = true;
         self.show_next_battle(state);
     }
 
@@ -2380,6 +2391,9 @@ impl Hud {
     fn show_next_battle(&mut self, state: &GameState) {
         while self.battle.is_none() {
             let Some((star, watch)) = self.to_show.pop_front() else {
+                if std::mem::take(&mut self.resolve_after) {
+                    self.resolving = Some(std::time::Instant::now() + RESOLVING_SHOWN);
+                }
                 return;
             };
             let record = self.combat.iter().find(|b| b.star == star);
@@ -10386,6 +10400,8 @@ fn main() -> ExitCode {
         let mut camera = Camera::new([1280.0, 800.0]);
         open_view(&mut camera, &scene, &session.state, player);
         for &(at, right, double) in &args.clicks {
+            // The Resolving panel a click put up has gone by the next.
+            hud.resolving = None;
             // Laying out first places the screens for the click.
             hud.pictures(&session.state, player, session.queued(), &camera);
             let (used, order) = hud.click(at, right, &session.state, player, session.queued());

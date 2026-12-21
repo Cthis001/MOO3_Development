@@ -250,3 +250,21 @@ Quick Game): every tab and sub-tab existed but most were bare (no school
 sliders, Finance opening on the Ledger with no Budget, no Espionage or
 Diplomacy tabs, empty ship part lists). Rows 6.9 and 6.10 (PRs 372 to 377)
 filled them out after that, so the list needs checking again in 7.8.
+
+## Between turns: the combat scheduler and "Resolving Remaining Space Combats" (8.1, 2026-12-21)
+
+cthis's capture of the original (`docs/Screenshot Audit/Project
+Screenshots/RemainingSpaceCombats.png`, 800 by 600): after the combat
+scheduler, the whole screen is the purple sky with a cloudy planet along
+the bottom, and "Resolving Remaining Space Combats" on two lines,
+centred near the top, in a lavender that is the white words at 0.65
+opacity. No count, bar or button. A QA shot of the original's scheduler
+showed its rows starting on Cede Control. Both are traced in
+`reverse-engineering/ui-layouts.md` ("Resolving Remaining Space
+Combats"). The port now shows the same panel after NEXT PHASE or CEDE ALL
+once the battles chosen are closed, and its rows start on Cede Control;
+its screenshot set against the capture is in
+`%USERPROFILE%\MOO3_RE\resolving\compare_orig_port.png` (same picture,
+words, place and colour). Left: the twinkling stars, the sound, and how
+long it stays (the original's lasts until the others' battles are
+fought; the port's 0.8 seconds).
