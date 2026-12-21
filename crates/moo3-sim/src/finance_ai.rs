@@ -6,10 +6,10 @@
 //! `docs/reverse-engineering/ai.md`, "The finance adviser".
 //!
 //! Not ported: the ministries' requests that pin an item in a band (the
-//! port's ministries make none, and with none every band is open), the
-//! computer's debt step (it cuts items 8, 9 and 5 when the treasury is
-//! heading for ruin; the port has no maintenance or robots, items 9 and
-//! 5).
+//! port's ministries make none, and with none every band is open; a
+//! person's adviser reads them every turn, `0x61e6d0`'s type 2 branch,
+//! and after turn 1 still sends the person's own sliders) and the robots
+//! (item 5).
 
 // Original functions this module covers (checked for plan section 8, see
 // docs/parity/function-verdicts.tsv):
@@ -26,6 +26,8 @@ use crate::state::GameState;
 
 /// The original's ten budget items.
 pub const ITEMS: usize = 10;
+/// Item 7: tribute.
+pub const TRIBUTE: usize = 7;
 /// Item 8: intelligence.
 pub const INTELLIGENCE: usize = 8;
 /// Item 9: military maintenance.
@@ -115,15 +117,17 @@ pub struct Spies {
     /// (`0x6cd8e0`, `0x6cd9b0`).
     pub most_cost: i64,
     pub least_cost: i64,
+    /// Its research ministry settled on a goal (empire `+0x350`/`+0x354`,
+    /// the tag order 19 last set; see [`crate::research_requests::Goal`]).
+    pub goal: bool,
 }
 
 /// How many more spies a computer empire wants: two for each level of
 /// risk above none, for each empire in contact (the New Orions want no
 /// more than their turn over 47, at most 5), as many again (at least 5)
-/// when it wants any, less the places it has. (The original adds one more when
-/// empire `+0x350` or `+0x354` is set: the research goal's tag, which the
-/// port keeps as [`crate::empire::Empire::research_goal`] (order 19). This
-/// count does not add that one yet: plan 9.5.)
+/// when it wants any, less the places it has; one more when its research
+/// ministry has a goal (`0x61fa20`: empire `+0x350` or `+0x354`, the goal's
+/// tag, set by order 19) and it wants any.
 fn spies_wanted(s: &Spies) -> i64 {
     let mut want = (s.risk + 1) * 2;
     if s.new_orions {
@@ -131,7 +135,12 @@ fn spies_wanted(s: &Spies) -> i64 {
     }
     let total = want * s.contacts;
     let extra = if total > 0 { total.max(5) } else { 0 };
-    (total + extra - s.places).max(0)
+    let n = (total + extra - s.places).max(0);
+    if s.goal && n > 0 {
+        n + 1
+    } else {
+        n
+    }
 }
 
 /// What a computer empire deep in debt takes off its budget
@@ -355,6 +364,9 @@ fn spies(state: &GameState, empire: EmpireId) -> Spies {
         free,
         most_cost: cost(r.most_cost),
         least_cost: cost(r.least_cost),
+        goal: state
+            .empire(empire)
+            .is_some_and(|e| e.research_goal.tag.is_some()),
     }
 }
 
@@ -458,6 +470,8 @@ pub fn input(
     if e.trade_income < 0 {
         fixed[6] = -e.trade_income;
     }
+    // Item 7: the tribute paid over the game (`+0x340`).
+    fixed[7] = e.tribute_paid;
     fixed[INTELLIGENCE] = state.spy_upkeep(empire);
     fixed[MAINTENANCE] = state.kept_unit_upkeep(empire);
     let mut items = [0; ITEMS];
@@ -466,12 +480,14 @@ pub fn input(
     items[MAINTENANCE] = e.maintenance;
     // Items 4 and 6 together.
     items[4] = e.owed;
+    items[7] = e.tribute_item;
     let f = usize::from(footing.min(4));
     let mb = &rules.military_build;
     let (expenses, _) = state.cash_flow(empire);
     let taxed = crate::government::empire_taxes(gross, trade, e.taxes.empire);
     let earned = taxed
         + e.ledger.senate_trade
+        + e.tribute_received
         + e.labour_income
         + e.trade_income.max(0)
         + e.ledger.debt_interest.max(0);
@@ -500,9 +516,19 @@ pub fn input(
     })
 }
 
+/// Order 59 for item 7 (tribute), when it changes what the empire has:
+/// the original sends it every time, which leaves the item as it is
+/// when it is the same.
+fn tribute_order(amount: i64, now: i64) -> Option<Command> {
+    (amount != now).then(|| Command::TributeBudget {
+        amount: u32::try_from(amount.max(0)).unwrap_or(u32::MAX),
+    })
+}
+
 /// The adviser's orders for `empire` (`0x61e5a0`): the intelligence
-/// budget (item 8) and maintenance (item 9; the next turn pays items 4
-/// and 6 without an order, as they are never cut), then each slider's share of what is then available.
+/// budget (item 8), maintenance (item 9) and tribute (item 7; the next
+/// turn pays items 4 and 6 without an order, as they are never cut), then
+/// each slider's share of what is then available.
 pub fn orders(
     state: &GameState,
     empire: EmpireId,
@@ -533,6 +559,7 @@ pub fn orders(
                 amount: u32::try_from(i.fixed[MAINTENANCE].max(0)).unwrap_or(u32::MAX),
             },
         ];
+        out.extend(tribute_order(i.fixed[TRIBUTE], e.tribute_item));
         for (k, &share) in e.budget_shares.iter().enumerate() {
             out.push(Command::SetBudgetShare {
                 item: k as u8,
@@ -551,6 +578,7 @@ pub fn orders(
             amount: amount(MAINTENANCE),
         },
     ];
+    out.extend(tribute_order(items[TRIBUTE], i.items[TRIBUTE]));
     let other: i64 = items[4..].iter().sum();
     let available = i.available - other;
     for (k, &amount) in items.iter().enumerate().take(crate::empire::BUDGET_ITEMS) {
@@ -666,6 +694,17 @@ mod tests {
         assert_eq!(spies_wanted(&n), 0);
         // Turn 100: two each, 4, then 5 more, less 3.
         assert_eq!(spies_wanted(&Spies { turn: 100, ..n }), 6);
+        // A research goal wants one more, but only when it wants any.
+        let goal = Spies {
+            goal: true,
+            ..s.clone()
+        };
+        assert_eq!(spies_wanted(&goal), 14);
+        let full = Spies {
+            places: 20,
+            ..goal.clone()
+        };
+        assert_eq!(spies_wanted(&full), 0);
         let i = Input {
             computer: true,
             available: 3000,
@@ -745,6 +784,27 @@ mod tests {
             ..i
         };
         assert_eq!(plan(&person, &mut GameRng::new(1))[MAINTENANCE], 250);
+    }
+
+    #[test]
+    fn tribute_paid_is_item_7_and_its_order_goes_when_it_changes() {
+        let i = Input {
+            computer: true,
+            available: 3000,
+            treasury: 1000,
+            income: 1000,
+            policy: 1,
+            fixed: [0, 0, 0, 0, 0, 0, 0, 120, 0, 0],
+            ..Input::default()
+        };
+        let items = plan(&i, &mut GameRng::new(1));
+        assert_eq!(items[TRIBUTE], 120);
+        assert_eq!(
+            tribute_order(items[TRIBUTE], 0),
+            Some(Command::TributeBudget { amount: 120 })
+        );
+        assert_eq!(tribute_order(120, 120), None);
+        assert_eq!(tribute_order(0, 0), None);
     }
 
     #[test]
