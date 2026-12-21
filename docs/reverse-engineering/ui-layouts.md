@@ -813,18 +813,58 @@ they line up is a guess), `BIODV`, `PlGrv`, `UNRST`, `PLFRT`.
 
 The port fills the statistics (size as regions, ratings from those lists
 by index, population in millions) and production from last turn's
-ledger (mineral need is what food and industry wanted); fertility,
-shipyard capacity, specials, production points, test tubes and DEA
-figures show "-". Back... returns to the planets screen, and the arrows
-step through the empire's planets. The ECONOMICS panel (`PlntEcon`) shows
-GDP (the ledger's AU), the planet's own tax rate, its tax income and its
-bank (`RevnuRct`), and in INCOME SOURCES tables of the areas built, by
-kind with a count (`DEAsBltR`), and the areas in the improvement queue
-(`DEAsPrgR`), named from string list `DEATP`; the original fills these
-from a `DEACnTmp` template per kind, hidden here. Trade, grants,
-expenses and the starting bank show "-", and the tax arrows and Planet
-Econ AI are not wired. The other folding panels, picture, mask and
+ledger (mineral need is what food and industry wanted). Back... returns
+to the planets screen, and the arrows step through the empire's planets.
+The ECONOMICS panel (`PlntEcon`) shows the planet's revenue (`RevnuRct`)
+and in INCOME SOURCES tables of the areas built, by kind with a count
+(`DEAsBltR`), and the areas in the improvement queue (`DEAsPrgR`), named
+from string list `DEATP`; the original fills these from a `DEACnTmp`
+template per kind, hidden here. The other folding panels, mask and
 RENAME are hidden.
+
+What fills each field (planets screen, part B, 2026-12-21; `0x572b30`
+for the statistics and production, `0x576ac0` for the revenue; the
+planet's vtable is `0x92a774`):
+
+- Average Fertility: the `PLFRT` word of the planet's regions' fertility
+  levels for the viewer's race, averaged, as SURVEY shows it (body slot
+  `0x68` through the race pair of slot `0x2a8`). Shipyard Capacity: the
+  `TAHULL%02d` word of the largest hull less one (slot `0x334`, the
+  planet's `Hull_Bld` modifiers plus 4; the port takes the empire's
+  largest hull). Specials: the planet's and its regions' first two
+  specials (slots `0x1c8`, `0x1cc`). Gravity is coloured by how well
+  the viewer's race works there, as on the planets list.
+- Production Points: what the planet's planned building money buys from
+  its industry (slot `0x30c`, `0x69b4e0`); the top bar's figure is these
+  summed. Test Tubes: the ledger's research (slot `0x2d8`). Research
+  Points: what the research share bought (slot `0x330`, colony
+  `+0x1d0`).
+- DEA Employment: `employed / jobs`, each rounded (slots `0x218`, planet
+  `+0x170`, and `0x21c`, `0x698770`). DEA Productivity from Population:
+  the colony factor (slot `0x220`, `0x698ba0`) as `%.0f%%`.
+- REVENUE: GDP Local is the gross product (slot `0x94`, `+0x34`), Tax
+  Income the tax that came last turn (slot `0x2dc`), Trade the
+  spaceports' earnings (slot `0x98`, `+0x38`), Grants the grants that
+  reached it (slot `0x8c`, `+0x3c`). INCOME is tax plus grants: the
+  original leaves trade out. EXPENSES are this turn's planned building
+  at the planet's shares (slot `0x304`), its upkeep (slot `0x2ec`), the
+  clean-up of the pollution that building brings (slot `0x1fc` of the
+  level slot `0x2f8` gives) and its gift (slot `0x2e0`). STARTING BANK
+  is the bank now (slot `0x47c`), ENDING BANK that plus income less
+  expenses. The larger panel (`Planet_economics_2`) shows the same
+  figures one by one.
+- Tax Rates: the arrows (`AdjTaxUp`, `AdjTaxDw`, `PVAdjTax` steps of 1
+  and -1 at `0x577010`) move the rate a percent, between 0 and 45%
+  (`0x910370`). The original only changes the figure in the box; the
+  port gives order 4 (`SetPlanetTax`) at each click, so the rate shown
+  is the last one ordered this turn. The tax income stays last turn's.
+- Planet Econ AI (`BuildAIR`, a check box, `PLTBLDAI`) shows the
+  planet's viceroy and a click switches it (order 72, `SetViceroy`).
+
+Not done: the planet picture's ring and the system's planets in a row
+above it, RENAME, the ENVIRONMENT panel (`PlntEnvr`: TYPE, the
+habitability rings and the planet's mark), DEMOGRAPHIC INFO, and the
+`DEACnTmp` icon rows (the port lists the areas by name).
 
 PLANETARY INFRASTRUCTURE (`PStrBtnR`, an `SMRTAPTR` to
 `Planetary_structures_panel`) lays that panel in `PStrcDst`. It has

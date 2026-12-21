@@ -2853,8 +2853,9 @@ impl Hud {
         if let (true, Some((star, orbit))) =
             (screen.name == main_screen::PLANET_INFO_SCREEN, self.info_at)
         {
-            content = main_screen::planet_info_content(state, player, &self.names, star, orbit)
-                .unwrap_or_default();
+            content =
+                main_screen::planet_info_content(state, player, &self.names, star, orbit, queued)
+                    .unwrap_or_default();
             if self.info_military {
                 content
                     .view
@@ -4964,6 +4965,11 @@ impl Hud {
                     self.info_economics = false;
                     return (true, None);
                 }
+                if let (Some(a), Some(at)) = (moo3_client::screen::hit(&parts, q), self.info_at) {
+                    if let Some(order) = econ_control(&a.name, state, at, queued) {
+                        return (true, order);
+                    }
+                }
                 let arrow = main_screen::FUNDING
                     .iter()
                     .enumerate()
@@ -5360,6 +5366,12 @@ impl Hud {
                     return (true, None);
                 }
                 let name = moo3_client::screen::hit(&tables, q).map(|a| a.name.clone());
+                if let Some(order) = name
+                    .as_deref()
+                    .and_then(|n| econ_control(n, state, at, queued))
+                {
+                    return (true, order);
+                }
                 let id = main_screen::shown_empire(state, player);
                 match (name.as_deref(), id) {
                     (Some(main_screen::PLANET_BACK), _) => {
@@ -10749,6 +10761,27 @@ fn dark_backing(at: [f32; 2], size: [f32; 2]) -> Placed {
     let mut image = moo3_client::image::Image::new(1, 1);
     image.rgba = vec![8, 12, 28, 255];
     Placed { image, at, size }
+}
+
+/// A click on an ECONOMICS panel's tax arrows or Planet Econ AI: `Some`
+/// with the order it gives (`None` when the rate is already at its end),
+/// or `None` for any other part.
+fn econ_control(
+    name: &str,
+    state: &GameState,
+    at: (usize, u8),
+    queued: &[Command],
+) -> Option<Option<Command>> {
+    match name {
+        main_screen::TAX_UP | main_screen::TAX_DOWN => Some(main_screen::tax_order(
+            state,
+            at,
+            name == main_screen::TAX_UP,
+            queued,
+        )),
+        main_screen::ECON_AI => Some(main_screen::viceroy_order(state, at, queued)),
+        _ => None,
+    }
 }
 
 #[cfg(test)]

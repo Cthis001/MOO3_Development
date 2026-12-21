@@ -2292,9 +2292,92 @@ pub const PLANET_NEXT: &str = "NxtPlntR";
 
 /// Panels of the planet screen the port does not fill yet, and the mask
 /// over its buttons.
-const PLANET_INFO_HIDDEN: [&str; 7] = [
-    "DEACnTmp", "BuildAIR", "PlntEnvr", "PStrcDst", "PlntImgR", "RnmePltR", "BtnMaskR",
+const PLANET_INFO_HIDDEN: [&str; 6] = [
+    "DEACnTmp", "PlntEnvr", "PStrcDst", "PlntImgR", "RnmePltR", "BtnMaskR",
 ];
+
+/// The tax spinner's arrows in the ECONOMICS panels (`PVAdjTax`, steps of
+/// 1 and -1 at `0x577010`), the highest rate they reach (`0x910370`,
+/// 45%) and the step, in thousandths.
+pub const TAX_UP: &str = "AdjTaxUp";
+pub const TAX_DOWN: &str = "AdjTaxDw";
+pub const TAX_MOST: u16 = 450;
+pub const TAX_STEP: u16 = 10;
+/// The Planet Econ AI check box (`BuildAIR`): the planet's viceroy.
+pub const ECON_AI: &str = "BuildAIR";
+
+/// A planet's tax rate in thousandths, with the player's orders this turn.
+pub fn planet_tax(p: &moo3_sim::system::Planet, star: usize, queued: &[Command]) -> u16 {
+    queued
+        .iter()
+        .rev()
+        .find_map(|c| match c {
+            Command::SetPlanetTax {
+                star: s,
+                orbit,
+                rate,
+            } if s.0 as usize == star && *orbit == p.orbit => Some(*rate),
+            _ => None,
+        })
+        .unwrap_or_else(|| (p.tax_rate.to_f64() * 1000.0).round().clamp(0.0, 1000.0) as u16)
+}
+
+/// Whether a planet's viceroy is on, with the player's orders this turn.
+pub fn viceroy_on(p: &moo3_sim::system::Planet, star: usize, queued: &[Command]) -> bool {
+    queued
+        .iter()
+        .rev()
+        .find_map(|c| match c {
+            Command::SetViceroy { star: s, orbit, on }
+                if s.0 as usize == star && *orbit == p.orbit =>
+            {
+                Some(*on)
+            }
+            _ => None,
+        })
+        .unwrap_or(!p.viceroy_off)
+}
+
+/// The order a click on a tax arrow gives (order 4): one percent up or
+/// down, between none and 45%, as the original's spinner steps its
+/// figure (a rate above 45% goes to 45% on either arrow's way up).
+pub fn tax_order(
+    state: &GameState,
+    (star, orbit): (usize, u8),
+    up: bool,
+    queued: &[Command],
+) -> Option<Command> {
+    let p = planet_at(state, star, orbit)?;
+    let now = planet_tax(p, star, queued);
+    let rate = if up {
+        now.saturating_add(TAX_STEP).min(TAX_MOST)
+    } else {
+        now.saturating_sub(TAX_STEP).min(TAX_MOST)
+    };
+    let at = moo3_core::StarId(u32::try_from(star).ok()?);
+    (rate != now).then_some(Command::SetPlanetTax {
+        star: at,
+        orbit,
+        rate,
+    })
+}
+
+/// The order a click on Planet Econ AI gives (order 72): the viceroy
+/// switched the other way.
+pub fn viceroy_order(
+    state: &GameState,
+    (star, orbit): (usize, u8),
+    queued: &[Command],
+) -> Option<Command> {
+    let p = planet_at(state, star, orbit)?;
+    let on = !viceroy_on(p, star, queued);
+    let at = moo3_core::StarId(u32::try_from(star).ok()?);
+    Some(Command::SetViceroy {
+        star: at,
+        orbit,
+        on,
+    })
+}
 
 /// The planet screen's larger MILITARY INFO panel: its heading in the
 /// small panel (`ToMlInf2`) swaps it in, its own heading swaps it back.
@@ -2412,6 +2495,7 @@ pub fn planet_info_content(
     names: &Names,
     star: usize,
     orbit: u8,
+    queued: &[Command],
 ) -> Option<ScreenContent> {
     let me = shown_empire(state, player)?;
     let system = state.galaxy.systems.get(star)?.as_ref()?;
@@ -2467,9 +2551,28 @@ pub fn planet_info_content(
             .unwrap_or_default();
         t.insert((*rect).into(), name);
     }
-    for k in ["AvgFertR#2", "SYrdCapR#2", "SpecialR#2"] {
-        t.insert(k.into(), "-".into());
+    // Fertility for the viewer's race, shipyard capacity and specials as
+    // the system panel's SURVEY words them (`0x572b30`).
+    let class = rules
+        .zip(info.as_ref())
+        .map(|(r, i)| moo3_sim::population::climate_class(&r.population, b, i.habitability));
+    let fertility = rules
+        .zip(class)
+        .and_then(|(r, cl)| crate::system_screen::fertility_word(r, p, cl, names));
+    t.insert("AvgFertR#2".into(), fertility.unwrap_or_else(|| "-".into()));
+    if let (Some(r), Some(i)) = (rules, info.as_ref()) {
+        let colour = crate::system_screen::gravity_colour(r, b.gravity, i.gravity);
+        c.view.colours.insert("GravityR#2".into(), colour);
     }
+    let t = &mut c.view.texts;
+    t.insert(
+        "SYrdCapR#2".into(),
+        crate::system_screen::shipyard_word(state, Some(me), names),
+    );
+    t.insert(
+        "SpecialR#2".into(),
+        crate::system_screen::specials(p, names),
+    );
     let e = &p.economy;
     let n = |f: moo3_core::Fixed| (f.to_f64() as i64).to_string();
     let produced = "@121,0";
@@ -2490,12 +2593,37 @@ pub fn planet_info_content(
         n(e.mineral_food_needed + e.industry_minerals_wanted),
     );
     t.insert(format!("CmntProR/EUINRect{produced}"), n(e.industry));
-    t.insert(format!("RsrcPtsR/EUINRect{produced}"), n(e.research));
-    for k in ["ProdPtsR", "TestTbsR"] {
-        t.insert(format!("{k}/EUINRect{produced}"), "-".into());
-    }
-    for k in ["DEAEmplR", "PopProdR"] {
-        t.insert(format!("{k}/EUINRect@190,0"), "-".into());
+    // Production points: what this turn's building buys from the
+    // industry (slot 195); test tubes the ledger's research (slot 182);
+    // research points what the research share buys (slot 204).
+    let (_, points) = moo3_sim::spending::planet_spending(state, p);
+    t.insert(format!("ProdPtsR/EUINRect{produced}"), points.to_string());
+    t.insert(format!("TestTbsR/EUINRect{produced}"), n(e.research));
+    t.insert(
+        format!("RsrcPtsR/EUINRect{produced}"),
+        p.budget.research_points.to_string(),
+    );
+    // DEA employment: the employed over the jobs (slots 134 and 135);
+    // productivity the colony factor (slot 136) as a percentage.
+    if let Some(r) = rules {
+        let (people, jobs, _) = moo3_sim::economy::planet_staffing(&r.dea, &r.research, p);
+        t.insert(
+            "DEAEmplR/EUINRect@190,0".into(),
+            format!(
+                "{} / {}",
+                e.employed.to_f64().round() as i64,
+                jobs.to_f64().round() as i64
+            ),
+        );
+        let factor = moo3_sim::economy::colony_factor(people, e.employed, e.idle);
+        t.insert(
+            "PopProdR/EUINRect@190,0".into(),
+            format!("{:.0}%", factor.to_f64() * 100.0),
+        );
+    } else {
+        for k in ["DEAEmplR", "PopProdR"] {
+            t.insert(format!("{k}/EUINRect@190,0"), "-".into());
+        }
     }
     let worst = b.regions.iter().map(|r| r.unrest_state).max().unwrap_or(0);
     t.insert("UnrstLvR/EUINRect@190,0".into(), unrest_name(worst).into());
@@ -2507,25 +2635,73 @@ pub fn planet_info_content(
         _ => "ico_plnts_revolt2",
     };
     c.view.pictures.insert("UrstIcon".into(), icon.into());
-    planet_economics(p, names, &mut c);
+    planet_economics(state, p, star, queued, names, &mut c);
     Some(c)
+}
+
+/// A planet's REVENUE box (`0x576ac0`): GDP (slot 37), tax income (slot
+/// 183), trade (slot 38) and grants (slot 35); the turn's expenses; the
+/// bank now (slot 287) and after the turn, which counts the tax and the
+/// grants but not the trade (the original's sum).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Revenue {
+    pub gdp: i64,
+    pub tax: i64,
+    pub trade: i64,
+    pub grants: i64,
+    pub expenses: moo3_sim::spending::Expenses,
+    pub start: i64,
+}
+
+impl Revenue {
+    /// INCOME: tax and grants.
+    pub fn income(&self) -> i64 {
+        self.tax + self.grants
+    }
+
+    /// ENDING BANK.
+    pub fn end(&self) -> i64 {
+        self.start + self.income() - self.expenses.total()
+    }
+}
+
+/// What a planet's REVENUE box shows.
+pub fn revenue(state: &GameState, p: &moo3_sim::system::Planet) -> Revenue {
+    let (expenses, _) = moo3_sim::spending::planet_spending(state, p);
+    Revenue {
+        gdp: p.economy.gross_product,
+        tax: p.budget.income,
+        trade: p.economy.trade,
+        grants: p.budget.granted,
+        expenses,
+        start: p.budget.balance,
+    }
 }
 
 /// The ECONOMICS panel: last turn's revenue and the planet's bank, and
 /// its economy areas, built and in its improvement queue.
-fn planet_economics(p: &moo3_sim::system::Planet, names: &Names, c: &mut ScreenContent) {
+fn planet_economics(
+    state: &GameState,
+    p: &moo3_sim::system::Planet,
+    star: usize,
+    queued: &[Command],
+    names: &Names,
+    c: &mut ScreenContent,
+) {
     let t = &mut c.view.texts;
     // Amounts in AU, as the original writes them (2743 AU).
     let money = |n: i64| format!("{n} AU");
-    t.insert("RevnuRct/@101,22".into(), money(p.economy.au));
-    let rate = (p.tax_rate.to_f64() * 100.0).round() as i64;
+    let r = revenue(state, p);
+    t.insert("RevnuRct/@101,22".into(), money(r.gdp));
+    let rate = (planet_tax(p, star, queued) + 5) / 10;
     t.insert("RevnuRct/EUINRect@116,36".into(), format!("{rate}%"));
-    t.insert("RevnuRct/@101,53".into(), money(p.budget.income));
-    for k in ["@101,65", "@101,78", "@118,117", "@125,140"] {
-        t.insert(format!("RevnuRct/{k}"), "-".into());
-    }
-    t.insert("RevnuRct/@101,98".into(), money(p.budget.income));
-    t.insert("RevnuRct/@125,154".into(), money(p.budget.balance));
+    t.insert("RevnuRct/@101,53".into(), money(r.tax));
+    t.insert("RevnuRct/@101,65".into(), money(r.trade));
+    t.insert("RevnuRct/@101,78".into(), money(r.grants));
+    t.insert("RevnuRct/@101,98".into(), money(r.income()));
+    t.insert("RevnuRct/@118,117".into(), money(r.expenses.total()));
+    t.insert("RevnuRct/@125,140".into(), money(r.start));
+    t.insert("RevnuRct/@125,154".into(), money(r.end()));
     let kind = |code: u8| {
         names
             .area_kinds
@@ -2551,6 +2727,9 @@ fn planet_economics(p: &moo3_sim::system::Planet, names: &Names, c: &mut ScreenC
     }
     c.tables.push(have);
     c.tables.push(planned);
+    c.view
+        .checks
+        .insert(ECON_AI.into(), viceroy_on(p, star, queued));
 }
 
 /// The planet screen's larger ECONOMICS panel (`Planet_economics_2`),
@@ -2617,7 +2796,7 @@ pub fn economics_content(
     let p = planet_at(state, star, orbit).filter(|p| p.owner == Some(me))?;
     let mut c = ScreenContent::default();
     // Its income sources, as the small panel lists them.
-    planet_economics(p, names, &mut c);
+    planet_economics(state, p, star, queued, names, &mut c);
     c.view.texts.clear();
     // The port draws no build queue pictures here (the planet's queues
     // are on its own screen).
@@ -2629,25 +2808,26 @@ pub fn economics_content(
         .collect();
     let t = &mut c.view.texts;
     let money = |n: i64| n.to_string();
-    let upkeep: i64 = p.budget.upkeep.iter().sum();
+    let r = revenue(state, p);
+    let x = r.expenses;
     let revenue = [
-        ("@17,25#2", money(p.economy.au)),
-        ("@17,39#2", money(p.budget.income)),
-        ("@17,53#2", "-".into()),
-        ("@17,67#2", money(p.budget.granted)),
-        ("@39,86#2", money(p.budget.income + p.budget.granted)),
-        ("@17,108#2", "-".into()),
-        ("@17,122#2", money(upkeep)),
-        ("@17,136#2", "-".into()),
-        ("@17,150#2", "-".into()),
-        ("@39,171#2", money(upkeep)),
-        ("@16,194#2", "-".into()),
-        ("@16,210#2", money(p.budget.balance)),
+        ("@17,25#2", money(r.gdp)),
+        ("@17,39#2", money(r.tax)),
+        ("@17,53#2", money(r.trade)),
+        ("@17,67#2", money(r.grants)),
+        ("@39,86#2", money(r.income())),
+        ("@17,108#2", money(x.production)),
+        ("@17,122#2", money(x.maintenance)),
+        ("@17,136#2", money(x.pollution)),
+        ("@17,150#2", money(x.gift)),
+        ("@39,171#2", money(x.total())),
+        ("@16,194#2", money(r.start)),
+        ("@16,210#2", money(r.end())),
     ];
     for (k, v) in revenue {
         t.insert(format!("RevnuRct/{k}"), v);
     }
-    let rate = (p.tax_rate.to_f64() * 100.0).round() as i64;
+    let rate = (planet_tax(p, star, queued) + 5) / 10;
     t.insert("Outline/EUINRect@16,0".into(), format!("{rate}%"));
     let words = [
         "Normal Economic Development:",
@@ -7401,7 +7581,7 @@ mod tests {
                 .to_vec(),
             ..Names::default()
         };
-        let c = planet_info_content(&state, Some(me), &names, at.0, at.1).unwrap();
+        let c = planet_info_content(&state, Some(me), &names, at.0, at.1, &[]).unwrap();
         let t = &c.view.texts;
         assert_eq!(t["PlntStat"], rows[0].name);
         assert_eq!(t["CtrldByR#2"], state.empires[1].name);
@@ -7432,12 +7612,120 @@ mod tests {
             .map(|r| r[1].parse::<usize>().unwrap())
             .sum();
         assert_eq!(counted, areas);
+        // The bank now, and after the turn: tax and grants in, the
+        // expenses out (`0x576ac0`).
+        let r = revenue(&state, planet);
         assert_eq!(
-            t["RevnuRct/@125,154"],
+            t["RevnuRct/@125,140"],
             format!("{} AU", planet.budget.balance)
         );
+        assert_eq!(
+            t["RevnuRct/@125,154"],
+            format!(
+                "{} AU",
+                planet.budget.balance + planet.budget.income + planet.budget.granted
+                    - r.expenses.total()
+            )
+        );
+        assert_eq!(
+            t["RevnuRct/@101,65"],
+            format!("{} AU", planet.economy.trade)
+        );
+        assert!(r.expenses.production >= 0 && r.expenses.pollution >= 0);
+        // The fields the sim supplies are filled: none shows "-" (the
+        // fertility needs the `PLFRT` words, which these names lack).
+        for k in [
+            "SYrdCapR#2",
+            "SpecialR#2",
+            "ProdPtsR/EUINRect@121,0",
+            "TestTbsR/EUINRect@121,0",
+            "RsrcPtsR/EUINRect@121,0",
+            "DEAEmplR/EUINRect@190,0",
+            "PopProdR/EUINRect@190,0",
+        ] {
+            assert_ne!(t[k], "-", "{k}");
+        }
+        assert!(t["PopProdR/EUINRect@190,0"].ends_with('%'));
+        assert_eq!(
+            t["TestTbsR/EUINRect@121,0"],
+            (planet.economy.research.to_f64() as i64).to_string()
+        );
+        // The tax arrows give order 4 a percent at a time, up to 45%; the
+        // panel shows the ordered rate.
+        let now = planet_tax(planet, at.0, &[]);
+        let up = tax_order(&state, at, true, &[]).unwrap();
+        let rate = |c: &Command| match c {
+            Command::SetPlanetTax { star, orbit, rate } => {
+                assert_eq!((star.0 as usize, *orbit), at);
+                *rate
+            }
+            other => panic!("{other:?}"),
+        };
+        assert_eq!(rate(&up), (now + TAX_STEP).min(TAX_MOST));
+        let down = tax_order(&state, at, false, std::slice::from_ref(&up)).unwrap();
+        assert_eq!(rate(&down), rate(&up) - TAX_STEP);
+        let top = Command::SetPlanetTax {
+            star: moo3_core::StarId(at.0 as u32),
+            orbit: at.1,
+            rate: TAX_MOST,
+        };
+        assert_eq!(
+            tax_order(&state, at, true, std::slice::from_ref(&top)),
+            None
+        );
+        let zero = Command::SetPlanetTax {
+            star: moo3_core::StarId(at.0 as u32),
+            orbit: at.1,
+            rate: 0,
+        };
+        assert_eq!(
+            tax_order(&state, at, false, std::slice::from_ref(&zero)),
+            None
+        );
+        let c = planet_info_content(&state, Some(me), &names, at.0, at.1, &[top]).unwrap();
+        assert_eq!(c.view.texts["RevnuRct/EUINRect@116,36"], "45%");
+        // Planet Econ AI shows the viceroy and switches it (order 72).
+        assert_eq!(c.view.checks[ECON_AI], !planet.viceroy_off);
+        let ai = viceroy_order(&state, at, &[]).unwrap();
+        assert_eq!(
+            ai,
+            Command::SetViceroy {
+                star: moo3_core::StarId(at.0 as u32),
+                orbit: at.1,
+                on: planet.viceroy_off,
+            }
+        );
+        let back = viceroy_order(&state, at, std::slice::from_ref(&ai)).unwrap();
+        assert_eq!(
+            back,
+            Command::SetViceroy {
+                star: moo3_core::StarId(at.0 as u32),
+                orbit: at.1,
+                on: !planet.viceroy_off,
+            }
+        );
+        let c = planet_info_content(
+            &state,
+            Some(me),
+            &names,
+            at.0,
+            at.1,
+            std::slice::from_ref(&ai),
+        )
+        .unwrap();
+        assert_eq!(c.view.checks[ECON_AI], planet.viceroy_off);
+        // The sim takes both orders.
+        let mut played = state.clone();
+        let r = played.advance(&[moo3_sim::CommandBuffer {
+            issuer: moo3_sim::Issuer::Empire(me),
+            turn: played.turn,
+            commands: vec![ai, up],
+        }]);
+        assert!(r.rejected.is_empty(), "{:?}", r.rejected);
+        let after = planet_at(&played, at.0, at.1).unwrap();
+        assert_eq!(after.viceroy_off, !planet.viceroy_off);
         // Someone else's planet shows nothing.
-        assert!(planet_info_content(&state, Some(EmpireId(2)), &names, at.0, at.1).is_none());
+        assert!(planet_info_content(&state, Some(EmpireId(2)), &names, at.0, at.1, &[]).is_none());
         // Stepping goes round the empire's planets.
         let n = rows.len();
         let mut p = at;
