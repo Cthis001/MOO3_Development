@@ -149,7 +149,7 @@ Plus 98 smaller functions (under 150 bytes) in `MOO3_RE/out/function_coverage.ts
 
 ## 8.2 (QA): Ground combat and invasions
 
-How to verify: Invade the same planet in both games; compare the ground combat panels, phases and losses. In the port, `moo3-client --play --galaxy A --battle invade --turns 1` stages a space battle with troops aboard and the landing on the enemy homeworld already ordered (the system screen shows it); after the scheduler (CEDE CONTROL AND COMMIT ALL) the ground combat window opens. With `--load SAVE --battle invade --turns 1` the landing is ordered the same way.
+How to verify: Invade the same planet in both games; compare the ground combat panels, phases and losses. In the port, `moo3-client --play --galaxy A --battle invade --turns 1` stages a space battle with troops aboard and the landing on the enemy homeworld already ordered (the system screen shows it) and an escort of the player's best warships three times the defenders' hull points; after the scheduler (CEDE CONTROL AND COMMIT ALL) the ground combat window opens. With `--load SAVE --battle invade --turns 1` the landing is ordered the same way. `--battle` needs `--galaxy KEY` or `--load SAVE`.
 
 | ☐ | Address | Label | Bytes | Status | Reads / class | Write-ups | Look in | Verdict |
 |---|---|---|---:|---|---|---|---|---|

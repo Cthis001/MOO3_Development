@@ -31,8 +31,10 @@ GROUPS = [
      'Invade the same planet in both games; compare the ground combat panels, phases and losses. In '
      'the port, `moo3-client --play --galaxy A --battle invade --turns 1` stages a space battle with '
      'troops aboard and the landing on the enemy homeworld already ordered (the system screen shows '
-     'it); after the scheduler (CEDE CONTROL AND COMMIT ALL) the ground combat window opens. With '
-     '`--load SAVE --battle invade --turns 1` the landing is ordered the same way.'),
+     'it) and an escort of the player\'s best warships three times the defenders\' hull points; after '
+     'the scheduler (CEDE CONTROL AND COMMIT ALL) the ground combat window opens. With '
+     '`--load SAVE --battle invade --turns 1` the landing is ordered the same way. `--battle` needs '
+     '`--galaxy KEY` or `--load SAVE`.'),
     ('8.3', 'QA', 'Special stars and star systems (black holes, neutron stars, wormholes, system effects)',
      lambda s, c, d: s == 'Galaxy and specials',
      'Open systems with a black hole, neutron star or wormhole in both games; compare the system '

@@ -1,6 +1,6 @@
 //! The game's window.
 //!
-//! Usage: `moo3-client [--seed N] [--stars N] [--galaxy KEY] [--install DIR] [--play] [--battle space|invade [--battle-star N]] [--turns N] [--layout NAME] [--open SCREEN] [--click X,Y[,right|,double]] [--hover X,Y] [--screenshot FILE]`
+//! Usage: `moo3-client [--seed N] [--stars N] [--galaxy KEY] [--install DIR] [--play] [--battle space|invade [--battle-star N]] (with --load or --galaxy) [--turns N] [--layout NAME] [--open SCREEN] [--click X,Y[,right|,double]] [--hover X,Y] [--screenshot FILE]`
 //!
 //! Shows the galaxy map of a new game: stars, star lanes, the empires'
 //! systems (a ring in their colour) and task forces. Drag to pan, scroll
@@ -32,14 +32,17 @@
 //! by its name there or by its path.
 //!
 //! `--battle space` stages a space battle for QA (plan row 8.1), in a new
-//! game or a `--load`ed one, before `--turns`: the player's empire (with
+//! game on an install galaxy (`--galaxy KEY`) or a `--load`ed one, before
+//! `--turns` (the test galaxy a new game gets without `--galaxy` has no
+//! planets or ships, so it is refused): the player's empire (with
 //! `--play` or `--load`; else the first empire) sends its first two
 //! warship task forces to the nearest other empire's home star (or to
 //! star `--battle-star N`), and the two go to war, so the next turn
 //! fights there ([`moo3_sim::staging`]). `--battle invade` also puts
 //! ground troops aboard the first task force and, for the player, orders
 //! them down on the defender's home planet (row 8.2; the system screen
-//! shows it as Invade). A staged game is not the
+//! shows it as Invade), with an escort of the player's best warships
+//! big enough to win the space battle there. A staged game is not the
 //! game its save would replay, so it cannot be saved; it cannot be
 //! played over the network either.
 
@@ -63,7 +66,7 @@ use winit::keyboard::{Key, NamedKey};
 use winit::window::{Window, WindowId};
 
 const USAGE: &str =
-    "usage: moo3-client [--seed N] [--stars N] [--galaxy KEY] [--install DIR] [--play] [--turns N] [--layout NAME] [--open SCREEN] [--click X,Y[,right|,double]] [--hover X,Y] [--screenshot FILE] [--host [ADDRESS:]PORT [--players N] | --join ADDRESS] [--name NAME] [--mute] [--no-movies] [--multiplayer] [--load SAVE] [--menu] [--battle space|invade [--battle-star N]]";
+    "usage: moo3-client [--seed N] [--stars N] [--galaxy KEY] [--install DIR] [--play] [--turns N] [--layout NAME] [--open SCREEN] [--click X,Y[,right|,double]] [--hover X,Y] [--screenshot FILE] [--host [ADDRESS:]PORT [--players N] | --join ADDRESS] [--name NAME] [--mute] [--no-movies] [--multiplayer] [--load SAVE] [--menu] [--battle space|invade [--battle-star N]] (--battle with --load SAVE or --galaxy KEY)";
 
 struct Args {
     seed: u64,
@@ -230,6 +233,11 @@ fn parse_args() -> Result<Args, String> {
     }
     if args.battle_star.is_some() && args.battle.is_none() {
         return Err("--battle-star needs --battle".into());
+    }
+    if args.battle.is_some() && args.load.is_none() && args.galaxy.is_none() {
+        // With no galaxy chosen a new game is the test galaxy: stars with
+        // no planets and no ships.
+        return Err("--battle needs --load SAVE or --galaxy KEY (such as --galaxy A)".into());
     }
     args.menu |= !args.play
         && args.battle.is_none()
@@ -10318,8 +10326,10 @@ fn main() -> ExitCode {
                             .map_or("", String::as_str),
                         b.defender.0,
                         b.task_forces.iter().map(|t| t.0).collect::<Vec<_>>(),
-                        b.orbit
-                            .map_or(String::new(), |o| format!(", land at orbit {o}")),
+                        b.orbit.map_or(String::new(), |o| format!(
+                            ", land at orbit {o}, {} escort ships added",
+                            b.escorts
+                        )),
                     );
                     Some(b)
                 }
