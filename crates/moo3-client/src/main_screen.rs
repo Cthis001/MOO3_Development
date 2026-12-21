@@ -1075,6 +1075,18 @@ pub fn migration_order(
 /// What marks a planet's line as a migration target.
 const TARGET_MARK: &str = " <";
 
+/// Whether a click on `star` opens the system panel (`SectorLevel_SystemInfo`)
+/// for `viewer`, or only the small marker (`GalaxyLevel_SystemInfo`): ring
+/// and name. `0x56edc0` opens the panel only when the star's map entry flag
+/// (`+0x28`) is set, the flag that also names the star on the map
+/// (`0x565380`, [`crate::scene::star_label`]): the viewer has explored it,
+/// or an empire holding a planet there is in contact with the viewer. It
+/// does not look at the star's kind, so black holes, neutron stars and
+/// wormholes go by the same rule.
+pub fn panel_opens(state: &GameState, star: usize, viewer: Option<EmpireId>) -> bool {
+    crate::scene::star_label(state, moo3_core::StarId(star as u32), viewer).is_some()
+}
+
 pub fn system_content(
     state: &GameState,
     star: usize,
@@ -6807,6 +6819,37 @@ mod tests {
         assert_eq!(all[1][0], "II");
         // An empire that has not been there sees no planets.
         assert!(rows(system_content(&state, star, Some(EmpireId(1)), &[])).is_empty());
+    }
+
+    #[test]
+    fn only_stars_the_map_names_open_the_system_panel() {
+        let mut state = GameState::new(7, &moo3_sim::GalaxyConfig::default());
+        let me = EmpireId(0);
+        // An unexplored star no one holds (as the turn-100 neutron star):
+        // ring and name only.
+        let star = state
+            .galaxy
+            .stars
+            .iter()
+            .map(|s| s.id)
+            .find(|&id| {
+                !state.fog.is_explored(me, id)
+                    && state
+                        .galaxy
+                        .systems
+                        .get(id.0 as usize)
+                        .and_then(|s| s.as_ref())
+                        .is_none_or(|s| s.planets.iter().all(|p| p.owner.is_none()))
+            })
+            .expect("an unexplored star");
+        let at = star.0 as usize;
+        assert!(!panel_opens(&state, at, Some(me)));
+        // Watching (no player), every star opens it.
+        assert!(panel_opens(&state, at, None));
+        // Once explored it opens.
+        let GameState { fog, galaxy, .. } = &mut state;
+        assert!(fog.explore(galaxy, me, star));
+        assert!(panel_opens(&state, at, Some(me)));
     }
 
     #[test]
