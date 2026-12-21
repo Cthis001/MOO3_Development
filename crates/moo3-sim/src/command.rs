@@ -203,6 +203,11 @@ pub enum Command {
     /// Delete one of the issuer's designs (order 52). Its index stays
     /// taken, so later designs keep theirs.
     DeleteDesign { design: u16 },
+    /// Mark one of the issuer's designs obsolete, or take the mark off
+    /// (the shipyards' MARK OBSOLETE, `0x518140`: the original's AI
+    /// command `0x51`, `0x50a760`). Computer players and the build lists
+    /// pass obsolete designs by.
+    SetDesignObsolete { design: u16, obsolete: bool },
     /// Send empire `to` a message (order 90): `kind` is its
     /// `ForeignRelations` row and `emphasis` its `EmphasisModifiers` row
     /// (`Beg` 0 to `Demand` 6). For a declaration of war, `justified` says
@@ -712,6 +717,7 @@ impl Command {
             Self::KeepTaskForce { .. } => 92,
             Self::ScrapTaskForce { .. } => 93,
             Self::ClearDuty { .. } => 94,
+            Self::SetDesignObsolete { .. } => 95,
         }
     }
 }
@@ -1284,6 +1290,10 @@ impl CommandBuffer {
                     w.extend(data);
                 }
                 Command::DeleteDesign { design } => w.extend(design.to_le_bytes()),
+                Command::SetDesignObsolete { design, obsolete } => {
+                    w.extend(design.to_le_bytes());
+                    w.push(u8::from(*obsolete));
+                }
                 Command::LoadTroops {
                     task_force,
                     units,
@@ -1755,6 +1765,10 @@ impl CommandBuffer {
                 },
                 10 => Command::AddDesign { data: r.bytes()? },
                 11 => Command::DeleteDesign { design: r.u16()? },
+                95 => Command::SetDesignObsolete {
+                    design: r.u16()?,
+                    obsolete: r.u8()? != 0,
+                },
                 13 => Command::LoadTroops {
                     task_force: TaskForceId(r.u32()?),
                     units: r.units()?,
@@ -2020,6 +2034,10 @@ mod tests {
             data: vec![0xc1, 0, 7, 255],
         })
         .push(Command::DeleteDesign { design: 2 })
+        .push(Command::SetDesignObsolete {
+            design: 3,
+            obsolete: true,
+        })
         .push(Command::LandTroops {
             task_force: TaskForceId(4),
             star: StarId(9),

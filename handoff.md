@@ -1,4 +1,8 @@
-# Handoff: RE audit, the original's reverse engineering against the port (2026-12-21)
+# Handoff: two parallel threads, 2026-12-21
+
+Two threads ran in parallel; both notes are kept. Part 1: RE audit (new plan section 9, PR #468). Part 2: Shipyards SHIP DESIGN and FLEETS tabs (8.7, PR #469).
+
+## Part 1: RE audit, the original's reverse engineering against the port (2026-12-21)
 
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in one place,
@@ -7,7 +11,7 @@ handoff (two threads: Resolving Remaining Space Combats, 8.1 and 8.2, PR
 #467; Planets screen A to D, 7.10, PR #465) is `git show 27c7266:handoff.md`;
 its "left open" lists are now rows 8.1, 8.2 and 9.25.
 
-## What this thread did
+### What this thread did
 
 cthis asked for a bottom-up comparison of everything the reverse engineering
 found with where the port is, the plan updated with the findings, threads
@@ -35,7 +39,7 @@ review. Docs only: no code, no player build. Branch
   every rule item with its source; `screens-audit.md`; `assets-audit.md`
   with every layout the port opens; `function_coverage.tsv`).
 
-## Main numbers
+### Main numbers
 
 - Rule functions: 2,523. Cited 1,224 (includes 153 Covered verdicts), Gap
   29 (in 8.9, 8.10, 8.12), N/A 47, same data 50, unchecked 260 of 150
@@ -52,7 +56,7 @@ review. Docs only: no code, no player build. Branch
   creation, rollover help, hot keys, network disconnected box).
 - Rule items open outside screens: 153, 45 of them in no plan row before.
 
-## The new rows, for starting threads (one row per thread)
+### The new rows, for starting threads (one row per thread)
 
 - 9.1 Docs: notes out of date (plan rows, a verdict, write-ups) (S)
 - 9.2 Direct: blockades (M)
@@ -100,7 +104,7 @@ review. Docs only: no code, no player build. Branch
 
 Suggested order: plan section 5, item 6.
 
-## Notes for the next threads
+### Notes for the next threads
 
 - The name test for layouts misses panels the port draws by hand without
   naming them; each screen row should check the client before building.
@@ -108,3 +112,67 @@ Suggested order: plan section 5, item 6.
   them (237); where the port hides that rect they are still not drawn.
 - Row 8.9's "spy office orders 11 and 12" Gap may be stale (the sim has
   `SpyItem`, `SpyOperations`, `SpyRisk`); 9.1 rechecks it.
+
+## Part 2: Shipyards SHIP DESIGN tabs and FLEETS tab (8.7), 2026-12-21
+
+This file holds only the last thread's notes for the next one. Each thread
+replaces it; it is not a log. Status lives in one place,
+[`docs/project-plan.md`](docs/project-plan.md) (row 8.7). Previous
+handoffs: Resolving Remaining Space Combats and Planets screen A to D
+(8.1, 8.2, 7.10), `git show 27c7266:handoff.md`; battle staging,
+`git show 3d01db2:handoff.md`; star panel (8.3), `git show 3cb03f9:handoff.md`.
+
+### What this thread did
+
+One PR from branch `claude/shipyards-tabs-87`, not merged (merging needs
+cthis's yes). No player build. Plan: `docs/plans/8.7-shipyards.md`. Exe
+trace: `docs/reverse-engineering/ui-layouts.md`, "Shipyards: the design
+tabs and FLEETS, traced again (8.7)".
+
+- **SHIP DESIGN opens on NEW DESIGN.** `0x90b084` starts at 1 and 1 is
+  NEW DESIGN (`0x5179f0` sets it and fills the NEW DESIGN page with
+  `0x517320`); PR 462 read it the other way round. NEW DESIGN starts as a
+  copy of the empire's last design with a generated name (`SysCorOut077`).
+- **Both tabs' lower panes as the original.** The part list is the
+  original's bucket (`0x5094c0`): armour line, then `NN name`, at most
+  24 lines. CURRENT DESIGNS picks a design and its armour line, shows the
+  Size/Class/Mission/Cost/speed lines (`0x5006a0`), CLEAR QUEUED, and greys
+  CONFIRM.
+- **Shared code, same commit:** a picked part is lit and greys +, - and
+  REMOVE by its kind (`0x516630`); the size and mission ALL filters and
+  Hide Obsolete work; MARK OBSOLETE queues the new order
+  `Command::SetDesignObsolete` (tag 95; the AI's command `0x51`); the
+  capacity reads `used / capacity - 1` as the original (bug 91 in
+  `docs/original-bugs.md`).
+- **FLEETS tab:** the first line is picked when none is (`0x515440`), so
+  the ship list fills; costs are cut to whole numbers (fx_to_int); ship
+  rows of obsolete designs say OBSOLETE in red (`SDSRPLIO`); a ship row
+  click picks it; the six ship buttons show for the Reserves and system
+  lines only (`0x515a70`; none for the Delay Box).
+
+Screenshots of the turn-100 save (`MOO3_RE\longrun\AutoSave_00100.gam`),
+before and after: `C:\Users\c_thi\MOO3_RE\shipyards87\` (`before_*`,
+`afterB_*` after the design tabs, `afterC_*` after FLEETS; `shots.sh`
+takes them). Originals: `docs/Screenshot Audit/Project Screenshots/Shipyard Button/`.
+
+### Left for the next thread (row 8.7)
+
+- **The six ship buttons** (Scrap Ship, Scrap Design, Scrap Obsolete,
+  Cancel One, Cancel Design, Cancel All) stay greyed: in the original they
+  only mark counts in the client (`0x512a00` to `0x512a60`, "SCRAP: n")
+  sent with the turn, and the sim has no per-ship scrap order yet (see the
+  8.9 gap orders 56, 76, 84).
+- **No OBSOLETE marks in the turn-100 save:** the port does not read a
+  design's obsolete flag from the original's saves, so the original's red
+  OBSOLETE rows (its Fleets_reserves screenshot) do not show until a
+  design is marked in the port.
+- **SELECTED ITEM INFORMATION** is empty: the original fills it from
+  description templates (`0x500b80`, `0x516290`), not ported.
+- The Stealth filter box (stays ALL), MARK OBSOLETE with Shift (`+0x114`),
+  and a size or class change keeping the draft's parts.
+
+### Checks
+
+`driver.sh check` with `MOO3_INSTALL_DIR`: see the PR. Save-gated
+`moo3-sim/tests/original.rs` failures come from overwritten autosaves and
+are known; not chased.
