@@ -10867,3 +10867,183 @@ fn masters_notes_from_the_install() {
         eprintln!("{file}: seen {seen:?}");
     }
 }
+
+/// Two empires for battle staging: a person (slot 1) and the computer.
+fn staging_game() -> moo3_sim::GameState {
+    use moo3_sim::{Controller, EmpireSetup, GameState};
+    let setups: Vec<_> = (0..2)
+        .map(|i| EmpireSetup {
+            name: format!("E{i}"),
+            controller: if i == 0 {
+                Controller::Human
+            } else {
+                Controller::Ai
+            },
+            start: Default::default(),
+            race: 0,
+            banner: Default::default(),
+            picks: None,
+        })
+        .collect();
+    let mut s = GameState::with_empires(5, &fleet_config(), &setups);
+    // The fixture's designs carry no weapons: give every one a gun.
+    let gun = moo3_sim::combat::Weapon {
+        max_accuracy: Fixed::ONE,
+        accuracy_start: Fixed::from_int(10_000),
+        accuracy_end: Fixed::from_int(20_000),
+        near_damage: Fixed::from_int(10),
+        far_damage: Fixed::from_int(10),
+        damage_start: Fixed::from_int(10_000),
+        damage_end: Fixed::from_int(20_000),
+        shots: 1,
+        fire_delay: Fixed::ONE,
+        shield_penetration: Fixed::ONE,
+        armor_piercing: Fixed::ONE,
+        visual: 0,
+    };
+    for e in &mut s.empires {
+        for d in &mut e.designs {
+            d.combat.mounts = vec![gun];
+        }
+    }
+    s
+}
+
+/// `--battle space`: staging moves the attacker's task forces to the
+/// nearest enemy's home, makes them enemies, and the next turn fights a
+/// space battle there, the same way every time.
+#[test]
+fn staged_battles_are_fought() {
+    let run = |person: bool| {
+        let mut s = staging_game();
+        if !person {
+            s.empires[1].controller = moo3_sim::Controller::Ai;
+        }
+        let me = s.empires[1].id;
+        let staged = moo3_sim::staging::stage_battle(&mut s, me, None, false).unwrap();
+        assert_eq!(staged.star, s.empires[2].home.unwrap());
+        assert_eq!(staged.defender, s.empires[2].id);
+        assert!(!staged.task_forces.is_empty());
+        assert_eq!(staged.orbit, None);
+        assert!(s.diplomacy.hostile(me, staged.defender));
+        let found = moo3_sim::battle::find_battles(&s);
+        assert!(found.iter().any(|c| c.star == staged.star));
+        let report = s.advance_turn();
+        // With a person in it the combat scheduler shows it; between
+        // computers it is fought at once.
+        let here = |star: moo3_core::StarId, empires: &[moo3_core::EmpireId; 2]| {
+            star == staged.star && empires.contains(&me) && empires.contains(&staged.defender)
+        };
+        if person {
+            assert!(
+                report.schedule.iter().any(|b| here(b.star, &b.empires)),
+                "{:?}",
+                report.schedule
+            );
+        } else {
+            assert!(
+                report.battles.iter().any(|b| here(b.star, &b.empires)),
+                "{:?}",
+                report.battles
+            );
+        }
+        s.state_hash()
+    };
+    assert_eq!(run(true), run(true));
+    assert_eq!(run(false), run(false));
+}
+
+/// `--battle invade`: the staged task force carries troops, a Land Troops
+/// order on the defender's planet is taken and a ground battle follows.
+#[test]
+fn staged_invasions_land() {
+    use moo3_sim::{Command, CommandBuffer, Issuer};
+    let mut s = staging_game();
+    let me = s.empires[1].id;
+    let staged = moo3_sim::staging::stage_battle(&mut s, me, None, true).unwrap();
+    let tf = staged.task_forces[0];
+    assert!(!s.fleets.task_forces[tf.0 as usize].troops.is_empty());
+    let orbit = staged.orbit.unwrap();
+    let mut b = CommandBuffer::new(Issuer::Empire(me), 0);
+    b.push(Command::LandTroops {
+        task_force: tf,
+        star: staged.star,
+        orbit,
+    });
+    let report = s.advance(&[b]);
+    assert!(report.rejected.is_empty(), "{:?}", report.rejected);
+    assert!(
+        report
+            .ground
+            .iter()
+            .any(|g| g.star == staged.star && g.orbit == orbit && g.empires[0] == me),
+        "{:?}",
+        report.ground
+    );
+}
+
+/// A star nobody else holds, or an attacker that is not alive, is refused.
+#[test]
+fn staging_refuses_what_cannot_be_fought() {
+    let mut s = staging_game();
+    let me = s.empires[1].id;
+    let mine = s.empires[1].home.unwrap();
+    assert!(moo3_sim::staging::stage_battle(&mut s, me, Some(mine), false).is_err());
+    assert!(moo3_sim::staging::stage_battle(&mut s, moo3_core::EmpireId(30), None, false).is_err());
+}
+
+/// With the original's rules and starting fleets, a staged invasion's
+/// troops land on the defender's homeworld and a ground battle is fought
+/// there in the same turn (what `moo3-client --battle invade` gives QA).
+#[test]
+fn real_staged_invasions_fight_on_the_ground() {
+    use moo3_sim::{Command, CommandBuffer, Controller, EmpireSetup, FleetRules, GalaxyConfig};
+    use moo3_sim::{GameState, Issuer, RaceRules};
+    let Some(install) = moo3_data::Install::from_env() else {
+        eprintln!("skipped: set MOO3_INSTALL_DIR to a Master of Orion 3 install to run");
+        return;
+    };
+    let install = install.unwrap();
+    let g = install.rules().unwrap().game_rules().unwrap();
+    let designs = install.ship_designs().unwrap();
+    let config = GalaxyConfig {
+        star_count: 60,
+        systems: Some(std::sync::Arc::new(g.stars.clone())),
+        races: Some(RaceRules::new(&g, 2)),
+        fleet: Some(std::sync::Arc::new(FleetRules::new(&g, &designs))),
+        ..GalaxyConfig::default()
+    };
+    let setups: Vec<_> = (0..2)
+        .map(|i| EmpireSetup {
+            name: format!("E{i}"),
+            controller: if i == 0 {
+                Controller::Human
+            } else {
+                Controller::Ai
+            },
+            start: Default::default(),
+            race: 0,
+            banner: Default::default(),
+            picks: None,
+        })
+        .collect();
+    let mut s = GameState::with_empires(5, &config, &setups);
+    let me = s.empires[1].id;
+    let staged = moo3_sim::staging::stage_battle(&mut s, me, None, true).unwrap();
+    let mut b = CommandBuffer::new(Issuer::Empire(me), 0);
+    b.push(Command::LandTroops {
+        task_force: staged.task_forces[0],
+        star: staged.star,
+        orbit: staged.orbit.unwrap(),
+    });
+    let report = s.advance(&[b]);
+    assert!(report.rejected.is_empty(), "{:?}", report.rejected);
+    assert!(
+        report
+            .ground
+            .iter()
+            .any(|g| g.star == staged.star && g.empires[0] == me),
+        "{:?}",
+        report.ground
+    );
+}

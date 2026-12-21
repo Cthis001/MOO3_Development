@@ -80,6 +80,7 @@ pub mod specials;
 pub mod spending;
 pub mod spending_ai;
 pub mod spies;
+pub mod staging;
 pub mod start;
 pub mod state;
 pub mod system;
