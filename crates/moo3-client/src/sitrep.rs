@@ -355,7 +355,8 @@ pub fn from_save(
 /// What the turn `report` ran told `player`: the sim's reports, then
 /// what changed between `before` and `after` that it does not report yet
 /// (refused orders, planets gained and lost some other way, task forces
-/// that arrived, research levels reached and a treasury in debt). Red
+/// that arrived and a treasury in debt). These have no `ReportType` row
+/// in the original, which tells none of them. Red
 /// first, then events, yellow and green.
 pub fn changes(
     before: &GameState,
@@ -422,20 +423,9 @@ pub fn changes(
         before.empires.get(player.0 as usize),
         after.empires.get(player.0 as usize),
     );
-    if let (Some(e), Some(f)) = empires {
-        let rules = after.races.as_ref().map(|r| &r.research);
-        for (i, (a, b)) in e.tech.fields.iter().zip(&f.tech.fields).enumerate() {
-            if b.level > a.level {
-                let field = rules.and_then(|r| r.fields.get(i)).map_or_else(
-                    || format!("Field {i}"),
-                    |r| Names::get(&names.fields, &r.id),
-                );
-                add(
-                    Severity::Green,
-                    format!("{field} reached level {}", b.level),
-                );
-            }
-        }
+    // A field's new level is the sim's `TechTheoreticalComplete` report
+    // (SITRF008), so it is not told twice here.
+    if let (Some(_), Some(f)) = empires {
         if f.treasury < 0 {
             add(
                 Severity::Yellow,
@@ -686,5 +676,59 @@ mod tests {
             ]
         );
         assert_eq!(got[1].class, 5);
+    }
+
+    #[test]
+    fn the_sims_reports_read_as_the_originals_texts() {
+        use moo3_sim::reports::kind;
+        let Some(Ok(install)) = moo3_data::Install::from_env() else {
+            eprintln!("skipped: set MOO3_INSTALL_DIR to a Master of Orion 3 install to run");
+            return;
+        };
+        let types = moo3_data::rules::sitrep::load(&install.rules().unwrap()).unwrap();
+        let strings = install.strings("English").unwrap();
+        let mut names = Names::default();
+        load_names(&mut names, &types, &strings);
+        names.techs.insert("Netizens".into(), "Netizenship".into());
+        let state = GameState::new(3, &GalaxyConfig::default());
+        // `TechPrototype` (`0x55e740`): SITRF007, all three texts alike.
+        let r =
+            Report::new(EmpireId(1), kind::TECH_PROTOTYPE).value1(Value::Tech("Netizens".into()));
+        for pick in 0..3 {
+            let item = write(&state, &names, &r, pick);
+            assert_eq!(
+                item.text,
+                "Good news! Netizenship is now ready to enter the prototype phase.  \
+                 We will send updates on our progress."
+            );
+            assert_eq!((item.severity, item.class), (Severity::Yellow, 1));
+        }
+        // Every report the sim raises by name has a row with a text, so
+        // none shows its bare name. `OutpostShipLanded`,
+        // `ColonyFailedGuardianPlanet` and `BillNotSeconded` have none in
+        // the original either (original-bugs.md 22) and are not raised.
+        for k in [
+            kind::SPECIAL_DISCOVERED,
+            kind::SPLINTER_COLONY,
+            kind::LOST_PLANET_POP_DOWN,
+            kind::NEW_COLONY,
+            kind::TARGETED_MIGRATION,
+            kind::FIRST_CONTACT,
+            kind::REESTABLISH_CONTACT,
+            kind::ACCEPTED_OFFER,
+            kind::DECLINED_OFFER,
+            kind::BILL_PROPOSED,
+            kind::BILL_FAIL,
+            kind::TECH_LEVEL,
+            kind::TECH_PROTOTYPE,
+            kind::EMPIRE_BANKRUPT,
+            kind::EXP_ENTIRE_SYSTEM,
+        ] {
+            let k = names
+                .reports
+                .get(k)
+                .unwrap_or_else(|| panic!("{k}: no row"));
+            assert!(!k.texts.is_empty());
+        }
     }
 }

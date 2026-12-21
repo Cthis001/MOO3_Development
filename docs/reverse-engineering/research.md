@@ -244,7 +244,10 @@ is killed; one with no cost or no rate does nothing. Otherwise:
    above 0, the project overruns (below), and the discovery flag (`+40`) is
    rolled.
 4. If `points >= cost` the project completes (`0x55ec90`). Otherwise, at
-   90% or more, a `TechPrototype` report is posted (no effect on play).
+   90% or more, a `TechPrototype` report is posted (no effect on play):
+   `cost * 9 / 10 <= points` (unsigned), through `0x55e910`, which posts
+   only for the local player. It is posted every turn the project stays
+   in that band. The port raises it for every empire (plan 8.6).
 
 ### The overrun score (`TechOver`, `0x560320`)
 
