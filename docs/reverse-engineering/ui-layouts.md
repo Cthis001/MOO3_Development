@@ -2126,21 +2126,72 @@ so chat works while waiting too. The panel is `moo3_client::chat`; a
 line coming in opens it. The empire button offers only the other
 players' empires.
 
-### "Resolving Remaining Space Combats" (QA v14)
+### "Resolving Remaining Space Combats" (QA v14, 8.1)
 
-Every turn's space phase opens the combat scheduler (`0x47f840`,
-`CombatSchedulerScreen.dat`'s `schedule`). When the player has no battle
-on it (`0x9586f0` is 0) it calls `0x4883d0` with `SCHWAIT0`, "Resolving
-Remaining Space Combats": that closes the scheduler and opens the same
-file's `waiting` panel (`pic_waitingbkgd`, the text rect at 164,138) with
-the text, and plays a sound. `SCHWAIT1` and `SCHWAIT2` say the same of
-bombardments and ground combat. On one machine the panel shows only
-while the computers' battles resolve, so QA saw it flash between turns.
-The port went straight to the SitRep. It now shows the panel for 0.8
-seconds after a turn in which the player has no battle to schedule
-(`Hud::resolving`, `RESOLVING_SHOWN`); the sound and the bombardment and
-ground phases' words are not ported. A network game's player in no
-battle still sees the plainer "waiting for the other players".
+The screen: `CombatSchedulerScreen.dat`'s `waiting` panel, 800 by 600:
+the picture `pic_waitingbkgd` (purple sky, a planet), six twinkle
+movies (`HTCSWNS1` to `HTCSNSH6`) and a text rect at 164,138 (472 by
+101). `0x4883d0` closes the scheduler, opens the panel, puts its argument
+in the text (`txtLabel`) and plays a sound (`0x7396d0` with 4 when
+`0x97a064` is 1, else 0x23). The words are `wsCombatSchedulerScreen.txt`'s
+`SCHWAIT0` "Resolving Remaining Space Combats"; `SCHWAIT1` and
+`SCHWAIT2` say "Bombardments" and "Ground Combats", `SCHWAITG` is
+"WAITING FOR ALLIES". The text hook's field 9 (`+0x94`) is 0.65: it is
+the text's opacity (`0x72db40` draws the words with it; flag `0x1000`
+pulses it between 0.25 and 1), so the white words show lavender. Every
+other text in the game has 1 (a few pulsing ones 0). No counts and no
+progress bar.
+
+When it shows. The space phase (`0x47f840`, `0x9d8d94+0xac`'s phase byte
+`+0x1c` = 1) lists the battles; a battle's state byte `+0x28` is 0 until
+it is committed and 7 or more once resolved. The row draws by state
+(`0x47fe60`: 0 `0x47ff30` with the radio buttons and COMMIT, 1 to 6
+`0x481750`, 7 and up `0x482a80`).
+
+* The scheduler opens with no battle of the player's (`0x9586f0` is 0):
+  the panel at once (`0x47fd20`).
+* NEXT PHASE (`0x484c60`): when every battle of the player's
+  (`0x4742a0`) is resolved, the panel (`0x484cd3`). Otherwise a question,
+  `CEDEALL` "Do you wish to cede the rest of your battles?" (`0x729480`);
+  yes (`0x484d80`) presses CEDE ALL.
+* CEDE ALL (`0x484d20`): `0x475350` sends, for each uncommitted battle,
+  a `tCombatSchedulerActions` setting the participation to 2 (cede) and
+  one committing it, then the panel (`0x484d71`).
+
+What takes it down: the turn's tick (`0x4b6430`). While the panel is up
+(`0x9ebc87`) and every battle of the turn is resolved, the phase moves on
+to bombardment (`+0x1c` = 2) and `0x4884d0` closes the panel; the
+bombardment phase then shows `SCHWAIT1` (`0x4882ec`) the same way, and
+ground combat `SCHWAIT2`. Until then a battle newly resolved reopens the
+scheduler to redraw it. So the panel stays as long as the other empires'
+battles take, a moment on one machine; it has no timer of its own.
+
+The participation radio's default: `0x47ff30` sets `ParModeB` from
+`0x4746c0`, which gives 2 (Cede Control) unless the empire's entry in the
+battle (`+0x58`, `+0xa8`) holds a choice (its byte `+0xd`); 1 is Watch,
+0 Control Combat (pictures `ico_BSCede`, `ico_BSWatch`, `ico_BSFight`).
+Choosing one (`0x4841c0`) sends action 2 with the value. The COMBAT
+ACTION buttons list the side's open missions (`+0x38`/`+0x88`, five
+flags in `SCHACT00` to `04` order) with its current one picked; which are
+open is `0x4d0a50` (`moo3_sim::battle_missions::open`): Intercept when
+both sides have task forces there, Defend for a side with planets there
+and Assault for the other, Blockade for a side without planets against
+one with them, Hold when neither has planets. So a meeting of fleets in a
+system with no planets of either offers Intercept Fleet and Hold
+Position, and an attack on an enemy home Assault Planet, Intercept Fleet
+and Blockade Planet; the port's rule is the same.
+
+The port: `Hud::resolving`, drawn from the install's `waiting` layout and
+`SCHWAIT0`, for `RESOLVING_SHOWN` (0.8 seconds): after a turn with no
+battle of the player's, and after NEXT PHASE or CEDE ALL once the
+battles the player chose to see are closed (`Hud::resolve_after`). The
+port plays the turn's battles before the scheduler shows, so it has no
+per-battle COMMIT (the row's COMMIT stays hidden) and NEXT PHASE shows
+the chosen battles, then the panel; it does not ask `CEDEALL`. Rows start
+on Cede Control as the original's do. The text's opacity is read for
+every text (`screen::text_opacity`). Not ported: the sound, the twinkle
+movies, the bombardment and ground versions. A network game's player in
+no battle still sees the plainer "waiting for the other players".
 
 ## Main screens filled out (6.9, 6.10)
 

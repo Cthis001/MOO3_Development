@@ -23,14 +23,18 @@ GROUPS = [
      'first two warship task forces at the nearest enemy home, at war) and opens the combat '
      'scheduler; `moo3-client --load %USERPROFILE%\\MOO3_RE\\longrun\\AutoSave_00100.gam --battle '
      'space --turns 1` does it in a saved game (the original\'s turn-100 autosave works). '
-     '`--battle-star N` picks the star. A staged game cannot be saved.'),
+     '`--battle-star N` picks the star. A staged game cannot be saved. Each battle starts on Cede '
+     'Control, as in the original: pick Control Combat (or Watch) before NEXT PHASE to see it; '
+     '"Resolving Remaining Space Combats" shows once the battles chosen are closed.'),
     ('8.2', 'QA', 'Ground combat and invasions',
      lambda s, c, d: s == 'Ground combat',
      'Invade the same planet in both games; compare the ground combat panels, phases and losses. In '
      'the port, `moo3-client --play --galaxy A --battle invade --turns 1` stages a space battle with '
      'troops aboard and the landing on the enemy homeworld already ordered (the system screen shows '
-     'it); after the scheduler (CEDE CONTROL AND COMMIT ALL) the ground combat window opens. With '
-     '`--load SAVE --battle invade --turns 1` the landing is ordered the same way.'),
+     'it) and an escort of the player\'s best warships three times the defenders\' hull points; after '
+     'the scheduler (CEDE CONTROL AND COMMIT ALL) the ground combat window opens. With '
+     '`--load SAVE --battle invade --turns 1` the landing is ordered the same way. `--battle` needs '
+     '`--galaxy KEY` or `--load SAVE`.'),
     ('8.3', 'QA', 'Special stars and star systems (black holes, neutron stars, wormholes, system effects)',
      lambda s, c, d: s == 'Galaxy and specials',
      'Open systems with a black hole, neutron star or wormhole in both games; compare the system '

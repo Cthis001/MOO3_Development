@@ -11047,3 +11047,188 @@ fn real_staged_invasions_fight_on_the_ground() {
         report.ground
     );
 }
+
+/// `--battle` on a new game with no install galaxy (the client's default
+/// `GalaxyConfig`): its stars have no planets and no empire has ships, so
+/// staging is refused, saying why.
+#[test]
+fn staging_refuses_a_galaxy_with_no_planets() {
+    use moo3_sim::{Controller, EmpireSetup, GalaxyConfig, GameState};
+    let setups: Vec<_> = (0..8)
+        .map(|i| EmpireSetup {
+            name: format!("Empire {}", i + 1),
+            controller: Controller::Ai,
+            start: Default::default(),
+            race: i as u8,
+            banner: Default::default(),
+            picks: None,
+        })
+        .collect();
+    let mut s = GameState::with_empires(7, &GalaxyConfig::default(), &setups);
+    let me = s.empires[1].id;
+    let before = s.state_hash();
+    let e = moo3_sim::staging::stage_battle(&mut s, me, None, false).unwrap_err();
+    assert!(e.contains("no planets"), "{e}");
+    assert_eq!(s.state_hash(), before);
+}
+
+/// Gives `owner` `n` more ships of its first armed design in its first
+/// task force at its home (a defender's home fleet as big as the turn-100
+/// autosave's 25 ships).
+fn reinforce_home(s: &mut moo3_sim::GameState, owner: moo3_core::EmpireId, n: usize) {
+    let home = s.empire(owner).unwrap().home.unwrap();
+    let design = s
+        .empire(owner)
+        .unwrap()
+        .designs
+        .iter()
+        .position(|d| !d.combat.mounts.is_empty())
+        .unwrap() as u16;
+    let tf = s
+        .fleets
+        .task_forces
+        .iter()
+        .find(|t| t.owner == owner && t.star == home && !t.disbanded)
+        .map(|t| t.id);
+    for _ in 0..n {
+        let id = moo3_core::ShipId(s.fleets.ships.len() as u32);
+        s.fleets.ships.push(moo3_sim::fleet::Ship {
+            id,
+            owner,
+            design,
+            star: home,
+            task_force: tf,
+            gone: false,
+            regroup: 0,
+            settle: None,
+        });
+        if let Some(tf) = tf {
+            s.fleets.task_forces[tf.0 as usize].rings.escorts.push(id);
+        }
+    }
+}
+
+/// `--battle invade` against a big home fleet: the staged escort
+/// outweighs it, wins the space battle, and the troops' ground battle is
+/// fought (QA saw 1 ship against 25 lose before).
+#[test]
+fn staged_invasions_bring_an_escort_that_wins() {
+    use moo3_sim::{Command, CommandBuffer, Issuer};
+    let mut s = staging_game();
+    // The fixture's designs have no hull points: give every one some.
+    for e in &mut s.empires {
+        for d in &mut e.designs {
+            d.combat.defenses.hull = Fixed::from_int(50);
+        }
+    }
+    let (me, them) = (s.empires[1].id, s.empires[2].id);
+    reinforce_home(&mut s, them, 25);
+    let staged = moo3_sim::staging::stage_battle(&mut s, me, None, true).unwrap();
+    assert!(staged.escorts > 0, "{staged:?}");
+    let hull = |s: &moo3_sim::GameState, e: moo3_core::EmpireId| -> i64 {
+        s.fleets
+            .ships
+            .iter()
+            .filter(|x| x.owner == e && x.star == staged.star && !x.gone)
+            .filter_map(|x| s.design(x.owner, x.design))
+            .map(|d| d.combat.defenses.hull.round())
+            .sum()
+    };
+    assert!(hull(&s, me) >= moo3_sim::staging::ESCORT_MARGIN * hull(&s, them));
+    // The escort is not in the troops' task force, which a landing disbands.
+    let troops = &s.fleets.task_forces[staged.task_forces[0].0 as usize];
+    assert!(staged.task_forces.len() < 2 || troops.rings.escorts.len() < staged.escorts);
+    let mut b = CommandBuffer::new(Issuer::Empire(me), 0);
+    b.push(Command::LandTroops {
+        task_force: staged.task_forces[0],
+        star: staged.star,
+        orbit: staged.orbit.unwrap(),
+    });
+    let report = s.advance(&[b]);
+    assert!(report.rejected.is_empty(), "{:?}", report.rejected);
+    // The fixture's guns decide nothing; the real rules' test below
+    // checks who wins.
+    assert!(report
+        .battles
+        .iter()
+        .any(|b| b.star == staged.star && b.empires.contains(&me)));
+    assert!(
+        report
+            .ground
+            .iter()
+            .any(|g| g.star == staged.star && g.empires[0] == me),
+        "{:?}",
+        report.ground
+    );
+}
+
+/// With the original's rules and starting fleets, and the defender's home
+/// fleet raised to 25 more warships: the staged invasion's escort wins the
+/// space battle and the ground battle is fought.
+#[test]
+fn real_staged_invasions_win_their_space_battle() {
+    use moo3_sim::{Command, CommandBuffer, Controller, EmpireSetup, FleetRules, GalaxyConfig};
+    use moo3_sim::{GameState, Issuer, RaceRules};
+    let Some(install) = moo3_data::Install::from_env() else {
+        eprintln!("skipped: set MOO3_INSTALL_DIR to a Master of Orion 3 install to run");
+        return;
+    };
+    let install = install.unwrap();
+    let g = install.rules().unwrap().game_rules().unwrap();
+    let designs = install.ship_designs().unwrap();
+    let config = GalaxyConfig {
+        star_count: 60,
+        systems: Some(std::sync::Arc::new(g.stars.clone())),
+        races: Some(RaceRules::new(&g, 2)),
+        fleet: Some(std::sync::Arc::new(FleetRules::new(&g, &designs))),
+        ..GalaxyConfig::default()
+    };
+    let setups: Vec<_> = (0..2)
+        .map(|i| EmpireSetup {
+            name: format!("E{i}"),
+            controller: if i == 0 {
+                Controller::Human
+            } else {
+                Controller::Ai
+            },
+            start: Default::default(),
+            race: 0,
+            banner: Default::default(),
+            picks: None,
+        })
+        .collect();
+    let mut s = GameState::with_empires(5, &config, &setups);
+    let (me, them) = (s.empires[1].id, s.empires[2].id);
+    reinforce_home(&mut s, them, 25);
+    let staged = moo3_sim::staging::stage_battle(&mut s, me, None, true).unwrap();
+    assert!(staged.escorts > 0, "{staged:?}");
+    let mut b = CommandBuffer::new(Issuer::Empire(me), 0);
+    b.push(Command::LandTroops {
+        task_force: staged.task_forces[0],
+        star: staged.star,
+        orbit: staged.orbit.unwrap(),
+    });
+    let report = s.advance(&[b]);
+    assert!(report.rejected.is_empty(), "{:?}", report.rejected);
+    let space = report
+        .battles
+        .iter()
+        .find(|b| b.star == staged.star && b.empires.contains(&me))
+        .expect("a space battle at the target");
+    assert_eq!(
+        space.winner,
+        Some(me),
+        "ships {:?} hull {:?} lost {:?}",
+        space.ships,
+        space.hull,
+        space.lost
+    );
+    assert!(
+        report
+            .ground
+            .iter()
+            .any(|g| g.star == staged.star && g.empires[0] == me),
+        "{:?}",
+        report.ground
+    );
+}

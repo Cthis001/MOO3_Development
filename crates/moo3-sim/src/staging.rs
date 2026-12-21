@@ -10,7 +10,8 @@
 use moo3_core::{EmpireId, StarId};
 
 use crate::diplomacy::{Stance, TOTAL_WAR_FRONT};
-use crate::fleet::COLONY_TASK_FORCE;
+use crate::empire::NEW_ORIONS;
+use crate::fleet::{HullKind, Ship, COLONY_TASK_FORCE};
 use crate::ground::{GroundForce, Trooper};
 use crate::state::GameState;
 
@@ -19,6 +20,14 @@ pub const TASK_FORCES: usize = 2;
 
 /// Ground units put aboard for an invasion.
 pub const TROOPS: usize = 12;
+
+/// An invasion's escort carries this many times the hull points of the
+/// defender's ships at the star, so it wins the space battle and the
+/// troops are not left under an enemy fleet.
+pub const ESCORT_MARGIN: i64 = 3;
+
+/// The most ships an escort is given.
+pub const MOST_ESCORTS: usize = 200;
 
 /// What [`stage_battle`] set up.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -33,6 +42,8 @@ pub struct Staged {
     /// With `invade`, the orbit of the defender's planet to land on (its
     /// capital at its home star, else its first planet there).
     pub orbit: Option<u8>,
+    /// With `invade`, the ships added to the escort (see [`escort`]).
+    pub escorts: usize,
 }
 
 /// Moves `attacker`'s first [`TASK_FORCES`] warship task forces to `star`
@@ -41,7 +52,9 @@ pub struct Staged {
 /// star's owner enemies (contact, war, both sides on total war border
 /// policy), and with `invade` puts
 /// [`TROOPS`] ground units aboard the first task force so that a Land
-/// Troops order on the defender's planet starts a ground battle.
+/// Troops order on the defender's planet starts a ground battle, and
+/// gives the last task force an escort big enough to win the space
+/// battle there ([`ESCORT_MARGIN`]).
 ///
 /// Task forces whose ships all have a warp drive are taken: first those
 /// with an armed ship, then those with no colony or outpost ship (and no
@@ -54,6 +67,15 @@ pub fn stage_battle(
 ) -> Result<Staged, String> {
     if !state.empire(attacker).is_some_and(|e| e.alive) {
         return Err(format!("no living empire {}", attacker.0));
+    }
+    // The test galaxy a new game gets with no galaxy chosen has stars but
+    // no planets and no ships: nothing to fight with or over.
+    if state.galaxy.systems.iter().all(Option::is_none) {
+        return Err(
+            "this galaxy has no planets or ships (start one with --galaxy KEY, \
+             or --load a save)"
+                .to_owned(),
+        );
     }
     let star = match star {
         Some(s) => s,
@@ -110,6 +132,11 @@ pub fn stage_battle(
             }
         }
     }
+    let escorts = if invade {
+        escort(state, attacker, &chosen, star, defender)
+    } else {
+        0
+    };
     if invade {
         state.fleets.task_forces[chosen[0].0 as usize].troops = vec![GroundForce {
             empire: attacker,
@@ -128,7 +155,86 @@ pub fn stage_battle(
         defender,
         task_forces: chosen,
         orbit: if invade { orbit } else { None },
+        escorts,
     })
+}
+
+/// The hull points of `owner`'s ships at `star`, in task forces or not.
+fn hull_at(state: &GameState, owner: EmpireId, star: StarId) -> i64 {
+    state
+        .fleets
+        .ships
+        .iter()
+        .filter(|s| s.owner == owner && s.star == star && !s.gone)
+        .filter_map(|s| state.design(s.owner, s.design))
+        .map(|d| d.combat.defenses.hull.round().max(0))
+        .sum()
+}
+
+/// For an invasion: adds ships of the attacker's strongest warship design
+/// (the most weapons, then the most hull points, then the first) to its
+/// last staged task force at `star` until its ships there carry
+/// [`ESCORT_MARGIN`] times the hull points of the defender's ships there
+/// (at most [`MOST_ESCORTS`]). The troops' own task force is left as it
+/// is: a landing disbands it before the space battle. Returns how many
+/// ships were added; none when the defender has no ships there.
+fn escort(
+    state: &mut GameState,
+    attacker: EmpireId,
+    chosen: &[moo3_core::TaskForceId],
+    star: StarId,
+    defender: EmpireId,
+) -> usize {
+    let enemy = hull_at(state, defender, star);
+    if enemy <= 0 {
+        return 0;
+    }
+    let Some(empire) = state.empire(attacker) else {
+        return 0;
+    };
+    let best = empire
+        .designs
+        .iter()
+        .enumerate()
+        .filter(|(_, d)| d.kind == HullKind::Star && d.warp_speed > moo3_core::Fixed::ZERO)
+        .map(|(i, d)| {
+            let c = &d.combat;
+            let weapons = c.mounts.len() + c.racks.len() + c.bays.len();
+            (i, weapons, d.combat.defenses.hull.round().max(0))
+        })
+        .filter(|&(_, weapons, hull)| weapons > 0 && hull > 0)
+        .max_by_key(|&(i, weapons, hull)| (weapons, hull, std::cmp::Reverse(i)));
+    let Some((design, _, hull)) = best else {
+        return 0;
+    };
+    let Ok(design) = u16::try_from(design) else {
+        return 0;
+    };
+    let Some(&tf) = chosen.last() else {
+        return 0;
+    };
+    let mut ours = hull_at(state, attacker, star);
+    let mut added = 0;
+    while ours < enemy * ESCORT_MARGIN && added < MOST_ESCORTS {
+        let id = moo3_core::ShipId(state.fleets.ships.len() as u32);
+        state.fleets.ships.push(Ship {
+            id,
+            owner: attacker,
+            design,
+            star,
+            task_force: Some(tf),
+            gone: false,
+            regroup: 0,
+            settle: None,
+        });
+        state.fleets.task_forces[tf.0 as usize]
+            .rings
+            .escorts
+            .push(id);
+        ours += hull;
+        added += 1;
+    }
+    added
 }
 
 /// The home star of the living empire nearest the attacker's home (by
@@ -143,10 +249,12 @@ fn nearest_enemy_home(state: &GameState, attacker: EmpireId) -> Result<StarId, S
     state
         .empires
         .iter()
-        .filter(|e| e.alive && e.id != attacker)
+        // Not the New Orions: their home fleet is not one to stage
+        // against (and with the original's rules they hold Orion).
+        .filter(|e| e.alive && e.id != attacker && e.id != NEW_ORIONS)
         .filter_map(|e| e.home.map(|h| (e.id, h)))
         .filter(|&(_, h)| h != from)
-        // Only a home with one of its planets (the New Orions' is none).
+        // Only a home with one of its planets.
         .filter(|&(id, h)| {
             state
                 .galaxy

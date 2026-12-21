@@ -87,8 +87,10 @@ impl Row {
 }
 
 /// The turn's battles `me` is in, keeping how they take part in those
-/// already on the screen. A player takes part as they control a battle
-/// until they say otherwise.
+/// already on the screen. A player cedes a battle to the computer until
+/// they say otherwise: the original's row reads the empire's participation
+/// from the battle and takes 2, Cede Control, when it has none
+/// (`0x4746c0`, drawn by `0x47ff30`).
 pub fn rows(schedule: &[Scheduled], me: EmpireId, before: &[Row]) -> Vec<Row> {
     schedule
         .iter()
@@ -101,7 +103,7 @@ pub fn rows(schedule: &[Scheduled], me: EmpireId, before: &[Row]) -> Vec<Row> {
             let mode = before
                 .iter()
                 .find(|r| r.battle.star == b.star && r.against == b.empires[1 - side])
-                .map_or(Mode::Control, |r| r.mode);
+                .map_or(Mode::Cede, |r| r.mode);
             Some(Row {
                 battle: b.clone(),
                 side,
@@ -312,13 +314,13 @@ mod tests {
         let r = &mine[0];
         assert_eq!((r.side, r.against, r.mission()), (1, EmpireId(1), 1));
         assert_eq!(r.missions, [0, 1, 2]);
-        assert_eq!(r.mode, Mode::Control);
+        assert_eq!(r.mode, Mode::Cede);
         // Not in it: no row.
         assert!(rows(std::slice::from_ref(&b), EmpireId(9), &[]).is_empty());
         // The turn played again keeps how the player takes part.
         let mut was = mine.clone();
-        was[0].mode = Mode::Cede;
-        assert_eq!(rows(&[b], EmpireId(4), &was)[0].mode, Mode::Cede);
+        was[0].mode = Mode::Control;
+        assert_eq!(rows(&[b], EmpireId(4), &was)[0].mode, Mode::Control);
     }
 
     #[test]

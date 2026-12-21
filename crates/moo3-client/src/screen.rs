@@ -172,6 +172,19 @@ impl TextStyle {
     }
 }
 
+/// A text hook's opacity, field 9 (`+0x94`): the original draws the
+/// words with it (`0x72db40`), and flag `0x1000` makes it pulse. Nearly
+/// every text has 1; "Resolving Remaining Space Combats" (the combat
+/// scheduler's `waiting` panel) has 0.65, so its white shows lavender over
+/// the purple sky.
+pub fn text_opacity(hook: &Node) -> f32 {
+    hook.values
+        .get(9)
+        .and_then(Value::as_f32)
+        .filter(|a| (0.0..1.0).contains(a) && *a > 0.0)
+        .unwrap_or(1.0)
+}
+
 /// Where to get pictures, text images and translated words from.
 pub trait Painter {
     fn picture(&mut self, name: &str) -> Option<Image>;
@@ -1145,6 +1158,12 @@ fn place(
             if !words.is_empty() {
                 let start = out.len();
                 place_text(at, size, &words, &style, paint, out);
+                let alpha = text_opacity(hook);
+                if alpha < 1.0 {
+                    for p in &mut out[start..] {
+                        p.fade(alpha);
+                    }
+                }
                 // Words the view clips stop at the rect's right edge (the
                 // FLEETS rows' cells, cthis's screenshot of the original).
                 if view.clip.contains(&name) {
@@ -2031,6 +2050,20 @@ mod tests {
                 Value::U8(0),
             ],
         }
+    }
+
+    #[test]
+    fn texts_take_their_opacity() {
+        let mut h = text_hook(2, 1, "Resolving", 2, 0);
+        assert_eq!(text_opacity(&h), 1.0);
+        // The combat scheduler's waiting panel (`SCHWAIT0`).
+        h.values[9] = Value::U32(1_059_481_191);
+        assert!((text_opacity(&h) - 0.65).abs() < 1e-6);
+        // None, or 0 (a pulsing text's start), draws whole.
+        h.values[9] = Value::U32(0);
+        assert_eq!(text_opacity(&h), 1.0);
+        h.values.truncate(9);
+        assert_eq!(text_opacity(&h), 1.0);
     }
 
     struct Fake;
