@@ -1,5 +1,10 @@
 //! Commit hashes for turn orders, and the ids compared in the handshake.
 
+// Original functions this module covers (checked for plan section 8, see
+// docs/parity/function-verdicts.tsv):
+// - 0x4a6190: Builds the local player's encrypted order buffer (EPCMDBUF, zlib then XOR key); the
+//   port commits a SHA-256 hash instead (turn-and-multiplayer.md).
+
 use crate::message::Digest;
 use crate::sha256::{sha256, Sha256};
 use moo3_sim::CommandBuffer;

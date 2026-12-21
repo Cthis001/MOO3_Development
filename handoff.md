@@ -1,57 +1,63 @@
-# Handoff: coverage map of the original's rule functions (2.14), 2026-12-21
+# Handoff: the original's functions checked against the port (8.9 to 8.12), 2026-12-21
 
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in one place,
-[`docs/project-plan.md`](docs/project-plan.md) (row 2.14). The previous
-handoff (map stars and fleet moves, 7.14): `git show dd84eeb:handoff.md`.
+[`docs/project-plan.md`](docs/project-plan.md) (rows 8.9 to 8.12). The
+previous handoff (coverage map, 2.14): `git show 16707b6:handoff.md`.
 
 ## What this thread did
 
-cthis asked whether the decompiled original's functions can be compared with
-the port's to see what is left. Plan and results:
-[`docs/plans/function-coverage.md`](docs/plans/function-coverage.md). One PR.
+cthis asked for the coverage map's gaps as due-outs, the Direct rows done in
+their own thread, and a verification cut sheet to work through. Plan and
+results: [`docs/plans/function-due-outs-direct.md`](docs/plans/function-due-outs-direct.md).
+Four stacked PRs, one per row: 458 (8.9), 459 (8.10), 460 (8.11), 461 (8.12).
 
-- `tools/re/coverage.py` finds the original's game-rule functions by
-  evidence (spreadsheet names they read, game-class vtables, rule write-ups
-  that cite them), sets aside engine code, third-party libraries and the
-  save/network field copiers (callers of `0x6eb550`), then gives each rule
-  function a status: cited (a Rust file names its address or Ghidra label),
-  same data (the port's sim/data code reads its spreadsheet names), traced
-  (a write-up only) or unseen.
-- [`docs/parity/function-coverage.md`](docs/parity/function-coverage.md) is
-  its output: totals, a table by subsystem, gap lists (functions of 150
-  bytes or more) and where the port's citations sit. Generated; do not edit
-  by hand, run the script again.
-- Refreshed the Ghidra function index (read-only run):
-  `MOO3_RE/out/functions_2026-12-20.tsv`. Full per-function TSV:
-  `MOO3_RE/out/function_coverage.tsv`. Hand-check decompiles:
-  `MOO3_RE/out/cov_sample.c`.
-- Result: 2,519 rule functions (1.12 MB); by bytes 69% cited, 4% same data,
-  15% traced only, 9% unseen (759 functions). 2,288 functions (390 KB) the
-  method cannot place.
+- Every function the cut sheet lists for rows 8.9 to 8.12 (229) now has a
+  verdict in [`docs/parity/function-verdicts.tsv`](docs/parity/function-verdicts.tsv)
+  (columns: address, row, verdict, port file, note): Covered, Gap or N/A.
+  Covered ones are cited by address in the port file, in a comment block
+  under the file's `//!` header ("Original functions this module covers").
+- New tool `tools/re/cite_verdicts.py` writes those comment blocks from the
+  TSV. `tools/re/cut_sheet.py` takes the TSV as a third argument, ticks the
+  decided functions and shows each verdict.
+- Totals: 8.9 77 Covered, 19 N/A, 14 Gap; 8.10 43, 11, 13; 8.11 19, 10, 0;
+  8.12 14, 7, 2. No rule changed anywhere: comments, docs and tools only.
+- One original bug logged: row 90 of `docs/original-bugs.md` (leader
+  modifier events never find a leader).
+- Found unused in the original too: `SpeciesPrefs` (`0x556500`, loaded at
+  tech handler `+0x128`, never read) and spy office slot 48 (`0x68acd0`,
+  never called).
 
 ## What is next
 
-- cthis approved the map (2026-12-21) and asked for the gaps as due-outs:
-  plan section 8, rows 8.1 to 8.12. QA rows 8.1 to 8.8 (battles, ground
-  combat, special stars, diplomacy, Senate, reports, ship designs, leaders
-  and events) go to the visual QA to verify, fix and merge; Direct rows 8.9
-  to 8.12 (economy class methods, AI, research and spy rolls, turn order and
-  setup) go to their own thread. The checklist is
-  [`docs/parity/function-cut-sheet.md`](docs/parity/function-cut-sheet.md)
-  (`tools/re/cut_sheet.py`): each function ends Covered (cite its address in
-  the port), Gap or N/A.
-- First Direct candidates: `TechTables`/`SpeciesPrefs` (`0x556500`) never
-  read by the port; spy slot 48 (`0x68acd0`).
-- The classifier is rough: the subsystem keywords and the engine class list
-  live at the top of `coverage.py`; tune them when a row looks misfiled.
+- The 29 Gaps (`awk -F'\t' '$3=="Gap"' docs/parity/function-verdicts.tsv`),
+  grouped by subject, one thread each:
+  - Order equality and sorting: a re-issued order replaces the old one,
+    queue orders sorted (`0x61d270`, `0x61cb90`, `0x61ca30`). Touches
+    multiplayer determinism; keep the sort stable and issuer-ordered.
+  - Planet governor: goal map starting values, factory efficiency, farm
+    and mine scrapping (`0x6427e0`, `0x643af0`, `0x643050`, `0x643e30`).
+  - A person's colony and outpost target list (galaxy map orders 66 and 68;
+    `0x4cc0f0`, `0x626210`, `0x626980`, `0x626ad0`, `0x626fa0`).
+  - Reserve ships and pool ground units (orders 56, 76, 84; empire slots
+    234, 239, 240).
+  - Designs deleted or made obsolete left in planet queues (planet slots
+    68, 69).
+  - Labourers in empire tallies (slots 19, 20); research share (slot 331).
+  - Spy office orders 11 and 12 (slots 158, 163); tAICommerce order 21
+    (`0x61b310`); foreign office leader jobs (`0x620530`).
+  - Untraced empire slots 98, 221, 330, 333: trace use first.
+  - The client's autosave every N turns (`0x4b1390`).
+- QA rows 8.1 to 8.8 are with the visual QA, unchanged by this thread.
+- cthis has not yet OK'd merging 458 to 461; merge in order, each on green.
 
 ## Notes for the next thread
 
-- Run from the repo root:
-  `python tools/re/coverage.py --functions C:/Users/c_thi/MOO3_RE/out/functions_2026-12-20.tsv --vtables C:/Users/c_thi/MOO3_RE/out/vtables.json --mob C:/Users/c_thi/MOO3_RE/out/Spreadsheets.mob --tsv C:/Users/c_thi/MOO3_RE/out/function_coverage.tsv --md docs/parity/function-coverage.md`
-  then `python tools/re/cut_sheet.py C:/Users/c_thi/MOO3_RE/out/function_coverage.tsv docs/parity/function-cut-sheet.md`
-  (under a second each). Refresh the index with
-  `tools/re/ghidra/run_script.ps1 -Script FunctionIndex.java` when Ghidra
-  labels change.
-- `vtables.json` is from 2026-12-09; classes recovered since are missing.
+- Regenerate after any verdict or citation change, from the repo root:
+  `O=C:/Users/c_thi/MOO3_RE/out; python tools/re/coverage.py --functions $O/functions_2026-12-20.tsv --vtables $O/vtables.json --mob $O/Spreadsheets.mob --tsv $O/function_coverage.tsv --md docs/parity/function-coverage.md`
+  then `python tools/re/cut_sheet.py $O/function_coverage.tsv docs/parity/function-cut-sheet.md docs/parity/function-verdicts.tsv`.
+- A cited function drops out of the cut sheet's "listed" count, so the
+  rows' listed numbers shrink as verdicts land; the TSV keeps every one.
+- Decompiles of all 229 functions: `MOO3_RE/out/due8/<addr>.c`.
+- The player build was not rebuilt (cthis wants the Linux 100-turn
+  comparison first).

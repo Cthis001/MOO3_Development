@@ -27,7 +27,7 @@ Verdicts already given are kept in [`function-verdicts.tsv`](function-verdicts.t
 | 8.9 | Direct | Economy: empire, sector, planet and DEA methods, colony requests | 233 | 33 | 0 | 26,343 |
 | 8.10 | Direct | Computer players (AI ministries, planet governor, AI commands) | 134 | 24 | 0 | 21,823 |
 | 8.11 | Direct | Research and espionage rolls (includes `SpeciesPrefs` and spy slot 48) | 46 | 10 | 0 | 8,226 |
-| 8.12 | Direct | Turn order, orders, new game setup and rule tables | 52 | 23 | 23 | 16,333 |
+| 8.12 | Direct | Turn order, orders, new game setup and rule tables | 38 | 9 | 0 | 5,484 |
 
 ## 8.1 (QA): Space combat: the computer's battle tactics and the combat screens
 
@@ -44,10 +44,10 @@ How to verify: Fight the same battle in both games (a loaded save, or `--battle`
 | ☐ | `0x46c410` | FUN_0046c410 | 1,545 | traced |  | combat-and-columns |  |  |
 | ☐ | `0x52c5d0` | tSCD_MissleAttacksEffect_v2 | 1,512 | traced | tSCD_MissleAttacksEffect | combat-and-columns |  |  |
 | ☐ | `0x46fe40` | FUN_0046fe40 | 1,422 | traced |  | combat-and-columns |  |  |
-| ☐ | `0x4d9f00` | tGameStateSpaceCombat_v5 | 1,384 | traced | tGameStateSpaceCombat | combat-and-columns | moo3-client/main.rs |  |
+| ☐ | `0x4d9f00` | tGameStateSpaceCombat_v5 | 1,384 | traced | tGameStateSpaceCombat | combat-and-columns | moo3-net/session.rs, moo3-client/main.rs |  |
 | ☐ | `0x5a8fa0` | FUN_005a8fa0 | 1,242 | traced |  | combat-and-columns |  |  |
 | ☐ | `0x4dbb70` | tGameStateStarMapTest_v2 | 1,142 | traced | `GalaxyConfigurationTestKeys`, `GalaxyConfigurations.txt` | combat-and-columns, ui-layouts |  |  |
-| ☐ | `0x4d9070` | tGameStateSpaceCombat_v2 | 1,126 | unseen | tGameStateSpaceCombat |  | moo3-client/main.rs |  |
+| ☐ | `0x4d9070` | tGameStateSpaceCombat_v2 | 1,126 | unseen | tGameStateSpaceCombat |  | moo3-net/session.rs, moo3-client/main.rs |  |
 | ☐ | `0x5434e0` | tSCAI_DestroyEverythingActionGoal_v2 | 977 | unseen | tSCAI_DestroyEverythingActionGoal |  | moo3-sim/battle.rs |  |
 | ☐ | `0x591ea0` | FUN_00591ea0 | 877 | unseen | `GCUTMili` |  |  |  |
 | ☐ | `0x543f30` | tSCAI_DestroyEverythingActionGoal_v4 | 850 | unseen | tSCAI_DestroyEverythingActionGoal |  | moo3-sim/battle.rs |  |
@@ -126,7 +126,7 @@ How to verify: Fight the same battle in both games (a loaded save, or `--battle`
 | ☐ | `0x4ffb10` | tMissileChassis_v0 | 197 | unseen | tMissileChassis |  | moo3-sim/designer.rs |  |
 | ☐ | `0x46ce50` | FUN_0046ce50 | 196 | traced |  | combat-and-columns |  |  |
 | ☐ | `0x5461c0` | tSCAI_GroupRetreat_v7 | 195 | unseen | tSCAI_GroupRetreat |  |  |  |
-| ☐ | `0x4da470` | tGameStateSpaceCombat_v6 | 192 | unseen | tGameStateSpaceCombat |  | moo3-client/main.rs |  |
+| ☐ | `0x4da470` | tGameStateSpaceCombat_v6 | 192 | unseen | tGameStateSpaceCombat |  | moo3-net/session.rs, moo3-client/main.rs |  |
 | ☐ | `0x4ff720` | tFighterChassis_v0 | 189 | unseen | tFighterChassis |  | moo3-sim/designer.rs |  |
 | ☐ | `0x47a300` | tQuery_FireWeapons_v0 | 186 | unseen | tQuery_FireWeapons |  |  |  |
 | ☐ | `0x5a0250` | FUN_005a0250 | 181 | traced |  | combat-and-columns |  |  |
@@ -137,7 +137,7 @@ How to verify: Fight the same battle in both games (a loaded save, or `--battle`
 | ☐ | `0x500090` | tShipWeaponMountOption_v0 | 167 | unseen | tShipWeaponMountOption |  | moo3-sim/designer.rs |  |
 | ☐ | `0x544290` | tSCAI_DestroyEverythingActionGoal_v5 | 165 | unseen | tSCAI_DestroyEverythingActionGoal |  | moo3-sim/battle.rs |  |
 | ☐ | `0x526e20` | tSC_Weapon_v0 | 164 | unseen | tSC_Weapon |  | moo3-sim/combat.rs |  |
-| ☐ | `0x4da560` | tGameStateSpaceCombat_v8 | 161 | unseen | tGameStateSpaceCombat |  | moo3-client/main.rs |  |
+| ☐ | `0x4da560` | tGameStateSpaceCombat_v8 | 161 | unseen | tGameStateSpaceCombat |  | moo3-net/session.rs, moo3-client/main.rs |  |
 | ☐ | `0x46ef50` | tSCAI_ActionGoalBase_v0 | 159 | unseen | tSCAI_ActionGoalBase |  | moo3-sim/battle.rs |  |
 | ☐ | `0x5fb750` | tMissileChassisModification_v7 | 156 | traced | tMissileChassisModification | ship-designs | moo3-sim/designer.rs |  |
 | ☐ | `0x5fbd80` | tFighterChassisModification_v7 | 156 | traced | tFighterChassisModification | ship-designs | moo3-sim/designer.rs |  |
@@ -463,28 +463,14 @@ How to verify: Read the function; check the port runs the same step in the same 
 
 | ☐ | Address | Label | Bytes | Status | Reads / class | Write-ups | Look in | Verdict |
 |---|---|---|---:|---|---|---|---|---|
-| ☐ | `0x6004b0` | FUN_006004b0 | 3,728 | traced |  | turn-and-multiplayer |  |  |
-| ☐ | `0x417070` | FUN_00417070 | 1,802 | traced |  | turn-and-multiplayer |  |  |
-| ☐ | `0x61d270` | FUN_0061d270 | 1,529 | traced |  | orders-espionage-aging |  |  |
-| ☐ | `0x6fb020` | FUN_006fb020 | 932 | traced |  | turn-and-multiplayer |  |  |
-| ☐ | `0x4d2390` | tGameStateProcessGameTurn_v5 | 789 | traced | tGameStateProcessGameTurn | movies, turn-and-multiplayer | moo3-sim/battle.rs, moo3-sim/battle_missions.rs |  |
-| ☐ | `0x68fea0` | FUN_0068fea0 | 737 | traced |  | orders-espionage-aging |  |  |
-| ☐ | `0x4c6ac0` | tGameStateMooBase_v9 | 488 | unseen | tGameStateGenericWait, tGameStateMooBase |  | moo3-client/main.rs, moo3-sim/state.rs |  |
-| ☐ | `0x4a6190` | FUN_004a6190 | 434 | traced |  | orders-espionage-aging |  |  |
-| ☐ | `0x4aab60` | tPlayerConfigChoices_v11 | 430 | unseen | tPlayerConfigChoices |  |  |  |
-| ☐ | `0x4aa9a0` | tGalaxyConfigChoices_v11 | 397 | unseen | tGalaxyConfigChoices |  |  |  |
-| ☐ | `0x4a6350` | FUN_004a6350 | 297 | traced |  | turn-and-multiplayer |  |  |
-| ☐ | `0x4b1390` | FUN_004b1390 | 285 | traced |  | save-files, turn-and-multiplayer |  |  |
-| ☐ | `0x4d0020` | tGameStatePlayingGame_v2 | 280 | unseen | tGameStatePlayingGame |  | moo3-client/main.rs |  |
-| ☐ | `0x4d21f0` | tGameStateProcessGameTurn_v13 | 238 | traced | tGameStateProcessGameTurn | spies, turn-and-multiplayer | moo3-sim/battle.rs, moo3-sim/battle_missions.rs |  |
-| ☐ | `0x4d2100` | tGameStateProcessGameTurn_v18 | 229 | traced | tGameStateProcessGameTurn | ground-combat, turn-and-multiplayer | moo3-sim/battle.rs, moo3-sim/battle_missions.rs |  |
-| ☐ | `0x4d0880` | tGameStatePlayingGame_v8 | 228 | unseen | tGameStatePlayingGame |  | moo3-client/main.rs |  |
-| ☐ | `0x6eb550` | FUN_006eb550 | 195 | traced |  | save-files, turn-and-multiplayer, ui-layouts |  |  |
-| ☐ | `0x4c6920` | tGameStateMakeGame_v5 | 191 | unseen | tGameStateMakeGame |  | moo3-sim/state.rs |  |
-| ☐ | `0x4d0760` | tGameStatePlayingGame_v6 | 168 | unseen | tGameStatePlayingGame |  | moo3-client/main.rs |  |
-| ☐ | `0x4c6a10` | tGameStateMakeGame_v8 | 161 | unseen | tGameStateMakeGame |  | moo3-sim/state.rs |  |
-| ☐ | `0x688fd0` | tFunnelTables_v2 | 160 | unseen | tFunnelTables |  |  |  |
-| ☐ | `0x4ae660` | FUN_004ae660 | 153 | traced |  | turn-and-multiplayer |  |  |
-| ☐ | `0x4eb150` | tPlayerConfigChoices_v0 | 152 | unseen | tPlayerConfigChoices |  |  |  |
+| ☑ | `0x61d270` | FUN_0061d270 | 1,529 | traced |  | orders-espionage-aging |  | **Gap**: Fills the 104-entry order type table (0x9c5300): how many arguments make two orders the same, and an order group (0, 10, 12, 20). The port neither replaces a re-issued order nor sorts queue orders; the same gap as 8.10's 0x61cb90 and 0x61ca30. |
+| ☑ | `0x4b1390` | FUN_004b1390 | 285 | traced |  | save-files, turn-and-multiplayer |  | **Gap**: The autosave: every N turns (the setting from 0x4b0410) writes SaveGameFiles:AutoSaveHistory:AutoSave_%05d.gam and drops the oldest. The port's client has no autosave. |
+| ☑ | `0x4d0020` | tGameStatePlayingGame_v2 | 280 | unseen | tGameStatePlayingGame |  | moo3-client/main.rs, moo3-net/session.rs | **N/A**: The playing screen's key and mouse handler. |
+| ☑ | `0x4d0880` | tGameStatePlayingGame_v8 | 228 | unseen | tGameStatePlayingGame |  | moo3-client/main.rs, moo3-net/session.rs | **N/A**: The playing screen's window size and layout. |
+| ☑ | `0x4c6920` | tGameStateMakeGame_v5 | 191 | unseen | tGameStateMakeGame |  | moo3-sim/state.rs | **N/A**: The new-game screen's frame drawing. |
+| ☑ | `0x4d0760` | tGameStatePlayingGame_v6 | 168 | unseen | tGameStatePlayingGame |  | moo3-client/main.rs, moo3-net/session.rs | **N/A**: The playing screen's frame update. |
+| ☑ | `0x4c6a10` | tGameStateMakeGame_v8 | 161 | unseen | tGameStateMakeGame |  | moo3-sim/state.rs | **N/A**: The new-game screen's window size and layout. |
+| ☑ | `0x688fd0` | tFunnelTables_v2 | 160 | unseen | tFunnelTables |  |  | **N/A**: tFunnelTables destructor. |
+| ☑ | `0x4eb150` | tPlayerConfigChoices_v0 | 152 | unseen | tPlayerConfigChoices |  | moo3-net/lobby.rs | **N/A**: tPlayerConfigChoices destructor. |
 
 Plus 29 smaller functions (under 150 bytes) in `MOO3_RE/out/function_coverage.tsv`; check them with their callers above.

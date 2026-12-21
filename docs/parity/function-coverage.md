@@ -29,10 +29,10 @@ Byte counts are the function's size in the exe, a rough measure of how much rule
 
 | Rule functions by status | Functions | Bytes | Share of rule bytes |
 |---|---:|---:|---:|
-| cited | 1,204 | 824,181 | 73% |
+| cited | 1,218 | 835,030 | 74% |
 | same-data | 51 | 48,533 | 4% |
-| traced | 557 | 147,119 | 13% |
-| unseen | 707 | 97,169 | 8% |
+| traced | 546 | 137,585 | 12% |
+| unseen | 704 | 95,854 | 8% |
 
 ## By subsystem
 
@@ -48,11 +48,11 @@ Byte counts are the function's size in the exe, a rough measure of how much rule
 | Research | 61 | 43 | 3 | 7 | 8 | 2,681 | 33 |
 | Leaders | 74 | 41 | 0 | 16 | 17 | 2,127 | 54 |
 | Espionage | 102 | 70 | 1 | 17 | 14 | 1,893 | 76 |
-| Turn processing and orders | 40 | 5 | 0 | 23 | 12 | 1,842 | 106 |
 | Ground combat | 121 | 67 | 0 | 41 | 13 | 1,489 | 117 |
+| Turn processing and orders | 40 | 17 | 0 | 12 | 11 | 1,354 | 106 |
 | Other rules | 13 | 1 | 0 | 1 | 11 | 1,172 | 0 |
 | Senate | 58 | 24 | 0 | 21 | 13 | 1,072 | 19 |
-| New game setup | 7 | 1 | 2 | 0 | 4 | 1,060 | 9 |
+| New game setup | 7 | 3 | 2 | 0 | 2 | 233 | 9 |
 | Events, Antarans, New Orions | 73 | 50 | 0 | 20 | 3 | 231 | 55 |
 | Modifiers and rule tables | 15 | 6 | 8 | 0 | 1 | 80 | 12 |
 
@@ -428,30 +428,6 @@ Plus 21 smaller ones (under 150 bytes, 1,589 bytes in all), listed in the full T
 
 Plus 24 smaller ones (under 150 bytes, 1,698 bytes in all), listed in the full TSV.
 
-### Turn processing and orders
-
-| Address | Label | Bytes | Status | Role | Reads / class | Write-ups |
-|---|---|---:|---|---|---|---|
-| `0x6004b0` | FUN_006004b0 | 3,728 | traced |  |  | turn-and-multiplayer |
-| `0x417070` | FUN_00417070 | 1,802 | traced |  |  | turn-and-multiplayer |
-| `0x61d270` | FUN_0061d270 | 1,529 | traced |  |  | orders-espionage-aging |
-| `0x6fb020` | FUN_006fb020 | 932 | traced |  |  | turn-and-multiplayer |
-| `0x4d2390` | tGameStateProcessGameTurn_v5 | 789 | traced |  | tGameStateProcessGameTurn | movies, turn-and-multiplayer |
-| `0x68fea0` | FUN_0068fea0 | 737 | traced |  |  | orders-espionage-aging |
-| `0x4c6ac0` | tGameStateMooBase_v9 | 488 | unseen |  | tGameStateGenericWait, tGameStateMooBase |  |
-| `0x4a6190` | FUN_004a6190 | 434 | traced |  |  | orders-espionage-aging |
-| `0x4a6350` | FUN_004a6350 | 297 | traced |  |  | turn-and-multiplayer |
-| `0x4b1390` | FUN_004b1390 | 285 | traced |  |  | save-files, turn-and-multiplayer |
-| `0x4d0020` | tGameStatePlayingGame_v2 | 280 | unseen |  | tGameStatePlayingGame |  |
-| `0x4d21f0` | tGameStateProcessGameTurn_v13 | 238 | traced |  | tGameStateProcessGameTurn | spies, turn-and-multiplayer |
-| `0x4d2100` | tGameStateProcessGameTurn_v18 | 229 | traced |  | tGameStateProcessGameTurn | ground-combat, turn-and-multiplayer |
-| `0x4d0880` | tGameStatePlayingGame_v8 | 228 | unseen |  | tGameStatePlayingGame |  |
-| `0x6eb550` | FUN_006eb550 | 195 | traced |  |  | save-files, turn-and-multiplayer, ui-layouts |
-| `0x4d0760` | tGameStatePlayingGame_v6 | 168 | unseen |  | tGameStatePlayingGame |  |
-| `0x4ae660` | FUN_004ae660 | 153 | traced |  |  | turn-and-multiplayer |
-
-Plus 18 smaller ones (under 150 bytes, 1,409 bytes in all), listed in the full TSV.
-
 ### Ground combat
 
 | Address | Label | Bytes | Status | Role | Reads / class | Write-ups |
@@ -472,6 +448,18 @@ Plus 18 smaller ones (under 150 bytes, 1,409 bytes in all), listed in the full T
 | `0x49b7e0` | FUN_0049b7e0 | 156 | traced |  |  | ground-combat |
 
 Plus 40 smaller ones (under 150 bytes, 2,583 bytes in all), listed in the full TSV.
+
+### Turn processing and orders
+
+| Address | Label | Bytes | Status | Role | Reads / class | Write-ups |
+|---|---|---:|---|---|---|---|
+| `0x61d270` | FUN_0061d270 | 1,529 | traced |  |  | orders-espionage-aging |
+| `0x4b1390` | FUN_004b1390 | 285 | traced |  |  | save-files, turn-and-multiplayer |
+| `0x4d0020` | tGameStatePlayingGame_v2 | 280 | unseen |  | tGameStatePlayingGame |  |
+| `0x4d0880` | tGameStatePlayingGame_v8 | 228 | unseen |  | tGameStatePlayingGame |  |
+| `0x4d0760` | tGameStatePlayingGame_v6 | 168 | unseen |  | tGameStatePlayingGame |  |
+
+Plus 18 smaller ones (under 150 bytes, 1,409 bytes in all), listed in the full TSV.
 
 ### Other rules
 
@@ -503,8 +491,6 @@ Plus 25 smaller ones (under 150 bytes, 1,678 bytes in all), listed in the full T
 
 | Address | Label | Bytes | Status | Role | Reads / class | Write-ups |
 |---|---|---:|---|---|---|---|
-| `0x4aab60` | tPlayerConfigChoices_v11 | 430 | unseen |  | tPlayerConfigChoices |  |
-| `0x4aa9a0` | tGalaxyConfigChoices_v11 | 397 | unseen |  | tGalaxyConfigChoices |  |
 | `0x4eb150` | tPlayerConfigChoices_v0 | 152 | unseen |  | tPlayerConfigChoices |  |
 
 Plus 1 smaller ones (under 150 bytes, 81 bytes in all), listed in the full TSV.
@@ -594,10 +580,10 @@ Rule functions no Rust file cites, whose spreadsheet names the port reads. The m
 | Port module | Rule functions cited | Bytes |
 |---|---:|---:|
 | moo3-sim/ai.rs | 51 | 69,760 |
-| moo3-sim/state.rs | 88 | 57,006 |
+| moo3-sim/state.rs | 92 | 58,923 |
 | moo3-sim/designer.rs | 60 | 45,971 |
 | moo3-sim/military_ai.rs | 68 | 40,758 |
-| moo3-sim/ground.rs | 79 | 35,788 |
+| moo3-sim/ground.rs | 80 | 36,017 |
 | moo3-client/main.rs | 13 | 31,664 |
 | moo3-sim/battle_map.rs | 22 | 30,181 |
 | moo3-client/nebula.rs | 9 | 29,508 |
@@ -654,6 +640,7 @@ Rule functions no Rust file cites, whose spreadsheet names the port reads. The m
 | moo3-data/rules/fleet.rs | 18 | 5,887 |
 | moo3-data/rules/race.rs | 4 | 5,789 |
 | moo3-sim/shipyard.rs | 9 | 5,700 |
+| moo3-net/message.rs | 2 | 5,530 |
 | moo3-data/rules/dea.rs | 4 | 5,451 |
 | moo3-data/rules/diplomacy.rs | 2 | 5,404 |
 | moo3-sim/colonize.rs | 7 | 5,396 |
@@ -700,6 +687,7 @@ Rule functions no Rust file cites, whose spreadsheet names the port reads. The m
 | moo3-sim/piracy.rs | 9 | 1,330 |
 | moo3-client/choose_race.rs | 1 | 1,299 |
 | moo3-client/masters_box.rs | 2 | 1,275 |
+| moo3-net/turn.rs | 2 | 1,229 |
 | moo3-sim/fog.rs | 4 | 1,222 |
 | moo3-client/screen.rs | 1 | 1,163 |
 | moo3-data/rules/migration.rs | 1 | 1,162 |
@@ -709,15 +697,19 @@ Rule functions no Rust file cites, whose spreadsheet names the port reads. The m
 | moo3-sim/capital.rs | 3 | 950 |
 | moo3-data/rules/ai_tables.rs | 3 | 871 |
 | moo3-sim/scrapping.rs | 2 | 868 |
+| moo3-net/lobby.rs | 2 | 827 |
 | moo3-data/rules/sitrep.rs | 2 | 788 |
 | moo3-sim/victory.rs | 3 | 686 |
 | moo3-sim/modifiers.rs | 4 | 616 |
 | moo3-sim/gifts.rs | 4 | 607 |
 | moo3-sim/terraform.rs | 5 | 575 |
 | moo3-sim/classes.rs | 4 | 538 |
+| moo3-net/session.rs | 1 | 488 |
 | moo3-data/rules/antarans.rs | 1 | 464 |
 | moo3-data/rules/tech.rs | 1 | 448 |
+| moo3-net/commit.rs | 1 | 434 |
 | moo3-data/rules/mod.rs | 1 | 434 |
 | moo3-data/rules/combat.rs | 1 | 345 |
 | moo3-core/rng.rs | 1 | 332 |
+| moo3-net/wire.rs | 1 | 195 |
 | moo3-data/gam/small.rs | 2 | 107 |

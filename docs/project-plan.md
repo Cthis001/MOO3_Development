@@ -214,7 +214,7 @@ and the autosaves and implemented in their own thread. Rerun `tools/re/coverage.
 | 8.9 | Direct | Economy: `tEmpire`, `tSector`, `tPlanet`, DEA methods, colony requests | 310 (110) | **Verdicts done** (2026-12-21, plan `plans/function-due-outs-direct.md`): all 110 listed checked, kept in `parity/function-verdicts.tsv`: 77 Covered (cited in the port; nine "colony request" cases were the leader name generator), 19 N/A (screens, save copying, unused spy effects, robots), 14 Gaps still open: reserve ship and pool unit orders 56, 76, 84; spy office orders 11 and 12; ship queues not cleared of deleted or obsolete designs (planet slots 68, 69); labourers in the empire tallies (slots 19, 20); the research share (slot 331); four empire values whose use is not traced (slots 98, 221, 330, 333). The 200 functions under 150 bytes are not checked |
 | 8.10 | Direct | Computer players: AI ministries, planet governor, AI commands | 177 (67) | **Verdicts done** (2026-12-21): all 67 listed checked (`parity/function-verdicts.tsv`): 43 Covered and cited, 11 N/A (ministry constructors, the AI thread, unread slider curves, robots), 13 Gaps: the planet governor's goal map starting values, factory efficiency terms and farm and mine scrapping; a person's colony and outpost target list (galaxy map orders 66 and 68, five functions); order equality and sorting (a re-issued order replaces the old one; queue orders sorted); the foreign office's leader jobs; order 21 from tAICommerce. Functions under 150 bytes not checked |
 | 8.11 | Direct | Research and espionage rolls (`TechTables`/`SpeciesPrefs` never read; spy slot 48, `0x68acd0`) | 65 (29) | **Verdicts done** (2026-12-21): all 29 listed checked (`parity/function-verdicts.tsv`): 19 Covered and cited, 10 N/A, no Gaps. `SpeciesPrefs` (`0x556500`) is read into the tech handler at `+0x128` but nothing ever reads those fields, so each species' favourite school does nothing in the original either. Spy slot 48 (`0x68acd0`) is a copy of slot 37 rolling die row 4 instead of 8, and nothing calls it (no call through the office's `+0xc0`). The rest N/A are screen-only (spy point costs, research turns-left) or event effects no shipped table uses (EvResFld). No rule changed. |
-| 8.12 | Direct | Turn order, orders, new game setup and rule tables | 52 (23) | Not started |
+| 8.12 | Direct | Turn order, orders, new game setup and rule tables | 52 (23) | **Verdicts done** (2026-12-21): all 23 listed checked (`parity/function-verdicts.tsv`): 14 Covered and cited, 7 N/A (screen frames, keys, window layout, destructors), 2 Gaps: the order type table (`0x61d270`: a re-issued order should replace the old one, queue orders sorted; the same gap as 8.10's order equality and sorting) and the autosave every N turns (`0x4b1390`, `AutoSaveHistory`; the port's client has none). The network event classes, the encrypted order buffers and the big-endian copies are covered by the port's own protocol, which is not wire compatible on purpose (`turn-and-multiplayer.md`). No rule changed. |
 
 ## 5. Next up
 
@@ -226,7 +226,9 @@ In this order (cthis may reorder):
    menu, list every screen or step that still stops play, and fix them one PR each.
 3. **4.12, the LAN test's bugs.** Five bugs, listed in the row.
 4. **Section 8, the function coverage due-outs.** QA rows 8.1 to 8.8 go to the visual QA;
-   Direct rows 8.9 to 8.12 to their own thread. Work each from `function-cut-sheet.md`.
+   work each from `function-cut-sheet.md`. Direct rows 8.9 to 8.12 have every
+   listed function's verdict (`function-verdicts.tsv`); their 29 Gaps are
+   listed in the rows, to be fixed one subject per thread.
 5. **7.4, parity that guards itself.** Make the compare, battle and landing
    probes assert their counts as floors so a drop fails; fix or relax
    `every_section_reads_exactly` for new turn-1 saves; then the computer

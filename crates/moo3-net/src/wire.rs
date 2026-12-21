@@ -2,6 +2,11 @@
 //! `u32` length and UTF-8, lists as a `u32` count and items. A reader never
 //! trusts a length beyond the bytes it has.
 
+// Original functions this module covers (checked for plan section 8, see
+// docs/parity/function-verdicts.tsv):
+// - 0x6eb550: Copies 1, 2, 4 or 8 bytes big-endian; the port's own format is little-endian on
+//   purpose.
+
 use std::fmt;
 
 /// A body that does not decode.
