@@ -4586,6 +4586,9 @@ pub struct FleetPicks {
     pub ship_sort: u8,
     /// The drop-down open, if one is.
     pub menu: Option<FleetMenu>,
+    /// The picked row of the ship list (`FleetList_ShipHL`), the first
+    /// as a line is picked (`0x514770`).
+    pub ship: usize,
 }
 
 impl Default for FleetPicks {
@@ -4597,6 +4600,7 @@ impl Default for FleetPicks {
             sort: 0,
             ship_sort: 0,
             menu: None,
+            ship: 0,
         }
     }
 }
@@ -4693,6 +4697,23 @@ pub fn fleet_button_order(
     }
 }
 
+/// `picks` with its line as the list shows it picked (`0x515440`): the
+/// picked line while it is listed, else the first line, so a line is
+/// always picked while there is one.
+pub fn with_line(
+    state: &GameState,
+    me: EmpireId,
+    mut picks: FleetPicks,
+    names: &Names,
+) -> FleetPicks {
+    let lines = fleet_lines(state, me, picks, names);
+    if !picks.line.is_some_and(|l| lines.contains(&l)) {
+        picks.line = lines.first().copied();
+        picks.ship = 0;
+    }
+    picks
+}
+
 /// The ships of a line.
 fn line_ships(state: &GameState, me: EmpireId, line: FleetLine) -> Vec<&moo3_sim::fleet::Ship> {
     let designs = state
@@ -4745,10 +4766,10 @@ fn ship_upkeep(state: &GameState, me: EmpireId, design: u16, reserve: bool) -> m
     }
 }
 
-/// A cost as the lists show it: to a tenth.
+/// A cost as the lists show it: a whole number, cut down (`fx_to_int`
+/// in `0x514d50` and `0x514310`), so 11.6 shows 11.
 fn shown_cost(c: moo3_core::Fixed) -> String {
-    let tenths = (c * moo3_core::Fixed::from_int(10)).trunc();
-    format!("{}.{}", tenths / 10, (tenths % 10).abs())
+    c.trunc().to_string()
 }
 
 /// What the list sorts a line by (`0x513a10`) and shows of it.
@@ -4974,6 +4995,7 @@ struct ShipRow {
     mission: String,
     count: usize,
     cost: moo3_core::Fixed,
+    obsolete: bool,
 }
 
 /// The ship list's order by `sort` (`0x513790`): name and mission A
@@ -5013,6 +5035,26 @@ pub fn fleets_content(
     picks: FleetPicks,
     names: &Names,
 ) -> ScreenContent {
+    fleets_content_and_marks(state, player, picks, names).0
+}
+
+/// The ship list's rows whose design is obsolete, which the original
+/// marks OBSOLETE in red (`SDSRPLIO`, `0x514310`).
+pub fn obsolete_ship_rows(
+    state: &GameState,
+    player: Option<EmpireId>,
+    picks: FleetPicks,
+    names: &Names,
+) -> Vec<bool> {
+    fleets_content_and_marks(state, player, picks, names).1
+}
+
+fn fleets_content_and_marks(
+    state: &GameState,
+    player: Option<EmpireId>,
+    picks: FleetPicks,
+    names: &Names,
+) -> (ScreenContent, Vec<bool>) {
     let mut c = ScreenContent::default();
     for (k, key) in FLEET_SHOW_KEYS.iter().enumerate() {
         c.view
@@ -5028,10 +5070,13 @@ pub fn fleets_content(
             c.view.texts.insert(key.into(), w.clone());
         }
     }
+    let mut marks = Vec::new();
     let Some(me) = shown_empire(state, player) else {
-        return c;
+        return (c, marks);
     };
-    let Some(e) = state.empire(me) else { return c };
+    let Some(e) = state.empire(me) else {
+        return (c, marks);
+    };
     // The list draws a row of the original's own for each line
     // ([`fleet_item`]); this table only keeps the list's place.
     c.tables.push(Table::new(FLEET_LIST, &[0], &[]));
@@ -5063,10 +5108,12 @@ pub fn fleets_content(
                         .unwrap_or_default(),
                     count: n,
                     cost: each * moo3_core::Fixed::from_int(n as i64),
+                    obsolete: design.obsolete,
                 })
             })
             .collect();
         rows.sort_by(|a, b| ship_order(a, b, picks.ship_sort));
+        marks = rows.iter().map(|r| r.obsolete).collect();
         ships.rows = rows
             .into_iter()
             .map(|r| {
@@ -5087,7 +5134,7 @@ pub fn fleets_content(
             .collect();
     }
     c.tables.push(ships);
-    c
+    (c, marks)
 }
 
 /// What the player's empire can design with: its catalog of parts
@@ -9089,6 +9136,38 @@ mod tests {
         assert!(c.view.checks[FLEET_SHOW_KEYS[0]]);
         assert!(c.view.checks[FLEET_SHOW_KEYS[2]]);
         assert_eq!(c.view.texts[FLEET_SORT_BOX], "Name");
+        // Nothing picked: the list's first line is (`0x515440`), and its
+        // ships fill the ship list.
+        let first = with_line(&state, me, picks, &names);
+        assert_eq!(first.line, lines.first().copied());
+        assert_eq!(first.ship, 0);
+        let c0 = fleets_content(&state, Some(me), first, &names);
+        assert!(!c0.tables[1].rows.is_empty());
+        // Costs are whole numbers, cut down as the original's (fx_to_int).
+        for row in c0.tables[1].rows.iter().chain(&c.tables[1].rows) {
+            for cell in row {
+                assert!(!cell.contains('.'), "{row:?}");
+            }
+        }
+        assert_eq!(
+            shown_cost(moo3_core::Fixed::from_ratio(116, 10).unwrap()),
+            "11"
+        );
+        // A design marked obsolete is marked OBSOLETE on its ship rows.
+        let mut marked = state.clone();
+        let design = marked
+            .fleets
+            .ships
+            .iter()
+            .find(|x| x.task_force == Some(id) && !x.gone)
+            .map(|s| s.design);
+        if let Some(design) = design {
+            let e = marked.empires.iter_mut().find(|e| e.id == me).unwrap();
+            e.designs[design as usize].obsolete = true;
+            assert!(obsolete_ship_rows(&marked, Some(me), picked, &names)
+                .iter()
+                .any(|o| *o));
+        }
         // The buttons' orders, and the marks they leave in the row.
         let disband = fleet_button_order(&state, id, 0, &[]);
         assert_eq!(disband, Command::DisbandTaskForce { task_force: id });
