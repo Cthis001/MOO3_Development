@@ -591,7 +591,8 @@ the pictures and the captures. The window blends in linear light, so the
 pictures' soft edges are given linear alpha (`Image::glow`); otherwise
 each star shows a grey square. A star an empire holds has its name under
 it in that empire's colour (the `GalaxyLevel_SystemInfo` name style).
-The dust (`FlotsamTest1` to `3`) is not drawn yet.
+The dust (`FlotsamTest1` to `3`, `0x566900`) is drawn on the Planets
+LOCATION map (see that section) but not yet on the main map.
 
 ### The map's opening view (QA v10)
 
@@ -812,34 +813,108 @@ they line up is a guess), `BIODV`, `PlGrv`, `UNRST`, `PLFRT`.
 
 The port fills the statistics (size as regions, ratings from those lists
 by index, population in millions) and production from last turn's
-ledger (mineral need is what food and industry wanted); fertility,
-shipyard capacity, specials, production points, test tubes and DEA
-figures show "-". Back... returns to the planets screen, and the arrows
-step through the empire's planets. The ECONOMICS panel (`PlntEcon`) shows
-GDP (the ledger's AU), the planet's own tax rate, its tax income and its
-bank (`RevnuRct`), and in INCOME SOURCES tables of the areas built, by
-kind with a count (`DEAsBltR`), and the areas in the improvement queue
-(`DEAsPrgR`), named from string list `DEATP`; the original fills these
-from a `DEACnTmp` template per kind, hidden here. Trade, grants,
-expenses and the starting bank show "-", and the tax arrows and Planet
-Econ AI are not wired. The other folding panels, picture, mask and
+ledger (mineral need is what food and industry wanted). Back... returns
+to the planets screen, and the arrows step through the empire's planets.
+The ECONOMICS panel (`PlntEcon`) shows the planet's revenue (`RevnuRct`)
+and in INCOME SOURCES tables of the areas built, by kind with a count
+(`DEAsBltR`), and the areas in the improvement queue (`DEAsPrgR`), named
+from string list `DEATP`; the original fills these from a `DEACnTmp`
+template per kind, hidden here. The other folding panels, mask and
 RENAME are hidden.
+
+What fills each field (planets screen, part B, 2026-12-21; `0x572b30`
+for the statistics and production, `0x576ac0` for the revenue; the
+planet's vtable is `0x92a774`):
+
+- Average Fertility: the `PLFRT` word of the planet's regions' fertility
+  levels for the viewer's race, averaged, as SURVEY shows it (body slot
+  `0x68` through the race pair of slot `0x2a8`). Shipyard Capacity: the
+  `TAHULL%02d` word of the largest hull less one (slot `0x334`, the
+  planet's `Hull_Bld` modifiers plus 4; the port takes the empire's
+  largest hull). Specials: the planet's and its regions' first two
+  specials (slots `0x1c8`, `0x1cc`). Gravity is coloured by how well
+  the viewer's race works there, as on the planets list.
+- Production Points: what the planet's planned building money buys from
+  its industry (slot `0x30c`, `0x69b4e0`); the top bar's figure is these
+  summed. Test Tubes: the ledger's research (slot `0x2d8`). Research
+  Points: what the research share bought (slot `0x330`, colony
+  `+0x1d0`).
+- DEA Employment: `employed / jobs`, each rounded (slots `0x218`, planet
+  `+0x170`, and `0x21c`, `0x698770`). DEA Productivity from Population:
+  the colony factor (slot `0x220`, `0x698ba0`) as `%.0f%%`.
+- REVENUE: GDP Local is the gross product (slot `0x94`, `+0x34`), Tax
+  Income the tax that came last turn (slot `0x2dc`), Trade the
+  spaceports' earnings (slot `0x98`, `+0x38`), Grants the grants that
+  reached it (slot `0x8c`, `+0x3c`). INCOME is tax plus grants: the
+  original leaves trade out. EXPENSES are this turn's planned building
+  at the planet's shares (slot `0x304`), its upkeep (slot `0x2ec`), the
+  clean-up of the pollution that building brings (slot `0x1fc` of the
+  level slot `0x2f8` gives) and its gift (slot `0x2e0`). STARTING BANK
+  is the bank now (slot `0x47c`), ENDING BANK that plus income less
+  expenses. The larger panel (`Planet_economics_2`) shows the same
+  figures one by one.
+- Tax Rates: the arrows (`AdjTaxUp`, `AdjTaxDw`, `PVAdjTax` steps of 1
+  and -1 at `0x577010`) move the rate a percent, between 0 and 45%
+  (`0x910370`). The original only changes the figure in the box; the
+  port gives order 4 (`SetPlanetTax`) at each click, so the rate shown
+  is the last one ordered this turn. The tax income stays last turn's.
+- Planet Econ AI (`BuildAIR`, a check box, `PLTBLDAI`) shows the
+  planet's viceroy and a click switches it (order 72, `SetViceroy`).
+
+Not done: the planet picture's ring and the system's planets in a row
+above it, RENAME, the ENVIRONMENT panel (`PlntEnvr`: TYPE, the
+habitability rings and the planet's mark), DEMOGRAPHIC INFO, and the
+`DEACnTmp` icon rows (the port lists the areas by name).
 
 PLANETARY INFRASTRUCTURE (`PStrBtnR`, an `SMRTAPTR` to
 `Planetary_structures_panel`) lays that panel in `PStrcDst`. It has
 REGIONS AND STRUCTURES (`PlntBldg`, a `StrucTmp` template per region:
 terrain, fertility, its areas with their effects, its buildings), a
 drop-down of the area to add (`DEA2AddR`), ADD TO REGION (`AddToReg`),
-the selected item's name, count and details, and REMOVE THIS ITEM. The
-port lists each region with its ecosystem density, people, areas and
-buildings. The drop-down steps through the eight area kinds and then
-the buildings the game would accept on the planet (a right click goes
-back). ADD TO REGION puts an area at the end of the improvement queue
-(`BuildArea`) or a building at the end of its queue (`BuildBuilding`).
-The sim places an area in the region that suits it best when it is
-built, and picks a building's place when it is ordered, so the selected
-region is not used. The details give the cost with `mBuildAU` and how
-many are queued. Terrain, fertility and REMOVE are not wired.
+the selected item's name, count and details, and REMOVE THIS ITEM.
+
+How the original fills and works it (planets screen, part C,
+2026-12-21; the aperture's callback `0x583430`, a region's block
+`0x5815e0`, ADD TO REGION `0x582da0`, REMOVE THIS ITEM `0x57ffe0`, the
+drop-down `0x583270`):
+
+- The list is PLANETARY: (`PSTRPLNT`) with the planet's own buildings,
+  then for each region REGION n: (`PSTRREGN`) with its terrain picture,
+  a fertility icon (`ico_fertility00` to `04`) and the `PLFRT` word, its
+  people, its buildings and its areas (`DEANM` names, each with its
+  output), then the places zoned for it and not built
+  (`Planet_DEARequest_Template`, `0x580ff0`, with turns left).
+- The drop-down lists `DEATP` 1 to 7 as `PLTDEACF` ("%DEA%, %cost% PP",
+  the price from `0x664a70`): spaceports are never zoned.
+- ADD TO REGION has three modes by what is picked. On a region: the
+  first place with no kind (planet slot `0x384`) is zoned for the
+  region with the drop-down's kind (slot `0x350`, order 62 action 0, the
+  person's flag set), and a request line is added at once. On a request
+  line: its place's kind changes (slots `0x37c`, `0x360`; order 62 action
+  1). On a built area of another kind: order 103 (`0x67`) marks it to be
+  pulled down with the new kind zoned in its place. With nothing picked
+  the button is off; the drop-down's callback also turns it off when the
+  region has no room.
+- REMOVE THIS ITEM switches on the picked line's kind (a jump table of
+  five the decompiler does not recover); the port marks a built area to
+  be pulled down or takes the mark off (order 2) and clears a zoned
+  place (order 62 action 1 with kind 0, which also takes a queued area
+  out of the queue).
+
+The port draws the list as lines of text (no terrain picture or icons;
+the race word is the race's own, so HUMAN), picks a line with a click,
+scrolls it with its bar, and gives the orders above. The list and the
+details show this turn's orders at once (a planned place, "to pull
+down", "to become ..."), as the original adds its request line. The
+details give a region's people, ecosystem and unrest, an area's region
+and mark, or a place's state; with no line picked, the drop-down
+item's cost and how many are queued. Buildings stay in the drop-down
+after the seven kinds (a port addition: ADD TO REGION puts one at the
+end of its queue, `BuildBuilding`). Not done: the terrain pictures,
+fertility icons and area outputs, the region's habitability and growth
+lines in the details, ADD TO REGION greyed when the region is full
+(it gives nothing then), and buildings' REMOVE (orders `0x19` to `0x1b`
+are not in the sim).
 
 ## Technology screen
 
@@ -872,7 +947,27 @@ three entries (`BldItem0` to `BldItem2`, drag-and-drop in the original,
 with a lock at `LckMltQR`), SELECTED ITEM DETAILS the picked item's
 picture, cost (`BldQCstR`) and description, AVAILABLE ITEMS a tree
 (`BItmsTre`) of what can be built, and BUILD ITEM (`BQItmRct`) adds the
-picked item. How the original opens it and fills its tree is not traced.
+picked item. How the original fills its tree is not traced.
+
+What the controls do (traced 2026-12-21, panel setup at `0x5766a0`):
+
+- An entry is a drop target (`0x575b40`): an item dropped on entry `k`
+  that sits at place `i` of the military queue is moved there (`i != k`)
+  with order 61's move (`0x666c00(i, k, empire, 0)`).
+- A right click on an entry (`0x575a80`) shows it and lights
+  `BQItmBtn`. Picking an entry or an available item (`0x5756d0`) fills
+  SELECTED ITEM DETAILS (`0x5754b0`: name, description, picture,
+  `PLTBQCST` cost and turns) and names the button: BUILD ITEM
+  (`BQBUILD`) for an available item, SCRAP ITEM or UNSCRAP ITEM
+  (`BQSCRAP`, `BQUNSCRP`) for an entry, by the entry's scrap mark.
+- The button (`0x5750e0`) builds the picked available item (ships with
+  `0x6669f0`, ground units `0x666b00`, others `0x6667e0`, all order 61)
+  while fewer than three are queued; on an entry that is a finished
+  item's mark it flips the mark, else it takes the entry out
+  (`0x666c00(k, end, empire, 0)`, order 61 with nothing to add).
+- The lock `LckMltQR` (`SMVALBTN`, picture `but_lock-i`, help
+  `HTPLELOK`, set at `0x5768c6`) sends order 102 with its new state
+  (`0x576460`), when the planet is the player's own.
 
 The port opens it with a click on one of your own planets in the system
 panel. The entries are the planet's ship queue (count, design or ground
@@ -882,8 +977,15 @@ neither deleted nor obsolete, then the ground units it can recruit (it
 knows the unit's technology and the technology has a cost, so not
 militia), priced with the empire's `mBuildAU`. A click picks one, and
 BUILD ITEM orders one ship of it (`BuildShips`) or one unit
-(`RecruitTroops`), both order 61. Security buildings (which also go in
-this queue), reordering, the counts and the lock are not wired.
+(`RecruitTroops`), both order 61. A click on an entry picks it ("> "),
+a second click on it drops the pick, and a click on another entry moves
+the picked one there (`MoveBuild`, the same move as the original's
+drop); with an entry picked the button reads SCRAP ITEM and takes it out
+(`RemoveBuild`). The lock sends `SetRepeat` and shows the planet's
+repeat as this turn's orders leave it. The list shows this turn's moves
+and removals at once. Security buildings (which also go in this queue),
+UNSCRAP, the lock's picture and the details of a picked entry are not
+wired.
 
 ## System panel buttons
 
@@ -1851,9 +1953,10 @@ the lower box between the planet's information and
 
 The port draws each star's own picture (StarTest) fitted into the box,
 a quarter of the 0.65 scale. An owned star gets a dot in its owner's
-colour, and the picked planet's star gets a white box. The original's map
-can be dragged and zoomed; the port's cannot, and clicks inside it do
-nothing.
+colour, and the picked planet's star gets a white box. (Superseded by
+the "Dust, the picked star's name and no input" note below: the box is
+now the map's selection marker, and the original's map takes no input
+either.)
 
 QA v10 found the port's box dim and sparse. It now draws the map as the
 original's: 0.65 of the galaxy map, so its pictures at 0.65 and 0.65 of
@@ -1864,8 +1967,53 @@ box's edge left out.
 QA v14 found no lanes on it. Being the galaxy map's own display, it draws
 the lanes and off-road links the player knows as the map does. The port
 now draws them from the galaxy map's scene (`Scene::build_for`) under the
-stars, at 0.65 of their width and cut at the box's edge. The map's star
-names are not drawn there yet.
+stars, at 0.65 of their width and cut at the box's edge.
+
+**Dust, the picked star's name and no input (planets screen, part A).**
+
+* *Dust.* `0x4cc5e9` loads the map display's pictures (`0x565150`:
+  StarTest, `FlotsamTest1` to `3`, TestNebula, fleet icons) and builds it
+  in mode 2 (`0x566fd0` with 2). The build ends with `0x566900`: a dust
+  of specks laid out from the galaxy's own 15 settings (`0x9572bc`,
+  saved in the galaxy section, galaxy-generation.md "Settings") and the
+  first nebula's roll, with the original's small random numbers seeded
+  as for a nebula's clouds. Two specks for each bulge try (angle
+  `rng[0, 8192)`, radius `rng[0, bulge radius)`, height as the stars',
+  picture `rng[1, 4)`), four for each star place along each arm segment
+  (`rng[0, 2M)` either way about the segment's point, height
+  `rng[0, 15) - 7`), and, in a galaxy without arms and only while the map
+  holds fewer stars than the setting asks, two for each sprinkle try
+  (after two numbers drawn and thrown away). No nebula, no dust.
+  `tUIMapDisplay_v13` draws each speck at its picture's own size
+  whatever the zoom, while nebulae are shown (`+0xd8`, on in this
+  display), at brightness 0.65, rising to 1.15 where its entry of a slowly
+  turning sine table is above 0.75 (only on the higher detail settings
+  does the table turn). The port (`moo3_client::dust`) makes the same
+  specks (`moo3_sim::galaxy::Galaxy::settings`, from the save or from the
+  new game's shape row) and draws them under the lanes at the table's
+  first moment, no brighter than full.
+* *The picked star's name.* `0x4cd640` selects the picked planet's star
+  with `0x56edc0(star, 0, 1)`; the last flag makes it lay
+  `GalaxyLevel_SystemInfo` (never the sector panel) on the star and fill
+  its `StarNmeT` with the star's name. So the original shows the main
+  map's selection marker, the target with the name to its left
+  ("Barnard" in cthis's `Planets_location.png`). The port draws that
+  marker (the main map's `Hud::selection_at`) in place of its white box,
+  cut at the map's box.
+* *Glow.* The red stars' light in `Planets_location.png` falls off over
+  7 pixels from the middle against the port's 6 (median of 15 lone red
+  stars, profile 247 215 171 115 73 29 9 against 234 204 156 100 54 19 2),
+  so the LOCATION map's star pictures are drawn a tenth larger
+  (`PLANETS_MAP_GLOW`), which matches the profile.
+* *No drag or zoom.* The display's update (`tUIMapDisplay_v12`,
+  `0x567c00`) returns at once in mode 2, before it reads the arrow keys,
+  the wheel (`0x9eb986`), a drag (`0x9eba3d` bit `0x20`) or the star
+  under the mouse; the planets screen (`0x4ccdd0`) hooks nothing else to
+  the map. So the original's LOCATION map cannot be panned, zoomed or
+  clicked, and the port's is not either. (In the main map's mode the
+  wheel scales the view by `2 x frame time x 2/3` of itself a notch,
+  clamped to 1 to 6, and a drag moves it, kept inside the stars' box
+  from `0x566fd0` by `0x5678e0`.)
 
 **List order (QA v10).** `0x4c8760` builds the list with `0x4ce910`:
 `0x4ce690` walks every system in index order and each orbit from the

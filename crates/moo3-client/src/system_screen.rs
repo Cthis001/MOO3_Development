@@ -287,7 +287,7 @@ fn list_word(names: &Names, list: &str, n: usize) -> Option<String> {
 }
 
 /// A race's name in the game's words (`RACE<species>_<race>`).
-fn race_name(names: &Names, species: i64, race: i64) -> Option<String> {
+pub fn race_name(names: &Names, species: i64, race: i64) -> Option<String> {
     names
         .strings
         .get(&format!("RACE{species}_{race:02}"))
@@ -384,27 +384,13 @@ pub fn survey_content(
     // The gravity's colour as the planets screen's: how well the
     // player's race works there.
     if let (Some(r), Some(i)) = (rules, info.as_ref()) {
-        let f = moo3_sim::economy::gravity_factor(&r.dea, b.gravity, i.gravity).to_f64();
-        let colour = if f >= 0.9 {
-            [0, 255, 0]
-        } else if f >= 0.7 {
-            [255, 255, 0]
-        } else {
-            [255, 0, 0]
-        };
+        let colour = gravity_colour(r, b.gravity, i.gravity);
         c.view.colours.insert("PlntGrvR#2".into(), colour);
     }
     let t = &mut c.view.texts;
-    let fertility = rules.zip(class).and_then(|(r, cl)| {
-        let levels: Vec<usize> = b
-            .regions
-            .iter()
-            .map(|g| moo3_sim::economy::fertility_level(&r.population, g.ecosystem, cl))
-            .collect();
-        let sum: usize = levels.iter().sum();
-        let avg = (sum as f64 / levels.len().max(1) as f64).round() as usize;
-        list_word(names, "PLFRT", avg)
-    });
+    let fertility = rules
+        .zip(class)
+        .and_then(|(r, cl)| fertility_word(r, p, cl, names));
     t.insert(
         "AvgFertR#2".into(),
         fertility.unwrap_or_else(|| unknown(names)),
@@ -414,14 +400,7 @@ pub fn survey_content(
     // (`TAHULL%02d` of the capacity less one). The port takes the
     // empire's largest hull: planets keep no shipyard of their own here.
     let shipyard = if mine {
-        let hull = viewer
-            .and_then(|v| state.empire(v))
-            .zip(rules)
-            .map(|(e, r)| e.tech.max_hull(&r.research));
-        match hull {
-            Some(h) if h > 0 => word(names, &format!("TAHULL{:02}", h - 1), &format!("{h}")),
-            _ => unknown(names),
-        }
+        shipyard_word(state, viewer, names)
     } else {
         unknown(names)
     };
@@ -464,9 +443,55 @@ fn dominant_people(
     Some(format!("{name} - {pct}%"))
 }
 
+/// A planet's gravity in the colour of how well a race of gravity
+/// `race` works there: green, yellow or red.
+pub fn gravity_colour(rules: &moo3_sim::RaceRules, gravity: u8, race: u8) -> [u8; 3] {
+    let f = moo3_sim::economy::gravity_factor(&rules.dea, gravity, race).to_f64();
+    if f >= 0.9 {
+        [0, 255, 0]
+    } else if f >= 0.7 {
+        [255, 255, 0]
+    } else {
+        [255, 0, 0]
+    }
+}
+
+/// A planet's average fertility for a race of climate class `class`: the
+/// `PLFRT` word for its regions' levels, averaged and rounded.
+pub fn fertility_word(
+    rules: &moo3_sim::RaceRules,
+    p: &moo3_sim::system::Planet,
+    class: u8,
+    names: &Names,
+) -> Option<String> {
+    let levels: Vec<usize> = p
+        .body
+        .regions
+        .iter()
+        .map(|g| moo3_sim::economy::fertility_level(&rules.population, g.ecosystem, class))
+        .collect();
+    let sum: usize = levels.iter().sum();
+    let avg = (sum as f64 / levels.len().max(1) as f64).round() as usize;
+    list_word(names, "PLFRT", avg)
+}
+
+/// Shipyard capacity: the largest hull (`TAHULL%02d` of the capacity
+/// less one). The port takes the empire's largest hull: planets keep no
+/// shipyard of their own here.
+pub fn shipyard_word(state: &GameState, viewer: Option<EmpireId>, names: &Names) -> String {
+    let hull = viewer
+        .and_then(|v| state.empire(v))
+        .zip(state.races.as_deref())
+        .map(|(e, r)| e.tech.max_hull(&r.research));
+    match hull {
+        Some(h) if h > 0 => word(names, &format!("TAHULL{:02}", h - 1), &format!("{h}")),
+        _ => unknown(names),
+    }
+}
+
 /// A planet's specials by their words, the first two (`0x48ea50`), or
 /// `None`.
-fn specials(p: &moo3_sim::system::Planet, names: &Names) -> String {
+pub fn specials(p: &moo3_sim::system::Planet, names: &Names) -> String {
     let mut out: Vec<String> = Vec::new();
     let all = p
         .specials

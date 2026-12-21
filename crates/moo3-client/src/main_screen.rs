@@ -1700,6 +1700,124 @@ pub const BUILD_QUEUE_SCREEN: &str = "PlanetBuildQueue";
 /// Its list of what can be built, and its BUILD ITEM button.
 pub const BUILD_ITEMS: &str = "BItmsRct";
 pub const BUILD_ITEM: &str = "BQItmRct";
+/// CURRENT BUILD ORDER's three entries, and its lock: the military
+/// queue repeats what it finishes (`LckMltQB`, order 102 at `0x576460`).
+pub const BUILD_ENTRIES: [&str; 3] = ["BldItem0", "BldItem1", "BldItem2"];
+pub const REPEAT_LOCK: &str = "LckMltQR";
+
+/// The planet's military queue as this turn's orders leave it: by place,
+/// the index of each item in the queue now (moves and removals, order
+/// 61, applied in turn as the sim will).
+fn military_queue(p: &moo3_sim::system::Planet, star: usize, queued: &[Command]) -> Vec<usize> {
+    let mut items: Vec<usize> = (0..p.ship_queue.len()).collect();
+    let here = |s: &moo3_core::StarId, o: &u8| s.0 as usize == star && *o == p.orbit;
+    for c in queued {
+        match c {
+            Command::MoveBuild {
+                star: s,
+                orbit: o,
+                queue: 0,
+                from,
+                to,
+            } if here(s, o) && *to <= 2 => {
+                moo3_sim::shipyard::move_item(&mut items, usize::from(*from), usize::from(*to));
+            }
+            Command::RemoveBuild {
+                star: s,
+                orbit: o,
+                queue: 0,
+                at,
+            } if here(s, o) && usize::from(*at) < items.len() => {
+                items.remove(usize::from(*at));
+            }
+            _ => {}
+        }
+    }
+    items
+}
+
+/// Whether the planet's military queue repeats, with this turn's orders.
+pub fn repeat_on(p: &moo3_sim::system::Planet, star: usize, queued: &[Command]) -> bool {
+    queued
+        .iter()
+        .rev()
+        .find_map(|c| match c {
+            Command::SetRepeat { star: s, orbit, on }
+                if s.0 as usize == star && *orbit == p.orbit =>
+            {
+                Some(*on)
+            }
+            _ => None,
+        })
+        .unwrap_or(p.repeat)
+}
+
+/// The lock's order: the repeat switched the other way (order 102).
+pub fn repeat_order(
+    state: &GameState,
+    (star, orbit): (usize, u8),
+    queued: &[Command],
+) -> Option<Command> {
+    let p = planet_at(state, star, orbit)?;
+    Some(Command::SetRepeat {
+        star: moo3_core::StarId(u32::try_from(star).ok()?),
+        orbit,
+        on: !repeat_on(p, star, queued),
+    })
+}
+
+/// A click on CURRENT BUILD ORDER's entry `clicked`, with entry `picked`
+/// picked: with none (or the same one) it picks (or drops) the entry;
+/// with another, the picked one moves there (order 61's move,
+/// `0x666c00`, as the original's drag and drop at `0x575b40`). Gives the
+/// new pick and the order.
+pub fn entry_click(
+    state: &GameState,
+    (star, orbit): (usize, u8),
+    picked: Option<u8>,
+    clicked: u8,
+    queued: &[Command],
+) -> (Option<u8>, Option<Command>) {
+    let Some(p) = planet_at(state, star, orbit) else {
+        return (None, None);
+    };
+    let n = military_queue(p, star, queued).len();
+    if usize::from(clicked) >= n {
+        return (picked, None);
+    }
+    match picked {
+        Some(f) if f == clicked => (None, None),
+        Some(f) => {
+            let order = u32::try_from(star).ok().map(|s| Command::MoveBuild {
+                star: moo3_core::StarId(s),
+                orbit,
+                queue: 0,
+                from: f,
+                to: clicked,
+            });
+            (None, order)
+        }
+        None => (Some(clicked), None),
+    }
+}
+
+/// SCRAP ITEM (BUILD ITEM with a queue entry picked, `BQSCRAP`): the
+/// entry taken out of the military queue (order 61 with nothing to add,
+/// `0x666c00` at `0x5750e0`); what was put into it is lost.
+pub fn scrap_order(
+    state: &GameState,
+    (star, orbit): (usize, u8),
+    entry: u8,
+    queued: &[Command],
+) -> Option<Command> {
+    let p = planet_at(state, star, orbit)?;
+    (usize::from(entry) < military_queue(p, star, queued).len()).then_some(Command::RemoveBuild {
+        star: moo3_core::StarId(u32::try_from(star).ok()?),
+        orbit,
+        queue: 0,
+        at: entry,
+    })
+}
 
 /// Something a planet's build list offers.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -1769,15 +1887,20 @@ pub fn buildable_designs(e: &moo3_sim::Empire) -> Vec<u16> {
         .collect()
 }
 
-/// The build list of the viewer's planet at `orbit` of `star`: its ship
-/// queue's first three entries (then orders queued for it this turn), the
-/// designs it can build with `pick` marked, and the picked design's cost.
+/// The build list of the viewer's planet at `orbit` of `star`: its
+/// military queue's first three entries as this turn's orders leave it,
+/// `entry` marked (then ships and units ordered this turn), the lock,
+/// the designs it can build with `pick` marked, and the picked design's
+/// cost. With an entry picked BUILD ITEM reads SCRAP ITEM.
+#[allow(clippy::too_many_arguments)]
 pub fn build_queue_content(
     state: &GameState,
     player: Option<EmpireId>,
+    names: &Names,
     star: usize,
     orbit: u8,
     pick: Option<BuildPick>,
+    entry: Option<u8>,
     queued: &[Command],
 ) -> Option<ScreenContent> {
     let e = shown_empire(state, player).and_then(|id| state.empire(id))?;
@@ -1796,19 +1919,23 @@ pub fn build_queue_content(
             .unwrap_or_default()
     };
     let unit = |k: usize| UNIT_NAMES.get(k).copied().unwrap_or("Unit").to_owned();
-    let mut lines: Vec<String> = planet
-        .ship_queue
-        .iter()
-        .filter(|i| i.building.is_none())
+    let mut lines: Vec<String> = military_queue(planet, star, queued)
+        .into_iter()
+        .filter_map(|i| planet.ship_queue.get(i))
         .map(|i| {
-            let what = if i.troop {
-                unit(usize::from(i.design))
-            } else {
-                name(i.design)
+            let what = match i.building {
+                Some(b) => Names::get(&names.techs, &b.0.to_string()),
+                None if i.troop => unit(usize::from(i.design)),
+                None => name(i.design),
             };
             format!("{} x {what} ({}/{})", i.count, i.progress, i.cost)
         })
         .collect();
+    for (k, line) in lines.iter_mut().enumerate() {
+        if entry == u8::try_from(k).ok() {
+            *line = format!("> {line}");
+        }
+    }
     for c in queued {
         let (s, o, what, count) = match c {
             Command::BuildShips {
@@ -1830,10 +1957,21 @@ pub fn build_queue_content(
         }
     }
     let mut c = ScreenContent::default();
-    for (i, k) in ["BldItem0", "BldItem1", "BldItem2"].iter().enumerate() {
+    for (i, k) in BUILD_ENTRIES.iter().enumerate() {
         c.view
             .texts
             .insert((*k).into(), lines.get(i).cloned().unwrap_or_default());
+    }
+    c.view
+        .checks
+        .insert(REPEAT_LOCK.into(), repeat_on(planet, star, queued));
+    if entry.is_some() {
+        let scrap = names
+            .strings
+            .get("BQSCRAP")
+            .unwrap_or("SCRAP ITEM")
+            .to_owned();
+        c.view.texts.insert(BUILD_ITEM.into(), scrap);
     }
     let mut items = Table::new(BUILD_ITEMS, &[0, 760], &["ITEM", "COST"]);
     let cost = |p: BuildPick| match p {
@@ -2304,9 +2442,92 @@ pub const PLANET_NEXT: &str = "NxtPlntR";
 
 /// Panels of the planet screen the port does not fill yet, and the mask
 /// over its buttons.
-const PLANET_INFO_HIDDEN: [&str; 7] = [
-    "DEACnTmp", "BuildAIR", "PlntEnvr", "PStrcDst", "PlntImgR", "RnmePltR", "BtnMaskR",
+const PLANET_INFO_HIDDEN: [&str; 6] = [
+    "DEACnTmp", "PlntEnvr", "PStrcDst", "PlntImgR", "RnmePltR", "BtnMaskR",
 ];
+
+/// The tax spinner's arrows in the ECONOMICS panels (`PVAdjTax`, steps of
+/// 1 and -1 at `0x577010`), the highest rate they reach (`0x910370`,
+/// 45%) and the step, in thousandths.
+pub const TAX_UP: &str = "AdjTaxUp";
+pub const TAX_DOWN: &str = "AdjTaxDw";
+pub const TAX_MOST: u16 = 450;
+pub const TAX_STEP: u16 = 10;
+/// The Planet Econ AI check box (`BuildAIR`): the planet's viceroy.
+pub const ECON_AI: &str = "BuildAIR";
+
+/// A planet's tax rate in thousandths, with the player's orders this turn.
+pub fn planet_tax(p: &moo3_sim::system::Planet, star: usize, queued: &[Command]) -> u16 {
+    queued
+        .iter()
+        .rev()
+        .find_map(|c| match c {
+            Command::SetPlanetTax {
+                star: s,
+                orbit,
+                rate,
+            } if s.0 as usize == star && *orbit == p.orbit => Some(*rate),
+            _ => None,
+        })
+        .unwrap_or_else(|| (p.tax_rate.to_f64() * 1000.0).round().clamp(0.0, 1000.0) as u16)
+}
+
+/// Whether a planet's viceroy is on, with the player's orders this turn.
+pub fn viceroy_on(p: &moo3_sim::system::Planet, star: usize, queued: &[Command]) -> bool {
+    queued
+        .iter()
+        .rev()
+        .find_map(|c| match c {
+            Command::SetViceroy { star: s, orbit, on }
+                if s.0 as usize == star && *orbit == p.orbit =>
+            {
+                Some(*on)
+            }
+            _ => None,
+        })
+        .unwrap_or(!p.viceroy_off)
+}
+
+/// The order a click on a tax arrow gives (order 4): one percent up or
+/// down, between none and 45%, as the original's spinner steps its
+/// figure (a rate above 45% goes to 45% on either arrow's way up).
+pub fn tax_order(
+    state: &GameState,
+    (star, orbit): (usize, u8),
+    up: bool,
+    queued: &[Command],
+) -> Option<Command> {
+    let p = planet_at(state, star, orbit)?;
+    let now = planet_tax(p, star, queued);
+    let rate = if up {
+        now.saturating_add(TAX_STEP).min(TAX_MOST)
+    } else {
+        now.saturating_sub(TAX_STEP).min(TAX_MOST)
+    };
+    let at = moo3_core::StarId(u32::try_from(star).ok()?);
+    (rate != now).then_some(Command::SetPlanetTax {
+        star: at,
+        orbit,
+        rate,
+    })
+}
+
+/// The order a click on Planet Econ AI gives (order 72): the viceroy
+/// switched the other way.
+pub fn viceroy_order(
+    state: &GameState,
+    (star, orbit): (usize, u8),
+    queued: &[Command],
+) -> Option<Command> {
+    let p = planet_at(state, star, orbit)?;
+    let on = !viceroy_on(p, star, queued);
+    let at = moo3_core::StarId(u32::try_from(star).ok()?);
+    Some(Command::SetViceroy {
+        star: at,
+        orbit,
+        on,
+    })
+}
 
 /// The planet screen's larger MILITARY INFO panel: its heading in the
 /// small panel (`ToMlInf2`) swaps it in, its own heading swaps it back.
@@ -2424,6 +2645,7 @@ pub fn planet_info_content(
     names: &Names,
     star: usize,
     orbit: u8,
+    queued: &[Command],
 ) -> Option<ScreenContent> {
     let me = shown_empire(state, player)?;
     let system = state.galaxy.systems.get(star)?.as_ref()?;
@@ -2479,9 +2701,28 @@ pub fn planet_info_content(
             .unwrap_or_default();
         t.insert((*rect).into(), name);
     }
-    for k in ["AvgFertR#2", "SYrdCapR#2", "SpecialR#2"] {
-        t.insert(k.into(), "-".into());
+    // Fertility for the viewer's race, shipyard capacity and specials as
+    // the system panel's SURVEY words them (`0x572b30`).
+    let class = rules
+        .zip(info.as_ref())
+        .map(|(r, i)| moo3_sim::population::climate_class(&r.population, b, i.habitability));
+    let fertility = rules
+        .zip(class)
+        .and_then(|(r, cl)| crate::system_screen::fertility_word(r, p, cl, names));
+    t.insert("AvgFertR#2".into(), fertility.unwrap_or_else(|| "-".into()));
+    if let (Some(r), Some(i)) = (rules, info.as_ref()) {
+        let colour = crate::system_screen::gravity_colour(r, b.gravity, i.gravity);
+        c.view.colours.insert("GravityR#2".into(), colour);
     }
+    let t = &mut c.view.texts;
+    t.insert(
+        "SYrdCapR#2".into(),
+        crate::system_screen::shipyard_word(state, Some(me), names),
+    );
+    t.insert(
+        "SpecialR#2".into(),
+        crate::system_screen::specials(p, names),
+    );
     let e = &p.economy;
     let n = |f: moo3_core::Fixed| (f.to_f64() as i64).to_string();
     let produced = "@121,0";
@@ -2502,12 +2743,37 @@ pub fn planet_info_content(
         n(e.mineral_food_needed + e.industry_minerals_wanted),
     );
     t.insert(format!("CmntProR/EUINRect{produced}"), n(e.industry));
-    t.insert(format!("RsrcPtsR/EUINRect{produced}"), n(e.research));
-    for k in ["ProdPtsR", "TestTbsR"] {
-        t.insert(format!("{k}/EUINRect{produced}"), "-".into());
-    }
-    for k in ["DEAEmplR", "PopProdR"] {
-        t.insert(format!("{k}/EUINRect@190,0"), "-".into());
+    // Production points: what this turn's building buys from the
+    // industry (slot 195); test tubes the ledger's research (slot 182);
+    // research points what the research share buys (slot 204).
+    let (_, points) = moo3_sim::spending::planet_spending(state, p);
+    t.insert(format!("ProdPtsR/EUINRect{produced}"), points.to_string());
+    t.insert(format!("TestTbsR/EUINRect{produced}"), n(e.research));
+    t.insert(
+        format!("RsrcPtsR/EUINRect{produced}"),
+        p.budget.research_points.to_string(),
+    );
+    // DEA employment: the employed over the jobs (slots 134 and 135);
+    // productivity the colony factor (slot 136) as a percentage.
+    if let Some(r) = rules {
+        let (people, jobs, _) = moo3_sim::economy::planet_staffing(&r.dea, &r.research, p);
+        t.insert(
+            "DEAEmplR/EUINRect@190,0".into(),
+            format!(
+                "{} / {}",
+                e.employed.to_f64().round() as i64,
+                jobs.to_f64().round() as i64
+            ),
+        );
+        let factor = moo3_sim::economy::colony_factor(people, e.employed, e.idle);
+        t.insert(
+            "PopProdR/EUINRect@190,0".into(),
+            format!("{:.0}%", factor.to_f64() * 100.0),
+        );
+    } else {
+        for k in ["DEAEmplR", "PopProdR"] {
+            t.insert(format!("{k}/EUINRect@190,0"), "-".into());
+        }
     }
     let worst = b.regions.iter().map(|r| r.unrest_state).max().unwrap_or(0);
     t.insert("UnrstLvR/EUINRect@190,0".into(), unrest_name(worst).into());
@@ -2519,25 +2785,73 @@ pub fn planet_info_content(
         _ => "ico_plnts_revolt2",
     };
     c.view.pictures.insert("UrstIcon".into(), icon.into());
-    planet_economics(p, names, &mut c);
+    planet_economics(state, p, star, queued, names, &mut c);
     Some(c)
+}
+
+/// A planet's REVENUE box (`0x576ac0`): GDP (slot 37), tax income (slot
+/// 183), trade (slot 38) and grants (slot 35); the turn's expenses; the
+/// bank now (slot 287) and after the turn, which counts the tax and the
+/// grants but not the trade (the original's sum).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Revenue {
+    pub gdp: i64,
+    pub tax: i64,
+    pub trade: i64,
+    pub grants: i64,
+    pub expenses: moo3_sim::spending::Expenses,
+    pub start: i64,
+}
+
+impl Revenue {
+    /// INCOME: tax and grants.
+    pub fn income(&self) -> i64 {
+        self.tax + self.grants
+    }
+
+    /// ENDING BANK.
+    pub fn end(&self) -> i64 {
+        self.start + self.income() - self.expenses.total()
+    }
+}
+
+/// What a planet's REVENUE box shows.
+pub fn revenue(state: &GameState, p: &moo3_sim::system::Planet) -> Revenue {
+    let (expenses, _) = moo3_sim::spending::planet_spending(state, p);
+    Revenue {
+        gdp: p.economy.gross_product,
+        tax: p.budget.income,
+        trade: p.economy.trade,
+        grants: p.budget.granted,
+        expenses,
+        start: p.budget.balance,
+    }
 }
 
 /// The ECONOMICS panel: last turn's revenue and the planet's bank, and
 /// its economy areas, built and in its improvement queue.
-fn planet_economics(p: &moo3_sim::system::Planet, names: &Names, c: &mut ScreenContent) {
+fn planet_economics(
+    state: &GameState,
+    p: &moo3_sim::system::Planet,
+    star: usize,
+    queued: &[Command],
+    names: &Names,
+    c: &mut ScreenContent,
+) {
     let t = &mut c.view.texts;
     // Amounts in AU, as the original writes them (2743 AU).
     let money = |n: i64| format!("{n} AU");
-    t.insert("RevnuRct/@101,22".into(), money(p.economy.au));
-    let rate = (p.tax_rate.to_f64() * 100.0).round() as i64;
+    let r = revenue(state, p);
+    t.insert("RevnuRct/@101,22".into(), money(r.gdp));
+    let rate = (planet_tax(p, star, queued) + 5) / 10;
     t.insert("RevnuRct/EUINRect@116,36".into(), format!("{rate}%"));
-    t.insert("RevnuRct/@101,53".into(), money(p.budget.income));
-    for k in ["@101,65", "@101,78", "@118,117", "@125,140"] {
-        t.insert(format!("RevnuRct/{k}"), "-".into());
-    }
-    t.insert("RevnuRct/@101,98".into(), money(p.budget.income));
-    t.insert("RevnuRct/@125,154".into(), money(p.budget.balance));
+    t.insert("RevnuRct/@101,53".into(), money(r.tax));
+    t.insert("RevnuRct/@101,65".into(), money(r.trade));
+    t.insert("RevnuRct/@101,78".into(), money(r.grants));
+    t.insert("RevnuRct/@101,98".into(), money(r.income()));
+    t.insert("RevnuRct/@118,117".into(), money(r.expenses.total()));
+    t.insert("RevnuRct/@125,140".into(), money(r.start));
+    t.insert("RevnuRct/@125,154".into(), money(r.end()));
     let kind = |code: u8| {
         names
             .area_kinds
@@ -2563,6 +2877,9 @@ fn planet_economics(p: &moo3_sim::system::Planet, names: &Names, c: &mut ScreenC
     }
     c.tables.push(have);
     c.tables.push(planned);
+    c.view
+        .checks
+        .insert(ECON_AI.into(), viceroy_on(p, star, queued));
 }
 
 /// The planet screen's larger ECONOMICS panel (`Planet_economics_2`),
@@ -2629,7 +2946,7 @@ pub fn economics_content(
     let p = planet_at(state, star, orbit).filter(|p| p.owner == Some(me))?;
     let mut c = ScreenContent::default();
     // Its income sources, as the small panel lists them.
-    planet_economics(p, names, &mut c);
+    planet_economics(state, p, star, queued, names, &mut c);
     c.view.texts.clear();
     // The port draws no build queue pictures here (the planet's queues
     // are on its own screen).
@@ -2641,25 +2958,26 @@ pub fn economics_content(
         .collect();
     let t = &mut c.view.texts;
     let money = |n: i64| n.to_string();
-    let upkeep: i64 = p.budget.upkeep.iter().sum();
+    let r = revenue(state, p);
+    let x = r.expenses;
     let revenue = [
-        ("@17,25#2", money(p.economy.au)),
-        ("@17,39#2", money(p.budget.income)),
-        ("@17,53#2", "-".into()),
-        ("@17,67#2", money(p.budget.granted)),
-        ("@39,86#2", money(p.budget.income + p.budget.granted)),
-        ("@17,108#2", "-".into()),
-        ("@17,122#2", money(upkeep)),
-        ("@17,136#2", "-".into()),
-        ("@17,150#2", "-".into()),
-        ("@39,171#2", money(upkeep)),
-        ("@16,194#2", "-".into()),
-        ("@16,210#2", money(p.budget.balance)),
+        ("@17,25#2", money(r.gdp)),
+        ("@17,39#2", money(r.tax)),
+        ("@17,53#2", money(r.trade)),
+        ("@17,67#2", money(r.grants)),
+        ("@39,86#2", money(r.income())),
+        ("@17,108#2", money(x.production)),
+        ("@17,122#2", money(x.maintenance)),
+        ("@17,136#2", money(x.pollution)),
+        ("@17,150#2", money(x.gift)),
+        ("@39,171#2", money(x.total())),
+        ("@16,194#2", money(r.start)),
+        ("@16,210#2", money(r.end())),
     ];
     for (k, v) in revenue {
         t.insert(format!("RevnuRct/{k}"), v);
     }
-    let rate = (p.tax_rate.to_f64() * 100.0).round() as i64;
+    let rate = (planet_tax(p, star, queued) + 5) / 10;
     t.insert("Outline/EUINRect@16,0".into(), format!("{rate}%"));
     let words = [
         "Normal Economic Development:",
@@ -3450,25 +3768,66 @@ pub const STRUCTURES_CLOSE: &str = "ClseBtnR";
 pub const AREA_BOX: &str = "DEA2AddR";
 pub const ADD_TO_REGION: &str = "AddToReg";
 
+/// REMOVE THIS ITEM.
+pub const REMOVE_STRUCTURE: &str = "ScrpBldR";
+/// REGIONS AND STRUCTURES' list, and how many of its lines show.
+pub const STRUCTURE_LIST: &str = "PlntBldg";
+pub const STRUCTURE_ROWS: usize = 15;
+
 /// What the infrastructure panel's drop-down offers.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum StructurePick {
-    /// An economy area, by code (1 farm to 8 spaceport).
+    /// An economy area, by code (1 farm to 7 recreation).
     Area(u8),
     /// A building the empire knows and the planet has a place for.
     Building(moo3_sim::modifiers::Tag),
 }
 
+/// A line of REGIONS AND STRUCTURES (`0x583430` lays them with
+/// `0x5815e0`, one block a region after the planet's own).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum StructureLine {
+    /// PLANETARY: (`PSTRPLNT`), over the planet's own buildings.
+    Planetary,
+    /// A building, the planet's or a region's.
+    Building,
+    /// REGION n: (`PSTRREGN`), with its fertility.
+    Region(u8),
+    /// The people of a region.
+    People(u8),
+    /// An economy area, by region and slot (0 and 1 general, 2 the
+    /// spaceport).
+    Area { region: u8, slot: u8 },
+    /// A place zoned for an area not built yet (`Planet_DEARequest_Template`).
+    Request { place: u8 },
+}
+
+impl StructureLine {
+    /// The region a line belongs to.
+    pub fn region(self, p: &moo3_sim::system::Planet) -> Option<u8> {
+        match self {
+            Self::Region(r) | Self::People(r) | Self::Area { region: r, .. } => Some(r),
+            Self::Request { place } => {
+                let z = moo3_sim::zoning::get(p, usize::from(place));
+                (z.region != moo3_sim::zoning::NO_REGION).then_some(z.region)
+            }
+            Self::Planetary | Self::Building => None,
+        }
+    }
+}
+
 /// Everything the panel offers for the viewer's planet at `orbit` of
-/// `star`: the eight area kinds, then the buildings the game would accept
-/// there ([`GameState::building_item`]), in technology order.
+/// `star`: the seven area kinds the original's drop-down lists
+/// (`DEATP` 1 to 7; spaceports are never zoned), then the buildings the
+/// game would accept there ([`GameState::building_item`]), in technology
+/// order (a port addition).
 pub fn structure_offers(
     state: &GameState,
     empire: EmpireId,
     star: usize,
     orbit: u8,
 ) -> Vec<StructurePick> {
-    let mut out: Vec<StructurePick> = (1..=8).map(StructurePick::Area).collect();
+    let mut out: Vec<StructurePick> = (1..=7).map(StructurePick::Area).collect();
     let (Some(rules), Ok(at)) = (state.races.as_deref(), u32::try_from(star)) else {
         return out;
     };
@@ -3513,12 +3872,191 @@ fn area_cost(state: &GameState, e: &moo3_sim::Empire, kind: u8) -> Option<i64> {
     Some(item.cost)
 }
 
+/// An area kind's name as the list writes it (`DEANM`: "Mining DEA").
+fn area_name(names: &Names, code: u8) -> String {
+    names
+        .strings
+        .list("DEANM")
+        .and_then(|l| l.get(usize::from(code)).cloned())
+        .unwrap_or_else(|| {
+            let kind = names
+                .area_kinds
+                .get(usize::from(code))
+                .cloned()
+                .unwrap_or_else(|| format!("Area {code}"));
+            format!("{kind} DEA")
+        })
+}
+
+/// The viewer's planet at `orbit` of `star` as this turn's zoning
+/// orders will leave it: places planned or changed (order 62), areas
+/// marked (orders 2 and 103). The original's panel shows a new place at
+/// once (`0x580ff0`).
+fn own_planet(
+    state: &GameState,
+    player: Option<EmpireId>,
+    star: usize,
+    orbit: u8,
+    queued: &[Command],
+) -> Option<moo3_sim::system::Planet> {
+    let me = shown_empire(state, player)?;
+    let mut p = planet_at(state, star, orbit)
+        .filter(|p| p.owner == Some(me))?
+        .clone();
+    let here = |s: &moo3_core::StarId, o: &u8| s.0 as usize == star && *o == orbit;
+    for c in queued {
+        match *c {
+            Command::SetZone {
+                star: ref s,
+                orbit: ref o,
+                place,
+                action,
+                value,
+                region,
+            } if here(s, o) => {
+                match action {
+                    0 => moo3_sim::zoning::plan(&mut p, place, value, region, true),
+                    1 => moo3_sim::zoning::set_kind(&mut p, place, value, true),
+                    2 => moo3_sim::zoning::set_region(&mut p, place, region, true),
+                    _ => moo3_sim::zoning::set_state(&mut p, place, value),
+                };
+            }
+            Command::MarkArea {
+                star: ref s,
+                orbit: ref o,
+                region,
+                slot,
+                on,
+            } if here(s, o) => {
+                moo3_sim::demolition::mark(&mut p, region, slot, on);
+            }
+            Command::ReplaceArea {
+                star: ref s,
+                orbit: ref o,
+                region,
+                slot,
+                kind,
+            } if here(s, o) => {
+                moo3_sim::demolition::replace(&mut p, region, slot, kind);
+            }
+            _ => {}
+        }
+    }
+    Some(p)
+}
+
+/// Who holds the planet at `orbit` of `star`.
+fn p_owner(state: &GameState, star: usize, orbit: u8) -> Option<EmpireId> {
+    planet_at(state, star, orbit)?.owner
+}
+
+/// REGIONS AND STRUCTURES' lines for the viewer's planet: PLANETARY: and
+/// the planet's buildings, then for each region its heading with its
+/// fertility for the owner's race, its people, its buildings, its areas
+/// (one marked to be pulled down says so) and the places zoned for it.
+pub fn structure_lines(
+    state: &GameState,
+    player: Option<EmpireId>,
+    names: &Names,
+    star: usize,
+    orbit: u8,
+    queued: &[Command],
+) -> Option<Vec<(StructureLine, String)>> {
+    let p = own_planet(state, player, star, orbit, queued)?;
+    let p = &p;
+    let e = p.owner.and_then(|o| state.empire(o))?;
+    let rules = state.races.as_deref();
+    let info = rules.and_then(|r| r.race_for(e.id, e.race));
+    let class = rules
+        .zip(info.as_ref())
+        .map(|(r, i)| moo3_sim::population::climate_class(&r.population, &p.body, i.habitability));
+    let word = |key: &str, or: &str| names.strings.get(key).unwrap_or(or).trim().to_owned();
+    let building = |b: &moo3_sim::modifiers::Tag| Names::get(&names.techs, &b.to_string());
+    let mut out = vec![(StructureLine::Planetary, word("PSTRPLNT", "PLANETARY:"))];
+    for b in &p.buildings {
+        out.push((StructureLine::Building, format!("    {}", building(b))));
+    }
+    let own_race = info.as_ref().map(|i| (i.race.species, i.race.race));
+    for (i, r) in p.body.regions.iter().enumerate() {
+        let Ok(ri) = u8::try_from(i) else { break };
+        let heading =
+            word("PSTRREGN", "REGION %regionNum%:").replace("%regionNum%", &(i + 1).to_string());
+        let fertility = rules.zip(class).and_then(|(rules, cl)| {
+            let level = moo3_sim::economy::fertility_level(&rules.population, r.ecosystem, cl);
+            names
+                .strings
+                .list("PLFRT")
+                .and_then(|l| l.get(level).cloned())
+        });
+        let heading = match fertility {
+            Some(f) => format!("{heading} {f}"),
+            None => heading,
+        };
+        out.push((StructureLine::Region(ri), heading));
+        if r.population > moo3_core::Fixed::ZERO {
+            let who = r
+                .people
+                .map(|x| (i64::from(x.species), i64::from(x.race)))
+                .or(own_race);
+            let name = who
+                .and_then(|(s, k)| crate::system_screen::race_name(names, s, k))
+                .unwrap_or_else(|| "People".into());
+            out.push((
+                StructureLine::People(ri),
+                format!("    {name} {:.1}", r.population.to_f64()),
+            ));
+        }
+        for b in &r.buildings {
+            out.push((StructureLine::Building, format!("    {}", building(b))));
+        }
+        for (slot, a) in r.areas.0.iter().enumerate() {
+            let Some(a) = a else { continue };
+            let mut text = format!("    {}", area_name(names, a.code()));
+            match r.marked[slot] {
+                Some(0) => text.push_str(" (to pull down)"),
+                Some(k) => text.push_str(&format!(" (to become {})", area_name(names, k))),
+                None => {}
+            }
+            out.push((
+                StructureLine::Area {
+                    region: ri,
+                    slot: slot as u8,
+                },
+                text,
+            ));
+            for b in &r.area_buildings[slot] {
+                out.push((StructureLine::Building, format!("      {}", building(b))));
+            }
+        }
+        for (place, z) in p.zones.iter().enumerate() {
+            if z.kind == 0 || z.state == moo3_sim::zoning::BUILT || usize::from(z.region) != i {
+                continue;
+            }
+            let Ok(place) = u8::try_from(place) else {
+                continue;
+            };
+            let state = if z.state == moo3_sim::zoning::QUEUED {
+                "queued"
+            } else {
+                "planned"
+            };
+            out.push((
+                StructureLine::Request { place },
+                format!("    {} ({state})", area_name(names, z.kind)),
+            ));
+        }
+    }
+    Some(out)
+}
+
 /// The words for ecosystem density -2 (very sparse) to 2 (very dense).
 const ECOSYSTEMS: [&str; 5] = ["Very Sparse", "Sparse", "Average", "Dense", "Very Dense"];
 
 /// The PLANETARY INFRASTRUCTURE panel for the viewer's planet at `orbit`
-/// of `star`: its regions (ecosystem, people, areas and buildings), and
-/// what ADD TO REGION would queue (`pick`), with its cost.
+/// of `star`: REGIONS AND STRUCTURES from its line `first` with line
+/// `line` picked, the drop-down's `pick` with its cost (`PLTDEACF`:
+/// "Mining, 50 PP"), and the picked line's information.
+#[allow(clippy::too_many_arguments)]
 pub fn structures_content(
     state: &GameState,
     player: Option<EmpireId>,
@@ -3526,16 +4064,14 @@ pub fn structures_content(
     star: usize,
     orbit: u8,
     pick: StructurePick,
+    line: Option<usize>,
+    first: usize,
+    queued: &[Command],
 ) -> Option<ScreenContent> {
     let e = shown_empire(state, player).and_then(|id| state.empire(id))?;
-    let p = state
-        .galaxy
-        .systems
-        .get(star)?
-        .as_ref()?
-        .planets
-        .iter()
-        .find(|p| p.orbit == orbit && p.owner == Some(e.id))?;
+    let p = own_planet(state, player, star, orbit, queued)?;
+    let p = &p;
+    let lines = structure_lines(state, player, names, star, orbit, queued)?;
     let kind = |code: u8| {
         names
             .area_kinds
@@ -3544,33 +4080,22 @@ pub fn structures_content(
             .unwrap_or_else(|| format!("Area {code}"))
     };
     let mut c = ScreenContent::default();
-    c.view.hide = ["StrucTmp", "ScrpBldR", "ItmBmpR"]
-        .map(String::from)
-        .to_vec();
-    let mut regions = Table::new("PlntBldg", &[0, 380, 530], &["REGION", "PEOPLE", "AREAS"]);
-    for (i, r) in p.body.regions.iter().enumerate() {
-        let eco = ECOSYSTEMS
-            .get(usize::try_from(i64::from(r.ecosystem) + 2).unwrap_or(2))
-            .copied()
-            .unwrap_or("Average");
-        let eco = if p.body.destroyed { "Destroyed" } else { eco };
-        let mut areas: Vec<String> = r.areas.0.iter().flatten().map(|a| kind(a.code())).collect();
-        areas.extend(
-            r.buildings
-                .iter()
-                .map(|b| Names::get(&names.techs, &b.to_string())),
-        );
-        regions.rows.push(vec![
-            format!("{} {eco}", i + 1),
-            format!("{:.1}", r.population.to_f64()),
-            if areas.is_empty() {
-                "-".into()
-            } else {
-                areas.join(", ")
-            },
-        ]);
+    c.view.hide = ["StrucTmp", "ItmBmpR"].map(String::from).to_vec();
+    let picked = line.and_then(|l| lines.get(l)).map(|(k, _)| *k);
+    // REMOVE THIS ITEM only for an area or a zoned place.
+    if !matches!(
+        picked,
+        Some(StructureLine::Area { .. } | StructureLine::Request { .. })
+    ) {
+        c.view.hide.push(REMOVE_STRUCTURE.into());
     }
-    c.tables.push(regions);
+    let mut list = Table::new(STRUCTURE_LIST, &[0], &[]);
+    let first = first.min(lines.len().saturating_sub(STRUCTURE_ROWS));
+    for (i, (_, text)) in lines.iter().enumerate().skip(first).take(STRUCTURE_ROWS) {
+        let mark = if line == Some(i) { "> " } else { "" };
+        list.rows.push(vec![format!("{mark}{text}")]);
+    }
+    c.tables.push(list);
     let t = &mut c.view.texts;
     let queues = || {
         p.improvement_queue
@@ -3578,72 +4103,228 @@ pub fn structures_content(
             .chain(&p.ship_queue)
             .chain(&p.planet_queue)
     };
-    // "Number of this item": how many the planet has.
-    let (name, built, planned, cost) = match pick {
-        StructurePick::Area(area) => (
-            kind(area),
-            p.body
-                .regions
-                .iter()
-                .flat_map(|r| r.areas.0.iter().flatten())
-                .filter(|a| a.code() == area)
-                .count(),
-            p.improvement_queue
-                .iter()
-                .filter(|i| i.building.is_none() && u8::try_from(i.design).ok() == Some(area))
-                .count(),
-            area_cost(state, e, area),
-        ),
-        StructurePick::Building(tag) => (
-            Names::get(&names.techs, &tag.to_string()),
-            p.buildings.iter().filter(|b| **b == tag).count()
-                + p.body
-                    .regions
-                    .iter()
-                    .flat_map(|r| r.buildings.iter())
-                    .filter(|b| **b == tag)
-                    .count(),
-            queues()
-                .filter(|i| i.building.map(|b| b.0) == Some(tag))
-                .count(),
-            u32::try_from(star).ok().and_then(|s| {
-                state
-                    .building_item(e.id, moo3_core::StarId(s), orbit, tag)
-                    .ok()
-                    .map(|(i, _)| i.cost)
-            }),
-        ),
+    let count = |code: u8| {
+        p.body
+            .regions
+            .iter()
+            .flat_map(|r| r.areas.0.iter().flatten())
+            .filter(|a| a.code() == code)
+            .count()
     };
-    t.insert(AREA_BOX.into(), name.clone());
-    t.insert("ItmNameR".into(), name);
-    t.insert("ItmQuanR".into(), built.to_string());
-    t.insert(
-        "IDescLst".into(),
-        format!("Cost: {} AU, {planned} queued", cost.unwrap_or_default()),
-    );
+    // The drop-down: the kind and its price, or the building.
+    let (box_text, name, built, planned, cost) = match pick {
+        StructurePick::Area(area) => {
+            let cost = area_cost(state, e, area);
+            let text = names
+                .strings
+                .get("PLTDEACF")
+                .unwrap_or("%DEA%, %cost% PP")
+                .replace("%DEA%", &kind(area))
+                .replace("%cost%", &cost.unwrap_or_default().to_string());
+            (
+                text,
+                kind(area),
+                count(area),
+                p.improvement_queue
+                    .iter()
+                    .filter(|i| i.building.is_none() && u8::try_from(i.design).ok() == Some(area))
+                    .count(),
+                cost,
+            )
+        }
+        StructurePick::Building(tag) => {
+            let name = Names::get(&names.techs, &tag.to_string());
+            (
+                name.clone(),
+                name,
+                p.buildings.iter().filter(|b| **b == tag).count()
+                    + p.body
+                        .regions
+                        .iter()
+                        .flat_map(|r| r.buildings.iter())
+                        .filter(|b| **b == tag)
+                        .count(),
+                queues()
+                    .filter(|i| i.building.map(|b| b.0) == Some(tag))
+                    .count(),
+                u32::try_from(star).ok().and_then(|s| {
+                    state
+                        .building_item(e.id, moo3_core::StarId(s), orbit, tag)
+                        .ok()
+                        .map(|(i, _)| i.cost)
+                }),
+            )
+        }
+    };
+    t.insert(AREA_BOX.into(), box_text);
+    // The details are a scrolling list (`IDescRct`): its lines from the
+    // first.
+    c.view.scroll.insert("IDescLst".into(), 0);
+    let t = &mut c.view.texts;
+    // Selected Item Information: the picked line's, else the drop-down's.
+    match picked {
+        Some(StructureLine::Area { region, slot }) => {
+            let r = &p.body.regions[usize::from(region)];
+            let code = r.areas.0[usize::from(slot)].map_or(0, |a| a.code());
+            t.insert("ItmNameR".into(), area_name(names, code));
+            t.insert("ItmQuanR".into(), count(code).to_string());
+            let mut d = format!("Region {}", region + 1);
+            match r.marked[usize::from(slot)] {
+                Some(0) => d.push_str("/pMarked to be pulled down"),
+                Some(k) => d.push_str(&format!("/pTo be replaced by {}", area_name(names, k))),
+                None => {}
+            }
+            t.insert("IDescLst".into(), d);
+        }
+        Some(StructureLine::Request { place }) => {
+            let z = moo3_sim::zoning::get(p, usize::from(place));
+            t.insert("ItmNameR".into(), area_name(names, z.kind));
+            t.insert("ItmQuanR".into(), count(z.kind).to_string());
+            let state = if z.state == moo3_sim::zoning::QUEUED {
+                "In the improvement queue"
+            } else {
+                "Planned"
+            };
+            t.insert(
+                "IDescLst".into(),
+                format!("Region {}/p{state}", u16::from(z.region) + 1),
+            );
+        }
+        Some(StructureLine::Region(r) | StructureLine::People(r)) => {
+            t.insert("ItmNameR".into(), "N/A".into());
+            t.insert("ItmQuanR".into(), "N/A".into());
+            let region = &p.body.regions[usize::from(r)];
+            let eco = ECOSYSTEMS
+                .get(usize::try_from(i64::from(region.ecosystem) + 2).unwrap_or(2))
+                .copied()
+                .unwrap_or("Average");
+            t.insert(
+                "IDescLst".into(),
+                format!(
+                    "Population: {:.1}/pEcosystem: {eco}/pUnrest level of region: {}",
+                    region.population.to_f64(),
+                    unrest_name(region.unrest_state)
+                ),
+            );
+        }
+        _ => {
+            t.insert("ItmNameR".into(), name);
+            t.insert("ItmQuanR".into(), built.to_string());
+            t.insert(
+                "IDescLst".into(),
+                format!("Cost: {} AU, {planned} queued", cost.unwrap_or_default()),
+            );
+        }
+    }
     Some(c)
 }
 
-/// The order ADD TO REGION gives: an economy area at the end of the
-/// planet's improvement queue (it goes to the region that suits it best
-/// when built), or a building at the end of its queue (the game picks
-/// where it goes).
-pub fn structure_order(star: usize, orbit: u8, pick: StructurePick) -> Option<Command> {
-    let star = moo3_core::StarId(u32::try_from(star).ok()?);
-    Some(match pick {
-        StructurePick::Area(kind) => Command::BuildArea {
-            star,
+/// The order ADD TO REGION gives (`0x582da0`). An area kind goes by the
+/// picked line: on a region (its heading or people) a place zoned for
+/// it (order 62, action 0, the first free place); on a zoned place that
+/// place's kind changed (action 1); on a built area of another kind, the
+/// area marked to be pulled down and the kind zoned in its place (order
+/// 103). With no such line the original's button is off. A building
+/// (a port addition) goes to the end of its queue, the game picking its
+/// place.
+pub fn structure_order(
+    state: &GameState,
+    (star, orbit): (usize, u8),
+    pick: StructurePick,
+    line: Option<StructureLine>,
+    queued: &[Command],
+) -> Option<Command> {
+    let p = own_planet(state, p_owner(state, star, orbit), star, orbit, queued)?;
+    let p = &p;
+    let at = moo3_core::StarId(u32::try_from(star).ok()?);
+    let kind = match pick {
+        StructurePick::Building(tech) => {
+            return Some(Command::BuildBuilding {
+                star: at,
+                orbit,
+                tech,
+                at: u8::MAX,
+            })
+        }
+        StructurePick::Area(kind) => kind,
+    };
+    match line? {
+        StructureLine::Region(region) | StructureLine::People(region) => Some(Command::SetZone {
+            star: at,
             orbit,
-            kind,
-            at: u8::MAX,
-        },
-        StructurePick::Building(tech) => Command::BuildBuilding {
-            star,
+            // The first place with no kind (slot `0x384`, `0x6ae9f0`).
+            place: u8::try_from(moo3_sim::zoning::free_place(p)?).ok()?,
+            action: 0,
+            value: kind,
+            region,
+        }),
+        StructureLine::Request { place } => {
+            let z = moo3_sim::zoning::get(p, usize::from(place));
+            (z.kind != kind).then_some(Command::SetZone {
+                star: at,
+                orbit,
+                place,
+                action: 1,
+                value: kind,
+                region: z.region,
+            })
+        }
+        StructureLine::Area { region, slot } => {
+            let now = p
+                .body
+                .regions
+                .get(usize::from(region))?
+                .areas
+                .0
+                .get(usize::from(slot))
+                .copied()
+                .flatten()?;
+            (now.code() != kind).then_some(Command::ReplaceArea {
+                star: at,
+                orbit,
+                region,
+                slot,
+                kind,
+            })
+        }
+        StructureLine::Planetary | StructureLine::Building => None,
+    }
+}
+
+/// The order REMOVE THIS ITEM gives: a built area marked to be pulled
+/// down, or the mark taken off (order 2); a zoned place cleared (order
+/// 62, action 1 with no kind, which takes a queued area out of the
+/// queue too).
+pub fn remove_order(
+    state: &GameState,
+    (star, orbit): (usize, u8),
+    line: StructureLine,
+    queued: &[Command],
+) -> Option<Command> {
+    let p = own_planet(state, p_owner(state, star, orbit), star, orbit, queued)?;
+    let p = &p;
+    let at = moo3_core::StarId(u32::try_from(star).ok()?);
+    match line {
+        StructureLine::Area { region, slot } => {
+            let r = p.body.regions.get(usize::from(region))?;
+            Some(Command::MarkArea {
+                star: at,
+                orbit,
+                region,
+                slot,
+                on: r.marked.get(usize::from(slot))?.is_none(),
+            })
+        }
+        StructureLine::Request { place } => Some(Command::SetZone {
+            star: at,
             orbit,
-            tech,
-            at: u8::MAX,
-        },
-    })
+            place,
+            action: 1,
+            value: 0,
+            region: moo3_sim::zoning::get(p, usize::from(place)).region,
+        }),
+        _ => None,
+    }
 }
 
 /// The viewer's planet before or after the one at `at`, in the planets
@@ -6061,6 +6742,9 @@ pub const PLANETS_LOCATION_SCREEN: &str = "Planets_Screen_Location";
 pub const PLANETS_MAP: &str = "plsLocG1";
 pub const PLANETS_MAP_STAR: f32 = 0.65;
 pub const PLANETS_MAP_ZOOM: f32 = 6.0 * PLANETS_MAP_STAR;
+/// How much larger the LOCATION map's star pictures are than 0.65 of the
+/// main map's opening size, measured on cthis's `Planets_location.png`.
+pub const PLANETS_MAP_GLOW: f32 = 1.1;
 
 const PLANET_DETAIL_TEMPLATES: [&str; 5] = [
     "PlanStat_Det_Queue",
@@ -7268,12 +7952,24 @@ mod tests {
         let designs = buildable_designs(&state.empires[1]);
         assert_eq!(picks[0], BuildPick::Design(designs[0]));
         let pick = picks[0];
-        let c = build_queue_content(&state, Some(me), home, orbit, Some(pick), &[]).unwrap();
+        let names = Names::default();
+        let c = build_queue_content(&state, Some(me), &names, home, orbit, Some(pick), None, &[])
+            .unwrap();
         assert_eq!(c.tables[0].rows.len(), picks.len());
         assert!(c.tables[0].rows[0][0].starts_with("> "));
         assert!(c.view.texts["BldQCstR"].starts_with("Cost: "));
         // Not our planet: no list.
-        assert!(build_queue_content(&state, Some(EmpireId(2)), home, orbit, None, &[]).is_none());
+        assert!(build_queue_content(
+            &state,
+            Some(EmpireId(2)),
+            &names,
+            home,
+            orbit,
+            None,
+            None,
+            &[]
+        )
+        .is_none());
         assert_eq!(build_order(home, orbit, None), None);
         let order = build_order(home, orbit, Some(pick)).unwrap();
         // The list shows three lines; the player's governor has already
@@ -7284,8 +7980,10 @@ mod tests {
         let c = build_queue_content(
             &state,
             Some(me),
+            &names,
             home,
             orbit,
+            None,
             None,
             std::slice::from_ref(&order),
         )
@@ -7314,8 +8012,77 @@ mod tests {
         }]);
         assert!(r.rejected.is_empty(), "{:?}", r.rejected);
         assert!(troops(&state) > before);
-        let c = build_queue_content(&state, Some(me), home, orbit, None, &[]).unwrap();
+        let c =
+            build_queue_content(&state, Some(me), &names, home, orbit, None, None, &[]).unwrap();
         assert!(!c.view.texts["BldItem0"].is_empty());
+        // CURRENT BUILD ORDER: a click picks an entry, a click on another
+        // moves it there (order 61's move); with one picked BUILD ITEM
+        // scraps it; the lock repeats the queue (order 102).
+        let at = (home, orbit);
+        let queue = |state: &GameState| planet_at(state, home, orbit).unwrap().ship_queue.clone();
+        let mut q = queue(&state);
+        while q.len() < 3 {
+            let extra = build_order(home, orbit, Some(pick)).unwrap();
+            let r = state.advance(&[moo3_sim::CommandBuffer {
+                issuer: moo3_sim::Issuer::Empire(me),
+                turn: state.turn,
+                commands: vec![extra.clone(), extra.clone(), extra],
+            }]);
+            assert!(r.rejected.is_empty(), "{:?}", r.rejected);
+            q = queue(&state);
+        }
+        assert_eq!(entry_click(&state, at, None, 2, &[]), (Some(2), None));
+        assert_eq!(entry_click(&state, at, Some(2), 2, &[]), (None, None));
+        let (pick, moved) = entry_click(&state, at, Some(2), 0, &[]);
+        assert_eq!(pick, None);
+        let moved = moved.unwrap();
+        assert!(matches!(
+            moved,
+            Command::MoveBuild {
+                queue: 0,
+                from: 2,
+                to: 0,
+                ..
+            }
+        ));
+        // The list shows the move at once, as the sim will make it.
+        let mut want = q.clone();
+        moo3_sim::shipyard::move_item(&mut want, 2, 0);
+        let c = build_queue_content(
+            &state,
+            Some(me),
+            &names,
+            home,
+            orbit,
+            None,
+            Some(1),
+            std::slice::from_ref(&moved),
+        )
+        .unwrap();
+        let first = format!("{} x ", want[0].count);
+        assert!(c.view.texts["BldItem0"].starts_with(&first));
+        assert!(c.view.texts["BldItem1"].starts_with("> "));
+        assert_eq!(c.view.texts[BUILD_ITEM], "SCRAP ITEM");
+        let scrap = scrap_order(&state, at, 1, std::slice::from_ref(&moved)).unwrap();
+        assert!(matches!(
+            scrap,
+            Command::RemoveBuild {
+                queue: 0,
+                at: 1,
+                ..
+            }
+        ));
+        let lock = repeat_order(&state, at, &[]).unwrap();
+        let was = planet_at(&state, home, orbit).unwrap().repeat;
+        assert_eq!(c.view.checks[REPEAT_LOCK], was);
+        assert!(matches!(lock, Command::SetRepeat { on, .. } if on == !was));
+        let r = state.advance(&[moo3_sim::CommandBuffer {
+            issuer: moo3_sim::Issuer::Empire(me),
+            turn: state.turn,
+            commands: vec![moved, scrap, lock],
+        }]);
+        assert!(r.rejected.is_empty(), "{:?}", r.rejected);
+        assert_eq!(planet_at(&state, home, orbit).unwrap().repeat, !was);
     }
 
     #[test]
@@ -7456,7 +8223,7 @@ mod tests {
                 .to_vec(),
             ..Names::default()
         };
-        let c = planet_info_content(&state, Some(me), &names, at.0, at.1).unwrap();
+        let c = planet_info_content(&state, Some(me), &names, at.0, at.1, &[]).unwrap();
         let t = &c.view.texts;
         assert_eq!(t["PlntStat"], rows[0].name);
         assert_eq!(t["CtrldByR#2"], state.empires[1].name);
@@ -7487,12 +8254,120 @@ mod tests {
             .map(|r| r[1].parse::<usize>().unwrap())
             .sum();
         assert_eq!(counted, areas);
+        // The bank now, and after the turn: tax and grants in, the
+        // expenses out (`0x576ac0`).
+        let r = revenue(&state, planet);
         assert_eq!(
-            t["RevnuRct/@125,154"],
+            t["RevnuRct/@125,140"],
             format!("{} AU", planet.budget.balance)
         );
+        assert_eq!(
+            t["RevnuRct/@125,154"],
+            format!(
+                "{} AU",
+                planet.budget.balance + planet.budget.income + planet.budget.granted
+                    - r.expenses.total()
+            )
+        );
+        assert_eq!(
+            t["RevnuRct/@101,65"],
+            format!("{} AU", planet.economy.trade)
+        );
+        assert!(r.expenses.production >= 0 && r.expenses.pollution >= 0);
+        // The fields the sim supplies are filled: none shows "-" (the
+        // fertility needs the `PLFRT` words, which these names lack).
+        for k in [
+            "SYrdCapR#2",
+            "SpecialR#2",
+            "ProdPtsR/EUINRect@121,0",
+            "TestTbsR/EUINRect@121,0",
+            "RsrcPtsR/EUINRect@121,0",
+            "DEAEmplR/EUINRect@190,0",
+            "PopProdR/EUINRect@190,0",
+        ] {
+            assert_ne!(t[k], "-", "{k}");
+        }
+        assert!(t["PopProdR/EUINRect@190,0"].ends_with('%'));
+        assert_eq!(
+            t["TestTbsR/EUINRect@121,0"],
+            (planet.economy.research.to_f64() as i64).to_string()
+        );
+        // The tax arrows give order 4 a percent at a time, up to 45%; the
+        // panel shows the ordered rate.
+        let now = planet_tax(planet, at.0, &[]);
+        let up = tax_order(&state, at, true, &[]).unwrap();
+        let rate = |c: &Command| match c {
+            Command::SetPlanetTax { star, orbit, rate } => {
+                assert_eq!((star.0 as usize, *orbit), at);
+                *rate
+            }
+            other => panic!("{other:?}"),
+        };
+        assert_eq!(rate(&up), (now + TAX_STEP).min(TAX_MOST));
+        let down = tax_order(&state, at, false, std::slice::from_ref(&up)).unwrap();
+        assert_eq!(rate(&down), rate(&up) - TAX_STEP);
+        let top = Command::SetPlanetTax {
+            star: moo3_core::StarId(at.0 as u32),
+            orbit: at.1,
+            rate: TAX_MOST,
+        };
+        assert_eq!(
+            tax_order(&state, at, true, std::slice::from_ref(&top)),
+            None
+        );
+        let zero = Command::SetPlanetTax {
+            star: moo3_core::StarId(at.0 as u32),
+            orbit: at.1,
+            rate: 0,
+        };
+        assert_eq!(
+            tax_order(&state, at, false, std::slice::from_ref(&zero)),
+            None
+        );
+        let c = planet_info_content(&state, Some(me), &names, at.0, at.1, &[top]).unwrap();
+        assert_eq!(c.view.texts["RevnuRct/EUINRect@116,36"], "45%");
+        // Planet Econ AI shows the viceroy and switches it (order 72).
+        assert_eq!(c.view.checks[ECON_AI], !planet.viceroy_off);
+        let ai = viceroy_order(&state, at, &[]).unwrap();
+        assert_eq!(
+            ai,
+            Command::SetViceroy {
+                star: moo3_core::StarId(at.0 as u32),
+                orbit: at.1,
+                on: planet.viceroy_off,
+            }
+        );
+        let back = viceroy_order(&state, at, std::slice::from_ref(&ai)).unwrap();
+        assert_eq!(
+            back,
+            Command::SetViceroy {
+                star: moo3_core::StarId(at.0 as u32),
+                orbit: at.1,
+                on: !planet.viceroy_off,
+            }
+        );
+        let c = planet_info_content(
+            &state,
+            Some(me),
+            &names,
+            at.0,
+            at.1,
+            std::slice::from_ref(&ai),
+        )
+        .unwrap();
+        assert_eq!(c.view.checks[ECON_AI], planet.viceroy_off);
+        // The sim takes both orders.
+        let mut played = state.clone();
+        let r = played.advance(&[moo3_sim::CommandBuffer {
+            issuer: moo3_sim::Issuer::Empire(me),
+            turn: played.turn,
+            commands: vec![ai, up],
+        }]);
+        assert!(r.rejected.is_empty(), "{:?}", r.rejected);
+        let after = planet_at(&played, at.0, at.1).unwrap();
+        assert_eq!(after.viceroy_off, !planet.viceroy_off);
         // Someone else's planet shows nothing.
-        assert!(planet_info_content(&state, Some(EmpireId(2)), &names, at.0, at.1).is_none());
+        assert!(planet_info_content(&state, Some(EmpireId(2)), &names, at.0, at.1, &[]).is_none());
         // Stepping goes round the empire's planets.
         let n = rows.len();
         let mut p = at;
@@ -7518,73 +8393,204 @@ mod tests {
         let me = EmpireId(1);
         let rows = planet_rows(&state, me);
         let (star, orbit) = (rows[0].star, rows[0].orbit);
+        let at = (star, orbit);
         let names = Names::default();
         let industry_area = StructurePick::Area(3);
-        let c = structures_content(&state, Some(me), &names, star, orbit, industry_area).unwrap();
-        let planet = |state: &GameState| {
-            state.galaxy.systems[star]
-                .as_ref()
-                .unwrap()
-                .planets
-                .iter()
-                .find(|p| p.orbit == orbit)
-                .unwrap()
-                .clone()
+        let planet = |state: &GameState| planet_at(state, star, orbit).unwrap().clone();
+        let content = |state: &GameState, line: Option<usize>| {
+            structures_content(
+                state,
+                Some(me),
+                &names,
+                star,
+                orbit,
+                industry_area,
+                line,
+                0,
+                &[],
+            )
         };
-        assert_eq!(c.tables[0].rows.len(), planet(&state).body.regions.len());
-        assert_eq!(c.view.texts[AREA_BOX], "Area 3");
+        // The list: PLANETARY:, then a heading for each region, its
+        // people and each of its areas.
+        let lines = structure_lines(&state, Some(me), &names, star, orbit, &[]).unwrap();
+        let p = planet(&state);
+        assert_eq!(lines[0].0, StructureLine::Planetary);
+        let regions: Vec<usize> = lines
+            .iter()
+            .enumerate()
+            .filter(|(_, (k, _))| matches!(k, StructureLine::Region(_)))
+            .map(|(i, _)| i)
+            .collect();
+        assert_eq!(regions.len(), p.body.regions.len());
+        assert!(lines[regions[0]].1.starts_with("REGION 1:"));
+        let areas = lines
+            .iter()
+            .filter(|(k, _)| matches!(k, StructureLine::Area { .. }))
+            .count();
+        let built: usize = p
+            .body
+            .regions
+            .iter()
+            .map(|r| r.areas.0.iter().flatten().count())
+            .sum();
+        assert_eq!(areas, built);
+        let c = content(&state, None).unwrap();
+        assert_eq!(c.tables[0].rows.len(), lines.len().min(STRUCTURE_ROWS));
+        assert_eq!(
+            c.view.texts[AREA_BOX],
+            format!("Area 3, {} PP", {
+                let e = state.empire(me).unwrap();
+                area_cost(&state, e, 3).unwrap()
+            })
+        );
         assert!(c.view.texts["IDescLst"].starts_with("Cost: "));
+        // REMOVE THIS ITEM shows only for an area or a zoned place.
+        assert!(c.view.hide.contains(&REMOVE_STRUCTURE.to_owned()));
         assert!(structures_content(
             &state,
             Some(EmpireId(2)),
             &names,
             star,
             orbit,
-            industry_area
+            industry_area,
+            None,
+            0,
+            &[]
         )
         .is_none());
-        // After the eight areas come the buildings the game would take
-        // here; each is one it accepts.
+        // The drop-down: the seven zoned kinds, then the buildings the
+        // game would take here.
         let offers = structure_offers(&state, me, star, orbit);
         assert_eq!(
-            offers[..8],
-            (1..=8).map(StructurePick::Area).collect::<Vec<_>>()[..]
+            offers[..7],
+            (1..=7).map(StructurePick::Area).collect::<Vec<_>>()[..]
         );
         let building = offers.iter().find_map(|o| match o {
             StructurePick::Building(t) => Some(*t),
             StructurePick::Area(_) => None,
         });
-        assert!(
-            building.is_some(),
-            "the home planet has room for some building"
+        // ADD TO REGION needs a line: none gives nothing for an area.
+        assert_eq!(structure_order(&state, at, industry_area, None, &[]), None);
+        // On region 1 it zones the first free place for it (order 62).
+        let region = StructureLine::Region(0);
+        let order = structure_order(&state, at, industry_area, Some(region), &[]).unwrap();
+        let free = moo3_sim::zoning::free_place(&p).unwrap() as u8;
+        assert_eq!(
+            order,
+            Command::SetZone {
+                star: moo3_core::StarId(star as u32),
+                orbit,
+                place: free,
+                action: 0,
+                value: 3,
+                region: 0,
+            }
         );
-        let order = structure_order(star, orbit, industry_area).unwrap();
-        let industry = |p: &moo3_sim::system::Planet| {
-            p.body
+        // A second one this turn takes the next place.
+        let second = structure_order(
+            &state,
+            at,
+            industry_area,
+            Some(region),
+            std::slice::from_ref(&order),
+        )
+        .unwrap();
+        assert!(matches!(second, Command::SetZone { place, .. } if place != free));
+        // On a built area of another kind it replaces it (order 103); of
+        // the same kind, nothing.
+        let (area_line, code) = lines
+            .iter()
+            .find_map(|(k, _)| match *k {
+                StructureLine::Area { region, slot } => {
+                    let a = p.body.regions[usize::from(region)].areas.0[usize::from(slot)]?;
+                    Some((*k, a.code()))
+                }
+                _ => None,
+            })
+            .unwrap();
+        let other = if code == 3 { 2 } else { 3 };
+        let replace =
+            structure_order(&state, at, StructurePick::Area(other), Some(area_line), &[]).unwrap();
+        assert!(matches!(replace, Command::ReplaceArea { kind, .. } if kind == other));
+        assert_eq!(
+            structure_order(&state, at, StructurePick::Area(code), Some(area_line), &[]),
+            None
+        );
+        // REMOVE THIS ITEM on an area marks it (order 2).
+        let remove = remove_order(&state, at, area_line, &[]).unwrap();
+        assert!(matches!(remove, Command::MarkArea { on: true, .. }));
+        let i = lines.iter().position(|(k, _)| *k == area_line).unwrap();
+        let c = content(&state, Some(i)).unwrap();
+        assert!(!c.view.hide.contains(&REMOVE_STRUCTURE.to_owned()));
+        assert_eq!(c.view.texts["ItmQuanR"], {
+            let n: usize = p
+                .body
                 .regions
                 .iter()
                 .flat_map(|r| r.areas.0.iter().flatten())
-                .filter(|a| a.code() == 3)
-                .count()
-        };
-        let before = planet(&state);
+                .filter(|a| a.code() == code)
+                .count();
+            n.to_string()
+        });
+        // The list shows this turn's orders at once: the zoned place under
+        // region 1, the area marked; a second REMOVE takes the mark off.
+        let both = [order.clone(), remove.clone()];
+        let shown = structure_lines(&state, Some(me), &names, star, orbit, &both).unwrap();
+        assert!(
+            shown
+                .iter()
+                .any(|(k, t)| *k == StructureLine::Request { place: free }
+                    && t.ends_with("(planned)"))
+        );
+        assert!(shown
+            .iter()
+            .any(|(k, t)| *k == area_line && t.ends_with("(to pull down)")));
+        assert!(matches!(
+            remove_order(&state, at, area_line, &both),
+            Some(Command::MarkArea { on: false, .. })
+        ));
+        // The sim takes the zone and the mark; the zoned place then shows
+        // under its region, and the marked area says so.
         let r = state.advance(&[moo3_sim::CommandBuffer {
             issuer: moo3_sim::Issuer::Empire(me),
             turn: state.turn,
-            commands: vec![order],
+            commands: vec![order, remove],
         }]);
         assert!(r.rejected.is_empty(), "{:?}", r.rejected);
-        // It joined the queue, or was built at once.
         let after = planet(&state);
-        assert!(
-            after.improvement_queue.len() > before.improvement_queue.len()
-                || industry(&after) > industry(&before)
-        );
+        let z = moo3_sim::zoning::get(&after, usize::from(free));
+        let lines = structure_lines(&state, Some(me), &names, star, orbit, &[]).unwrap();
+        if z.kind == 3 && z.state != moo3_sim::zoning::BUILT {
+            let line = lines
+                .iter()
+                .find(|(k, _)| *k == StructureLine::Request { place: free })
+                .unwrap();
+            assert!(line.1.contains("Area 3"));
+            // REMOVE THIS ITEM on it clears the place (order 62, action 1).
+            let clear = remove_order(&state, at, line.0, &[]).unwrap();
+            assert!(matches!(
+                clear,
+                Command::SetZone {
+                    action: 1,
+                    value: 0,
+                    ..
+                }
+            ));
+        }
+        if let StructureLine::Area { region, slot } = area_line {
+            let r = &after.body.regions[usize::from(region)];
+            if r.areas.0[usize::from(slot)].is_some() && r.marked[usize::from(slot)] == Some(0) {
+                assert!(lines
+                    .iter()
+                    .any(|(k, t)| *k == area_line && t.ends_with("(to pull down)")));
+            }
+        }
         if let Some(tag) = building {
             let pick = StructurePick::Building(tag);
-            let c = structures_content(&state, Some(me), &names, star, orbit, pick).unwrap();
+            let c = structures_content(&state, Some(me), &names, star, orbit, pick, None, 0, &[])
+                .unwrap();
             assert!(c.view.texts["IDescLst"].starts_with("Cost: "));
-            let order = structure_order(star, orbit, pick).unwrap();
+            let order = structure_order(&state, at, pick, None, &[]).unwrap();
             let r = state.advance(&[moo3_sim::CommandBuffer {
                 issuer: moo3_sim::Issuer::Empire(me),
                 turn: state.turn,

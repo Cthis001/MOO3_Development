@@ -253,7 +253,9 @@ imports the records (`the_map_comes_from_the_save`).
   `rng[0, 8192)`; three spin rates `rng[0, 125)`; and six pictures
   `rng[1, 13)`, one per face.
 * `0x566900` seeds the galaxy's background dust with nebula 0's roll the
-  same way. The port has no background dust yet.
+  same way and lays it out from the settings above (ui-layouts.md,
+  "Planets screen's LOCATION tab"); the port draws it on the Planets
+  LOCATION map (`moo3_client::dust`), not yet on the main map.
 * Drawing (when the map's `+0xd8` is set: on at first, the `N` key turns
   it off and on): each puff is a cube whose faces are 0.75 of the size
   (`0x90f2d8`) from its centre, turned by its three angles (`0x6eb780`,
