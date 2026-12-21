@@ -2370,19 +2370,20 @@ impl GameState {
 
     /// What `id` pays and takes in a turn, as the count of turns until its
     /// treasury runs dry adds them up (empire slot 281, `0x677e40`).
-    /// Expenses: budget items 9, 1, 0, 2, 3, 8, 7 and 5 (the port has 0 to
-    /// 3 and intelligence, 8), tribute paid (trade below 0) and interest
-    /// on debt. Income: taxes, the senate's dues, tribute received, the
-    /// economy's forced labour, scrapping (tribute and scrapping not in the
-    /// port yet) and trade above 0. The ledger's gifts from planets are
-    /// left out.
+    /// Expenses: budget items 9, 1, 0, 2, 3, 8, 7 and 5 (the port has no
+    /// robots, 5), trade below 0 and interest on debt. Income: taxes, the
+    /// senate's dues, tribute received over the game (slot 299, `+0x33c`),
+    /// the economy's forced labour, scrapping (not in the port yet) and
+    /// trade above 0. The ledger's gifts from planets are left out.
     pub fn cash_flow(&self, id: EmpireId) -> (i64, i64) {
         let Some(e) = self.empire(id) else {
             return (0, 0);
         };
         let intelligence = self.spies.office(id).map_or(0, |o| o.budget);
-        let mut expenses = e.budget_items.iter().sum::<i64>() + intelligence + e.maintenance;
-        let mut income = e.ledger.taxes + e.ledger.senate_trade + e.labour_income;
+        let mut expenses =
+            e.budget_items.iter().sum::<i64>() + intelligence + e.maintenance + e.tribute_item;
+        let mut income =
+            e.ledger.taxes + e.ledger.senate_trade + e.tribute_received + e.labour_income;
         for v in [e.trade_income, e.ledger.debt_interest] {
             if v < 0 {
                 expenses -= v;
@@ -2687,6 +2688,8 @@ impl GameState {
             if let Some(e) = self.empire_mut(g.empire) {
                 e.trade_income = e.trade_income.saturating_add(g.income);
                 e.research = e.research.saturating_add(g.research);
+                e.tribute_received = e.tribute_received.saturating_add(g.tribute_received);
+                e.tribute_paid = e.tribute_paid.saturating_add(g.tribute_paid);
             }
         }
     }
@@ -2916,7 +2919,9 @@ impl GameState {
             e.ledger.taxes,
             gross,
             e.treasury,
-            intelligence + e.maintenance - e.ledger.debt_interest.min(0) - e.trade_income.min(0),
+            intelligence + e.maintenance + e.tribute_item
+                - e.ledger.debt_interest.min(0)
+                - e.trade_income.min(0),
         ))
     }
 
@@ -2989,8 +2994,10 @@ impl GameState {
             // Item 4: the interest on last turn's debt.
             let interest = -e.ledger.debt_interest.min(0);
             e.owed += interest;
+            // Item 7: tribute, the total paid over the game.
             e.treasury = e.treasury
                 - interest
+                - e.tribute_item
                 - e.maintenance
                 - items[crate::empire::ADDITIONAL_RESEARCH]
                 - items[crate::empire::MILITARY_GRANTS]
@@ -3334,6 +3341,7 @@ impl GameState {
             mods,
             gross_product,
             research: e.research,
+            taxes: e.ledger.taxes,
             series: crate::government::series(e.government),
             member: self.senate.sits(e.id),
         }
@@ -3481,8 +3489,14 @@ impl GameState {
         // (`0x4ac530` → `0x5bea10`).
         if let Some(rules) = self.races.clone() {
             let parties = self.parties(&rules);
-            let moved =
-                crate::diplomacy::settle_replies(&mut self.diplomacy, &rules.diplomacy, &parties);
+            let mut surrender_rng =
+                GameRng::stream(self.seed, &[self.turn_key(), streams::DIPLOMACY, 3]);
+            let moved = crate::diplomacy::settle_replies(
+                &mut self.diplomacy,
+                &rules.diplomacy,
+                &parties,
+                &mut surrender_rng,
+            );
             let mut rng = GameRng::stream(self.seed, &[self.turn_key(), streams::DIPLOMACY, 2]);
             crate::diplomacy::join_wars(&mut self.diplomacy, &rules.diplomacy, &parties, &mut rng);
             let mut host = EventHost {
@@ -3505,6 +3519,7 @@ impl GameState {
                                 &parties,
                                 (m.from, m.to),
                                 (kind, against),
+                                crate::diplomacy::promised_tribute(item),
                                 &mut rng,
                             );
                         }
@@ -3602,6 +3617,7 @@ impl GameState {
                 | Command::SenateBallot { .. }
                 | Command::IntelligenceBudget { .. }
                 | Command::MaintenanceBudget { .. }
+                | Command::TributeBudget { .. }
                 | Command::RecruitSpy { .. }
                 | Command::CancelRecruit { .. }
                 | Command::InsertSpy { .. }
@@ -4132,6 +4148,12 @@ impl GameState {
                 self.empire_mut(id)
                     .ok_or(Rejection::NoSuchIssuer)?
                     .maintenance = i64::from(*amount);
+                Ok(())
+            }
+            (Issuer::Empire(id), Command::TributeBudget { amount }) => {
+                self.empire_mut(id)
+                    .ok_or(Rejection::NoSuchIssuer)?
+                    .tribute_item = i64::from(*amount);
                 Ok(())
             }
             (Issuer::Empire(id), Command::RecruitSpy { circle }) => {
@@ -6409,6 +6431,37 @@ mod smackdown_tests {
         assert_eq!(r.movie(a), Some("senate_election.bik"));
         r.movies.push((b, 9));
         assert_eq!(r.movie(b), None);
+    }
+
+    /// Budget item 7 (tribute) is set by order 59 and paid with the other
+    /// items; tribute received counts as income in the forecasts but never
+    /// reaches the treasury.
+    #[test]
+    fn tribute_is_paid_as_item_7_and_received_only_on_paper() {
+        let setups: Vec<_> = (0..2)
+            .map(|i| EmpireSetup {
+                name: format!("E{i}"),
+                controller: Controller::Ai,
+                start: Default::default(),
+                race: 0,
+                banner: Default::default(),
+                picks: None,
+            })
+            .collect();
+        let mut s = GameState::with_empires(3, &GalaxyConfig::default(), &setups);
+        let (a, b) = (s.empires[1].id, s.empires[2].id);
+        let (expenses, income) = s.cash_flow(a);
+        s.apply(Issuer::Empire(a), &Command::TributeBudget { amount: 70 })
+            .unwrap();
+        assert_eq!(s.empire(a).unwrap().tribute_item, 70);
+        assert_eq!(s.cash_flow(a), (expenses + 70, income));
+        s.empire_mut(b).unwrap().tribute_received = 70;
+        let (_, before) = s.cash_flow(b);
+        assert_eq!(before, s.cash_flow(a).1 + 70);
+        let treasury = [a, b].map(|id| s.empire(id).unwrap().treasury);
+        s.pay_budget_items();
+        assert_eq!(s.empire(a).unwrap().treasury, treasury[0] - 70);
+        assert_eq!(s.empire(b).unwrap().treasury, treasury[1]);
     }
 
     #[test]

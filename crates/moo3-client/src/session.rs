@@ -22,6 +22,24 @@ pub struct Session {
     /// `--battle` staged a battle in it ([`moo3_sim::staging`]): its
     /// record would replay without the staging, so it is not saved.
     pub staged: bool,
+    /// The turn being played on its own thread ([`Session::begin_turn`]).
+    playing: Option<Playing>,
+}
+
+/// A turn played on its own thread, so the window keeps drawing while a
+/// big battle is fought (plan row 8.2: a turn with 130 ships in one battle
+/// once held the window for a minute, and the clicks and keys made
+/// meanwhile ended the next turn too).
+struct Playing {
+    before: GameState,
+    buffers: Vec<CommandBuffer>,
+    run: Run,
+}
+
+enum Run {
+    Thread(std::thread::JoinHandle<(GameState, TurnReport)>),
+    /// No thread could be had: it was played where it was ended.
+    Played(Box<(GameState, TurnReport)>),
 }
 
 impl Session {
@@ -34,6 +52,7 @@ impl Session {
             auto_run: None,
             last: None,
             staged: false,
+            playing: None,
         }
     }
 
@@ -114,6 +133,89 @@ impl Session {
     /// Ends the turn: the player's orders go in with the turn, as they
     /// would over the network, and the computer empires play theirs.
     pub fn end_turn(&mut self) -> TurnReport {
+        // One already being played is the turn ended.
+        self.begin_turn();
+        match self.finish_turn(true) {
+            Some((_, report)) => report,
+            None => unreachable!("a turn is being played after begin_turn"),
+        }
+    }
+
+    /// Ends the turn as [`Session::end_turn`] does, on its own thread:
+    /// [`Session::finish_turn`] takes the result. The state stays the one
+    /// before the turn until then. Nothing happens while a turn is being
+    /// played already, so a turn cannot be ended twice. Returns whether a
+    /// turn was begun.
+    pub fn begin_turn(&mut self) -> bool {
+        if self.playing.is_some() {
+            return false;
+        }
+        let buffers = self.turn_orders();
+        let before = self.state.clone();
+        let mut state = self.state.clone();
+        let orders = buffers.clone();
+        let run = std::thread::Builder::new()
+            .name("turn".into())
+            // More room than a thread gets by default, to spare.
+            .stack_size(16 << 20)
+            .spawn(move || {
+                let report = state.advance(&orders);
+                (state, report)
+            })
+            .map_or_else(
+                |_| {
+                    let mut state = self.state.clone();
+                    let report = state.advance(&buffers);
+                    Run::Played(Box::new((state, report)))
+                },
+                Run::Thread,
+            );
+        self.playing = Some(Playing {
+            before,
+            buffers,
+            run,
+        });
+        true
+    }
+
+    /// Whether a turn is being played ([`Session::begin_turn`]).
+    pub fn playing(&self) -> bool {
+        self.playing.is_some()
+    }
+
+    /// The turn begun with [`Session::begin_turn`], once it is played
+    /// (with `wait`, once it is): the state becomes the one after it, and
+    /// this returns the state before it and its report. `None` while it
+    /// is still being played, or when none was begun.
+    pub fn finish_turn(&mut self, wait: bool) -> Option<(GameState, TurnReport)> {
+        if let Run::Thread(t) = &self.playing.as_ref()?.run {
+            if !wait && !t.is_finished() {
+                return None;
+            }
+        }
+        let Playing {
+            before,
+            buffers,
+            run,
+        } = self.playing.take()?;
+        let (after, report) = match run {
+            Run::Played(done) => *done,
+            Run::Thread(t) => match t.join() {
+                Ok(done) => done,
+                // The turn's own panic, here where it would have been.
+                Err(e) => std::panic::resume_unwind(e),
+            },
+        };
+        self.state = after;
+        if let Some(r) = &mut self.record {
+            r.record(&buffers, report.hash.full);
+        }
+        self.last = Some((before.clone(), buffers));
+        Some((before, report))
+    }
+
+    /// The orders a turn ends with: auto-run's, then the player's.
+    fn turn_orders(&mut self) -> Vec<CommandBuffer> {
         let mut buffers: Vec<CommandBuffer> = self.auto_run_order().into_iter().collect();
         // While the computer plays the empire, it gives the orders.
         let computer = self
@@ -124,13 +226,7 @@ impl Session {
         if !computer {
             buffers.extend(mine);
         }
-        let before = self.state.clone();
-        let report = self.state.advance(&buffers);
-        if let Some(r) = &mut self.record {
-            r.record(&buffers, report.hash.full);
-        }
-        self.last = Some((before, buffers));
-        report
+        buffers
     }
 
     /// Play the last turn again with `orders` added to the player's
@@ -232,6 +328,39 @@ mod tests {
             s.queue(c);
         }
         assert_eq!(s.queued(), [weapons, plan(2, 4), plan(1, 5)]);
+    }
+
+    #[test]
+    fn a_turn_on_its_thread_cannot_be_ended_twice() {
+        let mut s = session(true);
+        let me = s.player.unwrap_or(EmpireId(1));
+        let mut twin = session(true);
+        s.queue(Command::SetOppression { level: 4 });
+        twin.queue(Command::SetOppression { level: 4 });
+        let turn = s.state.turn;
+        assert!(s.begin_turn());
+        assert!(s.playing());
+        // END TURN again, or Enter, while it is played: nothing.
+        assert!(!s.begin_turn());
+        // The orders went with it; the map shows the turn before until
+        // it is done.
+        assert!(s.queued().is_empty());
+        assert_eq!(s.state.turn, turn);
+        let (before, report) = loop {
+            if let Some(done) = s.finish_turn(false) {
+                break done;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(1));
+        };
+        assert!(!s.playing());
+        assert!(s.finish_turn(true).is_none());
+        assert_eq!(before.turn, turn);
+        assert_eq!(s.state.turn, turn + 1);
+        // The same turn as ending it here.
+        let here = twin.end_turn();
+        assert_eq!(report.hash, here.hash);
+        assert_eq!(s.state.state_hash(), twin.state.state_hash());
+        assert!(report.applied.iter().any(|(i, _)| *i == Issuer::Empire(me)));
     }
 
     #[test]

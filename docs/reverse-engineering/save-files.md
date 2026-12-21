@@ -384,8 +384,12 @@ treasury (`+0x9c`), three fixed-point numbers, the ten budget items'
 costs (`+0xb8`), the ten budget shares in thousandths (`+0xe0`),
 `+0x108` to `+0x14c`, and the general budgetary policy (`+0x150`).
 
-The port finds each empire by its name from the header and reads these
-figures around it; the rest of the players' section is not read yet.
+The port first found each empire by its name from the header and read
+these figures around it. It now reads the players' section record by
+record (`moo3_data::gam::players`), the intelligence offices' spies,
+training lines and risks included (`moo3_sim::original::spies`, #361);
+see [`../design/save-import.md`](../design/save-import.md) for what each
+part fills.
 
 ## What the samples show
 

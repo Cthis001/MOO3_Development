@@ -602,20 +602,64 @@ flag 4; slot 2 raises the receiver's casus belli by (200 - casus belli)
 / 2 and sets its flag 8; each turn (slot 18) the payer's `+0x340` and
 the receiver's `+0x33c` grow by the amount at `+0x50`. `End Their
 Tribute` clears the sender's 8 and the receiver's 4 and drops the
-receiver's kept tribute; `End Tribute` the reverse. `+0x33c` and `+0x340`
-never reach the treasury: besides the interface and the AI
-(`0x61e6d0`), only the expense total (slot 347, inside the net income
-of slot 348) reads `+0x340`, and nothing reads `+0x33c`. Both are
-cleared only when the empire is made (`0x6714a0`) and by slot 9. So in
-the original tribute moves no money; it changes only the relation, the
-casus belli and the flags.
+receiver's kept tribute; `End Tribute` the reverse. See "Tribute (9.5)"
+below for the amount and where the two totals go.
+
+### Tribute (9.5)
+
+Traced again for row 9.5 (2026-12-21); this corrects the earlier note
+that tribute moves no money.
+
+* **The amount** (`+0x50`, saved with the message by slots 24 and 25,
+  `0x60ea60`, `0x60ecb0`). The pronouncement factory `0x5c7e10` takes it
+  as an argument. The AI's own pronouncements (`0x6210b0`) pass 0. A kept
+  promise (`0x5baae0`) passes `0x5baba0`: the item's worth to the
+  message's sender (`+4`) over 18. The promise is worth 18 times the
+  tribute to the giver and 12 times to the taker (pass 184), so an
+  offered tribute pays in full and an asked-for one two thirds
+  ([original-bugs.md](../original-bugs.md), 93).
+* **Surrenders.** Slot 4 of an accepted conditional surrender (19,
+  `0x5c9630`) or unconditional one (20, `0x5c97d0`), as its receiver
+  reads it, makes a `Pay Tribute` from the sender to the receiver of
+  the sender's taxes (slot 33) times `rng(2..7)` / 200 (conditional) or
+  `rng(3..8)` / 100 (unconditional), on the game stream (`[0x9d8d94] +
+  0xb0`), and keeps it at `+0x4c`; the surrender's slot 18 (`0x5c9600`,
+  `0x5c97a0`) runs that tribute's slot 18 every turn. No flags are set.
+* **Each turn** (slot 18, `0x5c93c0`; its slot 19 `0x5b9290` always
+  answers 0) the sender's `+0x340` grows by the amount (slot 306,
+  `0x67de50`) and the receiver's `+0x33c` (slot 305, `0x67de40`). Both
+  are totals over the game: they are cleared only when the empire is made
+  (`0x6714a0`) and by slot 9 (`0x672960`, which clears many of the
+  empire's figures; when it runs was not traced).
+* **Readers.** `+0x33c` (slot 299, `0x677ff0`) is income in the
+  turns-until-broke count (slot 281, `0x677e40`), the adviser's income
+  (`0x678050`, so the net of slot 282) and the ledger's Tribute received
+  line; nothing puts it in the treasury. `+0x340` (slot 300) is the
+  finance adviser's fixed item 7 (`0x61e6d0`) and part of the expense
+  total (slot 347, `0x677b70`, so slot 348's net). The adviser sends item
+  7 with order 59 (`0x61e5a0` through slot 270 `0x674aa0`; order 59 runs
+  slot 279 `0x677a90`, which stores it at `+0xb8 + 28`), and the update
+  after the orders (slot 78, `0x6777c0`) takes item 7 out of the
+  treasury with items 8, 2, 4, 5, 1 and 9. So the payer pays its whole
+  total every turn, more each turn, and the receiver gets nothing
+  ([original-bugs.md](../original-bugs.md), 92).
 
 ### What the port does
 
 `SendMessage` takes kinds 4 to 13 and 15 too. Their slot 1 and 2
-effects, the multiplier and the lapsing are as above. The tribute
-amount is not carried (it would only feed the two counters). `Threat`
-came in pass 188, below.
+effects, the multiplier and the lapsing are as above. `Threat` came in
+pass 188, below.
+
+Tribute (9.5): `Message::tribute` carries the amount (0 for a sent
+pronouncement, `promised_tribute` for a kept promise,
+`surrender_tribute` when an accepted surrender is settled, on a
+diplomacy stream of the turn). `ongoing` adds it each turn to the
+payer's `Empire::tribute_paid` and the receiver's `tribute_received`
+(`Gain`). The finance adviser makes the paid total item 7 and sends
+`Command::TributeBudget` when it changes (`Empire::tribute_item`);
+`pay_budget_items` pays it; `cash_flow` counts item 7 and the received
+total, and the adviser's net the received total. A save's totals
+(`+0x33c`, `+0x340`), item 7 and each message's tribute are read in.
 
 ## Pass 50: gifts, demands and exchanges (notes)
 
@@ -869,8 +913,8 @@ promise's worth never changes.
 
 **In the port**: `Goods::Promise`, `exchange::promises` and
 `diplomacy::keep_promise`. The tribute roll comes from a stream of the turn
-and the two empires, so the list is the same each time it is asked for. The
-tribute's amount is not carried, as before.
+and the two empires, so the list is the same each time it is asked for. A
+kept tribute carries its amount (`promised_tribute`, 9.5).
 
 ### Counter-offers (pass 185)
 

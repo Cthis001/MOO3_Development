@@ -887,6 +887,9 @@ struct Hud {
     turn_clock: Option<(u32, std::time::Instant)>,
     /// A network turn is out: the waiting screen covers everything.
     waiting: bool,
+    /// With `waiting`: the turn is being played here, on its own thread
+    /// (`Session::begin_turn`); the panel says the battles are resolving.
+    playing: bool,
     /// Until when the combat scheduler's `waiting` panel shows "Resolving
     /// Remaining Space Combats" (`SCHWAIT0`): after a turn the player has no
     /// battle to schedule in (`0x47f840`), and after NEXT PHASE or CEDE ALL
@@ -1910,6 +1913,7 @@ impl Hud {
             time_way: 0,
             turn_clock: None,
             waiting: false,
+            playing: false,
             resolving: None,
             resolve_after: false,
             front: None,
@@ -6488,10 +6492,19 @@ impl Hud {
         if self.waiting {
             if let Some(screen) = self.all.get(&main_screen::WAITING.to_ascii_lowercase()) {
                 let mut view = View::default();
-                view.texts.insert(
-                    main_screen::WAITING_TEXT.into(),
-                    "Waiting for the other players/pto end their turn".into(),
-                );
+                let text = if self.playing {
+                    // The original's turn shows the scheduler's panel while
+                    // the battles are fought (`SCHWAIT0`).
+                    self.names
+                        .strings
+                        .get(main_screen::RESOLVING_SPACE)
+                        .unwrap_or("Resolving Remaining Space Combats")
+                        .trim()
+                } else {
+                    "Waiting for the other players/pto end their turn"
+                };
+                view.texts
+                    .insert(main_screen::WAITING_TEXT.into(), text.to_owned());
                 out.extend(lay_out(screen, [0.0, 0.0], &view, painter));
             }
         }
@@ -9699,6 +9712,12 @@ impl App {
     /// End the turn: here, or over the network, where the waiting screen
     /// shows until everyone has played it.
     fn end_turn(&mut self) {
+        // A turn being played here takes no second END TURN (plan row
+        // 8.2: Enter pressed while a big battle held the window ended the
+        // next turn too).
+        if self.session.playing() {
+            return;
+        }
         self.queue_turn_time();
         match &mut self.net {
             Some(net) => {
@@ -9712,16 +9731,43 @@ impl App {
                 }
             }
             None => {
-                let before = self.session.state.clone();
-                self.hud.end_turn(&mut self.session);
-                // With no battle of the player's to schedule, the
-                // scheduler only says the others' battles are resolving.
-                if !self.hud.scheduling && self.hud.battle.is_none() {
-                    self.hud.resolving = Some(std::time::Instant::now() + RESOLVING_SHOWN);
+                // Played on its own thread: the window keeps drawing, with
+                // the waiting panel over the map, and takes no orders until
+                // it is done ([`App::poll_turn`]).
+                if self.session.begin_turn() {
+                    self.hud.waiting = true;
+                    self.hud.playing = true;
                 }
-                self.ending_movie(&before);
             }
         }
+        self.refresh();
+    }
+
+    /// The turn [`App::end_turn`] began here, once it is played: what the
+    /// player sees after a turn. While it is played, look again soon.
+    fn poll_turn(&mut self, event_loop: &ActiveEventLoop) {
+        if !self.session.playing() {
+            return;
+        }
+        let Some((before, report)) = self.session.finish_turn(false) else {
+            use winit::event_loop::ControlFlow;
+            let soon = std::time::Instant::now() + std::time::Duration::from_millis(30);
+            let at = match event_loop.control_flow() {
+                ControlFlow::WaitUntil(t) => t.min(soon),
+                _ => soon,
+            };
+            event_loop.set_control_flow(ControlFlow::WaitUntil(at));
+            return;
+        };
+        self.hud.waiting = false;
+        self.hud.playing = false;
+        self.hud.turn_done(&before, &self.session, &report);
+        // With no battle of the player's to schedule, the scheduler only
+        // says the others' battles are resolving.
+        if !self.hud.scheduling && self.hud.battle.is_none() {
+            self.hud.resolving = Some(std::time::Instant::now() + RESOLVING_SHOWN);
+        }
+        self.ending_movie(&before);
         self.refresh();
     }
 
@@ -10123,6 +10169,7 @@ impl ApplicationHandler for App {
                 std::time::Instant::now() + std::time::Duration::from_millis(30),
             ));
         }
+        self.poll_turn(event_loop);
     }
 
     fn resumed(&mut self, event_loop: &ActiveEventLoop) {
@@ -10491,6 +10538,8 @@ impl ApplicationHandler for App {
                 self.send_chat();
                 self.refresh();
             }
+            // While a turn is played no key acts on the turn before it.
+            WindowEvent::KeyboardInput { .. } if self.session.playing() => {}
             WindowEvent::KeyboardInput { event, .. } if event.state == ElementState::Pressed => {
                 match event.logical_key {
                     // Not over the ground battle window or the ground force

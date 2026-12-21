@@ -222,6 +222,18 @@ pub struct Empire {
     /// (`+0x10c`, [`crate::budget::grants`]). The finance adviser
     /// counts it as spending.
     pub transfers_lost: i64,
+    /// Tribute received and paid over the whole game (`+0x33c`, `+0x340`,
+    /// slots 299 and 300): each tribute it receives or pays adds its
+    /// amount every turn (slots 305 and 306, from the tribute's turn,
+    /// `0x5c93c0`); only making the empire clears them. The received
+    /// total counts as income in the forecasts and never reaches the
+    /// treasury; the paid total is budget item 7 (see `original-bugs.md`).
+    pub tribute_received: i64,
+    pub tribute_paid: i64,
+    /// Budget item 7, tribute (`+0xb8 + 28`), as the finance adviser last
+    /// set it (order 59): the paid total. The update after the orders
+    /// pays it with the others.
+    pub tribute_item: i64,
     /// The systems it has planets in, in the order it came to have them
     /// (its sectors' lists); [`crate::GameState::system_order`] adds any
     /// newer ones.
@@ -453,6 +465,9 @@ impl Empire {
             maintenance: 0,
             owed: 0,
             transfers_lost: 0,
+            tribute_received: 0,
+            tribute_paid: 0,
+            tribute_item: 0,
             systems: Vec::new(),
             heavy_foot: Fixed::ONE,
             asks: Vec::new(),
@@ -523,6 +538,14 @@ impl StableHash for Empire {
         h.i64(self.maintenance);
         h.i64(self.owed);
         h.i64(self.transfers_lost);
+        // Only tribute is hashed, so games without it hash as before.
+        let tribute = [self.tribute_received, self.tribute_paid, self.tribute_item];
+        if tribute != [0; 3] {
+            h.u8(0x54);
+            for v in tribute {
+                h.i64(v);
+            }
+        }
         h.u32(self.asks.len() as u32);
         for (star, orbit, amount) in &self.asks {
             h.u32(star.0);

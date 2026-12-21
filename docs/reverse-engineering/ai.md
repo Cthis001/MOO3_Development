@@ -1484,6 +1484,17 @@ their builders (`0x67d9e0`, `0x67d7c0`, empire slots `0x180` and
 `0x19c`) are the player's screens and other objects' slots, not the AI.
 So a computer empire keeps its starting government.
 
+Checked again for row 9.5 (2026-12-21) with `CallSlot` on `+0x180` (slot
+96, `0x67d9e0`, order 1) and `+0x19c` (slot 103, `0x67d7c0`, order 8),
+whose only data references are the two empire vtables: the local
+player's screens (`0x42acb0` at `0x42b602` and `0x42d9d0` at `0x42da95`,
+on the empire of `[0x9d8d94] + 2` with the screen's setting); other
+classes' slots of the same offset (`0x49a260`, `0x59fa5f`, `0x69be90`,
+the bitmap code at `0x78a8f0`); and two getters that pass an
+out-pointer, which the order builders do not take (`0x65c6b0` at
+`0x65c71f`, `0x6b7fb0`). No AI path sends either order, so nothing is
+ported.
+
 
 ## The finance adviser (pass 110)
 
@@ -1518,9 +1529,14 @@ most `A`.
 
 **Fixed items.** Items 0 to 3 start at 0. Items 4 to 9 are what the
 empire owes: 4 debt interest (`-+0x328` when below 0), 5 robotic labour
-(`+0x2c4`), 6 negative trade (`-+0x334`), 7 tribute (`+0x340`), 8 the
-spies' upkeep (intelligence office slot 30), 9 maintenance (`+0x2bc +
-+0x2c0`).
+(`+0x2c4`), 6 negative trade (`-+0x334`), 7 tribute (`+0x340`, the
+tribute paid over the whole game; the update after the orders pays it,
+see [diplomacy.md](diplomacy.md), "Tribute (9.5)"), 8 the spies' upkeep
+(intelligence office slot 30), 9 maintenance (`+0x2bc + +0x2c0`). The
+adviser's income (`0x678050`) also counts the tribute received over the
+game (`+0x33c`, slot 299). The port has these since 9.5
+(`Empire::tribute_paid`, `tribute_received`, `tribute_item`,
+`Command::TributeBudget`).
 
 **Requests.** For the local person, the ministries' requests of kinds
 59 and 60 (orders 59 and 60, through `0x61b720`) pin items in bands
@@ -1578,8 +1594,12 @@ the game's turn counter over 47, and at most 5 (`0x9218e0`, `0x9218e8`).
 That times the empires in contact (`0x5b3660`: relations whose `+0xc`
 is above 0), less the places in the spy list (office slot 15, `+0xf0`,
 empty places too), plus as many again, at least 5, when the product is
-above 0 (`0x9218e4`; one more when empire `+0x350` or `+0x354` is set, which
-nothing in the port sets), is what it wants, `n`. If `n` is above 0 it
+above 0 (`0x9218e4`), at least 0 (`0x9218e8`), and one more when that is
+above 0 and empire `+0x350` or `+0x354` is set (`0x61fa20`), is what it
+wants, `n`. `+0x350` and `+0x354` are the research goal's tag, which
+order 19 stores (`0x674c30` case `0x13`; see "The research goal"), so an
+empire whose research ministry has a goal wants one spy more (9.5; the
+port reads `Empire::research_goal`). If `n` is above 0 it
 rolls 1 to 10 (`range(1, 11)` on the AI stream): money is `(r + 1)
 twentieths of `L`, plus `L / 2` on a 1, where `L` is what is left of `T`
 after the military's floor; at most `max(n, f) x` the dearest spy, `f`
@@ -1691,9 +1711,16 @@ for items 0 to 3, each share the smallest that buys the amount of what
 is then available (`0x677c30`: `amount x 1000 / available`, raised at
 most six times; at most 1000).
 
-In a game with more than one person, the local person's adviser keeps
-the pinned bands and sends them, so items 0 to 3 go to 0 when nothing is
-pinned. The port leaves a multiplayer person's budget alone.
+For a person (type 2) the adviser first reads the ministries' requests
+of kinds 59 and 60 (`0x61b720` with `0x3b`, `0x3c`) into the bands; when
+all ten items are pinned it sends them. Otherwise it plans, and with the
+turn counter above 1 (`1 < [0x9d8d94] + 0xa`, at `0x61f39b` and in
+`0x61e5a0`) it sends items 4 to 9 as clamped into their bands and the
+person's own shares (`+0xe0`) for items 0 to 3. Earlier notes read that
+test as "a game with more than one person"; it is the turn counter (the
+same field the New Orions' spy want divides by 47), so the port's person
+branch (`!computer && state.turn > 0`) already does it (9.5). The bands
+stay open in the port, as nothing files requests of kinds 59 and 60.
 
 The port: `moo3_sim::finance_ai`. Computer empires order it after the
 war footing; a person's runs when turn 1 opens (with their other

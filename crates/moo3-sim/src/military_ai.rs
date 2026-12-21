@@ -1556,10 +1556,11 @@ pub(crate) fn smackdown_arrival(
 
 /// Landing troops and bombarding planets (`0x637080`). The original runs
 /// it for a computer empire's side after a battle at a planet
-/// (`0x475bd0`), with the side's task forces there; the port has no
-/// battles at planets yet, so each turn it runs for every colony of an
-/// empire at war with this one at a star where it has task forces (not
-/// moving), in star and orbit order:
+/// (`0x475bd0`), with the side's task forces there. The port's battles
+/// do take in planets ([`crate::planet_combat`]), but this is not yet
+/// called after them: it runs with the computer's other orders each turn,
+/// for every colony of an empire at war with this one at a star where it
+/// has task forces (not moving), in star and orbit order:
 ///
 /// * a planet with defense bases (planet slot 58) or ships of its own
 ///   (slot 60, here the owner's bases at the star) is left alone;

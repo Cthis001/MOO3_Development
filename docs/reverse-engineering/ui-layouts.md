@@ -305,8 +305,9 @@ clears `+0x334`, `+0x338` and `+0x32c`.
 The port keeps the figures it has nowhere else in `Empire.ledger`
 (starting treasury, taxes, senate trade, debt interest; only the last is
 hashed, as the next turn pays it). The
-budget's big items other than intelligence (item 8), tribute, scrapping
-and the economy's robots are not in the sim yet, so their lines show 0.
+budget's big items other than intelligence (item 8) and tribute (item 7
+and the received total, 9.5), scrapping and the economy's robots are not
+in the sim yet, so their lines show 0.
 
 ## Finance budget tab
 
