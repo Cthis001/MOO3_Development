@@ -9,9 +9,9 @@ wording (8.5, 8.6), `git show 6678bcc:handoff.md`.
 
 ## What this thread did
 
-Two PRs, neither merged (merging needs cthis's yes). No player build.
+One PR from branch `claude/project-thread-wwmynj`, in two parts (two commits), not merged (merging needs cthis's yes). No player build.
 
-**PR 1, branch `claude/remaining-combats`: the "Resolving Remaining Space
+**Part 1: the "Resolving Remaining Space
 Combats" screen and the scheduler's default.**
 
 - Traced in the exe (write-up: `docs/reverse-engineering/ui-layouts.md`,
@@ -36,7 +36,7 @@ Combats" screen and the scheduler's default.**
   in both games (Intercept + Hold for fleets meeting where neither has
   planets; Assault + Intercept + Blockade attacking a home): no change.
 
-**PR 2, branch `claude/battle-staging-fixes`: `--battle` follow-ups.**
+**Part 2: `--battle` follow-ups.**
 
 - `--battle invade` adds an escort (`moo3_sim::staging::escort`): ships of
   the attacker's most-armed warship design in its other staged task force
@@ -52,11 +52,11 @@ Combats" screen and the scheduler's default.**
 
 ## How it was checked
 
-- `driver.sh check` with `MOO3_INSTALL_DIR` on each branch: fmt, clippy
+- `driver.sh check` with `MOO3_INSTALL_DIR` (and `cargo test --workspace --no-fail-fast`): fmt, clippy
   clean; all tests pass except six in `moo3-sim/tests/original.rs` that
   compare with the install's `AutoSaveHistory` (`AutoSave_00195`/`196`),
-  which cthis's own play has overwritten (not touched by either PR).
-- PR 2's new tests: `staged_invasions_bring_an_escort_that_wins`,
+  which cthis's own play has overwritten (not touched here).
+- Part 2's new tests: `staged_invasions_bring_an_escort_that_wins`,
   `real_staged_invasions_win_their_space_battle` (real rules, defender
   given 25 more warships: the escort wins, 0 lost, 29 enemy lost, ground
   battle fought), `staging_refuses_a_galaxy_with_no_planets`.
