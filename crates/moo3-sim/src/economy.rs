@@ -24,6 +24,8 @@
 // - 0x6b44f0: Zeroes the colony's +0x30 tally each turn.
 // - 0x6b5e70: Clears a colony ledger before the turn's sums.
 // - 0x6c4320: Sector slot 31: jobs filled over jobs, summed over its planets (planet slot 31).
+// - 0x66eb80: Research area slot 18: its capacity.
+// - 0x66ece0: Research area slot 29: its efficiency, from BaseCapacity row 2.
 
 use moo3_core::{Fixed, StableHash, StateHasher};
 use moo3_data::rules::dea::{DeaTables, READ_AREAS};

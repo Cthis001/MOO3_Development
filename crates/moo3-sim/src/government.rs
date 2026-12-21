@@ -6,6 +6,7 @@
 // Original functions this module covers (checked for plan section 8, see
 // docs/parity/function-verdicts.tsv):
 // - 0x672c30: Empire slot 74: the starting government.
+// - 0x4be430: The new-game screen sets the difficulty that DifficultyModifiers reads.
 
 use moo3_core::{Fixed, GameRng, StableHash, StateHasher};
 use moo3_data::rules::government::{GovernmentTables, GOVERNMENTS};

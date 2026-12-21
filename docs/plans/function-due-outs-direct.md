@@ -64,3 +64,4 @@ Filled in per row as each PR lands.
   at the top of its port module. No rule changed: every gap needs more tracing (who calls the
   slot, what the order does) before it can be ported, so they are listed in the plan row.
 * **8.10**: 67 listed, 43 Covered, 11 N/A, 13 Gap (listed in the plan row). No rule changed.
+* **8.11**: 29 listed, 19 Covered, 10 N/A, 0 Gap. `SpeciesPrefs` and spy slot 48 are both never used by the original. No rule changed.

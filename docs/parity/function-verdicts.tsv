@@ -176,3 +176,32 @@ addr	row	verdict	port	note
 0x696c30	8.10	Covered	moo3-sim/src/local_defence.rs	Planet slot 208: queues the MoblCent building.
 0x6a3790	8.10	Covered	moo3-sim/src/local_defence.rs	Planet slot 373: its missile, fire and fighter bases.
 0x6d3b40	8.10	Covered	moo3-sim/src/settling.rs	A free scout's star for the explore step.
+0x4be430	8.11	Covered	moo3-sim/src/government.rs	The new-game screen sets the difficulty that DifficultyModifiers reads.
+0x556500	8.11	N/A		Reads TechTables' SpeciesPrefs (21 species columns: favourite School_ID, TTL, TAR and a level for each of the six schools) into the tech handler (+0x128, 0x20 a species). Nothing reads it back: the only instructions touching those fields (Ghidra FieldRefs on +0x128 to +0x134) are this loader's, and its one caller is the tables loader 0x55a4a0. Loaded and never used, so the port needs nothing.
+0x55b580	8.11	Covered	moo3-sim/src/research.rs	Opens a school's fields.
+0x55d250	8.11	Covered	moo3-sim/src/research.rs	The research total subtracted at the start (slider reset).
+0x560c50	8.11	N/A		The research screen's turns-left estimate (research.md).
+0x59d7c0	8.11	Covered	moo3-sim/src/command.rs	Builds order 78 (break up a ground force, BreakUpForce).
+0x59deb0	8.11	Covered	moo3-sim/src/command.rs	Builds order 50 (a pool unit into a force; LoadTroops, GarrisonTroops).
+0x5ad010	8.11	N/A		The intelligence screen sends the office's settings (orders 9 to 13); the orders the sim has are cited in command.rs.
+0x5c1d30	8.11	Covered	moo3-sim/src/senate.rs	The computer's Senate orders (types 37 to 39).
+0x5c1f80	8.11	Covered	moo3-sim/src/senate.rs	The computer's Senate orders (types 37 to 39).
+0x66eb80	8.11	Covered	moo3-sim/src/economy.rs	Research area slot 18: its capacity.
+0x66ece0	8.11	Covered	moo3-sim/src/economy.rs	Research area slot 29: its efficiency, from BaseCapacity row 2.
+0x67f5e0	8.11	N/A		tResearchFieldEffect slot 4 (EvResFld: random progress in a school's fields); no shipped event or spy table uses EvResFld.
+0x688d00	8.11	N/A		tFunnelTables reads IntelligenceSpending (point costs, centralization penalties); only the screens turn AU into those points (spies.md).
+0x68acd0	8.11	N/A		Office slot 48: a copy of slot 37 (the mission roll and its outcomes) that rolls die row 4 (captured) instead of row 8. No call through the office's vtable slot 48 (+0xc0) exists: none of the 61 indirect +0xc0 calls is in office or spy code. Dead code.
+0x68c700	8.11	Covered	moo3-sim/src/spies.rs	Office slot 54: spies ordered in (+0x78 = 1) try to get into their target (slot 44) and go to status 2.
+0x68c7c0	8.11	Covered	moo3-sim/src/spies.rs	Office slot 55: each spy in the field acts (0x6cd5f0), fingered spies may lose it, and a spy out of luck is lost or may panic (+0x64).
+0x68cf70	8.11	N/A		Office slot 22: a d100 under 0x689200's chance counts an item against an empire; called only by slot 23, which has no caller (spies.md).
+0x68d310	8.11	N/A		Office slot 18: a points level from two leaders' skills; with slots 17 and 19, screens only.
+0x68d3f0	8.11	N/A		Office slot 17: AU into disinformation points; only the screens call it (spies.md).
+0x68d5d0	8.11	Covered	moo3-sim/src/command.rs	Office slot 36: sends the screen's pending insert, extract and retire orders (0x1d, 0x1c, 0x1e).
+0x68d970	8.11	Covered	moo3-sim/src/spies.rs	Office slot 8: takes a spy out of the office.
+0x68e0a0	8.11	N/A		Office slot 27: AU into covert operations points; screens only (spies.md).
+0x6ccb00	8.11	Covered	moo3-sim/src/spies.rs	A spy's loyalty with SpLoyal, at most 100.
+0x6ccba0	8.11	Covered	moo3-sim/src/spies.rs	A spy's luck with SpLuck.
+0x6ccd10	8.11	Covered	moo3-sim/src/spies.rs	A spy's cloak with SpCloak, held 1 to 10.
+0x6ccdc0	8.11	Covered	moo3-sim/src/spies.rs	How fingered a spy is, with SpyFingr.
+0x6cce70	8.11	Covered	moo3-sim/src/spies.rs	A spy's dagger with SpDagger, held 1 to 10.
+0x6d28a0	8.11	Covered	moo3-data/src/rules/spies.rs	The last of the spy tables' readers.

@@ -6,6 +6,11 @@
 //!
 //! The New Orions are empire 0, in seat 2 and president at the start.
 
+// Original functions this module covers (checked for plan section 8, see
+// docs/parity/function-verdicts.tsv):
+// - 0x5c1d30: The computer's Senate orders (types 37 to 39).
+// - 0x5c1f80: The computer's Senate orders (types 37 to 39).
+
 use moo3_core::{EmpireId, Fixed, GameRng};
 use moo3_data::rules::senate::SenateRules;
 use moo3_data::rules::DiplomacyRules;

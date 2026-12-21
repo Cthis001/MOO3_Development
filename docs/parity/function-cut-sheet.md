@@ -26,7 +26,7 @@ Verdicts already given are kept in [`function-verdicts.tsv`](function-verdicts.t
 | 8.8 | QA | Leaders, Antarans and random events | 56 | 20 | 20 | 10,560 |
 | 8.9 | Direct | Economy: empire, sector, planet and DEA methods, colony requests | 233 | 33 | 0 | 26,343 |
 | 8.10 | Direct | Computer players (AI ministries, planet governor, AI commands) | 134 | 24 | 0 | 21,823 |
-| 8.11 | Direct | Research and espionage rolls (includes `SpeciesPrefs` and spy slot 48) | 65 | 29 | 29 | 12,819 |
+| 8.11 | Direct | Research and espionage rolls (includes `SpeciesPrefs` and spy slot 48) | 46 | 10 | 0 | 8,226 |
 | 8.12 | Direct | Turn order, orders, new game setup and rule tables | 52 | 23 | 23 | 16,333 |
 
 ## 8.1 (QA): Space combat: the computer's battle tactics and the combat screens
@@ -444,35 +444,16 @@ How to verify: Read the function; check the port reads the same tables and rolls
 
 | ☐ | Address | Label | Bytes | Status | Reads / class | Write-ups | Look in | Verdict |
 |---|---|---|---:|---|---|---|---|---|
-| ☐ | `0x556500` | FUN_00556500 | 1,260 | unseen | `School_ID`, `SpeciesPrefs` |  |  |  |
-| ☐ | `0x67f5e0` | tResearchFieldEffect_v4 | 937 | unseen | tResearchFieldEffect |  |  |  |
-| ☐ | `0x688d00` | tFunnelTables_v1 | 701 | traced | `CovertOpsCentralizationPenalty`, `CovertOpsCostPerPoint`, `DisinfoCentralizationPenalty`, `DisinfoCostPerPoint` | combat-and-columns, spies |  |  |
-| ☐ | `0x68acd0` | tIntelligenceOffices_v48 | 674 | unseen | tIntelligenceOffices |  | moo3-sim/spies.rs, moo3-sim/state.rs |  |
-| ☐ | `0x4be430` | FUN_004be430 | 584 | traced |  | government-unrest-research |  |  |
-| ☐ | `0x68d5d0` | tIntelligenceOffices_v36 | 558 | traced | tIntelligenceOffices | spies | moo3-sim/spies.rs, moo3-sim/state.rs |  |
-| ☐ | `0x68d3f0` | tIntelligenceOffices_v17 | 471 | traced | tIntelligenceOffices | spies | moo3-sim/spies.rs, moo3-sim/state.rs |  |
-| ☐ | `0x560c50` | FUN_00560c50 | 458 | traced |  | research |  |  |
-| ☐ | `0x68e0a0` | tIntelligenceOffices_v27 | 449 | traced | tIntelligenceOffices | spies | moo3-sim/spies.rs, moo3-sim/state.rs |  |
-| ☐ | `0x5ad010` | FUN_005ad010 | 295 | traced |  | spies |  |  |
-| ☐ | `0x5c1d30` | FUN_005c1d30 | 277 | traced |  | government-unrest-research, senate |  |  |
-| ☐ | `0x5c1f80` | FUN_005c1f80 | 274 | traced |  | government-unrest-research, senate |  |  |
-| ☐ | `0x6d28a0` | FUN_006d28a0 | 272 | traced |  | spies |  |  |
-| ☐ | `0x66ece0` | tResearchDEA_v29 | 252 | traced | tResearchDEA | economy-formulas, economy-turn | moo3-sim/economy.rs, moo3-sim/labour.rs |  |
-| ☐ | `0x66eb80` | tResearchDEA_v18 | 242 | traced | tResearchDEA | economy-formulas | moo3-sim/economy.rs, moo3-sim/labour.rs |  |
-| ☐ | `0x68c7c0` | tIntelligenceOffices_v55 | 226 | unseen | tIntelligenceOffices |  | moo3-sim/spies.rs, moo3-sim/state.rs |  |
-| ☐ | `0x55b580` | FUN_0055b580 | 211 | traced |  | research |  |  |
-| ☐ | `0x55d250` | FUN_0055d250 | 186 | traced |  | research |  |  |
-| ☐ | `0x68c700` | tIntelligenceOffices_v54 | 180 | unseen | tIntelligenceOffices |  | moo3-sim/spies.rs, moo3-sim/state.rs |  |
-| ☐ | `0x68d310` | tIntelligenceOffices_v18 | 176 | unseen | tIntelligenceOffices |  | moo3-sim/spies.rs, moo3-sim/state.rs |  |
-| ☐ | `0x59d7c0` | FUN_0059d7c0 | 175 | traced |  | government-unrest-research |  |  |
-| ☐ | `0x59deb0` | FUN_0059deb0 | 170 | traced |  | government-unrest-research |  |  |
-| ☐ | `0x6ccd10` | FUN_006ccd10 | 168 | traced |  | spies |  |  |
-| ☐ | `0x6cce70` | FUN_006cce70 | 168 | traced |  | spies |  |  |
-| ☐ | `0x68d970` | tIntelligenceOffices_v8 | 166 | unseen | tIntelligenceOffices |  | moo3-sim/spies.rs, moo3-sim/state.rs |  |
-| ☐ | `0x68cf70` | tIntelligenceOffices_v22 | 165 | unseen | tIntelligenceOffices |  | moo3-sim/spies.rs, moo3-sim/state.rs |  |
-| ☐ | `0x6ccba0` | FUN_006ccba0 | 163 | traced |  | spies |  |  |
-| ☐ | `0x6ccdc0` | FUN_006ccdc0 | 163 | traced |  | spies |  |  |
-| ☐ | `0x6ccb00` | FUN_006ccb00 | 158 | traced |  | spies |  |  |
+| ☑ | `0x556500` | FUN_00556500 | 1,260 | unseen | `School_ID`, `SpeciesPrefs` |  |  | **N/A**: Reads TechTables' SpeciesPrefs (21 species columns: favourite School_ID, TTL, TAR and a level for each of the six schools) into the tech handler (+0x128, 0x20 a species). Nothing reads it back: the only instructions touching those fields (Ghidra FieldRefs on +0x128 to +0x134) are this loader's, and its one caller is the tables loader 0x55a4a0. Loaded and never used, so the port needs nothing. |
+| ☑ | `0x67f5e0` | tResearchFieldEffect_v4 | 937 | unseen | tResearchFieldEffect |  |  | **N/A**: tResearchFieldEffect slot 4 (EvResFld: random progress in a school's fields); no shipped event or spy table uses EvResFld. |
+| ☑ | `0x688d00` | tFunnelTables_v1 | 701 | traced | `CovertOpsCentralizationPenalty`, `CovertOpsCostPerPoint`, `DisinfoCentralizationPenalty`, `DisinfoCostPerPoint` | combat-and-columns, spies |  | **N/A**: tFunnelTables reads IntelligenceSpending (point costs, centralization penalties); only the screens turn AU into those points (spies.md). |
+| ☑ | `0x68acd0` | tIntelligenceOffices_v48 | 674 | unseen | tIntelligenceOffices |  | moo3-sim/spies.rs, moo3-sim/state.rs | **N/A**: Office slot 48: a copy of slot 37 (the mission roll and its outcomes) that rolls die row 4 (captured) instead of row 8. No call through the office's vtable slot 48 (+0xc0) exists: none of the 61 indirect +0xc0 calls is in office or spy code. Dead code. |
+| ☑ | `0x68d3f0` | tIntelligenceOffices_v17 | 471 | traced | tIntelligenceOffices | spies | moo3-sim/spies.rs, moo3-sim/state.rs | **N/A**: Office slot 17: AU into disinformation points; only the screens call it (spies.md). |
+| ☑ | `0x560c50` | FUN_00560c50 | 458 | traced |  | research |  | **N/A**: The research screen's turns-left estimate (research.md). |
+| ☑ | `0x68e0a0` | tIntelligenceOffices_v27 | 449 | traced | tIntelligenceOffices | spies | moo3-sim/spies.rs, moo3-sim/state.rs | **N/A**: Office slot 27: AU into covert operations points; screens only (spies.md). |
+| ☑ | `0x5ad010` | FUN_005ad010 | 295 | traced |  | spies |  | **N/A**: The intelligence screen sends the office's settings (orders 9 to 13); the orders the sim has are cited in command.rs. |
+| ☑ | `0x68d310` | tIntelligenceOffices_v18 | 176 | unseen | tIntelligenceOffices |  | moo3-sim/spies.rs, moo3-sim/state.rs | **N/A**: Office slot 18: a points level from two leaders' skills; with slots 17 and 19, screens only. |
+| ☑ | `0x68cf70` | tIntelligenceOffices_v22 | 165 | unseen | tIntelligenceOffices |  | moo3-sim/spies.rs, moo3-sim/state.rs | **N/A**: Office slot 22: a d100 under 0x689200's chance counts an item against an empire; called only by slot 23, which has no caller (spies.md). |
 
 Plus 36 smaller functions (under 150 bytes) in `MOO3_RE/out/function_coverage.tsv`; check them with their callers above.
 
