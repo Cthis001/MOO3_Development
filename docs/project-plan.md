@@ -103,6 +103,7 @@ Status: **Done**, **In progress**, Not started. PR numbers link the work.
 | 2.11 | Ship designs (`.shp`) reader (`moo3_data::ships`, [`ship-designs.md`](reverse-engineering/ship-designs.md)) | **Done** (#14); some numeric fields still unnamed |
 | 2.12 | Two-PC LAN test of the original's multiplayer, packet capture on port 25711 | **Done** ("What a LAN game sends" in turn-and-multiplayer.md) |
 | 2.13 | Resolve the "Not confirmed" rules list by testing the original | **Done** (pass 190), from the original's code instead of by testing |
+| 2.14 | Coverage map: the original's game-rule functions against the port, by the data each reads, its class and the write-ups and Rust files that cite it ([`function-coverage.md`](parity/function-coverage.md), script `tools/re/coverage.py`, plan [`function-coverage.md`](plans/function-coverage.md)) | **Done** (2026-12-21): of 2,519 rule functions (1.12 MB), 69% of bytes cited by the port, 4% same data, 15% traced only, 9% (759 functions) unseen; 2,288 functions (390 KB) not placed. Next: go through the unseen and traced lists by subsystem, citing what the port already does and adding plan rows for real gaps (first ones: `SpeciesPrefs` never read, spy slot 48, the battle AI goal slots) |
 
 ### 3. Core simulation (`moo3-sim`)
 
