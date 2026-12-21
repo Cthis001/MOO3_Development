@@ -32,13 +32,17 @@ the port's to see what is left. Plan and results:
 
 ## What is next
 
-- Work the lists subsystem by subsystem: for each unseen or traced row,
-  either add the address as a comment where the port already does it (the
-  row turns cited on the next run) or add a plan row for the gap. First
-  candidates: `TechTables`/`SpeciesPrefs` (`0x556500`) never read by the
-  port; spy slot 48 (`0x68acd0`); the battle AI goal slots
-  (`tSCAI_DestroyEverythingActionGoal`, `0x5434e0` to `0x543f30`); the
-  `tEmpire`/`tSector` methods in the economy list.
+- cthis approved the map (2026-12-21) and asked for the gaps as due-outs:
+  plan section 8, rows 8.1 to 8.12. QA rows 8.1 to 8.8 (battles, ground
+  combat, special stars, diplomacy, Senate, reports, ship designs, leaders
+  and events) go to the visual QA to verify, fix and merge; Direct rows 8.9
+  to 8.12 (economy class methods, AI, research and spy rolls, turn order and
+  setup) go to their own thread. The checklist is
+  [`docs/parity/function-cut-sheet.md`](docs/parity/function-cut-sheet.md)
+  (`tools/re/cut_sheet.py`): each function ends Covered (cite its address in
+  the port), Gap or N/A.
+- First Direct candidates: `TechTables`/`SpeciesPrefs` (`0x556500`) never
+  read by the port; spy slot 48 (`0x68acd0`).
 - The classifier is rough: the subsystem keywords and the engine class list
   live at the top of `coverage.py`; tune them when a row looks misfiled.
 
@@ -46,7 +50,8 @@ the port's to see what is left. Plan and results:
 
 - Run from the repo root:
   `python tools/re/coverage.py --functions C:/Users/c_thi/MOO3_RE/out/functions_2026-12-20.tsv --vtables C:/Users/c_thi/MOO3_RE/out/vtables.json --mob C:/Users/c_thi/MOO3_RE/out/Spreadsheets.mob --tsv C:/Users/c_thi/MOO3_RE/out/function_coverage.tsv --md docs/parity/function-coverage.md`
-  (under a second). Refresh the index with
+  then `python tools/re/cut_sheet.py C:/Users/c_thi/MOO3_RE/out/function_coverage.tsv docs/parity/function-cut-sheet.md`
+  (under a second each). Refresh the index with
   `tools/re/ghidra/run_script.ps1 -Script FunctionIndex.java` when Ghidra
   labels change.
 - `vtables.json` is from 2026-12-09; classes recovered since are missing.
