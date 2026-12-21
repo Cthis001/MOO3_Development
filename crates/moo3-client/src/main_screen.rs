@@ -1688,6 +1688,124 @@ pub const BUILD_QUEUE_SCREEN: &str = "PlanetBuildQueue";
 /// Its list of what can be built, and its BUILD ITEM button.
 pub const BUILD_ITEMS: &str = "BItmsRct";
 pub const BUILD_ITEM: &str = "BQItmRct";
+/// CURRENT BUILD ORDER's three entries, and its lock: the military
+/// queue repeats what it finishes (`LckMltQB`, order 102 at `0x576460`).
+pub const BUILD_ENTRIES: [&str; 3] = ["BldItem0", "BldItem1", "BldItem2"];
+pub const REPEAT_LOCK: &str = "LckMltQR";
+
+/// The planet's military queue as this turn's orders leave it: by place,
+/// the index of each item in the queue now (moves and removals, order
+/// 61, applied in turn as the sim will).
+fn military_queue(p: &moo3_sim::system::Planet, star: usize, queued: &[Command]) -> Vec<usize> {
+    let mut items: Vec<usize> = (0..p.ship_queue.len()).collect();
+    let here = |s: &moo3_core::StarId, o: &u8| s.0 as usize == star && *o == p.orbit;
+    for c in queued {
+        match c {
+            Command::MoveBuild {
+                star: s,
+                orbit: o,
+                queue: 0,
+                from,
+                to,
+            } if here(s, o) && *to <= 2 => {
+                moo3_sim::shipyard::move_item(&mut items, usize::from(*from), usize::from(*to));
+            }
+            Command::RemoveBuild {
+                star: s,
+                orbit: o,
+                queue: 0,
+                at,
+            } if here(s, o) && usize::from(*at) < items.len() => {
+                items.remove(usize::from(*at));
+            }
+            _ => {}
+        }
+    }
+    items
+}
+
+/// Whether the planet's military queue repeats, with this turn's orders.
+pub fn repeat_on(p: &moo3_sim::system::Planet, star: usize, queued: &[Command]) -> bool {
+    queued
+        .iter()
+        .rev()
+        .find_map(|c| match c {
+            Command::SetRepeat { star: s, orbit, on }
+                if s.0 as usize == star && *orbit == p.orbit =>
+            {
+                Some(*on)
+            }
+            _ => None,
+        })
+        .unwrap_or(p.repeat)
+}
+
+/// The lock's order: the repeat switched the other way (order 102).
+pub fn repeat_order(
+    state: &GameState,
+    (star, orbit): (usize, u8),
+    queued: &[Command],
+) -> Option<Command> {
+    let p = planet_at(state, star, orbit)?;
+    Some(Command::SetRepeat {
+        star: moo3_core::StarId(u32::try_from(star).ok()?),
+        orbit,
+        on: !repeat_on(p, star, queued),
+    })
+}
+
+/// A click on CURRENT BUILD ORDER's entry `clicked`, with entry `picked`
+/// picked: with none (or the same one) it picks (or drops) the entry;
+/// with another, the picked one moves there (order 61's move,
+/// `0x666c00`, as the original's drag and drop at `0x575b40`). Gives the
+/// new pick and the order.
+pub fn entry_click(
+    state: &GameState,
+    (star, orbit): (usize, u8),
+    picked: Option<u8>,
+    clicked: u8,
+    queued: &[Command],
+) -> (Option<u8>, Option<Command>) {
+    let Some(p) = planet_at(state, star, orbit) else {
+        return (None, None);
+    };
+    let n = military_queue(p, star, queued).len();
+    if usize::from(clicked) >= n {
+        return (picked, None);
+    }
+    match picked {
+        Some(f) if f == clicked => (None, None),
+        Some(f) => {
+            let order = u32::try_from(star).ok().map(|s| Command::MoveBuild {
+                star: moo3_core::StarId(s),
+                orbit,
+                queue: 0,
+                from: f,
+                to: clicked,
+            });
+            (None, order)
+        }
+        None => (Some(clicked), None),
+    }
+}
+
+/// SCRAP ITEM (BUILD ITEM with a queue entry picked, `BQSCRAP`): the
+/// entry taken out of the military queue (order 61 with nothing to add,
+/// `0x666c00` at `0x5750e0`); what was put into it is lost.
+pub fn scrap_order(
+    state: &GameState,
+    (star, orbit): (usize, u8),
+    entry: u8,
+    queued: &[Command],
+) -> Option<Command> {
+    let p = planet_at(state, star, orbit)?;
+    (usize::from(entry) < military_queue(p, star, queued).len()).then_some(Command::RemoveBuild {
+        star: moo3_core::StarId(u32::try_from(star).ok()?),
+        orbit,
+        queue: 0,
+        at: entry,
+    })
+}
 
 /// Something a planet's build list offers.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -1757,15 +1875,20 @@ pub fn buildable_designs(e: &moo3_sim::Empire) -> Vec<u16> {
         .collect()
 }
 
-/// The build list of the viewer's planet at `orbit` of `star`: its ship
-/// queue's first three entries (then orders queued for it this turn), the
-/// designs it can build with `pick` marked, and the picked design's cost.
+/// The build list of the viewer's planet at `orbit` of `star`: its
+/// military queue's first three entries as this turn's orders leave it,
+/// `entry` marked (then ships and units ordered this turn), the lock,
+/// the designs it can build with `pick` marked, and the picked design's
+/// cost. With an entry picked BUILD ITEM reads SCRAP ITEM.
+#[allow(clippy::too_many_arguments)]
 pub fn build_queue_content(
     state: &GameState,
     player: Option<EmpireId>,
+    names: &Names,
     star: usize,
     orbit: u8,
     pick: Option<BuildPick>,
+    entry: Option<u8>,
     queued: &[Command],
 ) -> Option<ScreenContent> {
     let e = shown_empire(state, player).and_then(|id| state.empire(id))?;
@@ -1784,19 +1907,23 @@ pub fn build_queue_content(
             .unwrap_or_default()
     };
     let unit = |k: usize| UNIT_NAMES.get(k).copied().unwrap_or("Unit").to_owned();
-    let mut lines: Vec<String> = planet
-        .ship_queue
-        .iter()
-        .filter(|i| i.building.is_none())
+    let mut lines: Vec<String> = military_queue(planet, star, queued)
+        .into_iter()
+        .filter_map(|i| planet.ship_queue.get(i))
         .map(|i| {
-            let what = if i.troop {
-                unit(usize::from(i.design))
-            } else {
-                name(i.design)
+            let what = match i.building {
+                Some(b) => Names::get(&names.techs, &b.0.to_string()),
+                None if i.troop => unit(usize::from(i.design)),
+                None => name(i.design),
             };
             format!("{} x {what} ({}/{})", i.count, i.progress, i.cost)
         })
         .collect();
+    for (k, line) in lines.iter_mut().enumerate() {
+        if entry == u8::try_from(k).ok() {
+            *line = format!("> {line}");
+        }
+    }
     for c in queued {
         let (s, o, what, count) = match c {
             Command::BuildShips {
@@ -1818,10 +1945,21 @@ pub fn build_queue_content(
         }
     }
     let mut c = ScreenContent::default();
-    for (i, k) in ["BldItem0", "BldItem1", "BldItem2"].iter().enumerate() {
+    for (i, k) in BUILD_ENTRIES.iter().enumerate() {
         c.view
             .texts
             .insert((*k).into(), lines.get(i).cloned().unwrap_or_default());
+    }
+    c.view
+        .checks
+        .insert(REPEAT_LOCK.into(), repeat_on(planet, star, queued));
+    if entry.is_some() {
+        let scrap = names
+            .strings
+            .get("BQSCRAP")
+            .unwrap_or("SCRAP ITEM")
+            .to_owned();
+        c.view.texts.insert(BUILD_ITEM.into(), scrap);
     }
     let mut items = Table::new(BUILD_ITEMS, &[0, 760], &["ITEM", "COST"]);
     let cost = |p: BuildPick| match p {
@@ -7756,12 +7894,24 @@ mod tests {
         let designs = buildable_designs(&state.empires[1]);
         assert_eq!(picks[0], BuildPick::Design(designs[0]));
         let pick = picks[0];
-        let c = build_queue_content(&state, Some(me), home, orbit, Some(pick), &[]).unwrap();
+        let names = Names::default();
+        let c = build_queue_content(&state, Some(me), &names, home, orbit, Some(pick), None, &[])
+            .unwrap();
         assert_eq!(c.tables[0].rows.len(), picks.len());
         assert!(c.tables[0].rows[0][0].starts_with("> "));
         assert!(c.view.texts["BldQCstR"].starts_with("Cost: "));
         // Not our planet: no list.
-        assert!(build_queue_content(&state, Some(EmpireId(2)), home, orbit, None, &[]).is_none());
+        assert!(build_queue_content(
+            &state,
+            Some(EmpireId(2)),
+            &names,
+            home,
+            orbit,
+            None,
+            None,
+            &[]
+        )
+        .is_none());
         assert_eq!(build_order(home, orbit, None), None);
         let order = build_order(home, orbit, Some(pick)).unwrap();
         // The list shows three lines; the player's governor has already
@@ -7772,8 +7922,10 @@ mod tests {
         let c = build_queue_content(
             &state,
             Some(me),
+            &names,
             home,
             orbit,
+            None,
             None,
             std::slice::from_ref(&order),
         )
@@ -7802,8 +7954,77 @@ mod tests {
         }]);
         assert!(r.rejected.is_empty(), "{:?}", r.rejected);
         assert!(troops(&state) > before);
-        let c = build_queue_content(&state, Some(me), home, orbit, None, &[]).unwrap();
+        let c =
+            build_queue_content(&state, Some(me), &names, home, orbit, None, None, &[]).unwrap();
         assert!(!c.view.texts["BldItem0"].is_empty());
+        // CURRENT BUILD ORDER: a click picks an entry, a click on another
+        // moves it there (order 61's move); with one picked BUILD ITEM
+        // scraps it; the lock repeats the queue (order 102).
+        let at = (home, orbit);
+        let queue = |state: &GameState| planet_at(state, home, orbit).unwrap().ship_queue.clone();
+        let mut q = queue(&state);
+        while q.len() < 3 {
+            let extra = build_order(home, orbit, Some(pick)).unwrap();
+            let r = state.advance(&[moo3_sim::CommandBuffer {
+                issuer: moo3_sim::Issuer::Empire(me),
+                turn: state.turn,
+                commands: vec![extra.clone(), extra.clone(), extra],
+            }]);
+            assert!(r.rejected.is_empty(), "{:?}", r.rejected);
+            q = queue(&state);
+        }
+        assert_eq!(entry_click(&state, at, None, 2, &[]), (Some(2), None));
+        assert_eq!(entry_click(&state, at, Some(2), 2, &[]), (None, None));
+        let (pick, moved) = entry_click(&state, at, Some(2), 0, &[]);
+        assert_eq!(pick, None);
+        let moved = moved.unwrap();
+        assert!(matches!(
+            moved,
+            Command::MoveBuild {
+                queue: 0,
+                from: 2,
+                to: 0,
+                ..
+            }
+        ));
+        // The list shows the move at once, as the sim will make it.
+        let mut want = q.clone();
+        moo3_sim::shipyard::move_item(&mut want, 2, 0);
+        let c = build_queue_content(
+            &state,
+            Some(me),
+            &names,
+            home,
+            orbit,
+            None,
+            Some(1),
+            std::slice::from_ref(&moved),
+        )
+        .unwrap();
+        let first = format!("{} x ", want[0].count);
+        assert!(c.view.texts["BldItem0"].starts_with(&first));
+        assert!(c.view.texts["BldItem1"].starts_with("> "));
+        assert_eq!(c.view.texts[BUILD_ITEM], "SCRAP ITEM");
+        let scrap = scrap_order(&state, at, 1, std::slice::from_ref(&moved)).unwrap();
+        assert!(matches!(
+            scrap,
+            Command::RemoveBuild {
+                queue: 0,
+                at: 1,
+                ..
+            }
+        ));
+        let lock = repeat_order(&state, at, &[]).unwrap();
+        let was = planet_at(&state, home, orbit).unwrap().repeat;
+        assert_eq!(c.view.checks[REPEAT_LOCK], was);
+        assert!(matches!(lock, Command::SetRepeat { on, .. } if on == !was));
+        let r = state.advance(&[moo3_sim::CommandBuffer {
+            issuer: moo3_sim::Issuer::Empire(me),
+            turn: state.turn,
+            commands: vec![moved, scrap, lock],
+        }]);
+        assert!(r.rejected.is_empty(), "{:?}", r.rejected);
+        assert_eq!(planet_at(&state, home, orbit).unwrap().repeat, !was);
     }
 
     #[test]

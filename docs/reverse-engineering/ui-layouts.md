@@ -947,7 +947,27 @@ three entries (`BldItem0` to `BldItem2`, drag-and-drop in the original,
 with a lock at `LckMltQR`), SELECTED ITEM DETAILS the picked item's
 picture, cost (`BldQCstR`) and description, AVAILABLE ITEMS a tree
 (`BItmsTre`) of what can be built, and BUILD ITEM (`BQItmRct`) adds the
-picked item. How the original opens it and fills its tree is not traced.
+picked item. How the original fills its tree is not traced.
+
+What the controls do (traced 2026-12-21, panel setup at `0x5766a0`):
+
+- An entry is a drop target (`0x575b40`): an item dropped on entry `k`
+  that sits at place `i` of the military queue is moved there (`i != k`)
+  with order 61's move (`0x666c00(i, k, empire, 0)`).
+- A right click on an entry (`0x575a80`) shows it and lights
+  `BQItmBtn`. Picking an entry or an available item (`0x5756d0`) fills
+  SELECTED ITEM DETAILS (`0x5754b0`: name, description, picture,
+  `PLTBQCST` cost and turns) and names the button: BUILD ITEM
+  (`BQBUILD`) for an available item, SCRAP ITEM or UNSCRAP ITEM
+  (`BQSCRAP`, `BQUNSCRP`) for an entry, by the entry's scrap mark.
+- The button (`0x5750e0`) builds the picked available item (ships with
+  `0x6669f0`, ground units `0x666b00`, others `0x6667e0`, all order 61)
+  while fewer than three are queued; on an entry that is a finished
+  item's mark it flips the mark, else it takes the entry out
+  (`0x666c00(k, end, empire, 0)`, order 61 with nothing to add).
+- The lock `LckMltQR` (`SMVALBTN`, picture `but_lock-i`, help
+  `HTPLELOK`, set at `0x5768c6`) sends order 102 with its new state
+  (`0x576460`), when the planet is the player's own.
 
 The port opens it with a click on one of your own planets in the system
 panel. The entries are the planet's ship queue (count, design or ground
@@ -957,8 +977,15 @@ neither deleted nor obsolete, then the ground units it can recruit (it
 knows the unit's technology and the technology has a cost, so not
 militia), priced with the empire's `mBuildAU`. A click picks one, and
 BUILD ITEM orders one ship of it (`BuildShips`) or one unit
-(`RecruitTroops`), both order 61. Security buildings (which also go in
-this queue), reordering, the counts and the lock are not wired.
+(`RecruitTroops`), both order 61. A click on an entry picks it ("> "),
+a second click on it drops the pick, and a click on another entry moves
+the picked one there (`MoveBuild`, the same move as the original's
+drop); with an entry picked the button reads SCRAP ITEM and takes it out
+(`RemoveBuild`). The lock sends `SetRepeat` and shows the planet's
+repeat as this turn's orders leave it. The list shows this turn's moves
+and removals at once. Security buildings (which also go in this queue),
+UNSCRAP, the lock's picture and the details of a picked entry are not
+wired.
 
 ## System panel buttons
 

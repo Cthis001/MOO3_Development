@@ -983,6 +983,8 @@ struct Hud {
     /// picked in it.
     build_at: Option<(usize, u8)>,
     build_pick: Option<main_screen::BuildPick>,
+    /// The build list's picked CURRENT BUILD ORDER entry.
+    build_entry: Option<u8>,
     /// The technology screen shows its MATRIX tab, for this school.
     tech_matrix: bool,
     /// The planet the planet information screen shows.
@@ -1941,6 +1943,7 @@ impl Hud {
             planet_details: 0,
             build_at: None,
             build_pick: None,
+            build_entry: None,
             tech_matrix: false,
             info_at: None,
             system_view: None,
@@ -2848,9 +2851,11 @@ impl Hud {
             content = main_screen::build_queue_content(
                 state,
                 player,
+                &self.names,
                 star,
                 orbit,
                 self.build_pick,
+                self.build_entry,
                 queued,
             )
             .unwrap_or_default();
@@ -5308,10 +5313,38 @@ impl Hud {
                     self.formation = Some(Window::open(game, star, Goes::Planet(orbit)));
                     return (true, None);
                 }
-                if moo3_client::screen::hit(&tables, q)
-                    .is_some_and(|a| a.name == main_screen::BUILD_ITEM)
-                {
-                    return (true, main_screen::build_order(star, orbit, self.build_pick));
+                let hit = moo3_client::screen::hit(&tables, q).map(|a| a.name.clone());
+                match hit.as_deref() {
+                    Some(main_screen::BUILD_ITEM) => {
+                        // SCRAP ITEM with an entry picked.
+                        if let Some(entry) = self.build_entry.take() {
+                            let order =
+                                main_screen::scrap_order(state, (star, orbit), entry, queued);
+                            return (true, order);
+                        }
+                        return (true, main_screen::build_order(star, orbit, self.build_pick));
+                    }
+                    Some(main_screen::REPEAT_LOCK) => {
+                        return (
+                            true,
+                            main_screen::repeat_order(state, (star, orbit), queued),
+                        );
+                    }
+                    _ => {}
+                }
+                // The entries take drops and right clicks in the original
+                // (`DRAGDROP`, `RTMBHDLR`), not plain buttons.
+                let entry = tables.iter().find_map(|a| {
+                    let k = main_screen::BUILD_ENTRIES
+                        .iter()
+                        .position(|e| *e == a.name)?;
+                    a.contains(q).then_some(k as u8)
+                });
+                if let Some(k) = entry {
+                    let (pick, order) =
+                        main_screen::entry_click(state, (star, orbit), self.build_entry, k, queued);
+                    self.build_entry = pick;
+                    return (true, order);
                 }
                 let list = tables
                     .iter()
@@ -5323,6 +5356,7 @@ impl Hud {
                 if let (Some(list), Some(t)) = (list, content.tables.first()) {
                     if let Some(&d) = t.row_at(list.at[1], q[1]).and_then(|r| picks.get(r)) {
                         self.build_pick = Some(d);
+                        self.build_entry = None;
                     }
                     return (true, None);
                 }
@@ -5781,6 +5815,7 @@ impl Hud {
                         self.open = Some(main_screen::BUILD_QUEUE.to_owned());
                         self.build_at = Some((star.0 as usize, orbit));
                         self.build_pick = None;
+                        self.build_entry = None;
                     }
                     return (true, order);
                 }
