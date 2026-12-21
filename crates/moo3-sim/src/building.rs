@@ -327,6 +327,7 @@ mod tests {
 
     fn design(m: u32, size: i64) -> Design {
         Design {
+            data: None,
             name: String::new(),
             kind: HullKind::Star,
             mission: m,

@@ -2833,6 +2833,7 @@ mod tests {
             let ai = crate::empire::Controller::Ai;
             let mut empire = crate::empire::Empire::new(e(id), String::new(), ai, 0, None);
             empire.designs = vec![Design {
+                data: None,
                 name: String::new(),
                 kind: HullKind::System,
                 mission: 0,
@@ -2959,6 +2960,7 @@ mod tests {
             };
             let mut empire = crate::empire::Empire::new(e(id), String::new(), who, 0, None);
             empire.designs = vec![Design {
+                data: None,
                 name: String::new(),
                 kind: HullKind::System,
                 mission: 0,
@@ -3077,6 +3079,7 @@ mod tests {
         let mut s = crate::GameState::new(1, &Default::default());
         let me = EmpireId(1);
         let hull = |kind| Design {
+            data: None,
             name: String::new(),
             kind,
             mission: 0,

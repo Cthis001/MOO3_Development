@@ -552,6 +552,7 @@ mod tests {
         use crate::fleet::{Design, HullKind, Ship};
         let (me, other, star) = (EmpireId(1), EmpireId(2), moo3_core::StarId(0));
         let guard = Design {
+            data: None,
             name: String::new(),
             kind: HullKind::System,
             mission: 0,

@@ -86,6 +86,11 @@ pub struct Design {
     /// What its ships fight with. Derived from the design data, so not
     /// part of the state hash.
     pub combat: CombatProfile,
+    /// The design as made (its armour, hull and parts), for the
+    /// shipyards' CURRENT DESIGNS view; `None` for designs made up in
+    /// tests. Derived from the design data, so not part of the state
+    /// hash.
+    pub data: Option<std::sync::Arc<moo3_data::ShipDesign>>,
 }
 
 /// A design's weapons and defenses as combat builds them.
@@ -195,6 +200,7 @@ impl Design {
             deleted: false,
             obsolete: false,
             combat: CombatProfile::from_data(d, weapons),
+            data: Some(std::sync::Arc::new(d.clone())),
         }
     }
 }
@@ -1499,6 +1505,7 @@ mod tests {
 
     fn designs() -> Vec<Design> {
         let d = |name: &str, kind, mission| Design {
+            data: None,
             name: name.into(),
             kind,
             mission,
@@ -1769,6 +1776,7 @@ mod tests {
     fn an_empire_uses_its_own_rows_if_it_has_any() {
         let row = |name: &str, species, race| StartRow {
             design: Some(Design {
+                data: None,
                 name: name.into(),
                 kind: HullKind::Star,
                 mission: 0,
@@ -1868,6 +1876,7 @@ mod tests {
         let mut designs = designs();
         for i in 0..13 {
             designs.push(Design {
+                data: None,
                 name: format!("F{i}"),
                 kind: HullKind::Star,
                 mission: 0,

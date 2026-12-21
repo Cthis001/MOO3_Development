@@ -729,6 +729,7 @@ fn fleet_config() -> moo3_sim::GalaxyConfig {
     let g = RuleSet::from_dir(&dir).unwrap().game_rules().unwrap();
     let design = |name: &str, kind, mission| {
         Some(Design {
+            data: None,
             name: name.into(),
             kind,
             mission,
@@ -3761,6 +3762,7 @@ fn ships_that_meet_fight() {
         visual: 0,
     };
     let design = |guns: usize, hull: i64| Design {
+        data: None,
         name: "W".into(),
         // Ships in no task force fight only as system ships.
         kind: HullKind::System,
@@ -3908,6 +3910,7 @@ fn real_battles_file_research_requests() {
         visual: 0,
     };
     let design = |guns: usize, hull: i64| Design {
+        data: None,
         name: "W".into(),
         // Ships in no task force fight only as system ships.
         kind: HullKind::System,
@@ -9109,6 +9112,7 @@ fn fleets_gather_at_mobilization_centers() {
     // starship, each with 30 hull points.
     let design = |kind, mission| {
         let mut d = Design {
+            data: None,
             name: String::new(),
             kind,
             mission,
@@ -9650,6 +9654,7 @@ fn a_task_force_that_gets_away_turns_back() {
         visual: 0,
     };
     let design = |guns: usize, hull: i64| Design {
+        data: None,
         name: "W".into(),
         kind: HullKind::Star,
         mission: 0,

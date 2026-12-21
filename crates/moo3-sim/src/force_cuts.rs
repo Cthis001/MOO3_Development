@@ -348,6 +348,7 @@ mod tests {
     /// A fighter, a system ship and a carrier with room for two units.
     fn designs() -> Vec<Design> {
         let d = |kind, troop_capacity| Design {
+            data: None,
             name: String::new(),
             kind,
             mission: 0,
