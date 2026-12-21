@@ -449,6 +449,10 @@ pub enum Command {
     /// AU a turn for military maintenance (budget item 9), as the finance
     /// adviser sets it (`0x61e5a0`).
     MaintenanceBudget { amount: u32 },
+    /// AU a turn for tribute (budget item 7), as the finance adviser sets
+    /// it (`0x61e5a0`, order 59): the tribute the empire has paid over the
+    /// game (`+0x340`).
+    TributeBudget { amount: u32 },
     /// In a timed game, the segment (1 to 10) of the turn's time the
     /// player ended it in (order 94 from `0x6b4260`, with the
     /// `InterestRateAdjust` values for it); 0, as after loading a game
@@ -718,6 +722,7 @@ impl Command {
             Self::ScrapTaskForce { .. } => 93,
             Self::ClearDuty { .. } => 94,
             Self::SetDesignObsolete { .. } => 95,
+            Self::TributeBudget { .. } => 96,
         }
     }
 }
@@ -881,9 +886,9 @@ impl CommandBuffer {
                 Command::SenateBallot { candidate } => {
                     w.extend(candidate.0.to_le_bytes());
                 }
-                Command::IntelligenceBudget { amount } | Command::MaintenanceBudget { amount } => {
-                    w.extend(amount.to_le_bytes())
-                }
+                Command::IntelligenceBudget { amount }
+                | Command::MaintenanceBudget { amount }
+                | Command::TributeBudget { amount } => w.extend(amount.to_le_bytes()),
                 Command::SplitResearch { points } => w.extend(points.to_le_bytes()),
                 Command::Redesign { mission } => w.push(*mission),
                 Command::SetWarFooting { level } => w.push(*level),
@@ -1438,6 +1443,7 @@ impl CommandBuffer {
                     share: r.u16()?,
                 },
                 54 => Command::MaintenanceBudget { amount: r.u32()? },
+                96 => Command::TributeBudget { amount: r.u32()? },
                 55 => Command::TurnTimeUsed { segment: r.u8()? },
                 56 => Command::SpySpending {
                     row: r.u8()?,
@@ -2287,6 +2293,7 @@ mod tests {
             share: 250,
         })
         .push(Command::MaintenanceBudget { amount: 1040 })
+        .push(Command::TributeBudget { amount: 37 })
         .push(Command::TurnTimeUsed { segment: 3 })
         .push(Command::SpySpending {
             row: 1,

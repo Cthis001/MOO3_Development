@@ -337,7 +337,8 @@ pub enum MessageBody {
     /// Gifts and deals (`0x5d7420`): what each side gives, and for a
     /// demanded gift a number.
     Deal(Box<Deal>),
-    /// A surrender, with the message it answers.
+    /// A surrender, with the tribute it carries once accepted (`+0x4c`, a
+    /// `Pay Tribute` made by its slot 4).
     Surrender(Option<Box<Message>>),
     /// An alliance's call to arms.
     Obligation(u8),

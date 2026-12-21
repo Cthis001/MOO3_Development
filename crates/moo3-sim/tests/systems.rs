@@ -3865,6 +3865,7 @@ fn ships_that_meet_fight() {
         mods: Default::default(),
         gross_product: 0,
         research: 0,
+        taxes: 0,
         series: 0,
         member: false,
     };
@@ -4013,6 +4014,7 @@ fn real_battles_file_research_requests() {
         mods: Default::default(),
         gross_product: 0,
         research: 0,
+        taxes: 0,
         series: 0,
         member: false,
     };
@@ -7352,6 +7354,7 @@ fn real_conquest_records_the_planets_value() {
         mods: Default::default(),
         gross_product: 0,
         research: 0,
+        taxes: 0,
         series: 0,
         member: false,
     };
@@ -8671,6 +8674,7 @@ fn a_computer_empire_chooses_an_enemy() {
         mods: Default::default(),
         gross_product: 0,
         research: 0,
+        taxes: 0,
         series: 0,
         member: false,
     };
@@ -9285,6 +9289,7 @@ fn real_transports_follow_the_attack() {
         mods: Default::default(),
         gross_product: 0,
         research: 0,
+        taxes: 0,
         series: 0,
         member: false,
     };
@@ -9800,6 +9805,7 @@ fn a_task_force_that_gets_away_turns_back() {
         mods: Default::default(),
         gross_product: 0,
         research: 0,
+        taxes: 0,
         series: 0,
         member: false,
     };
@@ -11181,6 +11187,22 @@ fn staged_invasions_bring_an_escort_that_wins() {
     // The escort is not in the troops' task force, which a landing disbands.
     let troops = &s.fleets.task_forces[staged.task_forces[0].0 as usize];
     assert!(staged.task_forces.len() < 2 || troops.rings.escorts.len() < staged.escorts);
+    // It comes in several task forces, so that it goes after several
+    // enemies at once, and no more than fight in a battle (plan row 8.2).
+    let mine: Vec<_> = s
+        .fleets
+        .ships
+        .iter()
+        .filter(|x| x.owner == me && x.star == staged.star && !x.gone)
+        .filter(|x| x.task_force != Some(staged.task_forces[0]))
+        .collect();
+    let forces: std::collections::BTreeSet<_> = mine.iter().filter_map(|x| x.task_force).collect();
+    assert!(
+        forces.len() > staged.task_forces.len()
+            && forces.len() < moo3_sim::battle::MOST_TASK_FORCES,
+        "{forces:?}"
+    );
+    let fighting = mine.len() as u32;
     let mut b = CommandBuffer::new(Issuer::Empire(me), 0);
     b.push(Command::LandTroops {
         task_force: staged.task_forces[0],
@@ -11190,11 +11212,14 @@ fn staged_invasions_bring_an_escort_that_wins() {
     let report = s.advance(&[b]);
     assert!(report.rejected.is_empty(), "{:?}", report.rejected);
     // The fixture's guns decide nothing; the real rules' test below
-    // checks who wins.
-    assert!(report
+    // checks who wins. Every ship of the escort is in the battle.
+    let space = report
         .battles
         .iter()
-        .any(|b| b.star == staged.star && b.empires.contains(&me)));
+        .find(|b| b.star == staged.star && b.empires.contains(&me))
+        .expect("a space battle at the target");
+    let side = space.side_of(me).unwrap();
+    assert_eq!(space.ships[side], fighting, "{space:?}");
     assert!(
         report
             .ground

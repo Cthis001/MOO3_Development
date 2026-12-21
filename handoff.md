@@ -1,86 +1,68 @@
-# Handoff: two parallel threads, 2026-12-21
+# Handoff: four parallel threads, 2026-12-21
 
-Two threads ran in parallel; both notes are kept. Part 1: plan row 9.9, Diplomacy and Senate rule gaps (PR #472). Part 2: plan row 9.1, out-of-date notes (PR #471).
+Four threads ran in parallel; all notes are kept. Part 1: computer money and policy (9.5, PR #473). Part 2: out-of-date notes (9.1, PR #471). Part 3: staged invasion "no combat", END TURN freeze, build stamp (8.2, PR #470). Part 4: Diplomacy and Senate rule gaps (9.9, PR #472).
 
-## Part 1: plan row 9.9, diplomacy and Senate rule gaps (2026-12-21)
+## Part 1: computer money and policy (9.5), 2026-12-21
 
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in one place,
-[`docs/project-plan.md`](docs/project-plan.md). The previous handoff (the RE
-audit, PR #468, and the Shipyards tabs, PR #469) is
-`git show 0fbe66c:handoff.md`.
+[`docs/project-plan.md`](docs/project-plan.md) (row 9.5 is Done). The
+previous handoff (RE audit, plan section 9, PR #468; Shipyards 8.7, PR
+#469) is `git show 0fbe66c:handoff.md`; its list of section 9 rows and the
+suggested order are still the guide.
 
 ### What this thread did
 
-Ported the seven Diplomacy and Senate gaps the RE audit found
-([`docs/parity/re-audit-2026-12-21.md`](docs/parity/re-audit-2026-12-21.md),
-"Diplomacy and Senate"), following
-[`docs/plans/9.9-diplomacy-senate.md`](docs/plans/9.9-diplomacy-senate.md).
-Branch `claude/project-thread-hpm27i`, one PR, not merged (merging needs
-cthis's yes). No player build.
+One PR from branch `claude/project-thread-my63hx`, not merged (merging
+needs cthis's yes). No player build. Exe traces were run with the Ghidra
+scripts; their output is in `C:\Users\c_thi\MOO3_RE\out\r95`.
 
-1. **`MoralOutrage` on ending an enforced peace** (`0x5b34a0`, `0x5befa0`).
-   `start_war` returns whether a peace was held; `take_effect` hands back an
-   `Outrage`; `diplomacy::end_enforced_peace` applies row 0
-   (`EndEnforcedPeace`), halved with cause, by senate seats
-   (`Party::member`), from `diplomacy_turn`, `keep_promise` and `join_wars`.
-   The original passes the constant chance 1, so it applies on a roll of 1
-   in 100: kept, `original-bugs.md` row 93. Also ported, because the gap
-   needs it: each relation turn drops the peace agreed (`+0x2c`) once the
-   enforced peace is over and the stance is not war (`0x5b2420`); the port
-   kept it for ever before.
-2. **Trade and senate research points reach research.** They were added
-   after the fields spent the turn's points and the next turn overwrote
-   them (a real loss). The original spends `+0x110` in the next turn's
-   step after the orders, so they count. New `Empire::research_carry`:
-   what the diplomacy step added joins the next turn's points.
-3. **Last turn's war score** (`+0x40`): `Side::last_war_score`, loaded
-   from saves (`field_38[1]`). Nothing found reads it.
-4. **War counters, slots 308 and 309** (`0x67d2b0`, from `0x5b2420`):
-   `Diplomacy::counters` (wars, embargoed, sanctioned) counted by each
-   relation turn in contact, cleared where slot 9 runs (after the AI
-   orders, `state.rs`), loaded from saves (`field_5c8`).
-   `foreign_ai::View::wars` reads `Diplomacy::wars` instead of recounting.
-5. **`PendingMessages`** (`0x5be770`, `0x5b3a20`): once per empire per turn
-   when it read a pronouncement other than kinds 9, 10, 14 (gifts count).
-6. **Senate leader ties by power rank** (`0x5c2610`, `0x6b9cf0`,
-   `0x6ba1b0`): `senate::World::ranks` is the last snapshot's places once
-   one exists (`Events::history` not empty); `find_leaders` follows the
-   original's branches, rolls included.
-7. **A passed bill's `Start Sitrep`** (`0x5c4240`): the data's column 6
-   (`ProposalRules::start_sitrep`, `LawRules::start_sitrep`) posted to every
-   seated empire with `Value::Bill`, after the bill takes effect. The
-   proposals' names have no `ReportType` row, so they never show: kept,
-   `original-bugs.md` row 92.
+1. **Spy money's one more spy: ported.** Empire `+0x350`/`+0x354` is the
+   research goal's tag that order 19 stores (`0x674c30` case `0x13`). An
+   empire with a goal wants one spy more when it wants any (`0x61fa20`):
+   `finance_ai::Spies::goal`.
+2. **Tribute: ported, and the old note was wrong.** Each tribute has an
+   amount (`Message::tribute`): a kept promise pays the item's worth to the
+   sender over 18 (`0x5baba0`), an accepted surrender makes one from the
+   sender's taxes (`0x5c9630`, `0x5c97d0`), the AI's own pronouncements
+   carry 0. Each turn the payer's `+0x340` and the receiver's `+0x33c`
+   grow by it (`Empire::tribute_paid`, `tribute_received`). The adviser
+   makes the paid total item 7 and sends it with order 59
+   (`Command::TributeBudget`, tag 96); slot 78 pays item 7, so the payer
+   pays its whole total every turn and the receiver gets nothing
+   (original-bugs 92; 93 is the asked-for promise paying two thirds).
+   `cash_flow`, the adviser's net and `budget_available` count them. Saves'
+   totals, item 7 and each message's amount are read in. All hashed only
+   when not 0, so games without tribute hash as before.
+3. **Multiplayer pinned bands: nothing to port.** The test read as "more
+   than one person" is the turn counter (`1 < [0x9d8d94] + 0xa`), which
+   the port's person branch already does. Bands stay open: nothing files
+   requests 59 and 60.
+4. **Bankruptcy flag: nothing to port.** `0x636880` calls a planet's slot
+   281 (its value), not the empire's. The empire's count is worked out
+   only at the end of the turn and in the AI's step 8, both ported.
+5. **Government and oppression: nothing to port.** The order 1 and 8
+   builders are reached only from the player's screens.
 
-Write-ups updated: `diplomacy.md` (the turn, `0x5b34a0`, pass 48, pass 49,
-the AI's wars), `senate.md` (bills, leaders, not ported). Unit tests for
-each gap in `diplomacy.rs`, `senate.rs`, `moo3-data` `rules/senate.rs`, and
-`tests/systems.rs` (`diplomacy_research_points_reach_the_next_turns_research`).
+Docs: ai.md, breakaway.md, diplomacy.md ("Tribute (9.5)"),
+original-bugs.md (92, 93), the re-audit's 9.5 entry, plan row 9.5.
 
-### Left open, leads for later
+Checks: `cargo test -p moo3-sim` (all pass), `cargo clippy --workspace
+--all-targets -- -D warnings`, `cargo fmt --check`; with the install's
+rules, galaxy E 250 turns `--verify` matched every turn and galaxy D 150
+turns on 4 machines agreed.
 
-- A law's `End Sitrep` (`LWnnESIT`, has `ReportType` rows): probably posted
-  by each law's turn (`0x5c4210`, from `0x5c2a00`); not traced. No row
-  covers it yet.
-- U-10's "holy war side `+0x30` == 3" in the war-loss step (`0x5b3a20`):
-  the port already keeps that byte as `Side::border_policy`, so the
-  exception (negate the casus belli change when it is 3 even at war) looks
-  portable now; it was out of scope here.
-- Research timing: the port spends a turn's points in its ageing, the
-  original in the next turn's step after the orders (with that turn's
-  sliders). Unchanged here; only the carry was added.
-- A game loaded from an original save starts with no carry (the save's
-  `+0x110` already holds last turn's diplomacy points, mixed in).
+### For cthis or the next thread
 
-### Gotchas
-
-- Ghidra's project was locked by another thread part of the time; the
-  decompiles used are in `MOO3_RE/out/d99_annot.c` and older files there
-  (`dip5`, `dip7`, `msg3`, `sen`, `due8_direct`).
-- `moo3-sim/tests/original.rs` fails 6 of 13 with `MOO3_INSTALL_DIR` set,
-  because the install's `AutoSaveHistory` was overwritten (known). See the
-  PR for the run against main.
+- Kept on purpose: a tribute payer's treasury loses the tribute paid over
+  the whole game every turn (original-bugs 92). A game where the computer
+  pays tribute for long will drain that empire; say if this should be
+  fixed instead.
+- Not traced: who files the requests of kinds 59 and 60 that pin budget
+  bands, and when empire slot 9 (`0x672960`, which clears the tribute
+  totals) runs.
+- The headless games do not show whether tribute came up; the unit tests
+  cover the paths.
 
 ## Part 2: plan 9.1, out-of-date notes (2026-12-21)
 
@@ -146,3 +128,174 @@ change, no player build. Each item was checked against the code first.
 ### Next
 
 Row 9.1 is done. The other rows of section 9 are untouched by this thread.
+
+## Part 3: staged invasion "no combat", END TURN freeze, build stamp (8.2), 2026-12-21
+
+This file holds only the last thread's notes for the next one. Each thread
+replaces it; it is not a log. Status lives in one place,
+[`docs/project-plan.md`](docs/project-plan.md) (row 8.2). The previous
+handoffs: Resolving screen and staging escort (8.1, 8.2) together with the
+Planets screen A to D (7.10), `git show 27c7266:handoff.md` (its open
+points on the Planets screen, the scheduler and the six `original.rs`
+tests are still open); battle staging, `git show 3d01db2:handoff.md`.
+
+### What this thread did
+
+One PR from branch `claude/project-thread-jz0fxr`, not merged (merging
+needs cthis's yes). No player build.
+
+**A. Why a staged invasion showed "no combat occurred".** Reproduced on
+the turn-100 autosave (`C:\Users\c_thi\MOO3_RE\longrun\AutoSave_00100.gam`,
+the one the Linux QA uses) with a scratch probe and with the client's
+`--screenshot` clicks. The first turn after `--battle invade` fights
+(Assault against Defend: escort 0 lost, Khanvonno 14 of 30) and the
+ground combat window opens. The QA's SitRep, 131 ships against **18**,
+is the *second* turn: the first took 40 seconds on the window's thread,
+and the click and Enter made meanwhile ended the next turn too. In that
+turn the battle is fought but sinks nothing, so it reports `SBNoFight`
+(the original's rule, `0x468970`, already in `reports::battle`), and its
+`turn_done` replaced the first turn's ground combat window. So the rule
+was right; the double turn was the port's bug (part B).
+
+The escort itself was one task force of 130 ships, which in the battle
+is one piece chasing one enemy at a time; it ran out of time. It now
+comes in as many task forces as a side brings to a battle
+(`battle::MOST_TASK_FORCES` less the staged ones: 8 here): 29 of 30
+sunk in the first turn. Still a DRAW at the time limit: one fast
+defender ship runs from (4177,-2099) to (-14620,-16987) and is not caught
+(the escort starts about 42,000 away). The next turn is won. A faster
+escort design was tried (same design picked, no change).
+
+**B. END TURN freeze and double advance.**
+- Hot spot: 38 of the 40 seconds were in `battle::aim`, 1.8 million
+  looks by guns with nothing in range, each taking a 128-bit Newton
+  square root per enemy. Now: `battle_map::in_range` compares squares
+  (exact), `length` uses a float first guess corrected to the exact floor
+  root, ranges and distances are worked out once an instant (`Reach`),
+  enemies are not listed into vectors, and a side's guns in a piece that
+  found nothing do not look again until a shot or launch changes
+  something (a look that finds nothing draws nothing). That turn: 42 s to
+  1.8 s, with the same state hash (`1f789a2a5c684675`, next turn
+  `3badef646907319e`) and the same battle film and reports. Tests
+  `the_fast_square_root_is_the_old_one`,
+  `in_range_is_the_distance_within_the_range`.
+- The client plays a local turn on its own thread
+  (`Session::begin_turn` / `finish_turn`, polled in `about_to_wait` by
+  `App::poll_turn`); the waiting panel shows "Resolving Remaining Space
+  Combats" meanwhile, clicks go to the panel, keys do nothing, and
+  END TURN does nothing while a turn is played. Test
+  `a_turn_on_its_thread_cannot_be_ended_twice` (also checks the turn is
+  the same as one played on the caller's thread). The `--turns` and
+  `--screenshot` paths still end turns on the main thread.
+
+**C. BUILD_COMMIT.txt.** `driver.sh build` now writes
+`target/release/BUILD_COMMIT.txt` (commit, subject, time; says so if the
+tree had uncommitted changes), and `tools/package/package.ps1` writes one
+into `target/dist` and the zip's folder before zipping. The main
+checkout's stamp now says 27c7266 (PR 467), which the exes are (built
+23:03 on 2026-12-20, two minutes after that merge); the old stamp is in
+the scratchpad only.
+
+### How it was checked
+
+- `driver.sh check` with `MOO3_INSTALL_DIR`: fmt and clippy clean; the
+  only failures are the six known `moo3-sim/tests/original.rs` tests
+  that need the install's overwritten `AutoSaveHistory`. Full
+  `cargo test --workspace --no-fail-fast` results are in the PR.
+- Old against new code on the turn-100 save: identical state hashes and
+  report digests (battles with film, ground, reports).
+- Screenshots in `C:\Users\c_thi\MOO3_RE\invade82`: `after1.png` (the
+  scheduler, Assault picked), `after2.png` (NEXT PHASE: ground combat
+  window), `watch.png`, `intercept.png`/`intercept2.png` (Intercept: the
+  Resolving panel, then the ground window).
+
+### Left open (next)
+
+- The staged space battle is still a DRAW by one runaway ship; the
+  original's pursuit and placement are not compared (8.1).
+- The ground battle is lost (12 units against the home garrison): more
+  troops for staging if the QA wants a won invasion.
+- Not checked against the original: whether its window also blocks while
+  a turn resolves (it shows the scheduler's panel).
+- From the last handoff: Planets screen remainder (7.10), the six
+  `original.rs` tests, per-battle COMMIT and CEDEALL (8.1).
+
+## Part 4: plan row 9.9, diplomacy and Senate rule gaps (2026-12-21)
+
+This file holds only the last thread's notes for the next one. Each thread
+replaces it; it is not a log. Status lives in one place,
+[`docs/project-plan.md`](docs/project-plan.md). The previous handoff (the RE
+audit, PR #468, and the Shipyards tabs, PR #469) is
+`git show 0fbe66c:handoff.md`.
+
+### What this thread did
+
+Ported the seven Diplomacy and Senate gaps the RE audit found
+([`docs/parity/re-audit-2026-12-21.md`](docs/parity/re-audit-2026-12-21.md),
+"Diplomacy and Senate"), following
+[`docs/plans/9.9-diplomacy-senate.md`](docs/plans/9.9-diplomacy-senate.md).
+Branch `claude/project-thread-hpm27i`, one PR, not merged (merging needs
+cthis's yes). No player build.
+
+1. **`MoralOutrage` on ending an enforced peace** (`0x5b34a0`, `0x5befa0`).
+   `start_war` returns whether a peace was held; `take_effect` hands back an
+   `Outrage`; `diplomacy::end_enforced_peace` applies row 0
+   (`EndEnforcedPeace`), halved with cause, by senate seats
+   (`Party::member`), from `diplomacy_turn`, `keep_promise` and `join_wars`.
+   The original passes the constant chance 1, so it applies on a roll of 1
+   in 100: kept, `original-bugs.md` row 95. Also ported, because the gap
+   needs it: each relation turn drops the peace agreed (`+0x2c`) once the
+   enforced peace is over and the stance is not war (`0x5b2420`); the port
+   kept it for ever before.
+2. **Trade and senate research points reach research.** They were added
+   after the fields spent the turn's points and the next turn overwrote
+   them (a real loss). The original spends `+0x110` in the next turn's
+   step after the orders, so they count. New `Empire::research_carry`:
+   what the diplomacy step added joins the next turn's points.
+3. **Last turn's war score** (`+0x40`): `Side::last_war_score`, loaded
+   from saves (`field_38[1]`). Nothing found reads it.
+4. **War counters, slots 308 and 309** (`0x67d2b0`, from `0x5b2420`):
+   `Diplomacy::counters` (wars, embargoed, sanctioned) counted by each
+   relation turn in contact, cleared where slot 9 runs (after the AI
+   orders, `state.rs`), loaded from saves (`field_5c8`).
+   `foreign_ai::View::wars` reads `Diplomacy::wars` instead of recounting.
+5. **`PendingMessages`** (`0x5be770`, `0x5b3a20`): once per empire per turn
+   when it read a pronouncement other than kinds 9, 10, 14 (gifts count).
+6. **Senate leader ties by power rank** (`0x5c2610`, `0x6b9cf0`,
+   `0x6ba1b0`): `senate::World::ranks` is the last snapshot's places once
+   one exists (`Events::history` not empty); `find_leaders` follows the
+   original's branches, rolls included.
+7. **A passed bill's `Start Sitrep`** (`0x5c4240`): the data's column 6
+   (`ProposalRules::start_sitrep`, `LawRules::start_sitrep`) posted to every
+   seated empire with `Value::Bill`, after the bill takes effect. The
+   proposals' names have no `ReportType` row, so they never show: kept,
+   `original-bugs.md` row 94.
+
+Write-ups updated: `diplomacy.md` (the turn, `0x5b34a0`, pass 48, pass 49,
+the AI's wars), `senate.md` (bills, leaders, not ported). Unit tests for
+each gap in `diplomacy.rs`, `senate.rs`, `moo3-data` `rules/senate.rs`, and
+`tests/systems.rs` (`diplomacy_research_points_reach_the_next_turns_research`).
+
+### Left open, leads for later
+
+- A law's `End Sitrep` (`LWnnESIT`, has `ReportType` rows): probably posted
+  by each law's turn (`0x5c4210`, from `0x5c2a00`); not traced. No row
+  covers it yet.
+- U-10's "holy war side `+0x30` == 3" in the war-loss step (`0x5b3a20`):
+  the port already keeps that byte as `Side::border_policy`, so the
+  exception (negate the casus belli change when it is 3 even at war) looks
+  portable now; it was out of scope here.
+- Research timing: the port spends a turn's points in its ageing, the
+  original in the next turn's step after the orders (with that turn's
+  sliders). Unchanged here; only the carry was added.
+- A game loaded from an original save starts with no carry (the save's
+  `+0x110` already holds last turn's diplomacy points, mixed in).
+
+### Gotchas
+
+- Ghidra's project was locked by another thread part of the time; the
+  decompiles used are in `MOO3_RE/out/d99_annot.c` and older files there
+  (`dip5`, `dip7`, `msg3`, `sen`, `due8_direct`).
+- `moo3-sim/tests/original.rs` fails 6 of 13 with `MOO3_INSTALL_DIR` set,
+  because the install's `AutoSaveHistory` was overwritten (known). See the
+  PR for the run against main.

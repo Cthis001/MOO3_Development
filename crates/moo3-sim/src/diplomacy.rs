@@ -201,6 +201,7 @@ pub const END_SANCTIONS: u8 = 13;
 pub const DECLARE_WAR: u8 = 14;
 pub const PAY_TRIBUTE: u8 = 15;
 pub const CEASE_FIRE: u8 = 16;
+pub const CONDITIONAL_SURRENDER: u8 = 19;
 pub const UNCONDITIONAL_SURRENDER: u8 = 20;
 pub const NON_AGGRESSION_PACT: u8 = 21;
 pub const DEFENSIVE_ALLIANCE: u8 = 22;
@@ -255,6 +256,31 @@ pub fn is_peace(kind: u8) -> bool {
 /// `Non-Aggression Pact`, `Def Alliance`, `Full Alliance`.
 pub fn is_treaty(kind: u8) -> bool {
     (NON_AGGRESSION_PACT..=FULL_ALLIANCE).contains(&kind)
+}
+
+/// Kinds whose turn pays tribute ([`Message::tribute`]): `Pay Tribute`
+/// and the two surrenders, which carry one.
+pub fn pays_tribute(kind: u8) -> bool {
+    matches!(
+        kind,
+        PAY_TRIBUTE | CONDITIONAL_SURRENDER | UNCONDITIONAL_SURRENDER
+    )
+}
+
+/// The tribute an accepted surrender carries (its slot 4, `0x5c9630` and
+/// `0x5c97d0`, when its receiver reads it accepted): the sender pays its
+/// taxes (slot 33) times 2 to 6, over 200, for a conditional surrender,
+/// or times 3 to 7, over 100, for an unconditional one, drawn from `rng`
+/// (the original's game stream, `[0x9d8d94] + 0xb0`). Other kinds carry
+/// none.
+pub fn surrender_tribute(kind: u8, taxes: i64, rng: &mut GameRng) -> i64 {
+    // The original works in 32 bits.
+    let taxes = i64::from(taxes as i32);
+    match kind {
+        CONDITIONAL_SURRENDER => taxes * rng.range_i64(2, 7) / 200,
+        UNCONDITIONAL_SURRENDER => taxes * rng.range_i64(3, 8) / 100,
+        _ => 0,
+    }
 }
 
 /// A pronouncement, `Attaboy` to `Pay Tribute`: it needs no answer.
@@ -317,6 +343,12 @@ pub struct Message {
     /// The enemy an ally is asked to fight (`+0x4c` of `Fullfill Full
     /// Obligation`).
     pub against: Option<EmpireId>,
+    /// AU a turn of tribute the sender pays the receiver: a `Pay
+    /// Tribute`'s amount (`+0x50`), or the tribute an accepted surrender
+    /// carries (`+0x4c`, made by its slot 4: [`surrender_tribute`]). Each
+    /// turn it is kept, it adds to the payer's tribute paid and the
+    /// receiver's tribute received ([`Gain`]).
+    pub tribute: i64,
 }
 
 impl Message {
@@ -340,6 +372,7 @@ impl Message {
             items: Default::default(),
             counter: Vec::new(),
             against: None,
+            tribute: 0,
         }
     }
 
@@ -708,6 +741,11 @@ impl StableHash for Message {
             h.u8(0x45);
             h.value(e);
         }
+        // Only tribute is hashed, so games without it hash as before.
+        if self.tribute != 0 {
+            h.u8(0x54);
+            h.i64(self.tribute);
+        }
         let counter = std::slice::from_ref(&self.counter);
         for (tag, lists) in [(0x49, &self.items[..]), (0x43, counter)] {
             if lists.iter().all(|l| l.is_empty()) {
@@ -799,6 +837,9 @@ pub struct Party {
     pub gross_product: i64,
     /// Research points (`+0x110`, slot 207).
     pub research: i64,
+    /// Taxes this turn (`+0x30`, slot 33), which a surrender's tribute
+    /// is reckoned from.
+    pub taxes: i64,
     /// Government series (slot 97): 0 Unique, 1 Absolutist, 2
     /// Representative, 3 Collectivist.
     pub series: u8,
@@ -1507,6 +1548,19 @@ fn ongoing(r: &mut Relation, lo: &Party, hi: &Party, rng: &mut GameRng, gains: &
     for m in held.into_iter().flatten().chain(&r.pronouncements) {
         if !m.lapses() {
             lists.push((m.from, m.list(3).to_vec()));
+            // A tribute's turn (`0x5c93c0`; a surrender's, `0x5c9600`,
+            // runs the tribute it carries): the payer's tribute paid and
+            // the receiver's tribute received grow by its amount.
+            if m.tribute != 0 && pays_tribute(m.kind) {
+                gains.push(Gain {
+                    tribute_paid: m.tribute,
+                    ..Gain::new(m.from)
+                });
+                gains.push(Gain {
+                    tribute_received: m.tribute,
+                    ..Gain::new(m.to)
+                });
+            }
         }
     }
     for (from, list) in lists {
@@ -1533,6 +1587,22 @@ pub struct Gain {
     pub empire: EmpireId,
     pub income: i64,
     pub research: i64,
+    /// Tribute received and paid this turn (empire slots 305 and 306,
+    /// `+0x33c` and `+0x340`), which only add to the empire's totals.
+    pub tribute_received: i64,
+    pub tribute_paid: i64,
+}
+
+impl Gain {
+    fn new(empire: EmpireId) -> Self {
+        Gain {
+            empire,
+            income: 0,
+            research: 0,
+            tribute_received: 0,
+            tribute_paid: 0,
+        }
+    }
 }
 
 /// A trade agreement's turn (slot 18, after its `OngoingMods`), `from`
@@ -1588,9 +1658,8 @@ fn trade_turn(
                     amount = (Fixed::from_int(amount) * p.mods.mul(tag)).trunc();
                 }
                 gains.push(Gain {
-                    empire: p.id,
                     income: amount,
-                    research: 0,
+                    ..Gain::new(p.id)
                 });
             }
             let least = to.gross_product.min(from.gross_product);
@@ -1606,15 +1675,13 @@ fn trade_turn(
             for p in [to, from] {
                 if pay < 0 {
                     gains.push(Gain {
-                        empire: p.id,
                         income: pay,
-                        research: 0,
+                        ..Gain::new(p.id)
                     });
                 } else if pay > 0 {
                     gains.push(Gain {
-                        empire: p.id,
-                        income: 0,
                         research: pay,
+                        ..Gain::new(p.id)
                     });
                 }
             }
@@ -1841,6 +1908,20 @@ fn receive(r: &mut Relation, i: usize, m: &Message, me: &Party) {
     }
 }
 
+/// What a promised `Pay Tribute` pays a turn (`0x5baba0`): what the item
+/// is worth to the message's sender (`+4`), over 18. The giver's worth is
+/// 18 times the tribute, so a tribute the sender offers pays it in full;
+/// one the sender asks for is worth 12 times it to the sender, so it pays
+/// two thirds (see `original-bugs.md`).
+pub fn promised_tribute(item: &crate::exchange::Item) -> i64 {
+    match item.goods {
+        crate::exchange::Goods::Promise {
+            kind: PAY_TRIBUTE, ..
+        } => i64::from(item.worth[0]) / 18,
+        _ => 0,
+    }
+}
+
 /// Roll a message's four lists.
 fn roll_lists(m: &mut Message, rules: &DiplomacyRules, rng: &mut GameRng) {
     if let Some(kind) = rules.messages.get(usize::from(m.kind)) {
@@ -1857,12 +1938,14 @@ fn roll_lists(m: &mut Message, rules: &DiplomacyRules, rng: &mut GameRng) {
 /// kept at once. About a third empire (`against`, `0x5bb1d0`), it goes to
 /// that empire, to be read in its turn, and `Trade3rdPartyPronounce`
 /// changes how `from` gets on with `to`, and the third empire with `to`.
+/// A promised `Pay Tribute` pays `tribute` a turn ([`promised_tribute`]).
 pub fn keep_promise(
     diplomacy: &mut Diplomacy,
     rules: &DiplomacyRules,
     parties: &[Party],
     (from, to): (EmpireId, EmpireId),
     (kind, against): (u8, Option<EmpireId>),
+    tribute: i64,
     rng: &mut GameRng,
 ) {
     let find = |id: EmpireId| parties.iter().find(|p| p.id == id);
@@ -1875,6 +1958,9 @@ pub fn keep_promise(
         };
         let i = usize::from(to != r.empires.0);
         let mut m = Message::new(kind, from, to, 3, true);
+        if kind == PAY_TRIBUTE {
+            m.tribute = tribute;
+        }
         roll_lists(&mut m, rules, rng);
         let outrage = take_effect(r, i, &m, (b, a), rules, rng);
         receive(r, i, &m, b);
@@ -2073,6 +2159,7 @@ pub fn settle_replies(
     diplomacy: &mut Diplomacy,
     rules: &DiplomacyRules,
     parties: &[Party],
+    rng: &mut GameRng,
 ) -> Vec<crate::exchange::HandOver> {
     let mut moved = Vec::new();
     let terms = &rules.trade;
@@ -2124,6 +2211,10 @@ pub fn settle_replies(
                 }
                 if accepted {
                     if let (Some(a), Some(b)) = (find(m.from), find(m.to)) {
+                        // A surrender's slot 4 makes its tribute first.
+                        if is_peace(m.kind) {
+                            m.tribute = surrender_tribute(m.kind, a.taxes, rng);
+                        }
                         for x in m.list(2).to_vec() {
                             relation_modifier(r, a, b, &x);
                         }
@@ -2458,6 +2549,7 @@ mod tests {
             mods: Modifiers::default(),
             gross_product: 0,
             research: 0,
+            taxes: 0,
             series: 0,
             member: false,
         }
@@ -2794,7 +2886,7 @@ mod tests {
         assert_eq!(rel.sides[1].flags & DEMANDED, 0);
         assert_eq!(rel.stance, Stance::Neutral);
         // It is not kept.
-        settle_replies(&mut d, &r, &[a, b]);
+        settle_replies(&mut d, &r, &[a, b], &mut GameRng::new(0));
         assert!(d.relations[0].pronouncements.is_empty());
     }
 
@@ -2825,13 +2917,13 @@ mod tests {
             };
             turn(&mut d);
             d.reply(b.id, a.id, 0, answer, 3).unwrap();
-            settle_replies(&mut d, &r, &parties);
+            settle_replies(&mut d, &r, &parties, &mut GameRng::new(0));
             join_wars(&mut d, &r, &parties, &mut GameRng::new(2));
             let war = |d: &Diplomacy| d.relation(b.id, c.id).unwrap().stance;
             assert_eq!(war(&d), stance);
             // The ally had cause, and the declaration is kept.
             turn(&mut d);
-            settle_replies(&mut d, &r, &parties);
+            settle_replies(&mut d, &r, &parties, &mut GameRng::new(0));
             join_wars(&mut d, &r, &parties, &mut GameRng::new(2));
             let rel = d.relation(b.id, c.id).unwrap();
             assert_eq!(rel.stance, stance);
@@ -2888,7 +2980,7 @@ mod tests {
         assert_eq!(rel.war_turns, 0);
         assert_eq!(rel.sides[1].means_war, 0);
         // Settled, the declaration is kept.
-        settle_replies(&mut d, &r, &[a.clone(), b.clone()]);
+        settle_replies(&mut d, &r, &[a.clone(), b.clone()], &mut GameRng::new(0));
         assert!(d.relations[0].war_declaration.is_some());
         lose_contact(&mut d, a.id, b.id);
         assert_eq!(d.relations[0].sides[1].flags, 0);
@@ -2930,11 +3022,11 @@ mod tests {
         assert_eq!(d.relations[0].relation, 10);
         assert_eq!(d.relations[0].sides[0].reactions[5], before - 20);
         assert!(d.reply(b.id, a.id, 0, status::REFUSED, 3).is_err());
-        let moved = settle_replies(&mut d, &r, &parties);
+        let moved = settle_replies(&mut d, &r, &parties, &mut GameRng::new(0));
         assert_eq!(moved.len(), 1);
         assert_eq!((moved[0].from, moved[0].to), (a.id, b.id));
         assert!(d.relations[0].sides[1].read.is_empty());
-        assert!(settle_replies(&mut d, &r, &parties).is_empty());
+        assert!(settle_replies(&mut d, &r, &parties, &mut GameRng::new(0)).is_empty());
 
         // A demand and an exchange only when accepted.
         for kind in [DEMAND, EXCHANGE] {
@@ -2948,7 +3040,7 @@ mod tests {
                 d.send(m).unwrap();
                 read(&mut d);
                 d.reply(b.id, a.id, 0, answer, 3).unwrap();
-                let moved = settle_replies(&mut d, &r, &parties);
+                let moved = settle_replies(&mut d, &r, &parties, &mut GameRng::new(0));
                 let ways: Vec<_> = moved.iter().map(|m| (m.from, m.to)).collect();
                 match (answer, kind) {
                     (status::REFUSED, _) => assert!(ways.is_empty()),
@@ -2987,7 +3079,7 @@ mod tests {
             d.reply(b.id, a.id, 0, status::REFUSED, 3).unwrap();
             assert!(d.relations[0].sides[1].read[0].counter.is_empty());
             d.counter(pair, 0, 3, wanted.clone()).unwrap();
-            assert!(settle_replies(&mut d, &r, &parties).is_empty());
+            assert!(settle_replies(&mut d, &r, &parties, &mut GameRng::new(0)).is_empty());
             assert_eq!(read(&mut d, 0), 1, "the sender hears of it");
             // Only the other empire can make one.
             let own = (a.id, b.id);
@@ -2995,7 +3087,7 @@ mod tests {
             if answer != status::COUNTER {
                 d.reply(a.id, b.id, 0, answer, 3).unwrap();
             }
-            let moved = settle_replies(&mut d, &r, &parties);
+            let moved = settle_replies(&mut d, &r, &parties, &mut GameRng::new(0));
             let kept = |d: &Diplomacy| d.relations[0].treaty.is_some();
             match answer {
                 status::ACCEPTED => {
@@ -3008,7 +3100,7 @@ mod tests {
             assert!(!kept(&d), "the other empire reads the answer first");
             let heard = usize::from(answer != status::COUNTER);
             assert_eq!(read(&mut d, 1), heard);
-            assert!(settle_replies(&mut d, &r, &parties).is_empty());
+            assert!(settle_replies(&mut d, &r, &parties, &mut GameRng::new(0)).is_empty());
             assert_eq!(kept(&d), answer == status::ACCEPTED);
         }
     }
@@ -3047,7 +3139,7 @@ mod tests {
         assert!(d.reply(a.id, b.id, 0, status::ACCEPTED, 2).is_err());
         d.reply(b.id, a.id, 0, status::ACCEPTED, 2).unwrap();
         d.relations[0].relation = 10;
-        settle_replies(&mut d, &r, &parties);
+        settle_replies(&mut d, &r, &parties, &mut GameRng::new(0));
         // Accepted: the full 40 from 0 to 66.
         assert_eq!(d.relations[0].relation, 50);
         assert_eq!(d.relations[0].sides[0].inbox.len(), 1, "back to the sender");
@@ -3061,7 +3153,7 @@ mod tests {
             &mut Vec::new(),
         );
         assert_eq!(d.relations[0].sides[0].read.len(), 1);
-        settle_replies(&mut d, &r, &parties);
+        settle_replies(&mut d, &r, &parties, &mut GameRng::new(0));
         assert!(d.relations[0].treaty.is_some());
         assert!(d.hostile(a.id, b.id), "the stance changes in the next turn");
         relation_turn(
@@ -3101,7 +3193,7 @@ mod tests {
             &mut Vec::new(),
         );
         d.reply(b.id, a.id, 0, status::STALL, 5).unwrap();
-        settle_replies(&mut d, &r, &parties);
+        settle_replies(&mut d, &r, &parties, &mut GameRng::new(0));
         assert_eq!(d.relations[0].sides[1].inbox.len(), 1);
         relation_turn(
             &mut d.relations[0],
@@ -3114,7 +3206,7 @@ mod tests {
         );
         assert_eq!(d.relations[0].sides[1].flags & 0x200, 0x200);
         // A stalled message keeps its answer until it gets another.
-        settle_replies(&mut d, &r, &parties);
+        settle_replies(&mut d, &r, &parties, &mut GameRng::new(0));
         assert_eq!(d.relations[0].sides[1].inbox.len(), 1);
         relation_turn(
             &mut d.relations[0],
@@ -3126,7 +3218,7 @@ mod tests {
             &mut Vec::new(),
         );
         d.reply(b.id, a.id, 0, status::NO_ANSWER, 3).unwrap();
-        settle_replies(&mut d, &r, &parties);
+        settle_replies(&mut d, &r, &parties, &mut GameRng::new(0));
         let rel = &d.relations[0];
         assert!(rel
             .sides
@@ -3315,8 +3407,17 @@ mod tests {
         let [a, b, c] = [0, 1, 2].map(EmpireId);
         let mut rng = GameRng::new(4);
         // Tribute is paid at once, and stays.
-        keep_promise(&mut d, &r, &parties, (b, a), (PAY_TRIBUTE, None), &mut rng);
+        keep_promise(
+            &mut d,
+            &r,
+            &parties,
+            (b, a),
+            (PAY_TRIBUTE, None),
+            9,
+            &mut rng,
+        );
         let pair = d.relation(a, b).unwrap();
+        assert_eq!(pair.pronouncements[0].tribute, 9, "its amount");
         assert_eq!(pair.side(b).unwrap().flags, PAYS_TRIBUTE);
         assert_eq!(pair.side(a).unwrap().flags, GETS_TRIBUTE);
         assert_eq!(pair.pronouncements.len(), 1);
@@ -3326,6 +3427,7 @@ mod tests {
             &parties,
             (a, b),
             (END_THEIR_TRIBUTE, None),
+            0,
             &mut rng,
         );
         let pair = d.relation_mut(a, b).unwrap();
@@ -3335,7 +3437,7 @@ mod tests {
         // Sanctions on a third empire wait for it to read them, and it
         // blames the empire they were promised to.
         let promise = (IMPOSE_SANCTIONS, Some(c));
-        keep_promise(&mut d, &r, &parties, (a, b), promise, &mut rng);
+        keep_promise(&mut d, &r, &parties, (a, b), promise, 0, &mut rng);
         assert!(d.relation(a, b).unwrap().relation > 0);
         assert!(d.relation(b, c).unwrap().relation < 0);
         let wronged = d.relation(a, c).unwrap();
@@ -3379,7 +3481,7 @@ mod tests {
                 &mut gains,
                 &mut Vec::new(),
             );
-            settle_replies(d, &r, &parties);
+            settle_replies(d, &r, &parties, &mut GameRng::new(0));
             gains.first().map_or(0, |g| g.income)
         };
         assert_eq!(turn(&mut d), 40, "nothing in the way");
@@ -3443,7 +3545,7 @@ mod tests {
         assert!(rel.sides[1].casus_belli > 66);
         assert_eq!(rel.sides[0].flags, PAYS_TRIBUTE);
         assert_eq!(rel.sides[1].flags, GETS_TRIBUTE);
-        settle_replies(&mut d, &r, &parties);
+        settle_replies(&mut d, &r, &parties, &mut GameRng::new(0));
         assert_eq!(d.relations[0].pronouncements.len(), 1, "kept");
         // The receiver lets the payer off.
         d.send(Message::new(END_THEIR_TRIBUTE, b.id, a.id, 3, false))
@@ -3460,6 +3562,97 @@ mod tests {
         let rel = &d.relations[0];
         assert_eq!((rel.sides[0].flags, rel.sides[1].flags), (0, 0));
         assert!(rel.pronouncements.is_empty());
+    }
+
+    #[test]
+    fn a_kept_tribute_adds_to_both_totals_each_turn() {
+        let r = rules();
+        let (a, b) = (party(0, 0, 0), party(1, 0, 0));
+        let mut d = Diplomacy::default();
+        establish(&mut d, &r, &a, &b, 1);
+        let mut m = Message::new(PAY_TRIBUTE, a.id, b.id, 3, true);
+        m.status = status::DONE;
+        m.tribute = 40;
+        d.relations[0].pronouncements.push(m);
+        let mut rng = GameRng::new(1);
+        for turn in 1..=2 {
+            let mut gains = Vec::new();
+            relation_turn(
+                &mut d.relations[0],
+                &r,
+                &a,
+                &b,
+                &mut rng,
+                &mut gains,
+                &mut Vec::new(),
+            );
+            let sum = |id: EmpireId, f: fn(&Gain) -> i64| -> i64 {
+                gains.iter().filter(|g| g.empire == id).map(f).sum()
+            };
+            assert_eq!(sum(a.id, |g| g.tribute_paid), 40, "turn {turn}");
+            assert_eq!(sum(b.id, |g| g.tribute_received), 40);
+            assert_eq!(sum(a.id, |g| g.tribute_received), 0);
+            // No money moves with it.
+            assert!(gains.iter().all(|g| g.income == 0));
+        }
+    }
+
+    #[test]
+    fn an_accepted_surrender_carries_a_tribute() {
+        let r = rules();
+        let (mut a, b) = (party(0, 0, 0), party(1, 0, 0));
+        a.taxes = 1000;
+        let parties = [a.clone(), b.clone()];
+        for (kind, lo, hi) in [
+            (CONDITIONAL_SURRENDER, 10, 30),
+            (UNCONDITIONAL_SURRENDER, 30, 70),
+        ] {
+            let mut d = Diplomacy::default();
+            establish(&mut d, &r, &a, &b, 1);
+            let mut m = Message::new(kind, a.id, b.id, 3, false);
+            m.status = status::ACCEPTED;
+            d.relations[0].sides[1].read.push(m);
+            settle_replies(&mut d, &r, &parties, &mut GameRng::new(4));
+            let back = &d.relations[0].sides[0].inbox;
+            assert_eq!(back.len(), 1, "back to the sender");
+            let t = back[0].tribute;
+            assert!((lo..=hi).contains(&t), "{kind}: {t}");
+            // Kept by the sender, it pays every turn.
+            settle_replies(&mut d, &r, &parties, &mut GameRng::new(4));
+        }
+        // Refused, or another peace, carries none.
+        let mut d = Diplomacy::default();
+        establish(&mut d, &r, &a, &b, 1);
+        let mut m = Message::new(CEASE_FIRE, a.id, b.id, 3, false);
+        m.status = status::ACCEPTED;
+        d.relations[0].sides[1].read.push(m);
+        settle_replies(&mut d, &r, &parties, &mut GameRng::new(4));
+        assert_eq!(d.relations[0].sides[0].inbox[0].tribute, 0);
+        assert_eq!(
+            surrender_tribute(CONDITIONAL_SURRENDER, 0, &mut GameRng::new(1)),
+            0
+        );
+    }
+
+    #[test]
+    fn a_promised_tribute_pays_the_senders_worth_over_18() {
+        use crate::exchange::{Goods, Item};
+        let item = |worth| Item {
+            goods: Goods::Promise {
+                kind: PAY_TRIBUTE,
+                against: None,
+            },
+            worth,
+        };
+        // Offered: 18 times the tribute to the sender, who pays it.
+        assert_eq!(promised_tribute(&item([18 * 7, 12 * 7])), 7);
+        // Asked for: the sender's worth is 12 times it, so two thirds.
+        assert_eq!(promised_tribute(&item([12 * 9, 18 * 9])), 6);
+        let other = Item {
+            goods: Goods::Tech(3),
+            worth: [180, 0],
+        };
+        assert_eq!(promised_tribute(&other), 0);
     }
 
     #[test]
