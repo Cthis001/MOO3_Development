@@ -615,7 +615,7 @@ type LabelKey = (String, [u8; 3], u32);
 /// The galaxy map's fleet panel (`MainUI_Fleets_Panel`), opened by a
 /// click on a ship picture: one empire's task forces at a star, or one
 /// on a lane (plan 7.14, C5).
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Debug, Clone, PartialEq)]
 struct FleetPanel {
     star: moo3_core::StarId,
     owner: EmpireId,
@@ -626,6 +626,10 @@ struct FleetPanel {
     first: usize,
     /// The picked task force's details' first line shown.
     detail: usize,
+    /// The task forces a click on a star sends: the picked line's alone,
+    /// or those Ctrl+click added (empty until a line is clicked: then the
+    /// picked line's).
+    chosen: Vec<moo3_core::TaskForceId>,
     /// Where the panel's top-left corner goes, in layout units.
     at: [f32; 2],
 }
@@ -708,6 +712,39 @@ fn fleet_rows<'a>(state: &'a GameState, panel: &FleetPanel) -> Vec<&'a moo3_sim:
             None => t.star == panel.star && t.travel.is_none(),
         })
         .collect()
+}
+
+/// The task forces among `rows` that a click on a star sends: those
+/// chosen with Ctrl+click, else the picked line's.
+fn fleet_chosen(
+    rows: &[&moo3_sim::fleet::TaskForce],
+    panel: &FleetPanel,
+) -> Vec<moo3_core::TaskForceId> {
+    let chosen: Vec<_> = panel
+        .chosen
+        .iter()
+        .copied()
+        .filter(|c| rows.iter().any(|t| t.id == *c))
+        .collect();
+    if chosen.is_empty() {
+        rows.get(panel.picked).map(|t| t.id).into_iter().collect()
+    } else {
+        chosen
+    }
+}
+
+/// How big the galaxy map draws a star picture, as a share of the
+/// picture's own size on the 800 by 600 screen, at camera zoom `zoom`
+/// (window pixels a parsec) in a window that scales that screen by
+/// `screen`. The original's stars shrink as its map zooms out: at its
+/// opening zoom (6 pixels a parsec) its flares are about 17 pixels across
+/// where the whole picture is 33 (turn-1 capture), so 0.55 there, in
+/// step with the zoom, down to small dots and never past the picture's
+/// own size.
+fn map_star_scale(zoom: f32, screen: f32) -> f32 {
+    const AT_OPENING: f32 = 0.55;
+    let opening = moo3_client::camera::OPENING_ZOOM * screen.max(0.01);
+    (AT_OPENING * zoom / opening).clamp(0.2, 1.0)
 }
 
 /// A picture cut to the box `lo`..`hi` (window pixels); `None` when
@@ -1245,9 +1282,10 @@ impl Hud {
         else {
             return Vec::new();
         };
-        let Some(panel) = self.fleet_panel else {
+        let Some(panel) = self.fleet_panel.as_ref() else {
             return Vec::new();
         };
+        let chosen = fleet_chosen(&rows, panel);
         let mut out = lay_out(layout, origin, &view, painter);
         let areas = moo3_client::screen::areas(layout, origin, &view);
         let Some(list) = areas.iter().find(|a| a.name == FLEET_LIST_BOX) else {
@@ -1274,7 +1312,7 @@ impl Hud {
             .enumerate()
         {
             let y = list.at[1] + n as f32 * FLEET_ROW;
-            if i == panel.picked {
+            if i == panel.picked || chosen.contains(&t.id) {
                 if let Some(lit) = moo3_client::screen::Painter::picture(painter, "c4white_semi") {
                     out.push(Placed {
                         image: lit,
@@ -1298,19 +1336,27 @@ impl Hud {
                 continue;
             };
             let ships = t.rings.core.len() + t.rings.escorts.len() + t.rings.pickets.len();
-            let to = t
-                .route
-                .last()
-                .copied()
+            // This turn's orders count: where it will go once they are in,
+            // and, for the player's own, in how many turns.
+            let mine = player == Some(t.owner);
+            let heading = moo3_client::orders::heading(state, t.id, queued);
+            let to = heading
+                .map(|(s, _)| s)
                 .or(t.travel.as_ref().map(|l| l.to))
                 .or(t.colonize.map(|c| c.0));
             let dest = match to {
-                Some(s) if player == Some(t.owner) => state
-                    .galaxy
-                    .names
-                    .get(s.0 as usize)
-                    .cloned()
-                    .unwrap_or_default(),
+                Some(s) if mine => {
+                    let name = state
+                        .galaxy
+                        .names
+                        .get(s.0 as usize)
+                        .cloned()
+                        .unwrap_or_default();
+                    match heading.and_then(|(_, eta)| eta) {
+                        Some(n) => format!("{name} ({n})"),
+                        None => name,
+                    }
+                }
                 Some(_) => "Unknown".to_owned(),
                 None => "None".to_owned(),
             };
@@ -1358,7 +1404,7 @@ impl Hud {
         let ids: Vec<moo3_core::TaskForceId> = rows.iter().map(|t| t.id).collect();
         let list = areas.iter().find(|a| a.name == FLEET_LIST_BOX).cloned();
         let hit = moo3_client::screen::hit(&areas, q).map(|a| a.name.clone());
-        let picked = self.fleet_panel.map_or(0, |p| p.picked);
+        let picked = self.fleet_panel.as_ref().map_or(0, |p| p.picked);
         let picked_id = ids.get(picked).copied();
         let disabled = |b: &str| view.buttons.get(b) == Some(&3);
         match hit.as_deref() {
@@ -1403,6 +1449,25 @@ impl Hud {
                 } else {
                     let i = panel.first + (y / FLEET_ROW) as usize;
                     if i < ids.len() {
+                        let id = ids[i];
+                        if self.keys.control_key() {
+                            // Ctrl+click adds the line to those a star
+                            // click sends, or takes it out.
+                            if panel.chosen.is_empty() {
+                                if let Some(&old) = ids.get(panel.picked) {
+                                    panel.chosen.push(old);
+                                }
+                            }
+                            match panel.chosen.iter().position(|&c| c == id) {
+                                Some(k) if panel.chosen.len() > 1 => {
+                                    panel.chosen.remove(k);
+                                }
+                                Some(_) => {}
+                                None => panel.chosen.push(id),
+                            }
+                        } else {
+                            panel.chosen = vec![id];
+                        }
                         panel.picked = i;
                         panel.detail = 0;
                         moo3_client::screen::set_pressed(moo3_client::screen::LIST_PICK);
@@ -1411,6 +1476,31 @@ impl Hud {
             }
         }
         Some((true, None))
+    }
+
+    /// A click on star `to` while the fleet panel shows the player's own
+    /// task forces: the orders that send the chosen ones there along the
+    /// lanes (Shift: on from where they were going), as the original's
+    /// map does. `None` when the panel is not open on the player's forces,
+    /// or the star is the one they are at: the click then works as before.
+    fn fleet_panel_send(
+        &self,
+        state: &GameState,
+        player: Option<EmpireId>,
+        queued: &[Command],
+        to: moo3_core::StarId,
+    ) -> Option<Vec<Command>> {
+        let me = player?;
+        let (_, _, _, rows) = self.fleet_panel_parts(state, player, queued)?;
+        let panel = self.fleet_panel.as_ref()?;
+        if panel.owner != me || (panel.moving.is_none() && to == panel.star) {
+            return None;
+        }
+        let chosen = fleet_chosen(&rows, panel);
+        let append = self.keys.shift_key();
+        Some(moo3_client::orders::send_picked(
+            state, me, &chosen, to, append, queued,
+        ))
     }
 
     /// Opens the fleet panel for the ship picture at window point `p`,
@@ -1453,6 +1543,7 @@ impl Hud {
             picked: 0,
             first: 0,
             detail: 0,
+            chosen: Vec::new(),
             at: [x, y],
         });
         true
@@ -7473,7 +7564,8 @@ impl Hud {
                 .map_or("", |s| s.star.spectral.as_str());
             let name = scene::star_picture(star.kind, spectral);
             if let Some(p) = self.star_pictures.get(name) {
-                let size = [p.width as f32 * scale, p.height as f32 * scale];
+                let k = scale * map_star_scale(camera.zoom, s);
+                let size = [p.width as f32 * k, p.height as f32 * k];
                 out.push(Placed {
                     image: p.clone(),
                     at: [px[0] - size[0] / 2.0, px[1] - size[1] / 2.0],
@@ -9605,8 +9697,25 @@ impl ApplicationHandler for App {
                         self.cursor,
                         12.0,
                     );
+                    // With task forces picked in the fleet panel, a click
+                    // on a star sends them there.
+                    let sent = at
+                        .filter(|_| !pressed && left && click.is_some() && self.dragging)
+                        .and_then(|to| {
+                            self.hud.fleet_panel_send(
+                                &self.session.state,
+                                self.session.player,
+                                self.session.queued(),
+                                to,
+                            )
+                        });
                     if pressed {
                         self.pressed_at = Some(self.cursor);
+                    } else if let Some(orders) = sent {
+                        for order in orders {
+                            self.session.queue(order);
+                        }
+                        self.refresh();
                     } else if click.is_some()
                         && self.dragging
                         && left
@@ -10131,9 +10240,18 @@ fn main() -> ExitCode {
                 hud.end_turn(&mut session);
             }
             let star = moo3_client::scene::star_at(&session.state, &camera, at, 12.0);
-            let fleet =
-                !used && !right && hud.open_fleet_panel(&session.state, player, &camera, at);
-            if !used && !right && !fleet {
+            let sent = star
+                .filter(|_| !used && !right)
+                .and_then(|to| hud.fleet_panel_send(&session.state, player, session.queued(), to));
+            let fleet = sent.is_none()
+                && !used
+                && !right
+                && hud.open_fleet_panel(&session.state, player, &camera, at);
+            if let Some(orders) = sent {
+                for order in orders {
+                    session.queue(order);
+                }
+            } else if !used && !right && !fleet {
                 hud.fleet_panel = None;
                 hud.selected = star;
                 if let (true, Some(star)) = (double, star) {

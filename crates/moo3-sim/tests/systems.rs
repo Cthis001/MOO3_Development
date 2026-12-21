@@ -1710,6 +1710,88 @@ fn waypoint_orders_move_a_task_force() {
     assert_eq!(s.fleets.ships[ship.0 as usize].star, next);
 }
 
+/// The map's move order: the lane path the empire knows from its home to a
+/// star two links away, sent as waypoints, gets the task force there in
+/// the turns `travel::eta` says.
+#[test]
+fn a_planned_path_arrives_when_the_eta_says() {
+    use moo3_core::StarId;
+    use moo3_sim::{Command, CommandBuffer, Controller, EmpireSetup, GameState, Issuer};
+    let config = fleet_config();
+    let setups: Vec<_> = (0..2)
+        .map(|i| EmpireSetup {
+            name: format!("E{i}"),
+            controller: if i == 0 {
+                Controller::Human
+            } else {
+                Controller::Ai
+            },
+            start: Default::default(),
+            race: 0,
+            banner: Default::default(),
+            picks: None,
+        })
+        .collect();
+    let mut s = GameState::with_empires(5, &config, &setups);
+    let me = s.empires[1].id;
+    let home = s.empires[1].home.unwrap();
+    let tf = s
+        .fleets
+        .task_forces
+        .iter()
+        .find(|t| t.owner == me && t.active())
+        .unwrap()
+        .id;
+    assert!(moo3_sim::travel::path(&s, me, home, home).is_empty());
+    // A star two lane links from home, through a star the empire knows.
+    let next = |from: StarId| -> Vec<StarId> {
+        s.galaxy
+            .lanes
+            .iter()
+            .filter_map(|l| {
+                (l.from == from)
+                    .then_some(l.to)
+                    .or((l.to == from).then_some(l.from))
+            })
+            .collect()
+    };
+    let first = next(home);
+    let far = first
+        .iter()
+        .flat_map(|&m| next(m))
+        .find(|t| *t != home && !first.contains(t))
+        .expect("a star two links away");
+    let path = moo3_sim::travel::path(&s, me, home, far);
+    assert_eq!(path.last(), Some(&far));
+    assert!(path.len() >= 2, "{path:?}");
+    let eta = moo3_sim::travel::eta(&s, tf, &path).expect("an eta");
+    assert!(eta >= 1);
+    let mut b = CommandBuffer::new(Issuer::Empire(me), 0);
+    b.push(Command::AddWaypoint {
+        task_force: tf,
+        star: None,
+    });
+    for &star in &path {
+        b.push(Command::AddWaypoint {
+            task_force: tf,
+            star: Some(star),
+        });
+    }
+    let report = s.advance(&[b]);
+    assert!(report.rejected.is_empty(), "{:?}", report.rejected);
+    for _ in 1..eta {
+        let t = &s.fleets.task_forces[tf.0 as usize];
+        assert_ne!((t.star, t.travel), (far, None), "early");
+        s.advance_turn();
+    }
+    let t = &s.fleets.task_forces[tf.0 as usize];
+    assert_eq!(
+        (t.star, t.travel),
+        (far, None),
+        "{eta} turns along {path:?}"
+    );
+}
+
 /// A settler task force sent to a free planet in its home system lands its
 /// colony ship there at the end of the turn, and its mission ends.
 #[test]
