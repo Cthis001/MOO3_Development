@@ -1016,11 +1016,11 @@ struct Hud {
     analysed: Option<EmpireId>,
     /// The shipyards' NEW DESIGN tab.
     new_design: main_screen::NewDesign,
-    /// Whether the shipyards' design panel shows CURRENT DESIGNS (as it
-    /// opens, `0x90b084`) rather than NEW DESIGN, and the line of its
-    /// list picked.
+    /// Whether the shipyards' design panel shows CURRENT DESIGNS rather
+    /// than NEW DESIGN (as it opens, `0x90b084` set), and what CURRENT
+    /// DESIGNS has picked.
     design_current: bool,
-    design_pick: usize,
+    current_picks: main_screen::CurrentPicks,
     /// The planets screen's primary and secondary sorts.
     planet_sort: [usize; 2],
     /// The planets screen's ticked filters, a bit each ([`main_screen::PLANET_FILTERS`]).
@@ -1989,8 +1989,8 @@ impl Hud {
             budget_item: 0,
             analysed: None,
             new_design: Default::default(),
-            design_current: true,
-            design_pick: 0,
+            design_current: false,
+            current_picks: main_screen::CurrentPicks::default(),
             planet_sort: [0, 0],
             planet_filters: 0,
             planet_scroll: 0,
@@ -3003,7 +3003,7 @@ impl Hud {
             content.view.hide.push(main_screen::DESIGN_TAB_PANEL.into());
         } else if screen.name == main_screen::SHIPYARDS && self.design_current {
             if let Some((mut view, bucket, ..)) =
-                main_screen::current_design_view(state, player, &self.names, self.design_pick)
+                main_screen::current_design_view(state, player, &self.names, self.current_picks)
             {
                 // CURRENT DESIGNS' own layout goes where NEW DESIGN's is.
                 view.hide.push(main_screen::NEW_DESIGN_TAB.into());
@@ -3433,7 +3433,8 @@ impl Hud {
             return out;
         };
         let rows = (list.size[1] / main_screen::FLEET_ITEM_STEP).floor() as usize;
-        let lines = main_screen::fleet_lines(state, me, self.fleet_picks, &self.names);
+        let picks = self.fleet_picks_now(state, player);
+        let lines = main_screen::fleet_lines(state, me, picks, &self.names);
         for (i, line) in lines.into_iter().take(rows).enumerate() {
             let Some((item, var_name, var)) =
                 main_screen::fleet_item(state, me, line, &self.names, queued)
@@ -3459,7 +3460,7 @@ impl Hud {
                     vl, vn, to, &var, painter,
                 ));
             }
-            if self.fleet_picks.line == Some(line) {
+            if picks.line == Some(line) {
                 if let Some((hl, hn)) = root("FleetList_FleetHL") {
                     out.extend(moo3_client::screen::lay_out_node_at(
                         hl,
@@ -3471,8 +3472,86 @@ impl Hud {
                 }
             }
         }
+        out.extend(self.fleet_ship_marks(&areas, picks, state, player, painter));
         if let Some(menu) = self.fleet_picks.menu {
             out.extend(self.fleet_menu_pieces(&areas, menu, painter));
+        }
+        out
+    }
+
+    /// The FLEETS tab's picks with its line as the list shows it picked:
+    /// the first line when none is (`0x515440`).
+    fn fleet_picks_now(
+        &self,
+        state: &GameState,
+        player: Option<EmpireId>,
+    ) -> main_screen::FleetPicks {
+        match main_screen::shown_empire(state, player) {
+            Some(me) => main_screen::with_line(state, me, self.fleet_picks, &self.names),
+            None => self.fleet_picks,
+        }
+    }
+
+    /// The ship list's picked row lit (`FleetList_ShipHL`, `c4white_semi`)
+    /// and OBSOLETE in red over the rows of obsolete designs (`SDSRPLIO`,
+    /// `0x514310`), over the name and size as the original's.
+    fn fleet_ship_marks(
+        &self,
+        areas: &[moo3_client::screen::Area],
+        picks: main_screen::FleetPicks,
+        state: &GameState,
+        player: Option<EmpireId>,
+        painter: &mut InstallPainter<'_>,
+    ) -> Vec<Placed> {
+        use moo3_client::screen::Painter;
+        let mut out = Vec::new();
+        let Some(area) = areas.iter().find(|a| a.name == main_screen::FLEET_SHIPS) else {
+            return out;
+        };
+        let marks = main_screen::obsolete_ship_rows(state, player, picks, &self.names);
+        let fits = |row: usize| {
+            let y = area.at[1] + main_screen::TOP + row as f32 * main_screen::LINE;
+            (y + main_screen::LINE <= area.at[1] + area.size[1]).then_some(y)
+        };
+        if let Some(y) = (picks.ship < marks.len())
+            .then(|| fits(picks.ship))
+            .flatten()
+        {
+            out.push(solid(
+                [255, 255, 255, 80],
+                [area.at[0], y - 2.0],
+                [area.size[0], main_screen::LINE],
+            ));
+        }
+        let words = self.names.strings.get("SDSRPLIO").unwrap_or("OBSOLETE");
+        let style = TextStyle {
+            words: String::new(),
+            key: None,
+            size: 11.0,
+            font: 1,
+            align: moo3_client::screen::Align::Left,
+            valign: moo3_client::screen::Align::Centre,
+            wrap: false,
+            breaks: false,
+            one_line: false,
+            inset: 0.0,
+            drop: 0.0,
+            colour: Some([255, 0, 0]),
+        };
+        let k = painter.scale();
+        for (row, _) in marks.iter().enumerate().filter(|(_, o)| **o) {
+            let Some(y) = fits(row) else { continue };
+            if let Some(image) = painter.text(words, &style) {
+                let size = [image.width as f32 / k, image.height as f32 / k];
+                out.push(Placed {
+                    image,
+                    at: [
+                        area.at[0] + area.size[0] * 0.12,
+                        y + (main_screen::LINE - size[1]) / 2.0 - 6.0,
+                    ],
+                    size,
+                });
+            }
         }
         out
     }
@@ -3594,8 +3673,9 @@ impl Hud {
             .into_iter()
             .find(|a| a.name == main_screen::FLEETS_TAB_AT)?
             .at;
-        let content = main_screen::fleets_content(state, player, self.fleet_picks, &self.names);
-        let buttons = match self.fleet_picks.line {
+        let picks = self.fleet_picks_now(state, player);
+        let content = main_screen::fleets_content(state, player, picks, &self.names);
+        let buttons = match picks.line {
             Some(main_screen::FleetLine::TaskForce(id)) => {
                 let panel = self
                     .all
@@ -3619,9 +3699,10 @@ impl Hud {
             }
             // The reserve's and a system's ship buttons (Scrap Ship, Scrap
             // Design, Scrap Obsolete, Cancel One, Cancel Design, Cancel
-            // All), as the original shows them; the sim has no orders for
-            // them yet, so they are greyed.
-            Some(_) => {
+            // All), as the original shows them (`0x515a70`; none for the
+            // Delay Box); the sim has no orders for single ships yet, so
+            // they are greyed.
+            Some(main_screen::FleetLine::Reserves | main_screen::FleetLine::System(_)) => {
                 let panel = self
                     .all
                     .get(&main_screen::FLEET_SHIP_BUTTONS.to_ascii_lowercase());
@@ -3635,7 +3716,7 @@ impl Hud {
                     (p, s, c)
                 })
             }
-            None => None,
+            _ => None,
         };
         Some(((layout, at, content), buttons))
     }
@@ -3660,7 +3741,7 @@ impl Hud {
         use main_screen::FleetMenu;
         let ((layout, at, content), buttons) =
             self.fleets_panels(screen, origin, state, player, queued)?;
-        let mut picks = self.fleet_picks;
+        let mut picks = self.fleet_picks_now(state, player);
         let parts = moo3_client::screen::areas(layout, at, &content.view);
         if let Some(menu) = picks.menu.take() {
             let n = main_screen::fleet_menu_words(&self.names, menu).len();
@@ -3719,7 +3800,23 @@ impl Hud {
                 let row = ((q[1] - list.at[1]) / main_screen::FLEET_ITEM_STEP).floor();
                 if let Some(line) = (row >= 0.0).then(|| lines.get(row as usize)).flatten() {
                     moo3_client::screen::set_pressed(moo3_client::screen::LIST_PICK);
+                    if picks.line != Some(*line) {
+                        picks.ship = 0;
+                    }
                     picks.line = Some(*line);
+                }
+            }
+        }
+        // A row of the ship list picks it.
+        let ships = parts.iter().find(|a| a.name == main_screen::FLEET_SHIPS);
+        let table = content
+            .tables
+            .iter()
+            .find(|t| t.rect == main_screen::FLEET_SHIPS);
+        if let (Some(area), Some(t)) = (ships, table) {
+            if area.contains(q) {
+                if let Some(row) = t.row_at(area.at[1], q[1]) {
+                    picks.ship = row;
                 }
             }
         }
@@ -4905,12 +5002,19 @@ impl Hud {
                         self.ship_fleets = false;
                         return (true, None);
                     }
+                    // CURRENT DESIGNS picks its first design and the
+                    // armour line (`0x5182b0`); NEW DESIGN starts again
+                    // from the empire's last design (`0x5179f0`,
+                    // `0x517320`).
                     Some(main_screen::CURRENT_DESIGNS_TAB) if !self.ship_fleets => {
                         self.design_current = true;
+                        self.current_picks.design = 0;
+                        self.current_picks.part = 0;
                         return (true, None);
                     }
                     Some(main_screen::NEW_DESIGN_TAB) if !self.ship_fleets => {
                         self.design_current = false;
+                        main_screen::seed_new_design(state, player, &mut self.new_design);
                         return (true, None);
                     }
                     _ => {}
@@ -5584,17 +5688,63 @@ impl Hud {
                 }
             }
             if screen.name == main_screen::SHIPYARDS && !self.ship_fleets && self.design_current {
-                // A line of CURRENT DESIGNS' list picks its design.
+                // A line of CURRENT DESIGNS' list picks its design and
+                // its armour line (`0x517c10`).
                 if let Some((area, list)) = self.current_designs_list(state, player, origin) {
                     if area.contains(q) {
                         if let Some(row) = list.row_at(area.at[1], q[1]) {
                             if row < list.rows.len() {
-                                self.design_pick = row;
+                                self.current_picks.design = row;
+                                self.current_picks.part = 0;
                                 moo3_client::screen::set_pressed(moo3_client::screen::LIST_PICK);
                                 return (true, None);
                             }
                         }
                     }
+                }
+                // The filter boxes, Hide Obsolete and MARK OBSOLETE.
+                if let Some((tab, at)) = self.current_designs_at(screen, origin) {
+                    let parts = moo3_client::screen::areas(tab, at, &View::default());
+                    let filter = main_screen::DESIGN_FILTER_BOXES.iter().position(|key| {
+                        parts
+                            .iter()
+                            .any(|a| a.contains(q) && main_screen::area_is(a, key, at))
+                    });
+                    if let Some(k) = filter {
+                        // Stealth stays ALL: the port has no stealth
+                        // mark on designs yet.
+                        if k < 2 {
+                            main_screen::current_filter_click(
+                                state,
+                                player,
+                                k,
+                                right,
+                                &mut self.current_picks,
+                            );
+                        }
+                        return (true, None);
+                    }
+                    let on = |name: &str| parts.iter().any(|a| a.name == name && a.contains(q));
+                    if on(main_screen::HIDE_OBSOLETE) {
+                        self.current_picks.hide_obsolete = !self.current_picks.hide_obsolete;
+                        self.current_picks.design = 0;
+                        self.current_picks.part = 0;
+                        return (true, None);
+                    }
+                    if on(main_screen::MARK_OBSOLETE) {
+                        let order =
+                            main_screen::mark_obsolete_order(state, player, self.current_picks);
+                        return (true, order);
+                    }
+                }
+                // A line of the parts box picks that part (`0x516630`).
+                let line = content.tables.iter().find_map(|t| {
+                    let area = tables.iter().find(|a| a.name == t.rect && a.contains(q))?;
+                    t.row_at(area.at[1], q[1])
+                });
+                if let Some(row) = line {
+                    self.current_picks.part = row;
+                    return (true, None);
                 }
             }
             if screen.name == main_screen::SHIPYARDS && !self.ship_fleets && !self.design_current {
@@ -5929,6 +6079,15 @@ impl Hud {
                         }
                         self.tech_upcoming = None;
                         self.tech_info_scroll = 0;
+                    }
+                    // The shipyards' design panel opens on NEW DESIGN,
+                    // started again from the empire's last design
+                    // (`0x90b084` set, `0x517320`).
+                    if !same && target == main_screen::SHIPYARDS_FRAME {
+                        self.design_current = false;
+                        self.new_design = main_screen::NewDesign::default();
+                        self.current_picks.design = 0;
+                        self.current_picks.part = 0;
                     }
                 }
                 if area.name == main_screen::END_TURN && !right {
@@ -6540,6 +6699,9 @@ impl Hud {
         if screen.name == main_screen::SHIPYARDS && !self.ship_fleets && self.design_current {
             out.extend(self.current_designs_tab(screen, origin, state, player, painter));
         }
+        if screen.name == main_screen::SHIPYARDS && !self.ship_fleets {
+            out.extend(self.bucket_pick(screen, origin, &content, state, player));
+        }
         if screen.name == main_screen::PLANETS_SCREEN {
             out.extend(self.planet_lines(screen, origin, state, player, painter));
             if self.planets_location {
@@ -6802,6 +6964,49 @@ impl Hud {
         Some((tab, at))
     }
 
+    /// The parts box's picked line, lit with `c4white_semi` as the
+    /// original's (`0x516630`): CURRENT DESIGNS' picked part, or NEW
+    /// DESIGN's while no part list is open.
+    fn bucket_pick(
+        &self,
+        screen: &moo3_data::layout::Layout,
+        origin: [f32; 2],
+        content: &main_screen::ScreenContent,
+        state: &GameState,
+        player: Option<EmpireId>,
+    ) -> Option<Placed> {
+        let row = if self.design_current {
+            main_screen::current_design_view(state, player, &self.names, self.current_picks)?.5?
+        } else if self.new_design.adding.is_some() {
+            return None;
+        } else if self.new_design.started {
+            self.new_design.draft.as_ref()?;
+            self.new_design.part_pick?
+        } else {
+            0
+        };
+        let rows = content
+            .tables
+            .iter()
+            .find(|t| t.rect == "SDBucket")?
+            .rows
+            .len();
+        if row >= rows {
+            return None;
+        }
+        let area = moo3_client::screen::areas(screen, origin, &content.view)
+            .into_iter()
+            .find(|a| a.name == "SDBucket")?;
+        let y = area.at[1] + main_screen::TOP + row as f32 * main_screen::LINE;
+        (y + main_screen::LINE <= area.at[1] + area.size[1]).then(|| {
+            solid(
+                [255, 255, 255, 80],
+                [area.at[0], y - 2.0],
+                [area.size[0], main_screen::LINE],
+            )
+        })
+    }
+
     /// CURRENT DESIGNS' list: its box and its table.
     fn current_designs_list(
         &self,
@@ -6811,8 +7016,8 @@ impl Hud {
     ) -> Option<(moo3_client::screen::Area, main_screen::Table)> {
         let screen = self.all.get(&main_screen::SHIPYARDS.to_ascii_lowercase())?;
         let (tab, at) = self.current_designs_at(screen, origin)?;
-        let (.., list, _) =
-            main_screen::current_design_view(state, player, &self.names, self.design_pick)?;
+        let (.., list, _, _) =
+            main_screen::current_design_view(state, player, &self.names, self.current_picks)?;
         let area = moo3_client::screen::areas(tab, at, &View::default())
             .into_iter()
             .find(|a| a.name == main_screen::CURRENT_DESIGN_LIST)?;
@@ -6834,8 +7039,8 @@ impl Hud {
         let Some((tab, at)) = self.current_designs_at(screen, origin) else {
             return out;
         };
-        let Some((.., view, list, line)) =
-            main_screen::current_design_view(state, player, &self.names, self.design_pick)
+        let Some((.., view, list, line, _)) =
+            main_screen::current_design_view(state, player, &self.names, self.current_picks)
         else {
             return out;
         };
@@ -7720,7 +7925,7 @@ impl Hud {
                 // To the shipyards' FLEETS tab (`0x44d9b0`), where the
                 // port forms task forces.
                 if present {
-                    self.open = Some("MainUI_ShipDesignPanel_Frame".to_owned());
+                    self.open = Some(main_screen::SHIPYARDS_FRAME.to_owned());
                     self.ship_fleets = true;
                 }
                 done = true;

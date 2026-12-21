@@ -3602,6 +3602,7 @@ impl GameState {
                 | Command::BuildShips { .. }
                 | Command::AddDesign { .. }
                 | Command::DeleteDesign { .. }
+                | Command::SetDesignObsolete { .. }
                 | Command::FormTaskForce { .. }
                 | Command::FormExpedition { .. }
                 | Command::AddCasusBelli { .. }
@@ -5004,6 +5005,16 @@ impl GameState {
                     .filter(|d| !d.deleted)
                     .ok_or_else(|| Rejection::Invalid(format!("no design {design}")))?;
                 d.deleted = true;
+                Ok(())
+            }
+            (Issuer::Empire(id), Command::SetDesignObsolete { design, obsolete }) => {
+                let empire = self.empire_mut(id).ok_or(Rejection::NoSuchIssuer)?;
+                let d = empire
+                    .designs
+                    .get_mut(usize::from(*design))
+                    .filter(|d| !d.deleted)
+                    .ok_or_else(|| Rejection::Invalid(format!("no design {design}")))?;
+                d.obsolete = *obsolete;
                 Ok(())
             }
             (

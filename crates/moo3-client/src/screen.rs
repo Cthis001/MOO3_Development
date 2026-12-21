@@ -750,7 +750,15 @@ fn place(
             // Every button shows its picture: the first frame unless the
             // view lights, presses or greys it, or the pointer is on it
             // (the original's buttons draw their second frame then).
-            let mut frame = u32::from(view.buttons.get(&name).copied().unwrap_or(0).min(3));
+            // By `name@x,y` first, where buttons share a name.
+            let mut frame = u32::from(
+                view.buttons
+                    .get(&format!("{name}@{},{}", pos[0], pos[1]))
+                    .or_else(|| view.buttons.get(&name))
+                    .copied()
+                    .unwrap_or(0)
+                    .min(3),
+            );
             // A tab whose panel is open shows its pressed frame (the
             // bottom bar's TECHNOLOGY turns cream, a screen's RESEARCH tab
             // blue); the original's tab pictures stack up, lit and pressed.

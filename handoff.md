@@ -1,148 +1,63 @@
-# Handoff: two parallel threads, 2026-12-21
-
-Two threads ran in parallel; both notes are kept. Part 1: Resolving
-Remaining Space Combats and battle staging fixes (8.1, 8.2, PR #467).
-Part 2: Planets screen A to D (7.10, PR #465).
-
-## Part 1: Resolving Remaining Space Combats, scheduler defaults, battle staging fixes (8.1, 8.2)
+# Handoff: Shipyards SHIP DESIGN tabs and FLEETS tab (8.7), 2026-12-21
 
 This file holds only the last thread's notes for the next one. Each thread
 replaces it; it is not a log. Status lives in one place,
-[`docs/project-plan.md`](docs/project-plan.md) (rows 8.1 and 8.2). The
-previous handoffs: battle staging (8.1, 8.2), `git show 3d01db2:handoff.md`;
-star panel (8.3), `git show 3cb03f9:handoff.md`; Senate tab and SitRep
-wording (8.5, 8.6), `git show 6678bcc:handoff.md`.
+[`docs/project-plan.md`](docs/project-plan.md) (row 8.7). Previous
+handoffs: Resolving Remaining Space Combats and Planets screen A to D
+(8.1, 8.2, 7.10), `git show 27c7266:handoff.md`; battle staging,
+`git show 3d01db2:handoff.md`; star panel (8.3), `git show 3cb03f9:handoff.md`.
 
-### What this thread did
+## What this thread did
 
-One PR from branch `claude/project-thread-wwmynj`, in two parts (two commits), not merged (merging needs cthis's yes). No player build.
+One PR from branch `claude/shipyards-tabs-87`, not merged (merging needs
+cthis's yes). No player build. Plan: `docs/plans/8.7-shipyards.md`. Exe
+trace: `docs/reverse-engineering/ui-layouts.md`, "Shipyards: the design
+tabs and FLEETS, traced again (8.7)".
 
-**Part 1: the "Resolving Remaining Space
-Combats" screen and the scheduler's default.**
+- **SHIP DESIGN opens on NEW DESIGN.** `0x90b084` starts at 1 and 1 is
+  NEW DESIGN (`0x5179f0` sets it and fills the NEW DESIGN page with
+  `0x517320`); PR 462 read it the other way round. NEW DESIGN starts as a
+  copy of the empire's last design with a generated name (`SysCorOut077`).
+- **Both tabs' lower panes as the original.** The part list is the
+  original's bucket (`0x5094c0`): armour line, then `NN name`, at most
+  24 lines. CURRENT DESIGNS picks a design and its armour line, shows the
+  Size/Class/Mission/Cost/speed lines (`0x5006a0`), CLEAR QUEUED, and greys
+  CONFIRM.
+- **Shared code, same commit:** a picked part is lit and greys +, - and
+  REMOVE by its kind (`0x516630`); the size and mission ALL filters and
+  Hide Obsolete work; MARK OBSOLETE queues the new order
+  `Command::SetDesignObsolete` (tag 95; the AI's command `0x51`); the
+  capacity reads `used / capacity - 1` as the original (bug 91 in
+  `docs/original-bugs.md`).
+- **FLEETS tab:** the first line is picked when none is (`0x515440`), so
+  the ship list fills; costs are cut to whole numbers (fx_to_int); ship
+  rows of obsolete designs say OBSOLETE in red (`SDSRPLIO`); a ship row
+  click picks it; the six ship buttons show for the Reserves and system
+  lines only (`0x515a70`; none for the Delay Box).
 
-- Traced in the exe (write-up: `docs/reverse-engineering/ui-layouts.md`,
-  "Resolving Remaining Space Combats"): the screen is
-  `CombatSchedulerScreen.dat`'s `waiting` panel (`pic_waitingbkgd`, text
-  at 164,138, string `SCHWAIT0`), opened by `0x4883d0`. The original's
-  NEXT PHASE (`0x484c60`) opens it once every battle of the player's is
-  resolved, else asks `CEDEALL`; CEDE ALL (`0x484d20`) cedes and commits
-  the rest and opens it. The turn tick (`0x4b6430`) takes it down when
-  every battle is resolved and moves to bombardment (`SCHWAIT1`), then
-  ground (`SCHWAIT2`). No count or progress.
-- Client: the panel now also shows after NEXT PHASE or CEDE ALL, once the
-  battles the player chose to see are closed (`Hud::resolve_after`). In
-  `--screenshot` runs it shows after the click that put it up, and is gone
-  by the next click.
-- Text hooks' field 9 is the words' opacity (`0x72db40`):
-  `screen::text_opacity`. Only this panel's text has one below 1 (0.65),
-  which is why the original's words are lavender. Port and original now
-  match: `C:\Users\c_thi\MOO3_RE\resolving\compare_orig_port.png`.
-- Combat Scheduler rows start on Cede Control, as `0x4746c0` gives (2
-  unless the empire chose). The COMBAT ACTION buttons follow `0x4d0a50`
-  in both games (Intercept + Hold for fleets meeting where neither has
-  planets; Assault + Intercept + Blockade attacking a home): no change.
+Screenshots of the turn-100 save (`MOO3_RE\longrun\AutoSave_00100.gam`),
+before and after: `C:\Users\c_thi\MOO3_RE\shipyards87\` (`before_*`,
+`afterB_*` after the design tabs, `afterC_*` after FLEETS; `shots.sh`
+takes them). Originals: `docs/Screenshot Audit/Project Screenshots/Shipyard Button/`.
 
-**Part 2: `--battle` follow-ups.**
+## Left for the next thread (row 8.7)
 
-- `--battle invade` adds an escort (`moo3_sim::staging::escort`): ships of
-  the attacker's most-armed warship design in its other staged task force
-  until its ships at the target carry 3 times the defender's hull points
-  (at most 200). Not in the troops' task force, which a landing disbands
-  before the space battle.
-- Staging skipped the New Orions only by luck (their home had no planet of
-  theirs in the fixture); with the original's rules it picked Orion. Now
-  it skips them by id.
-- `--battle` with neither `--load` nor `--galaxy` is refused with a clear
-  message: the test galaxy a new game gets then has no planets or ships.
-  The sim also says so (`staging_refuses_a_galaxy_with_no_planets`).
+- **The six ship buttons** (Scrap Ship, Scrap Design, Scrap Obsolete,
+  Cancel One, Cancel Design, Cancel All) stay greyed: in the original they
+  only mark counts in the client (`0x512a00` to `0x512a60`, "SCRAP: n")
+  sent with the turn, and the sim has no per-ship scrap order yet (see the
+  8.9 gap orders 56, 76, 84).
+- **No OBSOLETE marks in the turn-100 save:** the port does not read a
+  design's obsolete flag from the original's saves, so the original's red
+  OBSOLETE rows (its Fleets_reserves screenshot) do not show until a
+  design is marked in the port.
+- **SELECTED ITEM INFORMATION** is empty: the original fills it from
+  description templates (`0x500b80`, `0x516290`), not ported.
+- The Stealth filter box (stays ALL), MARK OBSOLETE with Shift (`+0x114`),
+  and a size or class change keeping the draft's parts.
 
-### How it was checked
+## Checks
 
-- `driver.sh check` with `MOO3_INSTALL_DIR` (and `cargo test --workspace --no-fail-fast`): fmt, clippy
-  clean; all tests pass except six in `moo3-sim/tests/original.rs` that
-  compare with the install's `AutoSaveHistory` (`AutoSave_00195`/`196`),
-  which cthis's own play has overwritten (not touched here).
-- Part 2's new tests: `staged_invasions_bring_an_escort_that_wins`,
-  `real_staged_invasions_win_their_space_battle` (real rules, defender
-  given 25 more warships: the escort wins, 0 lost, 29 enemy lost, ground
-  battle fought), `staging_refuses_a_galaxy_with_no_planets`.
-- Screenshots in `C:\Users\c_thi\MOO3_RE\resolving`: `sched.png` (rows on
-  Cede Control), `after_next.png` (the panel after NEXT PHASE),
-  `control_next.png` (Control Combat, then NEXT PHASE: the battle),
-  `compare_orig_port.png`, `load100_invade_after.png` (turn-100 save).
-
-### What is left / seen
-
-- On the turn-100 autosave the staged invasion's space battle is a DRAW at
-  the time limit (escort 0 lost, Khanvonno 14 of 30 lost), also with twice
-  the escort: the other defenders are not reached in time. The ground
-  combat window opens. Worth a look in 8.1's QA (retreats? range?).
-- Not ported from the original's scheduler: per-battle COMMIT and the
-  CEDEALL question (the port fights the turn before the scheduler shows),
-  the panel's sound and twinkling stars, the bombardment and ground
-  versions, and its real length (it lasts until the others' battles end;
-  the port shows it 0.8 seconds).
-- The six `original.rs` tests need saves from `MOO3_RE\longrun` instead of
-  the install's overwritten `AutoSaveHistory`.
-
-## Part 2: Planets screen, parts A to D (7.10), 2026-12-21
-
-This file holds only the last thread's notes for the next one. Each thread
-replaces it; it is not a log. Status lives in one place,
-[`docs/project-plan.md`](docs/project-plan.md) (rows 7.10 and 5.10). The
-previous handoffs: battle staging (8.1, 8.2), `git show 3d01db2:handoff.md`
-(its open points on 8.2's landing order are still open); star panel (8.3),
-`git show 3cb03f9:handoff.md`; Senate tab and SitRep wording (8.5, 8.6),
-`git show 6678bcc:handoff.md`; QA report v16 (7.14), `git show a7455b6:handoff.md`.
-
-### What this thread did
-
-cthis asked for the planets screen first. Four parts, one commit each, all
-in one PR (#465) because the thread may push only to
-`claude/project-thread-4mcs1r`. No player build was made. Traces are in
-`docs/reverse-engineering/ui-layouts.md`.
-
-- **A, LOCATION map** (`7d731ca`): the original's background dust
-  (`0x566900`, new `dust.rs`, the galaxy's `settings` now kept), the
-  picked star's marker and name, glows 1.1 larger. No drag or zoom: the
-  original's map takes no input in that mode.
-- **B, planet information** (`ed7d771`): every field the sim supplies
-  (fertility, shipyard, specials, production, test tubes, research points,
-  DEA employment, productivity) and the REVENUE box as `0x576ac0` sums it
-  (new `spending::planet_spending` with expenses by kind). Tax arrows send
-  order 4 a percent at a time, 0 to 45%; Planet Econ AI sends order 72.
-- **C, PLANETARY INFRASTRUCTURE** (`73a6d93`): the list of PLANETARY: and
-  REGION n: with people, buildings, areas and zoned places; ADD TO REGION
-  zones a place for the drop-down's kind (order 62), changes a planned
-  place, or replaces an area of another kind (order 103); REMOVE THIS ITEM
-  marks an area to be pulled down (order 2) or clears a place. Queued
-  orders show at once.
-- **D, build list** (this commit): CURRENT BUILD ORDER entries take a click
-  to pick and a click on another to move the picked one there
-  (`MoveBuild`, as the original's drop at `0x575b40`); with an entry
-  picked BUILD ITEM reads SCRAP ITEM and removes it (`RemoveBuild`,
-  `0x5750e0`); the lock `LckMltQR` sends `SetRepeat` (order 102,
-  `0x576460`).
-
-### How it was checked
-
-- `driver.sh check` exit 0. Client tests with the install: 206 pass,
-  including new checks for each part's orders being accepted by the sim.
-- Before/after screenshots of the turn-100 autosave in
-  `C:\Users\c_thi\MOO3_RE\planets1` (`after_loc*`, `after_info*`,
-  `after_infra*`, `after_buildlist.png`).
-- The sim's save-gated tests (`moo3-sim/tests/original.rs`) failed during
-  this thread because cthis was playing the original and its
-  `SaveGameFiles` autosaves changed mid-run; nothing in the sim's rules
-  changed here (only a refactor of `production_points`). Rerun them with
-  the original closed.
-
-### Left open (next)
-
-- Planets screen: RENAME, the ENVIRONMENT and DEMOGRAPHIC panels, the
-  planets row on the list, `DEACnTmp` icons, terrain pictures, fertility
-  icons and area outputs, REMOVE for buildings (orders `0x19`-`0x1b`), the
-  build list's lock picture (its click works), right-click picking,
-  UNSCRAP, details for a picked entry, security buildings in the list.
-- cthis's wider ask: the 8.x verifications and the rest of their error
-  list (plan section 5).
+`driver.sh check` with `MOO3_INSTALL_DIR`: see the PR. Save-gated
+`moo3-sim/tests/original.rs` failures come from overwritten autosaves and
+are known; not chased.
